@@ -41,6 +41,7 @@ export function settingsWith(status: AgentHarnessStatus): AgentSettingsResponse 
           permissionMode: "approval-required",
         },
         claude: { permissionMode: "approval-required" },
+        antigravity: { permissionMode: "approval-required" },
       },
     },
     resolved: { harness: "codex", model: "gpt-standard", reason: "configured" },

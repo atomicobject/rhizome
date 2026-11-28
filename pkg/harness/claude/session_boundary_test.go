@@ -238,3 +238,37 @@ func TestClaudeCancelTurnPrefersTransportClosure(t *testing.T) {
 		})
 	}
 }
+
+// A process that exits between turns, as when the runtime shuts down,
+// closes the stream without a chat error; one that exits mid-turn reports it.
+func TestClaudeEOFReportsErrorOnlyDuringTurn(t *testing.T) {
+	for _, midTurn := range []bool{false, true} {
+		t.Run(fmt.Sprintf("midTurn=%v", midTurn), func(t *testing.T) {
+			script := harnesstest.NewScriptedIO(initResponse("init-1"))
+			session, err := testDriver(script).StartSession(context.Background(), harness.SessionOptions{Cwd: "/tmp/project"})
+			require.NoError(t, err)
+			done := make(chan error, 1)
+			go func() { done <- session.SendTurn(context.Background(), "go") }()
+			require.Eventually(t, func() bool { return script.WriteCount() >= 2 }, time.Second, time.Millisecond)
+			if !midTurn {
+				// Close right after the result, before SendTurn returns.
+				script.Push(resultMessage("success", false))
+			}
+			require.NoError(t, script.Close())
+			failures := 0
+			for event := range session.Events() {
+				if event.Kind == harness.EventError {
+					failures++
+				}
+			}
+			if midTurn {
+				require.ErrorIs(t, <-done, harness.ErrTransportClosed)
+				require.Equal(t, 1, failures)
+			} else {
+				require.NoError(t, <-done)
+				require.Zero(t, failures)
+			}
+			require.NoError(t, session.Stop())
+		})
+	}
+}

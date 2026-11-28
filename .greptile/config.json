@@ -54,7 +54,7 @@
     },
     {
       "id": "subsystem-harness",
-      "rule": "Code under these paths is governed by docs/reference/subsystems/harness.md. Design constraints and review checklist for the coding-agent harness boundary: child-process drivers for Codex app-server and Claude Code stream-json, sessions, approvals, and one-shot generation. Treat that note's Design constraints and \"Review checklist — problems to catch\" as the review contract for this change, and flag any violation.",
+      "rule": "Code under these paths is governed by docs/reference/subsystems/harness.md. Design constraints and review checklist for the coding-agent harness boundary: child-process drivers for Codex app-server, Claude Code stream-json, and Antigravity ACP, sessions, approvals, and one-shot generation. Treat that note's Design constraints and \"Review checklist — problems to catch\" as the review contract for this change, and flag any violation.",
       "scope": [
         "pkg/harness/**"
       ],

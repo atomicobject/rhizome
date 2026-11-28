@@ -70,7 +70,7 @@ describe("AgentWorkspace", () => {
     },
   );
 
-  it("names both agents to install when none is installed", async () => {
+  it("names every agent to install when none is installed", async () => {
     const response = settingsWith({ installed: false, loggedIn: false, capabilities });
     response.settings.harness = undefined;
     response.resolved = { reason: "none available" };
@@ -81,7 +81,9 @@ describe("AgentWorkspace", () => {
     render(<AgentWorkspace />);
     expect(await screen.findByText("Chat not set up")).toBeVisible();
     const notice = await screen.findByText(/No coding agent is installed/);
-    expect(notice).toHaveTextContent("No coding agent is installed. Install Claude Code or Codex.");
+    expect(notice).toHaveTextContent(
+      "No coding agent is installed. Install Claude Code, Codex, or Antigravity.",
+    );
     expect(within(notice).getByRole("link", { name: "Codex" })).toHaveAttribute(
       "href",
       "https://github.com/openai/codex",

@@ -82,8 +82,9 @@ function NoticeText({ blocker }: { blocker: Blocker }) {
       return (
         <>
           No coding agent is installed. Install{" "}
-          <InstallLink harness="claude">Claude Code</InstallLink> or{" "}
-          <InstallLink harness="codex">Codex</InstallLink>.
+          <InstallLink harness="claude">Claude Code</InstallLink>,{" "}
+          <InstallLink harness="codex">Codex</InstallLink>, or{" "}
+          <InstallLink harness="antigravity">Antigravity</InstallLink>.
         </>
       );
     case "all-off":

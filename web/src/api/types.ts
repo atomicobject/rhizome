@@ -655,7 +655,7 @@ export type ValidationRepairApplyResponse = components["schemas"]["ValidationRep
 
 export type ValidateEnvelope = components["schemas"]["ValidateEnvelope"];
 
-export type AgentHarnessKind = "codex" | "claude";
+export type AgentHarnessKind = "codex" | "claude" | "antigravity";
 
 export type AgentPermissionMode =
   | "auto"

@@ -22,6 +22,7 @@ function twoAgents(): AgentSettingsResponse {
       harnesses: {
         claude: { model: "opus", effort: "high", permissionMode: "auto" },
         codex: { permissionMode: "approval-required" },
+        antigravity: { permissionMode: "approval-required" },
       },
     },
     resolved: { harness: "claude", model: "opus", reason: "configured" },
@@ -442,7 +443,11 @@ describe("chat's agent picker", () => {
 
   it("offers the picker on a fresh setup with no agent installed, and choosing one says it isn't installed", async () => {
     response.settings = {
-      harnesses: { claude: { permissionMode: "auto" }, codex: { permissionMode: "auto" } },
+      harnesses: {
+        claude: { permissionMode: "auto" },
+        codex: { permissionMode: "auto" },
+        antigravity: { permissionMode: "auto" },
+      },
     };
     response.resolved = { reason: "none available" };
 

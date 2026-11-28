@@ -27,6 +27,7 @@ import (
 
 	codeembsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/atomicobject/rhizome/pkg/harness"
+	"github.com/atomicobject/rhizome/pkg/harness/antigravity"
 	"github.com/atomicobject/rhizome/pkg/harness/claude"
 	"github.com/atomicobject/rhizome/pkg/harness/codex"
 	"github.com/atomicobject/rhizome/pkg/indexstore"
@@ -229,8 +230,9 @@ func NewServer(ctx context.Context, cfg Config, assets fs.FS) (*Server, error) {
 		userStateErr:        personalStateErr,
 	}
 	agentHarnesses := map[harness.Kind]harness.Harness{
-		harness.KindCodex:  codex.New(),
-		harness.KindClaude: claude.New(),
+		harness.KindCodex:       codex.New(),
+		harness.KindClaude:      claude.New(),
+		harness.KindAntigravity: antigravity.New(),
 	}
 	if agentHarnessOverride != nil {
 		agentHarnesses = agentHarnessOverride()

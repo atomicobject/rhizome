@@ -1,6 +1,7 @@
 package agentchat
 
 import (
+	"context"
 	"github.com/atomicobject/rhizome/internal/testkit"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
+	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 
 	"github.com/stretchr/testify/require"
 )
@@ -137,4 +139,17 @@ func TestResolveHarness(t *testing.T) {
 	both := []HarnessStatus{readyClaude, readyCodex}
 	require.Equal(t, ResolvedHarness{Harness: harness.KindClaude, Reason: "first available"}, resolveHarness(Settings{Harness: harness.KindCodex, Harnesses: off(harness.KindCodex)}, both), "a disabled choice falls back to an enabled agent")
 	require.Equal(t, ResolvedHarness{Reason: "none available"}, resolveHarness(Settings{Harnesses: off(harness.KindCodex, harness.KindClaude)}, both), "a disabled agent is never resolved")
+}
+
+func TestResolveHarnessFallsBackFromAnAgentTheCallerCannotUse(t *testing.T) {
+	ready := &harnesstest.Harness{StatusResult: harness.Status{Installed: true, LoggedIn: true}}
+	drivers := map[harness.Kind]harness.Harness{harness.KindCodex: ready, harness.KindClaude: ready}
+	chat := func(kind harness.Kind) func() (harness.Kind, error) {
+		return func() (harness.Kind, error) { return kind, nil }
+	}
+	kind, err := ResolveHarness(context.Background(), "", drivers, chat(harness.KindAntigravity))
+	require.NoError(t, err)
+	require.Equal(t, harness.KindClaude, kind, "chat on Antigravity leaves tasks on the first ready agent")
+	_, err = ResolveHarness(context.Background(), "", drivers, chat(""))
+	require.ErrorContains(t, err, "name a provider", "with nothing set, two ready agents still need a choice")
 }

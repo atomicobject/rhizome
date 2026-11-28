@@ -24,6 +24,17 @@ func (t *turnState) finish(err error) {
 	})
 }
 
+// finished reports whether the turn already has its result. The reader
+// finishes a turn on its result frame, so an exit read after it finds it done.
+func (t *turnState) finished() bool {
+	select {
+	case <-t.done:
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *session) clearTurn(turn *turnState) {
 	s.stateMu.Lock()
 	if s.turn == turn {

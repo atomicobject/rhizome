@@ -7,6 +7,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/agentchat"
 	"github.com/atomicobject/rhizome/pkg/app/cli/harnesscheck"
 	"github.com/atomicobject/rhizome/pkg/harness"
+	"github.com/atomicobject/rhizome/pkg/harness/antigravity"
 	"github.com/atomicobject/rhizome/pkg/harness/claude"
 	"github.com/atomicobject/rhizome/pkg/harness/codex"
 	"github.com/spf13/cobra"
@@ -16,8 +17,9 @@ type harnessRegistry func() map[harness.Kind]harness.Harness
 
 func registeredHarnesses() map[harness.Kind]harness.Harness {
 	return map[harness.Kind]harness.Harness{
-		harness.KindCodex:  codex.New(),
-		harness.KindClaude: claude.New(),
+		harness.KindCodex:       codex.New(),
+		harness.KindClaude:      claude.New(),
+		harness.KindAntigravity: antigravity.New(),
 	}
 }
 

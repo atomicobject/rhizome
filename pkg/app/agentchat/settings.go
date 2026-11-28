@@ -1,8 +1,10 @@
 package agentchat
 
 import (
-	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
+	"slices"
 	"strings"
+
+	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
@@ -10,8 +12,8 @@ import (
 
 // harnessOrder is the order agents are probed and reported, and the order a
 // new person's chat falls back through: Claude Code first, so chat starts on
-// Opus when Claude Code is ready and on Sol otherwise.
-var harnessOrder = []harness.Kind{harness.KindClaude, harness.KindCodex}
+// Opus when Claude Code is ready, then on Sol, then on Gemini.
+var harnessOrder = []harness.Kind{harness.KindClaude, harness.KindCodex, harness.KindAntigravity}
 
 func DefaultSettings() Settings {
 	return normalizeSettings(Settings{})
@@ -89,12 +91,8 @@ func updateAgent(env vaultconfig.Env, edit func(*repoconfig.AgentUserConfig)) (S
 }
 
 func normalizeSettings(settings Settings) Settings {
-	switch harness.Kind(strings.ToLower(strings.TrimSpace(string(settings.Harness)))) {
-	case harness.KindCodex:
-		settings.Harness = harness.KindCodex
-	case harness.KindClaude:
-		settings.Harness = harness.KindClaude
-	default:
+	settings.Harness = harness.Kind(strings.ToLower(strings.TrimSpace(string(settings.Harness))))
+	if !slices.Contains(harnessOrder, settings.Harness) {
 		settings.Harness = ""
 	}
 

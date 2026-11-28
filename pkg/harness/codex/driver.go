@@ -251,7 +251,7 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 		return err
 	}
 	s.stateMu.Lock()
-	if s.turnID == "" {
+	if s.turnID == "" && s.turnDone == done {
 		s.turnID = started.ID
 	}
 	s.stateMu.Unlock()
@@ -262,37 +262,13 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 	case <-ctx.Done():
 		return s.cancelTurn(ctx.Err(), done)
 	case <-s.lifetime.Done():
-		return s.transportError()
-	}
-}
-
-type turnStartResult struct {
-	turn turn
-	err  error
-}
-
-func (s *session) startTurn(ctx context.Context, params turnStartParams) (turn, error) {
-	result := make(chan turnStartResult, 1)
-	go func() {
-		started, err := s.client.startTurn(ctx, params, nil)
-		result <- turnStartResult{turn: started, err: err}
-	}()
-	select {
-	case value := <-result:
-		if s.lifetime.Err() != nil {
-			return turn{}, s.transportError()
+		// A turn that completed just before the exit keeps its result.
+		select {
+		case err := <-done:
+			return err
+		default:
+			return s.transportError()
 		}
-		if ctx.Err() != nil {
-			return turn{}, s.cancelTurn(ctx.Err(), s.currentTurnDone())
-		}
-		return value.turn, s.preferTerminal(value.err)
-	case <-ctx.Done():
-		if s.lifetime.Err() != nil {
-			return turn{}, s.transportError()
-		}
-		return turn{}, s.cancelTurn(ctx.Err(), s.currentTurnDone())
-	case <-s.lifetime.Done():
-		return turn{}, s.transportError()
 	}
 }
 

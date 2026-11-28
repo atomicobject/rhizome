@@ -112,6 +112,7 @@ The pane and the Agent page show the same sessions. The Agent page is the expand
 #### Acceptance Criteria
 
 - Each agent has one row: its name, a status mark, and one plain line (Ready; Signed out with the command to run; or Not installed with How to install), and an on/off switch. Detected agents are on until turned off; a missing agent's switch is off and disabled. Check again probes the agents afresh.
+- Antigravity (`agy`) is the third agent, after Claude Code and Codex in the picker and in the fallback order. Its featured families are Gemini Neon, Carbon, and Flash, so a new choice of Antigravity starts on the latest Gemini Neon; its Claude models appear under "Show all models". Its efforts are agy's thinking levels; High, the level a new agy session starts at and keeps across model changes, is its default, so chat always sends a concrete level. Its permission modes map to agy's session modes (Auto runs agy's own Auto mode), a model or effort change applies through `session/set_config_option` before the next turn, and a sign-in notice names `agy`.
 - Turning an agent off stores `agent.harnesses.<kind>.disabled: true` and changes nothing else, hides its models from the picker, and keeps chat from ever resolving it; chat falls back to the first enabled agent that is ready. A chat already open on that agent refuses its next message with "Codex is turned off in Settings." Open pages read the change at once.
 
 ## Requirements
