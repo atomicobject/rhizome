@@ -7,8 +7,12 @@ import {
   type ChatSettingsReport,
 } from "./api";
 
-const names: Record<ChatHarness, string> = { claude: "Claude Code", codex: "Codex" };
-const order: ChatHarness[] = ["claude", "codex"];
+const names: Record<ChatHarness, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  antigravity: "Antigravity",
+};
+const order: ChatHarness[] = ["claude", "codex", "antigravity"];
 
 type Readiness = "ready" | "signed-out" | "unchecked" | "missing";
 

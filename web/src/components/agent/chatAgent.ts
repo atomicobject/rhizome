@@ -13,19 +13,25 @@ import type {
 export const HARNESS_LABELS: Record<AgentHarnessKind, string> = {
   claude: "Claude Code",
   codex: "Codex",
+  antigravity: "Antigravity",
 };
 
 export const INSTALL_DOCS: Record<AgentHarnessKind, string> = {
   claude: "https://docs.anthropic.com/en/docs/claude-code/setup",
   codex: "https://github.com/openai/codex",
+  antigravity: "https://antigravity.google",
 };
 
 /** The picker lists Claude Code first. */
-const HARNESS_ORDER: AgentHarnessKind[] = ["claude", "codex"];
+const HARNESS_ORDER: AgentHarnessKind[] = ["claude", "codex", "antigravity"];
 
 export const emptySettingsResponse: AgentSettingsResponse = {
   settings: {
-    harnesses: { codex: { permissionMode: "auto" }, claude: { permissionMode: "auto" } },
+    harnesses: {
+      codex: { permissionMode: "auto" },
+      claude: { permissionMode: "auto" },
+      antigravity: { permissionMode: "auto" },
+    },
   },
   resolved: { reason: "none available" },
   harnesses: [],

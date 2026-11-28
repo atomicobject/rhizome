@@ -9,8 +9,9 @@ import (
 type Kind string
 
 const (
-	KindCodex  Kind = "codex"
-	KindClaude Kind = "claude"
+	KindCodex       Kind = "codex"
+	KindClaude      Kind = "claude"
+	KindAntigravity Kind = "antigravity"
 )
 
 type Harness interface {
