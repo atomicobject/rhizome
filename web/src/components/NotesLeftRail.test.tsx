@@ -561,6 +561,29 @@ describe("NotesLeftRail", () => {
     expect(screen.queryByRole("navigation", { name: "Pinned" })).toBeNull();
   });
 
+  it("keeps pins another tab saves", async () => {
+    registerRailData("__all__", allNotes, [coverageView]);
+    render(<NotesLeftRail {...props({ vaultKey: "vault-tabs" })} />);
+
+    const collections = await screen.findByRole("region", { name: "Collections" });
+    await within(collections).findByRole("button", { name: "Coverage" });
+    const key = "rhizome:notes:left-rail:pinned:v1:vault-tabs";
+
+    // Another tab pins Document; this tab shows it and keeps it when pinning Coverage.
+    window.localStorage.setItem(key, JSON.stringify(["type:Document"]));
+    fireEvent(window, new StorageEvent("storage", { key }));
+    const pinned = await screen.findByRole("navigation", { name: "Pinned" });
+    expect(within(pinned).getByRole("button", { name: "Unpin Document" })).toBeInTheDocument();
+
+    window.localStorage.setItem(key, JSON.stringify(["type:Document", "type:Plan"]));
+    fireEvent.click(within(collections).getByRole("button", { name: "Pin Coverage" }));
+    expect(JSON.parse(window.localStorage.getItem(key)!)).toEqual([
+      "type:Document",
+      "type:Plan",
+      "view:coverage",
+    ]);
+  });
+
   it("retains disabled embedded implementors while hiding standalone embedded types", async () => {
     registerRailData("__all__", allNotes);
 

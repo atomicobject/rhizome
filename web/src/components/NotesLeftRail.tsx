@@ -38,20 +38,20 @@ const FILES_PANEL: SidebarPanel = { identity: FILES_PANEL_IDENTITY, title: "File
 const pinnedKey = (vaultKey: string | null) =>
   `rhizome:notes:left-rail:pinned:v1:${encodeURIComponent(vaultKey ?? "")}`;
 
+// Null when browser storage cannot be read.
+function readPins(key: string): string[] | null {
+  try {
+    return decodeJson(window.localStorage.getItem(key), isStringArray) ?? [];
+  } catch {
+    return null;
+  }
+}
+
 // Pins live in this browser's storage; move them to user state if they should follow a person across machines.
 function usePins(vaultKey: string | null) {
   const key = pinnedKey(vaultKey);
-
-  const read = () => {
-    try {
-      return decodeJson(window.localStorage.getItem(key), isStringArray) ?? [];
-    } catch {
-      return [];
-    }
-  };
-
-  const [state, setState] = useState(() => ({ key, pins: read() }));
-  const pins = state.key === key ? state.pins : read();
+  const [state, setState] = useState(() => ({ key, pins: readPins(key) ?? [] }));
+  const pins = state.key === key ? state.pins : (readPins(key) ?? []);
 
   if (state.key !== key) setState({ key, pins });
 
@@ -63,11 +63,26 @@ function usePins(vaultKey: string | null) {
     }
   }, [state]);
 
-  const toggle = (pin: string) =>
+  // Another tab's pin changes show here too.
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === key) setState({ key, pins: readPins(key) ?? [] });
+    };
+
+    window.addEventListener("storage", sync);
+
+    return () => window.removeEventListener("storage", sync);
+  }, [key]);
+
+  // A change starts from the saved pins, so it keeps pins another tab added.
+  const toggle = (pin: string) => {
+    const saved = readPins(key) ?? pins;
+
     setState({
       key,
-      pins: pins.includes(pin) ? pins.filter((item) => item !== pin) : [...pins, pin],
+      pins: saved.includes(pin) ? saved.filter((item) => item !== pin) : [...saved, pin],
     });
+  };
 
   return { pins, toggle };
 }
