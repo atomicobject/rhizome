@@ -8,7 +8,8 @@ export type RailNode =
   | { kind: "type"; type: OntologyTypeSummary; children: RailNode[] }
   | { kind: "interface"; interface: OntologyInterfaceSummary; children: RailNode[] };
 
-export type RailGroup = { name: string; children: RailNode[] };
+/** `viewsOnly` marks a group of saved views with no display group behind it. */
+export type RailGroup = { name: string; children: RailNode[]; viewsOnly?: boolean };
 
 type DisplayPresentation = { group: string; parent: string };
 

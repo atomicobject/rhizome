@@ -91,7 +91,19 @@ function PinButton({
       aria-keyshortcuts="P"
       // The rail keeps one Tab stop; P on the focused row toggles this (RailTree).
       tabIndex={-1}
-      onClick={onToggle}
+      onClick={(event) => {
+        // Focus returns to a rail row so the arrow keys keep working: this
+        // row, or the rail's first when unpinning removes it.
+        const row =
+          event.currentTarget.parentElement?.querySelector<HTMLElement>("[data-rail-row]");
+
+        const rail = event.currentTarget.closest<HTMLElement>(".ontology-type-list");
+
+        onToggle();
+        requestAnimationFrame(() =>
+          (row?.isConnected ? row : rail?.querySelector<HTMLElement>("[data-rail-row]"))?.focus(),
+        );
+      }}
     >
       <RailIcon name="pin" />
     </button>
@@ -208,7 +220,7 @@ export const NotesLeftRail = memo(function NotesLeftRail({
       ...railGroups,
       ...standaloneGroups
         .filter((group) => !names.has(group.group))
-        .map((group): RailGroup => ({ name: group.group, children: [] })),
+        .map((group): RailGroup => ({ name: group.group, children: [], viewsOnly: true })),
     ].sort((left, right) =>
       left.name === "Other" ? 1 : right.name === "Other" ? -1 : left.name.localeCompare(right.name),
     );

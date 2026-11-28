@@ -434,7 +434,7 @@ export function TypeTree({
         key={group.name}
       >
         {/* A group of only views has no group page to open. */}
-        {onSelectGroup && group.children.length > 0 ? (
+        {onSelectGroup && !group.viewsOnly ? (
           <div className="ontology-type-row-wrap notes-left-rail__section">
             <RailCaret
               open={expandedGroup}

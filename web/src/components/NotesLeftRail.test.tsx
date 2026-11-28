@@ -456,6 +456,25 @@ describe("NotesLeftRail", () => {
     ).toEqual(["Loose", "Coverage"]);
   });
 
+  it("returns focus to a rail row after a pin is clicked", async () => {
+    window.localStorage.clear();
+    registerRailData("__all__", allNotes, [coverageView]);
+    render(<NotesLeftRail {...props({ vaultKey: "vault-focus" })} />);
+
+    const collections = await screen.findByRole("region", { name: "Collections" });
+    const row = await within(collections).findByRole("button", { name: "Coverage" });
+
+    fireEvent.click(within(collections).getByRole("button", { name: "Pin Coverage" }));
+    await waitFor(() => expect(row).toHaveFocus());
+
+    // Unpinning from Pinned removes that row, so focus moves to the rail's first row.
+    const pinned = within(collections).getByRole("navigation", { name: "Pinned" });
+    fireEvent.click(within(pinned).getByRole("button", { name: "Unpin Coverage" }));
+    await waitFor(() =>
+      expect(within(collections).getByRole("button", { name: /^All notes/ })).toHaveFocus(),
+    );
+  });
+
   it("pins and unpins the focused row with P", async () => {
     window.localStorage.clear();
     registerRailData("__all__", allNotes, [coverageView]);

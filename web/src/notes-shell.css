@@ -516,8 +516,12 @@
   fill: currentColor;
 }
 
-.notes-left-rail .ontology-type-row-wrap:hover .ontology-type-row__count,
-.notes-left-rail .ontology-type-row-wrap:has(> :focus-visible) .ontology-type-row__count {
+.notes-left-rail
+  .ontology-type-row-wrap:has(> .notes-left-rail__pin):hover
+  .ontology-type-row__count,
+.notes-left-rail
+  .ontology-type-row-wrap:has(> .notes-left-rail__pin):has(> :focus-visible)
+  .ontology-type-row__count {
   visibility: hidden;
 }
 
