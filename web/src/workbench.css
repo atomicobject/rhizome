@@ -106,16 +106,6 @@
   background: var(--chrome-active);
 }
 
-/* "Views" and "Types" inside a sidebar group that holds both. */
-.notes-left-rail__subhead {
-  display: flex;
-  align-items: flex-end;
-  height: 24px;
-  padding: 0 0 3px 8px;
-  color: var(--chrome-muted);
-  font: var(--label-structure);
-}
-
 /* ---- Sidebar navigation ----
    The plain list a section's sidebar holds (Tasks, GraphQL): a 14px heading,
    then 30px rows. The current row is the light chrome pill, like the Notes

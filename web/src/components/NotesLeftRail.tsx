@@ -1,5 +1,5 @@
-import { buildRailGroups } from "./noteRailGroups";
-import { memo, type ReactNode, useMemo, useState } from "react";
+import { buildRailGroups, label, type RailGroup } from "./noteRailGroups";
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
   OntologyEditSessionResponse,
@@ -23,6 +23,8 @@ import {
   useRail,
   withoutEmptyViewDuplicates,
 } from "./RailTree";
+import { typeAccentColor } from "../lib/typeAccent";
+import { decodeJson, isStringArray } from "../api/parse";
 import { summaryCountsKnown, useValidationQuery, useViewCatalogQuery } from "./useNotesQueries";
 import { ValidationIssueBadge } from "./validation/ValidationIssueBadge";
 import { validationHealth } from "./validation/validationPresentation";
@@ -31,6 +33,99 @@ import { groupStandaloneViews } from "./viewCatalog";
 const EXPANDED_KEY = "rhizome:notes:left-rail:expanded:v1";
 
 const FILES_PANEL: SidebarPanel = { identity: FILES_PANEL_IDENTITY, title: "Files" };
+
+// Pins are `view:<id>` and `type:<name>` keys, in the order they were pinned.
+const pinnedKey = (vaultKey: string | null) =>
+  `rhizome:notes:left-rail:pinned:v1:${encodeURIComponent(vaultKey ?? "")}`;
+
+// Null when browser storage cannot be read.
+function readPins(key: string): string[] | null {
+  try {
+    return decodeJson(window.localStorage.getItem(key), isStringArray) ?? [];
+  } catch {
+    return null;
+  }
+}
+
+// Pins live in this browser's storage; move them to user state if they should follow a person across machines.
+function usePins(vaultKey: string | null) {
+  const key = pinnedKey(vaultKey);
+  const [state, setState] = useState(() => ({ key, pins: readPins(key) ?? [] }));
+  const pins = state.key === key ? state.pins : (readPins(key) ?? []);
+
+  if (state.key !== key) setState({ key, pins });
+
+  // The vault whose latest pins storage refused to save.
+  const unsaved = useRef<string | null>(null);
+
+  // Another tab's pin changes show here too.
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === key) setState({ key, pins: readPins(key) ?? [] });
+    };
+
+    window.addEventListener("storage", sync);
+
+    return () => window.removeEventListener("storage", sync);
+  }, [key]);
+
+  // A change starts from the saved pins, so it keeps pins another tab added,
+  // unless this tab's pins could not be saved.
+  const toggle = (pin: string) => {
+    const current = unsaved.current === key ? pins : (readPins(key) ?? pins);
+    const next = current.includes(pin) ? current.filter((item) => item !== pin) : [...current, pin];
+
+    try {
+      window.localStorage.setItem(key, JSON.stringify(next));
+      unsaved.current = null;
+    } catch {
+      // Browser storage is optional; pins last until reload.
+      unsaved.current = key;
+    }
+
+    setState({ key, pins: next });
+  };
+
+  return { pins, toggle };
+}
+
+function PinButton({
+  name,
+  pinned,
+  onToggle,
+}: {
+  name: string;
+  pinned: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="notes-left-rail__pin"
+      aria-label={`${pinned ? "Unpin" : "Pin"} ${name}`}
+      aria-pressed={pinned}
+      title={pinned ? "Unpin (P)" : "Pin (P)"}
+      aria-keyshortcuts="P"
+      // The rail keeps one Tab stop; P on the focused row toggles this (RailTree).
+      tabIndex={-1}
+      onClick={(event) => {
+        // Focus returns to a rail row so the arrow keys keep working: this
+        // row, or the rail's first when unpinning removes it.
+        const row =
+          event.currentTarget.parentElement?.querySelector<HTMLElement>("[data-rail-row]");
+
+        const rail = event.currentTarget.closest<HTMLElement>(".ontology-type-list");
+
+        onToggle();
+        requestAnimationFrame(() =>
+          (row?.isConnected ? row : rail?.querySelector<HTMLElement>("[data-rail-row]"))?.focus(),
+        );
+      }}
+    >
+      <RailIcon name="pin" />
+    </button>
+  );
+}
 
 export type NotesLeftRailProps = {
   active?: boolean;
@@ -130,18 +225,31 @@ export const NotesLeftRail = memo(function NotesLeftRail({
   const issueCount = validationQuery.data?.snapshot?.issueCount;
   const health = validationHealth(validationQuery.data ?? null);
 
-  const typeGroupNames = new Set(railGroups.map((group) => group.name));
   const viewsByGroup = new Map(standaloneGroups.map((group) => [group.group, group.views]));
 
-  // Views whose group matches a type group render inside it, so a group is named once.
-  const standaloneViews = standaloneGroups
-    .filter((group) => !typeGroupNames.has(group.group))
-    .flatMap((group) => group.views);
+  // Views whose group matches a type group render inside it, so a group is
+  // named once; any other view group is a group of its own, in name order.
+  const treeGroups = useMemo(() => {
+    const names = new Set(railGroups.map((group) => group.name));
 
-  const viewsOpen = isExpanded("views", true);
+    return [
+      ...railGroups,
+      ...standaloneGroups
+        .filter((group) => !names.has(group.group))
+        .map((group): RailGroup => ({ name: group.group, children: [], viewsOnly: true })),
+    ].sort((left, right) =>
+      left.name === "Other" ? 1 : right.name === "Other" ? -1 : left.name.localeCompare(right.name),
+    );
+  }, [railGroups, standaloneGroups]);
 
-  const renderView = (view: ViewCatalogEntry) => (
-    <div className="ontology-type-row-wrap" key={view.id}>
+  const { pins, toggle: togglePin } = usePins(vaultKey);
+
+  const pinButton = (pin: string, name: string) => (
+    <PinButton name={name} pinned={pins.includes(pin)} onToggle={() => togglePin(pin)} />
+  );
+
+  const renderView = (view: ViewCatalogEntry, keyPrefix = "") => (
+    <div className="ontology-type-row-wrap" key={keyPrefix + view.id}>
       <button
         type="button"
         data-rail-row
@@ -152,8 +260,59 @@ export const NotesLeftRail = memo(function NotesLeftRail({
         <RailIcon name="view" />
         <span className="ontology-view-row__label">{view.name}</span>
       </button>
+      {pinButton(`view:${view.id}`, view.name)}
     </div>
   );
+
+  const typesByName = new Map(
+    [...(summary?.types ?? []), ...(summary?.interfaces ?? [])].map((item) => [item.name, item]),
+  );
+
+  const renderPinnedType = (name: string) => {
+    const item = typesByName.get(name);
+
+    if (!item) return null;
+    const current = activeCollection === name;
+
+    return (
+      <div className="ontology-type-row-wrap" key={`pinned:type:${name}`}>
+        <button
+          type="button"
+          data-rail-row
+          className={`ontology-type-row${current ? " is-selected" : ""}`}
+          aria-label={totalNotes === null ? label(item) : `${label(item)} (${item.count})`}
+          aria-current={current ? "page" : undefined}
+          onClick={() => onSelectCollection(name)}
+        >
+          <span className="notes-left-rail__type-slot" aria-hidden="true">
+            <span
+              className="notes-left-rail__type-dot"
+              style={{ background: typeAccentColor(name) }}
+            />
+          </span>
+          <span className="ontology-type-row__label">{label(item)}</span>
+          {totalNotes !== null && <span className="ontology-type-row__count">{item.count}</span>}
+        </button>
+        {pinButton(`type:${name}`, label(item))}
+      </div>
+    );
+  };
+
+  const pinnedRows = pins.flatMap((pin) => {
+    const view = pin.startsWith("view:")
+      ? catalog.find((entry) => `view:${entry.id}` === pin)
+      : null;
+
+    const row = view
+      ? renderView(view, "pinned:")
+      : pin.startsWith("type:")
+        ? renderPinnedType(pin.slice("type:".length))
+        : null;
+
+    return row ? [row] : [];
+  });
+
+  const pinnedOpen = isExpanded("pinned", true);
 
   const quickRow = (
     current: boolean,
@@ -221,19 +380,19 @@ export const NotesLeftRail = memo(function NotesLeftRail({
             <span className="ontology-type-row__count">{touchedPaths.size}</span>,
             " ontology-type-row--modified",
           )}
-        {standaloneViews.length > 0 && (
+        {pinnedRows.length > 0 && (
           <nav
-            className={`ontology-type-group ontology-type-group--presentation${viewsOpen ? " is-expanded" : " is-collapsed"}`}
-            aria-label="Views"
+            className={`ontology-type-group ontology-type-group--presentation${pinnedOpen ? " is-expanded" : " is-collapsed"}`}
+            aria-label="Pinned"
           >
-            <RailSectionHeader open={viewsOpen} onToggle={() => toggle("views", viewsOpen)}>
-              Views
+            <RailSectionHeader open={pinnedOpen} onToggle={() => toggle("pinned", pinnedOpen)}>
+              Pinned
             </RailSectionHeader>
-            {viewsOpen && standaloneViews.map(renderView)}
+            {pinnedOpen && pinnedRows}
           </nav>
         )}
         <TypeTree
-          groups={railGroups}
+          groups={treeGroups}
           expansion={expansion}
           active={active}
           selected={activeCollection}
@@ -241,25 +400,14 @@ export const NotesLeftRail = memo(function NotesLeftRail({
           onSelect={onSelectCollection}
           onSelectGroup={(group) => onSelectGroup?.(group)}
           activeGroup={activeGroup}
-          groupContent={(group) => {
-            const groupViews = viewsByGroup.get(group);
-
-            // A group holding saved views and types names each set, since a
-            // view is often named after the type it shows.
-            return groupViews ? (
-              <>
-                <nav className="notes-left-rail__nested-views" aria-label={`${group} views`}>
-                  <span className="notes-left-rail__subhead" aria-hidden="true">
-                    Views
-                  </span>
-                  {groupViews.map(renderView)}
-                </nav>
-                <span className="notes-left-rail__subhead" aria-hidden="true">
-                  Types
-                </span>
-              </>
-            ) : null;
-          }}
+          rowAction={(name, typeLabel) => pinButton(`type:${name}`, typeLabel)}
+          groupContent={(group) =>
+            viewsByGroup.has(group) && (
+              <nav className="notes-left-rail__nested-views" aria-label={group}>
+                {viewsByGroup.get(group)?.map((view) => renderView(view))}
+              </nav>
+            )
+          }
         />
       </div>
     </section>
