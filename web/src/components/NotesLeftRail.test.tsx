@@ -487,6 +487,10 @@ describe("NotesLeftRail", () => {
     fireEvent.keyDown(row, { key: "p" });
     expect(within(collections).getByRole("navigation", { name: "Pinned" })).toBeVisible();
 
+    // Holding P does not undo the pin.
+    fireEvent.keyDown(row, { key: "p", repeat: true });
+    expect(within(collections).getByRole("navigation", { name: "Pinned" })).toBeVisible();
+
     fireEvent.keyDown(row, { key: "p" });
     expect(within(collections).queryByRole("navigation", { name: "Pinned" })).toBeNull();
   });
