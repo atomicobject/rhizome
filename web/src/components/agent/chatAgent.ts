@@ -19,7 +19,7 @@ export const HARNESS_LABELS: Record<AgentHarnessKind, string> = {
 export const INSTALL_DOCS: Record<AgentHarnessKind, string> = {
   claude: "https://docs.anthropic.com/en/docs/claude-code/setup",
   codex: "https://github.com/openai/codex",
-  antigravity: "https://antigravity.google",
+  antigravity: "https://antigravity.google/docs/getting-started?tab=cli",
 };
 
 /** The picker lists Claude Code first. */

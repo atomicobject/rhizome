@@ -155,16 +155,19 @@ type session struct {
 	sessionID   string
 	model       string
 	effort      string
+	changing    bool // a SetModel waits on agy
 	running     bool
 	turnSeq     int
 	turnID      string
+	promptID    string // the running turn's session/prompt request id
+	prompted    bool   // that request has been written
+	cancelling  bool   // Interrupt has cancelled the running turn
+	turnDone    chan error
 	messageSeq  int
 	messageOpen bool
 	tools       map[string]toolCall
 	pending     map[string]pendingPermission
 	responses   map[string]chan rpcMessage
-	// backlog holds a response read before its request registered a waiter.
-	backlog map[string]rpcMessage
 }
 
 func newSession(connection transport, options harness.SessionOptions, cancelTimeout, shutdownTimeout time.Duration) *session {
@@ -173,7 +176,6 @@ func newSession(connection transport, options harness.SessionOptions, cancelTime
 		transport: connection, options: options, stream: eventstream.New(), lifetime: lifetime, cancel: cancel,
 		cancelTimeout: cancelTimeout, shutdownTimeout: shutdownTimeout,
 		tools: make(map[string]toolCall), pending: make(map[string]pendingPermission), responses: make(map[string]chan rpcMessage),
-		backlog: make(map[string]rpcMessage),
 	}
 	s.reader.Add(1)
 	go s.readLoop()
@@ -241,147 +243,205 @@ func (s *session) ID() string {
 }
 
 // SetModel sets the model family and thinking level from the next turn on.
-// An empty value keeps the session's current one.
+// An empty value keeps the session's current one. A turn cannot start while
+// a change waits, and a change that gets no reply in time fails.
 func (s *session) SetModel(ctx context.Context, model, effort string) error {
 	s.mu.Lock()
 	if s.stopped {
 		s.mu.Unlock()
 		return harness.Phase(harness.ErrTransportClosed, errors.New("session stopped"))
 	}
-	if s.running {
+	if s.running || s.changing {
 		s.mu.Unlock()
 		return harness.Phase(harness.ErrTurnStart, errors.New("turn already running"))
 	}
+	s.changing = true
 	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.changing = false
+		s.mu.Unlock()
+	}()
+	ctx, cancel := context.WithTimeout(ctx, s.cancelTimeout)
+	defer cancel()
 	return s.applyModel(ctx, harness.ErrTurnStart, model, effort)
 }
 
 // applyModel sends only the values that changed. The model goes first,
-// since a model change can change the thinking levels on offer.
+// since a model change can change the thinking levels on offer. A failed
+// change forgets the cached value, since agy may still apply it, so the next
+// change sends it again.
 func (s *session) applyModel(ctx context.Context, phase error, model, effort string) error {
 	s.mu.Lock()
-	sessionID, currentModel, currentEffort := s.sessionID, s.model, s.effort
+	sessionID := s.sessionID
 	s.mu.Unlock()
-	for _, change := range []struct{ id, value, current string }{{"model", model, currentModel}, {"thought_level", effort, currentEffort}} {
-		if change.value == "" || change.value == change.current {
+	for _, change := range []struct {
+		id, value string
+		cached    *string
+	}{{"model", model, &s.model}, {"thought_level", effort, &s.effort}} {
+		s.mu.Lock()
+		current := *change.cached
+		s.mu.Unlock()
+		if change.value == "" || change.value == current {
 			continue
 		}
-		if err := s.request(ctx, phase, "session/set_config_option", setConfigParams{SessionID: sessionID, ConfigID: change.id, Value: change.value}, nil); err != nil {
-			return err
-		}
+		err := s.request(ctx, phase, "session/set_config_option", setConfigParams{SessionID: sessionID, ConfigID: change.id, Value: change.value}, nil)
 		s.mu.Lock()
-		if change.id == "model" {
-			s.model = change.value
-		} else {
-			s.effort = change.value
+		*change.cached = change.value
+		if err != nil {
+			*change.cached = ""
 		}
 		s.mu.Unlock()
+		if err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
+// SendTurn writes one session/prompt and waits for its response, which the
+// reader handles in order with the updates before it.
 func (s *session) SendTurn(ctx context.Context, prompt string) error {
 	s.mu.Lock()
 	if s.stopped {
 		s.mu.Unlock()
 		return harness.Phase(harness.ErrTransportClosed, errors.New("session stopped"))
 	}
-	if s.running {
+	if s.running || s.changing {
 		s.mu.Unlock()
 		return harness.Phase(harness.ErrTurnStart, errors.New("turn already running"))
 	}
-	s.running = true
+	id := json.RawMessage(fmt.Sprintf("%d", s.nextID.Add(1)))
+	done := make(chan error, 1)
+	s.running, s.prompted, s.cancelling = true, false, false
 	s.turnSeq++
 	s.turnID = fmt.Sprintf("turn-%d", s.turnSeq)
+	s.promptID, s.turnDone = string(id), done
 	s.messageOpen = false
 	clear(s.tools)
 	sessionID, turnID := s.sessionID, s.turnID
 	s.mu.Unlock()
 	s.emit(harness.Event{Kind: harness.EventTurnStarted, Phase: harness.PhaseStarted, SessionID: sessionID, TurnID: turnID, Status: "in_progress"})
 
-	// The prompt request lives as long as the session: canceling the caller's
-	// context cancels the turn through session/cancel, whose prompt response
-	// still ends it.
-	type promptResult struct {
-		response promptResponse
-		err      error
+	params, _ := json.Marshal(promptParams{SessionID: sessionID, Prompt: []contentBlock{{Type: "text", Text: prompt}}})
+	if err := s.transport.Send(ctx, rpcMessage{JSONRPC: "2.0", ID: id, Method: "session/prompt", Params: params}); err != nil {
+		s.endTurn(done)
+		if s.lifetime.Err() != nil {
+			return s.transportError()
+		}
+		return classifyError(ctx, harness.ErrTurnStart, err)
 	}
-	done := make(chan promptResult, 1)
-	go func() {
-		var response promptResponse
-		err := s.request(s.lifetime, harness.ErrTurnStart, "session/prompt", promptParams{
-			SessionID: sessionID, Prompt: []contentBlock{{Type: "text", Text: prompt}},
-		}, &response)
-		done <- promptResult{response, err}
-	}()
+	// A Stop that came before the prompt was written cancels it now.
+	s.mu.Lock()
+	s.prompted = true
+	cancelNow := s.cancelling && s.turnDone == done
+	s.mu.Unlock()
+	if cancelNow {
+		s.sendCancel(sessionID)
+	}
 	select {
-	case result := <-done:
-		return s.finishTurn(sessionID, turnID, result.response, result.err)
+	case err := <-done:
+		return err
+	case <-s.lifetime.Done():
+		return s.transportError()
 	case <-ctx.Done():
 	}
 	_ = s.Interrupt(context.Background())
 	timer := time.NewTimer(s.cancelTimeout)
 	defer timer.Stop()
 	select {
-	case result := <-done:
-		if err := s.finishTurn(sessionID, turnID, result.response, result.err); err != nil {
+	case err := <-done:
+		if err != nil {
 			return harness.Phase(harness.ErrTransportClosed, ctx.Err())
 		}
 		return harness.Phase(harness.ErrTimeout, ctx.Err())
+	case <-s.lifetime.Done():
+		return harness.Phase(harness.ErrTransportClosed, ctx.Err())
 	case <-timer.C:
-		s.endTurn()
 		_ = s.Stop()
 		return harness.Phase(harness.ErrTransportClosed, ctx.Err())
 	}
 }
 
-// endTurn lets the next turn start. It runs before the completion event, so
-// a caller that starts a turn as soon as it sees one is not refused.
-func (s *session) endTurn() {
+// endTurn lets the next turn start and returns the permission requests the
+// turn left open. It runs before the completion event, so a caller that
+// starts a turn as soon as it sees one is not refused.
+func (s *session) endTurn(done chan error) map[string]pendingPermission {
 	s.mu.Lock()
-	s.running = false
+	defer s.mu.Unlock()
+	if s.turnDone != done {
+		return nil
+	}
+	s.running, s.prompted, s.cancelling = false, false, false
+	s.promptID, s.turnDone = "", nil
+	return s.takePending()
+}
+
+// completeTurn handles the running turn's prompt response on the reader.
+func (s *session) completeTurn(message rpcMessage) {
+	s.mu.Lock()
+	sessionID, turnID, done := s.sessionID, s.turnID, s.turnDone
 	s.mu.Unlock()
-}
-
-func (s *session) finishTurn(sessionID, turnID string, response promptResponse, err error) error {
-	s.endTurn()
-	if err != nil {
-		if s.lifetime.Err() != nil {
-			return s.transportError()
+	for _, permission := range s.endTurn(done) {
+		s.answerLater(permission)
+	}
+	var err error
+	var response promptResponse
+	if message.Error != nil {
+		err = harness.Phase(harness.ErrTurnStart, fmt.Errorf("session/prompt: %w", message.Error))
+	} else if len(message.Result) > 0 {
+		if decodeErr := json.Unmarshal(message.Result, &response); decodeErr != nil {
+			err = harness.Phase(harness.ErrDecode, decodeErr)
 		}
-		return err
 	}
-	usage := harness.TokenUsage{
-		InputTokens: response.Usage.InputTokens, CachedInputTokens: response.Usage.CachedReadTokens,
-		OutputTokens: response.Usage.OutputTokens, ReasoningOutputTokens: response.Usage.ThoughtTokens,
-		TotalTokens: response.Usage.TotalTokens, CacheWriteInputTokens: response.Usage.CachedWriteTokens,
+	if err == nil {
+		usage := harness.TokenUsage{
+			InputTokens: response.Usage.InputTokens, CachedInputTokens: response.Usage.CachedReadTokens,
+			OutputTokens: response.Usage.OutputTokens, ReasoningOutputTokens: response.Usage.ThoughtTokens,
+			TotalTokens: response.Usage.TotalTokens, CacheWriteInputTokens: response.Usage.CachedWriteTokens,
+		}
+		if usage != (harness.TokenUsage{}) {
+			s.emit(harness.Event{Kind: harness.EventTokenUsage, SessionID: sessionID, TurnID: turnID, Usage: usage})
+		}
+		status, phase := "completed", harness.PhaseCompleted
+		if response.StopReason == "cancelled" {
+			status, phase = "interrupted", harness.PhaseDeclined
+		}
+		s.emit(harness.Event{Kind: harness.EventTurnCompleted, SessionID: sessionID, TurnID: turnID, Status: status, Phase: phase, Reason: response.StopReason})
 	}
-	if usage != (harness.TokenUsage{}) {
-		s.emit(harness.Event{Kind: harness.EventTokenUsage, SessionID: sessionID, TurnID: turnID, Usage: usage})
+	if done != nil {
+		done <- err
 	}
-	status, phase := "completed", harness.PhaseCompleted
-	if response.StopReason == "cancelled" {
-		status, phase = "interrupted", harness.PhaseDeclined
-	}
-	s.emit(harness.Event{Kind: harness.EventTurnCompleted, SessionID: sessionID, TurnID: turnID, Status: status, Phase: phase, Reason: response.StopReason})
-	return nil
 }
 
-// Interrupt sends session/cancel. ACP requires the client to answer every
-// pending permission request with "cancelled" once it cancels.
+// Interrupt cancels the running turn. ACP requires the client to answer
+// every pending permission request with "cancelled" once it cancels; later
+// requests in the turn get the same answer.
 func (s *session) Interrupt(ctx context.Context) error {
 	s.mu.Lock()
-	sessionID, running := s.sessionID, s.running
+	sessionID, running, prompted := s.sessionID, s.running, s.prompted
+	if running {
+		s.cancelling = true
+	}
 	pending := s.takePending()
 	s.mu.Unlock()
 	if !running || sessionID == "" {
 		return errors.New("no running turn")
 	}
 	for requestID, permission := range pending {
-		_ = s.answer(ctx, permission, "")
+		s.answerLater(permission)
 		s.emit(harness.Event{Kind: harness.EventApprovalRequested, Phase: harness.PhaseCancelled, SessionID: sessionID, RequestID: requestID})
 	}
-	return s.notify(ctx, "session/cancel", cancelParams{SessionID: sessionID})
+	if prompted {
+		s.sendCancel(sessionID)
+	}
+	return nil
+}
+
+func (s *session) sendCancel(sessionID string) {
+	ctx, cancel := context.WithTimeout(s.lifetime, s.cancelTimeout)
+	defer cancel()
+	_ = s.notify(ctx, "session/cancel", cancelParams{SessionID: sessionID})
 }
 
 func (s *session) Events() <-chan harness.Event { return s.stream.Events() }

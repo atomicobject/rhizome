@@ -24,7 +24,7 @@ func TestStatusGroupsModelsByThinkingLevel(t *testing.T) {
 	for _, model := range status.Models {
 		byID[model.ID] = model
 	}
-	require.Equal(t, harness.ModelOption{ID: "gemini-4-neon", DisplayName: "Gemini 4 Neon", Efforts: []string{"low", "medium", "high", "xhigh"}, Default: true}, byID["gemini-4-neon"])
+	require.Equal(t, harness.ModelOption{ID: "gemini-4-neon", DisplayName: "Gemini 4 Neon", Efforts: []string{"low", "medium", "high", "xhigh"}, DefaultEffort: "high", Default: true}, byID["gemini-4-neon"])
 	require.Equal(t, []string{"low", "medium", "high"}, byID["claude-opus-5-5"].Efforts)
 	// Families listed once keep their full ID, as the agent's model option does.
 	require.Equal(t, harness.ModelOption{ID: "gpt-oss-120b-medium", DisplayName: "GPT-OSS 120B (Medium)"}, byID["gpt-oss-120b-medium"])

@@ -62,6 +62,41 @@ func writes(t *testing.T, script *harnesstest.ScriptedIO) []frame {
 	return frames
 }
 
+// requestCount counts the client's requests, which carry a method and an id.
+func requestCount(script *harnesstest.ScriptedIO) int {
+	n := 0
+	for _, line := range script.Writes() {
+		var f frame
+		if json.Unmarshal([]byte(line), &f) == nil && f.Method != "" && len(f.ID) > 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// reply answers the client's next requests in order, each after it is written.
+func reply(script *harnesstest.ScriptedIO, lines ...string) {
+	base := requestCount(script)
+	go func() {
+		for i, line := range lines {
+			for requestCount(script) <= base+i {
+				time.Sleep(time.Millisecond)
+			}
+			script.Push(line)
+		}
+	}()
+}
+
+// started returns a session that answered initialize and session/new.
+func started(t *testing.T, options harness.SessionOptions) (*harnesstest.ScriptedIO, harness.Session) {
+	t.Helper()
+	script := harnesstest.NewScriptedIO()
+	reply(script, initialized, opened)
+	session, err := testDriver(script, nil).StartSession(context.Background(), options)
+	require.NoError(t, err)
+	return script, session
+}
+
 func awaitWrites(t *testing.T, script *harnesstest.ScriptedIO, n int) {
 	t.Helper()
 	require.Eventually(t, func() bool { return script.WriteCount() >= n }, time.Second, time.Millisecond)
@@ -79,7 +114,8 @@ func collect(events <-chan harness.Event, until harness.EventKind) []harness.Eve
 }
 
 func TestStartSessionSendsOptions(t *testing.T) {
-	script := harnesstest.NewScriptedIO(initialized, opened,
+	script := harnesstest.NewScriptedIO()
+	reply(script, initialized, opened,
 		`{"jsonrpc":"2.0","id":3,"result":{}}`, `{"jsonrpc":"2.0","id":4,"result":{}}`, `{"jsonrpc":"2.0","id":5,"result":{}}`)
 	var launched []string
 	session, err := testDriver(script, &launched).StartSession(context.Background(), harness.SessionOptions{
@@ -113,7 +149,8 @@ func TestStartSessionSendsOptions(t *testing.T) {
 }
 
 func TestFullAccessLaunchesWithoutPermissionPrompts(t *testing.T) {
-	script := harnesstest.NewScriptedIO(initialized, opened)
+	script := harnesstest.NewScriptedIO()
+	reply(script, initialized, opened)
 	var launched []string
 	session, err := testDriver(script, &launched).StartSession(context.Background(), harness.SessionOptions{Cwd: "/vault", PermissionMode: harness.PermissionFullAccess})
 	require.NoError(t, err)
@@ -123,7 +160,8 @@ func TestFullAccessLaunchesWithoutPermissionPrompts(t *testing.T) {
 }
 
 func TestResumeFallsBackToNewSession(t *testing.T) {
-	script := harnesstest.NewScriptedIO(initialized,
+	script := harnesstest.NewScriptedIO()
+	reply(script, initialized,
 		`{"jsonrpc":"2.0","id":2,"error":{"code":-32603,"message":"Failed to read session old; retry, or load it with session/load"}}`,
 		`{"jsonrpc":"2.0","id":3,"result":{"sessionId":"sess-2"}}`)
 	session, err := testDriver(script, nil).StartSession(context.Background(), harness.SessionOptions{Cwd: "/vault", Resume: "old"})
@@ -137,10 +175,8 @@ func TestResumeFallsBackToNewSession(t *testing.T) {
 }
 
 func TestTurnStreamsEventsAndApprovals(t *testing.T) {
-	script := harnesstest.NewScriptedIO(initialized, opened)
-	session, err := testDriver(script, nil).StartSession(context.Background(), harness.SessionOptions{Cwd: "/vault",
+	script, session := started(t, harness.SessionOptions{Cwd: "/vault",
 		MCPServers: []harness.MCPServer{{Name: "rhizome_page", Command: "rzm", AutoApproveTools: []string{"page_text"}}}})
-	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { done <- session.SendTurn(context.Background(), "list files") }()
 	awaitWrites(t, script, 3)
@@ -197,9 +233,7 @@ func TestTurnStreamsEventsAndApprovals(t *testing.T) {
 }
 
 func TestInterruptCancelsTurnAndPendingApproval(t *testing.T) {
-	script := harnesstest.NewScriptedIO(initialized, opened)
-	session, err := testDriver(script, nil).StartSession(context.Background(), harness.SessionOptions{Cwd: "/vault"})
-	require.NoError(t, err)
+	script, session := started(t, harness.SessionOptions{Cwd: "/vault"})
 	done := make(chan error, 1)
 	go func() { done <- session.SendTurn(context.Background(), "work") }()
 	awaitWrites(t, script, 3)
@@ -214,9 +248,17 @@ func TestInterruptCancelsTurnAndPendingApproval(t *testing.T) {
 	require.Equal(t, "session/cancel", frames[4].Method)
 	require.Error(t, session.Respond("1", harness.DecisionAllow))
 
+	// A request that arrives while the turn is cancelling is cancelled too.
+	script.Push(`{"jsonrpc":"2.0","id":"2","method":"session/request_permission","params":{"sessionId":"sess-1","toolCall":{"toolCallId":"c2","name":"run_command","kind":"execute"},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"}]}}`)
+	awaitWrites(t, script, 6)
+	require.JSONEq(t, `{"outcome":{"outcome":"cancelled"}}`, string(writes(t, script)[5].Result))
+
 	script.Push(`{"jsonrpc":"2.0","id":3,"result":{"stopReason":"cancelled"}}`)
 	require.NoError(t, <-done)
 	events := collect(session.Events(), harness.EventTurnCompleted)
+	for _, event := range events {
+		require.NotEqual(t, "c2", event.ItemID, "a cancelled request shows no approval")
+	}
 	completed := events[len(events)-1]
 	require.Equal(t, "interrupted", completed.Status)
 	require.Equal(t, harness.PhaseDeclined, completed.Phase)
@@ -224,9 +266,7 @@ func TestInterruptCancelsTurnAndPendingApproval(t *testing.T) {
 }
 
 func TestSecondTurnRejected(t *testing.T) {
-	script := harnesstest.NewScriptedIO(initialized, opened)
-	session, err := testDriver(script, nil).StartSession(context.Background(), harness.SessionOptions{Cwd: "/vault"})
-	require.NoError(t, err)
+	script, session := started(t, harness.SessionOptions{Cwd: "/vault"})
 	done := make(chan error, 1)
 	go func() { done <- session.SendTurn(context.Background(), "one") }()
 	awaitWrites(t, script, 3)
@@ -240,9 +280,7 @@ func TestSecondTurnRejected(t *testing.T) {
 // one that exits mid-turn reports it.
 func TestEOFReportsErrorOnlyDuringTurn(t *testing.T) {
 	for _, midTurn := range []bool{false, true} {
-		script := harnesstest.NewScriptedIO(initialized, opened)
-		session, err := testDriver(script, nil).StartSession(context.Background(), harness.SessionOptions{Cwd: "/vault"})
-		require.NoError(t, err)
+		script, session := started(t, harness.SessionOptions{Cwd: "/vault"})
 		done := make(chan error, 1)
 		go func() { done <- session.SendTurn(context.Background(), "go") }()
 		awaitWrites(t, script, 3)
@@ -265,4 +303,44 @@ func TestEOFReportsErrorOnlyDuringTurn(t *testing.T) {
 		}
 		require.NoError(t, session.Stop())
 	}
+}
+
+// A model change that gets no reply fails in bounded time, blocks turns while
+// it waits, and is sent again next time since agy may still apply it.
+func TestSetModelWithoutReplyFailsAndRetries(t *testing.T) {
+	script := harnesstest.NewScriptedIO()
+	reply(script, initialized, opened)
+	driver := testDriver(script, nil)
+	driver.cancelTimeout = 50 * time.Millisecond
+	session, err := driver.StartSession(context.Background(), harness.SessionOptions{Cwd: "/vault"})
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() { done <- session.SetModel(context.Background(), "gemini-4-carbon", "") }()
+	awaitWrites(t, script, 3)
+	require.ErrorIs(t, session.SendTurn(context.Background(), "now"), harness.ErrTurnStart)
+	require.ErrorIs(t, <-done, harness.ErrTimeout)
+
+	go func() { done <- session.SetModel(context.Background(), "gemini-4-carbon", "") }()
+	awaitWrites(t, script, 4)
+	require.JSONEq(t, `{"sessionId":"sess-1","configId":"model","value":"gemini-4-carbon"}`, string(writes(t, script)[3].Params))
+	script.Push(`{"jsonrpc":"2.0","id":4,"result":{}}`)
+	require.NoError(t, <-done)
+	require.NoError(t, session.Stop())
+}
+
+// The final prompt response is handled before the exit that follows it.
+func TestPromptResponseBeforeExitCompletesTurn(t *testing.T) {
+	script, session := started(t, harness.SessionOptions{Cwd: "/vault"})
+	done := make(chan error, 1)
+	go func() { done <- session.SendTurn(context.Background(), "go") }()
+	awaitWrites(t, script, 3)
+	script.Push(`{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}`)
+	require.NoError(t, script.Close())
+	var kinds []harness.EventKind
+	for event := range session.Events() {
+		kinds = append(kinds, event.Kind)
+	}
+	require.NoError(t, <-done)
+	require.Equal(t, []harness.EventKind{harness.EventTurnStarted, harness.EventTurnCompleted}, kinds)
+	require.NoError(t, session.Stop())
 }

@@ -114,6 +114,11 @@ func parseModels(listing string) []harness.ModelOption {
 		slices.SortFunc(models[i].Efforts, func(a, b string) int {
 			return slices.Index(effortOrder, a) - slices.Index(effortOrder, b)
 		})
+		// A new agy session thinks at high, and the level carries across
+		// model changes, so chat always sends a concrete level.
+		if slices.Contains(models[i].Efforts, "high") {
+			models[i].DefaultEffort = "high"
+		}
 	}
 	if len(models) > 0 {
 		models[0].Default = true

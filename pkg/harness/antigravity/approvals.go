@@ -49,6 +49,14 @@ func (s *session) answer(ctx context.Context, permission pendingPermission, deci
 	return s.transport.Send(ctx, rpcMessage{JSONRPC: "2.0", ID: permission.id, Result: encoded})
 }
 
+// answerLater answers "cancelled" within a short bound, for a request the
+// turn no longer waits on.
+func (s *session) answerLater(permission pendingPermission) {
+	ctx, cancel := context.WithTimeout(s.lifetime, 2*time.Second)
+	defer cancel()
+	_ = s.answer(ctx, permission, "")
+}
+
 func findOption(options []permissionOption, kind string) string {
 	for _, option := range options {
 		if option.Kind == kind {
@@ -83,7 +91,7 @@ func (s *session) handleRequest(message rpcMessage) {
 	}
 	requestID := displayID(message.ID)
 	s.mu.Lock()
-	if s.stopped || !s.running {
+	if s.stopped || !s.running || s.cancelling {
 		s.mu.Unlock()
 		_ = s.answer(ctx, permission, "")
 		return

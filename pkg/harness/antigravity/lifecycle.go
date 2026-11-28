@@ -40,11 +40,15 @@ func (s *session) fail(err error) {
 		s.stopped = true
 		s.terminalErr = err
 	}
-	sessionID, turnID, running := s.sessionID, s.turnID, s.running
+	sessionID, turnID, running, done := s.sessionID, s.turnID, s.running, s.turnDone
 	s.pending = make(map[string]pendingPermission)
 	s.mu.Unlock()
 	if running {
 		s.emit(harness.Event{Kind: harness.EventError, Phase: harness.PhaseFailed, SessionID: sessionID, TurnID: turnID, Text: err.Error()})
+	}
+	if done != nil {
+		s.endTurn(done)
+		done <- harness.Phase(harness.ErrTransportClosed, err)
 	}
 	s.cancel()
 	ctx, cancel := context.WithTimeout(context.Background(), s.shutdownTimeout)
@@ -89,10 +93,6 @@ func (s *session) request(ctx context.Context, phase error, method string, param
 		return s.transportError()
 	}
 	s.responses[string(id)] = response
-	if early, ok := s.backlog[string(id)]; ok {
-		delete(s.backlog, string(id))
-		response <- early
-	}
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -163,12 +163,12 @@ func (s *session) readLoop() {
 			s.emitDiagnostic("unknown Antigravity notification: " + message.Method)
 		default:
 			s.mu.Lock()
+			prompt := s.promptID != "" && s.promptID == string(message.ID)
 			waiter := s.responses[string(message.ID)]
-			if waiter == nil {
-				s.backlog[string(message.ID)] = message
-			}
 			s.mu.Unlock()
-			if waiter != nil {
+			if prompt {
+				s.completeTurn(message)
+			} else if waiter != nil {
 				waiter <- message
 			}
 		}

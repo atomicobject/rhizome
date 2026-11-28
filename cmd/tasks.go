@@ -16,12 +16,20 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/tasks"
 	"github.com/atomicobject/rhizome/pkg/app/web"
 	"github.com/atomicobject/rhizome/pkg/harness"
+	"github.com/atomicobject/rhizome/pkg/harness/claude"
+	"github.com/atomicobject/rhizome/pkg/harness/codex"
 	"github.com/atomicobject/rhizome/pkg/repositorytrust"
 	"github.com/spf13/cobra"
 )
 
 func registerTasksFamily(rootCmd *cobra.Command) {
-	rootCmd.AddCommand(newTasksCmd(registeredHarnesses))
+	rootCmd.AddCommand(newTasksCmd(taskHarnesses))
+}
+
+// taskHarnesses are the agents scheduled tasks run on. Antigravity is
+// chat-only: tasks need its MCP listing and an interactive launch it lacks.
+func taskHarnesses() map[harness.Kind]harness.Harness {
+	return map[harness.Kind]harness.Harness{harness.KindCodex: codex.New(), harness.KindClaude: claude.New()}
 }
 
 func newTasksCmd(registry harnessRegistry) *cobra.Command {

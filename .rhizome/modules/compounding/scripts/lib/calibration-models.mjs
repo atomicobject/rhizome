@@ -13,7 +13,7 @@ export async function calibrationProfile(opts, clients, store) {
   const statuses = await clients.harnessStatus();
   let provider = opts.harness || await clients.configuredHarness?.();
   if (!provider) {
-    const ready = statuses.filter((s) => s.installed && s.loggedIn);
+    const ready = statuses.filter((s) => ["claude", "codex"].includes(s.kind) && s.installed && s.loggedIn);
     if (ready.length !== 1) throw new Error("pass --harness claude|codex: no unique signed-in provider");
     provider = ready[0].kind;
   }
