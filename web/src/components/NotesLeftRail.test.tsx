@@ -584,6 +584,24 @@ describe("NotesLeftRail", () => {
     ]);
   });
 
+  it("keeps pins in memory when storage refuses to save them", async () => {
+    registerRailData("__all__", allNotes, [coverageView]);
+
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("full");
+    });
+
+    render(<NotesLeftRail {...props({ vaultKey: "vault-full" })} />);
+    const collections = await screen.findByRole("region", { name: "Collections" });
+    fireEvent.click(await within(collections).findByRole("button", { name: "Pin Coverage" }));
+    fireEvent.click(within(collections).getByRole("button", { name: "Expand Other" }));
+    fireEvent.click(within(collections).getByRole("button", { name: "Pin Document" }));
+
+    const pinned = within(collections).getByRole("navigation", { name: "Pinned" });
+    expect(within(pinned).getAllByRole("button", { name: /^Unpin/ })).toHaveLength(2);
+    setItem.mockRestore();
+  });
+
   it("retains disabled embedded implementors while hiding standalone embedded types", async () => {
     registerRailData("__all__", allNotes);
 

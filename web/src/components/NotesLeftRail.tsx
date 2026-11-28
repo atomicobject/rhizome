@@ -1,5 +1,5 @@
 import { buildRailGroups, label, type RailGroup } from "./noteRailGroups";
-import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
   OntologyEditSessionResponse,
@@ -55,13 +55,8 @@ function usePins(vaultKey: string | null) {
 
   if (state.key !== key) setState({ key, pins });
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(state.key, JSON.stringify(state.pins));
-    } catch {
-      // Browser storage is optional; pins last until reload.
-    }
-  }, [state]);
+  // The vault whose latest pins storage refused to save.
+  const unsaved = useRef<string | null>(null);
 
   // Another tab's pin changes show here too.
   useEffect(() => {
@@ -74,14 +69,21 @@ function usePins(vaultKey: string | null) {
     return () => window.removeEventListener("storage", sync);
   }, [key]);
 
-  // A change starts from the saved pins, so it keeps pins another tab added.
+  // A change starts from the saved pins, so it keeps pins another tab added,
+  // unless this tab's pins could not be saved.
   const toggle = (pin: string) => {
-    const saved = readPins(key) ?? pins;
+    const current = unsaved.current === key ? pins : (readPins(key) ?? pins);
+    const next = current.includes(pin) ? current.filter((item) => item !== pin) : [...current, pin];
 
-    setState({
-      key,
-      pins: saved.includes(pin) ? saved.filter((item) => item !== pin) : [...saved, pin],
-    });
+    try {
+      window.localStorage.setItem(key, JSON.stringify(next));
+      unsaved.current = null;
+    } catch {
+      // Browser storage is optional; pins last until reload.
+      unsaved.current = key;
+    }
+
+    setState({ key, pins: next });
   };
 
   return { pins, toggle };
