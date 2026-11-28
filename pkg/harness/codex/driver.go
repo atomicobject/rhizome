@@ -251,7 +251,7 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 		return err
 	}
 	s.stateMu.Lock()
-	if s.turnID == "" {
+	if s.turnID == "" && s.turnDone == done {
 		s.turnID = started.ID
 	}
 	s.stateMu.Unlock()
@@ -286,7 +286,7 @@ func (s *session) startTurn(ctx context.Context, params turnStartParams) (turn, 
 	select {
 	case value := <-result:
 		if s.lifetime.Err() != nil {
-			return turn{}, s.transportError()
+			return s.startedBeforeClose(value)
 		}
 		if ctx.Err() != nil {
 			return turn{}, s.cancelTurn(ctx.Err(), s.currentTurnDone())
@@ -294,12 +294,22 @@ func (s *session) startTurn(ctx context.Context, params turnStartParams) (turn, 
 		return value.turn, s.preferTerminal(value.err)
 	case <-ctx.Done():
 		if s.lifetime.Err() != nil {
-			return turn{}, s.transportError()
+			return s.startedBeforeClose(<-result)
 		}
 		return turn{}, s.cancelTurn(ctx.Err(), s.currentTurnDone())
 	case <-s.lifetime.Done():
-		return turn{}, s.transportError()
+		return s.startedBeforeClose(<-result)
 	}
+}
+
+// startedBeforeClose keeps a turn that started before the session closed,
+// so SendTurn can still return the result the reader delivered for it. The
+// start request itself ends promptly once the session closes.
+func (s *session) startedBeforeClose(value turnStartResult) (turn, error) {
+	if value.err == nil {
+		return value.turn, nil
+	}
+	return turn{}, s.transportError()
 }
 
 func (s *session) cancelTurn(ctxErr error, done <-chan error) error {
