@@ -110,9 +110,13 @@ func toolEvent(event harness.Event, call toolCall, content json.RawMessage, star
 		if json.Unmarshal(call.RawOutput, &output) == nil {
 			event.ExitCode = output.ExitCode
 			if output.Output != "" {
-				event.Text = output.Output
 				encoded, _ := json.Marshal(output.Output)
 				event.Output, event.Truncated = harness.BoundedRaw(encoded)
+				// Text carries the same output, so it gets the same bound.
+				event.Text = output.Output
+				if len(event.Text) > harness.MaxOutputBytes {
+					event.Text = strings.ToValidUTF8(event.Text[:harness.MaxOutputBytes], "")
+				}
 			}
 		}
 	case "edit", "delete", "move":

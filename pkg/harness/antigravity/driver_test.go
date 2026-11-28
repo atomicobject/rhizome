@@ -367,3 +367,12 @@ func TestAllowNeverSelectsStandingOption(t *testing.T) {
 	require.NoError(t, session.Stop())
 	require.Error(t, <-done)
 }
+
+func TestCommandOutputIsBounded(t *testing.T) {
+	long := strings.Repeat("x", harness.MaxOutputBytes+100)
+	call := toolCall{ToolCallID: "c1", Kind: "execute", Status: "completed", RawOutput: json.RawMessage(`{"output":"` + long + `","exit_code":0}`)}
+	event := toolEvent(harness.Event{}, call, nil, false)
+	require.Len(t, event.Text, harness.MaxOutputBytes)
+	require.True(t, event.Truncated)
+	require.LessOrEqual(t, len(event.Output), harness.MaxOutputBytes)
+}
