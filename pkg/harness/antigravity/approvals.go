@@ -31,7 +31,8 @@ func (s *session) answer(ctx context.Context, permission pendingPermission, deci
 	var kinds []string
 	switch decision {
 	case harness.DecisionAllow:
-		kinds = []string{"allow_once", "allow_always"}
+		// Never widen a one-time allow to a standing one.
+		kinds = []string{"allow_once"}
 	case harness.DecisionAllowForSession:
 		kinds = []string{"allow_always", "allow_once"}
 	case harness.DecisionDeny:

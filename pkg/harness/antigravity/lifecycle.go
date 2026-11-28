@@ -18,11 +18,17 @@ func (s *session) Stop() error {
 		s.stopped = true
 		pending := s.takePending()
 		s.mu.Unlock()
+		// Answers get at most half the deadline, leaving time to reap the child.
+		answers, stopAnswers := context.WithTimeout(ctx, s.shutdownTimeout/2)
 		for _, permission := range pending {
-			writeCtx, cancelWrite := context.WithTimeout(ctx, stopWriteTimeout)
+			if answers.Err() != nil {
+				break
+			}
+			writeCtx, cancelWrite := context.WithTimeout(answers, stopWriteTimeout)
 			_ = s.answer(writeCtx, permission, "")
 			cancelWrite()
 		}
+		stopAnswers()
 		s.cancel()
 		s.closeErr = s.transport.Close(ctx)
 		waitReader(ctx, &s.reader)

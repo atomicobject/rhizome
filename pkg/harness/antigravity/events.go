@@ -99,6 +99,7 @@ func mergeToolCall(prior, update toolCall) toolCall {
 func toolEvent(event harness.Event, call toolCall, content json.RawMessage, started bool) harness.Event {
 	event.ItemID, event.Status, event.Name = call.ToolCallID, call.Status, toolName(call)
 	event.Phase = toolPhase(call.Status, started)
+	event.Input = append(json.RawMessage(nil), call.RawInput...)
 	switch call.Kind {
 	case "execute":
 		event.Kind, event.Command = harness.EventCommandExecution, commandLine(call)
@@ -118,7 +119,6 @@ func toolEvent(event harness.Event, call toolCall, content json.RawMessage, star
 		event.Kind, event.Paths = harness.EventFileChange, locationPaths(call)
 	default:
 		event.Kind = harness.EventToolCall
-		event.Input = append(json.RawMessage(nil), call.RawInput...)
 		output := call.RawOutput
 		if text := contentText(content); text != "" && (len(output) == 0 || string(output) == "{}") {
 			output, _ = json.Marshal(text)

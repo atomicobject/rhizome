@@ -227,6 +227,7 @@ func TestTurnStreamsEventsAndApprovals(t *testing.T) {
 	}, got)
 	finished := events[4]
 	require.Equal(t, "ls", finished.Command)
+	require.JSONEq(t, `{"CommandLine":"ls"}`, string(finished.Input))
 	require.Equal(t, 0, *finished.ExitCode)
 	require.Equal(t, harness.TokenUsage{InputTokens: 7, CachedInputTokens: 3, OutputTokens: 2, ReasoningOutputTokens: 1, TotalTokens: 13}, events[6].Usage)
 	require.NoError(t, session.Stop())
@@ -345,4 +346,24 @@ func TestPromptResponseBeforeExitCompletesTurn(t *testing.T) {
 	require.NoError(t, <-done)
 	require.Equal(t, []harness.EventKind{harness.EventTurnStarted, harness.EventTurnCompleted}, kinds)
 	require.NoError(t, session.Stop())
+}
+
+// A plain Allow never widens to a standing allow; allow-for-session does.
+func TestAllowNeverSelectsStandingOption(t *testing.T) {
+	script, session := started(t, harness.SessionOptions{Cwd: "/vault"})
+	done := make(chan error, 1)
+	go func() { done <- session.SendTurn(context.Background(), "work") }()
+	awaitWrites(t, script, 3)
+	for i, decision := range []harness.Decision{harness.DecisionAllow, harness.DecisionAllowForSession} {
+		id := []string{"1", "2"}[i]
+		script.Push(`{"jsonrpc":"2.0","id":"` + id + `","method":"session/request_permission","params":{"sessionId":"sess-1","toolCall":{"toolCallId":"c` + id + `","name":"write_file","kind":"edit"},"options":[{"optionId":"always","name":"Always","kind":"allow_always"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]}}`)
+		collect(session.Events(), harness.EventApprovalRequested)
+		require.NoError(t, session.Respond(id, decision))
+	}
+	awaitWrites(t, script, 5)
+	frames := writes(t, script)
+	require.JSONEq(t, `{"outcome":{"outcome":"cancelled"}}`, string(frames[3].Result))
+	require.JSONEq(t, `{"outcome":{"outcome":"selected","optionId":"always"}}`, string(frames[4].Result))
+	require.NoError(t, session.Stop())
+	require.Error(t, <-done)
 }
