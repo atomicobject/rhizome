@@ -272,46 +272,6 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 	}
 }
 
-type turnStartResult struct {
-	turn turn
-	err  error
-}
-
-func (s *session) startTurn(ctx context.Context, params turnStartParams) (turn, error) {
-	result := make(chan turnStartResult, 1)
-	go func() {
-		started, err := s.client.startTurn(ctx, params, nil)
-		result <- turnStartResult{turn: started, err: err}
-	}()
-	select {
-	case value := <-result:
-		if s.lifetime.Err() != nil {
-			return s.startedBeforeClose(value)
-		}
-		if ctx.Err() != nil {
-			return turn{}, s.cancelTurn(ctx.Err(), s.currentTurnDone())
-		}
-		return value.turn, s.preferTerminal(value.err)
-	case <-ctx.Done():
-		if s.lifetime.Err() != nil {
-			return s.startedBeforeClose(<-result)
-		}
-		return turn{}, s.cancelTurn(ctx.Err(), s.currentTurnDone())
-	case <-s.lifetime.Done():
-		return s.startedBeforeClose(<-result)
-	}
-}
-
-// startedBeforeClose keeps a turn that started before the session closed,
-// so SendTurn can still return the result the reader delivered for it. The
-// start request itself ends promptly once the session closes.
-func (s *session) startedBeforeClose(value turnStartResult) (turn, error) {
-	if value.err == nil {
-		return value.turn, nil
-	}
-	return turn{}, s.transportError()
-}
-
 func (s *session) cancelTurn(ctxErr error, done <-chan error) error {
 	timer := time.NewTimer(s.cancelTimeout)
 	defer timer.Stop()
