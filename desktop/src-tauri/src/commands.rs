@@ -491,7 +491,12 @@ pub async fn desktop_request(
             let url = match harness.as_str() {
                 "claude" => "https://docs.anthropic.com/en/docs/claude-code/setup",
                 "codex" => "https://github.com/openai/codex",
-                _ => return Err("Choose Claude Code or Codex.".to_string().into()),
+                "antigravity" => "https://antigravity.google/docs/getting-started?tab=cli",
+                _ => {
+                    return Err("Choose Claude Code, Codex, or Antigravity."
+                        .to_string()
+                        .into())
+                }
             };
             app.opener()
                 .open_url(url, None::<&str>)

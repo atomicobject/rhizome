@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -396,8 +397,12 @@ type stderrTail struct {
 	lines []string
 }
 
+// ansiEscape matches terminal color and cursor sequences, which CLIs such
+// as Codex write to stderr even when it is not a terminal.
+var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+
 func (t *stderrTail) add(line string) {
-	line = strings.TrimSpace(line)
+	line = strings.TrimSpace(ansiEscape.ReplaceAllString(line, ""))
 	if line == "" {
 		return
 	}

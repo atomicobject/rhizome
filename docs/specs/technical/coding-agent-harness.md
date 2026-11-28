@@ -4,14 +4,14 @@ id: SPEC-0101
 aliases: [SPEC-0101, coding-agent-harness]
 summary: "Drive Claude Code and Codex as child-process harnesses over stdio for chat, one-shot generation, and specialized in-code agents, using the user's own subscriptions and a per-user harness setting."
 spec-status: active
-last-updated: 2026-11-14
+last-updated: 2026-11-28
 ---
 
 # Coding-agent harness
 
 ## Summary
 
-Rhizome calls large language models through the user's installed coding agents, Claude Code and Codex, instead of vendor HTTP APIs. One Go harness boundary owns process lifecycle, protocol framing, sessions, turns, approvals, interrupts, status, and one-shot structured generation. Both harnesses are child processes speaking newline-delimited JSON over stdio: Codex through `codex app-server` (JSON-RPC 2.0) and Claude Code through `claude -p --input-format stream-json --output-format stream-json` with its control-request protocol. No Node sidecar and no vendor API keys are required.
+Rhizome calls large language models through the user's installed coding agents, Claude Code and Codex, instead of vendor HTTP APIs. One Go harness boundary owns process lifecycle, protocol framing, sessions, turns, approvals, interrupts, status, and one-shot structured generation. Both harnesses are child processes speaking newline-delimited JSON over stdio: Codex through `codex app-server` (JSON-RPC 2.0) and Claude Code through `claude -p --input-format stream-json --output-format stream-json` with its control-request protocol. No Node sidecar and no vendor API keys are required. A third driver runs Antigravity (`agy acp`, the Agent Client Protocol) for chat sessions; it has no one-shot generation.
 
 The built-in chat is the first consumer. Automations and agentic commands are the reason the boundary exists: any caller composes a session from instructions, a tool allowlist, a permission mode, and optional MCP servers, so specialized agents can be defined in code without touching the drivers. This spec supersedes the design direction of the unmerged PR #101 (Codex-only, tool-catalog parity, MCP bridge); it reuses that branch's Codex app-server client primitives where they still fit.
 

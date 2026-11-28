@@ -232,3 +232,9 @@ func TestJSONStdioChildHelper(t *testing.T) {
 		time.Sleep(time.Hour)
 	}
 }
+
+func TestStderrTailDropsTerminalEscapes(t *testing.T) {
+	var tail stderrTail
+	tail.add("\x1b[2m2026-11-28T16:03:38Z\x1b[0m \x1b[31mERROR\x1b[0m \x1b[2mcodex_app_server\x1b[0m\x1b[2m:\x1b[0m warning")
+	require.Equal(t, "2026-11-28T16:03:38Z ERROR codex_app_server: warning", tail.summary())
+}

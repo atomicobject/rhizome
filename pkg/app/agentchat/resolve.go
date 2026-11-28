@@ -10,7 +10,9 @@ import (
 )
 
 // ResolveHarness returns the harness the caller named, else the user's
-// agent.harness setting, else the only harness installed and signed in.
+// agent.harness setting, else the only harness installed and signed in. When
+// the setting names an agent this caller cannot use, such as chat's
+// Antigravity for scheduled tasks, it takes the first ready one in chat's order.
 func ResolveHarness(ctx context.Context, requested string, drivers map[harness.Kind]harness.Harness, configured func() (harness.Kind, error)) (harness.Kind, error) {
 	var choices []string
 	for kind := range drivers {
@@ -39,6 +41,13 @@ func ResolveHarness(ctx context.Context, requested string, drivers map[harness.K
 	}
 	if len(ready) == 1 {
 		return harness.Kind(ready[0]), nil
+	}
+	if kind != "" {
+		for _, candidate := range harnessOrder {
+			if slices.Contains(ready, string(candidate)) {
+				return candidate, nil
+			}
+		}
 	}
 	found := "no provider is installed and signed in"
 	if len(ready) > 1 {

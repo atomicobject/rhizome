@@ -208,6 +208,9 @@ func (s *session) handleNotification(message rpcMessage) {
 		done := s.turnDone
 		s.stateMu.Unlock()
 		if done != nil {
+			// End the turn here, before the reader reads on, so an exit
+			// right after it is not reported as a failed turn.
+			s.clearTurn(done)
 			select {
 			case done <- nil:
 			default:

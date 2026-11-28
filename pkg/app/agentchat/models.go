@@ -16,6 +16,8 @@ import (
 var featuredFamilies = map[harness.Kind][]string{
 	harness.KindClaude: {"opus", "fable", "sonnet"},
 	harness.KindCodex:  {"sol", "astra", "terra"},
+	// Antigravity also offers Claude models; Claude Code is the place for those.
+	harness.KindAntigravity: {"neon", "carbon", "flash"},
 }
 
 var modelVersion = regexp.MustCompile(`^\d+(\.\d+)*$`)

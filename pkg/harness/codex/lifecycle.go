@@ -43,7 +43,7 @@ func (s *session) fail(err error) {
 		s.stopped = true
 		s.terminalErr = err
 	}
-	done, turnID, sessionID := s.turnDone, s.turnID, s.threadID
+	done, turnID, sessionID, running := s.turnDone, s.turnID, s.threadID, s.running
 	clear(s.pending)
 	s.stateMu.Unlock()
 	if done != nil {
@@ -52,7 +52,11 @@ func (s *session) fail(err error) {
 		default:
 		}
 	}
-	s.stream.Emit(harness.Event{Kind: harness.EventError, Phase: harness.PhaseFailed, SessionID: sessionID, TurnID: turnID, Text: err.Error()})
+	// A process that exits between turns, as on shutdown, failed no turn;
+	// the next message starts a new one.
+	if running {
+		s.stream.Emit(harness.Event{Kind: harness.EventError, Phase: harness.PhaseFailed, SessionID: sessionID, TurnID: turnID, Text: err.Error()})
+	}
 	s.cancel()
 	ctx, cancel := context.WithTimeout(context.Background(), s.shutdownTimeout)
 	_ = s.transport.Close(ctx)
@@ -125,4 +129,44 @@ func waitReader(ctx context.Context, reader interface{ Wait() }) {
 	case <-done:
 	case <-ctx.Done():
 	}
+}
+
+type turnStartResult struct {
+	turn turn
+	err  error
+}
+
+func (s *session) startTurn(ctx context.Context, params turnStartParams) (turn, error) {
+	result := make(chan turnStartResult, 1)
+	go func() {
+		started, err := s.client.startTurn(ctx, params, nil)
+		result <- turnStartResult{turn: started, err: err}
+	}()
+	select {
+	case value := <-result:
+		if s.lifetime.Err() != nil {
+			return s.startedBeforeClose(value)
+		}
+		if ctx.Err() != nil {
+			return turn{}, s.cancelTurn(ctx.Err(), s.currentTurnDone())
+		}
+		return value.turn, s.preferTerminal(value.err)
+	case <-ctx.Done():
+		if s.lifetime.Err() != nil {
+			return s.startedBeforeClose(<-result)
+		}
+		return turn{}, s.cancelTurn(ctx.Err(), s.currentTurnDone())
+	case <-s.lifetime.Done():
+		return s.startedBeforeClose(<-result)
+	}
+}
+
+// startedBeforeClose keeps a turn that started before the session closed,
+// so SendTurn can still return the result the reader delivered for it. The
+// start request itself ends promptly once the session closes.
+func (s *session) startedBeforeClose(value turnStartResult) (turn, error) {
+	if value.err == nil {
+		return value.turn, nil
+	}
+	return turn{}, s.transportError()
 }

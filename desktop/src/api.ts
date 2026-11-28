@@ -407,7 +407,7 @@ export interface SetupResult {
   searchHint?: string;
   pin: { version?: string; error?: string };
 }
-export type ChatHarness = "claude" | "codex";
+export type ChatHarness = "claude" | "codex" | "antigravity";
 export interface ChatModel {
   id: string;
   displayName: string;

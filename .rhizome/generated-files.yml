@@ -36,7 +36,7 @@ written:
   .agents/skills/legacy-codebase-assessor/SKILL.md: b67d39b8d24aaa99
   .agents/skills/legacy-codebase-assessor/references/findings-template.md: b730dddb3034b614
   .agents/skills/rhizome/SKILL.md: f3de086ed01c787c
-  .agents/skills/rhizome/references/automation.md: f559078a80cb986c
+  .agents/skills/rhizome/references/automation.md: fd83c2c3a4328797
   .agents/skills/rhizome/references/code-mode.md: dbaf97cd8845d9d5
   .agents/skills/rhizome/references/configuration.md: c44f590db061d480
   .agents/skills/rhizome/references/customization.md: 389cbe972425c2c3
@@ -96,7 +96,7 @@ written:
   .claude/skills/legacy-codebase-assessor/SKILL.md: b67d39b8d24aaa99
   .claude/skills/legacy-codebase-assessor/references/findings-template.md: b730dddb3034b614
   .claude/skills/rhizome/SKILL.md: f3de086ed01c787c
-  .claude/skills/rhizome/references/automation.md: f559078a80cb986c
+  .claude/skills/rhizome/references/automation.md: fd83c2c3a4328797
   .claude/skills/rhizome/references/code-mode.md: dbaf97cd8845d9d5
   .claude/skills/rhizome/references/configuration.md: c44f590db061d480
   .claude/skills/rhizome/references/customization.md: 389cbe972425c2c3
@@ -181,7 +181,7 @@ written:
   .rhizome/modules/compounding/scripts/hook.mjs: efa68e344705ef9a
   .rhizome/modules/compounding/scripts/lib/approvals.mjs: 16da27f1855db130
   .rhizome/modules/compounding/scripts/lib/calibration-data.mjs: 50c7ba8e358f3780
-  .rhizome/modules/compounding/scripts/lib/calibration-models.mjs: 040bd397ef1cbe0c
+  .rhizome/modules/compounding/scripts/lib/calibration-models.mjs: bd0f8f598fb3635f
   .rhizome/modules/compounding/scripts/lib/calibration-score.mjs: 56b8330db4ad1099
   .rhizome/modules/compounding/scripts/lib/calls.mjs: a288e6675d1c6446
   .rhizome/modules/compounding/scripts/lib/episodes.mjs: 192fa78eda45082b
