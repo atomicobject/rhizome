@@ -83,6 +83,7 @@ const ICONS = {
   alert: "M8 2.5 14 13H2zM8 6.5v3M8 11.25v.01",
   edit: "M10.5 2.5 13.5 5.5 6 13H3v-3zM9 4l3 3",
   view: "M2.5 3.5h11v9h-11zM2.5 6.5h11M6.5 6.5v6",
+  pin: "M5.5 2.5h5M6.5 2.5v4l-2 3h7l-2-3v-4M8 9.5v4",
   atlas:
     "M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM2 8h12M8 2c1.7 1.6 2.5 3.6 2.5 6S9.7 12.4 8 14M8 2C6.3 3.6 5.5 5.6 5.5 8s.8 4.4 2.5 6",
 } as const;
@@ -307,6 +308,8 @@ export type TypeTreeProps = {
   activeGroup?: string | null;
   /** Extra rows above a group's types; a group with them starts open. */
   groupContent?: (group: string) => ReactNode;
+  /** A control at the end of each selectable type or interface row, such as Pin. */
+  rowAction?: (name: string, label: string) => ReactNode;
 };
 
 /** The display groups with their types and interfaces. */
@@ -321,6 +324,7 @@ export function TypeTree({
   onSelectGroup,
   activeGroup,
   groupContent,
+  rowAction,
 }: TypeTreeProps) {
   const validationQuery = useValidationQuery(active);
 
@@ -403,6 +407,7 @@ export function TypeTree({
               <span className="ontology-type-row__count">{item.count}</span>
             )}
           </button>
+          {!disabled && rowAction?.(item.name, label(item))}
         </div>
         {hasChildren && expandedNode && node.children.map((child) => renderNode(child, depth + 1))}
       </div>
@@ -419,7 +424,8 @@ export function TypeTree({
         className={`ontology-type-group ontology-type-group--presentation${expandedGroup ? " is-expanded" : " is-collapsed"}`}
         key={group.name}
       >
-        {onSelectGroup ? (
+        {/* A group of only views has no group page to open. */}
+        {onSelectGroup && group.children.length > 0 ? (
           <div className="ontology-type-row-wrap notes-left-rail__section">
             <RailCaret
               open={expandedGroup}

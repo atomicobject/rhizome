@@ -6,7 +6,7 @@ aliases:
   - Experiences
 summary: "Any module, whether a bundled starter, a team's own module, or an ejected starter, can ship an experience: a folder of views with an experience.yml that Rhizome runs as one site, with one long-lived frame per experience in a host frame layer, a sidebar panel at the bottom of the Notes sidebar, a shared record-page shell, reads cached on a composite index generation, cacheable kit assets, and query-layer fixes that make whole-scope and record reads fast for any starter. Rhizome ships one built-in panel, Files, which holds the slot whenever no experience panel does."
 spec-status: active
-last-updated: 2026-11-17
+last-updated: 2026-11-28
 ---
 
 # Experiences
@@ -150,7 +150,7 @@ This spec adds the **experience**: a folder of views inside any views root, decl
 - An experience MUST be declared by `experience.yml` in a folder under any views root. Every view definition in that folder or below it belongs to the experience. An `experience.yml` below another experience's folder MUST be a validation error, and the inner folder's views MUST stay in the outer experience.
 - Fields, all optional except `title`:
   - `title`: the experience's name.
-  - `group`: a display group the experience presents (R6).
+  - `group`: a display group the experience presents (R6). The experience's standalone views without a `mount.group` sit under it in the sidebar, or under the experience's `title` when it has no `group`.
   - `types`: type or interface names the experience presents beyond those its views mount on (R6).
   - `panel`: the ID of a view definition in the folder whose mount is `{ kind: panel }` (R6).
   - `tailwind`: whether the experience's frames load the runtime Tailwind compiler (R5). Default true.

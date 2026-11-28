@@ -391,11 +391,80 @@ describe("NotesLeftRail", () => {
     expect(within(collections).getByRole("button", { name: "Collapse Knowledge" })).toBeVisible();
     expect(within(collections).getAllByText("Knowledge")).toHaveLength(1);
     expect(view.closest(".ontology-type-group--presentation")).not.toBeNull();
-    // Views without a matching type group keep their own labelled section.
+    // Views without a matching type group form a group of their own.
     expect(within(collections).getByRole("navigation", { name: "Views" })).toBeVisible();
 
     fireEvent.click(within(collections).getByRole("button", { name: "Collapse Knowledge" }));
     expect(within(collections).queryByRole("button", { name: "Knowledge board" })).toBeNull();
+  });
+
+  it("gives a view group without types its own section, which toggles and opens no group page", async () => {
+    const today: ViewCatalogEntry = {
+      ...coverageView,
+      id: "matters.today",
+      name: "Today",
+      mount: { kind: "standalone", group: "Matters", order: 1 },
+    };
+
+    const onSelectGroup = vi.fn();
+    registerRailData("__all__", allNotes, [coverageView, today]);
+    render(<NotesLeftRail {...props({ summary: presentationSummary, onSelectGroup })} />);
+
+    const collections = await screen.findByRole("region", { name: "Collections" });
+    const matters = await within(collections).findByRole("navigation", { name: "Matters" });
+
+    expect(within(matters).getByRole("button", { name: "Today" })).toBeVisible();
+    expect(within(collections).queryByText("Types")).toBeNull();
+
+    // Groups keep name order with Other last.
+    const headers = [...collections.querySelectorAll(".notes-left-rail__section")].map(
+      (header) => header.textContent,
+    );
+
+    expect(headers.indexOf("Matters")).toBeLessThan(headers.indexOf("Views"));
+    expect(headers.at(-1)).toBe("Other");
+
+    fireEvent.click(within(collections).getByRole("button", { name: "Matters" }));
+    expect(onSelectGroup).not.toHaveBeenCalled();
+    expect(within(collections).queryByRole("button", { name: "Today" })).toBeNull();
+  });
+
+  it("pins views and types into a Pinned section that shows only while something is pinned", async () => {
+    window.localStorage.clear();
+    const onOpenConfiguredView = vi.fn();
+    const onSelectCollection = vi.fn();
+    registerRailData("__all__", allNotes, [coverageView]);
+
+    const rendered = render(
+      <NotesLeftRail
+        {...props({ vaultKey: "vault-a", onOpenConfiguredView, onSelectCollection })}
+      />,
+    );
+
+    const collections = await screen.findByRole("region", { name: "Collections" });
+    await within(collections).findByRole("button", { name: "Coverage" });
+    expect(within(collections).queryByRole("navigation", { name: "Pinned" })).toBeNull();
+
+    fireEvent.click(within(collections).getByRole("button", { name: "Pin Coverage" }));
+    fireEvent.click(within(collections).getByRole("button", { name: "Expand Other" }));
+    fireEvent.click(within(collections).getByRole("button", { name: "Pin Document" }));
+
+    const pinned = within(collections).getByRole("navigation", { name: "Pinned" });
+    fireEvent.click(within(pinned).getByRole("button", { name: "Coverage" }));
+    expect(onOpenConfiguredView).toHaveBeenCalledWith(coverageView);
+    fireEvent.click(within(pinned).getByRole("button", { name: /^Document/ }));
+    expect(onSelectCollection).toHaveBeenCalledWith("Document");
+
+    // Pins are remembered per vault.
+    rendered.unmount();
+    render(<NotesLeftRail {...props({ vaultKey: "vault-a" })} />);
+    const again = await screen.findByRole("navigation", { name: "Pinned" });
+    await within(again).findByRole("button", { name: "Unpin Coverage" });
+    expect(within(again).getAllByRole("button", { name: /^Unpin/ })).toHaveLength(2);
+
+    fireEvent.click(within(again).getByRole("button", { name: "Unpin Coverage" }));
+    fireEvent.click(within(again).getByRole("button", { name: "Unpin Document" }));
+    expect(screen.queryByRole("navigation", { name: "Pinned" })).toBeNull();
   });
 
   it("retains disabled embedded implementors while hiding standalone embedded types", async () => {
@@ -470,7 +539,9 @@ describe("NotesLeftRail", () => {
     caret.focus();
     fireEvent.keyDown(caret, { key: "ArrowRight" });
 
-    expect(await within(collections).findByRole("button", { name: /Metric sample/ })).toBeVisible();
+    expect(
+      await within(collections).findByRole("button", { name: /^Metric sample/ }),
+    ).toBeVisible();
   });
 
   it("organizes presentation parents under inherited groups without changing semantic counts", async () => {

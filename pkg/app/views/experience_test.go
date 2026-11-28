@@ -138,3 +138,27 @@ func TestHiddenViewsTakePartInPanelResolution(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, panel, got, "a hidden standalone view's experience owns its panel")
 }
+
+func TestCatalogPlacesUngroupedExperiencePagesUnderTheExperience(t *testing.T) {
+	vault := t.TempDir()
+	titled := ".rhizome/views/planner"
+	writeVaultFile(t, vault, titled+"/experience.yml", "title: Planner\n")
+	writeCustomView(t, vault, titled, "planner.today", "{kind: standalone}", "today.tsx", "export default function Today() { return null }")
+	writeCustomView(t, vault, titled, "planner.mine", "{kind: standalone, group: Mine}", "mine.tsx", "export default function Mine() { return null }")
+	grouped := ".rhizome/views/knowledge"
+	writeVaultFile(t, vault, grouped+"/experience.yml", "title: Library\ngroup: Knowledge\n")
+	writeCustomView(t, vault, grouped, "knowledge.start", "{kind: standalone}", "start.tsx", "export default function Start() { return null }")
+	writeCustomView(t, vault, ".rhizome/views", "loose", "{kind: standalone}", "loose.tsx", "export default function Loose() { return null }")
+
+	catalog, err := New(ServiceOptions{VaultPath: vault, Schema: knowledgeSchema()}).Catalog(context.Background())
+	require.NoError(t, err)
+
+	groups := map[string]string{}
+	for _, entry := range catalog.Views {
+		groups[entry.ID] = entry.Mount.Group
+	}
+	require.Equal(t, "Planner", groups["planner.today"], "an experience without a group names its pages' group")
+	require.Equal(t, "Mine", groups["planner.mine"], "a page's own group wins")
+	require.Equal(t, "Knowledge", groups["knowledge.start"], "an experience's display group comes before its title")
+	require.Empty(t, groups["loose"], "a view outside an experience keeps no group")
+}

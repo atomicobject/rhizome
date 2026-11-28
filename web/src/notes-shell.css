@@ -477,6 +477,48 @@
   opacity: 0.85;
 }
 
+/* Pin: shown on a row's hover in place of its count. */
+.notes-left-rail .ontology-type-row-wrap {
+  position: relative;
+}
+
+.notes-left-rail__pin {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.notes-left-rail .ontology-type-row-wrap:hover > .notes-left-rail__pin {
+  opacity: 0.7;
+  pointer-events: auto;
+}
+
+.notes-left-rail .ontology-type-row-wrap > .notes-left-rail__pin:hover {
+  opacity: 1;
+}
+
+.notes-left-rail__pin[aria-pressed="true"] path {
+  fill: currentColor;
+}
+
+.notes-left-rail .ontology-type-row-wrap:hover .ontology-type-row__count {
+  visibility: hidden;
+}
+
 .notes-left-rail .ontology-type-row__count.is-risk {
   color: var(--chrome-risk);
   font-weight: 600;
