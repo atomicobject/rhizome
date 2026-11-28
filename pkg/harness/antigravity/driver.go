@@ -330,8 +330,13 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 	s.turnWrite.Lock()
 	err := s.transport.Send(ctx, rpcMessage{JSONRPC: "2.0", ID: id, Method: "session/prompt", Params: params})
 	s.mu.Lock()
-	s.prompted = err == nil
-	cancelNow := s.cancelling && s.turnDone == done
+	// A fast response may already have ended this turn and let the next
+	// one start; its flags are not this turn's to set.
+	current := s.turnDone == done
+	if current {
+		s.prompted = err == nil
+	}
+	cancelNow := s.cancelling && current
 	s.mu.Unlock()
 	s.turnWrite.Unlock()
 	if err != nil {
