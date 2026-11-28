@@ -208,7 +208,6 @@ export const NotesLeftRail = memo(function NotesLeftRail({
   const issueCount = validationQuery.data?.snapshot?.issueCount;
   const health = validationHealth(validationQuery.data ?? null);
 
-  const typeGroupNames = new Set(railGroups.map((group) => group.name));
   const viewsByGroup = new Map(standaloneGroups.map((group) => [group.group, group.views]));
 
   // Views whose group matches a type group render inside it, so a group is
@@ -385,32 +384,13 @@ export const NotesLeftRail = memo(function NotesLeftRail({
           onSelectGroup={(group) => onSelectGroup?.(group)}
           activeGroup={activeGroup}
           rowAction={(name, typeLabel) => pinButton(`type:${name}`, typeLabel)}
-          groupContent={(group) => {
-            const groupViews = viewsByGroup.get(group)?.map((view) => renderView(view));
-
-            if (groupViews && !typeGroupNames.has(group))
-              return (
-                <nav className="notes-left-rail__nested-views" aria-label={group}>
-                  {groupViews}
-                </nav>
-              );
-
-            // A group holding saved views and types names each set, since a
-            // view is often named after the type it shows.
-            return groupViews ? (
-              <>
-                <nav className="notes-left-rail__nested-views" aria-label={`${group} views`}>
-                  <span className="notes-left-rail__subhead" aria-hidden="true">
-                    Views
-                  </span>
-                  {groupViews}
-                </nav>
-                <span className="notes-left-rail__subhead" aria-hidden="true">
-                  Types
-                </span>
-              </>
-            ) : null;
-          }}
+          groupContent={(group) =>
+            viewsByGroup.has(group) && (
+              <nav className="notes-left-rail__nested-views" aria-label={group}>
+                {viewsByGroup.get(group)?.map((view) => renderView(view))}
+              </nav>
+            )
+          }
         />
       </div>
     </section>

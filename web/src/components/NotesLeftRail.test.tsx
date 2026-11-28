@@ -394,8 +394,36 @@ describe("NotesLeftRail", () => {
     // Views without a matching type group form a group of their own.
     expect(within(collections).getByRole("navigation", { name: "Views" })).toBeVisible();
 
+    // The group's types sit in a Types folder below its views, closed at first.
+    const types = within(collections).getByRole("button", { name: "Knowledge types" });
+    expect(types).toHaveAttribute("aria-expanded", "false");
+    expect(within(collections).queryByRole("button", { name: /^Alpha item/ })).toBeNull();
+    fireEvent.click(types);
+    expect(within(collections).getByRole("button", { name: /^Alpha item/ })).toBeVisible();
+    // A group without views keeps its types at the top level.
+    expect(within(collections).queryByRole("button", { name: "Delivery types" })).toBeNull();
+
     fireEvent.click(within(collections).getByRole("button", { name: "Collapse Knowledge" }));
     expect(within(collections).queryByRole("button", { name: "Knowledge board" })).toBeNull();
+  });
+
+  it("opens a Types folder that holds the current type", async () => {
+    const knowledgeView: ViewCatalogEntry = {
+      ...coverageView,
+      id: "knowledge-board",
+      name: "Knowledge board",
+      mount: { kind: "standalone", group: "Knowledge", order: 1 },
+    };
+
+    registerRailData("__all__", allNotes, [coverageView, knowledgeView]);
+    render(<NotesLeftRail {...props({ summary: presentationSummary, selectedType: "Alpha" })} />);
+
+    const collections = await screen.findByRole("region", { name: "Collections" });
+
+    expect(
+      await within(collections).findByRole("button", { name: "Knowledge types" }),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(within(collections).getByRole("button", { name: /^Alpha item/ })).toBeVisible();
   });
 
   it("gives a view group without types its own section, which toggles and opens no group page", async () => {

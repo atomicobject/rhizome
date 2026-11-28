@@ -71,7 +71,9 @@ function activeRailAncestors(groups: RailGroup[], selectedType: string | null): 
     }
   };
 
-  for (const group of groups) visit(group.children, group.name ? [`group:${group.name}`] : []);
+  // A group's Types folder, shown when the group also holds views, opens too.
+  for (const group of groups)
+    visit(group.children, group.name ? [`group:${group.name}`, `types:${group.name}`] : []);
 
   return active;
 }
@@ -315,7 +317,10 @@ export type TypeTreeProps = {
   /** With this, a group header selects the group and its caret toggles it. */
   onSelectGroup?: (group: string) => void;
   activeGroup?: string | null;
-  /** Extra rows above a group's types; a group with them starts open. */
+  /**
+   * Extra rows above a group's types; a group with them starts open and folds
+   * its types into a closed Types folder.
+   */
   groupContent?: (group: string) => ReactNode;
   /** A control at the end of each selectable type or interface row, such as Pin. */
   rowAction?: (name: string, label: string) => ReactNode;
@@ -427,6 +432,8 @@ export function TypeTree({
     const key = `group:${group.name}`;
     const content = groupContent?.(group.name);
     const expandedGroup = isExpanded(key, Boolean(content));
+    const typesKey = `types:${group.name}`;
+    const typesOpen = isExpanded(typesKey);
 
     return (
       <div
@@ -457,7 +464,29 @@ export function TypeTree({
           </RailSectionHeader>
         )}
         {expandedGroup && content}
-        {expandedGroup && group.children.map((node) => renderNode(node, 1))}
+        {expandedGroup &&
+          (content && group.children.length > 0 ? (
+            <div className="ontology-type-group">
+              <div className="ontology-type-row-wrap">
+                <button
+                  type="button"
+                  data-rail-row
+                  className="ontology-type-row"
+                  aria-expanded={typesOpen}
+                  aria-label={`${group.name} types`}
+                  onClick={() => toggle(typesKey, typesOpen)}
+                >
+                  <span className="notes-left-rail__type-slot" aria-hidden="true">
+                    <DisclosureChevron open={typesOpen} />
+                  </span>
+                  <span className="ontology-type-row__label">Types</span>
+                </button>
+              </div>
+              {typesOpen && group.children.map((node) => renderNode(node, 2))}
+            </div>
+          ) : (
+            group.children.map((node) => renderNode(node, 1))
+          ))}
       </div>
     );
   });
