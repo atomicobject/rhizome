@@ -229,7 +229,7 @@ Configured views extend that workbench without turning it into bespoke dashboard
 - A type-mounted view action MUST NOT replace the type home semantics; the type home remains the overview, while the direct view affordance opens the default configured list view.
 - Standalone views MUST appear independently in the side rail instead of being hidden under a type row.
 - The side rail MUST place a standalone view under its `mount.group`: inside the display group of that name, or in a group of views by that name, sorted among the display groups. A view group has no group page; its header only opens and closes it. A view without a group sits in a group named Views.
-- Hovering a view, type, or interface row MUST offer Pin. Pinned rows MUST appear, in pin order, in a Pinned section above the display groups, remembered per vault; the section MUST be absent while nothing is pinned (Drew, 2026-11-28).
+- Hovering a view, type, or interface row, or focusing it, MUST offer Pin, and P on the focused row MUST pin or unpin it. Pinned rows MUST appear, in pin order, in a Pinned section above the display groups, remembered per vault; the section MUST be absent while nothing is pinned (Drew, 2026-11-28).
 - Configured views MUST preserve the same node identity and pane-opening behavior as ordinary typed listings.
 - View execution MUST compose search, structured filters, sort, grouping, and variant selection without silently dropping state.
 - Safe configured-view field edits MUST be capability-gated and stage through the compatible shared edit-session workflow; view cells MUST NOT commit directly to authored source.

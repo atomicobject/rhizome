@@ -7,7 +7,8 @@ export function groupStandaloneViews(views: ViewCatalogEntry[]): StandaloneViewG
     .filter((view) => view.mount?.kind === "standalone" && !view.mount.hidden)
     .sort(
       (a, b) =>
-        (a.mount?.group || "").localeCompare(b.mount?.group || "") ||
+        // An ungrouped view sorts as Views, so it shares a bucket with views grouped under Views.
+        (a.mount?.group || "Views").localeCompare(b.mount?.group || "Views") ||
         (a.mount?.order ?? 0) - (b.mount?.order ?? 0) ||
         a.name.localeCompare(b.name),
     );

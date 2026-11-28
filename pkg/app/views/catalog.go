@@ -34,13 +34,13 @@ func catalogEntries(defs []viewconfig.ViewDefinition, issues []viewconfig.Issue,
 		mount := def.Mount
 		if def.Experience != nil && def.ExperiencePage {
 			experienceKey = def.Experience.Key()
-			// An experience's standalone pages without a group sit under the
-			// experience in the sidebar: its display group, else its title.
-			if mount.Kind == viewconfig.MountKindStandalone && mount.Group == "" {
-				mount.Group = def.Experience.Group
-				if mount.Group == "" {
-					mount.Group = def.Experience.Title
-				}
+		}
+		// An experience's standalone views without a group sit under the
+		// experience in the sidebar: its display group, else its title.
+		if def.Experience != nil && mount.Kind == viewconfig.MountKindStandalone && mount.Group == "" {
+			mount.Group = def.Experience.Group
+			if mount.Group == "" {
+				mount.Group = def.Experience.Title
 			}
 		}
 		out = append(out, CatalogEntry{

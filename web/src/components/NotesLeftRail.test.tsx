@@ -429,6 +429,49 @@ describe("NotesLeftRail", () => {
     expect(within(collections).queryByRole("button", { name: "Today" })).toBeNull();
   });
 
+  it("keeps ungrouped views together with views grouped under Views", async () => {
+    const loose: ViewCatalogEntry = {
+      ...coverageView,
+      id: "loose",
+      name: "Loose",
+      mount: { kind: "standalone" },
+    };
+
+    const knowledgeView: ViewCatalogEntry = {
+      ...coverageView,
+      id: "knowledge-board",
+      name: "Knowledge board",
+      mount: { kind: "standalone", group: "Knowledge", order: 1 },
+    };
+
+    registerRailData("__all__", allNotes, [loose, knowledgeView, coverageView]);
+    render(<NotesLeftRail {...props({ summary: presentationSummary })} />);
+
+    const views = await screen.findByRole("navigation", { name: "Views" });
+
+    expect(
+      within(views)
+        .getAllByRole("button", { name: /^(Coverage|Loose)$/ })
+        .map((row) => row.textContent),
+    ).toEqual(["Loose", "Coverage"]);
+  });
+
+  it("pins and unpins the focused row with P", async () => {
+    window.localStorage.clear();
+    registerRailData("__all__", allNotes, [coverageView]);
+    render(<NotesLeftRail {...props({ vaultKey: "vault-p" })} />);
+
+    const collections = await screen.findByRole("region", { name: "Collections" });
+    const row = await within(collections).findByRole("button", { name: "Coverage" });
+
+    row.focus();
+    fireEvent.keyDown(row, { key: "p" });
+    expect(within(collections).getByRole("navigation", { name: "Pinned" })).toBeVisible();
+
+    fireEvent.keyDown(row, { key: "p" });
+    expect(within(collections).queryByRole("navigation", { name: "Pinned" })).toBeNull();
+  });
+
   it("pins views and types into a Pinned section that shows only while something is pinned", async () => {
     window.localStorage.clear();
     const onOpenConfiguredView = vi.fn();

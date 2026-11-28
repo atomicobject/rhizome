@@ -38,7 +38,7 @@ const FILES_PANEL: SidebarPanel = { identity: FILES_PANEL_IDENTITY, title: "File
 const pinnedKey = (vaultKey: string | null) =>
   `rhizome:notes:left-rail:pinned:v1:${encodeURIComponent(vaultKey ?? "")}`;
 
-// ponytail: pins live in this browser's storage; move them to user state if they must follow Drew across machines.
+// Pins live in this browser's storage; move them to user state if they should follow a person across machines.
 function usePins(vaultKey: string | null) {
   const key = pinnedKey(vaultKey);
 
@@ -87,8 +87,9 @@ function PinButton({
       className="notes-left-rail__pin"
       aria-label={`${pinned ? "Unpin" : "Pin"} ${name}`}
       aria-pressed={pinned}
-      title={pinned ? "Unpin" : "Pin"}
-      // Like a row's caret, the pin is reached by pointer; the rail keeps one Tab stop.
+      title={pinned ? "Unpin (P)" : "Pin (P)"}
+      aria-keyshortcuts="P"
+      // The rail keeps one Tab stop; P on the focused row toggles this (RailTree).
       tabIndex={-1}
       onClick={onToggle}
     >

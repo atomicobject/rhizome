@@ -145,6 +145,7 @@ func TestCatalogPlacesUngroupedExperiencePagesUnderTheExperience(t *testing.T) {
 	writeVaultFile(t, vault, titled+"/experience.yml", "title: Planner\n")
 	writeCustomView(t, vault, titled, "planner.today", "{kind: standalone}", "today.tsx", "export default function Today() { return null }")
 	writeCustomView(t, vault, titled, "planner.mine", "{kind: standalone, group: Mine}", "mine.tsx", "export default function Mine() { return null }")
+	writeCustomView(t, vault, titled, "planner.legacy", "{kind: standalone}", "legacy.html", "<html></html>")
 	grouped := ".rhizome/views/knowledge"
 	writeVaultFile(t, vault, grouped+"/experience.yml", "title: Library\ngroup: Knowledge\n")
 	writeCustomView(t, vault, grouped, "knowledge.start", "{kind: standalone}", "start.tsx", "export default function Start() { return null }")
@@ -159,6 +160,7 @@ func TestCatalogPlacesUngroupedExperiencePagesUnderTheExperience(t *testing.T) {
 	}
 	require.Equal(t, "Planner", groups["planner.today"], "an experience without a group names its pages' group")
 	require.Equal(t, "Mine", groups["planner.mine"], "a page's own group wins")
+	require.Equal(t, "Planner", groups["planner.legacy"], "a view with its own frame still sits under its experience")
 	require.Equal(t, "Knowledge", groups["knowledge.start"], "an experience's display group comes before its title")
 	require.Empty(t, groups["loose"], "a view outside an experience keeps no group")
 }

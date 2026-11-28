@@ -502,7 +502,8 @@
   transform: translateY(-50%);
 }
 
-.notes-left-rail .ontology-type-row-wrap:hover > .notes-left-rail__pin {
+.notes-left-rail .ontology-type-row-wrap:hover > .notes-left-rail__pin,
+.notes-left-rail .ontology-type-row-wrap:has(> :focus-visible) > .notes-left-rail__pin {
   opacity: 0.7;
   pointer-events: auto;
 }
@@ -515,7 +516,8 @@
   fill: currentColor;
 }
 
-.notes-left-rail .ontology-type-row-wrap:hover .ontology-type-row__count {
+.notes-left-rail .ontology-type-row-wrap:hover .ontology-type-row__count,
+.notes-left-rail .ontology-type-row-wrap:has(> :focus-visible) .ontology-type-row__count {
   visibility: hidden;
 }
 

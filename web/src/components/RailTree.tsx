@@ -141,7 +141,16 @@ function moveRailFocus(event: KeyboardEvent<HTMLElement>) {
             ? rows.at(-1)
             : null;
 
-  if (next) {
+  // P pins or unpins the focused row, where the row offers a pin.
+  const pin =
+    event.key.toLowerCase() === "p" && !event.shiftKey
+      ? target.parentElement?.querySelector<HTMLButtonElement>(":scope > .notes-left-rail__pin")
+      : null;
+
+  if (pin) {
+    event.preventDefault();
+    pin.click();
+  } else if (next) {
     event.preventDefault();
     next.focus();
   } else if (
