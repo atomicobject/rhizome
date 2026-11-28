@@ -43,7 +43,7 @@ func (s *session) fail(err error) {
 		s.stopped = true
 		s.terminalErr = err
 	}
-	done, turnID, sessionID := s.turnDone, s.turnID, s.threadID
+	done, turnID, sessionID, running := s.turnDone, s.turnID, s.threadID, s.running
 	clear(s.pending)
 	s.stateMu.Unlock()
 	if done != nil {
@@ -52,7 +52,11 @@ func (s *session) fail(err error) {
 		default:
 		}
 	}
-	s.stream.Emit(harness.Event{Kind: harness.EventError, Phase: harness.PhaseFailed, SessionID: sessionID, TurnID: turnID, Text: err.Error()})
+	// A process that exits between turns, as on shutdown, failed no turn;
+	// the next message starts a new one.
+	if running {
+		s.stream.Emit(harness.Event{Kind: harness.EventError, Phase: harness.PhaseFailed, SessionID: sessionID, TurnID: turnID, Text: err.Error()})
+	}
 	s.cancel()
 	ctx, cancel := context.WithTimeout(context.Background(), s.shutdownTimeout)
 	_ = s.transport.Close(ctx)

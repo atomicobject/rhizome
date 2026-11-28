@@ -40,10 +40,12 @@ func (s *session) fail(err error) {
 	turn, turnID, sessionID := s.turn, s.turnID, s.sessionID
 	s.pending = make(map[string]pendingApproval)
 	s.stateMu.Unlock()
+	// A process that exits between turns, as on shutdown, failed no turn;
+	// the next message starts a new one.
 	if turn != nil {
 		turn.finish(harness.Phase(harness.ErrTransportClosed, err))
+		s.stream.Emit(harness.Event{Kind: harness.EventError, Phase: harness.PhaseFailed, SessionID: sessionID, TurnID: turnID, Text: err.Error()})
 	}
-	s.stream.Emit(harness.Event{Kind: harness.EventError, Phase: harness.PhaseFailed, SessionID: sessionID, TurnID: turnID, Text: err.Error()})
 	s.cancel()
 	ctx, cancel := context.WithTimeout(context.Background(), s.shutdownTimeout)
 	_ = s.transport.Close(ctx)
