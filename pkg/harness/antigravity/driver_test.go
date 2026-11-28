@@ -246,8 +246,8 @@ func TestInterruptCancelsTurnAndPendingApproval(t *testing.T) {
 
 	require.NoError(t, session.Interrupt(context.Background()))
 	frames := writes(t, script)
-	require.JSONEq(t, `{"outcome":{"outcome":"cancelled"}}`, string(frames[3].Result))
-	require.Equal(t, "session/cancel", frames[4].Method)
+	require.Equal(t, "session/cancel", frames[3].Method)
+	require.JSONEq(t, `{"outcome":{"outcome":"cancelled"}}`, string(frames[4].Result))
 	require.Error(t, session.Respond("1", harness.DecisionAllow))
 
 	// A request that arrives while the turn is cancelling is cancelled too,

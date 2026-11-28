@@ -457,14 +457,18 @@ func (s *session) Interrupt(ctx context.Context) error {
 	if !running || sessionID == "" {
 		return errors.New("no running turn")
 	}
+	var err error
+	if prompted {
+		err = s.sendCancel(done)
+	}
+	// The answers share one deadline, so many of them cannot hold Stop.
+	answers, cancel := context.WithTimeout(s.lifetime, s.cancelTimeout)
+	defer cancel()
 	for requestID, permission := range pending {
-		s.answerLater(permission)
+		_ = s.answer(answers, permission, "")
 		s.emit(harness.Event{Kind: harness.EventApprovalRequested, Phase: harness.PhaseCancelled, SessionID: sessionID, RequestID: requestID})
 	}
-	if !prompted {
-		return nil
-	}
-	return s.sendCancel(done)
+	return err
 }
 
 // sendCancel cancels the turn done belongs to, whose prompt is written, and

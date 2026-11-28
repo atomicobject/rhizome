@@ -262,7 +262,13 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 	case <-ctx.Done():
 		return s.cancelTurn(ctx.Err(), done)
 	case <-s.lifetime.Done():
-		return s.transportError()
+		// A turn that completed just before the exit keeps its result.
+		select {
+		case err := <-done:
+			return err
+		default:
+			return s.transportError()
+		}
 	}
 }
 

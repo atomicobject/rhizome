@@ -299,8 +299,9 @@ func TestCodexEOFReportsErrorOnlyDuringTurn(t *testing.T) {
 			require.Eventually(t, func() bool { return script.WriteCount() >= 4 }, time.Second, time.Millisecond)
 			script.Push(`{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn_1","status":"inProgress"}}}`)
 			if !midTurn {
+				// Close right after the result, before SendTurn returns.
+				require.Eventually(t, func() bool { return turnStarted(session) }, time.Second, time.Millisecond)
 				script.Push(`{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"thr_1","turn":{"id":"turn_1","status":"completed"}}}`)
-				require.NoError(t, <-done)
 			}
 			require.NoError(t, script.Close())
 			failures := 0
@@ -313,9 +314,18 @@ func TestCodexEOFReportsErrorOnlyDuringTurn(t *testing.T) {
 				require.ErrorIs(t, <-done, harness.ErrTransportClosed)
 				require.Equal(t, 1, failures)
 			} else {
+				require.NoError(t, <-done)
 				require.Zero(t, failures)
 			}
 			require.NoError(t, session.Stop())
 		})
 	}
+}
+
+// turnStarted reports whether SendTurn has processed its turn/start response.
+func turnStarted(started harness.Session) bool {
+	s := started.(*session)
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	return s.turnID == "turn_1"
 }

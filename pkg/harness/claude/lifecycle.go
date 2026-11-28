@@ -42,7 +42,7 @@ func (s *session) fail(err error) {
 	s.stateMu.Unlock()
 	// A process that exits between turns, as on shutdown, failed no turn;
 	// the next message starts a new one.
-	if turn != nil {
+	if turn != nil && !turn.finished() {
 		turn.finish(harness.Phase(harness.ErrTransportClosed, err))
 		s.stream.Emit(harness.Event{Kind: harness.EventError, Phase: harness.PhaseFailed, SessionID: sessionID, TurnID: turnID, Text: err.Error()})
 	}

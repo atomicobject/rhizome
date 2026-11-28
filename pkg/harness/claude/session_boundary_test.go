@@ -251,8 +251,8 @@ func TestClaudeEOFReportsErrorOnlyDuringTurn(t *testing.T) {
 			go func() { done <- session.SendTurn(context.Background(), "go") }()
 			require.Eventually(t, func() bool { return script.WriteCount() >= 2 }, time.Second, time.Millisecond)
 			if !midTurn {
+				// Close right after the result, before SendTurn returns.
 				script.Push(resultMessage("success", false))
-				require.NoError(t, <-done)
 			}
 			require.NoError(t, script.Close())
 			failures := 0
@@ -265,6 +265,7 @@ func TestClaudeEOFReportsErrorOnlyDuringTurn(t *testing.T) {
 				require.ErrorIs(t, <-done, harness.ErrTransportClosed)
 				require.Equal(t, 1, failures)
 			} else {
+				require.NoError(t, <-done)
 				require.Zero(t, failures)
 			}
 			require.NoError(t, session.Stop())
