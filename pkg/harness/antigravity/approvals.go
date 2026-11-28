@@ -85,15 +85,16 @@ func (s *session) handleRequest(message rpcMessage) {
 	permission := pendingPermission{id: append(json.RawMessage(nil), message.ID...), options: request.Options}
 	ctx, cancel := context.WithTimeout(s.lifetime, 2*time.Second)
 	defer cancel()
-	if s.autoApproved(request.ToolCall) {
-		_ = s.answer(ctx, permission, harness.DecisionAllow)
-		return
-	}
 	requestID := displayID(message.ID)
 	s.mu.Lock()
 	if s.stopped || !s.running || s.cancelling {
 		s.mu.Unlock()
 		_ = s.answer(ctx, permission, "")
+		return
+	}
+	if s.autoApproved(request.ToolCall) {
+		s.mu.Unlock()
+		_ = s.answer(ctx, permission, harness.DecisionAllow)
 		return
 	}
 	s.pending[requestID] = permission

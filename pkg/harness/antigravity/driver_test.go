@@ -233,7 +233,8 @@ func TestTurnStreamsEventsAndApprovals(t *testing.T) {
 }
 
 func TestInterruptCancelsTurnAndPendingApproval(t *testing.T) {
-	script, session := started(t, harness.SessionOptions{Cwd: "/vault"})
+	script, session := started(t, harness.SessionOptions{Cwd: "/vault",
+		MCPServers: []harness.MCPServer{{Name: "rhizome_page", Command: "rzm", AutoApproveTools: []string{"page_text"}}}})
 	done := make(chan error, 1)
 	go func() { done <- session.SendTurn(context.Background(), "work") }()
 	awaitWrites(t, script, 3)
@@ -248,8 +249,9 @@ func TestInterruptCancelsTurnAndPendingApproval(t *testing.T) {
 	require.Equal(t, "session/cancel", frames[4].Method)
 	require.Error(t, session.Respond("1", harness.DecisionAllow))
 
-	// A request that arrives while the turn is cancelling is cancelled too.
-	script.Push(`{"jsonrpc":"2.0","id":"2","method":"session/request_permission","params":{"sessionId":"sess-1","toolCall":{"toolCallId":"c2","name":"run_command","kind":"execute"},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"}]}}`)
+	// A request that arrives while the turn is cancelling is cancelled too,
+	// even for a pre-approved tool.
+	script.Push(`{"jsonrpc":"2.0","id":"2","method":"session/request_permission","params":{"sessionId":"sess-1","toolCall":{"toolCallId":"c2","name":"mcp_rhizome_page_page_text","kind":"other"},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"}]}}`)
 	awaitWrites(t, script, 6)
 	require.JSONEq(t, `{"outcome":{"outcome":"cancelled"}}`, string(writes(t, script)[5].Result))
 

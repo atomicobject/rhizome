@@ -11,13 +11,18 @@ export async function calibrationProfile(opts, clients, store) {
   const local = localText === null ? null : JSON.parse(localText);
   const profile = mergeProfile(JSON.parse(text), local);
   const statuses = await clients.harnessStatus();
-  let provider = opts.harness || await clients.configuredHarness?.();
+  const supported = ["claude", "codex"];
+  let provider = opts.harness;
   if (!provider) {
-    const ready = statuses.filter((s) => ["claude", "codex"].includes(s.kind) && s.installed && s.loggedIn);
+    const configured = await clients.configuredHarness?.();
+    if (supported.includes(configured)) provider = configured;
+  }
+  if (!provider) {
+    const ready = statuses.filter((s) => supported.includes(s.kind) && s.installed && s.loggedIn);
     if (ready.length !== 1) throw new Error("pass --harness claude|codex: no unique signed-in provider");
     provider = ready[0].kind;
   }
-  if (!["claude", "codex"].includes(provider)) throw new Error("--harness must be claude or codex");
+  if (!supported.includes(provider)) throw new Error("--harness must be claude or codex");
   const roles = { [opts.role]: profile.roles[opts.role] };
   if (opts.role === "extract") roles.match = profile.roles.match;
   const alternatives = opts.candidates?.length ? opts.candidates.map((value) => {

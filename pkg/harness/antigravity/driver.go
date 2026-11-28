@@ -148,6 +148,9 @@ type session struct {
 	reader          sync.WaitGroup
 	stopOnce        sync.Once
 	closeErr        error
+	// turnWrite orders a prompt write before its turn's cancel, so a late
+	// cancel never reaches the next turn.
+	turnWrite sync.Mutex
 
 	mu          sync.Mutex
 	stopped     bool
@@ -324,7 +327,14 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 	s.emit(harness.Event{Kind: harness.EventTurnStarted, Phase: harness.PhaseStarted, SessionID: sessionID, TurnID: turnID, Status: "in_progress"})
 
 	params, _ := json.Marshal(promptParams{SessionID: sessionID, Prompt: []contentBlock{{Type: "text", Text: prompt}}})
-	if err := s.transport.Send(ctx, rpcMessage{JSONRPC: "2.0", ID: id, Method: "session/prompt", Params: params}); err != nil {
+	s.turnWrite.Lock()
+	err := s.transport.Send(ctx, rpcMessage{JSONRPC: "2.0", ID: id, Method: "session/prompt", Params: params})
+	s.mu.Lock()
+	s.prompted = err == nil
+	cancelNow := s.cancelling && s.turnDone == done
+	s.mu.Unlock()
+	s.turnWrite.Unlock()
+	if err != nil {
 		s.endTurn(done)
 		if s.lifetime.Err() != nil {
 			return s.transportError()
@@ -332,18 +342,14 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 		return classifyError(ctx, harness.ErrTurnStart, err)
 	}
 	// A Stop that came before the prompt was written cancels it now.
-	s.mu.Lock()
-	s.prompted = true
-	cancelNow := s.cancelling && s.turnDone == done
-	s.mu.Unlock()
 	if cancelNow {
-		s.sendCancel(sessionID)
+		_ = s.sendCancel(done)
 	}
 	select {
 	case err := <-done:
 		return err
 	case <-s.lifetime.Done():
-		return s.transportError()
+		return s.resultOrClosed(done, s.transportError())
 	case <-ctx.Done():
 	}
 	_ = s.Interrupt(context.Background())
@@ -356,10 +362,24 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 		}
 		return harness.Phase(harness.ErrTimeout, ctx.Err())
 	case <-s.lifetime.Done():
-		return harness.Phase(harness.ErrTransportClosed, ctx.Err())
+		if err := s.resultOrClosed(done, harness.Phase(harness.ErrTransportClosed, ctx.Err())); err != nil {
+			return err
+		}
+		return harness.Phase(harness.ErrTimeout, ctx.Err())
 	case <-timer.C:
 		_ = s.Stop()
 		return harness.Phase(harness.ErrTransportClosed, ctx.Err())
+	}
+}
+
+// resultOrClosed prefers a turn result the reader delivered before the
+// session closed over closed.
+func (s *session) resultOrClosed(done <-chan error, closed error) error {
+	select {
+	case err := <-done:
+		return err
+	default:
+		return closed
 	}
 }
 
@@ -419,7 +439,7 @@ func (s *session) completeTurn(message rpcMessage) {
 // requests in the turn get the same answer.
 func (s *session) Interrupt(ctx context.Context) error {
 	s.mu.Lock()
-	sessionID, running, prompted := s.sessionID, s.running, s.prompted
+	sessionID, running, done := s.sessionID, s.running, s.turnDone
 	if running {
 		s.cancelling = true
 	}
@@ -432,16 +452,23 @@ func (s *session) Interrupt(ctx context.Context) error {
 		s.answerLater(permission)
 		s.emit(harness.Event{Kind: harness.EventApprovalRequested, Phase: harness.PhaseCancelled, SessionID: sessionID, RequestID: requestID})
 	}
-	if prompted {
-		s.sendCancel(sessionID)
-	}
-	return nil
+	return s.sendCancel(done)
 }
 
-func (s *session) sendCancel(sessionID string) {
+// sendCancel cancels the turn done belongs to once its prompt is written.
+// Before then SendTurn sends it after the write; after the turn it is moot.
+func (s *session) sendCancel(done chan error) error {
+	s.turnWrite.Lock()
+	defer s.turnWrite.Unlock()
+	s.mu.Lock()
+	sessionID, current := s.sessionID, s.turnDone == done && s.prompted
+	s.mu.Unlock()
+	if !current {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(s.lifetime, s.cancelTimeout)
 	defer cancel()
-	_ = s.notify(ctx, "session/cancel", cancelParams{SessionID: sessionID})
+	return s.notify(ctx, "session/cancel", cancelParams{SessionID: sessionID})
 }
 
 func (s *session) Events() <-chan harness.Event { return s.stream.Events() }
