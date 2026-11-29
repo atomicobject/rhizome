@@ -666,7 +666,11 @@ export function NotesShell({ active = true }: { active?: boolean }) {
             ? shown[index]
             : undefined;
 
-      if (target) tabs.activate(target.id);
+      if (!target) return;
+      tabs.activate(target.id);
+      // Focus follows, as with the strip's arrow keys, so it never stays in
+      // the panel that just went inert.
+      document.getElementById(`tab-${target.id}`)?.focus();
     };
 
     window.addEventListener("rhizome:select-tab", onSelectTab);

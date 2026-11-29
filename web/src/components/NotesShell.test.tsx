@@ -422,6 +422,7 @@ describe("NotesShell", () => {
       window.dispatchEvent(new CustomEvent("rhizome:select-tab", { detail: { index: 0 } }));
     });
     await waitFor(() => expect(homeTab()).toHaveAttribute("aria-selected", "true"));
+    expect(homeTab()).toHaveFocus();
 
     // Index 1 selects the first note tab.
     act(() => {
