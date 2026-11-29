@@ -95,7 +95,7 @@ const SECTION_SHORTCUTS: [(&str, &str, &str, page::Section); 6] = [
     ),
 ];
 
-// GTK matches the shifted keyval (`!`), so Ctrl+Alt+1 never reaches a
+// GTK matches the shifted keyval (`!`), so Ctrl+Shift+1 never reaches a
 // `1` accelerator; Linux uses Ctrl+Alt.
 #[cfg(target_os = "linux")]
 const SECTION_SHORTCUTS: [(&str, &str, &str, page::Section); 6] = [

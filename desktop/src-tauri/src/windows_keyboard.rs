@@ -120,7 +120,9 @@ mod tests {
     fn menu_shortcuts_resolve_to_their_actions() {
         #[cfg(target_os = "macos")]
         let section_mods = ALT | META;
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        let section_mods = CTRL | ALT;
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         let section_mods = CTRL | SHIFT;
 
         for (key, modifiers, expected) in [
