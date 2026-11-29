@@ -61,10 +61,9 @@ export function sectionFromShortcut(event: KeyboardEvent, mac = isMacPlatform())
 export type SectionSwitcherProps = {
   route: Section;
   onSelect: (section: Section) => void;
-  tasksNeeds?: number;
 };
 
-export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwitcherProps) {
+export function SectionSwitcher({ route, onSelect }: SectionSwitcherProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -85,14 +84,6 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
   }, [open]);
 
   const current = ALL_SECTIONS.find((section) => section.id === route) ?? PRIMARY_SECTIONS[0];
-  const needs = tasksNeeds > 0 ? tasksNeeds : 0;
-
-  const triggerLabel =
-    needs > 0
-      ? route === "tasks"
-        ? `Tasks, ${needs} need you`
-        : `${current.label}, Tasks, ${needs} need you`
-      : undefined;
 
   function choose(section: Section) {
     setOpen(false);
@@ -102,7 +93,6 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
 
   function renderItem(section: SectionEntry) {
     const selected = route === section.id;
-    const showCount = section.id === "tasks" && needs > 0;
     const mac = isMacPlatform();
     const shortcut = sectionShortcutLabel(section.index, mac);
     const ariaShortcut = mac ? `Alt+Meta+${section.index}` : `Control+Shift+${section.index}`;
@@ -115,7 +105,6 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
         className="section-switcher__item"
         role="menuitemradio"
         aria-checked={selected}
-        aria-label={showCount ? `Tasks, ${needs} need you` : undefined}
         aria-keyshortcuts={ariaShortcut}
         tabIndex={-1}
         onClick={() => choose(section.id)}
@@ -134,7 +123,6 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
         </span>
         <span className="section-switcher__label">{section.label}</span>
         <span className="section-switcher__meta" aria-hidden="true">
-          {showCount ? <span className="section-switcher__item-count">{needs}</span> : null}
           <kbd className="section-switcher__shortcut">{shortcut}</kbd>
         </span>
       </button>
@@ -150,10 +138,10 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={triggerLabel}
         onClick={() => setOpen((value) => !value)}
         onKeyDown={(event) => {
-          if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
+          // Enter and Space use the button's own click, which also closes.
+          if (event.key === "ArrowDown") {
             event.preventDefault();
             setOpen(true);
           }
@@ -161,11 +149,6 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
       >
         <span>{current.label}</span>
         <ChevronDown className="section-switcher__chevron" aria-hidden="true" strokeWidth={2} />
-        {needs > 0 ? (
-          <span className="section-switcher__count" aria-hidden="true">
-            {needs}
-          </span>
-        ) : null}
       </button>
       {open && (
         <div
@@ -175,6 +158,13 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
           role="menu"
           aria-label="Sections"
           onKeyDown={(event) => {
+            // Tab leaves the menu, as in a native menu.
+            if (event.key === "Tab") {
+              setOpen(false);
+
+              return;
+            }
+
             if (moveMenuFocus(event.currentTarget, event.key)) {
               event.preventDefault();
 

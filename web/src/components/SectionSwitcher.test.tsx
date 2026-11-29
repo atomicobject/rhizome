@@ -83,7 +83,7 @@ describe("SectionSwitcher", () => {
     ]);
   });
 
-  it.each(["Enter", " ", "ArrowDown"])(
+  it.each(["ArrowDown"])(
     "opens with %s on the button, focuses the current item, navigates with arrows, and selects with Enter",
     (openKey) => {
       const onSelect = vi.fn();
@@ -143,26 +143,14 @@ describe("SectionSwitcher", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("shows the Tasks pending count pill on the button and count before the shortcut in the menu when needs > 0", () => {
-    setPlatform("MacIntel");
-    const onSelect = vi.fn();
+  it("closes when Tab leaves the menu", () => {
+    render(<SectionSwitcher route="notes" onSelect={vi.fn()} />);
 
-    const { rerender } = render(
-      <SectionSwitcher route="notes" onSelect={onSelect} tasksNeeds={3} />,
-    );
-
-    const trigger = screen.getByRole("button", { name: "Notes, Tasks, 3 need you" });
-    expect(trigger).toHaveTextContent("Notes3");
-
+    const trigger = screen.getByRole("button", { name: "Notes" });
     fireEvent.click(trigger);
-    const tasksItem = screen.getByRole("menuitemradio", { name: "Tasks, 3 need you" });
-    expect(tasksItem).toHaveTextContent("Tasks3⌥⌘5");
-    expect(tasksItem).toHaveAttribute("aria-checked", "false");
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Tab", shiftKey: true });
 
-    rerender(<SectionSwitcher route="tasks" onSelect={onSelect} tasksNeeds={3} />);
-    expect(screen.getByRole("button", { name: "Tasks, 3 need you" })).toHaveTextContent("Tasks3");
-
-    rerender(<SectionSwitcher route="tasks" onSelect={onSelect} tasksNeeds={0} />);
-    expect(screen.getByRole("button", { name: "Tasks" })).toHaveTextContent(/^Tasks$/);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 });
