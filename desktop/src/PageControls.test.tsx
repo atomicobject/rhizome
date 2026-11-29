@@ -58,8 +58,27 @@ it("shows the current section and opens a native menu with all six sections", as
   expect(button).toHaveAttribute("aria-expanded", "false");
 });
 
-it("uses Ctrl+Shift accelerators in the section popup on Linux and Windows", () => {
+it("uses Ctrl+Alt accelerators in the section popup on Linux", () => {
   window.__RHIZOME_PLATFORM__ = "linux";
+  const command = vi.fn();
+  const menu = vi.fn();
+
+  render(<PageSections state={state} onCommand={command} onMenu={menu} />);
+  fireEvent.click(screen.getByRole("button", { name: "Tasks, 3 need you" }));
+
+  const [items] = menu.mock.calls[0] as unknown as [PopupItem[], HTMLElement];
+  expect(items.filter((item) => !item.separator).map((item) => item.accelerator)).toEqual([
+    "Ctrl+Alt+1",
+    "Ctrl+Alt+2",
+    "Ctrl+Alt+3",
+    "Ctrl+Alt+4",
+    "Ctrl+Alt+5",
+    "Ctrl+Alt+6",
+  ]);
+});
+
+it("uses Ctrl+Shift accelerators in the section popup on Windows", () => {
+  window.__RHIZOME_PLATFORM__ = "windows";
   const command = vi.fn();
   const menu = vi.fn();
 

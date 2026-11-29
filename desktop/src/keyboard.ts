@@ -17,6 +17,9 @@ export function shortcut({ key, shift = false }: { key: string; shift?: boolean 
   };
 }
 
+/** Section shortcuts. GTK reads Ctrl+Shift+1 as Ctrl+!, so Linux uses Ctrl+Alt;
+ * Windows keeps Ctrl+Shift because Ctrl+Alt is AltGr there. */
 export function sectionAccelerator(index: number) {
-  return isMacOS() ? `Alt+Cmd+${index}` : `Ctrl+Shift+${index}`;
+  if (isMacOS()) return `Alt+Cmd+${index}`;
+  return window.__RHIZOME_PLATFORM__ === "linux" ? `Ctrl+Alt+${index}` : `Ctrl+Shift+${index}`;
 }

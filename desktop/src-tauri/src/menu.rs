@@ -53,7 +53,9 @@ const SECTION_SHORTCUTS: [(&str, &str, &str, page::Section); 6] = [
     ),
 ];
 
-#[cfg(not(target_os = "macos"))]
+// Ctrl+Alt is AltGr on many Windows layouts, so Windows uses Ctrl+Shift;
+// its WebView2 key handling matches the digit key, not the shifted symbol.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 const SECTION_SHORTCUTS: [(&str, &str, &str, page::Section); 6] = [
     (
         "section-notes",
@@ -89,6 +91,33 @@ const SECTION_SHORTCUTS: [(&str, &str, &str, page::Section); 6] = [
         "section-graphql",
         "GraphQL",
         "Ctrl+Shift+6",
+        page::Section::Graphql,
+    ),
+];
+
+// GTK matches the shifted keyval (`!`), so Ctrl+Alt+1 never reaches a
+// `1` accelerator; Linux uses Ctrl+Alt.
+#[cfg(target_os = "linux")]
+const SECTION_SHORTCUTS: [(&str, &str, &str, page::Section); 6] = [
+    ("section-notes", "Notes", "Ctrl+Alt+1", page::Section::Notes),
+    (
+        "section-ontology",
+        "Ontology",
+        "Ctrl+Alt+2",
+        page::Section::Ontology,
+    ),
+    (
+        "section-explorer",
+        "Explorer",
+        "Ctrl+Alt+3",
+        page::Section::Explorer,
+    ),
+    ("section-agent", "Agent", "Ctrl+Alt+4", page::Section::Agent),
+    ("section-tasks", "Tasks", "Ctrl+Alt+5", page::Section::Tasks),
+    (
+        "section-graphql",
+        "GraphQL",
+        "Ctrl+Alt+6",
         page::Section::Graphql,
     ),
 ];

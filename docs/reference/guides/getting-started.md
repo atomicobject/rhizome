@@ -143,7 +143,7 @@ If `rzm` works in a terminal but your agent still can't find `rzm` or `node`, fi
 
 Each window shows one repository. The toolbar names the repository and the current worktree; click either to switch. ⌘O switches repositories and ⇧⌘O switches worktrees (use Ctrl on Linux). Rhizome lists every Git worktree of a repository together and runs each one separately.
 
-The toolbar's section switcher (or ⌥⌘1–⌥⌘6, Ctrl+Shift+1–6 on Windows and Linux) moves between:
+The toolbar's section switcher (or ⌥⌘1–⌥⌘6; Ctrl+Shift+1–6 on Windows and in a browser on Linux, Ctrl+Alt+1–6 in Rhizome Desktop on Linux) moves between:
 
 | Section | What it's for |
 | --- | --- |
@@ -154,7 +154,7 @@ The toolbar's section switcher (or ⌥⌘1–⌥⌘6, Ctrl+Shift+1–6 on Window
 | **Tasks** | Scheduled agent work and the inbox of items that need you |
 | **GraphQL** | Ask structured questions of the project's notes |
 
-Press ⌘K to search the project, ⌘P to open a note or file, ⌥⌘1–⌥⌘6 (Ctrl+Shift+1–6 off macOS) to switch sections, ⌘1–⌘9 to jump between note tabs in Rhizome Desktop, and ? to see every shortcut.
+Press ⌘K to search the project, ⌘P to open a note or file, ⌥⌘1–⌥⌘6 to switch sections (see above for Windows and Linux), ⌘1–⌘9 to jump between note tabs in Rhizome Desktop, and ? to see every shortcut.
 
 **Delivery.** The Agentic Engineering workflow adds a **Delivery** experience to the **Notes** sidebar: a set of views that maps specs, stories, and efforts from shaping through building to settled work. Its pages show where each piece of work stands, and **Copy workflow prompt** copies the prompt that continues it in your agent. Delivery never starts an agent itself.
 

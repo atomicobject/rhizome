@@ -118,7 +118,13 @@ fn go_menu_shortcuts_map_sections_and_tabs_and_avoid_macos_screenshot_keys() {
         assert!(SHORTCUTS.contains(&("section-graphql", "Alt+Cmd+6")));
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        assert!(SHORTCUTS.contains(&("section-notes", "Ctrl+Alt+1")));
+        assert!(SHORTCUTS.contains(&("section-graphql", "Ctrl+Alt+6")));
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         assert!(SHORTCUTS.contains(&("section-notes", "Ctrl+Shift+1")));
         assert!(SHORTCUTS.contains(&("section-graphql", "Ctrl+Shift+6")));
