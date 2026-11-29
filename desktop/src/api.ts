@@ -434,6 +434,7 @@ export interface ChatSettingsReport {
 export interface MenuEntry {
   id?: string;
   label?: string;
+  accelerator?: string;
   checked?: boolean;
   disabled?: boolean;
   separator?: boolean;

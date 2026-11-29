@@ -22,6 +22,89 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 #[path = "windows_keyboard.rs"]
 mod windows_keyboard;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TabTarget {
+    Index(usize),
+    Last,
+}
+
+#[cfg(target_os = "macos")]
+const SECTION_SHORTCUTS: [(&str, &str, &str, page::Section); 6] = [
+    ("section-notes", "Notes", "Alt+Cmd+1", page::Section::Notes),
+    (
+        "section-ontology",
+        "Ontology",
+        "Alt+Cmd+2",
+        page::Section::Ontology,
+    ),
+    (
+        "section-explorer",
+        "Explorer",
+        "Alt+Cmd+3",
+        page::Section::Explorer,
+    ),
+    ("section-agent", "Agent", "Alt+Cmd+4", page::Section::Agent),
+    ("section-tasks", "Tasks", "Alt+Cmd+5", page::Section::Tasks),
+    (
+        "section-graphql",
+        "GraphQL",
+        "Alt+Cmd+6",
+        page::Section::Graphql,
+    ),
+];
+
+#[cfg(not(target_os = "macos"))]
+const SECTION_SHORTCUTS: [(&str, &str, &str, page::Section); 6] = [
+    (
+        "section-notes",
+        "Notes",
+        "Ctrl+Shift+1",
+        page::Section::Notes,
+    ),
+    (
+        "section-ontology",
+        "Ontology",
+        "Ctrl+Shift+2",
+        page::Section::Ontology,
+    ),
+    (
+        "section-explorer",
+        "Explorer",
+        "Ctrl+Shift+3",
+        page::Section::Explorer,
+    ),
+    (
+        "section-agent",
+        "Agent",
+        "Ctrl+Shift+4",
+        page::Section::Agent,
+    ),
+    (
+        "section-tasks",
+        "Tasks",
+        "Ctrl+Shift+5",
+        page::Section::Tasks,
+    ),
+    (
+        "section-graphql",
+        "GraphQL",
+        "Ctrl+Shift+6",
+        page::Section::Graphql,
+    ),
+];
+
+const TAB_SHORTCUTS: [(&str, &str, &str, TabTarget); 9] = [
+    ("tab-1", "Tab 1", "CmdOrCtrl+1", TabTarget::Index(0)),
+    ("tab-2", "Tab 2", "CmdOrCtrl+2", TabTarget::Index(1)),
+    ("tab-3", "Tab 3", "CmdOrCtrl+3", TabTarget::Index(2)),
+    ("tab-4", "Tab 4", "CmdOrCtrl+4", TabTarget::Index(3)),
+    ("tab-5", "Tab 5", "CmdOrCtrl+5", TabTarget::Index(4)),
+    ("tab-6", "Tab 6", "CmdOrCtrl+6", TabTarget::Index(5)),
+    ("tab-7", "Tab 7", "CmdOrCtrl+7", TabTarget::Index(6)),
+    ("tab-8", "Tab 8", "CmdOrCtrl+8", TabTarget::Index(7)),
+    ("tab-last", "Last Tab", "CmdOrCtrl+9", TabTarget::Last),
+];
+
 const SHORTCUTS: &[(&str, &str)] = &[
     ("settings", "CmdOrCtrl+,"),
     ("new-window", "CmdOrCtrl+N"),
@@ -36,7 +119,36 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("sidebar", SIDEBAR_SHORTCUT),
     ("chat", "Alt+CmdOrCtrl+B"),
     ("fullscreen", "F11"),
+    (SECTION_SHORTCUTS[0].0, SECTION_SHORTCUTS[0].2),
+    (SECTION_SHORTCUTS[1].0, SECTION_SHORTCUTS[1].2),
+    (SECTION_SHORTCUTS[2].0, SECTION_SHORTCUTS[2].2),
+    (SECTION_SHORTCUTS[3].0, SECTION_SHORTCUTS[3].2),
+    (SECTION_SHORTCUTS[4].0, SECTION_SHORTCUTS[4].2),
+    (SECTION_SHORTCUTS[5].0, SECTION_SHORTCUTS[5].2),
+    (TAB_SHORTCUTS[0].0, TAB_SHORTCUTS[0].2),
+    (TAB_SHORTCUTS[1].0, TAB_SHORTCUTS[1].2),
+    (TAB_SHORTCUTS[2].0, TAB_SHORTCUTS[2].2),
+    (TAB_SHORTCUTS[3].0, TAB_SHORTCUTS[3].2),
+    (TAB_SHORTCUTS[4].0, TAB_SHORTCUTS[4].2),
+    (TAB_SHORTCUTS[5].0, TAB_SHORTCUTS[5].2),
+    (TAB_SHORTCUTS[6].0, TAB_SHORTCUTS[6].2),
+    (TAB_SHORTCUTS[7].0, TAB_SHORTCUTS[7].2),
+    (TAB_SHORTCUTS[8].0, TAB_SHORTCUTS[8].2),
 ];
+
+fn section_for_id(id: &str) -> Option<page::Section> {
+    SECTION_SHORTCUTS
+        .iter()
+        .find(|(name, _, _, _)| *name == id)
+        .map(|(_, _, _, section)| *section)
+}
+
+fn tab_for_id(id: &str) -> Option<TabTarget> {
+    TAB_SHORTCUTS
+        .iter()
+        .find(|(name, _, _, _)| *name == id)
+        .map(|(_, _, _, target)| *target)
+}
 
 struct ShortcutItems(Vec<MenuItem<Wry>>);
 
@@ -63,6 +175,8 @@ pub struct MenuEntry {
     id: String,
     #[serde(default)]
     label: String,
+    #[serde(default)]
+    accelerator: Option<String>,
     #[serde(default)]
     checked: Option<bool>,
     #[serde(default)]
@@ -100,7 +214,7 @@ fn menu_items(
                 &entry.label,
                 !entry.disabled,
                 checked,
-                None::<&str>,
+                entry.accelerator.as_deref(),
             )?)
         } else {
             MenuItemKind::MenuItem(MenuItem::with_id(
@@ -108,7 +222,7 @@ fn menu_items(
                 id,
                 &entry.label,
                 !entry.disabled,
-                None::<&str>,
+                entry.accelerator.as_deref(),
             )?)
         });
     }
@@ -133,6 +247,26 @@ fn close_active_tab(window: &Window) {
     }
     if let Some(content) = window.get_webview(&content_label(window.label())) {
         let _ = content.eval("window.dispatchEvent(new CustomEvent('rhizome:close-tab'))");
+    }
+}
+
+fn select_tab_script(target: TabTarget) -> String {
+    let index = match target {
+        TabTarget::Index(i) => i.to_string(),
+        TabTarget::Last => "\"last\"".to_string(),
+    };
+    format!(
+        "window.dispatchEvent(new CustomEvent('rhizome:select-tab', {{ detail: {{ index: {index} }} }}))"
+    )
+}
+
+/// Asks the Notes workspace to activate the given 0-based tab or the last tab.
+fn select_tab(window: &Window, target: TabTarget) {
+    if visible_page_url(window).is_none() {
+        return;
+    }
+    if let Some(content) = window.get_webview(&content_label(window.label())) {
+        let _ = content.eval(select_tab_script(target));
     }
 }
 
@@ -216,6 +350,8 @@ fn sidebar_label(collapsed: bool) -> &'static str {
 
 struct SidebarItem(MenuItem<Wry>);
 struct ChatItem(MenuItem<Wry>);
+struct SectionItems(Vec<MenuItem<Wry>>);
+struct TabItems(Vec<MenuItem<Wry>>);
 
 /// Refreshes the panel controls for the focused window's reported capabilities.
 pub fn refresh_panels(app: &AppHandle) {
@@ -239,6 +375,28 @@ pub fn refresh_panels(app: &AppHandle) {
             })
             .unwrap_or(false);
         let _ = item.0.set_enabled(enabled);
+    }
+    if let Some(items) = app.try_state::<SectionItems>() {
+        let enabled = focused_window(app)
+            .and_then(|window| {
+                app.state::<Panes>()
+                    .with(window.label(), page::switches_section)
+            })
+            .unwrap_or(false);
+        for item in &items.0 {
+            let _ = item.set_enabled(enabled);
+        }
+    }
+    if let Some(items) = app.try_state::<TabItems>() {
+        let enabled = focused_window(app)
+            .and_then(|window| {
+                app.state::<Panes>()
+                    .with(window.label(), page::selects_note_tab)
+            })
+            .unwrap_or(false);
+        for item in &items.0 {
+            let _ = item.set_enabled(enabled);
+        }
     }
 }
 
@@ -423,6 +581,23 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
             &fullscreen,
         ],
     )?;
+    let section_items: Vec<MenuItem<Wry>> = SECTION_SHORTCUTS
+        .iter()
+        .map(|(id, label, _, _)| item(id, label, false))
+        .collect::<tauri::Result<_>>()?;
+    app.manage(SectionItems(section_items.clone()));
+    let tab_items: Vec<MenuItem<Wry>> = TAB_SHORTCUTS
+        .iter()
+        .map(|(id, label, _, _)| item(id, label, false))
+        .collect::<tauri::Result<_>>()?;
+    app.manage(TabItems(tab_items.clone()));
+    let go_separator = PredefinedMenuItem::separator(app)?;
+    let mut go_items: Vec<&dyn IsMenuItem<Wry>> =
+        Vec::with_capacity(section_items.len() + 1 + tab_items.len());
+    go_items.extend(section_items.iter().map(|i| i as &dyn IsMenuItem<Wry>));
+    go_items.push(&go_separator);
+    go_items.extend(tab_items.iter().map(|i| i as &dyn IsMenuItem<Wry>));
+    let go_menu = Submenu::with_items(app, "Go", true, &go_items)?;
     let minimize = PredefinedMenuItem::minimize(app, None)?;
     #[cfg(not(target_os = "macos"))]
     let minimize = MenuItem::with_id(app, "minimize", minimize.text()?, true, None::<&str>)?;
@@ -433,7 +608,14 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     let window_menu = Submenu::with_items(app, "Window", true, &[&minimize, &maximize])?;
     app.set_menu(Menu::with_items(
         app,
-        &[&app_menu, &file_menu, &edit_menu, &view_menu, &window_menu],
+        &[
+            &app_menu,
+            &file_menu,
+            &edit_menu,
+            &view_menu,
+            &go_menu,
+            &window_menu,
+        ],
     )?)?;
     app.manage(ShortcutItems(shortcuts));
     app.on_menu_event(|app, event| dispatch(app, event.id().as_ref(), focused_window(app)));
@@ -454,6 +636,20 @@ fn dispatch(app: &AppHandle, id: &str, window: Option<Window>) {
         return;
     }
     if appearance::menu_event(app, id) {
+        return;
+    }
+    if let Some(section) = section_for_id(id) {
+        if let Some(window) = window {
+            dismiss_finder(&window);
+            page_command(&window, &page::Command::Section { section });
+        }
+        return;
+    }
+    if let Some(target) = tab_for_id(id) {
+        if let Some(window) = window {
+            dismiss_finder(&window);
+            select_tab(&window, target);
+        }
         return;
     }
     match id {

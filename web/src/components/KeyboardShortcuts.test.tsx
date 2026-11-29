@@ -50,6 +50,14 @@ describe("KeyboardShortcuts", () => {
     fireEvent.keyDown(document.body, { key: "?" });
     expect(dialog()).toBeVisible();
     expect(screen.getByText("Edit cell")).toBeVisible();
+    expect(screen.getByText("⌥⌘1–6")).toBeVisible();
+    expect(
+      screen.getByText("Switch sections: Notes, Ontology, Explorer, Agent, Tasks, GraphQL"),
+    ).toBeVisible();
+    expect(screen.getByText("⌘1–8")).toBeVisible();
+    expect(screen.getByText("Go to tab 1–8 (desktop app only)")).toBeVisible();
+    expect(screen.getByText("⌘9")).toBeVisible();
+    expect(screen.getByText("Go to last tab (desktop app only)")).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(dialog()).toBeNull();

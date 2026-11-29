@@ -16,3 +16,7 @@ export function shortcut({ key, shift = false }: { key: string; shift?: boolean 
     aria: `${macOS ? "Meta" : "Control"}+${shift ? "Shift+" : ""}${key}`,
   };
 }
+
+export function sectionAccelerator(index: number) {
+  return isMacOS() ? `Alt+Cmd+${index}` : `Ctrl+Shift+${index}`;
+}

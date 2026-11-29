@@ -38,17 +38,17 @@ it("shows the current section and opens a native menu with all six sections", as
   const [items, anchor] = menu.mock.calls[0] as unknown as [PopupItem[], HTMLElement];
   expect(anchor).toBe(button);
   expect(
-    items.map(({ label, checked, separator }) =>
-      separator ? { separator: true } : { label, checked },
+    items.map(({ label, accelerator, checked, separator }) =>
+      separator ? { separator: true } : { label, accelerator, checked },
     ),
   ).toEqual([
-    { label: "Notes", checked: false },
-    { label: "Ontology", checked: false },
-    { label: "Explorer", checked: false },
-    { label: "Agent", checked: false },
-    { label: "Tasks (3)", checked: true },
+    { label: "Notes", accelerator: "Alt+Cmd+1", checked: false },
+    { label: "Ontology", accelerator: "Alt+Cmd+2", checked: false },
+    { label: "Explorer", accelerator: "Alt+Cmd+3", checked: false },
+    { label: "Agent", accelerator: "Alt+Cmd+4", checked: false },
+    { label: "Tasks (3)", accelerator: "Alt+Cmd+5", checked: true },
     { separator: true },
-    { label: "GraphQL", checked: false },
+    { label: "GraphQL", accelerator: "Alt+Cmd+6", checked: false },
   ]);
 
   items.find((item) => item.label === "GraphQL")?.run?.();
@@ -56,6 +56,25 @@ it("shows the current section and opens a native menu with all six sections", as
 
   await act(async () => finishMenu?.());
   expect(button).toHaveAttribute("aria-expanded", "false");
+});
+
+it("uses Ctrl+Shift accelerators in the section popup on Linux and Windows", () => {
+  window.__RHIZOME_PLATFORM__ = "linux";
+  const command = vi.fn();
+  const menu = vi.fn();
+
+  render(<PageSections state={state} onCommand={command} onMenu={menu} />);
+  fireEvent.click(screen.getByRole("button", { name: "Tasks, 3 need you" }));
+
+  const [items] = menu.mock.calls[0] as unknown as [PopupItem[], HTMLElement];
+  expect(items.filter((item) => !item.separator).map((item) => item.accelerator)).toEqual([
+    "Ctrl+Shift+1",
+    "Ctrl+Shift+2",
+    "Ctrl+Shift+3",
+    "Ctrl+Shift+4",
+    "Ctrl+Shift+5",
+    "Ctrl+Shift+6",
+  ]);
 });
 
 it("shows the Tasks count pill on other sections and omits it when needs is 0", () => {

@@ -44,6 +44,14 @@ function tabClass(tab: Tab, active: boolean): string {
   return noteTabClass(tab, active);
 }
 
+/** Tabs currently shown in the strip, in order. A view, Problems, or a search
+ * takes Home's place as the first tab; Home stays in the DOM, hidden. */
+export function visibleTabs(tabs: Tab[]): Tab[] {
+  const pageShown = tabs.some((tab) => tab.kind !== "home" && tab.kind !== "note");
+
+  return pageShown ? tabs.filter((tab) => tab.kind !== "home") : tabs;
+}
+
 export function NoteTabStrip({
   tabs,
   activeId,
@@ -59,10 +67,8 @@ export function NoteTabStrip({
   hidden?: boolean;
 }) {
   const stripRef = useRef<HTMLDivElement>(null);
-  // A view, Problems, or a search takes Home's place as the first tab; Home
-  // stays in the DOM, hidden, so its panel keeps an accessible name.
   const pageShown = tabs.some((tab) => tab.kind !== "home" && tab.kind !== "note");
-  const shown = pageShown ? tabs.filter((tab) => tab.kind !== "home") : tabs;
+  const shown = visibleTabs(tabs);
   useEffect(() => {
     const strip = stripRef.current;
 

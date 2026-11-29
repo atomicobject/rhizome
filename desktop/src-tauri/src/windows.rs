@@ -363,6 +363,7 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
             app.state::<Panes>().remove(events.label());
             crate::inbox::refresh(&app);
             app.state::<Focus>().closed(events.label());
+            crate::menu::refresh_panels(&app);
             app.state::<crate::team::Team>()
                 .cancel(Some(events.label()));
             app.state::<crate::credentials::Imports>()

@@ -17,20 +17,46 @@ import { moveMenuFocus, usePopoverDismiss } from "./focusManagement";
 type SectionEntry = {
   id: Section;
   label: string;
+  index: number;
   Icon: LucideIcon;
 };
 
 const PRIMARY_SECTIONS: readonly SectionEntry[] = [
-  { id: "notes", label: "Notes", Icon: FileText },
-  { id: "ontology", label: "Ontology", Icon: Network },
-  { id: "explorer", label: "Explorer", Icon: FolderOpen },
-  { id: "agent", label: "Agent", Icon: MessageSquare },
-  { id: "tasks", label: "Tasks", Icon: ListChecks },
+  { id: "notes", label: "Notes", index: 1, Icon: FileText },
+  { id: "ontology", label: "Ontology", index: 2, Icon: Network },
+  { id: "explorer", label: "Explorer", index: 3, Icon: FolderOpen },
+  { id: "agent", label: "Agent", index: 4, Icon: MessageSquare },
+  { id: "tasks", label: "Tasks", index: 5, Icon: ListChecks },
 ];
 
-const TOOL_SECTIONS: readonly SectionEntry[] = [{ id: "graphql", label: "GraphQL", Icon: Braces }];
+const TOOL_SECTIONS: readonly SectionEntry[] = [
+  { id: "graphql", label: "GraphQL", index: 6, Icon: Braces },
+];
 
 const ALL_SECTIONS = [...PRIMARY_SECTIONS, ...TOOL_SECTIONS];
+
+export function isMacPlatform(): boolean {
+  return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+}
+
+export function sectionShortcutLabel(index: number, mac = isMacPlatform()): string {
+  return mac ? `⌥⌘${index}` : `Ctrl+Shift+${index}`;
+}
+
+export function sectionFromShortcut(event: KeyboardEvent, mac = isMacPlatform()): Section | null {
+  if (event.isComposing) return null;
+
+  const matched = mac
+    ? event.altKey && event.metaKey && !event.ctrlKey && !event.shiftKey
+    : event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey;
+
+  if (!matched) return null;
+  const match = /^Digit([1-6])$/.exec(event.code);
+
+  if (!match) return null;
+
+  return ALL_SECTIONS[Number(match[1]) - 1]?.id ?? null;
+}
 
 export type SectionSwitcherProps = {
   route: Section;
@@ -77,6 +103,9 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
   function renderItem(section: SectionEntry) {
     const selected = route === section.id;
     const showCount = section.id === "tasks" && needs > 0;
+    const mac = isMacPlatform();
+    const shortcut = sectionShortcutLabel(section.index, mac);
+    const ariaShortcut = mac ? `Alt+Meta+${section.index}` : `Control+Shift+${section.index}`;
     const Icon = section.Icon;
 
     return (
@@ -87,6 +116,7 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
         role="menuitemradio"
         aria-checked={selected}
         aria-label={showCount ? `Tasks, ${needs} need you` : undefined}
+        aria-keyshortcuts={ariaShortcut}
         tabIndex={-1}
         onClick={() => choose(section.id)}
         onKeyDown={(event) => {
@@ -103,11 +133,10 @@ export function SectionSwitcher({ route, onSelect, tasksNeeds = 0 }: SectionSwit
           <Icon strokeWidth={1.6} />
         </span>
         <span className="section-switcher__label">{section.label}</span>
-        {showCount ? (
-          <span className="section-switcher__meta" aria-hidden="true">
-            {needs}
-          </span>
-        ) : null}
+        <span className="section-switcher__meta" aria-hidden="true">
+          {showCount ? <span className="section-switcher__item-count">{needs}</span> : null}
+          <kbd className="section-switcher__shortcut">{shortcut}</kbd>
+        </span>
       </button>
     );
   }

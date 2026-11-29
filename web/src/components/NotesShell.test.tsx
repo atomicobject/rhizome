@@ -403,6 +403,55 @@ describe("NotesShell", () => {
     expect(screen.getByRole("tab", { name: /demo-plan\.md/i, hidden: true })).toBeInTheDocument();
   });
 
+  it("activates visible note tabs by index or 'last' on rhizome:select-tab and ignores out-of-range indices", async () => {
+    const shell = render(<NotesShell />);
+
+    await screen.findByRole("button", { name: "All notes (2)" });
+    openNote(planNote.path);
+    openNote(specNote.path);
+    const homeTab = () => screen.getByRole("tab", { name: "Home" });
+    const planTab = () => screen.getByRole("tab", { name: /demo-plan\.md/i });
+    const specTab = () => screen.getByRole("tab", { name: /demo-spec\.md/i });
+    expect(await screen.findByRole("tab", { name: /demo-spec\.md/i })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    // Index 0 selects Home.
+    act(() => {
+      window.dispatchEvent(new CustomEvent("rhizome:select-tab", { detail: { index: 0 } }));
+    });
+    await waitFor(() => expect(homeTab()).toHaveAttribute("aria-selected", "true"));
+
+    // Index 1 selects the first note tab.
+    act(() => {
+      window.dispatchEvent(new CustomEvent("rhizome:select-tab", { detail: { index: 1 } }));
+    });
+    await waitFor(() => expect(planTab()).toHaveAttribute("aria-selected", "true"));
+
+    // Out-of-range index leaves the active tab unchanged.
+    act(() => {
+      window.dispatchEvent(new CustomEvent("rhizome:select-tab", { detail: { index: 5 } }));
+    });
+    expect(planTab()).toHaveAttribute("aria-selected", "true");
+
+    // "last" selects the final tab.
+    act(() => {
+      window.dispatchEvent(new CustomEvent("rhizome:select-tab", { detail: { index: "last" } }));
+    });
+    await waitFor(() => expect(specTab()).toHaveAttribute("aria-selected", "true"));
+
+    // Inactive Notes ignores the event.
+    shell.rerender(<NotesShell active={false} />);
+    act(() => {
+      window.dispatchEvent(new CustomEvent("rhizome:select-tab", { detail: { index: 0 } }));
+    });
+    expect(screen.getByRole("tab", { name: /demo-spec\.md/i, hidden: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
   it("opens Problems in place of Home from the left rail, with no tab strip", async () => {
     http.json("GET", "/api/v1/ontology/types/__issues__", typeDetail("Issues", []));
     render(<NotesShell />);

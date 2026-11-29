@@ -700,5 +700,115 @@ describe("AppShell", () => {
 
       expect(document.activeElement).toBe(focused);
     });
+
+    it("does not bind browser section shortcuts in the desktop build", async () => {
+      const originalPlatform = Object.getOwnPropertyDescriptor(Navigator.prototype, "platform");
+      Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
+
+      try {
+        render(<AppShell />);
+        await waitFor(() => expect(report().section).toBe("notes"));
+
+        const event = new KeyboardEvent("keydown", {
+          code: "Digit2",
+          key: "™",
+          altKey: true,
+          metaKey: true,
+          cancelable: true,
+        });
+
+        act(() => {
+          window.dispatchEvent(event);
+        });
+
+        expect(event.defaultPrevented).toBe(false);
+        expect(window.location.pathname).toBe("/notes");
+      } finally {
+        if (originalPlatform) Object.defineProperty(navigator, "platform", originalPlatform);
+        else Reflect.deleteProperty(navigator, "platform");
+      }
+    });
+  });
+
+  it("switches sections with ⌥⌘1–6 on macOS and Ctrl+Shift+1–6 elsewhere in the browser build", async () => {
+    statusReplies({ vaultName: "testvault", vaultPath: "/tmp/x" });
+    http
+      .json("GET", "/api/v1/agent/settings", settingsWith(readyStatus))
+      .json("GET", "/api/v1/agent/status", readyStatus)
+      .json("GET", "/api/tasks", reportFixture())
+      .json("GET", "/api/tasks/state", stateFixture());
+
+    const originalPlatform = Object.getOwnPropertyDescriptor(Navigator.prototype, "platform");
+
+    try {
+      Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
+      render(<AppShell />);
+      await screen.findByRole("navigation", { name: "Primary" });
+
+      // Option changes event.key on macOS; matching uses event.code.
+      const macEvent = new KeyboardEvent("keydown", {
+        code: "Digit2",
+        key: "™",
+        altKey: true,
+        metaKey: true,
+        cancelable: true,
+      });
+
+      act(() => {
+        window.dispatchEvent(macEvent);
+      });
+      expect(macEvent.defaultPrevented).toBe(true);
+      await waitFor(() => expect(window.location.pathname).toBe("/ontology"));
+
+      // IME composition events are ignored.
+      const composing = new KeyboardEvent("keydown", {
+        code: "Digit3",
+        key: "£",
+        altKey: true,
+        metaKey: true,
+        isComposing: true,
+        cancelable: true,
+      });
+
+      act(() => {
+        window.dispatchEvent(composing);
+      });
+      expect(composing.defaultPrevented).toBe(false);
+      expect(window.location.pathname).toBe("/ontology");
+
+      // Off macOS, Ctrl+Shift+1–6 switches sections.
+      Object.defineProperty(navigator, "platform", { configurable: true, value: "Linux x86_64" });
+
+      const linuxEvent = new KeyboardEvent("keydown", {
+        code: "Digit3",
+        key: "#",
+        ctrlKey: true,
+        shiftKey: true,
+        cancelable: true,
+      });
+
+      act(() => {
+        window.dispatchEvent(linuxEvent);
+      });
+      expect(linuxEvent.defaultPrevented).toBe(true);
+      await waitFor(() => expect(window.location.pathname).toBe("/explorer"));
+
+      const graphqlEvent = new KeyboardEvent("keydown", {
+        code: "Digit6",
+        key: "^",
+        ctrlKey: true,
+        shiftKey: true,
+        cancelable: true,
+      });
+
+      act(() => {
+        window.dispatchEvent(graphqlEvent);
+      });
+      expect(graphqlEvent.defaultPrevented).toBe(true);
+      await waitFor(() => expect(window.location.pathname).toBe("/graphql"));
+    } finally {
+      if (originalPlatform) Object.defineProperty(navigator, "platform", originalPlatform);
+      else Reflect.deleteProperty(navigator, "platform");
+    }
   });
 });

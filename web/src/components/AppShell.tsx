@@ -15,7 +15,7 @@ import {
   useDesktopRequest,
 } from "./desktopHost";
 import { useDesktopTasks } from "./desktopTasks";
-import { SectionSwitcher } from "./SectionSwitcher";
+import { sectionFromShortcut, SectionSwitcher } from "./SectionSwitcher";
 import { applyDesktopSidebar, useWorkbenchSidebar } from "./sidebarState";
 import { SidebarToggle, useSidebarShortcut, WorkbenchSidebar } from "./WorkbenchSidebar";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -318,6 +318,28 @@ export function AppShell() {
 
   useSidebarShortcut({ desktop, disabled: false });
   useChatShortcut();
+
+  const isBareNote = Boolean(bareNote?.note);
+
+  // Browser-only section shortcuts (⌥⌘1–6 on macOS, Ctrl+Shift+1–6 elsewhere).
+  // In Rhizome Desktop the native Go menu owns these accelerators.
+  useEffect(() => {
+    if (desktop || isBareNote) return;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      const section = sectionFromShortcut(event);
+
+      if (!section) return;
+      event.preventDefault();
+
+      if (!event.repeat) navigateTo(section);
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [desktop, isBareNote]);
 
   useEffect(() => {
     if (route === "notes") setNotesVisited(true);

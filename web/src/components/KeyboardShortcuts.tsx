@@ -8,6 +8,7 @@ const SHORTCUTS: Array<[string, Array<[string, string]>]> = [
     [
       ["⌘P", "Find a note or file"],
       ["⌘K", "Search this project"],
+      ["⌥⌘1–6", "Switch sections: Notes, Ontology, Explorer, Agent, Tasks, GraphQL"],
       ["F6 / ⇧F6", "Next / previous area: sidebar, tabs, main, right pane"],
       ["?", "Show these shortcuts"],
     ],
@@ -15,6 +16,8 @@ const SHORTCUTS: Array<[string, Array<[string, string]>]> = [
   [
     "Note tabs",
     [
+      ["⌘1–8", "Go to tab 1–8 (desktop app only)"],
+      ["⌘9", "Go to last tab (desktop app only)"],
       ["← →", "Switch tabs"],
       ["Home End", "First / last tab"],
       ["Delete", "Close tab"],

@@ -225,10 +225,22 @@
 }
 
 .section-switcher__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   color: var(--chrome-muted);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
+}
+
+.section-switcher__item-count {
+  color: var(--chrome-text);
+  font-weight: 600;
+}
+
+.section-switcher__shortcut {
+  font-size: inherit;
 }
 
 .section-switcher__separator {

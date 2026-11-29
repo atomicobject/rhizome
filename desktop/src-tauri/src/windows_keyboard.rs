@@ -10,7 +10,9 @@ fn binding(accelerator: &str) -> Option<(u32, u8)> {
     let key = match key {
         "," => 0xbc,
         "F11" => 0x7a,
-        key if key.len() == 1 && key.as_bytes()[0].is_ascii_uppercase() => {
+        key if key.len() == 1
+            && (key.as_bytes()[0].is_ascii_uppercase() || key.as_bytes()[0].is_ascii_digit()) =>
+        {
             u32::from(key.as_bytes()[0])
         }
         _ => return None,
@@ -20,6 +22,7 @@ fn binding(accelerator: &str) -> Option<(u32, u8)> {
             value
                 | match modifier {
                     "CmdOrCtrl" | "Ctrl" => CTRL,
+                    "Cmd" => META,
                     "Shift" => SHIFT,
                     "Alt" => ALT,
                     "" => 0,
@@ -115,6 +118,11 @@ mod tests {
 
     #[test]
     fn menu_shortcuts_resolve_to_their_actions() {
+        #[cfg(target_os = "macos")]
+        let section_mods = ALT | META;
+        #[cfg(not(target_os = "macos"))]
+        let section_mods = CTRL | SHIFT;
+
         for (key, modifiers, expected) in [
             (0xbc, CTRL, "settings"),
             (b'N' as u32, CTRL, "new-window"),
@@ -129,6 +137,15 @@ mod tests {
             (b'B' as u32, CTRL, "sidebar"),
             (b'B' as u32, CTRL | ALT, "chat"),
             (0x7a, 0, "fullscreen"),
+            (b'1' as u32, section_mods, "section-notes"),
+            (b'2' as u32, section_mods, "section-ontology"),
+            (b'3' as u32, section_mods, "section-explorer"),
+            (b'4' as u32, section_mods, "section-agent"),
+            (b'5' as u32, section_mods, "section-tasks"),
+            (b'6' as u32, section_mods, "section-graphql"),
+            (b'1' as u32, CTRL, "tab-1"),
+            (b'8' as u32, CTRL, "tab-8"),
+            (b'9' as u32, CTRL, "tab-last"),
         ] {
             assert_eq!(action(key, modifiers, |_| true), Some(expected));
         }
@@ -151,5 +168,7 @@ mod tests {
         assert_eq!(action(b'B' as u32, CTRL, |_| false), None);
         assert_eq!(action(b'B' as u32, CTRL | ALT, |_| false), None);
         assert_eq!(action(b'S' as u32, CTRL | ALT, |_| true), None);
+        assert_eq!(action(b'1' as u32, CTRL, |_| false), None);
+        assert_eq!(action(b'0' as u32, CTRL, |_| true), None);
     }
 }

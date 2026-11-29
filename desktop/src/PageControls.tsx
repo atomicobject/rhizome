@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState, type Ref } from "react";
 import type { PageCommand, PageSection, PageState, PopupItem } from "./api";
-import { shortcut } from "./keyboard";
+import { sectionAccelerator, shortcut } from "./keyboard";
 
-const PRIMARY_SECTIONS: readonly (readonly [PageSection, string])[] = [
-  ["notes", "Notes"],
-  ["ontology", "Ontology"],
-  ["explorer", "Explorer"],
-  ["agent", "Agent"],
-  ["tasks", "Tasks"],
+const PRIMARY_SECTIONS: readonly (readonly [PageSection, string, number])[] = [
+  ["notes", "Notes", 1],
+  ["ontology", "Ontology", 2],
+  ["explorer", "Explorer", 3],
+  ["agent", "Agent", 4],
+  ["tasks", "Tasks", 5],
 ];
 
-const TOOL_SECTIONS: readonly (readonly [PageSection, string])[] = [["graphql", "GraphQL"]];
+const TOOL_SECTIONS: readonly (readonly [PageSection, string, number])[] = [
+  ["graphql", "GraphQL", 6],
+];
 
 const ALL_SECTIONS = [...PRIMARY_SECTIONS, ...TOOL_SECTIONS];
 
@@ -35,8 +37,9 @@ export function PageSections({ state, onCommand, onMenu }: SectionsProps) {
       : undefined;
 
   function openMenu(anchor: HTMLElement) {
-    const entry = ([section, label]: readonly [PageSection, string]): PopupItem => ({
+    const entry = ([section, label, index]: readonly [PageSection, string, number]): PopupItem => ({
       label: section === "tasks" && needs > 0 ? `${label} (${needs})` : label,
+      accelerator: sectionAccelerator(index),
       checked: state.section === section,
       run: () => onCommand({ command: "section", section }),
     });

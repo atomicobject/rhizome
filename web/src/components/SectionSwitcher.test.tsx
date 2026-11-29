@@ -1,10 +1,22 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SectionSwitcher } from "./SectionSwitcher";
 
+const originalPlatform = Object.getOwnPropertyDescriptor(Navigator.prototype, "platform");
+
+function setPlatform(value: string) {
+  Object.defineProperty(navigator, "platform", { configurable: true, value });
+}
+
+afterEach(() => {
+  if (originalPlatform) Object.defineProperty(navigator, "platform", originalPlatform);
+  else Reflect.deleteProperty(navigator, "platform");
+});
+
 describe("SectionSwitcher", () => {
-  it("shows the current section, lists all six sections with a separator before GraphQL, and selects on click", () => {
+  it("shows the current section, lists all six sections with shortcuts and a separator before GraphQL, and selects on click", () => {
+    setPlatform("MacIntel");
     const onSelect = vi.fn();
 
     render(<SectionSwitcher route="ontology" onSelect={onSelect} />);
@@ -21,12 +33,12 @@ describe("SectionSwitcher", () => {
     const menu = screen.getByRole("menu", { name: "Sections" });
     const items = within(menu).getAllByRole("menuitemradio");
     expect(items.map((item) => item.textContent)).toEqual([
-      "Notes",
-      "Ontology",
-      "Explorer",
-      "Agent",
-      "Tasks",
-      "GraphQL",
+      "Notes⌥⌘1",
+      "Ontology⌥⌘2",
+      "Explorer⌥⌘3",
+      "Agent⌥⌘4",
+      "Tasks⌥⌘5",
+      "GraphQL⌥⌘6",
     ]);
     expect(within(menu).getByRole("menuitemradio", { name: "Ontology" })).toHaveAttribute(
       "aria-checked",
@@ -40,7 +52,7 @@ describe("SectionSwitcher", () => {
 
     const children = [...menu.children];
     const separatorIndex = children.findIndex((node) => node.getAttribute("role") === "separator");
-    const graphqlIndex = children.findIndex((node) => node.textContent === "GraphQL");
+    const graphqlIndex = children.findIndex((node) => node.textContent === "GraphQL⌥⌘6");
     expect(separatorIndex).toBe(5);
     expect(graphqlIndex).toBe(6);
 
@@ -49,6 +61,26 @@ describe("SectionSwitcher", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(trigger).toHaveFocus();
+  });
+
+  it("shows Ctrl+Shift shortcut labels off macOS", () => {
+    setPlatform("Linux x86_64");
+    render(<SectionSwitcher route="notes" onSelect={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+
+    const items = within(screen.getByRole("menu", { name: "Sections" })).getAllByRole(
+      "menuitemradio",
+    );
+
+    expect(items.map((item) => item.textContent)).toEqual([
+      "NotesCtrl+Shift+1",
+      "OntologyCtrl+Shift+2",
+      "ExplorerCtrl+Shift+3",
+      "AgentCtrl+Shift+4",
+      "TasksCtrl+Shift+5",
+      "GraphQLCtrl+Shift+6",
+    ]);
   });
 
   it.each(["Enter", " ", "ArrowDown"])(
@@ -111,7 +143,8 @@ describe("SectionSwitcher", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("shows the Tasks pending count pill on the button and count meta in the menu when needs > 0", () => {
+  it("shows the Tasks pending count pill on the button and count before the shortcut in the menu when needs > 0", () => {
+    setPlatform("MacIntel");
     const onSelect = vi.fn();
 
     const { rerender } = render(
@@ -123,7 +156,7 @@ describe("SectionSwitcher", () => {
 
     fireEvent.click(trigger);
     const tasksItem = screen.getByRole("menuitemradio", { name: "Tasks, 3 need you" });
-    expect(tasksItem).toHaveTextContent("Tasks3");
+    expect(tasksItem).toHaveTextContent("Tasks3⌥⌘5");
     expect(tasksItem).toHaveAttribute("aria-checked", "false");
 
     rerender(<SectionSwitcher route="tasks" onSelect={onSelect} tasksNeeds={3} />);

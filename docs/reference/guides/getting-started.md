@@ -143,9 +143,9 @@ If `rzm` works in a terminal but your agent still can't find `rzm` or `node`, fi
 
 Each window shows one repository. The toolbar names the repository and the current worktree; click either to switch. ⌘O switches repositories and ⇧⌘O switches worktrees (use Ctrl on Linux). Rhizome lists every Git worktree of a repository together and runs each one separately.
 
-The toolbar's tabs are:
+The toolbar's section switcher (or ⌥⌘1–⌥⌘6, Ctrl+Shift+1–6 on Windows and Linux) moves between:
 
-| Tab | What it's for |
+| Section | What it's for |
 | --- | --- |
 | **Notes** | Read and edit the project's Markdown, browse views, and open experiences such as Delivery |
 | **Ontology** | The types and relationships your project's notes use |
@@ -154,13 +154,13 @@ The toolbar's tabs are:
 | **Tasks** | Scheduled agent work and the inbox of items that need you |
 | **GraphQL** | Ask structured questions of the project's notes |
 
-Press ⌘K to search the project, ⌘P to open a note or file, and ? to see every shortcut.
+Press ⌘K to search the project, ⌘P to open a note or file, ⌥⌘1–⌥⌘6 (Ctrl+Shift+1–6 off macOS) to switch sections, ⌘1–⌘9 to jump between note tabs in Rhizome Desktop, and ? to see every shortcut.
 
 **Delivery.** The Agentic Engineering workflow adds a **Delivery** experience to the **Notes** sidebar: a set of views that maps specs, stories, and efforts from shaping through building to settled work. Its pages show where each piece of work stands, and **Copy workflow prompt** copies the prompt that continues it in your agent. Delivery never starts an agent itself.
 
 **Editing.** Choose **Edit** above a note to start an editing session. Rhizome tracks your changes across notes until you choose **Save** or **Discard**, and **Review** shows the diff first.
 
-**Tasks.** A repository can declare scheduled agent work that runs on each teammate's computer in their own Claude Code or Codex. The **Tasks** tab shows what needs you, the Dock badge counts it, and a notification arrives when a run is ready for review. [Scheduled tasks](scheduled-tasks-guide.md)
+**Tasks.** A repository can declare scheduled agent work that runs on each teammate's computer in their own Claude Code or Codex. The **Tasks** section shows what needs you, the Dock badge counts it, and a notification arrives when a run is ready for review. [Scheduled tasks](scheduled-tasks-guide.md)
 
 ## Optional providers
 
