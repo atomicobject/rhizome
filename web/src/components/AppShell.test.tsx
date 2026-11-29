@@ -49,6 +49,12 @@ describe("AppShell", () => {
     window.history.replaceState({}, "", "/notes");
   });
 
+  function switchSection(name: string) {
+    const primary = screen.getByRole("navigation", { name: "Primary" });
+    fireEvent.click(within(primary).getByRole("button"));
+    fireEvent.click(screen.getByRole("menuitemradio", { name }));
+  }
+
   function statusReplies(...statuses: StatusStub[]) {
     http.on("GET", "/api/v1/status", () => {
       const next = statuses.length > 1 ? statuses.shift() : statuses[0];
@@ -107,7 +113,7 @@ describe("AppShell", () => {
     expect(http.count("GET", "/api/tasks/state")).toBe(0);
 
     // Explorer's sidebar names the vault too, and its root row shows the name AppShell handed it.
-    fireEvent.click(screen.getByRole("button", { name: "Explorer" }));
+    switchSection("Explorer");
     expect(await screen.findByTitle("View full graph")).toHaveTextContent("testvault");
     expect(
       screen.getByRole("complementary", { name: "Vault files" }).closest(".workbench-sidebar"),
@@ -257,13 +263,21 @@ describe("AppShell", () => {
     expect(shell).not.toHaveClass("app-shell--notes");
     expect(screen.getByRole("searchbox", { name: "Search this project" })).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "Ontology" }));
+    switchSection("Ontology");
     expect(document.querySelector(".app-shell__nav")).toBe(navigation);
-    expect(screen.getByRole("button", { name: "Ontology" })).toHaveClass("is-active");
+    expect(
+      within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", {
+        name: "Ontology",
+      }),
+    ).toBeVisible();
     expect(screen.getByRole("searchbox", { name: "Search this project" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Explorer" }));
-    fireEvent.click(screen.getByRole("button", { name: "Notes" }));
-    expect(screen.getByRole("button", { name: "Notes" })).toHaveClass("is-active");
+    switchSection("Explorer");
+    switchSection("Notes");
+    expect(
+      within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", {
+        name: "Notes",
+      }),
+    ).toBeVisible();
     expect(screen.getByRole("searchbox", { name: "Search this project" })).toBeVisible();
 
     // Wait one microtask cycle to let any leaked effects run.
@@ -312,7 +326,7 @@ describe("AppShell", () => {
     expect(sidebar()).toBeVisible();
 
     // GraphQL has the same sidebar, so its toggle and shortcuts work there too.
-    fireEvent.click(screen.getByRole("button", { name: "GraphQL" }));
+    switchSection("GraphQL");
     const toggle = await screen.findByRole("button", { name: "Hide sidebar" });
     expect(toggle).toBeEnabled();
     fireEvent.keyDown(window, { code: "Backslash", key: "\\", ctrlKey: true, metaKey: true });

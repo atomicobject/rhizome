@@ -93,8 +93,8 @@ body,
   grid-template-rows: 38px minmax(0, 1fr);
   background: var(--surface);
 }
-/* The section tabs sit centered in the window, between the window
-   controls and the page tools, and give way when space runs short. */
+/* The section switcher sits centered in the window, between the window
+   controls and the page tools. */
 .toolbar-viewport {
   min-width: 0;
 }
@@ -198,28 +198,11 @@ html[data-platform="linux"] .toolbar-start {
   border-radius: 50%;
   background: var(--success);
 }
-.section-picker {
-  display: none;
-  max-width: 140px;
-  height: 26px;
-  padding: 0 6px;
-  font: inherit;
-  font-weight: 600;
-  color: var(--chrome-text);
-  background: var(--chrome-active);
-  border: 0;
-  border-radius: 5px;
-}
-.section-picker option {
-  color: var(--text);
-  background: var(--surface);
-}
 .compact-search-icon {
   display: none;
 }
 /* Toolbar controls sit on the theme's chrome, not on the content surface. */
-.toolbar .icon-button,
-.page-sections button {
+.toolbar .icon-button {
   color: var(--chrome-muted);
 }
 .toolbar button:hover:enabled {
@@ -282,24 +265,54 @@ html[data-platform="linux"] .toolbar-start {
 }
 .page-sections {
   display: flex;
-  gap: 1px;
+  align-items: center;
 }
-.page-sections button {
-  height: 26px;
+.section-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
   padding: 0 9px;
-  border-color: transparent;
+  border: 0;
+  border-radius: 7px;
   background: transparent;
-}
-.page-sections button[aria-current="page"] {
-  background: var(--chrome-active);
   color: var(--chrome-text);
+  font-size: var(--fs-md);
   font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.section-switcher[aria-expanded="true"] {
+  background: var(--chrome-raised);
+  color: var(--chrome-text);
+}
+.section-switcher__chevron {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: var(--chrome-muted);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s var(--ease);
+}
+.section-switcher[aria-expanded="true"] .section-switcher__chevron {
+  transform: rotate(180deg);
 }
 .section-count {
-  margin-left: 5px;
-  color: var(--chrome-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--chrome-active);
+  color: var(--chrome-text);
   font-family: var(--font-mono);
-  font-size: var(--fs-sm);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 .page-search {
@@ -359,12 +372,6 @@ html[data-platform="linux"] .toolbar-start {
   html[data-platform="linux"] .toolbar {
     grid-template-columns: minmax(0, 1fr) auto max-content;
   }
-  html[data-platform="linux"] .page-sections > button {
-    display: none;
-  }
-  html[data-platform="linux"] .section-picker {
-    display: block;
-  }
   html[data-platform="linux"] .toolbar-pill {
     max-width: 140px;
     overflow: hidden;
@@ -409,10 +416,6 @@ html[data-platform="linux"] .toolbar-start {
   html[data-platform="linux"] .page-search:focus-within {
     flex-basis: 220px;
     min-width: 120px;
-  }
-  .page-sections button {
-    padding: 0 4px;
-    font-size: var(--fs-sm);
   }
   .page-search kbd {
     display: none;
@@ -518,6 +521,9 @@ html[data-platform="linux"] .toolbar-start {
 @media (prefers-reduced-motion: reduce) {
   .spinner {
     animation: none;
+  }
+  .section-switcher__chevron {
+    transition: none;
   }
 }
 .settings {

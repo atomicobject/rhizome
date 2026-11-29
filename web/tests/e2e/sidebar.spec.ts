@@ -1,6 +1,12 @@
-import { expect, test } from "./fixtures";
+import { expect, test, type Page } from "./fixtures";
 
 // One workbench sidebar, toggled only by the user (SPEC-0128).
+
+async function switchSection(page: Page, name: string) {
+  const primary = page.getByRole("navigation", { name: "Primary" });
+  await primary.locator("button[aria-haspopup='menu']").click();
+  await page.getByRole("menuitemradio", { name }).click();
+}
 
 test("keeps the sidebar where the user put it across searches, reloads, and sections", async ({
   page,
@@ -26,19 +32,13 @@ test("keeps the sidebar where the user put it across searches, reloads, and sect
   await expect(sidebar).toBeHidden();
 
   // GraphQL has the same sidebar, so the choice holds there too.
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name: "GraphQL" })
-    .click();
+  await switchSection(page, "GraphQL");
   await expect(page.getByRole("button", { name: "Show sidebar" })).toBeEnabled();
   await expect(page.getByRole("navigation", { name: "GraphQL navigation" })).toBeHidden();
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name: "Notes" })
-    .click();
+  await switchSection(page, "Notes");
   await expect(sidebar).toBeHidden();
 
-  // The keyboard shows it again; focus is on the Notes section button.
+  // The keyboard shows it again; focus is on the Notes section switcher button.
   await page.keyboard.press("ControlOrMeta+Backslash");
   await expect(rail).toBeVisible();
 });
@@ -48,7 +48,6 @@ test("shows the same sidebar in every section and keeps it collapsed across them
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/notes");
-  const primary = page.getByRole("navigation", { name: "Primary" });
   const header = page.locator(".workbench-sidebar:visible .workbench-sidebar__header");
   const vault = (await header.textContent()) ?? "";
   expect(vault).not.toBe("");
@@ -61,7 +60,7 @@ test("shows the same sidebar in every section and keeps it collapsed across them
   ];
 
   for (const section of sections) {
-    await primary.getByRole("button", { name: section.name }).click();
+    await switchSection(page, section.name);
     const rail = page.getByRole("complementary", { name: section.rail });
     await expect(rail).toBeVisible();
     // The shared frame names the vault above each section's contents.
@@ -72,12 +71,12 @@ test("shows the same sidebar in every section and keeps it collapsed across them
   await expect(page.locator(".workbench-sidebar:visible")).toHaveCount(0);
 
   for (const section of [...sections, sections[0]]) {
-    await primary.getByRole("button", { name: section.name }).click();
+    await switchSection(page, section.name);
     await expect(page.getByRole("button", { name: "Show sidebar" })).toBeEnabled();
     await expect(page.getByRole("complementary", { name: section.rail })).toBeHidden();
   }
 
   await page.getByRole("button", { name: "Show sidebar" }).click();
-  await primary.getByRole("button", { name: "Explorer" }).click();
+  await switchSection(page, "Explorer");
   await expect(page.getByRole("complementary", { name: "Vault files" })).toBeVisible();
 });

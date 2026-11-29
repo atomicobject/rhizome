@@ -1,51 +1,86 @@
-import { useEffect, useState, type Ref } from "react";
-import type { PageCommand, PageState } from "./api";
+import { useEffect, useRef, useState, type Ref } from "react";
+import type { PageCommand, PageSection, PageState, PopupItem } from "./api";
 import { shortcut } from "./keyboard";
 
-const SECTIONS = [
+const PRIMARY_SECTIONS: readonly (readonly [PageSection, string])[] = [
   ["notes", "Notes"],
   ["ontology", "Ontology"],
   ["explorer", "Explorer"],
   ["agent", "Agent"],
   ["tasks", "Tasks"],
-  ["graphql", "GraphQL"],
-] as const;
+];
+
+const TOOL_SECTIONS: readonly (readonly [PageSection, string])[] = [["graphql", "GraphQL"]];
+
+const ALL_SECTIONS = [...PRIMARY_SECTIONS, ...TOOL_SECTIONS];
 
 type Props = { state: PageState; onCommand: (command: PageCommand) => void };
+type SectionsProps = Props & {
+  onMenu: (items: PopupItem[], anchor: HTMLElement) => void | Promise<void>;
+};
 
 // The workspace page's header controls, drawn in the toolbar (SPEC-0119). They
 // show the state the page last reported and send it commands.
 
-export function PageSections({ state, onCommand }: Props) {
+export function PageSections({ state, onCommand, onMenu }: SectionsProps) {
+  const [open, setOpen] = useState(false);
+  const openToken = useRef(0);
   const needs = state.tasks?.needs ?? 0;
+  const currentLabel = ALL_SECTIONS.find(([id]) => id === state.section)?.[1] ?? "Notes";
+  const buttonLabel =
+    needs > 0
+      ? state.section === "tasks"
+        ? `Tasks, ${needs} need you`
+        : `${currentLabel}, Tasks, ${needs} need you`
+      : undefined;
+
+  function openMenu(anchor: HTMLElement) {
+    const entry = ([section, label]: readonly [PageSection, string]): PopupItem => ({
+      label: section === "tasks" && needs > 0 ? `${label} (${needs})` : label,
+      checked: state.section === section,
+      run: () => onCommand({ command: "section", section }),
+    });
+    const items: PopupItem[] = [
+      ...PRIMARY_SECTIONS.map(entry),
+      { separator: true },
+      ...TOOL_SECTIONS.map(entry),
+    ];
+    const pending = onMenu(items, anchor);
+    if (pending && typeof pending.then === "function") {
+      const token = ++openToken.current;
+      setOpen(true);
+      void pending.finally(() => {
+        if (openToken.current === token) setOpen(false);
+      });
+    }
+  }
+
   return (
     <nav className="page-sections" aria-label="Sections">
-      <select
-        className="section-picker"
-        aria-label="Current section"
-        value={state.section}
-        onChange={(event) =>
-          onCommand({ command: "section", section: event.target.value as PageState["section"] })
-        }
+      <button
+        type="button"
+        className="section-switcher"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={buttonLabel}
+        onClick={(event) => openMenu(event.currentTarget)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            openMenu(event.currentTarget);
+          }
+        }}
       >
-        {SECTIONS.map(([section, label]) => (
-          <option key={section} value={section}>
-            {label}
-            {section === "tasks" && needs ? ` (${needs})` : ""}
-          </option>
-        ))}
-      </select>
-      {SECTIONS.map(([section, label]) => (
-        <button
-          key={section}
-          aria-current={state.section === section ? "page" : undefined}
-          aria-label={section === "tasks" && needs ? `Tasks, ${needs} need you` : undefined}
-          onClick={() => onCommand({ command: "section", section })}
-        >
-          {label}
-          {section === "tasks" && needs ? <span className="section-count">{needs}</span> : null}
-        </button>
-      ))}
+        <span>{currentLabel}</span>
+        <svg className="section-switcher__chevron" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M2.5 4.5 6 8l3.5-3.5" />
+        </svg>
+        {needs > 0 ? (
+          <span className="section-count" aria-hidden="true">
+            {needs}
+          </span>
+        ) : null}
+      </button>
     </nav>
   );
 }

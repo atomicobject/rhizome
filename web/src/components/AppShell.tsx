@@ -15,6 +15,7 @@ import {
   useDesktopRequest,
 } from "./desktopHost";
 import { useDesktopTasks } from "./desktopTasks";
+import { SectionSwitcher } from "./SectionSwitcher";
 import { applyDesktopSidebar, useWorkbenchSidebar } from "./sidebarState";
 import { SidebarToggle, useSidebarShortcut, WorkbenchSidebar } from "./WorkbenchSidebar";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -388,56 +389,7 @@ export function AppShell() {
             {statusQuery.isError ? <small>Status unavailable</small> : null}
           </div>
           <SidebarToggle />
-          <nav aria-label="Primary">
-            <button
-              type="button"
-              className={route === "notes" ? "is-active" : ""}
-              aria-current={route === "notes" ? "page" : undefined}
-              onClick={() => navigateTo("notes")}
-            >
-              Notes
-            </button>
-            <button
-              type="button"
-              className={route === "ontology" ? "is-active" : ""}
-              aria-current={route === "ontology" ? "page" : undefined}
-              onClick={() => navigateTo("ontology")}
-            >
-              Ontology
-            </button>
-            <button
-              type="button"
-              className={route === "explorer" ? "is-active" : ""}
-              aria-current={route === "explorer" ? "page" : undefined}
-              onClick={() => navigateTo("explorer")}
-            >
-              Explorer
-            </button>
-            <button
-              type="button"
-              className={route === "agent" ? "is-active" : ""}
-              aria-current={route === "agent" ? "page" : undefined}
-              onClick={() => navigateTo("agent")}
-            >
-              Agent
-            </button>
-            <button
-              type="button"
-              className={route === "tasks" ? "is-active" : ""}
-              aria-current={route === "tasks" ? "page" : undefined}
-              onClick={() => navigateTo("tasks")}
-            >
-              Tasks
-            </button>
-            <button
-              type="button"
-              className={route === "graphql" ? "is-active" : ""}
-              aria-current={route === "graphql" ? "page" : undefined}
-              onClick={() => navigateTo("graphql")}
-            >
-              GraphQL
-            </button>
-          </nav>
+          <SectionSwitcher route={route} onSelect={navigateTo} />
           <GlobalSearch route={route} />
           <div className="app-shell__header-tools">
             <VaultTools />
