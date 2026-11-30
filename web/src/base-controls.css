@@ -43,9 +43,10 @@
   cursor: pointer;
 }
 
-.app-shell__nav nav {
-  display: flex;
-  gap: 2px;
+.section-switcher {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
 }
 
 /* The workbench sidebar's toggle, just before the sections (SPEC-0128). */
@@ -86,30 +87,150 @@
   cursor: default;
 }
 
-.app-shell__nav nav button {
+.section-switcher__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 30px;
-  padding: 0 10px;
+  padding: 0 9px;
   border: 0;
-  border-radius: var(--r-md);
+  border-radius: 7px;
   background: transparent;
+  color: var(--chrome-text);
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s var(--ease);
+}
+
+.section-switcher__trigger:hover,
+.section-switcher__trigger[aria-expanded="true"] {
+  background: var(--chrome-raised);
+  color: var(--chrome-text);
+}
+
+.section-switcher__trigger:focus-visible {
+  outline: 2px solid var(--chrome-text);
+  outline-offset: 1px;
+}
+
+.section-switcher__chevron {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
   color: var(--chrome-muted);
+  transition: transform 0.15s var(--ease);
+}
+
+.section-switcher__trigger[aria-expanded="true"] .section-switcher__chevron {
+  transform: rotate(180deg);
+}
+
+.section-switcher__menu {
+  --section-menu-base: color-mix(in srgb, var(--chrome-bg) 55%, #000);
+  --section-menu-bg: color-mix(in srgb, var(--chrome-text) 8%, var(--section-menu-base));
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 210px;
+  padding: 5px;
+  border: 1px solid color-mix(in srgb, var(--chrome-text) 13%, transparent);
+  border-radius: 10px;
+  background: var(--section-menu-bg);
+  color: var(--chrome-text);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.4),
+    0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+.section-switcher__item {
+  display: grid;
+  grid-template-columns: 16px 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--chrome-text);
   font: inherit;
   font-size: var(--fs-base);
   font-weight: 500;
+  text-align: left;
   cursor: pointer;
-  transition:
-    background 0.15s var(--ease),
-    color 0.15s var(--ease);
+  white-space: nowrap;
 }
 
-.app-shell__nav nav button:hover {
+.section-switcher__item:hover,
+.section-switcher__item:focus {
+  background: color-mix(in srgb, var(--chrome-text) 13%, var(--section-menu-bg));
   color: var(--chrome-text);
-  background: var(--chrome-raised);
+  outline: none;
 }
 
-.app-shell__nav nav button.is-active {
+.section-switcher__check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
   color: var(--chrome-text);
-  background: var(--chrome-active);
+}
+
+.section-switcher__check svg {
+  width: 14px;
+  height: 14px;
+}
+
+.section-switcher__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--chrome-muted);
+}
+
+.section-switcher__icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.section-switcher__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.section-switcher__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--chrome-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.section-switcher__shortcut {
+  font-size: inherit;
+}
+
+.section-switcher__separator {
+  height: 1px;
+  margin: 5px 6px;
+  background: color-mix(in srgb, var(--chrome-text) 13%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .section-switcher__chevron {
+    transition: none;
+  }
 }
 
 .app-shell__header-tools {
@@ -173,15 +294,7 @@
 
 @media (max-width: 980px) {
   .app-shell__nav {
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-    height: auto;
-    padding-block: var(--sp-2);
-  }
-
-  .app-shell__nav nav {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    overflow-x: auto;
+    grid-template-columns: auto auto auto minmax(0, 1fr) auto;
   }
 }
 

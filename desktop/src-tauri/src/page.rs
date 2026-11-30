@@ -169,6 +169,7 @@ pub fn decode(title: &str, page: &Url, runtime: Option<&Url>) -> Option<Report> 
 pub fn loading(pane: &mut Pane, url: &Url) {
     pane.document = Some(url.clone());
     pane.reported = false;
+    pane.section = None;
     pane.sidebar = None;
     pane.sidebar_toggles = None;
     pane.right_pane_collapsed = None;
@@ -192,6 +193,7 @@ pub fn titled(pane: &mut Pane, title: &str) -> (bool, Option<bool>) {
         .and_then(|document| decode(title, document, runtime.as_ref()));
     let first = !pane.reported && report.is_some();
     pane.reported = report.is_some();
+    pane.section = report.as_ref().map(|r| r.section);
     let previous_toggles = pane.sidebar_toggles;
     pane.sidebar = report.as_ref().and_then(|r| r.sidebar_collapsed);
     pane.sidebar_toggles = report.as_ref().and_then(|r| r.sidebar_toggles);
@@ -234,6 +236,17 @@ pub fn toggles_sidebar(pane: &mut Pane) -> bool {
 
 pub fn toggles_pane(pane: &mut Pane) -> bool {
     on_runtime(pane) && pane.right_pane_collapsed.is_some()
+}
+
+/// Whether the shown page is a runtime workspace that can switch sections.
+pub fn switches_section(pane: &mut Pane) -> bool {
+    on_runtime(pane) && pane.reported
+}
+
+/// Whether the shown page is on Notes and can switch note tabs with ⌘1–⌘9.
+/// Disabled while the repository/worktree finder is open so the finder keeps ⌘1–⌘9.
+pub fn selects_note_tab(pane: &mut Pane) -> bool {
+    on_runtime(pane) && !pane.finder_open && pane.section == Some(Section::Notes)
 }
 
 /// Hands a runtime document an app setting (theme, sidebar). A page that is
@@ -628,6 +641,41 @@ mod tests {
             r#"rhizome-desktop:{"v":1,"section":"notes","search":"","paneCollapsed":false}"#;
         titled(&mut pane, title);
         assert!(!toggles_pane(&mut pane));
+    }
+
+    #[test]
+    fn section_and_tab_shortcuts_follow_visible_workspace_section_and_finder() {
+        let (mut pane, _received) = shown_pane();
+        loading(&mut pane, &page("/notes"));
+        assert!(!switches_section(&mut pane));
+        assert!(!selects_note_tab(&mut pane));
+
+        titled(
+            &mut pane,
+            r#"rhizome-desktop:{"v":1,"section":"notes","search":""}"#,
+        );
+        assert!(switches_section(&mut pane));
+        assert!(selects_note_tab(&mut pane));
+
+        // While the finder overlay is open, ⌘1–⌘9 belongs to the finder.
+        pane.finder_open = true;
+        assert!(switches_section(&mut pane));
+        assert!(!selects_note_tab(&mut pane));
+        pane.finder_open = false;
+        assert!(selects_note_tab(&mut pane));
+
+        // Non-Notes sections allow section switching but have no note tabs.
+        titled(
+            &mut pane,
+            r#"rhizome-desktop:{"v":1,"section":"agent","search":""}"#,
+        );
+        assert!(switches_section(&mut pane));
+        assert!(!selects_note_tab(&mut pane));
+
+        // Covered windows disable both.
+        pane.cover(true);
+        assert!(!switches_section(&mut pane));
+        assert!(!selects_note_tab(&mut pane));
     }
 
     #[test]

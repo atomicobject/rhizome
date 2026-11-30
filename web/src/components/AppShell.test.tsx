@@ -49,6 +49,12 @@ describe("AppShell", () => {
     window.history.replaceState({}, "", "/notes");
   });
 
+  function switchSection(name: string) {
+    const primary = screen.getByRole("navigation", { name: "Primary" });
+    fireEvent.click(within(primary).getByRole("button"));
+    fireEvent.click(screen.getByRole("menuitemradio", { name }));
+  }
+
   function statusReplies(...statuses: StatusStub[]) {
     http.on("GET", "/api/v1/status", () => {
       const next = statuses.length > 1 ? statuses.shift() : statuses[0];
@@ -107,7 +113,7 @@ describe("AppShell", () => {
     expect(http.count("GET", "/api/tasks/state")).toBe(0);
 
     // Explorer's sidebar names the vault too, and its root row shows the name AppShell handed it.
-    fireEvent.click(screen.getByRole("button", { name: "Explorer" }));
+    switchSection("Explorer");
     expect(await screen.findByTitle("View full graph")).toHaveTextContent("testvault");
     expect(
       screen.getByRole("complementary", { name: "Vault files" }).closest(".workbench-sidebar"),
@@ -257,13 +263,21 @@ describe("AppShell", () => {
     expect(shell).not.toHaveClass("app-shell--notes");
     expect(screen.getByRole("searchbox", { name: "Search this project" })).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "Ontology" }));
+    switchSection("Ontology");
     expect(document.querySelector(".app-shell__nav")).toBe(navigation);
-    expect(screen.getByRole("button", { name: "Ontology" })).toHaveClass("is-active");
+    expect(
+      within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", {
+        name: "Ontology",
+      }),
+    ).toBeVisible();
     expect(screen.getByRole("searchbox", { name: "Search this project" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Explorer" }));
-    fireEvent.click(screen.getByRole("button", { name: "Notes" }));
-    expect(screen.getByRole("button", { name: "Notes" })).toHaveClass("is-active");
+    switchSection("Explorer");
+    switchSection("Notes");
+    expect(
+      within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", {
+        name: "Notes",
+      }),
+    ).toBeVisible();
     expect(screen.getByRole("searchbox", { name: "Search this project" })).toBeVisible();
 
     // Wait one microtask cycle to let any leaked effects run.
@@ -312,7 +326,7 @@ describe("AppShell", () => {
     expect(sidebar()).toBeVisible();
 
     // GraphQL has the same sidebar, so its toggle and shortcuts work there too.
-    fireEvent.click(screen.getByRole("button", { name: "GraphQL" }));
+    switchSection("GraphQL");
     const toggle = await screen.findByRole("button", { name: "Hide sidebar" });
     expect(toggle).toBeEnabled();
     fireEvent.keyDown(window, { code: "Backslash", key: "\\", ctrlKey: true, metaKey: true });
@@ -686,5 +700,115 @@ describe("AppShell", () => {
 
       expect(document.activeElement).toBe(focused);
     });
+
+    it("does not bind browser section shortcuts in the desktop build", async () => {
+      const originalPlatform = Object.getOwnPropertyDescriptor(Navigator.prototype, "platform");
+      Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
+
+      try {
+        render(<AppShell />);
+        await waitFor(() => expect(report().section).toBe("notes"));
+
+        const event = new KeyboardEvent("keydown", {
+          code: "Digit2",
+          key: "™",
+          altKey: true,
+          metaKey: true,
+          cancelable: true,
+        });
+
+        act(() => {
+          window.dispatchEvent(event);
+        });
+
+        expect(event.defaultPrevented).toBe(false);
+        expect(window.location.pathname).toBe("/notes");
+      } finally {
+        if (originalPlatform) Object.defineProperty(navigator, "platform", originalPlatform);
+        else Reflect.deleteProperty(navigator, "platform");
+      }
+    });
+  });
+
+  it("switches sections with ⌥⌘1–6 on macOS and Ctrl+Shift+1–6 elsewhere in the browser build", async () => {
+    statusReplies({ vaultName: "testvault", vaultPath: "/tmp/x" });
+    http
+      .json("GET", "/api/v1/agent/settings", settingsWith(readyStatus))
+      .json("GET", "/api/v1/agent/status", readyStatus)
+      .json("GET", "/api/tasks", reportFixture())
+      .json("GET", "/api/tasks/state", stateFixture());
+
+    const originalPlatform = Object.getOwnPropertyDescriptor(Navigator.prototype, "platform");
+
+    try {
+      Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
+      render(<AppShell />);
+      await screen.findByRole("navigation", { name: "Primary" });
+
+      // Option changes event.key on macOS; matching uses event.code.
+      const macEvent = new KeyboardEvent("keydown", {
+        code: "Digit2",
+        key: "™",
+        altKey: true,
+        metaKey: true,
+        cancelable: true,
+      });
+
+      act(() => {
+        window.dispatchEvent(macEvent);
+      });
+      expect(macEvent.defaultPrevented).toBe(true);
+      await waitFor(() => expect(window.location.pathname).toBe("/ontology"));
+
+      // IME composition events are ignored.
+      const composing = new KeyboardEvent("keydown", {
+        code: "Digit3",
+        key: "£",
+        altKey: true,
+        metaKey: true,
+        isComposing: true,
+        cancelable: true,
+      });
+
+      act(() => {
+        window.dispatchEvent(composing);
+      });
+      expect(composing.defaultPrevented).toBe(false);
+      expect(window.location.pathname).toBe("/ontology");
+
+      // Off macOS, Ctrl+Shift+1–6 switches sections.
+      Object.defineProperty(navigator, "platform", { configurable: true, value: "Linux x86_64" });
+
+      const linuxEvent = new KeyboardEvent("keydown", {
+        code: "Digit3",
+        key: "#",
+        ctrlKey: true,
+        shiftKey: true,
+        cancelable: true,
+      });
+
+      act(() => {
+        window.dispatchEvent(linuxEvent);
+      });
+      expect(linuxEvent.defaultPrevented).toBe(true);
+      await waitFor(() => expect(window.location.pathname).toBe("/explorer"));
+
+      const graphqlEvent = new KeyboardEvent("keydown", {
+        code: "Digit6",
+        key: "^",
+        ctrlKey: true,
+        shiftKey: true,
+        cancelable: true,
+      });
+
+      act(() => {
+        window.dispatchEvent(graphqlEvent);
+      });
+      expect(graphqlEvent.defaultPrevented).toBe(true);
+      await waitFor(() => expect(window.location.pathname).toBe("/graphql"));
+    } finally {
+      if (originalPlatform) Object.defineProperty(navigator, "platform", originalPlatform);
+      else Reflect.deleteProperty(navigator, "platform");
+    }
   });
 });

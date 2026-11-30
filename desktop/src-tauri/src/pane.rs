@@ -62,6 +62,8 @@ pub struct Pane {
     pub document: Option<Url>,
     /// The current document reported page state, so the toolbar shows its controls.
     pub reported: bool,
+    /// The current document's last reported section.
+    pub section: Option<crate::page::Section>,
     /// The current document's last reported sidebar state, how many times the
     /// page itself had toggled it then, and whether it shows a section without
     /// a sidebar (GraphQL).

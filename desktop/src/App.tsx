@@ -18,6 +18,7 @@ import {
   type OpenState,
   type PageCommand,
   type PageState,
+  type PopupItem,
   type Repository,
   type SetupPlan,
 } from "./api";
@@ -43,7 +44,6 @@ import { teamChanged, teamProgress } from "./TeamAccount";
 import { isMacOS, shortcut } from "./keyboard";
 
 type Found = { info?: Discovery; error?: Failure };
-type Item = Omit<MenuEntry, "id" | "items"> & { run?: () => void; items?: Item[] };
 type Target = { repository?: string; worktree?: string; after: number };
 const DEFAULT_SETTINGS: AppSettings = { theme: "graphite", appearance: "auto" };
 
@@ -401,10 +401,10 @@ export function App() {
     }
   }
 
-  function popup(items: Item[], at: HTMLElement | { x: number; y: number }) {
+  function popup(items: PopupItem[], at: HTMLElement | { x: number; y: number }): Promise<void> {
     menus.current = {};
     let next = 0;
-    const convert = (list: Item[]): MenuEntry[] =>
+    const convert = (list: PopupItem[]): MenuEntry[] =>
       list.map(({ run, items: children, ...entry }) => {
         const id = `m${next++}`;
         if (run) menus.current[id] = run;
@@ -412,8 +412,9 @@ export function App() {
       });
     const box = at instanceof HTMLElement ? at.getBoundingClientRect() : undefined;
     const point = box ? { x: box.left, y: box.bottom + 4 } : (at as { x: number; y: number });
-    void request("menu", { ...point, items: convert(items) }).catch((cause) =>
-      setAlert(failure(cause)),
+    return request("menu", { ...point, items: convert(items) }).then(
+      () => undefined,
+      (cause) => setAlert(failure(cause)),
     );
   }
 
@@ -1165,7 +1166,7 @@ export function App() {
             )}
           </div>
           {shown ? (
-            <PageSections state={shown} onCommand={pageCommand} />
+            <PageSections state={shown} onCommand={pageCommand} onMenu={popup} />
           ) : (
             <span data-tauri-drag-region />
           )}

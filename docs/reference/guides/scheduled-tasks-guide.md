@@ -293,7 +293,7 @@ rzm tasks notify-test   # sends a sample notification; exits 1 and prints the ou
 
 ## The inbox
 
-In Rhizome Desktop, the toolbar's **Tasks** tab shows how many items need you, and the Dock badge counts them across every open repository. A system notification arrives when an item becomes due, ready for review, or needs attention; clicking it opens the task. Each item's page offers the actions for its state:
+In Rhizome Desktop, the toolbar's section switcher shows how many **Tasks** items need you, and the Dock badge counts them across every open repository. A system notification arrives when an item becomes due, ready for review, or needs attention; clicking it opens the task. Each item's page offers the actions for its state:
 
 - **Run** starts a background run.
 - **Start** opens a terminal running `rzm tasks start`, which hands the task to your agent harness.

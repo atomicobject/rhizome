@@ -165,6 +165,7 @@ fn sync(window: &Window, focus: Focus) {
         else {
             return;
         };
+        crate::menu::refresh_panels(window.app_handle());
         if open {
             let view = match ensure_view(&window) {
                 Ok(view) => view,

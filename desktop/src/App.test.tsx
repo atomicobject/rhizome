@@ -582,11 +582,20 @@ describe("desktop shell", () => {
         state: { section: "notes", search: "meetings", issues: 37, health: "current_issues" },
       }),
     );
-    expect(screen.getByRole("button", { name: "Notes" })).toHaveAttribute("aria-current", "page");
+    const switcher = screen.getByRole("button", { name: "Notes" });
+    expect(switcher).toHaveAttribute("aria-haspopup", "menu");
     const search = screen.getByRole<HTMLInputElement>("searchbox", { name: "Search this project" });
     expect(search.value).toBe("meetings");
 
-    fireEvent.click(screen.getByRole("button", { name: "Ontology" }));
+    fireEvent.click(switcher);
+    const firstMenu = await waitFor(() => {
+      const entry = call.mock.calls.filter(([op]) => op === "menu").at(-1);
+      expect(entry).toBeDefined();
+      return (entry![1] as { items: MenuEntry[] }).items;
+    });
+    expect(firstMenu.find((item) => item.label === "Notes")?.checked).toBe(true);
+    const ontologyItem = firstMenu.find((item) => item.label === "Ontology")!;
+    act(() => emit({ type: "menu", id: ontologyItem.id! }));
     expect(call).toHaveBeenCalledWith("page", { command: "section", section: "ontology" });
     fireEvent.click(screen.getByRole("button", { name: "Open 37 validation issues" }));
     expect(call).toHaveBeenCalledWith("page", { command: "issues" });
@@ -599,27 +608,32 @@ describe("desktop shell", () => {
     act(() => emit({ type: "command", command: "focus-search" }));
     expect(search).toHaveFocus();
 
-    // The active tab follows the page, and the badge belongs to Notes.
+    // The switcher follows the page, and the badge belongs to Notes.
     act(() => emit({ type: "page", state: { section: "ontology", search: "" } }));
-    expect(screen.getByRole("button", { name: "Ontology" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    expect(screen.getByRole("button", { name: "Ontology" })).toHaveTextContent(/^Ontology$/);
     expect(screen.queryByRole("button", { name: /validation/ })).toBeNull();
     expect(search.value).toBe("");
 
-    // The Tasks tab counts the items that need the person, from any section.
-    expect(screen.getByRole("button", { name: "Tasks" })).toHaveTextContent(/^Tasks$/);
+    // The switcher shows the Tasks count pill from any section, and includes it in the menu.
     act(() =>
       emit({ type: "page", state: { section: "ontology", search: "", tasks: { needs: 3 } } }),
     );
-    expect(screen.getByRole("button", { name: "Tasks, 3 need you" })).toHaveTextContent("Tasks3");
-    fireEvent.click(screen.getByRole("button", { name: "Tasks, 3 need you" }));
+    const withTasks = screen.getByRole("button", { name: "Ontology, Tasks, 3 need you" });
+    expect(withTasks).toHaveTextContent("Ontology3");
+    const menuCallsBefore = call.mock.calls.filter(([op]) => op === "menu").length;
+    fireEvent.click(withTasks);
+    const tasksMenu = await waitFor(() => {
+      const menus = call.mock.calls.filter(([op]) => op === "menu");
+      expect(menus.length).toBeGreaterThan(menuCallsBefore);
+      return (menus.at(-1)![1] as { items: MenuEntry[] }).items;
+    });
+    const tasksItem = tasksMenu.find((item) => item.label === "Tasks (3)")!;
+    act(() => emit({ type: "menu", id: tasksItem.id! }));
     expect(call).toHaveBeenCalledWith("page", { command: "section", section: "tasks" });
     act(() =>
       emit({ type: "page", state: { section: "ontology", search: "", tasks: { needs: 0 } } }),
     );
-    expect(screen.getByRole("button", { name: "Tasks" })).toHaveTextContent(/^Tasks$/);
+    expect(screen.getByRole("button", { name: "Ontology" })).toHaveTextContent(/^Ontology$/);
 
     act(() => emit({ type: "page", state: null }));
     expect(screen.queryByRole("navigation", { name: "Sections" })).toBeNull();

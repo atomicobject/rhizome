@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getStatus } from "../api/client";
+import { isFiniteNumber, isJsonObject } from "../api/parse";
 import { queryKeys } from "../api/queryKeys";
 import type {
   OntologyEditOp,
@@ -29,7 +30,7 @@ import { activePanel } from "./activePanel";
 import { sameNoteTabContext, type NoteTabContext } from "./noteTabContext";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
 import { NoteTab } from "./NoteTab";
-import { NoteTabStrip, tabTitle } from "./NoteTabStrip";
+import { NoteTabStrip, tabTitle, visibleTabs } from "./NoteTabStrip";
 import { SearchWorkspace } from "./SearchWorkspace";
 import { ViewTab } from "./ViewTab";
 import { NotesRightRail } from "./NotesRightRail";
@@ -645,6 +646,37 @@ export function NotesShell({ active = true }: { active?: boolean }) {
 
     return () => window.removeEventListener("rhizome:close-tab", onCloseTab);
   }, [active, closeTab, tabs.activeId, tabs.activeTab.kind]);
+
+  // The desktop app's Go > Tab 1–8 / Last Tab (Cmd+1–9) activates a visible tab
+  // by 0-based index or "last", only while Notes is the route on screen.
+  useEffect(() => {
+    if (!active) return;
+
+    const onSelectTab = (event: Event) => {
+      const detail: unknown = event instanceof CustomEvent ? event.detail : null;
+
+      if (!isJsonObject(detail)) return;
+      const { index } = detail;
+      const shown = visibleTabs(tabs.tabs);
+
+      const target =
+        index === "last"
+          ? shown.at(-1)
+          : isFiniteNumber(index) && Number.isInteger(index) && index >= 0
+            ? shown[index]
+            : undefined;
+
+      if (!target) return;
+      tabs.activate(target.id);
+      // Focus follows, as with the strip's arrow keys, so it never stays in
+      // the panel that just went inert.
+      document.getElementById(`tab-${target.id}`)?.focus();
+    };
+
+    window.addEventListener("rhizome:select-tab", onSelectTab);
+
+    return () => window.removeEventListener("rhizome:select-tab", onSelectTab);
+  }, [active, tabs]);
 
   // Inactive collection tabs keep one location object per tab model, so their
   // memoized panels see equal props until that tab changes.

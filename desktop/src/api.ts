@@ -434,11 +434,16 @@ export interface ChatSettingsReport {
 export interface MenuEntry {
   id?: string;
   label?: string;
+  accelerator?: string;
   checked?: boolean;
   disabled?: boolean;
   separator?: boolean;
   items?: MenuEntry[];
 }
+export type PopupItem = Omit<MenuEntry, "id" | "items"> & {
+  run?: () => void;
+  items?: PopupItem[];
+};
 type Results = {
   "provider-preference-set": CredentialStatus;
   "provider-key-set": CredentialStatus;
