@@ -25,6 +25,8 @@ html,
 body,
 #root {
   height: 100%;
+  /* The app shell never scrolls as a page; stop the whole UI rubber-banding. */
+  overscroll-behavior: none;
 }
 
 body {
