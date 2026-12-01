@@ -110,8 +110,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       await context.grantPermissions(["clipboard-read", "clipboard-write"]);
       await page.goto(stage("ready"));
       const f = content(page);
-      const copy = f.getByRole("button", { name: /copy/i });
-      await expect(copy).toBeDisabled();
+      const send = f.getByRole("button", { name: "Send to Rhizome chat", exact: true });
+      await expect(send).toBeDisabled();
       await f.getByRole("checkbox", { name: /US1.*Reserve a seat/i }).check();
       const prompt = f.getByRole("textbox", { name: /prompt/i });
       const preview = await prompt.inputValue();
@@ -119,11 +119,16 @@ for (const colorScheme of ["light", "dark"] as const) {
       expect(preview).not.toContain("#^SPEC-9001-US3");
       expect(preview).toMatch(/effort/);
       expect(preview).toMatch(/plan/);
-      await copy.click();
+      await f.getByRole("button", { name: "More ways to use this request" }).click();
+      await f.getByRole("menuitemradio", { name: "Copy request" }).click();
+      await expect(f.getByText("Copied.", { exact: true })).toBeVisible();
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(preview);
       await capture(page, info, "ready-selected");
+      // Copy is now every request button's default, after a reload too.
       await page.goto(stage("active"));
-      await expect(content(page).getByRole("button", { name: /copy/i })).toBeDisabled();
+      await expect(
+        content(page).getByRole("button", { name: "Copy request", exact: true }),
+      ).toBeDisabled();
     });
 
     test("effort stage selection loads exact scope and notes unrecorded scope", async ({
@@ -139,7 +144,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         await page.goto(stage(value));
         await f.getByRole("checkbox", { name: `Select ${title}`, exact: true }).check();
         await expect(
-          f.getByRole("button", { name: "Copy workflow prompt", exact: true }),
+          f.getByRole("button", { name: "Send to Rhizome chat", exact: true }),
         ).toBeEnabled();
         await expect(f.getByRole("textbox", { name: /prompt/i })).toHaveValue(new RegExp(route));
       }
@@ -149,7 +154,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         .getByRole("checkbox", { name: "Select Harbor legacy workspace", exact: true })
         .check();
       await expect(
-        f.getByRole("button", { name: "Copy workflow prompt", exact: true }),
+        f.getByRole("button", { name: "Send to Rhizome chat", exact: true }),
       ).toBeEnabled();
       await expect(f.getByRole("textbox", { name: /prompt/i })).toHaveValue(
         /\(active; frozen scope not recorded, inspect the effort\)/,
@@ -173,7 +178,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.goto(stage("ready"));
       const f = content(page);
       await f.getByRole("checkbox", { name: /US1.*Reserve a seat/ }).check();
-      await f.getByRole("button", { name: "Copy workflow prompt", exact: true }).click();
+      await f.getByRole("button", { name: "More ways to use this request" }).click();
+      await f.getByRole("menuitemradio", { name: "Copy request" }).click();
       await expect(f.getByText(/Could not copy/)).toBeVisible();
       await expect(f.getByRole("textbox", { name: /prompt/i })).toHaveValue(/SPEC-9001-US1/);
       await capture(page, info, "clipboard-error");

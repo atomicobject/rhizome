@@ -8,6 +8,8 @@ import {
   type TaskRunView,
   type TaskStatus,
 } from "../../api/tasks";
+import { sendToChatPane } from "../ChatDrawer";
+import { RequestButton } from "../chat/RequestButton";
 import { inDesktop, requestDesktop } from "../desktopHost";
 import { StatusMark } from "../StatusMark";
 import { BackIcon } from "./TaskIcons";
@@ -68,23 +70,16 @@ function ModeSelector({
   );
 }
 
-type PromptCopy =
-  | { status: "copied" }
-  | { status: "manual"; prompt: string }
-  | { status: "error"; message: string };
-
 function ItemActions({
   item,
   checkOnly,
   busy,
   onCommand,
-  onCopyPrompt,
 }: {
   item: TaskItem;
   checkOnly?: boolean;
   busy: boolean;
   onCommand: (command: ItemCommand) => void;
-  onCopyPrompt: () => void;
 }) {
   const [snoozing, setSnoozing] = useState(false);
   // Run, Start, and Copy prompt all need the task's prompt.
@@ -160,14 +155,11 @@ function ItemActions({
         </button>
       ) : null}
       {task && active ? (
-        <button
-          type="button"
-          className="task-button"
-          title="Copy the task's prompt for an agent session you start yourself"
-          onClick={onCopyPrompt}
-        >
-          Copy prompt
-        </button>
+        <RequestButton
+          text={async () => (await getTaskItemPrompt(item.id)).prompt}
+          buttonClassName="task-button"
+          send={sendToChatPane}
+        />
       ) : null}
       {active ? (
         <button
@@ -231,32 +223,6 @@ export function TaskItemStrip({
 }) {
   const { label, tone } = itemStatePresentation(item.state);
   const snoozed = item.snoozedUntil && new Date(item.snoozedUntil).getTime() > Date.now();
-  const [copy, setCopy] = useState<PromptCopy>();
-
-  const copyPrompt = async () => {
-    let prompt: string;
-
-    try {
-      ({ prompt } = await getTaskItemPrompt(item.id));
-    } catch (error) {
-      setCopy({ status: "error", message: error instanceof Error ? error.message : String(error) });
-
-      return;
-    }
-
-    try {
-      await navigator.clipboard.writeText(prompt);
-      setCopy({ status: "copied" });
-      // Clears only this success message, never a later manual copy.
-      window.setTimeout(
-        () => setCopy((current) => (current?.status === "copied" ? undefined : current)),
-        2000,
-      );
-    } catch {
-      // No clipboard access, as in an insecure context: copy by hand.
-      setCopy({ status: "manual", prompt });
-    }
-  };
 
   return (
     <section className="task-item" aria-label="Inbox item">
@@ -273,34 +239,8 @@ export function TaskItemStrip({
           checkOnly={checkOnly}
           busy={busy || launching}
           onCommand={onCommand}
-          onCopyPrompt={() => void copyPrompt()}
         />
       </div>
-      {copy?.status === "copied" ? (
-        <p className="task-item__note" role="status">
-          Copied the prompt.
-        </p>
-      ) : null}
-      {copy?.status === "manual" ? (
-        <>
-          <p className="task-item__note">
-            The clipboard is unavailable; copy the prompt from here.
-          </p>
-          <textarea
-            className="task-item__prompt"
-            aria-label="Task prompt"
-            readOnly
-            rows={8}
-            value={copy.prompt}
-            onFocus={(event) => event.currentTarget.select()}
-          />
-        </>
-      ) : null}
-      {copy?.status === "error" ? (
-        <p className="task-inline-error" role="alert">
-          Could not copy the prompt: {copy.message}
-        </p>
-      ) : null}
       {launching ? (
         <p className="task-item__note" role="status">
           Starting the run…

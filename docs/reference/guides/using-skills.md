@@ -21,7 +21,7 @@ The skills run in your coding agent, so use them wherever you already work with 
 - **Your own agent session.** Open Claude Code, Codex, or Cursor in the repository, in a terminal or editor. Start a new session after Rhizome is set up or updated so the agent discovers the installed skills.
 - **The Agent tab.** Rhizome Desktop's workspace runs Claude Code or Codex in the repository for you. Choose the **Harness** and **Model** at the top. Tool approvals appear in the conversation as **Allow**, **Deny**, or **Allow for session**. The agent must be installed and signed in on your computer.
 
-The workspace can also give you a ready-made prompt. In the **Delivery** experience, every list and effort page has **Copy workflow prompt**, which copies the prompt that continues that work. Paste it into whichever agent session you use. Scheduled task items and the compounding review offer **Copy prompt** the same way.
+The workspace can also give you a ready-made prompt. In the **Delivery** experience, every list and effort page has **Send to Rhizome chat**, which sends the prompt that continues that work to the chat pane. Its menu's **Copy request** copies the prompt instead, to paste into whichever agent session you use, and makes copying the default for every such button until you pick **Send to Rhizome chat** again. The compounding review and scheduled task items offer the same button.
 
 ## Start with the task
 

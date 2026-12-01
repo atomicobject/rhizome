@@ -6,8 +6,11 @@ const SESSION_KEY = "rhizome:chat:session:v1";
 
 // `sending` holds from a submit until its send returns. It lives here, not in
 // the pane, because the pane can unmount and mount again in the meantime.
-// `submit` is text a view asked to send, waiting for the pane to send it.
-type ChatPaneState = { sessionID: string; draft: string; sending: boolean; submit: string | null };
+// `submit` is text a view asked to send, waiting for the pane to send it, and
+// the page it was asked from, whose context it goes with.
+type Submit = { text: string; page: string };
+
+type ChatPaneState = { sessionID: string; draft: string; sending: boolean; submit: Submit | null };
 
 let state: ChatPaneState | null = null;
 
@@ -76,12 +79,13 @@ export function offerChatDraft(text: string) {
  */
 export function requestChatSend(text: string) {
   if (current().draft.trim()) offerChatDraft(text);
-  else update({ draft: text, submit: text });
+  else update({ draft: text, submit: { text, page: window.location.href } });
 }
 
 /**
  * Takes the text a view asked to send. Null when there is none, or when the
- * person changed the draft meanwhile, which makes it theirs to send.
+ * person changed the draft or moved to another page meanwhile, which leaves
+ * it in the composer for them to send.
  */
 export function takeChatSubmit(): string | null {
   const { submit, draft } = current();
@@ -89,7 +93,7 @@ export function takeChatSubmit(): string | null {
   if (submit === null) return null;
   update({ submit: null });
 
-  return submit === draft ? submit : null;
+  return submit.text === draft && submit.page === window.location.href ? submit.text : null;
 }
 
 let available = false;

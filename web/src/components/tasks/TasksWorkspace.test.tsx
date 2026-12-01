@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TaskRunDetail, TasksLiveState } from "../../api/tasks";
 import { deferredReply, jsonReply, withFakeFetch } from "../../test/fakeFetch";
 import { renderWithQueryClient as render } from "../../test/renderWithQueryClient";
+import { setChatAvailable, takeChatSubmit } from "../chat/chatSession";
+import { setRequestAction } from "../chat/requestAction";
 import { useDesktopRequest } from "../desktopHost";
 import {
   CODEX_RUN_ID,
@@ -599,7 +601,7 @@ describe("TasksWorkspace", () => {
       within(item)
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["Run", "Copy prompt", "Snooze…", "Discard", "Done"]);
+    ).toEqual(["Run", "Send to Rhizome chat", "", "Snooze…", "Discard", "Done"]);
     fireEvent.click(within(item).getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(http.count("POST", "/api/tasks/items/8/discard")).toBe(1));
 
@@ -626,32 +628,43 @@ describe("TasksWorkspace", () => {
     );
   });
 
-  it("copies an open item's prompt, or shows it when the clipboard is unavailable", async () => {
+  it("sends an open item's prompt to chat, or copies it as the person last chose", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     http.json("GET", "/api/tasks/items/8/prompt", { prompt: "Triage the flaky tests." });
     open("/tasks/flaky-tests");
+    setChatAvailable(true);
 
     try {
       render(<TasksWorkspace />);
       const item = await screen.findByRole("region", { name: "Inbox item" });
-      fireEvent.click(within(item).getByRole("button", { name: "Copy prompt" }));
-      expect(await within(item).findByRole("status")).toHaveTextContent("Copied the prompt.");
+      fireEvent.click(within(item).getByRole("button", { name: "Send to Rhizome chat" }));
+      expect(await within(item).findByRole("status")).toHaveTextContent("Sent to Rhizome chat.");
+      expect(takeChatSubmit()).toBe("Triage the flaky tests.");
+
+      // Copying from the menu makes copy the default.
+      fireEvent.click(within(item).getByRole("button", { name: "More ways to use this request" }));
+      fireEvent.click(within(item).getByRole("menuitemradio", { name: "Copy request" }));
+      expect(await within(item).findByText("Copied.")).toBeVisible();
       expect(writeText).toHaveBeenCalledWith("Triage the flaky tests.");
 
       writeText.mockRejectedValue(new Error("denied"));
-      fireEvent.click(within(item).getByRole("button", { name: "Copy prompt" }));
-      expect(await within(item).findByRole("textbox", { name: "Task prompt" })).toHaveValue(
+      fireEvent.click(within(item).getByRole("button", { name: "Copy request" }));
+      expect(await within(item).findByRole("textbox", { name: "Request" })).toHaveValue(
         "Triage the flaky tests.",
       );
 
       http.json("GET", "/api/tasks/items/8/prompt", { error: "item 8 is done" }, 400);
-      fireEvent.click(within(item).getByRole("button", { name: "Copy prompt" }));
-      expect(await within(item).findByRole("alert")).toHaveTextContent(
-        "Could not copy the prompt: item 8 is done",
+      fireEvent.click(within(item).getByRole("button", { name: "Copy request" }));
+      await waitFor(() =>
+        expect(within(item).getByRole("alert")).toHaveTextContent(
+          "Could not build the request: item 8 is done",
+        ),
       );
     } finally {
       Reflect.deleteProperty(navigator, "clipboard");
+      setChatAvailable(false);
+      setRequestAction("chat");
     }
   });
 
@@ -697,7 +710,14 @@ describe("TasksWorkspace", () => {
     // A browser keeps only the worktree path and its copy button.
     const browser = await buttons("/tasks/flaky-tests");
 
-    expect(browser.labels).toEqual(["Run", "Copy prompt", "Snooze…", "Discard", "Done"]);
+    expect(browser.labels).toEqual([
+      "Run",
+      "Send to Rhizome chat",
+      "",
+      "Snooze…",
+      "Discard",
+      "Done",
+    ]);
     browser.view.unmount();
 
     window.__RHIZOME_DESKTOP__ = true;
@@ -709,7 +729,8 @@ describe("TasksWorkspace", () => {
         "Run",
         "Start",
         "Open worktree",
-        "Copy prompt",
+        "Send to Rhizome chat",
+        "",
         "Snooze…",
         "Discard",
         "Done",
@@ -730,12 +751,27 @@ describe("TasksWorkspace", () => {
       // A ready item has nothing to start; a due one has no worktree yet.
       const ready = await buttons("/tasks/docs-drift");
 
-      expect(ready.labels).toEqual(["Open worktree", "Copy prompt", "Snooze…", "Discard", "Done"]);
+      expect(ready.labels).toEqual([
+        "Open worktree",
+        "Send to Rhizome chat",
+        "",
+        "Snooze…",
+        "Discard",
+        "Done",
+      ]);
       ready.view.unmount();
 
       const due = await buttons("/tasks/dependency-updates");
 
-      expect(due.labels).toEqual(["Run", "Start", "Copy prompt", "Snooze…", "Skip", "Done"]);
+      expect(due.labels).toEqual([
+        "Run",
+        "Start",
+        "Send to Rhizome chat",
+        "",
+        "Snooze…",
+        "Skip",
+        "Done",
+      ]);
     } finally {
       delete window.__RHIZOME_DESKTOP__;
     }

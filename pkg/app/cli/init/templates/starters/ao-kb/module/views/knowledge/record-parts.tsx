@@ -1,6 +1,4 @@
-import { useState } from "react";
-import { NodeLink, Section, sectionStatus } from "@rhizome/kit";
-import { Button } from "@rhizome/ui";
+import { NodeLink, Section, SendToChatButton, sectionStatus } from "@rhizome/kit";
 import { useSavedAnalysis } from "./data.tsx";
 import { savedAssertion } from "./lib/saved-analysis.ts";
 import { claimText, conflictPair, relationships } from "./lib/knowledge.ts";
@@ -40,44 +38,21 @@ export function SavedAssessment({ a }: { a: Assertion }) {
   );
 }
 export function AOHandoff() {
-  const [copied, setCopied] = useState(""),
-    [error, setError] = useState("");
   return (
     <details className="ak-fold">
       <summary className="cursor-pointer">Change this in AO KB</summary>
       <p className="ak-footnote">
-        These buttons only copy a command. Run the copied command in your AO KB agent to propose the
-        change.
+        Each command opens in Rhizome chat for you to finish and send, or is copied, as its menu
+        sets. Nothing runs until you send it.
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col gap-1">
         {["/ao-kb:curate", "/ao-kb:suggest", "/ao-kb:process"].map((command) => (
-          <Button
-            key={command}
-            size="sm"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(command);
-                setCopied(command);
-                setError("");
-              } catch {
-                setError("Could not copy. Select and copy the command text.");
-              }
-            }}
-          >
-            Copy {command}
-          </Button>
+          <span key={command} className="flex flex-wrap items-center gap-2">
+            <code className="text-xs">{command}</code>
+            <SendToChatButton text={command} mode="draft" size="sm" />
+          </span>
         ))}
       </div>
-      {copied && (
-        <p role="status" className="text-sm">
-          Copied {copied}. No AO KB command was run.
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="text-risk">
-          {error}
-        </p>
-      )}
     </details>
   );
 }

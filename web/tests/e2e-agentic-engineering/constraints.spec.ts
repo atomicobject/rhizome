@@ -88,7 +88,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         f.getByRole("heading", { name: "Active all checked", exact: true }),
       ).toBeVisible();
       await expect(
-        f.getByRole("button", { name: "Copy workflow prompt", exact: true }),
+        f.getByRole("button", { name: "Send to Rhizome chat", exact: true }),
       ).toBeEnabled();
       await page.route("**/api/v1/graphql", (route) => route.abort("failed"));
       await f.getByRole("button", { name: "Refresh records", exact: true }).click();
@@ -97,14 +97,14 @@ for (const colorScheme of ["light", "dark"] as const) {
         f.getByRole("heading", { name: "Active all checked", exact: true }),
       ).toBeVisible();
       await expect(
-        f.getByRole("button", { name: "Copy workflow prompt", exact: true }),
+        f.getByRole("button", { name: "Send to Rhizome chat", exact: true }),
       ).toBeDisabled();
       await capture(page, info, "retained-error");
       await page.unroute("**/api/v1/graphql");
       await f.getByRole("button", { name: "Retry read", exact: true }).click();
       await expect(f.getByText(/Showing previous saved records/)).toHaveCount(0);
       await expect(
-        f.getByRole("button", { name: "Copy workflow prompt", exact: true }),
+        f.getByRole("button", { name: "Send to Rhizome chat", exact: true }),
       ).toBeEnabled();
     });
   });
@@ -178,7 +178,7 @@ test("refresh reports removed selection before allowing a reduced prompt", async
   await f.getByRole("button", { name: "Refresh records", exact: true }).click();
   await expect(f.getByText(/selected records? (?:is|are) no longer eligible/i)).toBeVisible();
   expect(changed).toBeGreaterThan(0);
-  await expect(f.getByRole("button", { name: "Copy workflow prompt", exact: true })).toBeDisabled();
+  await expect(f.getByRole("button", { name: "Send to Rhizome chat", exact: true })).toBeDisabled();
   await capture(page, info, "changed-selection");
   const remaining = f.getByRole("button", { name: /Use remaining eligible selection/ });
   await expect(f.getByRole("checkbox", { name: /Select US1.*Reserve a seat/ })).toBeEnabled();
@@ -194,7 +194,7 @@ test("refresh reports removed selection before allowing a reduced prompt", async
 
   await expect(remaining).toBeEnabled();
   await remaining.click();
-  await expect(f.getByRole("button", { name: "Copy workflow prompt", exact: true })).toBeEnabled();
+  await expect(f.getByRole("button", { name: "Send to Rhizome chat", exact: true })).toBeEnabled();
   const prompt = await f.getByRole("textbox", { name: /prompt/i }).inputValue();
   expect(prompt).toContain("SPEC-9001-US1");
   expect(prompt).not.toContain("SPEC-9001-US3");
@@ -426,7 +426,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         ).toBeDisabled();
         await f.getByRole("checkbox", { name: /Select US3.*Recover a saved itinerary/ }).check();
         await expect(
-          f.getByRole("button", { name: "Copy workflow prompt", exact: true }),
+          f.getByRole("button", { name: "Send to Rhizome chat", exact: true }),
         ).toBeEnabled();
         await expect(f.getByRole("textbox", { name: /prompt/i })).toHaveValue(/SPEC-9001-US3/);
         await expect(f.getByRole("textbox", { name: /prompt/i })).not.toHaveValue(/SPEC-9001-US1/);
@@ -498,10 +498,10 @@ test("ambiguous spec sections disable ready selection while preserving authored 
   await page.goto(stage("ready"));
   const f = content(page);
   await expect(f.getByRole("checkbox", { name: /Select US1.*Reserve a seat/ })).toBeDisabled();
-  await expect(f.getByRole("button", { name: "Copy workflow prompt", exact: true })).toBeDisabled();
+  await expect(f.getByRole("button", { name: "Send to Rhizome chat", exact: true })).toBeDisabled();
   expect(changed).toBeGreaterThan(0);
   await f.getByRole("checkbox", { name: /Select US1.*Inspect proposed context/ }).check();
-  await expect(f.getByRole("button", { name: "Copy workflow prompt", exact: true })).toBeEnabled();
+  await expect(f.getByRole("button", { name: "Send to Rhizome chat", exact: true })).toBeEnabled();
   await expect(f.getByRole("textbox", { name: /prompt/i })).toHaveValue(/proposed-2\.md/);
   await page.goto(record(specPath, "SPEC-9001-US1"));
   await expect(f.getByText(/harbor confirmation ends here/)).toBeVisible();
@@ -510,7 +510,7 @@ test("ambiguous spec sections disable ready selection while preserving authored 
 test("selecting another effort does not reread efforts already loaded", async ({ page }) => {
   await page.goto(stage("active"));
   const f = content(page);
-  const copy = f.getByRole("button", { name: "Copy workflow prompt", exact: true });
+  const copy = f.getByRole("button", { name: "Send to Rhizome chat", exact: true });
   await f.getByRole("checkbox", { name: "Select Active all checked", exact: true }).check();
   await expect(copy).toBeEnabled();
   const bodies: string[] = [];
@@ -528,7 +528,7 @@ test("a cached effort from an earlier graph generation is read again", async ({ 
   await page.route("**/api/v1/events", (route) => route.abort("blockedbyclient"));
   await page.goto(stage("active"));
   const f = content(page);
-  const copy = f.getByRole("button", { name: "Copy workflow prompt", exact: true });
+  const copy = f.getByRole("button", { name: "Send to Rhizome chat", exact: true });
   await f.getByRole("checkbox", { name: "Select Active all checked", exact: true }).check();
   await expect(copy).toBeEnabled();
   await page.route("**/api/v1/graphql", async (route) => {
@@ -553,7 +553,7 @@ test("refresh rereads selected efforts before allowing Copy and recovers", async
   await page.route("**/api/v1/events", (route) => route.abort("blockedbyclient"));
   await page.goto(stage("active"));
   const f = content(page);
-  const copy = f.getByRole("button", { name: "Copy workflow prompt", exact: true });
+  const copy = f.getByRole("button", { name: "Send to Rhizome chat", exact: true });
   await f.getByRole("checkbox", { name: "Select Active all checked", exact: true }).check();
   await expect(copy).toBeEnabled();
   let detailReads = 0;

@@ -645,9 +645,6 @@ body:has(.ae-panel-state) {
   align-items: center;
   gap: 10px;
 }
-.ae-prompt-actions > p {
-  margin: 0;
-}
 
 .ae-title-row {
   display: flex;

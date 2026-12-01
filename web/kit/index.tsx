@@ -142,6 +142,8 @@ export {
 
 export { RelativeTime, sharedLabelPrefix, typeLabel } from "./format";
 
+export { SendToChatButton, type SendToChatButtonProps } from "./sendToChatButton";
+
 export type { ViewConfig, ViewModule } from "./startView";
 
 export { OPEN_NOTE_MESSAGE };

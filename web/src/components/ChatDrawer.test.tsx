@@ -155,6 +155,22 @@ describe("Chat in the right pane", () => {
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1));
   });
 
+  it("leaves a waiting view request in the composer once the person moves to another page", async () => {
+    setChatAvailable(true);
+    onTestFinished(() => setChatAvailable(false));
+    const loading = deferredReply<AgentSettingsResponse>();
+    http.on("GET", "/api/agent/settings", () => loading.promise);
+    render(<ChatDrawer />);
+
+    act(() => void chatFromView("Summarize this page", "send"));
+    window.history.pushState({}, "", "/tasks");
+    await act(async () => loading.resolve(settingsWith(readyStatus)));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(http.count("POST", "/api/agent/sessions")).toBe(0);
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("Summarize this page");
+  });
+
   it("holds a message until the permission mode chosen just before it is saved", async () => {
     window.localStorage.setItem(SESSION_KEY, "agt-1");
     const saving = deferredReply<AgentSettingsResponse>();

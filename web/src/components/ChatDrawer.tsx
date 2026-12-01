@@ -95,6 +95,13 @@ export function chatFromView(text: string, mode: ChatMode): string | undefined {
   showChatPane();
 }
 
+/** `chatFromView` for the workspace's own request buttons: rejects where there is no chat. */
+export async function sendToChatPane(text: string, mode: ChatMode) {
+  const error = chatFromView(text, mode);
+
+  if (error) throw new Error(error);
+}
+
 /** Shows the pane on Chat and focuses the composer, or hides Chat when it shows. */
 export function toggleChatPane() {
   if (chatShowing()) keepingFocus(() => toggleChat(true));
