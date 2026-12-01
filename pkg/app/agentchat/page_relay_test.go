@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -151,7 +152,10 @@ func TestChatSessionPageOptionsAndRawMessage(t *testing.T) {
 	require.True(t, ok)
 	info, err := os.Stat(path)
 	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		// Windows has no Unix permission bits to report.
+		require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	}
 	token, err := sessionmcp.ReadToken(path)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(token), 32)
