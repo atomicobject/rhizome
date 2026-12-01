@@ -665,3 +665,16 @@ func TestStoppedProcessSchedulesNoDeliveryRetry(t *testing.T) {
 	service.retryDelivery("root", &liveSession{})
 	require.Equal(t, 1, service.deliveryRetries["root"])
 }
+
+func TestTurnEndDeclinesABackgroundAgentsOpenApproval(t *testing.T) {
+	service, root, parent, _, _ := newSubagentTest(t, 0, true)
+	parent.events <- harness.Event{Kind: harness.EventApprovalRequested, ParentItemID: "bg", RequestID: "bg-approval", Name: "Bash"}
+	require.Eventually(t, func() bool {
+		tree, err := service.Tree(t.Context(), root.ID)
+		return err == nil && len(tree.Pending) == 1
+	}, 5*time.Second, 5*time.Millisecond)
+	finishTestTurn(parent, "parent-turn", "")
+	response := receive(t, parent.responses)
+	require.Equal(t, "bg-approval", response.requestID)
+	require.Equal(t, harness.DecisionDeny, response.decision)
+}

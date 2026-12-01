@@ -151,11 +151,21 @@ func completionOutcome(event harness.Event) turnOutcome {
 }
 
 func (s *Service) finishLiveTurn(live *liveSession, turn *turnState, outcome turnOutcome, terminal ...Event) (bool, string) {
+	// Declined after the lock is released (defers run in reverse).
+	var unanswered []string
+	defer func() {
+		for _, id := range unanswered {
+			_ = live.session.Respond(id, harness.DecisionDeny)
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if live.turn != turn {
 		return false, ""
 	}
+	// The turn's end closes these; a CLI's background agent would otherwise
+	// keep waiting on one. Declining one the CLI already withdrew is a no-op.
+	pending, pendingErr := s.store.PendingHarnessRequests(s.ctx, turn.record.id)
 	outcome.transcript = turn.assistant.String()
 	// A harness's own final reply wins; Claude's deltas carry no item ids, so
 	// the transcript's last segment can include its progress notes.
@@ -176,6 +186,9 @@ func (s *Service) finishLiveTurn(live *liveSession, turn *turnState, outcome tur
 		live.turn = nil
 		live.running = false
 		return false, ""
+	}
+	if pendingErr == nil && live.session != nil {
+		unanswered = pending
 	}
 	for _, event := range terminal {
 		s.persistHarnessEvent(event)

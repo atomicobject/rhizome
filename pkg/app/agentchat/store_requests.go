@@ -271,3 +271,19 @@ func appendRequestUpdate(ctx context.Context, tx *sql.Tx, request InputRequest, 
 	}
 	return nil
 }
+
+// PendingHarnessRequests lists the harness ids of a turn's unanswered
+// requests. A CLI's background agent keeps its request open past the turn,
+// so the service declines these when the turn ends.
+func (s *Store) PendingHarnessRequests(ctx context.Context, turnID string) ([]string, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT harness_request_id FROM agent_input_requests
+		WHERE turn_id = ? AND source = 'harness' AND status = 'pending'`, turnID)
+	if err != nil {
+		return nil, err
+	}
+	return scanChatRows(rows, func(row scanner) (string, error) {
+		var id string
+		err := row.Scan(&id)
+		return id, err
+	})
+}
