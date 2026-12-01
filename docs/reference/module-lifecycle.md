@@ -1,7 +1,7 @@
 ---
 summary: Installed module lifecycle descriptors, assessment results, and runtime recovery endpoints.
 reference-kind: guide
-last-verified: 2026-11-10
+last-verified: 2026-12-01
 code-paths:
   - pkg/app/modulereadiness
   - pkg/vault/modulelifecycle
@@ -11,6 +11,8 @@ code-paths:
 # Module lifecycle readiness
 
 An installed module can declare `.rhizome/modules/<id>/lifecycle.yml` with a title, four module-local action names, and one to 32 repository-relative input paths. The fields are `title`, `observe`, `setup`, `index`, `verify`, and `inputs`. Input paths are literal files or directories. Optional `excludes` holds up to 32 relative glob patterns for irrelevant subtrees. AO KB excludes raw evidence archives from readiness fingerprints. Observation includes missing files, checks cancellation during traversal, and is bounded to 20000 visited paths and 64 MiB. Directories count toward the path limit. Narrow an oversized descriptor before retrying.
+
+Two optional fields offer the person help with a failed or blocked setup. `repairPrompt` holds the module's instructions for a chat repair, at most 4096 bytes. `engineCompatibility` names a module action that takes a boolean `prepare` input and returns `{"status": "...", "message": "...", "canPrepare": true}`. Set `canPrepare` only when the action can prepare the missing dependency.
 
 Input fingerprints include directory names even when directories are empty. Adding, removing, or renaming an artifact phase therefore triggers another assessment without requiring a note-file change.
 
@@ -27,6 +29,8 @@ Source-include updates prepare and classify all existing managed guidance throug
 Include reconciliation loads and edits the current configuration and publishes guidance under the same cross-process lock used by ordinary configuration saves and init publication. Init rechecks its captured configuration under that lock and refuses a stale plan before writing. Guidance documents are rechecked after preparation and before each write; a concurrent edit stops publication and remains intact. An unchanged configuration update preserves the authored file bytes.
 
 `GET /api/v1/starter-readiness` returns the shared snapshot without running actions or requiring GraphQL. Each entry names `module`, `title`, `state`, `reason`, and `recovery`. States are `checking`, `working`, `required_input`, `blocked`, `failed`, and `ready`.
+
+The runtime adds two recovery kinds of its own, only for a `failed` or `blocked` setup whose descriptor is valid and whose repository is trusted. An assessment cannot supply them; the runtime drops any it returns. `repair` carries `prompt`: the descriptor's `repairPrompt`, then the module's title and state, its reason bounded to 4096 bytes in a fenced block, and up to 32 paths its review actions name. The desktop's Repair with chat puts that prompt in the Chat composer after any unsent draft and never sends it. `engine` carries `action`. Check engine runs it through `POST /api/v1/actions/<module>/<action>` with `{"prepare": false}`, so the actions API's trust and process bounds apply. A result with `canPrepare: true` offers Prepare pinned engine, which runs the action again with `{"prepare": true}`. Both show the action's message and leave Retry to the person; neither queues setup.
 
 `POST /api/v1/starter-readiness/<module>` accepts `{"kind":"retry"}` or `{"kind":"choice","value":"<offered value>"}`. It returns 202 when queued and 409 if the current snapshot does not offer that action. The normal mutation origin guard applies. `starter-readiness.changed` on the existing global event stream tells clients to refresh the HTTP snapshot. Clients also refresh after stream reconnect.
 

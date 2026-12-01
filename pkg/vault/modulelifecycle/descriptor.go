@@ -26,8 +26,17 @@ type Descriptor struct {
 	Verify   string   `yaml:"verify"`
 	Inputs   []string `yaml:"inputs"`
 	Excludes []string `yaml:"excludes,omitempty"`
-	Problem  string   `yaml:"-"`
+	// RepairPrompt is the module's instruction text for an opt-in chat repair
+	// of a failed or blocked setup.
+	RepairPrompt string `yaml:"repairPrompt,omitempty"`
+	// EngineCompatibility names a module action, taking a boolean prepare
+	// input, that the person can run beside Retry.
+	EngineCompatibility string `yaml:"engineCompatibility,omitempty"`
+	Problem             string `yaml:"-"`
 }
+
+// MaxRepairPrompt bounds a descriptor's repair instructions.
+const MaxRepairPrompt = 4096
 
 func Load(root string) ([]Descriptor, error) {
 	fsRoot, err := os.OpenRoot(root)
@@ -82,6 +91,12 @@ func (d Descriptor) validate() error {
 		if !assetroots.ValidModuleName(action) {
 			return fmt.Errorf("action references must name actions in this module")
 		}
+	}
+	if d.EngineCompatibility != "" && !assetroots.ValidModuleName(d.EngineCompatibility) {
+		return fmt.Errorf("engineCompatibility must name an action in this module")
+	}
+	if len(d.RepairPrompt) > MaxRepairPrompt {
+		return fmt.Errorf("repairPrompt is limited to %d bytes", MaxRepairPrompt)
 	}
 	if len(d.Excludes) > 32 {
 		return fmt.Errorf("at most 32 exclusions are allowed")

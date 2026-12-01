@@ -67,14 +67,19 @@ function keepingFocus(toggle: () => void) {
 
 export const togglePane = () => keepingFocus(() => togglePaneOpen());
 
+// Only the active section's pane renders a chat panel.
+const chatShowing = () => Boolean(document.querySelector("[data-right-pane] .chat-panel"));
+
+/** Shows the pane on Chat and focuses the composer. */
+export function showChatPane() {
+  if (!chatShowing()) keepingFocus(() => toggleChat(false));
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(COMPOSER)?.focus());
+}
+
 /** Shows the pane on Chat and focuses the composer, or hides Chat when it shows. */
 export function toggleChatPane() {
-  // Only the active section's pane renders a chat panel.
-  const showing = Boolean(document.querySelector("[data-right-pane] .chat-panel"));
-
-  keepingFocus(() => toggleChat(showing));
-
-  if (!showing) requestAnimationFrame(() => document.querySelector<HTMLElement>(COMPOSER)?.focus());
+  if (chatShowing()) keepingFocus(() => toggleChat(true));
+  else showChatPane();
 }
 
 function isPaneKey(event: KeyboardEvent): boolean {

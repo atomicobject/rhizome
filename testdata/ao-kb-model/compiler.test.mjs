@@ -158,11 +158,12 @@ test('a uv environment failure is reported as a missing dependency', {skip: proc
   const saved = process.env.PATH;
   process.env.PATH = `${bin}${path.delimiter}${saved}`;
   t.after(() => { process.env.PATH = saved; });
-  await assert.rejects(adapter(bin, compiler, selection, {offline: true}),
+  const single = {...selection, product: null};
+  await assert.rejects(adapter(bin, compiler, single, {offline: true}),
     error => error.diagnostics?.[0]?.code === 'ao_dependency_unavailable' && /network was disabled/.test(error.message));
   // A crash inside the adapter is the adapter's error, not a missing dependency.
   await writeFile(uv, '#!/bin/sh\necho "Traceback (most recent call last):" >&2\nexit 1\n', {mode: 0o755});
-  await assert.rejects(adapter(bin, compiler, selection, {offline: true}), error => !error.diagnostics && /Traceback/.test(error.message));
+  await assert.rejects(adapter(bin, compiler, single, {offline: true}), error => !error.diagnostics && /Traceback/.test(error.message));
 });
 
 test('index certification rejects an index that silently omitted native sources', async () => {

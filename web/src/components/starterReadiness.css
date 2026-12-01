@@ -136,3 +136,11 @@
   padding-left: 19px;
   color: var(--accent-ink);
 }
+
+.starter-readiness__engine {
+  flex-basis: 100%;
+  margin: 0;
+  padding-left: 19px;
+  color: var(--text-muted);
+  white-space: pre-line;
+}

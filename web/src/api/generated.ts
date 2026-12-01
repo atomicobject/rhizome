@@ -1007,6 +1007,18 @@ export interface components {
           kind: "retry" | "trust" | "install" | "review";
           label: string;
           paths?: string[];
+        }
+      | {
+          /** @enum {string} */
+          kind: "repair";
+          label: string;
+          prompt: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: "engine";
+          label: string;
+          action: string;
         };
     /** @description Exactly one concrete subject. Standalone and workspace have no subject; type, interface and group require only their matching named field; node requires type and ref. No live ontology resolution is required. */
     ViewPreferenceContext: {

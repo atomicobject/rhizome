@@ -58,8 +58,11 @@ export function check(root, { runCompiler = runCompilerCheck } = {}) {
     : legacy && singleProduct ? `schemaVersion ${schema}: knowledge is supported through a read-only legacy spelling adapter, and product-model bindings are not applicable below schemaVersion 8. Upgrade the KB with AO's own migration to enable the model.`
     : legacy ? `schemaVersion ${schema} in product mode ${mode}: legacy product-mode accounts are not supported; upgrade AO KB first with AO's own migration.`
     : `Unsupported schemaVersion ${schema}; ${version < 4 ? "upgrade AO KB first with AO's own migration" : 'requires a compatible knowledge adapter'}.`, vaultPath);
-  add('product mode', mode === 'single' ? 'ok' : 'warning', mode === 'single'
-    ? 'Single product supported.' : `Product mode ${mode || '(missing)'}: setup requires one explicit product for knowledge admission and model bindings. Before refresh, static knowledge typing is unscoped; run rzm ao-kb refresh-bindings --product <slug>.`, vaultPath);
+  const bindings = runCompiler(root);
+  const shared = bindings.sharedMultiFlat;
+  add('product mode', singleProduct || shared ? 'ok' : 'warning', singleProduct
+    ? 'Single product supported.' : shared ? 'This multi-flat account has one shared Knowledge view.'
+    : `Product mode ${mode}: marked product roots use separate knowledge admission and model bindings.`, vaultPath);
   const stampPath = '.kb/config/manifest.json';
   inspect('toolkit stamp', stampPath, () => {
     const stamp = json(root, stampPath)?.toolkit;
@@ -182,13 +185,13 @@ export function check(root, { runCompiler = runCompilerCheck } = {}) {
       ? `Saved AO analysis present, meta.asOf ${weights.meta.asOf}; freshness and judgments are not recomputed.`
       : 'Saved AO analysis unavailable (missing file or meta.asOf); this is not a clean analysis result.', weightsPath);
   });
-  const bindings = runCompiler(root);
   checks.push(...bindingRows(root, bindings));
   return {
     checks,
     starterInstalled: checks.find(c => c.name === 'starter installed')?.status === 'ok',
     bindingsReady: Boolean(bindings.bindingsReady),
     knowledgeReady: Boolean(bindings.knowledgeReady),
+    knowledgeIndexReady: Boolean(bindings.knowledgeIndexReady),
     modelReady: Boolean(bindings.modelReady),
     indexReady: Boolean(bindings.indexReady),
     bindings: { status: bindings.status, bindingsReady: Boolean(bindings.bindingsReady), knowledge: bindings.bindings?.knowledge,

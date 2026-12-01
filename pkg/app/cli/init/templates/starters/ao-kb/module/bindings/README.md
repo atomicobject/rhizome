@@ -1,6 +1,6 @@
 # AO KB binding compiler
 
-Node uses its standard library. The model adapter imports the pinned AO `kb-site` reader, version 3.137.0 at `e9dce951ab4cd6aa9ccc734df96590bde25ccde9`, through `uv`. It never invokes AO ingestion, curation, generation, sync, or publishing. Authored Markdown, YAML and JSON stay in place as the source of truth.
+Node uses its standard library. The model adapter imports the exact AO `kb-site` revision through `uv` and verifies that revision's package hashes. The supported revisions are listed in `toolkit-pin.json`. The adapter reads authored Markdown, YAML and JSON in place.
 
 ## Setup and recovery
 
@@ -24,6 +24,10 @@ Refresh requires AO root `.kb/config/vault.md`, schemaVersion 8 (a `vault.md` wi
 Keep unrelated note includes; when `notes.includes` is absent, start the first list with `**/*.md`. Include changes do not stale bindings, but rerun `rzm init` so the managed guidance block that records includes is current. Add `.kb/curation/_conflicts.md` explicitly and the exact model source paths listed in the manifest, including generated JSON. The index wrapper runs real `rzm index`, checks each concrete model root against the current AO source inventory through paginated typed queries, then writes an index receipt. A plain index has no compiler receipt and remains unverified by this check.
 
 `init --check` certifies managed assets only. The check independently reports `starterInstalled`, `bindingsReady`, `knowledgeReady`, `modelReady`, `bindings.knowledge`, `bindings.model`, and `indexReady`. Installation alone is incomplete setup. Before the first refresh in a multi-product account, the static knowledge types are unscoped; check names the exact refresh command rather than claiming that product scope is ready.
+
+For a schemaVersion 8 multi-flat account without product markers, the readiness worker certifies shared Markdown even when the engine cannot prepare the model. `knowledgeIndexReady` reflects the verified Markdown receipt. `indexReady` also requires current model evidence. The shared Knowledge manifest records the registry for presentation filters.
+
+`rzm ao-kb engine-compatibility` checks the repository's pinned engine and model in temporary storage. Repeat with `--prepare true` to let uv prepare the exact pinned dependency when it is missing. The action validates the combined schema and typed projection without publishing bindings or writing to the live index.
 
 Fix the named prerequisite or compatibility diagnostic, refresh, then index. A failed model stage keeps the current knowledge admission and previous model generation, advertising model setup as incomplete. A failed knowledge stage retains its previous generation. Do not delete authored sources to repair bindings. The runtime recovers an abandoned `bindings/refresh.lock` after confirming its recorded process stopped. A legacy lock with no owner record needs manual removal after confirming no refresh or index wrapper is running.
 

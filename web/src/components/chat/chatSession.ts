@@ -56,6 +56,17 @@ export const setChatSession = (sessionID: string) => update({ sessionID });
 
 export const setChatDraft = (draft: string) => update({ draft });
 
+/**
+ * Puts text in the composer for the person to edit and send. An unsent draft
+ * stays ahead of it, and text the draft already holds is not added again.
+ */
+export function offerChatDraft(text: string) {
+  const { draft } = current();
+
+  if (draft.includes(text)) return;
+  update({ draft: draft.length ? `${draft}\n\n${text}` : text });
+}
+
 // The send in flight, and whether it has reached the server, after which
 // Stop interrupts its turn instead of cancelling it.
 let claim = 0;

@@ -1,7 +1,8 @@
-description: Refresh selected-product knowledge admission and read-only model bindings
+description: Refresh knowledge admission and read-only model bindings for the account or selected product site
 inputs:
   product: {kind: string}
   single: {kind: bool}
+  knowledge-only: {kind: bool}
   toolkit: {kind: string}
 run:
   command: [node, "{module}/bindings/cli.mjs", refresh-bindings]

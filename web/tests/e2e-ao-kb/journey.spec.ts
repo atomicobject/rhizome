@@ -55,6 +55,40 @@ test("find an assertion, read the recorded passage, and follow browser Back and 
   ).toBeVisible();
 });
 
+test("keeps a product filter when the product registry cannot be read", async ({ page }) => {
+  let registryAvailable = true;
+  await page.route(
+    (url) => url.searchParams.get("path")?.endsWith("/bindings/knowledge-manifest.json") ?? false,
+    async (route) => {
+      if (registryAvailable) {
+        await route.fulfill({
+          json: { content: JSON.stringify({ context: { products: ["booking", "referrals"] } }) },
+        });
+      } else {
+        await route.fulfill({ status: 500, json: { error: "Could not read the manifest" } });
+      }
+    },
+  );
+  await page.goto(workspace("assertions"));
+  const f = frame(page);
+  const product = f.getByLabel("Product tag", { exact: true });
+  await product.selectOption("referrals");
+  await expect(page).toHaveURL(/product=referrals/);
+  await expect(f.getByText("None match the current filter.")).toBeVisible();
+
+  registryAvailable = false;
+  await page.reload();
+  await expect(f.getByText("None match the current filter.")).toBeVisible();
+  await expect(product).toHaveValue("referrals");
+  await expect(
+    f.getByRole("alert").filter({ hasText: "The product registry could not be read" }),
+  ).toBeVisible();
+  await product.selectOption("");
+  await expect(
+    f.getByRole("link", { name: "Patients book their own slots", exact: true }),
+  ).toBeVisible();
+});
+
 test("document-only evidence opens the document without a substitute passage", async ({ page }) => {
   await assertion(page, "same-day-video-question");
   const f = frame(page);

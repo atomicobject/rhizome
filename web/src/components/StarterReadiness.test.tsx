@@ -1,7 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { publishVaultEvent } from "../query/vaultEvents";
+import { jsonReply, withFakeFetch } from "../test/fakeFetch";
+import { renderWithQueryClient } from "../test/renderWithQueryClient";
+import { readyStatus, settingsWith } from "./AgentWorkspace.test-support";
+import { ChatDrawer } from "./ChatDrawer";
+import { setChatDraft } from "./chat/chatSession";
 import { StarterReadiness, type StarterState } from "./StarterReadiness";
 
 afterEach(() => {
@@ -154,4 +159,152 @@ it("keeps the actual blocker visible and posts the selected product through reco
   );
   view.unmount();
   client.clear();
+});
+
+describe("help with a setup blocker", () => {
+  const http = withFakeFetch();
+
+  const failed = (recovery: StarterState["recovery"]): StarterState[] => [
+    {
+      module: "ao-kb",
+      title: "AO Knowledge Base",
+      state: "failed",
+      reason: "ao-kb/observe: exit status 1\nCannot find package 'yaml'",
+      recovery,
+    },
+  ];
+
+  const prompt =
+    "Repair AO Knowledge Base setup. Keep authored notes and the version pin.\n\nRhizome reports AO Knowledge Base setup (module ao-kb) as failed.";
+
+  beforeEach(() => {
+    window.history.replaceState({}, "", "/ontology");
+    http.json("GET", "/api/agent/settings", settingsWith(readyStatus));
+  });
+
+  it("drafts the repair in Chat for the person to edit, keeping their draft and sending nothing", async () => {
+    http.json(
+      "GET",
+      "/api/v1/starter-readiness",
+      failed([
+        { kind: "retry", label: "Retry" },
+        { kind: "repair", label: "Repair with chat", prompt },
+      ]),
+    );
+    setChatDraft("half a thought  ");
+    renderWithQueryClient(
+      <>
+        <StarterReadiness />
+        <ChatDrawer />
+      </>,
+    );
+    expect(screen.queryByRole("complementary", { name: "Chat" })).toBeNull();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Repair with chat" }));
+    const pane = await screen.findByRole("complementary", { name: "Chat" });
+    const composer = within(pane).getByRole("textbox", { name: "Message" });
+    expect(composer).toHaveValue(`half a thought  \n\n${prompt}`);
+    await waitFor(() => expect(composer).toHaveFocus());
+
+    // Asking again does not stack a second copy.
+    fireEvent.click(screen.getByRole("button", { name: "Repair with chat" }));
+    expect(composer).toHaveValue(`half a thought  \n\n${prompt}`);
+
+    fireEvent.change(composer, { target: { value: "Only fix the missing yaml package." } });
+    expect(composer).toHaveValue("Only fix the missing yaml package.");
+    expect(http.requests("POST").map((request) => request.path)).toEqual([]);
+  });
+
+  it("offers no chat repair on the Agent page, which has no right pane", async () => {
+    window.history.replaceState({}, "", "/agent");
+    http.json(
+      "GET",
+      "/api/v1/starter-readiness",
+      failed([
+        { kind: "retry", label: "Retry" },
+        { kind: "repair", label: "Repair with chat", prompt },
+      ]),
+    );
+    renderWithQueryClient(<StarterReadiness />);
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Repair with chat" })).toBeNull();
+  });
+
+  it("checks the engine, offers Prepare for a missing dependency, and never retries setup", async () => {
+    http.json(
+      "GET",
+      "/api/v1/starter-readiness",
+      failed([
+        { kind: "retry", label: "Retry" },
+        { kind: "engine", label: "Check engine", action: "engine-compatibility" },
+      ]),
+    );
+    http.on("POST", "/api/v1/actions/ao-kb/engine-compatibility", (request) =>
+      jsonReply(
+        JSON.parse(request.body ?? "{}").prepare
+          ? { status: "ok", result: { status: "compatible", message: "Prepared the AO compiler." } }
+          : {
+              status: "ok",
+              result: {
+                status: "dependency-missing",
+                canPrepare: true,
+                message: "The pinned AO compiler package is missing.",
+              },
+            },
+      ),
+    );
+    renderWithQueryClient(<StarterReadiness />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Check engine" }));
+    expect(await screen.findByText("The pinned AO compiler package is missing.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Prepare pinned engine" }));
+    expect(await screen.findByText("Prepared the AO compiler.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Prepare pinned engine" })).toBeNull();
+
+    expect(
+      http.requests("POST").map((request) => [request.path, JSON.parse(request.body ?? "{}")]),
+    ).toEqual([
+      ["/api/v1/actions/ao-kb/engine-compatibility", { prepare: false }],
+      ["/api/v1/actions/ao-kb/engine-compatibility", { prepare: true }],
+    ]);
+  });
+
+  it("shows why an engine check was refused and offers no Prepare", async () => {
+    http.json(
+      "GET",
+      "/api/v1/starter-readiness",
+      failed([{ kind: "engine", label: "Check engine", action: "engine-compatibility" }]),
+    );
+    http.json("POST", "/api/v1/actions/ao-kb/engine-compatibility", {
+      status: "refused",
+      reason: "this repository is not trusted",
+    });
+    renderWithQueryClient(<StarterReadiness />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Check engine" }));
+    expect(await screen.findByText("this repository is not trusted")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Prepare pinned engine" })).toBeNull();
+  });
+
+  it("shows an incompatible engine diagnosis without offering preparation", async () => {
+    http.json(
+      "GET",
+      "/api/v1/starter-readiness",
+      failed([{ kind: "engine", label: "Check engine", action: "engine-compatibility" }]),
+    );
+    http.json("POST", "/api/v1/actions/ao-kb/engine-compatibility", {
+      status: "ok",
+      result: {
+        status: "incompatible",
+        message: "This starter does not support the recorded pin.",
+      },
+    });
+    renderWithQueryClient(<StarterReadiness />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Check engine" }));
+    expect(
+      await screen.findByText("This starter does not support the recorded pin."),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Prepare pinned engine" })).toBeNull();
+  });
 });

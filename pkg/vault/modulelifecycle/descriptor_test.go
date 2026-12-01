@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -90,4 +91,26 @@ func TestFingerprintHonorsCancellation(t *testing.T) {
 	cancel()
 	_, err := Fingerprint(ctx, t.TempDir(), Descriptor{Module: "demo", Inputs: []string{"input"}})
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestLoadReadsBoundedRepairAndEngineDeclarations(t *testing.T) {
+	write := func(t *testing.T, extra string) Descriptor {
+		root := t.TempDir()
+		dir := filepath.Join(root, ".rhizome/modules/demo")
+		require.NoError(t, os.MkdirAll(dir, 0755))
+		body := "title: Demo\nobserve: observe\nsetup: setup\nindex: index\nverify: observe\ninputs: [input]\n" + extra
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "lifecycle.yml"), []byte(body), 0644))
+		descriptors, err := Load(root)
+		require.NoError(t, err)
+		require.Len(t, descriptors, 1)
+		return descriptors[0]
+	}
+	d := write(t, "engineCompatibility: engine-compatibility\nrepairPrompt: |\n  Keep authored notes.\n")
+	require.Empty(t, d.Problem)
+	require.Equal(t, "engine-compatibility", d.EngineCompatibility)
+	require.Equal(t, "Keep authored notes.\n", d.RepairPrompt)
+
+	require.Contains(t, write(t, "engineCompatibility: ../other/run\n").Problem, "engineCompatibility")
+	long := "repairPrompt: " + strings.Repeat("x", MaxRepairPrompt+1) + "\n"
+	require.Contains(t, write(t, long).Problem, "repairPrompt")
 }

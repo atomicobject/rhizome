@@ -155,12 +155,22 @@ export function useFilters() {
     assertionKind: text(params.assertionKind),
     confidence: text(params.confidence),
     gap: text(params.gap),
+    product: text(params.product),
   };
 }
-export function Filters({ data, concepts = true }: { data: Knowledge; concepts?: boolean }) {
-  const { find, concept, assertionKind, confidence, gap } = useFilters();
+export function Filters({
+  data,
+  concepts = true,
+  products = [],
+}: {
+  data: Knowledge;
+  concepts?: boolean;
+  products?: string[];
+}) {
+  const { find, concept, assertionKind, confidence, gap, product } = useFilters();
   const { setViewParams } = usePageNavigation();
   const conceptId = useId();
+  const productId = useId();
   const [draft, setDraft] = useState(find);
   useEffect(() => {
     setDraft(find);
@@ -200,7 +210,27 @@ export function Filters({ data, concepts = true }: { data: Knowledge; concepts?:
           </select>
         </div>
       )}
-      {(find || concept || assertionKind || confidence || gap) && <ClearFilters />}
+      {products.length > 0 && (
+        <div className="ak-filter-field">
+          <label htmlFor={productId}>Product tag</label>
+          <select
+            id={productId}
+            value={products.includes(product) ? product : ""}
+            onChange={(e) => setViewParams({ product: e.target.value || null })}
+          >
+            <option value="">All products</option>
+            {products.map((slug) => (
+              <option key={slug}>{slug}</option>
+            ))}
+          </select>
+        </div>
+      )}
+      {(find ||
+        concept ||
+        assertionKind ||
+        confidence ||
+        gap ||
+        (product && products.includes(product))) && <ClearFilters />}
     </div>
   );
 }
@@ -214,7 +244,7 @@ export function ClearFilters() {
       onClick={() =>
         setViewParams(
           Object.fromEntries(
-            ["find", "concept", "assertionKind", "confidence", "gap"]
+            ["find", "concept", "assertionKind", "confidence", "gap", "product"]
               .filter((k) => k in declared)
               .map((k) => [k, null]),
           ),

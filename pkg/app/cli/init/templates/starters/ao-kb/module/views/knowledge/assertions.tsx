@@ -17,7 +17,7 @@ import type { OAssertion, Site } from "./lib/site.ts";
 import { NO_KIND, STORED_LABEL, breakdown } from "./lib/kinds.ts";
 import { useCoverage } from "./data.tsx";
 import { DateValue, Empty, Filters, Page, Record, StatusBadges, useFilters } from "./parts.tsx";
-import { GROUP, useSite } from "./site/data.tsx";
+import { GROUP, useKbFacts, useSite } from "./site/data.tsx";
 
 /** US4: one line of counts for the rows shown. Each raw kind and stored-confidence count sets
  * its param and keeps the list's other filters, so the list it opens has that count. */
@@ -112,6 +112,11 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
   const filters = useFilters(),
     citations = useCoverage(data),
     { setViewParams } = usePageNavigation();
+  const facts = useKbFacts();
+  const registry = facts.data?.products;
+  const product = filters.product;
+  const products = registry ?? [];
+  const options = product && !products.includes(product) ? [...products, product] : products;
   const [key, direction] = filters.sort.split("-");
   const value = (a: Assertion) => {
     switch (key) {
@@ -143,6 +148,7 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
       return (
         !!o &&
         match(o) &&
+        (!product || a.products?.includes(product) || a.products?.includes("*")) &&
         (!text || `${name(a)} ${a.aoId ?? ""} ${claimText(a)}`.toLocaleLowerCase().includes(text))
       );
     })
@@ -153,7 +159,12 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
     );
   return (
     <>
-      <Filters data={data} />
+      <Filters data={data} products={options} />
+      {product && !facts.isPending && (facts.isError || !registry) && (
+        <p className="text-risk" role="alert">
+          The product registry could not be read. The selected product filter is still active.
+        </p>
+      )}
       <ParamNote site={site} />
       <Breakdown rows={rows.map(of).filter((o): o is OAssertion => !!o)} />
       <Section

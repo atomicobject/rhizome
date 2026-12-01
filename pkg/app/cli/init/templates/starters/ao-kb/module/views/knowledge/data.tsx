@@ -23,7 +23,7 @@ import type { FieldLink, ModelFile, ModelRecord, SourceValue, TypeSpec } from ".
 export const QUERY = `{
   assertion(first: 5000) {
     ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }
-    path aoId title headline content kind confidence status attestation validFrom validUntil
+    path aoId title headline content kind confidence status attestation validFrom validUntil products
     reviewedBy reviewedAt updatedAt priority horizon speaker speakerRole extractedBy
     provenanceSource provenanceLocator provenanceSpeaker provenanceSpeakerRole provenanceExtractedBy provenanceQuoteHash
     contradictsRows supportsRows

@@ -33,6 +33,22 @@ test('unmarked entries under products do not block single-product setup', async 
   assert.equal(result.next, 'prepare', JSON.stringify(result));
   assert.deepEqual(result.input, {single: true});
 });
+test('markerless multi-flat setup prepares shared knowledge before checking the engine', async t => {
+  const {root, write} = await fixture(t);
+  await write('.kb/config/vault.md', '---\nschemaVersion: 8\nproductMode: multi-flat\nproducts: [alpha, beta, gamma, delta]\n---\n');
+  await write('.kb/config/manifest.json', '{"siteEngine":{"version":"3.158.0"}}');
+  const result = await assess(root);
+  assert.equal(result.next, 'prepare', JSON.stringify(result));
+  assert.deepEqual(result.input, {single: true, 'knowledge-only': true});
+
+  await write('.rhizome/modules/ao-kb/bindings/selection.json', '{"formatVersion":1,"product":null}');
+  const preflight = () => ({checks: []});
+  const modelPending = {sharedMultiFlat: true, knowledgeReady: true, diagnostics: [{code: 'ao_bindings_stale', severity: 'error'}]};
+  assert.equal((await assess(root, {preflight, check: async () => modelPending})).next, 'index');
+  const indexed = {preflight, check: async () => ({...modelPending, knowledgeIndexReady: true})};
+  assert.equal((await assess(root, {...indexed, verify: async () => { throw new Error('curation is missing from the current index'); }})).next, 'index');
+  assert.equal((await assess(root, {...indexed, verify: async () => {}})).next, 'prepare');
+});
 test('invalid multi-product setup cannot fall back to single-product mode', async t => {
   const {root} = await fixture(t, ['alpha']);
   await rm(path.join(root, 'products/alpha/.kb/config/manifest.json'));

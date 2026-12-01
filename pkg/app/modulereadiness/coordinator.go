@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -149,6 +150,7 @@ func (c *Coordinator) scan(ctx context.Context, request *recoveryRequest) {
 			return
 		}
 		present[d.Module] = true
+		evaluated := false
 		key, err := modulelifecycle.Fingerprint(ctx, c.opts.Root, d)
 		trust := ""
 		if c.opts.Trust != nil {
@@ -184,6 +186,7 @@ func (c *Coordinator) scan(ctx context.Context, request *recoveryRequest) {
 				input = request.input
 			}
 			s = c.evaluate(ctx, d, &key, trust, s, input)
+			evaluated = true
 		}
 		if ctx.Err() != nil {
 			return
@@ -192,8 +195,12 @@ func (c *Coordinator) scan(ctx context.Context, request *recoveryRequest) {
 			c.publish(d.Module, entry{Snapshot: s})
 			continue
 		}
+		s.Recovery = slices.DeleteFunc(s.Recovery, func(r Recovery) bool { return r.Kind == Repair || r.Kind == Engine })
 		if len(s.Recovery) == 0 && s.State != Ready {
 			s.Recovery = []Recovery{{Kind: Retry, Label: "Retry"}}
+		}
+		if evaluated && (s.State == Failed || s.State == Blocked) {
+			s.Recovery = append(s.Recovery, assistance(d, s)...)
 		}
 		c.publish(d.Module, entry{key, s})
 	}
@@ -262,4 +269,51 @@ func (c *Coordinator) save() {
 	if writeErr == nil && closeErr == nil {
 		_ = dir.Rename(temp, "module-readiness.json")
 	}
+}
+
+// maxRepairReason bounds the runtime facts a repair draft quotes.
+const maxRepairReason = 4096
+
+// assistance offers a valid, trusted module's declared engine check and chat
+// repair. Their effects are the person's to start.
+func assistance(d modulelifecycle.Descriptor, s Snapshot) []Recovery {
+	var offered []Recovery
+	if d.EngineCompatibility != "" {
+		offered = append(offered, Recovery{Kind: Engine, Label: "Check engine", Action: d.EngineCompatibility})
+	}
+	if strings.TrimSpace(d.RepairPrompt) != "" {
+		offered = append(offered, Recovery{Kind: Repair, Label: "Repair with chat", Prompt: repairPrompt(d, s)})
+	}
+	return offered
+}
+
+func repairPrompt(d modulelifecycle.Descriptor, s Snapshot) string {
+	var b strings.Builder
+	b.WriteString(strings.TrimSpace(d.RepairPrompt))
+	fmt.Fprintf(&b, "\n\nRhizome reports %s setup (module %s) as %s.", s.Title, s.Module, s.State)
+	if reason := strings.TrimSpace(s.Reason); reason != "" {
+		if len(reason) > maxRepairReason {
+			reason = strings.ToValidUTF8(reason[:maxRepairReason], "") + "\n…"
+		}
+		fence := "```"
+		for strings.Contains(reason, fence) {
+			fence += "`"
+		}
+		fmt.Fprintf(&b, "\n\nReported reason:\n%stext\n%s\n%s", fence, reason, fence)
+	}
+	var paths []string
+	for _, r := range s.Recovery {
+		for _, p := range r.Paths {
+			if p != "" && len(p) <= 1024 {
+				paths = append(paths, p)
+			}
+		}
+	}
+	if len(paths) > 0 {
+		b.WriteString("\n\nFiles the check names:")
+		for _, p := range paths[:min(len(paths), 32)] {
+			fmt.Fprintf(&b, "\n- %q", p)
+		}
+	}
+	return b.String()
 }

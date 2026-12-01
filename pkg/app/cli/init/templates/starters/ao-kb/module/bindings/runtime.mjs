@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {readFile, readdir, realpath, mkdtemp, mkdir, writeFile, rm} from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import {resolveEngine} from './engine.mjs';
 
 export const hash = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
 export const json = value => JSON.stringify(value, null, 2) + '\n';
@@ -17,12 +18,12 @@ export function run(command, args, options = {}) {
   return result.stdout;
 }
 export async function adapter(root, directory, selection, {offline = false} = {}) {
-  const pin = await readJSON(path.join(directory, 'toolkit-pin.json'));
+  const {pin} = await resolveEngine(root, directory, selection.product);
   let spec = `${pin.source}@${pin.revision}#subdirectory=packages/kb-site`;
   if (selection.toolkit) {
     spec = await realpath(selection.toolkit);
     const revision = run('git', ['-C', spec, 'rev-parse', 'HEAD']).trim();
-    if (revision !== pin.revision) throw new Error(`ao_toolkit_revision: expected ${pin.revision}`);
+    if (revision !== pin.revision) throw new Error(`ao_toolkit_revision: expected ${pin.revision} (kb-site@${pin.version})`);
   }
   // uv builds/caches the pinned package outside the checkout; never creates AO's .venv.
   const argv = ['run', ...(offline ? ['--offline'] : []), '--no-project', '--with', spec,
@@ -35,8 +36,8 @@ export async function adapter(root, directory, selection, {offline = false} = {}
     catch {
       // uv exits before the adapter runs when it cannot resolve or build the pinned packages; an adapter crash is not that.
       if (!error.stderr?.trim() || /Traceback \(most recent call last\)/.test(error.stderr)) throw error;
-      const message = `ao_dependency_unavailable: uv could not prepare Python with AO's pinned kb-site package and PyYAML 6.0.3${offline
-        ? " from its cache (the check runs uv offline; `rzm ao-kb refresh-bindings` downloads them for the same Python)" : ''}: ${error.stderr.trim()}`;
+      const message = `ao_dependency_unavailable: uv could not prepare Python with AO's pinned kb-site@${pin.version} package and PyYAML 6.0.3${offline
+        ? " from its cache (the check runs uv offline; `rzm ao-kb refresh-bindings` or the engine-compatibility action with prepare downloads them for the same Python)" : ''}: ${error.stderr.trim()}`;
       throw Object.assign(new Error(message), {diagnostics: [{code: 'ao_dependency_unavailable', severity: 'error', message}]});
     }
     throw Object.assign(new Error(payload.diagnostics?.[0]?.message || error.message), {diagnostics: payload.diagnostics});

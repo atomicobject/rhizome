@@ -1,6 +1,7 @@
 import {readFile, readdir, realpath} from 'node:fs/promises';
 import path from 'node:path';
-import {hash, json, readJSON, schemaFiles} from './runtime.mjs';
+import {hash, json, schemaFiles} from './runtime.mjs';
+import {resolveEngine} from './engine.mjs';
 
 // AO's registry/marker fields use scalars and scalar lists. Refuse YAML constructs
 // outside that contract rather than interpreting aliases or nested objects.
@@ -58,22 +59,17 @@ export async function knowledge(root, directory, selection) {
     marked.push(slug);
   }
   const product = selection?.product;
-  if (!selection) throw new Error(`ao_selection_required: typing is unscoped until setup; run rzm ao-kb refresh-bindings ${marked.length || mode !== 'single' ? '--product <slug>' : '--single true'}`);
+  const sharedMultiFlat = version === MODEL_SCHEMA && mode === 'multi-flat' && !marked.length;
+  if (!selection) throw new Error(`ao_selection_required: typing is unscoped until setup; run rzm ao-kb refresh-bindings ${marked.length || (mode !== 'single' && !sharedMultiFlat) ? '--product <slug>' : '--single true'}`);
   if (marked.length && !product) throw new Error('ao_product_required: run rzm ao-kb refresh-bindings --product <slug>');
-  if (!marked.length && mode !== 'single') throw new Error('ao_product_setup_incomplete: registry has no marked product roots');
+  if (!marked.length && mode !== 'single' && !sharedMultiFlat) throw new Error('ao_product_setup_incomplete: registry has no marked product roots');
   if (product && !marked.includes(product)) throw new Error(`ao_product_invalid: ${product} is not a registered, marked product`);
-  const pin = await readJSON(path.join(directory, 'toolkit-pin.json'));
-  for (const base of new Set(['', product ? `products/${product}/` : ''])) {
-    const name = `${base}.kb/config/manifest.json`;
+  if (sharedMultiFlat) {
+    const name = '.kb/config/manifest.json';
     const bytes = await text(root, name);
-    const engine = bytes === null ? null : JSON.parse(bytes).siteEngine;
-    // A single-product KB with no manifest, or a scaffold manifest without siteEngine (AO's older
-    // scaffolds), never enabled AO's site engine, so no other reader is pinned. The manifest's
-    // presence and bytes stay fingerprint inputs: enabling the engine later stales these bindings.
-    if (!engine && !product) { inputs.push({path: name, hash: bytes === null ? null : hash(bytes)}); continue; }
-    const sources = [pin.source, 'git+ssh://git@github.com/atomicobject/atomic-ai-prompt-toolkit'];
-    if (!engine || ![pin.version, pin.revision].includes(engine.version) || !sources.includes((engine.source || pin.source).replace(/\.git$/, ''))) throw new Error(`ao_toolkit_pin: ${name} must pin ${pin.version} (${pin.revision})`);
-    inputs.push({path: name, hash: hash(bytes)});
+    inputs.push({path: name, hash: bytes === null ? null : hash(bytes)});
+  } else {
+    inputs.push(...(await resolveEngine(root, directory, product)).inputs);
   }
   let phases = [];
   try { phases = (await readdir(path.join(root, 'artifacts'), {withFileTypes: true})).filter(e => e.isDirectory() && !registered.includes(e.name) && !e.name.startsWith('_')).map(e => e.name).sort(); } catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -102,14 +98,15 @@ export async function knowledge(root, directory, selection) {
   }
   for (const file of await schemaFiles(root)) inputs.push({path: path.relative(root, file), hash: hash(await readFile(file))});
   const compiler = {};
-  for (const file of ['knowledge.mjs', 'runtime.mjs', 'generation.mjs', 'toolkit-pin.json', '../scripts/lib/bindings-check.mjs']) compiler[file] = hash(await readFile(path.join(directory, file)));
+  for (const file of ['knowledge.mjs', 'runtime.mjs', 'engine.mjs', 'generation.mjs', 'toolkit-pin.json', '../scripts/lib/bindings-check.mjs']) compiler[file] = hash(await readFile(path.join(directory, file)));
   // The profile is only displayed, so a value the scalar reader refuses is omitted with a note.
   const notes = [];
   let profile;
   try { profile = scalar(fm, 'profile'); }
   catch { notes.push({code: 'ao_profile_unreadable', severity: 'note', message: 'ao_profile_unreadable: .kb/config/vault.md records a profile the scalar reader refuses; it is omitted from the knowledge context'}); }
-  return {sdl, artifactPhases: phases, schemaVersion: version, notes,
-    context: {accountRoot: '.', product: product || null, productRoot: product ? `products/${product}` : '.', ...(profile ? {profile} : {})},
+  return {sdl, artifactPhases: phases, schemaVersion: version, sharedMultiFlat, notes,
+    context: {accountRoot: '.', product: product || null, productRoot: product ? `products/${product}` : '.',
+      ...(sharedMultiFlat ? {products: registered} : {}), ...(profile ? {profile} : {})},
     fingerprint: hash(json({inputs, compiler, selection, phases, root})), inputs};
 }
 
