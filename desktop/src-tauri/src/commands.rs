@@ -86,6 +86,8 @@ pub enum Action {
     SetGlobalExecutable {
         executable: Option<String>,
     },
+    /// Returns this app's own bundled Rhizome path, independent of any global override.
+    AppExecutable,
     GlobalStatus,
     CredentialStatus,
     CredentialImport {
@@ -270,6 +272,17 @@ fn absolute_executable(value: &Option<String>) -> Result<(), String> {
     Ok(())
 }
 
+fn app_executable_path(sidecar: &Path) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    let sidecar = sidecar
+        .canonicalize()
+        .unwrap_or_else(|_| sidecar.to_path_buf());
+    sidecar
+        .to_str()
+        .map(str::to_string)
+        .ok_or_else(|| "Cannot represent the app's Rhizome executable path.".into())
+}
+
 fn absolute_worktree(path: &str) -> Result<(), String> {
     if !Path::new(path).is_absolute() {
         return Err("Choose a worktree using its absolute path.".into());
@@ -378,6 +391,7 @@ pub async fn desktop_request(
             library.global_executable = executable;
             save(&app, &state, &library)
         }
+        Action::AppExecutable => Ok(json!(app_executable_path(&bridge::sidecar()?)?)),
         Action::CredentialStatus => {
             bridge::call(
                 &state.directory,

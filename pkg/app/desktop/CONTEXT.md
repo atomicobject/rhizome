@@ -114,11 +114,20 @@ links, and repository pin advances. `protocol.go` bounds input and returns proto
   Secret type redacts Debug and Display. The bridge rejects a result that echoes
   the key and redacts failure messages. Reports time out after two minutes,
   initialization after four, and scope after one.
+- A managed pin whose exact version matches this app's bundled executable runs
+  the bundled executable directly when `prepare` resolves the worktree's
+  executable (Open, Seed, Scope, and Settings) without a release download; a
+  release app still prefers an already installed, version-current repo-local
+  binary so desktop and CLI share one runtime build identity. Trust, shared pin,
+  and explicit per-worktree executable overrides stay unchanged.
 - A managed pin whose release the server reports missing fails Open with
   `pinned_version_unavailable`, distinct from a retryable `install_error`, so
-  the shell leads with the existing pin advance instead of a retry. An
+  the shell offers the existing pin advance (when available) and an explicit
+  "Use the app’s Rhizome" action that saves the app's bundled executable
+  (`bridge::sidecar`) as the local per-worktree choice and retries opening. An
   installed pin too old for `serve --headless` fails with
-  `pinned_version_unsupported`, which the shell treats the same way.
+  `pinned_version_unsupported`, which the shell treats the same way without
+  bypassing the pin.
 - Open probes the selected version and headless capability from the checkout,
   then calls `runtime.Ensure` with its exact executable and build identity.
   Existing manifest and health folder identity must agree; returned origins use

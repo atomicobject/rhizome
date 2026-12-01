@@ -465,6 +465,7 @@ type Results = {
   "set-primary": Library;
   "set-executable": Library;
   "set-global-executable": Library;
+  "app-executable": string;
   "global-status": GlobalInfo;
   "update-status": UpdateStatus;
   "check-for-updates": UpdateStatus;
@@ -526,6 +527,7 @@ type Args = {
   "set-primary": { id: string; worktree: string | null };
   "set-executable": { id: string; worktree: string; executable: string | null };
   "set-global-executable": { executable: string | null };
+  "app-executable": Record<string, never>;
   "global-status": Record<string, never>;
   "update-status": Record<string, never>;
   "check-for-updates": Record<string, never>;

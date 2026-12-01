@@ -289,3 +289,27 @@ fn finder_requests_decode_the_shell_contract() {
         }
     ));
 }
+
+#[test]
+fn app_executable_decodes_and_canonicalizes_sidecar_path() {
+    assert!(matches!(
+        serde_json::from_value::<Action>(json!({"operation": "app-executable"})).unwrap(),
+        Action::AppExecutable
+    ));
+
+    let directory = tempfile::tempdir().unwrap();
+    let binary = directory.path().join("rzm");
+    std::fs::write(&binary, b"#!/bin/sh\n").unwrap();
+    #[cfg(target_os = "macos")]
+    {
+        let link = directory.path().join("rzm-link");
+        std::os::unix::fs::symlink(&binary, &link).unwrap();
+        let resolved = app_executable_path(&link).unwrap();
+        assert_eq!(Path::new(&resolved), binary.canonicalize().unwrap());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let resolved = app_executable_path(&binary).unwrap();
+        assert_eq!(Path::new(&resolved), binary);
+    }
+}
