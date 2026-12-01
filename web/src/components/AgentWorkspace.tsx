@@ -131,7 +131,14 @@ export function AgentWorkspace({
     const url = subagentURL(selectedID, node.id);
 
     if (subagentID) window.history.replaceState({ subagent: true }, "", url);
-    else window.history.pushState({ subagent: true }, "", url);
+    else {
+      // Name the root in the entry Back returns to, so it survives a reload.
+      if (urlSession !== selectedID)
+        window.history.replaceState(window.history.state, "", subagentURL(selectedID));
+
+      window.history.pushState({ subagent: true }, "", url);
+    }
+
     notifyLocationChange();
   };
 

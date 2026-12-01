@@ -49,8 +49,12 @@ test("delegates to subagents, watches them, opens one, and returns with Back", a
   await expect(current.getByRole("button", { name: "Research notes" })).toBeVisible();
   await expect(current.getByRole("button", { name: "Check links" })).toBeVisible();
 
-  // The parent is woken with both results, without polling.
-  await expect(page.getByRole("region", { name: "Subagent results delivered" })).toBeVisible();
+  // The parent is woken with both results, without polling. Results that land
+  // while a delivery turn runs wait for the next one, so there may be two cards.
+  const delivered = page.getByRole("region", { name: "Subagent results delivered" });
+
+  await expect(delivered.filter({ hasText: "Research notes" })).toBeVisible();
+  await expect(delivered.filter({ hasText: "Check links" })).toBeVisible();
 
   // The session list shows roots only.
   await expect(page.locator(".agent-session", { hasText: "Research notes" })).toHaveCount(0);
@@ -94,8 +98,17 @@ test("answers a question from the dock with selectable options and the keyboard"
   // Option text is plain, selectable text beside a native radio.
   const option = card.getByText("Only this note", { exact: true });
 
-  await option.selectText();
-  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("Only this note");
+  // Drag across it as a person would; selectText() focuses the label, which
+  // moves focus to its radio and clears the selection.
+  const box = await option.boundingBox();
+
+  if (!box) throw new Error("option text has no box");
+
+  await page.mouse.move(box.x + 1, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toContain("this note");
 
   await card.getByRole("radio", { name: "All notes" }).focus();
   await page.keyboard.press("2");
@@ -161,7 +174,11 @@ test("the right pane's Chat shows subagents in a strip and opens one in place", 
   const pane = page.getByRole("complementary", { name: "Chat" });
 
   await pane.getByRole("textbox", { name: "Message" }).fill("[e2e:delegate] Review from the pane");
-  await pane.getByRole("textbox", { name: "Message" }).press("Enter");
+  // Send enables once the pane's agent list loads; Enter before that is ignored.
+  const send = pane.getByRole("button", { name: "Send" });
+
+  await expect(send).toBeEnabled();
+  await send.click();
 
   // The strip is a ~32px band above the conversation that expands in place.
   const strip = pane.getByRole("button", { name: "2 subagents · 2 done" });
