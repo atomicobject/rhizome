@@ -2,25 +2,41 @@ package claude
 
 import "encoding/json"
 
-// These types model only the stream-json surface observed in Claude Code 2.1.269.
+// These types model the stream-json fields used by the driver.
 type message struct {
-	Type      string          `json:"type"`
-	Subtype   string          `json:"subtype,omitempty"`
-	SessionID string          `json:"session_id,omitempty"`
-	Version   string          `json:"claude_code_version,omitempty"`
-	RequestID string          `json:"request_id,omitempty"`
-	Request   json.RawMessage `json:"request,omitempty"`
-	Response  json.RawMessage `json:"response,omitempty"`
-	Event     *streamEvent    `json:"event,omitempty"`
-	Message   json.RawMessage `json:"message,omitempty"`
-	Result    string          `json:"result,omitempty"`
-	IsError   bool            `json:"is_error,omitempty"`
-	Usage     *usage          `json:"usage,omitempty"`
+	ParentToolUseID string `json:"parent_tool_use_id,omitempty"`
+	TaskID          string `json:"task_id,omitempty"`
+	ToolUseID       string `json:"tool_use_id,omitempty"`
+	SubagentType    string `json:"subagent_type,omitempty"`
+	Description     string `json:"description,omitempty"`
+	Summary         string `json:"summary,omitempty"`
+	Status          string `json:"status,omitempty"`
+	TaskPatch       *struct {
+		Status string `json:"status,omitempty"`
+	} `json:"patch,omitempty"`
+	Origin *struct {
+		Kind string `json:"kind"`
+	} `json:"origin,omitempty"`
+	ToolUseResult json.RawMessage `json:"tool_use_result,omitempty"`
+	Type          string          `json:"type"`
+	Subtype       string          `json:"subtype,omitempty"`
+	SessionID     string          `json:"session_id,omitempty"`
+	Version       string          `json:"claude_code_version,omitempty"`
+	RequestID     string          `json:"request_id,omitempty"`
+	Request       json.RawMessage `json:"request,omitempty"`
+	Response      json.RawMessage `json:"response,omitempty"`
+	Event         *streamEvent    `json:"event,omitempty"`
+	Message       json.RawMessage `json:"message,omitempty"`
+	Result        string          `json:"result,omitempty"`
+	IsError       bool            `json:"is_error,omitempty"`
+	Usage         *usage          `json:"usage,omitempty"`
 }
 
 type controlRequest struct {
 	Subtype               string                 `json:"subtype"`
 	Hooks                 *map[string]any        `json:"hooks,omitempty"`
+	ParentToolUseID       string                 `json:"parent_tool_use_id,omitempty"`
+	AgentID               string                 `json:"agent_id,omitempty"`
 	ToolName              string                 `json:"tool_name,omitempty"`
 	Input                 map[string]any         `json:"input,omitempty"`
 	Description           string                 `json:"description,omitempty"`
@@ -95,6 +111,7 @@ type contentMessage struct {
 type contentBlock struct {
 	Type      string         `json:"type"`
 	ID        string         `json:"id"`
+	Text      string         `json:"text"`
 	Name      string         `json:"name"`
 	Input     map[string]any `json:"input"`
 	ToolUseID string         `json:"tool_use_id"`

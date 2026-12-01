@@ -19,4 +19,6 @@
 // full-access launches with --dangerously-skip-permissions.
 //
 // agy has no tool-free one-shot mode, so Generate reports ErrUnsupported.
+// agy 1.5.20 reports its own questions and subagents as tool calls. ACP carries
+// no question response request, child transcript, or MCP tool timeout field.
 package antigravity

@@ -110,3 +110,15 @@ func checkMinimumVersion(version string) error {
 	}
 	return nil
 }
+
+// The default-mode feature flag is verified on this version and newer
+// versions can retain it without raising the session's minimum version.
+func supportsDefaultUserInput(version string) bool {
+	parts := strings.Split(version, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	major, _ := strconv.Atoi(parts[0])
+	minor, _ := strconv.Atoi(parts[1])
+	return major > 0 || minor >= 172
+}

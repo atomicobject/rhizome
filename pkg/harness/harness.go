@@ -199,7 +199,7 @@ const (
 	PhaseCompleted = "completed"
 	PhaseFailed    = "failed"
 	PhaseDeclined  = "declined"
-	PhaseCancelled = "cancelled" // an approval request withdrawn by the vendor before a decision
+	PhaseCancelled = "cancelled" // a pending request withdrawn before a decision
 )
 
 type TokenUsage struct {

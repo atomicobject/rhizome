@@ -22,6 +22,10 @@ var approvalMethods = map[string]bool{
 const shutdownApprovalWriteTimeout = 50 * time.Millisecond
 
 func (s *session) dispatchRequest(message rpcMessage) {
+	if message.Method == requestUserInputMethod {
+		s.registerUserInput(message)
+		return
+	}
 	if approvalMethods[message.Method] {
 		if s.registerApproval(message) {
 			return
@@ -53,19 +57,6 @@ func (s *session) registerApproval(message rpcMessage) bool {
 	if params.ItemID == "" {
 		params.ItemID = params.CallID
 	}
-	pending := pendingApproval{id: append(json.RawMessage(nil), message.ID...), method: message.Method, params: params}
-	if !s.interactive {
-		_ = s.sendApproval(pending, harness.DecisionDeny)
-		return true
-	}
-	s.stateMu.Lock()
-	if s.stopped {
-		s.stateMu.Unlock()
-		_ = s.sendApproval(pending, harness.DecisionDeny)
-		return true
-	}
-	s.pending[requestID] = pending
-	s.stateMu.Unlock()
 	paths := append([]string(nil), params.Paths...)
 	if params.GrantRoot != "" {
 		paths = append(paths, params.GrantRoot)
@@ -74,13 +65,14 @@ func (s *session) registerApproval(message rpcMessage) bool {
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
-	s.emit(harness.Event{
+	event := harness.Event{
 		Kind: harness.EventApprovalRequested, Phase: harness.PhaseStarted,
 		SessionID: params.ThreadID, TurnID: params.TurnID, ItemID: params.ItemID,
 		RequestID: requestID, Command: approvalCommand(params.Command), Cwd: params.Cwd,
 		Paths: paths, Reason: params.Reason, Name: message.Method, AllowForSession: true,
 		Input: append(json.RawMessage(nil), message.Params...),
-	})
+	}
+	s.registerPending(message, pendingApproval{id: message.ID, method: message.Method, params: params, event: event})
 	return true
 }
 
@@ -112,10 +104,7 @@ func approvalCommand(raw json.RawMessage) string {
 }
 
 func (s *session) sendApproval(pending pendingApproval, decision harness.Decision) error {
-	encoded := approvalResult(pending, decision)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	return s.transport.Send(ctx, rpcMessage{JSONRPC: "2.0", ID: pending.id, Result: encoded})
+	return s.sendRequestResult(pending.id, approvalResult(pending, decision))
 }
 
 func (s *session) sendApprovalDuringStop(parent context.Context, pending pendingApproval) error {
@@ -125,6 +114,9 @@ func (s *session) sendApprovalDuringStop(parent context.Context, pending pending
 }
 
 func approvalResult(pending pendingApproval, decision harness.Decision) json.RawMessage {
+	if pending.method == requestUserInputMethod {
+		return json.RawMessage(`{"answers":{}}`)
+	}
 	if pending.method == "item/permissions/requestApproval" {
 		permissions := json.RawMessage(`{}`)
 		if decision != harness.DecisionDeny && len(pending.params.Permissions) > 0 {
@@ -172,51 +164,6 @@ func (s *session) sendError(id json.RawMessage, code int, message string) {
 
 func (s *session) emitDiagnostic(text string) {
 	s.emit(harness.Event{Kind: harness.EventDiagnostic, Phase: harness.PhaseFailed, Text: text})
-}
-
-func (s *session) handleNotification(message rpcMessage) {
-	event, completed := mapNotification(message)
-	if event.Kind != "" {
-		if event.SessionID == "" {
-			event.SessionID = s.ID()
-		}
-		if message.Method == "item/agentMessage/delta" {
-			s.stateMu.Lock()
-			s.deltas[event.ItemID] = true
-			s.stateMu.Unlock()
-		}
-		if message.Method == "item/completed" && event.Kind == harness.EventAssistantTextDelta {
-			s.stateMu.Lock()
-			streamed := s.deltas[event.ItemID]
-			delete(s.deltas, event.ItemID)
-			s.stateMu.Unlock()
-			if streamed {
-				event.Kind = ""
-			}
-		}
-		if event.Kind == harness.EventTurnStarted {
-			s.stateMu.Lock()
-			s.turnID = event.TurnID
-			s.stateMu.Unlock()
-		}
-		if event.Kind != "" {
-			s.emit(event)
-		}
-	}
-	if completed {
-		s.stateMu.Lock()
-		done := s.turnDone
-		s.stateMu.Unlock()
-		if done != nil {
-			// End the turn here, before the reader reads on, so an exit
-			// right after it is not reported as a failed turn.
-			s.clearTurn(done)
-			select {
-			case done <- nil:
-			default:
-			}
-		}
-	}
 }
 
 func (s *session) emit(event harness.Event) { s.stream.Emit(event) }

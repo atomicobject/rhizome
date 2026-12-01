@@ -97,7 +97,7 @@ func TestAgentHarnessStatusOutput(t *testing.T) {
 		cmd.SetOut(&stdout)
 		cmd.SetArgs([]string{"--harness", "codex"})
 		require.NoError(t, cmd.Execute())
-		require.JSONEq(t, `{"kind":"codex","installed":true,"version":"0.154.0","loggedIn":true,"capabilities":{"supportsAllowedTools":false,"supportsAllowForSession":false,"permissionModes":null}}`, stdout.String())
+		require.JSONEq(t, `{"kind":"codex","installed":true,"version":"0.154.0","loggedIn":true,"capabilities":{"supportsAllowedTools":false,"supportsAllowForSession":false,"supportsUserInput":false,"permissionModes":null}}`, stdout.String())
 	})
 
 	t.Run("all harnesses are sorted", func(t *testing.T) {
@@ -123,6 +123,9 @@ func TestAgentHarnessSmokeOutputAndOptions(t *testing.T) {
 	session := harnesstest.NewSession()
 	session.Emit(harness.Event{Kind: harness.EventTurnStarted, TurnID: "turn_1"})
 	session.Emit(harness.Event{Kind: harness.EventApprovalRequested, RequestID: "approve_1"})
+	session.Emit(harness.Event{Kind: harness.EventUserInputRequested, RequestID: "question_1", Phase: harness.PhaseStarted})
+	session.Emit(harness.Event{Kind: harness.EventUserInputRequested, RequestID: "withdrawn", Phase: harness.PhaseCancelled})
+	session.Emit(harness.Event{Kind: harness.EventAssistantTextDelta, ParentItemID: "child", Text: "child reply"})
 	session.Emit(harness.Event{Kind: harness.EventAssistantTextDelta, Text: "pong"})
 	session.Emit(harness.Event{Kind: harness.EventTokenUsage, Usage: harness.TokenUsage{InputTokens: 2, OutputTokens: 1, TotalTokens: 3}})
 	session.Emit(harness.Event{Kind: harness.EventTurnCompleted, TurnID: "turn_1", Status: "completed"})
@@ -142,19 +145,22 @@ func TestAgentHarnessSmokeOutputAndOptions(t *testing.T) {
 	require.NoError(t, cmd.Execute())
 
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
-	require.Len(t, lines, 6)
+	require.Len(t, lines, 9)
 	for _, line := range lines {
 		require.True(t, json.Valid([]byte(line)), line)
 	}
 	var summary harnesscheck.Summary
 	require.NoError(t, json.Unmarshal([]byte(lines[len(lines)-1]), &summary))
 	require.Equal(t, "pong", summary.Turn.Text)
-	require.Equal(t, 5, summary.Turn.Events)
+	require.Equal(t, 8, summary.Turn.Events)
 	require.Equal(t, int64(3), summary.Turn.Usage.TotalTokens)
 	require.JSONEq(t, `{"answer":"pong"}`, string(summary.Generate))
 
 	require.Equal(t, "ping", session.Turns[0].Prompt)
-	require.Equal(t, harness.DecisionDeny, session.Responses[0].Decision)
+	require.Equal(t, []harnesstest.Response{
+		{RequestID: "approve_1", Decision: harness.DecisionDeny},
+		{RequestID: "question_1", Decision: harness.DecisionDeny},
+	}, session.Responses)
 	require.Equal(t, harness.PermissionApprovalRequired, fake.StartedWith[0].PermissionMode)
 	require.Equal(t, "/repo", fake.StartedWith[0].Cwd)
 	require.Equal(t, "gpt-test", fake.GeneratedWith[0].Model)

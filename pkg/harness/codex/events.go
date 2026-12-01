@@ -18,12 +18,16 @@ func mapNotification(message rpcMessage) (harness.Event, bool) {
 			return harness.Event{Kind: harness.EventDiagnostic, Text: fmt.Sprintf("could not decode %s: %v", message.Method, err)}, false
 		}
 	}
+	return mapDecodedNotification(message.Method, params)
+}
+
+func mapDecodedNotification(method string, params notificationEnvelope) (harness.Event, bool) {
 	base := harness.Event{
 		SessionID: params.ThreadID,
 		TurnID:    params.TurnID,
 		ItemID:    params.ItemID,
 	}
-	switch message.Method {
+	switch method {
 	case "thread/started":
 		return harness.Event{}, false
 	case "turn/started":
@@ -65,7 +69,7 @@ func mapNotification(message rpcMessage) (harness.Event, bool) {
 		base.Text = params.Message
 		base.Phase = harness.PhaseUpdated
 	case "item/started", "item/completed":
-		return mapItem(base, params.Item, message.Method == "item/completed"), false
+		return mapItem(base, params.Item, method == "item/completed"), false
 	case "thread/tokenUsage/updated":
 		base.Kind = harness.EventTokenUsage
 		base.Usage = toHarnessUsage(params.TokenUsage.Total)
@@ -90,7 +94,7 @@ func mapNotification(message rpcMessage) (harness.Event, bool) {
 		base.Text = params.Message
 	default:
 		base.Kind = harness.EventDiagnostic
-		base.Text = "unknown Codex notification: " + message.Method
+		base.Text = "unknown Codex notification: " + method
 	}
 	return base, false
 }

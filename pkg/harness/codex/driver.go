@@ -85,6 +85,9 @@ func (d *Driver) StartSession(ctx context.Context, options harness.SessionOption
 		return nil, err
 	}
 	params := s.threadParams()
+	if supportsDefaultUserInput(version) {
+		params.Config = map[string]any{"features": map[string]bool{"default_mode_request_user_input": true}}
+	}
 	var threadID string
 	if options.Resume != "" {
 		params.ThreadID, params.ExcludeTurns = options.Resume, true
@@ -115,7 +118,7 @@ func newSession(connection transport, options harness.SessionOptions, cwd string
 		transport: connection, options: options, cwd: cwd, stream: eventstream.New(),
 		lifetime: lifetime, cancel: cancel, responses: make(map[string]chan rpcMessage),
 		responseBacklog: make(map[string]rpcMessage),
-		pending:         make(map[string]pendingApproval), deltas: make(map[string]bool), cancelTimeout: cancelTimeout,
+		pending:         make(map[string]pendingApproval), deltas: make(map[threadItemID]bool), children: make(map[string]*childThread), cancelTimeout: cancelTimeout,
 		shutdownTimeout: shutdownTimeout, interactive: interactive, observe: observe,
 	}
 	if s.cancelTimeout <= 0 {
@@ -134,6 +137,7 @@ type pendingApproval struct {
 	id     json.RawMessage
 	method string
 	params approvalParams
+	event  harness.Event
 }
 
 type session struct {
@@ -161,7 +165,8 @@ type session struct {
 	responses       map[string]chan rpcMessage
 	responseBacklog map[string]rpcMessage
 	pending         map[string]pendingApproval
-	deltas          map[string]bool
+	deltas          map[threadItemID]bool
+	children        map[string]*childThread
 	reader          sync.WaitGroup
 	stopOnce        sync.Once
 	closeErr        error
@@ -212,7 +217,6 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 	}
 	s.running = true
 	s.turnID = ""
-	clear(s.deltas)
 	done := make(chan error, 1)
 	s.turnDone = done
 	threadID := s.threadID
@@ -336,6 +340,10 @@ func (s *session) Respond(requestID string, decision harness.Decision) error {
 	}
 	s.stateMu.Lock()
 	pending, ok := s.pending[requestID]
+	if ok && pending.method == requestUserInputMethod && decision != harness.DecisionDeny {
+		s.stateMu.Unlock()
+		return fmt.Errorf("user input request %q needs answers or a denial", requestID)
+	}
 	if ok {
 		delete(s.pending, requestID)
 	}
@@ -417,18 +425,7 @@ func (s *session) readLoop() {
 			return
 		}
 		if message.Method != "" && len(message.ID) > 0 {
-			if s.notificationIsStale(message) {
-				s.emitDiagnostic("discarded stale Codex request: " + message.Method)
-				if approvalMethods[message.Method] {
-					var params approvalParams
-					_ = json.Unmarshal(message.Params, &params)
-					_ = s.sendApproval(pendingApproval{id: message.ID, method: message.Method, params: params}, harness.DecisionDeny)
-				} else {
-					s.sendError(message.ID, -32600, "request belongs to an inactive turn")
-				}
-			} else {
-				s.dispatchRequest(message)
-			}
+			s.dispatchRequest(message)
 			continue
 		}
 		if message.Method != "" && s.observe != nil {
@@ -463,9 +460,4 @@ func validDecision(decision harness.Decision) bool {
 
 func supportedPermissionMode(mode harness.PermissionMode) bool {
 	return mode == "" || mode == harness.PermissionAuto || mode == harness.PermissionApprovalRequired || mode == harness.PermissionAutoAcceptEdits || mode == harness.PermissionFullAccess
-}
-
-// RespondUserInput: not yet wired for this harness.
-func (s *session) RespondUserInput(string, []harness.UserInputAnswer) error {
-	return harness.ErrUnsupported
 }

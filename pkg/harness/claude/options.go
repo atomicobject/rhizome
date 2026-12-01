@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
 )
@@ -115,4 +117,16 @@ func mcpConfig(servers []harness.MCPServer) (string, error) {
 	}
 	encoded, err := json.Marshal(map[string]any{"mcpServers": values})
 	return string(encoded), err
+}
+
+func sessionEnv(options harness.SessionOptions) []string {
+	var timeout time.Duration
+	for _, server := range options.MCPServers {
+		timeout = max(timeout, server.ToolTimeout)
+	}
+	if timeout == 0 {
+		return options.Env
+	}
+	millis := (timeout-1)/time.Millisecond + 1
+	return append(append([]string(nil), options.Env...), "MCP_TOOL_TIMEOUT="+strconv.FormatInt(int64(millis), 10))
 }

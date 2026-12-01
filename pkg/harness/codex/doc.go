@@ -7,7 +7,8 @@
 //
 // Auto permission mode was verified against 0.169.0. Sessions loading the
 // person's config.toml MCP servers, and `codex mcp list --json`, were verified
-// against 0.171.0.
+// against 0.171.0. Child-thread approvals, subagent activity, and structured
+// questions in default mode were verified against 0.172.0.
 // Permission modes map as follows: approval-required uses untrusted/read-only;
 // auto uses on-request/workspace-write with approvalsReviewer auto_review;
 // auto-accept-edits uses on-request/workspace-write, which also permits

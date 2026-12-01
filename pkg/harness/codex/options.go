@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
 )
@@ -47,6 +49,10 @@ func appServerArgs(servers []harness.MCPServer) ([]string, error) {
 			return nil, fmt.Errorf("MCP server %q command is required", name)
 		}
 		args = appendConfig(args, "mcp_servers."+name+".command", server.Command)
+		if server.ToolTimeout > 0 {
+			seconds := (server.ToolTimeout-1)/time.Second + 1
+			args = append(args, "-c", "mcp_servers."+name+".tool_timeout_sec="+strconv.FormatInt(int64(seconds), 10))
+		}
 		for _, tool := range server.AutoApproveTools {
 			if tool == "" || strings.ContainsAny(tool, ".= \t\r\n") {
 				return nil, fmt.Errorf("invalid MCP tool name %q", tool)

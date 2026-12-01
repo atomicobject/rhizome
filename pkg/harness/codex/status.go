@@ -20,6 +20,7 @@ func (d *Driver) Status(ctx context.Context) (harness.Status, error) {
 	status.Installed = true
 	version, err := d.checkedVersion(ctx, path)
 	status.Version = version
+	status.Capabilities.SupportsUserInput = supportsDefaultUserInput(version)
 	if err != nil {
 		status.LastError = err.Error()
 		return status, nil
