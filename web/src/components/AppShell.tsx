@@ -1,13 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type CSSProperties, lazy, Suspense, useEffect, useRef, useState } from "react";
+import { type CSSProperties, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { getStatus } from "../api/client";
 import { vaultLabel } from "../lib/labels";
 import { queryKeys } from "../api/queryKeys";
 import type { StatusResponse } from "../api/types";
+import { ActivityIndicator, DesktopActivityPopover } from "./ActivityIndicator";
+import { useBackgroundActivities } from "./backgroundActivity";
 import { AgentWorkspace } from "./AgentWorkspace";
 import { BareHTMLNote } from "./BareHTMLNote";
 import {
+  type DesktopActivityItem,
   desktopTitle,
   inDesktop,
   type Section,
@@ -43,6 +46,11 @@ import { validationHealth } from "./validation/validationPresentation";
 type Route = Section;
 
 const GraphQLExplorer = lazy(() => import("./GraphQLExplorer"));
+
+/** Cuts at a code point, so the Desktop's JSON decoder never sees half a surrogate pair. */
+function truncate(text: string, limit: number): string {
+  return Array.from(text).slice(0, limit).join("");
+}
 
 function isExplorerPath(pathname: string): boolean {
   return pathname === "/explorer" || pathname.startsWith("/explorer/");
@@ -237,6 +245,28 @@ function DesktopReporter({ route }: { route: Route }) {
   const sidebarToggles = sidebar.synced ? sidebar.toggles : undefined;
   const request = useDesktopRequest();
   const tasks = useDesktopTasks();
+  const activities = useBackgroundActivities();
+
+  const activity = useMemo(
+    () =>
+      activities.length > 0
+        ? {
+            count: activities.length,
+            items: activities.slice(0, 8).map((item) => {
+              const entry: DesktopActivityItem = {
+                id: truncate(item.id, 120),
+                title: truncate(item.title.trim(), 120),
+              };
+
+              if (item.detail) entry.detail = truncate(item.detail, 240);
+
+              return entry;
+            }),
+          }
+        : undefined,
+    [activities],
+  );
+
   // The Agent page is the full chat, so it has no right pane.
   const pane = useShellPanes();
   const paneCollapsed = route === "agent" ? undefined : pane.paneCollapsed;
@@ -252,6 +282,7 @@ function DesktopReporter({ route }: { route: Route }) {
       paneCollapsed,
       request,
       tasks,
+      activity,
     });
   }, [
     route,
@@ -263,6 +294,7 @@ function DesktopReporter({ route }: { route: Route }) {
     paneCollapsed,
     request,
     tasks,
+    activity,
   ]);
 
   return null;
@@ -295,6 +327,7 @@ export function AppShell() {
     parseNotesLocation(snapshot.pathname, snapshot.search, snapshot.hash).search != null;
 
   const [desktop] = useState(inDesktop);
+  const [desktopActivityOpen, setDesktopActivityOpen] = useState(false);
 
   useDesktopCommands((command) => {
     if (command.command === "section") {
@@ -311,6 +344,8 @@ export function AppShell() {
       if (route !== "agent") toggleChatPane();
     } else if (command.command === "task") {
       navigateTasks({ task: command.task });
+    } else if (command.command === "activity") {
+      setDesktopActivityOpen((open) => !open);
     } else if (command.command === "agent-settings") {
       void queryClient.invalidateQueries({ queryKey: queryKeys.agent.settings() });
     }
@@ -400,6 +435,10 @@ export function AppShell() {
       {desktop ? (
         <>
           <DesktopReporter route={route} />
+          <DesktopActivityPopover
+            open={desktopActivityOpen}
+            onClose={() => setDesktopActivityOpen(false)}
+          />
           <KeyboardShortcuts trigger={false} />
         </>
       ) : (
@@ -414,6 +453,7 @@ export function AppShell() {
           <SectionSwitcher route={route} onSelect={navigateTo} />
           <GlobalSearch route={route} />
           <div className="app-shell__header-tools">
+            <ActivityIndicator />
             <VaultTools />
             <AppearanceMenu />
             <KeyboardShortcuts />

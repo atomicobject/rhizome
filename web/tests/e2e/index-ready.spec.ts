@@ -37,10 +37,14 @@ for (const desktop of [false, true]) {
     });
 
     await page.goto("/notes");
-    const banner = page.getByTestId("index-ready-banner");
+    // Routine indexing shows in the toolbar, never as a banner: the page's
+    // own indicator in a browser, the report the Desktop toolbar reads there.
+    const indicator = page.getByTestId("activity-indicator");
+    const reported = () => page.evaluate(() => document.title.includes("Updating index"));
 
-    await expect(banner).toBeVisible();
-    await expect(banner).toHaveText("Updating index…");
+    if (desktop) await expect.poll(reported).toBe(true);
+    else await expect(indicator).toHaveAccessibleName("Indexing · Updating index…");
+    await expect(page.getByTestId("index-ready-banner")).toHaveCount(0);
 
     rebuilding = false;
     await expect
@@ -51,6 +55,8 @@ for (const desktop of [false, true]) {
         source.dispatchEvent(new MessageEvent("index.changed", { data: "{}" }));
       }
     });
-    await expect(banner).toBeHidden();
+
+    if (desktop) await expect.poll(reported).toBe(false);
+    else await expect(indicator).toBeHidden();
   });
 }

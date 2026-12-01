@@ -5,6 +5,7 @@ import { fetchJSON } from "../api/client";
 import { isJsonObject, isString } from "../api/parse";
 import { queryKeys } from "../api/queryKeys";
 import { subscribeVaultEvents } from "../query/vaultEvents";
+import { clearBackgroundActivitiesByPrefix, setBackgroundActivity } from "./backgroundActivity";
 import { offerChatDraft } from "./chat/chatSession";
 import { showChatPane } from "./ChatDrawer";
 import { DisclosureChevron } from "./DisclosureChevron";
@@ -276,6 +277,31 @@ export function StarterReadiness() {
     [query.refetch],
   );
 
+  const data = query.isError ? undefined : query.data;
+
+  // Routine checking/working states report into the top-bar activity indicator
+  // so they never push workspace content down. Blocking/actionable states
+  // (required_input, blocked, failed, or status errors) stay in the banner.
+  useEffect(() => {
+    const active = (data ?? []).filter(
+      (item) => item.state === "checking" || item.state === "working",
+    );
+
+    clearBackgroundActivitiesByPrefix("starter:");
+
+    for (const item of active) {
+      const firstLine = item.reason?.split("\n")[0]?.trim();
+
+      setBackgroundActivity(`starter:${item.module}`, {
+        title: item.title.trim() || "Starter",
+        detail: firstLine || states[item.state].label,
+        source: "starter",
+      });
+    }
+  }, [data]);
+
+  useEffect(() => () => clearBackgroundActivitiesByPrefix("starter:"), []);
+
   if (query.isError)
     return (
       <aside className="starter-readiness" aria-label="Starter setup">
@@ -302,7 +328,10 @@ export function StarterReadiness() {
       </aside>
     );
 
-  const items = query.data?.filter((item) => item.state !== "ready") ?? [];
+  const items =
+    data?.filter(
+      (item) => item.state !== "ready" && item.state !== "checking" && item.state !== "working",
+    ) ?? [];
 
   if (!items.length) return null;
 

@@ -17,7 +17,13 @@ import {
 import { typeAccentColor, useTypePalette } from "../lib/typeAccent";
 import { DisclosureChevron } from "./DisclosureChevron";
 import { decodeJson, isBoolean, isJsonObject } from "../api/parse";
-import { flattenRailNodes, label, type RailGroup, type RailNode } from "./noteRailGroups";
+import {
+  flattenRailNodes,
+  groupLabel,
+  label,
+  type RailGroup,
+  type RailNode,
+} from "./noteRailGroups";
 import { useValidationQuery } from "./useNotesQueries";
 import { useValidationScopeSummaries, validationScopeKey } from "./useValidationScopeSummaries";
 import { ValidationIssueBadge } from "./validation/ValidationIssueBadge";
@@ -430,6 +436,7 @@ export function TypeTree({
 
   return groups.map((group) => {
     const key = `group:${group.name}`;
+    const displayName = groupLabel(group);
     const content = groupContent?.(group.name);
     const expandedGroup = isExpanded(key, Boolean(content));
     const typesKey = `types:${group.name}`;
@@ -445,7 +452,7 @@ export function TypeTree({
           <div className="ontology-type-row-wrap notes-left-rail__section">
             <RailCaret
               open={expandedGroup}
-              name={group.name}
+              name={displayName}
               onToggle={() => toggle(key, expandedGroup)}
             />
             <button
@@ -455,12 +462,12 @@ export function TypeTree({
               aria-current={activeGroup === group.name ? "page" : undefined}
               onClick={() => onSelectGroup(group.name)}
             >
-              {group.name}
+              {displayName}
             </button>
           </div>
         ) : (
           <RailSectionHeader open={expandedGroup} onToggle={() => toggle(key, expandedGroup)}>
-            {group.name}
+            {displayName}
           </RailSectionHeader>
         )}
         {expandedGroup && content}
@@ -473,7 +480,7 @@ export function TypeTree({
                   data-rail-row
                   className="ontology-type-row"
                   aria-expanded={typesOpen}
-                  aria-label={`${group.name} types`}
+                  aria-label={`${displayName} types`}
                   onClick={() => toggle(typesKey, typesOpen)}
                 >
                   <span className="notes-left-rail__type-slot" aria-hidden="true">

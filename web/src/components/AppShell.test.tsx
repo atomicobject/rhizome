@@ -206,20 +206,22 @@ describe("AppShell", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
-  it("shows index preparation after the workspace status connects", async () => {
+  it("shows index preparation in the top-bar activity indicator without a content-pushing banner", async () => {
     statusReplies({ vaultName: "testvault", vaultPath: "/tmp/x", indexState: "initializing" });
 
     render(<AppShell />);
 
-    const banner = await screen.findByTestId("index-ready-banner");
-    expect(banner).toHaveAttribute("role", "status");
-    expect(banner).toHaveTextContent("Preparing index");
+    const indicator = await screen.findByTestId("activity-indicator");
+    expect(indicator).toHaveTextContent("Indexing");
+    fireEvent.click(indicator);
+    expect(await screen.findByTestId("activity-popover")).toHaveTextContent("Preparing index");
+    expect(screen.queryByTestId("index-ready-banner")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(http.count("GET", "/api/v1/status")).toBe(1);
   });
 
   it.each([false, true])(
-    "shows index republication after startup (desktop=%s)",
+    "reports index republication to the top-bar activity indicator (desktop=%s)",
     async (desktop) => {
       window.__RHIZOME_DESKTOP__ = desktop;
 
@@ -235,8 +237,24 @@ describe("AppShell", () => {
       const { queryClient } = render(<AppShell />);
 
       try {
-        const banner = await screen.findByTestId("index-ready-banner");
-        expect(banner).toHaveTextContent("Updating index…");
+        if (desktop) {
+          await waitFor(() => expect(document.title).toContain('"Updating index…"'));
+          window.dispatchEvent(
+            new CustomEvent("rhizome:desktop", { detail: { command: "activity" } }),
+          );
+          expect(await screen.findByTestId("activity-popover")).toHaveTextContent(
+            "Updating index…",
+          );
+        } else {
+          const indicator = await screen.findByTestId("activity-indicator");
+          fireEvent.mouseEnter(indicator);
+          expect(await screen.findByTestId("activity-popover")).toHaveTextContent(
+            "Updating index…",
+          );
+        }
+
+        expect(screen.queryByTestId("index-ready-banner")).toBeNull();
+
         await act(async () => {
           queryClient.setQueryData(queryKeys.ontology.summary(), {
             schemaPresent: false,
@@ -244,7 +262,11 @@ describe("AppShell", () => {
             rebuilding: false,
           });
         });
-        await waitFor(() => expect(screen.queryByTestId("index-ready-banner")).toBeNull());
+        await waitFor(() => expect(screen.queryByTestId("activity-popover")).toBeNull());
+
+        if (!desktop) {
+          expect(screen.queryByTestId("activity-indicator")).toBeNull();
+        }
       } finally {
         delete window.__RHIZOME_DESKTOP__;
       }

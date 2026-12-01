@@ -14,6 +14,7 @@ import (
 type ViewTarget struct {
 	Kind            viewconfig.MountKind `json:"kind"`
 	Name            string               `json:"name"`
+	Label           string               `json:"label,omitempty"`
 	Choices         []ViewChoice         `json:"choices"`
 	DefaultChoiceID string               `json:"defaultChoiceId"`
 	// Panel is the sidebar panel the target shows (SPEC-0136 R6).
@@ -94,6 +95,11 @@ func resolveTargets(schema *ontoschema.Schema, entries []CatalogEntry) []ViewTar
 		}
 		resolved := resolveTarget(target, entries, shape)
 		resolved.Panel = panels.Resolve(target.Kind, target.Name)
+		if target.Kind == viewconfig.MountKindGroup {
+			if title := panels.GroupTitle(target.Name); title != "" && title != target.Name {
+				resolved.Label = title
+			}
+		}
 		out = append(out, resolved)
 	}
 	sort.Slice(out, func(i, j int) bool {
