@@ -79,11 +79,9 @@ export function dropDrafts(keys: readonly string[]) {
  * set of open requests (its own and its descendants'), even while no dock
  * for the root is mounted.
  */
-export function pruneDrafts(rootID: string, open: ReadonlySet<string>) {
+export function pruneDrafts(rootID: string, keep: (key: string) => boolean) {
   dropDrafts(
-    [...state.drafts].flatMap(([key, item]) =>
-      item.rootID === rootID && !open.has(key) ? [key] : [],
-    ),
+    [...state.drafts].flatMap(([key, item]) => (item.rootID === rootID && !keep(key) ? [key] : [])),
   );
 }
 

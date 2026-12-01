@@ -626,3 +626,34 @@ func TestDeliveryRetriesWhenTheParentProcessFailsToStart(t *testing.T) {
 	require.Contains(t, receive(t, restarted.turns), "child result")
 	finishTestTurn(restarted, "delivery-turn", "")
 }
+
+func TestStopAllRetiresAScheduledDeliveryRetry(t *testing.T) {
+	service, root, parent, parentDriver, childDriver := newSubagentTest(t, 0, true)
+	service.mu.Lock()
+	service.deliveryRetryDelay = 100 * time.Millisecond
+	service.mu.Unlock()
+	testDelegate(t, service, root.ID, parent.token(), DelegateRequest{Task: "work", Agent: harness.KindClaude})
+	child := receive(t, childDriver.starts)
+	receive(t, child.turns)
+	finishTestTurn(child, "child-turn", "child result")
+	require.Eventually(t, func() bool {
+		tree, err := service.Tree(t.Context(), root.ID)
+		return err == nil && len(tree.Nodes) == 1 && tree.Nodes[0].Status == statusCompleted
+	}, 5*time.Second, 5*time.Millisecond)
+	finishTestTurn(parent, "parent-turn", "")
+	receive(t, parent.turns)
+	parent.turnResults <- errors.New("reload MCP servers")
+	require.Eventually(t, func() bool {
+		service.mu.Lock()
+		defer service.mu.Unlock()
+		return service.deliveryRetries[root.ID] == 1
+	}, 5*time.Second, 5*time.Millisecond)
+	require.NoError(t, service.StopAll(t.Context(), root.ID))
+	select {
+	case <-parentDriver.starts:
+		t.Fatal("a retry restarted the stopped chat")
+	case prompt := <-parent.turns:
+		t.Fatalf("a retry sent %q after Stop all", prompt)
+	case <-time.After(400 * time.Millisecond):
+	}
+}

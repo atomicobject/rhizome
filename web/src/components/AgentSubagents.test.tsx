@@ -517,6 +517,33 @@ describe("Subagents in the right pane", () => {
     expect(attention.current.drafts.has("other:q1")).toBe(true);
   });
 
+  it("keeps a draft for a subagent question that arrived after the snapshot was read", async () => {
+    serveRoot(http, tree({ pending: [question("q2", "child-2", "2026-12-01T12:00:08Z")] }));
+    setQuestionDraft("root", "child-3:q3", EMPTY_DRAFT);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    const { result } = renderHook(() => useSubagentTree("root", true), { wrapper });
+
+    // The stream reports the question before the snapshot's read returns.
+    act(() => {
+      result.current.applyEvent(
+        event(20, "descendant-request", {
+          request: question("q3", "child-3", "2026-12-01T12:00:20Z"),
+        }),
+      );
+    });
+    await waitFor(() => expect(result.current.pending).toHaveLength(2));
+
+    const { result: attention } = renderHook(() => useAttention());
+
+    expect(attention.current.drafts.has("child-3:q3")).toBe(true);
+  });
+
   it("keeps the session list's counts in step with the live tree", async () => {
     serveRoot(
       http,

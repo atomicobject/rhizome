@@ -55,14 +55,6 @@ export function useSubagentTree(rootID: string, opening: boolean) {
   const snapshot = query.data;
   const fresh = query.isFetchedAfterMount;
 
-  // The snapshot's pending list holds every open request of the root and its
-  // descendants, so a draft for any other request of this root is stale. A
-  // cached snapshot from before this mount may predate a drafted request, so
-  // only one read since mount prunes.
-  useEffect(() => {
-    if (snapshot?.pending && fresh) pruneDrafts(rootID, new Set(snapshot.pending.map(requestKey)));
-  }, [rootID, snapshot, fresh]);
-
   const tree = useMemo(
     () =>
       applyTreeEvents(
@@ -76,6 +68,19 @@ export function useSubagentTree(rootID: string, opening: boolean) {
       ),
     [snapshot, log],
   );
+
+  // A subagent's request is open while the snapshot, as the stream has
+  // updated it since, lists it; a draft for another of this root's subagent
+  // requests is stale. The root's own requests reach the dock from its own
+  // events, so their drafts stay. A cached snapshot from before this mount may
+  // predate a drafted request, so only a read since mount prunes.
+  useEffect(() => {
+    if (!snapshot?.pending || !fresh) return;
+
+    const open = new Set(tree.pending.map(requestKey));
+
+    pruneDrafts(rootID, (key) => open.has(key) || key.startsWith(`${rootID}:`));
+  }, [rootID, snapshot, fresh, tree.pending]);
 
   // The session list's counts follow live updates, by the server's rules:
   // queued and running are active, waiting is separate.

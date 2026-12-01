@@ -84,6 +84,7 @@ Delivered on branch `t3/subagent-support` in one pull request (number recorded u
 - 2026-12-01 — Gates: `make verify` (build, check-full, web e2e 172 + 93 + 81) and `./scripts/rzm validate` (0 issues) passed at the integrated head; `make check` (web unit 2325/2325) passed after review fixes; `go test -race ./pkg/app/agentchat/...` passed.
 - 2026-12-01 — Real-app check on the Mac mini through Tailscale Serve: a Codex root delegated to a Claude Haiku child whose `AskUserQuestion` was answered from the root dock; the result woke the root; a direct reply to the child did not rerun the root; Back returned to the root; two parallel Codex children delivered; a delegation through the token-file bridge returned its result.
 - 2026-12-01 — Review loop, 3 rounds with GPT-6.2 Sol (high) and Gemini 4 Neon (high) in parallel. Fixed: permission ceilings under lowered and running ancestors, the bridge token kept out of process arguments, background-agent requests declined instead of left waiting, secret `ask_user` questions rejected, refused wake sends retried, idle native updates, Claude summaries, restart wording, Stop all wakes, native events in the web turn state, stale snapshot overwrites, the running badge, native request labels, delivery matching, and the pane's resize observer. Neon approved; Sol's remaining uncertain-send cases are follow-ups.
+- 2026-12-01 — Greptile, rounds 1-5: fixed the hidden approval input (Edit and Write contents), Stop all reaching idle owners, native agents left running after their process ended or a restart, failed completion and answer writes, delivery retries (refused sends, failed starts, retired by Stop all), native request outcomes, scoped native updates, draft cleanup, and live session-list counts. Declined: the depth-2 child limit race and persistent write failures (follow-ups).
 
 ## Compounding Follow-ups
 
@@ -92,6 +93,8 @@ Delivered on branch `t3/subagent-support` in one pull request (number recorded u
 - Stop all does not stop a CLI's background agents while their owner is idle.
 - The Agent page's stream cursor carries across session switches (pre-existing on main).
 - Inactive rows in the Agent session list are nearly invisible (pre-existing on main).
+- With `agent.subagent-max-depth: 2`, a grandchild's result can wake its finished parent child after other children took the freed slots, so a root can briefly exceed four unfinished children. Checking capacity when a delivery is claimed would close it.
+- A turn-completion write that keeps failing past its transient retries leaves the stored turn active until Rhizome restarts and reconciles it.
 
 ## Closure Checklist
 

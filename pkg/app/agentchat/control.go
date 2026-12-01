@@ -103,7 +103,15 @@ func (s *Service) retryDelivery(sessionID string) {
 	attempt := s.deliveryRetries[sessionID]
 	s.mu.Unlock()
 	if attempt <= 3 {
-		time.AfterFunc(time.Duration(attempt)*s.deliveryRetryDelay, func() { s.wake(sessionID) })
+		time.AfterFunc(time.Duration(attempt)*s.deliveryRetryDelay, func() {
+			// Stopping the branch, or a later send, retires this retry.
+			s.mu.Lock()
+			current := s.deliveryRetries[sessionID] == attempt
+			s.mu.Unlock()
+			if current {
+				s.wake(sessionID)
+			}
+		})
 	}
 }
 
