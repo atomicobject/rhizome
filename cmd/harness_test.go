@@ -97,7 +97,7 @@ func TestAgentHarnessStatusOutput(t *testing.T) {
 		cmd.SetOut(&stdout)
 		cmd.SetArgs([]string{"--harness", "codex"})
 		require.NoError(t, cmd.Execute())
-		require.JSONEq(t, `{"kind":"codex","installed":true,"version":"0.154.0","loggedIn":true,"capabilities":{"supportsAllowedTools":false,"supportsAllowForSession":false,"permissionModes":null}}`, stdout.String())
+		require.JSONEq(t, `{"kind":"codex","installed":true,"version":"0.154.0","loggedIn":true,"capabilities":{"supportsAllowedTools":false,"supportsAllowForSession":false,"supportsUserInput":false,"permissionModes":null}}`, stdout.String())
 	})
 
 	t.Run("all harnesses are sorted", func(t *testing.T) {

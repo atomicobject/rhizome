@@ -1,7 +1,7 @@
 ---
 summary: "Browser and public HTTP adapters: provider-aware readiness, shared node reads and edit sessions, and bounded runtime ownership."
 reference-kind: guide
-last-verified: 2026-11-17
+last-verified: 2026-12-01
 code-paths:
   - pkg/app/web
   - pkg/app/graphpresentation
@@ -51,6 +51,8 @@ code-anchors:
 - Task routes retain the selected checkout separately from repository identity. `POST /api/tasks/tests/{task}` accepts a discovered task ID, never a caller-supplied path, applies trust and busy checks, and launches the existing detached CLI with a retained failure record. Local definitions supplement primary-ref scheduled definitions; mode changes require a primary-ref task.
 - Browser diagnostics batches (`POST /api/v1/diagnostics/client`) pass the global host and origin checks, are size-bounded and strictly validated, and become one `web.client` event each. Without a recorder or with persistence disabled they are accepted and discarded.
 - Server-owned handles and subscriptions have one cleanup owner. Cancellation reaches reads and background work. A failed construction releases only resources that construction acquired.
+
+- Agent chat lists root sessions. The tree route returns a snapshot and the cursor for its root event stream. Ancestor streams carry durable subagent summaries and request changes. Each delegated transcript carries its own text and tool events. The session bridge uses a process token and accepts requests over loopback. The request response route uses the request's owning session even when the card is shown at the root. See [[agent-subagents|SPEC-0142]].
 
 ## Must-dos when changing this subsystem
 

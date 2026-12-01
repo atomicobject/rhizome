@@ -618,7 +618,7 @@ func TestServiceDoesNotReuseAnotherWindowsReplacementWithOtherPermissions(t *tes
 		service.mu.Lock()
 		service.live[created.Session.ID] = &liveSession{
 			session: other, page: page, ready: ready, drained: drained,
-			pending: make(map[string]struct{}), permissionMode: harness.PermissionFullAccess,
+			permissionMode: harness.PermissionFullAccess,
 		}
 		service.mu.Unlock()
 	}

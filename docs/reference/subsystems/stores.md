@@ -1,7 +1,7 @@
 ---
 summary: "Operational constraints for the SQLite store layer: shared single-writer mutex, retrying write transactions, DSN/pragma policy, domain-versioned migrations, FTS5 build tag, and store contracts."
 reference-kind: guide
-last-verified: 2026-11-14
+last-verified: 2026-12-01
 code-paths:
   - pkg/sqliteutil
   - pkg/indexstore
@@ -29,7 +29,7 @@ The SQLite foundation under the unified `.rhizome/db.sqlite` code index and the 
 
 ## Design constraints
 
-- **Chat transcripts have independent migration authority.** `pkg/app/agentchat` opens `.rhizome/agent/sessions.sqlite` through `sqliteutil`, takes the schema initialization lock, and versions the `agent_chat` domain through `migration.EnsureDomain`. Version 1 adopts the existing schema without changing rows. Version 2 adds nullable `agent_messages.context_json`. Every durable chat write uses the shared per-database mutex and transaction retry. Handles release writer ownership on close. Tokens, pending page reads, and page-request events are never stored.
+- **Chat transcripts have independent migration authority.** `pkg/app/agentchat` opens `.rhizome/agent/sessions.sqlite` through `sqliteutil`, takes the schema initialization lock, and versions the `agent_chat` domain through `migration.EnsureDomain`. Version 1 adopts the existing schema without changing rows. Version 2 adds nullable `agent_messages.context_json`. Version 3 backfills root lineage and adds turns, delegations, input requests, and deliveries. The shared per-database writer runs immediate transactions for turn admission, terminal outcomes, event fan-out, and request claims. Tree snapshots use one read transaction for rows and the replay cursor. Delivery rows attached to a turn with an uncertain dispatch stay available for review after restart. Handles release writer ownership on close. Tokens, pending page reads, and page-request events stay in memory.
 
 **Neutral structural persistence (SPEC-0133).** Intel schemas 79 and 80 persist source presence/value kind, reference member qualifiers, relation occurrence JSON, and composition-dependent RECORD identity context through the normal single-writer transaction. Empty structured containers have a presence row; null does not satisfy exists. Query SQL preserves the existing indexed Markdown exists branch and adds a separately indexed structured-presence branch. Migration/restart tests retain all occurrence evidence; no alternate store or compatibility schema is introduced.
 
