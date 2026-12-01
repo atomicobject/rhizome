@@ -275,7 +275,8 @@ export function ChatPanel() {
     observer.observe(element);
 
     return () => observer.disconnect();
-  }, []);
+    // Opening a subagent unmounts the log; returning mounts a new one.
+  }, [Boolean(subagent)]);
 
   const send = async (text: string) => {
     const message = text.trim();

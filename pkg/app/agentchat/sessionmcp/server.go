@@ -11,6 +11,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -18,11 +20,14 @@ import (
 )
 
 const (
-	ServerName  = "rhizome_session"
-	URLEnv      = "RHIZOME_SESSION_BRIDGE_URL"
-	TokenEnv    = "RHIZOME_SESSION_BRIDGE_TOKEN"
-	AskUserEnv  = "RHIZOME_SESSION_ASK_USER"
-	ToolTimeout = 30 * time.Minute
+	ServerName = "rhizome_session"
+	URLEnv     = "RHIZOME_SESSION_BRIDGE_URL"
+	// TokenFileEnv names a private file holding the bridge token. CLIs put an
+	// MCP server's environment in their process arguments, which other users
+	// can read on some systems, so the token itself never goes there.
+	TokenFileEnv = "RHIZOME_SESSION_BRIDGE_TOKEN_FILE"
+	AskUserEnv   = "RHIZOME_SESSION_ASK_USER"
+	ToolTimeout  = 30 * time.Minute
 )
 
 type Request struct {
@@ -65,7 +70,7 @@ func toolDefinitions(askUser bool) []mcp.Tool {
 					"type": "object", "required": ["id", "question"],
 					"properties": {
 						"id": {"type": "string"}, "header": {"type": "string"}, "question": {"type": "string"},
-						"multiSelect": {"type": "boolean"}, "allowOther": {"type": "boolean"}, "secret": {"type": "boolean"},
+						"multiSelect": {"type": "boolean"}, "allowOther": {"type": "boolean"},
 						"options": {"type": "array", "items": {"type": "object", "required": ["label"], "properties": {
 							"label": {"type": "string"}, "description": {"type": "string"}
 						}}}
@@ -131,4 +136,10 @@ func Call(ctx context.Context, client *http.Client, bridgeURL, token string, cal
 		return "", fmt.Errorf("session bridge returned HTTP %d", response.StatusCode)
 	}
 	return result.Text, nil
+}
+
+// ReadToken reads the bridge token from the file TokenFileEnv names.
+func ReadToken(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	return strings.TrimSpace(string(data)), err
 }

@@ -45,7 +45,14 @@ func (s *Service) handleHarnessRequest(live *liveSession, caller callerTurn, eve
 			return
 		}
 	}
-	// A request buffered before a failed send can arrive after the turn ends.
+	// A request buffered before a failed send, or from a CLI's background
+	// agent, can arrive after the turn ends; declining it keeps the agent
+	// from waiting on an answer nobody can give.
+	// ponytail: background-agent requests between turns are declined; bind them
+	// to the process instead if those agents need approvals answered.
+	if err := live.session.Respond(result.RequestID, harness.DecisionDeny); err != nil {
+		log.Printf("agent chat: decline unowned request session_id=%q request_id=%q: %v", event.SessionID, result.RequestID, err)
+	}
 	result.Phase = harness.PhaseCancelled
 	result.Status = statusCancelled
 	s.persistHarnessEvent(event)

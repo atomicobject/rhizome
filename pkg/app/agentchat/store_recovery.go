@@ -65,7 +65,16 @@ func (s *Store) StopTree(ctx context.Context, sessionID string, archive bool, ca
 			if err != nil {
 				return err
 			}
+			// A parent inside the stopped branch stays stopped; its results
+			// wait until that branch runs again.
+			var inside bool
 			if parent != "" {
+				err = tx.QueryRowContext(ctx, subtreeCTE+`SELECT EXISTS(SELECT 1 FROM subtree WHERE id = ?)`, sessionID, parent).Scan(&inside)
+				if err != nil {
+					return err
+				}
+			}
+			if parent != "" && !inside {
 				stopped.wakes = append(stopped.wakes, parent)
 			}
 			if err := appendStoppedTurn(ctx, tx, turn, "interrupted", "", &stopped.events); err != nil {

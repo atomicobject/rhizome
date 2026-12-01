@@ -310,13 +310,67 @@ describe("Subagents on the Agent page", () => {
     expect(sources.instances.filter((source) => !source.closed)).toHaveLength(1);
   });
 
+  it("leaves the root's turn and requests alone when a CLI's own subagent's turn ends", async () => {
+    const running = { ...root, turnRunning: true };
+
+    const events = [
+      ...rootEvents,
+      event(5, "turn-started", { result: { turnId: "t2" } }),
+      event(6, "approval-requested", {
+        result: { turnId: "t2", requestId: "a1", name: "Run command" },
+      }),
+    ];
+
+    serveRoot(http, tree(), events);
+    http
+      .json("GET", "/api/agent/sessions", { sessions: [running] })
+      .json("GET", "/api/agent/sessions/root", { session: running, messages: [user], events });
+    render(<AgentWorkspace />);
+
+    expect(await screen.findByRole("button", { name: "Interrupt" })).toBeVisible();
+    // Codex ends a collab child's turn under the root's turn id.
+    act(() => {
+      sources
+        .latest()
+        .emitJSON(
+          event(12, "turn-completed", { result: { turnId: "t2", parentItemId: "item-9" } }),
+          "agent_event",
+        );
+    });
+    expect(screen.getByRole("button", { name: "Interrupt" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Approval requested" })).toBeVisible();
+  });
+
+  it("names a root's CLI subagent on its request in the dock, with Inspect", async () => {
+    const native = node({
+      id: "native:root:item-9",
+      sessionId: "root",
+      origin: "native",
+      title: "Explore code",
+    });
+
+    serveRoot(http, tree({ nodes: [native] }), [
+      ...rootEvents,
+      event(5, "turn-started", { result: { turnId: "t2" } }),
+      event(6, "approval-requested", {
+        result: { turnId: "t2", requestId: "a1", parentItemId: "item-9", name: "Run command" },
+      }),
+    ]);
+    render(<AgentWorkspace />);
+
+    const dock = await screen.findByRole("region", { name: "Needs your attention" });
+    expect(within(dock).getByText("Subagent · Explore code")).toBeVisible();
+    fireEvent.click(within(dock).getByRole("button", { name: "Inspect" }));
+    expect(new URLSearchParams(window.location.search).get("subagent")).toBe("native:root:item-9");
+  });
+
   it("shows delivered results as one card naming the tasks", async () => {
     const delivery: AgentMessage = {
       id: 2,
       sessionId: "root",
       role: "delivery",
       content:
-        "## Research notes\nChild result: Research notes\n## Check links\nChild result: Check links",
+        "[Rhizome subagent results]\n\nTask task-1 (Research notes) [completed]\nChild result\n\nTask task-2 (Check links) [completed]\nChild result\n\n[/Rhizome subagent results]",
       createdAt: "2026-12-01T12:00:50Z",
     };
 

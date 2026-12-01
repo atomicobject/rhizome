@@ -113,7 +113,8 @@ func (s *Service) handleHarnessEvent(sessionID string, kind harness.Kind, live *
 		}
 	case harness.EventSubagent, harness.EventCommandExecution, harness.EventFileChange, harness.EventToolCall:
 		isNative := incoming.ParentItemID != "" || incoming.Kind == harness.EventSubagent
-		if turn != nil && (live.child || isNative) {
+		// A CLI's background agent can report after its owner's turn ends.
+		if isNative || (turn != nil && live.child) {
 			err := s.writeEvents(func() ([]Event, error) {
 				return s.store.RecordActivity(s.ctx, projected, live.child, isNative)
 			})
@@ -150,7 +151,9 @@ func (s *Service) finishLiveTurn(live *liveSession, turn *turnState, outcome tur
 		return false, ""
 	}
 	outcome.transcript = turn.assistant.String()
-	if final := outcome.transcript[turn.finalOffset:]; strings.TrimSpace(final) != "" {
+	// A harness's own final reply wins; Claude's deltas carry no item ids, so
+	// the transcript's last segment can include its progress notes.
+	if final := outcome.transcript[turn.finalOffset:]; strings.TrimSpace(outcome.summary) == "" && strings.TrimSpace(final) != "" {
 		outcome.summary = final
 	}
 	var parent string

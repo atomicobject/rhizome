@@ -130,6 +130,9 @@ func (s *Store) MarkDispatched(ctx context.Context, turnID string) error {
 type turnOutcome struct {
 	status, failure, transcript, summary string
 	requestStatus                        string
+	// The send failed before the harness started a turn, so a delivery's
+	// results can go again rather than wait for review.
+	notStarted bool
 }
 
 func (s *Store) FinishTurn(ctx context.Context, turn turnRecord, outcome turnOutcome) (events []Event, wake string, err error) {
@@ -170,7 +173,7 @@ func finishStoredTurn(ctx context.Context, tx *sql.Tx, turn turnRecord, outcome 
 		state := "delivered"
 		if outcome.status != statusCompleted {
 			state = "pending"
-			if dispatched {
+			if dispatched && !outcome.notStarted {
 				state = "needs_review"
 			}
 		}
@@ -253,10 +256,7 @@ func claimDeliveries(ctx context.Context, tx *sql.Tx, sessionID string) (turnRec
 			return "", err
 		}
 		if failure != "" {
-			if failure == runtimeRestarted {
-				failure = "Rhizome restarted"
-			}
-			summary = strings.TrimSpace(summary + "\n" + failure)
+			summary = strings.TrimSpace(summary + "\n" + failureText(failure))
 		}
 		return fmt.Sprintf("\nTask %s (%s) [%s]\n%s\n", id, title, status, summary), nil
 	})
@@ -283,4 +283,12 @@ func (s *Store) PendingDestinations(ctx context.Context) ([]string, error) {
 		err := row.Scan(&id)
 		return id, err
 	})
+}
+
+// failureText is the reader's wording for a stored failure code.
+func failureText(failure string) string {
+	if failure == runtimeRestarted {
+		return "Rhizome restarted"
+	}
+	return failure
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AgentEvent, AgentSubagentNode } from "../../api/types";
-import { openRequests, panelSections } from "./subagentTree";
+import { openRequests, panelSections, recordTreeEvent } from "./subagentTree";
 
 function node(id: string, overrides: Partial<AgentSubagentNode>): AgentSubagentNode {
   return {
@@ -69,5 +69,20 @@ describe("openRequests", () => {
       ),
     ).toEqual(["root:r3", "child:r1"]);
     expect(openRequests("root", events, [child], new Set(["child:r1"]))).toHaveLength(1);
+  });
+});
+
+describe("recordTreeEvent", () => {
+  it("keeps a newer stream update over an older stored one replayed later", () => {
+    const update = (id: number, status: AgentSubagentNode["status"]): AgentEvent => ({
+      ...event(id, "subagent-updated", undefined),
+      subagent: node("task", { status }),
+    });
+
+    const streamed = recordTreeEvent(new Map(), update(12, "completed"));
+    const replayed = recordTreeEvent(streamed, update(9, "running"));
+
+    expect(replayed.get("node:task")?.subagent?.status).toBe("completed");
+    expect(recordTreeEvent(replayed, update(0, "waiting")).get("node:task")?.id).toBe(0);
   });
 });

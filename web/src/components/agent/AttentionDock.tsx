@@ -105,10 +105,19 @@ export function AttentionDock({
   if (!request) return null;
   const key = requestKey(request);
 
-  const node =
-    request.sessionId === rootID
+  // A root's own CLI subagent asks through the root, naming its item.
+  const parentItemID = request.event.result?.parentItemId;
+
+  const node = parentItemID
+    ? nodes.find(
+        (item) =>
+          item.origin === "native" && item.id === `native:${request.sessionId}:${parentItemID}`,
+      )
+    : request.sessionId === rootID
       ? undefined
       : nodes.find((item) => item.origin === "delegated" && item.sessionId === request.sessionId);
+
+  const fromSubagent = request.sessionId !== rootID || Boolean(parentItemID);
 
   const title = request.title || node?.title || "";
 
@@ -132,15 +141,15 @@ export function AttentionDock({
 
   return (
     <section className="attention-dock" aria-label="Needs your attention">
-      {request.sessionId !== rootID || requests.length > 1 || openID ? (
+      {fromSubagent || requests.length > 1 || openID ? (
         <header className="attention-dock__head">
-          {request.sessionId === rootID && openID ? (
+          {!fromSubagent && openID ? (
             // While a subagent shows, the root's own requests say where they come from.
             <span className="attention-dock__from">
               <span>Main conversation</span>
             </span>
           ) : null}
-          {request.sessionId !== rootID ? (
+          {fromSubagent ? (
             <span className="attention-dock__from">
               <span>Subagent · {title || "Untitled"}</span>
               {node && node.id !== openID ? (

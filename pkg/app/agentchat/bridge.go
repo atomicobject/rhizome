@@ -61,6 +61,12 @@ func (s *Service) Bridge(ctx context.Context, sessionID, token string, call sess
 		if err := decodeBridgeArgs(call.Arguments, &args); err != nil {
 			return "", err
 		}
+		// The answer returns as tool output, which the CLI's transcript keeps.
+		for _, question := range args.Questions {
+			if question.Secret {
+				return "", errors.New("ask_user cannot ask for secrets: tool results are stored in the transcript")
+			}
+		}
 		return bridgeJSON(s.askUser(ctx, live, caller, args.Questions))
 	case "task_status", "task_cancel", "task_message":
 		return s.bridgeTaskAction(ctx, caller, call)

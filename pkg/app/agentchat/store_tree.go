@@ -115,6 +115,7 @@ func readDelegatedNodes(ctx context.Context, q chatReader, predicate string, arg
 			&node.Task, &node.Harness, &node.Model, &node.Status, &node.Summary, &node.Activity, &node.ToolCount,
 			&node.PendingCount, &node.Failure, &created, &updated, &completed)
 		node.Origin = delegatedOrigin
+		node.Failure = failureText(node.Failure)
 		node.CreatedAt, node.UpdatedAt = parseTime(created), parseTime(updated)
 		if completed.Valid {
 			t := parseTime(completed.String)

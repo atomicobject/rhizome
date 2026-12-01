@@ -78,7 +78,8 @@ function isAgentEvent(value: unknown): value is AgentEvent {
 }
 
 function completedAssistant(events: AgentEvent[], completed: AgentEvent): AgentMessage | undefined {
-  if (completed.type !== "turn-completed") return undefined;
+  // A CLI's own subagent's turn end is not the session's (SPEC-0142 US7).
+  if (completed.type !== "turn-completed" || completed.result?.parentItemId) return undefined;
   const turnID = completed.result?.turnId;
 
   // A CLI's own subagent's text never joins the reply (SPEC-0142 US7).
@@ -243,6 +244,9 @@ export function useAgentThread(
               : [],
         };
       });
+
+      // A CLI's own subagent's turn events leave the session's state alone.
+      if (event.result?.parentItemId) return;
 
       if (event.type === "turn-started") updateSession(sessionID, { turnRunning: true });
 

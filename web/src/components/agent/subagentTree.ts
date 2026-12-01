@@ -42,12 +42,19 @@ function treeEventKey(event: AgentEvent): string {
 /**
  * Keeps only the latest stream update per node and request, so a long
  * conversation's activity lines do not pile up while the snapshot is current.
+ * An older stored update, replayed by a slower session read, never replaces a
+ * newer one.
  */
 export function recordTreeEvent(log: Map<string, AgentEvent>, event: AgentEvent) {
+  const key = treeEventKey(event);
+  const existing = log.get(key);
+
+  if (existing && existing.id > 0 && event.id > 0 && event.id <= existing.id) return log;
+
   const next = new Map(log);
 
-  next.delete(treeEventKey(event));
-  next.set(treeEventKey(event), event);
+  next.delete(key);
+  next.set(key, event);
 
   return next;
 }
@@ -216,10 +223,12 @@ export function nodesByTurn(nodes: AgentSubagentNode[], sessionID: string) {
   return byTurn;
 }
 
+/** The session's own turn ending; a CLI's own subagent's turn end carries its turn id too. */
 function isTurnEnd(event: AgentEvent) {
   return (
-    event.type === "turn-completed" ||
-    (event.type === "error" && event.result?.status !== "retrying")
+    !event.result?.parentItemId &&
+    (event.type === "turn-completed" ||
+      (event.type === "error" && event.result?.status !== "retrying"))
   );
 }
 

@@ -182,9 +182,13 @@ export function DeliveryCard({
   nodes: AgentSubagentNode[];
   onOpen?: (node: AgentSubagentNode) => void;
 }) {
-  // ponytail: the delivery's text names its tasks; match by title until the
-  // contract carries task ids on the message.
-  const delivered = nodes.filter((node) => node.title && message.content.includes(node.title));
+  // ponytail: the delivery's text names each task as "Task <id> (<title>)";
+  // match by id, or by title for text without ids, until the message carries them.
+  const byID = nodes.filter((node) => message.content.includes(`Task ${node.id} (`));
+
+  const delivered = byID.length
+    ? byID
+    : nodes.filter((node) => node.title && message.content.includes(node.title));
 
   return (
     <section className="delivery-card" aria-label="Subagent results delivered">

@@ -192,10 +192,7 @@ func (s *Service) stopTree(ctx context.Context, sessionID string, archive bool, 
 	}
 	s.mu.Unlock()
 	for _, parent := range stopped.wakes {
-		// Results for a stopped branch stay pending until that branch runs again.
-		if parent != sessionID && !slices.Contains(ids, parent) {
-			s.wake(parent)
-		}
+		s.wake(parent)
 	}
 	return err
 }

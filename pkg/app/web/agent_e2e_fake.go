@@ -112,8 +112,8 @@ func newAgentE2ESession(id string, options harness.SessionOptions) *agentE2ESess
 			switch key {
 			case sessionmcp.URLEnv:
 				session.bridgeURL = value
-			case sessionmcp.TokenEnv:
-				session.bridgeToken = value
+			case sessionmcp.TokenFileEnv:
+				session.bridgeToken, _ = sessionmcp.ReadToken(value)
 			}
 		}
 	}

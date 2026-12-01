@@ -3,6 +3,7 @@ package agentchat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +31,8 @@ type childTestStart struct {
 
 func (s childTestStart) token() string {
 	for _, option := range s.options.MCPServers[0].Env {
-		if token, ok := strings.CutPrefix(option, sessionmcp.TokenEnv+"="); ok {
+		if path, ok := strings.CutPrefix(option, sessionmcp.TokenFileEnv+"="); ok {
+			token, _ := sessionmcp.ReadToken(path)
 			return token
 		}
 	}
@@ -372,4 +374,118 @@ func TestNestedDeliveryReturnsFollowupResultToRoot(t *testing.T) {
 	rootWake := receive(t, parent.turns)
 	require.Contains(t, rootWake, "child final result")
 	finishTestTurn(parent, "root-delivery", "")
+}
+
+func TestDeliveryReturnsToPendingWhenTheHarnessNeverStartsTheTurn(t *testing.T) {
+	service, root, parent, _, childDriver := newSubagentTest(t, 0, true)
+	testDelegate(t, service, root.ID, parent.token(), DelegateRequest{Task: "Research notes", Agent: harness.KindClaude})
+	child := receive(t, childDriver.starts)
+	receive(t, child.turns)
+	finishTestTurn(child, "", "child result")
+	require.Eventually(t, func() bool {
+		tree, err := service.Tree(t.Context(), root.ID)
+		return err == nil && len(tree.Nodes) == 1 && tree.Nodes[0].Status == statusCompleted
+	}, 5*time.Second, 5*time.Millisecond)
+	finishTestTurn(parent, "parent-turn", "parent reply")
+	require.Contains(t, receive(t, parent.turns), "child result")
+	// Codex can fail reloading MCP before it starts the turn.
+	parent.turnResults <- errors.New("reload MCP servers")
+	state := func() string {
+		var value string
+		err := service.store.(*Store).db.QueryRowContext(t.Context(), `SELECT state FROM agent_deliveries`).Scan(&value)
+		require.NoError(t, err)
+		return value
+	}
+	require.Eventually(t, func() bool { return state() == "pending" }, 5*time.Second, 5*time.Millisecond)
+}
+
+func TestIdleOwnersBackgroundAgentIsDeclinedAndUpdatesTree(t *testing.T) {
+	service, root, parent, _, _ := newSubagentTest(t, 0, true)
+	parent.events <- harness.Event{Kind: harness.EventSubagent, ItemID: "bg", Phase: harness.PhaseStarted, Name: "Explorer", Text: "inspect"}
+	finishTestTurn(parent, "parent-turn", "parent reply")
+	require.Eventually(t, func() bool {
+		response, err := service.GetSession(t.Context(), root.ID)
+		return err == nil && len(response.Messages) == 2
+	}, 5*time.Second, 5*time.Millisecond)
+	// Claude's background agents keep working after the turn that started them.
+	parent.events <- harness.Event{Kind: harness.EventApprovalRequested, ParentItemID: "bg", RequestID: "late", Name: "Bash"}
+	response := receive(t, parent.responses)
+	require.Equal(t, "late", response.requestID)
+	require.Equal(t, harness.DecisionDeny, response.decision)
+	parent.events <- harness.Event{Kind: harness.EventSubagent, ItemID: "bg", Phase: harness.PhaseCompleted, Text: "Background done"}
+	require.Eventually(t, func() bool {
+		tree, err := service.Tree(t.Context(), root.ID)
+		return err == nil && len(tree.Nodes) == 1 && tree.Nodes[0].Status == statusCompleted && tree.Nodes[0].Summary == "Background done"
+	}, 5*time.Second, 5*time.Millisecond)
+	events, err := service.EventsAfter(t.Context(), root.ID, 0)
+	require.NoError(t, err)
+	require.Equal(t, "subagent-updated", events[len(events)-1].Type)
+}
+
+func TestStopAllDoesNotWakeAnIdleChildInsideTheStoppedTree(t *testing.T) {
+	service, root, parent, _, driver := newSubagentTest(t, 2, true)
+	child := testDelegate(t, service, root.ID, parent.token(), DelegateRequest{Task: "child", Agent: harness.KindClaude})
+	childHarness := receive(t, driver.starts)
+	receive(t, childHarness.turns)
+	testDelegate(t, service, child.ChildSessionID, childHarness.token(), DelegateRequest{Task: "grandchild"})
+	grandHarness := receive(t, driver.starts)
+	receive(t, grandHarness.turns)
+	finishTestTurn(childHarness, "child-turn", "child waits")
+	require.Eventually(t, func() bool {
+		tree, err := service.Tree(t.Context(), root.ID)
+		return err == nil && len(tree.Nodes) == 2 && tree.Nodes[0].Status != statusRunning
+	}, 5*time.Second, 5*time.Millisecond)
+	require.NoError(t, service.StopAll(t.Context(), root.ID))
+	select {
+	case prompt := <-childHarness.turns:
+		t.Fatalf("stopped child was woken with %q", prompt)
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+func TestChildFollowupDropsToItsParentsLoweredMode(t *testing.T) {
+	env := setTestSettings(t, Settings{Harness: harness.KindCodex, Harnesses: map[harness.Kind]HarnessSettings{
+		harness.KindCodex: {PermissionMode: harness.PermissionFullAccess},
+	}})
+	setMode := func(kind harness.Kind, mode harness.PermissionMode) {
+		require.NoError(t, repoconfig.UpdateCliConfig(env, func(cfg *repoconfig.CliConfig) error {
+			cfg.Agent.Harnesses[string(kind)] = repoconfig.AgentHarnessConfig{PermissionMode: string(mode)}
+			return nil
+		}))
+	}
+	setMode(harness.KindClaude, harness.PermissionFullAccess)
+	parentDriver := &childTestHarness{starts: make(chan childTestStart, 8)}
+	childDriver := &childTestHarness{starts: make(chan childTestStart, 8)}
+	service, err := NewService(vaultconfig.WithEnv(t.Context(), env), t.TempDir(), map[harness.Kind]harness.Harness{
+		harness.KindCodex: parentDriver, harness.KindClaude: childDriver,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, service.Close()) })
+	require.NoError(t, service.SetPageRelayOrigin("http://127.0.0.1:12345"))
+	created, err := service.CreateSession(t.Context(), "Root")
+	require.NoError(t, err)
+	_, err = service.SendMessage(t.Context(), created.Session.ID, "root prompt")
+	require.NoError(t, err)
+	parent := receive(t, parentDriver.starts)
+	receive(t, parent.turns)
+	parent.events <- harness.Event{Kind: harness.EventTurnStarted, TurnID: "parent-turn"}
+
+	task := testDelegate(t, service, created.Session.ID, parent.token(), DelegateRequest{Task: "work", Agent: harness.KindClaude})
+	child := receive(t, childDriver.starts)
+	receive(t, child.turns)
+	require.Equal(t, harness.PermissionFullAccess, child.options.PermissionMode)
+	finishTestTurn(child, "child-turn", "done")
+	require.Eventually(t, func() bool {
+		tree, err := service.Tree(t.Context(), created.Session.ID)
+		return err == nil && len(tree.Nodes) == 1 && tree.Nodes[0].Status == statusCompleted
+	}, 5*time.Second, 5*time.Millisecond)
+
+	setMode(harness.KindCodex, harness.PermissionApprovalRequired)
+	_, err = bridgeCall(t, service, created.Session.ID, parent.token(), "task_message", map[string]string{"taskId": task.TaskID, "message": "more"})
+	require.NoError(t, err)
+	restarted := receive(t, childDriver.starts)
+	require.Equal(t, harness.PermissionApprovalRequired, restarted.options.PermissionMode)
+	receive(t, restarted.turns)
+	finishTestTurn(restarted, "child-followup", "")
+	finishTestTurn(parent, "parent-turn", "")
 }

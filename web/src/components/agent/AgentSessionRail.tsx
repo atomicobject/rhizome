@@ -7,8 +7,8 @@ const formatTime = (value?: string) => (value ? formatter.format(new Date(value)
 
 /** A root's running and waiting subagents, quietly: "2 running · 1 waiting". */
 function subagentBadge(session: AgentSession) {
-  const { active = 0, waiting = 0 } = session.subagents ?? {};
-  const running = Math.max(0, active - waiting);
+  // The rollup counts queued and running as active, apart from waiting.
+  const { active: running = 0, waiting = 0 } = session.subagents ?? {};
 
   return [running ? `${running} running` : "", waiting ? `${waiting} waiting` : ""]
     .filter(Boolean)

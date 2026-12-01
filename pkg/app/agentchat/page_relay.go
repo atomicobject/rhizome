@@ -40,11 +40,12 @@ type pageRequest struct {
 }
 
 type pageRelay struct {
-	mu      sync.Mutex
-	token   string
-	ctx     context.Context
-	cancel  context.CancelFunc
-	pending map[string]*pageRequest
+	mu        sync.Mutex
+	token     string
+	tokenFile string
+	ctx       context.Context
+	cancel    context.CancelFunc
+	pending   map[string]*pageRequest
 }
 
 func newPageRelay(ctx context.Context) (*pageRelay, error) {
@@ -52,8 +53,24 @@ func newPageRelay(ctx context.Context) (*pageRelay, error) {
 	if _, err := rand.Read(token[:]); err != nil {
 		return nil, err
 	}
+	encoded := hex.EncodeToString(token[:])
+	// CreateTemp makes the file readable by this user only.
+	// ponytail: a killed runtime leaves its token files in the temp dir; they
+	// authorize nothing once that runtime's sessions are gone.
+	file, err := os.CreateTemp("", "rhizome-session-*.token")
+	if err != nil {
+		return nil, err
+	}
+	_, err = file.WriteString(encoded)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(file.Name())
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &pageRelay{token: hex.EncodeToString(token[:]), ctx: ctx, cancel: cancel, pending: make(map[string]*pageRequest)}, nil
+	return &pageRelay{token: encoded, tokenFile: file.Name(), ctx: ctx, cancel: cancel, pending: make(map[string]*pageRequest)}, nil
 }
 
 func (p *pageRelay) close() {
@@ -64,6 +81,7 @@ func (p *pageRelay) close() {
 	defer p.mu.Unlock()
 	p.cancel()
 	p.token = ""
+	_ = os.Remove(p.tokenFile)
 	clear(p.pending)
 }
 
@@ -101,7 +119,7 @@ func (p *pageRelay) server(origin, sessionID string, askUser bool) (harness.MCPS
 	}
 	env := []string{
 		sessionmcp.URLEnv + "=" + origin + "/api/agent/sessions/" + url.PathEscape(sessionID) + "/bridge",
-		sessionmcp.TokenEnv + "=" + p.token,
+		sessionmcp.TokenFileEnv + "=" + p.tokenFile,
 		// Keep the helper on the runtime executable in pinned repositories.
 		"RZM_SKIP_REPO_DELEGATE=1",
 	}

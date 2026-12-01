@@ -92,6 +92,16 @@ func (s *Service) beginTurn(session Session, record turnRecord, settings Setting
 	}
 	if session.Role == subagentRole {
 		configured.PermissionMode = lowerPermission(configured.PermissionMode, session.permissionCeiling)
+		// An ancestor's mode lowered after delegation lowers the child too,
+		// even on another agent; the ceiling only remembers delegation time.
+		for parentID := session.ParentSessionID; parentID != ""; {
+			parent, err := s.store.GetSession(s.ctx, parentID)
+			if err != nil {
+				return nil, nil, err
+			}
+			configured.PermissionMode = lowerPermission(configured.PermissionMode, settings.Harnesses[parent.Harness].PermissionMode)
+			parentID = parent.ParentSessionID
+		}
 		configured.Model, configured.Effort = session.Model, session.effort
 	}
 	s.mu.Lock()

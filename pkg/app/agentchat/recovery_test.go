@@ -72,7 +72,7 @@ func TestReconcileFailedChildrenAndUncertainDeliveries(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, tree.Pending)
 	require.Equal(t, statusFailed, tree.Nodes[1].Status)
-	require.Equal(t, runtimeRestarted, tree.Nodes[1].Failure)
+	require.Equal(t, "Rhizome restarted", tree.Nodes[1].Failure)
 	rootEvents, err := service.EventsAfter(ctx, root.ID, 0)
 	require.NoError(t, err)
 	require.Condition(t, func() bool {
@@ -211,5 +211,16 @@ func TestVendorWithdrawalCancelsAnAnswerInFlight(t *testing.T) {
 	}, 5*time.Second, 5*time.Millisecond)
 	close(release)
 	require.ErrorIs(t, receive(t, answered), ErrConflict)
+	finishTestTurn(parent, "parent-turn", "")
+}
+
+func TestBridgeQuestionRejectsSecrets(t *testing.T) {
+	service, root, parent, _, _ := newSubagentTest(t, 0, false)
+	question := map[string]any{"questions": []harness.UserInputQuestion{{ID: "key", Question: "API key?", Secret: true}}}
+	_, err := bridgeCall(t, service, root.ID, parent.token(), "ask_user", question)
+	require.ErrorContains(t, err, "cannot ask for secrets")
+	tree, err := service.Tree(t.Context(), root.ID)
+	require.NoError(t, err)
+	require.Empty(t, tree.Pending)
 	finishTestTurn(parent, "parent-turn", "")
 }

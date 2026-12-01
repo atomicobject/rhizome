@@ -65,7 +65,12 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 		err = live.session.SendTurn(turn.ctx, content)
 	}
 	if err != nil {
-		outcome := turnOutcome{status: statusFailed, failure: err.Error(), requestStatus: statusCancelled}
+		// No provider turn id means the harness never started the turn (Codex
+		// can fail reloading MCP first).
+		s.mu.Lock()
+		notStarted := turn.record.providerID == ""
+		s.mu.Unlock()
+		outcome := turnOutcome{status: statusFailed, failure: err.Error(), requestStatus: statusCancelled, notStarted: notStarted}
 		if errors.Is(err, harness.ErrTransportClosed) {
 			outcome.requestStatus = requestExpired
 		}
