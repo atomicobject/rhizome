@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/atomicobject/rhizome/pkg/app/appbundle"
 	"github.com/atomicobject/rhizome/pkg/app/repoexec"
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	appupdate "github.com/atomicobject/rhizome/pkg/app/update"
@@ -119,9 +118,9 @@ func (s *Service) prepare(ctx context.Context, info FolderInfo, plan repoexec.Pl
 }
 
 // bundledMatch returns this app's bundled executable when it carries the exact
-// version a managed pin requests, so the app opens without downloading a
-// release it already contains. A release app still prefers a current repo-local
-// binary when present so desktop and CLI share one runtime build identity.
+// version a managed pin requests and no current repo-local binary is already
+// installed, so the app opens without downloading a release it already
+// contains while still attaching to an already-installed repo binary.
 func (s *Service) bundledMatch(plan repoexec.Plan) string {
 	own, err := desktopExecutable()
 	if err != nil {
@@ -135,18 +134,10 @@ func (s *Service) bundledMatch(plan repoexec.Plan) string {
 	if !comparable || order != 0 {
 		return ""
 	}
-	if !isDevApp(own) && pinnedBinaryCurrent(plan.Target, plan.PinnedVersion) {
+	if pinnedBinaryCurrent(plan.Target, plan.PinnedVersion) {
 		return ""
 	}
 	return bundled
-}
-
-func isDevApp(path string) bool {
-	if version.Development() {
-		return true
-	}
-	bundle, err := appbundle.Resolve(path)
-	return err == nil && bundle != nil && bundle.Dev
 }
 
 func pinnedBinaryCurrent(target, pin string) bool {
