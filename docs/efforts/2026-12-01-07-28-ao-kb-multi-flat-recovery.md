@@ -70,11 +70,12 @@ Drew authorized these acceptance criteria and full-send delivery on December 1, 
 - [x] Verify starter installation, shared Knowledge, and a model blocker against a disposable repository.
 - [x] Verify the supported engine revisions and the repair draft.
 - [x] Resolve the independent review findings.
-- [ ] Record the delivery PR and verify its CI before merge.
+- [x] Record the delivery PR.
+- [ ] Verify CI before merge.
 
 ## Status
 
-Scope delivered and independently reviewed on the feature branch. Delivery PR and CI pending.
+Scope delivered and independently reviewed in [PR #173](https://github.com/atomicobject/rhizome/pull/173). CI pending.
 
 ## Execution Notes
 
