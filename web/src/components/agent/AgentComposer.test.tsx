@@ -10,6 +10,7 @@ const response = settingsWith(readyStatus);
 
 const agent: ChatAgent = {
   response,
+  loaded: true,
   choice: currentChoice(response),
   blocker: undefined,
   readError: null,

@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import {
   DisclosureIcon,
   Facts,
   Fact,
   RecordChip,
   Section,
+  SendToChatButton,
   StatusMark,
   typeLabel,
   useMarkReady,
@@ -381,16 +382,6 @@ export function PromptBox({
   /** About how many characters fit on one preview line, to size the box to its text. */
   cols?: number;
 }) {
-  const [result, setResult] = useState("");
-  useEffect(() => setResult(""), [prompt.text]);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(prompt.text);
-      setResult("Prompt copied.");
-    } catch {
-      setResult("Could not copy. Select the preview text and copy it manually.");
-    }
-  }
   const reasons = [...new Set(prompt.reasons)];
   return (
     <Section title={title}>
@@ -418,12 +409,7 @@ export function PromptBox({
           </ul>
         )}
         <div className="ae-prompt-actions">
-          <Button disabled={!prompt.copyable} onClick={copy}>
-            Copy workflow prompt
-          </Button>
-          <p role="status" className="ae-note">
-            {result}
-          </p>
+          <SendToChatButton text={prompt.text} disabled={!prompt.copyable} />
         </div>
       </div>
     </Section>

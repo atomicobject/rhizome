@@ -20,6 +20,9 @@
 - The Notes sidebar groups are tighter, People sits under Other, and a group backed by an experience uses the experience's title, so AO KB's group reads Knowledge Base.
 - `rzm` runs an installed Rhizome Dev app's executable when a repository pins that exact unreleased version, instead of failing to download it.
 
+- Prompts for an agent go to Rhizome chat in one click. The Delivery, Knowledge, and Compounding views and the Tasks page replace their copy buttons with **Send to Rhizome chat**, whose menu also offers **Copy request**; the one you pick last becomes the default for every such button and is remembered. A view whose prompt would discard your unsent chat draft adds it after the draft instead.
+- Custom views can hand a prompt to Rhizome chat with the kit's `sendToChat(text, { mode })` and offer one with `SendToChatButton`, which copies the prompt where there is no chat.
+
 ## [v0.54.0] - 2026-11-20
 
 - File path selectors and explicit note references follow the vault filesystem's casing behavior. AO KB setup now accepts `mocs` when its schema selects `MOCs`, while returned paths keep their actual spelling and sensitive filesystems retain distinct files.

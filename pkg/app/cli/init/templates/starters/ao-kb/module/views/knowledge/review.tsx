@@ -1,17 +1,17 @@
 // Review (SPEC-0135 US5): the KB's live gaps with their rules, submissions and findings by
 // recorded status, curation registries and reports, and stored confidence, each handed to the AO
 // KB skill that acts on it. Counts come from the current index on every load.
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import {
   Count,
   Section,
   SectionBody,
+  SendToChatButton,
   sectionStatus,
   typedRootCoverage,
   useGraphQL,
   useMarkReady,
 } from "@rhizome/kit";
-import { Button } from "@rhizome/ui";
 import { GAPS, gap } from "./lib/site.ts";
 import type { Root, Site } from "./lib/site.ts";
 import { STORED_CONFIDENCE, cmp } from "./lib/kinds.ts";
@@ -27,31 +27,11 @@ type Doc = Root & {
 };
 type Documents = { submission: Doc[]; curationDocument: Doc[]; conflictRegistry: Doc[] };
 
-function Copy({ command }: { command: string }) {
-  const [state, setState] = useState("");
+function Command({ command }: { command: string }) {
   return (
     <span className="ak-copy">
       <code>{command}</code>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label={`Copy ${command}`}
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(command);
-            setState("Copied. Run it in your AO KB agent.");
-          } catch {
-            setState("Could not copy. Select the command text.");
-          }
-        }}
-      >
-        Copy
-      </Button>
-      {state && (
-        <span role="status" className="ak-meta">
-          {state}
-        </span>
-      )}
+      <SendToChatButton text={command} mode="draft" size="sm" />
     </span>
   );
 }
@@ -97,7 +77,7 @@ function Gaps({ site }: { site: Site }) {
                 )}
               </div>
               {def.command ? (
-                <Copy command={def.command} />
+                <Command command={def.command} />
               ) : (
                 !def.sub && (
                   <span className="ak-meta">
@@ -179,7 +159,7 @@ function Documents() {
       <Section
         title="Submissions"
         count={query.data ? `${pending} pending` : undefined}
-        controls={<Copy command="/ao-kb:suggest-review" />}
+        controls={<Command command="/ao-kb:suggest-review" />}
         status={sectionStatus(query)}
         what="submissions"
         empty={
@@ -260,7 +240,7 @@ function StoredConfidence({ site }: { site: Site }) {
             </span>
           );
         })}{" "}
-        <Copy command="/ao-kb:curate" />
+        <Command command="/ao-kb:curate" />
       </p>
     </Section>
   );

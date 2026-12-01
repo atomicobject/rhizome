@@ -40,7 +40,7 @@ test("stage sort reorders the visible rows and the composed prompt together", as
   await expect(sort.getByRole("radio", { name: "Z–A", exact: true })).toBeChecked();
   await expect.poll(() => firstStory(rows)).toBe("US3");
   await expect.poll(() => firstStory(preview)).toBe("US3");
-  await expect(f.getByRole("button", { name: "Copy workflow prompt", exact: true })).toBeEnabled();
+  await expect(f.getByRole("button", { name: "Send to Rhizome chat", exact: true })).toBeEnabled();
   await sort.getByText("A–Z", { exact: true }).click();
   await expect.poll(() => firstStory(rows)).toBe("US1");
   await expect.poll(() => firstStory(preview)).toBe("US1");

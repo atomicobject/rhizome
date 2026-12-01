@@ -52,8 +52,10 @@ export {
   openNote,
   openSearch,
   openView,
+  sendToChat,
   usePageNavigation,
   type PageNavigation,
+  type SendToChatOptions,
 } from "./navigation";
 
 export {
@@ -139,6 +141,8 @@ export {
 } from "./layout";
 
 export { RelativeTime, sharedLabelPrefix, typeLabel } from "./format";
+
+export { SendToChatButton, type SendToChatButtonProps } from "./sendToChatButton";
 
 export type { ViewConfig, ViewModule } from "./startView";
 

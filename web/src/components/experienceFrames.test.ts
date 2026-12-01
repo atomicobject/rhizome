@@ -1,8 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ApiError } from "../api/client";
 import type { JsonObject } from "../api/parse";
+import { resetChatPaneForTests, setChatAvailable } from "./chat/chatSession";
 import {
+  CHAT_RESULT_MESSAGE,
   CLOSE_PAGE_MESSAGE,
   EDIT_SESSION_MESSAGE,
   FRAME_READY_MESSAGE,
@@ -13,6 +15,7 @@ import {
   LOCATION_RENDERED_MESSAGE,
   OPEN_NOTE_MESSAGE,
   RESUME_MESSAGE,
+  SEND_TO_CHAT_MESSAGE,
   STAGE_OPS_MESSAGE,
   STAGE_RESULT_MESSAGE,
   SUSPEND_MESSAGE,
@@ -476,6 +479,44 @@ describe("ExperienceFrames", () => {
 
     from("exp_kb", { type: OPEN_NOTE_MESSAGE, path: "a.md", tabId: "home", navigationId: current });
     expect(services.onOpenNote).toHaveBeenCalledExactlyOnceWith("a.md", "activate");
+  });
+
+  it("sends to chat only from the page on screen, whose context chat attaches", async () => {
+    setChatAvailable(true);
+    onTestFinished(() => {
+      setChatAvailable(false);
+      resetChatPaneForTests();
+    });
+    const { frames, from, frame, lastLocation } = harness();
+    frames.show(showing(), null);
+    await vi.advanceTimersByTimeAsync(0);
+    from("exp_kb", { type: FRAME_READY_MESSAGE });
+    const home = lastLocation("exp_kb").navigationId;
+
+    frames.show(showing({ tabId: "concept", context: { kind: "group", group: "Other" } }), null);
+    await vi.advanceTimersByTimeAsync(0);
+    const concept = lastLocation("exp_kb").navigationId;
+
+    const chat = (tabId: string, navigationId: typeof home, requestId: string) =>
+      from("exp_kb", {
+        type: SEND_TO_CHAT_MESSAGE,
+        requestId,
+        text: "Summarize this",
+        mode: "draft",
+        tabId,
+        navigationId,
+      });
+
+    // The home page is current but hidden behind the concept tab.
+    chat("home", home, "c1");
+    expect(frame("exp_kb")!.sent.at(-1)).toEqual({
+      type: CHAT_RESULT_MESSAGE,
+      requestId: "c1",
+      error: expect.stringContaining("not on screen"),
+    });
+
+    chat("concept", concept, "c2");
+    expect(frame("exp_kb")!.sent.at(-1)).toEqual({ type: CHAT_RESULT_MESSAGE, requestId: "c2" });
   });
 
   it("rebuilds repository frames after missed view changes, including suspended frames", async () => {

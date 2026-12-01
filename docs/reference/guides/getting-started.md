@@ -156,7 +156,7 @@ The toolbar's section switcher (or ⌥⌘1–⌥⌘6; Ctrl+Shift+1–6 on Window
 
 Press ⌘K to search the project, ⌘P to open a note or file, ⌥⌘1–⌥⌘6 to switch sections (see above for Windows and Linux), ⌘1–⌘9 to jump between note tabs in Rhizome Desktop, and ? to see every shortcut.
 
-**Delivery.** The Agentic Engineering workflow adds a **Delivery** experience to the **Notes** sidebar: a set of views that maps specs, stories, and efforts from shaping through building to settled work. Its pages show where each piece of work stands, and **Copy workflow prompt** copies the prompt that continues it in your agent. Delivery never starts an agent itself.
+**Delivery.** The Agentic Engineering workflow adds a **Delivery** experience to the **Notes** sidebar: a set of views that maps specs, stories, and efforts from shaping through building to settled work. Its pages show where each piece of work stands, and **Send to Rhizome chat** sends the prompt that continues it to the chat pane, or its menu copies the prompt for another agent. Delivery starts no agent until you send a prompt.
 
 **Editing.** Choose **Edit** above a note to start an editing session. Rhizome tracks your changes across notes until you choose **Save** or **Discard**, and **Review** shows the diff first.
 

@@ -29,6 +29,7 @@ import {
 import {
   isServiceRequest,
   pushViewParams,
+  offScreenChatResult,
   runServiceRequest,
   viewRequest,
   type OpenSearchRequest,
@@ -176,10 +177,19 @@ export function CustomViewFrame({
       if (request.kind === "params" && source === frameRef.current?.contentWindow)
         pushViewParams(declarations, request.patch);
 
-      if (isServiceRequest(request))
-        runServiceRequest(request, { ...services, ...sessionRef.current }, (message) => {
-          if (mountedViews().includes(source)) source.postMessage(message, window.location.origin);
-        });
+      if (!isServiceRequest(request)) return;
+
+      const reply = (message: HostMessage) => {
+        if (mountedViews().includes(source)) source.postMessage(message, window.location.origin);
+      };
+
+      // Chat attaches the context on screen, so a view in a hidden tab, or one
+      // being replaced by a new address, would send with another page's.
+      const offScreen =
+        source !== frameRef.current?.contentWindow || frameRef.current.closest("[hidden], [inert]");
+
+      if (request.kind === "chat" && offScreen) reply(offScreenChatResult(request.requestId));
+      else runServiceRequest(request, { ...services, ...sessionRef.current }, reply);
     };
 
     window.addEventListener("message", onMessage);

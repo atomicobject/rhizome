@@ -18,6 +18,7 @@ export const kitTheme = [
   path.join(kitDir, "components.css"),
   path.join(web, "src/markdown.css"),
   path.join(web, "src/diagram.css"),
+  path.join(web, "src/request-button.css"),
 ]
   .map((file) => readFileSync(file, "utf8"))
   .join("\n");

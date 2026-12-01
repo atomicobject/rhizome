@@ -250,7 +250,7 @@ Which runs need you:
 
 ### Handoff memory
 
-With `memory: true`, the preamble tells the agent about `$RZM_TASK_DATA_DIR/handoff.md`: read it first, rewrite it last, and keep it short. After each background run or test, Rhizome cuts a note over 8 KB to its first 8 KB, ending at a whole line, with a marker that says it was cut. It trims only a regular file and replaces it rather than writing through a link. **Start** and **Copy prompt** name the note too.
+With `memory: true`, the preamble tells the agent about `$RZM_TASK_DATA_DIR/handoff.md`: read it first, rewrite it last, and keep it short. After each background run or test, Rhizome cuts a note over 8 KB to its first 8 KB, ending at a whole line, with a marker that says it was cut. It trims only a regular file and replaces it rather than writing through a link. **Start** and the prompt that **Send to Rhizome chat** or **Copy request** hands over name the note too.
 
 ### Alerts on your phone
 
@@ -297,7 +297,7 @@ In Rhizome Desktop, the toolbar's section switcher shows how many **Tasks** item
 
 - **Run** starts a background run.
 - **Start** opens a terminal running `rzm tasks start`, which hands the task to your agent harness.
-- **Copy prompt** copies the task's prompt for an agent session you start yourself.
+- **Send to Rhizome chat** sends the task's prompt to the chat pane; its menu's **Copy request** copies it for an agent session you start yourself, and stays the default until you pick Send again.
 - **Open worktree** and **Discard** handle a finished run.
 - **Snooze…**, **Skip**, and **Done** set the item aside.
 
@@ -322,9 +322,9 @@ An item closes by itself when a commit carrying its task's tag reaches the prima
 
 ## The Tasks page
 
-Open **Tasks** in the workbench, or the Tasks section in Rhizome Desktop, to see every registered task with its mode, cadence, last outcome, next due time, and inbox state. Pick a task to change its mode, act on its inbox item (Run, Copy prompt, Snooze, Skip, Discard, Done), and read its run history, newest first. Checks that found nothing to do appear as quiet single lines.
+Open **Tasks** in the workbench, or the Tasks section in Rhizome Desktop, to see every registered task with its mode, cadence, last outcome, next due time, and inbox state. Pick a task to change its mode, act on its inbox item (Run, Send to Rhizome chat or Copy request, Snooze, Skip, Discard, Done), and read its run history, newest first. Checks that found nothing to do appear as quiet single lines.
 
-**Copy prompt** copies any open item's prompt, for an agent you start some other way. It carries the task's instructions, the check's findings, and the locations, but not Start's `git switch` step, so pasting it into a session in the main checkout never moves its branch. When the clipboard is unavailable, the page shows the prompt to copy by hand. The same text is served at `GET /api/tasks/items/<id>/prompt`.
+**Send to Rhizome chat** sends any open item's prompt to the chat pane, and **Copy request** in its menu copies it for an agent you start some other way. It carries the task's instructions, the check's findings, and the locations, but not Start's `git switch` step, so pasting it into a session in the main checkout never moves its branch. When the clipboard is unavailable, the page shows the prompt to copy by hand. The same text is served at `GET /api/tasks/items/<id>/prompt`.
 
 A run opens on its result: the agent's final message, the changed files, tokens, branch, and the worktree path with a copy button. Below that is the run's timeline. The check's stderr, the agent's thinking, each command with its exit code, duration, and output, tool calls, and file changes start collapsed. While a run is in progress, finished blocks appear as they arrive. Run starts the work in a separate process; if it cannot start, the item says why.
 

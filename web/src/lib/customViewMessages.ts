@@ -106,6 +106,19 @@ export const OPEN_COLLECTION_MESSAGE = "rhizome:open-collection";
 export const OPEN_SEARCH_MESSAGE = "rhizome:open-search";
 
 /**
+ * View → host: hand text to Rhizome's chat. `{ requestId, text, mode }`, mode
+ * `send` or `draft`. The host answers every request with CHAT_RESULT_MESSAGE,
+ * with an `error` when it has no chat or the page's navigation is stale.
+ */
+export const SEND_TO_CHAT_MESSAGE = "rhizome:send-to-chat";
+
+/** Host → view: the chat request settled. `{ requestId, error? }` */
+export const CHAT_RESULT_MESSAGE = "rhizome:chat-result";
+
+/** How a view hands text to chat: submit it, or leave it in the composer. */
+export type ChatMode = "send" | "draft";
+
+/**
  * Host → experience frame: show a tab's page at a location (ExperienceLocation),
  * never before FRAME_READY_MESSAGE. The kit answers LOCATION_ACCEPTED_MESSAGE
  * on receipt; without that answer within LOCATION_ACCEPT_TIMEOUT_MS of the
@@ -211,6 +224,7 @@ export type ViewMessage = PageStamp &
     | { type: typeof OPEN_ISSUES_MESSAGE; scope?: IssueScope }
     | { type: typeof OPEN_COLLECTION_MESSAGE; name: string }
     | { type: typeof OPEN_SEARCH_MESSAGE; folder?: string; query?: string }
+    | { type: typeof SEND_TO_CHAT_MESSAGE; requestId: string; text: string; mode: ChatMode }
     | { type: typeof LOCATION_ACCEPTED_MESSAGE; tabId: string; navigationId: string }
     | { type: typeof LOCATION_RENDERED_MESSAGE; tabId: string; navigationId: string; at: number }
     | { type: typeof PHASE_MESSAGE; phase: ExperiencePhase; at: number }
@@ -223,6 +237,7 @@ export type HostMessage =
       readLifecycle?: EditReadLifecycle;
     }
   | { type: typeof STAGE_RESULT_MESSAGE; requestId: string; error?: string }
+  | { type: typeof CHAT_RESULT_MESSAGE; requestId: string; error?: string }
   | {
       type: typeof VAULT_EVENT_MESSAGE;
       event: string;
