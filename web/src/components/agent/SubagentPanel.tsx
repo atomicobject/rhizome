@@ -226,7 +226,18 @@ export function SubagentStrip({
         </button>
         {nodes.some(isActive) ? <StopAll rootID={rootID} onError={onError} /> : null}
       </div>
-      {open ? <SubagentList nodes={nodes} rootID={rootID} openID={openID} onOpen={onOpen} /> : null}
+      {open ? (
+        <SubagentList
+          nodes={nodes}
+          rootID={rootID}
+          openID={openID}
+          onOpen={(node) => {
+            // The opened transcript gets the pane's height back.
+            setOpen(false);
+            onOpen(node);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

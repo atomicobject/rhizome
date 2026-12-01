@@ -670,7 +670,9 @@
   font-size: var(--fs-xs);
 }
 
+/* Its own line, so the time never wraps around it. */
 .agent-session__badge {
+  display: block;
   font-variant-numeric: tabular-nums;
 }
 

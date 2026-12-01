@@ -9,7 +9,7 @@ import { cancelAgentSubagent } from "../../api/internalAgentClient";
 import type { AgentEvent, AgentSubagentNode } from "../../api/types";
 import { ChatTimeline } from "../chat/ChatTimeline";
 import { AssistantMarkdown } from "../markdown/AssistantMarkdown";
-import { AgentTimeline } from "./AgentTimeline";
+import { AgentTimeline, joinDeltas } from "./AgentTimeline";
 import { HARNESS_LABELS } from "./chatAgent";
 import type { PageIdentity } from "./pageText";
 import { agentLabel, SubagentStatus } from "./subagentTimeline";
@@ -146,10 +146,27 @@ export function SubagentView({
     ? nativeFlow(node.sessionId === rootID ? rootEvents : thread.events, node)
     : ownFlow(thread.events);
 
-  const messages = native ? [] : thread.messages;
+  // A finished native subagent's text is its reply, not a stream.
+  const nativeText = native && !isActive(node) ? joinDeltas(events) : "";
+
+  const messages = native
+    ? nativeText
+      ? [
+          {
+            id: -1,
+            sessionId: node.sessionId,
+            role: "assistant",
+            content: nativeText,
+            createdAt: node.completedAt || node.updatedAt || node.createdAt,
+          },
+        ]
+      : []
+    : thread.messages;
+
   const brief = messages.find((message) => message.role === "delegation")?.content || node.task;
   const cli = node.harness ? HARNESS_LABELS[node.harness] : "its CLI";
-  const subagents = { byTurn: nodesByTurn(nodes, node.sessionId), nodes, onOpen };
+  // A native subagent starts none of its own; its owner's cards are not its own.
+  const subagents = native ? {} : { byTurn: nodesByTurn(nodes, node.sessionId), nodes, onOpen };
 
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
@@ -213,7 +230,7 @@ export function SubagentView({
           <AgentTimeline messages={messages} events={events} subagents={subagents} />
         )}
         {/* A delegated subagent's result is its last reply; a native one's is its summary. */}
-        {native && node.summary && !isActive(node) ? (
+        {native && node.summary && !isActive(node) && !nativeText.includes(node.summary) ? (
           <p className="subagent-view__summary">{node.summary}</p>
         ) : null}
       </div>

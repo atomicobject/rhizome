@@ -154,6 +154,8 @@ test("the right pane's Chat shows subagents in a strip and opens one in place", 
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/ontology");
+  // The shell's shortcuts listen once its top bar shows.
+  await expect(page.getByRole("button", { name: /right pane$/ })).toBeVisible();
   await page.keyboard.press("ControlOrMeta+Alt+KeyB");
 
   const pane = page.getByRole("complementary", { name: "Chat" });
@@ -181,6 +183,7 @@ test("the right pane's Chat shows subagents in a strip and opens one in place", 
   // In flow: the list spans the pane's width rather than splitting it.
   expect(((await list.boundingBox())?.width ?? 0) > (paneBox?.width ?? 0) * 0.8).toBe(true);
   await list.getByRole("button", { name: "Check links" }).click();
+  await expect(list).toBeHidden();
 
   await expect(pane.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Check links");
   await expect(pane.getByText("Child result: Check links")).toBeVisible();
@@ -188,6 +191,6 @@ test("the right pane's Chat shows subagents in a strip and opens one in place", 
   await pane.locator(".subagent-crumbs__back").click();
   await expect(pane.getByRole("textbox", { name: "Message" })).toBeVisible();
 
-  await pane.getByRole("button", { name: "Check links" }).first().click();
+  await pane.locator(".subagent-block").getByRole("button", { name: "Check links" }).click();
   await expect(pane.getByLabel("Message to subagent")).toHaveValue("draft kept");
 });

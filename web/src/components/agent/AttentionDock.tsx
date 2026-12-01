@@ -132,8 +132,14 @@ export function AttentionDock({
 
   return (
     <section className="attention-dock" aria-label="Needs your attention">
-      {request.sessionId !== rootID || requests.length > 1 ? (
+      {request.sessionId !== rootID || requests.length > 1 || openID ? (
         <header className="attention-dock__head">
+          {request.sessionId === rootID && openID ? (
+            // While a subagent shows, the root's own requests say where they come from.
+            <span className="attention-dock__from">
+              <span>Main conversation</span>
+            </span>
+          ) : null}
           {request.sessionId !== rootID ? (
             <span className="attention-dock__from">
               <span>Subagent · {title || "Untitled"}</span>

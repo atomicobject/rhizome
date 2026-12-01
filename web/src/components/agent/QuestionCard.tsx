@@ -97,10 +97,13 @@ function GrowingText({
 function QuestionFields({
   question,
   draft,
+  stepped,
   onDraft,
 }: {
   question: AgentUserInputQuestion;
   draft: QuestionDraft;
+  /** The step tabs already name each question's header. */
+  stepped: boolean;
   onDraft: (draft: QuestionDraft) => void;
 }) {
   const base = useId();
@@ -140,7 +143,9 @@ function QuestionFields({
   return (
     <fieldset className="question-card__question">
       <legend>
-        {question.header ? <span className="question-card__header">{question.header}</span> : null}
+        {question.header && !stepped ? (
+          <span className="question-card__header">{question.header}</span>
+        ) : null}
         <span className="question-card__prompt">{question.question}</span>
       </legend>
       {options.map((option, index) => {
@@ -298,7 +303,13 @@ export function QuestionCard({
           ))}
         </div>
       ) : null}
-      <QuestionFields key={question.id} question={question} draft={draft} onDraft={onDraft} />
+      <QuestionFields
+        key={question.id}
+        question={question}
+        draft={draft}
+        stepped={questions.length > 1}
+        onDraft={onDraft}
+      />
       <div className="question-card__actions">
         {last || complete ? (
           <button

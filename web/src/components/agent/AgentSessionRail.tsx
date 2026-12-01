@@ -79,7 +79,7 @@ export function AgentSessionRail({
                   <small>
                     {session.harness ? HARNESS_LABELS[session.harness] : "local"}{" "}
                     {formatTime(session.updatedAt)}
-                    {badge ? <span className="agent-session__badge"> · {badge}</span> : null}
+                    {badge ? <span className="agent-session__badge">{badge}</span> : null}
                   </small>
                 </button>
                 <button
