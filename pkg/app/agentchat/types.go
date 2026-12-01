@@ -16,8 +16,9 @@ type HarnessSettings struct {
 }
 
 type Settings struct {
-	Harness   harness.Kind                     `json:"harness,omitempty" yaml:"harness,omitempty"`
-	Harnesses map[harness.Kind]HarnessSettings `json:"harnesses" yaml:"harnesses"`
+	SubagentMaxDepth int                              `json:"subagentMaxDepth,omitempty" yaml:"subagent-max-depth,omitempty"`
+	Harness          harness.Kind                     `json:"harness,omitempty" yaml:"harness,omitempty"`
+	Harnesses        map[harness.Kind]HarnessSettings `json:"harnesses" yaml:"harnesses"`
 }
 
 type ResolvedHarness struct {
@@ -52,17 +53,26 @@ type SettingsResponse struct {
 }
 
 type Session struct {
-	ID               string       `json:"id"`
-	Title            string       `json:"title,omitempty"`
-	Harness          harness.Kind `json:"harness,omitempty"`
-	HarnessSessionID string       `json:"harnessSessionId,omitempty"`
-	LastTurnID       string       `json:"-"`
-	Model            string       `json:"model,omitempty"`
-	CreatedAt        time.Time    `json:"createdAt"`
-	UpdatedAt        time.Time    `json:"updatedAt"`
-	Archived         bool         `json:"archived,omitempty"`
-	ReadOnly         bool         `json:"readOnly"`
-	TurnRunning      bool         `json:"turnRunning"`
+	ParentSessionID   string                 `json:"parentSessionId,omitempty"`
+	RootSessionID     string                 `json:"rootSessionId"`
+	Depth             int                    `json:"depth"`
+	Role              string                 `json:"role"`
+	PermissionMode    harness.PermissionMode `json:"permissionMode"`
+	Task              string                 `json:"task,omitempty"`
+	Subagents         *SubagentCounts        `json:"subagents,omitempty"`
+	permissionCeiling harness.PermissionMode
+	effort            string
+	ID                string       `json:"id"`
+	Title             string       `json:"title,omitempty"`
+	Harness           harness.Kind `json:"harness,omitempty"`
+	HarnessSessionID  string       `json:"harnessSessionId,omitempty"`
+	LastTurnID        string       `json:"-"`
+	Model             string       `json:"model,omitempty"`
+	CreatedAt         time.Time    `json:"createdAt"`
+	UpdatedAt         time.Time    `json:"updatedAt"`
+	Archived          bool         `json:"archived,omitempty"`
+	ReadOnly          bool         `json:"readOnly"`
+	TurnRunning       bool         `json:"turnRunning"`
 }
 
 type Message struct {
@@ -75,23 +85,25 @@ type Message struct {
 }
 
 type EventResult struct {
-	TurnID          string          `json:"turnId,omitempty"`
-	ItemID          string          `json:"itemId,omitempty"`
-	RequestID       string          `json:"requestId,omitempty"`
-	Name            string          `json:"name,omitempty"`
-	Command         string          `json:"command,omitempty"`
-	Cwd             string          `json:"cwd,omitempty"`
-	Paths           []string        `json:"paths,omitempty"`
-	Status          string          `json:"status,omitempty"`
-	Phase           string          `json:"phase,omitempty"`
-	Reason          string          `json:"reason,omitempty"`
-	AllowForSession bool            `json:"allowForSession,omitempty"`
-	Input           json.RawMessage `json:"input,omitempty"`
-	Output          json.RawMessage `json:"output,omitempty"`
-	Truncated       bool            `json:"truncated,omitempty"`
-	ExitCode        *int            `json:"exitCode,omitempty"`
-	Diff            string          `json:"diff,omitempty"`
-	Usage           EventUsage      `json:"usage,omitempty"`
+	ParentItemID    string                      `json:"parentItemId,omitempty"`
+	Questions       []harness.UserInputQuestion `json:"questions,omitempty"`
+	TurnID          string                      `json:"turnId,omitempty"`
+	ItemID          string                      `json:"itemId,omitempty"`
+	RequestID       string                      `json:"requestId,omitempty"`
+	Name            string                      `json:"name,omitempty"`
+	Command         string                      `json:"command,omitempty"`
+	Cwd             string                      `json:"cwd,omitempty"`
+	Paths           []string                    `json:"paths,omitempty"`
+	Status          string                      `json:"status,omitempty"`
+	Phase           string                      `json:"phase,omitempty"`
+	Reason          string                      `json:"reason,omitempty"`
+	AllowForSession bool                        `json:"allowForSession,omitempty"`
+	Input           json.RawMessage             `json:"input,omitempty"`
+	Output          json.RawMessage             `json:"output,omitempty"`
+	Truncated       bool                        `json:"truncated,omitempty"`
+	ExitCode        *int                        `json:"exitCode,omitempty"`
+	Diff            string                      `json:"diff,omitempty"`
+	Usage           EventUsage                  `json:"usage,omitempty"`
 }
 
 type EventUsage struct {
@@ -103,15 +115,17 @@ type EventUsage struct {
 }
 
 type Event struct {
-	ID        int64        `json:"id"`
-	SessionID string       `json:"sessionId"`
-	Type      string       `json:"type"`
-	Role      string       `json:"role,omitempty"`
-	Content   string       `json:"content,omitempty"`
-	ToolName  string       `json:"toolName,omitempty"`
-	Result    *EventResult `json:"result,omitempty"`
-	Error     string       `json:"error,omitempty"`
-	CreatedAt time.Time    `json:"createdAt"`
+	Subagent  *SubagentNode `json:"subagent,omitempty"`
+	Request   *InputRequest `json:"request,omitempty"`
+	ID        int64         `json:"id"`
+	SessionID string        `json:"sessionId"`
+	Type      string        `json:"type"`
+	Role      string        `json:"role,omitempty"`
+	Content   string        `json:"content,omitempty"`
+	ToolName  string        `json:"toolName,omitempty"`
+	Result    *EventResult  `json:"result,omitempty"`
+	Error     string        `json:"error,omitempty"`
+	CreatedAt time.Time     `json:"createdAt"`
 }
 
 type SessionResponse struct {

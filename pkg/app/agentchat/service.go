@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"slices"
 	"strings"
@@ -41,6 +40,9 @@ type statusCacheEntry struct {
 }
 
 type turnState struct {
+	done     chan struct{}
+	sendDone chan struct{}
+	record   turnRecord
 	// The model and effort the turn runs on, from the chat settings at send.
 	model  string
 	effort string
@@ -54,20 +56,25 @@ type turnState struct {
 	// The message item the last delta belonged to; a turn's separate
 	// messages, such as a progress note and its answer, become paragraphs.
 	assistantItem string
+	finalOffset   int
 }
 
 type liveSession struct {
-	session       harness.Session
-	ready         chan struct{}
-	drained       chan struct{}
-	starting      bool
-	startupCancel context.CancelFunc
-	running       bool
-	turn          *turnState
-	pending       map[string]struct{}
-	stopOnce      sync.Once
-	drainOnce     sync.Once
-	page          *pageRelay
+	stopped           bool
+	sendDone          <-chan struct{}
+	session           harness.Session
+	ready             chan struct{}
+	drained           chan struct{}
+	starting          bool
+	startupCancel     context.CancelFunc
+	running           bool
+	turn              *turnState
+	questions         map[string]chan RespondRequest
+	supportsUserInput bool
+	child             bool
+	stopOnce          sync.Once
+	drainOnce         sync.Once
+	page              *pageRelay
 	// The process's permission mode, fixed at launch.
 	permissionMode harness.PermissionMode
 	// generation prefixes the process's turn ids in stored events. A process
@@ -78,15 +85,33 @@ type liveSession struct {
 
 type chatStore interface {
 	Close() error
-	CreateSession(context.Context, string, harness.Kind, string) (Session, error)
+	CreateSession(context.Context, string, harness.Kind, string, ...harness.PermissionMode) (Session, error)
 	GetSession(context.Context, string) (Session, error)
 	UpdateSessionHarness(context.Context, string, harness.Kind, string, string) error
 	ListSessions(context.Context, int) ([]Session, error)
-	ArchiveSession(context.Context, string) error
 	AddMessage(context.Context, string, string, string, ...*ViewContext) (Message, error)
 	Messages(context.Context, string) ([]Message, error)
 	AddEvent(context.Context, Event) (Event, error)
 	EventsAfter(context.Context, string, int64) ([]Event, error)
+	SubagentCounts(context.Context, string) (*SubagentCounts, error)
+	Tree(context.Context, string) (Tree, error)
+	QueueTurn(context.Context, turnRecord, *callerTurn) (turnRecord, []Event, error)
+	TurnQueued(context.Context, string) error
+	ActivateTurn(context.Context, turnRecord, Session) ([]Event, error)
+	MarkDispatched(context.Context, string) error
+	BindProviderTurn(context.Context, turnRecord, string) ([]Event, error)
+	FinishTurn(context.Context, turnRecord, turnOutcome) ([]Event, string, error)
+	ClaimNextTurn(context.Context, string) (turnRecord, []Event, error)
+	PendingDestinations(context.Context) ([]string, error)
+	StopTree(context.Context, string, bool, *callerTurn, map[string]turnOutcome) (stoppedTree, error)
+	CreateDelegation(context.Context, newDelegation) (DelegateResult, turnRecord, []Event, error)
+	FindDelegation(context.Context, string, string, string) (DelegateResult, error)
+	Delegation(context.Context, string, string, bool) (SubagentNode, error)
+	AddRequest(context.Context, callerTurn, Event, string) (requestRecord, []Event, error)
+	ClaimRequest(context.Context, callerTurn, string, RespondRequest, bool) (requestRecord, error)
+	FinishRequest(context.Context, requestRecord, RespondRequest, bool) ([]Event, error)
+	CancelRequests(context.Context, string, string, ...any) ([]Event, error)
+	RecordActivity(context.Context, Event, bool, bool) ([]Event, error)
 }
 
 type Service struct {
@@ -99,6 +124,9 @@ type Service struct {
 	mu               sync.Mutex
 	eventWriteMu     sync.Mutex
 	live             map[string]*liveSession
+	closing          bool
+	workers          sync.WaitGroup
+	stopping         map[string]bool
 	status           map[harness.Kind]statusCacheEntry
 	statusGeneration uint64
 	closeOnce        sync.Once
@@ -115,10 +143,14 @@ func NewService(ctx context.Context, vaultPath string, harnesses map[harness.Kin
 	if err != nil {
 		return nil, err
 	}
+	if err := store.Reconcile(ctx); err != nil {
+		_ = store.Close()
+		return nil, err
+	}
 	serviceCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	return &Service{
 		ctx: serviceCtx, cancel: cancel, store: store, vaultPath: vaultPath,
-		harnesses: harnesses, broker: NewBroker(), live: make(map[string]*liveSession),
+		harnesses: harnesses, broker: NewBroker(), live: make(map[string]*liveSession), stopping: make(map[string]bool),
 		status:         make(map[harness.Kind]statusCacheEntry),
 		startupTimeout: defaultSessionStartupTimeout, pageTimeout: 20 * time.Second,
 	}, nil
@@ -130,6 +162,7 @@ func (s *Service) Close() error {
 	}
 	s.closeOnce.Do(func() {
 		s.mu.Lock()
+		s.closing = true
 		live := make([]*liveSession, 0, len(s.live))
 		for _, item := range s.live {
 			live = append(live, item)
@@ -148,6 +181,7 @@ func (s *Service) Close() error {
 			}
 		}
 		s.cancel()
+		s.workers.Wait()
 		s.broker.Close()
 		if err := s.store.Close(); err != nil {
 			errs = append(errs, err)
@@ -250,7 +284,7 @@ func (s *Service) CreateSession(ctx context.Context, title string) (SessionRespo
 	if kind == "" {
 		return SessionResponse{}, errors.New("no installed and logged-in harness is available")
 	}
-	session, err := s.store.CreateSession(ctx, title, kind, settings.Resolved.Model)
+	session, err := s.store.CreateSession(ctx, title, kind, settings.Resolved.Model, settings.Settings.Harnesses[kind].PermissionMode)
 	return SessionResponse{Session: session}, err
 }
 
@@ -260,6 +294,12 @@ func (s *Service) GetSession(ctx context.Context, id string) (SessionResponse, e
 		return SessionResponse{}, sessionError(err)
 	}
 	session.TurnRunning = s.turnRunning(id)
+	if session.Role == rootRole {
+		session.Subagents, err = s.store.SubagentCounts(ctx, id)
+		if err != nil {
+			return SessionResponse{}, err
+		}
+	}
 	messages, err := s.store.Messages(ctx, id)
 	if err != nil {
 		return SessionResponse{}, err
@@ -275,24 +315,26 @@ func (s *Service) ListSessions(ctx context.Context) ([]Session, error) {
 	}
 	for i := range sessions {
 		sessions[i].TurnRunning = s.turnRunning(sessions[i].ID)
+		sessions[i].Subagents, err = s.store.SubagentCounts(ctx, sessions[i].ID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return sessions, nil
 }
 
 func (s *Service) DeleteSession(ctx context.Context, sessionID string) error {
-	s.mu.Lock()
-	live := s.live[sessionID]
-	delete(s.live, sessionID)
-	s.mu.Unlock()
-	if live != nil {
-		if err := stopLiveSession(live); err != nil {
-			return err
-		}
-	}
-	if err := s.store.ArchiveSession(ctx, sessionID); err != nil {
-		return sessionError(err)
-	}
-	return nil
+	return s.stopTree(ctx, sessionID, true, nil)
+}
+
+func (s *Service) CheckSession(ctx context.Context, id string) error {
+	_, err := s.store.GetSession(ctx, id)
+	return sessionError(err)
+}
+
+func (s *Service) Tree(ctx context.Context, rootID string) (Tree, error) {
+	tree, err := s.store.Tree(ctx, rootID)
+	return tree, sessionError(err)
 }
 
 func (s *Service) EventsAfter(ctx context.Context, sessionID string, afterID int64) ([]Event, error) {
@@ -301,145 +343,6 @@ func (s *Service) EventsAfter(ctx context.Context, sessionID string, afterID int
 
 func (s *Service) Subscribe(sessionID string) (<-chan Event, func()) {
 	return s.broker.Subscribe(sessionID)
-}
-
-func (s *Service) SendMessage(ctx context.Context, sessionID, content string, view ...*ViewContext) (SendMessageResponse, error) {
-	var viewContext *ViewContext
-	if len(view) > 0 {
-		viewContext = view[0]
-	}
-	if err := viewContext.Validate(); err != nil {
-		return SendMessageResponse{}, err
-	}
-	if strings.TrimSpace(content) == "" {
-		return SendMessageResponse{}, fmt.Errorf("content is required")
-	}
-	session, err := s.store.GetSession(ctx, sessionID)
-	if err != nil {
-		return SendMessageResponse{}, sessionError(err)
-	}
-	if session.ReadOnly {
-		return SendMessageResponse{}, fmt.Errorf("%w: pre-harness sessions are read-only", ErrConflict)
-	}
-	settings, err := LoadSettings(vaultconfig.FromContext(s.ctx))
-	if err != nil {
-		return SendMessageResponse{}, err
-	}
-	live, turn, err := s.beginTurn(session, settings)
-	if err != nil {
-		return SendMessageResponse{}, err
-	}
-	if _, err := s.store.AddMessage(s.ctx, sessionID, "user", content, viewContext); err != nil {
-		turn.cancel()
-		s.finishTurn(sessionID, live, turn)
-		return SendMessageResponse{}, err
-	}
-	go s.sendTurn(session, live, turn, turnText(content, viewContext, s.currentProblems()))
-	updated, err := s.store.GetSession(s.ctx, sessionID)
-	if err != nil {
-		return SendMessageResponse{}, err
-	}
-	// The turn may already have completed or failed; report the live state so a
-	// client cannot overwrite a terminal SSE event with a stale "running".
-	updated.TurnRunning = s.turnRunning(sessionID)
-	return SendMessageResponse{Session: updated}, nil
-}
-
-func (s *Service) beginTurn(session Session, settings Settings) (*liveSession, *turnState, error) {
-	driver := s.harnesses[session.Harness]
-	if driver == nil {
-		return nil, nil, fmt.Errorf("harness %q is unavailable", session.Harness)
-	}
-	configured := settings.Harnesses[session.Harness]
-	if configured.Disabled {
-		return nil, nil, turnedOff(session.Harness)
-	}
-	s.mu.Lock()
-	live := s.live[session.ID]
-	// A permission mode is a launch option (Claude Code cannot switch to full
-	// access mid-session), so a changed one resumes in a new process. Another
-	// window may start its own replacement while this one stops, so the
-	// process found afterwards is checked again before it is reused.
-	for live != nil && !live.starting && !live.running && live.permissionMode != configured.PermissionMode {
-		delete(s.live, session.ID)
-		s.mu.Unlock()
-		if err := stopLiveSession(live); err != nil {
-			return nil, nil, err
-		}
-		s.mu.Lock()
-		live = s.live[session.ID]
-	}
-	if live != nil && (live.starting || live.running) {
-		s.mu.Unlock()
-		return nil, nil, fmt.Errorf("%w: a turn is already running", ErrConflict)
-	}
-	// A running process reuses the cached probe, even an expired one, so a
-	// turn never waits on a fresh one; starting a process probes as before.
-	model, effort := turnModel(configured, s.status[session.Harness].status)
-	if live == nil {
-		page, err := newPageRelay(s.ctx)
-		if err != nil {
-			s.mu.Unlock()
-			return nil, nil, err
-		}
-		startupCtx, cancelStartup := context.WithTimeout(s.ctx, s.startupTimeout)
-		live = &liveSession{
-			page: page, ready: make(chan struct{}), drained: make(chan struct{}), starting: true,
-			startupCancel: cancelStartup, pending: make(map[string]struct{}),
-			permissionMode: configured.PermissionMode, generation: newID(""),
-		}
-		s.live[session.ID] = live
-		origin := s.pageRelayOrigin
-		s.mu.Unlock()
-
-		model, effort = turnModel(configured, s.harnessStatus(s.ctx, session.Harness, driver))
-		options := harness.SessionOptions{
-			Cwd: s.vaultPath, Model: model, Effort: effort,
-			PermissionMode: configured.PermissionMode, Resume: session.HarnessSessionID,
-			Instructions: chatInstructions,
-		}
-		if origin != "" {
-			server, pageErr := page.server(origin, session.ID)
-			if pageErr != nil {
-				cancelStartup()
-				s.failStartup(session.ID, live)
-				return nil, nil, pageErr
-			}
-			options.MCPServers = []harness.MCPServer{server}
-		}
-		harnessSession, err := driver.StartSession(startupCtx, options)
-		cancelStartup()
-		if err != nil {
-			s.failStartup(session.ID, live)
-			if s.ctx.Err() == nil {
-				s.persistHarnessError(session.ID, session.Harness, err)
-			}
-			return nil, nil, err
-		}
-		live.session = harnessSession
-		if harnessSession.ID() != "" {
-			if err := s.store.UpdateSessionHarness(s.ctx, session.ID, session.Harness, harnessSession.ID(), ""); err != nil {
-				s.failStartedSession(session.ID, live)
-				return nil, nil, err
-			}
-		}
-
-		s.mu.Lock()
-		if s.live[session.ID] != live || s.ctx.Err() != nil {
-			s.mu.Unlock()
-			s.failStartedSession(session.ID, live)
-			return nil, nil, context.Canceled
-		}
-		live.starting = false
-		close(live.ready)
-		go s.drainEvents(session.ID, session.Harness, live)
-	}
-	turnCtx, cancelTurn := context.WithCancel(s.ctx)
-	turn := &turnState{model: model, effort: effort, ctx: turnCtx, cancel: cancelTurn}
-	live.running = true
-	live.turn = turn
-	s.mu.Unlock()
-	return live, turn, nil
 }
 
 func (s *Service) turnRunning(sessionID string) bool {

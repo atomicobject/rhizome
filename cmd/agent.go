@@ -39,7 +39,7 @@ func (commandOptions *vaultCommandOptions) registerAgentCommands(agentCmd, rootC
 	rootCmd.AddCommand(agentCmd)
 
 	children := []*cobra.Command{
-		newAgentPageMCPCmd(),
+		newAgentSessionMCPCmd(),
 		commandOptions.newAgentSurfaceCmd(),
 		commandOptions.newAgentCodeCmd(),
 		commandOptions.newAgentStartCmd(),

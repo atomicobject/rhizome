@@ -68,7 +68,7 @@ func TestAgentContextBoundaryAndPersistence(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "  explain this  ", session.Messages[0].Content)
 	require.Equal(t, &view, session.Messages[0].Context)
-	token := strings.TrimPrefix(fake.StartedWith[0].MCPServers[0].Env[1], "RHIZOME_PAGE_RELAY_TOKEN=")
+	token := strings.TrimPrefix(fake.StartedWith[0].MCPServers[0].Env[1], "RHIZOME_SESSION_BRIDGE_TOKEN=")
 	relayPath := "/api/agent/sessions/" + created.Session.ID + "/page-relay"
 	relayRequest := func() *http.Request {
 		req := httptest.NewRequest(http.MethodPost, relayPath, strings.NewReader("{}"))

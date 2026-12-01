@@ -1,0 +1,94 @@
+package agentchat
+
+import (
+	"context"
+	"database/sql"
+	"time"
+)
+
+func (s *Store) RecordActivity(ctx context.Context, event Event, child, native bool) ([]Event, error) {
+	var events []Event
+	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		events = nil
+		if err := appendChatEvent(ctx, tx, event, &events); err != nil {
+			return err
+		}
+		if native {
+			return recordNativeUpdate(ctx, tx, events[0], &events)
+		}
+		if !child {
+			return nil
+		}
+		return recordDelegatedActivity(ctx, tx, events[0], &events)
+	})
+	return events, err
+}
+
+func recordDelegatedActivity(ctx context.Context, tx *sql.Tx, event Event, events *[]Event) error {
+	var seen bool
+	if event.Result.ItemID != "" {
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_events WHERE session_id = ? AND type = ? AND id < ?
+			AND json_extract(NULLIF(result_json, ''), '$.turnId') IS ?
+			AND json_extract(NULLIF(result_json, ''), '$.itemId') = ?)`,
+			event.SessionID, event.Type, event.ID, optionalString(event.Result.TurnID), event.Result.ItemID).Scan(&seen)
+		if err != nil {
+			return err
+		}
+	}
+	var lastPublished int64
+	err := tx.QueryRowContext(ctx, `UPDATE agent_delegations SET activity = ?, updated_at = ?, tool_count = tool_count + ?
+		WHERE child_session_id = ? RETURNING activity_published_at`, activityLine(event), formatTime(event.CreatedAt), !seen,
+		event.SessionID).Scan(&lastPublished)
+	if err != nil || event.CreatedAt.UnixNano()-lastPublished < int64(time.Second) {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE agent_delegations SET activity_published_at = ? WHERE child_session_id = ?`, event.CreatedAt.UnixNano(), event.SessionID); err != nil {
+		return err
+	}
+	return appendDelegationUpdates(ctx, tx, event.SessionID, events)
+}
+
+func optionalString(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+
+func recordNativeUpdate(ctx context.Context, tx *sql.Tx, event Event, events *[]Event) error {
+	item := event.Result.ParentItemID
+	if event.Type == "subagent" {
+		item = event.Result.ItemID
+	}
+	if item == "" {
+		return nil
+	}
+	id := nativeNodeID(event.SessionID, item)
+	if event.Type != "subagent" {
+		var recent bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM agent_events WHERE session_id = ? AND type = 'subagent-updated' AND created_at >= ?
+			AND json_extract(NULLIF(subagent_json,''), '$.id') = ?)`, event.SessionID, formatTime(event.CreatedAt.Add(-time.Second)), id).Scan(&recent)
+		if err != nil || recent {
+			return err
+		}
+	}
+	root, err := readSession(ctx, tx, event.SessionID)
+	if err != nil {
+		return err
+	}
+	nodes, err := readNativeNodes(ctx, tx, root.RootSessionID)
+	if err != nil {
+		return err
+	}
+	for _, node := range nodes {
+		if node.ID != id {
+			continue
+		}
+		update := Event{SessionID: event.SessionID, Type: "subagent-updated", Subagent: &node}
+		if err := appendChatEvent(ctx, tx, update, events); err != nil {
+			return err
+		}
+		return appendAncestorEvent(ctx, tx, event.SessionID, update, events)
+	}
+	return nil
+}

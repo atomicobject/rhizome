@@ -1,0 +1,171 @@
+package agentchat
+
+import (
+	"context"
+	"database/sql"
+	"time"
+
+	"github.com/atomicobject/rhizome/pkg/harness"
+)
+
+type stoppedTree struct {
+	turns    []turnRecord
+	sessions []string
+	events   []Event
+	wakes    []string
+}
+
+const subtreeCTE = `WITH RECURSIVE subtree(id) AS (
+	SELECT id FROM agent_sessions WHERE id = ?
+	UNION ALL SELECT s.id FROM agent_sessions s JOIN subtree p ON p.id = s.parent_session_id
+) `
+
+func (s *Store) StopTree(ctx context.Context, sessionID string, archive bool, caller *callerTurn, snapshot map[string]turnOutcome) (stoppedTree, error) {
+	var stopped stoppedTree
+	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		stopped = stoppedTree{}
+		if caller != nil {
+			if _, err := activeCaller(ctx, tx, *caller); err != nil {
+				return err
+			}
+		}
+		if _, err := readSession(ctx, tx, sessionID); err != nil {
+			return err
+		}
+		turns, err := readUnfinishedTurns(ctx, tx, subtreeCTE, "AND session_id IN (SELECT id FROM subtree)", sessionID)
+		if err != nil {
+			return err
+		}
+		stopped.turns = turns
+		now := formatTime(time.Now().UTC())
+		if archive {
+			rows, err := tx.QueryContext(ctx, subtreeCTE+`UPDATE agent_sessions SET archived = 1, updated_at = ?
+				WHERE id IN (SELECT id FROM subtree) RETURNING id`, sessionID, now)
+			if err != nil {
+				return err
+			}
+			stopped.sessions, err = scanChatRows(rows, func(row scanner) (string, error) {
+				var id string
+				err := row.Scan(&id)
+				return id, err
+			})
+			if err != nil {
+				return err
+			}
+		}
+		_, err = tx.ExecContext(ctx, subtreeCTE+`UPDATE agent_turns SET status = 'cancelled', completed_at = ?
+			WHERE session_id IN (SELECT id FROM subtree) AND status = 'waiting'`, sessionID, now)
+		if err != nil {
+			return err
+		}
+		for _, turn := range turns {
+			outcome := snapshot[turn.id]
+			outcome.status, outcome.requestStatus = statusCancelled, statusCancelled
+			parent, err := finishStoredTurn(ctx, tx, turn, outcome, &stopped.events)
+			if err != nil {
+				return err
+			}
+			if parent != "" {
+				stopped.wakes = append(stopped.wakes, parent)
+			}
+			if err := appendStoppedTurn(ctx, tx, turn, "interrupted", "", &stopped.events); err != nil {
+				return err
+			}
+		}
+		if err := resolveRequests(ctx, tx, "r.session_id IN ("+subtreeCTE+"SELECT id FROM subtree) AND r.status = 'answering'",
+			statusCancelled, &stopped.events, sessionID); err != nil {
+			return err
+		}
+		if archive {
+			_, err = tx.ExecContext(ctx, subtreeCTE+`DELETE FROM agent_deliveries WHERE destination_session_id IN (SELECT id FROM subtree)
+				AND state IN ('pending', 'attached', 'needs_review')`, sessionID)
+		}
+		return err
+	})
+	return stopped, err
+}
+
+func readUnfinishedTurns(ctx context.Context, tx *sql.Tx, prefix, filter string, args ...any) ([]turnRecord, error) {
+	rows, err := tx.QueryContext(ctx, prefix+`SELECT id, session_id, trigger, status, process_generation, provider_turn_id
+		FROM agent_turns WHERE status IN ('queued', 'running') `+filter, args...)
+	if err != nil {
+		return nil, err
+	}
+	return scanChatRows(rows, func(row scanner) (turnRecord, error) {
+		var turn turnRecord
+		err := row.Scan(&turn.id, &turn.sessionID, &turn.trigger, &turn.status, &turn.generation, &turn.providerID)
+		return turn, err
+	})
+}
+
+func appendStoppedTurn(ctx context.Context, tx *sql.Tx, turn turnRecord, status, reason string, events *[]Event) error {
+	turnID := turn.providerID
+	if turnID == "" {
+		turnID = turn.id
+	}
+	return appendChatEvent(ctx, tx, Event{SessionID: turn.sessionID, Type: string(harness.EventTurnCompleted),
+		Content: reason, Result: &EventResult{TurnID: turnID, Status: status, Reason: reason}}, events)
+}
+
+func (s *Store) Reconcile(ctx context.Context) error {
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		var events []Event
+		turns, err := readUnfinishedTurns(ctx, tx, "", "")
+		if err != nil {
+			return err
+		}
+		for _, turn := range turns {
+			outcome := turnOutcome{status: statusFailed, failure: runtimeRestarted, requestStatus: requestExpired}
+			if _, err := finishStoredTurn(ctx, tx, turn, outcome, &events); err != nil {
+				return err
+			}
+			if err := appendStoppedTurn(ctx, tx, turn, statusFailed, "Rhizome restarted", &events); err != nil {
+				return err
+			}
+		}
+		now := formatTime(time.Now().UTC())
+		if _, err := tx.ExecContext(ctx, `UPDATE agent_turns SET status = 'failed', failure = ?, completed_at = ? WHERE status = 'waiting'`, runtimeRestarted, now); err != nil {
+			return err
+		}
+		if err := resolveRequests(ctx, tx, "r.status IN ('pending','answering')", requestExpired, &events); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO agent_deliveries
+			(destination_session_id, delegation_id, child_turn_id, state, status, summary, failure, created_at)
+			SELECT parent.id, d.id, t.id, 'pending', d.status, d.summary, d.failure, ?
+			FROM agent_delegations d JOIN agent_sessions parent ON parent.id = d.parent_session_id
+			JOIN agent_turns t ON t.id = (
+				SELECT id FROM agent_turns WHERE session_id = d.child_session_id AND trigger != 'human'
+					AND completed_at = d.completed_at ORDER BY message_id DESC LIMIT 1
+			)
+			WHERE parent.archived = 0 AND d.status IN ('completed','failed','cancelled')
+			ON CONFLICT(child_turn_id) DO NOTHING`, now)
+		return err
+	})
+}
+
+func (s *Store) BindProviderTurn(ctx context.Context, turn turnRecord, providerID string) ([]Event, error) {
+	var events []Event
+	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		events = nil
+		res, err := tx.ExecContext(ctx, `UPDATE agent_turns SET provider_turn_id = ?
+			WHERE id = ? AND status = 'running' AND provider_turn_id = ''`, providerID, turn.id)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return err
+		}
+		nodes, err := readDelegatedNodes(ctx, tx, "d.parent_turn_id = ?", turn.id)
+		if err != nil {
+			return err
+		}
+		for _, node := range nodes {
+			if err := appendAncestorEvent(ctx, tx, node.SessionID, Event{Type: "subagent-updated", Subagent: &node}, &events); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return events, err
+}

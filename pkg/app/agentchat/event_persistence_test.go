@@ -32,6 +32,13 @@ func (s *failingEventStore) AddEvent(ctx context.Context, event Event) (Event, e
 	return s.chatStore.AddEvent(ctx, event)
 }
 
+func (s *failingEventStore) AddRequest(ctx context.Context, caller callerTurn, event Event, source string) (requestRecord, []Event, error) {
+	if s.failures < 0 {
+		return requestRecord{}, nil, sqlite3.Error{Code: sqlite3.ErrBusy}
+	}
+	return s.chatStore.AddRequest(ctx, caller, event, source)
+}
+
 func (s *failingEventStore) attemptCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()

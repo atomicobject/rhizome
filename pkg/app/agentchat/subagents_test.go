@@ -1,0 +1,375 @@
+package agentchat
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/atomicobject/rhizome/pkg/app/agentchat/sessionmcp"
+	"github.com/atomicobject/rhizome/pkg/harness"
+	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
+	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
+	"github.com/stretchr/testify/require"
+)
+
+type childTestSession struct {
+	*fakeSession
+	respondQuestions func(string, []harness.UserInputAnswer) error
+}
+
+func (s *childTestSession) RespondUserInput(id string, answers []harness.UserInputAnswer) error {
+	return s.respondQuestions(id, answers)
+}
+
+type childTestStart struct {
+	*childTestSession
+	options harness.SessionOptions
+}
+
+func (s childTestStart) token() string {
+	for _, option := range s.options.MCPServers[0].Env {
+		if token, ok := strings.CutPrefix(option, sessionmcp.TokenEnv+"="); ok {
+			return token
+		}
+	}
+	return ""
+}
+
+type childTestHarness struct {
+	starts    chan childTestStart
+	questions bool
+}
+
+func (h *childTestHarness) Status(context.Context) (harness.Status, error) {
+	return harness.Status{Installed: true, LoggedIn: true, Capabilities: harness.Capabilities{SupportsUserInput: h.questions},
+		Models: []harness.ModelOption{{ID: "default", Default: true, Efforts: []string{"medium", "high"}},
+			{ID: "fast", Efforts: []string{"low"}}}}, nil
+}
+
+func (h *childTestHarness) StartSession(_ context.Context, options harness.SessionOptions) (harness.Session, error) {
+	session := &childTestSession{fakeSession: newFakeSession(), respondQuestions: func(string, []harness.UserInputAnswer) error { return nil }}
+	h.starts <- childTestStart{childTestSession: session, options: options}
+	return session, nil
+}
+
+func (*childTestHarness) Generate(context.Context, harness.GenerateRequest) (harness.GenerateResult, error) {
+	return harness.GenerateResult{}, nil
+}
+
+func newSubagentTest(t *testing.T, depth int, nativeQuestions bool) (*Service, Session, childTestStart, *childTestHarness, *childTestHarness) {
+	t.Helper()
+	env := setTestSettings(t, Settings{Harness: harness.KindCodex, Harnesses: map[harness.Kind]HarnessSettings{
+		harness.KindCodex: {PermissionMode: harness.PermissionApprovalRequired},
+	}})
+	require.NoError(t, repoconfig.UpdateCliConfig(env, func(cfg *repoconfig.CliConfig) error {
+		cfg.Agent.SubagentMaxDepth = depth
+		cfg.Agent.Harnesses[string(harness.KindClaude)] = repoconfig.AgentHarnessConfig{PermissionMode: string(harness.PermissionFullAccess)}
+		return nil
+	}))
+	parentDriver := &childTestHarness{starts: make(chan childTestStart, 8), questions: nativeQuestions}
+	childDriver := &childTestHarness{starts: make(chan childTestStart, 8), questions: nativeQuestions}
+	service, err := NewService(vaultconfig.WithEnv(t.Context(), env), t.TempDir(), map[harness.Kind]harness.Harness{
+		harness.KindCodex: parentDriver, harness.KindClaude: childDriver,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, service.Close()) })
+	require.NoError(t, service.SetPageRelayOrigin("http://127.0.0.1:12345"))
+	created, err := service.CreateSession(t.Context(), "Root")
+	require.NoError(t, err)
+	_, err = service.SendMessage(t.Context(), created.Session.ID, "root prompt")
+	require.NoError(t, err)
+	parent := receive(t, parentDriver.starts)
+	require.Equal(t, "root prompt", receive(t, parent.turns))
+	parent.events <- harness.Event{Kind: harness.EventTurnStarted, TurnID: "parent-turn"}
+	return service, created.Session, parent, parentDriver, childDriver
+}
+
+func receive[T any](t *testing.T, ch <-chan T) T {
+	t.Helper()
+	select {
+	case value := <-ch:
+		return value
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the harness")
+		var zero T
+		return zero
+	}
+}
+
+func bridgeCall(t *testing.T, service *Service, id, token, tool string, arguments any) (string, error) {
+	t.Helper()
+	payload, err := json.Marshal(arguments)
+	require.NoError(t, err)
+	return service.Bridge(t.Context(), id, token, sessionmcp.Request{Tool: tool, Arguments: payload})
+}
+
+func testDelegate(t *testing.T, service *Service, id, token string, request DelegateRequest) DelegateResult {
+	t.Helper()
+	text, err := bridgeCall(t, service, id, token, "delegate_task", request)
+	require.NoError(t, err)
+	var result DelegateResult
+	require.NoError(t, json.Unmarshal([]byte(text), &result))
+	require.NotEmpty(t, result.TaskID)
+	require.NotEmpty(t, result.ChildSessionID)
+	return result
+}
+
+func finishTestTurn(session childTestStart, turnID, result string) {
+	if result != "" {
+		session.events <- harness.Event{Kind: harness.EventAssistantTextDelta, ItemID: "reply", TurnID: turnID, Text: result}
+	}
+	session.events <- harness.Event{Kind: harness.EventTurnCompleted, TurnID: turnID}
+	session.turnResults <- nil
+}
+
+func TestDelegationEnforcesLimitsCeilingAndIdempotency(t *testing.T) {
+	service, root, parent, _, childDriver := newSubagentTest(t, 0, true)
+	require.NotContains(t, parent.options.MCPServers[0].AutoApproveTools, "ask_user")
+	text, err := bridgeCall(t, service, root.ID, parent.token(), "orchestrator_capabilities", nil)
+	require.NoError(t, err)
+	require.Contains(t, text, `"remainingDepth":1`)
+	require.Contains(t, text, `"maxConcurrent":4`)
+
+	_, err = bridgeCall(t, service, root.ID, parent.token(), "delegate_task", DelegateRequest{Task: "work", Agent: harness.KindClaude, Model: "not-offered"})
+	require.ErrorContains(t, err, "not offered")
+	request := DelegateRequest{Task: "inspect the notes", Title: "Research", Agent: harness.KindClaude, Model: "fast", Effort: "low", ClientRequestID: "stable"}
+	first := testDelegate(t, service, root.ID, parent.token(), request)
+	child := receive(t, childDriver.starts)
+	require.Equal(t, request.Task, receive(t, child.turns))
+	require.Equal(t, harness.PermissionApprovalRequired, child.options.PermissionMode)
+	require.Equal(t, "fast", child.options.Model)
+	require.Equal(t, "low", child.options.Effort)
+	require.Contains(t, child.options.Instructions, "You are a subagent")
+	require.NotEqual(t, parent.token(), child.token())
+
+	repeated := testDelegate(t, service, root.ID, parent.token(), request)
+	require.Equal(t, first.TaskID, repeated.TaskID)
+	require.Equal(t, first.ChildSessionID, repeated.ChildSessionID)
+	request.Task = "a different task"
+	_, err = bridgeCall(t, service, root.ID, parent.token(), "delegate_task", request)
+	require.ErrorIs(t, err, ErrConflict)
+
+	_, err = bridgeCall(t, service, first.ChildSessionID, parent.token(), "orchestrator_capabilities", nil)
+	require.ErrorIs(t, err, ErrPageUnauthorized)
+	_, err = bridgeCall(t, service, first.ChildSessionID, child.token(), "delegate_task", DelegateRequest{Task: "nested"})
+	require.ErrorContains(t, err, "maximum delegation depth")
+
+	for range 3 {
+		testDelegate(t, service, root.ID, parent.token(), DelegateRequest{Task: "work", Agent: harness.KindClaude})
+	}
+	_, err = bridgeCall(t, service, root.ID, parent.token(), "delegate_task", DelegateRequest{Task: "fifth", Agent: harness.KindClaude})
+	require.ErrorContains(t, err, "maximum of 4")
+	sessions, err := service.ListSessions(t.Context())
+	require.NoError(t, err)
+	require.Len(t, sessions, 1)
+	require.Equal(t, &SubagentCounts{Total: 4, Active: 4}, sessions[0].Subagents)
+}
+
+func TestDelegatedResultsCoalesceAtIdleAndExcludeChildTimeline(t *testing.T) {
+	service, root, parent, _, childDriver := newSubagentTest(t, 0, true)
+	nodes := []DelegateResult{}
+	for _, task := range []string{"Research notes", "Check links"} {
+		node := testDelegate(t, service, root.ID, parent.token(), DelegateRequest{Task: task, Agent: harness.KindClaude})
+		nodes = append(nodes, node)
+		child := receive(t, childDriver.starts)
+		require.Equal(t, task, receive(t, child.turns))
+		child.events <- harness.Event{Kind: harness.EventAssistantTextDelta, ItemID: "progress", Text: "child-only progress"}
+		child.events <- harness.Event{Kind: harness.EventToolCall, ItemID: "tool", Name: "Read", Output: json.RawMessage(`"child-only tool output"`)}
+		child.events <- harness.Event{Kind: harness.EventToolCall, ItemID: "tool", Name: "Read", Phase: harness.PhaseCompleted}
+		finishTestTurn(child, "", "result for "+task)
+	}
+	var tree Tree
+	require.Eventually(t, func() bool {
+		var err error
+		tree, err = service.Tree(t.Context(), root.ID)
+		return err == nil && len(tree.Nodes) == 2 && tree.Nodes[0].Status == statusCompleted && tree.Nodes[1].Status == statusCompleted
+	}, 5*time.Second, 5*time.Millisecond)
+	require.Empty(t, parent.turns, "a running parent has not received a new turn")
+	for _, node := range tree.Nodes {
+		require.Equal(t, "result for "+node.Title, node.Summary)
+		require.Equal(t, "Tool: Read", node.Activity)
+		require.Equal(t, 1, node.ToolCount)
+		require.True(t, strings.HasSuffix(node.ParentTurnID, ":parent-turn"))
+	}
+	events, err := service.EventsAfter(t.Context(), root.ID, 0)
+	require.NoError(t, err)
+	require.Equal(t, events[len(events)-1].ID, tree.Cursor)
+	serialized, err := json.Marshal(events)
+	require.NoError(t, err)
+	require.NotContains(t, string(serialized), "child-only")
+	require.Contains(t, string(serialized), "result for Research notes")
+	require.Contains(t, string(serialized), "result for Check links")
+
+	finishTestTurn(parent, "parent-turn", "parent reply")
+	prompt := receive(t, parent.turns)
+	require.Contains(t, prompt, nodes[0].TaskID+" (Research notes) [completed]")
+	require.Contains(t, prompt, nodes[1].TaskID+" (Check links) [completed]")
+	require.Contains(t, prompt, "result for Research notes")
+	require.Contains(t, prompt, "result for Check links")
+	transcript, err := service.GetSession(t.Context(), root.ID)
+	require.NoError(t, err)
+	require.Len(t, transcript.Messages, 3)
+	require.Equal(t, "delivery", transcript.Messages[2].Role)
+	require.Equal(t, prompt, transcript.Messages[2].Content)
+	finishTestTurn(parent, "delivery-turn", "results received")
+}
+
+func TestNestedRequestsReachEveryAncestorAndFirstAnswerWins(t *testing.T) {
+	service, root, parent, _, driver := newSubagentTest(t, 2, true)
+	child := testDelegate(t, service, root.ID, parent.token(), DelegateRequest{Task: "child", Agent: harness.KindClaude})
+	childHarness := receive(t, driver.starts)
+	receive(t, childHarness.turns)
+	grandchild := testDelegate(t, service, child.ChildSessionID, childHarness.token(), DelegateRequest{Task: "grandchild"})
+	grandHarness := receive(t, driver.starts)
+	receive(t, grandHarness.turns)
+	_, err := bridgeCall(t, service, grandchild.ChildSessionID, grandHarness.token(), "delegate_task", DelegateRequest{Task: "too deep"})
+	require.ErrorContains(t, err, "maximum delegation depth (2)")
+
+	accepted, release := make(chan []harness.UserInputAnswer, 1), make(chan struct{})
+	grandHarness.respondQuestions = func(id string, answers []harness.UserInputAnswer) error {
+		if id != "question-1" {
+			return ErrNotFound
+		}
+		accepted <- answers
+		<-release
+		return nil
+	}
+	grandHarness.events <- harness.Event{Kind: harness.EventUserInputRequested, RequestID: "question-1",
+		Questions: []harness.UserInputQuestion{{ID: "value", Question: "What value?", Secret: true}}}
+	var pending InputRequest
+	require.Eventually(t, func() bool {
+		tree, err := service.Tree(t.Context(), root.ID)
+		if err == nil && len(tree.Pending) == 1 {
+			pending = tree.Pending[0]
+			return true
+		}
+		return false
+	}, 5*time.Second, 5*time.Millisecond)
+	require.Equal(t, grandchild.ChildSessionID, pending.SessionID)
+	require.Equal(t, "grandchild", pending.Title)
+	for _, session := range []string{root.ID, child.ChildSessionID} {
+		events, err := service.EventsAfter(t.Context(), session, 0)
+		require.NoError(t, err)
+		require.Contains(t, eventTypes(events), "descendant-request")
+	}
+	secret := "synthetic-secret-answer"
+	answers := []harness.UserInputAnswer{{QuestionID: "value", Answers: []string{secret}}}
+	done := make(chan error, 1)
+	go func() {
+		done <- service.RespondToRequest(grandchild.ChildSessionID, pending.ID, RespondRequest{Answers: answers})
+	}()
+	require.Equal(t, answers, receive(t, accepted))
+	require.ErrorIs(t, service.RespondToRequest(grandchild.ChildSessionID, pending.ID, RespondRequest{Decision: harness.DecisionDeny}), ErrConflict)
+	close(release)
+	require.NoError(t, receive(t, done))
+	for _, session := range []string{root.ID, child.ChildSessionID, grandchild.ChildSessionID} {
+		events, err := service.EventsAfter(t.Context(), session, 0)
+		require.NoError(t, err)
+		encoded, err := json.Marshal(events)
+		require.NoError(t, err)
+		require.NotContains(t, string(encoded), secret)
+	}
+	var response string
+	err = service.store.(*Store).db.QueryRow(`SELECT response_json FROM agent_input_requests WHERE session_id = ? AND id = ?`,
+		grandchild.ChildSessionID, pending.ID).Scan(&response)
+	require.NoError(t, err)
+	require.NotContains(t, response, secret)
+}
+
+func TestQuestionCancellationAndArchiveCascade(t *testing.T) {
+	service, root, parent, _, driver := newSubagentTest(t, 0, true)
+	result := testDelegate(t, service, root.ID, parent.token(), DelegateRequest{Task: "research", Agent: harness.KindClaude})
+	child := receive(t, driver.starts)
+	receive(t, child.turns)
+	child.events <- harness.Event{Kind: harness.EventUserInputRequested, RequestID: "abandoned",
+		Questions: []harness.UserInputQuestion{{ID: "scope", Question: "Which notes?"}}}
+	require.Eventually(t, func() bool {
+		tree, err := service.Tree(t.Context(), root.ID)
+		return err == nil && len(tree.Pending) == 1 && tree.Nodes[0].Status == statusWaiting
+	}, 5*time.Second, 5*time.Millisecond)
+	require.NoError(t, service.DeleteSession(t.Context(), root.ID))
+	for _, id := range []string{root.ID, result.ChildSessionID} {
+		response, err := service.GetSession(t.Context(), id)
+		require.NoError(t, err)
+		require.True(t, response.Session.Archived)
+		_, err = service.SendMessage(t.Context(), id, "new turn")
+		require.ErrorIs(t, err, ErrConflict)
+	}
+	tree, err := service.Tree(t.Context(), root.ID)
+	require.NoError(t, err)
+	require.Empty(t, tree.Pending)
+	require.Equal(t, statusCancelled, tree.Nodes[0].Status)
+	require.ErrorIs(t, service.RespondToRequest(result.ChildSessionID, "abandoned", RespondRequest{Decision: harness.DecisionDeny}), ErrConflict)
+	rootEvents, err := service.EventsAfter(t.Context(), root.ID, 0)
+	require.NoError(t, err)
+	require.Contains(t, eventTypes(rootEvents), "descendant-request-resolved")
+	childEvents, err := service.EventsAfter(t.Context(), result.ChildSessionID, 0)
+	require.NoError(t, err)
+	require.Condition(t, func() bool {
+		for _, event := range childEvents {
+			if event.Type == "user-input-requested" && event.Result.RequestID == "abandoned" && event.Result.Phase == harness.PhaseCancelled {
+				return true
+			}
+		}
+		return false
+	})
+	receive(t, parent.stopped)
+	receive(t, child.stopped)
+}
+
+func TestNativeSubagentDeltasStayOutOfAssistantReply(t *testing.T) {
+	service, root, parent, _, _ := newSubagentTest(t, 0, true)
+	parent.events <- harness.Event{Kind: harness.EventSubagent, ItemID: "native-1", Phase: harness.PhaseStarted, Name: "Explorer", Text: "inspect"}
+	parent.events <- harness.Event{Kind: harness.EventAssistantTextDelta, ParentItemID: "native-1", ItemID: "child-item", Text: "private native text"}
+	parent.events <- harness.Event{Kind: harness.EventToolCall, ParentItemID: "native-1", ItemID: "native-tool", Name: "Read"}
+	parent.events <- harness.Event{Kind: harness.EventSubagent, ItemID: "native-1", Phase: harness.PhaseCompleted, Text: "Native done"}
+	finishTestTurn(parent, "parent-turn", "parent reply")
+	require.Eventually(t, func() bool {
+		response, err := service.GetSession(t.Context(), root.ID)
+		return err == nil && len(response.Messages) == 2 && response.Messages[1].Content == "parent reply"
+	}, 5*time.Second, 5*time.Millisecond)
+	tree, err := service.Tree(t.Context(), root.ID)
+	require.NoError(t, err)
+	require.Len(t, tree.Nodes, 1)
+	node := tree.Nodes[0]
+	require.Equal(t, "native:"+root.ID+":native-1", node.ID)
+	require.True(t, node.ReadOnly)
+	require.Equal(t, "Native done", node.Summary)
+	require.Equal(t, statusCompleted, node.Status)
+	require.Equal(t, "Tool: Read", node.Activity)
+}
+
+func TestNestedDeliveryReturnsFollowupResultToRoot(t *testing.T) {
+	service, root, parent, _, driver := newSubagentTest(t, 2, true)
+	child := testDelegate(t, service, root.ID, parent.token(), DelegateRequest{Task: "child", Agent: harness.KindClaude})
+	childHarness := receive(t, driver.starts)
+	receive(t, childHarness.turns)
+	grandchild := testDelegate(t, service, child.ChildSessionID, childHarness.token(), DelegateRequest{Task: "grandchild"})
+	grandHarness := receive(t, driver.starts)
+	receive(t, grandHarness.turns)
+	finishTestTurn(grandHarness, "grandchild-turn", "grandchild result")
+	finishTestTurn(childHarness, "child-turn", "child initial reply")
+	childWake := receive(t, childHarness.turns)
+	require.Contains(t, childWake, grandchild.TaskID)
+	require.Contains(t, childWake, "grandchild result")
+	finishTestTurn(childHarness, "child-delivery", "child final result")
+	require.Eventually(t, func() bool {
+		tree, err := service.Tree(t.Context(), root.ID)
+		if err != nil {
+			return false
+		}
+		for _, node := range tree.Nodes {
+			if node.ID == child.TaskID {
+				return node.Summary == "child final result"
+			}
+		}
+		return false
+	}, 5*time.Second, 5*time.Millisecond)
+	require.Empty(t, parent.turns, "the root has not gone idle yet")
+	finishTestTurn(parent, "parent-turn", "root reply")
+	rootWake := receive(t, parent.turns)
+	require.Contains(t, rootWake, "child final result")
+	finishTestTurn(parent, "root-delivery", "")
+}

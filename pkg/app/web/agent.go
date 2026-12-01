@@ -102,6 +102,30 @@ func (s *Server) handleAgentSessionByID(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		writeJSON(w, http.StatusOK, resp)
+	case r.Method == http.MethodGet && action == "tree":
+		tree, err := s.agentService.Tree(r.Context(), sessionID)
+		if err != nil {
+			writeAgentError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, tree)
+	case r.Method == http.MethodPost && action == "bridge":
+		s.handleAgentBridge(w, r, sessionID)
+	case r.Method == http.MethodPost && strings.HasPrefix(action, "requests/"):
+		s.handleAgentInputResponse(w, r, sessionID, strings.TrimPrefix(action, "requests/"))
+	case r.Method == http.MethodPost && strings.HasPrefix(action, "subagents/") && strings.HasSuffix(action, "/cancel"):
+		taskID := strings.TrimSuffix(strings.TrimPrefix(action, "subagents/"), "/cancel")
+		if err := s.agentService.CancelSubagent(r.Context(), sessionID, taskID); err != nil {
+			writeAgentError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"cancelled": true})
+	case r.Method == http.MethodPost && action == "stop-all":
+		if err := s.agentService.StopAll(r.Context(), sessionID); err != nil {
+			writeAgentError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"stopped": true})
 	case r.Method == http.MethodDelete && action == "":
 		if err := s.agentService.DeleteSession(r.Context(), sessionID); err != nil {
 			writeAgentError(w, err)
@@ -165,7 +189,7 @@ func (s *Server) handleAgentEvents(w http.ResponseWriter, r *http.Request, sessi
 		writeError(w, http.StatusInternalServerError, errors.New("streaming unsupported"))
 		return
 	}
-	if _, err := s.agentService.GetSession(r.Context(), sessionID); err != nil {
+	if err := s.agentService.CheckSession(r.Context(), sessionID); err != nil {
 		writeAgentError(w, err)
 		return
 	}
@@ -261,7 +285,7 @@ func parseAgentSessionPath(urlPath string) (sessionID, action string, err error)
 		return "", "", errors.New("agent session id is required")
 	}
 	parts := strings.Split(rest, "/")
-	if len(parts) > 3 {
+	if len(parts) > 4 || (len(parts) == 4 && (parts[1] != "subagents" || parts[2] == "" || parts[3] != "cancel")) {
 		return "", "", errors.New("invalid agent session route")
 	}
 	sessionID = strings.TrimSpace(parts[0])
@@ -275,13 +299,17 @@ func parseAgentSessionPath(urlPath string) (sessionID, action string, err error)
 }
 
 func writeAgentError(w http.ResponseWriter, err error) {
+	writeError(w, agentErrorStatus(err), err)
+}
+
+func agentErrorStatus(err error) int {
 	switch {
 	case errors.Is(err, agentchat.ErrConflict):
-		writeError(w, http.StatusConflict, err)
+		return http.StatusConflict
 	case errors.Is(err, agentchat.ErrNotFound):
-		writeError(w, http.StatusNotFound, err)
+		return http.StatusNotFound
 	default:
-		writeError(w, http.StatusBadRequest, err)
+		return http.StatusBadRequest
 	}
 }
 

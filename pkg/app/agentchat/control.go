@@ -2,64 +2,11 @@ package agentchat
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"time"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
 )
-
-func (s *Service) RespondToApproval(sessionID, requestID string, decision harness.Decision) error {
-	switch decision {
-	case harness.DecisionAllow, harness.DecisionDeny, harness.DecisionAllowForSession:
-	default:
-		return fmt.Errorf("invalid approval decision %q", decision)
-	}
-	// Claim the request before answering it, so a turn ending meanwhile does
-	// not also record it as cancelled and a second answer gets ErrNotFound.
-	s.mu.Lock()
-	live := s.live[sessionID]
-	pending := false
-	var turn *turnState
-	if live != nil {
-		if _, pending = live.pending[requestID]; pending {
-			delete(live.pending, requestID)
-			turn = live.turn
-		}
-	}
-	s.mu.Unlock()
-	if live == nil || !pending {
-		return ErrNotFound
-	}
-	if err := live.session.Respond(requestID, decision); err != nil {
-		s.mu.Lock()
-		restored := live.turn == turn
-		if restored {
-			live.pending[requestID] = struct{}{}
-		}
-		s.mu.Unlock()
-		if !restored {
-			s.cancelApprovals(sessionID, map[string]struct{}{requestID: {}})
-		}
-		return err
-	}
-	event := Event{
-		SessionID: sessionID,
-		Type:      "approval-decision",
-		Result:    &EventResult{RequestID: requestID, Status: string(decision)},
-	}
-	err := s.persistAndPublish(s.ctx, event)
-	if err != nil {
-		// The vendor already accepted the decision; publish it transiently so the
-		// browser disables the card even though the durable record failed.
-		transient := event
-		transient.ID = -s.transientEventID.Add(1)
-		transient.CreatedAt = time.Now().UTC()
-		transient.Result = &EventResult{RequestID: requestID, Status: string(decision), Phase: "unpersisted"}
-		s.broker.Publish(transient)
-		s.publishPersistenceError(event, err)
-	}
-	return err
-}
 
 func (s *Service) Interrupt(ctx context.Context, sessionID string) error {
 	s.mu.Lock()
@@ -97,21 +44,38 @@ func (s *Service) Interrupt(ctx context.Context, sessionID string) error {
 
 func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, content string) {
 	defer turn.cancel()
+	defer close(turn.sendDone)
 	err := live.session.SetModel(turn.ctx, turn.model, turn.effort)
 	s.mu.Lock()
 	interrupted := turn.interrupted
-	turn.started = !interrupted
+	turn.started = !interrupted && live.turn == turn
+	started := turn.started
 	s.mu.Unlock()
 	if interrupted {
 		s.endInterruptedTurn(session.ID, live, turn)
 		return
 	}
+	if !started {
+		return
+	}
+	if err == nil && turn.record.trigger == deliveryTrigger {
+		err = s.store.MarkDispatched(turn.ctx, turn.record.id)
+	}
 	if err == nil {
 		err = live.session.SendTurn(turn.ctx, content)
 	}
 	if err != nil {
-		if s.finishTurn(session.ID, live, turn) && s.ctx.Err() == nil {
+		outcome := turnOutcome{status: statusFailed, failure: err.Error(), requestStatus: statusCancelled}
+		if errors.Is(err, harness.ErrTransportClosed) {
+			outcome.requestStatus = requestExpired
+		}
+		finished, parent := s.finishLiveTurn(live, turn, outcome)
+		if finished && s.ctx.Err() == nil {
 			s.persistHarnessError(session.ID, session.Harness, err)
+			if turn.record.trigger != deliveryTrigger {
+				s.wake(session.ID)
+			}
+			s.wake(parent)
 		}
 	}
 }
@@ -119,18 +83,15 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 // endInterruptedTurn ends a turn stopped before its harness turn started,
 // with the events a harness interrupt would leave.
 func (s *Service) endInterruptedTurn(sessionID string, live *liveSession, turn *turnState) {
-	if !s.finishTurn(sessionID, live, turn) || s.ctx.Err() != nil {
-		return
-	}
-	// Its own turn id, so a client gathering this turn's reply does not
-	// collect every earlier turn's text.
-	turnID := fmt.Sprintf("stopped-%d", time.Now().UnixNano())
-	for _, event := range []Event{
-		{SessionID: sessionID, Type: "interrupt-requested", Result: &EventResult{Status: "requested", TurnID: turnID}},
-		{SessionID: sessionID, Type: string(harness.EventTurnCompleted), Result: &EventResult{Status: "interrupted", TurnID: turnID}},
-	} {
-		if err := s.persistAndPublish(s.ctx, event); err != nil {
-			s.publishPersistenceError(event, err)
+	turnID := turn.record.id
+	finished, parent := s.finishLiveTurn(live, turn, turnOutcome{status: statusCancelled, requestStatus: statusCancelled},
+		Event{SessionID: sessionID, Type: "interrupt-requested", Result: &EventResult{Status: "requested", TurnID: turnID}},
+		Event{SessionID: sessionID, Type: string(harness.EventTurnCompleted), Result: &EventResult{Status: "interrupted", TurnID: turnID}},
+	)
+	if finished {
+		if turn.record.trigger != deliveryTrigger {
+			s.wake(sessionID)
 		}
+		s.wake(parent)
 	}
 }

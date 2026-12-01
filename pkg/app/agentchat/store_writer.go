@@ -39,11 +39,15 @@ func releaseChatWriter(path string, mu *chatWriteLock) {
 	}
 }
 
-func (s *Store) execWrite(ctx context.Context, query string, args ...any) (sql.Result, error) {
+func (s *Store) withWriteTx(ctx context.Context, fn func(*sql.Tx) error) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+	return sqliteutil.ExecTxWithRetry(ctx, s.db, fn)
+}
+
+func (s *Store) execWrite(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	var result sql.Result
-	err := sqliteutil.ExecTxWithRetry(ctx, s.db, func(tx *sql.Tx) error {
+	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
 		var err error
 		result, err = tx.ExecContext(ctx, query, args...)
 		return err

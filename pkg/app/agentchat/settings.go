@@ -31,7 +31,7 @@ func settingsFrom(agent *repoconfig.AgentUserConfig) Settings {
 	if agent == nil {
 		return DefaultSettings()
 	}
-	settings := Settings{Harness: harness.Kind(agent.Harness), Harnesses: make(map[harness.Kind]HarnessSettings)}
+	settings := Settings{SubagentMaxDepth: agent.SubagentMaxDepth, Harness: harness.Kind(agent.Harness), Harnesses: make(map[harness.Kind]HarnessSettings)}
 	for key, value := range agent.Harnesses {
 		settings.Harnesses[harness.Kind(key)] = HarnessSettings{
 			Model: value.Model, Effort: value.Effort,
@@ -91,6 +91,9 @@ func updateAgent(env vaultconfig.Env, edit func(*repoconfig.AgentUserConfig)) (S
 }
 
 func normalizeSettings(settings Settings) Settings {
+	if settings.SubagentMaxDepth != 2 {
+		settings.SubagentMaxDepth = 1
+	}
 	settings.Harness = harness.Kind(strings.ToLower(strings.TrimSpace(string(settings.Harness))))
 	if !slices.Contains(harnessOrder, settings.Harness) {
 		settings.Harness = ""

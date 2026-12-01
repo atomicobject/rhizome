@@ -16,10 +16,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/atomicobject/rhizome/pkg/app/agentchat/sessionmcp"
 	"github.com/atomicobject/rhizome/pkg/harness"
 )
 
-const chatInstructions = `You are the chat assistant inside Rhizome, the knowledge base app the user has open. A user message may begin with a [Rhizome view] block naming what the user is looking at; treat it as the subject of words like "this", "here", and "these". When you need what is on screen beyond that block, call the page_text tool from the rhizome_page server; it returns the visible text of the user's current view. Prefer Rhizome's own tools and the repository's notes for facts. For questions about Rhizome itself, what the user can do here, setup, starters, or customization, load the rhizome skill; if the harness does not list it, read .agents/skills/rhizome/SKILL.md, and if that file is missing, say Rhizome's agent guidance is not installed in this repository. Keep answers short and concrete.`
+const chatInstructions = `You are Rhizome's chat assistant. A [Rhizome view] block describes what the user is looking at and gives meaning to "this" or "here". Use rhizome_session's page_text to read the visible view. Prefer Rhizome's tools and repository notes for facts. For questions about Rhizome, setup, starters, or customization, load the rhizome skill. If the harness does not list it, read .agents/skills/rhizome/SKILL.md. If the file is missing, say Rhizome's agent guidance is not installed in this repository. Keep answers short and concrete.
+
+Use orchestrator_capabilities to discover agents, models, and limits. Use delegate_task for bounded work. Results arrive automatically in a later turn. Use task_status to check progress, task_message for follow-ups, and task_cancel to stop a task. Use ask_user for structured questions when available.`
 
 var ErrPageUnauthorized = errors.New("invalid page relay token")
 
@@ -74,24 +77,44 @@ func (s *Service) SetPageRelayOrigin(origin string) error {
 		return errors.New("page relay origin must be an absolute loopback HTTP URL")
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	first := s.pageRelayOrigin == ""
 	s.pageRelayOrigin = strings.TrimSuffix(origin, "/")
+	s.mu.Unlock()
+	if first {
+		destinations, err := s.store.PendingDestinations(s.ctx)
+		if err != nil {
+			return err
+		}
+		for _, id := range destinations {
+			s.wake(id)
+		}
+	}
 	return nil
 }
 
-func (p *pageRelay) server(origin, sessionID string) (harness.MCPServer, error) {
+func (p *pageRelay) server(origin, sessionID string, askUser bool) (harness.MCPServer, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	executable, err := os.Executable()
 	if err != nil {
 		return harness.MCPServer{}, err
 	}
-	return harness.MCPServer{Name: "rhizome_page", AutoApproveTools: []string{"page_text"}, Command: executable, Args: []string{"agent", "page-mcp"}, Env: []string{
-		"RHIZOME_PAGE_RELAY_URL=" + origin + "/api/agent/sessions/" + url.PathEscape(sessionID) + "/page-relay",
-		"RHIZOME_PAGE_RELAY_TOKEN=" + p.token,
+	env := []string{
+		sessionmcp.URLEnv + "=" + origin + "/api/agent/sessions/" + url.PathEscape(sessionID) + "/bridge",
+		sessionmcp.TokenEnv + "=" + p.token,
 		// Keep the helper on the runtime executable in pinned repositories.
 		"RZM_SKIP_REPO_DELEGATE=1",
-	}}, nil
+	}
+	if askUser {
+		env = append(env, sessionmcp.AskUserEnv+"=1")
+	}
+	return harness.MCPServer{Name: sessionmcp.ServerName, AutoApproveTools: sessionmcp.ToolNames(askUser),
+		Command: executable, Args: []string{"agent", "session-mcp"}, Env: env, ToolTimeout: sessionmcp.ToolTimeout}, nil
+}
+
+// The caller holds p.mu.
+func (p *pageRelay) matchesToken(token string) bool {
+	return p.token != "" && subtle.ConstantTimeCompare([]byte(p.token), []byte(token)) == 1
 }
 
 func (s *Service) RequestPage(ctx context.Context, sessionID, token string) (PageText, error) {
@@ -107,7 +130,7 @@ func (s *Service) RequestPage(ctx context.Context, sessionID, token string) (Pag
 		return PageText{}, ErrPageUnauthorized
 	}
 	page.mu.Lock()
-	if page.token == "" || subtle.ConstantTimeCompare([]byte(page.token), []byte(token)) != 1 {
+	if !page.matchesToken(token) {
 		page.mu.Unlock()
 		return PageText{}, ErrPageUnauthorized
 	}
