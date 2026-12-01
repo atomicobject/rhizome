@@ -23,7 +23,7 @@ stray="$tmp/build/Fake.app"
 lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 cleanup() {
   # shellcheck disable=SC2046
-  kill -KILL $(app_pids "$bundle_id" "$installed") $(app_pids "$bundle_id" "$stray") 2>/dev/null || true
+  kill -KILL $(app_pids "$bundle_id" "$installed") $(app_pids "$bundle_id" "$stray") $(cat "$installed.runtime" 2>/dev/null) 2>/dev/null || true
   "$lsregister" -u "$installed" "$stray" 2>/dev/null || true
   rm -rf "${tmp:?}" "$socket"
 }
@@ -45,11 +45,20 @@ echo "launched_pids excludes exited processes from a platform snapshot"
 )
 
 # A windowless app that writes <bundle>.quit when it quits normally;
-# --stubborn refuses to quit and ignores SIGTERM.
+# --stubborn refuses to quit and ignores SIGTERM; --runtime starts a process
+# from outside the bundle, as the app starts a runtime from a development rzm,
+# and writes its PID to <bundle>.runtime.
 cat >"$tmp/fake.swift" <<'SWIFT'
 import AppKit
 let stubborn = CommandLine.arguments.contains("--stubborn")
 if stubborn { signal(SIGTERM, SIG_IGN) }
+if CommandLine.arguments.contains("--runtime") {
+  let runtime = Process()
+  runtime.executableURL = URL(fileURLWithPath: "/bin/sleep")
+  runtime.arguments = ["600"]
+  try! runtime.run()
+  FileManager.default.createFile(atPath: Bundle.main.bundlePath + ".runtime", contents: Data("\(runtime.processIdentifier)".utf8))
+}
 final class Delegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     if stubborn { return .terminateCancel }
@@ -105,6 +114,18 @@ open -n "$stray" --args --stubborn
 wait_launched 1
 output="$(stop_app "$bundle_id" "$installed" 2>&1)" || fail "stop_app failed: $output"
 [[ "$output" == *"did not stop; killing"* ]] || fail "no forced-kill message in: $output"
+assert_stopped
+
+echo "stop_app stops a runtime the app started from outside its bundle, after the app quit"
+open "$installed" --args --runtime
+wait_launched 1
+for _ in $(seq 1 50); do [[ -s "$installed.runtime" ]] && break; sleep 0.2; done
+runtime="$(cat "$installed.runtime")"
+quit_launched "$bundle_id"
+wait_launched 0
+kill -0 "$runtime" 2>/dev/null || fail "the runtime exited with the app"
+stop_app "$bundle_id" "$installed" >/dev/null
+! kill -0 "$runtime" 2>/dev/null || fail "the runtime $runtime is still running"
 assert_stopped
 
 echo "verify_app accepts the installed copy"

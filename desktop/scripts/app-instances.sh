@@ -84,15 +84,40 @@ pids_running_from() {
   return 0
 }
 
+# PIDs of processes macOS holds an executable in directory $1 responsible for
+# (macOS only). The app's headless runtimes are among them even when their rzm
+# lives outside the bundle, as with rhizome.devBinaryDir. They keep that
+# responsibility after the app quits, and their privacy prompts then name the
+# replaced bundle wherever it went, such as "Rhizome Dev 11-41-25-811" in the
+# Trash. System services working for the app, such as WebKit's, are left to
+# macOS. responsibility_get_responsible_for_pid is private libquarantine API;
+# without it this fails, and stop_app refuses to report the app stopped.
+pids_responsible_to() {
+  [[ "$APP_OS" == Darwin ]] || return 0
+  ps -axo pid=,comm= | awk '$2 !~ /^\/System\// { print $1 }' | /usr/bin/python3 -I -c '
+import ctypes, sys
+get = ctypes.CDLL("/usr/lib/system/libquarantine.dylib").responsibility_get_responsible_for_pid
+prefix = sys.argv[1].encode() + b"/"
+for line in sys.stdin:
+    pid, rpid, uid = int(line), ctypes.c_int(), ctypes.c_uint64()
+    path = ctypes.create_string_buffer(4096)
+    size = ctypes.c_size_t(len(path))
+    if get(pid, ctypes.byref(rpid), ctypes.byref(uid), ctypes.byref(size), path) == 0 and path.value.startswith(prefix):
+        print(pid)
+' "$1"
+}
+
 # PIDs of every running copy: the launched copies, whatever holds the
-# single-instance socket or name, and anything still running from the app's
-# executable directory, such as rzm sidecars.
+# single-instance socket or name, anything still running from the app's
+# executable directory, such as rzm sidecars, and the processes macOS holds the
+# app responsible for, such as runtimes it started.
 app_pids() {
   local bundle_id="$1" bundle="$2"
   {
     launched_pids "$bundle_id" || true
     instance_holders "$bundle_id"
     pids_running_from "$(app_exec_dir "$bundle")"
+    pids_responsible_to "$(app_exec_dir "$bundle")"
   } | awk '/^[0-9]+$/' | sort -un
 }
 
@@ -134,6 +159,10 @@ quit_launched() {
 stop_app() {
   local bundle_id="$1" bundle="$2" name pids
   name="$(app_label "$bundle")"
+  if ! pids_responsible_to "$(app_exec_dir "$bundle")" >/dev/null; then
+    echo "Cannot list the processes macOS holds $name responsible for, so its runtimes may outlive it." >&2
+    return 1
+  fi
   pids="$(app_pids "$bundle_id" "$bundle")"
   [[ -n "$pids" ]] || return 0
   echo "Quitting $name…"
