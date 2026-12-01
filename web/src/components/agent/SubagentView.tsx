@@ -219,6 +219,18 @@ export function SubagentView({
         role="log"
         aria-label={`${node.title || "Subagent"} transcript`}
       >
+        {!native && thread.sessionQuery.error ? (
+          <p className="subagent-view__error" role="alert">
+            Couldn't load this subagent's history: {errorText(thread.sessionQuery.error)}{" "}
+            <button
+              type="button"
+              className="button"
+              onClick={() => void thread.sessionQuery.refetch()}
+            >
+              Retry
+            </button>
+          </p>
+        ) : null}
         {compact ? (
           <ChatTimeline
             messages={messages}

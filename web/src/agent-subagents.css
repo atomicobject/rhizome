@@ -434,6 +434,12 @@
   color: var(--text-muted);
 }
 
+.subagent-view__error {
+  margin: 0 0 var(--sp-2);
+  color: var(--accent-ink);
+  font-size: var(--fs-sm);
+}
+
 .subagent-composer__note {
   margin: 0 0 var(--sp-2);
   color: var(--text-muted);

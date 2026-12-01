@@ -241,6 +241,22 @@ describe("Subagents on the Agent page", () => {
     expect(within(kept).queryByRole("button", { name: "Inspect" })).toBeNull();
   });
 
+  it("says when a subagent's history fails to load and retries it", async () => {
+    serveRoot(http);
+    http.json("GET", "/api/agent/sessions/child-1", { error: "database is locked" }, 500);
+    render(<AgentWorkspace />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Research notes" }));
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert).toHaveTextContent("Couldn't load this subagent's history");
+    serveChild(http, "idle");
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Child result: Research notes")).toBeVisible();
+    expect(screen.queryByText(/Couldn't load this subagent's history/)).toBeNull();
+  });
+
   it("opens a subagent at its URL, shows its brief and transcript, and Back returns to the root", async () => {
     serveRoot(http);
     serveChild(http, "running");
