@@ -701,9 +701,9 @@ func TestWakeAtSkipsAClaimAfterAStop(t *testing.T) {
 		defer service.mu.Unlock()
 		return service.deliveryRetries[root.ID] == 1
 	}, 5*time.Second, 5*time.Millisecond)
-	service.mu.Lock()
+	service.stopMu.Lock()
 	service.stopGenerations[root.ID]++ // as Stop all would
-	service.mu.Unlock()
+	service.stopMu.Unlock()
 	service.wakeAt(root.ID, 0)
 	select {
 	case prompt := <-parent.turns:

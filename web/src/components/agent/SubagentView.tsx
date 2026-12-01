@@ -35,6 +35,10 @@ function SubagentComposer({
 }) {
   const [notice, setNotice] = useState("");
   const [sending, setSending] = useState(false);
+  // The draft as it is now, so a slow send does not clear text typed since.
+  const latest = useRef(draft);
+
+  latest.current = draft;
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -53,6 +57,8 @@ function SubagentComposer({
 
     try {
       await onSend(text);
+
+      if (latest.current.trim() === text) onDraft("");
     } catch (cause) {
       setNotice(cause instanceof ApiError && cause.status === 409 ? STOP_FIRST : errorText(cause));
     } finally {
@@ -256,7 +262,6 @@ export function SubagentView({
           onDraft={onDraft}
           onSend={async (text) => {
             await thread.send(node.sessionId, text);
-            onDraft("");
           }}
         />
       )}

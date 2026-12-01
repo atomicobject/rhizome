@@ -67,10 +67,12 @@ func (s *Service) failQueuedTurn(session Session, record turnRecord, failure err
 	s.wake(parent)
 }
 
-func (s *Service) wake(sessionID string) { s.wakeAt(sessionID, -1) }
+// wake claims the session's next turn unless a Stop all runs before the
+// claim: a wake queued just before the stop must not start work after it.
+func (s *Service) wake(sessionID string) { s.wakeAt(sessionID, s.stopGeneration(sessionID)) }
 
-// wakeAt claims the session's next turn; a generation of zero or more claims
-// it only if no Stop all has run since, which a delivery retry needs.
+// wakeAt claims the session's next turn only if its stop generation is still
+// the one given.
 func (s *Service) wakeAt(sessionID string, generation int) {
 	if sessionID == "" {
 		return
@@ -92,7 +94,7 @@ func (s *Service) wakeAt(sessionID string, generation int) {
 			}
 			s.mu.Lock()
 		}
-		if s.closing || s.stopping[sessionID] || (generation >= 0 && s.stopGenerations[sessionID] != generation) {
+		if s.closing || s.stopping[sessionID] || s.stopGeneration(sessionID) != generation {
 			s.mu.Unlock()
 			return
 		}
@@ -103,7 +105,7 @@ func (s *Service) wakeAt(sessionID string, generation int) {
 			next, events, err = s.store.ClaimNextTurn(s.ctx, sessionID)
 			return events, err
 		})
-		next.stopGeneration = s.stopGenerations[sessionID]
+		next.stopGeneration = generation
 		s.mu.Unlock()
 		if err != nil {
 			log.Printf("agent chat: claim next turn: %v", err)
@@ -113,4 +115,10 @@ func (s *Service) wakeAt(sessionID string, generation int) {
 			s.runBackgroundTurn(next)
 		}
 	})
+}
+
+func (s *Service) stopGeneration(sessionID string) int {
+	s.stopMu.Lock()
+	defer s.stopMu.Unlock()
+	return s.stopGenerations[sessionID]
 }

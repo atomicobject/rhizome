@@ -606,6 +606,34 @@ describe("Subagents in the right pane", () => {
     );
   });
 
+  it("keeps reply text typed while a slow send to a subagent is in flight", async () => {
+    serveRoot(http, tree({ nodes: [{ ...research, status: "idle" }, links] }));
+    serveChild(http, "idle");
+    const sending = deferredReply<{ session: ReturnType<typeof session> }>();
+    http.on("POST", "/api/agent/sessions/child-1/messages", () => sending.promise);
+    render(<ChatDrawer />);
+
+    const pane = screen.getByRole("complementary", { name: "Chat" });
+    fireEvent.click(await within(pane).findByRole("button", { name: "2 subagents · 2 done" }));
+    fireEvent.click(
+      within(within(pane).getByRole("region", { name: "Current & active" })).getByRole("button", {
+        name: "Research notes",
+      }),
+    );
+
+    const reply = await within(pane).findByRole("textbox", { name: "Message to subagent" });
+
+    fireEvent.change(reply, { target: { value: "First" } });
+    fireEvent.keyDown(reply, { key: "Enter" });
+    await waitFor(() => expect(http.count("POST", "/api/agent/sessions/child-1/messages")).toBe(1));
+    fireEvent.change(reply, { target: { value: "Next thought" } });
+    await act(async () => {
+      sending.resolve({ session: session({ id: "child-1", turnRunning: true }) });
+      await sending.promise;
+    });
+    expect(reply).toHaveValue("Next thought");
+  });
+
   it("keeps the open subagent and its draft, and a finished one takes a new turn", async () => {
     serveRoot(http, tree({ nodes: [{ ...research, status: "idle" }, links] }));
     serveChild(http, "idle");

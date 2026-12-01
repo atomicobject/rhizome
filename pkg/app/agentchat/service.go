@@ -132,7 +132,10 @@ type Service struct {
 	// Delayed retries of a wake-up turn the harness refused, per session.
 	deliveryRetries map[string]int
 	// Stop all counts, per session, so a retry can tell it was stopped.
-	stopGenerations  map[string]int
+	stopGenerations map[string]int
+	// stopMu guards stopGenerations, so wake can read one without s.mu.
+	// Lock order: s.mu, then stopMu.
+	stopMu           sync.Mutex
 	status           map[harness.Kind]statusCacheEntry
 	statusGeneration uint64
 	skills           map[harness.Kind]skillsCacheEntry
