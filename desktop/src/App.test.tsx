@@ -860,7 +860,7 @@ describe("desktop shell", () => {
     expect(opened()).toHaveLength(count);
   });
 
-  it("leads with updating the pin when its version is no longer published", async () => {
+  it("leads with updating the pin and offers the app's Rhizome when its version is no longer published", async () => {
     start(undefined, (operation) =>
       operation === "discover" ? offered : operation === "pin-advance" ? null : undefined,
     );
@@ -873,15 +873,107 @@ describe("desktop shell", () => {
     const actions = within(screen.getByRole("alert")).getAllByRole("button");
     expect(actions.map((button) => button.textContent)).toEqual([
       "Update to Rhizome v0.51.0",
+      "Use the app’s Rhizome",
       "Try again",
     ]);
     expect(actions[0]).toHaveClass("primary");
+    expect(actions[1]).not.toHaveClass("primary");
     fireEvent.click(actions[0]);
     fireEvent.click(await screen.findByRole("button", { name: "Upgrade" }));
     await waitFor(() =>
       expect(call).toHaveBeenCalledWith("pin-advance", { id: repository.id, worktree: main }),
     );
     await waitFor(() => expect(opened()).toHaveLength(2));
+  });
+
+  it("leads with using the app's Rhizome on an unavailable pin when no pin update is offered", async () => {
+    const withGlobalOverride: Library = {
+      ...library,
+      globalExecutable: "/custom/global/rzm",
+    };
+    const updated: Library = {
+      ...withGlobalOverride,
+      repositories: [
+        {
+          ...repository,
+          executables: { [main]: "/Applications/Rhizome Dev.app/Contents/MacOS/rzm" },
+        },
+      ],
+      revision: 2,
+    };
+    start(undefined, (operation) =>
+      operation === "list"
+        ? withGlobalOverride
+        : operation === "app-executable"
+          ? "/Applications/Rhizome Dev.app/Contents/MacOS/rzm"
+          : operation === "set-executable"
+            ? updated
+            : undefined,
+    );
+    await waitFor(() => expect(opened()).toHaveLength(1));
+    report({
+      step: "error",
+      code: "pinned_version_unavailable",
+      message: "This worktree pins Rhizome v0.52.0, which is no longer published.",
+    });
+    const actions = within(screen.getByRole("alert")).getAllByRole("button");
+    expect(actions.map((button) => button.textContent)).toEqual([
+      "Use the app’s Rhizome",
+      "Check for App Updates",
+      "Try again",
+      "Choose executable…",
+    ]);
+    expect(actions[0]).toHaveClass("primary");
+    expect(actions[1]).not.toHaveClass("primary");
+    fireEvent.click(actions[0]);
+    await waitFor(() => expect(call).toHaveBeenCalledWith("app-executable", {}));
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("set-executable", {
+        id: repository.id,
+        worktree: main,
+        executable: "/Applications/Rhizome Dev.app/Contents/MacOS/rzm",
+      }),
+    );
+    await waitFor(() => expect(opened()).toHaveLength(2));
+    expect(call).not.toHaveBeenCalledWith("pin-advance", expect.anything());
+  });
+
+  it("omits Check for App Updates in Rhizome Dev on the error screen and toolbar pin menu", async () => {
+    const appOlder: Discovery = {
+      ...discovery,
+      worktrees: discovery.worktrees.map((w) =>
+        w.path === main
+          ? { ...w, pinOffer: { state: "app-older", pinned: "v0.55.0", available: "v0.54.0" } }
+          : w,
+      ),
+    };
+    start(undefined, (operation) =>
+      operation === "discover"
+        ? appOlder
+        : operation === "update-status"
+          ? { state: "disabled" }
+          : undefined,
+    );
+    await waitFor(() => expect(opened()).toHaveLength(1));
+    report({
+      step: "error",
+      code: "pinned_version_unavailable",
+      message: "This worktree pins Rhizome v0.55.0, which is no longer published.",
+    });
+    const actions = within(screen.getByRole("alert")).getAllByRole("button");
+    expect(actions.map((button) => button.textContent)).toEqual([
+      "Use the app’s Rhizome",
+      "Try again",
+      "Choose executable…",
+    ]);
+    expect(actions[0]).toHaveClass("primary");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Needs v0.55.0" }));
+    await waitFor(() => expect(call).toHaveBeenCalledWith("menu", expect.anything()));
+    const labels = lastMenu().map((item) => item.label);
+    expect(labels).toContain("This repository pins Rhizome v0.55.0");
+    expect(labels).toContain("Not Now");
+    expect(labels).not.toContain("Check for App Updates");
   });
 
   it("leads with updating the pin when its version is too old for the app", async () => {
@@ -910,25 +1002,6 @@ describe("desktop shell", () => {
       "Try again",
     ]);
     expect(actions[0]).toHaveClass("primary");
-  });
-
-  it("offers app updates and a worktree executable when the app cannot move a missing pin", async () => {
-    start(undefined, () => undefined);
-    await waitFor(() => expect(opened()).toHaveLength(1));
-    report({
-      step: "error",
-      code: "pinned_version_unavailable",
-      message: "This worktree pins Rhizome v0.52.0, which is no longer published.",
-    });
-    const actions = within(screen.getByRole("alert")).getAllByRole("button");
-    expect(actions.map((button) => button.textContent)).toEqual([
-      "Check for App Updates",
-      "Try again",
-      "Choose executable…",
-    ]);
-    expect(actions[0]).toHaveClass("primary");
-    fireEvent.click(actions[0]);
-    await waitFor(() => expect(call).toHaveBeenCalledWith("check-for-updates", {}));
   });
 
   it("shows what the app could not check beside the error page's pin update", async () => {
@@ -1010,11 +1083,15 @@ describe("desktop shell", () => {
     expect(labels).toContain("Check for App Updates");
     expect(labels.some((label) => label?.startsWith("Update to "))).toBe(false);
     report({ step: "error", code: "pinned_version_unavailable", message: "gone" });
-    expect(
-      within(screen.getByRole("alert"))
-        .getAllByRole("button")
-        .map((button) => button.textContent),
-    ).not.toContain("Update to Rhizome v0.51.0");
+    const actions = within(screen.getByRole("alert")).getAllByRole("button");
+    expect(actions.map((button) => button.textContent)).toEqual([
+      "Check for App Updates",
+      "Try again",
+      "Choose executable…",
+    ]);
+    expect(actions[0]).toHaveClass("primary");
+    fireEvent.click(actions[0]);
+    await waitFor(() => expect(call).toHaveBeenCalledWith("check-for-updates", {}));
   });
 
   it("names the rzm serving an externally managed worktree", async () => {

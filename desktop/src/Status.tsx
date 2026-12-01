@@ -52,6 +52,9 @@ export function OpenStatus({
   onRetry,
   onTrust,
   onSkipSeed,
+  onUseAppExecutable,
+  canUseApp = true,
+  canCheckForUpdates = true,
   onChooseExecutable,
   onManageInstallation,
   upgrade,
@@ -64,6 +67,11 @@ export function OpenStatus({
   onRetry: () => void;
   onTrust: () => void;
   onSkipSeed: () => void;
+  onUseAppExecutable?: () => void;
+  /** False when the app's own Rhizome is known incompatible with this worktree's index. */
+  canUseApp?: boolean;
+  /** False when this build does not self-update (such as Rhizome Dev). */
+  canCheckForUpdates?: boolean;
   onChooseExecutable: () => void;
   onManageInstallation: () => void;
   /** The app's newer Rhizome, when the worktree's pin can move to it. */
@@ -139,11 +147,15 @@ export function OpenStatus({
     );
   }
   if (state.step === "seed-error" || state.step === "error") {
-    // A pin that can never install or run leads with the upgrade; any other
-    // install failure may be transient, so retrying stays first.
+    // A pin that can never install or run leads with updating or using the app's
+    // Rhizome; any other install failure may be transient, so retrying stays first.
     const tooOld = state.code === "pinned_version_unsupported";
-    const unpublished = state.code === "pinned_version_unavailable" || tooOld;
+    const unavailable = state.code === "pinned_version_unavailable";
+    const unpublished = unavailable || tooOld;
     const offered = unpublished || state.code === "install_error" ? upgrade : undefined;
+    const useApp = unavailable && canUseApp && !!onUseAppExecutable;
+    const checkUpdates = unpublished && !offered && canCheckForUpdates;
+    const hasPrimaryAction = !!(unpublished && (offered || useApp || checkUpdates));
     const upgradeButton = offered && (
       <button
         className={unpublished ? "primary" : undefined}
@@ -151,6 +163,15 @@ export function OpenStatus({
         onClick={() => onUpgrade(offered)}
       >
         Update to Rhizome {offered}
+      </button>
+    );
+    const useAppButton = useApp && (
+      <button
+        className={!offered ? "primary" : undefined}
+        disabled={busy}
+        onClick={onUseAppExecutable}
+      >
+        Use the app’s Rhizome
       </button>
     );
     return (
@@ -164,7 +185,9 @@ export function OpenStatus({
         <p className="path">{state.worktree}</p>
         {offered && (
           <p className="hint">
-            Updating changes the version in .rhizome/config.yml. Commit it to share the update.
+            {useApp
+              ? "Updating changes the version in .rhizome/config.yml. Commit it to share the update, or use the app’s Rhizome for this worktree only."
+              : "Updating changes the version in .rhizome/config.yml. Commit it to share the update."}
           </p>
         )}
         {offered && upgradeCaution && <p className="hint">{upgradeCaution}</p>}
@@ -172,18 +195,29 @@ export function OpenStatus({
           <p className="hint">
             {tooOld
               ? "The app can’t move this pin. Update the version in .rhizome/config.yml, or a newer app may offer it."
-              : "The app can’t move this pin. A newer app may include it, or choose a Rhizome executable for this worktree."}
+              : useApp
+                ? "Use the app’s Rhizome for this worktree only, or choose another executable. The pin in .rhizome/config.yml stays as it is."
+                : "The app can’t move this pin. A newer app may include it, or choose a Rhizome executable for this worktree."}
           </p>
         )}
         <div className="actions">
           {unpublished && upgradeButton}
-          {unpublished && !offered && (
-            <button className="primary" disabled={busy} onClick={onCheckForUpdates}>
+          {useAppButton}
+          {checkUpdates && (
+            <button
+              className={!useApp ? "primary" : undefined}
+              disabled={busy}
+              onClick={onCheckForUpdates}
+            >
               Check for App Updates
             </button>
           )}
           {/* Retrying an unpublished pin requests the same missing release. */}
-          <button className={unpublished ? undefined : "primary"} disabled={busy} onClick={onRetry}>
+          <button
+            className={hasPrimaryAction ? undefined : "primary"}
+            disabled={busy}
+            onClick={onRetry}
+          >
             Try again
           </button>
           {!unpublished && upgradeButton}

@@ -455,6 +455,13 @@ export function App() {
     });
   }
 
+  function useAppExecutable(repository: Repository, path: string) {
+    void perform("Using the app’s Rhizome…", async () => {
+      const executable = await request("app-executable", {});
+      await setWorktreeExecutable(repository, path, executable);
+    });
+  }
+
   async function refreshUpdateStatus() {
     const seen = updateMessages.current;
     const status = await request("update-status", {});
@@ -573,7 +580,9 @@ export function App() {
                 : `This repository pins Rhizome ${offer.pinned}`,
             disabled: true,
           },
-          { label: "Check for App Updates", run: checkForAppUpdates },
+          ...(update?.state === "disabled"
+            ? []
+            : [{ label: "Check for App Updates", run: checkForAppUpdates }]),
           dismiss,
         ],
         anchor,
@@ -1028,6 +1037,11 @@ export function App() {
             await openWorktree(open.repository, open.worktree, false, ticket);
           })
         }
+        onUseAppExecutable={() => selected && useAppExecutable(selected, open.worktree)}
+        canUseApp={
+          !(worktree?.path === open.worktree && worktree.pinOffer?.state === "incompatible")
+        }
+        canCheckForUpdates={update?.state !== "disabled"}
         onChooseExecutable={() => selected && pickExecutable(selected, open.worktree)}
         onManageInstallation={openSettings}
         upgrade={

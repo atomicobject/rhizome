@@ -15,6 +15,7 @@ import (
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	appupdate "github.com/atomicobject/rhizome/pkg/app/update"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
 
 type OpenResult struct {
@@ -96,7 +97,10 @@ func (s *Service) prepare(ctx context.Context, info FolderInfo, plan repoexec.Pl
 		ex.Target = global
 	}
 	if ex.InstallPin {
-		if err := s.ensurePinned(vaultconfig.WithEnv(ctx, s.env), appupdate.EnsureOptions{CfgDir: plan.ConfigDir, Config: plan.Config}); err != nil {
+		if bundled := s.bundledMatch(plan); bundled != "" {
+			ex.Target = bundled
+			ex.InstallPin = false
+		} else if err := s.ensurePinned(vaultconfig.WithEnv(ctx, s.env), appupdate.EnsureOptions{CfgDir: plan.ConfigDir, Config: plan.Config}); err != nil {
 			if !errors.Is(err, appupdate.ErrReleaseNotFound) {
 				return ex, problem("install_error", fmt.Sprintf("Could not prepare pinned Rhizome %s: %v", plan.PinnedVersion, err))
 			}
@@ -111,6 +115,37 @@ func (s *Service) prepare(ctx context.Context, info FolderInfo, plan repoexec.Pl
 		ex.ExactBuild = false
 	}
 	return ex, nil
+}
+
+// bundledMatch returns this app's bundled executable when it carries the exact
+// version a managed pin requests and no current repo-local binary is already
+// installed, so the app opens without downloading a release it already
+// contains while still attaching to an already-installed repo binary.
+func (s *Service) bundledMatch(plan repoexec.Plan) string {
+	own, err := desktopExecutable()
+	if err != nil {
+		return ""
+	}
+	bundled, err := bundledExecutable(own)
+	if err != nil || bundled == "" {
+		return ""
+	}
+	order, comparable := appupdate.CompareVersions(plan.PinnedVersion, version.Version)
+	if !comparable || order != 0 {
+		return ""
+	}
+	if pinnedBinaryCurrent(plan.Target, plan.PinnedVersion) {
+		return ""
+	}
+	return bundled
+}
+
+func pinnedBinaryCurrent(target, pin string) bool {
+	if executable(target) != nil {
+		return false
+	}
+	marker, ok := appupdate.ReadVersionMarker(target)
+	return ok && marker == appupdate.NormalizeVersion(pin)
 }
 
 func executable(path string) error {
