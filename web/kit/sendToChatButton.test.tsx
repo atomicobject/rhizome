@@ -97,6 +97,11 @@ it("makes a choice from any button's menu every button's default, and remembers 
   fireEvent.click(first!);
   expect(screen.getByRole("menuitemradio", { name: "Send to Rhizome chat" })).toHaveFocus();
   expect(screen.getByRole("menuitemradio", { name: "Send to Rhizome chat" })).toBeChecked();
+  // Escape closes the menu and gives focus back to its button.
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(first).toHaveFocus();
+  fireEvent.click(first!);
   fireEvent.click(screen.getByRole("menuitemradio", { name: "Copy request" }));
   expect(await screen.findByText("Copied.")).toBeVisible();
   expect(screen.queryByRole("menu")).toBeNull();

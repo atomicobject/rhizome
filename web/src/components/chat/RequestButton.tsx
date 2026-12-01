@@ -56,7 +56,12 @@ export function RequestButton({
     const close = (event: Event) => {
       const outside = !(event.target instanceof Node && root.current?.contains(event.target));
 
-      if (event instanceof KeyboardEvent ? event.key === "Escape" : outside) setOpen(false);
+      if (event instanceof KeyboardEvent ? event.key !== "Escape" : !outside) return;
+      setOpen(false);
+
+      // Escape gives focus back to the button that opened the menu.
+      if (event instanceof KeyboardEvent)
+        root.current?.querySelector<HTMLElement>(".rz-split-arrow")?.focus();
     };
 
     document.addEventListener("pointerdown", close);
