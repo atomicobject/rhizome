@@ -84,12 +84,15 @@ export function useKbFacts() {
           vaultName?: unknown;
         }>,
       ]);
-      const data = context && typeof context === "object" ? context : {};
-      return {
-        profile: "profile" in data && typeof data.profile === "string" ? data.profile : undefined,
-        products: "products" in data && Array.isArray(data.products)
+      const data = context && typeof context === "object" ? context : undefined;
+      const products =
+        data && "products" in data && Array.isArray(data.products)
           ? data.products.filter((slug: unknown): slug is string => typeof slug === "string")
-          : [],
+          : [];
+      return {
+        profile:
+          data && "profile" in data && typeof data.profile === "string" ? data.profile : undefined,
+        products: data ? products : undefined,
         vault: typeof status?.vaultName === "string" ? status.vaultName : "This KB",
       };
     },

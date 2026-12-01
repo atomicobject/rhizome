@@ -112,8 +112,11 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
   const filters = useFilters(),
     citations = useCoverage(data),
     { setViewParams } = usePageNavigation();
-  const products = useKbFacts().data?.products ?? [];
-  const product = products.includes(filters.product) ? filters.product : undefined;
+  const facts = useKbFacts();
+  const registry = facts.data?.products;
+  const product = filters.product;
+  const products = registry ?? [];
+  const options = product && !products.includes(product) ? [...products, product] : products;
   const [key, direction] = filters.sort.split("-");
   const value = (a: Assertion) => {
     switch (key) {
@@ -156,7 +159,12 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
     );
   return (
     <>
-      <Filters data={data} products={products} />
+      <Filters data={data} products={options} />
+      {product && !facts.isPending && (facts.isError || !registry) && (
+        <p className="text-risk" role="alert">
+          The product registry could not be read. The selected product filter is still active.
+        </p>
+      )}
       <ParamNote site={site} />
       <Breakdown rows={rows.map(of).filter((o): o is OAssertion => !!o)} />
       <Section

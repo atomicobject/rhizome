@@ -60,6 +60,7 @@ Drew authorized these acceptance criteria and full-send delivery on December 1, 
 - The installed starter passed `rzm init --check`. From its setup notice, Check engine reported an empty dependency cache. Prepare pinned engine fetched and verified 3.158.0 while the live configuration, bindings, and receipt stayed intact. Retry completed ordinary model indexing and reached Ready.
 - A prepared engine reached Ready on a fresh install. A deliberate failure to publish model schema left shared Knowledge usable with a verified Markdown receipt.
 - After rebuilding a fixture index without curation notes, readiness requested indexing again even though the old receipt still matched. Both supported engines also verified the full fixture model with a declared source file outside the usual folders.
+- Reloading the assertion list during a registry read failure kept the selected tag active and reported the read failure. Clearing the filter restored the full list.
 
 ## Deviations
 
@@ -71,11 +72,10 @@ Drew authorized these acceptance criteria and full-send delivery on December 1, 
 - [x] Verify the supported engine revisions and the repair draft.
 - [x] Resolve the independent review findings.
 - [x] Record the delivery PR.
-- [ ] Verify CI before merge.
 
 ## Status
 
-Scope delivered and independently reviewed in [PR #173](https://github.com/atomicobject/rhizome/pull/173). CI pending.
+Scope delivered and independently reviewed in [PR #173](https://github.com/atomicobject/rhizome/pull/173), which records CI and merge status.
 
 ## Execution Notes
 
