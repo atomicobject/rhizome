@@ -178,6 +178,30 @@ describe("Chat in the right pane", () => {
     expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("Prepare a brief");
   });
 
+  it("sends a view's request in a new chat when the saved one was deleted", async () => {
+    setChatAvailable(true);
+    onTestFinished(() => setChatAvailable(false));
+    window.localStorage.setItem(SESSION_KEY, "agt-0");
+    const opening = deferredReply<AgentSessionResponse>();
+    http
+      .on("GET", "/api/agent/sessions/agt-0", () => opening.promise)
+      .json("POST", "/api/agent/sessions", { session: session() })
+      .json("GET", "/api/agent/sessions/agt-1", { session: session(), messages: [], events: [] })
+      .json("POST", "/api/agent/sessions/agt-1/messages", { session: session() });
+    render(<ChatDrawer />);
+    await screen.findByRole("button", { name: "GPT Standard · Default" });
+
+    act(() => void chatFromView("Prepare a brief", "send"));
+    await act(async () =>
+      opening.resolve({ session: session({ archived: true }), messages: [], events: [] }),
+    );
+
+    await waitFor(() => expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1));
+    expect(
+      JSON.parse(http.requests("POST", "/api/agent/sessions/agt-1/messages")[0]?.body ?? "{}"),
+    ).toMatchObject({ content: "Prepare a brief" });
+  });
+
   it("leaves a waiting view request in the composer once the person moves to another page", async () => {
     setChatAvailable(true);
     onTestFinished(() => setChatAvailable(false));

@@ -251,14 +251,17 @@ export function ChatPanel() {
   const running = sending || thread.isSending || thread.turnRunning;
   const empty = thread.messages.length === 0 && thread.events.length === 0;
 
-  // A session deleted on the Agent page, which archives it, starts over.
-  useEffect(() => {
-    // A failed read for any other reason keeps the conversation and draft.
-    const missing =
-      thread.sessionQuery.error instanceof ApiError && thread.sessionQuery.error.status === 404;
+  // A session deleted on the Agent page, which archives it, starts over,
+  // keeping what the composer holds, a view's waiting request included. A
+  // failed read for any other reason keeps the conversation and draft.
+  const sessionGone =
+    sessionID !== "" &&
+    ((thread.sessionQuery.error instanceof ApiError && thread.sessionQuery.error.status === 404) ||
+      session?.archived === true);
 
-    if (sessionID && (missing || session?.archived)) startNewChat();
-  }, [thread.sessionQuery.error, session?.archived, sessionID]);
+  useEffect(() => {
+    if (sessionGone) setChatSession("");
+  }, [sessionGone]);
 
   // The log stays on the newest message, also when the pane resizes or the
   // page settles around it, unless the user scrolled up to read.
@@ -345,7 +348,8 @@ export function ChatPanel() {
   // chat load, after a running turn, and never while the agent is unavailable,
   // when it stays in the composer.
   useEffect(() => {
-    const loading = !agent.loaded || (sessionID !== "" && thread.sessionQuery.isPending);
+    const loading =
+      !agent.loaded || sessionGone || (sessionID !== "" && thread.sessionQuery.isPending);
 
     if (submit === null || running || loading) return;
     const text = takeChatSubmit();
