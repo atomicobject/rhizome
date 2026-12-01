@@ -113,6 +113,33 @@ type modelListParams struct {
 	Cursor string `json:"cursor,omitempty"`
 }
 
+type pluginListParams struct {
+	Cwds []string `json:"cwds,omitempty"`
+}
+
+type skillsListParams struct {
+	Cwds        []string `json:"cwds,omitempty"`
+	ForceReload bool     `json:"forceReload,omitempty"`
+}
+
+type skillsListResponse struct {
+	Data []struct {
+		Cwd    string `json:"cwd"`
+		Skills []struct {
+			Name             string `json:"name"`
+			Description      string `json:"description"`
+			ShortDescription string `json:"shortDescription"`
+			Scope            string `json:"scope"`
+			PluginID         string `json:"pluginId"`
+			Enabled          bool   `json:"enabled"`
+			Interface        *struct {
+				DisplayName      string `json:"displayName"`
+				ShortDescription string `json:"shortDescription"`
+			} `json:"interface"`
+		} `json:"skills"`
+	} `json:"data"`
+}
+
 type notificationEnvelope struct {
 	ThreadID string `json:"threadId"`
 	TurnID   string `json:"turnId"`

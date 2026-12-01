@@ -65,6 +65,19 @@ func (h *agentE2EHarness) Generate(context.Context, harness.GenerateRequest) (ha
 	return harness.GenerateResult{Output: json.RawMessage(`{}`)}, nil
 }
 
+func (h *agentE2EHarness) ListSkills(context.Context, string) ([]harness.Skill, error) {
+	if h.kind == harness.KindCodex {
+		return []harness.Skill{
+			{Name: "codex-review", Description: "Codex-specific review workflow", Scope: "user"},
+			{Name: "rhizome", Description: "Project Rhizome skill", Scope: "project"},
+		}, nil
+	}
+	return []harness.Skill{
+		{Name: "claude-review", Description: "Claude-specific review workflow", Scope: "user"},
+		{Name: "rhizome", Description: "Project Rhizome skill", Scope: "project"},
+	}, nil
+}
+
 type agentE2EApproval struct {
 	requestID string
 	decision  harness.Decision

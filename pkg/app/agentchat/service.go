@@ -101,6 +101,9 @@ type Service struct {
 	live             map[string]*liveSession
 	status           map[harness.Kind]statusCacheEntry
 	statusGeneration uint64
+	skills           map[harness.Kind]skillsCacheEntry
+	skillsInFlight   map[harness.Kind]*skillsCall
+	skillsGeneration uint64
 	closeOnce        sync.Once
 	closeError       error
 	transientEventID atomic.Int64
@@ -120,6 +123,8 @@ func NewService(ctx context.Context, vaultPath string, harnesses map[harness.Kin
 		ctx: serviceCtx, cancel: cancel, store: store, vaultPath: vaultPath,
 		harnesses: harnesses, broker: NewBroker(), live: make(map[string]*liveSession),
 		status:         make(map[harness.Kind]statusCacheEntry),
+		skills:         make(map[harness.Kind]skillsCacheEntry),
+		skillsInFlight: make(map[harness.Kind]*skillsCall),
 		startupTimeout: defaultSessionStartupTimeout, pageTimeout: 20 * time.Second,
 	}, nil
 }

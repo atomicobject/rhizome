@@ -16,6 +16,7 @@ import type { AgentApprovalDecision, AgentViewContext } from "../api/types";
 import type { ChatMode } from "../lib/customViewMessages";
 import { ChatAgentControls, useChatAgent } from "./agent/ChatAgentControls";
 import { ChatAgentNotice } from "./agent/ChatAgentNotice";
+import { useSkillAutocomplete } from "./agent/SkillAutocomplete";
 import { useAgentThread } from "./agent/useAgentThread";
 import {
   beginChatSend,
@@ -223,6 +224,7 @@ export function ChatHeaderActions() {
 /** The chat tab's contents: the conversation and the composer. */
 export function ChatPanel() {
   const log = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const { pathname, search } = useLocationSnapshot();
   const context = useViewContext();
   const { sessionID, draft, sending, submit } = useChatPane();
@@ -242,6 +244,15 @@ export function ChatPanel() {
 
   const session = thread.sessionQuery.data?.session;
   const agent = useChatAgent(session);
+
+  const skills = useSkillAutocomplete({
+    draft,
+    onChange: setChatDraft,
+    composerRef,
+    agent,
+    disabled: false,
+  });
+
   const queryClient = useQueryClient();
   const blocked = Boolean(agent.blocker);
 
@@ -438,18 +449,29 @@ export function ChatPanel() {
             )}
           </div>
           <textarea
+            ref={composerRef}
             value={draft}
             aria-label="Message"
             placeholder={`Ask about ${context.title}…`}
             rows={2}
-            onChange={(event) => setChatDraft(event.target.value)}
+            {...skills.ariaProps}
+            onFocus={(event) => skills.onFocus(event.currentTarget)}
+            onBlur={(event) => skills.onBlur(event.relatedTarget)}
+            onSelect={(event) => skills.onSelect(event.currentTarget)}
+            onChange={(event) => {
+              setChatDraft(event.target.value);
+              skills.onChangeSelection(event.currentTarget);
+            }}
             onKeyDown={(event) => {
+              if (skills.handleKeyDown(event)) return;
+
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 void send(draft);
               }
             }}
           />
+          {skills.popover}
           <div className="agent-composer__bar">
             <ChatAgentControls agent={agent} />
             {running ? (
