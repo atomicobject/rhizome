@@ -4,6 +4,7 @@ export {
   getAgentEventsUrl,
   getAgentSession,
   getAgentSettings,
+  getAgentSkills,
   listAgentSessions,
   interruptAgentSession,
   replyToAgentPageRequest,

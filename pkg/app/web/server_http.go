@@ -176,6 +176,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/v1/html-viewers", s.handleHTMLViewers)
 	s.mux.HandleFunc("/api/v1/html-viewers/", s.handleHTMLViewerByID)
 	s.mux.HandleFunc("/api/agent/settings", s.handleAgentSettings)
+	s.mux.HandleFunc("/api/agent/skills", s.handleAgentSkills)
 	s.mux.HandleFunc("/api/agent/sessions", s.handleAgentSessions)
 	s.mux.HandleFunc("/api/agent/sessions/", s.handleAgentSessionByID)
 	s.mux.HandleFunc("/api/v1/actions", s.handleActions)

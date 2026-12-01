@@ -21,6 +21,10 @@ func (s *session) handleUpdate(raw json.RawMessage) {
 		return
 	}
 	update := notification.Update
+	if update.SessionUpdate == "available_commands_update" {
+		s.deliverCommands(update.AvailableCommands)
+		return
+	}
 	if ignoredUpdates[update.SessionUpdate] {
 		return
 	}

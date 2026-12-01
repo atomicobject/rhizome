@@ -122,13 +122,19 @@ type updateNotification struct {
 }
 
 type sessionUpdate struct {
-	SessionUpdate string          `json:"sessionUpdate"`
-	Content       json.RawMessage `json:"content"`
-	Entries       []struct {
+	SessionUpdate     string             `json:"sessionUpdate"`
+	Content           json.RawMessage    `json:"content"`
+	AvailableCommands []availableCommand `json:"availableCommands,omitempty"`
+	Entries           []struct {
 		Content string `json:"content"`
 		Status  string `json:"status"`
 	} `json:"entries"`
 	toolCall
+}
+
+type availableCommand struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
 }
 
 // toolCall is the shared shape of tool_call, tool_call_update, and the

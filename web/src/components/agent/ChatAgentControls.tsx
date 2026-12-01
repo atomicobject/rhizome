@@ -4,9 +4,9 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { getAgentSettings, saveAgentSettings } from "../../api/internalAgentClient";
+import { getAgentSettings, getAgentSkills, saveAgentSettings } from "../../api/internalAgentClient";
 import { queryKeys } from "../../api/queryKeys";
-import type { AgentSession, AgentSettingsResponse } from "../../api/types";
+import type { AgentSession, AgentSettingsResponse, AgentSkill } from "../../api/types";
 import {
   agentGroups,
   blockerFor,
@@ -147,8 +147,37 @@ export function useChatAgent(session?: Pick<AgentSession, "harness"> | null) {
     scope: AGENT_SETTINGS_SCOPE,
     onSuccess: async (next) => {
       if (pendingChoices(queryClient) === 0) await store(next);
+      void queryClient.invalidateQueries({ queryKey: [...queryKeys.agent.all(), "skills"] });
     },
   });
+
+  // Skills are fetched per active provider only once the composer is used,
+  // and never carried over across providers while the next provider loads.
+  const [skillsRequested, setSkillsRequested] = useState(false);
+  const skillHarness = choice?.harness;
+  const skillsEnabled = Boolean(skillHarness) && !blocker && skillsRequested;
+
+  const skillsQuery = useQuery({
+    queryKey: queryKeys.agent.skills(skillHarness ?? "claude"),
+    queryFn: async ({ signal }) => {
+      const result = await getAgentSkills(skillHarness!, { signal });
+
+      if (result.error) throw new Error(result.error);
+
+      return result;
+    },
+    enabled: skillsEnabled,
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const skills: AgentSkill[] =
+    skillsEnabled && skillsQuery.data && skillsQuery.data.harness === skillHarness
+      ? skillsQuery.data.skills
+      : [];
+
+  const skillsLoading =
+    skillsEnabled && (skillsQuery.isPending || (skillsQuery.isFetching && !skillsQuery.data));
 
   const remembered = useSyncExternalStore(subscribePrevious, () => previous);
 
@@ -219,6 +248,15 @@ export function useChatAgent(session?: Pick<AgentSession, "harness"> | null) {
       return Boolean(harness && saved && harness !== saved.harness);
     },
     recheck: () => recheck.mutate(),
+    skills,
+    skillsLoading,
+    warmSkills: () => {
+      setSkillsRequested(true);
+
+      if (skillsEnabled && (skillsQuery.isError || skillsQuery.isStale)) {
+        void skillsQuery.refetch();
+      }
+    },
   };
 }
 

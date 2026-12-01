@@ -1,0 +1,346 @@
+// Floating `$` and `/` skill picker shared by the Agent page and Chat drawer composers.
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+
+import type { AgentSkill } from "../../api/types";
+import { HARNESS_LABELS } from "./chatAgent";
+import type { ChatAgent } from "./ChatAgentControls";
+import { applySkillSelection, findSkillTrigger, matchSkills, nativeSkillSigil } from "./skillMatch";
+
+const TOP_INSET = 56;
+
+const BOTTOM_INSET = 12;
+
+function popoverPlacement(textarea: HTMLTextAreaElement | null): CSSProperties {
+  if (!textarea) return { visibility: "hidden" };
+
+  const frame = (textarea.closest(".agent-composer__frame") ?? textarea).getBoundingClientRect();
+  const width = Math.min(Math.max(frame.width, 300), 460, window.innerWidth - 16);
+  const left = Math.max(8, Math.min(frame.left, window.innerWidth - 8 - width));
+  const spaceAbove = frame.top - TOP_INSET - 8;
+  const spaceBelow = window.innerHeight - frame.bottom - BOTTOM_INSET - 8;
+
+  if (spaceAbove < 180 && spaceBelow > spaceAbove) {
+    return {
+      left,
+      top: frame.bottom + 8,
+      width,
+      maxHeight: Math.max(120, Math.min(300, spaceBelow)),
+    };
+  }
+
+  return {
+    left,
+    bottom: window.innerHeight - frame.top + 8,
+    width,
+    maxHeight: Math.max(120, Math.min(300, spaceAbove)),
+  };
+}
+
+export function useSkillAutocomplete({
+  draft,
+  onChange,
+  composerRef,
+  agent,
+  disabled,
+}: {
+  draft: string;
+  onChange: (value: string) => void;
+  composerRef: RefObject<HTMLTextAreaElement | null>;
+  agent: ChatAgent;
+  disabled: boolean;
+}) {
+  const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const [active, setActive] = useState(0);
+  const listId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  const trigger = useMemo(() => {
+    if (disabled || !selection) return null;
+
+    return findSkillTrigger(draft, selection.start, selection.end);
+  }, [disabled, draft, selection]);
+
+  const triggerKey = trigger ? `${trigger.start}:${trigger.char}` : null;
+  const dismissed = Boolean(triggerKey && triggerKey === dismissedKey);
+
+  useEffect(() => {
+    if (!triggerKey) setDismissedKey(null);
+  }, [triggerKey]);
+
+  const warmSkillsRef = useRef(agent.warmSkills);
+
+  warmSkillsRef.current = agent.warmSkills;
+
+  useEffect(() => {
+    if (triggerKey && !disabled) warmSkillsRef.current();
+  }, [triggerKey, disabled]);
+
+  const matches = useMemo(
+    () => (trigger && !dismissed ? matchSkills(agent.skills, trigger.query) : []),
+    [agent.skills, trigger, dismissed],
+  );
+
+  const loadingOnly = Boolean(
+    trigger && !dismissed && matches.length === 0 && agent.skillsLoading && trigger.query === "",
+  );
+
+  const open = !disabled && Boolean(trigger && !dismissed && (matches.length > 0 || loadingOnly));
+
+  const harness = agent.choice?.harness;
+
+  const sigil = nativeSkillSigil(harness);
+
+  useEffect(() => {
+    setActive(0);
+  }, [trigger?.query, triggerKey, harness]);
+
+  const clampedActive = matches.length > 0 ? Math.min(active, matches.length - 1) : 0;
+  const optionId = (index: number) => `${listId}-option-${index}`;
+
+  useEffect(() => {
+    if (!open || matches.length === 0) return;
+    document.getElementById(optionId(clampedActive))?.scrollIntoView?.({ block: "nearest" });
+  }, [open, clampedActive, matches.length, listId]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const onMouseDown = (event: MouseEvent) => {
+      const target = event.target instanceof Node ? event.target : null;
+
+      if (!panelRef.current?.contains(target) && !composerRef.current?.contains(target)) {
+        if (triggerKey) setDismissedKey(triggerKey);
+      }
+    };
+
+    document.addEventListener("mousedown", onMouseDown);
+
+    return () => document.removeEventListener("mousedown", onMouseDown);
+  }, [open, triggerKey, composerRef]);
+
+  const syncSelection = (field: HTMLTextAreaElement) => {
+    setSelection({
+      start: field.selectionStart ?? field.value.length,
+      end: field.selectionEnd ?? field.value.length,
+    });
+  };
+
+  const selectSkill = (skill: AgentSkill) => {
+    if (!trigger) return;
+    const next = applySkillSelection(draft, trigger, skill.name, sigil);
+    setDismissedKey(null);
+    setSelection({ start: next.caret, end: next.caret });
+    onChange(next.value);
+    requestAnimationFrame(() => {
+      const field = composerRef.current;
+
+      if (!field) return;
+      field.focus();
+      field.setSelectionRange(next.caret, next.caret);
+    });
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (!open || event.nativeEvent.isComposing) return false;
+
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (triggerKey) setDismissedKey(triggerKey);
+
+      return true;
+    }
+
+    if (matches.length === 0) return false;
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActive((current) => (current + 1) % matches.length);
+
+      return true;
+    }
+
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActive((current) => (current - 1 + matches.length) % matches.length);
+
+      return true;
+    }
+
+    if (
+      (event.key === "Enter" || event.key === "Tab") &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.shiftKey
+    ) {
+      const chosen = matches[clampedActive];
+
+      if (!chosen) return false;
+      event.preventDefault();
+      selectSkill(chosen);
+
+      return true;
+    }
+
+    return false;
+  };
+
+  const popover = open ? (
+    <SkillPopover
+      panelRef={panelRef}
+      composerRef={composerRef}
+      listId={listId}
+      optionId={optionId}
+      triggerChar={sigil}
+      harnessLabel={harness ? HARNESS_LABELS[harness] : ""}
+      matches={matches}
+      loading={loadingOnly}
+      active={clampedActive}
+      draft={draft}
+      onHover={setActive}
+      onSelect={selectSkill}
+    />
+  ) : null;
+
+  return {
+    open,
+    popover,
+    handleKeyDown,
+    onFocus: (field: HTMLTextAreaElement) => {
+      if (!disabled) agent.warmSkills();
+      syncSelection(field);
+    },
+    onBlur: (relatedTarget: EventTarget | null) => {
+      const target = relatedTarget instanceof Node ? relatedTarget : null;
+
+      if (target && panelRef.current?.contains(target)) return;
+
+      setSelection(null);
+    },
+    onChangeSelection: (field: HTMLTextAreaElement) => {
+      syncSelection(field);
+    },
+    onSelect: syncSelection,
+    ariaProps: {
+      "aria-autocomplete": "list" as const,
+      "aria-expanded": open,
+      "aria-controls": open ? listId : undefined,
+      "aria-activedescendant": open && matches[clampedActive] ? optionId(clampedActive) : undefined,
+    },
+  };
+}
+
+function SkillPopover({
+  panelRef,
+  composerRef,
+  listId,
+  optionId,
+  triggerChar,
+  harnessLabel,
+  matches,
+  loading,
+  active,
+  draft,
+  onHover,
+  onSelect,
+}: {
+  panelRef: RefObject<HTMLDivElement | null>;
+  composerRef: RefObject<HTMLTextAreaElement | null>;
+  listId: string;
+  optionId: (index: number) => string;
+  triggerChar: "$" | "/";
+  harnessLabel: string;
+  matches: AgentSkill[];
+  loading: boolean;
+  active: number;
+  draft: string;
+  onHover: (index: number) => void;
+  onSelect: (skill: AgentSkill) => void;
+}) {
+  const [style, setStyle] = useState<CSSProperties>(() => popoverPlacement(composerRef.current));
+
+  useLayoutEffect(() => {
+    setStyle(popoverPlacement(composerRef.current));
+  }, [composerRef, draft, matches.length]);
+
+  useEffect(() => {
+    const update = () => setStyle(popoverPlacement(composerRef.current));
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [composerRef]);
+
+  return createPortal(
+    <div
+      ref={panelRef}
+      className="chat-agent-popover chat-skill-picker"
+      style={style}
+      onMouseDown={(event) => event.preventDefault()}
+    >
+      <div className="chat-skill-picker__header">
+        <span className="chat-skill-picker__title">
+          Skills
+          {harnessLabel ? (
+            <span className="chat-skill-picker__provider"> · {harnessLabel}</span>
+          ) : null}
+        </span>
+        {!loading ? (
+          <span className="chat-skill-picker__hint" aria-hidden="true">
+            ↑↓ · ↵
+          </span>
+        ) : null}
+      </div>
+      <div className="chat-skill-picker__list" id={listId} role="listbox" aria-label="Skills">
+        {loading ? (
+          <p className="chat-skill-picker__status" role="status">
+            Loading skills…
+          </p>
+        ) : (
+          matches.map((skill, index) => (
+            <div
+              key={skill.name}
+              id={optionId(index)}
+              role="option"
+              aria-selected={index === active}
+              className={`chat-skill-picker__row${index === active ? " is-active" : ""}`}
+              onMouseMove={() => onHover(index)}
+              onClick={() => onSelect(skill)}
+            >
+              <div className="chat-skill-picker__top">
+                <span className="chat-skill-picker__name">
+                  <span className="chat-skill-picker__sigil">{triggerChar}</span>
+                  {skill.name}
+                </span>
+                {skill.scope ? (
+                  <span className="chat-skill-picker__scope">{skill.scope}</span>
+                ) : null}
+              </div>
+              {skill.description ? (
+                <div className="chat-skill-picker__description">{skill.description}</div>
+              ) : null}
+            </div>
+          ))
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+}

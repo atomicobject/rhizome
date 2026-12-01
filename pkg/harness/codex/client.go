@@ -137,6 +137,25 @@ func (c *client) models(ctx context.Context) (modelListResponse, error) {
 	}
 }
 
+func (c *client) refreshPlugins(ctx context.Context, dir string) error {
+	var params pluginListParams
+	if strings.TrimSpace(dir) != "" {
+		params.Cwds = []string{dir}
+	}
+	var result json.RawMessage
+	return c.request(ctx, harness.ErrInitialize, "plugin/list", params, &result, nil)
+}
+
+func (c *client) skills(ctx context.Context, dir string, forceReload bool) (skillsListResponse, error) {
+	params := skillsListParams{ForceReload: forceReload}
+	if strings.TrimSpace(dir) != "" {
+		params.Cwds = []string{dir}
+	}
+	var response skillsListResponse
+	err := c.request(ctx, harness.ErrInitialize, "skills/list", params, &response, nil)
+	return response, err
+}
+
 func (c *client) request(ctx context.Context, phase error, method string, params, result any, notify func(rpcMessage) bool) error {
 	id := c.nextID.Add(1)
 	encodedParams, err := json.Marshal(params)
