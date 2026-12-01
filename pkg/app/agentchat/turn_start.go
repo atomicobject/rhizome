@@ -66,6 +66,12 @@ func (s *Service) queueTurn(ctx context.Context, record turnRecord, caller *call
 }
 
 func (s *Service) startQueuedTurn(session Session, record turnRecord, settings Settings) error {
+	// A turn started directly runs the branch again, so its wakes may follow.
+	if !record.claimed {
+		s.mu.Lock()
+		delete(s.held, session.ID)
+		s.mu.Unlock()
+	}
 	live, turn, err := s.beginTurn(session, record, settings)
 	if err != nil {
 		s.failQueuedTurn(session, record, err)

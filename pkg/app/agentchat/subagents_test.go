@@ -783,3 +783,25 @@ func TestOldProcessCleanupLeavesANewProcesssAgentsRunning(t *testing.T) {
 	require.Equal(t, map[string]string{"Old": statusCancelled, "New": statusRunning}, status)
 	finishTestTurn(parent, "parent-turn", "")
 }
+
+func TestStopAllHoldsWakesUntilAPersonRunsTheChatAgain(t *testing.T) {
+	service, root, parent, parentDriver, childDriver := newSubagentTest(t, 0, true)
+	testDelegate(t, service, root.ID, parent.token(), DelegateRequest{Task: "work", Agent: harness.KindClaude})
+	child := receive(t, childDriver.starts)
+	receive(t, child.turns)
+	require.NoError(t, service.StopAll(t.Context(), root.ID))
+	// A wake that raced the stop, from any path, claims nothing.
+	service.wake(root.ID)
+	select {
+	case <-parentDriver.starts:
+		t.Fatal("a late wake restarted the stopped chat")
+	case <-time.After(300 * time.Millisecond):
+	}
+	_, err := service.SendMessage(t.Context(), root.ID, "carry on")
+	require.NoError(t, err)
+	restarted := receive(t, parentDriver.starts)
+	require.Equal(t, "carry on", receive(t, restarted.turns))
+	finishTestTurn(restarted, "again", "")
+	require.Contains(t, receive(t, restarted.turns), "[Rhizome subagent results]")
+	finishTestTurn(restarted, "delivery", "")
+}

@@ -111,6 +111,9 @@ type turnRecord struct {
 	// stopGeneration is the session's stop count when a wake claimed this
 	// turn; a later Stop all retires the turn's delivery retries.
 	stopGeneration int
+	// claimed marks a turn a wake claimed, rather than one a person or a
+	// parent started directly.
+	claimed bool
 }
 
 type requestRecord struct {

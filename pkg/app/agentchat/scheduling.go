@@ -94,7 +94,7 @@ func (s *Service) wakeAt(sessionID string, generation int) {
 			}
 			s.mu.Lock()
 		}
-		if s.closing || s.stopping[sessionID] || s.stopGeneration(sessionID) != generation {
+		if s.closing || s.stopping[sessionID] || s.held[sessionID] || s.stopGeneration(sessionID) != generation {
 			s.mu.Unlock()
 			return
 		}
@@ -105,7 +105,7 @@ func (s *Service) wakeAt(sessionID string, generation int) {
 			next, events, err = s.store.ClaimNextTurn(s.ctx, sessionID)
 			return events, err
 		})
-		next.stopGeneration = generation
+		next.stopGeneration, next.claimed = generation, true
 		s.mu.Unlock()
 		if err != nil {
 			log.Printf("agent chat: claim next turn: %v", err)

@@ -134,6 +134,9 @@ type Service struct {
 	deliveryRetries map[string]int
 	// Stop all counts, per session, so a retry can tell it was stopped.
 	stopGenerations map[string]int
+	// held lists sessions a Stop all stopped. No wake claims work for one
+	// until a person or a parent starts a turn on it directly.
+	held map[string]bool
 	// stopMu guards stopGenerations, so wake can read one without s.mu.
 	// Lock order: s.mu, then stopMu.
 	stopMu           sync.Mutex
@@ -166,7 +169,7 @@ func NewService(ctx context.Context, vaultPath string, harnesses map[harness.Kin
 	return &Service{
 		ctx: serviceCtx, cancel: cancel, store: store, vaultPath: vaultPath,
 		harnesses: harnesses, broker: NewBroker(), live: make(map[string]*liveSession), stopping: make(map[string]bool),
-		deliveryRetries: make(map[string]int), stopGenerations: make(map[string]int),
+		deliveryRetries: make(map[string]int), stopGenerations: make(map[string]int), held: make(map[string]bool),
 		status:         make(map[harness.Kind]statusCacheEntry),
 		skills:         make(map[harness.Kind]skillsCacheEntry),
 		skillsInFlight: make(map[harness.Kind]*skillsCall),

@@ -106,7 +106,7 @@ This spec makes subagents first class. The chat agent gets a `delegate_task` too
 
 #### Acceptance Criteria
 
-- Stop on the root ends the root's turn and leaves subagents running. Stop all stops the root and every running subagent.
+- Stop on the root ends the root's turn and leaves subagents running. Stop all stops the root and every running subagent, and nothing in that branch starts again on its own: results that arrive afterward wait until a person or a parent starts a turn there.
 - Archiving a root archives every descendant and stops their processes.
 - After Rhizome restarts, subagents that were running show as failed ("Rhizome restarted"), their open requests close, and their parent still receives the outcome.
 
