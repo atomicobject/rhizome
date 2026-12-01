@@ -19,6 +19,7 @@ const AXES = {
  * pane's left edge, or a bottom panel's top edge, where dragging up grows it).
  * While dragging it writes `cssVar` straight onto `target`, so the shell does
  * not re-render on every pointer move, and reports the size on release.
+ * With `onReset`, a double-click returns the panel to its default size.
  */
 export function PanelResizeHandle({
   axis = "x",
@@ -29,6 +30,7 @@ export function PanelResizeHandle({
   cssVar,
   target,
   onResize,
+  onReset,
 }: {
   axis?: keyof typeof AXES;
   label: string;
@@ -38,6 +40,7 @@ export function PanelResizeHandle({
   cssVar: string;
   target: RefObject<HTMLElement | null>;
   onResize: (size: number) => void;
+  onReset?: () => void;
 }) {
   const drag = useRef<{ at: number; start: number; size: number } | null>(null);
   const direction = edge === "end" ? 1 : -1;
@@ -81,7 +84,9 @@ export function PanelResizeHandle({
 
     if (!current) return;
     drag.current = null;
-    onResize(current.size);
+
+    // A click that never moved the handle sets nothing.
+    if (current.size !== current.start) onResize(current.size);
   };
 
   return (
@@ -99,6 +104,8 @@ export function PanelResizeHandle({
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
+      onDoubleClick={onReset}
+      title={onReset ? "Double-click to reset" : undefined}
     />
   );
 }

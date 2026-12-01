@@ -6,7 +6,7 @@ aliases:
   - Experiences
 summary: "Any module, whether a bundled starter, a team's own module, or an ejected starter, can ship an experience: a folder of views with an experience.yml that Rhizome runs as one site, with one long-lived frame per experience in a host frame layer, a sidebar panel at the bottom of the Notes sidebar, a shared record-page shell, reads cached on a composite index generation, cacheable kit assets, and query-layer fixes that make whole-scope and record reads fast for any starter. Rhizome ships one built-in panel, Files, which holds the slot whenever no experience panel does."
 spec-status: active
-last-updated: 2026-11-28
+last-updated: 2026-12-01
 ---
 
 # Experiences
@@ -97,6 +97,7 @@ This spec adds the **experience**: a folder of views inside any views root, decl
 - Inside an experience that declares a panel, the panel shows for every subject the experience presents (R6) and stays the same frame and the same component as the subject changes.
 - The sidebar shows one bottom panel. An experience panel replaces Files rather than stacking above it; every other subject shows Files. Files shows the vault's folders and note files as a tree, opens a note on activation, selects the active note and opens the folders above it, and starts open.
 - The panel has split, minimised, and cover states, a keyboard-operable divider, and a remembered height, and never changes the outer sidebar's visibility, width, or toggle.
+- Until the person drags the divider, a split panel fits its content and takes at most 40% of the sidebar, so the navigation above keeps the rest and the panel scrolls instead; a double-click on the divider returns a dragged panel to that size.
 
 ### US5 - Read once per index change
 
@@ -214,6 +215,7 @@ This spec adds the **experience**: a folder of views inside any views root, decl
   - States: split, with a divider; minimised to its title bar; and cover, filling the sidebar's contents. Cover hides the normal navigation and makes it inert; minimised hides the panel body and makes it inert; the title bar and its controls stay reachable. Before hiding a region that holds focus, the host moves focus to the panel's surviving control. Escape returns from cover to split after a child menu has had the chance to consume it. Cover is not modal.
   - Divider: a focusable separator with an accessible name, value attributes, Up and Down in 16 px steps, Home and End; `PanelResizeHandle.tsx` is generalised with an axis so one implementation serves width and height.
   - Persistence: split height and minimised state through the view preference service, keyed by vault and the panel's experience identity (or `builtin:folder`), never by content.
+  - Default height: with no saved height, a split panel fits its content: the panel frame reports its document's height with `rhizome:content-height` while the panel page shows, and the slot adds its title bar. The height is at least the divider's 120 px minimum and at most 40% of the slot, so the navigation keeps priority and a taller page scrolls inside the panel. Until the frame reports (and for Files), the 280 px initial height stands in, under the same cap. A height set from the divider is saved and wins; a double-click on the divider clears it (Drew, 2026-12-01).
   - Shortcuts and motion: the workbench sidebar shortcut keeps working while focus is inside a panel frame, with the same text-field exclusion; motion respects reduced-motion settings.
   - Colour: panel text uses `--chrome-text` and `--chrome-muted`; a new token `--chrome-link` (`#75b9b5` in both appearances, at least 4.25:1 on every chrome background in `tokens.css`, checked by `themes.test.ts`) is for lines and highlighted marks only, never text.
   - The panel never changes the outer sidebar's visibility, width, or toggle (SPEC-0128).

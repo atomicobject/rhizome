@@ -16,6 +16,7 @@ import {
 import { isPlainObject, isString } from "../src/api/parse";
 import {
   CLOSE_PAGE_MESSAGE,
+  CONTENT_HEIGHT_MESSAGE,
   FRAME_READY_MESSAGE,
   LOCATION_ACCEPTED_MESSAGE,
   LOCATION_MESSAGE,
@@ -432,6 +433,31 @@ function PageView({ frame, page }: { frame: ExperienceFrame; page: Page }) {
   );
 }
 
+/**
+ * While the panel page shows, tells the host how tall the document is, so the
+ * sidebar can size the panel to it. The root element's height is its content's
+ * unless a page stretches it to the frame.
+ */
+function useReportContentHeight(reporting: boolean) {
+  useEffect(() => {
+    if (!reporting) return;
+    const root = document.documentElement;
+    let last = -1;
+
+    const observer = new ResizeObserver(() => {
+      const height = Math.ceil(root.getBoundingClientRect().height);
+
+      if (height === last) return;
+      last = height;
+      post({ type: CONTENT_HEIGHT_MESSAGE, height });
+    });
+
+    observer.observe(root);
+
+    return () => observer.disconnect();
+  }, [reporting]);
+}
+
 /** Renders a frame's pages: the active one visible, the retained ones hidden. */
 export function ExperiencePages({ frame }: { frame: ExperienceFrame }): ReactNode {
   const state = useSyncExternalStore(frame.subscribe, frame.state);
@@ -442,6 +468,8 @@ export function ExperiencePages({ frame }: { frame: ExperienceFrame }): ReactNod
     if (active && !state.suspended) window.scrollTo(0, active.scroll);
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [active?.tabId, active?.shownAt, state.suspended]);
+
+  useReportContentHeight(active?.tabId === PANEL_TAB_ID && !state.suspended);
 
   return state.pages.map((page) => {
     // Rendered once its module settled (see track); the frame publishes then.

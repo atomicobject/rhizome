@@ -95,6 +95,8 @@ The most specific level wins, so an experience that lists a type in `types` take
 
 The panel runs in its own frame and keeps one page: a new subject updates that page in place, so the component stays mounted and its own state (find text, lists, scroll) survives navigation. Read the active subject with `useViewLocation()` or `useViewContext()`, and keep what the panel remembers in `useViewPreference`, which is scoped to the panel's experience rather than to the subject. Draw lines and highlighted marks with `--chrome-link` and text with `--chrome-text` and `--chrome-muted`, since the panel sits on the sidebar's chrome.
 
+The sidebar sizes the panel to its page's height, up to 40% of the sidebar; a taller page scrolls inside the panel, and the sidebar's navigation keeps the rest. Let the page take its natural height: a root stretched to the frame (`height: 100%` or `100vh` on `html`, `body`, or the page's root) reports the frame's height instead, so the panel never shrinks to fit. Dragging the divider sets a height that is remembered and wins; a double-click on the divider returns to the fitted height.
+
 An experience panel may declare view params to read matching values from the active workspace URL. Keep these params non-identity to preserve the panel's local state as the active subject changes.
 
 ## Tailwind

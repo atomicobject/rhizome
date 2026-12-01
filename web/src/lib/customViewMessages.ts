@@ -155,6 +155,13 @@ export const GENERATION_MESSAGE = "rhizome:generation";
 /** Any frame → host: a startup phase mark (SPEC-0136 R10). `{ phase, at, tabId?, navigationId? }` */
 export const PHASE_MESSAGE = "rhizome:phase";
 
+/**
+ * Panel frame → host: the height of the frame's document, in CSS pixels,
+ * whenever it changes while the panel page shows. `{ height }`. The sidebar
+ * sizes the panel to it until the person drags the divider (SPEC-0136 R6).
+ */
+export const CONTENT_HEIGHT_MESSAGE = "rhizome:content-height";
+
 /** The tab ID of a panel frame's one page (SPEC-0136 R6). */
 export const PANEL_TAB_ID = "panel";
 
@@ -228,6 +235,7 @@ export type ViewMessage = PageStamp &
     | { type: typeof LOCATION_ACCEPTED_MESSAGE; tabId: string; navigationId: string }
     | { type: typeof LOCATION_RENDERED_MESSAGE; tabId: string; navigationId: string; at: number }
     | { type: typeof PHASE_MESSAGE; phase: ExperiencePhase; at: number }
+    | { type: typeof CONTENT_HEIGHT_MESSAGE; height: number }
   );
 
 export type HostMessage =

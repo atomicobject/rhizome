@@ -5,6 +5,7 @@
 import type { NodeRef, OntologyEditOp } from "../api/types";
 import {
   CHAT_RESULT_MESSAGE,
+  CONTENT_HEIGHT_MESSAGE,
   EDIT_SESSION_HELLO_MESSAGE,
   EDIT_SESSION_MESSAGE,
   FRAME_READY_MESSAGE,
@@ -69,7 +70,8 @@ export type ViewRequest =
   | { kind: "frame-ready" }
   | { kind: "location-accepted"; tabId: string; navigationId: string }
   | { kind: "location-rendered"; tabId: string; navigationId: string; at: number }
-  | { kind: "phase"; phase: ExperiencePhase; at: number };
+  | { kind: "phase"; phase: ExperiencePhase; at: number }
+  | { kind: "content-height"; height: number };
 
 /** The requests every host carries out the same way; the rest are frame plumbing. */
 export type ServiceRequest = Extract<
@@ -178,6 +180,13 @@ export function viewRequest(
 
     // SAFETY: checked against PHASES above.
     return { kind: "phase", phase: data.phase as ExperiencePhase, at: data.at };
+  }
+
+  if (data.type === CONTENT_HEIGHT_MESSAGE) {
+    if (!("height" in data) || typeof data.height !== "number" || !(data.height >= 0))
+      return reject("Invalid height: expected a nonnegative number");
+
+    return { kind: "content-height", height: data.height };
   }
 
   if (data.type === OPEN_NOTE_MESSAGE) {

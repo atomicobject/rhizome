@@ -1,5 +1,13 @@
 import { buildRailGroups, groupLabel, label, type RailGroup } from "./noteRailGroups";
-import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import type {
   OntologyEditSessionResponse,
@@ -33,6 +41,8 @@ import { groupStandaloneViews } from "./viewCatalog";
 const EXPANDED_KEY = "rhizome:notes:left-rail:expanded:v1";
 
 const FILES_PANEL: SidebarPanel = { identity: FILES_PANEL_IDENTITY, title: "Files" };
+
+const noSubscribe = () => () => {};
 
 // Pins are `view:<id>` and `type:<name>` keys, in the order they were pinned.
 const pinnedKey = (vaultKey: string | null) =>
@@ -192,12 +202,17 @@ export const NotesLeftRail = memo(function NotesLeftRail({
 
   const hostsView = panelView !== undefined && frames !== undefined && panelServices !== undefined;
 
+  const contentHeight = useSyncExternalStore(frames?.subscribe ?? noSubscribe, () =>
+    frames && panel?.kind === "view" ? frames.panelContentHeight(panel.experienceKey) : null,
+  );
+
   const slotPanel: SidebarPanel | null =
     hostsView && panel
       ? {
           identity: panelIdentity(panel) ?? "",
           title: panelView.name,
           owns: panel.kind === "view" ? panelFrameId(panel.experienceKey) : undefined,
+          contentHeight,
         }
       : null;
 

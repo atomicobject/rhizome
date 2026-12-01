@@ -1,9 +1,10 @@
 // The panel frame's one page (SPEC-0136 R6): it stays mounted across subjects.
 import { act, screen } from "@testing-library/react";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { PANEL_TAB_ID, PHASE_MESSAGE } from "../src/lib/customViewMessages";
+import { CONTENT_HEIGHT_MESSAGE, PANEL_TAB_ID, PHASE_MESSAGE } from "../src/lib/customViewMessages";
+import { installFakeLayout } from "../src/test/fakeLayout";
 import { jsonReply } from "../src/test/fakeFetch";
 import { useActionQuery } from "./actions";
 import { record, withExperienceFrame } from "./experienceFrameHarness";
@@ -13,6 +14,26 @@ import { useViewContext } from "./viewContext";
 const { http, start, locate, sent } = withExperienceFrame();
 
 describe("the panel page", () => {
+  it("tells the host the document's height, so the sidebar can fit the panel to it", async () => {
+    const restore = installFakeLayout();
+
+    const rect = vi
+      .spyOn(document.documentElement, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 240, 348.4));
+
+    try {
+      start({ panel: () => <p>Contents</p> });
+      await locate(PANEL_TAB_ID, "p-1", { view: "panel", context: record("a.md") });
+      await screen.findByText("Contents");
+      expect(sent(CONTENT_HEIGHT_MESSAGE)).toEqual([
+        expect.objectContaining({ type: CONTENT_HEIGHT_MESSAGE, height: 349 }),
+      ]);
+    } finally {
+      rect.mockRestore();
+      restore();
+    }
+  });
+
   it("keeps one component across subjects with a new navigation each time", async () => {
     function Panel() {
       const [notes, setNotes] = useState("");
