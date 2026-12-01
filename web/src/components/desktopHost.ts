@@ -77,7 +77,7 @@ export type DesktopReport = {
   request?: NumberedRequest;
   /** The repository's open task items that need the person, unsnoozed. */
   tasks?: DesktopTasks;
-  /** Non-blocking background processes active in the workspace (indexing, starter setup, experiences). */
+  /** Non-blocking background processes active in the workspace (indexing and starter setup). */
   activity?: DesktopActivity;
 };
 

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type CSSProperties, lazy, Suspense, useEffect, useRef, useState } from "react";
+import { type CSSProperties, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { getStatus } from "../api/client";
 import { vaultLabel } from "../lib/labels";
@@ -46,6 +46,11 @@ import { validationHealth } from "./validation/validationPresentation";
 type Route = Section;
 
 const GraphQLExplorer = lazy(() => import("./GraphQLExplorer"));
+
+/** Cuts at a code point, so the Desktop's JSON decoder never sees half a surrogate pair. */
+function truncate(text: string, limit: number): string {
+  return Array.from(text).slice(0, limit).join("");
+}
 
 function isExplorerPath(pathname: string): boolean {
   return pathname === "/explorer" || pathname.startsWith("/explorer/");
@@ -242,22 +247,25 @@ function DesktopReporter({ route }: { route: Route }) {
   const tasks = useDesktopTasks();
   const activities = useBackgroundActivities();
 
-  const activity =
-    activities.length > 0
-      ? {
-          count: activities.length,
-          items: activities.slice(0, 8).map((item) => {
-            const entry: DesktopActivityItem = {
-              id: item.id.slice(0, 120),
-              title: item.title.slice(0, 120),
-            };
+  const activity = useMemo(
+    () =>
+      activities.length > 0
+        ? {
+            count: activities.length,
+            items: activities.slice(0, 8).map((item) => {
+              const entry: DesktopActivityItem = {
+                id: truncate(item.id, 120),
+                title: truncate(item.title, 120),
+              };
 
-            if (item.detail) entry.detail = item.detail.slice(0, 240);
+              if (item.detail) entry.detail = truncate(item.detail, 240);
 
-            return entry;
-          }),
-        }
-      : undefined;
+              return entry;
+            }),
+          }
+        : undefined,
+    [activities],
+  );
 
   // The Agent page is the full chat, so it has no right pane.
   const pane = useShellPanes();

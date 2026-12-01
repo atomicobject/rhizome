@@ -50,7 +50,7 @@ function ActivityPopover({
 
 /**
  * Top-bar activity indicator for the browser header. Appears only when
- * non-blocking background processes (indexing, starter setup, or experience
+ * non-blocking background processes (indexing or starter setup
  * activity) are active. Hovering shows the list of active processes; clicking
  * pins the popover open until dismissed.
  */
@@ -63,10 +63,14 @@ export function ActivityIndicator() {
   const open = (pinned || hovered) && activities.length > 0;
 
   useEffect(() => {
-    if (!pinned) return;
+    if (!open) return;
 
+    // Escape closes a hovered list too; it reopens on the next pointer entry.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPinned(false);
+      if (event.key === "Escape") {
+        setPinned(false);
+        setHovered(false);
+      }
     };
 
     const onPointerDown = (event: MouseEvent) => {
@@ -82,7 +86,7 @@ export function ActivityIndicator() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("mousedown", onPointerDown);
     };
-  }, [pinned]);
+  }, [open]);
 
   useEffect(() => {
     if (activities.length === 0) {

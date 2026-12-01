@@ -138,7 +138,7 @@ export function PageTools({
   );
 }
 
-/** Shows non-blocking background activity (indexing, starter setup, experiences)
+/** Shows non-blocking background activity (indexing and starter setup)
  * in the toolbar without pushing workspace content down. Hover lists active
  * processes; clicking toggles the live popover in the page. */
 function ActivityBadge({ state, onOpen }: { state: PageState; onOpen: () => void }) {
@@ -149,7 +149,7 @@ function ActivityBadge({ state, onOpen }: { state: PageState; onOpen: () => void
       ? activity.items[0].title
       : `${activity.count} active`;
   const lines = activity.items.map((item) =>
-    item.detail ? `• ${item.title} — ${item.detail}` : `• ${item.title}`,
+    item.detail ? `• ${item.title} · ${item.detail}` : `• ${item.title}`,
   );
   const tooltip = lines.length
     ? `Background activity:\n${lines.join("\n")}`

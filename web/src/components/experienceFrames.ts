@@ -5,7 +5,6 @@
 // (tab PANEL_TAB_ID), and counts toward the same K. The frame layer and the
 // panel slot render what this store holds; the store owns every message.
 import { isString } from "../api/parse";
-import { clearBackgroundActivitiesByPrefix, setBackgroundActivity } from "./backgroundActivity";
 import {
   recordExperienceCount,
   recordExperiencePhase,
@@ -242,7 +241,6 @@ export class ExperienceFrames {
     frame.awaiting = null;
     frame.pending = null;
     frame.window = null;
-    clearBackgroundActivitiesByPrefix(`frame:${frame.id}:`);
 
     if (this.frames.get(frame.key) === frame) this.frames.delete(frame.key);
   }
@@ -551,13 +549,6 @@ export class ExperienceFrames {
 
         return;
       case "rendered":
-        return;
-      case "activity":
-        setBackgroundActivity(
-          `frame:${frame.id}:${request.id}`,
-          request.activity ? { ...request.activity, source: "experience" } : null,
-        );
-
         return;
       default:
         break;

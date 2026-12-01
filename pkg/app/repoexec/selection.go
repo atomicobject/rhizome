@@ -14,6 +14,7 @@ import (
 	appupdate "github.com/atomicobject/rhizome/pkg/app/update"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
 
 const (
@@ -173,10 +174,6 @@ func devAppPinDecision(pin, exe, warning string) (Decision, bool) {
 	if !ok {
 		return Decision{}, false
 	}
-	version, err := ProbeVersion(devApp)
-	if err != nil || version != pin {
-		return Decision{}, false
-	}
 	devAppAbs, err := filepath.Abs(devApp)
 	if err != nil {
 		return Decision{}, false
@@ -185,8 +182,12 @@ func devAppPinDecision(pin, exe, warning string) (Decision, bool) {
 	if err != nil {
 		return Decision{}, false
 	}
+	// Already running the Dev app's rzm: its own build version answers without a probe.
 	if SameExecutablePath(exeAbs, devAppAbs) {
-		return Decision{Warning: warning}, true
+		return Decision{Warning: warning}, version.Version == pin
+	}
+	if probed, err := ProbeVersion(devAppAbs); err != nil || probed != pin {
+		return Decision{}, false
 	}
 	return Decision{Delegate: true, Target: devAppAbs, Warning: warning}, true
 }
@@ -208,11 +209,11 @@ func ProbeVersion(target string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	version := ParseVersionOutput(string(out))
-	if version == "" {
+	reported := ParseVersionOutput(string(out))
+	if reported == "" {
 		return "", fmt.Errorf("selected executable did not report a version")
 	}
-	return version, nil
+	return reported, nil
 }
 
 func ParseVersionOutput(out string) string {

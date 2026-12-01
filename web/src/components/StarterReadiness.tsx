@@ -277,7 +277,7 @@ export function StarterReadiness() {
     [query.refetch],
   );
 
-  const data = query.data;
+  const data = query.isError ? undefined : query.data;
 
   // Routine checking/working states report into the top-bar activity indicator
   // so they never push workspace content down. Blocking/actionable states

@@ -51,5 +51,11 @@ describe("ActivityIndicator", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByTestId("activity-popover")).toBeNull();
+
+    // Escape also closes a list opened by hover while the pointer stays put.
+    fireEvent.mouseEnter(trigger);
+    expect(screen.getByTestId("activity-popover")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("activity-popover")).toBeNull();
   });
 });

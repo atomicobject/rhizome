@@ -8,6 +8,7 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/paths"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 	"github.com/stretchr/testify/require"
 )
 
@@ -153,6 +154,9 @@ func TestManagedPinDispatchesToExactMatchingDevAppWithoutBootstrap(t *testing.T)
 	require.Equal(t, devApp, decision.Target)
 
 	// Already running on the matching Dev app binary does not re-delegate or bootstrap.
+	previous := version.Version
+	version.Version = "v0.54.0"
+	t.Cleanup(func() { version.Version = previous })
 	self := DecisionFor([]string{"search", "hello"}, root, devApp)
 	require.NoError(t, self.Err)
 	require.False(t, self.Bootstrap)

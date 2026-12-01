@@ -170,7 +170,7 @@ it("shows the toolbar activity badge with hover details and sends the activity c
   expect(badge).toHaveTextContent("2 active");
   expect(badge).toHaveAttribute(
     "title",
-    "Background activity:\n• Indexing — Updating index…\n• AO Knowledge Base — Publishing the Knowledge Base index",
+    "Background activity:\n• Indexing · Updating index…\n• AO Knowledge Base · Publishing the Knowledge Base index",
   );
   fireEvent.click(badge);
   expect(command).toHaveBeenCalledWith({ command: "activity" });

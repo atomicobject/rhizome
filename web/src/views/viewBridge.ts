@@ -4,7 +4,6 @@
 // slot each own their frames and route messages here.
 import type { NodeRef, OntologyEditOp } from "../api/types";
 import {
-  ACTIVITY_MESSAGE,
   EDIT_SESSION_HELLO_MESSAGE,
   EDIT_SESSION_MESSAGE,
   FRAME_READY_MESSAGE,
@@ -25,7 +24,6 @@ import {
   type HostMessage,
   type IssueScope,
   type PageStamp,
-  type ViewActivity,
 } from "../lib/customViewMessages";
 import { isPseudoType } from "../components/notesRoute";
 import { notifyLocationChange } from "../components/locationStore";
@@ -66,8 +64,7 @@ export type ViewRequest =
   | { kind: "frame-ready" }
   | { kind: "location-accepted"; tabId: string; navigationId: string }
   | { kind: "location-rendered"; tabId: string; navigationId: string; at: number }
-  | { kind: "phase"; phase: ExperiencePhase; at: number }
-  | { kind: "activity"; id: string; activity: ViewActivity | null };
+  | { kind: "phase"; phase: ExperiencePhase; at: number };
 
 /** The requests every host carries out the same way; the rest are frame plumbing. */
 export type ServiceRequest = Extract<
@@ -285,35 +282,6 @@ export function viewRequest(
     if (query !== undefined) search.query = query;
 
     return { kind: "open-search", search };
-  }
-
-  if (data.type === ACTIVITY_MESSAGE) {
-    if (!("id" in data) || !nonblank(data.id) || data.id.length > 120)
-      return reject("Invalid activity id: expected a nonblank string");
-
-    const raw = "activity" in data ? data.activity : undefined;
-
-    if (raw === null) return { kind: "activity", id: data.id.trim(), activity: null };
-
-    if (typeof raw !== "object" || raw === undefined)
-      return reject("Invalid activity payload: expected an object or null");
-
-    const title = "title" in raw ? raw.title : undefined;
-    const detail = "detail" in raw ? raw.detail : undefined;
-
-    if (!nonblank(title) || title.length > 120)
-      return reject("Invalid activity title: expected a nonblank string");
-
-    if (detail !== undefined && (typeof detail !== "string" || detail.length > 240))
-      return reject("Invalid activity detail: expected a string");
-
-    return {
-      kind: "activity",
-      id: data.id.trim(),
-      activity: detail?.trim()
-        ? { title: title.trim(), detail: detail.trim() }
-        : { title: title.trim() },
-    };
   }
 
   return reject("Unsupported message type");

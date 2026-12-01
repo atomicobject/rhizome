@@ -36,8 +36,6 @@ export * from "./preferences";
 
 export * from "./actions";
 
-export { reportActivity, useBackgroundActivity, type ViewActivity } from "./activity";
-
 export { markReady, RETAINED_PAGES, useMarkReady } from "./experienceFrame";
 
 export { RecordPage, type RecordPageProps } from "./record-page";

@@ -1,11 +1,11 @@
 // Unified background activity store for non-blocking, in-progress work
-// (indexing, starter setup, and custom experiences). Blocking or actionable
+// (indexing and starter setup). Blocking or actionable
 // failures stay in their own banners; routine work reports here and renders
 // in the top-bar ActivityIndicator (and Desktop toolbar) without shifting
 // page layout.
 import { useEffect, useSyncExternalStore } from "react";
 
-export type BackgroundActivitySource = "index" | "starter" | "experience";
+export type BackgroundActivitySource = "index" | "starter";
 
 export type BackgroundActivity = {
   id: string;

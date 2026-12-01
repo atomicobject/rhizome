@@ -16,7 +16,7 @@
 - The window no longer rubber-bands as a whole when you scroll past its edge, in Rhizome Desktop and in browsers.
 - Rhizome Desktop automatically runs its bundled executable when a worktree pins that exact version without downloading a release, and offers "Use the app’s Rhizome" on unavailable managed pins to save the app's bundled executable for that worktree and reopen while keeping the shared pin.
 - Indexing and routine starter setup progress now show in a toolbar activity indicator instead of a banner that pushes the page down. Hover it to see what is running, or click to keep the list open. Errors and setup steps that need you still show as banners.
-- AO KB index publishing runs its adapter and vault hashing half as often per pass.
+- AO KB setup reuses the model export it already ran when it publishes and verifies the index, so each pass starts fewer adapter processes.
 - The Notes sidebar groups are tighter, People sits under Other, and a group backed by an experience uses the experience's title, so AO KB's group reads Knowledge Base.
 - `rzm` runs an installed Rhizome Dev app's executable when a repository pins that exact unreleased version, instead of failing to download it.
 
