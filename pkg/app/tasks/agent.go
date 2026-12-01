@@ -70,9 +70,12 @@ func (a HarnessAgent) RunPrompt(ctx context.Context, req AgentRequest) (AgentRes
 				if event.Phase != harness.PhaseCancelled {
 					_ = session.Respond(event.RequestID, harness.DecisionDeny)
 				}
+				mu.Unlock()
 				continue
 			}
+			// A CLI subagent's activity is not the task's own reply.
 			if event.ParentItemID != "" {
+				mu.Unlock()
 				continue
 			}
 			switch event.Kind {
