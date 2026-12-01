@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { OntologyEditOp, OntologyEditSessionResponse, ViewCatalogEntry } from "../api/types";
 import {
+  CHAT_RESULT_MESSAGE,
   EDIT_SESSION_HELLO_MESSAGE,
   EDIT_SESSION_MESSAGE,
   OPEN_COLLECTION_MESSAGE,
@@ -12,6 +13,7 @@ import {
   OPEN_SEARCH_MESSAGE,
   OPEN_VIEW_MESSAGE,
   PARAMS_CHANGED_MESSAGE,
+  SEND_TO_CHAT_MESSAGE,
   STAGE_OPS_MESSAGE,
   STAGE_RESULT_MESSAGE,
   VAULT_EVENT_MESSAGE,
@@ -21,6 +23,7 @@ import {
 } from "../lib/customViewMessages";
 import { isPlainObject } from "../api/parse";
 import { publishVaultEvent } from "../query/vaultEvents";
+import { setChatAvailable } from "./chat/chatSession";
 import { CustomViewFrame } from "./CustomViewFrame";
 
 const view: ViewCatalogEntry = {
@@ -164,6 +167,38 @@ describe("CustomViewFrame", () => {
 
     rerender(<CustomViewFrame {...props} context={delivery} />);
     expect(screen.getByTitle("Action Board")).toBe(frame);
+  });
+
+  it("refuses a chat request from a view in a hidden tab", () => {
+    setChatAvailable(true);
+    onTestFinished(() => setChatAvailable(false));
+
+    const { container } = render(
+      <div inert>
+        <CustomViewFrame view={view} session={null} onOpenNote={vi.fn()} onStageOps={vi.fn()} />
+      </div>,
+    );
+
+    const frame = screen.getByTitle<HTMLIFrameElement>("Action Board");
+    const sent = vi.spyOn(frame.contentWindow!, "postMessage");
+    const request = { type: SEND_TO_CHAT_MESSAGE, text: "Summarize this", mode: "draft" };
+
+    post(frame.contentWindow, window.location.origin, { ...request, requestId: "c1" });
+    expect(sent).toHaveBeenLastCalledWith(
+      {
+        type: CHAT_RESULT_MESSAGE,
+        requestId: "c1",
+        error: expect.stringContaining("not on screen"),
+      },
+      window.location.origin,
+    );
+
+    container.querySelector("[inert]")!.removeAttribute("inert");
+    post(frame.contentWindow, window.location.origin, { ...request, requestId: "c2" });
+    expect(sent).toHaveBeenLastCalledWith(
+      { type: CHAT_RESULT_MESSAGE, requestId: "c2" },
+      window.location.origin,
+    );
   });
 
   it("keeps the current view on screen until the next one has loaded", async () => {

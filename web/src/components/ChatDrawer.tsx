@@ -334,10 +334,11 @@ export function ChatPanel() {
     }
   };
 
-  // A view's text sends once the pane can take it: after a running turn, and
-  // never while the agent is unavailable, when it stays in the composer.
+  // A view's text sends once the pane can take it: once settings load, after a
+  // running turn, and never while the agent is unavailable, when it stays in
+  // the composer.
   useEffect(() => {
-    if (submit === null || running) return;
+    if (submit === null || running || !agent.loaded) return;
     const text = takeChatSubmit();
 
     if (text && !blocked) void send(text);

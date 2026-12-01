@@ -136,6 +136,25 @@ describe("Chat in the right pane", () => {
     expect(composer).toHaveValue("half a thought\n\nPrepare another");
   });
 
+  it("sends a view's request that arrives before the chat settings load", async () => {
+    setChatAvailable(true);
+    onTestFinished(() => setChatAvailable(false));
+    const loading = deferredReply<AgentSettingsResponse>();
+    http
+      .on("GET", "/api/agent/settings", () => loading.promise)
+      .json("POST", "/api/agent/sessions", { session: session() })
+      .json("GET", "/api/agent/sessions/agt-1", { session: session(), messages: [], events: [] })
+      .json("POST", "/api/agent/sessions/agt-1/messages", { session: session() });
+    render(<ChatDrawer />);
+
+    act(() => void chatFromView("Prepare a brief", "send"));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(http.count("POST", "/api/agent/sessions")).toBe(0);
+
+    await act(async () => loading.resolve(settingsWith(readyStatus)));
+    await waitFor(() => expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1));
+  });
+
   it("holds a message until the permission mode chosen just before it is saved", async () => {
     window.localStorage.setItem(SESSION_KEY, "agt-1");
     const saving = deferredReply<AgentSettingsResponse>();

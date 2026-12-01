@@ -162,6 +162,8 @@ export function useChatAgent(session?: Pick<AgentSession, "harness"> | null) {
 
   return {
     response,
+    /** Settings have loaded, so `blocker` and `saved` reflect the person's choice. */
+    loaded: query.isSuccess,
     choice,
     blocker,
     readError: query.error,

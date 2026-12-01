@@ -33,7 +33,7 @@ import {
   messageStamp,
   pushViewParams,
   runServiceRequest,
-  staleChatResult,
+  offScreenChatResult,
   staleStageResult,
   viewRequest,
 } from "../views/viewBridge";
@@ -561,8 +561,14 @@ export class ExperienceFrames {
     if (!page || page.navigationId !== stamp.navigationId) {
       if (request.kind === "hello") reply({ type: EDIT_SESSION_MESSAGE, ...this.session });
       else if (request.kind === "stage") reply(staleStageResult(request.requestId));
-      else if (request.kind === "chat") reply(staleChatResult(request.requestId));
+      else if (request.kind === "chat") reply(offScreenChatResult(request.requestId));
       else console.warn(`[Rhizome experience] Rejected ${request.kind} from a stale page`);
+
+      return;
+    }
+
+    if (request.kind === "chat" && (frame.suspended || frame.activeTab !== stamp.tabId)) {
+      reply(offScreenChatResult(request.requestId));
 
       return;
     }

@@ -411,9 +411,12 @@ function chatResult(requestId: string, error?: string): HostMessage {
     : { type: CHAT_RESULT_MESSAGE, requestId };
 }
 
-/** The answer to a chat request from a page whose navigation is no longer current. */
-export const staleChatResult = (requestId: string) =>
-  chatResult(requestId, "This page changed before its chat request arrived. Try again.");
+/**
+ * The answer to a chat request from a page that is not on screen. Chat
+ * attaches what the person is looking at, which would be another page.
+ */
+export const offScreenChatResult = (requestId: string) =>
+  chatResult(requestId, "This page is not on screen, so its chat request was not sent.");
 
 /**
  * A params change from a view becomes a workspace history entry; the location
