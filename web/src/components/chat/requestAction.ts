@@ -30,14 +30,21 @@ function changed() {
   for (const listener of listeners) listener();
 }
 
+// Another frame saved a choice, so storage holds the latest one again.
+function storedElsewhere(event: StorageEvent) {
+  if (event.key !== KEY) return;
+  stored = true;
+  changed();
+}
+
 function subscribe(listener: () => void) {
-  if (listeners.size === 0) window.addEventListener("storage", changed);
+  if (listeners.size === 0) window.addEventListener("storage", storedElsewhere);
   listeners.add(listener);
 
   return () => {
     listeners.delete(listener);
 
-    if (listeners.size === 0) window.removeEventListener("storage", changed);
+    if (listeners.size === 0) window.removeEventListener("storage", storedElsewhere);
   };
 }
 

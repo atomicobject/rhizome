@@ -1,8 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { setRequestAction } from "../src/components/chat/requestAction";
 import { CHAT_RESULT_MESSAGE, SEND_TO_CHAT_MESSAGE } from "../src/lib/customViewMessages";
+// Loaded once up front, so the first test's fresh import reuses the transform
+// instead of compiling the whole kit inside its timeout.
+import "./index";
 
 const parentDescriptor = Object.getOwnPropertyDescriptor(window, "parent")!;
 
@@ -168,4 +171,12 @@ it("keeps the choice made here when browser storage is full", async () => {
   fireEvent.click(screen.getByRole("menuitemradio", { name: "Copy request" }));
   expect(await screen.findByText("Copied.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Copy request" })).toBeVisible();
+
+  // Another frame saves Send once storage has room again.
+  vi.mocked(Storage.prototype.setItem).mockRestore();
+  window.localStorage.setItem("rhizome:request-action:v1", "chat");
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: "rhizome:request-action:v1" }));
+  });
+  expect(screen.getByRole("button", { name: "Send to Rhizome chat" })).toBeVisible();
 });
