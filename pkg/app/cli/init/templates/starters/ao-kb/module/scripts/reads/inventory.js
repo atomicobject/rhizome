@@ -4,7 +4,9 @@
 // own `current` value. A thin pager and counter: it judges nothing.
 // rzm agent code execute --session-id <id> --input '{"type":"Assertion","groupBy":["kind","confidence"],"aoProducts":null,"aoClaimsFile":"/tmp/ao-claims.json"}' < .rhizome/modules/ao-kb/scripts/reads/inventory.js
 const args = input?.input ?? input ?? {};
-const { type, groupBy = [], filters = [], aoClaimsFile, includeArchived = false } = args;
+const { groupBy = [], filters = [], aoClaimsFile, includeArchived = false } = args;
+// A root name (`assertion`, `aOKBModel_flow_single`) names its type with the first letter raised.
+const type = args.type ? args.type[0].toUpperCase() + args.type.slice(1) : args.type;
 const aoProducts = args.aoProducts ?? null;
 if (!type || !Array.isArray(groupBy)) {
   throw new Error('Pass --input \'{"type": "Assertion", "groupBy": ["kind"], "aoProducts": null}\'');
