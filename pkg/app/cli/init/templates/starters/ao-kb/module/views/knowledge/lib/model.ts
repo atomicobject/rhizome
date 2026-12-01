@@ -6,6 +6,30 @@ import type { Assertion, Ref } from "./knowledge.ts";
 import { readVaultText } from "./passage.ts";
 import type { ReadText } from "./passage.ts";
 
+/** The AO kind of a concrete model type, whatever its origin (`single`, or `product` and
+ * `account` in a product-mode KB): `AOKBModel_worker_2d_job_product` → `worker-job`. Every `_`
+ * in a kind is part of an `_<hex>_` escape, so the last segment is always the origin. */
+export const kindOf = (typeName: string) =>
+  typeName
+    .replace(/^AOKBModel_/, "")
+    .replace(/_[^_]+$/, "")
+    .replace(/_([0-9a-f]+)_/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)));
+/** The typed root that lists a type's records. */
+export const rootOf = (typeName: string) => typeName[0].toLowerCase() + typeName.slice(1);
+/** A model record's products: its `products` tag, else the product folder its file sits in
+ * (`products/<slug>/…`), since a product-mode KB writes product-origin records untagged. An
+ * untagged account-origin record was admitted for the selected product (tagged with it or `*`,
+ * which the compiler consumes), so it applies to every product shown. */
+export const productsOf = (
+  tagged: unknown,
+  ref: { notePath?: string | null; typeName?: string | null } | null | undefined,
+): string[] => {
+  if (Array.isArray(tagged) && tagged.length) return tagged as string[];
+  const folder = /^products\/([^/]+)\//.exec(ref?.notePath ?? "")?.[1];
+  if (folder) return [folder];
+  return ref?.typeName?.endsWith("_account") ? ["*"] : [];
+};
+
 /** The binding compiler's manifests: each records the status of its published generation. */
 export const BINDING_MANIFESTS = {
   model: ".rhizome/modules/ao-kb/bindings/manifest.json",

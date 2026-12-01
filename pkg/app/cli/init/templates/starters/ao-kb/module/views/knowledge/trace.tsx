@@ -1,3 +1,4 @@
+import { contextOf } from "./lib/contexts.ts";
 import {
   Count,
   DisclosureIcon,
@@ -131,18 +132,14 @@ function TraceBody({
   const counts = (lane: string) =>
     trace ? [...trace.nodes.values()].filter((n) => n.lane === lane).length : 0;
   const visible = trace ? columns(trace, up, down, expanded).shown.size : 0;
-  const href = workspaceViewHref(
-    "ao-kb.trace",
-    { kind: "group", group: "Knowledge" },
-    {
-      focus: focusPath ?? "",
-      up,
-      down,
-      expand: [...expanded].join(","),
-      rows: params.rows === true,
-      mentions,
-    },
-  );
+  const href = workspaceViewHref("ao-kb.trace", contextOf("ao-kb.trace"), {
+    focus: focusPath ?? "",
+    up,
+    down,
+    expand: [...expanded].join(","),
+    rows: params.rows === true,
+    mentions,
+  });
   return (
     <>
       <div className="ao-trace-toolbar">

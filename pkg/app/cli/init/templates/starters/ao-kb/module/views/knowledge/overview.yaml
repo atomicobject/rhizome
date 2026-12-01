@@ -1,11 +1,13 @@
 apiVersion: rhizome.view.v1
 id: ao-kb.overview
-name: KB overview
+name: Knowledge
 source:
   kind: custom
   entry: overview.tsx
 mount:
-  kind: group
-  group: Knowledge
-  order: 5
-  default: true
+  kind: standalone
+  group: Knowledge Base
+  order: 10
+params:
+  - { name: tab, kind: string, default: topics }
+  - { name: product, kind: string }

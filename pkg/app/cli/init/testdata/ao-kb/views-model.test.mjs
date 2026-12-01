@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isPositional, ownerKey } from "../../templates/starters/ao-kb/module/views/knowledge/lib/knowledge.ts";
+import { sourceType } from "../../templates/starters/ao-kb/module/bindings/render.mjs";
 import {
   BINDING_MANIFESTS,
   codePath,
+  kindOf,
+  productsOf,
   declaredEvidence,
   declarer,
   fieldRows,
@@ -184,4 +187,21 @@ test("binding freshness is the compiler's published status, and only ready reads
   assert.match(legacy.notice, /not applicable below schemaVersion 8/);
   assert.equal((await readBindingFreshness(read({ status: "not applicable" }, failed))).state, "stale", "stale knowledge admission still reads as stale");
   assert.equal((await readBindingFreshness(read({ status: "ready" }, { status: "not applicable" }))).state, "unknown", "knowledge admission is never not applicable");
+});
+
+test("a model type's kind reads the same for every origin the compiler emits", () => {
+  for (const kind of ["question", "follow-up", "worker-job", "status-set", "a_b", "x-", "café"])
+    for (const origin of ["single", "product", "account"])
+      assert.equal(kindOf(sourceType(kind, origin)), kind);
+});
+
+test("a model record belongs to its tagged products, else to where the compiler admitted it", () => {
+  const model = "artifacts/_assets/_model/features.yaml";
+  const at = (notePath, typeName = "AOKBModel_feature_single") => ({ notePath, typeName });
+  assert.deepEqual(productsOf(["alpha", "*"], at(model)), ["alpha", "*"]);
+  assert.deepEqual(productsOf(undefined, at(`products/beta/${model}`, "AOKBModel_feature_product")), ["beta"]);
+  assert.deepEqual(productsOf([], at(`products/beta/${model}`, "AOKBModel_feature_product")), ["beta"]);
+  // Account rows are admitted only when tagged with the selected product or "*".
+  assert.deepEqual(productsOf(undefined, at(model, "AOKBModel_feature_account")), ["*"]);
+  assert.deepEqual(productsOf(undefined, at(model)), []);
 });

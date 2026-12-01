@@ -1,0 +1,289 @@
+/** Reads for the product-model record pages. Every value comes from the typed ontology:
+ * typed roots (`aOKBModel_<kind>_<origin>`, discovered from the schema), each record's typed
+ * field values and resolved
+ * reference links (`workspace.fields`), and native edges (`neighborhood`). The indexed
+ * source value is read only for structure the ontology does not type (screen regions and
+ * actions, status-set moves, open-question gates).
+ *
+ * A record is read through its typed root filtered by ref, never `node(ref:)`, which the
+ * app does not resolve for embedded records yet. */
+import { graphql, typedRootCoverage } from "@rhizome/kit";
+import { refKey } from "../lib/knowledge.ts";
+import { readKinds, readModelTypes } from "../lib/lenses.ts";
+import { kindOf, rootOf } from "../lib/model.ts";
+import type { Ref } from "../lib/knowledge.ts";
+import type { SourceValue } from "../lib/model.ts";
+
+export const REF =
+  "ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }";
+const ENDPOINT = "notePath kind fragment nodeId typeName structuralFingerprint: structural";
+
+export type Link = {
+  value: string;
+  resolved?: boolean;
+  title?: string | null;
+  ref?: { notePath: string; fragment?: string | null } | null;
+};
+export type Fields = Record<string, { values: string[]; links: Link[] }>;
+/** A model record: its identity and every typed field by GraphQL name. */
+export type Rec = {
+  key: string;
+  ref: Ref;
+  title: string;
+  aoValue?: string | null;
+  typeName: string;
+  /** The AO kind, the same for every origin of the type. */
+  kind: string;
+  fields: Fields;
+};
+type RawFields = { name: string; values?: string[]; links?: Link[] }[];
+const toFields = (raw: RawFields | undefined): Fields =>
+  Object.fromEntries(
+    (raw ?? []).map((f) => [f.name, { values: f.values ?? [], links: f.links ?? [] }]),
+  );
+
+/** The GraphQL name of an authored field path: `v_` plus the path with every character
+ * outside [A-Za-z0-9] escaped as `_<hex>_` (`human_gate` → `v_human_5f_gate`). */
+export const fieldName = (path: string) =>
+  "v_" + path.replace(/[^A-Za-z0-9]/g, (c) => `_${c.charCodeAt(0).toString(16)}_`);
+/** The authored path of a GraphQL field name; the inverse of `fieldName`. */
+export const fieldPath = (name: string) =>
+  name
+    .replace(/^v_/, "")
+    .replace(/_([0-9a-f]{2})_/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+
+export const vals = (r: Rec | undefined, path: string) => r?.fields[fieldName(path)]?.values ?? [];
+export const val = (r: Rec | undefined, path: string) => vals(r, path)[0];
+export const linksOf = (r: Rec | undefined, path: string) =>
+  r?.fields[fieldName(path)]?.links ?? [];
+
+export type Edge = { relation: string; target: Ref };
+export type Own = Rec & {
+  updatedAt?: string | null;
+  source?: { value?: SourceValue; address?: string } | null;
+  readOnlyReason?: string | null;
+  out: { truncated: boolean; edges: Edge[] };
+  in: { truncated: boolean; edges: Edge[] };
+};
+type RawRec = {
+  ref: Ref;
+  title: string;
+  aoValue?: string | null;
+  workspace?: { fields?: RawFields } | null;
+};
+
+/** The record on this page, through its typed root. */
+export async function readOwn(typeName: string, key: string): Promise<Own | null> {
+  type Raw = RawRec & {
+    updatedAt?: string | null;
+    workspace?: {
+      source?: { value?: SourceValue; address?: string } | null;
+      capabilities?: { readOnlyReason?: string | null };
+      fields?: RawFields;
+    } | null;
+    out: { truncated: boolean; edges: { relation: string; target: Ref }[] };
+    in: { truncated: boolean; edges: { relation: string; target: Ref }[] };
+  };
+  const data = await graphql<{ r: Raw[] }>(
+    `query ModelRecord($ref: String!) { r: ${rootOf(typeName)}(first: 1, filters: [{field: "ref", op: eq, value: $ref}]) {
+      ${REF} title aoValue updatedAt
+      workspace { source capabilities { readOnlyReason } fields { name values links { value resolved title ${REF} } } }
+      out: neighborhood(direction: OUTBOUND, first: 200) { truncated edges { relation target { ${ENDPOINT} } } }
+      in: neighborhood(direction: INBOUND, first: 200) { truncated edges { relation target { ${ENDPOINT} } } } } }`,
+    { ref: key },
+  );
+  const r = data.r[0];
+  if (!r) return null;
+  return {
+    key: refKey(r.ref),
+    ref: r.ref,
+    title: r.title,
+    aoValue: r.aoValue,
+    typeName,
+    kind: kindOf(typeName),
+    fields: toFields(r.workspace?.fields),
+    updatedAt: r.updatedAt,
+    source: r.workspace?.source,
+    readOnlyReason: r.workspace?.capabilities?.readOnlyReason,
+    out: r.out,
+    in: r.in,
+  };
+}
+
+export type Named = { from: Rec; field: string };
+export type ModelIndex = {
+  byKey: Map<string, Rec>;
+  /** Records by AO kind, every origin together. */
+  byKind: Map<string, Rec[]>;
+  /** Records whose resolved reference links name a key, with the naming field. */
+  reverse: Map<string, Named[]>;
+  /** Per target kind, each authored reference value resolved to the record it names. */
+  aliases: Map<string, Map<string, string>>;
+  /** Typed roots that did not return every record. */
+  partial: string[];
+};
+
+/** Every model record with its typed values and resolved links, in one read. Shared by
+ * every record page in the frame; about 1 MB for this vault's ~540 records. */
+export async function readIndex(): Promise<ModelIndex> {
+  const types = await readModelTypes();
+  const data = types.length
+    ? await graphql<Record<string, RawRec[]>>(`{ ${types
+        .map(
+          (t) =>
+            `${t}: ${rootOf(t)}(first: 5000) { ${REF} title aoValue workspace { fields { name values links { value ref { notePath fragment } } } } }`,
+        )
+        .join("\n")} }`)
+    : {};
+  const coverage = typedRootCoverage(data);
+  const index: ModelIndex = {
+    byKey: new Map(),
+    byKind: new Map(),
+    reverse: new Map(),
+    aliases: new Map(),
+    partial: types.filter((t) => coverage?.[t] && coverage[t].status !== "complete"),
+  };
+  for (const typeName of types) {
+    const recs = (data[typeName] ?? []).map((r): Rec => ({
+      key: refKey(r.ref),
+      ref: r.ref,
+      title: r.title,
+      aoValue: r.aoValue,
+      typeName,
+      kind: kindOf(typeName),
+      fields: toFields(r.workspace?.fields),
+    }));
+    const kind = kindOf(typeName);
+    index.byKind.set(kind, [...(index.byKind.get(kind) ?? []), ...recs]);
+    for (const r of recs) index.byKey.set(r.key, r);
+  }
+  for (const from of index.byKey.values())
+    for (const [field, f] of Object.entries(from.fields))
+      for (const link of f.links) {
+        if (!link.ref) continue;
+        const to = refKey(link.ref);
+        const named = index.reverse.get(to) ?? [];
+        if (!named.some((n) => n.from === from && n.field === field)) named.push({ from, field });
+        index.reverse.set(to, named);
+        const kind = index.byKey.get(to)?.kind;
+        if (!kind) continue;
+        const aliases = index.aliases.get(kind) ?? new Map<string, string>();
+        aliases.set(link.value.replace(/^[a-z-]+:/, ""), to);
+        index.aliases.set(kind, aliases);
+      }
+  return index;
+}
+
+/** The record of `kind` an authored key names: by AO ID, by a value some reference
+ * resolved to it, or by title. */
+export function findByKey(index: ModelIndex, kind: string, key: string): Rec | undefined {
+  const recs = index.byKind.get(kind) ?? [];
+  const aliased = index.aliases.get(kind)?.get(key);
+  return (
+    recs.find((r) => r.aoValue === key) ??
+    (aliased ? index.byKey.get(aliased) : undefined) ??
+    recs.find((r) => r.title === key)
+  );
+}
+/** Model records a link list resolves to, in authored order. */
+export const targets = (index: ModelIndex, r: Rec | undefined, path: string) =>
+  linksOf(r, path).flatMap((l) => {
+    const rec = l.ref ? index.byKey.get(refKey(l.ref)) : undefined;
+    return rec ? [rec] : [];
+  });
+/** Records that name `key` in a field, optionally only that field and kind. */
+export const namedBy = (index: ModelIndex, key: string, path?: string, kind?: string) =>
+  (index.reverse.get(key) ?? [])
+    .filter((n) => (!path || n.field === fieldName(path)) && (!kind || n.from.kind === kind))
+    .map((n) => n.from);
+
+/** The indexed source value of records whose structure the ontology does not type. A KB
+ * without question or status-set kinds has none. */
+export type Asks = {
+  questions: { key: string; gates: string[] }[];
+  moves: Map<string, SourceValue>;
+};
+export async function readAsks(): Promise<Asks> {
+  type Raw = {
+    ref: { notePath: string; fragment?: string | null };
+    workspace?: { source?: { value?: SourceValue } | null } | null;
+  };
+  const kinds = await readKinds<Raw>(
+    ["question", "status-set"],
+    "ref { notePath fragment } workspace { source }",
+    5000,
+  );
+  const data = { questions: kinds.question ?? [], sets: kinds["status-set"] ?? [] };
+  const entry = (r: Raw, key: string) =>
+    r.workspace?.source?.value?.entries?.find((e) => e.key === key)?.value;
+  return {
+    questions: data.questions.map((q) => ({
+      key: refKey(q.ref),
+      gates: (entry(q, "gates")?.items ?? []).flatMap((i) => (i.scalar ? [i.scalar] : [])),
+    })),
+    moves: new Map(
+      data.sets.flatMap((s) => {
+        const moves = entry(s, "moves");
+        return moves ? [[refKey(s.ref), moves] as const] : [];
+      }),
+    ),
+  };
+}
+
+export type Claim = {
+  ref: Ref;
+  path: string;
+  title: string;
+  headline?: string | null;
+  confidence?: string | null;
+  kind?: string | null;
+  status?: string | null;
+};
+/** Claims by note path (resolved evidence links) and by claim ID (question and gate IDs). */
+export async function readClaims(paths: string[], titles: string[]) {
+  const data = await graphql<{ byPath: Claim[]; byTitle: Claim[] }>(
+    `
+      query Claims($paths: [String!]!, $titles: [String!]!) {
+        byPath: assertion(first: 5000, filters: [{ field: "path", op: in, values: $paths }]) {
+          ref {
+            notePath
+            kind
+            fragment
+            nodeId
+            typeName
+            structuralFingerprint: structural
+          }
+          path
+          title
+          headline
+          confidence
+          kind
+          status
+        }
+        byTitle: assertion(first: 5000, filters: [{ field: "title", op: in, values: $titles }]) {
+          ref {
+            notePath
+            kind
+            fragment
+            nodeId
+            typeName
+            structuralFingerprint: structural
+          }
+          path
+          title
+          headline
+          confidence
+          kind
+          status
+        }
+      }
+    `,
+    { paths, titles },
+  );
+  const byPath = new Map<string, Claim>();
+  for (const c of [...data.byPath, ...data.byTitle]) byPath.set(c.path, c);
+  return {
+    byPath,
+    byTitle: new Map([...byPath.values()].map((c) => [c.title, c])),
+  };
+}

@@ -32,6 +32,10 @@ import {
 } from "./site/data.tsx";
 import { ScopedPair } from "./site/scoped.tsx";
 import "./knowledge.css";
+import "./records.css";
+
+/** AO's generator markers (`<!-- kb:state start … -->`) would render as literal text. */
+const stripComments = (text: string) => text.replace(/<!--[\s\S]*?-->[ \t]*\n?/g, "");
 
 type Own = Root & { content?: string | null; headline?: string | null; aliases?: string[] | null };
 type ScopeRead = {
@@ -180,7 +184,7 @@ export default function ConceptPage() {
         {() =>
           c ? (
             <>
-              <Body text={noteBody(c.content ?? "")} site={site} />
+              <Body text={stripComments(noteBody(c.content ?? ""))} site={site} />
               <SectionBody status={sectionStatus(query)} what="where it sits in the KB">
                 {() => site && <Whole site={site} path={path} scope={scope} />}
               </SectionBody>

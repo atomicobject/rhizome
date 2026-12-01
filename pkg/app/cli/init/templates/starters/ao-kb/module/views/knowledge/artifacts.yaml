@@ -5,8 +5,8 @@ source:
   kind: custom
   entry: artifacts.tsx
 mount:
-  kind: group
-  group: Knowledge
-  order: 34
+  kind: type
+  type: Artifact
+  default: true
 params:
   - { name: recordFolder, kind: string }

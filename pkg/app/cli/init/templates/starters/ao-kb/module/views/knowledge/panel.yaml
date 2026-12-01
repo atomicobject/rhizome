@@ -1,6 +1,6 @@
 apiVersion: rhizome.view.v1
 id: ao-kb.panel
-name: Knowledge
+name: Knowledge Base
 source:
   kind: custom
   entry: panel.tsx
