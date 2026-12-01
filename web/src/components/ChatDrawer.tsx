@@ -260,7 +260,10 @@ export function ChatPanel() {
       session?.archived === true);
 
   useEffect(() => {
-    if (sessionGone) setChatSession("");
+    if (!sessionGone) return;
+    // A send still waiting would otherwise post to the deleted chat.
+    cancelChatSend();
+    setChatSession("");
   }, [sessionGone]);
 
   // The log stays on the newest message, also when the pane resizes or the
