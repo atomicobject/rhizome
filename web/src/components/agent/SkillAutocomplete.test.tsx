@@ -208,12 +208,16 @@ describe("per-provider skill discovery in chat", () => {
     fireEvent.focus(composer);
     await waitFor(() => expect(attempts).toBe(1));
 
-    // Typing $ after a failure retries once, then shows the error and a Retry button.
+    // Typing $ after a failure retries once, then shows the error and a keyboard-reachable Retry button.
     fireEvent.change(composer, { target: { value: "$" } });
     const list = await screen.findByRole("listbox", { name: "Skills" });
     expect(await within(list).findByText(/Could not load skills: temporary timeout/)).toBeVisible();
 
-    fireEvent.click(within(list).getByRole("button", { name: "Retry" }));
+    const retry = within(list).getByRole("button", { name: "Retry" });
+    fireEvent.keyDown(composer, { key: "Tab" });
+    expect(retry).toHaveFocus();
+
+    fireEvent.click(retry);
     expect(await within(list).findByRole("option", { name: /\/rhizome/ })).toBeVisible();
     expect(attempts).toBe(3);
   });

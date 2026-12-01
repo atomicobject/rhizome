@@ -174,6 +174,26 @@ export function useSkillAutocomplete({
       return true;
     }
 
+    if (
+      errorOnly &&
+      event.key === "Tab" &&
+      !event.shiftKey &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey
+    ) {
+      const retryButton = panelRef.current?.querySelector<HTMLButtonElement>(
+        ".chat-skill-picker__retry",
+      );
+
+      if (retryButton) {
+        event.preventDefault();
+        retryButton.focus();
+
+        return true;
+      }
+    }
+
     if (matches.length === 0) return false;
 
     if (event.key === "ArrowDown") {
@@ -332,7 +352,21 @@ function SkillPopover({
         ) : error ? (
           <div className="chat-skill-picker__error" role="alert">
             <span>Could not load skills: {error}</span>
-            <button type="button" className="chat-skill-picker__retry" onClick={onRetry}>
+            <button
+              type="button"
+              className="chat-skill-picker__retry"
+              onClick={() => {
+                onRetry();
+                composerRef.current?.focus();
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" || (event.key === "Tab" && event.shiftKey)) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  composerRef.current?.focus();
+                }
+              }}
+            >
               Retry
             </button>
           </div>
