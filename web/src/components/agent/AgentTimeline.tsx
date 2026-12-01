@@ -52,7 +52,13 @@ function coalesceEvents(events: AgentEvent[]): AgentEvent[] {
     const canUpdate =
       itemID && ["command-execution", "file-change", "tool-call", "reasoning"].includes(event.type);
 
-    const key = canUpdate ? `${event.result?.turnId || ""}:${event.type}:${itemID}` : "";
+    // A CLI's background agent can outlive the root turn it started in, so its
+    // items group by that agent rather than by turn.
+    const scope = event.result?.parentItemId
+      ? `native:${event.result.parentItemId}`
+      : event.result?.turnId || "";
+
+    const key = canUpdate ? `${scope}:${event.type}:${itemID}` : "";
     const index = key ? items.get(key) : undefined;
 
     if (index === undefined) {
