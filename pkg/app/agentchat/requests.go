@@ -102,10 +102,12 @@ func (s *Service) respondToRequest(sessionID, requestID string, response Respond
 		s.mu.Lock()
 		defer s.mu.Unlock()
 	}
-	finishErr := s.writeEvents(func() ([]Event, error) {
+	finishErr := s.writeEventsRetrying(func() ([]Event, error) {
 		return s.store.FinishRequest(s.ctx, request, response, err == nil)
 	})
-	if finishErr == nil && err == nil && reply != nil {
+	// The answer was accepted; a failed final write must not keep the agent
+	// waiting. A conflict means the request was cancelled first.
+	if err == nil && reply != nil && !errors.Is(finishErr, ErrConflict) {
 		reply <- response
 	}
 	if finishErr != nil {

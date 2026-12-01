@@ -256,3 +256,35 @@ func TestFailedTurnCompletionWriteReleasesTheChat(t *testing.T) {
 	defer service.mu.Unlock()
 	require.False(t, service.live[created.Session.ID].running)
 }
+
+type failingFinishRequestStore struct{ chatStore }
+
+func (failingFinishRequestStore) FinishRequest(context.Context, requestRecord, RespondRequest, bool) ([]Event, error) {
+	return nil, errors.New("disk full")
+}
+
+func TestBridgeQuestionGetsItsAnswerWhenTheFinalWriteFails(t *testing.T) {
+	service, root, parent, _, _ := newSubagentTest(t, 0, false)
+	question := map[string]any{"questions": []harness.UserInputQuestion{{ID: "scope", Question: "Which notes?"}}}
+	result := make(chan string, 1)
+	go func() {
+		text, _ := bridgeCall(t, service, root.ID, parent.token(), "ask_user", question)
+		result <- text
+	}()
+	var requestID string
+	require.Eventually(t, func() bool {
+		tree, err := service.Tree(t.Context(), root.ID)
+		if err == nil && len(tree.Pending) == 1 {
+			requestID = tree.Pending[0].ID
+			return true
+		}
+		return false
+	}, 5*time.Second, 5*time.Millisecond)
+	service.mu.Lock()
+	service.store = failingFinishRequestStore{service.store}
+	service.mu.Unlock()
+	answers := RespondRequest{Answers: []harness.UserInputAnswer{{QuestionID: "scope", Answers: []string{"All notes"}}}}
+	require.Error(t, service.RespondToRequest(root.ID, requestID, answers))
+	require.Contains(t, receive(t, result), "All notes")
+	finishTestTurn(parent, "parent-turn", "")
+}

@@ -163,7 +163,7 @@ func (s *Service) finishLiveTurn(live *liveSession, turn *turnState, outcome tur
 		outcome.summary = final
 	}
 	var parent string
-	err := s.writeEvents(func() ([]Event, error) {
+	err := s.writeEventsRetrying(func() ([]Event, error) {
 		events, wake, err := s.store.FinishTurn(s.ctx, turn.record, outcome)
 		parent = wake
 		return events, err
@@ -312,4 +312,18 @@ func harnessErrorDetails(err error, kind harness.Kind, status harness.Status) (s
 	default:
 		return phase, "The " + string(kind) + " harness failed during " + phase + "."
 	}
+}
+
+// writeEventsRetrying retries a transient SQLite failure, so a busy database
+// cannot strand a turn or a request between states. What still fails is
+// settled by startup reconciliation.
+func (s *Service) writeEventsRetrying(write func() ([]Event, error)) error {
+	var err error
+	for attempt := 1; attempt <= eventPersistAttempts; attempt++ {
+		if err = s.writeEvents(write); err == nil || attempt == eventPersistAttempts || !isTransientSQLiteError(err) {
+			return err
+		}
+		time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
+	}
+	return err
 }

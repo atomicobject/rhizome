@@ -18,8 +18,11 @@ export const EMPTY_DRAFT: QuestionDraft = { step: 0, picked: {}, other: {} };
 /** The request a root's dock shows, and where it was, so a closed one leaves the next in its place. */
 export type DockFocus = { key: string; index: number };
 
+/** A draft answer and the root conversation its request belongs to. */
+type RootedDraft = { rootID: string; draft: QuestionDraft };
+
 type AttentionState = {
-  drafts: ReadonlyMap<string, QuestionDraft>;
+  drafts: ReadonlyMap<string, RootedDraft>;
   focus: ReadonlyMap<string, DockFocus>;
   closed: ReadonlySet<string>;
 };
@@ -46,8 +49,8 @@ const snapshot = () => state;
 
 export const useAttention = () => useSyncExternalStore(subscribe, snapshot, snapshot);
 
-export function setQuestionDraft(key: string, draft: QuestionDraft) {
-  update({ ...state, drafts: new Map(state.drafts).set(key, draft) });
+export function setQuestionDraft(rootID: string, key: string, draft: QuestionDraft) {
+  update({ ...state, drafts: new Map(state.drafts).set(key, { rootID, draft }) });
 }
 
 export function focusRequest(rootID: string, focus: DockFocus) {
@@ -69,6 +72,19 @@ export function dropDrafts(keys: readonly string[]) {
 
   for (const key of keys) drafts.delete(key);
   update({ ...state, drafts });
+}
+
+/**
+ * Drops a root's drafts whose requests are not in `open`, the root's full
+ * set of open requests (its own and its descendants'), even while no dock
+ * for the root is mounted.
+ */
+export function pruneDrafts(rootID: string, open: ReadonlySet<string>) {
+  dropDrafts(
+    [...state.drafts].flatMap(([key, item]) =>
+      item.rootID === rootID && !open.has(key) ? [key] : [],
+    ),
+  );
 }
 
 export function resetAttentionForTests() {

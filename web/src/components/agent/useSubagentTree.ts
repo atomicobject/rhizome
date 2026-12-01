@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ApiError } from "../../api/client";
 import { getAgentSession, getAgentSessionTree } from "../../api/internalAgentClient";
 import { queryKeys } from "../../api/queryKeys";
 import type { AgentEvent } from "../../api/types";
-import { applyTreeEvents, recordTreeEvent } from "./subagentTree";
+import { dropDrafts, pruneDrafts } from "./attentionStore";
+import { applyTreeEvents, recordTreeEvent, requestKey } from "./subagentTree";
 
 type StreamLog = { rootID: string; log: Map<string, AgentEvent> };
 
@@ -39,15 +40,28 @@ export function useSubagentTree(rootID: string, opening: boolean) {
   });
 
   const applyEvent = useCallback(
-    (event: AgentEvent) =>
+    (event: AgentEvent) => {
+      // A resolved request's draft goes even while no dock shows it.
+      if (event.type === "descendant-request-resolved" && event.request?.id)
+        dropDrafts([requestKey(event.request)]);
       setStream((current) => ({
         rootID,
         log: recordTreeEvent(current.rootID === rootID ? current.log : new Map(), event),
-      })),
+      }));
+    },
     [rootID],
   );
 
   const snapshot = query.data;
+  const fresh = query.isFetchedAfterMount;
+
+  // The snapshot's pending list holds every open request of the root and its
+  // descendants, so a draft for any other request of this root is stale. A
+  // cached snapshot from before this mount may predate a drafted request, so
+  // only one read since mount prunes.
+  useEffect(() => {
+    if (snapshot?.pending && fresh) pruneDrafts(rootID, new Set(snapshot.pending.map(requestKey)));
+  }, [rootID, snapshot, fresh]);
 
   const tree = useMemo(
     () =>

@@ -95,9 +95,7 @@ export function AttentionDock({
   // A request that leaves this root's open list reached a final state
   // (answered elsewhere, withdrawn, expired, its turn ended), so its draft
   // goes too. One merely out of view stays in the list and keeps its draft.
-  // ponytail: a request that closes while no dock for its root is mounted
-  // keeps its draft in memory until reload; prune by root once the tree and
-  // events report when they are loaded.
+  // useSubagentTree prunes the rest while no dock is mounted.
   useEffect(() => {
     const open = new Set(requests.map(requestKey));
     const before = shownBefore.current;
@@ -215,9 +213,9 @@ export function AttentionDock({
         <QuestionCard
           key={key}
           questions={request.event.result?.questions ?? []}
-          draft={drafts.get(key) ?? EMPTY_DRAFT}
+          draft={drafts.get(key)?.draft ?? EMPTY_DRAFT}
           busy={busy}
-          onDraft={(draft) => setQuestionDraft(key, draft)}
+          onDraft={(draft) => setQuestionDraft(rootID, key, draft)}
           onSubmit={(answers) => void answer({ answers })}
           onDecline={() => void answer({ decision: "deny" })}
         />

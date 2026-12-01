@@ -396,6 +396,9 @@ func TestDeliveryReturnsToPendingWhenTheHarnessNeverStartsTheTurn(t *testing.T) 
 				tree, err := service.Tree(t.Context(), root.ID)
 				return err == nil && len(tree.Nodes) == 1 && tree.Nodes[0].Status == statusCompleted
 			}, 5*time.Second, 5*time.Millisecond)
+			service.mu.Lock()
+			service.deliveryRetryDelay = 10 * time.Millisecond
+			service.mu.Unlock()
 			finishTestTurn(parent, "parent-turn", "parent reply")
 			require.Contains(t, receive(t, parent.turns), "child result")
 			parent.turnResults <- tc.err
@@ -404,6 +407,14 @@ func TestDeliveryReturnsToPendingWhenTheHarnessNeverStartsTheTurn(t *testing.T) 
 				err := service.store.(*Store).db.QueryRowContext(t.Context(), `SELECT state FROM agent_deliveries`).Scan(&value)
 				require.NoError(t, err)
 				return value
+			}
+			if tc.state == "pending" {
+				// A refused wake-up turn returns its results and tries again
+				// without a new message.
+				require.Contains(t, receive(t, parent.turns), "child result")
+				finishTestTurn(parent, "retried-delivery", "")
+				require.Eventually(t, func() bool { return state() == "delivered" }, 5*time.Second, 5*time.Millisecond)
+				return
 			}
 			require.Eventually(t, func() bool { return state() == tc.state }, 5*time.Second, 5*time.Millisecond)
 		})

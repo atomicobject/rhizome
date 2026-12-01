@@ -1,4 +1,6 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type {
@@ -11,7 +13,8 @@ import type {
 import { withFakeEventSource } from "../test/fakeEventSource";
 import { deferredReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
-import { useAttention } from "./agent/attentionStore";
+import { EMPTY_DRAFT, setQuestionDraft, useAttention } from "./agent/attentionStore";
+import { useSubagentTree } from "./agent/useSubagentTree";
 import { AgentWorkspace } from "./AgentWorkspace";
 import { readyStatus, session, settingsWith } from "./AgentWorkspace.test-support";
 import { ChatDrawer } from "./ChatDrawer";
@@ -490,6 +493,26 @@ describe("Subagents in the right pane", () => {
     });
     expect(within(dock).queryByText("2 of 2")).toBeNull();
     expect(attention.current.drafts.has("child-1:q1")).toBe(false);
+  });
+
+  it("drops a root's drafts for requests a fresh tree snapshot no longer holds, with no dock", async () => {
+    serveRoot(http, tree({ pending: [question("q2", "child-2", "2026-12-01T12:00:08Z")] }));
+    setQuestionDraft("root", "child-1:q1", EMPTY_DRAFT);
+    setQuestionDraft("root", "child-2:q2", EMPTY_DRAFT);
+    setQuestionDraft("other", "other:q1", EMPTY_DRAFT);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    renderHook(() => useSubagentTree("root", false), { wrapper });
+    const { result: attention } = renderHook(() => useAttention());
+
+    await waitFor(() => expect(attention.current.drafts.has("child-1:q1")).toBe(false));
+    expect(attention.current.drafts.has("child-2:q2")).toBe(true);
+    expect(attention.current.drafts.has("other:q1")).toBe(true);
   });
 
   it("keeps the open subagent and its draft, and a finished one takes a new turn", async () => {

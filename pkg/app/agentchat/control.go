@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
 )
@@ -80,9 +81,29 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 			s.persistHarnessError(session.ID, session.Harness, err)
 			if turn.record.trigger != deliveryTrigger {
 				s.wake(session.ID)
+			} else if notStarted {
+				s.retryDelivery(session.ID)
 			}
 			s.wake(parent)
 		}
+	} else if turn.record.trigger == deliveryTrigger {
+		s.mu.Lock()
+		delete(s.deliveryRetries, session.ID)
+		s.mu.Unlock()
+	}
+}
+
+// retryDelivery tries a refused wake-up turn again after a growing delay, so
+// results reach an idle parent without a new message.
+// ponytail: three tries per session per runtime; a lasting refusal waits for
+// the next turn or a restart.
+func (s *Service) retryDelivery(sessionID string) {
+	s.mu.Lock()
+	s.deliveryRetries[sessionID]++
+	attempt := s.deliveryRetries[sessionID]
+	s.mu.Unlock()
+	if attempt <= 3 {
+		time.AfterFunc(time.Duration(attempt)*s.deliveryRetryDelay, func() { s.wake(sessionID) })
 	}
 }
 

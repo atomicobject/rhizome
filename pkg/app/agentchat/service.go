@@ -116,18 +116,20 @@ type chatStore interface {
 }
 
 type Service struct {
-	ctx              context.Context
-	cancel           context.CancelFunc
-	store            chatStore
-	vaultPath        string
-	harnesses        map[harness.Kind]harness.Harness
-	broker           *Broker
-	mu               sync.Mutex
-	eventWriteMu     sync.Mutex
-	live             map[string]*liveSession
-	closing          bool
-	workers          sync.WaitGroup
-	stopping         map[string]bool
+	ctx          context.Context
+	cancel       context.CancelFunc
+	store        chatStore
+	vaultPath    string
+	harnesses    map[harness.Kind]harness.Harness
+	broker       *Broker
+	mu           sync.Mutex
+	eventWriteMu sync.Mutex
+	live         map[string]*liveSession
+	closing      bool
+	workers      sync.WaitGroup
+	stopping     map[string]bool
+	// Delayed retries of a wake-up turn the harness refused, per session.
+	deliveryRetries  map[string]int
 	status           map[harness.Kind]statusCacheEntry
 	statusGeneration uint64
 	closeOnce        sync.Once
@@ -136,7 +138,9 @@ type Service struct {
 	startupTimeout   time.Duration
 	pageRelayOrigin  string
 	pageTimeout      time.Duration
-	problems         func() []string
+	// deliveryRetryDelay spaces retries of a refused wake-up turn.
+	deliveryRetryDelay time.Duration
+	problems           func() []string
 }
 
 func NewService(ctx context.Context, vaultPath string, harnesses map[harness.Kind]harness.Harness) (*Service, error) {
@@ -152,8 +156,10 @@ func NewService(ctx context.Context, vaultPath string, harnesses map[harness.Kin
 	return &Service{
 		ctx: serviceCtx, cancel: cancel, store: store, vaultPath: vaultPath,
 		harnesses: harnesses, broker: NewBroker(), live: make(map[string]*liveSession), stopping: make(map[string]bool),
-		status:         make(map[harness.Kind]statusCacheEntry),
-		startupTimeout: defaultSessionStartupTimeout, pageTimeout: 20 * time.Second,
+		deliveryRetries: make(map[string]int),
+		status:          make(map[harness.Kind]statusCacheEntry),
+		startupTimeout:  defaultSessionStartupTimeout, pageTimeout: 20 * time.Second,
+		deliveryRetryDelay: 10 * time.Second,
 	}, nil
 }
 
