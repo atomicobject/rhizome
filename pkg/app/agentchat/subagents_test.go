@@ -704,7 +704,8 @@ func TestWakeAtSkipsAClaimAfterAStop(t *testing.T) {
 	service.stopMu.Lock()
 	service.stopGenerations[root.ID]++ // as Stop all would
 	service.stopMu.Unlock()
-	service.wakeAt(root.ID, 0)
+	// A turn that finished before the stop wakes with the generation it read.
+	service.wakeSession(turnWake{session: root.ID, sessionGen: 0})
 	select {
 	case prompt := <-parent.turns:
 		t.Fatalf("a stale wake sent %q", prompt)

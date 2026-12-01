@@ -31,16 +31,16 @@ func (s *Service) drainEvents(sessionID string, kind harness.Kind, live *liveSes
 	s.mu.Unlock()
 	if remaining != nil {
 		err := harness.Phase(harness.ErrTransportClosed, errors.New("harness event stream closed during turn"))
-		if finished, parent := s.finishLiveTurn(live, remaining, turnOutcome{
+		if finished, woken := s.finishLiveTurn(live, remaining, turnOutcome{
 			status: statusFailed, failure: err.Error(), requestStatus: requestExpired,
 		}); finished {
 			s.persistHarnessError(sessionID, kind, err)
 			// A follow-up queued behind this turn runs next; a delivery turn's
 			// results wait for review rather than going again.
 			if remaining.record.trigger != deliveryTrigger {
-				s.wake(sessionID)
+				s.wakeSession(woken)
 			}
-			s.wake(parent)
+			s.wakeParent(woken)
 		}
 	}
 	err := s.writeEvents(func() ([]Event, error) {
@@ -123,10 +123,10 @@ func (s *Service) handleHarnessEvent(sessionID string, kind harness.Kind, live *
 			return
 		}
 		outcome := completionOutcome(incoming)
-		finished, parent := s.finishLiveTurn(live, turn, outcome, projected)
+		finished, woken := s.finishLiveTurn(live, turn, outcome, projected)
 		if finished {
-			s.wake(sessionID)
-			s.wake(parent)
+			s.wakeSession(woken)
+			s.wakeParent(woken)
 		}
 	case harness.EventSubagent, harness.EventCommandExecution, harness.EventFileChange, harness.EventToolCall:
 		isNative := incoming.ParentItemID != "" || incoming.Kind == harness.EventSubagent
@@ -161,7 +161,22 @@ func completionOutcome(event harness.Event) turnOutcome {
 	return outcome
 }
 
-func (s *Service) finishLiveTurn(live *liveSession, turn *turnState, outcome turnOutcome, terminal ...Event) (bool, string) {
+// turnWake is whom a finished turn wakes, with each one's stop generation
+// read while the turn finished: a Stop all that lands after it must hold.
+type turnWake struct {
+	session, parent       string
+	sessionGen, parentGen int
+}
+
+func (s *Service) wakeSession(w turnWake) { s.wakeAt(w.session, w.sessionGen) }
+
+func (s *Service) wakeParent(w turnWake) {
+	if w.parent != "" {
+		s.wakeAt(w.parent, w.parentGen)
+	}
+}
+
+func (s *Service) finishLiveTurn(live *liveSession, turn *turnState, outcome turnOutcome, terminal ...Event) (bool, turnWake) {
 	// Declined after the lock is released (defers run in reverse).
 	var unanswered []string
 	defer func() {
@@ -172,7 +187,7 @@ func (s *Service) finishLiveTurn(live *liveSession, turn *turnState, outcome tur
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if live.turn != turn {
-		return false, ""
+		return false, turnWake{}
 	}
 	// The turn's end closes these; a CLI's background agent would otherwise
 	// keep waiting on one. Declining one the CLI already withdrew is a no-op.
@@ -196,7 +211,7 @@ func (s *Service) finishLiveTurn(live *liveSession, turn *turnState, outcome tur
 		close(turn.done)
 		live.turn = nil
 		live.running = false
-		return false, ""
+		return false, turnWake{}
 	}
 	if pendingErr == nil && live.session != nil {
 		unanswered = pending
@@ -207,7 +222,9 @@ func (s *Service) finishLiveTurn(live *liveSession, turn *turnState, outcome tur
 	close(turn.done)
 	live.turn = nil
 	live.running = false
-	return true, parent
+	sessionID := turn.record.sessionID
+	return true, turnWake{session: sessionID, parent: parent,
+		sessionGen: s.stopGeneration(sessionID), parentGen: s.stopGeneration(parent)}
 }
 
 func (s *Service) persistHarnessEvent(event Event) {
