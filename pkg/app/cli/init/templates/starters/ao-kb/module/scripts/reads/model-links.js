@@ -1,0 +1,131 @@
+// How the product model's records connect: for each kind, which declared reference values
+// resolve, which point at nothing, which records no other kind references (by source kind
+// and field), and which records cite neither a claim nor a decision. Read-only; model edits
+// go through AO's system-model workflow.
+// rzm agent code execute --session-id <id> --input '{"aoProducts": null, "kinds": ["screen","flow"]}' < .rhizome/modules/ao-kb/scripts/reads/model-links.js
+// With "record": "<notePath>#<fragment>" it returns that record's links in and out instead.
+const args = input?.input ?? input ?? {};
+const aoProducts = args.aoProducts ?? null;
+const wanted = args.kinds ?? null;
+const cap = args.limit ?? 50;
+const { pathToFileURL } = await import('node:url');
+const lib = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/ao-kb/scripts/reads/lib/scope.mjs`).href);
+
+const scope = await lib.projectionScope();
+const covered = lib.coverage(scope, aoProducts);
+if (covered.status === 'not covered') {
+  return { refused: `Rhizome's projection does not cover ${covered.uncovered.join(', ')}; read the model through AO.`, scope: { ...scope, coverage: covered } };
+}
+
+// Generated names escape punctuation as _<hex>_ (_2d_ is "-", _5f_ is "_").
+const decode = s => s.replace(/_([0-9a-f]{2})_/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+const types = await rzm.ontologyQuery({ query: '{ __type(name: "AOKBModelRecord") { possibleTypes { name } } }' });
+const concrete = (types.payload?.data?.__type?.possibleTypes ?? [])
+  .map(t => ({ type: t.name, m: t.name.match(/^AOKBModel_(.+)_([a-z]+)$/) }))
+  .filter(t => t.m)
+  .map(t => ({ type: t.type, kind: decode(t.m[1]), origin: t.m[2], root: t.type[0].toLowerCase() + t.type.slice(1) }));
+if (!concrete.length) return { error: 'No AOKBModelRecord types: model bindings are not ready. Run check.mjs; see references/failures-and-freshness.md.' };
+
+// Read every kind: links are needed across kinds to count incoming references.
+const SELECT = 'title aoValue ref { notePath fragment } workspace { fields { name values links { value resolved ref { notePath fragment typeName } } } }';
+const records = [];
+const coverage = {};
+const readType = async t => {
+  let offset = 0;
+  for (;;) {
+    const r = await rzm.ontologyQuery({ query: `{ r: ${t.root}(first: 1000, offset: ${offset}) { ${SELECT} } }` }, { timeoutMs: 120000 });
+    if (!r.ok || r.payload?.errors?.length) { coverage[t.type] = { error: r.payload?.errors?.[0]?.message ?? r.stderr }; return; }
+    for (const rec of r.payload.data.r) records.push({ ...rec, kind: t.kind, origin: t.origin });
+    const page = r.payload.extensions?.typedRoots?.r;
+    coverage[t.type] = page?.status ?? 'unknown';
+    if (!page?.hasMore || page.nextOffset == null) return;
+    offset = page.nextOffset;
+  }
+};
+for (let i = 0; i < concrete.length; i += 6) await Promise.all(concrete.slice(i, i + 6).map(readType));
+
+const keyOf = ref => (ref.fragment ? `${ref.notePath}#${ref.fragment}` : ref.notePath);
+const fieldValues = (rec, name) => rec.workspace?.fields?.find(f => f.name === name)?.values ?? [];
+const inScope = rec => lib.reaches(fieldValues(rec, 'v_products').length ? fieldValues(rec, 'v_products') : null, aoProducts, { missingIsShared: false });
+const kindOfType = new Map(concrete.map(t => [t.type, t.kind]));
+
+const scoped = aoProducts ? records.filter(inScope) : records;
+const byKey = new Map(scoped.map(r => [keyOf(r.ref), r]));
+
+// Incoming references: target record -> set of "sourceKind.field".
+const incoming = new Map();
+for (const rec of scoped) {
+  for (const f of rec.workspace?.fields ?? []) {
+    for (const l of f.links ?? []) {
+      if (!l.resolved || !l.ref?.typeName?.startsWith('AOKBModel_')) continue;
+      const k = keyOf(l.ref);
+      const via = `${rec.kind}.${f.name}`;
+      (incoming.get(k) ?? incoming.set(k, new Map()).get(k)).set(via, (incoming.get(k)?.get(via) ?? 0) + 1);
+    }
+  }
+}
+
+const label = rec => ({ record: keyOf(rec.ref), title: rec.title, id: rec.aoValue ?? undefined });
+
+if (args.record) {
+  const rec = byKey.get(args.record) ?? records.find(r => keyOf(r.ref) === args.record);
+  if (!rec) return { error: `No model record ${args.record} in scope.` };
+  return {
+    ...label(rec), kind: rec.kind, origin: rec.origin,
+    out: (rec.workspace?.fields ?? []).filter(f => f.links?.length).map(f => ({ field: f.name, links: f.links.map(l => ({ value: l.value, resolved: l.resolved, to: l.ref ? keyOf(l.ref) : null, type: l.ref?.typeName })) })),
+    in: Object.fromEntries(incoming.get(args.record) ?? []),
+    decision: fieldValues(rec, 'v_decision'),
+  };
+}
+
+// Which source kind and field can point at each target kind (from resolved links seen).
+const pointsAt = new Map();
+for (const rec of scoped) for (const f of rec.workspace?.fields ?? []) for (const l of f.links ?? []) {
+  if (!l.resolved || !l.ref?.typeName?.startsWith('AOKBModel_')) continue;
+  const target = kindOfType.get(l.ref.typeName);
+  (pointsAt.get(target) ?? pointsAt.set(target, new Set()).get(target)).add(`${rec.kind}.${f.name}`);
+}
+
+const kinds = [...new Set(scoped.map(r => r.kind))].filter(k => !wanted || wanted.includes(k)).sort();
+const report = kinds.map(kind => {
+  const recs = scoped.filter(r => r.kind === kind);
+  const fields = {};
+  const unresolved = [];
+  let claimBacked = 0, decisionOnly = 0, positional = 0;
+  const neither = [];
+  for (const rec of recs) {
+    if (!/^record:v1:/.test(rec.ref.fragment ?? '')) positional++;
+    let claim = false;
+    for (const f of rec.workspace?.fields ?? []) {
+      for (const l of f.links ?? []) {
+        const s = (fields[f.name] ??= { resolved: 0, unresolved: 0 });
+        if (l.resolved) { s.resolved++; if (l.ref?.typeName === 'Assertion') claim = true; }
+        else { s.unresolved++; unresolved.push({ ...label(rec), field: f.name, value: l.value }); }
+      }
+    }
+    const decision = fieldValues(rec, 'v_decision').some(v => v);
+    if (claim) claimBacked++;
+    else if (decision) decisionOnly++;
+    else neither.push(label(rec));
+  }
+  const notReferencedBy = {};
+  for (const via of pointsAt.get(kind) ?? []) {
+    const missingFrom = recs.filter(r => !incoming.get(keyOf(r.ref))?.has(via)).map(label);
+    notReferencedBy[via] = { total: missingFrom.length, first: missingFrom.slice(0, cap) };
+  }
+  return {
+    kind, origins: [...new Set(recs.map(r => r.origin))], records: recs.length,
+    fields,
+    unresolved: { total: unresolved.length, first: unresolved.slice(0, cap) },
+    evidence: { claimBacked, decisionOnly, neither: { total: neither.length, first: neither.slice(0, cap) } },
+    notReferencedBy,
+    positional,
+  };
+});
+
+return {
+  scope: { kind: scope.kind, aoProducts, coverage: covered, rowsOutOfScope: records.length - scoped.length },
+  coverage,
+  kinds: report,
+  note: 'Evidence buckets come from resolved links to Assertion records and the v_decision field; AO\'s own unmodelled and metamodel checks stay authoritative.',
+};
