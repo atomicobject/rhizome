@@ -403,6 +403,9 @@ func nodeProjectionTitle(projection *NodeProjection) string {
 	}
 	switch projection.Ref.Kind {
 	case NodeKindNote:
+		if title := titleRoleValue(projection); title != "" {
+			return title
+		}
 		if projection.Snapshot == nil {
 			if projection.RootSnapshot != nil {
 				return strings.TrimSpace(projection.RootSnapshot.Title)
@@ -424,6 +427,23 @@ func nodeProjectionTitle(projection *NodeProjection) string {
 		// workspaces don't fall through to the host file's basename.
 		if span := projection.Snapshot.SourceSpansByID[projection.Ref.NodeID]; span != nil {
 			return sourceSpanDisplayTitle(projection.Snapshot.Content, span)
+		}
+	}
+	return ""
+}
+
+// titleRoleValue is the bound value of the type's @display(role: TITLE) field.
+func titleRoleValue(projection *NodeProjection) string {
+	if projection.Type == nil {
+		return ""
+	}
+	field := ontoschema.TitleField(projection.Type.Fields)
+	if field == nil {
+		return ""
+	}
+	for _, value := range projection.Fields[field.Name].Values {
+		if value = strings.TrimSpace(value); value != "" {
+			return value
 		}
 	}
 	return ""

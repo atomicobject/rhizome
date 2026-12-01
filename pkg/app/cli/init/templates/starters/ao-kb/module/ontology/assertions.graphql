@@ -9,7 +9,7 @@ type Assertion @node(paths: ["assertions/**/*.md"], propertyCase: KEBAB) @displa
   """AO logical identity (frontmatter id), distinct from the native nodeId and physical note path. Not a Rhizome identifier: AO notes carry no aliases, so look records up by an exact aoId filter."""
   aoId: String @field(source: "id")
   """AO KB authored headline; absent and unknown values are preserved without inferred defaults."""
-  headline: String @field(source: "headline")
+  headline: String @field(source: "headline") @display(role: TITLE)
   """AO KB authored abstract; absent and unknown values are preserved without inferred defaults."""
   abstract: String @field(source: "abstract")
   """AO KB authored kind, read from the legacy `assertionKind` key when `kind` is absent (SPEC-0135 R2). The raw value is preserved."""

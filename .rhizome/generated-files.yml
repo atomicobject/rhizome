@@ -27,8 +27,8 @@ written:
   .agents/skills/compounding/references/models.md: ba80e96ccd08f5db
   .agents/skills/custom-views/SKILL.md: 5582db1ccf3a1355
   .agents/skills/custom-views/references/example.md: 6c1e54b739c646b9
-  .agents/skills/custom-views/references/experiences.md: 7710e85f37a6b816
-  .agents/skills/custom-views/references/kit-api.md: f97cf68b0a02db6f
+  .agents/skills/custom-views/references/experiences.md: a7d1fe82fb11a617
+  .agents/skills/custom-views/references/kit-api.md: 4c3ee60e5a03ab2e
   .agents/skills/custom-views/references/module-example.md: 0bcc51feb1c7416c
   .agents/skills/custom-views/references/mounted-example.md: 83539fcb248d5f19
   .agents/skills/foundation-review/SKILL.md: 3d3ba60505404dd1
@@ -49,7 +49,7 @@ written:
   .agents/skills/rhizome/references/installation-and-integration.md: 41f5b42871cf65de
   .agents/skills/rhizome/references/markdown-mutations.md: cfadc458ed192976
   .agents/skills/rhizome/references/onboarding.md: 9f544b92087b1552
-  .agents/skills/rhizome/references/ontology-authoring.md: a5c0e3cf2b5b5e19
+  .agents/skills/rhizome/references/ontology-authoring.md: 9241f0c4bcb283b1
   .agents/skills/rhizome/references/ontology-usage.md: 6dc255af54ef2c12
   .agents/skills/rhizome/references/reports-and-health.md: 47849fa37df2132c
   .agents/skills/rhizome/references/search-and-code-evidence.md: 517c10d908edc627
@@ -87,8 +87,8 @@ written:
   .claude/skills/compounding/references/models.md: ba80e96ccd08f5db
   .claude/skills/custom-views/SKILL.md: 5582db1ccf3a1355
   .claude/skills/custom-views/references/example.md: 6c1e54b739c646b9
-  .claude/skills/custom-views/references/experiences.md: 7710e85f37a6b816
-  .claude/skills/custom-views/references/kit-api.md: f97cf68b0a02db6f
+  .claude/skills/custom-views/references/experiences.md: a7d1fe82fb11a617
+  .claude/skills/custom-views/references/kit-api.md: 4c3ee60e5a03ab2e
   .claude/skills/custom-views/references/module-example.md: 0bcc51feb1c7416c
   .claude/skills/custom-views/references/mounted-example.md: 83539fcb248d5f19
   .claude/skills/foundation-review/SKILL.md: 3d3ba60505404dd1
@@ -109,7 +109,7 @@ written:
   .claude/skills/rhizome/references/installation-and-integration.md: 41f5b42871cf65de
   .claude/skills/rhizome/references/markdown-mutations.md: cfadc458ed192976
   .claude/skills/rhizome/references/onboarding.md: 9f544b92087b1552
-  .claude/skills/rhizome/references/ontology-authoring.md: a5c0e3cf2b5b5e19
+  .claude/skills/rhizome/references/ontology-authoring.md: 9241f0c4bcb283b1
   .claude/skills/rhizome/references/ontology-usage.md: 6dc255af54ef2c12
   .claude/skills/rhizome/references/reports-and-health.md: 47849fa37df2132c
   .claude/skills/rhizome/references/search-and-code-evidence.md: 517c10d908edc627

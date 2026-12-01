@@ -13,6 +13,8 @@ export type RecordPageProps = {
   kind?: ReactNode;
   /** Shown at once, before any read finishes: the page's subject is already known. */
   title: ReactNode;
+  /** Wrap a long title, such as a sentence, onto more lines instead of truncating it to one. */
+  wrapTitle?: boolean;
   /** One facts line under the title, usually `<Facts>`. */
   facts?: ReactNode;
   /** Controls at the right of the title row. */
@@ -36,6 +38,7 @@ export type RecordPageProps = {
 export function RecordPage({
   kind,
   title,
+  wrapTitle = false,
   facts,
   actions,
   status,
@@ -54,7 +57,10 @@ export function RecordPage({
           {kind && <span className="flex flex-none items-center">{kind}</span>}
           <h1
             id={titleId}
-            className="m-0 min-w-0 truncate font-[family-name:var(--font-sans)] text-[length:var(--fs-xl)] leading-[1.2] font-bold tracking-[-0.01em] text-[var(--text)]"
+            className={cn(
+              "m-0 min-w-0 font-[family-name:var(--font-sans)] text-[length:var(--fs-xl)] leading-[1.2] font-bold tracking-[-0.01em] text-[var(--text)]",
+              wrapTitle ? "wrap-anywhere" : "truncate",
+            )}
           >
             {title}
           </h1>
