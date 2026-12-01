@@ -26,7 +26,9 @@ function makeAgent(skills: AgentSkill[] = []): ChatAgent {
     recheck: vi.fn(),
     skills,
     skillsLoading: false,
+    skillsError: "",
     warmSkills: vi.fn(),
+    retrySkills: vi.fn(),
   };
 }
 

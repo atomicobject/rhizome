@@ -183,13 +183,13 @@ describe("per-provider skill discovery in chat", () => {
     expect(within(agyList).queryByRole("option", { name: /codex-only/ })).toBeNull();
   });
 
-  it("retries a transient skills probe error when reopening autocomplete", async () => {
+  it("surfaces a lookup error with a retry action and recovers when retried", async () => {
     let attempts = 0;
 
     http.on("GET", "/api/agent/skills", () => {
       attempts += 1;
 
-      if (attempts === 1) {
+      if (attempts <= 2) {
         return jsonReply({ harness: "claude", skills: [], error: "temporary timeout" });
       }
 
@@ -208,10 +208,13 @@ describe("per-provider skill discovery in chat", () => {
     fireEvent.focus(composer);
     await waitFor(() => expect(attempts).toBe(1));
 
-    // Opening a trigger retries the failed probe and surfaces recovered skills.
-    fireEvent.change(composer, { target: { value: "$rhi" } });
+    // Typing $ after a failure retries once, then shows the error and a Retry button.
+    fireEvent.change(composer, { target: { value: "$" } });
     const list = await screen.findByRole("listbox", { name: "Skills" });
+    expect(await within(list).findByText(/Could not load skills: temporary timeout/)).toBeVisible();
+
+    fireEvent.click(within(list).getByRole("button", { name: "Retry" }));
     expect(await within(list).findByRole("option", { name: /\/rhizome/ })).toBeVisible();
-    expect(attempts).toBe(2);
+    expect(attempts).toBe(3);
   });
 });

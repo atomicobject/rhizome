@@ -27,7 +27,16 @@ func TestHandleAgentSkills(t *testing.T) {
 	require.NoError(t, err)
 	defer service.Close()
 
-	server := &Server{agentService: service}
+	server := &Server{agentService: service, mux: http.NewServeMux()}
+	server.registerRoutes()
+	handler := server.Handler()
+
+	newLoopbackReq := func(method, target string) *http.Request {
+		req := httptest.NewRequest(method, target, nil)
+		req.Host = "127.0.0.1:8080"
+		req.RemoteAddr = "127.0.0.1:54321"
+		return req
+	}
 
 	for _, tc := range []struct {
 		kind harness.Kind
@@ -37,8 +46,7 @@ func TestHandleAgentSkills(t *testing.T) {
 		{harness.KindCodex, "codex-skill"},
 	} {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/api/agent/skills?harness="+string(tc.kind), nil)
-		server.handleAgentSkills(rec, req)
+		handler.ServeHTTP(rec, newLoopbackReq(http.MethodGet, "/api/agent/skills?harness="+string(tc.kind)))
 		require.Equal(t, http.StatusOK, rec.Code)
 		var resp agentchat.SkillsResponse
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
@@ -48,10 +56,20 @@ func TestHandleAgentSkills(t *testing.T) {
 	}
 
 	postRec := httptest.NewRecorder()
-	server.handleAgentSkills(postRec, httptest.NewRequest(http.MethodPost, "/api/agent/skills", nil))
+	handler.ServeHTTP(postRec, newLoopbackReq(http.MethodPost, "/api/agent/skills"))
 	require.Equal(t, http.StatusMethodNotAllowed, postRec.Code)
 
 	badRec := httptest.NewRecorder()
-	server.handleAgentSkills(badRec, httptest.NewRequest(http.MethodGet, "/api/agent/skills?harness=unknown", nil))
+	handler.ServeHTTP(badRec, newLoopbackReq(http.MethodGet, "/api/agent/skills?harness=unknown"))
 	require.Equal(t, http.StatusBadRequest, badRec.Code)
+	var errBody map[string]any
+	require.NoError(t, json.Unmarshal(badRec.Body.Bytes(), &errBody))
+	require.Contains(t, errBody["error"], "unavailable")
+
+	deniedRec := httptest.NewRecorder()
+	deniedReq := httptest.NewRequest(http.MethodGet, "/api/agent/skills?harness=claude", nil)
+	deniedReq.Host = "evil.example:8080"
+	deniedReq.RemoteAddr = "198.51.100.10:54321"
+	handler.ServeHTTP(deniedRec, deniedReq)
+	require.Equal(t, http.StatusForbidden, deniedRec.Code)
 }

@@ -179,6 +179,13 @@ export function useChatAgent(session?: Pick<AgentSession, "harness"> | null) {
   const skillsLoading =
     skillsEnabled && (skillsQuery.isPending || (skillsQuery.isFetching && !skillsQuery.data));
 
+  const skillsError =
+    skillsEnabled && skillsQuery.isError
+      ? skillsQuery.error instanceof Error
+        ? skillsQuery.error.message
+        : String(skillsQuery.error)
+      : "";
+
   const remembered = useSyncExternalStore(subscribePrevious, () => previous);
 
   const fallback =
@@ -250,12 +257,18 @@ export function useChatAgent(session?: Pick<AgentSession, "harness"> | null) {
     recheck: () => recheck.mutate(),
     skills,
     skillsLoading,
+    skillsError,
     warmSkills: () => {
       setSkillsRequested(true);
 
       if (skillsEnabled && (skillsQuery.isError || skillsQuery.isStale)) {
         void skillsQuery.refetch();
       }
+    },
+    retrySkills: () => {
+      setSkillsRequested(true);
+
+      if (skillsEnabled) void skillsQuery.refetch();
     },
   };
 }

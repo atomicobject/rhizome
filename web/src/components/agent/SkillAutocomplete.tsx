@@ -96,7 +96,17 @@ export function useSkillAutocomplete({
     trigger && !dismissed && matches.length === 0 && agent.skillsLoading && trigger.query === "",
   );
 
-  const open = !disabled && Boolean(trigger && !dismissed && (matches.length > 0 || loadingOnly));
+  const errorOnly = Boolean(
+    trigger &&
+    !dismissed &&
+    matches.length === 0 &&
+    !loadingOnly &&
+    agent.skillsError &&
+    trigger.query === "",
+  );
+
+  const open =
+    !disabled && Boolean(trigger && !dismissed && (matches.length > 0 || loadingOnly || errorOnly));
 
   const harness = agent.choice?.harness;
 
@@ -209,10 +219,12 @@ export function useSkillAutocomplete({
       harnessLabel={harness ? HARNESS_LABELS[harness] : ""}
       matches={matches}
       loading={loadingOnly}
+      error={errorOnly ? agent.skillsError : ""}
       active={clampedActive}
       draft={draft}
       onHover={setActive}
       onSelect={selectSkill}
+      onRetry={agent.retrySkills}
     />
   ) : null;
 
@@ -253,10 +265,12 @@ function SkillPopover({
   harnessLabel,
   matches,
   loading,
+  error,
   active,
   draft,
   onHover,
   onSelect,
+  onRetry,
 }: {
   panelRef: RefObject<HTMLDivElement | null>;
   composerRef: RefObject<HTMLTextAreaElement | null>;
@@ -266,10 +280,12 @@ function SkillPopover({
   harnessLabel: string;
   matches: AgentSkill[];
   loading: boolean;
+  error: string;
   active: number;
   draft: string;
   onHover: (index: number) => void;
   onSelect: (skill: AgentSkill) => void;
+  onRetry: () => void;
 }) {
   const [style, setStyle] = useState<CSSProperties>(() => popoverPlacement(composerRef.current));
 
@@ -302,7 +318,7 @@ function SkillPopover({
             <span className="chat-skill-picker__provider"> · {harnessLabel}</span>
           ) : null}
         </span>
-        {!loading ? (
+        {!loading && !error ? (
           <span className="chat-skill-picker__hint" aria-hidden="true">
             ↑↓ · ↵
           </span>
@@ -313,6 +329,13 @@ function SkillPopover({
           <p className="chat-skill-picker__status" role="status">
             Loading skills…
           </p>
+        ) : error ? (
+          <div className="chat-skill-picker__error" role="alert">
+            <span>Could not load skills: {error}</span>
+            <button type="button" className="chat-skill-picker__retry" onClick={onRetry}>
+              Retry
+            </button>
+          </div>
         ) : (
           matches.map((skill, index) => (
             <div
