@@ -84,8 +84,9 @@ pids_running_from() {
   return 0
 }
 
-# PIDs of processes macOS holds an executable in directory $1 responsible for
-# (macOS only). The app's headless runtimes are among them even when their rzm
+# PIDs of processes macOS holds a copy of the app responsible for (macOS only):
+# the copy at bundle $2, or any bundle whose identifier is $1, such as a build
+# output copy. The app's headless runtimes are among them even when their rzm
 # lives outside the bundle, as with rhizome.devBinaryDir. They keep that
 # responsibility after the app quits, and their privacy prompts then name the
 # replaced bundle wherever it went, such as "Rhizome Dev 11-41-25-811" in the
@@ -95,16 +96,28 @@ pids_running_from() {
 pids_responsible_to() {
   [[ "$APP_OS" == Darwin ]] || return 0
   ps -axo pid=,comm= | awk '$2 !~ /^\/System\// { print $1 }' | /usr/bin/python3 -I -c '
-import ctypes, sys
+import ctypes, functools, plistlib, sys
 get = ctypes.CDLL("/usr/lib/system/libquarantine.dylib").responsibility_get_responsible_for_pid
-prefix = sys.argv[1].encode() + b"/"
+bundle_id, prefix = sys.argv[1], sys.argv[2].encode() + b"/Contents/MacOS/"
+
+@functools.cache
+def ours(path):
+    if path.startswith(prefix):
+        return True
+    end = path.find(b".app/Contents/MacOS/")
+    try:
+        with open(path[:end + 4] + b"/Contents/Info.plist", "rb") as info:
+            return end >= 0 and plistlib.load(info).get("CFBundleIdentifier") == bundle_id
+    except Exception:
+        return False
+
 for line in sys.stdin:
     pid, rpid, uid = int(line), ctypes.c_int(), ctypes.c_uint64()
     path = ctypes.create_string_buffer(4096)
     size = ctypes.c_size_t(len(path))
-    if get(pid, ctypes.byref(rpid), ctypes.byref(uid), ctypes.byref(size), path) == 0 and path.value.startswith(prefix):
+    if get(pid, ctypes.byref(rpid), ctypes.byref(uid), ctypes.byref(size), path) == 0 and ours(path.value):
         print(pid)
-' "$1"
+' "$1" "$2"
 }
 
 # PIDs of every running copy: the launched copies, whatever holds the
@@ -117,7 +130,7 @@ app_pids() {
     launched_pids "$bundle_id" || true
     instance_holders "$bundle_id"
     pids_running_from "$(app_exec_dir "$bundle")"
-    pids_responsible_to "$(app_exec_dir "$bundle")"
+    pids_responsible_to "$bundle_id" "$bundle"
   } | awk '/^[0-9]+$/' | sort -un
 }
 
@@ -159,7 +172,7 @@ quit_launched() {
 stop_app() {
   local bundle_id="$1" bundle="$2" name pids
   name="$(app_label "$bundle")"
-  if ! pids_responsible_to "$(app_exec_dir "$bundle")" >/dev/null; then
+  if ! pids_responsible_to "$bundle_id" "$bundle" >/dev/null; then
     echo "Cannot list the processes macOS holds $name responsible for, so its runtimes may outlive it." >&2
     return 1
   fi
