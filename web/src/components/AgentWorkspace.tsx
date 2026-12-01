@@ -1,26 +1,42 @@
 import { AgentComposer } from "./agent/AgentComposer";
 import { ExamplePrompts } from "./agent/ExamplePrompts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createAgentSession,
   deleteAgentSession,
   getAgentSession,
   listAgentSessions,
-  respondToAgentApproval,
 } from "../api/internalAgentClient";
 import { queryKeys } from "../api/queryKeys";
-import type { AgentApprovalDecision, AgentSession, AgentSessionsResponse } from "../api/types";
+import type { AgentSession, AgentSessionsResponse, AgentSubagentNode } from "../api/types";
+import { useAttention } from "./agent/attentionStore";
+import { AttentionDock } from "./agent/AttentionDock";
 import { useChatAgent } from "./agent/ChatAgentControls";
 import { AgentSessionRail } from "./agent/AgentSessionRail";
 import { AgentStatusHeader } from "./agent/AgentStatusHeader";
 import { AgentTimeline } from "./agent/AgentTimeline";
+import { SubagentBar, SubagentRail } from "./agent/SubagentPanel";
+import { nodesByTurn, openRequests, ownFlow } from "./agent/subagentTree";
+import { SubagentView } from "./agent/SubagentView";
 import { useAgentThread } from "./agent/useAgentThread";
+import { useSubagentTree } from "./agent/useSubagentTree";
+import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
+import { useMediaQuery } from "./shellPanes";
 import { WorkbenchSidebar } from "./WorkbenchSidebar";
 
 /** The session a link asked for, as `/agent?session=<id>`. */
 function linkedSession() {
   return new URLSearchParams(window.location.search).get("session") || "";
+}
+
+/** A subagent opens at `/agent?session=<root>&subagent=<task>`, so Back returns to the root. */
+function subagentURL(rootID: string, subagentID?: string) {
+  const params = new URLSearchParams({ session: rootID });
+
+  if (subagentID) params.set("subagent", subagentID);
+
+  return `/agent?${params.toString()}`;
 }
 
 const describeAgentPage = () => ({
@@ -55,17 +71,80 @@ export function AgentWorkspace({
     queryFn: ({ signal }) => listAgentSessions({ signal }),
   });
 
-  const { sessionQuery, messages, events, isSending, sendingID, send } = useAgentThread(
-    selectedID,
-    describeAgentPage,
-  );
-
+  const { search } = useLocationSnapshot();
+  const params = new URLSearchParams(search);
+  const urlSession = params.get("session") || "";
+  // A subagent shows only under the root the URL names.
+  const subagentID = urlSession === selectedID ? params.get("subagent") || "" : "";
   const sessions = sessionsQuery.data?.sessions ?? [];
+  const listed = sessions.find((session) => session.id === selectedID);
+
+  const tree = useSubagentTree(selectedID, Boolean(subagentID));
+
+  const {
+    sessionQuery,
+    messages,
+    events: rootEvents,
+    isSending,
+    sendingID,
+    send,
+  } = useAgentThread(selectedID, describeAgentPage, tree.applyEvent);
+
+  // The root's own transcript; its CLI's subagents show as cards.
+  const events = useMemo(() => ownFlow(rootEvents), [rootEvents]);
 
   const selectedSession =
-    sessionQuery.data?.session.id === selectedID
-      ? sessionQuery.data.session
-      : sessions.find((session) => session.id === selectedID) || null;
+    sessionQuery.data?.session.id === selectedID ? sessionQuery.data.session : listed || null;
+
+  const { closed } = useAttention();
+  const requests = openRequests(selectedID, rootEvents, tree.pending, closed);
+
+  const subagentNode = subagentID
+    ? (tree.nodes.find((node) => node.id === subagentID) ??
+      tree.nodes.find((node) => node.origin === "delegated" && node.sessionId === subagentID))
+    : undefined;
+
+  const wide = useMediaQuery("(min-width: 1280px)");
+  const [railOpen, setRailOpen] = useState(true);
+  const [childDrafts, setChildDrafts] = useState<ReadonlyMap<string, string>>(new Map());
+
+  // Back and Forward move between a root and its subagents, and a link can
+  // name another chat.
+  useEffect(() => {
+    if (urlSession) setSelectedID(urlSession);
+  }, [urlSession]);
+
+  // Choosing another chat leaves a subagent's URL behind, so Back returns to it.
+  useEffect(() => {
+    const current = new URLSearchParams(window.location.search);
+
+    if (!selectedID || !window.location.pathname.startsWith("/agent")) return;
+
+    if (current.get("session") && current.get("session") !== selectedID) {
+      window.history.replaceState(window.history.state, "", subagentURL(selectedID));
+      notifyLocationChange();
+    }
+  }, [selectedID]);
+
+  const openSubagent = (node: AgentSubagentNode) => {
+    if (node.id === subagentID) return;
+    const url = subagentURL(selectedID, node.id);
+
+    if (subagentID) window.history.replaceState({ subagent: true }, "", url);
+    else window.history.pushState({ subagent: true }, "", url);
+    notifyLocationChange();
+  };
+
+  const closeSubagent = () => {
+    if (window.history.state?.subagent) {
+      window.history.back();
+
+      return;
+    }
+
+    window.history.replaceState(null, "", subagentURL(selectedID));
+    notifyLocationChange();
+  };
 
   const setSessions = useCallback(
     (updater: (current: AgentSession[]) => AgentSession[]) => {
@@ -224,7 +303,24 @@ export function AgentWorkspace({
 
   const empty = messages.length === 0 && events.length === 0;
 
-  const showExamples = empty && !blocked && !selectedSession?.readOnly;
+  const showExamples = empty && !blocked && !selectedSession?.readOnly && !subagentID;
+
+  const dock = (
+    <AttentionDock
+      rootID={selectedID}
+      requests={requests}
+      nodes={tree.nodes}
+      openID={subagentNode?.id}
+      onInspect={openSubagent}
+    />
+  );
+
+  const listProps = {
+    nodes: tree.nodes,
+    rootID: selectedID,
+    openID: subagentNode?.id,
+    onOpen: openSubagent,
+  };
 
   return (
     <main className="workspace workbench agent-workspace">
@@ -261,52 +357,105 @@ export function AgentWorkspace({
             Read-only history from before harness sessions were introduced.
           </p>
         ) : null}
-        <div className="agent-thread__body" ref={threadRef}>
-          {showExamples ? (
-            <ExamplePrompts
-              onPick={(text) => {
-                setDraft(text);
-                composerRef.current?.focus();
-              }}
-            />
-          ) : null}
-          <AgentTimeline
-            messages={messages}
-            events={events}
-            onApproval={async (requestID, decision: AgentApprovalDecision) => {
-              try {
-                await respondToAgentApproval(selectedID, requestID, decision);
-              } catch (cause) {
-                setError(cause instanceof Error ? cause.message : String(cause));
-                throw cause;
-              }
-            }}
-          />
-        </div>
-        {visibleError ? (
-          <p className="agent-error" role="alert">
-            {visibleError}
-          </p>
-        ) : null}
-        <AgentComposer
-          // Until its send reply, the server may not have begun the turn, and
-          // would refuse an interrupt.
-          runningID={
-            selectedSession?.turnRunning && sendingID !== selectedSession.id
-              ? selectedSession.id
-              : ""
-          }
+        <SubagentBar
+          {...listProps}
           onError={setError}
-          draft={draft}
-          onChange={setDraft}
-          onSubmit={submitText}
-          composerRef={composerRef}
-          busy={busy}
-          blocked={blocked}
-          readOnly={Boolean(selectedSession?.readOnly)}
-          agent={agent}
-          onStop={waiting ? cancelWaiting : undefined}
+          wide={wide}
+          railOpen={railOpen}
+          onToggleRail={() => setRailOpen((open) => !open)}
         />
+        <div className="agent-thread__columns">
+          <div className="agent-thread__main">
+            {subagentNode ? (
+              <SubagentView
+                key={subagentNode.id}
+                rootID={selectedID}
+                rootTitle={selectedSession?.title || "Rhizome agent"}
+                node={subagentNode}
+                nodes={tree.nodes}
+                rootEvents={rootEvents}
+                compact={false}
+                draft={childDrafts.get(subagentNode.sessionId) ?? ""}
+                describePage={describeAgentPage}
+                footer={
+                  <>
+                    {visibleError ? (
+                      <p className="agent-error" role="alert">
+                        {visibleError}
+                      </p>
+                    ) : null}
+                    {dock}
+                  </>
+                }
+                onDraft={(text) =>
+                  setChildDrafts((current) => new Map(current).set(subagentNode.sessionId, text))
+                }
+                onBack={closeSubagent}
+                onOpen={openSubagent}
+                onError={setError}
+              />
+            ) : subagentID ? (
+              <div className="agent-thread__body">
+                <nav className="subagent-crumbs" aria-label="Breadcrumb">
+                  <button type="button" className="subagent-crumbs__back" onClick={closeSubagent}>
+                    ← {selectedSession?.title || "Rhizome agent"}
+                  </button>
+                </nav>
+                <p className="agent-muted" role="status">
+                  Opening subagent…
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="agent-thread__body" ref={threadRef}>
+                  {showExamples ? (
+                    <ExamplePrompts
+                      onPick={(text) => {
+                        setDraft(text);
+                        composerRef.current?.focus();
+                      }}
+                    />
+                  ) : null}
+                  <AgentTimeline
+                    messages={messages}
+                    events={events}
+                    subagents={{
+                      byTurn: nodesByTurn(tree.nodes, selectedID),
+                      nodes: tree.nodes,
+                      onOpen: openSubagent,
+                    }}
+                  />
+                </div>
+                {visibleError ? (
+                  <p className="agent-error" role="alert">
+                    {visibleError}
+                  </p>
+                ) : null}
+                {dock}
+                <AgentComposer
+                  // Until its send reply, the server may not have begun the turn, and
+                  // would refuse an interrupt.
+                  runningID={
+                    selectedSession?.turnRunning && sendingID !== selectedSession.id
+                      ? selectedSession.id
+                      : ""
+                  }
+                  onError={setError}
+                  draft={draft}
+                  onChange={setDraft}
+                  onSubmit={submitText}
+                  composerRef={composerRef}
+                  busy={busy}
+                  blocked={blocked}
+                  readOnly={Boolean(selectedSession?.readOnly)}
+                  agent={agent}
+                  onStop={waiting ? cancelWaiting : undefined}
+                />
+              </>
+            )}
+          </div>
+          {wide && railOpen ? <SubagentRail {...listProps} /> : null}
+        </div>
       </section>
     </main>
   );

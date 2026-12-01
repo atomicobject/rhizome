@@ -88,6 +88,7 @@ export const queryKeys = {
     all: () => [...queryKeys.all, "agent"] as const,
     sessions: () => [...queryKeys.agent.all(), "sessions"] as const,
     session: (sessionID: string) => [...queryKeys.agent.all(), "session", sessionID] as const,
+    tree: (rootID: string) => [...queryKeys.agent.all(), "tree", rootID] as const,
     settings: () => [...queryKeys.agent.all(), "settings"] as const,
     models: () => [...queryKeys.agent.all(), "models"] as const,
   },

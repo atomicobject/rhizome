@@ -76,10 +76,16 @@ test("runs an approval and interrupt journey against the fake harness", async ({
 
   await page.getByLabel("Message").fill("ping");
   await page.getByRole("button", { name: "Send" }).click();
-  const firstApproval = page.getByRole("region", { name: "Approval requested" }).last();
+
+  // Approvals wait in the attention dock above the composer (SPEC-0142).
+  const firstApproval = page
+    .getByRole("region", { name: "Needs your attention" })
+    .getByRole("region", { name: "Approval requested" });
+
   await expect(firstApproval).toContainText("printf pong");
   await expect(firstApproval).toContainText("fake harness needs approval");
   await firstApproval.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(firstApproval).toBeHidden();
 
   // Replay can show multiple replies; this journey checks completed reply persistence.
   const completedReply = page
@@ -120,7 +126,8 @@ test("runs an approval and interrupt journey against the fake harness", async ({
 
   await page.reload();
   await expect(completedReply).toBeVisible();
-  await expect(firstApproval).toContainText("Decision: allow");
+  // The transcript keeps one line for the answered approval.
+  await expect(page.getByText("Allowed: Run command").first()).toBeVisible();
 
   await page.getByLabel("Message").fill("interrupt this turn");
   await page.getByRole("button", { name: "Send" }).click();

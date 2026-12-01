@@ -6,7 +6,15 @@ const SESSION_KEY = "rhizome:chat:session:v1";
 
 // `sending` holds from a submit until its send returns. It lives here, not in
 // the pane, because the pane can unmount and mount again in the meantime.
-type ChatPaneState = { sessionID: string; draft: string; sending: boolean };
+// `subagentID` is the subagent open in place of the conversation, and
+// `childDrafts` each subagent's unsent reply, by its session (SPEC-0142).
+type ChatPaneState = {
+  sessionID: string;
+  draft: string;
+  sending: boolean;
+  subagentID: string;
+  childDrafts: ReadonlyMap<string, string>;
+};
 
 let state: ChatPaneState | null = null;
 
@@ -23,7 +31,7 @@ function current(): ChatPaneState {
     // Browser storage is optional; a reload starts a new chat.
   }
 
-  state = { sessionID, draft: "", sending: false };
+  state = { sessionID, draft: "", sending: false, subagentID: "", childDrafts: new Map() };
 
   return state;
 }
@@ -52,7 +60,14 @@ function subscribe(listener: () => void) {
 
 export const useChatPane = () => useSyncExternalStore(subscribe, current, current);
 
-export const setChatSession = (sessionID: string) => update({ sessionID });
+export const setChatSession = (sessionID: string) =>
+  update(sessionID === current().sessionID ? { sessionID } : { sessionID, subagentID: "" });
+
+/** Opens a subagent in place of the conversation; "" returns to it. */
+export const openChatSubagent = (subagentID: string) => update({ subagentID });
+
+export const setChatChildDraft = (sessionID: string, draft: string) =>
+  update({ childDrafts: new Map(current().childDrafts).set(sessionID, draft) });
 
 export const setChatDraft = (draft: string) => update({ draft });
 
@@ -117,7 +132,7 @@ export function clearChatDraftIf(sent: string) {
  */
 export function startNewChat() {
   cancelChatSend();
-  update({ sessionID: "", draft: "" });
+  update({ sessionID: "", draft: "", subagentID: "" });
 }
 
 /** Forget the cached state; tests call this after changing storage. */
