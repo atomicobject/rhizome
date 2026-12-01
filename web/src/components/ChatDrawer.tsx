@@ -34,6 +34,7 @@ import {
   openChatSubagent,
   postChatSend,
   requestChatSend,
+  clearSentChildDraft,
   setChatChildDraft,
   setChatDraft,
   setChatSession,
@@ -453,6 +454,7 @@ export function ChatPanel() {
             </>
           }
           onDraft={(text) => setChatChildDraft(subagent.sessionId, text)}
+          onSent={(text) => clearSentChildDraft(subagent.sessionId, text)}
           onBack={() => openChatSubagent("")}
           onOpen={openSubagent}
           onError={setError}

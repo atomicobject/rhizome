@@ -394,6 +394,13 @@ export function AgentWorkspace({
                     {dock}
                   </>
                 }
+                onSent={(text) =>
+                  setChildDrafts((current) =>
+                    current.get(subagentNode.sessionId)?.trim() === text
+                      ? new Map(current).set(subagentNode.sessionId, "")
+                      : current,
+                  )
+                }
                 onDraft={(text) =>
                   setChildDrafts((current) => new Map(current).set(subagentNode.sessionId, text))
                 }

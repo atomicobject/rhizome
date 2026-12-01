@@ -35,10 +35,6 @@ function SubagentComposer({
 }) {
   const [notice, setNotice] = useState("");
   const [sending, setSending] = useState(false);
-  // The draft as it is now, so a slow send does not clear text typed since.
-  const latest = useRef(draft);
-
-  latest.current = draft;
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -57,8 +53,6 @@ function SubagentComposer({
 
     try {
       await onSend(text);
-
-      if (latest.current.trim() === text) onDraft("");
     } catch (cause) {
       setNotice(cause instanceof ApiError && cause.status === 409 ? STOP_FIRST : errorText(cause));
     } finally {
@@ -119,6 +113,7 @@ export function SubagentView({
   describePage,
   footer,
   onDraft,
+  onSent,
   onBack,
   onOpen,
   onError,
@@ -136,6 +131,11 @@ export function SubagentView({
   /** The attention dock, above the composer. */
   footer?: ReactNode;
   onDraft: (text: string) => void;
+  /**
+   * Clears the stored draft if it still holds `text`: a slow send must not
+   * clear what was typed since, even after leaving and reopening the view.
+   */
+  onSent: (text: string) => void;
   onBack: () => void;
   onOpen: (node: AgentSubagentNode) => void;
   onError: (message: string) => void;
@@ -262,6 +262,7 @@ export function SubagentView({
           onDraft={onDraft}
           onSend={async (text) => {
             await thread.send(node.sessionId, text);
+            onSent(text);
           }}
         />
       )}

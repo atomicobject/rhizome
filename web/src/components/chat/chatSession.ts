@@ -81,6 +81,11 @@ export const openChatSubagent = (subagentID: string) => update({ subagentID });
 export const setChatChildDraft = (sessionID: string, draft: string) =>
   update({ childDrafts: new Map(current().childDrafts).set(sessionID, draft) });
 
+/** Clears a subagent's reply draft if it still holds the text just sent. */
+export function clearSentChildDraft(sessionID: string, sent: string) {
+  if (current().childDrafts.get(sessionID)?.trim() === sent) setChatChildDraft(sessionID, "");
+}
+
 /** The person's typing, which also makes a view's waiting request theirs to send. */
 export const setChatDraft = (draft: string) => update({ draft, submit: null });
 

@@ -626,12 +626,19 @@ describe("Subagents in the right pane", () => {
     fireEvent.change(reply, { target: { value: "First" } });
     fireEvent.keyDown(reply, { key: "Enter" });
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions/child-1/messages")).toBe(1));
-    fireEvent.change(reply, { target: { value: "Next thought" } });
+
+    // Leave and reopen the subagent while the send is still pending.
+    fireEvent.click(within(pane).getByRole("button", { name: /Root chat/ }));
+    fireEvent.click((await within(pane).findAllByRole("button", { name: "Research notes" }))[0]!);
+
+    const reopened = await within(pane).findByRole("textbox", { name: "Message to subagent" });
+
+    fireEvent.change(reopened, { target: { value: "Next thought" } });
     await act(async () => {
       sending.resolve({ session: session({ id: "child-1", turnRunning: true }) });
       await sending.promise;
     });
-    expect(reply).toHaveValue("Next thought");
+    expect(reopened).toHaveValue("Next thought");
   });
 
   it("keeps the open subagent and its draft, and a finished one takes a new turn", async () => {
