@@ -56,7 +56,7 @@ A person asks a chat agent for work that splits well, watches the subagents it s
 
 ## Actual Delivered
 
-Delivered on branch `t3/subagent-support` in one pull request (number recorded under Execution Notes).
+Delivered on branch `t3/subagent-support` in [#180](https://github.com/atomicobject/rhizome/pull/180).
 
 - **Harness (US1, US7).** Live probes of claude 2.1.333, codex 0.172.0, and agy 1.5.20 were recaptured as golden fixtures.
   - Claude Code routes `AskUserQuestion` through `can_use_tool` in all four permission modes; answers return as `updatedInput.answers`, and a decline is a deny. `SupportsUserInput` is true.
@@ -85,6 +85,7 @@ Delivered on branch `t3/subagent-support` in one pull request (number recorded u
 - 2026-12-01 — Real-app check on the Mac mini through Tailscale Serve: a Codex root delegated to a Claude Haiku child whose `AskUserQuestion` was answered from the root dock; the result woke the root; a direct reply to the child did not rerun the root; Back returned to the root; two parallel Codex children delivered; a delegation through the token-file bridge returned its result.
 - 2026-12-01 — Review loop, 3 rounds with GPT-6.2 Sol (high) and Gemini 4 Neon (high) in parallel. Fixed: permission ceilings under lowered and running ancestors, the bridge token kept out of process arguments, background-agent requests declined instead of left waiting, secret `ask_user` questions rejected, refused wake sends retried, idle native updates, Claude summaries, restart wording, Stop all wakes, native events in the web turn state, stale snapshot overwrites, the running badge, native request labels, delivery matching, and the pane's resize observer. Neon approved; Sol's remaining uncertain-send cases are follow-ups.
 - 2026-12-01 — Greptile, rounds 1-5: fixed the hidden approval input (Edit and Write contents), Stop all reaching idle owners, native agents left running after their process ended or a restart, failed completion and answer writes, delivery retries (refused sends, failed starts, retired by Stop all), native request outcomes, scoped native updates, draft cleanup, and live session-list counts. Declined: the depth-2 child limit race and persistent write failures (follow-ups).
+- 2026-12-01 — Greptile rounds 6-14 fixed background approvals left open at turn end, the scheduled-task event reader deadlock, delivery retries racing Stop all (per-session stop generation, rechecked where the wake claims), failed subagent link and history reads, native commands split across root turns, and a direct reply's outcome; round 14 gave 5/5 with no comments. Merged `main` (#174-#179) into the branch, resolving the right-pane chat state and client imports. Opened [#180](https://github.com/atomicobject/rhizome/pull/180).
 
 ## Compounding Follow-ups
 
