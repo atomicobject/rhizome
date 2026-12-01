@@ -3,7 +3,7 @@ type: EffortNote
 id: EFF-2026-12-01-11-30
 name: Agent subagents
 created-at: 2026-12-01T16:30:00Z
-status: active
+status: complete
 summary: Rhizome-owned subagents with live visibility, drill-down, direct reply, and root-level questions and approvals, plus read-only mirrors of each CLI's own subagents.
 aliases: [EFF-2026-12-01-11-30]
 governing-specs:
@@ -33,14 +33,14 @@ Deliver [[agent-subagents|SPEC-0142]]. A three-seat council (Opus 5.5 on harness
 
 ## Spec Coverage Checklist
 
-- [ ] Structured questions from Claude Code and Codex, and `ask_user` for Antigravity, answered from a question card.
-- [ ] Claude Code `parent_tool_use_id` routing and Codex per-thread turn tracking, with live transcripts recaptured.
-- [ ] `rhizome_session` MCP bridge with delegation tools, token-derived identity, depth, concurrency, and permission ceilings.
-- [ ] Lineage, delivery, and request tables, coalesced parent wake turns, and startup reconciliation.
-- [ ] Tree endpoint, subagent updates on the root stream, request answers with first-answer-wins, cancel, Stop all, and archive cascade.
-- [ ] Subagent cards, panel, drill-down with breadcrumb and composer, and the root attention dock in both the Agent page and the right-pane Chat.
-- [ ] Read-only views of each CLI's own subagents.
-- [ ] Required gates, a real-app check with live harnesses, and the subsystem notes updated.
+- [x] Structured questions from Claude Code and Codex, and `ask_user` for Antigravity, answered from a question card.
+- [x] Claude Code `parent_tool_use_id` routing and Codex per-thread turn tracking, with live transcripts recaptured.
+- [x] `rhizome_session` MCP bridge with delegation tools, token-derived identity, depth, concurrency, and permission ceilings.
+- [x] Lineage, delivery, and request tables, coalesced parent wake turns, and startup reconciliation.
+- [x] Tree endpoint, subagent updates on the root stream, request answers with first-answer-wins, cancel, Stop all, and archive cascade.
+- [x] Subagent cards, panel, drill-down with breadcrumb and composer, and the root attention dock in both the Agent page and the right-pane Chat.
+- [x] Read-only views of each CLI's own subagents.
+- [x] Required gates, a real-app check with live harnesses, and the subsystem notes updated.
 
 ## Plan
 
@@ -56,26 +56,49 @@ A person asks a chat agent for work that splits well, watches the subagents it s
 
 ## Actual Delivered
 
-In progress.
+Delivered on branch `t3/subagent-support` in one pull request (number recorded under Execution Notes).
+
+- **Harness (US1, US7).** Live probes of claude 2.1.333, codex 0.172.0, and agy 1.5.20 were recaptured as golden fixtures.
+  - Claude Code routes `AskUserQuestion` through `can_use_tool` in all four permission modes; answers return as `updatedInput.answers`, and a decline is a deny. `SupportsUserInput` is true.
+  - Codex exposes `requestUserInput` in default mode once `default_mode_request_user_input` is enabled per thread; answers are `{"answers":{id:{"answers":[...]}}}` and a decline is `{"answers":{}}`. `SupportsUserInput` is true.
+  - Antigravity reports `ask_question` and `invoke_subagent` only as tool updates, so `SupportsUserInput` is false and chat offers `ask_user` instead.
+  - Claude `parent_tool_use_id` sets `Event.ParentItemID`; Task agents emit `EventSubagent`. Codex tracks turns per thread, so child-thread approvals surface instead of being denied, and only the root's completion ends a turn.
+  - Pending questions cancel on turn end, Stop, and transport failure. `MCPServer.ToolTimeout` maps to Codex `tool_timeout_sec` and Claude `MCP_TOOL_TIMEOUT`.
+- **Chat service (US2, US5, US6).** Migration v3 adds lineage columns and the turns, delegations, input requests, and deliveries tables.
+  - `rzm agent session-mcp` serves `rhizome_session`: `page_text`, `orchestrator_capabilities`, `delegate_task`, `task_status`, `task_cancel`, `task_message`, and `ask_user` when the harness lacks native questions. Caller identity comes only from a per-process token, which reaches the helper through a private file.
+  - Delegation enforces depth (default 1, `agent.subagent-max-depth` up to 2), 4 unfinished children per root, offered models, and a permission ceiling that also follows every ancestor's current and running mode.
+  - Child results wake the parent at its next idle point in one coalesced turn; a running parent is never interrupted. A send the harness refused returns results to pending; an uncertain one is held for review.
+  - Requests from any descendant reach the root with first-answer-wins (409 on conflict). Cancel, Stop all, and archive cascade over the subtree; startup reconciliation fails interrupted turns with "Rhizome restarted" and expires open requests.
+- **Web (US3, US4, US5).** Question cards with native radios and selectable text, the attention dock with provenance and Inspect, subagent cards grouped in their turn, the panel (rail, menu, and right-pane strip), drill-down with breadcrumb, delegated brief, and direct reply, and read-only views of each CLI's own subagents. Both the Agent page and the right-pane Chat share one state layer.
 
 ## Deviations
 
-None yet.
+- 2026-12-01, routine resolution within the approved plan: two wake-up turns can occur when a second result lands while the parent handles the first. SPEC-0142 forbids interrupting a running parent, so no settling delay was added.
+- 2026-12-01, review decisions within the approved plan: a request from a CLI's background agent that arrives after its turn ends is declined instead of kept answerable; `ask_user` rejects secret questions, since its answer returns as stored tool output.
 
 ## Execution Notes
 
 - 2026-12-01 — Plan approval: Drew approved building every phase in chat ("Build it all") with full-send autonomy and Sol and Neon as reviewers. No `plan-approved-by` identity is recorded because the configured current user is unavailable.
+- 2026-12-01 — The work moved to Drew's Mac mini; the three implementers restarted there from the contract commit (harness and chat service on GPT-6.2 Sol xhigh, web on Claude Opus 5.5 xhigh) and merged without conflicts.
+- 2026-12-01 — Integration: Back from a subagent now keeps the root in the URL; the browser journeys were corrected for label focus, one-or-two delivery turns, and the pane's Send readiness. Five journeys passed 25 of 25 repeated runs.
+- 2026-12-01 — Gates: `make verify` (build, check-full, web e2e 172 + 93 + 81) and `./scripts/rzm validate` (0 issues) passed at the integrated head; `make check` (web unit 2325/2325) passed after review fixes; `go test -race ./pkg/app/agentchat/...` passed.
+- 2026-12-01 — Real-app check on the Mac mini through Tailscale Serve: a Codex root delegated to a Claude Haiku child whose `AskUserQuestion` was answered from the root dock; the result woke the root; a direct reply to the child did not rerun the root; Back returned to the root; two parallel Codex children delivered; a delegation through the token-file bridge returned its result.
+- 2026-12-01 — Review loop, 3 rounds with GPT-6.2 Sol (high) and Gemini 4 Neon (high) in parallel. Fixed: permission ceilings under lowered and running ancestors, the bridge token kept out of process arguments, background-agent requests declined instead of left waiting, secret `ask_user` questions rejected, refused wake sends retried, idle native updates, Claude summaries, restart wording, Stop all wakes, native events in the web turn state, stale snapshot overwrites, the running badge, native request labels, delivery matching, and the pane's resize observer. Neon approved; Sol's remaining uncertain-send cases are follow-ups.
 
 ## Compounding Follow-ups
 
-None yet.
+- Requests from a CLI's background agents between turns are declined; bind them to the process if those agents need answers.
+- Uncertain wake sends: a Codex reply that fails to decode on a live connection returns results to pending, and a disconnect during MCP reload holds them for review. A driver signal for "prompt written" would settle both. Held deliveries have no recovery control in the UI yet.
+- Stop all does not stop a CLI's background agents while their owner is idle.
+- The Agent page's stream cursor carries across session switches (pre-existing on main).
+- Inactive rows in the Agent session list are nearly invisible (pre-existing on main).
 
 ## Closure Checklist
 
-- [ ] Approved scope delivered or deviations recorded.
-- [ ] Independent review completed and accepted findings fixed.
-- [ ] Delivery branch and commit recorded.
+- [x] Approved scope delivered or deviations recorded.
+- [x] Independent review completed and accepted findings fixed.
+- [x] Delivery branch and commit recorded.
 
 ## Status
 
-Active.
+Complete.
