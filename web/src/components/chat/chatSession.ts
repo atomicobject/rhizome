@@ -6,7 +6,8 @@ const SESSION_KEY = "rhizome:chat:session:v1";
 
 // `sending` holds from a submit until its send returns. It lives here, not in
 // the pane, because the pane can unmount and mount again in the meantime.
-type ChatPaneState = { sessionID: string; draft: string; sending: boolean };
+// `submit` is text a view asked to send, waiting for the pane to send it.
+type ChatPaneState = { sessionID: string; draft: string; sending: boolean; submit: string | null };
 
 let state: ChatPaneState | null = null;
 
@@ -23,7 +24,7 @@ function current(): ChatPaneState {
     // Browser storage is optional; a reload starts a new chat.
   }
 
-  state = { sessionID, draft: "", sending: false };
+  state = { sessionID, draft: "", sending: false, submit: null };
 
   return state;
 }
@@ -65,6 +66,39 @@ export function offerChatDraft(text: string) {
 
   if (draft.includes(text)) return;
   update({ draft: draft.length ? `${draft}\n\n${text}` : text });
+}
+
+/**
+ * Submits text for a view (`@rhizome/kit`'s `sendToChat`): it fills the empty
+ * composer and the pane sends it. An unsent draft is never replaced or sent
+ * unseen, so the text goes after it, as `offerChatDraft` does, for the person
+ * to send.
+ */
+export function requestChatSend(text: string) {
+  if (current().draft.trim()) offerChatDraft(text);
+  else update({ draft: text, submit: text });
+}
+
+/**
+ * Takes the text a view asked to send. Null when there is none, or when the
+ * person changed the draft meanwhile, which makes it theirs to send.
+ */
+export function takeChatSubmit(): string | null {
+  const { submit, draft } = current();
+
+  if (submit === null) return null;
+  update({ submit: null });
+
+  return submit === draft ? submit : null;
+}
+
+let available = false;
+
+/** Whether this page shows chat; the app shell says so, and a view's request needs it. */
+export const chatAvailable = () => available;
+
+export function setChatAvailable(value: boolean) {
+  available = value;
 }
 
 // The send in flight, and whether it has reached the server, after which
@@ -117,7 +151,7 @@ export function clearChatDraftIf(sent: string) {
  */
 export function startNewChat() {
   cancelChatSend();
-  update({ sessionID: "", draft: "" });
+  update({ sessionID: "", draft: "", submit: null });
 }
 
 /** Forget the cached state; tests call this after changing storage. */

@@ -52,8 +52,10 @@ export {
   openNote,
   openSearch,
   openView,
+  sendToChat,
   usePageNavigation,
   type PageNavigation,
+  type SendToChatOptions,
 } from "./navigation";
 
 export {

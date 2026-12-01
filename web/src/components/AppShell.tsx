@@ -35,6 +35,7 @@ import { NOTES_ROOT_PATH, parseNotesLocation } from "./notesRoute";
 import { OntologyAtlasWorkspace } from "./OntologyAtlasWorkspace";
 import { isOntologyPath, ONTOLOGY_ROOT_PATH } from "./ontologyRoute";
 import { ChatDrawer, PaneToggle, toggleChatPane, togglePane, useChatShortcut } from "./ChatDrawer";
+import { setChatAvailable } from "./chat/chatSession";
 import { setPaneOwnContent, useShellPanes } from "./shellPanes";
 import { OntologyEditSessionProvider } from "./useOntologyEditSession";
 import { isTasksPath, navigateTasks, TASKS_ROOT_PATH } from "./tasks/tasksRoute";
@@ -353,6 +354,15 @@ export function AppShell() {
 
   useSidebarShortcut({ desktop, disabled: false });
   useChatShortcut();
+
+  // Views can hand text to chat wherever the right pane can show it.
+  const chatHere = !bareNote?.note && route !== "agent";
+
+  useEffect(() => {
+    setChatAvailable(chatHere);
+
+    return () => setChatAvailable(false);
+  }, [chatHere]);
 
   const isBareNote = Boolean(bareNote?.note);
 

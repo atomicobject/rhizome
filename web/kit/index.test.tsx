@@ -9,12 +9,14 @@ import { deferredReply, graphQLRequestBody, jsonReply, withFakeFetch } from "../
 import { withFakeEventSource } from "../src/test/fakeEventSource";
 import { mountView } from "./index";
 import {
+  CHAT_RESULT_MESSAGE,
   EDIT_SESSION_MESSAGE,
   OPEN_SEARCH_MESSAGE,
   OPEN_NODE_MESSAGE,
   OPEN_VIEW_MESSAGE,
   OPEN_COLLECTION_MESSAGE,
   OPEN_ISSUES_MESSAGE,
+  SEND_TO_CHAT_MESSAGE,
   VAULT_EVENT_MESSAGE,
   type HostMessage,
 } from "../src/lib/customViewMessages";
@@ -352,6 +354,56 @@ it("asks the hosting workspace to open issues, collections, and folder searches"
     // Without a folder the search covers the whole vault.
     [{ type: OPEN_SEARCH_MESSAGE, query: "plan" }, window.location.origin],
   ]);
+});
+
+it("hands text to the workspace chat and settles with the host's answer", async () => {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  onTestFinished(() => frame.remove());
+  const parent = frame.contentWindow!;
+  Object.defineProperty(window, "parent", { configurable: true, value: parent });
+  vi.resetModules();
+  const kit = await import("./index");
+  const sent = vi.spyOn(parent, "postMessage");
+
+  const answer = (data: HostMessage) =>
+    window.dispatchEvent(
+      new MessageEvent("message", { source: parent, origin: window.location.origin, data }),
+    );
+
+  const sending = kit.sendToChat("/ao-kb:curate Prepare a brief");
+  const drafting = kit.sendToChat("Edit me first", { mode: "draft" });
+
+  expect(sent.mock.calls).toEqual([
+    [
+      {
+        type: SEND_TO_CHAT_MESSAGE,
+        requestId: "chat-1",
+        text: "/ao-kb:curate Prepare a brief",
+        mode: "send",
+      },
+      window.location.origin,
+    ],
+    [
+      { type: SEND_TO_CHAT_MESSAGE, requestId: "chat-2", text: "Edit me first", mode: "draft" },
+      window.location.origin,
+    ],
+  ]);
+
+  answer({ type: CHAT_RESULT_MESSAGE, requestId: "chat-1" });
+  answer({ type: CHAT_RESULT_MESSAGE, requestId: "chat-2", error: "No chat on this page." });
+  await expect(sending).resolves.toBeUndefined();
+  await expect(drafting).rejects.toThrow("No chat on this page.");
+  await expect(kit.sendToChat("  ")).rejects.toThrow(/needs text/);
+});
+
+it("refuses to send to chat from a standalone page, so the view can copy instead", async () => {
+  vi.resetModules();
+  const kit = await import("./index");
+
+  await expect(kit.sendToChat("Prepare a brief")).rejects.toThrow(
+    /chat is not available here: this view is not open in the Rhizome workspace/,
+  );
 });
 
 it("opens a folder search or a collection as its own page when standalone", async () => {

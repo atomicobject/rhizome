@@ -1,11 +1,22 @@
-import { describe, expect, it, vi } from "vitest";
+import { renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  resetChatPaneForTests,
+  setChatAvailable,
+  setChatDraft,
+  takeChatSubmit,
+  useChatPane,
+} from "../components/chat/chatSession";
+
+import {
+  CHAT_RESULT_MESSAGE,
   FRAME_READY_MESSAGE,
   LOCATION_ACCEPTED_MESSAGE,
   LOCATION_RENDERED_MESSAGE,
   OPEN_SEARCH_MESSAGE,
   PHASE_MESSAGE,
+  SEND_TO_CHAT_MESSAGE,
   STAGE_OPS_MESSAGE,
   STAGE_RESULT_MESSAGE,
 } from "../lib/customViewMessages";
@@ -93,5 +104,69 @@ describe("runServiceRequest", () => {
         [{ type: STAGE_RESULT_MESSAGE, requestId: "r1", error: "no" }],
       ]),
     );
+  });
+});
+
+describe("a view's chat request", () => {
+  afterEach(() => {
+    setChatAvailable(false);
+    resetChatPaneForTests();
+  });
+
+  const chat = (text: string, mode: string) => {
+    const request = viewRequest({ type: SEND_TO_CHAT_MESSAGE, requestId: "c1", text, mode }, []);
+
+    if (!request || !isServiceRequest(request)) throw new Error("expected a service request");
+    const reply = vi.fn();
+
+    runServiceRequest(request, services(), reply);
+
+    return reply.mock.calls;
+  };
+
+  const draft = () => renderHook(() => useChatPane()).result.current.draft;
+
+  it("checks the text and mode", () => {
+    quiet();
+
+    expect(viewRequest({ type: SEND_TO_CHAT_MESSAGE, requestId: "c1", text: " " }, [])).toBeNull();
+    expect(
+      viewRequest({ type: SEND_TO_CHAT_MESSAGE, requestId: "c1", text: "hi", mode: "shout" }, []),
+    ).toBeNull();
+  });
+
+  it("is refused where the page has no chat, leaving the draft alone", () => {
+    setChatDraft("my own thought");
+
+    expect(chat("Prepare a brief", "send")).toEqual([
+      [
+        {
+          type: CHAT_RESULT_MESSAGE,
+          requestId: "c1",
+          error: "Rhizome chat is not available on this page.",
+        },
+      ],
+    ]);
+    expect(takeChatSubmit()).toBeNull();
+    expect(draft()).toBe("my own thought");
+  });
+
+  it("submits into an empty composer, and puts text after an unsent draft instead", () => {
+    setChatAvailable(true);
+
+    expect(chat("Prepare a brief", "send")).toEqual([
+      [{ type: CHAT_RESULT_MESSAGE, requestId: "c1" }],
+    ]);
+    expect(takeChatSubmit()).toBe("Prepare a brief");
+
+    // The person's unsent draft is never replaced or sent unseen.
+    setChatDraft("my own thought");
+    chat("Prepare a brief", "send");
+    expect(takeChatSubmit()).toBeNull();
+    expect(draft()).toBe("my own thought\n\nPrepare a brief");
+
+    chat("Then this", "draft");
+    expect(takeChatSubmit()).toBeNull();
+    expect(draft()).toBe("my own thought\n\nPrepare a brief\n\nThen this");
   });
 });

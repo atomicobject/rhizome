@@ -13,19 +13,24 @@ import {
 } from "../api/internalAgentClient";
 import { ApiError } from "../api/client";
 import type { AgentApprovalDecision, AgentViewContext } from "../api/types";
+import type { ChatMode } from "../lib/customViewMessages";
 import { ChatAgentControls, useChatAgent } from "./agent/ChatAgentControls";
 import { ChatAgentNotice } from "./agent/ChatAgentNotice";
 import { useAgentThread } from "./agent/useAgentThread";
 import {
   beginChatSend,
   cancelChatSend,
+  chatAvailable,
   chatSendLive,
   clearChatDraftIf,
   endChatSend,
+  offerChatDraft,
   postChatSend,
+  requestChatSend,
   setChatDraft,
   setChatSession,
   startNewChat,
+  takeChatSubmit,
   useChatPane,
 } from "./chat/chatSession";
 import { ChatTimeline, ContextChip, Icon } from "./chat/ChatTimeline";
@@ -74,6 +79,20 @@ const chatShowing = () => Boolean(document.querySelector("[data-right-pane] .cha
 export function showChatPane() {
   if (!chatShowing()) keepingFocus(() => toggleChat(false));
   requestAnimationFrame(() => document.querySelector<HTMLElement>(COMPOSER)?.focus());
+}
+
+/**
+ * Hands a view's text to chat and shows it (`@rhizome/kit`'s `sendToChat`):
+ * `draft` leaves it in the composer, `send` submits it unless the person has
+ * an unsent draft (see `requestChatSend`). The error to give the view when
+ * this page has no chat.
+ */
+export function chatFromView(text: string, mode: ChatMode): string | undefined {
+  if (!chatAvailable()) return "Rhizome chat is not available on this page.";
+
+  if (mode === "draft") offerChatDraft(text);
+  else requestChatSend(text);
+  showChatPane();
 }
 
 /** Shows the pane on Chat and focuses the composer, or hides Chat when it shows. */
@@ -199,7 +218,7 @@ export function ChatPanel() {
   const log = useRef<HTMLDivElement>(null);
   const { pathname, search } = useLocationSnapshot();
   const context = useViewContext();
-  const { sessionID, draft, sending } = useChatPane();
+  const { sessionID, draft, sending, submit } = useChatPane();
   const [error, setError] = useState("");
   // The page whose context the user detached; moving on re-attaches.
   const [detachedFrom, setDetachedFrom] = useState<string | null>(null);
@@ -314,6 +333,15 @@ export function ChatPanel() {
       endChatSend(id);
     }
   };
+
+  // A view's text sends once the pane can take it: after a running turn, and
+  // never while the agent is unavailable, when it stays in the composer.
+  useEffect(() => {
+    if (submit === null || running) return;
+    const text = takeChatSubmit();
+
+    if (text && !blocked) void send(text);
+  });
 
   const stop = async () => {
     // A message still waiting for its choice to save or its chat to open

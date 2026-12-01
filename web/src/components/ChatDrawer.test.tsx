@@ -1,12 +1,13 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 
 import type { AgentEvent, AgentSessionResponse, AgentSettingsResponse } from "../api/types";
 import { withFakeEventSource } from "../test/fakeEventSource";
 import { deferredReply, jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { capabilities, readyStatus, session, settingsWith } from "./AgentWorkspace.test-support";
-import { ChatDrawer } from "./ChatDrawer";
+import { ChatDrawer, chatFromView } from "./ChatDrawer";
+import { setChatAvailable } from "./chat/chatSession";
 import { setPaneChat } from "./shellPanes";
 
 const SESSION_KEY = "rhizome:chat:session:v1";
@@ -104,6 +105,35 @@ describe("Chat in the right pane", () => {
     sources.latest().emitJSON(event(2, "turn-completed", { turnId: "t1" }), "agent_event");
     expect(await within(pane).findByRole("button", { name: "Send" })).toBeVisible();
     expect(within(pane).queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("sends a view's request as a message, but never over the person's unsent draft", async () => {
+    setChatAvailable(true);
+    onTestFinished(() => setChatAvailable(false));
+    http
+      .json("POST", "/api/agent/sessions", { session: session() })
+      .json("GET", "/api/agent/sessions/agt-1", { session: session(), messages: [], events: [] })
+      .json("POST", "/api/agent/sessions/agt-1/messages", { session: session() });
+    render(<ChatDrawer />);
+    const pane = screen.getByRole("complementary", { name: "Chat" });
+    await within(pane).findByRole("button", { name: "GPT Standard · Default" });
+
+    act(() => void chatFromView("/ao-kb:curate Prepare a brief", "send"));
+
+    await waitFor(() => expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1));
+    const sent = http.requests("POST", "/api/agent/sessions/agt-1/messages")[0];
+    expect(JSON.parse(sent?.body ?? "{}")).toMatchObject({
+      content: "/ao-kb:curate Prepare a brief",
+    });
+    const composer = within(pane).getByRole("textbox", { name: "Message" });
+    await waitFor(() => expect(composer).toHaveValue(""));
+
+    fireEvent.change(composer, { target: { value: "half a thought" } });
+    act(() => void chatFromView("Prepare another", "send"));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1);
+    expect(composer).toHaveValue("half a thought\n\nPrepare another");
   });
 
   it("holds a message until the permission mode chosen just before it is saved", async () => {

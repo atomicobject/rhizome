@@ -4,6 +4,7 @@
 // slot each own their frames and route messages here.
 import type { NodeRef, OntologyEditOp } from "../api/types";
 import {
+  CHAT_RESULT_MESSAGE,
   EDIT_SESSION_HELLO_MESSAGE,
   EDIT_SESSION_MESSAGE,
   FRAME_READY_MESSAGE,
@@ -17,14 +18,17 @@ import {
   OPEN_VIEW_MESSAGE,
   PARAMS_CHANGED_MESSAGE,
   PHASE_MESSAGE,
+  SEND_TO_CHAT_MESSAGE,
   STAGE_OPS_MESSAGE,
   STAGE_RESULT_MESSAGE,
   VIEW_RENDERED_MESSAGE,
+  type ChatMode,
   type ExperiencePhase,
   type HostMessage,
   type IssueScope,
   type PageStamp,
 } from "../lib/customViewMessages";
+import { chatFromView } from "../components/ChatDrawer";
 import { isPseudoType } from "../components/notesRoute";
 import { notifyLocationChange } from "../components/locationStore";
 import {
@@ -61,6 +65,7 @@ export type ViewRequest =
   | { kind: "open-issues"; scope?: IssueScope }
   | { kind: "open-collection"; name: string }
   | { kind: "open-search"; search: OpenSearchRequest }
+  | { kind: "chat"; requestId: string; text: string; mode: ChatMode }
   | { kind: "frame-ready" }
   | { kind: "location-accepted"; tabId: string; navigationId: string }
   | { kind: "location-rendered"; tabId: string; navigationId: string; at: number }
@@ -78,7 +83,8 @@ export type ServiceRequest = Extract<
       | "stage"
       | "open-issues"
       | "open-collection"
-      | "open-search";
+      | "open-search"
+      | "chat";
   }
 >;
 
@@ -284,6 +290,19 @@ export function viewRequest(
     return { kind: "open-search", search };
   }
 
+  if (data.type === SEND_TO_CHAT_MESSAGE) {
+    if (!("requestId" in data) || typeof data.requestId !== "string")
+      return reject("Invalid requestId: expected a string");
+
+    if (!("text" in data) || !nonblank(data.text))
+      return reject("Invalid text: expected a nonblank string");
+    const mode = "mode" in data ? data.mode : undefined;
+
+    if (mode !== "send" && mode !== "draft") return reject("Invalid mode: expected send or draft");
+
+    return { kind: "chat", requestId: data.requestId, text: data.text, mode };
+  }
+
   return reject("Unsupported message type");
 }
 /* oxlint-enable anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters */
@@ -297,14 +316,15 @@ export function isServiceRequest(request: ViewRequest): request is ServiceReques
     request.kind === "stage" ||
     request.kind === "open-issues" ||
     request.kind === "open-collection" ||
-    request.kind === "open-search"
+    request.kind === "open-search" ||
+    request.kind === "chat"
   );
 }
 
 /**
  * Carry out a request through the host's services. `reply` posts to the frame
- * that sent it, if that frame is still mounted; every stage request gets a
- * result, so no edit is lost silently.
+ * that sent it, if that frame is still mounted; every stage and chat request
+ * gets a result, so no edit is lost silently and a view can fall back.
  */
 export function runServiceRequest(
   request: ServiceRequest,
@@ -350,6 +370,10 @@ export function runServiceRequest(
       services.onOpenSearch?.(request.search);
 
       return;
+    case "chat":
+      reply(chatResult(request.requestId, chatFromView(request.text, request.mode)));
+
+      return;
     default: {
       const exhaustive: never = request;
 
@@ -380,6 +404,16 @@ export function staleStageResult(requestId: string): HostMessage {
     error: "This page changed before its edit arrived, so the edit was not staged. Try again.",
   };
 }
+
+function chatResult(requestId: string, error?: string): HostMessage {
+  return error
+    ? { type: CHAT_RESULT_MESSAGE, requestId, error }
+    : { type: CHAT_RESULT_MESSAGE, requestId };
+}
+
+/** The answer to a chat request from a page whose navigation is no longer current. */
+export const staleChatResult = (requestId: string) =>
+  chatResult(requestId, "This page changed before its chat request arrived. Try again.");
 
 /**
  * A params change from a view becomes a workspace history entry; the location
