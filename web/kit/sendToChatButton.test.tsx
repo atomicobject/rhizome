@@ -185,3 +185,19 @@ it("keeps the choice made here when browser storage is full", async () => {
   });
   expect(screen.getByRole("button", { name: "Send to Rhizome chat" })).toBeVisible();
 });
+
+it("sends nothing when the button goes away while its request is built", async () => {
+  const kit = await standaloneKit();
+  let finish: (text: string) => void = () => undefined;
+  const building = new Promise<string>((resolve) => (finish = resolve));
+  const send = vi.spyOn(window.parent, "postMessage");
+  const write = stubClipboard(async () => undefined);
+  const { unmount } = render(<kit.SendToChatButton text={() => building} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Send to Rhizome chat" }));
+  unmount();
+  await act(async () => finish("Late request"));
+
+  expect(send).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+});

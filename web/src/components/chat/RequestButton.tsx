@@ -36,6 +36,16 @@ export function RequestButton({
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const root = useRef<HTMLSpanElement>(null);
+  // Cleared when the button goes away, as when the person switches tabs.
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const suffix = count === undefined ? "" : ` (${count})`;
 
   const labels: Record<RequestAction, string> = {
@@ -96,7 +106,7 @@ export function RequestButton({
 
       let copied = "Copied.";
 
-      if (chosen === "chat" && window.location.href !== page) {
+      if (chosen === "chat" && (!mounted.current || window.location.href !== page)) {
         setOutcome({ alert: true, message: "The page changed, so the request was not sent." });
 
         return;
