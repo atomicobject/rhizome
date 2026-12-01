@@ -241,6 +241,21 @@ describe("Subagents on the Agent page", () => {
     expect(within(kept).queryByRole("button", { name: "Inspect" })).toBeNull();
   });
 
+  it("says when a subagent link cannot load its tree and retries it", async () => {
+    serveRoot(http);
+    http.json("GET", "/api/agent/sessions/root/tree", { error: "not found" }, 404);
+    window.history.replaceState({}, "", "/agent?session=root&subagent=task-1");
+    render(<AgentWorkspace />);
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert).toHaveTextContent("Couldn't open this subagent");
+    serveRoot(http);
+    serveChild(http, "idle");
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Child result: Research notes")).toBeVisible();
+  });
+
   it("says when a subagent's history fails to load and retries it", async () => {
     serveRoot(http);
     http.json("GET", "/api/agent/sessions/child-1", { error: "database is locked" }, 500);

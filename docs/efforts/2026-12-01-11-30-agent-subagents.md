@@ -95,6 +95,7 @@ Delivered on branch `t3/subagent-support` in one pull request (number recorded u
 - Inactive rows in the Agent session list are nearly invisible (pre-existing on main).
 - With `agent.subagent-max-depth: 2`, a grandchild's result can wake its finished parent child after other children took the freed slots, so a root can briefly exceed four unfinished children. Checking capacity when a delivery is claimed would close it.
 - A turn-completion write that keeps failing past its transient retries leaves the stored turn active until Rhizome restarts and reconciles it.
+- A CLI background agent's command that spans two root turns is stored under both turn ids, so its native view can show it as two entries.
 
 ## Closure Checklist
 

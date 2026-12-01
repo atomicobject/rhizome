@@ -219,7 +219,8 @@ export function SubagentView({
         role="log"
         aria-label={`${node.title || "Subagent"} transcript`}
       >
-        {!native && thread.sessionQuery.error ? (
+        {/* A native subagent of the root reads the root's events, whose failure the root shows. */}
+        {(!native || node.sessionId !== rootID) && thread.sessionQuery.error ? (
           <p className="subagent-view__error" role="alert">
             Couldn't load this subagent's history: {errorText(thread.sessionQuery.error)}{" "}
             <button

@@ -110,5 +110,9 @@ export function useSubagentTree(rootID: string, opening: boolean) {
     );
   }, [queryClient, rootID, loaded, total, active, waiting]);
 
-  return { nodes: tree.nodes, pending: tree.pending, applyEvent };
+  // A read that failed with nothing cached leaves a direct link nothing to open.
+  const error = snapshot ? null : query.error;
+  const retry = useCallback(() => void query.refetch(), [query]);
+
+  return { nodes: tree.nodes, pending: tree.pending, applyEvent, error, retry };
 }

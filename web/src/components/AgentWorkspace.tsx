@@ -408,9 +408,19 @@ export function AgentWorkspace({
                     ← {selectedSession?.title || "Rhizome agent"}
                   </button>
                 </nav>
-                <p className="agent-muted" role="status">
-                  Opening subagent…
-                </p>
+                {tree.error ? (
+                  <p className="subagent-view__error" role="alert">
+                    Couldn't open this subagent:{" "}
+                    {tree.error instanceof Error ? tree.error.message : String(tree.error)}{" "}
+                    <button type="button" className="button" onClick={tree.retry}>
+                      Retry
+                    </button>
+                  </p>
+                ) : (
+                  <p className="agent-muted" role="status">
+                    Opening subagent…
+                  </p>
+                )}
               </div>
             ) : (
               <>
