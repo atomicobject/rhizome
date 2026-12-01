@@ -6,6 +6,7 @@ import { resetChatPaneForTests, setChatAvailable } from "./chat/chatSession";
 import {
   CHAT_RESULT_MESSAGE,
   CLOSE_PAGE_MESSAGE,
+  CONTENT_HEIGHT_MESSAGE,
   EDIT_SESSION_MESSAGE,
   FRAME_READY_MESSAGE,
   GENERATION_MESSAGE,
@@ -424,6 +425,13 @@ describe("ExperienceFrames", () => {
     // Closing workbench tabs never closes the panel's page.
     frames.retainTabs(new Set());
     expect(frame("exp_kb", true)!.sent.map((each) => each.type)).not.toContain(CLOSE_PAGE_MESSAGE);
+
+    // The panel's content height is kept for the sidebar; a workbench frame's is not.
+    expect(frames.panelContentHeight("exp_kb")).toBeNull();
+    from("exp_kb", { type: CONTENT_HEIGHT_MESSAGE, height: 900 });
+    expect(frames.panelContentHeight("exp_kb")).toBeNull();
+    from("exp_kb", { type: CONTENT_HEIGHT_MESSAGE, height: 349 }, true);
+    expect(frames.panelContentHeight("exp_kb")).toBe(349);
   });
 
   it(`suspends a hidden panel and counts it among the ${RETAINED_FRAMES} retained frames`, async () => {

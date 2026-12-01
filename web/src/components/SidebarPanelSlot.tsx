@@ -31,6 +31,60 @@ import { clampWidth, type PanelRange } from "./shellPanes";
 
 export const PANEL_HEIGHT_RANGE: PanelRange = { min: 120, max: 640, initial: 280 };
 
+/** The share of the slot a panel sized to its content may take; above it the panel scrolls. */
+export const CONTENT_SHARE = 0.4;
+
+/** A split panel's chrome around its body: the 32px title bar and the 1px top border. */
+const PANEL_CHROME = 33;
+
+/**
+ * A split panel's height (SPEC-0136 R6). The height the person set by
+ * dragging the divider wins. Otherwise the panel fits its content (the body's
+ * height), at least the drag range's minimum and at most CONTENT_SHARE of the
+ * slot, so the navigation above keeps the rest and the panel scrolls instead.
+ * Until the content or the slot is measured, the initial height stands in.
+ */
+export function splitPanelHeight({
+  saved,
+  content,
+  slot,
+}: {
+  saved: number | null;
+  content: number | null;
+  slot: number | null;
+}): number {
+  if (saved !== null) return saved;
+
+  const cap = slot
+    ? Math.max(PANEL_HEIGHT_RANGE.min, Math.floor(slot * CONTENT_SHARE))
+    : PANEL_HEIGHT_RANGE.initial;
+
+  const fit = content === null ? PANEL_HEIGHT_RANGE.initial : content + PANEL_CHROME;
+
+  return Math.min(Math.max(fit, PANEL_HEIGHT_RANGE.min), cap);
+}
+
+/** An element's current height, or null before it is laid out. */
+function useHeight(ref: RefObject<HTMLElement | null>) {
+  const [height, setHeight] = useState<number | null>(null);
+
+  useLayoutEffect(() => {
+    const element = ref.current;
+
+    if (!element) return;
+
+    const observer = new ResizeObserver(() =>
+      setHeight(Math.round(element.getBoundingClientRect().height) || null),
+    );
+
+    observer.observe(element);
+
+    return () => observer.disconnect();
+  }, [ref]);
+
+  return height;
+}
+
 /**
  * The identity a custom panel's split height and minimised state are kept
  * under: its experience, never its subject or view ID.
@@ -53,7 +107,11 @@ const isHeight = (value: unknown): value is number =>
   Number.isFinite(value) &&
   value === clampWidth(value, PANEL_HEIGHT_RANGE);
 
-const HEIGHT = { defaultValue: PANEL_HEIGHT_RANGE.initial, validate: isHeight };
+// Null, the default, sizes the panel to its content; a number is the height the person dragged to.
+const HEIGHT = {
+  defaultValue: null,
+  validate: (value: unknown): value is number | null => value === null || isHeight(value),
+};
 
 const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
 
@@ -65,6 +123,8 @@ export type SidebarPanel = {
   title: string;
   /** The ID of the panel's frame, which lives outside the region so it never reloads. */
   owns?: string;
+  /** The content's height as the panel's page reports it; null fits nothing yet. */
+  contentHeight?: number | null;
 };
 
 type PanelStyle = CSSProperties & { "--panel-height": string };
@@ -122,6 +182,8 @@ export function SidebarPanelSlot({
 
   const minimised = useScopedViewPreference(scope, key, "minimised", MINIMISED);
 
+  const slotRef = useRef<HTMLDivElement>(null);
+  const slotHeight = useHeight(slotRef);
   const navRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -151,7 +213,14 @@ export function SidebarPanelSlot({
   const covering = state === "cover";
   // A slot nested in another's navigation is shown only while that one is.
   const shown = usePanelOpen();
-  const panelStyle: PanelStyle = { "--panel-height": `${height.value}px` };
+
+  const splitHeight = splitPanelHeight({
+    saved: height.value,
+    content: panel?.contentHeight ?? null,
+    slot: slotHeight,
+  });
+
+  const panelStyle: PanelStyle = { "--panel-height": `${splitHeight}px` };
 
   const setMinimised = (next: boolean) => {
     if (next) {
@@ -178,7 +247,7 @@ export function SidebarPanelSlot({
   };
 
   return (
-    <div className={`sidebar-panel-slot${state ? ` is-${state}` : ""}`}>
+    <div ref={slotRef} className={`sidebar-panel-slot${state ? ` is-${state}` : ""}`}>
       <div
         ref={navRef}
         className="sidebar-panel-slot__navigation"
@@ -201,11 +270,14 @@ export function SidebarPanelSlot({
               axis="y"
               label={`Resize ${panel.title} panel`}
               range={PANEL_HEIGHT_RANGE}
-              value={height.value}
+              value={splitHeight}
               edge="start"
               cssVar="--panel-height"
               target={panelRef}
               onResize={(next) => void height.set(next).catch(errorIgnored)}
+              onReset={
+                height.value === null ? undefined : () => void height.reset().catch(errorIgnored)
+              }
             />
           ) : null}
           <div className="sidebar-panel__bar">

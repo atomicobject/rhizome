@@ -78,6 +78,8 @@ export type Frame = PhaseClock & {
   folders: Set<string>;
   bundled: boolean;
   codeGeneration?: string;
+  /** A panel frame's document height, as it last reported it; null until then. */
+  contentHeight: number | null;
 };
 
 /** One frame as the layer renders it. */
@@ -214,6 +216,7 @@ export function newFrame(showing: ExperienceShowing, id: number): Frame {
     sessionSent: null,
     folders: new Set(),
     bundled: false,
+    contentHeight: null,
   };
 }
 

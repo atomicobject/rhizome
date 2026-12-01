@@ -9,6 +9,7 @@ import {
   panelPreferenceScope,
   type SidebarPanel,
   SidebarPanelSlot,
+  splitPanelHeight,
   usePanelOpen,
 } from "./SidebarPanelSlot";
 
@@ -199,6 +200,38 @@ describe("the sidebar panel slot", () => {
     first.unmount();
     render(<Slot />);
     await waitFor(() => expect(title()).toHaveAttribute("aria-expanded", "false"));
+  });
+
+  it("sizes a split panel to its content, up to 40% of the sidebar, unless the person set a height", () => {
+    // Content below the cap: the body's height plus the 33px bar and border.
+    expect(splitPanelHeight({ saved: null, content: 349, slot: 1000 })).toBe(382);
+    // Content above the cap scrolls inside a panel 40% of the slot tall.
+    expect(splitPanelHeight({ saved: null, content: 607, slot: 800 })).toBe(320);
+    // A short page still gets the drag range's minimum; a short sidebar, too.
+    expect(splitPanelHeight({ saved: null, content: 20, slot: 1000 })).toBe(120);
+    expect(splitPanelHeight({ saved: null, content: 349, slot: 200 })).toBe(120);
+    // Until the page reports, the initial height stands in, under the same cap.
+    expect(splitPanelHeight({ saved: null, content: null, slot: 1000 })).toBe(280);
+    expect(splitPanelHeight({ saved: null, content: null, slot: 500 })).toBe(200);
+    expect(splitPanelHeight({ saved: null, content: 349, slot: null })).toBe(280);
+    // A height the person dragged to wins over the content and the cap.
+    expect(splitPanelHeight({ saved: 500, content: 349, slot: 800 })).toBe(500);
+  });
+
+  it("returns a dragged panel to its content's height on a double-click of the divider", async () => {
+    render(<Slot panel={{ ...PANEL, contentHeight: 150 }} />);
+
+    expect(divider()).toHaveAttribute("aria-valuenow", "183");
+    expect(divider()).not.toHaveAttribute("title");
+
+    fireEvent.keyDown(divider(), { key: "ArrowUp" });
+    await waitFor(() => expect(divider()).toHaveAttribute("aria-valuenow", "199"));
+    expect(patches().at(-1)).toMatchObject({ set: { height: 199 } });
+
+    fireEvent.doubleClick(divider());
+    await waitFor(() => expect(divider()).toHaveAttribute("aria-valuenow", "183"));
+    expect(region().style.getPropertyValue("--panel-height")).toBe("183px");
+    expect(patches().at(-1)).toMatchObject({ unset: ["height"] });
   });
 
   it("keys a custom panel by its experience, in a slot apart from the panel page's preferences", () => {

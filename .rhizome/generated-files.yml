@@ -27,7 +27,7 @@ written:
   .agents/skills/compounding/references/models.md: ba80e96ccd08f5db
   .agents/skills/custom-views/SKILL.md: 5582db1ccf3a1355
   .agents/skills/custom-views/references/example.md: 6c1e54b739c646b9
-  .agents/skills/custom-views/references/experiences.md: 9c649c7ec2bb5b0b
+  .agents/skills/custom-views/references/experiences.md: 7710e85f37a6b816
   .agents/skills/custom-views/references/kit-api.md: f97cf68b0a02db6f
   .agents/skills/custom-views/references/module-example.md: 0bcc51feb1c7416c
   .agents/skills/custom-views/references/mounted-example.md: 83539fcb248d5f19
@@ -87,7 +87,7 @@ written:
   .claude/skills/compounding/references/models.md: ba80e96ccd08f5db
   .claude/skills/custom-views/SKILL.md: 5582db1ccf3a1355
   .claude/skills/custom-views/references/example.md: 6c1e54b739c646b9
-  .claude/skills/custom-views/references/experiences.md: 9c649c7ec2bb5b0b
+  .claude/skills/custom-views/references/experiences.md: 7710e85f37a6b816
   .claude/skills/custom-views/references/kit-api.md: f97cf68b0a02db6f
   .claude/skills/custom-views/references/module-example.md: 0bcc51feb1c7416c
   .claude/skills/custom-views/references/mounted-example.md: 83539fcb248d5f19

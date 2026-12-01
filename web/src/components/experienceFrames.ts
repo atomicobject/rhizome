@@ -116,6 +116,10 @@ export class ExperienceFrames {
   /** The active placeholder, which the visible frame covers: the workbench's, or the panel slot's. */
   activePlaceholder = (panel = false) => this.placeholders.get(panel) ?? null;
 
+  /** The height an experience's panel frame last reported for its page, or null. */
+  panelContentHeight = (experienceKey: string) =>
+    this.frames.get(frameKey({ experienceKey, panel: true }))?.contentHeight ?? null;
+
   /** Why a tab's page could not be shown, if it could not. */
   error = (tabId: string) => this.errors.get(tabId) ?? null;
 
@@ -547,6 +551,13 @@ export class ExperienceFrames {
         if (stamp.tabId === undefined) this.mark(frame, frame, request.phase, request.at);
         else if (page && page.navigationId === stamp.navigationId)
           this.mark(frame, page, request.phase, request.at);
+
+        return;
+      case "content-height":
+        if (frame.panel && frame.contentHeight !== request.height) {
+          frame.contentHeight = request.height;
+          this.publish();
+        }
 
         return;
       case "rendered":

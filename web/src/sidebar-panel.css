@@ -31,9 +31,9 @@
   color: var(--chrome-muted);
 }
 
-/* Split keeps at least 96px of navigation above the panel. A slot nests in
-   another's navigation (Files below a custom panel), so these rules reach
-   only the slot's own panel. */
+/* Split keeps at least 96px of navigation above a dragged panel; a panel
+   fitted to its content takes at most 40% of the slot (splitPanelHeight).
+   These rules reach only the slot's own panel, never a nested slot's. */
 .sidebar-panel-slot.is-split > .sidebar-panel {
   height: var(--panel-height);
   max-height: calc(100% - 96px);
