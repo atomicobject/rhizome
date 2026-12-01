@@ -114,7 +114,7 @@ func (s *Service) retryDelivery(sessionID string, generation int) {
 			current := s.deliveryRetries[sessionID] == attempt && s.stopGenerations[sessionID] == generation
 			s.mu.Unlock()
 			if current {
-				s.wake(sessionID)
+				s.wakeAt(sessionID, generation)
 			}
 		})
 	}

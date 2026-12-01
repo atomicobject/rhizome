@@ -67,7 +67,11 @@ func (s *Service) failQueuedTurn(session Session, record turnRecord, failure err
 	s.wake(parent)
 }
 
-func (s *Service) wake(sessionID string) {
+func (s *Service) wake(sessionID string) { s.wakeAt(sessionID, -1) }
+
+// wakeAt claims the session's next turn; a generation of zero or more claims
+// it only if no Stop all has run since, which a delivery retry needs.
+func (s *Service) wakeAt(sessionID string, generation int) {
 	if sessionID == "" {
 		return
 	}
@@ -88,7 +92,7 @@ func (s *Service) wake(sessionID string) {
 			}
 			s.mu.Lock()
 		}
-		if s.closing || s.stopping[sessionID] {
+		if s.closing || s.stopping[sessionID] || (generation >= 0 && s.stopGenerations[sessionID] != generation) {
 			s.mu.Unlock()
 			return
 		}

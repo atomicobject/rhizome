@@ -679,3 +679,38 @@ func TestTurnEndDeclinesABackgroundAgentsOpenApproval(t *testing.T) {
 	require.Equal(t, "bg-approval", response.requestID)
 	require.Equal(t, harness.DecisionDeny, response.decision)
 }
+
+func TestWakeAtSkipsAClaimAfterAStop(t *testing.T) {
+	service, root, parent, _, childDriver := newSubagentTest(t, 0, true)
+	service.mu.Lock()
+	service.deliveryRetryDelay = time.Hour
+	service.mu.Unlock()
+	testDelegate(t, service, root.ID, parent.token(), DelegateRequest{Task: "work", Agent: harness.KindClaude})
+	child := receive(t, childDriver.starts)
+	receive(t, child.turns)
+	finishTestTurn(child, "child-turn", "child result")
+	require.Eventually(t, func() bool {
+		tree, err := service.Tree(t.Context(), root.ID)
+		return err == nil && len(tree.Nodes) == 1 && tree.Nodes[0].Status == statusCompleted
+	}, 5*time.Second, 5*time.Millisecond)
+	finishTestTurn(parent, "parent-turn", "")
+	receive(t, parent.turns)
+	parent.turnResults <- errors.New("reload MCP servers")
+	require.Eventually(t, func() bool {
+		service.mu.Lock()
+		defer service.mu.Unlock()
+		return service.deliveryRetries[root.ID] == 1
+	}, 5*time.Second, 5*time.Millisecond)
+	service.mu.Lock()
+	service.stopGenerations[root.ID]++ // as Stop all would
+	service.mu.Unlock()
+	service.wakeAt(root.ID, 0)
+	select {
+	case prompt := <-parent.turns:
+		t.Fatalf("a stale wake sent %q", prompt)
+	case <-time.After(300 * time.Millisecond):
+	}
+	service.wakeAt(root.ID, 1)
+	require.Contains(t, receive(t, parent.turns), "child result")
+	finishTestTurn(parent, "delivery-turn", "")
+}
