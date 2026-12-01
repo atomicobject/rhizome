@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const workspace = (presentation: string) =>
-  `/notes/group/Knowledge?presentation=ao-kb.${presentation}`;
+  `/notes/group/Knowledge%20Base?presentation=ao-kb.${presentation}`;
 
 // The content's frame, not the sidebar panel's.
 const frame = (page: Page) => page.frameLocator("iframe:not(.panel-frame)");

@@ -6,7 +6,7 @@ source:
   entry: sources.tsx
 mount:
   kind: group
-  group: Knowledge
+  group: Knowledge Base
   order: 32
 params:
   - { name: recordFolder, kind: string }

@@ -17,7 +17,7 @@ async function heading(f: FrameLocator, name: string) {
 
 /** Browse Assertions to the claim, read its recorded passage, and open the feature resting on it. */
 async function featureFromClaim(page: Page) {
-  await page.goto("/notes/group/Knowledge?presentation=ao-kb.assertions&find=Patients+book");
+  await page.goto("/notes/group/Knowledge%20Base?presentation=ao-kb.assertions&find=Patients+book");
   const f = frame(page);
   await f.getByRole("link", { name: "Patients book their own slots", exact: true }).click();
   await heading(f, "Patients book their own slots");
@@ -153,7 +153,7 @@ test("a direct link and a Trace link restore the record and its Trace with Back 
 test("Attention groups model sync by file and opens each affected row as its own record", async ({
   page,
 }) => {
-  await page.goto("/notes/group/Knowledge?presentation=ao-kb.attention");
+  await page.goto("/notes/group/Knowledge%20Base?presentation=ao-kb.attention");
   const f = frame(page);
 
   const file = f

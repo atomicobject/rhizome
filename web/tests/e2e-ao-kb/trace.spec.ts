@@ -5,7 +5,7 @@ const CLAIM = "assertions/clinic-patient-books-own-slot.md";
 const SOURCE = "sources/clinic-operations-sync.md";
 
 const url = (params: Record<string, string> = {}) =>
-  `/notes/group/Knowledge?${new URLSearchParams({ presentation: "ao-kb.trace", ...params })}`;
+  `/notes/group/Knowledge%20Base?${new URLSearchParams({ presentation: "ao-kb.trace", ...params })}`;
 
 // The Knowledge experience's one frame, on screen (SPEC-0136 R2).
 const frame = (page: Page) => page.frameLocator("iframe.experience-frame[data-shown]");

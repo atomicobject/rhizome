@@ -9,7 +9,7 @@ import { expect, test, type Page } from "@playwright/test";
 const record = (notePath: string) => `/notes?${new URLSearchParams({ note: notePath })}`;
 
 const group = (presentation?: string) =>
-  `/notes/group/Knowledge${presentation ? `?presentation=ao-kb.${presentation}` : ""}`;
+  `/notes/group/Knowledge%20Base${presentation ? `?presentation=ao-kb.${presentation}` : ""}`;
 
 const rail = (page: Page) => page.getByRole("complementary", { name: "Notes navigation" });
 
@@ -60,7 +60,7 @@ test("the server gives Knowledge records and the group the Knowledge panel, and 
       ?.panel;
 
   for (const [kind, name] of [
-    ["group", "Knowledge"],
+    ["group", "Knowledge Base"],
     ["node", "Concept"],
     ["node", "Assertion"],
     ["node", "Source"],

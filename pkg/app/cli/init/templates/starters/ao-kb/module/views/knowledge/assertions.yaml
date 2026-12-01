@@ -6,7 +6,7 @@ source:
   entry: assertions.tsx
 mount:
   kind: group
-  group: Knowledge
+  group: Knowledge Base
   order: 30
 params:
   - { name: find, kind: string }

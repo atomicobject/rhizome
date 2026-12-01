@@ -6,5 +6,5 @@ source:
   entry: review.tsx
 mount:
   kind: group
-  group: Knowledge
+  group: Knowledge Base
   order: 8

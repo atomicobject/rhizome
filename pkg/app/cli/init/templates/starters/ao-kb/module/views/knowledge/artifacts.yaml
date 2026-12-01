@@ -6,7 +6,7 @@ source:
   entry: artifacts.tsx
 mount:
   kind: group
-  group: Knowledge
+  group: Knowledge Base
   order: 34
 params:
   - { name: recordFolder, kind: string }

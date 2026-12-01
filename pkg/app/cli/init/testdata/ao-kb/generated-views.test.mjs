@@ -1,0 +1,120 @@
+// Generated model views: refresh writes a record page and a collection page per concrete model
+// type, records what it wrote, and keeps a generated view someone edited instead of replacing it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cp, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { render } from '../../templates/starters/ao-kb/module/bindings/render.mjs';
+import { refresh, check } from '../../templates/starters/ao-kb/module/bindings/publish.mjs';
+import { hash, readJSON } from '../../templates/starters/ao-kb/module/bindings/runtime.mjs';
+
+const here = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../../../testdata/ao-kb-model');
+const starter = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../templates/starters/ao-kb/module');
+const recorded = JSON.parse(readFileSync(path.join(here, 'intermediate.json'), 'utf8'));
+const deps = async () => ({ uv: { ready: true }, rzm: { ready: true } });
+
+// The selected-alpha compiler fixture with the starter's compiler, served by its checked intermediate.
+async function fixture(t) {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'ao-kb-views-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await cp(path.join(here, 'account'), root, { recursive: true });
+  for (const dir of ['bindings', 'scripts', 'ontology']) await cp(path.join(starter, dir), path.join(root, '.rhizome/modules/ao-kb', dir), { recursive: true });
+  const exportModel = async () => {
+    const ir = structuredClone(recorded);
+    for (const input of ir.inputs) {
+      try { input.hash = hash(await readFile(path.join(root, input.path))); }
+      catch (error) { if (error.code === 'ENOENT') input.hash = null; else throw error; }
+    }
+    return ir;
+  };
+  return { root, directory: path.join(root, '.rhizome/modules/ao-kb/bindings'), selection: { formatVersion: 1, product: 'alpha', toolkit: null }, exportModel, validate: async () => {} };
+}
+
+const views = path.join('..', 'views', 'knowledge');
+const view = (options, name) => path.join(options.directory, views, name);
+const kept = manifest => manifest.diagnostics.filter(d => d.code === 'ao_generated_view_kept').map(d => d.path).sort();
+
+test('a model file added with new hyphenated kinds compiles both origins with record and collection views', () => {
+  const added = render(JSON.parse(readFileSync(path.join(here, 'intermediate-added.json'), 'utf8')));
+  for (const origin of ['product', 'account']) {
+    const type = `AOKBModel_record_2d_state_${origin}`;
+    assert.match(added.sdl, new RegExp(`type ${type} implements AOKBModel_record_2d_state & AOKBModelRecord @node\\(locator: EMBEDDED, label: "Record state"\\)`));
+    assert.ok(added.views[`${type}.yaml`] && added.views[`${type}_list.yaml`], type);
+  }
+  assert.match(added.sdl, /v_next_2d_states: \[String!\] @field\(path: "next-states"\) @references\(to: \["AOKBModel_record_2d_state"\]/);
+  assert.match(added.sdl, /v_owner_2d_service: String @field\(path: "owner-service"\) @references\(to: \["AOKBModel_service"\][^\n]*edge: \{name: "serves", direction: OUTBOUND\}/);
+  assert.deepEqual(Object.keys(added.views).filter(name => !Object.hasOwn(render(recorded).views, name)).sort(), [
+    'AOKBModel_record_2d_state_account.yaml', 'AOKBModel_record_2d_state_account_list.yaml', 'AOKBModel_record_2d_state_product.yaml', 'AOKBModel_record_2d_state_product_list.yaml']);
+});
+
+test('refresh records what it generated, and keeps and reports a generated view someone edited', async t => {
+  const options = await fixture(t);
+  await refresh(options);
+  let manifest = await readJSON(path.join(options.directory, 'manifest.json'));
+  // Every model record, by perspective, mounts on the generated umbrella interface.
+  assert.match(render(recorded).views['AOKBModel_records.yaml'], /id: ao-kb.model-records[\s\S]*entry: model-list.tsx[\s\S]*mount: \{kind: interface, interface: AOKBModelRecord, default: true\}\nparams:\n  - \{name: tab, kind: string\}\n$/);
+  for (const [name, bytes] of Object.entries(render(recorded).views)) {
+    assert.equal(await readFile(view(options, name), 'utf8'), bytes, name);
+    assert.equal(manifest.generatedHashes[`../views/knowledge/${name}`], hash(bytes), name);
+  }
+  // One edited view of a kind that stays, one of a kind that goes; the kind's other view is unedited.
+  const list = view(options, 'AOKBModel_service_product_list.yaml');
+  const record = view(options, 'AOKBModel_group_product.yaml');
+  await writeFile(list, (await readFile(list, 'utf8')) + 'params:\n  - { name: sort, kind: string }\n');
+  await writeFile(record, '# local record page\n');
+  const editedList = await readFile(list, 'utf8');
+  const report = await check({...options, checkDependencies: deps});
+  assert.equal(report.bindingsReady, true, 'an edited view is a customization, not stale bindings');
+  const withoutGroup = async () => {
+    const ir = await options.exportModel();
+    ir.sources = ir.sources.filter(s => s.kind !== 'group');
+    ir.kinds = ir.kinds.filter(k => k.name !== 'group');
+    ir.records = ir.records.filter(r => r.kind !== 'group');
+    return ir;
+  };
+  for (const run of [1, 2]) {
+    manifest = await refresh({...options, exportModel: withoutGroup});
+    assert.equal(await readFile(list, 'utf8'), editedList, `run ${run}`);
+    assert.equal(await readFile(record, 'utf8'), '# local record page\n', `run ${run}`);
+    await assert.rejects(readFile(view(options, 'AOKBModel_group_product_list.yaml')), {code: 'ENOENT'}, 'an unedited view leaves with its kind');
+    assert.deepEqual(kept(manifest), ['.rhizome/modules/ao-kb/views/knowledge/AOKBModel_group_product.yaml', '.rhizome/modules/ao-kb/views/knowledge/AOKBModel_service_product_list.yaml'], `run ${run}`);
+    assert.equal(manifest.diagnostics.find(d => d.path?.endsWith('group_product.yaml')).severity, 'warning');
+    assert.equal((await check({...options, exportModel: withoutGroup, checkDependencies: deps})).bindingsReady, true, `run ${run}`);
+  }
+  await rm(list);
+  await rm(record);
+  manifest = await refresh(options);
+  assert.equal(await readFile(list, 'utf8'), render(recorded).views['AOKBModel_service_product_list.yaml'], 'a deleted view regenerates');
+  assert.ok(await readFile(record), 'a returning kind regenerates its view');
+  assert.deepEqual(kept(manifest), []);
+});
+
+test('a KB refreshed before collection views gains them, keeping a view edited or authored outside refresh', async t => {
+  const options = await fixture(t);
+  await refresh(options);
+  // The previous release recorded record views only, and no hashes.
+  const file = path.join(options.directory, 'manifest.json');
+  const legacy = await readJSON(file);
+  const later = name => name.endsWith('_list.yaml') || name.endsWith('/AOKBModel_records.yaml') || name === 'AOKBModel_records.yaml';
+  delete legacy.generatedHashes;
+  legacy.generatedFiles = legacy.generatedFiles.filter(name => !later(name));
+  await writeFile(file, JSON.stringify(legacy));
+  for (const name of Object.keys(render(recorded).views)) if (later(name)) await rm(view(options, name));
+  const record = view(options, 'AOKBModel_service_product.yaml');
+  await writeFile(record, '# local record page\n');
+  const authored = view(options, 'AOKBModel_user_product_list.yaml');
+  await writeFile(authored, '# a collection page written before refresh made one\n');
+  assert.equal((await check({...options, checkDependencies: deps})).status, 'stale');
+  const manifest = await refresh(options);
+  for (const [name, bytes] of Object.entries(render(recorded).views)) {
+    if (!['AOKBModel_service_product.yaml', 'AOKBModel_user_product_list.yaml'].includes(name)) assert.equal(await readFile(view(options, name), 'utf8'), bytes, name);
+  }
+  assert.equal(await readFile(record, 'utf8'), '# local record page\n');
+  assert.equal(await readFile(authored, 'utf8'), '# a collection page written before refresh made one\n');
+  assert.deepEqual(kept(manifest), ['.rhizome/modules/ao-kb/views/knowledge/AOKBModel_service_product.yaml', '.rhizome/modules/ao-kb/views/knowledge/AOKBModel_user_product_list.yaml']);
+  assert.equal(Object.keys(manifest.generatedHashes).length, manifest.generatedFiles.length);
+  assert.equal((await check({...options, checkDependencies: deps})).bindingsReady, true);
+});

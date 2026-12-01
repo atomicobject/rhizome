@@ -6,7 +6,7 @@ source:
   entry: trace.tsx
 mount:
   kind: group
-  group: Knowledge
+  group: Knowledge Base
   order: 40
 params:
   - { name: focus, kind: string }

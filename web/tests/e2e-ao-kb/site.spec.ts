@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 // served by playwright.ao-kb.config.ts's second server.
 
 const group = (presentation?: string, params = "") =>
-  `/notes/group/Knowledge${presentation ? `?presentation=ao-kb.${presentation}${params}` : ""}`;
+  `/notes/group/Knowledge%20Base${presentation ? `?presentation=ao-kb.${presentation}${params}` : ""}`;
 
 // The content area's frame; the sidebar's Knowledge panel has a frame of its own.
 const frame = (page: Page) => page.frameLocator("main iframe:not(.panel-frame)").first();

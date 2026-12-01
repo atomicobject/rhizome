@@ -6,6 +6,6 @@ source:
   entry: overview.tsx
 mount:
   kind: group
-  group: Knowledge
+  group: Knowledge Base
   order: 5
   default: true

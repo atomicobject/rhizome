@@ -65,7 +65,7 @@ test("an AO KB note opened in its presentation is edited through the Markdown ed
 });
 
 test("a model record's node path starts on the presentation's left edge", async ({ page }) => {
-  await page.goto("/notes/group/Knowledge?presentation=ao-kb.assertions&find=Patients+book");
+  await page.goto("/notes/group/Knowledge%20Base?presentation=ao-kb.assertions&find=Patients+book");
   const frame = page.frameLocator("iframe:not(.panel-frame)");
   await frame.getByRole("link", { name: "Patients book their own slots", exact: true }).click();
   await frame
@@ -97,16 +97,16 @@ test("a model record's node path starts on the presentation's left edge", async 
   }
 });
 
-test("the sidebar's product model lists only kinds that hold records", async ({ page }) => {
+test("the sidebar's model records list only kinds that hold records", async ({ page }) => {
   await page.goto("/notes");
-  const group = page.getByRole("button", { name: "Expand Product model" });
+  const group = page.getByRole("button", { name: "Expand Knowledge Base" });
 
   await group.click();
   await page.getByRole("button", { name: "Expand Model records" }).click();
 
   const kinds = page
     .locator(".ontology-type-group--presentation")
-    .filter({ has: page.getByRole("button", { name: "Collapse Product model" }) })
+    .filter({ has: page.getByRole("button", { name: "Collapse Knowledge Base" }) })
     .locator(".ontology-type-row--embedded .ontology-type-row__label");
 
   await expect(kinds).toHaveText([
@@ -138,7 +138,7 @@ test("at 728px the note controls wrap and the knowledge tables stack instead of 
   }
 
   for (const presentation of ["ao-kb.assertions", "ao-kb.concepts"]) {
-    await page.goto(`/notes/group/Knowledge?presentation=${presentation}`);
+    await page.goto(`/notes/group/Knowledge%20Base?presentation=${presentation}`);
     const wrap = page.frameLocator("iframe:not(.panel-frame)").locator(".ak-table-wrap");
 
     await expect(wrap).toBeVisible();

@@ -6,7 +6,7 @@ source:
   entry: concepts.tsx
 mount:
   kind: group
-  group: Knowledge
+  group: Knowledge Base
   order: 20
 params:
   - { name: find, kind: string }
