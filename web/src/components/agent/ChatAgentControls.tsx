@@ -261,7 +261,11 @@ export function useChatAgent(session?: Pick<AgentSession, "harness"> | null) {
     warmSkills: () => {
       setSkillsRequested(true);
 
-      if (skillsEnabled && (skillsQuery.isError || skillsQuery.isStale)) {
+      if (
+        skillsEnabled &&
+        !skillsQuery.isFetching &&
+        (skillsQuery.isError || skillsQuery.isStale)
+      ) {
         void skillsQuery.refetch();
       }
     },

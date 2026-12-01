@@ -185,11 +185,12 @@ describe("per-provider skill discovery in chat", () => {
 
   it("surfaces a lookup error with a retry action and recovers when retried", async () => {
     let attempts = 0;
+    let shouldFail = true;
 
     http.on("GET", "/api/agent/skills", () => {
       attempts += 1;
 
-      if (attempts <= 2) {
+      if (shouldFail) {
         return jsonReply({ harness: "claude", skills: [], error: "temporary timeout" });
       }
 
@@ -208,8 +209,8 @@ describe("per-provider skill discovery in chat", () => {
     fireEvent.focus(composer);
     await waitFor(() => expect(attempts).toBe(1));
 
-    // Typing $ after a failure retries once, then shows the error and a keyboard-reachable Retry button.
-    fireEvent.change(composer, { target: { value: "$" } });
+    // Typing a filtered skill token after a failure still shows the error and a keyboard-reachable Retry button.
+    fireEvent.change(composer, { target: { value: "$rhi" } });
     const list = await screen.findByRole("listbox", { name: "Skills" });
     expect(await within(list).findByText(/Could not load skills: temporary timeout/)).toBeVisible();
 
@@ -217,8 +218,18 @@ describe("per-provider skill discovery in chat", () => {
     fireEvent.keyDown(composer, { key: "Tab" });
     expect(retry).toHaveFocus();
 
-    fireEvent.click(retry);
-    expect(await within(list).findByRole("option", { name: /\/rhizome/ })).toBeVisible();
-    expect(attempts).toBe(3);
+    // Moving focus out of the picker closes it instead of leaving a stray overlay.
+    fireEvent.blur(retry, { relatedTarget: document.body });
+    expect(screen.queryByRole("listbox", { name: "Skills" })).toBeNull();
+
+    // Refocusing the composer reopens the error, and clicking Retry recovers the filtered matches.
+    fireEvent.focus(composer);
+    const reopened = await screen.findByRole("listbox", { name: "Skills" });
+    const reopenedRetry = await within(reopened).findByRole("button", { name: "Retry" });
+    const attemptsBeforeRetry = attempts;
+    shouldFail = false;
+    fireEvent.click(reopenedRetry);
+    await waitFor(() => expect(attempts).toBe(attemptsBeforeRetry + 1));
+    expect(await within(reopened).findByRole("option", { name: /\/rhizome/ })).toBeVisible();
   });
 });

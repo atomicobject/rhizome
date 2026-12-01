@@ -92,17 +92,10 @@ export function useSkillAutocomplete({
     [agent.skills, trigger, dismissed],
   );
 
-  const loadingOnly = Boolean(
-    trigger && !dismissed && matches.length === 0 && agent.skillsLoading && trigger.query === "",
-  );
+  const loadingOnly = Boolean(trigger && !dismissed && matches.length === 0 && agent.skillsLoading);
 
   const errorOnly = Boolean(
-    trigger &&
-    !dismissed &&
-    matches.length === 0 &&
-    !loadingOnly &&
-    agent.skillsError &&
-    trigger.query === "",
+    trigger && !dismissed && matches.length === 0 && !loadingOnly && agent.skillsError,
   );
 
   const open =
@@ -245,6 +238,10 @@ export function useSkillAutocomplete({
       onHover={setActive}
       onSelect={selectSkill}
       onRetry={agent.retrySkills}
+      onDismiss={() => {
+        if (triggerKey) setDismissedKey(triggerKey);
+      }}
+      onBlur={() => setSelection(null)}
     />
   ) : null;
 
@@ -291,6 +288,8 @@ function SkillPopover({
   onHover,
   onSelect,
   onRetry,
+  onDismiss,
+  onBlur,
 }: {
   panelRef: RefObject<HTMLDivElement | null>;
   composerRef: RefObject<HTMLTextAreaElement | null>;
@@ -306,6 +305,8 @@ function SkillPopover({
   onHover: (index: number) => void;
   onSelect: (skill: AgentSkill) => void;
   onRetry: () => void;
+  onDismiss: () => void;
+  onBlur: () => void;
 }) {
   const [style, setStyle] = useState<CSSProperties>(() => popoverPlacement(composerRef.current));
 
@@ -330,6 +331,18 @@ function SkillPopover({
       className="chat-agent-popover chat-skill-picker"
       style={style}
       onMouseDown={(event) => event.preventDefault()}
+      onBlur={(event) => {
+        const target = event.relatedTarget instanceof Node ? event.relatedTarget : null;
+
+        if (
+          target &&
+          (panelRef.current?.contains(target) || composerRef.current?.contains(target))
+        ) {
+          return;
+        }
+
+        onBlur();
+      }}
     >
       <div className="chat-skill-picker__header">
         <span className="chat-skill-picker__title">
@@ -360,7 +373,12 @@ function SkillPopover({
                 composerRef.current?.focus();
               }}
               onKeyDown={(event) => {
-                if (event.key === "Escape" || (event.key === "Tab" && event.shiftKey)) {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onDismiss();
+                  composerRef.current?.focus();
+                } else if (event.key === "Tab" && event.shiftKey) {
                   event.preventDefault();
                   event.stopPropagation();
                   composerRef.current?.focus();
