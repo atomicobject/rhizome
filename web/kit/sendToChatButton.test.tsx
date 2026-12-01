@@ -155,3 +155,17 @@ it("keeps up with a choice made while no button was mounted, and sends nothing a
   expect(send).not.toHaveBeenCalled();
   window.history.back();
 });
+
+it("keeps the choice made here when browser storage is full", async () => {
+  const kit = await standaloneKit();
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  stubClipboard(async () => undefined);
+  render(<kit.SendToChatButton text="Request" />);
+
+  fireEvent.click(screen.getByRole("button", { name: "More ways to use this request" }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Copy request" }));
+  expect(await screen.findByText("Copied.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Copy request" })).toBeVisible();
+});

@@ -183,9 +183,12 @@ export function CustomViewFrame({
         if (mountedViews().includes(source)) source.postMessage(message, window.location.origin);
       };
 
-      // A view in a hidden tab would attach the shown tab's context to chat.
-      if (request.kind === "chat" && frameRef.current?.closest("[hidden], [inert]"))
-        reply(offScreenChatResult(request.requestId));
+      // Chat attaches the context on screen, so a view in a hidden tab, or one
+      // being replaced by a new address, would send with another page's.
+      const offScreen =
+        source !== frameRef.current?.contentWindow || frameRef.current.closest("[hidden], [inert]");
+
+      if (request.kind === "chat" && offScreen) reply(offScreenChatResult(request.requestId));
       else runServiceRequest(request, { ...services, ...sessionRef.current }, reply);
     };
 

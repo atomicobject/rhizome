@@ -10,11 +10,15 @@ export type RequestAction = "chat" | "copy";
 
 const listeners = new Set<() => void>();
 
-// The choice while browser storage is unavailable, until reload.
+// The last choice made here, which wins until reload when storage refused it.
 let unsaved: RequestAction = "chat";
+
+let stored = true;
 
 // Read on every render, so a button mounted after another frame's change sees it.
 function read(): RequestAction {
+  if (!stored) return unsaved;
+
   try {
     return window.localStorage.getItem(KEY) === "copy" ? "copy" : "chat";
   } catch {
@@ -42,8 +46,10 @@ export function setRequestAction(action: RequestAction) {
 
   try {
     window.localStorage.setItem(KEY, action);
+    stored = true;
   } catch {
-    // Browser storage is optional.
+    // Browser storage is optional, or full.
+    stored = false;
   }
 
   changed();

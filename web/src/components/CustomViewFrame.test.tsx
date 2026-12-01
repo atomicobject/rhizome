@@ -169,13 +169,15 @@ describe("CustomViewFrame", () => {
     expect(screen.getByTitle("Action Board")).toBe(frame);
   });
 
-  it("refuses a chat request from a view in a hidden tab", () => {
+  it("refuses a chat request from a view in a hidden tab or being replaced", () => {
     setChatAvailable(true);
     onTestFinished(() => setChatAvailable(false));
 
-    const { container } = render(
+    const props = { view, session: null, onOpenNote: vi.fn(), onStageOps: vi.fn() };
+
+    const { container, rerender } = render(
       <div inert>
-        <CustomViewFrame view={view} session={null} onOpenNote={vi.fn()} onStageOps={vi.fn()} />
+        <CustomViewFrame {...props} context={{ kind: "group", group: "Delivery" }} />
       </div>,
     );
 
@@ -197,6 +199,19 @@ describe("CustomViewFrame", () => {
     post(frame.contentWindow, window.location.origin, { ...request, requestId: "c2" });
     expect(sent).toHaveBeenLastCalledWith(
       { type: CHAT_RESULT_MESSAGE, requestId: "c2" },
+      window.location.origin,
+    );
+
+    // A new address loads beside the view on screen, which no longer owns the page.
+    rerender(
+      <div>
+        <CustomViewFrame {...props} context={{ kind: "group", group: "Knowledge" }} />
+      </div>,
+    );
+    expect(newestFrame()).not.toBe(frame);
+    post(frame.contentWindow, window.location.origin, { ...request, requestId: "c3" });
+    expect(sent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ requestId: "c3", error: expect.stringContaining("not on screen") }),
       window.location.origin,
     );
   });
