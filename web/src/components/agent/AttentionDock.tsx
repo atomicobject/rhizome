@@ -1,7 +1,7 @@
 // The attention dock above the composer (SPEC-0142 US5): every open approval
 // and question from the root and its subagents, oldest first, one at a time.
 // It is the one place to answer; the transcript keeps a line per request.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ApiError } from "../../api/client";
 import { answerAgentRequest } from "../../api/internalAgentClient";
@@ -11,8 +11,10 @@ import type {
   AgentRequestAnswer,
   AgentSubagentNode,
 } from "../../api/types";
+import { preview } from "./AgentTimeline";
 import {
   closeRequest,
+  dropDrafts,
   EMPTY_DRAFT,
   focusRequest,
   setQuestionDraft,
@@ -42,6 +44,8 @@ function ApprovalCard({
       {result?.reason ? <span>{result.reason}</span> : null}
       {result?.command ? <code>{result.command}</code> : null}
       {result?.paths?.length ? <span>{result.paths.join(", ")}</span> : null}
+      {/* An edit's new text or a file's contents: read before allowing. */}
+      {result?.input !== undefined ? <pre>{preview(result.input)}</pre> : null}
       <div className="chat-approval__buttons">
         <button
           type="button"
@@ -86,6 +90,21 @@ export function AttentionDock({
   const { drafts, focus } = useAttention();
   const [busyKey, setBusyKey] = useState("");
   const [error, setError] = useState({ key: "", text: "" });
+  const shownBefore = useRef({ rootID, keys: new Set<string>() });
+
+  // A request that leaves this root's open list reached a final state
+  // (answered elsewhere, withdrawn, expired, its turn ended), so its draft
+  // goes too. One merely out of view stays in the list and keeps its draft.
+  // ponytail: a request that closes while no dock for its root is mounted
+  // keeps its draft in memory until reload; prune by root once the tree and
+  // events report when they are loaded.
+  useEffect(() => {
+    const open = new Set(requests.map(requestKey));
+    const before = shownBefore.current;
+
+    if (before.rootID === rootID) dropDrafts([...before.keys].filter((key) => !open.has(key)));
+    shownBefore.current = { rootID, keys: open };
+  });
 
   if (requests.length === 0) return null;
 

@@ -43,6 +43,12 @@ func (s *Service) drainEvents(sessionID string, kind harness.Kind, live *liveSes
 	if err != nil && s.ctx.Err() == nil {
 		s.publishPersistenceError(Event{SessionID: sessionID, Type: "request expiry"}, err)
 	}
+	err = s.writeEvents(func() ([]Event, error) {
+		return s.store.FinishNativeNodes(s.ctx, sessionID, "The agent's process ended")
+	})
+	if err != nil && s.ctx.Err() == nil {
+		s.publishPersistenceError(Event{SessionID: sessionID, Type: "subagent expiry"}, err)
+	}
 }
 
 func (s *Service) handleHarnessEvent(sessionID string, kind harness.Kind, live *liveSession, incoming harness.Event) {
@@ -163,7 +169,12 @@ func (s *Service) finishLiveTurn(live *liveSession, turn *turnState, outcome tur
 		return events, err
 	})
 	if err != nil {
+		// The harness has finished either way; holding the turn would leave the
+		// chat busy and its waiters blocked. The stored turn fails at restart.
 		s.publishPersistenceError(Event{SessionID: turn.record.sessionID, Type: "turn completion"}, err)
+		close(turn.done)
+		live.turn = nil
+		live.running = false
 		return false, ""
 	}
 	for _, event := range terminal {

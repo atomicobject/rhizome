@@ -62,6 +62,15 @@ export function closeRequest(key: string) {
   update({ ...state, drafts, closed: new Set(state.closed).add(key) });
 }
 
+/** Drops the drafts of requests that closed some other way. */
+export function dropDrafts(keys: readonly string[]) {
+  if (!keys.some((key) => state.drafts.has(key))) return;
+  const drafts = new Map(state.drafts);
+
+  for (const key of keys) drafts.delete(key);
+  update({ ...state, drafts });
+}
+
 export function resetAttentionForTests() {
   state = empty();
 }

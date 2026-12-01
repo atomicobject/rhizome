@@ -240,8 +240,10 @@ func resolveRequest(ctx context.Context, tx *sql.Tx, request requestRecord, stat
 	if err := requireChanged(res, err); err != nil {
 		return err
 	}
+	// A CLI's own subagent's view filters by its parent item, so the outcome keeps it.
 	event := Event{SessionID: request.SessionID, Result: &EventResult{
 		RequestID: request.ID, TurnID: request.Event.Result.TurnID, Status: status,
+		ParentItemID: request.Event.Result.ParentItemID,
 	}}
 	if status == statusCancelled || status == requestExpired {
 		event.Type = request.Event.Type

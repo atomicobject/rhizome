@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"strings"
 	"unicode"
+
+	"github.com/atomicobject/rhizome/pkg/harness"
 )
 
 func (s *Store) Tree(ctx context.Context, rootID string) (Tree, error) {
@@ -139,11 +141,21 @@ func scanChatRows[T any](rows *sql.Rows, scan func(scanner) (T, error)) ([]T, er
 }
 
 func readNativeNodes(ctx context.Context, q chatReader, rootID string) ([]SubagentNode, error) {
+	return readNativeNodesWhere(ctx, q, "owner.root_session_id = ?", rootID)
+}
+
+// readNativeNode rebuilds one CLI subagent from its owner's events only.
+func readNativeNode(ctx context.Context, q chatReader, sessionID, item string) ([]SubagentNode, error) {
+	return readNativeNodesWhere(ctx, q, `owner.id = ? AND (json_extract(NULLIF(e.result_json, ''), '$.itemId') = ?
+		OR json_extract(NULLIF(e.result_json, ''), '$.parentItemId') = ?)`, sessionID, item, item)
+}
+
+func readNativeNodesWhere(ctx context.Context, q chatReader, predicate string, args ...any) ([]SubagentNode, error) {
 	rows, err := q.QueryContext(ctx, `SELECT e.session_id, owner.depth, owner.harness, owner.model, e.type, e.content, e.result_json, e.created_at
 		FROM agent_sessions owner JOIN agent_events e ON e.session_id = owner.id
-		WHERE owner.root_session_id = ? AND (e.type = 'subagent'
+		WHERE `+predicate+` AND (e.type = 'subagent'
 		OR (e.type IN ('command-execution', 'tool-call', 'file-change') AND json_extract(NULLIF(e.result_json, ''), '$.parentItemId') != ''))
-		ORDER BY e.id`, rootID)
+		ORDER BY e.id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -215,8 +227,14 @@ func applyNativeEvent(node *SubagentNode, event Event, tools map[string]struct{}
 		node.Failure = result.Reason
 		node.CompletedAt = &event.CreatedAt
 	default:
-		if event.Content != "" {
+		// A finished agent can start another turn (Codex reuses child threads).
+		if node.CompletedAt != nil && (result.Phase == string(harness.PhaseStarted) || result.Status == statusRunning) {
+			node.Status, node.Summary, node.Failure, node.CompletedAt = statusRunning, "", "", nil
+		}
+		if event.Content != "" && node.Task == "" {
 			node.Task = event.Content
+		} else if event.Content != "" {
+			node.Activity = event.Content
 		}
 	}
 }

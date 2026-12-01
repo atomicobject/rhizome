@@ -108,6 +108,7 @@ type chatStore interface {
 	FindDelegation(context.Context, string, string, string) (DelegateResult, error)
 	Delegation(context.Context, string, string, bool) (SubagentNode, error)
 	AddRequest(context.Context, callerTurn, Event, string) (requestRecord, []Event, error)
+	FinishNativeNodes(context.Context, string, string) ([]Event, error)
 	ClaimRequest(context.Context, callerTurn, string, RespondRequest, bool) (requestRecord, error)
 	FinishRequest(context.Context, requestRecord, RespondRequest, bool) ([]Event, error)
 	CancelRequests(context.Context, string, string, ...any) ([]Event, error)

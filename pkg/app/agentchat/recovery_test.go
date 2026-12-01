@@ -1,6 +1,8 @@
 package agentchat
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -223,4 +225,34 @@ func TestBridgeQuestionRejectsSecrets(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, tree.Pending)
 	finishTestTurn(parent, "parent-turn", "")
+}
+
+type failingFinishStore struct{ chatStore }
+
+func (failingFinishStore) FinishTurn(context.Context, turnRecord, turnOutcome) ([]Event, string, error) {
+	return nil, "", errors.New("disk full")
+}
+
+func TestFailedTurnCompletionWriteReleasesTheChat(t *testing.T) {
+	env := setTestSettings(t, Settings{Harness: harness.KindCodex})
+	fake := newFakeHarness()
+	service, err := NewService(vaultconfig.WithEnv(t.Context(), env), t.TempDir(), map[harness.Kind]harness.Harness{harness.KindCodex: fake})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, service.Close()) })
+	created, err := service.CreateSession(t.Context(), "Root")
+	require.NoError(t, err)
+	_, err = service.SendMessage(t.Context(), created.Session.ID, "hello")
+	require.NoError(t, err)
+	<-fake.starts
+	receive(t, fake.session.turns)
+	service.mu.Lock()
+	service.store = failingFinishStore{service.store}
+	turn := service.live[created.Session.ID].turn
+	service.mu.Unlock()
+	fake.session.events <- harness.Event{Kind: harness.EventTurnCompleted, TurnID: "t1"}
+	fake.session.turnResults <- nil
+	receive(t, turn.done)
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	require.False(t, service.live[created.Session.ID].running)
 }

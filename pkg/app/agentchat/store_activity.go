@@ -3,6 +3,7 @@ package agentchat
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 )
 
@@ -72,11 +73,7 @@ func recordNativeUpdate(ctx context.Context, tx *sql.Tx, event Event, events *[]
 			return err
 		}
 	}
-	root, err := readSession(ctx, tx, event.SessionID)
-	if err != nil {
-		return err
-	}
-	nodes, err := readNativeNodes(ctx, tx, root.RootSessionID)
+	nodes, err := readNativeNode(ctx, tx, event.SessionID, item)
 	if err != nil {
 		return err
 	}
@@ -89,6 +86,40 @@ func recordNativeUpdate(ctx context.Context, tx *sql.Tx, event Event, events *[]
 			return err
 		}
 		return appendAncestorEvent(ctx, tx, event.SessionID, update, events)
+	}
+	return nil
+}
+
+// FinishNativeNodes ends a session's CLI subagents that were still running
+// when its process stopped, so they stop showing as running.
+func (s *Store) FinishNativeNodes(ctx context.Context, sessionID, reason string) ([]Event, error) {
+	var events []Event
+	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		events = nil
+		return finishNativeNodes(ctx, tx, sessionID, reason, &events)
+	})
+	return events, err
+}
+
+func finishNativeNodes(ctx context.Context, tx *sql.Tx, sessionID, reason string, events *[]Event) error {
+	nodes, err := readNativeNodesWhere(ctx, tx, "owner.id = ?", sessionID)
+	if err != nil {
+		return err
+	}
+	for _, node := range nodes {
+		if node.CompletedAt != nil {
+			continue
+		}
+		ended := Event{SessionID: sessionID, Type: "subagent", Result: &EventResult{
+			ItemID: strings.TrimPrefix(node.ID, nativeNodeID(sessionID, "")), TurnID: node.ParentTurnID,
+			Phase: statusCancelled, Reason: reason,
+		}}
+		if err := appendChatEvent(ctx, tx, ended, events); err != nil {
+			return err
+		}
+		if err := recordNativeUpdate(ctx, tx, (*events)[len(*events)-1], events); err != nil {
+			return err
+		}
 	}
 	return nil
 }

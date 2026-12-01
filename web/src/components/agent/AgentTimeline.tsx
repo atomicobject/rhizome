@@ -16,7 +16,7 @@ const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: "numeric", minu
 
 const formatTime = (value?: string) => (value ? timeFormatter.format(new Date(value)) : "");
 
-function preview(value: JsonValue): string {
+export function preview(value: JsonValue): string {
   if (value === undefined || value === null) return "";
 
   if (isString(value)) return value;

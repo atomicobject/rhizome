@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type {
@@ -11,6 +11,7 @@ import type {
 import { withFakeEventSource } from "../test/fakeEventSource";
 import { deferredReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
+import { useAttention } from "./agent/attentionStore";
 import { AgentWorkspace } from "./AgentWorkspace";
 import { readyStatus, session, settingsWith } from "./AgentWorkspace.test-support";
 import { ChatDrawer } from "./ChatDrawer";
@@ -393,7 +394,7 @@ describe("Subagents on the Agent page", () => {
 
 describe("Subagents in the right pane", () => {
   const http = withFakeFetch();
-  withFakeEventSource();
+  const sources = withFakeEventSource();
 
   beforeEach(() => {
     window.history.replaceState({}, "", "/ontology");
@@ -441,6 +442,54 @@ describe("Subagents in the right pane", () => {
     await act(async () => answering.resolve({ error: "already answered" }, 409));
     expect(within(pane).queryByRole("region", { name: "Question" })).toBeNull();
     expect(within(pane).queryByRole("alert")).toBeNull();
+  });
+
+  it("shows an edit approval's proposed text before it is allowed", async () => {
+    const edit = event(6, "approval-requested", {
+      result: {
+        turnId: "t2",
+        requestId: "a1",
+        name: "Edit",
+        paths: ["notes/index.md"],
+        input: { file_path: "notes/index.md", new_string: "Replacement paragraph" },
+      },
+    });
+
+    serveRoot(http, tree(), [
+      ...rootEvents,
+      event(5, "turn-started", { result: { turnId: "t2" } }),
+      edit,
+    ]);
+    render(<ChatDrawer />);
+
+    const card = await screen.findByRole("region", { name: "Approval requested" });
+    expect(within(card).getByText(/"new_string": "Replacement paragraph"/)).toBeVisible();
+  });
+
+  it("drops a draft once its request resolves elsewhere, not while another request shows", async () => {
+    const asked = question("q1", "child-1", "2026-12-01T12:00:07Z");
+
+    serveRoot(http, tree({ pending: [asked, question("q2", "child-2", "2026-12-01T12:00:08Z")] }));
+    render(<ChatDrawer />);
+    const { result: attention } = renderHook(() => useAttention());
+
+    const dock = await screen.findByRole("region", { name: "Needs your attention" });
+    fireEvent.click(within(dock).getByRole("radio", { name: "Only this note" }));
+    fireEvent.click(within(dock).getByRole("button", { name: "Next request" }));
+    expect(within(dock).getByText("2 of 2")).toBeVisible();
+    expect(attention.current.drafts.has("child-1:q1")).toBe(true);
+
+    // Answered in another window while q2 shows.
+    act(() => {
+      sources
+        .latest()
+        .emitJSON(
+          event(12, "descendant-request-resolved", { request: { ...asked, status: "answered" } }),
+          "agent_event",
+        );
+    });
+    expect(within(dock).queryByText("2 of 2")).toBeNull();
+    expect(attention.current.drafts.has("child-1:q1")).toBe(false);
   });
 
   it("keeps the open subagent and its draft, and a finished one takes a new turn", async () => {

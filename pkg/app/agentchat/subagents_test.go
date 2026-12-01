@@ -514,3 +514,59 @@ func TestChildFollowupDropsToItsParentsLoweredMode(t *testing.T) {
 	finishTestTurn(restarted, "child-again", "")
 	finishTestTurn(parent, "delivery-turn", "")
 }
+
+func TestStopAllEndsAnIdleOwnersBackgroundAgent(t *testing.T) {
+	service, root, parent, _, _ := newSubagentTest(t, 0, true)
+	parent.events <- harness.Event{Kind: harness.EventSubagent, ItemID: "bg", Phase: harness.PhaseStarted, Name: "Explorer", Text: "inspect"}
+	finishTestTurn(parent, "parent-turn", "parent reply")
+	require.Eventually(t, func() bool {
+		tree, err := service.Tree(t.Context(), root.ID)
+		return err == nil && len(tree.Nodes) == 1 && !tree.Root.TurnRunning
+	}, 5*time.Second, 5*time.Millisecond)
+	require.NoError(t, service.StopAll(t.Context(), root.ID))
+	receive(t, parent.stopped)
+	tree, err := service.Tree(t.Context(), root.ID)
+	require.NoError(t, err)
+	require.Equal(t, statusCancelled, tree.Nodes[0].Status)
+	require.Equal(t, "The agent's process ended", tree.Nodes[0].Failure)
+}
+
+func TestNativeRequestOutcomeKeepsItsParentItem(t *testing.T) {
+	service, root, parent, _, _ := newSubagentTest(t, 0, true)
+	parent.events <- harness.Event{Kind: harness.EventApprovalRequested, ParentItemID: "native-1", RequestID: "approve", Name: "Bash"}
+	var requestID string
+	require.Eventually(t, func() bool {
+		tree, err := service.Tree(t.Context(), root.ID)
+		if err != nil || len(tree.Pending) != 1 {
+			return false
+		}
+		requestID = tree.Pending[0].ID
+		return true
+	}, 5*time.Second, 5*time.Millisecond)
+	require.NoError(t, service.RespondToRequest(root.ID, requestID, RespondRequest{Decision: harness.DecisionAllow}))
+	events, err := service.EventsAfter(t.Context(), root.ID, 0)
+	require.NoError(t, err)
+	require.Condition(t, func() bool {
+		for _, event := range events {
+			if event.Type == "approval-decision" && event.Result.ParentItemID == "native-1" {
+				return true
+			}
+		}
+		return false
+	})
+	finishTestTurn(parent, "parent-turn", "")
+}
+
+func TestNativeAgentRunsAgainAfterFinishing(t *testing.T) {
+	node := SubagentNode{Status: statusRunning}
+	tools := map[string]struct{}{}
+	at := time.Now()
+	applyNativeEvent(&node, Event{Type: "subagent", CreatedAt: at, Content: "first task", Result: &EventResult{Phase: string(harness.PhaseStarted)}}, tools)
+	applyNativeEvent(&node, Event{Type: "subagent", CreatedAt: at, Content: "done", Result: &EventResult{Phase: statusCompleted}}, tools)
+	require.NotNil(t, node.CompletedAt)
+	applyNativeEvent(&node, Event{Type: "subagent", CreatedAt: at, Content: "next step", Result: &EventResult{Phase: string(harness.PhaseUpdated), Status: statusRunning}}, tools)
+	require.Equal(t, statusRunning, node.Status)
+	require.Nil(t, node.CompletedAt)
+	require.Equal(t, "first task", node.Task)
+	require.Equal(t, "next step", node.Activity)
+}

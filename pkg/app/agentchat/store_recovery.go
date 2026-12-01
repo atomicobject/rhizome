@@ -38,20 +38,25 @@ func (s *Store) StopTree(ctx context.Context, sessionID string, archive bool, ca
 		}
 		stopped.turns = turns
 		now := formatTime(time.Now().UTC())
+		// Stop every process in the branch: an idle one can still run a CLI's
+		// own background agents.
+		query, queryArgs := subtreeCTE+`SELECT id FROM subtree`, []any{sessionID}
 		if archive {
-			rows, err := tx.QueryContext(ctx, subtreeCTE+`UPDATE agent_sessions SET archived = 1, updated_at = ?
-				WHERE id IN (SELECT id FROM subtree) RETURNING id`, sessionID, now)
-			if err != nil {
-				return err
-			}
-			stopped.sessions, err = scanChatRows(rows, func(row scanner) (string, error) {
-				var id string
-				err := row.Scan(&id)
-				return id, err
-			})
-			if err != nil {
-				return err
-			}
+			query = subtreeCTE + `UPDATE agent_sessions SET archived = 1, updated_at = ?
+				WHERE id IN (SELECT id FROM subtree) RETURNING id`
+			queryArgs = append(queryArgs, now)
+		}
+		rows, err := tx.QueryContext(ctx, query, queryArgs...)
+		if err != nil {
+			return err
+		}
+		stopped.sessions, err = scanChatRows(rows, func(row scanner) (string, error) {
+			var id string
+			err := row.Scan(&id)
+			return id, err
+		})
+		if err != nil {
+			return err
 		}
 		_, err = tx.ExecContext(ctx, subtreeCTE+`UPDATE agent_turns SET status = 'cancelled', completed_at = ?
 			WHERE session_id IN (SELECT id FROM subtree) AND status = 'waiting'`, sessionID, now)
@@ -138,6 +143,23 @@ func (s *Store) Reconcile(ctx context.Context) error {
 		}
 		if err := resolveRequests(ctx, tx, "r.status IN ('pending','answering')", requestExpired, &events); err != nil {
 			return err
+		}
+		owners, err := tx.QueryContext(ctx, `SELECT DISTINCT session_id FROM agent_events WHERE type = 'subagent'`)
+		if err != nil {
+			return err
+		}
+		sessions, err := scanChatRows(owners, func(row scanner) (string, error) {
+			var id string
+			err := row.Scan(&id)
+			return id, err
+		})
+		if err != nil {
+			return err
+		}
+		for _, id := range sessions {
+			if err := finishNativeNodes(ctx, tx, id, "Rhizome restarted", &events); err != nil {
+				return err
+			}
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO agent_deliveries
 			(destination_session_id, delegation_id, child_turn_id, state, status, summary, failure, created_at)
