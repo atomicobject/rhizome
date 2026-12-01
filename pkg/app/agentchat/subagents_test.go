@@ -657,3 +657,11 @@ func TestStopAllRetiresAScheduledDeliveryRetry(t *testing.T) {
 	case <-time.After(400 * time.Millisecond):
 	}
 }
+
+func TestStoppedProcessSchedulesNoDeliveryRetry(t *testing.T) {
+	service := &Service{deliveryRetries: map[string]int{}, deliveryRetryDelay: time.Hour}
+	service.retryDelivery("root", &liveSession{stopped: true})
+	require.Zero(t, service.deliveryRetries["root"])
+	service.retryDelivery("root", &liveSession{})
+	require.Equal(t, 1, service.deliveryRetries["root"])
+}
