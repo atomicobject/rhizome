@@ -337,6 +337,9 @@ export function withFakeFetch(): FakeFetch {
       resolved: { reason: "none available" },
       harnesses: [],
     });
+    fake.on("GET", "/api/agent/skills", (request) =>
+      jsonReply({ harness: request.query.get("harness") ?? "", skills: [] }),
+    );
   });
   afterEach(() => {
     // Unmount first: a throwing hook would otherwise leave this test's tree

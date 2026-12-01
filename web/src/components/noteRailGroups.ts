@@ -9,7 +9,11 @@ export type RailNode =
   | { kind: "interface"; interface: OntologyInterfaceSummary; children: RailNode[] };
 
 /** `viewsOnly` marks a group of saved views with no display group behind it. */
-export type RailGroup = { name: string; children: RailNode[]; viewsOnly?: boolean };
+export type RailGroup = { name: string; label?: string; children: RailNode[]; viewsOnly?: boolean };
+
+export function groupLabel(group: Pick<RailGroup, "name" | "label">): string {
+  return group.label || group.name;
+}
 
 type DisplayPresentation = { group: string; parent: string };
 

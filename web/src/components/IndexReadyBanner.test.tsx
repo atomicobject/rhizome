@@ -1,8 +1,9 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { StatusResponse } from "../api/types";
 import { withFakeEventSource } from "../test/fakeEventSource";
 import { deferredReply, jsonReply, withFakeFetch } from "../test/fakeFetch";
+import { clearAllBackgroundActivities, getBackgroundActivities } from "./backgroundActivity";
 import { IndexReadyBanner } from "./IndexReadyBanner";
 
 function makeStatus(state: StatusResponse["indexState"]): StatusResponse {
@@ -31,6 +32,11 @@ describe("IndexReadyBanner", () => {
 
   beforeEach(() => {
     statusCalls = 0;
+    clearAllBackgroundActivities();
+  });
+
+  afterEach(() => {
+    clearAllBackgroundActivities();
   });
 
   function statusReplies(...states: StatusResponse["indexState"][]) {
@@ -61,13 +67,18 @@ describe("IndexReadyBanner", () => {
     expect(screen.queryByTestId("index-ready-banner")).toBeNull();
   });
 
-  it("shows the banner during initialization and hides on index.changed -> ready", async () => {
+  it("reports activity during initialization without rendering a banner and clears on index.changed -> ready", async () => {
     statusReplies("initializing", "ready");
 
     render(<IndexReadyBanner />);
 
-    const banner = await screen.findByTestId("index-ready-banner");
-    expect(banner).toHaveTextContent("Preparing index…");
+    await waitFor(() => expect(getBackgroundActivities()).toHaveLength(1));
+    expect(getBackgroundActivities()[0]).toMatchObject({
+      id: "index",
+      title: "Indexing",
+      detail: expect.stringContaining("Preparing index…"),
+    });
+    expect(screen.queryByTestId("index-ready-banner")).toBeNull();
 
     await waitFor(() => expect(sources.instances).toHaveLength(1));
     const source = sources.latest();
@@ -78,7 +89,7 @@ describe("IndexReadyBanner", () => {
     });
 
     await waitFor(() => {
-      expect(screen.queryByTestId("index-ready-banner")).toBeNull();
+      expect(getBackgroundActivities()).toHaveLength(0);
     });
     expect(statusCalls).toBe(2);
   });
@@ -96,7 +107,7 @@ describe("IndexReadyBanner", () => {
     http.on("GET", "/api/v1/status", () => replies.shift() ?? jsonReply(makeStatus("ready")));
 
     render(<IndexReadyBanner />);
-    await screen.findByTestId("index-ready-banner");
+    await waitFor(() => expect(getBackgroundActivities()).toHaveLength(1));
     await waitFor(() => expect(sources.instances).toHaveLength(1));
     const source = sources.latest();
 
@@ -105,10 +116,10 @@ describe("IndexReadyBanner", () => {
       source.emit("", "index.changed");
     });
     await act(async () => second.resolve(makeStatus("ready")));
-    await waitFor(() => expect(screen.queryByTestId("index-ready-banner")).toBeNull());
+    await waitFor(() => expect(getBackgroundActivities()).toHaveLength(0));
 
     await act(async () => first.resolve(makeStatus("initializing")));
-    expect(screen.queryByTestId("index-ready-banner")).toBeNull();
+    expect(getBackgroundActivities()).toHaveLength(0);
     expect(sources.instances).toHaveLength(1);
   });
 
@@ -125,7 +136,7 @@ describe("IndexReadyBanner", () => {
     http.on("GET", "/api/v1/status", () => replies.shift() ?? jsonReply(makeStatus("ready")));
 
     render(<IndexReadyBanner />);
-    await screen.findByTestId("index-ready-banner");
+    await waitFor(() => expect(getBackgroundActivities()).toHaveLength(1));
     await waitFor(() => expect(sources.instances).toHaveLength(1));
     const source = sources.latest();
 
@@ -135,10 +146,10 @@ describe("IndexReadyBanner", () => {
     });
     await act(async () => second.reject(new Error("status unavailable")));
     await act(async () => first.resolve(makeStatus("ready")));
-    await waitFor(() => expect(screen.queryByTestId("index-ready-banner")).toBeNull());
+    await waitFor(() => expect(getBackgroundActivities()).toHaveLength(0));
   });
 
-  it("shows a startup index failure instead of endless preparation", async () => {
+  it("shows a startup index failure banner instead of endless preparation", async () => {
     http.on("GET", "/api/v1/status", () =>
       jsonReply({
         ...makeStatus("initializing"),
@@ -151,19 +162,20 @@ describe("IndexReadyBanner", () => {
     const banner = await screen.findByRole("alert");
     expect(banner.textContent).toContain("Index unavailable");
     expect(banner.textContent).toContain("database newer than this rhizome build");
-    expect(screen.queryByText("Preparing index…")).toBeNull();
+    expect(getBackgroundActivities()).toHaveLength(0);
   });
 
-  it("closes the EventSource when the component unmounts", async () => {
+  it("closes the EventSource and clears activity when the component unmounts", async () => {
     statusReplies("initializing");
 
     const { unmount } = render(<IndexReadyBanner />);
-    await screen.findByTestId("index-ready-banner");
+    await waitFor(() => expect(getBackgroundActivities()).toHaveLength(1));
 
     await waitFor(() => expect(sources.instances).toHaveLength(1));
     const source = sources.latest();
 
     unmount();
     expect(source.closed).toBe(true);
+    expect(getBackgroundActivities()).toHaveLength(0);
   });
 });

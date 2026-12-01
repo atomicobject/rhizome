@@ -504,3 +504,120 @@
   margin-top: var(--sp-2);
   color: var(--accent-ink);
 }
+
+/* Skill autocomplete popover (`$` and `/` triggers), scoped to the active provider. */
+.chat-skill-picker {
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-skill-picker__header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.chat-skill-picker__title {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.chat-skill-picker__provider,
+.chat-skill-picker__hint {
+  font-weight: 400;
+  color: var(--text-faint);
+}
+
+.chat-skill-picker__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 6px;
+  overflow-y: auto;
+}
+
+.chat-skill-picker__status {
+  margin: 0;
+  padding: 8px 10px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.chat-skill-picker__error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  color: var(--accent-ink);
+  font-size: var(--fs-sm);
+}
+
+.chat-skill-picker__retry {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: 500 var(--fs-xs) / 1.4 var(--font-sans);
+  cursor: pointer;
+}
+
+.chat-skill-picker__retry:hover {
+  background: var(--bg-tint);
+}
+
+.chat-skill-picker__row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+
+.chat-skill-picker__row.is-active {
+  background: var(--selection);
+}
+
+.chat-skill-picker__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chat-skill-picker__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 var(--fs-sm) / 1.3 var(--font-mono);
+  color: var(--text);
+}
+
+.chat-skill-picker__sigil {
+  color: var(--text-faint);
+}
+
+.chat-skill-picker__scope {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+}
+
+.chat-skill-picker__description {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}

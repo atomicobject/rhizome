@@ -2,6 +2,7 @@ import { interruptAgentSession } from "../../api/internalAgentClient";
 import { useLayoutEffect, type RefObject } from "react";
 import { type ChatAgent, ChatAgentControls } from "./ChatAgentControls";
 import { ChatAgentNotice } from "./ChatAgentNotice";
+import { useSkillAutocomplete } from "./SkillAutocomplete";
 
 export function AgentComposer({
   runningID,
@@ -30,6 +31,15 @@ export function AgentComposer({
   onStop?: () => void;
 }) {
   const canSend = !busy && !blocked && Boolean(draft.trim()) && !readOnly;
+
+  const skills = useSkillAutocomplete({
+    draft,
+    onChange,
+    composerRef,
+    agent,
+    disabled: busy || readOnly,
+  });
+
   // The composer grows with its message; CSS caps it, then it scrolls.
   useLayoutEffect(() => {
     const field = composerRef.current;
@@ -68,17 +78,27 @@ export function AgentComposer({
             ref={composerRef}
             value={draft}
             aria-label="Message"
-            placeholder="Ask Rhizome…"
+            placeholder="Ask Rhizome… ($ or / for skills)"
             rows={3}
             disabled={busy || readOnly}
-            onChange={(event) => onChange(event.target.value)}
+            {...skills.ariaProps}
+            onFocus={(event) => skills.onFocus(event.currentTarget)}
+            onBlur={(event) => skills.onBlur(event.relatedTarget)}
+            onSelect={(event) => skills.onSelect(event.currentTarget)}
+            onChange={(event) => {
+              onChange(event.target.value);
+              skills.onChangeSelection(event.currentTarget);
+            }}
             onKeyDown={(event) => {
+              if (skills.handleKeyDown(event)) return;
+
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
                 onSubmit(draft);
               }
             }}
           />
+          {skills.popover}
           <div className="agent-composer__bar">
             {readOnly ? (
               <p className="agent-muted">This pre-harness session is read-only.</p>

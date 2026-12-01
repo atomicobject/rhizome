@@ -36,7 +36,11 @@ desktop, not CLI dispatch.
 trust, from `Resolve` with `ActsOnPin`. When it needs none, dispatch and hooks do not resolve a
 repository build again; `DevAppHandoff` returns only a Dev app target, which
 the checkout cannot choose. `DecisionFor` applies command-specific control-plane exceptions and
-checks managed installations only after the caller has established trust.
+checks managed installations only after the caller has established trust. When a
+managed pin's repo-local binary is missing or mismatched, `DecisionFor` checks
+whether an installed Rhizome Dev app's `rzm` carries that exact pinned version
+and delegates to it (or stays on it when already running) instead of failing a
+release download for an unreleased dev build.
 `Bootstrap` calls the existing checksum-verified pinned installer.
 
 The CLI owns prompting and process handoff in `cmd/repo_delegate*.go`. Desktop

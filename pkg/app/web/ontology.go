@@ -99,8 +99,9 @@ func (s *Server) ontologyQueryDepsForExactPaths(service *ontology.Service, noteR
 	if service != nil && service.Store != nil {
 		store = service.Store
 	}
+	vaultDef := s.vaultDef()
 	deps := ontologyquery.Deps{
-		VaultDef:   s.cfg.VaultDef,
+		VaultDef:   vaultDef,
 		NoteReader: noteReader,
 		Store:      store,
 
@@ -126,7 +127,7 @@ func (s *Server) ontologyQueryDepsForExactPaths(service *ontology.Service, noteR
 	}
 	_, noteProvider := s.runtime.NoteEmbeddings()
 	_, codeProvider := s.runtime.CodeEmbeddings()
-	deps, err := queryengine.Dependencies(deps, unifiedsearch.Options{VaultPath: s.cfg.VaultPath, VaultDef: s.cfg.VaultDef, IntelStore: store, NoteProvider: noteProvider, CodeProvider: codeProvider})
+	deps, err := queryengine.Dependencies(deps, unifiedsearch.Options{VaultPath: s.cfg.VaultPath, VaultDef: vaultDef, IntelStore: store, NoteProvider: noteProvider, CodeProvider: codeProvider})
 	if err != nil {
 		return ontologyquery.Deps{}, err
 	}
@@ -275,7 +276,7 @@ func (s *Server) countOntologySummary(ctx context.Context, store *semdb.Store, d
 	if defs != nil {
 		schema = defs.schema
 	}
-	nodeScope := noderead.NewService(s.cfg.VaultDef, s.defaultOntologyNoteReader(), store, schema).NewScope(noderead.ScopeOptions{})
+	nodeScope := noderead.NewService(s.vaultDef(), s.defaultOntologyNoteReader(), store, schema).NewScope(noderead.ScopeOptions{})
 	totals, err := nodeScope.SummaryTotals(ctx)
 	if err != nil {
 		return resp, err
@@ -402,14 +403,14 @@ func (s *Server) ontologyAtlas(ctx context.Context) (OntologyAtlasResponse, erro
 	}
 	resp := OntologyAtlasResponse{}
 	if s != nil {
-		resp.VaultName = s.cfg.VaultDef.Name
+		resp.VaultName = s.vaultDef().Name
 	}
 	if defs == nil || defs.schema == nil {
 		return resp, nil
 	}
 	resp.SchemaPresent = true
 	resp.SchemaHash = defs.schema.Hash
-	nodeScope := noderead.NewService(s.cfg.VaultDef, s.defaultOntologyNoteReader(), s.runtime.Intel(), defs.schema).NewScope(noderead.ScopeOptions{})
+	nodeScope := noderead.NewService(s.vaultDef(), s.defaultOntologyNoteReader(), s.runtime.Intel(), defs.schema).NewScope(noderead.ScopeOptions{})
 
 	docs, err := schemadoc.SchemaDocs(defs.schema, "", identity.CurrentUserType)
 	if err != nil {
@@ -647,7 +648,7 @@ func (s *Server) ontologyTypeInstances(ctx context.Context, typeName string, ove
 	if defs != nil {
 		schema = defs.schema
 	}
-	nodeScope := noderead.NewService(s.cfg.VaultDef, s.defaultOntologyNoteReader(), store, schema).NewScope(noderead.ScopeOptions{ReadOverlay: overlay})
+	nodeScope := noderead.NewService(s.vaultDef(), s.defaultOntologyNoteReader(), store, schema).NewScope(noderead.ScopeOptions{ReadOverlay: overlay})
 	result, err := nodeScope.TypeInstances(ctx, noderead.TypeInstancesRequest{TypeName: typeName})
 	if err != nil {
 		return nil, nil, ontology.TypeListResult{}, err
@@ -662,7 +663,7 @@ func (s *Server) ontologyTypeInstances(ctx context.Context, typeName string, ove
 // server's vault config, mirroring the CLI authoring-guide behavior.
 func (s *Server) ontologyCompanionResolver() schemadoc.CompanionDocResolver {
 	note := &obsidian.Note{}
-	vaultDef := s.cfg.VaultDef
+	vaultDef := s.vaultDef()
 	return func(path string) (schemadoc.CompanionDocMeta, bool) {
 		content, err := note.GetContents(vaultDef, path)
 		if err != nil {
@@ -951,7 +952,7 @@ func (s *Server) exactNoteSourceMissing(notePath string) bool {
 	if reader == nil {
 		return false
 	}
-	_, err := reader.GetModTime(s.cfg.VaultDef, notePath)
+	_, err := reader.GetModTime(s.vaultDef(), notePath)
 	return err != nil && (errors.Is(err, os.ErrNotExist) || err.Error() == obsidian.NoteDoesNotExistError)
 }
 
@@ -1176,13 +1177,14 @@ func (s *Server) commitOntologyEditSessionResponse(ctx context.Context, sessionI
 }
 
 func (s *Server) recoverPendingOntologyEditRepairs(ctx context.Context) error {
+	vaultDef := s.vaultDef()
 	vaultPath := strings.TrimSpace(s.cfg.VaultPath)
 	if vaultPath == "" {
-		vaultPath = s.cfg.VaultDef.BasePath()
+		vaultPath = vaultDef.BasePath()
 	}
 	noteReader := obsidian.NoteReader(&obsidian.Note{})
 	runCtx := validate.RunContext{
-		VaultDef: s.cfg.VaultDef, VaultPath: vaultPath, NoteReader: noteReader, NoteMetadata: s.noteMetadata, MaxIssues: 20,
+		VaultDef: vaultDef, VaultPath: vaultPath, NoteReader: noteReader, NoteMetadata: s.noteMetadata, MaxIssues: 20,
 	}
 	pending, err := validate.DetectPendingRepairJournals(runCtx)
 	if err != nil {
@@ -1199,7 +1201,7 @@ func (s *Server) recoverPendingOntologyEditRepairs(ctx context.Context) error {
 	_, _, err = validate.ApplyRepairSession(ctx, planned, runCtx, validate.ApplyOptions{
 		Fix: true, NonInteractive: true,
 		PostApplyRefresher: validationproduct.ValidationProjectionPostApplyRefresher{
-			VaultPath: vaultPath, VaultDef: s.cfg.VaultDef,
+			VaultPath: vaultPath, VaultDef: vaultDef,
 			NoteMetadata: s.noteMetadata, NoteReader: noteReader,
 		},
 	})
@@ -1283,12 +1285,13 @@ func (s *Server) commitTransientOntologyEditSession(ctx context.Context, session
 	if result.Applied {
 		resp.RefLineage = refLineage
 		noteReader := obsidian.NoteReader(&obsidian.Note{})
+		vaultDef := s.vaultDef()
 		vaultPath := strings.TrimSpace(s.cfg.VaultPath)
 		if vaultPath == "" {
-			vaultPath = s.cfg.VaultDef.BasePath()
+			vaultPath = vaultDef.BasePath()
 		}
 		runCtx := validate.RunContext{
-			VaultDef: s.cfg.VaultDef, VaultPath: vaultPath, NoteReader: noteReader, NoteMetadata: s.noteMetadata, MaxIssues: 20,
+			VaultDef: vaultDef, VaultPath: vaultPath, NoteReader: noteReader, NoteMetadata: s.noteMetadata, MaxIssues: 20,
 		}
 		planned, buildErr := validate.BuildOntologyEditSessionRepairResult(ctx, runCtx, session.ID, validationPlan)
 		if buildErr != nil {
@@ -1297,7 +1300,7 @@ func (s *Server) commitTransientOntologyEditSession(ctx context.Context, session
 		applyOptions := validate.ApplyOptions{
 			Fix: true, NonInteractive: true,
 			PostApplyRefresher: validationproduct.ValidationProjectionPostApplyRefresher{
-				VaultPath: vaultPath, VaultDef: s.cfg.VaultDef,
+				VaultPath: vaultPath, VaultDef: vaultDef,
 				NoteMetadata: s.noteMetadata, NoteReader: noteReader,
 			},
 		}
@@ -1760,6 +1763,7 @@ func (s *Server) sectionRelationGroups(ctx context.Context, notePath string, ren
 	}
 
 	cache := s.notePathCache(ctx)
+	vaultDef := s.vaultDef()
 	type pendingSectionLink struct {
 		sectionID  string
 		fullTarget string
@@ -1781,7 +1785,7 @@ func (s *Server) sectionRelationGroups(ctx context.Context, notePath string, ren
 		}
 		seen := make(map[string]struct{})
 		for _, link := range links {
-			resolved, ok := resolveLinkDetail(cache, s.cfg.VaultDef, notePath, markdownsyntax.LinkDetail{
+			resolved, ok := resolveLinkDetail(cache, vaultDef, notePath, markdownsyntax.LinkDetail{
 				Target:   link.Text,
 				LinkType: link.Kind,
 			})
@@ -1974,7 +1978,7 @@ func (s *Server) workspaceCodeRelated(ctx context.Context, nodeScope *noderead.S
 	// behind noderead so workspace graph consumers use the same projected read
 	// model as the graph APIs.
 	if nodeScope == nil {
-		nodeScope = noderead.NewService(s.cfg.VaultDef, &obsidian.Note{}, store, nil).NewScope(noderead.ScopeOptions{})
+		nodeScope = noderead.NewService(s.vaultDef(), &obsidian.Note{}, store, nil).NewScope(noderead.ScopeOptions{})
 	}
 	codeLinks, err := nodeScope.CodeGraphLinks(ctx, ontology.NodeRef{NotePath: notePath, Kind: ontology.NodeKindNote}, 50)
 	if err != nil {
@@ -2025,7 +2029,7 @@ func (s *Server) noteBacklinks(notePath string) ([]obsidian.Backlink, error) {
 			}
 		}
 	}
-	backlinks, err := vaultgraph.CollectBacklinks(s.cfg.VaultDef, &obsidian.Note{}, []string{notePath}, markdownsyntax.DefaultWikilinkOptions, nil)
+	backlinks, err := vaultgraph.CollectBacklinks(s.vaultDef(), &obsidian.Note{}, []string{notePath}, markdownsyntax.DefaultWikilinkOptions, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -2080,7 +2084,7 @@ func (s *Server) noteBacklinksDetailed(notePath string) ([]obsidian.Backlink, er
 			}
 		}
 	}
-	backlinks, err := vaultgraph.CollectBacklinks(s.cfg.VaultDef, &obsidian.Note{}, []string{notePath}, markdownsyntax.DefaultWikilinkOptions, nil)
+	backlinks, err := vaultgraph.CollectBacklinks(s.vaultDef(), &obsidian.Note{}, []string{notePath}, markdownsyntax.DefaultWikilinkOptions, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -2105,14 +2109,15 @@ func (s *Server) resolvedNoteLinks(referrer string, noteReader obsidian.NoteRead
 	}
 	s.noteLinksMu.Unlock()
 
-	content, err := noteReader.GetContents(s.cfg.VaultDef, referrer)
+	vaultDef := s.vaultDef()
+	content, err := noteReader.GetContents(vaultDef, referrer)
 	if err != nil {
 		return nil, err
 	}
 	scanned := s.resolveMarkdownLinksCompat(referrer, content)
 	links := make([]resolvedNoteLink, 0, len(scanned))
 	for _, link := range scanned {
-		resolved, ok := resolveLinkDetail(cache, s.cfg.VaultDef, referrer, markdownsyntax.LinkDetail{
+		resolved, ok := resolveLinkDetail(cache, vaultDef, referrer, markdownsyntax.LinkDetail{
 			Target:   link.Text,
 			LinkType: link.Kind,
 		})
@@ -2163,6 +2168,7 @@ func (s *Server) renderedProjectedEmbeds(ctx context.Context, rel string, facts 
 
 func (s *Server) renderedEmbedTargets(ctx context.Context, rel string, links []markdownEmbedCompat) []RenderedEmbed {
 	cache := s.notePathCache(context.Background())
+	markdownLinks := s.vaultDef().SupportsMarkdownLinks()
 	out := make([]RenderedEmbed, 0)
 	seen := map[string]struct{}{}
 	targetPaths := make([]string, 0)
@@ -2179,7 +2185,7 @@ func (s *Server) renderedEmbedTargets(ctx context.Context, rel string, links []m
 				resolved = true
 			}
 		case "mdlink":
-			if s.cfg.VaultDef.SupportsMarkdownLinks() {
+			if markdownLinks {
 				if notePath, ok := cache.ResolveMdLink(link.Target, rel); ok {
 					target = string(paths.NormalizeNotePath(notePath))
 					resolved = true

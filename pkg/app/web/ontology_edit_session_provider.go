@@ -9,7 +9,7 @@ import (
 func (s *Server) newOntologyEditSession(schema *ontoschema.Schema) *ontology.EditSession {
 	formats, err := s.noteMetadata.FormatRuntime()
 	if err != nil {
-		return ontology.NewEditSession(s.cfg.VaultDef, &obsidian.Note{}, schema)
+		return ontology.NewEditSession(s.vaultDef(), &obsidian.Note{}, schema)
 	}
-	return ontology.NewProviderAwareEditSession(s.cfg.VaultDef, &obsidian.Note{}, schema, formats)
+	return ontology.NewProviderAwareEditSession(s.vaultDef(), &obsidian.Note{}, schema, formats)
 }

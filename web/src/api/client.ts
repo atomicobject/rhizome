@@ -9,6 +9,7 @@ import type {
 } from "./publicGraphQLTypes";
 import type {
   AgentApprovalDecision,
+  AgentHarnessKind,
   AgentRequestAnswer,
   AgentSendMessageResponse,
   AgentSubagentTree,
@@ -17,6 +18,7 @@ import type {
   AgentSessionsResponse,
   AgentSettings,
   AgentSettingsResponse,
+  AgentSkillsResponse,
   EditSessionReadRequest,
   FileView,
   FindItem,
@@ -1007,6 +1009,13 @@ export function getAgentSettings(options: RequestOptions & { refresh?: boolean }
     options.refresh ? "/api/agent/settings?refresh=1" : "/api/agent/settings",
     requestInit(options),
   );
+}
+
+/** Lists skills available to one harness in the vault. */
+export function getAgentSkills(harness: AgentHarnessKind, options: RequestOptions = {}) {
+  const params = new URLSearchParams({ harness });
+
+  return fetchJSON<AgentSkillsResponse>(`/api/agent/skills?${params}`, requestInit(options));
 }
 
 export function saveAgentSettings(settings: AgentSettings) {

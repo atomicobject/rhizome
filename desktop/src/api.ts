@@ -291,12 +291,15 @@ export interface PageState {
   paneCollapsed?: boolean;
   /** The repository's open task items that need the person; the app keeps the items. */
   tasks?: { needs: number };
+  /** Non-blocking background processes active in the workspace. */
+  activity?: { count: number; items: { id: string; title: string; detail?: string }[] };
 }
 export type PageCommand =
   | { command: "section"; section: PageSection }
   | { command: "search"; query: string }
   | { command: "issues" }
   | { command: "shortcuts" }
+  | { command: "activity" }
   | { command: "find" }
   | { command: "pane" }
   | { command: "chat" }

@@ -5,12 +5,15 @@
 import { useMemo, type ComponentProps } from "react";
 
 import {
+  CHAT_RESULT_MESSAGE,
   OPEN_COLLECTION_MESSAGE,
   OPEN_ISSUES_MESSAGE,
   OPEN_NODE_MESSAGE,
   OPEN_NOTE_MESSAGE,
   OPEN_SEARCH_MESSAGE,
   OPEN_VIEW_MESSAGE,
+  SEND_TO_CHAT_MESSAGE,
+  type ChatMode,
   type IssueScope,
   type ViewMessage,
 } from "../src/lib/customViewMessages";
@@ -35,6 +38,67 @@ type Page = PageBinding | null;
 const send = (page: Page, message: ViewMessage) => {
   window.parent.postMessage({ ...message, ...pageStamp(page) }, window.location.origin);
 };
+
+/** How long `sendToChat` waits for the workspace to take the text. */
+const CHAT_ANSWER_MS = 5_000;
+
+let chatRequests = 0;
+
+const chatWaiting = new Map<string, { resolve: () => void; reject: (error: Error) => void }>();
+
+let chatListening = false;
+
+function listenForChatResults() {
+  if (chatListening) return;
+  chatListening = true;
+  window.addEventListener("message", (event) => {
+    if (event.origin !== window.location.origin || event.source !== window.parent) return;
+
+    if (event.data?.type !== CHAT_RESULT_MESSAGE) return;
+    const request = chatWaiting.get(event.data.requestId);
+
+    chatWaiting.delete(event.data.requestId);
+
+    if (event.data.error) request?.reject(new Error(event.data.error));
+    else request?.resolve();
+  });
+}
+
+export type SendToChatOptions = { mode?: ChatMode };
+
+async function chatRequest(page: Page, text: string, { mode = "send" }: SendToChatOptions = {}) {
+  if (!text.trim()) throw new Error("sendToChat needs text to send");
+
+  if (mode !== "send" && mode !== "draft")
+    throw new Error('Invalid mode: expected "send" or "draft"');
+
+  if (!embedded)
+    throw new Error(
+      "Rhizome chat is not available here: this view is not open in the Rhizome workspace.",
+    );
+
+  listenForChatResults();
+  const requestId = `chat-${++chatRequests}`;
+
+  return new Promise<void>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      chatWaiting.delete(requestId);
+      reject(new Error("The Rhizome workspace framing this view did not answer the chat request."));
+    }, CHAT_ANSWER_MS);
+
+    chatWaiting.set(requestId, {
+      resolve: () => {
+        window.clearTimeout(timer);
+        resolve();
+      },
+      reject: (error) => {
+        window.clearTimeout(timer);
+        reject(error);
+      },
+    });
+    send(page, { type: SEND_TO_CHAT_MESSAGE, requestId, text, mode });
+  });
+}
 
 /** Post a message stamped with the page on screen. */
 export const postToHost = (message: ViewMessage) => send(activePageBinding(), message);
@@ -143,6 +207,9 @@ function pageNavigation(page: () => Page) {
 
     /** See `setViewParams`; checked against this page's declarations. */
     setViewParams: (patch: ViewParamsPatch) => setPageViewParams(page(), patch),
+
+    /** See the `sendToChat` export. */
+    sendToChat: (text: string, options?: SendToChatOptions) => chatRequest(page(), text, options),
   };
 }
 
@@ -183,11 +250,21 @@ export const openSearch = onScreen.openSearch;
 /** Open a note in the surrounding workspace, or navigate there when standalone. */
 export const openNote = onScreen.openNote;
 
+/**
+ * Hand text to Rhizome's chat and show the chat pane. `mode: "send"`, the
+ * default, submits it as a new message in the current chat, unless the person
+ * has an unsent draft: then the text goes after their draft in the composer,
+ * for them to send. `mode: "draft"` leaves it in the composer to edit and
+ * send. Resolves once the workspace has taken the text; rejects when there is
+ * no chat, as on a standalone page, so the view can fall back to copying.
+ */
+export const sendToChat = onScreen.sendToChat;
+
 export type PageNavigation = ReturnType<typeof pageNavigation>;
 
 /**
- * The `open*` functions and `setViewParams`, bound to the page this component
- * renders in. In an experience frame a hidden page's late call, such as a
+ * The `open*` functions, `setViewParams`, and `sendToChat`, bound to the page
+ * this component renders in. In an experience frame a hidden page's late call, such as a
  * debounced param change after a tab switch, still names its own page, so the
  * host can refuse it; the imperative exports name the page on screen.
  */

@@ -718,6 +718,18 @@ export type AgentSettingsResponse = {
   harnesses: { kind: AgentHarnessKind; status: AgentHarnessStatus }[];
 };
 
+export type AgentSkill = {
+  name: string;
+  description?: string;
+  scope?: string;
+};
+
+export type AgentSkillsResponse = {
+  harness?: AgentHarnessKind;
+  skills: AgentSkill[];
+  error?: string;
+};
+
 export type AgentSession = {
   id: string;
   title?: string;

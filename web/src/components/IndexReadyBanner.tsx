@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getPublicEventsUrl, getStatus } from "../api/client";
 import { isCallable } from "../api/parse";
 import type { StatusResponse } from "../api/types";
+import { useReportBackgroundActivity } from "./backgroundActivity";
 
 type IndexReadyBannerProps = {
   // AppShell already fetches status for the vault subtitle. Passing that
@@ -94,37 +95,32 @@ export function IndexReadyBanner({
     };
   }, [controlled, onStatusChange, status]);
 
-  if (state !== "initializing" && !rebuilding) return null;
+  const active = (state === "initializing" || rebuilding) && !failure;
 
-  if (failure) {
-    return (
-      <div
-        className="index-ready-banner index-ready-banner--failed"
-        role="alert"
-        data-testid="index-ready-banner"
-      >
-        <span className="index-ready-banner__label">Index unavailable</span>
-        <span className="index-ready-banner__hint">{failure}</span>
-      </div>
-    );
-  }
+  useReportBackgroundActivity(
+    "index",
+    active
+      ? {
+          title: "Indexing",
+          detail:
+            state === "initializing"
+              ? "Preparing index… First-launch reads will retry automatically."
+              : "Updating index…",
+          source: "index",
+        }
+      : null,
+  );
+
+  if (!failure) return null;
 
   return (
     <div
-      className="index-ready-banner"
-      role="status"
-      aria-live="polite"
+      className="index-ready-banner index-ready-banner--failed"
+      role="alert"
       data-testid="index-ready-banner"
     >
-      <span className="index-ready-banner__spinner" aria-hidden="true" />
-      <span className="index-ready-banner__label">
-        {state === "initializing" ? "Preparing index…" : "Updating index…"}
-      </span>
-      {state === "initializing" && (
-        <span className="index-ready-banner__hint">
-          First-launch reads will retry automatically.
-        </span>
-      )}
+      <span className="index-ready-banner__label">Index unavailable</span>
+      <span className="index-ready-banner__hint">{failure}</span>
     </div>
   );
 }

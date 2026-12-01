@@ -103,6 +103,24 @@ func (r *PanelResolver) Resolve(kind MountKind, name string) Panel {
 	return panel
 }
 
+// GroupTitle returns the experience title for a display group when an
+// experience presents it (preferring an experience whose `group` matches
+// explicitly, then any experience mounting a view on the group), in views-root
+// order.
+func (r *PanelResolver) GroupTitle(group string) string {
+	for _, p := range r.experiences {
+		if p.exp.Group == group && p.exp.Title != "" {
+			return p.exp.Title
+		}
+	}
+	for _, p := range r.experiences {
+		if p.groups[group] && p.exp.Title != "" {
+			return p.exp.Title
+		}
+	}
+	return ""
+}
+
 // resolve also returns every experience with a panel that qualified at the
 // deciding level, the winner first.
 func (r *PanelResolver) resolve(kind MountKind, name string) (Panel, []*Experience) {

@@ -28,21 +28,23 @@ type commandRunner interface {
 }
 
 type Driver struct {
-	binary            string
-	start             transportStarter
-	runner            commandRunner
-	cancelTimeout     time.Duration
-	shutdownTimeout   time.Duration
-	versionMu         sync.Mutex
-	versionAt         time.Time
-	versionValue      string
-	versionErr        error
-	versionProbe      *versionProbe
-	versionGeneration uint64
+	binary               string
+	start                transportStarter
+	startSkills          transportStarter
+	runner               commandRunner
+	cancelTimeout        time.Duration
+	shutdownTimeout      time.Duration
+	pluginRefreshTimeout time.Duration
+	versionMu            sync.Mutex
+	versionAt            time.Time
+	versionValue         string
+	versionErr           error
+	versionProbe         *versionProbe
+	versionGeneration    uint64
 }
 
 func New() *Driver {
-	return &Driver{binary: "codex", start: startStdio, runner: command.OSRunner{Label: "codex command"}, cancelTimeout: turnCancelTimeout, shutdownTimeout: defaultShutdownTimeout}
+	return &Driver{binary: "codex", start: startStdio, startSkills: startSkillsStdio, runner: command.OSRunner{Label: "codex command"}, cancelTimeout: turnCancelTimeout, shutdownTimeout: defaultShutdownTimeout}
 }
 
 func (d *Driver) StartSession(ctx context.Context, options harness.SessionOptions) (harness.Session, error) {

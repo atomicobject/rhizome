@@ -339,6 +339,48 @@ html[data-platform="linux"] .toolbar-start {
   transform: translateY(-50%);
   pointer-events: none;
 }
+.activity-badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  max-width: 160px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--chrome-text) 16%, transparent);
+  border-radius: 999px;
+  background: var(--chrome-raised);
+  color: var(--chrome-text);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.activity-badge:hover:enabled {
+  background: var(--chrome-active);
+}
+.activity-badge__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.activity-badge__spinner {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 1.75px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: activity-badge-spin 0.85s linear infinite;
+}
+@keyframes activity-badge-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity-badge__spinner {
+    animation: none;
+  }
+}
 .issue-badge {
   flex-shrink: 0;
   height: 26px;

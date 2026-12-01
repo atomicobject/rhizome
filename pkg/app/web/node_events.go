@@ -252,7 +252,7 @@ func (s *Server) handleWatchHubEvents(_ context.Context, events []watchhub.Watch
 		return
 	}
 	nodeScope := s.nodeReadScope(context.Background(), defs)
-	ownership := sourceownership.Load(s.cfg.VaultDef.BasePath())
+	ownership := sourceownership.Load(s.vaultDef().BasePath())
 	byPath := map[string]watchhub.WatchEvent{}
 	for _, event := range events {
 		notePath := strings.TrimSpace(event.RelPath)
@@ -383,7 +383,7 @@ func (s *Server) resolveEventRefs(ctx context.Context, query url.Values) ([]node
 	structurals := query["structural"]
 	kinds := query["kind"]
 	nodeScope := s.nodeReadScope(ctx, defs)
-	ownership := sourceownership.Load(s.cfg.VaultDef.BasePath())
+	ownership := sourceownership.Load(s.vaultDef().BasePath())
 	for idx, raw := range rawRefs {
 		raw = strings.TrimSpace(raw)
 		if raw == "" {

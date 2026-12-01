@@ -42,6 +42,7 @@ describe("OntologyAtlasWorkspace sidebar", () => {
     http
       .json("GET", "/api/v1/ontology/atlas", { schemaPresent: true, types: [], interfaces: [] })
       .json("GET", "/api/v1/ontology/summary", summary)
+      .json("GET", "/api/v1/views", { views: [], targets: [] })
       .json("GET", "/api/v2/validate", {
         status: "ok",
         generation: 1,

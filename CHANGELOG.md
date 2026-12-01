@@ -16,6 +16,13 @@
 - The toolbar names the current section with a menu to switch, in place of six section tabs. ⌥⌘1–⌥⌘6 switch sections (Ctrl+Shift+1–6 on Windows and in browsers off macOS, Ctrl+Alt+1–6 in Rhizome Desktop on Linux), and in Rhizome Desktop ⌘1–⌘8 select a note tab and ⌘9 the last one. A new Go menu lists both.
 - The window no longer rubber-bands as a whole when you scroll past its edge, in Rhizome Desktop and in browsers.
 - Rhizome Desktop automatically runs its bundled executable when a worktree pins that exact version without downloading a release, and offers "Use the app’s Rhizome" on unavailable managed pins to save the app's bundled executable for that worktree and reopen while keeping the shared pin.
+- Indexing and routine starter setup progress now show in a toolbar activity indicator instead of a banner that pushes the page down. Hover it to see what is running, or click to keep the list open. Errors and setup steps that need you still show as banners.
+- AO KB setup reuses the model export it already ran when it publishes and verifies the index, so each pass starts fewer adapter processes.
+- The Notes sidebar groups are tighter, People sits under Other, and a group backed by an experience uses the experience's title, so AO KB's group reads Knowledge Base.
+- `rzm` runs an installed Rhizome Dev app's executable when a repository pins that exact unreleased version, instead of failing to download it.
+
+- Prompts for an agent go to Rhizome chat in one click. The Delivery, Knowledge, and Compounding views and the Tasks page replace their copy buttons with **Send to Rhizome chat**, whose menu also offers **Copy request**; the one you pick last becomes the default for every such button and is remembered. A view whose prompt would discard your unsent chat draft adds it after the draft instead.
+- Custom views can hand a prompt to Rhizome chat with the kit's `sendToChat(text, { mode })` and offer one with `SendToChatButton`, which copies the prompt where there is no chat.
 
 ## [v0.54.0] - 2026-11-20
 

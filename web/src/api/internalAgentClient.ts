@@ -7,6 +7,7 @@ export {
   getAgentSession,
   getAgentSessionTree,
   getAgentSettings,
+  getAgentSkills,
   listAgentSessions,
   interruptAgentSession,
   replyToAgentPageRequest,

@@ -120,6 +120,8 @@ func (s *Service) ForgetHarnessStatus() {
 	s.mu.Lock()
 	clear(s.status)
 	s.statusGeneration++
+	clear(s.skills)
+	s.skillsGeneration++
 	s.mu.Unlock()
 	for _, driver := range s.harnesses {
 		if forgetter, ok := driver.(interface{ ForgetVersion() }); ok {

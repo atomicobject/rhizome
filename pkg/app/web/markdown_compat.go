@@ -26,7 +26,7 @@ func (s *Server) resolveMarkdownLinksCompat(rel string, content string) []Resolv
 		return nil
 	}
 
-	vaultDef := s.cfg.VaultDef
+	vaultDef := s.vaultDef()
 	cache := s.notePathCache(context.Background())
 	wikiOpts := markdownsyntax.DefaultWikilinkOptions
 	mdOpts := markdownsyntax.DefaultMdLinkOptions
@@ -91,6 +91,9 @@ func (s *Server) markdownAliasesForNotePathCompat(ctx context.Context, notePath 
 	if reader == nil {
 		reader = &obsidian.Note{}
 	}
+	// This runs under noteMu, which a config reload's stale event waits on
+	// while it holds the runtime snapshot lock, so it must not take that
+	// lock. Explicit Markdown paths resolve without the include list.
 	content, err := reader.GetContents(s.cfg.VaultDef, notePath)
 	if err != nil {
 		return nil

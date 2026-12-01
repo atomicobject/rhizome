@@ -6,14 +6,18 @@ import { queryKeys } from "../api/queryKeys";
 import { OntologyAtlasHome } from "./OntologyAtlasHome";
 import { OntologyTypeDetail } from "./OntologyTypeDetail";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
-import { buildRailGroups } from "./noteRailGroups";
+import { buildRailGroups, groupLabel } from "./noteRailGroups";
 import {
   buildOntologyPath,
   type OntologyRouteSelection,
   parseOntologyRoute,
 } from "./ontologyRoute";
 import { RailIcon, TypeTree, useRail } from "./RailTree";
-import { summaryCountsKnown, useOntologySummaryQuery } from "./useNotesQueries";
+import {
+  summaryCountsKnown,
+  useOntologySummaryQuery,
+  useViewCatalogQuery,
+} from "./useNotesQueries";
 import { WorkbenchSidebar } from "./WorkbenchSidebar";
 import { useWorkbenchSidebar } from "./sidebarState";
 
@@ -31,8 +35,31 @@ export function OntologyAtlasWorkspace({
   const selected = selection.kind === "type" ? selection.name : null;
   const sidebarShown = !useWorkbenchSidebar().collapsed;
   const summaryQuery = useOntologySummaryQuery();
+  const catalogQuery = useViewCatalogQuery();
   const summary = summaryQuery.data ?? null;
-  const groups = useMemo(() => buildRailGroups(summary, { includeEmbedded: true }), [summary]);
+
+  const groups = useMemo(() => {
+    const labels = new Map<string, string>();
+
+    for (const target of catalogQuery.data?.targets ?? []) {
+      if (target.kind === "group" && target.label) labels.set(target.name, target.label);
+    }
+
+    return buildRailGroups(summary, { includeEmbedded: true })
+      .map((group) => {
+        const display = labels.get(group.name);
+
+        return display ? { ...group, label: display } : group;
+      })
+      .sort((left, right) =>
+        left.name === "Other"
+          ? 1
+          : right.name === "Other"
+            ? -1
+            : groupLabel(left).localeCompare(groupLabel(right)),
+      );
+  }, [summary, catalogQuery.data?.targets]);
+
   const { railProps, ...expansion } = useRail(EXPANDED_KEY, groups, selected);
 
   const atlasQuery = useQuery({

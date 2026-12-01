@@ -47,13 +47,14 @@ func (s *Server) searchNotes(ctx context.Context, query, typeFilter, pathPrefix,
 	if defs != nil {
 		schema = defs.schema
 	}
-	nodeScope := noderead.NewService(s.cfg.VaultDef, s.defaultOntologyNoteReader(), s.runtime.Intel(), schema).NewScope(noderead.ScopeOptions{})
+	vaultDef := s.vaultDef()
+	nodeScope := noderead.NewService(vaultDef, s.defaultOntologyNoteReader(), s.runtime.Intel(), schema).NewScope(noderead.ScopeOptions{})
 	candidatePaths, allowedTypes, err := s.searchCandidatePaths(ctx, nodeScope, schema, typeFilter, pathPrefix, tag)
 	if err != nil {
 		return NoteSearchResponse{}, err
 	}
 
-	vault := staticVaultManager{def: s.cfg.VaultDef}
+	vault := staticVaultManager{def: vaultDef}
 	matches, err := actions.ListFiles(vault, s.defaultOntologyNoteReader(), actions.ListParams{
 		Expression:     expr,
 		SessionStore:   s.runtime.Intel(),

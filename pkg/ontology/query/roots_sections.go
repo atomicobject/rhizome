@@ -94,7 +94,10 @@ func (e *executor) matchRootSection(ref ontology.NodeRef, sections []*sectionRec
 		if noteType := e.schema.Types[section.TypeName]; noteType != nil && noteType.Role == ontoschema.TypeRoleEmbeddedNode {
 			kind = ontology.NodeKindEmbedded
 		}
-		if ref.Kind != "" && ref.Kind != kind {
+		// Typed roots serialize an embedded heading by its plain heading
+		// fragment, which parses as a SECTION request, so that request also
+		// accepts the embedded node the schema made of the heading.
+		if ref.Kind != "" && ref.Kind != kind && (ref.Kind != ontology.NodeKindSection || kind != ontology.NodeKindEmbedded) {
 			continue
 		}
 		return section

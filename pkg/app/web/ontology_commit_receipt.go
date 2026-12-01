@@ -52,7 +52,7 @@ func (s *Server) writeOntologyCommitReceipt(ctx context.Context, sessionID, requ
 		return err
 	}
 	return validate.PublishRepairCompletionArtifact(ctx, validate.RunContext{
-		VaultDef: s.cfg.VaultDef, VaultPath: s.cfg.VaultPath,
+		VaultDef: s.vaultDef(), VaultPath: s.cfg.VaultPath,
 	}, &validate.RepairCompletionArtifact{Path: artifact.Path, Content: artifact.Content})
 }
 
@@ -125,7 +125,7 @@ func (s *Server) ontologyCommitReceiptPath(sessionID, requestID string) (string,
 	}
 	root := strings.TrimSpace(s.cfg.VaultPath)
 	if root == "" {
-		root = s.cfg.VaultDef.BasePath()
+		root = s.vaultDef().BasePath()
 	}
 	if root == "" {
 		return "", fmt.Errorf("vault root is unavailable")

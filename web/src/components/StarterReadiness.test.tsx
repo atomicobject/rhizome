@@ -8,6 +8,7 @@ import { readyStatus, settingsWith } from "./AgentWorkspace.test-support";
 import { ChatDrawer } from "./ChatDrawer";
 import { setChatDraft } from "./chat/chatSession";
 import { StarterReadiness, type StarterState } from "./StarterReadiness";
+import { clearAllBackgroundActivities, getBackgroundActivities } from "./backgroundActivity";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -306,5 +307,31 @@ describe("help with a setup blocker", () => {
       await screen.findByText("This starter does not support the recorded pin."),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Prepare pinned engine" })).toBeNull();
+  });
+
+  it("routes routine working states to the background activity store instead of a banner", async () => {
+    clearAllBackgroundActivities();
+    http.json("GET", "/api/v1/starter-readiness", [
+      {
+        module: "ao-kb",
+        title: "AO Knowledge Base",
+        state: "working",
+        reason: "Publishing the Knowledge Base index",
+      },
+    ] satisfies StarterState[]);
+
+    const { unmount } = renderWithQueryClient(<StarterReadiness />);
+
+    await waitFor(() => expect(getBackgroundActivities()).toHaveLength(1));
+    expect(getBackgroundActivities()[0]).toEqual({
+      id: "starter:ao-kb",
+      title: "AO Knowledge Base",
+      detail: "Publishing the Knowledge Base index",
+      source: "starter",
+    });
+    expect(screen.queryByLabelText("Starter setup")).toBeNull();
+
+    unmount();
+    expect(getBackgroundActivities()).toHaveLength(0);
   });
 });

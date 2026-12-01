@@ -12,10 +12,12 @@ import {
 } from "../api/internalAgentClient";
 import { ApiError } from "../api/client";
 import type { AgentSubagentNode, AgentViewContext } from "../api/types";
+import type { ChatMode } from "../lib/customViewMessages";
 import { useAttention } from "./agent/attentionStore";
 import { AttentionDock } from "./agent/AttentionDock";
 import { ChatAgentControls, useChatAgent } from "./agent/ChatAgentControls";
 import { ChatAgentNotice } from "./agent/ChatAgentNotice";
+import { useSkillAutocomplete } from "./agent/SkillAutocomplete";
 import { SubagentStrip } from "./agent/SubagentPanel";
 import { nodesByTurn, openRequests, ownFlow } from "./agent/subagentTree";
 import { SubagentView } from "./agent/SubagentView";
@@ -24,15 +26,19 @@ import { useSubagentTree } from "./agent/useSubagentTree";
 import {
   beginChatSend,
   cancelChatSend,
+  chatAvailable,
   chatSendLive,
   clearChatDraftIf,
   endChatSend,
+  offerChatDraft,
   openChatSubagent,
   postChatSend,
+  requestChatSend,
   setChatChildDraft,
   setChatDraft,
   setChatSession,
   startNewChat,
+  takeChatSubmit,
   useChatPane,
 } from "./chat/chatSession";
 import { ChatTimeline, ContextChip, Icon } from "./chat/ChatTimeline";
@@ -81,6 +87,27 @@ const chatShowing = () => Boolean(document.querySelector("[data-right-pane] .cha
 export function showChatPane() {
   if (!chatShowing()) keepingFocus(() => toggleChat(false));
   requestAnimationFrame(() => document.querySelector<HTMLElement>(COMPOSER)?.focus());
+}
+
+/**
+ * Hands a view's text to chat and shows it (`@rhizome/kit`'s `sendToChat`):
+ * `draft` leaves it in the composer, `send` submits it unless the person has
+ * an unsent draft (see `requestChatSend`). The error to give the view when
+ * this page has no chat.
+ */
+export function chatFromView(text: string, mode: ChatMode): string | undefined {
+  if (!chatAvailable()) return "Rhizome chat is not available on this page.";
+
+  if (mode === "draft") offerChatDraft(text);
+  else requestChatSend(text);
+  showChatPane();
+}
+
+/** `chatFromView` for the workspace's own request buttons: rejects where there is no chat. */
+export async function sendToChatPane(text: string, mode: ChatMode) {
+  const error = chatFromView(text, mode);
+
+  if (error) throw new Error(error);
 }
 
 /** Shows the pane on Chat and focuses the composer, or hides Chat when it shows. */
@@ -207,9 +234,10 @@ export function ChatHeaderActions() {
 /** The chat tab's contents: the conversation and the composer. */
 export function ChatPanel() {
   const log = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const { pathname, search } = useLocationSnapshot();
   const context = useViewContext();
-  const { sessionID, draft, sending, subagentID, childDrafts } = useChatPane();
+  const { sessionID, draft, sending, submit, subagentID, childDrafts } = useChatPane();
   const [error, setError] = useState("");
   // The page whose context the user detached; moving on re-attaches.
   const [detachedFrom, setDetachedFrom] = useState<string | null>(null);
@@ -235,6 +263,15 @@ export function ChatPanel() {
 
   const session = thread.sessionQuery.data?.session;
   const agent = useChatAgent(session);
+
+  const skills = useSkillAutocomplete({
+    draft,
+    onChange: setChatDraft,
+    composerRef,
+    agent,
+    disabled: false,
+  });
+
   const queryClient = useQueryClient();
   const blocked = Boolean(agent.blocker);
 
@@ -244,14 +281,20 @@ export function ChatPanel() {
   const running = sending || thread.isSending || thread.turnRunning;
   const empty = thread.messages.length === 0 && events.length === 0;
 
-  // A session deleted on the Agent page, which archives it, starts over.
-  useEffect(() => {
-    // A failed read for any other reason keeps the conversation and draft.
-    const missing =
-      thread.sessionQuery.error instanceof ApiError && thread.sessionQuery.error.status === 404;
+  // A session deleted on the Agent page, which archives it, starts over,
+  // keeping what the composer holds, a view's waiting request included. A
+  // failed read for any other reason keeps the conversation and draft.
+  const sessionGone =
+    sessionID !== "" &&
+    ((thread.sessionQuery.error instanceof ApiError && thread.sessionQuery.error.status === 404) ||
+      session?.archived === true);
 
-    if (sessionID && (missing || session?.archived)) startNewChat();
-  }, [thread.sessionQuery.error, session?.archived, sessionID]);
+  useEffect(() => {
+    if (!sessionGone) return;
+    // A send still waiting would otherwise post to the deleted chat.
+    cancelChatSend();
+    setChatSession("");
+  }, [sessionGone]);
 
   // The log stays on the newest message, also when the pane resizes or the
   // page settles around it, unless the user scrolled up to read.
@@ -334,6 +377,19 @@ export function ChatPanel() {
       endChatSend(id);
     }
   };
+
+  // A view's text sends once the pane can take it: once settings and the open
+  // chat load, after a running turn, and never while the agent is unavailable,
+  // when it stays in the composer.
+  useEffect(() => {
+    const loading =
+      !agent.loaded || sessionGone || (sessionID !== "" && thread.sessionQuery.isPending);
+
+    if (submit === null || running || loading) return;
+    const text = takeChatSubmit();
+
+    if (text && !blocked) void send(text);
+  });
 
   const stop = async () => {
     // A message still waiting for its choice to save or its chat to open
@@ -462,18 +518,29 @@ export function ChatPanel() {
             )}
           </div>
           <textarea
+            ref={composerRef}
             value={draft}
             aria-label="Message"
             placeholder={`Ask about ${context.title}…`}
             rows={2}
-            onChange={(event) => setChatDraft(event.target.value)}
+            {...skills.ariaProps}
+            onFocus={(event) => skills.onFocus(event.currentTarget)}
+            onBlur={(event) => skills.onBlur(event.relatedTarget)}
+            onSelect={(event) => skills.onSelect(event.currentTarget)}
+            onChange={(event) => {
+              setChatDraft(event.target.value);
+              skills.onChangeSelection(event.currentTarget);
+            }}
             onKeyDown={(event) => {
+              if (skills.handleKeyDown(event)) return;
+
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 void send(draft);
               }
             }}
           />
+          {skills.popover}
           <div className="agent-composer__bar">
             <ChatAgentControls agent={agent} />
             {running ? (

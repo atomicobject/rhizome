@@ -192,6 +192,15 @@
 .ak-gap-sub {
   padding-left: 24px;
 }
+/* A narrow frame, as beside the chat pane, puts the hand-off under the rule. */
+@media (max-width: 760px) {
+  .ak-gap {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+  .ak-gap > :last-child {
+    grid-column: 2;
+  }
+}
 .ak-gap-count {
   font-size: 16px;
   font-weight: 600;

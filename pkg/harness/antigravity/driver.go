@@ -171,6 +171,7 @@ type session struct {
 	tools       map[string]toolCall
 	pending     map[string]pendingPermission
 	responses   map[string]chan rpcMessage
+	commandsCh  chan []harness.Skill
 }
 
 func newSession(connection transport, options harness.SessionOptions, cancelTimeout, shutdownTimeout time.Duration) *session {

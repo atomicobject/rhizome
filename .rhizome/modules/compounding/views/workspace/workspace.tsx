@@ -10,6 +10,7 @@ import {
   MoreToggle,
   NoteLink,
   Section,
+  SendToChatButton,
   openView,
   sectionStatus,
   setViewParams,
@@ -25,7 +26,6 @@ import {
   RESPONSES,
   RESPONSE_LABEL,
   RemoveControl,
-  errorText,
   type Recommendation,
 } from "./parts.tsx";
 import { MiningStatus, type MiningData } from "./mining.tsx";
@@ -65,11 +65,6 @@ export default function Workspace() {
   );
 }
 
-type Copy =
-  | { status: "copied" }
-  | { status: "manual"; prompt: string }
-  | { status: "error"; message: string };
-
 function Recommendations({
   initial,
   unchecked: [unchecked, setUnchecked],
@@ -83,7 +78,6 @@ function Recommendations({
   const promptCommand = useActionCommand("compounding/prompt");
   const items = ((query.data as { items?: Recommendation[] })?.items ?? []) as Recommendation[];
   const [open, setOpen] = useState<Set<string>>(new Set(initial ? [initial] : []));
-  const [copy, setCopy] = useState<Copy>();
   useEffect(() => {
     const unseen = items.filter((x) => x.revision && !(x.ref in reviewed));
     if (unseen.length)
@@ -110,22 +104,11 @@ function Recommendations({
     .map((r) => ({ response: r, items: items.filter((x) => (x.response ?? "none") === r) }))
     .filter((g) => g.items.length);
 
-  const copyPrompt = async () => {
-    setCopy(undefined);
-    let prompt: string;
-    try {
-      ({ prompt } = (await promptCommand.mutateAsync({ items: selected })) as { prompt: string });
-    } catch (err) {
-      setCopy({ status: "error", message: errorText(err) });
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(prompt);
-      setCopy({ status: "copied" });
-    } catch {
-      // No clipboard access, as in an insecure context: copy by hand.
-      setCopy({ status: "manual", prompt });
-    }
+  const buildPrompt = async () => {
+    const { prompt } = (await promptCommand.mutateAsync({ items: selected })) as {
+      prompt: string;
+    };
+    return prompt;
   };
 
   return (
@@ -141,43 +124,17 @@ function Recommendations({
           : "No recommendations to review. Health shows what mining examined and what still awaits verification."
       }
       controls={
-        <Button
+        <SendToChatButton
           variant="primary"
           size="sm"
-          disabled={!selected.length || promptCommand.isPending}
-          onClick={() => void copyPrompt()}
-        >
-          Copy prompt ({selected.length})
-        </Button>
+          disabled={!selected.length}
+          count={selected.length}
+          text={buildPrompt}
+        />
       }
     >
       {() => (
         <>
-          {copy?.status === "copied" ? (
-            <p className="py-1 text-sm text-muted-foreground" role="status">
-              Copied the prompt. Paste it into your agent.
-            </p>
-          ) : null}
-          {copy?.status === "error" ? (
-            <p className="py-1 text-sm text-risk" role="alert">
-              Could not build the prompt: {copy.message}
-            </p>
-          ) : null}
-          {copy?.status === "manual" ? (
-            <div className="py-1">
-              <p className="text-sm text-muted-foreground">
-                The clipboard is unavailable; copy the prompt from here.
-              </p>
-              <textarea
-                className="mt-1 w-full rounded border bg-sunk p-2 font-mono text-xs"
-                aria-label="Agent prompt"
-                readOnly
-                rows={8}
-                value={copy.prompt}
-                onFocus={(e) => e.currentTarget.select()}
-              />
-            </div>
-          ) : null}
           {groups.map((g) => (
             <div key={g.response} className="pt-2">
               <h3 className="flex items-baseline gap-2 text-sm font-semibold">

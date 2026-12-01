@@ -7,12 +7,14 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  CHAT_RESULT_MESSAGE,
   EDIT_SESSION_MESSAGE,
   OPEN_NODE_MESSAGE,
   OPEN_NOTE_MESSAGE,
   PANEL_TAB_ID,
   PARAMS_CHANGED_MESSAGE,
   PHASE_MESSAGE,
+  SEND_TO_CHAT_MESSAGE,
   STAGE_OPS_MESSAGE,
   type HostMessage,
   type ViewMessage,
@@ -81,7 +83,7 @@ const ref = { notePath: "a.md", kind: "NOTE" } as const;
 
 describe("a hidden page's navigation", () => {
   it("carries its own stamp and checks params against its own declarations", async () => {
-    const { kit, pages, posted, inPage } = await framedKit();
+    const { kit, pages, answer, posted, inPage } = await framedKit();
     const a = page("tab-a", "n-a", { declarations: [{ name: "tab", kind: "string" }] });
     let navigation: ReturnType<typeof kit.usePageNavigation> | undefined;
 
@@ -96,7 +98,20 @@ describe("a hidden page's navigation", () => {
     pages.setActivePageBinding(page("tab-b", "n-b"));
     navigation!.setViewParams({ tab: "history" });
     navigation!.openNode(ref);
+    const chat = navigation!.sendToChat("Summarize this");
 
+    expect(posted(SEND_TO_CHAT_MESSAGE)).toEqual([
+      {
+        type: SEND_TO_CHAT_MESSAGE,
+        requestId: "chat-1",
+        text: "Summarize this",
+        mode: "send",
+        tabId: "tab-a",
+        navigationId: "n-a",
+      },
+    ]);
+    answer({ type: CHAT_RESULT_MESSAGE, requestId: "chat-1" });
+    await expect(chat).resolves.toBeUndefined();
     expect(posted(PARAMS_CHANGED_MESSAGE)).toEqual([
       {
         type: PARAMS_CHANGED_MESSAGE,

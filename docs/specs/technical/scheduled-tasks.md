@@ -6,7 +6,7 @@ aliases:
   - Scheduled tasks
 summary: "Repositories declare periodic agent tasks: an optional free pre-flight check that decides whether work is needed, then a prompt run by each person's own agent harness. A repository sets whether tasks run automatically or only notify, and each person can override that per task. Background runs land in the checkout Rhizome has open or in their own worktree, push only when the repository and person allow it, and report back with a message and the changed files. Git history is the team's shared clock, and run records stay in each person's ignored local state, so teammates using different harnesses need no coordination."
 spec-status: active
-last-updated: 2026-11-22
+last-updated: 2026-12-01
 ---
 
 # Scheduled tasks
@@ -178,7 +178,7 @@ Task authors can see and test a local version before it reaches the primary bran
 - An item becomes done when a commit carrying its task tag reaches the primary ref after the item was created, whoever made it, or when the person marks it done with `rzm tasks done <item>`.
 - `rzm tasks inbox` lists items. `run`, `start`, `snooze`, `skip`, `discard`, and `done` act on one.
 - A due item stays current: when its task is due again, the check runs again. `needed: false` closes the item as done; `needed: true` refreshes its summary and context in place and keeps any snooze. Items that are running, ready, or started still keep their task from checking, and a re-check never creates a second item or starts work.
-- Any open item's prompt can be copied, for agents started some other way (`GET /api/tasks/items/{id}/prompt` and the Tasks page's Copy prompt). The copied prompt carries the task prompt, the check's context, and the locations, without Start's `git switch` step, so pasting it into a session in the main checkout never moves its branch.
+- Any open item's prompt can be copied, for agents started some other way (`GET /api/tasks/items/{id}/prompt` and the Tasks page's request button, which sends it to Rhizome chat or copies it). The copied prompt carries the task prompt, the check's context, and the locations, without Start's `git switch` step, so pasting it into a session in the main checkout never moves its branch.
 - Rhizome Desktop lists items for the open repository, shows a badge with the number that need the person, sends one system notification per new due, ready, or needs-attention item, and switches to a ready item's worktree with Open worktree. It reads and changes items through the runtime.
 
 ### US7 - Keep each task's clock

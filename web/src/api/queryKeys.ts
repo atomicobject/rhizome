@@ -1,5 +1,10 @@
 import { isString } from "./parse";
-import type { NodeRef, ValidationDiagnosticFilter, ValidationScope } from "./types";
+import type {
+  AgentHarnessKind,
+  NodeRef,
+  ValidationDiagnosticFilter,
+  ValidationScope,
+} from "./types";
 
 function refIdentity(ref: string | NodeRef) {
   if (isString(ref)) return ref;
@@ -90,6 +95,7 @@ export const queryKeys = {
     session: (sessionID: string) => [...queryKeys.agent.all(), "session", sessionID] as const,
     tree: (rootID: string) => [...queryKeys.agent.all(), "tree", rootID] as const,
     settings: () => [...queryKeys.agent.all(), "settings"] as const,
+    skills: (harness: AgentHarnessKind) => [...queryKeys.agent.all(), "skills", harness] as const,
     models: () => [...queryKeys.agent.all(), "models"] as const,
   },
   tasks: {

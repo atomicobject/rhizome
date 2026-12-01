@@ -8,18 +8,34 @@ import (
 )
 
 type Harness struct {
-	StatusResult   harness.Status
-	StatusError    error
-	Session        *Session
-	StartError     error
-	GenerateResult harness.GenerateResult
-	GenerateError  error
-	StartedWith    []harness.SessionOptions
-	GeneratedWith  []harness.GenerateRequest
+	mu               sync.Mutex
+	StatusResult     harness.Status
+	StatusError      error
+	Session          *Session
+	StartError       error
+	GenerateResult   harness.GenerateResult
+	GenerateError    error
+	Skills           []harness.Skill
+	SkillsError      error
+	ListedSkillsDirs []string
+	StartedWith      []harness.SessionOptions
+	GeneratedWith    []harness.GenerateRequest
 }
 
 func (h *Harness) Status(context.Context) (harness.Status, error) {
 	return h.StatusResult, h.StatusError
+}
+
+func (h *Harness) ListSkills(_ context.Context, dir string) ([]harness.Skill, error) {
+	h.mu.Lock()
+	h.ListedSkillsDirs = append(h.ListedSkillsDirs, dir)
+	skills := append([]harness.Skill(nil), h.Skills...)
+	err := h.SkillsError
+	h.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return skills, nil
 }
 
 func (h *Harness) StartSession(_ context.Context, options harness.SessionOptions) (harness.Session, error) {

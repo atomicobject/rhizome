@@ -79,6 +79,12 @@ type initializeResponse struct {
 	Subtype   string `json:"subtype"`
 	RequestID string `json:"request_id"`
 	Response  struct {
+		Commands []struct {
+			Name         string `json:"name"`
+			Description  string `json:"description"`
+			ArgumentHint string `json:"argumentHint"`
+			Builtin      bool   `json:"builtin"`
+		} `json:"commands"`
 		Models []struct {
 			Value                 string   `json:"value"`
 			ResolvedModel         string   `json:"resolvedModel"`

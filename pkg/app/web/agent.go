@@ -10,7 +10,26 @@ import (
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/app/agentchat"
+	"github.com/atomicobject/rhizome/pkg/harness"
 )
+
+func (s *Server) handleAgentSkills(w http.ResponseWriter, r *http.Request) {
+	if s.agentService == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("agent service unavailable"))
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
+		return
+	}
+	kind := harness.Kind(strings.TrimSpace(r.URL.Query().Get("harness")))
+	response, err := s.agentService.Skills(r.Context(), kind)
+	if err != nil {
+		writeAgentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, response)
+}
 
 func (s *Server) handleAgentSettings(w http.ResponseWriter, r *http.Request) {
 	if s.agentService == nil {

@@ -304,6 +304,18 @@ func (s *Server) Close() error {
 	return nil
 }
 
+// vaultDef returns the vault definition in effect now. A live runtime
+// republishes it when .rhizome/config.yml changes, so reads admit the note
+// includes added after startup instead of treating those files as missing.
+func (s *Server) vaultDef() obsidian.VaultDefinition {
+	if s.runtime != nil && s.runtime.Live != nil {
+		if def := s.runtime.Live.Snapshot().VaultDefinition; def.BasePath() != "" {
+			return def
+		}
+	}
+	return s.cfg.VaultDef
+}
+
 func (s *Server) codeAnchorService() *codeanchor.Service {
 	intelStore := s.runtime.Intel()
 	if intelStore == nil {
