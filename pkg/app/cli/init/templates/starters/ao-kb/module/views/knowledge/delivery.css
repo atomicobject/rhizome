@@ -1,0 +1,55 @@
+/* Definition & delivery: the capability by horizon grid, confidence bars, and two-column blocks.
+   Tables, rows and buttons come from decisions.css. Flat: hairlines and space, no cards. */
+.ak-dl-hgrid { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: left; font-size: 13px; }
+.ak-dl-hgrid :is(th, td) { padding: 8px 10px; border-bottom: 1px solid var(--border-faint); vertical-align: top; }
+.ak-dl-hgrid thead th { border-bottom: 1px solid var(--border); font-weight: 500; color: var(--text-muted); }
+.ak-dl-hgrid :is(th, td) + :is(th, td) { border-left: 1px solid var(--border-faint); }
+.ak-dl-hgrid :is(th, td):first-child { padding-left: 0; }
+.ak-dl-hgrid :is(th, td):last-child { padding-right: 0; }
+.ak-dl-hgrid tbody tr:last-child td { border-bottom: 0; }
+.ak-dl-hgrid td { overflow-wrap: anywhere; line-height: 1.4; }
+.ak-dl-cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 14px; }
+.ak-dl-cap a { font-weight: 600; }
+.ak-dl-feat { display: block; padding: 3px 0; }
+.ak-dl-feat + .ak-dl-feat { border-top: 1px dotted var(--border-faint); }
+.ak-dl-own { color: var(--text-faint); font-size: 12px; white-space: nowrap; }
+.ak-dl-wait { display: grid; gap: 4px; }
+.ak-dl-wait > span { display: block; }
+/* "Waits on" beneath a capability, shown instead of its column on a narrow page. */
+.ak-dl-waitunder { display: none; margin-top: 6px; padding-top: 6px; border-top: 1px dotted var(--border-faint); font-size: 12px; }
+.ak-dl-waitunder > .ak-d-muted { display: block; margin-bottom: 2px; }
+
+.ak-dl-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 0 32px;
+  align-items: start;
+}
+.ak-dl-cols > * { margin: 0; }
+.ak-dl-plain { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.ak-dl-plain > li { padding: 6px 0; border-bottom: 1px solid var(--border-faint); line-height: 1.45; }
+.ak-dl-plain > li:last-child { border-bottom: 0; }
+.ak-dl-id { font: 12px var(--font-mono); color: var(--text-faint); white-space: nowrap; }
+
+/* Claims by confidence: one bar per phase, its length the phase's share of the largest. */
+.ak-dl-bar { display: flex; gap: 2px; height: 8px; min-width: 2px; }
+.ak-dl-bar > span { min-width: 2px; border-radius: 1px; }
+.ak-dl-c-validated { background: var(--series-1); }
+.ak-dl-c-hypothesis { background: var(--series-2); }
+.ak-dl-c-guess { background: var(--series-3); }
+.ak-dl-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0; font-size: 13px; color: var(--text-muted); }
+.ak-dl-legend i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 2px; vertical-align: -1px; }
+.ak-dl-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ak-dl-standing { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.ak-dl-standing dd { text-transform: none; }
+.ak-dl-standing dd.ak-risk { color: var(--accent-ink); }
+.ak-dl-standing small { font-size: 13px; font-weight: 400; color: var(--text-muted); }
+
+@container knowledge (max-width: 860px) {
+  .ak-dl-cols { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+}
+@container knowledge (max-width: 800px) {
+  .ak-dl-hgrid .ak-dl-waitcol { display: none; }
+  .ak-dl-waitunder { display: block; }
+  .ak-dl-hgrid th:first-child { width: 34% !important; }
+}

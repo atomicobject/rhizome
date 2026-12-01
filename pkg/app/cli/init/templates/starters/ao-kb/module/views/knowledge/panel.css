@@ -152,6 +152,13 @@ body:has(.akp-panel) {
 .akp-group > .akp-list .akp-row {
   padding-left: 28px;
 }
+/* Browse holds the counted lists, one level in. */
+.akp-group .akp-group > summary {
+  padding-left: 20px;
+}
+.akp-group .akp-group > .akp-list .akp-row {
+  padding-left: 48px;
+}
 .akp-map {
   display: block;
   width: calc(100% - 16px);

@@ -1,0 +1,11 @@
+apiVersion: rhizome.view.v1
+id: ao-kb.home
+name: Home
+source:
+  kind: custom
+  entry: home.tsx
+mount:
+  kind: group
+  group: Knowledge Base
+  order: 1
+  default: true

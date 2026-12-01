@@ -61,8 +61,8 @@ func TestEjectedAOKBExperienceKeepsLocalPagesAndPanel(t *testing.T) {
 	require.Contains(t, strings.ReplaceAll(experience, "\r\n", "\n"), "tailwind: false\n")
 	writeTestFile(t, root, site+"experience.yml", strings.Replace(experience, "tailwind: false", "tailwind: true", 1))
 	panel := readTestFile(t, root, site+"panel.yaml")
-	require.Contains(t, strings.ReplaceAll(panel, "\r\n", "\n"), "name: Knowledge\n")
-	writeTestFile(t, root, site+"panel.yaml", strings.Replace(panel, "name: Knowledge", "name: Team knowledge", 1))
+	require.Contains(t, strings.ReplaceAll(panel, "\r\n", "\n"), "name: Knowledge Base\n")
+	writeTestFile(t, root, site+"panel.yaml", strings.Replace(panel, "name: Knowledge Base", "name: Team knowledge", 1))
 	writeTestFile(t, root, site+"glossary.yaml", "apiVersion: rhizome.view.v1\nid: team.glossary\nname: Glossary\nsource:\n  kind: custom\n  entry: glossary.tsx\nmount:\n  kind: group\n  group: Knowledge Base\n  order: 90\n")
 	writeTestFile(t, root, site+"glossary.tsx", "export default function Glossary() {\n  return <div className=\""+ejectedUtility+"\">Glossary</div>;\n}\n")
 

@@ -1,0 +1,49 @@
+/* Home: standing strip, next moves, tables and area lines. */
+.ak-standing-strip { padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.ak-standing-strip dd { text-transform: none; }
+.ak-standing-sub { font-weight: 400; color: var(--text-muted); font-size: 13px; }
+.ak-moves { list-style: none; margin: 0; padding: 0; }
+.ak-moves > li { display: grid; grid-template-columns: 20px 1fr; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border-faint); }
+.ak-moves > li:last-child { border-bottom: 0; }
+.ak-move-n { font: 13px var(--font-mono); color: var(--text-faint); padding-top: 1px; }
+.ak-move-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); }
+.ak-move-why { margin: 3px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-muted); }
+.ak-move-actions { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 13px; }
+.ak-htable { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ak-htable th { text-align: left; font-weight: 500; font-size: 12px; color: var(--text-muted); padding: 6px 12px 6px 0; border-bottom: 1px solid var(--border); }
+.ak-htable td { vertical-align: top; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--border-faint); line-height: 1.45; color: var(--text); }
+.ak-htable tr:last-child td { border-bottom: 0; }
+.ak-htable .ak-num { text-align: right; font-variant-numeric: tabular-nums; }
+.ak-nowrap { white-space: nowrap; }
+.ak-tension-name { font-weight: 600; min-width: 140px; }
+.ak-stack { display: inline-flex; width: 120px; height: 8px; border-radius: 2px; overflow: hidden; vertical-align: middle; background: var(--surface-sunk); }
+.ak-stack > span { display: block; min-width: 0; }
+.ak-pulse { margin: 0; display: grid; gap: 6px; }
+.ak-pulse > div { display: grid; grid-template-columns: 140px 1fr; gap: 12px; font-size: 13px; line-height: 1.45; }
+.ak-pulse dt { font-weight: 500; }
+.ak-pulse dd { margin: 0; color: var(--text-muted); }
+.ak-recent { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.ak-htable-fixed { table-layout: fixed; }
+.ak-htable td { overflow-wrap: anywhere; }
+.ak-htable .ak-prose-link { white-space: normal; }
+.ak-htable td { white-space: normal; }
+.ak-htable td.ak-nowrap { white-space: nowrap; }
+/* Standing: six equal columns, three by two on a narrow page, two by three on a phone. */
+.ak-standing-strip { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@container knowledge (max-width: 900px) {
+  .ak-standing-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container knowledge (max-width: 440px) {
+  .ak-standing-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Open tensions: the name links to its brief; the sides end in the claims they cite. */
+.ak-tensions-table .ak-col-tension { width: 21%; }
+.ak-tensions-table .ak-col-decides { width: 17%; }
+.ak-tensions-table .ak-col-conflicts { width: 168px; }
+.ak-tension-name .ak-prose-link { font-weight: 600; }
+.ak-tension-claims { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 3px; }
+.ak-tension-cf { white-space: nowrap; }
+@container knowledge (max-width: 760px) {
+  .ak-tensions-table .ak-col-conflicts { width: 132px; }
+  .ak-tension-cf { white-space: normal; }
+}

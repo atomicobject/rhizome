@@ -145,8 +145,8 @@ export function useBindingFreshness() {
 export const REF =
   "ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }";
 export const ENDPOINT = "notePath kind fragment nodeId typeName structural";
-/** At most this many model records are read for one Attention pass. */
-export const MODEL_CEILING = 500;
+/** At most this many model records are read for one drift pass. */
+export const MODEL_CEILING = 2000;
 type RawModel = {
   __typename: string;
   title: string;
@@ -158,13 +158,20 @@ type RawModel = {
   } | null;
   evidence?: { truncated: boolean; edges: { target: Endpoint }[] };
 };
-/** Model records read per request: a full Attention pass reads four pages at once. */
-const MODEL_PAGE = MODEL_CEILING / 4;
+/** Model records read per request, and requests in flight at once (the browser runs six per
+ * server and the live event stream holds one). */
+const MODEL_PAGE = 150;
+const MODEL_PARALLEL = 4;
 /** Model records by key (`notePath#fragment`), each with its native evidence edges. */
 export async function readModelRecords(keys: string[]): Promise<ModelRecord[]> {
   const pages: string[][] = [];
   for (let at = 0; at < keys.length; at += MODEL_PAGE) pages.push(keys.slice(at, at + MODEL_PAGE));
-  return (await Promise.all(pages.map(readModelPage))).flat();
+  const records: ModelRecord[] = [];
+  for (let at = 0; at < pages.length; at += MODEL_PARALLEL)
+    records.push(
+      ...(await Promise.all(pages.slice(at, at + MODEL_PARALLEL).map(readModelPage))).flat(),
+    );
+  return records;
 }
 async function readModelPage(keys: string[]): Promise<ModelRecord[]> {
   const data = await graphql<Record<string, RawModel | null>>(`{ ${keys
@@ -198,9 +205,7 @@ async function readModelPage(keys: string[]): Promise<ModelRecord[]> {
 export async function readModelFiles(records = true) {
   const data = await graphql<{
     files: (ModelFile & { ref: Ref; workspace?: { structure: { ref: Ref }[] } | null })[];
-  }>(
-    `{ files: aOKBModelFile(first: 201) { ${REF} synced ${records ? `workspace { structure { ${REF} } }` : ""} } }`,
-  );
+  }>(`{ files: aOKBModelFile(first: 201) { ${REF} synced ${records ? `workspace { structure { ${REF} } }` : ""} } }`);
   return data.files.map((f) => ({
     notePath: f.ref.notePath,
     synced: f.synced,

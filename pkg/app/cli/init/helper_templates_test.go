@@ -266,7 +266,7 @@ func TestCoreSkillCreatorStaysTokenDense(t *testing.T) {
 
 func TestSkillTemplateReferencesAndRecipesAreReachable(t *testing.T) {
 	recipes := map[string]bool{}
-	for _, template := range []string{templateCore, templateActionItems, templateAgenticEngineering, templateComplexDomain} {
+	for _, template := range []string{templateCore, templateActionItems, templateAgenticEngineering, templateComplexDomain, "ao-kb"} {
 		for id := range starterQueryRecipeIDs(t, template) {
 			recipes[id] = true
 		}
@@ -279,7 +279,7 @@ func TestSkillTemplateReferencesAndRecipesAreReachable(t *testing.T) {
 	require.NotEmpty(t, strings.TrimSpace(string(evidence.Content)))
 	requireReachableSkillBundle(t, coreSkills, recipes)
 
-	for _, template := range []string{templateActionItems, templateAgenticEngineering, templateComplexDomain} {
+	for _, template := range []string{templateActionItems, templateAgenticEngineering, templateComplexDomain, "ao-kb"} {
 		skills, err := loadStarterSkillTemplates(template)
 		require.NoError(t, err)
 		requireReachableSkillBundle(t, skills, recipes)
@@ -368,7 +368,10 @@ func recipeIDsReferencedIn(body string) []string {
 			if len(fields) == 0 {
 				break
 			}
-			ids = append(ids, strings.Trim(fields[0], "`'\".,;:()[]"))
+			// A `<id>` placeholder names no recipe.
+			if id := strings.Trim(fields[0], "`'\".,;:()[]"); !strings.HasPrefix(id, "<") {
+				ids = append(ids, id)
+			}
 			line = rest[len(fields[0]):]
 		}
 	}
@@ -395,7 +398,7 @@ func TestStarterDirectoriesGroupAssetsByDestination(t *testing.T) {
 		"agents": {"AGENTS.md", "skill-overlays", "skills"},
 		"module": {"ontology", "recipes", "views", "tasks", "scripts"},
 	}
-	for _, template := range []string{templateCore, templateActionItems, templateAgenticEngineering, templateComplexDomain} {
+	for _, template := range []string{templateCore, templateActionItems, templateAgenticEngineering, templateComplexDomain, "ao-kb"} {
 		t.Run(template, func(t *testing.T) {
 			for dir, names := range allowed {
 				entries, err := agentHelperTemplates.ReadDir(path.Join("templates", "starters", template, dir))

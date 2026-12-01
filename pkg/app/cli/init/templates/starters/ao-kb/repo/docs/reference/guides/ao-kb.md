@@ -1,6 +1,6 @@
 # AO KB knowledge workspace
 
-The optional `ao-kb` starter presents an existing AO KB's Markdown knowledge in Rhizome, lets you edit it in place, and compiles the selected product's model into read-only bindings. The AO KB root must be the vault root, at schemaVersion 8, or at 4 through 7 for a single-product KB, which sets up knowledge-only (see "Older AO schema versions" below). It installs Assertion, Source, Concept, Artifact, ConflictRegistry/ConflictEntry, and the MapOfContent, Submission, and CurationDocument document types in the Knowledge group, the Knowledge site (see "The Knowledge site" below), claim-to-source, reverse-impact, concept-evidence, and artifact-evidence recipes, and the binding compiler. The selected model is indexed read-only, with native evidence links and per-file sync observations.
+The optional `ao-kb` starter presents an existing AO KB's Markdown knowledge in Rhizome, lets you edit it in place, and compiles the selected product's model into read-only bindings. The AO KB root must be the vault root, at schemaVersion 8, or at 4 through 7 for a single-product KB, which sets up knowledge-only (see "Older AO schema versions" below). It installs Assertion, Source, Concept, Artifact, ConflictRegistry/ConflictEntry, and the MapOfContent, Submission, and CurationDocument document types in the Knowledge Base group, the Knowledge Base site (see "The Knowledge Base site" below), claim-to-source, reverse-impact, concept-evidence, and artifact-evidence recipes, and the binding compiler. The selected model is indexed read-only, with native evidence links and per-file sync observations.
 
 ## Setup
 
@@ -32,9 +32,22 @@ A single-product KB at AO schemaVersion 4 through 7 sets up knowledge-only, with
 
 Every index receipt carries a site source signature over every Markdown file the Knowledge site reads: `assertions/`, `concepts/`, `artifacts/`, and `sources/` (except `sources/_raw/`), `_moc.md` and `MOCs/`, `_improvements/` (except `_archive/` and `_pending-attachments/`), and `.kb/curation/*.md`, at the account root and the selected product's root, plus the model sources at schemaVersion 8. Editing, adding, or deleting any of them, including an underscore-named artifact AO's reader skips, asks for one reindex. Receipts written before this signature existed expire once after upgrade.
 
-## The Knowledge site
+## The Knowledge Base site
 
-Opening the Knowledge group shows **KB overview**, the site's default page; the group's views are KB overview, Review, Concepts, Assertions, Sources, Artifacts, Attention, and Knowledge trace, and Assertion, Concept, Source, and Artifact records open in their own pages. All of them share one frame, so records opened in new tabs reuse it. While a tab shows a Knowledge subject, the **Knowledge** panel at the bottom of the Notes sidebar offers Find by title, links to KB overview and Review, concepts, source and artifact folders, and assertion kinds with counts, a locator on record pages, and a Recent list for this window. It can be split, minimised to its title bar, or cover the sidebar; Escape returns from cover to split.
+Opening the **Knowledge Base** group shows **Home**, the site's default page. The group's areas are Home, Knowledge, Decisions, System, Definition & delivery, and Curation. Assertion, Concept, Source, and Artifact records, and every product model record, open in their own pages, and each type has a list page; model records list under their kind and together under Model records. All of them share one frame, so records opened in new tabs reuse it.
+
+- **Home** puts where the project stands first: the phase and last ingestion, the next moves with their reasons, open tensions, the products side by side, one line per area, and what the last ingestion recorded. Each number opens the area that holds it and counts what that area counts.
+- **Knowledge** holds the claims, concepts, and sources in tabs: Topics, Holdings by topic, and Sources by date.
+- **Decisions** shows what waits on a call: tensions and conflicts, open questions ranked by the model rows each holds up, scope calls with their options, and the decision log beside the decision claims not yet in it.
+- **System** draws the product model from `artifacts/_assets/_model/`: a map of its typed connections, an overview of what the model waits on and what it rests on, and one tab per perspective, such as agents and automation, records and lifecycles, integrations, and people and screens.
+- **Definition & delivery** covers scope and horizons, phase readiness, the deliverables each phase expects, the follow-ups people owe, and briefings.
+- **Curation** keeps the KB sound: files waiting in `_inbox/`, AO's check-first list, structural gaps beside sync drift, and suggestions with the curation registries.
+
+Knowledge, Decisions, System, and Definition & delivery filter by the products their records tag, named as `.kb/config/products.md` labels them. A record counts toward a product when it tags that product or `"*"`. A model record written under `products/<slug>/` belongs to that product without a tag, and an account model record applies to the product the bindings were refreshed for. The pages read the model's kinds from the schema, so a KB whose metamodel has no question, scope-question, status-set, follow-up, or agent kind leaves out the sections those kinds would fill instead of showing them empty.
+
+The pages write nothing. Every request they offer, such as preparing an ask or recording a resolution, names the exact records and is sent to Rhizome chat or copied, whichever the person last chose in a request button's menu. The record pages' **Change this in AO KB** commands open in chat as drafts to finish.
+
+While a tab shows a Knowledge Base subject, the **Knowledge Base** panel at the bottom of the Notes sidebar offers Find by title, a locator on record pages, a Recent list for this window, and Browse: concepts, source and artifact folders, and assertion kinds with counts.
 
 Every mark and number comes from indexed authored records or a computation the caption names. Nothing infers links, topics, dates, kinds, or confidence, and a missing value is shown as missing rather than replaced with a default, an ingestion date, or a file modification time. Whole-KB counts say so when a read was not complete. The labels mean exactly this:
 
@@ -54,12 +67,12 @@ Every mark and number comes from indexed authored records or a computation the c
 | Recorded passage | The citation's recorded locator resolves, and "Open in source" opens at that passage. |
 | No passage locator recorded | The citation records no locator. "Open in source" then opens at the first paragraph that links the assertion, labelled "This source links to the assertion here" (a backlink, not a passage or evidence), or at the top with "This source does not link to the assertion". |
 | Source kind, Source folder | The source's own `kind` (legacy `format`), and the folder it sits in; folders are groupings, not kinds. |
-| Submissions by status | `_improvements/` records with a `status` that are not findings, grouped by status verbatim; the headline counts `pending` only. Findings are listed separately, and archived submissions are not listed. |
+| Suggestions, Findings | `_improvements/` records: suggestions with the status each records, verbatim, counting `pending` only, and findings listed separately. Archived submissions are not listed. |
 | Curation registries and reports | Every Markdown document directly under `.kb/curation/`, with its authored `updatedAt` or "No recorded date". |
 | Find by title | Matches titles and concept aliases, not text; "Search all text" hands the query to Rhizome search. |
-| not enough to draw yet | A visual has too little data; it names what is missing and links to the matching gap on Review. |
+| not enough to draw yet | A visual has too little data; it names what is missing and links to the matching gap on Curation. |
 
-Review's Gaps block counts live gaps from the current index on every load, each with its rule, a link to the matching records, and a copyable AO KB command. A legacy KB browses the same site; its raw kinds show as stored and group through AO's retired-name table.
+Curation's Gaps & drift tab counts live gaps from the current index on every load, each with its rule, a link to the matching records, and a request that names them. A legacy KB browses the same site; its raw kinds show as stored and group through AO's retired-name table.
 
 ## Supported versions and syntax limits
 

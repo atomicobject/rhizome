@@ -23,8 +23,10 @@ import { NO_KIND, groupOf } from "../lib/kinds.ts";
 import { readVaultText } from "../lib/passage.ts";
 import { BINDING_MANIFESTS } from "../lib/model.ts";
 import "./site.css";
+import { artifactName, notWritten } from "../lib/artifact-name.ts";
 
-export const GROUP = { kind: "group", group: "Knowledge" } as const;
+import { GROUP, contextOf } from "../lib/contexts.ts";
+export { GROUP, contextOf };
 
 type RelatedConcepts = { concept: Pick<OConcept, "path" | "relatedConceptsSection">[] };
 
@@ -40,7 +42,10 @@ function siteFor(orientation: Orientation, related: RelatedConcepts) {
   const relatedCoverage = typedRootCoverage(related)?.concept;
   // The pairs read the concept root again; a short read leaves pairs out (R2c).
   if (relatedCoverage?.status !== "complete") coverage.concept = relatedCoverage;
-  const concept = orientation.concept.map((c) => ({ ...c, relatedConceptsSection: sections.get(c.path) }));
+  const concept = orientation.concept.map((c) => ({
+    ...c,
+    relatedConceptsSection: sections.get(c.path),
+  }));
   byRelated.set(related, (site = buildSite({ ...orientation, concept }, coverage)));
   return site;
 }
@@ -57,7 +62,8 @@ export function useSite() {
       for (const read of [orientation, related]) if (read.error) void read.refetch();
     },
   };
-  const site = orientation.data && related.data ? siteFor(orientation.data, related.data) : undefined;
+  const site =
+    orientation.data && related.data ? siteFor(orientation.data, related.data) : undefined;
   return { query, site };
 }
 
@@ -115,8 +121,14 @@ const refOf = (r: Root) => r.ref as ViewNodeRef | undefined;
 type Named = Root & { name?: string | null; headline?: string | null };
 /** A record's label: its authored name or headline before the indexed title, which is often a
  * file name. Artifacts put the headline first, because AO writes their names as slugs. */
+/** A record's display name. An artifact's headline leads unless it is AO's placeholder
+ * "Not written yet"; then the artifact's name (or its file name in words) titles it. */
 export const label = (r: Named) =>
-  (refOf(r)?.typeName === "Artifact" ? r.headline || r.name : r.name || r.headline) || r.title;
+  refOf(r)?.typeName === "Artifact"
+    ? r.headline && !notWritten(r)
+      ? r.headline
+      : artifactName(r)
+    : r.name || r.headline || r.title;
 
 /** A record's title as a link to its page in the presentation its type opens in. */
 export function RefLink({
@@ -179,11 +191,11 @@ export function ListLink({
     <a
       className={className}
       aria-label={label}
-      href={workspaceViewHref(view, GROUP, params)}
+      href={workspaceViewHref(view, contextOf(view), params)}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
         e.preventDefault();
-        openView(view, GROUP, params);
+        openView(view, contextOf(view), params);
       }}
     >
       {children}
@@ -199,7 +211,11 @@ export const GapLink = ({ id, children }: { id: string; children: ReactNode }) =
 );
 
 /** Roots a query did not read completely, said where their numbers appear (R2c). */
-export function Incomplete({ site }: { site: { incomplete: { root: string; status: string; returned: number }[] } }) {
+export function Incomplete({
+  site,
+}: {
+  site: { incomplete: { root: string; status: string; returned: number }[] };
+}) {
   if (!site.incomplete.length) return null;
   return (
     <p role="alert" className="ak-incomplete">
@@ -255,7 +271,15 @@ export function useRecordLinks(site: Site | undefined) {
 export function Body({ text, site, mark }: { text: string; site?: Site; mark?: MarkdownMark }) {
   const resolveLink = useRecordLinks(site);
   if (!text.trim()) return <p className="ak-empty">No body recorded</p>;
-  return <MarkdownDocument className="ak-body" source={text} resolveLink={resolveLink} mark={mark} skipTitle />;
+  return (
+    <MarkdownDocument
+      className="ak-body"
+      source={text}
+      resolveLink={resolveLink}
+      mark={mark}
+      skipTitle
+    />
+  );
 }
 
 /** The list page's header: its name, the count it shows, and what it says about it. */

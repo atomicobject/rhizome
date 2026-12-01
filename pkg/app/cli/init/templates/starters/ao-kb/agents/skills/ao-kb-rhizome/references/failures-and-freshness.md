@@ -6,7 +6,7 @@ What a failed Rhizome call or an odd result means in an AO KB, and what to do ne
 
 - **Pinned version missing.** `rzm: installing Rhizome vX for this repo … 404 Not Found` (or `read kern.boottime: operation not permitted` in a sandbox) means the repository pins a Rhizome version that cannot be downloaded here. Name the pin as the failed layer and answer through AO's reads. The `rhizome` skill's installation and integration reference owns the repair: install the pinned release, or change the pin only after the user accepts that change.
 - **Running app only.** When no CLI works but the app is running, the runtime answers read-only GraphQL at `POST <httpURL>/api/v1/graphql` from localhost, with `httpURL` in `.rhizome/runtime.json`. Never print that file whole: it holds a `controlToken`. Read the schema at `/api/v1/graphql/schema` rather than guessing fields.
-- `rzm --version`, not `rzm version`.
+- Read the launcher's version with `rzm --version`; there is no version subcommand.
 - `runtime_access_denied` and other sandbox errors: follow the `rhizome` skill's code-mode reference.
 
 ## Readiness from `check.mjs`

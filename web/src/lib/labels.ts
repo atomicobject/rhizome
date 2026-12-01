@@ -51,6 +51,26 @@ export function displayTitle(title: string | null | undefined): string {
     .trim();
 }
 
+const slug = /^[\p{Ll}\d]+(?:[-_][\p{Ll}\d]+)+$/u;
+
+/**
+ * A label for a node that may lack an authored title. An authored title keeps
+ * its casing; a slug title (`section-b`, a file stem or record key the server
+ * fell back to) or, with no title, the fallback reads in title case:
+ * "Section B". Only all-lowercase hyphen or underscore runs count as slugs,
+ * so `iPhone` and `COVID-19` pass through unchanged.
+ */
+export function readableTitle(title: string | null | undefined, fallback = ""): string {
+  const authored = displayTitle(title);
+
+  if (authored && !slug.test(authored)) return authored;
+
+  return humanizeName(authored || fallback).replace(
+    /(^|\s)(\p{Ll})/gu,
+    (_match, space: string, letter: string) => space + letter.toUpperCase(),
+  );
+}
+
 /**
  * Label for an enum value. The API echoes the raw value as the label when the
  * schema declares none, so an echoed label is treated as missing.

@@ -5,13 +5,13 @@ source:
   kind: custom
   entry: assertions.tsx
 mount:
-  kind: group
-  group: Knowledge Base
-  order: 30
+  kind: type
+  type: Assertion
+  default: true
 params:
   - { name: find, kind: string }
   - { name: concept, kind: string }
-  - { name: sort, kind: string, default: title-asc }
+  - { name: sort, kind: string, default: updatedAt-desc }
   - { name: assertionKind, kind: string }
   - { name: confidence, kind: string }
   - { name: gap, kind: string }
