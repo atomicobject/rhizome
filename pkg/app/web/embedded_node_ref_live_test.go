@@ -74,7 +74,8 @@ type Entry implements Section @node(locator: EMBEDDED) {
 		t.Helper()
 		body, err := json.Marshal(map[string]any{"query": query, "variables": variables})
 		require.NoError(t, err)
-		response, err := http.Post(httpServer.URL+"/api/v1/graphql", "application/json", bytes.NewReader(body))
+		client := &http.Client{Timeout: 10 * time.Second}
+		response, err := client.Post(httpServer.URL+"/api/v1/graphql", "application/json", bytes.NewReader(body))
 		require.NoError(t, err)
 		defer response.Body.Close()
 		raw, err := io.ReadAll(response.Body)

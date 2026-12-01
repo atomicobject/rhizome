@@ -369,7 +369,8 @@ func (s *Server) listNotePaths(ctx context.Context) ([]string, error) {
 		_ = s.cfg.Cache.Refresh(ctx)
 		return s.cfg.Cache.Paths(), nil
 	}
-	return obsidian.DiscoverFiles(s.vaultDef())
+	// Runs under noteMu; see markdownAliasesForNotePathCompat.
+	return obsidian.DiscoverFiles(s.cfg.VaultDef)
 }
 
 func (s *Server) updateNotePathCacheForWatchEvents(ctx context.Context, events []watchhub.WatchEvent) {

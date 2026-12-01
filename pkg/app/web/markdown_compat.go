@@ -91,7 +91,10 @@ func (s *Server) markdownAliasesForNotePathCompat(ctx context.Context, notePath 
 	if reader == nil {
 		reader = &obsidian.Note{}
 	}
-	content, err := reader.GetContents(s.vaultDef(), notePath)
+	// This runs under noteMu, which a config reload's stale event waits on
+	// while it holds the runtime snapshot lock, so it must not take that
+	// lock. Explicit Markdown paths resolve without the include list.
+	content, err := reader.GetContents(s.cfg.VaultDef, notePath)
 	if err != nil {
 		return nil
 	}

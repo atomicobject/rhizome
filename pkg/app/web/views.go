@@ -252,7 +252,7 @@ func (s *Server) configuredViewsService(ctx context.Context, overlay *ontologyqu
 	return appviews.New(appviews.ServiceOptions{
 		QueryRecipes: s.queryRecipes,
 		VaultPath:    s.cfg.VaultPath,
-		VaultDef:     s.vaultDef(),
+		VaultDef:     deps.VaultDef,
 		NoteReader:   noteReader,
 		Store:        store,
 		Schema:       schema,
