@@ -739,3 +739,18 @@ func TestDirectReplyUpdatesTheChildsOutcomeWithoutRerunningTheParent(t *testing.
 	case <-time.After(300 * time.Millisecond):
 	}
 }
+
+func TestQueuedFollowupRunsAfterTheChildsConnectionDrops(t *testing.T) {
+	service, root, parent, _, childDriver := newSubagentTest(t, 0, true)
+	task := testDelegate(t, service, root.ID, parent.token(), DelegateRequest{Task: "work", Agent: harness.KindClaude})
+	child := receive(t, childDriver.starts)
+	receive(t, child.turns)
+	_, err := bridgeCall(t, service, root.ID, parent.token(), "task_message", map[string]string{"taskId": task.TaskID, "message": "more"})
+	require.NoError(t, err)
+	// The CLI dies mid-turn: its event stream and its pending send both end.
+	require.NoError(t, child.Stop())
+	restarted := receive(t, childDriver.starts)
+	require.Equal(t, "more", receive(t, restarted.turns))
+	finishTestTurn(restarted, "followup", "")
+	finishTestTurn(parent, "parent-turn", "")
+}

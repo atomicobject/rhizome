@@ -33,6 +33,11 @@ func (s *Service) drainEvents(sessionID string, kind harness.Kind, live *liveSes
 			status: statusFailed, failure: err.Error(), requestStatus: requestExpired,
 		}); finished {
 			s.persistHarnessError(sessionID, kind, err)
+			// A follow-up queued behind this turn runs next; a delivery turn's
+			// results wait for review rather than going again.
+			if remaining.record.trigger != deliveryTrigger {
+				s.wake(sessionID)
+			}
 			s.wake(parent)
 		}
 	}
