@@ -119,7 +119,7 @@ export function AttentionDock({
 
   const fromSubagent = request.sessionId !== rootID || Boolean(parentItemID);
 
-  const title = request.title || node?.title || "";
+  const title = node?.title || request.title || "";
 
   const answer = async (body: AgentRequestAnswer) => {
     setBusyKey(key);

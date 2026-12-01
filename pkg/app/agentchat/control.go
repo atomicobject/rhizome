@@ -65,10 +65,11 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 		err = live.session.SendTurn(turn.ctx, content)
 	}
 	if err != nil {
-		// No provider turn id means the harness never started the turn (Codex
-		// can fail reloading MCP first).
+		// No provider turn id and a live connection means the harness refused
+		// the turn (Codex can fail reloading MCP first). A dropped connection
+		// may have taken the prompt with it, so that stays uncertain.
 		s.mu.Lock()
-		notStarted := turn.record.providerID == ""
+		notStarted := turn.record.providerID == "" && !errors.Is(err, harness.ErrTransportClosed)
 		s.mu.Unlock()
 		outcome := turnOutcome{status: statusFailed, failure: err.Error(), requestStatus: statusCancelled, notStarted: notStarted}
 		if errors.Is(err, harness.ErrTransportClosed) {

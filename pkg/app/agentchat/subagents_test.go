@@ -377,26 +377,37 @@ func TestNestedDeliveryReturnsFollowupResultToRoot(t *testing.T) {
 }
 
 func TestDeliveryReturnsToPendingWhenTheHarnessNeverStartsTheTurn(t *testing.T) {
-	service, root, parent, _, childDriver := newSubagentTest(t, 0, true)
-	testDelegate(t, service, root.ID, parent.token(), DelegateRequest{Task: "Research notes", Agent: harness.KindClaude})
-	child := receive(t, childDriver.starts)
-	receive(t, child.turns)
-	finishTestTurn(child, "", "child result")
-	require.Eventually(t, func() bool {
-		tree, err := service.Tree(t.Context(), root.ID)
-		return err == nil && len(tree.Nodes) == 1 && tree.Nodes[0].Status == statusCompleted
-	}, 5*time.Second, 5*time.Millisecond)
-	finishTestTurn(parent, "parent-turn", "parent reply")
-	require.Contains(t, receive(t, parent.turns), "child result")
-	// Codex can fail reloading MCP before it starts the turn.
-	parent.turnResults <- errors.New("reload MCP servers")
-	state := func() string {
-		var value string
-		err := service.store.(*Store).db.QueryRowContext(t.Context(), `SELECT state FROM agent_deliveries`).Scan(&value)
-		require.NoError(t, err)
-		return value
+	for _, tc := range []struct {
+		name, state string
+		err         error
+	}{
+		// Codex can fail reloading MCP before it starts the turn.
+		{"refused", "pending", errors.New("reload MCP servers")},
+		// A dropped connection may have taken the prompt with it.
+		{"disconnected", "needs_review", harness.ErrTransportClosed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service, root, parent, _, childDriver := newSubagentTest(t, 0, true)
+			testDelegate(t, service, root.ID, parent.token(), DelegateRequest{Task: "Research notes", Agent: harness.KindClaude})
+			child := receive(t, childDriver.starts)
+			receive(t, child.turns)
+			finishTestTurn(child, "", "child result")
+			require.Eventually(t, func() bool {
+				tree, err := service.Tree(t.Context(), root.ID)
+				return err == nil && len(tree.Nodes) == 1 && tree.Nodes[0].Status == statusCompleted
+			}, 5*time.Second, 5*time.Millisecond)
+			finishTestTurn(parent, "parent-turn", "parent reply")
+			require.Contains(t, receive(t, parent.turns), "child result")
+			parent.turnResults <- tc.err
+			state := func() string {
+				var value string
+				err := service.store.(*Store).db.QueryRowContext(t.Context(), `SELECT state FROM agent_deliveries`).Scan(&value)
+				require.NoError(t, err)
+				return value
+			}
+			require.Eventually(t, func() bool { return state() == tc.state }, 5*time.Second, 5*time.Millisecond)
+		})
 	}
-	require.Eventually(t, func() bool { return state() == "pending" }, 5*time.Second, 5*time.Millisecond)
 }
 
 func TestIdleOwnersBackgroundAgentIsDeclinedAndUpdatesTree(t *testing.T) {
@@ -486,6 +497,20 @@ func TestChildFollowupDropsToItsParentsLoweredMode(t *testing.T) {
 	restarted := receive(t, childDriver.starts)
 	require.Equal(t, harness.PermissionApprovalRequired, restarted.options.PermissionMode)
 	receive(t, restarted.turns)
-	finishTestTurn(restarted, "child-followup", "")
+	finishTestTurn(restarted, "child-followup", "followup done")
 	finishTestTurn(parent, "parent-turn", "")
+
+	// The delivery restarts the parent in approval-required. Raising the saved
+	// mode mid-turn must not lift the child above the running parent.
+	parent = receive(t, parentDriver.starts)
+	require.Equal(t, harness.PermissionApprovalRequired, parent.options.PermissionMode)
+	require.Contains(t, receive(t, parent.turns), "[Rhizome subagent results]")
+	parent.events <- harness.Event{Kind: harness.EventTurnStarted, TurnID: "delivery-turn"}
+	setMode(harness.KindCodex, harness.PermissionFullAccess)
+	_, err = bridgeCall(t, service, created.Session.ID, parent.token(), "task_message", map[string]string{"taskId": task.TaskID, "message": "again"})
+	require.NoError(t, err)
+	require.Equal(t, "again", receive(t, restarted.turns))
+	require.Empty(t, childDriver.starts, "the child kept its approval-required process")
+	finishTestTurn(restarted, "child-again", "")
+	finishTestTurn(parent, "delivery-turn", "")
 }

@@ -100,6 +100,12 @@ func (s *Service) beginTurn(session Session, record turnRecord, settings Setting
 				return nil, nil, err
 			}
 			configured.PermissionMode = lowerPermission(configured.PermissionMode, settings.Harnesses[parent.Harness].PermissionMode)
+			// A running ancestor keeps the mode it launched with until its turn ends.
+			s.mu.Lock()
+			if live := s.live[parentID]; live != nil && live.permissionMode != "" {
+				configured.PermissionMode = lowerPermission(configured.PermissionMode, live.permissionMode)
+			}
+			s.mu.Unlock()
 			parentID = parent.ParentSessionID
 		}
 		configured.Model, configured.Effort = session.Model, session.effort
