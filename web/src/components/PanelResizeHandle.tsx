@@ -84,7 +84,9 @@ export function PanelResizeHandle({
 
     if (!current) return;
     drag.current = null;
-    onResize(current.size);
+
+    // A click that never moved the handle sets nothing.
+    if (current.size !== current.start) onResize(current.size);
   };
 
   return (

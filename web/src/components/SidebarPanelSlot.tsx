@@ -40,8 +40,8 @@ const PANEL_CHROME = 33;
 /**
  * A split panel's height (SPEC-0136 R6). The height the person set by
  * dragging the divider wins. Otherwise the panel fits its content (the body's
- * height), at least the drag range's minimum and at most CONTENT_SHARE of the
- * slot, so the navigation above keeps the rest and the panel scrolls instead.
+ * height), within the drag range and at most CONTENT_SHARE of the slot, so
+ * the navigation above keeps the rest and the panel scrolls instead.
  * Until the content or the slot is measured, the initial height stands in.
  */
 export function splitPanelHeight({
@@ -56,7 +56,7 @@ export function splitPanelHeight({
   if (saved !== null) return saved;
 
   const cap = slot
-    ? Math.max(PANEL_HEIGHT_RANGE.min, Math.floor(slot * CONTENT_SHARE))
+    ? clampWidth(Math.floor(slot * CONTENT_SHARE), PANEL_HEIGHT_RANGE)
     : PANEL_HEIGHT_RANGE.initial;
 
   const fit = content === null ? PANEL_HEIGHT_RANGE.initial : content + PANEL_CHROME;

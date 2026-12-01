@@ -197,3 +197,65 @@ test("two windows keep separate Recent lists", async ({ page, context }) => {
   await expect(recent(page).getByRole("link")).toHaveText(["Weather", "Timetable"]);
   await other.close();
 });
+
+test("the panel fits its content up to 40% of the sidebar, and a dragged height wins until a double-click", async ({
+  page,
+}) => {
+  // Tall enough that the panel's first content fits under the cap.
+  await page.setViewportSize({ width: 1440, height: 1400 });
+  await page.goto(group());
+  const p = panel(page);
+  await expect(p.getByRole("heading", { name: "Harbor Ferry", level: 1 })).toBeVisible();
+
+  const region = knowledgePanel(page);
+  const divider = region.getByRole("separator", { name: "Resize Knowledge panel" });
+
+  const height = () =>
+    region.evaluate((element) => Math.round(element.getBoundingClientRect().height));
+
+  const slot = await rail(page)
+    .locator(".sidebar-panel-slot")
+    .first()
+    .evaluate((element) => element.getBoundingClientRect().height);
+
+  const cap = Math.floor(slot * 0.4);
+
+  // The fitted height, from the content the frame holds now: its title bar and border add 33px.
+  const fitted = () =>
+    panelFrame(page).evaluate((frame: HTMLIFrameElement, max) => {
+      const content = Math.ceil(
+        frame.contentDocument!.documentElement.getBoundingClientRect().height,
+      );
+
+      return Math.min(Math.max(content + 33, 120), max);
+    }, cap);
+
+  await expect.poll(async () => (await height()) - (await fitted())).toBe(0);
+  expect(await height()).toBeLessThan(cap);
+
+  // Opening the lists grows the content past the cap: the panel stops there and scrolls.
+  for (const name of ["Concepts", "Source folders", "Assertion kinds"])
+    await p.getByText(name, { exact: true }).click();
+  await expect.poll(height).toBe(cap);
+  expect(
+    await panelFrame(page).evaluate(({ contentDocument }: HTMLIFrameElement) => {
+      const root = contentDocument!.documentElement;
+
+      return root.scrollHeight > root.clientHeight;
+    }),
+  ).toBe(true);
+
+  // Dragging the divider up sets a height that stays through a reload.
+  const box = (await divider.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 80, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(height).toBe(cap + 80);
+  await page.reload();
+  await expect.poll(height).toBe(cap + 80);
+
+  // A double-click returns it to the content's height.
+  await divider.dblclick();
+  await expect.poll(async () => (await height()) - (await fitted())).toBe(0);
+});

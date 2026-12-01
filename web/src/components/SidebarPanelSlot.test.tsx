@@ -210,6 +210,8 @@ describe("the sidebar panel slot", () => {
     // A short page still gets the drag range's minimum; a short sidebar, too.
     expect(splitPanelHeight({ saved: null, content: 20, slot: 1000 })).toBe(120);
     expect(splitPanelHeight({ saved: null, content: 349, slot: 200 })).toBe(120);
+    // A tall sidebar still keeps the fitted panel within the divider's range.
+    expect(splitPanelHeight({ saved: null, content: 900, slot: 2000 })).toBe(640);
     // Until the page reports, the initial height stands in, under the same cap.
     expect(splitPanelHeight({ saved: null, content: null, slot: 1000 })).toBe(280);
     expect(splitPanelHeight({ saved: null, content: null, slot: 500 })).toBe(200);
@@ -223,6 +225,11 @@ describe("the sidebar panel slot", () => {
 
     expect(divider()).toHaveAttribute("aria-valuenow", "183");
     expect(divider()).not.toHaveAttribute("title");
+
+    // A click that never moves the divider keeps the panel fitted.
+    fireEvent.pointerDown(divider(), { button: 0, clientY: 600, pointerId: 1 });
+    fireEvent.pointerUp(divider(), { pointerId: 1 });
+    expect(patches()).toEqual([]);
 
     fireEvent.keyDown(divider(), { key: "ArrowUp" });
     await waitFor(() => expect(divider()).toHaveAttribute("aria-valuenow", "199"));
