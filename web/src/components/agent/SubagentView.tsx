@@ -212,7 +212,8 @@ export function SubagentView({
         ) : (
           <AgentTimeline messages={messages} events={events} subagents={subagents} />
         )}
-        {node.summary && !isActive(node) && events.length === 0 && messages.length === 0 ? (
+        {/* A delegated subagent's result is its last reply; a native one's is its summary. */}
+        {native && node.summary && !isActive(node) ? (
           <p className="subagent-view__summary">{node.summary}</p>
         ) : null}
       </div>
