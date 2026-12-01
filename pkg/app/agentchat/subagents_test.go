@@ -658,11 +658,12 @@ func TestStopAllRetiresAScheduledDeliveryRetry(t *testing.T) {
 	}
 }
 
-func TestStoppedProcessSchedulesNoDeliveryRetry(t *testing.T) {
-	service := &Service{deliveryRetries: map[string]int{}, deliveryRetryDelay: time.Hour}
-	service.retryDelivery("root", &liveSession{stopped: true})
+func TestStoppedSessionSchedulesNoDeliveryRetry(t *testing.T) {
+	service := &Service{deliveryRetries: map[string]int{}, stopGenerations: map[string]int{"root": 1}, deliveryRetryDelay: time.Hour}
+	// Claimed before a Stop all.
+	service.retryDelivery("root", 0)
 	require.Zero(t, service.deliveryRetries["root"])
-	service.retryDelivery("root", &liveSession{})
+	service.retryDelivery("root", 1)
 	require.Equal(t, 1, service.deliveryRetries["root"])
 }
 

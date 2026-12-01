@@ -169,6 +169,7 @@ func (s *Service) stopTree(ctx context.Context, sessionID string, archive bool, 
 	for _, id := range ids {
 		// A stopped branch's results wait for its next turn, not a retry.
 		delete(s.deliveryRetries, id)
+		s.stopGenerations[id]++
 		live := s.live[id]
 		if live == nil {
 			continue

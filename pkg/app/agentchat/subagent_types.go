@@ -108,6 +108,9 @@ type DelegateResult struct {
 type turnRecord struct {
 	id, sessionID, trigger, generation, status, providerID string
 	message                                                Message
+	// stopGeneration is the session's stop count when a wake claimed this
+	// turn; a later Stop all retires the turn's delivery retries.
+	stopGeneration int
 }
 
 type requestRecord struct {

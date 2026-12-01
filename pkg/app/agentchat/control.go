@@ -82,7 +82,7 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 			if turn.record.trigger != deliveryTrigger {
 				s.wake(session.ID)
 			} else if notStarted {
-				s.retryDelivery(session.ID, live)
+				s.retryDelivery(session.ID, turn.record.stopGeneration)
 			}
 			s.wake(parent)
 		}
@@ -97,10 +97,10 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 // results reach an idle parent without a new message.
 // ponytail: three tries per session per runtime; a lasting refusal waits for
 // the next turn or a restart.
-func (s *Service) retryDelivery(sessionID string, live *liveSession) {
+func (s *Service) retryDelivery(sessionID string, generation int) {
 	s.mu.Lock()
-	// Stop all may have run since the send failed; its stop stands.
-	if live != nil && live.stopped {
+	// Stop all may have run since the turn was claimed; its stop stands.
+	if s.stopGenerations[sessionID] != generation {
 		s.mu.Unlock()
 		return
 	}
@@ -111,7 +111,7 @@ func (s *Service) retryDelivery(sessionID string, live *liveSession) {
 		time.AfterFunc(time.Duration(attempt)*s.deliveryRetryDelay, func() {
 			// Stopping the branch, or a later send, retires this retry.
 			s.mu.Lock()
-			current := s.deliveryRetries[sessionID] == attempt
+			current := s.deliveryRetries[sessionID] == attempt && s.stopGenerations[sessionID] == generation
 			s.mu.Unlock()
 			if current {
 				s.wake(sessionID)

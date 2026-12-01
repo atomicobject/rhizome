@@ -130,7 +130,9 @@ type Service struct {
 	workers      sync.WaitGroup
 	stopping     map[string]bool
 	// Delayed retries of a wake-up turn the harness refused, per session.
-	deliveryRetries  map[string]int
+	deliveryRetries map[string]int
+	// Stop all counts, per session, so a retry can tell it was stopped.
+	stopGenerations  map[string]int
 	status           map[harness.Kind]statusCacheEntry
 	statusGeneration uint64
 	closeOnce        sync.Once
@@ -157,9 +159,9 @@ func NewService(ctx context.Context, vaultPath string, harnesses map[harness.Kin
 	return &Service{
 		ctx: serviceCtx, cancel: cancel, store: store, vaultPath: vaultPath,
 		harnesses: harnesses, broker: NewBroker(), live: make(map[string]*liveSession), stopping: make(map[string]bool),
-		deliveryRetries: make(map[string]int),
-		status:          make(map[harness.Kind]statusCacheEntry),
-		startupTimeout:  defaultSessionStartupTimeout, pageTimeout: 20 * time.Second,
+		deliveryRetries: make(map[string]int), stopGenerations: make(map[string]int),
+		status:         make(map[harness.Kind]statusCacheEntry),
+		startupTimeout: defaultSessionStartupTimeout, pageTimeout: 20 * time.Second,
 		deliveryRetryDelay: 10 * time.Second,
 	}, nil
 }

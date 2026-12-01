@@ -62,7 +62,7 @@ func (s *Service) failQueuedTurn(session Session, record turnRecord, failure err
 		s.wake(record.sessionID)
 	} else if !errors.Is(failure, context.Canceled) && !errors.Is(failure, ErrConflict) {
 		// The process never started, so the results were never sent.
-		s.retryDelivery(record.sessionID, nil)
+		s.retryDelivery(record.sessionID, record.stopGeneration)
 	}
 	s.wake(parent)
 }
@@ -99,6 +99,7 @@ func (s *Service) wake(sessionID string) {
 			next, events, err = s.store.ClaimNextTurn(s.ctx, sessionID)
 			return events, err
 		})
+		next.stopGeneration = s.stopGenerations[sessionID]
 		s.mu.Unlock()
 		if err != nil {
 			log.Printf("agent chat: claim next turn: %v", err)
