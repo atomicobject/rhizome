@@ -33,17 +33,11 @@ bundle_id="com.atomicobject.rhizome.dev"
 # shellcheck disable=SC2034 # read by app-instances.sh
 APP_LABEL="Rhizome Dev"
 
-# Replaced installs go to the user's Trash, never deleted outright.
+# Replaced installs are deleted, not trashed: a copy left in the Trash stays
+# registered with LaunchServices and can still be launched, and a process it
+# started keeps prompting for privacy access under its dated Trash name.
 discard() {
-  if command -v trash >/dev/null; then
-    trash "$1"
-  elif [[ "$os" == Linux ]]; then
-    # GLib's gio comes with the GTK stack the app itself needs.
-    gio trash "$1"
-  else
-    mkdir -p "$HOME/.Trash"
-    mv "$1" "$HOME/.Trash/$(basename "$1") $(date +%Y%m%d-%H%M%S)"
-  fi
+  rm -rf "$1"
 }
 
 # Replaces $2 with a fresh copy of $1, staged beside it first so a failed
@@ -63,14 +57,32 @@ replace_install() {
 }
 
 install_macos() {
-  local apps installed built
+  local apps installed built ids
   apps="${RHIZOME_DEV_APP_DIR:-/Applications}"
   mkdir -p "$apps"
   apps="$(cd "$apps" && pwd -P)"
   installed="$apps/Rhizome Dev.app"
   built="$root/desktop/src-tauri/target/release/bundle/macos/Rhizome Dev.app"
 
-  (cd desktop && npm run tauri -- build --bundles app --config src-tauri/tauri.dev.conf.json)
+  # A certificate-backed signature keeps macOS privacy grants, such as
+  # Documents access, across rebuilds; an ad hoc one is a new identity every
+  # build (Apple TN3127). The Tauri CLI signs the app and its rzm and team-api
+  # with APPLE_SIGNING_IDENTITY, which defaults to this Mac's first Developer ID
+  # Application or Apple Development identity.
+  if [[ -z "${APPLE_SIGNING_IDENTITY:-}" ]]; then
+    ids="$(security find-identity -v -p codesigning)"
+    APPLE_SIGNING_IDENTITY="$({ grep -o '"Developer ID Application: [^"]*"' <<<"$ids"; grep -o '"Apple Development: [^"]*"' <<<"$ids"; } | head -1 | tr -d '"' || true)"
+  fi
+  if [[ -n "$APPLE_SIGNING_IDENTITY" ]]; then
+    export APPLE_SIGNING_IDENTITY
+    echo "Signing Rhizome Dev as $APPLE_SIGNING_IDENTITY."
+  else
+    unset APPLE_SIGNING_IDENTITY
+    echo "No code-signing identity found; Rhizome Dev is signed ad hoc, so macOS asks again for privacy access after each install." >&2
+  fi
+  # Notarization credentials would make Tauri upload this local build to Apple.
+  (cd desktop && env -u APPLE_ID -u APPLE_PASSWORD -u APPLE_TEAM_ID -u APPLE_API_KEY -u APPLE_API_ISSUER -u APPLE_API_KEY_PATH \
+    npm run tauri -- build --bundles app --config src-tauri/tauri.dev.conf.json)
   # Every copy with this identifier must be gone before the relaunch: a launch
   # while any copy holds the single-instance socket hands off to that copy.
   stop_app "$bundle_id" "$installed"
