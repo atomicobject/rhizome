@@ -73,6 +73,9 @@ export function RequestButton({
     setOutcome(null);
     setBusy(true);
 
+    // A request built after the person moved on would go with the wrong page.
+    const page = window.location.href;
+
     try {
       let request: string;
 
@@ -87,6 +90,12 @@ export function RequestButton({
       }
 
       let copied = "Copied.";
+
+      if (chosen === "chat" && window.location.href !== page) {
+        setOutcome({ alert: true, message: "The page changed, so the request was not sent." });
+
+        return;
+      }
 
       if (chosen === "chat") {
         try {

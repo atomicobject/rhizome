@@ -128,3 +128,30 @@ it("shows the request to copy by hand when the clipboard refuses, and a build fa
     "Could not build the request: stale item",
   );
 });
+
+it("keeps up with a choice made while no button was mounted, and sends nothing after the page changed", async () => {
+  const kit = await standaloneKit();
+  const first = render(<kit.SendToChatButton text="First" />);
+
+  expect(screen.getByRole("button", { name: "Send to Rhizome chat" })).toBeVisible();
+  first.unmount();
+  // Another frame chose Copy meanwhile.
+  window.localStorage.setItem("rhizome:request-action:v1", "copy");
+  const second = render(<kit.SendToChatButton text="Second" />);
+  expect(screen.getByRole("button", { name: "Copy request" })).toBeVisible();
+  second.unmount();
+  setRequestAction("chat");
+
+  let finish: (text: string) => void = () => undefined;
+  const building = new Promise<string>((resolve) => (finish = resolve));
+  const send = vi.spyOn(window.parent, "postMessage");
+  render(<kit.SendToChatButton text={() => building} />);
+  fireEvent.click(screen.getByRole("button", { name: "Send to Rhizome chat" }));
+  window.history.pushState({}, "", "/somewhere-else");
+  finish("Late request");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The page changed, so the request was not sent.",
+  );
+  expect(send).not.toHaveBeenCalled();
+  window.history.back();
+});

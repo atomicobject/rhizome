@@ -58,7 +58,8 @@ export const useChatPane = () => useSyncExternalStore(subscribe, current, curren
 
 export const setChatSession = (sessionID: string) => update({ sessionID });
 
-export const setChatDraft = (draft: string) => update({ draft });
+/** The person's typing, which also makes a view's waiting request theirs to send. */
+export const setChatDraft = (draft: string) => update({ draft, submit: null });
 
 /**
  * Puts text in the composer for the person to edit and send. An unsent draft

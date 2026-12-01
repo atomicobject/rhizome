@@ -159,6 +159,11 @@ describe("a view's chat request", () => {
     ]);
     expect(takeChatSubmit()).toBe("Prepare a brief");
 
+    // Typing makes a waiting request the person's, even when the text ends up the same.
+    chat("Prepare a brief", "send");
+    setChatDraft("Prepare a brief");
+    expect(takeChatSubmit()).toBeNull();
+
     // The person's unsent draft is never replaced or sent unseen.
     setChatDraft("my own thought");
     chat("Prepare a brief", "send");

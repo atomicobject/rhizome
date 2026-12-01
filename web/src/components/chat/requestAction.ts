@@ -10,22 +10,19 @@ export type RequestAction = "chat" | "copy";
 
 const listeners = new Set<() => void>();
 
+// The choice while browser storage is unavailable, until reload.
+let unsaved: RequestAction = "chat";
+
+// Read on every render, so a button mounted after another frame's change sees it.
 function read(): RequestAction {
   try {
     return window.localStorage.getItem(KEY) === "copy" ? "copy" : "chat";
   } catch {
-    // Browser storage is optional; requests go to chat.
-    return "chat";
+    return unsaved;
   }
 }
 
-let current: RequestAction | null = null;
-
-const snapshot = () => (current ??= read());
-
 function changed() {
-  current = read();
-
   for (const listener of listeners) listener();
 }
 
@@ -41,16 +38,16 @@ function subscribe(listener: () => void) {
 }
 
 export function setRequestAction(action: RequestAction) {
+  unsaved = action;
+
   try {
     window.localStorage.setItem(KEY, action);
   } catch {
-    // Browser storage is optional; the choice lasts until reload.
+    // Browser storage is optional.
   }
 
-  current = action;
-
-  for (const listener of listeners) listener();
+  changed();
 }
 
 export const useRequestAction = () =>
-  useSyncExternalStore(subscribe, snapshot, (): RequestAction => "chat");
+  useSyncExternalStore(subscribe, read, (): RequestAction => "chat");
