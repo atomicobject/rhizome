@@ -14,6 +14,7 @@ import type {
   ViewTarget,
 } from "../api/types";
 import type { NoteTabContext } from "./noteTabContext";
+import { readableTitle } from "../lib/labels";
 import { publicTypeName } from "../lib/typeNames";
 import { canonicalNodeRefKey, nodeRefMatches } from "./nodeRef";
 import { noteTabID } from "./noteTabIdentity";
@@ -31,6 +32,11 @@ import { targetRefForNode, usePaneStack } from "./usePaneStack";
 import { parseIssueTarget } from "./validation/issueNavigation";
 
 type OpenTarget = "current" | "stack" | "beside";
+
+/** A record locator anchor is an opaque digest, never a readable crumb. */
+function crumbAnchor(anchor: string | null): string {
+  return anchor && !/^record(-pos)?:/.test(anchor) ? anchor : "";
+}
 
 // Memoized so a retained tab skips shell renders whose props it does not read.
 export const NoteTab = memo(function NoteTab({
@@ -433,11 +439,21 @@ export const NoteTab = memo(function NoteTab({
                     )
                   }
                 >
-                  {pane.workspace?.content?.title || pane.anchor || pane.path || "Note"}
+                  {readableTitle(
+                    pane.workspace?.content?.title,
+                    crumbAnchor(pane.anchor) ||
+                      pane.path?.split("/").at(-1)?.replace(/\.md$/i, "") ||
+                      "Note",
+                  )}
                 </button>
               ))}
               <span aria-hidden="true">›</span>
-              <span>{current.workspace?.content?.title || current.anchor || "Node"}</span>
+              <span>
+                {readableTitle(
+                  current.workspace?.content?.title,
+                  crumbAnchor(current.anchor) || "Node",
+                )}
+              </span>
             </nav>
           ) : null
         }

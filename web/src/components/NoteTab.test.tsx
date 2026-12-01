@@ -188,8 +188,9 @@ describe("NoteTab navigation", () => {
     render(<Harness />);
     fireEvent.click(await screen.findByRole("link", { name: "Section B" }));
     await screen.findByText("Body for section-b");
+    // The section's slug title reads in title case.
     expect(screen.getByRole("navigation", { name: "Node path" })).toHaveTextContent(
-      "Alpha›section-b",
+      "Alpha›Section B",
     );
     expect(window.location.hash).toBe("#section-b");
     fireEvent.click(screen.getByRole("button", { name: "Home" }));
