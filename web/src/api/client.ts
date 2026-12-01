@@ -9,7 +9,9 @@ import type {
 } from "./publicGraphQLTypes";
 import type {
   AgentApprovalDecision,
+  AgentRequestAnswer,
   AgentSendMessageResponse,
+  AgentSubagentTree,
   AgentViewContext,
   AgentSessionResponse,
   AgentSessionsResponse,
@@ -1067,6 +1069,37 @@ export function respondToAgentApproval(
   return postJSON<{ decision: AgentApprovalDecision }, { responded: boolean }>(
     `/api/agent/sessions/${encodeURIComponent(sessionId)}/approvals/${encodeURIComponent(requestId)}`,
     { decision },
+  );
+}
+
+/** A root's subagents and open requests, with the root stream's cursor (SPEC-0142). */
+export function getAgentSessionTree(rootId: string, options: RequestOptions = {}) {
+  return fetchJSON<AgentSubagentTree>(
+    `/api/agent/sessions/${encodeURIComponent(rootId)}/tree`,
+    requestInit(options),
+  );
+}
+
+/** Answers an open approval or question; `409` when it was answered first elsewhere. */
+export function answerAgentRequest(ownerId: string, requestId: string, answer: AgentRequestAnswer) {
+  return postJSON<AgentRequestAnswer, unknown>(
+    `/api/agent/sessions/${encodeURIComponent(ownerId)}/requests/${encodeURIComponent(requestId)}`,
+    answer,
+  );
+}
+
+export function cancelAgentSubagent(rootId: string, taskId: string) {
+  return postJSON<Record<string, never>, unknown>(
+    `/api/agent/sessions/${encodeURIComponent(rootId)}/subagents/${encodeURIComponent(taskId)}/cancel`,
+    {},
+  );
+}
+
+/** Stops the root's turn and every running subagent; interrupt stays turn-only. */
+export function stopAllAgentSessions(rootId: string) {
+  return postJSON<Record<string, never>, unknown>(
+    `/api/agent/sessions/${encodeURIComponent(rootId)}/stop-all`,
+    {},
   );
 }
 

@@ -702,6 +702,8 @@ export type AgentModelOption = {
 export type AgentHarnessCapabilities = {
   supportsAllowedTools: boolean;
   supportsAllowForSession: boolean;
+  /** The CLI asks structured questions itself; without it chat offers `ask_user` (SPEC-0142). */
+  supportsUserInput?: boolean;
   permissionModes: AgentPermissionMode[];
 };
 
@@ -727,7 +729,96 @@ export type AgentSession = {
   createdAt: string;
   updatedAt: string;
   archived?: boolean;
+  /** Lineage (SPEC-0142): a root's `rootSessionId` is its own id and its depth 0. */
+  parentSessionId?: string;
+  rootSessionId?: string;
+  depth?: number;
+  role?: "root" | "subagent";
+  permissionMode?: AgentPermissionMode;
+  /** A root's subagents, for the session list's badges. */
+  subagents?: AgentSubagentRollup;
 };
+
+export type AgentSubagentRollup = { total: number; active: number; waiting: number };
+
+export type AgentSubagentStatus =
+  | "queued"
+  | "running"
+  | "waiting"
+  | "idle"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+/** One subagent in a root's tree (SPEC-0142 Contract). */
+export type AgentSubagentNode = {
+  /** The task id; `native:<sessionId>:<itemId>` for a CLI's own subagent. */
+  id: string;
+  /** The child session, or the owning session for a native subagent. */
+  sessionId: string;
+  parentSessionId: string;
+  parentTurnId?: string;
+  depth: number;
+  origin: "delegated" | "native";
+  title: string;
+  task?: string;
+  harness?: AgentHarnessKind;
+  model?: string;
+  status: AgentSubagentStatus;
+  summary?: string;
+  activity?: string;
+  toolCount?: number;
+  pendingCount?: number;
+  failure?: string;
+  createdAt: string;
+  updatedAt?: string;
+  completedAt?: string;
+};
+
+export type AgentUserInputOption = { label: string; description?: string };
+
+export type AgentUserInputQuestion = {
+  id: string;
+  header?: string;
+  question: string;
+  options?: AgentUserInputOption[];
+  multiSelect?: boolean;
+  /** Free text besides the options. */
+  allowOther?: boolean;
+  /** Never stored or echoed. */
+  secret?: boolean;
+};
+
+export type AgentUserInputAnswer = { questionId: string; answers: string[] };
+
+/** An open approval or question from the root or any subagent. */
+export type AgentInputRequest = {
+  id: string;
+  /** The session that asked. */
+  sessionId: string;
+  rootSessionId: string;
+  kind: "approval" | "question";
+  source?: "harness" | "mcp";
+  status: "pending" | "answered" | "declined" | "cancelled" | "expired";
+  /** The subagent's title, empty for the root. */
+  title?: string;
+  /** The original `approval-requested` or `user-input-requested` event. */
+  event: AgentEvent;
+  createdAt: string;
+};
+
+export type AgentSubagentTree = {
+  root: AgentSession;
+  nodes?: AgentSubagentNode[];
+  pending?: AgentInputRequest[];
+  /** The root stream's last event id when the tree was read. */
+  cursor: number;
+};
+
+/** An answer to an open request: a decision, or a question's answers. */
+export type AgentRequestAnswer =
+  | { decision: AgentApprovalDecision }
+  | { answers: AgentUserInputAnswer[] };
 
 /** What the user was looking at when they sent a chat message (SPEC-0140). */
 export type AgentViewContext = {
@@ -744,7 +835,8 @@ export type AgentViewContext = {
 export type AgentMessage = {
   id: number;
   sessionId: string;
-  role: "user" | "assistant" | string;
+  /** `delegation` is a subagent's brief; `delivery` carries subagent results to a parent. */
+  role: "user" | "assistant" | "delegation" | "delivery" | string;
   content: string;
   context?: AgentViewContext;
   createdAt: string;
@@ -781,7 +873,14 @@ export type AgentEvent = {
       reasoningOutputTokens?: number;
       totalTokens?: number;
     };
+    /** The CLI's own subagent this event belongs to; empty for the session's agent. */
+    parentItemId?: string;
+    questions?: AgentUserInputQuestion[];
   };
+  /** `subagent-updated` on an ancestor's stream. */
+  subagent?: AgentSubagentNode;
+  /** `descendant-request` and `descendant-request-resolved` on an ancestor's stream. */
+  request?: AgentInputRequest;
   error?: string;
   createdAt: string;
 };

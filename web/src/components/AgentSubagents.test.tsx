@@ -1,0 +1,423 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import type {
+  AgentEvent,
+  AgentInputRequest,
+  AgentMessage,
+  AgentSubagentNode,
+  AgentSubagentTree,
+} from "../api/types";
+import { withFakeEventSource } from "../test/fakeEventSource";
+import { deferredReply, withFakeFetch } from "../test/fakeFetch";
+import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
+import { AgentWorkspace } from "./AgentWorkspace";
+import { readyStatus, session, settingsWith } from "./AgentWorkspace.test-support";
+import { ChatDrawer } from "./ChatDrawer";
+import { setPaneChat } from "./shellPanes";
+
+const root = session({
+  id: "root",
+  title: "Root chat",
+  subagents: { total: 2, active: 1, waiting: 0 },
+});
+
+function event(id: number, type: string, extra: Partial<AgentEvent> = {}): AgentEvent {
+  return {
+    id,
+    sessionId: "root",
+    type,
+    createdAt: `2026-12-01T12:00:${String(id).padStart(2, "0")}Z`,
+    ...extra,
+  };
+}
+
+function node(overrides: Partial<AgentSubagentNode>): AgentSubagentNode {
+  return {
+    id: "task-1",
+    sessionId: "child-1",
+    parentSessionId: "root",
+    parentTurnId: "t1",
+    depth: 1,
+    origin: "delegated",
+    title: "Research notes",
+    harness: "claude",
+    model: "opus",
+    status: "running",
+    activity: "Reading notes/index.md",
+    toolCount: 3,
+    createdAt: "2026-12-01T12:00:02Z",
+    ...overrides,
+  };
+}
+
+const research = node({});
+
+const links = node({
+  id: "task-2",
+  sessionId: "child-2",
+  title: "Check links",
+  status: "completed",
+  activity: "",
+  completedAt: "2026-12-01T12:00:40Z",
+});
+
+const user: AgentMessage = {
+  id: 1,
+  sessionId: "root",
+  role: "user",
+  content: "Split this up",
+  createdAt: "2026-12-01T12:00:00Z",
+};
+
+const rootEvents = [
+  event(1, "turn-started", { result: { turnId: "t1" } }),
+  event(2, "tool-call", {
+    result: { turnId: "t1", itemId: "d1", name: "mcp__rhizome_session__delegate_task" },
+  }),
+  event(3, "tool-call", {
+    result: { turnId: "t1", itemId: "d2", name: "mcp__rhizome_session__delegate_task" },
+  }),
+  event(4, "turn-completed", { result: { turnId: "t1" } }),
+];
+
+function question(id: string, sessionId: string, createdAt: string): AgentInputRequest {
+  return {
+    id,
+    sessionId,
+    rootSessionId: "root",
+    kind: "question",
+    status: "pending",
+    title: sessionId === "root" ? "" : "Research notes",
+    createdAt,
+    event: event(9, "user-input-requested", {
+      sessionId,
+      createdAt,
+      result: {
+        requestId: id,
+        phase: "started",
+        questions: [
+          {
+            id: "scope",
+            header: "Scope",
+            question: "Which notes?",
+            options: [
+              { label: "All notes", description: "Every note in the vault" },
+              { label: "Only this note" },
+            ],
+            allowOther: true,
+          },
+        ],
+      },
+    }),
+  };
+}
+
+function tree(overrides: Partial<AgentSubagentTree> = {}): AgentSubagentTree {
+  return { root, nodes: [research, links], pending: [], cursor: 10, ...overrides };
+}
+
+function serveRoot(http: ReturnType<typeof withFakeFetch>, snapshot = tree(), events = rootEvents) {
+  http
+    .json("GET", "/api/agent/settings", settingsWith(readyStatus))
+    .json("GET", "/api/agent/sessions", { sessions: [root] })
+    .json("GET", "/api/agent/sessions/root", { session: root, messages: [user], events })
+    .json("GET", "/api/agent/sessions/root/tree", snapshot);
+}
+
+function serveChild(http: ReturnType<typeof withFakeFetch>, status: "running" | "idle") {
+  http.json("GET", "/api/agent/sessions/child-1", {
+    session: session({
+      id: "child-1",
+      title: "Research notes",
+      harness: "claude",
+      role: "subagent",
+      parentSessionId: "root",
+      rootSessionId: "root",
+      depth: 1,
+      turnRunning: status === "running",
+    }),
+    messages: [
+      {
+        id: 1,
+        sessionId: "child-1",
+        role: "delegation",
+        content: "Summarize the research notes.",
+        createdAt: "2026-12-01T12:00:02Z",
+      },
+    ],
+    events: [
+      event(1, "turn-started", { sessionId: "child-1", result: { turnId: "c1" } }),
+      event(2, "assistant-text-delta", {
+        sessionId: "child-1",
+        content: "Child result: Research notes",
+        result: { turnId: "c1", itemId: "m1" },
+      }),
+    ],
+  });
+}
+
+describe("Subagents on the Agent page", () => {
+  const http = withFakeFetch();
+  const sources = withFakeEventSource();
+
+  beforeEach(() => window.history.replaceState({}, "", "/agent?session=root"));
+  afterEach(() => window.history.replaceState({}, "", "/"));
+
+  it("applies the root stream's updates after the tree's cursor, in the turn that delegated", async () => {
+    serveRoot(http);
+    render(<AgentWorkspace />);
+
+    const block = await screen.findByRole("region", { name: "2 subagents · 1 running, 1 done" });
+    // The block takes the delegations' place; the tool calls do not show.
+    expect(block.closest("[data-turn-id]")).toHaveAttribute("data-turn-id", "t1");
+    expect(screen.queryByText(/delegate_task/)).toBeNull();
+    expect(within(block).getByText("Reading notes/index.md")).toBeVisible();
+    expect(within(block).getByText(/Claude Code · opus · \d+s · 3 tools/)).toBeVisible();
+
+    // The snapshot already holds update 9; update 11 is new.
+    act(() => {
+      sources
+        .latest()
+        .emitJSON(
+          event(9, "subagent-updated", { subagent: { ...research, status: "failed" } }),
+          "agent_event",
+        );
+    });
+    expect(within(block).queryByText("Failed")).toBeNull();
+    act(() => {
+      sources.latest().emitJSON(
+        event(11, "subagent-updated", {
+          subagent: { ...research, status: "completed", completedAt: "2026-12-01T12:01:02Z" },
+        }),
+        "agent_event",
+      );
+    });
+    expect(await screen.findByRole("region", { name: "2 subagents · 2 done" })).toBeVisible();
+    // Tree updates are not transcript events.
+    expect(screen.queryByText("subagent-updated")).toBeNull();
+    expect(sources.instances.filter((source) => !source.closed)).toHaveLength(1);
+  });
+
+  it("lists the root's own and every subagent's requests oldest first, and Inspect keeps a draft", async () => {
+    const approval = event(5, "approval-requested", {
+      createdAt: "2026-12-01T12:00:05Z",
+      result: { turnId: "t2", requestId: "a1", name: "Run command", command: "make check" },
+    });
+
+    serveRoot(http, tree({ pending: [question("q1", "child-1", "2026-12-01T12:00:07Z")] }), [
+      ...rootEvents,
+      approval,
+    ]);
+    serveChild(http, "running");
+    render(<AgentWorkspace />);
+
+    // The root's approval came first.
+    const dock = await screen.findByRole("region", { name: "Needs your attention" });
+    expect(within(dock).getByRole("region", { name: "Approval requested" })).toBeVisible();
+    expect(within(dock).getByText("1 of 2")).toBeVisible();
+    fireEvent.click(within(dock).getByRole("button", { name: "Next request" }));
+
+    expect(within(dock).getByText("Subagent · Research notes")).toBeVisible();
+    const card = within(dock).getByRole("region", { name: "Question" });
+    fireEvent.keyDown(within(card).getByRole("radio", { name: "All notes" }), { key: "2" });
+    expect(within(card).getByRole("radio", { name: "Only this note" })).toBeChecked();
+
+    fireEvent.click(within(dock).getByRole("button", { name: "Inspect" }));
+    expect(window.location.search).toBe("?session=root&subagent=task-1");
+    expect(await screen.findByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent(
+      "← Root chat›Research notes",
+    );
+    // The same dock, on the same request, with the answer still picked.
+    const kept = screen.getByRole("region", { name: "Needs your attention" });
+    expect(within(kept).getByText("2 of 2")).toBeVisible();
+    expect(within(kept).getByRole("radio", { name: "Only this note" })).toBeChecked();
+    expect(within(kept).queryByRole("button", { name: "Inspect" })).toBeNull();
+  });
+
+  it("opens a subagent at its URL, shows its brief and transcript, and Back returns to the root", async () => {
+    serveRoot(http);
+    serveChild(http, "running");
+    http.json("POST", "/api/agent/sessions/root/subagents/task-1/cancel", { cancelled: true });
+    render(<AgentWorkspace />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Research notes" }));
+    expect(window.location.search).toBe("?session=root&subagent=task-1");
+    expect(await screen.findByText("Child result: Research notes")).toBeVisible();
+    expect(screen.getByText("Delegated task").closest("details")).toHaveTextContent(
+      "Summarize the research notes.",
+    );
+    expect(screen.queryByText("Split this up")).toBeNull();
+    // The root's stream and the open subagent's.
+    expect(
+      sources.instances
+        .filter((source) => !source.closed)
+        .map((source) => new URL(source.url, "http://rhizome.test").pathname),
+    ).toEqual(["/api/agent/sessions/root/events", "/api/agent/sessions/child-1/events"]);
+
+    // A running subagent takes no message until it is stopped.
+    const reply = screen.getByRole("textbox", { name: "Message to subagent" });
+    fireEvent.change(reply, { target: { value: "Also check tags" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Stop it first/);
+    expect(http.count("POST", "/api/agent/sessions/child-1/messages")).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Stop subagent" }));
+    await waitFor(() =>
+      expect(http.count("POST", "/api/agent/sessions/root/subagents/task-1/cancel")).toBe(1),
+    );
+
+    act(() => window.history.back());
+    expect(await screen.findByText("Split this up")).toBeVisible();
+    expect(window.location.search).toBe("?session=root");
+    expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
+  });
+
+  it("shows a CLI's own subagent read-only from its owner's events, outside the root's reply", async () => {
+    const native = node({
+      id: "native:root:item-9",
+      sessionId: "root",
+      origin: "native",
+      title: "Explore code",
+      status: "completed",
+      completedAt: "2026-12-01T12:00:30Z",
+    });
+
+    const events = [
+      event(1, "turn-started", { result: { turnId: "t1" } }),
+      event(2, "subagent", { result: { turnId: "t1", itemId: "item-9", phase: "started" } }),
+      event(3, "tool-call", {
+        result: { turnId: "t1", itemId: "n1", parentItemId: "item-9", name: "Grep" },
+      }),
+      event(4, "assistant-text-delta", {
+        content: "Native done",
+        result: { turnId: "t1", itemId: "n2", parentItemId: "item-9" },
+      }),
+      event(5, "assistant-text-delta", { content: "Root reply", result: { turnId: "t1" } }),
+    ];
+
+    serveRoot(http, tree({ nodes: [native] }), events);
+    render(<AgentWorkspace />);
+
+    expect(await screen.findByText("Root reply")).toBeVisible();
+    expect(screen.queryByText("Native done")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Explore code" }));
+
+    expect(await screen.findByRole("note")).toHaveTextContent("Managed by Claude Code · Read-only");
+    expect(screen.getByText("Native done")).toBeVisible();
+    expect(screen.getByText(/^Grep/)).toBeVisible();
+    expect(screen.queryByText("Root reply")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Message to subagent" })).toBeNull();
+    expect(sources.instances.filter((source) => !source.closed)).toHaveLength(1);
+  });
+
+  it("shows delivered results as one card naming the tasks", async () => {
+    const delivery: AgentMessage = {
+      id: 2,
+      sessionId: "root",
+      role: "delivery",
+      content:
+        "## Research notes\nChild result: Research notes\n## Check links\nChild result: Check links",
+      createdAt: "2026-12-01T12:00:50Z",
+    };
+
+    serveRoot(http);
+    http.json("GET", "/api/agent/sessions/root", {
+      session: root,
+      messages: [user, delivery],
+      events: rootEvents,
+    });
+    render(<AgentWorkspace />);
+
+    const card = await screen.findByRole("region", { name: "Subagent results delivered" });
+    expect(
+      within(card)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Research notes", "Check links"]);
+  });
+});
+
+describe("Subagents in the right pane", () => {
+  const http = withFakeFetch();
+  withFakeEventSource();
+
+  beforeEach(() => {
+    window.history.replaceState({}, "", "/ontology");
+    window.localStorage.setItem("rhizome:chat:session:v1", "root");
+    setPaneChat(true);
+  });
+
+  afterEach(() => window.localStorage.clear());
+
+  it("answers a question from the dock with selectable options, and a 409 closes it", async () => {
+    serveRoot(http, tree({ pending: [question("q1", "child-1", "2026-12-01T12:00:07Z")] }));
+    const answering = deferredReply<{ error: string }>();
+    http.on("POST", "/api/agent/sessions/child-1/requests/q1", () => answering.promise);
+    render(<ChatDrawer />);
+
+    const pane = screen.getByRole("complementary", { name: "Chat" });
+    const card = await within(pane).findByRole("region", { name: "Question" });
+    expect(within(card).getByText("Scope")).toBeVisible();
+
+    // Option text is a label beside a native radio, never inside a button.
+    const option = within(card).getByText("All notes");
+    expect(option.tagName).toBe("LABEL");
+    expect(option.closest("button")).toBeNull();
+    expect(within(card).getByRole("radio", { name: "All notes" })).toHaveAccessibleDescription(
+      "Every note in the vault",
+    );
+
+    // Typing Other picks it; the shortcut submits.
+    fireEvent.change(within(card).getByRole("textbox", { name: "Other answer" }), {
+      target: { value: "Only drafts" },
+    });
+    expect(within(card).getByRole("radio", { name: "Other" })).toBeChecked();
+    fireEvent.keyDown(within(card).getByRole("textbox", { name: "Other answer" }), {
+      key: "Enter",
+      metaKey: true,
+    });
+    await waitFor(() =>
+      expect(http.count("POST", "/api/agent/sessions/child-1/requests/q1")).toBe(1),
+    );
+    expect(
+      JSON.parse(http.requests("POST", "/api/agent/sessions/child-1/requests/q1")[0]?.body ?? ""),
+    ).toEqual({ answers: [{ questionId: "scope", answers: ["Only drafts"] }] });
+
+    // Another window answered first.
+    await act(async () => answering.resolve({ error: "already answered" }, 409));
+    expect(within(pane).queryByRole("region", { name: "Question" })).toBeNull();
+    expect(within(pane).queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the open subagent and its draft, and a finished one takes a new turn", async () => {
+    serveRoot(http, tree({ nodes: [{ ...research, status: "idle" }, links] }));
+    serveChild(http, "idle");
+    http.json("POST", "/api/agent/sessions/child-1/messages", {
+      session: session({ id: "child-1", turnRunning: true }),
+    });
+    render(<ChatDrawer />);
+
+    const pane = screen.getByRole("complementary", { name: "Chat" });
+    const strip = await within(pane).findByRole("button", { name: "2 subagents · 2 done" });
+    expect(strip).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(strip);
+    const current = within(pane).getByRole("region", { name: "Current & active" });
+    fireEvent.click(within(current).getByRole("button", { name: "Research notes" }));
+
+    const reply = await within(pane).findByRole("textbox", { name: "Message to subagent" });
+    expect(within(pane).getByText(/The parent is not rerun/)).toBeVisible();
+    fireEvent.change(reply, { target: { value: "Also check tags" } });
+    fireEvent.click(within(pane).getByRole("button", { name: /Root chat/ }));
+    expect(await within(pane).findByRole("textbox", { name: "Message" })).toBeVisible();
+
+    fireEvent.click(within(pane).getAllByRole("button", { name: "Research notes" })[0]!);
+    const again = await within(pane).findByRole("textbox", { name: "Message to subagent" });
+    expect(again).toHaveValue("Also check tags");
+    fireEvent.keyDown(again, { key: "Enter" });
+    await waitFor(() => expect(http.count("POST", "/api/agent/sessions/child-1/messages")).toBe(1));
+    expect(
+      JSON.parse(http.requests("POST", "/api/agent/sessions/child-1/messages")[0]?.body ?? ""),
+    ).toEqual({ content: "Also check tags" });
+    expect(http.count("POST", "/api/agent/sessions/root/messages")).toBe(0);
+  });
+});

@@ -386,7 +386,7 @@ describe("AgentWorkspace", () => {
     expect(http.count("POST", `/api/agent/sessions/${current.id}/messages`)).toBe(0);
   });
 
-  it("renders approval details, posts a decision, and disables the controls", async () => {
+  it("answers an approval from the dock above the composer and keeps one line for it", async () => {
     const current = session({ turnRunning: true });
 
     const approval: AgentEvent = {
@@ -407,9 +407,12 @@ describe("AgentWorkspace", () => {
     };
 
     setup(http, { current, events: [approval] });
-    http.json("POST", `/api/agent/sessions/${current.id}/approvals/approval-1`, {
-      responded: true,
-    });
+    const answering = deferredReply<{ answered: boolean }>();
+    http.on(
+      "POST",
+      `/api/agent/sessions/${current.id}/requests/approval-1`,
+      () => answering.promise,
+    );
 
     render(<AgentWorkspace />);
     const prompt = await screen.findByRole("region", { name: "Approval requested" });
@@ -417,15 +420,33 @@ describe("AgentWorkspace", () => {
     expect(prompt).toHaveTextContent("make check");
     expect(prompt).toHaveTextContent("AgentWorkspace.tsx");
     expect(prompt).toHaveTextContent("Verify the change");
-    expect(within(prompt).getByRole("button", { name: "Allow for session" })).toBeVisible();
+    expect(within(prompt).getByRole("button", { name: "Allow for this chat" })).toBeVisible();
+    expect(screen.getByText("Waiting for approval: Run command")).toBeVisible();
 
     fireEvent.click(within(prompt).getByRole("button", { name: "Allow" }));
-    await waitFor(() =>
-      expect(http.count("POST", `/api/agent/sessions/${current.id}/approvals/approval-1`)).toBe(1),
-    );
-    expect(await within(prompt).findByText("Decision: allow")).toBeVisible();
 
+    // The card holds its buttons until the answer lands, then closes.
     for (const button of within(prompt).getAllByRole("button")) expect(button).toBeDisabled();
+    await act(async () => answering.resolve({ answered: true }));
+    expect(screen.queryByRole("region", { name: "Approval requested" })).toBeNull();
+    expect(
+      JSON.parse(
+        http.requests("POST", `/api/agent/sessions/${current.id}/requests/approval-1`)[0]?.body ??
+          "{}",
+      ),
+    ).toEqual({ decision: "allow" });
+
+    sources.latest().emitJSON(
+      {
+        id: 4,
+        sessionId: current.id,
+        type: "approval-decision",
+        createdAt: "2026-09-12T12:01:01Z",
+        result: { turnId: "turn-1", requestId: "approval-1", status: "allow" },
+      },
+      "agent_event",
+    );
+    expect(await screen.findByText("Allowed: Run command")).toBeVisible();
   });
 
   it("hides allow-for-session when the approval request does not offer it", async () => {
@@ -445,7 +466,7 @@ describe("AgentWorkspace", () => {
     render(<AgentWorkspace />);
 
     await screen.findByRole("region", { name: "Approval requested" });
-    expect(screen.queryByRole("button", { name: "Allow for session" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Allow for this chat" })).not.toBeInTheDocument();
   });
 
   it("keeps the turn active across a retrying error until completion", async () => {
