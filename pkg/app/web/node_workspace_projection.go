@@ -52,7 +52,7 @@ func (s *Server) untypedNodeWorkspace(ctx context.Context, requestedRef ontology
 	if includes.Rendered {
 		resp.Content.Rendered = &rendered
 	}
-	resp.Capabilities.ReadOnlyReason = sourceownership.ReadOnlyReason(s.cfg.VaultDef.BasePath(), requestedRef.NotePath)
+	resp.Capabilities.ReadOnlyReason = sourceownership.ReadOnlyReason(s.vaultDef().BasePath(), requestedRef.NotePath)
 	resp.FocusedNodeID, resp.Nodes, resp.Edges, resp.Views = buildWorkspaceGraph(&resp, nil, nil)
 	return resp, nil
 }
@@ -80,7 +80,7 @@ func (s *Server) nodeReadScopeWithOverlay(ctx context.Context, defs *ontologyDef
 	if noteReader == nil {
 		noteReader = &obsidian.Note{}
 	}
-	return noderead.NewService(s.cfg.VaultDef, noteReader, store, defs.schema).
+	return noderead.NewService(s.vaultDef(), noteReader, store, defs.schema).
 		WithNoteFormats(s.noteFormats).NewScope(noderead.ScopeOptions{ReadOverlay: overlay})
 }
 
@@ -95,12 +95,13 @@ func (s *Server) resolveNodeProjection(ctx context.Context, defs *ontologyDefini
 		if noteReader == nil {
 			noteReader = &obsidian.Note{}
 		}
-		projection, err := s.nodeProjectionCache.Projection(ctx, s.cfg.VaultDef, noteReader, defs.schema, ref)
+		vaultDef := s.vaultDef()
+		projection, err := s.nodeProjectionCache.Projection(ctx, vaultDef, noteReader, defs.schema, ref)
 		if err != nil {
 			return nil, err
 		}
 		if projection != nil {
-			s.nodeProjectionCache.StartWarmNote(context.Background(), s.cfg.VaultDef, noteReader, defs.schema, projection.Ref.NotePath)
+			s.nodeProjectionCache.StartWarmNote(context.Background(), vaultDef, noteReader, defs.schema, projection.Ref.NotePath)
 		}
 		return projection, nil
 	}

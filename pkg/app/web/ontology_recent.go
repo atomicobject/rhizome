@@ -21,7 +21,7 @@ func (s *Server) ontologyRecentNotes(ctx context.Context, limit int) (OntologyTy
 	if defs != nil {
 		schema = defs.schema
 	}
-	scope := noderead.NewService(s.cfg.VaultDef, s.defaultOntologyNoteReader(), store, schema).NewScope(noderead.ScopeOptions{})
+	scope := noderead.NewService(s.vaultDef(), s.defaultOntologyNoteReader(), store, schema).NewScope(noderead.ScopeOptions{})
 	result, err := scope.RecentNotes(ctx, limit)
 	if err != nil {
 		return OntologyTypeResponse{}, err

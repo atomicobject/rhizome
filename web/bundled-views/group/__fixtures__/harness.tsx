@@ -262,8 +262,13 @@ export async function renderGroupView(
   });
 
   // Blocks that load on their own show a spinner until their reads arrive.
+  // After resetModules each block re-evaluates the kit and its view modules,
+  // which can outlast waitFor's 1s default while the suite's parallel workers
+  // share the CPU. 3s stays inside vitest's 5s test timeout.
   if (options.settle ?? true)
-    await waitFor(() => expect(document.querySelector(".rz-loading")).toBeNull());
+    await waitFor(() => expect(document.querySelector(".rz-loading")).toBeNull(), {
+      timeout: 3_000,
+    });
 
   return { ...view, posted };
 }

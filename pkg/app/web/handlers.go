@@ -368,7 +368,7 @@ func (s *Server) semanticConfig() agentapi.Config {
 		codeIndex, codeProvider := s.runtime.CodeEmbeddings()
 		store := s.runtime.Intel()
 		snapshot = runtimeview.Snapshot{
-			VaultDefinition: s.cfg.VaultDef,
+			VaultDefinition: s.vaultDef(),
 			Configuration:   &resolved,
 			NoteIndex:       noteIndex,
 			NoteProvider:    noteProvider,
