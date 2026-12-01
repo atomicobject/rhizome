@@ -8,6 +8,7 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/sourceownership"
 	"github.com/atomicobject/rhizome/pkg/validate"
+	"github.com/atomicobject/rhizome/pkg/vault/actiondef"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
@@ -154,6 +155,15 @@ func TestAOKBStarterFirstInit(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, loadConfigForTest(t, root).WorkflowTemplateAddons.Enabled, "ao-kb")
 	require.FileExists(t, filepath.Join(root, ".rhizome/modules/ao-kb/actions/check.yaml"))
+	actions, problems, err := actiondef.Load(root)
+	require.NoError(t, err)
+	require.Empty(t, problems)
+	var ids []string
+	for _, action := range actions {
+		ids = append(ids, action.ID)
+	}
+	require.Contains(t, ids, "ao-kb/refresh-bindings")
+	require.Contains(t, ids, "ao-kb/engine-compatibility")
 	requireUpToDate(t, root)
 }
 

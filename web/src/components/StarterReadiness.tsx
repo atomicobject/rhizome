@@ -2,14 +2,20 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import type { components } from "../api/generated";
 import { fetchJSON } from "../api/client";
+import { isJsonObject, isString } from "../api/parse";
 import { queryKeys } from "../api/queryKeys";
 import { subscribeVaultEvents } from "../query/vaultEvents";
+import { offerChatDraft } from "./chat/chatSession";
+import { showChatPane } from "./ChatDrawer";
 import { DisclosureChevron } from "./DisclosureChevron";
 import { inDesktop, requestDesktop } from "./desktopHost";
+import { useLocationSnapshot } from "./locationStore";
 import { StatusIcon, type StatusTone } from "./StatusMark";
 import "./starterReadiness.css";
 
 type Recovery = components["schemas"]["StarterRecovery"];
+
+type ActionEnvelope = components["schemas"]["ActionEnvelope"];
 
 export type StarterState = components["schemas"]["StarterReadiness"];
 
@@ -50,8 +56,35 @@ function Details({ summary, children }: { summary: string; children: ReactNode }
   );
 }
 
+/**
+ * Runs the module's engine compatibility action through the ordinary actions
+ * API, which enforces trust. A missing pinned package can be prepared explicitly.
+ */
+async function runEngineAction(module: string, action: string, prepare: boolean) {
+  const envelope = await fetchJSON<ActionEnvelope>(
+    `/api/v1/actions/${encodeURIComponent(module)}/${encodeURIComponent(action)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prepare }),
+    },
+  );
+
+  if (envelope.status !== "ok")
+    return { offerPrepare: false, message: envelope.reason || "The engine check did not run." };
+
+  const result = isJsonObject(envelope.result) ? envelope.result : {};
+  const status = isString(result.status) ? result.status : "";
+
+  return {
+    offerPrepare: !prepare && result.canPrepare === true,
+    message: isString(result.message) ? result.message : status,
+  };
+}
+
 function StarterRow({ item }: { item: StarterState }) {
   const [value, setValue] = useState("");
+  const { pathname } = useLocationSnapshot();
 
   const mutation = useMutation({
     mutationFn: (request: { kind: "retry" } | { kind: "choice"; value: string }) =>
@@ -62,6 +95,11 @@ function StarterRow({ item }: { item: StarterState }) {
       }),
   });
 
+  const engineCheck = useMutation({
+    mutationFn: ({ action, prepare }: { action: string; prepare: boolean }) =>
+      runEngineAction(item.module, action, prepare),
+  });
+
   const desktop = inDesktop();
   const state = states[item.state];
   const title = item.title || "Starter";
@@ -69,6 +107,10 @@ function StarterRow({ item }: { item: StarterState }) {
   const install = find(item, "install");
   const review = find(item, "review");
   const choice = find(item, "choice");
+  const engine = find(item, "engine");
+  // The Agent page has no right pane; it is the full chat.
+  const repair = pathname.startsWith("/agent") ? undefined : find(item, "repair");
+  const engineResult = engine ? engineCheck.data : undefined;
   // Trust is part of readiness, so trusting the repository resumes setup on its own.
   const retry = trust ? undefined : find(item, "retry");
   const settings = desktop ? (trust ?? install) : undefined;
@@ -137,6 +179,39 @@ function StarterRow({ item }: { item: StarterState }) {
             {hint ? <p className="starter-readiness__hint">{hint}</p> : null}
           </Details>
         ) : null}
+        {engine ? (
+          <button
+            type="button"
+            className="button button--ghost"
+            disabled={engineCheck.isPending}
+            onClick={() => engineCheck.mutate({ action: engine.action, prepare: false })}
+          >
+            {engine.label}
+          </button>
+        ) : null}
+        {engine && engineResult?.offerPrepare ? (
+          <button
+            type="button"
+            className="button button--ghost"
+            disabled={engineCheck.isPending}
+            onClick={() => engineCheck.mutate({ action: engine.action, prepare: true })}
+          >
+            Prepare pinned engine
+          </button>
+        ) : null}
+        {repair ? (
+          <button
+            type="button"
+            className="button button--ghost"
+            title="Drafts a repair request in Chat for you to edit and send"
+            onClick={() => {
+              offerChatDraft(repair.prompt);
+              showChatPane();
+            }}
+          >
+            {repair.label}
+          </button>
+        ) : null}
         {retry ? (
           <button
             type="button"
@@ -170,6 +245,15 @@ function StarterRow({ item }: { item: StarterState }) {
       {mutation.error ? (
         <p className="starter-readiness__error" role="alert">
           {mutation.error.message}
+        </p>
+      ) : null}
+      {engine && (engineCheck.isPending || engineResult || engineCheck.error) ? (
+        <p className="starter-readiness__engine" aria-live="polite">
+          {engineCheck.isPending
+            ? engineCheck.variables.prepare
+              ? "Preparing the engine…"
+              : "Checking the engine…"
+            : (engineResult?.message ?? engineCheck.error?.message)}
         </p>
       ) : null}
     </div>

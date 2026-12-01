@@ -14,5 +14,23 @@
     "kits/core/_build/modules/experience.yaml": "sha256:85d1ad42071cc0af7a4e41f70fd25cb8d6ae6594291ce927f453b7a1e6fcf77e",
     "kits/core/_build/modules/org.yaml": "sha256:31e750b617d5b9f9c690b8d8b5ffe306a2acbb469e8b8bc0b65239ef765151eb",
     "kits/core/_build/modules/workspace.yaml": "sha256:a4d34042f2afec6358ac06e402149a1bad797dba8c49833bc6d8298a59e9529a"
+  },
+  "trusted": {
+    "3.158.0": {
+      "revision": "e0686bcc64e471600bf450e6dfec31d1503558ec",
+      "files": {
+        "__init__.py": "sha256:493748d7e51826ae30774ded378fdab84604367b40f7154ee0bcfb751337d88f",
+        "product.py": "sha256:10aeaa59af09ce98c58cc599c3999605b1ef1ea7e5f1660968d664e6183dbb65",
+        "vault.py": "sha256:8d40822e7a20cb9ddfdf6d253572ebfee98a843a3bbcda7fae03c5b974425e32",
+        "kits/core/_build/metamodel.py": "sha256:b451c69c111c999a68b97feb6dadc62eab6070d5697852ffc2ec058bf77a3eb9",
+        "kits/core/_build/account.py": "sha256:18a73ab2140b867843bd374fd0b02b68b3986bd461f77d5ece31f51dfbe10ea5",
+        "kits/core/_build/_kbcore.py": "sha256:1b92af2cb7b404eebacea40ed964fb54b6c554d948b909b0fc557df26ffb113c",
+        "kits/core/_build/metamodel.schema.yaml": "sha256:7f3e5886bbd70ca309de5734b4ec9727a62fff5eef8fb00a91174dbe89d46189",
+        "kits/core/_build/standard-metamodel.yaml": "sha256:73a2b223595c38f49822a8e90a7ee6b3e89ba4032d6827c8795060176c2f0756",
+        "kits/core/_build/modules/experience.yaml": "sha256:c32fdb0295b4f05e7ed779a85fd36d82b629e86ecb4117016ee6c3fa0211b48a",
+        "kits/core/_build/modules/org.yaml": "sha256:31e750b617d5b9f9c690b8d8b5ffe306a2acbb469e8b8bc0b65239ef765151eb",
+        "kits/core/_build/modules/workspace.yaml": "sha256:c1531453347bf3ddc7512489cc29cb9999336d8fb95d6817cadd510659b0e761"
+      }
+    }
   }
 }

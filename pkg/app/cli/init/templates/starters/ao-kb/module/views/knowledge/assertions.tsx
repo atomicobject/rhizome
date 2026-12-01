@@ -17,7 +17,7 @@ import type { OAssertion, Site } from "./lib/site.ts";
 import { NO_KIND, STORED_LABEL, breakdown } from "./lib/kinds.ts";
 import { useCoverage } from "./data.tsx";
 import { DateValue, Empty, Filters, Page, Record, StatusBadges, useFilters } from "./parts.tsx";
-import { GROUP, useSite } from "./site/data.tsx";
+import { GROUP, useKbFacts, useSite } from "./site/data.tsx";
 
 /** US4: one line of counts for the rows shown. Each raw kind and stored-confidence count sets
  * its param and keeps the list's other filters, so the list it opens has that count. */
@@ -112,6 +112,8 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
   const filters = useFilters(),
     citations = useCoverage(data),
     { setViewParams } = usePageNavigation();
+  const products = useKbFacts().data?.products ?? [];
+  const product = products.includes(filters.product) ? filters.product : undefined;
   const [key, direction] = filters.sort.split("-");
   const value = (a: Assertion) => {
     switch (key) {
@@ -143,6 +145,7 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
       return (
         !!o &&
         match(o) &&
+        (!product || a.products?.includes(product) || a.products?.includes("*")) &&
         (!text || `${name(a)} ${a.aoId ?? ""} ${claimText(a)}`.toLocaleLowerCase().includes(text))
       );
     })
@@ -153,7 +156,7 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
     );
   return (
     <>
-      <Filters data={data} />
+      <Filters data={data} products={products} />
       <ParamNote site={site} />
       <Breakdown rows={rows.map(of).filter((o): o is OAssertion => !!o)} />
       <Section

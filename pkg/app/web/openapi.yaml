@@ -1792,6 +1792,20 @@ components:
             kind: {type: string, enum: [retry, trust, install, review]}
             label: {type: string}
             paths: {type: array, items: {type: string}}
+        - type: object
+          description: Drafts prompt, the module's repair instructions with the bounded failure, in Chat without sending it. Offered only for a failed or blocked setup of a valid, trusted module.
+          required: [kind, label, prompt]
+          properties:
+            kind: {type: string, enum: [repair]}
+            label: {type: string}
+            prompt: {type: string}
+        - type: object
+          description: Runs the module's action through POST /api/v1/actions/{module}/{action} with a boolean prepare input. It never retries setup. Offered only for a failed or blocked setup of a valid, trusted module.
+          required: [kind, label, action]
+          properties:
+            kind: {type: string, enum: [engine]}
+            label: {type: string}
+            action: {type: string}
     ViewPreferenceContext:
       type: object
       additionalProperties: false

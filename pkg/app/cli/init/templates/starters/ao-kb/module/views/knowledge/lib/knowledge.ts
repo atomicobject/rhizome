@@ -55,6 +55,7 @@ export type RecordLink = {
 export type CitationRow = { recordedLink?: string | null; sources: RecordLink[] };
 export type Assertion = RecordLink & {
   content: string;
+  products?: string[] | null;
   kind?: string | null;
   confidence?: string | null;
   status?: string | null;

@@ -66,24 +66,30 @@ export function readCitations(refs: string[], signal?: AbortSignal) {
   return readNodes<CitationRead>(refs, CITATION_SELECTION, { signal });
 }
 
-/** The recorded AO profile from the knowledge manifest, and the vault name for a KB with no `_moc.md`. */
+/** The recorded AO profile and shared product registry, plus the vault name. */
 export function useKbFacts() {
   return useQuery({
     queryKey: ["ao-kb", "kb-facts"],
     queryFn: async () => {
-      const [profile, status] = await Promise.all([
+      const [context, status] = await Promise.all([
         readVaultText(BINDING_MANIFESTS.knowledge)
           .then((text) => {
-            const profile = JSON.parse(text ?? "null")?.context?.profile;
-            return typeof profile === "string" ? profile : undefined;
+            const manifest: unknown = JSON.parse(text ?? "null");
+            if (manifest && typeof manifest === "object" && "context" in manifest) {
+              return manifest.context;
+            }
           })
           .catch(() => undefined),
         fetch("/api/v1/status").then((r) => (r.ok ? r.json() : {})) as Promise<{
           vaultName?: unknown;
         }>,
       ]);
+      const data = context && typeof context === "object" ? context : {};
       return {
-        profile,
+        profile: "profile" in data && typeof data.profile === "string" ? data.profile : undefined,
+        products: "products" in data && Array.isArray(data.products)
+          ? data.products.filter((slug: unknown): slug is string => typeof slug === "string")
+          : [],
         vault: typeof status?.vaultName === "string" ? status.vaultName : "This KB",
       };
     },

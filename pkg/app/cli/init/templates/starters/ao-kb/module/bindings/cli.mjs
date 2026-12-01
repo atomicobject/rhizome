@@ -13,30 +13,31 @@ import {acquire} from './lock.mjs';
 const directory = path.dirname(fileURLToPath(import.meta.url));
 try {
   const {values: flags, positionals} = parseArgs({allowPositionals: true, options: {
-    root: {type: 'string'}, product: {type: 'string'}, toolkit: {type: 'string'}, single: {type: 'boolean'}}});
+    root: {type: 'string'}, product: {type: 'string'}, toolkit: {type: 'string'}, single: {type: 'boolean'}, 'knowledge-only': {type: 'boolean'}}});
   let input = {};
   // Actions write their input to a blocking pipe; a non-blocking empty stdin (agent shells) is direct CLI use.
   try { if (!process.stdin.isTTY) input = JSON.parse(readFileSync(0, 'utf8').trim() || '{}'); }
   catch (error) { if (error.code !== 'EAGAIN') throw error; }
   if (!input || Array.isArray(input) || typeof input !== 'object') throw new Error('ao_action_input: expected a JSON object');
   for (const [key, value] of Object.entries(input)) {
-    if (!['root', 'product', 'toolkit', 'single'].includes(key) || typeof value !== (key === 'single' ? 'boolean' : 'string')) throw new Error(`ao_action_input: invalid ${key}`);
+    if (!['root', 'product', 'toolkit', 'single', 'knowledge-only'].includes(key) || typeof value !== (['single', 'knowledge-only'].includes(key) ? 'boolean' : 'string')) throw new Error(`ao_action_input: invalid ${key}`);
   }
   const values = {...input, ...flags};
   const root = await realpath(values.root || path.resolve(directory, '../../../..'));
   const command = positionals[0];
   if (positionals.length !== 1 || !['check', 'refresh-bindings', 'index'].includes(command)) throw new Error('usage: cli.mjs check|refresh-bindings|index [--root account] [--product slug|--single] [--toolkit package-dir]');
   if (values.product && values.single) throw new Error('choose --product or --single');
-  if (command !== 'refresh-bindings' && (values.product || values.single || values.toolkit)) throw new Error('selection options belong to refresh-bindings; check and index use the persisted selection');
+  const knowledgeOnly = values['knowledge-only'];
+  if (command !== 'refresh-bindings' && (values.product || values.single || values.toolkit || knowledgeOnly)) throw new Error('selection options belong to refresh-bindings; check and index use the persisted selection');
   if (command === 'refresh-bindings') {
     const previous = await readJSON(path.join(directory, 'selection.json'));
     const selection = {formatVersion: 1, accountRoot: '.', product: values.single ? null : values.product ?? previous?.product ?? null,
       toolkit: values.toolkit ? await realpath(values.toolkit) : previous?.toolkit ?? null};
-    const manifest = await refresh({root, directory, selection});
+    const manifest = await refresh({root, directory, selection, knowledgeOnly});
     // Report the state the check computes, never an assumed one.
     const report = await check({root, directory});
     process.stdout.write(json({...report, manifest}));
-    if (!report.bindingsReady) process.exitCode = 1;
+    if (!(knowledgeOnly ? report.knowledgeReady : report.bindingsReady)) process.exitCode = 1;
   } else if (command === 'check') {
     const report = await check({root, directory});
     process.stdout.write(json(report));
@@ -45,14 +46,16 @@ try {
     const lock = await acquire(directory);
     try {
       const before = await check({root, directory});
-      if (!before.bindingsReady) throw new Error('ao_bindings_stale: refresh bindings before indexing');
+      const partial = before.sharedMultiFlat && before.knowledgeReady && !before.bindingsReady;
+      if (!before.bindingsReady && !partial) throw new Error('ao_bindings_stale: refresh bindings before indexing');
       // Below schemaVersion 8 the model is not applicable: no model export or model-record verification.
-      const model = before.bindings.model.status !== 'not applicable';
+      const model = !partial && before.bindings.model.status !== 'not applicable';
       const manifest = await readJSON(path.join(directory, 'manifest.json'));
       const knowledge = await readJSON(path.join(directory, 'knowledge-manifest.json'));
       const selected = await readJSON(path.join(directory, 'selection.json'));
       const signed = async () => indexSignature(root, model ? await adapter(root, directory, selected, {offline: true}) : null, selected.product);
       const signature = await signed();
+      const knowledgeSignature = before.sharedMultiFlat && (model ? await indexSignature(root, null) : signature);
       run(process.env.RZM || 'rzm', ['index'], {cwd: root, timeout: 0});
       if (model) await verifyIndex(root, await adapter(root, directory, selected, {offline: true}));
       await verifyKnowledgeIndex(root);
@@ -60,11 +63,16 @@ try {
       const current = await readJSON(path.join(directory, 'manifest.json'));
       const currentKnowledge = await readJSON(path.join(directory, 'knowledge-manifest.json'));
       const sourceSignature = await signed();
-      if (!after.bindingsReady || current?.fingerprint !== manifest?.fingerprint || currentKnowledge.fingerprint !== knowledge.fingerprint || signature !== sourceSignature) throw new Error('ao_index_inputs_changed: index inputs changed while indexing; run rzm ao-kb refresh-bindings, then node .rhizome/modules/ao-kb/bindings/cli.mjs index. No index receipt was issued');
-      await atomic(path.join(directory, 'index-receipt.json'), json(model
-        ? {formatVersion: 1, fingerprint: manifest.fingerprint, knowledgeFingerprint: knowledge.fingerprint, sdlHash: manifest.sdlHash, sourceSignature}
-        : {formatVersion: 1, model: 'not applicable', knowledgeFingerprint: knowledge.fingerprint, sourceSignature}));
-      process.stdout.write(json({...after, indexReady: true}));
+      const knowledgeSourceSignature = before.sharedMultiFlat && (model ? await indexSignature(root, null) : sourceSignature);
+      if (!(partial ? after.knowledgeReady : after.bindingsReady) || (model && current?.fingerprint !== manifest?.fingerprint) ||
+          currentKnowledge?.fingerprint !== knowledge.fingerprint || signature !== sourceSignature || knowledgeSignature !== knowledgeSourceSignature) {
+        throw new Error('ao_index_inputs_changed: index inputs changed while indexing; run rzm ao-kb refresh-bindings, then node .rhizome/modules/ao-kb/bindings/cli.mjs index. No index receipt was issued');
+      }
+      await atomic(path.join(directory, 'index-receipt.json'), json({formatVersion: 1,
+        ...(model ? {fingerprint: manifest.fingerprint, sdlHash: manifest.sdlHash} : {model: partial ? 'pending' : 'not applicable'}),
+        knowledgeFingerprint: knowledge.fingerprint, sourceSignature,
+        ...(knowledgeSourceSignature ? {knowledgeSourceSignature} : {})}));
+      process.stdout.write(json({...after, indexReady: !partial, knowledgeIndexReady: true}));
     } finally { await lock.release(); }
   }
 } catch (error) {

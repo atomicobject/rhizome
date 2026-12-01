@@ -10,7 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 BINDINGS = HERE.parents[1] / "pkg/app/cli/init/templates/starters/ao-kb/module/bindings"
 sys.path.insert(0, str(BINDINGS))
-from adapter import export, load_engine  # noqa: E402
+from adapter import PIN, TRUSTED, export, load_engine  # noqa: E402
 
 
 class AdapterTests(unittest.TestCase):
@@ -19,7 +19,16 @@ class AdapterTests(unittest.TestCase):
         self.addCleanup(self.scratch.cleanup)
         self.root = Path(self.scratch.name)
         shutil.copytree(HERE / "account", self.root, dirs_exist_ok=True)
-        self.engine, _, _ = load_engine()
+        self.engine, _, self.loaded = load_engine()
+        # The fixture pins the baseline; the suite also runs against every other trusted engine.
+        if self.loaded is not PIN:
+            self.pin_all(self.root, self.loaded["version"])
+
+    def pin_all(self, root, version, source=None):
+        for path in root.glob("**/.kb/config/manifest.json"):
+            doc = json.loads(path.read_text())
+            doc["siteEngine"] = {"version": version, **({"source": source} if source else {})}
+            path.write_text(json.dumps(doc))
 
     def product_doc(self):
         path = self.root / "products/alpha/artifacts/_assets/_model/lane.yaml"
@@ -31,9 +40,12 @@ class AdapterTests(unittest.TestCase):
 
     def test_live_export_matches_offline_intermediate(self):
         got = export(self.root, "alpha")
-        want = json.loads((HERE / "intermediate.json").read_text())
-        # JSON serialisation normalises AO's tuples without changing occurrence order.
-        self.assertEqual(want, json.loads(json.dumps(got, default=str)))
+        if self.loaded is PIN:
+            # The intermediate was captured with the baseline engine, whose standard metamodel it embeds.
+            want = json.loads((HERE / "intermediate.json").read_text())
+            # JSON serialisation normalises AO's tuples without changing occurrence order.
+            self.assertEqual(want, json.loads(json.dumps(got, default=str)))
+        self.assertEqual(got["toolkit"]["revision"], self.loaded["revision"])
         self.assertEqual(got, export(self.root, "alpha"))
         service = next(k for k in got["kinds"] if k["name"] == "service")
         self.assertIn("project_detail", service["fields"])
@@ -208,6 +220,11 @@ class AdapterTests(unittest.TestCase):
         for name in ("manifest.json", "metamodel.yaml"):
             (self.root / ".kb/config" / name).unlink()
         (self.root / ".kb/config/vault.md").write_text('---\nschemaVersion: 8\nproductMode: single\nproducts: ["solo"]\n---\n')
+        if self.loaded is not PIN:
+            # A KB that pins no engine reads with the baseline, never another trusted revision.
+            with self.assertRaisesRegex(ValueError, f"pins kb-site@{PIN['version']} but the loaded reader"):
+                export(self.root, None)
+            return
         got = export(self.root, None)
         self.assertEqual(got["records"], [])
         self.assertIn({"path": ".kb/config/manifest.json", "hash": None}, got["inputs"])
@@ -215,6 +232,63 @@ class AdapterTests(unittest.TestCase):
         (self.root / ".kb/config/manifest.json").write_text('{"siteEngine":{"version":"9.0.0"}}')
         with self.assertRaisesRegex(ValueError, "ao_toolkit_pin"):
             export(self.root, None)
+
+
+    def test_account_and_product_manifests_pin_one_trusted_engine(self):
+        account = self.root / ".kb/config/manifest.json"
+        product = self.root / "products/alpha/.kb/config/manifest.json"
+        account.write_text("{}")
+        with self.assertRaisesRegex(ValueError, r"ao_toolkit_pin: \.kb/config/manifest\.json siteEngine must pin a trusted"):
+            export(self.root, "alpha")
+        self.pin_all(self.root, self.loaded["revision"])
+        self.assertFalse(any(d["severity"] == "error" for d in export(self.root, "alpha")["diagnostics"]))
+        self.pin_all(self.root, self.loaded["version"], "git+https://example.com/fork")
+        with self.assertRaisesRegex(ValueError, "ao_toolkit_pin.*never fetches another"):
+            export(self.root, "alpha")
+        other = next((e for e in TRUSTED.values() if e is not self.loaded), None)
+        if other is None:
+            self.skipTest("one trusted engine")
+        self.pin_all(self.root, self.loaded["version"])
+        account.write_text(json.dumps({"siteEngine": {"version": other["version"]}}))
+        with self.assertRaisesRegex(ValueError, f"account pins kb-site@{other['version']} but products/alpha"):
+            export(self.root, "alpha")
+        product.write_text(account.read_text())
+        with self.assertRaisesRegex(ValueError, f"pins kb-site@{other['version']} but the loaded reader is kb-site@{self.loaded['version']}"):
+            export(self.root, "alpha")
+
+    def booking_multi_flat(self, mode="multi-flat"):
+        import yaml
+        root = self.root / "flat"
+        shutil.copytree(HERE.parent / "ao-kb/booking", root)
+        (root / ".kb/config/vault.md").write_text(f"---\nschemaVersion: 8\nproductMode: {mode}\nproducts: [booking, referrals]\n---\n")
+        self.pin_all(root, self.loaded["version"])
+        path = root / "artifacts/_assets/_model/features.yaml"
+        doc = yaml.safe_load(path.read_text())
+        doc["features"][0]["products"] = ["booking"]
+        doc["features"][1]["products"] = ["referrals"]
+        doc["features"].append({"id": "FEAT-shared", "t": "Shared intake", "capability": "CAP-booking", "products": ["*"]})
+        path.write_text(yaml.safe_dump(doc, sort_keys=False))
+        return root
+
+    def test_markerless_multi_flat_reads_the_account_as_one_shared_graph(self):
+        root = self.booking_multi_flat()
+        got = export(root, None)
+        self.assertFalse(any(d["severity"] == "error" for d in got["diagnostics"]))
+        self.assertEqual(got["context"], {"accountRoot": ".", "product": None, "productRoot": "."})
+        self.assertEqual({s["compositionOrigin"] for s in got["sources"]}, {"single"})
+        self.assertTrue(all(s["membership"] is None for s in got["sources"]))
+        self.assertEqual(set(got["oracle"]["rows"]["feature"]), {"FEAT-book", "FEAT-cancel", "FEAT-shared"})
+        features = {r["key"]: r for r in got["records"] if r["kind"] == "feature"}
+        self.assertEqual(features["FEAT-shared"]["address"], "/features/2")
+        self.assertIn({"from": "feature:FEAT-shared", "to": "capability:CAP-booking"},
+                      [{"from": e["from"], "to": e["to"]} for e in got["oracle"]["edges"]])
+        # Product filtering is the knowledge stage's; a markerless account has no product root to select.
+        with self.assertRaisesRegex(ValueError, "ao_product_invalid"):
+            export(root, "booking")
+
+    def test_markerless_multi_nested_still_needs_product_roots(self):
+        with self.assertRaisesRegex(ValueError, "ao_product_setup_incomplete"):
+            export(self.booking_multi_flat("multi-nested"), None)
 
 
 if __name__ == "__main__":

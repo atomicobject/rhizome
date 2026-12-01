@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { knowledge, indexSignature, siteInventory } from '../../templates/starters/ao-kb/module/bindings/knowledge.mjs';
 import { refresh, check } from '../../templates/starters/ao-kb/module/bindings/publish.mjs';
 import { hash, readJSON } from '../../templates/starters/ao-kb/module/bindings/runtime.mjs';
+import { assess } from '../../templates/starters/ao-kb/module/scripts/readiness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../../../../..');
@@ -52,6 +53,40 @@ async function authored(root) {
   }
   return files;
 }
+
+test('a markerless multi-flat KB certifies Markdown indexing even when the model engine is missing', unix, async t => {
+  const { root, directory } = await install(t, path.join(repo, 'testdata/ao-kb/booking'));
+  const { env, log } = await bin(root);
+  const kb = '.kb/config/vault.md';
+  await writeFile(path.join(root, kb), '---\nschemaVersion: 8\nproductMode: multi-flat\nproducts: [booking, referrals, waitlist, payments]\n---\n');
+  await writeFile(path.join(root, '.kb/config/manifest.json'), '{"siteEngine":{"version":"3.158.0"}}');
+  await rm(path.join(root, '.rhizome/source-ownership.yml'));
+  const before = await authored(root);
+  const report = spawnSync(process.execPath, [path.join(directory, 'cli.mjs'), 'refresh-bindings'], {
+    cwd: root, env, input: JSON.stringify({single: true, 'knowledge-only': true}), encoding: 'utf8',
+  });
+  assert.equal(report.status, 0, report.stdout + report.stderr);
+  assert.deepEqual((await readJSON(path.join(directory, 'knowledge-manifest.json'))).context.products,
+    ['booking', 'referrals', 'waitlist', 'payments']);
+  assert.equal((await readJSON(path.join(directory, 'selection.json'))).product, null);
+  const missing = options => check({...options, checkDependencies: async () => ({uv: {ready: false, message: 'uv is missing'}})});
+  assert.equal((await assess(root, {check: missing})).next, 'index');
+
+  const indexed = cli(root, env, 'index');
+  assert.equal(indexed.exit, 0, JSON.stringify(indexed));
+  assert.equal(indexed.knowledgeIndexReady, true);
+  assert.equal(indexed.indexReady, false);
+  assert.equal(indexed.bindings.model.status, 'dependency missing');
+  assert.match(await log(), /^index$/m);
+  assert.equal((await readJSON(path.join(directory, 'index-receipt.json'))).model, 'pending');
+  assert.deepEqual(await authored(root), before);
+
+  const blocked = await assess(root, {check: missing, verify: async () => {}});
+  assert.equal(blocked.next, 'blocked');
+  assert.match(blocked.reason, /Shared knowledge is available.*\n.*uv is missing/);
+  await writeFile(path.join(root, 'assertions/changed.md'), '# A newly authored assertion\n');
+  assert.equal((await assess(root, {check: missing})).next, 'index');
+});
 
 test('a schemaVersion 5 KB sets up knowledge-only, without uv, and its files never change', unix, async t => {
   const { root, directory } = await install(t, legacy);

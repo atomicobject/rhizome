@@ -12,6 +12,10 @@ from attribution import inventory
 
 HERE = Path(__file__).resolve().parent
 PIN = json.loads((HERE / "toolkit-pin.json").read_text())
+# The top-level entry is the baseline reader for a KB that pins no site engine; `trusted` adds exact revisions.
+TRUSTED = {PIN["version"]: PIN, **{v: {**e, "version": v, "source": PIN["source"]} for v, e in PIN.get("trusted", {}).items()}}
+SOURCES = (PIN["source"], "git+ssh://git@github.com/atomicobject/atomic-ai-prompt-toolkit")
+NAMES = ", ".join(f"kb-site@{v}" for v in TRUSTED)
 
 
 def digest(data):
@@ -25,9 +29,14 @@ def load_engine():
     if sys.version_info < (3, 11) or yaml.__version__ != "6.0.3":
         raise ValueError("ao_python_dependency: requires Python >=3.11 and PyYAML 6.0.3")
     package = Path(kb_site.__file__).resolve().parent
-    for rel, expected in PIN["files"].items():
-        if digest((package / rel).read_bytes()) != expected:
-            raise ValueError(f"ao_toolkit_incompatible: {rel} differs from {PIN['revision']}")
+    entry = TRUSTED.get(getattr(kb_site, "__version__", None))
+    if entry is None:
+        raise ValueError(f"ao_toolkit_untrusted: kb-site {getattr(kb_site, '__version__', '(unknown)')} is not a trusted revision; "
+                         f"Rhizome reads {NAMES}")
+    for rel, expected in entry["files"].items():
+        path = package / rel
+        if not path.is_file() or digest(path.read_bytes()) != expected:
+            raise ValueError(f"ao_toolkit_incompatible: {rel} differs from kb-site@{entry['version']} ({entry['revision']})")
     build = package / "kits/core/_build"
     # AO uses bare co-located imports; bind them explicitly so a vault/account directory cannot shadow them.
     def module(name, filename):
@@ -42,7 +51,7 @@ def load_engine():
     for name in ("resolve", "load_standard", "_yaml", "_fields_of", "_find_container_for", "_leaf_id", "model_doc"):
         if not callable(getattr(engine, name, None)):
             raise ValueError(f"ao_adapter_contract: missing {name}")
-    return engine, product, package
+    return engine, product, entry
 
 
 def selected_context(root, slug, product):
@@ -58,7 +67,8 @@ def selected_context(root, slug, product):
     roots = product.product_roots(str(root))
     if roots and not slug:
         raise ValueError("ao_product_required: product roots found; refresh-bindings --product <slug> persists selection")
-    if not roots and fm.get("productMode", "single") != "single":
+    # AO builds a multi-flat vault without product roots as one site: the account's shared graph.
+    if not roots and fm.get("productMode", "single") not in ("single", "multi-flat"):
         raise ValueError("ao_product_setup_incomplete: registry has no marked product roots")
     if slug:
         if slug not in roots:
@@ -78,9 +88,38 @@ def owned_config(site, product):
     return [owns] if isinstance(owns, str) else list(owns)
 
 
+def pinned_engine(root, slug):
+    """The trusted entry the account manifest, and a selected product's manifest, pin; None when an unscoped KB
+    never enabled AO's site engine."""
+    chosen = None
+    for rel in dict.fromkeys([".kb/config/manifest.json"] + ([f"products/{slug}/.kb/config/manifest.json"] if slug else [])):
+        path = root / rel
+        pin = (json.loads(path.read_text()).get("siteEngine") if path.is_file() else None) or None
+        if pin is None and not slug:
+            continue
+        source = str((pin or {}).get("source") or SOURCES[0]).removesuffix(".git")
+        entry = next((e for e in TRUSTED.values() if str((pin or {}).get("version")) in (e["version"], e["revision"])), None)
+        if pin is None or source not in SOURCES or entry is None:
+            raise ValueError(f"ao_toolkit_pin: {rel} siteEngine must pin a trusted kb-site revision ({NAMES}); "
+                             "Rhizome never fetches another")
+        if chosen is not None and chosen is not entry:
+            raise ValueError(f"ao_toolkit_pin: the account pins kb-site@{chosen['version']} but {rel} pins kb-site@{entry['version']}")
+        chosen = entry
+    return chosen
+
+
 def export(root, slug):
-    engine, product, package = load_engine()
+    engine, product, loaded = load_engine()
     site, registered = selected_context(root, slug, product)
+    diagnostics = []
+    pinned = pinned_engine(root, slug)
+    if pinned is None:
+        # A knowledge-only KB that never enabled AO's site engine: the baseline reader is the only one.
+        diagnostics.append({"code": "ao_site_engine_absent", "severity": "note", "path": ".kb/config/manifest.json",
+                            "message": "No AO site engine is pinned; the model is read with the inspected baseline reader"})
+    if (pinned or PIN) is not loaded:
+        raise ValueError(f"ao_toolkit_pin: the KB pins kb-site@{(pinned or PIN)['version']} but the loaded reader is "
+                         f"kb-site@{loaded['version']}; refresh bindings so Rhizome runs the pinned revision")
     engine.require_current_schema(str(site))
     owns = owned_config(site, product) if slug else []
     # AO's site-scoped commands mirror the account's config over the product root before reading it
@@ -91,19 +130,6 @@ def export(root, slug):
     # resolve_vault(project root), without writing the mirror.
     mm = engine.resolve(engine.load_standard(), (engine._yaml(str(project_file)) or {}) if project_file.is_file() else None)
     schema = engine.load_schema()
-    manifest = site / ".kb/config/manifest.json"
-    diagnostics = []
-    if not slug and not manifest.is_file():
-        # A knowledge-only KB that never enabled AO's site engine: the pinned reader is the only one.
-        diagnostics.append({"code": "ao_site_engine_absent", "severity": "note", "path": ".kb/config/manifest.json",
-                            "message": "No AO site engine is pinned; the model is read with the inspected baseline reader"})
-    else:
-        pin = json.loads(manifest.read_text()).get("siteEngine", {}) if manifest.is_file() else {}
-        if str(pin.get("version")) not in (PIN["version"], PIN["revision"]):
-            raise ValueError("ao_toolkit_pin: manifest siteEngine.version is not the supported baseline")
-        sources = (PIN["source"], "git+ssh://git@github.com/atomicobject/atomic-ai-prompt-toolkit")
-        if pin.get("source", PIN["source"]).removesuffix(".git") not in sources:
-            raise ValueError("ao_toolkit_pin: manifest siteEngine.source is not the supported toolkit")
     inputs = {}
 
     def relative(path):
@@ -224,7 +250,7 @@ def export(root, slug):
                         and not (k == overlaid and f == "reads_fields")} for rid, row in values.items()}
               for k, values in oracle_rows.items() if values}
     return {"formatVersion": 1, "compilerVersion": "1", "providerContract": "RECORD-1",
-            "toolkit": {"version": PIN["version"], "revision": PIN["revision"], "schemaVersion": engine.SCHEMA_VERSION, "pyYamlVersion": "6.0.3"},
+            "toolkit": {"version": loaded["version"], "revision": loaded["revision"], "schemaVersion": engine.SCHEMA_VERSION, "pyYamlVersion": "6.0.3"},
             "context": {"accountRoot": ".", "product": slug, "productRoot": relative(site)},
             "inputs": [{"path": p, "hash": h} for p, h in sorted(inputs.items())],
             "sources": sources, "knowledgeSources": knowledge, "knowledgeAdapterVersion": "1",

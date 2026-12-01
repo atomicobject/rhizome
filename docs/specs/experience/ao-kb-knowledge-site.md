@@ -6,7 +6,7 @@ aliases:
   - AO KB Knowledge site
 summary: "Turns the AO KB starter's Knowledge group into a navigable site for newcomers and maintainers: a KB overview with a topic map, sources by date, and a topic-by-kind matrix; record pages that show where a record sits; a Review page of live gaps; a sidebar panel; and a view switcher that puts custom views first. Every mark comes from authored AO data, labelled for what it is, and legacy KBs on AO schema 4 to 7 read and set up without migrating."
 spec-status: active
-last-updated: 2026-11-10
+last-updated: 2026-12-01
 ---
 
 # AO KB Knowledge site
@@ -227,7 +227,7 @@ Names avoid the workspace URL keys that `pkg/ontology/viewconfig/params.go` rese
 
 | View | Params (all `string`) | Meaning |
 | --- | --- | --- |
-| `ao-kb.assertions` | `concept` (existing), `assertionKind`, `confidence`, `gap` | Concept note path; raw kind; comma-separated raw confidence values; a gap ID |
+| `ao-kb.assertions` | `concept`, `assertionKind`, `confidence`, `gap`, `product` | Concept note path, raw kind, comma-separated raw confidence values, gap ID, or registered product tag |
 | `ao-kb.concepts` | `gap` (new) | A gap ID, such as concepts with no members |
 | `ao-kb.sources` (new) | `recordFolder`, `gap` | A source folder path; a gap ID |
 | `ao-kb.artifacts` (new) | `recordFolder` | An artifact folder path |
@@ -238,7 +238,7 @@ Gap IDs are defined once in the site library, with each gap's rule.
 #### R2b. Legacy admission and setup
 
 - MUST admit knowledge for single-product KBs at AO schemaVersion 4 through 8. This adapter reads another tool's authored files that are still in use and that current AO tooling cannot migrate without an older AO release; it is not a compatibility shim over Rhizome's own contracts. It covers exactly AO's documented key renames and retired kind names and nothing else.
-- For knowledge admission, a `.kb/config/manifest.json` with no `siteEngine` entry is read like an absent manifest: a KB that never enabled AO's site engine. Its hash stays a fingerprint input. A present `siteEngine` must still match the pin. The model stage keeps its own checks.
+- For knowledge admission, a `.kb/config/manifest.json` with no `siteEngine` entry is read like an absent manifest for a KB without product roots. Its hash stays a fingerprint input. Shared multi-flat Markdown setup can complete independently of the engine check. The model stage still checks the recorded engine pin.
 - Below schemaVersion 8 the model stage is `not applicable`:
   - Refresh publishes knowledge bindings, does not run the model exporter, publishes no model generation, and records the model manifest with status `not applicable` and the reason. Its output reports the model state the check computes, never a fixed `modelReady: true`.
   - The check reports `bindings.model.status: "not applicable"` and `modelReady: false`, and sets `bindingsReady` when knowledge is ready and the model is ready or not applicable. Model dependencies are not required, and uv is not looked up.
@@ -246,6 +246,7 @@ Gap IDs are defined once in the site library, with each gap's rule.
   - The check's named rows (`bindings-check.mjs`): `schemaVersion` says knowledge is supported and the model is not applicable, naming AO's migration; `model compiler dependencies`, `model bindings`, and `model source ownership` report `not applicable` with that reason, never `dependency missing`, `ok`, or `pending`; `model index` reports the knowledge receipt. Knowledge-root ownership is still enforced at refresh.
 - **Site source signature, every supported schema.** The receipt's signature covers the site inventory, which Node computes from the same path rules as the starter's types and the generated admission (reusing the path atoms `knowledge.mjs` builds), not the adapter's underscore rule: every Markdown file under `assertions/`, `concepts/`, `artifacts/`, and `sources/` except `sources/_raw/`; `_moc.md` and `MOCs/**`; `_improvements/**` except `_archive/` and `_pending-attachments/`; and `.kb/curation/*.md`; at the account root and, in product mode, the selected product's scope. Frontmatter conditions (`has:status`, `products:`) are not reproduced, so the inventory is a deliberate superset: a file that gains or loses a status or a product is still caught. At schemaVersion 8 the signature covers the model sources plus this inventory, which replaces the adapter's `knowledgeSources` as its knowledge input; `knowledgeSources` keeps its ownership role. The index command computes the signature before and after indexing and the check recomputes it. Existing schemaVersion 8 receipts therefore expire once after upgrade, and the check asks for one reindex.
 - Product-model compilation keeps its schemaVersion 8 baseline. In a multi-product account (schemaVersion 8 only), `MapOfContent`, `Submission`, and `CurationDocument` select the account root and every `products/*/` root, and the generated admission keeps the account root and the selected product's root, never another product's, as it does for the four knowledge types.
+- In a schemaVersion 8 multi-flat account with no marked product roots, publish the account's shared Markdown and verify its index while model setup is pending. The assertion list defaults to the shared graph. A product filter selects a recorded tag from the registry and includes assertions tagged for all products.
 
 #### R2c. Completeness and identity
 

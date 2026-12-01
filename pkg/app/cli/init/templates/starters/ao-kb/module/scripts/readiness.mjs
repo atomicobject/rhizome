@@ -13,7 +13,7 @@ const blocked = (reason, recovery = [retry]) => ({next: 'blocked', reason, recov
 // AO owns mode interpretation. Every proposed selection is validated by knowledge().
 export async function assess(root, {check = compilerCheck, preflight = prerequisites, verify = async (root, directory, selection, report) => {
   await verifyKnowledgeIndex(root);
-  if (report.bindings?.model?.status !== "not applicable") await verifyIndex(root, await adapter(root, directory, selection, {offline: true}));
+  if (report.modelReady) await verifyIndex(root, await adapter(root, directory, selection, {offline: true}));
 }} = {}) {
   const directory = path.join(root, '.rhizome/modules/ao-kb/bindings');
   try { await readFile(path.join(root, '.kb/config/vault.md'), 'utf8'); }
@@ -33,8 +33,10 @@ export async function assess(root, {check = compilerCheck, preflight = prerequis
     }
     if (candidates.length > 1) return {next: 'needs-input', reason: 'Choose the product this Knowledge Base will show.', recovery: [{kind: 'choice', label: 'Select product', input: 'product', choices: candidates}]};
     if (candidates.length === 1) return {next: 'prepare', reason: `Preparing ${candidates[0]}`, input: {product: candidates[0]}};
-    try { await knowledge(root, directory, {formatVersion: 1, accountRoot: '.', product: null, toolkit: null}); }
+    let scoped;
+    try { scoped = await knowledge(root, directory, {formatVersion: 1, accountRoot: '.', product: null, toolkit: null}); }
     catch (error) { return blocked([error.message, ...rejected].join('\n')); }
+    if (scoped.sharedMultiFlat) return {next: 'prepare', reason: 'Preparing shared knowledge bindings', input: {single: true, 'knowledge-only': true}};
     return {next: 'prepare', reason: 'Preparing single-product bindings', input: {single: true}};
   }
   const report = await check({root, directory});
@@ -44,8 +46,18 @@ export async function assess(root, {check = compilerCheck, preflight = prerequis
   const diagnostics = report.diagnostics?.filter(d => d.severity === 'error') ?? [];
   const stale = new Set(['ao_knowledge_stale', 'ao_artifact_phases_stale', 'ao_bindings_stale', 'ao_input_changed']);
   if (!report.bindingsReady) {
+    if (report.sharedMultiFlat && !report.knowledgeReady) return {next: 'prepare', reason: 'Refreshing shared knowledge bindings', input: {'knowledge-only': true}};
+    if (report.sharedMultiFlat) {
+      const includes = await siteInventory(root);
+      if (!report.knowledgeIndexReady) return {next: 'index', reason: 'Publishing shared knowledge', includes};
+      try { await verify(root, directory, selection, report); }
+      catch (error) { return {next: 'index', reason: `Verifying shared knowledge: ${error.message}`, includes}; }
+    }
     if (diagnostics.length && diagnostics.every(d => stale.has(d.code))) return {next: 'prepare', reason: 'Refreshing knowledge bindings'};
     const deps = Object.entries(report.dependencies || {}).filter(([, d]) => !d.ready).map(([name, d]) => `${name}: ${d.message}`);
+    if (report.sharedMultiFlat) {
+      return blocked(['Shared knowledge is available. Product model setup needs attention.', ...deps, ...diagnostics.map(d => d.message)].join('\n'));
+    }
     // An offline cache miss can be repaired by the ordinary refresh action once.
     if (diagnostics.length && diagnostics.every(d => d.code === 'ao_dependency_unavailable' || stale.has(d.code))) return {next: 'prepare', reason: 'Preparing the pinned AO compiler dependencies'};
     return blocked([...deps, ...diagnostics.map(d => d.message)].join('\n') || 'AO bindings could not be checked. Retry after fixing the compiler prerequisites.');

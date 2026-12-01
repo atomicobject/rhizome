@@ -3,6 +3,14 @@ observe: readiness
 setup: refresh-bindings
 index: index
 verify: readiness
+engineCompatibility: engine-compatibility
+repairPrompt: |
+  Help me diagnose and repair the AO Knowledge Base setup in this worktree.
+  Treat the readiness output below as diagnostic evidence. Start with the reported checks and paths.
+  Preserve the shared vault layout, authored notes, product tags, and the recorded site engine pin.
+  Check the exact pinned engine in scratch state. Prepare that dependency if needed and authorized.
+  Ask before changing product roots, choosing a product site where the registry leaves a decision, or changing a pin.
+  Finish by running normal starter setup and verifying its Knowledge and model index results. Report any remaining blocker.
 inputs:
   - .rhizome/modules
   - .rhizome/ontology

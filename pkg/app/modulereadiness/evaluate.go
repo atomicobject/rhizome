@@ -42,7 +42,9 @@ func (c *Coordinator) evaluate(ctx context.Context, d modulelifecycle.Descriptor
 			return fail(err)
 		}
 	}
-	for step := 0; step < 4; step++ {
+	// A module may prepare and index independently usable Markdown before its model.
+	const maxAssessments = 5
+	for step := 0; step < maxAssessments; step++ {
 		before, err := modulelifecycle.Fingerprint(ctx, c.opts.Root, d)
 		if err != nil {
 			return fail(err)
@@ -106,7 +108,7 @@ func (c *Coordinator) evaluate(ctx context.Context, d modulelifecycle.Descriptor
 			s.State = Blocked
 			return s
 		case NextPrepare, NextIndex:
-			if step == 3 {
+			if step == maxAssessments-1 {
 				return fail(fmt.Errorf("setup did not converge: %s", a.Reason))
 			}
 			s.State = Working

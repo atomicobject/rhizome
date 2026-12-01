@@ -3,7 +3,7 @@ type: ProductSpec
 id: SPEC-0138
 summary: Installed starters become usable through automatic setup and index refresh, with persistent readiness and actionable recovery in the desktop.
 spec-status: active
-last-updated: 2026-11-10
+last-updated: 2026-12-01
 aliases: [SPEC-0138]
 ---
 
@@ -42,7 +42,7 @@ Rhizome uses one readiness contract for desktop installations, installations mad
 
 - Installing through repository settings, changing files through the CLI with an open runtime, and opening a repository with unfinished setup all discover the same readiness needs.
 - Compatible, trusted starters complete deterministic setup and publish the required index data without a terminal command.
-- AO KB single-product setup can select its unambiguous single-product mode. Multiple eligible products require an explicit choice.
+- AO KB can open a single-product or shared multi-flat account automatically. Multiple eligible marked product roots require an explicit choice. Shared Markdown remains available while model setup needs attention.
 - Readiness is established by the starter's checks and required query/index evidence, not file presence or a nonzero record count. A legitimately empty KB can be ready.
 - Repeated observation of unchanged, ready inputs does not repeat setup or indexing.
 
@@ -61,6 +61,8 @@ Rhizome uses one readiness contract for desktop installations, installations mad
 - Fixing relevant files causes a new check and resumes eligible work. An unchanged failure does not create a retry loop.
 - Starter subprocesses use the executable selected for the running repository; an accidental PATH lookup cannot substitute an incompatible binary.
 - No recovery action silently changes user-authored schemas or knowledge content.
+- A failed or blocked setup of a trusted starter that declares repair instructions offers Repair with chat. It opens Chat with an editable prompt holding those instructions and the bounded failure, kept after any unsent draft, and sends nothing.
+- A starter that declares an engine compatibility action offers Check engine beside Retry. A check that reports a problem offers an explicit Prepare. Neither retries setup.
 
 ### US3 - Refresh after ontology folders change
 

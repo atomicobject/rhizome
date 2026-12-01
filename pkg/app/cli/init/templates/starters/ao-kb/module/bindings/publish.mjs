@@ -28,7 +28,7 @@ async function readSDL(directory, stage) {
   try { return await readFile(sdlPath(directory, stage), 'utf8'); }
   catch (error) { if (error.code === 'ENOENT') return ''; throw error; }
 }
-export async function refresh({root, directory, selection, exportModel = adapter, validate = validateSDL, beforePublish = async () => {}, renameFile}) {
+export async function refresh({root, directory, selection, knowledgeOnly = false, exportModel = adapter, validate = validateSDL, beforePublish = async () => {}, renameFile}) {
   const lock = await acquire(directory);
   let stage = 'knowledge';
   // A product switch must not leave the new knowledge scope beside the previous product's model.
@@ -44,12 +44,14 @@ export async function refresh({root, directory, selection, exportModel = adapter
     if (!selection || selection.formatVersion !== 1) throw new Error('ao_selection_required: refresh-bindings --product <slug> (or --single true)');
     const lifted = await liftOwnership(root);
     const scoped = await knowledge(root, directory, selection);
+    if (knowledgeOnly && (!scoped.sharedMultiFlat || switching)) throw new Error('ao_knowledge_only_unavailable: complete model refresh to change the current product scope');
     if (lifted.length) scoped.notes.push({code: 'ao_ownership_lifted', severity: 'note', message: `ao_ownership_lifted: the starter's former read-only declaration no longer covers ${lifted.join(', ')}; Rhizome edits these AO KB files natively, and other owners' entries were kept`});
     await validate(root, await readSDL(directory, 'model'), undefined, scoped.sdl);
     const verify = await knowledge(root, directory, selection);
     if (verify.fingerprint !== scoped.fingerprint) throw new Error('ao_input_changed: knowledge configuration changed during compilation');
-    await publishSet(directory, 'knowledge', {'../ontology/ao-knowledge.generated.graphql': scoped.sdl, 'selection.json': json(selection)},
+    const savedKnowledge = await publishSet(directory, 'knowledge', {'../ontology/ao-knowledge.generated.graphql': scoped.sdl, 'selection.json': json(selection)},
       {formatVersion: 1, status: 'ready', context: scoped.context, artifactPhases: scoped.artifactPhases, fingerprint: scoped.fingerprint, inputs: scoped.inputs, sdlHash: hash(scoped.sdl), diagnostics: scoped.notes}, lock.directory, renameFile);
+    if (knowledgeOnly) return savedKnowledge;
     stage = 'model';
     // Below schemaVersion 8 the model exporter never runs; any previous model generation is withdrawn.
     if (scoped.schemaVersion < MODEL_SCHEMA) return await publishSet(directory, 'model', {},
@@ -100,14 +102,16 @@ export async function check({root, directory, exportModel = adapter, checkDepend
   // Below schemaVersion 8 the model is not applicable: no model dependency is required or looked up.
   const legacy = version < MODEL_SCHEMA;
   const prerequisites = legacy ? {} : await checkDependencies();
-  const result = {starterInstalled: true, bindingsReady: false, knowledgeReady: false, modelReady: false, indexReady: false,
+  const result = {starterInstalled: true, bindingsReady: false, knowledgeReady: false, modelReady: false, indexReady: false, knowledgeIndexReady: false, sharedMultiFlat: false,
     bindings: {knowledge: {ready: false, status: 'missing'}, model: {ready: false, status: 'missing'}}, dependencies: prerequisites, diagnostics: [],
     next: 'rzm ao-kb refresh-bindings --product <slug> (or --single true); node .rhizome/modules/ao-kb/bindings/cli.mjs index'};
   const selection = await readJSON(path.join(directory, 'selection.json'));
   const manifest = await readJSON(manifestPath(directory, 'model'));
   const knowledgeManifest = await readJSON(manifestPath(directory, 'knowledge'));
+  const receipt = await readJSON(path.join(directory, 'index-receipt.json'));
   try {
     const scoped = await knowledge(root, directory, selection);
+    result.sharedMultiFlat = scoped.sharedMultiFlat;
     const saved = knowledgeManifest;
     if (saved && JSON.stringify(saved.artifactPhases) !== JSON.stringify(scoped.artifactPhases)) throw new Error(`ao_artifact_phases_stale: artifact phase folder inventory is missing or changed; previous ${JSON.stringify(saved.artifactPhases)}, current ${JSON.stringify(scoped.artifactPhases)}. Run rzm ao-kb refresh-bindings before indexing`);
     if (!saved || saved.status !== 'ready' || saved.fingerprint !== scoped.fingerprint || saved.sdlHash !== hash(await readSDL(directory, 'knowledge')) || saved.sdlHash !== hash(scoped.sdl)) throw new Error('ao_knowledge_stale: refresh-bindings is required');
@@ -119,7 +123,6 @@ export async function check({root, directory, exportModel = adapter, checkDepend
   }
   if (legacy) {
     result.bindings.model = {ready: false, status: 'not applicable', reason: notApplicable(version)};
-    const receipt = await readJSON(path.join(directory, 'index-receipt.json'));
     result.indexReady = result.knowledgeReady && receipt?.knowledgeFingerprint === knowledgeManifest?.fingerprint &&
       receipt?.sourceSignature === await indexSignature(root, null, selection?.product);
   } else try {
@@ -138,13 +141,15 @@ export async function check({root, directory, exportModel = adapter, checkDepend
     result.modelReady = true;
     result.bindings.model = {ready: true, status: 'ready'};
     result.diagnostics.push(...manifest.diagnostics);
-    const receipt = await readJSON(path.join(directory, 'index-receipt.json'));
     result.indexReady = result.knowledgeReady && receipt?.knowledgeFingerprint === knowledgeManifest?.fingerprint && receipt?.fingerprint === manifest.fingerprint && receipt?.sdlHash === manifest.sdlHash && receipt?.sourceSignature === await indexSignature(root, ir, selection.product);
   } catch (error) {
     const diagnostics = error.diagnostics || [{code: error.message.split(':')[0], severity: 'error', message: error.message}];
     result.bindings.model.status = error.diagnostics?.some(d => d.severity === 'error') ? 'incomplete' : state(diagnostics);
     result.diagnostics.push(...diagnostics);
   }
+  result.knowledgeIndexReady = result.indexReady || (result.sharedMultiFlat && result.knowledgeReady &&
+    receipt?.knowledgeFingerprint === knowledgeManifest.fingerprint &&
+    receipt.knowledgeSourceSignature === await indexSignature(root, null));
   result.bindingsReady = result.knowledgeReady && (result.modelReady || result.bindings.model.status === 'not applicable');
   result.status = result.bindingsReady ? 'ready' : state(result.diagnostics);
   if (result.bindingsReady && !result.indexReady) result.next = 'node .rhizome/modules/ao-kb/bindings/cli.mjs index';

@@ -22,6 +22,11 @@ const (
 	Review  RecoveryKind = "review"
 	Trust   RecoveryKind = "trust"
 	Install RecoveryKind = "install"
+	// Repair and Engine are offered by the coordinator, never by an
+	// assessment, and run in the client: Repair drafts Prompt in Chat, and
+	// Engine runs the module's Action through the ordinary actions API.
+	Repair RecoveryKind = "repair"
+	Engine RecoveryKind = "engine"
 )
 
 type Recovery struct {
@@ -30,6 +35,8 @@ type Recovery struct {
 	Input   string       `json:"input,omitempty"`
 	Choices []string     `json:"choices,omitempty"`
 	Paths   []string     `json:"paths,omitempty"`
+	Prompt  string       `json:"prompt,omitempty"`
+	Action  string       `json:"action,omitempty"`
 }
 type Snapshot struct {
 	Module   string     `json:"module"`
