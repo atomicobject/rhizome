@@ -11,8 +11,9 @@
 .ak-page > * + * {
   margin-top: 18px;
 }
+/* Record titles are links: Rhizome links notes and nodes in its teal link style. */
 .ak-page .link-title {
-  color: var(--text);
+  color: var(--link);
   font-weight: 500;
   text-decoration: none;
 }
@@ -481,4 +482,15 @@
   .ak-page {
     padding: 12px var(--sp-6, 18px);
   }
+}
+/* A request for an agent: its label, then the kit's send-or-copy button (request.tsx). */
+.ak-request {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ak-request-label {
+  font-size: 13px;
+  color: var(--text-muted);
 }

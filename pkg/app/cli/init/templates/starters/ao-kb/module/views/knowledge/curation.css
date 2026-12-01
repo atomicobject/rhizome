@@ -1,0 +1,62 @@
+/* Curation's tabs: the check-first ranking and request buttons beside rows. Theme tokens only. */
+.akc-ranked {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border-faint);
+}
+.akc-item {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-faint);
+}
+.akc-rank {
+  font: 13px var(--font-mono);
+  color: var(--text-faint);
+  text-align: right;
+}
+.akc-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: 14px;
+}
+.akc-line .ak-status {
+  margin-left: 0;
+}
+.akc-deps {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.akc-why {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+/* A row's request sits at its right; at narrow widths it drops under the text. */
+@container knowledge (max-width: 640px) {
+  .akc-item {
+    grid-template-columns: 28px minmax(0, 1fr);
+  }
+  .ak-gap {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+  .akc-item > .ak-split,
+  .ak-gap > .ak-split {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+/* Curation's row titles are links: show them in the link colour. */
+.akc-tab .link-title {
+  color: var(--link);
+}
+.akc-summary {
+  margin: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-faint);
+}
