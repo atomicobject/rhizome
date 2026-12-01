@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
+	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 )
 
 // Opt-in live check against the installed, logged-in codex CLI.
@@ -59,4 +60,8 @@ func TestLiveCodex(t *testing.T) {
 		t.Logf("stop: %v", err)
 	}
 	<-done
+}
+
+func TestLiveStructuredQuestion(t *testing.T) {
+	harnesstest.LiveQuestion(t, New(), "", "request_user_input")
 }

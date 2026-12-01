@@ -4,7 +4,7 @@ id: SPEC-0101
 aliases: [SPEC-0101, coding-agent-harness]
 summary: "Drive Claude Code and Codex as child-process harnesses over stdio for chat, one-shot generation, and specialized in-code agents, using the user's own subscriptions and a per-user harness setting."
 spec-status: active
-last-updated: 2026-11-28
+last-updated: 2026-12-01
 ---
 
 # Coding-agent harness
@@ -115,9 +115,9 @@ Reference implementation for protocol and lifecycle decisions: T3 Code ([pingdot
 
 #### Acceptance Criteria
 
-- `SessionOptions` carries `Instructions`, `AllowedTools`, `DisallowedTools`, `PermissionMode`, `MCPServers` (including per-tool pre-approval), `Model`, `Effort`, `Cwd`, `Resume`, and `Env`; the zero value retains approval-required behavior for existing consumers. Chat explicitly supplies its instructions, window page MCP server, and configured permission mode, defaulting to `auto`. Permission modes are `auto`, `approval-required`, `auto-accept-edits`, and `full-access`. Claude Code 2.1.325 supports `auto` in print mode. Codex 0.169.0 maps it to `on-request`, `workspace-write`, and `approvalsReviewer: "auto_review"`. A driver that cannot enforce an option fails closed: Codex rejects non-empty `AllowedTools`/`DisallowedTools` at `StartSession` rather than approximating them with instructions. `Status.Capabilities` reports `supportsAllowedTools`, `supportsAllowForSession`, and the supported permission modes so callers can choose before starting.
+- `SessionOptions` carries `Instructions`, `AllowedTools`, `DisallowedTools`, `PermissionMode`, `MCPServers` (including per-tool pre-approval), `Model`, `Effort`, `Cwd`, `Resume`, and `Env`; the zero value retains approval-required behavior for existing consumers. Chat explicitly supplies its instructions, window page MCP server, and configured permission mode, defaulting to `auto`. Permission modes are `auto`, `approval-required`, `auto-accept-edits`, and `full-access`. Claude Code 2.1.325 supports `auto` in print mode. Codex 0.169.0 maps it to `on-request`, `workspace-write`, and `approvalsReviewer: "auto_review"`. A driver that cannot enforce an option fails closed: Codex rejects non-empty `AllowedTools`/`DisallowedTools` at `StartSession` rather than approximating them with instructions. `Status.Capabilities` reports `supportsAllowedTools`, `supportsAllowForSession`, `supportsUserInput`, and the supported permission modes so callers can choose before starting.
   verification:: each driver test asserts how every populated field reaches the CLI (Claude flags and initialize options; Codex `-c` overrides, `developerInstructions`, sandbox and approval policy).
-- `MCPServer` is stdio-only: `Name`, `Command`, `Args`, `Env`, `AutoApproveTools`. An HTTP variant needs its own contract for headers, authentication, and network policy before it is added.
+- `MCPServer` is stdio-only: `Name`, `Command`, `Args`, `Env`, `AutoApproveTools`, and `ToolTimeout`. An HTTP variant needs its own contract for headers, authentication, and network policy before it is added.
 - `rzm mcp serve --tools <allowlist>` exposes existing `pkg/app/mcp` handlers over stdio MCP using the vendored `mcp-go` server; handlers are not duplicated or re-described.
   verification:: server test lists only allowlisted tools and dispatches one call through the shared handler.
 - A session with an MCP server entry injects it as a Claude `mcpServers` entry and a Codex `mcp_servers.<name>` override, and the Codex driver reloads the MCP catalog before each turn.
@@ -151,7 +151,10 @@ Reference implementation for protocol and lifecycle decisions: T3 Code ([pingdot
 
 - MUST spawn one child process per harness session, owned by the session, killed on stop with a bounded force-kill delay; a separate short-lived process per status probe and per one-shot generation.
 - MUST keep one reader goroutine per session that owns the transport for the session's lifetime and feeds consumers through an internal unbounded queue, so a slow consumer never blocks protocol reading and startup notifications cannot deadlock `StartSession`. Every server request receives a reply. `SendTurn` is synchronous, rejects a second concurrent turn, and on caller cancellation interrupts the vendor turn and waits a bounded time before force-closing the session.
-- MUST answer or deny every pending approval on `Respond`, protocol cancellation, transport EOF, and `Stop`, exactly once.
+- MUST route provider-native subagent lifecycle through `EventSubagent` and identify child activity with `ParentItemID`. Root events leave it empty. Consumers use the parent ID to keep child text, tools, and requests with the child transcript.
+- MUST track Codex turns per thread and check the requesting thread's active turn for approvals and questions. A child turn can finish independently of the root turn. Only the root turn's completion releases `SendTurn`.
+- MUST resolve a pending approval or structured question once. `Respond` decides approvals and can decline a question. `RespondUserInput` sends answers directly to the CLI. The driver emits cancellation for a question when the vendor withdraws it or when its turn or session ends. Shutdown uses the existing bounded request denial budget. Status reports whether chat can use the CLI's native questions.
+- MUST apply a positive `MCPServer.ToolTimeout` where the CLI supports it. Codex sets `tool_timeout_sec` per server. Claude sets `MCP_TOOL_TIMEOUT` to the session's largest timeout in milliseconds. Antigravity uses its own default.
 - MUST pass cwd explicitly (spawn cwd and `thread/start.cwd` for Codex; `--add-dir`/cwd for Claude) and inherit the user's environment with `SessionOptions.Env` overrides applied only to that child. Overrides MUST NOT change the parent environment or other sessions, probes, or generation; isolation uses `CODEX_HOME` and `CLAUDE_CONFIG_DIR`, never `HOME`.
 - MUST gate on a minimum CLI version per harness and report the installed version in status.
 - MUST drain stderr and keep a bounded tail for diagnostics.

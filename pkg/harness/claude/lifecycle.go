@@ -15,15 +15,11 @@ func (s *session) Stop() error {
 		s.stopped = true
 		pending := s.pending
 		s.pending = make(map[string]pendingApproval)
-		s.stateMu.Unlock()
-		denialCtx, stopDenials := context.WithTimeout(ctx, s.shutdownTimeout/2)
-		for id, approval := range pending {
-			if denialCtx.Err() != nil {
-				break
-			}
-			_ = s.sendApprovalDuringStop(denialCtx, id, approval.request)
+		for _, request := range pending {
+			s.emitRequestCancelled(request.event, "Claude session stopped")
 		}
-		stopDenials()
+		s.stateMu.Unlock()
+		s.denyPending(ctx, pending)
 		s.cancel()
 		s.closeErr = s.transport.Close(ctx)
 		waitReader(ctx, &s.reader)
@@ -38,7 +34,11 @@ func (s *session) fail(err error) {
 		s.stopped, s.terminalErr = true, err
 	}
 	turn, turnID, sessionID := s.turn, s.turnID, s.sessionID
+	pending := s.pending
 	s.pending = make(map[string]pendingApproval)
+	for _, request := range pending {
+		s.emitRequestCancelled(request.event, "Claude transport closed")
+	}
 	s.stateMu.Unlock()
 	// A process that exits between turns, as on shutdown, failed no turn;
 	// the next message starts a new one.
@@ -48,6 +48,7 @@ func (s *session) fail(err error) {
 	}
 	s.cancel()
 	ctx, cancel := context.WithTimeout(context.Background(), s.shutdownTimeout)
+	s.denyPending(ctx, pending)
 	_ = s.transport.Close(ctx)
 	cancel()
 	s.stream.Abort()
@@ -72,5 +73,16 @@ func waitReader(ctx context.Context, reader interface{ Wait() }) {
 	select {
 	case <-done:
 	case <-ctx.Done():
+	}
+}
+
+func (s *session) denyPending(ctx context.Context, pending map[string]pendingApproval) {
+	denialCtx, cancel := context.WithTimeout(ctx, s.shutdownTimeout/2)
+	defer cancel()
+	for id, approval := range pending {
+		if denialCtx.Err() != nil {
+			break
+		}
+		_ = s.sendApprovalDuringStop(denialCtx, id, approval.request)
 	}
 }

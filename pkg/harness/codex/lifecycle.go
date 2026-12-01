@@ -15,20 +15,9 @@ func (s *session) Stop() error {
 		defer cancel()
 		s.stateMu.Lock()
 		s.stopped = true
-		pending := make([]pendingApproval, 0, len(s.pending))
-		for id, approval := range s.pending {
-			pending = append(pending, approval)
-			delete(s.pending, id)
-		}
+		pending := s.takePending("Codex session stopped")
 		s.stateMu.Unlock()
-		denialCtx, stopDenials := context.WithTimeout(ctx, s.shutdownTimeout/2)
-		for _, approval := range pending {
-			if denialCtx.Err() != nil {
-				break
-			}
-			_ = s.sendApprovalDuringStop(denialCtx, approval)
-		}
-		stopDenials()
+		s.denyPending(ctx, pending)
 		s.cancel()
 		s.closeErr = s.transport.Close(ctx)
 		waitReader(ctx, &s.reader)
@@ -44,7 +33,7 @@ func (s *session) fail(err error) {
 		s.terminalErr = err
 	}
 	done, turnID, sessionID, running := s.turnDone, s.turnID, s.threadID, s.running
-	clear(s.pending)
+	pending := s.takePending("Codex transport closed")
 	s.stateMu.Unlock()
 	if done != nil {
 		select {
@@ -59,6 +48,7 @@ func (s *session) fail(err error) {
 	}
 	s.cancel()
 	ctx, cancel := context.WithTimeout(context.Background(), s.shutdownTimeout)
+	s.denyPending(ctx, pending)
 	_ = s.transport.Close(ctx)
 	cancel()
 	s.stream.Abort()
@@ -78,20 +68,36 @@ func (s *session) notificationIsStale(message rpcMessage) bool {
 		turnID = params.Turn.ID
 	}
 	s.stateMu.Lock()
-	running, current, last := s.running, s.turnID, s.lastTurnID
-	s.stateMu.Unlock()
-	if !running {
+	defer s.stateMu.Unlock()
+	return s.turnIsStale(method, params.ThreadID, turnID)
+}
+
+// turnIsStale is called with stateMu held.
+func (s *session) turnIsStale(method, threadID, turnID string) bool {
+	if threadID != "" && s.threadID != "" && threadID != s.threadID {
+		child := s.children[threadID]
+		if child == nil {
+			// Older collab versions can open the child before returning
+			// the receiver ID on the spawning item's completion.
+			return method != "turn/started" || !s.running
+		}
+		if method == "turn/started" && child.turnID == "" {
+			return turnID == "" || turnID == child.lastTurnID
+		}
+		return child.turnID == "" || (turnID != "" && turnID != child.turnID)
+	}
+	if !s.running {
 		return method != "error" || turnID != ""
 	}
 	if turnID == "" {
 		return false
 	}
-	if current == "" {
+	if s.turnID == "" {
 		// The turn/start response may not have been processed yet; only a
 		// notification for the previous turn is known to be stale.
-		return turnID == last
+		return turnID == s.lastTurnID
 	}
-	return turnID != current
+	return turnID != s.turnID
 }
 
 // preferTerminal replaces a bare closed-transport error with the cause the
@@ -169,4 +175,25 @@ func (s *session) startedBeforeClose(value turnStartResult) (turn, error) {
 		return value.turn, nil
 	}
 	return turn{}, s.transportError()
+}
+
+// takePending is called with stateMu held.
+func (s *session) takePending(reason string) map[string]pendingApproval {
+	pending := s.pending
+	s.pending = make(map[string]pendingApproval)
+	for _, request := range pending {
+		s.emitRequestCancelled(request.event, reason)
+	}
+	return pending
+}
+
+func (s *session) denyPending(ctx context.Context, pending map[string]pendingApproval) {
+	denialCtx, cancel := context.WithTimeout(ctx, s.shutdownTimeout/2)
+	defer cancel()
+	for _, approval := range pending {
+		if denialCtx.Err() != nil {
+			break
+		}
+		_ = s.sendApprovalDuringStop(denialCtx, approval)
+	}
 }

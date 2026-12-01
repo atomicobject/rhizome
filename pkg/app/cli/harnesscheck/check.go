@@ -123,13 +123,13 @@ func Smoke(ctx context.Context, driver harness.Harness, options Options, writeEv
 		var streamErr error
 		for event := range session.Events() {
 			turn.Events++
-			if event.Kind == harness.EventAssistantTextDelta {
+			if event.Kind == harness.EventAssistantTextDelta && event.ParentItemID == "" {
 				turn.Text += event.Text
 			}
-			if event.Kind == harness.EventTokenUsage {
+			if event.Kind == harness.EventTokenUsage && event.ParentItemID == "" {
 				turn.Usage = event.Usage
 			}
-			if event.Kind == harness.EventApprovalRequested {
+			if (event.Kind == harness.EventApprovalRequested || event.Kind == harness.EventUserInputRequested) && event.Phase != harness.PhaseCancelled {
 				if err := session.Respond(event.RequestID, harness.DecisionDeny); streamErr == nil && err != nil {
 					streamErr = withPhase(harness.ErrTurnStart, err)
 				}

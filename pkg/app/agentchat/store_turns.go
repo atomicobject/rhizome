@@ -1,0 +1,294 @@
+package agentchat
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+func makeTurn(sessionID, trigger, role, text string, view *ViewContext) turnRecord {
+	return turnRecord{
+		id: newID("turn"), sessionID: sessionID, trigger: trigger, status: statusQueued,
+		message: Message{SessionID: sessionID, Role: role, Content: text, Context: view, CreatedAt: time.Now().UTC()},
+	}
+}
+
+func insertTurn(ctx context.Context, tx *sql.Tx, turn *turnRecord) error {
+	if err := insertMessage(ctx, tx, &turn.message); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO agent_turns (id, session_id, message_id, trigger, status, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, turn.id, turn.sessionID, turn.message.ID, turn.trigger, turn.status, formatTime(turn.message.CreatedAt))
+	return err
+}
+
+func hasActiveTurn(ctx context.Context, tx *sql.Tx, sessionID string) (bool, error) {
+	var active bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_turns WHERE session_id = ? AND status IN ('queued', 'running'))`, sessionID).Scan(&active)
+	return active, err
+}
+
+func (s *Store) QueueTurn(ctx context.Context, turn turnRecord, caller *callerTurn) (turnRecord, []Event, error) {
+	var events []Event
+	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		events = nil
+		if caller != nil {
+			if _, err := activeCaller(ctx, tx, *caller); err != nil {
+				return err
+			}
+		}
+		session, err := readSession(ctx, tx, turn.sessionID)
+		if err != nil {
+			return err
+		}
+		if session.Archived || session.ReadOnly {
+			return fmt.Errorf("%w: chat is read-only", ErrConflict)
+		}
+		active, err := hasActiveTurn(ctx, tx, session.ID)
+		if err != nil {
+			return err
+		}
+		turn.status = statusQueued
+		if active {
+			if caller == nil {
+				return fmt.Errorf("%w: a turn is already running", ErrConflict)
+			}
+			turn.status = statusWaiting
+		} else if session.Role == subagentRole {
+			if err := checkChildCapacity(ctx, tx, session.RootSessionID); err != nil {
+				return err
+			}
+		}
+		if err := insertTurn(ctx, tx, &turn); err != nil {
+			return err
+		}
+		if session.Role == subagentRole && !active {
+			return appendDelegationUpdates(ctx, tx, session.ID, &events)
+		}
+		return nil
+	})
+	return turn, events, err
+}
+
+func (s *Store) ActivateTurn(ctx context.Context, turn turnRecord, session Session) ([]Event, error) {
+	var events []Event
+	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		events = nil
+		result, err := tx.ExecContext(ctx, `UPDATE agent_turns SET status = 'running', process_generation = ?
+			WHERE id = ? AND status = 'queued' AND EXISTS (SELECT 1 FROM agent_sessions WHERE id = session_id AND archived = 0)`, turn.generation, turn.id)
+		if err := requireChanged(result, err); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE agent_sessions SET permission_mode = ?, model = ? WHERE id = ?`,
+			session.PermissionMode, session.Model, session.ID)
+		if err != nil {
+			return err
+		}
+		if session.Role == subagentRole && turn.trigger != humanTrigger {
+			_, err = tx.ExecContext(ctx, `UPDATE agent_delegations SET status = 'running', updated_at = ?, completed_at = NULL
+				WHERE child_session_id = ?`, formatTime(time.Now().UTC()), session.ID)
+			if err != nil {
+				return err
+			}
+		}
+		if session.Role == subagentRole {
+			return appendDelegationUpdates(ctx, tx, session.ID, &events)
+		}
+		return nil
+	})
+	return events, err
+}
+
+func requireChanged(result sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return ErrConflict
+	}
+	return err
+}
+
+func (s *Store) TurnQueued(ctx context.Context, id string) error {
+	var queued bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_turns WHERE id = ? AND status = 'queued')`, id).Scan(&queued)
+	if err == nil && !queued {
+		return ErrConflict
+	}
+	return err
+}
+
+func (s *Store) MarkDispatched(ctx context.Context, turnID string) error {
+	res, err := s.execWrite(ctx, `UPDATE agent_turns SET dispatched = 1 WHERE id = ? AND status = 'running'`, turnID)
+	return requireChanged(res, err)
+}
+
+type turnOutcome struct {
+	status, failure, transcript, summary string
+	requestStatus                        string
+	// The send failed before the harness started a turn, so a delivery's
+	// results can go again rather than wait for review.
+	notStarted bool
+}
+
+func (s *Store) FinishTurn(ctx context.Context, turn turnRecord, outcome turnOutcome) (events []Event, wake string, err error) {
+	err = s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		events = nil
+		wake = ""
+		wake, err = finishStoredTurn(ctx, tx, turn, outcome, &events)
+		return err
+	})
+	return
+}
+
+func finishStoredTurn(ctx context.Context, tx *sql.Tx, turn turnRecord, outcome turnOutcome, events *[]Event) (string, error) {
+	now := formatTime(time.Now().UTC())
+	var dispatched bool
+	err := tx.QueryRowContext(ctx, `UPDATE agent_turns SET status = ?, failure = ?, completed_at = ?
+		WHERE id = ? AND status IN ('queued', 'running') RETURNING dispatched`, outcome.status, outcome.failure, now, turn.id).Scan(&dispatched)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(outcome.transcript) != "" {
+		msg := Message{SessionID: turn.sessionID, Role: "assistant", Content: outcome.transcript, CreatedAt: time.Now().UTC()}
+		if err := insertMessage(ctx, tx, &msg); err != nil {
+			return "", err
+		}
+	}
+	requests := "r.turn_id = ? AND r.status = 'pending'"
+	if outcome.requestStatus == requestExpired {
+		requests = "r.turn_id = ? AND r.status IN ('pending','answering')"
+	}
+	if err := resolveRequests(ctx, tx, requests, outcome.requestStatus, events, turn.id); err != nil {
+		return "", err
+	}
+	if turn.trigger == deliveryTrigger {
+		state := "delivered"
+		if outcome.status != statusCompleted {
+			state = "pending"
+			if dispatched && !outcome.notStarted {
+				state = "needs_review"
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE agent_deliveries SET state = ?,
+			attached_turn_id = CASE WHEN ? = 'pending' THEN NULL ELSE attached_turn_id END
+			WHERE attached_turn_id = ? AND state = 'attached'`, state, state, turn.id); err != nil {
+			return "", err
+		}
+	}
+	parent, err := finishDelegation(ctx, tx, turn, outcome.status, outcome.summary, outcome.failure, now)
+	if err != nil {
+		return "", err
+	}
+	var child bool
+	err = tx.QueryRowContext(ctx, `SELECT role = 'subagent' FROM agent_sessions WHERE id = ?`, turn.sessionID).Scan(&child)
+	if err == nil && child {
+		err = appendDelegationUpdates(ctx, tx, turn.sessionID, events)
+	}
+	return parent, err
+}
+
+func (s *Store) ClaimNextTurn(ctx context.Context, sessionID string) (turnRecord, []Event, error) {
+	var next turnRecord
+	var events []Event
+	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		next, events = turnRecord{}, nil
+		session, err := readSession(ctx, tx, sessionID)
+		if err != nil || session.Archived {
+			return err
+		}
+		active, err := hasActiveTurn(ctx, tx, sessionID)
+		if err != nil || active {
+			return err
+		}
+		next, err = claimFollowup(ctx, tx, sessionID)
+		if err != nil {
+			return err
+		}
+		if next.id == "" {
+			next, err = claimDeliveries(ctx, tx, sessionID)
+			if err != nil {
+				return err
+			}
+		}
+		if next.id != "" && session.Role == subagentRole {
+			return appendDelegationUpdates(ctx, tx, sessionID, &events)
+		}
+		return nil
+	})
+	return next, events, err
+}
+
+func claimFollowup(ctx context.Context, tx *sql.Tx, sessionID string) (turnRecord, error) {
+	var next turnRecord
+	err := tx.QueryRowContext(ctx, `SELECT t.id, t.trigger, m.content FROM agent_turns t JOIN agent_messages m ON m.id = t.message_id
+		WHERE t.session_id = ? AND t.status = 'waiting' ORDER BY t.message_id LIMIT 1`, sessionID).
+		Scan(&next.id, &next.trigger, &next.message.Content)
+	if errors.Is(err, sql.ErrNoRows) {
+		return next, nil
+	}
+	if err != nil {
+		return next, err
+	}
+	next.sessionID, next.status = sessionID, statusQueued
+	_, err = tx.ExecContext(ctx, `UPDATE agent_turns SET status = 'queued' WHERE id = ?`, next.id)
+	return next, err
+}
+
+func claimDeliveries(ctx context.Context, tx *sql.Tx, sessionID string) (turnRecord, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT d.id, child.title, a.status, a.summary, a.failure
+		FROM agent_deliveries a JOIN agent_delegations d ON d.id = a.delegation_id
+		JOIN agent_sessions child ON child.id = d.child_session_id
+		WHERE a.destination_session_id = ? AND a.state = 'pending' ORDER BY a.id`, sessionID)
+	if err != nil {
+		return turnRecord{}, err
+	}
+	lines, err := scanChatRows(rows, func(row scanner) (string, error) {
+		var id, title, status, summary, failure string
+		if err := row.Scan(&id, &title, &status, &summary, &failure); err != nil {
+			return "", err
+		}
+		if failure != "" {
+			summary = strings.TrimSpace(summary + "\n" + failureText(failure))
+		}
+		return fmt.Sprintf("\nTask %s (%s) [%s]\n%s\n", id, title, status, summary), nil
+	})
+	if err != nil || len(lines) == 0 {
+		return turnRecord{}, err
+	}
+	text := "[Rhizome subagent results]\n" + strings.Join(lines, "") + "\n[/Rhizome subagent results]"
+	turn := makeTurn(sessionID, deliveryTrigger, "delivery", text, nil)
+	if err := insertTurn(ctx, tx, &turn); err != nil {
+		return turnRecord{}, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE agent_deliveries SET state = 'attached', attached_turn_id = ?
+		WHERE destination_session_id = ? AND state = 'pending'`, turn.id, sessionID)
+	return turn, err
+}
+
+func (s *Store) PendingDestinations(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT destination_session_id FROM agent_deliveries WHERE state = 'pending'`)
+	if err != nil {
+		return nil, err
+	}
+	return scanChatRows(rows, func(row scanner) (string, error) {
+		var id string
+		err := row.Scan(&id)
+		return id, err
+	})
+}
+
+// failureText is the reader's wording for a stored failure code.
+func failureText(failure string) string {
+	if failure == runtimeRestarted {
+		return "Rhizome restarted"
+	}
+	return failure
+}

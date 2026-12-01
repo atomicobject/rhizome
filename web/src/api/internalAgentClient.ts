@@ -1,8 +1,11 @@
 export {
+  answerAgentRequest,
+  cancelAgentSubagent,
   createAgentSession,
   deleteAgentSession,
   getAgentEventsUrl,
   getAgentSession,
+  getAgentSessionTree,
   getAgentSettings,
   getAgentSkills,
   listAgentSessions,
@@ -11,4 +14,5 @@ export {
   respondToAgentApproval,
   saveAgentSettings,
   sendAgentMessage,
+  stopAllAgentSessions,
 } from "./client";

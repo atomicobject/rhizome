@@ -1,7 +1,7 @@
 ---
 summary: "Design constraints and review checklist for the agent surface: rzm agent * command family, agentapi in-process bridge, contextpack budgeting, answer packets, presentation packing."
 reference-kind: guide
-last-verified: 2026-11-17
+last-verified: 2026-12-01
 code-paths:
   - pkg/app/agentchat
   - pkg/app/agentapi
@@ -142,6 +142,10 @@ compression configuration. See [credential policy](../../engineering/secrets.md)
 
 The browser posts `{title, route, text?, error?}` to `/api/agent/sessions/{id}/page-relay/{requestId}` under the existing API host and origin protections. Text or error must be present; an empty text is valid. The reply JSON envelope is limited to 1 MiB. Text is truncated to 60,000 bytes at a UTF-8 boundary. Success returns 200 with `{"responded":true}`. Unknown or expired requests return 404. A second reply before expiry returns 409. Answered request IDs expire at their original deadline and are removed by the next request or session shutdown. This retains first-reply ownership without a background goroutine.
 
-The hidden `rzm agent page-mcp` command serves one argument-free, read-only MCP tool named `page_text`. It POSTs `{}` to `RHIZOME_PAGE_RELAY_URL`, using `RHIZOME_PAGE_RELAY_TOKEN`, with a 25-second HTTP timeout and no redirects. Success returns `Title: <title>\nRoute: <route>\n\n<text>`. Relay and browser errors become MCP tool errors. Claude pre-approves `mcp__rhizome_page__page_text`. Codex pre-approves that tool through `mcp_servers.rhizome_page.tools.page_text.approval_mode="approve"`, supported by the [0.169.0 configuration types](https://github.com/openai/codex/blob/rust-v0.169.0/codex-rs/config/src/mcp_types.rs).
+The hidden `rzm agent session-mcp` command serves `rhizome_session` over stdio. All its tools are pre-approved. It sends `{tool, arguments}` to `POST /api/agent/sessions/{id}/bridge` over loopback, using `RHIZOME_SESSION_BRIDGE_URL` and the process token read from the private file `RHIZOME_SESSION_BRIDGE_TOKEN_FILE` names. The token never goes in the environment itself: CLIs pass an MCP server's environment in process arguments, which other users can read on some systems. There are no redirects. The bridge returns `{text}` or `{error}`. `page_text` takes no arguments and returns the page title, route, and text. The browser still answers the window-scoped page request through the page relay reply route.
+
+`orchestrator_capabilities` lists available agents and limits. `delegate_task` starts a chat in the caller's tree. `task_status`, `task_message`, and `task_cancel` operate on tasks delegated by the caller. A queued child occupies one of four unfinished slots in the root conversation. `agent.subagent-max-depth` in user configuration accepts `2` to enable one additional level. The default is `1`. The child's permission ceiling holds on resumed processes and applies to its own delegations.
+
+Harnesses with native questions receive the structured question event. Other harnesses get the blocking `ask_user` tool. Approval and question cards share a durable request lifecycle. The first answer claims the pending row for that turn and process generation. Secret answer fields are excluded from stored responses and answer events. Terminal child results accumulate while the parent runs, then enter one delivery turn when the parent is idle. Recovery fails unfinished work, expires requests, and retains uncertain dispatches for review. See [[agent-subagents|SPEC-0142]] for the HTTP and event shapes.
 
 Agent routes use handwritten web types in `web/src/api/types.ts` and `web/src/api/client.ts`. They are absent from the generated OpenAPI surface, so these changes require no generation command.

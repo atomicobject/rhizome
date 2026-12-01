@@ -39,8 +39,9 @@ type CredentialSource struct {
 }
 
 type AgentUserConfig struct {
-	Harness   string                        `json:"harness,omitempty" yaml:"harness,omitempty"`
-	Harnesses map[string]AgentHarnessConfig `json:"harnesses,omitempty" yaml:"harnesses,omitempty"`
+	SubagentMaxDepth int                           `json:"subagent-max-depth,omitempty" yaml:"subagent-max-depth,omitempty"`
+	Harness          string                        `json:"harness,omitempty" yaml:"harness,omitempty"`
+	Harnesses        map[string]AgentHarnessConfig `json:"harnesses,omitempty" yaml:"harnesses,omitempty"`
 }
 
 type AgentHarnessConfig struct {

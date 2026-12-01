@@ -66,7 +66,7 @@ func (d *Driver) StartSession(ctx context.Context, options harness.SessionOption
 	if err != nil {
 		return nil, harness.Phase(harness.ErrSpawn, err)
 	}
-	connection, err := d.start(ctx, path, args, cwd, options.Env)
+	connection, err := d.start(ctx, path, args, cwd, sessionEnv(options))
 	if err != nil {
 		if isNotFound(err) {
 			return nil, harness.Phase(harness.ErrNotInstalled, err)
@@ -89,7 +89,7 @@ func (d *Driver) newSession(connection transport, interactive bool) *session {
 		interruptTimeout: d.interruptTimeout, cancelTimeout: d.cancelTimeout, shutdownTimeout: d.shutdownTimeout, responses: make(map[string]chan message),
 		responseBacklog: make(map[string]message),
 		pending:         make(map[string]pendingApproval), items: make(map[string]harness.EventKind),
-		interactive: interactive,
+		interactive: interactive, agents: make(map[string]*nativeAgent), taskItems: make(map[string]string), itemParents: make(map[string]string),
 	}
 	if s.interruptTimeout <= 0 {
 		s.interruptTimeout = turnCancelTimeout
@@ -105,7 +105,10 @@ func (d *Driver) newSession(connection transport, interactive bool) *session {
 	return s
 }
 
-type pendingApproval struct{ request controlRequest }
+type pendingApproval struct {
+	request controlRequest
+	event   harness.Event
+}
 
 type session struct {
 	transport        transport
@@ -131,6 +134,9 @@ type session struct {
 	responseBacklog map[string]message
 	pending         map[string]pendingApproval
 	items           map[string]harness.EventKind
+	itemParents     map[string]string
+	agents          map[string]*nativeAgent
+	taskItems       map[string]string
 	model           string
 	effort          string
 	// settingsUnknown: a stopped change may still land, so the next one resends both.
@@ -171,11 +177,15 @@ func (s *session) SendTurn(ctx context.Context, prompt string) error {
 		s.dispatchMu.Unlock()
 		return err
 	}
+	for id, kind := range s.items {
+		if kind != harness.EventSubagent && s.itemParents[id] == "" {
+			delete(s.items, id)
+		}
+	}
 	s.running, s.started = true, false
 	s.turnID = fmt.Sprintf("turn-%d", s.turnSeq.Add(1))
 	turn := &turnState{done: make(chan struct{})}
 	s.turn = turn
-	s.items = make(map[string]harness.EventKind)
 	s.stateMu.Unlock()
 	defer s.clearTurn(turn)
 	s.dispatchMu.Unlock()
@@ -260,35 +270,6 @@ func (s *session) sendInterrupt(ctx context.Context, turn *turnState) error {
 	return nil
 }
 
-func (s *session) Respond(requestID string, decision harness.Decision) error {
-	if !validDecision(decision) {
-		return fmt.Errorf("invalid approval decision %q", decision)
-	}
-	s.stateMu.Lock()
-	pending, ok := s.pending[requestID]
-	if ok && decision == harness.DecisionAllowForSession && !supportsAllowForSession(pending.request) {
-		s.stateMu.Unlock()
-		return fmt.Errorf("approval request %q does not support allow-for-session", requestID)
-	}
-	if ok {
-		delete(s.pending, requestID)
-	}
-	s.stateMu.Unlock()
-	if !ok {
-		return fmt.Errorf("approval request %q not found", requestID)
-	}
-	return s.sendApproval(requestID, pending.request, decision)
-}
-
-func supportsAllowForSession(request controlRequest) bool {
-	for _, suggestion := range request.PermissionSuggestions {
-		if suggestion.Destination == "session" {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *session) Events() <-chan harness.Event { return s.stream.Events() }
 
 func (s *session) readLoop() {
@@ -346,32 +327,37 @@ func (s *session) dispatch(msg message) {
 		s.cancelApproval(msg.RequestID)
 		return
 	}
+	if msg.Type == "result" && msg.Origin != nil && msg.Origin.Kind == "task-notification" {
+		return
+	}
 	s.stateMu.Lock()
-	if !s.running && claudeTurnScoped(msg.Type) {
+	isChild := msg.ParentToolUseID != ""
+	if !s.running && !isChild && claudeTurnScoped(msg.Type) {
 		s.stateMu.Unlock()
 		s.emitDiagnostic(msg.RequestID, "discarded stale Claude message: "+msg.Type)
 		return
 	}
-	s.stateMu.Unlock()
-
-	s.stateMu.Lock()
-	turnID, running := s.turnID, s.running
-	if running && !s.started && (msg.Type == "stream_event" || msg.Type == "assistant") {
+	turnID := s.turnID
+	if s.running && !isChild && !s.started && (msg.Type == "stream_event" || msg.Type == "assistant") {
 		s.started = true
 		started := harness.Event{Kind: harness.EventTurnStarted, Phase: harness.PhaseStarted, SessionID: s.sessionID, TurnID: turnID, Status: "in_progress"}
-		s.stateMu.Unlock()
-		s.emit(started)
-		s.stateMu.Lock()
+		s.stream.Emit(started)
 	}
-	events, complete := mapMessage(msg, turnID, s.items)
+	events, complete := s.mapSessionMessage(msg, turnID)
 	turn := s.turn
-	s.stateMu.Unlock()
 	for _, event := range events {
-		s.emit(event)
+		if event.Kind == harness.EventSubagent && taskTerminal(event.Phase) {
+			s.cancelQuestionsLocked(event.ItemID, "Claude subagent ended")
+		}
+		if event.Kind == harness.EventTurnCompleted && !isChild {
+			s.cancelQuestionsLocked("", "Claude turn ended")
+		}
+		s.stream.Emit(event)
 	}
-	if complete && turn != nil {
+	if complete && !isChild && turn != nil {
 		turn.finish(nil)
 	}
+	s.stateMu.Unlock()
 }
 
 func (s *session) handleControlRequest(msg message) {
@@ -390,27 +376,53 @@ func (s *session) handleControlRequest(msg message) {
 		_ = s.sendApproval(msg.RequestID, request, harness.DecisionDeny)
 		return
 	}
+	var questions []harness.UserInputQuestion
+	if request.ToolName == "AskUserQuestion" {
+		questions = claudeQuestions(request.Input)
+		if len(questions) == 0 {
+			_ = s.sendApproval(msg.RequestID, request, harness.DecisionDeny)
+			return
+		}
+	}
 	s.stateMu.Lock()
 	if s.stopped {
 		s.stateMu.Unlock()
 		_ = s.sendApproval(msg.RequestID, request, harness.DecisionDeny)
 		return
 	}
-	s.pending[msg.RequestID] = pendingApproval{request: request}
-	turnID := s.turnID
+	if msg.ParentToolUseID == "" {
+		msg.ParentToolUseID = request.ParentToolUseID
+	}
+	if msg.ParentToolUseID == "" {
+		msg.ParentToolUseID = s.taskItems[request.AgentID]
+	}
+	if msg.ParentToolUseID == "" {
+		msg.ParentToolUseID = s.itemParents[request.ToolUseID]
+	}
+	if questions != nil && msg.ParentToolUseID == "" && !s.running {
+		s.stateMu.Unlock()
+		_ = s.sendApproval(msg.RequestID, request, harness.DecisionDeny)
+		return
+	}
+	event := approvalEvent(msg, request, s.eventTurnID(msg.ParentToolUseID))
+	if event.SessionID == "" {
+		event.SessionID = s.sessionID
+	}
+	if questions != nil {
+		event.Kind, event.Questions = harness.EventUserInputRequested, questions
+		event.Input, event.AllowForSession = nil, false
+	}
+	s.pending[msg.RequestID] = pendingApproval{request: request, event: event}
+	s.stream.Emit(event)
 	s.stateMu.Unlock()
-	s.emit(approvalEvent(msg, request, turnID))
 }
 
 func (s *session) cancelApproval(requestID string) {
 	s.stateMu.Lock()
-	_, ok := s.pending[requestID]
-	delete(s.pending, requestID)
-	s.stateMu.Unlock()
-	if ok {
-		// Typed terminal state so consumers drop the pending request and the UI
-		// disables the approval controls; a diagnostic would be invisible.
-		s.emit(harness.Event{Kind: harness.EventApprovalRequested, Phase: harness.PhaseCancelled, SessionID: s.ID(), RequestID: requestID, Reason: "Claude cancelled the approval request"})
+	defer s.stateMu.Unlock()
+	if pending, ok := s.pending[requestID]; ok {
+		delete(s.pending, requestID)
+		s.emitRequestCancelled(pending.event, "Claude withdrew the request")
 	}
 }
 

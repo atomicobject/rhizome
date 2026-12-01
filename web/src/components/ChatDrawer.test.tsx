@@ -599,7 +599,7 @@ describe("Chat in the right pane", () => {
     window.localStorage.setItem(SESSION_KEY, "agt-1");
     http
       .json("GET", "/api/agent/sessions/agt-1", thread)
-      .json("POST", "/api/agent/sessions/agt-1/approvals/r1", { responded: true });
+      .json("POST", "/api/agent/sessions/agt-1/requests/r1", { answered: true });
     render(<ChatDrawer />);
 
     const pane = screen.getByRole("complementary", { name: "Chat" });
@@ -614,7 +614,7 @@ describe("Chat in the right pane", () => {
     expect(within(approval).getByText("Delete 3 notes")).toBeVisible();
     fireEvent.click(within(approval).getByRole("button", { name: "Allow" }));
     await waitFor(() =>
-      expect(http.count("POST", "/api/agent/sessions/agt-1/approvals/r1")).toBe(1),
+      expect(http.count("POST", "/api/agent/sessions/agt-1/requests/r1")).toBe(1),
     );
 
     sources

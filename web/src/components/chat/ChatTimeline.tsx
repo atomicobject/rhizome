@@ -1,13 +1,21 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 
-import type { AgentApprovalDecision, AgentEvent, AgentViewContext } from "../../api/types";
+import type { AgentEvent, AgentViewContext } from "../../api/types";
 import { humanizeName } from "../../lib/labels";
 import {
-  approvalOutcomes,
-  type ApprovalOutcome,
   buildGroups,
+  isRequestEcho,
+  requestOutcomes,
   streamedText,
+  type SubagentProps,
+  turnBlock,
 } from "../agent/AgentTimeline";
+import {
+  DeliveryCard,
+  isDelegation,
+  RequestLine,
+  type RequestOutcome,
+} from "../agent/subagentTimeline";
 import type { AgentMessage } from "../../api/types";
 import { AssistantMarkdown } from "../markdown/AssistantMarkdown";
 import { CONTEXT_KIND_LABELS, sameContext } from "./viewContext";
@@ -46,14 +54,13 @@ export function ContextChip({
   );
 }
 
-type ActivityIcon = "edit" | "read" | "run" | "tool" | "denied";
+type ActivityIcon = "edit" | "read" | "run" | "tool";
 
 const ACTIVITY_ICONS: Record<ActivityIcon, string> = {
   edit: "m3.5 8.5 3 3 6-7",
   read: "M3 3.5h10M3 6.5h10M3 9.5h6M3 12.5h4",
   run: "m3.5 5 3 3-3 3M8 11.5h4.5",
   tool: "M9.5 3.5a3 3 0 0 0-3.4 4L3 10.6V13h2.4l3.1-3.1a3 3 0 0 0 4-3.4l-1.8 1.8-1.9-.6-.6-1.9z",
-  denied: "M4.5 4.5l7 7M11.5 4.5l-7 7",
 };
 
 function Activity({
@@ -91,82 +98,19 @@ function isPageTool(name: string) {
   return name === "page_text" || name.endsWith("page_text");
 }
 
-function approvalTitle(event: AgentEvent) {
-  return event.result?.name || event.toolName || "An action needs your approval";
-}
-
-function ApprovalCard({
-  event,
-  onDecision,
-}: {
-  event: AgentEvent;
-  onDecision: (requestID: string, decision: AgentApprovalDecision) => Promise<void>;
-}) {
-  const [submitting, setSubmitting] = useState(false);
-  const requestID = event.result?.requestId || "";
-  const result = event.result;
-
-  const decide = async (decision: AgentApprovalDecision) => {
-    setSubmitting(true);
-
-    try {
-      await onDecision(requestID, decision);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <section className="chat-approval" aria-label="Approval requested">
-      <strong>{approvalTitle(event)}</strong>
-      {result?.reason ? <span>{result.reason}</span> : null}
-      {result?.command ? <code>{result.command}</code> : null}
-      {result?.paths?.length ? <span>{result.paths.join(", ")}</span> : null}
-      <div className="chat-approval__buttons">
-        <button
-          type="button"
-          className="button button--primary"
-          disabled={submitting}
-          onClick={() => decide("allow")}
-        >
-          Allow
-        </button>
-        <button
-          type="button"
-          className="button"
-          disabled={submitting}
-          onClick={() => decide("deny")}
-        >
-          Deny
-        </button>
-        {result?.allowForSession ? (
-          <button
-            type="button"
-            className="button"
-            disabled={submitting}
-            onClick={() => decide("allow-for-session")}
-          >
-            Allow for this chat
-          </button>
-        ) : null}
-      </div>
-    </section>
-  );
-}
-
 function EventLine({
   event,
   outcome,
   autoNote,
-  onApproval,
 }: {
   event: AgentEvent;
-  outcome?: ApprovalOutcome;
+  outcome?: RequestOutcome;
   autoNote?: string;
-  onApproval: (requestID: string, decision: AgentApprovalDecision) => Promise<void>;
 }) {
   const result = event.result;
   const failed = result?.phase === "failed" || (result?.exitCode ?? 0) !== 0;
+
+  if (isRequestEcho(event)) return null;
 
   switch (event.type) {
     case "command-execution":
@@ -204,20 +148,9 @@ function EventLine({
     }
 
     case "approval-requested":
-      if (result?.phase === "cancelled" || result?.phase === "declined") return null;
-
-      if (outcome === "cancelled") return null;
-
-      if (outcome)
-        return (
-          <Activity
-            icon={outcome === "deny" ? "denied" : "edit"}
-            text={`${outcome === "deny" ? "Denied" : "Allowed"}: ${approvalTitle(event)}`}
-            note={outcome === "allow-for-session" ? "Allowed for this chat" : undefined}
-          />
-        );
-
-      return <ApprovalCard event={event} onDecision={onApproval} />;
+    case "user-input-requested":
+      // The attention dock answers it; the transcript keeps one line.
+      return <RequestLine event={event} outcome={outcome} />;
     case "error":
       return (
         <p className="chat-error" role="alert">
@@ -229,23 +162,23 @@ function EventLine({
   }
 }
 
-/** The pane's compact transcript: messages, one line per agent action, and approvals. */
+/** The pane's compact transcript: messages, one line per agent action, and subagent cards. */
 export function ChatTimeline({
   messages,
   events,
   running,
   autoNote,
-  onApproval,
+  subagents = {},
 }: {
   messages: AgentMessage[];
   events: AgentEvent[];
   running: boolean;
   /** Said on actions that ran without asking, in auto mode. */
   autoNote?: string;
-  onApproval: (requestID: string, decision: AgentApprovalDecision) => Promise<void>;
+  subagents?: SubagentProps;
 }) {
   const groups = useMemo(() => buildGroups(messages, events), [events, messages]);
-  const outcomes = useMemo(() => approvalOutcomes(events), [events]);
+  const outcomes = useMemo(() => requestOutcomes(events), [events]);
   let previousContext: AgentViewContext | undefined;
   const last = groups.at(-1);
   const streamingLast = last ? streamedText(last) : "";
@@ -259,21 +192,40 @@ export function ChatTimeline({
           (entry) => entry.kind === "message" && entry.message.role === "assistant",
         );
 
+        const block = turnBlock(group, subagents);
+
         return (
           <div className="chat-turn" key={group.key}>
-            {group.entries.map((entry) => {
-              if (entry.kind === "event")
+            {group.entries.map((entry, index) => {
+              if (entry.kind === "event") {
+                // The turn's subagent block takes its delegations' place.
+                if (block.block && isDelegation(entry.event))
+                  return index === block.index ? block.block : null;
+
                 return (
                   <EventLine
                     key={`event-${entry.event.id}`}
                     event={entry.event}
                     outcome={outcomes.get(entry.event.result?.requestId || "")}
                     autoNote={autoNote}
-                    onApproval={onApproval}
                   />
                 );
+              }
 
               const { message } = entry;
+
+              // A subagent's brief shows above its transcript.
+              if (message.role === "delegation") return null;
+
+              if (message.role === "delivery")
+                return (
+                  <DeliveryCard
+                    key={`message-${message.id}`}
+                    message={message}
+                    nodes={subagents.nodes ?? []}
+                    onOpen={subagents.onOpen}
+                  />
+                );
 
               if (message.role !== "user")
                 return (
@@ -305,6 +257,7 @@ export function ChatTimeline({
                 </div>
               );
             })}
+            {block.index === group.entries.length ? block.block : null}
             {deltas && !stored ? (
               <div className="chat-message chat-message--assistant is-streaming">
                 <AssistantMarkdown>{deltas}</AssistantMarkdown>

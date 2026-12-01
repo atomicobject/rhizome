@@ -5,6 +5,16 @@ const formatter = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: 
 
 const formatTime = (value?: string) => (value ? formatter.format(new Date(value)) : "");
 
+/** A root's running and waiting subagents, quietly: "2 running · 1 waiting". */
+function subagentBadge(session: AgentSession) {
+  // The rollup counts queued and running as active, apart from waiting.
+  const { active: running = 0, waiting = 0 } = session.subagents ?? {};
+
+  return [running ? `${running} running` : "", waiting ? `${waiting} waiting` : ""]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 type Props = {
   sessions: AgentSession[];
   selectedID: string;
@@ -51,51 +61,56 @@ export function AgentSessionRail({
         ) : sessions.length === 0 ? (
           <p className="agent-muted">No sessions yet.</p>
         ) : (
-          sessions.map((session) => (
-            <div
-              key={session.id}
-              className={session.id === selectedID ? "agent-session is-active" : "agent-session"}
-            >
-              <button
-                type="button"
-                className="agent-session__open"
-                aria-label={`${session.title || "New chat"} ${session.harness ? HARNESS_LABELS[session.harness] : "local"} ${formatTime(session.updatedAt)}`}
-                onClick={() => onSelect(session.id)}
+          sessions.map((session) => {
+            const badge = subagentBadge(session);
+
+            return (
+              <div
+                key={session.id}
+                className={session.id === selectedID ? "agent-session is-active" : "agent-session"}
               >
-                <span>{session.title || "New chat"}</span>
-                <small>
-                  {session.harness ? HARNESS_LABELS[session.harness] : "local"}{" "}
-                  {formatTime(session.updatedAt)}
-                </small>
-              </button>
-              <button
-                type="button"
-                className={
-                  deleteConfirmID === session.id
-                    ? "agent-session__delete is-confirming"
-                    : "agent-session__delete"
-                }
-                aria-label={
-                  deleteConfirmID === session.id
-                    ? `Confirm delete ${session.title || "New chat"}`
-                    : `Delete ${session.title || "New chat"}`
-                }
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onDelete(session.id);
-                }}
-              >
-                {deleteConfirmID === session.id ? (
-                  "Confirm"
-                ) : (
-                  <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false">
-                    <path d="M9 3h6l1 2h4v2H4V5h4l1-2Z" />
-                    <path d="M6 9h12l-1 12H7L6 9Zm4 2v8h2v-8h-2Zm4 0v8h2v-8h-2Z" />
-                  </svg>
-                )}
-              </button>
-            </div>
-          ))
+                <button
+                  type="button"
+                  className="agent-session__open"
+                  aria-label={`${session.title || "New chat"} ${session.harness ? HARNESS_LABELS[session.harness] : "local"} ${formatTime(session.updatedAt)}${badge ? `, subagents ${badge}` : ""}`}
+                  onClick={() => onSelect(session.id)}
+                >
+                  <span>{session.title || "New chat"}</span>
+                  <small>
+                    {session.harness ? HARNESS_LABELS[session.harness] : "local"}{" "}
+                    {formatTime(session.updatedAt)}
+                    {badge ? <span className="agent-session__badge">{badge}</span> : null}
+                  </small>
+                </button>
+                <button
+                  type="button"
+                  className={
+                    deleteConfirmID === session.id
+                      ? "agent-session__delete is-confirming"
+                      : "agent-session__delete"
+                  }
+                  aria-label={
+                    deleteConfirmID === session.id
+                      ? `Confirm delete ${session.title || "New chat"}`
+                      : `Delete ${session.title || "New chat"}`
+                  }
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onDelete(session.id);
+                  }}
+                >
+                  {deleteConfirmID === session.id ? (
+                    "Confirm"
+                  ) : (
+                    <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false">
+                      <path d="M9 3h6l1 2h4v2H4V5h4l1-2Z" />
+                      <path d="M6 9h12l-1 12H7L6 9Zm4 2v8h2v-8h-2Zm4 0v8h2v-8h-2Z" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+            );
+          })
         )}
       </div>
     </aside>

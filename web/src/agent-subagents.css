@@ -1,0 +1,695 @@
+/* Subagents, questions, and the attention dock (SPEC-0142), shared by the
+   Agent page and the right pane's Chat. Every colour is a semantic token. */
+
+/* The Agent page: the thread beside the subagent rail. */
+.agent-thread__columns {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.agent-thread__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* One-line status: the 9px mark and its word. */
+.subagent-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* A turn's subagents, in place of the delegation that started them. */
+.subagent-block {
+  flex: 0 0 auto;
+  align-self: stretch;
+  max-width: min(78ch, 100%);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.subagent-block__head {
+  margin: 0;
+  padding: 6px var(--sp-4);
+  border-bottom: 1px solid var(--border-faint);
+  color: var(--text-muted);
+  font: var(--label-font);
+}
+
+.subagent-block ul,
+.subagent-list ul,
+.delivery-card ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.subagent-card {
+  padding: 6px var(--sp-4);
+}
+
+.subagent-card + .subagent-card {
+  border-top: 1px solid var(--border-faint);
+}
+
+.subagent-card__row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.subagent-card__row .subagent-status {
+  width: 84px;
+}
+
+.subagent-card__title,
+.subagent-row__title,
+.delivery-card .subagent-card__title {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.subagent-card__title:hover,
+.subagent-row__title:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.subagent-card__facts,
+.subagent-row__facts {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.subagent-card__activity {
+  margin: 2px 0 0 calc(84px + var(--sp-3));
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subagent-card__activity.is-failed {
+  color: var(--accent-ink);
+}
+
+/* The pane is narrow: facts wrap under the title. */
+.chat-panel .subagent-card__row {
+  flex-wrap: wrap;
+}
+
+.chat-panel .subagent-card__row .subagent-status {
+  width: auto;
+}
+
+.chat-panel .subagent-card__facts {
+  flex-basis: 100%;
+  margin-left: 0;
+}
+
+.chat-panel .subagent-card__activity {
+  margin-left: 0;
+}
+
+/* One line per approval or question the dock holds or held. */
+.request-line {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.request-line span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Delivered results: one compact card, its text behind a disclosure. */
+.delivery-card {
+  flex: 0 0 auto;
+  align-self: stretch;
+  max-width: min(78ch, 100%);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-alt);
+  font-size: var(--fs-sm);
+}
+
+.delivery-card__head {
+  margin: 0 0 var(--sp-2);
+  color: var(--text-muted);
+  font: var(--label-font);
+}
+
+.delivery-card li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  padding: 2px 0;
+}
+
+.delivery-card details,
+.subagent-brief {
+  margin-top: var(--sp-2);
+}
+
+.delivery-card summary,
+.subagent-brief summary,
+.subagent-list__earlier summary {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.delivery-card details > :not(summary),
+.subagent-brief > :not(summary) {
+  margin-top: var(--sp-2);
+}
+
+/* The panel's list, in the rail, the menu, and the pane's strip. */
+.subagent-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.subagent-list__head {
+  margin: 0 0 var(--sp-1);
+  color: var(--label-color);
+  font: var(--label-font);
+}
+
+.subagent-list__count {
+  margin-left: var(--sp-1);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.subagent-list__earlier > ul {
+  margin-top: var(--sp-1);
+}
+
+.subagent-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: var(--sp-3);
+  padding: 5px var(--sp-3);
+  border-radius: var(--r-md);
+}
+
+.subagent-row.is-nested {
+  padding-left: calc(var(--sp-3) + 14px);
+}
+
+.subagent-row.is-open {
+  background: var(--selection);
+}
+
+.subagent-row .subagent-status span {
+  display: none;
+}
+
+.subagent-row__facts,
+.subagent-row__activity {
+  grid-column: 2;
+  margin-left: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.subagent-row__activity {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+/* The Agent page's summary bar, above the thread, so it never scrolls away. */
+.subagent-bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 36px;
+  padding: 0 var(--gutter);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.subagent-bar__toggle,
+.subagent-strip__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-muted);
+  font: var(--label-font);
+  cursor: pointer;
+}
+
+.subagent-bar__toggle:hover,
+.subagent-strip__toggle:hover {
+  background: var(--surface-sunk);
+  color: var(--text);
+}
+
+.subagent-bar__toggle > span,
+.subagent-strip__toggle > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subagent-stop-all {
+  margin-left: auto;
+}
+
+.subagent-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: var(--gutter);
+  width: min(360px, calc(100% - 2 * var(--gutter)));
+  max-height: min(60vh, 480px);
+  overflow: auto;
+  padding: var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+/* The rail: 260–320px at the panel's right on windows at least 1280px wide. */
+.subagent-rail {
+  flex: 0 0 clamp(260px, 22vw, 320px);
+  min-height: 0;
+  overflow: auto;
+  padding: var(--sp-5) var(--sp-4);
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.subagent-rail__head {
+  margin: 0 0 var(--sp-4);
+  font: var(--section-font);
+}
+
+/* The pane's strip: about 32px, expanding the list in place. */
+.subagent-strip {
+  flex: none;
+  border-bottom: 1px solid var(--border);
+}
+
+.subagent-strip__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 32px;
+  padding: 2px var(--sp-4);
+}
+
+.subagent-strip > .subagent-list {
+  max-height: 40vh;
+  overflow: auto;
+  padding: 0 var(--sp-3) var(--sp-3);
+}
+
+/* A subagent opened in place of its root's transcript. */
+.subagent-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.subagent-view__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-4) var(--agent-inline, var(--sp-5)) var(--sp-3);
+  border-bottom: 1px solid var(--border-faint);
+}
+
+.subagent-view.is-compact .subagent-view__head {
+  padding: var(--sp-3) var(--sp-5);
+}
+
+.subagent-crumbs {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+
+.subagent-crumbs__back {
+  flex: none;
+  max-width: 50%;
+  padding: 2px var(--sp-2);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.subagent-crumbs__back:hover {
+  background: var(--surface-sunk);
+  color: var(--text);
+}
+
+.subagent-crumbs__here {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subagent-view__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.subagent-view__facts .button {
+  margin-left: auto;
+}
+
+/* A CLI's own subagent: calm, not a warning. */
+.subagent-view__banner {
+  margin: 0;
+  padding: 6px var(--sp-4);
+  border-radius: var(--r-md);
+  background: var(--surface-sunk);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.subagent-view__summary {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.subagent-view__error {
+  margin: 0 0 var(--sp-2);
+  color: var(--accent-ink);
+  font-size: var(--fs-sm);
+}
+
+.subagent-composer__note {
+  margin: 0 0 var(--sp-2);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.subagent-composer__note[role="alert"] {
+  color: var(--accent-ink);
+}
+
+/* The attention dock: one open request at a time, above the composer. */
+.attention-dock {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--sp-2);
+  max-height: 55vh;
+  margin: var(--sp-3) var(--agent-inline, var(--sp-5)) 0;
+  overflow: auto;
+}
+
+.chat-panel .attention-dock {
+  margin: var(--sp-3) var(--sp-5) 0;
+}
+
+.attention-dock__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 24px;
+  color: var(--text-muted);
+  font: var(--label-font);
+}
+
+.attention-dock__from {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.attention-dock__from > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attention-dock__inspect {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.attention-dock__stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.attention-dock__stepper button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--fs-lg);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.attention-dock__stepper button:hover:not(:disabled) {
+  background: var(--surface-sunk);
+  color: var(--text);
+}
+
+.attention-dock__stepper button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* A structured question. Labels and descriptions are plain, selectable text. */
+.question-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface-alt);
+}
+
+.question-card__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+.question-card__steps button {
+  min-height: 26px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text-muted);
+  font: var(--label-font);
+  cursor: pointer;
+}
+
+.question-card__steps button[aria-selected="true"] {
+  border-color: var(--text-faint);
+  color: var(--text);
+}
+
+.question-card__steps button.is-answered::before {
+  content: "✓ ";
+  color: var(--success);
+}
+
+.question-card__question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.question-card__question legend {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: var(--sp-2);
+  padding: 0;
+}
+
+.question-card__header {
+  color: var(--label-color);
+  font: var(--label-font);
+}
+
+.question-card__prompt {
+  color: var(--text);
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+
+.question-card__option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--sp-3);
+  padding: 4px var(--sp-2);
+  border-radius: var(--r-md);
+}
+
+.question-card__option:hover {
+  background: var(--surface-sunk);
+}
+
+.question-card__option input[type="radio"],
+.question-card__option input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--text);
+  translate: 0 2px;
+}
+
+.question-card__option label {
+  color: var(--text);
+  cursor: pointer;
+}
+
+.question-card__key {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  font: 12px / 1.2 var(--font-mono);
+}
+
+.question-card__about {
+  grid-column: 2 / -1;
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.question-card__option--other .question-card__text-entry {
+  grid-column: 2 / -1;
+  margin-top: var(--sp-1);
+}
+
+.question-card__text-entry {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  max-height: 200px;
+  padding: 6px var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  resize: none;
+}
+
+.question-card__text-entry:focus {
+  border-color: var(--text-faint);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.question-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.question-card__hint {
+  margin-left: auto;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+
+/* Its own line, so the time never wraps around it. */
+.agent-session__badge {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .subagent-card.is-running .subagent-status svg {
+    animation: subagent-pulse 1.6s var(--ease) infinite;
+  }
+}
+
+@keyframes subagent-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}

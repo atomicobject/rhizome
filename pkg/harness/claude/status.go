@@ -10,7 +10,7 @@ import (
 
 func (d *Driver) Status(ctx context.Context) (harness.Status, error) {
 	status := harness.Status{Kind: harness.KindClaude, LoginHint: "claude auth login", Capabilities: harness.Capabilities{
-		SupportsAllowedTools: true, SupportsAllowForSession: true,
+		SupportsUserInput: true, SupportsAllowedTools: true, SupportsAllowForSession: true,
 		PermissionModes: []harness.PermissionMode{harness.PermissionAuto, harness.PermissionApprovalRequired, harness.PermissionAutoAcceptEdits, harness.PermissionFullAccess},
 	}}
 	path, err := d.runner.LookPath(d.binary)

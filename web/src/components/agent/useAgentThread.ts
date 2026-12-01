@@ -25,6 +25,7 @@ import type {
 } from "../../api/types";
 import { joinDeltas } from "./AgentTimeline";
 import { answerPageRequest, type PageIdentity } from "./pageText";
+import { isTreeEvent } from "./subagentTree";
 
 function mergeEvents(current: AgentEvent[], incoming: AgentEvent[]) {
   const byID = new Map<number, AgentEvent>();
@@ -77,10 +78,16 @@ function isAgentEvent(value: unknown): value is AgentEvent {
 }
 
 function completedAssistant(events: AgentEvent[], completed: AgentEvent): AgentMessage | undefined {
-  if (completed.type !== "turn-completed") return undefined;
+  // A CLI's own subagent's turn end is not the session's (SPEC-0142 US7).
+  if (completed.type !== "turn-completed" || completed.result?.parentItemId) return undefined;
   const turnID = completed.result?.turnId;
 
-  const content = joinDeltas(events.filter((event) => !turnID || event.result?.turnId === turnID));
+  // A CLI's own subagent's text never joins the reply (SPEC-0142 US7).
+  const content = joinDeltas(
+    events.filter(
+      (event) => !event.result?.parentItemId && (!turnID || event.result?.turnId === turnID),
+    ),
+  );
 
   if (!content.trim()) return undefined;
 
@@ -99,9 +106,15 @@ type Thread = { sessionID: string; messages: AgentMessage[]; events: AgentEvent[
  * One agent chat session's live thread: its stored messages and events, the
  * SSE stream that extends them, and sending. The Agent page and the right
  * pane's Chat tab share it. While subscribed, it answers the agent's page_text
- * requests with the page `describePage` names (SPEC-0140).
+ * requests with the page `describePage` names (SPEC-0140). A root's stream
+ * also carries its subagent tree's updates; they go to `onTreeEvent`, not
+ * the thread (SPEC-0142).
  */
-export function useAgentThread(sessionID: string, describePage: () => PageIdentity) {
+export function useAgentThread(
+  sessionID: string,
+  describePage: () => PageIdentity,
+  onTreeEvent?: (event: AgentEvent) => void,
+) {
   const queryClient = useQueryClient();
   const [thread, setThread] = useState<Thread>({ sessionID: "", messages: [], events: [] });
   const [isSending, setIsSending] = useState(false);
@@ -113,6 +126,7 @@ export function useAgentThread(sessionID: string, describePage: () => PageIdenti
   // Counts terminal turn events per session, so a slow send reply cannot revive a finished turn.
   const terminalEventsRef = useRef(new Map<string, number>());
   const describePageRef = useRef(describePage);
+  const onTreeEventRef = useRef(onTreeEvent);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -124,6 +138,7 @@ export function useAgentThread(sessionID: string, describePage: () => PageIdenti
   }, []);
 
   describePageRef.current = describePage;
+  onTreeEventRef.current = onTreeEvent;
 
   const sessionQuery = useQuery({
     queryKey: queryKeys.agent.session(sessionID),
@@ -166,7 +181,10 @@ export function useAgentThread(sessionID: string, describePage: () => PageIdenti
 
     if (!sessionQuery.data) return;
     const incoming = sessionQuery.data;
-    const incomingEvents = incoming.events ?? [];
+    const incomingEvents = (incoming.events ?? []).filter((event) => !isTreeEvent(event));
+
+    for (const event of incoming.events ?? [])
+      if (isTreeEvent(event)) onTreeEventRef.current?.(event);
     setThread((current) => ({
       sessionID,
       messages: mergeMessages(
@@ -205,6 +223,12 @@ export function useAgentThread(sessionID: string, describePage: () => PageIdenti
         latestEventIDRef.current = Math.max(latestEventIDRef.current, event.id);
       }
 
+      if (isTreeEvent(event)) {
+        onTreeEventRef.current?.(event);
+
+        return;
+      }
+
       setThread((current) => {
         const currentEvents = current.sessionID === sessionID ? current.events : [];
         const nextEvents = mergeEvents(currentEvents, [event]);
@@ -220,6 +244,9 @@ export function useAgentThread(sessionID: string, describePage: () => PageIdenti
               : [],
         };
       });
+
+      // A CLI's own subagent's turn events leave the session's state alone.
+      if (event.result?.parentItemId) return;
 
       if (event.type === "turn-started") updateSession(sessionID, { turnRunning: true });
 
@@ -241,10 +268,15 @@ export function useAgentThread(sessionID: string, describePage: () => PageIdenti
 
     const stop = openReconnectingEventSource(
       () => getAgentEventsUrl(sessionID, latestEventIDRef.current),
-      (source) => {
+      (source, reconnected) => {
         removeListener();
         source.addEventListener("agent_event", handleEvent);
         removeListener = () => source.removeEventListener("agent_event", handleEvent);
+
+        // Tree updates sent while the stream was down may not replay; the
+        // snapshot catches them up.
+        if (reconnected)
+          queryClient.invalidateQueries({ queryKey: queryKeys.agent.tree(sessionID) });
       },
     );
 

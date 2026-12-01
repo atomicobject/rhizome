@@ -17,55 +17,10 @@ const eventPersistAttempts = 3
 func (s *Service) drainEvents(sessionID string, kind harness.Kind, live *liveSession) {
 	defer live.drainOnce.Do(func() { close(live.drained) })
 	for incoming := range live.session.Events() {
-		// An approval that arrives after its turn ended (for example buffered
-		// when SendTurn failed) can never be answered; cancel it once stored.
-		orphaned := false
-		if incoming.Kind == harness.EventApprovalRequested && incoming.RequestID != "" {
-			s.mu.Lock()
-			if incoming.Phase == harness.PhaseCancelled || incoming.Phase == harness.PhaseDeclined {
-				delete(live.pending, incoming.RequestID)
-			} else if live.turn == nil {
-				orphaned = true
-			} else {
-				live.pending[incoming.RequestID] = struct{}{}
-			}
-			s.mu.Unlock()
-		}
-		if incoming.SessionID != "" || incoming.TurnID != "" {
-			_ = s.store.UpdateSessionHarness(s.ctx, sessionID, kind, incoming.SessionID, incoming.TurnID)
-		}
-		if incoming.TurnID != "" {
-			incoming.TurnID = live.generation + ":" + incoming.TurnID
-		}
-		if incoming.Kind == harness.EventAssistantTextDelta {
-			s.mu.Lock()
-			if live.turn != nil {
-				turn := live.turn
-				if incoming.ItemID != turn.assistantItem && turn.assistant.Len() > 0 {
-					turn.assistant.WriteString("\n\n")
-				}
-				turn.assistantItem = incoming.ItemID
-				turn.assistant.WriteString(incoming.Text)
-			}
-			s.mu.Unlock()
-		}
-		if incoming.Kind == harness.EventTurnCompleted {
-			if err := s.finalizeTurn(sessionID, live); err != nil {
-				s.persistHarnessError(sessionID, kind, err)
-			}
-		}
-		projected := EventFromHarness(sessionID, incoming)
-		if incoming.Kind == harness.EventDiagnostic {
-			projected.ID = -s.transientEventID.Add(1)
-			projected.CreatedAt = time.Now().UTC()
-			s.broker.Publish(projected)
-		} else if err := s.persistAndPublish(s.ctx, projected); err != nil {
-			s.handleEventPersistenceFailure(sessionID, live, incoming, err)
-		}
-		if orphaned {
-			s.cancelApprovals(sessionID, map[string]struct{}{incoming.RequestID: {}})
-		}
+		s.handleHarnessEvent(sessionID, kind, live, incoming)
 	}
+	// Everything this process reported is stored; a replacement's events come later.
+	through, throughErr := s.store.LastEventID(s.ctx, sessionID)
 
 	s.mu.Lock()
 	live.page.close()
@@ -73,51 +28,208 @@ func (s *Service) drainEvents(sessionID string, kind harness.Kind, live *liveSes
 	if s.live[sessionID] == live {
 		delete(s.live, sessionID)
 	}
-	var pending map[string]struct{}
+	s.mu.Unlock()
 	if remaining != nil {
-		pending = live.pending
+		err := harness.Phase(harness.ErrTransportClosed, errors.New("harness event stream closed during turn"))
+		if finished, woken := s.finishLiveTurn(live, remaining, turnOutcome{
+			status: statusFailed, failure: err.Error(), requestStatus: requestExpired,
+		}); finished {
+			s.persistHarnessError(sessionID, kind, err)
+			// A follow-up queued behind this turn runs next; a delivery turn's
+			// results wait for review rather than going again.
+			if remaining.record.trigger != deliveryTrigger {
+				s.wakeSession(woken)
+			}
+			s.wakeParent(woken)
+		}
+	}
+	err := s.writeEvents(func() ([]Event, error) {
+		return s.store.CancelRequests(s.ctx, "r.session_id = ? AND r.process_generation = ? AND r.status IN ('pending', 'answering')",
+			requestExpired, sessionID, live.generation)
+	})
+	if err != nil && s.ctx.Err() == nil {
+		s.publishPersistenceError(Event{SessionID: sessionID, Type: "request expiry"}, err)
+	}
+	if throughErr != nil {
+		err = throughErr
+	} else {
+		err = s.writeEvents(func() ([]Event, error) {
+			return s.store.FinishNativeNodes(s.ctx, sessionID, "The agent's process ended", through)
+		})
+	}
+	if err != nil && s.ctx.Err() == nil {
+		s.publishPersistenceError(Event{SessionID: sessionID, Type: "subagent expiry"}, err)
+	}
+}
+
+func (s *Service) handleHarnessEvent(sessionID string, kind harness.Kind, live *liveSession, incoming harness.Event) {
+	rawTurnID := incoming.TurnID
+	if rawTurnID != "" {
+		incoming.TurnID = live.generation + ":" + rawTurnID
+	}
+	s.mu.Lock()
+	if live.stopped {
+		s.mu.Unlock()
+		return
+	}
+	turn := live.turn
+	if turn != nil && incoming.ParentItemID == "" && incoming.Kind != harness.EventSubagent && incoming.TurnID != "" {
+		if turn.record.providerID == "" {
+			turn.record.providerID = incoming.TurnID
+			if err := s.writeEvents(func() ([]Event, error) {
+				return s.store.BindProviderTurn(s.ctx, turn.record, incoming.TurnID)
+			}); err != nil {
+				s.publishPersistenceError(Event{SessionID: sessionID, Type: "turn binding"}, err)
+			}
+		} else if turn.record.providerID != incoming.TurnID {
+			s.mu.Unlock()
+			return
+		}
+	}
+	var caller callerTurn
+	if turn != nil {
+		caller = callerTurn{sessionID: sessionID, turnID: turn.record.id, generation: live.generation}
+		if incoming.TurnID == "" || incoming.ParentItemID != "" || incoming.Kind == harness.EventSubagent {
+			incoming.TurnID = turn.record.providerID
+		}
+	}
+	if turn != nil && incoming.Kind == harness.EventAssistantTextDelta && incoming.ParentItemID == "" {
+		if incoming.ItemID != turn.assistantItem && turn.assistant.Len() > 0 {
+			turn.assistant.WriteString("\n\n")
+			turn.finalOffset = turn.assistant.Len()
+		}
+		turn.assistantItem = incoming.ItemID
+		turn.assistant.WriteString(incoming.Text)
+	}
+	s.mu.Unlock()
+
+	if incoming.ParentItemID == "" && incoming.Kind != harness.EventSubagent && (incoming.SessionID != "" || rawTurnID != "") {
+		_ = s.store.UpdateSessionHarness(s.ctx, sessionID, kind, incoming.SessionID, rawTurnID)
+	}
+	projected := EventFromHarness(sessionID, incoming)
+	switch incoming.Kind {
+	case harness.EventDiagnostic:
+		projected.ID = -s.transientEventID.Add(1)
+		projected.CreatedAt = time.Now().UTC()
+		s.broker.Publish(projected)
+	case harness.EventApprovalRequested, harness.EventUserInputRequested:
+		s.handleHarnessRequest(live, caller, projected)
+	case harness.EventTurnCompleted:
+		if incoming.ParentItemID != "" {
+			s.persistHarnessEvent(projected)
+			return
+		}
+		if turn == nil {
+			return
+		}
+		outcome := completionOutcome(incoming)
+		finished, woken := s.finishLiveTurn(live, turn, outcome, projected)
+		if finished {
+			s.wakeSession(woken)
+			s.wakeParent(woken)
+		}
+	case harness.EventSubagent, harness.EventCommandExecution, harness.EventFileChange, harness.EventToolCall:
+		isNative := incoming.ParentItemID != "" || incoming.Kind == harness.EventSubagent
+		// A CLI's background agent can report after its owner's turn ends.
+		if isNative || (turn != nil && live.child) {
+			err := s.writeEvents(func() ([]Event, error) {
+				return s.store.RecordActivity(s.ctx, projected, live.child, isNative)
+			})
+			if err != nil {
+				s.publishPersistenceError(projected, err)
+			}
+		} else {
+			s.persistHarnessEvent(projected)
+		}
+	default:
+		s.persistHarnessEvent(projected)
+	}
+}
+
+func completionOutcome(event harness.Event) turnOutcome {
+	outcome := turnOutcome{status: statusCompleted, requestStatus: statusCancelled, summary: event.Text}
+	switch {
+	case event.Phase == harness.PhaseDeclined || event.Phase == harness.PhaseCancelled ||
+		event.Status == "interrupted" || event.Status == "cancelled" || event.Status == "canceled":
+		outcome.status = statusCancelled
+	case event.Phase == harness.PhaseFailed || event.Status == "failed":
+		outcome.status, outcome.failure = statusFailed, event.Reason
+		if outcome.failure == "" {
+			outcome.failure = event.Status
+		}
+	}
+	return outcome
+}
+
+// turnWake is whom a finished turn wakes, with each one's stop generation
+// read while the turn finished: a Stop all that lands after it must hold.
+type turnWake struct {
+	session, parent       string
+	sessionGen, parentGen int
+}
+
+func (s *Service) wakeSession(w turnWake) { s.wakeAt(w.session, w.sessionGen) }
+
+func (s *Service) wakeParent(w turnWake) {
+	if w.parent != "" {
+		s.wakeAt(w.parent, w.parentGen)
+	}
+}
+
+func (s *Service) finishLiveTurn(live *liveSession, turn *turnState, outcome turnOutcome, terminal ...Event) (bool, turnWake) {
+	// Declined after the lock is released (defers run in reverse).
+	var unanswered []string
+	defer func() {
+		for _, id := range unanswered {
+			_ = live.session.Respond(id, harness.DecisionDeny)
+		}
+	}()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if live.turn != turn {
+		return false, turnWake{}
+	}
+	// The turn's end closes these; a CLI's background agent would otherwise
+	// keep waiting on one. Declining one the CLI already withdrew is a no-op.
+	pending, pendingErr := s.store.PendingHarnessRequests(s.ctx, turn.record.id)
+	outcome.transcript = turn.assistant.String()
+	// A harness's own final reply wins; Claude's deltas carry no item ids, so
+	// the transcript's last segment can include its progress notes.
+	if final := outcome.transcript[turn.finalOffset:]; strings.TrimSpace(outcome.summary) == "" && strings.TrimSpace(final) != "" {
+		outcome.summary = final
+	}
+	var parent string
+	err := s.writeEventsRetrying(func() ([]Event, error) {
+		events, wake, err := s.store.FinishTurn(s.ctx, turn.record, outcome)
+		parent = wake
+		return events, err
+	})
+	if err != nil {
+		// The harness has finished either way; holding the turn would leave the
+		// chat busy and its waiters blocked. The stored turn fails at restart.
+		s.publishPersistenceError(Event{SessionID: turn.record.sessionID, Type: "turn completion"}, err)
+		close(turn.done)
 		live.turn = nil
 		live.running = false
-		live.pending = make(map[string]struct{})
+		return false, turnWake{}
 	}
-	s.mu.Unlock()
-	if remaining != nil && s.ctx.Err() == nil {
-		s.cancelApprovals(sessionID, pending)
-		s.persistHarnessError(sessionID, kind, harness.Phase(harness.ErrTransportClosed, errors.New("harness event stream closed during turn")))
+	if pendingErr == nil && live.session != nil {
+		unanswered = pending
 	}
-}
-
-func (s *Service) finalizeTurn(sessionID string, live *liveSession) error {
-	s.mu.Lock()
-	if live.turn == nil {
-		s.mu.Unlock()
-		return nil
+	for _, event := range terminal {
+		s.persistHarnessEvent(event)
 	}
-	var err error
-	if assistant := live.turn.assistant.String(); strings.TrimSpace(assistant) != "" {
-		_, err = s.store.AddMessage(s.ctx, sessionID, "assistant", assistant)
-	}
-	pending := live.pending
+	close(turn.done)
 	live.turn = nil
 	live.running = false
-	live.pending = make(map[string]struct{})
-	s.mu.Unlock()
-	s.cancelApprovals(sessionID, pending)
-	return err
+	sessionID := turn.record.sessionID
+	return true, turnWake{session: sessionID, parent: parent,
+		sessionGen: s.stopGeneration(sessionID), parentGen: s.stopGeneration(parent)}
 }
 
-// cancelApprovals records each approval still outstanding when its turn
-// ends as cancelled, the terminal shape the browser already resolves, since
-// neither driver guarantees one on stop or transport failure.
-func (s *Service) cancelApprovals(sessionID string, pending map[string]struct{}) {
-	for requestID := range pending {
-		event := EventFromHarness(sessionID, harness.Event{
-			Kind: harness.EventApprovalRequested, Phase: harness.PhaseCancelled, RequestID: requestID,
-			Reason: "The turn ended before the approval was answered",
-		})
-		if err := s.persistAndPublish(s.ctx, event); err != nil {
-			s.publishPersistenceError(event, err)
-		}
+func (s *Service) persistHarnessEvent(event Event) {
+	if err := s.persistAndPublish(s.ctx, event); err != nil {
+		s.publishPersistenceError(event, err)
 	}
 }
 
@@ -136,6 +248,7 @@ func EventFromHarness(sessionID string, event harness.Event) Event {
 		ToolName:  event.Name,
 		Result: &EventResult{
 			TurnID: event.TurnID, ItemID: event.ItemID, RequestID: event.RequestID,
+			ParentItemID: event.ParentItemID, Questions: event.Questions,
 			Name: event.Name, Command: event.Command, Cwd: event.Cwd, Paths: event.Paths,
 			Status: event.Status, Phase: event.Phase, Reason: event.Reason, AllowForSession: event.AllowForSession,
 			Input: event.Input, Output: event.Output, Truncated: event.Truncated,
@@ -146,22 +259,6 @@ func EventFromHarness(sessionID string, event harness.Event) Event {
 			},
 		},
 	}
-}
-
-func (s *Service) finishTurn(sessionID string, live *liveSession, turn *turnState) bool {
-	s.mu.Lock()
-	finished := false
-	var pending map[string]struct{}
-	if live.turn == turn {
-		pending = live.pending
-		live.turn = nil
-		live.running = false
-		live.pending = make(map[string]struct{})
-		finished = true
-	}
-	s.mu.Unlock()
-	s.cancelApprovals(sessionID, pending)
-	return finished
 }
 
 func (s *Service) persistHarnessError(sessionID string, kind harness.Kind, err error) {
@@ -216,16 +313,18 @@ func isTransientSQLiteError(err error) bool {
 	return errors.As(err, &sqliteErr) && (sqliteErr.Code == sqlite3.ErrBusy || sqliteErr.Code == sqlite3.ErrLocked)
 }
 
-func (s *Service) handleEventPersistenceFailure(sessionID string, live *liveSession, incoming harness.Event, err error) {
-	if incoming.Kind == harness.EventApprovalRequested && incoming.RequestID != "" {
-		if respondErr := live.session.Respond(incoming.RequestID, harness.DecisionDeny); respondErr != nil {
-			log.Printf("agent chat: deny unpersisted approval session_id=%q request_id=%q: %v", sessionID, incoming.RequestID, respondErr)
-		}
-		s.mu.Lock()
-		delete(live.pending, incoming.RequestID)
-		s.mu.Unlock()
+// Hold the same publication lock for all transactions that append events.
+func (s *Service) writeEvents(write func() ([]Event, error)) error {
+	s.eventWriteMu.Lock()
+	defer s.eventWriteMu.Unlock()
+	events, err := write()
+	if err != nil {
+		return err
 	}
-	s.publishPersistenceError(EventFromHarness(sessionID, incoming), err)
+	for _, event := range events {
+		s.broker.Publish(event)
+	}
+	return nil
 }
 
 func (s *Service) publishPersistenceError(failed Event, err error) {
@@ -254,4 +353,18 @@ func harnessErrorDetails(err error, kind harness.Kind, status harness.Status) (s
 	default:
 		return phase, "The " + string(kind) + " harness failed during " + phase + "."
 	}
+}
+
+// writeEventsRetrying retries a transient SQLite failure, so a busy database
+// cannot strand a turn or a request between states. What still fails is
+// settled by startup reconciliation.
+func (s *Service) writeEventsRetrying(write func() ([]Event, error)) error {
+	var err error
+	for attempt := 1; attempt <= eventPersistAttempts; attempt++ {
+		if err = s.writeEvents(write); err == nil || attempt == eventPersistAttempts || !isTransientSQLiteError(err) {
+			return err
+		}
+		time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
+	}
+	return err
 }

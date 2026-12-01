@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
+	"github.com/atomicobject/rhizome/pkg/harness/harnesstest"
 )
 
 // Run: RHIZOME_HARNESS_LIVE=1 go test -tags fts5 ./pkg/harness/claude -run TestLive -v
@@ -53,4 +54,8 @@ func TestLiveClaude(t *testing.T) {
 		t.Logf("stop: %v", err)
 	}
 	<-done
+}
+
+func TestLiveStructuredQuestion(t *testing.T) {
+	harnesstest.LiveQuestion(t, New(), "haiku", "AskUserQuestion")
 }

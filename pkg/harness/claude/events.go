@@ -9,7 +9,7 @@ import (
 )
 
 func mapMessage(msg message, turnID string, items map[string]harness.EventKind) ([]harness.Event, bool) {
-	base := harness.Event{SessionID: msg.SessionID, TurnID: turnID}
+	base := harness.Event{SessionID: msg.SessionID, TurnID: turnID, ParentItemID: msg.ParentToolUseID}
 	switch msg.Type {
 	case "stream_event":
 		if msg.Event == nil || msg.Event.Type != "content_block_delta" {
@@ -35,12 +35,18 @@ func mapMessage(msg message, turnID string, items map[string]harness.EventKind) 
 		}
 		var events []harness.Event
 		for _, block := range body.Content {
-			if block.Type != "tool_use" {
-				continue
+			switch block.Type {
+			case "tool_use":
+				event := toolEvent(base, block.ID, block.Name, block.Input)
+				items[block.ID] = event.Kind
+				events = append(events, event)
+			case "text":
+				if base.ParentItemID != "" && block.Text != "" {
+					event := base
+					event.Kind, event.Phase, event.Text = harness.EventAssistantTextDelta, harness.PhaseUpdated, block.Text
+					events = append(events, event)
+				}
 			}
-			event := toolEvent(base, block.ID, block.Name, block.Input)
-			items[block.ID] = event.Kind
-			events = append(events, event)
 		}
 		return events, false
 	case "user":
@@ -63,9 +69,15 @@ func mapMessage(msg message, turnID string, items map[string]harness.EventKind) 
 				event.Status = "failed"
 				event.Phase = harness.PhaseFailed
 			}
+			if kind == harness.EventSubagent && isAsyncLaunch(msg.ToolUseResult) {
+				continue
+			}
 			event.Text = contentText(block.Content)
-			event.Output, event.Truncated = boundedJSON(block.Content)
-			event.ExitCode = block.ExitCode
+			if kind != harness.EventSubagent {
+				event.Output, event.Truncated = boundedJSON(block.Content)
+				event.ExitCode = block.ExitCode
+				delete(items, block.ToolUseID)
+			}
 			events = append(events, event)
 		}
 		return events, false
@@ -99,6 +111,10 @@ func toolEvent(base harness.Event, id, name string, input map[string]any) harnes
 	base.Phase = harness.PhaseStarted
 	base.Input, _ = json.Marshal(input)
 	switch name {
+	case "Agent", "Task":
+		base.Kind = harness.EventSubagent
+		base.Name = stringValue(input["subagent_type"])
+		base.Text = stringValue(input["description"])
 	case "Bash":
 		base.Kind = harness.EventCommandExecution
 		base.Command = stringValue(input["command"])
@@ -116,7 +132,7 @@ func toolEvent(base harness.Event, id, name string, input map[string]any) harnes
 
 func approvalEvent(msg message, request controlRequest, turnID string) harness.Event {
 	input, _ := json.Marshal(request.Input)
-	event := harness.Event{Kind: harness.EventApprovalRequested, Phase: harness.PhaseStarted, SessionID: msg.SessionID, TurnID: turnID, ItemID: request.ToolUseID, RequestID: msg.RequestID, Name: request.ToolName, Reason: request.Description, AllowForSession: supportsAllowForSession(request), Input: input}
+	event := harness.Event{Kind: harness.EventApprovalRequested, Phase: harness.PhaseStarted, SessionID: msg.SessionID, TurnID: turnID, ParentItemID: msg.ParentToolUseID, ItemID: request.ToolUseID, RequestID: msg.RequestID, Name: request.ToolName, Reason: request.Description, AllowForSession: supportsAllowForSession(request), Input: input}
 	if request.ToolName == "Bash" {
 		event.Command = stringValue(request.Input["command"])
 	}
@@ -176,4 +192,11 @@ func toHarnessUsage(value *usage) harness.TokenUsage {
 	}
 	totalInput := value.InputTokens + value.CacheCreationInputTokens + value.CacheReadInputTokens
 	return harness.TokenUsage{InputTokens: value.InputTokens, CachedInputTokens: value.CacheReadInputTokens, OutputTokens: value.OutputTokens, ReasoningOutputTokens: value.OutputTokenDetails.ThinkingTokens, TotalTokens: totalInput + value.OutputTokens, CacheWriteInputTokens: value.CacheCreationInputTokens}
+}
+
+func isAsyncLaunch(raw json.RawMessage) bool {
+	var result struct {
+		IsAsync bool `json:"isAsync"`
+	}
+	return json.Unmarshal(raw, &result) == nil && result.IsAsync
 }

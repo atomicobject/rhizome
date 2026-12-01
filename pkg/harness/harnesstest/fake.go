@@ -67,6 +67,7 @@ type ModelChange struct {
 type Response struct {
 	RequestID string
 	Decision  harness.Decision
+	Answers   []harness.UserInputAnswer
 }
 
 type Session struct {
@@ -116,6 +117,13 @@ func (s *Session) Respond(requestID string, decision harness.Decision) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.Responses = append(s.Responses, Response{RequestID: requestID, Decision: decision})
+	return nil
+}
+
+func (s *Session) RespondUserInput(requestID string, answers []harness.UserInputAnswer) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Responses = append(s.Responses, Response{RequestID: requestID, Answers: answers})
 	return nil
 }
 

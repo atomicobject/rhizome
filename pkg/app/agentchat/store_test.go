@@ -3,6 +3,7 @@ package agentchat
 import (
 	"context"
 	"database/sql"
+	"github.com/atomicobject/rhizome/pkg/sqliteutil/migration"
 	"os"
 	"path/filepath"
 	"testing"
@@ -75,26 +76,18 @@ func TestStoreMigratesOldSchemaIdempotently(t *testing.T) {
 func TestStoreContextSurvivesUpgradeAndReopen(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
+	openLegacyChatDB(t, root, 1)
 	store, err := OpenStore(ctx, root)
 	require.NoError(t, err)
-	session, err := store.CreateSession(ctx, "Context", harness.KindCodex, "")
-	require.NoError(t, err)
-	_, err = store.AddMessage(ctx, session.ID, "user", "old")
-	require.NoError(t, err)
-	// Recreate the previous messages schema and remove only the new migration witness.
-	_, err = store.db.Exec(`ALTER TABLE agent_messages DROP COLUMN context_json; UPDATE rzm_migration_state SET version = 1 WHERE domain = 'agent_chat'`)
-	require.NoError(t, err)
-	require.NoError(t, store.Close())
-	store, err = OpenStore(ctx, root)
-	require.NoError(t, err)
+	sessionID := "old"
 	view := &ViewContext{Kind: "note", Title: "A", Route: "/notes", Path: "notes/a.md"}
-	_, err = store.AddMessage(ctx, session.ID, "user", "  unchanged  ", view)
+	_, err = store.AddMessage(ctx, sessionID, "user", "  unchanged  ", view)
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
 	store, err = OpenStore(ctx, root)
 	require.NoError(t, err)
 	defer store.Close()
-	messages, err := store.Messages(ctx, session.ID)
+	messages, err := store.Messages(ctx, sessionID)
 	require.NoError(t, err)
 	require.Len(t, messages, 2)
 	require.Nil(t, messages[0].Context)
@@ -130,4 +123,39 @@ func TestChatStoresPreserveConcurrentMessages(t *testing.T) {
 	messages, err := first.Messages(ctx, session.ID)
 	require.NoError(t, err)
 	require.Len(t, messages, 40)
+}
+
+func openLegacyChatDB(t *testing.T, root string, version int) {
+	t.Helper()
+	dir := filepath.Join(root, ".rhizome", "agent")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	db, err := sql.Open("sqlite3", filepath.Join(dir, "sessions.sqlite"))
+	require.NoError(t, err)
+	defer db.Close()
+	plan := chatMigrationPlan()
+	plan.Target, plan.Steps, plan.Validate = version, plan.Steps[:version], nil
+	require.NoError(t, migration.EnsureDomain(t.Context(), db, plan, migration.EnsureOptions{}))
+	_, err = db.Exec(`INSERT INTO agent_sessions (id, title, harness, created_at, updated_at) VALUES ('old', 'Old chat', 'codex', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO agent_messages (session_id, role, content, created_at) VALUES ('old', 'user', 'old', '2026-01-01T00:00:00Z')`)
+	require.NoError(t, err)
+}
+
+func TestV3BackfillsRootWithoutRewritingV2History(t *testing.T) {
+	root := t.TempDir()
+	openLegacyChatDB(t, root, 2)
+	store, err := OpenStore(t.Context(), root)
+	require.NoError(t, err)
+	defer store.Close()
+	tree, err := store.Tree(t.Context(), "old")
+	require.NoError(t, err)
+	require.Equal(t, "old", tree.Root.RootSessionID)
+	require.Equal(t, rootRole, tree.Root.Role)
+	require.Zero(t, tree.Root.Depth)
+	require.Empty(t, tree.Nodes)
+	require.Empty(t, tree.Pending)
+	msgs, err := store.Messages(t.Context(), "old")
+	require.NoError(t, err)
+	require.Len(t, msgs, 1)
+	require.Equal(t, "old", msgs[0].Content)
 }

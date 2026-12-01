@@ -1,6 +1,7 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach } from "vitest";
 
+import { resetAttentionForTests } from "../components/agent/attentionStore";
 import { resetChatPaneForTests } from "../components/chat/chatSession";
 import { resetPanesForTests } from "../components/shellPanes";
 import { clearPreferenceStores } from "../viewPreferences/store";
@@ -328,6 +329,7 @@ export function withFakeFetch(): FakeFetch {
     // settings; with no harness it shows its setup note. Tests override it.
     resetPanesForTests();
     resetChatPaneForTests();
+    resetAttentionForTests();
     fake.json("GET", "/api/agent/settings", {
       settings: {
         harnesses: { codex: { permissionMode: "auto" }, claude: { permissionMode: "auto" } },

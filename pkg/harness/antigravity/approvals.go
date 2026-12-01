@@ -122,3 +122,8 @@ func (s *session) autoApproved(call toolCall) bool {
 	}
 	return false
 }
+
+// RespondUserInput: not yet wired for this harness.
+func (s *session) RespondUserInput(string, []harness.UserInputAnswer) error {
+	return harness.ErrUnsupported
+}

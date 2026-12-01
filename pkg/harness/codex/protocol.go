@@ -39,14 +39,15 @@ type initializeResponse struct {
 }
 
 type threadParams struct {
-	ThreadID              string `json:"threadId,omitempty"`
-	ExcludeTurns          bool   `json:"excludeTurns,omitempty"`
-	Model                 string `json:"model,omitempty"`
-	Cwd                   string `json:"cwd,omitempty"`
-	ApprovalsReviewer     string `json:"approvalsReviewer,omitempty"`
-	ApprovalPolicy        string `json:"approvalPolicy,omitempty"`
-	Sandbox               string `json:"sandbox,omitempty"`
-	DeveloperInstructions string `json:"developerInstructions,omitempty"`
+	ThreadID              string         `json:"threadId,omitempty"`
+	ExcludeTurns          bool           `json:"excludeTurns,omitempty"`
+	Model                 string         `json:"model,omitempty"`
+	Cwd                   string         `json:"cwd,omitempty"`
+	ApprovalsReviewer     string         `json:"approvalsReviewer,omitempty"`
+	ApprovalPolicy        string         `json:"approvalPolicy,omitempty"`
+	Sandbox               string         `json:"sandbox,omitempty"`
+	Config                map[string]any `json:"config,omitempty"`
+	DeveloperInstructions string         `json:"developerInstructions,omitempty"`
 }
 
 type threadResponse struct {
@@ -158,20 +159,33 @@ type notificationEnvelope struct {
 }
 
 type threadItem struct {
-	ID               string          `json:"id"`
-	Type             string          `json:"type"`
-	Text             string          `json:"text"`
-	Command          string          `json:"command"`
-	Cwd              string          `json:"cwd"`
-	Status           string          `json:"status"`
-	AggregatedOutput string          `json:"aggregatedOutput"`
-	Arguments        json.RawMessage `json:"arguments"`
-	Result           json.RawMessage `json:"result"`
-	ExitCode         *int            `json:"exitCode"`
-	Changes          []fileChange    `json:"changes"`
-	Server           string          `json:"server"`
-	Tool             string          `json:"tool"`
-	Name             string          `json:"name"`
+	ToolKind          string                      `json:"kind"`
+	AgentThreadID     string                      `json:"agentThreadId"`
+	AgentPath         string                      `json:"agentPath"`
+	SenderThreadID    string                      `json:"senderThreadId"`
+	ReceiverThreadIDs []string                    `json:"receiverThreadIds"`
+	AgentsStates      map[string]collabAgentState `json:"agentsStates"`
+	Prompt            string                      `json:"prompt"`
+	MessagePhase      string                      `json:"phase"`
+	ID                string                      `json:"id"`
+	Type              string                      `json:"type"`
+	Text              string                      `json:"text"`
+	Command           string                      `json:"command"`
+	Cwd               string                      `json:"cwd"`
+	Status            string                      `json:"status"`
+	AggregatedOutput  string                      `json:"aggregatedOutput"`
+	Arguments         json.RawMessage             `json:"arguments"`
+	Result            json.RawMessage             `json:"result"`
+	ExitCode          *int                        `json:"exitCode"`
+	Changes           []fileChange                `json:"changes"`
+	Server            string                      `json:"server"`
+	Tool              string                      `json:"tool"`
+	Name              string                      `json:"name"`
+}
+
+type collabAgentState struct {
+	Status  string `json:"status"`
+	Message string `json:"message"`
 }
 
 type fileChange struct {

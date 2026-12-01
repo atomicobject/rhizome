@@ -2,22 +2,27 @@
 // agent chat sessions as the Agent page, and each message carries what the
 // user is looking at.
 import { useQueryClient } from "@tanstack/react-query";
-import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { queryKeys } from "../api/queryKeys";
 import {
   createAgentSession,
   getAgentSession,
   interruptAgentSession,
-  respondToAgentApproval,
 } from "../api/internalAgentClient";
 import { ApiError } from "../api/client";
-import type { AgentApprovalDecision, AgentViewContext } from "../api/types";
+import type { AgentSubagentNode, AgentViewContext } from "../api/types";
 import type { ChatMode } from "../lib/customViewMessages";
+import { useAttention } from "./agent/attentionStore";
+import { AttentionDock } from "./agent/AttentionDock";
 import { ChatAgentControls, useChatAgent } from "./agent/ChatAgentControls";
 import { ChatAgentNotice } from "./agent/ChatAgentNotice";
 import { useSkillAutocomplete } from "./agent/SkillAutocomplete";
+import { SubagentStrip } from "./agent/SubagentPanel";
+import { nodesByTurn, openRequests, ownFlow } from "./agent/subagentTree";
+import { SubagentView } from "./agent/SubagentView";
 import { useAgentThread } from "./agent/useAgentThread";
+import { useSubagentTree } from "./agent/useSubagentTree";
 import {
   beginChatSend,
   cancelChatSend,
@@ -26,8 +31,11 @@ import {
   clearChatDraftIf,
   endChatSend,
   offerChatDraft,
+  openChatSubagent,
   postChatSend,
   requestChatSend,
+  clearSentChildDraft,
+  setChatChildDraft,
   setChatDraft,
   setChatSession,
   startNewChat,
@@ -191,8 +199,11 @@ function startersFor(kind: AgentViewContext["kind"]): string[] {
   }
 }
 
-function openInAgent(sessionID: string) {
-  window.history.pushState({}, "", `/agent?session=${encodeURIComponent(sessionID)}`);
+function openInAgent(sessionID: string, subagentID: string) {
+  const params = new URLSearchParams({ session: sessionID });
+
+  if (subagentID) params.set("subagent", subagentID);
+  window.history.pushState({}, "", `/agent?${params.toString()}`);
   notifyLocationChange();
 }
 
@@ -200,7 +211,7 @@ const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : 
 
 /** New chat and Open in Agent, in the pane's header while Chat shows. */
 export function ChatHeaderActions() {
-  const { sessionID } = useChatPane();
+  const { sessionID, subagentID } = useChatPane();
 
   if (!sessionID) return null;
 
@@ -213,7 +224,7 @@ export function ChatHeaderActions() {
         type="button"
         title="Open in Agent"
         aria-label="Open in Agent"
-        onClick={() => openInAgent(sessionID)}
+        onClick={() => openInAgent(sessionID, subagentID)}
       >
         <Icon d="M6.5 3.5H4a.5.5 0 0 0-.5.5v8a.5.5 0 0 0 .5.5h8a.5.5 0 0 0 .5-.5V9.5M9 3.5h3.5V7M12.5 3.5 7.5 8.5" />
       </button>
@@ -227,7 +238,7 @@ export function ChatPanel() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const { pathname, search } = useLocationSnapshot();
   const context = useViewContext();
-  const { sessionID, draft, sending, submit } = useChatPane();
+  const { sessionID, draft, sending, submit, subagentID, childDrafts } = useChatPane();
   const [error, setError] = useState("");
   // The page whose context the user detached; moving on re-attaches.
   const [detachedFrom, setDetachedFrom] = useState<string | null>(null);
@@ -237,10 +248,19 @@ export function ChatPanel() {
 
   contextRef.current = context;
 
-  const thread = useAgentThread(sessionID, () => ({
+  const describePage = () => ({
     title: contextRef.current.title,
     route: contextRef.current.route,
-  }));
+  });
+
+  const tree = useSubagentTree(sessionID, Boolean(subagentID));
+  const thread = useAgentThread(sessionID, describePage, tree.applyEvent);
+  // The root's own transcript; its CLI's subagents show as cards.
+  const events = useMemo(() => ownFlow(thread.events), [thread.events]);
+  const { closed } = useAttention();
+  const requests = openRequests(sessionID, thread.events, tree.pending, closed);
+  const subagent = subagentID ? tree.nodes.find((node) => node.id === subagentID) : undefined;
+  const openSubagent = (node: AgentSubagentNode) => openChatSubagent(node.id);
 
   const session = thread.sessionQuery.data?.session;
   const agent = useChatAgent(session);
@@ -260,7 +280,7 @@ export function ChatPanel() {
   // second Enter, even from a pane mounted meanwhile, cannot start a second
   // session or turn.
   const running = sending || thread.isSending || thread.turnRunning;
-  const empty = thread.messages.length === 0 && thread.events.length === 0;
+  const empty = thread.messages.length === 0 && events.length === 0;
 
   // A session deleted on the Agent page, which archives it, starts over,
   // keeping what the composer holds, a view's waiting request included. A
@@ -285,7 +305,7 @@ export function ChatPanel() {
   // bottom; sending pins it again.
   useEffect(() => {
     if (log.current && pinned.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [thread.messages, thread.events]);
+  }, [thread.messages, events]);
 
   useEffect(() => {
     const element = log.current;
@@ -299,7 +319,8 @@ export function ChatPanel() {
     observer.observe(element);
 
     return () => observer.disconnect();
-  }, []);
+    // Opening a subagent unmounts the log; returning mounts a new one.
+  }, [Boolean(subagent)]);
 
   const send = async (text: string) => {
     const message = text.trim();
@@ -383,22 +404,67 @@ export function ChatPanel() {
     }
   };
 
-  const approve = async (requestID: string, decision: AgentApprovalDecision) => {
-    try {
-      await respondToAgentApproval(sessionID, requestID, decision);
-    } catch (cause) {
-      setError(errorText(cause));
-      throw cause;
-    }
-  };
-
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     void send(draft);
   };
 
+  const dock = (
+    <AttentionDock
+      rootID={sessionID}
+      requests={requests}
+      nodes={tree.nodes}
+      openID={subagent?.id}
+      onInspect={openSubagent}
+    />
+  );
+
+  const strip = (
+    <SubagentStrip
+      nodes={tree.nodes}
+      rootID={sessionID}
+      openID={subagent?.id}
+      onOpen={openSubagent}
+      onError={setError}
+    />
+  );
+
+  if (subagent)
+    return (
+      <div className="chat-panel">
+        {strip}
+        <SubagentView
+          key={subagent.id}
+          rootID={sessionID}
+          rootTitle={session?.title || "Chat"}
+          node={subagent}
+          nodes={tree.nodes}
+          rootEvents={thread.events}
+          compact
+          draft={childDrafts.get(subagent.sessionId) ?? ""}
+          describePage={describePage}
+          footer={
+            <>
+              {error ? (
+                <p className="chat-error chat-error--composer" role="alert">
+                  {error}
+                </p>
+              ) : null}
+              {dock}
+            </>
+          }
+          onDraft={(text) => setChatChildDraft(subagent.sessionId, text)}
+          onSent={(text) => clearSentChildDraft(subagent.sessionId, text)}
+          onBack={() => openChatSubagent("")}
+          onOpen={openSubagent}
+          onError={setError}
+        />
+      </div>
+    );
+
   return (
     <div className="chat-panel">
+      {strip}
       <div
         className="chat-drawer__log"
         ref={log}
@@ -425,10 +491,14 @@ export function ChatPanel() {
         ) : null}
         <ChatTimeline
           messages={thread.messages}
-          events={thread.events}
+          events={events}
           running={running}
           autoNote={agent.choice?.permissionMode === "auto" ? "Allowed by auto mode" : undefined}
-          onApproval={approve}
+          subagents={{
+            byTurn: nodesByTurn(tree.nodes, sessionID),
+            nodes: tree.nodes,
+            onOpen: openSubagent,
+          }}
         />
       </div>
       {error ? (
@@ -436,6 +506,7 @@ export function ChatPanel() {
           {error}
         </p>
       ) : null}
+      {dock}
       <form className="agent-composer chat-composer" onSubmit={onSubmit}>
         <ChatAgentNotice agent={agent} />
         <div className="agent-composer__frame">

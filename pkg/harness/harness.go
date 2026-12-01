@@ -4,6 +4,7 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 type Kind string
@@ -30,6 +31,10 @@ type Session interface {
 	SetModel(ctx context.Context, model, effort string) error
 	Interrupt(context.Context) error
 	Respond(string, Decision) error
+	// RespondUserInput answers a pending user-input-requested event. Respond
+	// with DecisionDeny declines a pending question instead, so shutdown and
+	// timeout paths stay uniform across approvals and questions.
+	RespondUserInput(requestID string, answers []UserInputAnswer) error
 	Events() <-chan Event
 	Stop() error
 }
@@ -59,6 +64,10 @@ type MCPServer struct {
 	Command          string
 	Args             []string
 	Env              []string
+	// ToolTimeout raises the CLI's per-call MCP tool timeout where the CLI
+	// supports one (Codex tool_timeout_sec, Claude Code MCP_TOOL_TIMEOUT).
+	// Zero keeps the CLI default.
+	ToolTimeout time.Duration
 }
 
 // GenerateRequest is one tool-free, sessionless model call.
@@ -117,16 +126,29 @@ const (
 	EventFileChange         EventKind = "file-change"
 	EventToolCall           EventKind = "tool-call"
 	EventApprovalRequested  EventKind = "approval-requested"
-	EventTokenUsage         EventKind = "token-usage"
-	EventDiagnostic         EventKind = "diagnostic"
-	EventError              EventKind = "error"
+	// EventUserInputRequested asks the person structured questions
+	// (Claude Code AskUserQuestion, Codex requestUserInput). RequestID
+	// correlates the answer; Phase is started, or cancelled when withdrawn.
+	EventUserInputRequested EventKind = "user-input-requested"
+	// EventSubagent reports a provider-native subagent (Claude Code Task,
+	// Codex collab agent). ItemID names the subagent; events it produces
+	// carry the same id in ParentItemID. Phase is started, updated,
+	// completed, or failed; Name is the agent type and Text its description
+	// or final summary.
+	EventSubagent   EventKind = "subagent"
+	EventTokenUsage EventKind = "token-usage"
+	EventDiagnostic EventKind = "diagnostic"
+	EventError      EventKind = "error"
 )
 
 type Event struct {
-	Kind            EventKind       `json:"kind"`
-	SessionID       string          `json:"sessionId,omitempty"`
-	TurnID          string          `json:"turnId,omitempty"`
-	ItemID          string          `json:"itemId,omitempty"`
+	Kind      EventKind `json:"kind"`
+	SessionID string    `json:"sessionId,omitempty"`
+	TurnID    string    `json:"turnId,omitempty"`
+	ItemID    string    `json:"itemId,omitempty"`
+	// ParentItemID is the provider-native subagent this event belongs to,
+	// empty for the session's own agent.
+	ParentItemID    string          `json:"parentItemId,omitempty"`
 	RequestID       string          `json:"requestId,omitempty"`
 	Text            string          `json:"text,omitempty"`
 	Name            string          `json:"name,omitempty"`
@@ -143,6 +165,32 @@ type Event struct {
 	ExitCode        *int            `json:"exitCode,omitempty"`
 	Diff            string          `json:"diff,omitempty"`
 	Usage           TokenUsage      `json:"usage,omitempty"`
+	// Questions are the user-input-requested event's questions.
+	Questions []UserInputQuestion `json:"questions,omitempty"`
+}
+
+type UserInputQuestion struct {
+	ID          string            `json:"id"`
+	Header      string            `json:"header,omitempty"`
+	Question    string            `json:"question"`
+	Options     []UserInputOption `json:"options,omitempty"`
+	MultiSelect bool              `json:"multiSelect,omitempty"`
+	// AllowOther accepts free text besides the options.
+	AllowOther bool `json:"allowOther,omitempty"`
+	// Secret answers are never stored or echoed.
+	Secret bool `json:"secret,omitempty"`
+}
+
+type UserInputOption struct {
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+// UserInputAnswer answers one question: the chosen option labels, or free
+// text, in Answers.
+type UserInputAnswer struct {
+	QuestionID string   `json:"questionId"`
+	Answers    []string `json:"answers"`
 }
 
 const (
@@ -151,7 +199,7 @@ const (
 	PhaseCompleted = "completed"
 	PhaseFailed    = "failed"
 	PhaseDeclined  = "declined"
-	PhaseCancelled = "cancelled" // an approval request withdrawn by the vendor before a decision
+	PhaseCancelled = "cancelled" // a pending request withdrawn before a decision
 )
 
 type TokenUsage struct {
@@ -189,9 +237,12 @@ type ModelOption struct {
 }
 
 type Capabilities struct {
-	SupportsAllowedTools    bool             `json:"supportsAllowedTools"`
-	SupportsAllowForSession bool             `json:"supportsAllowForSession"`
-	PermissionModes         []PermissionMode `json:"permissionModes"`
+	SupportsAllowedTools    bool `json:"supportsAllowedTools"`
+	SupportsAllowForSession bool `json:"supportsAllowForSession"`
+	// SupportsUserInput: the CLI asks structured questions through
+	// EventUserInputRequested. Without it, chat offers the ask_user tool.
+	SupportsUserInput bool             `json:"supportsUserInput"`
+	PermissionModes   []PermissionMode `json:"permissionModes"`
 }
 
 // MaxOutputBytes bounds tool and command output on an Event.

@@ -66,14 +66,24 @@ func (a HarnessAgent) RunPrompt(ctx context.Context, req AgentRequest) (AgentRes
 			if transcript != nil {
 				transcript.Add(event)
 			}
+			if event.Kind == harness.EventApprovalRequested || event.Kind == harness.EventUserInputRequested {
+				if event.Phase != harness.PhaseCancelled {
+					_ = session.Respond(event.RequestID, harness.DecisionDeny)
+				}
+				mu.Unlock()
+				continue
+			}
+			// A CLI subagent's activity is not the task's own reply.
+			if event.ParentItemID != "" {
+				mu.Unlock()
+				continue
+			}
 			switch event.Kind {
 			case harness.EventAssistantTextDelta:
 				segment.WriteString(event.Text)
 			case harness.EventCommandExecution, harness.EventToolCall, harness.EventFileChange:
 				// The final message is the text after the last action.
 				segment.Reset()
-			case harness.EventApprovalRequested:
-				_ = session.Respond(event.RequestID, harness.DecisionDeny)
 			case harness.EventTokenUsage:
 				usage = event.Usage
 			case harness.EventError:

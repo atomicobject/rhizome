@@ -1,14 +1,22 @@
-import { useMemo, useState } from "react";
-import type { AgentApprovalDecision, AgentEvent, AgentMessage } from "../../api/types";
+import { useMemo } from "react";
+import type { AgentEvent, AgentMessage, AgentSubagentNode } from "../../api/types";
 import { isString, type JsonValue } from "../../api/parse";
 import { humanizeName } from "../../lib/labels";
 import { AssistantMarkdown } from "../markdown/AssistantMarkdown";
+import {
+  blockIndex,
+  DeliveryCard,
+  isDelegation,
+  RequestLine,
+  type RequestOutcome,
+  SubagentBlock,
+} from "./subagentTimeline";
 
 const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 const formatTime = (value?: string) => (value ? timeFormatter.format(new Date(value)) : "");
 
-function preview(value: JsonValue): string {
+export function preview(value: JsonValue): string {
   if (value === undefined || value === null) return "";
 
   if (isString(value)) return value;
@@ -20,14 +28,14 @@ function preview(value: JsonValue): string {
   }
 }
 
-export type ApprovalOutcome = AgentApprovalDecision | "cancelled";
-
-function approvalDecision(value: string): ApprovalOutcome | undefined {
+function requestOutcome(value: string): RequestOutcome | undefined {
   switch (value) {
     case "allow":
     case "deny":
     case "allow-for-session":
     case "cancelled":
+    case "answered":
+    case "declined":
       return value;
     default:
       return undefined;
@@ -44,7 +52,13 @@ function coalesceEvents(events: AgentEvent[]): AgentEvent[] {
     const canUpdate =
       itemID && ["command-execution", "file-change", "tool-call", "reasoning"].includes(event.type);
 
-    const key = canUpdate ? `${event.result?.turnId || ""}:${event.type}:${itemID}` : "";
+    // A CLI's background agent can outlive the root turn it started in, so its
+    // items group by that agent rather than by turn.
+    const scope = event.result?.parentItemId
+      ? `native:${event.result.parentItemId}`
+      : event.result?.turnId || "";
+
+    const key = canUpdate ? `${scope}:${event.type}:${itemID}` : "";
     const index = key ? items.get(key) : undefined;
 
     if (index === undefined) {
@@ -76,6 +90,8 @@ export type TimelineEntry =
 
 export type TurnGroup = { key: string; turnId?: string; entries: TimelineEntry[] };
 
+const STARTS_TURN = new Set(["user", "delegation", "delivery"]);
+
 export function buildGroups(messages: AgentMessage[], events: AgentEvent[]): TurnGroup[] {
   const entries: TimelineEntry[] = [
     ...messages.map((message): TimelineEntry => ({
@@ -96,7 +112,8 @@ export function buildGroups(messages: AgentMessage[], events: AgentEvent[]): Tur
   for (const entry of entries) {
     const turnID = entry.kind === "event" ? entry.event.result?.turnId : undefined;
 
-    if (entry.kind === "message" && entry.message.role === "user") {
+    // A person's message, a subagent's brief, or delivered results each start a turn.
+    if (entry.kind === "message" && STARTS_TURN.has(entry.message.role)) {
       current = { key: `message-${entry.message.id}`, entries: [] };
       groups.push(current);
     }
@@ -126,28 +143,41 @@ export function buildGroups(messages: AgentMessage[], events: AgentEvent[]): Tur
   return groups;
 }
 
-/** Each approval request's outcome, by request id. */
-export function approvalOutcomes(events: AgentEvent[]): Map<string, ApprovalOutcome> {
-  const mapped = new Map<string, ApprovalOutcome>();
+/** Each approval's and question's outcome, by request id. */
+export function requestOutcomes(events: AgentEvent[]): Map<string, RequestOutcome> {
+  const mapped = new Map<string, RequestOutcome>();
 
   for (const event of events) {
-    if (event.type === "approval-decision" && event.result?.requestId && event.result.status) {
-      const decision = approvalDecision(event.result.status);
+    const requestID = event.result?.requestId;
 
-      if (decision) mapped.set(event.result.requestId, decision);
+    if (!requestID) continue;
+
+    if (
+      (event.type === "approval-decision" || event.type === "user-input-answered") &&
+      event.result?.status
+    ) {
+      const outcome = requestOutcome(event.result.status);
+
+      if (outcome) mapped.set(requestID, outcome);
     }
 
     if (
-      event.type === "approval-requested" &&
-      event.result?.requestId &&
-      (event.result.phase === "cancelled" || event.result.phase === "declined")
+      (event.type === "approval-requested" || event.type === "user-input-requested") &&
+      (event.result?.phase === "cancelled" || event.result?.phase === "declined")
     ) {
-      mapped.set(event.result.requestId, "cancelled");
+      mapped.set(requestID, "cancelled");
     }
   }
 
   return mapped;
 }
+
+/** Ends a request's line: its terminal phase only feeds the outcomes. */
+export const isRequestEcho = (event: AgentEvent) =>
+  event.type === "approval-decision" ||
+  event.type === "user-input-answered" ||
+  ((event.type === "approval-requested" || event.type === "user-input-requested") &&
+    (event.result?.phase === "cancelled" || event.result?.phase === "declined"));
 
 const isTextDelta = (event: AgentEvent) =>
   event.type === "assistant-text-delta" || event.type === "message_delta";
@@ -224,85 +254,21 @@ function DetailItem({ event, label }: { event: AgentEvent; label: string }) {
   );
 }
 
-function ApprovalItem({
-  event,
-  decision,
-  onDecision,
-}: {
-  event: AgentEvent;
-  decision?: ApprovalOutcome;
-  onDecision: (requestID: string, decision: AgentApprovalDecision) => Promise<void>;
-}) {
-  const [submitting, setSubmitting] = useState(false);
-  const [localDecision, setLocalDecision] = useState<ApprovalOutcome>();
-  const requestID = event.result?.requestId || "";
-  const resolvedDecision = decision || localDecision;
-
-  const decide = async (next: AgentApprovalDecision) => {
-    setSubmitting(true);
-
-    try {
-      await onDecision(requestID, next);
-      setLocalDecision(next);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <section className="agent-inline-event" aria-label="Approval requested">
-      <div className="agent-inline-event__details">
-        <strong>{event.result?.name || event.toolName || "Action requires approval"}</strong>
-        {event.result?.command ? <code>{event.result.command}</code> : null}
-        {event.result?.paths?.length ? <p>{event.result.paths.join(", ")}</p> : null}
-        {event.result?.reason ? <p>{event.result.reason}</p> : null}
-        {event.result?.input !== undefined ? <pre>{preview(event.result.input)}</pre> : null}
-        <div>
-          <button
-            type="button"
-            disabled={submitting || Boolean(resolvedDecision)}
-            onClick={() => decide("allow")}
-          >
-            Allow
-          </button>{" "}
-          <button
-            type="button"
-            disabled={submitting || Boolean(resolvedDecision)}
-            onClick={() => decide("deny")}
-          >
-            Deny
-          </button>{" "}
-          {event.result?.allowForSession ? (
-            <button
-              type="button"
-              disabled={submitting || Boolean(resolvedDecision)}
-              onClick={() => decide("allow-for-session")}
-            >
-              Allow for session
-            </button>
-          ) : null}
-        </div>
-        {resolvedDecision ? <p>Decision: {resolvedDecision}</p> : null}
-      </div>
-    </section>
-  );
-}
-
 function EventItem({
   event,
-  decisions,
-  onApproval,
+  outcomes,
 }: {
   event: AgentEvent;
-  decisions: Map<string, ApprovalOutcome>;
-  onApproval: (requestID: string, decision: AgentApprovalDecision) => Promise<void>;
+  outcomes: Map<string, RequestOutcome>;
 }) {
   const result = event.result;
+
+  if (isRequestEcho(event)) return null;
 
   switch (event.type) {
     case "assistant-text-delta":
     case "message_delta":
-    case "approval-decision":
+    case "subagent":
       return null;
     case "turn-started":
       return <div className="agent-muted">Turn started</div>;
@@ -317,16 +283,8 @@ function EventItem({
     case "tool-call":
       return <DetailItem event={event} label={result?.name || event.toolName || "Tool call"} />;
     case "approval-requested":
-      // Terminal phases only feed the decisions map; the original card shows the outcome.
-      if (result?.phase === "cancelled" || result?.phase === "declined") return null;
-
-      return (
-        <ApprovalItem
-          event={event}
-          decision={decisions.get(result?.requestId || "")}
-          onDecision={onApproval}
-        />
-      );
+    case "user-input-requested":
+      return <RequestLine event={event} outcome={outcomes.get(result?.requestId || "")} />;
     case "token-usage":
       return (
         <footer className="agent-muted">
@@ -343,24 +301,67 @@ function EventItem({
   }
 }
 
+export type SubagentProps = {
+  /** This session's subagents by the turn that started them. */
+  byTurn?: Map<string, AgentSubagentNode[]>;
+  /** Every subagent in the tree, for delivered results. */
+  nodes?: AgentSubagentNode[];
+  onOpen?: (node: AgentSubagentNode) => void;
+};
+
+/** A turn's subagent block and its index among the turn's entries; -1 without one. */
+export function turnBlock(group: TurnGroup, subagents: SubagentProps) {
+  const nodes = group.turnId ? subagents.byTurn?.get(group.turnId) : undefined;
+
+  if (!nodes?.length || !subagents.onOpen) return { index: -1, block: null };
+
+  return {
+    index: blockIndex(
+      group.entries.map((entry) => (entry.kind === "event" ? entry.event : undefined)),
+    ),
+    block: <SubagentBlock key="subagents" nodes={nodes} onOpen={subagents.onOpen} />,
+  };
+}
+
+/** A transcript message: delivered results as a card; a brief shows above the transcript. */
+function MessageItem({ message, subagents }: { message: AgentMessage; subagents: SubagentProps }) {
+  if (message.role === "delegation") return null;
+
+  if (message.role === "delivery")
+    return (
+      <DeliveryCard message={message} nodes={subagents.nodes ?? []} onOpen={subagents.onOpen} />
+    );
+
+  return (
+    <article className={`agent-message agent-message--${message.role}`}>
+      <header>
+        <span>{humanizeName(message.role)}</span>
+        <time>{formatTime(message.createdAt)}</time>
+      </header>
+      <AssistantMarkdown>{message.content}</AssistantMarkdown>
+    </article>
+  );
+}
+
 export function AgentTimeline({
   messages,
   events,
-  onApproval,
+  subagents = {},
 }: {
   messages: AgentMessage[];
   events: AgentEvent[];
-  onApproval: (requestID: string, decision: AgentApprovalDecision) => Promise<void>;
+  subagents?: SubagentProps;
 }) {
   const groups = useMemo(() => buildGroups(messages, events), [events, messages]);
 
-  const decisions = useMemo(() => approvalOutcomes(events), [events]);
+  const outcomes = useMemo(() => requestOutcomes(events), [events]);
 
   // An empty thread shows the starting questions or the setup card instead.
   if (groups.length === 0) return null;
 
   return groups.map((group) => {
     const deltas = streamedText(group);
+    const block = turnBlock(group, subagents);
 
     const assistantStored = group.entries.some(
       (entry) => entry.kind === "message" && entry.message.role === "assistant",
@@ -373,27 +374,25 @@ export function AgentTimeline({
         data-turn-id={group.turnId}
         style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}
       >
-        {group.entries.map((entry) =>
-          entry.kind === "message" ? (
-            <article
-              className={`agent-message agent-message--${entry.message.role}`}
-              key={`message-${entry.message.id}`}
-            >
-              <header>
-                <span>{humanizeName(entry.message.role)}</span>
-                <time>{formatTime(entry.message.createdAt)}</time>
-              </header>
-              <AssistantMarkdown>{entry.message.content}</AssistantMarkdown>
-            </article>
-          ) : (
-            <EventItem
-              key={`event-${entry.event.id}`}
-              event={entry.event}
-              decisions={decisions}
-              onApproval={onApproval}
-            />
-          ),
-        )}
+        {group.entries.map((entry, index) => {
+          if (entry.kind === "message")
+            return (
+              <MessageItem
+                key={`message-${entry.message.id}`}
+                message={entry.message}
+                subagents={subagents}
+              />
+            );
+
+          // The turn's subagent block takes its delegations' place.
+          if (block.block && isDelegation(entry.event))
+            return index === block.index ? block.block : null;
+
+          return (
+            <EventItem key={`event-${entry.event.id}`} event={entry.event} outcomes={outcomes} />
+          );
+        })}
+        {block.index === group.entries.length ? block.block : null}
         {deltas && !assistantStored ? (
           <article
             className="agent-message agent-message--assistant is-working"

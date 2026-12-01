@@ -368,6 +368,16 @@ func TestRunPromptOutcomes(t *testing.T) {
 			err: "codex: usage limit reached",
 		},
 		{
+			name: "approval and a CLI subagent's text before the reply",
+			events: []harness.Event{
+				{Kind: harness.EventApprovalRequested, RequestID: "approval-1", Phase: harness.PhaseStarted},
+				{Kind: harness.EventAssistantTextDelta, ParentItemID: "child", Phase: harness.PhaseUpdated, Text: "child text"},
+				{Kind: harness.EventAssistantTextDelta, Phase: harness.PhaseUpdated, Text: "Done."},
+				{Kind: harness.EventTurnCompleted, Status: "completed", Phase: harness.PhaseCompleted},
+			},
+			message: "Done.",
+		},
+		{
 			name: "error event",
 			events: []harness.Event{
 				{Kind: harness.EventError, Phase: harness.PhaseFailed, Text: "stream disconnected"},

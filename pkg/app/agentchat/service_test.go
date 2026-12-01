@@ -618,7 +618,7 @@ func TestServiceDoesNotReuseAnotherWindowsReplacementWithOtherPermissions(t *tes
 		service.mu.Lock()
 		service.live[created.Session.ID] = &liveSession{
 			session: other, page: page, ready: ready, drained: drained,
-			pending: make(map[string]struct{}), permissionMode: harness.PermissionFullAccess,
+			permissionMode: harness.PermissionFullAccess,
 		}
 		service.mu.Unlock()
 	}
@@ -708,4 +708,8 @@ func TestServiceRefusesATurnForAnAgentTurnedOffInSettings(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, thread.Messages, 1, "the refused message was not stored")
 	require.False(t, thread.Session.TurnRunning)
+}
+
+func (f *fakeSession) RespondUserInput(string, []harness.UserInputAnswer) error {
+	return harness.ErrUnsupported
 }

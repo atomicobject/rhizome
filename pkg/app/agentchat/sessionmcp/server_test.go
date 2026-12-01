@@ -1,4 +1,4 @@
-package pagemcp
+package sessionmcp
 
 import (
 	"bufio"
@@ -17,7 +17,10 @@ func TestStdioPageText(t *testing.T) {
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, http.MethodPost, r.Method)
 		require.Equal(t, "Bearer synthetic-test-token", r.Header.Get("Authorization"))
-		_, err := w.Write([]byte(`{"title":"A note","route":"/notes","text":"Visible page"}`))
+		var request Request
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+		require.Equal(t, "page_text", request.Tool)
+		_, err := w.Write([]byte(`{"text":"Title: A note\nRoute: /notes\n\nVisible page"}`))
 		require.NoError(t, err)
 	}))
 	defer relay.Close()
@@ -32,7 +35,7 @@ func TestStdioPageText(t *testing.T) {
 	stop := context.AfterFunc(ctx, func() { _ = input.Close(); _ = writer.Close(); _ = output.Close(); _ = reader.Close() })
 	defer stop()
 	done := make(chan error, 1)
-	go func() { done <- Serve(ctx, input, reader, relay.URL, "synthetic-test-token") }()
+	go func() { done <- Serve(ctx, input, reader, relay.URL, "synthetic-test-token", false) }()
 	scanner := bufio.NewScanner(output)
 	lines := []string{}
 	for _, request := range []string{
@@ -49,6 +52,8 @@ func TestStdioPageText(t *testing.T) {
 	require.NoError(t, <-done)
 	require.Contains(t, lines[1], `"page_text"`)
 	require.Contains(t, lines[1], `"readOnlyHint":true`)
+	require.Contains(t, lines[1], `"delegate_task"`)
+	require.NotContains(t, lines[1], `"ask_user"`)
 	var response struct {
 		Result struct {
 			Content []struct {
@@ -65,6 +70,6 @@ func TestPageErrorIsToolError(t *testing.T) {
 		http.Error(w, `{"error":"No Rhizome window answered."}`, http.StatusBadGateway)
 	}))
 	defer relay.Close()
-	_, err := readPage(context.Background(), http.DefaultClient, relay.URL, "synthetic")
+	_, err := Call(context.Background(), http.DefaultClient, relay.URL, "synthetic", Request{Tool: "page_text"})
 	require.EqualError(t, err, "No Rhizome window answered.")
 }

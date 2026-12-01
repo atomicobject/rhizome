@@ -3,11 +3,13 @@ package agentchat
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
+	"github.com/atomicobject/rhizome/pkg/app/agentchat/sessionmcp"
 	"github.com/atomicobject/rhizome/pkg/harness"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"github.com/stretchr/testify/require"
@@ -140,11 +142,20 @@ func TestChatSessionPageOptionsAndRawMessage(t *testing.T) {
 	require.Equal(t, harness.PermissionAuto, options.PermissionMode)
 	require.Len(t, options.MCPServers, 1)
 	page := options.MCPServers[0]
-	require.Equal(t, "rhizome_page", page.Name)
-	require.Equal(t, []string{"agent", "page-mcp"}, page.Args)
-	require.Equal(t, []string{"page_text"}, page.AutoApproveTools)
-	require.Contains(t, page.Env[0], "http://127.0.0.1:12345/api/agent/sessions/"+created.Session.ID+"/page-relay")
-	require.GreaterOrEqual(t, len(strings.TrimPrefix(page.Env[1], "RHIZOME_PAGE_RELAY_TOKEN=")), 32)
+	require.Equal(t, "rhizome_session", page.Name)
+	require.Equal(t, []string{"agent", "session-mcp"}, page.Args)
+	require.ElementsMatch(t, []string{"page_text", "ask_user", "delegate_task", "task_status", "task_cancel", "task_message", "orchestrator_capabilities"}, page.AutoApproveTools)
+	require.Contains(t, page.Env[0], "http://127.0.0.1:12345/api/agent/sessions/"+created.Session.ID+"/bridge")
+	// The token stays out of the launch settings; CLIs put them in process arguments.
+	path, ok := strings.CutPrefix(page.Env[1], "RHIZOME_SESSION_BRIDGE_TOKEN_FILE=")
+	require.True(t, ok)
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	token, err := sessionmcp.ReadToken(path)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(token), 32)
+	require.NotContains(t, strings.Join(append(page.Env, page.Args...), " "), token)
 	require.Equal(t, turnText("  explain this  ", view, problems), <-fake.session.turns)
 	stored, err := service.GetSession(ctx, created.Session.ID)
 	require.NoError(t, err)
