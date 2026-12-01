@@ -7,9 +7,11 @@ import type {
   AgentEvent,
   AgentInputRequest,
   AgentMessage,
+  AgentSession,
   AgentSubagentNode,
   AgentSubagentTree,
 } from "../api/types";
+import { queryKeys } from "../api/queryKeys";
 import { withFakeEventSource } from "../test/fakeEventSource";
 import { deferredReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
@@ -513,6 +515,37 @@ describe("Subagents in the right pane", () => {
     await waitFor(() => expect(attention.current.drafts.has("child-1:q1")).toBe(false));
     expect(attention.current.drafts.has("child-2:q2")).toBe(true);
     expect(attention.current.drafts.has("other:q1")).toBe(true);
+  });
+
+  it("keeps the session list's counts in step with the live tree", async () => {
+    serveRoot(
+      http,
+      tree({
+        nodes: [
+          { ...research, status: "running" },
+          { ...links, status: "waiting" },
+        ],
+      }),
+    );
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    client.setQueryData(queryKeys.agent.sessions(), {
+      sessions: [session({ id: "root", subagents: { total: 0, active: 0, waiting: 0 } })],
+    });
+
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    renderHook(() => useSubagentTree("root", true), { wrapper });
+
+    await waitFor(() =>
+      expect(
+        client.getQueryData<{ sessions: AgentSession[] }>(queryKeys.agent.sessions())?.sessions[0]
+          .subagents,
+      ).toEqual({ total: 2, active: 1, waiting: 1 }),
+    );
   });
 
   it("keeps the open subagent and its draft, and a finished one takes a new turn", async () => {

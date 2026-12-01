@@ -60,6 +60,9 @@ func (s *Service) failQueuedTurn(session Session, record turnRecord, failure err
 	}
 	if record.trigger != deliveryTrigger {
 		s.wake(record.sessionID)
+	} else if !errors.Is(failure, context.Canceled) && !errors.Is(failure, ErrConflict) {
+		// The process never started, so the results were never sent.
+		s.retryDelivery(record.sessionID)
 	}
 	s.wake(parent)
 }

@@ -1,10 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ApiError } from "../../api/client";
 import { getAgentSession, getAgentSessionTree } from "../../api/internalAgentClient";
 import { queryKeys } from "../../api/queryKeys";
-import type { AgentEvent } from "../../api/types";
+import type { AgentEvent, AgentSessionsResponse } from "../../api/types";
 import { dropDrafts, pruneDrafts } from "./attentionStore";
 import { applyTreeEvents, recordTreeEvent, requestKey } from "./subagentTree";
 
@@ -76,6 +76,34 @@ export function useSubagentTree(rootID: string, opening: boolean) {
       ),
     [snapshot, log],
   );
+
+  // The session list's counts follow live updates, by the server's rules:
+  // queued and running are active, waiting is separate.
+  const queryClient = useQueryClient();
+  const loaded = Boolean(snapshot);
+  const total = tree.nodes.length;
+
+  const active = tree.nodes.filter(
+    (node) => node.status === "running" || node.status === "queued",
+  ).length;
+
+  const waiting = tree.nodes.filter((node) => node.status === "waiting").length;
+
+  useEffect(() => {
+    if (!loaded) return;
+    queryClient.setQueryData<AgentSessionsResponse>(queryKeys.agent.sessions(), (current) =>
+      current
+        ? {
+            ...current,
+            sessions: (current.sessions ?? []).map((session) =>
+              session.id === rootID
+                ? { ...session, subagents: { total, active, waiting } }
+                : session,
+            ),
+          }
+        : current,
+    );
+  }, [queryClient, rootID, loaded, total, active, waiting]);
 
   return { nodes: tree.nodes, pending: tree.pending, applyEvent };
 }

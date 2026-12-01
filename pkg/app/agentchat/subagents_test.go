@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,6 +43,8 @@ func (s childTestStart) token() string {
 type childTestHarness struct {
 	starts    chan childTestStart
 	questions bool
+	// failStarts fails that many process starts first.
+	failStarts atomic.Int32
 }
 
 func (h *childTestHarness) Status(context.Context) (harness.Status, error) {
@@ -51,6 +54,9 @@ func (h *childTestHarness) Status(context.Context) (harness.Status, error) {
 }
 
 func (h *childTestHarness) StartSession(_ context.Context, options harness.SessionOptions) (harness.Session, error) {
+	if h.failStarts.Add(-1) >= 0 {
+		return nil, errors.New("CLI failed to start")
+	}
 	session := &childTestSession{fakeSession: newFakeSession(), respondQuestions: func(string, []harness.UserInputAnswer) error { return nil }}
 	h.starts <- childTestStart{childTestSession: session, options: options}
 	return session, nil
@@ -580,4 +586,43 @@ func TestNativeAgentRunsAgainAfterFinishing(t *testing.T) {
 	require.Nil(t, node.CompletedAt)
 	require.Equal(t, "first task", node.Task)
 	require.Equal(t, "next step", node.Activity)
+}
+
+func TestDeliveryRetriesWhenTheParentProcessFailsToStart(t *testing.T) {
+	env := setTestSettings(t, Settings{Harness: harness.KindCodex, Harnesses: map[harness.Kind]HarnessSettings{
+		harness.KindCodex: {PermissionMode: harness.PermissionAuto},
+	}})
+	parentDriver := &childTestHarness{starts: make(chan childTestStart, 8)}
+	childDriver := &childTestHarness{starts: make(chan childTestStart, 8)}
+	service, err := NewService(vaultconfig.WithEnv(t.Context(), env), t.TempDir(), map[harness.Kind]harness.Harness{
+		harness.KindCodex: parentDriver, harness.KindClaude: childDriver,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, service.Close()) })
+	service.deliveryRetryDelay = 10 * time.Millisecond
+	require.NoError(t, service.SetPageRelayOrigin("http://127.0.0.1:12345"))
+	created, err := service.CreateSession(t.Context(), "Root")
+	require.NoError(t, err)
+	_, err = service.SendMessage(t.Context(), created.Session.ID, "root prompt")
+	require.NoError(t, err)
+	parent := receive(t, parentDriver.starts)
+	receive(t, parent.turns)
+	testDelegate(t, service, created.Session.ID, parent.token(), DelegateRequest{Task: "work", Agent: harness.KindClaude})
+	child := receive(t, childDriver.starts)
+	receive(t, child.turns)
+	finishTestTurn(child, "child-turn", "child result")
+	require.Eventually(t, func() bool {
+		tree, err := service.Tree(t.Context(), created.Session.ID)
+		return err == nil && len(tree.Nodes) == 1 && tree.Nodes[0].Status == statusCompleted
+	}, 5*time.Second, 5*time.Millisecond)
+	// A new mode makes the wake-up turn start a new process, which fails once.
+	require.NoError(t, repoconfig.UpdateCliConfig(env, func(cfg *repoconfig.CliConfig) error {
+		cfg.Agent.Harnesses[string(harness.KindCodex)] = repoconfig.AgentHarnessConfig{PermissionMode: string(harness.PermissionApprovalRequired)}
+		return nil
+	}))
+	parentDriver.failStarts.Store(1)
+	finishTestTurn(parent, "parent-turn", "")
+	restarted := receive(t, parentDriver.starts)
+	require.Contains(t, receive(t, restarted.turns), "child result")
+	finishTestTurn(restarted, "delivery-turn", "")
 }
