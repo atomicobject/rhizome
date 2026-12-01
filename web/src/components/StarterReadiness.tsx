@@ -293,7 +293,7 @@ export function StarterReadiness() {
       const firstLine = item.reason?.split("\n")[0]?.trim();
 
       setBackgroundActivity(`starter:${item.module}`, {
-        title: item.title || "Starter",
+        title: item.title.trim() || "Starter",
         detail: firstLine || states[item.state].label,
         source: "starter",
       });

@@ -255,7 +255,7 @@ function DesktopReporter({ route }: { route: Route }) {
             items: activities.slice(0, 8).map((item) => {
               const entry: DesktopActivityItem = {
                 id: truncate(item.id, 120),
-                title: truncate(item.title, 120),
+                title: truncate(item.title.trim(), 120),
               };
 
               if (item.detail) entry.detail = truncate(item.detail, 240);
