@@ -201,3 +201,13 @@ it("sends nothing when the button goes away while its request is built", async (
   expect(send).not.toHaveBeenCalled();
   expect(write).not.toHaveBeenCalled();
 });
+
+it("closes an open menu when the request becomes disabled", async () => {
+  const kit = await standaloneKit();
+  const { rerender } = render(<kit.SendToChatButton text="Request" />);
+
+  fireEvent.click(screen.getByRole("button", { name: "More ways to use this request" }));
+  expect(screen.getByRole("menu")).toBeVisible();
+  rerender(<kit.SendToChatButton text="Request" disabled />);
+  expect(screen.queryByRole("menu")).toBeNull();
+});

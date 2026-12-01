@@ -148,6 +148,11 @@ export function RequestButton({
 
   const off = disabled || busy;
 
+  // A request disabled while its menu is open, as when its records go stale, closes the menu.
+  useEffect(() => {
+    if (off) setOpen(false);
+  }, [off]);
+
   return (
     <span className="rz-request">
       <span className="rz-split" ref={root}>
