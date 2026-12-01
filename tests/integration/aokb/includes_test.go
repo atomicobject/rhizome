@@ -157,6 +157,11 @@ func TestAOKBRefreshAndIndexIncludeNewSources(t *testing.T) {
 	}
 	report = run(compiler, "index")
 	require.Equal(t, true, report["indexReady"], report)
+	// The generated views, the interface-mounted one included, and the recipes validate against the compiled schema.
+	for _, check := range []string{"views", "query-recipes"} {
+		output, err = kb.rzm("validate", check)
+		require.NoError(t, err, output)
+	}
 	output, err = kb.rzm("ontology", "query", "--query", `{
 		product: aOKBModel_record_2d_state_product(first: 10) { aoValue title }
 		account: aOKBModel_record_2d_state_account(first: 10) { aoValue title }
