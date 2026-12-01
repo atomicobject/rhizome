@@ -45,7 +45,8 @@ try {
   } else {
     const lock = await acquire(directory);
     try {
-      const before = await check({root, directory});
+      const beforeCapture = {};
+      const before = await check({root, directory, capture: beforeCapture});
       const partial = before.sharedMultiFlat && before.knowledgeReady && !before.bindingsReady;
       if (!before.bindingsReady && !partial) throw new Error('ao_bindings_stale: refresh bindings before indexing');
       // Below schemaVersion 8 the model is not applicable: no model export or model-record verification.
@@ -53,17 +54,17 @@ try {
       const manifest = await readJSON(path.join(directory, 'manifest.json'));
       const knowledge = await readJSON(path.join(directory, 'knowledge-manifest.json'));
       const selected = await readJSON(path.join(directory, 'selection.json'));
-      const signed = async () => indexSignature(root, model ? await adapter(root, directory, selected, {offline: true}) : null, selected.product);
-      const signature = await signed();
-      const knowledgeSignature = before.sharedMultiFlat && (model ? await indexSignature(root, null) : signature);
+      const signature = beforeCapture.sourceSignature ?? await indexSignature(root, model ? (beforeCapture.ir ?? await adapter(root, directory, selected, {offline: true})) : null, selected.product);
+      const knowledgeSignature = before.sharedMultiFlat && (model ? (beforeCapture.knowledgeSourceSignature ?? await indexSignature(root, null)) : signature);
       run(process.env.RZM || 'rzm', ['index'], {cwd: root, timeout: 0});
-      if (model) await verifyIndex(root, await adapter(root, directory, selected, {offline: true}));
+      if (model) await verifyIndex(root, beforeCapture.ir ?? await adapter(root, directory, selected, {offline: true}));
       await verifyKnowledgeIndex(root);
-      const after = await check({root, directory});
+      const afterCapture = {};
+      const after = await check({root, directory, capture: afterCapture});
       const current = await readJSON(path.join(directory, 'manifest.json'));
       const currentKnowledge = await readJSON(path.join(directory, 'knowledge-manifest.json'));
-      const sourceSignature = await signed();
-      const knowledgeSourceSignature = before.sharedMultiFlat && (model ? await indexSignature(root, null) : sourceSignature);
+      const sourceSignature = afterCapture.sourceSignature ?? await indexSignature(root, model ? (afterCapture.ir ?? await adapter(root, directory, selected, {offline: true})) : null, selected.product);
+      const knowledgeSourceSignature = before.sharedMultiFlat && (model ? (afterCapture.knowledgeSourceSignature ?? await indexSignature(root, null)) : sourceSignature);
       if (!(partial ? after.knowledgeReady : after.bindingsReady) || (model && current?.fingerprint !== manifest?.fingerprint) ||
           currentKnowledge?.fingerprint !== knowledge.fingerprint || signature !== sourceSignature || knowledgeSignature !== knowledgeSourceSignature) {
         throw new Error('ao_index_inputs_changed: index inputs changed while indexing; run rzm ao-kb refresh-bindings, then node .rhizome/modules/ao-kb/bindings/cli.mjs index. No index receipt was issued');

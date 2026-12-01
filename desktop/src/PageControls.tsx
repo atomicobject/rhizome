@@ -124,6 +124,7 @@ export function PageTools({
         </svg>
         <kbd>{shortcut({ key: "K" }).label}</kbd>
       </form>
+      <ActivityBadge state={state} onOpen={() => onCommand({ command: "activity" })} />
       <IssueBadge state={state} onOpen={() => onCommand({ command: "issues" })} />
       <button
         className="icon-button"
@@ -134,6 +135,42 @@ export function PageTools({
         ?
       </button>
     </>
+  );
+}
+
+/** Shows non-blocking background activity (indexing, starter setup, experiences)
+ * in the toolbar without pushing workspace content down. Hover lists active
+ * processes; clicking toggles the live popover in the page. */
+function ActivityBadge({ state, onOpen }: { state: PageState; onOpen: () => void }) {
+  const activity = state.activity;
+  if (!activity || activity.count <= 0) return null;
+  const label =
+    activity.count === 1 && activity.items[0]?.title
+      ? activity.items[0].title
+      : `${activity.count} active`;
+  const lines = activity.items.map((item) =>
+    item.detail ? `• ${item.title} — ${item.detail}` : `• ${item.title}`,
+  );
+  const tooltip = lines.length
+    ? `Background activity:\n${lines.join("\n")}`
+    : `${activity.count} background processes running`;
+  const ariaLabel =
+    activity.count === 1 && activity.items[0]
+      ? activity.items[0].detail
+        ? `${activity.items[0].title}: ${activity.items[0].detail}`
+        : activity.items[0].title
+      : `${activity.count} background processes running`;
+  return (
+    <button
+      type="button"
+      className="activity-badge"
+      aria-label={ariaLabel}
+      title={tooltip}
+      onClick={onOpen}
+    >
+      <span className="activity-badge__spinner" aria-hidden="true" />
+      <span className="activity-badge__label">{label}</span>
+    </button>
   );
 }
 

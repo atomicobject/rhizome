@@ -1,4 +1,4 @@
-import { buildRailGroups, label, type RailGroup } from "./noteRailGroups";
+import { buildRailGroups, groupLabel, label, type RailGroup } from "./noteRailGroups";
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
@@ -227,6 +227,16 @@ export const NotesLeftRail = memo(function NotesLeftRail({
 
   const viewsByGroup = new Map(standaloneGroups.map((group) => [group.group, group.views]));
 
+  const groupLabels = useMemo(() => {
+    const map = new Map<string, string>();
+
+    for (const target of catalogQuery.data?.targets ?? []) {
+      if (target.kind === "group" && target.label) map.set(target.name, target.label);
+    }
+
+    return map;
+  }, [catalogQuery.data?.targets]);
+
   // Views whose group matches a type group render inside it, so a group is
   // named once; any other view group is a group of its own, in name order.
   const treeGroups = useMemo(() => {
@@ -237,10 +247,20 @@ export const NotesLeftRail = memo(function NotesLeftRail({
       ...standaloneGroups
         .filter((group) => !names.has(group.group))
         .map((group): RailGroup => ({ name: group.group, children: [], viewsOnly: true })),
-    ].sort((left, right) =>
-      left.name === "Other" ? 1 : right.name === "Other" ? -1 : left.name.localeCompare(right.name),
-    );
-  }, [railGroups, standaloneGroups]);
+    ]
+      .map((group) => {
+        const display = groupLabels.get(group.name);
+
+        return display ? { ...group, label: display } : group;
+      })
+      .sort((left, right) =>
+        left.name === "Other"
+          ? 1
+          : right.name === "Other"
+            ? -1
+            : groupLabel(left).localeCompare(groupLabel(right)),
+      );
+  }, [railGroups, standaloneGroups, groupLabels]);
 
   const { pins, toggle: togglePin } = usePins(vaultKey);
 

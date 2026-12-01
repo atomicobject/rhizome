@@ -561,9 +561,19 @@
   background: transparent;
 }
 
-/* Section headers: Views and each type group, collapsible. */
-.notes-left-rail__section {
-  margin-top: 14px;
+/* Section headers: Views and each type group, collapsible.
+   Keep collapsed display groups compact; separate the group block from the
+   quick rows above it, and give expanded groups breathing room below. */
+.notes-left-rail .ontology-type-row-wrap + .ontology-type-group--presentation {
+  margin-top: 10px;
+}
+
+.notes-left-rail .ontology-type-group--presentation.is-expanded {
+  padding-bottom: 10px;
+}
+
+.notes-left-rail .ontology-type-group--presentation.is-expanded:last-child {
+  padding-bottom: 0;
 }
 
 .notes-left-rail .ontology-type-row--group {

@@ -142,6 +142,11 @@ export const GENERATION_MESSAGE = "rhizome:generation";
 /** Any frame → host: a startup phase mark (SPEC-0136 R10). `{ phase, at, tabId?, navigationId? }` */
 export const PHASE_MESSAGE = "rhizome:phase";
 
+/** Any frame → host: report or clear a non-blocking background activity. `{ id, activity }` */
+export const ACTIVITY_MESSAGE = "rhizome:activity";
+
+export type ViewActivity = { title: string; detail?: string };
+
 /** The tab ID of a panel frame's one page (SPEC-0136 R6). */
 export const PANEL_TAB_ID = "panel";
 
@@ -214,6 +219,7 @@ export type ViewMessage = PageStamp &
     | { type: typeof LOCATION_ACCEPTED_MESSAGE; tabId: string; navigationId: string }
     | { type: typeof LOCATION_RENDERED_MESSAGE; tabId: string; navigationId: string; at: number }
     | { type: typeof PHASE_MESSAGE; phase: ExperiencePhase; at: number }
+    | { type: typeof ACTIVITY_MESSAGE; id: string; activity: ViewActivity | null }
   );
 
 export type HostMessage =

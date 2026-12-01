@@ -130,3 +130,39 @@ func TestIsSourceRootRequiresTheCheckoutRoot(t *testing.T) {
 	require.False(t, IsSourceRoot(sub))
 	require.False(t, IsSourceRoot(t.TempDir()))
 }
+
+func TestManagedPinDispatchesToExactMatchingDevAppWithoutBootstrap(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell stub")
+	}
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("rhizome:\n  version: v0.54.0\n"), 0o644))
+
+	devApp := filepath.Join(t.TempDir(), "rzm-dev")
+	require.NoError(t, os.WriteFile(devApp, []byte("#!/bin/sh\necho 'rzm version v0.54.0'\n"), 0o755))
+	t.Setenv(DevAppEnv, devApp)
+
+	release := writeExecutable(t, filepath.Join(t.TempDir(), "rzm-release"))
+
+	// Missing repo-local binary delegates to the exact-matching Dev app binary.
+	decision := DecisionFor([]string{"search", "hello"}, root, release)
+	require.NoError(t, decision.Err)
+	require.False(t, decision.Bootstrap)
+	require.True(t, decision.Delegate)
+	require.Equal(t, devApp, decision.Target)
+
+	// Already running on the matching Dev app binary does not re-delegate or bootstrap.
+	self := DecisionFor([]string{"search", "hello"}, root, devApp)
+	require.NoError(t, self.Err)
+	require.False(t, self.Bootstrap)
+	require.False(t, self.Delegate)
+
+	// A different pinned version still bootstraps rather than running the wrong Dev app version.
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("rhizome:\n  version: v0.53.0\n"), 0o644))
+	mismatch := DecisionFor([]string{"search", "hello"}, root, release)
+	require.NoError(t, mismatch.Err)
+	require.True(t, mismatch.Bootstrap)
+	require.False(t, mismatch.Delegate)
+	require.Equal(t, "v0.53.0", mismatch.PinnedVersion)
+}

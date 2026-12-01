@@ -216,7 +216,7 @@ written:
   .rhizome/modules/compounding/views/workspace/parts.tsx: 7e5b43475eabc38a
   .rhizome/modules/compounding/views/workspace/workspace.tsx: 92ca9714db149971
   .rhizome/modules/compounding/views/workspace/workspace.yaml: fa91cd2fe3751911
-  .rhizome/modules/core/ontology/core.graphql: 157ef7679ea0bec5
+  .rhizome/modules/core/ontology/core.graphql: f428b3096d62bde1
   .rhizome/modules/core/recipes/core.yaml: b827188339002edb
   AGENTS.md#action-items: b9dee797a18a3bff
   AGENTS.md#agentic-engineering: 737877a99f942574

@@ -11,9 +11,9 @@ const retry = {kind: 'retry', label: 'Retry'};
 const blocked = (reason, recovery = [retry]) => ({next: 'blocked', reason, recovery});
 
 // AO owns mode interpretation. Every proposed selection is validated by knowledge().
-export async function assess(root, {check = compilerCheck, preflight = prerequisites, verify = async (root, directory, selection, report) => {
+export async function assess(root, {check = compilerCheck, preflight = prerequisites, verify = async (root, directory, selection, report, ir = null) => {
   await verifyKnowledgeIndex(root);
-  if (report.modelReady) await verifyIndex(root, await adapter(root, directory, selection, {offline: true}));
+  if (report.modelReady) await verifyIndex(root, ir ?? await adapter(root, directory, selection, {offline: true}));
 }} = {}) {
   const directory = path.join(root, '.rhizome/modules/ao-kb/bindings');
   try { await readFile(path.join(root, '.kb/config/vault.md'), 'utf8'); }
@@ -39,7 +39,8 @@ export async function assess(root, {check = compilerCheck, preflight = prerequis
     if (scoped.sharedMultiFlat) return {next: 'prepare', reason: 'Preparing shared knowledge bindings', input: {single: true, 'knowledge-only': true}};
     return {next: 'prepare', reason: 'Preparing single-product bindings', input: {single: true}};
   }
-  const report = await check({root, directory});
+  const capture = {};
+  const report = await check({root, directory, capture});
   const rows = preflight(root, {runCompiler: () => report}).checks;
   const fatal = rows.filter(c => ['AO KB root', 'schemaVersion', 'source ownership', 'knowledge bindings'].includes(c.name) && ['error', 'unsupported'].includes(c.status));
   if (fatal.length) return blocked(fatal.map(c => c.message).join('\n'), [{kind: 'review', label: 'Review prerequisite files', paths: fatal.map(c => c.path)}, retry]);
@@ -50,7 +51,7 @@ export async function assess(root, {check = compilerCheck, preflight = prerequis
     if (report.sharedMultiFlat) {
       const includes = await siteInventory(root);
       if (!report.knowledgeIndexReady) return {next: 'index', reason: 'Publishing shared knowledge', includes};
-      try { await verify(root, directory, selection, report); }
+      try { await verify(root, directory, selection, report, capture.ir); }
       catch (error) { return {next: 'index', reason: `Verifying shared knowledge: ${error.message}`, includes}; }
     }
     if (diagnostics.length && diagnostics.every(d => stale.has(d.code))) return {next: 'prepare', reason: 'Refreshing knowledge bindings'};
@@ -65,7 +66,7 @@ export async function assess(root, {check = compilerCheck, preflight = prerequis
   const manifest = await readJSON(path.join(directory, 'manifest.json'));
   const includes = [...new Set([...(manifest?.sources ?? []).map(s => s.path), ...await siteInventory(root, selection.product)])];
   if (!report.indexReady) return {next: 'index', reason: 'Publishing the Knowledge Base index', includes};
-  try { await verify(root, directory, selection, report); }
+  try { await verify(root, directory, selection, report, capture.ir); }
   catch (error) { return {next: 'index', reason: `Verifying the current index: ${error.message}`, includes}; }
   return {next: 'ready', reason: 'Knowledge bindings and current index receipts are verified.', includes};
 }

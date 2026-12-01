@@ -141,3 +141,37 @@ it("retains an accessible search input and Linux shortcut when compact", () => {
   fireEvent.submit(screen.getByRole("search"));
   expect(command).toHaveBeenCalledWith({ command: "search", query: "find this" });
 });
+
+it("shows the toolbar activity badge with hover details and sends the activity command on click", () => {
+  const command = vi.fn();
+  const ref = { current: null };
+  render(
+    <PageTools
+      state={{
+        ...state,
+        activity: {
+          count: 2,
+          items: [
+            { id: "index", title: "Indexing", detail: "Updating index…" },
+            {
+              id: "starter:ao-kb",
+              title: "AO Knowledge Base",
+              detail: "Publishing the Knowledge Base index",
+            },
+          ],
+        },
+      }}
+      searchRef={ref}
+      onCommand={command}
+    />,
+  );
+
+  const badge = screen.getByRole("button", { name: "2 background processes running" });
+  expect(badge).toHaveTextContent("2 active");
+  expect(badge).toHaveAttribute(
+    "title",
+    "Background activity:\n• Indexing — Updating index…\n• AO Knowledge Base — Publishing the Knowledge Base index",
+  );
+  fireEvent.click(badge);
+  expect(command).toHaveBeenCalledWith({ command: "activity" });
+});

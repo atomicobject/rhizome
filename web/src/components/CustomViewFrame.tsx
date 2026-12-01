@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import type { EditReadLifecycle } from "../staging/stagedQuery";
+import { clearBackgroundActivitiesByPrefix, setBackgroundActivity } from "./backgroundActivity";
 import type {
   NodeRef,
   OntologyEditOp,
@@ -147,6 +148,10 @@ export function CustomViewFrame({
   const sessionRef = useRef({ session, readLifecycle });
   sessionRef.current = { session, readLifecycle };
 
+  const activityPrefix = `view:${useId()}:`;
+
+  useEffect(() => () => clearBackgroundActivitiesByPrefix(activityPrefix), [activityPrefix]);
+
   useEffect(() => {
     const services = {
       onOpenNote,
@@ -172,6 +177,15 @@ export function CustomViewFrame({
         afterPaint(source, () => revealRef.current(frame));
       }
 
+      if (request.kind === "activity") {
+        setBackgroundActivity(
+          `${activityPrefix}${request.id}`,
+          request.activity ? { ...request.activity, source: "experience" } : null,
+        );
+
+        return;
+      }
+
       // Only the newest frame's params match the declarations.
       if (request.kind === "params" && source === frameRef.current?.contentWindow)
         pushViewParams(declarations, request.patch);
@@ -186,6 +200,7 @@ export function CustomViewFrame({
 
     return () => window.removeEventListener("message", onMessage);
   }, [
+    activityPrefix,
     declarations,
     onOpenNote,
     onOpenNode,

@@ -58,8 +58,43 @@ pub fn profiling_for(app: &AppHandle) -> Profiling {
 
 const PREFIX: &str = "rhizome-desktop:";
 const SEARCH_LIMIT: usize = 500;
+const ACTIVITY_ITEMS_LIMIT: usize = 8;
+const ACTIVITY_ID_LIMIT: usize = 120;
+const ACTIVITY_TITLE_LIMIT: usize = 120;
+const ACTIVITY_DETAIL_LIMIT: usize = 240;
 /// Bounds a title before it is parsed; real reports stay far below it.
 const TITLE_LIMIT: usize = 64 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct ActivityItem {
+    id: String,
+    title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    detail: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Activity {
+    count: u32,
+    #[serde(default)]
+    items: Vec<ActivityItem>,
+}
+
+impl Activity {
+    fn valid(&self) -> bool {
+        self.count > 0
+            && self.items.len() <= ACTIVITY_ITEMS_LIMIT
+            && self.items.iter().all(|item| {
+                !item.id.trim().is_empty()
+                    && item.id.chars().count() <= ACTIVITY_ID_LIMIT
+                    && !item.title.trim().is_empty()
+                    && item.title.chars().count() <= ACTIVITY_TITLE_LIMIT
+                    && item.detail.as_ref().map_or(true, |detail| {
+                        detail.chars().count() <= ACTIVITY_DETAIL_LIMIT
+                    })
+            })
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -123,6 +158,9 @@ pub struct Report {
     /// The repository's task items that need the person (crate::inbox).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tasks: Option<crate::inbox::Tasks>,
+    /// Non-blocking background processes active in the workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    activity: Option<Activity>,
 }
 
 /// A Tasks page request: only these two, never a command or URL.
@@ -159,7 +197,8 @@ pub fn decode(title: &str, page: &Url, runtime: Option<&Url>) -> Option<Report> 
         && report
             .tasks
             .as_ref()
-            .map_or(true, crate::inbox::Tasks::valid))
+            .map_or(true, crate::inbox::Tasks::valid)
+        && report.activity.as_ref().map_or(true, Activity::valid))
     .then_some(report)
 }
 
@@ -345,6 +384,8 @@ pub enum Command {
     },
     Issues,
     Shortcuts,
+    /// Toggles the floating background activity popover in the page.
+    Activity,
     /// Opens the page's note and file finder (⌘P).
     Find,
     Pane {},
@@ -829,6 +870,14 @@ mod tests {
             serde_json::from_value::<Command>(json!({"command": "find"})).unwrap(),
             Command::Find
         );
+        assert_eq!(
+            serde_json::from_value::<Command>(json!({"command": "activity"})).unwrap(),
+            Command::Activity
+        );
+        assert_eq!(
+            Command::Activity.script().unwrap(),
+            r#"window.dispatchEvent(new CustomEvent('rhizome:desktop', { detail: {"command":"activity"} }))"#
+        );
         let sidebar: Command =
             serde_json::from_value(json!({"command": "sidebar", "collapsed": true})).unwrap();
         assert_eq!(sidebar, Command::Sidebar { collapsed: true });
@@ -879,6 +928,32 @@ mod tests {
             json!({"command": "search"}),
         ] {
             assert!(serde_json::from_value::<Command>(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn decodes_valid_background_activity_and_rejects_invalid() {
+        let origin = Url::parse("http://127.0.0.1:41234").unwrap();
+        let page = Url::parse("http://127.0.0.1:41234/notes").unwrap();
+        let valid = r#"rhizome-desktop:{"v":1,"section":"notes","search":"","activity":{"count":1,"items":[{"id":"index","title":"Indexing","detail":"Updating index…"}]}}"#;
+        let report = decode(valid, &page, Some(&origin)).unwrap();
+        assert_eq!(
+            serde_json::to_value(report).unwrap(),
+            json!({
+                "section": "notes",
+                "search": "",
+                "activity": {
+                    "count": 1,
+                    "items": [{"id": "index", "title": "Indexing", "detail": "Updating index…"}]
+                }
+            })
+        );
+        for bad in [
+            r#"rhizome-desktop:{"v":1,"section":"notes","search":"","activity":{"count":0,"items":[]}}"#,
+            r#"rhizome-desktop:{"v":1,"section":"notes","search":"","activity":{"count":1,"items":[{"id":"","title":"Indexing"}]}}"#,
+            r#"rhizome-desktop:{"v":1,"section":"notes","search":"","activity":{"count":1,"items":[{"id":"index","title":"   "}]}}"#,
+        ] {
+            assert!(decode(bad, &page, Some(&origin)).is_none(), "{bad}");
         }
     }
 }

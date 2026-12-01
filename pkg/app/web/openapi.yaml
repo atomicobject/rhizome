@@ -4170,6 +4170,7 @@ components:
           type: string
           enum: [type, interface, group, node, standalone, workspace]
         name: { type: string, description: Concrete target name; empty for the workspace target. }
+        label: { type: string, description: Optional display label for a group target, taken from its experience title. }
         defaultChoiceId: { type: string }
         choices:
           type: array

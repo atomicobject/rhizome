@@ -36,8 +36,19 @@ export type DesktopCommand =
   | { command: "chat" }
   /** Opens a task's page, after a click on its notification. */
   | { command: "task"; task: string }
+  /** Toggles the floating background activity popover from the toolbar indicator. */
+  | { command: "activity" }
   /** The chat settings changed in the app's Settings, so the page reads them again. */
   | { command: "agent-settings" };
+
+/** One active background process reported to the Desktop toolbar. */
+export type DesktopActivityItem = {
+  id: string;
+  title: string;
+  detail?: string;
+};
+
+export type DesktopActivity = { count: number; items: DesktopActivityItem[] };
 
 /** A task item that needs the person, for the Dock badge and notifications. */
 export type DesktopTaskItem = {
@@ -66,6 +77,8 @@ export type DesktopReport = {
   request?: NumberedRequest;
   /** The repository's open task items that need the person, unsnoozed. */
   tasks?: DesktopTasks;
+  /** Non-blocking background processes active in the workspace (indexing, starter setup, experiences). */
+  activity?: DesktopActivity;
 };
 
 /** What the Tasks page may ask the app to do. The app validates both. */
@@ -128,6 +141,7 @@ function readCommand(event: Event): DesktopCommand | null {
     command === "find" ||
     command === "pane" ||
     command === "chat" ||
+    command === "activity" ||
     command === "agent-settings"
   )
     return { command };

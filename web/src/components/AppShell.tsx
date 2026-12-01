@@ -5,9 +5,12 @@ import { getStatus } from "../api/client";
 import { vaultLabel } from "../lib/labels";
 import { queryKeys } from "../api/queryKeys";
 import type { StatusResponse } from "../api/types";
+import { ActivityIndicator, DesktopActivityPopover } from "./ActivityIndicator";
+import { useBackgroundActivities } from "./backgroundActivity";
 import { AgentWorkspace } from "./AgentWorkspace";
 import { BareHTMLNote } from "./BareHTMLNote";
 import {
+  type DesktopActivityItem,
   desktopTitle,
   inDesktop,
   type Section,
@@ -237,6 +240,25 @@ function DesktopReporter({ route }: { route: Route }) {
   const sidebarToggles = sidebar.synced ? sidebar.toggles : undefined;
   const request = useDesktopRequest();
   const tasks = useDesktopTasks();
+  const activities = useBackgroundActivities();
+
+  const activity =
+    activities.length > 0
+      ? {
+          count: activities.length,
+          items: activities.slice(0, 8).map((item) => {
+            const entry: DesktopActivityItem = {
+              id: item.id.slice(0, 120),
+              title: item.title.slice(0, 120),
+            };
+
+            if (item.detail) entry.detail = item.detail.slice(0, 240);
+
+            return entry;
+          }),
+        }
+      : undefined;
+
   // The Agent page is the full chat, so it has no right pane.
   const pane = useShellPanes();
   const paneCollapsed = route === "agent" ? undefined : pane.paneCollapsed;
@@ -252,6 +274,7 @@ function DesktopReporter({ route }: { route: Route }) {
       paneCollapsed,
       request,
       tasks,
+      activity,
     });
   }, [
     route,
@@ -263,6 +286,7 @@ function DesktopReporter({ route }: { route: Route }) {
     paneCollapsed,
     request,
     tasks,
+    activity,
   ]);
 
   return null;
@@ -295,6 +319,7 @@ export function AppShell() {
     parseNotesLocation(snapshot.pathname, snapshot.search, snapshot.hash).search != null;
 
   const [desktop] = useState(inDesktop);
+  const [desktopActivityOpen, setDesktopActivityOpen] = useState(false);
 
   useDesktopCommands((command) => {
     if (command.command === "section") {
@@ -311,6 +336,8 @@ export function AppShell() {
       if (route !== "agent") toggleChatPane();
     } else if (command.command === "task") {
       navigateTasks({ task: command.task });
+    } else if (command.command === "activity") {
+      setDesktopActivityOpen((open) => !open);
     } else if (command.command === "agent-settings") {
       void queryClient.invalidateQueries({ queryKey: queryKeys.agent.settings() });
     }
@@ -400,6 +427,10 @@ export function AppShell() {
       {desktop ? (
         <>
           <DesktopReporter route={route} />
+          <DesktopActivityPopover
+            open={desktopActivityOpen}
+            onClose={() => setDesktopActivityOpen(false)}
+          />
           <KeyboardShortcuts trigger={false} />
         </>
       ) : (
@@ -414,6 +445,7 @@ export function AppShell() {
           <SectionSwitcher route={route} onSelect={navigateTo} />
           <GlobalSearch route={route} />
           <div className="app-shell__header-tools">
+            <ActivityIndicator />
             <VaultTools />
             <AppearanceMenu />
             <KeyboardShortcuts />

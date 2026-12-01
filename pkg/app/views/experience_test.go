@@ -163,4 +163,5 @@ func TestCatalogPlacesUngroupedExperiencePagesUnderTheExperience(t *testing.T) {
 	require.Equal(t, "Planner", groups["planner.legacy"], "a view with its own frame still sits under its experience")
 	require.Equal(t, "Knowledge", groups["knowledge.start"], "an experience's display group comes before its title")
 	require.Empty(t, groups["loose"], "a view outside an experience keeps no group")
+	require.Equal(t, "Library", catalogTarget(t, catalog, viewconfig.MountKindGroup, "Knowledge").Label, "a group target carries its experience's title as its display label")
 }

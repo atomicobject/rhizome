@@ -97,7 +97,7 @@ async function vaultSchema(root) {
   try { return schemaVersion(await readFile(path.join(root, '.kb/config/vault.md'), 'utf8')); }
   catch (error) { if (error.code === 'ENOENT') return MODEL_SCHEMA; throw error; }
 }
-export async function check({root, directory, exportModel = adapter, checkDependencies = dependencies}) {
+export async function check({root, directory, exportModel = adapter, checkDependencies = dependencies, capture = null}) {
   const version = await vaultSchema(root);
   // Below schemaVersion 8 the model is not applicable: no model dependency is required or looked up.
   const legacy = version < MODEL_SCHEMA;
@@ -123,12 +123,15 @@ export async function check({root, directory, exportModel = adapter, checkDepend
   }
   if (legacy) {
     result.bindings.model = {ready: false, status: 'not applicable', reason: notApplicable(version)};
+    const sig = result.knowledgeReady ? await indexSignature(root, null, selection?.product) : null;
+    if (capture) capture.sourceSignature = sig;
     result.indexReady = result.knowledgeReady && receipt?.knowledgeFingerprint === knowledgeManifest?.fingerprint &&
-      receipt?.sourceSignature === await indexSignature(root, null, selection?.product);
+      receipt?.sourceSignature === sig;
   } else try {
     if (!selection) throw new Error('ao_selection_required: run rzm ao-kb refresh-bindings --product <slug> (or --single true)');
     if (Object.values(prerequisites).some(p => !p.ready)) throw new Error('ao_dependency_missing: install the reported dependencies');
     const ir = await exportModel(root, directory, selection, {offline: true});
+    if (capture) capture.ir = ir;
     // Compatibility is re-evaluated on every check, independent of freshness.
     const rendered = render(ir);
     const snapshot = await fingerprint(root, directory, ir, selection);
@@ -141,15 +144,21 @@ export async function check({root, directory, exportModel = adapter, checkDepend
     result.modelReady = true;
     result.bindings.model = {ready: true, status: 'ready'};
     result.diagnostics.push(...manifest.diagnostics);
-    result.indexReady = result.knowledgeReady && receipt?.knowledgeFingerprint === knowledgeManifest?.fingerprint && receipt?.fingerprint === manifest.fingerprint && receipt?.sdlHash === manifest.sdlHash && receipt?.sourceSignature === await indexSignature(root, ir, selection.product);
+    const sig = result.knowledgeReady ? await indexSignature(root, ir, selection.product) : null;
+    if (capture) capture.sourceSignature = sig;
+    result.indexReady = result.knowledgeReady && receipt?.knowledgeFingerprint === knowledgeManifest?.fingerprint && receipt?.fingerprint === manifest.fingerprint && receipt?.sdlHash === manifest.sdlHash && receipt?.sourceSignature === sig;
   } catch (error) {
     const diagnostics = error.diagnostics || [{code: error.message.split(':')[0], severity: 'error', message: error.message}];
     result.bindings.model.status = error.diagnostics?.some(d => d.severity === 'error') ? 'incomplete' : state(diagnostics);
     result.diagnostics.push(...diagnostics);
   }
+  const knowledgeSig = result.sharedMultiFlat && result.knowledgeReady && !result.indexReady
+    ? await indexSignature(root, null)
+    : null;
+  if (capture && knowledgeSig) capture.knowledgeSourceSignature = knowledgeSig;
   result.knowledgeIndexReady = result.indexReady || (result.sharedMultiFlat && result.knowledgeReady &&
     receipt?.knowledgeFingerprint === knowledgeManifest.fingerprint &&
-    receipt.knowledgeSourceSignature === await indexSignature(root, null));
+    receipt.knowledgeSourceSignature === knowledgeSig);
   result.bindingsReady = result.knowledgeReady && (result.modelReady || result.bindings.model.status === 'not applicable');
   result.status = result.bindingsReady ? 'ready' : state(result.diagnostics);
   if (result.bindingsReady && !result.indexReady) result.next = 'node .rhizome/modules/ao-kb/bindings/cli.mjs index';

@@ -2608,6 +2608,8 @@ export interface components {
       kind: "type" | "interface" | "group" | "node" | "standalone" | "workspace";
       /** @description Concrete target name; empty for the workspace target. */
       name: string;
+      /** @description Optional display label for a group target */
+      label?: string;
       defaultChoiceId: string;
       choices: components["schemas"]["ViewChoice"][];
       panel: components["schemas"]["ViewPanel"];
