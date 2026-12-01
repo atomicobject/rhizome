@@ -157,7 +157,7 @@ func (s *Store) Reconcile(ctx context.Context) error {
 			return err
 		}
 		for _, id := range sessions {
-			if err := finishNativeNodes(ctx, tx, id, "Rhizome restarted", &events); err != nil {
+			if err := finishNativeNodes(ctx, tx, id, "Rhizome restarted", -1, &events); err != nil {
 				return err
 			}
 		}

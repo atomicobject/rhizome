@@ -754,3 +754,31 @@ func TestQueuedFollowupRunsAfterTheChildsConnectionDrops(t *testing.T) {
 	finishTestTurn(restarted, "followup", "")
 	finishTestTurn(parent, "parent-turn", "")
 }
+
+func TestOldProcessCleanupLeavesANewProcesssAgentsRunning(t *testing.T) {
+	service, root, parent, _, _ := newSubagentTest(t, 0, true)
+	nodes := func(n int) []SubagentNode {
+		var tree Tree
+		require.Eventually(t, func() bool {
+			var err error
+			tree, err = service.Tree(t.Context(), root.ID)
+			return err == nil && len(tree.Nodes) == n
+		}, 5*time.Second, 5*time.Millisecond)
+		return tree.Nodes
+	}
+	parent.events <- harness.Event{Kind: harness.EventSubagent, ItemID: "old", Phase: harness.PhaseStarted, Name: "Old"}
+	nodes(1)
+	through, err := service.store.LastEventID(t.Context(), root.ID)
+	require.NoError(t, err)
+	// A replacement process reports its own agent before the old cleanup runs.
+	parent.events <- harness.Event{Kind: harness.EventSubagent, ItemID: "new", Phase: harness.PhaseStarted, Name: "New"}
+	nodes(2)
+	_, err = service.store.FinishNativeNodes(t.Context(), root.ID, "The agent's process ended", through)
+	require.NoError(t, err)
+	status := map[string]string{}
+	for _, node := range nodes(2) {
+		status[node.Title] = node.Status
+	}
+	require.Equal(t, map[string]string{"Old": statusCancelled, "New": statusRunning}, status)
+	finishTestTurn(parent, "parent-turn", "")
+}

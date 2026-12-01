@@ -92,17 +92,27 @@ func recordNativeUpdate(ctx context.Context, tx *sql.Tx, event Event, events *[]
 
 // FinishNativeNodes ends a session's CLI subagents that were still running
 // when its process stopped, so they stop showing as running.
-func (s *Store) FinishNativeNodes(ctx context.Context, sessionID, reason string) ([]Event, error) {
+// Only events through `through` count, so a replacement process's agents,
+// which arrive later, are never ended by the old process's cleanup; a
+// negative value means every event.
+func (s *Store) FinishNativeNodes(ctx context.Context, sessionID, reason string, through int64) ([]Event, error) {
 	var events []Event
 	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
 		events = nil
-		return finishNativeNodes(ctx, tx, sessionID, reason, &events)
+		return finishNativeNodes(ctx, tx, sessionID, reason, through, &events)
 	})
 	return events, err
 }
 
-func finishNativeNodes(ctx context.Context, tx *sql.Tx, sessionID, reason string, events *[]Event) error {
-	nodes, err := readNativeNodesWhere(ctx, tx, "owner.id = ?", sessionID)
+// LastEventID is the session's newest stored event id, or zero.
+func (s *Store) LastEventID(ctx context.Context, sessionID string) (int64, error) {
+	var id int64
+	err := s.reader.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM agent_events WHERE session_id = ?`, sessionID).Scan(&id)
+	return id, err
+}
+
+func finishNativeNodes(ctx context.Context, tx *sql.Tx, sessionID, reason string, through int64, events *[]Event) error {
+	nodes, err := readNativeNodesWhere(ctx, tx, "owner.id = ? AND (? < 0 OR e.id <= ?)", sessionID, through, through)
 	if err != nil {
 		return err
 	}

@@ -19,6 +19,8 @@ func (s *Service) drainEvents(sessionID string, kind harness.Kind, live *liveSes
 	for incoming := range live.session.Events() {
 		s.handleHarnessEvent(sessionID, kind, live, incoming)
 	}
+	// Everything this process reported is stored; a replacement's events come later.
+	through, throughErr := s.store.LastEventID(s.ctx, sessionID)
 
 	s.mu.Lock()
 	live.page.close()
@@ -48,9 +50,13 @@ func (s *Service) drainEvents(sessionID string, kind harness.Kind, live *liveSes
 	if err != nil && s.ctx.Err() == nil {
 		s.publishPersistenceError(Event{SessionID: sessionID, Type: "request expiry"}, err)
 	}
-	err = s.writeEvents(func() ([]Event, error) {
-		return s.store.FinishNativeNodes(s.ctx, sessionID, "The agent's process ended")
-	})
+	if throughErr != nil {
+		err = throughErr
+	} else {
+		err = s.writeEvents(func() ([]Event, error) {
+			return s.store.FinishNativeNodes(s.ctx, sessionID, "The agent's process ended", through)
+		})
+	}
 	if err != nil && s.ctx.Err() == nil {
 		s.publishPersistenceError(Event{SessionID: sessionID, Type: "subagent expiry"}, err)
 	}
