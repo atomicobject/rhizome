@@ -362,7 +362,7 @@ func (s *Server) publicCapabilities(ctx context.Context) (PublicCapabilitiesResp
 		RhizomeVersion: version.Version,
 		APIVersion:     publicAPIVersion,
 		Vault: PublicVaultInfo{
-			Name: s.cfg.VaultDef.Name,
+			Name: s.vaultDef().Name,
 			Path: s.cfg.VaultPath,
 		},
 		Status: status,

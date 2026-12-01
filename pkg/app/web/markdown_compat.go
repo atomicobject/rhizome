@@ -26,7 +26,7 @@ func (s *Server) resolveMarkdownLinksCompat(rel string, content string) []Resolv
 		return nil
 	}
 
-	vaultDef := s.cfg.VaultDef
+	vaultDef := s.vaultDef()
 	cache := s.notePathCache(context.Background())
 	wikiOpts := markdownsyntax.DefaultWikilinkOptions
 	mdOpts := markdownsyntax.DefaultMdLinkOptions
@@ -91,7 +91,7 @@ func (s *Server) markdownAliasesForNotePathCompat(ctx context.Context, notePath 
 	if reader == nil {
 		reader = &obsidian.Note{}
 	}
-	content, err := reader.GetContents(s.cfg.VaultDef, notePath)
+	content, err := reader.GetContents(s.vaultDef(), notePath)
 	if err != nil {
 		return nil
 	}

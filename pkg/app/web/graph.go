@@ -77,7 +77,7 @@ func (s *Server) ensureGraphScoresAsync() {
 			if intelStore == nil {
 				return
 			}
-			if err := actions.EnsureDocScores(ctx, s.noteMetadata, s.cfg.VaultDef, &obsidian.Note{}, intelStore, graphindex.DocScoresOptions{
+			if err := actions.EnsureDocScores(ctx, s.noteMetadata, s.vaultDef(), &obsidian.Note{}, intelStore, graphindex.DocScoresOptions{
 				WikilinkOptions: markdownsyntax.DefaultWikilinkOptions,
 			}); err != nil {
 				return

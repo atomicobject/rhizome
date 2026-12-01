@@ -88,7 +88,7 @@ func (s *Server) admitOntologyEditOps(ops []OntologyEditOp) error {
 	for _, op := range ops {
 		hosts = append(hosts, strings.TrimSpace(strings.SplitN(op.Path, "#", 2)[0]))
 	}
-	return sourceownership.Check(s.cfg.VaultDef.BasePath(), hosts)
+	return sourceownership.Check(s.vaultDef().BasePath(), hosts)
 }
 
 func (s *Server) canonicalizeOntologyEditOps(ctx context.Context, defs *ontologyDefinitions, ops []OntologyEditOp) ([]OntologyEditOp, error) {

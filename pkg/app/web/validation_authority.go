@@ -27,10 +27,10 @@ func (s *Server) validationVaultIdentity() string {
 	if s == nil {
 		return ""
 	}
-	if name := strings.TrimSpace(s.cfg.VaultDef.Name); name != "" {
+	if name := strings.TrimSpace(s.vaultDef().Name); name != "" {
 		return name
 	}
-	return strings.TrimSpace(s.cfg.VaultDef.BasePath())
+	return strings.TrimSpace(s.vaultDef().BasePath())
 }
 
 func (r *Runtime) SetValidationRepairAuthority(authority ValidationRepairAuthority) {

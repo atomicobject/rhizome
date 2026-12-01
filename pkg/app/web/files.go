@@ -135,6 +135,7 @@ func frontmatterFromProjection(projection noteformat.Projection) map[string]inte
 
 func (s *Server) resolveProjectedLinksWithBase(rel string, base *noteformat.DocumentBaseFact, links []noteformat.UnresolvedAuthoredLinkFact) []ResolvedLink {
 	cache := s.notePathCache(context.Background())
+	markdownLinks := s.vaultDef().SupportsMarkdownLinks()
 	out := make([]ResolvedLink, 0, len(links))
 	for _, link := range links {
 		target := link.Target
@@ -150,7 +151,7 @@ func (s *Server) resolveProjectedLinksWithBase(rel string, base *noteformat.Docu
 			}
 		case noteformat.LinkResolutionRelativePath:
 			kind = "mdlink"
-			if s.cfg.VaultDef.SupportsMarkdownLinks() {
+			if markdownLinks {
 				if resolved, ok := cache.ResolveMdLink(link.ResolverInput, rel); ok {
 					target = joinLinkFragment(string(paths.NormalizeNotePath(resolved)), fragment, fragmentType)
 				}
@@ -368,7 +369,7 @@ func (s *Server) listNotePaths(ctx context.Context) ([]string, error) {
 		_ = s.cfg.Cache.Refresh(ctx)
 		return s.cfg.Cache.Paths(), nil
 	}
-	return obsidian.DiscoverFiles(s.cfg.VaultDef)
+	return obsidian.DiscoverFiles(s.vaultDef())
 }
 
 func (s *Server) updateNotePathCacheForWatchEvents(ctx context.Context, events []watchhub.WatchEvent) {

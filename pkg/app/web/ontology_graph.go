@@ -24,7 +24,7 @@ func (s *Server) buildGraphWithNodeRead(ctx context.Context, req noderead.GraphR
 	if defs, err := s.ontologyDefinitions(); err == nil && defs != nil {
 		schema = defs.schema
 	}
-	graph, err := noderead.NewService(s.cfg.VaultDef, &obsidian.Note{}, intelStore, schema).NewScope(noderead.ScopeOptions{}).Graph(ctx, req)
+	graph, err := noderead.NewService(s.vaultDef(), &obsidian.Note{}, intelStore, schema).NewScope(noderead.ScopeOptions{}).Graph(ctx, req)
 	if err != nil {
 		return nil, nil, nil, err
 	}
