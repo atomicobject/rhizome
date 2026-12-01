@@ -178,9 +178,6 @@ func appendChatEvent(ctx context.Context, tx *sql.Tx, event Event, events *[]Eve
 }
 
 func finishDelegation(ctx context.Context, tx *sql.Tx, turn turnRecord, status, summary, failure, now string) (string, error) {
-	if turn.trigger == humanTrigger {
-		return "", nil
-	}
 	var id, parent string
 	err := tx.QueryRowContext(ctx, `UPDATE agent_delegations SET status = ?, summary = ?, failure = ?, updated_at = ?, completed_at = ?
 		WHERE child_session_id = ? RETURNING id, parent_session_id`, status, summary, failure, now, now, turn.sessionID).Scan(&id, &parent)
@@ -189,6 +186,10 @@ func finishDelegation(ctx context.Context, tx *sql.Tx, turn turnRecord, status, 
 	}
 	if err != nil {
 		return "", err
+	}
+	// A person's direct reply updates the child's outcome; the parent is not rerun.
+	if turn.trigger == humanTrigger {
+		return "", nil
 	}
 	err = insertDelivery(ctx, tx, parent, id, turn.id, status, summary, failure, now)
 	return parent, err

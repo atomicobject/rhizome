@@ -714,3 +714,28 @@ func TestWakeAtSkipsAClaimAfterAStop(t *testing.T) {
 	require.Contains(t, receive(t, parent.turns), "child result")
 	finishTestTurn(parent, "delivery-turn", "")
 }
+
+func TestDirectReplyUpdatesTheChildsOutcomeWithoutRerunningTheParent(t *testing.T) {
+	service, root, parent, _, childDriver := newSubagentTest(t, 0, true)
+	task := testDelegate(t, service, root.ID, parent.token(), DelegateRequest{Task: "work", Agent: harness.KindClaude})
+	child := receive(t, childDriver.starts)
+	receive(t, child.turns)
+	finishTestTurn(child, "child-turn", "first result")
+	finishTestTurn(parent, "parent-turn", "")
+	require.Contains(t, receive(t, parent.turns), "first result")
+	finishTestTurn(parent, "delivery-turn", "")
+
+	_, err := service.SendMessage(t.Context(), task.ChildSessionID, "try again")
+	require.NoError(t, err)
+	require.Equal(t, "try again", receive(t, child.turns))
+	finishTestTurn(child, "child-reply", "second result")
+	require.Eventually(t, func() bool {
+		tree, err := service.Tree(t.Context(), root.ID)
+		return err == nil && len(tree.Nodes) == 1 && tree.Nodes[0].Summary == "second result" && tree.Nodes[0].Status == statusCompleted
+	}, 5*time.Second, 5*time.Millisecond)
+	select {
+	case prompt := <-parent.turns:
+		t.Fatalf("a direct reply reran the parent with %q", prompt)
+	case <-time.After(300 * time.Millisecond):
+	}
+}
