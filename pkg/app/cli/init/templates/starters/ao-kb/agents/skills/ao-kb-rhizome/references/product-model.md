@@ -29,7 +29,7 @@ Rhizome's edit paths never touch model YAML.
 | --- | --- |
 | Rows added, removed, or edited | Normal indexing; rerun `check.mjs` (skill step 7) |
 | Metamodel or project override, product registry or markers, site-engine pin, product selection, artifact phase folders | `ao-kb-setup`: `refresh-bindings`, then the index wrapper |
-| A new model file | It needs its own `notes.includes` line before Rhizome indexes it; `ao-kb-setup` names it |
+| A new model file | `refresh-bindings` compiles it and adds its `notes.includes` line (`ao_note_includes_added`); then run the index wrapper |
 
 A kind present in YAML but absent from the schema means stale bindings, or a kind the pinned kb-site engine does not ship. Refresh first. If the engine lacks the kind, adding a vault-local kind to `.kb/config/metamodel.yaml` is AO's and the user's decision.
 

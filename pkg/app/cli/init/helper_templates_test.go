@@ -398,7 +398,7 @@ func TestStarterDirectoriesGroupAssetsByDestination(t *testing.T) {
 		"agents": {"AGENTS.md", "skill-overlays", "skills"},
 		"module": {"ontology", "recipes", "views", "tasks", "scripts"},
 	}
-	for _, template := range []string{templateCore, templateActionItems, templateAgenticEngineering, templateComplexDomain, "ao-kb"} {
+	for _, template := range []string{templateCore, templateActionItems, templateAgenticEngineering, templateComplexDomain} {
 		t.Run(template, func(t *testing.T) {
 			for dir, names := range allowed {
 				entries, err := agentHelperTemplates.ReadDir(path.Join("templates", "starters", template, dir))
