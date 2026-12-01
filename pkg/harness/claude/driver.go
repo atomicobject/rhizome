@@ -467,3 +467,8 @@ func classifyError(ctx context.Context, phase, err error) error {
 	}
 	return harness.Phase(phase, err)
 }
+
+// RespondUserInput: not yet wired for this harness.
+func (s *session) RespondUserInput(string, []harness.UserInputAnswer) error {
+	return harness.ErrUnsupported
+}

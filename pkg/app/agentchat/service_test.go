@@ -709,3 +709,7 @@ func TestServiceRefusesATurnForAnAgentTurnedOffInSettings(t *testing.T) {
 	require.Len(t, thread.Messages, 1, "the refused message was not stored")
 	require.False(t, thread.Session.TurnRunning)
 }
+
+func (f *fakeSession) RespondUserInput(string, []harness.UserInputAnswer) error {
+	return harness.ErrUnsupported
+}

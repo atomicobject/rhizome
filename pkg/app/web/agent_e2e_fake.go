@@ -182,3 +182,8 @@ func (s *agentE2ESession) Stop() error {
 	})
 	return nil
 }
+
+// RespondUserInput: not yet wired for this harness.
+func (s *agentE2ESession) RespondUserInput(string, []harness.UserInputAnswer) error {
+	return harness.ErrUnsupported
+}

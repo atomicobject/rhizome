@@ -464,3 +464,8 @@ func validDecision(decision harness.Decision) bool {
 func supportedPermissionMode(mode harness.PermissionMode) bool {
 	return mode == "" || mode == harness.PermissionAuto || mode == harness.PermissionApprovalRequired || mode == harness.PermissionAutoAcceptEdits || mode == harness.PermissionFullAccess
 }
+
+// RespondUserInput: not yet wired for this harness.
+func (s *session) RespondUserInput(string, []harness.UserInputAnswer) error {
+	return harness.ErrUnsupported
+}
