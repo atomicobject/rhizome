@@ -83,7 +83,7 @@ func inheritFieldDisplay(byName map[string]*Field, inherited []*Field) {
 }
 
 func validateDisplayFields(schema *Schema, typeName string, fields []*Field) error {
-	var summary, parent, rank *Field
+	var summary, parent, rank, title *Field
 	for _, field := range fields {
 		if field == nil {
 			continue
@@ -113,7 +113,28 @@ func validateDisplayFields(schema *Schema, typeName string, fields []*Field) err
 				return duplicateDisplayRoleError(typeName, FieldDisplayRoleRank, rank, field)
 			}
 			rank = field
+		case FieldDisplayRoleTitle:
+			if err := validateTitleRoleField(schema, typeName, field); err != nil {
+				return err
+			}
+			if title != nil && title.Name != field.Name {
+				return duplicateDisplayRoleError(typeName, FieldDisplayRoleTitle, title, field)
+			}
+			title = field
 		}
+	}
+	return nil
+}
+
+// validateTitleRoleField keeps TITLE on one singular String or ID field of a
+// file-backed note type. Records title from @source(title:) and sections from
+// their headings, so the role would be silently ignored anywhere else.
+func validateTitleRoleField(schema *Schema, typeName string, field *Field) error {
+	if field.Kind != FieldKindScalar || field.List || (field.TypeName != "String" && field.TypeName != "ID") {
+		return compileError(field.position, "title_field_type", typeName, field.Name, "field %s.%s declares role TITLE but must be a singular String or ID field", typeName, field.Name)
+	}
+	if noteType := schema.Types[typeName]; noteType != nil && EffectiveTypeRole(noteType) != TypeRoleNote {
+		return compileError(field.position, "title_owner", typeName, field.Name, "field %s.%s declares role TITLE but %s is not a file-backed note type; records take their title from @source(title:) and sections from their heading", typeName, field.Name, typeName)
 	}
 	return nil
 }
