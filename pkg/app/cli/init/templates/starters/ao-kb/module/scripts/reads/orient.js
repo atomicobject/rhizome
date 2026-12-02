@@ -49,7 +49,8 @@ if (args.counts) {
       n += r.data.r.length;
       const page = r.typedRoots?.r;
       status = page?.status;
-      if (!page?.hasMore || page.nextOffset == null) break;
+      // Follow nextOffset: a full page can report unknown_page_bound with hasMore unset.
+      if (page?.nextOffset == null || page.nextOffset <= offset) break;
       offset = page.nextOffset;
     }
     return { total: n, coverage: status ?? 'unknown' };

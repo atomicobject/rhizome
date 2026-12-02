@@ -294,7 +294,7 @@ function OverviewBody({ site }: { site: Site }) {
             path
             products
           }
-          source(first: 2000) {
+          source(first: 5000) {
             path
             products
           }
@@ -342,15 +342,32 @@ function OverviewBody({ site }: { site: Site }) {
         value={product}
         onChange={(v) => setViewParams({ product: v || null })}
       />
-      {tab === "topics" && (
+      {product && !claims.data ? (
+        // Never show the whole KB under one product's name while its tags are unread.
+        claims.error ? (
+          <p role="alert" className="ak-footnote">
+            Could not read product tags, so nothing is shown for this product:{" "}
+            {String((claims.error as Error).message ?? claims.error)}
+          </p>
+        ) : (
+          <p role="status" className="ak-footnote">
+            Reading product tags…
+          </p>
+        )
+      ) : null}
+      {(!product || claims.data) && tab === "topics" && (
         <Topics
           site={shown}
           product={product}
           dropped={site.concepts.length - shown.concepts.length}
         />
       )}
-      {tab === "holdings" && <Holdings site={shown} product={product} />}
-      {tab === "sources" && <SourcesByDate site={shown} product={product} />}
+      {(!product || claims.data) && tab === "holdings" && (
+        <Holdings site={shown} product={product} />
+      )}
+      {(!product || claims.data) && tab === "sources" && (
+        <SourcesByDate site={shown} product={product} />
+      )}
       <p className="ak-footnote">
         Gaps, submissions, findings, and curation documents are on{" "}
         <ListLink view="ao-kb.review">Curation</ListLink>.

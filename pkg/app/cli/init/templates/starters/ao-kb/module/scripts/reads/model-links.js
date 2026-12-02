@@ -39,7 +39,7 @@ const readType = async t => {
     for (const rec of r.payload.data.r) records.push({ ...rec, kind: t.kind, origin: t.origin });
     const page = r.payload.extensions?.typedRoots?.r;
     coverage[t.type] = page?.status ?? 'unknown';
-    if (!page?.hasMore || page.nextOffset == null) return;
+    if (page?.nextOffset == null || page.nextOffset <= offset) return;
     offset = page.nextOffset;
   }
 };

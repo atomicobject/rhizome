@@ -116,7 +116,7 @@ export async function readDecisions() {
           path
           content
         }
-        conflictEntry(first: 200) {
+        conflictEntry(first: 5000) {
           title
           ref {
             notePath

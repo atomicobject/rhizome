@@ -42,7 +42,8 @@ for (;;) {
   if (!r.ok || r.payload?.errors?.length) return { error: r.payload?.errors ?? r.stderr, query: root };
   rows.push(...r.payload.data.r);
   page = r.payload.extensions?.typedRoots?.r;
-  if (!page?.hasMore || page.nextOffset == null) break;
+  // Follow nextOffset: a full page can report unknown_page_bound with hasMore unset.
+  if (page?.nextOffset == null || page.nextOffset <= offset) break;
   offset = page.nextOffset;
 }
 

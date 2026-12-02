@@ -88,10 +88,15 @@ const links = (text: string) =>
 const cfIds = (text: string) => uniq(text.match(/\bcf-\d+\b/g) ?? []);
 
 export const slugOf = (path: string) => path.split("#")[0].split("/").pop()!.replace(/\.md$/, "");
-/** A knowledge note's product tags. A missing, null, or empty-string `products` is shared (the
- * compiler admits it for every product), so it reads as `*`; an explicit `[]` selects no product. */
+/** A knowledge note's product tags. A missing `products` is shared (the compiler admits it for
+ * every product), so it reads as `*`. GraphQL returns a missing list as `[]`, and product mode never
+ * admits a note whose `products` is an explicit `[]`, so an empty list here means shared too. */
 export const knowledgeProducts = (products: string[] | string | null | undefined): string[] =>
-  products == null || products === "" ? ["*"] : Array.isArray(products) ? products : [products];
+  products == null || products === "" || (Array.isArray(products) && !products.length)
+    ? ["*"]
+    : Array.isArray(products)
+      ? products
+      : [products];
 /** A record tagged `*` belongs to every product. */
 export const inProduct = (products: string[], product: string) =>
   !product || products.includes(product) || products.includes("*");

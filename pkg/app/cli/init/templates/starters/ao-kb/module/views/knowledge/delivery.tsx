@@ -381,7 +381,14 @@ function Body({
       site.byPath.has(`${target}.md`) ? `${target}.md` : stems.get(slugOf(target)),
   };
   const capabilities = (d.scope.capability ?? []).filter((r) => inProduct(r.products, product));
-  const made = useMemo(() => deliverables(d.expected ?? [], d.arts).flatMap((g) => g.rows), [d]);
+  const made = useMemo(
+    () =>
+      deliverables(
+        d.expected ?? [],
+        d.arts.filter((a) => inProduct(a.products, product)),
+      ).flatMap((g) => g.rows),
+    [d, product],
+  );
   const open = followUps.filter(isOpen);
   const overdue = open.filter(isOverdue).length;
   const asked = String(params.tab ?? "");
