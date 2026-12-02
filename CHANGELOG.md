@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Rhizome Desktop restores each window's selected view, route, and per-window tab and view state when reopened after quitting.
+- Cite text or select records across Rhizome’s reading views and send them together in Chat. Picked records can include their values, related records and queries. Chat highlights recognized skill invocations.
 
 ## [v0.55.0] - 2026-12-02
 

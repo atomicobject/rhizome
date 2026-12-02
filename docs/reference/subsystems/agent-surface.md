@@ -1,7 +1,7 @@
 ---
 summary: "Design constraints and review checklist for the agent surface: rzm agent * command family, agentapi in-process bridge, contextpack budgeting, answer packets, presentation packing."
 reference-kind: guide
-last-verified: 2026-12-01
+last-verified: 2026-12-02
 code-paths:
   - pkg/app/agentchat
   - pkg/app/agentapi
@@ -39,6 +39,10 @@ The agent surface is everything an AI agent consumes from Rhizome: the `rzm agen
 - `pkg/app/contextpack/`: deterministic budget-aware packing of pre-rendered `Piece`s (`Pack`, `PackWithIntent`, `TrimToBudget`); optional LLM compression in `compress/`.
 - `pkg/app/answer/`: turns ranked search results into answer packets (`Build`, `RenderText`): mustRead, supporting evidence, coverage, confidence, next queries.
 - `pkg/app/presentation/`: implements `Packer` for `pkg/search.Service`; renders ranked results into budgeted text via contextpack.
+
+## Chat selections
+
+A submitted user message owns its captured citations. Each keeps its origin and displayed content through navigation and replay. A picked element can carry a bounded inspection with raw values and record references. The chat session's `inspect_element` reads that saved inspection. Live ontology lookups read current vault state. Plain quotes carry their source and excerpt. See the [interaction and delivery design](../../design/chat-citations.md).
 
 ## Design constraints
 

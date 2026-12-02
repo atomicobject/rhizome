@@ -1,7 +1,7 @@
 ---
 summary: "Configured native views: schema-derived rows, shared query execution, deterministic presentation, and explicit saved configuration."
 reference-kind: guide
-last-verified: 2026-11-17
+last-verified: 2026-12-02
 code-paths:
   - pkg/app/views
   - pkg/ontology/viewconfig
@@ -25,6 +25,7 @@ code-anchors:
 - Indexed type sources use the configured noderead `Store` capability. Optional `QueryDeps` serve broader query execution and must not gate ordinary indexed type reads. Preserve catalog-only and custom-resolver construction.
 
 - Ontology sources use `noderead.Scope.TypeInstances` and batched hydration. Rows retain canonical refs, including embedded nodes and staged edits. Do not introduce a second note scanner or path-only identity model.
+- A chat selection in a configured view takes its identity, raw field values and resolved relationships from the execution row. Use the same public locator for its live lookup as for opening the record. A relation that the renderer could not resolve stays unresolved. See [chat citations](../../design/chat-citations.md).
 - Scalar filters and ordering use the shared schema capabilities, scalar adapter, and pushdown predicate/sort model. SQL, residual evaluation, and overlays agree on typed values, null placement, repeated-value aggregation, and identity tie breaks. DateTime values compare UTC instants with fixed nanosecond precision.
 - Link predicates resolve targets through the shared request scope. Staged aliases, new targets, deleted targets, and ambiguous targets use the same target identity rules as committed rows. An unresolved `valueFrom` binding returns no rows for every operator.
 - Recipe sources use the shared registry, runner, and application query engine. Only the selected recipe's errors block execution. Duplicate selected IDs fail consistently. Extract rows from the declared result path or output contract; never guess the first array in an object.

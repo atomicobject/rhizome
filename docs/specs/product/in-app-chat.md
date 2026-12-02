@@ -3,7 +3,7 @@ type: ProductSpec
 id: SPEC-0140
 summary: An AI chat in the app's right pane, in every section, that knows what the person is looking at, reads the page on demand, and acts through the Codex or Claude harness with few permission prompts.
 spec-status: active
-last-updated: 2026-11-16
+last-updated: 2026-12-02
 aliases: [SPEC-0140]
 ---
 
@@ -114,6 +114,20 @@ The pane and the Agent page show the same sessions. The Agent page is the expand
 - Each agent has one row: its name, a status mark, and one plain line (Ready; Signed out with the command to run; or Not installed with How to install), and an on/off switch. Detected agents are on until turned off; a missing agent's switch is off and disabled. Check again probes the agents afresh.
 - Antigravity (`agy`) is the third agent, after Claude Code and Codex in the picker and in the fallback order. Its featured families are Gemini Neon, Carbon, and Flash, so a new choice of Antigravity starts on the latest Gemini Neon; its Claude models appear under "Show all models". Its efforts are agy's thinking levels; High, the level a new agy session starts at and keeps across model changes, is its default, so chat always sends a concrete level. Its permission modes map to agy's session modes (Auto runs agy's own Auto mode), a model or effort change applies through `session/set_config_option` before the next turn, and a sign-in notice names `agy`.
 - Turning an agent off stores `agent.harnesses.<kind>.disabled: true` and changes nothing else, hides its models from the picker, and keeps chat from ever resolving it; chat falls back to the first enabled agent that is ready. A chat already open on that agent refuses its next message with "Codex is turned off in Settings." Open pages read the change at once.
+
+### US7 - Cite a selection from any reading surface
+
+- id:: ^SPEC-0140-US7
+- summary:: A person can collect quotes and elements across screens, attach an optional note to each, and send them together to the same agent.
+- status:: ready
+
+#### Acceptance Criteria
+
+- Selecting text offers **Cite** on rendered notes, native views, custom views, HTML notes and completed chat messages. **Select for chat** previews a readable item before the person attaches it. The controls respect the active pane and stay out of editors.
+- Each draft attachment keeps its source, displayed content and number across navigation. Each can carry a note. Both chat composers and the sent transcript show the attachments. Sending acknowledges the submitted draft and preserves subsequent edits.
+- A picked element with a data binding can expose its captured values, record references and read-only lookups through **View data** and the session's `inspect_element` tool. A quote retains its text and origin. A view without data bindings can still supply a readable selection.
+- The agent sees the request and numbered evidence from each source after navigation. It can resolve a selected record in the current vault, inspect its relationships and distinguish it from another record with the same title.
+- Both composers highlight complete skill invocations available for the selected agent and preserve their spelling on send.
 
 ## Requirements
 
