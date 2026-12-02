@@ -6,33 +6,33 @@
 import { resolvePassage, safeLocalPath, selectLocator, HASH_STATUS } from "./locators.ts";
 import type { SourceText, PassageResult } from "./locators.ts";
 export type ReadText = (path: string) => Promise<string | undefined>;
-/** Paths the files API ignores (`.kb/index/`): only the read-evidence action can read them. */
-const ACTION_ONLY = /^\.kb\/index\//;
+/** A KB may hide `.kb/index/` from the files API, and raw evidence is never indexed; the
+ * read-evidence action reads either when the files API cannot. */
+const SAVED = /^\.kb\/index\//;
+const RAW = /^sources\/_raw\/.+\.(md|txt)$/i;
 /** Missing files return undefined; refusals and read failures throw, never enable fallback. */
 export async function readVaultText(path: string): Promise<string | undefined> {
   if (!safeLocalPath(path)) return undefined;
-  if (!ACTION_ONLY.test(path)) {
-    const response = await fetch(`/api/v1/files/view?path=${encodeURIComponent(path)}`);
-    const data: unknown = await response.json();
-    if (
-      response.ok &&
-      data &&
-      typeof data === "object" &&
-      "content" in data &&
-      typeof data.content === "string"
-    )
-      return data.content;
-    if (
-      data &&
-      typeof data === "object" &&
-      "error" in data &&
-      typeof data.error === "string" &&
-      /no such file or directory/i.test(data.error)
-    )
-      return undefined;
-    if (!/^sources\/_raw\/.+\.(md|txt)$/i.test(path))
-      throw new Error("Source text could not be read");
-  }
+  const response = await fetch(`/api/v1/files/view?path=${encodeURIComponent(path)}`);
+  const data: unknown = await response.json();
+  if (
+    response.ok &&
+    data &&
+    typeof data === "object" &&
+    "content" in data &&
+    typeof data.content === "string"
+  )
+    return data.content;
+  if (
+    !SAVED.test(path) &&
+    data &&
+    typeof data === "object" &&
+    "error" in data &&
+    typeof data.error === "string" &&
+    /no such file or directory/i.test(data.error)
+  )
+    return undefined;
+  if (!SAVED.test(path) && !RAW.test(path)) throw new Error("Source text could not be read");
   const action = await fetch("/api/v1/actions/ao-kb/read-evidence", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

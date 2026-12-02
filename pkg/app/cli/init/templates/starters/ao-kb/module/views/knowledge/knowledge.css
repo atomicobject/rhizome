@@ -11,9 +11,9 @@
 .ak-page > * + * {
   margin-top: 18px;
 }
-/* Record titles are links: Rhizome links notes and nodes in its teal link style. */
+/* Record titles are ink links with a teal hover; teal stays for prose and action links. */
 .ak-page .link-title {
-  color: var(--link);
+  color: var(--text);
   font-weight: 500;
   text-decoration: none;
 }

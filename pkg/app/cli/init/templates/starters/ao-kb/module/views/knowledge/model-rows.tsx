@@ -25,7 +25,9 @@ export function Row({ row, omit }: { row: ModelRow; omit?: Set<string> }) {
   return (
     <li className="ak-mrow">
       <div className="ak-mrow-head">
-        <NodeLink node={row.ref}>{lead}</NodeLink>
+        <NodeLink node={row.ref} className="link-title">
+          {lead}
+        </NodeLink>
         {showId && <code className="ak-mrow-id">{id}</code>}
         <span className="ak-mrow-tags">
           {row.horizon && <span className={`ak-tag ak-h-${row.horizon}`}>{row.horizon}</span>}

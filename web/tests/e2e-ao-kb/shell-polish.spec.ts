@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { chooseView } from "../e2e/workspaceView";
+import { list } from "./kb";
 
 // SPEC-0133 R5 and R7: the shell around AO KB records. KB notes are edited in place
 // from their custom presentation, a custom record presentation shares the shell's left
@@ -65,7 +66,7 @@ test("an AO KB note opened in its presentation is edited through the Markdown ed
 });
 
 test("a model record's node path starts on the presentation's left edge", async ({ page }) => {
-  await page.goto("/notes/group/Knowledge%20Base?presentation=ao-kb.assertions&find=Patients+book");
+  await page.goto(list("assertion", { find: "Patients book" }));
   const frame = page.frameLocator("iframe:not(.panel-frame)");
   await frame.getByRole("link", { name: "Patients book their own slots", exact: true }).click();
   await frame
@@ -76,6 +77,8 @@ test("a model record's node path starts on the presentation's left edge", async 
     .click();
   const heading = frame.getByRole("heading", { name: "Book an appointment", level: 1 });
   await expect(heading).toBeVisible();
+  // The record's header row starts with its kind, then the title.
+  const head = frame.getByRole("article", { name: "Book an appointment" });
   const panel = page.locator(".notes-shell__panel.is-active");
   const crumbs = panel.getByRole("navigation", { name: "Node path" });
   const controls = panel.locator(".ontology-pane__controls");
@@ -86,12 +89,12 @@ test("a model record's node path starts on the presentation's left edge", async 
 
     const [path, title, row, inset] = await Promise.all([
       crumbs.getByRole("button").first().boundingBox(),
-      heading.boundingBox(),
+      head.boundingBox(),
       controls.boundingBox(),
       controls.evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft)),
     ]);
 
-    // The path, the control row's contents, and the record title share one left edge.
+    // The path, the control row's contents, and the record header share one left edge.
     expect(Math.abs(path!.x - (row!.x + inset))).toBeLessThanOrEqual(1);
     expect(Math.abs(title!.x - path!.x)).toBeLessThanOrEqual(1);
   }
@@ -99,9 +102,9 @@ test("a model record's node path starts on the presentation's left edge", async 
 
 test("the sidebar's model records list only kinds that hold records", async ({ page }) => {
   await page.goto("/notes");
-  const group = page.getByRole("button", { name: "Expand Knowledge Base" });
-
-  await group.click();
+  // The Knowledge Base group opens with its pages; its types sit under Types.
+  await expect(page.getByRole("button", { name: "Collapse Knowledge Base" })).toBeVisible();
+  await page.getByRole("button", { name: "Knowledge Base types" }).click();
   await page.getByRole("button", { name: "Expand Model records" }).click();
 
   const kinds = page
@@ -137,8 +140,8 @@ test("at 728px the note controls wrap and the knowledge tables stack instead of 
     expect(box!.y + box!.height).toBeLessThanOrEqual(bounds!.y + bounds!.height);
   }
 
-  for (const presentation of ["ao-kb.assertions", "ao-kb.concepts"]) {
-    await page.goto(`/notes/group/Knowledge%20Base?presentation=${presentation}`);
+  for (const type of ["assertion", "concept"] as const) {
+    await page.goto(list(type));
     const wrap = page.frameLocator("iframe:not(.panel-frame)").locator(".ak-table-wrap");
 
     await expect(wrap).toBeVisible();

@@ -6,12 +6,14 @@
 // The fixture is the first argument, relative to the repository root
 // (default testdata/ao-kb/booking). Below AO schemaVersion 8, as in
 // testdata/ao-kb-legacy, the knowledge-only route needs no model intermediate.
+// The product fixture selects the product its checked intermediate was captured for.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 import { refresh } from "../../pkg/app/cli/init/templates/starters/ao-kb/module/bindings/publish.mjs";
+import { hash } from "../../pkg/app/cli/init/templates/starters/ao-kb/module/bindings/runtime.mjs";
 
 const repoRoot = process.env.RHIZOME_REPO_ROOT;
 
@@ -92,18 +94,24 @@ run(
 // Discovery skips hidden directories unless an include names the path (the setup skill's step).
 const config = path.join(vault, ".rhizome", "config.yml");
 
+// Each schema-8 fixture's checked AO intermediate, captured by the starter's adapter.
+const INTERMEDIATES = {
+  "testdata/ao-kb/booking": "testdata/ao-kb/model-intermediate.json",
+  "testdata/ao-kb-product/account": "testdata/ao-kb-product/intermediate.json",
+};
+
 const intermediate = legacy
   ? undefined
-  : JSON.parse(
-      fs.readFileSync(path.join(repoRoot, "testdata/ao-kb/model-intermediate.json"), "utf8"),
-    );
+  : JSON.parse(fs.readFileSync(path.join(repoRoot, INTERMEDIATES[fixture]), "utf8"));
 
-// A legacy KB keeps curation documents beside the conflict registry (SPEC-0135 R2).
+const product = intermediate?.context.product ?? null;
+
+// A legacy KB and a product KB keep curation documents beside the conflict registry (SPEC-0135 R2).
 const includes = legacy
   ? ["**/*.md", ".kb/curation/*.md"]
   : [
       "**/*.md",
-      ".kb/curation/_conflicts.md",
+      product ? ".kb/curation/*.md" : ".kb/curation/_conflicts.md",
       ...new Set(intermediate.sources.map((source) => source.path)),
     ];
 
@@ -114,11 +122,25 @@ process.env.RZM = rzm;
 const refreshOptions = {
   root: fs.realpathSync(vault),
   directory: path.join(vault, ".rhizome/modules/ao-kb/bindings"),
-  selection: { formatVersion: 1, accountRoot: ".", product: null, toolkit: null },
+  selection: { formatVersion: 1, accountRoot: ".", product, toolkit: null },
 };
 
-// CI uses the checked AO intermediate, with the production renderer and publisher.
-if (intermediate) refreshOptions.exportModel = async () => structuredClone(intermediate);
+const OWNERSHIP = ".rhizome/source-ownership.yml";
+
+// CI uses the checked AO intermediate, with the production renderer and publisher. Refresh lifts
+// the starter's ownership declaration before it exports; the live adapter would hash the file as
+// it is then, but the product capture predates the lift, so the stand-in hashes it the same way.
+if (intermediate)
+  refreshOptions.exportModel = async (root) => {
+    const ir = structuredClone(intermediate);
+    const file = path.join(root, OWNERSHIP);
+
+    for (const input of ir.inputs)
+      if (input.path === OWNERSHIP)
+        input.hash = fs.existsSync(file) ? hash(fs.readFileSync(file)) : null;
+
+    return ir;
+  };
 
 await refresh(refreshOptions);
 

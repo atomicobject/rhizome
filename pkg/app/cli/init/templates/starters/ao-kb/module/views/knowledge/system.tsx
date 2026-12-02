@@ -213,7 +213,9 @@ function OverviewTab({
                     .filter((r) => r.kind === kind)
                     .map((r) => (
                       <li key={`${r.ref.notePath}#${r.ref.fragment}`}>
-                        <NodeLink node={r.ref}>{r.headline ?? r.title}</NodeLink>
+                        <NodeLink node={r.ref} className="link-title">
+                          {r.headline ?? r.title}
+                        </NodeLink>
                       </li>
                     ))}
                 </ul>
@@ -274,13 +276,19 @@ function ConnectionsTable({
                   onMouseLeave={() => onHot(null)}
                 >
                   <td>
-                    <NodeLink node={c.from.ref}>{c.from.title}</NodeLink>
+                    <NodeLink node={c.from.ref} className="link-title">
+                      {c.from.title}
+                    </NodeLink>
                   </td>
                   <td>
-                    <NodeLink node={c.to.ref}>{c.to.title}</NodeLink>
+                    <NodeLink node={c.to.ref} className="link-title">
+                      {c.to.title}
+                    </NodeLink>
                   </td>
                   <td>
-                    <NodeLink node={c.rec.ref}>{c.carries || c.rec.title}</NodeLink>
+                    <NodeLink node={c.rec.ref} className="link-title">
+                      {c.carries || c.rec.title}
+                    </NodeLink>
                   </td>
                   <td className="sm-mono">{c.protocol || <Dash />}</td>
                   <td>
@@ -392,7 +400,9 @@ function MapTab({ filter }: { filter: MapFilter }) {
                   <ul className="sm-chips">
                     {idle.map((e) => (
                       <li key={e.key}>
-                        <NodeLink node={e.ref}>{e.title}</NodeLink>
+                        <NodeLink node={e.ref} className="link-title">
+                          {e.title}
+                        </NodeLink>
                       </li>
                     ))}
                   </ul>

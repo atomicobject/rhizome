@@ -219,7 +219,8 @@ export function Dash() {
   );
 }
 
-/** "Show N more" while the rest is hidden, "Show fewer" once revealed in place. */
+/** "Show N more" while the rest is hidden, "Show fewer" once revealed in place; nothing when
+ * nothing is hidden. */
 export function MoreToggle({
   hidden,
   open,
@@ -229,6 +230,8 @@ export function MoreToggle({
   open: boolean;
   onToggle: () => void;
 }) {
+  if (!open && hidden <= 0) return null;
+
   return (
     <button
       type="button"

@@ -159,8 +159,8 @@
 .ak-d-table :is(th, td):first-child { padding-left: 0; }
 .ak-d-table :is(th, td):last-child { padding-right: 0; }
 .ak-d-table tbody tr:not(.ak-d-grp, .ak-d-draftrow):hover { background: var(--bg-tint); }
-/* Row titles that open a record read as links. */
-.ak-page .ak-d-table .link-title { font-size: 14px; color: var(--link); }
+/* Row titles open their record: ink, with the shared teal hover. */
+.ak-page .ak-d-table .link-title { font-size: 14px; }
 .ak-d-table input[type="checkbox"] { margin: 3px 0 0; }
 .ak-d-grp th { padding: 14px 0 6px; border-bottom: 1px solid var(--border); font-weight: 400; }
 .ak-d-grp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 13px; }

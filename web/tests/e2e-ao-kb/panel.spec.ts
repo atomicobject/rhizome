@@ -1,25 +1,38 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { HOME } from "./kb";
+
 // The Knowledge panel (SPEC-0135 US7, R6) in the Notes sidebar, on the legacy fixture
 // (testdata/ao-kb-legacy) served by playwright.ao-kb.config.ts's second server.
 //
-// The panel's frame lives in a layer over the slot, outside the "Knowledge panel" region
+// The panel's frame lives in a layer over the slot, outside the "Knowledge Base panel" region
 // (which owns it through aria-owns), so moving between panels never reloads it.
 
 const record = (notePath: string) => `/notes?${new URLSearchParams({ note: notePath })}`;
 
-const group = (presentation?: string) =>
-  `/notes/group/Knowledge%20Base${presentation ? `?presentation=ao-kb.${presentation}` : ""}`;
-
 const rail = (page: Page) => page.getByRole("complementary", { name: "Notes navigation" });
 
-const knowledgePanel = (page: Page) => rail(page).getByRole("region", { name: "Knowledge panel" });
+const knowledgePanel = (page: Page) =>
+  rail(page).getByRole("region", { name: "Knowledge Base panel" });
 
 const panelFrame = (page: Page) => rail(page).locator("iframe.panel-frame[data-shown]");
 
 const panel = (page: Page) => panelFrame(page).contentFrame();
 
 const recent = (page: Page) => panel(page).getByRole("list", { name: "Recent" });
+
+// Each Recent row names its record and, aside, the record's type.
+const recentNames = (page: Page) => recent(page).locator(".akp-name");
+
+const recentConcept = (page: Page, title: string) =>
+  recent(page).getByRole("link", { name: `${title} Concept`, exact: true });
+
+// The panel's lists sit under one Browse disclosure.
+async function browse(page: Page, ...lists: string[]) {
+  await panel(page).getByText("Browse", { exact: true }).click();
+
+  for (const name of lists) await panel(page).getByText(name, { exact: true }).click();
+}
 
 // Tags the panel frame's document, so a later check can tell the same frame from a new one.
 const tagFrame = (page: Page) =>
@@ -40,10 +53,7 @@ async function openRecord(page: Page, notePath: string, title: string) {
       .first()
       .getByRole("heading", { name: title, level: 1 }),
   ).toBeVisible();
-  await expect(recent(page).getByRole("link", { name: title, exact: true })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  await expect(recentConcept(page, title)).toHaveAttribute("aria-current", "page");
 }
 
 test.beforeEach(async ({ page }) => {
@@ -78,17 +88,16 @@ test("an untyped note outside the experience shows Files only, not the Knowledge
   await expect(knowledgePanel(page)).toHaveCount(0);
 });
 
-test("inside the experience: title, site links, counted lists, and the collapsed locator", async ({
+test("inside the experience: title, counted lists, no locator off a record, and the area pages", async ({
   page,
 }) => {
-  await page.goto(group());
+  await page.goto(HOME);
   const p = panel(page);
   await expect(p.getByRole("heading", { name: "Harbor Ferry", level: 1 })).toBeVisible();
-  await expect(
-    p.getByText("The locator shows where a record sits on the topic map."),
-  ).toBeVisible();
+  // Off a record there is nothing to locate.
+  await expect(p.getByRole("region", { name: "Locator" })).toHaveCount(0);
 
-  await p.getByText("Concepts", { exact: true }).click();
+  await browse(page, "Concepts");
   await expect(p.getByRole("link", { name: /^Timetable\s*31$/ })).toBeVisible();
   await p.getByText("Source folders", { exact: true }).click();
   await p.getByRole("link", { name: "sources/documents, 3 sources" }).click();
@@ -97,17 +106,19 @@ test("inside the experience: title, site links, counted lists, and the collapsed
   await p.getByRole("link", { name: /^rule\s*21$/ }).click();
   await expect(page).toHaveURL(/presentation=ao-kb\.assertions.*assertionKind=rule/);
 
-  await p
-    .getByRole("navigation", { name: "Knowledge pages" })
-    .getByRole("link", { name: "Review" })
+  // The area pages are the group's own entries in the sidebar.
+  await rail(page)
+    .getByRole("navigation", { name: "Knowledge Base" })
+    .getByRole("button", { name: "Curation", exact: true })
     .click();
-  await expect(page).toHaveURL(/presentation=ao-kb\.review/);
+  await expect(page).toHaveURL(/view=ao-kb\.review/);
+  await expect(knowledgePanel(page)).toBeVisible();
 });
 
 test("Find by title matches aliases, Enter opens the first match, and Search all text searches the vault", async ({
   page,
 }) => {
-  await page.goto(group());
+  await page.goto(HOME);
   const find = panel(page).getByRole("searchbox", { name: "Find by title" });
   await find.fill("step-free");
   await expect(panel(page).getByRole("list", { name: "Title matches" })).toContainText(
@@ -161,7 +172,7 @@ test("a long row truncates instead of widening the panel past the sidebar", asyn
 test("Recent survives the panel frame being evicted and recreated", async ({ page }) => {
   await openRecord(page, "concepts/timetable.md", "Timetable");
   await openRecord(page, "concepts/tickets.md", "Tickets");
-  await expect(recent(page).getByRole("link")).toHaveText(["Tickets", "Timetable"]);
+  await expect(recentNames(page)).toHaveText(["Tickets", "Timetable"]);
   await panel(page).getByRole("searchbox", { name: "Find by title" }).fill("draft");
   await tagFrame(page);
 
@@ -172,15 +183,8 @@ test("Recent survives the panel frame being evicted and recreated", async ({ pag
   await openRecord(page, "concepts/accessibility.md", "Accessibility");
 
   expect(await frameTag(page)).toBeNull();
-  await expect(recent(page).getByRole("link")).toHaveText([
-    "Accessibility",
-    "Tickets",
-    "Timetable",
-  ]);
-  await expect(recent(page).getByRole("link", { name: "Accessibility" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  await expect(recentNames(page)).toHaveText(["Accessibility", "Tickets", "Timetable"]);
+  await expect(recentConcept(page, "Accessibility")).toHaveAttribute("aria-current", "page");
   // Find text starts fresh in a new frame.
   await expect(panel(page).getByRole("searchbox", { name: "Find by title" })).toHaveValue("");
 });
@@ -191,10 +195,10 @@ test("two windows keep separate Recent lists", async ({ page, context }) => {
   await other.setViewportSize({ width: 1440, height: 900 });
   await openRecord(other, "concepts/tickets.md", "Tickets");
 
-  await expect(recent(other).getByRole("link")).toHaveText(["Tickets"]);
+  await expect(recentNames(other)).toHaveText(["Tickets"]);
   await page.bringToFront();
   await openRecord(page, "concepts/weather.md", "Weather");
-  await expect(recent(page).getByRole("link")).toHaveText(["Weather", "Timetable"]);
+  await expect(recentNames(page)).toHaveText(["Weather", "Timetable"]);
   await other.close();
 });
 
@@ -203,12 +207,12 @@ test("the panel fits its content up to 40% of the sidebar, and a dragged height 
 }) => {
   // Tall enough that the panel's first content fits under the cap.
   await page.setViewportSize({ width: 1440, height: 1400 });
-  await page.goto(group());
+  await page.goto(HOME);
   const p = panel(page);
   await expect(p.getByRole("heading", { name: "Harbor Ferry", level: 1 })).toBeVisible();
 
   const region = knowledgePanel(page);
-  const divider = region.getByRole("separator", { name: "Resize Knowledge panel" });
+  const divider = region.getByRole("separator", { name: "Resize Knowledge Base panel" });
 
   const height = () =>
     region.evaluate((element) => Math.round(element.getBoundingClientRect().height));
@@ -234,8 +238,7 @@ test("the panel fits its content up to 40% of the sidebar, and a dragged height 
   expect(await height()).toBeLessThan(cap);
 
   // Opening the lists grows the content past the cap: the panel stops there and scrolls.
-  for (const name of ["Concepts", "Source folders", "Assertion kinds"])
-    await p.getByText(name, { exact: true }).click();
+  await browse(page, "Concepts", "Source folders", "Assertion kinds");
   await expect.poll(height).toBe(cap);
   expect(
     await panelFrame(page).evaluate(({ contentDocument }: HTMLIFrameElement) => {

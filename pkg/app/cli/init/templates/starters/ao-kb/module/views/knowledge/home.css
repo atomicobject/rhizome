@@ -36,11 +36,15 @@
 @container knowledge (max-width: 440px) {
   .ak-standing-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* A narrow Products table keeps each confidence count and drops its bar. */
+@container knowledge (max-width: 520px) {
+  .ak-htable .ak-stack { display: none; }
+}
 /* Open tensions: the name links to its brief; the sides end in the claims they cite. */
 .ak-tensions-table .ak-col-tension { width: 21%; }
 .ak-tensions-table .ak-col-decides { width: 17%; }
 .ak-tensions-table .ak-col-conflicts { width: 168px; }
-.ak-tension-name .ak-prose-link { font-weight: 600; }
+.ak-tension-name .link-title { font-weight: 600; }
 .ak-tension-claims { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 3px; }
 .ak-tension-cf { white-space: nowrap; }
 @container knowledge (max-width: 760px) {

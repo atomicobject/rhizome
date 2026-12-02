@@ -1,5 +1,6 @@
 // Model record lists: the "Model records" collection under Types (every kind, by perspective)
-// and each kind's own collection page (that kind's rows). Rows lead with the record's text.
+// and each kind's own collection page (that type's rows: a kind recorded at both the account and
+// a product has a type, and a page, per origin). Rows lead with the record's text.
 import { useEffect } from "react";
 import {
   SectionBody,
@@ -61,15 +62,18 @@ export default function ModelList() {
   useEffect(() => {
     if (model.data) markReady();
   }, [model.data, markReady]);
-  const kind = context.kind === "type" ? kindOf(context.type) : null;
+  const type = context.kind === "type" ? context.type : null;
   return (
     <main className="ak-page ak-site">
       <ModelFreshness className="ak-incomplete" />
       <SectionBody status={sectionStatus(model)} what="the model records">
         {() =>
           model.data &&
-          (kind ? (
-            <KindList kind={kind} rows={model.data.rows.filter((r) => r.kind === kind)} />
+          (type ? (
+            <KindList
+              kind={kindOf(type)}
+              rows={model.data.rows.filter((r) => r.ref.typeName === type)}
+            />
           ) : (
             <AllKinds rows={model.data.rows} />
           ))

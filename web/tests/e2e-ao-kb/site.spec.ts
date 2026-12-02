@@ -1,28 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { area, consoleErrors, content as frame, list, record } from "./kb";
+
 // The Knowledge site (SPEC-0135 R9) on the legacy fixture (testdata/ao-kb-legacy, AO schema 5),
-// served by playwright.ao-kb.config.ts's second server.
-
-const group = (presentation?: string, params = "") =>
-  `/notes/group/Knowledge%20Base${presentation ? `?presentation=ao-kb.${presentation}${params}` : ""}`;
-
-// The content area's frame; the sidebar's Knowledge panel has a frame of its own.
-const frame = (page: Page) => page.frameLocator("main iframe:not(.panel-frame)").first();
-
-// The saved-analysis read (SPEC-0133) asks for .kb/index/kb-weights.json, which the legacy
-// fixture does not have; the page says "Unavailable", and the browser logs the 400.
-const EXPECTED = /kb-weights\.json|status of 400/;
-
-function consoleErrors(page: Page) {
-  const errors: string[] = [];
-  page.on("console", (m) => {
-    if (m.type() === "error" && !EXPECTED.test(m.text()) && !EXPECTED.test(m.location().url))
-      errors.push(m.text());
-  });
-  page.on("pageerror", (e) => errors.push(String(e)));
-
-  return errors;
-}
+// served by playwright.ao-kb.config.ts's second server. The topic map, the holdings matrix, and
+// Sources by date are the Knowledge page's three tabs.
 
 async function assertionsShown(page: Page) {
   const heading = frame(page).getByRole("region", { name: "Assertions", exact: true });
@@ -35,22 +17,25 @@ for (const colorScheme of ["light", "dark"] as const) {
   test.describe(`${colorScheme} appearance`, () => {
     test.use({ colorScheme });
 
-    test("overview to concept to assertion to source, and Back", async ({ page }) => {
+    test("Knowledge to concept to assertion to source, and Back", async ({ page }) => {
       const errors = consoleErrors(page);
-      await page.goto(group());
+      await page.goto(area("overview"));
       const f = frame(page);
-      await expect(f.getByRole("heading", { name: "Harbor Ferry", exact: true })).toBeVisible();
+      await expect(f.getByRole("heading", { name: "Knowledge", exact: true })).toBeVisible();
+      await expect(f.getByText("What the KB holds:")).toBeVisible();
+      await expect(f.getByRole("link", { name: "43 assertions", exact: true })).toHaveAttribute(
+        "href",
+        /presentation=ao-kb\.assertions/,
+      );
+      await expect(f.getByRole("tab")).toHaveText([
+        "Topics",
+        "Holdings by topic",
+        "Sources by date",
+      ]);
+      await expect(f.getByRole("heading", { name: /^Topics and how they connect/ })).toBeVisible();
       await expect(
-        f.getByText(
-          /Profile: product-discovery · 43 assertions · 4 concepts · 7 sources · 5 artifacts/,
-        ),
+        f.getByText("42 of 43 assertions belong to at least one concept."),
       ).toBeVisible();
-      await expect(f.getByRole("heading", { name: "Topics and how they connect" })).toBeVisible();
-      await expect(f.getByRole("heading", { name: "Sources by date" })).toBeVisible();
-      await expect(
-        f.getByRole("heading", { name: "What the KB holds on each topic" }),
-      ).toBeVisible();
-      await expect(f.getByText("42", { exact: true })).toBeVisible();
 
       // The map is one tab stop; its first mark is the concept with the most members.
       const map = f.getByRole("group", { name: /^Topic map, 4 concepts/ });
@@ -101,7 +86,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 
 test("a matrix cell, by keyboard, opens a list whose count is the cell's", async ({ page }) => {
   const errors = consoleErrors(page);
-  await page.goto(group());
+  await page.goto(area("overview", { tab: "holdings" }));
   const grid = frame(page).getByRole("grid");
   await grid.getByRole("rowheader").first().focus();
 
@@ -119,7 +104,7 @@ test("a matrix cell, by keyboard, opens a list whose count is the cell's", async
 });
 
 test("the stored-confidence cell lists hypothesis and guess for its concept", async ({ page }) => {
-  await page.goto(group());
+  await page.goto(area("overview", { tab: "holdings" }));
 
   const row = frame(page)
     .getByRole("row")
@@ -138,11 +123,11 @@ test("the stored-confidence cell lists hypothesis and guess for its concept", as
 test("a concept's count on Concepts agrees with the Assertions list filtered by it", async ({
   page,
 }) => {
-  await page.goto(group("concepts"));
+  await page.goto(list("concept"));
 
-  const link = frame(page).getByRole("link", {
-    name: /^Browse \d+ assertions for Timetable concept$/,
-  });
+  const link = frame(page)
+    .getByRole("region", { name: "Concepts", exact: true })
+    .getByRole("link", { name: /^Browse \d+ assertions for Timetable$/ });
 
   const name = await link.getAttribute("aria-label");
   const count = Number(/Browse (\d+)/.exec(name ?? "")![1]);
@@ -152,7 +137,7 @@ test("a concept's count on Concepts agrees with the Assertions list filtered by 
 });
 
 test("a breakdown count opens a list of that many, keeping the other filters", async ({ page }) => {
-  await page.goto(group("assertions", "&concept=concepts%2Ftimetable.md"));
+  await page.goto(list("assertion", { concept: "concepts/timetable.md" }));
   await expect(await assertionsShown(page)).toHaveCount(31);
   const breakdown = frame(page).locator(".ak-breakdown");
   await expect(breakdown).toContainText("Intent and rules 22");
@@ -162,14 +147,16 @@ test("a breakdown count opens a list of that many, keeping the other filters", a
   await expect(await assertionsShown(page)).toHaveCount(1);
 });
 
-test("a Review gap opens its list, and the hand-off copies an AO KB command", async ({ page }) => {
+test("a Curation gap opens its list, and suggestions keep their recorded statuses", async ({
+  page,
+}) => {
   const errors = consoleErrors(page);
-  await page.goto(group("review"));
+  await page.goto(area("review"));
   const f = frame(page);
-  await expect(f.getByRole("heading", { name: /^Submissions/ })).toContainText("2 pending");
-  await expect(f.getByRole("heading", { name: /^parked/ })).toBeVisible();
-  await expect(f.getByText("No recorded date", { exact: true })).toBeVisible();
-  await expect(f.getByText(/Archived submissions .* are not listed/)).toBeVisible();
+  await expect(f.getByRole("tab", { name: /^Gaps & drift/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   await expect(f.getByText("Recorded values: high 1")).toBeVisible();
   await f.getByRole("link", { name: "Assertions in no concept", exact: true }).click();
   await expect(page).toHaveURL(/gap=assertion-no-concept/);
@@ -179,13 +166,19 @@ test("a Review gap opens its list, and the hand-off copies an AO KB command", as
   await frame(page).getByRole("link", { name: "Sources with no date at all", exact: true }).click();
   await expect(page).toHaveURL(/presentation=ao-kb.sources/);
   await expect(frame(page).getByRole("heading", { name: /^Sources/, level: 1 })).toContainText("2");
+  await page.goto(area("review", { tab: "suggestions" }));
+  await expect(frame(page).getByRole("heading", { name: /^Suggestions/ })).toContainText(
+    "2 pending",
+  );
+  await expect(frame(page).getByRole("heading", { name: /^parked/ })).toBeVisible();
+  await expect(frame(page).getByText(/Archived submissions .* are not listed/)).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 test("Sources by date is one tab stop; arrows move by date and Enter opens a source", async ({
   page,
 }) => {
-  await page.goto(group());
+  await page.goto(area("overview", { tab: "sources" }));
   const chart = frame(page).getByRole("group", { name: /^Sources by date, 5 dated sources/ });
   await chart.getByRole("link").first().focus();
   await page.keyboard.press("Home");
@@ -204,7 +197,7 @@ for (const [slug, inline, landing] of [
 ] as const) {
   test(`Open in source: ${slug} passes the assertion and lands on its state`, async ({ page }) => {
     const assertion = `assertions/${slug}.md`;
-    await page.goto(`/notes?note=${encodeURIComponent(assertion)}&presentation=ao-kb.assertion`);
+    await page.goto(record(assertion));
     const sources = frame(page).getByRole("region", { name: "Sources", exact: true });
     await expect(sources.getByText(inline, { exact: true })).toBeVisible();
     await sources.getByRole("link", { name: "Open in source", exact: true }).click();
@@ -239,9 +232,7 @@ for (const [slug, inline, landing] of [
 }
 
 test("a cited source that does not resolve offers no Open in source", async ({ page }) => {
-  await page.goto(
-    `/notes?note=${encodeURIComponent("assertions/missing-source.md")}&presentation=ao-kb.assertion`,
-  );
+  await page.goto(record("assertions/missing-source.md"));
   const sources = frame(page).getByRole("region", { name: "Sources", exact: true });
   await expect(
     sources.getByText("The cited source does not resolve", { exact: true }),
@@ -250,7 +241,7 @@ test("a cited source that does not resolve offers no Open in source", async ({ p
 });
 
 test("a filtered list survives a reload and a copied URL", async ({ page, context }) => {
-  await page.goto(group("assertions", "&concept=concepts%2Ftimetable.md&assertionKind=rule"));
+  await page.goto(list("assertion", { concept: "concepts/timetable.md", assertionKind: "rule" }));
   await expect(await assertionsShown(page)).toHaveCount(21);
   await page.reload();
   await expect(await assertionsShown(page)).toHaveCount(21);
@@ -265,7 +256,9 @@ test("a source's assertion param survives a reload and a copied URL", async ({ p
     frame(p).getByText("This source links to the assertion here", { exact: true });
 
   await page.goto(
-    `/notes?note=${encodeURIComponent("sources/documents/ferry-handbook.md")}&presentation=ao-kb.source&assertion=${encodeURIComponent("assertions/body-linked.md")}`,
+    record("sources/documents/ferry-handbook.md", "source", {
+      assertion: "assertions/body-linked.md",
+    }),
   );
   await expect(linked(page)).toBeVisible();
   await page.reload();
@@ -303,13 +296,11 @@ test("records opened in new tabs share one experience frame, and each tab return
 
   const map = frame(page).getByRole("group", { name: /^Topic map, 4 concepts/ });
 
-  await page.goto(group());
-  await expect(
-    frame(page).getByRole("heading", { name: "Harbor Ferry", exact: true }),
-  ).toBeVisible();
+  await page.goto(area("overview"));
+  await expect(frame(page).getByRole("heading", { name: "Knowledge", exact: true })).toBeVisible();
   const identity = await frameIdentity(page);
 
-  // Each record opens in a tab of its own: Timetable from the KB overview, then an assertion
+  // Each record opens in a tab of its own: Timetable from the Knowledge page, then an assertion
   // and its source.
   await map.getByRole("link").first().focus();
   await page.keyboard.press("Enter");
@@ -338,8 +329,8 @@ test("records opened in new tabs share one experience frame, and each tab return
   ).toBeVisible();
   await expect(activeMark).toBeInViewport();
 
-  // From the overview again, Tickets.
-  await tab(page, /^Home$/).click();
+  // From the Knowledge page again, Tickets.
+  await tab(page, /^Knowledge$/).click();
   await map.getByRole("link").first().focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
@@ -372,7 +363,7 @@ test("records opened in new tabs share one experience frame, and each tab return
 
 const scopedMap = (page: Page, path: string, view: string) =>
   page
-    .goto(`/notes?note=${encodeURIComponent(path)}&presentation=ao-kb.${view}`)
+    .goto(record(path, view))
     .then(() => frame(page).getByRole("region", { name: "Where it sits on the topic map" }));
 
 test("a scoped map's caption names only what it draws", async ({ page }) => {
@@ -403,11 +394,11 @@ for (const [path, view, text] of [
     await expect(note).toContainText(text);
     await expect(section.locator("svg")).toHaveCount(0);
     await note.getByRole("link", { name: /the KB's topic map/i }).click();
-    await expect(page).toHaveURL(/presentation=ao-kb.overview/);
+    await expect(page).toHaveURL(/view=ao-kb.overview/);
   });
 }
 
-test("Review discloses incomplete document counts", async ({ page }) => {
+test("Curation discloses incomplete document counts", async ({ page }) => {
   await page.route("**/api/v1/graphql", async (route) => {
     const response = await route.fetch();
     const body = await response.json();
@@ -424,7 +415,7 @@ test("Review discloses incomplete document counts", async ({ page }) => {
 
     await route.fulfill({ response, json: body });
   });
-  await page.goto(group("review"));
+  await page.goto(area("review", { tab: "suggestions" }));
   await expect(frame(page).getByRole("alert")).toContainText(
     "submission read 5,000 records (capped)",
   );

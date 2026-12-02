@@ -323,7 +323,7 @@ function SinceIngestion({ site, fields }: { site: Site; fields: Record<string, s
               {recent.map((path) => (
                 <li key={path}>
                   <span className="ak-mrow-label">{site.dates.get(path)?.date}</span>{" "}
-                  <RecordTitle site={site} path={path} className="ak-prose-link" />
+                  <RecordTitle site={site} path={path} />
                 </li>
               ))}
             </ul>

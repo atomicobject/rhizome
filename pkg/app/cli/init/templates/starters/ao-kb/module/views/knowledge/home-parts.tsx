@@ -84,7 +84,7 @@ export function Tensions({ site, d }: { site: Site; d: Data }) {
                     <ListLink
                       view="ao-kb.decisions"
                       params={{ item: t.key }}
-                      className="ak-prose-link"
+                      className="link-title"
                     >
                       {t.title}
                     </ListLink>
