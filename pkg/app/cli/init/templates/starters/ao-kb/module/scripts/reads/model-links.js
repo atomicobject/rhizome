@@ -80,7 +80,13 @@ const label = rec => ({ record: keyOf(rec.ref), title: rec.title, id: rec.aoValu
 
 if (args.record) {
   const rec = byKey.get(args.record);
-  if (!rec) return { error: `No model record ${args.record} in scope.` };
+  if (!rec) {
+    // A miss proves absence only when every kind was read completely.
+    const incomplete = Object.entries(coverage).filter(([, c]) => c !== 'complete').map(([type]) => type);
+    return incomplete.length
+      ? { record: args.record, found: 'unknown', reason: `Not found, but these kinds were not read completely: ${incomplete.join(', ')}.`, coverage }
+      : { error: `No model record ${args.record} in scope.`, coverage };
+  }
   return {
     ...label(rec), kind: rec.kind, origin: rec.origin,
     out: (rec.workspace?.fields ?? []).filter(f => f.links?.length).map(f => ({ field: f.name, links: f.links.map(l => placement(l) !== 'in' ? { value: l.value, [placement(l)]: true } : { value: l.value, resolved: l.resolved, to: l.ref ? keyOf(l.ref) : null, type: l.ref?.typeName }) })),

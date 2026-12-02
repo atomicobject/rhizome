@@ -171,8 +171,9 @@ test('a failed publish keeps a view saved after refresh wrote it and restores th
   assert.equal(await readFile(list, 'utf8'), '# saved after refresh wrote it\n', 'the next refresh judges the save as an edit');
 });
 
-// A failure or interruption after refresh moved an orphaned edit leaves it in kept-views/.
-test('an edited view a failed refresh moved aside stays there and is reported again on retry', async t => {
+// A failed refresh restores a schema that still mounts the view, so an orphaned edit stays live;
+// it moves to kept-views/ only once a refresh without its kind succeeds.
+test('an edited view whose kind is dropped moves aside only after the refresh succeeds', async t => {
   const options = await fixture(t);
   await refresh(options);
   const record = view(options, 'AOKBModel_group_product.yaml');
@@ -180,19 +181,17 @@ test('an edited view a failed refresh moved aside stays there and is reported ag
   const at = '.rhizome/modules/ao-kb/bindings/kept-views/AOKBModel_group_product.yaml';
   await writeFile(record, '# local record page\n');
   await assert.rejects(refresh({...options, exportModel: withoutGroup(options), renameFile: failManifest(async () => {})}), error => {
-    assert.deepEqual(codes(error), ['ao_test_failure', 'ao_generated_view_kept']);
-    assert.equal(error.diagnostics[1].path, at);
+    assert.equal(codes(error)[0], 'ao_test_failure');
     return true;
   });
-  const stays = async when => {
-    assert.equal(await readFile(moved, 'utf8'), '# local record page\n', when);
-    await assert.rejects(readFile(record), {code: 'ENOENT'}, when);
-    await assert.rejects(readFile(path.join(options.directory, 'kept-views/AOKBModel_group_product.2.yaml')), {code: 'ENOENT'}, when);
-  };
-  await stays('after the failure');
+  assert.equal(await readFile(record, 'utf8'), '# local record page\n', 'the restored schema still mounts the edited view');
+  await assert.rejects(readFile(moved), {code: 'ENOENT'});
   const manifest = await refresh({...options, exportModel: withoutGroup(options)});
   assert.deepEqual(kept(manifest), [at]);
-  await stays('after the retry');
+  assert.equal(await readFile(moved, 'utf8'), '# local record page\n');
+  await assert.rejects(readFile(record), {code: 'ENOENT'});
+  await refresh({...options, exportModel: withoutGroup(options)});
+  await assert.rejects(readFile(path.join(options.directory, 'kept-views/AOKBModel_group_product.2.yaml')), {code: 'ENOENT'});
 });
 
 test('a KB refreshed before collection views gains them, keeping a view edited or authored outside refresh', async t => {

@@ -46,8 +46,9 @@ async function keptPaths(directory, name) {
 // (from `viewBaselines`) immediately before it renames new bytes over it or removes it; a save
 // landing between that read and the rename is replaced. An edited view whose kind remains stays
 // in place, in the inventory under its first baseline. One whose kind is gone moves to
-// `kept-views/`, outside view discovery, and stays there even when publication fails. Rollback
-// never replaces a file that changed after this publish wrote it.
+// `kept-views/`, outside view discovery, only after the new manifest is written, so a failed
+// publication never archives a view the restored schema still mounts. Rollback never replaces a
+// file that changed after this publish wrote it.
 export async function publishSet(directory, stage, files, manifest, stagingDirectory, {renameFile = rename, baselines = {}} = {}) {
   const file = manifestPath(directory, stage);
   const previous = await readJSON(file);
@@ -73,6 +74,7 @@ export async function publishSet(directory, stage, files, manifest, stagingDirec
     report(at, `${view(name)} was edited after refresh generated it, and its model kind is gone, so refresh moved it to ${at}, outside view discovery. Move it back to views/knowledge if the kind returns, or delete it`);
   };
   const staged = new Map();
+  const orphans = [];
   try {
     for (const [name, bytes] of Object.entries(files)) {
       await mkdir(path.dirname(target(name)), {recursive: true});
@@ -90,8 +92,7 @@ export async function publishSet(directory, stage, files, manifest, stagingDirec
           report(view(name), `${view(name)} was edited after refresh generated it, so refresh kept it instead of regenerating it. Delete it to return to the generated view`);
         } else {
           const {free} = await keptPaths(directory, name);
-          await mkdir(path.dirname(free), {recursive: true});
-          await renameFile(target(name), free);
+          orphans.push([name, free]);
           orphan(name, free);
         }
         continue;
@@ -112,6 +113,10 @@ export async function publishSet(directory, stage, files, manifest, stagingDirec
     const meta = path.join(stagingDirectory, 'manifest.tmp');
     await writeFile(meta, json(result));
     await renameFile(meta, file);
+    for (const [name, to] of orphans) {
+      try { await mkdir(path.dirname(to), {recursive: true}); await renameFile(target(name), to); }
+      catch (error) { result.diagnostics.push({code: 'ao_generated_view_kept', severity: 'warning', path: view(name), message: `ao_generated_view_kept: refresh could not move ${view(name)} out of view discovery (${error.message}); its model kind is gone, so move or delete it`}); }
+    }
     return result;
   } catch (error) {
     for (const [name, bytes] of old) {

@@ -144,3 +144,17 @@ test('a shared projection withholds a link target whose kind could not be read',
     assert.equal(all.out[0].links[0].to, `${screens}#record:v1:pay`, `${read}: an account-wide read needs no membership`);
   }
 });
+
+test('a lookup miss is unknown, not absent, when a kind was not read completely', async t => {
+  const screens = 'artifacts/_assets/_model/screen.yaml';
+  const types = { AOKBModel_flow_single: [record('artifacts/_assets/_model/flow.yaml', 'record:v1:signup')], AOKBModel_screen_single: [record(screens, 'record:v1:pay')] };
+  const run = account(t, { '.kb/config/vault.md': '---\nschemaVersion: 8\n---\n' }, types, { AOKBModel_screen_single: 'error' });
+  const miss = await run('model-links.js', { aoProducts: null, record: `${screens}#record:v1:pay` });
+  assert.equal(miss.found, 'unknown');
+  assert.match(miss.reason, /AOKBModel_screen_single/);
+  assert.equal(miss.error, undefined, 'an incomplete read never reports absence');
+  const complete = account(t, { '.kb/config/vault.md': '---\nschemaVersion: 8\n---\n' }, types);
+  const absent = await complete('model-links.js', { aoProducts: null, record: `${screens}#record:v1:gone` });
+  assert.match(absent.error, /No model record .* in scope/);
+  assert.equal(absent.coverage.AOKBModel_screen_single, 'complete');
+});

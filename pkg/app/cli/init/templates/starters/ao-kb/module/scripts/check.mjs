@@ -122,34 +122,6 @@ export function check(root, { runCompiler = runCompilerCheck } = {}) {
       ? `${others.join('; ')}. These types collide with the AO KB starter's knowledge types (same query roots), so the combined schema cannot compile. Retire or rename them, and update anything that references them, before refresh; the starter's types replace them.`
       : 'Static Markdown knowledge schema installed. Refresh generates product admission; index and typed query still required.', `${module}/ontology`);
   });
-  inspect('view groups', '.rhizome/views', () => {
-    // Model records moved from the Product model group into Knowledge (labelled Knowledge Base);
-    // a kept, edited view that still mounts Product model no longer shows. Home is now the
-    // Knowledge group's default, so a kept view that also claims it (the old overview.yaml) clashes.
-    // `key: value` in block or flow style, either side plain or quoted, with comments stripped.
-    const pair = (key, value) => new RegExp(`(?:^|[{,\\s])(['"]?)${key}\\1[ \\t]*:[ \\t]*(['"]?)${value}\\2[ \\t]*(?=[,}]|$)`, 'm');
-    const uncommented = text => text.replace(/\r\n?/g, '\n').replace(/(^|[ \t])#.*$/gm, '$1');
-    const retired = pair('group', 'Product model');
-    const claimsDefault = text => pair('group', 'Knowledge').test(text) && pair('kind', 'group').test(text) && pair('default', '(?:true|True|TRUE)').test(text) && !pair('id', 'ao-kb\\.home').test(text);
-    const modules = existsSync(join(root, '.rhizome/modules')) ? readdirSync(join(root, '.rhizome/modules')).map(m => `.rhizome/modules/${m}/views`) : [];
-    const affected = [], defaults = [];
-    for (const base of ['.rhizome/views', ...modules]) {
-      if (!existsSync(join(root, base))) continue;
-      for (const name of readdirSync(join(root, base), { recursive: true })) {
-        const path = `${base}/${String(name).split('\\').join('/')}`;
-        if (!/\.ya?ml$/.test(path)) continue;
-        const text = uncommented(read(root, path) ?? '');
-        if (retired.test(text)) affected.push(path);
-        else if (claimsDefault(text)) defaults.push(path);
-      }
-    }
-    const problems = [
-      affected.length && `${affected.length} view(s) mount the retired Product model group, so they no longer appear: ${affected.sort().join(', ')}. Change each to group: Knowledge, which the sidebar labels Knowledge Base.`,
-      defaults.length && `${defaults.length} view(s) claim the Knowledge group's default, which the starter's Home page holds: ${defaults.sort().join(', ')}. Remove each one's default: true, or take the starter's version.`,
-    ].filter(Boolean);
-    add('view groups', problems.length ? 'warning' : 'ok', problems.length ? problems.join(' ')
-      : 'No view mounts the retired Product model group or claims the Knowledge group\'s default.', '.rhizome/views');
-  });
   inspect('frontmatter connections', 'assertions', () => {
     // A sequence under `connections:` ([{type, target}] or a bare id list) is not projected
     // in this release; map-shaped connections are. Name every affected file.
