@@ -8,6 +8,7 @@ import {
   Facts,
   NoteLink,
   RecordPage,
+  Section,
   embedded,
   graphql,
   sectionStatus,
@@ -16,7 +17,7 @@ import {
   useViewContext,
 } from "@rhizome/kit";
 import { refKey } from "./lib/knowledge.ts";
-import { fieldRows, productsOf } from "./lib/model.ts";
+import { CODE_FIELD, codePath, entries, fieldRows, productsOf, scalars } from "./lib/model.ts";
 import { headlineOf, usePeople } from "./lib/lenses.ts";
 import type { FieldLink, FieldRow, SourceValue, TypeSpec } from "./lib/model.ts";
 import { readTypeSpecs } from "./data.tsx";
@@ -141,6 +142,58 @@ function AuthoredFields({ own, spec, open }: { own: Own; spec?: TypeSpec; open: 
   );
 }
 
+/** The paths a record names in `implements`. Text paths, not model relationships: each opens only
+ * where a file exists at exactly that path, and Trace does not count them. */
+function CodePaths({ own }: { own: Own }) {
+  const code = scalars(entries(own.source?.value).find((e) => e.key === CODE_FIELD)?.value).map(
+    (text) => ({ text, path: codePath(text) }),
+  );
+  const checked = code.filter((c) => c.path);
+  const reads = checked.map(
+    (c, i) => `c${i}: node(ref: ${JSON.stringify(`code:${c.path}`)}) { __typename }`,
+  );
+  const found = useQuery({
+    queryKey: ["ao-kb", "code-paths", checked.map((c) => c.path)],
+    enabled: checked.length > 0,
+    queryFn: () =>
+      graphql<Record<string, { __typename: string } | null>>(`{ ${reads.join("\n")} }`),
+  });
+  if (!code.length) return null;
+  return (
+    <Section
+      title="Referenced code paths"
+      count={code.length}
+      caption={`Recorded in ${CODE_FIELD}. These are text paths, not model relationships, so Trace does not count them.`}
+      status={checked.length ? sectionStatus(found) : undefined}
+      what="code paths"
+    >
+      {() => (
+        <ul className="ak-r-items">
+          {code.map((c, i) => {
+            const exists = !!c.path && !!found.data?.[`c${checked.indexOf(c)}`];
+            return (
+              <li key={i} className="ak-r-item">
+                <span className="ak-r-item-main">
+                  {exists ? (
+                    <FileLink path={c.path!}>
+                      <span className="ak-key">{c.text}</span>
+                    </FileLink>
+                  ) : (
+                    <span className="ak-key">{c.text}</span>
+                  )}
+                </span>
+                <span className="ak-r-item-note">
+                  {exists ? "In this repository" : "Not available in this repository"}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
 const stem = (path: string) => basename(path).replace(/\.md$/, "");
 /** The words that created the record (a follow-up's quote), who said them, when, and the source
  * note they came from. `source` is a source note's file name, so it is matched against the sources. */
@@ -254,6 +307,7 @@ function Body({
           for this record.
         </p>
       )}
+      <CodePaths own={own} />
       <AuthoredFields own={own} spec={spec} open={!Kind && !said} />
       <AOHandoff subject={`"${own.title}" (${own.ref.notePath})`} />
     </div>

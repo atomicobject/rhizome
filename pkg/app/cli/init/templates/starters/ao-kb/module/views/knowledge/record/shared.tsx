@@ -310,8 +310,9 @@ export function WhatWeKnow({
     >
       {() => (
         <ul className="ak-r-items">
-          {rows.map((r) => (
-            <ClaimRow key={r.id} id={r.id} claim={r.claim} />
+          {/* A claim listed twice keeps both rows, so the key is its position. */}
+          {rows.map((r, i) => (
+            <ClaimRow key={`${i}:${r.id}`} id={r.id} claim={r.claim} />
           ))}
         </ul>
       )}
