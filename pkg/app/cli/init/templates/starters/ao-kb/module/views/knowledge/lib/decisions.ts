@@ -34,7 +34,7 @@ export type Conflict = {
   state: string;
   open: boolean;
   blocking: boolean;
-  dependents: { slug: string; on: string }[];
+  dependents: { slug: string; on: string; kind?: "artifact" }[];
   fields: Record<string, string>;
 };
 export type Tension = {
@@ -160,10 +160,12 @@ export function toConflict(raw: RawConflict): Conflict {
     open: state.startsWith("open"),
     blocking: fields.Impact === "blocking",
     dependents: [
-      ...(fields["Dependent reasons"] ?? "").matchAll(/([\w-]+) rests on ([\w-]+)/g),
+      // AO records model dependents as "X rests on Y" and artifact dependents as "X cites Y".
+      ...(fields["Dependent reasons"] ?? "").matchAll(/([\w-]+) (rests on|cites) ([\w-]+)/g),
     ].map((m) => ({
       slug: m[1],
-      on: m[2],
+      on: m[3],
+      ...(m[2] === "cites" ? { kind: "artifact" as const } : {}),
     })),
     fields,
   };

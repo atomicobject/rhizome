@@ -216,7 +216,7 @@ const FACTS: [string, string][] = [
   ["v_area", "area"],
 ];
 const QUOTE = ["v_quote", "v_said_5f_by", "v_said_5f_on", "v_source"];
-const EXTRA = ["v_horizon", "v_status", "v_products", "v_supported_5f_by"];
+const EXTRA = ["v_horizon", "v_status", "v_products", "v_supported_5f_by", "v_code"];
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 export const today = () => new Date().toISOString().slice(0, 10);
 

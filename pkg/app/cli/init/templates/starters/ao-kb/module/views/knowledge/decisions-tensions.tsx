@@ -254,7 +254,8 @@ function Brief({ k, item }: { k: Shared; item: Item }) {
             <ul className="ak-d-rows">
               {dependents.map((x) => (
                 <li key={`${x.slug}>${x.on}`}>
-                  <ClaimLink k={k} slug={x.slug} /> <span className="ak-d-muted">rests on</span>{" "}
+                  <ClaimLink k={k} slug={x.slug} />{" "}
+                  <span className="ak-d-muted">{x.kind === "artifact" ? "cites" : "rests on"}</span>{" "}
                   <ClaimLink k={k} slug={x.on} className="ak-prose-link" />
                 </li>
               ))}
