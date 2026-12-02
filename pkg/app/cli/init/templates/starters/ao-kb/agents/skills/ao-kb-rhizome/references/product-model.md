@@ -4,7 +4,7 @@ Reading the product model and its lenses through Rhizome, and where model change
 
 ## Reading
 
-- Run `model-links.js` for connectivity: resolved and unresolved reference values per field (in a shared projection, a value naming another product's record counts as `outOfScope` instead, and its link carries only the authored value), records no other kind references (grouped by source kind and field, so "screens no flow references" reads `notReferencedBy["flow.v_screens"]`), and records citing neither a claim nor a decision. Pass `--timeout 3m`; it reads every model record.
+- Run `model-links.js` for connectivity: resolved and unresolved reference values per field (in a shared projection, a value naming another product's record counts as `outOfScope` instead, and one whose target kind could not be fully read counts as `membershipUnknown`, since its product is unknown; either link carries only the authored value, and `coverage` names the failed or incomplete read), records no other kind references (grouped by source kind and field, so "screens no flow references" reads `notReferencedBy["flow.v_screens"]`), and records citing neither a claim nor a decision. Pass `--timeout 3m`; it reads every model record.
 - One record's links in and out: `model-links.js` with `record`, or `workspace { fields { name values links { … } } }` on its root.
 - Evidence for a record, or the records resting on a claim: `ao-kb-model-to-evidence`.
 - Kinds come from introspection (`orient.js` lists them with their origins). A product account can have `_product` and `_account` types for one kind; read both.

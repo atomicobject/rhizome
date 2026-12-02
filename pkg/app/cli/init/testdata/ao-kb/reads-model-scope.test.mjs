@@ -10,7 +10,8 @@ const reads = new URL('../../templates/starters/ao-kb/module/scripts/reads/', im
 const AsyncFunction = (async () => {}).constructor;
 
 // An account whose typed roots return `types` ({TypeName: rows}); interfaces list every row of their kinds.
-function account(t, files, types) {
+// `outcomes` makes a type's root fail ('error') or stop short with that coverage status.
+function account(t, files, types, outcomes = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'ao-reads-model-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   cpSync(new URL('lib/', reads), join(root, '.rhizome/modules/ao-kb/scripts/reads/lib'), { recursive: true });
@@ -27,7 +28,9 @@ function account(t, files, types) {
       const shape = query.match(/__type\(name: "(\w+)"\)/);
       if (shape) return { ok: true, payload: { data: { __type: { fields: ['path', 'title', 'v_products', 'v_status'].map(name => ({ name, type: {} })) } } } };
       const root = query.match(/r: (\w+)\(/)[1];
-      return { ok: true, payload: { data: { r: rows(root[0].toUpperCase() + root.slice(1)) }, extensions: { typedRoots: { r: { status: 'complete', hasMore: false } } } } };
+      const type = root[0].toUpperCase() + root.slice(1);
+      if (outcomes[type] === 'error') return { ok: true, payload: { errors: [{ message: `${type} query failed` }] } };
+      return { ok: true, payload: { data: { r: outcomes[type] ? [] : rows(type) }, extensions: { typedRoots: { r: { status: outcomes[type] ?? 'complete', hasMore: false } } } } };
     },
   };
   return async (script, input) => {
@@ -113,7 +116,31 @@ test('a shared projection withholds the target of a link to another product\'s r
     { value: 'gone', resolved: false, to: null },
   ]);
   const kind = (await run('model-links.js', { aoProducts: ['alpha'] })).kinds[0];
-  assert.deepEqual(kind.fields.v_next, { resolved: 1, unresolved: 1, outOfScope: 1 });
+  assert.deepEqual(kind.fields.v_next, { resolved: 1, unresolved: 1, outOfScope: 1, membershipUnknown: 0 });
   assert.deepEqual(kind.unresolved.first.map(u => u.value), ['gone']);
   assert.deepEqual((await out(null))[0], { value: 'billing', resolved: true, to: `${flow}#record:v1:billing`, type: 'AOKBModel_flow_single' }, 'an account-wide read resolves it');
+});
+
+// A shared projection learns whose record a link names only by reading the target's row. When the
+// target kind's read fails or stops short, a scoped read names neither the target's path nor its
+// type, and says why.
+test('a shared projection withholds a link target whose kind could not be read', async t => {
+  const flow = 'artifacts/_assets/_model/flow.yaml';
+  const screens = 'artifacts/_assets/_model/screen.yaml';
+  const signup = record(flow, 'record:v1:signup', ['alpha']);
+  signup.workspace.fields.push({ name: 'v_screen', values: ['pay'], links: [{ value: 'pay', resolved: true, ref: { notePath: screens, fragment: 'record:v1:pay', typeName: 'AOKBModel_screen_single' } }] });
+  const types = { AOKBModel_flow_single: [signup], AOKBModel_screen_single: [record(screens, 'record:v1:pay', ['beta'])] };
+  for (const [read, reported] of [['error', { error: 'AOKBModel_screen_single query failed' }], ['unknown_page_bound', 'unknown_page_bound']]) {
+    const run = account(t, {
+      '.kb/config/vault.md': '---\nproductMode: multi\nschemaVersion: 8\n---\n',
+      '.rhizome/modules/ao-kb/bindings/knowledge-manifest.json': '{"status": "ready", "context": {"products": ["alpha", "beta"]}}',
+    }, types, { AOKBModel_screen_single: read });
+    const detail = await run('model-links.js', { aoProducts: ['alpha'], record: `${flow}#record:v1:signup` });
+    assert.deepEqual(JSON.parse(JSON.stringify(detail.out)), [{ field: 'v_screen', links: [{ value: 'pay', membershipUnknown: true }] }], read);
+    assert.deepEqual(detail.coverage.AOKBModel_screen_single, reported, read);
+    const kind = (await run('model-links.js', { aoProducts: ['alpha'] })).kinds.find(k => k.kind === 'flow');
+    assert.deepEqual(kind.fields.v_screen, { resolved: 0, unresolved: 0, outOfScope: 0, membershipUnknown: 1 }, read);
+    const all = await run('model-links.js', { aoProducts: null, record: `${flow}#record:v1:signup` });
+    assert.equal(all.out[0].links[0].to, `${screens}#record:v1:pay`, `${read}: an account-wide read needs no membership`);
+  }
 });

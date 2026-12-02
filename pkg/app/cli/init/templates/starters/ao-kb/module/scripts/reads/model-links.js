@@ -52,16 +52,23 @@ const kindOfType = new Map(concrete.map(t => [t.type, t.kind]));
 const scoped = records.filter(rec => lib.modelReaches(fieldValues(rec, 'v_products'), scope, aoProducts));
 const byKey = new Map(scoped.map(r => [keyOf(r.ref), r]));
 // A shared projection loads every product's rows, so a link can resolve to a row outside the
-// scope. It keeps its authored value but neither resolves nor counts as broken.
+// scope. It keeps its authored value but neither resolves nor counts as broken. A scoped read
+// knows a model target's product only from its row; when that row was never read (its kind's
+// read failed or stopped short, see `coverage`), the link names neither the target's path nor its type.
 const loaded = new Set(records.map(r => keyOf(r.ref)));
-const outside = l => l.resolved && l.ref && loaded.has(keyOf(l.ref)) && !byKey.has(keyOf(l.ref));
+const membershipKnown = scope.kind !== 'shared' || !aoProducts;
+const placement = l => {
+  if (!l.resolved || !l.ref || byKey.has(keyOf(l.ref))) return 'in';
+  if (loaded.has(keyOf(l.ref))) return 'outOfScope';
+  return membershipKnown || !l.ref.typeName?.startsWith('AOKBModel_') ? 'in' : 'membershipUnknown';
+};
 
 // Incoming references: target record -> set of "sourceKind.field".
 const incoming = new Map();
 for (const rec of scoped) {
   for (const f of rec.workspace?.fields ?? []) {
     for (const l of f.links ?? []) {
-      if (!l.resolved || !l.ref?.typeName?.startsWith('AOKBModel_') || outside(l)) continue;
+      if (!l.resolved || !l.ref?.typeName?.startsWith('AOKBModel_') || placement(l) !== 'in') continue;
       const k = keyOf(l.ref);
       const via = `${rec.kind}.${f.name}`;
       (incoming.get(k) ?? incoming.set(k, new Map()).get(k)).set(via, (incoming.get(k)?.get(via) ?? 0) + 1);
@@ -76,16 +83,17 @@ if (args.record) {
   if (!rec) return { error: `No model record ${args.record} in scope.` };
   return {
     ...label(rec), kind: rec.kind, origin: rec.origin,
-    out: (rec.workspace?.fields ?? []).filter(f => f.links?.length).map(f => ({ field: f.name, links: f.links.map(l => outside(l) ? { value: l.value, outOfScope: true } : { value: l.value, resolved: l.resolved, to: l.ref ? keyOf(l.ref) : null, type: l.ref?.typeName }) })),
+    out: (rec.workspace?.fields ?? []).filter(f => f.links?.length).map(f => ({ field: f.name, links: f.links.map(l => placement(l) !== 'in' ? { value: l.value, [placement(l)]: true } : { value: l.value, resolved: l.resolved, to: l.ref ? keyOf(l.ref) : null, type: l.ref?.typeName }) })),
     in: Object.fromEntries(incoming.get(args.record) ?? []),
     decision: fieldValues(rec, 'v_decision'),
+    coverage,
   };
 }
 
 // Which source kind and field can point at each target kind (from resolved links seen).
 const pointsAt = new Map();
 for (const rec of scoped) for (const f of rec.workspace?.fields ?? []) for (const l of f.links ?? []) {
-  if (!l.resolved || !l.ref?.typeName?.startsWith('AOKBModel_') || outside(l)) continue;
+  if (!l.resolved || !l.ref?.typeName?.startsWith('AOKBModel_') || placement(l) !== 'in') continue;
   const target = kindOfType.get(l.ref.typeName);
   (pointsAt.get(target) ?? pointsAt.set(target, new Set()).get(target)).add(`${rec.kind}.${f.name}`);
 }
@@ -102,8 +110,8 @@ const report = kinds.map(kind => {
     let claim = false;
     for (const f of rec.workspace?.fields ?? []) {
       for (const l of f.links ?? []) {
-        const s = (fields[f.name] ??= { resolved: 0, unresolved: 0, outOfScope: 0 });
-        if (outside(l)) s.outOfScope++;
+        const s = (fields[f.name] ??= { resolved: 0, unresolved: 0, outOfScope: 0, membershipUnknown: 0 });
+        if (placement(l) !== 'in') s[placement(l)]++;
         else if (l.resolved) { s.resolved++; if (l.ref?.typeName === 'Assertion') claim = true; }
         else { s.unresolved++; unresolved.push({ ...label(rec), field: f.name, value: l.value }); }
       }
