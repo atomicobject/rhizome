@@ -125,7 +125,7 @@ The pane and the Agent page show the same sessions. The Agent page is the expand
 
 - Selecting text offers **Cite** on rendered notes, native views, custom views, HTML notes and completed chat messages. **Select for chat** previews a readable item before the person attaches it. The controls respect the active pane and stay out of editors.
 - Each draft attachment keeps its source, displayed content and number across navigation. Each can carry a note. Both chat composers and the sent transcript show the attachments. Sending acknowledges the submitted draft and preserves subsequent edits.
-- A picked element with a data binding can expose its captured values, record references and read-only lookups through **View data** and the session's `inspect_element` tool. A quote retains its text and origin. A view without data bindings can still supply a readable selection.
+- A picked element with a data binding can expose its captured values, record references and read-only lookups through **View data** and the session's `inspect_element` tool. The agent can run a returned query through the same session’s `ontology_query` tool to read the current vault. A quote retains its text and origin. A view without data bindings can still supply a readable selection.
 - The agent sees the request and numbered evidence from each source after navigation. It can resolve a selected record in the current vault, inspect its relationships and distinguish it from another record with the same title.
 - Both composers highlight complete skill invocations available for the selected agent and preserve their spelling on send.
 
