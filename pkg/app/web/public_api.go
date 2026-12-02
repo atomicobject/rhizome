@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,9 @@ import (
 	"github.com/atomicobject/rhizome/pkg/validate"
 	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
+
+//go:embed openapi.yaml
+var embeddedOpenAPIYAML []byte
 
 const (
 	publicAPIVersion = "v1"
