@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- The AO KB starter's Knowledge Base experience gains Home, Knowledge, Decisions, System with a system map, Definition & delivery, and Curation pages, record and list pages for every claim, concept, source, artifact, and model kind, a product filter, and evidence and connectivity views. Pages read the KB's own model kinds and products, so KBs without a kind hide its sections instead of failing.
+- AO KBs get the `ao-kb-rhizome` agent skill with read scripts (`orient.js`, `inventory.js`, `model-links.js`). Agents load it beside `/ao-kb:*` skills when Rhizome is installed, keep AO's scripts and writers authoritative, and move AO notes with `rzm note move` so links follow.
+- AO KB refresh generates a list page for each model kind, keeps generated views you edited (reported as `ao_generated_view_kept`), and adds the note includes new model files and curation documents need, through the locked config writer, so their records are indexed.
 - Ontology fields can declare `@display(role: TITLE)` to title a note by a field instead of its file name. AO KB assertions now show their headline in tabs, the Info panel, and GraphQL `title`.
 - Breadcrumbs above a drilled-in node show slug titles and fallbacks in title case, such as "Section B" for `section-b`, and keep authored titles as written.
 - The kit's `RecordPage` takes `wrapTitle` to wrap a long title instead of truncating it.
