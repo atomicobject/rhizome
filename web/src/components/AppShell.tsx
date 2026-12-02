@@ -48,6 +48,7 @@ import {
   useChatShortcut,
 } from "./ChatDrawer";
 import { setChatAvailable } from "./chat/chatSession";
+import { CitationSourceStatus } from "./chat/CitationParts";
 import { setPaneOwnContent, useShellPanes } from "./shellPanes";
 import { OntologyEditSessionProvider } from "./useOntologyEditSession";
 import { isTasksPath, navigateTasks, TASKS_ROOT_PATH } from "./tasks/tasksRoute";
@@ -617,6 +618,7 @@ export function AppShell() {
       </div>
       <FinderQuickOpen />
       <CitationCapture />
+      <CitationSourceStatus />
     </div>
   );
 }

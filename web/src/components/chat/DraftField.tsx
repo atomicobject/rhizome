@@ -1,8 +1,10 @@
 // The message field every chat composer shares: attached citations above, then
 // a plain textarea over a layer that marks recognized skills and inserted
-// citation references. The textarea stays native, so typing, selection, undo,
-// dictation, and composition behave as they always do.
-import { type KeyboardEvent, type ReactNode, type RefObject, useId, useRef } from "react";
+// citation references, then the recognized skills with their descriptions.
+// The textarea stays native, so typing, selection, undo, dictation, and
+// composition behave as they always do; an icon inside it would shift the
+// text away from its marks, so a skill's icon sits on its chip below.
+import { type KeyboardEvent, type ReactNode, type RefObject, useId, useRef, useState } from "react";
 
 import type { SkillAutocomplete } from "../agent/SkillAutocomplete";
 import type { SkillInvocation } from "../agent/skillMatch";
@@ -61,6 +63,67 @@ function MarkedText({ text, marks }: { text: string; marks: Mark[] }) {
   parts.push(`${text.slice(at)}​`);
 
   return parts;
+}
+
+/** A skill's cube, as the composer marks it. */
+function SkillIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.3}>
+      <path d="M8 2.2 13 5v6L8 13.8 3 11V5zM3 5l5 2.8L13 5M8 7.8v6" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/**
+ * Each skill the message invokes, once, as written: a chip that opens its
+ * catalog description. The invocation itself stays in the text as typed.
+ */
+function SkillChips({ text, invocations }: { text: string; invocations: SkillInvocation[] }) {
+  const [openName, setOpenName] = useState("");
+  const panelID = useId();
+
+  const skills = [
+    ...new Map(
+      invocations.map(({ skill, start, end }) => [
+        skill.name,
+        { skill, token: text.slice(start, end) },
+      ]),
+    ).values(),
+  ];
+
+  if (!skills.length) return null;
+  const open = skills.find(({ skill }) => skill.name === openName)?.skill;
+
+  return (
+    <div className="draft-skills">
+      <div className="draft-skills__chips" role="group" aria-label="Skills in this message">
+        {skills.map(({ skill, token }) => (
+          <button
+            key={skill.name}
+            type="button"
+            className={`draft-skill${skill === open ? " is-open" : ""}`}
+            aria-label={`Skill: ${skill.name}`}
+            aria-expanded={skill === open}
+            aria-controls={skill === open ? panelID : undefined}
+            onClick={() => setOpenName((current) => (current === skill.name ? "" : skill.name))}
+          >
+            <SkillIcon />
+            <span>{token}</span>
+          </button>
+        ))}
+      </div>
+      {open ? (
+        <p
+          id={panelID}
+          className="draft-skills__details"
+          role="region"
+          aria-label={`Skill: ${open.name}`}
+        >
+          {open.description || "This agent's skill catalog has no description for it."}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 export function DraftField({
@@ -129,6 +192,7 @@ export function DraftField({
           </p>
         ) : null}
       </div>
+      <SkillChips text={draft.text} invocations={skills?.invocations ?? []} />
       {skills?.popover}
     </>
   );

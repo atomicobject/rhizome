@@ -1,0 +1,224 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { withFakeFetch } from "../../test/fakeFetch";
+import { renderWithQueryClient as render } from "../../test/renderWithQueryClient";
+import { useLocationSnapshot } from "../locationStore";
+import type { ChatCitation } from "./citation";
+import { CitationSourceStatus, MessageCitations } from "./CitationParts";
+import { matchQuote } from "./citationSource";
+
+describe("matchQuote", () => {
+  it("finds a quote whose line breaks differ from the page", () => {
+    const text = "Decisions\n\nWe confirmed   Friday\nfor the pilot review.";
+
+    expect(matchQuote(text, "We confirmed Friday for the pilot review.")).toEqual({
+      found: "one",
+      start: text.indexOf("We"),
+      end: text.length,
+    });
+  });
+
+  it("tells repeats apart by the text captured around them", () => {
+    const text = "East: review date Friday. West: review date Monday.";
+    const match = matchQuote(text, "review date", "West: ", " Monday");
+
+    expect(match).toEqual({ found: "one", start: 32, end: 43 });
+    expect(matchQuote(text, "review date")).toEqual({ found: "many", count: 2 });
+    expect(matchQuote(text, "review date", "North: ")).toEqual({ found: "many", count: 2 });
+    expect(matchQuote(text, "review owner")).toEqual({ found: "none" });
+  });
+});
+
+const captured = "2026-12-02T12:00:00Z";
+
+const chatQuote = (sessionId: string, messageId: string): ChatCitation => ({
+  id: "cit-1",
+  number: 1,
+  kind: "quote",
+  label: "Friday is confirmed",
+  text: "Friday is confirmed",
+  source: { kind: "chat", title: "Pilot questions", sessionId, messageId, role: "assistant" },
+  capturedAt: captured,
+});
+
+/** A page at `path`, shown only while the app is there, as a routed screen would be. */
+function Routed({ path, children }: { path: string; children: ReactNode }) {
+  const { pathname, search } = useLocationSnapshot();
+
+  return `${pathname}${search}` === path ? children : null;
+}
+
+function Page({ citations, children }: { citations: ChatCitation[]; children?: ReactNode }) {
+  return (
+    <>
+      <div className="app-shell__main">{children}</div>
+      <aside data-right-pane>
+        <MessageCitations citations={citations} />
+      </aside>
+      <CitationSourceStatus />
+    </>
+  );
+}
+
+function openSource(name: string) {
+  fireEvent.click(screen.getByRole("button", { name }));
+  fireEvent.click(
+    within(screen.getByRole("region", { name })).getByRole("button", { name: "Open source" }),
+  );
+}
+
+describe("Open source", () => {
+  const http = withFakeFetch();
+
+  beforeEach(() => window.history.replaceState({}, "", "/notes/pilot"));
+
+  it("focuses a quoted message already on screen without leaving the page", async () => {
+    render(
+      <Page citations={[chatQuote("agt-1", "7")]}>
+        <div data-cite-session-id="agt-1" data-cite-message-id="6">
+          <p>Friday is confirmed for East.</p>
+        </div>
+        <div data-cite-session-id="agt-1" data-cite-message-id="7">
+          <p>Friday is confirmed.</p>
+        </div>
+      </Page>,
+    );
+
+    openSource("Citation 1: Friday is confirmed");
+
+    await waitFor(() => expect(screen.getByText("Friday is confirmed.")).toHaveFocus());
+    expect(window.location.pathname).toBe("/notes/pilot");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("opens a subagent's message under its root chat", async () => {
+    http.json("GET", "/api/agent/sessions/agt-sub", {
+      session: {
+        id: "agt-sub",
+        rootSessionId: "agt-root",
+        createdAt: captured,
+        updatedAt: captured,
+      },
+      messages: [
+        { id: 9, sessionId: "agt-sub", role: "assistant", content: "x", createdAt: captured },
+      ],
+      events: [],
+    });
+    const agent = "/agent?session=agt-root&subagent=agt-sub";
+
+    render(
+      <Page citations={[chatQuote("agt-sub", "9")]}>
+        <Routed path={agent}>
+          <div data-cite-session-id="agt-sub" data-cite-message-id="9">
+            Earlier: Friday is confirmed.
+          </div>
+        </Routed>
+      </Page>,
+    );
+
+    openSource("Citation 1: Friday is confirmed");
+
+    await waitFor(() => expect(`${location.pathname}${location.search}`).toBe(agent));
+    await waitFor(() =>
+      expect(screen.getByText("Earlier: Friday is confirmed.")).toHaveAttribute(
+        "data-cited-source",
+      ),
+    );
+  });
+
+  it("says when the chat is gone, and keeps what was captured", async () => {
+    http.json("GET", "/api/agent/sessions/agt-gone", { error: "not found" }, 404);
+    render(<Page citations={[chatQuote("agt-gone", "3")]} />);
+
+    openSource("Citation 1: Friday is confirmed");
+
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "The chat this came from is no longer available. The citation keeps what you captured.",
+      ),
+    );
+    expect(window.location.pathname).toBe("/notes/pilot");
+    expect(
+      screen.getByRole("region", { name: "Citation 1: Friday is confirmed" }),
+    ).toHaveTextContent("Friday is confirmed");
+  });
+
+  it("opens a page and says when the quote appears there more than once", async () => {
+    const quote: ChatCitation = {
+      id: "cit-2",
+      number: 2,
+      kind: "quote",
+      label: "review date",
+      text: "review date",
+      source: { kind: "note", title: "Pilot phase summary", route: "/notes/summary" },
+      capturedAt: captured,
+    };
+
+    render(
+      <Page citations={[quote]}>
+        <Routed path="/notes/summary">
+          <p>East review date</p>
+          <p>West review date</p>
+        </Routed>
+      </Page>,
+    );
+
+    openSource("Citation 2: review date");
+
+    await waitFor(() => expect(window.location.pathname).toBe("/notes/summary"));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Pilot phase summary shows the quoted text 2 times, so none is marked.",
+      ),
+    );
+
+    // Leaving that page clears what it said.
+    window.history.pushState({}, "", "/notes/pilot");
+    fireEvent(window, new PopStateEvent("popstate"));
+    await waitFor(() => expect(screen.getByRole("status")).toBeEmptyDOMElement());
+  });
+
+  it("marks a cited record and says when its values have changed", async () => {
+    const primary = { kind: "NOTE", notePath: "pilot/review.md" };
+
+    const descriptor = (resolution: string) =>
+      JSON.stringify({
+        v: 1,
+        label: "Review date",
+        inspection: { primary, values: { Resolution: resolution } },
+      });
+
+    const row: ChatCitation = {
+      id: "cit-3",
+      number: 3,
+      kind: "element",
+      label: "Review date",
+      text: "Review date | Unconfirmed",
+      source: { kind: "view", title: "Open tensions", route: "/notes/pilot" },
+      inspection: { primary, values: { Resolution: "Unconfirmed" } },
+      capturedAt: captured,
+    };
+
+    render(
+      <Page citations={[row]}>
+        <table>
+          <tbody>
+            <tr data-rhizome-cite={descriptor("Confirmed")}>
+              <td>Review date</td>
+              <td>Confirmed</td>
+            </tr>
+          </tbody>
+        </table>
+      </Page>,
+    );
+
+    openSource("Citation 3: Review date");
+
+    await waitFor(() => expect(screen.getByRole("row")).toHaveFocus());
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "“Review date” has changed since you cited it. The citation keeps what you captured.",
+    );
+  });
+});

@@ -223,3 +223,134 @@
   gap: var(--sp-2);
   margin-top: var(--sp-2);
 }
+
+/* Skills the message invokes, under the field: each opens its description. */
+.draft-skills {
+  display: grid;
+  gap: var(--sp-1);
+  padding: 2px 10px 4px;
+}
+
+.draft-skills__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+.draft-skill {
+  --mark: var(--ao-purple);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--mark) 30%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--mark) 8%, transparent);
+  color: color-mix(in srgb, var(--mark) 70%, var(--text));
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.draft-skill.is-open {
+  border-color: var(--mark);
+}
+
+.draft-skill svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.draft-skill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.draft-skills__details {
+  max-height: 120px;
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+/* What Open source found: the quote's text, and a brief ring on its block. */
+::highlight(rhizome-cited-source) {
+  background-color: color-mix(in srgb, var(--info) 30%, transparent);
+}
+
+[data-cited-source] {
+  border-radius: var(--r-sm);
+  animation: cited-source 2.4s ease-out;
+}
+
+@keyframes cited-source {
+  0%,
+  50% {
+    outline: 2px solid var(--info);
+    outline-offset: 2px;
+    background-color: color-mix(in srgb, var(--info) 10%, transparent);
+  }
+
+  100% {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+  }
+}
+
+/* Why Open source could not point at the source. Empty, it has no box but
+   stays in place as a live region. */
+.citation-source-status {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  width: max-content;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  transform: translateX(-50%);
+}
+
+.citation-source-status:empty {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.citation-source-status p {
+  margin: 0;
+}
+
+.citation-source-status__dismiss {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-faint);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.citation-source-status__dismiss:hover {
+  color: var(--text);
+}

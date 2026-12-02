@@ -154,9 +154,19 @@ describe("AgentComposer", () => {
     expect(marked()).toEqual(["$client-harness-builder"]);
     expect(input).toHaveAccessibleDescription("Skill: client-harness-builder");
 
+    // The skill's chip shows it as written and opens its catalog description.
+    const chip = screen.getByRole("button", { name: "Skill: client-harness-builder" });
+
+    expect(chip).toHaveTextContent("$client-harness-builder");
+    fireEvent.click(chip);
+    expect(screen.getByRole("region", { name: "Skill: client-harness-builder" })).toHaveTextContent(
+      "Builds harnesses",
+    );
+
     // Editing a letter makes it prose again.
     fireEvent.change(input, { target: { value: "Use $client-harness-buildr" } });
     expect(marked()).toEqual([]);
     expect(input).not.toHaveAccessibleDescription();
+    expect(screen.queryByRole("button", { name: "Skill: client-harness-builder" })).toBeNull();
   });
 });

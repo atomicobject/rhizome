@@ -1,11 +1,12 @@
 // Citations as the composer and both transcripts show them: a numbered chip
 // that opens what was captured, where it came from, the person's note, and
 // any data the renderer knew behind it.
+import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, type ReactNode, type RefObject, useId, useState } from "react";
 
 import { isCallable, type JsonObject } from "../../api/parse";
 import type { ElementInspection, NodeRef } from "../../api/types";
-import { notifyLocationChange } from "../locationStore";
+import { useLocationSnapshot } from "../locationStore";
 import {
   type ChatCitation,
   CITATION_LIMITS,
@@ -14,6 +15,11 @@ import {
   citationSummary,
   citationTag,
 } from "./citation";
+import {
+  dismissCitationSourceStatus,
+  openCitationSource,
+  useCitationSourceStatus,
+} from "./citationSource";
 import type { ChatDraft } from "./chatDraft";
 import {
   linkChatMention,
@@ -166,6 +172,7 @@ export function CitationDetails({
   onInsert?: () => void;
   onRemove?: () => void;
 }) {
+  const queryClient = useQueryClient();
   const route = citationRoute(citation);
   const { source } = citation;
 
@@ -220,11 +227,7 @@ export function CitationDetails({
           type="button"
           className="button"
           disabled={!route}
-          onClick={() => {
-            if (!route) return;
-            window.history.pushState({}, "", route);
-            notifyLocationChange();
-          }}
+          onClick={() => void openCitationSource(citation, queryClient)}
         >
           Open source
         </button>
@@ -245,6 +248,35 @@ export function CitationDetails({
           will be sent.
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * What the last Open source could not do, on the page it opened: a source
+ * that is gone, changed, or shown more than once. Leaving that page clears it.
+ */
+export function CitationSourceStatus() {
+  const status = useCitationSourceStatus();
+  const { pathname, search, hash } = useLocationSnapshot();
+  const shown = status?.href === `${pathname}${search}${hash}` ? status : null;
+
+  // The live region stays mounted so each new status is announced.
+  return (
+    <div className="citation-source-status" role="status">
+      {shown ? (
+        <>
+          <p>{shown.text}</p>
+          <button
+            type="button"
+            className="citation-source-status__dismiss"
+            aria-label="Dismiss"
+            onClick={dismissCitationSourceStatus}
+          >
+            ×
+          </button>
+        </>
+      ) : null}
     </div>
   );
 }
