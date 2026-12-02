@@ -286,7 +286,25 @@ function watchDocument(
 
     if (!root || !found) return null;
     const { element } = found;
-    const measure = () => toViewport(element.getBoundingClientRect(), frame);
+
+    const measure = () => {
+      const rect = element.getBoundingClientRect();
+      const clip = element.closest(".configured-view__table-wrap")?.getBoundingClientRect();
+
+      if (!clip) return toViewport(rect, frame);
+      const left = Math.max(clip.left, rect.left);
+      const top = Math.max(clip.top, rect.top);
+
+      return toViewport(
+        {
+          left,
+          top,
+          width: Math.max(0, Math.min(clip.right, rect.right) - left),
+          height: Math.max(0, Math.min(clip.bottom, rect.bottom) - top),
+        },
+        frame,
+      );
+    };
 
     return {
       owner,
@@ -498,7 +516,7 @@ function Outline({ hover, picked }: { hover: Hover; picked?: number }) {
     <div
       data-cite-ui
       className={`cite-outline${picked ? " is-picked" : ""}`}
-      style={boxStyle(rect)}
+      style={{ ...boxStyle(rect), visibility: rect.width && rect.height ? undefined : "hidden" }}
       aria-hidden="true"
     >
       <span className="cite-outline__label">

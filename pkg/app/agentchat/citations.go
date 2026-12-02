@@ -231,8 +231,8 @@ func (in *CitationInspection) validate() error {
 		}
 	}
 	for _, lookup := range in.Lookups {
-		if strings.TrimSpace(lookup.Tool) == "" || len(lookup.Tool) > 128 {
-			return errors.New("a lookup needs a tool name of at most 128 bytes")
+		if lookup.Tool != "ontology_query" {
+			return errors.New("element lookups must use the read-only ontology_query tool")
 		}
 	}
 	for _, omitted := range in.Omitted {

@@ -221,4 +221,66 @@ describe("Open source", () => {
       "“Review date” has changed since you cited it. The citation keeps what you captured.",
     );
   });
+
+  it("does not mark a different warning with the same title and owning note", async () => {
+    const primary = { kind: "NOTE", notePath: "notes/review.md" };
+
+    const issue: ChatCitation = {
+      id: "cit-4",
+      number: 4,
+      kind: "element",
+      label: "Missing link",
+      text: "Missing link",
+      source: { kind: "problems", title: "Problems", route: "/notes/pilot" },
+      capturedAt: captured,
+      inspection: { primary, subject: "diagnostic", values: { issueKey: "resolved" } },
+    };
+
+    const other = JSON.stringify({
+      label: issue.label,
+      inspection: { primary, values: { issueKey: "other" } },
+    });
+
+    render(
+      <Page citations={[issue]}>
+        <article data-rhizome-cite={other}>Missing link</article>
+      </Page>,
+    );
+    openSource("Citation 4: Missing link");
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("no longer shows"));
+    expect(screen.getByRole("article")).not.toHaveAttribute("data-cited-source");
+  });
+
+  it("reopens an ordinary Markdown table row using its captured headers and cells", async () => {
+    const row: ChatCitation = {
+      id: "cit-5",
+      number: 5,
+      kind: "element",
+      label: "Pilot",
+      text: "Project: Pilot\nDay: Friday",
+      source: { kind: "note", title: "Review", route: "/notes/pilot" },
+      capturedAt: captured,
+    };
+
+    render(
+      <Page citations={[row]}>
+        <table>
+          <thead>
+            <tr>
+              <th>Project</th>
+              <th>Day</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Pilot</td>
+              <td>Friday</td>
+            </tr>
+          </tbody>
+        </table>
+      </Page>,
+    );
+    openSource("Citation 5: Pilot");
+    await waitFor(() => expect(screen.getByRole("row", { name: "Pilot Friday" })).toHaveFocus());
+  });
 });

@@ -78,7 +78,7 @@ function displayText(value: JsonValue | undefined, limit: number, field: string,
   return `${runes.slice(0, limit - 1).join("")}…`;
 }
 
-function isNotePath(value: string) {
+export function isNotePath(value: string) {
   const path = value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "").replaceAll("\\", "/");
 
   if (path.startsWith("/") || utf8Bytes(value) > CITATION_LIMITS.path) return false;
@@ -222,11 +222,7 @@ function parseLookups(
 
   const lookups = (Array.isArray(value) ? value : [])
     .flatMap((item) =>
-      isJsonObject(item) &&
-      isString(item.tool) &&
-      hasText(item.tool) &&
-      utf8Bytes(item.tool) <= 128 &&
-      isJsonObject(item.arguments)
+      isJsonObject(item) && item.tool === "ontology_query" && isJsonObject(item.arguments)
         ? [{ tool: item.tool, arguments: item.arguments }]
         : [],
     )
@@ -326,7 +322,11 @@ function parseInspection(
     break;
   }
 
-  if (omitted.length) inspection.omitted = omitted;
+  if (omitted.length) {
+    inspection.omitted = omitted;
+
+    if (inspection.coverage === "complete") inspection.coverage = "partial";
+  }
 
   if (dropped.size) notices.add("Some inspection data was omitted. See the citation for details.");
 

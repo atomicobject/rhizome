@@ -151,7 +151,7 @@ describe("captured citations from outside chat", () => {
             related: [{ ...refs[0], role: "é".repeat(33) }, ...refs],
             lookups: [
               { tool: "é".repeat(65), arguments: {} },
-              { tool: "read", arguments: {} },
+              { tool: "ontology_query", arguments: { query: "{ notes { title } }" } },
             ],
             values: { ["😀".repeat(201)]: "discarded", ...values },
             omitted: Array.from({ length: 50 }, () => "A contributor is unavailable"),
@@ -169,7 +169,9 @@ describe("captured citations from outside chat", () => {
     });
     expect(captured?.inspection?.primary).toBeUndefined();
     expect(captured?.inspection?.related).toEqual(refs.slice(0, 50));
-    expect(captured?.inspection?.lookups).toEqual([{ tool: "read", arguments: {} }]);
+    expect(captured?.inspection?.lookups).toEqual([
+      { tool: "ontology_query", arguments: { query: "{ notes { title } }" } },
+    ]);
     expect(Object.keys(captured?.inspection?.values ?? {})).toHaveLength(100);
     expect(captured?.inspection?.omitted).toHaveLength(50);
     expect(captured?.inspection?.omitted).toEqual(

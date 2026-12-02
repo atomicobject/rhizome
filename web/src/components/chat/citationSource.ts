@@ -8,9 +8,10 @@ import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
 import { getAgentSession } from "../../api/internalAgentClient";
-import { isJsonObject, isNodeRef, type JsonValue } from "../../api/parse";
+import { isJsonObject, isNodeRef, isString, type JsonValue } from "../../api/parse";
 import { queryKeys } from "../../api/queryKeys";
 import type { NodeRef } from "../../api/types";
+import { elementContent } from "../citations/citeTargets";
 import { notifyLocationChange } from "../locationStore";
 import { type ChatCitation, citationRoute } from "./citation";
 
@@ -94,7 +95,7 @@ const UNREADABLE = [
   ".citation-source-status",
 ].join(",");
 
-const NOT_PAGE = `${UNREADABLE},[data-right-pane],[data-cite-message-id]`;
+const NOT_PAGE = `${UNREADABLE},[data-right-pane]:not(:has([data-cite-reading-panel])),[data-cite-message-id]`;
 
 function readable(element: Element, skip = UNREADABLE) {
   if (element.closest(skip)) return false;
@@ -179,8 +180,9 @@ const sameRef = (left: NodeRef, right: NodeRef) =>
 /** The items on the page that declare the same record and field as `citation`. */
 function declaredItems(root: Element, citation: ChatCitation) {
   const primary = citation.inspection?.primary;
+  const issueKey = citation.inspection?.values?.issueKey;
 
-  if (!primary) return [];
+  if (!primary && !isString(issueKey)) return [];
 
   return [...root.querySelectorAll<HTMLElement>("[data-rhizome-cite]")].flatMap((element) => {
     let descriptor: unknown;
@@ -194,8 +196,11 @@ function declaredItems(root: Element, citation: ChatCitation) {
     if (!isJsonObject(descriptor) || !isJsonObject(descriptor.inspection)) return [];
     const { inspection, label } = descriptor;
 
-    return isNodeRef(inspection.primary) &&
-      sameRef(inspection.primary, primary) &&
+    const matches = isString(issueKey)
+      ? isJsonObject(inspection.values) && inspection.values.issueKey === issueKey
+      : primary && isNodeRef(inspection.primary) && sameRef(inspection.primary, primary);
+
+    return matches &&
       (inspection.field ?? undefined) === citation.inspection?.field &&
       readable(element, NOT_PAGE)
       ? [{ element, label, values: inspection.values }]
@@ -222,7 +227,23 @@ function findOnPage(citation: ChatCitation): Found {
     };
   }
 
-  const found = findText(root, citation, NOT_PAGE);
+  // A row can disappear while a different one with the same visible title remains.
+  const identified =
+    citation.inspection?.primary || isString(citation.inspection?.values?.issueKey);
+
+  if (citation.kind === "element" && !identified) {
+    const rows = [...root.querySelectorAll<HTMLElement>("tr, [role=row]")].filter(
+      (row) =>
+        readable(row, NOT_PAGE) &&
+        elementContent({ element: row, descriptor: null }, root, "native").text === citation.text,
+    );
+
+    if (rows.length > 1) return { kind: "many", count: rows.length };
+
+    if (rows[0]) return { kind: "here", element: rows[0] };
+  }
+
+  const found: Found = identified ? { kind: "gone" } : findText(root, citation, NOT_PAGE);
 
   // Text inside an embedded page is out of reach from here.
   return found.kind === "gone" &&

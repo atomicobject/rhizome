@@ -5,7 +5,7 @@ import { selectedRowText } from "./tableRowText";
 // host's window: every check goes through the node's own document.
 import { isJsonObject, isString } from "../../api/parse";
 import type { NodeRef, CitationSource as CiteSource, ElementInspection } from "../../api/types";
-import type { CitationCandidate } from "../chat/citation";
+import { isNotePath, type CitationCandidate } from "../chat/citation";
 
 export type { CiteSource, ElementInspection, CitationCandidate };
 
@@ -481,16 +481,7 @@ export function parseNodeRef(value: unknown): NodeRef | null {
   if (!isObject(value) || !safeString(value.notePath, 1024) || !safeString(value.kind, 64))
     return null;
 
-  const path = value.notePath;
-
-  if (
-    path.startsWith("/") ||
-    path.includes("\\") ||
-    /^[A-Za-z]:/.test(path) ||
-    path.split("/").includes("..") ||
-    new TextEncoder().encode(path).byteLength > 1024
-  )
-    return null;
+  if (!isNotePath(value.notePath)) return null;
 
   const ref: NodeRef = { notePath: value.notePath, kind: value.kind };
 

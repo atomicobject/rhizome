@@ -47,7 +47,7 @@ const citedMessage = `{"content":"Is [2] still current?","clientSubmissionId":"s
 	{"id":"c2","number":2,"kind":"element","label":"Pilot review date","text":"Pilot review date | Unconfirmed","capturedAt":"2026-12-02T10:01:00Z",
 	 "source":{"kind":"view","title":"Pilot phase summary","viewId":"phase-summary","route":"/views/phase-summary"},"note":"Needs a name.",
 	 "inspection":{"primary":{"notePath":"products/pilot/tensions.md","fragment":"^review","kind":"record"},"field":"resolution",
-	  "values":{"Resolution":"Unconfirmed"},"lookups":[{"tool":"node_read","arguments":{"ref":"products/pilot/tensions.md#^review"}}],"coverage":"complete"}}]}`
+	  "values":{"Resolution":"Unconfirmed"},"lookups":[{"tool":"ontology_query","arguments":{"query":"{ notes { title } }"}}],"coverage":"complete"}}]}`
 
 func TestChatCitationsThroughHTTP(t *testing.T) {
 	ctx := vaultconfig.WithEnv(t.Context(), testkit.Env(t))

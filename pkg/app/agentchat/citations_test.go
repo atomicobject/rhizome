@@ -24,7 +24,7 @@ func elementCitation(id string, number int) Citation {
 			Field:    "resolution",
 			Related:  []CitationRelated{{Role: "source", Ref: ontology.NodeRef{NotePath: "meetings/pilot-review.md", Kind: "note"}}},
 			Values:   map[string]json.RawMessage{"Assertion": json.RawMessage(`"Pilot review date"`), "count": json.RawMessage(`12345678901234567890`)},
-			Lookups:  []CitationLookup{{Tool: "node_read", Arguments: map[string]json.RawMessage{"ref": json.RawMessage(`"products/pilot/tensions.md#^review"`)}}},
+			Lookups:  []CitationLookup{{Tool: "ontology_query", Arguments: map[string]json.RawMessage{"query": json.RawMessage(`"{ notes { title } }"`)}}},
 			Coverage: "partial", Provenance: "renderer", Omitted: []string{"history"},
 		}}
 }
@@ -50,6 +50,7 @@ func TestSendMessageRequestValidatesCitationsAtTheBoundary(t *testing.T) {
 		"duplicate id":              {Content: "x", Citations: []Citation{quoteCitation("c1", 1, "a"), quoteCitation("c1", 2, "b")}},
 		"duplicate number":          {Content: "x", Citations: []Citation{quoteCitation("c1", 1, "a"), quoteCitation("c2", 1, "b")}},
 		"quote with element data":   {Content: "x", Citations: []Citation{func() Citation { c := quoteCitation("c1", 1, "a"); c.Inspection = &CitationInspection{}; return c }()}},
+		"unregistered lookup":       {Content: "x", Citations: edit(func(c *Citation) { c.Inspection.Lookups[0].Tool = "unregistered" })},
 		"blank quote":               {Content: "x", Citations: []Citation{quoteCitation("c1", 1, " ")}},
 		"unknown kind":              {Content: "x", Citations: edit(func(c *Citation) { c.Kind = "screenshot" })},
 		"bad id":                    {Content: "x", Citations: edit(func(c *Citation) { c.ID = "[1]" })},
