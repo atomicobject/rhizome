@@ -1,0 +1,85 @@
+name: Windows hook cleanup probe
+
+on:
+  push:
+    branches: [diagnostic/windows-hook-v055]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Observe timeout cleanup on Windows
+        shell: pwsh
+        run: |
+          $dispatchTest = 'pkg/app/cli/hook/dispatch_test.go'
+          $runProfile = 'pkg/app/cli/hook/proc_windows.go'
+
+          $src = Get-Content -Raw $runProfile
+          if (!$src.Contains('if err := kill.Run(); err != nil {')) { throw 'taskkill seam changed' }
+          $src = $src.Replace('"context"', "`"context`"`n`"fmt`"`n`"os`"")
+          $src = $src.Replace('if err := kill.Run(); err != nil {', @'
+          started := time.Now()
+          output, err := kill.CombinedOutput()
+          fmt.Fprintf(os.Stderr, "taskkill pid=%d elapsed=%s context=%v result=%v output=%s\n", cmd.Process.Pid, time.Since(started), ctx.Err(), err, output)
+          if err != nil {
+          '@)
+          Set-Content -Path $runProfile -Value $src
+
+          $src = Get-Content -Raw $dispatchTest
+          $target = "require.Less(t, time.Since(started), 2*time.Second)`n`trequire.Empty(t, out.String())"
+          $src = $src.Replace("`r`n", "`n")
+          if (!$src.Contains($target)) { throw 'deadline assertion changed' }
+          $src = $src.Replace($target, "$target`nprobeGrandchild(t, filepath.Join(root, `"pid`"))")
+          Set-Content -Path $dispatchTest -Value $src
+
+          @'
+          package hook
+
+          import (
+              "os"
+              "strconv"
+              "testing"
+              "time"
+
+              "golang.org/x/sys/windows"
+          )
+
+          func probeGrandchild(t *testing.T, path string) {
+              data, err := os.ReadFile(path)
+              if err != nil {
+                  t.Logf("grandchild marker: %v", err)
+                  return
+              }
+              pid, err := strconv.ParseUint(string(data), 10, 32)
+              if err != nil {
+                  t.Logf("grandchild marker invalid: %v", err)
+                  return
+              }
+              handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+              if err != nil {
+                  t.Logf("grandchild pid=%d open=%v", pid, err)
+                  return
+              }
+              defer windows.CloseHandle(handle)
+              immediate, err := windows.WaitForSingleObject(handle, 0)
+              t.Logf("grandchild pid=%d at dispatch return: wait=%d error=%v", pid, immediate, err)
+              if immediate == uint32(windows.WAIT_TIMEOUT) {
+                  started := time.Now()
+                  settled, err := windows.WaitForSingleObject(handle, 2000)
+                  t.Logf("grandchild pid=%d later: wait=%d elapsed=%s error=%v", pid, settled, time.Since(started), err)
+              }
+          }
+          '@ | Set-Content pkg/app/cli/hook/cleanup_probe_windows_test.go
+
+          go test -mod=vendor -tags fts5 -run '^TestTheDeadlineBoundsTheWholeInvocation$' -count=18 -v ./pkg/app/cli/hook
