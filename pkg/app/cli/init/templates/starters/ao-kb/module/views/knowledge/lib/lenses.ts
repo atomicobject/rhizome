@@ -262,8 +262,11 @@ export async function readPeople(types?: string[]): Promise<People> {
   return people;
 }
 export function usePeople() {
-  return useQuery({ queryKey: ["ao-kb", "people-names"], queryFn: readPeople, staleTime: 60_000 })
-    .data;
+  return useQuery({
+    queryKey: ["ao-kb", "people-names"],
+    queryFn: () => readPeople(),
+    staleTime: 60_000,
+  }).data;
 }
 /** A person slug as a name: the spelling on record, else each word capitalised
  * (`sam-o-neill` → `Sam O Neill`; no punctuation is guessed). */

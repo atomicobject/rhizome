@@ -168,7 +168,7 @@ function SourceScope({ k }: { k: K }) {
   );
   const cited = new Set(bullets.flatMap((b) => b.claims));
   const never = d.claims
-    .filter((c) => c.horizon === "never" && inProduct(c.products ?? [], product))
+    .filter((c) => c.horizon === "never" && inProduct(knowledgeProducts(c.products), product))
     .filter((c) => !cited.has(c.path.split("/").pop()!.replace(/\.md$/, "")));
   const into = bullets.filter((b) => !b.out),
     out = bullets.filter((b) => b.out);

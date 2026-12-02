@@ -12,9 +12,10 @@ const SAVED = /^\.kb\/index\//i;
 const RAW = /^sources\/_raw\/.+\.(md|txt)$/i;
 /** Missing files return undefined; refusals and read failures throw, never enable fallback. */
 export async function readVaultText(spelled: string): Promise<string | undefined> {
-  if (!safeLocalPath(spelled)) return undefined;
+  if (!safeLocalPath(spelled.trim())) return undefined;
   // The files API cleans the path it reads, so classify and request that same path on both routes.
   const path = spelled
+    .trim()
     .split(/[\\/]/)
     .filter((part) => part && part !== ".")
     .join("/");

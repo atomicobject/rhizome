@@ -58,7 +58,7 @@ test('a non-canonical spelling of evidence is still refused as a symlink and rea
  const original=globalThis.fetch;const calls=[];
  try {
   globalThis.fetch=async url=>{calls.push(url);return url.startsWith('/api/v1/files')?Response.json({path:'cleaned',resolvedPath:'notes/other.md',content:'aliased'}):Response.json({status:'ok',result:{content:'saved'}});};
-  for(const path of ['./sources/_raw/example.md','sources//_raw/example.md','sources/./_raw/example.md','sources\\_raw\\example.md','./.kb/index/kb-weights.json','.KB/index/kb-weights.json'])await assert.rejects(readVaultText(path),/symlink/,path);
+  for(const path of [' sources/_raw/example.md','./sources/_raw/example.md','sources//_raw/example.md','sources/./_raw/example.md','sources\\_raw\\example.md','./.kb/index/kb-weights.json','.KB/index/kb-weights.json'])await assert.rejects(readVaultText(path),/symlink/,path);
   for(const path of ['./../outside.md','/sources/_raw/example.md','.'])assert.equal(await readVaultText(path),undefined,path);
   const sent=[];
   globalThis.fetch=async(url,options)=>{sent.push(url.startsWith('/api/v1/files')?decodeURIComponent(url.split('path=')[1]):JSON.parse(options.body).path);return url.startsWith('/api/v1/files')?new Response('{}',{status:400}):Response.json({status:'ok',result:{content:'saved'}});};

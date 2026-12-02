@@ -30,13 +30,15 @@ const [probe, semantic, kinds] = await Promise.all([
 // Generated names escape punctuation as _<hex>_ (_2d_ is "-", _5f_ is "_").
 const decode = s => s.replace(/_([0-9a-f]{2})_/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
 const modelKinds = {};
+const modelRoots = [];
 for (const { name } of kinds.data?.__type?.possibleTypes ?? []) {
   const m = name.match(/^AOKBModel_(.+)_([a-z]+)$/);
   if (!m) continue;
   const kind = decode(m[1]);
   (modelKinds[kind] ??= []).push(m[2]);
+  // Keep the discovered root: the compiler escapes every non-alphanumeric character.
+  modelRoots.push(name[0].toLowerCase() + name.slice(1));
 }
-const modelRoot = (kind, origin) => `aOKBModel_${kind.replace(/_/g, '_5f_').replace(/-/g, '_2d_')}_${origin}`;
 
 const knowledgeRoots = ['assertion', 'source', 'concept', 'artifact', 'mapOfContent', 'submission', 'curationDocument', 'conflictRegistry', 'conflictEntry'];
 let totals;
@@ -55,7 +57,7 @@ if (args.counts) {
     }
     return { total: n, coverage: status ?? 'unknown' };
   };
-  const roots = [...knowledgeRoots, ...Object.entries(modelKinds).flatMap(([kind, origins]) => origins.map(o => modelRoot(kind, o)))];
+  const roots = [...knowledgeRoots, ...modelRoots];
   // The code-mode client queues a bounded number of calls; count a few roots at a time.
   const results = [];
   for (let i = 0; i < roots.length; i += 6) results.push(...await Promise.all(roots.slice(i, i + 6).map(count)));
@@ -73,7 +75,7 @@ return {
   knowledgeRootsAnswer: probe.ok,
   semanticSearch: semantic.ok ? 'available' : { unavailable: semantic.errors?.[0]?.message ?? semantic.stderr },
   modelKinds,
-  modelRootRule: 'aOKBModel_<kind, "-" as _2d_ and "_" as _5f_>_<origin>',
+  modelRootRule: 'aOKBModel_<kind, every character outside [A-Za-z0-9] as _<hex>_>_<origin>',
   totals,
   next,
 };
