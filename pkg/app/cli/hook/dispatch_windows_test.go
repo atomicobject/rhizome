@@ -35,7 +35,11 @@ func TestCancellationKillsTheWindowsHookTreeWithoutTaskkill(t *testing.T) {
 			finished := make(chan struct{})
 			t.Cleanup(func() {
 				cancel()
-				<-finished
+				select {
+				case <-finished:
+				case <-time.After(2 * time.Second):
+					t.Error("hook did not return during test cleanup")
+				}
 			})
 			opts := Options{
 				Harness: HarnessClaude, Point: PostToolUse, Cwd: root,
