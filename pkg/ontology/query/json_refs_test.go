@@ -111,3 +111,56 @@ func TestNodeRootsResolveSerializedRefsBeforeExplicitPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestHashPathLocatorsKeepPositionalRecordsDistinctAndRevisionBound(t *testing.T) {
+	const path = "steps#current.yaml"
+	const schema = `type Host @node(default:true) { status:String }
+type Step @node(locator:EMBEDDED) @source(shape:RECORD,paths:["*.yaml"],select:"steps",key:null,title:["name"],space:"test",logicalKind:"step") {
+  name:String @field(path:"name")
+}`
+	content := "steps: [{name: Same}, {name: Same}]\n"
+	vault := func(content string) *queryTestEnv {
+		return newConfiguredQueryTestEnv(t, schema, map[string]string{path: content}, []string{"*.yaml"})
+	}
+	env := vault(content)
+	list, errs := Prepare(env.execSchema, `{ step { ref { ref } } }`)
+	require.Empty(t, errs)
+	rows := Execute(t.Context(), env.deps(nil), env.schema, list)
+	require.Empty(t, rows.Errors)
+	steps := rows.Data["step"].([]any)
+	require.Len(t, steps, 2)
+	locator := func(record any) string {
+		return record.(map[string]any)["ref"].(map[string]any)["ref"].(string)
+	}
+	first, second := locator(steps[0]), locator(steps[1])
+	require.NotEqual(t, first, second)
+
+	read := func(env *queryTestEnv) Result {
+		q, errs := PrepareWithVariables(env.execSchema, `query($a:String!, $b:String!) {
+  node(ref:$a) { ref { ref } }
+  nodes(refs:[$a, $b]) { items { node { ref { ref } } error { code } } }
+}`, map[string]any{"a": first, "b": second})
+		require.Empty(t, errs)
+		return Execute(t.Context(), env.deps(nil), env.schema, q)
+	}
+	current := read(env)
+	require.Empty(t, current.Errors)
+	require.Equal(t, first, locator(current.Data["node"]))
+	items := current.Data["nodes"].(map[string]any)["items"].([]any)
+	require.Len(t, items, 2)
+	for i, want := range []string{first, second} {
+		item := items[i].(map[string]any)
+		require.Nil(t, item["error"])
+		require.Equal(t, want, locator(item["node"]))
+	}
+
+	stale := read(vault(content + "# new revision\n"))
+	require.Nil(t, stale.Data["node"])
+	items = stale.Data["nodes"].(map[string]any)["items"].([]any)
+	require.Len(t, items, 2)
+	for _, row := range items {
+		item := row.(map[string]any)
+		require.Nil(t, item["node"])
+		require.NotNil(t, item["error"])
+	}
+}

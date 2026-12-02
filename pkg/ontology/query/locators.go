@@ -180,7 +180,7 @@ func nodeRefGraphQLValue(ref ontology.NodeRef) map[string]any {
 		identity := ontology.NodeRef{Kind: ref.Kind, NotePath: ref.NotePath}
 		if ref.Kind != ontology.NodeKindNote {
 			switch {
-			case strings.HasPrefix(ref.Fragment, "^"):
+			case strings.HasPrefix(ref.Fragment, "^") || ontology.IsRecordSelector(ref.Fragment):
 				identity.Fragment = ref.Fragment
 			case ref.Structural != "":
 				identity.Structural = ref.Structural
