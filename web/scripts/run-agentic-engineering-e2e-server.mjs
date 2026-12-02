@@ -60,7 +60,7 @@ function run(command, args, cwd = repoRoot) {
 if (!process.env.RHIZOME_E2E_SKIP_WEB_BUILD)
   run("npm", ["run", "build"], path.join(repoRoot, "web"));
 
-const untrustedFixtureBuildTags = "fts5 e2efake";
+const untrustedFixtureBuildTags = "fts5 e2efake webui";
 
 run("go", ["build", "-mod=vendor", "-tags", untrustedFixtureBuildTags, "-o", rzm, "."]);
 

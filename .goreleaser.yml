@@ -28,7 +28,7 @@ builds:
       - CGO_ENABLED=1
     flags:
       - -mod=vendor
-      - -tags=fts5
+      - -tags=fts5,webui
       - -trimpath
     ldflags:
       - -s -w
@@ -54,7 +54,7 @@ builds:
       - CXX=zig c++ -target x86_64-linux-gnu
     flags:
       - -mod=vendor
-      - -tags=fts5
+      - -tags=fts5,webui
       - -trimpath
     ldflags:
       - -s -w
@@ -78,7 +78,7 @@ builds:
       - CXX=zig c++ -target aarch64-linux-gnu
     flags:
       - -mod=vendor
-      - -tags=fts5
+      - -tags=fts5,webui
       - -trimpath
     ldflags:
       - -s -w
@@ -103,7 +103,7 @@ builds:
       - 'CXX={{ if eq .Runtime.Goos "windows" }}g++{{ else }}x86_64-w64-mingw32-g++{{ end }}'
     flags:
       - -mod=vendor
-      - -tags=fts5
+      - -tags=fts5,webui
       - -trimpath
     ldflags:
       - -s -w

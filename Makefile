@@ -10,6 +10,7 @@ RELEASE_FLAGS=-trimpath -ldflags "$(RELEASE_LDFLAGS)" -buildvcs=false
 
 # Enable FTS5 for mattn/go-sqlite3
 CGO_TAGS=-tags "fts5"
+BUILD_TAGS=-tags "fts5$(if $(NO_WEB),, webui)"
 
 .DEFAULT_GOAL := build
 
@@ -33,13 +34,13 @@ endif
 build: web-build
 	@mkdir -p bin/$(GOOS)
 	@mkdir -p .gocache .gomodcache .gotmp
-	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} GOOS=$(GOOS) GOARCH=$(GOARCH) go build -mod=vendor $(CGO_TAGS) $(if $(strip $(BUILD_LDFLAGS)),-ldflags "$(BUILD_LDFLAGS)") -o bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX)
+	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} GOOS=$(GOOS) GOARCH=$(GOARCH) go build -mod=vendor $(BUILD_TAGS) $(if $(strip $(BUILD_LDFLAGS)),-ldflags "$(BUILD_LDFLAGS)") -o bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX)
 	$(MAKE) team-api-build
 
 build-release: web-build
 	@mkdir -p bin/$(GOOS)
 	@mkdir -p .gocache .gomodcache .gotmp
-	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} GOOS=$(GOOS) GOARCH=$(GOARCH) python3 scripts/release/run_clean.py build -- go build -mod=vendor $(CGO_TAGS) $(RELEASE_FLAGS) -o bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX)
+	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} GOOS=$(GOOS) GOARCH=$(GOARCH) python3 scripts/release/run_clean.py build -- go build -mod=vendor $(BUILD_TAGS) $(RELEASE_FLAGS) -o bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX)
 
 build-all: web-build
 	$(MAKE) build GOOS=darwin GOARCH=amd64
@@ -254,9 +255,9 @@ hooks-reset:
 vendor-treesitter:
 	./scripts/vendor/update_tree_sitter.sh
 
-build-stripped:
+build-stripped: web-build
 	@mkdir -p .gocache .gomodcache .gotmp
-	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} go build -mod=vendor $(CGO_TAGS) $(RELEASE_FLAGS) -o bin/${BINARY_NAME}
+	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} go build -mod=vendor $(BUILD_TAGS) $(RELEASE_FLAGS) -o bin/${BINARY_NAME}
 
 build-small-vault: build-stripped
 ifndef VAULT_BIN_DIR
@@ -268,15 +269,15 @@ ifdef TEMPLATE_VAULT_BIN_DIR
 	install -m 0755 bin/${BINARY_NAME} $(TEMPLATE_VAULT_BIN_DIR)/${BINARY_NAME}
 endif
 
-dev-build-backend:
+dev-build-backend: web-build
 	@mkdir -p bin/$(GOOS)
 	@mkdir -p .gocache .gomodcache .gotmp
-	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} GOOS=$(GOOS) GOARCH=$(GOARCH) go build -mod=vendor $(CGO_TAGS) -o $(DEV_BINARY)
+	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} GOOS=$(GOOS) GOARCH=$(GOARCH) go build -mod=vendor $(BUILD_TAGS) -o $(DEV_BINARY)
 
 dev-web-prepare:
 	cd $(WEB_DIR) && npm install
 
-dev: dev-build-backend dev-web-prepare
+dev: dev-build-backend $(if $(NO_WEB),dev-web-prepare)
 	RZM_DEV_REPO_ROOT="$(PWD)" RZM_DEV_BINARY="$(DEV_BINARY)" RZM_DEV_WEB_DIR="$(WEB_DIR)" node scripts/dev_supervisor.mjs
 
 dev-backend: dev-build-backend
