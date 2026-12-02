@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- On Windows, cancelling or timing out a Rhizome hook stops the handler and the processes it started.
 - Building the web UI leaves Git clean. Use `make build` for the full app or `NO_WEB=1 make build` for the CLI without the UI.
 - Build multi-page experiences and companion skills with guidance on shared queries, sidebar panels, and chat handoffs. Custom record pages can wrap long titles with `wrapTitle`, and refreshed repositories can track module scripts in nested `agent/` folders.
 - GraphQL record locators can be passed back to `node` and `nodes` when a note filename contains `#`.
