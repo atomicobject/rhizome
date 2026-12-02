@@ -198,7 +198,7 @@ export function useChatAgent(session?: Pick<AgentSession, "harness"> | null) {
 
   return {
     response,
-    /** Settings have loaded, so `blocker` and `saved` reflect the person's choice. */
+    /** Settings have loaded, so `blocker` reflects the person's choice. */
     loaded: query.isSuccess,
     choice,
     blocker,
@@ -226,10 +226,14 @@ export function useChatAgent(session?: Pick<AgentSession, "harness"> | null) {
       });
     },
     /**
-     * Waits until the latest choice is saved, including one made while waiting;
-     * false when its save failed or it needs sign-in or an install, which the notice reports.
+     * Waits for settings to load and for the latest choice to save, including
+     * a choice made while waiting. False when the settings or choice block sending.
      */
     saved: async () => {
+      if (queryClient.getQueryState(key)?.status === "pending") {
+        await query.refetch({ cancelRefetch: false });
+      }
+
       let ok = true;
 
       for (let pending = saving.get(queryClient); pending; pending = saving.get(queryClient)) {
@@ -241,9 +245,9 @@ export function useChatAgent(session?: Pick<AgentSession, "harness"> | null) {
       if (!ok) return false;
 
       // A choice made while waiting may need sign-in or an install; its notice holds the message.
-      const latest = queryClient.getQueryData<AgentSettingsResponse>(key) ?? response;
+      const latest = queryClient.getQueryData<AgentSettingsResponse>(key) ?? query.data;
 
-      return !blockerFor(latest, currentChoice(latest));
+      return latest !== undefined && !blockerFor(latest, currentChoice(latest));
     },
     /**
      * Whether the next message starts a new chat, read after `saved` from the

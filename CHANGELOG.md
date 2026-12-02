@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Chat sends your first message even when the coding agent's settings are still loading.
 - On Windows, cancelling or timing out a Rhizome hook stops the handler and the processes it started.
 - Building the web UI leaves Git clean. Use `make build` for the full app or `NO_WEB=1 make build` for the CLI without the UI.
 - Build multi-page experiences and companion skills with guidance on shared queries, sidebar panels, and chat handoffs. Custom record pages can wrap long titles with `wrapTitle`, and refreshed repositories can track module scripts in nested `agent/` folders.
