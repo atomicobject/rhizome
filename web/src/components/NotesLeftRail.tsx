@@ -436,9 +436,9 @@ export const NotesLeftRail = memo(function NotesLeftRail({
           onSelectGroup={(group) => onSelectGroup?.(group)}
           activeGroup={activeGroup}
           rowAction={(name, typeLabel) => pinButton(`type:${name}`, typeLabel)}
-          groupContent={(group) =>
+          groupContent={(group, groupName) =>
             viewsByGroup.has(group) && (
-              <nav className="notes-left-rail__nested-views" aria-label={group}>
+              <nav className="notes-left-rail__nested-views" aria-label={groupName}>
                 {viewsByGroup.get(group)?.map((view) => renderView(view))}
               </nav>
             )
