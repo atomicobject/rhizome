@@ -52,6 +52,21 @@ test('a symlinked saved analysis or raw evidence file is refused through the fil
  } finally {globalThis.fetch=original;}
 });
 
+// The files API cleans a path before it reads it, so evidence is classified, and read on both
+// routes, by the path the server reads, not by how the citation spells it.
+test('a non-canonical spelling of evidence is still refused as a symlink and reaches the action canonical',async()=>{
+ const original=globalThis.fetch;const calls=[];
+ try {
+  globalThis.fetch=async url=>{calls.push(url);return url.startsWith('/api/v1/files')?Response.json({path:'cleaned',resolvedPath:'notes/other.md',content:'aliased'}):Response.json({status:'ok',result:{content:'saved'}});};
+  for(const path of ['./sources/_raw/example.md','sources//_raw/example.md','sources/./_raw/example.md','sources\\_raw\\example.md','./.kb/index/kb-weights.json','.KB/index/kb-weights.json'])await assert.rejects(readVaultText(path),/symlink/,path);
+  for(const path of ['./../outside.md','/sources/_raw/example.md','.'])assert.equal(await readVaultText(path),undefined,path);
+  const sent=[];
+  globalThis.fetch=async(url,options)=>{sent.push(url.startsWith('/api/v1/files')?decodeURIComponent(url.split('path=')[1]):JSON.parse(options.body).path);return url.startsWith('/api/v1/files')?new Response('{}',{status:400}):Response.json({status:'ok',result:{content:'saved'}});};
+  assert.equal(await readVaultText('./sources//_raw/example.md'),'saved');
+  assert.deepEqual(sent,['sources/_raw/example.md','sources/_raw/example.md']);
+ } finally {globalThis.fetch=original;}
+});
+
 test('refused default file never becomes a fallback excerpt; selected files read alone',async()=>{
  const source={path:'sources/s.md',paths:['sources/_raw/a.txt','sources/_raw/b.txt'],body:'fallback'};
  assert.equal((await readPassage(source,'L1',undefined,async()=>{throw new Error('refused');})).status,'unresolved');

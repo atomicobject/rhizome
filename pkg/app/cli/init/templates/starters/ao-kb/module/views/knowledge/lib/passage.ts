@@ -8,11 +8,17 @@ import type { SourceText, PassageResult } from "./locators.ts";
 export type ReadText = (path: string) => Promise<string | undefined>;
 /** A KB may hide `.kb/index/` from the files API, and raw evidence is never indexed; the
  * read-evidence action reads either when the files API cannot. */
-const SAVED = /^\.kb\/index\//;
+const SAVED = /^\.kb\/index\//i;
 const RAW = /^sources\/_raw\/.+\.(md|txt)$/i;
 /** Missing files return undefined; refusals and read failures throw, never enable fallback. */
-export async function readVaultText(path: string): Promise<string | undefined> {
-  if (!safeLocalPath(path)) return undefined;
+export async function readVaultText(spelled: string): Promise<string | undefined> {
+  if (!safeLocalPath(spelled)) return undefined;
+  // The files API cleans the path it reads, so classify and request that same path on both routes.
+  const path = spelled
+    .split(/[\\/]/)
+    .filter((part) => part && part !== ".")
+    .join("/");
+  if (!path) return undefined;
   const response = await fetch(`/api/v1/files/view?path=${encodeURIComponent(path)}`);
   const data: unknown = await response.json();
   if (
