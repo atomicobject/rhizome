@@ -12,6 +12,8 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 	"github.com/stretchr/testify/require"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -596,5 +598,26 @@ func TestNotePathCacheResolvesWhileWatchEventsUpdateIt(t *testing.T) {
 		cache.ResolveNote("second")
 		cache.ResolveMdLink("second.md", "notes/first.md")
 		_ = len(cache.Paths)
+	}
+}
+
+// A folder that does not exist is a 404, so a view can treat an optional folder as empty
+// without hiding other failures, which stay 400.
+func TestTreeReportsAMissingFolderAsNotFound(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "a.md"), []byte("# A\n"), 0o644))
+	vaultDef := obsidian.VaultDefinition{Root: root}
+	catalog, err := NewFileCatalog(vaultDef, nil, testkit.NoteMetadataIndexer(t))
+	require.NoError(t, err)
+	srv := &Server{
+		cfg:     Config{VaultPath: root, VaultDef: vaultDef, NoteMetadata: testkit.NoteMetadataIndexer(t)},
+		runtime: &Runtime{Ignore: vaultignore.NewMatcher(nil)},
+		catalog: catalog,
+	}
+	for path, status := range map[string]int{"_inbox": http.StatusNotFound, "notes/a.md": http.StatusBadRequest, "notes": http.StatusOK} {
+		rec := httptest.NewRecorder()
+		srv.handleTree(rec, httptest.NewRequest(http.MethodGet, "/api/v1/files/tree?path="+path, nil))
+		require.Equal(t, status, rec.Code, path)
 	}
 }

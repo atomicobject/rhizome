@@ -9,7 +9,7 @@ import { readVaultText } from "./lib/passage.ts";
 import { kindLabel } from "./lib/lenses.ts";
 import { kindOf } from "./lib/model.ts";
 import type { ModelRow } from "./lib/lenses.ts";
-import { modelToken, readableId, toScopeCall } from "./lib/decisions.ts";
+import { knowledgeProducts, modelToken, readableId, toScopeCall } from "./lib/decisions.ts";
 import {
   LINKED_KINDS,
   SCOPE_KINDS,
@@ -60,7 +60,9 @@ async function readScope() {
   const data = await graphql<
     Record<string, Raw[]>
   >(`{ ${types.map((t, i) => `t${i}: ${root(t.name)}(first: 1000) { title aoValue ${REF} ${selection(t)} }`).join("\n")} }`);
-  const rows = (kind: string) => data[`t${types.findIndex((t) => kindOf(t.name) === kind)}`] ?? [];
+  // A kind can have several origins (single, product, account); read every one of them.
+  const rows = (kind: string) =>
+    types.flatMap((t, i) => (kindOf(t.name) === kind ? (data[`t${i}`] ?? []) : []));
   return {
     scope: Object.fromEntries(
       SCOPE_KINDS.map((kind) => [kind, rows(kind).map((r) => toScopeRow(kind, r))]),
@@ -121,7 +123,7 @@ export async function readDeliverableInputs() {
   return {
     arts: data.artifact.map((a): Art => ({
       ...a,
-      products: a.products ?? [],
+      products: knowledgeProducts(a.products),
       placeholder: a.frontmatter?.placeholder === true,
       claimRefs: a.additionalAssertionReferencesCount,
       sourceRefs: a.sourceReferencesCount,

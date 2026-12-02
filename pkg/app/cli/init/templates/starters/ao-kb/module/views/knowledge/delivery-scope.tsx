@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Dash, MoreToggle, NodeLink, Section } from "@rhizome/kit";
 import type { ViewNodeRef } from "@rhizome/kit";
 import { HORIZONS } from "./lib/lenses.ts";
-import { inProduct } from "./lib/decisions.ts";
+import { inProduct, knowledgeProducts } from "./lib/decisions.ts";
 import type { ScopeCall } from "./lib/decisions.ts";
 import { NO_HORIZON, SCOPE_KINDS, horizonGrid, rowLabel, str, titled } from "./lib/delivery.ts";
 import type { Lane, ScopeRow } from "./lib/delivery.ts";
@@ -154,7 +154,10 @@ function Grid({ k, lanes, calls }: { k: K; lanes: Lane[]; calls: ScopeCall[] }) 
 function SourceScope({ k }: { k: K }) {
   const { d, product } = k;
   const productsOf = new Map(
-    d.claims.map((c) => [c.path.split("/").pop()!.replace(/\.md$/, ""), c.products ?? []]),
+    d.claims.map((c) => [
+      c.path.split("/").pop()!.replace(/\.md$/, ""),
+      knowledgeProducts(c.products),
+    ]),
   );
   const bullets = (d.source?.bullets ?? []).filter(
     (b) =>

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/atomicobject/rhizome/pkg/app/graphpresentation"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"path"
@@ -142,6 +143,10 @@ func (s *Server) handleTree(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimSpace(r.URL.Query().Get("path"))
 	limit := parseInt(r.URL.Query().Get("limit"), 200)
 	resp, err := s.listTree(ctx, path, limit)
+	if errors.Is(err, fs.ErrNotExist) {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return

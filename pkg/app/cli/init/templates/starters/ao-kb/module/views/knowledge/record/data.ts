@@ -238,12 +238,32 @@ export type Claim = {
   confidence?: string | null;
   kind?: string | null;
   status?: string | null;
+  aoId?: string | null;
 };
-/** Claims by note path (resolved evidence links) and by claim ID (question and gate IDs). */
-export async function readClaims(paths: string[], titles: string[]) {
-  const data = await graphql<{ byPath: Claim[]; byTitle: Claim[] }>(
+/** Claims by note path (resolved evidence links) and by claim ID (question and gate IDs). AO
+ * names a claim by its file stem or its frontmatter `id`, never by `title`, which reads the
+ * headline when one is set. */
+export async function readClaims(paths: string[], ids: string[]) {
+  const wanted = new Set(ids);
+  const stem = (path: string) => path.split("/").pop()!.replace(/\.md$/, "");
+  // Map AO identifiers to note paths from a light read of every claim's path and AO id.
+  const named = ids.length
+    ? (
+        await graphql<{ all: { path: string; aoId?: string | null }[] }>(`
+          {
+            all: assertion(first: 5000) {
+              path
+              aoId
+            }
+          }
+        `)
+      ).all
+        .filter((c) => wanted.has(stem(c.path)) || (c.aoId != null && wanted.has(c.aoId)))
+        .map((c) => c.path)
+    : [];
+  const data = await graphql<{ byPath: Claim[] }>(
     `
-      query Claims($paths: [String!]!, $titles: [String!]!) {
+      query Claims($paths: [String!]!) {
         byPath: assertion(first: 5000, filters: [{ field: "path", op: in, values: $paths }]) {
           ref {
             notePath
@@ -259,31 +279,18 @@ export async function readClaims(paths: string[], titles: string[]) {
           confidence
           kind
           status
-        }
-        byTitle: assertion(first: 5000, filters: [{ field: "title", op: in, values: $titles }]) {
-          ref {
-            notePath
-            kind
-            fragment
-            nodeId
-            typeName
-            structuralFingerprint: structural
-          }
-          path
-          title
-          headline
-          confidence
-          kind
-          status
+          aoId
         }
       }
     `,
-    { paths, titles },
+    { paths: [...new Set([...paths, ...named])] },
   );
   const byPath = new Map<string, Claim>();
-  for (const c of [...data.byPath, ...data.byTitle]) byPath.set(c.path, c);
-  return {
-    byPath,
-    byTitle: new Map([...byPath.values()].map((c) => [c.title, c])),
-  };
+  for (const c of data.byPath) byPath.set(c.path, c);
+  const byId = new Map<string, Claim>();
+  for (const c of byPath.values()) {
+    byId.set(stem(c.path), c);
+    if (c.aoId) byId.set(c.aoId, c);
+  }
+  return { byPath, byTitle: byId };
 }

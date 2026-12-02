@@ -25,7 +25,7 @@ import {
 } from "./lib/site.ts";
 import type { Site } from "./lib/site.ts";
 import { cmp } from "./lib/kinds.ts";
-import { inProduct, productLabel } from "./lib/decisions.ts";
+import { inProduct, knowledgeProducts, productLabel } from "./lib/decisions.ts";
 import {
   GapLink,
   Incomplete,
@@ -306,7 +306,7 @@ function OverviewBody({ site }: { site: Site }) {
       new Map(
         [...(claims.data?.assertion ?? []), ...(claims.data?.source ?? [])].map((a) => [
           a.path,
-          a.products ?? [],
+          knowledgeProducts(a.products),
         ]),
       ),
     [claims.data],
