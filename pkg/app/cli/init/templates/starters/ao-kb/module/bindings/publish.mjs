@@ -3,7 +3,7 @@ import path from 'node:path';
 import {json, readJSON, hash, fingerprint, adapter, validateSDL, dependencies} from './runtime.mjs';
 import {render, generatedView} from './render.mjs';
 import {knowledge, indexSignature, schemaVersion, notApplicable, MODEL_SCHEMA} from './knowledge.mjs';
-import {atomic, editedViews, failure, manifestPath, publishSet} from './generation.mjs';
+import {atomic, failure, manifestPath, publishSet, viewBaselines} from './generation.mjs';
 import {liftStarterOwnership} from '../scripts/lib/bindings-check.mjs';
 import {acquire} from './lock.mjs';
 export {atomic} from './generation.mjs';
@@ -58,9 +58,9 @@ export async function refresh({root, directory, selection, knowledgeOnly = false
     stage = 'model';
     // Below schemaVersion 8 the model exporter never runs; any previous model generation is withdrawn.
     if (scoped.schemaVersion < MODEL_SCHEMA) {
-      const {kept, diagnostics} = await editedViews(directory, {}, previousModel, generated);
       return await publishSet(directory, 'model', {},
-        {formatVersion: 1, compilerVersion: '1', status: 'not applicable', reason: notApplicable(scoped.schemaVersion), context: scoped.context, diagnostics}, lock.directory, {renameFile, kept});
+        {formatVersion: 1, compilerVersion: '1', status: 'not applicable', reason: notApplicable(scoped.schemaVersion), context: scoped.context, diagnostics: []},
+        lock.directory, {renameFile, baselines: viewBaselines({}, previousModel, generated)});
     }
     const ir = await exportModel(root, directory, selection);
     const snapshot = await fingerprint(root, directory, ir, selection);
@@ -72,14 +72,12 @@ export async function refresh({root, directory, selection, knowledgeOnly = false
     const currentScope = await knowledge(root, directory, selection);
     if (currentScope.fingerprint !== scoped.fingerprint || checked.fingerprint !== snapshot.fingerprint || JSON.stringify(current) !== JSON.stringify(ir)) throw new Error('ao_input_changed: inputs changed during compilation');
     const views = Object.fromEntries(Object.entries(result.views).map(([name, bytes]) => [`../views/knowledge/${name}`, bytes]));
-    const {kept, diagnostics: keptViews} = await editedViews(directory, views, previousModel, generated);
     const files = {'../ontology/ao-model.generated.graphql': result.sdl, ...views};
-    for (const name of Object.keys(kept)) delete files[name];
     const manifest = {formatVersion: 1, compilerVersion: '1', providerContract: ir.providerContract, status: 'ready',
       toolkit: ir.toolkit, context: ir.context, fingerprint: snapshot.fingerprint, inputs: snapshot.inputs,
       sdlHash: hash(result.sdl), sources: ir.sources, knowledgeSources: ir.knowledgeSources, typeMap: result.typeMap,
-      diagnostics: [...result.diagnostics, ...keptViews]};
-    return await publishSet(directory, 'model', files, manifest, lock.directory, {renameFile, kept});
+      diagnostics: result.diagnostics};
+    return await publishSet(directory, 'model', files, manifest, lock.directory, {renameFile, baselines: viewBaselines(views, previousModel, generated)});
   } catch (error) {
     if (switching && stage === 'model') {
       for (const [name, bytes] of Object.entries(previousKnowledge)) {

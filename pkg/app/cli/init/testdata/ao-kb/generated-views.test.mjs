@@ -2,7 +2,7 @@
 // type, records what it wrote, and keeps a generated view someone edited instead of replacing it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -36,6 +36,14 @@ async function fixture(t) {
 const views = path.join('..', 'views', 'knowledge');
 const view = (options, name) => path.join(options.directory, views, name);
 const kept = manifest => manifest.diagnostics.filter(d => d.code === 'ao_generated_view_kept').map(d => d.path).sort();
+// The model without its `group` kind, as when AO drops a kind from the metamodel.
+const withoutGroup = options => async () => {
+  const ir = await options.exportModel();
+  ir.sources = ir.sources.filter(s => s.kind !== 'group');
+  ir.kinds = ir.kinds.filter(k => k.name !== 'group');
+  ir.records = ir.records.filter(r => r.kind !== 'group');
+  return ir;
+};
 
 test('a model file added with new hyphenated kinds compiles both origins with record and collection views', () => {
   const added = render(JSON.parse(readFileSync(path.join(here, 'intermediate-added.json'), 'utf8')));
@@ -68,28 +76,68 @@ test('refresh records what it generated, and keeps and reports a generated view 
   const editedList = await readFile(list, 'utf8');
   const report = await check({...options, checkDependencies: deps});
   assert.equal(report.bindingsReady, true, 'an edited view is a customization, not stale bindings');
-  const withoutGroup = async () => {
-    const ir = await options.exportModel();
-    ir.sources = ir.sources.filter(s => s.kind !== 'group');
-    ir.kinds = ir.kinds.filter(k => k.name !== 'group');
-    ir.records = ir.records.filter(r => r.kind !== 'group');
-    return ir;
-  };
+  // The edited view of the kind that goes leaves view discovery, where its mount would no longer validate.
+  const moved = path.join(options.directory, 'kept-views/AOKBModel_group_product.yaml');
   for (const run of [1, 2]) {
-    manifest = await refresh({...options, exportModel: withoutGroup});
+    manifest = await refresh({...options, exportModel: withoutGroup(options)});
     assert.equal(await readFile(list, 'utf8'), editedList, `run ${run}`);
-    assert.equal(await readFile(record, 'utf8'), '# local record page\n', `run ${run}`);
+    await assert.rejects(readFile(record), {code: 'ENOENT'}, `run ${run}`);
+    assert.equal(await readFile(moved, 'utf8'), '# local record page\n', `run ${run}`);
     await assert.rejects(readFile(view(options, 'AOKBModel_group_product_list.yaml')), {code: 'ENOENT'}, 'an unedited view leaves with its kind');
-    assert.deepEqual(kept(manifest), ['.rhizome/modules/ao-kb/views/knowledge/AOKBModel_group_product.yaml', '.rhizome/modules/ao-kb/views/knowledge/AOKBModel_service_product_list.yaml'], `run ${run}`);
-    assert.equal(manifest.diagnostics.find(d => d.path?.endsWith('group_product.yaml')).severity, 'warning');
-    assert.equal((await check({...options, exportModel: withoutGroup, checkDependencies: deps})).bindingsReady, true, `run ${run}`);
+    assert.deepEqual(kept(manifest), [...(run === 1 ? ['.rhizome/modules/ao-kb/bindings/kept-views/AOKBModel_group_product.yaml'] : []), '.rhizome/modules/ao-kb/views/knowledge/AOKBModel_service_product_list.yaml'], `run ${run}`);
+    assert.equal(manifest.generatedFiles.includes('../views/knowledge/AOKBModel_group_product.yaml'), false, `run ${run}`);
+    assert.equal((await check({...options, exportModel: withoutGroup(options), checkDependencies: deps})).bindingsReady, true, `run ${run}`);
   }
+  assert.equal(kept(manifest).length, 1);
+  assert.equal(manifest.diagnostics.find(d => d.path?.endsWith('service_product_list.yaml')).severity, 'warning');
   await rm(list);
-  await rm(record);
   manifest = await refresh(options);
   assert.equal(await readFile(list, 'utf8'), render(recorded).views['AOKBModel_service_product_list.yaml'], 'a deleted view regenerates');
-  assert.ok(await readFile(record), 'a returning kind regenerates its view');
+  assert.equal(await readFile(record, 'utf8'), render(recorded).views['AOKBModel_group_product.yaml'], 'a returning kind regenerates its view');
+  assert.equal(await readFile(moved, 'utf8'), '# local record page\n', 'the moved edit stays for its author');
   assert.deepEqual(kept(manifest), []);
+});
+
+test('the moved copy of an edited view never replaces an earlier one', async t => {
+  const options = await fixture(t);
+  await refresh(options);
+  const record = view(options, 'AOKBModel_group_product.yaml');
+  for (const edit of ['# first\n', '# second\n']) {
+    await refresh(options);
+    await writeFile(record, edit);
+    await refresh({...options, exportModel: withoutGroup(options)});
+  }
+  assert.equal(await readFile(path.join(options.directory, 'kept-views/AOKBModel_group_product.yaml'), 'utf8'), '# first\n');
+  assert.equal(await readFile(path.join(options.directory, 'kept-views/AOKBModel_group_product.2.yaml'), 'utf8'), '# second\n');
+});
+
+// Refresh judges each view immediately before it replaces or removes it, so an edit saved after
+// refresh first read the views is kept, not overwritten.
+test('an edit saved while refresh publishes is kept, never overwritten or removed', async t => {
+  const options = await fixture(t);
+  await refresh(options);
+  const list = view(options, 'AOKBModel_service_product_list.yaml');
+  const record = view(options, 'AOKBModel_group_product.yaml');
+  let edited = false;
+  const renameFile = async (from, to) => {
+    // The first model file refresh replaces is the schema, after every view was read and staged.
+    if (!edited && to.endsWith('ao-model.generated.graphql')) {
+      edited = true;
+      await writeFile(list, '# saved mid-publish\n');
+      await writeFile(record, '# saved mid-publish\n');
+    }
+    return rename(from, to);
+  };
+  const manifest = await refresh({...options, exportModel: withoutGroup(options), renameFile});
+  assert.ok(edited);
+  assert.equal(await readFile(list, 'utf8'), '# saved mid-publish\n');
+  assert.equal(await readFile(path.join(options.directory, 'kept-views/AOKBModel_group_product.yaml'), 'utf8'), '# saved mid-publish\n');
+  await assert.rejects(readFile(record), {code: 'ENOENT'});
+  assert.deepEqual(kept(manifest), ['.rhizome/modules/ao-kb/bindings/kept-views/AOKBModel_group_product.yaml', '.rhizome/modules/ao-kb/views/knowledge/AOKBModel_service_product_list.yaml']);
+  const name = '../views/knowledge/AOKBModel_service_product_list.yaml';
+  assert.equal(manifest.generatedHashes[name], hash(render(recorded).views['AOKBModel_service_product_list.yaml']), 'the kept view keeps its generated baseline');
+  assert.equal((await readJSON(path.join(options.directory, 'manifest.json'))).status, 'ready');
+  assert.equal((await check({...options, exportModel: withoutGroup(options), checkDependencies: deps})).bindingsReady, true);
 });
 
 test('a KB refreshed before collection views gains them, keeping a view edited or authored outside refresh', async t => {
