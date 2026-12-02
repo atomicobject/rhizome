@@ -6,6 +6,7 @@
 
 - Chat agents can delegate to subagents you can watch, open, and reply to. Respond to their questions and approval requests from the main chat. The parent agent receives completed results automatically.
 - Type `$` or `/` to find skills for the selected chat agent. Chat supports Antigravity, including Gemini 4 Neon. Delivery, Knowledge, Compounding, and Tasks can send prepared prompts straight to chat or copy them.
+- Chat sends your first message even when the coding agent's settings are still loading.
 - Scheduled tasks support fixed times, days, time zones, time windows, and a grace period for missed runs. Turn on **Run tasks on this machine** per repository. On macOS, Rhizome Desktop keeps hosting tasks from the menu bar when its windows close.
 - Tasks that declare `writes` can commit in the open checkout. With pushing enabled for the repository and machine, tasks can also push their commits or open pull requests.
 - Quiet task runs stay out of the inbox. Tasks can keep handoff notes, honor a daily token cap, and alert through a notification command. `rzm tasks status` shows upcoming runs and why a task is waiting. `rzm tasks doctor` checks commands and MCP requirements.

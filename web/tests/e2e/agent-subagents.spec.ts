@@ -21,13 +21,30 @@ test.afterEach(async ({ request }) => {
 async function startChat(page: Page, prompt: string) {
   await page.goto("/agent");
   await page.getByRole("button", { name: "New session", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Rhizome agent chat" })).toBeVisible();
   await page.getByLabel("Message").fill(prompt);
   await page.getByRole("button", { name: "Send" }).click();
 }
 
 test("delegates to subagents, watches them, opens one, and returns with Back", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await startChat(page, "[e2e:delegate] Review the vault");
+  let releaseSettings = () => {};
+
+  const settingsMayLoad = new Promise<void>((resolve) => {
+    releaseSettings = resolve;
+  });
+
+  await page.route("**/api/agent/settings", async (route) => {
+    await settingsMayLoad;
+    await route.continue();
+  });
+
+  try {
+    await startChat(page, "[e2e:delegate] Review the vault");
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  } finally {
+    releaseSettings();
+  }
 
   // Both cards sit in the turn that delegated them, grouped.
   const block = page.getByRole("region", { name: /^2 subagents · / });
