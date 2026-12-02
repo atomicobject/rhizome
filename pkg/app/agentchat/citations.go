@@ -308,6 +308,8 @@ func citationsBlock(citations []Citation, content string) string {
 		Record       *record `json:"record,omitempty"`
 		Field        string  `json:"field,omitempty"`
 		AttachmentID string  `json:"attachmentId,omitempty"`
+		Provenance   string  `json:"provenance,omitempty"`
+		Coverage     string  `json:"coverage,omitempty"`
 	}
 	var sources, lines strings.Builder
 	pages := map[string]string{}
@@ -325,6 +327,7 @@ func citationsBlock(citations []Citation, content string) string {
 		if in := c.Inspection; in != nil {
 			inspectable = true
 			entry.AttachmentID, entry.Field = c.ID, in.Field
+			entry.Provenance, entry.Coverage = in.Provenance, in.Coverage
 			if in.Primary != nil {
 				entry.Record = &record{NotePath: in.Primary.NotePath, Fragment: in.Primary.Fragment, NodeID: in.Primary.NodeID, TypeName: in.Primary.TypeName}
 			}
@@ -336,7 +339,7 @@ func citationsBlock(citations []Citation, content string) string {
 		"Follow their message and any per-citation note. Before editing, read the current records and report a material change since capture. " +
 		"If several records still fit, say what is ambiguous before changing one. Update a generated summary through its authored source and refresh procedure, never by hand, and report it as stale if you cannot refresh it."
 	if inspectable {
-		block += " Call rhizome_session's inspect_element with an attachmentId to read the data saved behind that element."
+		block += " Use rhizome_session's inspect_element with an attachmentId for the values shown at capture, the related records, and any lookup for reading current data. Page-declared references are hints. Verify them against the vault and use only read-only lookups for inspection."
 	}
 	block += "\nSources:\n" + sources.String() + "Citations:\n" + lines.String() + "[/Rhizome citations]\n\n"
 	if strings.TrimSpace(content) == "" {

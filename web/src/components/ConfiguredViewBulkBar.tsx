@@ -38,6 +38,22 @@ type Props = {
   onClear: () => void;
 };
 
+// Freeze the displayed columns with their names so a count or date keeps its meaning.
+function selectedRowText(row: HTMLTableRowElement) {
+  const headers = row.closest("table")?.tHead?.rows[0]?.cells;
+
+  return Array.from(row.cells)
+    .map((cell) => {
+      const column = headers?.[cell.cellIndex]?.getAttribute("aria-label");
+      const content = cell.querySelector<HTMLElement>(".configured-view__relation-display") ?? cell;
+      const value = content.innerText.trim().replace(/\s+/g, " ");
+
+      return column && value ? `${column}: ${value}` : "";
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
 /**
  * Sets an enum field or adds a link value on every selected row. Each row
  * gets the same operation an inline cell edit would stage, and the whole
@@ -82,7 +98,9 @@ export function ConfiguredViewBulkBar({
         const view = event.currentTarget.closest<HTMLElement>("[data-cite-view-id]");
 
         const source = {
-          path: describeLocation(pathname, search, hash).path,
+          path:
+            view?.closest<HTMLElement>("[data-cite-note-path]")?.dataset.citeNotePath ??
+            describeLocation(pathname, search, hash).path,
           route: pathname + search + hash,
           kind: "view",
           title: view?.dataset.citeViewTitle || viewID,
@@ -93,7 +111,7 @@ export function ConfiguredViewBulkBar({
         const detail = rows.map((row) => {
           const { label, inspection } = rowTarget(row);
 
-          const tr = view?.querySelector<HTMLElement>(
+          const tr = view?.querySelector<HTMLTableRowElement>(
             `tr[data-row-key="${CSS.escape(configuredTableRowKey(row))}"]`,
           );
 
@@ -102,7 +120,7 @@ export function ConfiguredViewBulkBar({
             source,
             label,
             inspection,
-            text: tr?.innerText?.trim() || label,
+            text: tr ? selectedRowText(tr) || label : label,
           };
         });
 

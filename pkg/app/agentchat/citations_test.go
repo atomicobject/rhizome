@@ -114,6 +114,8 @@ func TestTurnTextKeepsCitationsQuotedAndGroupedBySource(t *testing.T) {
 	require.Equal(t, map[string]any{"notePath": "products/pilot/tensions.md", "fragment": "^review", "typeName": "Tension"}, element["record"])
 	require.NotContains(t, text, "12345678901234567890", "values wait for inspect_element")
 	require.Contains(t, text, "inspect_element")
+	require.Contains(t, text, `"coverage":"partial"`)
+	require.Contains(t, text, `"provenance":"renderer"`)
 	require.NotContains(t, text, "without a message")
 }
 
