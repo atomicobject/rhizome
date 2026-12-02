@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [v0.55.0] - 2026-12-02
+
+- Chat agents can delegate to subagents you can watch, open, and reply to. Respond to their questions and approval requests from the main chat. The parent agent receives completed results automatically.
+- Type `$` or `/` to find skills for the selected chat agent. Chat supports Antigravity, including Gemini 4 Neon. Delivery, Knowledge, Compounding, and Tasks can send prepared prompts straight to chat or copy them.
+- Scheduled tasks support fixed times, days, time zones, time windows, and a grace period for missed runs. Turn on **Run tasks on this machine** per repository. On macOS, Rhizome Desktop keeps hosting tasks from the menu bar when its windows close.
+- Tasks that declare `writes` can commit in the open checkout. With pushing enabled for the repository and machine, tasks can also push their commits or open pull requests.
+- Quiet task runs stay out of the inbox. Tasks can keep handoff notes, honor a daily token cap, and alert through a notification command. `rzm tasks status` shows upcoming runs and why a task is waiting. `rzm tasks doctor` checks commands and MCP requirements.
+- Pin views and note types in the Notes sidebar, switch sections from the toolbar menu, and see indexing and routine setup progress in the toolbar activity indicator. The Notes sidebar shows one bottom panel at a time and fits more of the Files tree. Long schedules wrap in the Tasks table.
+- Rhizome Desktop opens worktrees pinned to its bundled version without a download. For unavailable pinned versions, **Use the app’s Rhizome** can open the worktree while preserving the shared pin. The CLI can also use an installed Rhizome Dev executable for an exact pin match.
+- AO Knowledge Base can open shared Knowledge while product model setup is pending, filter assertions by registered product tags, and check the exact pinned engine. Long titles and searches fit inside the Knowledge sidebar panel. Chat can explain setup issues the app shows, and **Repair with chat** drafts a prompt from an AO Knowledge Base setup error.
+- Experience and companion skill guidance covers shared queries, sidebar panels, and chat handoffs. Custom views can use `sendToChat` or `SendToChatButton`, and record pages can wrap long titles with `wrapTitle`. Refreshed repositories can track nested module scripts in `agent/`.
+- Note selection respects filesystem casing, and GraphQL record locators work for files with `#` in their names. Model records and conflict entries open in the running app. New inline properties keep their list indentation.
+- Building the web UI leaves Git clean. Use `make build` for the full build or `NO_WEB=1 make build` for the CLI without the UI.
+
 ## [v0.54.0] - 2026-11-20
 
 - File path selectors and explicit note references follow the vault filesystem's casing behavior. AO KB setup now accepts `mocs` when its schema selects `MOCs`, while returned paths keep their actual spelling and sensitive filesystems retain distinct files.
