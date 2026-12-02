@@ -74,6 +74,9 @@ func appendModuleIncludes(ctx context.Context, root string, entries []string, in
 			}
 		}
 		if len(added) > 0 {
+			if cfg.UsesYAMLAnchors() {
+				return fmt.Errorf(".rhizome/config.yml uses YAML anchors or aliases, which rzm cannot rewrite; add these to notes.includes by hand: %s", strings.Join(added, ", "))
+			}
 			cfg.Notes.Includes = includes
 		}
 		guidance, err := prepareModuleGuidance(root, *cfg)

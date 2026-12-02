@@ -47,3 +47,30 @@ func TestConfigAddNoteIncludesAppendsFromTheWorkingDirectory(t *testing.T) {
 	_, err = runConfigAddNoteIncludes(t, root, "../outside/*.md")
 	require.ErrorContains(t, err, "repository-relative glob")
 }
+
+// The config writer cannot keep YAML anchors and aliases, so the command
+// refuses to rewrite such a file instead of saving one that no longer loads.
+func TestConfigAddNoteIncludesRefusesAConfigWithAnchors(t *testing.T) {
+	for name, config := range map[string]string{
+		"alias in an unknown field": "notes:\n  includes: [\"**/*.md\"]\n  excludes: &archive [\"archive/**\"]\nshared:\n  archived: *archive\n",
+		"alias in a known field":    "notes:\n  includes: [\"**/*.md\"]\n  excludes: &archive [\"archive/**\"]\ncode:\n  excludes: *archive\n",
+		"merge key":                 "defaults: &notes\n  links: wikilinks\nnotes:\n  <<: *notes\n  includes: [\"**/*.md\"]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			file := filepath.Join(root, ".rhizome/config.yml")
+			require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o755))
+			require.NoError(t, os.WriteFile(file, []byte(config), 0o644))
+			_, err := runConfigAddNoteIncludes(t, root, ".kb/curation/*.md")
+			require.ErrorContains(t, err, "anchors or aliases")
+			after, err := os.ReadFile(file)
+			require.NoError(t, err)
+			require.Equal(t, config, string(after), "the file is untouched")
+			_, err = repoconfig.LoadLocalConfig(root)
+			require.NoError(t, err)
+			added, err := runConfigAddNoteIncludes(t, root, "**/*.md")
+			require.NoError(t, err, "nothing to add needs no rewrite")
+			require.Empty(t, added)
+		})
+	}
+}
