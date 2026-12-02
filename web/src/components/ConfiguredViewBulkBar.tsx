@@ -1,3 +1,4 @@
+import { selectedRowText } from "./citations/tableRowText";
 import { configuredTableRowKey } from "./ConfiguredTableCell";
 import { rowTarget } from "./nativeCitation";
 import { describeLocation } from "./chat/viewContext";
@@ -37,22 +38,6 @@ type Props = {
   onStageOps?: (ops: OntologyEditOp[]) => Promise<void> | undefined;
   onClear: () => void;
 };
-
-// Freeze the displayed columns with their names so a count or date keeps its meaning.
-function selectedRowText(row: HTMLTableRowElement) {
-  const headers = row.closest("table")?.tHead?.rows[0]?.cells;
-
-  return Array.from(row.cells)
-    .map((cell) => {
-      const column = headers?.[cell.cellIndex]?.getAttribute("aria-label");
-      const content = cell.querySelector<HTMLElement>(".configured-view__relation-display") ?? cell;
-      const value = content.innerText.trim().replace(/\s+/g, " ");
-
-      return column && value ? `${column}: ${value}` : "";
-    })
-    .filter(Boolean)
-    .join("\n");
-}
 
 /**
  * Sets an enum field or adds a link value on every selected row. Each row
@@ -109,7 +94,7 @@ export function ConfiguredViewBulkBar({
         };
 
         const detail = rows.map((row) => {
-          const { label, inspection } = rowTarget(row);
+          const { label, inspection } = rowTarget(row, capabilities);
 
           const tr = view?.querySelector<HTMLTableRowElement>(
             `tr[data-row-key="${CSS.escape(configuredTableRowKey(row))}"]`,

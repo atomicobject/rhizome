@@ -30,11 +30,6 @@ export function ChildSectionInline({ block, context }: BodyRendererProps) {
 
   return (
     <section
-      data-rhizome-cite={
-        context.mode === "view"
-          ? JSON.stringify(recordTarget(title || child.id, child.ref))
-          : undefined
-      }
       data-reading-anchor={childNodeID || child.id}
       className="body-section"
       data-field={block.fieldName}
@@ -47,7 +42,11 @@ export function ChildSectionInline({ block, context }: BodyRendererProps) {
       {title &&
         createElement(
           headingTag(child),
-          { className: "body-section__title" },
+          {
+            className: "body-section__title",
+            "data-rhizome-cite":
+              context.mode === "view" ? JSON.stringify(recordTarget(title, child.ref)) : undefined,
+          },
           context.mode === "edit" && !editElsewhere && <EditablePropertyMark />,
           title,
           structural && (

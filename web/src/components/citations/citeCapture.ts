@@ -20,7 +20,7 @@ type Offered = {
   valid: () => boolean;
 };
 
-export type Proposal = Offered & { done?: () => void };
+export type Proposal = Offered & { tooLong?: boolean; done?: () => void };
 
 export type Hover = Offered & {
   /** The same target offered twice has the same identity. */
@@ -84,21 +84,12 @@ export function clearProposal(owner: CaptureOwner) {
   if (state.proposal?.owner === owner) update({ proposal: null });
 }
 
-/** Drops everything `owner` offered: its page left the screen. */
+/** Withdraws transient offers. A pick the person already made stays in the tray. */
 export function withdraw(owner: CaptureOwner) {
-  const picks = state.picks.filter((pick) => pick.owner !== owner);
-
-  if (
-    state.proposal?.owner !== owner &&
-    state.hover?.owner !== owner &&
-    picks.length === state.picks.length
-  )
-    return;
-
+  if (state.proposal?.owner !== owner && state.hover?.owner !== owner) return;
   update({
     proposal: state.proposal?.owner === owner ? null : state.proposal,
     hover: state.hover?.owner === owner ? null : state.hover,
-    picks,
   });
 }
 
@@ -108,7 +99,7 @@ export function citeProposal(): boolean {
 
   update({ proposal: null });
 
-  if (!proposal?.valid()) return false;
+  if (!proposal?.valid() || proposal.tooLong) return false;
   attachCitations([proposal.candidate]);
   proposal.done?.();
 
@@ -151,7 +142,7 @@ export function hoverTarget(hover: Hover | null, owner?: CaptureOwner) {
 
 /** Picks a target, or unpicks it when it was already picked. */
 export function togglePick(target: Hover) {
-  if (!state.picking) return;
+  if (!state.picking || !target.valid()) return;
 
   const existing = state.picks.find(
     (pick) => pick.identity === target.identity && pick.owner === target.owner,
@@ -172,11 +163,9 @@ export function setPickNote(key: number, note: string) {
   update({ picks: state.picks.map((pick) => (pick.key === key ? { ...pick, note } : pick)) });
 }
 
-/** Attaches every pick whose page is still on screen, and leaves pick mode. */
+/** Attaches the frozen picks from all source pages, and leaves pick mode. */
 export function attachPicks() {
-  const candidates = state.picks
-    .filter((pick) => pick.valid())
-    .map((pick) => ({ ...pick.candidate, note: pick.note }));
+  const candidates = state.picks.map((pick) => ({ ...pick.candidate, note: pick.note }));
 
   attachCitations(candidates);
   setPicking(false);

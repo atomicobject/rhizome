@@ -128,6 +128,9 @@ function parseInspection(value: JsonValue | undefined): ElementInspection | unde
   const lookups = parseLookups(value.lookups);
   const provenance = optionalText(value.provenance);
 
+  if (value.subject === "record" || value.subject === "field" || value.subject === "diagnostic")
+    inspection.subject = value.subject;
+
   if (isNodeRef(value.primary)) inspection.primary = value.primary;
 
   if (field) inspection.field = field;

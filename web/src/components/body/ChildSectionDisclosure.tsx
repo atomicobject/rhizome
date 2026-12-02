@@ -42,11 +42,6 @@ export function ChildSectionDisclosure({ block, context }: BodyRendererProps) {
   return (
     <NoteDisclosure
       disclosureId={`node:${child.ref.nodeId || child.id}`}
-      data-rhizome-cite={
-        context.mode === "view"
-          ? JSON.stringify(recordTarget(identity.title, child.ref))
-          : undefined
-      }
       data-reading-anchor={child.ref.nodeId || child.id}
       className="body-disclosure"
       data-field={block.fieldName}
@@ -54,7 +49,14 @@ export function ChildSectionDisclosure({ block, context }: BodyRendererProps) {
         if (child.ref.nodeId) context.registerSectionTarget?.(child.ref.nodeId, element);
       }}
     >
-      <summary className="body-disclosure__summary">
+      <summary
+        className="body-disclosure__summary"
+        data-rhizome-cite={
+          context.mode === "view"
+            ? JSON.stringify(recordTarget(identity.title, child.ref))
+            : undefined
+        }
+      >
         {createElement(
           headingTag(child),
           { className: "body-disclosure__heading" },

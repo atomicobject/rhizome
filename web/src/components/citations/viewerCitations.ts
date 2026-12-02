@@ -9,7 +9,6 @@ import {
   clearProposal,
   getCaptureState,
   hoverTarget,
-  pickFocusedAndAttach,
   propose,
   setPicking,
   togglePick,
@@ -34,7 +33,7 @@ export const CITE_PICK_COMMAND = "cite-pick";
 type FrameRect = [number, number, number, number];
 
 export type ViewerCitation =
-  | { type: "cite-selection"; quote: CaptureContent | null; rect: FrameRect }
+  | { type: "cite-selection"; quote: CaptureContent | null; tooLong?: boolean; rect: FrameRect }
   | {
       type: "cite-target";
       phase: "hover" | "pick";
@@ -47,7 +46,7 @@ export type ViewerCitation =
 
 // The fields each capture message may carry beyond the bridge envelope.
 const CITE_FIELDS = new Map<string, readonly string[]>([
-  ["cite-selection", ["text", "prefix", "suffix", "heading", "rect"]],
+  ["cite-selection", ["text", "prefix", "suffix", "heading", "rect", "tooLong"]],
   ["cite-target", ["phase", "key", "label", "text", "heading", "descriptor", "rect"]],
   ["cite-key", ["key"]],
 ]);
@@ -136,7 +135,9 @@ export function parseViewerCitation(type: string, fields: Fields): ViewerCitatio
     const quote = quoteFrom(fields);
     const rect = frameRect(fields.rect);
 
-    return quote && rect ? { type, quote, rect } : null;
+    if (fields.tooLong !== undefined && fields.tooLong !== true) return null;
+
+    return quote && rect ? { type, quote, rect, tooLong: fields.tooLong === true } : null;
   }
 
   if (type === "cite-target") {
@@ -200,6 +201,7 @@ export function receiveViewerCitation(citation: ViewerCitation, viewer: CitingVi
           owner,
           rect: toViewport(citation.rect, frame),
           valid,
+          tooLong: citation.tooLong,
           candidate: { ...citation.quote, source },
         });
 
@@ -226,8 +228,21 @@ export function receiveViewerCitation(citation: ViewerCitation, viewer: CitingVi
     case "cite-key":
       // Keys pressed in the frame never reach this window, so the frame forwards these.
       if (citation.key === "Escape") setPicking(false);
-      else if (citation.key === "Enter") pickFocusedAndAttach();
-      else if (getCaptureState().proposal?.owner === owner)
+      else if (citation.key === "Enter") {
+        const { picking, hover, picks } = getCaptureState();
+
+        if (!picking) return;
+
+        if (
+          hover?.owner === owner &&
+          !picks.some((pick) => pick.owner === owner && pick.identity === hover.identity)
+        )
+          togglePick(hover);
+        // A frame can request focus, but only our own Attach button commits a pick.
+        window.requestAnimationFrame(() =>
+          document.querySelector<HTMLElement>("[data-cite-attach]")?.focus(),
+        );
+      } else if (getCaptureState().proposal?.owner === owner)
         document.querySelector<HTMLElement>("[data-cite-action]")?.focus();
   }
 }

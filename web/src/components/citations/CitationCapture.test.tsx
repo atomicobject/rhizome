@@ -110,6 +110,15 @@ describe("quoting from the page", () => {
     expect(citeButton()).toBeNull();
   });
 
+  it("asks the reader to shorten a quote that would be clipped", async () => {
+    const root = shell(`<p>${"a".repeat(8001)}</p>`);
+    start();
+    const text = textIn(root.querySelector(".app-shell__main p"));
+    await select(text, 0, text, 8001);
+    expect(screen.getByRole("button", { name: "Shorten selection" })).toBeDisabled();
+    expect(attached).toHaveLength(0);
+  });
+
   it("quotes a chat message with its session and speaker, one message at a time", async () => {
     const root = shell(
       "",
@@ -197,6 +206,26 @@ describe("selecting items for chat", () => {
     expect(followed).toHaveBeenCalledTimes(1);
   });
 
+  it("attaches picks from both pages if the first row has left the DOM", () => {
+    const root = shell(TENSIONS);
+    start();
+    fireEvent.click(screen.getByRole("button", { name: "Select for chat" }));
+    const first = root.querySelector("tr:last-child td");
+
+    if (!first) throw new Error("missing row");
+    fireEvent.click(first);
+    first.closest("table")?.remove();
+    const next = document.createElement("p");
+    next.textContent = "New page content";
+    root.querySelector(".app-shell__main")?.append(next);
+    fireEvent.click(next);
+    fireEvent.click(screen.getByRole("button", { name: "Attach 2" }));
+    expect(attached[0].map((item) => item.label)).toEqual([
+      "Pilot review date",
+      "New page content",
+    ]);
+  });
+
   it("drops uncommitted picks on Escape", () => {
     const root = shell(TENSIONS);
     start();
@@ -257,7 +286,7 @@ describe("selecting items for chat", () => {
     fireEvent.click(screen.getByRole("button", { name: "Attach" }));
 
     expect(attached[0]?.[0]?.inspection).toEqual({
-      provenance: "renderer-declared",
+      provenance: "native",
       primary: { notePath: "products/pilot/tensions.md", kind: "section" },
     });
   });

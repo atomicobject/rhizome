@@ -109,7 +109,7 @@ const htmlViewerBridge = `(function(config) {
     for (let node = element; node && node !== document.body && budget > 0; node = node.parentElement) {
       for (let sibling = node.previousElementSibling; sibling && budget > 0; sibling = sibling.previousElementSibling, budget -= 1) {
         const found = sibling.matches(CITE_HEADING) ? [sibling] : sibling.querySelectorAll(CITE_HEADING);
-        const text = found.length ? citeRead(found[found.length - 1]) : "";
+        const text = found.length ? citeCellText(found[found.length - 1]) : "";
         if (text) return citeClip(text, 200);
       }
     }
@@ -122,7 +122,7 @@ const htmlViewerBridge = `(function(config) {
     if (!cell.querySelector(CITE_CONTROL)) return citeRead(cell);
     const copy = cell.cloneNode(true);
     copy.querySelectorAll(CITE_CONTROL).forEach(function(control) { control.remove(); });
-    return citeSquash(copy.textContent);
+    return citeSquash(copy.textContent) || citeRead(cell);
   }
   function citeContent(element) {
     const values = element.matches('tr, [role="row"]') ? citeCells(element).map(citeCellText) : [];
@@ -131,9 +131,9 @@ const htmlViewerBridge = `(function(config) {
       const header = table && (table.querySelector("thead tr") || Array.prototype.find.call(table.querySelectorAll('[role="row"]'), function(row) {
         return citeCells(row).some(function(cell) { return cell.matches('[role="columnheader"]'); });
       }));
-      const names = header && header !== element ? citeCells(header).map(citeCellText) : [];
-      const named = names.length === values.length && names.every(Boolean);
-      return { label: values.find(Boolean) || "", text: named ? names.map(function(name, index) { return name + ": " + values[index]; }).join("\n") : values.join(" | ") };
+      const names = header && header !== element ? citeCells(header).map(function(cell) { return cell.getAttribute("aria-label") || citeCellText(cell); }) : [];
+      const named = names.length === values.length && names.some(Boolean);
+      return { label: values.find(Boolean) || "", text: named ? names.map(function(name, index) { return name ? name + ": " + values[index] : values[index]; }).filter(Boolean).join("\n") : values.join(" | ") };
     }
     if (element.matches('figure, [role="figure"]')) {
       const caption = element.querySelector("figcaption");
@@ -195,10 +195,10 @@ const htmlViewerBridge = `(function(config) {
     if (selection && selection.rangeCount && !selection.isCollapsed) {
       const range = selection.getRangeAt(0);
       const start = citeElement(range.startContainer);
-      const text = selection.toString().trim();
-      if (text && !citeExcluded(start) && !citeExcluded(citeElement(range.endContainer))) {
+      const text = selection.toString();
+      if (text.trim() && !citeExcluded(start) && !citeExcluded(citeElement(range.endContainer))) {
         const common = citeElement(range.commonAncestorContainer);
-        const block = (common && common.closest(CITE_BLOCK + ", td, th, section, div")) || document.body;
+        const block = common && (common.closest('tr, [role="row"], [data-rhizome-cite]') || common.closest(CITE_BLOCK + ", td, th, section, div")) || document.body;
         const before = document.createRange();
         before.selectNodeContents(block);
         before.setEnd(range.startContainer, range.startOffset);
@@ -211,6 +211,7 @@ const htmlViewerBridge = `(function(config) {
           rect: citeRect(rects.length ? rects[rects.length - 1] : range.getBoundingClientRect()) };
       }
     }
+    if (payload && selection && (selection.toString().length > CITE_TEXT || new TextEncoder().encode(selection.toString()).length > 16384)) payload.tooLong = true;
     if (!payload && !citeOffered) return;
     citeOffered = !!payload;
     try { send("cite-selection", payload || { text: "" }); } catch (_) {}

@@ -23,6 +23,30 @@ describe("data attached to reading selections", () => {
     expect(pick.inspection.lookups[0].arguments.variables.ref).toBe("pilot.md#^review");
   });
 
+  it("keeps a displayed relation count and provides a lookup for the members it could not capture", () => {
+    const capability = {
+      key: "workItems",
+      sourceKind: "computed",
+      semanticRole: "count",
+      sortable: true,
+      groupable: false,
+    };
+
+    const row = {
+      ref: { kind: "NOTE", typeName: "TvProject", notePath: "harbor.md" },
+      fields: { workItems: 6 },
+    };
+
+    const pick = rowTarget(row, [capability]);
+    expect(pick.inspection.coverage).toBe("partial");
+    expect(pick.inspection.values.workItems).toBe(6);
+    expect(pick.inspection.lookups[1].arguments.query).toContain("workItems(first: 25)");
+    expect(pick.inspection.lookups[1].arguments.variables.ref).toBe("harbor.md");
+    expect(rowTarget({ ...row, fields: { workItems: 0 } }, [capability]).inspection.coverage).toBe(
+      "complete",
+    );
+  });
+
   it("keeps a diagnostic's location and reports an oversized omitted field", () => {
     const pick = diagnosticTarget(
       {
@@ -37,6 +61,13 @@ describe("data attached to reading selections", () => {
       "Missing target",
     );
 
+    expect(pick.inspection.subject).toBe("diagnostic");
+    expect(pick.inspection.lookups[0].arguments.variables).toEqual({
+      check: "broken_links",
+      kind: "note",
+      key: "notes/Readout.md",
+    });
+    expect(pick.inspection.lookups[0].arguments.query).toContain("issueKey");
     expect(pick.inspection.values.location).toEqual({ unit: "line", start: 7, end: 7 });
     expect(pick.inspection.omitted).toEqual(["evidence"]);
     expect(pick.inspection.primary?.notePath).toBe("notes/Readout.md");

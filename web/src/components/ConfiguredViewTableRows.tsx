@@ -256,7 +256,7 @@ export const ConfiguredViewTableRow = memo(function ConfiguredViewTableRow({
   return (
     <tr
       className={`configured-view__row${row.resolvedType === "ActionItem" ? " configured-view__row--action" : ""}${selected ? " is-selected" : ""}${isChecked ? " is-checked" : ""}${dirty ? " is-dirty" : ""}${dragging ? " is-dragging" : ""}${dropClass}`}
-      data-rhizome-cite={JSON.stringify(rowTarget(row))}
+      data-rhizome-cite={JSON.stringify(rowTarget(row, capabilities))}
       data-row-key={rowKey}
       data-group-key={groupId}
       tabIndex={tabbable ? 0 : -1}

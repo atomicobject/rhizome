@@ -62,6 +62,18 @@ describe("picking an element", () => {
     });
   });
 
+  it("keeps button-valued cells and sortable labels beside an unnamed checkbox column", () => {
+    const root = page(
+      '<table><thead><tr><th></th><th><button>Project</button></th><th>Count</th></tr></thead><tbody><tr><td><input type="checkbox"/></td><td><button>Harbor</button></td><td><button>6</button></td></tr></tbody></table>',
+    );
+
+    const button = root.querySelector("tbody button");
+    const target = button && targetFor(button, root);
+    expect(target && elementContent(target, root, "view-declared").text).toBe(
+      "Project: Harbor\nCount: 6",
+    );
+  });
+
   it("treats a control inside a row as the row, and a bare control as nothing", () => {
     const root = page(`${TENSIONS}<div><button id="alone">Refresh</button></div>`);
     const inRow = root.querySelector("td button");
@@ -108,7 +120,7 @@ describe("picking an element", () => {
         primary: { notePath: "products/pilot/phase-detail.md", kind: "section", fragment: "t1" },
         related: [{ role: "source", ref: { notePath: "meetings/pilot-review.md", kind: "note" } }],
         values: { assertion: "Pilot review date", resolution: "Unconfirmed" },
-        lookups: [{ tool: "read_node", arguments: { notePath: "products/pilot/phase-detail.md" } }],
+        lookups: [{ tool: "ontology_query", arguments: { query: "{ notes { title } }" } }],
         coverage: "complete",
       },
     });
@@ -138,8 +150,8 @@ describe("picking an element", () => {
         primary: { notePath: "products/pilot/phase-detail.md", kind: "section", fragment: "t1" },
         related: [{ role: "source", ref: { notePath: "meetings/pilot-review.md", kind: "note" } }],
         values: { assertion: "Pilot review date", resolution: "Unconfirmed" },
-        lookups: [{ tool: "read_node", arguments: { notePath: "products/pilot/phase-detail.md" } }],
-        coverage: "complete",
+        lookups: [{ tool: "ontology_query", arguments: { query: "{ notes { title } }" } }],
+        coverage: "partial",
         omitted: ["related"],
       },
     });
@@ -163,7 +175,7 @@ describe("picking an element", () => {
 describe("quoting a selection", () => {
   it("captures the exact words, a few around them, and the nearest heading", () => {
     const root = page(
-      `<h2>Decisions</h2><p>Notes. We confirmed Friday for the pilot review. Next steps follow.</p>`,
+      `<h2>Decisions <button>Open</button></h2><p>Notes. We confirmed Friday for the pilot review. Next steps follow.</p>`,
     );
 
     const text = textOf(root, "p");
@@ -178,6 +190,28 @@ describe("quoting a selection", () => {
       prefix: "Notes.",
       suffix: "Next steps follow.",
     });
+  });
+
+  it("keeps the visible context of a quoted table cell", () => {
+    const root = page(TENSIONS);
+    const title = textOf(root, "td a");
+    const quote = quoteContent(select(title, 0, title, 17), root);
+    expect(quote?.text).toBe("Pilot review date");
+    expect(quote?.suffix).toContain("Unconfirmed");
+    expect(quote?.inspection).toBeUndefined();
+  });
+
+  it("offers a Markdown line only while reading the note", () => {
+    const root = page(
+      '<div class="markdown-editor--readonly"><div class="cm-editor"><div class="cm-line">A saved decision.</div></div></div>',
+    );
+
+    const text = textOf(root, ".cm-line");
+    expect(targetFor(text, root)?.element.className).toBe("cm-line");
+    expect(quoteContent(select(text, 2, text, 7), root)?.text).toBe("saved");
+    root.dataset.citeEditor = "true";
+    expect(targetFor(text, root)).toBeNull();
+    expect(quoteContent(select(text, 2, text, 7), root)).toBeNull();
   });
 
   it("refuses a selection that leaves its root or touches an editable field", () => {

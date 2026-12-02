@@ -407,6 +407,7 @@ function PropertyRow({
                   link.ref ? [{ role: name, ref: link.ref }] : [],
                 ),
                 name,
+                node.field.links?.some((link) => !link.ref),
               ),
             )
       }

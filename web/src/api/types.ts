@@ -863,6 +863,7 @@ export type CitationSource = {
 
 /** The data behind a picked element, as its renderer knew it at capture. */
 export type ElementInspection = {
+  subject?: "record" | "field" | "diagnostic";
   primary?: NodeRef;
   field?: string;
   related?: Array<{ role: string; ref: NodeRef }>;

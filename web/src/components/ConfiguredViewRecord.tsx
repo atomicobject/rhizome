@@ -99,7 +99,10 @@ export function ConfiguredViewRecord({
 
   return (
     <article
-      data-rhizome-cite={JSON.stringify(rowTarget(row, title))}
+      data-rhizome-cite={JSON.stringify(rowTarget(row, capabilities, title))}
+      data-cite-reading-panel
+      data-cite-view-id={viewID}
+      data-cite-view-title={title}
       className="view-record"
       aria-label={`Selected record ${title}`}
     >

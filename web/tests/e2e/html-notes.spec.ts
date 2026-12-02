@@ -243,3 +243,34 @@ test("previews, discards, and saves root metadata without changing authored HTML
   await expect(source).toContainText("Untyped HTML remains useful");
   await expect(source).not.toContainText('"tags"');
 });
+
+test("a quote from an isolated HTML note keeps the note path and rendered text", async ({
+  page,
+}) => {
+  await page.goto("/notes?note=reports%2Fprototype.html");
+  const note = page.frameLocator('iframe[title="Interactive HTML note: reports/prototype.html"]');
+  const reading = note.getByText("2 sales rows loaded", { exact: true });
+  await expect(reading).toBeVisible();
+  await reading.click({ clickCount: 3 });
+  await page.getByRole("button", { name: "Cite selection in chat", exact: true }).click();
+  const chat = page.getByRole("complementary", { name: "Chat" });
+  await chat.getByRole("textbox", { name: "Message" }).fill("What did this report display?");
+
+  const submitted = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /\/api\/agent\/sessions\/[^/]+\/messages$/.test(new URL(response.url()).pathname),
+  );
+
+  await chat.getByRole("button", { name: "Send", exact: true }).click();
+  const response = await submitted;
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const { citations } = response.request().postDataJSON();
+  expect(citations).toHaveLength(1);
+  expect(citations[0]).toMatchObject({
+    kind: "quote",
+    source: { path: "reports/prototype.html" },
+  });
+  expect(citations[0].text.trim()).toBe("2 sales rows loaded");
+  expect(citations[0].inspection).toBeUndefined();
+});

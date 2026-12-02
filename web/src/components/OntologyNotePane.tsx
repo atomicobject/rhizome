@@ -825,14 +825,16 @@ function StructuralNodeView({
               <section
                 key={node.nodeId}
                 className="ontology-struct__child-section"
-                data-rhizome-cite={structuralCite(node)}
                 data-reading-anchor={node.nodeId}
                 ref={(el) => {
                   if (el) sectionRefs.current.set(node.nodeId, el);
                   else sectionRefs.current.delete(node.nodeId);
                 }}
               >
-                <h3 className="ontology-struct__section-title">
+                <h3
+                  className="ontology-struct__section-title"
+                  data-rhizome-cite={structuralCite(node)}
+                >
                   <span>{structuralNodeLabel(node)}</span>
                   {nodeBadge && <span className="ontology-struct__section-badge">{nodeBadge}</span>}
                 </h3>

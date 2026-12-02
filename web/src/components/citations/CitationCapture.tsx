@@ -38,6 +38,7 @@ import {
   elementContent,
   MESSAGE_ROOT,
   quoteContent,
+  exceedsQuoteLimit,
   selectionRect,
   shown,
   targetFor,
@@ -113,15 +114,58 @@ function hostRoot(node: Node, page: () => CiteSource): Root | null {
 
   if (message) return messageRoot(message);
   const shell = element.ownerDocument.querySelector(".app-shell");
-  const main = shell ? element.closest(".app-shell__main") : element.ownerDocument.body;
+
+  const main = shell
+    ? element.closest("[data-cite-reading-panel], .app-shell__main")
+    : element.ownerDocument.body;
 
   if (!main) return null;
 
+  const pane = element.closest<HTMLElement>("[data-cite-note-path]");
+  const view = element.closest<HTMLElement>("[data-cite-view-id]");
+
   return {
-    element: main,
+    element: view ?? pane ?? main,
     quoteOnly: false,
-    provenance: "renderer-declared",
-    source: page,
+    provenance: "native",
+    source: () => {
+      const ambient = page();
+      const path = pane?.dataset.citeNotePath;
+      const issueKey = element.closest<HTMLElement>("[data-issue-key]")?.dataset.issueKey;
+
+      if (issueKey) {
+        const url = new URL(ambient.route ?? "/notes/issues", window.location.origin);
+        url.searchParams.set("issue", issueKey);
+        url.searchParams.delete("note");
+
+        return {
+          ...ambient,
+          kind: "problems",
+          title: "Problems",
+          path: undefined,
+          route: url.pathname + url.search,
+        };
+      }
+
+      const base = path
+        ? {
+            kind: "note",
+            title: ambient.path === path ? ambient.title : (path.split("/").pop() ?? path),
+            path,
+            route: `/notes?${new URLSearchParams({ note: path })}`,
+          }
+        : ambient;
+
+      return view
+        ? compact({
+            ...base,
+            kind: "view",
+            title: view.dataset.citeViewTitle || base.title,
+            viewId: view.dataset.citeViewId,
+            state: view.dataset.citeViewState,
+          })
+        : base;
+    },
     valid: () => element.isConnected && shown(element),
   };
 }
@@ -222,6 +266,7 @@ function watchDocument(
       owner,
       rect: toViewport(rect, frame),
       valid: root.valid,
+      tooLong: selection ? exceedsQuoteLimit(selection.toString()) : false,
       candidate: { ...content, source: root.source() },
       done: () => doc.getSelection()?.collapseToEnd(),
     });
@@ -521,6 +566,7 @@ function PickTray({ capture }: { capture: CaptureState }) {
         <button
           type="button"
           className="is-primary"
+          data-cite-attach
           disabled={picks.length === 0}
           onClick={attachPicks}
         >
@@ -548,8 +594,13 @@ export function CaptureOverlay() {
           data-cite-action
           className="cite-action"
           style={actionStyle(proposal.rect)}
-          aria-label="Cite selection in chat"
-          title="Add this quote to the chat draft"
+          disabled={proposal.tooLong}
+          aria-label={proposal.tooLong ? "Shorten selection" : "Cite selection in chat"}
+          title={
+            proposal.tooLong
+              ? "Select a shorter passage to quote"
+              : "Add this quote to the chat draft"
+          }
           // Keeps the page's selection while the pointer presses Cite.
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => citeProposal()}
@@ -558,12 +609,14 @@ export function CaptureOverlay() {
           }}
         >
           <QuoteIcon />
-          Cite
+          {proposal.tooLong ? "Shorten selection" : "Cite"}
         </button>
       ) : null}
       {picking
         ? picks.map((pick, index) =>
-            pick.measure ? <Outline key={pick.key} hover={pick} picked={index + 1} /> : null,
+            pick.measure && pick.valid() ? (
+              <Outline key={pick.key} hover={pick} picked={index + 1} />
+            ) : null,
           )
         : null}
       {picking && hover && !picks.some((pick) => pick.identity === hover.identity) ? (
@@ -579,7 +632,10 @@ export function CaptureOverlay() {
 export function CitationCapture() {
   const context = useViewContext();
   const page = useRef(pageSource(context));
-  page.current = pageSource(context);
+  page.current = {
+    ...pageSource(context),
+    route: window.location.pathname + window.location.search + window.location.hash,
+  };
 
   useEffect(() => watchWindow(() => page.current), []);
 

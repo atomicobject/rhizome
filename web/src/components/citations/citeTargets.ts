@@ -1,54 +1,18 @@
+import { selectedRowText } from "./tableRowText";
 // What a person can cite on a page, read from the DOM that displays it
 // (docs/design/chat-citations.md). The same rules run on the workbench's own
 // document and inside same-origin view frames, so nothing here assumes the
 // host's window: every check goes through the node's own document.
-import { isJsonObject, isString, type JsonObject } from "../../api/parse";
-import type { NodeRef } from "../../api/types";
+import { isJsonObject, isString } from "../../api/parse";
+import type { NodeRef, CitationSource as CiteSource, ElementInspection } from "../../api/types";
+import type { CitationCandidate } from "../chat/citation";
 
-/** The window event a capture dispatches; the composer adds each candidate to its draft. */
-export const ATTACH_CITATIONS_EVENT = "rhizome:attach-citations";
+export type { CiteSource, ElementInspection, CitationCandidate };
 
-/** The attribute a renderer, the view kit, or static HTML puts on the element that owns a row or card. */
+export { ATTACH_CITATIONS_EVENT } from "../chat/citation";
+
+/** The attribute shared by native rows, kit components and static HTML. */
 export const CITE_DESCRIPTOR_ATTRIBUTE = "data-rhizome-cite";
-
-/** Where a citation came from. The host fills it in; page content never does. */
-export type CiteSource = {
-  kind: string;
-  title: string;
-  route?: string;
-  path?: string;
-  viewId?: string;
-  sessionId?: string;
-  messageId?: string;
-  role?: string;
-  /** The page state the capture saw inside its source, such as an experience page's location. */
-  state?: string;
-};
-
-export type ElementInspection = {
-  primary?: NodeRef;
-  field?: string;
-  related?: Array<{ role: string; ref: NodeRef }>;
-  values?: JsonObject;
-  lookups?: Array<{ tool: string; arguments: JsonObject }>;
-  coverage?: "complete" | "partial" | "unknown";
-  /** How the host obtained the declaration; never taken from the page. */
-  provenance?: string;
-  omitted?: string[];
-};
-
-export type CitationCandidate = {
-  kind: "quote" | "element";
-  label: string;
-  text: string;
-  source: CiteSource;
-  heading?: string;
-  prefix?: string;
-  suffix?: string;
-  note?: string;
-  /** Elements only: what the renderer declared about the data behind it. */
-  inspection?: ElementInspection;
-};
 
 /** What a renderer declares about the element that owns a row or card. */
 export type CiteTarget = { label: string; inspection?: Omit<ElementInspection, "provenance"> };
@@ -76,8 +40,14 @@ export const LIMITS = {
   values: 16 * 1024,
 } as const;
 
+/** A quote is exact. Ask for a shorter selection before it would be clipped. */
+export function exceedsQuoteLimit(text: string) {
+  return text.length > LIMITS.text || new TextEncoder().encode(text).byteLength > 16_384;
+}
+
 // Fields, editors, and the composer keep their own selection and keys.
 const EDITABLE = [
+  "[data-cite-editor]",
   "input",
   "textarea",
   "select",
@@ -100,7 +70,7 @@ const CHROME = [
   '[role="dialog"]',
   ".app-shell__nav",
   ".workbench-sidebar",
-  "[data-right-pane]",
+  "[data-right-pane]:not(:has([data-cite-reading-panel]))",
   // The Agent page quotes its messages through their own roots.
   ".agent-workspace",
   "[data-cite-exclude]",
@@ -198,6 +168,10 @@ export function excluded(node: Node): boolean {
 
   if (!element) return true;
 
+  const readonlyLine = element.closest(".markdown-editor--readonly .cm-line");
+
+  if (readonlyLine && !element.closest("[data-cite-editor]")) return !shown(element);
+
   return Boolean(element.closest(EDITABLE) || element.closest(CHROME)) || !shown(element);
 }
 
@@ -215,7 +189,7 @@ export function headingFor(element: Element, root: Element): string | undefined 
         ? sibling
         : [...sibling.querySelectorAll(HEADING)].pop();
 
-      const text = heading ? readable(heading) : "";
+      const text = heading ? cellText(heading) : "";
 
       if (text) return clip(text, LIMITS.heading);
     }
@@ -241,7 +215,7 @@ function cellText(cell: Element): string {
 
   for (const control of copy.querySelectorAll(CONTROL)) control.remove();
 
-  return squash(copy.textContent ?? "");
+  return squash(copy.textContent ?? "") || readable(cell);
 }
 
 /** The column names of `row`'s table, when its header row lines up with the row. */
@@ -256,13 +230,26 @@ function columnNames(row: Element, width: number): string[] | null {
     null;
 
   if (!header || header === row) return null;
-  const names = cellsOf(header).map(cellText);
 
-  return names.length === width && names.every(Boolean) ? names : null;
+  const names = cellsOf(header).map(
+    (cell) => cell.getAttribute("aria-label")?.trim() || cellText(cell),
+  );
+
+  return names.length === width && names.some(Boolean) ? names : null;
 }
 
 /** A row's cells, named by column where the table says. */
 function rowContent(row: Element): Pick<CaptureContent, "label" | "text"> {
+  if (
+    row.matches("tr[data-row-key]") &&
+    row.ownerDocument.defaultView &&
+    row instanceof row.ownerDocument.defaultView.HTMLTableRowElement
+  ) {
+    const text = selectedRowText(row);
+
+    if (text) return { label: cellsOf(row).map(cellText).find(Boolean) || "", text };
+  }
+
   const values = cellsOf(row).map(cellText);
 
   if (values.length === 0) return { label: readable(row), text: readable(row) };
@@ -271,7 +258,11 @@ function rowContent(row: Element): Pick<CaptureContent, "label" | "text"> {
   return {
     label: values.find(Boolean) ?? "",
     text: names
-      ? names.map((name, index) => `${name}: ${values[index]}`).join("\n")
+      ? names
+          .flatMap((name, index) =>
+            name ? [`${name}: ${values[index]}`] : values[index] ? [values[index]] : [],
+          )
+          .join("\n")
       : values.join(" | "),
   };
 }
@@ -322,6 +313,10 @@ export function targetFor(node: Node, root: Element): Target | null {
   if (!element || !root.contains(element) || excluded(element) || element.closest(MESSAGE_ROOT))
     return null;
 
+  const line = element.closest(".markdown-editor--readonly .cm-line");
+
+  if (line && root.contains(line)) return { element: line, descriptor: null };
+
   const declared = element.closest(`[${CITE_DESCRIPTOR_ATTRIBUTE}]`);
 
   if (declared && root.contains(declared))
@@ -332,7 +327,18 @@ export function targetFor(node: Node, root: Element): Target | null {
   if (block && root.contains(block) && readable(block) + accessibleName(block))
     return { element: block, descriptor: null };
 
-  if (element.closest(CONTROL)) return null;
+  const control = element.closest(CONTROL);
+
+  if (control) {
+    if (
+      root.contains(control) &&
+      control.matches("button, [role=button]") &&
+      control.querySelector("h1, h2, h3, h4, p, [data-record-key]")
+    )
+      return { element: control, descriptor: null };
+
+    return null;
+  }
 
   // Unmarked HTML, such as a card built of divs: the nearest box with a
   // readable amount of text.
@@ -374,7 +380,11 @@ export function elementContent(target: Target, root: Element, provenance: string
 
 /** The nearest readable block a quote sits in, for its surrounding words. */
 function quoteBlock(node: Node, root: Element): Element {
-  const block = elementOf(node)?.closest(`${BLOCK}, td, th, section, div`);
+  const element = elementOf(node);
+
+  const block =
+    element?.closest('tr, [role="row"], [data-rhizome-cite]') ??
+    element?.closest(`${BLOCK}, td, th, section, div`);
 
   return block && root.contains(block) ? block : root;
 }
@@ -396,9 +406,9 @@ export function quoteContent(selection: Selection | null, root: Element): Captur
   )
     return null;
 
-  const text = selection.toString().trim();
+  const text = selection.toString();
 
-  if (!text) return null;
+  if (!text.trim()) return null;
   const document = root.ownerDocument;
   const block = quoteBlock(range.commonAncestorContainer, root);
   const before = document.createRange();
@@ -471,6 +481,17 @@ export function parseNodeRef(value: unknown): NodeRef | null {
   if (!isObject(value) || !safeString(value.notePath, 1024) || !safeString(value.kind, 64))
     return null;
 
+  const path = value.notePath;
+
+  if (
+    path.startsWith("/") ||
+    path.includes("\\") ||
+    /^[A-Za-z]:/.test(path) ||
+    path.split("/").includes("..") ||
+    new TextEncoder().encode(path).byteLength > 1024
+  )
+    return null;
+
   const ref: NodeRef = { notePath: value.notePath, kind: value.kind };
 
   for (const key of NODE_REF_STRINGS) {
@@ -501,6 +522,9 @@ function parseInspection(value: unknown, provenance: string): ElementInspection 
   const omitted = new Set<string>();
 
   if (!isObject(value)) return inspection;
+
+  if (value.subject === "diagnostic" || value.subject === "field" || value.subject === "record")
+    inspection.subject = value.subject;
 
   const primary = value.primary === undefined ? null : parseNodeRef(value.primary);
 
@@ -533,8 +557,7 @@ function parseInspection(value: unknown, provenance: string): ElementInspection 
       .slice(0, 10)
       .flatMap((entry) =>
         isObject(entry) &&
-        safeString(entry.tool, 64) &&
-        /^[A-Za-z][\w.-]*$/.test(entry.tool) &&
+        entry.tool === "ontology_query" &&
         isJsonObject(entry.arguments) &&
         jsonSize(entry.arguments) <= 4096
           ? [{ tool: entry.tool, arguments: entry.arguments }]
@@ -552,7 +575,11 @@ function parseInspection(value: unknown, provenance: string): ElementInspection 
   if (Array.isArray(value.omitted))
     for (const entry of value.omitted.slice(0, 32)) if (safeString(entry, 64)) omitted.add(entry);
 
-  if (omitted.size) inspection.omitted = [...omitted];
+  if (omitted.size) {
+    inspection.omitted = [...omitted];
+
+    if (inspection.coverage === "complete") inspection.coverage = "partial";
+  }
 
   return inspection;
 }

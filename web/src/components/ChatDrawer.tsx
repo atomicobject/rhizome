@@ -1,6 +1,7 @@
 // Chat, a tab of the app's one right pane (SPEC-0140). It talks to the same
 // agent chat sessions as the Agent page, and each message carries what the
 // user is looking at.
+import { CitePickToggle } from "./citations/CitationCapture";
 import { useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
@@ -618,7 +619,7 @@ type DrawerStyle = CSSProperties & { "--pane-width": string };
  * The right pane for sections with nothing of their own to show there, so it
  * holds only Chat. Notes hosts Chat as a tab of its own pane instead.
  */
-export function ChatDrawer() {
+export function ChatDrawer({ showPagePicker = false }: { showPagePicker?: boolean } = {}) {
   const ref = useRef<HTMLElement>(null);
   const panes = useShellPanes();
 
@@ -666,6 +667,7 @@ export function ChatDrawer() {
             Chat
           </button>
         </div>
+        {showPagePicker ? <CitePickToggle /> : null}
         <ChatHeaderActions />
         <button
           type="button"

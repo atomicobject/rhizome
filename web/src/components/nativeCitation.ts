@@ -1,12 +1,18 @@
+import { isFiniteNumber } from "../api/parse";
 import { publicWorkspaceRef } from "../api/client";
-import type { NodeRef, ValidationDiagnostic, ViewTableRow } from "../api/types";
+import type {
+  NodeRef,
+  ValidationDiagnostic,
+  ViewFieldCapability,
+  ViewTableRow,
+} from "../api/types";
 
 // This query uses the same locator as Open record. Keep the locator in variables
 // so a path containing quotes or GraphQL punctuation remains a literal value.
 const nodeQuery = `query SelectedRecord($ref: String!) {
   node(ref: $ref) {
     title ref { kind notePath fragment nodeId }
-    neighborhood(first: 10) {
+    neighborhood(direction: BOTH, first: 10) {
       edges { direction relation source { notePath fragment } target { notePath fragment } }
       truncated
     }
@@ -57,17 +63,19 @@ export function recordTarget(
   unresolved = false,
 ) {
   const limited = related.slice(0, 8);
+  const captured = boundedValues(values);
 
   return {
     v: 1,
     label,
     inspection: {
+      subject: field ? ("field" as const) : ("record" as const),
       primary,
       field,
-      ...boundedValues(values),
+      ...captured,
       related: limited,
       coverage:
-        unresolved || limited.length < related.length
+        unresolved || captured.omitted || limited.length < related.length
           ? ("partial" as const)
           : ("complete" as const),
       lookups: [lookup(primary)],
@@ -76,7 +84,11 @@ export function recordTarget(
   };
 }
 
-export function rowTarget(row: ViewTableRow, label = row.title || row.path || row.ref.notePath) {
+export function rowTarget(
+  row: ViewTableRow,
+  capabilities: ViewFieldCapability[] = [],
+  label = row.title || row.path || row.ref.notePath,
+) {
   const related: Related[] = [];
   let unresolved = false;
 
@@ -87,18 +99,57 @@ export function rowTarget(row: ViewTableRow, label = row.title || row.path || ro
     }
   }
 
-  return recordTarget(
+  const counts = capabilities.filter(
+    (field) =>
+      field.semanticRole === "count" &&
+      field.sourceKind === "computed" &&
+      isFiniteNumber(row.fields?.[field.key]),
+  );
+
+  // Tables receive counts without their members. Cards may already have some
+  // member refs. A numeric snapshot cannot establish historical membership.
+  const missingMembers = counts.some(
+    (field) => related.filter((item) => item.role === field.key).length !== row.fields?.[field.key],
+  );
+
+  const { frontmatter, ...fieldsShown } = row.fields ?? {};
+
+  const target = recordTarget(
     label,
     row.ref,
     {
       title: row.title,
-      ...row.fields,
-      relationValues: row.relationValues,
+      ...fieldsShown,
+      frontmatter,
     },
     related,
     undefined,
-    unresolved,
+    unresolved || missingMembers,
   );
+
+  const type = row.ref.typeName || row.resolvedType;
+  const graphName = /^[_A-Za-z][_0-9A-Za-z]*$/;
+
+  const fields = counts.flatMap((field) => {
+    const key = field.canonicalField || field.key;
+
+    return graphName.test(key) ? [key] : [];
+  });
+
+  if (type && graphName.test(type) && fields.length) {
+    target.inspection.lookups.push({
+      tool: "ontology_query",
+      arguments: {
+        query: `query CurrentMembers($ref: String!) { node(ref: $ref) { ... on ${type} { ${fields
+          .slice(0, 8)
+          .map((name) => `${name}(first: 25) { title ref { notePath fragment nodeId } }`)
+          .join(" ")} } } }`,
+        variables: { ref: publicWorkspaceRef(row.ref) },
+      },
+    });
+  }
+
+  return target;
 }
 
 export function diagnosticTarget(issue: ValidationDiagnostic, label: string) {
@@ -109,21 +160,38 @@ export function diagnosticTarget(issue: ValidationDiagnostic, label: string) {
   const primary = primaryPath && notes.has(primaryPath) ? noteRef(primaryPath) : undefined;
   const affected = paths.filter((path) => path !== primaryPath && notes.has(path));
 
+  const captured = boundedValues({ ...issue });
+
+  const statusLookup = {
+    tool: "ontology_query",
+    arguments: {
+      query: `query CurrentWarning($check: String!, $kind: String!, $key: String) {
+        validation(check: $check, scopeKind: $kind, scopeKey: $key) {
+          status generation publishedGeneration staleReason checks { name outcome issueCount issues(first: 100) { issueKey message path line } }
+        }
+      }`,
+      variables: {
+        check: issue.check,
+        kind: primary ? "note" : primaryPath ? "file" : "global",
+        key: primaryPath,
+      },
+    },
+  };
+
   return {
     v: 1,
     label,
     inspection: {
       primary,
+      subject: "diagnostic" as const,
       field: issue.location?.field || issue.field,
-      ...boundedValues({ ...issue }),
+      ...captured,
       related: affected.slice(0, 8).map((path) => ({ role: "affected note", ref: noteRef(path) })),
       coverage:
-        affected.length > 8 || paths.some((path) => !notes.has(path)) ? "partial" : "complete",
-      lookups: primary
-        ? [lookup(primary)]
-        : primaryPath
-          ? [{ tool: "file_context", arguments: { files: [primaryPath] } }]
-          : [],
+        captured.omitted || affected.length > 8 || paths.some((path) => !notes.has(path))
+          ? "partial"
+          : "complete",
+      lookups: [statusLookup, ...(primary ? [lookup(primary)] : [])],
       provenance: "native",
     },
   };
