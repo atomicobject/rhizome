@@ -94,3 +94,26 @@ test('a shared projection scopes rows by tag, and looks a record up only among t
   const counted = await run('inventory.js', { type: 'AOKBModel_flow_single', groupBy: [], aoProducts: ['alpha'] });
   assert.deepEqual([counted.counted, counted.outOfScope], [2, 2]);
 });
+
+// In a shared projection an alpha record may name a beta record. The link keeps its authored
+// value but never hands back the other product's row, and counts as neither resolved nor broken.
+test('a shared projection withholds the target of a link to another product\'s record', async t => {
+  const flow = 'artifacts/_assets/_model/flow.yaml';
+  const link = (value, fragment) => ({ value, resolved: Boolean(fragment), ref: fragment ? { notePath: flow, fragment, typeName: 'AOKBModel_flow_single' } : null });
+  const signup = record(flow, 'record:v1:signup', ['alpha']);
+  signup.workspace.fields.push({ name: 'v_next', values: ['billing', 'login', 'gone'], links: [link('billing', 'record:v1:billing'), link('login', 'record:v1:login'), link('gone')] });
+  const run = account(t, {
+    '.kb/config/vault.md': '---\nproductMode: multi\nschemaVersion: 8\n---\n',
+    '.rhizome/modules/ao-kb/bindings/knowledge-manifest.json': '{"status": "ready", "context": {"products": ["alpha", "beta"]}}',
+  }, { AOKBModel_flow_single: [record(flow, 'record:v1:billing', ['beta']), signup, record(flow, 'record:v1:login', ['*'])] });
+  const out = async aoProducts => JSON.parse(JSON.stringify((await run('model-links.js', { aoProducts, record: `${flow}#record:v1:signup` })).out.find(f => f.field === 'v_next').links));
+  assert.deepEqual(await out(['alpha']), [
+    { value: 'billing', outOfScope: true },
+    { value: 'login', resolved: true, to: `${flow}#record:v1:login`, type: 'AOKBModel_flow_single' },
+    { value: 'gone', resolved: false, to: null },
+  ]);
+  const kind = (await run('model-links.js', { aoProducts: ['alpha'] })).kinds[0];
+  assert.deepEqual(kind.fields.v_next, { resolved: 1, unresolved: 1, outOfScope: 1 });
+  assert.deepEqual(kind.unresolved.first.map(u => u.value), ['gone']);
+  assert.deepEqual((await out(null))[0], { value: 'billing', resolved: true, to: `${flow}#record:v1:billing`, type: 'AOKBModel_flow_single' }, 'an account-wide read resolves it');
+});

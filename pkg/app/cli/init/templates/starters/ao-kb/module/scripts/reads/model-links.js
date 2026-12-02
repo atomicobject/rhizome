@@ -1,7 +1,8 @@
 // How the product model's records connect: for each kind, which declared reference values
-// resolve, which point at nothing, which records no other kind references (by source kind
-// and field), and which records cite neither a claim nor a decision. Read-only; model edits
-// go through AO's system-model workflow.
+// resolve, which point at nothing, which name another product's record in a shared projection
+// (out of scope), which records no other kind references (by source kind and field), and which
+// records cite neither a claim nor a decision. Read-only; model edits go through AO's
+// system-model workflow.
 // rzm agent code execute --session-id <id> --input '{"aoProducts": null, "kinds": ["screen","flow"]}' < .rhizome/modules/ao-kb/scripts/reads/model-links.js
 // With "record": "<notePath>#<fragment>" it returns that record's links in and out instead.
 const args = input?.input ?? input ?? {};
@@ -50,13 +51,17 @@ const kindOfType = new Map(concrete.map(t => [t.type, t.kind]));
 
 const scoped = records.filter(rec => lib.modelReaches(fieldValues(rec, 'v_products'), scope, aoProducts));
 const byKey = new Map(scoped.map(r => [keyOf(r.ref), r]));
+// A shared projection loads every product's rows, so a link can resolve to a row outside the
+// scope. It keeps its authored value but neither resolves nor counts as broken.
+const loaded = new Set(records.map(r => keyOf(r.ref)));
+const outside = l => l.resolved && l.ref && loaded.has(keyOf(l.ref)) && !byKey.has(keyOf(l.ref));
 
 // Incoming references: target record -> set of "sourceKind.field".
 const incoming = new Map();
 for (const rec of scoped) {
   for (const f of rec.workspace?.fields ?? []) {
     for (const l of f.links ?? []) {
-      if (!l.resolved || !l.ref?.typeName?.startsWith('AOKBModel_')) continue;
+      if (!l.resolved || !l.ref?.typeName?.startsWith('AOKBModel_') || outside(l)) continue;
       const k = keyOf(l.ref);
       const via = `${rec.kind}.${f.name}`;
       (incoming.get(k) ?? incoming.set(k, new Map()).get(k)).set(via, (incoming.get(k)?.get(via) ?? 0) + 1);
@@ -71,7 +76,7 @@ if (args.record) {
   if (!rec) return { error: `No model record ${args.record} in scope.` };
   return {
     ...label(rec), kind: rec.kind, origin: rec.origin,
-    out: (rec.workspace?.fields ?? []).filter(f => f.links?.length).map(f => ({ field: f.name, links: f.links.map(l => ({ value: l.value, resolved: l.resolved, to: l.ref ? keyOf(l.ref) : null, type: l.ref?.typeName })) })),
+    out: (rec.workspace?.fields ?? []).filter(f => f.links?.length).map(f => ({ field: f.name, links: f.links.map(l => outside(l) ? { value: l.value, outOfScope: true } : { value: l.value, resolved: l.resolved, to: l.ref ? keyOf(l.ref) : null, type: l.ref?.typeName }) })),
     in: Object.fromEntries(incoming.get(args.record) ?? []),
     decision: fieldValues(rec, 'v_decision'),
   };
@@ -80,7 +85,7 @@ if (args.record) {
 // Which source kind and field can point at each target kind (from resolved links seen).
 const pointsAt = new Map();
 for (const rec of scoped) for (const f of rec.workspace?.fields ?? []) for (const l of f.links ?? []) {
-  if (!l.resolved || !l.ref?.typeName?.startsWith('AOKBModel_')) continue;
+  if (!l.resolved || !l.ref?.typeName?.startsWith('AOKBModel_') || outside(l)) continue;
   const target = kindOfType.get(l.ref.typeName);
   (pointsAt.get(target) ?? pointsAt.set(target, new Set()).get(target)).add(`${rec.kind}.${f.name}`);
 }
@@ -97,8 +102,9 @@ const report = kinds.map(kind => {
     let claim = false;
     for (const f of rec.workspace?.fields ?? []) {
       for (const l of f.links ?? []) {
-        const s = (fields[f.name] ??= { resolved: 0, unresolved: 0 });
-        if (l.resolved) { s.resolved++; if (l.ref?.typeName === 'Assertion') claim = true; }
+        const s = (fields[f.name] ??= { resolved: 0, unresolved: 0, outOfScope: 0 });
+        if (outside(l)) s.outOfScope++;
+        else if (l.resolved) { s.resolved++; if (l.ref?.typeName === 'Assertion') claim = true; }
         else { s.unresolved++; unresolved.push({ ...label(rec), field: f.name, value: l.value }); }
       }
     }
