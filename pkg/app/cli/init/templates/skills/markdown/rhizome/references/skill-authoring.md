@@ -29,3 +29,9 @@ When the user opts in:
 The more-specific skill still owns its deliverable. Rhizome mechanics should compose with that workflow, not duplicate its steps. Task-specific skills need at least one realistic command or query example. Record whether the integration is required or optional so future agents do not imply a Rhizome-backed result when the capability was absent.
 
 For repeated activities that need several Rhizome reads, ship a code-mode script when it saves agents from rebuilding the retrieval logic; see `references/skill-scripts.md`.
+
+## Trigger reliably and pair with experiences
+
+- Put concrete command names and task phrases in the first clause of `description` (large skill catalogs truncate long descriptions), and add a conditional routing line in the managed `AGENTS.md` block when shipping in a starter.
+- When Rhizome is an optional enhancement, gate the skill in three places: state the requirement in `description`, open `SKILL.md` with a fast presence check that exits silently when absent, and scope the `AGENTS.md` line to installed environments.
+- When pairing a companion router skill with a custom experience or external workflow toolkit (shared recipes, `SendToChatButton` handoffs, fail-closed authority gates, and multi-model evaluation), read `references/companion-skills.md`.

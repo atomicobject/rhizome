@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 - Building the web UI leaves Git clean. Use `make build` for the full app or `NO_WEB=1 make build` for the CLI without the UI.
+- Build multi-page experiences and companion skills with guidance on shared queries, sidebar panels, and chat handoffs. Custom record pages can wrap long titles with `wrapTitle`, and refreshed repositories can track module scripts in nested `agent/` folders.
+- GraphQL record locators can be passed back to `node` and `nodes` when a note filename contains `#`.
 - Chat agents can delegate tasks to subagents and receive their results automatically. Structured questions and approvals from subagents surface in the root chat. Native CLI subagents have their own read-only timelines.
 - Open shared AO Knowledge from markerless schemaVersion 8 multi-flat accounts while product model setup is pending. Filter assertions by the account's registered product tags.
 - Check the pinned AO KB engine from starter setup, including kb-site 3.158.0. Use Repair with chat to draft a prompt with the setup failure.

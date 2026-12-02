@@ -2,6 +2,7 @@ package init
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -137,4 +138,29 @@ func TestSettingsApplyChangesTheRepositoryAndReportsIt(t *testing.T) {
 	require.Equal(t, []string{"Everything is up to date."}, again.Summary)
 	require.Empty(t, again.Created)
 	require.Empty(t, again.Updated)
+}
+
+func TestRhizomeGitIgnoreAnchorsAgentDir(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	root, _ := setUpRepo(t)
+	gitConfig := filepath.Join(t.TempDir(), "gitconfig")
+	runGit := func(args ...string) (string, error) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+gitConfig, "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	out, err := runGit("init", "-q")
+	require.NoError(t, err, out)
+
+	out, err = runGit("check-ignore", "--no-index", ".rhizome/agent/chat.sqlite")
+	require.NoError(t, err, "top-level .rhizome/agent/ should stay ignored: %s", out)
+
+	out, err = runGit("check-ignore", "--no-index", ".rhizome/modules/demo/scripts/agent/orient.js")
+	var exitErr *exec.ExitError
+	require.ErrorAs(t, err, &exitErr, "expected git check-ignore to exit with status 1: %s", out)
+	require.Equal(t, 1, exitErr.ExitCode(), "%s", out)
 }

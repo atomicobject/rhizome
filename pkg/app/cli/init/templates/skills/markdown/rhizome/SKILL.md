@@ -43,13 +43,13 @@ This skill owns universal Rhizome mechanics. A more-specific workflow skill owns
 | Create or revise ontology-backed Markdown | `references/structured-markdown.md` |
 | Query or diagnose the live ontology | `references/ontology-usage.md` |
 | Configure view mounts, defaults, or native layouts | `references/views.md` |
-| Build a custom HTML/TSX view for a type, group, or node | Load `custom-views`; use `references/views.md` for target discovery |
+| Build a custom HTML/TSX view or multi-page experience | Load `custom-views`; use `references/views.md` for target discovery |
 | Shape the vault to a team's work: a tracker, pipeline, new note type or field, or shared view | `references/customization.md` |
 | Change ontology SDL, migrations, or recipes | `references/ontology-authoring.md` |
 | Bind durable docs to code or graph context | `references/documentation-bindings.md` |
 | Run a report, health check, coverage audit, or structural comparison for a refactor | `references/reports-and-health.md` |
 | Automate vault work with a saved script, module action, or scheduled task | `references/automation.md` |
-| Add Rhizome capabilities to a skill | `references/skill-authoring.md` |
+| Add Rhizome capabilities to a skill, or build a companion skill for an experience | `references/skill-authoring.md`, `references/companion-skills.md` |
 
 Add another reference when the task needs it, for example code-mode mechanics alongside mutation guidance. Reuse context already read this conversation while it still applies. Stop retrieving once you understand the affected boundary, the constraints on it, and the evidence for the next decision; go further only for a concrete missing fact, a conflict, a warning, or a change in scope. Three requests and where they go:
 

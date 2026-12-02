@@ -176,11 +176,7 @@ func (e *executor) resolvedNodeRef(node *resolvedNode) ontology.NodeRef {
 	case node.Note != nil:
 		return ontology.NodeRef{NotePath: node.Note.Path, Kind: ontology.NodeKindNote, TypeName: node.Note.TypeName}
 	case node.Section != nil:
-		kind := ontology.NodeKindSection
-		if noteType := e.schema.Types[node.Section.TypeName]; noteType != nil && noteType.Role == ontoschema.TypeRoleEmbeddedNode {
-			kind = ontology.NodeKindEmbedded
-		}
-		return ontology.NodeRef{NotePath: node.Section.Node.NotePath, Kind: kind, NodeID: node.Section.Node.ID, TypeName: node.Section.TypeName, Fragment: queryFragmentFromSectionID(node.Section.Node.NotePath, node.Section.Node.ID)}
+		return e.sectionNodeRef(node.Section)
 	case node.Code != nil:
 		return codeNodeRef(node.Code)
 	default:

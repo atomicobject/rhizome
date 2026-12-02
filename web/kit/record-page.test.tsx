@@ -32,6 +32,20 @@ describe("RecordPage", () => {
     expect(screen.queryByText("body")).toBeNull();
   });
 
+  it("truncates the title to one line unless asked to wrap it", () => {
+    const title = "Patients receive appointment reminders the day before their visit";
+    const { rerender } = render(<RecordPage title={title} />);
+    const heading = screen.getByRole("heading", { level: 1 });
+
+    expect(heading).toHaveClass("truncate");
+
+    rerender(<RecordPage title={title} wrapTitle />);
+
+    expect(heading).not.toHaveClass("truncate");
+    expect(heading).toHaveClass("wrap-anywhere");
+    expect(heading.textContent).toBe(title);
+  });
+
   it("shows a failed read with a retry in place of the body", () => {
     const retry = vi.fn();
     render(

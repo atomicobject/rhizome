@@ -4,8 +4,9 @@ For a repeated activity that needs several Rhizome reads, a saved code-mode scri
 
 Put mechanics in the script and keep judgment in the skill's prose:
 
-- Paging, coverage, deduplication, and tracking which route reached each record belong in the script. Page until `extensions.typedRoots` reports `complete`, and return the coverage status with the data.
-- Prefer one nested typed query over fanned-out recipe or query calls when reverse fields connect the records. A script may still run a saved recipe that answers part of the question.
+- Paging, coverage, deduplication, and tracking which route reached each record belong in the script. Page until `extensions.typedRoots` reports `complete`, and return the coverage status with the data; reserve a `total` count for complete coverage and report `rowsRead` otherwise.
+- Skip writing a script when the core work is a single GraphQL query or saved recipe.
+- Prefer one nested typed query over fanned-out recipe or query calls when reverse fields connect the records. For independent calls over a dynamic list, follow the batching example in `references/code-mode.md`. A script may still run a saved recipe that answers part of the question.
 - Read the type profile from `ontologyReference` (`profile.lifecycleField`, `gapFields`, `summaryField`, and each enum value's `stage`) instead of hardcoding stage or field names, so the script survives schema edits.
 - Select content that answers the activity's question, including readable summaries or authored sections and meaningful relationships. Counts, timestamps, and missing fields describe the collection but do not explain its subjects.
 - Treat empty optional fields and absent links as context. Report an obligation or problem only when a declared validation rule, policy, or accepted commitment supports it. Do not infer priority or a next action from absence alone.
@@ -52,12 +53,13 @@ const active = rows.filter(r => stageOf[r[life]] === "active");
 const emptyOptionalFields = r => gapFields.filter(f => r[f] == null || r[f] === "" || (Array.isArray(r[f]) && !r[f].length));
 const tally = values => values.reduce((counts, v) => ({ ...counts, [v]: (counts[v] ?? 0) + 1 }), {});
 const since = Date.now() - days * 864e5;
+const complete = coverage?.status === "complete";
 return {
-  type, shape, coverage: coverage?.status ?? "unknown", total: rows.length,
+  type, shape, coverage: coverage?.status ?? "unknown", rowsRead: rows.length, total: complete ? rows.length : undefined,
   byStage: life ? tally(rows.map(r => stageOf[r[life]] ?? "unset")) : undefined,
-  inMotion: { total: active.length, first: active.slice(0, 10)
+  inMotion: { rowsRead: active.length, first: active.slice(0, 10)
     .map(r => ({ title: r.title, path: r.path, [life]: r[life], summary: field(summaryField)?.kind === "section" ? r[summaryField]?.content : r[summaryField], emptyOptionalFields: emptyOptionalFields(r) })) },
-  needsAttention: { total: flagged.length, first: flagged.slice(0, 10).map(r => ({ title: r.title, path: r.path, issues: r.issueCount })) },
+  needsAttention: { rowsRead: flagged.length, first: flagged.slice(0, 10).map(r => ({ title: r.title, path: r.path, issues: r.issueCount })) },
   recentlyChanged: rows.filter(r => Date.parse(r.updatedAt) >= since)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 10)
     .map(r => `${r.updatedAt.slice(0, 10)} ${r.title}`),
