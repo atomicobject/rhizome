@@ -126,9 +126,11 @@ export function check(root, { runCompiler = runCompilerCheck } = {}) {
     // Model records moved from the Product model group into Knowledge (labelled Knowledge Base);
     // a kept, edited view that still mounts Product model no longer shows. Home is now the
     // Knowledge group's default, so a kept view that also claims it (the old overview.yaml) clashes.
-    const retired = /\bgroup:[ \t]*(['"]?)Product model\1[ \t]*(?:[,}#]|$)/m;
-    const knowledge = /\bgroup:[ \t]*(['"]?)Knowledge\1[ \t]*(?:[,}#]|$)/m;
-    const claimsDefault = text => knowledge.test(text) && /\bkind:[ \t]*group\b/.test(text) && /\bdefault:[ \t]*true\b/.test(text) && !/^id:[ \t]*ao-kb\.home[ \t]*$/m.test(text);
+    // `key: value` in block or flow style, either side plain or quoted, with comments stripped.
+    const pair = (key, value) => new RegExp(`(?:^|[{,\\s])(['"]?)${key}\\1[ \\t]*:[ \\t]*(['"]?)${value}\\2[ \\t]*(?=[,}]|$)`, 'm');
+    const uncommented = text => text.replace(/\r\n?/g, '\n').replace(/(^|[ \t])#.*$/gm, '$1');
+    const retired = pair('group', 'Product model');
+    const claimsDefault = text => pair('group', 'Knowledge').test(text) && pair('kind', 'group').test(text) && pair('default', '(?:true|True|TRUE)').test(text) && !pair('id', 'ao-kb\\.home').test(text);
     const modules = existsSync(join(root, '.rhizome/modules')) ? readdirSync(join(root, '.rhizome/modules')).map(m => `.rhizome/modules/${m}/views`) : [];
     const affected = [], defaults = [];
     for (const base of ['.rhizome/views', ...modules]) {
@@ -136,7 +138,7 @@ export function check(root, { runCompiler = runCompilerCheck } = {}) {
       for (const name of readdirSync(join(root, base), { recursive: true })) {
         const path = `${base}/${String(name).split('\\').join('/')}`;
         if (!/\.ya?ml$/.test(path)) continue;
-        const text = read(root, path) ?? '';
+        const text = uncommented(read(root, path) ?? '');
         if (retired.test(text)) affected.push(path);
         else if (claimsDefault(text)) defaults.push(path);
       }

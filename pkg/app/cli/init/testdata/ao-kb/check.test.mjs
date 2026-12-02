@@ -311,6 +311,24 @@ test("a kept view that claims the Knowledge group's default beside Home is named
   assert.doesNotMatch(row.message, /home\.yaml|page\.yaml|area\.yaml|Product model/);
 });
 
+// Views are YAML: the row reads a key however YAML spaces or quotes it, in block or flow style,
+// and never inside a comment.
+test('the view groups row reads YAML spacing and quoting and skips comments', t => {
+  const root = fixture(t, {
+    '.rhizome/views/local/spaced.yaml': 'mount:\n  kind: group\n  group : Product model\n',
+    '.rhizome/views/local/flow.yaml': 'mount: { "group" : \'Product model\' , kind: group }\n',
+    '.rhizome/views/local/commented.yaml': 'mount:\n  kind: group\n  group: Knowledge\n  # group: Product model\n  # default: true\n',
+    '.rhizome/views/local/trailing.yaml': 'mount: {kind: group, group: Knowledge} # was group: Product model, default: true\n',
+    '.rhizome/views/local/claims.yaml': 'id: team.overview\r\nmount:\r\n  kind : group\r\n  group : "Knowledge"\r\n  default : True\r\n',
+    '.rhizome/modules/ao-kb/views/knowledge/home.yaml': 'id: "ao-kb.home"\nmount: {kind: group, group: Knowledge, default: true}\n',
+  });
+  const row = named(root, 'view groups');
+  assert.equal(row.status, 'warning');
+  assert.match(row.message, /2 view\(s\) mount the retired Product model group, so they no longer appear: \.rhizome\/views\/local\/flow\.yaml, \.rhizome\/views\/local\/spaced\.yaml\./);
+  assert.match(row.message, /1 view\(s\) claim the Knowledge group's default, which the starter's Home page holds: \.rhizome\/views\/local\/claims\.yaml\./);
+  assert.doesNotMatch(row.message, /commented|trailing|home\.yaml/);
+});
+
 test('legacy single-product KBs report knowledge supported and every model row not applicable', t => {
   const reason = "Product-model bindings need AO schemaVersion 8; this KB records schemaVersion 5, so the model stage is not applicable. Upgrade the KB with AO's own migration to enable the model.";
   const legacy = (indexReady) => () => ({ starterInstalled: true, bindingsReady: true, knowledgeReady: true, modelReady: false, indexReady, status: 'ready', dependencies: {},
