@@ -1,3 +1,4 @@
+import { diagnosticTarget } from "../nativeCitation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ValidationActionSnapshot, ValidationDiagnostic } from "../../api/types";
@@ -137,6 +138,9 @@ export function IssueRow({
       className={`problems-row${path ? " has-path" : ""}${selected ? " is-selected" : ""}`}
       aria-current={selected ? "true" : undefined}
       tabIndex={diagnostic.issueKey === tabbableKey ? 0 : -1}
+      data-rhizome-cite={JSON.stringify(
+        diagnosticTarget(diagnostic, summary || issueLabel(diagnostic.code)),
+      )}
       data-issue-key={diagnostic.issueKey}
       title={diagnostic.message}
       onClick={() => onSelect(diagnostic)}
@@ -253,7 +257,12 @@ export function DiagnosticDetail({
         </nav>
       </div>
       <h3>{issueLabel(diagnostic.code)}</h3>
-      <p className="problem-detail__message">
+      <p
+        className="problem-detail__message"
+        data-rhizome-cite={JSON.stringify(
+          diagnosticTarget(diagnostic, issueLabel(diagnostic.code)),
+        )}
+      >
         {diagnostic.message || "This item does not satisfy the selected validation check."}
       </p>
       {target && path && (

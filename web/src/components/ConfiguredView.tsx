@@ -298,6 +298,18 @@ export function ConfiguredView({
   return (
     <section
       className={`configured-view${embedded ? " configured-view--embedded" : ""}`}
+      data-cite-view-id={view.id}
+      data-cite-view-title={title}
+      data-cite-view-state={JSON.stringify({
+        variant: execution?.variant,
+        search: execution?.state.search,
+        filters: execution?.state.filters,
+        filterPreset: execution?.state.filterPreset,
+        inputs: execution?.state.inputs,
+        group: execution?.state.group,
+        sort: execution?.state.sort,
+        context,
+      })}
       aria-labelledby={embedded ? undefined : titleID}
       aria-label={embedded ? `${title} view` : undefined}
       aria-busy={loading}

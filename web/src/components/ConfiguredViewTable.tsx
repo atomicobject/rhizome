@@ -447,7 +447,7 @@ export function ConfiguredViewTable({
       <div className="sr-only" aria-live="polite">
         {reorder.announcement}
       </div>
-      {checkedRows.length > 0 && onStageOps && (
+      {checkedRows.length > 0 && (
         <ConfiguredViewBulkBar
           rows={checkedRows}
           profile={profile}

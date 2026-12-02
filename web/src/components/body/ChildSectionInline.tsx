@@ -1,3 +1,4 @@
+import { recordTarget } from "../nativeCitation";
 import { EditablePropertyMark } from "./EditablePropertyMark";
 import { createElement } from "react";
 import { isContentNode, type NodeBodyBlock, type WorkspaceNode } from "../../api/types";
@@ -29,6 +30,11 @@ export function ChildSectionInline({ block, context }: BodyRendererProps) {
 
   return (
     <section
+      data-rhizome-cite={
+        context.mode === "view"
+          ? JSON.stringify(recordTarget(title || child.id, child.ref))
+          : undefined
+      }
       data-reading-anchor={childNodeID || child.id}
       className="body-section"
       data-field={block.fieldName}

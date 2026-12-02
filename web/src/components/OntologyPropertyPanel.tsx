@@ -1,3 +1,4 @@
+import { recordTarget } from "./nativeCitation";
 import { DisclosureChevron } from "./DisclosureChevron";
 import { LocatorWidget } from "./body/PropertyLocatorWidget";
 import { EditablePropertyMark } from "./body/EditablePropertyMark";
@@ -191,6 +192,7 @@ export function OntologyPropertyPanel({
         )}
         {displayable.map((node) => (
           <PropertyRow
+            owner={workspace.node.ref}
             key={node.id}
             node={node}
             editing={editing}
@@ -340,6 +342,7 @@ function orderPropertyFields(
 }
 
 function PropertyRow({
+  owner,
   node,
   editing,
   dirty,
@@ -351,6 +354,7 @@ function PropertyRow({
   links,
 }: {
   node: WorkspaceFieldNode;
+  owner: NodeRef;
   editing: boolean;
   dirty: boolean;
   vaultKey: string | null;
@@ -391,6 +395,21 @@ function PropertyRow({
   return (
     <div
       className={`ontology-properties__row${dirty ? " is-dirty" : ""}${present ? "" : " is-missing"}${long ? " is-long" : ""}`}
+      data-rhizome-cite={
+        editing
+          ? undefined
+          : JSON.stringify(
+              recordTarget(
+                humanizeName(name),
+                owner,
+                { [name]: values },
+                (node.field.links || []).flatMap((link) =>
+                  link.ref ? [{ role: name, ref: link.ref }] : [],
+                ),
+                name,
+              ),
+            )
+      }
       data-field={name}
     >
       <dt className="ontology-properties__key" title={name}>

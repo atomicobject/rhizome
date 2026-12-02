@@ -108,6 +108,30 @@ export default function Home() {
 
 The component is the module's default export: the experience frame renders default exports. An HTML entry, or a module without one, still works but keeps a frame of its own, and validation warns about it.
 
+### Let Chat inspect a displayed record
+
+People can quote text or pick a readable block in a custom view. If a row represents a record, put its reference and the values that produced the display on the row. For the policy list above, add this attribute to the `li`.
+
+```tsx
+data-rhizome-cite={JSON.stringify({
+  v: 1,
+  label: policy.title,
+  inspection: {
+    primary: policy.ref,
+    values: { title: policy.title, summary: policy.summary },
+    lookups: [{
+      tool: "ontology_query",
+      arguments: {
+        query: "query PolicySource($ref: String!) { node(ref: $ref) { title ... on Policy { summary } } }",
+        variables: { ref: policy.ref.notePath },
+      },
+    }],
+  },
+})}
+```
+
+The user can inspect the saved values in Chat. Their agent can call `inspect_element` with the attachment ID and use the lookup to read the current policy. A computed count can also include the contributing record references, their roles and whether the list is complete. For example, [the Knowledge overview](../../../pkg/app/cli/init/templates/starters/ao-kb/module/views/knowledge/overview.tsx) records which assertions contributed to each topic’s member count. Use the full record locator when the source is an embedded item.
+
 ### A record page
 
 `policy.yaml`:

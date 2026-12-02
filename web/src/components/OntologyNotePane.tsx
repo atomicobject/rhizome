@@ -1,3 +1,6 @@
+import { isString } from "../api/parse";
+import { recordTarget } from "./nativeCitation";
+import { targetRefForNode } from "./usePaneStack";
 import { TypeChip } from "./TypeChip";
 import { publicTypeName } from "../lib/typeNames";
 import type { MutableRefObject, ReactNode } from "react";
@@ -730,6 +733,15 @@ function structuralNodeToOutlineSection(node: StructuralNode): RenderedSection {
   };
 }
 
+function structuralCite(node: StructuralNode) {
+  const target = targetRefForNode(node);
+  const ref = isString(target) ? { kind: "NOTE", notePath: target } : target;
+
+  return JSON.stringify(
+    recordTarget(structuralNodeLabel(node), ref, node.properties, [], node.fieldName),
+  );
+}
+
 function StructuralNodeView({
   rootNodes,
   initialAnchor,
@@ -813,6 +825,7 @@ function StructuralNodeView({
               <section
                 key={node.nodeId}
                 className="ontology-struct__child-section"
+                data-rhizome-cite={structuralCite(node)}
                 data-reading-anchor={node.nodeId}
                 ref={(el) => {
                   if (el) sectionRefs.current.set(node.nodeId, el);
@@ -837,7 +850,7 @@ function StructuralNodeView({
                     <div className="ontology-struct__section-collection-label">Included nodes</div>
                     <ul className="ontology-struct__section-list">
                       {nodeListNodes.map((child) => (
-                        <li key={child.nodeId}>
+                        <li key={child.nodeId} data-rhizome-cite={structuralCite(child)}>
                           <button
                             type="button"
                             className="ontology-struct__section-list-item"
@@ -871,6 +884,7 @@ function StructuralNodeView({
                         <section
                           key={child.nodeId}
                           className="ontology-struct__child-section"
+                          data-rhizome-cite={structuralCite(child)}
                           data-reading-anchor={child.nodeId}
                           ref={(el) => {
                             if (el) sectionRefs.current.set(child.nodeId, el);
@@ -921,7 +935,7 @@ function StructuralNodeView({
                   <div className="ontology-struct__section-collection-label">Included nodes</div>
                   <ul className="ontology-struct__section-list">
                     {rootListNodes.map((child) => (
-                      <li key={child.nodeId}>
+                      <li key={child.nodeId} data-rhizome-cite={structuralCite(child)}>
                         <button
                           type="button"
                           className="ontology-struct__section-list-item"
@@ -955,6 +969,7 @@ function StructuralNodeView({
                       <section
                         key={child.nodeId}
                         className="ontology-struct__child-section"
+                        data-rhizome-cite={structuralCite(child)}
                         data-reading-anchor={child.nodeId}
                         ref={(el) => {
                           if (el) sectionRefs.current.set(child.nodeId, el);
@@ -1631,6 +1646,8 @@ export function OntologyNotePane({
 
   return (
     <article
+      data-cite-note-path={canonicalWorkspace?.node.ref.notePath || rendered?.path}
+      data-cite-editor={editing || undefined}
       className={`ontology-pane${content?.source ? " ontology-pane--record" : ""}${editing ? " is-editing" : ""}`}
       ref={paneRef}
     >

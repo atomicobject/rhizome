@@ -11,7 +11,7 @@ import {
   MIN_CONCEPTS,
   MIN_DATED,
 } from "./lib/site.ts";
-import type { Site } from "./lib/site.ts";
+import type { OConcept, Site } from "./lib/site.ts";
 import { cmp } from "./lib/kinds.ts";
 import {
   GapLink,
@@ -28,6 +28,35 @@ import { KindLegend, TopicMap } from "./site/map.tsx";
 import { MarkLegend, Timeline } from "./site/timeline.tsx";
 import { Matrix } from "./site/matrix.tsx";
 import "./knowledge.css";
+
+// Each count is computed from the orientation and Related Concepts reads.
+// Keep the record refs that actually contributed, including when a root was capped.
+function topicTarget(site: Site, concept: OConcept) {
+  const members = site.members.get(concept.path) ?? [];
+  const neighbors = site.related.get(concept.path) ?? [];
+  const inputs = [...members.map(path => ({ role: "member assertion", path })),
+    ...neighbors.map(path => ({ role: "related concept", path }))];
+  const related = inputs.slice(0, 8).flatMap(({ role, path }) => {
+    const ref = site.byPath.get(path)?.ref;
+    return ref ? [{ role, ref }] : [];
+  });
+  return JSON.stringify({
+    v: 1, label: label(concept),
+    inspection: {
+      primary: concept.ref, related,
+      coverage: inputs.length === related.length && !site.incomplete.length ? "complete" : "partial",
+      values: { members: members.length, relatedConcepts: neighbors.length },
+      lookups: [{ tool: "ontology_query", arguments: {
+        query: `query TopicInputs($ref: String!) {
+          node(ref: $ref) { ... on Concept {
+            linkedAssertions { path } linkingAssertions { path }
+            relatedConceptsSection { relatedConcepts { path } }
+          } }
+        }`, variables: { ref: concept.path },
+      } }],
+    },
+  });
+}
 
 function Topics({ site }: { site: Site }) {
   const n = site.concepts.length,
@@ -97,7 +126,7 @@ function Topics({ site }: { site: Site }) {
               <span role="columnheader">Members · Related</span>
             </div>
             {list.map((c) => (
-              <div role="row" key={c.path} className="ak-concept-row">
+              <div role="row" key={c.path} className="ak-concept-row" data-rhizome-cite={topicTarget(site, c)}>
                 <span role="cell">
                   <RecordTitle site={site} path={c.path} />
                 </span>
