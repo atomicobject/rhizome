@@ -84,11 +84,12 @@ test('refresh records what it generated, and keeps and reports a generated view 
     await assert.rejects(readFile(record), {code: 'ENOENT'}, `run ${run}`);
     assert.equal(await readFile(moved, 'utf8'), '# local record page\n', `run ${run}`);
     await assert.rejects(readFile(view(options, 'AOKBModel_group_product_list.yaml')), {code: 'ENOENT'}, 'an unedited view leaves with its kind');
-    assert.deepEqual(kept(manifest), [...(run === 1 ? ['.rhizome/modules/ao-kb/bindings/kept-views/AOKBModel_group_product.yaml'] : []), '.rhizome/modules/ao-kb/views/knowledge/AOKBModel_service_product_list.yaml'], `run ${run}`);
-    assert.equal(manifest.generatedFiles.includes('../views/knowledge/AOKBModel_group_product.yaml'), false, `run ${run}`);
+    // Run 1 moves it and keeps it listed until a refresh finds it gone; run 2 reports the copy once more and drops it.
+    assert.deepEqual(kept(manifest), ['.rhizome/modules/ao-kb/bindings/kept-views/AOKBModel_group_product.yaml', '.rhizome/modules/ao-kb/views/knowledge/AOKBModel_service_product_list.yaml'], `run ${run}`);
+    assert.equal(manifest.generatedFiles.includes('../views/knowledge/AOKBModel_group_product.yaml'), run === 1, `run ${run}`);
     assert.equal((await check({...options, exportModel: withoutGroup(options), checkDependencies: deps})).bindingsReady, true, `run ${run}`);
   }
-  assert.equal(kept(manifest).length, 1);
+  assert.equal(kept(manifest).length, 2);
   assert.equal(manifest.diagnostics.find(d => d.path?.endsWith('service_product_list.yaml')).severity, 'warning');
   await rm(list);
   manifest = await refresh(options);
@@ -219,4 +220,31 @@ test('a KB refreshed before collection views gains them, keeping a view edited o
   assert.deepEqual(kept(manifest), ['.rhizome/modules/ao-kb/views/knowledge/AOKBModel_service_product.yaml', '.rhizome/modules/ao-kb/views/knowledge/AOKBModel_user_product_list.yaml']);
   assert.equal(Object.keys(manifest.generatedHashes).length, manifest.generatedFiles.length);
   assert.equal((await check({...options, checkDependencies: deps})).bindingsReady, true);
+});
+
+// A refresh that stops after writing its manifest but before moving an orphaned edit (a crash,
+// or a move that fails) keeps the edit in the inventory, so the next refresh judges it again.
+test('an orphaned edit whose move did not happen is moved by the next refresh', async t => {
+  const options = await fixture(t);
+  await refresh(options);
+  const record = view(options, 'AOKBModel_group_product.yaml');
+  const moved = path.join(options.directory, 'kept-views/AOKBModel_group_product.yaml');
+  const at = '.rhizome/modules/ao-kb/bindings/kept-views/AOKBModel_group_product.yaml';
+  await writeFile(record, '# local record page\n');
+  const stuck = async (from, to) => {
+    if (String(to).includes(`${path.sep}kept-views${path.sep}`)) throw Object.assign(new Error('simulated stop'), {code: 'EIO'});
+    return rename(from, to);
+  };
+  const first = await refresh({...options, exportModel: withoutGroup(options), renameFile: stuck});
+  assert.equal(await readFile(record, 'utf8'), '# local record page\n', 'the move did not happen');
+  assert.ok(first.diagnostics.some(d => d.code === 'ao_generated_view_kept' && /could not move/.test(d.message)));
+  const saved = await readJSON(path.join(options.directory, 'manifest.json'));
+  assert.ok(saved.generatedFiles.includes('../views/knowledge/AOKBModel_group_product.yaml'), 'the pending orphan stays in the inventory');
+  const retry = await refresh({...options, exportModel: withoutGroup(options)});
+  assert.deepEqual(kept(retry), [at]);
+  assert.equal(await readFile(moved, 'utf8'), '# local record page\n');
+  await assert.rejects(readFile(record), {code: 'ENOENT'});
+  const settled = await refresh({...options, exportModel: withoutGroup(options)});
+  assert.ok(!settled.generatedFiles.includes('../views/knowledge/AOKBModel_group_product.yaml'), 'a moved orphan leaves the inventory');
+  assert.equal(await readFile(moved, 'utf8'), '# local record page\n');
 });

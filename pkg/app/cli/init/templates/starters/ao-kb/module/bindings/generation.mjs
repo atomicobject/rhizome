@@ -71,7 +71,7 @@ export async function publishSet(directory, stage, files, manifest, stagingDirec
   const report = (at, message) => diagnostics.push({code: 'ao_generated_view_kept', severity: 'warning', path: at, message: `ao_generated_view_kept: ${message}`});
   const orphan = (name, to) => {
     const at = path.posix.join(MODULE, path.relative(directory, to).split(path.sep).join('/'));
-    report(at, `${view(name)} was edited after refresh generated it, and its model kind is gone, so refresh moved it to ${at}, outside view discovery. Move it back to views/knowledge if the kind returns, or delete it`);
+    report(at, `${view(name)} was edited after refresh generated it, and its model kind is gone, so refresh moves it to ${at}, outside view discovery (a refresh that stops first moves it next time). Move it back to views/knowledge if the kind returns, or delete it`);
   };
   const staged = new Map();
   const orphans = [];
@@ -107,7 +107,10 @@ export async function publishSet(directory, stage, files, manifest, stagingDirec
       if (staged.has(name)) await renameFile(staged.get(name), target(name));
       else await rm(target(name), {force: true});
     }
-    const published = Object.keys(files).sort();
+    // An orphan stays in the inventory under its baseline until a refresh finds it moved, so a
+    // refresh that stops before the move judges it again and retries.
+    for (const [name] of orphans) kept[name] = baselines[name][0];
+    const published = [...Object.keys(files), ...orphans.map(([name]) => name)].sort();
     const result = {...manifest, generatedFiles: published, generatedHashes: Object.fromEntries(published.map(name => [name, kept[name] ?? hash(files[name])])),
       diagnostics: [...(manifest.diagnostics ?? []), ...diagnostics]};
     const meta = path.join(stagingDirectory, 'manifest.tmp');
