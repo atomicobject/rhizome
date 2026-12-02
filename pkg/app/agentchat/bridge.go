@@ -13,7 +13,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/harness"
 )
 
-func (s *Service) Bridge(ctx context.Context, sessionID, token string, call sessionmcp.Request) (string, error) {
+func (s *Service) Bridge(ctx context.Context, sessionID, token string, call sessionmcp.Request, queryOntology func(context.Context, sessionmcp.OntologyQueryArgs) (string, error)) (string, error) {
 	s.mu.Lock()
 	live := s.live[sessionID]
 	if live == nil || live.starting || s.closing {
@@ -52,6 +52,22 @@ func (s *Service) Bridge(ctx context.Context, sessionID, token string, call sess
 			return "", err
 		}
 		return s.inspectElement(ctx, sessionID, args.AttachmentID)
+	case sessionmcp.OntologyQueryTool:
+		if len(call.Arguments) > 32<<10 {
+			return "", errors.New("ontology_query arguments exceed 32 KiB")
+		}
+		var args sessionmcp.OntologyQueryArgs
+		if err := decodeBridgeArgs(call.Arguments, &args); err != nil {
+			return "", err
+		}
+		args.Query = strings.TrimSpace(args.Query)
+		if args.Query == "" {
+			return "", errors.New("ontology_query requires a query")
+		}
+		if queryOntology == nil {
+			return "", errors.New("ontology_query is unavailable in this session")
+		}
+		return queryOntology(ctx, args)
 	case "orchestrator_capabilities":
 		if err := decodeBridgeArgs(call.Arguments, &struct{}{}); err != nil {
 			return "", err
@@ -97,6 +113,7 @@ func (s *Service) inspectElement(ctx context.Context, sessionID, id string) (str
 	if citation.Inspection == nil {
 		return "", fmt.Errorf("citation [%d] has no saved element data; its captured text is in the message", citation.Number)
 	}
+	citation.Inspection.Subject = citation.Inspection.subject()
 	return bridgeJSON(citation, nil)
 }
 

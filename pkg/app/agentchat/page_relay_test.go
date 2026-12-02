@@ -145,7 +145,7 @@ func TestChatSessionPageOptionsAndRawMessage(t *testing.T) {
 	page := options.MCPServers[0]
 	require.Equal(t, "rhizome_session", page.Name)
 	require.Equal(t, []string{"agent", "session-mcp"}, page.Args)
-	require.ElementsMatch(t, []string{"page_text", "inspect_element", "ask_user", "delegate_task", "task_status", "task_cancel", "task_message", "orchestrator_capabilities"}, page.AutoApproveTools)
+	require.ElementsMatch(t, []string{"page_text", "inspect_element", "ontology_query", "ask_user", "delegate_task", "task_status", "task_cancel", "task_message", "orchestrator_capabilities"}, page.AutoApproveTools)
 	require.Contains(t, page.Env[0], "http://127.0.0.1:12345/api/agent/sessions/"+created.Session.ID+"/bridge")
 	// The token stays out of the launch settings; CLIs put them in process arguments.
 	path, ok := strings.CutPrefix(page.Env[1], "RHIZOME_SESSION_BRIDGE_TOKEN_FILE=")

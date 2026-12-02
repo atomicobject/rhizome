@@ -47,7 +47,10 @@ const citedMessage = `{"content":"Is [2] still current?","clientSubmissionId":"s
 	{"id":"c2","number":2,"kind":"element","label":"Pilot review date","text":"Pilot review date | Unconfirmed","capturedAt":"2026-12-02T10:01:00Z",
 	 "source":{"kind":"view","title":"Pilot phase summary","viewId":"phase-summary","route":"/views/phase-summary"},"note":"Needs a name.",
 	 "inspection":{"primary":{"notePath":"products/pilot/tensions.md","fragment":"^review","kind":"record"},"field":"resolution",
-	  "values":{"Resolution":"Unconfirmed"},"lookups":[{"tool":"ontology_query","arguments":{"query":"{ notes { title } }"}}],"coverage":"complete"}}]}`
+	  "values":{"Resolution":"Unconfirmed"},"lookups":[{"tool":"ontology_query","arguments":{"query":"{ notes { title } }"}}],"coverage":"complete"}},
+	{"id":"c3","number":3,"kind":"element","label":"Broken link","text":"Missing destination","capturedAt":"2026-12-02T10:02:00Z",
+	 "source":{"kind":"problems","title":"Problems"},
+	 "inspection":{"subject":"diagnostic","primary":{"notePath":"products/pilot/tensions.md","kind":"note"},"provenance":"native"}}]}`
 
 func TestChatCitationsThroughHTTP(t *testing.T) {
 	ctx := vaultconfig.WithEnv(t.Context(), testkit.Env(t))
@@ -120,6 +123,8 @@ func TestChatCitationsThroughHTTP(t *testing.T) {
 	require.Contains(t, prompt, "[Rhizome citations]")
 	require.Contains(t, prompt, `[1] {"source":"P1","kind":"quote","label":"Decisions","text":"We confirmed Friday."`)
 	require.Contains(t, prompt, `"attachmentId":"c2"`)
+	require.Contains(t, prompt, `"subject":"record","record":{"notePath":"products/pilot/tensions.md","fragment":"^review"}`)
+	require.Contains(t, prompt, `"subject":"diagnostic","owningNote":{"notePath":"products/pilot/tensions.md"}`)
 	require.True(t, strings.HasSuffix(prompt, "[/Rhizome citations]\n\nIs [2] still current?"))
 	call(http.MethodPost, messages, citedMessage, "", http.StatusAccepted)
 	call(http.MethodPost, messages, strings.Replace(citedMessage, "still current", "current", 1), "", http.StatusConflict)
@@ -138,8 +143,13 @@ func TestChatCitationsThroughHTTP(t *testing.T) {
 	token, err := sessionmcp.ReadToken(<-fake.tokens)
 	require.NoError(t, err)
 	element := inspect(chat, "c2", token, http.StatusOK)
-	require.Equal(t, sent.Citations[1], element)
+	legacy := sent.Citations[1]
+	inspection := *legacy.Inspection
+	inspection.Subject = "record"
+	legacy.Inspection = &inspection
+	require.Equal(t, legacy, element)
 	require.JSONEq(t, `"Unconfirmed"`, string(element.Inspection.Values["Resolution"]))
+	require.Equal(t, sent.Citations[2], inspect(chat, "c3", token, http.StatusOK))
 	inspect(chat, "c1", token, http.StatusBadRequest)
 	inspect(chat, "missing", token, http.StatusNotFound)
 	call(http.MethodPost, "/api/agent/sessions/"+other+"/messages", `{"content":"hello"}`, "", http.StatusAccepted)

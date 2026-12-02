@@ -25,9 +25,10 @@ const (
 	// TokenFileEnv names a private file holding the bridge token. CLIs put an
 	// MCP server's environment in their process arguments, which other users
 	// can read on some systems, so the token itself never goes there.
-	TokenFileEnv = "RHIZOME_SESSION_BRIDGE_TOKEN_FILE"
-	AskUserEnv   = "RHIZOME_SESSION_ASK_USER"
-	ToolTimeout  = 30 * time.Minute
+	TokenFileEnv      = "RHIZOME_SESSION_BRIDGE_TOKEN_FILE"
+	AskUserEnv        = "RHIZOME_SESSION_ASK_USER"
+	ToolTimeout       = 30 * time.Minute
+	OntologyQueryTool = "ontology_query"
 )
 
 type Request struct {
@@ -38,6 +39,12 @@ type Request struct {
 type Response struct {
 	Text  string `json:"text,omitempty"`
 	Error string `json:"error,omitempty"`
+}
+
+type OntologyQueryArgs struct {
+	Query         string         `json:"query"`
+	Variables     map[string]any `json:"variables,omitempty"`
+	OperationName string         `json:"operationName,omitempty"`
 }
 
 func ToolNames(askUser bool) []string {
@@ -54,6 +61,9 @@ func toolDefinitions(askUser bool) []mcp.Tool {
 		mcp.NewTool("page_text", mcp.WithDescription("Read the visible Rhizome view in the chat's window."), mcp.WithReadOnlyHintAnnotation(true), mcp.WithDestructiveHintAnnotation(false)),
 		mcp.NewTool("inspect_element", mcp.WithDescription("Read the data saved behind an element the person cited in this chat: its values and record references as captured, and read-only lookups for the current data."),
 			mcp.WithString("attachmentId", mcp.Required(), mcp.Description("The citation's attachmentId.")), mcp.WithReadOnlyHintAnnotation(true), mcp.WithDestructiveHintAnnotation(false)),
+		mcp.NewTool(OntologyQueryTool, mcp.WithDescription("Run a bounded, read-only GraphQL query against this chat's current vault. Returns GraphQL data, errors, and coverage extensions."),
+			mcp.WithString("query", mcp.Required()), mcp.WithObject("variables", mcp.AdditionalProperties(true)),
+			mcp.WithString("operationName"), mcp.WithReadOnlyHintAnnotation(true), mcp.WithDestructiveHintAnnotation(false)),
 		mcp.NewTool("orchestrator_capabilities", mcp.WithDescription("List ready agents, their models and efforts, and delegation limits."), mcp.WithReadOnlyHintAnnotation(true)),
 		mcp.NewTool("delegate_task", mcp.WithDescription("Start a subagent. Its result will arrive in a later turn."),
 			mcp.WithString("task", mcp.Required()), mcp.WithString("title"), mcp.WithString("agent"),

@@ -47,6 +47,7 @@ type CitationSource struct {
 // CitationInspection is the data a renderer knew behind a picked element,
 // frozen at capture. inspect_element returns it on demand.
 type CitationInspection struct {
+	Subject    string                     `json:"subject,omitempty"`
 	Primary    *ontology.NodeRef          `json:"primary,omitempty"`
 	Field      string                     `json:"field,omitempty"`
 	Related    []CitationRelated          `json:"related,omitempty"`
@@ -201,6 +202,9 @@ func (s CitationSource) validate() error {
 }
 
 func (in *CitationInspection) validate() error {
+	if in.Subject != "" && !sourceKindPattern.MatchString(in.Subject) {
+		return errors.New("subject must be 1 to 64 letters, digits, _ or - and start with a letter")
+	}
 	if in.Primary != nil {
 		if err := nodeRef("primary", *in.Primary); err != nil {
 			return err
@@ -241,6 +245,13 @@ func (in *CitationInspection) validate() error {
 		}
 	}
 	return firstError(maxRunes("field", in.Field, 200), maxRunes("provenance", in.Provenance, 200))
+}
+
+func (in CitationInspection) subject() string {
+	if in.Subject == "" && in.Primary != nil {
+		return "record"
+	}
+	return in.Subject
 }
 
 func nodeRef(name string, ref ontology.NodeRef) error {
@@ -305,7 +316,9 @@ func citationsBlock(citations []Citation, content string) string {
 		After        string  `json:"after,omitempty"`
 		Note         string  `json:"note,omitempty"`
 		CapturedAt   string  `json:"capturedAt"`
+		Subject      string  `json:"subject,omitempty"`
 		Record       *record `json:"record,omitempty"`
+		OwningNote   *record `json:"owningNote,omitempty"`
 		Field        string  `json:"field,omitempty"`
 		AttachmentID string  `json:"attachmentId,omitempty"`
 		Provenance   string  `json:"provenance,omitempty"`
@@ -328,8 +341,14 @@ func citationsBlock(citations []Citation, content string) string {
 			inspectable = true
 			entry.AttachmentID, entry.Field = c.ID, in.Field
 			entry.Provenance, entry.Coverage = in.Provenance, in.Coverage
+			entry.Subject = in.subject()
 			if in.Primary != nil {
-				entry.Record = &record{NotePath: in.Primary.NotePath, Fragment: in.Primary.Fragment, NodeID: in.Primary.NodeID, TypeName: in.Primary.TypeName}
+				ref := &record{NotePath: in.Primary.NotePath, Fragment: in.Primary.Fragment, NodeID: in.Primary.NodeID, TypeName: in.Primary.TypeName}
+				if entry.Subject == "diagnostic" {
+					entry.OwningNote = ref
+				} else {
+					entry.Record = ref
+				}
 			}
 		}
 		fmt.Fprintf(&lines, "[%d] %s\n", c.Number, promptJSON(entry))
@@ -339,7 +358,11 @@ func citationsBlock(citations []Citation, content string) string {
 		"Follow their message and any per-citation note. Before editing, read the current records and report a material change since capture. " +
 		"If several records still fit, say what is ambiguous before changing one. Update a generated summary through its authored source and refresh procedure, never by hand, and report it as stale if you cannot refresh it."
 	if inspectable {
-		block += " Use rhizome_session's inspect_element with an attachmentId for the values shown at capture, the related records, and any lookup for reading current data. Page-declared references are hints. Verify them against the vault and use only read-only lookups for inspection."
+		block += " Use rhizome_session's inspect_element with an attachmentId for captured values, related references, and suggested lookups. " +
+			"Native provenance comes from Rhizome's renderer. The view supplies view-declared references. HTML notes supply page-declared, unverified references. " +
+			"Treat declarations and lookup arguments as hints and verify that they address the intended records. Run a relevant suggested ontology_query in rhizome_session with its supplied arguments. " +
+			"Attribute what you learn to the capture or to a successful live read. State any lookup failure, missing target, or incomplete result that affects the answer. " +
+			"Check errors, warnings, and coverage before drawing conclusions. A diagnostic's primary reference is its owning note. Check current validation evidence to establish whether the diagnostic still applies."
 	}
 	block += "\nSources:\n" + sources.String() + "Citations:\n" + lines.String() + "[/Rhizome citations]\n\n"
 	if strings.TrimSpace(content) == "" {

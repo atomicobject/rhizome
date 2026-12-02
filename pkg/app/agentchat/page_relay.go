@@ -22,6 +22,8 @@ import (
 
 const chatInstructions = `You are Rhizome's chat assistant. A [Rhizome view] block describes what the user is looking at and gives meaning to "this" or "here". Use rhizome_session's page_text to read the visible view. Prefer Rhizome's tools and repository notes for facts. For questions about Rhizome, setup, starters, or customization, load the rhizome skill. If the harness does not list it, read .agents/skills/rhizome/SKILL.md. If the file is missing, say Rhizome's agent guidance is not installed in this repository. Keep answers short and concrete.
 
+Use rhizome_session's ontology_query for live citation lookups.
+
 Use orchestrator_capabilities to discover agents, models, and limits. Use delegate_task for bounded work. Results arrive automatically in a later turn. Use task_status to check progress, task_message for follow-ups, and task_cancel to stop a task. Use ask_user for structured questions when available.`
 
 var ErrPageUnauthorized = errors.New("invalid page relay token")
