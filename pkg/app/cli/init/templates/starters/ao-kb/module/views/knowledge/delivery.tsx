@@ -29,11 +29,11 @@ import {
   writer,
 } from "./lib/delivery.ts";
 import type { Deliverable } from "./lib/delivery.ts";
-import { Incomplete, RecordTitle, plural, useSite } from "./site/data.tsx";
+import { Incomplete, RecordTitle, plural, useKbFacts, useSite } from "./site/data.tsx";
 import { AreaHeader, AreaTabs, ProductFilter } from "./area-tabs.tsx";
 import { FollowUps } from "./model-rows.tsx";
 import { Request } from "./request.tsx";
-import { Mark, day, modelRows, readDelivery } from "./delivery-parts.tsx";
+import { Mark, day, modelRows, readDelivery, scopeRows } from "./delivery-parts.tsx";
 import type { Data, K, ScopeConfig } from "./delivery-parts.tsx";
 import { ScopeTab } from "./delivery-scope.tsx";
 import { ReadinessTab, standing } from "./delivery-readiness.tsx";
@@ -161,7 +161,7 @@ const fact = (r: ModelRow, label: string) => r.facts.find((f) => f.label === lab
 const isOpen = (r: ModelRow) => !/^(done|closed|dropped)$/.test(r.status ?? "");
 const isOverdue = (r: ModelRow) => r.facts.some((f) => f.tone === "risk");
 
-function FollowUpsTab({ k, rows }: { k: K; rows: ModelRow[] }) {
+function FollowUpsTab({ rows }: { rows: ModelRow[] }) {
   const open = rows.filter(isOpen);
   const now = today();
   const urgent = open
@@ -213,7 +213,6 @@ function FollowUpsTab({ k, rows }: { k: K; rows: ModelRow[] }) {
         <Request label="Draft each owner's list" text={REQUESTS.ownerLists()} />
         <span className="ak-d-muted">
           Triage is a request for now: AO KB has no supported writer for it yet.
-          {k.product && " Follow-ups carry no product, so the product filter does not narrow them."}
         </span>
       </div>
       <FollowUps rows={rows} />
@@ -348,8 +347,10 @@ function Body({
   d,
   model,
   kinds,
+  includeUntagged,
 }: {
   site: Site;
+  includeUntagged: boolean;
   d: Data;
   model?: ModelRow[];
   /** The model kinds this KB declares; undefined while they load. */
@@ -360,10 +361,14 @@ function Body({
   const product = typeof params.product === "string" ? params.product : "";
   const products = useMemo(
     () =>
-      uniq(d.claims.flatMap((c) => c.products ?? []))
-        .filter((p) => p !== "*")
+      uniq([
+        ...d.claims.flatMap((c) => c.products ?? []),
+        ...(model ?? []).flatMap((r) => r.products),
+        product,
+      ])
+        .filter((p) => p && p !== "*")
         .sort(),
-    [d],
+    [d, model, product],
   );
   const stems = useMemo(() => {
     const out = new Map<string, string>();
@@ -371,16 +376,21 @@ function Body({
     return out;
   }, [site]);
   const rowOf = useMemo(() => modelRows(model), [model]);
-  const followUps = useMemo(() => (model ?? []).filter((r) => r.kind === "follow-up"), [model]);
+  const followUps = (model ?? []).filter(
+    (r) =>
+      r.kind === "follow-up" &&
+      inProduct(r.productUnknown ? undefined : r.products, product, includeUntagged),
+  );
   const k: K = {
     site,
     d,
     product,
+    includeUntagged,
     rowOf,
     pathOf: (target) =>
       site.byPath.has(`${target}.md`) ? `${target}.md` : stems.get(slugOf(target)),
   };
-  const capabilities = (d.scope.capability ?? []).filter((r) => inProduct(r.products, product));
+  const capabilities = scopeRows(k, "capability");
   const made = useMemo(
     () =>
       deliverables(
@@ -404,6 +414,12 @@ function Body({
         What is in scope and when, whether the project can move on, and what is owed.
       </AreaHeader>
       <Incomplete site={site} />
+      <Incomplete site={d} />
+      {product && d.unknownProducts > 0 && (
+        <p role="alert" className="ak-incomplete">
+          This scope omits records whose product membership could not be read.
+        </p>
+      )}
       <Facts>
         <Fact value={capabilities.length}>
           {capabilities.length === 1 ? "capability" : "capabilities"}
@@ -445,7 +461,7 @@ function Body({
       ) : tab === "deliverables" ? (
         <DeliverablesTab k={k} />
       ) : tab === "followups" ? (
-        <FollowUpsTab k={k} rows={followUps} />
+        <FollowUpsTab rows={followUps} />
       ) : (
         <BriefingsTab k={k} followUps={followUps} />
       )}
@@ -461,19 +477,26 @@ export default function Delivery() {
       queryFn: () => readDelivery(config),
     }),
     model = useModel(),
+    facts = useKbFacts(),
+    { product } = useViewParams(),
     markReady = useMarkReady();
   useEffect(() => {
-    if (site && delivery.data) markReady();
-  }, [site, delivery.data, markReady]);
+    if (site && delivery.data && (!product || !facts.isPending)) markReady();
+  }, [site, delivery.data, product, facts.isPending, markReady]);
   return (
     <main className="ak-page ak-site">
-      <SectionBody status={sectionStatus(query, delivery)} what="definition and delivery">
+      {model.data && <Incomplete site={model.data} />}
+      <SectionBody
+        status={product ? sectionStatus(query, delivery, facts) : sectionStatus(query, delivery)}
+        what="definition and delivery"
+      >
         {() =>
           site &&
           delivery.data && (
             <Body
               site={site}
               d={delivery.data}
+              includeUntagged={facts.data?.includeUntagged === true}
               model={model.data?.rows}
               kinds={model.data?.kinds}
             />

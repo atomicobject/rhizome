@@ -17,7 +17,7 @@ import {
   useViewContext,
 } from "@rhizome/kit";
 import { refKey } from "./lib/knowledge.ts";
-import { CODE_FIELD, codePath, entries, fieldRows, productsOf, scalars } from "./lib/model.ts";
+import { CODE_FIELD, codePath, entries, fieldRows, scalars } from "./lib/model.ts";
 import { headlineOf, usePeople } from "./lib/lenses.ts";
 import type { FieldLink, FieldRow, SourceValue, TypeSpec } from "./lib/model.ts";
 import { readTypeSpecs } from "./data.tsx";
@@ -385,9 +385,7 @@ export default function ModelRecordPage() {
   const headline = record ? headlineOf(record.title, (field) => val(record, field)) : undefined;
   const people = usePeople();
   const facts = record ? headerFacts(record, people) : [];
-  const products = record
-    ? productsOf(vals(record, "products"), { notePath: record.ref.notePath, typeName })
-    : [];
+  const products = record?.products ?? [];
   return (
     <main className="ak-page ak-r-page">
       {/* A model record can be titled by a sentence (a follow-up's text, a requirement's

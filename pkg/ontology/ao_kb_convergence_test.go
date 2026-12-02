@@ -264,6 +264,34 @@ func TestAOProductModelReadsDeclaredKeys(t *testing.T) {
 	require.Equal(t, []any{map[string]any{"title": "Synthetic Release", "aoValue": nil, "aoKey": "R1"}}, result["releases"])
 }
 
+func TestAOModelReadsProductTagsAndContainer(t *testing.T) {
+	static, err := filepath.Glob(filepath.Join(aoStaticKnowledgeSDL, "*.graphql"))
+	require.NoError(t, err)
+	sdl := append(static, "../../testdata/ao-kb/expected-model.graphql", "../../testdata/ao-kb/expected-knowledge.graphql")
+	v := newAOVault(t, "../../testdata/ao-kb/booking",
+		[]string{"**/*.md", "artifacts/_assets/_model/*.yaml"}, sdl...)
+	v.write(aoAccountModel, "features:\n  - id: F1\n    products: [alpha]\n  - id: F2\n    products: beta\n")
+	v.write("artifacts/_assets/_model/collections.yaml", "collections:\n  - id: C1\n    products: [alpha]\n    events:\n      - type: created\n")
+	v.sync(nil, nil)
+
+	result := v.richRead(`{
+		features: aOKBModel_feature_single { title aoProductTags }
+		collections: aOKBModel_collection_single { ref { notePath fragment } aoProductTags }
+		events: aOKBModel_event_single { workspace { parentRef { notePath fragment } } }
+	}`)
+	require.ElementsMatch(t, []any{
+		map[string]any{"title": "F1", "aoProductTags": []any{"alpha"}},
+		map[string]any{"title": "F2", "aoProductTags": []any{"beta"}},
+	}, result["features"])
+	collections := result["collections"].([]any)
+	require.Len(t, collections, 1)
+	collection := collections[0].(map[string]any)
+	require.Equal(t, []any{"alpha"}, collection["aoProductTags"])
+	require.Equal(t, []any{map[string]any{
+		"workspace": map[string]any{"parentRef": collection["ref"]},
+	}}, result["events"])
+}
+
 // SPEC-0133 R4/Batch 5: after AO-workflow-equivalent edits to the selected
 // product fixture and its compiled bindings, every incremental publication
 // equals a fresh full index, evidence resolves and unresolves with its targets,

@@ -6,10 +6,12 @@ import { NodeLink, StatusMark, graphql } from "@rhizome/kit";
 import type { ViewNodeRef } from "@rhizome/kit";
 import type { Site } from "./lib/site.ts";
 import { readVaultText } from "./lib/passage.ts";
-import { kindLabel } from "./lib/lenses.ts";
-import { kindOf } from "./lib/model.ts";
+import { MODEL_PARENT, incompleteModelRoots, kindLabel, readModelMembership } from "./lib/lenses.ts";
+import { refKey } from "./lib/knowledge.ts";
+import { kindOf, rootOf } from "./lib/model.ts";
+import type { ProductRow } from "./lib/model.ts";
 import type { ModelRow } from "./lib/lenses.ts";
-import { knowledgeProducts, modelToken, readableId, toScopeCall } from "./lib/decisions.ts";
+import { inProduct, knowledgeProducts, modelToken, readableId, toScopeCall } from "./lib/decisions.ts";
 import {
   LINKED_KINDS,
   SCOPE_KINDS,
@@ -24,10 +26,10 @@ import type { Art, ScopeRow } from "./lib/delivery.ts";
 import { ListLink, RecordTitle } from "./site/data.tsx";
 
 const REF = "ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }";
-const LINKS = `workspace { fields { name links { value resolved ${REF} } } }`;
+const LINKS = `fields { name links { value resolved ${REF} } }`;
 const CALL = "scope-question";
 
-type Raw = Parameters<typeof toScopeRow>[1] & { content?: string | null };
+type Raw = Parameters<typeof toScopeRow>[1] & ProductRow & { content?: string | null };
 async function readScope() {
   const schema = await graphql<{
     __type: { possibleTypes: { name: string; fields: { name: string }[] }[] } | null;
@@ -46,28 +48,40 @@ async function readScope() {
   const types = (schema.__type?.possibleTypes ?? []).filter((t) =>
     [...SCOPE_KINDS, CALL].includes(kindOf(t.name)),
   );
-  if (!types.length) return { scope: {} as Record<string, ScopeRow[]>, calls: [] };
+  if (!types.length) return { scope: {} as Record<string, ScopeRow[]>, calls: [], incomplete: [], unknownProducts: 0 };
   const selection = (t: (typeof types)[number]) => {
     const kind = kindOf(t.name);
-    if (kind === CALL) return "content";
     // Every authored scalar or list field; the `[]` sub-fields of nested lists are left out.
     const fields = t.fields
       .map((f) => f.name)
-      .filter((f) => f.startsWith("v_") && !f.includes("_5b_"));
-    return `${fields.join(" ")} ${LINKED_KINDS.includes(kind) ? LINKS : ""}`;
+      .filter((f) => f === "aoProductTags" || (f.startsWith("v_") && !f.includes("_5b_")));
+    return `${kind === CALL ? "content" : ""} ${fields.join(" ")}
+      workspace { ${MODEL_PARENT} ${LINKED_KINDS.includes(kind) ? LINKS : ""} }`;
   };
-  const root = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
   const data = await graphql<
     Record<string, Raw[]>
-  >(`{ ${types.map((t, i) => `t${i}: ${root(t.name)}(first: 1000) { title aoValue ${REF} ${selection(t)} }`).join("\n")} }`);
+  >(`{ ${types.map((t) => `${rootOf(t.name)}(first: 1000) { title aoValue ${REF} ${selection(t)} }`).join("\n")} }`);
   // A kind can have several origins (single, product, account); read every one of them.
   const rows = (kind: string) =>
-    types.flatMap((t, i) => (kindOf(t.name) === kind ? (data[`t${i}`] ?? []) : []));
+    types.flatMap((t) => (kindOf(t.name) === kind ? (data[rootOf(t.name)] ?? []) : []));
+  const rawCalls = rows(CALL);
+  const calls = rawCalls.map(toScopeCall);
+  const records = [
+    ...SCOPE_KINDS.flatMap(rows),
+    ...rawCalls.map((raw, i) => ({ ...raw, v_products: calls[i].products })),
+  ];
+  const membership = await readModelMembership(records);
+  const tags = (r: Raw) => membership.get(refKey(r.ref));
   return {
     scope: Object.fromEntries(
-      SCOPE_KINDS.map((kind) => [kind, rows(kind).map((r) => toScopeRow(kind, r))]),
+      SCOPE_KINDS.map((kind) => [
+        kind,
+        rows(kind).map((r) => ({ ...toScopeRow(kind, r), products: tags(r) ?? [] })),
+      ]),
     ),
-    calls: rows(CALL).map(toScopeCall),
+    calls: calls.map((call, i) => ({ ...call, products: tags(rawCalls[i]) ?? [] })),
+    incomplete: incompleteModelRoots(data),
+    unknownProducts: records.filter((r) => tags(r) === undefined).length,
   };
 }
 
@@ -205,11 +219,17 @@ export type K = {
   site: Site;
   d: Data;
   product: string;
+  includeUntagged: boolean;
   /** Model rows by `kind:id`, as scope calls name what they touch. */
   rowOf: Map<string, ModelRow>;
   /** A wikilink target or file stem to the record's path. */
   pathOf: (target: string) => string | undefined;
 };
+
+export const scopeRows = (k: K, kind: string) =>
+  (k.d.scope[kind] ?? []).filter(
+    (row) => inProduct(row.products, k.product, k.includeUntagged && !("products" in row.v)),
+  );
 
 type Tone = "neutral" | "progress" | "success" | "warning" | "risk" | "muted";
 export const Mark = ({ tone, label }: { tone: Tone; label: string }) => (

@@ -3,6 +3,9 @@
  * kit-free, so `node --experimental-strip-types` can import it; the view does the reads. */
 import { noteBody } from "./locators.ts";
 import { productsOf } from "./model.ts";
+import { canonicalEdges, makeResolver } from "./relations.ts";
+import { declaredConnections } from "./knowledge.ts";
+import type { Declaring } from "./knowledge.ts";
 
 export type Claim = {
   path: string;
@@ -16,13 +19,17 @@ export type Claim = {
   speaker?: string;
   role?: string;
   date?: string;
+  /** AO's authored status; a withdrawn question is `retracted`. */
+  status?: string;
   resolved: boolean;
   superseded: boolean;
   /** The claim's own prose, read only for questions and decisions. */
   text?: string;
   /** `relation:: [[slug]]` lines of the claim's Connections section. */
   connections: { relation: string; slug: string }[];
+  /** Slugs of the claims that answer this one, and of the newer claims that replace it. */
   resolvedBy: string[];
+  supersededBy: string[];
 };
 export type Conflict = {
   id: string;
@@ -98,8 +105,52 @@ export const knowledgeProducts = (products: string[] | string | null | undefined
       ? products
       : [products];
 /** A record tagged `*` belongs to every product. */
-export const inProduct = (products: string[], product: string) =>
-  !product || products.includes(product) || products.includes("*");
+export const inProduct = (products: string[] | undefined, product: string, includeUntagged = false) =>
+  !product ||
+  !!products?.includes(product) ||
+  !!products?.includes("*") ||
+  (includeUntagged && products?.length === 0);
+
+// ---- What settles a claim. Attention reads an answered or replaced question from every authored
+// declaration, in either direction: canonical Connections bullets (`resolves::`, `supersedes::`),
+// their declared inverses on the question itself (`resolved-by::`, `addressed-by::`,
+// `superseded-by::`) and map-shaped frontmatter connections. Decisions, Home and System read the
+// same way here; the index's `resolvedByCount` sees only incoming `resolves::` bullets.
+/** The claim fields a query selects for `settledBy`. */
+export const SETTLING_FIELDS = [
+  "aoId",
+  "connectionsSection { workspace { fields { name values } } }",
+  "frontmatter",
+].join(" ");
+export type Settled = { resolvedBy: string[]; supersededBy: string[] };
+/** Each claim's answerers and successors by slug, keyed by path; a claim nothing settles is
+ * absent. */
+export function settledBy(claims: Declaring[]): Map<string, Settled> {
+  const resolve = makeResolver(
+    claims.map((c) => ({ key: c.path, aoId: c.aoId, notePath: c.path })),
+  );
+  const { edges } = canonicalEdges(declaredConnections(claims, resolve));
+  const out = new Map<string, Settled>();
+  for (const e of edges) {
+    if (e.rel !== "resolves" && e.rel !== "supersedes") continue;
+    const s = out.get(e.to) ?? { resolvedBy: [], supersededBy: [] };
+    (e.rel === "resolves" ? s.resolvedBy : s.supersededBy).push(slugOf(e.from));
+    out.set(e.to, s);
+  }
+  return out;
+}
+/** One claim's settlement flags and slugs from a `settledBy` map. */
+export function settlement(settled: Map<string, Settled>, path: string) {
+  const s = settled.get(path) ?? { resolvedBy: [], supersededBy: [] };
+  return { ...s, resolved: s.resolvedBy.length > 0, superseded: s.supersededBy.length > 0 };
+}
+/** A question still waiting on an answer: not answered, not replaced by a newer question, and not
+ * withdrawn or superseded in the claim's authored status. */
+export const openQuestion = (c: Pick<Claim, "kind" | "status" | "resolved" | "superseded">) =>
+  c.kind === "question" &&
+  !c.resolved &&
+  !c.superseded &&
+  !["retracted", "superseded"].includes(c.status?.trim().toLowerCase() ?? "");
 
 /** A claim note's prose and Connections lines, from its raw content (frontmatter included). */
 export function claimBody(content: string) {
@@ -191,7 +242,7 @@ export function toModelQuestion(raw: RawRecord): ModelQuestion {
     slug: raw.title,
     gates: strings(r.gates),
     note: string(r.note),
-    products: productsOf(strings(r.products), raw.ref as Parameters<typeof productsOf>[1]),
+    products: productsOf(r.products, raw.ref as Parameters<typeof productsOf>[1]),
     ref: raw.ref,
   };
 }
@@ -217,7 +268,7 @@ export function toScopeCall(raw: RawRecord): ScopeCall {
     decision: string(r.decision) ?? string(r.settled),
     conflicts: cfIds(note ?? ""),
     supportedBy: strings(r.supported_by),
-    products: productsOf(strings(r.products), raw.ref as Parameters<typeof productsOf>[1]),
+    products: productsOf(r.products, raw.ref as Parameters<typeof productsOf>[1]),
     ref: raw.ref,
   };
 }

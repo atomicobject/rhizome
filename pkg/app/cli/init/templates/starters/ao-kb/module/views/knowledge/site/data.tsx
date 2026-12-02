@@ -72,6 +72,10 @@ export function readCitations(refs: string[], signal?: AbortSignal) {
   return readNodes<CitationRead>(refs, CITATION_SELECTION, { signal });
 }
 
+// The binding compiler admits only simple, nonempty directory names as product slugs.
+const productSlug = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Za-z0-9_-]+$/.test(value);
+
 /** The recorded AO profile and shared product registry, plus the vault name. */
 export function useKbFacts() {
   return useQuery({
@@ -91,14 +95,29 @@ export function useKbFacts() {
         }>,
       ]);
       const data = context && typeof context === "object" ? context : undefined;
+      const knownContext =
+        !!data &&
+        "accountRoot" in data && data.accountRoot === "." &&
+        "product" in data && "productRoot" in data &&
+        ((data.product === null && data.productRoot === ".") ||
+          (productSlug(data.product) && data.productRoot === `products/${data.product}`));
+      // The compiler omits products in a single or selected product context. A shared context
+      // declares the registry, even when empty. A malformed or unreadable context proves neither.
+      const includeUntagged = knownContext && !("products" in data);
       const products =
-        data && "products" in data && Array.isArray(data.products)
-          ? data.products.filter((slug: unknown): slug is string => typeof slug === "string")
-          : [];
+        knownContext &&
+        data.product === null &&
+        "products" in data &&
+        Array.isArray(data.products) &&
+        data.products.every(productSlug) &&
+        new Set(data.products).size === data.products.length
+          ? data.products
+          : includeUntagged ? [] : undefined;
       return {
         profile:
           data && "profile" in data && typeof data.profile === "string" ? data.profile : undefined,
-        products: data ? products : undefined,
+        products,
+        includeUntagged,
         // A vault registered by path shows its folder name, as the workspace shows it.
         vault:
           typeof status?.vaultName === "string"
@@ -228,7 +247,7 @@ export function Incomplete({
     <p role="alert" className="ak-incomplete">
       Incomplete:{" "}
       {site.incomplete
-        .map((r) => `${r.root} read ${r.returned.toLocaleString("en-US")} records (${r.status})`)
+        .map((r) => `${r.root} read ${plural(r.returned, "record")} (${r.status})`)
         .join("; ")}
       . Counts below cover only what was read.
     </p>

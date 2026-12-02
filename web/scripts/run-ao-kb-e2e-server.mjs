@@ -48,6 +48,13 @@ process.on("exit", () => {
 
 fs.cpSync(path.join(repoRoot, fixture), vault, { recursive: true });
 
+if (fixture === "testdata/ao-kb/booking") {
+  fs.writeFileSync(
+    path.join(vault, "artifacts/_assets/_model/questions.yaml"),
+    "questions:\n  - q: eligibility-question-specific\n    gates: ['feature:FEAT-book']\n",
+  );
+}
+
 if (fixture === "testdata/ao-kb-product/account") {
   const model = path.join(vault, "products/alpha/artifacts/_assets/_model");
   fs.writeFileSync(

@@ -65,7 +65,7 @@ Recipes run as `rzm agent query-recipe run --id <id> --anchor <path>`, or `rzm.q
 Run each from the KB root without trust: `rzm agent code execute --session-id <id> --input '<json>' < .rhizome/modules/ao-kb/scripts/reads/<name>.js`. Each takes `aoProducts` (the AO call's product scope, `null` for account-wide), refuses a product Rhizome's projection does not cover, and returns coverage beside its data.
 
 - `orient.js` `{ aoProducts, counts? }`: Rhizome's scope against the AO call's, semantic search availability, model kinds and their origins, and root totals with `counts`. No readiness claim; that is `check.mjs`.
-- `inventory.js` `{ type, groupBy, aoProducts, filters?, aoClaimsFile?, includeArchived? }`: counts of one type by the named fields, split current, history, and unknown when given step 5's file. Archived records are counted separately.
+- `inventory.js` `{ type, groupBy, aoProducts, filters?, aoClaimsFile?, includeArchived? }`: counts of one concrete type (a kind's interface has no root; given one, the script names its types) by the named fields, split current, history, and unknown when given step 5's file. Archived records are counted separately.
 - `model-links.js` `{ aoProducts, kinds?, record?, limit? }`: per model kind, resolved, unresolved, and out-of-scope reference values (another product's record in a shared projection), records no other kind references (by source kind and field), and records citing neither a claim nor a decision. With `record`, that record's links in and out and the per-type `coverage`. Reads every model record, so pass `--timeout 3m`.
 
 ## Questions nobody anticipated

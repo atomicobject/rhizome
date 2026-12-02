@@ -18,15 +18,20 @@ import type { Site } from "./lib/site.ts";
 import { readVaultText } from "./lib/passage.ts";
 import { readKinds, useModel } from "./lib/lenses.ts";
 import type { ModelRow } from "./lib/lenses.ts";
+import type { Declaring } from "./lib/knowledge.ts";
 import {
+  SETTLING_FIELDS,
   claimBody,
   conflictOrder,
   fullNames,
   inProduct,
   knowledgeProducts,
+  openQuestion,
   parseLog,
   parseTensions,
   questionRows,
+  settledBy,
+  settlement,
   slugOf,
   toConflict,
   toModelQuestion,
@@ -61,10 +66,9 @@ type RawClaim = {
   provenanceSpeaker?: string | null;
   provenanceSpeakerRole?: string | null;
   validFrom?: string | null;
-  resolvedByCount: number;
-  supersededByCount: number;
-};
-type RawBody = { path: string; content?: string | null; resolvedBy?: { path: string }[] | null };
+  status?: string | null;
+} & Declaring;
+type RawBody = { path: string; content?: string | null };
 type Knowledge = {
   all: RawClaim[];
   question: RawBody[];
@@ -102,15 +106,12 @@ export async function readDecisions() {
           provenanceSpeaker
           provenanceSpeakerRole
           validFrom
-          resolvedByCount
-          supersededByCount
+          status
+          ${SETTLING_FIELDS}
         }
         question: assertion(first: 5000, property: { name: "kind", value: "question" }) {
           path
           content
-          resolvedBy {
-            path
-          }
         }
         decision: assertion(first: 5000, property: { name: "kind", value: "decision" }) {
           path
@@ -141,6 +142,7 @@ export async function readDecisions() {
     readVaultText(LOG),
   ]);
   const bodies = new Map([...knowledge.question, ...knowledge.decision].map((b) => [b.path, b]));
+  const settled = settledBy(knowledge.all);
   const claims = knowledge.all.map((a): Claim => {
     const body = bodies.get(a.path);
     return {
@@ -155,9 +157,8 @@ export async function readDecisions() {
       speaker: a.provenanceSpeaker ?? undefined,
       role: a.provenanceSpeakerRole ?? undefined,
       date: a.validFrom ?? undefined,
-      resolved: a.resolvedByCount > 0,
-      superseded: a.supersededByCount > 0,
-      resolvedBy: uniq((body?.resolvedBy ?? []).map((r) => slugOf(r.path))),
+      status: a.status ?? undefined,
+      ...settlement(settled, a.path),
       ...(body?.content ? claimBody(body.content) : { connections: [] }),
     };
   });
@@ -221,7 +222,7 @@ function Body({ site, d, model }: { site: Site; d: Data; model?: ModelRow[] }) {
     {
       value: "questions",
       label: "Open questions",
-      count: shown.questions.filter((r) => !r.claim.resolved).length,
+      count: shown.questions.filter((r) => openQuestion(r.claim)).length,
     },
     ...(d.scopeCalls ? [{ value: "scope", label: "Scope calls", count: shown.calls.length }] : []),
     { value: "log", label: "Decision log", count: d.log?.length ?? 0 },
@@ -245,7 +246,9 @@ function Body({ site, d, model }: { site: Site; d: Data; model?: ModelRow[] }) {
         </Fact>
         <Fact value={TABS[1].count}>open questions</Fact>
         {d.modelQuestions && (
-          <Fact value={shown.questions.filter((r) => !r.claim.resolved && r.gates.length).length}>
+          <Fact
+            value={shown.questions.filter((r) => openQuestion(r.claim) && r.gates.length).length}
+          >
             hold up model rows
           </Fact>
         )}
@@ -288,6 +291,7 @@ export default function Decisions() {
   }, [site, decisions.data, markReady]);
   return (
     <main className="ak-page ak-site">
+      {model.data && <Incomplete site={model.data} />}
       <SectionBody status={sectionStatus(query, decisions)} what="decisions">
         {() =>
           site && decisions.data && <Body site={site} d={decisions.data} model={model.data?.rows} />

@@ -11,10 +11,11 @@ import {
   useViewParams,
 } from "@rhizome/kit";
 import { LENSES, OTHER, kindLabel, lensOf, useModel } from "./lib/lenses.ts";
-import { kindOf } from "./lib/model.ts";
+import { kindOf, rootOf } from "./lib/model.ts";
 import type { ModelRow } from "./lib/lenses.ts";
 import { AreaTabs } from "./area-tabs.tsx";
 import { FollowUps, LensTab, Row } from "./model-rows.tsx";
+import { Incomplete } from "./site/data.tsx";
 import { ModelFreshness } from "./parts.tsx";
 import "./knowledge.css";
 import "./areas.css";
@@ -66,6 +67,13 @@ export default function ModelList() {
   return (
     <main className="ak-page ak-site">
       <ModelFreshness className="ak-incomplete" />
+      {model.data && (
+        <Incomplete
+          site={{
+            incomplete: model.data.incomplete.filter((r) => !type || r.root === rootOf(type)),
+          }}
+        />
+      )}
       <SectionBody status={sectionStatus(model)} what="the model records">
         {() =>
           model.data &&

@@ -1,7 +1,8 @@
 // Counts one typed AO KB root by the fields you name, inside the AO call's product scope,
 // with complete paging. With AO's claim rows (kb_query.py search --type assertion --history
 // --json --limit 0 > file), each count splits into current, history, and unknown by AO's
-// own `current` value. A thin pager and counter: it judges nothing.
+// own `current` value. A thin pager and counter: it judges nothing. Pass a concrete type or its
+// root; a model kind's interface (`AOKBModel_flow`) has no root, and the script names the types that do.
 // rzm agent code execute --session-id <id> --input '{"type":"Assertion","groupBy":["kind","confidence"],"aoProducts":null,"aoClaimsFile":"/tmp/ao-claims.json"}' < .rhizome/modules/ao-kb/scripts/reads/inventory.js
 const args = input?.input ?? input ?? {};
 const { groupBy = [], filters = [], aoClaimsFile, includeArchived = false } = args;
@@ -22,17 +23,26 @@ if (covered.status === 'not covered') {
 }
 
 // Check the requested fields exist before querying, so a typo names the real fields.
-const shape = await rzm.ontologyQuery({ query: `{ __type(name: ${JSON.stringify(type)}) { fields { name type { kind ofType { kind } } } } }` });
+const shape = await rzm.ontologyQuery({ query: `{ __type(name: ${JSON.stringify(type)}) { kind possibleTypes { name } fields { name type { kind ofType { kind } } } } }` });
 const fields = shape.payload?.data?.__type?.fields;
 if (!fields) return { error: `No type named ${type}. Run orient.js or rzm.ontologyQuerySchema to find it.` };
+// This counter takes one concrete type. Model kinds' interfaces have no root, so name the
+// concrete types instead of querying a root that does not exist.
+if (shape.payload.data.__type.kind === 'INTERFACE' && (type === 'AOKBModelRecord' || type.startsWith('AOKBModel_'))) {
+  const types = (shape.payload.data.__type.possibleTypes ?? []).map(t => t.name).sort();
+  return { error: `${type} is an interface with no query root; count one of its types: ${types.join(', ') || '(none)'}.`, types };
+}
 const names = new Set(fields.map(f => f.name));
 const missingFields = groupBy.filter(f => !names.has(f));
 if (missingFields.length) return { error: `Unknown fields on ${type}: ${missingFields.join(', ')}`, fields: [...names].filter(n => !/^(children|workspace|neighborhood|localGraph|ref|locator)/.test(n)).sort() };
-const productField = names.has('products') ? 'products' : names.has('v_products') ? 'v_products' : null;
+const productField = ['aoProductTags', 'products', 'v_products'].find(name => names.has(name)) ?? null;
 const isModel = type.startsWith('AOKBModel_');
 
 const root = type[0].toLowerCase() + type.slice(1);
-const select = [...new Set(['path', ...groupBy, productField].filter(Boolean))].join(' ');
+const needsTags = isModel && scope.kind === 'shared' && aoProducts !== null;
+const REF = 'ref { notePath fragment }';
+const PARENT = 'parentRef { notePath fragment typeName }';
+const select = [...new Set(['path', ...groupBy, productField, ...(needsTags ? [REF, `workspace { ${PARENT} }`] : [])].filter(Boolean))].join(' ');
 const filterArg = filters.length ? `, filters: ${JSON.stringify(filters).replace(/"(field|op|value|values)":/g, '$1:').replace(/op:"(\w+)"/g, 'op:$1')}` : '';
 
 const rows = [];
@@ -45,6 +55,30 @@ for (;;) {
   // Follow nextOffset: a full page can report unknown_page_bound with hasMore unset.
   if (page?.nextOffset == null || page.nextOffset <= offset) break;
   offset = page.nextOffset;
+}
+
+// A single-kind read usually does not include its containers. Load only the missing parents by
+// their exact refs. The Node endpoint admits 200 refs per request.
+const containers = new Map();
+if (needsTags) {
+  for (const row of rows) containers.set(lib.modelRefKey(row.ref), row);
+  const attempted = new Set(containers.keys());
+  let layer = rows;
+  while (layer.length) {
+    const missing = [...new Set(layer.map(lib.modelParent).filter(ref => ref && !attempted.has(ref)))];
+    layer = [];
+    for (let i = 0; i < missing.length; i += 200) {
+      const refs = missing.slice(i, i + 200);
+      refs.forEach(ref => attempted.add(ref));
+      const r = await rzm.ontologyQuery({ query: `{ nodes(refs: ${JSON.stringify(refs)}, first: ${refs.length}) { items { node { ${REF} workspace { ${PARENT} fields { name values } } } } } }` });
+      if (!r.ok || r.payload?.errors?.length) return { error: r.payload?.errors ?? r.stderr, query: 'nodes' };
+      for (const item of r.payload.data.nodes.items) {
+        if (!item.node) continue;
+        containers.set(lib.modelRefKey(item.node.ref), item.node);
+        layer.push(item.node);
+      }
+    }
+  }
 }
 
 let aoCurrent = null;
@@ -61,9 +95,10 @@ const status = path => {
 
 const groups = new Map();
 const missing = Object.fromEntries(groupBy.map(f => [f, 0]));
-let archived = 0, outOfScope = 0, counted = 0;
+let archived = 0, outOfScope = 0, counted = 0, membershipUnknown = 0;
 for (const row of rows) {
-  const value = productField ? row[productField] : undefined;
+  const value = needsTags ? lib.modelProductTags(row, containers) : productField ? row[productField] : undefined;
+  if (needsTags && value === undefined) { membershipUnknown++; continue; }
   if (!(isModel ? lib.modelReaches(value, scope, aoProducts) : lib.reaches(value, aoProducts, { missingIsShared: true }))) { outOfScope++; continue; }
   if (!includeArchived && /(^|\/)_archived\//.test(row.path ?? '')) { archived++; continue; }
   counted++;
@@ -88,7 +123,7 @@ for (const row of rows) {
 const sorted = [...groups.values()].sort((a, b) => b.count - a.count);
 return {
   type, root, groupBy,
-  scope: { kind: scope.kind, aoProducts, coverage: covered, productField },
+  scope: { kind: scope.kind, aoProducts, coverage: covered, productField, ...(membershipUnknown ? { membershipUnknown } : {}) },
   coverage: page?.status ?? 'unknown',
   records: rows.length, counted, archived: includeArchived ? undefined : archived, outOfScope,
   missing,

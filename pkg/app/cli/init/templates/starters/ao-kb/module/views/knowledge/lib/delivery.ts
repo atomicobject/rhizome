@@ -75,7 +75,7 @@ export function toScopeRow(kind: string, raw: RawRow): ScopeRow {
     ref: raw.ref,
     v,
     links,
-    products: productsOf(v.products, raw.ref as Parameters<typeof productsOf>[1]),
+    products: productsOf(raw.aoProductTags ?? v.products, raw.ref as Parameters<typeof productsOf>[1]),
     claims:
       "supported_by" in v ? (Array.isArray(v.supported_by) ? v.supported_by.length : 0) : null,
   };

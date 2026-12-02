@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { Dash, NodeLink, NoteLink, Section, Segmented, useViewParams } from "@rhizome/kit";
 import type { ViewNodeRef } from "@rhizome/kit";
 import { Button } from "@rhizome/ui";
-import { REQUESTS, draftEntry, draftText, plain } from "./lib/decisions.ts";
+import { REQUESTS, draftEntry, draftText, openQuestion, plain } from "./lib/decisions.ts";
 import type { Claim, QuestionRow, ScopeCall } from "./lib/decisions.ts";
 import { RecordTitle, plural } from "./site/data.tsx";
 import { Request } from "./request.tsx";
@@ -34,8 +34,8 @@ const HOLDS = "Holds up model rows";
 export function QuestionsTab({ k, rows }: { k: Shared; rows: QuestionRow[] }) {
   const [group, setGroup] = useState("who");
   const [checked, setChecked] = useState<Set<string>>(() => new Set());
-  const open = rows.filter((r) => !r.claim.resolved);
-  const answered = rows.filter((r) => r.claim.resolved);
+  const open = rows.filter((r) => openQuestion(r.claim));
+  const settled = rows.filter((r) => !openQuestion(r.claim));
   const keysOf = (r: QuestionRow) =>
     group === "who"
       ? r.who.length
@@ -193,18 +193,24 @@ export function QuestionsTab({ k, rows }: { k: Shared; rows: QuestionRow[] }) {
           </>
         )}
       </Section>
-      {answered.length > 0 && (
+      {settled.length > 0 && (
         <details className="ak-d-fold">
           <summary>
-            Answered questions <span className="ak-d-cnt">{answered.length}</span>
+            Settled questions <span className="ak-d-cnt">{settled.length}</span>
           </summary>
           <ul className="ak-d-rows">
-            {answered.map((r) => (
+            {settled.map((r) => (
               <li key={r.claim.path}>
                 <RecordTitle site={k.site} path={r.claim.path} />
                 <span className="ak-d-sub ak-d-list">
-                  Answered by
-                  {r.claim.resolvedBy.map((s) => (
+                  {r.claim.resolved
+                    ? "Answered by"
+                    : r.claim.supersededBy.length
+                      ? "Superseded by"
+                      : r.claim.status?.trim().toLowerCase() === "superseded"
+                        ? "Superseded"
+                        : "Withdrawn"}
+                  {(r.claim.resolved ? r.claim.resolvedBy : r.claim.supersededBy).map((s) => (
                     <ClaimLink key={s} k={k} slug={s} className="ak-prose-link" />
                   ))}
                 </span>

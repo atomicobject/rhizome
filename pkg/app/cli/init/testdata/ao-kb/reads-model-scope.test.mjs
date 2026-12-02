@@ -9,7 +9,8 @@ import { join } from 'node:path';
 const reads = new URL('../../templates/starters/ao-kb/module/scripts/reads/', import.meta.url);
 const AsyncFunction = (async () => {}).constructor;
 
-// An account whose typed roots return `types` ({TypeName: rows}); interfaces list every row of their kinds.
+// An account whose typed roots return `types` ({TypeName: rows}). A kind's interface introspects as
+// INTERFACE over those types and has no root, as in Rhizome's schema.
 // `outcomes` makes a type's root fail ('error') or stop short with that coverage status.
 function account(t, files, types, outcomes = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'ao-reads-model-')));
@@ -19,14 +20,23 @@ function account(t, files, types, outcomes = {}) {
     mkdirSync(join(root, path, '..'), { recursive: true });
     writeFileSync(join(root, path), text);
   }
-  const rows = name => Object.entries(types)
-    .filter(([type]) => type === name || type.startsWith(`${name}_`))
-    .flatMap(([type, list]) => list.map(row => ({ __typename: type, ...row })));
+  const rows = name => types[name] ?? [];
   const rzm = {
     async ontologyQuery({ query }) {
       if (query.includes('__type(name: "AOKBModelRecord")')) return { ok: true, payload: { data: { __type: { possibleTypes: Object.keys(types).map(name => ({ name })) } } } };
       const shape = query.match(/__type\(name: "(\w+)"\)/);
-      if (shape) return { ok: true, payload: { data: { __type: { fields: ['path', 'title', 'v_products', 'v_status'].map(name => ({ name, type: {} })) } } } };
+      if (shape) {
+        const concrete = Object.keys(types).filter(name => name.startsWith(`${shape[1]}_`));
+        const kind = concrete.length ? 'INTERFACE' : 'OBJECT';
+        const fields = kind === 'INTERFACE' ? ['aoValue'] : ['path', 'title', 'aoProductTags', 'v_status'];
+        return { ok: true, payload: { data: { __type: { kind, possibleTypes: concrete.map(name => ({ name })), fields: fields.map(name => ({ name, type: {} })) } } } };
+      }
+      const batch = query.match(/nodes\(refs: (\[.*?\]), first:/);
+      if (batch) {
+        const byRef = new Map(Object.values(types).flat().map(row => [`${row.ref.notePath}#${row.ref.fragment}`, row]));
+        const items = JSON.parse(batch[1]).map(ref => ({ node: byRef.get(ref) ?? null }));
+        return { ok: true, payload: { data: { nodes: { items } } } };
+      }
       const root = query.match(/r: (\w+)\(/)[1];
       const type = root[0].toUpperCase() + root.slice(1);
       if (outcomes[type] === 'error') return { ok: true, payload: { errors: [{ message: `${type} query failed` }] } };
@@ -42,8 +52,8 @@ function account(t, files, types, outcomes = {}) {
 }
 
 const record = (notePath, fragment, products) => ({
-  title: fragment, aoValue: fragment, path: notePath, v_products: products ?? null, ref: { notePath, fragment },
-  workspace: { fields: products ? [{ name: 'v_products', values: products, links: [] }] : [] },
+  title: fragment, aoValue: fragment, path: notePath, aoProductTags: products ?? [], ref: { notePath, fragment },
+  workspace: { fields: products ? [{ name: 'aoProductTags', values: products, links: [] }] : [] },
 });
 const marked = {
   '.kb/config/vault.md': '---\nproductMode: multi\nschemaVersion: 8\n---\n',
@@ -68,11 +78,15 @@ test('a marked product counts every record the compiler admitted, tagged or not'
   assert.equal(links.kinds[0].records, 4, JSON.stringify(links));
   assert.equal(links.scope.rowsOutOfScope, 0);
   assert.equal((await run('model-links.js', { aoProducts: ['alpha'], record: 'products/alpha/artifacts/_assets/_model/flow.yaml#record:v1:checkout' })).title, 'record:v1:checkout');
-  // The kind's interface, a concrete type by its root name, and the account type.
-  for (const [type, total] of [['AOKBModel_flow', 4], ['aOKBModel_flow_product', 1], ['AOKBModel_flow_account', 3]]) {
+  // A concrete type by its root name, and the account type.
+  for (const [type, total] of [['aOKBModel_flow_product', 1], ['AOKBModel_flow_account', 3]]) {
     const counted = await run('inventory.js', { type, groupBy: ['v_status'], aoProducts: ['alpha'] });
     assert.deepEqual([counted.counted, counted.outOfScope], [total, 0], type);
   }
+  // The kind's interface has no root: the script refuses it and names the types that do.
+  const refused = await run('inventory.js', { type: 'AOKBModel_flow', groupBy: [], aoProducts: ['alpha'] });
+  assert.match(refused.error, /AOKBModel_flow is an interface with no query root/);
+  assert.deepEqual(refused.types, ['AOKBModel_flow_account', 'AOKBModel_flow_product']);
 });
 
 // A shared multi-flat projection keeps every row; AO's account membership then scopes each one.
@@ -157,4 +171,25 @@ test('a lookup miss is unknown, not absent, when a kind was not read completely'
   const absent = await complete('model-links.js', { aoProducts: null, record: `${screens}#record:v1:gone` });
   assert.match(absent.error, /No model record .* in scope/);
   assert.equal(absent.coverage.AOKBModel_screen_single, 'complete');
+});
+
+test('shared product reads inherit the container tag when the child has a different tag', async t => {
+  const path = 'artifacts/_assets/_model/collections.yaml';
+  const collection = record(path, 'record:v1:collection', ['alpha']);
+  const event = record(path, 'record:v1:created', ['beta']);
+  event.workspace.parentRef = { ...collection.ref, typeName: 'AOKBModel_collection_single' };
+  const run = account(t, {
+    '.kb/config/vault.md': '---\nproductMode: multi-flat\nschemaVersion: 8\n---\n',
+    '.rhizome/modules/ao-kb/bindings/knowledge-manifest.json': '{"status":"ready","context":{"products":["alpha","beta"]}}',
+  }, {
+    AOKBModel_collection_single: [collection],
+    AOKBModel_event_single: [event],
+  });
+  for (const [product, expected] of [['alpha', 1], ['beta', 0]]) {
+    const aoProducts = [product];
+    const inventory = await run('inventory.js', { type: 'AOKBModel_event_single', aoProducts });
+    assert.equal(inventory.counted, expected);
+    const links = await run('model-links.js', { aoProducts, kinds: ['event'] });
+    assert.equal(links.kinds[0]?.records ?? 0, expected);
+  }
 });

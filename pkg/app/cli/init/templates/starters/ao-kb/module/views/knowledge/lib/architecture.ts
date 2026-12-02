@@ -4,9 +4,11 @@
 // no artifact of its own and stays current with the model YAML.
 import { useQuery } from "@tanstack/react-query";
 import { graphql } from "@rhizome/kit";
+import { inProduct } from "./decisions.ts";
+import { refKey } from "./knowledge.ts";
 import type { Ref } from "./knowledge.ts";
-import { kindLabel } from "./lenses.ts";
-import { kindOf, productsOf, rootOf } from "./model.ts";
+import { MODEL_PARENT, incompleteModelRoots, kindLabel, readModelMembership } from "./lenses.ts";
+import { kindOf, rootOf } from "./model.ts";
 
 /** Kinds the map reads; others never appear on it. */
 const MAP_KINDS = [
@@ -44,10 +46,14 @@ export type MapRecord = {
   id?: string | null;
   ref: Ref;
   scalar: Record<string, unknown>;
+  products?: string[];
   /** Resolved links by authored field name (`service`, `sources`, `from`...). */
   links: Record<string, string[]>;
 };
-export type ModelGraph = { records: Map<string, MapRecord> };
+export type ModelGraph = {
+  records: Map<string, MapRecord>;
+  incomplete: ReturnType<typeof incompleteModelRoots>;
+};
 
 const keyOf = (r: { notePath: string; fragment?: string | null }) =>
   `${r.notePath}#${r.fragment ?? ""}`;
@@ -59,6 +65,7 @@ type Raw = {
   aoValue?: string | null;
   ref: Ref;
   workspace?: {
+    parentRef?: Pick<Ref, "notePath" | "fragment" | "typeName"> | null;
     fields?: {
       name: string;
       links: {
@@ -88,18 +95,19 @@ async function readGraph(): Promise<ModelGraph> {
   const types = (schema.__type?.possibleTypes ?? []).filter((t) =>
     MAP_KINDS.includes(kindOf(t.name)),
   );
-  if (!types.length) return { records: new Map() };
+  if (!types.length) return { records: new Map(), incomplete: [] };
   const data = await graphql<Record<string, Raw[]>>(`{ ${types
-    .map((t, i) => {
+    .map((t) => {
       const has = new Set(t.fields.map((f) => f.name));
-      const fields = SCALARS.filter((f) => has.has(f)).join(" ");
-      return `k${i}: ${rootOf(t.name)}(first: 1000) { title aoValue ${REF} ${fields}
-          workspace { fields { name links { resolved ${LINK_REF} } } } }`;
+      const fields = [...SCALARS, "aoProductTags"].filter((f) => has.has(f)).join(" ");
+      return `${rootOf(t.name)}(first: 1000) { title aoValue ${REF} ${fields}
+          workspace { fields { name links { resolved ${LINK_REF} } } ${MODEL_PARENT} } }`;
     })
     .join("\n")} }`);
+  const membership = await readModelMembership(Object.values(data).flat());
   const records = new Map<string, MapRecord>();
-  types.forEach((t, i) => {
-    for (const r of data[`k${i}`] ?? []) {
+  types.forEach((t) => {
+    for (const r of data[rootOf(t.name)] ?? []) {
       const links: Record<string, string[]> = {};
       for (const f of r.workspace?.fields ?? []) {
         const targets = f.links.filter((l) => l.resolved && l.ref).map((l) => keyOf(l.ref!));
@@ -108,7 +116,6 @@ async function readGraph(): Promise<ModelGraph> {
       const scalar = Object.fromEntries(
         SCALARS.filter((s) => s in r).map((s) => [s.slice(2), r[s]]),
       );
-      scalar.products = productsOf(r.v_products, { notePath: r.ref.notePath, typeName: t.name });
       records.set(keyOf(r.ref), {
         key: keyOf(r.ref),
         kind: kindOf(t.name),
@@ -116,11 +123,12 @@ async function readGraph(): Promise<ModelGraph> {
         id: r.aoValue,
         ref: r.ref,
         scalar,
+        products: membership.get(refKey(r.ref)),
         links,
       });
     }
   });
-  return { records };
+  return { records, incomplete: incompleteModelRoots(data) };
 }
 
 /** The product model's system kinds with every resolved reference between them. */
@@ -128,11 +136,9 @@ export function useModelGraph() {
   return useQuery({ queryKey: ["ao-kb", "model-graph"], queryFn: readGraph });
 }
 
-export type MapFilter = { product?: string; horizon?: string };
+export type MapFilter = { product?: string; horizon?: string; includeUntagged?: boolean };
 function visible(r: MapRecord, f: MapFilter) {
-  const products = Array.isArray(r.scalar.products) ? (r.scalar.products as string[]) : [];
-  if (f.product && products.length && !products.includes(f.product) && !products.includes("*"))
-    return false;
+  if (!inProduct(r.products, f.product ?? "", f.includeUntagged)) return false;
   if (f.horizon && typeof r.scalar.horizon === "string" && r.scalar.horizon !== f.horizon)
     return false;
   return true;

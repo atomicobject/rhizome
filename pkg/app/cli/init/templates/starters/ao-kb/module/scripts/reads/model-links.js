@@ -28,7 +28,7 @@ const concrete = (types.payload?.data?.__type?.possibleTypes ?? [])
 if (!concrete.length) return { error: 'No AOKBModelRecord types: model bindings are not ready. Run check.mjs; see references/failures-and-freshness.md.' };
 
 // Read every kind: links are needed across kinds to count incoming references.
-const SELECT = 'title aoValue ref { notePath fragment } workspace { fields { name values links { value resolved ref { notePath fragment typeName } } } }';
+const SELECT = 'title aoValue ref { notePath fragment } workspace { parentRef { notePath fragment typeName } fields { name values links { value resolved ref { notePath fragment typeName } } } }';
 const records = [];
 const coverage = {};
 const readType = async t => {
@@ -45,22 +45,24 @@ const readType = async t => {
 };
 for (let i = 0; i < concrete.length; i += 6) await Promise.all(concrete.slice(i, i + 6).map(readType));
 
-const keyOf = ref => (ref.fragment ? `${ref.notePath}#${ref.fragment}` : ref.notePath);
+const keyOf = lib.modelRefKey;
 const fieldValues = (rec, name) => rec.workspace?.fields?.find(f => f.name === name)?.values ?? [];
 const kindOfType = new Map(concrete.map(t => [t.type, t.kind]));
 
-const scoped = records.filter(rec => lib.modelReaches(fieldValues(rec, 'v_products'), scope, aoProducts));
+const needsTags = scope.kind === 'shared' && aoProducts !== null;
+const loaded = new Map(records.map(r => [keyOf(r.ref), r]));
+const tags = needsTags ? new Map(records.map(r => [keyOf(r.ref), lib.modelProductTags(r, loaded)])) : new Map();
+const unknown = needsTags ? records.filter(r => tags.get(keyOf(r.ref)) === undefined).length : 0;
+const scoped = records.filter(rec => lib.modelReaches(tags.get(keyOf(rec.ref)), scope, aoProducts));
 const byKey = new Map(scoped.map(r => [keyOf(r.ref), r]));
 // A shared projection loads every product's rows, so a link can resolve to a row outside the
 // scope. It keeps its authored value but neither resolves nor counts as broken. A scoped read
 // knows a model target's product only from its row; when that row was never read (its kind's
 // read failed or stopped short, see `coverage`), the link names neither the target's path nor its type.
-const loaded = new Set(records.map(r => keyOf(r.ref)));
-const membershipKnown = scope.kind !== 'shared' || !aoProducts;
 const placement = l => {
   if (!l.resolved || !l.ref || byKey.has(keyOf(l.ref))) return 'in';
-  if (loaded.has(keyOf(l.ref))) return 'outOfScope';
-  return membershipKnown || !l.ref.typeName?.startsWith('AOKBModel_') ? 'in' : 'membershipUnknown';
+  if (tags.get(keyOf(l.ref))) return 'outOfScope';
+  return !needsTags || !l.ref.typeName?.startsWith('AOKBModel_') ? 'in' : 'membershipUnknown';
 };
 
 // Incoming references: target record -> set of "sourceKind.field".
@@ -81,6 +83,9 @@ const label = rec => ({ record: keyOf(rec.ref), title: rec.title, id: rec.aoValu
 if (args.record) {
   const rec = byKey.get(args.record);
   if (!rec) {
+    if (needsTags && loaded.has(args.record) && tags.get(args.record) === undefined) {
+      return { record: args.record, found: 'unknown', reason: 'The containing model record could not be read to check product membership.', coverage };
+    }
     // A miss proves absence only when every kind was read completely.
     const incomplete = Object.entries(coverage).filter(([, c]) => c !== 'complete').map(([type]) => type);
     return incomplete.length
@@ -143,7 +148,7 @@ const report = kinds.map(kind => {
 });
 
 return {
-  scope: { kind: scope.kind, aoProducts, coverage: covered, rowsOutOfScope: records.length - scoped.length },
+  scope: { kind: scope.kind, aoProducts, coverage: covered, rowsOutOfScope: records.length - scoped.length - unknown, ...(unknown ? { rowsMembershipUnknown: unknown } : {}) },
   coverage,
   kinds: report,
   note: 'Evidence buckets come from resolved links to Assertion records and the v_decision field; AO\'s own unmodelled and metamodel checks stay authoritative.',

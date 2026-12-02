@@ -24,11 +24,52 @@ export const productsOf = (
   tagged: unknown,
   ref: { notePath?: string | null; typeName?: string | null } | null | undefined,
 ): string[] => {
-  if (Array.isArray(tagged) && tagged.length) return tagged as string[];
+  if (typeof tagged === "string" && tagged) return [tagged];
+  const tags = Array.isArray(tagged)
+    ? tagged.filter((value): value is string => typeof value === "string" && value.length > 0)
+    : [];
+  if (tags.length) return tags;
   const folder = /^products\/([^/]+)\//.exec(ref?.notePath ?? "")?.[1];
   if (folder) return [folder];
   return ref?.typeName?.endsWith("_account") ? ["*"] : [];
 };
+
+type ProductRef = Pick<Ref, "notePath" | "fragment" | "typeName">;
+
+export type ProductRow = {
+  ref: ProductRef;
+  aoProductTags?: unknown;
+  v_products?: unknown;
+  workspace?: {
+    parentRef?: ProductRef | null;
+    fields?: { name: string; values?: string[] }[];
+  } | null;
+};
+
+export const modelParent = (row: ProductRow) => {
+  const parent = row.workspace?.parentRef;
+  return parent?.typeName?.startsWith("AOKBModel_") ? refKey(parent) : undefined;
+};
+
+/** A contained row belongs to its outer model record's products, even if it carries its own tag.
+ * The model source file is the native parent of a top-level row and has no model membership. */
+export function modelProducts(rows: ProductRow[]) {
+  const byRef = new Map(rows.map((row) => [refKey(row.ref), row]));
+  const products = new Map<string, string[] | undefined>();
+  const read = (key: string): string[] | undefined => {
+    if (products.has(key)) return products.get(key);
+    const row = byRef.get(key);
+    if (!row) return undefined;
+    const parent = modelParent(row);
+    const authored = row.aoProductTags ?? row.v_products ??
+      row.workspace?.fields?.find((field) => field.name === "aoProductTags" || field.name === "v_products")?.values;
+    const tags = parent ? read(parent) : productsOf(authored, row.ref);
+    products.set(key, tags);
+    return tags;
+  };
+  for (const key of byRef.keys()) read(key);
+  return products;
+}
 
 /** The binding compiler's manifests: each records the status of its published generation. */
 export const BINDING_MANIFESTS = {

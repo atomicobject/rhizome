@@ -29,7 +29,7 @@ function edge(name, reverse) {
   return `, edge: {name: ${quote(forward || name)}, direction: ${forward ? 'INBOUND' : 'OUTBOUND'}}`;
 }
 function fields(kind, ir, kinds, diagnostics, scalarKey) {
-  const lines = ['  aoValue: String @field(path: "id")'];
+  const lines = ['  aoValue: String @field(path: "id")', '  aoProductTags: [String!] @field(path: "products")'];
   if (scalarKey !== 'id') lines.push(`  aoKey: String @field(path: ${quote(scalarKey)})`);
   function add(path, fd, flattened = false) {
     selector(path);

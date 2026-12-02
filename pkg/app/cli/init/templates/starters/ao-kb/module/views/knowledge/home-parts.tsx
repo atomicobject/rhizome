@@ -5,7 +5,7 @@ import { Section } from "@rhizome/kit";
 import type { Site } from "./lib/site.ts";
 import { lensOf } from "./lib/lenses.ts";
 import type { ModelRow } from "./lib/lenses.ts";
-import { fullNames, inProduct, productLabel } from "./lib/decisions.ts";
+import { fullNames, inProduct, openQuestion, productLabel } from "./lib/decisions.ts";
 import type { Conflict } from "./lib/decisions.ts";
 import { ListLink, RecordTitle } from "./site/data.tsx";
 import { briefParts, tensionItems } from "./decisions-tensions.tsx";
@@ -187,7 +187,7 @@ export function Products({ d, model }: { d: Data; model: ModelRow[] }) {
                 const own = records.filter((r) => inProduct(r.products, p));
                 const system = own.filter(inSystem).length;
                 const scope = own.filter(isScope).length;
-                const questions = claims.filter((c) => c.kind === "question" && !c.resolved).length;
+                const questions = claims.filter(openQuestion).length;
                 const followUps = model.filter(
                   (r) => isFollowUp(r) && isOpen(r) && inProduct(r.products, p),
                 ).length;

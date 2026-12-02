@@ -9,10 +9,10 @@
  * app does not resolve for embedded records yet. */
 import { graphql, typedRootCoverage } from "@rhizome/kit";
 import { refKey } from "../lib/knowledge.ts";
-import { readKinds, readModelTypes } from "../lib/lenses.ts";
+import { MODEL_PARENT, readKinds, readModelMembership, readModelTypes } from "../lib/lenses.ts";
 import { kindOf, rootOf } from "../lib/model.ts";
 import type { Ref } from "../lib/knowledge.ts";
-import type { SourceValue } from "../lib/model.ts";
+import type { ProductRow, SourceValue } from "../lib/model.ts";
 
 export const REF =
   "ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }";
@@ -68,6 +68,7 @@ export const evidenceLinks = (r: Rec | undefined) =>
 
 export type Edge = { relation: string; target: Ref };
 export type Own = Rec & {
+  products?: string[];
   updatedAt?: string | null;
   source?: { value?: SourceValue; address?: string } | null;
   readOnlyReason?: string | null;
@@ -88,6 +89,7 @@ export async function readOwn(typeName: string, key: string): Promise<Own | null
     workspace?: {
       source?: { value?: SourceValue; address?: string } | null;
       capabilities?: { readOnlyReason?: string | null };
+      parentRef?: NonNullable<ProductRow["workspace"]>["parentRef"];
       fields?: RawFields;
     } | null;
     out: { truncated: boolean; edges: { relation: string; target: Ref }[] };
@@ -96,14 +98,16 @@ export async function readOwn(typeName: string, key: string): Promise<Own | null
   const data = await graphql<{ r: Raw[] }>(
     `query ModelRecord($ref: String!) { r: ${rootOf(typeName)}(first: 1, filters: [{field: "ref", op: eq, value: $ref}]) {
       ${REF} title aoValue updatedAt
-      workspace { source capabilities { readOnlyReason } fields { name values links { value resolved title ${REF} } } }
+      workspace { source capabilities { readOnlyReason } ${MODEL_PARENT} fields { name values links { value resolved title ${REF} } } }
       out: neighborhood(direction: OUTBOUND, first: 200) { truncated edges { relation target { ${ENDPOINT} } } }
       in: neighborhood(direction: INBOUND, first: 200) { truncated edges { relation target { ${ENDPOINT} } } } } }`,
     { ref: key },
   );
   const r = data.r[0];
   if (!r) return null;
+  const products = (await readModelMembership([r])).get(key);
   return {
+    products,
     key: refKey(r.ref),
     ref: r.ref,
     title: r.title,

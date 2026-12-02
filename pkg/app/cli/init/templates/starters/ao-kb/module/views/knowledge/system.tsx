@@ -27,14 +27,25 @@ import {
   OTHER,
   kindLabel,
   kindOrder,
+  incompleteModelRoots,
   lensOf,
   readKinds,
   unsupported,
   useModel,
 } from "./lib/lenses.ts";
 import type { Lens, ModelRow } from "./lib/lenses.ts";
-import { ListLink, plural } from "./site/data.tsx";
-import { inProduct, productLabel, slugOf, toModelQuestion } from "./lib/decisions.ts";
+import { Incomplete, ListLink, plural, useKbFacts } from "./site/data.tsx";
+import {
+  SETTLING_FIELDS,
+  inProduct,
+  openQuestion,
+  productLabel,
+  settledBy,
+  settlement,
+  slugOf,
+  toModelQuestion,
+} from "./lib/decisions.ts";
+import type { Declaring } from "./lib/knowledge.ts";
 import { ModelRef, modelRows } from "./delivery-parts.tsx";
 import { Request } from "./request.tsx";
 import { ModelFreshness } from "./parts.tsx";
@@ -60,11 +71,12 @@ type Gating = {
   products: string[];
   headline?: string;
   path?: string;
-  resolved: boolean;
+  /** Still waiting on an answer; a model question with no claim note is open. */
+  open: boolean;
 };
 /** The model's open questions with the rows each holds up (`gates`), read the way Decisions does,
  * and each question claim's wording; `null` when the KB declares no question kind. */
-async function readGating(): Promise<Gating[] | null> {
+async function readGating() {
   const [model, claims] = await Promise.all([
     readKinds<Parameters<typeof toModelQuestion>[0]>(
       ["question"],
@@ -72,27 +84,36 @@ async function readGating(): Promise<Gating[] | null> {
     )
       .then((k) => ({ questions: k.question }))
       .catch(() => ({ questions: [] })),
+    // Every claim, not only the questions: the answers that settle a question are not questions.
     graphql<{
-      assertion: {
+      assertion: ({
         path: string;
         headline?: string | null;
         title: string;
-        resolvedByCount: number;
-      }[];
+        kind?: string | null;
+        status?: string | null;
+      } & Declaring)[];
     }>(`
       {
-        assertion(first: 5000, property: { name: "kind", value: "question" }) {
+        assertion(first: 5000) {
           path
           title
           headline
-          resolvedByCount
+          kind
+          status
+          ${SETTLING_FIELDS}
         }
       }
     `),
   ]);
   if (!model.questions) return null;
-  const claimOf = new Map(claims.assertion.map((c) => [slugOf(c.path), c]));
-  return model.questions.map(toModelQuestion).map((q) => {
+  const incomplete = incompleteModelRoots(claims);
+  if (incomplete.length) return { rows: [] as Gating[], incomplete };
+  const settled = settledBy(claims.assertion);
+  const claimOf = new Map(
+    claims.assertion.filter((c) => c.kind === "question").map((c) => [slugOf(c.path), c]),
+  );
+  const rows = model.questions.map(toModelQuestion).map((q): Gating => {
     const claim = claimOf.get(q.slug);
     return {
       slug: q.slug,
@@ -100,9 +121,16 @@ async function readGating(): Promise<Gating[] | null> {
       products: q.products,
       headline: claim?.headline || claim?.title,
       path: claim?.path,
-      resolved: (claim?.resolvedByCount ?? 0) > 0,
+      open:
+        !claim ||
+        openQuestion({
+          kind: claim.kind ?? "",
+          status: claim.status ?? undefined,
+          ...settlement(settled, claim.path),
+        }),
     };
   });
+  return { rows, incomplete };
 }
 
 const TOP = 8;
@@ -110,16 +138,18 @@ function OverviewTab({
   rows,
   all,
   product,
+  includeUntagged,
 }: {
   rows: ModelRow[];
   all: ModelRow[];
   product: string;
+  includeUntagged: boolean;
 }) {
   const gating = useQuery({ queryKey: ["ao-kb", "system-gating"], queryFn: readGating });
   const [more, setMore] = useState(false);
   const rowOf = useMemo(() => modelRows(all), [all]);
-  const waiting = (gating.data ?? [])
-    .filter((q) => !q.resolved && q.gates.length && inProduct(q.products, product))
+  const waiting = (gating.data?.rows ?? [])
+    .filter((q) => q.open && q.gates.length && inProduct(q.products, product, includeUntagged))
     .sort((a, b) => b.gates.length - a.gates.length || a.slug.localeCompare(b.slug));
   const held = new Set(waiting.flatMap((q) => q.gates)).size;
   const bare = rows.filter(unsupported);
@@ -127,7 +157,8 @@ function OverviewTab({
   const byHorizon = HORIZONS.map((h) => ({ h, n: rows.filter((r) => r.horizon === h).length }));
   return (
     <>
-      {gating.data !== null && (
+      {gating.data && <Incomplete site={gating.data} />}
+      {gating.data !== null && !gating.data?.incomplete.length && (
         <Section
           title="Questions holding up the most of the model"
           count={waiting.length}
@@ -330,7 +361,7 @@ function MapTab({ filter }: { filter: MapFilter }) {
   const [hot, setHot] = useState<string | null>(null);
   const events = useMemo(
     () => graph.data && eventMap(graph.data, filter),
-    [graph.data, filter.product, filter.horizon],
+    [graph.data, filter.product, filter.horizon, filter.includeUntagged],
   );
   const drawn = useMemo(
     () =>
@@ -340,11 +371,11 @@ function MapTab({ filter }: { filter: MapFilter }) {
         : map === "events"
           ? events
           : peopleMap(graph.data, filter)),
-    [graph.data, map, agents, events, filter.product, filter.horizon],
+    [graph.data, map, agents, events, filter.product, filter.horizon, filter.includeUntagged],
   );
   const connections = useMemo(
     () => (graph.data && map === "architecture" ? connectionsOf(graph.data, filter) : []),
-    [graph.data, map, filter.product, filter.horizon],
+    [graph.data, map, filter.product, filter.horizon, filter.includeUntagged],
   );
   const idle = (map === "events" && events?.idle) || [];
   const toggle = (label: string, value: boolean, set: (v: boolean) => void) => (
@@ -354,6 +385,12 @@ function MapTab({ filter }: { filter: MapFilter }) {
   );
   return (
     <>
+      {graph.data && <Incomplete site={graph.data} />}
+      {filter.product && graph.data && [...graph.data.records.values()].some((row) => !row.products) && (
+        <p role="alert" className="ak-incomplete">
+          The map omits records whose product membership could not be read.
+        </p>
+      )}
       <Section
         title="System map"
         count={drawn?.count}
@@ -421,7 +458,13 @@ function MapTab({ filter }: { filter: MapFilter }) {
 const HERE = (kind: string) => !["scope", "follow-ups"].includes(lensOf(kind).id);
 const SCOPE = (kind: string) => lensOf(kind).id === "scope";
 
-function SystemBody({ rows: every }: { rows: ModelRow[] }) {
+function SystemBody({
+  rows: every,
+  includeUntagged,
+}: {
+  rows: ModelRow[];
+  includeUntagged: boolean;
+}) {
   const params = useViewParams(),
     { setViewParams } = usePageNavigation();
   const rows = useMemo(() => every.filter((r) => HERE(r.kind)), [every]);
@@ -446,8 +489,9 @@ function SystemBody({ rows: every }: { rows: ModelRow[] }) {
   );
   const labels = useProductLabels();
   const ofProduct = (r: ModelRow) =>
-    !product || r.products.includes(product) || r.products.includes("*");
-  const modelled = !product || every.some(ofProduct);
+    inProduct(r.productUnknown ? undefined : r.products, product, includeUntagged);
+  const unknown = !!product && every.some((r) => r.productUnknown);
+  const modelled = !product || unknown || every.some(ofProduct);
   const shown = rows.filter((r) => ofProduct(r) && (!horizon || r.horizon === horizon));
   // The model's other records, counted the same way so the two numbers add up to the model's total.
   const scope = every.filter((r) => SCOPE(r.kind) && ofProduct(r)).length;
@@ -465,6 +509,11 @@ function SystemBody({ rows: every }: { rows: ModelRow[] }) {
         The product model: what the software is made of, from artifacts/_assets/_model/.
       </AreaHeader>
       <ModelFreshness className="ak-incomplete" />
+      {unknown && (
+        <p role="alert" className="ak-incomplete">
+          This product view omits records whose product membership could not be read.
+        </p>
+      )}
       {modelled && (
         <Facts>
           <Fact value={shown.length}>
@@ -531,9 +580,9 @@ function SystemBody({ rows: every }: { rows: ModelRow[] }) {
           />
         </div>
       ) : tab === "map" ? (
-        <MapTab filter={{ product, horizon }} />
+        <MapTab filter={{ product, horizon, includeUntagged }} />
       ) : tab === "overview" ? (
-        <OverviewTab rows={shown} all={every} product={product} />
+        <OverviewTab rows={shown} all={every} product={product} includeUntagged={includeUntagged} />
       ) : (
         <LensTab
           lens={lenses.find((l) => l.id === tab)!}
@@ -546,17 +595,20 @@ function SystemBody({ rows: every }: { rows: ModelRow[] }) {
 
 export default function System() {
   const model = useModel(),
+    facts = useKbFacts(),
+    { product } = useViewParams(),
     markReady = useMarkReady();
   useEffect(() => {
-    if (model.data) markReady();
-  }, [model.data, markReady]);
+    if (model.data && (!product || !facts.isPending)) markReady();
+  }, [model.data, product, facts.isPending, markReady]);
   return (
     <main className="ak-page ak-site">
-      <SectionBody status={sectionStatus(model)} what="the product model">
+      {model.data && <Incomplete site={model.data} />}
+      <SectionBody status={product ? sectionStatus(model, facts) : sectionStatus(model)} what="the product model">
         {() =>
           model.data &&
           (model.data.rows.length ? (
-            <SystemBody rows={model.data.rows} />
+            <SystemBody rows={model.data.rows} includeUntagged={facts.data?.includeUntagged === true} />
           ) : (
             <p className="ak-empty">
               {model.data.ready

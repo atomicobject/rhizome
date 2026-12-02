@@ -2,9 +2,11 @@
 // perspectives the System view shows as tabs. Kinds the lens list does not name land in Other,
 // so a vault that adds its own kind (an `agent`, say) still shows it.
 import { useQuery } from "@tanstack/react-query";
-import { graphql } from "@rhizome/kit";
+import { graphql, readNodes, typedRootCoverage } from "@rhizome/kit";
+import { refKey } from "./knowledge.ts";
 import type { Ref } from "./knowledge.ts";
-import { kindOf, productsOf, rootOf } from "./model.ts";
+import type { ProductRow } from "./model.ts";
+import { kindOf, modelParent, modelProducts, rootOf } from "./model.ts";
 
 export type Lens = { id: string; label: string; kinds: string[] };
 
@@ -158,6 +160,7 @@ export type ModelRow = {
   horizon?: string | null;
   status?: string | null;
   products: string[];
+  productUnknown?: boolean;
   /** Claims in supported_by, or null for a kind that has no supported_by field. */
   claims: number | null;
   /** The kind's records are written inside another record (an event inside its collection). */
@@ -216,7 +219,7 @@ const FACTS: [string, string][] = [
   ["v_area", "area"],
 ];
 const QUOTE = ["v_quote", "v_said_5f_by", "v_said_5f_on", "v_source"];
-const EXTRA = ["v_horizon", "v_status", "v_products", "v_supported_5f_by", "aoKey"];
+const EXTRA = ["v_horizon", "v_status", "v_products", "aoProductTags", "v_supported_5f_by", "aoKey"];
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 export const today = () => new Date().toISOString().slice(0, 10);
 
@@ -281,15 +284,45 @@ export const person = (owner: string, people?: People) =>
 /** Kinds whose `owner` is a person; elsewhere it names a part of the system (a collection's service). */
 export const ownedByPerson = (kind: string) => kind === "follow-up";
 const REF = "ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }";
-// ponytail: one page of 1000 per kind; page it if a single kind ever passes that.
+// Keep model reads bounded and disclose any kinds with missing records.
 const PER_KIND = 1000;
 const NESTED = ["event"];
 
-type Raw = Record<string, unknown> & { title: string; aoValue?: string | null; ref: Ref };
+export const MODEL_PARENT = "parentRef { notePath fragment typeName }";
+
+type Raw = Record<string, unknown> & ProductRow & { title: string; aoValue?: string | null; ref: Ref };
+
+/** Partial or narrowly scoped reads may contain a child without its container. Read only
+ * the missing parent refs. A missing or failed lookup leaves that child's membership unknown. */
+export async function readModelMembership(rows: ProductRow[]) {
+  const loaded = new Set(rows.map((row) => refKey(row.ref)));
+  const all = [...rows];
+  let layer = rows;
+  while (layer.length) {
+    const refs = [...new Set(layer.map(modelParent).filter((ref): ref is string => !!ref && !loaded.has(ref)))];
+    if (!refs.length) break;
+    refs.forEach((ref) => loaded.add(ref));
+    const result = await readNodes<ProductRow>(
+      refs,
+      `ref { notePath fragment typeName } workspace { ${MODEL_PARENT} fields { name values } }`,
+    ).catch(() => undefined);
+    layer = result?.nodes ?? [];
+    all.push(...layer);
+  }
+  return modelProducts(all);
+}
+
+export function incompleteModelRoots(data: Record<string, unknown[]>) {
+  const coverage = typedRootCoverage(data);
+  return Object.entries(data).flatMap(([root, rows]) => {
+    const status = coverage?.[root]?.status ?? "unknown";
+    return status === "complete" ? [] : [{ root, status, returned: rows.length }];
+  });
+}
 
 /** `kinds`: every kind the KB declares, with or without records, so a page can hide what the KB
  * cannot hold. */
-async function readModel(): Promise<{ ready: boolean; rows: ModelRow[]; kinds: Set<string> }> {
+async function readModel() {
   const schema = await graphql<{
     __type: { possibleTypes: { name: string; fields: { name: string }[] }[] } | null;
   }>(`
@@ -305,7 +338,8 @@ async function readModel(): Promise<{ ready: boolean; rows: ModelRow[]; kinds: S
     }
   `);
   const types = schema.__type?.possibleTypes ?? [];
-  if (!types.length) return { ready: !!schema.__type, rows: [], kinds: new Set() };
+  if (!types.length)
+    return { ready: !!schema.__type, rows: [], kinds: new Set<string>(), incomplete: [] };
   const fieldsOf = new Map(types.map((t) => [t.name, new Set(t.fields.map((f) => f.name))]));
   const selection = (name: string) => {
     const has = fieldsOf.get(name)!;
@@ -326,8 +360,8 @@ async function readModel(): Promise<{ ready: boolean; rows: ModelRow[]; kinds: S
     readPeople(types.map((t) => t.name)),
     graphql<Record<string, Raw[]>>(`{ ${types
       .map(
-        (t, i) =>
-          `t${i}: ${rootOf(t.name)}(first: ${PER_KIND}) { title aoValue ${REF} ${selection(t.name)} }`,
+        (t) =>
+          `${rootOf(t.name)}(first: ${PER_KIND}) { title aoValue ${REF} ${selection(t.name)} workspace { ${MODEL_PARENT} } }`,
       )
       .join("\n")} }`),
     // One record per kind says where the kind is written: `/collections/23/events/16` is inside
@@ -348,8 +382,9 @@ async function readModel(): Promise<{ ready: boolean; rows: ModelRow[]; kinds: S
         : [];
     }),
   );
-  const rows = types.flatMap((t, i) =>
-    (data[`t${i}`] ?? []).map((r): ModelRow => {
+  const membership = await readModelMembership(Object.values(data).flat());
+  const rows = types.flatMap((t) =>
+    (data[rootOf(t.name)] ?? []).map((r): ModelRow => {
       const headline = headlineOf(r.title, (f) => str(r[`v_${f}`]));
       const summaryField = SUMMARY.find((f) => str(r[f]) && str(r[f]) !== headline);
       const facts = FACTS.flatMap(([f, label]): Fact[] => {
@@ -367,6 +402,7 @@ async function readModel(): Promise<{ ready: boolean; rows: ModelRow[]; kinds: S
       });
       const quote = str(r.v_quote);
       const claims = r.v_supported_5f_by;
+      const products = membership.get(refKey(r.ref));
       return {
         kind: kindOf(t.name),
         title: r.title,
@@ -380,7 +416,8 @@ async function readModel(): Promise<{ ready: boolean; rows: ModelRow[]; kinds: S
           : undefined,
         horizon: typeof r.v_horizon === "string" ? r.v_horizon : null,
         status: typeof r.v_status === "string" ? r.v_status : null,
-        products: productsOf(r.v_products, { notePath: r.ref.notePath, typeName: t.name }),
+        products: products ?? [],
+        productUnknown: products === undefined,
         claims: fieldsOf.get(t.name)!.has("v_supported_5f_by")
           ? Array.isArray(claims)
             ? claims.length
@@ -390,7 +427,12 @@ async function readModel(): Promise<{ ready: boolean; rows: ModelRow[]; kinds: S
       };
     }),
   );
-  return { ready: true, rows, kinds: new Set(types.map((t) => kindOf(t.name))) };
+  return {
+    ready: true,
+    rows,
+    kinds: new Set(types.map((t) => kindOf(t.name))),
+    incomplete: incompleteModelRoots(data),
+  };
 }
 
 /** Every product model record with the fields the System view and Home show. */

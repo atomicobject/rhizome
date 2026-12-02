@@ -65,7 +65,7 @@ export function reaches(products, aoProducts, { missingIsShared }) {
 }
 
 /**
- * Whether a model record's `v_products` reaches the AO call's products, by the binding
+ * Whether a model record's effective product tags reach the AO call's products, by the binding
  * compiler's admission. A marked projection holds only the selected product's records: the
  * compiler admits product-origin rows by their place under its root, untagged, and account-origin
  * rows tagged with it or `*` (a child through its container), so every record there reaches it
@@ -76,6 +76,23 @@ export function reaches(products, aoProducts, { missingIsShared }) {
 export function modelReaches(products, scope, aoProducts) {
   if (scope.kind !== 'shared') return true;
   return reaches(products?.length ? products : null, aoProducts, { missingIsShared: false });
+}
+
+export const modelRefKey = ref => ref.fragment ? `${ref.notePath}#${ref.fragment}` : ref.notePath;
+export const modelParent = row => {
+  const parent = row.workspace?.parentRef;
+  return parent?.typeName?.startsWith('AOKBModel_') ? modelRefKey(parent) : null;
+};
+
+/** A contained row inherits its outer model record's product tags. An unread container leaves
+ * membership unknown (undefined); an authored row with no product tags has a known empty list. */
+export function modelProductTags(row, rows) {
+  const parent = modelParent(row);
+  if (parent) {
+    const container = rows.get(parent);
+    return container ? modelProductTags(container, rows) : undefined;
+  }
+  return row.aoProductTags ?? row.v_products ?? row.workspace?.fields?.find(f => f.name === 'aoProductTags' || f.name === 'v_products')?.values ?? [];
 }
 
 /** AO's own session-product hints, reported only where AO reads them (accounts with product roots). */

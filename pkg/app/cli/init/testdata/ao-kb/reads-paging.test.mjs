@@ -18,7 +18,7 @@ test('inventory.js pages past a full page that reports only nextOffset', async t
   const rows = Array.from({ length: 7 }, (_, i) => ({ path: `assertions/a${i}.md`, kind: 'fact', products: [] }));
   const rzm = {
     async ontologyQuery({ query }) {
-      if (query.includes('__type(')) return { ok: true, payload: { data: { __type: { fields: ['path', 'kind', 'products'].map(name => ({ name, type: {} })) } } } };
+      if (query.includes('__type(')) return { ok: true, payload: { data: { __type: { kind: 'OBJECT', fields: ['path', 'kind', 'products'].map(name => ({ name, type: {} })) } } } };
       const offset = Number(query.match(/offset: (\d+)/)?.[1] ?? 0);
       const page = rows.slice(offset, offset + 5);
       const more = offset + 5 < rows.length;

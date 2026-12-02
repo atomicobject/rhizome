@@ -263,6 +263,42 @@ test("the model records page shows only the perspectives its kinds fill", async 
   await expect(content(page).getByRole("tab")).toHaveText(fixture().systemTabs);
 });
 
+test("model lists, the System map, and Delivery disclose partial results", async ({ page }) => {
+  test.skip(test.info().project.name !== "booking");
+  let delivery = false;
+  await page.route("**/api/v1/graphql", async (route) => {
+    const body = route.request().postDataJSON();
+
+    // Ask the real runtime for one row so its coverage reports what was left out.
+    const root = body.query.includes("workspace { fields { name links")
+      ? "aOKBModel_screen_single"
+      : "aOKBModel_feature_single";
+
+    const query =
+      !delivery || body.query.includes("fields { name links { value resolved")
+        ? body.query.replace(`${root}(first: 1000`, `${root}(first: 1`)
+        : body.query;
+
+    await route.continue(query === body.query ? {} : { postData: { ...body, query } });
+  });
+
+  await page.goto(fixture().feature.list);
+  await expect(content(page).getByRole("alert")).toContainText(
+    "aOKBModel_feature_single read 1 record (capped)",
+  );
+
+  await page.goto(area("system", { map: "people" }));
+  await expect(
+    content(page).getByRole("alert").filter({ hasText: "aOKBModel_screen_single" }),
+  ).toContainText("aOKBModel_screen_single read 1 record (capped)");
+
+  delivery = true;
+  await page.goto(area("delivery"));
+  await expect(content(page).getByRole("alert")).toContainText(
+    "aOKBModel_feature_single read 1 record (capped)",
+  );
+});
+
 test("a request button is the kit's chat button, and copies its request", async ({
   page,
   context,
@@ -381,8 +417,8 @@ test.describe("booking only", () => {
     expect(await heading.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
   });
 
-  test("System's map draws the people and screens the model holds", async ({ page }) => {
-    await page.goto(area("system"));
+  test("System's map draws untagged screens for the single product", async ({ page }) => {
+    await page.goto(area("system", { product: "booking" }));
     const f = content(page);
     const map = f.getByRole("region", { name: /^System map/ });
     await expect(map).toContainText("Nothing in the model for this map and filter yet.");
@@ -412,6 +448,55 @@ test.describe("booking only", () => {
   });
 });
 
+test("System includes an untagged gating question under its single product", async ({ page }) => {
+  test.skip(test.info().project.name !== "booking");
+  await page.goto(area("system", { tab: "overview", product: "booking" }));
+
+  const gates = content(page).getByRole("region", {
+    name: /^Questions holding up the most of the model/,
+  });
+
+  await expect(gates.getByRole("link", { name: "Check referral before booking?" })).toBeVisible();
+});
+
+test("System discloses when it cannot check what settled its questions", async ({ page }) => {
+  test.skip(test.info().project.name !== "booking");
+  await page.route("**/api/v1/graphql", async (route) => {
+    const body = route.request().postDataJSON();
+
+    const readsSettlement =
+      body.query.includes("status") &&
+      body.query.includes("connectionsSection { workspace { fields { name values } } }");
+
+    const query = readsSettlement
+      ? body.query.replace("assertion(first: 5000)", "assertion(first: 1)")
+      : body.query;
+
+    await route.continue(query === body.query ? {} : { postData: { ...body, query } });
+  });
+  await page.goto(area("system", { tab: "overview" }));
+  const frame = content(page);
+
+  await expect(frame.getByRole("alert")).toContainText("assertion read 1 record (capped)");
+  await expect(frame.getByText("No open question holds up a model record.")).toHaveCount(0);
+});
+
+test("only current unanswered questions appear on the Decisions agenda", async ({ page }) => {
+  test.skip(test.info().project.name !== "booking");
+  await page.goto(area("decisions", { tab: "questions" }));
+  const frame = content(page);
+  const agenda = frame.getByRole("region", { name: /^Open questions/ });
+
+  await expect(agenda.getByRole("link", { name: "Check referral before booking?" })).toBeVisible();
+  await expect(agenda.getByRole("link", { name: "Eligibility rules?" })).toHaveCount(0);
+
+  await frame.getByText(/Settled questions/).click();
+  const settled = frame.locator("details[open]").filter({ hasText: "Settled questions" });
+
+  await expect(settled.getByRole("link", { name: "Eligibility rules?" })).toBeVisible();
+  await expect(settled.getByText("Withdrawn", { exact: true })).toBeVisible();
+});
+
 test("Definition & delivery scopes product-origin features to their product", async ({ page }) => {
   test.skip(test.info().project.name !== "product", "requires the product fixture");
   await page.goto(area("delivery", { product: "alpha" }));
@@ -433,6 +518,37 @@ test("a product link keeps untagged records in a single-product vault", async ({
   await expect(view.getByRole("link", { name: "Appointment booking", exact: true })).toBeVisible();
   await expect(view.getByRole("link", { name: "Book an appointment", exact: true })).toBeVisible();
 });
+
+for (const { name, malformed } of [
+  { name: "product registry", malformed: { products: "booking" } },
+  { name: "selected product", malformed: { product: "", productRoot: "products/" } },
+]) {
+  test(`a malformed ${name} does not allow untagged scope records`, async ({ page }) => {
+    test.skip(test.info().project.name !== "booking");
+    await page.route(
+      (url) => url.searchParams.get("path")?.endsWith("/bindings/knowledge-manifest.json") ?? false,
+      async (route) => {
+        const response = await route.fetch();
+        const file = await response.json();
+        const manifest = JSON.parse(file.content);
+
+        Object.assign(manifest.context, malformed);
+        file.content = JSON.stringify(manifest);
+        await route.fulfill({ response, json: file });
+      },
+    );
+    await page.goto(area("delivery", { product: "booking" }));
+
+    const view = content(page);
+
+    await expect(
+      view.getByText(/No capabilities or features are modelled for booking yet/),
+    ).toBeVisible();
+    await expect(view.getByRole("link", { name: "Book an appointment", exact: true })).toHaveCount(
+      0,
+    );
+  });
+}
 
 test("the System scope count links to records including releases", async ({ page }) => {
   test.skip(test.info().project.name !== "product", "requires the product fixture");

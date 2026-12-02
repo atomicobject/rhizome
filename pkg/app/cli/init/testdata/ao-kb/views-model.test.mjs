@@ -7,6 +7,7 @@ import {
   codePath,
   kindOf,
   productsOf,
+  modelProducts,
   declaredEvidence,
   declarer,
   fieldRows,
@@ -204,4 +205,22 @@ test("a model record belongs to its tagged products, else to where the compiler 
   // Account rows are admitted only when tagged with the selected product or "*".
   assert.deepEqual(productsOf(undefined, at(model, "AOKBModel_feature_account")), ["*"]);
   assert.deepEqual(productsOf(undefined, at(model)), []);
+});
+
+test("contained rows inherit the model container's product tags", () => {
+  const notePath = "artifacts/_assets/_model/collections.yaml";
+  const collection = { notePath, fragment: "c1", typeName: "AOKBModel_collection_single" };
+  const event = { notePath, fragment: "e1", typeName: "AOKBModel_event_single" };
+  const membership = modelProducts([
+    { ref: event, aoProductTags: ["beta"], workspace: { parentRef: collection } },
+    {
+      ref: collection,
+      aoProductTags: ["alpha"],
+      workspace: { parentRef: { notePath, typeName: "AOKBModelFile" } },
+    },
+  ]);
+  assert.deepEqual(membership.get(`${notePath}#e1`), ["alpha"]);
+  assert.deepEqual(membership.get(`${notePath}#c1`), ["alpha"]);
+  const missing = modelProducts([{ ref: event, aoProductTags: ["beta"], workspace: { parentRef: collection } }]);
+  assert.equal(missing.get(`${notePath}#e1`), undefined);
 });

@@ -12,7 +12,7 @@ import type { ScopeCall } from "./lib/decisions.ts";
 import { NO_HORIZON, SCOPE_KINDS, horizonGrid, rowLabel, str, titled } from "./lib/delivery.ts";
 import type { Lane, ScopeRow } from "./lib/delivery.ts";
 import { RecordTitle, plural } from "./site/data.tsx";
-import { CallLink, ClaimLink, Mark, ModelRef, day, rowName } from "./delivery-parts.tsx";
+import { scopeRows, CallLink, ClaimLink, Mark, ModelRef, day, rowName } from "./delivery-parts.tsx";
 import type { K } from "./delivery-parts.tsx";
 
 // A model row's title: ink, with the teal hover of a record title.
@@ -518,12 +518,7 @@ function Requirements({ k, rows }: { k: K; rows: ScopeRow[] }) {
 }
 
 export function ScopeTab({ k, model }: { k: K; model: ModelRow[] }) {
-  const of = (kind: string) =>
-    (k.d.scope[kind] ?? []).filter(
-      (row) =>
-        inProduct(row.products, k.product) ||
-        (row.products.length === 0 && !("products" in row.v)),
-    );
+  const of = (kind: string) => scopeRows(k, kind);
   const openCalls = k.d.calls.filter(
     (call) => !call.decision && inProduct(call.products, k.product),
   );

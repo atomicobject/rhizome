@@ -348,8 +348,9 @@ function HomeBody({ site, vault }: { site: Site; vault: string }) {
       <header className="ak-site-head">
         <h1>{kbTitle(site.mocs, vault).title}</h1>
       </header>
-      <Standing fields={fields} model={model.data?.rows} />
       <Incomplete site={site} />
+      {model.data && <Incomplete site={model.data} />}
+      <Standing fields={fields} model={model.data?.rows} />
       <SectionBody status={sectionStatus(files, decisions)} what="the KB's signals">
         {() => {
           const d = decisions.data!;

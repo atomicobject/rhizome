@@ -26,7 +26,7 @@ Archived claims and artifacts under `_archived/` are typed records like any othe
 Generated from the KB's metamodel by `refresh-bindings`. Never edit `ontology/ao-model.generated.graphql` or the per-kind view files; refresh regenerates them.
 
 - **Types** are `AOKBModel_<kind>_<origin>`, with origin `single`, `product`, or `account`. One kind can have two concrete types in a product account. Each implements `AOKBModel_<kind>` and `AOKBModelRecord`.
-- **Roots** lowercase the first letter: `aOKBModel_flow_single`. `AOKBModelRecord` has no root. List kinds and their fields with `{ __type(name: "AOKBModelRecord") { possibleTypes { name fields { name } } } }`, or run `orient.js`.
+- **Roots** lowercase the first letter: `aOKBModel_flow_single`. `AOKBModelRecord` and the kind interfaces (`AOKBModel_flow`) have no root; `inventory.js` refuses an interface and names its types. List kinds and their fields with `{ __type(name: "AOKBModelRecord") { possibleTypes { name fields { name } } } }`, or run `orient.js`.
 - **Escapes:** punctuation in kind and field names becomes `_<hex>_`: `-` is `_2d_` (`AOKBModel_follow_2d_up_single`), `_` is `_5f_` (`v_supported_5f_by`, `v_depends_5f_on`), and `jobs[].flows` is `v_jobs_5b__5d__2e_flows`. Authored fields are `v_<name>`; embedded children are `children_v_<kind>`.
 - **Identity:** `aoValue` reads the row's `id`. Concrete types keyed by another field expose it as `aoKey`, such as `code` for users. Key records by `ref { notePath fragment }`. Keyed records have locators `<file>#record:v1:<digest>`; positional records (`record-pos`) lose their locator on any edit to the file.
 - **Hosts:** a model YAML file is an `UntypedNote`; its records are typed. `AOKBModelFile` describes each file and its `synced` date.

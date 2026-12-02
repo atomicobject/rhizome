@@ -33,7 +33,7 @@ A knowledge-only shared account keeps `indexReady` and `modelReady` false by des
 | Empty typed result | Wrong scope, untyped file, stale index, or an unmodelled relationship | `orient.js` for scope; `knowledge-schema.md` for what is typed; `check.mjs` for freshness |
 | `Cannot query field … Did you mean …` | Guessed name | Introspect; `_` in a field is `_5f_` |
 | `Unknown argument` on a root | Field passed as an argument | Use `filters` |
-| `Cannot query field "aOKBModelRecord"` | The interface has no root | `__type(name: "AOKBModelRecord") { possibleTypes { name } }` |
+| `Cannot query field "aOKBModelRecord"` or `"aOKBModel_<kind>"` | The interface has no root | `__type(name: "<Interface>") { possibleTypes { name } }`; `inventory.js` lists them when given the interface |
 | A model kind in YAML but not in the schema | Stale bindings, or a kind the pinned engine lacks | `ao-kb-setup`; a vault-local kind is AO's and the user's decision |
 | A model file's records all missing | No `notes.includes` line for the file | Rerun `refresh-bindings` or the index wrapper, which add missing includes through `rzm`; if either reports `ao_note_includes_failed`, the check's `note includes` row names the entries to add |
 | `semantic:` errors | No embedding provider | Use `find:`; label recall lexical |
