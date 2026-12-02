@@ -85,25 +85,40 @@ func (s *Store) Close() error {
 const sessionColumns = `id, title, harness, harness_session_id, last_turn_id, model, created_at, updated_at, archived,
 	COALESCE(parent_session_id, ''), COALESCE(root_session_id, id), role, depth, permission_mode, permission_ceiling, task, effort`
 
-func (s *Store) CreateSession(ctx context.Context, title string, kind harness.Kind, model string, modes ...harness.PermissionMode) (Session, error) {
+// CreateSession creates a root chat. A non-empty submission returns the chat
+// an earlier request with that submission created on the same agent.
+func (s *Store) CreateSession(ctx context.Context, title string, kind harness.Kind, model string, mode harness.PermissionMode, submission string) (Session, error) {
 	now := time.Now().UTC()
 	session := Session{
 		ID: newID("agt"), Title: strings.TrimSpace(title), Harness: kind, Model: strings.TrimSpace(model),
 		CreatedAt: now, UpdatedAt: now, Role: rootRole, Subagents: &SubagentCounts{},
-		PermissionMode: harness.PermissionAuto, permissionCeiling: harness.PermissionFullAccess,
+		PermissionMode: mode, permissionCeiling: harness.PermissionFullAccess, submission: submission,
 	}
-	if len(modes) != 0 {
-		session.PermissionMode = modes[0]
+	if session.PermissionMode == "" {
+		session.PermissionMode = harness.PermissionAuto
 	}
 	if session.Title == "" {
 		session.Title = "New chat"
 	}
 	session.RootSessionID = session.ID
 	session.ReadOnly = kind == ""
+	var created Session
 	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		created = session
+		if submission != "" {
+			existing, err := scanSession(tx.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM agent_sessions
+				WHERE client_submission_id = ? AND harness = ? AND role = 'root'`, submission, kind))
+			if err == nil {
+				created = existing
+				return nil
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+		}
 		return insertSession(ctx, tx, session)
 	})
-	return session, err
+	return created, err
 }
 
 func insertSession(ctx context.Context, tx *sql.Tx, session Session) error {
@@ -112,10 +127,11 @@ func insertSession(ctx context.Context, tx *sql.Tx, session Session) error {
 		origin = delegatedOrigin
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO agent_sessions
-		(id, title, harness, model, created_at, updated_at, parent_session_id, root_session_id, role, depth, permission_mode, permission_ceiling, task, origin, effort)
-		VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?)`,
+		(id, title, harness, model, created_at, updated_at, parent_session_id, root_session_id, role, depth, permission_mode, permission_ceiling, task, origin, effort, client_submission_id)
+		VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
 		session.ID, session.Title, session.Harness, session.Model, formatTime(session.CreatedAt), formatTime(session.UpdatedAt),
-		session.ParentSessionID, session.RootSessionID, session.Role, session.Depth, session.PermissionMode, session.permissionCeiling, session.Task, origin, session.effort)
+		session.ParentSessionID, session.RootSessionID, session.Role, session.Depth, session.PermissionMode, session.permissionCeiling, session.Task, origin, session.effort,
+		session.submission)
 	return err
 }
 
@@ -178,9 +194,14 @@ func insertMessage(ctx context.Context, tx *sql.Tx, msg *Message) error {
 		}
 		encoded = string(data)
 	}
+	citations, err := encodeCitations(msg.Citations)
+	if err != nil {
+		return err
+	}
 	now := formatTime(msg.CreatedAt)
-	res, err := tx.ExecContext(ctx, `INSERT INTO agent_messages (session_id, role, content, created_at, context_json) VALUES (?, ?, ?, ?, ?)`,
-		msg.SessionID, msg.Role, msg.Content, now, encoded)
+	res, err := tx.ExecContext(ctx, `INSERT INTO agent_messages (session_id, role, content, created_at, context_json, citations_json, client_submission_id)
+		VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
+		msg.SessionID, msg.Role, msg.Content, now, encoded, citations, msg.submission)
 	if err != nil {
 		return err
 	}
@@ -192,8 +213,34 @@ func insertMessage(ctx context.Context, tx *sql.Tx, msg *Message) error {
 	return err
 }
 
+// encodeCitations stores no citations as NULL, as rows written before
+// citations existed have.
+func encodeCitations(citations []Citation) (sql.NullString, error) {
+	if len(citations) == 0 {
+		return sql.NullString{}, nil
+	}
+	data, err := json.Marshal(citations)
+	return sql.NullString{String: string(data), Valid: true}, err
+}
+
+// Citation reads a citation sent in one of the chat's own messages; the
+// latest wins if a client reused its id.
+func (s *Store) Citation(ctx context.Context, sessionID, id string) (Citation, error) {
+	var raw string
+	err := s.db.QueryRowContext(ctx, `SELECT c.value FROM agent_messages m, json_each(m.citations_json) c
+		WHERE m.session_id = ? AND m.role = 'user' AND m.citations_json IS NOT NULL AND json_extract(c.value, '$.id') = ?
+		ORDER BY m.id DESC LIMIT 1`, sessionID, id).Scan(&raw)
+	if err != nil {
+		return Citation{}, err
+	}
+	var citation Citation
+	return citation, json.Unmarshal([]byte(raw), &citation)
+}
+
+const messageColumns = `id, session_id, role, content, created_at, context_json, citations_json`
+
 func (s *Store) Messages(ctx context.Context, sessionID string) ([]Message, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, session_id, role, content, created_at, context_json FROM agent_messages WHERE session_id = ? ORDER BY id`, sessionID)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+messageColumns+` FROM agent_messages WHERE session_id = ? ORDER BY id`, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -289,13 +336,18 @@ func scanSession(row scanner) (Session, error) {
 
 func scanMessage(row scanner) (Message, error) {
 	var msg Message
-	var contextJSON sql.NullString
+	var contextJSON, citationsJSON sql.NullString
 	var created string
-	if err := row.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &created, &contextJSON); err != nil {
+	if err := row.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &created, &contextJSON, &citationsJSON); err != nil {
 		return Message{}, err
 	}
 	if contextJSON.Valid {
 		if err := json.Unmarshal([]byte(contextJSON.String), &msg.Context); err != nil {
+			return Message{}, err
+		}
+	}
+	if citationsJSON.Valid {
+		if err := json.Unmarshal([]byte(citationsJSON.String), &msg.Citations); err != nil {
 			return Message{}, err
 		}
 	}

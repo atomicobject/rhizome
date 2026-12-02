@@ -18,7 +18,7 @@ func TestStorePersistsHarnessSessionsMessagesAndEvents(t *testing.T) {
 	vaultPath := t.TempDir()
 	store, err := OpenStore(ctx, vaultPath)
 	require.NoError(t, err)
-	session, err := store.CreateSession(ctx, "Map retrieval gaps", harness.KindCodex, "gpt-5.6")
+	session, err := store.CreateSession(ctx, "Map retrieval gaps", harness.KindCodex, "gpt-5.6", "", "")
 	require.NoError(t, err)
 	require.False(t, session.ReadOnly)
 	_, err = store.AddMessage(ctx, session.ID, "user", "Where should agent tools live?")
@@ -104,7 +104,7 @@ func TestChatStoresPreserveConcurrentMessages(t *testing.T) {
 	second, err := OpenStore(ctx, root)
 	require.NoError(t, err)
 	defer second.Close()
-	session, err := first.CreateSession(ctx, "Concurrent", harness.KindCodex, "")
+	session, err := first.CreateSession(ctx, "Concurrent", harness.KindCodex, "", "", "")
 	require.NoError(t, err)
 	done := make(chan error, 2)
 	for _, store := range []*Store{first, second} {

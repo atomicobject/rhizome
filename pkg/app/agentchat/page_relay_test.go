@@ -101,9 +101,9 @@ func TestPageRelayTimeoutAndStop(t *testing.T) {
 
 func TestViewContextTurnText(t *testing.T) {
 	view := &ViewContext{Kind: "note", Title: "Backlink Decision", Path: "notes/decisions/backlink-decision.md", Route: "/notes?note=notes/decisions/backlink-decision.md", Detail: "Decision details"}
-	require.Equal(t, "[Rhizome view] Note \"Backlink Decision\" · notes/decisions/backlink-decision.md\nRoute: /notes?note=notes/decisions/backlink-decision.md\nDetail: Decision details\n\nExplain this.", turnText("Explain this.", view, nil))
-	require.Equal(t, "  original text  ", turnText("  original text  ", nil, nil))
-	require.Equal(t, "[Rhizome problems] The app is showing the user these problems:\n- AO KB (module ao-kb): setup failed. index failed\n  node ref did not resolve\n\nWhy?", turnText("Why?", nil, []string{"AO KB (module ao-kb): setup failed. index failed\nnode ref did not resolve"}))
+	require.Equal(t, "[Rhizome view] Note \"Backlink Decision\" · notes/decisions/backlink-decision.md\nRoute: /notes?note=notes/decisions/backlink-decision.md\nDetail: Decision details\n\nExplain this.", turnText(Message{Content: "Explain this.", Context: view}, nil))
+	require.Equal(t, "  original text  ", turnText(Message{Content: "  original text  "}, nil))
+	require.Equal(t, "[Rhizome problems] The app is showing the user these problems:\n- AO KB (module ao-kb): setup failed. index failed\n  node ref did not resolve\n\nWhy?", turnText(Message{Content: "Why?"}, []string{"AO KB (module ao-kb): setup failed. index failed\nnode ref did not resolve"}))
 }
 
 func TestChatInstructionsRouteRhizomeQuestionsToSkill(t *testing.T) {
@@ -145,7 +145,7 @@ func TestChatSessionPageOptionsAndRawMessage(t *testing.T) {
 	page := options.MCPServers[0]
 	require.Equal(t, "rhizome_session", page.Name)
 	require.Equal(t, []string{"agent", "session-mcp"}, page.Args)
-	require.ElementsMatch(t, []string{"page_text", "ask_user", "delegate_task", "task_status", "task_cancel", "task_message", "orchestrator_capabilities"}, page.AutoApproveTools)
+	require.ElementsMatch(t, []string{"page_text", "inspect_element", "ask_user", "delegate_task", "task_status", "task_cancel", "task_message", "orchestrator_capabilities"}, page.AutoApproveTools)
 	require.Contains(t, page.Env[0], "http://127.0.0.1:12345/api/agent/sessions/"+created.Session.ID+"/bridge")
 	// The token stays out of the launch settings; CLIs put them in process arguments.
 	path, ok := strings.CutPrefix(page.Env[1], "RHIZOME_SESSION_BRIDGE_TOKEN_FILE=")
@@ -160,7 +160,7 @@ func TestChatSessionPageOptionsAndRawMessage(t *testing.T) {
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(token), 32)
 	require.NotContains(t, strings.Join(append(page.Env, page.Args...), " "), token)
-	require.Equal(t, turnText("  explain this  ", view, problems), <-fake.session.turns)
+	require.Equal(t, turnText(Message{Content: "  explain this  ", Context: view}, problems), <-fake.session.turns)
 	stored, err := service.GetSession(ctx, created.Session.ID)
 	require.NoError(t, err)
 	require.Equal(t, "  explain this  ", stored.Messages[0].Content)

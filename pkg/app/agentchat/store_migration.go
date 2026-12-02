@@ -8,7 +8,7 @@ import (
 )
 
 func chatMigrationPlan() migration.DomainPlan {
-	return migration.DomainPlan{Domain: "agent_chat", Target: 3, Steps: []migration.Step{
+	return migration.DomainPlan{Domain: "agent_chat", Target: 4, Steps: []migration.Step{
 		{To: 1, Name: "chat_base", Run: migrateChatBase},
 		{To: 2, Name: "message_context", Run: func(ctx context.Context, tx *sql.Tx) error {
 			exists, err := chatColumnExists(ctx, tx, "agent_messages", "context_json")
@@ -22,7 +22,26 @@ func chatMigrationPlan() migration.DomainPlan {
 			return err
 		}},
 		{To: 3, Name: "subagent_turns", Run: migrateSubagents},
+		{To: 4, Name: "message_citations", Run: migrateCitations},
 	}, Validate: validateSubagentSchema}
+}
+
+// migrateCitations stores a message's citations beside its text, and each
+// send's client id so a retried request finds what the first one stored.
+// Earlier rows have none.
+func migrateCitations(ctx context.Context, tx *sql.Tx) error {
+	for _, statement := range []string{
+		`ALTER TABLE agent_messages ADD COLUMN citations_json TEXT CHECK(citations_json IS NULL OR json_valid(citations_json))`,
+		`ALTER TABLE agent_messages ADD COLUMN client_submission_id TEXT`,
+		`CREATE UNIQUE INDEX agent_messages_submission ON agent_messages(session_id, client_submission_id) WHERE client_submission_id IS NOT NULL`,
+		`ALTER TABLE agent_sessions ADD COLUMN client_submission_id TEXT`,
+		`CREATE UNIQUE INDEX agent_sessions_submission ON agent_sessions(client_submission_id, harness) WHERE client_submission_id IS NOT NULL`,
+	} {
+		if _, err := tx.ExecContext(ctx, statement); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func migrateChatBase(ctx context.Context, tx *sql.Tx) error {
@@ -205,6 +224,8 @@ func validateSubagentSchema(ctx context.Context, tx *sql.Tx) error {
 	for _, query := range []string{
 		`SELECT ` + sessionColumns + ` FROM agent_sessions LIMIT 0`,
 		`SELECT ` + eventColumns + ` FROM agent_events LIMIT 0`,
+		`SELECT ` + messageColumns + `, client_submission_id FROM agent_messages LIMIT 0`,
+		`SELECT client_submission_id FROM agent_sessions LIMIT 0`,
 		`SELECT id, trigger, process_generation, status FROM agent_turns LIMIT 0`,
 		`SELECT child_session_id, request_hash, status FROM agent_delegations LIMIT 0`,
 		`SELECT session_id, payload_json, response_json FROM agent_input_requests LIMIT 0`,

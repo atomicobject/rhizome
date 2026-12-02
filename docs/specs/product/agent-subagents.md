@@ -3,7 +3,7 @@ type: ProductSpec
 id: SPEC-0142
 summary: Chat agents delegate work to Rhizome-owned subagents the person can watch, open, and answer, see the CLI's own subagents read-only, and ask structured questions that surface at the root conversation.
 spec-status: active
-last-updated: 2026-12-01
+last-updated: 2026-12-02
 aliases: [SPEC-0142]
 ---
 
@@ -53,7 +53,7 @@ This spec makes subagents first class. The chat agent gets a `delegate_task` too
 
 #### Acceptance Criteria
 
-- Every chat agent gets a `rhizome_session` MCP server with `orchestrator_capabilities`, `delegate_task`, `task_status`, `task_cancel`, and `task_message`, and `page_text` and, when needed, `ask_user`. All are pre-approved. The server authenticates with a random per-process token, and the service derives the caller, its depth, and its permission ceiling from the token alone.
+- Every chat agent gets a `rhizome_session` MCP server with `orchestrator_capabilities`, `delegate_task`, `task_status`, `task_cancel`, `task_message`, `page_text`, `inspect_element`, and, when needed, `ask_user`. All are pre-approved. The server authenticates with a random per-process token, and the service derives the caller, its depth, and its permission ceiling from the token alone.
 - `orchestrator_capabilities` lists each enabled, ready agent with its models and efforts, the caller's depth and remaining nesting, and the concurrency limit.
 - `delegate_task` takes a task, and optionally a title, agent, model, effort, and client request id. It returns at once with the task id, the child session id, and its status. A repeated client request id returns the first task. The child starts on the named agent, or the caller's agent, with the chosen or configured model.
 - A child never runs with more permission than its parent: it runs at the lower of the parent's permission mode and the mode configured for its own agent, and full access only under a full-access parent.

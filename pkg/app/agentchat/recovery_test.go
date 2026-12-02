@@ -16,7 +16,7 @@ func TestReconcileFailedChildrenAndUncertainDeliveries(t *testing.T) {
 	ctx := t.Context()
 	store, err := OpenStore(ctx, rootPath)
 	require.NoError(t, err)
-	root, err := store.CreateSession(ctx, "Root", harness.KindCodex, "")
+	root, err := store.CreateSession(ctx, "Root", harness.KindCodex, "", "", "")
 	require.NoError(t, err)
 	parentTurn, _, err := store.QueueTurn(ctx, makeTurn(root.ID, humanTrigger, "user", "delegate", nil), nil)
 	require.NoError(t, err)

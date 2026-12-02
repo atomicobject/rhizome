@@ -74,8 +74,9 @@ func problemsBlock(problems []string) string {
 	return block + "\n\n"
 }
 
-func turnText(content string, v *ViewContext, problems []string) string {
-	content = problemsBlock(problems) + content
+func turnText(msg Message, problems []string) string {
+	content := problemsBlock(problems) + citationsBlock(msg.Citations, msg.Content) + msg.Content
+	v := msg.Context
 	if v == nil {
 		return content
 	}

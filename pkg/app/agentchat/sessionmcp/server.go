@@ -52,6 +52,8 @@ func ToolNames(askUser bool) []string {
 func toolDefinitions(askUser bool) []mcp.Tool {
 	tools := []mcp.Tool{
 		mcp.NewTool("page_text", mcp.WithDescription("Read the visible Rhizome view in the chat's window."), mcp.WithReadOnlyHintAnnotation(true), mcp.WithDestructiveHintAnnotation(false)),
+		mcp.NewTool("inspect_element", mcp.WithDescription("Read the data saved behind an element the person cited in this chat: its values and record references as captured, and read-only lookups for the current data."),
+			mcp.WithString("attachmentId", mcp.Required(), mcp.Description("The citation's attachmentId.")), mcp.WithReadOnlyHintAnnotation(true), mcp.WithDestructiveHintAnnotation(false)),
 		mcp.NewTool("orchestrator_capabilities", mcp.WithDescription("List ready agents, their models and efforts, and delegation limits."), mcp.WithReadOnlyHintAnnotation(true)),
 		mcp.NewTool("delegate_task", mcp.WithDescription("Start a subagent. Its result will arrive in a later turn."),
 			mcp.WithString("task", mcp.Required()), mcp.WithString("title"), mcp.WithString("agent"),

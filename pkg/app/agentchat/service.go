@@ -85,12 +85,13 @@ type liveSession struct {
 
 type chatStore interface {
 	Close() error
-	CreateSession(context.Context, string, harness.Kind, string, ...harness.PermissionMode) (Session, error)
+	CreateSession(context.Context, string, harness.Kind, string, harness.PermissionMode, string) (Session, error)
 	GetSession(context.Context, string) (Session, error)
 	UpdateSessionHarness(context.Context, string, harness.Kind, string, string) error
 	ListSessions(context.Context, int) ([]Session, error)
 	AddMessage(context.Context, string, string, string, ...*ViewContext) (Message, error)
 	Messages(context.Context, string) ([]Message, error)
+	Citation(context.Context, string, string) (Citation, error)
 	AddEvent(context.Context, Event) (Event, error)
 	EventsAfter(context.Context, string, int64) ([]Event, error)
 	SubagentCounts(context.Context, string) (*SubagentCounts, error)
@@ -297,7 +298,16 @@ func turnModel(configured HarnessSettings, status harness.Status) (string, strin
 	return option.ID, effort
 }
 
-func (s *Service) CreateSession(ctx context.Context, title string) (SessionResponse, error) {
+// CreateSession creates a chat on the resolved agent. A submission id names
+// the send the chat is for, so a retry returns the chat already created.
+func (s *Service) CreateSession(ctx context.Context, title string, submission ...string) (SessionResponse, error) {
+	id := ""
+	if len(submission) > 0 {
+		id = submission[0]
+	}
+	if err := validateClientSubmissionID(id); err != nil {
+		return SessionResponse{}, err
+	}
 	settings, err := s.Settings(ctx)
 	if err != nil {
 		return SessionResponse{}, err
@@ -306,7 +316,12 @@ func (s *Service) CreateSession(ctx context.Context, title string) (SessionRespo
 	if kind == "" {
 		return SessionResponse{}, errors.New("no installed and logged-in harness is available")
 	}
-	session, err := s.store.CreateSession(ctx, title, kind, settings.Resolved.Model, settings.Settings.Harnesses[kind].PermissionMode)
+	session, err := s.store.CreateSession(ctx, title, kind, settings.Resolved.Model, settings.Settings.Harnesses[kind].PermissionMode, id)
+	if err == nil && id != "" {
+		// A retry can return a chat whose first turn is running or delegated.
+		session.TurnRunning = s.turnRunning(session.ID)
+		session.Subagents, err = s.store.SubagentCounts(ctx, session.ID)
+	}
 	return SessionResponse{Session: session}, err
 }
 
