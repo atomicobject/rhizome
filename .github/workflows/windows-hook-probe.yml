@@ -11,6 +11,10 @@ jobs:
   probe:
     runs-on: windows-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [contended, force-taskkill-timeout]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,6 +25,8 @@ jobs:
           cache: false
       - name: Observe timeout cleanup on Windows
         shell: pwsh
+        env:
+          PROBE_MODE: ${{ matrix.mode }}
         run: |
           $dispatchTest = 'pkg/app/cli/hook/dispatch_test.go'
           $runProfile = 'pkg/app/cli/hook/proc_windows.go'
@@ -82,4 +88,15 @@ jobs:
           }
           '@ | Set-Content pkg/app/cli/hook/cleanup_probe_windows_test.go
 
-          go test -mod=vendor -tags fts5 -run '^TestTheDeadlineBoundsTheWholeInvocation$' -count=18 -v ./pkg/app/cli/hook
+          if ($env:PROBE_MODE -eq 'force-taskkill-timeout') {
+              $src = Get-Content -Raw $runProfile
+              $src.Replace('context.Background(), time.Second', 'context.Background(), time.Millisecond') | Set-Content $runProfile
+              go test -mod=vendor -tags fts5 -run '^TestTheDeadlineBoundsTheWholeInvocation$' -count=1 -v ./pkg/app/cli/hook
+              exit $LASTEXITCODE
+          }
+
+          $load = Start-Process -FilePath go -ArgumentList @('test', '-mod=vendor', '-tags', 'fts5', './pkg/app/web', './pkg/app/cli/init', './pkg/app/cli/serve') -NoNewWindow -PassThru
+          go test -mod=vendor -tags fts5 -run '^TestTheDeadlineBoundsTheWholeInvocation$' -count=120 -v ./pkg/app/cli/hook
+          $probeResult = $LASTEXITCODE
+          $load.WaitForExit()
+          exit $probeResult
