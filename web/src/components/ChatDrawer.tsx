@@ -34,14 +34,17 @@ import {
   chatDraftKey,
   chatSendLive,
   endChatSend,
-  looseChatSubmission,
   moveChatDraft,
   offerChatDraft,
   openChatSubagent,
   postChatSend,
   prepareChatSubmission,
+  readChatDraft,
   requestChatSend,
+  retargetChatSubmission,
   setChatDraft,
+  setChatDraftError,
+  setChatDraftText,
   setChatSession,
   settleChatSubmission,
   startNewChat,
@@ -109,9 +112,10 @@ export function showChatPane(focus = true) {
 export function useChatCitationReceiver() {
   useEffect(() => {
     const receive = (event: Event) => {
-      const candidates = citationsFromEvent(event);
+      const { candidates, notice } = citationsFromEvent(event);
 
-      if (candidates.length && attachChatCitations(candidates) === "pane") showChatPane(false);
+      if ((candidates.length || notice) && attachChatCitations(candidates, notice) === "pane")
+        showChatPane(false);
     };
 
     window.addEventListener(ATTACH_CITATIONS_EVENT, receive);
@@ -233,7 +237,7 @@ function openInAgent(sessionID: string, subagentID: string) {
   const params = new URLSearchParams({ session: sessionID });
 
   if (subagentID) params.set("subagent", subagentID);
-  window.history.pushState({}, "", `/agent?${params.toString()}`);
+  window.history.pushState({ expandingChat: true }, "", `/agent?${params.toString()}`);
   notifyLocationChange();
 }
 
@@ -243,13 +247,13 @@ const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : 
 export function ChatHeaderActions() {
   const { sessionID, subagentID } = useChatPane();
 
-  if (!sessionID) return null;
-
   return (
     <div className="chat-pane-actions">
-      <button type="button" title="New chat" aria-label="New chat" onClick={startNewChat}>
-        <Icon d="M8 3.5v9M3.5 8h9" />
-      </button>
+      {sessionID ? (
+        <button type="button" title="New chat" aria-label="New chat" onClick={startNewChat}>
+          <Icon d="M8 3.5v9M3.5 8h9" />
+        </button>
+      ) : null}
       <button
         type="button"
         title="Open in Agent"
@@ -272,6 +276,7 @@ export function ChatPanel() {
   const draftKey = chatDraftKey(sessionID);
   const draft = useChatDraft(draftKey);
   const [error, setError] = useState("");
+  const visibleError = error || draft.sendError;
   // The page whose context the user detached; moving on re-attaches.
   const [detachedFrom, setDetachedFrom] = useState<string | null>(null);
   const routeKey = `${pathname}?${search}`;
@@ -362,12 +367,17 @@ export function ChatPanel() {
     // Opening a subagent unmounts the log; returning mounts a new one.
   }, [Boolean(subagent)]);
 
-  /** Sends the draft, or a suggested question as it stands. */
+  /** A suggested question goes through the same draft and retry path. */
   const send = async (starter?: string) => {
     if (running || blocked) return;
 
+    if (starter) {
+      if (!isDraftEmpty(readChatDraft(draftKey))) return;
+      setChatDraftText(draftKey, starter);
+    }
+
     // What is sent is the draft now; typing while it waits stays for the next message.
-    const submission = starter ? looseChatSubmission(starter) : prepareChatSubmission(draftKey);
+    let submission = prepareChatSubmission(draftKey);
 
     if (!submission) return;
 
@@ -379,6 +389,7 @@ export function ChatPanel() {
 
     pinned.current = true;
     setError("");
+    setChatDraftError(key);
     const sent = attachContext ? boundedContext(context) : undefined;
 
     try {
@@ -404,18 +415,19 @@ export function ChatPanel() {
       while (!target) {
         const created = await createAgentSession(
           (submission.text.trim() || submission.citations[0]?.label || "").slice(0, 48),
+          submission.clientSubmissionId,
         );
 
         // A send stopped meanwhile must not select its chat over a newer one.
         if (!(await agent.saved()) || !chatSendLive(id)) return;
 
         if (!agent.startsNewChat(created.session.harness)) target = created.session.id;
+        else submission = retargetChatSubmission(draftKey, submission);
       }
 
       if (target !== sessionID) {
         // The draft goes with its message, so a failure returns it there.
-        key = chatDraftKey(target);
-        moveChatDraft(draftKey, key);
+        key = moveChatDraft(draftKey, chatDraftKey(target));
         setChatSession(target);
       }
 
@@ -426,14 +438,18 @@ export function ChatPanel() {
       if (!postChatSend(id)) return;
       // The composer empties as the message goes; until then Stop leaves it.
       takeChatSubmission(key, submission);
-      await thread.send(target, submission.text.trim(), {
+
+      const startupError = await thread.send(target, submission.text.trim(), {
         context: sent,
         citations: submission.citations,
         clientSubmissionId: submission.clientSubmissionId,
       });
+
       delivered = true;
+
+      if (startupError) setChatDraftError(chatDraftKey(target), startupError.message);
     } catch (cause) {
-      setError(errorText(cause));
+      if (chatSendLive(id)) setChatDraftError(key, errorText(cause));
     } finally {
       // Undelivered, the message returns to the composer ahead of anything typed since.
       settleChatSubmission(submission, delivered);
@@ -506,9 +522,9 @@ export function ChatPanel() {
           describePage={describePage}
           footer={
             <>
-              {error ? (
+              {visibleError ? (
                 <p className="chat-error chat-error--composer" role="alert">
-                  {error}
+                  {visibleError}
                 </p>
               ) : null}
               {dock}
@@ -536,7 +552,10 @@ export function ChatPanel() {
           pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
         }}
       >
-        {empty && !blocked && !(sessionID && thread.sessionQuery.isPending) ? (
+        {empty &&
+        isDraftEmpty(draft) &&
+        !blocked &&
+        !(sessionID && thread.sessionQuery.isPending) ? (
           <div className="chat-drawer__empty">
             <p>Ask about what you're looking at.</p>
             <div className="chat-starters">
@@ -560,9 +579,9 @@ export function ChatPanel() {
           }}
         />
       </div>
-      {error ? (
+      {visibleError ? (
         <p className="chat-error chat-error--composer" role="alert">
-          {error}
+          {visibleError}
         </p>
       ) : null}
       {dock}

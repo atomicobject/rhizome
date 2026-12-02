@@ -9,6 +9,7 @@ import {
   takeSubmission,
   withCitations,
   withMention,
+  withNote,
   withoutCitation,
   withText,
 } from "./chatDraft";
@@ -103,6 +104,44 @@ describe("a chat draft's citations", () => {
     expect(draft.citations).toHaveLength(20);
     expect(draft.notice).toBe("One item didn't fit. A message holds up to 20 citations.");
     expect(withText(draft, "x").notice).toBe("");
+  });
+
+  it("accepts exact multibyte text through the byte limit and explains oversized selections", () => {
+    const text = "😀".repeat(4_096);
+    const choice = { ...quote("Selection"), text };
+
+    const selected = withCitations(
+      EMPTY_DRAFT,
+      [{ ...choice, text: `${text}x` }, choice, choice, choice, choice, quote("Doesn't fit")],
+      mint,
+      "2026-12-02T12:00:00Z",
+    );
+
+    expect(selected.citations).toHaveLength(4);
+    expect(selected.citations.every((item) => item.text === text)).toBe(true);
+    expect(selected.notice).toContain("Select a shorter passage");
+    expect(selected.notice).toContain("64 KiB");
+  });
+
+  it("admits larger groups and keeps edited notes within the encoded message limit", () => {
+    const choices = Array.from({ length: 4 }, (_, index) => ({
+      ...quote(`Text ${index + 1}`),
+      text: "<".repeat(10_250),
+    }));
+
+    const draft = withCitations(EMPTY_DRAFT, choices, mint, "2026-12-02T12:00:00Z");
+    const [first, second] = draft.citations;
+    const fullNote = "😀".repeat(2_000);
+    const edited = withNote(draft, first!.id, fullNote);
+    const rejected = withNote(edited, second!.id, "<".repeat(2_000));
+    const rejectedRunes = withNote(edited, first!.id, `${fullNote}x`);
+
+    expect(draft.citations).toHaveLength(4);
+    expect(edited.citations[0]?.note === fullNote).toBe(true);
+    expect(rejected.citations[1]?.note).toBeUndefined();
+    expect(rejected.notice).toContain("message size limit");
+    expect(rejectedRunes.citations[0]?.note === fullNote).toBe(true);
+    expect(rejectedRunes.notice).toContain("2000 characters");
   });
 });
 

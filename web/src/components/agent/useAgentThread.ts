@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { ApiError } from "../../api/client";
 import { openReconnectingEventSource } from "../../api/eventStream";
 import {
   type AgentMessageParts,
@@ -42,20 +43,20 @@ function mergeEvents(current: AgentEvent[], incoming: AgentEvent[]) {
 }
 
 // A stored message replaces the optimistic one for the same send.
-const sameSend = (message: AgentMessage) => [
-  `${message.role}:${message.content}`,
-  ...(message.clientSubmissionId ? [`send:${message.clientSubmissionId}`] : []),
-];
+const messageKey = (message: AgentMessage) =>
+  message.clientSubmissionId
+    ? `send:${message.clientSubmissionId}`
+    : `${message.role}:${message.content}`;
 
 function mergeMessages(current: AgentMessage[], incoming: AgentMessage[]) {
   const persisted = new Set(
-    incoming.flatMap((message) => (message.id > 0 ? sameSend(message) : [])),
+    incoming.flatMap((message) => (message.id > 0 ? [messageKey(message)] : [])),
   );
 
   const byID = new Map<number, AgentMessage>();
 
   for (const message of current) {
-    if (message.id < 0 && sameSend(message).some((key) => persisted.has(key))) continue;
+    if (message.id < 0 && persisted.has(messageKey(message))) continue;
     byID.set(message.id, message);
   }
 
@@ -294,7 +295,8 @@ export function useAgentThread(
 
   /**
    * Sends to `targetID`, which may be a session created for this message.
-   * Throws on failure, after taking back the message it showed.
+   * Returns a server error if the message was saved but the turn failed to start.
+   * Throws when delivery cannot be confirmed.
    */
   const send = async (targetID: string, content: string, parts: AgentMessageParts = {}) => {
     const optimistic: AgentMessage = {
@@ -325,15 +327,40 @@ export function useAgentThread(
       // the stream, so it cannot know the turn is still running.
       updateSession(targetID, turnEnded || !mounted.current ? settled : response.session);
 
-      if (turnEnded) setStartedID("");
+      if (!mounted.current)
+        void queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(targetID) });
+
+      if (turnEnded || !response.session.turnRunning) setStartedID("");
     } catch (cause) {
+      const snapshot = parts.clientSubmissionId
+        ? await getAgentSession(targetID).catch(() => undefined)
+        : undefined;
+
+      if (snapshot) {
+        queryClient.setQueryData(queryKeys.agent.session(targetID), snapshot);
+        updateListed(targetID, snapshot.session);
+      } else {
+        updateSession(targetID, { turnRunning: false });
+      }
+
       setStartedID("");
-      updateSession(targetID, { turnRunning: false });
-      // The draft gets it back; if the server kept it after all, the next read shows it.
       setThread((current) => ({
         ...current,
         messages: current.messages.filter((message) => message !== optimistic),
       }));
+
+      const persisted = snapshot?.messages?.some(
+        (message) =>
+          message.id > 0 &&
+          message.role === "user" &&
+          message.clientSubmissionId === parts.clientSubmissionId,
+      );
+
+      if (persisted) {
+        // A concrete rejection can come after persistence, when worker startup fails.
+        return cause instanceof ApiError && cause.status < 500 ? cause : undefined;
+      }
+
       throw cause;
     } finally {
       setIsSending(false);

@@ -1033,8 +1033,11 @@ export function listAgentSessions(options: RequestOptions = {}) {
   return fetchJSON<AgentSessionsResponse>("/api/agent/sessions", requestInit(options));
 }
 
-export function createAgentSession(title?: string) {
-  return postJSON<{ title?: string }, AgentSessionResponse>("/api/agent/sessions", { title });
+export function createAgentSession(title?: string, clientSubmissionId?: string) {
+  return postJSON<{ title?: string; clientSubmissionId?: string }, AgentSessionResponse>(
+    "/api/agent/sessions",
+    { title, clientSubmissionId },
+  );
 }
 
 export function getAgentSession(sessionId: string, options: RequestOptions = {}) {

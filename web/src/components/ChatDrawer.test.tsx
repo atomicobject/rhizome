@@ -1,11 +1,17 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 
-import type { AgentEvent, AgentSessionResponse, AgentSettingsResponse } from "../api/types";
+import type {
+  AgentEvent,
+  AgentMessage,
+  AgentSessionResponse,
+  AgentSettingsResponse,
+} from "../api/types";
 import { withFakeEventSource } from "../test/fakeEventSource";
 import { deferredReply, jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { capabilities, readyStatus, session, settingsWith } from "./AgentWorkspace.test-support";
+import { AgentWorkspace } from "./AgentWorkspace";
 import { ChatDrawer, chatFromView } from "./ChatDrawer";
 import { setChatAvailable } from "./chat/chatSession";
 import { setPaneChat } from "./shellPanes";
@@ -714,6 +720,117 @@ describe("Chat in the right pane", () => {
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1));
     expect(http.count("POST", "/api/agent/sessions")).toBe(1);
   });
+
+  it("reuses the first message's id when the response creating its chat is lost", async () => {
+    const creation = deferredReply<AgentSessionResponse>();
+    let createCount = 0;
+
+    http
+      .on("POST", "/api/agent/sessions", () =>
+        createCount++ === 0 ? creation.promise : jsonReply({ session: session() }),
+      )
+      .json("GET", "/api/agent/sessions/agt-1", { session: session(), messages: [] })
+      .json("POST", "/api/agent/sessions/agt-1/messages", { session: session() });
+    render(<ChatDrawer />);
+    await screen.findByRole("button", { name: "GPT Standard · Default" });
+    const composer = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.change(composer, { target: { value: "first question" } });
+    fireEvent.keyDown(composer, { key: "Enter" });
+    await waitFor(() => expect(http.count("POST", "/api/agent/sessions")).toBe(1));
+    await act(async () => creation.reject(new Error("Connection lost")));
+    expect(await screen.findByText("Connection lost")).toBeVisible();
+    expect(composer).toHaveValue("first question");
+
+    fireEvent.keyDown(composer, { key: "Enter" });
+    await waitFor(() => expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1));
+    const [opening, retry] = http.requests("POST", "/api/agent/sessions");
+    const [sent] = http.requests("POST", "/api/agent/sessions/agt-1/messages");
+    expect(JSON.parse(opening!.body!)).toEqual({
+      title: "first question",
+      clientSubmissionId: expect.any(String),
+    });
+    expect(retry?.body).toBe(opening?.body);
+    expect(JSON.parse(sent!.body!)).toMatchObject({
+      clientSubmissionId: JSON.parse(opening!.body!).clientSubmissionId,
+    });
+  });
+
+  it("keeps the same first chat when the pane expands during creation", async () => {
+    const creation = deferredReply<AgentSessionResponse>();
+    const created = session({ title: "New conversation" });
+    const existing = session({ id: "old", title: "Existing conversation" });
+    http
+      .on("POST", "/api/agent/sessions", () => creation.promise)
+      .json("GET", "/api/agent/sessions", { sessions: [existing] })
+      .json("GET", "/api/agent/sessions/agt-1", { session: created, messages: [] })
+      .json("POST", "/api/agent/sessions/agt-1/messages", { session: created });
+    const view = render(<ChatDrawer />);
+    await screen.findByRole("button", { name: "GPT Standard · Default" });
+    const composer = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.change(composer, { target: { value: "first question" } });
+    fireEvent.keyDown(composer, { key: "Enter" });
+    await waitFor(() => expect(http.count("POST", "/api/agent/sessions")).toBe(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Open in Agent" }));
+    view.rerender(<AgentWorkspace />);
+    await screen.findByRole("button", { name: /^Existing conversation / });
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("first question");
+    await act(async () => creation.resolve({ session: created }));
+
+    expect(await screen.findByRole("heading", { name: created.title })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("");
+    expect(http.count("POST", "/api/agent/sessions")).toBe(1);
+    expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1);
+    expect(http.count("POST", "/api/agent/sessions/old/messages")).toBe(0);
+  });
+
+  it.each(["lost reply", "startup failed", "message rejected"])(
+    "checks stored submission identity after a send with %s",
+    async (failure) => {
+      window.localStorage.setItem(SESSION_KEY, "agt-1");
+      const reply = deferredReply<{ error: string }>();
+      let persisted: AgentMessage[] = [];
+      http
+        .on("GET", "/api/agent/sessions/agt-1", () =>
+          jsonReply({ session: session(), messages: persisted }),
+        )
+        .on("POST", "/api/agent/sessions/agt-1/messages", () => reply.promise);
+      render(<ChatDrawer />);
+      await screen.findByRole("button", { name: "GPT Standard · Default" });
+      const composer = screen.getByRole("textbox", { name: "Message" });
+      fireEvent.change(composer, { target: { value: "first question" } });
+      fireEvent.keyDown(composer, { key: "Enter" });
+      await waitFor(() => expect(composer).toHaveValue(""));
+      fireEvent.change(composer, { target: { value: "a newer thought" } });
+      const [sent] = http.requests("POST", "/api/agent/sessions/agt-1/messages");
+      const { clientSubmissionId } = JSON.parse(sent!.body!);
+
+      persisted = [
+        {
+          id: 1,
+          role: "user",
+          content: "first question",
+          sessionId: "agt-1",
+          clientSubmissionId: failure === "message rejected" ? "earlier-send" : clientSubmissionId,
+          createdAt: "2026-12-02T12:01:00Z",
+        },
+      ];
+      await act(async () => {
+        if (failure === "lost reply") reply.reject(new Error("Connection lost"));
+        else reply.resolve({ error: failure }, 400);
+      });
+
+      await screen.findByRole("button", { name: "Send" });
+      expect(composer).toHaveValue(
+        failure === "message rejected" ? "first question\n\na newer thought" : "a newer thought",
+      );
+      expect(screen.queryByText("Connection lost")).toBeNull();
+
+      if (failure !== "lost reply") expect(await screen.findByText(failure)).toBeVisible();
+      expect(screen.getAllByText("first question")).toHaveLength(1);
+      expect(http.count("POST", "/api/agent/sessions/agt-1/messages")).toBe(1);
+    },
+  );
 
   it("keeps a pending first send across a remount without losing newer typing", async () => {
     const creation = deferredReply<{ session: ReturnType<typeof session> }>();

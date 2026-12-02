@@ -8,7 +8,9 @@ import {
 } from "./citation";
 
 /** What chat takes from one `attachToChat` dispatch. */
-const received = (init: CustomEventInit) =>
+const received = (init: CustomEventInit) => batch(init).candidates;
+
+const batch = (init: CustomEventInit) =>
   citationsFromEvent(new CustomEvent(ATTACH_CITATIONS_EVENT, init));
 
 const row = {
@@ -36,7 +38,7 @@ describe("captured citations from outside chat", () => {
       detail: [
         { ...row, kind: "screenshot" },
         { ...row, source: { title: "No kind" } },
-        { ...row, text: "  " },
+        { ...row, kind: "quote", text: "  " },
         "text",
         { ...row, inspection: { values: { at: new Date(0), skip: () => 1 } } },
         row,
@@ -78,6 +80,22 @@ describe("captured citations from outside chat", () => {
     );
   });
 
+  it("keeps a long quote exact and preserves its valid multibyte source identifiers", () => {
+    const text = `${"😀".repeat(4_095)}\nend`;
+
+    const source = {
+      kind: "note",
+      title: "😀".repeat(200),
+      route: `/${"x".repeat(2_047)}`,
+      path: `${"é".repeat(510)}.md`,
+    };
+
+    const [quote] = received({ detail: [{ kind: "quote", text, source }] });
+
+    expect(quote?.text).toBe(text);
+    expect(quote?.source).toEqual(source);
+  });
+
   it("gives a quote no data payload, and bounds an element's", () => {
     const [quote] = received({ detail: [{ ...row, kind: "quote" }] });
 
@@ -87,7 +105,6 @@ describe("captured citations from outside chat", () => {
       detail: [
         {
           ...row,
-          text: "x".repeat(CITATION_LIMITS.text + 50),
           inspection: {
             ...row.inspection,
             values: { blob: "y".repeat(CITATION_LIMITS.inspectionBytes) },
@@ -96,12 +113,74 @@ describe("captured citations from outside chat", () => {
       ],
     });
 
-    expect(large?.text).toHaveLength(CITATION_LIMITS.text);
-    expect(large?.text.endsWith("…")).toBe(true);
     expect(large?.inspection?.primary).toEqual(row.inspection.primary);
     expect(large?.inspection?.values).toBeUndefined();
     expect(large?.inspection?.omitted).toEqual([
       `values (over ${CITATION_LIMITS.inspectionBytes} bytes)`,
     ]);
+  });
+
+  it("keeps valid inspection groups and identifies fields left out", () => {
+    const refs = Array.from({ length: 51 }, (_, index) => ({
+      role: "contributor",
+      ref: { notePath: `notes/${index}.md`, kind: "note" },
+    }));
+
+    const values = Object.fromEntries(
+      Array.from({ length: 101 }, (_, index) => [`v${index}`, index]),
+    );
+
+    const {
+      candidates: [captured],
+      notice,
+    } = batch({
+      detail: [
+        {
+          ...row,
+          heading: "😀".repeat(200),
+          prefix: "é".repeat(300),
+          source: {
+            ...row.source,
+            route: `/${"é".repeat(1_024)}`,
+            path: `notes/${"é".repeat(512)}.md`,
+            viewId: "é".repeat(512),
+            sessionId: "é".repeat(65),
+          },
+          inspection: {
+            primary: { notePath: "../outside.md", kind: "note" },
+            related: [{ ...refs[0], role: "é".repeat(33) }, ...refs],
+            lookups: [
+              { tool: "é".repeat(65), arguments: {} },
+              { tool: "read", arguments: {} },
+            ],
+            values: { ["😀".repeat(201)]: "discarded", ...values },
+            omitted: Array.from({ length: 50 }, () => "A contributor is unavailable"),
+          },
+        },
+      ],
+    });
+
+    expect(captured?.heading).toBe("😀".repeat(200));
+    expect(captured?.prefix).toBe("é".repeat(300));
+    expect(captured?.source).toEqual({
+      kind: "note",
+      title: row.source.title,
+      viewId: "é".repeat(512),
+    });
+    expect(captured?.inspection?.primary).toBeUndefined();
+    expect(captured?.inspection?.related).toEqual(refs.slice(0, 50));
+    expect(captured?.inspection?.lookups).toEqual([{ tool: "read", arguments: {} }]);
+    expect(Object.keys(captured?.inspection?.values ?? {})).toHaveLength(100);
+    expect(captured?.inspection?.omitted).toHaveLength(50);
+    expect(captured?.inspection?.omitted).toEqual(
+      expect.arrayContaining([
+        "Invalid primary record",
+        "Invalid or extra related records",
+        "Invalid or extra lookups",
+      ]),
+    );
+    expect(notice).toMatch(/source link was omitted/);
+    expect(notice).toMatch(/note path was omitted/);
+    expect(notice).toMatch(/inspection data was omitted/);
   });
 });

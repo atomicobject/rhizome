@@ -5,6 +5,7 @@ import { withFakeEventSource } from "../test/fakeEventSource";
 import { deferredReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { AgentWorkspace } from "./AgentWorkspace";
+import { chatDraftKey, setChatDraftText } from "./chat/chatSession";
 import {
   capabilities,
   readyStatus,
@@ -138,6 +139,22 @@ describe("AgentWorkspace", () => {
 
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions/created/messages")).toBe(1));
     expect(http.count("POST", "/api/agent/sessions")).toBe(1);
+  });
+
+  it("opens the pane's unsent new chat apart from existing sessions", async () => {
+    window.history.replaceState({}, "", "/agent?session=");
+    onTestFinished(() => window.history.replaceState({}, "", "/"));
+    const existing = session({ title: "Existing chat" });
+    setup(http, { current: existing });
+    setChatDraftText(chatDraftKey(""), "draft from the pane");
+    render(<AgentWorkspace />);
+
+    const existingChat = await screen.findByRole("button", { name: /^Existing chat / });
+    const composer = screen.getByLabelText("Message");
+    expect(composer).toHaveValue("draft from the pane");
+    fireEvent.click(existingChat);
+    await screen.findByRole("heading", { name: existing.title });
+    expect(composer).toHaveValue("");
   });
 
   it("explains a missing agent above the composer and holds the draft", async () => {

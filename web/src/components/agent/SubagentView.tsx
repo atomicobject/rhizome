@@ -13,6 +13,7 @@ import {
   chatDraftKey,
   prepareChatSubmission,
   readChatDraft,
+  setChatDraftError,
   settleChatSubmission,
   takeChatSubmission,
   useChatDraft,
@@ -46,7 +47,9 @@ function SubagentComposer({
   const [sending, setSending] = useState(false);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const key = chatDraftKey(sessionID);
-  const empty = isDraftEmpty(useChatDraft(key));
+  const draft = useChatDraft(key);
+  const empty = isDraftEmpty(draft);
+  const error = draft.sendError || notice;
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -66,16 +69,23 @@ function SubagentComposer({
 
     setSending(true);
     setNotice("");
+    setChatDraftError(key);
     takeChatSubmission(key, submission);
 
     try {
-      await send(sessionID, submission.text.trim(), {
+      const startupError = await send(sessionID, submission.text.trim(), {
         citations: submission.citations,
         clientSubmissionId: submission.clientSubmissionId,
       });
+
       delivered = true;
+
+      if (startupError) setChatDraftError(key, startupError.message);
     } catch (cause) {
-      setNotice(cause instanceof ApiError && cause.status === 409 ? STOP_FIRST : errorText(cause));
+      setChatDraftError(
+        key,
+        cause instanceof ApiError && cause.status === 409 ? STOP_FIRST : errorText(cause),
+      );
     } finally {
       settleChatSubmission(submission, delivered);
       setSending(false);
@@ -87,8 +97,8 @@ function SubagentComposer({
       className={`agent-composer subagent-composer${compact ? " chat-composer" : ""}`}
       onSubmit={submit}
     >
-      <p className="subagent-composer__note" role={notice ? "alert" : undefined}>
-        {notice ||
+      <p className="subagent-composer__note" role={error ? "alert" : undefined}>
+        {error ||
           (running
             ? "Stop this subagent to send it a message."
             : "A message starts a new turn on this subagent. The parent is not rerun.")}

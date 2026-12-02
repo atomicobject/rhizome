@@ -7,6 +7,8 @@ import {
   CITATION_LIMITS,
   type CitationCandidate,
   citationTag,
+  runeLength,
+  utf8Bytes,
 } from "./citation";
 
 /** A `[n]` the person inserted for a citation; typed text that looks the same is prose. */
@@ -29,10 +31,12 @@ export type ChatDraft = {
   next: number;
   /** A send waiting for its reply; it returns to the draft if the send fails. */
   inflight?: ChatSubmission;
-  /** A failed send's id, reused while the draft holds exactly what it sent. */
+  /** A submission's reserved id, reused for the same snapshot. */
   retry?: { id: string; fingerprint: string };
   /** Why the last attachment did not all fit. */
   notice: string;
+  /** Why the last send failed, shared by the two chat composers. */
+  sendError?: string;
 };
 
 export const EMPTY_DRAFT: ChatDraft = {
@@ -49,7 +53,7 @@ export const isDraftEmpty = (draft: ChatDraft) =>
 
 /** Holds nothing worth keeping, so the store can forget it. */
 export const isDraftBlank = (draft: ChatDraft) =>
-  !draft.text && !draft.citations.length && !draft.inflight && !draft.notice;
+  !draft.text && !draft.citations.length && !draft.inflight && !draft.notice && !draft.sendError;
 
 const fingerprint = (text: string, citations: ChatCitation[]) => JSON.stringify([text, citations]);
 
@@ -101,34 +105,59 @@ export function withCitations(
   candidates: CitationCandidate[],
   mintID: () => string,
   capturedAt: string,
+  captureNotice = "",
 ): ChatDraft {
   const citations = [...draft.citations];
-  let bytes = citations.reduce((total, citation) => total + byteLength(citation), 0);
+  const pending = draft.inflight?.citations ?? [];
   let next = draft.next;
   let refused = 0;
+  const reasons = new Set<string>();
 
   for (const candidate of candidates) {
     const citation: ChatCitation = { ...candidate, id: mintID(), number: next, capturedAt };
-    const size = byteLength(citation);
 
-    if (
-      citations.length >= CITATION_LIMITS.perMessage ||
-      bytes + size > CITATION_LIMITS.messageBytes
-    ) {
+    const reason =
+      utf8Bytes(citation.text) > CITATION_LIMITS.text
+        ? "Select a shorter passage. A citation can hold up to 16 KiB of text."
+        : next > CITATION_LIMITS.number
+          ? "Send this draft before adding more citations."
+          : citationBudget([...pending, ...citations, citation]);
+
+    if (reason) {
       refused++;
+      reasons.add(reason);
       continue;
     }
 
     citations.push(citation);
-    bytes += size;
     next++;
   }
 
-  const notice = refused
-    ? `${refused === 1 ? "One item didn't" : `${refused} items didn't`} fit. A message holds up to ${CITATION_LIMITS.perMessage} citations.`
-    : "";
+  const notice = [
+    captureNotice,
+    refused ? `${refused === 1 ? "One item didn't" : `${refused} items didn't`} fit.` : "",
+    ...reasons,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return { ...draft, citations, next, notice };
+}
+
+function citationBudget(citations: ChatCitation[]): string | undefined {
+  if (citations.length > CITATION_LIMITS.perMessage)
+    return `A message holds up to ${CITATION_LIMITS.perMessage} citations.`;
+
+  if (
+    citations.reduce((total, citation) => total + utf8Bytes(citation.text), 0) >
+    CITATION_LIMITS.messageText
+  )
+    return "A message holds up to 64 KiB of cited text. Select less text or send it in another message.";
+
+  if (byteLength(citations) > CITATION_LIMITS.messageBytes)
+    return "These citations exceed the message size limit. Remove a citation or shorten its note.";
+
+  return undefined;
 }
 
 /** Removes a citation and every reference the person inserted to it. */
@@ -161,17 +190,22 @@ export function withoutCitation(draft: ChatDraft, id: string): ChatDraft {
 }
 
 export function withNote(draft: ChatDraft, id: string, note: string): ChatDraft {
-  const clipped = note.slice(0, CITATION_LIMITS.note);
+  if (runeLength(note) > CITATION_LIMITS.note)
+    return {
+      ...draft,
+      notice: `A citation note can hold up to ${CITATION_LIMITS.note} characters.`,
+    };
 
-  return {
-    ...draft,
-    citations: draft.citations.map((citation) => {
-      if (citation.id !== id) return citation;
-      const { note: _previous, ...rest } = citation;
+  const citations = draft.citations.map((citation) => {
+    if (citation.id !== id) return citation;
+    const { note: _previous, ...rest } = citation;
 
-      return clipped.trim() ? { ...rest, note: clipped } : rest;
-    }),
-  };
+    return note.trim() ? { ...rest, note } : rest;
+  });
+
+  const reason = citationBudget([...(draft.inflight?.citations ?? []), ...citations]);
+
+  return reason ? { ...draft, notice: reason } : { ...draft, citations, notice: "" };
 }
 
 /** Links the `[n]` at `start` to its citation; unchanged unless that text is there. */
@@ -207,6 +241,14 @@ export function prepareSubmission(draft: ChatDraft, mintID: () => string): ChatS
     mentions: draft.mentions,
     clientSubmissionId: draft.retry?.fingerprint === print ? draft.retry.id : mintID(),
   };
+}
+
+export function reserveSubmission(draft: ChatDraft, submission: ChatSubmission): ChatDraft {
+  const print = fingerprint(submission.text, submission.citations);
+
+  return fingerprint(draft.text, draft.citations) === print
+    ? { ...draft, retry: { id: submission.clientSubmissionId, fingerprint: print } }
+    : draft;
 }
 
 /**

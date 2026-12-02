@@ -9,6 +9,7 @@ import {
   isDraftBlank,
   isDraftEmpty,
   prepareSubmission,
+  reserveSubmission,
   settleDraft,
   takeSubmission,
   withCitations,
@@ -131,8 +132,13 @@ const mintID = () =>
 export const setChatDraftText = (key: string, text: string, caret?: number) =>
   changeDraft(key, (draft) => withText(draft, text, caret));
 
-export const addChatCitations = (key: string, candidates: CitationCandidate[]) =>
-  changeDraft(key, (draft) => withCitations(draft, candidates, mintID, new Date().toISOString()));
+export const setChatDraftError = (key: string, sendError?: string) =>
+  changeDraft(key, (draft) => ({ ...draft, sendError }));
+
+export const addChatCitations = (key: string, candidates: CitationCandidate[], notice?: string) =>
+  changeDraft(key, (draft) =>
+    withCitations(draft, candidates, mintID, new Date().toISOString(), notice),
+  );
 
 export const removeChatCitation = (key: string, id: string) =>
   changeDraft(key, (draft) => withoutCitation(draft, id));
@@ -148,7 +154,22 @@ export const linkChatMention = (key: string, id: string, start: number) =>
  * A draft as one send, taken when the person sends it. The composer keeps it
  * until `takeChatSubmission`, as the message goes to the server.
  */
-export const prepareChatSubmission = (key: string) => prepareSubmission(readChatDraft(key), mintID);
+export function prepareChatSubmission(key: string): ChatSubmission | null {
+  const submission = prepareSubmission(readChatDraft(key), mintID);
+
+  if (submission) changeDraft(key, (draft) => reserveSubmission(draft, submission));
+
+  return submission;
+}
+
+/** A failed harness match at creation needs a different chat and submission id. */
+export function retargetChatSubmission(key: string, submission: ChatSubmission): ChatSubmission {
+  const next = { ...submission, clientSubmissionId: mintID() };
+
+  changeDraft(key, (draft) => reserveSubmission(draft, next));
+
+  return next;
+}
 
 /**
  * Empties the composer as its message goes, unless the person changed the
@@ -156,14 +177,6 @@ export const prepareChatSubmission = (key: string) => prepareSubmission(readChat
  */
 export const takeChatSubmission = (key: string, submission: ChatSubmission) =>
   changeDraft(key, (draft) => takeSubmission(draft, submission));
-
-/** A send that is not a draft's, such as a suggested question. */
-export const looseChatSubmission = (text: string): ChatSubmission => ({
-  text,
-  citations: [],
-  mentions: [],
-  clientSubmissionId: mintID(),
-});
 
 /**
  * Ends a send wherever its draft has moved: a delivered one is forgotten, a
@@ -181,16 +194,20 @@ export function settleChatSubmission(submission: ChatSubmission, delivered: bool
  * Moves a draft to the chat its message went to, such as one created for
  * it. A destination that already holds a draft keeps it, and this one stays.
  */
-export function moveChatDraft(from: string, to: string) {
+export function moveChatDraft(from: string, to: string): string {
   const { drafts } = current();
   const moving = drafts.get(from);
 
-  if (from === to || !moving || drafts.has(to)) return;
+  if (from === to || !moving) return to;
+
+  if (drafts.has(to)) return from;
   const next = new Map(drafts);
 
   next.delete(from);
   next.set(to, moving);
   update({ drafts: next });
+
+  return to;
 }
 
 /** The person's typing in the pane's own conversation. */
@@ -283,11 +300,11 @@ export function useChatDestination(key: string, reveal?: () => void) {
  * shows, to the pane's own conversation, which the caller then shows. Never
  * sends. `unavailable` when this page has no chat.
  */
-export function attachChatCitations(candidates: CitationCandidate[]) {
+export function attachChatCitations(candidates: CitationCandidate[], notice?: string) {
   const target = destinations.at(-1);
 
   if (target) {
-    addChatCitations(target.key, candidates);
+    addChatCitations(target.key, candidates, notice);
     target.reveal.current?.();
 
     return "shown";
@@ -295,7 +312,7 @@ export function attachChatCitations(candidates: CitationCandidate[]) {
 
   if (!available) return "unavailable";
   update({ subagentID: "" });
-  addChatCitations(chatPaneDraftKey(), candidates);
+  addChatCitations(chatPaneDraftKey(), candidates, notice);
 
   return "pane";
 }
