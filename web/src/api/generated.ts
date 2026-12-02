@@ -1619,6 +1619,8 @@ export interface components {
     };
     FileView: {
       path: string;
+      /** @description The vault file path resolves to, present only when a symlink is on the way. */
+      resolvedPath?: string;
       kind: string;
       title?: string;
       lang?: string;

@@ -38,6 +38,19 @@ test('browser access rejects unsafe paths and handles action envelopes',async()=
   globalThis.fetch=async()=>{throw new Error('offline');};await assert.rejects(readVaultText('sources/_raw/raw.md'));
  } finally {globalThis.fetch=original;}
 });
+// The files API follows an in-vault symlink and names its target; the read-evidence action
+// refuses one. Evidence reads refuse it on both routes, so trust never changes what a view shows.
+test('a symlinked saved analysis or raw evidence file is refused through the files API too',async()=>{
+ const original=globalThis.fetch;const calls=[];
+ try {
+  globalThis.fetch=async url=>{calls.push(url);return url.startsWith('/api/v1/files')?Response.json({path:decodeURIComponent(url.split('path=')[1]),resolvedPath:'notes/other.json',content:'aliased'}):Response.json({status:'ok',result:{content:'saved'}});};
+  for(const path of ['.kb/index/kb-weights.json','sources/_raw/raw.md'])await assert.rejects(readVaultText(path),/symlink/,path);
+  assert.ok(calls.every(url=>url.startsWith('/api/v1/files')),'a refused alias never falls back to the action');
+  assert.equal(await readVaultText('.kb/config/products.md'),'aliased','other vault files follow the files API');
+  globalThis.fetch=async()=>Response.json({path:'.kb/index/kb-weights.json',content:'served'});
+  assert.equal(await readVaultText('.kb/index/kb-weights.json'),'served');
+ } finally {globalThis.fetch=original;}
+});
 
 test('refused default file never becomes a fallback excerpt; selected files read alone',async()=>{
  const source={path:'sources/s.md',paths:['sources/_raw/a.txt','sources/_raw/b.txt'],body:'fallback'};

@@ -61,6 +61,9 @@ func (s *Server) readFileView(ctx context.Context, rel string) (FileViewResponse
 		Lang:    lang,
 		Content: string(content),
 	}
+	if readPath.resolvedRel != rel {
+		resp.ResolvedPath = readPath.resolvedRel
+	}
 
 	if kind == "note" && s.catalog != nil {
 		projection, isNote, err := s.catalog.projectNote(rel, content, info.ModTime().Unix())

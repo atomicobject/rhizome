@@ -2666,6 +2666,9 @@ components:
       required: [path, kind]
       properties:
         path: { type: string }
+        resolvedPath:
+          type: string
+          description: The vault file path resolves to, present only when a symlink is on the way.
         kind: { type: string }
         title: { type: string }
         lang: { type: string }

@@ -21,8 +21,13 @@ export async function readVaultText(path: string): Promise<string | undefined> {
     typeof data === "object" &&
     "content" in data &&
     typeof data.content === "string"
-  )
+  ) {
+    // The files API follows an in-vault symlink and names its target; the read-evidence action
+    // refuses one, so evidence refuses it on this route too.
+    if ((SAVED.test(path) || RAW.test(path)) && "resolvedPath" in data && data.resolvedPath)
+      throw new Error("Evidence symlinks are not supported");
     return data.content;
+  }
   if (
     !SAVED.test(path) &&
     data &&
