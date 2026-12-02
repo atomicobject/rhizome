@@ -16,3 +16,5 @@ export {
   sendAgentMessage,
   stopAllAgentSessions,
 } from "./client";
+
+export type { AgentMessageParts } from "./client";

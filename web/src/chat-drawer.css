@@ -247,11 +247,6 @@
   padding: var(--sp-3) var(--sp-5) var(--sp-5);
 }
 
-.chat-composer__context {
-  display: flex;
-  padding: 8px 10px 0;
-}
-
 /* Re-attaches the page after the user detached it. */
 .chat-attach {
   height: 24px;

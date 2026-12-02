@@ -329,6 +329,10 @@ describe("AgentWorkspace", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(screen.getByRole("heading", { name: second.title })).toBeVisible();
     expect(http.count("POST", `/api/agent/sessions/${first.id}/messages`)).toBe(0);
+    // Each chat keeps its own draft: the unsent message waits in the first.
+    expect(screen.getByLabelText("Message")).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: /^First chat / }));
+    await screen.findByRole("heading", { name: first.title });
     expect(screen.getByLabelText("Message")).toHaveValue("hello");
   });
 
@@ -563,6 +567,8 @@ describe("AgentWorkspace", () => {
     http.on("POST", `/api/agent/sessions/${current.id}/messages`, () => send.promise);
     render(<AgentWorkspace />);
 
+    // The chat opens once the list loads; a message sent before then starts a new one.
+    await waitFor(() => expect(sources.instances).toHaveLength(1));
     const composer = screen.getByLabelText("Message");
     await waitFor(() => expect(composer).toBeEnabled());
     fireEvent.change(composer, { target: { value: "ping" } });

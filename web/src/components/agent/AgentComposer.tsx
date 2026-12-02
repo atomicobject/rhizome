@@ -1,5 +1,8 @@
 import { interruptAgentSession } from "../../api/internalAgentClient";
 import { useLayoutEffect, type RefObject } from "react";
+import { isDraftEmpty } from "../chat/chatDraft";
+import { setChatDraftText, useChatDraft } from "../chat/chatSession";
+import { DraftField } from "../chat/DraftField";
 import { type ChatAgent, ChatAgentControls } from "./ChatAgentControls";
 import { ChatAgentNotice } from "./ChatAgentNotice";
 import { useSkillAutocomplete } from "./SkillAutocomplete";
@@ -7,8 +10,7 @@ import { useSkillAutocomplete } from "./SkillAutocomplete";
 export function AgentComposer({
   runningID,
   onError,
-  draft,
-  onChange,
+  draftKey,
   onSubmit,
   composerRef,
   busy,
@@ -19,9 +21,9 @@ export function AgentComposer({
 }: {
   runningID: string;
   onError: (message: string) => void;
-  draft: string;
-  onChange: (text: string) => void;
-  onSubmit: (text: string) => void;
+  /** The chat's draft in the shared store (`chatDraftKey`). */
+  draftKey: string;
+  onSubmit: () => void;
   composerRef: RefObject<HTMLTextAreaElement | null>;
   busy: boolean;
   blocked: boolean;
@@ -30,11 +32,12 @@ export function AgentComposer({
   /** Set while a message waits to be sent; Stop takes Send's place. */
   onStop?: () => void;
 }) {
-  const canSend = !busy && !blocked && Boolean(draft.trim()) && !readOnly;
+  const draft = useChatDraft(draftKey);
+  const canSend = !busy && !blocked && !isDraftEmpty(draft) && !readOnly;
 
   const skills = useSkillAutocomplete({
-    draft,
-    onChange,
+    draft: draft.text,
+    onChange: (text) => setChatDraftText(draftKey, text),
     composerRef,
     agent,
     disabled: busy || readOnly,
@@ -47,7 +50,7 @@ export function AgentComposer({
     if (!field) return;
     field.style.height = "auto";
     field.style.height = `${field.scrollHeight}px`;
-  }, [draft, composerRef]);
+  }, [draft.text, composerRef]);
 
   return (
     <>
@@ -69,36 +72,25 @@ export function AgentComposer({
         className="agent-composer"
         onSubmit={(event) => {
           event.preventDefault();
-          onSubmit(draft);
+          onSubmit();
         }}
       >
         {readOnly ? null : <ChatAgentNotice agent={agent} />}
         <div className="agent-composer__frame">
-          <textarea
-            ref={composerRef}
-            value={draft}
-            aria-label="Message"
+          <DraftField
+            draftKey={draftKey}
+            fieldRef={composerRef}
+            skills={skills}
             placeholder="Ask Rhizome… ($ or / for skills)"
             rows={3}
             disabled={busy || readOnly}
-            {...skills.ariaProps}
-            onFocus={(event) => skills.onFocus(event.currentTarget)}
-            onBlur={(event) => skills.onBlur(event.relatedTarget)}
-            onSelect={(event) => skills.onSelect(event.currentTarget)}
-            onChange={(event) => {
-              onChange(event.target.value);
-              skills.onChangeSelection(event.currentTarget);
-            }}
             onKeyDown={(event) => {
-              if (skills.handleKeyDown(event)) return;
-
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
-                onSubmit(draft);
+                onSubmit();
               }
             }}
           />
-          {skills.popover}
           <div className="agent-composer__bar">
             {readOnly ? (
               <p className="agent-muted">This pre-harness session is read-only.</p>

@@ -8,6 +8,16 @@ import { ApiError } from "../../api/client";
 import { cancelAgentSubagent } from "../../api/internalAgentClient";
 import type { AgentEvent, AgentSubagentNode } from "../../api/types";
 import { ChatTimeline } from "../chat/ChatTimeline";
+import { isDraftEmpty } from "../chat/chatDraft";
+import {
+  chatDraftKey,
+  prepareChatSubmission,
+  readChatDraft,
+  settleChatSubmission,
+  takeChatSubmission,
+  useChatDraft,
+} from "../chat/chatSession";
+import { DraftField } from "../chat/DraftField";
 import { AssistantMarkdown } from "../markdown/AssistantMarkdown";
 import { AgentTimeline, joinDeltas } from "./AgentTimeline";
 import { HARNESS_LABELS } from "./chatAgent";
@@ -20,27 +30,28 @@ const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : 
 
 const STOP_FIRST = "This subagent is still running. Stop it first, then send your message.";
 
+/** A reply to a delegated subagent, from its own draft (`chatDraftKey` of its session). */
 function SubagentComposer({
   compact,
-  draft,
+  sessionID,
   running,
-  onDraft,
-  onSend,
+  send,
 }: {
   compact: boolean;
-  draft: string;
+  sessionID: string;
   running: boolean;
-  onDraft: (text: string) => void;
-  onSend: (text: string) => Promise<void>;
+  send: ReturnType<typeof useAgentThread>["send"];
 }) {
   const [notice, setNotice] = useState("");
   const [sending, setSending] = useState(false);
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const key = chatDraftKey(sessionID);
+  const empty = isDraftEmpty(useChatDraft(key));
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
-    const text = draft.trim();
 
-    if (!text || sending) return;
+    if (isDraftEmpty(readChatDraft(key)) || sending) return;
 
     if (running) {
       setNotice(STOP_FIRST);
@@ -48,14 +59,25 @@ function SubagentComposer({
       return;
     }
 
+    const submission = prepareChatSubmission(key);
+
+    if (!submission) return;
+    let delivered = false;
+
     setSending(true);
     setNotice("");
+    takeChatSubmission(key, submission);
 
     try {
-      await onSend(text);
+      await send(sessionID, submission.text.trim(), {
+        citations: submission.citations,
+        clientSubmissionId: submission.clientSubmissionId,
+      });
+      delivered = true;
     } catch (cause) {
       setNotice(cause instanceof ApiError && cause.status === 409 ? STOP_FIRST : errorText(cause));
     } finally {
+      settleChatSubmission(submission, delivered);
       setSending(false);
     }
   };
@@ -72,12 +94,12 @@ function SubagentComposer({
             : "A message starts a new turn on this subagent. The parent is not rerun.")}
       </p>
       <div className="agent-composer__frame">
-        <textarea
-          value={draft}
-          aria-label="Message to subagent"
+        <DraftField
+          draftKey={key}
+          fieldRef={fieldRef}
+          label="Message to subagent"
           placeholder="Reply to this subagent…"
           rows={2}
-          onChange={(event) => onDraft(event.target.value)}
           onKeyDown={(event) => {
             const enter = event.key === "Enter" && !event.nativeEvent.isComposing;
 
@@ -91,8 +113,8 @@ function SubagentComposer({
           <span />
           <button
             type="submit"
-            className={`button${draft.trim() && !running ? " button--primary" : ""}`}
-            disabled={!draft.trim() || sending}
+            className={`button${!empty && !running ? " button--primary" : ""}`}
+            disabled={empty || sending}
           >
             Send
           </button>
@@ -109,11 +131,8 @@ export function SubagentView({
   nodes,
   rootEvents,
   compact,
-  draft,
   describePage,
   footer,
-  onDraft,
-  onSent,
   onBack,
   onOpen,
   onError,
@@ -126,16 +145,9 @@ export function SubagentView({
   rootEvents: AgentEvent[];
   /** The right pane's compact transcript instead of the Agent page's. */
   compact: boolean;
-  draft: string;
   describePage: () => PageIdentity;
   /** The attention dock, above the composer. */
   footer?: ReactNode;
-  onDraft: (text: string) => void;
-  /**
-   * Clears the stored draft if it still holds `text`: a slow send must not
-   * clear what was typed since, even after leaving and reopening the view.
-   */
-  onSent: (text: string) => void;
   onBack: () => void;
   onOpen: (node: AgentSubagentNode) => void;
   onError: (message: string) => void;
@@ -257,13 +269,9 @@ export function SubagentView({
       {native ? null : (
         <SubagentComposer
           compact={compact}
-          draft={draft}
+          sessionID={node.sessionId}
           running={running}
-          onDraft={onDraft}
-          onSend={async (text) => {
-            await thread.send(node.sessionId, text);
-            onSent(text);
-          }}
+          send={thread.send}
         />
       )}
     </div>

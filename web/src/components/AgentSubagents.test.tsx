@@ -669,7 +669,7 @@ describe("Subagents in the right pane", () => {
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions/child-1/messages")).toBe(1));
     expect(
       JSON.parse(http.requests("POST", "/api/agent/sessions/child-1/messages")[0]?.body ?? ""),
-    ).toEqual({ content: "Also check tags" });
+    ).toEqual({ content: "Also check tags", clientSubmissionId: expect.any(String) });
     expect(http.count("POST", "/api/agent/sessions/root/messages")).toBe(0);
   });
 });

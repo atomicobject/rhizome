@@ -15,6 +15,7 @@ import type {
   AgentSubagentTree,
   AgentViewContext,
   AgentSessionResponse,
+  ChatCitation,
   AgentSessionsResponse,
   AgentSettings,
   AgentSettingsResponse,
@@ -1049,10 +1050,31 @@ export function deleteAgentSession(sessionId: string) {
   });
 }
 
-export function sendAgentMessage(sessionId: string, content: string, context?: AgentViewContext) {
-  return postJSON<{ content: string; context?: AgentViewContext }, AgentSendMessageResponse>(
+/** What a chat message carries beside its text. */
+export type AgentMessageParts = {
+  /** The page the person was looking at when they sent it. */
+  context?: AgentViewContext;
+  citations?: ChatCitation[];
+  /** Names this send, so the server can recognize a retry of it. */
+  clientSubmissionId?: string;
+};
+
+export function sendAgentMessage(
+  sessionId: string,
+  content: string,
+  { context, citations, clientSubmissionId }: AgentMessageParts = {},
+) {
+  const body: { content: string } & AgentMessageParts = { content };
+
+  if (context) body.context = context;
+
+  if (citations?.length) body.citations = citations;
+
+  if (clientSubmissionId) body.clientSubmissionId = clientSubmissionId;
+
+  return postJSON<typeof body, AgentSendMessageResponse>(
     `/api/agent/sessions/${encodeURIComponent(sessionId)}/messages`,
-    context ? { content, context } : { content },
+    body,
   );
 }
 

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { openReconnectingEventSource } from "../../api/eventStream";
 import {
+  type AgentMessageParts,
   getAgentEventsUrl,
   getAgentSession,
   sendAgentMessage,
@@ -21,7 +22,6 @@ import type {
   AgentSession,
   AgentSessionResponse,
   AgentSessionsResponse,
-  AgentViewContext,
 } from "../../api/types";
 import { joinDeltas } from "./AgentTimeline";
 import { answerPageRequest, type PageIdentity } from "./pageText";
@@ -41,15 +41,21 @@ function mergeEvents(current: AgentEvent[], incoming: AgentEvent[]) {
   );
 }
 
+// A stored message replaces the optimistic one for the same send.
+const sameSend = (message: AgentMessage) => [
+  `${message.role}:${message.content}`,
+  ...(message.clientSubmissionId ? [`send:${message.clientSubmissionId}`] : []),
+];
+
 function mergeMessages(current: AgentMessage[], incoming: AgentMessage[]) {
   const persisted = new Set(
-    incoming.flatMap((message) => (message.id > 0 ? [`${message.role}:${message.content}`] : [])),
+    incoming.flatMap((message) => (message.id > 0 ? sameSend(message) : [])),
   );
 
   const byID = new Map<number, AgentMessage>();
 
   for (const message of current) {
-    if (message.id < 0 && persisted.has(`${message.role}:${message.content}`)) continue;
+    if (message.id < 0 && sameSend(message).some((key) => persisted.has(key))) continue;
     byID.set(message.id, message);
   }
 
@@ -286,14 +292,17 @@ export function useAgentThread(
     };
   }, [queryClient, sessionID, updateSession]);
 
-  /** Sends to `targetID`, which may be a session created for this message. Throws on failure. */
-  const send = async (targetID: string, content: string, context?: AgentViewContext) => {
+  /**
+   * Sends to `targetID`, which may be a session created for this message.
+   * Throws on failure, after taking back the message it showed.
+   */
+  const send = async (targetID: string, content: string, parts: AgentMessageParts = {}) => {
     const optimistic: AgentMessage = {
       id: -Date.now(),
       sessionId: targetID,
       role: "user",
       content,
-      context,
+      ...parts,
       createdAt: new Date().toISOString(),
     };
 
@@ -309,7 +318,7 @@ export function useAgentThread(
     const terminalsBefore = terminalEventsRef.current.get(targetID) ?? 0;
 
     try {
-      const response = await sendAgentMessage(targetID, content, context);
+      const response = await sendAgentMessage(targetID, content, parts);
       const { turnRunning: _stale, ...settled } = response.session;
       const turnEnded = (terminalEventsRef.current.get(targetID) ?? 0) !== terminalsBefore;
       // A thread that unmounted while the reply was on its way stopped hearing
@@ -320,6 +329,11 @@ export function useAgentThread(
     } catch (cause) {
       setStartedID("");
       updateSession(targetID, { turnRunning: false });
+      // The draft gets it back; if the server kept it after all, the next read shows it.
+      setThread((current) => ({
+        ...current,
+        messages: current.messages.filter((message) => message !== optimistic),
+      }));
       throw cause;
     } finally {
       setIsSending(false);

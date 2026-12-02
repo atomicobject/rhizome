@@ -1,0 +1,225 @@
+/* The message field (DraftField.tsx): a native textarea over a layer that
+   marks recognized skills and inserted citation references. The layer must
+   lay text out exactly as the textarea does, so both share these metrics and
+   the padding of `.agent-composer textarea`. */
+.draft-field {
+  position: relative;
+}
+
+.draft-field > :is(textarea, .draft-field__layer) {
+  font: inherit;
+  font-size: var(--fs-base);
+  line-height: 1.45;
+  letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  tab-size: 4;
+  scrollbar-gutter: stable;
+}
+
+.draft-field > textarea {
+  position: relative;
+}
+
+.draft-field__layer {
+  position: absolute;
+  inset: 0;
+  padding: 10px 12px 4px;
+  overflow: hidden;
+  color: transparent;
+  pointer-events: none;
+}
+
+/* Marks add color and an underline but never width, so text stays put. */
+.draft-field__mark {
+  --mark: var(--ao-purple);
+  border-radius: 3px;
+  color: transparent;
+  background: color-mix(in srgb, var(--mark) 16%, transparent);
+  box-shadow:
+    0 0 0 1.5px color-mix(in srgb, var(--mark) 16%, transparent),
+    inset 0 -1.5px color-mix(in srgb, var(--mark) 70%, transparent);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.draft-field__mark--mention {
+  --mark: var(--info);
+}
+
+/* Attachments above the field: the page chip, then numbered citations. */
+.citation-tray {
+  display: grid;
+  gap: var(--sp-2);
+  padding: 8px 10px 0;
+}
+
+.citation-tray__chips,
+.citation-list__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  max-height: 104px;
+  overflow-y: auto;
+}
+
+.citation-tray__notice {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.citation-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+
+.citation-chip.is-open {
+  border-color: var(--info);
+}
+
+.citation-chip__open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.citation-chip__open svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--info-ink);
+}
+
+.citation-chip__tag {
+  color: var(--info-ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.citation-chip__label {
+  max-width: 30ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.citation-chip__remove {
+  padding: 0 8px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-faint);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.citation-chip__remove:hover {
+  color: var(--text);
+}
+
+.citation-details {
+  display: grid;
+  gap: var(--sp-2);
+  max-height: 280px;
+  overflow: auto;
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  text-align: start;
+}
+
+.citation-details__text {
+  max-height: 120px;
+  margin: 0;
+  padding-left: var(--sp-3);
+  overflow: auto;
+  border-left: 2px solid var(--info);
+  white-space: pre-wrap;
+}
+
+.citation-details__facts,
+.citation-details__data {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px var(--sp-3);
+  margin: 0;
+}
+
+.citation-details__facts dt,
+.citation-details__data dt {
+  color: var(--text-muted);
+}
+
+.citation-details__facts dd,
+.citation-details__data dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.citation-details__data pre {
+  max-height: 160px;
+  margin: 0;
+  overflow: auto;
+  font-size: 12px;
+}
+
+.citation-details__note {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+/* More specific than `.agent-composer textarea`, which styles the message field. */
+.citation-details .citation-details__note textarea {
+  min-height: 0;
+  max-height: 120px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+  resize: vertical;
+}
+
+.citation-details__inspect summary {
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.citation-details__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.citation-details__hint {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+/* A sent message's citations, under its text. */
+.citation-list {
+  display: grid;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}

@@ -1,6 +1,6 @@
 import type { NativeSourceContent } from "./nativeSource";
 import type { components, operations } from "./generated";
-import type { JsonValue } from "./parse";
+import type { JsonObject, JsonValue } from "./parse";
 
 export type TreeEntry = components["schemas"]["TreeEntry"];
 
@@ -844,6 +844,54 @@ export type AgentViewContext = {
   detail?: string;
 };
 
+/** Where a cited item was shown when the person captured it (docs/design/chat-citations.md). */
+export type CitationSource = {
+  kind: string;
+  title: string;
+  /** The app URL path, query, and fragment that reopens it. */
+  route?: string;
+  /** A vault-relative note path. */
+  path?: string;
+  viewId?: string;
+  /** A chat source: the session and stored message quoted, and its speaker. */
+  sessionId?: string;
+  messageId?: string;
+  role?: string;
+  /** The page state that distinguishes this capture, such as a filter. */
+  state?: string;
+};
+
+/** The data behind a picked element, as its renderer knew it at capture. */
+export type ElementInspection = {
+  primary?: NodeRef;
+  field?: string;
+  related?: Array<{ role: string; ref: NodeRef }>;
+  values?: JsonObject;
+  lookups?: Array<{ tool: string; arguments: JsonObject }>;
+  coverage?: "complete" | "partial" | "unknown";
+  provenance?: string;
+  omitted?: string[];
+};
+
+/** A quote or element a person attached to a chat message. */
+export type ChatCitation = {
+  id: string;
+  /** Its label in the message, `[number]`; stable when another is removed. */
+  number: number;
+  kind: "quote" | "element";
+  label: string;
+  /** The exact quote, or the element's visible text. */
+  text: string;
+  source: CitationSource;
+  capturedAt: string;
+  heading?: string;
+  prefix?: string;
+  suffix?: string;
+  /** The person's own comment on this item. */
+  note?: string;
+  inspection?: ElementInspection;
+};
+
 export type AgentMessage = {
   id: number;
   sessionId: string;
@@ -851,6 +899,9 @@ export type AgentMessage = {
   role: "user" | "assistant" | "delegation" | "delivery" | string;
   content: string;
   context?: AgentViewContext;
+  citations?: ChatCitation[];
+  /** The id the browser gave its send, so a retry of the same send is recognized. */
+  clientSubmissionId?: string;
   createdAt: string;
 };
 

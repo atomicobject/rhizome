@@ -166,3 +166,34 @@ export function applySkillSelection(
     caret: before.length + token.length + 1,
   };
 }
+
+export type SkillInvocation = { start: number; end: number; skill: AgentSkill };
+
+/**
+ * The complete skill invocations in `text`: whitespace-bounded tokens, as the
+ * picker reads them, that are the active provider's sigil and the exact name
+ * of a skill in its catalog. Partial or unknown names and paths stay prose.
+ */
+export function findSkillInvocations(
+  text: string,
+  sigil: SkillTriggerChar,
+  skills: readonly AgentSkill[],
+): SkillInvocation[] {
+  if (!skills.length) return [];
+  const byName = new Map(skills.map((skill) => [skill.name, skill]));
+  const found: SkillInvocation[] = [];
+
+  for (const match of text.matchAll(/\S+/g)) {
+    const token = match[0];
+    const skill = token[0] === sigil ? byName.get(token.slice(1)) : undefined;
+
+    if (skill && QUERY_PATTERN.test(token.slice(1)))
+      found.push({ start: match.index, end: match.index + token.length, skill });
+  }
+
+  return found;
+}
+
+/** Whether `text` has a token that could name a skill, so the catalog is worth loading. */
+export const mayInvokeSkill = (text: string, sigil: SkillTriggerChar) =>
+  new RegExp(`(^|\\s)\\${sigil}[A-Za-z0-9_.:-]+`).test(text);

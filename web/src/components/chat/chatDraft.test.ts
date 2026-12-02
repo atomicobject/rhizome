@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+
+import type { CitationCandidate } from "./citation";
+import {
+  type ChatDraft,
+  EMPTY_DRAFT,
+  prepareSubmission,
+  settleDraft,
+  takeSubmission,
+  withCitations,
+  withMention,
+  withoutCitation,
+  withText,
+} from "./chatDraft";
+
+const quote = (label: string): CitationCandidate => ({
+  kind: "quote",
+  label,
+  text: `${label} text`,
+  source: { kind: "note", title: "Pilot phase summary", route: "/notes/pilot" },
+});
+
+let ids = 0;
+
+const mint = () => `c${++ids}`;
+
+const attach = (draft: ChatDraft, ...labels: string[]) =>
+  withCitations(draft, labels.map(quote), mint, "2026-12-02T12:00:00Z");
+
+/** Inserts `[n]` for the citation labelled `label` at `at`, as Insert reference does. */
+function insert(draft: ChatDraft, label: string, at: number) {
+  const citation = draft.citations.find((item) => item.label === label)!;
+  const tag = `[${citation.number}]`;
+
+  const typed = withText(
+    draft,
+    draft.text.slice(0, at) + tag + draft.text.slice(at),
+    at + tag.length,
+  );
+
+  return withMention(typed, citation.id, at);
+}
+
+const linked = (draft: ChatDraft) => draft.mentions.map((m) => draft.text.slice(m.start, m.end));
+
+describe("a chat draft's citations", () => {
+  it("numbers picks in order, keeps repeats, and never renumbers on removal", () => {
+    let draft = attach(EMPTY_DRAFT, "A", "B", "A");
+
+    expect(draft.citations.map((c) => [c.number, c.label])).toEqual([
+      [1, "A"],
+      [2, "B"],
+      [3, "A"],
+    ]);
+
+    draft = withoutCitation(draft, draft.citations[1]!.id);
+    draft = attach(draft, "C");
+    expect(draft.citations.map((c) => c.number)).toEqual([1, 3, 4]);
+  });
+
+  it("keeps an inserted reference linked as the text around it changes", () => {
+    let draft = insert(
+      withText(attach(EMPTY_DRAFT, "Review date"), "See  please"),
+      "Review date",
+      4,
+    );
+
+    expect(draft.text).toBe("See [1] please");
+    expect(linked(draft)).toEqual(["[1]"]);
+
+    // Typing before it, right after it, and an extra bracket beside it.
+    draft = withText(draft, "So, see [1] please", 4);
+    draft = withText(draft, "So, see [1]] please", 12);
+    draft = withText(draft, "So, see [[1]] please", 9);
+    expect(linked(draft)).toEqual(["[1]"]);
+    expect(draft.mentions[0]).toMatchObject({ start: 9, end: 12 });
+  });
+
+  it("makes an edited reference and a typed number ordinary prose", () => {
+    let draft = insert(withText(attach(EMPTY_DRAFT, "Review date"), "See "), "Review date", 4);
+
+    draft = withText(draft, "See [1 and [1]", 14);
+    // Deleting the closing bracket unlinked the inserted one; the typed one never was.
+    expect(draft.mentions).toEqual([]);
+    expect(draft.citations).toHaveLength(1);
+  });
+
+  it("removes an attachment's inserted references but leaves typed text", () => {
+    let draft = withText(attach(EMPTY_DRAFT, "A", "B"), "[1] then  and [1] typed");
+
+    draft = insert(draft, "A", 9);
+    draft = insert(draft, "B", 0);
+    expect(draft.text).toBe("[2][1] then [1] and [1] typed");
+
+    draft = withoutCitation(draft, draft.citations[0]!.id);
+    expect(draft.text).toBe("[2][1] then  and [1] typed");
+    expect(linked(draft)).toEqual(["[2]"]);
+  });
+
+  it("refuses what does not fit and says so", () => {
+    const draft = attach(EMPTY_DRAFT, ...Array.from({ length: 21 }, (_, index) => `Row ${index}`));
+
+    expect(draft.citations).toHaveLength(20);
+    expect(draft.notice).toBe("One item didn't fit. A message holds up to 20 citations.");
+    expect(withText(draft, "x").notice).toBe("");
+  });
+});
+
+describe("sending a chat draft", () => {
+  const ready = () => insert(withText(attach(EMPTY_DRAFT, "A"), "Is  right?"), "A", 3);
+
+  it("empties the composer only as the message goes, and forgets it once delivered", () => {
+    const draft = ready();
+    const sent = prepareSubmission(draft, mint)!;
+
+    expect(sent.text).toBe("Is [1] right?");
+    const going = takeSubmission(draft, sent);
+
+    expect(going.text).toBe("");
+    expect(going.citations).toEqual([]);
+    expect(prepareSubmission(going, mint)).toBeNull();
+
+    const done = settleDraft(going, sent.clientSubmissionId, true);
+
+    expect(done.inflight).toBeUndefined();
+    expect(attach(done, "B").citations[0]?.number).toBe(1);
+  });
+
+  it("leaves a draft changed after sending as the person left it", () => {
+    const draft = ready();
+    const sent = prepareSubmission(draft, mint)!;
+    const edited = withText(draft, "Is [1] right? Also this");
+
+    expect(takeSubmission(edited, sent)).toBe(edited);
+    expect(settleDraft(edited, sent.clientSubmissionId, false)).toBe(edited);
+  });
+
+  it("returns a failed send to the composer, and a retry reuses its id", () => {
+    const draft = ready();
+    const sent = prepareSubmission(draft, mint)!;
+    const failed = settleDraft(takeSubmission(draft, sent), sent.clientSubmissionId, false);
+
+    expect(failed.text).toBe("Is [1] right?");
+    expect(linked(failed)).toEqual(["[1]"]);
+    expect(prepareSubmission(failed, mint)?.clientSubmissionId).toBe(sent.clientSubmissionId);
+    // Changing it makes it a different message.
+    expect(
+      prepareSubmission(withText(failed, "Is [1] right?!"), mint)?.clientSubmissionId,
+    ).not.toBe(sent.clientSubmissionId);
+  });
+
+  it("puts a failed send ahead of what was typed since, numbering kept apart", () => {
+    const draft = ready();
+    const sent = prepareSubmission(draft, mint)!;
+    let next = takeSubmission(draft, sent);
+
+    next = insert(withText(attach(next, "B"), "And "), "B", 4);
+    expect(next.citations[0]?.number).toBe(2);
+
+    const failed = settleDraft(next, sent.clientSubmissionId, false);
+
+    expect(failed.text).toBe("Is [1] right?\n\nAnd [2]");
+    expect(failed.citations.map((c) => c.number)).toEqual([1, 2]);
+    expect(linked(failed)).toEqual(["[1]", "[2]"]);
+  });
+});

@@ -18,6 +18,8 @@ import {
 } from "../agent/subagentTimeline";
 import type { AgentMessage } from "../../api/types";
 import { AssistantMarkdown } from "../markdown/AssistantMarkdown";
+import { citeTarget } from "./citation";
+import { MessageCitations } from "./CitationParts";
 import { CONTEXT_KIND_LABELS, sameContext } from "./viewContext";
 
 export function Icon({ d, strokeWidth = 1.4 }: { d: string; strokeWidth?: number }) {
@@ -232,6 +234,7 @@ export function ChatTimeline({
                   <div
                     key={`message-${message.id}`}
                     className="chat-message chat-message--assistant"
+                    {...citeTarget(message)}
                   >
                     <AssistantMarkdown>{message.content}</AssistantMarkdown>
                   </div>
@@ -253,7 +256,8 @@ export function ChatTimeline({
                       <ContextChip context={changed} />
                     </div>
                   ) : null}
-                  <p>{message.content}</p>
+                  {message.content ? <p {...citeTarget(message)}>{message.content}</p> : null}
+                  <MessageCitations citations={message.citations} />
                 </div>
               );
             })}

@@ -89,6 +89,7 @@ describe("Chat in the right pane", () => {
     const sent = http.requests("POST", "/api/agent/sessions/agt-1/messages")[0];
     expect(JSON.parse(sent?.body ?? "{}")).toEqual({
       content: "Explain this graph",
+      clientSubmissionId: expect.any(String),
       context: {
         kind: "ontology",
         title: "Atlas",
