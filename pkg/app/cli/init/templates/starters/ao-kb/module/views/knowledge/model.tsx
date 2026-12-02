@@ -24,7 +24,16 @@ import { readTypeSpecs } from "./data.tsx";
 import { DateValue, ModelFreshness, Record, TraceLink } from "./parts.tsx";
 import { FileLink } from "./evidence.tsx";
 import { AOHandoff } from "./record-parts.tsx";
-import { linksOf, readAsks, readClaims, readIndex, readOwn, val, vals } from "./record/data.ts";
+import {
+  evidenceLinks,
+  linksOf,
+  readAsks,
+  readClaims,
+  readIndex,
+  readOwn,
+  val,
+  vals,
+} from "./record/data.ts";
 import type { Asks, ModelIndex, Own } from "./record/data.ts";
 import {
   Connections,
@@ -277,7 +286,7 @@ function Body({
   // Sections with nothing in them do not lead the page; one line at the end names them.
   const has = {
     connections: connections(ctx).length > 0,
-    claims: linksOf(own, "supported_by").length > 0,
+    claims: evidenceLinks(own).length > 0,
     questions: (({ questions, scope, gate }) =>
       questions.length + scope.length + (gate ? 1 : 0) > 0)(openQuestions(ctx)),
   };
@@ -353,7 +362,7 @@ export default function ModelRecordPage() {
       token: tokenOf(own.data, spec.data?.[typeName]),
     };
     return {
-      paths: linksOf(own.data, "supported_by").flatMap((l) => (l.ref ? [l.ref.notePath] : [])),
+      paths: evidenceLinks(own.data).flatMap((l) => (l.ref ? [l.ref.notePath] : [])),
       titles: openQuestions(ctx).titles,
       types: [typeName, ...new Set(connections(ctx).map((c) => c.rec.typeName))],
     };

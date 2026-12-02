@@ -56,7 +56,7 @@ test('a shared multi-flat projection filters by its admitted products', async ()
 test('knowledge and account model rows read missing products differently', () => {
   assert.equal(reaches(undefined, ['alpha'], { missingIsShared: true }), true, 'a knowledge note without products is shared');
   assert.equal(reaches(undefined, ['alpha'], { missingIsShared: false }), false, 'an untagged account model row reaches no product');
-  assert.equal(reaches([], ['alpha'], { missingIsShared: true }), false, 'an explicit empty list selects no product');
+  assert.equal(reaches([], ['alpha'], { missingIsShared: true }), true, 'GraphQL returns a missing list as [], so it reads as shared');
   assert.equal(reaches(['*'], ['beta'], { missingIsShared: false }), true);
   assert.equal(reaches('alpha', ['beta'], { missingIsShared: true }), false);
   assert.equal(reaches(['beta'], null, { missingIsShared: false }), true, 'account-wide admits everything');

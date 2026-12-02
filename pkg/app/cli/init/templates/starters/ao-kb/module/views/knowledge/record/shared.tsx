@@ -9,7 +9,7 @@ import { inWords, ownedByPerson, person, today } from "../lib/lenses.ts";
 import { kindOf } from "../lib/model.ts";
 import type { People } from "../lib/lenses.ts";
 import { Record as ClaimLink } from "../parts.tsx";
-import { fieldPath, linksOf, val, vals } from "./data.ts";
+import { evidenceLinks, fieldPath, linksOf, val, vals } from "./data.ts";
 import type { Asks, Claim, ModelIndex, Own, Rec } from "./data.ts";
 
 /** What a page knows about its record and the model around it. */
@@ -280,7 +280,7 @@ export function ClaimRow({ claim, id, label }: { claim?: Claim; id: string; labe
   );
 }
 
-/** The claims the record's `supported_by` resolves to, strongest first. */
+/** The claims the record cites as evidence (`evidenceLinks`), strongest first. */
 export function WhatWeKnow({
   own,
   claims,
@@ -290,7 +290,7 @@ export function WhatWeKnow({
   claims?: Map<string, Claim>;
   status: ReturnType<typeof sectionStatus>;
 }) {
-  const links = linksOf(own, "supported_by");
+  const links = evidenceLinks(own);
   const rows = links
     .map((l) => ({ id: l.value, claim: l.ref ? claims?.get(l.ref.notePath) : undefined }))
     .sort((a, b) => rank(a.claim?.confidence) - rank(b.claim?.confidence));
@@ -301,7 +301,7 @@ export function WhatWeKnow({
       count={rows.length}
       caption={
         rows.length && claims
-          ? `${validated} of ${rows.length} validated. Claims named in supported_by.`
+          ? `${validated} of ${rows.length} validated. Claims the record cites as evidence.`
           : undefined
       }
       status={status}

@@ -22,7 +22,7 @@ export type Link = {
   value: string;
   resolved?: boolean;
   title?: string | null;
-  ref?: { notePath: string; fragment?: string | null } | null;
+  ref?: { notePath: string; fragment?: string | null; typeName?: string } | null;
 };
 export type Fields = Record<string, { values: string[]; links: Link[] }>;
 /** A model record: its identity and every typed field by GraphQL name. */
@@ -56,6 +56,15 @@ export const vals = (r: Rec | undefined, path: string) => r?.fields[fieldName(pa
 export const val = (r: Rec | undefined, path: string) => vals(r, path)[0];
 export const linksOf = (r: Rec | undefined, path: string) =>
   r?.fields[fieldName(path)]?.links ?? [];
+/** The claims a record cites as evidence, in authored order: AO's evidence fields (`supported_by`,
+ * and `rests_on` on scenarios), plus any other field whose links resolve to a claim. */
+export const evidenceLinks = (r: Rec | undefined) =>
+  Object.entries(r?.fields ?? {}).flatMap(([name, f]) =>
+    ["supported_by", "rests_on"].includes(fieldPath(name)) ||
+    f.links.some((l) => l.ref?.typeName === "Assertion")
+      ? f.links
+      : [],
+  );
 
 export type Edge = { relation: string; target: Ref };
 export type Own = Rec & {

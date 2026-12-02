@@ -49,6 +49,6 @@ Generated from the KB's metamodel by `refresh-bindings`. Never edit `ontology/ao
 ## Product scope
 
 - Rhizome's projection is a single-product KB, a shared multi-flat account (`bindings/selection.json` has `product: null`; every product in `knowledge-manifest.json`'s `context.products` is admitted and filterable by `products`), or one marked product (`selection.json` names it).
-- Knowledge notes: missing, null, or empty-string `products` means shared; `["*"]` means every product; `[]` reaches none.
+- Knowledge notes: missing, null, or empty-string `products` means shared; `["*"]` means every product. GraphQL returns a missing list as `[]`, so a typed read cannot tell it from an authored `[]`; treat `[]` as shared (product mode never admits an authored `[]`) and read the file when the difference matters.
 - Account model rows: missing `products` reaches no product.
 - AO resolves its own session product (`--product`, `KB_PRODUCT`, `.kb/local.yaml`, a cwd under `products/<slug>/`, in accounts with product roots). Pass that scope to the scripts; `orient.js` says how much of it Rhizome covers.

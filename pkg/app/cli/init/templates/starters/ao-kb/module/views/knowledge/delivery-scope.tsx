@@ -49,7 +49,10 @@ function WaitsOn({ k, questions, calls }: { k: K; questions: string[]; calls: Sc
 }
 
 function Grid({ k, lanes, calls }: { k: K; lanes: Lane[]; calls: ScopeCall[] }) {
-  const columns = [...HORIZONS, ...(lanes.some((l) => l.cells[NO_HORIZON]) ? [NO_HORIZON] : [])];
+  // Any other horizon a feature holds, such as never, gets a column so nothing placed goes unseen.
+  const placed = new Set(lanes.flatMap((l) => Object.keys(l.cells)));
+  const others = [...placed].filter((h) => !HORIZONS.includes(h) && h !== NO_HORIZON).sort();
+  const columns = [...HORIZONS, ...others, ...(placed.has(NO_HORIZON) ? [NO_HORIZON] : [])];
   // A narrow page leaves out the horizons nothing is placed in.
   const empty = (h: string) =>
     lanes.every((l) => !l.cells[h]?.length) ? "ak-dl-emptycol" : undefined;

@@ -70,7 +70,7 @@ export function toScopeRow(kind: string, raw: RawRow): ScopeRow {
       }));
   return {
     kind,
-    id: raw.aoValue ?? raw.title,
+    id: raw.aoValue ?? (typeof v.code === "string" ? v.code : undefined) ?? raw.title,
     title: raw.title,
     ref: raw.ref,
     v,

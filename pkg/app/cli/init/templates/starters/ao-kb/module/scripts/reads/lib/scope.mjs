@@ -52,12 +52,13 @@ export function coverage(scope, aoProducts) {
 
 /**
  * Whether a record's `products` value reaches the AO call's products.
- * Knowledge notes: missing, null, or "" means shared; [] reaches no product.
+ * Knowledge notes: missing, null, "", or [] (how GraphQL returns a missing list) means shared.
  * Account model rows: missing means no product (AO's account membership rule).
  */
 export function reaches(products, aoProducts, { missingIsShared }) {
   if (!aoProducts) return true;
-  const missing = products == null || products === '';
+  // GraphQL returns a missing list as [], so an empty list counts as missing.
+  const missing = products == null || products === '' || (Array.isArray(products) && !products.length);
   if (missing) return missingIsShared;
   const list = Array.isArray(products) ? products : [products];
   return list.includes('*') || list.some(p => aoProducts.includes(p));

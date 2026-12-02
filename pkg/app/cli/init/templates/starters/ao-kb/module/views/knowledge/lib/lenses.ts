@@ -367,7 +367,8 @@ async function readModel(): Promise<{ ready: boolean; rows: ModelRow[]; kinds: S
       return {
         kind: kindOf(t.name),
         title: r.title,
-        id: r.aoValue,
+        // A kind keyed by `code` (such as users) has no aoValue; its code is its identifier.
+        id: r.aoValue ?? str(r.v_code),
         ref: r.ref,
         headline,
         summary: summaryField ? str(r[summaryField]) : undefined,
