@@ -122,6 +122,23 @@ export function check(root, { runCompiler = runCompilerCheck } = {}) {
       ? `${others.join('; ')}. These types collide with the AO KB starter's knowledge types (same query roots), so the combined schema cannot compile. Retire or rename them, and update anything that references them, before refresh; the starter's types replace them.`
       : 'Static Markdown knowledge schema installed. Refresh generates product admission; index and typed query still required.', `${module}/ontology`);
   });
+  inspect('view groups', '.rhizome/views', () => {
+    // The starter's sidebar group was Knowledge (model views: Product model) before it became
+    // Knowledge Base; a kept, edited view that still mounts the old name no longer shows.
+    const retired = /\bgroup:[ \t]*(['"]?)(?:Knowledge|Product model)\1[ \t]*(?:[,}#]|$)/m;
+    const modules = existsSync(join(root, '.rhizome/modules')) ? readdirSync(join(root, '.rhizome/modules')).map(m => `.rhizome/modules/${m}/views`) : [];
+    const affected = [];
+    for (const base of ['.rhizome/views', ...modules]) {
+      if (!existsSync(join(root, base))) continue;
+      for (const name of readdirSync(join(root, base), { recursive: true })) {
+        const path = `${base}/${String(name).split('\\').join('/')}`;
+        if (/\.ya?ml$/.test(path) && retired.test(read(root, path) ?? '')) affected.push(path);
+      }
+    }
+    add('view groups', affected.length ? 'warning' : 'ok', affected.length
+      ? `${affected.length} view(s) mount the retired Knowledge or Product model group, so they no longer appear: ${affected.sort().join(', ')}. Change each to group: Knowledge Base.`
+      : 'No view mounts the retired Knowledge or Product model group.', '.rhizome/views');
+  });
   inspect('frontmatter connections', 'assertions', () => {
     // A sequence under `connections:` ([{type, target}] or a bare id list) is not projected
     // in this release; map-shaped connections are. Name every affected file.

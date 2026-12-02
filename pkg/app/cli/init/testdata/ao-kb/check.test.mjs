@@ -39,11 +39,11 @@ test('checks static readiness, limitations and unavailable analysis without writ
     .map(e => [join(e.parentPath, e.name), readFileSync(join(e.parentPath, e.name), 'utf8')]);
   const before = snapshot();
   const result = check(root, { runCompiler: unselected });
-  for (const name of ['starter installed', 'AO KB root', 'schemaVersion', 'product mode', 'note includes', 'knowledge bindings']) assert.equal(named(root, name).status, 'ok');
+  for (const name of ['starter installed', 'AO KB root', 'schemaVersion', 'product mode', 'note includes', 'knowledge bindings', 'view groups']) assert.equal(named(root, name).status, 'ok');
   assert.equal(named(root, 'source ownership').status, 'ok', 'the starter declares no ownership; notes are editable');
   assert.equal(named(root, 'product-model bindings'), undefined, 'the knowledge check leaves model bindings to their own check');
   assert.match(named(root, 'saved analysis').message, /unavailable/);
-  assert.equal(result.checks.length, 15);
+  assert.equal(result.checks.length, 16);
   for (const item of result.checks) assert.ok(item.path && item.message);
   assert.deepEqual(snapshot(), before);
 });
@@ -278,6 +278,23 @@ test('local schema types whose query roots collide with the starter knowledge ty
   const module = named(fixture(t, { '.rhizome/modules/other/ontology/x.graphql': 'type Assertion @node(paths: ["a/*.md"]) { id: ID }\n' }), 'knowledge bindings');
   assert.equal(module.status, 'error');
   assert.equal(named(fixture(t, { '.rhizome/ontology/other.graphql': 'type hub { x: String }\n' }), 'knowledge bindings').status, 'ok');
+});
+
+test('views that still mount the retired Knowledge or Product model groups are named with the repair', t => {
+  const root = fixture(t, {
+    '.rhizome/modules/ao-kb/views/knowledge/home.yaml': 'mount:\n  kind: group\n  group: Knowledge\n',
+    '.rhizome/modules/ao-kb/views/knowledge/experience.yml': 'title: Knowledge Base\ngroup: Knowledge Base\n',
+    '.rhizome/modules/ao-kb/views/knowledge/AOKBModel_service_product_list.yaml': 'mount: {kind: group, group: "Product model"}\n',
+    '.rhizome/views/local/notes.yml': "mount:\n  group: 'Knowledge' # kept\n",
+    '.rhizome/views/local/other.yaml': 'mount:\n  group: Knowledge work\n',
+    '.rhizome/modules/other/views/x.tsx': 'group: Knowledge\n',
+  });
+  const row = named(root, 'view groups');
+  assert.equal(row.status, 'warning');
+  for (const path of ['.rhizome/modules/ao-kb/views/knowledge/AOKBModel_service_product_list.yaml', '.rhizome/modules/ao-kb/views/knowledge/home.yaml', '.rhizome/views/local/notes.yml']) assert.match(row.message, new RegExp(path.replace(/[.]/g, '\\.')));
+  assert.doesNotMatch(row.message, /experience\.yml|other\.yaml|x\.tsx/);
+  assert.match(row.message, /group: Knowledge Base/);
+  assert.equal(named(fixture(t), 'view groups').status, 'ok');
 });
 
 test('legacy single-product KBs report knowledge supported and every model row not applicable', t => {
