@@ -15,6 +15,7 @@
 - Experience and companion skill guidance covers shared queries, sidebar panels, and chat handoffs. Custom views can use `sendToChat` or `SendToChatButton`, and record pages can wrap long titles with `wrapTitle`. Refreshed repositories can track nested module scripts in `agent/`.
 - Note selection respects filesystem casing, and GraphQL record locators work for files with `#` in their names. Model records and conflict entries open in the running app. New inline properties keep their list indentation.
 - Building the web UI leaves Git clean. Use `make build` for the full build or `NO_WEB=1 make build` for the CLI without the UI.
+- On Windows, cancelling or timing out a Rhizome hook stops the handler and the processes it started.
 
 ## [v0.54.0] - 2026-11-20
 

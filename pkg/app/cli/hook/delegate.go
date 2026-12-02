@@ -42,10 +42,8 @@ func (d *dispatch) delegate(target string, env []string) error {
 	cmd.Stdout = d.opts.Stdout
 	stderr := &boundedBuffer{limit: 2000}
 	cmd.Stderr = stderr
-	configureProcessTree(cmd)
-	cmd.Cancel = func() error { return killProcessTree(cmd) }
 	cmd.WaitDelay = 100 * time.Millisecond
-	runErr := cmd.Run()
+	runErr := runProcessTree(d.ctx, cmd)
 	errText := strings.TrimSpace(stderr.String())
 	switch {
 	case d.ctx.Err() != nil:

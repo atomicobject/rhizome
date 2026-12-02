@@ -30,9 +30,16 @@ func TestMain(m *testing.M) {
 	if len(os.Args) == 4 && os.Args[1] == "hook" {
 		signal.Ignore(syscall.SIGPIPE)
 		cwd, _ := os.Getwd()
+		handler := helperHandler("one", "items:a")
+		var deadline time.Duration
+		if marker := os.Getenv("HOOK_TEST_DELEGATE_PID"); marker != "" {
+			handler = helperHandler("slow", "sleep", marker)
+			deadline = 15 * time.Second
+			handler.Timeout = deadline
+		}
 		Run(context.Background(), Options{
 			Harness: os.Args[2], Point: os.Args[3], Stdin: os.Stdin, Stdout: os.Stdout, Cwd: cwd,
-			Handlers: func(string) ([]Handler, error) { return []Handler{helperHandler("one", "items:a")}, nil },
+			Deadline: deadline, Handlers: func(string) ([]Handler, error) { return []Handler{handler}, nil },
 		})
 		return
 	}
@@ -69,6 +76,7 @@ func helper(mode string, args []string) {
 	case mode == "garbage":
 		fmt.Println("not json")
 	case mode == "sleep":
+		_ = os.WriteFile(args[0]+".parent", []byte(strconv.Itoa(os.Getpid())), 0o644)
 		child := exec.Command(os.Args[0], "hook-helper", "grandchild", args[0])
 		_ = child.Start()
 		time.Sleep(30 * time.Second)
