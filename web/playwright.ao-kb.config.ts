@@ -5,8 +5,10 @@ import { defineConfig } from "@playwright/test";
 
 // The AO KB specs run against their own disposable vaults with the ao-kb starter
 // installed, so they never change the shared suite's vault: the booking fixture
-// for the journey specs, and the legacy fixture (AO schema 5) for the Knowledge
-// site and its panel, on the next port.
+// (one product) for the journey specs, the legacy fixture (AO schema 5) for the
+// Knowledge site and its panel on the next port, and the product fixture (an
+// account with product alpha selected) on the one after. The Knowledge Base
+// area specs run on both the booking and the product fixtures.
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const repoRoot = path.resolve(dirname, "..");
@@ -17,6 +19,8 @@ const checkoutPort = () =>
 const port = Number(process.env.RHIZOME_E2E_PORT || (process.env.CI ? 4174 : checkoutPort()));
 
 const sitePort = port + 1;
+
+const productPort = port + 2;
 
 const use = {
   trace: process.env.CI ? ("retain-on-failure" as const) : ("off" as const),
@@ -55,6 +59,11 @@ export default defineConfig({
       use: { ...use, baseURL: `http://127.0.0.1:${port}` },
     },
     {
+      name: "product",
+      testMatch: /areas\.spec\.ts/,
+      use: { ...use, baseURL: `http://127.0.0.1:${productPort}` },
+    },
+    {
       name: "legacy",
       testMatch: /(site|panel)\.spec\.ts/,
       use: { ...use, baseURL: `http://127.0.0.1:${sitePort}` },
@@ -74,5 +83,6 @@ export default defineConfig({
   webServer: [
     server(port, "testdata/ao-kb/booking"),
     server(sitePort, "testdata/ao-kb-legacy", true),
+    server(productPort, "testdata/ao-kb-product/account", true),
   ],
 });

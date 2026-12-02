@@ -1,0 +1,413 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { HOME, area, consoleErrors, content, list, overflows, record } from "./kb";
+
+// The Knowledge Base experience across AO KB shapes: playwright.ao-kb.config.ts runs this file on
+// the booking fixture (one product, a full product model) and on the product fixture (an account
+// with product alpha selected, holding only features). What differs by fixture is in FIXTURES; a kind
+// a KB lacks leaves its sections out, with no error in the browser.
+
+type Fixture = {
+  /** The KB's title: its map of content, else the vault's folder. */
+  title: string;
+  holds: string[];
+  /** Home's line for Knowledge. */
+  areas: string;
+  /** Product filter choices; none when every claim belongs to one product. */
+  products: string[];
+  claim: { path: string; headline: string };
+  concept: { path: string; title: string };
+  source: { path: string; title: string };
+  artifact: { path: string; title: string };
+  /** A feature, opened from its kind's list, and the claims its supported_by resolves to. */
+  feature: {
+    list: string;
+    /** The list's rows: its own type's records, one origin at a time. */
+    rows: string[];
+    title: string;
+    key: string;
+    claims: string[];
+    unresolved: string[];
+  };
+  /** System's perspective tabs: Map and Overview, then one per lens the model fills. */
+  systemTabs: string[];
+};
+
+const FIXTURES = {
+  booking: {
+    title: "booking",
+    holds: ["22 assertions", "7 concepts", "9 sources"],
+    areas: "22 claims, 7 concepts, 9 sources",
+    products: [],
+    claim: {
+      path: "assertions/clinic-patient-books-own-slot.md",
+      headline: "Patients book their own slots",
+    },
+    concept: { path: "concepts/self-service.md", title: "Self Service" },
+    source: { path: "sources/clinic-operations-sync.md", title: "Clinic operations sync" },
+    artifact: { path: "artifacts/booking-prd.md", title: "Booking product brief" },
+    feature: {
+      list: "/notes/aokb-model-feature-single",
+      rows: ["Cancel an appointment", "Book an appointment"],
+      title: "Book an appointment",
+      key: "FEAT-book",
+      claims: ["Patients book their own slots", "Patients book their own slots"],
+      unresolved: ["a-missing"],
+    },
+    systemTabs: ["Map", "Overview", "People & screens5"],
+  },
+  product: {
+    title: "Account",
+    holds: ["8 assertions", "1 concept", "1 source"],
+    areas: "8 claims, 1 concept, 1 source",
+    products: ["All", "Alpha", "Beta"],
+    claim: { path: "assertions/shared.md", headline: "Synthetic shared.md" },
+    concept: { path: "concepts/alpha/record.md", title: "Synthetic alpha" },
+    source: { path: "sources/alpha/record.md", title: "Synthetic alpha" },
+    artifact: { path: "artifacts/01_define/alpha/record.md", title: "Synthetic alpha" },
+    feature: {
+      list: "/notes/aokb-model-feature-product",
+      // The account's own features are on the account origin's page.
+      rows: ["Alpha feature"],
+      title: "Alpha feature",
+      key: "FEAT-collision",
+      // Exact AO ids and selected file stems resolve; a repeated stem, another product's claim,
+      // and path or case variants do not.
+      claims: [
+        "Synthetic shared.md",
+        "Synthetic alpha/claim.md",
+        "Synthetic alpha/collision.md",
+        "Synthetic alpha/claim.md",
+        "Synthetic alpha/collision.md",
+        "Synthetic untagged.md",
+      ],
+      unresolved: [
+        "a-missing",
+        "a-ambiguous",
+        "selected",
+        "beta-only",
+        "claim.md",
+        "assertions/shared",
+        "Shared",
+      ],
+    },
+    systemTabs: ["Map", "Overview"],
+  },
+} satisfies Record<string, Fixture>;
+
+const AREAS = [
+  { name: "Knowledge", view: "overview", tabs: ["Topics", "Holdings by topic", "Sources by date"] },
+  { name: "Decisions", view: "decisions", tabs: ["Tensions & conflicts", "Open questions"] },
+  { name: "System", view: "system", tabs: ["Map", "Overview"] },
+  {
+    name: "Definition & delivery",
+    view: "delivery",
+    tabs: ["Scope & horizons", "Readiness", "Deliverables", "Briefings"],
+  },
+  { name: "Curation", view: "review", tabs: ["Inbox", "Check first", "Gaps & drift"] },
+] as const;
+
+// The project names its fixture: booking or product.
+const fixture = () =>
+  test.info().project.name === "product" ? FIXTURES.product : FIXTURES.booking;
+
+const rail = (page: Page) => page.getByRole("complementary", { name: "Notes navigation" });
+
+const panel = (page: Page) => rail(page).locator("iframe.panel-frame[data-shown]").contentFrame();
+
+const h1 = (page: Page, name: string) =>
+  content(page).getByRole("heading", { name, exact: true, level: 1 });
+
+test("the group lists its area pages; each opens with the panel and no browser errors", async ({
+  page,
+}) => {
+  const errors = consoleErrors(page);
+  await page.goto(HOME);
+  await expect(h1(page, fixture().title)).toBeVisible();
+  const pages = rail(page).getByRole("navigation", { name: "Knowledge Base" });
+  await expect(pages.getByRole("button", { name: /^(?!Pin )/ })).toHaveText(
+    AREAS.map((a) => a.name),
+  );
+
+  for (const { name, view, tabs } of AREAS) {
+    await pages.getByRole("button", { name, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`view=ao-kb\\.${view}`));
+    await expect(h1(page, name)).toBeVisible();
+    await expect(
+      panel(page).getByRole("heading", { name: fixture().title, level: 1 }),
+    ).toBeVisible();
+
+    for (const tab of tabs)
+      await expect(content(page).getByRole("tab", { name: new RegExp(`^${tab}`) })).toBeVisible();
+  }
+
+  expect(errors).toEqual([]);
+});
+
+test("Home's areas open the pages that hold their counts", async ({ page }) => {
+  await page.goto(HOME);
+  const f = content(page);
+  const areas = f.getByRole("region", { name: "Areas", exact: true });
+
+  for (const { name, view } of AREAS)
+    await expect(areas.getByRole("link", { name, exact: true })).toHaveAttribute(
+      "href",
+      new RegExp(`view=ao-kb\\.${view}`),
+    );
+
+  await expect(areas).toContainText(fixture().areas);
+  // Products side by side only where claims belong to more than one.
+  await expect(f.getByRole("region", { name: "Products", exact: true })).toHaveCount(
+    fixture().products.length ? 1 : 0,
+  );
+  await areas.getByRole("link", { name: "Decisions", exact: true }).click();
+  await expect(h1(page, "Decisions")).toBeVisible();
+});
+
+test("Knowledge's tabs switch in the URL, and a product narrows every tab", async ({ page }) => {
+  await page.goto(area("overview"));
+  const f = content(page);
+
+  for (const holds of fixture().holds)
+    await expect(f.getByRole("link", { name: holds, exact: true })).toBeVisible();
+
+  await f.getByRole("tab", { name: "Holdings by topic" }).click();
+  await expect(page).toHaveURL(/tab=holdings/);
+  await expect(f.getByRole("heading", { name: /^What the KB holds on each topic/ })).toBeVisible();
+  await f.getByRole("tab", { name: "Sources by date" }).click();
+  await expect(page).toHaveURL(/tab=sources/);
+  await expect(f.getByRole("heading", { name: /^Sources by date/ })).toBeVisible();
+  await page.goBack();
+  await expect(f.getByRole("tab", { name: "Holdings by topic" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+
+  const product = f.getByRole("radiogroup", { name: "Product" });
+
+  if (!fixture().products.length) {
+    await expect(product).toHaveCount(0);
+
+    return;
+  }
+
+  await expect(product.getByRole("radio")).toHaveCount(fixture().products.length);
+  // The choices are labelled radios, chosen by their labels.
+  await product.getByText("Alpha", { exact: true }).click();
+  await expect(product.getByRole("radio", { name: "Alpha" })).toBeChecked();
+  await expect(page).toHaveURL(/product=alpha/);
+  await f.getByRole("tab", { name: "Topics" }).click();
+  await expect(page).toHaveURL(/product=alpha/);
+  await expect(f.getByText(/Alpha's claims fall in \d+/)).toBeVisible();
+});
+
+test("record pages for a claim, a concept, a source, and an artifact", async ({ page }) => {
+  const errors = consoleErrors(page);
+  const { claim, concept, source, artifact } = fixture();
+
+  for (const [path, title] of [
+    [claim.path, claim.headline],
+    [concept.path, concept.title],
+    [source.path, source.title],
+    [artifact.path, artifact.title],
+  ]) {
+    await page.goto(record(path));
+    await expect(h1(page, title)).toBeVisible();
+    await expect(
+      page.getByRole("tablist", { name: "Open notes" }).getByRole("tab", { selected: true }),
+    ).toHaveText(new RegExp(`^${title}`));
+  }
+
+  expect(errors).toEqual([]);
+});
+
+test("a kind's list opens a model record, and the record joins the claims it rests on", async ({
+  page,
+}) => {
+  const errors = consoleErrors(page);
+  const { feature } = fixture();
+  await page.goto(feature.list);
+  const f = content(page);
+  await expect(f.getByRole("listitem").getByRole("link")).toHaveText(feature.rows);
+  await f.getByRole("link", { name: feature.title, exact: true }).click();
+  await expect(h1(page, feature.title)).toBeVisible();
+  await expect(f.getByRole("article", { name: feature.title })).toContainText(feature.key);
+  const known = f.getByRole("region", { name: "What we know", exact: true });
+  await expect(known.getByRole("listitem").getByRole("link")).toHaveText(feature.claims);
+
+  for (const id of feature.unresolved)
+    await expect(
+      known
+        .getByRole("listitem")
+        .filter({ hasText: "No claim with this ID" })
+        .filter({
+          has: f.getByText(id, { exact: true }),
+        }),
+    ).toHaveCount(1);
+
+  // A claim the record rests on opens the claim, which lists the record among what cites it.
+  await known.getByRole("link", { name: feature.claims[0], exact: true }).first().click();
+  await expect(h1(page, feature.claims[0])).toBeVisible();
+  await expect(f.getByRole("region", { name: "Cited by", exact: true })).toContainText(feature.key);
+  expect(errors).toEqual([]);
+});
+
+test("the model records page shows only the perspectives its kinds fill", async ({ page }) => {
+  await page.goto("/notes/aokb-model-record");
+  const tabs = content(page).getByRole("tablist", { name: "Model record perspective" });
+  await expect(tabs.getByRole("tab")).toHaveCount(test.info().project.name === "booking" ? 2 : 1);
+  await expect(content(page).getByRole("region", { name: "Feature", exact: true })).toHaveCount(
+    test.info().project.name === "booking" ? 0 : 1,
+  );
+  await page.goto(area("system"));
+  await expect(content(page).getByRole("tab")).toHaveText(fixture().systemTabs);
+});
+
+test("a request button is the kit's chat button, and copies its request", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(area("review"));
+  const f = content(page);
+  const section = f.getByRole("region", { name: /^Dangling declared references/ });
+  await expect(section.getByRole("button", { name: "Send to Rhizome chat" })).toBeVisible();
+  await section.getByRole("button", { name: "More ways to use this request" }).click();
+  await expect(f.getByRole("menuitemradio")).toHaveText(["Send to Rhizome chat", "Copy request"]);
+  await f.getByRole("menuitemradio", { name: /^Copy request/ }).click();
+  await expect(f.getByText("Copied.", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^\/ao-kb:/);
+});
+
+test("narrow frames do not scroll sideways: a narrow window, the chat pane, and the panel", async ({
+  page,
+}) => {
+  const pages = [
+    HOME,
+    ...AREAS.map((a) => area(a.view)),
+    list("assertion"),
+    record(fixture().claim.path),
+  ];
+
+  await page.setViewportSize({ width: 728, height: 900 });
+
+  for (const url of pages) {
+    await page.goto(url);
+    await expect(content(page).locator("main").first()).toBeVisible();
+    expect(await overflows(page), url).toBe(false);
+  }
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(HOME);
+  const show = page.getByRole("button", { name: "Show right pane" });
+  await expect(show.or(page.getByRole("tablist", { name: "Right pane" }))).toBeVisible();
+
+  if (await show.isVisible()) await show.click();
+  await page
+    .getByRole("tablist", { name: "Right pane" })
+    .getByRole("tab", { name: "Chat" })
+    .click();
+
+  for (const url of pages) {
+    await page.goto(url);
+    await expect(content(page).locator("main").first()).toBeVisible();
+    await expect(page.getByRole("tabpanel", { name: "Chat" })).toBeVisible();
+    expect(await overflows(page), url).toBe(false);
+    expect(
+      await rail(page)
+        .locator("iframe.panel-frame[data-shown]")
+        .evaluate((frame: HTMLIFrameElement) => {
+          const root = frame.contentDocument!.documentElement;
+
+          return root.scrollWidth - root.clientWidth;
+        }),
+      url,
+    ).toBe(0);
+  }
+});
+
+test.describe("booking only", () => {
+  test.skip(() => test.info().project.name !== "booking", "the booking fixture's records");
+
+  test("the host tab, the Info rail, and section crumbs read an assertion's headline", async ({
+    page,
+  }) => {
+    await page.goto(record("assertions/same-day-cancellation-free.md"));
+    await expect(h1(page, "Same-day cancellation is free")).toBeVisible();
+    const tabs = page.getByRole("tablist", { name: "Open notes" });
+    await expect(tabs.getByRole("tab", { selected: true })).toHaveText(
+      /^Same-day cancellation is free/,
+    );
+    await content(page).getByRole("link", { name: "Authored Connections section" }).click();
+    const crumbs = page.getByRole("navigation", { name: "Node path" });
+    await expect(crumbs.getByRole("button").first()).toHaveText("Same-day cancellation is free");
+    await expect(crumbs).not.toContainText("same-day-cancellation-free");
+    const info = page.getByRole("tabpanel", { name: "Info" });
+    await expect(
+      info.getByRole("button", { name: "Same-day cancellation has fee", exact: true }),
+    ).toBeVisible();
+  });
+
+  test("record titles are ink with a teal hover, and nothing offers to show zero more", async ({
+    page,
+  }) => {
+    await page.goto(area("delivery"));
+    const f = content(page);
+    const capability = f.getByRole("link", { name: "Appointment booking", exact: true });
+    const ink = await f.locator("h1").evaluate((e) => getComputedStyle(e).color);
+    await expect(capability).toHaveCSS("color", ink);
+    await capability.hover();
+    await expect(capability).not.toHaveCSS("color", ink);
+    await expect(f.getByRole("button", { name: "Show 0 more" })).toHaveCount(0);
+    await expect(f.locator(".rz-fact").filter({ hasText: "capability" })).toHaveText(
+      "1 capability",
+    );
+  });
+
+  test("a long model-record title wraps instead of truncating", async ({ page }) => {
+    await page.setViewportSize({ width: 728, height: 900 });
+    await page.goto("/notes/aokb-model-requirement-single");
+    const title = "The patient shall see the cancellation policy.";
+    await content(page).getByRole("link", { name: title, exact: true }).click();
+    const heading = h1(page, title);
+
+    await expect(heading).toBeVisible();
+
+    const lines = await heading.evaluate(
+      (e) => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight),
+    );
+
+    expect(lines).toBeGreaterThan(1.5);
+    expect(await heading.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  });
+
+  test("System's map draws the people and screens the model holds", async ({ page }) => {
+    await page.goto(area("system"));
+    const f = content(page);
+    const map = f.getByRole("region", { name: /^System map/ });
+    await expect(map).toContainText("Nothing in the model for this map and filter yet.");
+    await map
+      .getByRole("radiogroup", { name: "Map" })
+      .getByText("People & screens", { exact: true })
+      .click();
+    await expect(page).toHaveURL(/map=people/);
+    await map.getByRole("link", { name: "Book an appointment", exact: true }).click();
+    await expect(h1(page, "Book an appointment")).toBeVisible();
+    await expect(f.getByRole("article", { name: "Book an appointment" })).toContainText("SCR-BOOK");
+  });
+
+  test("Decisions opens a conflict's brief and the claims on each side", async ({ page }) => {
+    await page.goto(area("decisions"));
+    const f = content(page);
+    await expect(f.getByRole("tab", { name: /^Tensions & conflicts/ })).toHaveText(
+      "Tensions & conflicts1",
+    );
+    await expect(
+      f.getByRole("heading", {
+        name: "Same-day cancellation has fee vs Same-day cancellation is free",
+      }),
+    ).toBeVisible();
+    await f.getByRole("tab", { name: /^Decision log/ }).click();
+    await expect(page).toHaveURL(/tab=log/);
+  });
+});
