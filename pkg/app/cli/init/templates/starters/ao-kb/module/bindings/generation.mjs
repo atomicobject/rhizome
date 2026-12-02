@@ -1,4 +1,4 @@
-import {access, link, mkdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
+import {access, mkdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {hash, json, readJSON} from './runtime.mjs';
@@ -32,28 +32,22 @@ export function viewBaselines(views, previous, generate) {
   return baselines;
 }
 const MODULE = '.rhizome/modules/ao-kb/bindings';
-// The first free `kept-views/<name>`, then `<stem>.2.yaml`, and so on: a move never replaces an earlier one.
-async function keptPath(directory, name) {
+// `kept-views/<stem>.yaml`, then `<stem>.2.yaml`, and so on: the last copy there and the first free path.
+async function keptPaths(directory, name) {
   const base = path.basename(name, '.yaml');
+  let last = null;
   for (let n = 1; ; n++) {
     const candidate = path.join(directory, 'kept-views', `${base}${n === 1 ? '' : `.${n}`}.yaml`);
-    try { await access(candidate); } catch (error) { if (error.code === 'ENOENT') return candidate; throw error; }
+    try { await access(candidate); last = candidate; } catch (error) { if (error.code === 'ENOENT') return {last, free: candidate}; throw error; }
   }
 }
-// Links `from` at `to` and drops `from`. It returns false, changing nothing, when `to` exists:
-// an editor saved there after refresh moved the live view aside, and that save wins.
-async function place(from, to) {
-  try { await link(from, to); } catch (error) { if (error.code === 'EEXIST') return false; throw error; }
-  await rm(from, {force: true});
-  return true;
-}
 // Callers hold refresh.lock. Files and manifest form one recoverable generation; a crash between
-// renames is always advertised as stale. Refresh first moves each live generated view aside to
-// `kept-views/`, outside view discovery, and judges the moved bytes against `baselines` (from
-// `viewBaselines`). A save before the move is judged as an edit; one after it lands on a path
-// that placement, which never replaces a file, leaves alone. An edited view whose kind remains
-// moves back, in the inventory under its first baseline; one whose kind is gone stays in
-// `kept-views/`, since its mount would no longer validate. Neither is rolled back.
+// renames is always advertised as stale. Refresh judges each generated view against `baselines`
+// (from `viewBaselines`) immediately before it renames new bytes over it or removes it; a save
+// landing between that read and the rename is replaced. An edited view whose kind remains stays
+// in place, in the inventory under its first baseline. One whose kind is gone moves to
+// `kept-views/`, outside view discovery, and stays there even when publication fails. Rollback
+// never replaces a file that changed after this publish wrote it.
 export async function publishSet(directory, stage, files, manifest, stagingDirectory, {renameFile = rename, baselines = {}} = {}) {
   const file = manifestPath(directory, stage);
   const previous = await readJSON(file);
@@ -65,13 +59,20 @@ export async function publishSet(directory, stage, files, manifest, stagingDirec
     if (!allowed) throw new Error(`ao_generated_path_invalid: ${name}`);
   }
   const target = name => path.resolve(directory, name);
+  const read = async name => {
+    try { return await readFile(target(name)); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  };
   const generated = name => Object.hasOwn(files, name) ? hash(files[name]) : previous?.generatedHashes?.[name] ?? baselines[name]?.[0];
   const old = new Map();
-  const moved = [];
   const kept = {};
   const diagnostics = [];
+  const view = name => path.posix.join(MODULE, name);
+  const report = (at, message) => diagnostics.push({code: 'ao_generated_view_kept', severity: 'warning', path: at, message: `ao_generated_view_kept: ${message}`});
+  const orphan = (name, to) => {
+    const at = path.posix.join(MODULE, path.relative(directory, to).split(path.sep).join('/'));
+    report(at, `${view(name)} was edited after refresh generated it, and its model kind is gone, so refresh moved it to ${at}, outside view discovery. Move it back to views/knowledge if the kind returns, or delete it`);
+  };
   const staged = new Map();
-  let pending = null;
   try {
     for (const [name, bytes] of Object.entries(files)) {
       await mkdir(path.dirname(target(name)), {recursive: true});
@@ -82,40 +83,28 @@ export async function publishSet(directory, stage, files, manifest, stagingDirec
     await atomic(file, json({...manifest, generatedFiles: names, generatedHashes: Object.fromEntries(names.map(name => [name, generated(name)])),
       status: 'stale', diagnostics: [{code: 'ao_publish_pending', severity: 'error', message: 'Publication interrupted; refresh bindings again'}]}));
     for (const name of names) {
-      const view = path.posix.join(MODULE, name);
-      if (!Object.hasOwn(baselines, name)) {
-        let current;
-        try { current = await readFile(target(name)); }
-        catch (error) { if (error.code !== 'ENOENT') throw error; current = null; }
-        old.set(name, current);
-        if (staged.has(name)) await renameFile(staged.get(name), target(name));
-        else await rm(target(name), {force: true});
-        continue;
-      }
-      const aside = await keptPath(directory, name);
-      await mkdir(path.dirname(aside), {recursive: true});
-      try { await renameFile(target(name), aside); pending = [target(name), aside]; }
-      catch (error) { if (error.code !== 'ENOENT') throw error; }
-      const current = pending && await readFile(aside);
-      const at = path.posix.join(MODULE, path.relative(directory, aside).split(path.sep).join('/'));
-      if (current && !baselines[name].includes(hash(current))) {
-        if (!staged.has(name)) {
-          moved.push(pending);
-          diagnostics.push({code: 'ao_generated_view_kept', severity: 'warning', path: at, message: `ao_generated_view_kept: ${view} was edited after refresh generated it, and its model kind is gone, so refresh moved it to ${at}, outside view discovery. Move it back to views/knowledge if the kind returns, or delete it`});
-        } else {
+      const current = await read(name);
+      if (current !== null && Object.hasOwn(baselines, name) && !baselines[name].includes(hash(current))) {
+        if (staged.has(name)) {
           kept[name] = baselines[name][0];
-          const later = !(await place(aside, target(name)));
-          diagnostics.push({code: 'ao_generated_view_kept', severity: 'warning', path: view, message: `ao_generated_view_kept: ${view} was edited after refresh generated it, so refresh kept it instead of regenerating it${later ? `; an earlier save is at ${at}` : ''}. Delete it to return to the generated view`});
+          report(view(name), `${view(name)} was edited after refresh generated it, so refresh kept it instead of regenerating it. Delete it to return to the generated view`);
+        } else {
+          const {free} = await keptPaths(directory, name);
+          await mkdir(path.dirname(free), {recursive: true});
+          await renameFile(target(name), free);
+          orphan(name, free);
         }
-        pending = null;
         continue;
       }
-      if (staged.has(name) && !(await place(staged.get(name), target(name)))) {
-        kept[name] = baselines[name][0];
-        diagnostics.push({code: 'ao_generated_view_kept', severity: 'warning', path: view, message: `ao_generated_view_kept: ${view} was saved while refresh regenerated it, so refresh kept the save. Delete it to return to the generated view`});
-      } else if (staged.has(name) || pending) old.set(name, current);
-      if (pending) await rm(aside);
-      pending = null;
+      if (current === null && !staged.has(name)) {
+        // A failed or interrupted refresh may already have moved this orphaned edit.
+        const {last} = Object.hasOwn(baselines, name) ? await keptPaths(directory, name) : {};
+        if (last) orphan(name, last);
+        continue;
+      }
+      old.set(name, current);
+      if (staged.has(name)) await renameFile(staged.get(name), target(name));
+      else await rm(target(name), {force: true});
     }
     const published = Object.keys(files).sort();
     const result = {...manifest, generatedFiles: published, generatedHashes: Object.fromEntries(published.map(name => [name, kept[name] ?? hash(files[name])])),
@@ -125,11 +114,18 @@ export async function publishSet(directory, stage, files, manifest, stagingDirec
     await renameFile(meta, file);
     return result;
   } catch (error) {
-    for (const [from, to] of [...(pending ? [pending] : []), ...moved.reverse()]) await place(to, from);
     for (const [name, bytes] of old) {
+      const now = await read(name);
+      if ((now && hash(now)) !== (staged.has(name) ? hash(files[name]) : null)) {
+        report(view(name), `${view(name)} changed after refresh wrote it, so the failed refresh left it as it is. Delete it to return to the generated view`);
+        continue;
+      }
       if (bytes === null) await rm(target(name), {force: true}); else await atomic(target(name), bytes);
     }
     if (previous) await atomic(file, json(previous)); else await rm(file, {force: true});
+    if (diagnostics.length) {
+      error.diagnostics = [...(error.diagnostics ?? [{code: error.message.split(':')[0], severity: 'error', message: error.message}]), ...diagnostics];
+    }
     throw error;
   }
 }

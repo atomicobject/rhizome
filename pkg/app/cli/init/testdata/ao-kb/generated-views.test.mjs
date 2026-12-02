@@ -140,37 +140,60 @@ test('an edit saved while refresh publishes is kept, never overwritten or remove
   assert.equal((await check({...options, exportModel: withoutGroup(options), checkDependencies: deps})).bindingsReady, true);
 });
 
-// An editor can save a view at any moment, including as refresh starts the rename that replaces
-// or removes it. Refresh moves the live view aside before judging it, so that save is either
-// judged as an edit or lands on a path refresh then never replaces.
-for (const [when, save] of [['as', 'before'], ['just after', 'after']]) {
-  test(`an edit saved ${when} refresh moves a view is kept`, async t => {
-    const options = await fixture(t);
-    await refresh(options);
-    const list = view(options, 'AOKBModel_service_product_list.yaml');
-    const record = view(options, 'AOKBModel_group_product.yaml');
-    const saved = new Set();
-    const renameFile = async (from, to) => {
-      const file = [list, record].find(file => (from === file || to === file) && !saved.has(file));
-      if (file) saved.add(file);
-      if (file && save === 'before') await writeFile(file, '# saved at the last moment\n');
-      await rename(from, to);
-      if (file && save === 'after') await writeFile(file, '# saved at the last moment\n');
-    };
-    const manifest = await refresh({...options, exportModel: withoutGroup(options), renameFile});
-    assert.equal(await readFile(list, 'utf8'), '# saved at the last moment\n', 'the regenerated view keeps the save');
-    assert.deepEqual([...saved].sort(), [record, list].sort(), 'refresh renames each view it replaces or removes');
-    if (save === 'before') {
-      assert.equal(await readFile(path.join(options.directory, 'kept-views/AOKBModel_group_product.yaml'), 'utf8'), '# saved at the last moment\n');
-      await assert.rejects(readFile(record), {code: 'ENOENT'});
-    } else {
-      assert.equal(await readFile(record, 'utf8'), '# saved at the last moment\n', 'a save after the move is never removed');
-    }
-    assert.ok(kept(manifest).includes('.rhizome/modules/ao-kb/views/knowledge/AOKBModel_service_product_list.yaml'));
-    assert.equal(manifest.generatedHashes['../views/knowledge/AOKBModel_service_product_list.yaml'], hash(render(recorded).views['AOKBModel_service_product_list.yaml']));
-    assert.equal((await readJSON(path.join(options.directory, 'manifest.json'))).status, 'ready');
+// The final manifest write fails: rollback restores what refresh replaced or removed, except a
+// file someone changed after refresh wrote it.
+const failManifest = save => async (from, to) => {
+  if (path.basename(to) === 'manifest.json') {
+    await save();
+    throw new Error('ao_test_failure: the manifest write failed');
+  }
+  return rename(from, to);
+};
+const codes = error => error.diagnostics.map(d => d.code);
+
+test('a failed publish keeps a view saved after refresh wrote it and restores the rest', async t => {
+  const options = await fixture(t);
+  await refresh(options);
+  const list = view(options, 'AOKBModel_service_product_list.yaml');
+  const renameFile = failManifest(() => writeFile(list, '# saved after refresh wrote it\n'));
+  await assert.rejects(refresh({...options, exportModel: withoutGroup(options), renameFile}), error => {
+    assert.deepEqual(codes(error), ['ao_test_failure', 'ao_generated_view_kept']);
+    return true;
   });
-}
+  assert.equal(await readFile(list, 'utf8'), '# saved after refresh wrote it\n');
+  for (const name of ['AOKBModel_group_product.yaml', 'AOKBModel_group_product_list.yaml']) {
+    assert.equal(await readFile(view(options, name), 'utf8'), render(recorded).views[name], `rollback restores ${name}`);
+  }
+  const manifest = await readJSON(path.join(options.directory, 'manifest.json'));
+  assert.equal(manifest.status, 'stale');
+  assert.deepEqual(kept(manifest), ['.rhizome/modules/ao-kb/views/knowledge/AOKBModel_service_product_list.yaml']);
+  await refresh(options);
+  assert.equal(await readFile(list, 'utf8'), '# saved after refresh wrote it\n', 'the next refresh judges the save as an edit');
+});
+
+// A failure or interruption after refresh moved an orphaned edit leaves it in kept-views/.
+test('an edited view a failed refresh moved aside stays there and is reported again on retry', async t => {
+  const options = await fixture(t);
+  await refresh(options);
+  const record = view(options, 'AOKBModel_group_product.yaml');
+  const moved = path.join(options.directory, 'kept-views/AOKBModel_group_product.yaml');
+  const at = '.rhizome/modules/ao-kb/bindings/kept-views/AOKBModel_group_product.yaml';
+  await writeFile(record, '# local record page\n');
+  await assert.rejects(refresh({...options, exportModel: withoutGroup(options), renameFile: failManifest(async () => {})}), error => {
+    assert.deepEqual(codes(error), ['ao_test_failure', 'ao_generated_view_kept']);
+    assert.equal(error.diagnostics[1].path, at);
+    return true;
+  });
+  const stays = async when => {
+    assert.equal(await readFile(moved, 'utf8'), '# local record page\n', when);
+    await assert.rejects(readFile(record), {code: 'ENOENT'}, when);
+    await assert.rejects(readFile(path.join(options.directory, 'kept-views/AOKBModel_group_product.2.yaml')), {code: 'ENOENT'}, when);
+  };
+  await stays('after the failure');
+  const manifest = await refresh({...options, exportModel: withoutGroup(options)});
+  assert.deepEqual(kept(manifest), [at]);
+  await stays('after the retry');
+});
 
 test('a KB refreshed before collection views gains them, keeping a view edited or authored outside refresh', async t => {
   const options = await fixture(t);
