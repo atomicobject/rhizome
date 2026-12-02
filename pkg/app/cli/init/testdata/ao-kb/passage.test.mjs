@@ -30,7 +30,9 @@ test('browser access rejects unsafe paths and handles action envelopes',async()=
  try {
   globalThis.fetch=async(url,options)=>{calls.push([url,options]);return url.startsWith('/api/v1/files')?new Response('{}',{status:400}):Response.json({status:'ok',result:{content:'saved'}});};
   assert.equal(await readVaultText('../no'),undefined);assert.equal(calls.length,0);
-  assert.equal(await readVaultText('.kb/index/kb-weights.json'),'saved');assert.equal(calls.length,1);
+  assert.equal(await readVaultText('.kb/index/kb-weights.json'),'saved');assert.equal(calls.length,2);
+  globalThis.fetch=async url=>url.startsWith('/api/v1/files')?Response.json({content:'served'}):Response.json({status:'refused',reason:'untrusted'});
+  assert.equal(await readVaultText('.kb/index/kb-weights.json'),'served');
   globalThis.fetch=async()=>Response.json({status:'refused',reason:'untrusted'});
   await assert.rejects(readVaultText('.kb/index/kb-weights.json'));
   globalThis.fetch=async()=>{throw new Error('offline');};await assert.rejects(readVaultText('sources/_raw/raw.md'));
