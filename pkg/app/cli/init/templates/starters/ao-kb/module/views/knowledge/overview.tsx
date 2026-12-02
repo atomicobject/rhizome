@@ -128,7 +128,7 @@ function Topics({ site, product, dropped }: { site: Site; product: string; dropp
                   view="ao-kb.assertions"
                   params={{ gap: "assertion-no-concept", ...(product ? { product } : {}) }}
                 >
-                  {rest.toLocaleString("en-US")} belong to none
+                  {rest.toLocaleString("en-US")} {rest === 1 ? "belongs" : "belong"} to none
                 </ListLink>
                 .
               </>

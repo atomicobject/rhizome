@@ -13,7 +13,8 @@ import { RecordTitle, plural } from "./site/data.tsx";
 import { CallLink, ClaimLink, Mark, ModelRef, day } from "./delivery-parts.tsx";
 import type { K } from "./delivery-parts.tsx";
 
-const RowLink = ({ row, className }: { row: ScopeRow; className?: string }) => (
+// A model row's title: ink, with the teal hover of a record title.
+const RowLink = ({ row, className = "link-title" }: { row: ScopeRow; className?: string }) => (
   <NodeLink node={row.ref as ViewNodeRef} className={className}>
     {rowLabel(row)}
   </NodeLink>
@@ -49,13 +50,18 @@ function WaitsOn({ k, questions, calls }: { k: K; questions: string[]; calls: Sc
 
 function Grid({ k, lanes, calls }: { k: K; lanes: Lane[]; calls: ScopeCall[] }) {
   const columns = [...HORIZONS, ...(lanes.some((l) => l.cells[NO_HORIZON]) ? [NO_HORIZON] : [])];
+  // A narrow page leaves out the horizons nothing is placed in.
+  const empty = (h: string) =>
+    lanes.every((l) => !l.cells[h]?.length) ? "ak-dl-emptycol" : undefined;
   return (
     <table className="ak-dl-hgrid">
       <thead>
         <tr>
           <th style={{ width: "23%" }}>Capability</th>
           {columns.map((h) => (
-            <th key={h}>{horizonName(h)}</th>
+            <th key={h} className={empty(h)}>
+              {horizonName(h)}
+            </th>
           ))}
           <th className="ak-dl-waitcol" style={{ width: "21%" }}>
             Waits on
@@ -114,7 +120,7 @@ function Grid({ k, lanes, calls }: { k: K; lanes: Lane[]; calls: ScopeCall[] }) 
                 )}
               </td>
               {columns.map((h) => (
-                <td key={h}>
+                <td key={h} className={empty(h)}>
                   {(lane.cells[h] ?? []).map(({ row, own }) => (
                     <span
                       key={row.id}
@@ -217,7 +223,7 @@ function SourceScope({ k }: { k: K }) {
             ])}
             {never.map((c) => (
               <li key={c.path}>
-                <RecordTitle site={k.site} path={c.path} className="ak-prose-link" />
+                <RecordTitle site={k.site} path={c.path} />
               </li>
             ))}
           </ul>
@@ -387,7 +393,7 @@ function Constraints({ k, rows }: { k: K; rows: ScopeRow[] }) {
             {sorted.map((r) => (
               <tr key={r.id}>
                 <td>
-                  <RowLink row={r} className="ak-prose-link" />
+                  <RowLink row={r} />
                   <NoClaims row={r} />
                 </td>
                 <td>{str(r, "kind") ?? <Dash />}</td>
@@ -471,7 +477,7 @@ function Requirements({ k, rows }: { k: K; rows: ScopeRow[] }) {
               {(all ? sorted : sorted.slice(0, FIRST)).map((r) => (
                 <tr key={r.id}>
                   <td className="ak-d-nowrap">
-                    <NodeLink node={r.ref as ViewNodeRef} className="ak-prose-link">
+                    <NodeLink node={r.ref as ViewNodeRef} className="link-title">
                       {r.id}
                     </NodeLink>
                   </td>

@@ -390,6 +390,7 @@ function Body({
   const ids = owed ? TAB_IDS : TAB_IDS.filter((t) => t !== "followups");
   const tab = ids.includes(TAB_ALIAS[asked] ?? asked) ? (TAB_ALIAS[asked] ?? asked) : "scope";
   const { now, met } = standing(d);
+  const contested = capabilities.filter((r) => r.v.agreement === "contested").length;
   return (
     <>
       <AreaHeader title="Definition & delivery">
@@ -397,8 +398,10 @@ function Body({
       </AreaHeader>
       <Incomplete site={site} />
       <Facts>
-        <Fact value={capabilities.length}>capabilities</Fact>
-        <Fact value={capabilities.filter((r) => r.v.agreement === "contested").length} tone="risk">
+        <Fact value={capabilities.length}>
+          {capabilities.length === 1 ? "capability" : "capabilities"}
+        </Fact>
+        <Fact value={contested} tone={contested ? "risk" : undefined}>
           contested
         </Fact>
         <Fact value={now ? `${met} of ${now.locks.length}` : "—"}>exit criteria met</Fact>

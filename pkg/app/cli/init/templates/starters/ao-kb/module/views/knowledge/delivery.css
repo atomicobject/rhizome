@@ -53,3 +53,6 @@
   .ak-dl-waitunder { display: block; }
   .ak-dl-hgrid th:first-child { width: 34% !important; }
 }
+@container knowledge (max-width: 560px) {
+  .ak-dl-hgrid .ak-dl-emptycol { display: none; }
+}

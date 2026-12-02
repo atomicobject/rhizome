@@ -100,3 +100,8 @@
 .ak-areatab:hover { color: var(--text); }
 .ak-areatab[aria-selected="true"] { color: var(--text); font-weight: 500; border-bottom-color: var(--text); }
 .ak-areatab-count { font: 12px var(--font-mono); color: var(--text-faint); }
+/* On a narrow page a section's controls wrap under its title, and a long choice wraps its options. */
+.ak-page .rz-section-head { flex-wrap: wrap; }
+.ak-page .rz-section-controls,
+.ak-page .rz-segmented-wrap { max-width: 100%; min-width: 0; }
+.ak-page .rz-segmented { max-width: 100%; flex-wrap: wrap; }

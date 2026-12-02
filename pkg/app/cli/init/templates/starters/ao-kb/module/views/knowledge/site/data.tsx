@@ -99,7 +99,14 @@ export function useKbFacts() {
         profile:
           data && "profile" in data && typeof data.profile === "string" ? data.profile : undefined,
         products: data ? products : undefined,
-        vault: typeof status?.vaultName === "string" ? status.vaultName : "This KB",
+        // A vault registered by path shows its folder name, as the workspace shows it.
+        vault:
+          typeof status?.vaultName === "string"
+            ? status.vaultName
+                .replace(/[\\/]+$/, "")
+                .split(/[\\/]/)
+                .at(-1) || status.vaultName
+            : "This KB",
       };
     },
     staleTime: 60_000,

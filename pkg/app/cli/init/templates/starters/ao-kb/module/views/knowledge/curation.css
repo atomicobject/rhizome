@@ -51,10 +51,6 @@
     justify-self: start;
   }
 }
-/* Curation's row titles are links: show them in the link colour. */
-.akc-tab .link-title {
-  color: var(--link);
-}
 .akc-summary {
   margin: 0;
   padding: 10px 0;
