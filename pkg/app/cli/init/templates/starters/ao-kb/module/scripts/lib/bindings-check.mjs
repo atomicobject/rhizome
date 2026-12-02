@@ -178,7 +178,7 @@ const readJSON = path => existsSync(path) ? JSON.parse(readFileSync(path, 'utf8'
  * model sources through `rzm config add-note-includes`, which edits `.rhizome/config.yml` under
  * Rhizome's configuration lock, and returns the diagnostics to report. Refresh and the index
  * wrapper run it: curation documents appear without any binding change. */
-export function ensureIncludes(root, rzm = process.env.RZM || 'rzm') {
+export function ensureIncludes(root, runRzm = run) {
   const file = join(root, CONFIG);
   if (!existsSync(file)) return [];
   const product = readJSON(join(root, MODULE, 'bindings/selection.json'))?.product;
@@ -187,7 +187,7 @@ export function ensureIncludes(root, rzm = process.env.RZM || 'rzm') {
   const wanted = [...missing.curation, ...missing.model];
   if (!wanted.length) return [];
   try {
-    const { added } = JSON.parse(run(rzm, ['config', 'add-note-includes', ...wanted], { cwd: root }));
+    const { added } = JSON.parse(runRzm(process.env.RZM || 'rzm', ['config', 'add-note-includes', ...wanted], { cwd: root }));
     return added.length ? [{ code: 'ao_note_includes_added', severity: 'note', message: `ao_note_includes_added: appended ${added.join(', ')} to notes.includes in .rhizome/config.yml so indexing reads them` }] : [];
   } catch (error) {
     return [{ code: 'ao_note_includes_failed', severity: 'warning', message: `ao_note_includes_failed: could not append ${wanted.join(', ')} to notes.includes in .rhizome/config.yml. ${error.message.trim()} Append them yourself without replacing unrelated rules.` }];

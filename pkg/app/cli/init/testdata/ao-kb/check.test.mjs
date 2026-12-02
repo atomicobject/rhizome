@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, cpSync, realpathSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, readFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { check } from '../../templates/starters/ao-kb/module/scripts/check.mjs';
@@ -341,15 +341,16 @@ test('selected product curation needs a literal hidden-path include', t => {
 
 // A stand-in for `rzm config add-note-includes`: it records each call and reports every pattern
 // as appended, or fails as an unparseable configuration would.
-function fakeRzm(t, { fail = false } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'ao-kb-rzm-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const log = join(dir, 'calls.jsonl');
-  const bin = join(dir, 'rzm');
-  writeFileSync(bin, `#!${process.execPath}\nconst fs = require('node:fs');\nconst args = process.argv.slice(2);\nfs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ cwd: process.cwd(), args }) + '\\n');\n` +
-    (fail ? `process.stderr.write('yaml: did not find expected key');\nprocess.exit(1);\n` : `process.stdout.write(JSON.stringify({ added: args.slice(2) }));\n`));
-  chmodSync(bin, 0o755);
-  return { bin, calls: () => { try { return readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)); } catch { return []; } } };
+function fakeRzm({ fail = false } = {}) {
+  const calls = [];
+  return {
+    calls,
+    run: (_command, args, { cwd }) => {
+      calls.push({ cwd, args });
+      if (fail) throw new Error('yaml: did not find expected key');
+      return JSON.stringify({ added: args.slice(2) });
+    },
+  };
 }
 
 const sources = ['artifacts/_assets/_model/features.yaml', 'artifacts/_assets/engine-blocks/rows.json'];
@@ -364,17 +365,17 @@ test('refresh and index hand rzm the model sources and selected curation folders
     'products/alpha/.kb/curation/_run_marker.md': '# Run marker\n',
     'products/beta/.kb/curation/_run_marker.md': '# Unselected\n',
   });
-  const rzm = fakeRzm(t);
+  const rzm = fakeRzm();
   assert.equal(named(root, 'note includes').status, 'warning');
   const wanted = ['.kb/curation/*.md', 'products/alpha/.kb/curation/*.md', ...sources];
-  const [added] = ensureIncludes(root, rzm.bin);
+  const [added] = ensureIncludes(root, rzm.run);
   assert.equal(added.code, 'ao_note_includes_added');
   assert.match(added.message, new RegExp(wanted.map(p => p.replace(/[.*]/g, '\\$&')).join(', ')));
-  assert.deepEqual(rzm.calls(), [{ cwd: realpathSync(root), args: ['config', 'add-note-includes', ...wanted] }], 'rzm edits the file; Node only names the entries');
+  assert.deepEqual(rzm.calls, [{ cwd: root, args: ['config', 'add-note-includes', ...wanted] }], 'rzm edits the file; Node only names the entries');
   writeFileSync(join(root, '.rhizome/config.yml'), `notes:\n  includes: [${["'**/*.md'", ...wanted.map(p => JSON.stringify(p))].join(', ')}]\n`);
   assert.equal(named(root, 'note includes').status, 'ok');
-  assert.deepEqual(ensureIncludes(root, rzm.bin), [], 'nothing missing runs nothing');
-  assert.equal(rzm.calls().length, 1);
+  assert.deepEqual(ensureIncludes(root, rzm.run), [], 'nothing missing runs nothing');
+  assert.equal(rzm.calls.length, 1);
 });
 
 test('a configuration the include reader cannot see through hands rzm every entry, and a failed append is reported', t => {
@@ -386,14 +387,14 @@ test('a configuration the include reader cannot see through hands rzm every entr
   const row = named(root, 'note includes');
   assert.equal(row.status, 'warning');
   assert.doesNotMatch(row.message, /notes\.includes is absent/, 'a merge key may supply the list');
-  const rzm = fakeRzm(t);
-  ensureIncludes(root, rzm.bin);
-  assert.deepEqual(rzm.calls()[0].args, ['config', 'add-note-includes', '.kb/curation/_conflicts.md', ...sources]);
-  const [failed] = ensureIncludes(root, fakeRzm(t, { fail: true }).bin);
+  const rzm = fakeRzm();
+  ensureIncludes(root, rzm.run);
+  assert.deepEqual(rzm.calls[0].args, ['config', 'add-note-includes', '.kb/curation/_conflicts.md', ...sources]);
+  const [failed] = ensureIncludes(root, fakeRzm({ fail: true }).run);
   assert.equal(failed.code, 'ao_note_includes_failed');
   assert.equal(failed.severity, 'warning');
   assert.match(failed.message, /did not find expected key/);
   assert.equal(readFileSync(join(root, '.rhizome/config.yml'), 'utf8'), 'notes:\n  <<: {includes: ["public/**/*.md"]}\n');
   rmSync(join(root, '.rhizome/config.yml'));
-  assert.deepEqual(ensureIncludes(root, rzm.bin), [], 'no configuration file is not created');
+  assert.deepEqual(ensureIncludes(root, rzm.run), [], 'no configuration file is not created');
 });

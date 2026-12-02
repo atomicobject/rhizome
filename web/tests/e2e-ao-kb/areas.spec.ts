@@ -411,3 +411,42 @@ test.describe("booking only", () => {
     await expect(page).toHaveURL(/tab=log/);
   });
 });
+
+test("Definition & delivery scopes product-origin features to their product", async ({ page }) => {
+  test.skip(test.info().project.name !== "product", "requires the product fixture");
+  await page.goto(area("delivery", { product: "alpha" }));
+  const view = content(page);
+  await expect(view.getByRole("link", { name: "Alpha feature", exact: true })).toBeVisible();
+
+  await view
+    .getByRole("radiogroup", { name: "Product" })
+    .getByText("Beta", { exact: true })
+    .click();
+  await expect(page).toHaveURL(/product=beta/);
+  await expect(view.getByRole("link", { name: "Alpha feature", exact: true })).toHaveCount(0);
+});
+
+test("a product link keeps untagged records in a single-product vault", async ({ page }) => {
+  test.skip(test.info().project.name !== "booking", "requires the single-product fixture");
+  await page.goto(area("delivery", { product: "booking" }));
+  const view = content(page);
+  await expect(view.getByRole("link", { name: "Appointment booking", exact: true })).toBeVisible();
+  await expect(view.getByRole("link", { name: "Book an appointment", exact: true })).toBeVisible();
+});
+
+test("the System scope count links to records including releases", async ({ page }) => {
+  test.skip(test.info().project.name !== "product", "requires the product fixture");
+  await page.goto(area("system", { product: "alpha" }));
+  await content(page).getByRole("link", { name: "scope records in Definition & delivery" }).click();
+  await expect(page).toHaveURL(/product=alpha/);
+  const view = content(page);
+  const openCalls = view.getByRole("region", { name: "Open scope calls" });
+  const other = view.getByRole("region", { name: "Other scope records" });
+  await expect(openCalls.getByRole("link", { name: "Open Alpha question" })).toBeVisible();
+  await expect(other.getByRole("link", { name: "Decided Alpha question" })).toBeVisible();
+  await expect(other.getByRole("link", { name: "Open Alpha question" })).toHaveCount(0);
+  const release = other.getByRole("link", { name: "Alpha release", exact: true });
+  await expect(release).toBeVisible();
+  await release.click();
+  await expect(h1(page, "Alpha release")).toBeVisible();
+});

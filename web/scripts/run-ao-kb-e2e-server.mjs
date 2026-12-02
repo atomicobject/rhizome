@@ -48,6 +48,18 @@ process.on("exit", () => {
 
 fs.cpSync(path.join(repoRoot, fixture), vault, { recursive: true });
 
+if (fixture === "testdata/ao-kb-product/account") {
+  const model = path.join(vault, "products/alpha/artifacts/_assets/_model");
+  fs.writeFileSync(
+    path.join(model, "story-map.yaml"),
+    "releases:\n  - key: R1\n    name: Alpha release\n",
+  );
+  fs.writeFileSync(
+    path.join(model, "scope-questions.yaml"),
+    "questions:\n  - id: SC-open\n    q: Open Alpha question\n  - id: SC-decided\n    q: Decided Alpha question\n    decision: Keep the existing scope\n",
+  );
+}
+
 const goEnv = {
   GOCACHE: process.env.GOCACHE || path.join(repoRoot, ".gocache"),
   GOMODCACHE: process.env.GOMODCACHE || path.join(repoRoot, ".gomodcache"),

@@ -439,7 +439,7 @@ function Body({
         onChange={(v) => setViewParams({ product: v || null })}
       />
       {tab === "scope" ? (
-        <ScopeTab k={k} />
+        <ScopeTab k={k} model={model ?? []} />
       ) : tab === "readiness" ? (
         <ReadinessTab k={k} />
       ) : tab === "deliverables" ? (

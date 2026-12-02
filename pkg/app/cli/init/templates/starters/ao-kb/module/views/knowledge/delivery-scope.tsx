@@ -4,13 +4,15 @@
 import { useState } from "react";
 import { Dash, MoreToggle, NodeLink, Section } from "@rhizome/kit";
 import type { ViewNodeRef } from "@rhizome/kit";
-import { HORIZONS } from "./lib/lenses.ts";
+import { refKey } from "./lib/knowledge.ts";
+import { HORIZONS, kindLabel, lensOf } from "./lib/lenses.ts";
+import type { ModelRow } from "./lib/lenses.ts";
 import { inProduct, knowledgeProducts } from "./lib/decisions.ts";
 import type { ScopeCall } from "./lib/decisions.ts";
 import { NO_HORIZON, SCOPE_KINDS, horizonGrid, rowLabel, str, titled } from "./lib/delivery.ts";
 import type { Lane, ScopeRow } from "./lib/delivery.ts";
 import { RecordTitle, plural } from "./site/data.tsx";
-import { CallLink, ClaimLink, Mark, ModelRef, day } from "./delivery-parts.tsx";
+import { CallLink, ClaimLink, Mark, ModelRef, day, rowName } from "./delivery-parts.tsx";
 import type { K } from "./delivery-parts.tsx";
 
 // A model row's title: ink, with the teal hover of a record title.
@@ -22,9 +24,15 @@ const RowLink = ({ row, className = "link-title" }: { row: ScopeRow; className?:
 const NoClaims = ({ row }: { row: ScopeRow }) =>
   row.claims === 0 ? <span className="ak-d-risk"> · no claims</span> : null;
 const horizonName = (h: string) => (h === NO_HORIZON ? "No horizon" : titled(h));
-/** A kind with no products field belongs to every product. */
-const shown = (product: string) => (r: ScopeRow) =>
-  !("products" in r.v) || inProduct(r.products, product);
+const DETAILED_SCOPE_KINDS = new Set([
+  "capability",
+  "feature",
+  "goal",
+  "indicator",
+  "constraint",
+  "quality",
+  "requirement",
+]);
 
 // ---- Capabilities by horizon. Under ~800px "Waits on" moves from its own column to beneath each
 // capability (delivery.css), so both are rendered and the stylesheet shows one.
@@ -243,9 +251,7 @@ function SourceScope({ k }: { k: K }) {
 function Calls({ k, calls }: { k: K; calls: ScopeCall[] }) {
   // Contested calls first, then open ones.
   const rank = (s: ScopeCall) => (s.contested || s.conflicts.length ? 0 : 1);
-  const open = calls
-    .filter((s) => !s.decision)
-    .sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
+  const open = [...calls].sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
   if (!open.length) return null;
   return (
     <Section
@@ -511,11 +517,26 @@ function Requirements({ k, rows }: { k: K; rows: ScopeRow[] }) {
   );
 }
 
-export function ScopeTab({ k }: { k: K }) {
-  const of = (kind: string) => (k.d.scope[kind] ?? []).filter(shown(k.product));
+export function ScopeTab({ k, model }: { k: K; model: ModelRow[] }) {
+  const of = (kind: string) =>
+    (k.d.scope[kind] ?? []).filter(
+      (row) =>
+        inProduct(row.products, k.product) ||
+        (row.products.length === 0 && !("products" in row.v)),
+    );
+  const openCalls = k.d.calls.filter(
+    (call) => !call.decision && inProduct(call.products, k.product),
+  );
+  const openCallRefs = new Set(openCalls.map((call) => refKey(call.ref as ModelRow["ref"])));
+  const other = model.filter(
+    (row) =>
+      lensOf(row.kind).id === "scope" &&
+      !DETAILED_SCOPE_KINDS.has(row.kind) &&
+      !openCallRefs.has(refKey(row.ref)) &&
+      inProduct(row.products, k.product),
+  );
   const capabilities = of("capability"),
     features = of("feature");
-  const calls = k.d.calls.filter((s) => inProduct(s.products, k.product));
   const lanes = horizonGrid(capabilities, features, HORIZONS);
   const none = SCOPE_KINDS.filter((kind) => !(k.d.scope[kind] ?? []).length);
   return (
@@ -532,14 +553,26 @@ export function ScopeTab({ k }: { k: K }) {
               : "No capabilities or features are modelled yet."
         }
       >
-        {() => <Grid k={k} lanes={lanes} calls={calls} />}
+        {() => <Grid k={k} lanes={lanes} calls={openCalls} />}
       </Section>
       <SourceScope k={k} />
-      <Calls k={k} calls={calls} />
+      <Calls k={k} calls={openCalls} />
       <Goals goals={of("goal")} indicators={of("indicator")} />
       <Constraints k={k} rows={of("constraint")} />
       <Qualities rows={of("quality")} />
       <Requirements k={k} rows={of("requirement")} />
+      {other.length > 0 && (
+        <Section title="Other scope records" count={other.length}>
+          <ul>
+            {other.map((row) => (
+              <li key={refKey(row.ref)}>
+                <NodeLink node={row.ref as ViewNodeRef}>{rowName(row)}</NodeLink>{" "}
+                <span className="ak-d-muted">{kindLabel(row.kind)}</span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
       {none.length > 0 && (
         <p className="ak-empty">
           Nothing modelled yet: {none.map((kind) => kind.replace(/y$/, "ie") + "s").join(", ")}.
