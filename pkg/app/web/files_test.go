@@ -63,6 +63,16 @@ func TestFileReadEndpointsConfineResolvedPathsToVault(t *testing.T) {
 	_, err = srv.readRenderedNote(t.Context(), absOutside)
 	require.Error(t, err)
 
+	t.Run("case-insensitive filesystems", func(t *testing.T) {
+		if _, err := os.Stat(filepath.Join(root, "NOTES", "Inside.md")); err != nil {
+			t.Skip("the test filesystem is case-sensitive")
+		}
+		file, err := srv.readFileView(t.Context(), "NOTES/Inside.md")
+		require.NoError(t, err)
+		require.Equal(t, "# Inside\n", file.Content)
+		require.Empty(t, file.ResolvedPath, "a case-corrected regular file is not a symlink")
+	})
+
 	t.Run("symlinks", func(t *testing.T) {
 		if err := os.Symlink("inside.md", filepath.Join(root, "notes", "inside-link.md")); err != nil {
 			t.Skipf("symlinks unavailable: %v", err)
@@ -84,6 +94,10 @@ func TestFileReadEndpointsConfineResolvedPathsToVault(t *testing.T) {
 		rendered, err := srv.readRenderedNote(t.Context(), "notes/inside-link.md")
 		require.NoError(t, err)
 		require.Equal(t, "# Inside\n", rendered.Content)
+		require.NoError(t, os.Symlink("notes", filepath.Join(root, "linked")))
+		file, err = srv.readFileView(t.Context(), "linked/inside.md")
+		require.NoError(t, err)
+		require.Equal(t, "notes/inside.md", file.ResolvedPath, "a symlinked folder on the way counts too")
 
 		input := "notes/outside-link.md"
 		_, err = srv.readFileView(t.Context(), input)

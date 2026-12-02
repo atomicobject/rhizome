@@ -61,7 +61,7 @@ func (s *Server) readFileView(ctx context.Context, rel string) (FileViewResponse
 		Lang:    lang,
 		Content: string(content),
 	}
-	if readPath.resolvedRel != rel {
+	if readPath.symlink {
 		resp.ResolvedPath = readPath.resolvedRel
 	}
 
@@ -92,6 +92,9 @@ type vaultReadPath struct {
 	rel         string
 	resolvedRel string
 	abs         string
+	// symlink reports a symlink on the way. resolvedRel can also differ from rel by case alone
+	// on a case-insensitive filesystem.
+	symlink bool
 }
 
 func resolveVaultReadPath(vaultRoot, input string) (vaultReadPath, error) {
@@ -118,10 +121,27 @@ func resolveVaultReadPath(vaultRoot, input string) (vaultReadPath, error) {
 	if err != nil {
 		return vaultReadPath{}, err
 	}
+	// Only a path that resolves elsewhere can have a symlink on the way.
+	symlink := false
+	if resolvedRel != rel {
+		current := vaultPaths.Root()
+		for _, part := range strings.Split(rel.String(), "/") {
+			current = filepath.Join(current, part)
+			info, err := os.Lstat(current)
+			if err != nil {
+				return vaultReadPath{}, err
+			}
+			if info.Mode()&os.ModeSymlink != 0 {
+				symlink = true
+				break
+			}
+		}
+	}
 	return vaultReadPath{
 		rel:         rel.String(),
 		resolvedRel: resolvedRel.String(),
 		abs:         resolved,
+		symlink:     symlink,
 	}, nil
 }
 
