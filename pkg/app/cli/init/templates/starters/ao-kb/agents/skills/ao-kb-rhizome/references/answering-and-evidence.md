@@ -34,7 +34,7 @@ A ranked search, a capped list, or a page of results never proves absence. For "
 
 - Origin is `provenanceSource` when recorded, otherwise the first citation. Corroboration (`corroboratedBy`) is never origin.
 - Keep citation order and repeats. A citation with no locator is document-only evidence.
-- Raw passages: read `sources/_raw/<file>` directly, in a trusted or untrusted repository. Views use the `read-evidence` action, which allows only `sources/_raw/*.md` or `*.txt` and `.kb/index/kb-weights.json`; like every action, it runs only in a trusted repository.
+- Raw passages: read `sources/_raw/<file>` directly, in a trusted or untrusted repository. Views read these and `.kb/index/kb-weights.json` through the files API first, and fall back to the `read-evidence` action, which allows only `sources/_raw/*.md` or `*.txt` and `.kb/index/kb-weights.json` and, like every action, runs only in a trusted repository. Both routes refuse a symlinked evidence file.
 - An artifact's `supportValues` that resolve to no claim are "recorded but not resolved"; show their raw text.
 - Model evidence: `ao-kb-model-to-evidence` returns the record's evidence field links in authored order. A value resolves by file stem, then `aoId`. A record citing a `decision` and no claim is decision-backed, not unsupported.
 
