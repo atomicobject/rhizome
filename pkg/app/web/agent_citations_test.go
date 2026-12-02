@@ -132,6 +132,7 @@ func TestChatCitationsThroughHTTP(t *testing.T) {
 	require.NoError(t, json.Unmarshal(call(http.MethodGet, "/api/agent/sessions/"+chat, "", "", http.StatusOK), &stored))
 	require.Len(t, stored.Messages, 1)
 	require.Equal(t, sent.Citations, stored.Messages[0].Citations)
+	require.Equal(t, sent.ClientSubmissionID, stored.Messages[0].ClientSubmissionID)
 
 	// inspect_element reads only citations this chat's own process holds.
 	token, err := sessionmcp.ReadToken(<-fake.tokens)
@@ -156,4 +157,5 @@ func TestChatCitationsThroughHTTP(t *testing.T) {
 	require.NoError(t, json.Unmarshal(call(http.MethodGet, "/api/agent/sessions/"+chat, "", "", http.StatusOK), &stored))
 	require.Len(t, stored.Messages, 1)
 	require.Equal(t, sent.Citations, stored.Messages[0].Citations)
+	require.Equal(t, sent.ClientSubmissionID, stored.Messages[0].ClientSubmissionID)
 }

@@ -46,7 +46,7 @@ func (s *Store) QueueTurn(ctx context.Context, turn turnRecord, caller *callerTu
 		}
 		// A retry after a lost response finds its message, even while the
 		// turn it started still runs.
-		if turn.message.submission != "" {
+		if turn.message.ClientSubmissionID != "" {
 			if replayed, err := findSubmission(ctx, tx, &turn); err != nil || replayed {
 				return err
 			}
@@ -86,7 +86,7 @@ func findSubmission(ctx context.Context, tx *sql.Tx, turn *turnRecord) (bool, er
 	var content string
 	var citations sql.NullString
 	err := tx.QueryRowContext(ctx, `SELECT content, citations_json FROM agent_messages WHERE session_id = ? AND client_submission_id = ?`,
-		turn.sessionID, turn.message.submission).Scan(&content, &citations)
+		turn.sessionID, turn.message.ClientSubmissionID).Scan(&content, &citations)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

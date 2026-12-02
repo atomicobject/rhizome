@@ -224,7 +224,7 @@ func validateSubagentSchema(ctx context.Context, tx *sql.Tx) error {
 	for _, query := range []string{
 		`SELECT ` + sessionColumns + ` FROM agent_sessions LIMIT 0`,
 		`SELECT ` + eventColumns + ` FROM agent_events LIMIT 0`,
-		`SELECT ` + messageColumns + `, client_submission_id FROM agent_messages LIMIT 0`,
+		`SELECT ` + messageColumns + ` FROM agent_messages LIMIT 0`,
 		`SELECT client_submission_id FROM agent_sessions LIMIT 0`,
 		`SELECT id, trigger, process_generation, status FROM agent_turns LIMIT 0`,
 		`SELECT child_session_id, request_hash, status FROM agent_delegations LIMIT 0`,

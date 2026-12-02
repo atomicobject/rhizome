@@ -134,7 +134,7 @@ func TestCitationsSurviveUpgradeAndOlderRowsHaveNone(t *testing.T) {
 	require.NoError(t, err)
 	sent := []Citation{quoteCitation("c1", 1, "A passage"), elementCitation("c2", 2)}
 	turn := makeTurn("old", humanTrigger, "user", "", nil)
-	turn.message.Citations, turn.message.submission = sent, "sub-1"
+	turn.message.Citations, turn.message.ClientSubmissionID = sent, "sub-1"
 	_, _, err = store.QueueTurn(ctx, turn, nil)
 	require.NoError(t, err)
 	require.NoError(t, store.Close())

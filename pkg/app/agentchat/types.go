@@ -85,8 +85,8 @@ type Message struct {
 	Context   *ViewContext `json:"context,omitempty"`
 	Citations []Citation   `json:"citations,omitempty"`
 	CreatedAt time.Time    `json:"createdAt"`
-	// submission is the client's id for the request that sent the message.
-	submission string
+	// ClientSubmissionID matches an optimistic send to its stored message.
+	ClientSubmissionID string `json:"clientSubmissionId,omitempty"`
 }
 
 type EventResult struct {

@@ -201,7 +201,7 @@ func insertMessage(ctx context.Context, tx *sql.Tx, msg *Message) error {
 	now := formatTime(msg.CreatedAt)
 	res, err := tx.ExecContext(ctx, `INSERT INTO agent_messages (session_id, role, content, created_at, context_json, citations_json, client_submission_id)
 		VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
-		msg.SessionID, msg.Role, msg.Content, now, encoded, citations, msg.submission)
+		msg.SessionID, msg.Role, msg.Content, now, encoded, citations, msg.ClientSubmissionID)
 	if err != nil {
 		return err
 	}
@@ -237,7 +237,7 @@ func (s *Store) Citation(ctx context.Context, sessionID, id string) (Citation, e
 	return citation, json.Unmarshal([]byte(raw), &citation)
 }
 
-const messageColumns = `id, session_id, role, content, created_at, context_json, citations_json`
+const messageColumns = `id, session_id, role, content, created_at, context_json, citations_json, COALESCE(client_submission_id, '')`
 
 func (s *Store) Messages(ctx context.Context, sessionID string) ([]Message, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+messageColumns+` FROM agent_messages WHERE session_id = ? ORDER BY id`, sessionID)
@@ -338,7 +338,7 @@ func scanMessage(row scanner) (Message, error) {
 	var msg Message
 	var contextJSON, citationsJSON sql.NullString
 	var created string
-	if err := row.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &created, &contextJSON, &citationsJSON); err != nil {
+	if err := row.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &created, &contextJSON, &citationsJSON, &msg.ClientSubmissionID); err != nil {
 		return Message{}, err
 	}
 	if contextJSON.Valid {
