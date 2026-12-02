@@ -46,10 +46,9 @@ for (let i = 0; i < concrete.length; i += 6) await Promise.all(concrete.slice(i,
 
 const keyOf = ref => (ref.fragment ? `${ref.notePath}#${ref.fragment}` : ref.notePath);
 const fieldValues = (rec, name) => rec.workspace?.fields?.find(f => f.name === name)?.values ?? [];
-const inScope = rec => lib.reaches(fieldValues(rec, 'v_products').length ? fieldValues(rec, 'v_products') : null, aoProducts, { missingIsShared: false });
 const kindOfType = new Map(concrete.map(t => [t.type, t.kind]));
 
-const scoped = aoProducts ? records.filter(inScope) : records;
+const scoped = records.filter(rec => lib.modelReaches(fieldValues(rec, 'v_products'), scope, aoProducts));
 const byKey = new Map(scoped.map(r => [keyOf(r.ref), r]));
 
 // Incoming references: target record -> set of "sourceKind.field".
@@ -68,7 +67,7 @@ for (const rec of scoped) {
 const label = rec => ({ record: keyOf(rec.ref), title: rec.title, id: rec.aoValue ?? undefined });
 
 if (args.record) {
-  const rec = byKey.get(args.record) ?? records.find(r => keyOf(r.ref) === args.record);
+  const rec = byKey.get(args.record);
   if (!rec) return { error: `No model record ${args.record} in scope.` };
   return {
     ...label(rec), kind: rec.kind, origin: rec.origin,

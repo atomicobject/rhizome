@@ -63,6 +63,20 @@ export function reaches(products, aoProducts, { missingIsShared }) {
   return list.includes('*') || list.some(p => aoProducts.includes(p));
 }
 
+/**
+ * Whether a model record's `v_products` reaches the AO call's products, by the binding
+ * compiler's admission. A marked projection holds only the selected product's records: the
+ * compiler admits product-origin rows by their place under its root, untagged, and account-origin
+ * rows tagged with it or `*` (a child through its container), so every record there reaches it
+ * and `coverage` names what the projection leaves out. A single-product KB has one product. A
+ * shared projection admits every row, so AO's account membership scopes each: a tag naming a
+ * requested product or `*`; an untagged row reaches none.
+ */
+export function modelReaches(products, scope, aoProducts) {
+  if (scope.kind !== 'shared') return true;
+  return reaches(products?.length ? products : null, aoProducts, { missingIsShared: false });
+}
+
 /** AO's own session-product hints, reported only where AO reads them (accounts with product roots). */
 export async function aoEnvironmentHints(scope, root = process.cwd()) {
   if (scope.markedProductRoots.length === 0) return null;

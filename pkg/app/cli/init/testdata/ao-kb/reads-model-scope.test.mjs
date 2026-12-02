@@ -1,0 +1,96 @@
+// The model read scripts scope records by the binding compiler's admission. They run here as
+// code mode runs them, with `input` and an `rzm` whose typed roots serve synthetic records.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const reads = new URL('../../templates/starters/ao-kb/module/scripts/reads/', import.meta.url);
+const AsyncFunction = (async () => {}).constructor;
+
+// An account whose typed roots return `types` ({TypeName: rows}); interfaces list every row of their kinds.
+function account(t, files, types) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'ao-reads-model-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  cpSync(new URL('lib/', reads), join(root, '.rhizome/modules/ao-kb/scripts/reads/lib'), { recursive: true });
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  const rows = name => Object.entries(types)
+    .filter(([type]) => type === name || type.startsWith(`${name}_`))
+    .flatMap(([type, list]) => list.map(row => ({ __typename: type, ...row })));
+  const rzm = {
+    async ontologyQuery({ query }) {
+      if (query.includes('__type(name: "AOKBModelRecord")')) return { ok: true, payload: { data: { __type: { possibleTypes: Object.keys(types).map(name => ({ name })) } } } };
+      const shape = query.match(/__type\(name: "(\w+)"\)/);
+      if (shape) return { ok: true, payload: { data: { __type: { fields: ['path', 'title', 'v_products', 'v_status'].map(name => ({ name, type: {} })) } } } };
+      const root = query.match(/r: (\w+)\(/)[1];
+      return { ok: true, payload: { data: { r: rows(root[0].toUpperCase() + root.slice(1)) }, extensions: { typedRoots: { r: { status: 'complete', hasMore: false } } } } };
+    },
+  };
+  return async (script, input) => {
+    const cwd = process.cwd();
+    process.chdir(root);
+    try { return await new AsyncFunction('input', 'rzm', readFileSync(new URL(script, reads), 'utf8'))(input, rzm); }
+    finally { process.chdir(cwd); }
+  };
+}
+
+const record = (notePath, fragment, products) => ({
+  title: fragment, aoValue: fragment, path: notePath, v_products: products ?? null, ref: { notePath, fragment },
+  workspace: { fields: products ? [{ name: 'v_products', values: products, links: [] }] : [] },
+});
+const marked = {
+  '.kb/config/vault.md': '---\nproductMode: multi\nschemaVersion: 8\n---\n',
+  'products/alpha/product.yaml': 'slug: alpha\n',
+  'products/beta/product.yaml': 'slug: beta\n',
+  '.rhizome/modules/ao-kb/bindings/selection.json': '{"product": "alpha"}',
+};
+// The compiler admitted these for alpha: the product root's rows by location, untagged; account
+// rows tagged alpha or `*`; and an untagged child that inherits its container's tag.
+const alpha = {
+  AOKBModel_flow_product: [record('products/alpha/artifacts/_assets/_model/flow.yaml', 'record:v1:checkout')],
+  AOKBModel_flow_account: [
+    record('artifacts/_assets/_model/flow.yaml', 'record:v1:signup', ['alpha']),
+    record('artifacts/_assets/_model/flow.yaml', 'record:v1:login', ['*']),
+    record('artifacts/_assets/_model/flow.yaml', 'record:v1:login/steps/0'),
+  ],
+};
+
+test('a marked product counts every record the compiler admitted, tagged or not', async t => {
+  const run = account(t, marked, alpha);
+  const links = await run('model-links.js', { aoProducts: ['alpha'] });
+  assert.equal(links.kinds[0].records, 4, JSON.stringify(links));
+  assert.equal(links.scope.rowsOutOfScope, 0);
+  assert.equal((await run('model-links.js', { aoProducts: ['alpha'], record: 'products/alpha/artifacts/_assets/_model/flow.yaml#record:v1:checkout' })).title, 'record:v1:checkout');
+  // The kind's interface, a concrete type by its root name, and the account type.
+  for (const [type, total] of [['AOKBModel_flow', 4], ['aOKBModel_flow_product', 1], ['AOKBModel_flow_account', 3]]) {
+    const counted = await run('inventory.js', { type, groupBy: ['v_status'], aoProducts: ['alpha'] });
+    assert.deepEqual([counted.counted, counted.outOfScope], [total, 0], type);
+  }
+});
+
+// A shared multi-flat projection keeps every row; AO's account membership then scopes each one.
+test('a shared projection scopes rows by tag, and looks a record up only among them', async t => {
+  const run = account(t, {
+    '.kb/config/vault.md': '---\nproductMode: multi\nschemaVersion: 8\n---\n',
+    '.rhizome/modules/ao-kb/bindings/knowledge-manifest.json': '{"status": "ready", "context": {"products": ["alpha", "beta"]}}',
+  }, {
+    AOKBModel_flow_single: [
+      record('artifacts/_assets/_model/flow.yaml', 'record:v1:billing', ['beta']),
+      record('artifacts/_assets/_model/flow.yaml', 'record:v1:signup', ['alpha']),
+      record('artifacts/_assets/_model/flow.yaml', 'record:v1:login', ['*']),
+      record('artifacts/_assets/_model/flow.yaml', 'record:v1:orphan'),
+    ],
+  });
+  const links = await run('model-links.js', { aoProducts: ['alpha'] });
+  assert.equal(links.kinds[0].records, 2);
+  assert.equal(links.scope.rowsOutOfScope, 2);
+  const beta = await run('model-links.js', { aoProducts: ['alpha'], record: 'artifacts/_assets/_model/flow.yaml#record:v1:billing' });
+  assert.match(beta.error, /No model record .* in scope/, 'an alpha lookup never returns a beta row');
+  assert.equal((await run('model-links.js', { aoProducts: null, record: 'artifacts/_assets/_model/flow.yaml#record:v1:billing' })).title, 'record:v1:billing');
+  const counted = await run('inventory.js', { type: 'AOKBModel_flow_single', groupBy: [], aoProducts: ['alpha'] });
+  assert.deepEqual([counted.counted, counted.outOfScope], [2, 2]);
+});

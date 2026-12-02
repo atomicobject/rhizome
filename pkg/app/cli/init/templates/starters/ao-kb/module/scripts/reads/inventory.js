@@ -62,7 +62,8 @@ const groups = new Map();
 const missing = Object.fromEntries(groupBy.map(f => [f, 0]));
 let archived = 0, outOfScope = 0, counted = 0;
 for (const row of rows) {
-  if (!lib.reaches(productField ? row[productField] : undefined, aoProducts, { missingIsShared: !isModel })) { outOfScope++; continue; }
+  const value = productField ? row[productField] : undefined;
+  if (!(isModel ? lib.modelReaches(value, scope, aoProducts) : lib.reaches(value, aoProducts, { missingIsShared: true }))) { outOfScope++; continue; }
   if (!includeArchived && /(^|\/)_archived\//.test(row.path ?? '')) { archived++; continue; }
   counted++;
   // A list field counts the record once under each value; a missing value is its own group.
