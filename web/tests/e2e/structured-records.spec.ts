@@ -31,6 +31,22 @@ test("reads owned YAML records as first-class records in both appearances and wi
   const value = page.getByRole("region", { name: "Record value", exact: true });
   await expect(value).toContainText("Literal **text**, never Markdown");
   await expect(value.locator("strong")).toHaveCount(0);
+
+  const rawDetails = await value
+    .getByText("details", { exact: true })
+    .evaluate((label) => label.closest("[data-rhizome-cite]")?.getAttribute("data-rhizome-cite"));
+
+  const { inspection } = JSON.parse(rawDetails || "{}");
+  expect(inspection.values.address).toBe("/services/0/details");
+  expect(inspection.lookups[0].arguments.variables.ref).toBe(ref);
+
+  const lookup = await page.request.post("/api/v1/graphql", {
+    data: inspection.lookups[0].arguments,
+  });
+
+  const { data, errors } = await lookup.json();
+  expect(errors).toBeUndefined();
+  expect(data.node.title).toBe("Booking service");
   await expect(page.getByRole("tab", { name: "Booking service", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
   await expect(
