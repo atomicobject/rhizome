@@ -5,7 +5,7 @@
 # adaptation are unavailable. The explicit section nodes below preserve authored data.
 
 """An atomic AO KB claim. The note body is the claim, not an evidence quotation. Structured sections remain separately addressable."""
-type Assertion @node(paths: ["assertions/**/*.md"], propertyCase: KEBAB) @display(group: "Knowledge Base") {
+type Assertion @node(paths: ["assertions/**/*.md"], propertyCase: KEBAB) @display(group: "Knowledge") {
   """AO logical identity (frontmatter id), distinct from the native nodeId and physical note path. Not a Rhizome identifier: AO notes carry no aliases, so look records up by an exact aoId filter."""
   aoId: String @field(source: "id")
   """AO KB authored headline; absent and unknown values are preserved without inferred defaults."""
@@ -125,13 +125,13 @@ type Assertion @node(paths: ["assertions/**/*.md"], propertyCase: KEBAB) @displa
 }
 
 """Only an assertion's ## Sources section. Citations retain list order and multiplicity."""
-type AssertionSources implements Section @node(locator: EMBEDDED) @display(group: "Knowledge Base") {
+type AssertionSources implements Section @node(locator: EMBEDDED) @display(group: "Knowledge") {
   """Each authored Sources bullet, including unresolved and repeated citations. Inspect content for its exact authored reference."""
   citations: [SourceCitation!] @contains(shape: LIST_ITEM)
 }
 
 """One citation bullet; this native embedded row preserves an authored citation occurrence, not a deduplicated evidence set."""
-type SourceCitation implements Section @node(locator: EMBEDDED) @display(group: "Knowledge Base") {
+type SourceCitation implements Section @node(locator: EMBEDDED) @display(group: "Knowledge") {
   """Exact authored bullet text without the list marker. Preserves repeated or unresolved link spellings independently of target resolution."""
   recordedLink: String @field(sourceKind: ITEM_SUMMARY)
   """Source nodes resolved from this bullet. Empty for a missing or ambiguous Source target; recordedLink preserves the authored target. Repeated citation bullets resolve independently."""
@@ -139,7 +139,7 @@ type SourceCitation implements Section @node(locator: EMBEDDED) @display(group: 
 }
 
 """AO's ## Connections section. Canonical fields point from the declaring assertion's section to the target. Declared inverse fields point the other way semantically; consumers must reverse them. Frontmatter connections require an adapter and are not silently treated as bound."""
-type AssertionConnections implements Section @node(locator: EMBEDDED, propertyCase: KEBAB) @display(group: "Knowledge Base") {
+type AssertionConnections implements Section @node(locator: EMBEDDED, propertyCase: KEBAB) @display(group: "Knowledge") {
   """Authored supports target from typed Connections bullets. Duplicate field targets form one graph edge."""
   supports: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
   """Authored refines target from typed Connections bullets. Duplicate field targets form one graph edge."""

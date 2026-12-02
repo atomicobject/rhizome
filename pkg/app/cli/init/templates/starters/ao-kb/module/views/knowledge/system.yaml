@@ -6,7 +6,7 @@ source:
   entry: system.tsx
 mount:
   kind: standalone
-  group: Knowledge Base
+  group: Knowledge
   order: 20
 params:
   - { name: tab, kind: string, default: map }

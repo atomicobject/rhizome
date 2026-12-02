@@ -4,7 +4,7 @@ The Knowledge Base experience in `.rhizome/modules/ao-kb/views/knowledge/`, and 
 
 ## Pointing people at a page
 
-The Knowledge Base group opens on its home page. Record pages exist for claims, concepts, sources, artifacts, and every model kind; open one with its ref (`notePath` plus `fragment` for model records and conflict entries). Embedded record refs open in the app from Rhizome PR #175 on; an app built before it shows "Public GraphQL node did not resolve" for model records. Workspace URLs use the type's slug (`/notes/aokb-model-record`), not its GraphQL name; when unsure, navigate from the sidebar rather than guessing a URL.
+The Knowledge Base group opens on its home page. Its display group is `Knowledge`, which the sidebar labels Knowledge Base, so a view mounts `group: Knowledge`. Record pages exist for claims, concepts, sources, artifacts, and every model kind; open one with its ref (`notePath` plus `fragment` for model records and conflict entries). Embedded record refs open in the app from Rhizome PR #175 on; an app built before it shows "Public GraphQL node did not resolve" for model records. Workspace URLs use the type's slug (`/notes/aokb-model-record`), not its GraphQL name; when unsure, navigate from the sidebar rather than guessing a URL.
 
 ## Where things live
 

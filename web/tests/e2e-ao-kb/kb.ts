@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 // (Knowledge, Decisions, System, Definition & delivery, Curation, and the hidden Trace and
 // Attention), each knowledge type's list on its type, and record pages on their notes.
 
-export const HOME = "/notes/group/Knowledge%20Base";
+export const HOME = "/notes/group/Knowledge";
 
 const query = (params: Record<string, string>) => new URLSearchParams(params).toString();
 

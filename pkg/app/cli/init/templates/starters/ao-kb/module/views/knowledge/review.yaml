@@ -6,7 +6,7 @@ source:
   entry: curation.tsx
 mount:
   kind: standalone
-  group: Knowledge Base
+  group: Knowledge
   order: 30
 params:
   - { name: tab, kind: string, default: gaps }

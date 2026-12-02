@@ -280,21 +280,35 @@ test('local schema types whose query roots collide with the starter knowledge ty
   assert.equal(named(fixture(t, { '.rhizome/ontology/other.graphql': 'type hub { x: String }\n' }), 'knowledge bindings').status, 'ok');
 });
 
-test('views that still mount the retired Knowledge or Product model groups are named with the repair', t => {
+test('views that still mount the retired Product model group are named with the repair', t => {
   const root = fixture(t, {
     '.rhizome/modules/ao-kb/views/knowledge/home.yaml': 'mount:\n  kind: group\n  group: Knowledge\n',
-    '.rhizome/modules/ao-kb/views/knowledge/experience.yml': 'title: Knowledge Base\ngroup: Knowledge Base\n',
+    '.rhizome/modules/ao-kb/views/knowledge/experience.yml': 'title: Knowledge Base\ngroup: Knowledge\n',
     '.rhizome/modules/ao-kb/views/knowledge/AOKBModel_service_product_list.yaml': 'mount: {kind: group, group: "Product model"}\n',
-    '.rhizome/views/local/notes.yml': "mount:\n  group: 'Knowledge' # kept\n",
-    '.rhizome/views/local/other.yaml': 'mount:\n  group: Knowledge work\n',
-    '.rhizome/modules/other/views/x.tsx': 'group: Knowledge\n',
+    '.rhizome/views/local/notes.yml': "mount:\n  group: 'Product model' # kept\n",
+    '.rhizome/views/local/other.yaml': 'mount:\n  group: Product models\n',
+    '.rhizome/modules/other/views/x.tsx': 'group: Product model\n',
   });
   const row = named(root, 'view groups');
   assert.equal(row.status, 'warning');
-  for (const path of ['.rhizome/modules/ao-kb/views/knowledge/AOKBModel_service_product_list.yaml', '.rhizome/modules/ao-kb/views/knowledge/home.yaml', '.rhizome/views/local/notes.yml']) assert.match(row.message, new RegExp(path.replace(/[.]/g, '\\.')));
-  assert.doesNotMatch(row.message, /experience\.yml|other\.yaml|x\.tsx/);
-  assert.match(row.message, /group: Knowledge Base/);
+  for (const path of ['.rhizome/modules/ao-kb/views/knowledge/AOKBModel_service_product_list.yaml', '.rhizome/views/local/notes.yml']) assert.match(row.message, new RegExp(path.replace(/[.]/g, '\\.')));
+  assert.doesNotMatch(row.message, /home\.yaml|experience\.yml|other\.yaml|x\.tsx/);
+  assert.match(row.message, /group: Knowledge, which the sidebar labels Knowledge Base/);
+  assert.doesNotMatch(row.message, /default/);
   assert.equal(named(fixture(t), 'view groups').status, 'ok');
+});
+
+test("a kept view that claims the Knowledge group's default beside Home is named with the repair", t => {
+  const root = fixture(t, {
+    '.rhizome/modules/ao-kb/views/knowledge/home.yaml': 'apiVersion: rhizome.view.v1\nid: ao-kb.home\nmount:\n  kind: group\n  group: Knowledge\n  default: true\n',
+    '.rhizome/modules/ao-kb/views/knowledge/overview.yaml': 'id: ao-kb.overview\nname: Team overview\nmount:\n  kind: group\n  group: Knowledge\n  order: 5\n  default: true\n',
+    '.rhizome/views/team/page.yaml': 'id: team.page\nmount: {kind: group, group: Knowledge, order: 90}\n',
+    '.rhizome/views/team/area.yaml': 'id: team.area\nmount:\n  kind: standalone\n  group: Knowledge\n  default: true\n',
+  });
+  const row = named(root, 'view groups');
+  assert.equal(row.status, 'warning');
+  assert.match(row.message, /1 view\(s\) claim the Knowledge group's default, which the starter's Home page holds: \.rhizome\/modules\/ao-kb\/views\/knowledge\/overview\.yaml\. Remove each one's default: true/);
+  assert.doesNotMatch(row.message, /home\.yaml|page\.yaml|area\.yaml|Product model/);
 });
 
 test('legacy single-product KBs report knowledge supported and every model row not applicable', t => {
