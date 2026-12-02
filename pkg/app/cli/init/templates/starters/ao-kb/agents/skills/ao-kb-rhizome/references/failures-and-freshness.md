@@ -35,7 +35,7 @@ A knowledge-only shared account keeps `indexReady` and `modelReady` false by des
 | `Unknown argument` on a root | Field passed as an argument | Use `filters` |
 | `Cannot query field "aOKBModelRecord"` | The interface has no root | `__type(name: "AOKBModelRecord") { possibleTypes { name } }` |
 | A model kind in YAML but not in the schema | Stale bindings, or a kind the pinned engine lacks | `ao-kb-setup`; a vault-local kind is AO's and the user's decision |
-| A model file's records all missing | No `notes.includes` line for the file | Rerun `refresh-bindings` or the index wrapper, which add missing includes; if `.rhizome/config.yml` has a shape they cannot edit, the check's `note includes` row names the entries to add |
+| A model file's records all missing | No `notes.includes` line for the file | Rerun `refresh-bindings` or the index wrapper, which add missing includes through `rzm`; if either reports `ao_note_includes_failed`, the check's `note includes` row names the entries to add |
 | `semantic:` errors | No embedding provider | Use `find:`; label recall lexical |
 | HTTP 503 `INDEX_INITIALIZING` | The runtime is starting | Wait and retry once |
 | `node(ref:)` returns null for a model record or conflict entry the typed root lists | A runtime that started before `notes.includes` changed, or a build before PR #175 | Read it through its typed root with a `ref` filter; restart the runtime or update the app |

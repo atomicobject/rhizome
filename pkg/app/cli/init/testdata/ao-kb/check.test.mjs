@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, readFileSync } from 'node:fs';
+import { chmodSync, cpSync, realpathSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { check } from '../../templates/starters/ao-kb/module/scripts/check.mjs';
-import { appendIncludes, ensureIncludes, globMatch, liftStarterOwnership, ownedPatterns, runCompilerCheck, STARTER_PATHS } from '../../templates/starters/ao-kb/module/scripts/lib/bindings-check.mjs';
+import { ensureIncludes, globMatch, liftStarterOwnership, ownedPatterns, runCompilerCheck, STARTER_PATHS } from '../../templates/starters/ao-kb/module/scripts/lib/bindings-check.mjs';
 
 // The declaration the starter installed before 2026-11-10, as an existing installation still carries it.
 const FORMER = "# Installed by the ao-kb starter. AO KB writes these files; Rhizome reads them and\n# refuses native edits to them. Paths follow AO KB's standard layout for a single-product\n# KB at the vault root and for every product root of a multi-product account\n# (products/<slug>/). Add any other AO-authored location your KB uses. Removing this\n# file (or removing the ao-kb add-on) removes the protection.\nsources:\n  - owner: AO KB\n    reason: Managed by AO KB. Change it with the AO KB skills (/ao-kb:process, /ao-kb:curate, /ao-kb:suggest).\n    paths:\n      - .kb/**\n      - assertions/**\n      - sources/**\n      - concepts/**\n      - artifacts/**\n      - decisions.md\n      - _moc.md\n      - MOCs/**\n      - _improvements/**\n      - products/*/.kb/**\n      - products/*/assertions/**\n      - products/*/sources/**\n      - products/*/concepts/**\n      - products/*/artifacts/**\n      - products/*/decisions.md\n      - products/*/_moc.md\n      - products/*/MOCs/**\n      - products/*/_improvements/**\n";
@@ -339,46 +339,22 @@ test('selected product curation needs a literal hidden-path include', t => {
   assert.equal(named(root, 'note includes').status, 'ok', 'literal hidden-root includes still cover curation');
 });
 
-// The entries a check would add: here, two model sources and nothing for curation.
+// A stand-in for `rzm config add-note-includes`: it records each call and reports every pattern
+// as appended, or fails as an unparseable configuration would.
+function fakeRzm(t, { fail = false } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'ao-kb-rzm-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const log = join(dir, 'calls.jsonl');
+  const bin = join(dir, 'rzm');
+  writeFileSync(bin, `#!${process.execPath}\nconst fs = require('node:fs');\nconst args = process.argv.slice(2);\nfs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ cwd: process.cwd(), args }) + '\\n');\n` +
+    (fail ? `process.stderr.write('yaml: did not find expected key');\nprocess.exit(1);\n` : `process.stdout.write(JSON.stringify({ added: args.slice(2) }));\n`));
+  chmodSync(bin, 0o755);
+  return { bin, calls: () => { try { return readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)); } catch { return []; } } };
+}
+
 const sources = ['artifacts/_assets/_model/features.yaml', 'artifacts/_assets/engine-blocks/rows.json'];
-const missingSources = patterns => sources.filter(path => !patterns.includes(path));
 
-test('the includes editor appends missing entries after the list and keeps every other line', () => {
-  const written = "# Rhizome settings\nnotes:\n  # Markdown everywhere.\n  includes:\n    - '**/*.md'\n    # Registry\n    - .kb/curation/_conflicts.md\n  links: wikilinks\ncode:\n  enabled: true\n";
-  const edit = appendIncludes(written, missingSources);
-  assert.deepEqual(edit.added, sources);
-  assert.equal(edit.text, "# Rhizome settings\nnotes:\n  # Markdown everywhere.\n  includes:\n    - '**/*.md'\n    # Registry\n    - .kb/curation/_conflicts.md\n" +
-    '    - "artifacts/_assets/_model/features.yaml"\n    - "artifacts/_assets/engine-blocks/rows.json"\n  links: wikilinks\ncode:\n  enabled: true\n');
-  assert.deepEqual(appendIncludes(edit.text, missingSources), { text: edit.text, added: [] }, 'a second run adds nothing');
-  // An indentless sequence keeps its own indent; CRLF stays CRLF.
-  const crlf = appendIncludes('notes:\r\n  includes:\r\n  - "**/*.md"\r\n  links: wikilinks\r\n', missingSources);
-  assert.equal(crlf.text, 'notes:\r\n  includes:\r\n  - "**/*.md"\r\n  - "artifacts/_assets/_model/features.yaml"\r\n  - "artifacts/_assets/engine-blocks/rows.json"\r\n  links: wikilinks\r\n');
-});
-
-test('a missing include list starts with **/*.md, the discovery it replaces', () => {
-  const first = ['    - "**/*.md"', '    - "artifacts/_assets/_model/features.yaml"', '    - "artifacts/_assets/engine-blocks/rows.json"'];
-  assert.equal(appendIncludes('code:\n  enabled: true\n', missingSources).text, ['code:', '  enabled: true', 'notes:', '  includes:', ...first, ''].join('\n'));
-  assert.equal(appendIncludes('notes:\n  links: wikilinks\n', missingSources).text, ['notes:', '  includes:', ...first, '  links: wikilinks', ''].join('\n'));
-  assert.equal(appendIncludes('notes:\n  includes:\n  links: wikilinks\n', missingSources).text, ['notes:', '  includes:', ...first, '  links: wikilinks', ''].join('\n'));
-});
-
-test('YAML the bounded includes editor cannot place is left as it is', () => {
-  for (const text of [
-    'notes:\n  includes: ["**/*.md"]\n',
-    'notes: {includes: ["**/*.md"]}\n',
-    'notes:\n  includes: &paths\n    - "**/*.md"\n',
-    'notes:\n  includes:\n    - *paths\n',
-    'notes:\n  includes:\n    - !tag "**/*.md"\n',
-    'notes:\n  "includes":\n    - "**/*.md"\n',
-    'notes:\n  includes:\n    - "**/*.md"\n      continued\n',
-    'notes:\n\tincludes:\n\t  - "**/*.md"\n',
-    '---\nnotes:\n  includes:\n    - "**/*.md"\n',
-    'notes:\n  excludes: [\n    drafts/**]\n  includes:\n    - "**/*.md"\n',
-  ]) assert.deepEqual(appendIncludes(text, missingSources), { text, added: [] }, text);
-  assert.deepEqual(appendIncludes(null, missingSources), { text: null, added: [] }, 'no configuration file is not created');
-});
-
-test('refresh and index include model sources and the selected curation folders, and the check agrees', async t => {
+test('refresh and index hand rzm the model sources and selected curation folders the includes miss', async t => {
   const root = fixture(t, {
     '.rhizome/config.yml': "notes:\n  includes:\n    - '**/*.md'\n    - .kb/curation/_conflicts.md\n",
     '.rhizome/modules/ao-kb/bindings/selection.json': JSON.stringify({ formatVersion: 1, product: 'alpha' }),
@@ -388,14 +364,36 @@ test('refresh and index include model sources and the selected curation folders,
     'products/alpha/.kb/curation/_run_marker.md': '# Run marker\n',
     'products/beta/.kb/curation/_run_marker.md': '# Unselected\n',
   });
+  const rzm = fakeRzm(t);
   assert.equal(named(root, 'note includes').status, 'warning');
-  assert.deepEqual(await ensureIncludes(root), ['.kb/curation/*.md', 'products/alpha/.kb/curation/*.md', ...sources]);
-  assert.equal(readFileSync(join(root, '.rhizome/config.yml'), 'utf8'), "notes:\n  includes:\n    - '**/*.md'\n    - .kb/curation/_conflicts.md\n" +
-    '    - ".kb/curation/*.md"\n    - "products/alpha/.kb/curation/*.md"\n    - "artifacts/_assets/_model/features.yaml"\n    - "artifacts/_assets/engine-blocks/rows.json"\n');
+  const wanted = ['.kb/curation/*.md', 'products/alpha/.kb/curation/*.md', ...sources];
+  const [added] = ensureIncludes(root, rzm.bin);
+  assert.equal(added.code, 'ao_note_includes_added');
+  assert.match(added.message, new RegExp(wanted.map(p => p.replace(/[.*]/g, '\\$&')).join(', ')));
+  assert.deepEqual(rzm.calls(), [{ cwd: realpathSync(root), args: ['config', 'add-note-includes', ...wanted] }], 'rzm edits the file; Node only names the entries');
+  writeFileSync(join(root, '.rhizome/config.yml'), `notes:\n  includes: [${["'**/*.md'", ...wanted.map(p => JSON.stringify(p))].join(', ')}]\n`);
   assert.equal(named(root, 'note includes').status, 'ok');
-  assert.deepEqual(await ensureIncludes(root), []);
-  writeFileSync(join(root, '.rhizome/config.yml'), 'notes:\n  includes: ["**/*.md"]\n');
-  assert.deepEqual(await ensureIncludes(root), [], 'a flow list is left for a person to edit');
-  assert.equal(readFileSync(join(root, '.rhizome/config.yml'), 'utf8'), 'notes:\n  includes: ["**/*.md"]\n');
-  assert.match(named(root, 'note includes').message, /cannot safely edit/);
+  assert.deepEqual(ensureIncludes(root, rzm.bin), [], 'nothing missing runs nothing');
+  assert.equal(rzm.calls().length, 1);
+});
+
+test('a configuration the include reader cannot see through hands rzm every entry, and a failed append is reported', t => {
+  const root = fixture(t, {
+    '.rhizome/config.yml': 'notes:\n  <<: {includes: ["public/**/*.md"]}\n',
+    '.rhizome/modules/ao-kb/bindings/manifest.json': JSON.stringify({ sources: sources.map(path => ({ path })) }),
+    '.kb/curation/_conflicts.md': '# Conflicts\n',
+  });
+  const row = named(root, 'note includes');
+  assert.equal(row.status, 'warning');
+  assert.doesNotMatch(row.message, /notes\.includes is absent/, 'a merge key may supply the list');
+  const rzm = fakeRzm(t);
+  ensureIncludes(root, rzm.bin);
+  assert.deepEqual(rzm.calls()[0].args, ['config', 'add-note-includes', '.kb/curation/_conflicts.md', ...sources]);
+  const [failed] = ensureIncludes(root, fakeRzm(t, { fail: true }).bin);
+  assert.equal(failed.code, 'ao_note_includes_failed');
+  assert.equal(failed.severity, 'warning');
+  assert.match(failed.message, /did not find expected key/);
+  assert.equal(readFileSync(join(root, '.rhizome/config.yml'), 'utf8'), 'notes:\n  <<: {includes: ["public/**/*.md"]}\n');
+  rmSync(join(root, '.rhizome/config.yml'));
+  assert.deepEqual(ensureIncludes(root, rzm.bin), [], 'no configuration file is not created');
 });

@@ -3,7 +3,7 @@ import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DEFAULT_INCLUDES, bindingRows, includes, liftStarterOwnership, missingIncludes, ownedPatterns, runCompilerCheck } from './lib/bindings-check.mjs';
 
-const APPEND = 'rzm ao-kb refresh-bindings and node .rhizome/modules/ao-kb/bindings/cli.mjs index append them, but leave a notes.includes they cannot safely edit (a flow list, anchors, or aliases) as it is; then append these entries yourself without replacing unrelated rules.';
+const APPEND = 'rzm ao-kb refresh-bindings and node .rhizome/modules/ao-kb/bindings/cli.mjs index append them through rzm config add-note-includes; if either reports ao_note_includes_failed, append these entries yourself without replacing unrelated rules.';
 
 // Read only the scalar frontmatter keys used by this check.
 function scalar(text, key) {
@@ -65,7 +65,7 @@ export function check(root, { runCompiler = runCompilerCheck } = {}) {
     const patterns = includes(read(root, configPath));
     const paths = ['assertions', 'sources', 'concepts', 'artifacts'];
     const knowledge = patterns && paths.every(path => patterns.some(p => ['**/*.md', '**', `${path}/**`, `${path}/**/*.md`].includes(p)));
-    // Refresh and the index wrapper append these unless the YAML is a shape their bounded editor leaves alone.
+    // Refresh and the index wrapper append these through rzm, which edits the file under its configuration lock.
     const { curation: missingCuration, model: unincluded } = missingIncludes(root, patterns,
       json(root, `${module}/bindings/selection.json`)?.product, (json(root, `${module}/bindings/manifest.json`)?.sources ?? []).map(s => s.path));
     const registry = missingCuration.length === 0;

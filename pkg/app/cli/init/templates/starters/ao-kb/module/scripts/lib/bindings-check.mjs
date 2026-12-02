@@ -3,11 +3,11 @@
 // computed status, not its saved manifest, decides freshness. It also reads the source
 // ownership declaration: the starter once declared AO KB's layout read-only, and refresh
 // lifts that former declaration from an installation that still carries it. And it reads the
-// note includes indexing needs, which refresh and the index wrapper append.
+// note includes indexing needs, which refresh and the index wrapper append through rzm.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { atomic } from '../../bindings/generation.mjs';
+import { run } from '../../bindings/runtime.mjs';
 
 const MODULE = '.rhizome/modules/ao-kb';
 
@@ -147,7 +147,8 @@ export function includes(text) {
   text = text?.replace(/\r\n/g, '\n') ?? null;
   if (text !== null && !/^notes:/m.test(text)) return DEFAULT_INCLUDES;
   const notes = text?.match(/^notes:\s*\n((?:[ \t]+[^\n]*\n|\s*\n)*)/m)?.[1];
-  if (notes !== undefined && !/^ +includes:/m.test(notes)) return DEFAULT_INCLUDES;
+  // A merge key can supply the list, so only a notes block without one reads as the default.
+  if (notes !== undefined && !/^ +includes:/m.test(notes)) return /^ +<<:/m.test(notes) ? null : DEFAULT_INCLUDES;
   const block = notes?.match(/^ +includes:\s*(\[[^\n]*\]|\n(?: +-[^\n]*\n|[ \t]*(?:#[^\n]*)?\n)*)/m)?.[1];
   if (!block) return null;
   if (block.startsWith('[')) return block.slice(1, -1).split(',').map(v => v.trim().replace(/^(['"])(.*)\1$/, '$2'));
@@ -174,83 +175,23 @@ export function missingIncludes(root, patterns, product, sources) {
 const CONFIG = '.rhizome/config.yml';
 const readJSON = path => existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
 /** Appends the includes `missingIncludes` names for the persisted selection and the published
- * model sources to `.rhizome/config.yml`, and returns them. Refresh and the index wrapper run it:
- * curation documents appear without any binding change. */
-export async function ensureIncludes(root) {
+ * model sources through `rzm config add-note-includes`, which edits `.rhizome/config.yml` under
+ * Rhizome's configuration lock, and returns the diagnostics to report. Refresh and the index
+ * wrapper run it: curation documents appear without any binding change. */
+export function ensureIncludes(root, rzm = process.env.RZM || 'rzm') {
   const file = join(root, CONFIG);
+  if (!existsSync(file)) return [];
   const product = readJSON(join(root, MODULE, 'bindings/selection.json'))?.product;
   const sources = (readJSON(join(root, MODULE, 'bindings/manifest.json'))?.sources ?? []).map(s => s.path);
-  const edit = appendIncludes(existsSync(file) ? readFileSync(file, 'utf8') : null, patterns => {
-    const missing = missingIncludes(root, patterns, product, sources);
-    return [...missing.curation, ...missing.model];
-  });
-  if (edit.added.length) await atomic(file, edit.text);
-  return edit.added;
-}
-
-/** `text` (`.rhizome/config.yml`, or null when absent) with the entries `missing(patterns)` names
- * appended to `notes.includes`, every other line kept. A missing list starts with **\/*.md, the
- * discovery it replaces. Flow collections, anchors, aliases, tags, block scalars, tabs, or
- * anything else this bounded editor cannot place leave the text unchanged; the check then keeps
- * naming the missing entries. Converges: a second run adds nothing. */
-export function appendIncludes(text, missing) {
-  const unchanged = { text, added: [] };
-  const patterns = includes(text);
-  if (patterns === null) return unchanged;
-  const added = missing(patterns);
-  if (!added.length) return unchanged;
-  const eol = text?.includes('\r\n') ? '\r\n' : '\n';
-  const lines = text ? text.replace(/\r?\n$/, '').split(/\r?\n/) : [];
-  const quiet = line => /^\s*(?:#.*)?$/.test(line);
-  const indent = line => line.match(/^ */)[0].length;
-  if (lines.some(line => /^ *\t/.test(line))) return unchanged;
-  // Every top-level entry must be a plain `key:`; documents, flow roots, and quoted keys are uncertain.
-  const roots = lines.flatMap((line, i) => quiet(line) || /^\s/.test(line) ? [] : [i]);
-  if (roots.some(i => !/^[A-Za-z_][\w-]*:(?:[ \t]|$)/.test(lines[i]))) return unchanged;
-  const notes = roots.filter(i => /^notes:/.test(lines[i]));
-  const item = path => JSON.stringify(path);
-  let insert;
-  let entries;
-  if (notes.length > 1) return unchanged;
-  if (!notes.length) {
-    insert = lines.length;
-    entries = ['notes:', '  includes:', ...['**/*.md', ...added].map(path => `    - ${item(path)}`)];
-  } else {
-    const start = notes[0];
-    if (!/^notes:[ \t]*(?:#.*)?$/.test(lines[start])) return unchanged;
-    const end = roots.find(i => i > start) ?? lines.length;
-    const block = lines.slice(start + 1, end).map((line, offset) => [line, start + 1 + offset]).filter(([line]) => !quiet(line));
-    // A value that is an anchor, alias, tag, block scalar, or unclosed flow collection can hide where entries end.
-    if (block.some(([line]) => /^\s*(?:-\s+|[^\s#'"][^#'"]*?:\s+)(?:[&*!|>]|[[{][^\]}]*$)/.test(line))) return unchanged;
-    const child = block.length ? indent(block[0][0]) : 2;
-    if (block.some(([line]) => indent(line) === child && /^\s*['"?]/.test(line))) return unchanged;
-    const keys = block.filter(([line]) => indent(line) === child && /^\s*includes:/.test(line));
-    if (keys.length > 1) return unchanged;
-    if (!keys.length) {
-      insert = start + 1;
-      entries = [`${' '.repeat(child)}includes:`, ...['**/*.md', ...added].map(path => `${' '.repeat(child + 2)}- ${item(path)}`)];
-    } else {
-      const [key, at] = keys[0];
-      if (!/^\s*includes:[ \t]*(?:#.*)?$/.test(key)) return unchanged;
-      const after = block.filter(([, i]) => i > at);
-      const level = after[0] && /^\s*- /.test(after[0][0]) && indent(after[0][0]) >= child ? indent(after[0][0]) : null;
-      const items = [];
-      for (const [line, i] of after) {
-        if (level !== null && indent(line) === level && /^\s*- /.test(line)) {
-          if (!/^\s*- +(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s&*!|>[\]{}'"#,][^#]*?)[ \t]*(?:#.*)?$/.test(line)) return unchanged;
-          items.push(i);
-        } else if (indent(line) > child) return unchanged;
-        else break;
-      }
-      insert = (items.at(-1) ?? at) + 1;
-      const pad = ' '.repeat(level ?? child + 2);
-      entries = [...(items.length ? [] : ['**/*.md']), ...added].map(path => `${pad}- ${item(path)}`);
-    }
+  const missing = missingIncludes(root, includes(readFileSync(file, 'utf8')), product, sources);
+  const wanted = [...missing.curation, ...missing.model];
+  if (!wanted.length) return [];
+  try {
+    const { added } = JSON.parse(run(rzm, ['config', 'add-note-includes', ...wanted], { cwd: root }));
+    return added.length ? [{ code: 'ao_note_includes_added', severity: 'note', message: `ao_note_includes_added: appended ${added.join(', ')} to notes.includes in .rhizome/config.yml so indexing reads them` }] : [];
+  } catch (error) {
+    return [{ code: 'ao_note_includes_failed', severity: 'warning', message: `ao_note_includes_failed: could not append ${wanted.join(', ')} to notes.includes in .rhizome/config.yml. ${error.message.trim()} Append them yourself without replacing unrelated rules.` }];
   }
-  const result = [...lines.slice(0, insert), ...entries, ...lines.slice(insert)].join(eol) + eol;
-  // Keep only an edit the check's reader sees as complete.
-  const covered = includes(result);
-  return covered && !missing(covered).length ? { text: result, added } : unchanged;
 }
 
 const SELECT = "Select a product with `rzm ao-kb refresh-bindings --product <slug>`, or `--single true` for a single-product KB.";

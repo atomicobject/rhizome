@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/bmatcuk/doublestar/v4"
 
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -34,17 +37,45 @@ func EnsureModuleSourceIncludes(ctx context.Context, root string, sources []stri
 			return err
 		}
 	}
-	err = repoconfig.UpdateLocalConfig(ctx, root, func(cfg *repoconfig.LocalConfig) error {
+	_, err = appendModuleIncludes(ctx, root, sources, func(source string, includes []string) bool {
+		return moduleSourceIncluded(source, includes, formats)
+	})
+	return err
+}
+
+// AddNoteIncludes appends the include patterns a module computed that the
+// configuration does not already list, and returns them. Modules decide
+// coverage themselves; this only refuses duplicates and patterns outside the
+// repository.
+func AddNoteIncludes(ctx context.Context, root string, patterns []string) ([]string, error) {
+	for _, p := range patterns {
+		if p == "" || filepath.IsAbs(p) || strings.HasPrefix(p, "/") || filepath.ToSlash(filepath.Clean(p)) != p || p == ".." || strings.HasPrefix(p, "../") || strings.Contains(p, `\`) || !doublestar.ValidatePattern(p) {
+			return nil, fmt.Errorf("note include must be a repository-relative glob: %q", p)
+		}
+	}
+	return appendModuleIncludes(ctx, root, patterns, func(p string, includes []string) bool { return slices.Contains(includes, p) })
+}
+
+// appendModuleIncludes adds each entry `included` does not find under the
+// configuration lock and refreshes the managed guidance that lists includes.
+// An absent list starts with **/*.md, the discovery default it replaces.
+func appendModuleIncludes(ctx context.Context, root string, entries []string, included func(entry string, includes []string) bool) ([]string, error) {
+	var added []string
+	err := repoconfig.UpdateLocalConfig(ctx, root, func(cfg *repoconfig.LocalConfig) error {
 		includes := append([]string(nil), cfg.Notes.Includes...)
 		if len(includes) == 0 {
 			includes = []string{"**/*.md"}
 		}
-		for _, p := range sources {
-			if !moduleSourceIncluded(p, includes, formats) {
-				includes = append(includes, p)
+		added = nil
+		for _, entry := range entries {
+			if !included(entry, includes) {
+				includes = append(includes, entry)
+				added = append(added, entry)
 			}
 		}
-		cfg.Notes.Includes = includes
+		if len(added) > 0 {
+			cfg.Notes.Includes = includes
+		}
 		guidance, err := prepareModuleGuidance(root, *cfg)
 		if err != nil {
 			return err
@@ -52,7 +83,7 @@ func EnsureModuleSourceIncludes(ctx context.Context, root string, sources []stri
 		_, err = guidance.apply(nil)
 		return err
 	})
-	return err
+	return added, err
 }
 
 func checkModuleSourceLocation(root, source string) error {

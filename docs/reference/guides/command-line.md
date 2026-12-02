@@ -2,7 +2,7 @@
 type: ReferenceDoc
 reference-kind: guide
 summary: "Reference for the rzm command: installing without the desktop app, setting up and updating repositories from a terminal or script, trust, the browser workspace, the team API gateway, modules and actions, and agent-facing commands."
-last-verified: 2026-11-13
+last-verified: 2026-12-01
 status: active
 ---
 
@@ -217,6 +217,8 @@ Each starter installs as a module, a folder `.rhizome/modules/<name>/` that hold
 An action is an operation a module declares in `actions/<name>.yaml`, with typed inputs and a command or code-mode script to run. `rzm <module> <action> --<input> <value>` runs one; repeat the flag for a list input, and pass `true` or `false` for a bool input. Custom views run actions through the kit and agents through code mode. Every run requires a trusted repository. It prints the result as JSON and exits 0, prints the reason and exits 2 when the action refuses, and exits 1 on an error. `rzm validate actions` checks the declarations. [Module actions](../../specs/technical/module-actions.md)
 
 `rzm view eject <id>`, for example `rzm view eject group.briefing`, copies a bundled view into `.rhizome/views/` so your team can change it. `rzm validate views` checks view definitions.
+
+Module scripts that compute which sources indexing needs append them with `rzm config add-note-includes <pattern>...`. It edits the `.rhizome/config.yml` found from the working directory under Rhizome's configuration lock, skips patterns already listed, starts an absent list with `**/*.md`, refreshes the managed guidance block, and prints `{"added": [...]}`. It is hidden from `rzm --help` because people edit `notes.includes` directly.
 
 ## Agent-facing commands
 
