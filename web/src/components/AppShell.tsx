@@ -38,6 +38,7 @@ import { TypeLabelsProvider } from "./typeLabels";
 import { NOTES_ROOT_PATH, parseNotesLocation } from "./notesRoute";
 import { OntologyAtlasWorkspace } from "./OntologyAtlasWorkspace";
 import { isOntologyPath, ONTOLOGY_ROOT_PATH } from "./ontologyRoute";
+import { CitationCapture } from "./citations/CitationCapture";
 import {
   ChatDrawer,
   PaneToggle,
@@ -612,6 +613,7 @@ export function AppShell() {
         {route === "agent" || (route === "notes" && !notesSearch) ? null : <ChatDrawer />}
       </div>
       <FinderQuickOpen />
+      {chatHere ? <CitationCapture /> : null}
     </div>
   );
 }

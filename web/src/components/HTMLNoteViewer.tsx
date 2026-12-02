@@ -1,10 +1,32 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   createHTMLViewer,
   revokeHTMLViewer,
   type HTMLViewerSession,
 } from "../api/htmlViewerClient";
+import {
+  type CaptureOwner,
+  getCaptureState,
+  subscribeCapture,
+  withdraw,
+} from "./citations/citeCapture";
+import { shown } from "./citations/citeTargets";
+import {
+  CITE_PICK_COMMAND,
+  citeMessageFields,
+  parseViewerCitation,
+  receiveViewerCitation,
+  type ViewerCitation,
+} from "./citations/viewerCitations";
 
 const BRIDGE_VERSION = 1;
 
@@ -56,12 +78,14 @@ type ViewerMessage =
       mediaType: string;
       size: number;
       data: ArrayBuffer;
-    };
+    }
+  | { type: "citation"; requestId: string; citation: ViewerCitation };
 
 type ViewerCommand =
   | { type: "ack"; requestId: string }
   | { type: "set-fragment"; fragment: string }
-  | { type: "download-result"; requestId: string; ok: boolean; message?: string };
+  | { type: "download-result"; requestId: string; ok: boolean; message?: string }
+  | { type: typeof CITE_PICK_COMMAND; active: boolean };
 
 const ENVELOPE_KEYS = ["version", "nonce", "viewerId", "notePath", "requestId", "type"] as const;
 
@@ -192,6 +216,21 @@ function parseViewerMessage(
       size: message.size,
       data: message.data,
     };
+  }
+
+  const citeFields = citeMessageFields(message.type);
+
+  if (citeFields) {
+    if (!hasOnlyKeys(message, [...ENVELOPE_KEYS, ...citeFields])) return null;
+    const envelope = new Set<string>(ENVELOPE_KEYS);
+
+    const fields = Object.fromEntries(
+      Object.entries(message).filter(([key]) => !envelope.has(key)),
+    );
+
+    const citation = parseViewerCitation(message.type, fields);
+
+    return citation ? { type: "citation", requestId: message.requestId, citation } : null;
   }
 
   return null;
@@ -325,6 +364,13 @@ function consumeDownloadAllowance(timestamps: number[], now: number): boolean {
   return true;
 }
 
+/** A note's title as the person knows it: its file name without the extension. */
+const noteTitle = (path: string) =>
+  path
+    .split("/")
+    .pop()
+    ?.replace(/\.html?$/i, "") || path;
+
 function fileSizeLabel(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
 
@@ -356,6 +402,12 @@ export function HTMLNoteViewer({
   const pendingDownloadRef = useRef<PendingDownload | null>(null);
   const seenRequestsRef = useRef(new Set<string>());
   const downloadTimestampsRef = useRef<number[]>([]);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const hrefRef = useRef(applicationHref);
+  hrefRef.current = applicationHref;
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -453,6 +505,25 @@ export function HTMLNoteViewer({
     postToViewer({ type: "set-fragment", fragment: fragment || "" });
   }, [fragment, postToViewer, ready]);
 
+  // What this viewer session offered for citing; a new session or a hidden
+  // viewer withdraws it, so a stale proposal never attaches.
+  const citeOwner = useMemo<CaptureOwner>(
+    () => ({ name: `HTML viewer ${session?.id}` }),
+    [session],
+  );
+
+  useEffect(() => () => withdraw(citeOwner), [citeOwner]);
+
+  useEffect(() => {
+    if (!visible) withdraw(citeOwner);
+  }, [citeOwner, visible]);
+
+  const picking = useSyncExternalStore(subscribeCapture, () => getCaptureState().picking);
+
+  useEffect(() => {
+    if (ready) postToViewer({ type: CITE_PICK_COMMAND, active: picking && visible });
+  }, [picking, postToViewer, ready, visible]);
+
   useLayoutEffect(() => {
     if (!session) return;
 
@@ -471,6 +542,30 @@ export function HTMLNoteViewer({
         readyRef.current = true;
         setReady(true);
         postToViewer({ type: "ack", requestId: message.requestId });
+
+        return;
+      }
+
+      if (message.type === "citation") {
+        const viewer = session.id;
+
+        if (visibleRef.current)
+          receiveViewerCitation(message.citation, {
+            owner: citeOwner,
+            frame: iframeRef.current,
+            // The host owns the note's identity; the frame only says what it shows.
+            source: { kind: "note", title: noteTitle(path), path, route: hrefRef.current },
+            valid: () => {
+              const frame = iframeRef.current;
+
+              return Boolean(
+                frame?.isConnected &&
+                visibleRef.current &&
+                sessionRef.current?.id === viewer &&
+                shown(frame),
+              );
+            },
+          });
 
         return;
       }
@@ -565,7 +660,7 @@ export function HTMLNoteViewer({
     window.addEventListener("message", receive);
 
     return () => window.removeEventListener("message", receive);
-  }, [onNavigate, path, postToViewer, session]);
+  }, [citeOwner, onNavigate, path, postToViewer, session]);
 
   const completeDownload = useCallback(() => {
     const current = pendingDownloadRef.current;

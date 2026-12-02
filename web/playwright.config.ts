@@ -33,7 +33,7 @@ export default defineConfig({
     {
       name: "webkit",
       testMatch:
-        /(type-(board|cards)|experience-(frames|panel)|client-diagnostics|starter-readiness)\.spec\.ts/,
+        /(type-(board|cards)|experience-(frames|panel)|citations|client-diagnostics|starter-readiness)\.spec\.ts/,
       // The host-resolver flag is Chromium-only.
       use: { browserName: "webkit", launchOptions: { args: [] } },
     },

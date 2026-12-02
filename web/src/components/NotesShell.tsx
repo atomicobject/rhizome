@@ -16,6 +16,7 @@ import { DiagnosticRegion } from "../diagnostics/DiagnosticRegion";
 import { vaultLabel } from "../lib/labels";
 import { nodeReadOnlyReason } from "../lib/readOnly";
 import { HomeTab } from "./HomeTab";
+import { CitePickToggle } from "./citations/CitationCapture";
 import { EDITOR_DRAFTS_CHANGED_EVENT, hasPersistedEditorDrafts } from "./editing/draftStorage";
 import { flushEditors } from "./editing/editorFlush";
 import { useFocusRegions } from "./focusManagement";
@@ -934,6 +935,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
             onClose={closeTab}
             hidden={soloHome}
           />
+          <CitePickToggle disabled={editSession.editing} />
           {editApplies ? (
             <div className="notes-shell__session">
               <OntologyEditSessionPanel

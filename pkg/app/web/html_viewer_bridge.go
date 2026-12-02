@@ -79,6 +79,166 @@ const htmlViewerBridge = `(function(config) {
     const authored = String(target);
     send(type, { target: authored, resolved: resolveTarget(authored) });
   }
+  // Citation capture (docs/design/chat-citations.md): the frame proposes what
+  // the person selected or pointed at; the host draws the controls, owns the
+  // note's identity, and attaches only when the person activates them.
+  const CITE_TEXT = 8000;
+  const CITE_CONTEXT = 64;
+  const CITE_DESCRIPTOR = 16384;
+  const CITE_EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"]';
+  const CITE_CHROME = 'nav, [role="toolbar"], [role="menu"], [role="menubar"], [role="tablist"], [role="tree"], [role="dialog"], [data-cite-exclude], [hidden], [inert], [aria-hidden="true"]';
+  const CITE_BLOCK = 'tr, [role="row"], li, [role="listitem"], figure, [role="figure"], blockquote, pre, p, h1, h2, h3, h4, h5, h6, dt, dd, img[alt], svg[aria-label], canvas[aria-label], [role="img"][aria-label], article, [role="article"]';
+  const CITE_HEADING = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
+  const CITE_CELL = 'th, td, [role="cell"], [role="gridcell"], [role="columnheader"], [role="rowheader"]';
+  const CITE_CONTROL = 'button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], label';
+  let citePicking = false;
+  let citeOffered = false;
+  let citeTimer = 0;
+  let citeHovered = null;
+  let citeSequence = 0;
+  const citeKeys = new WeakMap();
+  function citeElement(node) { return !node ? null : node.nodeType === 1 ? node : node.parentElement; }
+  function citeSquash(value) { return String(value || "").replace(/\s+/g, " ").trim(); }
+  function citeRead(element) { return citeSquash(element.innerText === undefined ? element.textContent : element.innerText); }
+  function citeClip(value, max) { return value.length > max ? value.slice(0, max - 1) + "…" : value; }
+  function citeExcluded(element) { return !element || !!element.closest(CITE_EDITABLE) || !!element.closest(CITE_CHROME); }
+  function citeName(element) { return citeSquash(element.getAttribute("aria-label") || element.getAttribute("alt") || element.getAttribute("title") || ""); }
+  function citeRect(box) { return [box.left, box.top, box.width, box.height]; }
+  function citeHeading(element) {
+    let budget = 400;
+    for (let node = element; node && node !== document.body && budget > 0; node = node.parentElement) {
+      for (let sibling = node.previousElementSibling; sibling && budget > 0; sibling = sibling.previousElementSibling, budget -= 1) {
+        const found = sibling.matches(CITE_HEADING) ? [sibling] : sibling.querySelectorAll(CITE_HEADING);
+        const text = found.length ? citeRead(found[found.length - 1]) : "";
+        if (text) return citeClip(text, 200);
+      }
+    }
+    const table = element.closest("table");
+    const caption = table && table.querySelector("caption");
+    return caption ? citeClip(citeRead(caption), 200) : "";
+  }
+  function citeCells(row) { return Array.prototype.filter.call(row.children, function(cell) { return cell.matches(CITE_CELL); }); }
+  function citeCellText(cell) {
+    if (!cell.querySelector(CITE_CONTROL)) return citeRead(cell);
+    const copy = cell.cloneNode(true);
+    copy.querySelectorAll(CITE_CONTROL).forEach(function(control) { control.remove(); });
+    return citeSquash(copy.textContent);
+  }
+  function citeContent(element) {
+    const values = element.matches('tr, [role="row"]') ? citeCells(element).map(citeCellText) : [];
+    if (values.length) {
+      const table = element.closest('table, [role="table"], [role="grid"], [role="treegrid"]');
+      const header = table && (table.querySelector("thead tr") || Array.prototype.find.call(table.querySelectorAll('[role="row"]'), function(row) {
+        return citeCells(row).some(function(cell) { return cell.matches('[role="columnheader"]'); });
+      }));
+      const names = header && header !== element ? citeCells(header).map(citeCellText) : [];
+      const named = names.length === values.length && names.every(Boolean);
+      return { label: values.find(Boolean) || "", text: named ? names.map(function(name, index) { return name + ": " + values[index]; }).join("\n") : values.join(" | ") };
+    }
+    if (element.matches('figure, [role="figure"]')) {
+      const caption = element.querySelector("figcaption");
+      const pictured = element.querySelector('img[alt], svg[aria-label], canvas[aria-label], [role="img"]');
+      const label = (caption && citeRead(caption)) || (pictured && citeName(pictured)) || citeRead(element);
+      return { label: label, text: citeRead(element) || label };
+    }
+    if (element.matches('img, svg, canvas, [role="img"]')) return { label: citeName(element), text: citeName(element) };
+    return { label: citeRead(element), text: citeRead(element) };
+  }
+  function citeTarget(node) {
+    const element = citeElement(node);
+    if (citeExcluded(element)) return null;
+    const declared = element.closest("[data-rhizome-cite]");
+    if (declared) return declared;
+    const block = element.closest(CITE_BLOCK);
+    if (block && (citeRead(block) || citeName(block))) return block;
+    if (element.closest(CITE_CONTROL)) return null;
+    for (let box = element; box && box !== document.documentElement; box = box.parentElement) {
+      const display = getComputedStyle(box).display;
+      const length = citeRead(box).length;
+      if (display !== "inline" && display !== "contents" && length > 0 && length <= 2000) return box;
+    }
+    return null;
+  }
+  function citeOffer(phase, element) {
+    if (!element) { send("cite-target", { phase: "leave" }); return; }
+    if (!citeKeys.has(element)) { citeSequence += 1; citeKeys.set(element, String(citeSequence)); }
+    const content = citeContent(element);
+    const payload = { phase: phase, key: citeKeys.get(element), label: citeClip(citeSquash(content.label), 120),
+      text: citeClip(content.text, CITE_TEXT), heading: citeHeading(element), rect: citeRect(element.getBoundingClientRect()) };
+    const descriptor = element.getAttribute("data-rhizome-cite");
+    if (descriptor && descriptor.length <= CITE_DESCRIPTOR) payload.descriptor = descriptor;
+    send("cite-target", payload);
+  }
+  function citeHover(event) {
+    if (!citePicking) return;
+    const target = citeTarget(event.target);
+    if (target === citeHovered) return;
+    citeHovered = target;
+    try { citeOffer(target ? "hover" : "leave", target); } catch (_) {}
+  }
+  function citePick(event) {
+    if (!citePicking || event.button !== 0) return false;
+    const selection = document.getSelection();
+    if (selection && !selection.isCollapsed && selection.toString().trim()) return false;
+    const target = citeTarget(event.target);
+    if (!target) return false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    citeHovered = target;
+    try { citeOffer("pick", target); } catch (_) {}
+    return true;
+  }
+  function citeSelection() {
+    citeTimer = 0;
+    const selection = document.getSelection();
+    let payload = null;
+    if (selection && selection.rangeCount && !selection.isCollapsed) {
+      const range = selection.getRangeAt(0);
+      const start = citeElement(range.startContainer);
+      const text = selection.toString().trim();
+      if (text && !citeExcluded(start) && !citeExcluded(citeElement(range.endContainer))) {
+        const common = citeElement(range.commonAncestorContainer);
+        const block = (common && common.closest(CITE_BLOCK + ", td, th, section, div")) || document.body;
+        const before = document.createRange();
+        before.selectNodeContents(block);
+        before.setEnd(range.startContainer, range.startOffset);
+        const after = document.createRange();
+        after.selectNodeContents(block);
+        after.setStart(range.endContainer, range.endOffset);
+        const rects = range.getClientRects();
+        payload = { text: citeClip(text, CITE_TEXT), prefix: citeSquash(before.toString()).slice(-CITE_CONTEXT),
+          suffix: citeSquash(after.toString()).slice(0, CITE_CONTEXT), heading: start.closest(CITE_HEADING) ? "" : citeHeading(start),
+          rect: citeRect(rects.length ? rects[rects.length - 1] : range.getBoundingClientRect()) };
+      }
+    }
+    if (!payload && !citeOffered) return;
+    citeOffered = !!payload;
+    try { send("cite-selection", payload || { text: "" }); } catch (_) {}
+  }
+  function citeSchedule() { clearTimeout(citeTimer); citeTimer = setTimeout(citeSelection, 80); }
+  document.addEventListener("selectionchange", citeSchedule);
+  addEventListener("mouseover", citeHover, true);
+  addEventListener("focusin", function(event) {
+    // A click focuses the nearest focusable container; only keyboard focus points at an item.
+    let keyboard = false;
+    try { keyboard = event.target.matches(":focus-visible"); } catch (_) {}
+    if (keyboard) citeHover(event);
+  }, true);
+  addEventListener("scroll", function() {
+    if (citeOffered) citeSchedule();
+    if (citeHovered) { citeHovered = null; try { citeOffer("leave", null); } catch (_) {} }
+  }, true);
+  addEventListener("keydown", function(event) {
+    const editing = event.target && event.target.closest && event.target.closest(CITE_EDITABLE);
+    let key = "";
+    if (citePicking && event.key === "Escape") key = "Escape";
+    else if (citePicking && event.key === "Enter" && !editing && !event.isComposing) key = "Enter";
+    else if (!citePicking && citeOffered && event.key === "Tab" && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey && !editing) key = "Tab";
+    if (!key) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    try { send("cite-key", { key: key }); } catch (_) {}
+  }, true);
   Object.defineProperty(window, "rhizome", { configurable: false, enumerable: true, writable: false, value: Object.freeze({
     version: VERSION,
     currentNote: Object.freeze({ path: config.notePath }),
@@ -90,6 +250,11 @@ const htmlViewerBridge = `(function(config) {
     const data = event.data;
     if (event.source !== parent || !data || data.version !== VERSION || data.nonce !== config.nonce || data.viewerId !== config.viewerId || data.notePath !== config.notePath) return;
     if (data.type === "ack") { acknowledged = true; return; }
+    if (data.type === "cite-pick" && typeof data.active === "boolean") {
+      citePicking = data.active;
+      if (!citePicking) citeHovered = null;
+      return;
+    }
     if (data.type === "set-fragment" && typeof data.fragment === "string") {
       const next = data.fragment ? "#" + encodeURIComponent(data.fragment.replace(/^#/, "")) : "";
       if (location.hash !== next) history.replaceState(null, "", location.pathname + location.search + next);
@@ -103,6 +268,7 @@ const htmlViewerBridge = `(function(config) {
     }
   });
   addEventListener("click", function(event) {
+    if (citePick(event)) return;
     if (event.defaultPrevented || event.button !== 0) return;
     const anchor = event.target && event.target.closest ? event.target.closest("a[href]") : null;
     if (!anchor) return;
