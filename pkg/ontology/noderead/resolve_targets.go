@@ -38,7 +38,7 @@ func (s *Scope) parseResolveTargets(ctx context.Context, req ResolveRequest) ([]
 		if input == "" {
 			continue
 		}
-		if ref, ok := parseNodeRefJSON(input); ok {
+		if ref, ok := ParseNodeRefJSON(input); ok {
 			parsed := parsedResolveTarget{Input: input, Ref: ref}
 			explicitPositions = append(explicitPositions, len(targets))
 			targets = append(targets, parsed)

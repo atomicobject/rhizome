@@ -66,6 +66,12 @@ func TestPreparedQueryExactNotePathsRejectsBroadAndMixedRoots(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, []string{"notes/example.md"}, paths)
 
+	literal, errs := Prepare(env.execSchema, `{ note(path: "{drafts}/plan.md") { title } }`)
+	require.Empty(t, errs)
+	paths, ok = literal.ExactNotePaths()
+	require.True(t, ok)
+	require.Equal(t, []string{"{drafts}/plan.md"}, paths)
+
 	for _, raw := range []string{
 		`{ node(ref: "notes/example.md#details") { path } }`,
 		`{ node(ref: "notes/example.md#^example-block") { path } }`,

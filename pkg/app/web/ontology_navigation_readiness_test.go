@@ -115,7 +115,7 @@ type Before @node(matches: ["tag:before"]) { summary: String }
 type After @node(matches: ["tag:after"]) { summary: String }
 `)...)
 	require.NoError(t, os.WriteFile(schemaPath, schema, 0o644))
-	path := "specs/100-demo/changing.md"
+	path := "specs/100-demo/changing#type.md"
 	write := func(tag string) {
 		t.Helper()
 		require.NoError(t, os.WriteFile(filepath.Join(fixture.root, path), []byte("---\ntags: ["+tag+"]\n---\n# Changing\n"), 0o644))
@@ -135,7 +135,12 @@ type After @node(matches: ["tag:after"]) { summary: String }
 	query := func() *httptest.ResponseRecorder {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		req := newApplicationRequest(http.MethodPost, "/api/v1/graphql", strings.NewReader(`{"query":"{ node(ref: \"specs/100-demo/changing.md\") { resolvedType workspace { version } } }"}`)).WithContext(ctx)
+		body, err := json.Marshal(map[string]any{
+			"query":     `query($ref: String!) { node(ref: $ref) { resolvedType workspace { version } } }`,
+			"variables": map[string]string{"ref": `{"notePath":"specs/100-demo/changing#type.md","kind":"NOTE"}`},
+		})
+		require.NoError(t, err)
+		req := newApplicationRequest(http.MethodPost, "/api/v1/graphql", bytes.NewReader(body)).WithContext(ctx)
 		req.Header.Set("Content-Type", "application/json")
 		res := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(res, req)

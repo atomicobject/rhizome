@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"strings"
@@ -173,8 +174,26 @@ func locatorGraphQLValue(locator ontology.NodeLocator) map[string]any {
 func nodeRefGraphQLValue(ref ontology.NodeRef) map[string]any {
 	kind := graphQLNodeKind(ref.Kind)
 	pathValue := ref.NotePath
+	locator := queryLocatorKey(ref)
+	if strings.Contains(ref.NotePath, "#") && !isCodeNodeKind(ref.Kind) {
+		// A literal hash in the path is indistinguishable from the fragment separator.
+		identity := ontology.NodeRef{Kind: ref.Kind, NotePath: ref.NotePath}
+		if ref.Kind != ontology.NodeKindNote {
+			switch {
+			case strings.HasPrefix(ref.Fragment, "^"):
+				identity.Fragment = ref.Fragment
+			case ref.Structural != "":
+				identity.Structural = ref.Structural
+			default:
+				identity.Fragment = ref.Fragment
+				identity.NodeID = ref.NodeID
+			}
+		}
+		encoded, _ := json.Marshal(identity)
+		locator = string(encoded)
+	}
 	return map[string]any{
-		"ref":        queryLocatorKey(ref),
+		"ref":        locator,
 		"notePath":   notePathForNodeKind(kind, ref.NotePath),
 		"path":       pathValue,
 		"fragment":   emptyNil(ref.Fragment),

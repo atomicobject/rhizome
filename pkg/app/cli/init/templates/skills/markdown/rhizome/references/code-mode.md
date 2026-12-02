@@ -44,7 +44,7 @@ const result = await rzm.ontologyQuery({ query: `{
 return result.ok ? result.payload : result;
 ```
 
-Query fields shared by all results on their interface root. Select fields specific to a concrete type inside `... on ConcreteType { ... }`; `__typename` identifies the concrete note, section, or code type. Use types and fields discovered in the current vault. Preserve GraphQL `errors` and `extensions.typedRoots` with the selected data, and continue pagination when the question needs the complete set. Reuse the fragments for later queries while their schema remains current.
+Query fields shared by all results on their interface root. Select fields specific to a concrete type inside `... on ConcreteType { ... }`; `__typename` identifies the concrete note, section, or code type. Use types and fields discovered in the current vault. Preserve GraphQL `errors` and `extensions.typedRoots` with the selected data, and continue pagination when the question needs the complete set. Reuse the fragments for later queries while their schema remains current. When native `@neighbors` edges cover only a subset of authored references, `workspace { fields { name links { value resolved ref { ref } } } }` returns authored field links with their resolution status. Use it when the extra projection is needed.
 
 ## Runtime access and sandbox recovery
 
@@ -91,7 +91,7 @@ A recipe run also returns its definition. For an answer, project `payload.result
 
 ## Three shapes that cover most work
 
-**Fan out, return one table.** `Promise.all` overlaps compatible calls, including provider requests, audited existing-index reads, and typed reads (`ontologyQuery`, `queryRecipe` runs, and `view` reads) that the vault runtime serves. Mutations take exclusive access, and after a connection writes, its typed reads run in-process so they see the write. Use `await` to order dependent calls. When reverse fields connect the records, one nested `ontologyQuery` usually beats many separate calls. Select only the fields the answer uses: `workspace` and `locator` project the source file for each record and cost several times `title` or a typed field. Keep `coverage` and `truncated` in the row: a capped caller list is not a count.
+**Fan out in bounded batches, return one table.** `Promise.all` overlaps compatible calls, including provider requests, audited existing-index reads, and typed reads (`ontologyQuery`, `queryRecipe` runs, and `view` reads) that the vault runtime serves. The client defaults to 8 active calls and rejects with `queue_full` when 32 calls are queued, so batch data-dependent fan-outs (for example, 4–6 items at a time) instead of launching an unbounded `Promise.all` over every discovered type or file. Mutations take exclusive access, and after a connection writes, its typed reads run in-process so they see the write. Use `await` to order dependent calls. When reverse fields connect the records, one nested `ontologyQuery` usually beats many separate calls. Select only the fields the answer uses: `workspace` and `locator` project the source file for each record and cost several times `title` or a typed field. Keep `coverage` and `truncated` in the row: a capped caller list is not a count.
 
 ```js
 const symbols = ["CallJSON", "CallCodeLocal", "Execute"];

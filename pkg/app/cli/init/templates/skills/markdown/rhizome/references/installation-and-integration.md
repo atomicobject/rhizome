@@ -98,6 +98,7 @@ Diagnose with `rzm init --check`, `rzm index --status`, and `rzm index --explain
 | An edited skill keeps its old version | Expected; an interactive `rzm init` offers the update |
 | Search is slow, noisy, or full of third-party or generated results | `rzm init --check` for proposed skips; otherwise `references/index-scope.md` |
 | `rzm init --check` lists Suggestions | They change what gets indexed or turn on a feature, so show them to the user; with consent, `rzm init --accept-suggestions` applies them along with the changes |
+| `installing Rhizome vX … 404` or pinned release unavailable | Name the pinned version as the failed layer; in the desktop app use its bundled-Rhizome recovery offer, and in the terminal ask the user before running an alternate binary whose version matches or is compatible with the index (never bypass a pin onto an older binary than the one that built the index) |
 
 ## When something is broken
 

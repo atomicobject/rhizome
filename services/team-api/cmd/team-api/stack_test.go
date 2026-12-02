@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -20,6 +21,12 @@ import (
 	"github.com/atomicobject/rhizome/pkg/teamapi/login"
 	"github.com/atomicobject/rhizome/pkg/teamapi/session"
 	"github.com/atomicobject/rhizome/pkg/teamapi/wire"
+	"github.com/atomicobject/rhizome/services/team-api/internal/config"
+	"github.com/atomicobject/rhizome/services/team-api/internal/devidp"
+	"github.com/atomicobject/rhizome/services/team-api/internal/fakeupstream"
+	"github.com/atomicobject/rhizome/services/team-api/internal/store"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestDevStack runs the whole local stack (gateway, development identity
@@ -295,53 +302,96 @@ func TestSecondGatewayOnTheSameDataDirRefusesToStart(t *testing.T) {
 // run returns and the store closes.
 func TestShutdownLetsInFlightPaidCallsFinish(t *testing.T) {
 	dir := t.TempDir()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	ln.Close()
-	ctx, cancel := context.WithCancel(context.Background())
-	ready := make(chan string, 1)
-	done := make(chan error, 1)
-	go func() {
-		done <- devWithReady(ctx, []string{"--listen", addr, "--data-dir", filepath.Join(dir, "data"), "--upstreams", "fake"}, ready)
-	}()
-	<-ready
-	origin := "http://" + addr
-	member := signIn(t, origin, dir, "member")
+	mux := http.NewServeMux()
+	upstream := httptest.NewServer(mux)
+	t.Cleanup(upstream.Close)
+	idp, err := devidp.New(devidp.Config{Issuer: upstream.URL + devIdPPath, ClientID: devClientID})
+	require.NoError(t, err)
+	mux.Handle(devIdPPath+"/", idp.Handler())
 
-	type result struct {
-		status int
-		err    error
-	}
-	call := make(chan result, 1)
+	const key = "test-provider-key"
+
+	limits := wire.DailyLimits{Requests: 10, InputBytes: 1 << 20, ChargeCredits: 1 << 20}
+	budget := map[string]int64{"voyage": 10_000_000_000}
+	raw, err := json.Marshal(config.Config{
+		Mode: config.ModeDev, Listen: "127.0.0.1:0", DataDir: dir,
+		Issuer: idp.Issuer(), ClientID: devClientID, AcceptedDomains: []string{"atomicobject.com"},
+		EligibilityMode: wire.EligibilityAll, PersonLimits: limits, GlobalLimits: limits,
+		ProviderDailyNanodollars: budget, MaxProviderDailyNanodollars: budget,
+		Upstreams: config.Upstreams{Voyage: upstream.URL},
+	})
+	require.NoError(t, err)
+	cfg, err := config.Parse(raw)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	ready, stopped := make(chan string, 1), make(chan struct{})
+	var runErr error
 	go func() {
-		req, _ := http.NewRequest(http.MethodPost, origin+wire.RouteVoyageEmbed, strings.NewReader(`{"model":"voyage-4-lite","input":["__fault:slow:700__ hello"]}`))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set(wire.HeaderIdempotencyKey, "shutdown-test-key")
-		resp, err := member.HTTPClient().Do(req)
-		if err != nil {
-			call <- result{err: err}
+		defer close(stopped)
+		runErr = run(ctx, cfg, providerKeys{Voyage: key, TypeSafe: key}, http.NewServeMux(), 0, ready)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-stopped:
+			require.NoError(t, runErr)
+		case <-time.After(10 * time.Second):
+			t.Error("gateway did not stop")
+		}
+	})
+	var addr string
+	select {
+	case addr = <-ready:
+	case <-stopped:
+		t.Fatalf("gateway failed to start: %v", runErr)
+	}
+	voyage := fakeupstream.NewVoyage(fakeupstream.Options{Key: key})
+	mux.HandleFunc("/v1/embeddings", func(w http.ResponseWriter, r *http.Request) {
+		// Keep the paid request in flight until shutdown has closed the listener.
+		cancel()
+		if !assert.Eventually(t, func() bool {
+			conn, err := net.DialTimeout("tcp", addr, time.Second)
+			if err != nil {
+				return true
+			}
+			conn.Close()
+			return false
+		}, 10*time.Second, 10*time.Millisecond) {
+			http.Error(w, "gateway still accepting connections", http.StatusServiceUnavailable)
 			return
 		}
-		_, _ = io.Copy(io.Discard, resp.Body)
-		resp.Body.Close()
-		call <- result{status: resp.StatusCode}
-	}()
-	time.Sleep(200 * time.Millisecond) // the call is now waiting on the slow provider
-	cancel()
-	select {
-	case err := <-done:
-		t.Fatalf("run returned (%v) before the in-flight call finished", err)
-	case r := <-call:
-		if r.err != nil || r.status != http.StatusOK {
-			t.Fatalf("in-flight call during shutdown: status %d, %v", r.status, r.err)
+		// The gateway must stay alive even when the provider has no result yet.
+		select {
+		case <-stopped:
+			t.Error("gateway exited with a dispatched, unsettled request")
+		case <-time.After(100 * time.Millisecond):
 		}
+		voyage.ServeHTTP(w, r)
+	})
+	origin := "http://" + addr
+	member := signIn(t, origin, dir, "member")
+	const idemKey = "shutdown-test-key"
+	requestCtx, cancelRequest := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancelRequest()
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, origin+wire.RouteVoyageEmbed, strings.NewReader(`{"model":"voyage-4-lite","input":["hello"]}`))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(wire.HeaderIdempotencyKey, idemKey)
+	resp, err := member.HTTPClient().Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	_, err = io.Copy(io.Discard, resp.Body)
+	require.NoError(t, err)
+	select {
+	case <-stopped:
 	case <-time.After(10 * time.Second):
-		t.Fatal("the in-flight call never finished")
+		t.Fatal("gateway did not drain the embed")
 	}
-	if err := <-done; err != nil {
-		t.Fatalf("run: %v", err)
-	}
+	db, err := store.Open(filepath.Join(dir, "team-api.db"))
+	require.NoError(t, err)
+	defer db.Close()
+	var state string
+	require.NoError(t, db.QueryRow("SELECT state FROM ledger_receipts WHERE idem_key = ?", idemKey).Scan(&state))
+	require.Equal(t, "succeeded", state)
 }

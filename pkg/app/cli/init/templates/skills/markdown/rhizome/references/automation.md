@@ -29,7 +29,7 @@ A module is a folder; its name is its id (`^[a-z0-9][a-z0-9-]{0,62}$`, not the n
   scripts/             files the actions and tasks run
 ```
 
-Skills stay in the harness skill folders, not in the module. `rzm validate modules` checks names, and `rzm <module>` lists the module's recipes and actions.
+Skills stay in the harness skill folders, not in the module. `rzm validate modules` checks names, and `rzm <module>` lists the module's recipes and actions. If a new module script is missing from Git, use `git check-ignore <path>` to confirm it is ignored, then add `-v` to identify the rule.
 
 ## Declare an action
 
@@ -45,7 +45,7 @@ timeout: 30s
 
 - `description` and `run` are required. Unknown keys are errors.
 - `inputs` are named in lowercase words joined by hyphens, each with a `kind` of `string`, `int`, `bool`, or `list`, optional `required`, and optional `enum` on `string` and `list`. Input that does not match is rejected before anything runs.
-- `run` holds exactly one of `script` (a module-relative code-mode script) or `command` (an argument list; `{module}` expands to the module folder).
+- `run` holds exactly one of `script` (a module-relative code-mode script) or `command` (an argument list; `{module}` expands to the module folder). For unindexed files the repository exposes, use `/api/v1/files/view` for known paths. The `/api/v1/files/tree` listing can omit unclassified files and is capped.
 - `timeout` defaults to 60 seconds and cannot exceed 5 minutes.
 
 A script action runs through read-write code mode with `input` set to `{ action, input, moduleDir, repoRoot }`, so the caller's values are at `input.input`. Whatever it returns is the result; returning `{ refused: "<reason>" }` refuses with that reason. A command receives the input as JSON on stdin and prints one JSON value: exit 0 is ok, exit 2 is refused with the last stderr line as the reason, anything else is an error.

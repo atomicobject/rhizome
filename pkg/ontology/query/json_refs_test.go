@@ -3,10 +3,67 @@ package query
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestReturnedRefsRoundTripWhenNotePathContainsHash(t *testing.T) {
+	const path = "notes/Budget#USD.md"
+	const schema = `
+type Focus implements Section {}
+type Budget @node(paths: ["notes/*.md"]) { focus: Focus @contains(level: H2, heading: "Focus") }
+type Project @node(paths: ["projects/*.md"]) { budget: Budget @link }
+`
+	notes := map[string]string{
+		"projects/office.md": "---\nbudget: '[[Dollar Budget]]'\n---\n# Office\n",
+		path:                 "---\naliases: [Dollar Budget]\n---\n# Budget\n\n## Focus\n\nTotal.\n",
+	}
+	env := newCustomQueryTestEnv(t, schema, notes)
+	lookup, errs := PrepareWithVariables(env.execSchema, `query($path: String!) {
+  budget(path: $path) { ref { ref } workspace { bodies { ref { ref } } } focus { ref { ref } } }
+  project(path: "projects/office.md") { workspace { fields { links { ref { ref } } } } }
+}`, map[string]any{"path": path})
+	require.Empty(t, errs)
+	result := Execute(context.Background(), env.deps(nil), env.schema, lookup)
+	require.Empty(t, result.Errors)
+	rows := result.Data["budget"].([]any)
+	require.Len(t, rows, 1)
+	budget := rows[0].(map[string]any)
+	rootRef := budget["ref"].(map[string]any)["ref"]
+	bodies := budget["workspace"].(map[string]any)["bodies"].([]any)
+	require.NotEmpty(t, bodies)
+	require.Equal(t, rootRef, bodies[0].(map[string]any)["ref"].(map[string]any)["ref"])
+	project := result.Data["project"].([]any)[0].(map[string]any)
+	fields := project["workspace"].(map[string]any)["fields"].([]any)
+	var links []any
+	for _, field := range fields {
+		links = append(links, field.(map[string]any)["links"].([]any)...)
+	}
+	require.Len(t, links, 1)
+	require.Equal(t, rootRef, links[0].(map[string]any)["ref"].(map[string]any)["ref"])
+
+	notes[path] = strings.Replace(notes[path], "## Focus", "More background.\n\n## Focus", 1)
+	updated := newCustomQueryTestEnv(t, schema, notes)
+
+	for title, record := range map[string]any{"Budget": budget, "Focus": budget["focus"]} {
+		t.Run(title, func(t *testing.T) {
+			locator := record.(map[string]any)["ref"].(map[string]any)["ref"]
+			read, errs := PrepareWithVariables(updated.execSchema, `query($ref: String!) {
+  node(ref: $ref) { title }
+  nodes(refs: [$ref]) { items { node { title } error { message } } }
+}`, map[string]any{"ref": locator})
+			require.Empty(t, errs)
+			next := Execute(context.Background(), updated.deps(nil), updated.schema, read)
+			require.Empty(t, next.Errors)
+			want := map[string]any{"title": title}
+			require.Equal(t, want, next.Data["node"])
+			items := next.Data["nodes"].(map[string]any)["items"].([]any)
+			require.Equal(t, []any{map[string]any{"node": want, "error": nil}}, items)
+		})
+	}
+}
 
 func TestNodeRootsResolveSerializedRefsBeforeExplicitPaths(t *testing.T) {
 	env := newCustomQueryTestEnv(t, `type Focus implements Section {} type Source @node(paths: ["notes/source.md"]) { focus: Focus @contains(level: H2, heading: "Focus") }`, map[string]string{
