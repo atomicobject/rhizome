@@ -28,9 +28,9 @@ Deliver the approved [citation design](../design/chat-citations.md) on Rhizome�
 
 - [x] A configured row exposes the record that supplied it and a query for its current neighbors.
 - [x] The Knowledge overview exposes the contributors behind a calculated count.
-- [ ] A draft preserves independently captured quotes and elements across screens.
-- [ ] A persisted conversation supplies selected data to its agent and highlights valid skills.
-- [ ] A live agent resolves and updates the intended fixture record while leaving its same-title neighbor untouched.
+- [x] A draft preserves independently captured quotes and elements across screens.
+- [x] A persisted conversation supplies selected data to its agent and highlights valid skills.
+- [x] A live agent resolves and updates the intended fixture record while leaving its same-title neighbor untouched.
 
 ## Plan
 
@@ -58,13 +58,19 @@ None recorded.
 
 - The configured-table browser regression failed on opening Chat before composer integration and passed after integration. In the structured-record browser suite, selecting the source binding for a YAML property identified its exact address `/services/0/details` and its canonical record lookup returned “Booking service”.
 
+- A fresh Codex conversation combined a selected work item and a sentence quoted from another tab, then received an update request from a third screen. The agent updated the work item’s next step, queried the saved field and project, and returned Lantern. An independent comparison of all 29 authored fixture files found a one-line change to the selected record. The identically titled Harbor record kept its original contents. [Selected work item](2026-12-02-17-42-chat-citations/materials/selected-work-item.png) · [Draft with both sources](2026-12-02-17-42-chat-citations/materials/decision-and-work-item.png) · [Agent’s answer](2026-12-02-17-42-chat-citations/materials/agent-update-query.png) · [Executed query, diff and both records](2026-12-02-17-42-chat-citations/materials/selected-record-update.json)
+
+- An earlier Problems run identified the broken link and the unrelated decision from saved evidence. Its shell lookup failed. It established historical capture only. The council requested a current-status lookup that compares the diagnostic’s issue key, and a field-specific membership lookup for a count with missing contributor identities. Both corrected GraphQL queries were executed against the fixture. The diagnostic key matched one current issue, and Harbor returned six distinct work items, including the same-title Harbor record. [Picked diagnostic](2026-12-02-17-42-chat-citations/materials/selected-problem.png) · [Actual query results](2026-12-02-17-42-chat-citations/materials/current-issue-and-members.json)
+
+- The integrated browser suite exercised attachment from a sandboxed HTML note and a same-origin custom experience, and sent an HTML-note quote through the real message API. [HTML note selection](2026-12-02-17-42-chat-citations/materials/selected-html-note.png) · [Custom experience selection](2026-12-02-17-42-chat-citations/materials/selected-custom-view.png)
+
 ## Compounding Follow-ups
 
 Keep the submitted conversation and selected record paths with the release evidence so future changes can repeat the ambiguity check.
 
 ## Closure Checklist
 
-- [ ] Verify storage, provider input and selected sources in the built app.
+- [x] Verify storage, provider input and selected sources in the built app.
 - [ ] Resolve implementation review and record repository gate results.
 - [ ] Link the pull request and mark the delivered scope.
 

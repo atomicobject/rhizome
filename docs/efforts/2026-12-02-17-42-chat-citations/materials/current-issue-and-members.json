@@ -1,0 +1,87 @@
+{
+  "diagnostic": {
+    "query": "query CurrentWarning($check: String!, $kind: String!, $key: String) {\n        validation(check: $check, scopeKind: $kind, scopeKey: $key) {\n          status generation publishedGeneration staleReason checks { name outcome issueCount issues(first: 100) { issueKey message path line } }\n        }\n      }",
+    "variables": {
+      "check": "broken_links",
+      "key": "notes/December review.md",
+      "kind": "note"
+    },
+    "result": {
+      "status": "ok",
+      "generation": 40,
+      "publishedGeneration": 40,
+      "staleReason": null,
+      "checks": [
+        {
+          "name": "broken_links",
+          "outcome": "completed",
+          "issueCount": 1,
+          "issues": [
+            {
+              "issueKey": "issue:v1:df0f9efe738980924715c0fa146dc86e697e4d489af0d4c5c0e5c4a5b7a8bbce",
+              "message": "Missing note target [[Missing inspection log]]; create the note or retarget the authored link without dropping its fragment.",
+              "path": "notes/December review.md",
+              "line": 11
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "membership": {
+    "query": "query CurrentMembers($ref: String!) { node(ref: $ref) { ... on TvProject { workItems(first: 25) { title ref { notePath fragment nodeId } } } } }",
+    "variables": {
+      "ref": "notes/type-views/projects/harbor.md"
+    },
+    "result": [
+      {
+        "title": "Anchor chain inspection",
+        "ref": {
+          "notePath": "notes/type-views/items/anchor-chain.md",
+          "fragment": null,
+          "nodeId": null
+        }
+      },
+      {
+        "title": "Crane rail alignment along the northern harbor",
+        "ref": {
+          "notePath": "notes/type-views/items/crane-rails.md",
+          "fragment": null,
+          "nodeId": null
+        }
+      },
+      {
+        "title": "Dock ledger export",
+        "ref": {
+          "notePath": "notes/type-views/items/dock-ledger.md",
+          "fragment": null,
+          "nodeId": null
+        }
+      },
+      {
+        "title": "Harbor map refresh",
+        "ref": {
+          "notePath": "notes/type-views/items/harbor-map.md",
+          "fragment": null,
+          "nodeId": null
+        }
+      },
+      {
+        "title": "Ice boom retrofit",
+        "ref": {
+          "notePath": "notes/type-views/items/ice-boom.md",
+          "fragment": null,
+          "nodeId": null
+        }
+      },
+      {
+        "title": "East beacon timing",
+        "ref": {
+          "notePath": "notes/type-views/items/west-beacon.md",
+          "fragment": null,
+          "nodeId": null
+        }
+      }
+    ]
+  }
+}
