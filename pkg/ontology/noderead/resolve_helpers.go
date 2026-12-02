@@ -49,7 +49,8 @@ func (s *Scope) resolveFragmentByProjection(ctx context.Context, notePath string
 	return ref, nil
 }
 
-func parseNodeRefJSON(input string) (ontology.NodeRef, bool) {
+// ParseNodeRefJSON recognizes the serialized reference accepted by node reads.
+func ParseNodeRefJSON(input string) (ontology.NodeRef, bool) {
 	if !strings.HasPrefix(strings.TrimSpace(input), "{") {
 		return ontology.NodeRef{}, false
 	}

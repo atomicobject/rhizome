@@ -34,7 +34,7 @@ async function readPerf(vaultPath: string, since: string): Promise<PerfResult> {
       env: {
         ...process.env,
         // Same flags and caches as run-e2e-server.mjs, so the build is reused.
-        GOFLAGS: [process.env.GOFLAGS, "-tags=e2efake"].filter(Boolean).join(" "),
+        GOFLAGS: [process.env.GOFLAGS, "-tags=e2efake,webui"].filter(Boolean).join(" "),
         GOCACHE: process.env.GOCACHE || path.join(repoRoot, ".gocache"),
         GOMODCACHE: process.env.GOMODCACHE || path.join(repoRoot, ".gomodcache"),
         GOTMPDIR: process.env.GOTMPDIR || path.join(repoRoot, ".gotmp"),

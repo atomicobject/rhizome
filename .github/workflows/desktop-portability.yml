@@ -137,7 +137,7 @@ jobs:
           mkdir -p .tmp/desktop-portability
           printf '%s\n' "$team_origin" > .tmp/desktop-portability/team-api-origin.txt
           npm run build --prefix web
-          go build -mod=vendor -tags fts5 \
+          go build -mod=vendor -tags fts5,webui \
             -ldflags "-X github.com/atomicobject/rhizome/pkg/vault/version.Version=0.0.0 -X github.com/atomicobject/rhizome/pkg/teamapi/session.DefaultOrigin=$team_origin" \
             -o ".tmp/desktop-portability/rzm$(go env GOEXE)" .
           node --input-type=module -e 'import { resolve } from "node:path"; console.log("RZM_DESKTOP_PREBUILT_RZM=" + resolve(".tmp/desktop-portability/rzm" + (process.platform === "win32" ? ".exe" : "")))' >> "$GITHUB_ENV"

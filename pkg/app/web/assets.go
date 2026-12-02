@@ -1,3 +1,5 @@
+//go:build webui
+
 package web
 
 import (
@@ -5,11 +7,8 @@ import (
 	"io/fs"
 )
 
-//go:embed assets/dist/*
+//go:embed assets/dist/index.html assets/dist
 var embeddedAssets embed.FS
-
-//go:embed openapi.yaml
-var embeddedOpenAPIYAML []byte
 
 // Assets returns the embedded UI assets filesystem.
 func Assets() fs.FS {

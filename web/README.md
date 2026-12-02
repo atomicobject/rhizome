@@ -16,7 +16,7 @@ The typecheck scripts run the stable TypeScript 7 native compiler explicitly.
 `openapi-typescript@7.13.0` still consumes the legacy TypeScript API and declares
 compatibility with TypeScript 5 only; it is not used for application typechecks.
 
-The OpenAPI source lives at `pkg/app/web/openapi.yaml` so the Go binary can embed API discovery alongside the UI assets. The build outputs to `pkg/app/web/assets/dist` so the Go binary can embed the assets.
+The OpenAPI source lives at `pkg/app/web/openapi.yaml` so the Go binary can embed API discovery alongside the UI assets. The build outputs to `pkg/app/web/assets/dist` which Git ignores. Run `make build` to build the UI and embed it with the `webui` Go build tag. Plain Go tests and `NO_WEB=1 make build` work without generated assets.
 
 ## Dev Server
 

@@ -192,7 +192,13 @@ func (p *PreparedQuery) selectedNotePaths(rawOnly bool) (notePaths []string, ok 
 				if raw == "" {
 					raw = strings.TrimSpace(stringValue(args["ref"]))
 				}
-				if hash := strings.IndexByte(raw, '#'); hash >= 0 {
+				if ref, parsed := noderead.ParseNodeRefJSON(raw); parsed {
+					if rawOnly || isCodeNodeKind(ref.Kind) {
+						ok = false
+						continue
+					}
+					raw = ref.NotePath
+				} else if hash := strings.IndexByte(raw, '#'); hash >= 0 {
 					if rawOnly {
 						ok = false
 						continue

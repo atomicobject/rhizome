@@ -411,10 +411,8 @@ func (d *dispatch) runHandler(h Handler, ev Event, emitted map[string]bool, budg
 	stdout := &boundedBuffer{limit: maxHandlerOutputBytes}
 	stderr := &boundedBuffer{limit: 2000}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	configureProcessTree(cmd)
-	cmd.Cancel = func() error { return killProcessTree(cmd) }
 	cmd.WaitDelay = 100 * time.Millisecond
-	runErr := cmd.Run()
+	runErr := runProcessTree(ctx, cmd)
 	errText := strings.TrimSpace(stderr.String())
 	if ctx.Err() != nil {
 		return nil, "", fmt.Errorf("timed out after %s", limit.Round(time.Millisecond))

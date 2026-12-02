@@ -41,7 +41,7 @@ Choose a mount independently of the source:
 
 `group` belongs only on `group` and `standalone` mounts; validation reports it, and the view ignores it, on the others.
 
-Mount a view whose source is one type or interface on that type or interface, so it appears in that collection's view list rather than as a second rail entry beside the type. Use `standalone` only for a dashboard spanning several types or when the user explicitly asks for a dedicated sidebar entry.
+Mount a view whose source is one type or interface on that type or interface, so it appears in that collection's view list rather than as a second rail entry beside the type. Use `standalone` only for a dashboard spanning several types or when the user explicitly asks for a dedicated sidebar entry. For a multi-area experience, mount Home on the group (`default: true`), mount each area with `{ kind: standalone, group: <Group> }`, let the rail fold type lists under `Types` (with `mount.default: true` on custom type lists), and hide record-launched utilities with `mount.hidden: true`; see `custom-views`.
 
 When a native view customizes the type's standard Table, Cards, or Board (columns, card fields, sort, grouping), add `replaceGenerated: true`:
 
@@ -117,6 +117,6 @@ A repository definition with a bundled view's id replaces it. To customize the b
 
 ## Verify the mounted result
 
-Run `rzm validate views`, inspect the catalog again, and open the actual type row, group label, or node workspace. The group caret expands navigation; its label opens the workspace. Verify the default and selector alternatives, contextual links, and staged edits where present. A direct `/views/<id>` page also needs concrete context when its code depends on a type, group, or node; the kit's `customViewHref` constructs it.
+Run `rzm validate views`, inspect the catalog again, and open the actual type row, group label, or node workspace, clicking real record links inside the mounted workspace (not only CLI queries). The group caret expands navigation; its label opens the workspace. Verify the default and selector alternatives, contextual links, and staged edits where present. A direct `/views/<id>` page also needs concrete context when its code depends on a type, group, or node; the kit's `customViewHref` constructs it.
 
 A reusable group page needs only a generic registration and the shared context and services, as the bundled group views show. Group membership is navigation metadata, never an ontology relationship.

@@ -548,6 +548,7 @@ func TestCoreRhizomeSkillRoutesToDirectFocusedReferences(t *testing.T) {
 	expectedRefs := []string{
 		"automation.md",
 		"code-mode.md",
+		"companion-skills.md",
 		"configuration.md",
 		"customization.md",
 		"diagnostics.md",

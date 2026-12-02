@@ -1,7 +1,7 @@
 ---
 summary: "Design constraints and review checklist for the typed GraphQL query layer: SDL-driven execution, SQLite pushdown, and saved query recipes."
 reference-kind: guide
-last-verified: 2026-11-17
+last-verified: 2026-12-02
 code-paths:
   - pkg/ontology/query
   - pkg/ontology/pushdown
@@ -29,7 +29,7 @@ Entry points: `query.BuildExecutableSchema`, `query.Prepare` / `PrepareWithVaria
 
 - **Explicit note paths use canonical indexed spelling.** `rootNote` and `rootNode` share `Scope.StoredNotePaths` with node resolution. The requested text stays in `requestedRef`; returned references and note paths retain the indexed directory-entry spelling. AO KB verification associates batch success with `requestedRef`, so canonical casing is not mistaken for missing coverage.
 
-- Serialized canonical node refs in `node(ref:)` and `nodes(refs:)` resolve through the shared node resolver before path classification. JSON path values do not become literal filenames; stale structural selectors remain errors.
+- Serialized canonical node refs in `node(ref:)` and `nodes(refs:)` resolve through the shared node resolver before path classification. A returned `NodeRef.ref` for a note or section in a filename containing `#` uses this serialized form so a subsequent read resolves the same record. Stale structural selectors remain errors.
 
 
 **Native RECORD reads (SPEC-0133).** RECORD types implement Node without Section or fabricated levels. Summary roots use indexed source presence/value rows and preserve empty strings and repeated occurrences. Rich content, child collections, workspace and locators use the scoped prepared host. `workspace.source` and `bodies.source` expose native source-value JSON with representation, media type and source provenance; web adapters keep it out of Markdown and heading projections. `LocalGraphEdge.occurrences` exposes authored reference occurrence/member evidence. Every workspace/body capability overlay calls the existing `ApplySourceOwnership`.
@@ -51,7 +51,7 @@ Native source values expose optional `scalarText` for numbers and `keyText` for 
 
 - **Section neighbors include provider-authored links.** Indexed incoming ontology and document links select candidate source paths before any body is read. Touched overlays also participate. Current executable-provider link facts are authoritative for every format, including Markdown, through the shared read scope; do not reparse raw source to replace an empty provider link set. Admit only paths in the canonical note cache, skip already scanned sources, require authored-link extraction capability, and use shared projected-link resolution. Catalog ownership and capabilities, rather than a format-name switch, govern participation.
 
-- **Selected navigation waits for publication.** `SelectedNotePaths` identifies singular canonical note/node roots, including fragments and workspace selections, without granting early raw-note readiness. After complete readiness, the web server waits for existing selected sources to have provider-current metadata and a catalog witness matching that source content hash and schema. Existing rows from an earlier source version do not establish readiness. Intentional empty projections and absent sources remain final misses.
+- **Selected navigation waits for publication.** `SelectedNotePaths` identifies singular canonical note/node roots, including serialized refs, fragments and workspace selections, without granting early raw-note readiness. After complete readiness, the web server waits for existing selected sources to have provider-current metadata and a catalog witness matching that source content hash and schema. Existing rows from an earlier source version do not establish readiness. Intentional empty projections and absent sources remain final misses.
 - **HTTP GraphQL and query-recipe admission checks the published schema.** The startup gate alone does not certify later schema edits. Broad and selected typed reads require a ready schema state with the current materialization version and the schema hash used to prepare the request, before cache lookup or execution. Ordinary metadata updates can still read the last published catalog. Selected-path polling keeps that preparation schema for its catalog witnesses and rejects a schema mismatch before its deadline. Unpublished or mismatched schemas return retryable `INDEX_INITIALIZING` responses; exact raw-note admission keeps its provider-current fact snapshot.
 - **Root source semantics are explicit.** Every `NoteNode` exposes `format`, `sourceRepresentation`, `evidenceRepresentation`, and `sourceCapabilities`. `content` remains authored raw UTF-8; provider search regions remain derived evidence. Capability values come from the executable runtime for the current admitted row rather than filename inference.
 

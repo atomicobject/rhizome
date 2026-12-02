@@ -306,7 +306,7 @@ func rhizomeGitIgnoreBody() string {
 		"!tasks/**",
 		"!views/",
 		"!views/**",
-		"agent/",
+		"/agent/",
 	}
 	return strings.Join(lines, "\n") + "\n"
 }

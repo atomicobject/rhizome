@@ -61,7 +61,7 @@ export default defineConfig({
     env: {
       RHIZOME_REPO_ROOT: repoRoot,
       RHIZOME_E2E_PORT: String(port),
-      GOFLAGS: [process.env.GOFLAGS, "-tags=e2efake"].filter(Boolean).join(" "),
+      GOFLAGS: [process.env.GOFLAGS, "-tags=e2efake,webui"].filter(Boolean).join(" "),
     },
   },
 });
