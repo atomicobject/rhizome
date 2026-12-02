@@ -140,6 +140,38 @@ test('an edit saved while refresh publishes is kept, never overwritten or remove
   assert.equal((await check({...options, exportModel: withoutGroup(options), checkDependencies: deps})).bindingsReady, true);
 });
 
+// An editor can save a view at any moment, including as refresh starts the rename that replaces
+// or removes it. Refresh moves the live view aside before judging it, so that save is either
+// judged as an edit or lands on a path refresh then never replaces.
+for (const [when, save] of [['as', 'before'], ['just after', 'after']]) {
+  test(`an edit saved ${when} refresh moves a view is kept`, async t => {
+    const options = await fixture(t);
+    await refresh(options);
+    const list = view(options, 'AOKBModel_service_product_list.yaml');
+    const record = view(options, 'AOKBModel_group_product.yaml');
+    const saved = new Set();
+    const renameFile = async (from, to) => {
+      const file = [list, record].find(file => (from === file || to === file) && !saved.has(file));
+      if (file) saved.add(file);
+      if (file && save === 'before') await writeFile(file, '# saved at the last moment\n');
+      await rename(from, to);
+      if (file && save === 'after') await writeFile(file, '# saved at the last moment\n');
+    };
+    const manifest = await refresh({...options, exportModel: withoutGroup(options), renameFile});
+    assert.equal(await readFile(list, 'utf8'), '# saved at the last moment\n', 'the regenerated view keeps the save');
+    assert.deepEqual([...saved].sort(), [record, list].sort(), 'refresh renames each view it replaces or removes');
+    if (save === 'before') {
+      assert.equal(await readFile(path.join(options.directory, 'kept-views/AOKBModel_group_product.yaml'), 'utf8'), '# saved at the last moment\n');
+      await assert.rejects(readFile(record), {code: 'ENOENT'});
+    } else {
+      assert.equal(await readFile(record, 'utf8'), '# saved at the last moment\n', 'a save after the move is never removed');
+    }
+    assert.ok(kept(manifest).includes('.rhizome/modules/ao-kb/views/knowledge/AOKBModel_service_product_list.yaml'));
+    assert.equal(manifest.generatedHashes['../views/knowledge/AOKBModel_service_product_list.yaml'], hash(render(recorded).views['AOKBModel_service_product_list.yaml']));
+    assert.equal((await readJSON(path.join(options.directory, 'manifest.json'))).status, 'ready');
+  });
+}
+
 test('a KB refreshed before collection views gains them, keeping a view edited or authored outside refresh', async t => {
   const options = await fixture(t);
   await refresh(options);
