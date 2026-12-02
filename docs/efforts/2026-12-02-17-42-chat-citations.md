@@ -54,6 +54,10 @@ None recorded.
 
 - 2026-12-02T22:51:00Z. In the running fixture, two table rows share the title “East beacon timing.” Clicking **Add to chat** on the Lantern row emitted its full record reference. Executing its generated ontology query returned the selected path and an outbound project edge to Lantern. This was a renderer and query check, in advance of agent delivery.
 
+- In a fresh Codex chat in the synthetic vault, the person selected “East beacon timing” in Work items, selected “Harbor” in Lane projects, navigated to Problems, then sent the draft. Chat recognized `$beacon-review`. The stored message and actual provider input retained both source pages. The agent inspected both attachments, executed a parameterized GraphQL query, found the selected work item’s project was Lantern, and distinguished it from Harbor. Reloading the Agent page restored both chips and the answer. [Composer](2026-12-02-17-42-chat-citations/materials/two-sources-in-chat.png) · [Answer](2026-12-02-17-42-chat-citations/materials/agent-membership-query.png) · [Stored selections, provider input, executed query and result](2026-12-02-17-42-chat-citations/materials/two-source-query.json)
+
+- The configured-table browser regression failed on opening Chat before composer integration and passed after integration. In the structured-record browser suite, selecting the source binding for a YAML property identified its exact address `/services/0/details` and its canonical record lookup returned “Booking service”.
+
 ## Compounding Follow-ups
 
 Keep the submitted conversation and selected record paths with the release evidence so future changes can repeat the ambiguity check.
