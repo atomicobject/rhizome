@@ -213,6 +213,34 @@ describe("NoteTab navigation", () => {
     expect(window.location.hash).toBe("");
     expect(reads()).toEqual(["notes/a.md", "notes/a.md#section-b"]);
   });
+  it("title-cases a breadcrumb that falls back to the file stem and keeps an authored single word", async () => {
+    http.onGraphQL("PublicNodeDetail", (request) => {
+      const ref = requestedRef(request);
+      const result = reply(ref);
+      const node = result.data?.node;
+
+      if (node && !ref.includes("#"))
+        node.title = ref.includes("requirements") ? "requirements" : "nginx";
+
+      return jsonReply(result);
+    });
+
+    for (const [path, crumb] of [
+      ["notes/requirements.md", "Requirements"],
+      ["notes/web.md", "nginx"],
+    ]) {
+      window.history.replaceState({}, "", `/notes?note=${encodeURIComponent(path)}#section-b`);
+      const { unmount } = render(<Harness />);
+
+      await screen.findByText("Body for section-b");
+      expect(
+        within(screen.getByRole("navigation", { name: "Node path" })).getByRole("button", {
+          name: crumb,
+        }),
+      ).toBeVisible();
+      unmount();
+    }
+  });
   it("returns to the file root from a same-file link and an explicit root open", async () => {
     serve();
     render(<Harness />);

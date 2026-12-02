@@ -38,6 +38,18 @@ function crumbAnchor(anchor: string | null): string {
   return anchor && !/^record(-pos)?:/.test(anchor) ? anchor : "";
 }
 
+/** The name a crumb falls back to: its anchor, else its file name without the extension. */
+function crumbStem(anchor: string | null, path: string | null): string {
+  return (
+    crumbAnchor(anchor) ||
+    path
+      ?.split("/")
+      .at(-1)
+      ?.replace(/\.[^.]+$/, "") ||
+    ""
+  );
+}
+
 // Memoized so a retained tab skips shell renders whose props it does not read.
 export const NoteTab = memo(function NoteTab({
   tab,
@@ -441,9 +453,8 @@ export const NoteTab = memo(function NoteTab({
                 >
                   {readableTitle(
                     pane.workspace?.content?.title,
-                    crumbAnchor(pane.anchor) ||
-                      pane.path?.split("/").at(-1)?.replace(/\.md$/i, "") ||
-                      "Note",
+                    crumbStem(pane.anchor, pane.path) || "Note",
+                    crumbStem(pane.anchor, pane.path),
                   )}
                 </button>
               ))}
@@ -452,6 +463,7 @@ export const NoteTab = memo(function NoteTab({
                 {readableTitle(
                   current.workspace?.content?.title,
                   crumbAnchor(current.anchor) || "Node",
+                  crumbAnchor(current.anchor),
                 )}
               </span>
             </nav>

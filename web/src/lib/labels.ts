@@ -56,14 +56,21 @@ const slug = /^\p{Ll}[\p{Ll}\d]*(?:[-_][\p{Ll}\d]+)*$/u;
 /**
  * A label for a node that may lack an authored title. An authored title keeps
  * its casing; a slug title (`section-b`, a file stem or record key the server
- * fell back to, such as `requirements`) or, with no title, the fallback reads in title case:
- * "Section B". Only all-lowercase words and hyphen or underscore runs of them count as slugs,
- * so `iPhone` and `COVID-19` pass through unchanged.
+ * fell back to) or, with no title, the fallback reads in title case:
+ * "Section B". Only all-lowercase hyphen or underscore runs count as slugs, so
+ * `iPhone` and `COVID-19` pass through unchanged. A single lowercase word may be
+ * authored (`nginx`), so it counts only when it is the node's `stem`, such as
+ * `requirements` for requirements.md.
  */
-export function readableTitle(title: string | null | undefined, fallback = ""): string {
+export function readableTitle(
+  title: string | null | undefined,
+  fallback = "",
+  stem?: string,
+): string {
   const authored = displayTitle(title);
 
-  if (authored && !slug.test(authored)) return authored;
+  if (authored && !(slug.test(authored) && (/[-_]/.test(authored) || authored === stem)))
+    return authored;
 
   return humanizeName(authored || fallback).replace(
     /(^|\s)(\p{Ll})/gu,
