@@ -51,13 +51,13 @@ export function displayTitle(title: string | null | undefined): string {
     .trim();
 }
 
-const slug = /^[\p{Ll}\d]+(?:[-_][\p{Ll}\d]+)+$/u;
+const slug = /^\p{Ll}[\p{Ll}\d]*(?:[-_][\p{Ll}\d]+)*$/u;
 
 /**
  * A label for a node that may lack an authored title. An authored title keeps
  * its casing; a slug title (`section-b`, a file stem or record key the server
- * fell back to) or, with no title, the fallback reads in title case:
- * "Section B". Only all-lowercase hyphen or underscore runs count as slugs,
+ * fell back to, such as `requirements`) or, with no title, the fallback reads in title case:
+ * "Section B". Only all-lowercase words and hyphen or underscore runs of them count as slugs,
  * so `iPhone` and `COVID-19` pass through unchanged.
  */
 export function readableTitle(title: string | null | undefined, fallback = ""): string {

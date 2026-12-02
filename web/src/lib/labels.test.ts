@@ -62,7 +62,6 @@ describe("readableTitle", () => {
     expect(readableTitle("**iPhone** rollout")).toBe("iPhone rollout");
     expect(readableTitle("iPhone", "fallback")).toBe("iPhone");
     expect(readableTitle("COVID-19")).toBe("COVID-19");
-    expect(readableTitle("overview")).toBe("overview");
   });
 
   it("title-cases a slug title or, with no title, the fallback", () => {
@@ -70,6 +69,7 @@ describe("readableTitle", () => {
       "Patient Reminders Sent Day Before",
     );
     expect(readableTitle("open_questions")).toBe("Open Questions");
+    expect(readableTitle("requirements")).toBe("Requirements");
     expect(readableTitle("", "section-b")).toBe("Section B");
     expect(readableTitle(undefined, "AssertionSources")).toBe("Assertion Sources");
     expect(readableTitle(null, "Node")).toBe("Node");
