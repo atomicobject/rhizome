@@ -18,8 +18,9 @@ patterns as JSON: {"added": [...]}. An absent list starts with **/*.md.
 
 Used by module scripts, such as the AO KB binding compiler, that compute which
 sources indexing needs.`,
-		Hidden: true,
-		Args:   cobra.MinimumNArgs(1),
+		Hidden:       true,
+		SilenceUsage: true,
+		Args:         cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cwd, err := commandEnvFromContext(cmd.Context()).Getwd()
 			if err != nil {
