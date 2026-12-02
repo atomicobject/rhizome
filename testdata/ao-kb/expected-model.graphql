@@ -418,6 +418,7 @@ type AOKBModel_event_single implements AOKBModel_event & AOKBModelRecord @node(l
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/collections.yaml"], select: "collections[].events", key: {field: "type"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "type", space: "ao:single", logicalKind: "event", sourceOrder: 1, container: "AOKBModel_collection_single") {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "type")
   v_concepts: [String!] @field(path: "concepts")
   v_note: String @field(path: "note")
   v_statuses: [String!] @field(path: "statuses") @references(to: ["AOKBModel_status"], mode: STRICT, values: ELEMENTS, allowWildcard: true, edge: {name: "serves", direction: OUTBOUND})
@@ -470,6 +471,7 @@ type AOKBModel_flag_single implements AOKBModel_flag & AOKBModelRecord @node(loc
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/statuses.yaml"], select: "flags", key: {field: "key"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "key", space: "ao:single", logicalKind: "flag", sourceOrder: 1) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "key")
   v_agreed_5f_on: String @field(path: "agreed_on")
   v_agreement: String @field(path: "agreement")
   v_attested_5f_by: String @field(path: "attested_by")
@@ -576,6 +578,7 @@ type AOKBModel_journey_single implements AOKBModel_journey & AOKBModelRecord @no
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/story-map.yaml"], select: "journeys", key: {field: "name"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "name", space: "ao:single", logicalKind: "journey", sourceOrder: 1) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "name")
 }
 
 interface AOKBModel_journey_2d_map { aoValue: String }
@@ -652,6 +655,7 @@ type AOKBModel_non_2d_screen_single implements AOKBModel_non_2d_screen & AOKBMod
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/screens.yaml"], select: "non_screens", key: {field: "name"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "name", space: "ao:single", logicalKind: "non-screen", sourceOrder: 1) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "name")
   v_components: [String!] @field(path: "components") @references(to: ["AOKBModel_component"], mode: STRICT, values: MAPPING_KEYS, allowWildcard: true)
   v_concepts: [String!] @field(path: "concepts")
   v_note: String @field(path: "note")
@@ -888,6 +892,7 @@ type AOKBModel_question_single implements AOKBModel_question & AOKBModelRecord @
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/questions.yaml"], select: "questions", key: {field: "q"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "q", space: "ao:single", logicalKind: "question", sourceOrder: 1) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "q")
   v_note: String @field(path: "note")
   v_unblocks: [String!] @field(path: "unblocks") @references(to: ["AOKBModel_question"], mode: STRICT, values: ELEMENTS, allowWildcard: true, edge: {name: "gated-by", direction: INBOUND})
 }
@@ -898,6 +903,7 @@ type AOKBModel_release_single implements AOKBModel_release & AOKBModelRecord @no
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/story-map.yaml"], select: "releases", key: {field: "key"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "key", space: "ao:single", logicalKind: "release", sourceOrder: 1) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "key")
   v_concepts: [String!] @field(path: "concepts")
   v_flows: [String!] @field(path: "flows") @references(to: ["AOKBModel_flow"], mode: STRICT, values: ELEMENTS, allowWildcard: true, edge: {name: "made-of", direction: OUTBOUND})
   v_later: Boolean @field(path: "later")
@@ -1203,6 +1209,7 @@ type AOKBModel_status_single implements AOKBModel_status & AOKBModelRecord @node
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/statuses.yaml"], select: "statuses", key: {field: "key"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "key", space: "ao:single", logicalKind: "status", sourceOrder: 1) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "key")
   v_agreed_5f_on: String @field(path: "agreed_on")
   v_agreement: String @field(path: "agreement")
   v_attested_5f_by: String @field(path: "attested_by")
@@ -1313,6 +1320,7 @@ type AOKBModel_timer_single implements AOKBModel_timer & AOKBModelRecord @node(l
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/transitions.yaml"], select: "timers", key: {field: "key"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "key", space: "ao:single", logicalKind: "timer", sourceOrder: 1) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "key")
   v_concepts: [String!] @field(path: "concepts")
   v_job: String @field(path: "job") @references(to: ["AOKBModel_worker_2d_job"], mode: TOLERANT, values: VALUE, allowWildcard: true)
   v_supported_5f_by: [String!] @field(path: "supported_by") @references(to: ["Assertion"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, allowWildcard: false, edge: {name: "evidenced-by", direction: OUTBOUND})
@@ -1358,6 +1366,7 @@ type AOKBModel_user_single implements AOKBModel_user & AOKBModelRecord @node(loc
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/users.yaml"], select: "users", key: {field: "code"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "code", space: "ao:single", logicalKind: "user", sourceOrder: 1) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "code")
   v_concepts: [String!] @field(path: "concepts")
   v_name: String @field(path: "name")
   v_needs_5f_parent: Boolean @field(path: "needs_parent")

@@ -788,6 +788,7 @@ type AOKBModel_event_product implements AOKBModel_event & AOKBModelRecord @node(
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["products/alpha/artifacts/_assets/_model/collections.yaml"], select: "collections[].events", key: {field: "type"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "type", space: "ao:alpha", logicalKind: "event", sourceOrder: 1, container: "AOKBModel_collection_product") {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "type")
   v_concepts: [String!] @field(path: "concepts")
   v_note: String @field(path: "note")
   v_statuses: [String!] @field(path: "statuses") @references(to: ["AOKBModel_status"], mode: STRICT, values: ELEMENTS, allowWildcard: true, edge: {name: "serves", direction: OUTBOUND})
@@ -798,6 +799,7 @@ type AOKBModel_event_account implements AOKBModel_event & AOKBModelRecord @node(
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/collections.yaml"], select: "collections[].events", key: {field: "type"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "type", space: "ao:alpha", logicalKind: "event", sourceOrder: 0, container: "AOKBModel_collection_account") {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "type")
   v_concepts: [String!] @field(path: "concepts")
   v_note: String @field(path: "note")
   v_statuses: [String!] @field(path: "statuses") @references(to: ["AOKBModel_status"], mode: STRICT, values: ELEMENTS, allowWildcard: true, edge: {name: "serves", direction: OUTBOUND})
@@ -886,6 +888,7 @@ type AOKBModel_flag_product implements AOKBModel_flag & AOKBModelRecord @node(lo
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["products/alpha/artifacts/_assets/_model/statuses.yaml"], select: "flags", key: {field: "key"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "key", space: "ao:alpha", logicalKind: "flag", sourceOrder: 1) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "key")
   v_agreed_5f_on: String @field(path: "agreed_on")
   v_agreement: String @field(path: "agreement")
   v_attested_5f_by: String @field(path: "attested_by")
@@ -908,6 +911,7 @@ type AOKBModel_flag_account implements AOKBModel_flag & AOKBModelRecord @node(lo
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/statuses.yaml"], select: "flags", key: {field: "key"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "key", space: "ao:alpha", logicalKind: "flag", sourceOrder: 0, membership: {path: "products", includes: "alpha", includeMissing: false, wildcard: "*"}) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "key")
   v_agreed_5f_on: String @field(path: "agreed_on")
   v_agreement: String @field(path: "agreement")
   v_attested_5f_by: String @field(path: "attested_by")
@@ -1090,12 +1094,14 @@ type AOKBModel_journey_product implements AOKBModel_journey & AOKBModelRecord @n
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["products/alpha/artifacts/_assets/_model/story-map.yaml"], select: "journeys", key: {field: "name"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "name", space: "ao:alpha", logicalKind: "journey", sourceOrder: 1) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "name")
 }
 
 type AOKBModel_journey_account implements AOKBModel_journey & AOKBModelRecord @node(locator: EMBEDDED, label: "Activity")
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/story-map.yaml"], select: "journeys", key: {field: "name"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "name", space: "ao:alpha", logicalKind: "journey", sourceOrder: 0, membership: {path: "products", includes: "alpha", includeMissing: false, wildcard: "*"}) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "name")
 }
 
 interface AOKBModel_journey_2d_map { aoValue: String }
@@ -1220,6 +1226,7 @@ type AOKBModel_non_2d_screen_product implements AOKBModel_non_2d_screen & AOKBMo
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["products/alpha/artifacts/_assets/_model/screens.yaml"], select: "non_screens", key: {field: "name"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "name", space: "ao:alpha", logicalKind: "non-screen", sourceOrder: 1) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "name")
   v_components: [String!] @field(path: "components") @references(to: ["AOKBModel_component"], mode: STRICT, values: MAPPING_KEYS, allowWildcard: true)
   v_concepts: [String!] @field(path: "concepts")
   v_note: String @field(path: "note")
@@ -1232,6 +1239,7 @@ type AOKBModel_non_2d_screen_account implements AOKBModel_non_2d_screen & AOKBMo
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/screens.yaml"], select: "non_screens", key: {field: "name"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "name", space: "ao:alpha", logicalKind: "non-screen", sourceOrder: 0, membership: {path: "products", includes: "alpha", includeMissing: false, wildcard: "*"}) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "name")
   v_components: [String!] @field(path: "components") @references(to: ["AOKBModel_component"], mode: STRICT, values: MAPPING_KEYS, allowWildcard: true)
   v_concepts: [String!] @field(path: "concepts")
   v_note: String @field(path: "note")
@@ -1666,6 +1674,7 @@ type AOKBModel_question_product implements AOKBModel_question & AOKBModelRecord 
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["products/alpha/artifacts/_assets/_model/questions.yaml"], select: "questions", key: {field: "q"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "q", space: "ao:alpha", logicalKind: "question", sourceOrder: 1) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "q")
   v_note: String @field(path: "note")
   v_unblocks: [String!] @field(path: "unblocks") @references(to: ["AOKBModel_question"], mode: STRICT, values: ELEMENTS, allowWildcard: true, edge: {name: "gated-by", direction: INBOUND})
 }
@@ -1674,6 +1683,7 @@ type AOKBModel_question_account implements AOKBModel_question & AOKBModelRecord 
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/questions.yaml"], select: "questions", key: {field: "q"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "q", space: "ao:alpha", logicalKind: "question", sourceOrder: 0, membership: {path: "products", includes: "alpha", includeMissing: false, wildcard: "*"}) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "q")
   v_note: String @field(path: "note")
   v_unblocks: [String!] @field(path: "unblocks") @references(to: ["AOKBModel_question"], mode: STRICT, values: ELEMENTS, allowWildcard: true, edge: {name: "gated-by", direction: INBOUND})
 }
@@ -1684,6 +1694,7 @@ type AOKBModel_release_product implements AOKBModel_release & AOKBModelRecord @n
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["products/alpha/artifacts/_assets/_model/story-map.yaml"], select: "releases", key: {field: "key"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "key", space: "ao:alpha", logicalKind: "release", sourceOrder: 1) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "key")
   v_concepts: [String!] @field(path: "concepts")
   v_flows: [String!] @field(path: "flows") @references(to: ["AOKBModel_flow"], mode: STRICT, values: ELEMENTS, allowWildcard: true, edge: {name: "made-of", direction: OUTBOUND})
   v_later: Boolean @field(path: "later")
@@ -1697,6 +1708,7 @@ type AOKBModel_release_account implements AOKBModel_release & AOKBModelRecord @n
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/story-map.yaml"], select: "releases", key: {field: "key"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "key", space: "ao:alpha", logicalKind: "release", sourceOrder: 0, membership: {path: "products", includes: "alpha", includeMissing: false, wildcard: "*"}) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "key")
   v_concepts: [String!] @field(path: "concepts")
   v_flows: [String!] @field(path: "flows") @references(to: ["AOKBModel_flow"], mode: STRICT, values: ELEMENTS, allowWildcard: true, edge: {name: "made-of", direction: OUTBOUND})
   v_later: Boolean @field(path: "later")
@@ -2245,6 +2257,7 @@ type AOKBModel_status_product implements AOKBModel_status & AOKBModelRecord @nod
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["products/alpha/artifacts/_assets/_model/statuses.yaml"], select: "statuses", key: {field: "key"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "key", space: "ao:alpha", logicalKind: "status", sourceOrder: 1) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "key")
   v_agreed_5f_on: String @field(path: "agreed_on")
   v_agreement: String @field(path: "agreement")
   v_attested_5f_by: String @field(path: "attested_by")
@@ -2270,6 +2283,7 @@ type AOKBModel_status_account implements AOKBModel_status & AOKBModelRecord @nod
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/statuses.yaml"], select: "statuses", key: {field: "key"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "key", space: "ao:alpha", logicalKind: "status", sourceOrder: 0, membership: {path: "products", includes: "alpha", includeMissing: false, wildcard: "*"}) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "key")
   v_agreed_5f_on: String @field(path: "agreed_on")
   v_agreement: String @field(path: "agreement")
   v_attested_5f_by: String @field(path: "attested_by")
@@ -2457,6 +2471,7 @@ type AOKBModel_timer_product implements AOKBModel_timer & AOKBModelRecord @node(
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["products/alpha/artifacts/_assets/_model/transitions.yaml"], select: "timers", key: {field: "key"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "key", space: "ao:alpha", logicalKind: "timer", sourceOrder: 1) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "key")
   v_concepts: [String!] @field(path: "concepts")
   v_job: String @field(path: "job") @references(to: ["AOKBModel_worker_2d_job"], mode: TOLERANT, values: VALUE, allowWildcard: true)
   v_supported_5f_by: [String!] @field(path: "supported_by") @references(to: ["Assertion"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, allowWildcard: false, edge: {name: "evidenced-by", direction: OUTBOUND})
@@ -2467,6 +2482,7 @@ type AOKBModel_timer_account implements AOKBModel_timer & AOKBModelRecord @node(
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/transitions.yaml"], select: "timers", key: {field: "key"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "key", space: "ao:alpha", logicalKind: "timer", sourceOrder: 0, membership: {path: "products", includes: "alpha", includeMissing: false, wildcard: "*"}) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "key")
   v_concepts: [String!] @field(path: "concepts")
   v_job: String @field(path: "job") @references(to: ["AOKBModel_worker_2d_job"], mode: TOLERANT, values: VALUE, allowWildcard: true)
   v_supported_5f_by: [String!] @field(path: "supported_by") @references(to: ["Assertion"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, allowWildcard: false, edge: {name: "evidenced-by", direction: OUTBOUND})
@@ -2541,6 +2557,7 @@ type AOKBModel_user_product implements AOKBModel_user & AOKBModelRecord @node(lo
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["products/alpha/artifacts/_assets/_model/users.yaml"], select: "users", key: {field: "code"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "code", space: "ao:alpha", logicalKind: "user", sourceOrder: 1) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "code")
   v_concepts: [String!] @field(path: "concepts")
   v_name: String @field(path: "name")
   v_needs_5f_parent: Boolean @field(path: "needs_parent")
@@ -2554,6 +2571,7 @@ type AOKBModel_user_account implements AOKBModel_user & AOKBModelRecord @node(lo
   @display(group: "Knowledge")
   @source(shape: RECORD, paths: ["artifacts/_assets/_model/users.yaml"], select: "users", key: {field: "code"}, title: ["name", "t", "term", "text", "statement", "$key"], scalarAs: "code", space: "ao:alpha", logicalKind: "user", sourceOrder: 0, membership: {path: "products", includes: "alpha", includeMissing: false, wildcard: "*"}) {
   aoValue: String @field(path: "id")
+  aoKey: String @field(path: "code")
   v_concepts: [String!] @field(path: "concepts")
   v_name: String @field(path: "name")
   v_needs_5f_parent: Boolean @field(path: "needs_parent")

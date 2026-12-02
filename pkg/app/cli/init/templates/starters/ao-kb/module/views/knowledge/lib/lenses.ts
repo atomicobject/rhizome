@@ -216,7 +216,7 @@ const FACTS: [string, string][] = [
   ["v_area", "area"],
 ];
 const QUOTE = ["v_quote", "v_said_5f_by", "v_said_5f_on", "v_source"];
-const EXTRA = ["v_horizon", "v_status", "v_products", "v_supported_5f_by", "v_code"];
+const EXTRA = ["v_horizon", "v_status", "v_products", "v_supported_5f_by", "aoKey"];
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 export const today = () => new Date().toISOString().slice(0, 10);
 
@@ -370,8 +370,7 @@ async function readModel(): Promise<{ ready: boolean; rows: ModelRow[]; kinds: S
       return {
         kind: kindOf(t.name),
         title: r.title,
-        // A kind keyed by `code` (such as users) has no aoValue; its code is its identifier.
-        id: r.aoValue ?? str(r.v_code),
+        id: str(r.aoKey) ?? r.aoValue,
         ref: r.ref,
         headline,
         summary: summaryField ? str(r[summaryField]) : undefined,

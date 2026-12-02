@@ -43,6 +43,13 @@ test('renderer is deterministic and matches the SDL compiled by Go', () => {
   assert.deepEqual(Object.keys(recorded.oracle.rows.position), ['1', '2']);
 });
 
+test('rendered product schemas expose the declared model keys', async () => {
+  const product = path.join(here, '../ao-kb-product');
+  const intermediate = JSON.parse(await readFile(path.join(product, 'intermediate.json')));
+  const expectedProduct = await readFile(path.join(product, 'expected-model.graphql'), 'utf8');
+  assert.equal(render(intermediate).sdl, expectedProduct);
+});
+
 test('authored edits stay ready; config edits need refresh; index readiness stays separate', async t => {
   const options = await fixture(t);
   let report = await check({...options, checkDependencies: deps});

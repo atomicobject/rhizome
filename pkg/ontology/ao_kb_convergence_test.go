@@ -250,6 +250,20 @@ const aoProductRichRead = `{
   assertion(first: 50) { aoId path content workspace { capabilities { canEdit readOnlyReason } bodies { markdown } } }
 }`
 
+func TestAOProductModelReadsDeclaredKeys(t *testing.T) {
+	v := aoProductVault(t)
+	v.write("products/alpha/artifacts/_assets/_model/users.yaml", "users:\n  - code: SYN\n    name: Synthetic Reviewer\n")
+	v.write("products/alpha/artifacts/_assets/_model/story-map.yaml", "releases:\n  - key: R1\n    name: Synthetic Release\n")
+	v.sync(nil, nil)
+
+	result := v.richRead(`{
+		users: aOKBModel_user_product { title aoValue aoKey }
+		releases: aOKBModel_release_product { title aoValue aoKey }
+	}`)
+	require.Equal(t, []any{map[string]any{"title": "Synthetic Reviewer", "aoValue": nil, "aoKey": "SYN"}}, result["users"])
+	require.Equal(t, []any{map[string]any{"title": "Synthetic Release", "aoValue": nil, "aoKey": "R1"}}, result["releases"])
+}
+
 // SPEC-0133 R4/Batch 5: after AO-workflow-equivalent edits to the selected
 // product fixture and its compiled bindings, every incremental publication
 // equals a fresh full index, evidence resolves and unresolves with its targets,

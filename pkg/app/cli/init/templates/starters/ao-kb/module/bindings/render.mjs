@@ -28,8 +28,9 @@ function edge(name, reverse) {
   const forward = Object.entries(reverse).find(([, backward]) => backward === name)?.[0];
   return `, edge: {name: ${quote(forward || name)}, direction: ${forward ? 'INBOUND' : 'OUTBOUND'}}`;
 }
-function fields(kind, ir, kinds, diagnostics) {
+function fields(kind, ir, kinds, diagnostics, scalarKey) {
   const lines = ['  aoValue: String @field(path: "id")'];
+  if (scalarKey !== 'id') lines.push(`  aoKey: String @field(path: ${quote(scalarKey)})`);
   function add(path, fd, flattened = false) {
     selector(path);
     if (!fd || typeof fd !== 'object' || typeof fd.type !== 'string') throw new Error(`ao_field_unsupported: ${kind.name}.${path}`);
@@ -106,13 +107,15 @@ export function render(ir) {
     // One interface admits both physical origins for typed and ordinary reference lookup.
     lines.push(`interface ${typeName(kind.name)} { aoValue: String }`);
     if (!kind.sources.length) continue;
-    const body = fields(kind, ir, kinds, diagnostics);
+    const key = kind.declaration.key;
+    const scalarKey = typeof key === 'string' && !key.includes('{') ? key : 'id';
+    const body = fields(kind, ir, kinds, diagnostics, scalarKey);
     for (const sid of kind.sources) {
       const source = sources.get(sid);
       const origin = source.compositionOrigin;
       const args = [`shape: RECORD`, `paths: [${quote(source.path)}]`, `select: ${selector(kind.selector)}`,
         `key: ${keyPolicy(kind, kinds)}`, 'title: ["name", "t", "term", "text", "statement", "$key"]',
-        `scalarAs: ${quote(typeof kind.declaration.key === 'string' && !kind.declaration.key.includes('{') ? kind.declaration.key : 'id')}`,
+        `scalarAs: ${quote(scalarKey)}`,
         `space: ${quote(`ao:${ir.context.product || 'single'}`)}`, `logicalKind: ${quote(kind.name)}`, `sourceOrder: ${source.sourceOrder}`];
       if (source.membership) args.push(`membership: {path: "products", includes: ${quote(source.membership.includes)}, includeMissing: false, wildcard: "*"}`);
       if (kind.container) {

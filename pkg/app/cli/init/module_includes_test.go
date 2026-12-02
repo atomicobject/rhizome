@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -153,9 +154,11 @@ func TestAddNoteIncludesKeepsTheEffectiveListAndConverges(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"public/**/*.md", ".kb/curation/*.md"}, cfg.Notes.Includes, "the merged list is kept, never broadened to **/*.md")
 	require.Equal(t, "wikilinks", cfg.Notes.Links)
-	info, err := os.Stat(file)
-	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(file)
+		require.NoError(t, err)
+		require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	}
 	data, err := os.ReadFile(file)
 	require.NoError(t, err)
 	added, err = AddNoteIncludes(t.Context(), root, []string{".kb/curation/*.md"})
