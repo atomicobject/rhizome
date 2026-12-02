@@ -435,9 +435,9 @@ function SystemBody({ rows: every }: { rows: ModelRow[] }) {
     [claims.data, every, product],
   );
   const labels = useProductLabels();
-  const modelled = !product || every.some((r) => r.products.includes(product));
   const ofProduct = (r: ModelRow) =>
     !product || r.products.includes(product) || r.products.includes("*");
+  const modelled = !product || every.some(ofProduct);
   const shown = rows.filter((r) => ofProduct(r) && (!horizon || r.horizon === horizon));
   // The model's other records, counted the same way so the two numbers add up to the model's total.
   const scope = every.filter((r) => SCOPE(r.kind) && ofProduct(r)).length;
