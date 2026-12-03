@@ -2,6 +2,8 @@ import type { OntologyEdge, OntologyGraphModel, OntologyNode } from "./ontologyG
 
 type Rect = { x: number; y: number; w: number; h: number };
 
+type Candidate = { offset: number; size: number; order: number };
+
 /** ELK's padding around the drawing, in card units. */
 const LAYOUT_PADDING = 20;
 
@@ -10,6 +12,11 @@ const COMPONENT_GAP = 40;
 
 /** The packing grid, in card units. */
 const PACK_STEP = 10;
+
+/** Bound optional packing work and memory across the whole drawing. */
+const MAX_GRID_WORK = 4_000_000;
+
+const MAX_RECT_PAIRS = 400_000;
 
 /** The canvas's usual width over height; packing keeps the drawing near it, so it fits large. */
 const VIEW_ASPECT = 1.6;
@@ -24,6 +31,122 @@ function boundsOf(rects: readonly Rect[]): Rect {
     w: Math.max(...rects.map((r) => r.x + r.w)) - x,
     h: Math.max(...rects.map((r) => r.y + r.h)) - y,
   };
+}
+
+function candidateSpan(
+  axis: "x" | "y",
+  box: Rect,
+  placed: Rect,
+  own: readonly Rect[],
+  step: number,
+) {
+  const dimension = axis === "x" ? "w" : "h";
+  const start = placed[axis];
+  const end = start + placed[dimension];
+  const from = start - box[dimension] - COMPONENT_GAP;
+  const gridCount = Math.floor((end + COMPONENT_GAP - from) / step) + 1;
+
+  return {
+    count: gridCount + 2,
+    candidates: (): Candidate[] => {
+      const positions = Array.from({ length: gridCount }, (_, i) => from + i * step);
+      positions.push(start, end - box[dimension]);
+
+      // Search in coordinate order and retain the original order for score ties.
+      return positions
+        .map((position, order) => {
+          const offset = position - box[axis];
+          const min = Math.min(start, box[axis] + offset);
+          let max = end;
+
+          for (const r of own) {
+            const shifted = r[axis] + offset;
+            max = Math.max(max, shifted + r[dimension]);
+          }
+
+          return { offset, size: max - min, order };
+        })
+        .sort((a, b) => a.offset - b.offset);
+    },
+  };
+}
+
+function firstCandidate(
+  candidates: readonly Candidate[],
+  start: number,
+  size: number,
+  boundary: number,
+  leadingEdge: boolean,
+) {
+  let low = 0;
+  let high = candidates.length;
+
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const shifted = start + candidates[middle].offset;
+
+    if (
+      leadingEdge ? shifted - COMPONENT_GAP >= boundary : shifted + size + COMPONENT_GAP > boundary
+    )
+      high = middle;
+    else low = middle + 1;
+  }
+
+  return low;
+}
+
+function findPlacement(
+  xs: readonly Candidate[],
+  ys: readonly Candidate[],
+  own: readonly Rect[],
+  obstacles: readonly Rect[],
+) {
+  const stride = xs.length + 1;
+  const changes = new Int32Array(stride * (ys.length + 1));
+
+  // Each pair blocks one rectangle of candidate translations. Record its four
+  // corners so a prefix sum can recover collision counts for the whole grid.
+  for (const r of own) {
+    for (const o of obstacles) {
+      const xStart = firstCandidate(xs, r.x, r.w, o.x, false);
+      const xEnd = firstCandidate(xs, r.x, r.w, o.x + o.w, true);
+
+      if (xStart === xEnd) continue;
+      const yStart = firstCandidate(ys, r.y, r.h, o.y, false);
+      const yEnd = firstCandidate(ys, r.y, r.h, o.y + o.h, true);
+
+      if (yStart === yEnd) continue;
+
+      changes[yStart * stride + xStart]++;
+      changes[yStart * stride + xEnd]--;
+      changes[yEnd * stride + xStart]--;
+      changes[yEnd * stride + xEnd]++;
+    }
+  }
+
+  const active = new Int32Array(xs.length);
+  let best: { dx: number; dy: number; cost: number; order: number } | undefined;
+
+  for (let row = 0; row < ys.length; row++) {
+    const y = ys[row];
+    let blocked = 0;
+
+    for (let column = 0; column < xs.length; column++) {
+      active[column] += changes[row * stride + column];
+      blocked += active[column];
+
+      if (blocked > 0) continue;
+      const x = xs[column];
+      // The side that limits the zoom, then the area, so ties pick the tightest spot.
+      const cost = Math.max(x.size, y.size * VIEW_ASPECT) + (x.size * y.size) / 1e6;
+      const order = y.order * xs.length + x.order;
+
+      if (!best || cost < best.cost || (cost === best.cost && order < best.order))
+        best = { dx: x.offset, dy: y.offset, cost, order };
+    }
+  }
+
+  return best;
 }
 
 /**
@@ -76,8 +199,10 @@ export function packComponents(graph: OntologyGraphModel): OntologyGraphModel {
   ];
 
   const shifts = new Map<string, { dx: number; dy: number }>();
+  let gridWork = 0;
+  let rectPairs = 0;
 
-  for (const group of moving) {
+  for (const [index, group] of moving.entries()) {
     const ids = new Set(group.map((node) => node.id));
 
     const own = [
@@ -88,74 +213,30 @@ export function packComponents(graph: OntologyGraphModel): OntologyGraphModel {
     const box = boundsOf(own);
     const placed = boundsOf(obstacles);
 
-    let best: { dx: number; dy: number; cost: number } | null = null;
+    rectPairs += own.length * obstacles.length;
 
-    // A grid over the placed drawing and its margin, plus the spots flush with its edges.
-    const span = (from: number, to: number, ...flush: number[]) => [
-      ...Array.from(
-        { length: Math.floor((to - from) / PACK_STEP) + 1 },
-        (_, i) => from + i * PACK_STEP,
-      ),
-      ...flush,
-    ];
+    if (rectPairs > MAX_RECT_PAIRS) return graph;
 
-    const xs = span(
-      placed.x - box.w - COMPONENT_GAP,
-      placed.x + placed.w + COMPONENT_GAP,
-      placed.x,
-      placed.x + placed.w - box.w,
-    );
+    // Reserve work for the remaining groups. A coarser grid still tests both flush positions.
+    const remainingWork = MAX_GRID_WORK - gridWork;
+    const fairShare = remainingWork / (moving.length - index);
+    let best: ReturnType<typeof findPlacement>;
 
-    const ys = span(
-      placed.y - box.h - COMPONENT_GAP,
-      placed.y + placed.h + COMPONENT_GAP,
-      placed.y,
-      placed.y + placed.h - box.h,
-    );
+    for (let step = PACK_STEP; step <= COMPONENT_GAP; step *= 2) {
+      const xs = candidateSpan("x", box, placed, own, step);
+      const ys = candidateSpan("y", box, placed, own, step);
+      const work = (xs.count + 1) * (ys.count + 1) + (xs.count + ys.count) * own.length;
+      const allowance = step === COMPONENT_GAP ? remainingWork : fairShare;
 
-    for (const y of ys) {
-      for (const x of xs) {
-        const dx = x - box.x;
-        const dy = y - box.y;
-        let blocked = false;
-        let minX = placed.x;
-        let minY = placed.y;
-        let maxX = placed.x + placed.w;
-        let maxY = placed.y + placed.h;
+      if (work > allowance) continue;
 
-        for (const r of own) {
-          const rx = r.x + dx;
-          const ry = r.y + dy;
-
-          for (const o of obstacles) {
-            if (
-              rx - COMPONENT_GAP < o.x + o.w &&
-              rx + r.w + COMPONENT_GAP > o.x &&
-              ry - COMPONENT_GAP < o.y + o.h &&
-              ry + r.h + COMPONENT_GAP > o.y
-            ) {
-              blocked = true;
-              break;
-            }
-          }
-
-          if (blocked) break;
-          minX = Math.min(minX, rx);
-          minY = Math.min(minY, ry);
-          maxX = Math.max(maxX, rx + r.w);
-          maxY = Math.max(maxY, ry + r.h);
-        }
-
-        if (blocked) continue;
-        const all = { w: maxX - minX, h: maxY - minY };
-        // The side that limits the zoom, then the area, so ties pick the tightest spot.
-        const cost = Math.max(all.w, all.h * VIEW_ASPECT) + (all.w * all.h) / 1e6;
-
-        if (!best || cost < best.cost) best = { dx, dy, cost };
-      }
+      gridWork += work;
+      best = findPlacement(xs.candidates(), ys.candidates(), own, obstacles);
+      break;
     }
 
-    if (!best) continue;
+    // Earlier moves may occupy a later group's original spot. Fall back to the whole ELK layout.
+    if (!best) return graph;
 
     for (const r of own) obstacles.push({ ...r, x: r.x + best.dx, y: r.y + best.dy });
 
