@@ -69,12 +69,14 @@ func FTS5QueryFromText(text string) string {
 }
 
 // FTS5AllTermsQuery converts free-form text into a safe FTS5 MATCH expression
-// that requires every word in the title or body column. Anything other than a
-// letter or digit separates words, matching the index tokenizer, and no word
-// is dropped. It returns "" when the text has no words.
+// that requires every word in the title or body column. Words split where the
+// index tokenizer splits them, and no word is dropped. It returns "" when
+// the text has no words.
 func FTS5AllTermsQuery(text string) string {
+	// unicode61 keeps letters, numbers (including forms such as subscripts), and
+	// private-use characters together as one word.
 	tokens := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.Is(unicode.Co, r)
 	})
 	seen := make(map[string]struct{}, len(tokens))
 	out := make([]string, 0, len(tokens))

@@ -18,7 +18,7 @@ func newTextSelectorEnv(t *testing.T) *queryTestEnv {
 		"notes/meetings/planning.md": "---\ntype: Meeting\nstatus: open\n---\n# Planning\nInvoices and billing only.\n",
 		"notes/matters/contract.md":  "---\ntype: Matter\nstatus: open\n---\n# Contract\nTrack the indemnity clause.\n",
 		"notes/meetings/soc.md":      "---\ntype: Meeting\nstatus: open\n---\n# Audit prep\nThe SOC review is next week.\n",
-		"notes/meetings/soc-2.md":    "---\ntype: Meeting\nstatus: open\n---\n# Audit\nSOC 2 evidence is due.\n",
+		"notes/meetings/soc-2.md":    "---\ntype: Meeting\nstatus: open\n---\n# Audit\nSOC 2 evidence is due. Check the H₂O sensor.\n",
 	}
 	env := newCustomQueryTestEnv(t, `
 interface Work {
@@ -106,6 +106,7 @@ func TestTypedRootTextNeverWidens(t *testing.T) {
 	  joined: meeting(text: "soc_2", first: 10) { path }
 	  internal: meeting(text: "doc section", first: 10) { path }
 	  filename: meeting(text: "kickoff md", first: 10) { path }
+	  subscript: meeting(text: "H₂O", first: 10) { path }
 	}`)
 	require.Empty(t, result.Errors)
 	require.Empty(t, result.Data["none"], "text without words matches nothing")
@@ -113,6 +114,7 @@ func TestTypedRootTextNeverWidens(t *testing.T) {
 	require.Equal(t, []string{"notes/meetings/soc-2.md"}, resultPaths(result.Data["joined"]), "punctuation separates words")
 	require.Empty(t, result.Data["internal"], "index metadata columns never match")
 	require.Empty(t, result.Data["filename"], "the path column never matches")
+	require.Equal(t, []string{"notes/meetings/soc-2.md"}, resultPaths(result.Data["subscript"]), "words split where the index tokenizer splits them")
 
 	for query, message := range map[string]string{
 		`{ meeting(text: "  ") { path } }`:                      "text must contain at least one word",
