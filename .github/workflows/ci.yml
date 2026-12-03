@@ -198,11 +198,14 @@ jobs:
           node-version: "22"
 
       - name: Build CLI runtime fixture
-        run: NO_WEB=1 make build
+        run: |
+          NO_WEB=1 make build
+          test ! -e bin/linux/rzm
+          ./scripts/rzm --version
 
       - name: Exercise compiled host routing through one vault runtime
         env:
-          RZM_CODE_MODE_RUNTIME_FIXTURE: ${{ github.workspace }}/bin/linux/rzm
+          RZM_CODE_MODE_RUNTIME_FIXTURE: ${{ github.workspace }}/bin/linux/rzm-cli
         run: go test -tags fts5 -count=1 ./cmd -run '^TestNodeScriptCallsRunInOneVaultRuntime$'
 
   installer-tests:
@@ -441,8 +444,13 @@ jobs:
       - name: Check desktop
         run: make desktop-check
 
-      - name: Build desktop application
-        run: make desktop-build
+      - name: Build desktop application with NO_WEB inherited
+        run: NO_WEB=1 make desktop-build
+
+      - name: Verify the desktop package embeds the web UI
+        run: |
+          go version -m desktop/src-tauri/target/release/bundle/macos/Rhizome.app/Contents/MacOS/rzm |
+            grep -E '[[:space:]]-tags=([^,]*,)*webui(,|$)'
 
       - name: Verify desktop builds preserved the standalone CLI
         run: shasum -a 256 --check "$RUNNER_TEMP/desktop-cli.sha256"

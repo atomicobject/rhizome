@@ -1,8 +1,7 @@
 // Puts the rzm the app bundles at its Tauri sidecar path. The release build
 // passes the exact binary GoReleaser archives in RZM_DESKTOP_PREBUILT_RZM and
-// bundles rzm alone (tauri.release.conf.json). Otherwise `make build` builds
-// rzm with the workspace web UI it embeds (NO_WEB=1 skips the web build, as
-// for make build), with the configured team server as its default. The local
+// bundles rzm alone (tauri.release.conf.json). Development builds always
+// embed the workspace web UI and use the configured team server. The local
 // gateway remains bundled for explicit local testing.
 import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync } from "node:fs";
@@ -31,6 +30,7 @@ if (prebuilt) {
     [
       "build",
       "BINARY_NAME=rzm-desktop",
+      "NO_WEB=",
       `BUILD_LDFLAGS=-X github.com/atomicobject/rhizome/pkg/teamapi/session.DefaultOrigin=${origin}`,
     ],
     {

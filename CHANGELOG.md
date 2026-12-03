@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- CLI-only builds write `rzm-cli` so Rhizome Dev can keep using the binary with the web UI. The Dev installer checks that both runtimes include the UI before replacing the app.
+
 - Rhizome Desktop verifies the selected build for each vault after an install or update and reloads the page when that build changes. Repository Settings shows which build is serving the vault.
 
 - The Ontology Atlas keeps relation and implementation lines visible while you hover or focus types.

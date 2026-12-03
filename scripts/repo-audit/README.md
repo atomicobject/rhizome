@@ -13,12 +13,12 @@ Build with `NO_WEB=1 make build`. Run from the selected vault root through the e
 ```sh
 # No model calls: inventory, screening counts, and up to 20 complete preview packets.
 AUDIT_LIMIT=100 AUDIT_OUTPUT=.rhizome/audits/pilot-notes RZM_SKIP_REPO_DELEGATE=1 \
-  bin/darwin/rzm agent code execute --timeout 5m < scripts/repo-audit/notes.js
+  bin/darwin/rzm-cli agent code execute --timeout 5m < scripts/repo-audit/notes.js
 
 # After inspecting the preview, evaluate the same deterministic sample.
 AUDIT_MODEL=jev-1.13.0 AUDIT_RUN=1 AUDIT_LIMIT=100 \
   AUDIT_OUTPUT=.rhizome/audits/pilot-notes RZM_SKIP_REPO_DELEGATE=1 \
-  bin/darwin/rzm agent code execute --timeout 8h < scripts/repo-audit/notes.js
+  bin/darwin/rzm-cli agent code execute --timeout 8h < scripts/repo-audit/notes.js
 ```
 
 Use `code.js` with a separate output directory for a code pilot. `AUDIT_SAMPLE_SEED` defaults to `pilot-v1`. Limited runs select reproducible samples across status, note-contract, and implementation groups, independent of filesystem order. Change the seed for another sample; a new seed is not automatically an independent evaluation set. Omit `AUDIT_LIMIT` for all screened focus chunks only after reviewing pilot quality and usage.
@@ -85,7 +85,7 @@ Save the decisions as a JSON array and import them:
 
 ```sh
 AUDIT_OUTPUT=.rhizome/audits/pilot-notes AUDIT_VERDICTS=/tmp/audit-verdicts.json \
-  RZM_SKIP_REPO_DELEGATE=1 bin/darwin/rzm agent code execute --timeout 5m \
+  RZM_SKIP_REPO_DELEGATE=1 bin/darwin/rzm-cli agent code execute --timeout 5m \
   < scripts/repo-audit/review.js
 ```
 
@@ -96,7 +96,7 @@ Alternatively call `recordReviews(rzm, output, decisions)` from `reviews.mjs`. T
 Rebuild saved judgments without model calls:
 
 ```sh
-RZM_SKIP_REPO_DELEGATE=1 bin/darwin/rzm agent code execute --timeout 5m --code '
+RZM_SKIP_REPO_DELEGATE=1 bin/darwin/rzm-cli agent code execute --timeout 5m --code '
 const { rebuildReport } = await import(process.cwd() + "/scripts/repo-audit/rebuild-report.mjs");
 return await rebuildReport(rzm, ".rhizome/audits/notes");
 '

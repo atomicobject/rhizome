@@ -132,7 +132,7 @@ Local supplementary artifacts: `/tmp/engine-views-audit.jsonl`, `/tmp/engine-vie
 
 ## Verification discipline for resumed work
 
-Use a current baseline and one bounded candidate per change. Match fixture content, provider configuration, embedded web assets and binary provenance. `NO_WEB` skips rebuilding assets; it does not omit existing embedded assets. Separate indexing costs, SQL/assembly costs, full HTTP latency and browser DOM/rendering observations. Do not add component speedups together or treat a fresh database as flushed OS caches.
+Use a current baseline and one bounded candidate per change. Match fixture content, provider configuration, embedded web assets and binary provenance. At the revisions measured here, `NO_WEB` could reuse embedded assets. On current main, `NO_WEB=1 make build` produces a separate `rzm-cli` binary without the web UI. Separate indexing costs, SQL/assembly costs, full HTTP latency and browser DOM/rendering observations. Do not add component speedups together or treat a fresh database as flushed OS caches.
 
 Accepted timings require a quiet host; builds, indexing and browser runs in other tasks or subagents can invalidate comparisons. This session used a temporary shared/exclusive heavy-work lock, but a future machine must establish its own coordination rather than assume the `/tmp` helper exists. Test complete outputs, failure/cancellation and freshness parity; follow current repository gates and independent review policy. Preserve the user's live vault/index. Open a new effort for new work after this effort closes; do not rewrite frozen historical scope.
 
