@@ -69,23 +69,24 @@ func FTS5QueryFromText(text string) string {
 }
 
 // FTS5AllTermsQuery converts free-form text into a safe FTS5 MATCH expression
-// that requires every word in the title or body column. Words split where the
-// index tokenizer splits them, and no word is dropped. It returns "" when
-// the text has no words.
+// that requires every whitespace-separated word in the title or body column.
+// Each word is passed as a quoted string, so the index tokenizer decides where
+// it splits: "H₂O" stays one token and "soc_2" must appear as the phrase
+// "soc 2". No word is dropped. It returns "" when the text has no words.
 func FTS5AllTermsQuery(text string) string {
-	// unicode61 keeps letters, numbers (including forms such as subscripts), and
-	// private-use characters together as one word.
-	tokens := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.Is(unicode.Co, r)
-	})
-	seen := make(map[string]struct{}, len(tokens))
-	out := make([]string, 0, len(tokens))
-	for _, tok := range tokens {
-		if _, ok := seen[tok]; ok {
+	seen := map[string]struct{}{}
+	var out []string
+	for _, word := range strings.Fields(strings.ToLower(text)) {
+		// A chunk with no letter or number yields no token, and an empty
+		// phrase must not reach MATCH.
+		if strings.IndexFunc(word, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) < 0 {
 			continue
 		}
-		seen[tok] = struct{}{}
-		out = append(out, `"`+tok+`"`)
+		if _, ok := seen[word]; ok {
+			continue
+		}
+		seen[word] = struct{}{}
+		out = append(out, `"`+strings.ReplaceAll(word, `"`, `""`)+`"`)
 	}
 	if len(out) == 0 {
 		return ""

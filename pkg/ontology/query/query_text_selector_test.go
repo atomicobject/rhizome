@@ -18,6 +18,8 @@ func newTextSelectorEnv(t *testing.T) *queryTestEnv {
 		"notes/meetings/planning.md": "---\ntype: Meeting\nstatus: open\n---\n# Planning\nInvoices and billing only.\n",
 		"notes/matters/contract.md":  "---\ntype: Matter\nstatus: open\n---\n# Contract\nTrack the indemnity clause.\n",
 		"notes/meetings/soc.md":      "---\ntype: Meeting\nstatus: open\n---\n# Audit prep\nThe SOC review is next week.\n",
+		"notes/meetings/cafe.md":     "---\ntype: Meeting\nstatus: open\n---\n# Lunch\nThe Cafe\u0301teria opens at noon.\n",
+		"notes/meetings/cafe-2.md":   "---\ntype: Meeting\nstatus: open\n---\n# Lunch\nThe Cafe Teria opens at noon.\n",
 		"notes/meetings/soc-2.md":    "---\ntype: Meeting\nstatus: open\n---\n# Audit\nSOC 2 evidence is due. Check the H₂O sensor.\n",
 	}
 	env := newCustomQueryTestEnv(t, `
@@ -107,6 +109,8 @@ func TestTypedRootTextNeverWidens(t *testing.T) {
 	  internal: meeting(text: "doc section", first: 10) { path }
 	  filename: meeting(text: "kickoff md", first: 10) { path }
 	  subscript: meeting(text: "H₂O", first: 10) { path }
+	  accent: meeting(text: "Cafe\u0301teria", first: 10) { path }
+	  quoted: meeting(text: "\"SOC", first: 10) { path }
 	}`)
 	require.Empty(t, result.Errors)
 	require.Empty(t, result.Data["none"], "text without words matches nothing")
@@ -115,6 +119,8 @@ func TestTypedRootTextNeverWidens(t *testing.T) {
 	require.Empty(t, result.Data["internal"], "index metadata columns never match")
 	require.Empty(t, result.Data["filename"], "the path column never matches")
 	require.Equal(t, []string{"notes/meetings/soc-2.md"}, resultPaths(result.Data["subscript"]), "words split where the index tokenizer splits them")
+	require.Equal(t, []string{"notes/meetings/cafe.md"}, resultPaths(result.Data["accent"]), "combining marks stay inside the word")
+	require.ElementsMatch(t, []string{"notes/meetings/soc.md", "notes/meetings/soc-2.md"}, resultPaths(result.Data["quoted"]), "quotes in the input are literal")
 
 	for query, message := range map[string]string{
 		`{ meeting(text: "  ") { path } }`:                      "text must contain at least one word",
