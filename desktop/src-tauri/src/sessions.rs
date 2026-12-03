@@ -105,9 +105,48 @@ impl Sessions {
         true
     }
 
+    pub fn set_target(
+        &self,
+        app: &AppHandle,
+        window: &str,
+        repository: Option<String>,
+        worktree: Option<String>,
+    ) {
+        if self.change(window, |saved| set_target(saved, repository, worktree)) {
+            self.schedule(app);
+        }
+    }
+
+    pub fn update_view_state(
+        &self,
+        app: &AppHandle,
+        window: &str,
+        worktree: &str,
+        page: Option<String>,
+        view_state: Option<BTreeMap<String, String>>,
+    ) {
+        if self.change(window, |saved| {
+            update_view_state(saved, worktree, page, view_state)
+        }) {
+            self.schedule(app);
+        }
+    }
+
+    pub fn deselect(&self, app: &AppHandle, window: &str) {
+        if self.change(window, |saved| {
+            set_target(saved, saved.repository.clone(), None)
+        }) {
+            self.schedule(app);
+        }
+    }
+
+    fn change(&self, window: &str, f: impl FnOnce(&mut WindowSession) -> bool) -> bool {
+        number(window).is_some_and(|n| self.windows.lock().unwrap().get_mut(&n).is_some_and(f))
+    }
+
     /// Forgets a closed window. The last one is kept, with its geometry, for
     /// the next window opened without a saved layout.
-    pub fn close(&self, window: &str, geometry: Option<Geometry>) {
+    pub fn close(&self, window: &str, snapshot: WindowSnapshot) {
         if self.quitting.load(Ordering::SeqCst) {
             return;
         }
@@ -117,9 +156,7 @@ impl Sessions {
         let mut windows = self.windows.lock().unwrap();
         if let Some(mut saved) = windows.remove(&n) {
             if windows.is_empty() {
-                if let Some(geometry) = geometry {
-                    geometry.apply(&mut saved);
-                }
+                snapshot.apply(&mut saved);
                 *self.closed.lock().unwrap() = Some(saved);
             }
         }
@@ -134,11 +171,9 @@ impl Sessions {
 
     /// Saves every open window, with its current geometry, before exit.
     /// Stashed windows stay in the session too.
-    pub fn quit(&self, geometry: impl IntoIterator<Item = (String, Geometry)>) {
+    pub fn quit(&self, snapshots: impl IntoIterator<Item = (String, WindowSnapshot)>) {
         self.quitting.store(true, Ordering::SeqCst);
-        for (window, geometry) in geometry {
-            self.apply(&window, |saved| geometry.apply(saved));
-        }
+        self.capture(snapshots);
         self.save();
     }
 
@@ -151,13 +186,20 @@ impl Sessions {
     /// session to resume, and stops tracking them as open, so closing them
     /// next keeps them. The app is not quitting.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub fn stash(&self, geometry: impl IntoIterator<Item = (String, Geometry)>) {
-        for (window, geometry) in geometry {
-            self.apply(&window, |saved| geometry.apply(saved));
-        }
+    pub fn stash(&self, snapshots: impl IntoIterator<Item = (String, WindowSnapshot)>) {
+        self.capture(snapshots);
         let open = std::mem::take(&mut *self.windows.lock().unwrap());
         self.stashed.lock().unwrap().extend(open.into_values());
         self.save();
+    }
+
+    fn capture(&self, snapshots: impl IntoIterator<Item = (String, WindowSnapshot)>) {
+        let mut windows = self.windows.lock().unwrap();
+        for (window, snapshot) in snapshots {
+            if let Some(saved) = number(&window).and_then(|n| windows.get_mut(&n)) {
+                snapshot.apply(saved);
+            }
+        }
     }
 
     /// Takes the windows waiting to be resumed.
@@ -196,6 +238,60 @@ impl Sessions {
     }
 }
 
+fn set_target(
+    saved: &mut WindowSession,
+    repository: Option<String>,
+    worktree: Option<String>,
+) -> bool {
+    if saved.repository == repository && saved.worktree == worktree {
+        return false;
+    }
+    saved.repository = repository;
+    saved.worktree = worktree;
+    saved.page = None;
+    saved.view_state.clear();
+    true
+}
+
+fn update_view_state(
+    saved: &mut WindowSession,
+    worktree: &str,
+    page: Option<String>,
+    view_state: Option<BTreeMap<String, String>>,
+) -> bool {
+    if saved.worktree.as_deref() != Some(worktree) {
+        return false;
+    }
+    let mut changed = false;
+    if let Some(page) = page.filter(|page| saved.page.as_ref() != Some(page)) {
+        saved.page = Some(page);
+        changed = true;
+    }
+    if let Some(view_state) = view_state.filter(|view_state| &saved.view_state != view_state) {
+        saved.view_state = view_state;
+        changed = true;
+    }
+    changed
+}
+
+/// Live state, when available. A page belongs to the worktree it was read from.
+#[derive(Default)]
+pub struct WindowSnapshot {
+    pub geometry: Option<Geometry>,
+    pub page: Option<(String, String)>,
+}
+
+impl WindowSnapshot {
+    fn apply(self, saved: &mut WindowSession) {
+        if let Some(geometry) = self.geometry {
+            geometry.apply(saved);
+        }
+        if let Some((worktree, page)) = self.page {
+            update_view_state(saved, &worktree, Some(page), None);
+        }
+    }
+}
+
 /// A window's logical position and inner size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Geometry {
@@ -227,14 +323,6 @@ impl Geometry {
         saved.width = Some(self.width);
         saved.height = Some(self.height);
     }
-}
-
-/// The geometry of every open window that is not minimized.
-pub fn geometry(app: &AppHandle) -> Vec<(String, Geometry)> {
-    app.windows()
-        .values()
-        .filter_map(|w| Some((w.label().to_string(), Geometry::read(w)?)))
-        .collect()
 }
 
 #[cfg(test)]

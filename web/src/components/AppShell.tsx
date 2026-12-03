@@ -13,9 +13,11 @@ import {
   type DesktopActivityItem,
   desktopTitle,
   inDesktop,
+  restoreDesktopViewState,
   type Section,
   useDesktopCommands,
   useDesktopRequest,
+  useDesktopViewState,
 } from "./desktopHost";
 import { useDesktopTasks } from "./desktopTasks";
 import { sectionFromShortcut, SectionSwitcher } from "./SectionSwitcher";
@@ -234,6 +236,8 @@ function VaultTools() {
 /** Reports the page state the desktop toolbar shows, through the title. */
 function DesktopReporter({ route }: { route: Route }) {
   const snapshot = useLocationSnapshot();
+  const location = `${snapshot.pathname}${snapshot.search}${snapshot.hash}`;
+  const viewState = useDesktopViewState(location);
   const notes = route === "notes";
   const validationQuery = useValidationQuery(notes);
   const search = notes ? new URLSearchParams(snapshot.search).get("search") || "" : "";
@@ -276,6 +280,8 @@ function DesktopReporter({ route }: { route: Route }) {
     document.title = desktopTitle({
       section: route,
       search,
+      location,
+      viewState,
       issues,
       health,
       sidebarCollapsed,
@@ -288,6 +294,8 @@ function DesktopReporter({ route }: { route: Route }) {
   }, [
     route,
     search,
+    location,
+    viewState,
     issues,
     health,
     sidebarCollapsed,
@@ -439,6 +447,8 @@ export function AppShell() {
         <p>Opening the workspace…</p>
       </div>
     );
+
+  restoreDesktopViewState(status?.vaultPath);
 
   return (
     <div className="app-shell">

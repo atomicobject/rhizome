@@ -5,7 +5,7 @@ use crate::{
     presence::{self, Presence},
     security,
     state::Library,
-    windows,
+    windows::{self, Sessions},
 };
 use serde_json::{json, Value};
 use std::{
@@ -104,7 +104,14 @@ pub async fn open(
     let (generation, cleared) = app
         .state::<Panes>()
         .with(window.label(), |pane| {
-            pane.select(selection, started(), &id, &worktree)
+            let selected = pane.select(selection, started(), &id, &worktree)?;
+            app.state::<Sessions>().set_target(
+                &app,
+                window.label(),
+                Some(id.clone()),
+                Some(worktree.clone()),
+            );
+            Some(selected)
         })
         .ok_or("This window has closed.".to_string())?
         .ok_or_else(|| Failure {
@@ -189,8 +196,19 @@ fn reopen(app: &AppHandle, window: &str, generation: u64, reason: Option<&'stati
 /// Moves the worktree `generation` displayed to the verified address of its
 /// replacement runtime, unless a newer open or a deselection replaced it.
 pub fn follow(app: &AppHandle, window: &str, generation: u64, url: Url, pid: i64) {
-    let Some(Some(generation)) = app.state::<Panes>().with(window, |pane| {
-        pane.resume(generation, started(), Some("moved"))
+    let panes = app.state::<Panes>();
+    let Some(worktree) = panes.with(window, |pane| pane.target().1) else {
+        return;
+    };
+    let handle = app.get_window(window);
+    let page = handle
+        .as_ref()
+        .and_then(|handle| windows::live_page(handle, &worktree));
+    let Some(Some(generation)) = panes.with(window, |pane| {
+        let generation = pane.resume(generation, started(), Some("moved"))?;
+        app.state::<Sessions>()
+            .update_view_state(app, window, &worktree, page, None);
+        Some(generation)
     }) else {
         return;
     };
@@ -199,10 +217,10 @@ pub fn follow(app: &AppHandle, window: &str, generation: u64, url: Url, pid: i64
         window: window.into(),
         generation,
     };
-    if let Some(handle) = app.get_window(window) {
+    if let Some(handle) = handle {
         let _ = windows::sync_visibility(&handle);
     }
-    if let Err(failure) = show(&progress, url, pid, true) {
+    if let Err(failure) = show(&progress, &worktree, url, pid, true) {
         progress.fail(&failure);
     }
     progress.settle(true);
@@ -389,7 +407,13 @@ pub fn abandon(app: &AppHandle, window: &str, generation: u64) {
 pub fn deselect(app: &AppHandle, window: &Window, selection: u64) -> Result<(), Failure> {
     let cleared = app
         .state::<Panes>()
-        .with(window.label(), |pane| pane.deselect(selection))
+        .with(window.label(), |pane| {
+            if !pane.deselect(selection) {
+                return false;
+            }
+            app.state::<Sessions>().deselect(app, window.label());
+            true
+        })
         .unwrap_or(false);
     if cleared {
         windows::blank(window);
@@ -513,6 +537,7 @@ async fn run(
         .ok_or("Rhizome returned no runtime process.".to_string())?;
     show(
         progress,
+        worktree,
         url,
         pid,
         opened["spawned"].as_bool().unwrap_or(false),
@@ -520,7 +545,13 @@ async fn run(
 }
 
 /// Shows a verified runtime. Returns whether this generation now displays it.
-fn show(progress: &Progress, url: Url, pid: i64, restarted: bool) -> Result<bool, Failure> {
+fn show(
+    progress: &Progress,
+    worktree: &str,
+    url: Url,
+    pid: i64,
+    restarted: bool,
+) -> Result<bool, Failure> {
     let app = &progress.app;
     let Some(window) = app.get_window(&progress.window) else {
         return Ok(false);
@@ -539,10 +570,16 @@ fn show(progress: &Progress, url: Url, pid: i64, restarted: bool) -> Result<bool
         }
         Load::Navigate => {
             progress.step("loading", json!({}));
+            let saved = app.state::<Sessions>().get(&progress.window);
+            let page = saved
+                .page
+                .as_deref()
+                .filter(|_| saved.worktree.as_deref() == Some(worktree));
+            let target = security::join_page(&url, page);
             window
                 .get_webview(&windows::content_label(&progress.window))
                 .ok_or("This window has no content view.".to_string())?
-                .navigate(url)
+                .navigate(target)
                 .map_err(|e| e.to_string())?;
             let (app, window, generation) =
                 (app.clone(), progress.window.clone(), progress.generation);

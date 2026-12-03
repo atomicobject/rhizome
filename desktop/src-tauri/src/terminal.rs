@@ -183,6 +183,8 @@ fn fresh_session(app: &AppHandle) -> crate::state::WindowSession {
     let mut session = app.state::<Sessions>().last_closed();
     session.repository = None;
     session.worktree = None;
+    session.page = None;
+    session.view_state.clear();
     session
 }
 

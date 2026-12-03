@@ -6,6 +6,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::BTreeMap;
 use tauri::{AppHandle, Manager, Runtime, Window};
 use url::Url;
 
@@ -64,6 +65,47 @@ const ACTIVITY_TITLE_LIMIT: usize = 120;
 const ACTIVITY_DETAIL_LIMIT: usize = 240;
 /// Bounds a title before it is parsed; real reports stay far below it.
 const TITLE_LIMIT: usize = 64 * 1024;
+const VIEW_STATE_BYTES_LIMIT: usize = 32 * 1024;
+
+fn view_state_key(key: &str) -> bool {
+    matches!(
+        key,
+        "rhizome:notes:search-tab-sequence" | "rhizome:notes:right-rail:tab:v1"
+    ) || [
+        "rhizome:notes:tabs:v3:",
+        "rhizome:notes:home:v1:",
+        "rhizome:view:transient:v3:",
+        "rhizome:ontology-properties:details:v1:",
+        "rhizome:ontology-properties:empty:v1:",
+    ]
+    .iter()
+    .any(|prefix| key.starts_with(prefix))
+}
+
+pub fn valid_view_state(entries: &BTreeMap<String, String>) -> bool {
+    entries.keys().all(|key| view_state_key(key))
+        && entries
+            .iter()
+            .map(|(key, value)| key.len() + value.len())
+            .sum::<usize>()
+            <= VIEW_STATE_BYTES_LIMIT
+}
+
+pub fn sanitize_view_state(entries: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let mut remaining = VIEW_STATE_BYTES_LIMIT;
+    entries
+        .iter()
+        .filter(|(key, value)| {
+            let bytes = key.len() + value.len();
+            if !view_state_key(key) || bytes > remaining {
+                return false;
+            }
+            remaining -= bytes;
+            true
+        })
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect()
+}
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct ActivityItem {
@@ -126,6 +168,10 @@ pub struct Report {
     v: u8,
     section: Section,
     search: String,
+    #[serde(default, skip_serializing)]
+    location: Option<String>,
+    #[serde(default, rename = "viewState", skip_serializing)]
+    view_state: Option<BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     issues: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -188,12 +234,21 @@ pub enum Ask {
 /// Reads a page title as a report, only from a page on the verified runtime
 /// origin. Any other title, such as an HTML viewer page's, yields `None`.
 pub fn decode(title: &str, page: &Url, runtime: Option<&Url>) -> Option<Report> {
-    if !security::same_origin(runtime?, page) || title.len() > TITLE_LIMIT {
+    let runtime = runtime?;
+    if !security::same_origin(runtime, page) || title.len() > TITLE_LIMIT {
         return None;
     }
-    let report: Report = serde_json::from_str(title.strip_prefix(PREFIX)?).ok()?;
+    let mut report: Report = serde_json::from_str(title.strip_prefix(PREFIX)?).ok()?;
+    if let Some(raw) = &report.location {
+        let location = security::relative_page(raw)?;
+        if !security::same_origin(runtime, &runtime.join(&location).ok()?) {
+            return None;
+        }
+        report.location = Some(location);
+    }
     (report.v == 1
         && report.search.chars().count() <= SEARCH_LIMIT
+        && report.view_state.as_ref().map_or(true, valid_view_state)
         && report
             .tasks
             .as_ref()
@@ -224,7 +279,7 @@ pub fn loading(pane: &mut Pane, url: &Url) {
 /// state when the page itself toggled it since its last report (⌘\ in the
 /// page). Only the page's own toggle count marks a toggle: a late reply to an
 /// earlier app command must not undo a newer choice.
-pub fn titled(pane: &mut Pane, title: &str) -> (bool, Option<bool>) {
+pub fn titled(pane: &mut Pane, title: &str) -> (bool, Option<bool>, Option<ViewReport>) {
     let runtime = pane.expected.read().unwrap().clone();
     let report = pane
         .document
@@ -249,7 +304,18 @@ pub fn titled(pane: &mut Pane, title: &str) -> (bool, Option<bool>) {
         _ => None,
     };
     pane.send(json!({"type": "page", "state": report}));
-    (first, toggled)
+    let view = report.map(|report| ViewReport {
+        // Explicit `viewState: {}` clears stored entries; omitting `viewState`
+        // (older runtimes or a full title budget) keeps the last snapshot.
+        view_state: report.view_state,
+        location: report.location,
+    });
+    (first, toggled, view)
+}
+
+pub struct ViewReport {
+    pub location: Option<String>,
+    pub view_state: Option<BTreeMap<String, String>>,
 }
 
 /// Holds a request newer than the document's last, for the caller to take. A
@@ -516,6 +582,120 @@ mod tests {
     }
 
     #[test]
+    fn verified_page_reports_persist_view_state_without_relaying_it() {
+        let (mut pane, received) = shown_pane();
+        loading(&mut pane, &page("/notes"));
+        let title = r##"rhizome-desktop:{"v":1,"section":"notes","search":"","location":"/notes?q=plan#summary","viewState":{"rhizome:notes:tabs:v3:/repo":"[{\"path\":\"docs/Two \u0020spaces.md\"}]","rhizome:notes:right-rail:tab:v1":"chat"}}"##;
+        let (_, _, view) = titled(&mut pane, title);
+        let view = view.unwrap();
+        assert_eq!(view.location.as_deref(), Some("/notes?q=plan#summary"));
+        let entries = view.view_state.unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(
+            entries["rhizome:notes:tabs:v3:/repo"],
+            r#"[{"path":"docs/Two  spaces.md"}]"#
+        );
+        assert_eq!(
+            received.try_iter().last().unwrap(),
+            json!({"type": "page", "state": {"section": "notes", "search": ""}})
+        );
+
+        let cleared = r#"rhizome-desktop:{"v":1,"section":"notes","search":"","location":"/notes","viewState":{}}"#;
+        assert_eq!(
+            titled(&mut pane, cleared).2.unwrap().view_state,
+            Some(BTreeMap::new())
+        );
+        let omitted =
+            r#"rhizome-desktop:{"v":1,"section":"notes","search":"","location":"/notes"}"#;
+        assert_eq!(titled(&mut pane, omitted).2.unwrap().view_state, None);
+        let legacy = r#"rhizome-desktop:{"v":1,"section":"notes","search":""}"#;
+        assert_eq!(titled(&mut pane, legacy).2.unwrap().view_state, None);
+    }
+
+    #[test]
+    fn rejects_invalid_report_locations_and_view_state() {
+        let mut report = json!({"v": 1, "section": "notes", "search": ""});
+        for bad in [
+            "//evil.test/",
+            "https://evil.test/",
+            "/notes\n",
+            &format!("/{}", "a".repeat(8192)),
+        ] {
+            report["location"] = json!(bad);
+            assert!(decode(
+                &format!("{PREFIX}{report}"),
+                &page("/notes"),
+                Some(&runtime())
+            )
+            .is_none());
+        }
+        report["location"] = json!("/notes");
+        let many: BTreeMap<_, _> = (0..40)
+            .map(|n| {
+                (
+                    format!("rhizome:ontology-properties:details:v1:docs/{n}.md"),
+                    "true".to_owned(),
+                )
+            })
+            .collect();
+        report["viewState"] = json!(many);
+        assert_eq!(
+            decode(
+                &format!("{PREFIX}{report}"),
+                &page("/notes"),
+                Some(&runtime())
+            )
+            .unwrap()
+            .view_state
+            .unwrap()
+            .len(),
+            40
+        );
+        for bad in [
+            json!({"": "empty key"}),
+            json!({"rhizome:notes:right-rail:tab:v1:extra": "chat"}),
+            json!({"rhizome:notes:tabs:v3:/repo": 42}),
+            json!({"rhizome:notes:tabs:v3:/repo": "é".repeat(16384)}),
+        ] {
+            report["viewState"] = bad;
+            assert!(decode(
+                &format!("{PREFIX}{report}"),
+                &page("/notes"),
+                Some(&runtime())
+            )
+            .is_none());
+        }
+    }
+
+    #[test]
+    fn filters_saved_view_state_to_allowed_keys_and_payload_limits() {
+        let mut entries: BTreeMap<_, _> = (0..40)
+            .map(|n| {
+                (
+                    format!("rhizome:ontology-properties:empty:v1:{n}"),
+                    "true".to_owned(),
+                )
+            })
+            .collect();
+        entries.insert("auth-token".to_owned(), "unused".to_owned());
+        entries.insert(
+            "rhizome:notes:tabs:v3:/repo".to_owned(),
+            "a".repeat(VIEW_STATE_BYTES_LIMIT),
+        );
+        entries.insert(
+            "rhizome:notes:home:v1:/repo".to_owned(),
+            "/notes".to_owned(),
+        );
+
+        let sanitized = sanitize_view_state(&entries);
+        assert!(valid_view_state(&sanitized));
+        assert_eq!(sanitized.len(), 41);
+        assert_eq!(sanitized["rhizome:notes:home:v1:/repo"], "/notes");
+        assert!(!sanitized.contains_key("auth-token"));
+        assert!(!sanitized.contains_key("rhizome:notes:tabs:v3:/repo"));
+    }
+
+    #[test]
     fn rejects_reports_it_cannot_trust() {
         let valid = r#"rhizome-desktop:{"v":1,"section":"notes","search":""}"#;
         let viewer: Url = "http://0123456789abcdef0123456789abcdef.localhost:4100/"
@@ -748,7 +928,8 @@ mod tests {
             format!(r#"rhizome-desktop:{{"v":1,"section":"{section}","search":""{sidebar}}}"#)
         };
         loading(&mut pane, &page("/notes"));
-        assert_eq!(titled(&mut pane, &report("notes", None)), (true, None));
+        let (first, toggled, _) = titled(&mut pane, &report("notes", None));
+        assert_eq!((first, toggled), (true, None));
         assert!(!toggles_sidebar(&mut pane), "no sidebar command yet");
         // The page's echo of the app's command is not a toggle.
         assert_eq!(
@@ -784,10 +965,8 @@ mod tests {
         // A new document starts its own count.
         loading(&mut pane, &page("/notes"));
         assert!(!toggles_sidebar(&mut pane));
-        assert_eq!(
-            titled(&mut pane, &report("notes", Some((false, 0)))),
-            (true, None)
-        );
+        let (first, toggled, _) = titled(&mut pane, &report("notes", Some((false, 0))));
+        assert_eq!((first, toggled), (true, None));
     }
 
     #[test]

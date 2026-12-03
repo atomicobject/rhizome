@@ -1,12 +1,15 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { deferredReply, jsonReply, withFakeFetch } from "../test/fakeFetch";
+import { deferredReply, graphQLRequestBody, jsonReply, withFakeFetch } from "../test/fakeFetch";
+import { isString } from "../api/parse";
 import type { OntologyEditSessionResponse } from "../api/types";
 import { queryKeys } from "../api/queryKeys";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { AppShell } from "./AppShell";
 import { readyStatus, settingsWith } from "./AgentWorkspace.test-support";
-import type { DesktopCommand } from "./desktopHost";
+import { notifyDesktopViewState, type DesktopCommand } from "./desktopHost";
+import { notifyLocationChange } from "./locationStore";
+import { productType, summary, typeResponse } from "./NotesShell.views.fixtures";
 import { resetPanesForTests } from "./shellPanes";
 import { resetSidebarForTests, SIDEBAR_KEY } from "./sidebarState";
 import { reportFixture, stateFixture } from "./tasks/taskFixtures";
@@ -430,6 +433,10 @@ describe("AppShell", () => {
   });
 
   describe("inside Rhizome Desktop", () => {
+    const tabsKey = "rhizome:notes:tabs:v3:testvault";
+    const homeKey = "rhizome:notes:home:v1:testvault";
+    const railKey = "rhizome:notes:right-rail:tab:v1";
+
     const send = (
       detail:
         | DesktopCommand
@@ -442,6 +449,38 @@ describe("AppShell", () => {
 
     const report = () => JSON.parse(document.title.replace(/^rhizome-desktop:/, ""));
 
+    function noteReplies() {
+      http.json(
+        "GET",
+        "/api/v1/ontology/summary",
+        summary({ types: [{ ...productType, name: "Spec", label: "Spec" }] }),
+      );
+      http.json("GET", "/api/v1/ontology/types/Spec", typeResponse("Spec"));
+      http.json("POST", "/api/v1/find/opens", {}).onGraphQL("PublicNodeDetail", (request) => {
+        const requested = graphQLRequestBody(request).variables?.ref;
+        const path = isString(requested) ? requested.split("#")[0] : "";
+
+        return jsonReply({
+          data: {
+            node: {
+              ref: { ref: path, notePath: path, path, kind: "NOTE" },
+              nodeId: `note:${path}`,
+              nodeKind: "NOTE",
+              path,
+              title: path === "docs/a.md" ? "First note" : "Second note",
+              content: "# Overview",
+              locator: {
+                sourceLocator: path,
+                status: "linkable",
+                exists: true,
+                requiresFix: false,
+              },
+            },
+          },
+        });
+      });
+    }
+
     beforeEach(() => {
       window.__RHIZOME_DESKTOP__ = true;
       statusReplies({ vaultName: "testvault", vaultPath: "/tmp/x" });
@@ -451,6 +490,7 @@ describe("AppShell", () => {
 
     afterEach(() => {
       delete window.__RHIZOME_DESKTOP__;
+      delete window.__RHIZOME_DESKTOP_VIEW_STATE__;
     });
 
     it("hides the header and reports the section, search, and issues in the title", async () => {
@@ -460,7 +500,8 @@ describe("AppShell", () => {
         health: "current_issues",
         snapshot: { issueCount: 37 },
       });
-      window.history.replaceState({}, "", "/notes?search=meetings");
+      const location = "/notes?search=meetings&searchTab=search-tab%3A17";
+      window.history.replaceState({}, "", location);
 
       render(<AppShell />);
 
@@ -472,6 +513,8 @@ describe("AppShell", () => {
           v: 1,
           section: "notes",
           search: "meetings",
+          location,
+          viewState: expect.objectContaining({ [homeKey]: "/notes", [railKey]: "info" }),
           issues: 37,
           health: "current_issues",
           // Search has nothing for the pane until the person chooses Chat.
@@ -481,6 +524,100 @@ describe("AppShell", () => {
       // The vault title never replaces the report.
       await waitFor(() => expect(http.count("GET", "/api/v1/status")).toBe(1));
       expect(document.title).toMatch(/^rhizome-desktop:/);
+    });
+
+    it("reports window state after navigation and after a storage write at the same location", async () => {
+      noteReplies();
+      http.json("GET", "/api/v1/views/planning.backlog", {}, 404);
+      http.json("GET", "/api/agent/sessions", { sessions: [] });
+      window.history.replaceState({}, "", "/ontology");
+      const viewKey = 'rhizome:view:transient:v3:["/tmp/x","planning.backlog"]';
+
+      const state = {
+        [tabsKey]: JSON.stringify({ v: 3, tabs: [{ kind: "note", path: "docs/a.md" }] }),
+        [homeKey]: "/notes/spec",
+        [railKey]: "outline",
+        [viewKey]: '{"search":"draft"}',
+      };
+
+      for (const [key, value] of Object.entries(state)) sessionStorage.setItem(key, value);
+
+      render(<AppShell />);
+      await waitFor(() =>
+        expect(report()).toMatchObject({ location: "/ontology", viewState: state }),
+      );
+
+      await act(async () => {
+        sessionStorage.setItem(viewKey, '{"search":"review"}');
+        notifyDesktopViewState(viewKey);
+      });
+      expect(report()).toMatchObject({
+        location: "/ontology",
+        viewState: { ...state, [viewKey]: '{"search":"review"}' },
+      });
+
+      sessionStorage.setItem(viewKey, '{"search":"ready"}');
+      act(() => {
+        window.history.pushState({}, "", "/explorer");
+        notifyLocationChange();
+      });
+      await waitFor(() =>
+        expect(report()).toMatchObject({
+          location: "/explorer",
+          viewState: { ...state, [viewKey]: '{"search":"ready"}' },
+        }),
+      );
+
+      for (const [section, location] of [
+        ["notes", "/notes?view=planning.backlog"],
+        ["notes", "/notes?note=docs%2Fa.md"],
+        ["notes", "/notes/spec"],
+        ["notes", "/notes/group/Planning"],
+        ["notes", "/notes?search=meetings&searchTab=search-tab%3A17"],
+        ["ontology", "/ontology#schema"],
+        ["tasks", "/tasks"],
+        ["agent", "/agent"],
+        ["graphql", "/graphql"],
+      ]) {
+        await act(async () => {
+          window.history.pushState({}, "", location);
+          notifyLocationChange();
+        });
+        await waitFor(() => expect(report()).toMatchObject({ section, location }));
+      }
+    });
+
+    it("restores open note tabs, their Home location, and the rail before Notes mounts", async () => {
+      noteReplies();
+      window.history.replaceState({}, "", "/notes?note=docs%2Fa.md");
+      window.__RHIZOME_DESKTOP_VIEW_STATE__ = {
+        worktree: "/tmp/x/",
+        entries: {
+          [tabsKey]: JSON.stringify({
+            v: 3,
+            tabs: [
+              { kind: "note", path: "docs/a.md", title: "First note" },
+              { kind: "note", path: "docs/b.md", title: "Second note" },
+            ],
+          }),
+          [homeKey]: "/notes/spec",
+          [railKey]: "outline",
+        },
+      };
+
+      render(<AppShell />);
+
+      expect(await screen.findByRole("tab", { name: "Second note" })).toBeVisible();
+      expect(screen.getByRole("tab", { name: "First note" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      expect(sessionStorage.getItem(railKey)).toBe("outline");
+      await act(async () => {
+        fireEvent.click(screen.getByRole("tab", { name: "Home" }));
+      });
+      expect(window.location.pathname).toBe("/notes/spec");
+      await waitFor(() => expect(report().location).toBe("/notes/spec"));
     });
 
     it("carries each Tasks request to the app in the title, numbered", async () => {
@@ -613,7 +750,13 @@ describe("AppShell", () => {
       await send({ command: "section", section: "ontology" });
       expect(window.location.pathname).toBe("/ontology");
       await waitFor(() =>
-        expect(report()).toEqual({ v: 1, section: "ontology", search: "", paneCollapsed: true }),
+        expect(report()).toMatchObject({
+          v: 1,
+          section: "ontology",
+          search: "",
+          location: "/ontology",
+          paneCollapsed: true,
+        }),
       );
 
       // The report follows history the page moves through on its own.

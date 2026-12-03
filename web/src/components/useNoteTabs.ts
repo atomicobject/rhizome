@@ -3,6 +3,7 @@ import { joinNoteTarget, splitNoteTarget } from "../lib/noteTarget";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ViewCatalogEntry, NodeRef } from "../api/types";
+import { inDesktop, notifyDesktopViewState } from "./desktopHost";
 import {
   legacyStoredTabsForVault,
   parseStoredTabs,
@@ -12,6 +13,7 @@ import {
 } from "./noteTabStorage";
 import {
   buildNotesLocation,
+  NOTES_ROOT_PATH,
   normalizeNotePath,
   normalizeSearchTabID,
   parseNotesLocation,
@@ -216,6 +218,7 @@ function reserveSearchTabID(id: string): void {
 
     if (stored !== null && next > stored) {
       window.sessionStorage.setItem(SEARCH_TAB_SEQUENCE_KEY, String(next));
+      notifyDesktopViewState(SEARCH_TAB_SEQUENCE_KEY);
     }
   } catch {
     // Session storage is optional; the process-local high-water mark still avoids live reuse.
@@ -898,7 +901,16 @@ export function useNoteTabs(
   const locationRef = useRef(location);
   locationRef.current = location;
 
-  if (!collectionForSelection(location.selection) && !location.view) {
+  const notesRoute =
+    snapshot.pathname === NOTES_ROOT_PATH || snapshot.pathname.startsWith(`${NOTES_ROOT_PATH}/`);
+
+  const desktopHomeShown = notesRoute && !location.note && location.search == null;
+
+  if (
+    (!inDesktop() || desktopHomeShown) &&
+    !collectionForSelection(location.selection) &&
+    !location.view
+  ) {
     homeLocationRef.current = {
       selection: location.selection,
       presentation: location.note ? homeLocationRef.current?.presentation : location.presentation,
@@ -987,6 +999,7 @@ export function useNoteTabs(
 
       if (!currentRaw && legacyRaw !== null) {
         window.sessionStorage.setItem(currentKey, serializeTabs([HOME_TAB, ...stored]));
+        notifyDesktopViewState(currentKey);
         window.sessionStorage.removeItem(legacyKey);
       }
     } catch {
@@ -1115,11 +1128,12 @@ export function useNoteTabs(
     if (vaultName === null || hydratedVault !== vaultName) return;
 
     try {
-      window.sessionStorage.setItem(storedTabsForVault(vaultName), serializeTabs(tabs));
-      window.sessionStorage.setItem(
-        storedHomeForVault(vaultName),
-        buildNotesLocation(homeLocationRef.current),
-      );
+      const tabsKey = storedTabsForVault(vaultName);
+      window.sessionStorage.setItem(tabsKey, serializeTabs(tabs));
+      notifyDesktopViewState(tabsKey);
+      const homeKey = storedHomeForVault(vaultName);
+      window.sessionStorage.setItem(homeKey, buildNotesLocation(homeLocationRef.current));
+      notifyDesktopViewState(homeKey);
     } catch {
       // Session storage is optional and can be unavailable in private contexts.
     }
@@ -1136,10 +1150,9 @@ export function useNoteTabs(
       flushSearchScroll();
 
       try {
-        window.sessionStorage.setItem(
-          storedTabsForVault(vaultName),
-          serializeTabs(tabsRef.current),
-        );
+        const tabsKey = storedTabsForVault(vaultName);
+        window.sessionStorage.setItem(tabsKey, serializeTabs(tabsRef.current));
+        notifyDesktopViewState(tabsKey);
       } catch {
         // Session storage is optional and can be unavailable in private contexts.
       }

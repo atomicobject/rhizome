@@ -281,6 +281,41 @@ describe("desktop shell", () => {
     );
   });
 
+  it("keeps the saved selection while startup discovery is pending", async () => {
+    let finishDiscovery: (info: Discovery) => void = () => {};
+    start({ repository: repository.id, worktree: feature }, (operation) => {
+      if (operation === "discover")
+        return new Promise<Result>((resolve) => (finishDiscovery = resolve));
+    });
+    await waitFor(() => expect(call).toHaveBeenCalledWith("discover", { id: repository.id }));
+    expect(call).not.toHaveBeenCalledWith("session", expect.anything());
+
+    await act(async () => finishDiscovery(discovery));
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("session", {
+        repository: repository.id,
+        worktree: feature,
+      }),
+    );
+  });
+
+  it("keeps the saved selection when startup listing fails and restores it on retry", async () => {
+    let failed = false;
+    start({ repository: repository.id, worktree: feature }, (operation) => {
+      if (operation === "list" && !failed) {
+        failed = true;
+        throw new Error("Library unavailable");
+      }
+    });
+    await screen.findByText("Could not load your repositories");
+    expect(call).not.toHaveBeenCalledWith("session", expect.anything());
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(opened()).toEqual([{ id: repository.id, worktree: feature, skipSeed: false }]),
+    );
+  });
+
   it("lists the worktree finder's rows with the primary first and new ones marked", async () => {
     start({ repository: repository.id, worktree: feature });
     expect(await screen.findByTitle("New worktrees")).toBeVisible();
