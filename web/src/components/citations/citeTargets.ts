@@ -439,7 +439,7 @@ export function quoteContent(selection: Selection | null, root: Element): Captur
 
 // Inside a chat message, the message root is the document's only reading root,
 // so the pane around it does not exclude it.
-function excludedWithin(node: Node, root: Element): boolean {
+export function excludedWithin(node: Node, root: Element): boolean {
   const element = elementOf(node);
 
   if (!element) return true;

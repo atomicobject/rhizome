@@ -221,6 +221,8 @@ describe("the injected viewer bootstrap", () => {
     ranges.getClientRects ??= () => [];
     ranges.getBoundingClientRect ??= () => ({ left: 0, top: 0, width: 0, height: 0 });
 
+    for (const element of doc.body.querySelectorAll("*")) element.checkVisibility = () => true;
+
     // oxlint-disable-next-line no-new-func -- runs the exact script Go injects, with the frame's globals.
     const start = new Function(
       "window",
@@ -286,7 +288,7 @@ describe("the injected viewer bootstrap", () => {
 
     if (!link) throw new Error("no link");
     link.addEventListener("click", followed);
-    host({ type: "cite-pick", active: true });
+    host({ type: "cite-pick", active: true, keys: [] });
     fireEvent.click(link);
     fireEvent.keyDown(doc.body, { key: "Escape" });
 

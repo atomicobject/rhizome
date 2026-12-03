@@ -1,7 +1,6 @@
 // The workbench's capture layer (docs/design/chat-citations.md): it watches
-// the window's document and every same-origin frame in it, so native pages,
-// custom views, retained experiences, and sidebar panels need no wiring of
-// their own, and draws the Cite action, pick outlines, and the pick tray. A
+// the window's document and its same-origin view frames, and draws the
+// Cite action, pick outlines, and the pick tray. A
 // sandboxed HTML note proposes through its viewer instead (HTMLNoteViewer).
 import "../../citations.css";
 
@@ -11,7 +10,6 @@ import { createPortal } from "react-dom";
 import type { AgentViewContext } from "../../api/types";
 import { useViewContext } from "../chat/viewContext";
 import { typingIn } from "../KeyboardShortcuts";
-import { EXPERIENCE_FRAME_PARAM } from "../../lib/customViewMessages";
 import {
   attachPicks,
   type CaptureOwner,
@@ -36,6 +34,7 @@ import {
 import {
   type CiteSource,
   elementContent,
+  excludedWithin,
   MESSAGE_ROOT,
   quoteContent,
   exceedsQuoteLimit,
@@ -43,6 +42,7 @@ import {
   shown,
   targetFor,
 } from "./citeTargets";
+import type { FrameCitation } from "./frameCitation";
 
 /** How long a selection rests before it is offered: dragging fires many changes. */
 const SELECTION_DELAY_MS = 80;
@@ -57,6 +57,7 @@ type Root = {
   quoteOnly: boolean;
   /** False once the page that offered a capture left the screen. */
   valid: () => boolean;
+  stamp?: string;
 };
 
 /** The source without its empty optional fields. */
@@ -170,57 +171,53 @@ function hostRoot(node: Node, page: () => CiteSource): Root | null {
   };
 }
 
-/** A frame's own page, for reopening: its location without the host's framing params. */
-function framePage(doc: Document) {
-  const { pathname, search, hash } = doc.location;
-  const params = new URLSearchParams(search);
-  params.delete("hosted");
-  params.delete(EXPERIENCE_FRAME_PARAM);
-  const query = params.size ? `?${params}` : "";
-  const encoded = /^\/views\/([^/]+)/.exec(pathname)?.[1];
-  let viewId: string | undefined;
-
-  try {
-    viewId = encoded ? decodeURIComponent(encoded) : undefined;
-  } catch {
-    viewId = undefined;
-  }
-
-  return { viewId, state: `${pathname}${query}${hash}` };
-}
-
-/**
- * A same-origin frame's document. A sidebar panel belongs to its own view;
- * a frame in the main area belongs to the page around it.
- */
-function frameRoot(frame: HTMLIFrameElement, doc: Document, page: () => CiteSource): Root | null {
+function frameRoot(frame: HTMLIFrameElement, doc: Document): Root | null {
   const body = doc.body;
+  const binding = frame.dataset.citeFrame;
 
-  if (!body) return null;
-  const stamp = doc.location.href;
+  if (!body || !binding || !frame.isConnected || !shown(frame)) return null;
+  // The host writes this attribute from the invocation it is showing.
+  const { source }: FrameCitation = JSON.parse(binding);
 
   return {
     element: body,
     quoteOnly: false,
     provenance: "view-declared",
-    source: () => {
-      const { viewId, state } = framePage(doc);
-      const around = page();
-
-      const base = frame.closest(".panel-frame-layer")
-        ? { kind: "view", title: frame.title || doc.title || "Sidebar panel", route: around.route }
-        : around;
-
-      return compact({ ...base, viewId: viewId ?? base.viewId, state });
-    },
-    // An incoming frame, a hidden tab, or a page the frame moved on from is not the one shown.
+    source: () => source,
+    stamp: binding,
     valid: () =>
       frame.isConnected &&
       frame.contentDocument === doc &&
-      doc.location.href === stamp &&
+      frame.dataset.citeFrame === binding &&
       shown(frame),
   };
 }
+
+function watchCaptureVisibility(doc: Document, invalidateSelections: () => void) {
+  const observer = new MutationObserver((records) => {
+    if (records.every((record) => isCiteUi(record.target))) return;
+
+    invalidateSelections();
+    const { proposal, hover, picks } = getCaptureState();
+
+    if (proposal && !proposal.valid()) clearProposal(proposal.owner);
+
+    if (hover && !hover.valid()) hoverTarget(null, hover.owner);
+
+    if (picks.length > 0) relayout();
+  });
+
+  observer.observe(doc, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["data-cite-frame", "aria-hidden", "hidden", "inert", "style", "class"],
+  });
+
+  return () => observer.disconnect();
+}
+
+type DocumentWatch = { stop: () => void; invalidateSelection: () => void };
 
 function toViewport(rect: DOMRect | ViewportRect, frame: HTMLIFrameElement | null): ViewportRect {
   const { left, top, width, height } = rect;
@@ -240,23 +237,25 @@ function watchDocument(
   doc: Document,
   frame: HTMLIFrameElement | null,
   rootFor: (node: Node) => Root | null,
-): () => void {
+): DocumentWatch | null {
   const view = doc.defaultView;
 
-  if (!view) return () => {};
+  if (!view) return null;
 
   const owner: CaptureOwner = { name: frame ? `frame ${frame.title}` : "document" };
+  const identities = new WeakMap<Element, { stamp: string; identity: object }>();
   let timer: number | undefined;
+  let selectionRoot: Root | null = null;
 
-  const readSelection = () => {
+  const readSelection = (root: Root | null) => {
     timer = undefined;
     const selection = doc.getSelection();
-    const anchor = selection?.anchorNode;
-    const root = anchor ? rootFor(anchor) : null;
-    const content = root && selection ? quoteContent(selection, root.element) : null;
+    const content = root?.valid() && selection ? quoteContent(selection, root.element) : null;
     const rect = content && selection ? selectionRect(selection) : null;
+    const start = selection?.anchorNode;
+    const end = selection?.focusNode;
 
-    if (!root || !content || !rect) {
+    if (!root || !content || !rect || !start || !end) {
       if (!citeActionFocused()) clearProposal(owner);
 
       return;
@@ -265,7 +264,12 @@ function watchDocument(
     propose({
       owner,
       rect: toViewport(rect, frame),
-      valid: root.valid,
+      valid: () =>
+        root.valid() &&
+        start.isConnected &&
+        end.isConnected &&
+        !excludedWithin(start, root.element) &&
+        !excludedWithin(end, root.element),
       tooLong: selection ? exceedsQuoteLimit(selection.toString()) : false,
       candidate: { ...content, source: root.source() },
       done: () => doc.getSelection()?.collapseToEnd(),
@@ -274,7 +278,17 @@ function watchDocument(
 
   const schedule = () => {
     view.clearTimeout(timer);
-    timer = view.setTimeout(readSelection, SELECTION_DELAY_MS);
+    const anchor = doc.getSelection()?.anchorNode;
+    const root = anchor ? rootFor(anchor) : null;
+    selectionRoot = root;
+    timer = view.setTimeout(() => readSelection(root), SELECTION_DELAY_MS);
+  };
+
+  const invalidateSelection = () => {
+    if (!frame || !selectionRoot || selectionRoot.valid()) return;
+    selectionRoot = null;
+    view.clearTimeout(timer);
+    doc.getSelection()?.removeAllRanges();
   };
 
   const targetAt = (target: EventTarget | null): Hover | null => {
@@ -284,7 +298,7 @@ function watchDocument(
     const root = rootFor(node);
     const found = root && !root.quoteOnly ? targetFor(node, root.element) : null;
 
-    if (!root || !found) return null;
+    if (!root?.valid() || !found) return null;
     const { element } = found;
 
     const measure = () => {
@@ -306,9 +320,21 @@ function watchDocument(
       );
     };
 
+    let identity: object = element;
+
+    if (root.stamp !== undefined) {
+      const previous = identities.get(element);
+
+      const current =
+        previous?.stamp === root.stamp ? previous : { stamp: root.stamp, identity: {} };
+
+      identities.set(element, current);
+      identity = current.identity;
+    }
+
     return {
       owner,
-      identity: element,
+      identity,
       rect: measure(),
       measure,
       valid: () => root.valid() && element.isConnected && shown(element),
@@ -320,9 +346,9 @@ function watchDocument(
   };
 
   const hoverAt = (event: Event) => {
-    const { picking, hover } = getCaptureState();
+    const { picking } = getCaptureState();
 
-    if (!picking || isCiteUi(event.target) || hover?.identity === event.target) return;
+    if (!picking || isCiteUi(event.target)) return;
     hoverTarget(targetAt(event.target), owner);
   };
 
@@ -385,7 +411,9 @@ function watchDocument(
   };
 
   const onScroll = () => {
-    if (getCaptureState().proposal?.owner === owner) schedule();
+    const { proposal } = getCaptureState();
+
+    if (proposal?.owner === owner && proposal.valid()) schedule();
     relayout();
   };
 
@@ -397,7 +425,7 @@ function watchDocument(
   view.addEventListener("keydown", onKeyDown, true);
   view.addEventListener("resize", relayout);
 
-  return () => {
+  const stop = () => {
     view.clearTimeout(timer);
     doc.removeEventListener("selectionchange", schedule);
     doc.removeEventListener("mouseover", hoverAt);
@@ -408,6 +436,8 @@ function watchDocument(
     view.removeEventListener("resize", relayout);
     withdraw(owner);
   };
+
+  return { stop, invalidateSelection };
 }
 
 /**
@@ -415,17 +445,41 @@ function watchDocument(
  * loads. A sandboxed frame has no readable document and is skipped.
  */
 export function watchWindow(page: () => CiteSource): () => void {
-  const watched = new Map<Document, () => void>();
+  const watched = new Map<Document, DocumentWatch>();
+
+  const watch = (
+    doc: Document,
+    frame: HTMLIFrameElement | null,
+    rootFor: (node: Node) => Root | null,
+  ) => {
+    const entry = watchDocument(doc, frame, rootFor);
+
+    if (!entry) return;
+
+    const stopWatchingVisibility = watchCaptureVisibility(
+      doc,
+      frame
+        ? entry.invalidateSelection
+        : () => {
+            for (const each of watched.values()) each.invalidateSelection();
+          },
+    );
+
+    watched.set(doc, {
+      invalidateSelection: entry.invalidateSelection,
+      stop: () => {
+        stopWatchingVisibility();
+        entry.stop();
+      },
+    });
+  };
 
   const unwatch = (doc: Document) => {
-    watched.get(doc)?.();
+    watched.get(doc)?.stop();
     watched.delete(doc);
   };
 
-  watched.set(
-    document,
-    watchDocument(document, null, (node) => hostRoot(node, page)),
-  );
+  watch(document, null, (node) => hostRoot(node, page));
 
   const watchFrame = (frame: HTMLIFrameElement) => {
     let doc: Document | null = null;
@@ -438,10 +492,7 @@ export function watchWindow(page: () => CiteSource): () => void {
 
     if (!doc || watched.has(doc)) return;
     const frameDoc = doc;
-    watched.set(
-      frameDoc,
-      watchDocument(frameDoc, frame, () => frameRoot(frame, frameDoc, page)),
-    );
+    watch(frameDoc, frame, () => frameRoot(frame, frameDoc));
     frameDoc.defaultView?.addEventListener("pagehide", () => unwatch(frameDoc), { once: true });
   };
 
@@ -605,7 +656,7 @@ export function CaptureOverlay() {
 
   return createPortal(
     <>
-      {proposal ? (
+      {proposal?.valid() ? (
         <button
           type="button"
           data-cite-ui
@@ -637,7 +688,9 @@ export function CaptureOverlay() {
             ) : null,
           )
         : null}
-      {picking && hover && !picks.some((pick) => pick.identity === hover.identity) ? (
+      {picking &&
+      hover?.valid() &&
+      !picks.some((pick) => pick.owner === hover.owner && pick.identity === hover.identity) ? (
         <Outline hover={hover} />
       ) : null}
       {picking ? <PickTray capture={capture} /> : null}

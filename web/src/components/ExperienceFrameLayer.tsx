@@ -216,6 +216,7 @@ export function FrameLayer({
             className={panel ? "panel-frame" : "experience-frame"}
             data-experience={view.experienceKey}
             data-shown={view.visible || undefined}
+            data-cite-frame={view.citation && JSON.stringify(view.citation)}
             title={view.title}
             src={view.src}
             onLoad={onFrameLoad && ((event) => onFrameLoad(event.currentTarget))}

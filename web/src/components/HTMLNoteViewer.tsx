@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
+import { isString } from "../api/parse";
 import {
   createHTMLViewer,
   revokeHTMLViewer,
@@ -22,6 +23,7 @@ import {
 import { shown } from "./citations/citeTargets";
 import {
   CITE_PICK_COMMAND,
+  type CitingViewer,
   citeMessageFields,
   parseViewerCitation,
   receiveViewerCitation,
@@ -85,7 +87,7 @@ type ViewerCommand =
   | { type: "ack"; requestId: string }
   | { type: "set-fragment"; fragment: string }
   | { type: "download-result"; requestId: string; ok: boolean; message?: string }
-  | { type: typeof CITE_PICK_COMMAND; active: boolean };
+  | { type: typeof CITE_PICK_COMMAND; active: boolean; keys: string[] };
 
 const ENVELOPE_KEYS = ["version", "nonce", "viewerId", "notePath", "requestId", "type"] as const;
 
@@ -512,17 +514,31 @@ export function HTMLNoteViewer({
     [session],
   );
 
-  useEffect(() => () => withdraw(citeOwner), [citeOwner]);
+  const targetRects = useMemo<CitingViewer["targetRects"]>(() => new Map(), [citeOwner]);
 
-  useEffect(() => {
+  useLayoutEffect(() => () => withdraw(citeOwner), [applicationHref, citeOwner]);
+
+  useLayoutEffect(() => {
     if (!visible) withdraw(citeOwner);
   }, [citeOwner, visible]);
 
   const picking = useSyncExternalStore(subscribeCapture, () => getCaptureState().picking);
 
+  const pickedKeys = useSyncExternalStore(subscribeCapture, () =>
+    JSON.stringify(
+      getCaptureState().picks.flatMap((pick) =>
+        pick.owner === citeOwner && isString(pick.identity) ? [pick.identity] : [],
+      ),
+    ),
+  );
+
   useEffect(() => {
-    if (ready) postToViewer({ type: CITE_PICK_COMMAND, active: picking && visible });
-  }, [picking, postToViewer, ready, visible]);
+    const keys: string[] = JSON.parse(pickedKeys);
+
+    for (const key of targetRects.keys()) if (!keys.includes(key)) targetRects.delete(key);
+
+    if (ready) postToViewer({ type: CITE_PICK_COMMAND, active: picking && visible, keys });
+  }, [pickedKeys, picking, postToViewer, ready, targetRects, visible]);
 
   useLayoutEffect(() => {
     if (!session) return;
@@ -548,23 +564,27 @@ export function HTMLNoteViewer({
 
       if (message.type === "citation") {
         const viewer = session.id;
+        const frame = iframeRef.current;
+        const route = hrefRef.current;
 
-        if (visibleRef.current)
+        const valid = () =>
+          Boolean(
+            frame?.isConnected &&
+            frame === iframeRef.current &&
+            visibleRef.current &&
+            sessionRef.current?.id === viewer &&
+            hrefRef.current === route &&
+            shown(frame),
+          );
+
+        if (valid())
           receiveViewerCitation(message.citation, {
             owner: citeOwner,
-            frame: iframeRef.current,
+            frame,
             // The host owns the note's identity; the frame only says what it shows.
-            source: { kind: "note", title: noteTitle(path), path, route: hrefRef.current },
-            valid: () => {
-              const frame = iframeRef.current;
-
-              return Boolean(
-                frame?.isConnected &&
-                visibleRef.current &&
-                sessionRef.current?.id === viewer &&
-                shown(frame),
-              );
-            },
+            source: { kind: "note", title: noteTitle(path), path, route },
+            valid,
+            targetRects,
           });
 
         return;
@@ -660,7 +680,7 @@ export function HTMLNoteViewer({
     window.addEventListener("message", receive);
 
     return () => window.removeEventListener("message", receive);
-  }, [citeOwner, onNavigate, path, postToViewer, session]);
+  }, [citeOwner, onNavigate, path, postToViewer, session, targetRects]);
 
   const completeDownload = useCallback(() => {
     const current = pendingDownloadRef.current;

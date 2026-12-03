@@ -10,6 +10,7 @@ import {
   getCaptureState,
   hoverTarget,
   propose,
+  relayout,
   setPicking,
   togglePick,
   type ViewportRect,
@@ -42,12 +43,14 @@ export type ViewerCitation =
       rect: FrameRect;
     }
   | { type: "cite-leave" }
+  | { type: "cite-layout"; key: string; rect: FrameRect | null }
   | { type: "cite-key"; key: "Escape" | "Enter" | "Tab" };
 
 // The fields each capture message may carry beyond the bridge envelope.
 const CITE_FIELDS = new Map<string, readonly string[]>([
   ["cite-selection", ["text", "prefix", "suffix", "heading", "rect", "tooLong"]],
   ["cite-target", ["phase", "key", "label", "text", "heading", "descriptor", "rect"]],
+  ["cite-layout", ["key", "rect"]],
   ["cite-key", ["key"]],
 ]);
 
@@ -157,6 +160,12 @@ export function parseViewerCitation(type: string, fields: Fields): ViewerCitatio
     return content && rect ? { type, phase: fields.phase, key: fields.key, content, rect } : null;
   }
 
+  if (type === "cite-layout" && line(fields.key, 32) && fields.key) {
+    const rect = frameRect(fields.rect);
+
+    return rect || fields.rect === null ? { type, key: fields.key, rect } : null;
+  }
+
   if (
     type === "cite-key" &&
     (fields.key === "Escape" || fields.key === "Enter" || fields.key === "Tab")
@@ -173,6 +182,7 @@ export type CitingViewer = {
   frame: HTMLIFrameElement | null;
   source: CiteSource;
   valid: () => boolean;
+  targetRects: Map<string, FrameRect | null>;
 };
 
 function toViewport(
@@ -191,7 +201,7 @@ function toViewport(
 
 /** Applies one capture message from a visible viewer to the window's capture state. */
 export function receiveViewerCitation(citation: ViewerCitation, viewer: CitingViewer) {
-  const { owner, frame, source, valid } = viewer;
+  const { owner, frame, source, valid, targetRects } = viewer;
 
   switch (citation.type) {
     case "cite-selection":
@@ -207,19 +217,33 @@ export function receiveViewerCitation(citation: ViewerCitation, viewer: CitingVi
 
       return;
     case "cite-target": {
+      if (!getCaptureState().picking) return;
+      const { key, rect } = citation;
+
+      if (citation.phase === "pick") targetRects.set(key, rect);
+
       const target = {
         owner,
-        identity: citation.key,
-        rect: toViewport(citation.rect, frame),
-        valid,
+        identity: key,
+        rect: toViewport(rect, frame),
+        measure: () => toViewport(targetRects.get(key) ?? rect, frame),
+        valid: () => valid() && targetRects.get(key) !== null,
         candidate: { ...citation.content, source },
       };
 
       if (citation.phase === "pick") togglePick(target);
-      else hoverTarget(target);
+      else hoverTarget(target, owner);
 
       return;
     }
+
+    case "cite-layout":
+      if (targetRects.has(citation.key)) {
+        targetRects.set(citation.key, citation.rect);
+        relayout();
+      }
+
+      return;
 
     case "cite-leave":
       hoverTarget(null, owner);

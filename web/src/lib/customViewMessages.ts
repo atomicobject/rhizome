@@ -189,6 +189,8 @@ export type PageStamp = { tabId?: string; navigationId?: string };
 export type ExperienceLocation = {
   navigationId: string;
   tabId: string;
+  /** Identifies a specific location message within a retained navigation. */
+  revision?: string;
   /**
    * The body of `GET /api/v1/views/{id}/invocation` for this view and
    * context, verbatim: `view`, `context`, `configuration`, `params`
@@ -233,7 +235,13 @@ export type ViewMessage = PageStamp &
     | { type: typeof OPEN_SEARCH_MESSAGE; folder?: string; query?: string }
     | { type: typeof SEND_TO_CHAT_MESSAGE; requestId: string; text: string; mode: ChatMode }
     | { type: typeof LOCATION_ACCEPTED_MESSAGE; tabId: string; navigationId: string }
-    | { type: typeof LOCATION_RENDERED_MESSAGE; tabId: string; navigationId: string; at: number }
+    | {
+        type: typeof LOCATION_RENDERED_MESSAGE;
+        tabId: string;
+        navigationId: string;
+        at: number;
+        revision?: string;
+      }
     | { type: typeof PHASE_MESSAGE; phase: ExperiencePhase; at: number }
     | { type: typeof CONTENT_HEIGHT_MESSAGE; height: number }
   );

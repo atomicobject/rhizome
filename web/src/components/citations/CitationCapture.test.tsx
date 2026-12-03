@@ -2,8 +2,9 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CaptureOverlay, CitePickToggle, watchWindow } from "./CitationCapture";
-import { resetCapture } from "./citeCapture";
+import { resetCapture, setPicking } from "./citeCapture";
 import { ATTACH_CITATIONS_EVENT, citeTarget, type CitationCandidate } from "./citeTargets";
+import { receiveViewerCitation, type CitingViewer, type ViewerCitation } from "./viewerCitations";
 
 const PAGE = {
   kind: "note",
@@ -293,9 +294,10 @@ describe("selecting items for chat", () => {
 });
 
 describe("same-origin frames", () => {
-  function framed(title: string, container: Element) {
+  function framed(source: CitationCandidate["source"], container: Element) {
     const frame = document.createElement("iframe");
-    frame.title = title;
+    frame.title = source.title;
+    frame.dataset.citeFrame = JSON.stringify({ stamp: "A", source });
     container.append(frame);
     const doc = frame.contentDocument!;
     doc.body.innerHTML = "<h1>Concepts</h1><p>Seven open issues need a decision.</p>";
@@ -305,14 +307,14 @@ describe("same-origin frames", () => {
 
   it("binds a quote to the frame shown and drops it once another frame replaces it", async () => {
     const main = shell("").querySelector(".app-shell__main")!;
-    const { frame, doc } = framed("Knowledge", main);
+    const { frame, doc } = framed(PAGE, main);
     start();
     const text = textIn(doc.querySelector("p"));
 
     await select(text, 0, text, "Seven open issues".length);
     // The view that was on screen becomes the outgoing one while a new frame loads.
-    frame.setAttribute("aria-hidden", "true");
-    fireEvent.click(citeButton()!);
+    await act(() => frame.setAttribute("aria-hidden", "true"));
+    expect(citeButton()).toBeNull();
     expect(attached).toEqual([]);
 
     frame.removeAttribute("aria-hidden");
@@ -331,17 +333,65 @@ describe("same-origin frames", () => {
     const layer = document.createElement("div");
     layer.className = "panel-frame-layer";
     root.querySelector(".app-shell__main")?.append(layer);
-    const { doc } = framed("Delivery", layer);
+
+    const source = {
+      kind: "view",
+      title: "Delivery",
+      route: "/views/delivery?status=open",
+      viewId: "delivery",
+    };
+
+    const { doc } = framed(source, layer);
     start();
     const text = textIn(doc.querySelector("p"));
 
     await select(text, 0, text, 5);
     fireEvent.click(citeButton()!);
 
-    expect(attached[0]?.[0]?.source).toMatchObject({
-      kind: "view",
-      title: "Delivery",
-      route: PAGE.route,
-    });
+    expect(attached[0]?.[0]?.source).toEqual(source);
   });
+
+  it("drops a debounced selection if the frame's invocation changes before it can offer it", async () => {
+    const main = shell("").querySelector(".app-shell__main")!;
+    const { frame, doc } = framed(PAGE, main);
+    start();
+    const text = textIn(doc.querySelector("p"));
+    const selection = select(text, 0, text, 5);
+
+    frame.dataset.citeFrame = JSON.stringify({ stamp: "B", source: PAGE });
+    await selection;
+
+    expect(citeButton()).toBeNull();
+  });
+});
+
+it("outlines a hovered sandbox target when another viewer picked the same local key", () => {
+  start();
+
+  const viewer = (name: string): CitingViewer => ({
+    owner: { name },
+    frame: null,
+    source: PAGE,
+    valid: () => true,
+    targetRects: new Map(),
+  });
+
+  const chart = (phase: "pick" | "hover", label: string): ViewerCitation => ({
+    type: "cite-target",
+    phase,
+    key: "1",
+    content: { kind: "element", label, text: label },
+    rect: [0, 0, 10, 10],
+  });
+
+  act(() => {
+    setPicking(true);
+    receiveViewerCitation(chart("pick", "Sales chart"), viewer("Sales viewer"));
+    receiveViewerCitation(chart("hover", "Expenses chart"), viewer("Expenses viewer"));
+  });
+
+  expect(document.querySelector(".cite-outline.is-picked")).toHaveTextContent("Sales chart");
+  expect(document.querySelector(".cite-outline:not(.is-picked)")).toHaveTextContent(
+    "Expenses chart",
+  );
 });

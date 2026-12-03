@@ -96,12 +96,20 @@ const htmlViewerBridge = `(function(config) {
   let citeTimer = 0;
   let citeHovered = null;
   let citeSequence = 0;
+  let citeLayout = 0;
+  let citeActiveKeys = [];
   const citeKeys = new WeakMap();
+  const citePicked = new Map();
   function citeElement(node) { return !node ? null : node.nodeType === 1 ? node : node.parentElement; }
   function citeSquash(value) { return String(value || "").replace(/\s+/g, " ").trim(); }
   function citeRead(element) { return citeSquash(element.innerText === undefined ? element.textContent : element.innerText); }
   function citeClip(value, max) { return value.length > max ? value.slice(0, max - 1) + "…" : value; }
-  function citeExcluded(element) { return !element || !!element.closest(CITE_EDITABLE) || !!element.closest(CITE_CHROME); }
+  function citeExcluded(element) {
+    return !element || !element.isConnected || !!element.closest(CITE_EDITABLE) ||
+      !!element.closest(CITE_CHROME) || (element.checkVisibility
+        ? !element.checkVisibility({ visibilityProperty: true })
+        : getComputedStyle(element).visibility === "hidden" || !element.getClientRects().length);
+  }
   function citeName(element) { return citeSquash(element.getAttribute("aria-label") || element.getAttribute("alt") || element.getAttribute("title") || ""); }
   function citeRect(box) { return [box.left, box.top, box.width, box.height]; }
   function citeHeading(element) {
@@ -167,8 +175,30 @@ const htmlViewerBridge = `(function(config) {
       text: citeClip(content.text, CITE_TEXT), heading: citeHeading(element), rect: citeRect(element.getBoundingClientRect()) };
     const descriptor = element.getAttribute("data-rhizome-cite");
     if (descriptor && descriptor.length <= CITE_DESCRIPTOR) payload.descriptor = descriptor;
+    if (phase === "pick") citePicked.set(payload.key, element);
     send("cite-target", payload);
   }
+  function citeMeasurePicked() {
+    citeLayout = 0;
+    if (!citePicking) return;
+    for (const key of citeActiveKeys) {
+      const element = citePicked.get(key);
+      let rect = null;
+      if (!citeExcluded(element)) {
+        const box = element.getBoundingClientRect();
+        const left = Math.max(0, box.left);
+        const top = Math.max(0, box.top);
+        const right = Math.min(innerWidth, box.right);
+        const bottom = Math.min(innerHeight, box.bottom);
+        if (right > left && bottom > top) rect = [left, top, right - left, bottom - top];
+      }
+      send("cite-layout", { key: key, rect: rect });
+    }
+  }
+  function citeScheduleLayout() {
+    if (citePicking && citeActiveKeys.length && !citeLayout) citeLayout = requestAnimationFrame(citeMeasurePicked);
+  }
+  const citeVisibility = new MutationObserver(citeScheduleLayout);
   function citeHover(event) {
     if (!citePicking) return;
     const target = citeTarget(event.target);
@@ -228,7 +258,9 @@ const htmlViewerBridge = `(function(config) {
   addEventListener("scroll", function() {
     if (citeOffered) citeSchedule();
     if (citeHovered) { citeHovered = null; try { citeOffer("leave", null); } catch (_) {} }
+    citeScheduleLayout();
   }, true);
+  addEventListener("resize", citeScheduleLayout);
   addEventListener("keydown", function(event) {
     const editing = event.target && event.target.closest && event.target.closest(CITE_EDITABLE);
     let key = "";
@@ -251,9 +283,16 @@ const htmlViewerBridge = `(function(config) {
     const data = event.data;
     if (event.source !== parent || !data || data.version !== VERSION || data.nonce !== config.nonce || data.viewerId !== config.viewerId || data.notePath !== config.notePath) return;
     if (data.type === "ack") { acknowledged = true; return; }
-    if (data.type === "cite-pick" && typeof data.active === "boolean") {
+    if (data.type === "cite-pick" && typeof data.active === "boolean" && Array.isArray(data.keys)) {
       citePicking = data.active;
+      citeActiveKeys = data.keys;
       if (!citePicking) citeHovered = null;
+      if (!citePicking && !citeActiveKeys.length) citePicked.clear();
+      citeVisibility.disconnect();
+      if (citePicking && citeActiveKeys.length)
+        citeVisibility.observe(document, { subtree: true, childList: true, attributes: true,
+          attributeFilter: ["hidden", "inert", "aria-hidden", "style", "class"] });
+      citeScheduleLayout();
       return;
     }
     if (data.type === "set-fragment" && typeof data.fragment === "string") {

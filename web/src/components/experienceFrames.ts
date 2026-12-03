@@ -44,6 +44,7 @@ import {
   eventGeneration,
   frameKey,
   frameView,
+  locationKey,
   nested,
   newFrame,
   now,
@@ -365,9 +366,12 @@ export class ExperienceFrames {
       navigationId = `n${this.navigations}`;
     }
 
+    const revision = String(frame.shownAt);
+
     const location: ExperienceLocation = {
       navigationId,
       tabId,
+      revision,
       invocation: result.invocation,
       params: showing.params,
     };
@@ -380,7 +384,7 @@ export class ExperienceFrames {
       frame.folders.size === 0 &&
       isString(result.invocation.check) &&
       result.invocation.check.startsWith("/views/_bundled/");
-    const posted = JSON.stringify([navigationId, showing.params, frame.id]);
+    const posted = locationKey(navigationId, showing.params);
 
     // An unchanged location for the page the frame already shows needs no message.
     if (existing?.posted === posted && frame.locatedTab === tabId) {
@@ -394,6 +398,7 @@ export class ExperienceFrames {
       startedAt: reused?.startedAt ?? startedAt,
       marked: reused?.marked ?? new Set(),
       navigationId,
+      revision,
       key,
       declarations: showing.declarations,
       services: showing.services,
@@ -494,18 +499,32 @@ export class ExperienceFrames {
     recordExperiencePhase(frame.experienceKey, mark, at - clock.startedAt);
   }
 
-  private painted(frame: Frame, tabId: string, navigationId: string, at: number) {
+  private painted(
+    frame: Frame,
+    {
+      tabId,
+      navigationId,
+      at,
+      revision,
+    }: Extract<ReturnType<typeof viewRequest>, { kind: "location-rendered" }>,
+  ) {
     const page = frame.pages.get(tabId);
-    const current = page?.navigationId === navigationId;
-
-    if (page && current) this.mark(frame, page, "location-painted", at);
 
     if (
-      !current ||
-      (frame.rendered?.tabId === tabId && frame.rendered.navigationId === navigationId)
+      page?.navigationId !== navigationId ||
+      (revision !== undefined && page.revision !== revision)
     )
       return;
-    frame.rendered = { tabId, navigationId };
+
+    this.mark(frame, page, "location-painted", at);
+
+    if (
+      frame.rendered?.tabId === tabId &&
+      frame.rendered.navigationId === navigationId &&
+      frame.rendered.revision === revision
+    )
+      return;
+    frame.rendered = { tabId, navigationId, revision };
     this.publish();
   }
 
@@ -543,7 +562,7 @@ export class ExperienceFrames {
 
         return;
       case "location-rendered":
-        this.painted(frame, request.tabId, request.navigationId, request.at);
+        this.painted(frame, request);
 
         return;
       case "phase":

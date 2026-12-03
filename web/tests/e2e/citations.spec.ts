@@ -102,9 +102,27 @@ test("quotes and picks inside a sandboxed HTML note through its viewer", async (
   await page.screenshot({ path: test.info().outputPath("html-note-cite.png") });
   await cite(page).click();
 
+  await prototype.locator("body").evaluate((body) => {
+    body.style.minHeight = "200vh";
+    body.style.paddingTop = "100px";
+  });
   await page.getByRole("button", { name: "Select for chat" }).click();
-  await prototype.locator("#chart").click();
+  const chart = prototype.locator("#chart");
+  await chart.click();
   await expect(tray(page)).toContainText("Interactive sales prototype");
+  const picked = page.locator(".cite-outline.is-picked");
+  await expect(picked).toContainText("Interactive sales prototype");
+  const before = await picked.boundingBox();
+
+  await chart.evaluate((heading) => heading.ownerDocument.defaultView?.scrollBy(0, 50));
+  await expect
+    .poll(async () => (await picked.boundingBox())?.y ?? Infinity)
+    .toBeLessThan(before!.y);
+
+  await chart.evaluate((heading) => heading.setAttribute("hidden", ""));
+  await expect(picked).toBeHidden();
+  await chart.evaluate((heading) => heading.removeAttribute("hidden"));
+  await expect(picked).toBeVisible();
   await tray(page).getByRole("button", { name: "Attach" }).click();
 
   expect(await citations.jsonValue()).toEqual([
@@ -145,9 +163,105 @@ test("quotes and picks inside a same-origin experience frame", async ({ page }) 
       kind: "element",
       label: "Experience home",
       source: expect.objectContaining({
-        title: "E2E Experience",
+        title: "Experience home",
+        viewId: "e2e.experience.home",
         state: expect.stringMatching(/^\/views\//),
       }),
+    }),
+  ]);
+});
+
+test("retained page and panel citations follow the shown invocation", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/notes/group/E2E%20Experience");
+  const frame = page.locator("iframe.experience-frame");
+  const shown = page.frameLocator("iframe.experience-frame[data-shown]");
+  const panel = page.frameLocator("iframe.panel-frame[data-shown]");
+  const home = shown.getByRole("heading", { name: "Experience home" });
+  await expect(home).toBeVisible();
+  const src = await frame.getAttribute("src");
+  const citations = await collect(page);
+
+  await selectWords(home, "Experience home");
+  await expect(cite(page)).toBeVisible();
+  await shown.getByRole("button", { name: "Open alpha" }).evaluate((button) => {
+    if (button instanceof HTMLButtonElement) button.click();
+  });
+  const claim = shown.getByRole("heading", { name: "Claim page alpha.md" });
+  await expect(claim).toBeVisible();
+  await expect(cite(page)).toBeHidden();
+  await expect(frame).toHaveAttribute("src", src!);
+
+  const section = shown.getByLabel("Section").filter({ visible: true });
+  await selectWords(claim, "Claim page alpha.md");
+  await expect(cite(page)).toBeVisible();
+  await shown.getByRole("button", { name: "Show evidence" }).evaluate((button) => {
+    if (button instanceof HTMLButtonElement) button.click();
+  });
+  await expect(section).toHaveText("section=evidence");
+  await expect(cite(page)).toBeHidden();
+  await expect(frame).toHaveAttribute("data-cite-frame", /section=evidence/);
+  await selectWords(section, "evidence");
+  await cite(page).click();
+
+  const subject = panel.getByLabel("Panel subject");
+  await expect(subject).toHaveText("alpha.md");
+  await selectWords(subject, "alpha.md");
+  await cite(page).click();
+
+  expect(await citations.jsonValue()).toEqual([
+    expect.objectContaining({
+      text: "evidence",
+      source: expect.objectContaining({
+        viewId: "e2e.experience.claim",
+        route: expect.stringContaining("section=evidence"),
+        state: expect.stringMatching(/^\/views\/e2e\.experience\.claim\?.*section=evidence/),
+      }),
+    }),
+    expect.objectContaining({
+      text: "alpha.md",
+      source: expect.objectContaining({
+        title: "Claims",
+        viewId: "e2e.experience.panel",
+        route: expect.stringMatching(/^\/notes\?note=notes%2Fexperience%2Fclaims%2Falpha\.md/),
+        state: expect.stringMatching(/^\/views\/e2e\.experience\.panel\?.*alpha\.md/),
+      }),
+    }),
+  ]);
+});
+
+test("a custom view's citation uses its current params when the iframe URL stays fixed", async ({
+  page,
+}) => {
+  await page.goto("/notes?view=e2e.views.params&tab=first&ignored=1");
+  const frame = page.locator("iframe.custom-view-frame:not([data-incoming])");
+  const shown = page.frameLocator("iframe.custom-view-frame:not([data-incoming])");
+  const params = shown.getByLabel("Params");
+  await expect(params).toHaveText("tab=first item=one");
+  const src = await frame.getAttribute("src");
+  const citations = await collect(page);
+
+  await selectWords(params, "first");
+  await expect(cite(page)).toBeVisible();
+  await shown.getByRole("button", { name: "Second tab" }).evaluate((button) => {
+    if (button instanceof HTMLButtonElement) button.click();
+  });
+  await expect(params).toHaveText("tab=second item=one");
+  await expect(cite(page)).toBeHidden();
+  await expect(frame).toHaveAttribute("src", src!);
+  await selectWords(params, "second");
+  await cite(page).click();
+
+  expect(await citations.jsonValue()).toEqual([
+    expect.objectContaining({
+      text: "second",
+      source: {
+        kind: "view",
+        title: "Params demo",
+        viewId: "e2e.views.params",
+        route: "/notes?view=e2e.views.params&tab=second&item=one",
+        state: "/views/e2e.views.params?tab=second&item=one",
+      },
     }),
   ]);
 });

@@ -15,6 +15,7 @@ import {
   type HostMessage,
 } from "../lib/customViewMessages";
 import { subscribeVaultEvents } from "../query/vaultEvents";
+import { frameCitation } from "./citations/frameCitation";
 import { useLocationSnapshot } from "./locationStore";
 import { NOTES_ROOT_PATH } from "./notesRoute";
 import type { OpenMode } from "./useNoteTabs";
@@ -125,8 +126,17 @@ export function CustomViewFrame({
   // A new frame loads hidden behind the frame on screen and replaces it once
   // its view has drawn, so switching views never flashes an empty frame. The
   // newest frame gets the ref; requests come from any mounted frame.
-  const current = { key, src: mounted.current.src, title: view.name };
+  const current = {
+    key,
+    src: mounted.current.src,
+    title: view.name,
+    citation: frameCitation({ viewId: view.id, viewName: view.name, context, params }, key),
+  };
+
   const [shown, setShown] = useState(current);
+  const presented = useRef(current);
+
+  if (shown.key === key) presented.current = current;
   const currentRef = useRef(current);
   currentRef.current = current;
 
@@ -225,7 +235,7 @@ export function CustomViewFrame({
 
   return (
     <div ref={framesRef} className="custom-view-frames">
-      {(shown.key === key ? [current] : [shown, current]).map((frame) => {
+      {(shown.key === key ? [current] : [presented.current, current]).map((frame) => {
         const incoming = frame.key !== shown.key;
 
         return (
@@ -234,6 +244,7 @@ export function CustomViewFrame({
             ref={frame.key === key ? frameRef : undefined}
             className="custom-view-frame"
             data-incoming={incoming || undefined}
+            data-cite-frame={incoming ? undefined : JSON.stringify(frame.citation)}
             aria-hidden={incoming || undefined}
             title={frame.title}
             src={frame.src}
