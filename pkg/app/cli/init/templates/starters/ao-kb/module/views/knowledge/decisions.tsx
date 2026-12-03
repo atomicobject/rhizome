@@ -24,6 +24,7 @@ import {
   claimBody,
   conflictOrder,
   fullNames,
+  indexClaims,
   inProduct,
   knowledgeProducts,
   openQuestion,
@@ -38,7 +39,7 @@ import {
   toScopeCall,
 } from "./lib/decisions.ts";
 import type { Claim } from "./lib/decisions.ts";
-import { Incomplete, productSlug, useKbFacts, useSite } from "./site/data.tsx";
+import { Incomplete, productSlug, useKbFacts, useResolve, useSite } from "./site/data.tsx";
 import { AreaHeader, AreaTabs, ProductFilter } from "./area-tabs.tsx";
 import { ModelFreshness } from "./parts.tsx";
 import { modelRows } from "./delivery-parts.tsx";
@@ -167,6 +168,7 @@ export async function readDecisions(
     const body = bodies.get(a.path);
     return {
       path: a.path,
+      aoId: a.aoId,
       slug: slugOf(a.path),
       headline: a.headline || a.title,
       kind: a.kind ?? "",
@@ -182,11 +184,12 @@ export async function readDecisions(
       ...(body?.content ? claimBody(body.content) : { connections: [] }),
     };
   });
+  const claimOf = indexClaims(claims);
   return {
     claims,
     declaredProducts: [...knowledgeOwners, ...knowledge.all.flatMap((claim) => claim.products ?? [])],
-    bySlug: new Map(claims.map((c) => [c.slug, c])),
-    conflicts: knowledge.conflictEntry.map(toConflict).sort(conflictOrder),
+    claimOf,
+    conflicts: knowledge.conflictEntry.map((entry) => toConflict(entry, claimOf)).sort(conflictOrder),
     tensions: phase ? parseTensions(phase) : [],
     logs,
     selectedProduct,
@@ -233,11 +236,7 @@ function Body({
         .sort(),
     [d],
   );
-  const stems = useMemo(() => {
-    const out = new Map<string, string>();
-    for (const path of site.byPath.keys()) if (!out.has(slugOf(path))) out.set(slugOf(path), path);
-    return out;
-  }, [site]);
+  const resolve = useResolve(site);
   const rowOf = useMemo(() => modelRows(model), [model]);
   const expand = useMemo(() => fullNames(d.claims), [d]);
   const k: Shared = {
@@ -245,8 +244,11 @@ function Body({
     d,
     product,
     rowOf,
-    pathOf: (target) =>
-      site.byPath.has(`${target}.md`) ? `${target}.md` : stems.get(slugOf(target)),
+    pathOf: (target) => {
+      if (site.byPath.has(target)) return target;
+      if (site.byPath.has(`${target}.md`)) return `${target}.md`;
+      return resolve?.(target);
+    },
     expand,
     open: (tab, item) =>
       setViewParams({ tab: tab === "tensions" ? null : tab, item: item ?? null }),

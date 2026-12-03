@@ -98,6 +98,10 @@ if (fixture === "testdata/ao-kb-product/account") {
     "---\nname: Definition briefing for alpha\nartifactType: definition-briefing\nproducts: [alpha]\n---\nSynthetic briefing.\n",
   );
   fs.writeFileSync(
+    path.join(vault, ".kb/curation/_conflicts.md"),
+    "# Conflict Registry\n\n## Entries\n\n### cf-002: Distinct selected claims\n\n- **Assertions**: [[a-selected]], [[a-selected-alpha]]\n- **State**: open\n- **Impact**: blocking\n",
+  );
+  fs.writeFileSync(
     path.join(model, "story-map.yaml"),
     "releases:\n  - key: R1\n    name: Alpha release\n",
   );

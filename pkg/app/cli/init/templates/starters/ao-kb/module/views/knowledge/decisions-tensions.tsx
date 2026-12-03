@@ -34,13 +34,16 @@ export type Item = {
 };
 
 export function tensionItems(d: Data): { open: Item[]; settled: Item[] } {
-  const headline = (slug: string) => d.bySlug.get(slug)?.headline ?? slug;
+  const headline = (slug: string) => d.claimOf(slug)?.headline ?? slug;
   const productsOf = (slugs: string[]) =>
-    uniq(slugs.flatMap((s) => d.bySlug.get(s)?.products ?? []));
+    uniq(slugs.flatMap((s) => d.claimOf(s)?.products ?? []));
   const named = new Set(d.tensions.flatMap((t) => t.conflicts));
   const fromTension = d.tensions.map((t): Item => {
     const conflicts = d.conflicts.filter((c) => t.conflicts.includes(c.id));
-    const slugs = uniq([...t.slugs, ...conflicts.flatMap((c) => c.claims)]);
+    const slugs = uniq([
+      ...t.slugs.map((target) => d.claimOf(target)?.path ?? target),
+      ...conflicts.flatMap((c) => c.claims),
+    ]);
     return {
       key: t.key,
       title: t.title,
@@ -78,7 +81,7 @@ export function tensionItems(d: Data): { open: Item[]; settled: Item[] } {
  * deciding. Home's Decides column reads the same. */
 export function briefParts(d: Data, item: Item, expand: (name: string) => string) {
   const questions = item.slugs.flatMap((s) => {
-    const c = d.bySlug.get(s);
+    const c = d.claimOf(s);
     return c?.kind === "question" ? [c] : [];
   });
   const asked = questions.map((q) => q.slug);
@@ -115,7 +118,7 @@ function Sides({ k, conflicts }: { k: Shared; conflicts: Conflict[] }) {
 
 function Brief({ k, item }: { k: Shared; item: Item }) {
   const { d } = k;
-  const claimOf = (slug: string) => d.bySlug.get(slug);
+  const claimOf = d.claimOf;
   const { questions, asked, modelQuestions, who } = briefParts(d, item, k.expand);
   const calls = callsFor(
     d.calls,
@@ -125,7 +128,8 @@ function Brief({ k, item }: { k: Shared; item: Item }) {
   const openConflicts = item.conflicts.filter((c) => c.open);
   const settled = item.conflicts.length > 0 && !openConflicts.length;
   const inPairs = new Set(item.conflicts.flatMap((c) => c.pair));
-  const also = item.slugs.filter((s) => !inPairs.has(s) && !asked.includes(s));
+  const questionPaths = new Set(questions.map((q) => q.path));
+  const also = item.slugs.filter((s) => !inPairs.has(s) && !questionPaths.has(s));
   const gates = uniq([
     ...modelQuestions.flatMap((q) => q.gates),
     ...calls.flatMap((s) => s.touches),
@@ -171,7 +175,7 @@ function Brief({ k, item }: { k: Shared; item: Item }) {
               <dt>Asked as</dt>
               <dd className="ak-d-list">
                 {questions.map((q) => (
-                  <ClaimLink key={q.slug} k={k} slug={q.slug} className="ak-prose-link" />
+                  <ClaimLink key={q.path} k={k} slug={q.path} className="ak-prose-link" />
                 ))}
               </dd>
             </>

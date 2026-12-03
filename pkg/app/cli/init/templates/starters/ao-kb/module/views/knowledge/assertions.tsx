@@ -15,7 +15,7 @@ import type { Edge } from "./lib/relations.ts";
 import { GAPS, assertionFilter, gap } from "./lib/site.ts";
 import type { OAssertion, Site } from "./lib/site.ts";
 import { NO_KIND, STORED_LABEL, breakdown } from "./lib/kinds.ts";
-import { inProduct, knowledgeProductOwner } from "./lib/decisions.ts";
+import { inProduct, knowledgeProducts } from "./lib/decisions.ts";
 import { useCoverage } from "./data.tsx";
 import { DateValue, Empty, Filters, Page, Record, StatusBadges, useFilters } from "./parts.tsx";
 import { contextOf, useKbFacts, useSite } from "./site/data.tsx";
@@ -173,11 +173,10 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
   const rows = data.assertion
     .filter((a) => {
       const o = of(a);
-      const owner = knowledgeProductOwner(a.path, facts.data?.knowledgeOwners ?? []);
       return (
         !!o &&
         match(o) &&
-        inProduct(owner ? [owner] : a.products ?? undefined, product) &&
+        inProduct(knowledgeProducts(a.products, a.path, facts.data?.knowledgeOwners), product) &&
         (!text || `${name(a)} ${a.aoId ?? ""} ${claimText(a)}`.toLocaleLowerCase().includes(text))
       );
     })

@@ -9,6 +9,7 @@ import type { Declaring } from "./knowledge.ts";
 
 export type Claim = {
   path: string;
+  aoId?: string | null;
   slug: string;
   headline: string;
   kind: string;
@@ -34,9 +35,9 @@ export type Claim = {
 export type Conflict = {
   id: string;
   ref: unknown;
-  /** The two contradicting claims, as the entry's Assertions field names them. */
+  /** Resolved note paths, or the authored targets when they cannot be resolved. */
   pair: string[];
-  /** Every claim the entry links, the pair included. */
+  /** Resolved paths of every claim the entry links. */
   claims: string[];
   state: string;
   open: boolean;
@@ -90,11 +91,24 @@ const uniq = <T>(xs: T[]) => [...new Set(xs)];
 const strings = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 const string = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
-const links = (text: string) =>
-  [...text.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim().split("/").pop()!);
+const linkTargets = (text: string) =>
+  [...text.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim());
+const links = (text: string) => linkTargets(text).map((target) => target.split("/").pop()!);
 const cfIds = (text: string) => uniq(text.match(/\bcf-\d+\b/g) ?? []);
 
 export const slugOf = (path: string) => path.split("#")[0].split("/").pop()!.replace(/\.md$/, "");
+
+/** Canonical paths and AO ids identify claims even when their file stems repeat. */
+export function indexClaims(claims: Claim[]) {
+  const byPath = new Map(claims.map((claim) => [claim.path, claim]));
+  const resolve = makeResolver(
+    claims.map((claim) => ({ key: claim.path, notePath: claim.path, aoId: claim.aoId })),
+  );
+  return (target: string) => {
+    if (target.includes("/")) return byPath.get(target) ?? byPath.get(`${target}.md`);
+    return byPath.get(resolve(target) ?? "");
+  };
+}
 /** Match the compiler's owned knowledge folders using registered product names. */
 export function knowledgeProductOwner(path: string, knownProducts: readonly string[]) {
   const [root, folder, child, ...rest] = path.split("/");
@@ -201,7 +215,7 @@ export function parseTensions(text: string): Tension[] {
       key: `t${i + 1}`,
       title,
       text: colon > 0 ? said.slice(colon + 2) : "",
-      slugs: uniq(links(line)),
+      slugs: uniq(linkTargets(line)),
       conflicts: cfIds(line),
     };
   });
@@ -213,16 +227,23 @@ type RawConflict = {
   assertions: { path: string }[];
   fields: { label: string; value: string }[];
 };
-export function toConflict(raw: RawConflict): Conflict {
+export function toConflict(raw: RawConflict, claimOf?: ReturnType<typeof indexClaims>): Conflict {
   const fields = Object.fromEntries(
     raw.fields.map((f) => [f.label, f.value === "—" ? "" : f.value]),
   );
   const state = fields.State || "open";
+  const pair = linkTargets(fields.Assertions ?? "").map((target) => ({
+    target,
+    path: claimOf?.(target)?.path,
+  }));
   return {
     id: raw.title.match(/^cf-\d+/)?.[0] ?? raw.title,
     ref: raw.ref,
-    pair: links(fields.Assertions ?? ""),
-    claims: raw.assertions.map((a) => slugOf(a.path)),
+    pair: pair.map(({ path, target }) => path ?? target),
+    claims: uniq([
+      ...raw.assertions.map((a) => a.path),
+      ...pair.flatMap(({ path }) => path ? [path] : []),
+    ]),
     state,
     open: state.startsWith("open"),
     blocking: conflictImpact(raw) === "blocking",

@@ -95,7 +95,7 @@ export function Tensions({ site, d }: { site: Site; d: Data }) {
                     {t.slugs.length > 0 && (
                       <span className="ak-tension-claims">
                         {t.slugs.map((slug) => {
-                          const path = d.bySlug.get(slug)?.path;
+                          const path = d.claimOf(slug)?.path;
                           return path ? (
                             <RecordTitle
                               key={slug}

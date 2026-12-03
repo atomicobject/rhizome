@@ -98,7 +98,7 @@ export const ClaimLink = ({
   slug: string;
   className?: string;
 }) => {
-  const path = k.d.bySlug.get(slug)?.path ?? k.pathOf(slug);
+  const path = k.d.claimOf(slug)?.path ?? k.pathOf(slug);
   return path ? (
     <RecordTitle site={k.site} path={path} className={className} />
   ) : (
@@ -116,7 +116,7 @@ const saidBy = (c: Claim) =>
 
 /** A claim with who said it, when, how sure the KB is, and its source. */
 export function ClaimRow({ k, slug, tag }: { k: Shared; slug: string; tag?: string }) {
-  const claim = k.d.bySlug.get(slug);
+  const claim = k.d.claimOf(slug);
   if (!claim) return <div className="ak-d-claim ak-mrow-id">{slug}</div>;
   const source = claim.source && k.pathOf(claim.source);
   return (

@@ -392,6 +392,35 @@ test("Decisions reads the selected product's log and recognizes its logged claim
   await expect(log.getByText("alpha decision entry", { exact: true })).toHaveCount(0);
 });
 
+test("product assertion links include untagged shared claims", async ({ page }) => {
+  test.skip(test.info().project.name !== "product");
+  await page.goto(list("assertion", { product: "alpha" }));
+  await expect(
+    content(page).getByRole("link", { name: "Synthetic untagged.md", exact: true }),
+  ).toBeVisible();
+});
+
+test("a conflict keeps both claims when their file stems match", async ({ page, context }) => {
+  test.skip(test.info().project.name !== "product");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(area("decisions", { item: "cf-002" }));
+  const view = content(page);
+
+  await expect(
+    view.getByRole("heading", { name: "Synthetic selected.md vs Synthetic alpha/selected.md" }),
+  ).toBeVisible();
+  const request = view.locator(".ak-request").filter({ hasText: "Record the resolution" });
+
+  await request.getByRole("button", { name: "More ways to use this request" }).click();
+  await view.getByRole("menuitemradio", { name: "Copy request" }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain("assertions/selected.md");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+    "assertions/alpha/selected.md",
+  );
+});
+
 test("the first product decision points to its own log", async ({ page, context }) => {
   test.skip(test.info().project.name !== "product");
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);

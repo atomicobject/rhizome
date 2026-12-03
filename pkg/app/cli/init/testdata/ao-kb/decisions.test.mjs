@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   REQUESTS,
   inProduct,
+  indexClaims,
   openQuestion,
   parseTensions,
   settledBy,
@@ -28,6 +29,23 @@ test("a person's override controls whether a conflict is blocking", () => {
   assert.equal(conflict("blocking", "—").blocking, true);
   assert.equal(conflict("blocking", " ").blocking, true);
   assert.equal(conflict("blocking", "unknown").blocking, true);
+});
+
+test("a conflict keeps resolved claim paths when two files share a stem", () => {
+  const paths = ["assertions/selected.md", "assertions/alpha/selected.md"];
+  const claims = paths.map((path, i) => ({ path, aoId: `a-selected-${i}` }));
+  const claimOf = indexClaims(claims);
+  const conflict = toConflict({
+    title: "cf-002 Synthetic conflict",
+    ref: {},
+    assertions: paths.map((path) => ({ path })),
+    fields: [{ label: "Assertions", value: "[[a-selected-0]] ↔ [[assertions/alpha/selected]]" }],
+  }, claimOf);
+  assert.deepEqual(conflict.pair, paths);
+  assert.deepEqual(conflict.claims, paths);
+  assert.equal(claimOf("selected"), undefined);
+  assert.equal(claimOf(conflict.pair[0]), claims[0]);
+  assert.equal(claimOf(conflict.pair[1]), claims[1]);
 });
 
 test("recording a product scope call names its authored file and decision log", () => {
