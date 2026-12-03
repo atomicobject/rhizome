@@ -13,5 +13,5 @@ test("the Atlas displays the generated AO schema and can focus a model interface
   await page.getByRole("button", { name: /^Focus / }).click();
   const model = cards.and(page.locator('[data-id="AOKBModelRecord"]'));
   await expect(model).toBeInViewport();
-  await expect(model).toHaveClass(/atlas-node--focused/);
+  await expect(model.locator(".ontology-node")).toHaveClass(/atlas-node--focused/);
 });
