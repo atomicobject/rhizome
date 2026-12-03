@@ -4,7 +4,7 @@ id: EFF-2026-12-02-17-42
 aliases: [EFF-2026-12-02-17-42]
 name: Cite selections in Chat
 created-at: 2026-12-02T22:42:30Z
-status: active
+status: complete
 summary: Collect text and elements across reading views, inspect their sources, and act on them in one conversation.
 governing-specs:
   - "[[in-app-chat]]"
@@ -76,6 +76,12 @@ The skill icon and description appear on a chip below the native text field. The
 
 - Neon verified the frame identity, current queries and contributor coverage. Its Record pane review found that a row and its open details could both match one attachment. Browser checks now reopen each selection in its original place, including a quote from a child record in a structured file. The Record pane quote keeps the owning note path without adding inspection data. After a user visits another collection, reopening waits for the selected record’s pane to appear. Neon confirmed the return journey in Chromium and WebKit, and the grouped-row regression now verifies that either occurrence opens the same detail pane.
 
+- In Chromium, delaying chat creation let the person add a second quote while the first was sending. The HTTP message held only the original text and quote, and the second pair remained in the composer. In a separate chat, the server committed a send before the browser lost both its response and the recovery read. Retry sent the identical payload with the original ID. The database still held one message and the newer draft was intact. [Before and after delivery evidence](2026-12-02-17-42-chat-citations/materials/draft-delivery.json)
+
+- Reopening a structured child restored its original presentation after switching to Source. A quote in a Record pane reopened after its table group was collapsed and another collection was visited. Both journeys passed in Chromium and WebKit. A chat integration test verified that deleting a chat with an unconfirmed send leaves the newer draft available for a new chat.
+
+- Sol approved the implementation through `76e7ab1b5` in four rounds. Its last regression reproduced a slow history response redirecting the reader after Back. The corrected source opener kept the reader on the page they returned to. All 13 source tests passed.
+
 ## Compounding Follow-ups
 
 Keep the submitted conversation and selected record paths with the release evidence so future changes can repeat the ambiguity check.
@@ -83,9 +89,9 @@ Keep the submitted conversation and selected record paths with the release evide
 ## Closure Checklist
 
 - [x] Verify storage, provider input and selected sources in the built app.
-- [ ] Resolve implementation review and record repository gate results.
-- [ ] Link the pull request and mark the delivered scope.
+- [x] Resolve implementation review and record repository gate results.
+- [x] Mark the delivered scope and document platform coverage.
 
 ## Status
 
-Implementation and verification in progress.
+Delivered on `t3/chat-context-citations` through `76e7ab1b5`. The integrated `make verify` run covered Go race and integration suites, 2,452 web unit tests and 368 passing browser cases with one configured WebKit skip. The later changes to source reopening and archived chats passed the focused checks above.
