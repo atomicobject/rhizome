@@ -149,11 +149,18 @@ func TestSessionStoreExistingFailsFastUnderWriterContention(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "intel.db")
 	store, err := Open(path)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
 	sessionStore, err := OpenSessionStoreExisting(path, ctx, sqliteutil.Options{MaxOpenConns: 1, MaxIdleConns: 1})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = sessionStore.Close() })
+	t.Cleanup(func() { require.NoError(t, sessionStore.Close()) })
+	t.Cleanup(func() {
+		// A canceled transaction can still be rolling back when EnsureSession returns.
+		// Wait for the pool's only connection before Close and TempDir removal.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		require.NoError(t, sessionStore.(*boundedSessionDedupeHandle).store.db.PingContext(ctx))
+	})
 
 	conn, err := store.db.Conn(ctx)
 	require.NoError(t, err)
@@ -164,7 +171,7 @@ func TestSessionStoreExistingFailsFastUnderWriterContention(t *testing.T) {
 
 	start := time.Now()
 	err = sessionStore.EnsureSession(ctx, "contended")
-	require.Error(t, err)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.Less(t, time.Since(start), time.Second)
 }
 
