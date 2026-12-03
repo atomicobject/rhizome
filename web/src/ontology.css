@@ -2718,8 +2718,9 @@
 }
 .atlas-canvas__status {
   position: absolute;
-  top: var(--sp-5);
-  left: var(--sp-5);
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
   z-index: 5;
   margin: 0;
 }
