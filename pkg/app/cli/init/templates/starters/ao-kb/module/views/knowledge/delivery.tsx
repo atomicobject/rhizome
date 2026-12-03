@@ -30,6 +30,7 @@ import {
 } from "./lib/delivery.ts";
 import type { Deliverable } from "./lib/delivery.ts";
 import { Incomplete, RecordTitle, plural, useKbFacts, useSite } from "./site/data.tsx";
+import { ModelFreshness } from "./parts.tsx";
 import { AreaHeader, AreaTabs, ProductFilter } from "./area-tabs.tsx";
 import { FollowUps } from "./model-rows.tsx";
 import { Request } from "./request.tsx";
@@ -416,6 +417,7 @@ function Body({
       </AreaHeader>
       <Incomplete site={site} />
       <Incomplete site={d} />
+      <ModelFreshness className="ak-incomplete" />
       {product && d.unknownProducts > 0 && (
         <p role="alert" className="ak-incomplete">
           This scope omits records whose product membership could not be read.

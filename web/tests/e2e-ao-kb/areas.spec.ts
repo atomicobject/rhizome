@@ -299,6 +299,42 @@ test("model lists, the System map, and Delivery disclose partial results", async
   );
 });
 
+test("Home and Decisions disclose partial scope-call results", async ({ page }) => {
+  test.skip(test.info().project.name !== "booking");
+  await page.route("**/api/v1/graphql", async (route) => {
+    const body = route.request().postDataJSON();
+
+    const query = body.query.includes("title content ref")
+      ? body.query.replace(
+          "aOKBModel_scope_2d_question_single(first: 1000)",
+          "aOKBModel_scope_2d_question_single(first: 1)",
+        )
+      : body.query;
+
+    await route.continue(query === body.query ? {} : { postData: { ...body, query } });
+  });
+
+  for (const url of [HOME, area("decisions", { tab: "scope" })]) {
+    await page.goto(url);
+    await expect(content(page).getByRole("alert")).toContainText(
+      "aOKBModel_scope_2d_question_single read 1 record (capped)",
+    );
+  }
+});
+
+test("model summaries disclose a stale binding generation", async ({ page }) => {
+  test.skip(test.info().project.name !== "booking");
+  await page.route(
+    (url) => url.searchParams.get("path")?.endsWith("/bindings/manifest.json") ?? false,
+    (route) => route.fulfill({ json: { content: JSON.stringify({ status: "stale" }) } }),
+  );
+
+  for (const url of [HOME, area("decisions"), area("delivery")]) {
+    await page.goto(url);
+    await expect(content(page).getByText(/^Product model bindings are stale/)).toBeVisible();
+  }
+});
+
 test("a request button is the kit's chat button, and copies its request", async ({
   page,
   context,

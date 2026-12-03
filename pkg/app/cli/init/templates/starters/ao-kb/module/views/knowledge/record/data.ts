@@ -215,13 +215,14 @@ export const namedBy = (index: ModelIndex, key: string, path?: string, kind?: st
 export type Asks = {
   questions: { key: string; gates: string[] }[];
   moves: Map<string, SourceValue>;
+  incomplete: string[];
 };
 export async function readAsks(): Promise<Asks> {
   type Raw = {
     ref: { notePath: string; fragment?: string | null };
     workspace?: { source?: { value?: SourceValue } | null } | null;
   };
-  const kinds = await readKinds<Raw>(
+  const { rows: kinds, incomplete } = await readKinds<Raw>(
     ["question", "status-set"],
     "ref { notePath fragment } workspace { source }",
     5000,
@@ -230,6 +231,7 @@ export async function readAsks(): Promise<Asks> {
   const entry = (r: Raw, key: string) =>
     r.workspace?.source?.value?.entries?.find((e) => e.key === key)?.value;
   return {
+    incomplete: incomplete.map((root) => root.root),
     questions: data.questions.map((q) => ({
       key: refKey(q.ref),
       gates: (entry(q, "gates")?.items ?? []).flatMap((i) => (i.scalar ? [i.scalar] : [])),

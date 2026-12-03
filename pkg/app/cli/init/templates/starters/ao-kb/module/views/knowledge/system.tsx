@@ -82,8 +82,8 @@ async function readGating() {
       ["question"],
       "title content ref { notePath fragment typeName }",
     )
-      .then((k) => ({ questions: k.question }))
-      .catch(() => ({ questions: [] })),
+      .then(({ rows, incomplete }) => ({ questions: rows.question, incomplete }))
+      .catch(() => ({ questions: [], incomplete: [] })),
     // Every claim, not only the questions: the answers that settle a question are not questions.
     graphql<{
       assertion: ({
@@ -107,7 +107,7 @@ async function readGating() {
     `),
   ]);
   if (!model.questions) return null;
-  const incomplete = incompleteModelRoots(claims);
+  const incomplete = [...model.incomplete, ...incompleteModelRoots(claims)];
   if (incomplete.length) return { rows: [] as Gating[], incomplete };
   const settled = settledBy(claims.assertion);
   const claimOf = new Map(

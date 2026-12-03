@@ -114,7 +114,7 @@ export async function readModelTypes(): Promise<string[]> {
   `);
   return schema.__type?.possibleTypes.map((t) => t.name) ?? [];
 }
-/** Each named kind's records, every origin merged, through one aliased typed root per concrete
+/** Each named kind's records, every origin merged, through one typed root per concrete
  * type. A kind this KB does not declare is absent from the result, so callers never name a root
  * the schema lacks and can hide what they cannot fill. */
 export async function readKinds<T>(
@@ -122,15 +122,15 @@ export async function readKinds<T>(
   selection: string,
   first = 1000,
   types?: string[],
-): Promise<Partial<Record<string, T[]>>> {
+) {
   const read = (types ?? (await readModelTypes())).filter((t) => kinds.includes(kindOf(t)));
-  const out: Record<string, T[]> = Object.fromEntries(read.map((t) => [kindOf(t), []]));
-  if (!read.length) return out;
+  const rows: Partial<Record<string, T[]>> = Object.fromEntries(read.map((t) => [kindOf(t), []]));
+  if (!read.length) return { rows, incomplete: [] };
   const data = await graphql<
     Record<string, T[]>
-  >(`{ ${read.map((t, i) => `t${i}: ${rootOf(t)}(first: ${first}) { ${selection} }`).join("\n")} }`);
-  read.forEach((t, i) => out[kindOf(t)].push(...(data[`t${i}`] ?? [])));
-  return out;
+  >(`{ ${read.map((t) => `${rootOf(t)}(first: ${first}) { ${selection} }`).join("\n")} }`);
+  for (const type of read) rows[kindOf(type)]?.push(...(data[rootOf(type)] ?? []));
+  return { rows, incomplete: incompleteModelRoots(data) };
 }
 export const kindLabel = (kind: string) =>
   kind === "follow-up"
@@ -235,7 +235,7 @@ const slug = (name: string) =>
 export async function readPeople(types?: string[]): Promise<People> {
   const [said, notes, claims] = await Promise.all([
     readKinds<{ v_said_5f_by?: string | null }>(["follow-up"], "v_said_5f_by", 1000, types)
-      .then((k) => ({ rows: k["follow-up"] ?? [] }))
+      .then(({ rows }) => ({ rows: rows["follow-up"] ?? [] }))
       .catch(() => ({ rows: [] })),
     graphql<{ person: { title: string }[] }>(`
       {

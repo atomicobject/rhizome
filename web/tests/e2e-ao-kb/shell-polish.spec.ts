@@ -116,7 +116,9 @@ test("the sidebar's model records list only kinds that hold records", async ({ p
     "Capability",
     "Component",
     "Feature",
+    "Open question",
     "Requirement",
+    "Scope call",
     "Screen",
     "Use case",
   ]);

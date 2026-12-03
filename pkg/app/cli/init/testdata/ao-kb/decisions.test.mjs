@@ -3,11 +3,22 @@ import test from "node:test";
 import {
   inProduct,
   openQuestion,
+  parseTensions,
   settledBy,
   settlement,
   toModelQuestion,
   toScopeCall,
 } from "../../templates/starters/ao-kb/module/views/knowledge/lib/decisions.ts";
+
+test("the final Open Tensions section retains all its bullets", () => {
+  const last = "## Open Tensions\n- Booking: Check scope ([[synthetic-referral]])\n- Delivery: Confirm timing";
+  const expected = [
+    { key: "t1", title: "Booking", text: "Check scope", slugs: ["synthetic-referral"], conflicts: [] },
+    { key: "t2", title: "Delivery", text: "Confirm timing", slugs: [], conflicts: [] },
+  ];
+  assert.deepEqual(parseTensions(last), expected);
+  assert.deepEqual(parseTensions(last + "\n\n## Next\n- Ignore this"), expected);
+});
 
 test("human-readable model titles do not replace authored question keys", () => {
   const question = toModelQuestion({

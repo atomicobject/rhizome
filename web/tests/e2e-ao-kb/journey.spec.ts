@@ -61,7 +61,16 @@ test("keeps a product filter when the product registry cannot be read", async ({
     async (route) => {
       if (registryAvailable) {
         await route.fulfill({
-          json: { content: JSON.stringify({ context: { products: ["booking", "referrals"] } }) },
+          json: {
+            content: JSON.stringify({
+              context: {
+                accountRoot: ".",
+                product: null,
+                productRoot: ".",
+                products: ["booking", "referrals"],
+              },
+            }),
+          },
         });
       } else {
         await route.fulfill({ status: 500, json: { error: "Could not read the manifest" } });

@@ -40,6 +40,7 @@ import {
 import type { Claim } from "./lib/decisions.ts";
 import { Incomplete, useKbFacts, useSite } from "./site/data.tsx";
 import { AreaHeader, AreaTabs, ProductFilter } from "./area-tabs.tsx";
+import { ModelFreshness } from "./parts.tsx";
 import { modelRows } from "./delivery-parts.tsx";
 import { LOG, uniq } from "./decisions-parts.tsx";
 import type { Shared } from "./decisions-parts.tsx";
@@ -80,13 +81,16 @@ type RawRecord = Parameters<typeof toModelQuestion>[0];
 /** The model's open questions and scope calls; a KB without those kinds has none. */
 async function readModelCalls() {
   const ref = "ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }";
-  const kinds = await readKinds<RawRecord>(["question", "scope-question"], `title content ${ref}`);
+  const { rows: kinds, incomplete } = await readKinds<RawRecord>(
+    ["question", "scope-question"], `title content ${ref}`,
+  );
   return {
     questions: (kinds.question ?? []).map(toModelQuestion),
     calls: (kinds["scope-question"] ?? []).map(toScopeCall),
     /** Whether the KB declares these kinds; what reads them is hidden without them. */
     modelQuestions: "question" in kinds,
     scopeCalls: "scope-question" in kinds,
+    incomplete,
   };
 }
 
@@ -251,6 +255,8 @@ function Body({
         What is waiting on a call, on whom, and what it holds up.
       </AreaHeader>
       <Incomplete site={site} />
+      <Incomplete site={d} />
+      <ModelFreshness className="ak-incomplete" />
       <Facts>
         <Fact value={blocking} tone={blocking ? "risk" : undefined}>
           blocking conflicts

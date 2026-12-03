@@ -381,6 +381,7 @@ export default function ModelRecordPage() {
   }, [ready, claims.data, markReady]);
 
   const record = own.data;
+  const incomplete = [...new Set([...(index.data?.partial ?? []), ...(asks.data?.incomplete ?? [])])];
   // A title that is only an identifier gives way to the record's own words; the ID stays in the facts line.
   const headline = record ? headlineOf(record.title, (field) => val(record, field)) : undefined;
   const people = usePeople();
@@ -428,8 +429,8 @@ export default function ModelRecordPage() {
           )
         }
         partial={
-          index.data?.partial.length
-            ? `Not every model record was read (${index.data.partial.join(", ")}); connections may be incomplete.`
+          incomplete.length
+            ? `Not every model record was read (${incomplete.join(", ")}); connections and questions may be incomplete.`
             : undefined
         }
       >

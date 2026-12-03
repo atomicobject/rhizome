@@ -176,7 +176,7 @@ export const plain = (text: string) =>
 /** The "## Open Tensions" bullets of phase-state.md. A bullet's trailing list of links is its
  * claims; `cf-NNN` anywhere in it names the conflict entries it covers. */
 export function parseTensions(text: string): Tension[] {
-  const section = text.match(/^## Open Tensions\s*\n([\s\S]*?)(?=^---|^## )/m)?.[1] ?? "";
+  const section = text.match(/^## Open Tensions\s*\n([\s\S]*?)(?=^---|^## |(?![\s\S]))/m)?.[1] ?? "";
   return [...section.matchAll(/^- (.+)$/gm)].map(([, line], i) => {
     const said = line.replace(/\s*\((?:[^()]*\[\[[^\]]+\]\][^()]*)+\)/g, "").trim();
     const colon = said.indexOf(": ");

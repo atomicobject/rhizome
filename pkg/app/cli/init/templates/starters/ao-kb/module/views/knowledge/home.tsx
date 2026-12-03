@@ -23,6 +23,7 @@ import {
   useSite,
 } from "./site/data.tsx";
 import { useDecisions } from "./decisions.tsx";
+import { ModelFreshness } from "./parts.tsx";
 import type { Data } from "./decisions.tsx";
 import { readDeliverableInputs } from "./delivery-parts.tsx";
 import {
@@ -350,6 +351,8 @@ function HomeBody({ site, vault }: { site: Site; vault: string }) {
       </header>
       <Incomplete site={site} />
       {model.data && <Incomplete site={model.data} />}
+      {decisions.data && <Incomplete site={decisions.data} />}
+      <ModelFreshness className="ak-incomplete" />
       <Standing fields={fields} model={model.data?.rows} />
       <SectionBody status={sectionStatus(files, decisions)} what="the KB's signals">
         {() => {
