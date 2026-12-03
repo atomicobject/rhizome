@@ -8,6 +8,8 @@ vi.mock("./api", async (importOriginal) => ({
   request: vi.fn(),
 }));
 const call = vi.mocked(request);
+/** Bridge calls apart from the summaries the review asks for on its own. */
+const bridgeCalls = () => call.mock.calls.filter(([operation]) => operation !== "change-summary");
 const plan: SetupPlan = {
   root: "/work/acme",
   name: "acme",
@@ -257,7 +259,17 @@ const decisionPlan: SetupPlan = {
   },
 };
 
-it("defers every decision and groups mirrored copies with an expandable diff", async () => {
+it("defers every decision, summarizes each one, and shows which side of the diff is which", async () => {
+  call.mockImplementation(async (operation) => {
+    if (operation === "change-summary") {
+      return {
+        provider: "claude",
+        model: "claude-haiku-5-5",
+        summaries: [{ path: decisions[0].path, summary: "Renames the old type to new." }],
+      };
+    }
+    throw new Error(operation);
+  });
   show({ kind: "refresh", plan: decisionPlan });
   expect(screen.getByRole("button", { name: "Update files" })).toBeDisabled();
   for (const decision of decisions) {
@@ -265,15 +277,33 @@ it("defers every decision and groups mirrored copies with an expandable diff", a
       "later",
     );
   }
+  expect(await screen.findByText("Renames the old type to new.")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("claude-haiku-5-5");
+  expect(call).toHaveBeenCalledWith("change-summary", {
+    changes: decisions.map(({ path, kind, diff }) => ({ path, kind, diff })),
+  });
   expect(screen.getByText(`From ${decisions[0].from}`)).toBeVisible();
-  expect(screen.getByText(/--- current/)).not.toBeVisible();
-  fireEvent.click(screen.getByText("Show diff"));
-  expect(screen.getByText(/--- current/)).toBeVisible();
-  fireEvent.click(screen.getByText("Copies (2)"));
+  expect(screen.getByRole("table", { hidden: true })).not.toBeVisible();
+  fireEvent.click(screen.getByText("Compare with Rhizome's version"));
+  expect(screen.getByRole("columnheader", { name: "Yours" })).toBeVisible();
+  expect(screen.getByLabelText("In your file now")).toBeVisible();
+  expect(screen.getByText("old").tagName).toBe("MARK");
+  expect(screen.getByText("new").tagName).toBe("MARK");
+  expect(screen.queryByText(/--- current/)).toBeNull();
   expect(screen.getByText(decisions[1].copies![0])).toBeVisible();
   expect(screen.getByText("Rhizome's version removes this file.")).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Kept edited files" })).toBeNull();
-  expect(call).not.toHaveBeenCalled();
+  expect(bridgeCalls()).toEqual([]);
+});
+
+it("says why summaries are missing and keeps the review usable", async () => {
+  call.mockRejectedValue({ code: "summary_unavailable", message: "Sign in to Claude Code." });
+  show({ kind: "refresh", plan: decisionPlan });
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "No summaries: Sign in to Claude Code.",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Use Rhizome's version for all" }));
+  expect(screen.getByRole("button", { name: "Update files" })).toBeEnabled();
 });
 
 it("forwards only chosen target paths and leaves deferred decisions reachable", async () => {
@@ -303,7 +333,7 @@ it("forwards only chosen target paths and leaves deferred decisions reachable", 
   });
   fireEvent.click(screen.getByRole("button", { name: "Review" }));
   await screen.findByRole("combobox", { name: `Choice for ${decisions[2].path}` });
-  expect(call).toHaveBeenLastCalledWith("settings-report", { id: "repo", worktree: plan.root });
+  expect(bridgeCalls().at(-1)).toEqual(["settings-report", { id: "repo", worktree: plan.root }]);
   expect(screen.getByRole("button", { name: "Update files" })).toBeDisabled();
 });
 
@@ -350,7 +380,7 @@ it("reviews remaining decisions through settings after advancing the pin", async
   await screen.findByRole("heading", { name: "3 decisions remaining" });
   fireEvent.click(screen.getByRole("button", { name: "Review" }));
   await screen.findByRole("combobox", { name: `Choice for ${decisions[0].path}` });
-  expect(call).toHaveBeenLastCalledWith("settings-report", { id: "repo", worktree: plan.root });
+  expect(bridgeCalls().at(-1)).toEqual(["settings-report", { id: "repo", worktree: plan.root }]);
   expect(call.mock.calls.filter(([op]) => op === "upgrade-plan")).toHaveLength(1);
   expect(screen.getByRole("button", { name: "Upgrade" })).toBeDisabled();
   fireEvent.change(screen.getByRole("combobox", { name: `Choice for ${decisions[0].path}` }), {
@@ -450,21 +480,21 @@ it.each(["advance", "refresh"] as const)(
     expect(
       await screen.findByRole("combobox", { name: `Choice for ${decisions[0].path}` }),
     ).toHaveValue("later");
-    expect(call).toHaveBeenLastCalledWith("settings-report", {
-      id: "repo",
-      worktree: plan.root,
-    });
+    expect(bridgeCalls().at(-1)).toEqual(["settings-report", { id: "repo", worktree: plan.root }]);
     expect(screen.getByRole("button", { name: button })).toBeDisabled();
     fireEvent.change(screen.getByRole("combobox", { name: `Choice for ${decisions[0].path}` }), {
       target: { value: "keep" },
     });
     fireEvent.click(screen.getByRole("button", { name: button }));
     await screen.findByRole("button", { name: "Done" });
-    expect(call).toHaveBeenLastCalledWith("settings-apply", {
-      id: "repo",
-      worktree: plan.root,
-      choices: { decisionSnapshot: "fresh-snapshot", take: [], keep: [decisions[0].path] },
-    });
+    expect(bridgeCalls().at(-1)).toEqual([
+      "settings-apply",
+      {
+        id: "repo",
+        worktree: plan.root,
+        choices: { decisionSnapshot: "fresh-snapshot", take: [], keep: [decisions[0].path] },
+      },
+    ]);
     expect(call.mock.calls.filter(([op]) => op === "pin-advance")).toHaveLength(
       kind === "advance" ? 1 : 0,
     );
@@ -488,7 +518,7 @@ it("offers a fresh review after an automatic update with an empty decision list 
   expect(
     await screen.findByRole("combobox", { name: `Choice for ${decisions[0].path}` }),
   ).toHaveValue("later");
-  expect(call.mock.calls.map(([operation]) => operation)).toEqual([
+  expect(bridgeCalls().map(([operation]) => operation)).toEqual([
     "settings-apply",
     "settings-report",
   ]);

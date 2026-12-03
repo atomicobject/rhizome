@@ -313,3 +313,25 @@ fn app_executable_decodes_and_canonicalizes_sidecar_path() {
         assert_eq!(Path::new(&resolved), binary);
     }
 }
+
+#[test]
+fn change_summary_forwards_the_reviewed_files_to_the_bridge() {
+    let input = json!({"operation":"change-summary", "changes":[
+        {"path":"AGENTS.md", "kind":"edited", "diff":"@@ -1 +1 @@\n-old\n+new\n"},
+        {"path":"obsolete.md", "kind":"remove"}
+    ]});
+    let Action::ChangeSummary { changes } = serde_json::from_value(input.clone()).unwrap() else {
+        panic!("unexpected action");
+    };
+    let request = serde_json::to_value(Request {
+        operation: "change-summary",
+        changes: Some(&changes),
+        ..Request::default()
+    })
+    .unwrap();
+    assert_eq!(request["operation"], "change-summary");
+    assert_eq!(request["changes"], input["changes"]);
+    let mut unknown = input;
+    unknown["changes"][0]["surprise"] = true.into();
+    assert!(serde_json::from_value::<Action>(unknown).is_err());
+}

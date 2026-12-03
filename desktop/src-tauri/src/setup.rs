@@ -48,6 +48,17 @@ pub struct SetupChoices {
     pub include_ignored: Vec<String>,
 }
 
+/// A file decision for the bridge's change-summary operation to describe.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangeInput {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub diff: String,
+}
+
 /// Changes to a set-up repository: the workflow, agents, and search provider
 /// it should have, and the add-ons to turn on or off. Omitted fields leave
 /// that setting as it is.

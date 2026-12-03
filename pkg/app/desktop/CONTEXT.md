@@ -399,6 +399,14 @@ same app-wide user-config lock as provider settings. `open-chat-install` is a
 native-only action that opens the fixed install guide for `claude` or `codex`;
 the shell never supplies the URL.
 
+`change-summary` takes the update review's file decisions (`changes[]` of
+`path`, `kind`, and a trimmed `diff`) and returns one plain-language summary
+per path with the `provider` and `model` that wrote them. It runs one tool-free
+`Generate` call on the small model of chat's resolved agent (Haiku for Claude
+Code, Luna for Codex, the newest the agent lists), falling back to the other
+signed-in agent because Antigravity has no one-shot mode. The prompt carries
+only the paths and diffs; summaries are advisory and never change a decision.
+
 ### Provider credential import
 
 Settings groups account sign-in, independent Voyage/Jev route choices, manual key management and 1Password import as Provider access. Sign-in and imports do not alter route choices. `credential-status` additionally returns secret-free `providers` reports from the shared provider factory; these are the app's next-run defaults, not proof of a running repository's connection.

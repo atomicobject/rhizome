@@ -355,6 +355,12 @@ export interface SetupDecision {
   copies?: string[];
   diff?: string;
 }
+/** What each file decision would change, from the chat agent's small model. */
+export interface ChangeSummaries {
+  provider: ChatHarness;
+  model?: string;
+  summaries: { path: string; summary: string }[];
+}
 /** `rzm init --check --json`: what setup would do, and every choice it offers.
  * For a set-up folder, the settings the given choices would leave. */
 export interface SetupPlan {
@@ -455,6 +461,7 @@ type Results = {
   "credential-import": CredentialStatus;
   "credential-cancel": null;
   "chat-settings": ChatSettingsReport;
+  "change-summary": ChangeSummaries;
   "chat-settings-set": ChatSettingsReport;
   "open-chat-install": null;
   "team-status": TeamStatus;
@@ -516,6 +523,7 @@ type Args = {
   "credential-import": { source: CredentialSource };
   "credential-cancel": Record<string, never>;
   "chat-settings": Record<string, never>;
+  "change-summary": { changes: { path: string; kind: string; diff?: string }[] };
   /** Turns a chat agent on or off; one that is off leaves chat's model picker. */
   "chat-settings-set": { harness: ChatHarness; enabled: boolean };
   "open-chat-install": { harness: ChatHarness };

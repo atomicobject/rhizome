@@ -1,4 +1,4 @@
-use crate::setup::{ScopeEdits, Secret, SettingsChoices, SetupChoices};
+use crate::setup::{ChangeInput, ScopeEdits, Secret, SettingsChoices, SetupChoices};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{path::Path, process::Stdio, time::Duration};
@@ -56,6 +56,8 @@ pub struct Request<'a> {
     pub enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edits: Option<&'a ScopeEdits>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changes: Option<&'a [ChangeInput]>,
     /// Replaces a live headless runtime with a fresh one during open.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub restart: bool,
