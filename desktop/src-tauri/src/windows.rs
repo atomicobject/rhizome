@@ -6,6 +6,7 @@ use crate::{
     pane::{Pane, Panes},
     presence::Presence,
     security,
+    sessions::WindowSnapshot,
     state::{Preferences, Session, WindowSession},
     terminal::Focus,
 };
@@ -45,7 +46,34 @@ fn record(app: &AppHandle, window: &Window) {
 
 /// Saves the session on quit, including windows that were never moved.
 pub fn quit(app: &AppHandle) {
-    app.state::<Sessions>().quit(crate::sessions::geometry(app));
+    app.state::<Sessions>().quit(snapshots(app));
+}
+
+fn snapshots(app: &AppHandle) -> Vec<(String, WindowSnapshot)> {
+    app.windows()
+        .into_iter()
+        .map(|(label, window)| (label, snapshot(&window)))
+        .collect()
+}
+
+fn snapshot(window: &Window) -> WindowSnapshot {
+    let worktree = window
+        .app_handle()
+        .state::<Panes>()
+        .with(window.label(), |pane| pane.target().1);
+    let page =
+        worktree.and_then(|worktree| live_page(window, &worktree).map(|page| (worktree, page)));
+    WindowSnapshot {
+        geometry: Geometry::read(window),
+        page,
+    }
+}
+
+pub fn live_page(window: &Window, worktree: &str) -> Option<String> {
+    let panes = window.app_handle().state::<Panes>();
+    let origin = panes.with(window.label(), |pane| pane.expected.read().unwrap().clone())??;
+    let url = worktree_page_url(window, worktree)?;
+    security::relative_page_from_url(&origin, &url)
 }
 
 /// Opens the windows `launch` restores from the last session: all of them,
@@ -61,8 +89,7 @@ pub fn restore(app: &AppHandle, session: Session, launch: Launch) -> tauri::Resu
 /// closes them. The menu bar host keeps running.
 #[cfg(target_os = "macos")]
 pub fn stash(app: &AppHandle) {
-    app.state::<Sessions>()
-        .stash(crate::sessions::geometry(app));
+    app.state::<Sessions>().stash(snapshots(app));
     for window in app.windows().into_values() {
         let _ = window.close();
     }
@@ -196,6 +223,7 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
     )
     .initialization_script(CLICK_GUARD)
     .initialization_script(page::MARKER)
+    .initialization_script(page::VIEW_STATE_HOST)
     // The page's first paint takes the theme current when the window opened,
     // stamped so a newer theme the page remembers wins on a reload
     // (web/index.html); later changes arrive as page commands.
@@ -238,10 +266,70 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
             // The page reports the state the toolbar shows through its title.
             .on_document_title_changed(|webview, title| {
                 let app = webview.app_handle();
-                let (first, toggled) = app
+                let window = webview.window();
+                let label = window.label();
+                let view_state_reply = app
                     .state::<Panes>()
-                    .with(webview.window().label(), |pane| page::titled(pane, &title))
+                    .with(label, |pane| {
+                        if !page::requests_view_state(pane, &title) {
+                            return None;
+                        }
+                        let (_, worktree) = pane.target();
+                        if worktree.is_empty() {
+                            return None;
+                        }
+                        let saved = app.state::<Sessions>().get(label);
+                        let entries = if saved.worktree.as_deref() == Some(worktree.as_str()) {
+                            page::sanitize_view_state(&saved.view_state)
+                        } else {
+                            std::collections::BTreeMap::new()
+                        };
+                        Some(page::Command::ViewState { worktree, entries })
+                    })
+                    .flatten();
+                if let Some(command) = view_state_reply {
+                    if let Some(script) = command.script() {
+                        let _ = webview.eval(script);
+                    }
+                    return;
+                }
+                let (first, toggled, fallback) = app
+                    .state::<Panes>()
+                    .with(label, |pane| {
+                        let (first, toggled, view) = page::titled(pane, &title);
+                        let fallback = view.and_then(|view| {
+                            let (_, worktree) = pane.target();
+                            if worktree.is_empty() {
+                                return None;
+                            }
+                            let fallback = view.location.is_none();
+                            app.state::<Sessions>().update_view_state(
+                                app,
+                                label,
+                                &worktree,
+                                view.location,
+                                view.view_state,
+                            );
+                            fallback.then_some(worktree)
+                        });
+                        (first, toggled, fallback)
+                    })
                     .unwrap_or_default();
+                if let Some(worktree) = fallback {
+                    let window = window.clone();
+                    // Query the WebView after its title callback unwinds.
+                    tauri::async_runtime::spawn(async move {
+                        let app = window.app_handle();
+                        let page = live_page(&window, &worktree);
+                        app.state::<Sessions>().update_view_state(
+                            app,
+                            window.label(),
+                            &worktree,
+                            page,
+                            None,
+                        );
+                    });
+                }
                 // Each runtime document takes the current theme and sidebar
                 // state once it reports.
                 if first {
@@ -261,8 +349,6 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
                 // A page waiting on its first report shows now, with the
                 // theme and sidebar it was just sent.
                 if first {
-                    let window = webview.window();
-                    let label = window.label();
                     if let Some(generation) = app
                         .state::<Panes>()
                         .with(label, |pane| pane.first_report())
@@ -271,15 +357,14 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
                         crate::pipeline::reveal(app, label, generation);
                     }
                 }
-                let label = webview.window().label().to_string();
                 if let Some(ask) = app
                     .state::<Panes>()
-                    .with(&label, |pane| pane.asked.take())
+                    .with(label, |pane| pane.asked.take())
                     .flatten()
                 {
-                    crate::tasks::handle(app, &label, ask);
+                    crate::tasks::handle(app, label, ask);
                 }
-                crate::inbox::reported(app, webview.window().label());
+                crate::inbox::reported(app, label);
                 crate::menu::refresh_panels(app);
             })
             .on_new_window(move |target, _| {
@@ -357,7 +442,7 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
         WindowEvent::CloseRequested { .. } => {
             crate::inbox::closing(&app, events.label());
             app.state::<Sessions>()
-                .close(events.label(), Geometry::read(&events));
+                .close(events.label(), snapshot(&events));
         }
         WindowEvent::Destroyed => {
             app.state::<Panes>().remove(events.label());
@@ -384,7 +469,8 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
 fn discard_failed_window(window: &Window) {
     let app = window.app_handle();
     app.state::<Panes>().remove(window.label());
-    app.state::<Sessions>().close(window.label(), None);
+    app.state::<Sessions>()
+        .close(window.label(), WindowSnapshot::default());
     if let Err(error) = window.destroy() {
         eprintln!("Rhizome Desktop could not discard a failed window: {error}");
     }

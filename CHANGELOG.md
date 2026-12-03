@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Rhizome Desktop restores each window's selected view, route, and per-window tab and view state when reopened after quitting.
+
 ## [v0.55.0] - 2026-12-02
 
 - Chat agents can delegate to subagents you can watch, open, and reply to. Respond to their questions and approval requests from the main chat. The parent agent receives completed results automatically.

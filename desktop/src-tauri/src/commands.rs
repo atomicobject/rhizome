@@ -322,7 +322,10 @@ pub fn desktop_attach(
     app.state::<Panes>()
         .with(window.label(), |pane| pane.attach(channel));
     app.state::<Presence>().refresh();
-    Ok(json!(app.state::<Sessions>().get(window.label())))
+    let mut session = app.state::<Sessions>().get(window.label());
+    session.page = None;
+    session.view_state.clear();
+    Ok(json!(session))
 }
 
 #[tauri::command]
@@ -809,10 +812,7 @@ pub async fn desktop_request(
             worktree,
         } => {
             app.state::<Sessions>()
-                .update(&app, window.label(), |saved| {
-                    saved.repository = repository;
-                    saved.worktree = worktree;
-                });
+                .set_target(&app, window.label(), repository, worktree);
             Ok(Value::Null)
         }
         Action::Layout {

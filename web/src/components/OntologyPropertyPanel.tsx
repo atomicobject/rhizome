@@ -18,6 +18,7 @@ import { FieldLinkValues, fieldLinksForValues } from "./FieldLinkValues";
 import { NoteLinkPreview, useNotePreviewTrigger } from "./notePreview/NoteLinkPreview";
 import { buildFieldEditOp, effectiveFieldCapability } from "./ontologyFieldPicking";
 import { displayTitle, humanizeName } from "../lib/labels";
+import { notifyDesktopViewState } from "./desktopHost";
 
 const DETAIL_DISCLOSURE_KEY_PREFIX = "rhizome:ontology-properties:details:v1:";
 
@@ -317,6 +318,7 @@ function writeDisclosure(key: string, open: boolean): void {
 
   try {
     window.sessionStorage.setItem(key, String(open));
+    notifyDesktopViewState(key);
   } catch {
     // Session storage is optional in private browsing and embedded contexts.
   }

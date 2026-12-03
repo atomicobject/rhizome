@@ -6,14 +6,15 @@ import { applyTheme } from "../lib/appearance";
 import { DESKTOP_THEME_KEY } from "../lib/appearanceSettings";
 import { isThemeName, type ThemeName } from "../lib/themes";
 
-declare global {
-  interface Window {
-    /** Set by Rhizome Desktop's content view initialization script. */
-    __RHIZOME_DESKTOP__?: boolean;
-    /** The chrome theme current when Rhizome Desktop opened the window. */
-    __RHIZOME_DESKTOP_THEME__?: string;
-  }
-}
+export { desktopTaskKey, desktopTitle, desktopTitleWithMeta } from "./desktopTitle";
+
+export {
+  inDesktop,
+  notifyDesktopViewState,
+  restoreDesktopViewState,
+  useDesktopViewState,
+  useDesktopViewStateReady,
+} from "./desktopViewState";
 
 // Rhizome Desktop draws the workspace header in its native toolbar (SPEC-0119).
 // The page has no native permissions: it reports its state through the
@@ -65,6 +66,8 @@ export type DesktopTasks = { needs: number; items: DesktopTaskItem[] };
 export type DesktopReport = {
   section: Section;
   search: string;
+  location?: string;
+  viewState?: Record<string, string>;
   issues?: number | null;
   health?: ValidationHealth;
   /** The workbench sidebar's state, once the app has sent its stored choice. */
@@ -110,15 +113,6 @@ function subscribeRequests(listener: () => void) {
 
 export function useDesktopRequest(): NumberedRequest | undefined {
   return useSyncExternalStore(subscribeRequests, () => latestRequest);
-}
-
-/** The app marks its content view with an initialization script. */
-export function inDesktop(): boolean {
-  return window.__RHIZOME_DESKTOP__ === true;
-}
-
-export function desktopTitle(report: DesktopReport): string {
-  return `rhizome-desktop:${JSON.stringify({ v: 1, ...report })}`;
 }
 
 function readCommand(event: Event): DesktopCommand | null {

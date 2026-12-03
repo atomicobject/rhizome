@@ -21,6 +21,7 @@ import type { NoteTabContext } from "./noteTabContext";
 import { NotesSidebarInfo } from "./NotesSidebarInfo";
 import { useFocusedWorkspaceGraphQuery } from "./useNotesQueries";
 import { DisclosureChevron } from "./DisclosureChevron";
+import { notifyDesktopViewState } from "./desktopHost";
 
 type RailTab = "info" | "outline" | "graph";
 
@@ -55,6 +56,7 @@ function writeSessionValue(key: string, value: string): void {
 
   try {
     window.sessionStorage.setItem(key, value);
+    notifyDesktopViewState(key);
   } catch {
     // Session storage is optional in private browsing and embedded contexts.
   }

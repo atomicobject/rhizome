@@ -1163,4 +1163,26 @@ describe("node presentation routing", () => {
     expect(new URLSearchParams(window.location.search).get("presentation")).toBe("builtin:source");
     expect(new URLSearchParams(window.location.search).get("nodeId")).toBe("node-2");
   });
+
+  it("preserves the saved Home location when hydrating on a non-Notes Desktop route", async () => {
+    window.__RHIZOME_DESKTOP__ = true;
+    const homeKey = "rhizome:notes:home:v1:desktop-home-vault";
+    window.sessionStorage.setItem(homeKey, "/notes/spec");
+    window.history.replaceState({}, "", "/ontology");
+
+    try {
+      const { result } = renderHook(() => useNoteTabs("desktop-home-vault", false));
+
+      await waitFor(() => expect(result.current.tabs).toHaveLength(1));
+      expect(window.sessionStorage.getItem(homeKey)).toBe("/notes/spec");
+
+      act(() => result.current.open("docs/a.md"));
+      expect(window.location.search).toContain("note=docs%2Fa.md");
+
+      act(() => result.current.activate("home"));
+      expect(window.location.pathname).toBe("/notes/spec");
+    } finally {
+      delete window.__RHIZOME_DESKTOP__;
+    }
+  });
 });
