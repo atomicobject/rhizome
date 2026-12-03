@@ -711,7 +711,7 @@ fn dispatch(app: &AppHandle, id: &str, window: Option<Window>) {
         "check-updates" => crate::updater::check_from_menu(app),
         "release-notes" => {
             if let Err(error) = app.opener().open_url(
-                "https://github.com/atomicobject/rhizome/releases",
+                "https://github.com/atomicobject/rhizome/releases?q=draft%3Afalse",
                 None::<&str>,
             ) {
                 app.dialog()

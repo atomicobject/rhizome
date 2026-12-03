@@ -75,7 +75,7 @@ The request goes to the most recently focused window (the first restored window 
 
 ## Operation
 
-Choose **Help > Release Notes** to open the [published release history](https://github.com/atomicobject/rhizome/releases) in your browser. GitHub shows the newest releases first and pages through older releases. Each published release appears there automatically.
+Choose **Help > Release Notes** to open the [published release history](https://github.com/atomicobject/rhizome/releases?q=draft%3Afalse) in your browser. Each release appears when GitHub publishes it. The newest releases appear first, with older releases on later pages.
 
 Before [desktop verification](../docs/engineering/quality-gates.md) or diagnosing user state, record the host (`hostname`, `uname -sm`), checkout (`pwd`, `git rev-parse HEAD`), running app bundle path and build version, selected worktree's `rzm` path and `--version`, and actual app data directory. Confirm that the host and app match Drew's screen before interpreting a missing library. Use the override passed at launch, not the terminal's current `RHIZOME_DESKTOP_DATA_DIR`. On macOS, the default is `~/Library/Application Support/<bundle identifier>`; Rhizome and Rhizome Dev use separate identifiers.
 
