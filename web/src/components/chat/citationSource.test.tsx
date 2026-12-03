@@ -94,16 +94,31 @@ describe("Open source", () => {
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
-  it("keeps the reader's new page if chat history arrives after they leave", async () => {
-    const history = deferredReply<{ session: { id: string }; messages: { id: number }[] }>();
-    http.on("GET", "/api/agent/sessions/agt-away", () => history.promise);
-    const opening = openCitationSource(chatQuote("agt-away", "7"), new QueryClient());
-    await waitFor(() => expect(http.count("GET", "/api/agent/sessions/agt-away")).toBe(1));
-    window.history.pushState({}, "", "/notes?note=next.md");
-    history.resolve({ session: { id: "agt-away" }, messages: [{ id: 7 }] });
-    await opening;
-    expect(location.pathname + location.search).toBe("/notes?note=next.md");
-  });
+  it.each([false, true])(
+    "respects navigation during a history request (Back: %s)",
+    async (back) => {
+      const history = deferredReply<{ session: { id: string }; messages: { id: number }[] }>();
+      http.on("GET", "/api/agent/sessions/agt-away", () => history.promise);
+      const opening = openCitationSource(chatQuote("agt-away", "7"), new QueryClient());
+      await waitFor(() => expect(http.count("GET", "/api/agent/sessions/agt-away")).toBe(1));
+      window.history.pushState({}, "", "/notes?note=next.md");
+
+      if (back) {
+        const returned = new Promise<void>((resolve) =>
+          window.addEventListener("popstate", () => resolve(), { once: true }),
+        );
+
+        window.history.back();
+        await returned;
+      }
+
+      history.resolve({ session: { id: "agt-away" }, messages: [{ id: 7 }] });
+      await opening;
+      expect(location.pathname + location.search).toBe(
+        back ? "/notes/pilot" : "/notes?note=next.md",
+      );
+    },
+  );
 
   it("opens a subagent's message under its root chat", async () => {
     http.json("GET", "/api/agent/sessions/agt-sub", {

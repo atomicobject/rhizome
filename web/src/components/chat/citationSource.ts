@@ -488,6 +488,22 @@ let opening = 0;
  * missing, changed, or repeated source leaves a status instead.
  */
 export async function openCitationSource(citation: ChatCitation, queryClient: QueryClient) {
+  let navigation = 0;
+  const onNavigate = () => navigation++;
+  window.addEventListener("popstate", onNavigate);
+
+  try {
+    await revealSource(citation, queryClient, () => navigation);
+  } finally {
+    window.removeEventListener("popstate", onNavigate);
+  }
+}
+
+async function revealSource(
+  citation: ChatCitation,
+  queryClient: QueryClient,
+  navigation: () => number,
+) {
   const run = ++opening;
   const startingRoute = here();
 
@@ -496,7 +512,7 @@ export async function openCitationSource(citation: ChatCitation, queryClient: Qu
   const chat = Boolean(citation.source.sessionId && citation.source.messageId);
   const target = chat ? await chatTarget(citation, queryClient) : pageTarget(citation);
 
-  if (run !== opening || here() !== startingRoute) return;
+  if (run !== opening || navigation() !== 0 || here() !== startingRoute) return;
 
   if (target.href && target.href !== here()) {
     window.history.pushState({}, "", target.href);
@@ -510,7 +526,8 @@ export async function openCitationSource(citation: ChatCitation, queryClient: Qu
   }
 
   const openedRoute = here();
-  const live = () => run === opening && here() === openedRoute;
+  const openedNavigation = navigation();
+  const live = () => run === opening && here() === openedRoute && navigation() === openedNavigation;
   let find: () => Found | undefined = target.find;
   const { state, viewId } = citation.source;
   const panelRow = state?.startsWith("{") && decodeJson(state, isJsonObject)?.recordPanelRow;
