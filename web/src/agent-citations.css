@@ -32,7 +32,7 @@
 
 /* Marks add color and an underline but never width, so text stays put. */
 .draft-field__mark {
-  --mark: var(--ao-purple);
+  --mark: var(--syntax-keyword);
   border-radius: 3px;
   color: transparent;
   background: color-mix(in srgb, var(--mark) 16%, transparent);
@@ -238,7 +238,7 @@
 }
 
 .draft-skill {
-  --mark: var(--ao-purple);
+  --mark: var(--syntax-keyword);
   display: inline-flex;
   align-items: center;
   gap: 4px;
