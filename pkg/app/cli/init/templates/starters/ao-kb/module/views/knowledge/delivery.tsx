@@ -349,17 +349,18 @@ const TAB_ALIAS: Record<string, string> = { "follow-ups": "followups" };
 function Body({
   site,
   d,
-  model,
-  kinds,
+  modelQuery,
   includeUntagged,
 }: {
   site: Site;
   includeUntagged: boolean;
   d: Data;
-  model?: ModelRow[];
-  /** The model kinds this KB declares; undefined while they load. */
-  kinds?: Set<string>;
+  modelQuery: ReturnType<typeof useModel>;
 }) {
+  const model = modelQuery.data?.rows;
+  const kinds = modelQuery.data?.kinds;
+  const modelStatus = sectionStatus(modelQuery);
+  const modelReady = modelStatus.status === "ready";
   const params = useViewParams(),
     { setViewParams } = usePageNavigation();
   const product = typeof params.product === "string" ? params.product : "";
@@ -439,7 +440,10 @@ function Body({
           deliverables written
         </Fact>
         {owed && (
-          <Fact value={overdue} tone={overdue ? "risk" : undefined}>
+          <Fact
+            value={modelReady ? overdue : "—"}
+            tone={modelReady && overdue ? "risk" : undefined}
+          >
             follow-ups overdue
           </Fact>
         )}
@@ -452,7 +456,9 @@ function Body({
           { value: "scope", label: "Scope & horizons", count: capabilities.length },
           { value: "readiness", label: "Readiness" },
           { value: "deliverables", label: "Deliverables", count: made.length },
-          ...(owed ? [{ value: "followups", label: "Follow-ups", count: open.length }] : []),
+          ...(owed
+            ? [{ value: "followups", label: "Follow-ups", count: modelReady ? open.length : undefined }]
+            : []),
           { value: "briefings", label: "Briefings" },
         ]}
       />
@@ -461,16 +467,22 @@ function Body({
         value={product}
         onChange={(v) => setViewParams({ product: v || null })}
       />
-      {tab === "scope" ? (
-        <ScopeTab k={k} model={model ?? []} />
-      ) : tab === "readiness" ? (
+      {tab === "readiness" ? (
         <ReadinessTab k={k} />
       ) : tab === "deliverables" ? (
         <DeliverablesTab k={k} />
-      ) : tab === "followups" ? (
-        <FollowUpsTab rows={followUps} />
       ) : (
-        <BriefingsTab k={k} followUps={followUps} />
+        <SectionBody status={modelStatus} what="the product model">
+          {() =>
+            tab === "scope" ? (
+              <ScopeTab k={k} model={model ?? []} />
+            ) : tab === "followups" ? (
+              <FollowUpsTab rows={followUps} />
+            ) : (
+              <BriefingsTab k={k} followUps={followUps} />
+            )
+          }
+        </SectionBody>
       )}
     </>
   );
@@ -504,8 +516,7 @@ export default function Delivery() {
               site={site}
               d={delivery.data}
               includeUntagged={facts.data?.includeUntagged === true}
-              model={model.data?.rows}
-              kinds={model.data?.kinds}
+              modelQuery={model}
             />
           )
         }

@@ -395,22 +395,46 @@ test("Home and Curation disclose omitted inbox entries", async ({ page }) => {
   }
 });
 
-test("Home reports a failed model read", async ({ page }) => {
-  test.skip(test.info().project.name !== "booking");
-  await page.route("**/api/v1/graphql", (route) => {
-    const { query } = route.request().postDataJSON();
+const isModelRead = (query: string) =>
+  query.includes("aOKBModel_flow_single(first: 1000)") && query.includes("parentRef");
 
-    return query.includes("aOKBModel_feature_single(first: 1000)") && query.includes("parentRef")
-      ? route.fulfill({ json: { errors: [{ message: "Synthetic model read failure" }] } })
-      : route.continue();
-  });
+const failedReads = [
+  {
+    name: "Home reports a failed model read",
+    url: HOME,
+    matches: isModelRead,
+  },
+  {
+    name: "Delivery reports a failed model read",
+    url: area("delivery", { tab: "followups" }),
+    matches: isModelRead,
+  },
+  {
+    name: "System reports a failed question read",
+    url: area("system", { tab: "overview" }),
+    matches: (query: string) =>
+      query.includes("aOKBModel_question_single(first: 1000) { title content ref"),
+  },
+];
 
-  await page.goto(HOME);
-  // The view's query client retries failed reads before showing the error.
-  await expect(content(page).getByRole("alert")).toContainText("Synthetic model read failure", {
-    timeout: 15_000,
+for (const { name, url, matches } of failedReads) {
+  test(name, async ({ page }) => {
+    test.skip(test.info().project.name !== "booking");
+    await page.route("**/api/v1/graphql", (route) => {
+      const { query } = route.request().postDataJSON();
+
+      return matches(query)
+        ? route.fulfill({ json: { errors: [{ message: "Synthetic read failure" }] } })
+        : route.continue();
+    });
+
+    await page.goto(url);
+    // The view's query client retries failed reads before showing the error.
+    await expect(content(page).getByRole("alert")).toContainText("Synthetic read failure", {
+      timeout: 15_000,
+    });
   });
-});
+}
 
 test("a request button is the kit's chat button, and copies its request", async ({
   page,

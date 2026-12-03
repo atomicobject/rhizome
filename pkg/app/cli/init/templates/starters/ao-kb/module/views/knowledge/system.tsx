@@ -81,9 +81,7 @@ async function readGating() {
     readKinds<Parameters<typeof toModelQuestion>[0]>(
       ["question"],
       "title content ref { notePath fragment typeName }",
-    )
-      .then(({ rows, incomplete }) => ({ questions: rows.question, incomplete }))
-      .catch(() => ({ questions: [], incomplete: [] })),
+    ),
     // Every claim, not only the questions: the answers that settle a question are not questions.
     graphql<{
       assertion: ({
@@ -106,14 +104,15 @@ async function readGating() {
       }
     `),
   ]);
-  if (!model.questions) return null;
+  const questions = model.rows.question;
+  if (!questions) return null;
   const incomplete = [...model.incomplete, ...incompleteModelRoots(claims)];
   if (incomplete.length) return { rows: [] as Gating[], incomplete };
   const settled = settledBy(claims.assertion);
   const claimOf = new Map(
     claims.assertion.filter((c) => c.kind === "question").map((c) => [slugOf(c.path), c]),
   );
-  const rows = model.questions.map(toModelQuestion).map((q): Gating => {
+  const rows = questions.map(toModelQuestion).map((q): Gating => {
     const claim = claimOf.get(q.slug);
     return {
       slug: q.slug,
@@ -161,7 +160,7 @@ function OverviewTab({
       {gating.data !== null && !gating.data?.incomplete.length && (
         <Section
           title="Questions holding up the most of the model"
-          count={waiting.length}
+          count={gating.data ? waiting.length : undefined}
           status={sectionStatus(gating)}
           what="open questions"
           caption={
