@@ -226,7 +226,7 @@ func discoverFragment(exec *ExecutableSchema, included map[string]bool) SchemaDi
 		}
 		roots.Fields = append(roots.Fields, field)
 		root := DiscoveredRoot{Name: field.Name, MaxFirst: publicRootFirstMax}
-		for _, name := range []string{"path", "find", "property", "semantic"} {
+		for _, name := range []string{"path", "find", "property", "semantic", "text"} {
 			if field.Arguments.ForName(name) != nil {
 				root.ExclusiveSelectors = append(root.ExclusiveSelectors, name)
 			}

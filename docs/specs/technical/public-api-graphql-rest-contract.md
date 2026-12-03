@@ -80,7 +80,7 @@ The technical split is: GraphQL owns composable read selection over Rhizome know
 - Object, field, argument, enum, enum value, input field, scalar, and runtime-root descriptions SHOULD explain user-facing meaning, source data, required bounds, and unavailable-provider behavior.
 - Fields that are superseded or compatibility-only MUST use GraphQL deprecation metadata with a migration hint.
 - Custom scalars such as `Date`, `DateTime`, `URL`, and `JSON` MUST be declared and documented in the SDL.
-- Arguments that bound broad reads, such as `first`, `depth`, `type`, `find`, `property`, `semantic`, and graph/profile controls, MUST have descriptions that make the bound or default visible to GraphQL tooling.
+- Arguments that bound broad reads, such as `first`, `depth`, `type`, `find`, `property`, `semantic`, `text`, and graph/profile controls, MUST have descriptions that make the bound or default visible to GraphQL tooling.
 - Rhizome warning and diagnostic extensions MUST be documented in the GraphQL developer docs even when they are not part of the standard introspection type system.
 - Schema fetches SHOULD be cheap enough for developer tools and custom apps to run at startup without triggering indexing, projection, or semantic provider work.
 - Contract tests MUST verify that generated SDL includes descriptions for representative ontology types, fields, arguments, enum values, and runtime roots.

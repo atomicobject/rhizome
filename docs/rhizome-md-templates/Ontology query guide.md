@@ -9,7 +9,7 @@ Rhizome generates a read-only GraphQL query schema from the ontology.
   - `notes(type:, find:, property:, semantic:, first:)`
 - Typed:
   - one singular root per ontology type, returning a typed list
-  - example: `project(path:, find:, property:, semantic:, first:)`
+  - example: `project(path:, find:, property:, semantic:, text:, first:, filters:, sort:)`
 
 ### Why typed roots exist
 
@@ -51,6 +51,7 @@ Example:
   - `find`
   - `property`
   - `semantic`
+  - `text`: notes containing every word (lexical index, no embeddings needed); combine with `filters` and `sort`, and read relevance from `score`
 - `first` defaults to `20`, max `200`.
 - `notes(...)` still supports generic dynamic retrieval when the type is not known in advance.
 

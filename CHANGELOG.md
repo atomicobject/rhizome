@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - The Ontology Atlas keeps relation and implementation lines visible while you hover or focus types.
+- GraphQL typed roots accept `text:` to find records that contain every given word, using the lexical index, so it works without embeddings. It combines with `filters` and `sort` before paging, orders by relevance by default, and reports it as `score`. For example, `meeting(text: "indemnity clause", filters: [...])`.
 - Large ontology diagrams open faster, and the Atlas shows its loading message in the center of the canvas.
 - The AO KB starter's Knowledge Base experience gains Home, Knowledge, Decisions, System with a system map, Definition & delivery, and Curation pages, record and list pages for every claim, concept, source, artifact, and model kind, a product filter, and evidence and connectivity views. Pages read the KB's own model kinds and products, so KBs without a kind hide its sections instead of failing.
 - AO KBs get the `ao-kb-rhizome` agent skill with read scripts (`orient.js`, `inventory.js`, `model-links.js`). Agents load it beside `/ao-kb:*` skills when Rhizome is installed, keep AO's scripts and writers authoritative, and move AO notes with `rzm note move` so links follow.

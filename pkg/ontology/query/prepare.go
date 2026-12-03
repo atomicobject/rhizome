@@ -175,7 +175,7 @@ func validateSelectionSet(execSchema *ExecutableSchema, set ast.SelectionSet, fr
 					args := current.ArgumentMap(variables)
 					errs = append(errs, validateFirstLimit(current.Name, args, publicRootFirstMax)...)
 					errs = append(errs, validateTypedRootOffset(current.Name, args)...)
-					if !fieldAcceptsAnyArg(current, "path", "find", "property", "semantic") {
+					if !fieldAcceptsAnyArg(current, "path", "find", "property", "semantic", "text") {
 						break
 					}
 					pathArg := strings.TrimSpace(stringArg(args["path"]))
@@ -196,8 +196,16 @@ func validateSelectionSet(execSchema *ExecutableSchema, set ast.SelectionSet, fr
 						modeCount++
 						*usesSemantic = true
 					}
+					if textArg, ok := args["text"]; ok && textArg != nil {
+						modeCount++
+						// Text reads the lexical index, which the read cache's generation does not cover.
+						*usesSearch = true
+						if strings.TrimSpace(stringArg(textArg)) == "" {
+							errs = append(errs, Error{Message: fmt.Sprintf("%s(...) text must contain at least one word", current.Name)})
+						}
+					}
 					if modeCount > 1 {
-						errs = append(errs, Error{Message: fmt.Sprintf("%s(...) accepts at most one of path, find, property, or semantic", current.Name)})
+						errs = append(errs, Error{Message: fmt.Sprintf("%s(...) accepts at most one of path, find, property, semantic, or text", current.Name)})
 					}
 					if modeCount == 0 {
 						if execSchema.RootTypes[current.Name] != "" {

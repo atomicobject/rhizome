@@ -68,6 +68,32 @@ func FTS5QueryFromText(text string) string {
 	return strings.Join(out, " OR ")
 }
 
+// FTS5AllTermsQuery converts free-form text into a safe FTS5 MATCH expression
+// that requires every word. Stopwords and one-character tokens are dropped
+// unless nothing else remains. It returns "" when the text has no words.
+func FTS5AllTermsQuery(text string) string {
+	raw := fts5Tokens(text)
+	var tokens []string
+	for _, tok := range raw {
+		if len(tok) >= 2 && !isStopword(tok) {
+			tokens = append(tokens, tok)
+		}
+	}
+	if len(tokens) == 0 {
+		tokens = raw
+	}
+	seen := make(map[string]struct{}, len(tokens))
+	out := make([]string, 0, len(tokens))
+	for _, tok := range tokens {
+		if _, ok := seen[tok]; ok {
+			continue
+		}
+		seen[tok] = struct{}{}
+		out = append(out, `"`+tok+`"`)
+	}
+	return strings.Join(out, " AND ")
+}
+
 func fts5Tokens(text string) []string {
 	// We only emit tokens that are safe as FTS5 phrase terms, so we can quote
 	// each term and avoid operator parsing ("OR", "NOT", etc).

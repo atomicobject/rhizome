@@ -59,7 +59,7 @@ func TestInterfaceRootSchemaDiscoveryAndBounds(t *testing.T) {
 	}
 	discovery, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Type: "Meeting"})
 	require.NoError(t, err)
-	require.Equal(t, []DiscoveredRoot{{Name: "meeting", MaxFirst: publicRootFirstMax, ExclusiveSelectors: []string{"path", "find", "property", "semantic"}}}, discovery.Roots)
+	require.Equal(t, []DiscoveredRoot{{Name: "meeting", MaxFirst: publicRootFirstMax, ExclusiveSelectors: []string{"path", "find", "property", "semantic", "text"}}}, discovery.Roots)
 	require.Contains(t, discovery.Schema, "offset: Int = 0")
 	for _, query := range []string{
 		`{ meeting(first: 5001) { date } }`,

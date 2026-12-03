@@ -4,7 +4,7 @@ AO-specific GraphQL and code-mode shapes, and the traps that cost earlier sessio
 
 ## Root arguments
 
-- Note roots (`assertion`, `concept`, …) take one selector among `path`, `find`, `property`, and `semantic`, plus `first`, `offset`, `filters`, and `sort`.
+- Note roots (`assertion`, `concept`, …) take one selector among `path`, `find`, `property`, `semantic`, and `text`, plus `first`, `offset`, `filters`, and `sort`.
 - Model roots take `first`, `offset`, `filters`, and `sort` only. A field passed as an argument (`aOKBModel_agent_single(aoValue: "X")`) fails with `Unknown argument`; use `filters`.
 - Filter operators: `eq`, `neq`, `in` (with `values`), `exists`, `gt`, `gte`, `lt`, `lte`, `contains`. There is no "missing" operator; page and filter in JavaScript.
 
@@ -24,12 +24,24 @@ AO-specific GraphQL and code-mode shapes, and the traps that cost earlier sessio
 
 ## Paraphrase recall
 
-`semantic:` ranks every record of the type with no relevance cutoff, so a result is a candidate until you open it, and a ranked list never proves a topic is absent. It errors when no embedding provider is configured; `orient.js` reports which. The lexical fallback is `find:` on the same root.
+`semantic:` ranks every record of the type with no relevance cutoff, so a result is a candidate until you open it, and a ranked list never proves a topic is absent. It errors when no embedding provider is configured; `orient.js` reports which.
 
 ```graphql
 {
   assertion(first: 15, semantic: ["who reviews invoice findings"]) {
     path aoId headline kind confidence status products sensitivity
+  }
+}
+```
+
+## Exact words with filters
+
+`text:` returns the root's records with one body section containing every word (stemmed, any order), ranked by relevance in `score`. It needs no embeddings, and `filters` and `sort` apply to every match before paging, so one query answers "current decisions for this product that mention SSO". `find:` matches only titles and paths. A record whose text lacks a word is not a match, so `text:` misses paraphrases; use `semantic:` for those.
+
+```graphql
+{
+  assertion(first: 20, text: "SSO login", filters: [{field: "kind", op: eq, value: "decision"}]) {
+    path aoId headline kind score
   }
 }
 ```

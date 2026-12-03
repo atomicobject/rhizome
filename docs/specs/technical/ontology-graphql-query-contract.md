@@ -3,7 +3,7 @@ type: TechnicalSpec
 summary: "Defines the read-only GraphQL query contract generated from Rhizome ontology SDL: bounded roots, generated type surfaces, GraphQL variables, NodeRef locators, section resolution, relation semantics, batching, errors, limits, semantic fallback, and regression fixtures."
 id: SPEC-0042
 spec-status: active
-last-updated: 2026-11-10
+last-updated: 2026-12-03
 aliases:
   - SPEC-0042
   - ontology-graphql-query-contract
@@ -65,11 +65,11 @@ Related governing specs:
 
 - `note(path: String!): NoteNode` MUST require a path and return either one resolved typed note object or `null`.
 - `notes(type:, find:, property:, semantic:, first:)` MUST require at least one of `type`, `find`, `property`, or `semantic`.
-- Generated note and eligible note-interface roots MUST allow an omitted selector with bounded `first`; when supplied, `path`, `find`, `property`, and `semantic` MUST be mutually exclusive.
+- Generated note and eligible note-interface roots MUST allow an omitted selector with bounded `first`; when supplied, `path`, `find`, `property`, `semantic`, and `text` MUST be mutually exclusive.
 - Embedded-node typed roots with a schema-level `@source(...)` MAY accept `filters` and `sort` arguments. Supported predicates and sort keys MUST push into the indexed ontology field-value read model before root pagination.
 - `FieldFilterInput.op` and `SortInput.direction` MUST use explicit GraphQL enums (`FieldFilterOperator` and `SortDirection`) so clients can introspect the supported operator vocabulary; recipe text should use enum literals such as `op: eq` and `direction: asc`.
 - `notes(...)` MUST accept at most one retrieval mode among `find`, `property`, and `semantic`; `type` is a filter, not a retrieval mode.
-- Typed roots MUST accept at most one retrieval mode among `path`, `find`, `property`, and `semantic`.
+- Typed roots MUST accept at most one retrieval mode among `path`, `find`, `property`, `semantic`, and `text`.
 - Prepare-time validation MUST reject unbounded roots before execution so callers cannot accidentally enumerate broad typed collections without a bound.
 - Inline fragments on `Query` MUST preserve the same root validation rules as top-level selections.
 - Unsupported root fields MUST return query errors, not best-effort path or type guessing.
@@ -93,7 +93,7 @@ Related governing specs:
 - The generated SDL MUST include the built-in scalars `Date`, `DateTime`, `URL`, and `JSON`.
 - The generated SDL MUST include `PropertySource`, `NeighborDirection`, `SectionLevel`, `OntologySemanticsKind`, `NodeLinkTarget`, and `NodeLocator`.
 - `NoteNode` MUST be implemented by every note-role ontology type and expose `path`, `title`, `content`, `frontmatter`, `tags`, `locator`, `linked`, `backlinked`, `connected`, and `score`.
-- `NoteNode.score: Float` MUST be nullable; it is populated only when the note was surfaced through a `semantic:` argument or the `search` root and MUST be null otherwise so callers cannot mistake a default value for a relevance signal.
+- `NoteNode.score: Float` MUST be nullable; it is populated only when the note was surfaced through a `semantic:` or `text:` argument or the `search` root and MUST be null otherwise so callers cannot mistake a default value for a relevance signal.
 - `search(query: [String!]!, type: String, first: Int = 20): NodeSearchResult!` MUST run the shared unified search engine restricted to file-backed notes, with `type` narrowing to that type's concrete implementors before retrieval. It has no mode argument. When no note searcher is configured it MUST return a `search_unavailable` warning with no nodes; engine warnings MUST be surfaced as `NodeSearchResult.warnings`.
 - `NoteNode` MUST remain the universal runtime interface for all file-backed note objects. Agents and saved recipes that need "any note" semantics MUST use `NoteNode`, not `Note`.
 - Authored ontology SDL MAY define or extend `interface Note` for shared general note fields, but MUST NOT define concrete `type Note`.
@@ -239,6 +239,17 @@ Selections that only require catalog identity, locator metadata, titles, note pa
 - Result ordering MUST be by `score` descending, with ties broken by note path (then node id when applicable) for determinism.
 - Semantic retrieval MUST remain an explicit root selector; it MUST NOT become a fallback for unbounded typed roots, unresolved paths, unsupported fields, or relation misses.
 
+### Text Root Selection
+
+- Generated note and eligible note-interface roots MUST accept `text: String`. Embedded-node roots and `notes(...)` do not accept it.
+- `text` MUST match notes whose indexed lexical text (a doc section, provider-owned region, or embedded record of the note) contains every word of the input, with the index's stemming. It MUST NOT accept FTS query syntax; punctuation separates words.
+- Prepare-time validation MUST reject a blank `text` string. Input with no indexable words MUST return no records rather than widening to the type's collection.
+- Type and interface narrowing MUST run inside the index query, before the candidate cap, using the root's concrete implementors.
+- `filters` and `sort` MUST apply to the full bounded candidate window (at most 5000 notes) before pagination, with the same coverage statuses as other selectors. Without `sort`, results MUST be ordered by relevance, ties broken by note path.
+- `NoteNode.score` MUST carry the BM25 relevance (higher is better, comparable only within one query).
+- `text` is an explicit lexical selector. It MUST NOT fall back to semantic retrieval, and `semantic:` MUST NOT fall back to it.
+- Operations using `text` MUST bypass generation-keyed read caches, because the lexical index is not covered by the index generation.
+
 ### Fixture and Regression Expectations
 
 - `pkg/ontology/query/query_test.go` is the primary fixture surface for this contract.
@@ -308,6 +319,18 @@ Selections that only require catalog identity, locator metadata, titles, note pa
 - `NoteNode.score: Float` is populated for results surfaced through a `semantic:` argument and null otherwise, exposing the per-node aggregate score so callers can triage borderline matches without rerunning retrieval.
 - Untyped `notes(semantic: ...)` selections retain note-path-grouped chunk discovery for cross-type cases; only typed-filter and typed-root selections use the node-level survey path.
 - Replacing the prior post-hoc type filter with the pre-filter survey is covered by `pkg/ontology/query/query_test.go` regression tests on a corpus where the post-filter would have silently dropped type-relevant results.
+
+### US10 - Find typed notes by the words they contain, combined with field filters and sort, in one bounded query
+
+- id:: ^SPEC-0042-US10
+- summary:: A skill or view can ask for the records of one type that mention specific words, narrowed by field filters, without embeddings and without joining two queries in code.
+- status:: ready
+
+#### Acceptance Criteria
+
+- `meeting(text: "indemnity clause", filters: [...])` returns only meetings that contain both words and satisfy the filters, ranked by relevance with `score`. ^SPEC-0042-US10-AC1
+- An interface root's `text` spans every concrete note implementor; notes of other types never displace matching notes from the candidate window. ^SPEC-0042-US10-AC2
+- Blank text is a prepare error, text without words returns nothing, and `text` combined with another selector is rejected. ^SPEC-0042-US10-AC3
 
 ## Open Questions
 

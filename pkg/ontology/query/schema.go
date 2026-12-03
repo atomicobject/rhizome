@@ -177,7 +177,7 @@ func writeQueryRootsSDL(b *strings.Builder, schema *ontoschema.Schema) ([]string
 			b.WriteString(fmt.Sprintf("  %s(first: Int = 20, offset: Int = 0, filters: [FieldFilterInput!], sort: [SortInput!]): [%s!]!\n", rootName, name))
 			continue
 		}
-		b.WriteString(fmt.Sprintf("  %s(path: String, find: String, property: PropertyFilterInput, semantic: [String!], first: Int = 20, offset: Int = 0, filters: [FieldFilterInput!], sort: [SortInput!]): [%s!]!\n", rootName, name))
+		b.WriteString(fmt.Sprintf("  %s(path: String, find: String, property: PropertyFilterInput, semantic: [String!], text: String, first: Int = 20, offset: Int = 0, filters: [FieldFilterInput!], sort: [SortInput!]): [%s!]!\n", rootName, name))
 	}
 	b.WriteString("}\n\n")
 

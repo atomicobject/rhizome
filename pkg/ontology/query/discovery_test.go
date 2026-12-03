@@ -33,7 +33,7 @@ func TestDiscoverSchemaSelectedLiveContract(t *testing.T) {
 	require.Len(t, selected.Roots, 1)
 	require.Equal(t, "project", selected.Roots[0].Name)
 	require.Equal(t, publicRootFirstMax, selected.Roots[0].MaxFirst)
-	require.Equal(t, []string{"path", "find", "property", "semantic"}, selected.Roots[0].ExclusiveSelectors)
+	require.Equal(t, []string{"path", "find", "property", "semantic", "text"}, selected.Roots[0].ExclusiveSelectors)
 	require.Less(t, len(selected.Schema), len(full.Schema))
 	again, err := DiscoverSchema(env.schema, env.execSchema, SchemaDiscoveryOptions{Type: "Project"})
 	require.NoError(t, err)

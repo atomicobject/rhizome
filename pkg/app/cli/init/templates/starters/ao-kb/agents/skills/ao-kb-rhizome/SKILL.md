@@ -33,7 +33,7 @@ The `rhizome` skill owns sessions, code-mode mechanics, runtime access, and gene
 
 | Question | AO keeps (run or cite it) | Rhizome adds |
 | --- | --- | --- |
-| What does the KB say about X | `kb_query.py search` (required in query); status and bands from step 5 | One typed query with `semantic:` for paraphrase recall: top 10 to 20 candidates, each unread until opened. Without embeddings, `find:` or the `search` root, labelled lexical |
+| What does the KB say about X | `kb_query.py search` (required in query); status and bands from step 5 | One typed query with `semantic:` for paraphrase recall: top 10 to 20 candidates, each unread until opened. For exact terms (names, ids, jargon), or without embeddings, `text:` with any `filters`, labelled lexical |
 | Find records by id, kind, confidence, product, date, status | `kb_query.py get`, `search` flags | Typed roots with `filters`; exact `aoId` filters (`references/query-patterns.md`) |
 | Counts and cross-tabs | `kb_query.py stats`, `gaps` for any number in an AO report | `inventory.js` |
 | Where a claim came from | `kb_query.py get` | `ao-kb-claim-to-source`; the raw passage by reading `sources/_raw/<file>` |
