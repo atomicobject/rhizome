@@ -14,6 +14,7 @@ const (
 	FieldDisplayRoleSummary FieldDisplayRole = "SUMMARY"
 	FieldDisplayRoleParent  FieldDisplayRole = "PARENT"
 	FieldDisplayRoleRank    FieldDisplayRole = "RANK"
+	FieldDisplayRoleTitle   FieldDisplayRole = "TITLE"
 )
 
 type FieldDisplayImportance string
@@ -58,21 +59,20 @@ func SummaryField(fields []*Field) *Field {
 // ParentField returns the field carrying the PARENT display role, which links
 // a record to its parent record of the same type tree. Compile guarantees at
 // most one.
-func ParentField(fields []*Field) *Field {
-	for _, field := range fields {
-		if field != nil && field.Display.Role == FieldDisplayRoleParent {
-			return field
-		}
-	}
-	return nil
-}
+func ParentField(fields []*Field) *Field { return fieldWithRole(fields, FieldDisplayRoleParent) }
 
 // RankField returns the field carrying the RANK display role, which orders a
 // type's records ascending wherever they are listed without a view's own sort.
 // Compile guarantees at most one.
-func RankField(fields []*Field) *Field {
+func RankField(fields []*Field) *Field { return fieldWithRole(fields, FieldDisplayRoleRank) }
+
+// TitleField returns the field carrying the TITLE display role, whose value
+// titles a note record in place of its file name. Compile guarantees at most one.
+func TitleField(fields []*Field) *Field { return fieldWithRole(fields, FieldDisplayRoleTitle) }
+
+func fieldWithRole(fields []*Field, role FieldDisplayRole) *Field {
 	for _, field := range fields {
-		if field != nil && field.Display.Role == FieldDisplayRoleRank {
+		if field != nil && field.Display.Role == role {
 			return field
 		}
 	}

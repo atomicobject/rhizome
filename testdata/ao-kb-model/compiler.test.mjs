@@ -43,6 +43,13 @@ test('renderer is deterministic and matches the SDL compiled by Go', () => {
   assert.deepEqual(Object.keys(recorded.oracle.rows.position), ['1', '2']);
 });
 
+test('rendered product schemas expose the declared model keys', async () => {
+  const product = path.join(here, '../ao-kb-product');
+  const intermediate = JSON.parse(await readFile(path.join(product, 'intermediate.json')));
+  const expectedProduct = await readFile(path.join(product, 'expected-model.graphql'), 'utf8');
+  assert.equal(render(intermediate).sdl, expectedProduct);
+});
+
 test('authored edits stay ready; config edits need refresh; index readiness stays separate', async t => {
   const options = await fixture(t);
   let report = await check({...options, checkDependencies: deps});
@@ -211,6 +218,8 @@ test('standard model contracts expose native evidence, file sync, labels, and ex
   assert.match(result.sdl, /implements AOKBModel_feature & AOKBModelRecord @node\(locator: EMBEDDED, label: "Feature"\)/);
   assert.match(result.sdl, /type AOKBModelFile[\s\S]*select: ""[\s\S]*synced: String @field\(path: "synced"\)/);
   assert.match(result.views['AOKBModel_feature_single.yaml'], /entry: model.tsx[\s\S]*kind: node, type: AOKBModel_feature_single, default: true/);
+  assert.match(result.views['AOKBModel_feature_single_list.yaml'], /entry: model-list.tsx[\s\S]*kind: type, type: AOKBModel_feature_single, default: true/);
+  assert.match(result.sdl, /@display\(group: "Knowledge"\)[\s\S]*title: \["name", "t", "term", "text", "statement", "\$key"\]/);
   const unsupported = structuredClone(ir);
   unsupported.kinds.find(k => k.name === 'assertion').declaration.file = 'kb:concepts';
   assert.throws(() => render(unsupported), /ao_knowledge_target_unsupported/);

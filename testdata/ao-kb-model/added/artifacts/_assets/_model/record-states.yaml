@@ -1,0 +1,15 @@
+record_states:
+- id: draft
+  name: Draft
+  next-states:
+  - review
+  products:
+  - alpha
+- id: archived
+  statement: Kept for audit only
+  products:
+  - '*'
+- id: retired
+  name: Retired in beta
+  products:
+  - beta

@@ -6,14 +6,15 @@ import { matrix, tintPercent } from "../lib/site.ts";
 import type { Site } from "../lib/site.ts";
 import { STORED_CONFIDENCE, STORED_LABEL } from "../lib/kinds.ts";
 import { kindColor, useChart } from "./chart.tsx";
-import { GROUP, RecordTitle, label, plural } from "./data.tsx";
+import { contextOf, RecordTitle, label, plural } from "./data.tsx";
 
 const STORED = STORED_CONFIDENCE.join(",");
 /** Ink numerals on a tint capped at 60% in light and 50% in dark (R4, R8). */
 const fill = (color: string, n: number, max: number) =>
   `light-dark(color-mix(in srgb, ${color} ${tintPercent(n, max, 60)}%, var(--surface)), color-mix(in srgb, ${color} ${tintPercent(n, max, 50)}%, var(--surface)))`;
 
-export function Matrix({ site }: { site: Site }) {
+/** `product` narrows each cell's Assertions list the way the site was narrowed, so the counts agree. */
+export function Matrix({ site, product }: { site: Site; product?: string }) {
   const m = matrix(site),
     { openView, openNode } = usePageNavigation();
   const width = m.columns.length + 2; // the row header, each kind, stored confidence
@@ -59,7 +60,7 @@ export function Matrix({ site }: { site: Site }) {
     const props = chart.item(
       i,
       tip,
-      n ? () => openView("ao-kb.assertions", GROUP, params) : undefined,
+      n ? () => openView("ao-kb.assertions", contextOf("ao-kb.assertions"), params) : undefined,
     );
     return (
       <td
@@ -70,7 +71,10 @@ export function Matrix({ site }: { site: Site }) {
         {...props}
       >
         {n ? (
-          <a href={workspaceViewHref("ao-kb.assertions", GROUP, params)} tabIndex={-1}>
+          <a
+            href={workspaceViewHref("ao-kb.assertions", contextOf("ao-kb.assertions"), params)}
+            tabIndex={-1}
+          >
             {n}
           </a>
         ) : null}
@@ -145,7 +149,11 @@ export function Matrix({ site }: { site: Site }) {
                     n,
                     row.concept,
                     m.columns[c].kind,
-                    { concept: row.concept, assertionKind: m.columns[c].kind },
+                    {
+                      concept: row.concept,
+                      assertionKind: m.columns[c].kind,
+                      ...(product ? { product } : {}),
+                    },
                     kindColor(m.columns[c].group),
                   ),
                 )}
@@ -154,7 +162,7 @@ export function Matrix({ site }: { site: Site }) {
                   row.stored,
                   row.concept,
                   STORED_LABEL,
-                  { concept: row.concept, confidence: STORED },
+                  { concept: row.concept, confidence: STORED, ...(product ? { product } : {}) },
                   kindColor("other"),
                   "ak-stored",
                 )}

@@ -11,6 +11,7 @@ import {
   useGraphQL,
   useMarkReady,
   usePageNavigation,
+  useTypeDocs,
   useViewActive,
   useViewLocation,
 } from "@rhizome/kit";
@@ -36,8 +37,11 @@ import {
   titleIndex,
 } from "./lib/panel.ts";
 import type { RecentEntry } from "./lib/panel.ts";
+import { folderNote, withArtifactNames } from "./lib/artifact-name.ts";
 import { artifactScopeQuery, sourceScopeQuery } from "./lib/queries.ts";
 import { cmp } from "./lib/kinds.ts";
+import { kindLabel, useModel } from "./lib/lenses.ts";
+import { kindOf } from "./lib/model.ts";
 import {
   ListLink,
   RefLink,
@@ -48,6 +52,9 @@ import {
   useSite,
 } from "./site/data.tsx";
 import "./panel.css";
+
+/** Records by label, artifacts by name: AO's placeholder headline is not a title. */
+const shown = withArtifactNames(label);
 
 // ---- Recent, per window: sessionStorage keyed by vault and experience (R6) ----
 function storageKey() {
@@ -160,38 +167,45 @@ function Locator({ site, context }: { site: Site; context: ViewContext }) {
     if (ready) markReady();
   }, [ready, markReady]);
 
-  if (scope === null)
-    return <p className="akp-note">The locator shows where a record sits on the topic map.</p>;
-  if (scope === undefined)
-    return source.error || provenance.error || artifact.error ? (
-      <p className="akp-note">Could not read this record's scope.</p>
-    ) : (
-      <p className="akp-note">Reading where this record sits…</p>
-    );
-  const topics = [...scope.topics].sort(
-    (a, b) =>
-      cmp(label(site.byPath.get(a)!).toLowerCase(), label(site.byPath.get(b)!).toLowerCase()) ||
-      cmp(a, b),
-  );
+  // A page the locator cannot place, or a record with no concept in its scope, shows no locator.
+  if (scope === null || (scope && scope.topics.size === 0)) return null;
+  const topics = scope
+    ? [...scope.topics].sort(
+        (a, b) =>
+          cmp(label(site.byPath.get(a)!).toLowerCase(), label(site.byPath.get(b)!).toLowerCase()) ||
+          cmp(a, b),
+      )
+    : [];
   return (
-    <>
-      {drawable(site).map ? (
-        <LocatorMap site={site} scope={scope} />
+    <section className="akp-section" aria-label="Locator">
+      <h2 className="akp-head">Locator</h2>
+      {scope === undefined ? (
+        <p className="akp-note">
+          {source.error || provenance.error || artifact.error
+            ? "Could not read this record's scope."
+            : "Reading where this record sits…"}
+        </p>
       ) : (
-        <p className="akp-note">The topic map needs at least 3 concepts.</p>
+        <>
+          {drawable(site).map ? (
+            <LocatorMap site={site} scope={scope} />
+          ) : (
+            <p className="akp-note">The topic map needs at least 3 concepts.</p>
+          )}
+          {topics.length ? (
+            <ul className="akp-list" aria-label="Concepts in this record's scope">
+              {topics.map((p) => (
+                <li key={p}>
+                  <RefLink record={site.byPath.get(p)!} className="akp-row" />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="akp-note">No concept is in this record's scope.</p>
+          )}
+        </>
       )}
-      {topics.length ? (
-        <ul className="akp-list" aria-label="Concepts in this record's scope">
-          {topics.map((p) => (
-            <li key={p}>
-              <RefLink record={site.byPath.get(p)!} className="akp-row" />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="akp-note">No concept is in this record's scope.</p>
-      )}
-    </>
+    </section>
   );
 }
 
@@ -204,7 +218,7 @@ function openRecord(nav: ReturnType<typeof usePageNavigation>, r: Root) {
 function Find({ site }: { site: Site }) {
   const nav = usePageNavigation();
   const [text, setText] = useState("");
-  const index = useMemo(() => titleIndex(site, label), [site]);
+  const index = useMemo(() => titleIndex(site, shown), [site]);
   const matches = findByTitle(index, text);
   const searchAll = () => nav.openSearch({ query: text.trim() });
   return (
@@ -284,6 +298,21 @@ function Row({ children, count }: { children: ReactNode; count: number }) {
   );
 }
 
+const isModel = (type: string) => type.startsWith("AOKBModel_");
+const refKeyOf = (ref: { notePath: string; fragment?: string | null }) =>
+  ref.fragment ? `${ref.notePath}#${ref.fragment}` : ref.notePath;
+/** `AOKBModel_follow_2d_up_single` → `Follow-up`, until the type's own label loads. */
+const fallbackLabel = (type: string) => (isModel(type) ? kindLabel(kindOf(type)) : type);
+
+/** A model record by the row headline the System view shows: its text when the title is an ID. */
+function ModelName({ entry }: { entry: Extract<RecentEntry, { kind: "node" }> }) {
+  const model = useModel();
+  const key = refKeyOf(entry.ref);
+  const row = model.data?.rows.find((r) => refKeyOf(r.ref) === key);
+  if (row) return <>{row.headline || row.title}</>;
+  return <>{model.isPending ? "Reading title…" : entry.ref.notePath.split("/").pop()}</>;
+}
+
 function RecentList({
   site,
   list,
@@ -294,7 +323,34 @@ function RecentList({
   current?: string;
 }) {
   const nav = usePageNavigation();
-  if (!list.length) return <p className="akp-note">Records you open in this window appear here.</p>;
+  const typeNames = [...new Set(list.map((e) => (e.kind === "node" ? e.type : e.name)))].sort();
+  const names = useMemo(() => typeNames, [typeNames.join("|")]);
+  const docs = useTypeDocs(names).docs;
+  const typeLabel = (name: string, plural = false) => {
+    const doc = docs[name];
+    const one = doc?.label ?? fallbackLabel(name);
+    if (!plural) return one;
+    // The type docs fall back to the singular when no plural is declared.
+    return doc?.pluralLabel && doc.pluralLabel !== one
+      ? doc.pluralLabel
+      : /s$/.test(one)
+        ? one
+        : `${one}s`;
+  };
+  // Records the site index does not hold and that are not model records: their indexed title.
+  const others = list.flatMap((e) =>
+    e.kind === "node" && !site.byPath.has(e.ref.notePath) && !isModel(e.type)
+      ? [refKeyOf(e.ref)]
+      : [],
+  );
+  const titles = useGraphQL<Record<string, { title: string } | null>>(
+    others.length
+      ? `{ ${others.map((ref, i) => `n${i}: node(ref: ${JSON.stringify(ref)}) { title }`).join(" ")} }`
+      : "{ __typename }",
+    undefined,
+    { enabled: others.length > 0 },
+  );
+  const titleOf = (ref: string) => titles.data?.[`n${others.indexOf(ref)}`]?.title;
   return (
     <ul className="akp-list" aria-label="Recent">
       {list.map((e) => {
@@ -308,18 +364,26 @@ function RecentList({
                 aria-current={here}
                 onClick={() => nav.openCollection(e.name)}
               >
-                <span className="akp-name">{e.name}</span>
-                <span className="akp-aside">all records</span>
+                <span className="akp-name">{typeLabel(e.name, true)}</span>
+                <span className="akp-aside">list</span>
               </button>
             </li>
           );
         const r = site.byPath.get(e.ref.notePath);
+        const file = e.ref.notePath.split("/").pop()!.replace(/\.md$/, "");
         return (
           <li key={e.key}>
             <NodeLink className="akp-row" node={e.ref} view={VIEW_OF[e.type]} aria-current={here}>
               <span className="akp-name">
-                {r ? label(r) : e.ref.notePath.split("/").pop()!.replace(/\.md$/, "")}
+                {r ? (
+                  shown(r)
+                ) : isModel(e.type) ? (
+                  <ModelName entry={e} />
+                ) : (
+                  (titleOf(refKeyOf(e.ref)) ?? file)
+                )}
               </span>
+              <span className="akp-aside">{typeLabel(e.type)}</span>
             </NodeLink>
           </li>
         );
@@ -335,7 +399,7 @@ function Contents({ site, context }: { site: Site; context: ViewContext }) {
     (a, b) => cmp(label(a).toLowerCase(), label(b).toLowerCase()) || cmp(a.path, b.path),
   );
   const sources = folderCounts(site.sources.map((s) => s.path));
-  const artifacts = folderCounts(site.artifacts.map((a) => a.path));
+  const artifacts = folderCounts(site.artifacts.filter((a) => !folderNote(a)).map((a) => a.path));
   const kinds = kindCounts(site);
   return (
     <>
@@ -346,79 +410,72 @@ function Contents({ site, context }: { site: Site; context: ViewContext }) {
         </p>
       )}
       <Find site={site} />
-      <nav className="akp-list" aria-label="Knowledge pages">
-        <ListLink view="ao-kb.overview" className="akp-row">
-          KB overview
-        </ListLink>
-        <ListLink view="ao-kb.review" className="akp-row">
-          Review
-        </ListLink>
-      </nav>
-      <section className="akp-section" aria-label="Locator">
-        <h2 className="akp-head">Locator</h2>
-        <Locator site={site} context={context} />
-      </section>
-      <section className="akp-section" aria-label="Recent">
-        <h2 className="akp-head">Recent</h2>
-        <RecentList site={site} list={list} current={current} />
-      </section>
-      <Group title="Concepts" count={concepts.length}>
-        <ul className="akp-list">
-          {concepts.map((c) => (
-            <li key={c.path}>
-              <RefLink record={c} className="akp-row">
-                <Row count={site.members.get(c.path)!.length}>{label(c)}</Row>
-              </RefLink>
-            </li>
-          ))}
-        </ul>
-      </Group>
-      <Group title="Source folders" count={sources.length}>
-        <ul className="akp-list">
-          {sources.map((f) => (
-            <li key={f.folder}>
-              <ListLink
-                view="ao-kb.sources"
-                params={{ recordFolder: f.folder }}
-                className="akp-row"
-                label={`${f.folder || "Vault root"}, ${f.count} sources`}
-              >
-                <Row count={f.count}>{folderLabel(f.folder)}</Row>
-              </ListLink>
-            </li>
-          ))}
-        </ul>
-      </Group>
-      <Group title="Artifact folders" count={artifacts.length}>
-        <ul className="akp-list">
-          {artifacts.map((f) => (
-            <li key={f.folder}>
-              <ListLink
-                view="ao-kb.artifacts"
-                params={{ recordFolder: f.folder }}
-                className="akp-row"
-                label={`${f.folder || "Vault root"}, ${f.count} artifacts`}
-              >
-                <Row count={f.count}>{folderLabel(f.folder)}</Row>
-              </ListLink>
-            </li>
-          ))}
-        </ul>
-      </Group>
-      <Group title="Assertion kinds" count={kinds.length}>
-        <ul className="akp-list">
-          {kinds.map((k) => (
-            <li key={k.kind}>
-              <ListLink
-                view="ao-kb.assertions"
-                params={{ assertionKind: k.kind }}
-                className="akp-row"
-              >
-                <Row count={k.count}>{k.kind}</Row>
-              </ListLink>
-            </li>
-          ))}
-        </ul>
+      <Locator site={site} context={context} />
+      {list.length > 0 && (
+        <section className="akp-section" aria-label="Recent">
+          <h2 className="akp-head">Recent</h2>
+          <RecentList site={site} list={list} current={current} />
+        </section>
+      )}
+      <Group title="Browse">
+        <Group title="Concepts" count={concepts.length}>
+          <ul className="akp-list">
+            {concepts.map((c) => (
+              <li key={c.path}>
+                <RefLink record={c} className="akp-row">
+                  <Row count={site.members.get(c.path)!.length}>{label(c)}</Row>
+                </RefLink>
+              </li>
+            ))}
+          </ul>
+        </Group>
+        <Group title="Source folders" count={sources.length}>
+          <ul className="akp-list">
+            {sources.map((f) => (
+              <li key={f.folder}>
+                <ListLink
+                  view="ao-kb.sources"
+                  params={{ recordFolder: f.folder }}
+                  className="akp-row"
+                  label={`${f.folder || "Vault root"}, ${f.count} sources`}
+                >
+                  <Row count={f.count}>{folderLabel(f.folder)}</Row>
+                </ListLink>
+              </li>
+            ))}
+          </ul>
+        </Group>
+        <Group title="Artifact folders" count={artifacts.length}>
+          <ul className="akp-list">
+            {artifacts.map((f) => (
+              <li key={f.folder}>
+                <ListLink
+                  view="ao-kb.artifacts"
+                  params={{ recordFolder: f.folder }}
+                  className="akp-row"
+                  label={`${f.folder || "Vault root"}, ${f.count} artifacts`}
+                >
+                  <Row count={f.count}>{folderLabel(f.folder)}</Row>
+                </ListLink>
+              </li>
+            ))}
+          </ul>
+        </Group>
+        <Group title="Assertion kinds" count={kinds.length}>
+          <ul className="akp-list">
+            {kinds.map((k) => (
+              <li key={k.kind}>
+                <ListLink
+                  view="ao-kb.assertions"
+                  params={{ assertionKind: k.kind }}
+                  className="akp-row"
+                >
+                  <Row count={k.count}>{k.kind}</Row>
+                </ListLink>
+              </li>
+            ))}
+          </ul>
+        </Group>
       </Group>
     </>
   );

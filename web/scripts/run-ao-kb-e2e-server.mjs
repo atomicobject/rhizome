@@ -6,12 +6,14 @@
 // The fixture is the first argument, relative to the repository root
 // (default testdata/ao-kb/booking). Below AO schemaVersion 8, as in
 // testdata/ao-kb-legacy, the knowledge-only route needs no model intermediate.
+// The product fixture selects the product its checked intermediate was captured for.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 import { refresh } from "../../pkg/app/cli/init/templates/starters/ao-kb/module/bindings/publish.mjs";
+import { hash } from "../../pkg/app/cli/init/templates/starters/ao-kb/module/bindings/runtime.mjs";
 
 const repoRoot = process.env.RHIZOME_REPO_ROOT;
 
@@ -45,6 +47,72 @@ process.on("exit", () => {
 });
 
 fs.cpSync(path.join(repoRoot, fixture), vault, { recursive: true });
+
+if (fixture === "testdata/ao-kb/booking") {
+  const features = path.join(vault, "artifacts/_assets/_model/features.yaml");
+
+  fs.writeFileSync(
+    features,
+    fs
+      .readFileSync(features, "utf8")
+      .replace(
+        "    t: Book an appointment\n",
+        "    t: Book an appointment\n    gated_by: eligibility-question-specific\n",
+      ),
+  );
+  fs.writeFileSync(
+    path.join(vault, "artifacts/_assets/_model/questions.yaml"),
+    "questions:\n  - q: eligibility-question-specific\n    text: Check the referral\n    gates: ['feature:FEAT-book']\n  - q: eligibility-question-old\n    text: Older eligibility question\n    gates: ['feature:FEAT-book']\n",
+  );
+  fs.writeFileSync(
+    path.join(vault, "artifacts/_assets/_model/scope-questions.yaml"),
+    "questions:\n  - id: SC-keep\n    q: Keep booking as it is?\n  - id: SC-plan\n    q: Keep the plan?\n    decision: Keep it\n    touches: ['feature:FEAT-book']\n",
+  );
+}
+
+if (fixture === "testdata/ao-kb-product/account") {
+  const model = path.join(vault, "products/alpha/artifacts/_assets/_model");
+  const features = path.join(model, "features.yaml");
+
+  for (const relativePath of ["assertions/selected.md", "assertions/alpha/selected.md"]) {
+    const decision = path.join(vault, relativePath);
+    fs.writeFileSync(
+      decision,
+      fs.readFileSync(decision, "utf8").replace("id:", "kind: decision\nid:"),
+    );
+  }
+
+  fs.writeFileSync(
+    features,
+    fs
+      .readFileSync(features, "utf8")
+      .replace("t: Alpha feature\n", "t: Alpha feature\n    products: [beta]\n"),
+  );
+
+  for (const product of ["alpha", "beta"]) {
+    fs.writeFileSync(
+      path.join(vault, `products/${product}/decisions.md`),
+      `# Decisions\n\n## 2026-11-02 - ${product} decision entry\n\n**Why:** ${product === "alpha" ? "[[assertions/selected.md]]" : "Synthetic beta rationale"}\n`,
+    );
+  }
+
+  fs.writeFileSync(
+    path.join(vault, "artifacts/01_define/alpha/definition-briefing-alpha.md"),
+    "---\nname: Definition briefing for alpha\nartifactType: definition-briefing\nproducts: [alpha]\n---\nSynthetic briefing.\n",
+  );
+  fs.writeFileSync(
+    path.join(vault, ".kb/curation/_conflicts.md"),
+    "# Conflict Registry\n\n## Entries\n\n### cf-002: Distinct selected claims\n\n- **Assertions**: [[a-selected]], [[a-selected-alpha]]\n- **State**: open\n- **Impact**: blocking\n",
+  );
+  fs.writeFileSync(
+    path.join(model, "story-map.yaml"),
+    "releases:\n  - key: R1\n    name: Alpha release\n",
+  );
+  fs.writeFileSync(
+    path.join(model, "scope-questions.yaml"),
+    "questions:\n  - id: SC-open\n    q: Open Alpha question\n  - id: SC-decided\n    q: Decided Alpha question\n    decision: Keep the existing scope\n",
+  );
+}
 
 const goEnv = {
   GOCACHE: process.env.GOCACHE || path.join(repoRoot, ".gocache"),
@@ -92,20 +160,24 @@ run(
 // Discovery skips hidden directories unless an include names the path (the setup skill's step).
 const config = path.join(vault, ".rhizome", "config.yml");
 
+// Each schema-8 fixture's checked AO intermediate, captured by the starter's adapter.
+const INTERMEDIATES = {
+  "testdata/ao-kb/booking": "testdata/ao-kb/model-intermediate.json",
+  "testdata/ao-kb-product/account": "testdata/ao-kb-product/intermediate.json",
+};
+
 const intermediate = legacy
   ? undefined
-  : JSON.parse(
-      fs.readFileSync(path.join(repoRoot, "testdata/ao-kb/model-intermediate.json"), "utf8"),
-    );
+  : JSON.parse(fs.readFileSync(path.join(repoRoot, INTERMEDIATES[fixture]), "utf8"));
 
-// A legacy KB keeps curation documents beside the conflict registry (SPEC-0135 R2).
-const includes = legacy
-  ? ["**/*.md", ".kb/curation/*.md"]
-  : [
-      "**/*.md",
-      ".kb/curation/_conflicts.md",
-      ...new Set(intermediate.sources.map((source) => source.path)),
-    ];
+const product = intermediate?.context.product ?? null;
+
+// Hidden curation documents need their own include (SPEC-0135 R2).
+const includes = [
+  "**/*.md",
+  ".kb/curation/*.md",
+  ...new Set(intermediate?.sources.map((source) => source.path)),
+];
 
 fs.appendFileSync(config, `\nnotes:\n  includes: ${JSON.stringify(includes)}\n`);
 
@@ -114,11 +186,25 @@ process.env.RZM = rzm;
 const refreshOptions = {
   root: fs.realpathSync(vault),
   directory: path.join(vault, ".rhizome/modules/ao-kb/bindings"),
-  selection: { formatVersion: 1, accountRoot: ".", product: null, toolkit: null },
+  selection: { formatVersion: 1, accountRoot: ".", product, toolkit: null },
 };
 
-// CI uses the checked AO intermediate, with the production renderer and publisher.
-if (intermediate) refreshOptions.exportModel = async () => structuredClone(intermediate);
+const OWNERSHIP = ".rhizome/source-ownership.yml";
+
+// CI uses the checked AO intermediate, with the production renderer and publisher. Refresh lifts
+// the starter's ownership declaration before it exports; the live adapter would hash the file as
+// it is then, but the product capture predates the lift, so the stand-in hashes it the same way.
+if (intermediate)
+  refreshOptions.exportModel = async (root) => {
+    const ir = structuredClone(intermediate);
+    const file = path.join(root, OWNERSHIP);
+
+    for (const input of ir.inputs)
+      if (input.path === OWNERSHIP)
+        input.hash = fs.existsSync(file) ? hash(fs.readFileSync(file)) : null;
+
+    return ir;
+  };
 
 await refresh(refreshOptions);
 

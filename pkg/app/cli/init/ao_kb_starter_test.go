@@ -87,10 +87,11 @@ func TestAOKBStarterLifecyclePreservesAOFiles(t *testing.T) {
 			// A declaration the repository writes for another tool is its own; init never touches it.
 			writeTestFile(t, root, sourceownership.DeclarationPath, repositoryDeclaration)
 			generated := map[string]string{
-				".rhizome/modules/ao-kb/ontology/ao-model.generated.graphql":           "# Synthetic runtime model generation\n",
-				".rhizome/modules/ao-kb/ontology/ao-knowledge.generated.graphql":       "# Synthetic runtime admission generation\n",
-				".rhizome/modules/ao-kb/bindings/manifest.json":                        "{\"status\":\"ready\"}\n",
-				".rhizome/modules/ao-kb/views/knowledge/AOKBModel_fixture_single.yaml": "# Synthetic runtime view generation\n",
+				".rhizome/modules/ao-kb/ontology/ao-model.generated.graphql":                "# Synthetic runtime model generation\n",
+				".rhizome/modules/ao-kb/ontology/ao-knowledge.generated.graphql":            "# Synthetic runtime admission generation\n",
+				".rhizome/modules/ao-kb/bindings/manifest.json":                             "{\"status\":\"ready\"}\n",
+				".rhizome/modules/ao-kb/views/knowledge/AOKBModel_fixture_single.yaml":      "# Synthetic runtime view generation\n",
+				".rhizome/modules/ao-kb/views/knowledge/AOKBModel_fixture_single_list.yaml": "# Synthetic runtime collection view generation\n",
 			}
 			for name, content := range generated {
 				writeTestFile(t, root, name, content)

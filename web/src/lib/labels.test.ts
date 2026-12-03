@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { displayTitle, enumLabel, humanizeName } from "./labels";
+import { displayTitle, enumLabel, humanizeName, readableTitle } from "./labels";
 
 describe("humanizeName", () => {
   it("sentence-cases camelCase and PascalCase identifiers", () => {
@@ -51,6 +51,30 @@ describe("displayTitle", () => {
     );
     expect(displayTitle("snake_case_name notes")).toBe("snake_case_name notes");
     expect(displayTitle("2 * 3 = 6")).toBe("2 * 3 = 6");
+  });
+});
+
+describe("readableTitle", () => {
+  it("keeps an authored title's casing, stripping its Markdown", () => {
+    expect(readableTitle("Reminders go out the day before")).toBe(
+      "Reminders go out the day before",
+    );
+    expect(readableTitle("**iPhone** rollout")).toBe("iPhone rollout");
+    expect(readableTitle("iPhone", "fallback")).toBe("iPhone");
+    expect(readableTitle("COVID-19")).toBe("COVID-19");
+    expect(readableTitle("nginx")).toBe("nginx");
+    expect(readableTitle("nginx", "", "web")).toBe("nginx");
+  });
+
+  it("title-cases a slug title, a single word only when it is the node's stem, or, with no title, the fallback", () => {
+    expect(readableTitle("patient-reminders-sent-day-before")).toBe(
+      "Patient Reminders Sent Day Before",
+    );
+    expect(readableTitle("open_questions")).toBe("Open Questions");
+    expect(readableTitle("requirements", "", "requirements")).toBe("Requirements");
+    expect(readableTitle("", "section-b")).toBe("Section B");
+    expect(readableTitle(undefined, "AssertionSources")).toBe("Assertion Sources");
+    expect(readableTitle(null, "Node")).toBe("Node");
   });
 });
 

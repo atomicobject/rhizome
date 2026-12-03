@@ -1,0 +1,15 @@
+apiVersion: rhizome.view.v1
+id: ao-kb.system
+name: System
+source:
+  kind: custom
+  entry: system.tsx
+mount:
+  kind: standalone
+  group: Knowledge
+  order: 20
+params:
+  - { name: tab, kind: string, default: map }
+  - { name: map, kind: string, default: architecture }
+  - { name: product, kind: string }
+  - { name: horizon, kind: string }

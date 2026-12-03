@@ -23,8 +23,10 @@ import { NO_KIND, groupOf } from "../lib/kinds.ts";
 import { readVaultText } from "../lib/passage.ts";
 import { BINDING_MANIFESTS } from "../lib/model.ts";
 import "./site.css";
+import { artifactName, notWritten } from "../lib/artifact-name.ts";
 
-export const GROUP = { kind: "group", group: "Knowledge" } as const;
+import { GROUP, contextOf } from "../lib/contexts.ts";
+export { GROUP, contextOf };
 
 type RelatedConcepts = { concept: Pick<OConcept, "path" | "relatedConceptsSection">[] };
 
@@ -40,7 +42,10 @@ function siteFor(orientation: Orientation, related: RelatedConcepts) {
   const relatedCoverage = typedRootCoverage(related)?.concept;
   // The pairs read the concept root again; a short read leaves pairs out (R2c).
   if (relatedCoverage?.status !== "complete") coverage.concept = relatedCoverage;
-  const concept = orientation.concept.map((c) => ({ ...c, relatedConceptsSection: sections.get(c.path) }));
+  const concept = orientation.concept.map((c) => ({
+    ...c,
+    relatedConceptsSection: sections.get(c.path),
+  }));
   byRelated.set(related, (site = buildSite({ ...orientation, concept }, coverage)));
   return site;
 }
@@ -57,7 +62,8 @@ export function useSite() {
       for (const read of [orientation, related]) if (read.error) void read.refetch();
     },
   };
-  const site = orientation.data && related.data ? siteFor(orientation.data, related.data) : undefined;
+  const site =
+    orientation.data && related.data ? siteFor(orientation.data, related.data) : undefined;
   return { query, site };
 }
 
@@ -65,6 +71,10 @@ export function useSite() {
 export function readCitations(refs: string[], signal?: AbortSignal) {
   return readNodes<CitationRead>(refs, CITATION_SELECTION, { signal });
 }
+
+// The binding compiler admits only simple, nonempty directory names as product slugs.
+export const productSlug = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Za-z0-9_-]+$/.test(value);
 
 /** The recorded AO profile and shared product registry, plus the vault name. */
 export function useKbFacts() {
@@ -85,15 +95,40 @@ export function useKbFacts() {
         }>,
       ]);
       const data = context && typeof context === "object" ? context : undefined;
+      const knownContext =
+        !!data &&
+        "accountRoot" in data && data.accountRoot === "." &&
+        "product" in data && "productRoot" in data &&
+        ((data.product === null && data.productRoot === ".") ||
+          (productSlug(data.product) && data.productRoot === `products/${data.product}`));
+      // The compiler omits products in a single or selected product context. A shared context
+      // declares the registry, even when empty. A malformed or unreadable context proves neither.
+      const includeUntagged = knownContext && !("products" in data);
       const products =
-        data && "products" in data && Array.isArray(data.products)
-          ? data.products.filter((slug: unknown): slug is string => typeof slug === "string")
-          : [];
+        knownContext &&
+        data.product === null &&
+        "products" in data &&
+        Array.isArray(data.products) &&
+        data.products.every(productSlug) &&
+        new Set(data.products).size === data.products.length
+          ? data.products
+          : includeUntagged ? [] : undefined;
+      const selectedProduct = knownContext && productSlug(data.product) ? data.product : undefined;
       return {
         profile:
           data && "profile" in data && typeof data.profile === "string" ? data.profile : undefined,
-        products: data ? products : undefined,
-        vault: typeof status?.vaultName === "string" ? status.vaultName : "This KB",
+        products,
+        selectedProduct,
+        knowledgeOwners: selectedProduct ? [selectedProduct] : products ?? [],
+        includeUntagged,
+        // A vault registered by path shows its folder name, as the workspace shows it.
+        vault:
+          typeof status?.vaultName === "string"
+            ? status.vaultName
+                .replace(/[\\/]+$/, "")
+                .split(/[\\/]/)
+                .at(-1) || status.vaultName
+            : "This KB",
       };
     },
     staleTime: 60_000,
@@ -115,8 +150,14 @@ const refOf = (r: Root) => r.ref as ViewNodeRef | undefined;
 type Named = Root & { name?: string | null; headline?: string | null };
 /** A record's label: its authored name or headline before the indexed title, which is often a
  * file name. Artifacts put the headline first, because AO writes their names as slugs. */
+/** A record's display name. An artifact's headline leads unless it is AO's placeholder
+ * "Not written yet"; then the artifact's name (or its file name in words) titles it. */
 export const label = (r: Named) =>
-  (refOf(r)?.typeName === "Artifact" ? r.headline || r.name : r.name || r.headline) || r.title;
+  refOf(r)?.typeName === "Artifact"
+    ? r.headline && !notWritten(r)
+      ? r.headline
+      : artifactName(r)
+    : r.name || r.headline || r.title;
 
 /** A record's title as a link to its page in the presentation its type opens in. */
 export function RefLink({
@@ -179,11 +220,11 @@ export function ListLink({
     <a
       className={className}
       aria-label={label}
-      href={workspaceViewHref(view, GROUP, params)}
+      href={workspaceViewHref(view, contextOf(view), params)}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
         e.preventDefault();
-        openView(view, GROUP, params);
+        openView(view, contextOf(view), params);
       }}
     >
       {children}
@@ -199,13 +240,17 @@ export const GapLink = ({ id, children }: { id: string; children: ReactNode }) =
 );
 
 /** Roots a query did not read completely, said where their numbers appear (R2c). */
-export function Incomplete({ site }: { site: { incomplete: { root: string; status: string; returned: number }[] } }) {
+export function Incomplete({
+  site,
+}: {
+  site: { incomplete: { root: string; status: string; returned: number }[] };
+}) {
   if (!site.incomplete.length) return null;
   return (
     <p role="alert" className="ak-incomplete">
       Incomplete:{" "}
       {site.incomplete
-        .map((r) => `${r.root} read ${r.returned.toLocaleString("en-US")} records (${r.status})`)
+        .map((r) => `${r.root} read ${plural(r.returned, "record")} (${r.status})`)
         .join("; ")}
       . Counts below cover only what was read.
     </p>
@@ -255,7 +300,15 @@ export function useRecordLinks(site: Site | undefined) {
 export function Body({ text, site, mark }: { text: string; site?: Site; mark?: MarkdownMark }) {
   const resolveLink = useRecordLinks(site);
   if (!text.trim()) return <p className="ak-empty">No body recorded</p>;
-  return <MarkdownDocument className="ak-body" source={text} resolveLink={resolveLink} mark={mark} skipTitle />;
+  return (
+    <MarkdownDocument
+      className="ak-body"
+      source={text}
+      resolveLink={resolveLink}
+      mark={mark}
+      skipTitle
+    />
+  );
 }
 
 /** The list page's header: its name, the count it shows, and what it says about it. */

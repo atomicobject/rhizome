@@ -1,7 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const workspace = (presentation: string) =>
-  `/notes/group/Knowledge?presentation=ao-kb.${presentation}`;
+import { area, list } from "./kb";
 
 // The content's frame, not the sidebar panel's.
 const frame = (page: Page) => page.frameLocator("iframe:not(.panel-frame)");
@@ -18,7 +17,7 @@ async function assertion(page: Page, slug: string) {
 test("find an assertion, read the recorded passage, and follow browser Back and Forward", async ({
   page,
 }) => {
-  await page.goto(workspace("assertions"));
+  await page.goto(list("assertion"));
   const f = frame(page);
   await f.getByLabel("Find text", { exact: true }).fill("Patients book");
   await f.getByLabel("Find text", { exact: true }).press("Enter");
@@ -62,14 +61,23 @@ test("keeps a product filter when the product registry cannot be read", async ({
     async (route) => {
       if (registryAvailable) {
         await route.fulfill({
-          json: { content: JSON.stringify({ context: { products: ["booking", "referrals"] } }) },
+          json: {
+            content: JSON.stringify({
+              context: {
+                accountRoot: ".",
+                product: null,
+                productRoot: ".",
+                products: ["booking", "referrals"],
+              },
+            }),
+          },
         });
       } else {
         await route.fulfill({ status: 500, json: { error: "Could not read the manifest" } });
       }
     },
   );
-  await page.goto(workspace("assertions"));
+  await page.goto(list("assertion"));
   const f = frame(page);
   const product = f.getByLabel("Product tag", { exact: true });
   await product.selectOption("referrals");
@@ -216,7 +224,7 @@ test("source passage margins lead to the claim, its concepts, and affected artif
   await expect(
     f.getByRole("heading", { name: "Patients book their own slots", exact: true }),
   ).toBeVisible();
-  await f.getByRole("link", { name: "Self Service concept", exact: true }).click();
+  await f.getByRole("link", { name: "Self Service", exact: true }).click();
   await expect(page).toHaveURL(/note=concepts%2Fself-service.md/);
   await page.goBack();
   await frame(page).getByRole("link", { name: "Booking product brief", exact: true }).click();
@@ -227,12 +235,13 @@ test("fresh links restore Assertions find, concept, and sort and Concepts filter
   page,
   context,
 }) => {
-  await page.goto(workspace("assertions"));
+  await page.goto(list("assertion"));
   const f = frame(page);
   await f.getByLabel("Concept", { exact: true }).selectOption("concepts/self-service.md");
   await f.getByLabel("Find text", { exact: true }).fill("Patients");
   await f.getByLabel("Find text", { exact: true }).press("Enter");
-  await f.getByRole("button", { name: "Updated", exact: true }).click();
+  // Assertions list newest first; choosing Updated again turns it oldest first.
+  await f.getByRole("button", { name: /^Updated/ }).click();
   await expect(page).toHaveURL(/sort=updatedAt-asc/);
   const copy = await context.newPage();
   await copy.goto(page.url());
@@ -247,27 +256,24 @@ test("fresh links restore Assertions find, concept, and sort and Concepts filter
   await expect(
     frame(copy).getByRole("link", { name: "Patients book their own slots", exact: true }),
   ).toBeVisible();
-  await page.goto(`${workspace("concepts")}&find=Self&concept=concepts%2Fself-service.md`);
+  await page.goto(list("concept", { find: "Self", concept: "concepts/self-service.md" }));
   await copy.goto(page.url());
   await expect(frame(copy).getByLabel("Find text", { exact: true })).toHaveValue("Self");
-  await expect(
-    frame(copy).getByRole("link", { name: "Self Service concept", exact: true }),
-  ).toBeVisible();
-  await expect(
-    frame(copy).getByRole("link", { name: "Cancellation concept", exact: true }),
-  ).toHaveCount(0);
+  const concepts = frame(copy).getByRole("region", { name: "Concepts", exact: true });
+  await expect(concepts.getByRole("link", { name: "Self Service", exact: true })).toBeVisible();
+  await expect(concepts.getByRole("link", { name: "Cancellation", exact: true })).toHaveCount(0);
   await copy.close();
 });
 
 test("keyboard operates Attention basis buttons and assertion table links", async ({ page }) => {
-  await page.goto(workspace("attention"));
+  await page.goto(area("attention"));
   const basis = frame(page).getByRole("button", { name: "Basis", exact: false }).first();
   await basis.focus();
   await page.keyboard.press("Enter");
   await expect(basis).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Space");
   await expect(basis).toHaveAttribute("aria-expanded", "false");
-  await page.goto(workspace("assertions"));
+  await page.goto(list("assertion"));
 
   const link = frame(page).getByRole("link", {
     name: "Patients book their own slots",
@@ -284,7 +290,7 @@ test("keyboard operates Attention basis buttons and assertion table links", asyn
 test("Open in Trace preserves native focus and lands on its presentation", async ({ page }) => {
   await assertion(page, "clinic-patient-books-own-slot");
   await frame(page).getByRole("link", { name: "Open in Trace", exact: true }).click();
-  await expect(page).toHaveURL(/presentation=ao-kb.trace/);
+  await expect(page).toHaveURL(/view=ao-kb.trace/);
   await expect(page).toHaveURL(/focus=assertions%2Fclinic-patient-books-own-slot.md/);
   await expect(frame(page).getByRole("combobox", { name: "Trace focus" })).toHaveValue(
     "assertions/clinic-patient-books-own-slot.md",
@@ -315,7 +321,7 @@ test("claim prose, registry links, review defaults, and incoming impact stay rea
   await expect(
     conflict.locator(".ak-field").filter({ has: f.getByText("Winner", { exact: true }) }),
   ).toContainText("Not recorded");
-  await expect(f.getByText("AO default: never reviewed", { exact: true })).toBeVisible();
+  await expect(f.getByText("Not yet (AO default)", { exact: true })).toBeVisible();
   await expect(f.getByText("Not recorded · Not recorded", { exact: true })).toHaveCount(0);
   const related = f.getByRole("region", { name: "Related claims", exact: true });
   await expect(related.getByRole("listitem")).toHaveCount(1);
@@ -361,19 +367,38 @@ test("claim prose, registry links, review defaults, and incoming impact stay rea
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
+test("Check first shows the blocking conflict and three stale artifacts from the report", async ({
+  page,
+}) => {
+  await page.goto(area("review", { tab: "check-first" }));
+  const report = frame(page).getByRole("region", { name: "Check first", exact: true });
+  const rows = report.getByRole("listitem");
+
+  await expect(rows).toHaveCount(4);
+  await expect(rows.nth(0).getByRole("link")).toHaveText([
+    "Same-day cancellation has fee",
+    "Same-day cancellation is free",
+  ]);
+  await expect(rows.nth(0)).toContainText("Open conflict, blocking");
+  await expect(rows.nth(1)).toContainText("Booking product brief");
+  await expect(rows.nth(2)).toContainText("Booking service outline");
+  await expect(rows.nth(3)).toContainText("Reception booking runbook");
+});
+
 test("saved band counts exclude claims absent from the snapshot", async ({ page }) => {
-  await page.goto(workspace("attention"));
+  await page.goto(area("review", { tab: "check-first" }));
   const f = frame(page);
 
   const bands = f
     .locator("section")
-    .filter({ has: f.getByRole("button", { name: /Saved assertion bands and basis/ }) });
+    .filter({ has: f.getByRole("button", { name: /Saved band for every claim/ }) });
 
-  const toggle = bands.getByRole("button", { name: /Saved assertion bands and basis/ });
+  const toggle = bands.getByRole("button", { name: /Saved band for every claim/ });
   await expect(toggle).toContainText("21");
-  await expect(f.getByText("1 claim is not in the snapshot.", { exact: true })).toBeVisible();
 
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(bands).toContainText("1 claim is not in the snapshot.");
   await expect(bands.getByRole("listitem")).toHaveCount(21);
   await expect(
     bands.getByRole("link", { name: "Waitlist offers expire hourly", exact: true }),
@@ -381,10 +406,8 @@ test("saved band counts exclude claims absent from the snapshot", async ({ page 
 });
 
 test("coverage categories use five distinct colors and singular labels", async ({ page }) => {
-  await page.goto(workspace("concepts"));
+  await page.goto(list("concept"));
   const f = frame(page);
-  await expect(f.getByText("1 explicitly related concept", { exact: true }).first()).toBeVisible();
-  await expect(f.getByText("1 explicitly related concepts", { exact: true })).toHaveCount(0);
 
   for (const colorScheme of ["light", "dark"] satisfies ("light" | "dark")[]) {
     await page.emulateMedia({ colorScheme });
@@ -399,12 +422,12 @@ test("coverage categories use five distinct colors and singular labels", async (
     await expect(swatches.first()).toHaveAttribute("style", /--series-link/);
   }
 
-  await page.goto(workspace("assertions"));
-  await expect(frame(page).getByText("1 Sources links", { exact: false })).toHaveCount(0);
+  await page.goto(list("assertion"));
+  await expect(frame(page).getByText("1 source links", { exact: false })).toHaveCount(0);
   await expect(
     frame(page)
       .getByRole("cell")
-      .filter({ hasText: /^1 Sources link/ })
+      .filter({ hasText: /^1 source link/ })
       .first(),
   ).toBeVisible();
 });

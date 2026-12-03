@@ -1,10 +1,14 @@
 package ontology
 
 import (
-	"github.com/stretchr/testify/require"
+	"context"
 	"strings"
 	"testing"
 	"time"
+
+	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDisplayTitlePreservesEmbeddingInputs(t *testing.T) {
@@ -34,4 +38,24 @@ func TestDisplayTitlePreservesHeadingLabel(t *testing.T) {
 	snapshot, err := BuildDocumentSnapshot("meeting.md", "### Validation story\n\nBody\n", time.Time{})
 	require.NoError(t, err)
 	require.Equal(t, "Validation story", sourceSpanDisplayTitle(snapshot.Content, snapshot.SourceSpans[0]))
+}
+
+func TestNoteWorkspaceTitleUsesTitleRoleValue(t *testing.T) {
+	root := t.TempDir()
+	writeOntologyTestConfig(t, root)
+	writeOntologySchema(t, root, `type Claim @node(paths: ["claims/*.md"]) { headline: String @field(source: "headline") @display(role: TITLE) }`)
+	writeOntologyNote(t, root, "claims/reminders-sent-day-before.md", "---\nheadline: Reminders go out the day before\n---\nBody.\n")
+	writeOntologyNote(t, root, "claims/no-headline.md", "---\nheadline: \"  \"\n---\nBody.\n")
+	schema, err := ontoschema.LoadSchema(root)
+	require.NoError(t, err)
+
+	for path, want := range map[string]string{
+		"claims/reminders-sent-day-before.md": "Reminders go out the day before",
+		// A blank title value falls back to the usual note title.
+		"claims/no-headline.md": "no-headline",
+	} {
+		workspace, err := BuildNodeWorkspace(context.Background(), obsidian.VaultDefinition{Path: root}, &obsidian.Note{}, schema, NodeRef{NotePath: path, Kind: NodeKindNote})
+		require.NoError(t, err)
+		require.Equal(t, want, workspace.Node.Title, path)
+	}
 }

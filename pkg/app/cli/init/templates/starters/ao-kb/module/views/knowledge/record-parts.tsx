@@ -37,7 +37,12 @@ export function SavedAssessment({ a }: { a: Assertion }) {
     </Section>
   );
 }
-export function AOHandoff() {
+/** Commands to change this record through AO KB, each drafted in Rhizome chat (or copied) for the
+ * person to finish and send; nothing runs here. */
+export function AOHandoff({ subject }: { subject?: string }) {
+  const about = subject ? ` ${subject}` : "";
+  // A suggestion ends where the person writes the correction.
+  const commands = ["/ao-kb:suggest", "/ao-kb:curate", "/ao-kb:process"];
   return (
     <details className="ak-fold">
       <summary className="cursor-pointer">Change this in AO KB</summary>
@@ -46,10 +51,14 @@ export function AOHandoff() {
         sets. Nothing runs until you send it.
       </p>
       <div className="flex flex-col gap-1">
-        {["/ao-kb:curate", "/ao-kb:suggest", "/ao-kb:process"].map((command) => (
+        {commands.map((command) => (
           <span key={command} className="flex flex-wrap items-center gap-2">
             <code className="text-xs">{command}</code>
-            <SendToChatButton text={command} mode="draft" size="sm" />
+            <SendToChatButton
+              text={`${command}${about}${command === "/ao-kb:suggest" ? ": " : ""}`}
+              mode="draft"
+              size="sm"
+            />
           </span>
         ))}
       </div>
@@ -137,10 +146,24 @@ export function History({ a, data }: { a: Assertion; data: Knowledge }) {
       title="History"
       caption="Authored supersession direction. Validity dates remain separate recorded facts."
     >
-      <p className="text-sm">
-        Valid from <DateValue value={a.validFrom} /> · Valid until{" "}
-        <DateValue value={a.validUntil} />
-      </p>
+      {(a.validFrom || a.validUntil) && (
+        <p className="text-sm">
+          {[
+            a.validFrom && (
+              <span key="from">
+                Valid from <DateValue value={a.validFrom} />
+              </span>
+            ),
+            a.validUntil && (
+              <span key="until">
+                Valid until <DateValue value={a.validUntil} />
+              </span>
+            ),
+          ]
+            .filter(Boolean)
+            .flatMap((part, i) => (i ? [" · ", part] : [part]))}
+        </p>
+      )}
       {!chain.length ? (
         <p className="ak-footnote">No supersession recorded.</p>
       ) : (
@@ -153,10 +176,22 @@ export function History({ a, data }: { a: Assertion; data: Knowledge }) {
                 {from && <Record record={from} />}{" "}
                 <span className="text-muted-foreground">supersedes</span>{" "}
                 {to && <Record record={to} />}
-                <span className="ak-meta">
-                  Successor valid from <DateValue value={from?.validFrom} /> · predecessor valid
-                  until <DateValue value={to?.validUntil} />
-                </span>
+                {(from?.validFrom || to?.validUntil) && (
+                  <span className="ak-meta">
+                    {from?.validFrom && (
+                      <>
+                        Successor valid from <DateValue value={from.validFrom} />
+                      </>
+                    )}
+                    {from?.validFrom && to?.validUntil && " · "}
+                    {to?.validUntil && (
+                      <>
+                        {from?.validFrom ? "predecessor" : "Predecessor"} valid until{" "}
+                        <DateValue value={to.validUntil} />
+                      </>
+                    )}
+                  </span>
+                )}
               </li>
             );
           })}

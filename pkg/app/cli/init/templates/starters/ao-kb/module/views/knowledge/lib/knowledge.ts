@@ -228,15 +228,32 @@ export function relationships(data: Knowledge) {
   if (!graph) graphs.set(data, (graph = buildRelationships(data)));
   return graph;
 }
-function buildRelationships(data: Knowledge) {
-  const all = [...data.assertion, ...data.source, ...data.concept, ...data.artifact];
-  const resolve = makeResolver(all.map((r) => ({ key: r.path, aoId: r.aoId, notePath: r.path })));
+/** A record whose authored connections can be read: typed `## Connections` bullets as the
+ * workspace lists them, by authored key, and map-shaped frontmatter connections as raw strings. */
+export type Declaring = {
+  path: string;
+  aoId?: string | null;
+  frontmatter?: { connections?: unknown } | null;
+  connectionsSection?: { workspace: { fields: { name: string; values: string[] }[] } } | null;
+} & Partial<Record<`frontmatter${string}`, string[] | null>>;
+/** Every authored connection of `assertions` as a declaration, canonical and declared-inverse
+ * spellings alike, each target resolved by `resolve`. */
+export function declaredConnections(
+  assertions: Declaring[],
+  resolve: (raw: string) => string | undefined,
+): Declaration[] {
   const declarations: Declaration[] = [];
-  for (const a of data.assertion) {
+  for (const a of assertions) {
     for (const f of a.connectionsSection?.workspace.fields ?? []) {
       for (const raw of f.values)
         declarations.push({ from: a.path, field: f.name, raw, to: resolve(raw), origin: "body" });
     }
+    const connections = a.frontmatter?.connections;
+    if (connections && typeof connections === "object" && !Array.isArray(connections))
+      for (const [field, values] of Object.entries(connections))
+        for (const raw of Array.isArray(values) ? values : [values])
+          if (typeof raw === "string")
+            declarations.push({ from: a.path, field, raw, to: resolve(raw), origin: "frontmatter" });
     for (const [field, values] of Object.entries(a)) {
       if (field.startsWith("frontmatter") && Array.isArray(values))
         for (const raw of values)
@@ -250,7 +267,12 @@ function buildRelationships(data: Knowledge) {
             });
     }
   }
-  const normalized = canonicalEdges(declarations);
+  return declarations;
+}
+function buildRelationships(data: Knowledge) {
+  const all = [...data.assertion, ...data.source, ...data.concept, ...data.artifact];
+  const resolve = makeResolver(all.map((r) => ({ key: r.path, aoId: r.aoId, notePath: r.path })));
+  const normalized = canonicalEdges(declaredConnections(data.assertion, resolve));
   const edges: Edge[] = [...normalized.edges];
   const add = (from: string, to: string, rel: string) => {
     if (!edges.some((e) => e.from === from && e.to === to && e.rel === rel))
@@ -322,10 +344,15 @@ export function conflictPair(c: Conflict, resolve: (r: string) => string | undef
     .map((m) => resolve(m[1]))
     .filter((v): v is string => !!v);
 }
-export function conflictField(c: Conflict, field: string) {
+export function conflictField(c: Pick<Conflict, "fields">, field: string) {
   return c.fields.find(
     (f) => f.label.replace(/\*/g, "").replace(/:$/, "").toLowerCase() === field.toLowerCase(),
   )?.value;
+}
+
+export function conflictImpact(c: Pick<Conflict, "fields">) {
+  const override = conflictField(c, "Impact override")?.trim().toLowerCase();
+  return override === "blocking" || override === "sideline" ? override : conflictField(c, "Impact");
 }
 export function observations(data: Knowledge, today: string): Record<string, Observation[]> {
   const graph = relationships(data),

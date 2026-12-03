@@ -1,0 +1,17 @@
+apiVersion: rhizome.view.v1
+id: ao-kb.delivery
+name: Definition & delivery
+source:
+  kind: custom
+  entry: delivery.tsx
+mount:
+  kind: standalone
+  group: Knowledge
+  order: 25
+params:
+  - { name: tab, kind: string, default: scope }
+  - { name: product, kind: string }
+# A KB whose scope of record lives in one source note can name it in an ejected copy, with the
+# section listing what is in and out (each bullet ends in the claim that records it):
+#   configuration: { scopeSource: sources/briefs/build-proposal.md, scopeSection: Deliverables }
+# Without it the Scope tab shows the modelled scope and claims at horizon never.

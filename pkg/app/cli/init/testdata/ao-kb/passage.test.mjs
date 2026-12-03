@@ -31,9 +31,53 @@ test('browser access rejects unsafe paths and handles action envelopes',async()=
   globalThis.fetch=async(url,options)=>{calls.push([url,options]);return url.startsWith('/api/v1/files')?new Response('{}',{status:400}):Response.json({status:'ok',result:{content:'saved'}});};
   assert.equal(await readVaultText('../no'),undefined);assert.equal(calls.length,0);
   assert.equal(await readVaultText('.kb/index/kb-weights.json'),'saved');assert.equal(calls.length,2);
+  globalThis.fetch=async url=>url.startsWith('/api/v1/files')?Response.json({content:'served'}):Response.json({status:'refused',reason:'untrusted'});
+  assert.equal(await readVaultText('.kb/index/kb-weights.json'),'served');
   globalThis.fetch=async()=>Response.json({status:'refused',reason:'untrusted'});
   await assert.rejects(readVaultText('.kb/index/kb-weights.json'));
   globalThis.fetch=async()=>{throw new Error('offline');};await assert.rejects(readVaultText('sources/_raw/raw.md'));
+ } finally {globalThis.fetch=original;}
+});
+
+test('missing optional files use the HTTP status without relying on OS error text', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.startsWith('/api/v1/actions')) {
+      return Response.json({status:'ok', result:{content:'saved'}});
+    }
+    if (url.includes('refused')) return Response.json({error:'Access is denied.'}, {status:400});
+    return Response.json({error:'The system cannot find the path specified.'}, {status:404});
+  });
+  assert.equal(await readVaultText('products/alpha/decisions.md'), undefined);
+  await assert.rejects(readVaultText('refused.md'), /Source text could not be read/);
+  assert.equal(await readVaultText('.kb/index/kb-weights.json'), 'saved');
+});
+
+// The files API follows an in-vault symlink and names its target; the read-evidence action
+// refuses one. Evidence reads refuse it on both routes, so trust never changes what a view shows.
+test('a symlinked saved analysis or raw evidence file is refused through the files API too',async()=>{
+ const original=globalThis.fetch;const calls=[];
+ try {
+  globalThis.fetch=async url=>{calls.push(url);return url.startsWith('/api/v1/files')?Response.json({path:decodeURIComponent(url.split('path=')[1]),resolvedPath:'notes/other.json',content:'aliased'}):Response.json({status:'ok',result:{content:'saved'}});};
+  for(const path of ['.kb/index/kb-weights.json','sources/_raw/raw.md'])await assert.rejects(readVaultText(path),/symlink/,path);
+  assert.ok(calls.every(url=>url.startsWith('/api/v1/files')),'a refused alias never falls back to the action');
+  assert.equal(await readVaultText('.kb/config/products.md'),'aliased','other vault files follow the files API');
+  globalThis.fetch=async()=>Response.json({path:'.kb/index/kb-weights.json',content:'served'});
+  assert.equal(await readVaultText('.kb/index/kb-weights.json'),'served');
+ } finally {globalThis.fetch=original;}
+});
+
+// The files API cleans a path before it reads it, so evidence is classified, and read on both
+// routes, by the path the server reads, not by how the citation spells it.
+test('a non-canonical spelling of evidence is still refused as a symlink and reaches the action canonical',async()=>{
+ const original=globalThis.fetch;const calls=[];
+ try {
+  globalThis.fetch=async url=>{calls.push(url);return url.startsWith('/api/v1/files')?Response.json({path:'cleaned',resolvedPath:'notes/other.md',content:'aliased'}):Response.json({status:'ok',result:{content:'saved'}});};
+  for(const path of [' sources/_raw/example.md','./sources/_raw/example.md','sources//_raw/example.md','sources/./_raw/example.md','sources\\_raw\\example.md','./.kb/index/kb-weights.json','.KB/index/kb-weights.json'])await assert.rejects(readVaultText(path),/symlink/,path);
+  for(const path of ['./../outside.md','/sources/_raw/example.md','.'])assert.equal(await readVaultText(path),undefined,path);
+  const sent=[];
+  globalThis.fetch=async(url,options)=>{sent.push(url.startsWith('/api/v1/files')?decodeURIComponent(url.split('path=')[1]):JSON.parse(options.body).path);return url.startsWith('/api/v1/files')?new Response('{}',{status:400}):Response.json({status:'ok',result:{content:'saved'}});};
+  assert.equal(await readVaultText('./sources//_raw/example.md'),'saved');
+  assert.deepEqual(sent,['sources/_raw/example.md','sources/_raw/example.md']);
  } finally {globalThis.fetch=original;}
 });
 

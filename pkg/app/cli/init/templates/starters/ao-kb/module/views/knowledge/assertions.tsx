@@ -15,9 +15,10 @@ import type { Edge } from "./lib/relations.ts";
 import { GAPS, assertionFilter, gap } from "./lib/site.ts";
 import type { OAssertion, Site } from "./lib/site.ts";
 import { NO_KIND, STORED_LABEL, breakdown } from "./lib/kinds.ts";
+import { inProduct, knowledgeProducts } from "./lib/decisions.ts";
 import { useCoverage } from "./data.tsx";
 import { DateValue, Empty, Filters, Page, Record, StatusBadges, useFilters } from "./parts.tsx";
-import { GROUP, useKbFacts, useSite } from "./site/data.tsx";
+import { contextOf, useKbFacts, useSite } from "./site/data.tsx";
 
 /** US4: one line of counts for the rows shown. Each raw kind and stored-confidence count sets
  * its param and keeps the list's other filters, so the list it opens has that count. */
@@ -27,7 +28,10 @@ function Breakdown({ rows }: { rows: OAssertion[] }) {
   const b = breakdown(rows);
   if (!rows.length) return null;
   const link = (patch: Record<string, string>) => ({
-    href: workspaceViewHref("ao-kb.assertions", GROUP, { ...params, ...patch }),
+    href: workspaceViewHref("ao-kb.assertions", contextOf("ao-kb.assertions"), {
+      ...params,
+      ...patch,
+    }),
     onClick: (e: MouseEvent) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey) return;
       e.preventDefault();
@@ -102,22 +106,46 @@ const columns = [
   ["title", "Assertion"],
   ["kind", "Kind"],
   ["confidence", "Stored confidence"],
-  ["status", "Status"],
   ["sources", "Sources / citation state"],
   ["updatedAt", "Updated"],
-  ["priority", "Priority"],
-  ["horizon", "Horizon"],
 ];
+/** Columns hidden when every row shown reads the same, with the text each cell would show. */
+const SAME: Record<string, (a: Assertion) => string> = {
+  kind: (a) => a.kind || "Not recorded",
+  confidence: (a) => a.confidence || "Not recorded",
+};
+/** Status, priority and horizon are rarely recorded, so a row names them only when they are. */
+function Recorded({ a }: { a: Assertion }) {
+  const priority = a.priority && a.priority !== "unset" ? a.priority : undefined;
+  if (!a.status && !priority && !a.horizon) return null;
+  return (
+    <span className="ak-meta">
+      {a.status && <StatusMark value={a.status} values={[]} />}
+      {[priority && `Priority ${priority}`, a.horizon && `Horizon ${a.horizon}`]
+        .filter(Boolean)
+        .map((t, i) => (i || a.status ? ` · ${t}` : t))}
+    </span>
+  );
+}
+/** A concept by its title, as the topic map and the concept list name it. */
+const conceptTitle = (c: { name?: string | null; title: string }) => c.name || c.title;
+const NOTHING = new Set(["Not recorded", "unset"]);
+/** Newest first unless the list's link names a sort. */
+const DEFAULT_SORT = "updatedAt-desc";
+
 function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Site }) {
   const filters = useFilters(),
     citations = useCoverage(data),
-    { setViewParams } = usePageNavigation();
+    { setViewParams } = usePageNavigation(),
+    params = useViewParams();
   const facts = useKbFacts();
   const registry = facts.data?.products;
   const product = filters.product;
   const products = registry ?? [];
   const options = product && !products.includes(product) ? [...products, product] : products;
-  const [key, direction] = filters.sort.split("-");
+  const [key, direction] = (
+    typeof params.sort === "string" && params.sort ? params.sort : DEFAULT_SORT
+  ).split("-");
   const value = (a: Assertion) => {
     switch (key) {
       case "kind":
@@ -148,7 +176,7 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
       return (
         !!o &&
         match(o) &&
-        (!product || a.products?.includes(product) || a.products?.includes("*")) &&
+        inProduct(knowledgeProducts(a.products, a.path, facts.data?.knowledgeOwners), product) &&
         (!text || `${name(a)} ${a.aoId ?? ""} ${claimText(a)}`.toLocaleLowerCase().includes(text))
       );
     })
@@ -157,6 +185,17 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
         String(value(a)).localeCompare(String(value(b))) * (direction === "desc" ? -1 : 1) ||
         a.path.localeCompare(b.path),
     );
+  // A column every row shown reads the same says nothing per row: name its value once instead.
+  const same = Object.entries(SAME).flatMap(([field, cell]) => {
+    const values = new Set(rows.map(cell));
+    const [only] = values;
+    return values.size === 1 && (rows.length > 1 || NOTHING.has(only))
+      ? [[field, only] as const]
+      : [];
+  });
+  const hidden = new Set(same.map(([field]) => field));
+  const shown = columns.filter(([field]) => !hidden.has(field));
+  const show = (field: string) => !hidden.has(field);
   return (
     <>
       <Filters data={data} products={options} />
@@ -180,7 +219,7 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
               <table className="ak-table" role="table">
                 <thead role="rowgroup">
                   <tr role="row">
-                    {columns.map(([field, label]) => (
+                    {shown.map(([field, label]) => (
                       <th
                         key={field}
                         role="columnheader"
@@ -216,7 +255,7 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
                         <span className="ak-meta">
                           {(site.conceptsOf.get(a.path) ?? [])
                             .map((c) =>
-                              name(
+                              conceptTitle(
                                 data.concept.find((v) => v.path === c) ?? {
                                   path: c,
                                   title: c,
@@ -226,19 +265,21 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
                             )
                             .join(" · ") || "In no concept"}
                         </span>
+                        <Recorded a={a} />
                       </td>
-                      <td role="cell" data-label="Kind">
-                        {a.kind || "Not recorded"}
-                      </td>
-                      <td role="cell" data-label="Stored confidence">
-                        {a.confidence || "Not recorded"}
-                      </td>
-                      <td role="cell" data-label="Status">
-                        {a.status ? <StatusMark value={a.status} values={[]} /> : "Not recorded"}
-                      </td>
+                      {show("kind") && (
+                        <td role="cell" data-label="Kind">
+                          {a.kind || "Not recorded"}
+                        </td>
+                      )}
+                      {show("confidence") && (
+                        <td role="cell" data-label="Stored confidence">
+                          {a.confidence || "Not recorded"}
+                        </td>
+                      )}
                       <td role="cell">
-                        <Count>{a.sourcesSection?.citations.length || 0}</Count> Sources{" "}
-                        {a.sourcesSection?.citations.length === 1 ? "link" : "links"}
+                        <Count>{a.sourcesSection?.citations.length || 0}</Count>{" "}
+                        {a.sourcesSection?.citations.length === 1 ? "source link" : "source links"}
                         <span className="ak-meta">
                           {citations.data?.get(a.path) || "Not recorded"}
                         </span>
@@ -246,16 +287,19 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
                       <td role="cell" data-label="Updated">
                         <DateValue value={a.updatedAt} />
                       </td>
-                      <td role="cell" data-label="Priority">
-                        {a.priority || "Not recorded"}
-                      </td>
-                      <td role="cell" data-label="Horizon">
-                        {a.horizon || "Not recorded"}
-                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              {same.length > 0 && (
+                <p className="ak-footnote">
+                  Same on every row shown:{" "}
+                  {same
+                    .map(([field, value]) => `${columns.find(([f]) => f === field)![1]} ${value}`)
+                    .join(" · ")}
+                  .
+                </p>
+              )}
             </div>
           ) : (
             <Empty />
@@ -264,7 +308,7 @@ function Table({ data, edges, site }: { data: Knowledge; edges: Edge[]; site: Si
       </Section>
       <p className="ak-footnote">
         Coverage states: {COVERAGE.join(" · ")}. Stored confidence is starting confidence set at
-        extraction; not a verdict.
+        extraction; not a verdict. Status, priority and horizon show on a row only where recorded.
       </p>
     </>
   );

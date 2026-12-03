@@ -1619,6 +1619,8 @@ export interface components {
     };
     FileView: {
       path: string;
+      /** @description The vault file path resolves to, present only when a symlink is on the way. */
+      resolvedPath?: string;
       kind: string;
       title?: string;
       lang?: string;
@@ -3379,6 +3381,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["FileView"];
+        };
+      };
+      /** @description The file does not exist. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
     };

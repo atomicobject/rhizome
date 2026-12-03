@@ -12,6 +12,8 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 	"github.com/stretchr/testify/require"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -63,6 +65,16 @@ func TestFileReadEndpointsConfineResolvedPathsToVault(t *testing.T) {
 	_, err = srv.readRenderedNote(t.Context(), absOutside)
 	require.Error(t, err)
 
+	t.Run("case-insensitive filesystems", func(t *testing.T) {
+		if _, err := os.Stat(filepath.Join(root, "NOTES", "Inside.md")); err != nil {
+			t.Skip("the test filesystem is case-sensitive")
+		}
+		file, err := srv.readFileView(t.Context(), "NOTES/Inside.md")
+		require.NoError(t, err)
+		require.Equal(t, "# Inside\n", file.Content)
+		require.Empty(t, file.ResolvedPath, "a case-corrected regular file is not a symlink")
+	})
+
 	t.Run("symlinks", func(t *testing.T) {
 		if err := os.Symlink("inside.md", filepath.Join(root, "notes", "inside-link.md")); err != nil {
 			t.Skipf("symlinks unavailable: %v", err)
@@ -77,9 +89,17 @@ func TestFileReadEndpointsConfineResolvedPathsToVault(t *testing.T) {
 		file, err := srv.readFileView(t.Context(), "notes/inside-link.md")
 		require.NoError(t, err)
 		require.Equal(t, "# Inside\n", file.Content)
+		require.Equal(t, "notes/inside.md", file.ResolvedPath, "a caller that refuses aliases can tell")
+		file, err = srv.readFileView(t.Context(), "notes/inside.md")
+		require.NoError(t, err)
+		require.Empty(t, file.ResolvedPath)
 		rendered, err := srv.readRenderedNote(t.Context(), "notes/inside-link.md")
 		require.NoError(t, err)
 		require.Equal(t, "# Inside\n", rendered.Content)
+		require.NoError(t, os.Symlink("notes", filepath.Join(root, "linked")))
+		file, err = srv.readFileView(t.Context(), "linked/inside.md")
+		require.NoError(t, err)
+		require.Equal(t, "notes/inside.md", file.ResolvedPath, "a symlinked folder on the way counts too")
 
 		input := "notes/outside-link.md"
 		_, err = srv.readFileView(t.Context(), input)
@@ -578,5 +598,42 @@ func TestNotePathCacheResolvesWhileWatchEventsUpdateIt(t *testing.T) {
 		cache.ResolveNote("second")
 		cache.ResolveMdLink("second.md", "notes/first.md")
 		_ = len(cache.Paths)
+	}
+}
+
+// A folder that does not exist is a 404, so a view can treat an optional folder as empty
+// without hiding other failures, which stay 400.
+func TestTreeReportsAMissingFolderAsNotFound(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "a.md"), []byte("# A\n"), 0o644))
+	vaultDef := obsidian.VaultDefinition{Root: root}
+	catalog, err := NewFileCatalog(vaultDef, nil, testkit.NoteMetadataIndexer(t))
+	require.NoError(t, err)
+	srv := &Server{
+		cfg:     Config{VaultPath: root, VaultDef: vaultDef, NoteMetadata: testkit.NoteMetadataIndexer(t)},
+		runtime: &Runtime{Ignore: vaultignore.NewMatcher(nil)},
+		catalog: catalog,
+	}
+	for path, status := range map[string]int{"_inbox": http.StatusNotFound, "notes/a.md": http.StatusBadRequest, "notes": http.StatusOK} {
+		rec := httptest.NewRecorder()
+		srv.handleTree(rec, httptest.NewRequest(http.MethodGet, "/api/v1/files/tree?path="+path, nil))
+		require.Equal(t, status, rec.Code, path)
+	}
+}
+
+func TestFileViewReportsMissingFilesAsNotFound(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "notes"), 0o755))
+	srv := &Server{cfg: Config{VaultPath: root}}
+	for path, status := range map[string]int{
+		"notes/missing.md":            http.StatusNotFound,
+		"products/alpha/decisions.md": http.StatusNotFound,
+		"notes":                       http.StatusBadRequest,
+		"../outside.md":               http.StatusBadRequest,
+	} {
+		rec := httptest.NewRecorder()
+		srv.handleFileView(rec, httptest.NewRequest(http.MethodGet, "/api/v1/files/view?path="+path, nil))
+		require.Equal(t, status, rec.Code, path)
 	}
 }

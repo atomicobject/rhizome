@@ -1,7 +1,17 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { BarList, Count, Fact, Facts, NoteLink, Section, Segmented, sectionStatus } from "./index";
+import {
+  BarList,
+  Count,
+  Fact,
+  Facts,
+  MoreToggle,
+  NoteLink,
+  Section,
+  Segmented,
+  sectionStatus,
+} from "./index";
 
 describe("Section", () => {
   it("keeps descriptive help on the heading and heuristic help beside it", () => {
@@ -133,6 +143,18 @@ describe("Facts, Count, and Segmented", () => {
     render(<Count tone="risk">3</Count>);
 
     expect(screen.getByText("3")).toHaveAttribute("data-tone", "risk");
+  });
+});
+
+describe("MoreToggle", () => {
+  it("offers the hidden rest, then fewer, and draws nothing when nothing is hidden", () => {
+    const { rerender } = render(<MoreToggle hidden={3} open={false} onToggle={() => {}} />);
+
+    expect(screen.getByRole("button")).toHaveTextContent("Show 3 more");
+    rerender(<MoreToggle hidden={3} open onToggle={() => {}} />);
+    expect(screen.getByRole("button")).toHaveTextContent("Show fewer");
+    rerender(<MoreToggle hidden={0} open={false} onToggle={() => {}} />);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });
 

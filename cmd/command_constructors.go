@@ -193,7 +193,8 @@ func registerConfigFamily(rootCmd *cobra.Command) {
 	commandOptions := &vaultCommandOptions{root: rootCmd}
 	configCmd := commandOptions.makeConfigCmd()
 	configSetEnvCmd := commandOptions.makeConfigSetEnvCmd()
-	commandOptions.registerConfigCommands(configCmd, configSetEnvCmd, rootCmd)
+	configAddNoteIncludesCmd := commandOptions.makeConfigAddNoteIncludesCmd()
+	commandOptions.registerConfigCommands(configCmd, configSetEnvCmd, configAddNoteIncludesCmd, rootCmd)
 }
 
 func registerCredentialsFamily(rootCmd *cobra.Command) {
