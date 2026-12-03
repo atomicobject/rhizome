@@ -284,6 +284,45 @@ describe("Open source", () => {
     );
   });
 
+  it("does not highlight a different section with the same title and position", async () => {
+    const primary = {
+      kind: "SECTION",
+      notePath: "pilot/review.md",
+      fragment: "decisions-11",
+      nodeId: "pilot/review.md#decisions-11",
+      structuralFingerprint: "original-decision",
+    };
+
+    const row: ChatCitation = {
+      id: "decision",
+      number: 1,
+      kind: "element",
+      label: "Decisions",
+      text: "Confirm Friday",
+      source: { kind: "note", title: "Pilot", route: "/notes/pilot" },
+      inspection: { primary },
+      capturedAt: captured,
+    };
+
+    render(
+      <Page citations={[row]}>
+        <article
+          data-rhizome-cite={JSON.stringify({
+            v: 1,
+            label: row.label,
+            inspection: { primary: { ...primary, structuralFingerprint: "other-decision" } },
+          })}
+        >
+          Postpone the pilot
+        </article>
+      </Page>,
+    );
+
+    openSource("Citation 1: Decisions");
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("no longer shows"));
+    expect(screen.getByRole("article")).not.toHaveAttribute("data-cited-source");
+  });
+
   it.each([true, false])(
     "never substitutes a sibling for a removed raw property (legacy: %s)",
     async (legacy) => {

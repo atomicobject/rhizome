@@ -7,6 +7,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
+import { publicWorkspaceRef } from "../../api/client";
 import { getAgentSession } from "../../api/internalAgentClient";
 import { decodeJson, isJsonObject, isString, type JsonValue } from "../../api/parse";
 import { queryKeys } from "../../api/queryKeys";
@@ -183,7 +184,8 @@ const sameRef = (left: NodeRef, right: NodeRef) =>
   left.kind === right.kind &&
   left.notePath === right.notePath &&
   (left.fragment ?? "") === (right.fragment ?? "") &&
-  (left.nodeId ?? "") === (right.nodeId ?? "");
+  (left.nodeId ?? "") === (right.nodeId ?? "") &&
+  publicWorkspaceRef(left) === publicWorkspaceRef(right);
 
 /** The items on the page that declare the same record and field as `citation`. */
 function declaredItems(root: Element, citation: ChatCitation, skip: string) {
