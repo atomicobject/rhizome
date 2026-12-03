@@ -8,6 +8,7 @@
 - Ontology fields can declare `@display(role: TITLE)` to title a note by a field instead of its file name. AO KB assertions now show their headline in tabs, the Info panel, and GraphQL `title`.
 - Breadcrumbs above a drilled-in node show slug titles and fallbacks in title case, such as "Section B" for `section-b`, and keep authored titles as written.
 - Rhizome Desktop restores each window's selected view, route, and per-window tab and view state when reopened after quitting.
+- The file view API returns HTTP 404 for missing files so custom views can handle optional files consistently across operating systems.
 
 ## [v0.55.0] - 2026-12-02
 

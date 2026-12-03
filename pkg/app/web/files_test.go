@@ -621,3 +621,19 @@ func TestTreeReportsAMissingFolderAsNotFound(t *testing.T) {
 		require.Equal(t, status, rec.Code, path)
 	}
 }
+
+func TestFileViewReportsMissingFilesAsNotFound(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "notes"), 0o755))
+	srv := &Server{cfg: Config{VaultPath: root}}
+	for path, status := range map[string]int{
+		"notes/missing.md":            http.StatusNotFound,
+		"products/alpha/decisions.md": http.StatusNotFound,
+		"notes":                       http.StatusBadRequest,
+		"../outside.md":               http.StatusBadRequest,
+	} {
+		rec := httptest.NewRecorder()
+		srv.handleFileView(rec, httptest.NewRequest(http.MethodGet, "/api/v1/files/view?path="+path, nil))
+		require.Equal(t, status, rec.Code, path)
+	}
+}

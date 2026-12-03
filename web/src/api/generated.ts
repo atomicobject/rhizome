@@ -3383,6 +3383,15 @@ export interface operations {
           "application/json": components["schemas"]["FileView"];
         };
       };
+      /** @description The file does not exist. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
     };
   };
   getPublicRenderedFile: {

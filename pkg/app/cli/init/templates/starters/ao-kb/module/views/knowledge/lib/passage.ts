@@ -21,6 +21,7 @@ export async function readVaultText(spelled: string): Promise<string | undefined
     .join("/");
   if (!path) return undefined;
   const response = await fetch(`/api/v1/files/view?path=${encodeURIComponent(path)}`);
+  if (response.status === 404 && !SAVED.test(path)) return undefined;
   const data: unknown = await response.json();
   if (
     response.ok &&

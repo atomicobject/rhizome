@@ -162,6 +162,10 @@ func (s *Server) handleFileView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, err := s.readFileView(ctx, path)
+	if errors.Is(err, fs.ErrNotExist) {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return

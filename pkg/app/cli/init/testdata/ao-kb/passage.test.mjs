@@ -38,6 +38,20 @@ test('browser access rejects unsafe paths and handles action envelopes',async()=
   globalThis.fetch=async()=>{throw new Error('offline');};await assert.rejects(readVaultText('sources/_raw/raw.md'));
  } finally {globalThis.fetch=original;}
 });
+
+test('missing optional files use the HTTP status without relying on OS error text', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.startsWith('/api/v1/actions')) {
+      return Response.json({status:'ok', result:{content:'saved'}});
+    }
+    if (url.includes('refused')) return Response.json({error:'Access is denied.'}, {status:400});
+    return Response.json({error:'The system cannot find the path specified.'}, {status:404});
+  });
+  assert.equal(await readVaultText('products/alpha/decisions.md'), undefined);
+  await assert.rejects(readVaultText('refused.md'), /Source text could not be read/);
+  assert.equal(await readVaultText('.kb/index/kb-weights.json'), 'saved');
+});
+
 // The files API follows an in-vault symlink and names its target; the read-evidence action
 // refuses one. Evidence reads refuse it on both routes, so trust never changes what a view shows.
 test('a symlinked saved analysis or raw evidence file is refused through the files API too',async()=>{
