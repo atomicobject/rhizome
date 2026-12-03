@@ -179,6 +179,7 @@ export function AgentWorkspace({
   // The chat's draft, shared with the pane; a subagent's reply has its own.
   const rootKey = chatDraftKey(selectedID);
   const { sendError } = useChatDraft(rootKey);
+  const newDraft = useChatDraft(chatDraftKey(""));
   const replyKey = subagentNode && subagentNode.origin !== "native" ? subagentNode.sessionId : "";
 
   // A citation joins the composer on screen; a read-only subagent has none,
@@ -237,16 +238,15 @@ export function AgentWorkspace({
     setWaiting(false);
   };
 
+  const openUnsentDraft = () => {
+    cancelWaiting();
+    window.history.pushState(null, "", subagentURL(""));
+    notifyLocationChange();
+    setSelectedID("");
+  };
+
   const startSession = async () => {
     cancelWaiting();
-
-    if (!isDraftBlank(readChatDraft(chatDraftKey("")))) {
-      window.history.pushState(null, "", subagentURL(""));
-      notifyLocationChange();
-      setSelectedID("");
-
-      return;
-    }
 
     try {
       const response = await createAgentSession("Rhizome agent chat");
@@ -421,6 +421,7 @@ export function AgentWorkspace({
             setSelectedID(id);
           }}
           onNew={startSession}
+          onOpenDraft={selectedID && !isDraftBlank(newDraft) ? openUnsentDraft : undefined}
           onDelete={deleteSession}
           onRetry={() => sessionsQuery.refetch()}
         />

@@ -82,6 +82,8 @@ The skill icon and description appear on a chip below the native text field. The
 
 - Sol approved the implementation through `76e7ab1b5` in four rounds. Its last regression reproduced a slow history response redirecting the reader after Back. The corrected source opener kept the reader on the page they returned to. All 13 source tests passed.
 
+- Greptile then found that deleting a chat could hide its unsent draft when New chat already held another. The composer retains both messages individually. The pane regression sent each text with its original citation, and a fifth Sol round verified the fix in `4d91c94dd`. Chromium and WebKit verified that each draft reached a different stored conversation. The Agent sidebar exposes an unsent draft separately from New session. The existing approval and interrupt browser journey verified that New session still creates a conversation when the composer already contains text.
+
 ## Compounding Follow-ups
 
 Keep the submitted conversation and selected record paths with the release evidence so future changes can repeat the ambiguity check.
@@ -94,4 +96,4 @@ Keep the submitted conversation and selected record paths with the release evide
 
 ## Status
 
-The implementation is in [PR #189](https://github.com/atomicobject/rhizome/pull/189), through behavior commit `76e7ab1b5`. The integrated `make verify` run covered Go race and integration suites, 2,452 web unit tests and 368 passing browser cases with one configured WebKit skip. The later changes to source reopening and archived chats passed the focused checks above.
+The implementation and draft-recovery fix are in [PR #189](https://github.com/atomicobject/rhizome/pull/189). The integrated `make verify` run covered Go race and integration suites, 2,452 web unit tests and 368 passing browser cases with one configured WebKit skip. The later changes to source reopening and archived chats passed the focused checks above.

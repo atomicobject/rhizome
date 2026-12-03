@@ -4,20 +4,28 @@ import { chooseView } from "./workspaceView";
 test("a draft from a deleted conversation can be sent separately from a new chat draft", async ({
   page,
   request,
+  browserName,
 }) => {
-  const oldTitle = "Draft recovery fixture";
+  const oldTitle = `Draft recovery in ${browserName}`;
   const created = await request.post("/api/agent/sessions", { data: { title: oldTitle } });
   expect(created.ok()).toBe(true);
+
+  const other = await request.post("/api/agent/sessions", {
+    data: { title: "Another conversation" },
+  });
+
+  expect(other.ok()).toBe(true);
   await page.goto("/agent?session=");
   const input = page.getByRole("textbox", { name: "Message", exact: true });
   await input.fill("Review the new item");
-  const oldChat = page.getByRole("button", { name: /^Draft recovery fixture / });
+  const oldChat = page.getByRole("button", { name: new RegExp("^" + oldTitle + " ") });
   await oldChat.click();
   await input.fill("Review the older item");
+  await oldChat.hover();
   await page.getByRole("button", { name: "Delete " + oldTitle, exact: true }).click();
   await page.getByRole("button", { name: "Confirm delete " + oldTitle }).click();
   await expect(oldChat).toHaveCount(0);
-  await page.getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("button", { name: "Open unsent draft", exact: true }).click();
   await expect(input).toHaveValue("Review the new item");
   await page.getByRole("button", { name: "Open draft “Review the older item”" }).click();
   const chatIDs = new Set<string>();
@@ -40,7 +48,7 @@ test("a draft from a deleted conversation can be sent separately from a new chat
     );
 
     if (chatIDs.size === 1)
-      await page.getByRole("button", { name: "New session", exact: true }).click();
+      await page.getByRole("button", { name: "Open unsent draft", exact: true }).click();
   }
 
   expect(chatIDs.size).toBe(2);
