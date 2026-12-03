@@ -185,10 +185,6 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
     // the content panel's colour under the page, in the window's appearance.
     let (chrome, surface) = appearance::colors(settings.theme, appearance::dark(&window));
     window.set_background_color(Some(chrome))?;
-    let view_state = session.worktree.as_ref().and_then(|worktree| {
-        let entries = page::sanitize_view_state(&session.view_state);
-        (!entries.is_empty()).then(|| serde_json::json!({"worktree": worktree, "entries": entries}))
-    });
     app.state::<Sessions>()
         .update(app, &label, |saved| *saved = session);
     record(app, &window);
@@ -227,6 +223,7 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
     )
     .initialization_script(CLICK_GUARD)
     .initialization_script(page::MARKER)
+    .initialization_script(page::VIEW_STATE_HOST)
     // The page's first paint takes the theme current when the window opened,
     // stamped so a newer theme the page remembers wins on a reload
     // (web/index.html); later changes arrive as page commands.
@@ -238,12 +235,6 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
             .map_or(0, |since| since.as_millis())
     ))
     .background_color(surface);
-    if let Some(view_state) = view_state {
-        // The content view can also open isolated HTML viewer pages.
-        view = view.initialization_script(format!(
-            "if (location.protocol === 'http:' && (location.hostname === '127.0.0.1' || location.hostname === '[::1]')) {{ window.__RHIZOME_DESKTOP_VIEW_STATE__ = {view_state}; }}"
-        ));
-    }
     #[cfg(windows)]
     {
         view = view.focused(false);
@@ -277,6 +268,31 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
                 let app = webview.app_handle();
                 let window = webview.window();
                 let label = window.label();
+                let view_state_reply = app
+                    .state::<Panes>()
+                    .with(label, |pane| {
+                        if !page::requests_view_state(pane, &title) {
+                            return None;
+                        }
+                        let (_, worktree) = pane.target();
+                        if worktree.is_empty() {
+                            return None;
+                        }
+                        let saved = app.state::<Sessions>().get(label);
+                        let entries = if saved.worktree.as_deref() == Some(worktree.as_str()) {
+                            page::sanitize_view_state(&saved.view_state)
+                        } else {
+                            std::collections::BTreeMap::new()
+                        };
+                        Some(page::Command::ViewState { worktree, entries })
+                    })
+                    .flatten();
+                if let Some(command) = view_state_reply {
+                    if let Some(script) = command.script() {
+                        let _ = webview.eval(script);
+                    }
+                    return;
+                }
                 let (first, toggled, fallback) = app
                     .state::<Panes>()
                     .with(label, |pane| {

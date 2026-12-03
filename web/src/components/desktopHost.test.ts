@@ -2,7 +2,9 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isJsonObject, isString, type JsonObject } from "../api/parse";
 import {
+  desktopTaskKey,
   desktopTitle,
+  desktopTitleWithMeta,
   notifyDesktopViewState,
   restoreDesktopViewState,
   useDesktopViewState,
@@ -459,7 +461,7 @@ describe("Desktop report location", () => {
     expect(parseDesktopTitle(title)).toMatchObject({ location });
   });
 
-  it("trims optional task details to stay within 4,096 UTF-16 units while preserving needs, location, and viewState", () => {
+  it("compacts task display text to keep all notification identities within 4,096 UTF-16 units and batches overflow", () => {
     const taskText = "a".repeat(115);
 
     const fullTasks = {
@@ -507,9 +509,61 @@ describe("Desktop report location", () => {
     expect(isJsonObject(parsedTasks) && Array.isArray(parsedTasks.items)).toBe(true);
 
     if (isJsonObject(parsedTasks) && Array.isArray(parsedTasks.items)) {
-      expect(parsedTasks.items.length).toBeGreaterThan(0);
-      expect(parsedTasks.items.length).toBeLessThan(16);
+      // Shortening name/text keeps all 16 task notification identities intact.
+      expect(parsedTasks.items).toHaveLength(16);
+      expect(parsedTasks.items.map((item) => (isJsonObject(item) ? item.id : null))).toEqual(
+        Array.from({ length: 16 }, (_, index) => String(index)),
+      );
     }
+
+    // When 50 long-ID tasks plus a full viewState still exceed 4,096 units even in minimal form,
+    // batching with seenTaskKeys delivers every notification identity across consecutive reports.
+    const fiftyTasks = {
+      needs: 50,
+      items: Array.from({ length: 50 }, (_, index) => ({
+        id: `task-notification-item-${String(index).padStart(3, "0")}-${"x".repeat(40)}`,
+        task: "nightly-architecture-review",
+        state: "due" as const,
+        name: taskText,
+        text: taskText,
+      })),
+    };
+
+    const fullTabs = JSON.stringify({
+      v: 3,
+      tabs: Array.from({ length: 40 }, (_, index) => ({
+        kind: "note",
+        path: `docs/section/note-${String(index).padStart(2, "0")}.md`,
+      })),
+    });
+
+    const seen = new Set<string>();
+    let rounds = 0;
+
+    while (rounds < 10) {
+      rounds += 1;
+
+      const result = desktopTitleWithMeta(
+        {
+          section: "notes",
+          search: "",
+          location: "/notes",
+          viewState: { [tabsKey]: fullTabs, [railKey]: "outline" },
+          tasks: fiftyTasks,
+        },
+        seen,
+      );
+
+      expect(result.title.length).toBeLessThanOrEqual(4096);
+
+      for (const key of result.deliveredTaskKeys) seen.add(key);
+
+      if (!result.hasRemainingUnseenTasks) break;
+    }
+
+    expect(seen.size).toBe(50);
+
+    for (const item of fiftyTasks.items) expect(seen.has(desktopTaskKey(item))).toBe(true);
 
     // An oversized non-tab viewState value that cannot fit the reserved budget omits viewState
     // instead of sending an empty map that would wipe Rust's saved snapshot.

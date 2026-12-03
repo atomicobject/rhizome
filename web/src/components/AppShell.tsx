@@ -11,13 +11,15 @@ import { AgentWorkspace } from "./AgentWorkspace";
 import { BareHTMLNote } from "./BareHTMLNote";
 import {
   type DesktopActivityItem,
-  desktopTitle,
+  desktopTaskKey,
+  desktopTitleWithMeta,
   inDesktop,
   restoreDesktopViewState,
   type Section,
   useDesktopCommands,
   useDesktopRequest,
   useDesktopViewState,
+  useDesktopViewStateReady,
 } from "./desktopHost";
 import { useDesktopTasks } from "./desktopTasks";
 import { sectionFromShortcut, SectionSwitcher } from "./SectionSwitcher";
@@ -275,22 +277,50 @@ function DesktopReporter({ route }: { route: Route }) {
   // The Agent page is the full chat, so it has no right pane.
   const pane = useShellPanes();
   const paneCollapsed = route === "agent" ? undefined : pane.paneCollapsed;
+  const reportedTaskKeysRef = useRef<Set<string>>(new Set());
+  const [taskBatch, setTaskBatch] = useState(0);
 
   useEffect(() => {
-    document.title = desktopTitle({
-      section: route,
-      search,
-      location,
-      viewState,
-      issues,
-      health,
-      sidebarCollapsed,
-      sidebarToggles,
-      paneCollapsed,
-      request,
-      tasks,
-      activity,
-    });
+    const activeKeys = new Set((tasks?.items ?? []).map(desktopTaskKey));
+
+    for (const key of reportedTaskKeysRef.current) {
+      if (!activeKeys.has(key)) reportedTaskKeysRef.current.delete(key);
+    }
+
+    const { title, deliveredTaskKeys, hasRemainingUnseenTasks } = desktopTitleWithMeta(
+      {
+        section: route,
+        search,
+        location,
+        viewState,
+        issues,
+        health,
+        sidebarCollapsed,
+        sidebarToggles,
+        paneCollapsed,
+        request,
+        tasks,
+        activity,
+      },
+      reportedTaskKeysRef.current,
+    );
+
+    document.title = title;
+
+    let deliveredNewTask = false;
+
+    for (const key of deliveredTaskKeys) {
+      if (!reportedTaskKeysRef.current.has(key)) {
+        reportedTaskKeysRef.current.add(key);
+        deliveredNewTask = true;
+      }
+    }
+
+    if (!hasRemainingUnseenTasks || !deliveredNewTask) return;
+
+    const timer = window.setTimeout(() => setTaskBatch((n) => n + 1), 0);
+
+    return () => window.clearTimeout(timer);
   }, [
     route,
     search,
@@ -304,6 +334,7 @@ function DesktopReporter({ route }: { route: Route }) {
     request,
     tasks,
     activity,
+    taskBatch,
   ]);
 
   return null;
@@ -336,6 +367,7 @@ export function AppShell() {
     parseNotesLocation(snapshot.pathname, snapshot.search, snapshot.hash).search != null;
 
   const [desktop] = useState(inDesktop);
+  const desktopViewStateReady = useDesktopViewStateReady();
   const [desktopActivityOpen, setDesktopActivityOpen] = useState(false);
 
   useDesktopCommands((command) => {
@@ -438,10 +470,11 @@ export function AppShell() {
     );
   }
 
-  // Until the status names the vault, draw an empty page rather than a shell
+  // Until the status names the vault (and Desktop hands over any live saved
+  // view state on a fresh origin), draw an empty page rather than a shell
   // that fills in and shifts. Desktop keeps its opening notice up until the
   // page's first report, which comes from the shell below.
-  if (statusQuery.isPending)
+  if (statusQuery.isPending || !desktopViewStateReady)
     return (
       <div className="app-boot" role="status">
         <p>Opening the workspace…</p>

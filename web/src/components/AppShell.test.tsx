@@ -490,6 +490,7 @@ describe("AppShell", () => {
 
     afterEach(() => {
       delete window.__RHIZOME_DESKTOP__;
+      delete window.__RHIZOME_DESKTOP_VIEW_STATE_HOST__;
       delete window.__RHIZOME_DESKTOP_VIEW_STATE__;
     });
 
@@ -590,22 +591,33 @@ describe("AppShell", () => {
     it("restores open note tabs, their Home location, and the rail before Notes mounts", async () => {
       noteReplies();
       window.history.replaceState({}, "", "/notes?note=docs%2Fa.md");
-      window.__RHIZOME_DESKTOP_VIEW_STATE__ = {
-        worktree: "/tmp/x/",
-        entries: {
-          [tabsKey]: JSON.stringify({
-            v: 3,
-            tabs: [
-              { kind: "note", path: "docs/a.md", title: "First note" },
-              { kind: "note", path: "docs/b.md", title: "Second note" },
-            ],
-          }),
-          [homeKey]: "/notes/spec",
-          [railKey]: "outline",
-        },
-      };
+      window.__RHIZOME_DESKTOP_VIEW_STATE_HOST__ = true;
 
       render(<AppShell />);
+
+      await waitFor(() => expect(document.title).toBe("rhizome-desktop:view-state"));
+
+      await act(async () => {
+        window.dispatchEvent(
+          new CustomEvent("rhizome:desktop", {
+            detail: {
+              command: "view-state",
+              worktree: "/tmp/x/",
+              entries: {
+                [tabsKey]: JSON.stringify({
+                  v: 3,
+                  tabs: [
+                    { kind: "note", path: "docs/a.md", title: "First note" },
+                    { kind: "note", path: "docs/b.md", title: "Second note" },
+                  ],
+                }),
+                [homeKey]: "/notes/spec",
+                [railKey]: "outline",
+              },
+            },
+          }),
+        );
+      });
 
       expect(await screen.findByRole("tab", { name: "Second note" })).toBeVisible();
       expect(screen.getByRole("tab", { name: "First note" })).toHaveAttribute(

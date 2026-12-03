@@ -13,6 +13,9 @@ use url::Url;
 /// Marks the content view so the web UI hides its header and reports state.
 pub const MARKER: &str = "window.__RHIZOME_DESKTOP__ = true;";
 
+/// Tells the content view that this host delivers live saved view state on demand.
+pub const VIEW_STATE_HOST: &str = "window.__RHIZOME_DESKTOP_VIEW_STATE_HOST__ = true;";
+
 /// Keep runtime content readable when the compositor gives Linux a very narrow
 /// window. This is presentation-only and also works with older pinned runtimes.
 #[cfg(target_os = "linux")]
@@ -58,6 +61,7 @@ pub fn profiling_for(app: &AppHandle) -> Profiling {
 }
 
 const PREFIX: &str = "rhizome-desktop:";
+const VIEW_STATE_REQUEST: &str = "rhizome-desktop:view-state";
 const SEARCH_LIMIT: usize = 500;
 const ACTIVITY_ITEMS_LIMIT: usize = 8;
 const ACTIVITY_ID_LIMIT: usize = 120;
@@ -318,6 +322,11 @@ pub struct ViewReport {
     pub view_state: Option<BTreeMap<String, String>>,
 }
 
+/// Whether a verified runtime document is requesting the window's latest saved view state.
+pub fn requests_view_state(pane: &Pane, title: &str) -> bool {
+    title == VIEW_STATE_REQUEST && on_runtime_document(pane)
+}
+
 /// Holds a request newer than the document's last, for the caller to take. A
 /// document's first report only sets the count, so a late title from an
 /// earlier document never repeats its request.
@@ -476,6 +485,13 @@ pub enum Command {
     /// chat settings again. Only the app sends it.
     #[serde(skip_deserializing, rename = "agent-settings")]
     AgentSettings {},
+    /// Delivers the window's latest saved view state to a fresh runtime origin.
+    /// Only the app sends it.
+    #[serde(skip_deserializing, rename = "view-state")]
+    ViewState {
+        worktree: String,
+        entries: BTreeMap<String, String>,
+    },
 }
 
 impl Command {
@@ -693,6 +709,29 @@ mod tests {
         assert_eq!(sanitized["rhizome:notes:home:v1:/repo"], "/notes");
         assert!(!sanitized.contains_key("auth-token"));
         assert!(!sanitized.contains_key("rhizome:notes:tabs:v3:/repo"));
+    }
+
+    #[test]
+    fn only_verified_runtime_documents_may_request_saved_view_state() {
+        let (mut pane, _received) = shown_pane();
+        loading(&mut pane, &page("/notes"));
+        assert!(requests_view_state(&pane, VIEW_STATE_REQUEST));
+        assert!(!requests_view_state(&pane, "Rhizome"));
+
+        let viewer: Url = "http://0123456789abcdef0123456789abcdef.localhost:4100/"
+            .parse()
+            .unwrap();
+        loading(&mut pane, &viewer);
+        assert!(!requests_view_state(&pane, VIEW_STATE_REQUEST));
+
+        let script = Command::ViewState {
+            worktree: "/repo".into(),
+            entries: BTreeMap::from([("rhizome:notes:right-rail:tab:v1".into(), "outline".into())]),
+        }
+        .script()
+        .unwrap();
+        assert!(script.contains(r#""command":"view-state""#));
+        assert!(script.contains(r#""worktree":"/repo""#));
     }
 
     #[test]
