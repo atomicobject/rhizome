@@ -934,6 +934,39 @@ describe("Chat in the right pane", () => {
     expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("a newer thought");
   });
 
+  it("restores a rejected message when retry confirms it was never saved", async () => {
+    window.localStorage.setItem(SESSION_KEY, "agt-1");
+    const path = "/api/agent/sessions/agt-1";
+    let recoveryUnavailable = false;
+
+    http
+      .on("GET", path, () => {
+        if (recoveryUnavailable) throw new Error("Recovery unavailable");
+
+        return jsonReply({ session: session(), messages: [], events: [] });
+      })
+      .on("POST", path + "/messages", () => {
+        recoveryUnavailable = http.count("POST", path + "/messages") === 1;
+
+        return jsonReply({ error: "http: request body too large" }, 400);
+      });
+    render(<ChatDrawer />);
+    await screen.findByRole("button", { name: "GPT Standard · Default" });
+    const input = screen.getByRole("textbox", { name: "Message" });
+
+    fireEvent.change(input, { target: { value: "Original" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const retry = await screen.findByRole("button", { name: "Retry send" });
+
+    fireEvent.change(input, { target: { value: "Newer draft" } });
+    fireEvent.click(retry);
+    await waitFor(() => expect(input).toHaveValue("Original\n\nNewer draft"));
+    expect(screen.queryByRole("button", { name: "Retry send" })).toBeNull();
+    const [first, second] = http.requests("POST", path + "/messages");
+
+    expect(second?.body).toBe(first?.body);
+  });
+
   it("keeps a newer draft sendable after the unresolved send's chat was deleted", async () => {
     window.localStorage.setItem(SESSION_KEY, "agt-1");
     const path = "/api/agent/sessions/agt-1";

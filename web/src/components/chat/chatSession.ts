@@ -218,8 +218,11 @@ export function settleChatSubmission(
   else if (cause instanceof DeletedChatSend) outcome = "retired";
   else if (cause instanceof UnconfirmedChatSend)
     outcome = { unconfirmedSessionID: cause.sessionID };
-  else if (previousTarget || (previousTarget === "" && cause === undefined))
-    // A rejected retry does not resolve an earlier message POST.
+  else if (
+    (previousTarget && !isChatRejection(cause)) ||
+    (previousTarget === "" && cause === undefined)
+  )
+    // The message sender only forwards a rejection after checking the stored history.
     outcome = { unconfirmedSessionID: previousTarget };
 
   for (const [key, draft] of current().drafts)
