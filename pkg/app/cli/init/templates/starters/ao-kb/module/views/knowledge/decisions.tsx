@@ -38,7 +38,7 @@ import {
   toScopeCall,
 } from "./lib/decisions.ts";
 import type { Claim } from "./lib/decisions.ts";
-import { Incomplete, useSite } from "./site/data.tsx";
+import { Incomplete, useKbFacts, useSite } from "./site/data.tsx";
 import { AreaHeader, AreaTabs, ProductFilter } from "./area-tabs.tsx";
 import { modelRows } from "./delivery-parts.tsx";
 import { LOG, uniq } from "./decisions-parts.tsx";
@@ -177,7 +177,17 @@ export type Data = Awaited<ReturnType<typeof readDecisions>>;
 export const useDecisions = () =>
   useQuery({ queryKey: ["ao-kb", "decisions"], queryFn: readDecisions });
 // ---- The page
-function Body({ site, d, model }: { site: Site; d: Data; model?: ModelRow[] }) {
+function Body({
+  site,
+  d,
+  model,
+  includeUntagged,
+}: {
+  site: Site;
+  d: Data;
+  model?: ModelRow[];
+  includeUntagged: boolean;
+}) {
   const params = useViewParams(),
     { setViewParams } = usePageNavigation();
   const product = typeof params.product === "string" ? params.product : "";
@@ -210,13 +220,14 @@ function Body({ site, d, model }: { site: Site; d: Data; model?: ModelRow[] }) {
     const all = tensionItems(d);
     const keep = (i: Item) => !i.products.length || inProduct(i.products, product);
     const claims = d.claims.filter((c) => inProduct(c.products, product));
+    const calls = d.calls.filter((s) => inProduct(s.products, product, includeUntagged));
     return {
       items: { open: all.open.filter(keep), settled: all.settled.filter(keep) },
-      questions: questionRows(claims, d.questions, d.calls, expand),
-      calls: d.calls.filter((s) => inProduct(s.products, product)),
+      questions: questionRows(claims, d.questions, calls, expand),
+      calls,
       decisions: claims.filter((c) => c.kind === "decision"),
     };
-  }, [d, product, expand]);
+  }, [d, product, expand, includeUntagged]);
   const TABS = [
     { value: "tensions", label: "Tensions & conflicts", count: shown.items.open.length },
     {
@@ -285,16 +296,28 @@ export default function Decisions() {
   const { query, site } = useSite(),
     decisions = useDecisions(),
     model = useModel(),
+    facts = useKbFacts(),
+    { product } = useViewParams(),
     markReady = useMarkReady();
   useEffect(() => {
-    if (site && decisions.data) markReady();
-  }, [site, decisions.data, markReady]);
+    if (site && decisions.data && (!product || !facts.isPending)) markReady();
+  }, [site, decisions.data, product, facts.isPending, markReady]);
   return (
     <main className="ak-page ak-site">
       {model.data && <Incomplete site={model.data} />}
-      <SectionBody status={sectionStatus(query, decisions)} what="decisions">
+      <SectionBody
+        status={product ? sectionStatus(query, decisions, facts) : sectionStatus(query, decisions)}
+        what="decisions"
+      >
         {() =>
-          site && decisions.data && <Body site={site} d={decisions.data} model={model.data?.rows} />
+          site && decisions.data && (
+            <Body
+              site={site}
+              d={decisions.data}
+              model={model.data?.rows}
+              includeUntagged={facts.data?.includeUntagged === true}
+            />
+          )
         }
       </SectionBody>
     </main>

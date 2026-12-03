@@ -223,11 +223,12 @@ function FollowUpsTab({ rows }: { rows: ModelRow[] }) {
 // ---- Briefings
 function BriefingsTab({ k, followUps }: { k: K; followUps: ModelRow[] }) {
   const { d, product } = k;
-  const shown = (kind: string) =>
-    (d.scope[kind] ?? []).filter((r) => inProduct(r.products, product));
+  const shown = (kind: string) => scopeRows(k, kind);
   const features = shown("feature"),
     capabilities = shown("capability");
-  const calls = d.calls.filter((s) => inProduct(s.products, product) && !s.decision);
+  const calls = d.calls.filter(
+    (s) => inProduct(s.products, product, k.includeUntagged) && !s.decision,
+  );
   const waiting = [...capabilities, ...features, ...shown("requirement")].filter(
     (r) => r.v.gated_by,
   ).length;

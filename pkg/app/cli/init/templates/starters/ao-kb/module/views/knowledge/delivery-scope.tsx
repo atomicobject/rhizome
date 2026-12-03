@@ -520,7 +520,7 @@ function Requirements({ k, rows }: { k: K; rows: ScopeRow[] }) {
 export function ScopeTab({ k, model }: { k: K; model: ModelRow[] }) {
   const of = (kind: string) => scopeRows(k, kind);
   const openCalls = k.d.calls.filter(
-    (call) => !call.decision && inProduct(call.products, k.product),
+    (call) => !call.decision && inProduct(call.products, k.product, k.includeUntagged),
   );
   const openCallRefs = new Set(openCalls.map((call) => refKey(call.ref as ModelRow["ref"])));
   const other = model.filter(
@@ -528,7 +528,7 @@ export function ScopeTab({ k, model }: { k: K; model: ModelRow[] }) {
       lensOf(row.kind).id === "scope" &&
       !DETAILED_SCOPE_KINDS.has(row.kind) &&
       !openCallRefs.has(refKey(row.ref)) &&
-      inProduct(row.products, k.product),
+      inProduct(row.productUnknown ? undefined : row.products, k.product, k.includeUntagged),
   );
   const capabilities = of("capability"),
     features = of("feature");

@@ -5,7 +5,25 @@ import {
   openQuestion,
   settledBy,
   settlement,
+  toModelQuestion,
+  toScopeCall,
 } from "../../templates/starters/ao-kb/module/views/knowledge/lib/decisions.ts";
+
+test("human-readable model titles do not replace authored question keys", () => {
+  const question = toModelQuestion({
+    title: "A readable question",
+    content: JSON.stringify({ q: "synthetic-question" }),
+    ref: {},
+  });
+  const call = toScopeCall({
+    title: "A readable call",
+    content: JSON.stringify({ id: "SC-synthetic", q: "Should we add it?" }),
+    ref: {},
+  });
+  assert.equal(question.slug, "synthetic-question");
+  assert.equal(call.id, "SC-synthetic");
+  assert.equal(call.q, "Should we add it?");
+});
 
 // A claim as the Decisions and System queries read it: typed Connections bullets as the workspace
 // lists them, by authored key, and map-shaped frontmatter connections as raw AO ids or slugs.

@@ -28,15 +28,17 @@ func TestAOKBDecisionsSettleQuestionsFromEveryDeclaration(t *testing.T) {
 	module, err := filepath.Abs("templates/starters/ao-kb/module/views/knowledge/lib/decisions.ts")
 	require.NoError(t, err)
 	load := `const d = await import((await import("node:url")).pathToFileURL(process.argv[1]).href);`
-	run := func(script, arg string) []byte {
-		cmd := exec.Command(node, "--experimental-strip-types", "--input-type=module", "-e", load+script, module, arg)
+	run := func(script string, input []byte) []byte {
+		cmd := exec.Command(node, "--experimental-strip-types", "--input-type=module", "-e", load+script, module)
+		// Indexed fixture data can exceed Windows' process command-line limit.
+		cmd.Stdin = bytes.NewReader(input)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		out, err := cmd.Output()
 		require.NoError(t, err, "%s", stderr.String())
 		return out
 	}
-	fields := string(run(`process.stdout.write(d.SETTLING_FIELDS);`, ""))
+	fields := string(run(`process.stdout.write(d.SETTLING_FIELDS);`, nil))
 
 	root := installAOKBFixture(t)
 	writeTestFile(t, root, "assertions/synthetic-addressed-question.md", `---
@@ -67,7 +69,7 @@ A question marked superseded by status alone.
 	claims, err := json.Marshal(data["assertion"])
 	require.NoError(t, err)
 	out := run(`
-const claims = JSON.parse(process.argv[2]);
+const claims = JSON.parse((await import("node:fs")).readFileSync(0, "utf8"));
 const settled = d.settledBy(claims);
 const questions = {};
 for (const c of claims) {
@@ -75,7 +77,7 @@ for (const c of claims) {
   const s = d.settlement(settled, c.path);
   questions[c.path] = { ...s, open: d.openQuestion({ kind: c.kind, status: c.status ?? undefined, ...s }) };
 }
-console.log(JSON.stringify(questions));`, string(claims))
+console.log(JSON.stringify(questions));`, claims)
 	var questions map[string]struct {
 		Resolved, Superseded, Open bool
 		ResolvedBy, SupersededBy   []string

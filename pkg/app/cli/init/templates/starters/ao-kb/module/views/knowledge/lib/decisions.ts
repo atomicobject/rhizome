@@ -239,7 +239,7 @@ const record = (raw: RawRecord): Record<string, unknown> => {
 export function toModelQuestion(raw: RawRecord): ModelQuestion {
   const r = record(raw);
   return {
-    slug: raw.title,
+    slug: string(r.q) ?? raw.title,
     gates: strings(r.gates),
     note: string(r.note),
     products: productsOf(r.products, raw.ref as Parameters<typeof productsOf>[1]),
@@ -250,7 +250,7 @@ export function toScopeCall(raw: RawRecord): ScopeCall {
   const r = record(raw);
   const note = string(r.note);
   return {
-    id: raw.title,
+    id: string(r.id) ?? raw.title,
     section: string(r.section) ?? "Other",
     q: string(r.q) ?? raw.title,
     why: string(r.why),

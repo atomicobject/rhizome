@@ -550,6 +550,24 @@ for (const { name, malformed } of [
   });
 }
 
+test("single-product links keep untagged scope calls and scope records", async ({ page }) => {
+  test.skip(test.info().project.name !== "booking");
+  await page.goto(area("decisions", { product: "booking", tab: "scope" }));
+  const view = content(page);
+  const calls = view.getByRole("region", { name: /^Scope calls/ });
+
+  await expect(calls).toContainText("Keep booking as it is?");
+  await page.goto(area("delivery", { product: "booking" }));
+  await expect(view.getByRole("region", { name: /^Open scope calls/ })).toContainText(
+    "Keep booking as it is?",
+  );
+  await expect(
+    view
+      .getByRole("region", { name: /^Other scope records/ })
+      .getByRole("link", { name: "Keep the plan?" }),
+  ).toBeVisible();
+});
+
 test("the System scope count links to records including releases", async ({ page }) => {
   test.skip(test.info().project.name !== "product", "requires the product fixture");
   await page.goto(area("system", { product: "alpha" }));

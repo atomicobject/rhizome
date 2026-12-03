@@ -51,7 +51,11 @@ fs.cpSync(path.join(repoRoot, fixture), vault, { recursive: true });
 if (fixture === "testdata/ao-kb/booking") {
   fs.writeFileSync(
     path.join(vault, "artifacts/_assets/_model/questions.yaml"),
-    "questions:\n  - q: eligibility-question-specific\n    gates: ['feature:FEAT-book']\n",
+    "questions:\n  - q: eligibility-question-specific\n    text: Check the referral\n    gates: ['feature:FEAT-book']\n",
+  );
+  fs.writeFileSync(
+    path.join(vault, "artifacts/_assets/_model/scope-questions.yaml"),
+    "questions:\n  - id: SC-keep\n    q: Keep booking as it is?\n  - id: SC-plan\n    q: Keep the plan?\n    decision: Keep it\n",
   );
 }
 
