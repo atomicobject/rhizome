@@ -211,9 +211,6 @@ func selectorClauseMatchesDoc(clause selectorClause, doc *Subject, pathCase path
 func selectorAtomMatchesDoc(atom selectorAtom, doc *Subject, pathCase paths.CasePolicy) bool {
 	switch atom.Kind {
 	case selectorAtomPath:
-		if containsGlob(atom.Path) {
-			return pathCase.Match(atom.Path, filepath.ToSlash(doc.Path))
-		}
 		return matchSelectorPath(pathCase, doc.Path, atom.Path)
 	case selectorAtomTag:
 		return evalMatchInput(&matchInput{Type: matchInputTag, Value: atom.Value}, doc, pathCase)

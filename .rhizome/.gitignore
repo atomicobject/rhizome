@@ -22,4 +22,4 @@ modules/*/bindings/index-receipt.json
 !tasks/**
 !views/
 !views/**
-agent/
+/agent/

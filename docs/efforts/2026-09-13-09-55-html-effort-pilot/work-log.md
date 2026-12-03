@@ -143,6 +143,8 @@ The history above records implemented shared effort types and queries, linked wo
 
 The historical [deviations and follow-ups](#deviations-and-follow-ups) remain preserved above. The exact-path pilot schema has now been replaced by the shared production contract. This migration does not resolve the other historical follow-ups or imply that all planned work is delivered.
 
+2026-12-03 (frozen-scope-drift acknowledged for SPEC-0083): [[2026-12-03-07-12-html-default-notes|EFF-2026-12-03-07-12]] made HTML a default note format, so `**/*.md` and absent includes now cover the effort workspace HTML that this pilot authorized through `docs/efforts/**/*.html`. The workspace documents stay notes; nothing this pilot delivered changes.
+
 ## Closure Checklist
 
 - [ ] Complete remaining delivery and lifecycle verification.

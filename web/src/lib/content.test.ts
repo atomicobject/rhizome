@@ -140,6 +140,13 @@ title: Demo
     );
   });
 
+  it("keeps a literal hash in the path of a browser-tab link", () => {
+    window.history.replaceState({}, "", "/notes");
+    expect(buildNoteWebHref({ path: "report#draft.html", query: null, fragment: "details" })).toBe(
+      "/notes?note=report%23draft.html#details",
+    );
+  });
+
   it("preserves a literal leading hash in a fragment", () => {
     window.history.replaceState({}, "", "/notes");
     expect(buildNoteWebHref("docs/spec.md##literal")).toBe("/notes?note=docs%2Fspec.md#%23literal");

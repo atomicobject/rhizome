@@ -54,7 +54,9 @@ import (
 // v29: path selectors, admission and source matchers, and selector specificity compare
 // spellings under the vault root filesystem's probed case policy, so notes whose folder
 // casing differs from the schema on a case-insensitive root take their declared type.
-const OntologyMaterializationVersion = 29
+// v30: a wildcard path in a matches expression selects files by glob, including
+// exclusions such as notes AND NOT notes/private/**/*.md.
+const OntologyMaterializationVersion = 30
 
 // ErrFutureOntologyMaterialization means the persisted ontology projection was
 // produced by a newer materializer than this binary understands.

@@ -246,8 +246,11 @@ func TestRunFrozenScopeDrift_AcknowledgmentScope(t *testing.T) {
 		wantIssue int
 	}{
 		{"inside deviations", "SPEC-0001", "## Deviations\n\n" + ack, 0},
+		{"after a similarly named section", "SPEC-0001", "## Deviations and follow-ups\n\n- none\n\n## Deviations\n\n" + ack, 0},
+		{"only in a similarly named section", "SPEC-0001", "## Deviations and follow-ups\n\n" + ack + "\n## Deviations\n\n- none\n", 1},
 		{"before deviations", "SPEC-0001", "## Scope\n\n" + ack + "\n## Deviations\n\n- none\n", 1},
 		{"below the next H2", "SPEC-0001", "## Deviations\n\n- none\n\n## Compounding Follow-ups\n\n" + ack, 1},
+		{"in a section right after an empty deviations heading", "SPEC-0001", "## Deviations\n## Status\n\n" + ack + "\n## Plan\n\n- none\n", 1},
 		{"another spec id", "SPEC-0001", "## Deviations\n\n- (frozen-scope-drift acknowledged via EFF-0099) SPEC-0099 was refreshed.\n", 1},
 		{"spec id without marker", "SPEC-0001", "## Deviations\n\n- SPEC-0001 was refreshed.\n", 1},
 		{"drifting spec has no id", "", "## Deviations\n\n- (frozen-scope-drift acknowledged via EFF-0099) refreshed.\n", 1},

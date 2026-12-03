@@ -80,23 +80,18 @@ func Compile(cfg Config) (*Plan, error) {
 	if len(cfg.Registry.IDs()) == 0 {
 		return nil, fmt.Errorf("note format registry must not be empty")
 	}
-	defaultProviders := 0
-	var defaultDescriptor noteformat.Descriptor
+	var defaultExtensions []string
 	for _, id := range cfg.Registry.IDs() {
 		provider, found := cfg.Registry.Provider(id)
 		if found && provider.Descriptor().OwnershipPolicy == noteformat.OwnershipDefault {
-			defaultProviders++
-			defaultDescriptor = provider.Descriptor()
+			defaultExtensions = append(defaultExtensions, provider.Descriptor().Extensions...)
 		}
 	}
-	if defaultProviders != 1 {
-		return nil, fmt.Errorf("note format registry must declare exactly one default ownership provider")
+	if len(defaultExtensions) == 0 {
+		return nil, fmt.Errorf("note format registry must declare a default ownership provider")
 	}
 
-	includes := append([]string(nil), cfg.Includes...)
-	if cfg.Mode == CollectionVault && len(includes) == 0 {
-		includes = defaultIncludePatterns(defaultDescriptor.Extensions)
-	}
+	includes := expandDefaultIncludes(cfg.Includes, defaultExtensions)
 	if cfg.Mode == CollectionVault {
 		for _, pattern := range includes {
 			pattern = filepath.ToSlash(strings.TrimSpace(pattern))
@@ -116,6 +111,29 @@ func Compile(cfg Config) (*Plan, error) {
 		registry: cfg.Registry,
 		pathCase: cfg.Case,
 	}, nil
+}
+
+// LegacyDefaultInclude is the include Rhizome wrote into configurations to
+// mean "every note" before HTML became a default format. Discovery reads it
+// as every default format, so a copied default never freezes the format set.
+const LegacyDefaultInclude = "**/*.md"
+
+// expandDefaultIncludes returns the default formats' patterns for an empty
+// list, and replaces a literal LegacyDefaultInclude with them.
+func expandDefaultIncludes(includes, defaultExtensions []string) []string {
+	defaults := defaultIncludePatterns(defaultExtensions)
+	if len(includes) == 0 {
+		return defaults
+	}
+	out := make([]string, 0, len(includes)+len(defaults))
+	for _, pattern := range includes {
+		if filepath.ToSlash(strings.TrimSpace(pattern)) == LegacyDefaultInclude {
+			out = append(out, defaults...)
+			continue
+		}
+		out = append(out, pattern)
+	}
+	return out
 }
 
 func defaultIncludePatterns(extensions []string) []string {
@@ -165,13 +183,13 @@ func (p *Plan) Classify(rel paths.RelPath, codeCandidate bool) (Decision, error)
 }
 
 // NoteFormat returns the provider that reads rel as a note wherever this vault
-// treats that path as one, regardless of ignore rules or whether it exists. A
-// default format such as Markdown claims its extensions everywhere. An
-// explicit-include format such as YAML, JSON or HTML claims only the paths an
-// include names explicitly, so other files with its extension stay attachments.
+// treats that path as one, regardless of ignore rules or whether it exists. It
+// answers as the note reader does: an explicit `.md` path is a note anywhere,
+// for compatibility, and every other format, HTML included, only where the
+// includes select it, so other files with its extension stay attachments.
 func (p *Plan) NoteFormat(rel paths.RelPath) (noteformat.Provider, bool) {
 	provider, found := p.registry.ProviderForPath(rel)
-	if !found || provider.Descriptor().OwnershipPolicy != noteformat.OwnershipDefault && !p.noteOwns(provider, rel) {
+	if !found || !strings.EqualFold(filepath.Ext(rel.String()), ".md") && !p.noteOwns(provider, rel) {
 		return nil, false
 	}
 	return provider, true
@@ -194,7 +212,7 @@ func (p *Plan) matchesAnyInclude(rel paths.RelPath, providerExtensions []string)
 		if p.pathCase.Match(filepath.ToSlash(pattern), rel.String()) {
 			return true
 		}
-		if matchesClaimedTerminalExtension(p.pathCase, pattern, rel, providerExtensions, false) {
+		if p.pathCase.MatchTerminalExtension(pattern, rel.String(), providerExtensions, false) {
 			return true
 		}
 	}
@@ -203,7 +221,7 @@ func (p *Plan) matchesAnyInclude(rel paths.RelPath, providerExtensions []string)
 
 func (p *Plan) matchesExplicitInclude(rel paths.RelPath, providerExtensions []string) bool {
 	for _, pattern := range p.includes {
-		if matchesClaimedTerminalExtension(p.pathCase, pattern, rel, providerExtensions, true) {
+		if p.pathCase.MatchTerminalExtension(pattern, rel.String(), providerExtensions, true) {
 			return true
 		}
 	}
@@ -214,38 +232,5 @@ func (p *Plan) matchesExplicitInclude(rel paths.RelPath, providerExtensions []st
 // using only extensions claimed by its provider. Broad globs do not authorize it.
 // It compares exactly; a compiled Plan applies its vault root's case policy.
 func MatchesExplicitInclude(pattern string, rel paths.RelPath, providerExtensions []string) bool {
-	return matchesClaimedTerminalExtension(paths.CaseExact, pattern, rel, providerExtensions, true)
-}
-
-func matchesClaimedTerminalExtension(pathCase paths.CasePolicy, pattern string, rel paths.RelPath, providerExtensions []string, requireAllClaims bool) bool {
-	path := rel.String()
-	extension := strings.ToLower(filepath.Ext(path))
-	claimed := make(map[string]struct{}, len(providerExtensions))
-	for _, providerExtension := range providerExtensions {
-		claimed[strings.ToLower(providerExtension)] = struct{}{}
-	}
-	if _, ok := claimed[extension]; !ok {
-		return false
-	}
-	extensions, normalized, explicit := explicitTerminalExtensions(pattern)
-	if !explicit {
-		return false
-	}
-	if _, selected := extensions[extension]; !selected {
-		return false
-	}
-	if requireAllClaims && !extensionsAreClaimed(extensions, claimed) {
-		return false
-	}
-	normalizedPath := path[:len(path)-len(filepath.Ext(path))] + extension
-	return pathCase.Match(normalized, normalizedPath)
-}
-
-func extensionsAreClaimed(extensions, claimed map[string]struct{}) bool {
-	for extension := range extensions {
-		if _, ok := claimed[extension]; !ok {
-			return false
-		}
-	}
-	return true
+	return paths.CaseExact.MatchTerminalExtension(pattern, rel.String(), providerExtensions, true)
 }

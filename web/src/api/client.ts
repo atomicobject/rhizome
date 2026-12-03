@@ -614,12 +614,20 @@ export function publicOntologyListItemRef(
   return publicWorkspaceRef(item.ref ?? item.path);
 }
 
+// A string ref splits at its last `#`, so a note whose path holds one goes as
+// the serialized reference node reads also accept.
+function nodeReadRef(ref: string | NodeRef): string {
+  return !isString(ref) && ref.kind === "NOTE" && ref.notePath.includes("#")
+    ? JSON.stringify({ notePath: ref.notePath, kind: "NOTE" })
+    : publicWorkspaceRef(ref);
+}
+
 export async function getNodeWorkspace(
   ref: string | NodeRef,
   options?: PublicReadOptions,
 ): Promise<NodeWorkspace> {
   const requestedRef = publicWorkspaceRef(ref);
-  const result = await getPublicNodeDetail(requestedRef, options);
+  const result = await getPublicNodeDetail(nodeReadRef(ref), options);
 
   if (result.errors?.length && !result.data?.node) {
     throw new Error(result.errors[0]?.message || "Public GraphQL node failed");
@@ -896,7 +904,7 @@ export async function getNodeWorkspaceGraph(
 
   const result = await queryPublicGraphQLOperation<PublicLocalGraphData>(
     PUBLIC_LOCAL_GRAPH_QUERY,
-    { ref: requestedRef, nodeLimit: 500, edgeLimit: 1000 },
+    { ref: nodeReadRef(ref), nodeLimit: 500, edgeLimit: 1000 },
     "PublicLocalGraph",
     options,
   );

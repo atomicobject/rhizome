@@ -1,7 +1,6 @@
 notes:
   includes:
     - '**/*.md'
-    - docs/efforts/**/*.html
 code:
   enabled: true
   python:

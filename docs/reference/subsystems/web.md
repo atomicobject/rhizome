@@ -1,7 +1,7 @@
 ---
 summary: "Browser and public HTTP adapters: provider-aware readiness, shared node reads and edit sessions, and bounded runtime ownership."
 reference-kind: guide
-last-verified: 2026-12-02
+last-verified: 2026-12-03
 code-paths:
   - pkg/app/web
   - pkg/app/graphpresentation
@@ -44,6 +44,7 @@ code-anchors:
 - Live operations consume one runtime snapshot containing its matching vault definition and configuration. Runtime-free paths assemble an explicit snapshot. Read fallbacks use existing read-only stores and never create, migrate, repair, or rebuild an index.
 - File and rendered-content routes admit only resolved paths within the resolved vault root. Ignore policy applies to both an authored symlink path and its target. The file view names that target as `resolvedPath` only when a symlink is on the way, not when a case-insensitive filesystem corrects the request's case, so a caller that refuses aliases can tell. Validate the application host before dispatch; isolated HTML viewing retains its separate origin and nonce contract.
 - Custom view files, stamps, and checks are read through the `os.Root` of the one views folder that holds the definition, after that folder resolves inside the vault. Flat views use `/views/_files|_stamp|_check/` and bare folder keys; module views ([[rhizome-modules|SPEC-0130]]) use `/views/_module/<module>/_files|_stamp|_check/` and the folder key `/module/<module>/<folder>`, so no module route or key can reach or collide with a flat folder, including one named `modules`. The `views.changed` poller stamps every views folder.
+- The file view returns reference definitions in `linkDefinitions`. The document renderer can look up a reference-style link there by its authored URL. The `links` array stays limited to link occurrences.
 - File and directory reads at `/api/v1/files/view` and `/api/v1/files/tree` return 404 for missing paths, including missing parent directories. Refused and invalid paths return 400.
 - Repository and module views run only in a trusted checkout. Their code is served same-origin and can call the whole API, so the shell and the `_files`, `_stamp`, and `_check` routes first check the vault folder with `repositorytrust.Store.Trusted` (`Config.RepositoryTrusted`; nil means the person's store), the same rule module actions and tasks use. Untrusted, the shell answers 403 with a page asking the person to run `rzm trust`, and the file routes answer 403 with the reason. Bundled views (`/views/_bundled/`) and the kit always run.
 - Immediate view edits use `POST /api/v1/edits` to commit one batch through the same edit-session checks as Save. The server releases the transient session on completion. Workspace writers stage the batch in the open session. If the source journal needs recovery to confirm the outcome, both commit endpoints return HTTP 503 with `EDIT_RECOVERY_REQUIRED`.

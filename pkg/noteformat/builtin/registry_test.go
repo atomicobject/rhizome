@@ -1,12 +1,14 @@
 package builtin_test
 
 import (
+	"sort"
 	"strings"
 	"testing"
 
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
 func TestNewRegistryRegistersMarkdownAndHTML(t *testing.T) {
@@ -68,5 +70,27 @@ func TestNewRuntimeProjectsMarkdownAndHTML(t *testing.T) {
 				t.Fatalf("search = %q, want %q", search.String(), tc.search)
 			}
 		})
+	}
+}
+
+// Discovery's file walk lists the default formats' extensions without the
+// registry; keep that list equal to the providers' declarations.
+func TestDefaultNoteExtensionsMatchDefaultProviders(t *testing.T) {
+	registry, err := builtin.NewRegistry()
+	if err != nil {
+		t.Fatalf("NewRegistry: %v", err)
+	}
+	var got []string
+	for _, id := range registry.IDs() {
+		provider, _ := registry.Provider(id)
+		if provider.Descriptor().OwnershipPolicy == noteformat.OwnershipDefault {
+			got = append(got, provider.Descriptor().Extensions...)
+		}
+	}
+	want := append([]string(nil), obsidian.DefaultNoteExtensions...)
+	sort.Strings(got)
+	sort.Strings(want)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("default provider extensions = %v, obsidian.DefaultNoteExtensions = %v", got, want)
 	}
 }

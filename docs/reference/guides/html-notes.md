@@ -7,15 +7,16 @@ status: active
 
 # HTML notes and interactive prototypes
 
-Rhizome treats an HTML file as a note only when `notes.includes` admits it. Markdown defaults do not include HTML automatically.
+Rhizome treats `.html` and `.htm` files as notes by default, the same way it treats Markdown. A vault with no `notes.includes`, and one whose includes list `**/*.md` (the include Rhizome writes for "every note"), indexes every HTML file. A narrower include selects HTML by path, as it does Markdown: `docs/**/*` covers `docs/page.html`, while `docs/**/*.md` covers only Markdown, so add `docs/**/*.html` beside it to keep HTML there.
 
-```yaml
-notes:
-  includes:
-    - "**/*.md"
-    - "reports/**/*.html"
-    - "reports/**/*.htm"
+A code repository that also holds notes usually wants its application HTML left out. Keep it out with `.rhizome/ignore`:
+
+```text
+web/**/*.html
+desktop/**/*.html
 ```
+
+`rzm index --explain <path>` reports whether a file is indexed as a note, as code, or not at all, and which rule decided it.
 
 An HTML note can declare root metadata with one JSON object in the document head:
 

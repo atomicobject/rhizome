@@ -2709,6 +2709,9 @@ components:
       required: [target, kind]
       properties:
         target: { type: string }
+        resolvedNotePath:
+          type: string
+          description: Canonical vault path without the fragment, present when this link resolves to a note.
         text: { type: string }
         kind: { type: string }
         anchor: { type: string }
@@ -2737,6 +2740,11 @@ components:
           additionalProperties: true
         links:
           type: array
+          items:
+            $ref: "#/components/schemas/LinkRef"
+        linkDefinitions:
+          type: array
+          description: Destinations declared by reference definitions, resolved with the same rules as relative links. A definition may be unused.
           items:
             $ref: "#/components/schemas/LinkRef"
         codeRefs:

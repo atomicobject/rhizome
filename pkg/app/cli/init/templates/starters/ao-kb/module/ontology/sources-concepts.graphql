@@ -1,5 +1,5 @@
-"""An AO KB source record. Archived files under sources/_raw are evidence bytes, never Source records."""
-type Source @node(matches: ["sources AND NOT sources/_raw"], propertyCase: AS_DEFINED) @display(group: "Knowledge") {
+"""An AO KB Markdown source record. Archived files under sources/_raw hold the original evidence."""
+type Source @node(matches: ["sources/**/*.md AND NOT sources/_raw"], propertyCase: AS_DEFINED) @display(group: "Knowledge") {
   """AO logical source identity; native nodeId and path retain physical identity."""
   aoId: String @field(source: "id")
   """AO KB authored name; absent and unknown values are preserved without inferred defaults."""

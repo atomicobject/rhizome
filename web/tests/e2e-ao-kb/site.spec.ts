@@ -15,6 +15,25 @@ async function assertionsShown(page: Page) {
   return heading.locator("tbody tr");
 }
 
+for (const source of ["artifacts/plans/service-plan.md", "sources/documents/schedule-memo.md"]) {
+  test(`an HTML link from ${source} opens the boarding section`, async ({ page }) => {
+    await page.goto(record(source));
+    const link = frame(page).getByRole("link", { name: "Boarding instructions" });
+    await link.click();
+    await expect(page).toHaveURL(
+      /note=sources%2Fdocuments%2Fferry-handbook%23appendix\.html[^#]*#r%C3%A9sum%C3%A9$/,
+    );
+
+    const document = page.frameLocator(
+      'iframe[title="Interactive HTML note: sources/documents/ferry-handbook#appendix.html"]',
+    );
+
+    await expect(document.getByRole("heading", { name: "Boarding instructions" })).toBeInViewport();
+    await page.reload();
+    await expect(document.getByRole("heading", { name: "Boarding instructions" })).toBeInViewport();
+  });
+}
+
 for (const colorScheme of ["light", "dark"] as const) {
   test.describe(`${colorScheme} appearance`, () => {
     test.use({ colorScheme });

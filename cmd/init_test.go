@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	appupdate "github.com/atomicobject/rhizome/pkg/app/update"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/version"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -97,7 +98,11 @@ func TestInitCommand_WritesConfig(t *testing.T) {
 		WorkflowTemplates []string `yaml:"workflowTemplates"`
 	}
 	require.NoError(t, yaml.Unmarshal(data, &cfg))
-	require.Contains(t, cfg.Notes.Includes, "**/*.md", "notes cover all Markdown")
+	require.Empty(t, cfg.Notes.Includes, "absent includes cover every Markdown and HTML file")
+	selection := obsidian.VaultDefinition{Root: dir, Includes: cfg.Notes.Includes}
+	for _, path := range []string{"docs/guide.md", "artifacts/_assets/walkthrough.html"} {
+		require.True(t, obsidian.NotePathMatchesIncludes(selection, path), path)
+	}
 	require.True(t, cfg.Code.Enabled)
 
 	ignorePath := filepath.Join(dir, ".rhizome", "ignore")

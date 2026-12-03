@@ -24,10 +24,12 @@ func TestRun_EffortAssetsScaffoldIdempotentlyWithoutActiveEfforts(t *testing.T) 
 	require.NoError(t, Run(opts))
 	cfg, err := repoconfig.LoadLocalConfig(root)
 	require.NoError(t, err)
-	require.Contains(t, cfg.Notes.Includes, "docs/efforts/**/*.html")
-	require.True(t, pathMatchesAnyGlob("docs/efforts/historical.md", cfg.Notes.Includes))
-	require.True(t, pathMatchesAnyGlob("docs/efforts/example/overview.html", cfg.Notes.Includes))
-	require.False(t, pathMatchesAnyGlob("docs/other/page.html", cfg.Notes.Includes))
+	// Absent includes cover every Markdown and HTML file, effort workspaces included.
+	require.Empty(t, cfg.Notes.Includes)
+	selection := obsidian.VaultDefinition{Root: root, Includes: cfg.Notes.Includes}
+	for _, path := range []string{"docs/efforts/historical.md", "docs/efforts/example/overview.html", "docs/other/page.html"} {
+		require.True(t, obsidian.NotePathMatchesIncludes(selection, path), path)
+	}
 	paths := []string{
 		"docs/efforts/templates/effort.md.template",
 		"docs/efforts/templates/workspace/overview.html.template",
@@ -93,14 +95,17 @@ func TestRun_ResumedEffortInstallRepairsNoteIncludes(t *testing.T) {
 			repaired, err := repoconfig.LoadLocalConfig(root)
 			require.NoError(t, err)
 			want := append([]string(nil), includes...)
+			// docs/**/* already covers effort HTML, a default note format.
 			if includes[0] == "notes/**/*.md" {
-				want = append(want, "docs/**/*.md")
+				want = append(want, "docs/**/*.md", "docs/efforts/**/*.html")
 			}
-			want = append(want, "docs/efforts/**/*.html")
 			require.Equal(t, want, repaired.Notes.Includes)
 			for _, path := range []string{"docs/efforts/example.md", "docs/efforts/example/work-log.md", "docs/efforts/example/materials/research.md"} {
 				require.True(t, pathMatchesAnyGlob(path, repaired.Notes.Includes), path)
 			}
+			selection := obsidian.VaultDefinition{Root: root, Includes: repaired.Notes.Includes}
+			require.True(t, obsidian.NotePathMatchesIncludes(selection, "docs/efforts/example/overview.html"))
+			require.Equal(t, includes[0] == "docs/**/*", obsidian.NotePathMatchesIncludes(selection, "docs/other/page.html"), "scoped includes keep other HTML out")
 			require.Equal(t, cfg.Notes.Excludes, repaired.Notes.Excludes)
 			require.NoError(t, Run(opts))
 			rerun, err := repoconfig.LoadLocalConfig(root)

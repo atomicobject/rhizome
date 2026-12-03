@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -279,7 +280,7 @@ func TestReadFileViewUsesCurrentConfiguredMarkdownProjectionFacts(t *testing.T) 
 	require.Equal(t, "note", got.Kind)
 	require.Equal(t, "projection title", got.Title)
 	require.Equal(t, map[string]interface{}{"source": "from projection"}, got.Frontmatter)
-	require.Equal(t, []ResolvedLink{{Target: "notes/target.md", Text: "target", Kind: "wikilink"}}, got.Links)
+	require.Equal(t, []ResolvedLink{{ResolvedNotePath: "notes/target.md", Target: "notes/target.md", Text: "target", Kind: "wikilink"}}, got.Links)
 }
 
 func TestReadFileViewRejectsConfiguredDescriptorOnlyHTML(t *testing.T) {
@@ -358,7 +359,7 @@ func TestRenderedNoteUsesFutureProviderFactsWithoutMarkdownCompatibilityParsing(
 	require.Equal(t, "future projection title", got.Title)
 	require.Equal(t, map[string]interface{}{"source": "from future projection"}, got.Frontmatter)
 	require.Equal(t, "---\ntitle: raw Markdown title\n---\n[[raw-only]]\n![[raw-embed]]\n", got.Rendered)
-	require.Equal(t, []ResolvedLink{{Target: "notes/target.future", Text: "target", Kind: "wikilink"}}, got.Links)
+	require.Equal(t, []ResolvedLink{{ResolvedNotePath: "notes/target.future", Target: "notes/target.future", Text: "target", Kind: "wikilink"}}, got.Links)
 	require.Empty(t, got.Embeds, "raw Markdown embed syntax must not be parsed for a future format")
 	require.Nil(t, srv.resolveMarkdownLinksCompat(rel, "[[raw-only]]"))
 	require.Nil(t, srv.markdownEmbedsCompat(rel, "![[raw-embed]]"))
@@ -636,4 +637,60 @@ func TestFileViewReportsMissingFilesAsNotFound(t *testing.T) {
 		srv.handleFileView(rec, httptest.NewRequest(http.MethodGet, "/api/v1/files/view?path="+path, nil))
 		require.Equal(t, status, rec.Code, path)
 	}
+}
+
+func TestFileViewResolvesRelativeLinksOnlyToNotes(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"walkthrough.md": strings.Join([]string{
+			"[a](report.html) [b](./report.html#details) [c](artifacts/_assets/cbo/w.html)",
+			"[d](diagram.pdf) [e](missing.html) [f](//example.com/x.html)",
+			"[g](report.html%23details.html) [h](report.html#details.html)",
+			"[i](report.html#r%C3%A9sum%C3%A9) [j](report.html#literal%2520)",
+			"[Boarding][guide]", "", "[guide]: report.html%23details.html#r%C3%A9sum%C3%A9",
+			"[unused]: missing.html",
+		}, "\n"),
+		"report.html":                  "<h2 id=\"details\">Details</h2>\n",
+		"report.html#details.html":     "<p>a file whose name holds #</p>\n",
+		"diagram.pdf":                  "synthetic",
+		"artifacts/_assets/cbo/w.html": "<p>w</p>\n",
+	}
+	for rel, body := range files {
+		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(root, rel)), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(root, rel), []byte(body), 0o644))
+	}
+	vaultDef := obsidian.VaultDefinition{Root: root, Includes: []string{"**/*.md"}}
+	catalog, err := NewFileCatalog(vaultDef, nil, testkit.NoteMetadataIndexer(t))
+	require.NoError(t, err)
+	srv := &Server{cfg: Config{VaultPath: root, VaultDef: vaultDef, NoteMetadata: testkit.NoteMetadataIndexer(t)}, runtime: &Runtime{}, catalog: catalog}
+
+	file, err := srv.readFileView(t.Context(), "walkthrough.md")
+	require.NoError(t, err)
+	require.Len(t, file.LinkDefinitions, 2)
+	require.Equal(t, "report.html%23details.html#r%C3%A9sum%C3%A9", file.LinkDefinitions[0].Text)
+	require.Equal(t, "report.html#details.html", file.LinkDefinitions[0].ResolvedNotePath)
+	require.Equal(t, "résumé", file.LinkDefinitions[0].Anchor)
+	require.Empty(t, file.LinkDefinitions[1].ResolvedNotePath)
+	got := map[string]string{}
+	anchors := map[string]string{}
+	for _, link := range file.Links {
+		got[link.Text] = link.ResolvedNotePath
+		anchors[link.Text] = link.Anchor
+	}
+	require.Equal(t, "details", anchors["./report.html#details"])
+	require.Equal(t, "details.html", anchors["report.html#details.html"])
+	require.Equal(t, "résumé", anchors["report.html#r%C3%A9sum%C3%A9"])
+	require.Equal(t, "literal%20", anchors["report.html#literal%2520"])
+	require.Empty(t, anchors["report.html%23details.html"], "an encoded # is part of the file name")
+	require.Equal(t, map[string]string{
+		"report.html":                  "report.html",
+		"./report.html#details":        "report.html",
+		"artifacts/_assets/cbo/w.html": "artifacts/_assets/cbo/w.html",
+		"diagram.pdf":                  "",
+		"missing.html":                 "",
+		"report.html%23details.html":   "report.html#details.html",
+		"report.html#details.html":     "report.html",
+		"report.html#r%C3%A9sum%C3%A9": "report.html",
+		"report.html#literal%2520":     "report.html",
+	}, got, "a protocol-relative URL is no vault link")
 }

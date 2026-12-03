@@ -34,26 +34,32 @@ func (s *Server) resolveMarkdownLinksCompat(rel string, content string) []Resolv
 	out := make([]ResolvedLink, 0, len(links))
 	for _, link := range links {
 		target := link.Target
+		var notePath string
 		baseTarget, fragment, fragmentType := splitLinkFragment(link.Target)
 		switch link.LinkType {
 		case "wikilink":
 			if baseTarget == "" && fragment != "" {
-				target = joinLinkFragment(rel, fragment, fragmentType)
+				notePath = rel
+				target = joinLinkFragment(notePath, fragment, fragmentType)
 			} else if resolved, ok := cache.ResolveNote(baseTarget); ok {
-				target = joinLinkFragment(string(paths.NormalizeNotePath(resolved)), fragment, fragmentType)
+				notePath = string(paths.NormalizeNotePath(resolved))
+				target = joinLinkFragment(notePath, fragment, fragmentType)
 			}
 		case "mdlink":
+			fragment = decodeURLFragment(fragment)
 			if vaultDef.SupportsMarkdownLinks() {
 				if resolved, ok := cache.ResolveMdLink(link.Target, rel); ok {
-					target = joinLinkFragment(string(paths.NormalizeNotePath(resolved)), fragment, fragmentType)
+					notePath = string(paths.NormalizeNotePath(resolved))
+					target = joinLinkFragment(notePath, fragment, fragmentType)
 				}
 			}
 		}
 		out = append(out, ResolvedLink{
-			Target: target,
-			Kind:   link.LinkType,
-			Text:   link.Target,
-			Anchor: joinAnchorFragment(fragment, fragmentType),
+			Target:           target,
+			ResolvedNotePath: notePath,
+			Kind:             link.LinkType,
+			Text:             link.Target,
+			Anchor:           joinAnchorFragment(fragment, fragmentType),
 		})
 	}
 	return out

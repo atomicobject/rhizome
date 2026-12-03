@@ -115,6 +115,20 @@ export function makeResolver(records: { key: string; aoId?: string | null; noteP
   };
 }
 
+/** Authored Markdown destinations the file view resolved to indexed notes. */
+export type FileLink = { text?: string; kind: string; resolvedNotePath?: string; anchor?: string };
+
+/** Resolved notes keyed by the destination exactly as authored, so `a%23b.html` (a file) and
+ * `a#b.html` (an anchor in `a`) stay distinct. */
+export function resolvedNoteLinks(links: FileLink[]) {
+  const out = new Map<string, { notePath: string; kind: "NOTE"; fragment?: string }>();
+  for (const { kind, text, resolvedNotePath, anchor } of links) {
+    if (kind !== "mdlink" || !text || !resolvedNotePath) continue;
+    out.set(text, { notePath: resolvedNotePath, kind: "NOTE", fragment: anchor });
+  }
+  return out;
+}
+
 /** R7 traversal classification, separate from the edge's name and storage direction.
  * - `reference`: upstream follows the outgoing reference to its target; downstream follows
  *   incoming references to the citing record (claim cites or is corroborated by a source,

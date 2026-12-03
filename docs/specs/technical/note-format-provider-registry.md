@@ -3,7 +3,7 @@ type: TechnicalSpec
 summary: "Defines the compile-time note-format provider registry, format-neutral note identity and capability contracts, configured note ownership, and lifecycle rules that let Markdown and HTML share core Rhizome services without dual classification."
 id: SPEC-0084
 spec-status: active
-last-updated: 2026-08-14
+last-updated: 2026-12-03
 aliases:
   - SPEC-0084
   - Note format provider registry
@@ -15,7 +15,7 @@ aliases:
 
 Rhizome supports multiple authored note formats through an internal, compile-time provider registry. A provider owns the format-specific mechanics needed to recognize and parse a configured note source, expose root metadata and links, describe supported source-preserving mutations, and identify the parser version that produced its derived data. Core note services own vault-relative identity, discovery policy, classification precedence, lifecycle orchestration, link resolution, candidate matching, confirmation policy, and mutation safety.
 
-The registry makes Markdown one provider rather than the implicit definition of a note and adds HTML as a peer for explicitly configured `.html` and `.htm` note sources. Configuration remains the intentional ownership and trust boundary, but upgrades do not reinterpret classic-vault defaults or broad legacy globs as active HTML authorization. That upgrade guarantee prevents accidental HTML activation; it does not freeze a legacy case-sensitive Markdown extension-ownership set. Rhizome never indexes one path simultaneously as both note and code.
+The registry makes Markdown one provider rather than the implicit definition of a note and adds HTML as a peer default format for `.html` and `.htm` note sources. Configured includes and ignore rules remain the ownership boundary: HTML is a note wherever the includes select it, as Markdown is, and a repository keeps application HTML out with ignore rules or narrower includes. Rhizome never indexes one path simultaneously as both note and code.
 
 This is a foundation contract for [[multi-format-html-notes|SPEC-0083]]. It provides the provider and ownership boundaries consumed by [[note-node-indexing-architecture|SPEC-0076]], which owns canonical source facts and their derived note/node read models. Format-specific HTML extraction, metadata, and viewer behavior are specified separately.
 
@@ -24,7 +24,7 @@ This is a foundation contract for [[multi-format-html-notes|SPEC-0083]]. It prov
 - Represent Markdown, HTML, and later authored note formats behind one compile-time provider registry.
 - Make note paths and source snapshots format-neutral without weakening vault-relative path safety.
 - Let providers advertise granular read, metadata, link, fragment, and mutation capabilities instead of treating a format as globally editable or non-editable.
-- Make extension-explicit configured note inclusion the authoritative classification and trust decision for active formats without silently broadening ownership on upgrade.
+- Make configured note includes the authoritative classification: default formats (Markdown and HTML) are notes wherever the includes select them, and explicit-include formats only where an include names their extension.
 - Prevent duplicate note/code identity and stale derived data when configuration or extensions change ownership.
 - Preserve equivalent initial, incremental, rename, move, and delete behavior across note formats.
 - Keep link resolution, candidate matching, confirmation heuristics, transaction safety, and move policy in shared core services.
@@ -33,7 +33,7 @@ This is a foundation contract for [[multi-format-html-notes|SPEC-0083]]. It prov
 
 - Runtime loading, discovery, installation, or execution of third-party provider plugins.
 - A public provider SDK or compatibility promise for external provider implementations.
-- Enabling HTML notes through classic-vault defaults, broad legacy include globs, a feature flag, or separate per-file script and external-resource trust controls.
+- Gating HTML notes behind a feature flag or separate per-file script and external-resource trust controls.
 - Defining HTML parsing, searchable-region extraction, JSON root metadata, iframe rendering, or bridge behavior.
 - Making every provider support structural editing or general-purpose content editing.
 - Preserving simultaneous code and note projections for the same source path.
@@ -50,7 +50,7 @@ The initial registry contains:
 | Format | Supported extensions | Enablement |
 | --- | --- | --- |
 | Markdown | `.md`, matched case-insensitively | Existing configured note behavior |
-| HTML | `.html`, `.htm`, matched case-insensitively | Only when selected by an extension-explicit configured note include |
+| HTML | `.html`, `.htm`, matched case-insensitively | Default, like Markdown (since 2026-12-03) |
 
 Provider selection is based on normalized vault-relative path plus configured note ownership. A provider may reject malformed or unreadable content during parsing, but content sniffing MUST NOT silently transfer an included path to a different format or to code ownership.
 
@@ -80,11 +80,9 @@ Capability checks describe available mechanics; they do not authorize an operati
 
 Configured note include and exclude rules are evaluated before code-language classification for extensions owned by registered note providers. When an included path matches a provider, note ownership wins and the code classifier MUST NOT emit a second file, symbol, coderef, or search identity for that path. A supported path not included as a note remains eligible for ordinary code classification and MUST NOT be rendered or executed by note-viewer behavior.
 
-HTML note ownership requires an include whose file-pattern component explicitly selects `.html` or `.htm`, case-insensitively. Exact filenames and extension-constrained globs qualify. Broad patterns such as `docs/**` or `**/*` do not activate HTML by themselves, even when they happen to match an HTML path. Excludes retain their existing precedence after a format has been explicitly enabled.
+HTML is a default format, like Markdown (decided by Drew Colthorp on 2026-12-03, replacing the original extension-explicit opt-in). A vault with no includes derives `**/*<extension>` for every default format's extensions, a classic vault owns every default format's files, and the include `**/*.md`, which Rhizome once wrote to mean "every note", selects every default format. Upgrading therefore makes previously code-owned HTML paths in those vaults notes without a configuration edit; a repository keeps application HTML out with ignore rules or narrower includes. Other includes select a default format's files by ordinary path matching: `docs/**/*` selects `docs/page.html`, while `docs/**/*.md` does not.
 
-Classic vaults retain their existing Markdown-only ownership until the repository adopts configured includes that explicitly select HTML. Existing configurations therefore preserve their pre-upgrade HTML ownership set: installing a Rhizome version with the HTML provider MUST NOT cause a previously code-owned HTML path to become an executable note without a configuration edit. This guarantee is limited to accidental HTML activation; it does not prohibit the intentional case-insensitive provider-extension matching that recognizes uppercase or mixed-case Markdown extensions.
-
-Extension-explicit HTML inclusion is the single product-level trust and rollout boundary for active HTML note viewing. The registry exposes that the source has note ownership; it does not add provider-specific trust prompts, per-file approvals, or feature flags.
+The registry exposes that the source has note ownership; it does not add provider-specific trust prompts, per-file approvals, or feature flags.
 
 The ownership plan remains filesystem-free. Filesystem discovery adapters MUST retain legacy dotfile and hidden-directory traversal exclusion before submitting candidates to the plan, and separately supply unified-ignore decisions through `IgnoreFunc`. Unified ignore semantics are not a replacement for those traversal exclusions.
 
@@ -140,20 +138,20 @@ Providers own parsing and encoding their authored target syntax. The shared reso
 - Duplicate format identifiers or overlapping extension claims fail during application assembly with an actionable diagnostic. ^SPEC-0084-US1-AC3
   verification:: Unit tests register conflicting providers and assert deterministic startup failure.
 
-### US2 - Classify configured HTML as one trusted note identity
+### US2 - Classify HTML as one note identity
 
 - id:: ^SPEC-0084-US2
-- summary:: Treat explicitly included HTML as a note and never retain a competing code identity for the same path.
+- summary:: Treat HTML as a default note format and never retain a competing code identity for the same path.
 - status:: ready
 
 #### Acceptance Criteria
 
-- An extension-explicit configured note include that selects an `.html` or `.htm` path assigns it to the HTML provider; classic-vault defaults, broad legacy globs, and the same extension outside qualifying includes remain Markdown-only or eligible for code classification. ^SPEC-0084-US2-AC1
-  verification:: Discovery fixtures vary classic/collection mode, exact and extension-constrained includes, broad legacy includes, excludes, and filename casing around identical HTML files and assert the selected owner.
+- An `.html` or `.htm` path selected by the note includes is assigned to the HTML provider, as a Markdown path is to Markdown: no includes, a classic vault, and the legacy default `**/*.md` select every HTML file, and the same extension outside the includes remains eligible for code classification. An ignored path is neither a note nor code. ^SPEC-0084-US2-AC1
+  verification:: Discovery fixtures vary classic/collection mode, absent, legacy default, extension-constrained, and broad includes, excludes, and filename casing around identical HTML files and assert the selected owner.
 - An included path produces no code-file, symbol, coderef, code-search, or duplicate graph identity. ^SPEC-0084-US2-AC2
   verification:: Full and incremental integration tests inspect all note/code ownership tables and retrieval handles for one canonical owner.
-- No separate HTML feature flag, script trust switch, external-resource switch, or per-file prompt is required after extension-explicit configured note ownership is established, and an upgrade without a configuration edit preserves the prior ownership set. ^SPEC-0084-US2-AC3
-  verification:: Configuration migration and viewer enablement tests show extension-explicit note inclusion is the sole product trust gate and broad existing configuration does not activate HTML.
+- No HTML feature flag, script trust switch, external-resource switch, or per-file prompt is required; HTML note ownership follows the includes like Markdown. ^SPEC-0084-US2-AC3
+  verification:: Ownership tests show an existing legacy default configuration owns HTML after upgrade without a configuration edit.
 
 ### US3 - Keep provider-derived state correct across source and ownership changes
 
@@ -196,11 +194,10 @@ Providers own parsing and encoding their authored target syntax. The shared reso
 - Provider extension matching MUST be case-insensitive for every provider, including Markdown; the authored path and extension casing MUST remain unchanged. This intentional normalization does not promise to preserve a legacy case-sensitive extension-ownership set.
 - Provider registration MUST reject case-folded duplicate provider IDs and overlapping case-folded extension claims.
 - Shared note paths MUST be normalized vault-relative paths without an implicit `.md` suffix or Markdown-only type guarantee.
-- Configured note includes and excludes MUST determine whether a supported provider path has note ownership; active HTML ownership MUST require an extension-explicit `.html` or `.htm` include.
-- Classic-vault defaults and broad legacy include patterns MUST NOT activate HTML, and upgrading the provider registry without a configuration edit MUST preserve the prior ownership of `.html` and `.htm` paths. This HTML-activation guard does not constrain intentional provider-extension case normalization.
+- Configured note includes and excludes MUST determine whether a supported provider path has note ownership. Default formats (Markdown and HTML) MUST be selected wherever an include matches them, and the legacy default include `**/*.md` MUST select every default format; explicit-include formats (YAML and JSON) MUST require an include naming their extension.
 - Filesystem discovery adapters MUST preserve legacy dotfile and hidden-directory exclusions independently of their unified-ignore `IgnoreFunc` decision before delegating candidate ownership to the format-neutral plan.
 - Configured note ownership MUST take precedence over code classification, and a path MUST NOT have simultaneous durable note and code ownership.
-- HTML MUST remain disabled as a note format until configuration includes it; no independent feature flag or trust prompt is introduced.
+- HTML MUST be a note format wherever the includes select it, as Markdown is; no independent feature flag or trust prompt is introduced.
 - Provider capabilities MUST be granular enough to allow root-metadata edits, link retargeting, and moves without implying structural editing support.
 - Core services MUST own path and fragment resolution, candidate matching, ambiguity ranking, confirmation policy, transaction preview, source-hash drift checks, and post-apply validation.
 - Explicit-extension targets MUST resolve only to their addressed format/path; extensionless and alias targets MUST use one cross-format candidate set with no hidden provider precedence, and collisions MUST remain ambiguous.
@@ -239,7 +236,7 @@ The first implementation phase must establish the format-neutral path/source typ
 
 ## Documentation Plan
 
-- Update the vault configuration reference with provider-owned note extensions, case-insensitive matching, extension-explicit enablement, classic-vault and broad-glob upgrade behavior, include/exclude precedence, and the rule that explicit HTML note inclusion is the trust boundary.
+- Update the vault configuration reference with provider-owned note extensions, case-insensitive matching, default and extension-explicit enablement, the legacy default include, and include/exclude precedence.
 - Update subsystem references for paths, vault discovery, note metadata, indexing, code classification, validation, and web routing when their contracts become format-neutral.
 - Update CLI and agent/MCP reference material to disclose source format and unsupported provider capabilities consistently.
 - Add an implementation reference for built-in provider registration, capability vocabulary, provider versioning, and ownership-transition diagnostics.

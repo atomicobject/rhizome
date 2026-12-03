@@ -173,7 +173,9 @@ func TestIndexerLoadNoteSourceSnapshotsExcludesDescriptorOnlyStaleSources(t *tes
 	runtime := descriptorOnlyHTMLRuntime(t)
 	indexer, err := NewIndexer(runtime)
 	require.NoError(t, err)
-	vault := obsidian.VaultDefinition{Path: root}
+	// The descriptor-only HTML provider cannot project, so discovery must
+	// not select the HTML file; only the stale row below names it.
+	vault := obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.md"}}
 	_, err = indexer.EnsureIndexed(ctx, vault, &obsidian.Note{}, store)
 	require.NoError(t, err)
 	htmlProvider, ok := runtime.Provider("html")

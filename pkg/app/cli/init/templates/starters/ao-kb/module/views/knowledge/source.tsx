@@ -264,12 +264,12 @@ export default function SourcePage() {
                   {(t) => (
                     <>
                       <TargetBanner target={t} />
-                      <SourceNote content={o.content ?? ""} site={site} target={t} />
+                      <SourceNote content={o.content ?? ""} site={site} target={t} from={path} />
                     </>
                   )}
                 </WithTarget>
               ) : (
-                <SourceNote content={o.content ?? ""} site={site} />
+                <SourceNote content={o.content ?? ""} site={site} from={path} />
               )}
               <SectionBody status={sectionStatus(query)} what="where it sits in the KB">
                 {() => site && <SourceScope site={site} path={path} />}

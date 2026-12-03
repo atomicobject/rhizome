@@ -74,7 +74,7 @@ When delegating, assign independent ownership, use the available model appropria
 
 - **Rhizome config**: `.rhizome/config.yml`
 - **Ignore rules**: `.rhizome/ignore` (preferred)
-- **Notes**: includes `**/*.md`, `docs/efforts/**/*.html`
+- **Notes**: every Markdown and HTML file
 - **Code indexing**: whole repository; language from each file's extension
 - **Code anchors (never prompt)**: `python`, `cs`
 - **Code anchors**: enabled

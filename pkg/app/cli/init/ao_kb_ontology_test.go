@@ -17,6 +17,8 @@ import (
 
 func TestAOKBKnowledgeFixture(t *testing.T) {
 	root := installAOKBFixture(t)
+	// An HTML page in the same folder as the nine Markdown Source records stays untyped.
+	require.NoError(t, os.WriteFile(filepath.Join(root, "sources", "appendix.html"), []byte("<!doctype html><title>Appendix</title><h1 id=\"tides\">Tides</h1>"), 0o644))
 	vault := obsidian.VaultDefinition{Name: "booking", Root: root, Includes: []string{"**/*.md", ".kb/curation/_conflicts.md"}, Links: obsidian.LinkTypeBoth}
 	metadata := testkit.NoteMetadataIndexer(t)
 	runtime, cleanup, err := ontologytest.Open(context.Background(), metadata, vault, &obsidian.Note{})

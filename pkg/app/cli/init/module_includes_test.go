@@ -59,7 +59,7 @@ func TestModuleIncludesAdmitDeclaredSourcesBeforeTheyExist(t *testing.T) {
 	root := t.TempDir()
 	writeFixtureFile(t, root, ".rhizome/config.yml", "{}\n")
 	const source = "artifacts/_assets/_model/api.yaml"
-	require.NoError(t, ensureModuleIncludes(t, t.Context(), root, []string{source}))
+	require.NoError(t, ensureModuleIncludes(t, t.Context(), root, []string{"artifacts/_assets/walkthrough.html", source}))
 	cfg, err := repoconfig.LoadLocalConfig(root)
 	require.NoError(t, err)
 	require.Equal(t, []string{"**/*.md", source}, cfg.Notes.Includes)

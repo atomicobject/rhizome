@@ -818,6 +818,24 @@ describe("api client", () => {
     expect(workspace.content.rendered?.rendered).toContain("# Spec");
   });
 
+  it("reads a note whose path holds # by its serialized reference", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: vi.fn().mockResolvedValue(publicWorkspaceResponse("r.html#d.html")),
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getNodeWorkspace({ notePath: "r.html#d.html", kind: "NOTE" });
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+
+    expect(body.variables).toEqual({
+      ref: JSON.stringify({ notePath: "r.html#d.html", kind: "NOTE" }),
+    });
+  });
+
   it("normalizes structured workspace refs for public GraphQL", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,

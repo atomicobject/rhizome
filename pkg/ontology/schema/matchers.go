@@ -258,10 +258,16 @@ func hasTag(tags []string, target string) bool {
 	return false
 }
 
+// matchSelectorPath matches a file atom: a glob such as `sources/**/*.md`
+// matches as a path include does, comparing a note extension without case, and
+// any other atom names a file or a directory prefix.
 func matchSelectorPath(pathCase paths.CasePolicy, notePath, input string) bool {
 	normalizedInputPath := pathCase.Key(string(paths.Normalize(input)))
 	if normalizedInputPath == "*" {
 		return true
+	}
+	if containsGlob(input) {
+		return obsidian.MatchesNoteInclude(pathCase, filepath.ToSlash(input), filepath.ToSlash(notePath))
 	}
 	normalizedNotePath := pathCase.Key(string(paths.Normalize(notePath)))
 	dirPrefix := normalizedInputPath + "/"

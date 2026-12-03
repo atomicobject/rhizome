@@ -184,7 +184,7 @@ export default function ConceptPage() {
         {() =>
           c ? (
             <>
-              <Body text={stripComments(noteBody(c.content ?? ""))} site={site} />
+              <Body text={stripComments(noteBody(c.content ?? ""))} site={site} from={path} />
               <SectionBody status={sectionStatus(query)} what="where it sits in the KB">
                 {() => site && <Whole site={site} path={path} scope={scope} />}
               </SectionBody>

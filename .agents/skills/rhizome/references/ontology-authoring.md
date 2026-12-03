@@ -17,6 +17,8 @@ Missing optional information is context, not an obligation. An opportunity descr
 
 Use a docstring for concise "what is this?" semantics, `@guidance` for deeper authoring or preservation rules, `@policy` only for simple edit-behavior hints, and companion docs for longer procedures or examples. Treat meaningful embedded nodes as first-class graph/query objects. Use `contextInclude: true` only for relations needed in almost every source read or draft: each one consumes context budget.
 
+Treat **readable title**, **stable identity**, **summary**, and **display-group membership** as separate decisions. Set readable titles in the source or binding so they are available outside custom views. Check the result in tabs, breadcrumbs, the Info rail, and Recent. Keep `@display(group:)` cohesive: align an experience's authored and generated types under its one display group name, and leave a single viewless type ungrouped (`Other`) rather than giving it its own sidebar group.
+
 Use field-level `@display` to shape presentation. A tooltip should help someone decide whether to open the note: keep the summary and a few identifying facts; use `hover: false` for ordering fields, bookkeeping, long explanations, and relationship lists that add noise. `role: SUMMARY` selects the hover preview's lead text; a field named `summary` supplies it by convention unless another field explicitly declares the role. Importance defaults to `NORMAL` and affects these surfaces:
 
 - Hover previews render `KEY` fields as leading chips, then `NORMAL` fields, and omit `DETAIL` fields.

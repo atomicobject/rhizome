@@ -23,6 +23,7 @@ func TestPlanRequestSelectsMinimalAndIndexedBootstrap(t *testing.T) {
 	require.NoError(t, err)
 	vault := obsidian.VaultDefinition{Path: root}
 	configured := obsidian.VaultDefinition{Root: root, Includes: []string{"docs/*.md", "docs/*.html"}}
+	narrow := obsidian.VaultDefinition{Root: root, Includes: []string{"docs/*.md"}}
 	for _, tc := range []struct {
 		name  string
 		vault obsidian.VaultDefinition
@@ -34,7 +35,8 @@ func TestPlanRequestSelectsMinimalAndIndexedBootstrap(t *testing.T) {
 		{"absolute code file", vault, StartRequestInput{Profile: "code", Files: []string{filepath.Join(root, "main.go")}}, false},
 		{"directory", vault, StartRequestInput{Files: []string{"docs/specs"}}, false},
 		{"markdown named directory", vault, StartRequestInput{Files: []string{"docs/guide.md"}}, false},
-		{"unconfigured html", vault, StartRequestInput{Files: []string{"docs/report.html"}}, false},
+		{"html outside narrow includes", narrow, StartRequestInput{Files: []string{"docs/report.html"}}, false},
+		{"default html", vault, StartRequestInput{Files: []string{"docs/report.html"}}, true},
 		{"vault profile", vault, StartRequestInput{Profile: "vault"}, true},
 		{"ontology", vault, StartRequestInput{IncludeOntology: true}, true},
 		{"graph summary", vault, StartRequestInput{GraphSummary: true}, true},

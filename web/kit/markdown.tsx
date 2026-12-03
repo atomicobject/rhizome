@@ -52,8 +52,11 @@ export type MarkdownDocumentProps = {
    * Absent: internal links render as plain labels while their data loads.
    * Present: a target it returns nothing for renders as explicitly unresolved.
    * Pass a stable function, since the document re-renders when it changes.
+   * `target` is percent-decoded. `url` is a Markdown link's destination exactly
+   * as authored, so `a%23b.html` (a file) and `a#b.html` (an anchor) stay
+   * distinct; a wikilink has none.
    */
-  resolveLink?: (target: string) => MarkdownLinkTo | undefined;
+  resolveLink?: (target: string, url?: string) => MarkdownLinkTo | undefined;
   mark?: MarkdownMark;
   /** Hide a leading H1 unless it holds the selected mark. Offsets are unchanged. */
   skipTitle?: boolean;
@@ -68,13 +71,16 @@ declare module "mdast" {
 
 const TARGET = "data-rz-target";
 
+const AUTHORED = "data-rz-url";
+
 const TITLE = "data-rz-title";
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
-// A relative destination names a note; a scheme or a fragment does not.
+// A relative destination names a note; a scheme, a protocol-relative
+// `//host` URL, or a fragment does not.
 function internalTarget(url: string): string | undefined {
-  if (!url || url.startsWith("#") || SCHEME.test(url)) return undefined;
+  if (!url || url.startsWith("#") || url.startsWith("//") || SCHEME.test(url)) return undefined;
 
   try {
     return decodeURIComponent(url);
@@ -101,8 +107,9 @@ const rhizomeLinks: Plugin<[], Root> = () => (tree) => {
 
   const links: MarkdownLink[] = [];
 
-  const record = (node: Link | LinkReference, target: string) => {
+  const record = (node: Link | LinkReference, url: string, target: string) => {
     tag(node, TARGET, target);
+    tag(node, AUTHORED, url);
 
     if (node.position?.start.offset !== undefined)
       links.push({ target, offset: node.position.start.offset });
@@ -112,7 +119,7 @@ const rhizomeLinks: Plugin<[], Root> = () => (tree) => {
     if (node.type === "link") {
       const target = internalTarget(node.url);
 
-      if (target !== undefined) record(node, target);
+      if (target !== undefined) record(node, node.url, target);
 
       return SKIP;
     }
@@ -121,7 +128,7 @@ const rhizomeLinks: Plugin<[], Root> = () => (tree) => {
       const definition = definitions.get(node.identifier.toUpperCase());
       const target = definition && internalTarget(definition.url);
 
-      if (target !== undefined) record(node, target);
+      if (definition && target !== undefined) record(node, definition.url, target);
 
       return SKIP;
     }
@@ -263,7 +270,8 @@ function useComponents(
 
         if (isString(target)) {
           if (!resolveLink) return <span>{children}</span>;
-          const to = resolveLink(target);
+          const url = node?.properties[AUTHORED];
+          const to = resolveLink(target, isString(url) ? url : undefined);
 
           if (to)
             return (

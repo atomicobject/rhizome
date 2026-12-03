@@ -45,12 +45,17 @@ mount: { kind: panel }
 - **Read through hooks.** A hidden page re-renders with its own subject, so components read the subject, params, and configuration with `useViewContext()`, `useViewParams()`, `useViewLocation()`, and `useViewConfiguration()`, never `getViewInvocation()`. The imperative exports (`openNode`, `setViewParams`, `getViewParams`, `getViewPreference`, `markReady`) act for the page on screen; from components and their async callbacks use `usePageNavigation()` (the `open*` functions and `setViewParams`) and `useMarkReady()`, which act for the page that called them.
 - **Stop your own work while hidden.** `useViewActive()` is false while the page is hidden or the frame is suspended. Kit queries and action polling pause on their own; stop your own timers, intervals, and animations when it turns false.
 - **Say when the page is ready.** Call `useMarkReady()`'s function (or `markReady()`) once the reads the page needs have resolved; Rhizome's performance diagnostics time data-ready from it.
-- **One frame is shared.** Module-level variables and styles a module injects persist across every page in the frame, so keep per-page state in React. State that must survive the page being dropped and rebuilt goes in `useViewPreference`, or `sessionStorage` for state scoped to the window.
+- **One frame is shared.** Every page in the experience runs in one document and shares one TanStack `QueryClient`, so module-level state, cache entries, and injected styles persist across pages:
+  - **Keep query keys unique per data shape.** Prefer `useGraphQL` and `useActionQuery`, which key by document/action and inputs automatically. For custom `useQuery` calls, key by the data shape and all inputs. Two pages that store different shapes under the same key can break navigation until reload.
+  - **Scope CSS and import it per entry.** Prefix custom CSS classes with the experience or view id and never redefine generic classes from sibling stylesheets. Import every stylesheet a view needs in that view's own entry module so cold-opening it directly matches navigating to it after another page.
+  - Keep per-page state in React; state that must survive the page being dropped and rebuilt goes in `useViewPreference`, or `sessionStorage` for state scoped to the window.
 - **A new subject is a new page.** A location with a different view, subject, or identity param replaces the page: a new component, fresh state, and a reset error boundary. A UI param change updates the page in place.
 
 ## Record pages
 
-Build record pages on `RecordPage` so every page shares one structure and its loading, partial, and error states. It shows the title at once, before any read finishes, so pass the record's title from the subject or a small first read and load whole-scope data beside it:
+Build record pages on `RecordPage` to share the header, loading, partial, and error states. Pass the subject’s display title when available. Read the record separately from whole-scope data so the body can open while larger reads run.
+
+On a direct mount, pass `JSON.stringify(context.ref)` to `node(ref:)`. When following a query result, select `ref { ref }` for the next read. Navigation helpers take the full ref object.
 
 ```tsx
 import { RecordPage, sectionStatus, useGraphQL, useViewContext } from "@rhizome/kit";
@@ -59,18 +64,19 @@ type Policy = { title: string; summary?: string | null; content?: string | null 
 
 export default function PolicyPage() {
   const context = useViewContext();
-  const path = context.kind === "node" ? context.ref.notePath : "";
+  const ref = context.kind === "node" ? context.ref : null;
   // The record's own fields, read alone so the page shows them before any whole-scope read.
   const own = useGraphQL<{ node: Policy | null }>(
     `query Policy($ref: String!) { node(ref: $ref) { title ... on Policy { summary content } } }`,
-    { ref: path },
+    { ref: JSON.stringify(ref) },
+    { enabled: ref !== null },
   );
   const policy = own.data?.node;
 
   return (
     <RecordPage
       kind={<span>Policy</span>}
-      title={policy?.title ?? path.split("/").pop()}
+      title={policy?.title ?? "Policy"}
       status={sectionStatus(own)}
       what="this policy"
     >
@@ -99,6 +105,22 @@ The sidebar sizes the panel to its page's height, up to 40% of the sidebar; a ta
 
 An experience panel may declare view params to read matching values from the active workspace URL. Keep these params non-identity to preserve the panel's local state as the active subject changes.
 
+Design the panel to stay compact and contextual:
+
+- Keep its idle height small enough that the full sidebar area list and `Types` remain visible at 1280×800 in the fitted state. Verify both the fitted height and a user-resized height; never reimplement sizing inside the panel.
+- Do not repeat the sidebar's area navigation list inside the panel.
+- Render contextual widgets (such as a record locator) only when the active subject has data for them, and omit empty sections and empty-state prose completely.
+- Show Recent only after items have been visited, using readable titles with type labels (never slugs or file names), and fold secondary browse links into one closed disclosure.
+
+## Verify across pages
+
+Single-page checks miss shared-frame bugs. Before finishing an experience, verify it in a browser through:
+
+1. **One continuous visit:** navigate across Home, every area tab, type lists, and record pages (for example, record → area → record) in one session without reloading, confirming zero console errors and no stale or mismatched cached data.
+2. **Cold-open a detail page:** open a record page directly in a fresh window to verify its own stylesheet imports, title, and readability without warm-frame state.
+3. **Window sizes and themes:** check light and dark modes at 1280×800 (sidebar areas and `Types` reachable above the fitted panel) and narrow widths (760px and 640px) with no unintended horizontal scroll.
+4. **End-to-end continuity:** verify that clicking a Home count or filtered cell opens the exact matching records with scope preserved, and exercise `SendToChatButton` to inspect what chat or the clipboard actually receives.
+
 ## Tailwind
 
 Every frame loads the kit's precompiled stylesheet, which holds the theme, the kit's components, and every utility the kit and Rhizome's bundled starters use. Set `tailwind: false` when every utility your views use is in that stylesheet or in your own CSS, so the frame skips the runtime compiler and starts faster. Keep the default, `tailwind: true`, when your views use other utilities; with `false` they would not apply.
@@ -108,3 +130,5 @@ Every frame loads the kit's precompiled stylesheet, which holds the theme, the k
 A bundled starter's experience lives in its module, which `rzm init` refreshes. To change it, eject the starter: `rzm init --eject <starter>` records it under `management.ejected` in `.rhizome/workflows.yml`, and later `rzm init` runs neither refresh nor remove the module's files. The experience, its panel, its scripts, and its bindings keep working from your copy exactly as they did from the bundled one.
 
 Bundled starters set `tailwind: false`. Before adding a utility the precompiled stylesheet lacks, set `tailwind: true` in the ejected `experience.yml`. A page you add to the folder joins the experience and shares its frame; give it a mount, or a standalone mount with `hidden: true` when only the panel or other pages link to it.
+
+Commit the installed module as a baseline before developing changes to port back to a starter. Add new views in separate files. If you need to remove a bundled view, eject first or hide the view with `mount.hidden: true`. Init can restore missing files in managed starters. Test the port in a second vault.

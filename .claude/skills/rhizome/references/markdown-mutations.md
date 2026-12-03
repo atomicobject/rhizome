@@ -17,4 +17,4 @@ Use `rzm agent note-rename-heading <path> "<old>" "<new>"` for a read-only plan.
 - Do not create new durable references to embedded nodes as fragile `note#Heading Text` links when a node/block target is available.
 - Use `rzm agent node-link --target <path#fragment> --ensure plan` to resolve or propose a durable target. The read-only agent CLI refuses apply.
 
-After a move, heading rename, or manual link surgery, run the narrow fragile-external or broken-link selector for the changed source/target. Rerun any type/identifier check affected by the mutation.
+After a move, heading rename, or manual link surgery, run the narrow fragile-external or broken-link selector for the changed source/target, verify that original inbound references still point to the moved target (not merely zero broken links after unlinking), and confirm the diff changed only authorized files. Rerun any type/identifier check affected by the mutation.

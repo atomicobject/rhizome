@@ -200,6 +200,19 @@ describe("useNoteTabs", () => {
     expect(restored.result.current.activeId).toBe("view:planning.backlog");
   });
 
+  it("keeps a # in a structured target's path, apart from the same string split as an anchor", () => {
+    const { result } = renderHook(() => useNoteTabs("vault-a"));
+
+    act(() => result.current.open({ path: "r.html#d.html", query: null, fragment: null }));
+    expect(result.current.activeId).toBe("note:r.html#d.html");
+    expect(new URLSearchParams(window.location.search).get("note")).toBe("r.html#d.html");
+    expect(window.location.hash).toBe("");
+
+    act(() => result.current.open("r.html#d.html"));
+    expect(result.current.activeId).toBe("note:r.html");
+    expect(window.location.hash).toBe("#d.html");
+  });
+
   it("restores each tab's view params on activation, after a close, and from stored tabs", () => {
     window.history.replaceState({}, "", "/notes?sort=title");
     const { result, unmount } = renderHook(() => useNoteTabs("vault-a"));

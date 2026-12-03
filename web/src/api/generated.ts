@@ -1627,6 +1627,8 @@ export interface components {
     };
     LinkRef: {
       target: string;
+      /** @description Canonical vault path without the fragment, present when this link resolves to a note. */
+      resolvedNotePath?: string;
       text?: string;
       kind: string;
       anchor?: string;
@@ -1649,6 +1651,8 @@ export interface components {
         [key: string]: unknown;
       };
       links?: components["schemas"]["LinkRef"][];
+      /** @description Destinations declared by reference definitions, resolved with the same rules as relative links. A definition may be unused. */
+      linkDefinitions?: components["schemas"]["LinkRef"][];
       codeRefs?: components["schemas"]["CodeRef"][];
       relatedNotes?: components["schemas"]["RelatedNote"][];
     };

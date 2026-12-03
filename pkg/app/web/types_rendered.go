@@ -122,10 +122,11 @@ type NoteSearchMatch struct {
 
 // ResolvedLink represents a parsed markdown or wikilink.
 type ResolvedLink struct {
-	Target string `json:"target"`
-	Text   string `json:"text,omitempty"`
-	Kind   string `json:"kind"` // wikilink|markdown
-	Anchor string `json:"anchor,omitempty"`
+	ResolvedNotePath string `json:"resolvedNotePath,omitempty"`
+	Target           string `json:"target"`
+	Text             string `json:"text,omitempty"`
+	Kind             string `json:"kind"` // wikilink|markdown
+	Anchor           string `json:"anchor,omitempty"`
 }
 
 // CodeRefLink represents a coderef discovered in code comments.

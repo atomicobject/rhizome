@@ -1,8 +1,8 @@
 package cmd
 
-// rzm index --explain <path>: ignore-model diagnostic (SPEC-0064 US2).
-// Evaluates a path against the unified ignore layers and reports the deciding
-// rule instead of indexing.
+// rzm index --explain <path>: indexing diagnostic (SPEC-0064 US2). Reports the
+// deciding ignore rule and the path's note or code ownership instead of
+// indexing.
 
 import (
 	"fmt"
@@ -12,16 +12,22 @@ import (
 	"strings"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
+	"github.com/atomicobject/rhizome/pkg/app/indexcore"
+	"github.com/atomicobject/rhizome/pkg/app/noteownership"
+	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/vault/ignore"
+	"github.com/atomicobject/rhizome/pkg/vault/notediscovery"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
 
-// runIndexExplain resolves input against the vault root, evaluates it with the
-// same matcher indexing uses, and writes a short report. Pure pattern
-// evaluation: the path does not need to exist.
-func runIndexExplain(w io.Writer, vaultRoot string, configExcludes []string, input string) error {
+// runIndexExplain resolves input against the vault root and reports the path's
+// actual fate: the ignore rule that decides its visibility, then whether the
+// note ownership rules indexing uses make it a note, code, or neither. Pure
+// pattern evaluation: the path does not need to exist.
+func runIndexExplain(w io.Writer, vaultDef obsidian.VaultDefinition, input string) error {
+	vaultRoot := vaultDef.BasePath()
 	relPath, isDir, err := resolveExplainPath(vaultRoot, input)
 	if err != nil {
 		return err
@@ -35,55 +41,112 @@ func runIndexExplain(w io.Writer, vaultRoot string, configExcludes []string, inp
 		matcher := obsidian.LoadVaultHardIgnoreMatcher(vaultRoot)
 		decision := matcher.Explain(relPath, false)
 		if decision.Ignored {
-			renderIgnoreExplain(w, matcher, relPath, false)
+			renderIgnoreExplain(w, matcher, relPath, false, "")
 			return nil
 		}
 		fmt.Fprintf(w, "%s: indexed\n", relPath)
 		fmt.Fprintln(w, "  system CONTEXT.md bypasses notes includes/excludes")
 		return nil
 	}
-	matcher := obsidian.LoadVaultIgnoreMatcher(vaultRoot, configExcludes)
-	renderIgnoreExplain(w, matcher, relPath, isDir)
-	if !isDir && !matcher.Explain(relPath, false).Ignored {
-		renderCodeExplain(w, vaultRoot, relPath)
+	matcher := obsidian.LoadVaultIgnoreMatcher(vaultRoot, vaultDef.Excludes)
+	if isDir || matcher.Explain(relPath, false).Ignored {
+		renderIgnoreExplain(w, matcher, relPath, isDir, "")
+		return nil
 	}
+	verdict, detail, err := explainOwnership(vaultDef, relPath)
+	if err != nil {
+		return err
+	}
+	renderIgnoreExplain(w, matcher, relPath, false, verdict)
+	fmt.Fprintf(w, "  %s\n", detail)
 	return nil
 }
 
-// renderCodeExplain reports whether a code file is indexed as code, and
-// otherwise which setting keeps it out and how to change it.
+// explainOwnership classifies relPath with the selector discovery and indexing
+// use, and returns the verdict and one line saying why.
+func explainOwnership(vaultDef obsidian.VaultDefinition, relPath string) (string, string, error) {
+	vaultRoot := vaultDef.BasePath()
+	formats, err := newNoteFormatRuntime()
+	if err != nil {
+		return "", "", err
+	}
+	registry := formats.Registry()
+	selector, err := noteownership.CompileSelector(noteownership.SelectorInput{
+		VaultDefinition: vaultDef,
+		Registry:        registry,
+		CodeRoots:       []paths.AbsPath{paths.AbsPath(vaultRoot)},
+		CodeLanguage: func(ref paths.CodePathRef) codeanchor.Lang {
+			lang, _ := codeanchor.LangForPath(ref.Rel.String())
+			return lang
+		},
+	})
+	if err != nil {
+		return "", "", err
+	}
+	selection, err := selector.Select(paths.RelPath(relPath))
+	if err != nil {
+		return "", "", err
+	}
+	switch selection.Owner {
+	case notediscovery.Note:
+		return "indexed", fmt.Sprintf("indexed as a note (%s)", selection.Provider), nil
+	case notediscovery.Code:
+		line, indexed := explainCode(vaultRoot, relPath, selection.Language)
+		if indexed {
+			return "indexed", line, nil
+		}
+		return "not indexed", line, nil
+	}
+	provider, found := registry.ProviderForPath(paths.RelPath(relPath))
+	switch {
+	case !selection.Eligible:
+		return "not indexed", "not a note: hidden and dependency folders are skipped unless a notes.includes entry names a path inside them", nil
+	case !found:
+		return "not indexed", fmt.Sprintf("not indexed: no note format or code language reads %q files", filepath.Ext(relPath)), nil
+	case provider.Descriptor().OwnershipPolicy == noteformat.OwnershipExplicitInclude:
+		return "not indexed", fmt.Sprintf("not a note: %s files become notes only where notes.includes names their extension (for example %q)", provider.Descriptor().ID, "**/*"+strings.ToLower(filepath.Ext(relPath))), nil
+	default:
+		return "not indexed", fmt.Sprintf("not a note: outside notes.includes in .rhizome/config.yml (%s)", strings.Join(vaultDef.Includes, ", ")), nil
+	}
+}
+
+// explainCode reports whether a code file is indexed as code, and otherwise
+// which setting keeps it out and how to change it.
 //
 // Docs: [[init-starter-workflow#^SPEC-0038-US9-AC3]]
-func renderCodeExplain(w io.Writer, vaultRoot, relPath string) {
-	lang, ok := codeanchor.LangForPath(relPath)
-	if !ok {
-		return
-	}
-	resolvedConfig1, configErr1 := repoconfig.Load(vaultRoot)
-	cfg, err := resolvedConfig1.Code, configErr1
+func explainCode(vaultRoot, relPath string, lang codeanchor.Lang) (string, bool) {
+	resolvedConfig, err := repoconfig.Load(vaultRoot)
 	if err != nil {
-		return
+		return fmt.Sprintf("not indexed as code: .rhizome/config.yml could not be read: %v", err), false
 	}
+	cfg := resolvedConfig.Code
 	name := codeLanguageName(lang)
 	roots := cfg.CodeRoots()
 	switch {
 	case !cfg.Enabled:
-		fmt.Fprintf(w, "  not indexed as %s code: code indexing is off; run rzm init to turn it on\n", name)
+		return fmt.Sprintf("not indexed as %s code: code indexing is off; run rzm init to turn it on", name), false
 	case cfg.AutomaticScope && cfg.LanguageDisabled(lang):
-		fmt.Fprintf(w, "  not indexed as %s code: code.disabledLanguages in .rhizome/config.yml turns %s off; remove it there to index this file\n", name, name)
-	case !pathUnderRoots(relPath, roots):
-		fmt.Fprintf(w, "  not indexed as %s code: outside the code folders in .rhizome/config.yml (%s); run rzm init to remove the folder limits\n", name, strings.Join(roots, ", "))
+		return fmt.Sprintf("not indexed as %s code: code.disabledLanguages in .rhizome/config.yml turns %s off; remove it there to index this file", name, name), false
+	case !underCodeRoots(vaultRoot, relPath, roots):
+		return fmt.Sprintf("not indexed as %s code: outside the code folders in .rhizome/config.yml (%s); run rzm init to remove the folder limits", name, strings.Join(roots, ", ")), false
 	case cfg.AutomaticScope:
-		fmt.Fprintf(w, "  indexed as %s code (code indexing covers the whole repository)\n", name)
+		return fmt.Sprintf("indexed as %s code (code indexing covers the whole repository)", name), true
 	default:
-		fmt.Fprintf(w, "  indexed as %s code (inside the code folders in .rhizome/config.yml)\n", name)
+		return fmt.Sprintf("indexed as %s code (inside the code folders in .rhizome/config.yml)", name), true
 	}
 }
 
-func pathUnderRoots(relPath string, roots []string) bool {
-	for _, root := range roots {
-		root = strings.Trim(filepath.ToSlash(filepath.Clean(root)), "/")
-		if root == "." || root == "" || relPath == root || strings.HasPrefix(relPath, root+"/") {
+// underCodeRoots resolves the configured roots as indexing does, absolute
+// roots included, and reports whether relPath sits under one of them.
+func underCodeRoots(vaultRoot, relPath string, roots []string) bool {
+	resolved, err := indexcore.ResolveCodeRoots(vaultRoot, roots)
+	if err != nil {
+		return false
+	}
+	abs := paths.NormalizeAbsPathForCompare(filepath.Join(paths.ResolveSymlinks(vaultRoot).String(), filepath.FromSlash(relPath)))
+	for _, root := range resolved {
+		root := paths.NormalizeAbsPathForCompare(root.String())
+		if abs == root || strings.HasPrefix(abs, root+"/") {
 			return true
 		}
 	}
@@ -137,8 +200,13 @@ func resolveExplainPath(vaultRoot, input string) (relPath string, isDir bool, er
 	return relPath, isDir, nil
 }
 
-// renderIgnoreExplain writes the human-readable verdict for relPath.
-func renderIgnoreExplain(w io.Writer, matcher *ignore.Matcher, relPath string, isDir bool) {
+// renderIgnoreExplain writes the human-readable verdict for relPath. A visible
+// path's verdict defaults to "indexed"; callers that classified ownership pass
+// their own.
+func renderIgnoreExplain(w io.Writer, matcher *ignore.Matcher, relPath string, isDir bool, verdict string) {
+	if verdict == "" {
+		verdict = "indexed"
+	}
 	d := matcher.Explain(relPath, isDir)
 	if d.Ignored {
 		fmt.Fprintf(w, "%s: ignored\n", relPath)
@@ -149,7 +217,7 @@ func renderIgnoreExplain(w io.Writer, matcher *ignore.Matcher, relPath string, i
 		fmt.Fprintf(w, "  %s\n", line)
 		return
 	}
-	fmt.Fprintf(w, "%s: indexed\n", relPath)
+	fmt.Fprintf(w, "%s: %s\n", relPath, verdict)
 	if d.Boundary != nil {
 		fmt.Fprintf(w, "  re-included by %s\n", formatIgnoreRule(d.Boundary))
 		return

@@ -26,7 +26,8 @@ Ontology files live in `.rhizome/ontology/*.graphql`. They are committed to git.
   - `default: true` is allowed on at most one concrete file-backed type and cannot be combined with `paths` or `matches`; it resolves otherwise-untyped notes after explicit selector/frontmatter resolution fails.
   - use plain `implements Section` without `locator: EMBEDDED` for structural-only sections that shape a document but are not first-class graph nodes.
   - `matches` accepts selectors like:
-    - `notes/projects`
+    - `notes/projects` (a folder or file path prefix)
+    - `notes/**/*.md` (a glob, matched like a `paths` entry; use one to keep a folder's type to one note format, as in `sources/**/*.md AND NOT sources/_raw`)
     - `tag:type/decision`
     - `classification:project`
     - `has:products` checks for a frontmatter key with a non-null, non-empty-string value. Empty lists are present; inline properties do not count. Key matching is case-insensitive.

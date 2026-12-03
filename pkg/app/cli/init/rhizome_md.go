@@ -2,8 +2,10 @@ package init
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
+	"github.com/atomicobject/rhizome/pkg/vault/notediscovery"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
@@ -92,11 +94,7 @@ func renderRepoConfig(localCfg repoconfig.LocalConfig) string {
 	lines = append(lines, fmt.Sprintf("- **Ignore rules**: `%s` (preferred)", ".rhizome/ignore"))
 
 	// Notes
-	incs := localCfg.Notes.Includes
-	if len(incs) == 0 {
-		incs = []string{"**/*.md"}
-	}
-	lines = append(lines, fmt.Sprintf("- **Notes**: includes `%s`", strings.Join(incs, "`, `")))
+	lines = append(lines, renderNotesScope(localCfg.Notes.Includes))
 	if localCfg.Notes.Links != "" && localCfg.Notes.Links != obsidian.LinkTypeBoth {
 		lines = append(lines, fmt.Sprintf("- **Links mode**: `%s`", localCfg.Notes.Links))
 	}
@@ -130,6 +128,28 @@ func renderRepoConfig(localCfg repoconfig.LocalConfig) string {
 	}
 
 	return strings.Join(lines, "\n")
+}
+
+// renderNotesScope states which files are notes. The legacy default include
+// stands for every default format, so it is named by format, not by glob.
+func renderNotesScope(includes []string) string {
+	var others []string
+	everywhere := len(includes) == 0
+	for _, include := range includes {
+		if filepath.ToSlash(strings.TrimSpace(include)) == notediscovery.LegacyDefaultInclude {
+			everywhere = true
+			continue
+		}
+		others = append(others, include)
+	}
+	switch {
+	case everywhere && len(others) == 0:
+		return "- **Notes**: every Markdown and HTML file"
+	case everywhere:
+		return fmt.Sprintf("- **Notes**: every Markdown and HTML file, plus `%s`", strings.Join(others, "`, `"))
+	default:
+		return fmt.Sprintf("- **Notes**: includes `%s`", strings.Join(others, "`, `"))
+	}
 }
 
 type managedDocBlock struct {
