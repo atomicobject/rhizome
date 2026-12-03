@@ -444,8 +444,13 @@ jobs:
       - name: Check desktop
         run: make desktop-check
 
-      - name: Build desktop application
-        run: make desktop-build
+      - name: Build desktop application with NO_WEB inherited
+        run: NO_WEB=1 make desktop-build
+
+      - name: Verify the desktop package embeds the web UI
+        run: |
+          go version -m desktop/src-tauri/target/release/bundle/macos/Rhizome.app/Contents/MacOS/rzm |
+            grep -E '[[:space:]]-tags=([^,]*,)*webui(,|$)'
 
       - name: Verify desktop builds preserved the standalone CLI
         run: shasum -a 256 --check "$RUNNER_TEMP/desktop-cli.sha256"
