@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  REQUESTS,
   inProduct,
   openQuestion,
   parseTensions,
@@ -9,6 +10,19 @@ import {
   toModelQuestion,
   toScopeCall,
 } from "../../templates/starters/ao-kb/module/views/knowledge/lib/decisions.ts";
+
+test("recording a product scope call names its authored file and decision log", () => {
+  const notePath = "products/alpha/artifacts/_assets/_model/scope-questions.yaml";
+  const call = toScopeCall({
+    title: "Synthetic scope call",
+    content: JSON.stringify({ id: "SC-test", options: [{ id: "keep", t: "Keep it" }] }),
+    ref: { notePath },
+  });
+  const request = REQUESTS.scopeRecord(call, "");
+  assert.match(request, /scope call SC-test, product alpha/);
+  assert.match(request, /Update products\/alpha\/artifacts\/_assets\/_model\/scope-questions\.yaml/);
+  assert.match(request, /Append nothing to products\/alpha\/decisions\.md until I confirm/);
+});
 
 test("the final Open Tensions section retains all its bullets", () => {
   const last = "## Open Tensions\n- Booking: Check scope ([[synthetic-referral]])\n- Delivery: Confirm timing";

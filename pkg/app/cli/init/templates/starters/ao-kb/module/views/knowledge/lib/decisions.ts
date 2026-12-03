@@ -526,9 +526,15 @@ export const REQUESTS = {
   scopeAsk: (s: ScopeCall, product: string) =>
     `/ao-kb:process prep for the client meeting: scope call ${s.id}${forProduct(product || s.products.join(", "))}. Options: ${s.options.map((o) => o.id).join(", ")}. ` +
     `List what each option moves in the model${s.touches.length ? ` (${s.touches.join(", ")})` : ""} and who decides.`,
-  scopeRecord: (s: ScopeCall) =>
-    `/ao-kb:curate record the answer to scope call ${s.id} once I tell you which option was chosen (${s.options.map((o) => o.id).join(", ")}). ` +
-    `Update artifacts/_assets/_model/scope-questions.yaml${s.touches.length ? ` and the rows it touches (${s.touches.join(", ")})` : ""}, and propose a decisions.md entry. Append nothing to decisions.md until I confirm.`,
+  scopeRecord: (s: ScopeCall, product: string) => {
+    const source = (s.ref as Parameters<typeof productsOf>[1])?.notePath ??
+      "artifacts/_assets/_model/scope-questions.yaml";
+    const [owner] = productsOf(null, { notePath: source });
+    const log = owner ? `products/${owner}/decisions.md` : "decisions.md";
+    const scope = owner || product || s.products.filter((name) => name !== "*").join(", ");
+    return `/ao-kb:curate record the answer to scope call ${s.id}${forProduct(scope)} once I tell you which option was chosen (${s.options.map((o) => o.id).join(", ")}). ` +
+      `Update ${source}${s.touches.length ? ` and the rows it touches (${s.touches.join(", ")})` : ""}, and propose an entry for ${log}. Append nothing to ${log} until I confirm.`;
+  },
   logDraft: (claim: Claim, logPath: string) =>
     `/ao-kb:curate propose an entry for ${logPath} from ${claim.path}${forProduct(claim.products.filter((p) => p !== "*").join(", "))}.` +
     (claim.connections.length

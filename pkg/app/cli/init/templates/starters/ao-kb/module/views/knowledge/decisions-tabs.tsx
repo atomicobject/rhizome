@@ -293,7 +293,7 @@ export function ScopeTab({ k, calls }: { k: Shared; calls: ScopeCall[] }) {
                     </div>
                     <div className="ak-d-btns">
                       <Request label="Prepare the ask" text={REQUESTS.scopeAsk(s, k.product)} />
-                      <Request label="Record the call" text={REQUESTS.scopeRecord(s)} />
+                      <Request label="Record the call" text={REQUESTS.scopeRecord(s, k.product)} />
                     </div>
                   </li>
                 ))}

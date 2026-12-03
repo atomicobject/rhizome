@@ -165,7 +165,7 @@ export function FollowUps({
             </select>
           </label>
         )}
-        {overdue.length > 0 && (
+        {(late || overdue.length > 0) && (
           <label className="ak-check ak-risk">
             <input type="checkbox" checked={late} onChange={(e) => setLate(e.target.checked)} />{" "}
             {overdue.length} overdue only
@@ -173,6 +173,9 @@ export function FollowUps({
         )}
       </div>
       {!mine.length && <p className="ak-empty">No follow-ups for this owner.</p>}
+      {mine.length > 0 && late && !overdue.length && (
+        <p className="ak-empty">No overdue follow-ups for this owner.</p>
+      )}
       {overdue.length > 0 && list("Overdue", overdue, same, "Oldest due date first.")}
       {dueToday.length > 0 && list("Due today", dueToday, same)}
       {groups.map((g) => list(g, rest.filter((r) => keyOf(r) === g).sort(byDue), inGroup))}
