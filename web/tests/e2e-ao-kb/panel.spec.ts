@@ -255,16 +255,34 @@ test("the panel fits its content up to 40% of the sidebar, and a dragged height 
   ).toBe(true);
 
   // Dragging the divider up sets a height that stays through a reload.
+  const savedHeight = (height: number | null) =>
+    page.waitForResponse((response) => {
+      const request = response.request();
+
+      if (
+        !response.ok() ||
+        request.method() !== "PATCH" ||
+        !response.url().endsWith("/api/v1/view-preferences")
+      )
+        return false;
+      const patch = request.postDataJSON();
+
+      return (
+        patch.scope?.slot === "rhizome-panel" &&
+        (height === null ? patch.unset?.includes("height") : patch.set?.height === height)
+      );
+    });
+
   const box = (await divider.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 80, { steps: 4 });
-  await page.mouse.up();
+  await Promise.all([savedHeight(cap + 80), page.mouse.up()]);
   await expect.poll(height).toBe(cap + 80);
   await page.reload();
   await expect.poll(height).toBe(cap + 80);
 
   // A double-click returns it to the content's height.
-  await divider.dblclick();
+  await Promise.all([savedHeight(null), divider.dblclick()]);
   await expect.poll(async () => (await height()) - (await fitted())).toBe(0);
 });
