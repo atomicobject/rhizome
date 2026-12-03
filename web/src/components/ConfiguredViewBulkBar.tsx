@@ -1,8 +1,4 @@
-import { selectedRowText } from "./citations/tableRowText";
-import { configuredTableRowKey } from "./ConfiguredTableCell";
-import { rowTarget } from "./nativeCitation";
-import { describeLocation } from "./chat/viewContext";
-import { useState } from "react";
+import { type KeyboardEvent, useState } from "react";
 
 import { listPublicViewFieldCandidates } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
@@ -16,6 +12,9 @@ import type {
 import { enumLabel } from "../lib/labels";
 import { useStagedQuery } from "../staging/stagedQuery";
 import { stagedFieldValue } from "../staging/stagedState";
+import { describeLocation } from "./chat/viewContext";
+import { selectedRowText } from "./citations/tableRowText";
+import { configuredTableRowKey } from "./ConfiguredTableCell";
 import {
   EMPTY_EDIT_CANDIDATES,
   candidateForInput,
@@ -28,6 +27,7 @@ import {
   stagedTargetForRow,
 } from "./ConfiguredTableCellHelpers";
 import { fieldCapability } from "./ConfiguredViewModel";
+import { rowTarget } from "./nativeCitation";
 
 type Props = {
   rows: ViewTableRow[];
@@ -74,6 +74,12 @@ export function ConfiguredViewBulkBar({
 
   const readOnlyReason = rows.find((row) => row.readOnlyReason)?.readOnlyReason;
 
+  const clearOnEscape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    onClear();
+  };
+
   const addToChat = (
     <button
       type="button"
@@ -118,7 +124,12 @@ export function ConfiguredViewBulkBar({
 
   if (readOnlyReason || !onStageOps) {
     return (
-      <div className="configured-view__bulk-bar" role="toolbar" aria-label="Edit selected rows">
+      <div
+        className="configured-view__bulk-bar"
+        role="toolbar"
+        aria-label="Edit selected rows"
+        onKeyDown={clearOnEscape}
+      >
         <span>{readOnlyReason || `${rows.length} selected`}</span>
         {addToChat}
         <button type="button" onClick={onClear}>
@@ -133,12 +144,7 @@ export function ConfiguredViewBulkBar({
       className="configured-view__bulk-bar"
       role="toolbar"
       aria-label="Edit selected rows"
-      onKeyDown={(event) => {
-        // Escape clears the selection from the bar as it does from the rows.
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        onClear();
-      }}
+      onKeyDown={clearOnEscape}
     >
       <span className="configured-view__bulk-count">
         <b>{rows.length}</b> selected

@@ -2,10 +2,11 @@ package bootstrap
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -140,28 +141,26 @@ func TestLiveWorkloadSecondEditVisibleWhileProviderBlocked(t *testing.T) {
 	runLiveBlockedWorkload(t, true)
 }
 
-func runLiveBlockedWorkload(t *testing.T, assertSecond bool) {
+func runLiveBlockedWorkload(t *testing.T, refreshBeforeBatch bool) {
 	t.Helper()
 	rt, w, provider := liveWorkloadWatcher(t)
 	provider.block.Store(true)
-	var releaseOnce sync.Once
-	release := func() { releaseOnce.Do(func() { close(provider.release) }) }
-	t.Cleanup(release)
+	defer close(provider.release)
 	path := "notes/project-0000.md"
-	before, err := rt.IntelStore().CurrentNoteMetadataRowsByPaths(t.Context(), []string{path, "notes/project-0001.md"})
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(rt.VaultPath, path), []byte(indexingworkload.Note(0, 16, "Changed")), 0o600))
-	start := time.Now()
-	rt.Cache().MarkDirty(path, cache.DirtyModified)
-	first := w.processOwnershipBatch()
-	select {
-	case <-provider.entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("embedding call never started")
+	firstContent := []byte(indexingworkload.Note(0, 16, "Changed"))
+	require.NoError(t, os.WriteFile(filepath.Join(rt.VaultPath, path), firstContent, 0o600))
+	w.prepareSync(map[string]cache.DirtyKind{path: cache.DirtyModified})
+	if refreshBeforeBatch {
+		// A cache reader can consume the dirty marker before the watcher runs.
+		require.NoError(t, rt.Cache().Refresh(t.Context()))
 	}
+	start := time.Now()
+	first := w.processOwnershipBatch()
+	watcherJobTerminal(t, first)
+	require.NoError(t, first.Err())
 	rows, err := rt.IntelStore().CurrentNoteMetadataRowsByPaths(t.Context(), []string{path})
 	require.NoError(t, err)
-	require.NotEqual(t, before[path].ContentHash, rows[path].ContentHash)
+	require.Equal(t, fmt.Sprintf("%x", sha256.Sum256(firstContent)), rows[path].ContentHash, "the first batch must publish the edit before the provider wait")
 	nodes, err := rt.IntelStore().OntologyNodesByPaths(t.Context(), []string{path})
 	require.NoError(t, err)
 	require.Len(t, nodes, 1)
@@ -169,50 +168,26 @@ func runLiveBlockedWorkload(t *testing.T, assertSecond bool) {
 	require.NoError(t, err)
 	require.Len(t, fields, 1)
 	require.Equal(t, "Project 0000 Changed", fields[0].ValueText)
-	t.Logf("first structural visibility=%s while provider remains blocked", time.Since(start))
+	t.Logf("first structural visibility=%s", time.Since(start))
+	select {
+	case <-provider.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("embedding call never started after first structural publication: lane=%+v scheduler=%+v", w.lane.Status(), w.schedulerHealth())
+	}
 	// A second edit arrives while the first embedding call is still in flight.
 	secondPath := "notes/project-0001.md"
-	require.NoError(t, os.WriteFile(filepath.Join(rt.VaultPath, secondPath), []byte(indexingworkload.Note(1, 16, "Changed")), 0o600))
-	rt.Cache().MarkDirty(secondPath, cache.DirtyModified)
-	second := w.processOwnershipBatch()
+	secondContent := []byte(indexingworkload.Note(1, 16, "Changed"))
+	require.NoError(t, os.WriteFile(filepath.Join(rt.VaultPath, secondPath), secondContent, 0o600))
 	secondStart := time.Now()
-	if assertSecond {
-		// The provider returns only after release below, so a second batch that
-		// waited for the blocked call would never finish; the bound limits only
-		// how long a failing run takes. Waiting on the batch itself also reports
-		// its error instead of an anonymous polling timeout.
-		watcherJobTerminal(t, second)
-		require.NoError(t, second.Err())
-		rows, err := rt.IntelStore().CurrentNoteMetadataRowsByPaths(t.Context(), []string{secondPath})
-		require.NoError(t, err)
-		require.NotEqual(t, before[secondPath].ContentHash, rows[secondPath].ContentHash, "a second structural edit must publish while the first embedding call remains blocked")
-		require.Zero(t, provider.canceled.Load(), "the second batch must not cancel the blocked embedding call")
-	} else {
-		time.Sleep(100 * time.Millisecond)
-	}
+	w.prepareSync(map[string]cache.DirtyKind{secondPath: cache.DirtyModified})
+	second := w.processOwnershipBatch()
+	watcherJobTerminal(t, second)
+	require.NoError(t, second.Err())
 	secondRows, err := rt.IntelStore().CurrentNoteMetadataRowsByPaths(t.Context(), []string{secondPath})
 	require.NoError(t, err)
-	t.Logf("second edit visible after %s=%v, first job complete=%v", time.Since(secondStart), secondRows[secondPath].ContentHash != before[secondPath].ContentHash, workloadJobDone(first))
-	provider.block.Store(false)
-	release()
-	watcherJobTerminal(t, first)
-	require.NoError(t, first.Err())
-	retry := w.processOwnershipBatch()
-	watcherJobTerminal(t, retry)
-	require.NoError(t, retry.Err())
-	secondRows, err = rt.IntelStore().CurrentNoteMetadataRowsByPaths(t.Context(), []string{secondPath})
-	require.NoError(t, err)
-	require.NotEqual(t, before[secondPath].ContentHash, secondRows[secondPath].ContentHash)
-	t.Logf("both edits converged=%s", time.Since(start))
-}
-
-func workloadJobDone(handle lane.Handle) bool {
-	select {
-	case <-handle.Done():
-		return true
-	default:
-		return false
-	}
+	require.Equal(t, fmt.Sprintf("%x", sha256.Sum256(secondContent)), secondRows[secondPath].ContentHash, "the second edit must publish while the first embedding call remains blocked")
+	require.Zero(t, provider.canceled.Load(), "the second batch must not cancel the blocked embedding call")
+	t.Logf("second structural visibility=%s while provider remains blocked", time.Since(secondStart))
 }
 
 func TestLiveWorkloadQuietTickRetriesFailedEmbedding(t *testing.T) {

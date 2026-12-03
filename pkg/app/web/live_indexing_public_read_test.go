@@ -154,8 +154,7 @@ type Detail implements Section @node(locator: EMBEDDED) { summary: String @field
 }
 
 // Measure from the actual filesystem write, including kernel notification,
-// debounce, the production watcher clock and repeated-path cooldown. No hint
-// bypasses intake.
+// debounce and the production watcher.
 func TestLiveIndexingPublicHealthyProviderEventLatency(t *testing.T) {
 	_, httpServer, _, write := newPublicReadLiveFixture(t, false)
 	events, closeEvents := subscribePublicReadEvents(t, httpServer.URL)

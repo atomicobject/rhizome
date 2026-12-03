@@ -17,6 +17,7 @@ import type {
 import { renderWithQueryClient } from "../test/renderWithQueryClient";
 import { OntologyNotePane } from "./OntologyNotePane";
 import type { NoteTabContext } from "./noteTabContext";
+import type { IssueTarget } from "./validation/issueNavigation";
 
 const publicWorkspaceDefaults = {
   capabilities: {
@@ -3071,6 +3072,96 @@ describe("note body retention", () => {
 
     rendered.rerender(pane(true, true, 3));
     await waitFor(() => expect(editor().state.selection.main.head).toBe(13));
+  });
+
+  it("preserves reading position on refresh and reveals a new native issue when it appears", () => {
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      const body = this.closest<HTMLElement>(".ontology-pane__main");
+
+      if (body) body.scrollTop = 20;
+    };
+
+    const fieldIssue = { field: "summary" };
+    const relationIssue = { relation: "references" };
+
+    const beforeRefresh: NodeWorkspace = {
+      ...workspace,
+      status: { ...workspace.status, validation: { issueCount: 1 } },
+      content: {
+        ...workspace.content,
+        assessment: {
+          fields: [{ name: "summary", issues: [{ message: "Add a summary" }] }],
+        },
+      },
+    };
+
+    const afterRefresh: NodeWorkspace = {
+      ...beforeRefresh,
+      content: {
+        ...beforeRefresh.content,
+        rendered: { ...beforeRefresh.content.rendered!, title: "Refreshed note" },
+      },
+    };
+
+    const withRelation: NodeWorkspace = {
+      ...afterRefresh,
+      status: { ...workspace.status, validation: { issueCount: 2 } },
+      content: {
+        ...afterRefresh.content,
+        assessment: {
+          ...afterRefresh.content.assessment,
+          relations: [{ name: "references", issues: [{ message: "Add a reference" }] }],
+        },
+      },
+    };
+
+    const pane = (data: NodeWorkspace, target: IssueTarget, active = true, bodyResident = true) => (
+      <OntologyNotePane
+        workspace={data}
+        issueTarget={target}
+        active={active}
+        bodyResident={bodyResident}
+        onOpen={() => undefined}
+      />
+    );
+
+    try {
+      const view = render(pane(beforeRefresh, fieldIssue));
+      const body = view.container.querySelector<HTMLElement>(".ontology-pane__main")!;
+      const field = screen.getByText("Add a summary").closest<HTMLElement>("[data-field]")!;
+      expect(field.closest("details")?.open).toBe(true);
+      expect(field).toHaveFocus();
+      expect(body.scrollTop).toBe(20);
+
+      field.blur();
+      body.scrollTop = 130;
+      view.rerender(pane(afterRefresh, fieldIssue));
+      expect(body.scrollTop).toBe(130);
+      expect(field).not.toHaveFocus();
+
+      view.rerender(pane(afterRefresh, fieldIssue, false, true));
+      view.rerender(pane(afterRefresh, fieldIssue, false, false));
+      body.scrollTop = 0;
+      view.rerender(pane(afterRefresh, fieldIssue));
+      expect(body.scrollTop).toBe(130);
+      expect(screen.getByText("Add a summary").closest("[data-field]")).not.toHaveFocus();
+
+      view.rerender(pane(afterRefresh, relationIssue));
+      expect(screen.getByText(/The exact issue location is no longer available/)).toBeVisible();
+      expect(body.scrollTop).toBe(130);
+
+      view.rerender(pane(withRelation, relationIssue));
+      expect(screen.getByText("Add a reference").closest("[data-relation]")).toHaveFocus();
+      expect(body.scrollTop).toBe(20);
+      expect(screen.queryByText(/The exact issue location is no longer available/)).toBeNull();
+
+      view.rerender(pane(withRelation, fieldIssue));
+      expect(screen.getByText("Add a summary").closest("[data-field]")).toHaveFocus();
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
   });
 
   it("keeps a warm body and its existing scroll position when switching back", () => {

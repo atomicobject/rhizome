@@ -48,11 +48,12 @@ type turnState struct {
 	effort string
 	// ctx covers the model change and the harness turn. Stop cancels it
 	// only before SendTurn, when the harness has no turn to interrupt.
-	ctx         context.Context
-	cancel      context.CancelFunc
-	started     bool
-	interrupted bool
-	assistant   strings.Builder
+	ctx          context.Context
+	cancel       context.CancelFunc
+	started      bool
+	interrupted  bool
+	transportErr error
+	assistant    strings.Builder
 	// The message item the last delta belonged to; a turn's separate
 	// messages, such as a progress note and its answer, become paragraphs.
 	assistantItem string

@@ -247,3 +247,47 @@ export function tabKeyTarget(key: string, index: number, count: number): number 
 
   return null;
 }
+
+const toolbarSpace = "--dismissed-toolbar-space";
+
+/** Release the trailing space as soon as removing it leaves the reader in place. */
+export function releaseTableToolbarSpace(container: HTMLElement) {
+  const space = Number.parseFloat(container.style.getPropertyValue(toolbarSpace));
+
+  if (space && container.scrollTop <= container.scrollHeight - container.clientHeight - space) {
+    container.style.removeProperty(toolbarSpace);
+  }
+}
+
+/** Keep keyboard focus in the visible part of this table when the bulk toolbar closes. */
+export function focusVisibleTableRow(container: HTMLElement, preferredKey: string | undefined) {
+  // At the very bottom, removing the sticky toolbar would also shorten the
+  // scroll range. Keep only the space currently needed by the viewport.
+  const bar = container.querySelector<HTMLElement>(".configured-view__bulk-bar");
+  const remaining = container.scrollHeight - container.clientHeight - container.scrollTop;
+  const space = Math.max(0, (bar?.offsetHeight ?? 0) - remaining);
+
+  if (space > 0) container.style.setProperty(toolbarSpace, `${space}px`);
+  else container.style.removeProperty(toolbarSpace);
+
+  window.requestAnimationFrame(() => {
+    const viewport = container.getBoundingClientRect();
+    const rows = Array.from(container.querySelectorAll<HTMLElement>("tbody tr[data-row-key]"));
+
+    const visible = (row: HTMLElement) => {
+      const rect = row.getBoundingClientRect();
+      const top = Math.max(rect.top, viewport.top, 0);
+      const bottom = Math.min(rect.bottom, viewport.bottom, window.innerHeight);
+
+      if (bottom <= top) return false;
+
+      const x = (Math.max(viewport.left, 0) + Math.min(viewport.right, window.innerWidth)) / 2;
+      const atRow = document.elementFromPoint(x, (top + bottom) / 2);
+
+      return row.contains(atRow);
+    };
+
+    const preferred = rows.find((row) => row.dataset.rowKey === preferredKey && visible(row));
+    (preferred ?? rows.find(visible))?.focus({ preventScroll: true });
+  });
+}

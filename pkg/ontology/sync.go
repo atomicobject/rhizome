@@ -67,6 +67,17 @@ type noteSyncResult struct {
 // already published through its durable writer barrier. An empty path set
 // validates and repairs the published rows without rediscovering source metadata.
 func SyncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, writeQueue DeltaWriteQueue, changedPaths, deletedPaths []string) (*SyncResult, error) {
+	return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, false)
+}
+
+// SyncPublishedNoteEdit tries to publish a single retained note whose
+// alias, fragment and ambient graph topology survived metadata publication.
+// The previous ontology rows must still be present for comparison.
+func SyncPublishedNoteEdit(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, writeQueue DeltaWriteQueue, path string) (*SyncResult, error) {
+	return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, []string{path}, nil, true)
+}
+
+func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, writeQueue DeltaWriteQueue, changedPaths, deletedPaths []string, tryLocalEdit bool) (*SyncResult, error) {
 	// Docs: [[ontology-indexed-read-model-contract#^spec-0040-full-rebuild]]
 	// and [[ontology-indexed-read-model-contract#^spec-0040-incremental-convergence]]
 	// define this function as the convergence boundary for indexed ontology rows.
@@ -158,6 +169,7 @@ func SyncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 		}
 	}
 
+	tryLocalEdit = tryLocalEdit && !fullRebuild && len(changedPaths) == 1 && len(recordTypes(schema)) == 0
 	var plan *syncPlan
 	if fullRebuild {
 		// Schema changes can alter type resolution, embedded-node structure,
@@ -172,6 +184,8 @@ func SyncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 		for _, path := range allPaths {
 			plan.ForcePaths[path] = struct{}{}
 		}
+	} else if tryLocalEdit {
+		plan = &syncPlan{LoadPaths: changedPaths, ReplacePaths: changedPaths}
 	} else {
 		plan, err = planOntologySync(ctx, store, changedPaths, deletedPaths)
 		if err != nil {
@@ -195,6 +209,7 @@ func SyncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 		existingEdges      []semdb.OntologyEdgeRow
 		incidentGraphRows  []semdb.GraphDocEdge
 		policiesChanged    bool
+		retryDependencies  bool
 	)
 	if err := withOntologyPhase(ctx, "load_ontology_inputs", func(phaseCtx context.Context) error {
 		var err error
@@ -209,8 +224,12 @@ func SyncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 			noteStates, assessmentRows = snapshot.NoteStates, snapshot.Assessments
 			incompletePaths, decoded := incompleteOntologyPaths(allNotePaths, snapshot, schema.Hash)
 			decodedAssessments = decoded
-			promoteIncompleteOntologyPaths(plan, incompletePaths)
 			orphanPaths := orphanedOntologyPaths(allNotePaths, snapshot)
+			if tryLocalEdit && (len(incompletePaths) != 1 || incompletePaths[0] != changedPaths[0] || len(orphanPaths) > 0) {
+				retryDependencies = true
+				return nil
+			}
+			promoteIncompleteOntologyPaths(plan, incompletePaths)
 			if len(orphanPaths) > 0 {
 				cleanup, err := planOntologySync(phaseCtx, store, nil, orphanPaths)
 				if err != nil {
@@ -238,6 +257,9 @@ func SyncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	}); err != nil {
 		return nil, err
 	}
+	if retryDependencies {
+		return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, false)
+	}
 
 	aliases, err := notemeta.LoadAliasMap(ctx, store)
 	if err != nil {
@@ -264,7 +286,9 @@ func SyncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	if err != nil {
 		return nil, err
 	}
-
+	if tryLocalEdit && !keepsOntologyDependencies(changedPaths[0], noteStates, existingEdges, results) {
+		return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, false)
+	}
 	catalogReadModel, err := buildOntologyNodeCatalogReadModel(schema, results, ontologyLinkTargetResolver(cache, ontologyTypeResolverFromSyncResults(results, externalTypes)))
 	if err != nil {
 		return nil, err

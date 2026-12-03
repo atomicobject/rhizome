@@ -194,6 +194,49 @@ test("a bulk edit adds a link to every selected row, stages, and saves", async (
   }
 });
 
+test("dismissing a bulk selection returns focus to a row at the reading position", async ({
+  page,
+}) => {
+  await page.goto("/notes/tv-meeting");
+  await expect(rows(page)).toHaveCount(8);
+  const selectAll = page.getByRole("checkbox", { name: "Select all shown rows" });
+
+  const clear = page
+    .getByRole("toolbar", { name: "Edit selected rows" })
+    .getByRole("button", { name: /^Clear/ });
+
+  await selectAll.check();
+  await clear.press("Escape");
+  await expect(rows(page).first()).toBeFocused();
+  await page.addStyleTag({ content: ".configured-view__table-wrap { max-height: 175px }" });
+  await selectAll.check();
+  const table = rows(page).first().locator("xpath=ancestor::table");
+  const wrap = table.locator("..");
+
+  const before = await wrap.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+
+    return el.scrollTop;
+  });
+
+  expect(before).toBeGreaterThan(0);
+
+  await clear.press("Escape");
+
+  const focused = table.locator("tr:focus");
+  await expect(focused).toBeInViewport();
+  expect(await wrap.evaluate((el) => el.scrollTop)).toBe(before);
+  expect(
+    await focused.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const viewport = el.closest(".configured-view__table-wrap")!.getBoundingClientRect();
+      const y = (Math.max(r.top, viewport.top) + Math.min(r.bottom, viewport.bottom)) / 2;
+
+      return el.contains(document.elementFromPoint((viewport.left + viewport.right) / 2, y));
+    }),
+  ).toBe(true);
+});
+
 test("the type Briefing reads a collection and opens its Table from a signal", async ({ page }) => {
   await page.goto("/notes/tv-work-item");
   await chooseView(page, "Briefing");

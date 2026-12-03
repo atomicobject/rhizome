@@ -262,6 +262,26 @@ func TestRunHealthAnswersTheManifestIdentity(t *testing.T) {
 	_ = handle.stop(t)
 }
 
+func TestRunReportsManifestPublicationFailure(t *testing.T) {
+	vault := newTestVault(t)
+	manifestPath := appruntime.ManifestPath(vault.path)
+	handle := startRun(t, vault, func(o *Options) {
+		o.Listen = func(network, address string) (net.Listener, error) {
+			if err := os.Mkdir(manifestPath, 0o700); err != nil {
+				return nil, err
+			}
+			return net.Listen(network, address)
+		}
+	})
+
+	result := handle.awaitExit(t, 20*time.Second)
+	require.ErrorContains(t, result.err, "publish runtime manifest")
+	var renameErr *os.LinkError
+	require.ErrorAs(t, result.err, &renameErr)
+	require.Equal(t, manifestPath, renameErr.New)
+	require.DirExists(t, manifestPath)
+}
+
 func TestRunExitsWhenItLosesElectionAndLeavesTheWinnerUntouched(t *testing.T) {
 	vault := newTestVault(t)
 
@@ -420,27 +440,16 @@ func TestRunExitsWhenTheVaultRootDisappears(t *testing.T) {
 		t.Skip("Windows cannot remove a directory whose files a live runtime holds open; the root watcher only fires after the process exits there")
 	}
 	vault := newTestVault(t)
-	handle := startRun(t, vault, func(o *Options) {
-		// Let the intent watcher observe disappearance first. Symlink
-		// resolution changing must not cause a silent startup cancellation.
-		o.RootPoll = time.Second
-	})
-	handle.waitForManifest(t, vault.path)
+	handle := startRun(t, vault, nil)
+	manifest := handle.waitForManifest(t, vault.path)
+	_, err := appruntime.Probe(context.Background(), manifest)
+	require.NoError(t, err)
 
-	// The live runtime is still writing under .rhizome (heartbeats, log), so a
-	// single RemoveAll can lose the race with a file it creates mid-walk; a
-	// user's rm -rf behaves the same way. Keep removing until it is gone.
-	require.Eventually(t, func() bool {
-		_ = os.RemoveAll(vault.path)
-		_, err := os.Stat(vault.path)
-		return os.IsNotExist(err)
-	}, 10*time.Second, 50*time.Millisecond)
+	require.NoError(t, os.Rename(vault.path, vault.path+".removed"))
 
 	result := handle.awaitExit(t, 30*time.Second)
 	require.NoError(t, result.err)
-	// The runtime's own writes (manifest, heartbeat) can recreate the root
-	// between the removal and the guard's check, so the database guard may
-	// name the replaced database instead. Either reason is the exit under test.
+	// The database guard can detect the missing database before the root watcher.
 	stderr := handle.stderr.String()
 	require.True(t, strings.Contains(stderr, "vault root") || strings.Contains(stderr, "was replaced on disk"), stderr)
 	registry, err := appruntime.NewRegistry(vault.env)

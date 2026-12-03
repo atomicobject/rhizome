@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 
+	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/fsnotify/fsevents"
 )
 
@@ -77,7 +79,7 @@ func (b *fseventsBackend) startStream() error {
 
 	stream := &fsevents.EventStream{
 		Paths:   paths,
-		Flags:   fsevents.FileEvents | fsevents.WatchRoot,
+		Flags:   fsevents.FileEvents | fsevents.WatchRoot | fsevents.UseExtendedData,
 		Latency: 50 * time.Millisecond, // Slight coalescing to reduce noise
 	}
 
@@ -106,32 +108,65 @@ func (b *fseventsBackend) loop() {
 				events = nil
 				continue
 			}
-			for _, ev := range batch {
-				// Filter out internal high-churn paths at backend ingress. A
-				// rescan still reaches the hub, which judges what it covers.
-				if shouldDropBackendPath(ev.Path) || ev.Flags&fsevents.MustScanSubDirs == 0 && b.drop(ev.Path) {
+			for i := 0; i < len(batch); i++ {
+				ev := batch[i]
+				if i+2 < len(batch) && isAtomicReplacement(ev, batch[i+1], batch[i+2]) {
+					b.emit(BackendEvent{Path: ev.Path, Op: OpRemove, IsDirKnown: true})
+					b.emit(BackendEvent{Path: batch[i+1].Path, Op: OpWrite, IsDirKnown: true})
+					i += 2
 					continue
 				}
-				bev := BackendEvent{
+				b.emit(BackendEvent{
 					Path:       ev.Path,
 					Op:         opFromFSEvents(ev.Flags),
 					IsDir:      ev.Flags&fsevents.ItemIsDir != 0,
-					IsDirKnown: true, // FSEvents tells us
+					IsDirKnown: true,
 					MustRescan: ev.Flags&fsevents.MustScanSubDirs != 0,
-				}
-				select {
-				case b.events <- bev:
-				default:
-					// Buffer full - send overflow error
-					log.Printf("watchhub/fsevents: event buffer full, dropping: %s", ev.Path)
-					select {
-					case b.errors <- ErrEventOverflow:
-					default:
-					}
-				}
+				})
 			}
 		}
 	}
+}
+
+func (b *fseventsBackend) emit(event BackendEvent) {
+	// The hub checks the affected tree before honoring a rescan.
+	if shouldDropBackendPath(event.Path) || !event.MustRescan && b.drop(event.Path) {
+		return
+	}
+	select {
+	case b.events <- event:
+	default:
+		log.Printf("watchhub/fsevents: event buffer full, dropping: %s", event.Path)
+		select {
+		case b.errors <- ErrEventOverflow:
+		default:
+		}
+	}
+}
+
+func isAtomicReplacement(source, first, second fsevents.Event) bool {
+	const fileRename = fsevents.ItemIsFile | fsevents.ItemRenamed
+	const createdAndWritten = fsevents.ItemCreated | fsevents.ItemModified
+	const allowed = fileRename | createdAndWritten | fsevents.ItemXattrMod | fsevents.ItemInodeMetaMod | fsevents.ItemChangeOwner
+	for _, event := range [...]fsevents.Event{source, first, second} {
+		if event.Flags&fileRename != fileRename || event.Flags&^allowed != 0 || event.FileID == 0 {
+			return false
+		}
+	}
+	// An overwrite reports both the incoming inode and the one it displaced
+	// at the same destination. Require the whole sequence in one callback.
+	if source.Flags&createdAndWritten != createdAndWritten ||
+		source.ID == 0 || first.ID != source.ID+1 || second.ID != first.ID+1 || second.ID == 0 ||
+		first.Path != second.Path || first.FileID == second.FileID ||
+		(source.FileID != first.FileID && source.FileID != second.FileID) ||
+		filepath.Dir(source.Path) != filepath.Dir(first.Path) || paths.CaseKey(source.Path) == paths.CaseKey(first.Path) {
+		return false
+	}
+	var st syscall.Stat_t
+	if err := syscall.Lstat(source.Path, &st); !os.IsNotExist(err) {
+		return false
+	}
+	return syscall.Lstat(first.Path, &st) == nil && st.Mode&syscall.S_IFMT == syscall.S_IFREG && st.Nlink == 1 && st.Ino == source.FileID
 }
 
 func (b *fseventsBackend) Close() error {

@@ -2,7 +2,7 @@
 // page's late navigation, param change, ready mark, edit, or read still
 // belongs to it after another page is on screen.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -172,9 +172,11 @@ describe("an edit made on a panel's earlier subject", () => {
   it("is stamped with the navigation it was made in", async () => {
     const { kit, answer, posted, inPage } = await framedKit();
     let setField: ReturnType<typeof kit.useSetField> | undefined;
+    let setFields: ReturnType<typeof kit.useSetFields> | undefined;
 
     function Panel() {
       setField = kit.useSetField();
+      setFields = kit.useSetFields();
 
       return null;
     }
@@ -182,21 +184,87 @@ describe("an edit made on a panel's earlier subject", () => {
     const view = render(inPage(page(PANEL_TAB_ID, "p-a"), <Panel />));
     answer({ type: EDIT_SESSION_MESSAGE, session: null });
     const retained = setField!;
+    const retainedBatch = setFields!;
     // The panel's page updates in place for a new subject.
     view.rerender(inPage(page(PANEL_TAB_ID, "p-b"), <Panel />));
 
     await act(async () => {
-      retained.mutate({ target: { notePath: "a.md" }, field: "status", value: "done" });
       void retained.mutateAsync({ target: { notePath: "a.md" }, field: "rank", value: "2" });
+      retainedBatch.mutate([
+        { target: { notePath: "a.md" }, field: "status", value: "done" },
+        { target: { notePath: "b.md", fragment: "^check" }, field: "done", value: "true" },
+      ]);
     });
 
     await vi.waitFor(() => expect(posted(STAGE_OPS_MESSAGE)).toHaveLength(2));
-    expect(posted(STAGE_OPS_MESSAGE).map((message) => message.navigationId)).toEqual([
-      "p-a",
-      "p-a",
+    expect(posted(STAGE_OPS_MESSAGE)).toMatchObject([
+      { navigationId: "p-a", ops: [{ path: "a.md", field: "rank" }] },
+      {
+        navigationId: "p-a",
+        ops: [
+          { path: "a.md", field: "status" },
+          { path: "b.md#^check", field: "done" },
+        ],
+      },
     ]);
   });
 });
+
+it.each([
+  { status: 200, outcome: "committed", conflicts: [], shown: "success" },
+  {
+    status: 409,
+    outcome: "conflicted",
+    conflicts: [{ message: "The checkbox changed on disk" }],
+    shown: "The checkbox changed on disk",
+  },
+])(
+  "sends one immediate batch for a click and displays the result ($outcome)",
+  async ({ status, outcome, conflicts, shown }) => {
+    const { kit, inPage, posted } = await framedKit();
+    http.json("POST", "/api/v1/edits", { outcome, conflicts }, status);
+
+    function Panel() {
+      const edit = kit.useSetFields();
+
+      return (
+        <>
+          <button
+            onClick={() =>
+              edit.mutate([
+                { target: { notePath: "a.md" }, field: "status", value: "done" },
+                { target: { notePath: "b.md", fragment: "^check" }, field: "done", value: "true" },
+              ])
+            }
+          >
+            Complete
+          </button>
+          <p role="status">{edit.error?.message ?? edit.status}</p>
+        </>
+      );
+    }
+
+    render(
+      inPage(
+        page(PANEL_TAB_ID, "p-a"),
+        <kit.EditSession mode="immediate">
+          <Panel />
+        </kit.EditSession>,
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Complete" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(shown));
+    expect(posted(STAGE_OPS_MESSAGE)).toHaveLength(0);
+    const requests = http.requests("POST", "/api/v1/edits");
+    expect(requests).toHaveLength(1);
+    expect(JSON.parse(requests[0].body ?? "")).toMatchObject({
+      ops: [
+        { path: "a.md", field: "status", fieldValue: { kind: "scalar", scalar: "done" } },
+        { path: "b.md#^check", field: "done", fieldValue: { kind: "scalar", scalar: "true" } },
+      ],
+    });
+  },
+);
 
 describe("a retained page's display group", () => {
   it("is the group its own page was opened for", async () => {

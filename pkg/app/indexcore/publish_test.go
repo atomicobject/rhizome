@@ -34,11 +34,11 @@ type fixture struct {
 	writer  *indexwriter.Writer
 }
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t testing.TB) *fixture {
 	return newFixtureWithContext(t, context.Background())
 }
 
-func newFixtureWithContext(t *testing.T, ctx context.Context) *fixture {
+func newFixtureWithContext(t testing.TB, ctx context.Context) *fixture {
 	t.Helper()
 	root := t.TempDir()
 	lease, acquired, err := indexlock.TryAcquireLease(root, indexlock.AcquireOptions{Role: "test/structural"})
@@ -87,22 +87,22 @@ func TestCompleteAndScopedPublicationConvergeWithoutUntouchedSourceReads(t *test
 	for _, ticket := range initial.DerivedWork {
 		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
 	}
-	original, err := f.store.CurrentNoteMetadataRowsByPaths(ctx, []string{"notes/untouched.md"})
+	original, err := f.store.CurrentNoteMetadataRowsByPaths(ctx, []string{"notes/target.md"})
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(f.root, "notes", "source.md"), []byte("# Source\nUpdated. See [[target]].\n"), 0600))
-	// The scope contains only the edit; removing the other authored source proves
-	// scoped preparation does not call the full persisted-source reader.
-	hidden := filepath.Join(f.root, "notes", "untouched.hidden")
-	require.NoError(t, os.Rename(filepath.Join(f.root, "notes", "untouched.md"), hidden))
+	// Hide a backlink source to detect any attempt to read or reingest it.
+	hidden := filepath.Join(f.root, "notes", "target.hidden")
+	require.NoError(t, os.Rename(filepath.Join(f.root, "notes", "target.md"), hidden))
 	scoped := f.request
 	scoped.Paths = []paths.RelPath{"notes/source.md"}
 	result := f.publish(t, scoped)
 	require.False(t, result.FullDiscovery)
-	require.ElementsMatch(t, []string{"notes/source.md", "notes/target.md"}, result.Notes.ChangedPaths)
-	rows, err := f.store.CurrentNoteMetadataRowsByPaths(ctx, []string{"notes/untouched.md"})
+	require.Equal(t, []string{"notes/source.md"}, result.Notes.ChangedPaths)
+	require.Equal(t, 1, result.Ontology.Assessed)
+	rows, err := f.store.CurrentNoteMetadataRowsByPaths(ctx, []string{"notes/target.md"})
 	require.NoError(t, err)
 	require.Equal(t, original, rows)
-	require.NoError(t, os.Rename(hidden, filepath.Join(f.root, "notes", "untouched.md")))
+	require.NoError(t, os.Rename(hidden, filepath.Join(f.root, "notes", "target.md")))
 	scopedEdges, err := f.store.AllGraphDocEdgesWithConfidence(ctx)
 	require.NoError(t, err)
 	require.Len(t, scopedEdges, 4)

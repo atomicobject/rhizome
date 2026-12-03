@@ -742,18 +742,42 @@ func TestDirectReplyUpdatesTheChildsOutcomeWithoutRerunningTheParent(t *testing.
 }
 
 func TestQueuedFollowupRunsAfterTheChildsConnectionDrops(t *testing.T) {
-	service, root, parent, _, childDriver := newSubagentTest(t, 0, true)
-	task := testDelegate(t, service, root.ID, parent.token(), DelegateRequest{Task: "work", Agent: harness.KindClaude})
-	child := receive(t, childDriver.starts)
-	receive(t, child.turns)
-	_, err := bridgeCall(t, service, root.ID, parent.token(), "task_message", map[string]string{"taskId": task.TaskID, "message": "more"})
-	require.NoError(t, err)
-	// The CLI dies mid-turn: its event stream and its pending send both end.
-	require.NoError(t, child.Stop())
-	restarted := receive(t, childDriver.starts)
-	require.Equal(t, "more", receive(t, restarted.turns))
-	finishTestTurn(restarted, "followup", "")
-	finishTestTurn(parent, "parent-turn", "")
+	for _, tc := range []struct {
+		name             string
+		sendReturnsFirst bool
+	}{
+		{"send returns first", true},
+		{"event stream ends first", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service, root, parent, _, childDriver := newSubagentTest(t, 0, true)
+			task := testDelegate(t, service, root.ID, parent.token(), DelegateRequest{Task: "work", Agent: harness.KindClaude})
+			child := receive(t, childDriver.starts)
+			receive(t, child.turns)
+			_, err := bridgeCall(t, service, root.ID, parent.token(), "task_message", map[string]string{"taskId": task.TaskID, "message": "more"})
+			require.NoError(t, err)
+
+			if !tc.sendReturnsFirst {
+				service.mu.Lock()
+				drained := service.live[task.ChildSessionID].drained
+				service.mu.Unlock()
+				child.closeEvents()
+				receive(t, drained)
+			}
+			child.turnResults <- harness.Phase(harness.ErrTransportClosed, errors.New("connection lost"))
+
+			select {
+			case prompt := <-child.turns:
+				t.Fatalf("the disconnected process received %q", prompt)
+			case restarted := <-childDriver.starts:
+				require.Equal(t, "more", receive(t, restarted.turns))
+				finishTestTurn(restarted, "followup", "")
+			case <-time.After(5 * time.Second):
+				t.Fatal("the harness did not restart")
+			}
+			finishTestTurn(parent, "parent-turn", "")
+		})
+	}
 }
 
 func TestOldProcessCleanupLeavesANewProcesssAgentsRunning(t *testing.T) {

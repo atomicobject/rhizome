@@ -1,6 +1,7 @@
 export {
   ApiError,
   applyValidationRepairReview,
+  applyOntologyEdits,
   commitOntologyEditSession,
   createOntologyEditSession,
   createValidationRepairReview,
