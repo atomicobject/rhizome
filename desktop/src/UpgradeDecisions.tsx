@@ -32,7 +32,10 @@ export function UpgradeDecisions({
       changes: decisions.map(({ path, kind, diff }) => ({
         path,
         kind,
-        diff: diff?.slice(0, limit),
+        diff:
+          diff && diff.length > limit
+            ? `${diff.slice(0, limit)}\n[diff truncated: the rest of this file's changes are not shown]`
+            : diff,
       })),
     }).then(
       (result) => {
@@ -91,14 +94,17 @@ export function UpgradeDecisions({
           {summaries.state === "loading" && (
             <p className="upgrade-summary" aria-hidden="true" data-loading />
           )}
-          {summaries.state === "ready" && summaries.byPath.has(decision.path) && (
-            <p className="upgrade-summary">
-              {summaries.byPath
-                .get(decision.path)!
-                .split("`")
-                .map((part, index) => (index % 2 ? <code key={index}>{part}</code> : part))}
-            </p>
-          )}
+          {summaries.state === "ready" &&
+            (summaries.byPath.get(decision.path)?.trim() ? (
+              <p className="upgrade-summary">
+                {summaries.byPath
+                  .get(decision.path)!
+                  .split("`")
+                  .map((part, index) => (index % 2 ? <code key={index}>{part}</code> : part))}
+              </p>
+            ) : (
+              <p className="hint">No summary for this file.</p>
+            ))}
           {decision.from && <p className="path">From {decision.from}</p>}
           {decision.kind === "remove" && <p>Rhizome's version removes this file.</p>}
           {!!decision.copies?.length && (

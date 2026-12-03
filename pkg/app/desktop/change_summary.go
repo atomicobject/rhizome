@@ -76,6 +76,9 @@ func (s *Service) SummarizeChanges(ctx context.Context, changes []ChangeInput) (
 	if err := json.Unmarshal(result.Output, &output); err != nil {
 		return ChangeSummaries{}, problem("summary_failed", "The summary came back in an unexpected shape.")
 	}
+	if output.Summaries == nil {
+		output.Summaries = []ChangeSummary{}
+	}
 	model := result.Model
 	if model == "" {
 		model = request.Model
@@ -107,7 +110,7 @@ func summaryPrompt(changes []ChangeInput) string {
 
 Each diff runs from the file as it is now in the repository (lines starting with "-") to Rhizome's version (lines starting with "+").
 
-For each file, write one or two short, plain sentences that help the developer choose: what taking Rhizome's version would change, and anything in the current file that would be lost. Name the concrete behavior or wording that changes. Do not describe line counts or diff mechanics. If the change is only formatting or wording, say so. Return one summary per file, using the path exactly as given.
+For each file, write one or two short, plain sentences that help the developer choose: what taking Rhizome's version would change, and anything in the current file that would be lost. Name the concrete behavior or wording that changes. Do not describe line counts or diff mechanics. If the change is only formatting or wording, say so. A diff that ends with "[diff truncated" shows only part of the file's changes; summarize what it shows and say the change continues. Return one summary per file, using the path exactly as given.
 `)
 	for _, change := range changes {
 		fmt.Fprintf(&b, "\n## %s\n", change.Path)

@@ -79,13 +79,21 @@ function parse(diff: string): Row[] {
       rows.push({ kind: "added", new: newLine++, text: line.slice(1) });
     } else if (line.startsWith(" ")) {
       rows.push({ kind: "context", old: oldLine++, new: newLine++, text: line.slice(1) });
-    } else if (line.trim() && !line.startsWith("\\")) {
+    } else if (line.startsWith("\\")) {
+      const side = rows.at(-1)?.kind;
+      if (side === "removed" || side === "added" || side === "context") {
+        rows.push({ kind: "note", text: `No newline at the end of ${noNewline[side]}` });
+      }
+    } else if (line.trim()) {
       rows.push({ kind: "note", text: line.replace(/^\[|\]$/g, "") });
     }
   }
-  markChangedWords(rows);
+  // A note sits between paired lines (a missing final newline), not in a run.
+  markChangedWords(rows.filter((row) => row.kind !== "note"));
   return rows;
 }
+
+const noNewline = { removed: "your file", added: "Rhizome's version", context: "either version" };
 
 /** Pairs each run of removed lines with the added lines after it and marks
  * the words that differ, so a small edit in a long line stands out. */
@@ -132,24 +140,38 @@ function highlight(text: string, language = "plaintext"): string {
   return hljs.highlight(text, { language, ignoreIllegals: true }).value;
 }
 
-function Code({ row, language }: { row: Line; language?: string }) {
-  const { changed } = row;
-  if (!changed || changed.start >= changed.end) {
-    return <code dangerouslySetInnerHTML={{ __html: highlight(row.text, language) }} />;
+/** Wraps characters `start` to `end` of highlighted HTML in <mark>, inside
+ * the syntax spans, so a marked word keeps its color. */
+function markRange(html: string, { start, end }: Span): string {
+  const box = document.createElement("template");
+  box.innerHTML = html;
+  const walker = document.createTreeWalker(box.content, NodeFilter.SHOW_TEXT);
+  const texts: Text[] = [];
+  while (walker.nextNode()) texts.push(walker.currentNode as Text);
+  let offset = 0;
+  for (const text of texts) {
+    const from = Math.max(start - offset, 0);
+    const to = Math.min(end - offset, text.length);
+    offset += text.length;
+    if (from >= to) continue;
+    const marked = text.splitText(from);
+    marked.splitText(to - from);
+    const mark = document.createElement("mark");
+    marked.replaceWith(mark);
+    mark.append(marked);
   }
-  const { text } = row;
+  return box.innerHTML;
+}
+
+function Code({ row, language }: { row: Line; language?: string }) {
+  const html = highlight(row.text, language);
+  const { changed } = row;
   return (
-    <code>
-      <span
-        dangerouslySetInnerHTML={{ __html: highlight(text.slice(0, changed.start), language) }}
-      />
-      <mark
-        dangerouslySetInnerHTML={{
-          __html: highlight(text.slice(changed.start, changed.end), language),
-        }}
-      />
-      <span dangerouslySetInnerHTML={{ __html: highlight(text.slice(changed.end), language) }} />
-    </code>
+    <code
+      dangerouslySetInnerHTML={{
+        __html: changed && changed.start < changed.end ? markRange(html, changed) : html,
+      }}
+    />
   );
 }
 

@@ -279,6 +279,7 @@ it("defers every decision, summarizes each one, and shows which side of the diff
   }
   expect(await screen.findByText("Renames the old type to new.")).toBeVisible();
   expect(screen.getByRole("status")).toHaveTextContent("claude-haiku-5-5");
+  expect(screen.getAllByText("No summary for this file.")).toHaveLength(2);
   expect(call).toHaveBeenCalledWith("change-summary", {
     changes: decisions.map(({ path, kind, diff }) => ({ path, kind, diff })),
   });
