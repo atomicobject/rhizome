@@ -31,7 +31,7 @@ func (q *Writer) run() {
 		}
 	}()
 
-	var handleCommand func(raw any) bool
+	var handleCommand, handleOther func(raw any) bool
 
 	drainPendingPayloads := func() error {
 		s.drainingToCtrl = true
@@ -44,7 +44,7 @@ func (q *Writer) run() {
 			}
 		}
 		for i := 0; i < otherPending; i++ {
-			if !handleCommand(<-q.otherCmdCh) {
+			if !handleOther(<-q.otherCmdCh) {
 				return q.Err()
 			}
 		}
@@ -52,6 +52,19 @@ func (q *Writer) run() {
 	}
 
 	handleCommand = func(raw any) bool { return s.handleCommand(q, raw) }
+
+	// An other-lane payload can depend on code work its submitter sent first
+	// (embeddings need their anchors). That send finished before this payload's
+	// began, so the work is already buffered: handle it first, or an urgent
+	// flush of this payload would overtake it.
+	handleOther = func(raw any) bool {
+		for range len(q.codeCmdCh) {
+			if !handleCommand(<-q.codeCmdCh) {
+				return false
+			}
+		}
+		return handleCommand(raw)
+	}
 
 	for {
 		if err := q.ctx.Err(); err != nil {
@@ -64,9 +77,11 @@ func (q *Writer) run() {
 			ctrl := s.pendingCtrls[0]
 			s.pendingCtrls = s.pendingCtrls[1:]
 			s.holdingForCtrl = false
+			// Record a failure before acknowledging it, so a caller that sees the
+			// error cannot submit more work before the writer refuses it.
 			if err := drainPendingPayloads(); err != nil {
-				ctrl.complete(err)
 				q.fail(err)
+				ctrl.complete(err)
 				return
 			}
 			err := s.flushAll(q)
@@ -76,11 +91,12 @@ func (q *Writer) run() {
 			if err == nil {
 				err = ctrl.run(q)
 			}
-			ctrl.complete(err)
 			if err != nil {
 				q.fail(err)
+				ctrl.complete(err)
 				return
 			}
+			ctrl.complete(nil)
 			if ctrl.closesWriter() {
 				return
 			}
@@ -115,7 +131,7 @@ func (q *Writer) run() {
 			if waitingForInput {
 				indexingperf.ObserveLatency(writeNodeCtx, indexingperf.NodeWriteStarved, time.Since(waitStarted))
 			}
-			if !handleCommand(<-q.otherCmdCh) {
+			if !handleOther(<-q.otherCmdCh) {
 				return
 			}
 			if s.holdingForCtrl {
@@ -155,7 +171,7 @@ func (q *Writer) run() {
 			if waitingForInput {
 				indexingperf.ObserveLatency(writeNodeCtx, indexingperf.NodeWriteStarved, time.Since(waitStarted))
 			}
-			if !handleCommand(raw) {
+			if !handleOther(raw) {
 				return
 			}
 			if s.holdingForCtrl {

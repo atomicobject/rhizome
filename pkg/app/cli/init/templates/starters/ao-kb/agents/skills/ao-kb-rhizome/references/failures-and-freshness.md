@@ -36,7 +36,7 @@ A knowledge-only shared account keeps `indexReady` and `modelReady` false by des
 | `Cannot query field "aOKBModelRecord"` or `"aOKBModel_<kind>"` | The interface has no root | `__type(name: "<Interface>") { possibleTypes { name } }`; `inventory.js` lists them when given the interface |
 | A model kind in YAML but not in the schema | Stale bindings, or a kind the pinned engine lacks | `ao-kb-setup`; a vault-local kind is AO's and the user's decision |
 | A model file's records all missing | No `notes.includes` line for the file | Rerun `refresh-bindings` or the index wrapper, which add missing includes through `rzm`; if either reports `ao_note_includes_failed`, the check's `note includes` row names the entries to add |
-| `semantic:` errors | No embedding provider | Use `find:`; label recall lexical |
+| `semantic:` errors | No embedding provider | Use `text:` on the same root; label recall lexical |
 | HTTP 503 `INDEX_INITIALIZING` | The runtime is starting | Wait and retry once |
 | `node(ref:)` returns null for a model record or conflict entry the typed root lists | A runtime that started before `notes.includes` changed, or a build before PR #175 | Read it through its typed root with a `ref` filter; restart the runtime or update the app |
 | "Publishing shared knowledge" keeps restarting | Files keep changing, so each receipt expires | Not a hang; it settles when edits stop |

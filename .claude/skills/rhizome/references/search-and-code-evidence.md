@@ -21,7 +21,7 @@ Use `rzm agent files` for literal paths, filenames, tags, frontmatter properties
 
 ## Typed and repeatable retrieval
 
-Use a saved `query-recipe` or schema-validated `ontology-query` for typed notes, typed relationships, the notes-only `search(query:, type:)` root, `semantic:` note/node surveys, ontology metadata, and bounded known-path document/code/test projections. This GraphQL layer is not a unified arbitrary code-search API.
+Use a saved `query-recipe` or schema-validated `ontology-query` for typed notes, typed relationships, the notes-only `search(query:, type:)` root, `semantic:` note/node surveys, `text:` exact-word matches on typed roots combined with `filters`, ontology metadata, and bounded known-path document/code/test projections. This GraphQL layer is not a unified arbitrary code-search API.
 
 Inspect `query-recipe list` before inventing a query. If no recipe fits, inspect the live `ontology-query-schema` before writing GraphQL; never guess root or field names.
 

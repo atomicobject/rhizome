@@ -85,6 +85,8 @@ func (e *executor) rootTypedNotes(ctx context.Context, typeName string, args map
 		records, err = e.propertyTypedNotes(ctx, propertyArgs, typeName, first)
 	case len(semanticArgs) > 0:
 		records, err = e.semanticTypedNotes(ctx, semanticArgs, typeName, first)
+	case args["text"] != nil:
+		records, err = e.textTypedNotes(ctx, stringValue(args["text"]), typeName, first)
 	default:
 		return e.indexedRootTypedNotes(ctx, typeName, args)
 	}

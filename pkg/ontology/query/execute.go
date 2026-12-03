@@ -273,10 +273,10 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 			if fetchFirst > publicRootFirstMax {
 				fetchFirst = publicRootFirstMax
 			}
-			selector := stringValue(args["find"]) != "" || args["property"] != nil || len(semanticArgList(args["semantic"])) > 0
+			selector := stringValue(args["find"]) != "" || args["property"] != nil || len(semanticArgList(args["semantic"])) > 0 || args["text"] != nil
 			if selector {
 				if offset >= publicRootFirstMax {
-					e.addError(path, fmt.Sprintf("%s(...) offset must be < %d for find, property, or semantic selection; narrow the query to continue", name, publicRootFirstMax))
+					e.addError(path, fmt.Sprintf("%s(...) offset must be < %d for find, property, semantic, or text selection; narrow the query to continue", name, publicRootFirstMax))
 					return nil, false
 				}
 				fetchFirst = min(fetchFirst, publicRootFirstMax-offset)

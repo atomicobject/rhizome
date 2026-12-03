@@ -29,7 +29,7 @@ func TestOntologyQuerySchemaCommandPrintsExecutableSDL(t *testing.T) {
 	require.Contains(t, stdout, `context: Section!`)
 	require.Contains(t, stdout, `followUps: Section!`)
 	require.Contains(t, stdout, `linked(type: String, first: Int = 20): [NoteNode!]!`)
-	require.Contains(t, stdout, `project(path: String, find: String, property: PropertyFilterInput, semantic: [String!], first: Int = 20, offset: Int = 0, filters: [FieldFilterInput!], sort: [SortInput!]): [Project!]!`)
+	require.Contains(t, stdout, `project(path: String, find: String, property: PropertyFilterInput, semantic: [String!], "Notes with one section, region, or record whose title or body contains every whitespace-separated word, ranked by relevance; filters and sort apply to at most 5000 matches." text: String, first: Int = 20, offset: Int = 0, filters: [FieldFilterInput!], sort: [SortInput!]): [Project!]!`)
 }
 
 func TestOntologyQueryCommandExecutesGraphQL(t *testing.T) {
@@ -349,7 +349,7 @@ func TestAgentOntologyQuerySchemaCommandOutputsJSON(t *testing.T) {
 	require.Contains(t, payload["schema"], "type Query")
 	require.Contains(t, payload["schema"], "type Project implements NoteNode")
 	require.Contains(t, payload["schema"], "Project note doc.")
-	require.Contains(t, payload["schema"], `project(path: String, find: String, property: PropertyFilterInput, semantic: [String!], first: Int = 20, offset: Int = 0, filters: [FieldFilterInput!], sort: [SortInput!]): [Project!]!`)
+	require.Contains(t, payload["schema"], `project(path: String, find: String, property: PropertyFilterInput, semantic: [String!], "Notes with one section, region, or record whose title or body contains every whitespace-separated word, ranked by relevance; filters and sort apply to at most 5000 matches." text: String, first: Int = 20, offset: Int = 0, filters: [FieldFilterInput!], sort: [SortInput!]): [Project!]!`)
 }
 
 func TestAgentOntologyQuerySchemaIncludesRelatedAndSelectedTypes(t *testing.T) {

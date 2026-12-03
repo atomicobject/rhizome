@@ -68,6 +68,32 @@ func FTS5QueryFromText(text string) string {
 	return strings.Join(out, " OR ")
 }
 
+// FTS5AllTermsQuery converts free-form text into a safe FTS5 MATCH expression
+// that requires every whitespace-separated word in the title or body column.
+// Each word is passed as a quoted string, so the index tokenizer decides where
+// it splits: "H₂O" stays one token and "soc_2" must appear as the phrase
+// "soc 2". No word is dropped. It returns "" when the text has no words.
+func FTS5AllTermsQuery(text string) string {
+	seen := map[string]struct{}{}
+	var out []string
+	for _, word := range strings.Fields(strings.ToLower(text)) {
+		// A chunk without a token character (unicode61: letters, numbers,
+		// private use) yields no token, and an empty phrase must not reach MATCH.
+		if strings.IndexFunc(word, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.Is(unicode.Co, r) }) < 0 {
+			continue
+		}
+		if _, ok := seen[word]; ok {
+			continue
+		}
+		seen[word] = struct{}{}
+		out = append(out, `"`+strings.ReplaceAll(word, `"`, `""`)+`"`)
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return "{title body} : (" + strings.Join(out, " AND ") + ")"
+}
+
 func fts5Tokens(text string) []string {
 	// We only emit tokens that are safe as FTS5 phrase terms, so we can quote
 	// each term and avoid operator parsing ("OR", "NOT", etc).
