@@ -1,3 +1,4 @@
+import { CITED_RECORD_QUERY, CITED_WARNING_QUERY } from "../api/graphql/operations";
 import { isFiniteNumber } from "../api/parse";
 import { publicWorkspaceRef } from "../api/client";
 import type {
@@ -7,18 +8,6 @@ import type {
   ViewTableRow,
 } from "../api/types";
 
-// This query uses the same locator as Open record. Keep the locator in variables
-// so a path containing quotes or GraphQL punctuation remains a literal value.
-const nodeQuery = `query SelectedRecord($ref: String!) {
-  node(ref: $ref) {
-    title ref { kind notePath fragment nodeId }
-    neighborhood(direction: BOTH, first: 10) {
-      edges { direction relation source { notePath fragment } target { notePath fragment } }
-      truncated
-    }
-  }
-}`;
-
 type CapturedValues = NonNullable<ViewTableRow["fields"]>;
 
 type Related = { role: string; ref: NodeRef };
@@ -26,7 +15,7 @@ type Related = { role: string; ref: NodeRef };
 function lookup(ref: NodeRef) {
   return {
     tool: "ontology_query",
-    arguments: { query: nodeQuery, variables: { ref: publicWorkspaceRef(ref) } },
+    arguments: { query: CITED_RECORD_QUERY, variables: { ref: publicWorkspaceRef(ref) } },
   };
 }
 
@@ -165,11 +154,7 @@ export function diagnosticTarget(issue: ValidationDiagnostic, label: string) {
   const statusLookup = {
     tool: "ontology_query",
     arguments: {
-      query: `query CurrentWarning($check: String!, $kind: String!, $key: String) {
-        validation(check: $check, scopeKind: $kind, scopeKey: $key) {
-          status generation publishedGeneration staleReason checks { name outcome issueCount issues(first: 100) { issueKey message path line } }
-        }
-      }`,
+      query: CITED_WARNING_QUERY,
       variables: {
         check: issue.check,
         kind: primary ? "note" : primaryPath ? "file" : "global",

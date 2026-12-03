@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -7,7 +8,7 @@ import { renderWithQueryClient as render } from "../../test/renderWithQueryClien
 import { useLocationSnapshot } from "../locationStore";
 import type { ChatCitation } from "./citation";
 import { CitationSourceStatus, MessageCitations } from "./CitationParts";
-import { matchQuote } from "./citationSource";
+import { matchQuote, openCitationSource } from "./citationSource";
 
 describe("matchQuote", () => {
   it("finds a quote whose line breaks differ from the page", () => {
@@ -178,6 +179,28 @@ describe("Open source", () => {
     window.history.pushState({}, "", "/notes/pilot");
     fireEvent(window, new PopStateEvent("popstate"));
     await waitFor(() => expect(screen.getByRole("status")).toBeEmptyDOMElement());
+  });
+
+  it("cancels reopening when navigation takes the reader to another note with the same passage", async () => {
+    const citation: ChatCitation = {
+      ...chatQuote("session", "1"),
+      source: { kind: "note", title: "First decision", route: "/notes?note=first.md" },
+    };
+
+    const second = "/notes?note=second.md";
+    render(
+      <Page citations={[]}>
+        <Routed path={second}>
+          <p>{citation.text}</p>
+        </Routed>
+      </Page>,
+    );
+    const opening = openCitationSource(citation, new QueryClient());
+    window.history.pushState({}, "", second);
+    fireEvent(window, new PopStateEvent("popstate"));
+    await opening;
+    expect(screen.getByText(citation.text)).not.toHaveAttribute("data-cited-source");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
   it("marks a cited record and says when its values have changed", async () => {

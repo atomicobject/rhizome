@@ -497,9 +497,8 @@ export async function openCitationSource(citation: ChatCitation, queryClient: Qu
     return;
   }
 
-  const { pathname } = window.location;
-
-  const live = () => run === opening && window.location.pathname === pathname;
+  const openedRoute = here();
+  const live = () => run === opening && here() === openedRoute;
   let find = target.find;
   const { state, viewId } = citation.source;
   const panelRow = state?.startsWith("{") && decodeJson(state, isJsonObject)?.recordPanelRow;

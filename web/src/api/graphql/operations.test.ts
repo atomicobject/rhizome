@@ -5,7 +5,12 @@ import { buildSchema, Kind, parse, validate, type FieldNode, type SelectionSetNo
 import { describe, expect, it } from "vitest";
 
 import { GRAPHQL_EXPLORER_QUERY } from "../../components/GraphQLExplorer";
-import { PUBLIC_LOCAL_GRAPH_QUERY, PUBLIC_NODE_DETAIL_QUERY } from "./operations";
+import {
+  CITED_RECORD_QUERY,
+  CITED_WARNING_QUERY,
+  PUBLIC_LOCAL_GRAPH_QUERY,
+  PUBLIC_NODE_DETAIL_QUERY,
+} from "./operations";
 
 const publicSchema = buildSchema(
   readFileSync(
@@ -22,6 +27,8 @@ describe("public GraphQL operations", () => {
     ["node detail", PUBLIC_NODE_DETAIL_QUERY],
     ["local graph", PUBLIC_LOCAL_GRAPH_QUERY],
     ["explorer default", GRAPHQL_EXPLORER_QUERY],
+    ["record behind a selection", CITED_RECORD_QUERY],
+    ["current status of a selected warning", CITED_WARNING_QUERY],
   ])("keeps the %s operation valid against the public schema", (_name, query) => {
     const errors = validate(publicSchema, parse(query));
 
