@@ -364,7 +364,8 @@ export function LogTab({ k, decisions, logs, logged }: {
     .sort((a, b) => b.date.localeCompare(a.date));
   const logPath = (claim: Claim) => {
     const [product, ...others] = claim.products.filter((name) => name !== "*");
-    const selected = k.product || (others.length === 0 ? product : undefined);
+    const selected = k.product || (others.length === 0 ? product : undefined) || k.d.selectedProduct;
+    if (selected && selected === k.d.selectedProduct) return `products/${selected}/${LOG}`;
     return logs.find((file) => selected && file.product === selected)?.path ?? LOG;
   };
   const unlogged = decisions.filter((c) => !logged.has(c.slug));

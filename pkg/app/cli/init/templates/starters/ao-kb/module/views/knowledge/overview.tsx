@@ -25,7 +25,7 @@ import {
 } from "./lib/site.ts";
 import type { Site } from "./lib/site.ts";
 import { cmp } from "./lib/kinds.ts";
-import { inProduct, knowledgeProducts, productLabel } from "./lib/decisions.ts";
+import { inProduct, knowledgeProductOwner, knowledgeProducts, productLabel } from "./lib/decisions.ts";
 import {
   GapLink,
   Incomplete,
@@ -34,6 +34,7 @@ import {
   RecordTitle,
   label,
   plural,
+  useKbFacts,
   useSite,
 } from "./site/data.tsx";
 import { KindLegend, TopicMap } from "./site/map.tsx";
@@ -45,13 +46,17 @@ import { AreaHeader, AreaTabs, ProductFilter, useProductLabels } from "./area-ta
 type Tagged = { path: string; products: string[] | null };
 /** The site narrowed to one product's claims and sources (and those tagged for every product), with
  * only the concepts that hold any of the claims. Artifacts and maps of content stay whole. */
-function productSite(site: Site, productsOf: Map<string, string[]>, product: string): Site {
+function productSite(
+  site: Site, productsOf: Map<string, string[]>, product: string, owners: readonly string[] = [],
+): Site {
   const tagged = (path: string) => inProduct(productsOf.get(path) ?? [], product);
   const assertion = site.assertions.filter((a) => tagged(a.path));
   const keep = new Set(assertion.map((a) => a.path));
-  const concept = site.concepts.filter((c) =>
-    [...(c.linkedAssertions ?? []), ...(c.linkingAssertions ?? [])].some((l) => keep.has(l.path)),
-  );
+  const concept = site.concepts.filter((c) => {
+    const owner = knowledgeProductOwner(c.path, owners);
+    return (!owner || owner === product) &&
+      [...(c.linkedAssertions ?? []), ...(c.linkingAssertions ?? [])].some((l) => keep.has(l.path));
+  });
   const coverage = Object.fromEntries(
     ROOTS.map((root) => {
       const short = site.incomplete.find((r) => r.root === root);
@@ -282,6 +287,8 @@ const TABS = [
 function OverviewBody({ site }: { site: Site }) {
   const params = useViewParams(),
     { setViewParams } = usePageNavigation();
+  const facts = useKbFacts();
+  const owners = facts.data?.knowledgeOwners;
   const tab = TABS.some((t) => t.value === params.tab) ? (params.tab as string) : "topics";
   const product = typeof params.product === "string" ? params.product : "";
   // Claims and sources each carry products:; one read tags both by path.
@@ -306,21 +313,26 @@ function OverviewBody({ site }: { site: Site }) {
       new Map(
         [...(claims.data?.assertion ?? []), ...(claims.data?.source ?? [])].map((a) => [
           a.path,
-          knowledgeProducts(a.products),
+          knowledgeProducts(a.products, a.path, owners),
         ]),
       ),
-    [claims.data],
+    [claims.data, owners],
   );
   const products = useMemo(
     () =>
-      [...new Set((claims.data?.assertion ?? []).flatMap((a) => a.products ?? []))]
+      [...new Set([
+        ...(owners ?? []),
+        ...(claims.data?.assertion ?? []).flatMap((a) => a.products ?? []),
+        ...[...productsOf.values()].flat(),
+      ])]
         .filter((p) => p !== "*")
         .sort(),
-    [claims.data],
+    [productsOf, owners, claims.data],
   );
+  const productRead = sectionStatus(claims, facts);
   const shown = useMemo(
-    () => (product && claims.data ? productSite(site, productsOf, product) : site),
-    [site, productsOf, product, claims.data],
+    () => (product && claims.data ? productSite(site, productsOf, product, owners) : site),
+    [site, productsOf, product, claims.data, owners],
   );
   return (
     <>
@@ -342,12 +354,12 @@ function OverviewBody({ site }: { site: Site }) {
         value={product}
         onChange={(v) => setViewParams({ product: v || null })}
       />
-      {product && !claims.data ? (
+      {product && productRead.status !== "ready" ? (
         // Never show the whole KB under one product's name while its tags are unread.
-        claims.error ? (
+        productRead.status === "error" ? (
           <p role="alert" className="ak-footnote">
             Could not read product tags, so nothing is shown for this product:{" "}
-            {String((claims.error as Error).message ?? claims.error)}
+            {productRead.error.message}
           </p>
         ) : (
           <p role="status" className="ak-footnote">
@@ -355,17 +367,17 @@ function OverviewBody({ site }: { site: Site }) {
           </p>
         )
       ) : null}
-      {(!product || claims.data) && tab === "topics" && (
+      {(!product || productRead.status === "ready") && tab === "topics" && (
         <Topics
           site={shown}
           product={product}
           dropped={site.concepts.length - shown.concepts.length}
         />
       )}
-      {(!product || claims.data) && tab === "holdings" && (
+      {(!product || productRead.status === "ready") && tab === "holdings" && (
         <Holdings site={shown} product={product} />
       )}
-      {(!product || claims.data) && tab === "sources" && (
+      {(!product || productRead.status === "ready") && tab === "sources" && (
         <SourcesByDate site={shown} product={product} />
       )}
       <p className="ak-footnote">

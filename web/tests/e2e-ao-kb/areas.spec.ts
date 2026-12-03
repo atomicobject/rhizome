@@ -156,10 +156,8 @@ test("Home's areas open the pages that hold their counts", async ({ page }) => {
     );
 
   await expect(areas).toContainText(fixture().areas);
-  // Products side by side only where claims belong to more than one.
-  await expect(f.getByRole("region", { name: "Products", exact: true })).toHaveCount(
-    fixture().products.length ? 1 : 0,
-  );
+  // Both fixtures project a single product, even when the account offers other filters.
+  await expect(f.getByRole("region", { name: "Products", exact: true })).toHaveCount(0);
   await areas.getByRole("link", { name: "Decisions", exact: true }).click();
   await expect(h1(page, "Decisions")).toBeVisible();
 });
@@ -392,6 +390,39 @@ test("Decisions reads the selected product's log and recognizes its logged claim
   await page.goto(area("decisions", { tab: "log", product: "beta" }));
   await expect(log.getByText("beta decision entry", { exact: true })).toBeVisible();
   await expect(log.getByText("alpha decision entry", { exact: true })).toHaveCount(0);
+});
+
+test("the first product decision points to its own log", async ({ page, context }) => {
+  test.skip(test.info().project.name !== "product");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const logPath = "products/alpha/decisions.md";
+
+  await page.route(
+    (url) => url.searchParams.get("path") === logPath,
+    (route) => route.fulfill({ status: 404, json: { error: "File not found" } }),
+  );
+  await page.goto(area("decisions", { tab: "log", product: "alpha" }));
+  const view = content(page);
+
+  await view.getByRole("button", { name: "Draft log entry" }).click();
+
+  for (const label of ["Draft this entry", "Append this entry"]) {
+    const request = view.locator(".ak-request").filter({ hasText: label });
+
+    await request.getByRole("button", { name: "More ways to use this request" }).click();
+    await view.getByRole("menuitemradio", { name: "Copy request" }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(logPath);
+  }
+});
+
+test("an untagged source belongs to its product folder", async ({ page }) => {
+  test.skip(test.info().project.name !== "product");
+  const view = content(page);
+
+  await page.goto(area("overview", { tab: "sources", product: "alpha" }));
+  await expect(view.getByText(/1 with no date/)).toBeVisible();
+  await page.goto(area("overview", { tab: "sources", product: "beta" }));
+  await expect(view.getByText(/none with no date/)).toBeVisible();
 });
 
 test("Briefings uses the selected product's artifacts and deliverable count", async ({ page }) => {

@@ -41,4 +41,10 @@ test('a knowledge note with no products tag, or an empty list, is shared by ever
   assert.equal(inProduct(knowledgeProducts([]), 'alpha'), true);
   assert.equal(inProduct(knowledgeProducts(['beta']), 'alpha'), false);
   assert.deepEqual(knowledgeProducts('alpha'), ['alpha']);
+  const products = ['alpha', 'beta'];
+  assert.deepEqual(knowledgeProducts(['beta'], 'assertions/alpha/a.md', products), ['alpha']);
+  assert.deepEqual(knowledgeProducts([], 'sources/alpha/a.md', products), ['alpha']);
+  assert.deepEqual(knowledgeProducts([], 'artifacts/01_define/alpha/a.md', products), ['alpha']);
+  assert.deepEqual(knowledgeProducts([], 'sources/interviews/a.md', products), ['*']);
+  assert.deepEqual(knowledgeProducts([], 'sources/alpha/a.md', []), ['*']);
 });

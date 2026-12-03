@@ -113,11 +113,13 @@ export function useKbFacts() {
         new Set(data.products).size === data.products.length
           ? data.products
           : includeUntagged ? [] : undefined;
+      const selectedProduct = knownContext && productSlug(data.product) ? data.product : undefined;
       return {
         profile:
           data && "profile" in data && typeof data.profile === "string" ? data.profile : undefined,
         products,
-        selectedProduct: knownContext && productSlug(data.product) ? data.product : undefined,
+        selectedProduct,
+        knowledgeOwners: selectedProduct ? [selectedProduct] : products ?? [],
         includeUntagged,
         // A vault registered by path shows its folder name, as the workspace shows it.
         vault:

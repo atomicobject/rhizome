@@ -1,7 +1,7 @@
 // Definition & delivery's Readiness tab: the current phase's exit criteria and what each rests on,
 // the next phase's entry criteria, and the requests that check readiness.
 import { Dash, Section } from "@rhizome/kit";
-import { inProduct, knowledgeProducts } from "./lib/decisions.ts";
+import { inProduct } from "./lib/decisions.ts";
 import { CONFIDENCES, REQUESTS, coverage, phaseLabel, phaseSlug } from "./lib/delivery.ts";
 import type { Phase } from "./lib/delivery.ts";
 import { Request } from "./request.tsx";
@@ -25,7 +25,7 @@ export function ReadinessTab({ k }: { k: K }) {
   const { d, product } = k;
   const { current, now, met } = standing(d);
   const next = now && d.phases[d.phases.indexOf(now) + 1];
-  const claims = d.claims.filter((c) => inProduct(knowledgeProducts(c.products), product));
+  const claims = d.claims.filter((c) => inProduct(c.products, product));
   const rows = coverage(
     claims,
     d.phases.map((p) => p.slug),

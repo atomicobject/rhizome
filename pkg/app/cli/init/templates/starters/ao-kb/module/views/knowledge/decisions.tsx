@@ -106,7 +106,11 @@ async function readLogs(products: string[]) {
   return logs.filter((log) => log !== undefined);
 }
 
-export async function readDecisions(products: string[] = []) {
+export async function readDecisions(
+  products: string[] = [],
+  knowledgeOwners: readonly string[] = [],
+  selectedProduct?: string,
+) {
   const [knowledge, model, phase, logs] = await Promise.all([
     graphql<Knowledge>(`
       {
@@ -167,7 +171,7 @@ export async function readDecisions(products: string[] = []) {
       headline: a.headline || a.title,
       kind: a.kind ?? "",
       confidence: a.confidence ?? "",
-      products: knowledgeProducts(a.products),
+      products: knowledgeProducts(a.products, a.path, knowledgeOwners),
       attestation: a.attestation ?? undefined,
       source: a.provenanceSource ?? undefined,
       speaker: a.provenanceSpeaker ?? undefined,
@@ -180,10 +184,12 @@ export async function readDecisions(products: string[] = []) {
   });
   return {
     claims,
+    declaredProducts: [...knowledgeOwners, ...knowledge.all.flatMap((claim) => claim.products ?? [])],
     bySlug: new Map(claims.map((c) => [c.slug, c])),
     conflicts: knowledge.conflictEntry.map(toConflict).sort(conflictOrder),
     tensions: phase ? parseTensions(phase) : [],
     logs,
+    selectedProduct,
     log: logs.flatMap((log) => log.entries),
     ...model,
     incomplete: [...model.incomplete, ...incompleteModelRoots(knowledge)],
@@ -200,8 +206,8 @@ export function useDecisions() {
     ...[selected, product].filter(productSlug),
   ]).sort();
   return useQuery({
-    queryKey: ["ao-kb", "decisions", products],
-    queryFn: () => readDecisions(products),
+    queryKey: ["ao-kb", "decisions", products, selected, facts.data?.knowledgeOwners],
+    queryFn: () => readDecisions(products, facts.data?.knowledgeOwners, selected),
     enabled: !facts.isPending,
   });
 }
@@ -222,7 +228,7 @@ function Body({
   const product = typeof params.product === "string" ? params.product : "";
   const products = useMemo(
     () =>
-      uniq(d.claims.flatMap((c) => c.products))
+      uniq([...d.declaredProducts, ...d.claims.flatMap((c) => c.products)])
         .filter((p) => p !== "*")
         .sort(),
     [d],

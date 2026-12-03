@@ -105,7 +105,7 @@ type Artifacts = {
 
 /** The artifacts that exist and the deliverables each phase expects, read once for this view and
  * Home, so both count deliverables the same way. */
-export async function readDeliverableInputs() {
+export async function readDeliverableInputs(knowledgeOwners: readonly string[] = []) {
   const [data, expected] = await Promise.all([
     graphql<Artifacts>(`
       {
@@ -140,7 +140,7 @@ export async function readDeliverableInputs() {
     artifactsComplete: incomplete.length === 0,
     arts: data.artifact.map((a): Art => ({
       ...a,
-      products: knowledgeProducts(a.products),
+      products: knowledgeProducts(a.products, a.path, knowledgeOwners),
       placeholder: a.frontmatter?.placeholder === true,
       claimRefs: a.additionalAssertionReferencesCount,
       sourceRefs: a.sourceReferencesCount,
@@ -160,7 +160,7 @@ type SourceNode = {
 };
 export type ScopeConfig = { scopeSource?: string; scopeSection?: string };
 
-export async function readDelivery(config: ScopeConfig) {
+export async function readDelivery(config: ScopeConfig, knowledgeOwners: readonly string[] = []) {
   const [model, knowledge, source, state, phases, detail, made] = await Promise.all([
     readScope(),
     graphql<Claims>(`
@@ -195,12 +195,16 @@ export async function readDelivery(config: ScopeConfig) {
     readVaultText(".kb/config/phase-state.md"),
     readVaultText(".kb/config/phases.md"),
     readVaultText(".kb/config/phase-detail.md"),
-    readDeliverableInputs(),
+    readDeliverableInputs(knowledgeOwners),
   ]);
   const node = source?.node;
   return {
     ...model,
-    claims: knowledge.assertion,
+    claims: knowledge.assertion.map((claim) => ({
+      ...claim,
+      products: knowledgeProducts(claim.products, claim.path, knowledgeOwners),
+    })),
+    declaredProducts: [...knowledgeOwners, ...knowledge.assertion.flatMap((claim) => claim.products ?? [])],
     ...made,
     incomplete: [...model.incomplete, ...incompleteModelRoots(knowledge), ...made.incomplete],
     source: node?.content

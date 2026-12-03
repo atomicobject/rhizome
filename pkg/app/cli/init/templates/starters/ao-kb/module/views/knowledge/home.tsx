@@ -330,7 +330,7 @@ function SinceIngestion({ site, fields }: { site: Site; fields: Record<string, s
 function HomeBody({ site, vault }: { site: Site; vault: string }) {
   const files = useHomeFiles(),
     decisions = useDecisions(),
-    made = useQuery({ queryKey: ["ao-kb", "deliverable-inputs"], queryFn: readDeliverableInputs }),
+    made = useQuery({ queryKey: ["ao-kb", "deliverable-inputs"], queryFn: () => readDeliverableInputs() }),
     model = useModel();
   const rows = model.data?.rows ?? [];
   const fields = files.data?.fields ?? {};

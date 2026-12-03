@@ -95,15 +95,31 @@ const links = (text: string) =>
 const cfIds = (text: string) => uniq(text.match(/\bcf-\d+\b/g) ?? []);
 
 export const slugOf = (path: string) => path.split("#")[0].split("/").pop()!.replace(/\.md$/, "");
+/** Match the compiler's owned knowledge folders using registered product names. */
+export function knowledgeProductOwner(path: string, knownProducts: readonly string[]) {
+  const [root, folder, child, ...rest] = path.split("/");
+  if (!folder || !child || !["assertions", "sources", "concepts", "artifacts"].includes(root)) return;
+  if (knownProducts.includes(folder)) return folder;
+  if (root === "artifacts" && rest.length && !folder.startsWith("_") && knownProducts.includes(child))
+    return child;
+}
+
 /** A knowledge note's product tags. A missing `products` is shared (the compiler admits it for
  * every product), so it reads as `*`. GraphQL returns a missing list as `[]`, and product mode never
  * admits a note whose `products` is an explicit `[]`, so an empty list here means shared too. */
-export const knowledgeProducts = (products: string[] | string | null | undefined): string[] =>
-  products == null || products === "" || (Array.isArray(products) && !products.length)
+export function knowledgeProducts(
+  products: string[] | string | null | undefined,
+  path = "",
+  knownProducts: readonly string[] = [],
+): string[] {
+  const owner = knowledgeProductOwner(path, knownProducts);
+  if (owner) return [owner];
+  return products == null || products === "" || (Array.isArray(products) && !products.length)
     ? ["*"]
     : Array.isArray(products)
       ? products
       : [products];
+}
 /** A record tagged `*` belongs to every product. */
 export const inProduct = (products: string[] | undefined, product: string, includeUntagged = false) =>
   !product ||

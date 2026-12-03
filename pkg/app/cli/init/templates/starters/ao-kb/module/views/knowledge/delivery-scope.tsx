@@ -7,7 +7,7 @@ import type { ViewNodeRef } from "@rhizome/kit";
 import { refKey } from "./lib/knowledge.ts";
 import { HORIZONS, kindLabel, lensOf } from "./lib/lenses.ts";
 import type { ModelRow } from "./lib/lenses.ts";
-import { inProduct, knowledgeProducts } from "./lib/decisions.ts";
+import { inProduct } from "./lib/decisions.ts";
 import type { ScopeCall } from "./lib/decisions.ts";
 import { NO_HORIZON, SCOPE_KINDS, horizonGrid, rowLabel, str, titled } from "./lib/delivery.ts";
 import type { Lane, ScopeRow } from "./lib/delivery.ts";
@@ -167,7 +167,7 @@ function SourceScope({ k }: { k: K }) {
   const productsOf = new Map(
     d.claims.map((c) => [
       c.path.split("/").pop()!.replace(/\.md$/, ""),
-      knowledgeProducts(c.products),
+      c.products,
     ]),
   );
   const bullets = (d.source?.bullets ?? []).filter(
@@ -176,7 +176,7 @@ function SourceScope({ k }: { k: K }) {
   );
   const cited = new Set(bullets.flatMap((b) => b.claims));
   const never = d.claims
-    .filter((c) => c.horizon === "never" && inProduct(knowledgeProducts(c.products), product))
+    .filter((c) => c.horizon === "never" && inProduct(c.products, product))
     .filter((c) => !cited.has(c.path.split("/").pop()!.replace(/\.md$/, "")));
   const into = bullets.filter((b) => !b.out),
     out = bullets.filter((b) => b.out);

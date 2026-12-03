@@ -369,6 +369,7 @@ function Body({
   const products = useMemo(
     () =>
       uniq([
+        ...d.declaredProducts,
         ...d.claims.flatMap((c) => c.products ?? []),
         ...(model ?? []).flatMap((r) => r.products),
         product,
@@ -493,12 +494,13 @@ function Body({
 export default function Delivery() {
   const config = (useViewConfiguration() ?? {}) as ScopeConfig;
   const { query, site } = useSite(),
+    facts = useKbFacts(),
     delivery = useQuery({
-      queryKey: ["ao-kb", "delivery", config.scopeSource ?? "", config.scopeSection ?? ""],
-      queryFn: () => readDelivery(config),
+      queryKey: ["ao-kb", "delivery", config.scopeSource ?? "", config.scopeSection ?? "", facts.data?.knowledgeOwners],
+      queryFn: () => readDelivery(config, facts.data?.knowledgeOwners),
+      enabled: !facts.isPending,
     }),
     model = useModel(),
-    facts = useKbFacts(),
     { product } = useViewParams(),
     markReady = useMarkReady();
   useEffect(() => {
