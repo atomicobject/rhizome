@@ -59,14 +59,20 @@ test("selected table records keep their source when a message is sent from Probl
   request,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install({ time: new Date("2026-01-01T09:00:00Z") });
   await page.goto("/notes/tv-work-item");
   await chooseView(page, "Table");
   const table = page.locator("table.configured-view__table");
+  // Attach before the first selection's delayed Record pane opens.
+  await page.clock.pauseAt(new Date("2026-01-01T10:00:00Z"));
   await table.getByRole("checkbox", { name: "Select East beacon timing", exact: true }).check();
   await table.getByRole("checkbox", { name: "Select Harbor map refresh", exact: true }).check();
   await page.getByRole("button", { name: "Add to chat", exact: true }).click();
   const chat = page.getByRole("complementary", { name: "Chat" });
   await expect(chat.getByRole("textbox", { name: "Message" })).toBeVisible();
+  await page.clock.fastForward(1000);
+  await page.clock.resume();
+  await expect(chat.getByRole("tab", { name: "Record" })).toBeVisible();
   await page
     .getByRole("button", { name: /^Problems(?: \d+)?$/ })
     .first()
