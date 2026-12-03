@@ -377,8 +377,8 @@ const QUIET_MS = 250;
 
 const LIMIT_MS = 6000;
 
-/** Waits for the page to settle, then searches it once. Null when another open took over. */
-function whenSettled(find: () => Found, queryClient: QueryClient, live: () => boolean) {
+/** An undefined match waits for its requested reading surface to mount. */
+function whenSettled(find: () => Found | undefined, queryClient: QueryClient, live: () => boolean) {
   return new Promise<Found | null>((resolve) => {
     const started = performance.now();
     let changed = started;
@@ -389,17 +389,27 @@ function whenSettled(find: () => Found, queryClient: QueryClient, live: () => bo
     const check = () => {
       const now = performance.now();
 
-      const settled =
-        (now - changed >= QUIET_MS && !queryClient.isFetching()) || now - started >= LIMIT_MS;
-
-      if (live() && !settled) {
-        window.setTimeout(check, 100);
+      if (!live()) {
+        observer.disconnect();
+        resolve(null);
 
         return;
       }
 
-      observer.disconnect();
-      resolve(live() ? find() : null);
+      const expired = now - started >= LIMIT_MS;
+
+      if (expired || (now - changed >= QUIET_MS && !queryClient.isFetching())) {
+        const found = find();
+
+        if (found || expired) {
+          observer.disconnect();
+          resolve(found ?? { kind: "gone" });
+
+          return;
+        }
+      }
+
+      window.setTimeout(check, 100);
     };
 
     window.setTimeout(check, QUIET_MS);
@@ -499,7 +509,7 @@ export async function openCitationSource(citation: ChatCitation, queryClient: Qu
 
   const openedRoute = here();
   const live = () => run === opening && here() === openedRoute;
-  let find = target.find;
+  let find: () => Found | undefined = target.find;
   const { state, viewId } = citation.source;
   const panelRow = state?.startsWith("{") && decodeJson(state, isJsonObject)?.recordPanelRow;
 
@@ -510,13 +520,11 @@ export async function openCitationSource(citation: ChatCitation, queryClient: Qu
 
     const selected = await whenSettled(
       () => {
-        const match = [...document.querySelectorAll<HTMLElement>(`${view} ${row}`)].filter((el) =>
+        const match = [...document.querySelectorAll<HTMLElement>(`${view} ${row}`)].find((el) =>
           readable(el),
         );
 
-        return match.length === 1 && match[0]
-          ? { kind: "here", element: match[0] }
-          : { kind: "gone" };
+        return match ? { kind: "here", element: match } : { kind: "gone" };
       },
       queryClient,
       live,
@@ -527,13 +535,14 @@ export async function openCitationSource(citation: ChatCitation, queryClient: Qu
     if (selected.kind === "here") {
       selected.element.focus({ preventScroll: true });
       openRecordPane();
+      find = () => {
+        const record = [...document.querySelectorAll(`${view}${panel}`)].find((el) => readable(el));
+
+        return record ? findOnPage(citation, record) : undefined;
+      };
+    } else {
+      find = () => selected;
     }
-
-    find = () => {
-      const record = [...document.querySelectorAll(`${view}${panel}`)].find((el) => readable(el));
-
-      return record ? findOnPage(citation, record) : { kind: "gone" };
-    };
   }
 
   const found = await whenSettled(find, queryClient, live);

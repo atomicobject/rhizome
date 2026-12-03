@@ -254,6 +254,59 @@ describe("Open source", () => {
     );
   });
 
+  it("restores a record pane when its row appears in two table groups", async () => {
+    const key = "review.md:";
+
+    const citation: ChatCitation = {
+      ...chatQuote("session", "1"),
+      source: {
+        kind: "view",
+        title: "Review",
+        route: "/notes/pilot",
+        viewId: "review",
+        state: JSON.stringify({ recordPanelRow: key }),
+      },
+    };
+
+    const revealRecord = () => {
+      screen.getByTestId("record").hidden = false;
+    };
+
+    render(
+      <Page citations={[]}>
+        <section data-cite-view-id="review">
+          <table>
+            <tbody>
+              {["East", "West"].map((group) => (
+                <tr
+                  key={group}
+                  data-row-key={key}
+                  data-group-key={group}
+                  tabIndex={-1}
+                  onFocus={revealRecord}
+                >
+                  <td>Review</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+        <article
+          hidden
+          data-testid="record"
+          data-cite-view-id="review"
+          data-cite-reading-panel={key}
+          data-cite-record-path="review.md"
+        >
+          <p>{citation.text}</p>
+        </article>
+      </Page>,
+    );
+    await openCitationSource(citation, new QueryClient());
+    expect(screen.getByText(citation.text)).toHaveFocus();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
   it("does not mark a different warning with the same title and owning note", async () => {
     const primary = { kind: "NOTE", notePath: "notes/review.md" };
 

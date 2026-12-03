@@ -128,7 +128,7 @@ test("reopening a structured note quote restores its child record and presentati
   if (ref.fragment) expect(decodeURIComponent(url.hash.slice(1))).toBe(ref.fragment);
 });
 
-test("Open source restores the selected table row's Record pane after attaching opens Chat", async ({
+test("Open source restores a Record pane quote after visiting a different collection", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -148,6 +148,9 @@ test("Open source restores the selected table row's Record pane after attaching 
     source: { path: "notes/type-views/items/east-beacon.md" },
   });
   expect(quote).not.toHaveProperty("inspection");
+  const collections = page.getByRole("region", { name: "Collections" });
+  await collections.getByRole("button", { name: /^Lane projects \(\d+\)$/ }).click();
+  await expect(page).toHaveURL(/\/notes\/tv-project(?:\?|$)/);
   await page
     .getByRole("button", { name: "Citation 1: Retime the east beacon", exact: true })
     .click();
