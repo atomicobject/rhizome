@@ -529,12 +529,12 @@ export const REQUESTS = {
   scopeRecord: (s: ScopeCall) =>
     `/ao-kb:curate record the answer to scope call ${s.id} once I tell you which option was chosen (${s.options.map((o) => o.id).join(", ")}). ` +
     `Update artifacts/_assets/_model/scope-questions.yaml${s.touches.length ? ` and the rows it touches (${s.touches.join(", ")})` : ""}, and propose a decisions.md entry. Append nothing to decisions.md until I confirm.`,
-  logDraft: (claim: Claim) =>
-    `/ao-kb:curate propose a decision log entry for ${claim.path}${forProduct(claim.products.filter((p) => p !== "*").join(", "))}.` +
+  logDraft: (claim: Claim, logPath: string) =>
+    `/ao-kb:curate propose an entry for ${logPath} from ${claim.path}${forProduct(claim.products.filter((p) => p !== "*").join(", "))}.` +
     (claim.connections.length
       ? ` Use its linked claims for Why and Rejected: ${claim.connections.map((c) => `${c.slug} (${c.relation})`).join(", ")}.`
       : "") +
-    " Tell me what Revisit if should be and who on the client's side should confirm. Append nothing to decisions.md until I confirm.",
-  logAppend: (claim: Claim, entry: string) =>
-    `/ao-kb:curate append this entry to decisions.md, newest first, for ${claim.path}. Fill each bracketed gap with me first, and do not append without a Confirmed by name.\n\n${entry}`,
+    ` Tell me what Revisit if should be and who on the client's side should confirm. Append nothing to ${logPath} until I confirm.`,
+  logAppend: (claim: Claim, entry: string, logPath: string) =>
+    `/ao-kb:curate append this entry to ${logPath}, newest first, for ${claim.path}. Fill each bracketed gap with me first, and do not append without a Confirmed by name.\n\n${entry}`,
 };

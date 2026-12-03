@@ -226,6 +226,7 @@ function FollowUpsTab({ rows }: { rows: ModelRow[] }) {
 // ---- Briefings
 function BriefingsTab({ k, followUps }: { k: K; followUps: ModelRow[] }) {
   const { d, product } = k;
+  const artifacts = d.arts.filter((a) => inProduct(a.products, product));
   const shown = (kind: string) => scopeRows(k, kind);
   const features = shown("feature"),
     capabilities = shown("capability");
@@ -238,7 +239,7 @@ function BriefingsTab({ k, followUps }: { k: K; followUps: ModelRow[] }) {
   const contested = capabilities.filter((r) => r.v.agreement === "contested").length;
   const overdue = followUps.filter((r) => isOpen(r) && isOverdue(r)).length;
   const notWritten = d.artifactsComplete && d.expected
-    ? deliverables(d.expected, d.arts)
+    ? deliverables(d.expected, artifacts)
         .flatMap((g) => g.rows)
         .filter((r) => r.state !== "present").length
     : undefined;
@@ -249,7 +250,7 @@ function BriefingsTab({ k, followUps }: { k: K; followUps: ModelRow[] }) {
     "meeting-prep": `${plural(calls.length, "open scope call")}, ${plural(overdue, "overdue follow-up")}`,
   };
   const existing = (type: string) =>
-    d.arts.filter((a) => a.artifactType === type || slugOf(a.path).startsWith(type));
+    artifacts.filter((a) => a.artifactType === type || slugOf(a.path).startsWith(type));
   const last = (type: string) => {
     const found = existing(type);
     return found.length ? (

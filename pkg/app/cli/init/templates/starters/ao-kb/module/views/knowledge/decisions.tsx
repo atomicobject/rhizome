@@ -38,7 +38,7 @@ import {
   toScopeCall,
 } from "./lib/decisions.ts";
 import type { Claim } from "./lib/decisions.ts";
-import { Incomplete, useKbFacts, useSite } from "./site/data.tsx";
+import { Incomplete, productSlug, useKbFacts, useSite } from "./site/data.tsx";
 import { AreaHeader, AreaTabs, ProductFilter } from "./area-tabs.tsx";
 import { ModelFreshness } from "./parts.tsx";
 import { modelRows } from "./delivery-parts.tsx";
@@ -94,8 +94,20 @@ async function readModelCalls() {
   };
 }
 
-export async function readDecisions() {
-  const [knowledge, model, phase, log] = await Promise.all([
+async function readLogs(products: string[]) {
+  const files = [
+    { path: LOG, product: "" },
+    ...products.map((product) => ({ path: `products/${product}/${LOG}`, product })),
+  ];
+  const logs = await Promise.all(files.map(async (file) => {
+    const text = await readVaultText(file.path);
+    return text === undefined ? undefined : { ...file, entries: parseLog(text) };
+  }));
+  return logs.filter((log) => log !== undefined);
+}
+
+export async function readDecisions(products: string[] = []) {
+  const [knowledge, model, phase, logs] = await Promise.all([
     graphql<Knowledge>(`
       {
         all: assertion(first: 5000) {
@@ -143,7 +155,7 @@ export async function readDecisions() {
     `),
     readModelCalls(),
     readVaultText(PHASE_STATE),
-    readVaultText(LOG),
+    readLogs(products),
   ]);
   const bodies = new Map([...knowledge.question, ...knowledge.decision].map((b) => [b.path, b]));
   const settled = settledBy(knowledge.all);
@@ -171,16 +183,28 @@ export async function readDecisions() {
     bySlug: new Map(claims.map((c) => [c.slug, c])),
     conflicts: knowledge.conflictEntry.map(toConflict).sort(conflictOrder),
     tensions: phase ? parseTensions(phase) : [],
-    /** `null` when the KB has no decisions.md. */
-    log: log === undefined ? null : parseLog(log),
+    logs,
+    log: logs.flatMap((log) => log.entries),
     ...model,
     incomplete: [...model.incomplete, ...incompleteModelRoots(knowledge)],
   };
 }
 export type Data = Awaited<ReturnType<typeof readDecisions>>;
 /** The Decisions area's reads, shared with Home through one cache entry. */
-export const useDecisions = () =>
-  useQuery({ queryKey: ["ao-kb", "decisions"], queryFn: readDecisions });
+export function useDecisions() {
+  const facts = useKbFacts();
+  const { product } = useViewParams();
+  const selected = facts.data?.selectedProduct;
+  const products = uniq([
+    ...(facts.data?.products ?? []),
+    ...[selected, product].filter(productSlug),
+  ]).sort();
+  return useQuery({
+    queryKey: ["ao-kb", "decisions", products],
+    queryFn: () => readDecisions(products),
+    enabled: !facts.isPending,
+  });
+}
 // ---- The page
 function Body({
   site,
@@ -233,6 +257,7 @@ function Body({
       decisions: claims.filter((c) => c.kind === "decision"),
     };
   }, [d, product, expand, includeUntagged]);
+  const logs = d.logs.filter((log) => !product || !log.product || log.product === product);
   const TABS = [
     { value: "tensions", label: "Tensions & conflicts", count: shown.items.open.length },
     {
@@ -241,7 +266,7 @@ function Body({
       count: shown.questions.filter((r) => openQuestion(r.claim)).length,
     },
     ...(d.scopeCalls ? [{ value: "scope", label: "Scope calls", count: shown.calls.length }] : []),
-    { value: "log", label: "Decision log", count: d.log?.length ?? 0 },
+    { value: "log", label: "Decision log", count: logs.reduce((sum, log) => sum + log.entries.length, 0) },
   ];
   const tab = TABS.some((t) => t.value === params.tab) ? (params.tab as string) : "tensions";
   const blocking = uniq(
@@ -249,7 +274,7 @@ function Body({
       i.conflicts.filter((c) => c.open && c.blocking).map((c) => c.id),
     ),
   ).length;
-  const logged = new Set((d.log ?? []).flatMap((e) => e.slugs));
+  const logged = new Set(logs.flatMap((log) => log.entries.flatMap((entry) => entry.slugs)));
   return (
     <>
       <AreaHeader title="Decisions">
@@ -293,7 +318,7 @@ function Body({
       ) : tab === "scope" ? (
         <ScopeTab k={k} calls={shown.calls} />
       ) : (
-        <LogTab k={k} decisions={shown.decisions} />
+        <LogTab k={k} decisions={shown.decisions} logs={logs} logged={logged} />
       )}
     </>
   );

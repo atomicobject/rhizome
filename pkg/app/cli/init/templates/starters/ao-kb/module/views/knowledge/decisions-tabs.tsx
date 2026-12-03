@@ -23,6 +23,7 @@ import {
   uniq,
 } from "./decisions-parts.tsx";
 import type { Shared } from "./decisions-parts.tsx";
+import type { Data } from "./decisions.tsx";
 
 // ---- Open questions
 const GROUPS = [
@@ -315,7 +316,7 @@ const Gap = ({ children }: { children: ReactNode }) => (
 );
 
 /** A log entry drafted from one decision claim, with what the claim does not say marked. */
-function DraftEntry({ k, claim }: { k: Shared; claim: Claim }) {
+function DraftEntry({ k, claim, logPath }: { k: Shared; claim: Claim; logPath: string }) {
   const draft = draftEntry(claim);
   return (
     <div className="ak-d-drawer">
@@ -342,19 +343,30 @@ function DraftEntry({ k, claim }: { k: Shared; claim: Claim }) {
         </dl>
       )}
       <div className="ak-d-btns" style={{ marginTop: 10 }}>
-        <Request label="Draft this entry" text={REQUESTS.logDraft(claim)} />
-        <Request label="Append this entry" text={REQUESTS.logAppend(claim, draftText(draft))} />
+        <Request label="Draft this entry" text={REQUESTS.logDraft(claim, logPath)} />
+        <Request label="Append this entry" text={REQUESTS.logAppend(claim, draftText(draft), logPath)} />
         <span className="ak-d-muted">The agent appends only after you name who confirmed it.</span>
       </div>
     </div>
   );
 }
 
-export function LogTab({ k, decisions }: { k: Shared; decisions: Claim[] }) {
+export function LogTab({ k, decisions, logs, logged }: {
+  k: Shared;
+  decisions: Claim[];
+  logs: Data["logs"];
+  logged: Set<string>;
+}) {
   const [group, setGroup] = useState("date");
   const [drafting, setDrafting] = useState("");
-  const log = k.d.log ?? [];
-  const logged = new Set(log.flatMap((e) => e.slugs));
+  const log = logs
+    .flatMap((file) => file.entries.map((entry, index) => ({ ...entry, path: file.path, index })))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const logPath = (claim: Claim) => {
+    const [product, ...others] = claim.products.filter((name) => name !== "*");
+    const selected = k.product || (others.length === 0 ? product : undefined);
+    return logs.find((file) => selected && file.product === selected)?.path ?? LOG;
+  };
   const unlogged = decisions.filter((c) => !logged.has(c.slug));
   const keyOf = (c: Claim) => (group === "date" ? c.date : c.speaker) ?? "Not recorded";
   const keys = uniq(unlogged.map(keyOf)).sort((a, b) =>
@@ -369,23 +381,25 @@ export function LogTab({ k, decisions }: { k: Shared; decisions: Claim[] }) {
       <Section
         title="Logged decisions"
         count={log.length}
-        caption="decisions.md, newest first. Append-only."
-        controls={k.d.log && <NoteLink path={LOG}>Open decisions.md</NoteLink>}
+        caption="Newest first. Append-only."
+        controls={logs.map((file) => <NoteLink key={file.path} path={file.path}>{file.path}</NoteLink>)}
         empty={
           log.length
             ? undefined
-            : k.d.log
-              ? "decisions.md has no entries yet. Each entry needs a person on the client's side to confirm it before it is appended."
+            : logs.length
+              ? "No entries in these decision logs yet."
               : "This KB has no decisions.md."
         }
       >
         {() => (
           <ul className="ak-d-rows">
             {log.map((e) => (
-              <li key={`${e.date} ${e.title}`}>
+              <li key={`${e.path}:${e.index}`}>
                 <div className="ak-d-rh">
                   <span className="ak-d-b">{e.title}</span>
-                  <span className="ak-d-muted">{day(e.date)}</span>
+                  <span className="ak-d-muted">
+                    {day(e.date)} · <NoteLink path={e.path}>{e.path}</NoteLink>
+                  </span>
                 </div>
                 <dl className="ak-d-kv">
                   <dt>Why</dt>
@@ -472,7 +486,7 @@ export function LogTab({ k, decisions }: { k: Shared; decisions: Claim[] }) {
                     drafting === c.path && (
                       <tr key={`${c.path}:draft`} className="ak-d-draftrow">
                         <td colSpan={4}>
-                          <DraftEntry k={k} claim={c} />
+                          <DraftEntry k={k} claim={c} logPath={logPath(c)} />
                         </td>
                       </tr>
                     ),

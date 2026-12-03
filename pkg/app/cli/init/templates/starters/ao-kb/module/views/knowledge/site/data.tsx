@@ -73,7 +73,7 @@ export function readCitations(refs: string[], signal?: AbortSignal) {
 }
 
 // The binding compiler admits only simple, nonempty directory names as product slugs.
-const productSlug = (value: unknown): value is string =>
+export const productSlug = (value: unknown): value is string =>
   typeof value === "string" && /^[A-Za-z0-9_-]+$/.test(value);
 
 /** The recorded AO profile and shared product registry, plus the vault name. */
@@ -117,6 +117,7 @@ export function useKbFacts() {
         profile:
           data && "profile" in data && typeof data.profile === "string" ? data.profile : undefined,
         products,
+        selectedProduct: knownContext && productSlug(data.product) ? data.product : undefined,
         includeUntagged,
         // A vault registered by path shows its folder name, as the workspace shows it.
         vault:

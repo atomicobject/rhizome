@@ -326,21 +326,25 @@ const tokenMatches = (token: string, candidate: string) => {
   return `${ALIASES[tag] ?? tag}:${rest.join(":")}` === token;
 };
 /** Open questions (`gates`), scope calls (`touches`, `governs`) and the record's own gate. */
-export function openQuestions({ own, index, asks, token }: Ctx) {
+export function openQuestions({ own, index, asks, token }: Ctx, closed?: Set<string>) {
   const questions = asks.questions
     .filter((q) => q.gates.some((g) => tokenMatches(token, g)))
     .flatMap((q) => {
       const rec = index.byKey.get(q.key);
-      return rec ? [{ rec, claimId: q.claimId ?? rec.title }] : [];
+      const claimId = q.claimId ?? rec?.title;
+      return rec && claimId && !closed?.has(claimId) ? [{ rec, claimId }] : [];
     });
   const scope = (index.byKind.get("scope-question") ?? []).filter(
     (s) =>
-      vals(s, "touches").some((t) => tokenMatches(token, t)) ||
-      linksOf(s, "governs").some((l) => l.ref && refKey(l.ref) === own.key),
+      !val(s, "decision") && !val(s, "settled") &&
+      (vals(s, "touches").some((t) => tokenMatches(token, t)) ||
+        linksOf(s, "governs").some((l) => l.ref && refKey(l.ref) === own.key)),
   );
   // The record's own gate, unless a question that gates it already names the same claim.
   const gated = val(own, "gated_by");
-  const gate = gated && !questions.some((q) => q.claimId === gated) ? gated : undefined;
+  const gate = gated && !closed?.has(gated) && !questions.some((q) => q.claimId === gated)
+    ? gated
+    : undefined;
   return {
     questions,
     scope,
@@ -348,13 +352,22 @@ export function openQuestions({ own, index, asks, token }: Ctx) {
     claimIds: [...questions.map((q) => q.claimId), ...(gate ? [gate] : [])],
   };
 }
-export function OpenQuestions({ ctx, claims }: { ctx: Ctx; claims?: Map<string, Claim> }) {
-  const { questions, scope, gate } = openQuestions(ctx);
+export function OpenQuestions({
+  ctx, open, claims, status,
+}: {
+  ctx: Ctx;
+  open: ReturnType<typeof openQuestions>;
+  claims?: Map<string, Claim>;
+  status?: ReturnType<typeof sectionStatus>;
+}) {
+  const { questions, scope, gate } = open;
   const count = questions.length + scope.length + (gate ? 1 : 0);
   return (
     <Section
       title="Open questions"
-      count={count}
+      count={status && status.status !== "ready" ? undefined : count}
+      status={status}
+      what="open questions"
       caption={
         count
           ? "Questions whose gates name this record, scope calls that touch it, and its own gate."

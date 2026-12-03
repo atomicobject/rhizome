@@ -9,9 +9,10 @@
  * app does not resolve for embedded records yet. */
 import { graphql, typedRootCoverage } from "@rhizome/kit";
 import { refKey } from "../lib/knowledge.ts";
-import { MODEL_PARENT, readKinds, readModelMembership, readModelTypes } from "../lib/lenses.ts";
+import { SETTLING_FIELDS, openQuestion, settledBy, settlement, slugOf } from "../lib/decisions.ts";
+import { MODEL_PARENT, incompleteModelRoots, readKinds, readModelMembership, readModelTypes } from "../lib/lenses.ts";
 import { kindOf, rootOf } from "../lib/model.ts";
-import type { Ref } from "../lib/knowledge.ts";
+import type { Declaring, Ref } from "../lib/knowledge.ts";
 import type { ProductRow, SourceValue } from "../lib/model.ts";
 
 export const REF =
@@ -261,22 +262,30 @@ export type Claim = {
  * headline when one is set. */
 export async function readClaims(paths: string[], ids: string[]) {
   const wanted = new Set(ids);
-  const stem = (path: string) => path.split("/").pop()!.replace(/\.md$/, "");
-  // Map AO identifiers to note paths from a light read of every claim's path and AO id.
-  const named = ids.length
-    ? (
-        await graphql<{ all: { path: string; aoId?: string | null }[] }>(`
-          {
-            all: assertion(first: 5000) {
-              path
-              aoId
-            }
-          }
-        `)
-      ).all
-        .filter((c) => wanted.has(stem(c.path)) || (c.aoId != null && wanted.has(c.aoId)))
-        .map((c) => c.path)
-    : [];
+  // A question can be settled by a claim that names it, so read declarations from all claims.
+  const settling = ids.length
+    ? await graphql<{ assertion: (Declaring & Pick<Claim, "kind" | "status">)[] }>(`{
+        assertion(first: 5000) { path kind status ${SETTLING_FIELDS} }
+      }`)
+    : undefined;
+  const incomplete = settling ? incompleteModelRoots(settling) : [];
+  const named = settling?.assertion.filter(
+    (c) => wanted.has(slugOf(c.path)) || (c.aoId != null && wanted.has(c.aoId)),
+  ) ?? [];
+  const closed = new Set<string>();
+  if (settling && !incomplete.length) {
+    const settled = settledBy(settling.assertion);
+    for (const c of named) {
+      if (c.kind === "question" && !openQuestion({
+        kind: c.kind,
+        status: c.status ?? undefined,
+        ...settlement(settled, c.path),
+      })) {
+        closed.add(slugOf(c.path));
+        if (c.aoId) closed.add(c.aoId);
+      }
+    }
+  }
   const data = await graphql<{ byPath: Claim[] }>(
     `
       query Claims($paths: [String!]!) {
@@ -299,14 +308,14 @@ export async function readClaims(paths: string[], ids: string[]) {
         }
       }
     `,
-    { paths: [...new Set([...paths, ...named])] },
+    { paths: [...new Set([...paths, ...named.map((c) => c.path)])] },
   );
   const byPath = new Map<string, Claim>();
   for (const c of data.byPath) byPath.set(c.path, c);
   const byId = new Map<string, Claim>();
   for (const c of byPath.values()) {
-    byId.set(stem(c.path), c);
+    byId.set(slugOf(c.path), c);
     if (c.aoId) byId.set(c.aoId, c);
   }
-  return { byPath, byTitle: byId };
+  return { byPath, byTitle: byId, closed, incomplete };
 }

@@ -62,16 +62,34 @@ if (fixture === "testdata/ao-kb/booking") {
   );
   fs.writeFileSync(
     path.join(vault, "artifacts/_assets/_model/questions.yaml"),
-    "questions:\n  - q: eligibility-question-specific\n    text: Check the referral\n    gates: ['feature:FEAT-book']\n",
+    "questions:\n  - q: eligibility-question-specific\n    text: Check the referral\n    gates: ['feature:FEAT-book']\n  - q: eligibility-question-old\n    text: Older eligibility question\n    gates: ['feature:FEAT-book']\n",
   );
   fs.writeFileSync(
     path.join(vault, "artifacts/_assets/_model/scope-questions.yaml"),
-    "questions:\n  - id: SC-keep\n    q: Keep booking as it is?\n  - id: SC-plan\n    q: Keep the plan?\n    decision: Keep it\n",
+    "questions:\n  - id: SC-keep\n    q: Keep booking as it is?\n  - id: SC-plan\n    q: Keep the plan?\n    decision: Keep it\n    touches: ['feature:FEAT-book']\n",
   );
 }
 
 if (fixture === "testdata/ao-kb-product/account") {
   const model = path.join(vault, "products/alpha/artifacts/_assets/_model");
+  const decision = path.join(vault, "assertions/selected.md");
+
+  fs.writeFileSync(
+    decision,
+    fs.readFileSync(decision, "utf8").replace("id:", "kind: decision\nid:"),
+  );
+
+  for (const product of ["alpha", "beta"]) {
+    fs.writeFileSync(
+      path.join(vault, `products/${product}/decisions.md`),
+      `# Decisions\n\n## 2026-11-02 - ${product} decision entry\n\n**Why:** ${product === "alpha" ? "[[assertions/selected]]" : "Synthetic beta rationale"}\n`,
+    );
+  }
+
+  fs.writeFileSync(
+    path.join(vault, "artifacts/01_define/alpha/definition-briefing-alpha.md"),
+    "---\nname: Definition briefing for alpha\nartifactType: definition-briefing\nproducts: [alpha]\n---\nSynthetic briefing.\n",
+  );
   fs.writeFileSync(
     path.join(model, "story-map.yaml"),
     "releases:\n  - key: R1\n    name: Alpha release\n",

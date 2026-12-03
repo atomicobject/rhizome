@@ -372,6 +372,67 @@ test("capped artifacts leave unread deliverables unverified", async ({ page }) =
   await expect(view.getByRole("link", { name: "Deliverable coverage incomplete" })).toBeVisible();
 });
 
+test("Decisions reads the selected product's log and recognizes its logged claims", async ({
+  page,
+}) => {
+  test.skip(test.info().project.name !== "product");
+  await page.goto(area("decisions", { tab: "log", product: "alpha" }));
+  const view = content(page);
+  const log = view.getByRole("region", { name: "Logged decisions" });
+
+  await expect(log.getByText("alpha decision entry", { exact: true })).toBeVisible();
+  await expect(
+    log.getByRole("link", { name: "products/alpha/decisions.md" }).first(),
+  ).toBeVisible();
+  await expect(log.getByText("beta decision entry", { exact: true })).toHaveCount(0);
+  await expect(view.getByRole("region", { name: "Decision claims not yet logged" })).toContainText(
+    "Every decision claim for this product is in the log.",
+  );
+
+  await page.goto(area("decisions", { tab: "log", product: "beta" }));
+  await expect(log.getByText("beta decision entry", { exact: true })).toBeVisible();
+  await expect(log.getByText("alpha decision entry", { exact: true })).toHaveCount(0);
+});
+
+test("Briefings uses the selected product's artifacts and deliverable count", async ({ page }) => {
+  test.skip(test.info().project.name !== "product");
+  await page.route(
+    (url) => url.searchParams.get("path") === ".kb/config/expected-artifacts.yaml",
+    (route) =>
+      route.fulfill({
+        json: { content: "expected_artifacts:\n  definition: [definition-briefing-beta]\n" },
+      }),
+  );
+  // The product fixture indexes Alpha. Add the row a shared account would also return.
+  await page.route("**/api/v1/graphql", async (route) => {
+    const { query } = route.request().postDataJSON();
+
+    if (
+      !query.includes("artifact(first: 1000)") ||
+      !query.includes("additionalAssertionReferencesCount")
+    ) {
+      return route.continue();
+    }
+
+    const response = await route.fetch();
+    const result = await response.json();
+
+    result.data.artifact.push({
+      path: "artifacts/01_define/beta/definition-briefing-beta.md",
+      name: "Definition briefing for beta",
+      artifactType: "definition-briefing",
+      products: ["beta"],
+    });
+    await route.fulfill({ response, json: result });
+  });
+  await page.goto(area("delivery", { tab: "briefings", product: "alpha" }));
+  const row = content(page).getByRole("row", { name: /^Definition briefing/ });
+
+  await expect(row.getByRole("link", { name: "Definition briefing for alpha" })).toBeVisible();
+  await expect(row.getByRole("link", { name: /definition[- ]briefing.*beta/i })).toHaveCount(0);
+  await expect(row).toContainText("1 deliverable not written");
+});
+
 test("Home and Curation disclose omitted inbox entries", async ({ page }) => {
   test.skip(test.info().project.name !== "booking");
   await page.route(

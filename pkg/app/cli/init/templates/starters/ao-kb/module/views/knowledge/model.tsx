@@ -24,6 +24,7 @@ import { readTypeSpecs } from "./data.tsx";
 import { DateValue, ModelFreshness, Record, TraceLink } from "./parts.tsx";
 import { FileLink } from "./evidence.tsx";
 import { AOHandoff } from "./record-parts.tsx";
+import { Incomplete } from "./site/data.tsx";
 import {
   evidenceLinks,
   linksOf,
@@ -284,11 +285,13 @@ function Body({
   const note = val(own, "note");
   const said = !!(val(own, "quote") || val(own, "source"));
   // Sections with nothing in them do not lead the page; one line at the end names them.
+  const open = openQuestions(ctx, claims?.closed);
+  const questionStatus = open.claimIds.length ? claimsStatus : undefined;
+  const incomplete = claims?.incomplete.length;
   const has = {
     connections: connections(ctx).length > 0,
     claims: evidenceLinks(own).length > 0,
-    questions: (({ questions, scope, gate }) =>
-      questions.length + scope.length + (gate ? 1 : 0) > 0)(openQuestions(ctx)),
+    questions: open.claimIds.length > 0 || open.scope.length > 0,
   };
   const none = [
     !has.connections && "connections",
@@ -309,7 +312,9 @@ function Body({
       {Kind && <Kind ctx={ctx} />}
       {has.connections && <Connections ctx={ctx} />}
       {has.claims && <WhatWeKnow own={own} claims={claims?.byPath} status={claimsStatus} />}
-      {has.questions && <OpenQuestions ctx={ctx} claims={claims?.byTitle} />}
+      {incomplete && claims ? <Incomplete site={claims} /> : has.questions && (
+        <OpenQuestions ctx={ctx} open={open} claims={claims?.byTitle} status={questionStatus} />
+      )}
       {none.length > 0 && (
         <p className="ak-r-meta">
           No {none.join(none.length > 2 ? ", " : " or ").replace(/, ([^,]*)$/, " or $1")} recorded
