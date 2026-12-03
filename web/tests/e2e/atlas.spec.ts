@@ -83,8 +83,10 @@ test("Atlas finder focuses types, searches without removing graph nodes, and ope
   await expect(index.getByText("Tracing Person")).toBeVisible();
   await expect(page.locator(".react-flow__edge-text").first()).toBeVisible();
   await expect(page.getByLabel("Connection legend")).toContainText("Self relation");
-  await expect(person).toHaveClass(/atlas-node--focused/);
-  await expect(page.locator('.react-flow__node[data-id="Spec"]')).toHaveClass(/atlas-node--dimmed/);
+  await expect(person.locator(".ontology-node")).toHaveClass(/atlas-node--focused/);
+  await expect(page.locator('.react-flow__node[data-id="Spec"] .ontology-node')).toHaveClass(
+    /atlas-node--dimmed/,
+  );
   await expect
     .poll(() =>
       person.evaluate((element) => {
@@ -133,7 +135,7 @@ test("Atlas rendered cards match layout dimensions and relation handles leave fr
     0,
   );
   await focus.click();
-  await expect(page.locator('.react-flow__node[data-id="Project"]')).toHaveClass(
+  await expect(page.locator('.react-flow__node[data-id="Project"] .ontology-node')).toHaveClass(
     /atlas-node--focused/,
   );
   await expectAtlasGeometry(page);

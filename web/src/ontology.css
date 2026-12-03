@@ -4037,7 +4037,7 @@
   padding: var(--sp-3) var(--sp-4);
 }
 
-.atlas-node--focused .ontology-node {
+.ontology-node.atlas-node--focused {
   border-color: var(--text);
   box-shadow: 0 0 0 1px var(--text);
 }
@@ -5374,8 +5374,8 @@ button.validation-issue-badge:hover {
 .ontology-node__self-label {
   display: none;
 }
-.react-flow__node:is(:hover, .selected, .atlas-node--focused) .ontology-node__self-label,
-.ontology-node:focus-within .ontology-node__self-label {
+.react-flow__node:is(:hover, .selected) .ontology-node__self-label,
+.ontology-node:is(:focus-within, .atlas-node--focused) .ontology-node__self-label {
   display: inline;
 }
 .ontology-type-detail__table td > .ontology-type-detail__ident-secondary {

@@ -1,7 +1,7 @@
 import { Handle, type NodeProps, Position } from "@xyflow/react";
 import { Repeat2 } from "lucide-react";
 import "./ontology-refinements.css";
-import { Fragment } from "react";
+import { Fragment, useContext } from "react";
 import {
   IMPL_SOURCE_LEFT_HANDLE,
   IMPL_SOURCE_RIGHT_HANDLE,
@@ -11,6 +11,7 @@ import {
   TYPE_TARGET_RIGHT_HANDLE,
 } from "../lib/ontologyGraph";
 import { typeAccentColor } from "../lib/typeAccent";
+import { OntologyAtlasFocusContext } from "./ontologyAtlasFocus";
 import { buildOntologyPath } from "./ontologyRoute";
 import { useTypeLabel } from "./typeLabels";
 
@@ -33,8 +34,17 @@ function cardTitle(data: OntologyNodeData) {
   return [data.name, data.description, survey.join(" · ")].filter(Boolean).join("\n");
 }
 
-export function OntologyTypeNode({ data }: Props) {
+export function OntologyTypeNode({ data, id }: Props) {
   const typeLabel = useTypeLabel();
+  const focus = useContext(OntologyAtlasFocusContext);
+
+  const focusClass =
+    focus?.selectedId === id
+      ? " atlas-node--focused"
+      : focus && !focus.connectedIds.has(id)
+        ? " atlas-node--dimmed"
+        : "";
+
   const self = data.selfRelations ?? [];
 
   const accentStyle: AccentStyle = {
@@ -65,7 +75,7 @@ export function OntologyTypeNode({ data }: Props) {
 
   return (
     <div
-      className={`ontology-node${data.role === "interface" ? " ontology-node--interface" : ""}`}
+      className={`ontology-node${data.role === "interface" ? " ontology-node--interface" : ""}${focusClass}`}
       style={accentStyle}
     >
       <Handle

@@ -16,6 +16,7 @@ import type { OntologyAtlasResponse } from "../api/types";
 import { buildOntologyGraph } from "../lib/ontologyGraph";
 import { cachedOntologyLayout } from "../lib/ontologyLayoutCache";
 import { typeAccentColor, useTypePalette } from "../lib/typeAccent";
+import { OntologyAtlasFocusContext } from "./ontologyAtlasFocus";
 import { OntologyRoutedEdge } from "./OntologyRoutedEdge";
 import { OntologyTypeNode } from "./OntologyTypeNode";
 import { useTypeLabel } from "./typeLabels";
@@ -192,22 +193,17 @@ export function OntologyGraph({ atlas }: Props) {
     return [...ids];
   }, [graph, selected]);
 
-  const focused = new Set(focusedIds);
+  // Keep focus styling separate from layout nodes so React Flow retains handle bounds.
+  const atlasFocus = useMemo(
+    () => (selected ? { selectedId: selected, connectedIds: new Set(focusedIds) } : null),
+    [selected, focusedIds],
+  );
+
   // Hovering a card traces its relations without moving the viewport; otherwise the focused type does.
   const traced = hovered ?? selected;
 
   const touches = (edge: AtlasEdge) =>
     traced !== null && (edge.source === traced || edge.target === traced);
-
-  const nodes = graph.nodes.map((node) => ({
-    ...node,
-    className:
-      selected === node.id
-        ? "atlas-node--focused"
-        : selected && !focused.has(node.id)
-          ? "atlas-node--dimmed"
-          : undefined,
-  }));
 
   // At rest every connector is the opaque neutral, 3:1 in both themes, and
   // neighbor links stay hidden; tracing a type draws its links in its color,
@@ -271,29 +267,31 @@ export function OntologyGraph({ atlas }: Props) {
               : "No types to display."}
           </p>
         ) : null}
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          fitView
-          fitViewOptions={{ padding: FIT_PADDING }}
-          minZoom={0.15}
-          maxZoom={1.5}
-          nodesDraggable={false}
-          nodesConnectable={false}
-          panOnDrag
-          panOnScroll
-          zoomOnScroll={false}
-          zoomOnPinch
-          proOptions={{ hideAttribution: true }}
-          onNodeMouseEnter={(_, node) => setHovered(node.id)}
-          onNodeMouseLeave={() => setHovered(null)}
-        >
-          <FocusViewport ids={focusedIds} selected={selected} />
-          <Background gap={24} size={1} />
-          <Controls showInteractive={false} />
-        </ReactFlow>
+        <OntologyAtlasFocusContext.Provider value={atlasFocus}>
+          <ReactFlow
+            nodes={graph.nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            fitView
+            fitViewOptions={{ padding: FIT_PADDING }}
+            minZoom={0.15}
+            maxZoom={1.5}
+            nodesDraggable={false}
+            nodesConnectable={false}
+            panOnDrag
+            panOnScroll
+            zoomOnScroll={false}
+            zoomOnPinch
+            proOptions={{ hideAttribution: true }}
+            onNodeMouseEnter={(_, node) => setHovered(node.id)}
+            onNodeMouseLeave={() => setHovered(null)}
+          >
+            <FocusViewport ids={focusedIds} selected={selected} />
+            <Background gap={24} size={1} />
+            <Controls showInteractive={false} />
+          </ReactFlow>
+        </OntologyAtlasFocusContext.Provider>
         <div className="atlas-find" role="search" aria-label="Atlas types">
           <label className="configured-view__find">
             <Search className="configured-view__tool-icon" aria-hidden="true" strokeWidth={1.75} />
