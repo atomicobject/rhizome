@@ -17,6 +17,7 @@ import { Request } from "./request.tsx";
 import { GAPS, gap } from "./lib/site.ts";
 import type { Root, Site } from "./lib/site.ts";
 import { STORED_CONFIDENCE, cmp } from "./lib/kinds.ts";
+import { inboxNotice, readInbox } from "./lib/inbox.ts";
 import { REVIEW_DOCUMENTS_QUERY } from "./lib/queries.ts";
 import { Incomplete, ListLink, RecordTitle, RefLink, useResolve, useSite } from "./site/data.tsx";
 import { DateValue } from "./parts.tsx";
@@ -34,27 +35,17 @@ function useReady(ready: boolean) {
 }
 
 // ---- Inbox: files waiting in _inbox/, one folder deep (no type holds them) ----
-type TreeEntry = { name: string; path: string; kind: string };
-async function tree(path: string): Promise<TreeEntry[]> {
-  const r = await fetch(`/api/v1/files/tree?path=${encodeURIComponent(path)}`);
-  if (r.status === 404) return [];
-  if (!r.ok) throw new Error(`Could not list ${path}: HTTP ${r.status}`);
-  return (await r.json()).entries ?? [];
-}
 export function useInbox() {
-  return useQuery({
+  const query = useQuery({
     queryKey: ["ao-kb", "curation-inbox"],
-    queryFn: async () => {
-      const top = await tree("_inbox");
-      const nested = await Promise.all(
-        top.filter((e) => e.kind === "dir").map((e) => tree(e.path)),
-      );
-      return [...top, ...nested.flat()]
-        .filter((e) => e.kind !== "dir" && e.name !== "README.md" && !e.name.startsWith("."))
-        .map((e) => ({ path: e.path, note: e.kind === "note" }))
-        .sort((a, b) => cmp(a.path, b.path));
-    },
+    queryFn: readInbox,
   });
+  return {
+    ...query,
+    data: query.data?.files,
+    truncated: query.data?.truncated,
+    omitted: query.data?.omitted ?? 0,
+  };
 }
 
 export function InboxTab() {
@@ -63,21 +54,24 @@ export function InboxTab() {
   useReady(!!inbox.data);
   return (
     <main className="ak-page ak-site akc-tab">
+      {inbox.truncated && <p role="alert" className="ak-incomplete">{inboxNotice(inbox.omitted)}</p>}
       <Section
         title="Waiting in _inbox/"
-        count={files.length || undefined}
+        count={inbox.truncated ? undefined : files.length || undefined}
         caption="Files one folder deep, README files aside. Processing the inbox routes each file into sources, claims and concepts."
         controls={
-          files.length > 0 && (
+          (files.length > 0 || inbox.truncated) && (
             <Request
               label="Process inbox"
-              text={`/ao-kb:process process inbox. Files waiting in _inbox/:\n${list(files.map((f) => f.path))}`}
+              text={inbox.truncated
+                ? "/ao-kb:process process inbox. List the full inbox on disk first. The view only read part of it."
+                : `/ao-kb:process process inbox. Files waiting in _inbox/:\n${list(files.map((f) => f.path))}`}
             />
           )
         }
         status={sectionStatus(inbox)}
         what="the inbox"
-        empty={inbox.data && !files.length ? "Nothing is waiting in _inbox/." : undefined}
+        empty={inbox.data && !files.length && !inbox.truncated ? "Nothing is waiting in _inbox/." : undefined}
       >
         {() => (
           <ul className="ak-list">

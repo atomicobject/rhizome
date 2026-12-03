@@ -322,14 +322,14 @@ export type Deliverable = {
   label: string;
   expected: boolean;
   artifact?: Art;
-  state: "missing" | "placeholder" | "present";
+  state: "unknown" | "missing" | "placeholder" | "present";
   sync: Sync;
 };
 const stem = (path: string) => path.split("/").pop()!.replace(/\.md$/, "");
 const day = (stamp?: string | null) => stamp?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
 /** Expected deliverables per phase, then artifacts in that phase the list does not expect. An
  * artifact is stale when the graph took in sources after its last sync. */
-export function deliverables(expected: Expected[], arts: Art[], lastIngestion?: string) {
+export function deliverables(expected: Expected[], arts: Art[], lastIngestion?: string, artifactsComplete = true) {
   const used = new Set<Art>();
   const ingested = day(lastIngestion);
   const row = (name: string, isExpected: boolean, artifact?: Art): Deliverable => {
@@ -339,7 +339,9 @@ export function deliverables(expected: Expected[], arts: Art[], lastIngestion?: 
       label: artifact?.name || titled(name),
       expected: isExpected,
       artifact,
-      state: !artifact ? "missing" : artifact.placeholder ? "placeholder" : "present",
+      state: !artifact
+        ? artifactsComplete ? "missing" : "unknown"
+        : artifact.placeholder ? "placeholder" : "present",
       sync: !artifact
         ? "none"
         : !synced

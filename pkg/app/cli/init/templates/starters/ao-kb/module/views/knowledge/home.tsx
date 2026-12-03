@@ -24,6 +24,7 @@ import {
 } from "./site/data.tsx";
 import { useDecisions } from "./decisions.tsx";
 import { ModelFreshness } from "./parts.tsx";
+import { inboxNotice, readInbox } from "./lib/inbox.ts";
 import type { Data } from "./decisions.tsx";
 import { readDeliverableInputs } from "./delivery-parts.tsx";
 import {
@@ -58,24 +59,10 @@ function useHomeFiles() {
   return useQuery({
     queryKey: ["ao-kb", "home-phase-fields-and-inbox"],
     queryFn: async () => {
-      const [state, inbox] = await Promise.all([readVaultText(PHASE_STATE), inboxFiles()]);
+      const [state, inbox] = await Promise.all([readVaultText(PHASE_STATE), readInbox()]);
       return { fields: state ? parseFields(state) : null, inbox };
     },
   });
-}
-
-type TreeEntry = { name: string; path: string; kind: string; hasChildren?: boolean };
-const tree = async (path: string): Promise<TreeEntry[]> => {
-  const r = await fetch(`/api/v1/files/tree?path=${encodeURIComponent(path)}`);
-  return r.ok ? ((await r.json()).entries ?? []) : [];
-};
-/** Files waiting in _inbox/ (one folder deep), the README aside. */
-async function inboxFiles(): Promise<string[]> {
-  const top = await tree("_inbox");
-  const nested = await Promise.all(top.filter((e) => e.kind === "dir").map((e) => tree(e.path)));
-  return [...top, ...nested.flat()]
-    .filter((e) => e.kind !== "dir" && e.name !== "README.md" && !e.name.startsWith("."))
-    .map((e) => e.path);
 }
 
 function Standing({ fields, model }: { fields: Record<string, string>; model?: ModelRow[] }) {
@@ -154,6 +141,7 @@ function Pulse({
   kinds,
   made,
   inbox,
+  inboxTruncated,
 }: {
   site: Site;
   d: Data;
@@ -162,6 +150,7 @@ function Pulse({
   kinds?: Set<string>;
   made?: Made;
   inbox: number;
+  inboxTruncated: boolean;
 }) {
   const unlinked = site.assertions.filter((a) => !site.conceptsOf.get(a.path)?.length).length;
   const open = d.conflicts.filter((c) => c.open).length;
@@ -172,7 +161,9 @@ function Pulse({
   const overdue = followUps.filter(isOverdue).length;
   // A KB with no follow-up kind owes none, so the line leaves them out.
   const owed = !kinds || kinds.has("follow-up");
-  const rows = made ? deliverables(made.expected ?? [], made.arts).flatMap((g) => g.rows) : [];
+  const rows = made?.artifactsComplete
+    ? deliverables(made.expected ?? [], made.arts).flatMap((g) => g.rows)
+    : [];
   const gaps = GAPS.filter((g) => !g.sub)
     .map((g) => gap(site, g.id)!.count)
     .filter(Boolean);
@@ -228,8 +219,9 @@ function Pulse({
       <>
         {made && (
           <ListLink view="ao-kb.delivery" params={{ tab: "deliverables" }}>
-            {rows.filter((r) => r.state === "present").length} of{" "}
-            {plural(rows.length, "deliverable")} written
+            {made.artifactsComplete
+              ? `${rows.filter((r) => r.state === "present").length} of ${plural(rows.length, "deliverable")} written`
+              : "Deliverable coverage incomplete"}
           </ListLink>
         )}
         {made && owed && " · "}
@@ -251,7 +243,7 @@ function Pulse({
       "ao-kb.review",
       <>
         <ListLink view="ao-kb.review" params={{ tab: "inbox" }}>
-          {inbox ? `${plural(inbox, "file")} in the inbox` : "inbox empty"}
+          {inboxTruncated ? "Inbox list incomplete" : inbox ? `${plural(inbox, "file")} in the inbox` : "inbox empty"}
         </ListLink>
         {" · "}
         <ListLink view="ao-kb.review" params={{ tab: "gaps" }}>
@@ -342,7 +334,8 @@ function HomeBody({ site, vault }: { site: Site; vault: string }) {
     model = useModel();
   const rows = model.data?.rows ?? [];
   const fields = files.data?.fields ?? {};
-  const inbox = files.data?.inbox ?? [];
+  const inbox = files.data?.inbox.files ?? [];
+  const inboxTruncated = files.data?.inbox.truncated ?? false;
 
   return (
     <>
@@ -352,9 +345,11 @@ function HomeBody({ site, vault }: { site: Site; vault: string }) {
       <Incomplete site={site} />
       {model.data && <Incomplete site={model.data} />}
       {decisions.data && <Incomplete site={decisions.data} />}
+      {made.data && <Incomplete site={made.data} />}
+      {inboxTruncated && <p role="alert" className="ak-incomplete">{inboxNotice(files.data?.inbox.omitted ?? 0)}</p>}
       <ModelFreshness className="ak-incomplete" />
       <Standing fields={fields} model={model.data?.rows} />
-      <SectionBody status={sectionStatus(files, decisions)} what="the KB's signals">
+      <SectionBody status={sectionStatus(files, decisions, model)} what="the KB's signals">
         {() => {
           const d = decisions.data!;
           const blocking = d.conflicts.filter((c) => c.open && c.blocking);
@@ -408,19 +403,21 @@ function HomeBody({ site, vault }: { site: Site; vault: string }) {
               request:
                 "/ao-kb:process Draft decision-log entries for the decision claims not yet in decisions.md, newest first, each with why, rejected options, revisit-if and who must confirm. Append nothing until I confirm.",
             });
-          if (inbox.length)
+          if (inbox.length || inboxTruncated)
             moves.push({
-              title: `Process ${plural(inbox.length, "inbox file")}`,
-              why: (
+              title: inboxTruncated ? "Process the inbox" : `Process ${plural(inbox.length, "inbox file")}`,
+              why: inboxTruncated ? "The view only read part of the inbox." : (
                 <>
                   {inbox
                     .slice(0, 3)
-                    .map((p) => p.split("/").pop())
+                    .map((file) => file.path.split("/").pop())
                     .join(", ")}
                   {inbox.length > 3 ? ", …" : ""}
                 </>
               ),
-              request: "/ao-kb:process process inbox",
+              request: inboxTruncated
+                ? "/ao-kb:process process inbox. List the full inbox on disk first. The view only read part of it."
+                : "/ao-kb:process process inbox",
             });
           return (
             <>
@@ -434,6 +431,7 @@ function HomeBody({ site, vault }: { site: Site; vault: string }) {
                 kinds={model.data?.kinds}
                 made={made.data}
                 inbox={inbox.length}
+                inboxTruncated={inboxTruncated}
               />
               <SinceIngestion site={site} fields={fields} />
             </>

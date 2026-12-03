@@ -46,6 +46,7 @@ import "./delivery.css";
 // ---- Deliverables
 const DONE = /^(final|approved|complete|published|validated)/i;
 function StateMark({ row }: { row: Deliverable }) {
+  if (row.state === "unknown") return <Mark tone="muted" label="not verified" />;
   if (row.state === "missing") return <Mark tone="muted" label="not started" />;
   if (row.state === "placeholder") return <Mark tone="warning" label="placeholder" />;
   const status = row.artifact?.status || "written";
@@ -60,6 +61,7 @@ function DeliverablesTab({ k }: { k: K }) {
         d.expected ?? [],
         d.arts.filter((a) => inProduct(a.products, product)),
         d.state?.lastIngestion,
+        d.artifactsComplete,
       ),
     [d, product],
   );
@@ -71,7 +73,7 @@ function DeliverablesTab({ k }: { k: K }) {
     <Section
       title="Deliverables by phase"
       count={rows.length}
-      caption={`What each phase expects (.kb/config/expected-artifacts.yaml) against the artifacts that exist${extra ? `, plus ${plural(extra, "artifact")} the list does not expect` : ""}. ${count("present")} written, ${count("placeholder")} still a placeholder, ${count("missing")} not started.`}
+      caption={`What each phase expects (.kb/config/expected-artifacts.yaml) against the artifacts read${extra ? `, plus ${plural(extra, "artifact")} the list does not expect` : ""}. ${count("present")} written, ${count("placeholder")} still a placeholder, ${d.artifactsComplete ? `${count("missing")} not started` : `${count("unknown")} not verified`}.`}
       empty={
         groups.length
           ? undefined
@@ -98,7 +100,7 @@ function DeliverablesTab({ k }: { k: K }) {
                   <div className="ak-d-grp-head">
                     <b>{phaseLabel(g.phase)}</b>
                     <span className="ak-d-cnt">
-                      {g.rows.filter((r) => r.artifact).length} of {g.rows.length} exist
+                      {g.rows.filter((r) => r.artifact).length} of {g.rows.length} found
                     </span>
                   </div>
                 </th>
@@ -139,10 +141,10 @@ function DeliverablesTab({ k }: { k: K }) {
                   </td>
                   <td className="ak-dl-id">{writer(r.name)}</td>
                   <td className="ak-d-right">
-                    {r.state !== "present" ? (
+                    {r.state === "missing" || r.state === "placeholder" ? (
                       <Request label="Generate" text={REQUESTS.generate(r, g.phase, product)} />
                     ) : (
-                      r.sync !== "current" && (
+                      r.state === "present" && r.sync !== "current" && (
                         <Request label="Bring in step" text={REQUESTS.syncArtifact(r)} />
                       )
                     )}
@@ -235,13 +237,13 @@ function BriefingsTab({ k, followUps }: { k: K; followUps: ModelRow[] }) {
   ).length;
   const contested = capabilities.filter((r) => r.v.agreement === "contested").length;
   const overdue = followUps.filter((r) => isOpen(r) && isOverdue(r)).length;
-  const notWritten = d.expected
+  const notWritten = d.artifactsComplete && d.expected
     ? deliverables(d.expected, d.arts)
         .flatMap((g) => g.rows)
         .filter((r) => r.state !== "present").length
-    : 0;
+    : undefined;
   const draws: Record<string, string> = {
-    "definition-briefing": `${plural(calls.length, "open scope call")}, ${plural(waiting, "model row")} waiting on a question, ${plural(notWritten, "deliverable")} not written`,
+    "definition-briefing": `${plural(calls.length, "open scope call")}, ${plural(waiting, "model row")} waiting on a question${notWritten === undefined ? "" : `, ${plural(notWritten, "deliverable")} not written`}`,
     "iteration-plan": `${plural(features.length, "feature")} across ${plural(capabilities.length, "capability", "capabilities")}, ${contested} contested`,
     "iteration-review": `${d.state?.iterations ?? "0"} iterations completed so far`,
     "meeting-prep": `${plural(calls.length, "open scope call")}, ${plural(overdue, "overdue follow-up")}`,
@@ -255,7 +257,7 @@ function BriefingsTab({ k, followUps }: { k: K; followUps: ModelRow[] }) {
         <RecordTitle key={a.path} site={k.site} path={a.path} className="ak-prose-link" />
       ))
     ) : (
-      <Mark tone="muted" label="none yet" />
+      <Mark tone="muted" label={d.artifactsComplete ? "none yet" : "not verified"} />
     );
   };
   return (
@@ -398,6 +400,8 @@ function Body({
       deliverables(
         d.expected ?? [],
         d.arts.filter((a) => inProduct(a.products, product)),
+        undefined,
+        d.artifactsComplete,
       ).flatMap((g) => g.rows),
     [d, product],
   );
@@ -431,7 +435,7 @@ function Body({
           contested
         </Fact>
         <Fact value={now ? `${met} of ${now.locks.length}` : "—"}>exit criteria met</Fact>
-        <Fact value={`${made.filter((r) => r.state === "present").length} of ${made.length}`}>
+        <Fact value={d.artifactsComplete ? `${made.filter((r) => r.state === "present").length} of ${made.length}` : "—"}>
           deliverables written
         </Fact>
         {owed && (

@@ -134,7 +134,10 @@ export async function readDeliverableInputs() {
     `),
     readVaultText(".kb/config/expected-artifacts.yaml"),
   ]);
+  const incomplete = incompleteModelRoots(data);
   return {
+    incomplete,
+    artifactsComplete: incomplete.length === 0,
     arts: data.artifact.map((a): Art => ({
       ...a,
       products: knowledgeProducts(a.products),
@@ -199,6 +202,7 @@ export async function readDelivery(config: ScopeConfig) {
     ...model,
     claims: knowledge.assertion,
     ...made,
+    incomplete: [...model.incomplete, ...incompleteModelRoots(knowledge), ...made.incomplete],
     source: node?.content
       ? {
           path: node.path,

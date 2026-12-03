@@ -16,7 +16,7 @@ import {
 } from "@rhizome/kit";
 import type { Site } from "./lib/site.ts";
 import { readVaultText } from "./lib/passage.ts";
-import { readKinds, useModel } from "./lib/lenses.ts";
+import { incompleteModelRoots, readKinds, useModel } from "./lib/lenses.ts";
 import type { ModelRow } from "./lib/lenses.ts";
 import type { Declaring } from "./lib/knowledge.ts";
 import {
@@ -174,6 +174,7 @@ export async function readDecisions() {
     /** `null` when the KB has no decisions.md. */
     log: log === undefined ? null : parseLog(log),
     ...model,
+    incomplete: [...model.incomplete, ...incompleteModelRoots(knowledge)],
   };
 }
 export type Data = Awaited<ReturnType<typeof readDecisions>>;

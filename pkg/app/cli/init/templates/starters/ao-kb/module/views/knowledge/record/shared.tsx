@@ -331,7 +331,7 @@ export function openQuestions({ own, index, asks, token }: Ctx) {
     .filter((q) => q.gates.some((g) => tokenMatches(token, g)))
     .flatMap((q) => {
       const rec = index.byKey.get(q.key);
-      return rec ? [rec] : [];
+      return rec ? [{ rec, claimId: q.claimId ?? rec.title }] : [];
     });
   const scope = (index.byKind.get("scope-question") ?? []).filter(
     (s) =>
@@ -340,12 +340,12 @@ export function openQuestions({ own, index, asks, token }: Ctx) {
   );
   // The record's own gate, unless a question that gates it already names the same claim.
   const gated = val(own, "gated_by");
-  const gate = gated && !questions.some((q) => q.title === gated) ? gated : undefined;
+  const gate = gated && !questions.some((q) => q.claimId === gated) ? gated : undefined;
   return {
     questions,
     scope,
     gate,
-    titles: [...questions.map((q) => q.title), ...(gate ? [gate] : [])],
+    claimIds: [...questions.map((q) => q.claimId), ...(gate ? [gate] : [])],
   };
 }
 export function OpenQuestions({ ctx, claims }: { ctx: Ctx; claims?: Map<string, Claim> }) {
@@ -365,21 +365,21 @@ export function OpenQuestions({ ctx, claims }: { ctx: Ctx; claims?: Map<string, 
       {() => (
         <ul className="ak-r-items">
           {gate && <ClaimRow id={gate} claim={claims?.get(gate)} label="Gated by" />}
-          {questions.map((q) => (
-            <li key={q.key} className="ak-r-item">
+          {questions.map(({ rec, claimId }) => (
+            <li key={rec.key} className="ak-r-item">
               <span className="ak-r-item-main">
-                {claims?.get(q.title) ? (
-                  <ClaimLink record={claims.get(q.title)!} />
+                {claims?.get(claimId) ? (
+                  <ClaimLink record={claims.get(claimId)!} />
                 ) : (
-                  <RecLink rec={q} />
+                  <RecLink rec={rec} />
                 )}
               </span>
               <span className="ak-r-item-aside">
-                <RecLink rec={q}>Open question</RecLink>
+                <RecLink rec={rec}>Open question</RecLink>
               </span>
               <span className="ak-r-item-note">
-                <span className="ak-key">{q.title}</span>
-                {val(q, "note") && <> · {val(q, "note")}</>}
+                <span className="ak-key">{claimId}</span>
+                {val(rec, "note") && <> · {val(rec, "note")}</>}
               </span>
             </li>
           ))}

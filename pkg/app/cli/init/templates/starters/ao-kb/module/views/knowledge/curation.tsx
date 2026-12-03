@@ -30,7 +30,7 @@ export default function Curation() {
     { setViewParams } = usePageNavigation();
   const raw = typeof params.tab === "string" ? params.tab : DEFAULT;
   const tab = BODIES[raw] ? raw : (ALIASES[raw] ?? DEFAULT);
-  const inbox = useInbox().data?.length;
+  const inbox = useInbox();
   const check = useCheckFirst().parsed?.items.length;
   const pending = useReviewDocuments().pending.length;
   const Body = BODIES[tab];
@@ -45,7 +45,7 @@ export default function Curation() {
           value={tab}
           onChange={(value: string) => setViewParams({ tab: value === DEFAULT ? null : value })}
           options={[
-            { value: "inbox", label: "Inbox", count: positive(inbox) },
+            { value: "inbox", label: "Inbox", count: inbox.truncated ? undefined : positive(inbox.data?.length) },
             { value: "check-first", label: "Check first", count: positive(check) },
             { value: "gaps", label: "Gaps & drift" },
             { value: "suggestions", label: "Suggestions & findings", count: positive(pending) },

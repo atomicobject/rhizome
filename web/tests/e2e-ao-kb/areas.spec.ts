@@ -235,6 +235,15 @@ test("a kind's list opens a model record, and the record joins the claims it res
   const known = f.getByRole("region", { name: "What we know", exact: true });
   await expect(known.getByRole("listitem").getByRole("link")).toHaveText(feature.claims);
 
+  if (test.info().project.name === "booking") {
+    const questions = f.getByRole("region", { name: /^Open questions/ });
+
+    await expect(questions.getByRole("listitem")).toHaveCount(1);
+    await expect(
+      questions.getByRole("link", { name: "Check referral before booking?" }),
+    ).toBeVisible();
+  }
+
   for (const id of feature.unresolved)
     await expect(
       known
@@ -333,6 +342,74 @@ test("model summaries disclose a stale binding generation", async ({ page }) => 
     await page.goto(url);
     await expect(content(page).getByText(/^Product model bindings are stale/)).toBeVisible();
   }
+});
+
+test("capped artifacts leave unread deliverables unverified", async ({ page }) => {
+  test.skip(test.info().project.name !== "booking");
+  await page.route(
+    (url) => url.searchParams.get("path") === ".kb/config/expected-artifacts.yaml",
+    (route) =>
+      route.fulfill({
+        json: { content: "expected_artifacts:\n  definition: [synthetic-deliverable]\n" },
+      }),
+  );
+  await page.route("**/api/v1/graphql", async (route) => {
+    const body = route.request().postDataJSON();
+    const query = body.query.replace("artifact(first: 1000)", "artifact(first: 1)");
+
+    await route.continue(query === body.query ? {} : { postData: { ...body, query } });
+  });
+
+  await page.goto(area("delivery", { tab: "deliverables" }));
+  const view = content(page);
+  const row = view.getByRole("row", { name: /Synthetic deliverable/ });
+
+  await expect(view.getByRole("alert")).toContainText("artifact read 1 record (capped)");
+  await expect(row).toContainText("not verified");
+  await expect(row.getByRole("button", { name: "Generate" })).toHaveCount(0);
+
+  await page.goto(HOME);
+  await expect(view.getByRole("link", { name: "Deliverable coverage incomplete" })).toBeVisible();
+});
+
+test("Home and Curation disclose omitted inbox entries", async ({ page }) => {
+  test.skip(test.info().project.name !== "booking");
+  await page.route(
+    (url) => url.pathname.endsWith("/files/tree") && url.searchParams.get("path") === "_inbox",
+    (route) =>
+      route.fulfill({
+        json: {
+          path: "_inbox",
+          entries: [{ name: "sample.md", path: "_inbox/sample.md", kind: "note" }],
+          truncated: true,
+          omitted: 2,
+        },
+      }),
+  );
+
+  for (const url of [HOME, area("review", { tab: "inbox" })]) {
+    await page.goto(url);
+    await expect(content(page).getByRole("alert")).toContainText(
+      "At least 2 entries were omitted.",
+    );
+  }
+});
+
+test("Home reports a failed model read", async ({ page }) => {
+  test.skip(test.info().project.name !== "booking");
+  await page.route("**/api/v1/graphql", (route) => {
+    const { query } = route.request().postDataJSON();
+
+    return query.includes("aOKBModel_feature_single(first: 1000)") && query.includes("parentRef")
+      ? route.fulfill({ json: { errors: [{ message: "Synthetic model read failure" }] } })
+      : route.continue();
+  });
+
+  await page.goto(HOME);
+  // The view's query client retries failed reads before showing the error.
+  await expect(content(page).getByRole("alert")).toContainText("Synthetic model read failure", {
+    timeout: 15_000,
+  });
 });
 
 test("a request button is the kit's chat button, and copies its request", async ({

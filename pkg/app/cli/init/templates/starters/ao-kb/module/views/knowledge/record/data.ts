@@ -213,7 +213,7 @@ export const namedBy = (index: ModelIndex, key: string, path?: string, kind?: st
 /** The indexed source value of records whose structure the ontology does not type. A KB
  * without question or status-set kinds has none. */
 export type Asks = {
-  questions: { key: string; gates: string[] }[];
+  questions: { key: string; claimId?: string; gates: string[] }[];
   moves: Map<string, SourceValue>;
   incomplete: string[];
 };
@@ -234,6 +234,7 @@ export async function readAsks(): Promise<Asks> {
     incomplete: incomplete.map((root) => root.root),
     questions: data.questions.map((q) => ({
       key: refKey(q.ref),
+      claimId: entry(q, "q")?.scalar ?? undefined,
       gates: (entry(q, "gates")?.items ?? []).flatMap((i) => (i.scalar ? [i.scalar] : [])),
     })),
     moves: new Map(

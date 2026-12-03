@@ -363,14 +363,14 @@ export default function ModelRecordPage() {
     };
     return {
       paths: evidenceLinks(own.data).flatMap((l) => (l.ref ? [l.ref.notePath] : [])),
-      titles: openQuestions(ctx).titles,
+      claimIds: openQuestions(ctx).claimIds,
       types: [typeName, ...new Set(connections(ctx).map((c) => c.rec.typeName))],
     };
   }, [own.data, index.data, asks.data, spec.data, typeName]);
   const claims = useQuery({
-    queryKey: ["ao-kb", "model-claims", wanted?.paths, wanted?.titles],
+    queryKey: ["ao-kb", "model-claims", wanted?.paths, wanted?.claimIds],
     enabled: !!wanted,
-    queryFn: () => readClaims(wanted!.paths, wanted!.titles),
+    queryFn: () => readClaims(wanted!.paths, wanted!.claimIds),
   });
   const types = useMemo(() => wanted?.types ?? [typeName], [wanted, typeName]);
   const docs = useTypeDocs(types).docs;

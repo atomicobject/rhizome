@@ -49,6 +49,17 @@ process.on("exit", () => {
 fs.cpSync(path.join(repoRoot, fixture), vault, { recursive: true });
 
 if (fixture === "testdata/ao-kb/booking") {
+  const features = path.join(vault, "artifacts/_assets/_model/features.yaml");
+
+  fs.writeFileSync(
+    features,
+    fs
+      .readFileSync(features, "utf8")
+      .replace(
+        "    t: Book an appointment\n",
+        "    t: Book an appointment\n    gated_by: eligibility-question-specific\n",
+      ),
+  );
   fs.writeFileSync(
     path.join(vault, "artifacts/_assets/_model/questions.yaml"),
     "questions:\n  - q: eligibility-question-specific\n    text: Check the referral\n    gates: ['feature:FEAT-book']\n",
