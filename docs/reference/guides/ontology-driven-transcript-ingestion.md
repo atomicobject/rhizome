@@ -42,7 +42,7 @@ The ontology governs note shapes and available destinations. It does not establi
 
 ## Working approach
 
-Preserve the source and provenance. Use the core `rhizome` skill's discovery mechanics to inspect authoring guidance for likely target types and query existing notes that may already own the material. Deepen to schema inspection or broader discovery only when the destination or relationships remain unclear.
+Preserve the source and provenance. Use the core `rhizome` skill's discovery mechanics to inspect authoring guidance for likely target types and query existing notes that may already own the material. For a distinctive name or term from the source, `text:` on the likely type's root (for example `specLike(text: "<term>")`) finds every typed note that already names it. Deepen to schema inspection or broader discovery only when the destination or relationships remain unclear.
 
 Separate extracted evidence, candidate interpretation, and accepted commitments. An explicit request to save or update the source authorizes in-scope durable writes; it does not turn uncertain claims into accepted requirements. Write the smallest useful update, validate it, and index affected context through the base workflow.
 
