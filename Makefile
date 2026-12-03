@@ -95,9 +95,13 @@ vet:
 	$(CGO_LDFLAGS_ENV) GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} go vet -mod=vendor $(CGO_TAGS) ./...
 	@printf '<== vet\n'
 
-CODE_MODE_RUNTIME_FIXTURE=$$(for binary in '$(abspath $(DEV_BINARY))' '$(abspath bin/$(GOOS)/rzm-cli$(EXE_SUFFIX))'; do \
-	if [ -x "$$binary" ]; then printf '%s\n' "$$binary"; break; fi; \
-	done)
+RUNTIME_FIXTURE_CANDIDATES = '$(abspath $(DEV_BINARY))'
+ifeq ($(DEV_BINARY),bin/$(GOOS)/rzm$(EXE_SUFFIX))
+RUNTIME_FIXTURE_CANDIDATES += '$(abspath bin/$(GOOS)/rzm-cli$(EXE_SUFFIX))'
+endif
+CODE_MODE_RUNTIME_FIXTURE=$$(newest=; for binary in $(RUNTIME_FIXTURE_CANDIDATES); do \
+	if [ -x "$$binary" ] && { [ -z "$$newest" ] || [ "$$binary" -nt "$$newest" ]; }; then newest="$$binary"; fi; \
+	done; printf '%s' "$$newest")
 
 # Keep test fixtures outside the repository so ancestor discovery stays isolated.
 test:
