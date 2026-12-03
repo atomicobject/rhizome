@@ -38,6 +38,40 @@ pub fn same_origin(expected: &Url, candidate: &Url) -> bool {
         && expected.origin() == candidate.origin()
 }
 
+const PAGE_LIMIT: usize = 8192;
+
+fn page_reference(raw: &str) -> bool {
+    raw.starts_with('/')
+        && !raw.starts_with("//")
+        && !raw.starts_with("/\\")
+        && raw.len() <= PAGE_LIMIT
+        && !raw.bytes().any(|byte| byte.is_ascii_control())
+}
+
+pub fn relative_page(raw: &str) -> Option<String> {
+    if !page_reference(raw) {
+        return None;
+    }
+    let origin = Url::parse("http://127.0.0.1:1/").unwrap();
+    let url = origin.join(raw).ok()?;
+    let relative = &url[url::Position::BeforePath..];
+    (same_origin(&origin, &url) && page_reference(relative)).then(|| relative.to_owned())
+}
+
+pub fn relative_page_from_url(origin: &Url, url: &Url) -> Option<String> {
+    if !same_origin(origin, url) {
+        return None;
+    }
+    relative_page(&url[url::Position::BeforePath..])
+}
+
+pub fn join_page(origin: &Url, page: Option<&str>) -> Url {
+    page.and_then(relative_page)
+        .and_then(|page| origin.join(&page).ok())
+        .filter(|url| same_origin(origin, url))
+        .unwrap_or_else(|| origin.clone())
+}
+
 pub fn runtime_content_origin(expected: &Url, candidate: &Url) -> bool {
     if !candidate.username().is_empty()
         || candidate.password().is_some()
@@ -103,6 +137,40 @@ mod tests {
             "tauri://localhost/",
         ] {
             assert!(!same_origin(&origin, &Url::parse(raw).unwrap()));
+        }
+    }
+    #[test]
+    fn relative_pages_keep_queries_and_fragments_when_the_runtime_moves() {
+        let origin = runtime_url("http://127.0.0.1:8710/").unwrap();
+        let replacement = runtime_url("http://[::1]:8711/").unwrap();
+        let url = origin
+            .join("/notes/../ontology?q=Person%20Name#properties")
+            .unwrap();
+        let page = relative_page_from_url(&origin, &url).unwrap();
+        assert_eq!(page, "/ontology?q=Person%20Name#properties");
+        assert_eq!(
+            join_page(&replacement, Some(&page)).as_str(),
+            "http://[::1]:8711/ontology?q=Person%20Name#properties"
+        );
+        assert_eq!(relative_page_from_url(&replacement, &url), None);
+    }
+
+    #[test]
+    fn rejects_unsafe_or_oversized_page_references() {
+        let origin = runtime_url("http://127.0.0.1:8710/").unwrap();
+        for page in [
+            "notes",
+            "//evil.test/",
+            r"/\evil.test/",
+            r"/\127.0.0.1:1/notes",
+            "/notes/..//evil.test/",
+            "http://127.0.0.1:8710/notes",
+            "/note\n/unsafe",
+            "/note\x7f",
+            &format!("/{}", "a".repeat(PAGE_LIMIT)),
+        ] {
+            assert_eq!(relative_page(page), None, "{page:?}");
+            assert_eq!(join_page(&origin, Some(page)), origin);
         }
     }
     #[test]

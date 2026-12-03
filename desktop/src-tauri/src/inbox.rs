@@ -57,6 +57,10 @@ pub struct Tasks {
     pub needs: u32,
     #[serde(default, skip_serializing)]
     pub items: Vec<Item>,
+    /// True while a large initial task list is still arriving across startup
+    /// batches, so existing items seed `Seen` without firing notifications.
+    #[serde(default, skip_serializing)]
+    pub initial: bool,
 }
 
 impl Tasks {
@@ -162,11 +166,14 @@ pub fn reported(app: &AppHandle, window: &str) {
     let fresh = app
         .state::<Panes>()
         .with(window, |pane| {
-            pane.tasks.as_ref()?;
-            let first = !std::mem::replace(&mut pane.tasks_reported, true);
+            let tasks = pane.tasks.as_ref()?;
+            let first = !std::mem::replace(&mut pane.tasks_reported, true) || tasks.initial;
             let (repository, _) = pane.target();
-            let items = &pane.tasks.as_ref()?.items;
-            let fresh = inbox.seen.lock().unwrap().fresh(&repository, items, first);
+            let fresh = inbox
+                .seen
+                .lock()
+                .unwrap()
+                .fresh(&repository, &tasks.items, first);
             Some((repository, fresh.into_iter().cloned().collect::<Vec<_>>()))
         })
         .flatten();
@@ -321,24 +328,29 @@ mod tests {
         let tasks: Tasks = serde_json::from_value(json!({
             "needs": 3,
             "items": [{"id": "8", "task": "flaky", "name": "Flaky tests", "state": "needs-attention", "text": "go test failed"}],
+            "initial": true,
         }))
         .unwrap();
         assert!(tasks.valid());
+        assert!(tasks.initial);
         assert_eq!(tasks.items[0].state, State::NeedsAttention);
         assert_eq!(serde_json::to_value(&tasks).unwrap(), json!({"needs": 3}));
         let many = Tasks {
             needs: 51,
             items: vec![item("1", State::Due); 51],
+            initial: false,
         };
         assert!(!many.valid());
         for bad in [
             Tasks {
                 needs: 0,
                 items: vec![item("1", State::Due)],
+                initial: false,
             },
             Tasks {
                 needs: 1,
                 items: vec![item("", State::Due)],
+                initial: false,
             },
             Tasks {
                 needs: 1,
@@ -346,6 +358,7 @@ mod tests {
                     text: "a".repeat(501),
                     ..item("1", State::Due)
                 }],
+                initial: false,
             },
         ] {
             assert!(!bad.valid());

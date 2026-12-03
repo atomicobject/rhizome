@@ -7,6 +7,7 @@
 - AO KB refresh generates a list page for each model kind, keeps generated views you edited (reported as `ao_generated_view_kept`), and adds the note includes new model files and curation documents need, through the locked config writer, so their records are indexed.
 - Ontology fields can declare `@display(role: TITLE)` to title a note by a field instead of its file name. AO KB assertions now show their headline in tabs, the Info panel, and GraphQL `title`.
 - Breadcrumbs above a drilled-in node show slug titles and fallbacks in title case, such as "Section B" for `section-b`, and keep authored titles as written.
+- Rhizome Desktop restores each window's selected view, route, and per-window tab and view state when reopened after quitting.
 
 ## [v0.55.0] - 2026-12-02
 

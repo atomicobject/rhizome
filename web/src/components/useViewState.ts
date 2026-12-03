@@ -21,6 +21,7 @@ import {
   type LayoutField,
 } from "../viewPreferences/native";
 import { preferenceScopeKey } from "../viewPreferences/types";
+import { notifyDesktopViewState } from "./desktopHost";
 
 export { viewStorageKey } from "../viewPreferences/native";
 
@@ -46,6 +47,7 @@ function readTransient(key: string, legacyKey?: string): ViewExecuteRequest {
 
   try {
     window.sessionStorage.setItem(key, JSON.stringify(transient));
+    notifyDesktopViewState(key);
   } catch {}
 
   return transient;
@@ -94,6 +96,7 @@ export function useViewState(
 
       try {
         window.sessionStorage.setItem(key, JSON.stringify(transient));
+        notifyDesktopViewState(key);
       } catch {}
 
       setTransient((current) => ({ ...current, [key]: transient }));

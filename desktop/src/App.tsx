@@ -21,6 +21,7 @@ import {
   type PopupItem,
   type Repository,
   type SetupPlan,
+  type WindowSession,
 } from "./api";
 import {
   basename,
@@ -52,11 +53,11 @@ export function App() {
   const [loadError, setLoadError] = useState<Failure | null>(null);
   const [found, setFound] = useState<Record<string, Found>>({});
   const [runtimes, setRuntimes] = useState<Runtimes>({});
-  const [selection, setSelection] = useState<{ repository?: string; worktree?: string }>({});
+  const [selectedSession, setSelection] = useState<WindowSession>();
+  const selection = selectedSession ?? {};
   const [appSettings, setAppSettings] = useState<AppSettings>(
     () => window.__RHIZOME_SHELL_SETTINGS__ ?? DEFAULT_SETTINGS,
   );
-  const [restored, setRestored] = useState(false);
   const [settings, setSettings] = useState(false);
   /** The Settings tab last chosen; Settings opens on it. */
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("app");
@@ -92,6 +93,7 @@ export function App() {
   const [page, setPage] = useState<PageState | null>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const target = useRef<Target>({ after: 0 });
+  const savedSession = useRef<WindowSession>(undefined);
   // Numbers each selection when the user makes it; only the newest may open.
   const selecting = useRef(0);
   /** When the user last chose a worktree here; a terminal open begun earlier yields. */
@@ -215,13 +217,14 @@ export function App() {
     else deselect();
   }
 
-  async function load(session?: { repository?: string; worktree?: string }) {
+  async function load() {
     setLoadError(null);
     try {
       const saved = await request("list", {});
       setLibrary(saved);
       // A selection made meanwhile, such as one from the terminal, stands.
       if (selecting.current > 0) return;
+      const session = savedSession.current;
       const recent = [...saved.repositories].sort(
         (a, b) => (b.lastOpened ?? 0) - (a.lastOpened ?? 0),
       )[0];
@@ -229,6 +232,7 @@ export function App() {
         ? session
         : { repository: recent?.id };
       if (restore?.repository) await selectRepository(saved, restore.repository, restore.worktree);
+      else setSelection({});
     } catch (cause) {
       setLoadError(failure(cause));
     }
@@ -236,7 +240,7 @@ export function App() {
 
   useEffect(() => {
     void attach((message) => handler.current(message)).then((session) => {
-      setRestored(true);
+      savedSession.current = session;
       void request("settings", {})
         .then((saved) => settingsHeard.current || setAppSettings(saved))
         .catch(() => {});
@@ -246,18 +250,18 @@ export function App() {
       void request("cli-link-status", {})
         .then(setLink)
         .catch(() => {});
-      return load(session);
+      return load();
     });
     // The shell attaches once; later messages use the current handler.
   }, []);
 
   useEffect(() => {
-    if (!restored) return;
+    if (!selectedSession) return;
     void request("session", {
-      repository: selection.repository ?? null,
-      worktree: selection.worktree ?? null,
+      repository: selectedSession.repository ?? null,
+      worktree: selectedSession.worktree ?? null,
     }).catch(() => {});
-  }, [restored, selection]);
+  }, [selectedSession]);
 
   // Before paint, so a new window never shows another theme first.
   useLayoutEffect(() => {
