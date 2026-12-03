@@ -83,6 +83,14 @@ function Wait-VisibleChildFocus([Diagnostics.Process]$Process, [IntPtr]$Window) 
     throw 'The new desktop window did not focus a visible child after the shell click.'
 }
 
+function Send-NewWindowShortcut([IntPtr]$Window, [string]$Stage, [IntPtr]$FocusedChild = [IntPtr]::Zero) {
+    $inputResult = [DesktopPortabilityWindows]::SendNewWindowShortcut($Window, $FocusedChild)
+    $inputResult | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output "$Stage-keyboard.json")
+    if ($inputResult.insertedEvents -ne $inputResult.expectedEvents) {
+        throw "Windows accepted $($inputResult.insertedEvents) of $($inputResult.expectedEvents) Ctrl+N events (Win32 error $($inputResult.error))."
+    }
+}
+
 $previousState = [Environment]::GetEnvironmentVariable('RHIZOME_DESKTOP_DATA_DIR', 'Process')
 $previousTrace = [Environment]::GetEnvironmentVariable('RHIZOME_DESKTOP_STARTUP_TRACE', 'Process')
 $env:RHIZOME_DESKTOP_DATA_DIR = Join-Path $output ('state-' + [Guid]::NewGuid().ToString('N'))
@@ -109,7 +117,7 @@ try {
         Start-Sleep -Milliseconds 100
     }
     Save-WindowEvidence $process 'focused' $targetWindow
-    $shell.SendKeys('^n')
+    Send-NewWindowShortcut $targetWindow 'startup'
     $windows = @(Wait-Windows $process 2)
     Save-WindowEvidence $process 'new-window' $targetWindow
     if ($windows.Count -ne 2) { throw "New Window opened $($windows.Count) application windows instead of two." }
@@ -135,7 +143,7 @@ try {
     Save-WindowEvidence $process 'visible-child-focused' $targetWindow
     $beforeChildKey = @([DesktopPortabilityWindows]::ApplicationWindows($process.Id))
     if ($beforeChildKey.Count -ne 2) { throw 'Desktop window count changed before the visible-child shortcut.' }
-    $shell.SendKeys('^n')
+    Send-NewWindowShortcut $targetWindow 'visible-child' $focusedChild
     $windows = @(Wait-Windows $process 3)
     Save-WindowEvidence $process 'visible-child-new-window' $targetWindow
     if ($windows.Count -ne 3) { throw "The visible-child shortcut opened $($windows.Count) application windows instead of three." }
