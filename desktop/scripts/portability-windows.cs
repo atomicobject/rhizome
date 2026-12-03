@@ -16,9 +16,18 @@ public static class DesktopPortabilityWindows {
         public uint MouseData, Flags, Time;
         public UIntPtr ExtraInfo;
     }
+    [StructLayout(LayoutKind.Sequential)] private struct KeyboardInput {
+        public ushort VirtualKey, ScanCode;
+        public uint Flags, Time;
+        public UIntPtr ExtraInfo;
+    }
+    [StructLayout(LayoutKind.Explicit)] private struct InputPayload {
+        [FieldOffset(0)] public MouseInput Mouse;
+        [FieldOffset(0)] public KeyboardInput Keyboard;
+    }
     [StructLayout(LayoutKind.Sequential)] private struct Input {
         public uint Type;
-        public MouseInput Mouse;
+        public InputPayload Payload;
     }
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindow callback, IntPtr parameter);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
@@ -53,9 +62,12 @@ public static class DesktopPortabilityWindows {
             Marshal.OffsetOf(typeof(GuiThreadInfo), "Focus").ToInt64() != 16 ||
             Marshal.OffsetOf(typeof(GuiThreadInfo), "CaretBounds").ToInt64() != 56)
             throw new InvalidOperationException("The Windows x64 GUITHREADINFO layout is incorrect.");
-        if (Marshal.SizeOf(typeof(Input)) != 40 || Marshal.SizeOf(typeof(MouseInput)) != 32 ||
-            Marshal.OffsetOf(typeof(Input), "Mouse").ToInt64() != 8 ||
-            Marshal.OffsetOf(typeof(MouseInput), "ExtraInfo").ToInt64() != 24)
+        if (Marshal.SizeOf(typeof(Input)) != 40 || Marshal.SizeOf(typeof(InputPayload)) != 32 ||
+            Marshal.SizeOf(typeof(MouseInput)) != 32 || Marshal.SizeOf(typeof(KeyboardInput)) != 24 ||
+            Marshal.OffsetOf(typeof(Input), "Payload").ToInt64() != 8 ||
+            Marshal.OffsetOf(typeof(MouseInput), "ExtraInfo").ToInt64() != 24 ||
+            Marshal.OffsetOf(typeof(KeyboardInput), "Flags").ToInt64() != 4 ||
+            Marshal.OffsetOf(typeof(KeyboardInput), "ExtraInfo").ToInt64() != 16)
             throw new InvalidOperationException("The Windows x64 SendInput layout is incorrect.");
     }
     public static IntPtr[] Owned(uint processId) {
@@ -172,8 +184,8 @@ public static class DesktopPortabilityWindows {
         if (!SetCursorPos(point.X, point.Y))
             return new { eligible = false, error = "Cannot position the diagnostic pointer." };
         var inputs = new[] {
-            new Input { Type = 0, Mouse = new MouseInput { Flags = 0x0002 } },
-            new Input { Type = 0, Mouse = new MouseInput { Flags = 0x0004 } }
+            new Input { Type = 0, Payload = new InputPayload { Mouse = new MouseInput { Flags = 0x0002 } } },
+            new Input { Type = 0, Payload = new InputPayload { Mouse = new MouseInput { Flags = 0x0004 } } }
         };
         var inserted = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input)));
         var error = inserted == inputs.Length ? 0 : Marshal.GetLastWin32Error();
@@ -188,5 +200,25 @@ public static class DesktopPortabilityWindows {
         if (!ReadThreadInfo(0, out info) || info.Focus == IntPtr.Zero || info.Focus == window ||
             !IsChild(window, info.Focus) || !IsWindowVisible(info.Focus)) return IntPtr.Zero;
         return info.Focus;
+    }
+    public static object SendNewWindowShortcut(IntPtr window, IntPtr focusedChild) {
+        if (GetForegroundWindow() != window ||
+            (focusedChild != IntPtr.Zero && VisibleFocusedChild(window) != focusedChild))
+            throw new InvalidOperationException("The shortcut target lost focus before Ctrl+N.");
+
+        const ushort control = 0x11, n = 0x4E;
+        const uint keyUp = 0x0002;
+        var inputs = new[] {
+            KeyboardEvent(control, 0), KeyboardEvent(n, 0),
+            KeyboardEvent(n, keyUp), KeyboardEvent(control, keyUp)
+        };
+        var inserted = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input)));
+        var error = inserted == inputs.Length ? 0 : Marshal.GetLastWin32Error();
+        return new { insertedEvents = inserted, expectedEvents = inputs.Length, error = error };
+    }
+    private static Input KeyboardEvent(ushort key, uint flags) {
+        return new Input {
+            Type = 1, Payload = new InputPayload { Keyboard = new KeyboardInput { VirtualKey = key, Flags = flags } }
+        };
     }
 }

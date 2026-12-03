@@ -56,7 +56,7 @@ func TestServiceEvictsClosedHarnessSessionAndStartsFresh(t *testing.T) {
 	_, err = service.SendMessage(context.Background(), created.Session.ID, "first")
 	require.NoError(t, err)
 	require.Equal(t, "first", <-first.turns)
-	close(first.events)
+	first.closeEvents()
 	require.Eventually(t, func() bool {
 		response, getErr := service.GetSession(context.Background(), created.Session.ID)
 		return getErr == nil && !response.Session.TurnRunning && len(response.Events) > 0 && eventTypes(response.Events)[len(response.Events)-1] == string(harness.EventError)

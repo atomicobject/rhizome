@@ -51,6 +51,7 @@ import { TypedSectionCard } from "./TypedSectionCard";
 import { selectWorkspaceRenderedSections, selectWorkspaceStructuralView } from "./workspaceGraph";
 import {
   issueTargetToTextRange,
+  serializeIssueTarget,
   type IssueTarget,
   utf8ByteRangeToLineRange,
 } from "./validation/issueNavigation";
@@ -1020,6 +1021,7 @@ export function OntologyNotePane({
   const editing = requestedEditing && !readOnlyReason;
   const paneRef = useRef<HTMLElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const revealedIssueNavigation = useRef<string | null>(null);
   const [focusUnavailable, setFocusUnavailable] = useState(false);
   const canonicalWorkspace = workspace;
   const locator = useMemo(() => focusedNodeLocator(canonicalWorkspace), [canonicalWorkspace]);
@@ -1208,9 +1210,12 @@ export function OntologyNotePane({
     readingRef ? { ...readingRef, structuralFingerprint: "" } : readingRef,
   )}|${viewMode}`;
 
+  const navigation = `${applicationHref ?? ""}|${initialAnchor ?? ""}|${issueTarget ? serializeIssueTarget(issueTarget) : ""}`;
+  const issueNavigation = `${readingIdentity}|${navigation}`;
+
   const readingState = useNoteReadingState({
     identity: readingIdentity,
-    navigation: `${applicationHref ?? ""}|${initialAnchor ?? ""}|${JSON.stringify(issueTarget ?? null)}`,
+    navigation,
     active,
     resident: bodyResident,
     containerRef: scrollRef,
@@ -1523,6 +1528,8 @@ export function OntologyNotePane({
   useEffect(() => {
     const pane = paneRef.current;
 
+    if (revealedIssueNavigation.current !== issueNavigation) revealedIssueNavigation.current = null;
+
     if (
       !pane ||
       !rendered ||
@@ -1544,14 +1551,26 @@ export function OntologyNotePane({
     setFocusUnavailable(!target);
 
     if (!target) return;
-    openEnclosingDisclosures(target);
     target.classList.add("is-issue-target");
     target.tabIndex = -1;
-    target.scrollIntoView({ block: "center" });
-    target.focus({ preventScroll: true });
+
+    if (revealedIssueNavigation.current === null) {
+      revealedIssueNavigation.current = issueNavigation;
+      openEnclosingDisclosures(target);
+      target.scrollIntoView({ block: "center" });
+      target.focus({ preventScroll: true });
+    }
 
     return () => target.classList.remove("is-issue-target");
-  }, [bodyResident, issueTarget, readingState.restoring, rendered, viewMode]);
+  }, [
+    bodyResident,
+    canonicalWorkspace,
+    issueNavigation,
+    issueTarget,
+    readingState.restoring,
+    rendered,
+    viewMode,
+  ]);
 
   const propertyPanel = viewMode === "read" &&
     canonicalWorkspace &&

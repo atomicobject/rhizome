@@ -22,7 +22,7 @@ func TestServiceCancelsApprovalsOutstandingWhenTheTurnEnds(t *testing.T) {
 			f.turnResults <- errors.New("turn failed")
 		},
 		"stream closed": func(f *fakeSession) {
-			close(f.events)
+			f.closeEvents()
 			f.turnResults <- harness.Phase(harness.ErrTransportClosed, errors.New("transport EOF"))
 		},
 	}

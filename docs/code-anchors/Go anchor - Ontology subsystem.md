@@ -46,7 +46,9 @@ code-anchors:
     - label: ontology-scalar-field-assessment
       symbol: github.com/atomicobject/rhizome/pkg/ontology.AssessScalarFieldValues
     - label: ontology-sync
-      symbol: github.com/atomicobject/rhizome/pkg/ontology.SyncPaths
+      symbol: github.com/atomicobject/rhizome/pkg/ontology.SyncPublishedPaths
+    - label: ontology-sync-note-edit
+      symbol: github.com/atomicobject/rhizome/pkg/ontology.SyncPublishedNoteEdit
     - label: ontology-published-catalog-paths
       symbol: github.com/atomicobject/rhizome/pkg/ontology.PublishedCatalogPaths
     - label: ontology-published-runtime
@@ -78,6 +80,8 @@ Ontology code is identity-sensitive. Keep `NodeRef` canonical across projection,
 - `ontology_nodes` and `ontology_edges` are indexed read-model tables with separate ownership from fallback doc/code graph evidence; preserve the split in [[ontology-indexed-read-model-contract]].
 - Structural edges and ambient links are distinct signals; do not merge them in read models or query loaders.
 - Full and incremental indexed builds must enter through canonical `NoteSourceSnapshot` inputs and reuse the same parsed `DocumentSnapshot`; persisted metadata cannot replace Markdown source content.
+- `SyncPublishedNoteEdit` handles a Markdown note that the structural indexer refreshed in place. It can publish that note alone when it is the only path needing repair, the catalog has no orphaned paths, and its resolved root type and outgoing structural relationships are unchanged.
+- `SyncPublishedPaths` plans for changed and deleted paths and their dependencies. The single-note entry point uses that same planning when the schema has RECORD bindings or the retained state cannot establish those conditions. Both entry points perform a full rebuild when required.
 - `PublishedRuntimeWithStore` is a post-barrier read-only gate: it may verify durable metadata and ontology convergence but must not rediscover notes, read sources, project, or repair state.
 - `PublishedCatalogPaths` admits selected navigation only when assessment source hash, schema, and catalog witness agree with current metadata, including intentionally empty projections.
 - Query execution is read-only over indexed state plus bounded projection. Do not introduce a second live indexing path here.
@@ -89,7 +93,7 @@ Ontology code is identity-sensitive. Keep `NodeRef` canonical across projection,
 - `Scope.Hydrate`, `Scope.TypeInstances`, `Scope.Traverse`, `Scope.Neighborhood`, and `Scope.RelationCounts` implement [[noderef-batch-traversal-read-api#^SPEC-0022-US7-AC2]] while preserving [[noderef-batch-traversal-read-api#^SPEC-0022-US7-AC3]] for content/workspace projection.
 - `Scope.Graph`, `Scope.GraphFacts`, and `Scope.CodeGraphLinks` implement [[noderef-batch-traversal-read-api#^SPEC-0022-US8-AC8]]: graph edges carry endpoint refs, relation/provenance, structural marker, and deterministic order.
 - `Scope.Graph` profile/debug behavior is reviewed in [[Ontology graph diagnostics and profile review]]; endpoint-scoped reads must not broaden silently when catalog endpoints are missing.
-- `BuildIntelOntologyNodes`, `SyncPaths`, `GraphStore`, and `Scope.Graph` implement [[ontology-indexed-read-model-contract]].
+- `BuildIntelOntologyNodes`, `SyncPublishedPaths`, `SyncPublishedNoteEdit`, `GraphStore`, and `Scope.Graph` implement [[ontology-indexed-read-model-contract]].
 - `Scope.Resolve` implements [[ontology-browser-workspace#^SPEC-0014-US3-AC4]]: ontology-backed browser/search results should open by resolved NodeRef or return explicit warnings.
 - `BuildExecutableSchema` + `Prepare` implement [[ontology-graphql-query-contract]]: generated roots stay concrete and every broad query has a bound.
 - Runtime roots `ontology`, `code`, and `agent` implement [[ontology-graphql-query-contract]]: they are read-only provider adapters, not authored ontology types or arbitrary command execution.

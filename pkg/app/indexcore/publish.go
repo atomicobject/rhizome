@@ -54,6 +54,20 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	}
 	var plan noteownership.TransitionPlan
 	var preparation notemeta.PublishedMetadataPreparation
+	var metadata *notemeta.MetadataDelta
+	var inPlacePath string
+	prepareMetadata := func() error {
+		sources := sealedSources(d.Snapshot, plan)
+		err := indexingperf.RunPhase(ctx, "prepare_note_metadata", func(ctx context.Context) error {
+			var err error
+			preparation, err = request.NoteMetadata.PreparePublishedMetadata(ctx, d.CompleteNotePaths(), sources)
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("prepare sealed structural metadata: %w", err)
+		}
+		return nil
+	}
 	marked := map[string]struct{}{}
 	tickets := map[anchors.DerivedScope]anchors.DerivedWork{}
 	mark := func() error {
@@ -87,7 +101,21 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		if err != nil {
 			return result, fmt.Errorf("build structural ownership transitions: %w", err)
 		}
-		committed, err := writer.SubmitOwnershipTransitions(ctx, plan.Transitions())
+		transitions := plan.Transitions()
+		if path := d.inPlaceCandidate(request, plan); path != "" {
+			if err := prepareMetadata(); err != nil {
+				return result, err
+			}
+			delta, transition, err := prepareInPlaceNoteRefresh(ctx, request, store, d.baseline, preparation, path)
+			if err != nil {
+				return result, err
+			}
+			if delta != nil {
+				transitions = []sqlite.OwnershipTransition{transition}
+				metadata, inPlacePath = delta, path
+			}
+		}
+		committed, err := writer.SubmitOwnershipTransitions(ctx, transitions)
 		if err != nil {
 			return result, err
 		}
@@ -102,26 +130,22 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			}
 			continue
 		}
-		sources := sealedSources(d.Snapshot, plan)
-		err = indexingperf.RunPhase(ctx, "prepare_note_metadata", func(ctx context.Context) error {
-			var err error
-			preparation, err = request.NoteMetadata.PreparePublishedMetadata(ctx, d.CompleteNotePaths(), sources)
-			return err
-		})
-		if err != nil {
-			return result, fmt.Errorf("prepare sealed structural metadata: %w", err)
-		}
-		transitions, err := preparation.OwnershipTransitions(time.Now().Unix())
-		if err != nil {
-			return result, err
-		}
-		committed, err = writer.SubmitOwnershipTransitions(ctx, transitions)
-		if err != nil {
-			return result, err
-		}
-		expanded, err = d.observe(committed)
-		if err != nil {
-			return result, err
+		if inPlacePath == "" {
+			if err := prepareMetadata(); err != nil {
+				return result, err
+			}
+			transitions, err := preparation.OwnershipTransitions(time.Now().Unix())
+			if err != nil {
+				return result, err
+			}
+			committed, err = writer.SubmitOwnershipTransitions(ctx, transitions)
+			if err != nil {
+				return result, err
+			}
+			expanded, err = d.observe(committed)
+			if err != nil {
+				return result, err
+			}
 		}
 		if options.AfterPreparedOwnershipCommit != nil {
 			if err := options.AfterPreparedOwnershipCommit(ctx); err != nil {
@@ -138,14 +162,13 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	}
 	deletedNotes, retiredCode := retiredPaths(d.Snapshot)
 	fatal := fatalPaths(plan, preparation)
-	var metadata *notemeta.MetadataDelta
 	fullMetadata := d.FullDiscovery || request.ForceMetadata
 	for path := range fatal {
 		if _, ok := plan.Source(paths.NotePath(path)); !ok {
 			fullMetadata = true
 		}
 	}
-	if !fullMetadata {
+	if !fullMetadata && metadata == nil {
 		var needsFull bool
 		metadata, needsFull, err = request.NoteMetadata.BuildPublishedPathMetadataDeltaFromPreparation(ctx, request.VaultDefinition, store, d.baseline, preparation, deletedNotes)
 		if err != nil {
@@ -254,7 +277,11 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	}
 	err = indexingperf.RunPhase(ctx, "sync_ontology", func(ctx context.Context) error {
 		var err error
-		result.Ontology, err = ontology.SyncPublishedPaths(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, ontologyChanged, result.Notes.DeletedPaths)
+		if inPlacePath != "" && len(ontologyChanged) == 1 && ontologyChanged[0] == inPlacePath && len(result.Notes.DeletedPaths) == 0 {
+			result.Ontology, err = ontology.SyncPublishedNoteEdit(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, inPlacePath)
+		} else {
+			result.Ontology, err = ontology.SyncPublishedPaths(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, ontologyChanged, result.Notes.DeletedPaths)
+		}
 		return err
 	})
 	if err != nil {

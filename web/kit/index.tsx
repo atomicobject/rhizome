@@ -299,9 +299,7 @@ export function setField(target: NodeTarget, field: string, value: FieldValue) {
   return commitOps([setFieldOp(target, field, value)]);
 }
 
-type SetFieldInput = { target: NodeTarget; field: string; value: FieldValue };
-
-type SetFieldOptions = MutateOptions<void, Error, SetFieldInput>;
+export type SetFieldInput = { target: NodeTarget; field: string; value: FieldValue };
 
 /**
  * Write one field through the surrounding `EditSession`: staged in the
@@ -309,15 +307,40 @@ type SetFieldOptions = MutateOptions<void, Error, SetFieldInput>;
  * `displaySession` when its displayed rows supply the edit targets.
  */
 export function useSetField(readSession?: StagedSession) {
+  return useFieldEditMutation(
+    ({ target, field, value }: SetFieldInput) => [setFieldOp(target, field, value)],
+    readSession,
+  );
+}
+
+/** Write related fields together through the surrounding `EditSession`. */
+export function useSetFields(readSession?: StagedSession) {
+  return useFieldEditMutation(
+    (fields: readonly SetFieldInput[]) =>
+      fields.map(({ target, field, value }) => setFieldOp(target, field, value)),
+    readSession,
+  );
+}
+
+function useFieldEditMutation<Input>(
+  fieldOps: (input: Input) => OntologyEditOp[],
+  readSession?: StagedSession,
+) {
+  type Options = MutateOptions<void, Error, Input>;
+
   const queryClient = useQueryClient();
   const writer = useEditWriter();
 
   const mutation = useMutation<
     void,
     Error,
-    { input: SetFieldInput; ops: OntologyEditOp[]; writer: EditWriter }
+    { input: Input; ops: OntologyEditOp[]; writer: EditWriter }
   >({
-    mutationFn: ({ ops, writer }) => writer.write(ops),
+    mutationFn: ({ ops, writer }) => {
+      if (ops.length === 0) throw new Error("At least one field edit is required.");
+
+      return writer.write(ops);
+    },
     onSettled: (_data, _error, { writer }) => {
       if (writer.target === "immediate") void queryClient.invalidateQueries();
     },
@@ -326,16 +349,13 @@ export function useSetField(readSession?: StagedSession) {
   // Capture the reader's lineage and the page's writer when invoked, before an
   // async mutation or a workspace queue can outlive that reader's retained
   // display result, or the page's panel moves to another subject.
-  const capture = (input: SetFieldInput) => ({
+  const capture = (input: Input) => ({
     input,
-    ops: remapCommittedEditOps(
-      [setFieldOp(input.target, input.field, input.value)],
-      readSession?.refLineage ?? [],
-    ),
+    ops: remapCommittedEditOps(fieldOps(input), readSession?.refLineage ?? []),
     writer,
   });
 
-  const callbacks = (options?: SetFieldOptions): Parameters<typeof mutation.mutate>[1] =>
+  const callbacks = (options?: Options): Parameters<typeof mutation.mutate>[1] =>
     options && {
       onSuccess: (data, { input }, result, context) =>
         options.onSuccess?.(data, input, result, context),
@@ -348,9 +368,9 @@ export function useSetField(readSession?: StagedSession) {
   return {
     ...mutation,
     variables: mutation.variables?.input,
-    mutate: (input: SetFieldInput, options?: SetFieldOptions) =>
+    mutate: (input: Input, options?: Options) =>
       mutation.mutate(capture(input), callbacks(options)),
-    mutateAsync: (input: SetFieldInput, options?: SetFieldOptions) =>
+    mutateAsync: (input: Input, options?: Options) =>
       mutation.mutateAsync(capture(input), callbacks(options)),
   };
 }

@@ -25,16 +25,22 @@ func (s *Service) drainEvents(sessionID string, kind harness.Kind, live *liveSes
 	s.mu.Lock()
 	live.page.close()
 	remaining := live.turn
+	var transportErr error
+	if remaining != nil {
+		transportErr = remaining.transportErr
+	}
 	if s.live[sessionID] == live {
 		delete(s.live, sessionID)
 	}
 	s.mu.Unlock()
 	if remaining != nil {
-		err := harness.Phase(harness.ErrTransportClosed, errors.New("harness event stream closed during turn"))
+		if transportErr == nil {
+			transportErr = harness.Phase(harness.ErrTransportClosed, errors.New("harness event stream closed during turn"))
+		}
 		if finished, woken := s.finishLiveTurn(live, remaining, turnOutcome{
-			status: statusFailed, failure: err.Error(), requestStatus: requestExpired,
+			status: statusFailed, failure: transportErr.Error(), requestStatus: requestExpired,
 		}); finished {
-			s.persistHarnessError(sessionID, kind, err)
+			s.persistHarnessError(sessionID, kind, transportErr)
 			// A follow-up queued behind this turn runs next; a delivery turn's
 			// results wait for review rather than going again.
 			if remaining.record.trigger != deliveryTrigger {

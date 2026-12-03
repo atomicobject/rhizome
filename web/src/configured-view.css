@@ -777,6 +777,10 @@
   overflow: auto;
 }
 
+.configured-view__table-wrap:not(.has-checked) {
+  padding-bottom: var(--dismissed-toolbar-space, 0px);
+}
+
 /* A zero-height sticky anchor: background refetches arrive about once a second
    while files change, and a pill with any in-flow height would nudge the
    table each time it mounted. */

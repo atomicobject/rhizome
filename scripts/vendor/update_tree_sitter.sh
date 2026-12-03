@@ -12,6 +12,7 @@ if ! command -v go >/dev/null 2>&1; then
 fi
 
 go mod vendor
+git apply scripts/vendor/fsevents-extended-data.patch
 
 module_dir() {
   go list -m -f '{{.Dir}}' "$1"

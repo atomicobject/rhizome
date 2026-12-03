@@ -45,3 +45,33 @@ func TestDerivedGroupWitnessPreservesPathNormalization(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, fingerprints["notes/existing.md"], fingerprints["notes/./existing.md"])
 }
+
+func TestDerivedFullWitnessTracksSourcePaths(t *testing.T) {
+	for _, tc := range []struct {
+		kind   anchors.DerivedKind
+		insert string
+		move   string
+	}{
+		{anchors.DerivedOntology,
+			`INSERT INTO ontology_nodes(node_id,note_path,node_ref_json,node_kind,start_byte,end_byte,structural_fingerprint,updated_at) VALUES ('node','before.md','{}','NOTE',0,1,'same',1)`,
+			`UPDATE ontology_nodes SET note_path='after.md' WHERE node_id='node'`},
+		{anchors.DerivedCode,
+			`INSERT INTO intel_code_anchors(anchor_id,lang,kind,path,symbol,start_byte,end_byte,start_line,end_line,fingerprint,updated_at) VALUES ('anchor','go','symbol','before.go','Symbol',0,1,1,1,'same',1)`,
+			`UPDATE intel_code_anchors SET path='after.go' WHERE anchor_id='anchor'`},
+	} {
+		t.Run(string(tc.kind), func(t *testing.T) {
+			s := newOwnershipTransitionStore(t)
+			ctx := t.Context()
+			_, err := s.db.ExecContext(ctx, tc.insert)
+			require.NoError(t, err)
+			scope := anchors.DerivedScope{Kind: tc.kind}
+			before, err := s.DerivedSourceFingerprint(ctx, scope)
+			require.NoError(t, err)
+			_, err = s.db.ExecContext(ctx, tc.move)
+			require.NoError(t, err)
+			after, err := s.DerivedSourceFingerprint(ctx, scope)
+			require.NoError(t, err)
+			require.NotEqual(t, before, after)
+		})
+	}
+}

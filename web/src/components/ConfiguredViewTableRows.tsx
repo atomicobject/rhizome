@@ -471,7 +471,7 @@ function rowOpenTarget(target: EventTarget) {
  * row grouped under several values, such as a list of links, appears in each
  * group, so the copy in `groupId` wins when the row is still there.
  */
-export function focusRow(rowKey: string, groupId?: string) {
+function focusRow(rowKey: string, groupId?: string) {
   const row = `tr[data-row-key="${CSS.escape(rowKey)}"]`;
   const inGroup = groupId ? `${row}[data-group-key="${CSS.escape(groupId)}"]` : row;
 

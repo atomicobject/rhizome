@@ -26,12 +26,12 @@ func (s *Store) DerivedSourceFingerprints(ctx context.Context, kind codeanchor.D
 	if kind != codeanchor.DerivedCode {
 		local = append(local,
 			`SELECT json_array(n.path,n.content_hash,n.indexer_version,n.format_id,p.provider_version,p.projection_version,p.source_content_hash,p.status) FROM notes n LEFT JOIN note_projection_state p ON p.note_id=n.id WHERE (?='' OR n.path=?) ORDER BY n.path`,
-			`SELECT json_array(node_id,structural_fingerprint,schema_hash) FROM ontology_nodes WHERE (?='' OR note_path=?) ORDER BY node_id`)
+			`SELECT json_array(node_id,note_path,structural_fingerprint,schema_hash) FROM ontology_nodes WHERE (?='' OR note_path=?) ORDER BY node_id`)
 	}
 	if kind == codeanchor.DerivedCode || kind == codeanchor.DerivedGraph {
 		local = append(local,
 			`SELECT json_array(path,hash,indexer_version,call_edges_stale) FROM files WHERE (?='' OR path=?) ORDER BY path`,
-			`SELECT json_array(anchor_id,fingerprint) FROM intel_code_anchors WHERE (?='' OR path=?) ORDER BY anchor_id`)
+			`SELECT json_array(anchor_id,path,fingerprint) FROM intel_code_anchors WHERE (?='' OR path=?) ORDER BY anchor_id`)
 	}
 	if kind == codeanchor.DerivedCode {
 		common = append(common,

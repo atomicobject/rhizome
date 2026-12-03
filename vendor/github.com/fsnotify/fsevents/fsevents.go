@@ -20,6 +20,9 @@ type Event struct {
 	// Flags holds details what has happened.
 	Flags EventFlags
 
+	// FileID is the inode reported with UseExtendedData, or zero if absent.
+	FileID uint64
+
 	// ID holds the event ID.
 	//
 	// Each event ID comes from the most recent event being reported

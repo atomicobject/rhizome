@@ -946,6 +946,13 @@ export function createOntologyEditSession(ops: OntologyEditOp[] = [], sessionId?
   );
 }
 
+export function applyOntologyEdits(ops: OntologyEditOp[]) {
+  return postJSONAllowConflict<{ ops: OntologyEditOp[] }, OntologyEditSessionResponse>(
+    "/api/v1/edits",
+    { ops },
+  );
+}
+
 export function stageOntologyEditSession(
   sessionId: string,
   body: {

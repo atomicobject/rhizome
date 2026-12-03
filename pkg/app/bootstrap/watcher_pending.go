@@ -42,13 +42,15 @@ func (w *unifiedSemanticWatcher) retainHubEvents(_ context.Context, events []wat
 			continue
 		}
 		kind := cache.DirtyModified
+		if event.Op.Has(watchhub.OpRename) {
+			resync = true
+			reasons["file_rename"]++
+		}
 		switch {
 		case event.Op.Has(watchhub.OpRemove) && event.Op.Has(watchhub.OpCreate):
 			kind = cache.DirtyRecreated
 		case event.Op.Has(watchhub.OpRename):
 			kind = cache.DirtyRenamed
-			resync = true
-			reasons["file_rename"]++
 		case event.Op.Has(watchhub.OpRemove):
 			kind = cache.DirtyRemoved
 		case event.Op.Has(watchhub.OpCreate):

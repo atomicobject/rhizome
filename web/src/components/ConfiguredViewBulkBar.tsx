@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type KeyboardEvent, useState } from "react";
 
 import { listPublicViewFieldCandidates } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
@@ -70,9 +70,20 @@ export function ConfiguredViewBulkBar({
 
   const readOnlyReason = rows.find((row) => row.readOnlyReason)?.readOnlyReason;
 
+  const clearOnEscape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    onClear();
+  };
+
   if (readOnlyReason) {
     return (
-      <div className="configured-view__bulk-bar" role="toolbar" aria-label="Edit selected rows">
+      <div
+        className="configured-view__bulk-bar"
+        role="toolbar"
+        aria-label="Edit selected rows"
+        onKeyDown={clearOnEscape}
+      >
         <span>{readOnlyReason}</span>
         <button type="button" onClick={onClear}>
           Clear selection
@@ -86,12 +97,7 @@ export function ConfiguredViewBulkBar({
       className="configured-view__bulk-bar"
       role="toolbar"
       aria-label="Edit selected rows"
-      onKeyDown={(event) => {
-        // Escape clears the selection from the bar as it does from the rows.
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        onClear();
-      }}
+      onKeyDown={clearOnEscape}
     >
       <span className="configured-view__bulk-count">
         <b>{rows.length}</b> selected

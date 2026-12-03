@@ -170,6 +170,7 @@ func (s *Server) registerRoutes() {
 		}
 		s.handlePublicViews(w, r)
 	})
+	s.mux.HandleFunc("/api/v1/edits", s.handlePublicEdits)
 	s.mux.HandleFunc("/api/v1/edit-sessions", s.handlePublicEditSessions)
 	s.mux.HandleFunc("/api/v1/edit-sessions/", s.handlePublicEditSessionByID)
 	s.mux.HandleFunc("/views/", s.handleCustomViews)

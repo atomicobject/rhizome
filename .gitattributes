@@ -31,3 +31,6 @@ web/public/third-party-licenses.txt text eol=lf
 .agents/skills/greploop/LICENSE text eol=lf
 .claude/skills/check-pr/LICENSE text eol=lf
 .claude/skills/greploop/LICENSE text eol=lf
+
+# Unified diff context preserves indentation and blank lines from the upstream files.
+scripts/vendor/*.patch -whitespace

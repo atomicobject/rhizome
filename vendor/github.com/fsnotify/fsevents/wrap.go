@@ -5,13 +5,36 @@ package fsevents
 /*
 #cgo LDFLAGS: -framework CoreServices
 #include <CoreServices/CoreServices.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 
 static CFArrayRef ArrayCreateMutable(int len) {
 	return CFArrayCreateMutable(NULL, len, &kCFTypeArrayCallBacks);
 }
 
-extern void fsevtCallback(FSEventStreamRef p0, uintptr_t info, size_t p1, char** p2, FSEventStreamEventFlags* p3, FSEventStreamEventId* p4);
+extern void fsevtCallback(FSEventStreamRef p0, uintptr_t info, size_t p1, void* p2, FSEventStreamEventFlags* p3, FSEventStreamEventId* p4);
+
+static char *extendedEventPath(void *paths, CFIndex index, int64_t *fileID) {
+	CFDictionaryRef event = CFArrayGetValueAtIndex((CFArrayRef) paths, index);
+	CFNumberRef number = CFDictionaryGetValue(event, kFSEventStreamEventExtendedFileIDKey);
+	if (number != NULL && !CFNumberGetValue(number, kCFNumberSInt64Type, fileID)) {
+		*fileID = 0;
+	}
+	CFStringRef path = CFDictionaryGetValue(event, kFSEventStreamEventExtendedDataPathKey);
+	if (path == NULL) {
+		return NULL;
+	}
+	CFIndex size = CFStringGetMaximumSizeOfFileSystemRepresentation(path);
+	if (size <= 0) {
+		return NULL;
+	}
+	char *buffer = malloc(size);
+	if (buffer != NULL && !CFStringGetFileSystemRepresentation(path, buffer, size)) {
+		free(buffer);
+		return NULL;
+	}
+	return buffer;
+}
 
 static FSEventStreamRef EventStreamCreateRelativeToDevice(FSEventStreamContext * context, uintptr_t info, dev_t dev, CFArrayRef paths, FSEventStreamEventId since, CFTimeInterval latency, FSEventStreamCreateFlags flags) {
 	context->info = (void*) info;
@@ -62,6 +85,9 @@ const (
 	// latency seconds. This is the default behavior and is more
 	// appropriate for background, daemon or batch processing apps.
 	NoDefer = CreateFlags(C.kFSEventStreamCreateFlagNoDefer)
+
+	// UseExtendedData requests the file ID of each event when available.
+	UseExtendedData = CreateFlags(C.kFSEventStreamCreateFlagUseExtendedData | C.kFSEventStreamCreateFlagUseCFTypes)
 
 	// WatchRoot requests notifications of changes along the path to
 	// the path(s) you're watching. For example, with this flag, if
@@ -256,7 +282,7 @@ func LatestEventID() uint64 {
 // are made if data is expected to persist beyond this function ending.
 //
 //export fsevtCallback
-func fsevtCallback(stream C.FSEventStreamRef, info uintptr, numEvents C.size_t, cpaths **C.char, cflags *C.FSEventStreamEventFlags, cids *C.FSEventStreamEventId) {
+func fsevtCallback(stream C.FSEventStreamRef, info uintptr, numEvents C.size_t, cpaths unsafe.Pointer, cflags *C.FSEventStreamEventFlags, cids *C.FSEventStreamEventId) {
 	l := int(numEvents)
 	events := make([]Event, l)
 
@@ -267,14 +293,26 @@ func fsevtCallback(stream C.FSEventStreamRef, info uintptr, numEvents C.size_t, 
 	}
 	// These slices are backed by C data. Ensure data is copied out
 	// if it expected to exist outside of this function.
-	paths := (*[1 << 30]*C.char)(unsafe.Pointer(cpaths))[:l:l]
 	ids := (*[1 << 30]C.FSEventStreamEventId)(unsafe.Pointer(cids))[:l:l]
 	flags := (*[1 << 30]C.FSEventStreamEventFlags)(unsafe.Pointer(cflags))[:l:l]
+	extended := es.Flags&UseExtendedData == UseExtendedData
 	for i := range events {
 		events[i] = Event{
-			Path:  C.GoString(paths[i]),
 			Flags: EventFlags(flags[i]),
 			ID:    uint64(ids[i]),
+		}
+		if extended {
+			var fileID C.int64_t
+			path := C.extendedEventPath(cpaths, C.CFIndex(i), &fileID)
+			if path == nil {
+				events[i].Flags |= MustScanSubDirs
+			} else {
+				events[i].Path = C.GoString(path)
+				events[i].FileID = uint64(fileID)
+				C.free(unsafe.Pointer(path))
+			}
+		} else {
+			events[i].Path = C.GoString(unsafe.Slice((**C.char)(cpaths), l)[i])
 		}
 		es.EventID = uint64(ids[i])
 	}

@@ -66,6 +66,7 @@ type fakeSession struct {
 	responses   chan approvalResponse
 	stopped     chan struct{}
 	stopOnce    sync.Once
+	eventsOnce  sync.Once
 	// modelGate, when set, holds SetModel until it closes or ctx ends.
 	modelGate chan struct{}
 	// respondHook, when set, runs before Respond records the decision.
@@ -115,11 +116,15 @@ func (f *fakeSession) Respond(requestID string, decision harness.Decision) error
 	return nil
 }
 func (f *fakeSession) Events() <-chan harness.Event { return f.events }
+func (f *fakeSession) closeEvents()                 { f.eventsOnce.Do(func() { close(f.events) }) }
 func (f *fakeSession) Stop() error {
 	if f.stopHook != nil {
 		f.stopHook()
 	}
-	f.stopOnce.Do(func() { close(f.stopped); close(f.events) })
+	f.stopOnce.Do(func() {
+		close(f.stopped)
+		f.closeEvents()
+	})
 	return nil
 }
 
