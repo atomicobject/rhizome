@@ -11,7 +11,14 @@ import type { SkillInvocation } from "../agent/skillMatch";
 import { citationName } from "./citation";
 import type { ChatDraft } from "./chatDraft";
 import { CitationTray } from "./CitationParts";
-import { setChatDraftText, useChatDraft } from "./chatSession";
+import {
+  chatDraftKey,
+  isRecoveredDraft,
+  openRecoveredDraft,
+  setChatDraftText,
+  useChatDraft,
+  useChatPane,
+} from "./chatSession";
 
 type Mark = { start: number; end: number; kind: "skill" | "mention"; name: string };
 
@@ -126,6 +133,27 @@ function SkillChips({ text, invocations }: { text: string; invocations: SkillInv
   );
 }
 
+function OtherDrafts() {
+  const { drafts, sending } = useChatPane();
+
+  return [...drafts].map(([key, draft]) => {
+    if (!isRecoveredDraft(key)) return null;
+    const label = draft.text.trim() || draft.citations[0]?.label || "Previous message";
+
+    return (
+      <button
+        key={key}
+        type="button"
+        className="chat-attach"
+        disabled={sending}
+        onClick={() => openRecoveredDraft(key)}
+      >
+        Open draft “{label.slice(0, 64)}”
+      </button>
+    );
+  });
+}
+
 export function DraftField({
   draftKey,
   fieldRef,
@@ -157,6 +185,7 @@ export function DraftField({
 
   return (
     <>
+      {draftKey === chatDraftKey("") && <OtherDrafts />}
       <CitationTray draftKey={draftKey} draft={draft} fieldRef={fieldRef} leading={leading} />
       <div className="draft-field">
         <div className="draft-field__layer" ref={layer} aria-hidden="true">

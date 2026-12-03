@@ -251,7 +251,26 @@ export function moveDraftFromDeletedChat(sessionID: string, messages?: AgentMess
     }));
   }
 
-  moveChatDraft(key, chatDraftKey(""));
+  if (moveChatDraft(key, chatDraftKey("")) === key) moveChatDraft(key, `recovered:${mintID()}`);
+}
+
+export const isRecoveredDraft = (key: string) => key.startsWith("recovered:");
+
+/** Switch between intact drafts without merging their text or renumbering citations. */
+export function openRecoveredDraft(key: string) {
+  const { drafts, sending } = current();
+  const recovered = drafts.get(key);
+
+  if (sending || !isRecoveredDraft(key) || !recovered) return;
+  const newKey = chatDraftKey("");
+  const active = drafts.get(newKey);
+  const next = new Map(drafts);
+
+  next.set(newKey, recovered);
+
+  if (active) next.set(key, active);
+  else next.delete(key);
+  update({ drafts: next, submit: null });
 }
 
 /**
@@ -269,6 +288,17 @@ export function moveChatDraft(from: string, to: string): string {
 
   next.delete(from);
   next.set(to, moving);
+
+  // Starting the conversation frees the composer for the other unsent message.
+  if (from === chatDraftKey("")) {
+    const other = [...next].find(([key]) => isRecoveredDraft(key));
+
+    if (other) {
+      next.set(from, other[1]);
+      next.delete(other[0]);
+    }
+  }
+
   update({ drafts: next });
 
   return to;

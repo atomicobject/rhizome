@@ -1,6 +1,51 @@
 import { expect, test } from "./fixtures";
 import { chooseView } from "./workspaceView";
 
+test("a draft from a deleted conversation can be sent separately from a new chat draft", async ({
+  page,
+  request,
+}) => {
+  const oldTitle = "Draft recovery fixture";
+  const created = await request.post("/api/agent/sessions", { data: { title: oldTitle } });
+  expect(created.ok()).toBe(true);
+  await page.goto("/agent?session=");
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  await input.fill("Review the new item");
+  const oldChat = page.getByRole("button", { name: /^Draft recovery fixture / });
+  await oldChat.click();
+  await input.fill("Review the older item");
+  await page.getByRole("button", { name: "Delete " + oldTitle, exact: true }).click();
+  await page.getByRole("button", { name: "Confirm delete " + oldTitle }).click();
+  await expect(oldChat).toHaveCount(0);
+  await page.getByRole("button", { name: "New session", exact: true }).click();
+  await expect(input).toHaveValue("Review the new item");
+  await page.getByRole("button", { name: "Open draft “Review the older item”" }).click();
+  const chatIDs = new Set<string>();
+
+  for (const text of ["Review the older item", "Review the new item"]) {
+    await expect(input).toHaveValue(text);
+
+    const sent = page.waitForResponse(
+      (response) => response.request().method() === "POST" && response.url().endsWith("/messages"),
+    );
+
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    const response = await sent;
+    expect(response.ok()).toBe(true);
+    const chatURL = response.url().replace(/\/messages$/, "");
+    chatIDs.add(chatURL);
+    const history = await (await request.get(chatURL)).json();
+    expect(history.messages.filter((item: { role: string }) => item.role === "user")).toMatchObject(
+      [{ content: text }],
+    );
+
+    if (chatIDs.size === 1)
+      await page.getByRole("button", { name: "New session", exact: true }).click();
+  }
+
+  expect(chatIDs.size).toBe(2);
+});
+
 test("selected table records keep their source when a message is sent from Problems", async ({
   page,
   request,

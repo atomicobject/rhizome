@@ -13,7 +13,12 @@ import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { capabilities, readyStatus, session, settingsWith } from "./AgentWorkspace.test-support";
 import { AgentWorkspace } from "./AgentWorkspace";
 import { ChatDrawer, chatFromView } from "./ChatDrawer";
-import { setChatAvailable } from "./chat/chatSession";
+import {
+  addChatCitations,
+  chatDraftKey,
+  setChatAvailable,
+  setChatDraftText,
+} from "./chat/chatSession";
 import { setPaneChat } from "./shellPanes";
 
 const SESSION_KEY = "rhizome:chat:session:v1";
@@ -986,6 +991,51 @@ describe("Chat in the right pane", () => {
 
     await waitFor(() => expect(window.localStorage.getItem(SESSION_KEY)).toBeNull());
     expect(await screen.findByText("Ask about what you're looking at.")).toBeVisible();
+  });
+
+  it("keeps both unsent messages and their citations when a deleted chat's draft meets a new one", async () => {
+    window.localStorage.setItem(SESSION_KEY, "agt-old");
+    const messages = ["First question", "Second question"];
+    const sessions = ["agt-a", "agt-b"];
+    let created = 0;
+    http.json("GET", "/api/agent/sessions/agt-old", {
+      session: session({ id: "agt-old", archived: true }),
+      messages: [],
+      events: [],
+    });
+    http.on("POST", "/api/agent/sessions", () =>
+      jsonReply({ session: session({ id: sessions[created++] }) }),
+    );
+
+    for (const [i, text] of messages.entries()) {
+      const key = chatDraftKey(i === 0 ? "agt-old" : "");
+      setChatDraftText(key, text);
+      addChatCitations(key, [
+        { kind: "quote", label: text, text, source: { kind: "view", title: text } },
+      ]);
+      const response = { session: session({ id: sessions[i] }), messages: [], events: [] };
+      http.json("GET", "/api/agent/sessions/" + sessions[i], response);
+      http.json("POST", "/api/agent/sessions/" + sessions[i] + "/messages", response);
+    }
+
+    render(<ChatDrawer />);
+    const input = await screen.findByRole("textbox", { name: "Message" });
+    await waitFor(() => expect(input).toHaveValue("Second question"));
+    fireEvent.click(await screen.findByRole("button", { name: "Open draft “First question”" }));
+
+    for (const [i, text] of messages.entries()) {
+      expect(input).toHaveValue(text);
+      expect(screen.getByRole("button", { name: "Citation 1: " + text })).toBeVisible();
+      fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+      const path = "/api/agent/sessions/" + sessions[i] + "/messages";
+      await waitFor(() => expect(http.count("POST", path)).toBe(1));
+      expect(JSON.parse(http.requests("POST", path)[0]?.body ?? "{}")).toMatchObject({
+        content: text,
+        citations: [{ number: 1, text }],
+      });
+
+      if (i === 0) fireEvent.click(await screen.findByRole("button", { name: "New chat" }));
+    }
   });
 
   it("keeps the conversation and draft when a session read fails for another reason", async () => {

@@ -31,6 +31,7 @@ import {
   createChatForSubmission,
   endChatSend,
   moveChatDraft,
+  moveDraftFromDeletedChat,
   postChatSend,
   readChatDraft,
   retargetChatSubmission,
@@ -239,6 +240,14 @@ export function AgentWorkspace({
   const startSession = async () => {
     cancelWaiting();
 
+    if (!isDraftBlank(readChatDraft(chatDraftKey("")))) {
+      window.history.pushState(null, "", subagentURL(""));
+      notifyLocationChange();
+      setSelectedID("");
+
+      return;
+    }
+
     try {
       const response = await createAgentSession("Rhizome agent chat");
       setSessions((current) => [response.session, ...current]);
@@ -257,6 +266,7 @@ export function AgentWorkspace({
 
     try {
       await deleteAgentSession(sessionID);
+      moveDraftFromDeletedChat(sessionID);
       const next = setSessions((current) => current.filter((session) => session.id !== sessionID));
       setSelectedID((current) => (current === sessionID ? next?.sessions?.[0]?.id || "" : current));
       setDeleteConfirmID((current) => (current === sessionID ? "" : current));
