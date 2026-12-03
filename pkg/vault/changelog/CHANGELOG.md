@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [v0.56.0] - 2026-12-03
+
+- Cite passages or pick records across reading views and send them together in Chat. Reopen sources from the draft or conversation. Supported views let agents inspect the selected data and query related records. The composer highlights skill invocations.
+- The AO KB starter expands Knowledge Base with Home, Knowledge, Decisions, a system map, Definition & delivery, and Curation. Browse record pages and filter by product. Agents can trace evidence and model links with `ao-kb-rhizome`. Binding refresh registers new model and curation files for indexing and keeps edited generated views.
+- Typed GraphQL queries accept `text:` to match all search words without embeddings. Combine it with field filters and sorting. Results rank by relevance by default and expose it as `score`. The AO KB and Agentic Engineering starters document when to use it.
+- Desktop restores each window's page, tabs, and view state after a restart. It verifies each vault's selected build and reloads the page when that build changes. See the active build in Repository Settings.
+- The repository update review distinguishes **Yours** and **Rhizome** in diffs and highlights changed words. A signed-in Claude Code or Codex agent can summarize each file.
+- HTML notes appear in Quick Open by default, including in vaults with the legacy `**/*.md` default. AO KB records open linked HTML notes. `rzm index --explain <path>` explains whether a file would be indexed.
+- Ordinary Markdown edits can update views without reindexing backlinks. On macOS, Rhizome detects editor saves that replace the file. Validation issues, AO KB citations, and bulk selections keep the scroll position when they refresh or clear.
+- Large ontology diagrams open faster, and the Atlas keeps relation lines visible while you hover over or focus types.
+- Ontologies can choose a title field with `@display(role: TITLE)`. AO KB assertions use their headline in tabs, the Info panel, and GraphQL. Breadcrumbs turn file slugs into readable titles.
+- Custom views can save several fields and linked checkboxes together with `useSetFields`. The file view API returns HTTP 404 for missing files on every platform.
+- `NO_WEB=1 make build` writes `rzm-cli`, so CLI-only builds leave the web-enabled `rzm` available to Rhizome Dev.
+
 ## [v0.55.0] - 2026-12-02
 
 - Chat agents can delegate to subagents you can watch, open, and reply to. Respond to their questions and approval requests from the main chat. The parent agent receives completed results automatically.

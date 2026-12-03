@@ -2,27 +2,19 @@
 
 ## [Unreleased]
 
-- CLI-only builds write `rzm-cli` so Rhizome Dev can keep using the binary with the web UI. The Dev installer checks that both runtimes include the UI before replacing the app.
+## [v0.56.0] - 2026-12-03
 
-- Rhizome Desktop verifies the selected build for each vault after an install or update and reloads the page when that build changes. Repository Settings shows which build is serving the vault.
-
-- The Ontology Atlas keeps relation and implementation lines visible while you hover or focus types.
-- GraphQL typed roots accept `text:` to find records that contain every given word, using the lexical index, so it works without embeddings. It combines with `filters` and `sort` before paging, orders by relevance by default, and reports it as `score`. For example, `meeting(text: "indemnity clause", filters: [...])`.
-- The Agentic Engineering and AO KB starters tell agents to use `text:` for exact names, ids and error strings, which semantic ranking can miss, and AO KB's `orient.js` suggests it when embeddings are off.
-- Large ontology diagrams open faster, and the Atlas shows its loading message in the center of the canvas.
-- The AO KB starter's Knowledge Base experience gains Home, Knowledge, Decisions, System with a system map, Definition & delivery, and Curation pages, record and list pages for every claim, concept, source, artifact, and model kind, a product filter, and evidence and connectivity views. Pages read the KB's own model kinds and products, so KBs without a kind hide its sections instead of failing.
-- AO KBs get the `ao-kb-rhizome` agent skill with read scripts (`orient.js`, `inventory.js`, `model-links.js`). Agents load it beside `/ao-kb:*` skills when Rhizome is installed, keep AO's scripts and writers authoritative, and move AO notes with `rzm note move` so links follow.
-- AO KB refresh generates a list page for each model kind, keeps generated views you edited (reported as `ao_generated_view_kept`), and adds the note includes new model files and curation documents need, through the locked config writer, so their records are indexed.
-- Ontology fields can declare `@display(role: TITLE)` to title a note by a field instead of its file name. AO KB assertions now show their headline in tabs, the Info panel, and GraphQL `title`.
-- Breadcrumbs above a drilled-in node show slug titles and fallbacks in title case, such as "Section B" for `section-b`, and keep authored titles as written.
-- Rhizome Desktop restores each window's selected view, route, and per-window tab and view state when reopened after quitting.
-- Edits to a Markdown note can update open views without reindexing its backlinks. On macOS, Rhizome also recognizes editor saves that replace a file. Full embedding updates hold the index writer for less time.
-- Custom views can change several fields and linked checkboxes in one Save with `useSetFields`. Native Save makes fewer requests to refresh the table and sidebar.
-- Refreshing a validation issue or an AO KB citation preserves the reader's place. Clearing a bulk table selection keeps the current scroll position.
-- The file view API returns HTTP 404 for missing files so custom views can handle optional files consistently across operating systems.
-- Cite text or select records across Rhizome’s reading views and send them together in Chat. Picked records can include their values, related records and queries. Chat highlights recognized skill invocations.
-- HTML notes appear in Quick Open by default, including in existing vaults with `**/*.md` in `notes.includes`. AO KB records can open linked HTML notes, and `rzm index --explain` reports how each file is indexed or why it is skipped.
-- Rhizome Desktop's file review for Rhizome updates summarizes each changed file with your chat agent's small model (Haiku on Claude Code, Luna on Codex) and shows diffs with syntax highlighting, marked "Yours" and "Rhizome" sides, and the changed words highlighted.
+- Cite passages or pick records across reading views and send them together in Chat. Reopen sources from the draft or conversation. Supported views let agents inspect the selected data and query related records. The composer highlights skill invocations.
+- The AO KB starter expands Knowledge Base with Home, Knowledge, Decisions, a system map, Definition & delivery, and Curation. Browse record pages and filter by product. Agents can trace evidence and model links with `ao-kb-rhizome`. Binding refresh registers new model and curation files for indexing and keeps edited generated views.
+- Typed GraphQL queries accept `text:` to match all search words without embeddings. Combine it with field filters and sorting. Results rank by relevance by default and expose it as `score`. The AO KB and Agentic Engineering starters document when to use it.
+- Desktop restores each window's page, tabs, and view state after a restart. It verifies each vault's selected build and reloads the page when that build changes. See the active build in Repository Settings.
+- The repository update review distinguishes **Yours** and **Rhizome** in diffs and highlights changed words. A signed-in Claude Code or Codex agent can summarize each file.
+- HTML notes appear in Quick Open by default, including in vaults with the legacy `**/*.md` default. AO KB records open linked HTML notes. `rzm index --explain <path>` explains whether a file would be indexed.
+- Ordinary Markdown edits can update views without reindexing backlinks. On macOS, Rhizome detects editor saves that replace the file. Validation issues, AO KB citations, and bulk selections keep the scroll position when they refresh or clear.
+- Large ontology diagrams open faster, and the Atlas keeps relation lines visible while you hover over or focus types.
+- Ontologies can choose a title field with `@display(role: TITLE)`. AO KB assertions use their headline in tabs, the Info panel, and GraphQL. Breadcrumbs turn file slugs into readable titles.
+- Custom views can save several fields and linked checkboxes together with `useSetFields`. The file view API returns HTTP 404 for missing files on every platform.
+- `NO_WEB=1 make build` writes `rzm-cli`, so CLI-only builds leave the web-enabled `rzm` available to Rhizome Dev.
 
 ## [v0.55.0] - 2026-12-02
 
