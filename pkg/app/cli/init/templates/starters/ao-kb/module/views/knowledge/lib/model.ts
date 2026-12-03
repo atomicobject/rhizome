@@ -6,6 +6,72 @@ import type { Assertion, Ref } from "./knowledge.ts";
 import { readVaultText } from "./passage.ts";
 import type { ReadText } from "./passage.ts";
 
+/** The AO kind of a concrete model type, whatever its origin (`single`, or `product` and
+ * `account` in a product-mode KB): `AOKBModel_worker_2d_job_product` → `worker-job`. Every `_`
+ * in a kind is part of an `_<hex>_` escape, so the last segment is always the origin. */
+export const kindOf = (typeName: string) =>
+  typeName
+    .replace(/^AOKBModel_/, "")
+    .replace(/_[^_]+$/, "")
+    .replace(/_([0-9a-f]+)_/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)));
+/** The typed root that lists a type's records. */
+export const rootOf = (typeName: string) => typeName[0].toLowerCase() + typeName.slice(1);
+/** Product folders own their model records. Shared records use authored product tags.
+ * Older account bindings may omit the tags after admitting a row for the selected product. */
+export const productsOf = (
+  tagged: unknown,
+  ref: { notePath?: string | null; typeName?: string | null } | null | undefined,
+): string[] => {
+  const folder = /^products\/([^/]+)\//.exec(ref?.notePath ?? "")?.[1];
+  if (folder) return [folder];
+  if (typeof tagged === "string" && tagged) return [tagged];
+  const tags = Array.isArray(tagged)
+    ? tagged.filter((value): value is string => typeof value === "string" && value.length > 0)
+    : [];
+  if (tags.length) return tags;
+  return ref?.typeName?.endsWith("_account") ? ["*"] : [];
+};
+
+export const isOpenFollowUpStatus = (status: unknown) =>
+  status !== "done" && status !== "closed" && status !== "dropped";
+
+type ProductRef = Pick<Ref, "notePath" | "fragment" | "typeName">;
+
+export type ProductRow = {
+  ref: ProductRef;
+  aoProductTags?: unknown;
+  v_products?: unknown;
+  workspace?: {
+    parentRef?: ProductRef | null;
+    fields?: { name: string; values?: string[] }[];
+  } | null;
+};
+
+export const modelParent = (row: ProductRow) => {
+  const parent = row.workspace?.parentRef;
+  return parent?.typeName?.startsWith("AOKBModel_") ? refKey(parent) : undefined;
+};
+
+/** A contained row belongs to its outer model record's products, even if it carries its own tag.
+ * The model source file is the native parent of a top-level row and has no model membership. */
+export function modelProducts(rows: ProductRow[]) {
+  const byRef = new Map(rows.map((row) => [refKey(row.ref), row]));
+  const products = new Map<string, string[] | undefined>();
+  const read = (key: string): string[] | undefined => {
+    if (products.has(key)) return products.get(key);
+    const row = byRef.get(key);
+    if (!row) return undefined;
+    const parent = modelParent(row);
+    const authored = row.aoProductTags ?? row.v_products ??
+      row.workspace?.fields?.find((field) => field.name === "aoProductTags" || field.name === "v_products")?.values;
+    const tags = parent ? read(parent) : productsOf(authored, row.ref);
+    products.set(key, tags);
+    return tags;
+  };
+  for (const key of byRef.keys()) read(key);
+  return products;
+}
+
 /** The binding compiler's manifests: each records the status of its published generation. */
 export const BINDING_MANIFESTS = {
   model: ".rhizome/modules/ao-kb/bindings/manifest.json",

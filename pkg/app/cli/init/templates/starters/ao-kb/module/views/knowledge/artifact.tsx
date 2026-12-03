@@ -29,7 +29,9 @@ import {
   useSite,
 } from "./site/data.tsx";
 import { ScopedPair } from "./site/scoped.tsx";
+import { artifactName, notWritten } from "./lib/artifact-name.ts";
 import "./knowledge.css";
+import "./records.css";
 
 type Own = Root & { content?: string | null; headline?: string | null };
 
@@ -127,10 +129,21 @@ export default function ArtifactPage() {
     <main className="ak-page ak-site">
       <RecordPage
         className="ak-record"
-        kind={<span className="ak-chip">Artifact</span>}
-        title={a ? label(a) : path.split("/").pop()?.replace(/\.md$/, "")}
+        kind={
+          <>
+            <span className="ak-chip">Artifact</span>
+            {a && notWritten(a) && <span className="ak-status">Placeholder</span>}
+          </>
+        }
+        title={artifactName(a ?? { path })}
         facts={
-          <Facts note={a?.headline && a.headline !== label(a) ? a.headline : undefined}>
+          <Facts
+            note={
+              a?.headline && !notWritten(a) && a.headline !== artifactName(a)
+                ? a.headline
+                : undefined
+            }
+          >
             {read.data?.node && (
               <Fact value={read.data.node.supportValues?.length ?? 0}>
                 {read.data.node.supportValues?.length === 1

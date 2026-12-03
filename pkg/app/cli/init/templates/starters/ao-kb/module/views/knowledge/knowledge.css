@@ -11,6 +11,7 @@
 .ak-page > * + * {
   margin-top: 18px;
 }
+/* Record titles are ink links with a teal hover; teal stays for prose and action links. */
 .ak-page .link-title {
   color: var(--text);
   font-weight: 500;
@@ -481,4 +482,15 @@
   .ak-page {
     padding: 12px var(--sp-6, 18px);
   }
+}
+/* A request for an agent: its label, then the kit's send-or-copy button (request.tsx). */
+.ak-request {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ak-request-label {
+  font-size: 13px;
+  color: var(--text-muted);
 }

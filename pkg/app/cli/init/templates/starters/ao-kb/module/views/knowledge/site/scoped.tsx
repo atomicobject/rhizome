@@ -34,8 +34,8 @@ function drawnCaption({
 }) {
   const near = faint.length
     ? faint.length === 1
-      ? "The faint circle is another concept near it on the KB overview's map. "
-      : `The ${faint.length} faint circles are other concepts near it on the KB overview's map. `
+      ? "The faint circle is another concept near it on the Knowledge topic map. "
+      : `The ${faint.length} faint circles are other concepts near it on the Knowledge topic map. `
     : "";
   const lines = edges.length
     ? "Lines are the Related Concepts people recorded between the concepts drawn."
@@ -97,7 +97,7 @@ export function ScopedPair({
           </NotEnough>
         ) : pair.map.missing === "alone" ? (
           <NotEnough>
-            {own} No other concept falls inside its crop of the KB overview's map, so there is
+            {own} No other concept falls inside its crop of the Knowledge topic map, so there is
             nothing to place it against.{" "}
             <ListLink view="ao-kb.overview">See it on the KB's topic map</ListLink>.
           </NotEnough>

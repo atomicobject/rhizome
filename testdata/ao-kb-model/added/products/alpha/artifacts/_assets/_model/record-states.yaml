@@ -1,0 +1,11 @@
+record_states:
+- id: review
+  name: In review
+  next-states:
+  - published
+  - draft
+  owner-service: S1
+- id: published
+  text: Visible to every reader
+  next-states:
+  - archived

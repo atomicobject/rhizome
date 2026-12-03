@@ -1,3 +1,4 @@
+import { contextOf } from "./lib/contexts.ts";
 import {
   Count,
   Fact,
@@ -8,32 +9,67 @@ import {
   usePageNavigation,
   workspaceViewHref,
 } from "@rhizome/kit";
-import { COVERAGE, filterAssertions, name } from "./lib/knowledge.ts";
-import type { Knowledge } from "./lib/knowledge.ts";
+import { COVERAGE, filterAssertions } from "./lib/knowledge.ts";
+import type { Knowledge, RecordLink } from "./lib/knowledge.ts";
 import { useCoverage, useSavedAnalysis } from "./data.tsx";
-import { Empty, Filters, Fold, Page, Record, useFilters, useMembership } from "./parts.tsx";
+import { Empty, Filters, Fold, Page, useFilters, useMembership } from "./parts.tsx";
+import "./records.css";
+
+/** A concept by its title, as the topic map and its page name it; the headline is its meaning. */
+const conceptTitle = (c: RecordLink) => c.name || c.title;
+const meaning = (c: RecordLink) =>
+  c.headline && c.headline !== conceptTitle(c) ? c.headline : undefined;
+
+function ConceptLink({ c }: { c: RecordLink }) {
+  return (
+    <NodeLink className="link-title" node={c.ref} view="ao-kb.concept">
+      {conceptTitle(c)}
+    </NodeLink>
+  );
+}
 
 /** The one gap this list holds (its rule lives with the others in `lib/site.ts`). */
 const NO_MEMBERS = "concept-no-members";
 
 const COVERAGE_SERIES = ["link", 2, 3, 5, 6] as const;
 
+/** A concept's member assertions, as the assertion list filtered to it. */
+function AssertionsLink({ c, n }: { c: RecordLink; n: number }) {
+  const { openView } = usePageNavigation();
+  return (
+    <a
+      className="text-link hover:underline"
+      href={workspaceViewHref("ao-kb.assertions", contextOf("ao-kb.assertions"), {
+        concept: c.path,
+      })}
+      onClick={(e) => {
+        if (e.ctrlKey || e.metaKey) return;
+        e.preventDefault();
+        openView("ao-kb.assertions", contextOf("ao-kb.assertions"), { concept: c.path });
+      }}
+      aria-label={`Browse ${n} ${n === 1 ? "assertion" : "assertions"} for ${conceptTitle(c)}`}
+    >
+      <Count>{n}</Count> {n === 1 ? "assertion" : "assertions"}
+    </a>
+  );
+}
+
 function ConceptsBody({ data }: { data: Knowledge }) {
   const filters = useFilters(),
     coverage = useCoverage(data),
     saved = useSavedAnalysis(),
-    { members, conceptsOf } = useMembership(data),
-    { openView } = usePageNavigation();
+    { members, conceptsOf } = useMembership(data);
   const assertions = filterAssertions(data.assertion, "", filters.concept, conceptsOf);
   const visible = data.concept.filter(
     (c) =>
       (!filters.concept || c.path === filters.concept) &&
       (!filters.gap || (filters.gap === NO_MEMBERS && !members.get(c.path)?.length)) &&
       (!filters.find ||
-        `${name(c)} ${c.aoId ?? ""}`
+        `${conceptTitle(c)} ${c.headline ?? ""} ${c.aoId ?? ""}`
           .toLocaleLowerCase()
           .includes(filters.find.toLocaleLowerCase())),
   );
+  const inScope = new Set(assertions.map((a) => a.path));
   const totals = COVERAGE.map((label) => ({
     label,
     count: assertions.filter((a) => coverage.data?.get(a.path) === label).length,
@@ -48,14 +84,38 @@ function ConceptsBody({ data }: { data: Knowledge }) {
             : `No concept gap is named ${filters.gap}.`}
         </p>
       )}
-      <Facts note="Locator coverage of one origin citation per assertion. A claim can belong to several concepts; overall totals count it once.">
+      <Facts note="A claim can belong to several concepts; the total counts it once.">
         <Fact value={assertions.length}>
           {assertions.length === 1 ? "assertion" : "assertions"} in scope
         </Fact>
         <Fact value={visible.length}>{visible.length === 1 ? "concept" : "concepts"} shown</Fact>
       </Facts>
+      <Section title="Concepts" count={visible.length}>
+        {visible.length ? (
+          <ul className="akl-concepts">
+            {visible.map((c) => {
+              const n = (members.get(c.path) ?? []).filter((p) => inScope.has(p)).length;
+              const related = c.relatedConceptsSection?.relatedConcepts.length || 0;
+              return (
+                <li key={c.path}>
+                  <div>
+                    <ConceptLink c={c} />
+                    {meaning(c) && <p className="akl-meaning">{meaning(c)}</p>}
+                  </div>
+                  <span className="akl-counts">
+                    <AssertionsLink c={c} n={n} /> · {related} related
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <Empty />
+        )}
+      </Section>
       <Section
-        title="Origin-citation coverage"
+        title="Origin-citation coverage by concept"
+        caption="Locator coverage of one origin citation per assertion: where each claim's citation points, not whether the claim is true."
         status={sectionStatus(coverage)}
         what="locator coverage"
       >
@@ -100,7 +160,7 @@ function ConceptsBody({ data }: { data: Knowledge }) {
                     return (
                       <tr key={c.path} role="row">
                         <td role="cell">
-                          <Record record={c} />
+                          <ConceptLink c={c} />
                           {rows.length > 0 && (
                             <div
                               className="ak-coverage"
@@ -121,36 +181,9 @@ function ConceptsBody({ data }: { data: Knowledge }) {
                               )}
                             </div>
                           )}
-                          <span className="ak-meta">
-                            {c.relatedConceptsSection?.relatedConcepts.length || 0} explicitly
-                            related{" "}
-                            {c.relatedConceptsSection?.relatedConcepts.length === 1
-                              ? "concept"
-                              : "concepts"}
-                          </span>
                         </td>
                         <td role="cell">
-                          <a
-                            className="text-link hover:underline"
-                            href={workspaceViewHref(
-                              "ao-kb.assertions",
-                              { kind: "group", group: "Knowledge" },
-                              { concept: c.path },
-                            )}
-                            onClick={(e) => {
-                              if (e.ctrlKey || e.metaKey) return;
-                              e.preventDefault();
-                              openView(
-                                "ao-kb.assertions",
-                                { kind: "group", group: "Knowledge" },
-                                { concept: c.path },
-                              );
-                            }}
-                            aria-label={`Browse ${rows.length} ${rows.length === 1 ? "assertion" : "assertions"} for ${name(c)}`}
-                          >
-                            <Count>{rows.length}</Count>{" "}
-                            {rows.length === 1 ? "assertion" : "assertions"}
-                          </a>
+                          <AssertionsLink c={c} n={rows.length} />
                         </td>
                         {counts.map((n, i) => (
                           <td key={COVERAGE[i]} role="cell" data-label={COVERAGE[i]}>
@@ -163,7 +196,6 @@ function ConceptsBody({ data }: { data: Knowledge }) {
                 </tbody>
               </table>
             </div>
-            {!visible.length && <Empty />}
           </>
         )}
       </Section>
@@ -181,7 +213,7 @@ function ConceptsBody({ data }: { data: Knowledge }) {
               const entry = c.aoId && saved.data?.concepts[c.aoId];
               return (
                 <div key={c.path} className="ak-observation">
-                  <NodeLink node={c.ref}>{name(c)}</NodeLink>
+                  <NodeLink node={c.ref}>{conceptTitle(c)}</NodeLink>
                   <pre className="whitespace-pre-wrap text-xs">
                     {entry ? JSON.stringify(entry, null, 2) : "Not in snapshot"}
                   </pre>

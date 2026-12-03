@@ -1,5 +1,7 @@
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 
+import { area, list } from "./kb";
+
 // SPEC-0133 R7 / Batch 4: knowledge browsing reaches product-model records through their
 // evidence, and each YAML row keeps its own identity in the list, the record, and Trace.
 
@@ -17,7 +19,7 @@ async function heading(f: FrameLocator, name: string) {
 
 /** Browse Assertions to the claim, read its recorded passage, and open the feature resting on it. */
 async function featureFromClaim(page: Page) {
-  await page.goto("/notes/group/Knowledge?presentation=ao-kb.assertions&find=Patients+book");
+  await page.goto(list("assertion", { find: "Patients book" }));
   const f = frame(page);
   await f.getByRole("link", { name: "Patients book their own slots", exact: true }).click();
   await heading(f, "Patients book their own slots");
@@ -31,52 +33,62 @@ async function featureFromClaim(page: Page) {
   return f;
 }
 
+/** The model record page's header: its kind, key, and file. */
+const recordHead = (f: FrameLocator, title: string) =>
+  f.getByRole("article", { name: title }).filter({ visible: true });
+
 test("an assertion's exact evidence leads to the model record resting on it, and back", async ({
   page,
 }) => {
   const f = await featureFromClaim(page);
   await expect(page).toHaveURL(/note=artifacts%2F_assets%2F_model%2Ffeatures.yaml/);
   expect(decodeURIComponent(new URL(page.url()).hash)).toMatch(/^#record:v1:[0-9a-f]+$/);
-  await expect(f.locator(".ak-lead")).toContainText("Feature");
-  await expect(f.locator(".ak-lead")).toContainText("FEAT-book");
-  const fields = f.getByRole("region", { name: "Fields", exact: true });
+  await expect(recordHead(f, "Book an appointment")).toContainText("Feature");
+  await expect(recordHead(f, "Book an appointment")).toContainText("FEAT-book in features.yaml");
+  const connections = f.getByRole("region", { name: "Connections", exact: true });
   await expect(
-    fields.getByRole("link", { name: "Appointment booking", exact: true }),
+    connections.getByRole("link", { name: "Appointment booking", exact: true }),
   ).toBeVisible();
+  // Each listed occurrence of its evidence stays a row, and an ID nothing resolves says so.
+  const known = f.getByRole("region", { name: "What we know", exact: true });
   await expect(
-    fields.getByText("No assertion with this ID in the selected product", { exact: true }),
-  ).toBeVisible();
-  await expect(fields.getByText("Oct 20, 2026", { exact: true })).toBeVisible();
-  const evidence = f.getByRole("region", { name: "Evidence it rests on", exact: true });
-  await expect(evidence).toContainText(
-    "Recorded passage · updated Oct 28, 2026, after file synced",
-  );
-  await expect(evidence).toContainText("listed 2 times");
-  await expect(evidence.getByText("Unresolved", { exact: true })).toBeVisible();
+    known.getByRole("link", { name: "Patients book their own slots", exact: true }),
+  ).toHaveCount(2);
+  await expect(known.getByText("No claim with this ID", { exact: true })).toBeVisible();
+  await expect(known).toContainText("a-missing");
   await page.goBack();
   await heading(frame(page), "Patients book their own slots");
   await page.goForward();
   await heading(frame(page), "Book an appointment");
 });
 
-test("two rows of one YAML file open as distinct records with their own locators", async ({
+test("two rows of one YAML file open from their kind's list as distinct records with their own locators", async ({
   page,
 }) => {
-  const f = await featureFromClaim(page);
-  const book = page.url();
-  const sameFile = f.getByRole("region", { name: "Same file", exact: true });
-  await expect(sameFile.getByText("FEAT-cancel", { exact: true })).toBeVisible();
-  await sameFile.getByRole("link", { name: "Cancel an appointment", exact: true }).click();
+  await page.goto("/notes/aokb-model-feature-single");
+  const f = frame(page);
+  const rows = f.getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: "FEAT-book" })).toContainText("3 claims");
+  await f.getByRole("link", { name: "Cancel an appointment", exact: true }).click();
   await heading(f, "Cancel an appointment");
-  // The frame keeps the previous record's page mounted, hidden.
-  const lead = f.locator(".ak-lead").filter({ visible: true });
-  await expect(lead).toContainText("FEAT-cancel");
-  await expect(lead).toContainText("features.yaml › /features/1");
-  expect(page.url()).not.toBe(book);
-  expect(decodeURIComponent(new URL(page.url()).hash)).toMatch(/^#record:v1:[0-9a-f]+$/);
+  // The frame keeps the list's page mounted, hidden.
+  await expect(recordHead(f, "Cancel an appointment")).toContainText("FEAT-cancel");
+  await expect(
+    f.locator(".ak-r-meta").filter({ visible: true }).filter({ hasText: "Authored in" }),
+  ).toContainText("features.yaml › /features/1");
+  const cancel = page.url();
+  expect(decodeURIComponent(new URL(cancel).hash)).toMatch(/^#record:v1:[0-9a-f]+$/);
   await page.goBack();
+  await frame(page).getByRole("link", { name: "Book an appointment", exact: true }).click();
   await heading(frame(page), "Book an appointment");
-  expect(page.url()).toBe(book);
+  await expect(
+    frame(page).locator(".ak-r-meta").filter({ visible: true }).filter({ hasText: "Authored in" }),
+  ).toContainText("features.yaml › /features/0");
+  expect(page.url()).not.toBe(cancel);
+  await page.goBack();
+  await page.goForward();
+  await heading(frame(page), "Book an appointment");
 });
 
 test("a direct link and a Trace link restore the record and its Trace with Back and Forward", async ({
@@ -92,9 +104,9 @@ test("a direct link and a Trace link restore the record and its Trace with Back 
     await fresh.goto(direct);
     const f = frame(fresh);
     await heading(f, "Book an appointment");
-    await expect(f.locator(".ak-lead")).toContainText("FEAT-book");
+    await expect(recordHead(f, "Book an appointment")).toContainText("FEAT-book");
     await f.getByRole("link", { name: "Open in Trace", exact: true }).click();
-    await expect(fresh).toHaveURL(/presentation=ao-kb.trace/);
+    await expect(fresh).toHaveURL(/view=ao-kb.trace/);
     await expect(fresh).toHaveURL(
       new RegExp(`focus=${encodeURIComponent(`${FEATURES}#record:v1:`)}`),
     );
@@ -153,7 +165,7 @@ test("a direct link and a Trace link restore the record and its Trace with Back 
 test("Attention groups model sync by file and opens each affected row as its own record", async ({
   page,
 }) => {
-  await page.goto("/notes/group/Knowledge?presentation=ao-kb.attention");
+  await page.goto(area("attention"));
   const f = frame(page);
 
   const file = f
@@ -168,7 +180,7 @@ test("Attention groups model sync by file and opens each affected row as its own
   await expect(f.getByText("Unresolved declared evidence", { exact: true })).toBeVisible();
   await file.getByRole("link", { name: "Book an appointment", exact: true }).click();
   await heading(f, "Book an appointment");
-  await expect(f.locator(".ak-lead")).toContainText("FEAT-book");
+  await expect(recordHead(f, "Book an appointment")).toContainText("FEAT-book");
 });
 
 test("a component's code paths open only at their exact path", async ({ page }) => {
@@ -182,9 +194,11 @@ test("a component's code paths open only at their exact path", async ({ page }) 
     .getByRole("link", { name: "Booking form", exact: true })
     .click();
   await heading(f, "Booking form");
-  const declared = f.getByRole("region", { name: "Declared by other records", exact: true });
-  await expect(declared.getByRole("listitem")).toHaveCount(2);
-  await expect(declared).toContainText("screens.yaml › SCR-BOOK › regions");
+  // Both screens name the component in their regions.
+  const connections = f.getByRole("region", { name: "Connections", exact: true });
+  await expect(connections.getByRole("heading", { name: "Named by" })).toBeVisible();
+  await expect(connections).toContainText("made of · Screen");
+  await expect(connections.getByRole("listitem")).toHaveCount(2);
   const code = f.getByRole("region", { name: "Referenced code paths", exact: true });
   await expect(code.getByRole("link", { name: "src/booking.go", exact: true })).toHaveAttribute(
     "href",

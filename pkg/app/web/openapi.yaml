@@ -43,6 +43,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FileView"
+        "404":
+          description: The file does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/v1/files/rendered:
     get:
       operationId: getPublicRenderedFile
@@ -2666,6 +2672,9 @@ components:
       required: [path, kind]
       properties:
         path: { type: string }
+        resolvedPath:
+          type: string
+          description: The vault file path resolves to, present only when a symlink is on the way.
         kind: { type: string }
         title: { type: string }
         lang: { type: string }

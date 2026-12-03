@@ -1,0 +1,107 @@
+/* Home and System: area summaries, tabs, filters and model record rows. */
+.ak-tabs { margin-top: 4px; }
+.ak-filters { display: flex; flex-wrap: wrap; gap: 8px 20px; min-width: 0; max-width: 100%; }
+.ak-filters:empty { display: none; }
+/* A segmented control in a filter row wraps its options instead of running off a narrow page. */
+.ak-filters .rz-segmented-wrap { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.ak-filters .rz-segmented { position: relative; flex: 0 1 auto; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+/* knowledge.css sizes filter inputs for the find box; the segments' hidden radios keep their 1px. */
+.ak-filters input.sr-only { width: 1px; }
+/* Swatches that name a bar's colours. */
+.ak-swatches { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0; font-size: 12px; color: var(--text-muted); }
+.ak-swatches i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 2px; vertical-align: -1px; }
+.ak-risk { color: var(--risk, #b42318); }
+.ak-subhead {
+  margin: 14px 0 6px;
+  font: 600 13px/1.3 var(--font-sans);
+  color: var(--text);
+}
+.ak-standing {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px 20px;
+  margin: 0;
+}
+.ak-standing div { display: grid; gap: 2px; }
+.ak-standing dt { font-size: 12px; color: var(--text-muted); }
+.ak-standing dd { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); text-transform: capitalize; }
+.ak-tensions { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 13px; line-height: 1.45; }
+.ak-areas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 8px 28px;
+  align-items: start;
+}
+.ak-area-links { margin: 8px 0 0; font-size: 13px; color: var(--text-muted); }
+.ak-mlist { list-style: none; margin: 0; padding: 0; }
+.ak-mrow { padding: 7px 0; border-bottom: 1px solid var(--border-faint); }
+.ak-mrow:last-child { border-bottom: 0; }
+.ak-mrow-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 14px; }
+.ak-mrow-id { font: 12px var(--font-mono); color: var(--text-faint); }
+.ak-mrow-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.ak-tag {
+  font-size: 12px;
+  line-height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.ak-tag-risk { color: var(--risk, #b42318); border-color: currentColor; }
+.ak-h-now { color: var(--text); border-color: var(--border-strong); font-weight: 600; }
+.ak-mrow-summary {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ak-page .ak-areas > * { margin: 0; }
+.ak-tabs-bar { padding-bottom: 0; }
+.ak-check { display: inline-flex !important; flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); }
+.ak-check input { display: inline-block; margin: 0; width: auto; }
+.ak-mrow-facts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 3px 0 0; font-size: 12px; color: var(--text); }
+.ak-mrow-label { color: var(--text-muted); }
+.ak-mrow-quote { margin: 3px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-muted); font-style: italic; }
+.ak-mrow-quote .ak-mrow-label { font-style: normal; }
+/* Area pages: a title, then the perspectives as the page's primary tab bar. */
+.ak-area-head { display: grid; gap: 2px; }
+.ak-area-head h1 { margin: 0; font: 700 18px/1.25 var(--font-sans); color: var(--text); }
+.ak-area-head p { margin: 0; font-size: 13px; color: var(--text-muted); }
+.ak-areatabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+}
+.ak-areatab { white-space: nowrap; }
+@container knowledge (max-width: 700px) {
+  .ak-areatabs { gap: 0 16px; }
+}
+.ak-areatab {
+  appearance: none;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  padding: 8px 0 9px;
+  font: 400 14px/1.2 var(--font-sans);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.ak-areatab:hover { color: var(--text); }
+.ak-areatab[aria-selected="true"] { color: var(--text); font-weight: 500; border-bottom-color: var(--text); }
+.ak-areatab-count { font: 12px var(--font-mono); color: var(--text-faint); }
+/* On a narrow page a section's controls wrap under its title, and a long choice wraps its options. */
+.ak-page .rz-section-head { flex-wrap: wrap; }
+.ak-page .rz-section-controls,
+.ak-page .rz-segmented-wrap { max-width: 100%; min-width: 0; }
+.ak-page .rz-segmented { max-width: 100%; flex-wrap: wrap; }

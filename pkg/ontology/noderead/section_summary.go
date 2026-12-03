@@ -7,8 +7,9 @@ import (
 	"strings"
 )
 
-// hydrateCatalogFields adds fields absent from scalar metadata rows, using
-// the existing batched catalog seam without source reads.
+// hydrateCatalogFields adds fields absent from scalar metadata rows, and the
+// @display(role: TITLE) value as the record title, using the existing batched
+// catalog seam without source reads.
 func (s *Scope) hydrateCatalogFields(ctx context.Context, records []NodeRecord) error {
 	if s.service.Schema == nil {
 		return nil
@@ -26,7 +27,7 @@ func (s *Scope) hydrateCatalogFields(ctx context.Context, records []NodeRecord) 
 				names[strings.ToLower(field.Name)] = field.SourcePath != ""
 			}
 		}
-		if len(names) > 0 {
+		if len(names) > 0 || ontoschema.TitleField(noteType.Fields) != nil {
 			selected = append(selected, record)
 			fields[record.Path] = names
 		}
@@ -46,7 +47,11 @@ func (s *Scope) hydrateCatalogFields(ctx context.Context, records []NodeRecord) 
 		for name := range names {
 			delete(records[i].InlineProps, name)
 		}
+		titleField := ontoschema.TitleField(s.service.Schema.Types[record.TypeName].Fields)
 		for _, row := range indexed[RefIdentityKey(record.Ref)] {
+			if titleField != nil && strings.EqualFold(row.FieldName, titleField.Name) && strings.TrimSpace(row.ValueText) != "" {
+				records[i].Title = strings.TrimSpace(row.ValueText)
+			}
 			nested, selected := names[row.FieldName]
 			if !selected {
 				continue

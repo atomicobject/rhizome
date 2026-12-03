@@ -23,6 +23,7 @@ import { useOwnRecord, useSite } from "./site/data.tsx";
 import { SourceNote, SourceScope, TargetBanner, WithTarget } from "./source-site.tsx";
 import { FileLink } from "./evidence.tsx";
 import { AOHandoff } from "./record-parts.tsx";
+import "./records.css";
 
 type Citer = Awaited<ReturnType<typeof loadSourceDocument>>["citers"][number];
 function SourceMargin({ rows }: { rows: Citer[] }) {
@@ -62,12 +63,14 @@ function SourceRecord({ source: s, data }: { source: Source; data: Knowledge }) 
     <>
       <Section title="Source facts">
         <dl className="ak-fields">
-          <Field label="Kind">{s.kind}</Field>
-          <Field label="Speaker role">{s.speakerRole}</Field>
-          <Field label="Ingested">
-            <DateValue value={s.ingestedAt} />
-          </Field>
-          <Field label="Locator scheme">{s.locatorScheme}</Field>
+          {s.kind && <Field label="Kind">{s.kind}</Field>}
+          {s.speakerRole && <Field label="Speaker role">{s.speakerRole}</Field>}
+          {s.ingestedAt && (
+            <Field label="Ingested">
+              <DateValue value={s.ingestedAt} />
+            </Field>
+          )}
+          {s.locatorScheme && <Field label="Locator scheme">{s.locatorScheme}</Field>}
         </dl>
       </Section>
       <Section
@@ -196,7 +199,7 @@ function SourceRecord({ source: s, data }: { source: Source; data: Knowledge }) 
           )
         )}
       </Section>
-      <AOHandoff />
+      <AOHandoff subject={s.path} />
     </>
   );
 }

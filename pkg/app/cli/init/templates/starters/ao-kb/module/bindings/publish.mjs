@@ -1,9 +1,9 @@
 import {readFile, rm} from 'node:fs/promises';
 import path from 'node:path';
 import {json, readJSON, hash, fingerprint, adapter, validateSDL, dependencies} from './runtime.mjs';
-import {render} from './render.mjs';
+import {render, generatedView} from './render.mjs';
 import {knowledge, indexSignature, schemaVersion, notApplicable, MODEL_SCHEMA} from './knowledge.mjs';
-import {atomic, failure, manifestPath, publishSet} from './generation.mjs';
+import {atomic, failure, manifestPath, publishSet, viewBaselines} from './generation.mjs';
 import {liftStarterOwnership} from '../scripts/lib/bindings-check.mjs';
 import {acquire} from './lock.mjs';
 export {atomic} from './generation.mjs';
@@ -22,6 +22,9 @@ async function liftOwnership(root) {
   if (lifted.text === null) await rm(file); else await atomic(file, lifted.text);
   return lifted.legacy;
 }
+
+// A manifest from before generated hashes were recorded is judged against what this compiler generates.
+const generated = name => generatedView(path.basename(name));
 
 const sdlPath = (directory, stage) => path.join(directory, `../ontology/ao-${stage}.generated.graphql`);
 async function readSDL(directory, stage) {
@@ -50,12 +53,15 @@ export async function refresh({root, directory, selection, knowledgeOnly = false
     const verify = await knowledge(root, directory, selection);
     if (verify.fingerprint !== scoped.fingerprint) throw new Error('ao_input_changed: knowledge configuration changed during compilation');
     const savedKnowledge = await publishSet(directory, 'knowledge', {'../ontology/ao-knowledge.generated.graphql': scoped.sdl, 'selection.json': json(selection)},
-      {formatVersion: 1, status: 'ready', context: scoped.context, artifactPhases: scoped.artifactPhases, fingerprint: scoped.fingerprint, inputs: scoped.inputs, sdlHash: hash(scoped.sdl), diagnostics: scoped.notes}, lock.directory, renameFile);
+      {formatVersion: 1, status: 'ready', context: scoped.context, artifactPhases: scoped.artifactPhases, fingerprint: scoped.fingerprint, inputs: scoped.inputs, sdlHash: hash(scoped.sdl), diagnostics: scoped.notes}, lock.directory, {renameFile});
     if (knowledgeOnly) return savedKnowledge;
     stage = 'model';
     // Below schemaVersion 8 the model exporter never runs; any previous model generation is withdrawn.
-    if (scoped.schemaVersion < MODEL_SCHEMA) return await publishSet(directory, 'model', {},
-      {formatVersion: 1, compilerVersion: '1', status: 'not applicable', reason: notApplicable(scoped.schemaVersion), context: scoped.context, diagnostics: []}, lock.directory, renameFile);
+    if (scoped.schemaVersion < MODEL_SCHEMA) {
+      return await publishSet(directory, 'model', {},
+        {formatVersion: 1, compilerVersion: '1', status: 'not applicable', reason: notApplicable(scoped.schemaVersion), context: scoped.context, diagnostics: []},
+        lock.directory, {renameFile, baselines: viewBaselines({}, previousModel, generated)});
+    }
     const ir = await exportModel(root, directory, selection);
     const snapshot = await fingerprint(root, directory, ir, selection);
     const result = render(ir);
@@ -65,12 +71,13 @@ export async function refresh({root, directory, selection, knowledgeOnly = false
     const checked = await fingerprint(root, directory, current, selection);
     const currentScope = await knowledge(root, directory, selection);
     if (currentScope.fingerprint !== scoped.fingerprint || checked.fingerprint !== snapshot.fingerprint || JSON.stringify(current) !== JSON.stringify(ir)) throw new Error('ao_input_changed: inputs changed during compilation');
+    const views = Object.fromEntries(Object.entries(result.views).map(([name, bytes]) => [`../views/knowledge/${name}`, bytes]));
+    const files = {'../ontology/ao-model.generated.graphql': result.sdl, ...views};
     const manifest = {formatVersion: 1, compilerVersion: '1', providerContract: ir.providerContract, status: 'ready',
       toolkit: ir.toolkit, context: ir.context, fingerprint: snapshot.fingerprint, inputs: snapshot.inputs,
-      sdlHash: hash(result.sdl), sources: ir.sources, knowledgeSources: ir.knowledgeSources, typeMap: result.typeMap, diagnostics: result.diagnostics};
-    const files = {'../ontology/ao-model.generated.graphql': result.sdl,
-      ...Object.fromEntries(Object.entries(result.views).map(([name, bytes]) => [`../views/knowledge/${name}`, bytes]))};
-    return await publishSet(directory, 'model', files, manifest, lock.directory, renameFile);
+      sdlHash: hash(result.sdl), sources: ir.sources, knowledgeSources: ir.knowledgeSources, typeMap: result.typeMap,
+      diagnostics: result.diagnostics};
+    return await publishSet(directory, 'model', files, manifest, lock.directory, {renameFile, baselines: viewBaselines(views, previousModel, generated)});
   } catch (error) {
     if (switching && stage === 'model') {
       for (const [name, bytes] of Object.entries(previousKnowledge)) {
@@ -139,8 +146,12 @@ export async function check({root, directory, exportModel = adapter, checkDepend
     if (!manifest || manifest.status !== 'ready' || manifest.fingerprint !== snapshot.fingerprint ||
         manifest.sdlHash !== hash(await readSDL(directory, 'model')) || manifest.sdlHash !== hash(rendered.sdl) ||
         await Promise.all(Object.entries(rendered.views).map(async ([name, bytes]) => {
-          try { return hash(await readFile(path.join(directory, '../views/knowledge', name))) === hash(bytes); }
+          const baseline = manifest.generatedHashes?.[`../views/knowledge/${name}`];
+          let actual;
+          try { actual = hash(await readFile(path.join(directory, '../views/knowledge', name))); }
           catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+          // A view edited since refresh generated it is the author's, not stale output.
+          return actual === hash(bytes) || (baseline !== undefined && actual !== baseline);
         })).then(values => values.some(value => !value))) throw new Error('ao_bindings_stale: refresh-bindings is required');
     result.modelReady = true;
     result.bindings.model = {ready: true, status: 'ready'};

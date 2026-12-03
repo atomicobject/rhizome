@@ -83,3 +83,19 @@ func TestUnchangedUpdatePreservesAuthoredConfiguration(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, content, string(data))
 }
+
+func TestUpdateRefusesASaveThatWouldNotLoad(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, ".rhizome/config.yml")
+	require.NoError(t, os.MkdirAll(filepath.Dir(file), 0755))
+	const content = "notes:\n  excludes: &archive [\"archive/**\"]\nshared:\n  archived: *archive\n"
+	require.NoError(t, os.WriteFile(file, []byte(content), 0644))
+	err := UpdateLocalConfig(context.Background(), root, func(cfg *LocalConfig) error {
+		cfg.Notes.Includes = []string{"**/*.md"}
+		return nil
+	})
+	require.ErrorContains(t, err, "would not load")
+	data, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.Equal(t, content, string(data), "the file is untouched")
+}

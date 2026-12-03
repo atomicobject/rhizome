@@ -2,10 +2,12 @@
 // check and states its result as named rows beside the knowledge checks. The compiler's
 // computed status, not its saved manifest, decides freshness. It also reads the source
 // ownership declaration: the starter once declared AO KB's layout read-only, and refresh
-// lifts that former declaration from an installation that still carries it.
+// lifts that former declaration from an installation that still carries it. And it reads the
+// note includes indexing needs, which refresh and the index wrapper append through rzm.
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { run } from '../../bindings/runtime.mjs';
 
 const MODULE = '.rhizome/modules/ao-kb';
 
@@ -135,6 +137,61 @@ export function globMatch(pattern, path) {
     else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
   }
   return new RegExp(`^${re}$`, 'i').test(path);
+}
+
+// Discovery treats an absent notes.includes as every Markdown file.
+export const DEFAULT_INCLUDES = ['**/*.md'];
+/** The simple `notes.includes` patterns of `.rhizome/config.yml` (null: no file), the default
+ * when none are configured, or null when this reader cannot tell. */
+export function includes(text) {
+  text = text?.replace(/\r\n/g, '\n') ?? null;
+  if (text !== null && !/^notes:/m.test(text)) return DEFAULT_INCLUDES;
+  const notes = text?.match(/^notes:\s*\n((?:[ \t]+[^\n]*\n|\s*\n)*)/m)?.[1];
+  // A merge key can supply the list, so only a notes block without one reads as the default.
+  if (notes !== undefined && !/^ +includes:/m.test(notes)) return /^ +<<:/m.test(notes) ? null : DEFAULT_INCLUDES;
+  const block = notes?.match(/^ +includes:\s*(\[[^\n]*\]|\n(?: +-[^\n]*\n|[ \t]*(?:#[^\n]*)?\n)*)/m)?.[1];
+  if (!block) return null;
+  if (block.startsWith('[')) return block.slice(1, -1).split(',').map(v => v.trim().replace(/^(['"])(.*)\1$/, '$2'));
+  return block.split('\n').filter(v => /^\s*-/.test(v)).map(v => v.replace(/^\s*-\s*/, '').replace(/\s+#.*$/, '').replace(/^(['"])(.*)\1$/, '$2'));
+}
+/** The includes indexing needs beyond `patterns` (null: unreadable). Discovery skips hidden
+ * directories unless an include names the hidden path, so each curation folder holding
+ * Markdown (the account's, and the selected product's) needs `<base>/.kb/curation/*.md`, or only
+ * `_conflicts.md` while that is all it holds. A structured model source needs an include naming
+ * its extension; broad globs do not activate it. */
+export function missingIncludes(root, patterns, product, sources) {
+  const curation = ['.kb', ...(product ? [`products/${product}/.kb`] : [])].flatMap(base => {
+    const dir = `${base}/curation`;
+    const files = existsSync(join(root, dir)) ? readdirSync(join(root, dir), { withFileTypes: true })
+      .filter(e => e.isFile() && e.name.endsWith('.md')).map(e => `${dir}/${e.name}`) : [];
+    if (files.every(path => patterns?.some(p => p.startsWith(`${base}/`) && globMatch(p, path)))) return [];
+    return [files.some(path => !path.endsWith('/_conflicts.md')) ? `${dir}/*.md` : `${dir}/_conflicts.md`];
+  });
+  const model = [...new Set(sources)].filter(path => !patterns?.some(p => p === path
+    || (globMatch(p, path) && p.endsWith(path.slice(path.lastIndexOf('.')))))).sort();
+  return { curation, model };
+}
+
+const CONFIG = '.rhizome/config.yml';
+const readJSON = path => existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
+/** Appends the includes `missingIncludes` names for the persisted selection and the published
+ * model sources through `rzm config add-note-includes`, which edits `.rhizome/config.yml` under
+ * Rhizome's configuration lock, and returns the diagnostics to report. Refresh and the index
+ * wrapper run it: curation documents appear without any binding change. */
+export function ensureIncludes(root, runRzm = run) {
+  const file = join(root, CONFIG);
+  if (!existsSync(file)) return [];
+  const product = readJSON(join(root, MODULE, 'bindings/selection.json'))?.product;
+  const sources = (readJSON(join(root, MODULE, 'bindings/manifest.json'))?.sources ?? []).map(s => s.path);
+  const missing = missingIncludes(root, includes(readFileSync(file, 'utf8')), product, sources);
+  const wanted = [...missing.curation, ...missing.model];
+  if (!wanted.length) return [];
+  try {
+    const { added } = JSON.parse(runRzm(process.env.RZM || 'rzm', ['config', 'add-note-includes', ...wanted], { cwd: root }));
+    return added.length ? [{ code: 'ao_note_includes_added', severity: 'note', message: `ao_note_includes_added: appended ${added.join(', ')} to notes.includes in .rhizome/config.yml so indexing reads them` }] : [];
+  } catch (error) {
+    return [{ code: 'ao_note_includes_failed', severity: 'warning', message: `ao_note_includes_failed: could not append ${wanted.join(', ')} to notes.includes in .rhizome/config.yml. ${error.message.trim()} Append them yourself without replacing unrelated rules.` }];
+  }
 }
 
 const SELECT = "Select a product with `rzm ao-kb refresh-bindings --product <slug>`, or `--single true` for a single-product KB.";

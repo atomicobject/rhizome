@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isPositional, ownerKey } from "../../templates/starters/ao-kb/module/views/knowledge/lib/knowledge.ts";
+import { sourceType } from "../../templates/starters/ao-kb/module/bindings/render.mjs";
 import {
   BINDING_MANIFESTS,
   codePath,
+  kindOf,
+  productsOf,
+  modelProducts,
   declaredEvidence,
   declarer,
   fieldRows,
@@ -184,4 +188,40 @@ test("binding freshness is the compiler's published status, and only ready reads
   assert.match(legacy.notice, /not applicable below schemaVersion 8/);
   assert.equal((await readBindingFreshness(read({ status: "not applicable" }, failed))).state, "stale", "stale knowledge admission still reads as stale");
   assert.equal((await readBindingFreshness(read({ status: "ready" }, { status: "not applicable" }))).state, "unknown", "knowledge admission is never not applicable");
+});
+
+test("a model type's kind reads the same for every origin the compiler emits", () => {
+  for (const kind of ["question", "follow-up", "worker-job", "status-set", "a_b", "x-", "café"])
+    for (const origin of ["single", "product", "account"])
+      assert.equal(kindOf(sourceType(kind, origin)), kind);
+});
+
+test("product folders own their rows and shared model rows use authored tags", () => {
+  const model = "artifacts/_assets/_model/features.yaml";
+  const at = (notePath, typeName = "AOKBModel_feature_single") => ({ notePath, typeName });
+  assert.deepEqual(productsOf(["alpha", "*"], at(model)), ["alpha", "*"]);
+  assert.deepEqual(productsOf(undefined, at(`products/beta/${model}`, "AOKBModel_feature_product")), ["beta"]);
+  assert.deepEqual(productsOf([], at(`products/beta/${model}`, "AOKBModel_feature_product")), ["beta"]);
+  assert.deepEqual(productsOf(["alpha"], at(`products/beta/${model}`, "AOKBModel_feature_product")), ["beta"]);
+  // Account rows are admitted only when tagged with the selected product or "*".
+  assert.deepEqual(productsOf(undefined, at(model, "AOKBModel_feature_account")), ["*"]);
+  assert.deepEqual(productsOf(undefined, at(model)), []);
+});
+
+test("contained rows inherit the model container's product tags", () => {
+  const notePath = "artifacts/_assets/_model/collections.yaml";
+  const collection = { notePath, fragment: "c1", typeName: "AOKBModel_collection_single" };
+  const event = { notePath, fragment: "e1", typeName: "AOKBModel_event_single" };
+  const membership = modelProducts([
+    { ref: event, aoProductTags: ["beta"], workspace: { parentRef: collection } },
+    {
+      ref: collection,
+      aoProductTags: ["alpha"],
+      workspace: { parentRef: { notePath, typeName: "AOKBModelFile" } },
+    },
+  ]);
+  assert.deepEqual(membership.get(`${notePath}#e1`), ["alpha"]);
+  assert.deepEqual(membership.get(`${notePath}#c1`), ["alpha"]);
+  const missing = modelProducts([{ ref: event, aoProductTags: ["beta"], workspace: { parentRef: collection } }]);
+  assert.equal(missing.get(`${notePath}#e1`), undefined);
 });

@@ -28,3 +28,24 @@ func TestSectionSummaryHydratesFromIndexAndPreview(t *testing.T) {
 	require.Len(t, records, 1)
 	require.Equal(t, []string{"Staged prose."}, records[0].InlineProps["abstract"])
 }
+
+func TestTitleRoleHydratesAsNoteTitleFromIndexAndPreview(t *testing.T) {
+	ctx := context.Background()
+	vault, store, schema := buildFixture(t, `type ProductSpec @node(paths: ["specs/product.md"]) {
+ headline: String @field(source: "headline") @display(role: TITLE)
+ }`, "---\nheadline: Committed headline\n---\nBody.\n")
+	ref := ontology.NodeRef{NotePath: "specs/product.md", Kind: ontology.NodeKindNote}
+	// A nil NoteReader makes any source projection fail: the title must come
+	// from the persisted field row.
+	scope := NewService(vault, nil, store, schema).NewScope(ScopeOptions{})
+	records, err := scope.Hydrate(ctx, []ontology.NodeRef{ref}, HydrateOptions{Profile: HydrateSummary})
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	require.Equal(t, "Committed headline", records[0].Title)
+	overlay := &ReadOverlay{SourceFormat: "markdown", UpdatedContentByPath: map[string]string{"specs/product.md": "---\nheadline: Staged headline\n---\nBody.\n"}}
+	scope = NewService(vault, nil, store, schema).NewScope(ScopeOptions{ReadOverlay: overlay})
+	records, err = scope.Hydrate(ctx, []ontology.NodeRef{ref}, HydrateOptions{Profile: HydrateSummary})
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	require.Equal(t, "Staged headline", records[0].Title)
+}

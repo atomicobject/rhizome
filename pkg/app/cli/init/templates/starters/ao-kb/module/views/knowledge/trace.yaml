@@ -5,9 +5,8 @@ source:
   kind: custom
   entry: trace.tsx
 mount:
-  kind: group
-  group: Knowledge
-  order: 40
+  kind: standalone
+  hidden: true
 params:
   - { name: focus, kind: string }
   - { name: up, kind: int, default: 2 }

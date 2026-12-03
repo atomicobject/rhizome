@@ -86,6 +86,14 @@ slices:
 			break slices
 		case sem <- struct{}{}:
 		}
+		// A failed slice closes failed before releasing capacity. If both
+		// cases were ready, select can still have acquired the slot.
+		select {
+		case <-failed:
+			<-sem
+			break slices
+		default:
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

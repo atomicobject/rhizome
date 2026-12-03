@@ -301,3 +301,33 @@ func TestLoadSchemaRankRolePlacement(t *testing.T) {
 		requireCompileError(t, err, tc.code)
 	}
 }
+
+func TestLoadSchemaTitleRolePlacement(t *testing.T) {
+	for _, body := range []string{
+		`type Claim @node(paths: ["claims/*.md"]) { headline: String @field(source: "headline") @display(role: TITLE) }`,
+		`type Claim @node(paths: ["claims/*.md"]) { code: ID @field @display(role: TITLE) }`,
+		`interface Titled { headline: String @display(role: TITLE) } type Claim implements Titled @node(paths: ["claims/*.md"]) { headline: String @field }`,
+	} {
+		root := t.TempDir()
+		writeOntologySchema(t, root, body)
+		schema, err := LoadSchema(root)
+		require.NoError(t, err)
+		require.NotNil(t, TitleField(schema.Types["Claim"].Fields))
+	}
+
+	for _, tc := range []struct{ body, code string }{
+		{`type Claim @node(paths: ["claims/*.md"]) { headline: Int @field @display(role: TITLE) }`, "title_field_type"},
+		{`type Claim @node(paths: ["claims/*.md"]) { headline: [String!] @field @display(role: TITLE) }`, "title_field_type"},
+		{`type Claim @node(paths: ["claims/*.md"]) {
+  headline: String @field @display(role: TITLE)
+  name: String @field @display(role: TITLE)
+}`, "duplicate_display_role"},
+		{`type Step implements Section @node(locator: EMBEDDED) { headline: String @field @display(role: TITLE) }
+type Claim @node(paths: ["claims/*.md"]) { steps: [Step!] @contains(level: H2) }`, "title_owner"},
+	} {
+		root := t.TempDir()
+		writeOntologySchema(t, root, tc.body)
+		_, err := LoadSchema(root)
+		requireCompileError(t, err, tc.code)
+	}
+}

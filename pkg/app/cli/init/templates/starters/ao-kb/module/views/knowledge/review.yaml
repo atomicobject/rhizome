@@ -1,10 +1,12 @@
 apiVersion: rhizome.view.v1
 id: ao-kb.review
-name: Review
+name: Curation
 source:
   kind: custom
-  entry: review.tsx
+  entry: curation.tsx
 mount:
-  kind: group
+  kind: standalone
   group: Knowledge
-  order: 8
+  order: 30
+params:
+  - { name: tab, kind: string, default: gaps }

@@ -24,6 +24,8 @@ PYTHONDONTWRITEBYTECODE=1 \
 
 The warning filter covers the pinned AO reader's unclosed read handle in `vault_schema_version`; no AO source is changed. The adapter itself explicitly loads the pinned co-located modules, so an account directory on `sys.path` cannot shadow AO's `account.py`.
 
+`added/` is a later state of the same account: AO adds `record-states.yaml` at the account and alpha roots and a `record-state` kind, with hyphenated kind and field names, to the account metamodel. Rows without a name carry `text` or `statement`, and one account row belongs to beta only. `intermediate-added.json` is the same adapter's capture of `account/` with `added/` copied over it; it adds the `ao_config_mirror_differs` note because alpha's mirrored metamodel still predates the change. The integration test `tests/integration/aokb/includes_test.go` indexes `account/`, applies `added/`, and serves each capture through a stand-in uv.
+
 To recapture an intentional fixture/contract update, run the adapter against this fixture, save its JSON, then render it with `render(intermediate)`. Review both diffs. Do not regenerate either artifact to hide a parity failure. The intermediate's full metamodel includes the toolkit's standard trait and vocabulary metadata; all row content is illustrative.
 
 ## Provider parity

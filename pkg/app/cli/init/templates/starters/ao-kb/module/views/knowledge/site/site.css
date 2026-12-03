@@ -218,16 +218,6 @@
   font-size: 13px;
   color: var(--text-muted);
 }
-.ak-copy {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.ak-copy code {
-  font: 12px var(--font-mono);
-  color: var(--text-muted);
-}
 .ak-status-group h3,
 .ak-kind-group h3 {
   margin: 12px 0 4px;

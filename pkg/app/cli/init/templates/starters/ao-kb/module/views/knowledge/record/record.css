@@ -1,0 +1,171 @@
+/* Product-model record pages: flat rows on hairlines, Inter 13–16px, theme tokens only. */
+.ak-r-kindtag {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.ak-r-body > * + * {
+  margin-top: 22px;
+}
+.ak-r-intro {
+  max-width: 78ch;
+}
+.ak-r-lead {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.ak-r-note {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.ak-r-rows {
+  margin: 0;
+}
+.ak-r-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  column-gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border-faint);
+}
+.ak-r-row:last-child {
+  border-bottom: 0;
+}
+.ak-r-row > dt {
+  padding-top: 1px;
+  font: 500 13px/1.4 var(--font-sans);
+  color: var(--text-muted);
+}
+.ak-r-row > dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ak-r-contract .ak-r-row > dt {
+  color: var(--text);
+}
+.ak-r-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ak-r-items + .ak-r-items {
+  margin-top: 4px;
+}
+.ak-r-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "main aside" "note note";
+  column-gap: 12px;
+  padding: 2px 0;
+}
+.ak-r-item-main {
+  grid-area: main;
+  min-width: 0;
+}
+.ak-r-item-aside {
+  grid-area: aside;
+  font-size: 13px;
+  color: var(--text-muted);
+  text-align: right;
+  white-space: nowrap;
+}
+.ak-r-item-note {
+  grid-area: note;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+.ak-r-text {
+  margin: 0 0 4px;
+}
+.ak-r-meta {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.ak-r-none {
+  font-size: 13px;
+  color: var(--text-faint);
+}
+.ak-r-kind {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.ak-r-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ak-r-chart {
+  margin: 6px 0 10px;
+  overflow-x: auto;
+}
+.ak-r-sides {
+  display: grid;
+  gap: 4px 28px;
+}
+@container knowledge (min-width: 900px) {
+  .ak-r-sides {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+.ak-r-subhead {
+  margin: 10px 0 2px;
+  font: 600 13px/1.4 var(--font-sans);
+  color: var(--text);
+}
+.ak-r-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 2px 18px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ak-r-fold {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.ak-r-fold > summary {
+  cursor: pointer;
+  font: 600 14px/1.4 var(--font-sans);
+  color: var(--text);
+}
+.ak-r-fold > * + * {
+  margin-top: 10px;
+}
+.ak-r-said {
+  max-width: 78ch;
+  margin-inline: 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--border-strong);
+}
+.ak-r-said blockquote {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.ak-r-said figcaption {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+/* The chart scales to the page, so its labels are unreadable in a narrow column. The lists
+   under it say the same thing, so they stand alone there. */
+@container knowledge (max-width: 800px) {
+  .ak-r-sides-chart {
+    display: none;
+  }
+}
