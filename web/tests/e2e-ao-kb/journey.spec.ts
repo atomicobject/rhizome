@@ -367,6 +367,24 @@ test("claim prose, registry links, review defaults, and incoming impact stay rea
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
+test("Check first shows the blocking conflict and three stale artifacts from the report", async ({
+  page,
+}) => {
+  await page.goto(area("review", { tab: "check-first" }));
+  const report = frame(page).getByRole("region", { name: "Check first", exact: true });
+  const rows = report.getByRole("listitem");
+
+  await expect(rows).toHaveCount(4);
+  await expect(rows.nth(0).getByRole("link")).toHaveText([
+    "Same-day cancellation has fee",
+    "Same-day cancellation is free",
+  ]);
+  await expect(rows.nth(0)).toContainText("Open conflict, blocking");
+  await expect(rows.nth(1)).toContainText("Booking product brief");
+  await expect(rows.nth(2)).toContainText("Booking service outline");
+  await expect(rows.nth(3)).toContainText("Reception booking runbook");
+});
+
 test("saved band counts exclude claims absent from the snapshot", async ({ page }) => {
   await page.goto(area("review", { tab: "check-first" }));
   const f = frame(page);

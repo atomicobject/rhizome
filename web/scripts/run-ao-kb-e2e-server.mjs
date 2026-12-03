@@ -165,14 +165,12 @@ const intermediate = legacy
 
 const product = intermediate?.context.product ?? null;
 
-// A legacy KB and a product KB keep curation documents beside the conflict registry (SPEC-0135 R2).
-const includes = legacy
-  ? ["**/*.md", ".kb/curation/*.md"]
-  : [
-      "**/*.md",
-      product ? ".kb/curation/*.md" : ".kb/curation/_conflicts.md",
-      ...new Set(intermediate.sources.map((source) => source.path)),
-    ];
+// Hidden curation documents need their own include (SPEC-0135 R2).
+const includes = [
+  "**/*.md",
+  ".kb/curation/*.md",
+  ...new Set(intermediate?.sources.map((source) => source.path)),
+];
 
 fs.appendFileSync(config, `\nnotes:\n  includes: ${JSON.stringify(includes)}\n`);
 

@@ -96,6 +96,7 @@ export type CheckItem = {
   rank: number;
   kind: string;
   target: string;
+  otherTarget?: string;
   dependents: number;
   layers?: string;
   reason: string;
@@ -104,7 +105,7 @@ export type CheckItem = {
   conflict?: { id: string; impact: string };
 };
 const ITEM =
-  /^\s*(\d+)\.\s+\*\*([^*]+)\*\*\s+\[\[([^\]|#]+)[^\]]*\]\]\s+—\s+dependents\s+(\d+)(?:\s+\(([^)]*)\))?\s+—\s+(.+?)\s+—\s+(.+?)\s*$/;
+  /^\s*(\d+)\.\s+\*\*([^*]+)\*\*\s+\[\[([^\]|#]+)[^\]]*\]\](?:\s+↔\s+\[\[([^\]|#]+)[^\]]*\]\])?\s+—\s+dependents\s+(\d+)(?:\s+\(([^)]*)\))?\s+—\s+(.+?)\s*$/;
 /** The registry's numbered items, as conflicts.py writes them, and its "Showing N of M" note. */
 export function parseCheckFirst(content: string) {
   const items: CheckItem[] = [];
@@ -112,22 +113,28 @@ export function parseCheckFirst(content: string) {
   for (const line of content.split("\n")) {
     const m = ITEM.exec(line);
     if (m) {
-      const dependents = Number(m[4]);
-      const detail = m[7]
+      const [, rank, kind, target, otherTarget, count, layers, explanation] = m;
+      const dependents = Number(count);
+      const [reason, ...notes] = explanation.split(" — ");
+      const detail = notes.join(" — ")
         .split(" · ")
         .map((s) => s.trim())
         .filter(Boolean);
       const cf = detail.map((d) => /^(cf-\d+)\s+([\w-]+)$/.exec(d)).find(Boolean);
-      const assertion = m[2].trim() === "assertion";
+      const band = kind.trim() === "assertion"
+        ? detail.find((value) => /^(thin|contested|hypothesis|guess)$/.test(value)) ??
+          /^(thin|contested|hypothesis|guess)\b/.exec(reason)?.[0]
+        : undefined;
       items.push({
-        rank: Number(m[1]),
-        kind: m[2].trim(),
-        target: m[3].trim(),
+        rank: Number(rank),
+        kind: kind.trim(),
+        target: target.trim(),
+        otherTarget: otherTarget?.trim(),
         dependents,
-        layers: m[5]?.trim(),
-        reason: m[6].replace(/thing\(s\)/g, dependents === 1 ? "thing" : "things"),
-        band: assertion ? detail[0] : undefined,
-        detail: (assertion ? detail.slice(1) : detail).filter((d) => d !== cf?.[0]),
+        layers: layers?.trim(),
+        reason: reason.replace(/thing\(s\)/g, dependents === 1 ? "thing" : "things"),
+        band,
+        detail: detail.filter((d) => d !== band && d !== cf?.[0]),
         conflict: cf ? { id: cf[1], impact: cf[2] } : undefined,
       });
       continue;
@@ -151,14 +158,16 @@ export function useCheckFirst() {
   };
 }
 
-function checkRequest(item: CheckItem, path: string) {
+function checkRequest(item: CheckItem, paths: string[]) {
   const conflict = item.conflict ? `, ${item.conflict.id} ${item.conflict.impact}` : "";
   const fix = item.conflict
     ? `firm it up with a second source or a review, or settle ${item.conflict.id} in .kb/curation/_conflicts.md`
-    : item.kind === "artifact"
-      ? "re-sync it with the claims it cites"
-      : "firm it up with a second source or a review, or lower what rests on it";
-  return `/ao-kb:curate Check-first item ${item.rank}: ${path} (${item.kind}${item.band ? `, ${item.band}` : ""}, ${item.dependents} dependents${conflict}). ${item.reason.charAt(0).toUpperCase()}${item.reason.slice(1)}. Please ${fix}, then rerun conflicts.py --check-first.`;
+    : item.kind === "conflict"
+      ? "review both claims and settle the conflict in .kb/curation/_conflicts.md"
+      : item.kind === "artifact"
+        ? "re-sync it with the claims it cites"
+        : "firm it up with a second source or a review, or lower what rests on it";
+  return `/ao-kb:curate Check-first item ${item.rank}: ${paths.join(" ↔ ")} (${item.kind}${item.band ? `, ${item.band}` : ""}, ${item.dependents} dependents${conflict}). ${item.reason.charAt(0).toUpperCase()}${item.reason.slice(1)}. Please ${fix}, then rerun conflicts.py --check-first.`;
 }
 
 function CheckRow({
@@ -170,18 +179,20 @@ function CheckRow({
   site: Site;
   resolve?: (t: string) => string | undefined;
 }) {
-  const path = resolve?.(item.target);
+  const targets = [item.target, ...(item.otherTarget ? [item.otherTarget] : [])]
+    .map((slug) => ({ slug, path: resolve?.(slug) }));
   const risk = item.conflict?.impact === "blocking";
   return (
     <li className="akc-item">
       <span className="akc-rank">{item.rank}</span>
       <div className="akc-main">
         <div className="akc-line">
-          {path ? (
-            <RecordTitle site={site} path={path} />
-          ) : (
-            <span className="ak-path">[[{item.target}]]</span>
-          )}
+          {targets.map(({ slug, path }, index) => (
+            <span key={index}>
+              {index > 0 && <> ↔ </>}
+              {path ? <RecordTitle site={site} path={path} /> : <span className="ak-path">[[{slug}]]</span>}
+            </span>
+          ))}
           {item.band && <span className="ak-status">{item.band}</span>}
           <span className="akc-deps">
             <Count>{item.dependents}</Count> {item.dependents === 1 ? "dependent" : "dependents"}
@@ -206,7 +217,7 @@ function CheckRow({
           )}
         </p>
       </div>
-      <Request label="Request a check" text={checkRequest(item, path ?? `[[${item.target}]]`)} />
+      <Request label="Request a check" text={checkRequest(item, targets.map(({ path, slug }) => path ?? `[[${slug}]]`))} />
     </li>
   );
 }
