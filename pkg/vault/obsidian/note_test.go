@@ -161,7 +161,13 @@ func TestNote_ReadsExplicitlyAdmittedNonMarkdownNote(t *testing.T) {
 		t.Fatalf("GetModTime admitted HTML: %v", err)
 	}
 
-	notAdmitted := obsidian.VaultDefinition{Root: tempDir, Includes: []string{"**/*.md"}}
+	// The legacy default include selects every default format, HTML included.
+	legacyDefault := obsidian.VaultDefinition{Root: tempDir, Includes: []string{"**/*.md"}}
+	if _, err := note.GetContents(legacyDefault, "report.html"); err != nil {
+		t.Fatalf("GetContents HTML under the legacy default include: %v", err)
+	}
+
+	notAdmitted := obsidian.VaultDefinition{Root: tempDir, Includes: []string{"notes/**/*.md"}}
 	if _, err := note.GetContents(notAdmitted, "report.html"); err == nil {
 		t.Fatal("GetContents unexpectedly read HTML outside configured note admission")
 	}

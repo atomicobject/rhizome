@@ -1,7 +1,7 @@
 ---
 summary: "Operational design constraints and review checklist for vault core: path normalization through pkg/paths, vault/link/tag primitives in pkg/vault/obsidian, config discovery, blessed frontmatter, and unified ignore matching."
 reference-kind: guide
-last-verified: 2026-12-01
+last-verified: 2026-12-03
 code-paths:
   - pkg/fileio
   - pkg/noteformat
@@ -96,7 +96,7 @@ The primitives every other subsystem builds on: canonical path normalization (`p
 - **Note discovery is one pruned walk.** `DiscoverFiles` walks the root once (`fs.WalkDir`), prunes hidden directories and directories both the selection and hard matchers ignore (`IsIgnoredShallow`), and admits files per path through `NotePathMatchesSelection`. Never enumerate the tree with a whole-tree glob and filter afterwards: `node_modules`, `vendor`, and build caches must not be read at all. Include patterns are validated once up front (`doublestar.ValidatePattern`, `ErrBadPattern`); an unreadable subdirectory is skipped, only an unreadable root fails discovery; symlinked files are admitted under their in-vault name only when `RelStrict` resolves the target inside the vault.
 - **Code config has one reading.** `LocalCodeConfig.IndexesCode` decides whether code indexing is on (any code setting other than `disabledLanguages`), and `LanguageBlocks` lists the per-language blocks; init and `repoconfig.FromLocal` both use them. When code is on and no language block names `roots`, `repoconfig.FromLocal` sets every language root to `.` and marks the result `AutomaticScope`, so each file's language comes from its extension (`code_config.go`).
 - **Format selection is closed and configured.** `noteformat.Registry` matches provider extension claims case-insensitively without changing authored path casing, and descriptors declare default versus explicit-include ownership policy. `notediscovery.Plan` remains filesystem-free: composition supplies a precomputed `IgnoreFunc`, then the plan returns exactly ignored, note, code, or unowned. A selected note wins over a caller's code candidate.
-- **Explicit providers require configured authorization.** Built-in Markdown is default-owned; built-in HTML is explicit-include-owned. A collection with no includes derives deterministic `**/*<extension>` defaults from the sole default provider (currently `**/*.md`), rather than embedding a format switch in discovery. Only exact or terminal `.html`/`.htm` include patterns (including all-HTML brace alternatives) activate HTML; broad globs, suffix wildcards, character classes, and mixed-provider extension braces fail closed. Phase 2 migrates provider-aware metadata projection and preserves authored Markdown extension casing; full ownership-plan routing of discovery, cache, watch, and coderef behavior remains T009 and later.
+- **Default formats follow the includes; explicit providers require configured authorization.** Built-in Markdown and HTML are default-owned; YAML and JSON are explicit-include-owned. A collection with no includes derives deterministic `**/*<extension>` defaults from every default provider, and a literal `**/*.md` (`notediscovery.LegacyDefaultInclude`, the include Rhizome wrote for every note) expands to the same set, rather than embedding a format switch in discovery. The filesystem walk mirrors that rule through `obsidian.DefaultNoteExtensions`. Only exact or terminal extension include patterns activate an explicit provider; broad globs, suffix wildcards, character classes, and mixed-provider extension braces fail closed. Phase 2 migrates provider-aware metadata projection and preserves authored Markdown extension casing; full ownership-plan routing of discovery, cache, watch, and coderef behavior remains T009 and later.
 
 The classic and collection Markdown discovery/reader paths compare extensions case-insensitively while preserving authored terminal spelling (`Decision.MD`) through source and persisted graph identity; they never rewrite it to `Decision.MD.md`.
 - **Graph doc discovery is broader than note includes when enabled.** `IncludeDocsInGraph` discovers configured file-context doc patterns across the vault even when `notes.includes` narrows ordinary notes; unified ignore rules and explicit vault excludes still bound discovery.
@@ -130,13 +130,13 @@ The optional `diagnostics` block uses `pkg/diagnostics.Config`. Config loads and
 - Structured-link code that rescans an empty note, linearly searches all protected spans per byte, accepts unsealed spans, or rewrites a parent-directory identifier while only the basename moved.
 - File filtering bypassing `ignore.LoadUnifiedMatcher` (re-implemented glob/exclude logic).
 - `AbsPath` leaking into return values destined for storage, IDs, or FQNs.
-- Extension switches or broad-glob HTML enablement outside `notediscovery`, simultaneous note/code ownership, or treating an unsupported glob expression as explicit HTML authorization.
+- Extension switches outside `notediscovery` (or the mirrored `obsidian.DefaultNoteExtensions`), simultaneous note/code ownership, or treating an unsupported glob expression as explicit YAML or JSON authorization.
 
 ## Key files
 
 - `pkg/fileio/read*.go`, `replace*.go` — cooperative OS reads and atomic namespace replacement shared by repo config and runtime publishers.
 - `pkg/paths/doc.go` — canonical invariants; `vault.go` (`VaultPaths`, `Rel*Strict`), `input.go` (input resolvers, `PathRef` constructors), `normalize.go`, `casekey.go`, `convert.go` (`ToAbs`/`ToRel`/`ResolveSymlinks`).
-- `pkg/noteformat/` — stable provider descriptors and immutable registry; `pkg/vault/notediscovery/` — configured ownership plan and explicit HTML trust grammar.
+- `pkg/noteformat/` — stable provider descriptors and immutable registry; `pkg/vault/notediscovery/` — configured ownership plan, default-format includes, and the explicit-provider include grammar.
 - `pkg/vault/repoconfig/local_config.go` — typed YAML models; `local_persistence.go`/`yaml.go` — warning-aware round trips and bounded workflow migration; `discovery.go` — selection/delegation and definitions; `resolved.go`/`defaults.go` — one-read subsystem settings.
 - `pkg/vault/obsidian/wikilinks.go` / `mdlinks.go` / `link_file_index.go` — cached and filesystem link resolution; `rewrite.go` — link rewriting on moves. `pkg/markdownsyntax/link_*.go`, `identifier_review_scan.go`, and `markdown_targets.go` own scanning, sealed spans, review masks, and heading/block grammar.
 - `pkg/vault/obsidian/properties*.go`, `tags_edit.go`, `note.go` — note and authored-field mutations; pure frontmatter, inline fields, tags, and titles live in `pkg/markdownsyntax`.

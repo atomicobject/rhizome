@@ -380,16 +380,14 @@ func specLabel(id, path string) string {
 // The lookup is intentionally heading-name-based rather than ontology-aware so
 // the check works for partially-typed effort notes.
 func extractDeviationsSection(body string) string {
-	const heading = "## Deviations"
-	idx := strings.Index(body, heading)
-	if idx < 0 {
-		return ""
+	// Split on H2 boundaries and match the whole heading, so "## Deviations and
+	// follow-ups" is not mistaken for it and an adjacent section never leaks in.
+	for _, section := range strings.Split("\n"+body, "\n## ")[1:] {
+		if title, rest, _ := strings.Cut(section, "\n"); strings.TrimSpace(title) == "Deviations" {
+			return rest
+		}
 	}
-	rest := body[idx+len(heading):]
-	if next := strings.Index(rest, "\n## "); next >= 0 {
-		rest = rest[:next]
-	}
-	return rest
+	return ""
 }
 
 // deviationsAcknowledgeDrift reports whether the given Deviations section

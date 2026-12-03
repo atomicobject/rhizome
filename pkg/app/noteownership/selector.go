@@ -155,11 +155,12 @@ func (s Selector) explicitlyIncluded(dir string) bool {
 }
 
 // explicitlyIncludesFile reports whether a file below the hidden directory dir
-// matches an include that names a path inside dir.
+// matches an include that names a path inside dir, comparing a default note
+// extension without case as obsidian discovery does.
 func (s Selector) explicitlyIncludesFile(dir, file string) bool {
 	for _, pattern := range s.includes {
 		pattern = filepath.ToSlash(pattern)
-		if s.pathCase.Match(pattern, file) && strings.HasPrefix(s.pathCase.Key(pattern), s.pathCase.Key(dir)+"/") {
+		if strings.HasPrefix(s.pathCase.Key(pattern), s.pathCase.Key(dir)+"/") && obsidian.MatchesNoteInclude(s.pathCase, pattern, file) {
 			return true
 		}
 	}

@@ -1,16 +1,11 @@
 import { useCallback } from "react";
 
 import { buildNoteWebHref } from "../lib/content";
+import type { NoteTarget } from "../lib/noteTarget";
 import { HTMLNoteViewer } from "./HTMLNoteViewer";
 
-type Props = {
-  path: string;
-  query: string | null;
-  fragment: string | null;
-};
-
 /** The canonical note route with `bare` removed, so links leave bare mode. */
-function applicationHrefFor(target: string): string {
+function applicationHrefFor(target: string | NoteTarget): string {
   const url = new URL(buildNoteWebHref(target), "http://rhizome.invalid");
   url.searchParams.delete("bare");
 
@@ -22,9 +17,7 @@ function applicationHrefFor(target: string): string {
  * out of the document goes to the full Rhizome note route, so links and
  * generated downloads keep their parent-controlled behavior.
  */
-export function BareHTMLNote({ path, query, fragment }: Props) {
-  const target = `${path}${query ? `?${query}` : ""}${fragment ? `#${fragment}` : ""}`;
-
+export function BareHTMLNote({ path, query, fragment }: NoteTarget) {
   const onNavigate = useCallback((nextTarget: string, beside: boolean) => {
     const href = applicationHrefFor(nextTarget);
 
@@ -40,7 +33,7 @@ export function BareHTMLNote({ path, query, fragment }: Props) {
         fragment={fragment}
         visible
         bare
-        applicationHref={applicationHrefFor(target)}
+        applicationHref={applicationHrefFor({ path, query, fragment })}
         onNavigate={onNavigate}
       />
     </main>

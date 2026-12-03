@@ -18,7 +18,8 @@ import type { MarkdownLinkTo, MarkdownMark } from "@rhizome/kit/markdown";
 import { CITATION_SELECTION, ORIENTATION_QUERY, RELATED_CONCEPTS_QUERY } from "../lib/queries.ts";
 import { GAPS, buildSite, folderLabel } from "../lib/site.ts";
 import type { CitationRead, OConcept, Orientation, Root, Site } from "../lib/site.ts";
-import { makeResolver } from "../lib/relations.ts";
+import { makeResolver, resolvedNoteLinks } from "../lib/relations.ts";
+import type { FileLink } from "../lib/relations.ts";
 import { NO_KIND, groupOf } from "../lib/kinds.ts";
 import { readVaultText } from "../lib/passage.ts";
 import { BINDING_MANIFESTS } from "../lib/model.ts";
@@ -279,26 +280,63 @@ export function useResolve(site: Site | undefined) {
   );
 }
 
-/** Authored links in a record body, resolved to the record's page through the shared resolver
- * (R2): the canonical AO ID first, then a unique file name. Absent until the orientation query
- * answers, so a link shows as its plain label, never as unresolved. */
-export function useRecordLinks(site: Site | undefined) {
+const NO_LINKS = resolvedNoteLinks([]);
+
+/** The relative Markdown links in the note at `from` that the host resolved to vault notes. */
+function useNoteLinks(from: string | undefined) {
+  return useQuery({
+    queryKey: ["ao-kb", "note-links", from],
+    enabled: !!from,
+    queryFn: async () => {
+      const response = await fetch(`/api/v1/files/view?path=${encodeURIComponent(from ?? "")}`);
+      const data: unknown = response.ok ? await response.json() : undefined;
+      const links: FileLink[] =
+        data && typeof data === "object" && "links" in data && Array.isArray(data.links)
+          ? data.links
+          : [];
+      return resolvedNoteLinks(links);
+    },
+  });
+}
+
+/** Open a relative file link at its resolved path, using the record's view when it has one.
+ * AO references without a resolved file use the canonical ID or a unique file name. */
+export function useRecordLinks(site: Site | undefined, from?: string) {
   const resolve = useResolve(site);
+  const noteLinks = useNoteLinks(from);
+  const files = from ? (noteLinks.data ?? (noteLinks.isError ? NO_LINKS : undefined)) : undefined;
   return useMemo(() => {
-    if (!site || !resolve) return undefined;
-    return (target: string): MarkdownLinkTo | undefined => {
-      const record = site.byPath.get(resolve(target) ?? "");
+    if (!site || !resolve || (from && !files)) return undefined;
+    return (target: string, url?: string): MarkdownLinkTo | undefined => {
+      const note = url === undefined ? undefined : files?.get(url);
+      const record = site.byPath.get(note?.notePath ?? resolve(target) ?? "");
       const node = record && refOf(record);
-      return node ? { node, view: VIEW_OF[node.typeName ?? ""] } : undefined;
+      if (node) {
+        return {
+          node: note?.fragment ? { ...node, fragment: note.fragment } : node,
+          view: VIEW_OF[node.typeName ?? ""],
+        };
+      }
+      return note ? { node: note } : undefined;
     };
-  }, [site, resolve]);
+  }, [site, resolve, from, files]);
 }
 
 /** A record's authored body as one Markdown document, with links to records. The leading H1
  * is the note's title, which the page header already shows. `mark` highlights the block holding
  * one authored link, at the offset `markdownLinks` reported for it. */
-export function Body({ text, site, mark }: { text: string; site?: Site; mark?: MarkdownMark }) {
-  const resolveLink = useRecordLinks(site);
+export function Body({
+  text,
+  site,
+  mark,
+  from,
+}: {
+  text: string;
+  site?: Site;
+  mark?: MarkdownMark;
+  from?: string;
+}) {
+  const resolveLink = useRecordLinks(site, from);
   if (!text.trim()) return <p className="ak-empty">No body recorded</p>;
   return (
     <MarkdownDocument

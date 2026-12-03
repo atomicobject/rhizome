@@ -15,6 +15,7 @@
 - Refreshing a validation issue or an AO KB citation preserves the reader's place. Clearing a bulk table selection keeps the current scroll position.
 - The file view API returns HTTP 404 for missing files so custom views can handle optional files consistently across operating systems.
 - Cite text or select records across Rhizome’s reading views and send them together in Chat. Picked records can include their values, related records and queries. Chat highlights recognized skill invocations.
+- HTML notes appear in Quick Open by default, including in existing vaults with `**/*.md` in `notes.includes`. AO KB records can open linked HTML notes, and `rzm index --explain` reports how each file is indexed or why it is skipped.
 
 ## [v0.55.0] - 2026-12-02
 

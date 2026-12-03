@@ -1,9 +1,41 @@
-package notediscovery
+package paths
 
 import (
 	"path/filepath"
 	"strings"
 )
+
+// MatchTerminalExtension reports whether pattern selects rel through a
+// terminal literal or brace-listed extension from extensions, comparing that
+// extension without case and every other spelling under p:
+// `docs/*.{html,htm}` selects `docs/Report.HTM`. With exclusive, every
+// extension the pattern lists must be among extensions, so a broad or mixed
+// pattern does not authorize them.
+func (p CasePolicy) MatchTerminalExtension(pattern, rel string, extensions []string, exclusive bool) bool {
+	extension := strings.ToLower(filepath.Ext(rel))
+	claimed := make(map[string]struct{}, len(extensions))
+	for _, candidate := range extensions {
+		claimed[strings.ToLower(candidate)] = struct{}{}
+	}
+	if _, ok := claimed[extension]; !ok {
+		return false
+	}
+	selected, normalized, explicit := explicitTerminalExtensions(pattern)
+	if !explicit {
+		return false
+	}
+	if _, ok := selected[extension]; !ok {
+		return false
+	}
+	if exclusive {
+		for candidate := range selected {
+			if _, ok := claimed[candidate]; !ok {
+				return false
+			}
+		}
+	}
+	return p.Match(normalized, rel[:len(rel)-len(filepath.Ext(rel))]+extension)
+}
 
 // explicitTerminalExtensions returns the literal extension set selected by a
 // pattern's filename component. It intentionally rejects character classes and

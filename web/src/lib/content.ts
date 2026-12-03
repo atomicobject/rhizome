@@ -1,6 +1,7 @@
 import type { FileView, RenderedFile } from "../api/types";
+import { isString } from "../api/parse";
 import { encodeURLFragment } from "./noteDeepLink";
-import { splitNoteTarget } from "./noteTarget";
+import { splitNoteTarget, type NoteTarget } from "./noteTarget";
 
 /** The only part of a note payload link resolution reads. */
 type LinkCarrier = Pick<FileView, "links"> | null;
@@ -89,8 +90,8 @@ export function resolveKnownRenderedLinkTarget(
   return resolveInternalTarget(href, rendered, false);
 }
 
-export function buildNoteWebHref(target: string) {
-  const { path, query: noteQuery, fragment } = splitNoteTarget(target);
+export function buildNoteWebHref(target: string | NoteTarget) {
+  const { path, query: noteQuery, fragment } = isString(target) ? splitNoteTarget(target) : target;
 
   const location =
     typeof window === "undefined" ? { pathname: "/notes", search: "" } : window.location;

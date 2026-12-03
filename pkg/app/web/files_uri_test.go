@@ -45,12 +45,12 @@ func TestReadFileViewResolvesHTMLURIsWithProviderSemantics(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "note", got.Kind)
 	require.Equal(t, []ResolvedLink{
-		{Target: "docs/target.html?view=wide#section", Text: "target.html?view=wide#section", Kind: "uri", Anchor: "section"},
+		{ResolvedNotePath: "docs/target.html", Target: "docs/target.html?view=wide#section", Text: "target.html?view=wide#section", Kind: "uri", Anchor: "section"},
 		{Target: "#only", Text: "#only", Kind: "uri", Anchor: "only"},
-		{Target: "docs/space name.html", Text: "/docs/space%20name.html", Kind: "uri"},
-		{Target: "docs/target.html?q=a%26b%23c#frag ment", Text: "target.html?q=a%26b%23c#frag%20ment", Kind: "uri", Anchor: "frag ment"},
+		{ResolvedNotePath: "docs/space name.html", Target: "docs/space name.html", Text: "/docs/space%20name.html", Kind: "uri"},
+		{ResolvedNotePath: "docs/target.html", Target: "docs/target.html?q=a%26b%23c#frag ment", Text: "target.html?q=a%26b%23c#frag%20ment", Kind: "uri", Anchor: "frag ment"},
 		{Target: "report", Text: "report", Kind: "uri"},
-		{Target: "docs/spec.md", Text: "SPEC-0042.US1", Kind: "uri"},
+		{ResolvedNotePath: "docs/spec.md", Target: "docs/spec.md", Text: "SPEC-0042.US1", Kind: "uri"},
 		{Target: "../../outside.html", Text: "../../outside.html", Kind: "uri"},
 		{Target: "https://example.test/docs/remote.html", Text: "https://example.test/docs/remote.html", Kind: "uri"},
 	}, got.Links)

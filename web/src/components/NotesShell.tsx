@@ -393,15 +393,18 @@ export function NotesShell({ active = true }: { active?: boolean }) {
 
   const openNode = useCallback(
     (ref: NodeRef, options: OpenNodeOptions) => {
-      const target = `${ref.notePath}${ref.fragment ? `#${ref.fragment.replace(/^#/, "")}` : ""}`;
-      tabs.open(target, {
-        mode: options.beside ? "beside" : "activate",
-        nodeRef: ref,
-        presentation: options.view,
-        nodeId: ref.nodeId,
-        nodeKind: ref.kind,
-        structural: ref.structuralFingerprint,
-      });
+      const fragment = ref.fragment?.replace(/^#/, "") || null;
+      tabs.open(
+        { path: ref.notePath, query: null, fragment },
+        {
+          mode: options.beside ? "beside" : "activate",
+          nodeRef: ref,
+          presentation: options.view,
+          nodeId: ref.nodeId,
+          nodeKind: ref.kind,
+          structural: ref.structuralFingerprint,
+        },
+      );
     },
     [tabs.open],
   );

@@ -64,7 +64,7 @@ func appendModuleIncludes(ctx context.Context, root string, entries []string, in
 	err := repoconfig.UpdateLocalConfig(ctx, root, func(cfg *repoconfig.LocalConfig) error {
 		includes := append([]string(nil), cfg.Notes.Includes...)
 		if len(includes) == 0 {
-			includes = []string{"**/*.md"}
+			includes = []string{notediscovery.LegacyDefaultInclude}
 		}
 		added = nil
 		for _, entry := range entries {
@@ -158,8 +158,13 @@ func moduleSourceIncluded(source string, includes []string, formats noteformat.R
 		if !hiddenCovered {
 			continue
 		}
-		if descriptor.OwnershipPolicy == noteformat.OwnershipDefault && pathMatchesAnyGlob(source, []string{pattern}) {
-			return true
+		if descriptor.OwnershipPolicy == noteformat.OwnershipDefault {
+			if filepath.ToSlash(strings.TrimSpace(pattern)) == notediscovery.LegacyDefaultInclude ||
+				paths.CaseExact.Match(filepath.ToSlash(pattern), source) ||
+				paths.CaseExact.MatchTerminalExtension(pattern, source, descriptor.Extensions, false) {
+				return true
+			}
+			continue
 		}
 		if notediscovery.MatchesExplicitInclude(pattern, paths.RelPath(source), descriptor.Extensions) {
 			return true

@@ -58,7 +58,7 @@ func TestRefreshValidationProjectionScratchBootstrapsAndCleansUp(t *testing.T) {
 	require.True(t, os.IsNotExist(err), "scratch lifecycle must remove DB and WAL sidecars")
 }
 
-func TestRefreshValidationProjectionKeepsProjectableHTMLOutOfMarkdownOnlyDomains(t *testing.T) {
+func TestRefreshValidationProjectionProjectsHTMLAsANoteOutsideMarkdownFragments(t *testing.T) {
 	ctx := context.Background()
 	root := writeValidationProjectionVault(t)
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "docs"), 0o755))
@@ -78,16 +78,16 @@ func TestRefreshValidationProjectionKeepsProjectableHTMLOutOfMarkdownOnlyDomains
 
 	metadataPaths, err := result.Runtime.Store.CurrentNoteMetadataPaths(ctx)
 	require.NoError(t, err)
-	// Validation projects only the Markdown domains consumed by its checks.
-	// Projectable HTML remains owned by unified indexing, but does not enter the
-	// Markdown parser or ontology projection here.
-	require.Equal(t, []string{"notes/one.md"}, metadataPaths)
+	// HTML is a default note format: validation projects its metadata and
+	// root ontology node as the live index does, but the Markdown parser's
+	// fragment targets never read it.
+	require.Equal(t, []string{"docs/reference.html", "notes/one.md"}, metadataPaths)
 	targets, err := result.Runtime.Store.CurrentNoteFragmentTargets(ctx, []string{"docs/reference.html"}, "", "")
 	require.NoError(t, err)
 	require.Empty(t, targets)
 	nodes, err := result.Runtime.Store.OntologyNodesByPaths(ctx, []string{"docs/reference.html"})
 	require.NoError(t, err)
-	require.Empty(t, nodes)
+	require.Len(t, nodes, 1)
 }
 
 func TestRefreshValidationProjectionRunsPreMutationCheckBeforeOpeningStore(t *testing.T) {

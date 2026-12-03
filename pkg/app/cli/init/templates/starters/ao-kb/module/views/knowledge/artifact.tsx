@@ -160,7 +160,7 @@ export default function ArtifactPage() {
         {() =>
           a ? (
             <>
-              <Body text={noteBody(a.content ?? "")} site={site} />
+              <Body text={noteBody(a.content ?? "")} site={site} from={path} />
               <SectionBody status={sectionStatus(query, read)} what="its links and where it sits">
                 {() => site && read.data?.node && <Whole site={site} read={read.data.node} />}
               </SectionBody>

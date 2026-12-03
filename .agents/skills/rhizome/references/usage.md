@@ -63,7 +63,7 @@ Take the first row that satisfies the goal. Rows further down change files other
 | A page the native layouts cannot express, or several pages as one site | Custom view or experience | The `custom-views` skill |
 | One answer from many records or calls | Code mode | `references/code-mode.md` |
 | Repeated, one-click, or scheduled work | Saved script, module action, or scheduled task | `references/automation.md` |
-| Agents that work the team's way | The team's own policy documents and skills | `references/skill-authoring.md` |
+| Agents that work the team's way, or a companion skill paired with an experience | The team's own policy documents and skills over shared recipes and `SendToChatButton` handoffs | `references/skill-authoring.md`, `references/companion-skills.md` |
 
 ## Name cost, egress, and trusted code before proposing them
 

@@ -119,8 +119,10 @@ func TestPythonFixture_PrimaryOntologyChunksReplaceGeneratedCards(t *testing.T) 
 		SELECT COUNT(*)
 		FROM intel_chunks
 		WHERE owner_type = 'ontology_node'
-		  AND granularity <> 'node_body'`).Scan(&count))
-	require.Zero(t, count, "ontology nodes should have one source-owned chunk family")
+		  AND granularity NOT IN ('node_body', 'node_body_visible', 'node_body_supplemental')`).Scan(&count))
+	// Markdown nodes use node_body; the fixture's HTML note (web/index.html)
+	// splits its source into visible and supplemental families.
+	require.Zero(t, count, "ontology nodes should have only source-owned chunk families")
 
 	require.NoError(t, db.QueryRow(`
 		SELECT COUNT(*)

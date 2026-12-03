@@ -32,10 +32,10 @@ func TestResolveLocalGraphPathUsesConfiguredOwnershipAndCanonicalPath(t *testing
 	require.Equal(t, "note", kind)
 	require.Equal(t, rel, p)
 
-	kind, p, err = srv.resolveLocalGraphPath("notes/Decision.html")
+	kind, p, err = srv.resolveLocalGraphPath("notes/Decision.py")
 	require.NoError(t, err)
 	require.Equal(t, "code", kind)
-	require.Equal(t, "notes/Decision.html", p)
+	require.Equal(t, "notes/Decision.py", p)
 }
 
 func TestConfiguredDescriptorOnlyHTMLIsNotCatalogedOrGraphCode(t *testing.T) {

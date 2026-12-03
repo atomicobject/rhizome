@@ -46,6 +46,10 @@ mocks/vaults/
 # Generated dependency license texts are distribution artifacts.
 licenses/
 
+# Exclude the web and desktop application entry points from indexing.
+/web/index.html
+/desktop/index.html
+
 # rhizome: suggested skips
 # test fixtures
 /web/tests/e2e/fixtures/

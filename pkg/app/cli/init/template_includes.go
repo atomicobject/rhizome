@@ -83,9 +83,8 @@ func ensureIncludesCoverTemplatePaths(cfg *repoconfig.LocalConfig, writtenPaths 
 
 	includes := cfg.Notes.Includes
 	if len(includes) == 0 {
-		// Empty Includes resolves to "**/*.md" at discovery time, which covers
-		// every markdown file. Preserve that default if HTML needs an include.
-		includes = []string{"**/*.md"}
+		// Keep the default formats if a template needs another include.
+		includes = []string{notediscovery.LegacyDefaultInclude}
 	}
 
 	added := map[string]struct{}{}
@@ -116,7 +115,7 @@ func ensureIncludesCoverTemplatePaths(cfg *repoconfig.LocalConfig, writtenPaths 
 		matches := pathMatchesAnyGlob
 		if ext == ".html" {
 			glob = "docs/efforts/**/*.html"
-			matches = pathMatchesExplicitHTMLGlob
+			matches = pathMatchesHTMLGlob
 		}
 		if matches(rel, includes) {
 			continue
@@ -139,9 +138,17 @@ func ensureIncludesCoverTemplatePaths(cfg *repoconfig.LocalConfig, writtenPaths 
 	return addedOrder, true
 }
 
-// HTML ownership requires an explicit extension claim, even when broad includes match.
-func pathMatchesExplicitHTMLGlob(rel string, globs []string) bool {
+// HTML is a default note format, so like Markdown any include covering the
+// generated pattern owns it; the legacy default include stands for every
+// default format.
+func pathMatchesHTMLGlob(rel string, globs []string) bool {
+	if pathMatchesAnyGlob(rel, globs) {
+		return true
+	}
 	for _, glob := range globs {
+		if filepath.ToSlash(strings.TrimSpace(glob)) == notediscovery.LegacyDefaultInclude {
+			return true
+		}
 		if notediscovery.MatchesExplicitInclude(glob, paths.RelPath(rel), []string{".html", ".htm"}) {
 			return true
 		}

@@ -16,7 +16,7 @@ The code runs with the user's full Rhizome authority, like a build script in the
 3. **Write** the definition and entry (see [Files](#files)). Read `references/kit-api.md` for context, native collection execution, schema and membership hooks, components, navigation, freshness, and editing. For a group dashboard linking to node presentations, read `references/mounted-example.md`.
 4. **Check** with `rzm validate views`. It reports definition problems and every transform error in the folder as `file:line:column: message`, plus relative imports that resolve to no file, bare imports outside the import map, and GraphQL documents that fail against the vault's schema. Only a document written inline as the first argument of `graphql` or `useGraphQL`, without `${}` interpolation, is checked; a query held in a constant is not.
 5. **Run it.** `rzm serve --port 8787` if no server is up. A standalone view opens at `http://127.0.0.1:8787/views/<id>`; for a mounted page's direct launch, use `customViewHref(id, context)` with its concrete subject. Node and generic group mounts need that context. Saving a file in the definition's folder reloads a script-entry view; an HTML entry needs a manual reload. Data refreshes without a reload when the vault, schema, or validation changes. Load failures show diagnostics; `/views/_files/<folder>/<file>.tsx` returns the transformed module or HTTP 422 with the error.
-6. **Verify the mounted UI** when a browser is available: click the type/group or open the node, clear any remembered override by selecting the view the switcher marks as the default, switch presentations, and exercise contextual links and staged writes. Also verify its direct contextual URL. For remembered controls, reload, open another concrete subject using the same definition, reset to the authored default, and exercise a failed write and retry. Report any unavailable browser check.
+6. **Verify the mounted UI** when a browser is available: click the type/group or open the node, clear any remembered override by selecting the view the switcher marks as the default, switch presentations, and exercise contextual links, `SendToChatButton` handoffs, and staged writes. Also verify its direct contextual URL. For experiences, follow the [cross-page checks](references/experiences.md#verify-across-pages). For remembered controls, reload, open another concrete subject using the same definition, reset to the authored default, and exercise a failed write and retry. Report any unavailable browser check.
 
 ## Files
 
@@ -47,7 +47,8 @@ Rhizome's pages are dense, flat, and quiet, and a view built from the kit's defa
 - On a type, interface, group, or All notes mount the host already shows the title, so start with the facts strip or the first section. A node presentation or standalone page draws one title in Inter (`text-xl font-bold`).
 - Inter everywhere inside the page; `font-serif` is never for panel or card titles. Text sizes are `text-xs` (12px), `text-sm` (13px), `text-base` (14px), `text-lg` (16px), and `text-xl` (18px); go no smaller.
 - Flat and white: separate blocks with space and hairlines (`border-b`), not cards on a gray page. A `Card` holds one item in a set of comparable items, never page scaffolding, and never nests.
-- Red means commit or risk. `<Button>` is neutral; give the one save, run, or commit action `variant="primary"`. Show problems with `text-risk` or `<Count tone="risk">` beside a word saying what is counted. Status is `StatusMark` (shape and label), never color alone.
+- Red means commit or risk. `<Button>` is neutral; give the one save, run, or commit action `variant="primary"`. Show problems with `text-risk` or `<Count tone="risk">` beside a word saying what is counted. Never flag an absent optional field as risk on a record kind that does not use it. Status is `StatusMark` (shape and label), never color alone.
+- Show human titles and resolved names throughout the view. Keep slugs and file names as identifiers. Fix ID-like titles at the schema or binding source so host tabs, breadcrumbs, and Recent match. Hide columns that hold the same value on every row (with a note), show sparse fields as inline tags, and mark inferred values or recorded-at dates explicitly.
 - Link notes with `NoteLink` and nodes with `NodeLink`; both use the teal link style.
 - Charts and bars use `--series-1` through `--series-8` (`Diagram` and `BarList` already do). Reserve teal (`series: "link"`) for linked or connected amounts, and never use red for a category.
 - While loading, show the shape of what is coming: `Section` does, and a `Skeleton` sized like its content does elsewhere. An empty section is one line, and a disclosure or panel whose count is zero is not rendered at all.
@@ -66,6 +67,10 @@ When a tab, item, or page of a view is worth linking to or going back over, decl
 ## Run module actions
 
 A view in a module can run the module's declared actions: `useActionQuery("<module>/<name>", input)` for a result that stays current, and `useActionCommand("<module>/<name>")` for a change the user asks for, which refreshes every action read once it succeeds. A refused or failed action rejects with `ActionError`; show its `reason` beside the control. Read [Module actions](references/kit-api.md#module-actions).
+
+## Hand work to an agent
+
+Use `SendToChatButton` for agent requests. Include the canonical record locator, active scope, and requested outcome in the prompt. Use `mode="draft"` when the user needs to finish the request. When another tool owns the file format, route edits through its supported writer using a module action or an agent handoff.
 
 ## Diagrams
 
@@ -87,6 +92,8 @@ Leave it out when:
 - its categories have long labels in a narrow panel. A horizontal bar chart drops labels that wrap past their row, so use `BarList` instead; its labels can also open notes.
 
 Place each chart beside the question it answers, in the lens, tab, or panel about that question, rather than above the page's working surface. Size it from the data through Mermaid frontmatter `config`, such as sankey height from node count or bar chart height from bar count. Keep one color per category across the page. Pele colors series and sankey nodes with the kit's `--series-1` through `--series-8` in order of appearance, and an xychart fills the view's width. Sankey nodes and links carry their labels in `data-id`, so CSS scoped to the view can match colors used elsewhere on the page. Show an empty state instead of an empty chart, and say in a caption what was left out, such as undated records. Only flowcharts, Gantt charts, class diagrams, state diagrams, and agentflow diagrams can open notes from their nodes; elsewhere, the rows near the chart carry navigation.
+
+For relationship maps, see “Build maps from existing links” in `references/experience-design.md`.
 
 ## Rules the transform imposes
 
@@ -113,7 +120,7 @@ Read `references/example.md` for a standalone board with a shared component and 
 
 ## An experience: pages that run as one site
 
-When several views make up one site, such as a group home, record pages, lists, and a sidebar panel, put an `experience.yml` in their folder. Rhizome then renders them in one long-lived frame per window that keeps each tab's page, and shows the experience's panel at the bottom of the Notes sidebar. Pages in an experience default-export their component, read their subject through hooks (`useViewContext`, `useViewParams`, `useViewLocation`) because hidden pages re-render with their own, and stop their own timers when `useViewActive()` is false. Read `references/experiences.md` before building or changing one, including ejecting a starter to extend its experience.
+When several views make up one site, such as a group home, record pages, lists, and a sidebar panel, put an `experience.yml` in their folder. Rhizome then renders them in one long-lived frame per window that keeps each tab's page, and shows the experience's panel at the bottom of the Notes sidebar. Pages in an experience default-export their component, read their subject through hooks (`useViewContext`, `useViewParams`, `useViewLocation`) because hidden pages re-render with their own, and stop their own timers when `useViewActive()` is false. Read `references/experiences.md` for frame, cache, CSS, panel, verification, and ejecting rules, and `references/experience-design.md` for multi-area sidebar architecture, visual craft, dense diagrams, and pairing with a companion skill.
 
 ## A module view that runs actions
 

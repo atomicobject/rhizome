@@ -162,21 +162,26 @@ func (s *Server) resolveProjectedLinksWithBase(rel string, base *noteformat.Docu
 	out := make([]ResolvedLink, 0, len(links))
 	for _, link := range links {
 		target := link.Target
+		var notePath string
 		baseTarget, fragment, fragmentType := splitLinkFragment(link.Target)
 		kind := ""
 		switch link.Resolution {
 		case noteformat.LinkResolutionNoteReference:
 			kind = "wikilink"
 			if baseTarget == "" && fragment != "" {
-				target = joinLinkFragment(rel, fragment, fragmentType)
+				notePath = rel
+				target = joinLinkFragment(notePath, fragment, fragmentType)
 			} else if resolved, ok := cache.ResolveNote(link.ResolverInput); ok {
-				target = joinLinkFragment(string(paths.NormalizeNotePath(resolved)), fragment, fragmentType)
+				notePath = string(paths.NormalizeNotePath(resolved))
+				target = joinLinkFragment(notePath, fragment, fragmentType)
 			}
 		case noteformat.LinkResolutionRelativePath:
 			kind = "mdlink"
+			fragment = decodeURLFragment(fragment)
 			if markdownLinks {
 				if resolved, ok := cache.ResolveMdLink(link.ResolverInput, rel); ok {
-					target = joinLinkFragment(string(paths.NormalizeNotePath(resolved)), fragment, fragmentType)
+					notePath = string(paths.NormalizeNotePath(resolved))
+					target = joinLinkFragment(notePath, fragment, fragmentType)
 				}
 			}
 		case noteformat.LinkResolutionURI:
@@ -187,17 +192,19 @@ func (s *Server) resolveProjectedLinksWithBase(rel string, base *noteformat.Docu
 				fragment = link.URI.Fragment
 				fragmentType = uriFragmentType(fragment)
 				if resolved, ok := notemeta.ResolveProjectedLink(cache, rel, base, link); ok {
-					target = joinURIComponents(string(paths.NormalizeNotePath(resolved)), link.URI)
+					notePath = string(paths.NormalizeNotePath(resolved))
+					target = joinURIComponents(notePath, link.URI)
 				}
 			}
 		default:
 			continue
 		}
 		out = append(out, ResolvedLink{
-			Target: target,
-			Kind:   kind,
-			Text:   link.Target,
-			Anchor: joinAnchorFragment(fragment, fragmentType),
+			Target:           target,
+			ResolvedNotePath: notePath,
+			Kind:             kind,
+			Text:             link.Target,
+			Anchor:           joinAnchorFragment(fragment, fragmentType),
 		})
 	}
 	return out
@@ -226,6 +233,15 @@ func joinURIComponents(base string, uri *noteformat.URIReferenceFact) string {
 		base += "#" + uri.Fragment
 	}
 	return base
+}
+
+// decodeURLFragment returns the element ID for navigation. A literal plus or
+// malformed percent escape retains its authored spelling.
+func decodeURLFragment(fragment string) string {
+	if decoded, err := url.PathUnescape(fragment); err == nil {
+		return decoded
+	}
+	return fragment
 }
 
 func splitLinkFragment(target string) (base string, fragment string, fragmentType string) {

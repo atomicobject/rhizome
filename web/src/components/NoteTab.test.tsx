@@ -176,6 +176,9 @@ describe("NoteTab navigation", () => {
       "/notes?note=notes%2Fa.md&noteQuery=mode%3Dwide&bare=1#chart",
     );
     await waitFor(() => expect(rendered.container.querySelector("iframe")).not.toBeNull());
+    expect(
+      JSON.parse(String(http.requests("POST", "/api/v1/html-viewers")[0]?.body)),
+    ).toMatchObject({ path: "notes/a.md", fragment: "chart" });
     const frame = rendered.container.querySelector("iframe");
     fireEvent.click(screen.getByRole("button", { name: "Home" }));
     rendered.rerender(<Harness bodyResident={false} />);

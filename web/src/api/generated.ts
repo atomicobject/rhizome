@@ -1627,6 +1627,8 @@ export interface components {
     };
     LinkRef: {
       target: string;
+      /** @description Canonical vault path without the fragment, present when this link resolves to a note. */
+      resolvedNotePath?: string;
       text?: string;
       kind: string;
       anchor?: string;

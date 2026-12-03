@@ -13,7 +13,7 @@ files.
 - `RootMetadataPatchPlanner` is the pure mutation boundary: it receives sealed source, provider-current projection, and canonical root-field changes, then returns exact nonoverlapping byte patches. Providers cannot read or write files; applications adapt validated patches to the journaled writer.
 - Capabilities distinguish source reading, search projection, metadata/link/fragment reads, metadata/link/move mutations, and structural mutation; none implies user authorization.
 - The registry case-folds IDs and extension claims, rejects conflicts at construction, and returns copied descriptor slices.
-- Ownership policy is generic: Markdown uses `default`, while HTML, YAML and JSON require `explicit_include`; consumers must not branch on provider IDs.
+- Ownership policy is generic: Markdown and HTML use `default`, while YAML and JSON require `explicit_include`; consumers must not branch on provider IDs. `obsidian.DefaultNoteExtensions` mirrors the default providers' extensions for the filesystem walk; a builtin registry test keeps them equal.
 - `pkg/notemeta` owns source bytes, shared resolution, vault policy, and persistence. Projectors emit no resolved targets or persisted rows.
 - Built-ins assemble only in `pkg/noteformat/builtin`; consumers receive the immutable registry/runtime rather than registering providers themselves.
 

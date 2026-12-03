@@ -90,20 +90,23 @@ func notePathMatchesIncludes(cfg VaultDefinition, relPath string, pathCase paths
 	}
 	includes := cfg.Includes
 	if len(includes) == 0 {
-		includes = []string{"**/*.md"}
+		includes = []string{legacyDefaultInclude}
 	}
 	for _, pattern := range includes {
 		if !explicitlyIncludesHiddenParents(pattern, relPath, pathCase) {
 			continue
 		}
-		variants := markdownExtensionPatternVariants(pattern)
-		if pattern == ignore.SystemContextFilename || strings.HasSuffix(filepath.ToSlash(pattern), "/"+ignore.SystemContextFilename) {
-			variants = []string{pattern}
+		if filepath.ToSlash(strings.TrimSpace(pattern)) == legacyDefaultInclude && IsDefaultNoteExtension(filepath.Ext(relPath)) {
+			return true
 		}
-		for _, variant := range variants {
-			if pathCase.Match(filepath.ToSlash(variant), relPath) {
+		if pattern == ignore.SystemContextFilename || strings.HasSuffix(filepath.ToSlash(pattern), "/"+ignore.SystemContextFilename) {
+			if pathCase.Match(filepath.ToSlash(pattern), relPath) {
 				return true
 			}
+			continue
+		}
+		if MatchesNoteInclude(pathCase, pattern, relPath) {
+			return true
 		}
 	}
 	return false
@@ -176,7 +179,7 @@ func discoverByWalk(cfg VaultDefinition, root string) ([]string, error) {
 		if strings.HasPrefix(d.Name(), ".") {
 			return nil
 		}
-		if !cfg.IsCollection() && !strings.EqualFold(filepath.Ext(d.Name()), ".md") {
+		if !cfg.IsCollection() && !IsDefaultNoteExtension(filepath.Ext(d.Name())) {
 			return nil
 		}
 		if d.Type()&fs.ModeSymlink != 0 && !symlinkStaysInside(root, relPath) {
@@ -222,17 +225,32 @@ func symlinkStaysInside(root, relPath string) bool {
 	return target == resolvedRoot || strings.HasPrefix(target, resolvedRoot+string(filepath.Separator))
 }
 
-// markdownExtensionPatternVariants expands a terminal literal Markdown extension
-// to its four ASCII casing variants. It leaves directory and basename matching to
-// doublestar, so their existing case-sensitive behavior remains unchanged.
-func markdownExtensionPatternVariants(pattern string) []string {
-	pattern = filepath.ToSlash(pattern)
-	const markdownExtension = ".md"
-	if len(pattern) < len(markdownExtension) || !strings.EqualFold(pattern[len(pattern)-len(markdownExtension):], markdownExtension) {
-		return []string{pattern}
+// DefaultNoteExtensions are the extensions of the note formats that own
+// files by default, Markdown and HTML. The built-in registry test keeps this
+// list equal to the providers' declarations.
+var DefaultNoteExtensions = []string{".md", ".html", ".htm"}
+
+// legacyDefaultInclude is the include Rhizome once wrote for every note; it
+// selects every default note format (see notediscovery.LegacyDefaultInclude).
+const legacyDefaultInclude = "**/*.md"
+
+// IsDefaultNoteExtension reports, ignoring case, whether ext belongs to a
+// default note format.
+func IsDefaultNoteExtension(ext string) bool {
+	for _, candidate := range DefaultNoteExtensions {
+		if strings.EqualFold(ext, candidate) {
+			return true
+		}
 	}
-	prefix := pattern[:len(pattern)-len(markdownExtension)]
-	return []string{prefix + ".md", prefix + ".mD", prefix + ".Md", prefix + ".MD"}
+	return false
+}
+
+// MatchesNoteInclude reports whether an include pattern selects relPath under
+// pathCase, comparing a terminal default note extension without case, as the
+// ownership plan does: `docs/**/*.html` selects `docs/Guide.HTML`.
+func MatchesNoteInclude(pathCase paths.CasePolicy, pattern, relPath string) bool {
+	pattern = filepath.ToSlash(pattern)
+	return pathCase.Match(pattern, relPath) || pathCase.MatchTerminalExtension(pattern, relPath, DefaultNoteExtensions, false)
 }
 
 // WatchRoots watches the full collection root because system CONTEXT.md can occur

@@ -167,7 +167,8 @@ export const NoteTab = memo(function NoteTab({
   useEffect(() => {
     if (!active || openedRef.current) return;
     openedRef.current = true;
-    void openRootPane(tab.path);
+    // A string target splits at `#`; a path that holds one opens by reference.
+    void openRootPane(tab.path.includes("#") ? { notePath: tab.path, kind: "NOTE" } : tab.path);
   }, [active, openRootPane, tab.path]);
 
   useEffect(() => setIssueFallback(false), [issueTarget]);
@@ -392,9 +393,17 @@ export const NoteTab = memo(function NoteTab({
         workspace={current.workspace}
         editSession={editSession}
         editing={editing}
-        initialAnchor={current.anchor}
+        initialAnchor={
+          currentIndex === 0 && rootWorkspace?.content.format === "html"
+            ? targetFragment
+            : current.anchor
+        }
         documentQuery={tab.query}
-        applicationHref={buildNoteWebHref(requestedTarget)}
+        applicationHref={buildNoteWebHref({
+          path: tab.path,
+          query: tab.query ?? null,
+          fragment: targetFragment,
+        })}
         viewMode={viewMode}
         presentationControls={
           <>

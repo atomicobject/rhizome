@@ -31,6 +31,10 @@ func TestBrokenLinksAgreeWithProviderResolvedEdges(t *testing.T) {
 			"docs/source.md":           "[ci](../.github/workflows/ci.yml) [gate](../.golangci-gate.yml) [app](../config/app.yml) [package](../package.json) [gone](../config/missing.yml)\n",
 			".github/workflows/ci.yml": "on: push\n", ".golangci-gate.yml": "linters: {}\n", "config/app.yml": "name: app\n", "package.json": "{}\n",
 		}, includes: []string{"**/*.md", "model/*.yaml"}},
+		// HTML outside narrow includes is an attachment, which the note reader would refuse to read for its fragment.
+		{name: "HTML attachment with a fragment outside the includes", files: map[string]string{
+			"notes/source.md": "[report](../report.html#details)\n", "report.html": "<html><body><h2 id=\"other\">Other</h2></body></html>",
+		}, includes: []string{"notes/**/*.md"}},
 		{name: "wikilink to a missing YAML file", files: map[string]string{"source.md": "[[missing.yml]]\n"}, wantBroken: []string{"missing.yml"}},
 		{name: "explicitly included YAML host", files: map[string]string{
 			"source.md": "[services](model/services.yaml) [gone](model/missing.yaml)\n", "model/services.yaml": "services: [{id: A}]\n",

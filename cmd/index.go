@@ -53,7 +53,7 @@ func (commandOptions *indexInvocationOptions) runResolvedIndexCommand(
 	vaultPath := vaultDef.BasePath()
 
 	if commandOptions.indexExplainPath != "" {
-		return runIndexExplain(cmd.OutOrStdout(), vaultPath, vaultDef.Excludes, commandOptions.indexExplainPath)
+		return runIndexExplain(cmd.OutOrStdout(), vaultDef, commandOptions.indexExplainPath)
 	}
 
 	if commandOptions.indexStatus {

@@ -1,9 +1,9 @@
 ---
 type: ProductSpec
 id: SPEC-0083
-summary: "Defines first-class, trusted HTML notes within Rhizome's multi-format note model, including discovery, search, root typing, graph participation, bounded maintenance, and active web viewing."
+summary: "Defines first-class HTML notes, on by default like Markdown, within Rhizome's multi-format note model, including discovery, search, root typing, graph participation, bounded maintenance, and active web viewing."
 spec-status: active
-last-updated: 2026-09-11
+last-updated: 2026-12-03
 aliases:
   - SPEC-0083
   - multi-format-html-notes
@@ -14,15 +14,15 @@ aliases:
 
 ## Summary
 
-Rhizome should treat explicitly configured HTML files as first-class notes without converting them to Markdown. Those notes must be discoverable, searchable, queryable, linkable, and viewable across the same product surfaces as Markdown notes. HTML remains the authored source, while each note format provides the derived text, metadata, links, and capabilities that shared Rhizome services consume.
+Rhizome should treat HTML files as first-class notes, on by default like Markdown, without converting them to Markdown. Those notes must be discoverable, searchable, queryable, linkable, and viewable across the same product surfaces as Markdown notes. HTML remains the authored source, while each note format provides the derived text, metadata, links, and capabilities that shared Rhizome services consume.
 
 HTML note support is intentionally read-oriented. Users can view the authored page, search its statically embedded content, use root-level ontology metadata, follow and retarget links, and perform narrow validation or maintenance operations. The HTML body and Source view remain read only even when metadata editing is available. Rhizome does not provide a general HTML editor or project the document's DOM structure into ontology sections in this phase.
 
-The repository owner's extension-explicit note-include configuration is the trust and rollout boundary. A classic-vault default or broad legacy include does not silently activate HTML after an upgrade. An explicitly included HTML note may execute its authored JavaScript and load authored external resources in the web viewer, but it remains isolated from the Rhizome application. Indexing is always static and deterministic: it never executes JavaScript, fetches external resources, or treats runtime-generated DOM as source content.
+HTML is a default note format: wherever Markdown files are notes, HTML files are too, with no approval step. Knowledge bases routinely generate their own HTML, so requiring a separate opt-in hid supported notes; a repository keeps application HTML out of the vault with ignore rules (decided by Drew Colthorp, 2026-12-03, reversing the original extension-explicit opt-in). An HTML note may execute its authored JavaScript and load authored external resources in the web viewer, but it remains isolated from the Rhizome application. Indexing is always static and deterministic: it never executes JavaScript, fetches external resources, or treats runtime-generated DOM as source content.
 
 ## Goals
 
-- let repository owners opt trusted `.html` and `.htm` files into note ownership without conversion or duplicate code identity
+- treat `.html` and `.htm` files as notes by default, like Markdown, without conversion or duplicate code identity
 - provide lexical, semantic, typed-query, file-context, CLI, agent/MCP, graph, validation, and web discoverability for HTML notes
 - preserve raw HTML as source authority while exposing deterministic, format-aware projections for search and ontology behavior
 - support root-level ontology typing through a canonical plain-JSON metadata block
@@ -50,18 +50,18 @@ The repository owner's extension-explicit note-include configuration is the trus
 
 ## User Stories
 
-### US1 - Opt trusted HTML files into first-class note ownership
+### US1 - Own HTML files as first-class notes by default
 
 - id:: ^SPEC-0083-US1
-- summary:: A repository owner can include HTML paths as notes and receive one consistent note identity across Rhizome.
+- summary:: HTML files are notes wherever Markdown files are, with one consistent note identity across Rhizome.
 - status:: ready
 
 #### Acceptance Criteria
 
-- A repository owner can explicitly include `.html` and `.htm` paths through extension-constrained note-inclusion configuration, with provider extension matching performed case-insensitively. ^SPEC-0083-US1-AC1
-- A configured HTML path is owned as a note across discovery, indexing, graph, query, agent, and web surfaces rather than also appearing as a code document. ^SPEC-0083-US1-AC2
-- An HTML path not included as a note retains the ordinary code-file classification and cannot be opened through the active HTML note viewer. ^SPEC-0083-US1-AC3
-- Extension-explicit note inclusion is the sole explicit trust and rollout choice for initial HTML support; classic-vault defaults and broad legacy globs preserve their prior ownership set, and users are not asked to maintain separate feature, script, or external-resource flags. ^SPEC-0083-US1-AC4
+- `.html` and `.htm` files are notes by default, matched case-insensitively: a vault with no note includes, a classic vault, and the legacy default include `**/*.md` each select every HTML file as they select every Markdown file, and other includes select HTML by the same path matching as Markdown. ^SPEC-0083-US1-AC1
+- An HTML note path is owned as a note across discovery, indexing, graph, query, agent, and web surfaces rather than also appearing as a code document. ^SPEC-0083-US1-AC2
+- An HTML path outside the note includes retains the ordinary code-file classification, an HTML path excluded by ignore rules is neither a note nor code, and neither can be opened through the active HTML note viewer. ^SPEC-0083-US1-AC3
+- HTML needs no opt-in, approval, or separate feature, script, or external-resource flag; a repository keeps HTML out of the vault with ignore rules or narrower note includes. ^SPEC-0083-US1-AC4
 - HTML remains the canonical authored file in its repository location; enabling note ownership does not create a converted or mirrored Markdown file. ^SPEC-0083-US1-AC5
 - Note-oriented product surfaces disclose the source format so users and agents can distinguish HTML from Markdown without inferring it from content. ^SPEC-0083-US1-AC6
 
@@ -185,8 +185,8 @@ The repository owner's extension-explicit note-include configuration is the trus
 ### Must
 
 - Rhizome MUST model note format as a capability-bearing provider contract while preserving one canonical note identity per configured source path.
-- Configured HTML notes MUST remain authored HTML and MUST NOT acquire a competing code identity.
-- Initial HTML support MUST recognize `.html` and `.htm` case-insensitively and MUST use extension-explicit note-inclusion configuration as its sole trust boundary without changing classic-vault or broad-glob ownership on upgrade.
+- HTML notes MUST remain authored HTML and MUST NOT acquire a competing code identity.
+- HTML support MUST recognize `.html` and `.htm` case-insensitively and MUST own them as notes by default wherever Markdown is, including in existing configurations whose includes hold the legacy default `**/*.md`.
 - HTML notes MUST participate in lexical search, semantic search, typed query, file-context, graph, validation, CLI, agent/MCP, incremental indexing, and web browsing.
 - Indexing MUST be static and deterministic: it MUST NOT execute scripts, fetch resources, or treat runtime DOM state as authored content.
 - Inline script and data bodies MUST be eligible as supplemental note-owned search content and MUST NOT enter code-intelligence models.
@@ -226,7 +226,7 @@ The repository owner's extension-explicit note-include configuration is the trus
 
 ## Documentation Plan
 
-- Add a user guide for enabling trusted HTML notes through note-inclusion configuration, including the trust consequences of active scripts and external resources.
+- Add a user guide for HTML notes, including how to keep application HTML out of the vault and the consequences of active scripts and external resources.
 - Add an HTML authoring guide covering canonical JSON root metadata, supported values, title precedence, local link behavior, and root-only ontology scope.
 - Update search and agent guidance to distinguish raw authored HTML from visible and supplemental derived search representations.
 - Update validation and mutation guidance with supported HTML fixes, preview and confirmation behavior, source-preservation guarantees, and explicit unsupported structural edits.

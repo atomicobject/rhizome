@@ -1,5 +1,7 @@
 import { noteTabID, locationNodeRef } from "./noteTabIdentity";
 import { joinNoteTarget, splitNoteTarget } from "../lib/noteTarget";
+import type { NoteTarget } from "../lib/noteTarget";
+import { isString } from "../api/parse";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ViewCatalogEntry, NodeRef } from "../api/types";
@@ -120,8 +122,9 @@ export type NoteTabsApi = {
   activeId: string;
   activeTab: Tab;
   homeLocation: Pick<NotesLocation, "selection" | "presentation" | "viewParams">;
+  /** A string target splits at its first `#`; pass a `NoteTarget` for a path that holds one. */
   open: (
-    target: string,
+    target: string | NoteTarget,
     opts?: {
       nodeRef?: NodeRef;
       mode?: OpenMode;
@@ -537,7 +540,7 @@ function tabsForLocation(
       openInto(
         withView,
         HOME_TAB.id,
-        joinNoteTarget({ path: location.note, query: location.query, fragment: location.fragment }),
+        { path: location.note, query: location.query, fragment: location.fragment },
         "activate",
         locationNodeRef(location),
       ).tabs,
@@ -671,7 +674,7 @@ function mergeInitialTabs(
     return openInto(
       withView,
       HOME_TAB.id,
-      joinNoteTarget({ path: location.note, query: location.query, fragment: location.fragment }),
+      { path: location.note, query: location.query, fragment: location.fragment },
       "activate",
       locationNodeRef(location),
     ).tabs;
@@ -697,11 +700,10 @@ function nextActiveAfterClose(tabs: Tab[], closedIndex: number): string {
 function openInto(
   tabs: Tab[],
   activeId: string,
-  path: string,
+  parsed: NoteTarget,
   mode: OpenMode,
   ref?: NodeRef,
 ): OpenIntoResult {
-  const parsed = splitNoteTarget(path);
   const normalizedPath = normalizeNotePath(parsed.path);
 
   if (!normalizedPath) return { tabs, activeId };
@@ -1177,7 +1179,7 @@ export function useNoteTabs(
     const result = openInto(
       tabsRef.current,
       HOME_TAB.id,
-      joinNoteTarget({ path: location.note, query: location.query, fragment: location.fragment }),
+      { path: location.note, query: location.query, fragment: location.fragment },
       "activate",
       locationNodeRef(location),
     );
@@ -1290,7 +1292,7 @@ export function useNoteTabs(
 
   const open = useCallback(
     (
-      target: string,
+      target: string | NoteTarget,
       opts?: {
         nodeRef?: NodeRef;
         mode?: OpenMode;
@@ -1300,7 +1302,7 @@ export function useNoteTabs(
         structural?: string | null;
       },
     ) => {
-      const parsed = splitNoteTarget(target);
+      const parsed = isString(target) ? splitNoteTarget(target) : target;
       const path = normalizeNotePath(parsed.path);
 
       if (!path) return;
@@ -1319,7 +1321,7 @@ export function useNoteTabs(
       const { tabs: openedTabs } = openInto(
         tabsRef.current,
         activeIdForLocation(tabsRef.current, locationRef.current),
-        joinNoteTarget({ path, query: parsed.query, fragment: parsed.fragment }),
+        { path, query: parsed.query, fragment: parsed.fragment },
         mode,
         ref,
       );

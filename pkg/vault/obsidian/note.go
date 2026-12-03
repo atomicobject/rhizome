@@ -109,8 +109,15 @@ func (m *Note) GetModTime(cfg VaultDefinition, notePath string) (time.Time, erro
 // omits it; other formats must be admitted by the collection configuration.
 func resolveNoteInput(vaultPaths paths.VaultPaths, cfg VaultDefinition, input string) (paths.AbsPath, error) {
 	rel, err := vaultPaths.RelNotePathStrict(input)
-	if err == nil && rel != "" && (strings.EqualFold(filepath.Ext(rel.String()), ".md") || (cfg.IsCollection() && NotePathMatchesIncludes(cfg, rel.String()))) {
-		return vaultPaths.AbsNotePath(rel)
+	if err == nil && rel != "" {
+		ext := filepath.Ext(rel.String())
+		admitted := IsDefaultNoteExtension(ext)
+		if cfg.IsCollection() {
+			admitted = strings.EqualFold(ext, ".md") || NotePathMatchesIncludes(cfg, rel.String())
+		}
+		if admitted {
+			return vaultPaths.AbsNotePath(rel)
+		}
 	}
 
 	legacyInput := input

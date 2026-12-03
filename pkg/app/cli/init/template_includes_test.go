@@ -103,18 +103,18 @@ func TestEffortHTMLIncludes(t *testing.T) {
 		includes []string
 		want     []string
 	}{
-		{"omitted", nil, []string{"**/*.md", "docs/efforts/**/*.html"}},
-		{"default", []string{"**/*.md"}, []string{"**/*.md", "docs/efforts/**/*.html"}},
+		{"omitted", nil, nil},
+		{"default", []string{"**/*.md"}, []string{"**/*.md"}},
 		{"docs", []string{"docs/**/*.md"}, []string{"docs/**/*.md", "docs/efforts/**/*.html"}},
 		{"custom", []string{"notes/**/*.md"}, []string{"notes/**/*.md", "docs/**/*.md", "docs/efforts/**/*.html"}},
-		{"template directory only", []string{"**/*.md", "docs/efforts/templates/workspace/**/*.html"}, []string{"**/*.md", "docs/efforts/templates/workspace/**/*.html", "docs/efforts/**/*.html"}},
-		{"all template directories only", []string{"**/*.md", "docs/efforts/templates/**/*.html"}, []string{"**/*.md", "docs/efforts/templates/**/*.html", "docs/efforts/**/*.html"}},
-		{"broad include", []string{"docs/**/*"}, []string{"docs/**/*", "docs/efforts/**/*.html"}},
+		{"template directory only", []string{"**/*.md", "docs/efforts/templates/workspace/**/*.html"}, []string{"**/*.md", "docs/efforts/templates/workspace/**/*.html"}},
+		{"all template directories only", []string{"**/*.md", "docs/efforts/templates/**/*.html"}, []string{"**/*.md", "docs/efforts/templates/**/*.html"}},
+		{"broad include", []string{"docs/**/*"}, []string{"docs/**/*"}},
 		{"exact workspace include", []string{"**/*.md", "docs/efforts/**/*.html"}, []string{"**/*.md", "docs/efforts/**/*.html"}},
 		{"broader explicit include", []string{"**/*.md", "docs/**/*.html"}, []string{"**/*.md", "docs/**/*.html"}},
 		{"uppercase explicit include", []string{"**/*.md", "docs/**/*.HTML"}, []string{"**/*.md", "docs/**/*.HTML"}},
 		{"HTML brace include", []string{"**/*.md", "docs/**/*.{html,htm}"}, []string{"**/*.md", "docs/**/*.{html,htm}"}},
-		{"mixed brace include", []string{"docs/**/*.{html,md}"}, []string{"docs/**/*.{html,md}", "docs/efforts/**/*.html"}},
+		{"mixed brace include", []string{"docs/**/*.{html,md}"}, []string{"docs/**/*.{html,md}"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			excludes := []string{"docs/efforts/private/**", "docs/generated/**"}
@@ -148,9 +148,16 @@ func TestEffortHTMLIncludes(t *testing.T) {
 			ignored, err := plan.Classify(vaultpaths.RelPath("docs/efforts/private/plan.html"), true)
 			require.NoError(t, err)
 			require.Equal(t, notediscovery.Ignored, ignored.Owner)
+			// HTML is a default note format: the omitted or legacy default
+			// include makes every HTML file a note, while narrower includes
+			// leave HTML outside them to code.
 			unrelated, err := plan.Classify(vaultpaths.RelPath("src/page.html"), true)
 			require.NoError(t, err)
-			require.Equal(t, notediscovery.Code, unrelated.Owner)
+			wantUnrelated := notediscovery.Code
+			if len(tc.includes) == 0 || tc.includes[0] == "**/*.md" {
+				wantUnrelated = notediscovery.Note
+			}
+			require.Equal(t, wantUnrelated, unrelated.Owner)
 			if added, changed := ensureIncludesCoverTemplatePaths(starterCfg, starterPaths); changed || len(added) != 0 {
 				t.Fatalf("second starter pass changed includes: %v", added)
 			}
@@ -196,15 +203,21 @@ func TestReconcileExistingWorkspaceTemplates(t *testing.T) {
 				require.NoError(t, os.MkdirAll(workspace, 0o755))
 				require.NoError(t, os.WriteFile(filepath.Join(workspace, asset), []byte("installed asset"), 0o644))
 			}
-			cfg := repoconfig.LocalConfig{Notes: repoconfig.LocalVaultConfig{Includes: []string{"**/*.md"}}}
-			_, changed, err := ensureInstalledTemplateIncludes(root, &cfg, nil)
+			// The default include already covers effort HTML; a Markdown-only
+			// scope needs the effort HTML pattern added.
+			defaults := repoconfig.LocalConfig{Notes: repoconfig.LocalVaultConfig{Includes: []string{"**/*.md"}}}
+			_, changed, err := ensureInstalledTemplateIncludes(root, &defaults, nil)
+			require.NoError(t, err)
+			require.False(t, changed)
+			cfg := repoconfig.LocalConfig{Notes: repoconfig.LocalVaultConfig{Includes: []string{"docs/**/*.md"}}}
+			_, changed, err = ensureInstalledTemplateIncludes(root, &cfg, nil)
 			require.NoError(t, err)
 			wantHTML := asset == "overview.html.template" || asset == "plan.html.template"
 			require.Equal(t, wantHTML, changed)
 			if wantHTML {
-				require.Equal(t, []string{"**/*.md", "docs/efforts/**/*.html"}, cfg.Notes.Includes)
+				require.Equal(t, []string{"docs/**/*.md", "docs/efforts/**/*.html"}, cfg.Notes.Includes)
 			} else {
-				require.Equal(t, []string{"**/*.md"}, cfg.Notes.Includes)
+				require.Equal(t, []string{"docs/**/*.md"}, cfg.Notes.Includes)
 			}
 		})
 	}
@@ -217,7 +230,7 @@ func TestReconcilePartialMarkdownAndHTMLTemplates(t *testing.T) {
 			includes, want []string
 		}{
 			{"narrow", []string{"notes/**/*.md"}, []string{"notes/**/*.md", "docs/**/*.md", "docs/efforts/**/*.html"}},
-			{"broad", []string{"docs/**/*"}, []string{"docs/**/*", "docs/efforts/**/*.html"}},
+			{"broad", []string{"docs/**/*"}, []string{"docs/**/*"}},
 			{"explicit", []string{"docs/**/*.md", "docs/**/*.html"}, []string{"docs/**/*.md", "docs/**/*.html"}},
 		} {
 			t.Run(asset+"/"+tc.name, func(t *testing.T) {
@@ -246,7 +259,7 @@ func TestInstalledTemplateIncludesRelativeRoot(t *testing.T) {
 	workspace := filepath.Join("project", "docs/efforts/templates/workspace")
 	require.NoError(t, os.MkdirAll(workspace, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(workspace, "overview.html.template"), []byte("installed asset"), 0o644))
-	cfg := repoconfig.LocalConfig{Notes: repoconfig.LocalVaultConfig{Includes: []string{"**/*.md"}}}
+	cfg := repoconfig.LocalConfig{Notes: repoconfig.LocalVaultConfig{Includes: []string{"docs/**/*.md"}}}
 	added, changed, err := ensureInstalledTemplateIncludes("project", &cfg, nil)
 	require.NoError(t, err)
 	require.True(t, changed)
@@ -311,7 +324,7 @@ func TestInstalledTemplateIncludesDiscoverGeneratedHTML(t *testing.T) {
 				require.NoError(t, os.Symlink(root, alias))
 				root = alias
 			}
-			cfg := repoconfig.LocalConfig{Notes: repoconfig.LocalVaultConfig{Includes: []string{"**/*.md"}}}
+			cfg := repoconfig.LocalConfig{Notes: repoconfig.LocalVaultConfig{Includes: []string{"docs/**/*.md"}}}
 			_, changed, err := ensureInstalledTemplateIncludes(root, &cfg, nil)
 			require.NoError(t, err)
 			require.True(t, changed)

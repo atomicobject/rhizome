@@ -59,7 +59,7 @@ func TestNoteFormatKeepsUnselectedStructuredFilesAsAttachments(t *testing.T) {
 	require.NoError(t, err)
 	for path, want := range map[string]bool{
 		"model/missing.yaml": true, "elsewhere/readme.md": true,
-		".github/workflows/ci.yml": false, "config/app.yml": false, "package.json": false, "report.html": false,
+		".github/workflows/ci.yml": false, "config/app.yml": false, "package.json": false, "report.html": false, "notes/page.html": false,
 	} {
 		_, got := plan.NoteFormat(paths.RelPath(path))
 		require.Equal(t, want, got, path)

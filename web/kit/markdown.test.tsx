@@ -228,6 +228,34 @@ describe("MarkdownDocument", () => {
     expect(ref.current).toBeNull();
   });
 
+  it("treats a protocol-relative URL as external, never as a vault path", () => {
+    const resolveLink = vi.fn((): MarkdownLinkTo | undefined => undefined);
+
+    const { container } = render(
+      <MarkdownDocument source="[site](//example.com/foo.html)" resolveLink={resolveLink} />,
+    );
+
+    expect(container.querySelector("a")).toHaveAttribute("target", "_blank");
+    expect(resolveLink).not.toHaveBeenCalled();
+    expect(markdownLinks("[site](//example.com/foo.html)")).toEqual([]);
+  });
+
+  it("passes each Markdown link's authored URL, so an encoded # names a file, not an anchor", () => {
+    const resolveLink = vi.fn((): MarkdownLinkTo | undefined => undefined);
+
+    const source =
+      "[file](report.html%23details.html) [anchor](report.html#details.html) [ref][r] [[report.html]]\n\n[r]: report.html%23details.html\n";
+
+    render(<MarkdownDocument source={source} resolveLink={resolveLink} />);
+
+    expect(resolveLink.mock.calls).toEqual([
+      ["report.html#details.html", "report.html%23details.html"],
+      ["report.html#details.html", "report.html#details.html"],
+      ["report.html#details.html", "report.html%23details.html"],
+      ["report.html", undefined],
+    ]);
+  });
+
   it("renders pending, resolved, unresolved, external, in-page, and blocked links", () => {
     const source =
       "[[claim]] [[missing|Gone]] [web](https://example.test/) [note](#top) [bad](javascript:alert(1)) [data](data:text/plain,x)";

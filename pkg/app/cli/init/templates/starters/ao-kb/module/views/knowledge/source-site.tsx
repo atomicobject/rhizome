@@ -127,10 +127,12 @@ export function SourceNote({
   content,
   site,
   target,
+  from,
 }: {
   content: string;
   site?: Site;
   target?: Target;
+  from: string;
 }) {
   const row = target && "row" in target ? target.row : undefined;
   const assertion = target?.assertion;
@@ -152,7 +154,7 @@ export function SourceNote({
   }, [assertion, at, content]);
   return (
     <Section title="Source note">
-      <Body text={noteBody(content)} site={site} mark={mark} />
+      <Body text={noteBody(content)} site={site} mark={mark} from={from} />
     </Section>
   );
 }

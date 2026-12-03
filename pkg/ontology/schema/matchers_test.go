@@ -131,3 +131,20 @@ func TestQuotedPropertyAtomsStayLiteralInExpressions(t *testing.T) {
 		})
 	}
 }
+
+func TestGlobFileAtomsMatchLikeIncludes(t *testing.T) {
+	expr, err := parseMatchExpression("sources/**/*.md AND NOT sources/_raw")
+	require.NoError(t, err)
+	for path, want := range map[string]bool{
+		"sources/top.md":                true,
+		"sources/documents/handbook.MD": true,
+		"sources/documents/page.html":   false,
+		"sources/_raw/meetings/sync.md": false,
+		"concepts/sources/note.md":      false,
+	} {
+		require.Equal(t, want, evalMatchExpression(expr, &Subject{Path: path}, paths.CaseExact), path)
+	}
+	all, err := parseMatchExpression("*")
+	require.NoError(t, err)
+	require.True(t, evalMatchExpression(all, &Subject{Path: "deep/note.md"}, paths.CaseExact))
+}
