@@ -1,0 +1,238 @@
+/* Capture controls (components/citations/CitationCapture.tsx): the Cite
+   action beside a selection, pick outlines, and the pick tray. The host draws
+   them over every page and frame, so they sit above frame layers. */
+
+.cite-action {
+  position: fixed;
+  z-index: 1000;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font: 500 var(--fs-sm) / 1 var(--font-sans);
+  cursor: pointer;
+}
+
+.cite-action:hover {
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+
+.cite-action:focus-visible,
+.cite-pick-toggle:focus-visible,
+.cite-tray button:focus-visible,
+.cite-tray__note:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.cite-action svg,
+.cite-pick-toggle svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.cite-outline {
+  position: fixed;
+  z-index: 999;
+  border: 2px solid var(--accent);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  pointer-events: none;
+}
+
+.cite-outline.is-picked {
+  border-style: solid;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.cite-outline__label {
+  position: absolute;
+  inset-block-end: calc(100% + 2px);
+  inset-inline-start: -2px;
+  max-width: min(360px, 80vw);
+  overflow: hidden;
+  padding: 2px 6px;
+  border-radius: var(--r-sm);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 500 var(--fs-xs) / 1.4 var(--font-sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cite-pick-toggle {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text-muted);
+  font: 500 var(--fs-sm) / 1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cite-pick-toggle:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.cite-pick-toggle[aria-pressed="true"] {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.cite-pick-toggle:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.cite-tray {
+  position: fixed;
+  z-index: 1001;
+  inset-block-end: 16px;
+  inset-inline-start: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(440px, calc(100vw - 32px));
+  max-height: min(60vh, 520px);
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font: var(--fs-sm) / 1.45 var(--font-sans);
+  transform: translateX(-50%);
+}
+
+.cite-tray__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.cite-tray__head span {
+  color: var(--text-muted);
+}
+
+.cite-tray__picks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.cite-tray__pick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.cite-tray__title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cite-tray__number {
+  flex: none;
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.cite-tray__label {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cite-tray__heading {
+  flex: 1;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cite-tray__remove {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+
+.cite-tray__preview {
+  max-height: 4.5em;
+  margin: 0;
+  overflow: auto;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+}
+
+.cite-tray__note {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.cite-tray__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.cite-tray__actions button {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  font: 500 var(--fs-sm) / 1 var(--font-sans);
+  cursor: pointer;
+}
+
+.cite-tray__actions .is-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.cite-tray__actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

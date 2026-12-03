@@ -114,6 +114,9 @@ type turnRecord struct {
 	// claimed marks a turn a wake claimed, rather than one a person or a
 	// parent started directly.
 	claimed bool
+	// replayed marks a send whose submission id an earlier request already
+	// stored, so nothing new runs.
+	replayed bool
 }
 
 type requestRecord struct {

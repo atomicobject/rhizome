@@ -752,3 +752,54 @@ export const PUBLIC_LOCAL_GRAPH_QUERY = /* GraphQL */ `
     }
   }
 `;
+
+export const CITED_RECORD_QUERY = /* GraphQL */ `
+  query SelectedRecord($ref: String!) {
+    node(ref: $ref) {
+      title
+      ref {
+        kind
+        notePath
+        fragment
+        nodeId
+      }
+      neighborhood(direction: BOTH, first: 10) {
+        edges {
+          direction
+          relation
+          source {
+            notePath
+            fragment
+          }
+          target {
+            notePath
+            fragment
+          }
+        }
+        truncated
+      }
+    }
+  }
+`;
+
+export const CITED_WARNING_QUERY = /* GraphQL */ `
+  query CurrentWarning($check: String!, $kind: String!, $key: String) {
+    validation(check: $check, scopeKind: $kind, scopeKey: $key) {
+      status
+      generation
+      publishedGeneration
+      staleReason
+      checks {
+        name
+        outcome
+        issueCount
+        issues(first: 100) {
+          issueKey
+          message
+          path
+          line
+        }
+      }
+    }
+  }
+`;

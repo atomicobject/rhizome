@@ -3,22 +3,25 @@ package agentchat
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/harness"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 )
 
 func (s *Service) SendMessage(ctx context.Context, sessionID, content string, view ...*ViewContext) (SendMessageResponse, error) {
-	var viewContext *ViewContext
+	request := SendMessageRequest{Content: content}
 	if len(view) > 0 {
-		viewContext = view[0]
+		request.Context = view[0]
 	}
-	if err := viewContext.Validate(); err != nil {
+	return s.Submit(ctx, sessionID, request)
+}
+
+// Submit stores the person's message with its citations and starts its turn.
+// A request repeating an earlier one's ClientSubmissionID returns the chat
+// as it is without sending the message again.
+func (s *Service) Submit(ctx context.Context, sessionID string, request SendMessageRequest) (SendMessageResponse, error) {
+	if err := request.Validate(); err != nil {
 		return SendMessageResponse{}, err
-	}
-	if strings.TrimSpace(content) == "" {
-		return SendMessageResponse{}, fmt.Errorf("content is required")
 	}
 	session, err := s.store.GetSession(ctx, sessionID)
 	if err != nil {
@@ -31,13 +34,16 @@ func (s *Service) SendMessage(ctx context.Context, sessionID, content string, vi
 	if settings.Harnesses[session.Harness].Disabled {
 		return SendMessageResponse{}, turnedOff(session.Harness)
 	}
-	record := makeTurn(sessionID, humanTrigger, "user", content, viewContext)
+	record := makeTurn(sessionID, humanTrigger, "user", request.Content, request.Context)
+	record.message.Citations, record.message.ClientSubmissionID = request.Citations, request.ClientSubmissionID
 	record, err = s.queueTurn(ctx, record, nil)
 	if err != nil {
 		return SendMessageResponse{}, sessionError(err)
 	}
-	if err := s.startQueuedTurn(session, record, settings); err != nil {
-		return SendMessageResponse{}, err
+	if !record.replayed {
+		if err := s.startQueuedTurn(session, record, settings); err != nil {
+			return SendMessageResponse{}, err
+		}
 	}
 	updated, err := s.store.GetSession(s.ctx, sessionID)
 	if err != nil {
@@ -78,7 +84,7 @@ func (s *Service) startQueuedTurn(session Session, record turnRecord, settings S
 		return err
 	}
 	if !s.startWorker(func() {
-		s.sendTurn(session, live, turn, turnText(record.message.Content, record.message.Context, s.currentProblems()))
+		s.sendTurn(session, live, turn, turnText(record.message, s.currentProblems()))
 	}) {
 		turn.cancel()
 		close(turn.sendDone)

@@ -15,7 +15,14 @@ import { createPortal } from "react-dom";
 import type { AgentSkill } from "../../api/types";
 import { HARNESS_LABELS } from "./chatAgent";
 import type { ChatAgent } from "./ChatAgentControls";
-import { applySkillSelection, findSkillTrigger, matchSkills, nativeSkillSigil } from "./skillMatch";
+import {
+  applySkillSelection,
+  findSkillInvocations,
+  findSkillTrigger,
+  matchSkills,
+  mayInvokeSkill,
+  nativeSkillSigil,
+} from "./skillMatch";
 
 const TOP_INSET = 56;
 
@@ -104,6 +111,19 @@ export function useSkillAutocomplete({
   const harness = agent.choice?.harness;
 
   const sigil = nativeSkillSigil(harness);
+
+  // A pasted or restored invocation is recognized against the catalog, which
+  // loads once the text could name a skill.
+  const invocations = useMemo(
+    () => findSkillInvocations(draft, sigil, agent.skills),
+    [draft, sigil, agent.skills],
+  );
+
+  const mayInvoke = !disabled && mayInvokeSkill(draft, sigil);
+
+  useEffect(() => {
+    if (mayInvoke) warmSkillsRef.current();
+  }, [mayInvoke]);
 
   useEffect(() => {
     setActive(0);
@@ -248,6 +268,8 @@ export function useSkillAutocomplete({
   return {
     open,
     popover,
+    /** The draft's complete invocations of the active provider's skills. */
+    invocations,
     handleKeyDown,
     onFocus: (field: HTMLTextAreaElement) => {
       if (!disabled) agent.warmSkills();
@@ -419,3 +441,5 @@ function SkillPopover({
     document.body,
   );
 }
+
+export type SkillAutocomplete = ReturnType<typeof useSkillAutocomplete>;

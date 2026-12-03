@@ -1,3 +1,4 @@
+import { recordTarget } from "../nativeCitation";
 import { EditablePropertyMark } from "./EditablePropertyMark";
 import { createElement } from "react";
 import { isContentNode, type NodeBodyBlock, type WorkspaceNode } from "../../api/types";
@@ -41,7 +42,11 @@ export function ChildSectionInline({ block, context }: BodyRendererProps) {
       {title &&
         createElement(
           headingTag(child),
-          { className: "body-section__title" },
+          {
+            className: "body-section__title",
+            "data-rhizome-cite":
+              context.mode === "view" ? JSON.stringify(recordTarget(title, child.ref)) : undefined,
+          },
           context.mode === "edit" && !editElsewhere && <EditablePropertyMark />,
           title,
           structural && (

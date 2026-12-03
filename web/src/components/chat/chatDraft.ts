@@ -1,0 +1,312 @@
+// One chat destination's unsent message: its text, the citations attached to
+// it, and the references the person inserted to them. Pure; the pane's store
+// (chatSession.ts) holds one per destination.
+import type { AgentViewContext } from "../../api/types";
+import {
+  byteLength,
+  type ChatCitation,
+  CITATION_LIMITS,
+  type CitationCandidate,
+  citationTag,
+  runeLength,
+  utf8Bytes,
+} from "./citation";
+
+/** A `[n]` the person inserted for a citation; typed text that looks the same is prose. */
+export type ChatMention = { citationId: string; start: number; end: number };
+
+/** What a send took from the draft, held until the server acknowledges it. */
+export type ChatSubmission = {
+  text: string;
+  citations: ChatCitation[];
+  mentions: ChatMention[];
+  /** Stays the same when the same content is sent again after a failure. */
+  clientSubmissionId: string;
+  context?: AgentViewContext;
+  /** A previous attempt lost its reply. An empty ID means chat creation. */
+  unconfirmedSessionID?: string;
+};
+
+type DraftDelivery = { status: "sending" | "unconfirmed"; submission: ChatSubmission };
+
+export type SendOutcome = "delivered" | "retired" | "failed" | { unconfirmedSessionID: string };
+
+export type ChatDraft = {
+  text: string;
+  citations: ChatCitation[];
+  mentions: ChatMention[];
+  /** The next citation's number. Removing one never renumbers the others. */
+  next: number;
+  /** The submitted message stays separate from the next draft until settled. */
+  delivery?: DraftDelivery;
+  /** A submission's reserved id, reused for the same snapshot. */
+  retry?: { id: string; fingerprint: string };
+  /** Why the last attachment did not all fit. */
+  notice: string;
+  /** Why the last send failed, shared by the two chat composers. */
+  sendError?: string;
+};
+
+export const EMPTY_DRAFT: ChatDraft = {
+  text: "",
+  citations: [],
+  mentions: [],
+  next: 1,
+  notice: "",
+};
+
+/** Nothing to send: no words and no attachments. */
+export const isDraftEmpty = (draft: ChatDraft) =>
+  !draft.text.trim() && draft.citations.length === 0;
+
+export const hasUnconfirmedSend = (draft: ChatDraft) => draft.delivery?.status === "unconfirmed";
+
+/** Holds nothing worth keeping, so the store can forget it. */
+export const isDraftBlank = (draft: ChatDraft) =>
+  !draft.text && !draft.citations.length && !draft.delivery && !draft.notice && !draft.sendError;
+
+const fingerprint = (text: string, citations: ChatCitation[]) => JSON.stringify([text, citations]);
+
+/**
+ * The draft after its text changed. Each mention moves with the text around
+ * it, and one the edit touched becomes ordinary prose. `caret` is where the
+ * edit left the caret, which places an edit beside repeated characters.
+ */
+export function withText(draft: ChatDraft, text: string, caret?: number): ChatDraft {
+  const old = draft.text;
+  const shorter = Math.min(old.length, text.length);
+  const suffixRoom = caret === undefined ? shorter : Math.min(shorter, text.length - caret);
+  let suffix = 0;
+
+  while (suffix < suffixRoom && old[old.length - 1 - suffix] === text[text.length - 1 - suffix])
+    suffix++;
+
+  let prefix = 0;
+
+  while (prefix < shorter - suffix && old[prefix] === text[prefix]) prefix++;
+
+  const changedEnd = old.length - suffix;
+  const delta = text.length - old.length;
+  const numbers = new Map(draft.citations.map((citation) => [citation.id, citation.number]));
+
+  const mentions = draft.mentions
+    .flatMap((mention) =>
+      mention.end <= prefix
+        ? [mention]
+        : mention.start >= changedEnd
+          ? [{ ...mention, start: mention.start + delta, end: mention.end + delta }]
+          : [],
+    )
+    .filter(
+      (mention) =>
+        text.slice(mention.start, mention.end) ===
+        citationTag({ number: numbers.get(mention.citationId) ?? 0 }),
+    );
+
+  return { ...draft, text, mentions, notice: "" };
+}
+
+/**
+ * Numbers and keeps the items that fit. Repeats are kept: picking A, B, then
+ * A again makes three citations.
+ */
+export function withCitations(
+  draft: ChatDraft,
+  candidates: CitationCandidate[],
+  mintID: () => string,
+  capturedAt: string,
+  captureNotice = "",
+): ChatDraft {
+  const citations = [...draft.citations];
+  const pending = draft.delivery?.submission.citations ?? [];
+  let next = draft.next;
+  let refused = 0;
+  const reasons = new Set<string>();
+
+  for (const candidate of candidates) {
+    const citation: ChatCitation = { ...candidate, id: mintID(), number: next, capturedAt };
+
+    const reason =
+      utf8Bytes(citation.text) > CITATION_LIMITS.text
+        ? "Select a shorter passage. A citation can hold up to 16 KiB of text."
+        : next > CITATION_LIMITS.number
+          ? "Send this draft before adding more citations."
+          : citationBudget([...pending, ...citations, citation]);
+
+    if (reason) {
+      refused++;
+      reasons.add(reason);
+      continue;
+    }
+
+    citations.push(citation);
+    next++;
+  }
+
+  const notice = [
+    captureNotice,
+    refused ? `${refused === 1 ? "One item didn't" : `${refused} items didn't`} fit.` : "",
+    ...reasons,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return { ...draft, citations, next, notice };
+}
+
+function citationBudget(citations: ChatCitation[]): string | undefined {
+  if (citations.length > CITATION_LIMITS.perMessage)
+    return `A message holds up to ${CITATION_LIMITS.perMessage} citations.`;
+
+  if (
+    citations.reduce((total, citation) => total + utf8Bytes(citation.text), 0) >
+    CITATION_LIMITS.messageText
+  )
+    return "A message holds up to 64 KiB of cited text. Select less text or send it in another message.";
+
+  if (byteLength(citations) > CITATION_LIMITS.messageBytes)
+    return "These citations exceed the message size limit. Remove a citation or shorten its note.";
+
+  return undefined;
+}
+
+/** Removes a citation and every reference the person inserted to it. */
+export function withoutCitation(draft: ChatDraft, id: string): ChatDraft {
+  let { text } = draft;
+  let mentions = draft.mentions.filter((mention) => mention.citationId !== id);
+
+  const cuts = draft.mentions
+    .filter((mention) => mention.citationId === id)
+    .sort((left, right) => right.start - left.start);
+
+  for (const cut of cuts) {
+    const length = cut.end - cut.start;
+
+    text = text.slice(0, cut.start) + text.slice(cut.end);
+    mentions = mentions.map((mention) =>
+      mention.start >= cut.end
+        ? { ...mention, start: mention.start - length, end: mention.end - length }
+        : mention,
+    );
+  }
+
+  return {
+    ...draft,
+    text,
+    mentions,
+    citations: draft.citations.filter((citation) => citation.id !== id),
+    notice: "",
+  };
+}
+
+export function withNote(draft: ChatDraft, id: string, note: string): ChatDraft {
+  if (runeLength(note) > CITATION_LIMITS.note)
+    return {
+      ...draft,
+      notice: `A citation note can hold up to ${CITATION_LIMITS.note} characters.`,
+    };
+
+  const citations = draft.citations.map((citation) => {
+    if (citation.id !== id) return citation;
+    const { note: _previous, ...rest } = citation;
+
+    return note.trim() ? { ...rest, note } : rest;
+  });
+
+  const reason = citationBudget([...(draft.delivery?.submission.citations ?? []), ...citations]);
+
+  return reason ? { ...draft, notice: reason } : { ...draft, citations, notice: "" };
+}
+
+/** Links the `[n]` at `start` to its citation; unchanged unless that text is there. */
+export function withMention(draft: ChatDraft, id: string, start: number): ChatDraft {
+  const citation = draft.citations.find((item) => item.id === id);
+
+  if (!citation) return draft;
+  const end = start + citationTag(citation).length;
+
+  if (draft.text.slice(start, end) !== citationTag(citation)) return draft;
+
+  return {
+    ...draft,
+    mentions: [
+      ...draft.mentions.filter((mention) => mention.end <= start || mention.start >= end),
+      { citationId: id, start, end },
+    ].sort((left, right) => left.start - right.start),
+  };
+}
+
+export function prepareSubmission(
+  draft: ChatDraft,
+  mintID: () => string,
+  context?: AgentViewContext,
+): ChatSubmission | null {
+  if (draft.delivery?.status === "sending") return null;
+
+  // A new attempt object keeps an earlier completion from settling this retry.
+  if (draft.delivery) return { ...draft.delivery.submission };
+
+  if (isDraftEmpty(draft)) return null;
+
+  const print = fingerprint(draft.text, draft.citations);
+
+  return {
+    text: draft.text,
+    citations: draft.citations,
+    mentions: draft.mentions,
+    clientSubmissionId: draft.retry?.fingerprint === print ? draft.retry.id : mintID(),
+    context,
+  };
+}
+
+export function takeSubmission(draft: ChatDraft, submission: ChatSubmission): ChatDraft {
+  const delivery: DraftDelivery = { status: "sending", submission };
+
+  return hasUnconfirmedSend(draft)
+    ? { ...draft, delivery, sendError: undefined }
+    : { ...EMPTY_DRAFT, next: draft.next, delivery };
+}
+
+export function settleDraft(
+  draft: ChatDraft,
+  sent: ChatSubmission,
+  outcome: SendOutcome,
+): ChatDraft {
+  if (draft.delivery?.status !== "sending" || draft.delivery.submission !== sent) return draft;
+
+  if (outcome === "delivered" || outcome === "retired")
+    return { ...draft, delivery: undefined, next: draft.citations.length ? draft.next : 1 };
+
+  if (outcome !== "failed")
+    return {
+      ...draft,
+      delivery: { status: "unconfirmed", submission: { ...sent, ...outcome } },
+    };
+
+  if (!draft.text && !draft.citations.length)
+    return {
+      ...draft,
+      text: sent.text,
+      citations: sent.citations,
+      mentions: sent.mentions,
+      delivery: undefined,
+      retry: { id: sent.clientSubmissionId, fingerprint: fingerprint(sent.text, sent.citations) },
+    };
+
+  const shift = sent.text ? sent.text.length + 2 : 0;
+
+  return {
+    ...draft,
+    text: sent.text && draft.text ? `${sent.text}\n\n${draft.text}` : sent.text || draft.text,
+    citations: [...sent.citations, ...draft.citations],
+    mentions: [
+      ...sent.mentions,
+      ...draft.mentions.map((mention) => ({
+        ...mention,
+        start: mention.start + shift,
+        end: mention.end + shift,
+      })),
+    ],
+    delivery: undefined,
+  };
+}

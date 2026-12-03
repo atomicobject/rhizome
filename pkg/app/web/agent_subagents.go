@@ -25,7 +25,7 @@ func (s *Server) handleAgentBridge(w http.ResponseWriter, r *http.Request, sessi
 		writeJSON(w, http.StatusBadRequest, sessionmcp.Response{Error: err.Error()})
 		return
 	}
-	text, err := s.agentService.Bridge(r.Context(), sessionID, token, call)
+	text, err := s.agentService.Bridge(r.Context(), sessionID, token, call, s.chatOntologyQuery)
 	switch {
 	case errors.Is(err, agentchat.ErrPageUnauthorized):
 		writeJSON(w, http.StatusUnauthorized, sessionmcp.Response{Error: err.Error()})

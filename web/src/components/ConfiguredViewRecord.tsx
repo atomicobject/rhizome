@@ -1,3 +1,4 @@
+import { rowTarget } from "./nativeCitation";
 import { TypeChip } from "./TypeChip";
 import { Copy } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -97,7 +98,16 @@ export function ConfiguredViewRecord({
   );
 
   return (
-    <article className="view-record" aria-label={`Selected record ${title}`}>
+    <article
+      data-rhizome-cite={JSON.stringify(rowTarget(row, capabilities, title))}
+      data-cite-record-path={row.ref.notePath}
+      data-cite-reading-panel={configuredTableRowKey(row)}
+      data-cite-view-state={JSON.stringify({ recordPanelRow: configuredTableRowKey(row) })}
+      data-cite-view-id={viewID}
+      data-cite-view-title={title}
+      className="view-record"
+      aria-label={`Selected record ${title}`}
+    >
       <header className="view-record__head">
         <TypeChip name={row.resolvedType || row.ref.typeName || ""}>
           {typeLabel(row.resolvedType || row.ref.typeName)}

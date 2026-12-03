@@ -62,17 +62,19 @@ type Session struct {
 	Subagents         *SubagentCounts        `json:"subagents,omitempty"`
 	permissionCeiling harness.PermissionMode
 	effort            string
-	ID                string       `json:"id"`
-	Title             string       `json:"title,omitempty"`
-	Harness           harness.Kind `json:"harness,omitempty"`
-	HarnessSessionID  string       `json:"harnessSessionId,omitempty"`
-	LastTurnID        string       `json:"-"`
-	Model             string       `json:"model,omitempty"`
-	CreatedAt         time.Time    `json:"createdAt"`
-	UpdatedAt         time.Time    `json:"updatedAt"`
-	Archived          bool         `json:"archived,omitempty"`
-	ReadOnly          bool         `json:"readOnly"`
-	TurnRunning       bool         `json:"turnRunning"`
+	// submission is the client's id for the send that created the chat.
+	submission       string
+	ID               string       `json:"id"`
+	Title            string       `json:"title,omitempty"`
+	Harness          harness.Kind `json:"harness,omitempty"`
+	HarnessSessionID string       `json:"harnessSessionId,omitempty"`
+	LastTurnID       string       `json:"-"`
+	Model            string       `json:"model,omitempty"`
+	CreatedAt        time.Time    `json:"createdAt"`
+	UpdatedAt        time.Time    `json:"updatedAt"`
+	Archived         bool         `json:"archived,omitempty"`
+	ReadOnly         bool         `json:"readOnly"`
+	TurnRunning      bool         `json:"turnRunning"`
 }
 
 type Message struct {
@@ -81,7 +83,10 @@ type Message struct {
 	Role      string       `json:"role"`
 	Content   string       `json:"content"`
 	Context   *ViewContext `json:"context,omitempty"`
+	Citations []Citation   `json:"citations,omitempty"`
 	CreatedAt time.Time    `json:"createdAt"`
+	// ClientSubmissionID matches an optimistic send to its stored message.
+	ClientSubmissionID string `json:"clientSubmissionId,omitempty"`
 }
 
 type EventResult struct {
@@ -135,8 +140,19 @@ type SessionResponse struct {
 }
 
 type SendMessageRequest struct {
-	Content string       `json:"content"`
-	Context *ViewContext `json:"context,omitempty"`
+	Content   string       `json:"content"`
+	Context   *ViewContext `json:"context,omitempty"`
+	Citations []Citation   `json:"citations,omitempty"`
+	// ClientSubmissionID names one send, so a retry after a lost response
+	// returns the stored message instead of sending it again.
+	ClientSubmissionID string `json:"clientSubmissionId,omitempty"`
+}
+
+type CreateSessionRequest struct {
+	Title string `json:"title,omitempty"`
+	// ClientSubmissionID is the id of the send that needs the chat; a retry
+	// returns the chat the first request created.
+	ClientSubmissionID string `json:"clientSubmissionId,omitempty"`
 }
 
 type SendMessageResponse struct {

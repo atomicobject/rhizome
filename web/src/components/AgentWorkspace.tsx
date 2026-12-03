@@ -21,6 +21,28 @@ import { nodesByTurn, openRequests, ownFlow } from "./agent/subagentTree";
 import { SubagentView } from "./agent/SubagentView";
 import { useAgentThread } from "./agent/useAgentThread";
 import { useSubagentTree } from "./agent/useSubagentTree";
+import { isDraftBlank } from "./chat/chatDraft";
+import {
+  beginChatSend,
+  cancelChatSend,
+  chatDraftKey,
+  chatPaneDraftKey,
+  chatSendLive,
+  createChatForSubmission,
+  endChatSend,
+  moveChatDraft,
+  moveDraftFromDeletedChat,
+  postChatSend,
+  readChatDraft,
+  retargetChatSubmission,
+  setChatDraftError,
+  setChatDraftText,
+  setChatSession,
+  settleChatSubmission,
+  useChatDestination,
+  useChatDraft,
+  useChatPane,
+} from "./chat/chatSession";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
 import { useMediaQuery } from "./shellPanes";
 import { WorkbenchSidebar } from "./WorkbenchSidebar";
@@ -53,7 +75,7 @@ export function AgentWorkspace({
 }) {
   const queryClient = useQueryClient();
   const [selectedID, setSelectedID] = useState(linkedSession);
-  const [draft, setDraft] = useState("");
+  const { sessionID: paneSessionID, sending: paneSending } = useChatPane();
   const [error, setError] = useState("");
   const [deleteConfirmID, setDeleteConfirmID] = useState("");
   const threadRef = useRef<HTMLDivElement | null>(null);
@@ -61,7 +83,6 @@ export function AgentWorkspace({
   // The submit in flight, by id, held from the first keypress until its send
   // returns, so a second submit cannot create another session or send twice.
   const submitting = useRef(0);
-  const submits = useRef(0);
   // Whether that submit still waits for its choice to save or its chat to
   // open; Stop then cancels it, since there is no turn to interrupt.
   const [waiting, setWaiting] = useState(false);
@@ -74,6 +95,8 @@ export function AgentWorkspace({
   const { search } = useLocationSnapshot();
   const params = new URLSearchParams(search);
   const urlSession = params.get("session") || "";
+  const newChatLink = params.has("session") && !urlSession;
+  const expandingChat = newChatLink && window.history.state?.expandingChat === true;
   // A subagent shows only under the root the URL names.
   const subagentID = urlSession === selectedID ? params.get("subagent") || "" : "";
   const sessions = sessionsQuery.data?.sessions ?? [];
@@ -106,13 +129,13 @@ export function AgentWorkspace({
 
   const wide = useMediaQuery("(min-width: 1280px)");
   const [railOpen, setRailOpen] = useState(true);
-  const [childDrafts, setChildDrafts] = useState<ReadonlyMap<string, string>>(new Map());
 
   // Back and Forward move between a root and its subagents, and a link can
   // name another chat.
   useEffect(() => {
     if (urlSession) setSelectedID(urlSession);
-  }, [urlSession]);
+    else if (newChatLink) setSelectedID(expandingChat ? paneSessionID : "");
+  }, [urlSession, newChatLink, expandingChat, paneSessionID]);
 
   // Choosing another chat leaves a subagent's URL behind, so Back returns to it.
   useEffect(() => {
@@ -120,7 +143,7 @@ export function AgentWorkspace({
 
     if (!selectedID || !window.location.pathname.startsWith("/agent")) return;
 
-    if (current.get("session") && current.get("session") !== selectedID) {
+    if (current.has("session") && current.get("session") !== selectedID) {
       window.history.replaceState(window.history.state, "", subagentURL(selectedID));
       notifyLocationChange();
     }
@@ -153,6 +176,18 @@ export function AgentWorkspace({
     notifyLocationChange();
   };
 
+  // The chat's draft, shared with the pane; a subagent's reply has its own.
+  const rootKey = chatDraftKey(selectedID);
+  const { sendError } = useChatDraft(rootKey);
+  const newDraft = useChatDraft(chatDraftKey(""));
+  const replyKey = subagentNode && subagentNode.origin !== "native" ? subagentNode.sessionId : "";
+
+  // A citation joins the composer on screen; a read-only subagent has none,
+  // so it joins the chat's, which shows.
+  useChatDestination(replyKey ? chatDraftKey(replyKey) : rootKey, () => {
+    if (subagentID && !replyKey) closeSubagent();
+  });
+
   const setSessions = useCallback(
     (updater: (current: AgentSession[]) => AgentSession[]) => {
       return queryClient.setQueryData<AgentSessionsResponse>(
@@ -168,9 +203,14 @@ export function AgentWorkspace({
 
   const agent = useChatAgent(selectedSession);
 
+  // Open recent history by default only when there is no new conversation to show.
   useEffect(() => {
-    if (sessions.length > 0) setSelectedID((current) => current || sessions[0]?.id || "");
-  }, [sessions]);
+    const first = sessions[0]?.id;
+
+    if (selectedID || newChatLink || !first || !isDraftBlank(readChatDraft(chatDraftKey(""))))
+      return;
+    setSelectedID(first);
+  }, [sessions, selectedID, newChatLink]);
 
   useEffect(() => {
     if (threadRef.current) threadRef.current.scrollTop = threadRef.current.scrollHeight;
@@ -193,8 +233,16 @@ export function AgentWorkspace({
   // Stop, or opening another conversation, drops a message still waiting
   // for its choice to save, and keeps its draft.
   const cancelWaiting = () => {
+    if (submitting.current) cancelChatSend();
     submitting.current = 0;
     setWaiting(false);
+  };
+
+  const openUnsentDraft = () => {
+    cancelWaiting();
+    window.history.pushState(null, "", subagentURL(""));
+    notifyLocationChange();
+    setSelectedID("");
   };
 
   const startSession = async () => {
@@ -216,8 +264,11 @@ export function AgentWorkspace({
       return;
     }
 
+    if (sessionID === selectedID) cancelWaiting();
+
     try {
       await deleteAgentSession(sessionID);
+      moveDraftFromDeletedChat(sessionID);
       const next = setSessions((current) => current.filter((session) => session.id !== sessionID));
       setSelectedID((current) => (current === sessionID ? next?.sessions?.[0]?.id || "" : current));
       setDeleteConfirmID((current) => (current === sessionID ? "" : current));
@@ -226,11 +277,8 @@ export function AgentWorkspace({
     }
   };
 
-  const submitText = async (content: string) => {
-    const trimmed = content.trim();
-
+  const submitDraft = async () => {
     if (
-      !trimmed ||
       blocked ||
       isSending ||
       submitting.current ||
@@ -238,8 +286,15 @@ export function AgentWorkspace({
       selectedSession?.readOnly
     )
       return;
-    const id = ++submits.current;
-    const live = () => submitting.current === id;
+    const attempt = beginChatSend(rootKey);
+
+    if (!attempt) return;
+    const { id } = attempt;
+    let { submission } = attempt;
+    const live = () => submitting.current === id && chatSendLive(id);
+    let key = rootKey;
+    let delivered = false;
+    let failure: unknown;
 
     submitting.current = id;
     setWaiting(true);
@@ -248,50 +303,70 @@ export function AgentWorkspace({
     try {
       // The open chat's agent decides whether it can take the message, so a
       // chat still loading is read first.
-      const open = selectedID
-        ? await queryClient
-            .ensureQueryData({
-              queryKey: queryKeys.agent.session(selectedID),
-              queryFn: ({ signal }) => getAgentSession(selectedID, { signal }),
-            })
-            .catch(() => undefined)
-        : undefined;
+      const open =
+        submission.unconfirmedSessionID === undefined && selectedID
+          ? await queryClient
+              .ensureQueryData({
+                queryKey: queryKeys.agent.session(selectedID),
+                queryFn: ({ signal }) => getAgentSession(selectedID, { signal }),
+              })
+              .catch(() => undefined)
+          : undefined;
 
       // Then the latest choice, including one made while the chat was read.
       if (!(await agent.saved()) || !live()) return;
 
       // A choice of another agent starts a new chat with it, and so does an
       // open chat that could not be read, since its agent is unknown.
-      let sessionID = !open || agent.startsNewChat(open.session.harness) ? "" : selectedID;
+      let sessionID =
+        submission.unconfirmedSessionID ??
+        (!open || agent.startsNewChat(open.session.harness) ? "" : selectedID);
 
       // An agent chosen while the chat opened gets a chat of its own.
       while (!sessionID) {
-        const created = await createAgentSession(trimmed.slice(0, 48));
+        const created = await createChatForSubmission(submission);
 
-        setSessions((current) => [created.session, ...current]);
+        setSessions((current) => [
+          created.session,
+          ...current.filter((session) => session.id !== created.session.id),
+        ]);
 
         if (!(await agent.saved()) || !live()) return;
 
         if (!agent.startsNewChat(created.session.harness)) sessionID = created.session.id;
+        else submission = retargetChatSubmission(rootKey, submission);
       }
 
       setSelectedID(sessionID);
+      // The message's draft goes with it, so a failure returns it there.
+      key = moveChatDraft(rootKey, chatDraftKey(sessionID));
+
+      if (!selectedID && chatPaneDraftKey() === rootKey) setChatSession(sessionID);
 
       // A permission mode or model chosen while the chat opened is saved
       // before the message runs on it.
-      if (!(await agent.saved()) || !live()) return;
+      if (!(await agent.saved()) || !live() || !postChatSend(id)) return;
 
       setWaiting(false);
-      // Text typed while the message waited stays for the next one.
-      setDraft((current) => (current.trim() === trimmed ? "" : current));
-      await send(sessionID, trimmed);
+      const startupError = await send(sessionID, submission);
+
+      delivered = true;
+
+      if (startupError) setChatDraftError(chatDraftKey(sessionID), startupError.message);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      failure = cause;
+
+      if (chatSendLive(id))
+        setChatDraftError(key, cause instanceof Error ? cause.message : String(cause));
     } finally {
+      settleChatSubmission(submission, delivered, failure);
+
       if (live()) {
         submitting.current = 0;
         setWaiting(false);
       }
+
+      endChatSend(id);
     }
   };
 
@@ -299,14 +374,17 @@ export function AgentWorkspace({
 
   const status = agent.response.harnesses.find((item) => item.kind === harness)?.status;
 
-  const busy = isSending || Boolean(selectedSession?.turnRunning);
+  const busy =
+    isSending || Boolean(selectedSession?.turnRunning) || (paneSending && !submitting.current);
 
   const blocked = !selectedSession?.readOnly && Boolean(agent.blocker);
 
   const readError = [sessionsQuery.error, agent.readError, sessionQuery.error].find(Boolean);
 
   const visibleError =
-    error || (readError instanceof Error ? readError.message : readError ? String(readError) : "");
+    error ||
+    sendError ||
+    (readError instanceof Error ? readError.message : readError ? String(readError) : "");
 
   const empty = messages.length === 0 && events.length === 0;
 
@@ -345,6 +423,7 @@ export function AgentWorkspace({
             setSelectedID(id);
           }}
           onNew={startSession}
+          onOpenDraft={selectedID && !isDraftBlank(newDraft) ? openUnsentDraft : undefined}
           onDelete={deleteSession}
           onRetry={() => sessionsQuery.refetch()}
         />
@@ -382,7 +461,6 @@ export function AgentWorkspace({
                 nodes={tree.nodes}
                 rootEvents={rootEvents}
                 compact={false}
-                draft={childDrafts.get(subagentNode.sessionId) ?? ""}
                 describePage={describeAgentPage}
                 footer={
                   <>
@@ -393,16 +471,6 @@ export function AgentWorkspace({
                     ) : null}
                     {dock}
                   </>
-                }
-                onSent={(text) =>
-                  setChildDrafts((current) =>
-                    current.get(subagentNode.sessionId)?.trim() === text
-                      ? new Map(current).set(subagentNode.sessionId, "")
-                      : current,
-                  )
-                }
-                onDraft={(text) =>
-                  setChildDrafts((current) => new Map(current).set(subagentNode.sessionId, text))
                 }
                 onBack={closeSubagent}
                 onOpen={openSubagent}
@@ -435,7 +503,7 @@ export function AgentWorkspace({
                   {showExamples ? (
                     <ExamplePrompts
                       onPick={(text) => {
-                        setDraft(text);
+                        setChatDraftText(rootKey, text);
                         composerRef.current?.focus();
                       }}
                     />
@@ -465,9 +533,8 @@ export function AgentWorkspace({
                       : ""
                   }
                   onError={setError}
-                  draft={draft}
-                  onChange={setDraft}
-                  onSubmit={submitText}
+                  draftKey={rootKey}
+                  onSubmit={submitDraft}
                   composerRef={composerRef}
                   busy={busy}
                   blocked={blocked}

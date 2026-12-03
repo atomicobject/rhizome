@@ -44,6 +44,13 @@ func (s *Store) QueueTurn(ctx context.Context, turn turnRecord, caller *callerTu
 		if err != nil {
 			return err
 		}
+		// A retry after a lost response finds its message, even while the
+		// turn it started still runs.
+		if turn.message.ClientSubmissionID != "" {
+			if replayed, err := findSubmission(ctx, tx, &turn); err != nil || replayed {
+				return err
+			}
+		}
 		if session.Archived || session.ReadOnly {
 			return fmt.Errorf("%w: chat is read-only", ErrConflict)
 		}
@@ -71,6 +78,30 @@ func (s *Store) QueueTurn(ctx context.Context, turn turnRecord, caller *callerTu
 		return nil
 	})
 	return turn, events, err
+}
+
+// findSubmission reports whether an earlier request with the turn's
+// submission id stored its message. Another message under that id conflicts.
+func findSubmission(ctx context.Context, tx *sql.Tx, turn *turnRecord) (bool, error) {
+	var content string
+	var citations sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT content, citations_json FROM agent_messages WHERE session_id = ? AND client_submission_id = ?`,
+		turn.sessionID, turn.message.ClientSubmissionID).Scan(&content, &citations)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	sent, err := encodeCitations(turn.message.Citations)
+	if err != nil {
+		return false, err
+	}
+	if content != turn.message.Content || citations != sent {
+		return false, fmt.Errorf("%w: clientSubmissionId already names a different message", ErrConflict)
+	}
+	turn.replayed = true
+	return true, nil
 }
 
 func (s *Store) ActivateTurn(ctx context.Context, turn turnRecord, session Session) ([]Event, error) {

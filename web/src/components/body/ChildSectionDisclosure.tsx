@@ -1,3 +1,4 @@
+import { recordTarget } from "../nativeCitation";
 import { EditablePropertyMark } from "./EditablePropertyMark";
 import { ChevronRight } from "lucide-react";
 import { createElement, type MouseEvent } from "react";
@@ -48,7 +49,14 @@ export function ChildSectionDisclosure({ block, context }: BodyRendererProps) {
         if (child.ref.nodeId) context.registerSectionTarget?.(child.ref.nodeId, element);
       }}
     >
-      <summary className="body-disclosure__summary">
+      <summary
+        className="body-disclosure__summary"
+        data-rhizome-cite={
+          context.mode === "view"
+            ? JSON.stringify(recordTarget(identity.title, child.ref))
+            : undefined
+        }
+      >
         {createElement(
           headingTag(child),
           { className: "body-disclosure__heading" },

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -86,13 +87,15 @@ func (s *Server) handleAgentSessions(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"sessions": sessions})
 	case http.MethodPost:
 		defer r.Body.Close()
-		var req struct {
-			Title string `json:"title,omitempty"`
-		}
+		var req agentchat.CreateSessionRequest
+		// An empty body is fine. A malformed one must not drop its submission id.
 		if r.Body != nil {
-			_ = json.NewDecoder(r.Body).Decode(&req)
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+				writeError(w, http.StatusBadRequest, err)
+				return
+			}
 		}
-		resp, err := s.agentService.CreateSession(r.Context(), req.Title)
+		resp, err := s.agentService.CreateSession(r.Context(), req.Title, req.ClientSubmissionID)
 		if err != nil {
 			writeAgentError(w, err)
 			return
@@ -154,15 +157,16 @@ func (s *Server) handleAgentSessionByID(w http.ResponseWriter, r *http.Request) 
 	case r.Method == http.MethodPost && action == "messages":
 		defer r.Body.Close()
 		var req agentchat.SendMessageRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		// Citations are capped well below this; the message text is not.
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
-		if err := req.Context.Validate(); err != nil {
+		if err := req.Validate(); err != nil {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
-		resp, err := s.agentService.SendMessage(r.Context(), sessionID, req.Content, req.Context)
+		resp, err := s.agentService.Submit(r.Context(), sessionID, req)
 		if err != nil {
 			writeAgentError(w, err)
 			return

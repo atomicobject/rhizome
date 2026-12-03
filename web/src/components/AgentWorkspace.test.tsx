@@ -5,6 +5,7 @@ import { withFakeEventSource } from "../test/fakeEventSource";
 import { deferredReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { AgentWorkspace } from "./AgentWorkspace";
+import { chatDraftKey, setChatDraftText } from "./chat/chatSession";
 import {
   capabilities,
   readyStatus,
@@ -140,6 +141,22 @@ describe("AgentWorkspace", () => {
     expect(http.count("POST", "/api/agent/sessions")).toBe(1);
   });
 
+  it("opens the pane's unsent new chat apart from existing sessions", async () => {
+    window.history.replaceState({}, "", "/agent?session=");
+    onTestFinished(() => window.history.replaceState({}, "", "/"));
+    const existing = session({ title: "Existing chat" });
+    setup(http, { current: existing });
+    setChatDraftText(chatDraftKey(""), "draft from the pane");
+    render(<AgentWorkspace />);
+
+    const existingChat = await screen.findByRole("button", { name: /^Existing chat / });
+    const composer = screen.getByLabelText("Message");
+    expect(composer).toHaveValue("draft from the pane");
+    fireEvent.click(existingChat);
+    await screen.findByRole("heading", { name: existing.title });
+    expect(composer).toHaveValue("");
+  });
+
   it("explains a missing agent above the composer and holds the draft", async () => {
     const response = settingsWith({ installed: false, loggedIn: false, capabilities });
     response.settings.harness = "claude";
@@ -232,7 +249,9 @@ describe("AgentWorkspace", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(http.count("POST", "/api/agent/sessions")).toBe(0);
     // Text typed while the message waits is kept for the next one.
-    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "hello, and also" } });
+    const composer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+    expect(composer).toBeEnabled();
+    fireEvent.change(composer, { target: { value: composer.value + "and also" } });
 
     saving.resolve({
       ...response,
@@ -247,7 +266,13 @@ describe("AgentWorkspace", () => {
     });
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions/created/messages")).toBe(1));
     expect(http.count("POST", "/api/agent/sessions")).toBe(1);
-    expect(screen.getByLabelText("Message")).toHaveValue("hello, and also");
+    const [createdRequest] = http.requests("POST", "/api/agent/sessions");
+    const [sent] = http.requests("POST", "/api/agent/sessions/created/messages");
+    expect(JSON.parse(sent!.body!)).toEqual({
+      content: "hello",
+      clientSubmissionId: JSON.parse(createdRequest!.body!).clientSubmissionId,
+    });
+    expect(composer).toHaveValue("and also");
   });
 
   it("stops a message still waiting for its choice to save", async () => {
@@ -329,6 +354,10 @@ describe("AgentWorkspace", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(screen.getByRole("heading", { name: second.title })).toBeVisible();
     expect(http.count("POST", `/api/agent/sessions/${first.id}/messages`)).toBe(0);
+    // Each chat keeps its own draft: the unsent message waits in the first.
+    expect(screen.getByLabelText("Message")).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: /^First chat / }));
+    await screen.findByRole("heading", { name: first.title });
     expect(screen.getByLabelText("Message")).toHaveValue("hello");
   });
 
@@ -563,6 +592,8 @@ describe("AgentWorkspace", () => {
     http.on("POST", `/api/agent/sessions/${current.id}/messages`, () => send.promise);
     render(<AgentWorkspace />);
 
+    // The chat opens once the list loads; a message sent before then starts a new one.
+    await waitFor(() => expect(sources.instances).toHaveLength(1));
     const composer = screen.getByLabelText("Message");
     await waitFor(() => expect(composer).toBeEnabled());
     fireEvent.change(composer, { target: { value: "ping" } });

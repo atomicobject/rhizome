@@ -1,3 +1,4 @@
+import { recordTarget } from "../nativeCitation";
 import { useContext, useMemo, useState } from "react";
 import { isContentNode, type NodeBodyBlock, type NodeRef } from "../../api/types";
 import { publicWorkspaceRef } from "../../api/client";
@@ -94,7 +95,21 @@ export function CollectionView({ block, context, node, kindOrdinal }: Props) {
       ) : (
         <ul className="body-collection__rows">
           {filtered.map((row) => (
-            <li key={row.key}>
+            <li
+              key={row.key}
+              data-rhizome-cite={
+                context.mode === "view"
+                  ? JSON.stringify(
+                      recordTarget(row.title, row.ref, {
+                        title: row.title,
+                        id: row.id,
+                        status: row.status,
+                        summary: row.summary,
+                      }),
+                    )
+                  : undefined
+              }
+            >
               <CollectionItem row={row} context={context} />
             </li>
           ))}
@@ -173,6 +188,7 @@ function CollectionItem({
 
 type CollectionRow = {
   key: string;
+  ref: NodeRef;
   refKey: string;
   title: string;
   typeName: string;
@@ -204,6 +220,7 @@ function buildRow(ref: NodeRef, context: BodyRendererProps["context"]): Collecti
 
   return {
     key: child.id,
+    ref: child.ref,
     refKey: publicWorkspaceRef(child.ref),
     title: identity.title || "Untitled",
     typeName: identity.typeName,

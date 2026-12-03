@@ -105,3 +105,5 @@ export function RecordRailPortal({
 
   return show && rail?.slot ? createPortal(children, rail.slot) : null;
 }
+
+export const SELECT_RECORD_FOR_CITATION = "rhizome:select-record-for-citation";

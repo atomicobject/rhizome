@@ -12,6 +12,9 @@ import type {
 import { enumLabel } from "../lib/labels";
 import { useStagedQuery } from "../staging/stagedQuery";
 import { stagedFieldValue } from "../staging/stagedState";
+import { describeLocation } from "./chat/viewContext";
+import { selectedRowText } from "./citations/tableRowText";
+import { configuredTableRowKey } from "./ConfiguredTableCell";
 import {
   EMPTY_EDIT_CANDIDATES,
   candidateForInput,
@@ -24,6 +27,7 @@ import {
   stagedTargetForRow,
 } from "./ConfiguredTableCellHelpers";
 import { fieldCapability } from "./ConfiguredViewModel";
+import { rowTarget } from "./nativeCitation";
 
 type Props = {
   rows: ViewTableRow[];
@@ -31,7 +35,7 @@ type Props = {
   capabilities: ViewFieldCapability[];
   viewID: string;
   editSession?: OntologyEditSessionResponse | null;
-  onStageOps: (ops: OntologyEditOp[]) => Promise<void> | undefined;
+  onStageOps?: (ops: OntologyEditOp[]) => Promise<void> | undefined;
   onClear: () => void;
 };
 
@@ -60,7 +64,7 @@ export function ConfiguredViewBulkBar({
     setError(null);
 
     try {
-      await Promise.resolve(onStageOps(staged));
+      await Promise.resolve(onStageOps?.(staged));
     } catch (caught) {
       const reason = caught instanceof Error && caught.message ? `: ${caught.message}` : "";
       const count = `${staged.length} ${staged.length === 1 ? "row" : "rows"}`;
@@ -76,7 +80,49 @@ export function ConfiguredViewBulkBar({
     onClear();
   };
 
-  if (readOnlyReason) {
+  const addToChat = (
+    <button
+      type="button"
+      className="configured-view__tool-button"
+      onClick={(event) => {
+        const { pathname, search, hash } = window.location;
+        const view = event.currentTarget.closest<HTMLElement>("[data-cite-view-id]");
+
+        const source = {
+          path:
+            view?.closest<HTMLElement>("[data-cite-note-path]")?.dataset.citeNotePath ??
+            describeLocation(pathname, search, hash).path,
+          route: pathname + search + hash,
+          kind: "view",
+          title: view?.dataset.citeViewTitle || viewID,
+          viewId: viewID,
+          state: view?.dataset.citeViewState,
+        };
+
+        const detail = rows.map((row) => {
+          const { label, inspection } = rowTarget(row, capabilities);
+
+          const tr = view?.querySelector<HTMLTableRowElement>(
+            `tr[data-row-key="${CSS.escape(configuredTableRowKey(row))}"]`,
+          );
+
+          return {
+            kind: "element",
+            source,
+            label,
+            inspection,
+            text: tr ? selectedRowText(tr) || label : label,
+          };
+        });
+
+        window.dispatchEvent(new CustomEvent("rhizome:attach-citations", { detail }));
+      }}
+    >
+      Add to chat
+    </button>
+  );
+
+  if (readOnlyReason || !onStageOps) {
     return (
       <div
         className="configured-view__bulk-bar"
@@ -84,7 +130,8 @@ export function ConfiguredViewBulkBar({
         aria-label="Edit selected rows"
         onKeyDown={clearOnEscape}
       >
-        <span>{readOnlyReason}</span>
+        <span>{readOnlyReason || `${rows.length} selected`}</span>
+        {addToChat}
         <button type="button" onClick={onClear}>
           Clear selection
         </button>
@@ -102,6 +149,7 @@ export function ConfiguredViewBulkBar({
       <span className="configured-view__bulk-count">
         <b>{rows.length}</b> selected
       </span>
+      {addToChat}
       {error && (
         <span className="configured-view__bulk-error" role="alert">
           {error}

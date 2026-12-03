@@ -3,6 +3,7 @@ package agentchat
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +13,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/harness"
 )
 
-func (s *Service) Bridge(ctx context.Context, sessionID, token string, call sessionmcp.Request) (string, error) {
+func (s *Service) Bridge(ctx context.Context, sessionID, token string, call sessionmcp.Request, queryOntology func(context.Context, sessionmcp.OntologyQueryArgs) (string, error)) (string, error) {
 	s.mu.Lock()
 	live := s.live[sessionID]
 	if live == nil || live.starting || s.closing {
@@ -43,6 +44,30 @@ func (s *Service) Bridge(ctx context.Context, sessionID, token string, call sess
 			return "", errors.New(page.Error)
 		}
 		return fmt.Sprintf("Title: %s\nRoute: %s\n\n%s", page.Title, page.Route, page.Text), nil
+	case "inspect_element":
+		var args struct {
+			AttachmentID string `json:"attachmentId"`
+		}
+		if err := decodeBridgeArgs(call.Arguments, &args); err != nil {
+			return "", err
+		}
+		return s.inspectElement(ctx, sessionID, args.AttachmentID)
+	case sessionmcp.OntologyQueryTool:
+		if len(call.Arguments) > 32<<10 {
+			return "", errors.New("ontology_query arguments exceed 32 KiB")
+		}
+		var args sessionmcp.OntologyQueryArgs
+		if err := decodeBridgeArgs(call.Arguments, &args); err != nil {
+			return "", err
+		}
+		args.Query = strings.TrimSpace(args.Query)
+		if args.Query == "" {
+			return "", errors.New("ontology_query requires a query")
+		}
+		if queryOntology == nil {
+			return "", errors.New("ontology_query is unavailable in this session")
+		}
+		return queryOntology(ctx, args)
 	case "orchestrator_capabilities":
 		if err := decodeBridgeArgs(call.Arguments, &struct{}{}); err != nil {
 			return "", err
@@ -73,6 +98,23 @@ func (s *Service) Bridge(ctx context.Context, sessionID, token string, call sess
 	default:
 		return "", errors.New("unknown session tool")
 	}
+}
+
+// inspectElement returns a citation sent in this chat with the data saved
+// behind it. Another chat's citations stay out of reach.
+func (s *Service) inspectElement(ctx context.Context, sessionID, id string) (string, error) {
+	citation, err := s.store.Citation(ctx, sessionID, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("%w: no citation with attachmentId %q was sent in this chat", ErrNotFound, id)
+	}
+	if err != nil {
+		return "", err
+	}
+	if citation.Inspection == nil {
+		return "", fmt.Errorf("citation [%d] has no saved element data; its captured text is in the message", citation.Number)
+	}
+	citation.Inspection.Subject = citation.Inspection.subject()
+	return bridgeJSON(citation, nil)
 }
 
 func (s *Service) bridgeTaskAction(ctx context.Context, caller callerTurn, call sessionmcp.Request) (string, error) {

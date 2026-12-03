@@ -110,7 +110,7 @@ func bridgeCall(t *testing.T, service *Service, id, token, tool string, argument
 	t.Helper()
 	payload, err := json.Marshal(arguments)
 	require.NoError(t, err)
-	return service.Bridge(t.Context(), id, token, sessionmcp.Request{Tool: tool, Arguments: payload})
+	return service.Bridge(t.Context(), id, token, sessionmcp.Request{Tool: tool, Arguments: payload}, nil)
 }
 
 func testDelegate(t *testing.T, service *Service, id, token string, request DelegateRequest) DelegateResult {

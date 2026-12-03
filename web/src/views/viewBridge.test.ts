@@ -1,4 +1,3 @@
-import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -6,7 +5,8 @@ import {
   setChatAvailable,
   setChatDraft,
   takeChatSubmit,
-  useChatPane,
+  chatPaneDraftKey,
+  readChatDraft,
 } from "../components/chat/chatSession";
 
 import {
@@ -124,7 +124,7 @@ describe("a view's chat request", () => {
     return reply.mock.calls;
   };
 
-  const draft = () => renderHook(() => useChatPane()).result.current.draft;
+  const draft = () => readChatDraft(chatPaneDraftKey()).text;
 
   it("checks the text and mode", () => {
     quiet();

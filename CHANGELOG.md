@@ -13,6 +13,7 @@
 - Custom views can change several fields and linked checkboxes in one Save with `useSetFields`. Native Save makes fewer requests to refresh the table and sidebar.
 - Refreshing a validation issue or an AO KB citation preserves the reader's place. Clearing a bulk table selection keeps the current scroll position.
 - The file view API returns HTTP 404 for missing files so custom views can handle optional files consistently across operating systems.
+- Cite text or select records across Rhizome’s reading views and send them together in Chat. Picked records can include their values, related records and queries. Chat highlights recognized skill invocations.
 
 ## [v0.55.0] - 2026-12-02
 

@@ -23,7 +23,7 @@ import {
   MIN_CONCEPTS,
   MIN_DATED,
 } from "./lib/site.ts";
-import type { Site } from "./lib/site.ts";
+import type { OConcept, Site } from "./lib/site.ts";
 import { cmp } from "./lib/kinds.ts";
 import { inProduct, knowledgeProductOwner, knowledgeProducts, productLabel } from "./lib/decisions.ts";
 import {
@@ -42,6 +42,49 @@ import { MarkLegend, Timeline } from "./site/timeline.tsx";
 import { Matrix } from "./site/matrix.tsx";
 import "./knowledge.css";
 import { AreaHeader, AreaTabs, ProductFilter, useProductLabels } from "./area-tabs.tsx";
+
+// Use the site's displayed counts and contributors. The live lookup reads the
+// concept's full relations, which can include records outside a product filter.
+function topicTarget(site: Site, concept: OConcept, product: string) {
+  const members = site.members.get(concept.path) ?? [];
+  const neighbors = site.related.get(concept.path) ?? [];
+  const inputs = [
+    ...members.map((path) => ({ role: "member assertion", path })),
+    ...neighbors.map((path) => ({ role: "related concept", path })),
+  ];
+  const related = inputs.slice(0, 8).flatMap(({ role, path }) => {
+    const ref = site.byPath.get(path)?.ref;
+    return ref ? [{ role, ref }] : [];
+  });
+  return JSON.stringify({
+    v: 1,
+    label: label(concept),
+    inspection: {
+      primary: concept.ref,
+      related,
+      coverage: inputs.length === related.length && !site.incomplete.length ? "complete" : "partial",
+      values: {
+        members: members.length,
+        relatedConcepts: neighbors.length,
+        ...(product ? { product, lookupScope: "All products" } : {}),
+      },
+      lookups: [
+        {
+          tool: "ontology_query",
+          arguments: {
+            query: `query TopicInputs($ref: String!) {
+              node(ref: $ref) { ... on Concept {
+                linkedAssertions { path } linkingAssertions { path }
+                relatedConceptsSection { relatedConcepts { path } }
+              } }
+            }`,
+            variables: { ref: concept.path },
+          },
+        },
+      ],
+    },
+  });
+}
 
 type Tagged = { path: string; products: string[] | null };
 /** The site narrowed to one product's claims and sources (and those tagged for every product), with
@@ -149,7 +192,12 @@ function Topics({ site, product, dropped }: { site: Site; product: string; dropp
               <span role="columnheader">Members · Related</span>
             </div>
             {list.map((c) => (
-              <div role="row" key={c.path} className="ak-concept-row">
+              <div
+                role="row"
+                key={c.path}
+                className="ak-concept-row"
+                data-rhizome-cite={topicTarget(site, c, product)}
+              >
                 <span role="cell">
                   <RecordTitle site={site} path={c.path} />
                 </span>

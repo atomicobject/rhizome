@@ -144,6 +144,12 @@ export { RelativeTime, sharedLabelPrefix, typeLabel } from "./format";
 
 export { SendToChatButton, type SendToChatButtonProps } from "./sendToChatButton";
 
+export {
+  citeTarget,
+  type CiteTarget,
+  type ElementInspection,
+} from "../src/components/citations/citeDescriptor";
+
 export type { ViewConfig, ViewModule } from "./startView";
 
 export { OPEN_NOTE_MESSAGE };

@@ -169,24 +169,28 @@ export function nodeHref(ref: ViewNodeRef, options: OpenNodeOptions = {}) {
  * views, with optional view param values on the query.
  */
 export function workspaceViewHref(
-  id: string,
+  id: string | undefined,
   context: ViewContextInput = { kind: "standalone" },
   params?: Record<string, ViewParamValue>,
 ) {
   return withViewParams(workspaceViewPath(id, context), params);
 }
 
-function workspaceViewPath(id: string, context: ViewContextInput) {
+function workspaceViewPath(id: string | undefined, context: ViewContextInput) {
   if (context.kind === "node") return nodeHref(context.ref, { view: id });
 
-  if (context.kind === "standalone") return `/notes?${new URLSearchParams({ view: id })}`;
+  if (context.kind === "standalone") {
+    const view = id ?? context.view;
 
-  if (context.kind === "workspace") return `/notes?${new URLSearchParams({ presentation: id })}`;
+    return view ? `/notes?${new URLSearchParams({ view })}` : "/notes";
+  }
 
   const path =
     context.kind === "group"
       ? `/notes/group/${encodeURIComponent(context.group)}`
-      : `/notes/${formatTypeName(context.kind === "type" ? context.type : context.interface)}`;
+      : context.kind === "workspace"
+        ? "/notes"
+        : `/notes/${formatTypeName(context.kind === "type" ? context.type : context.interface)}`;
 
-  return `${path}?${new URLSearchParams({ presentation: id })}`;
+  return id ? `${path}?${new URLSearchParams({ presentation: id })}` : path;
 }

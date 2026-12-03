@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -9,6 +10,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/atomicobject/rhizome/pkg/app/agentchat/sessionmcp"
 )
 
 func (s *Server) handlePublicGraphQLSchema(w http.ResponseWriter, r *http.Request) {
@@ -82,4 +85,30 @@ func (s *Server) handlePublicGraphQL(w http.ResponseWriter, r *http.Request) {
 	setGenerationHeader(w, generation)
 	_, _ = w.Write(responseBody)
 	traceStep("write")
+}
+
+func (s *Server) chatOntologyQuery(ctx context.Context, args sessionmcp.OntologyQueryArgs) (string, error) {
+	const maxResultBytes = 64 << 10
+	ctx, cancel := context.WithTimeout(ctx, indexGateTimeout)
+	defer cancel()
+	generation, _ := s.indexGeneration(ctx)
+	// Use the public admission and execution path without detached cache work.
+	body, err := s.publicGraphQLBody(ctx, generation, false, OntologyQueryRequest{
+		Query: args.Query, Variables: args.Variables, OperationName: args.OperationName,
+	})
+	switch {
+	case errors.Is(err, errIndexInitializing):
+		return "", errIndexInitializing
+	case ctx.Err() != nil:
+		return "", ctx.Err()
+	case err != nil:
+		if len(err.Error()) > maxResultBytes {
+			return "", errors.New("ontology_query failed and its error exceeds 64 KiB")
+		}
+		return "", err
+	case len(body) > maxResultBytes:
+		return "", errors.New("ontology_query result exceeds 64 KiB. Select fewer fields or request fewer records and try again")
+	default:
+		return string(body), nil
+	}
 }

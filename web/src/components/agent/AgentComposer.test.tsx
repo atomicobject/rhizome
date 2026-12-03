@@ -1,7 +1,8 @@
-import { createRef, useState } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { createRef } from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentSkill } from "../../api/types";
+import { resetChatPaneForTests, setChatDraftText } from "../chat/chatSession";
 import { settingsWith, readyStatus } from "../AgentWorkspace.test-support";
 import { AgentComposer } from "./AgentComposer";
 import type { ChatAgent } from "./ChatAgentControls";
@@ -37,8 +38,7 @@ const agent = makeAgent();
 const props = {
   runningID: "",
   onError: vi.fn(),
-  draft: "",
-  onChange: vi.fn(),
+  draftKey: "session:test",
   onSubmit: vi.fn(),
   composerRef: createRef<HTMLTextAreaElement>(),
   busy: false,
@@ -47,7 +47,10 @@ const props = {
   agent,
 };
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetChatPaneForTests();
+});
 
 describe("AgentComposer", () => {
   it("names the chosen model and effort beside Send", () => {
@@ -64,12 +67,12 @@ describe("AgentComposer", () => {
     const send = screen.getByRole("button", { name: "Send" });
     expect(send).toBeDisabled();
     expect(send).not.toHaveClass("button--primary");
-    rerender(<AgentComposer {...props} draft="Explain this" />);
+    act(() => setChatDraftText(props.draftKey, "Explain this"));
     expect(send).toBeEnabled();
     expect(send).toHaveClass("button--primary");
     fireEvent.click(send);
-    expect(props.onSubmit).toHaveBeenCalledWith("Explain this");
-    rerender(<AgentComposer {...props} draft="Explain this" busy />);
+    expect(props.onSubmit).toHaveBeenCalled();
+    rerender(<AgentComposer {...props} busy />);
     expect(send).toBeDisabled();
     expect(send).not.toHaveClass("button--primary");
   });
@@ -82,23 +85,14 @@ describe("AgentComposer", () => {
       { name: "babysit-pr", description: "Monitor pull requests", scope: "user" },
     ]);
 
-    function Harness() {
-      const [draft, setDraft] = useState("");
-      const ref = createRef<HTMLTextAreaElement>();
-
-      return (
-        <AgentComposer
-          {...props}
-          agent={skillAgent}
-          draft={draft}
-          onChange={setDraft}
-          onSubmit={onSubmit}
-          composerRef={ref}
-        />
-      );
-    }
-
-    render(<Harness />);
+    render(
+      <AgentComposer
+        {...props}
+        agent={skillAgent}
+        onSubmit={onSubmit}
+        composerRef={createRef<HTMLTextAreaElement>()}
+      />,
+    );
     const input = screen.getByRole("textbox", { name: "Message" });
 
     fireEvent.focus(input);
@@ -127,5 +121,52 @@ describe("AgentComposer", () => {
     expect(screen.getByRole("listbox", { name: "Skills" })).toBeVisible();
     fireEvent.blur(input);
     expect(screen.queryByRole("listbox", { name: "Skills" })).toBeNull();
+  });
+
+  it("marks only complete invocations of the active provider's catalog, as editable text", () => {
+    const skillAgent = makeAgent([
+      { name: "client-harness-builder", description: "Builds harnesses", scope: "user" },
+    ]);
+
+    render(
+      <AgentComposer
+        {...props}
+        agent={skillAgent}
+        composerRef={createRef<HTMLTextAreaElement>()}
+      />,
+    );
+    const input = screen.getByRole("textbox", { name: "Message" });
+
+    const marked = () =>
+      [...document.querySelectorAll(".draft-field__mark")].map((mark) => mark.textContent);
+
+    // Codex is the active provider here, so `$` is its syntax; `/` stays prose.
+    fireEvent.change(input, {
+      target: {
+        value:
+          "Use $client-harness-builder, not $client-harness or /client-harness-builder in /usr/bin $client-harness-builder",
+      },
+    });
+    expect(input).toHaveValue(
+      "Use $client-harness-builder, not $client-harness or /client-harness-builder in /usr/bin $client-harness-builder",
+    );
+    // The first is followed by a comma, so it is not a complete token.
+    expect(marked()).toEqual(["$client-harness-builder"]);
+    expect(input).toHaveAccessibleDescription("Skill: client-harness-builder");
+
+    // The skill's chip shows it as written and opens its catalog description.
+    const chip = screen.getByRole("button", { name: "Skill: client-harness-builder" });
+
+    expect(chip).toHaveTextContent("$client-harness-builder");
+    fireEvent.click(chip);
+    expect(screen.getByRole("region", { name: "Skill: client-harness-builder" })).toHaveTextContent(
+      "Builds harnesses",
+    );
+
+    // Editing a letter makes it prose again.
+    fireEvent.change(input, { target: { value: "Use $client-harness-buildr" } });
+    expect(marked()).toEqual([]);
+    expect(input).not.toHaveAccessibleDescription();
+    expect(screen.queryByRole("button", { name: "Skill: client-harness-builder" })).toBeNull();
   });
 });

@@ -23,6 +23,7 @@ type Props = {
   deleteConfirmID: string;
   onSelect: (id: string) => void;
   onNew: () => void;
+  onOpenDraft?: () => void;
   onDelete: (id: string) => void;
   onRetry: () => void;
 };
@@ -35,6 +36,7 @@ export function AgentSessionRail({
   deleteConfirmID,
   onSelect,
   onNew,
+  onOpenDraft,
   onDelete,
   onRetry,
 }: Props) {
@@ -47,6 +49,13 @@ export function AgentSessionRail({
         </button>
       </div>
       <div className="agent-session-list">
+        {onOpenDraft && (
+          <div className="agent-session">
+            <button type="button" className="agent-session__open" onClick={onOpenDraft}>
+              Open unsent draft
+            </button>
+          </div>
+        )}
         {loading ? (
           <p className="agent-muted" role="status">
             Loading sessions…

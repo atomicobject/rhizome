@@ -41,7 +41,7 @@ import {
 import { capabilityFor, columnLabel } from "./ConfiguredViewModel";
 import { changedFields, changedFieldsByKey } from "../staging/stagedState";
 import { groupIdentity } from "./ConfiguredViewSave";
-import { RecordRailPortal } from "./recordRail";
+import { RecordRailPortal, SELECT_RECORD_FOR_CITATION } from "./recordRail";
 import { useRememberedExpansion } from "./useRememberedExpansion";
 import { useViewReorder } from "./useViewReorder";
 import { useRowSelection } from "./useRowSelection";
@@ -219,6 +219,25 @@ export function ConfiguredViewTable({
   );
 
   const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
+  const tableElement = useRef<HTMLTableElement>(null);
+  useEffect(() => {
+    const table = tableElement.current;
+
+    if (!active || !table) return;
+
+    const select = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      const row = rows.find((candidate) => configuredTableRowKey(candidate) === event.detail);
+
+      if (!row) return;
+      setSelectedRowKey(configuredTableRowKey(row));
+      event.preventDefault();
+    };
+
+    table.addEventListener(SELECT_RECORD_FOR_CITATION, select);
+
+    return () => table.removeEventListener(SELECT_RECORD_FOR_CITATION, select);
+  }, [active, rows]);
   const primaryColumnIndex = primaryColumn(columns, capabilities);
 
   // Checks, ranges, and select-all cover the rows on screen in their rendered
@@ -403,6 +422,7 @@ export function ConfiguredViewTable({
         </div>
       )}
       <table
+        ref={tableElement}
         className={`configured-view__table${summaryField ? " configured-view__table--two-line" : ""}`}
         // The title takes the slack; this keeps it at its minimum when nothing is left.
         style={{
@@ -450,7 +470,7 @@ export function ConfiguredViewTable({
       <div className="sr-only" aria-live="polite">
         {reorder.announcement}
       </div>
-      {checkedRows.length > 0 && onStageOps && (
+      {checkedRows.length > 0 && (
         <ConfiguredViewBulkBar
           rows={checkedRows}
           profile={profile}

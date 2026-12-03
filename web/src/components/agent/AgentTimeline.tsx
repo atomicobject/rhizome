@@ -2,6 +2,8 @@ import { useMemo } from "react";
 import type { AgentEvent, AgentMessage, AgentSubagentNode } from "../../api/types";
 import { isString, type JsonValue } from "../../api/parse";
 import { humanizeName } from "../../lib/labels";
+import { MessageCitations } from "../chat/CitationParts";
+import { citeTarget } from "../chat/citation";
 import { AssistantMarkdown } from "../markdown/AssistantMarkdown";
 import {
   blockIndex,
@@ -338,7 +340,12 @@ function MessageItem({ message, subagents }: { message: AgentMessage; subagents:
         <span>{humanizeName(message.role)}</span>
         <time>{formatTime(message.createdAt)}</time>
       </header>
-      <AssistantMarkdown>{message.content}</AssistantMarkdown>
+      {message.content ? (
+        <div className="agent-message__text" {...citeTarget(message)}>
+          <AssistantMarkdown>{message.content}</AssistantMarkdown>
+        </div>
+      ) : null}
+      <MessageCitations citations={message.citations} />
     </article>
   );
 }

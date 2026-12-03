@@ -16,6 +16,7 @@ import { editSessionFingerprint, type EditReadLifecycle } from "../staging/stage
 import { customViewHref, type ViewContext } from "../views/context";
 import { viewParamsIdentity, type ViewParamDeclaration, type ViewParams } from "../views/params";
 import type { BridgeServices } from "../views/viewBridge";
+import { frameCitation, type FrameCitation } from "./citations/frameCitation";
 
 /** What the active tab of one experience shows. */
 export type ExperienceShowing = {
@@ -45,6 +46,8 @@ export type Page = PhaseClock & {
   services: ExperienceShowing["services"];
   /** The last location posted, so an unchanged one is not posted twice. */
   posted: string;
+  /** Distinguishes location updates that reuse a navigation ID. */
+  revision: string;
 };
 
 /** A frame's clock starts at its creation, for its frame-wide phases. */
@@ -59,7 +62,7 @@ export type Frame = PhaseClock & {
   window: Window | null;
   ready: boolean;
   /** The page the frame last painted; the frame shows only while that is the active tab's. */
-  rendered: { tabId: string; navigationId: string } | null;
+  rendered: { tabId: string; navigationId: string; revision?: string } | null;
   suspended: boolean;
   shownAt: number;
   activeTab: string | null;
@@ -95,6 +98,7 @@ export type FrameView = {
   starting: boolean;
   /** The frame accepted its active tab's location, so it holds that tab's page. */
   onActivePage: boolean;
+  citation?: FrameCitation;
 };
 
 export const frameKey = ({
@@ -183,6 +187,9 @@ export const pageKey = (showing: ExperienceShowing) =>
     viewParamsIdentity(showing.declarations, showing.params),
   ]);
 
+export const locationKey = (navigationId: string, params: ViewParams) =>
+  JSON.stringify([navigationId, params]);
+
 /** A frame for an experience's first shown tab, not yet attached or located. */
 export function newFrame(showing: ExperienceShowing, id: number): Frame {
   const href = customViewHref(showing.viewId, showing.context, { hosted: true });
@@ -230,6 +237,18 @@ export function frameView(frame: Frame): FrameView {
     frame.rendered.tabId === frame.activeTab &&
     frame.rendered.navigationId === page?.navigationId;
 
+  const showing = frame.showing;
+
+  const citation =
+    active &&
+    painted &&
+    showing &&
+    page &&
+    frame.rendered?.revision === page.revision &&
+    page.posted === locationKey(page.navigationId, showing.params)
+      ? frameCitation(showing, `${showing.tabId}:${page.navigationId}:${page.revision}`)
+      : undefined;
+
   return {
     id: frame.id,
     experienceKey: frame.experienceKey,
@@ -239,6 +258,7 @@ export function frameView(frame: Frame): FrameView {
     visible: active && painted,
     starting: active && !painted,
     onActivePage: active && frame.acceptedTab === frame.activeTab,
+    citation,
   };
 }
 

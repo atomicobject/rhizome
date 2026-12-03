@@ -1,0 +1,89 @@
+{
+  "verifiedHead": "40ec1914e",
+  "surface": "Chromium, real Rhizome HTTP API, disposable vault, fixture agent driver",
+  "newChat": {
+    "test": "Hold chat creation, type and cite another passage, release creation, compare the stored message with the draft.",
+    "beforeFix": {
+      "sentText": "Record the original request.",
+      "sentQuotes": [
+        "A tiny TODO CLI"
+      ],
+      "draftText": "Record the original request.Keep this second request.",
+      "draftChips": [
+        "Citation 1: A tiny TODO CLI",
+        "Citation 2: keep a lightweight sync story for demos"
+      ],
+      "vault": "disposable browser fixture",
+      "harness": "E2E fixture driver"
+    },
+    "afterFix": {
+      "sentText": "Record the original request.",
+      "sentQuotes": [
+        "A tiny TODO CLI"
+      ],
+      "draftText": "Keep this second request.",
+      "draftChips": [
+        "Citation 2: keep a lightweight sync story for demos"
+      ],
+      "vault": "disposable browser fixture",
+      "harness": "E2E fixture driver"
+    }
+  },
+  "lostDelivery": {
+    "test": "Let the server commit the send; drop its response and the recovery read. Type a follow-up, restore the connection, and retry. Compare both HTTP requests and read stored messages.",
+    "beforeFix": {
+      "before": [
+        {
+          "text": "[e2e:native] Check the first captured passage.",
+          "id": "fc14a0d0-0160-4d7c-8d86-2ad8574665ee"
+        }
+      ],
+      "after": [
+        {
+          "text": "[e2e:native] Check the first captured passage.",
+          "id": "fc14a0d0-0160-4d7c-8d86-2ad8574665ee"
+        },
+        {
+          "text": "[e2e:native] Check the first captured passage.\n\nKeep my follow-up draft.",
+          "id": "15d18603-6645-4f7c-bf2b-2c5f1bffc77f"
+        }
+      ],
+      "posts": [
+        {
+          "text": "[e2e:native] Check the first captured passage.",
+          "id": "fc14a0d0-0160-4d7c-8d86-2ad8574665ee"
+        },
+        {
+          "text": "[e2e:native] Check the first captured passage.\n\nKeep my follow-up draft.",
+          "id": "15d18603-6645-4f7c-bf2b-2c5f1bffc77f"
+        }
+      ],
+      "draftText": ""
+    },
+    "afterFix": {
+      "before": [
+        {
+          "text": "[e2e:native] Check the first captured passage.",
+          "id": "18fd93ce-da76-4191-9144-d22433efb436"
+        }
+      ],
+      "after": [
+        {
+          "text": "[e2e:native] Check the first captured passage.",
+          "id": "18fd93ce-da76-4191-9144-d22433efb436"
+        }
+      ],
+      "posts": [
+        {
+          "text": "[e2e:native] Check the first captured passage.",
+          "id": "18fd93ce-da76-4191-9144-d22433efb436"
+        },
+        {
+          "text": "[e2e:native] Check the first captured passage.",
+          "id": "18fd93ce-da76-4191-9144-d22433efb436"
+        }
+      ],
+      "draftText": "Keep my follow-up draft."
+    }
+  }
+}

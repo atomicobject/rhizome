@@ -480,3 +480,46 @@ test("Curation discloses incomplete document counts", async ({ page }) => {
     "Counts below cover only what was read.",
   );
 });
+
+test("a topic row exposes the records behind its member count", async ({ page, request }) => {
+  await page.goto(area("overview"));
+
+  const topic = frame(page)
+    .getByRole("table", { name: "Concepts with member and Related Concepts counts" })
+    .getByRole("row")
+    .filter({ hasText: "Timetable" });
+
+  await expect(topic).toBeVisible();
+  const descriptor = await topic.getAttribute("data-rhizome-cite");
+  expect(descriptor).toBeTruthy();
+  const { inspection } = JSON.parse(descriptor!);
+  expect(inspection.primary.notePath).toContain("concept");
+  const lookup = inspection.lookups[0];
+  const response = await request.post("/api/v1/graphql", { data: lookup.arguments });
+  expect(response.ok()).toBe(true);
+  const result = await response.json();
+  expect(result.errors).toBeUndefined();
+  const concept = result.data.node;
+
+  const memberPaths = new Set(
+    [...concept.linkedAssertions, ...concept.linkingAssertions].map(
+      (record: { path: string }) => record.path,
+    ),
+  );
+
+  expect(memberPaths.size).toBe(inspection.values.members);
+
+  for (const entry of inspection.related) {
+    if (entry.role === "member assertion") expect(memberPaths.has(entry.ref.notePath)).toBe(true);
+  }
+
+  await page.getByRole("button", { name: "Select for chat", exact: true }).click();
+  await topic.click();
+  await page
+    .getByRole("region", { name: "Select for chat" })
+    .getByRole("button", { name: "Attach" })
+    .click();
+  await page.getByRole("button", { name: "Citation 1: Timetable", exact: true }).click();
+  await page.getByRole("button", { name: "Open source" }).click();
+  await expect(topic).toHaveAttribute("data-cited-source", "");
+});

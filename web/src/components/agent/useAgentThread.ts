@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { openReconnectingEventSource } from "../../api/eventStream";
 import {
+  type AgentMessageParts,
   getAgentEventsUrl,
   getAgentSession,
   sendAgentMessage,
@@ -21,8 +22,9 @@ import type {
   AgentSession,
   AgentSessionResponse,
   AgentSessionsResponse,
-  AgentViewContext,
 } from "../../api/types";
+import type { ChatSubmission } from "../chat/chatDraft";
+import { DeletedChatSend, isChatRejection, UnconfirmedChatSend } from "../chat/chatSession";
 import { joinDeltas } from "./AgentTimeline";
 import { answerPageRequest, type PageIdentity } from "./pageText";
 import { isTreeEvent } from "./subagentTree";
@@ -41,19 +43,26 @@ function mergeEvents(current: AgentEvent[], incoming: AgentEvent[]) {
   );
 }
 
+// A stored message replaces the optimistic one for the same send.
+const messageKey = (message: AgentMessage) =>
+  message.clientSubmissionId
+    ? `send:${message.clientSubmissionId}`
+    : `${message.role}:${message.content}`;
+
 function mergeMessages(current: AgentMessage[], incoming: AgentMessage[]) {
   const persisted = new Set(
-    incoming.flatMap((message) => (message.id > 0 ? [`${message.role}:${message.content}`] : [])),
+    incoming.flatMap((message) => (message.id > 0 ? [messageKey(message)] : [])),
   );
+
+  for (const message of current)
+    if (message.id > 0 && message.clientSubmissionId) persisted.add(messageKey(message));
 
   const byID = new Map<number, AgentMessage>();
 
-  for (const message of current) {
-    if (message.id < 0 && persisted.has(`${message.role}:${message.content}`)) continue;
+  for (const message of [...current, ...incoming]) {
+    if (message.id < 0 && persisted.has(messageKey(message))) continue;
     byID.set(message.id, message);
   }
-
-  for (const message of incoming) byID.set(message.id, message);
 
   return [...byID.values()].sort(
     (left, right) =>
@@ -286,14 +295,22 @@ export function useAgentThread(
     };
   }, [queryClient, sessionID, updateSession]);
 
-  /** Sends to `targetID`, which may be a session created for this message. Throws on failure. */
-  const send = async (targetID: string, content: string, context?: AgentViewContext) => {
+  /**
+   * Sends to `targetID`, which may be a session created for this message.
+   * Returns a server error if the message was saved but the turn failed to start.
+   * Throws when delivery cannot be confirmed.
+   */
+  const send = async (targetID: string, submission: ChatSubmission) => {
+    const { context, citations, clientSubmissionId } = submission;
+    const content = submission.text.trim();
+    const parts: AgentMessageParts = { context, citations, clientSubmissionId };
+
     const optimistic: AgentMessage = {
       id: -Date.now(),
       sessionId: targetID,
       role: "user",
       content,
-      context,
+      ...parts,
       createdAt: new Date().toISOString(),
     };
 
@@ -309,18 +326,49 @@ export function useAgentThread(
     const terminalsBefore = terminalEventsRef.current.get(targetID) ?? 0;
 
     try {
-      const response = await sendAgentMessage(targetID, content, context);
+      const response = await sendAgentMessage(targetID, content, parts);
       const { turnRunning: _stale, ...settled } = response.session;
       const turnEnded = (terminalEventsRef.current.get(targetID) ?? 0) !== terminalsBefore;
       // A thread that unmounted while the reply was on its way stopped hearing
       // the stream, so it cannot know the turn is still running.
       updateSession(targetID, turnEnded || !mounted.current ? settled : response.session);
 
-      if (turnEnded) setStartedID("");
+      if (!mounted.current)
+        void queryClient.invalidateQueries({ queryKey: queryKeys.agent.session(targetID) });
+
+      if (turnEnded || !response.session.turnRunning) setStartedID("");
     } catch (cause) {
+      const snapshot = await getAgentSession(targetID).catch(() => undefined);
+
+      if (snapshot) {
+        queryClient.setQueryData(queryKeys.agent.session(targetID), snapshot);
+        updateListed(targetID, snapshot.session);
+      } else {
+        updateSession(targetID, { turnRunning: false });
+      }
+
       setStartedID("");
-      updateSession(targetID, { turnRunning: false });
-      throw cause;
+      setThread((current) => ({
+        ...current,
+        messages: current.messages.filter((message) => message !== optimistic),
+      }));
+
+      const persisted = snapshot?.messages?.some(
+        (message) =>
+          message.id > 0 &&
+          message.role === "user" &&
+          message.clientSubmissionId === clientSubmissionId,
+      );
+
+      if (persisted) {
+        // A concrete rejection can come after persistence, when worker startup fails.
+        return isChatRejection(cause) ? cause : undefined;
+      }
+
+      if (snapshot?.session.archived) throw new DeletedChatSend();
+
+      if (snapshot && isChatRejection(cause)) throw cause;
+      throw new UnconfirmedChatSend(targetID, cause);
     } finally {
       setIsSending(false);
       setSendingID("");

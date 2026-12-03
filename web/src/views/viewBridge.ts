@@ -2,6 +2,7 @@
 // parsing what a framed view sends and carrying out the requests every host
 // frame shares. CustomViewFrame, the experience frame layer, and the panel
 // slot each own their frames and route messages here.
+import { isString } from "../api/parse";
 import type { NodeRef, OntologyEditOp } from "../api/types";
 import {
   CHAT_RESULT_MESSAGE,
@@ -69,7 +70,13 @@ export type ViewRequest =
   | { kind: "chat"; requestId: string; text: string; mode: ChatMode }
   | { kind: "frame-ready" }
   | { kind: "location-accepted"; tabId: string; navigationId: string }
-  | { kind: "location-rendered"; tabId: string; navigationId: string; at: number }
+  | {
+      kind: "location-rendered";
+      tabId: string;
+      navigationId: string;
+      at: number;
+      revision?: string;
+    }
   | { kind: "phase"; phase: ExperiencePhase; at: number }
   | { kind: "content-height"; height: number };
 
@@ -168,7 +175,9 @@ export function viewRequest(
       return { kind: "location-accepted", tabId, navigationId };
     const at = "at" in data && typeof data.at === "number" ? data.at : NaN;
 
-    return { kind: "location-rendered", tabId, navigationId, at };
+    const revision = "revision" in data && isString(data.revision) ? data.revision : undefined;
+
+    return { kind: "location-rendered", tabId, navigationId, at, revision };
   }
 
   if (data.type === PHASE_MESSAGE) {

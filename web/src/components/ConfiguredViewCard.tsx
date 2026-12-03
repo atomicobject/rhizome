@@ -1,3 +1,4 @@
+import { rowTarget } from "./nativeCitation";
 import "../collection-view-refinements.css";
 import {
   useLayoutEffect,
@@ -174,6 +175,7 @@ export function ConfiguredViewCard({
   return (
     <article
       className={`configured-card configured-card--${mode}${twoLineTitle ? " configured-card--two-line-title" : ""}${compact ? " configured-card--compact" : ""}${dirty ? " is-staged" : ""}${dragging ? " is-dragging" : ""}${className}`}
+      data-rhizome-cite={JSON.stringify(rowTarget(row, capabilities, title))}
       data-configured-card={configuredTableRowKey(row)}
       tabIndex={busy ? -1 : 0}
       inert={busy ? true : undefined}

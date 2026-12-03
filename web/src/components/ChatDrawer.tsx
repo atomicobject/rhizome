@@ -1,15 +1,12 @@
 // Chat, a tab of the app's one right pane (SPEC-0140). It talks to the same
 // agent chat sessions as the Agent page, and each message carries what the
 // user is looking at.
+import { CitePickToggle } from "./citations/CitationCapture";
 import { useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { queryKeys } from "../api/queryKeys";
-import {
-  createAgentSession,
-  getAgentSession,
-  interruptAgentSession,
-} from "../api/internalAgentClient";
+import { getAgentSession, interruptAgentSession } from "../api/internalAgentClient";
 import { ApiError } from "../api/client";
 import type { AgentSubagentNode, AgentViewContext } from "../api/types";
 import type { ChatMode } from "../lib/customViewMessages";
@@ -23,26 +20,38 @@ import { nodesByTurn, openRequests, ownFlow } from "./agent/subagentTree";
 import { SubagentView } from "./agent/SubagentView";
 import { useAgentThread } from "./agent/useAgentThread";
 import { useSubagentTree } from "./agent/useSubagentTree";
+import { ATTACH_CITATIONS_EVENT, citationsFromEvent } from "./chat/citation";
+import { hasUnconfirmedSend, isDraftEmpty } from "./chat/chatDraft";
 import {
+  attachChatCitations,
   beginChatSend,
   cancelChatSend,
   chatAvailable,
+  chatDraftKey,
   chatSendLive,
-  clearChatDraftIf,
+  createChatForSubmission,
   endChatSend,
+  moveChatDraft,
+  moveDraftFromDeletedChat,
   offerChatDraft,
   openChatSubagent,
   postChatSend,
+  readChatDraft,
   requestChatSend,
-  clearSentChildDraft,
-  setChatChildDraft,
+  retargetChatSubmission,
   setChatDraft,
+  setChatDraftError,
+  setChatDraftText,
   setChatSession,
+  settleChatSubmission,
   startNewChat,
   takeChatSubmit,
+  useChatDestination,
+  useChatDraft,
   useChatPane,
 } from "./chat/chatSession";
 import { ChatTimeline, ContextChip, Icon } from "./chat/ChatTimeline";
+import { DraftField } from "./chat/DraftField";
 import { boundedContext, CONTEXT_KIND_LABELS, useViewContext } from "./chat/viewContext";
 import { readSingleKey, typingIn } from "./KeyboardShortcuts";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
@@ -84,10 +93,31 @@ export const togglePane = () => keepingFocus(() => togglePaneOpen());
 // Only the active section's pane renders a chat panel.
 const chatShowing = () => Boolean(document.querySelector("[data-right-pane] .chat-panel"));
 
-/** Shows the pane on Chat and focuses the composer. */
-export function showChatPane() {
+/** Shows the pane on Chat and, unless told not to, focuses the composer. */
+export function showChatPane(focus = true) {
   if (!chatShowing()) keepingFocus(() => toggleChat(false));
-  requestAnimationFrame(() => document.querySelector<HTMLElement>(COMPOSER)?.focus());
+
+  if (focus) requestAnimationFrame(() => document.querySelector<HTMLElement>(COMPOSER)?.focus());
+}
+
+/**
+ * Takes captured citations (`attachToChat`) into the draft on screen, opening
+ * Chat when none shows. Focus stays where the person was working, and
+ * nothing is sent.
+ */
+export function useChatCitationReceiver() {
+  useEffect(() => {
+    const receive = (event: Event) => {
+      const { candidates, notice } = citationsFromEvent(event);
+
+      if ((candidates.length || notice) && attachChatCitations(candidates, notice) === "pane")
+        showChatPane(false);
+    };
+
+    window.addEventListener(ATTACH_CITATIONS_EVENT, receive);
+
+    return () => window.removeEventListener(ATTACH_CITATIONS_EVENT, receive);
+  }, []);
 }
 
 /**
@@ -203,7 +233,7 @@ function openInAgent(sessionID: string, subagentID: string) {
   const params = new URLSearchParams({ session: sessionID });
 
   if (subagentID) params.set("subagent", subagentID);
-  window.history.pushState({}, "", `/agent?${params.toString()}`);
+  window.history.pushState({ expandingChat: true }, "", `/agent?${params.toString()}`);
   notifyLocationChange();
 }
 
@@ -213,13 +243,13 @@ const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : 
 export function ChatHeaderActions() {
   const { sessionID, subagentID } = useChatPane();
 
-  if (!sessionID) return null;
-
   return (
     <div className="chat-pane-actions">
-      <button type="button" title="New chat" aria-label="New chat" onClick={startNewChat}>
-        <Icon d="M8 3.5v9M3.5 8h9" />
-      </button>
+      {sessionID ? (
+        <button type="button" title="New chat" aria-label="New chat" onClick={startNewChat}>
+          <Icon d="M8 3.5v9M3.5 8h9" />
+        </button>
+      ) : null}
       <button
         type="button"
         title="Open in Agent"
@@ -238,8 +268,13 @@ export function ChatPanel() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const { pathname, search } = useLocationSnapshot();
   const context = useViewContext();
-  const { sessionID, draft, sending, submit, subagentID, childDrafts } = useChatPane();
+  const { sessionID, sending, submit, subagentID } = useChatPane();
+  const draftKey = chatDraftKey(sessionID);
+  const draft = useChatDraft(draftKey);
+  const retry = hasUnconfirmedSend(draft);
+  const canSend = retry || !isDraftEmpty(draft);
   const [error, setError] = useState("");
+  const visibleError = error || draft.sendError;
   // The page whose context the user detached; moving on re-attaches.
   const [detachedFrom, setDetachedFrom] = useState<string | null>(null);
   const routeKey = `${pathname}?${search}`;
@@ -261,12 +296,19 @@ export function ChatPanel() {
   const requests = openRequests(sessionID, thread.events, tree.pending, closed);
   const subagent = subagentID ? tree.nodes.find((node) => node.id === subagentID) : undefined;
   const openSubagent = (node: AgentSubagentNode) => openChatSubagent(node.id);
+  const replyKey = subagent && subagent.origin !== "native" ? chatDraftKey(subagent.sessionId) : "";
+
+  // A citation joins the composer on screen; a read-only subagent has none,
+  // so it joins the conversation's, which shows.
+  useChatDestination(replyKey || draftKey, () => {
+    if (subagentID && !replyKey) openChatSubagent("");
+  });
 
   const session = thread.sessionQuery.data?.session;
   const agent = useChatAgent(session);
 
   const skills = useSkillAutocomplete({
-    draft,
+    draft: draft.text,
     onChange: setChatDraft,
     composerRef,
     agent,
@@ -294,6 +336,10 @@ export function ChatPanel() {
     if (!sessionGone) return;
     // A send still waiting would otherwise post to the deleted chat.
     cancelChatSend();
+    moveDraftFromDeletedChat(
+      sessionID,
+      session?.archived ? thread.sessionQuery.data?.messages : undefined,
+    );
     setChatSession("");
   }, [sessionGone]);
 
@@ -322,59 +368,84 @@ export function ChatPanel() {
     // Opening a subagent unmounts the log; returning mounts a new one.
   }, [Boolean(subagent)]);
 
-  const send = async (text: string) => {
-    const message = text.trim();
+  /** A suggested question goes through the same draft and retry path. */
+  const send = async (starter?: string) => {
+    if (running || blocked) return;
 
-    if (!message || running || blocked) return;
+    if (starter) {
+      const current = readChatDraft(draftKey);
 
-    const id = beginChatSend();
+      if (hasUnconfirmedSend(current) || !isDraftEmpty(current)) return;
+      setChatDraftText(draftKey, starter);
+    }
 
-    if (!id) return;
+    const attempt = beginChatSend(draftKey, attachContext ? boundedContext(context) : undefined);
+
+    if (!attempt) return;
+    const { id } = attempt;
+    let { submission } = attempt;
+    let key = draftKey;
+    let delivered = false;
+    let failure: unknown;
+
     pinned.current = true;
     setError("");
-    const sent = attachContext ? boundedContext(context) : undefined;
 
     try {
       // The open chat's agent decides whether it can take the message, so a
       // chat still loading is read first.
-      const open = sessionID
-        ? await queryClient
-            .ensureQueryData({
-              queryKey: queryKeys.agent.session(sessionID),
-              queryFn: ({ signal }) => getAgentSession(sessionID, { signal }),
-            })
-            .catch(() => undefined)
-        : undefined;
+      const open =
+        submission.unconfirmedSessionID === undefined && sessionID
+          ? await queryClient
+              .ensureQueryData({
+                queryKey: queryKeys.agent.session(sessionID),
+                queryFn: ({ signal }) => getAgentSession(sessionID, { signal }),
+              })
+              .catch(() => undefined)
+          : undefined;
 
       // Then the latest choice, including one made while the chat was read.
       if (!(await agent.saved()) || !chatSendLive(id)) return;
 
       // A choice of another agent starts a new chat with it, and so does an
       // open chat that could not be read, since its agent is unknown.
-      let target = !open || agent.startsNewChat(open.session.harness) ? "" : sessionID;
+      let target =
+        submission.unconfirmedSessionID ??
+        (!open || agent.startsNewChat(open.session.harness) ? "" : sessionID);
 
       // An agent chosen while the chat opened gets a chat of its own.
       while (!target) {
-        const created = await createAgentSession(message.slice(0, 48));
+        const created = await createChatForSubmission(submission);
 
         // A send stopped meanwhile must not select its chat over a newer one.
         if (!(await agent.saved()) || !chatSendLive(id)) return;
 
         if (!agent.startsNewChat(created.session.harness)) target = created.session.id;
+        else submission = retargetChatSubmission(draftKey, submission);
       }
 
-      if (target !== sessionID) setChatSession(target);
+      if (target !== sessionID) {
+        // The draft goes with its message, so a failure returns it there.
+        key = moveChatDraft(draftKey, chatDraftKey(target));
+        setChatSession(target);
+      }
 
       // A permission mode or model chosen while the chat opened is saved
       // before the message runs on it.
       if (!(await agent.saved())) return;
 
       if (!postChatSend(id)) return;
-      clearChatDraftIf(text);
-      await thread.send(target, message, sent);
+      const startupError = await thread.send(target, submission);
+
+      delivered = true;
+
+      if (startupError) setChatDraftError(chatDraftKey(target), startupError.message);
     } catch (cause) {
-      setError(errorText(cause));
+      failure = cause;
+
+      if (chatSendLive(id)) setChatDraftError(key, errorText(cause));
     } finally {
+      settleChatSubmission(submission, delivered, failure);
       endChatSend(id);
     }
   };
@@ -387,9 +458,9 @@ export function ChatPanel() {
       !agent.loaded || sessionGone || (sessionID !== "" && thread.sessionQuery.isPending);
 
     if (submit === null || running || loading) return;
-    const text = takeChatSubmit();
 
-    if (text && !blocked) void send(text);
+    // The view's text is the draft, so it sends as one.
+    if (takeChatSubmit() !== null && !blocked && !retry) void send();
   });
 
   const stop = async () => {
@@ -406,7 +477,7 @@ export function ChatPanel() {
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    void send(draft);
+    void send();
   };
 
   const dock = (
@@ -441,20 +512,17 @@ export function ChatPanel() {
           nodes={tree.nodes}
           rootEvents={thread.events}
           compact
-          draft={childDrafts.get(subagent.sessionId) ?? ""}
           describePage={describePage}
           footer={
             <>
-              {error ? (
+              {visibleError ? (
                 <p className="chat-error chat-error--composer" role="alert">
-                  {error}
+                  {visibleError}
                 </p>
               ) : null}
               {dock}
             </>
           }
-          onDraft={(text) => setChatChildDraft(subagent.sessionId, text)}
-          onSent={(text) => clearSentChildDraft(subagent.sessionId, text)}
           onBack={() => openChatSubagent("")}
           onOpen={openSubagent}
           onError={setError}
@@ -477,7 +545,7 @@ export function ChatPanel() {
           pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
         }}
       >
-        {empty && !blocked && !(sessionID && thread.sessionQuery.isPending) ? (
+        {empty && !canSend && !blocked && !(sessionID && thread.sessionQuery.isPending) ? (
           <div className="chat-drawer__empty">
             <p>Ask about what you're looking at.</p>
             <div className="chat-starters">
@@ -501,48 +569,37 @@ export function ChatPanel() {
           }}
         />
       </div>
-      {error ? (
+      {visibleError ? (
         <p className="chat-error chat-error--composer" role="alert">
-          {error}
+          {visibleError}
         </p>
       ) : null}
       {dock}
       <form className="agent-composer chat-composer" onSubmit={onSubmit}>
         <ChatAgentNotice agent={agent} />
         <div className="agent-composer__frame">
-          <div className="chat-composer__context">
-            {attachContext ? (
-              <ContextChip context={context} onRemove={() => setDetachedFrom(routeKey)} />
-            ) : (
-              <button type="button" className="chat-attach" onClick={() => setDetachedFrom(null)}>
-                + {CONTEXT_KIND_LABELS[context.kind]} “{context.title}”
-              </button>
-            )}
-          </div>
-          <textarea
-            ref={composerRef}
-            value={draft}
-            aria-label="Message"
+          <DraftField
+            draftKey={draftKey}
+            fieldRef={composerRef}
+            skills={skills}
+            leading={
+              attachContext ? (
+                <ContextChip context={context} onRemove={() => setDetachedFrom(routeKey)} />
+              ) : (
+                <button type="button" className="chat-attach" onClick={() => setDetachedFrom(null)}>
+                  + {CONTEXT_KIND_LABELS[context.kind]} “{context.title}”
+                </button>
+              )
+            }
             placeholder={`Ask about ${context.title}…`}
             rows={2}
-            {...skills.ariaProps}
-            onFocus={(event) => skills.onFocus(event.currentTarget)}
-            onBlur={(event) => skills.onBlur(event.relatedTarget)}
-            onSelect={(event) => skills.onSelect(event.currentTarget)}
-            onChange={(event) => {
-              setChatDraft(event.target.value);
-              skills.onChangeSelection(event.currentTarget);
-            }}
             onKeyDown={(event) => {
-              if (skills.handleKeyDown(event)) return;
-
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
-                void send(draft);
+                void send();
               }
             }}
           />
-          {skills.popover}
           <div className="agent-composer__bar">
             <ChatAgentControls agent={agent} />
             {running ? (
@@ -552,10 +609,10 @@ export function ChatPanel() {
             ) : (
               <button
                 type="submit"
-                className={`button${draft.trim() ? " button--primary" : ""}`}
-                disabled={!draft.trim() || blocked}
+                className={`button${canSend ? " button--primary" : ""}`}
+                disabled={!canSend || blocked}
               >
-                Send
+                {retry ? "Retry send" : "Send"}
               </button>
             )}
           </div>
@@ -571,7 +628,7 @@ type DrawerStyle = CSSProperties & { "--pane-width": string };
  * The right pane for sections with nothing of their own to show there, so it
  * holds only Chat. Notes hosts Chat as a tab of its own pane instead.
  */
-export function ChatDrawer() {
+export function ChatDrawer({ showPagePicker = false }: { showPagePicker?: boolean } = {}) {
   const ref = useRef<HTMLElement>(null);
   const panes = useShellPanes();
 
@@ -619,6 +676,7 @@ export function ChatDrawer() {
             Chat
           </button>
         </div>
+        {showPagePicker ? <CitePickToggle /> : null}
         <ChatHeaderActions />
         <button
           type="button"

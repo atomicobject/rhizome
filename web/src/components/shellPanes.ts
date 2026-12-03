@@ -141,6 +141,11 @@ export function setPaneOwnContent(own: boolean) {
   if (current().own !== own) update(() => ({ own }));
 }
 
+export function openRecordPane() {
+  const narrow = window.matchMedia?.(NARROW_QUERY).matches ?? false;
+  update(() => ({ chat: false, ...(narrow ? { overlayOpen: true } : { paneCollapsed: false }) }));
+}
+
 export function setPaneChat(chat: boolean) {
   update(() => ({ chat }));
 }

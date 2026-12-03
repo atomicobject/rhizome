@@ -1,5 +1,6 @@
 @import "./agent-composer.css";
 @import "./agent-subagents.css";
+@import "./agent-citations.css";
 
 /* The session list sits in the shared workbench sidebar (SPEC-0128) and the
    chat in its inset panel. */

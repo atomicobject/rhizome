@@ -65,6 +65,7 @@ type Page = {
   shownAt: number;
   /** Advances with every location for the page, so each gets a rendered message. */
   serial: number;
+  revision?: string;
 };
 
 // A location message before its fields are checked; structured clone keeps undefined fields.
@@ -74,6 +75,7 @@ type LocationFields = {
   invocation?: unknown;
   params?: unknown;
   generation?: unknown;
+  revision?: unknown;
 };
 
 type FrameState = { pages: readonly Page[]; activeTabId: string | null; suspended: boolean };
@@ -240,6 +242,7 @@ export function createExperienceFrame(options: FrameOptions) {
 
   const locate = (message: LocationFields) => {
     const { tabId, navigationId } = message;
+    const revision = isString(message.revision) ? message.revision : undefined;
 
     if (!isString(tabId) || !isString(navigationId)) return;
     post({ type: LOCATION_ACCEPTED_MESSAGE, tabId, navigationId });
@@ -312,6 +315,8 @@ export function createExperienceFrame(options: FrameOptions) {
         serial: 0,
       };
     }
+
+    page.revision = revision;
 
     // A location shows its tab, so it also ends a suspension.
     const showing = state.activeTabId !== tabId || state.suspended;
@@ -400,6 +405,7 @@ function Painted({ page, visible }: { page: Page; visible: boolean }) {
         type: LOCATION_RENDERED_MESSAGE,
         tabId: binding.tabId,
         navigationId: binding.navigationId,
+        revision: page.revision,
         at: now(),
       }),
     );

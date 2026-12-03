@@ -4,6 +4,7 @@ import type { NativeSourceContent, NativeSourceValue } from "../api/nativeSource
 import type { NodeWorkspace } from "../api/types";
 import { isContentNode } from "../api/types";
 import { DisclosureChevron } from "./DisclosureChevron";
+import { recordTarget } from "./nativeCitation";
 
 type Props = { source: NativeSourceContent; workspace: NodeWorkspace };
 
@@ -11,7 +12,17 @@ function keyLabel(key: string | number): string {
   return isString(key) && (!key || /^\d+$/.test(key)) ? JSON.stringify(key) : String(key);
 }
 
-function Value({ value, depth = 0 }: { value: NativeSourceValue; depth?: number }) {
+type PropertyTarget = (key: string | number, value: NativeSourceValue) => string;
+
+function Value({
+  value,
+  depth = 0,
+  propertyTarget,
+}: {
+  value: NativeSourceValue;
+  depth?: number;
+  propertyTarget?: PropertyTarget;
+}) {
   switch (value.kind) {
     case "object": {
       const entries = value.entries || [];
@@ -21,7 +32,11 @@ function Value({ value, depth = 0 }: { value: NativeSourceValue; depth?: number 
       return (
         <dl className="native-record__map">
           {entries.map((entry, index) => (
-            <div key={index} className="native-record__property">
+            <div
+              key={index}
+              className="native-record__property"
+              data-rhizome-cite={propertyTarget?.(entry.key, entry.value)}
+            >
               <dt>
                 <code>{entry.keyText || keyLabel(entry.key)}</code>
               </dt>
@@ -42,7 +57,7 @@ function Value({ value, depth = 0 }: { value: NativeSourceValue; depth?: number 
       return (
         <ol className="native-record__list">
           {items.map((item, index) => (
-            <li key={index}>
+            <li key={index} data-rhizome-cite={propertyTarget?.(index, item)}>
               <Branch value={item} depth={depth} />
             </li>
           ))}
@@ -157,6 +172,17 @@ function remainingValue({ source, workspace }: Props): NativeSourceValue {
 
 export function NativeRecordValue({ source, workspace }: Props) {
   const [completeOpen, setCompleteOpen] = useState(false);
+
+  // A source key can differ from the ontology field. Preserve its actual
+  // address and the owning record so inspection can read both representations.
+  const propertyTarget: PropertyTarget = (key, value) => {
+    const address = `${source.address || ""}/${String(key).replaceAll("~", "~0").replaceAll("/", "~1")}`;
+
+    return JSON.stringify(
+      recordTarget(keyLabel(key), workspace.node.ref, { address, value }, [], address),
+    );
+  };
+
   const remaining = remainingValue({ source, workspace });
 
   const omitted =
@@ -173,7 +199,7 @@ export function NativeRecordValue({ source, workspace }: Props) {
           <h2 className="section-heading">
             {omitted ? "Additional properties" : "Record properties"}
           </h2>
-          <Value value={remaining} />
+          <Value value={remaining} propertyTarget={propertyTarget} />
         </>
       )}
       <details
@@ -187,7 +213,7 @@ export function NativeRecordValue({ source, workspace }: Props) {
         <p className="native-record__location">
           <code>{source.address || "/"}</code>
         </p>
-        {omitted && completeOpen && <Value value={source.value} />}
+        {omitted && completeOpen && <Value value={source.value} propertyTarget={propertyTarget} />}
       </details>
     </section>
   );

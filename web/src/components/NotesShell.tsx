@@ -16,6 +16,7 @@ import { DiagnosticRegion } from "../diagnostics/DiagnosticRegion";
 import { vaultLabel } from "../lib/labels";
 import { nodeReadOnlyReason } from "../lib/readOnly";
 import { HomeTab } from "./HomeTab";
+import { CitePickToggle } from "./citations/CitationCapture";
 import { EDITOR_DRAFTS_CHANGED_EVENT, hasPersistedEditorDrafts } from "./editing/draftStorage";
 import { flushEditors } from "./editing/editorFlush";
 import { useFocusRegions } from "./focusManagement";
@@ -724,15 +725,17 @@ export function NotesShell({ active = true }: { active?: boolean }) {
   // active collection view. With neither, it stays closed. A first selection
   // opens it a beat later, so the second click of a double-click still lands
   // on the row instead of a table the opening pane just narrowed.
-  const record = useSettledTrue(
-    recordRail.showing && recordRail.selected && tabs.activeTab.kind !== "note",
-    RECORD_PANE_DELAY_MS,
-  );
+  const recordSelected =
+    recordRail.showing && recordRail.selected && tabs.activeTab.kind !== "note";
 
-  // Selecting a row shows its record, even over Chat.
+  const settledRecord = useSettledTrue(recordSelected, RECORD_PANE_DELAY_MS);
+  const record = settledRecord || (recordSelected && !panes.paneCollapsed);
+
+  // Choose Record on selection. The delay only opens the pane; it must
+  // not switch tabs after a subsequent Add to chat.
   useEffect(() => {
-    if (record) setPaneChat(false);
-  }, [record]);
+    if (recordSelected) setPaneChat(false);
+  }, [recordSelected]);
 
   // The pane has something of Notes' own for a note or a selected record;
   // elsewhere, such as Home, it shows only once the person chooses Chat.
@@ -931,6 +934,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
             onClose={closeTab}
             hidden={soloHome}
           />
+          <CitePickToggle disabled={editSession.editing} />
           {editApplies ? (
             <div className="notes-shell__session">
               <OntologyEditSessionPanel
