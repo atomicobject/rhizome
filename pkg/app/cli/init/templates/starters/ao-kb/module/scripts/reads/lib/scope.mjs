@@ -64,6 +64,15 @@ export function reaches(products, aoProducts, { missingIsShared }) {
   return list.includes('*') || list.some(p => aoProducts.includes(p));
 }
 
+// Match the knowledge compiler's owned folders before reading shared-note tags.
+export function knowledgeProductTags(path, tagged, products) {
+  const [root, folder, child, ...rest] = (path ?? '').split('/');
+  if (!folder || !child || !['assertions', 'sources', 'concepts', 'artifacts'].includes(root)) return tagged;
+  if (products.includes(folder)) return [folder];
+  if (root === 'artifacts' && rest.length && !folder.startsWith('_') && products.includes(child)) return [child];
+  return tagged;
+}
+
 /**
  * Whether a model record's effective product tags reach the AO call's products, by the binding
  * compiler's admission. A marked projection holds only the selected product's records: the

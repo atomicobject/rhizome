@@ -99,7 +99,10 @@ let archived = 0, outOfScope = 0, counted = 0, membershipUnknown = 0;
 for (const row of rows) {
   const value = needsTags ? lib.modelProductTags(row, containers) : productField ? row[productField] : undefined;
   if (needsTags && value === undefined) { membershipUnknown++; continue; }
-  if (!(isModel ? lib.modelReaches(value, scope, aoProducts) : lib.reaches(value, aoProducts, { missingIsShared: true }))) { outOfScope++; continue; }
+  const reaches = isModel
+    ? lib.modelReaches(value, scope, aoProducts)
+    : lib.reaches(lib.knowledgeProductTags(row.path, value, scope.products), aoProducts, { missingIsShared: true });
+  if (!reaches) { outOfScope++; continue; }
   if (!includeArchived && /(^|\/)_archived\//.test(row.path ?? '')) { archived++; continue; }
   counted++;
   // A list field counts the record once under each value; a missing value is its own group.

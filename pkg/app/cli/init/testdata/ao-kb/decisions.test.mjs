@@ -7,9 +7,28 @@ import {
   parseTensions,
   settledBy,
   settlement,
+  toConflict,
   toModelQuestion,
   toScopeCall,
 } from "../../templates/starters/ao-kb/module/views/knowledge/lib/decisions.ts";
+
+test("a person's override controls whether a conflict is blocking", () => {
+  const conflict = (impact, override) => toConflict({
+    title: "cf-001 Synthetic conflict",
+    ref: {},
+    assertions: [],
+    fields: [
+      { label: "Impact", value: impact },
+      { label: "Impact override", value: override },
+    ],
+  });
+  assert.equal(conflict("sideline", "blocking").blocking, true);
+  assert.equal(conflict("sideline", " Blocking ").blocking, true);
+  assert.equal(conflict("blocking", "sideline").blocking, false);
+  assert.equal(conflict("blocking", "—").blocking, true);
+  assert.equal(conflict("blocking", " ").blocking, true);
+  assert.equal(conflict("blocking", "unknown").blocking, true);
+});
 
 test("recording a product scope call names its authored file and decision log", () => {
   const notePath = "products/alpha/artifacts/_assets/_model/scope-questions.yaml";

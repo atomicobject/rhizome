@@ -4,7 +4,7 @@
 import { noteBody } from "./locators.ts";
 import { productsOf } from "./model.ts";
 import { canonicalEdges, makeResolver } from "./relations.ts";
-import { declaredConnections } from "./knowledge.ts";
+import { conflictImpact, declaredConnections } from "./knowledge.ts";
 import type { Declaring } from "./knowledge.ts";
 
 export type Claim = {
@@ -225,7 +225,7 @@ export function toConflict(raw: RawConflict): Conflict {
     claims: raw.assertions.map((a) => slugOf(a.path)),
     state,
     open: state.startsWith("open"),
-    blocking: fields.Impact === "blocking",
+    blocking: conflictImpact(raw) === "blocking",
     dependents: [
       // AO records model dependents as "X rests on Y" and artifact dependents as "X cites Y".
       ...(fields["Dependent reasons"] ?? "").matchAll(/([\w-]+) (rests on|cites) ([\w-]+)/g),

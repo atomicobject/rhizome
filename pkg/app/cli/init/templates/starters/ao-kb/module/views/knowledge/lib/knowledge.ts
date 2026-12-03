@@ -344,10 +344,15 @@ export function conflictPair(c: Conflict, resolve: (r: string) => string | undef
     .map((m) => resolve(m[1]))
     .filter((v): v is string => !!v);
 }
-export function conflictField(c: Conflict, field: string) {
+export function conflictField(c: Pick<Conflict, "fields">, field: string) {
   return c.fields.find(
     (f) => f.label.replace(/\*/g, "").replace(/:$/, "").toLowerCase() === field.toLowerCase(),
   )?.value;
+}
+
+export function conflictImpact(c: Pick<Conflict, "fields">) {
+  const override = conflictField(c, "Impact override")?.trim().toLowerCase();
+  return override === "blocking" || override === "sideline" ? override : conflictField(c, "Impact");
 }
 export function observations(data: Knowledge, today: string): Record<string, Observation[]> {
   const graph = relationships(data),

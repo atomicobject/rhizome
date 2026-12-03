@@ -15,6 +15,7 @@ import {
   POSITIONAL,
   claimText,
   conflictField,
+  conflictImpact,
   conflictPair,
   dateNumber,
   isPositional,
@@ -82,7 +83,7 @@ function ContradictionSummary({
         {found.conflicts.length
           ? found.conflicts.map((c, i) => {
               const state = conflictField(c, "State") || "state not recorded";
-              const impact = conflictField(c, "Impact override") || conflictField(c, "Impact");
+              const impact = conflictImpact(c);
               const risk = state === "open" && impact === "blocking";
               return (
                 <span key={c.title}>
