@@ -1,6 +1,7 @@
 // One chat destination's unsent message: its text, the citations attached to
 // it, and the references the person inserted to them. Pure; the pane's store
 // (chatSession.ts) holds one per destination.
+import type { AgentViewContext } from "../../api/types";
 import {
   byteLength,
   type ChatCitation,
@@ -21,7 +22,14 @@ export type ChatSubmission = {
   mentions: ChatMention[];
   /** Stays the same when the same content is sent again after a failure. */
   clientSubmissionId: string;
+  context?: AgentViewContext;
+  /** A previous attempt lost its reply. An empty ID means chat creation. */
+  unconfirmedSessionID?: string;
 };
+
+type DraftDelivery = { status: "sending" | "unconfirmed"; submission: ChatSubmission };
+
+export type SendOutcome = "delivered" | "failed" | { unconfirmedSessionID: string };
 
 export type ChatDraft = {
   text: string;
@@ -29,8 +37,8 @@ export type ChatDraft = {
   mentions: ChatMention[];
   /** The next citation's number. Removing one never renumbers the others. */
   next: number;
-  /** A send waiting for its reply; it returns to the draft if the send fails. */
-  inflight?: ChatSubmission;
+  /** The submitted message stays separate from the next draft until settled. */
+  delivery?: DraftDelivery;
   /** A submission's reserved id, reused for the same snapshot. */
   retry?: { id: string; fingerprint: string };
   /** Why the last attachment did not all fit. */
@@ -51,9 +59,11 @@ export const EMPTY_DRAFT: ChatDraft = {
 export const isDraftEmpty = (draft: ChatDraft) =>
   !draft.text.trim() && draft.citations.length === 0;
 
+export const hasUnconfirmedSend = (draft: ChatDraft) => draft.delivery?.status === "unconfirmed";
+
 /** Holds nothing worth keeping, so the store can forget it. */
 export const isDraftBlank = (draft: ChatDraft) =>
-  !draft.text && !draft.citations.length && !draft.inflight && !draft.notice && !draft.sendError;
+  !draft.text && !draft.citations.length && !draft.delivery && !draft.notice && !draft.sendError;
 
 const fingerprint = (text: string, citations: ChatCitation[]) => JSON.stringify([text, citations]);
 
@@ -108,7 +118,7 @@ export function withCitations(
   captureNotice = "",
 ): ChatDraft {
   const citations = [...draft.citations];
-  const pending = draft.inflight?.citations ?? [];
+  const pending = draft.delivery?.submission.citations ?? [];
   let next = draft.next;
   let refused = 0;
   const reasons = new Set<string>();
@@ -203,7 +213,7 @@ export function withNote(draft: ChatDraft, id: string, note: string): ChatDraft 
     return note.trim() ? { ...rest, note } : rest;
   });
 
-  const reason = citationBudget([...(draft.inflight?.citations ?? []), ...citations]);
+  const reason = citationBudget([...(draft.delivery?.submission.citations ?? []), ...citations]);
 
   return reason ? { ...draft, notice: reason } : { ...draft, citations, notice: "" };
 }
@@ -226,12 +236,17 @@ export function withMention(draft: ChatDraft, id: string, start: number): ChatDr
   };
 }
 
-/**
- * The draft as one send, named so a retry of the same content is recognized.
- * Null when there is nothing to send or a send of it is waiting.
- */
-export function prepareSubmission(draft: ChatDraft, mintID: () => string): ChatSubmission | null {
-  if (draft.inflight || isDraftEmpty(draft)) return null;
+export function prepareSubmission(
+  draft: ChatDraft,
+  mintID: () => string,
+  context?: AgentViewContext,
+): ChatSubmission | null {
+  if (draft.delivery?.status === "sending") return null;
+
+  // A new attempt object keeps an earlier completion from settling this retry.
+  if (draft.delivery) return { ...draft.delivery.submission };
+
+  if (isDraftEmpty(draft)) return null;
 
   const print = fingerprint(draft.text, draft.citations);
 
@@ -240,43 +255,33 @@ export function prepareSubmission(draft: ChatDraft, mintID: () => string): ChatS
     citations: draft.citations,
     mentions: draft.mentions,
     clientSubmissionId: draft.retry?.fingerprint === print ? draft.retry.id : mintID(),
+    context,
   };
 }
 
-export function reserveSubmission(draft: ChatDraft, submission: ChatSubmission): ChatDraft {
-  const print = fingerprint(submission.text, submission.citations);
-
-  return fingerprint(draft.text, draft.citations) === print
-    ? { ...draft, retry: { id: submission.clientSubmissionId, fingerprint: print } }
-    : draft;
-}
-
-/**
- * Empties the draft as its message goes, holding the message until the send
- * settles. A draft the person changed since sending stays as they left it.
- */
 export function takeSubmission(draft: ChatDraft, submission: ChatSubmission): ChatDraft {
-  if (
-    draft.inflight ||
-    fingerprint(draft.text, draft.citations) !== fingerprint(submission.text, submission.citations)
-  )
-    return draft;
+  const delivery: DraftDelivery = { status: "sending", submission };
 
-  return { ...EMPTY_DRAFT, next: draft.next, inflight: submission };
+  return hasUnconfirmedSend(draft)
+    ? { ...draft, delivery, sendError: undefined }
+    : { ...EMPTY_DRAFT, next: draft.next, delivery };
 }
 
-/**
- * Ends a send. A delivered one is forgotten; numbering restarts once the
- * draft holds no citations. A failed one returns ahead of anything typed
- * since, and keeps its id for a retry when nothing was.
- */
-export function settleDraft(draft: ChatDraft, submissionID: string, delivered: boolean): ChatDraft {
-  const sent = draft.inflight;
+export function settleDraft(
+  draft: ChatDraft,
+  sent: ChatSubmission,
+  outcome: SendOutcome,
+): ChatDraft {
+  if (draft.delivery?.status !== "sending" || draft.delivery.submission !== sent) return draft;
 
-  if (sent?.clientSubmissionId !== submissionID) return draft;
+  if (outcome === "delivered")
+    return { ...draft, delivery: undefined, next: draft.citations.length ? draft.next : 1 };
 
-  if (delivered)
-    return { ...draft, inflight: undefined, next: draft.citations.length ? draft.next : 1 };
+  if (outcome !== "failed")
+    return {
+      ...draft,
+      delivery: { status: "unconfirmed", submission: { ...sent, ...outcome } },
+    };
 
   if (!draft.text && !draft.citations.length)
     return {
@@ -284,15 +289,15 @@ export function settleDraft(draft: ChatDraft, submissionID: string, delivered: b
       text: sent.text,
       citations: sent.citations,
       mentions: sent.mentions,
-      inflight: undefined,
+      delivery: undefined,
       retry: { id: sent.clientSubmissionId, fingerprint: fingerprint(sent.text, sent.citations) },
     };
 
-  const shift = sent.text.length + 2;
+  const shift = sent.text ? sent.text.length + 2 : 0;
 
   return {
     ...draft,
-    text: `${sent.text}\n\n${draft.text}`,
+    text: sent.text && draft.text ? `${sent.text}\n\n${draft.text}` : sent.text || draft.text,
     citations: [...sent.citations, ...draft.citations],
     mentions: [
       ...sent.mentions,
@@ -302,6 +307,6 @@ export function settleDraft(draft: ChatDraft, submissionID: string, delivered: b
         end: mention.end + shift,
       })),
     ],
-    inflight: undefined,
+    delivery: undefined,
   };
 }

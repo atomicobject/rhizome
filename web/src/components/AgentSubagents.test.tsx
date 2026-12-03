@@ -13,7 +13,7 @@ import type {
 } from "../api/types";
 import { queryKeys } from "../api/queryKeys";
 import { withFakeEventSource } from "../test/fakeEventSource";
-import { deferredReply, withFakeFetch } from "../test/fakeFetch";
+import { deferredReply, jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { EMPTY_DRAFT, setQuestionDraft, useAttention } from "./agent/attentionStore";
 import { useSubagentTree } from "./agent/useSubagentTree";
@@ -307,6 +307,48 @@ describe("Subagents on the Agent page", () => {
     expect(await screen.findByText("Split this up")).toBeVisible();
     expect(window.location.search).toBe("?session=root");
     expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
+  });
+
+  it("retries a subagent reply with its original id and leaves newer typing in the composer", async () => {
+    serveRoot(http, tree({ nodes: [{ ...research, status: "completed" }, links] }));
+    serveChild(http, "idle");
+    const path = "/api/agent/sessions/child-1";
+    const response = deferredReply<never>();
+    const child = session({ id: "child-1", title: "Research notes", turnRunning: false });
+    let saved: string | null = null;
+    http.on("POST", `${path}/messages`, ({ body }) => {
+      if (saved === null) {
+        saved = body;
+
+        return response.promise;
+      }
+
+      return jsonReply({ session: child }, 202);
+    });
+    render(<AgentWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Research notes" }));
+    await screen.findByText("Child result: Research notes");
+
+    const composer = screen.getByRole("textbox", { name: "Message to subagent" });
+    fireEvent.change(composer, { target: { value: "Check tags" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(saved).not.toBeNull());
+    fireEvent.change(composer, { target: { value: "Then read the index" } });
+    http.on("GET", path, () => {
+      throw new Error("Recovery lost");
+    });
+    await act(async () => response.reject(new Error("Reply lost")));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Reply lost");
+    expect(composer).toHaveValue("Then read the index");
+    fireEvent.click(screen.getByRole("button", { name: "Retry send" }));
+    await screen.findByRole("button", { name: "Send" });
+    expect(JSON.parse(saved!)).toEqual({
+      content: "Check tags",
+      clientSubmissionId: expect.any(String),
+    });
+    expect(http.requests("POST", `${path}/messages`)[1]?.body).toBe(saved);
+    expect(composer).toHaveValue("Then read the index");
   });
 
   it("shows a CLI's own subagent read-only from its owner's events, outside the root's reply", async () => {

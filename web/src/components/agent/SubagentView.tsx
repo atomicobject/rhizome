@@ -8,11 +8,9 @@ import { ApiError } from "../../api/client";
 import { cancelAgentSubagent } from "../../api/internalAgentClient";
 import type { AgentEvent, AgentSubagentNode } from "../../api/types";
 import { ChatTimeline } from "../chat/ChatTimeline";
-import { isDraftEmpty } from "../chat/chatDraft";
+import { hasUnconfirmedSend, isDraftEmpty } from "../chat/chatDraft";
 import {
   chatDraftKey,
-  prepareChatSubmission,
-  readChatDraft,
   setChatDraftError,
   settleChatSubmission,
   takeChatSubmission,
@@ -44,17 +42,17 @@ function SubagentComposer({
   send: ReturnType<typeof useAgentThread>["send"];
 }) {
   const [notice, setNotice] = useState("");
-  const [sending, setSending] = useState(false);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const key = chatDraftKey(sessionID);
   const draft = useChatDraft(key);
-  const empty = isDraftEmpty(draft);
+  const retry = hasUnconfirmedSend(draft);
+  const canSend = (retry || !isDraftEmpty(draft)) && draft.delivery?.status !== "sending";
   const error = draft.sendError || notice;
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
 
-    if (isDraftEmpty(readChatDraft(key)) || sending) return;
+    if (!canSend) return;
 
     if (running) {
       setNotice(STOP_FIRST);
@@ -62,33 +60,28 @@ function SubagentComposer({
       return;
     }
 
-    const submission = prepareChatSubmission(key);
+    const submission = takeChatSubmission(key);
 
     if (!submission) return;
     let delivered = false;
+    let failure: unknown;
 
-    setSending(true);
     setNotice("");
-    setChatDraftError(key);
-    takeChatSubmission(key, submission);
 
     try {
-      const startupError = await send(sessionID, submission.text.trim(), {
-        citations: submission.citations,
-        clientSubmissionId: submission.clientSubmissionId,
-      });
+      const startupError = await send(sessionID, submission);
 
       delivered = true;
 
       if (startupError) setChatDraftError(key, startupError.message);
     } catch (cause) {
+      failure = cause;
       setChatDraftError(
         key,
         cause instanceof ApiError && cause.status === 409 ? STOP_FIRST : errorText(cause),
       );
     } finally {
-      settleChatSubmission(submission, delivered);
-      setSending(false);
+      settleChatSubmission(submission, delivered, failure);
     }
   };
 
@@ -123,10 +116,10 @@ function SubagentComposer({
           <span />
           <button
             type="submit"
-            className={`button${!empty && !running ? " button--primary" : ""}`}
-            disabled={empty || sending}
+            className={`button${canSend && !running ? " button--primary" : ""}`}
+            disabled={!canSend}
           >
-            Send
+            {retry ? "Retry send" : "Send"}
           </button>
         </div>
       </div>

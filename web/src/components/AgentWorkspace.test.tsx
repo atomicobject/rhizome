@@ -249,7 +249,9 @@ describe("AgentWorkspace", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(http.count("POST", "/api/agent/sessions")).toBe(0);
     // Text typed while the message waits is kept for the next one.
-    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "hello, and also" } });
+    const composer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+    expect(composer).toBeEnabled();
+    fireEvent.change(composer, { target: { value: composer.value + "and also" } });
 
     saving.resolve({
       ...response,
@@ -264,7 +266,13 @@ describe("AgentWorkspace", () => {
     });
     await waitFor(() => expect(http.count("POST", "/api/agent/sessions/created/messages")).toBe(1));
     expect(http.count("POST", "/api/agent/sessions")).toBe(1);
-    expect(screen.getByLabelText("Message")).toHaveValue("hello, and also");
+    const [createdRequest] = http.requests("POST", "/api/agent/sessions");
+    const [sent] = http.requests("POST", "/api/agent/sessions/created/messages");
+    expect(JSON.parse(sent!.body!)).toEqual({
+      content: "hello",
+      clientSubmissionId: JSON.parse(createdRequest!.body!).clientSubmissionId,
+    });
+    expect(composer).toHaveValue("and also");
   });
 
   it("stops a message still waiting for its choice to save", async () => {

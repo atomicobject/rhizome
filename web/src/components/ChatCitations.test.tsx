@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 
 import { withFakeEventSource } from "../test/fakeEventSource";
-import { jsonReply, withFakeFetch } from "../test/fakeFetch";
+import { deferredReply, jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { renderWithQueryClient as render } from "../test/renderWithQueryClient";
 import { AgentWorkspace } from "./AgentWorkspace";
 import { readyStatus, session, settingsWith, setup } from "./AgentWorkspace.test-support";
@@ -127,12 +127,43 @@ describe("citing into chat", () => {
     ).toHaveTextContent("We confirmed Friday for the pilot review.");
   });
 
+  it("keeps only the text and citation added while the first chat opens", async () => {
+    const creation = deferredReply<{ session: ReturnType<typeof session> }>();
+    http
+      .on("POST", "/api/agent/sessions", () => creation.promise)
+      .json("POST", MESSAGES, { session: session() }, 202);
+    const { pane, composer } = await compose();
+
+    fireEvent.keyDown(composer, { key: "Enter" });
+    await waitFor(() => expect(http.count("POST", "/api/agent/sessions")).toBe(1));
+    act(() => attachToChat([{ ...callNotes, label: "Follow-up evidence" }]));
+    fireEvent.change(composer, { target: { value: composer.value + "Check this too" } });
+    await act(async () => creation.resolve({ session: session() }));
+    await waitFor(() => expect(http.count("POST", MESSAGES)).toBe(1));
+
+    const [created] = http.requests("POST", "/api/agent/sessions");
+    expect(JSON.parse(http.requests("POST", MESSAGES)[0]!.body!)).toMatchObject({
+      content: "Is [1] still open?",
+      clientSubmissionId: JSON.parse(created!.body!).clientSubmissionId,
+      citations: [
+        { label: "Review date", number: 1, note: "Operations owns this" },
+        { label: "We confirmed Friday", number: 2 },
+      ],
+    });
+    expect(composer).toHaveValue("Check this too");
+    expect(
+      within(pane).getByRole("button", { name: "Citation 3: Follow-up evidence" }),
+    ).toBeVisible();
+    const tray = within(pane).getByRole("group", { name: "Attached to this message" });
+    expect(within(tray).queryByRole("button", { name: "Citation 1: Review date" })).toBeNull();
+  });
+
   it("returns a failed send to the composer and retries it as the same send", async () => {
     let attempts = 0;
 
     http.on("POST", MESSAGES, () =>
       attempts++ === 0
-        ? jsonReply({ error: "harness unavailable" }, 503)
+        ? jsonReply({ error: "harness unavailable" }, 400)
         : jsonReply({ session: session({ turnRunning: true }) }, 202),
     );
     const { pane, composer } = await compose();

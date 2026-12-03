@@ -1,15 +1,19 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
+import { ApiError } from "../../api/client";
+import { createAgentSession } from "../../api/internalAgentClient";
 import { isCallable } from "../../api/parse";
+import type { AgentViewContext } from "../../api/types";
 import type { CitationCandidate } from "./citation";
 import {
   type ChatDraft,
   type ChatSubmission,
   EMPTY_DRAFT,
+  hasUnconfirmedSend,
   isDraftBlank,
   isDraftEmpty,
   prepareSubmission,
-  reserveSubmission,
+  type SendOutcome,
   settleDraft,
   takeSubmission,
   withCitations,
@@ -150,44 +154,67 @@ export const setChatCitationNote = (key: string, id: string, note: string) =>
 export const linkChatMention = (key: string, id: string, start: number) =>
   changeDraft(key, (draft) => withMention(draft, id, start));
 
-/**
- * A draft as one send, taken when the person sends it. The composer keeps it
- * until `takeChatSubmission`, as the message goes to the server.
- */
-export function prepareChatSubmission(key: string): ChatSubmission | null {
+/** Takes the submitted snapshot before waiting for settings or chat creation. */
+export function takeChatSubmission(key: string): ChatSubmission | null {
   const submission = prepareSubmission(readChatDraft(key), mintID);
 
-  if (submission) changeDraft(key, (draft) => reserveSubmission(draft, submission));
+  if (submission) changeDraft(key, (draft) => takeSubmission(draft, submission));
 
   return submission;
 }
 
 /** A failed harness match at creation needs a different chat and submission id. */
 export function retargetChatSubmission(key: string, submission: ChatSubmission): ChatSubmission {
-  const next = { ...submission, clientSubmissionId: mintID() };
+  const next = { ...submission, clientSubmissionId: mintID(), unconfirmedSessionID: undefined };
 
-  changeDraft(key, (draft) => reserveSubmission(draft, next));
+  if (activeSubmission === submission) activeSubmission = next;
+  changeDraft(key, (draft) => ({ ...draft, delivery: { status: "sending", submission: next } }));
 
   return next;
 }
 
-/**
- * Empties the composer as its message goes, unless the person changed the
- * draft meanwhile. Then `settleChatSubmission` once the send ends, however it ends.
- */
-export const takeChatSubmission = (key: string, submission: ChatSubmission) =>
-  changeDraft(key, (draft) => takeSubmission(draft, submission));
+export const isChatRejection = (cause: unknown): cause is ApiError =>
+  cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 408;
 
-/**
- * Ends a send wherever its draft has moved: a delivered one is forgotten, a
- * failed one returns to the composer.
- */
-export function settleChatSubmission(submission: ChatSubmission, delivered: boolean) {
-  const id = submission.clientSubmissionId;
+export class UnconfirmedChatSend extends Error {
+  constructor(
+    readonly sessionID: string,
+    cause: unknown,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+  }
+}
+
+export async function createChatForSubmission(submission: ChatSubmission) {
+  const title = (submission.text.trim() || submission.citations[0]?.label || "").slice(0, 48);
+
+  try {
+    return await createAgentSession(title, submission.clientSubmissionId);
+  } catch (cause) {
+    if (isChatRejection(cause)) throw cause;
+    throw new UnconfirmedChatSend("", cause);
+  }
+}
+
+/** Settles the attempt wherever its draft moved, even if its composer unmounted. */
+export function settleChatSubmission(
+  submission: ChatSubmission,
+  delivered: boolean,
+  cause?: unknown,
+) {
+  let outcome: SendOutcome = "failed";
+  const previousTarget = submission.unconfirmedSessionID;
+
+  if (delivered) outcome = "delivered";
+  else if (cause instanceof UnconfirmedChatSend)
+    outcome = { unconfirmedSessionID: cause.sessionID };
+  else if (previousTarget || (previousTarget === "" && cause === undefined))
+    // A rejected retry does not resolve an earlier message POST.
+    outcome = { unconfirmedSessionID: previousTarget };
 
   for (const [key, draft] of current().drafts)
-    if (draft.inflight?.clientSubmissionId === id)
-      changeDraft(key, () => settleDraft(draft, id, delivered));
+    if (draft.delivery?.submission === submission)
+      changeDraft(key, () => settleDraft(draft, submission, outcome));
 }
 
 /**
@@ -232,14 +259,15 @@ export function offerChatDraft(text: string) {
  */
 export function requestChatSend(text: string) {
   const key = chatPaneDraftKey();
+  const currentDraft = readChatDraft(key);
 
-  if (!isDraftEmpty(readChatDraft(key))) {
+  if (!isDraftEmpty(currentDraft) || hasUnconfirmedSend(currentDraft)) {
     offerChatDraft(text);
 
     return;
   }
 
-  const draft = withText(readChatDraft(key), text);
+  const draft = withText(currentDraft, text);
 
   changeDraft(key, () => draft, { submit: { draft, page: window.location.href } });
 }
@@ -323,13 +351,21 @@ let claim = 0;
 
 let posted = false;
 
-/** Claims the one send in flight; 0 while another holds it. */
-export function beginChatSend(): number {
-  if (current().sending) return 0;
-  posted = false;
-  update({ sending: true });
+let activeSubmission: ChatSubmission | undefined;
 
-  return ++claim;
+/** Claims the root send and takes its snapshot together. */
+export function beginChatSend(key: string, context?: AgentViewContext) {
+  if (current().sending) return;
+  const submission = prepareSubmission(readChatDraft(key), mintID, context);
+
+  if (!submission) return;
+  const id = ++claim;
+
+  posted = false;
+  activeSubmission = submission;
+  changeDraft(key, (draft) => takeSubmission(draft, submission), { sending: true });
+
+  return { id, submission };
 }
 
 /** False once Stop cancelled the send. */
@@ -347,13 +383,18 @@ export function postChatSend(id: number): boolean {
 export function cancelChatSend(): boolean {
   if (!current().sending || posted) return false;
   claim++;
+
+  if (activeSubmission) settleChatSubmission(activeSubmission, false);
+  activeSubmission = undefined;
   update({ sending: false });
 
   return true;
 }
 
 export function endChatSend(id: number) {
-  if (chatSendLive(id)) update({ sending: false });
+  if (!chatSendLive(id)) return;
+  activeSubmission = undefined;
+  update({ sending: false });
 }
 
 /**

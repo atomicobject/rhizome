@@ -28,17 +28,16 @@ import {
   chatDraftKey,
   chatPaneDraftKey,
   chatSendLive,
+  createChatForSubmission,
   endChatSend,
   moveChatDraft,
   postChatSend,
-  prepareChatSubmission,
   readChatDraft,
   retargetChatSubmission,
   setChatDraftError,
   setChatDraftText,
   setChatSession,
   settleChatSubmission,
-  takeChatSubmission,
   useChatDestination,
   useChatDraft,
   useChatPane,
@@ -275,47 +274,45 @@ export function AgentWorkspace({
       selectedSession?.readOnly
     )
       return;
-    // What is sent is the draft now; typing while it waits stays for the next message.
-    let submission = prepareChatSubmission(rootKey);
+    const attempt = beginChatSend(rootKey);
 
-    if (!submission) return;
-    const id = beginChatSend();
-
-    if (!id) return;
+    if (!attempt) return;
+    const { id } = attempt;
+    let { submission } = attempt;
     const live = () => submitting.current === id && chatSendLive(id);
     let key = rootKey;
     let delivered = false;
+    let failure: unknown;
 
     submitting.current = id;
     setWaiting(true);
     setError("");
-    setChatDraftError(key);
 
     try {
       // The open chat's agent decides whether it can take the message, so a
       // chat still loading is read first.
-      const open = selectedID
-        ? await queryClient
-            .ensureQueryData({
-              queryKey: queryKeys.agent.session(selectedID),
-              queryFn: ({ signal }) => getAgentSession(selectedID, { signal }),
-            })
-            .catch(() => undefined)
-        : undefined;
+      const open =
+        submission.unconfirmedSessionID === undefined && selectedID
+          ? await queryClient
+              .ensureQueryData({
+                queryKey: queryKeys.agent.session(selectedID),
+                queryFn: ({ signal }) => getAgentSession(selectedID, { signal }),
+              })
+              .catch(() => undefined)
+          : undefined;
 
       // Then the latest choice, including one made while the chat was read.
       if (!(await agent.saved()) || !live()) return;
 
       // A choice of another agent starts a new chat with it, and so does an
       // open chat that could not be read, since its agent is unknown.
-      let sessionID = !open || agent.startsNewChat(open.session.harness) ? "" : selectedID;
+      let sessionID =
+        submission.unconfirmedSessionID ??
+        (!open || agent.startsNewChat(open.session.harness) ? "" : selectedID);
 
       // An agent chosen while the chat opened gets a chat of its own.
       while (!sessionID) {
-        const created = await createAgentSession(
-          (submission.text.trim() || submission.citations[0]?.label || "").slice(0, 48),
-          submission.clientSubmissionId,
-        );
+        const created = await createChatForSubmission(submission);
 
         setSessions((current) => [
           created.session,
@@ -339,24 +336,18 @@ export function AgentWorkspace({
       if (!(await agent.saved()) || !live() || !postChatSend(id)) return;
 
       setWaiting(false);
-      // The composer empties as the message goes; it waited there until now,
-      // so Stop leaves it in place.
-      takeChatSubmission(key, submission);
-
-      const startupError = await send(sessionID, submission.text.trim(), {
-        citations: submission.citations,
-        clientSubmissionId: submission.clientSubmissionId,
-      });
+      const startupError = await send(sessionID, submission);
 
       delivered = true;
 
       if (startupError) setChatDraftError(chatDraftKey(sessionID), startupError.message);
     } catch (cause) {
+      failure = cause;
+
       if (chatSendLive(id))
         setChatDraftError(key, cause instanceof Error ? cause.message : String(cause));
     } finally {
-      // Undelivered, the message returns to the composer ahead of anything typed since.
-      settleChatSubmission(submission, delivered);
+      settleChatSubmission(submission, delivered, failure);
 
       if (live()) {
         submitting.current = 0;

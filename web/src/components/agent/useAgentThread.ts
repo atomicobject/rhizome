@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError } from "../../api/client";
 import { openReconnectingEventSource } from "../../api/eventStream";
 import {
   type AgentMessageParts,
@@ -24,6 +23,8 @@ import type {
   AgentSessionResponse,
   AgentSessionsResponse,
 } from "../../api/types";
+import type { ChatSubmission } from "../chat/chatDraft";
+import { isChatRejection, UnconfirmedChatSend } from "../chat/chatSession";
 import { joinDeltas } from "./AgentTimeline";
 import { answerPageRequest, type PageIdentity } from "./pageText";
 import { isTreeEvent } from "./subagentTree";
@@ -53,14 +54,15 @@ function mergeMessages(current: AgentMessage[], incoming: AgentMessage[]) {
     incoming.flatMap((message) => (message.id > 0 ? [messageKey(message)] : [])),
   );
 
+  for (const message of current)
+    if (message.id > 0 && message.clientSubmissionId) persisted.add(messageKey(message));
+
   const byID = new Map<number, AgentMessage>();
 
-  for (const message of current) {
+  for (const message of [...current, ...incoming]) {
     if (message.id < 0 && persisted.has(messageKey(message))) continue;
     byID.set(message.id, message);
   }
-
-  for (const message of incoming) byID.set(message.id, message);
 
   return [...byID.values()].sort(
     (left, right) =>
@@ -298,7 +300,11 @@ export function useAgentThread(
    * Returns a server error if the message was saved but the turn failed to start.
    * Throws when delivery cannot be confirmed.
    */
-  const send = async (targetID: string, content: string, parts: AgentMessageParts = {}) => {
+  const send = async (targetID: string, submission: ChatSubmission) => {
+    const { context, citations, clientSubmissionId } = submission;
+    const content = submission.text.trim();
+    const parts: AgentMessageParts = { context, citations, clientSubmissionId };
+
     const optimistic: AgentMessage = {
       id: -Date.now(),
       sessionId: targetID,
@@ -332,9 +338,7 @@ export function useAgentThread(
 
       if (turnEnded || !response.session.turnRunning) setStartedID("");
     } catch (cause) {
-      const snapshot = parts.clientSubmissionId
-        ? await getAgentSession(targetID).catch(() => undefined)
-        : undefined;
+      const snapshot = await getAgentSession(targetID).catch(() => undefined);
 
       if (snapshot) {
         queryClient.setQueryData(queryKeys.agent.session(targetID), snapshot);
@@ -353,15 +357,16 @@ export function useAgentThread(
         (message) =>
           message.id > 0 &&
           message.role === "user" &&
-          message.clientSubmissionId === parts.clientSubmissionId,
+          message.clientSubmissionId === clientSubmissionId,
       );
 
       if (persisted) {
         // A concrete rejection can come after persistence, when worker startup fails.
-        return cause instanceof ApiError && cause.status < 500 ? cause : undefined;
+        return isChatRejection(cause) ? cause : undefined;
       }
 
-      throw cause;
+      if (snapshot && isChatRejection(cause)) throw cause;
+      throw new UnconfirmedChatSend(targetID, cause);
     } finally {
       setIsSending(false);
       setSendingID("");

@@ -148,7 +148,7 @@ describe("a chat draft's citations", () => {
 describe("sending a chat draft", () => {
   const ready = () => insert(withText(attach(EMPTY_DRAFT, "A"), "Is  right?"), "A", 3);
 
-  it("empties the composer only as the message goes, and forgets it once delivered", () => {
+  it("empties the composer at Send and forgets the submitted draft once delivered", () => {
     const draft = ready();
     const sent = prepareSubmission(draft, mint)!;
 
@@ -159,25 +159,27 @@ describe("sending a chat draft", () => {
     expect(going.citations).toEqual([]);
     expect(prepareSubmission(going, mint)).toBeNull();
 
-    const done = settleDraft(going, sent.clientSubmissionId, true);
+    const done = settleDraft(going, sent, "delivered");
 
-    expect(done.inflight).toBeUndefined();
+    expect(done.delivery).toBeUndefined();
     expect(attach(done, "B").citations[0]?.number).toBe(1);
   });
 
-  it("leaves a draft changed after sending as the person left it", () => {
+  it("does not restore a cancelled attempt twice if its retry reused the same id", () => {
     const draft = ready();
     const sent = prepareSubmission(draft, mint)!;
-    const edited = withText(draft, "Is [1] right? Also this");
+    const cancelled = settleDraft(takeSubmission(draft, sent), sent, "failed");
+    const retry = prepareSubmission(cancelled, mint)!;
+    const going = takeSubmission(cancelled, retry);
 
-    expect(takeSubmission(edited, sent)).toBe(edited);
-    expect(settleDraft(edited, sent.clientSubmissionId, false)).toBe(edited);
+    expect(retry.clientSubmissionId).toBe(sent.clientSubmissionId);
+    expect(settleDraft(going, sent, "failed")).toBe(going);
   });
 
   it("returns a failed send to the composer, and a retry reuses its id", () => {
     const draft = ready();
     const sent = prepareSubmission(draft, mint)!;
-    const failed = settleDraft(takeSubmission(draft, sent), sent.clientSubmissionId, false);
+    const failed = settleDraft(takeSubmission(draft, sent), sent, "failed");
 
     expect(failed.text).toBe("Is [1] right?");
     expect(linked(failed)).toEqual(["[1]"]);
@@ -196,7 +198,7 @@ describe("sending a chat draft", () => {
     next = insert(withText(attach(next, "B"), "And "), "B", 4);
     expect(next.citations[0]?.number).toBe(2);
 
-    const failed = settleDraft(next, sent.clientSubmissionId, false);
+    const failed = settleDraft(next, sent, "failed");
 
     expect(failed.text).toBe("Is [1] right?\n\nAnd [2]");
     expect(failed.citations.map((c) => c.number)).toEqual([1, 2]);

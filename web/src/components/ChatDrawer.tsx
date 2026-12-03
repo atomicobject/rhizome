@@ -6,11 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { queryKeys } from "../api/queryKeys";
-import {
-  createAgentSession,
-  getAgentSession,
-  interruptAgentSession,
-} from "../api/internalAgentClient";
+import { getAgentSession, interruptAgentSession } from "../api/internalAgentClient";
 import { ApiError } from "../api/client";
 import type { AgentSubagentNode, AgentViewContext } from "../api/types";
 import type { ChatMode } from "../lib/customViewMessages";
@@ -25,7 +21,7 @@ import { SubagentView } from "./agent/SubagentView";
 import { useAgentThread } from "./agent/useAgentThread";
 import { useSubagentTree } from "./agent/useSubagentTree";
 import { ATTACH_CITATIONS_EVENT, citationsFromEvent } from "./chat/citation";
-import { isDraftEmpty } from "./chat/chatDraft";
+import { hasUnconfirmedSend, isDraftEmpty } from "./chat/chatDraft";
 import {
   attachChatCitations,
   beginChatSend,
@@ -33,12 +29,12 @@ import {
   chatAvailable,
   chatDraftKey,
   chatSendLive,
+  createChatForSubmission,
   endChatSend,
   moveChatDraft,
   offerChatDraft,
   openChatSubagent,
   postChatSend,
-  prepareChatSubmission,
   readChatDraft,
   requestChatSend,
   retargetChatSubmission,
@@ -48,7 +44,6 @@ import {
   setChatSession,
   settleChatSubmission,
   startNewChat,
-  takeChatSubmission,
   takeChatSubmit,
   useChatDestination,
   useChatDraft,
@@ -275,6 +270,8 @@ export function ChatPanel() {
   const { sessionID, sending, submit, subagentID } = useChatPane();
   const draftKey = chatDraftKey(sessionID);
   const draft = useChatDraft(draftKey);
+  const retry = hasUnconfirmedSend(draft);
+  const canSend = retry || !isDraftEmpty(draft);
   const [error, setError] = useState("");
   const visibleError = error || draft.sendError;
   // The page whose context the user detached; moving on re-attaches.
@@ -372,51 +369,49 @@ export function ChatPanel() {
     if (running || blocked) return;
 
     if (starter) {
-      if (!isDraftEmpty(readChatDraft(draftKey))) return;
+      const current = readChatDraft(draftKey);
+
+      if (hasUnconfirmedSend(current) || !isDraftEmpty(current)) return;
       setChatDraftText(draftKey, starter);
     }
 
-    // What is sent is the draft now; typing while it waits stays for the next message.
-    let submission = prepareChatSubmission(draftKey);
+    const attempt = beginChatSend(draftKey, attachContext ? boundedContext(context) : undefined);
 
-    if (!submission) return;
-
-    const id = beginChatSend();
-
-    if (!id) return;
+    if (!attempt) return;
+    const { id } = attempt;
+    let { submission } = attempt;
     let key = draftKey;
     let delivered = false;
+    let failure: unknown;
 
     pinned.current = true;
     setError("");
-    setChatDraftError(key);
-    const sent = attachContext ? boundedContext(context) : undefined;
 
     try {
       // The open chat's agent decides whether it can take the message, so a
       // chat still loading is read first.
-      const open = sessionID
-        ? await queryClient
-            .ensureQueryData({
-              queryKey: queryKeys.agent.session(sessionID),
-              queryFn: ({ signal }) => getAgentSession(sessionID, { signal }),
-            })
-            .catch(() => undefined)
-        : undefined;
+      const open =
+        submission.unconfirmedSessionID === undefined && sessionID
+          ? await queryClient
+              .ensureQueryData({
+                queryKey: queryKeys.agent.session(sessionID),
+                queryFn: ({ signal }) => getAgentSession(sessionID, { signal }),
+              })
+              .catch(() => undefined)
+          : undefined;
 
       // Then the latest choice, including one made while the chat was read.
       if (!(await agent.saved()) || !chatSendLive(id)) return;
 
       // A choice of another agent starts a new chat with it, and so does an
       // open chat that could not be read, since its agent is unknown.
-      let target = !open || agent.startsNewChat(open.session.harness) ? "" : sessionID;
+      let target =
+        submission.unconfirmedSessionID ??
+        (!open || agent.startsNewChat(open.session.harness) ? "" : sessionID);
 
       // An agent chosen while the chat opened gets a chat of its own.
       while (!target) {
-        const created = await createAgentSession(
-          (submission.text.trim() || submission.citations[0]?.label || "").slice(0, 48),
-          submission.clientSubmissionId,
-        );
+        const created = await createChatForSubmission(submission);
 
         // A send stopped meanwhile must not select its chat over a newer one.
         if (!(await agent.saved()) || !chatSendLive(id)) return;
@@ -436,23 +431,17 @@ export function ChatPanel() {
       if (!(await agent.saved())) return;
 
       if (!postChatSend(id)) return;
-      // The composer empties as the message goes; until then Stop leaves it.
-      takeChatSubmission(key, submission);
-
-      const startupError = await thread.send(target, submission.text.trim(), {
-        context: sent,
-        citations: submission.citations,
-        clientSubmissionId: submission.clientSubmissionId,
-      });
+      const startupError = await thread.send(target, submission);
 
       delivered = true;
 
       if (startupError) setChatDraftError(chatDraftKey(target), startupError.message);
     } catch (cause) {
+      failure = cause;
+
       if (chatSendLive(id)) setChatDraftError(key, errorText(cause));
     } finally {
-      // Undelivered, the message returns to the composer ahead of anything typed since.
-      settleChatSubmission(submission, delivered);
+      settleChatSubmission(submission, delivered, failure);
       endChatSend(id);
     }
   };
@@ -467,7 +456,7 @@ export function ChatPanel() {
     if (submit === null || running || loading) return;
 
     // The view's text is the draft, so it sends as one.
-    if (takeChatSubmit() !== null && !blocked) void send();
+    if (takeChatSubmit() !== null && !blocked && !retry) void send();
   });
 
   const stop = async () => {
@@ -552,10 +541,7 @@ export function ChatPanel() {
           pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
         }}
       >
-        {empty &&
-        isDraftEmpty(draft) &&
-        !blocked &&
-        !(sessionID && thread.sessionQuery.isPending) ? (
+        {empty && !canSend && !blocked && !(sessionID && thread.sessionQuery.isPending) ? (
           <div className="chat-drawer__empty">
             <p>Ask about what you're looking at.</p>
             <div className="chat-starters">
@@ -619,10 +605,10 @@ export function ChatPanel() {
             ) : (
               <button
                 type="submit"
-                className={`button${isDraftEmpty(draft) ? "" : " button--primary"}`}
-                disabled={isDraftEmpty(draft) || blocked}
+                className={`button${canSend ? " button--primary" : ""}`}
+                disabled={!canSend || blocked}
               >
-                Send
+                {retry ? "Retry send" : "Send"}
               </button>
             )}
           </div>

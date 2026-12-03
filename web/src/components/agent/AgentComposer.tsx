@@ -1,6 +1,6 @@
 import { interruptAgentSession } from "../../api/internalAgentClient";
 import { useLayoutEffect, type RefObject } from "react";
-import { isDraftEmpty } from "../chat/chatDraft";
+import { hasUnconfirmedSend, isDraftEmpty } from "../chat/chatDraft";
 import { setChatDraftText, useChatDraft } from "../chat/chatSession";
 import { DraftField } from "../chat/DraftField";
 import { type ChatAgent, ChatAgentControls } from "./ChatAgentControls";
@@ -33,14 +33,16 @@ export function AgentComposer({
   onStop?: () => void;
 }) {
   const draft = useChatDraft(draftKey);
-  const canSend = !busy && !blocked && !isDraftEmpty(draft) && !readOnly;
+  const retry = hasUnconfirmedSend(draft);
+  const canSend = !busy && !blocked && (retry || !isDraftEmpty(draft)) && !readOnly;
+  const editingDisabled = readOnly || (busy && draft.delivery?.status !== "sending");
 
   const skills = useSkillAutocomplete({
     draft: draft.text,
     onChange: (text) => setChatDraftText(draftKey, text),
     composerRef,
     agent,
-    disabled: busy || readOnly,
+    disabled: editingDisabled,
   });
 
   // The composer grows with its message; CSS caps it, then it scrolls.
@@ -83,7 +85,7 @@ export function AgentComposer({
             skills={skills}
             placeholder="Ask Rhizome… ($ or / for skills)"
             rows={3}
-            disabled={busy || readOnly}
+            disabled={editingDisabled}
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
@@ -107,7 +109,7 @@ export function AgentComposer({
                 className={`button${canSend ? " button--primary" : ""}`}
                 disabled={!canSend}
               >
-                Send
+                {retry ? "Retry send" : "Send"}
               </button>
             )}
           </div>
