@@ -87,10 +87,7 @@ func WriteManifest(vaultPath string, manifest InstanceManifest) error {
 	if err != nil {
 		return err
 	}
-	if err := writeFileReplace(target, data); err != nil {
-		return err
-	}
-	return os.Chmod(target, 0o600)
+	return fileio.WriteFileAtomic(target, data, 0o600)
 }
 
 // ReadManifest reads the published manifest without checking liveness. Use
