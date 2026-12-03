@@ -249,7 +249,8 @@ type TreeEntry struct {
 // FileViewResponse returns content + metadata for a file.
 type FileViewResponse struct {
 	Path         string                 `json:"path"`
-	Kind         string                 `json:"kind"` // note|code|file
+	ResolvedPath string                 `json:"resolvedPath,omitempty"` // set when Path resolves through a symlink
+	Kind         string                 `json:"kind"`                   // note|code|file
 	Title        string                 `json:"title,omitempty"`
 	Lang         string                 `json:"lang,omitempty"`
 	Frontmatter  map[string]interface{} `json:"frontmatter,omitempty"`

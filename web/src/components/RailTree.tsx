@@ -327,7 +327,7 @@ export type TypeTreeProps = {
    * Extra rows above a group's types; a group with them starts open and folds
    * its types into a closed Types folder.
    */
-  groupContent?: (group: string) => ReactNode;
+  groupContent?: (group: string, label: string) => ReactNode;
   /** A control at the end of each selectable type or interface row, such as Pin. */
   rowAction?: (name: string, label: string) => ReactNode;
 };
@@ -437,7 +437,7 @@ export function TypeTree({
   return groups.map((group) => {
     const key = `group:${group.name}`;
     const displayName = groupLabel(group);
-    const content = groupContent?.(group.name);
+    const content = groupContent?.(group.name, displayName);
     const expandedGroup = isExpanded(key, Boolean(content));
     const typesKey = `types:${group.name}`;
     const typesOpen = isExpanded(typesKey);

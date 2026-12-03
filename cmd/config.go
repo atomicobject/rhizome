@@ -54,7 +54,7 @@ Used by setup tooling. Empty values clear the entry.`,
 	}
 }
 
-func (commandOptions *vaultCommandOptions) registerConfigCommands(configCmd, configSetEnvCmd, rootCmd *cobra.Command) {
-	configCmd.AddCommand(configSetEnvCmd)
+func (commandOptions *vaultCommandOptions) registerConfigCommands(configCmd, configSetEnvCmd, configAddNoteIncludesCmd, rootCmd *cobra.Command) {
+	configCmd.AddCommand(configSetEnvCmd, configAddNoteIncludesCmd)
 	rootCmd.AddCommand(configCmd)
 }

@@ -146,7 +146,7 @@ query:
   graphQL: |
     query AOKBArtifactEvidence($path: String!) {
       artifact(first: 1, path: $path) {
-        path supportedBy { aoId path provenanceSource provenanceLocator
+        path supportValues supportedBy { aoId path provenanceSource provenanceLocator
         sourcesSection { citations { recordedLink sources(first: 20) { aoId path sourcePaths locatorScheme } } }
         connectionsSection { corroboratedBy { aoId path } } }
         additionalAssertionReferences(first: 50) { aoId path provenanceSource provenanceLocator
@@ -164,6 +164,7 @@ adaptationGuidance:
   summary: Native @link lists follow authored record size and cannot be paged with first or count arguments. Preserve authored relationships, origin precedence, ordered citations and explicit query bounds.
   rules:
     - Combine supportedBy and additionalAssertionReferences for navigation, deduplicating by path while keeping the authored relation labels.
+    - supportValues holds the authored supported_by values in order; a value with no matching supportedBy claim is recorded but not resolved. Show its raw text rather than dropping it.
     - References are navigation, never newly inferred evidence. Apply recorded-origin precedence and preserve citation order and repeats.
     - For product-model records that rest on these claims, run ao-kb-model-to-evidence on each claim; artifacts and model records are separate citers.
 tags:
@@ -187,7 +188,7 @@ query:
     query AOKBModelToEvidence($path: String!) {
       node(ref: $path) {
         __typename title path
-        workspace { fields { name values } }
+        workspace { fields { name values links { value resolved ref { notePath fragment } } } }
         evidence: neighborhood(direction: OUTBOUND, relation: "evidenced-by", first: 50) {
           truncated
           nodes { ... on Assertion { aoId path updatedAt provenanceSource provenanceLocator
@@ -207,9 +208,10 @@ outputContract:
   partial: Lists are bounded; preserve unresolved references and disclose missing or ambiguous bindings. Narrow full pages before widening.
   highVolume: Narrow to one record or claim; never silently treat a full page as complete.
 adaptationGuidance:
-  summary: Model evidence is a native evidenced-by edge from the record to each claim, resolved by exact aoId in the selected product. Authored order and repeats live in the record's declared evidence field, not in the edge list.
+  summary: Model evidence is a native evidenced-by edge from the record to each claim, resolved by the claim's file stem, then its aoId, in the selected product. Authored order and repeats live in the record's declared evidence field links, not in the edge list.
   rules:
-    - For a model record, read the declared order from workspace field v_supported_5f_by (or v_rests_5f_on); match each value to an evidence node by exact aoId. A value with no match is unresolved (missing, ambiguous, or in another product); never substitute another claim.
+    - For a model record, read the declared order from the links of workspace field v_supported_5f_by (or v_rests_5f_on). Each link carries the authored value, whether it resolved, and the claim it resolved to (file stem first, then aoId). An unresolved value is missing, ambiguous, or in another product; never substitute another claim.
+    - Plain fields such as v_decision carry values but no links; a record citing a decision and no claim is decision-backed, not unsupported.
     - Use provenanceSource as each claim's origin when recorded, otherwise the first citation. Preserve citation order and repeats; a missing locator means document-only evidence.
     - For a claim, citedBy targets are the model records resting on it. Open each by notePath plus fragment. Until the platform returns fragments for incoming record endpoints, a nodeId record-v1-<digest> names fragment record:v1:<digest>; a record-pos-v1 target has no durable locator, so open its file instead.
     - Compare each claim's updatedAt with the record file's synced date (AOKBModelFile) only to say knowledge was updated since sync; missing or incomparable dates are unknown.

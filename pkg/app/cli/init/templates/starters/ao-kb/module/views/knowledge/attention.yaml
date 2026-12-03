@@ -5,10 +5,5 @@ source:
   kind: custom
   entry: attention.tsx
 mount:
-  kind: group
-  group: Knowledge
-  order: 10
-params:
-  - { name: find, kind: string }
-  - { name: concept, kind: string }
-  - { name: sort, kind: string, default: title-asc }
+  kind: standalone
+  hidden: true

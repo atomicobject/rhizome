@@ -1,3 +1,4 @@
+import { contextOf } from "./lib/contexts.ts";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -18,6 +19,8 @@ import type { Assertion, Knowledge, RecordLink } from "./lib/knowledge.ts";
 import type { Edge } from "./lib/relations.ts";
 import { useBindingFreshness, useKnowledge } from "./data.tsx";
 import { membership } from "./lib/site.ts";
+import { useProductLabels } from "./area-tabs.tsx";
+import { productLabel } from "./lib/decisions.ts";
 import "./knowledge.css";
 
 /** Today's local date as YYYY-MM-DD (what "en-CA" formats), without an Intl formatter per call. */
@@ -57,7 +60,7 @@ export function Record({ record }: { record: RecordLink }) {
         : undefined;
   return (
     <NodeLink className="link-title" node={record.ref} view={view}>
-      {name(record)}
+      {record.ref.typeName === "Concept" ? record.title || name(record) : name(record)}
     </NodeLink>
   );
 }
@@ -66,19 +69,13 @@ export function TraceLink({ record }: { record: RecordLink }) {
   return (
     <a
       className="text-link underline-offset-2 hover:underline"
-      href={workspaceViewHref(
-        "ao-kb.trace",
-        { kind: "group", group: "Knowledge" },
-        { focus: refKey(record.ref) },
-      )}
+      href={workspaceViewHref("ao-kb.trace", contextOf("ao-kb.trace"), {
+        focus: refKey(record.ref),
+      })}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey) return;
         e.preventDefault();
-        openView(
-          "ao-kb.trace",
-          { kind: "group", group: "Knowledge" },
-          { focus: refKey(record.ref) },
-        );
+        openView("ao-kb.trace", contextOf("ao-kb.trace"), { focus: refKey(record.ref) });
       }}
     >
       Open in Trace
@@ -167,6 +164,7 @@ export function Filters({
   concepts?: boolean;
   products?: string[];
 }) {
+  const productLabels = useProductLabels();
   const { find, concept, assertionKind, confidence, gap, product } = useFilters();
   const { setViewParams } = usePageNavigation();
   const conceptId = useId();
@@ -202,11 +200,13 @@ export function Filters({
             onChange={(e) => setViewParams({ concept: e.target.value || null })}
           >
             <option value="">All concepts</option>
-            {data.concept.map((c) => (
-              <option key={c.path} value={c.path}>
-                {name(c)}
-              </option>
-            ))}
+            {[...data.concept]
+              .sort((a, b) => (a.title || name(a)).localeCompare(b.title || name(b)))
+              .map((c) => (
+                <option key={c.path} value={c.path}>
+                  {c.title || name(c)}
+                </option>
+              ))}
           </select>
         </div>
       )}
@@ -220,7 +220,9 @@ export function Filters({
           >
             <option value="">All products</option>
             {products.map((slug) => (
-              <option key={slug}>{slug}</option>
+              <option key={slug} value={slug}>
+                {productLabel(productLabels, slug)}
+              </option>
             ))}
           </select>
         </div>

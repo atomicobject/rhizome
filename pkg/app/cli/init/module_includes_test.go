@@ -4,7 +4,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
@@ -136,4 +138,90 @@ func TestModuleIncludesPreflightAllGuidanceBeforeWriting(t *testing.T) {
 		require.Contains(t, body, ".kb/curation/report.md")
 		require.Equal(t, contentFingerprint([]byte(body)), record.Written[name+"#rhizome"])
 	}
+}
+
+// A module's computed include patterns append through the locked configuration writer: the
+// list a merge key supplies keeps its entries, the file keeps its mode, and a second run adds nothing.
+func TestAddNoteIncludesKeepsTheEffectiveListAndConverges(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureFile(t, root, ".rhizome/config.yml", "notes:\n  <<: {includes: [\"public/**/*.md\"]}\n  links: wikilinks\n")
+	file := filepath.Join(root, ".rhizome/config.yml")
+	require.NoError(t, os.Chmod(file, 0o600))
+	added, err := AddNoteIncludes(t.Context(), root, []string{".kb/curation/*.md", "public/**/*.md", ".kb/curation/*.md"})
+	require.NoError(t, err)
+	require.Equal(t, []string{".kb/curation/*.md"}, added)
+	cfg, err := repoconfig.LoadLocalConfig(root)
+	require.NoError(t, err)
+	require.Equal(t, []string{"public/**/*.md", ".kb/curation/*.md"}, cfg.Notes.Includes, "the merged list is kept, never broadened to **/*.md")
+	require.Equal(t, "wikilinks", cfg.Notes.Links)
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(file)
+		require.NoError(t, err)
+		require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	}
+	data, err := os.ReadFile(file)
+	require.NoError(t, err)
+	added, err = AddNoteIncludes(t.Context(), root, []string{".kb/curation/*.md"})
+	require.NoError(t, err)
+	require.Empty(t, added)
+	after, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.Equal(t, data, after, "a second run changes nothing")
+}
+
+func TestAddNoteIncludesStartsAnAbsentListWithTheDiscoveryDefault(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureFile(t, root, ".rhizome/config.yml", "code:\n  enabled: true\n")
+	added, err := AddNoteIncludes(t.Context(), root, nil)
+	require.NoError(t, err)
+	require.Empty(t, added)
+	cfg, err := repoconfig.LoadLocalConfig(root)
+	require.NoError(t, err)
+	require.Empty(t, cfg.Notes.Includes, "nothing to add leaves an absent list absent")
+	added, err = AddNoteIncludes(t.Context(), root, []string{"model/rows.json"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"model/rows.json"}, added)
+	cfg, err = repoconfig.LoadLocalConfig(root)
+	require.NoError(t, err)
+	require.Equal(t, []string{"**/*.md", "model/rows.json"}, cfg.Notes.Includes)
+	for _, bad := range []string{"", "/abs/*.md", "../outside/*.md", "a/../b.md", "a\\b.md", "[unclosed"} {
+		_, err := AddNoteIncludes(t.Context(), root, []string{bad})
+		require.Error(t, err, bad)
+	}
+	_, err = AddNoteIncludes(t.Context(), t.TempDir(), []string{"model/rows.json"})
+	require.ErrorIs(t, err, repoconfig.ErrNoLocalConfig, "a missing configuration is not created")
+}
+
+func TestAddNoteIncludesWaitsForAConcurrentSaveAndKeepsIt(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureFile(t, root, ".rhizome/config.yml", "notes:\n  includes:\n    - '**/*.md'\n")
+	read, resume, saved := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		saved <- repoconfig.UpdateLocalConfig(context.Background(), root, func(cfg *repoconfig.LocalConfig) error {
+			close(read)
+			<-resume
+			cfg.Notes.Excludes = append(cfg.Notes.Excludes, "drafts/**")
+			return nil
+		})
+	}()
+	<-read
+	appended := make(chan error, 1)
+	go func() {
+		_, err := AddNoteIncludes(context.Background(), root, []string{"model/rows.json"})
+		appended <- err
+	}()
+	select {
+	case err := <-appended:
+		close(resume)
+		<-saved
+		t.Fatalf("the include append passed an active configuration update: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(resume)
+	require.NoError(t, <-saved)
+	require.NoError(t, <-appended)
+	cfg, err := repoconfig.LoadLocalConfig(root)
+	require.NoError(t, err)
+	require.Equal(t, []string{"**/*.md", "model/rows.json"}, cfg.Notes.Includes)
+	require.Equal(t, []string{"drafts/**"}, cfg.Notes.Excludes, "the concurrent save survives")
 }

@@ -134,6 +134,11 @@ func saveYAMLDocumentPreservingUnknown(path string, value any, source *yaml.Node
 		return err
 	}
 	_ = enc.Close()
+	// Merging drops anchors on replaced values, so an alias kept elsewhere
+	// would leave a file that no longer loads.
+	if err := yaml.Unmarshal(buf.Bytes(), reflect.New(schema).Interface()); err != nil {
+		return fmt.Errorf("refusing to write %s: the result would not load: %w", path, err)
+	}
 	// Identical replacement would spuriously notify configuration watchers.
 	if existing, err := fileio.ReadFile(path); err == nil && bytes.Equal(existing, buf.Bytes()) {
 		return nil
@@ -278,6 +283,22 @@ func unknownYAMLFields(err error) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// UsesYAMLAnchors reports whether the loaded file uses anchors or aliases,
+// which saving cannot keep.
+func (c *LocalConfig) UsesYAMLAnchors() bool {
+	var walk func(*yaml.Node) bool
+	walk = func(n *yaml.Node) bool {
+		if n == nil {
+			return false
+		}
+		if n.Anchor != "" || n.Kind == yaml.AliasNode {
+			return true
+		}
+		return slices.ContainsFunc(n.Content, walk)
+	}
+	return walk(c.sourceYAML)
 }
 
 func hasAnyTopLevelYAMLKey(data []byte, keys ...string) bool {

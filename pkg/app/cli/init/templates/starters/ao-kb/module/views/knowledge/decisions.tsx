@@ -1,0 +1,367 @@
+// Decisions: what is waiting on a call, on whom, and what it holds up. Tensions and conflicts,
+// open questions for meeting prep, scope calls, and the decision log beside the decision claims
+// not yet in it. The view writes nothing: every action is a request for an agent, naming the exact
+// records, sent to chat or copied through the kit's SendToChatButton.
+import { useEffect, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  Fact,
+  Facts,
+  SectionBody,
+  graphql,
+  sectionStatus,
+  useMarkReady,
+  usePageNavigation,
+  useViewParams,
+} from "@rhizome/kit";
+import type { Site } from "./lib/site.ts";
+import { readVaultText } from "./lib/passage.ts";
+import { incompleteModelRoots, readKinds, useModel } from "./lib/lenses.ts";
+import type { ModelRow } from "./lib/lenses.ts";
+import type { Declaring } from "./lib/knowledge.ts";
+import {
+  SETTLING_FIELDS,
+  claimBody,
+  conflictOrder,
+  fullNames,
+  indexClaims,
+  inProduct,
+  knowledgeProducts,
+  loggedClaimPaths,
+  openQuestion,
+  parseLog,
+  parseTensions,
+  questionRows,
+  settledBy,
+  settlement,
+  slugOf,
+  toConflict,
+  toModelQuestion,
+  toScopeCall,
+} from "./lib/decisions.ts";
+import type { Claim } from "./lib/decisions.ts";
+import { Incomplete, productSlug, useKbFacts, useResolve, useSite } from "./site/data.tsx";
+import { AreaHeader, AreaTabs, ProductFilter } from "./area-tabs.tsx";
+import { ModelFreshness } from "./parts.tsx";
+import { modelRows } from "./delivery-parts.tsx";
+import { LOG, uniq } from "./decisions-parts.tsx";
+import type { Shared } from "./decisions-parts.tsx";
+import { QuestionsTab, ScopeTab } from "./decisions-tabs.tsx";
+import { LogTab } from "./decisions-log-tab.tsx";
+import { TensionsTab, tensionItems } from "./decisions-tensions.tsx";
+import type { Item } from "./decisions-tensions.tsx";
+import "./knowledge.css";
+import "./areas.css";
+import "./decisions.css";
+
+const PHASE_STATE = ".kb/config/phase-state.md";
+
+// ---- Reads: claims, question and decision bodies, and conflict entries in one query; the
+// model's questions and scope calls when this vault has those kinds; two files Rhizome does not index.
+type RawClaim = {
+  path: string;
+  title: string;
+  headline?: string | null;
+  kind?: string | null;
+  confidence?: string | null;
+  products?: string[] | null;
+  attestation?: string | null;
+  provenanceSource?: string | null;
+  provenanceSpeaker?: string | null;
+  provenanceSpeakerRole?: string | null;
+  validFrom?: string | null;
+  status?: string | null;
+} & Declaring;
+type RawBody = { path: string; content?: string | null };
+type Knowledge = {
+  all: RawClaim[];
+  question: RawBody[];
+  decision: RawBody[];
+  conflictEntry: Parameters<typeof toConflict>[0][];
+};
+type RawRecord = Parameters<typeof toModelQuestion>[0];
+
+/** The model's open questions and scope calls; a KB without those kinds has none. */
+async function readModelCalls() {
+  const ref = "ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }";
+  const { rows: kinds, incomplete } = await readKinds<RawRecord>(
+    ["question", "scope-question"], `title content ${ref}`,
+  );
+  return {
+    questions: (kinds.question ?? []).map(toModelQuestion),
+    calls: (kinds["scope-question"] ?? []).map(toScopeCall),
+    /** Whether the KB declares these kinds; what reads them is hidden without them. */
+    modelQuestions: "question" in kinds,
+    scopeCalls: "scope-question" in kinds,
+    incomplete,
+  };
+}
+
+async function readLogs(products: string[]) {
+  const files = [
+    { path: LOG, product: "" },
+    ...products.map((product) => ({ path: `products/${product}/${LOG}`, product })),
+  ];
+  const logs = await Promise.all(files.map(async (file) => {
+    const text = await readVaultText(file.path);
+    return text === undefined ? undefined : { ...file, entries: parseLog(text) };
+  }));
+  return logs.filter((log) => log !== undefined);
+}
+
+export async function readDecisions(
+  products: string[] = [],
+  knowledgeOwners: readonly string[] = [],
+  selectedProduct?: string,
+) {
+  const [knowledge, model, phase, logs] = await Promise.all([
+    graphql<Knowledge>(`
+      {
+        all: assertion(first: 5000) {
+          path
+          title
+          headline
+          kind
+          confidence
+          products
+          attestation
+          provenanceSource
+          provenanceSpeaker
+          provenanceSpeakerRole
+          validFrom
+          status
+          ${SETTLING_FIELDS}
+        }
+        question: assertion(first: 5000, property: { name: "kind", value: "question" }) {
+          path
+          content
+        }
+        decision: assertion(first: 5000, property: { name: "kind", value: "decision" }) {
+          path
+          content
+        }
+        conflictEntry(first: 5000) {
+          title
+          ref {
+            notePath
+            kind
+            fragment
+            nodeId
+            typeName
+            structuralFingerprint: structural
+          }
+          assertions {
+            path
+          }
+          fields {
+            label
+            value
+          }
+        }
+      }
+    `),
+    readModelCalls(),
+    readVaultText(PHASE_STATE),
+    readLogs(products),
+  ]);
+  const bodies = new Map([...knowledge.question, ...knowledge.decision].map((b) => [b.path, b]));
+  const settled = settledBy(knowledge.all);
+  const claims = knowledge.all.map((a): Claim => {
+    const body = bodies.get(a.path);
+    return {
+      path: a.path,
+      aoId: a.aoId,
+      slug: slugOf(a.path),
+      headline: a.headline || a.title,
+      kind: a.kind ?? "",
+      confidence: a.confidence ?? "",
+      products: knowledgeProducts(a.products, a.path, knowledgeOwners),
+      attestation: a.attestation ?? undefined,
+      source: a.provenanceSource ?? undefined,
+      speaker: a.provenanceSpeaker ?? undefined,
+      role: a.provenanceSpeakerRole ?? undefined,
+      date: a.validFrom ?? undefined,
+      status: a.status ?? undefined,
+      ...settlement(settled, a.path),
+      ...(body?.content ? claimBody(body.content) : { connections: [] }),
+    };
+  });
+  const claimOf = indexClaims(claims);
+  return {
+    claims,
+    declaredProducts: [...knowledgeOwners, ...knowledge.all.flatMap((claim) => claim.products ?? [])],
+    claimOf,
+    conflicts: knowledge.conflictEntry.map((entry) => toConflict(entry, claimOf)).sort(conflictOrder),
+    tensions: phase ? parseTensions(phase) : [],
+    logs,
+    selectedProduct,
+    log: logs.flatMap((log) => log.entries),
+    ...model,
+    incomplete: [...model.incomplete, ...incompleteModelRoots(knowledge)],
+  };
+}
+export type Data = Awaited<ReturnType<typeof readDecisions>>;
+/** The Decisions area's reads, shared with Home through one cache entry. */
+export function useDecisions() {
+  const facts = useKbFacts();
+  const { product } = useViewParams();
+  const selected = facts.data?.selectedProduct;
+  const products = uniq([
+    ...(facts.data?.products ?? []),
+    ...[selected, product].filter(productSlug),
+  ]).sort();
+  return useQuery({
+    queryKey: ["ao-kb", "decisions", products, selected, facts.data?.knowledgeOwners],
+    queryFn: () => readDecisions(products, facts.data?.knowledgeOwners, selected),
+    enabled: !facts.isPending,
+  });
+}
+// ---- The page
+function Body({
+  site,
+  d,
+  model,
+  includeUntagged,
+}: {
+  site: Site;
+  d: Data;
+  model?: ModelRow[];
+  includeUntagged: boolean;
+}) {
+  const params = useViewParams(),
+    { setViewParams } = usePageNavigation();
+  const product = typeof params.product === "string" ? params.product : "";
+  const products = useMemo(
+    () =>
+      uniq([...d.declaredProducts, ...d.claims.flatMap((c) => c.products)])
+        .filter((p) => p !== "*")
+        .sort(),
+    [d],
+  );
+  const resolve = useResolve(site);
+  const rowOf = useMemo(() => modelRows(model), [model]);
+  const expand = useMemo(() => fullNames(d.claims), [d]);
+  const k: Shared = {
+    site,
+    d,
+    product,
+    rowOf,
+    pathOf: (target) => {
+      if (site.byPath.has(target)) return target;
+      if (site.byPath.has(`${target}.md`)) return `${target}.md`;
+      return resolve?.(target);
+    },
+    expand,
+    open: (tab, item) =>
+      setViewParams({ tab: tab === "tensions" ? null : tab, item: item ?? null }),
+  };
+  const shown = useMemo(() => {
+    const all = tensionItems(d);
+    const keep = (i: Item) => !i.products.length || inProduct(i.products, product);
+    const claims = d.claims.filter((c) => inProduct(c.products, product));
+    const calls = d.calls.filter((s) => inProduct(s.products, product, includeUntagged));
+    return {
+      items: { open: all.open.filter(keep), settled: all.settled.filter(keep) },
+      questions: questionRows(claims, d.questions, calls, expand),
+      calls,
+      decisions: claims.filter((c) => c.kind === "decision"),
+    };
+  }, [d, product, expand, includeUntagged]);
+  const logs = d.logs.filter((log) => !product || !log.product || log.product === product);
+  const TABS = [
+    { value: "tensions", label: "Tensions & conflicts", count: shown.items.open.length },
+    {
+      value: "questions",
+      label: "Open questions",
+      count: shown.questions.filter((r) => openQuestion(r.claim)).length,
+    },
+    ...(d.scopeCalls ? [{ value: "scope", label: "Scope calls", count: shown.calls.length }] : []),
+    { value: "log", label: "Decision log", count: logs.reduce((sum, log) => sum + log.entries.length, 0) },
+  ];
+  const tab = TABS.some((t) => t.value === params.tab) ? (params.tab as string) : "tensions";
+  const blocking = uniq(
+    shown.items.open.flatMap((i) =>
+      i.conflicts.filter((c) => c.open && c.blocking).map((c) => c.id),
+    ),
+  ).length;
+  const logged = loggedClaimPaths(logs.flatMap((log) => log.entries), d.claimOf);
+  return (
+    <>
+      <AreaHeader title="Decisions">
+        What is waiting on a call, on whom, and what it holds up.
+      </AreaHeader>
+      <Incomplete site={site} />
+      <Incomplete site={d} />
+      <ModelFreshness className="ak-incomplete" />
+      <Facts>
+        <Fact value={blocking} tone={blocking ? "risk" : undefined}>
+          blocking conflicts
+        </Fact>
+        <Fact value={TABS[1].count}>open questions</Fact>
+        {d.modelQuestions && (
+          <Fact
+            value={shown.questions.filter((r) => openQuestion(r.claim) && r.gates.length).length}
+          >
+            hold up model rows
+          </Fact>
+        )}
+        {d.scopeCalls && <Fact value={shown.calls.length}>scope calls</Fact>}
+        <Fact value={shown.decisions.filter((c) => !logged.has(c.path)).length}>
+          decisions not logged
+        </Fact>
+      </Facts>
+      <AreaTabs
+        label="Decisions perspective"
+        value={tab}
+        onChange={(t) => k.open(t)}
+        options={TABS}
+      />
+      <ProductFilter
+        products={products}
+        value={product}
+        onChange={(v) => setViewParams({ product: v || null })}
+      />
+      {tab === "tensions" ? (
+        <TensionsTab k={k} items={shown.items} />
+      ) : tab === "questions" ? (
+        <QuestionsTab k={k} rows={shown.questions} />
+      ) : tab === "scope" ? (
+        <ScopeTab k={k} calls={shown.calls} />
+      ) : (
+        <LogTab k={k} decisions={shown.decisions} logs={logs} logged={logged} />
+      )}
+    </>
+  );
+}
+
+export default function Decisions() {
+  const { query, site } = useSite(),
+    decisions = useDecisions(),
+    model = useModel(),
+    facts = useKbFacts(),
+    { product } = useViewParams(),
+    markReady = useMarkReady();
+  useEffect(() => {
+    if (site && decisions.data && (!product || !facts.isPending)) markReady();
+  }, [site, decisions.data, product, facts.isPending, markReady]);
+  return (
+    <main className="ak-page ak-site">
+      {model.data && <Incomplete site={model.data} />}
+      <SectionBody
+        status={product ? sectionStatus(query, decisions, facts) : sectionStatus(query, decisions)}
+        what="decisions"
+      >
+        {() =>
+          site && decisions.data && (
+            <Body
+              site={site}
+              d={decisions.data}
+              model={model.data?.rows}
+              includeUntagged={facts.data?.includeUntagged === true}
+            />
+          )
+        }
+      </SectionBody>
+    </main>
+  );
+}

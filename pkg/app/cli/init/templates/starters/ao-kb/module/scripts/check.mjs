@@ -1,9 +1,11 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { bindingRows, globMatch, liftStarterOwnership, ownedPatterns, runCompilerCheck } from './lib/bindings-check.mjs';
+import { DEFAULT_INCLUDES, bindingRows, includes, liftStarterOwnership, missingIncludes, ownedPatterns, runCompilerCheck } from './lib/bindings-check.mjs';
 
-// Read only the scalar frontmatter keys and simple include lists used by this check.
+const APPEND = 'rzm ao-kb refresh-bindings and node .rhizome/modules/ao-kb/bindings/cli.mjs index append them through rzm config add-note-includes; if either reports ao_note_includes_failed, append these entries yourself without replacing unrelated rules.';
+
+// Read only the scalar frontmatter keys used by this check.
 function scalar(text, key) {
   const match = text.match(new RegExp(`^${key}:\\s*([^\\n]*)`, 'm'));
   return match?.[1].replace(/\s+#.*$/, '').trim().replace(/^(['"])(.*)\1$/, '$2');
@@ -16,18 +18,6 @@ function json(root, path) {
   const text = read(root, path);
   return text === null ? null : JSON.parse(text);
 }
-// Discovery treats an absent notes.includes as every Markdown file.
-const DEFAULT_INCLUDES = ['**/*.md'];
-export function includes(text) {
-  if (text !== null && !/^notes:/m.test(text)) return DEFAULT_INCLUDES;
-  const notes = text?.match(/^notes:\s*\n((?:[ \t]+[^\n]*\n|\s*\n)*)/m)?.[1];
-  if (notes !== undefined && !/^ +includes:/m.test(notes)) return DEFAULT_INCLUDES;
-  const block = notes?.match(/^ +includes:\s*(\[[^\n]*\]|\n(?: +-[^\n]*\n)*)/m)?.[1];
-  if (!block) return null;
-  if (block.startsWith('[')) return block.slice(1, -1).split(',').map(v => v.trim().replace(/^(['"])(.*)\1$/, '$2'));
-  return block.split('\n').filter(v => /^\s*-/.test(v)).map(v => v.replace(/^\s*-\s*/, '').replace(/\s+#.*$/, '').replace(/^(['"])(.*)\1$/, '$2'));
-}
-
 /** Knowledge prerequisites plus the binding compiler's freshness, as one report. Pass
  * `runCompiler` to replace the compiler's own check (tests do). */
 export function check(root, { runCompiler = runCompilerCheck } = {}) {
@@ -75,30 +65,19 @@ export function check(root, { runCompiler = runCompilerCheck } = {}) {
     const patterns = includes(read(root, configPath));
     const paths = ['assertions', 'sources', 'concepts', 'artifacts'];
     const knowledge = patterns && paths.every(path => patterns.some(p => ['**/*.md', '**', `${path}/**`, `${path}/**/*.md`].includes(p)));
-    // Discovery skips hidden directories unless an include names the hidden path literally.
-    const product = json(root, `${module}/bindings/selection.json`)?.product;
-    const roots = ['.kb', ...(product ? [`products/${product}/.kb`] : [])];
-    const missingCuration = roots.flatMap(base => {
-      const dir = `${base}/curation`;
-      const files = existsSync(join(root, dir)) ? readdirSync(join(root, dir), { withFileTypes: true })
-        .filter(e => e.isFile() && e.name.endsWith('.md')).map(e => `${dir}/${e.name}`) : [];
-      if (files.every(path => patterns?.some(p => p.startsWith(`${base}/`) && globMatch(p, path)))) return [];
-      return [files.some(path => !path.endsWith('/_conflicts.md')) ? `${dir}/*.md` : `${dir}/_conflicts.md`];
-    });
+    // Refresh and the index wrapper append these through rzm, which edits the file under its configuration lock.
+    const { curation: missingCuration, model: unincluded } = missingIncludes(root, patterns,
+      json(root, `${module}/bindings/selection.json`)?.product, (json(root, `${module}/bindings/manifest.json`)?.sources ?? []).map(s => s.path));
     const registry = missingCuration.length === 0;
-    // Structured model sources need an include naming their extension; broad globs do not activate them.
-    const model = (json(root, `${module}/bindings/manifest.json`)?.sources ?? []).map(s => s.path);
-    const unincluded = [...new Set(model)].filter(path => !patterns?.some(p => p === path
-      || (globMatch(p, path) && p.endsWith(path.slice(path.lastIndexOf('.')))))).sort();
     // A first includes list replaces the default, so it must restate it.
     const first = patterns === DEFAULT_INCLUDES ? ' notes.includes is absent, so discovery covers every Markdown file; start the new list with **/*.md so the rest of the repository stays indexed.' : '';
     add('note includes', knowledge && registry && !unincluded.length ? 'ok' : 'warning', knowledge && registry && !unincluded.length
       ? 'Includes cover the AO knowledge paths, the curation documents, and the compiled model sources. Ignore rules may still exclude files; prove projection after indexing.'
       : knowledge && registry
-      ? `Compiled model sources are not included, so they will not be indexed. Append these entries to notes.includes without replacing unrelated rules: ${unincluded.join(', ')}.${first}`
+      ? `Compiled model sources are not included, so they will not be indexed: ${unincluded.join(', ')}. ${APPEND}${first}`
       : !knowledge
       ? 'Simple includes do not cover assertions/, sources/, concepts/, and artifacts/. Inspect notes.includes and ignore rules; append the missing AO paths without replacing unrelated rules.'
-      : `Add the include ${missingCuration.join(', ')}: note discovery skips hidden directories unless an include names the path, so the curation registries and reports are not indexed.${first}`, configPath);
+      : `Add the include ${missingCuration.join(', ')}: note discovery skips hidden directories unless an include names the path, so the curation registries and reports are not indexed. ${APPEND}${first}`, configPath);
   });
   const ownershipPath = '.rhizome/source-ownership.yml';
   inspect('source ownership', ownershipPath, () => {

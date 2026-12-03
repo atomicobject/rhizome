@@ -9,6 +9,7 @@ import {json, readJSON, run, adapter} from './runtime.mjs';
 import {indexSignature} from './knowledge.mjs';
 import {verifyIndex, verifyKnowledgeIndex} from './verify-index.mjs';
 import {acquire} from './lock.mjs';
+import {ensureIncludes} from '../scripts/lib/bindings-check.mjs';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 try {
@@ -34,9 +35,11 @@ try {
     const selection = {formatVersion: 1, accountRoot: '.', product: values.single ? null : values.product ?? previous?.product ?? null,
       toolkit: values.toolkit ? await realpath(values.toolkit) : previous?.toolkit ?? null};
     const manifest = await refresh({root, directory, selection, knowledgeOnly});
+    // Indexing reads only included sources: compiled model sources and hidden curation documents need their own includes.
+    const includes = ensureIncludes(root);
     // Report the state the check computes, never an assumed one.
     const report = await check({root, directory});
-    process.stdout.write(json({...report, manifest}));
+    process.stdout.write(json({...report, diagnostics: [...report.diagnostics, ...includes], manifest}));
     if (!(knowledgeOnly ? report.knowledgeReady : report.bindingsReady)) process.exitCode = 1;
   } else if (command === 'check') {
     const report = await check({root, directory});
@@ -56,6 +59,7 @@ try {
       const selected = await readJSON(path.join(directory, 'selection.json'));
       const signature = beforeCapture.sourceSignature ?? await indexSignature(root, model ? (beforeCapture.ir ?? await adapter(root, directory, selected, {offline: true})) : null, selected.product);
       const knowledgeSignature = before.sharedMultiFlat && (model ? (beforeCapture.knowledgeSourceSignature ?? await indexSignature(root, null)) : signature);
+      const includes = ensureIncludes(root);
       run(process.env.RZM || 'rzm', ['index'], {cwd: root, timeout: 0});
       if (model) await verifyIndex(root, beforeCapture.ir ?? await adapter(root, directory, selected, {offline: true}));
       await verifyKnowledgeIndex(root);
@@ -73,7 +77,7 @@ try {
         ...(model ? {fingerprint: manifest.fingerprint, sdlHash: manifest.sdlHash} : {model: partial ? 'pending' : 'not applicable'}),
         knowledgeFingerprint: knowledge.fingerprint, sourceSignature,
         ...(knowledgeSourceSignature ? {knowledgeSourceSignature} : {})}));
-      process.stdout.write(json({...after, indexReady: !partial, knowledgeIndexReady: true}));
+      process.stdout.write(json({...after, diagnostics: [...after.diagnostics, ...includes], indexReady: !partial, knowledgeIndexReady: true}));
     } finally { await lock.release(); }
   }
 } catch (error) {
