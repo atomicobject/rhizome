@@ -86,6 +86,8 @@ The skill icon and description appear on a chip below the native text field. The
 
 - WebKit CI caught the Record pane replacing Chat just after two checked rows were attached. The browser regression now advances the pending timer after attachment. It failed on the original code and passed in Chromium and WebKit after the fix. The message sent from Problems contained both original record paths. Run the case from `web` with `npx playwright test chat-citations.spec.ts --grep "selected table" --project workspace --project webkit`.
 
+- The AO KB browser test queried the Timetable topic's members, attached the row, then used **Open source** to return to it. The visible row failed to highlight until reopening used the same reference parser as capture for nullable GraphQL fields. The case passed in Chromium and WebKit. The storage and HTTP tests also confirmed a saved element retains its inspection data on read.
+
 ## Compounding Follow-ups
 
 Keep the submitted conversation and selected record paths with the release evidence so future changes can repeat the ambiguity check.

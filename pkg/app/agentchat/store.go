@@ -234,7 +234,10 @@ func (s *Store) Citation(ctx context.Context, sessionID, id string) (Citation, e
 		return Citation{}, err
 	}
 	var citation Citation
-	return citation, json.Unmarshal([]byte(raw), &citation)
+	if err := json.Unmarshal([]byte(raw), &citation); err != nil {
+		return Citation{}, err
+	}
+	return citation, nil
 }
 
 const messageColumns = `id, session_id, role, content, created_at, context_json, citations_json, COALESCE(client_submission_id, '')`

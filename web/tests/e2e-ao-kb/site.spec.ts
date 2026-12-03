@@ -464,4 +464,14 @@ test("a topic row exposes the records behind its member count", async ({ page, r
   for (const entry of inspection.related) {
     if (entry.role === "member assertion") expect(memberPaths.has(entry.ref.notePath)).toBe(true);
   }
+
+  await page.getByRole("button", { name: "Select for chat", exact: true }).click();
+  await topic.click();
+  await page
+    .getByRole("region", { name: "Select for chat" })
+    .getByRole("button", { name: "Attach" })
+    .click();
+  await page.getByRole("button", { name: "Citation 1: Timetable", exact: true }).click();
+  await page.getByRole("button", { name: "Open source" }).click();
+  await expect(topic).toHaveAttribute("data-cited-source", "");
 });

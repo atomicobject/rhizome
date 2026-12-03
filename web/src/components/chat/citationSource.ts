@@ -8,10 +8,10 @@ import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
 import { getAgentSession } from "../../api/internalAgentClient";
-import { decodeJson, isJsonObject, isNodeRef, isString, type JsonValue } from "../../api/parse";
+import { decodeJson, isJsonObject, isString, type JsonValue } from "../../api/parse";
 import { queryKeys } from "../../api/queryKeys";
 import type { NodeRef } from "../../api/types";
-import { elementContent } from "../citations/citeTargets";
+import { elementContent, parseNodeRef } from "../citations/citeTargets";
 import type { FrameCitation } from "../citations/frameCitation";
 import { SELECT_RECORD_FOR_CITATION } from "../recordRail";
 import { openRecordPane } from "../shellPanes";
@@ -207,10 +207,11 @@ function declaredItems(root: Element, citation: ChatCitation, skip: string) {
 
     if (!isJsonObject(descriptor) || !isJsonObject(descriptor.inspection)) return [];
     const { inspection, label } = descriptor;
+    const pageRef = parseNodeRef(inspection.primary);
 
     const matches = isString(issueKey)
       ? isJsonObject(inspection.values) && inspection.values.issueKey === issueKey
-      : primary && isNodeRef(inspection.primary) && sameRef(inspection.primary, primary);
+      : primary && pageRef && sameRef(pageRef, primary);
 
     return matches &&
       (inspection.field ?? undefined) === citation.inspection?.field &&
