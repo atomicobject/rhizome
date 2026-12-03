@@ -50,6 +50,10 @@ type OwnershipTransition struct {
 	Path   string
 	Target OwnershipTarget
 	Note   *NoteSourceState
+	// RefreshInPlace requires a current, same-provider note owner and a
+	// prepared scoped metadata replacement. Close readiness before ingestion
+	// without retiring artifacts that the destination lanes replace in place.
+	RefreshInPlace bool
 }
 
 // OwnershipTransitionResult identifies durable artifacts that need caller-side
@@ -83,6 +87,11 @@ func (s *Store) ApplyOwnershipTransitions(ctx context.Context, transitions []Own
 	ctx = indexingperf.WithOp(ctx, "intel.apply_ownership_transition")
 	result := OwnershipTransitionResult{}
 	err = s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		if len(normalized) == 1 && normalized[0].RefreshInPlace {
+			var err error
+			result, err = beginOwnershipNoteRefreshTx(ctx, tx, normalized[0])
+			return err
+		}
 		effective, err := ownershipEffectiveTransitionsTx(ctx, tx, normalized)
 		if err != nil {
 			return err
@@ -145,6 +154,33 @@ func (s *Store) ApplyOwnershipTransitions(ctx context.Context, transitions []Own
 	result.AffectedAnchorIDs = sortedUniqueInt64(result.AffectedAnchorIDs)
 	result.TransitionedPaths = sortedUniqueStrings(result.TransitionedPaths)
 	return result, nil
+}
+
+func beginOwnershipNoteRefreshTx(ctx context.Context, tx *sql.Tx, transition OwnershipTransition) (OwnershipTransitionResult, error) {
+	states, err := ownershipCurrentStatesTx(ctx, tx, []OwnershipTransition{transition})
+	if err != nil {
+		return OwnershipTransitionResult{}, err
+	}
+	current := states[transition.Path]
+	source := transition.Note
+	row := current.note
+	if !current.noteFound || current.codeOwned || row.Projection.Status != NoteProjectionStatusCurrent ||
+		row.ContentHash == "" || row.ContentHash != row.Projection.SourceContentHash ||
+		row.FormatID != source.FormatID || row.Projection.ProviderVersion != source.ProviderVersion ||
+		row.Projection.ProjectionVersion != source.ProjectionVersion {
+		return OwnershipTransitionResult{}, fmt.Errorf("current note owner changed before in-place refresh of %q", transition.Path)
+	}
+	if err := invalidateOwnershipMetadataStateTx(ctx, tx); err != nil {
+		return OwnershipTransitionResult{}, err
+	}
+	generation, err := advanceOwnershipReconciliationGenerationTx(ctx, tx)
+	if err != nil {
+		return OwnershipTransitionResult{}, err
+	}
+	return OwnershipTransitionResult{
+		TransitionedPaths:        []string{transition.Path},
+		ReconciliationGeneration: generation,
+	}, nil
 }
 
 func ownershipSourceStateMatchesRow(state NoteSourceState, row NoteMetadataRow) bool {
@@ -214,6 +250,10 @@ func normalizeOwnershipTransitions(transitions []OwnershipTransition) ([]Ownersh
 		}
 		seen[path] = struct{}{}
 		transition.Path = path
+		if transition.RefreshInPlace && (len(transitions) != 1 || transition.Target != OwnershipTargetNote ||
+			transition.Note == nil || transition.Note.Status != NoteProjectionStatusCurrent) {
+			return nil, fmt.Errorf("in-place refresh requires one prepared current note")
+		}
 		switch transition.Target {
 		case OwnershipTargetNote:
 			if transition.Note == nil {
