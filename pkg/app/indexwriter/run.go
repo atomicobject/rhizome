@@ -64,9 +64,11 @@ func (q *Writer) run() {
 			ctrl := s.pendingCtrls[0]
 			s.pendingCtrls = s.pendingCtrls[1:]
 			s.holdingForCtrl = false
+			// Record a failure before acknowledging it, so a caller that sees the
+			// error cannot submit more work before the writer refuses it.
 			if err := drainPendingPayloads(); err != nil {
-				ctrl.complete(err)
 				q.fail(err)
+				ctrl.complete(err)
 				return
 			}
 			err := s.flushAll(q)
@@ -76,11 +78,12 @@ func (q *Writer) run() {
 			if err == nil {
 				err = ctrl.run(q)
 			}
-			ctrl.complete(err)
 			if err != nil {
 				q.fail(err)
+				ctrl.complete(err)
 				return
 			}
+			ctrl.complete(nil)
 			if ctrl.closesWriter() {
 				return
 			}
