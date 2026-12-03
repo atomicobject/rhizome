@@ -4,14 +4,16 @@
 //! held runtime, stops the runtimes the app holds, and exits through the
 //! normal terminate path. "Keep running in the menu bar" off makes ⌘Q quit
 //! completely.
-use crate::{commands::Desktop, host, login, state::Preferences, windows};
+use crate::{commands::Desktop, host, login, pipeline, state::Preferences, windows};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     menu::{MenuItem, Submenu},
     AppHandle, Manager, Wry,
 };
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
+use tauri_plugin_dialog::{
+    DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
+};
 
 static WAITING: AtomicBool = AtomicBool::new(false);
 
@@ -140,9 +142,40 @@ pub fn quit_completely(app: &AppHandle) {
         if !stop {
             host::wait_idle(&busy).await;
         }
-        host::release_all(&app).await;
+        let worktrees = pipeline::release_windows(&app).await;
+        let failures = host::release_all(&app, worktrees).await;
+        if let Some(message) = stop_problem(&failures) {
+            eprintln!("{message}");
+            let (dismissed, wait) = tokio::sync::oneshot::channel();
+            let mut dialog = app
+                .dialog()
+                .message(message)
+                .title("Quit Rhizome Completely")
+                .kind(MessageDialogKind::Warning);
+            if let Some(window) = windows::focused_window(&app) {
+                dialog = dialog.parent(&window);
+            }
+            dialog.show(move |_| {
+                let _ = dismissed.send(());
+            });
+            let _ = wait.await;
+        }
         app.exit(0);
     });
+}
+
+fn stop_problem(failures: &[(String, String)]) -> Option<String> {
+    if failures.is_empty() {
+        return None;
+    }
+    let details = failures
+        .iter()
+        .map(|(worktree, error)| format!("{worktree}\n{error}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    Some(format!(
+        "Rhizome could not stop these worktree runtimes.\n\n{details}"
+    ))
 }
 
 /// What the dialog says about the runs going on.
@@ -299,6 +332,18 @@ mod tests {
         assert_eq!(choice(custom(STOP), Waiting), Choice::Stop);
         assert_eq!(choice(MessageDialogResult::Ok, Waiting), Choice::Stop);
         assert_eq!(choice(custom(KEEP_WAITING), Waiting), Choice::Cancel);
+    }
+
+    #[test]
+    fn stop_failures_name_each_worktree_and_its_error() {
+        assert_eq!(stop_problem(&[]), None);
+        let message = stop_problem(&[
+            ("/work/notes".into(), "The process did not exit.".into()),
+            ("/work/site".into(), "The companion did not respond.".into()),
+        ])
+        .unwrap();
+        assert!(message.contains("/work/notes\nThe process did not exit."));
+        assert!(message.contains("/work/site\nThe companion did not respond."));
     }
 
     #[test]

@@ -60,10 +60,15 @@ links, and repository pin advances. `protocol.go` bounds input and returns proto
   do.) A per-worktree executable the user chose takes precedence over a managed
   pin, external manager fallback, or global fallback on this Mac. Clearing it
   restores the repository selection. A managed override still requires the same
-  canonical-checkout trust; it never installs or changes the pin. Open compares no build identity for a
-  chosen executable, since it may be a shim. Only explicit initialization
-  writes setup files; opening an unconfigured folder never initializes it.
-- Verified running status also carries optional runtime version and provider-access reports. Constructed Voyage and last constructed Jev access are distinct from the next-construction decision in that runtime's environment. An older runtime without reports is unknown; desktop never substitutes its own credential report as actual repository routing.
+  canonical-checkout trust; it never installs or changes the pin. Open checks
+  the exact build of a chosen app companion. For a custom choice, Open checks
+  the build only when a live headless runtime records the selected executable
+  in its manifest. A rebuild at that path can then replace the runtime even
+  when the version stays the same. For other custom choices, including shims
+  that launch a different executable, Open leaves build selection to the
+  chosen executable. Only explicit initialization writes setup files.
+- Verified running status also carries the runtime version, build ID, executable
+  path, and available provider-access reports. Constructed Voyage and last constructed Jev access are distinct from the next-construction decision in that runtime's environment. An older runtime without reports is unknown; desktop never substitutes its own credential report as actual repository routing.
 - Setup-report runs `init --check --json`; initialize runs `init --json` with
   explicit choices and returns the untouched setup result plus post-run folder
   information. Both require an unconfigured folder, use Initialize's executable
@@ -128,16 +133,20 @@ links, and repository pin advances. `protocol.go` bounds input and returns proto
   installed pin too old for `serve --headless` fails with
   `pinned_version_unsupported`, which the shell treats the same way without
   bypassing the pin.
-- Open probes the selected version and headless capability from the checkout,
-  then calls `runtime.Ensure` with its exact executable and build identity.
-  Existing manifest and health folder identity must agree; returned origins use
-  literal loopback IPs. Control tokens never enter JSON responses.
-- Stop shuts down the folder's runtime with `runtime.StopVault`, the code
-  behind `rzm stop`: graceful shutdown, then termination of a headless runtime
-  that ignores it; an attached runtime is reported, not killed. Like Open, it
-  first requires the manifest and health to name this folder, so a foreign
-  manifest never receives a shutdown. It runs no repository executable, so it
-  needs no trust.
+- Open probes the selected version and headless capability from the checkout
+  and passes the executable to `runtime.Ensure`. Exact builds replace a
+  mismatched headless runtime even when both version labels agree. A terminal
+  runtime with a different build causes a `runtime_error` conflict.
+  Successful responses include the verified runtime's build ID, run ID, and
+  executable path when available. Existing manifest and health folder identity must agree.
+  Returned origins use literal loopback IPs. Control tokens stay private.
+- Stop uses the same graceful shutdown as `rzm stop`. It can terminate a
+  headless runtime that ignores shutdown. With `headlessOnly`, it stops a
+  verified or unresponsive headless runtime (optionally filtered by `runId` so
+  a successor runtime the caller never opened stays running), returns
+  `stopped: false` for an attached or non-matching runtime, and returns an error
+  for an unresolved shutdown. Stop checks folder identity before sending
+  shutdown. It needs no checkout trust because it runs no repository executable.
 - External managers may supply a verified existing runtime or a user-selected
   absolute executable or shim. Without either, Open runs the global executable,
   as the command line runs whichever `rzm` was invoked; it asks for a choice
@@ -150,10 +159,10 @@ links, and repository pin advances. `protocol.go` bounds input and returns proto
 - Without an explicit global override, an app-owned bridge selects its own
   resolved executable before searching existing CLI installations. A bridge is
   app-owned inside a macOS app or a Windows/Linux image, or in a local build when
-  `rhizome-desktop` sits beside it. Global status
-  probes from a neutral directory. App updates belong to the native updater;
-  terminal `rzm update` hands that global target to the app and keeps repository
-  updates independent.
+  `rhizome-desktop` sits beside it. Global status probes from a neutral
+  directory and reports the version and build ID of both executables when
+  available. The native updater owns app updates. Terminal `rzm update` hands
+  that global target to the app and keeps repository updates independent.
 - On Windows/Linux the native host materializes the bundled `rzm` into a verified
   immutable image before any bridge, auth helper, or runtime starts. One account-owned
   registration records its durable GUI target and current image. Rust owns record

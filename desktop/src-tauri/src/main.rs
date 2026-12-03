@@ -89,6 +89,7 @@ fn main() {
             app.manage(commands::Desktop::new(directory.clone()));
             app.manage(windows::Sessions::new(directory));
             app.manage(pane::Panes::default());
+            app.manage(pipeline::WindowRuntimes::default());
             app.manage(presence::Presence::default());
             app.manage(terminal::Focus::default());
             app.manage(updater::Updates::default());

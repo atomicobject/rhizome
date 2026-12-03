@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"time"
 
+	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 )
 
@@ -87,6 +89,88 @@ func StopVault(ctx context.Context, vaultPath string, grace time.Duration) error
 		grace = StopGrace
 	}
 	return stopOne(ctx, vaultPath, grace, io.Discard)
+}
+
+// StopVaultHeadless stops a headless runtime and reports whether it stopped
+// one. An empty runID matches any headless run. An unpublished lock owner gets
+// a short window to publish or exit before we report an incomplete stop.
+func StopVaultHeadless(ctx context.Context, vaultPath, runID string, grace time.Duration) (bool, error) {
+	if grace <= 0 {
+		grace = StopGrace
+	}
+	var publicationDeadline time.Time
+	for {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		client, health, err := LiveManifest(ctx, vaultPath)
+		switch {
+		case err == nil:
+			if health.Mode != ModeHeadless || client.Manifest.Mode != ModeHeadless ||
+				(runID != "" && (health.RunID != runID || client.Manifest.RunID != runID)) {
+				return false, nil
+			}
+		case errors.Is(err, ErrRuntimeUnresponsive):
+			client, err = unresponsiveHeadlessClient(vaultPath, runID, err)
+			if err != nil || client == nil {
+				return false, err
+			}
+		case errors.Is(err, ErrNoRuntime):
+			pid, live := LockOwner(vaultPath)
+			if !live {
+				return false, nil
+			}
+			if manifest, readErr := ReadManifest(vaultPath); readErr == nil &&
+				manifest.PID == pid && sameVault(manifest.VaultPath, vaultPath) &&
+				skipHeadlessStop(manifest, runID) {
+				return false, nil
+			}
+			if publicationDeadline.IsZero() {
+				publicationDeadline = time.Now().Add(min(grace, time.Second))
+			}
+			remaining := time.Until(publicationDeadline)
+			if remaining <= 0 {
+				return false, fmt.Errorf("runtime pid %d still holds the vault without a responding runtime manifest", pid)
+			}
+			if !sleepStop(ctx, min(exitPollInterval, remaining)) {
+				return false, ctx.Err()
+			}
+			continue
+		default:
+			return false, err
+		}
+		err = stopLiveRuntime(ctx, vaultPath, client, grace, io.Discard)
+		return err == nil, err
+	}
+}
+
+func skipHeadlessStop(manifest InstanceManifest, runID string) bool {
+	return manifest.Mode == ModeAttached ||
+		(runID != "" && manifest.RunID != "" && manifest.RunID != runID)
+}
+
+// Without a health answer, require the manifest to name the live lock owner
+// before using its control token. The control request stays on that listener.
+func unresponsiveHeadlessClient(vaultPath, runID string, probeErr error) (*Client, error) {
+	manifest, err := ReadManifest(vaultPath)
+	if err != nil {
+		return nil, fmt.Errorf("%w: read runtime manifest: %w", probeErr, err)
+	}
+	if skipHeadlessStop(manifest, runID) {
+		return nil, nil
+	}
+	if manifest.Mode != ModeHeadless {
+		return nil, fmt.Errorf("%w: runtime mode %q cannot be stopped by a headless-only request", probeErr, manifest.Mode)
+	}
+	pid, live := LockOwner(vaultPath)
+	if !live || pid != manifest.PID || !sameVault(manifest.VaultPath, vaultPath) {
+		return nil, fmt.Errorf("%w: headless manifest does not identify the live vault lock owner", probeErr)
+	}
+	origin, err := url.Parse(manifest.HTTPURL)
+	if err != nil || origin.Scheme != "http" || !net.ParseIP(origin.Hostname()).IsLoopback() {
+		return nil, fmt.Errorf("%w: headless manifest has an invalid loopback address", probeErr)
+	}
+	return &Client{Manifest: manifest, HTTP: probeHTTPClient}, nil
 }
 
 func stopTargets(ctx context.Context, opts StopOptions) ([]string, error) {
@@ -232,6 +316,10 @@ func stopOne(ctx context.Context, vaultPath string, grace time.Duration, out io.
 		case <-time.After(exitPollInterval):
 		}
 	}
+	return stopLiveRuntime(ctx, vaultPath, client, grace, out)
+}
+
+func stopLiveRuntime(ctx context.Context, vaultPath string, client *Client, grace time.Duration, out io.Writer) error {
 	manifest := client.Manifest
 	fmt.Fprintf(out, "stopping %s (pid %d, %s)\n", vaultPath, manifest.PID, manifest.Mode)
 

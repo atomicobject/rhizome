@@ -13,6 +13,7 @@ import (
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 	"github.com/spf13/cobra"
 )
 
@@ -36,6 +37,7 @@ func (commandOptions *indexInvocationOptions) runIndexThroughRuntime(cmd *cobra.
 		}
 	}
 
+	opts.BuildID = appruntime.BuildID(version.Version, opts.Executable)
 	client, job, err := appruntime.EnsureIndexJob(ctx, opts)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -283,7 +285,7 @@ func holdSpawnLease(ctx context.Context, vaultPath string) (func(), error) {
 
 // restartRuntimeAfterRebuild brings the runtime back without waiting for it.
 func restartRuntimeAfterRebuild(ctx context.Context, vaultDef obsidian.VaultDefinition, out io.Writer) {
-	if _, _, err := ensureVaultRuntime(context.WithoutCancel(ctx), vaultDef, false, out); err != nil && !errors.Is(err, appruntime.ErrAutostartDisabled) {
+	if err := ensureVaultRuntime(context.WithoutCancel(ctx), vaultDef, out); err != nil && !errors.Is(err, appruntime.ErrAutostartDisabled) {
 		fmt.Fprintf(out, "Could not restart the vault runtime: %v\n", err)
 	}
 }

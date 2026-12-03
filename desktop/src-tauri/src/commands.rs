@@ -82,6 +82,8 @@ pub enum Action {
         id: String,
         worktree: String,
         executable: Option<String>,
+        #[serde(default)]
+        bundled: bool,
     },
     SetGlobalExecutable {
         executable: Option<String>,
@@ -381,22 +383,39 @@ pub async fn desktop_request(
             id,
             worktree,
             executable,
+            bundled,
         } => {
             absolute_worktree(&worktree)?;
             absolute_executable(&executable)?;
             let (_lock, mut library) = state.library().await?;
-            let executables = &mut library.repository_mut(&id)?.executables;
+            library.bundled_executables_tracked = true;
+            let repository = library.repository_mut(&id)?;
             match executable {
-                Some(executable) => executables.insert(worktree, executable),
-                None => executables.remove(&worktree),
-            };
-            save(&app, &state, &library)
+                Some(_) if bundled => {
+                    let current = app_executable_path(&bridge::sidecar()?)?;
+                    repository.bundled_executables.insert(worktree.clone());
+                    repository.executables.insert(worktree, current);
+                }
+                Some(executable) => {
+                    repository.bundled_executables.remove(&worktree);
+                    repository.executables.insert(worktree, executable);
+                }
+                None => {
+                    repository.bundled_executables.remove(&worktree);
+                    repository.executables.remove(&worktree);
+                }
+            }
+            let snapshot = save(&app, &state, &library)?;
+            app.state::<Presence>().refresh();
+            Ok(snapshot)
         }
         Action::SetGlobalExecutable { executable } => {
             absolute_executable(&executable)?;
             let (_lock, mut library) = state.library().await?;
             library.global_executable = executable;
-            save(&app, &state, &library)
+            let snapshot = save(&app, &state, &library)?;
+            app.state::<Presence>().refresh();
+            Ok(snapshot)
         }
         Action::AppExecutable => Ok(json!(app_executable_path(&bridge::sidecar()?)?)),
         Action::CredentialStatus => {

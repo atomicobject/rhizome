@@ -2,15 +2,18 @@ package desktop
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 
+	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	"github.com/stretchr/testify/require"
 )
 
 func TestBundledGlobalExecutableUsesInvokingBundleUnlessOverridden(t *testing.T) {
+	setTestVersion(t, "v1.2.3", "dev")
 	s := testService(t)
 	original := desktopExecutable
 	t.Cleanup(func() { desktopExecutable = original })
@@ -27,8 +30,9 @@ func TestBundledGlobalExecutableUsesInvokingBundleUnlessOverridden(t *testing.T)
 	require.Equal(t, resolved, chosen)
 	status, err := s.GlobalStatus(context.Background(), "")
 	require.NoError(t, err)
-	require.Equal(t, GlobalInfo{Path: resolved, Version: "v1.2.3", Bundled: true, BundledPath: resolved}, status)
-	override := workingScript(t, filepath.Join(t.TempDir(), "override-rzm"))
+	build := appruntime.BuildID("v1.2.3", resolved)
+	require.Equal(t, GlobalInfo{Path: resolved, Version: "v1.2.3", Bundled: true, BundledPath: resolved, BundledVersion: "v1.2.3", BuildID: build, BundledBuildID: build}, status)
+	override := script(t, filepath.Join(t.TempDir(), "override-rzm"), "echo 'rzm version v2.0.0'")
 	chosen, err = s.globalExecutable(override)
 	require.NoError(t, err)
 	require.Equal(t, override, chosen)
@@ -36,6 +40,13 @@ func TestBundledGlobalExecutableUsesInvokingBundleUnlessOverridden(t *testing.T)
 	require.NoError(t, err)
 	require.False(t, status.Bundled)
 	require.Equal(t, resolved, status.BundledPath)
+	require.Equal(t, appruntime.BuildID("v2.0.0", override), status.BuildID)
+	require.Equal(t, build, status.BundledBuildID)
+	wire, err := json.Marshal(status)
+	require.NoError(t, err)
+	require.Contains(t, string(wire), `"buildId":"`+status.BuildID+`"`)
+	require.Contains(t, string(wire), `"bundledBuildId":"`+build+`"`)
+	require.Contains(t, string(wire), `"bundledVersion":"v1.2.3"`)
 }
 
 func TestLinuxGlobalExecutableIsTheRzmBesideTheDesktopApp(t *testing.T) {

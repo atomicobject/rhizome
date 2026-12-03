@@ -146,7 +146,7 @@ func (v *runtimeVault) start(t *testing.T, args ...string) *startedProcess {
 	process := &startedProcess{pid: command.Process.Pid, exited: make(chan struct{})}
 	// Reap the child as a shell would, so its PID disappears when it exits.
 	go func() {
-		_ = command.Wait()
+		process.err = command.Wait()
 		close(process.exited)
 	}()
 	t.Cleanup(func() {
@@ -163,6 +163,7 @@ func (v *runtimeVault) start(t *testing.T, args ...string) *startedProcess {
 type startedProcess struct {
 	pid    int
 	exited chan struct{}
+	err    error
 }
 
 func (v *runtimeVault) requireLiveRuntime(t *testing.T) appruntime.Health {

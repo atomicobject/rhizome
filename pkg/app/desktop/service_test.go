@@ -198,15 +198,17 @@ func TestOpenPassesExactSelectedBinaryAndBuildToRuntime(t *testing.T) {
 				require.Equal(t, folder, opts.VaultPath)
 				if authority == "external" {
 					require.Empty(t, opts.BuildID)
+					require.Equal(t, appruntime.BuildID("v1.2.3", target), opts.SameExecutableBuildID)
 				} else {
 					require.Equal(t, appruntime.BuildID("v1.2.3", target), opts.BuildID)
+					require.Empty(t, opts.SameExecutableBuildID)
 				}
 				require.True(t, opts.Autostart)
 				require.True(t, opts.Wait)
 				if authority == "managed" {
 					require.True(t, prepared)
 				}
-				return appruntime.EnsureResult{Spawned: true, Client: &appruntime.Client{Manifest: appruntime.InstanceManifest{HTTPURL: "http://127.0.0.1:4567", ControlToken: "synthetic-control-secret"}}, Health: appruntime.Health{VaultPath: folder, Version: "v1.2.3", BuildID: opts.BuildID, PID: 123, Mode: appruntime.ModeHeadless}}, nil
+				return appruntime.EnsureResult{Spawned: true, Client: &appruntime.Client{Manifest: appruntime.InstanceManifest{HTTPURL: "http://127.0.0.1:4567", ControlToken: "synthetic-control-secret"}}, Health: appruntime.Health{VaultPath: folder, Version: "v1.2.3", BuildID: opts.BuildID, PID: 123, Mode: appruntime.ModeHeadless, RunID: "test-run"}}, nil
 			}
 			result, err := s.Open(context.Background(), req)
 			require.NoError(t, err)
@@ -215,6 +217,7 @@ func TestOpenPassesExactSelectedBinaryAndBuildToRuntime(t *testing.T) {
 			data, err := json.Marshal(result)
 			require.NoError(t, err)
 			require.NotContains(t, string(data), "synthetic-control-secret")
+			require.Contains(t, string(data), `"runId":"test-run"`)
 		})
 	}
 }
@@ -378,6 +381,7 @@ func TestRuntimeFailureAndCancellationRemainErrors(t *testing.T) {
 	}
 	_, err = s.Open(context.Background(), Request{Folder: folder, GlobalExecutable: target})
 	code(t, err, "runtime_error")
+	require.ErrorContains(t, err, "attached vault runtime runs a different build")
 }
 
 func TestGlobalStatusUsesNeutralCwd(t *testing.T) {
@@ -386,7 +390,7 @@ func TestGlobalStatusUsesNeutralCwd(t *testing.T) {
 echo 'rzm version v1.2.3'`)
 	status, err := s.GlobalStatus(context.Background(), target)
 	require.NoError(t, err)
-	require.Equal(t, GlobalInfo{Path: target, Version: "v1.2.3"}, status)
+	require.Equal(t, GlobalInfo{Path: target, Version: "v1.2.3", BuildID: appruntime.BuildID("v1.2.3", target)}, status)
 }
 
 func TestInspectSelectsTheDevAppFromTheInvocationEnvironment(t *testing.T) {
@@ -429,17 +433,39 @@ func TestOpenRunsTheDevAppInAPinnedCheckoutWithoutTrust(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// A worktree's chosen executable may be a shim, so Open never derives a build
-// identity from it, even when the configured selection names the same file.
-func TestOpenComparesNoBuildForTheChosenExecutable(t *testing.T) {
+func TestOpenReportsTheRuntimeBuildWhenTheChosenExecutableIsAShim(t *testing.T) {
 	s := testService(t)
 	folder := config(t, repoconfig.LocalRhizomeConfig{})
 	chosen := workingScript(t, filepath.Join(t.TempDir(), "rzm"))
 	s.ensure = func(_ context.Context, opts appruntime.EnsureOptions) (appruntime.EnsureResult, error) {
 		require.Equal(t, chosen, opts.Executable)
 		require.Empty(t, opts.BuildID)
-		return appruntime.EnsureResult{Spawned: true, Client: &appruntime.Client{Manifest: appruntime.InstanceManifest{HTTPURL: "http://127.0.0.1:4567"}}, Health: appruntime.Health{VaultPath: folder, PID: 123, Mode: appruntime.ModeHeadless, BuildID: "the-real-binary"}}, nil
+		return appruntime.EnsureResult{
+			Spawned: true,
+			Client:  &appruntime.Client{Manifest: appruntime.InstanceManifest{HTTPURL: "http://127.0.0.1:4567", Executable: "/tools/real-rzm"}},
+			Health:  appruntime.Health{VaultPath: folder, PID: 123, Mode: appruntime.ModeHeadless, BuildID: "the-real-binary"},
+		}, nil
 	}
-	_, err := s.Open(context.Background(), Request{Folder: folder, Executable: chosen, GlobalExecutable: chosen})
+	opened, err := s.Open(context.Background(), Request{Folder: folder, Executable: chosen, GlobalExecutable: chosen})
 	require.NoError(t, err)
+	wire, err := json.Marshal(opened)
+	require.NoError(t, err)
+	require.Contains(t, string(wire), `"buildId":"the-real-binary"`)
+	require.Contains(t, string(wire), `"executable":"/tools/real-rzm"`)
+}
+
+func TestOpenRejectsMismatchedCustomBuildReturnedByEnsure(t *testing.T) {
+	s := testService(t)
+	folder := config(t, repoconfig.LocalRhizomeConfig{})
+	chosen := workingScript(t, filepath.Join(t.TempDir(), "rzm"))
+	s.ensure = func(_ context.Context, opts appruntime.EnsureOptions) (appruntime.EnsureResult, error) {
+		require.Empty(t, opts.BuildID)
+		require.Equal(t, appruntime.BuildID("v1.2.3", chosen), opts.SameExecutableBuildID)
+		return appruntime.EnsureResult{
+			Client: &appruntime.Client{Manifest: appruntime.InstanceManifest{HTTPURL: "http://127.0.0.1:4567", Executable: chosen}},
+			Health: appruntime.Health{VaultPath: folder, PID: 123, Mode: appruntime.ModeHeadless, BuildID: "old-build"},
+		}, nil
+	}
+	_, err := s.Open(t.Context(), Request{Folder: folder, Executable: chosen})
+	require.ErrorContains(t, err, "does not match the selected executable")
 }

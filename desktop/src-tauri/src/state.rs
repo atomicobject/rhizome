@@ -46,6 +46,8 @@ pub struct Repository {
     pub primary: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub executables: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub bundled_executables: BTreeSet<String>,
     #[serde(default)]
     pub acknowledged: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -63,6 +65,11 @@ pub struct Library {
     pub repositories: Vec<Repository>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub global_executable: Option<String>,
+    /// True once app-following choices are tracked explicitly in
+    /// `Repository::bundled_executables`, so an explicit older companion image
+    /// picked later is never silently rewritten on load.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bundled_executables_tracked: bool,
 }
 
 impl Default for Library {
@@ -71,6 +78,7 @@ impl Default for Library {
             version: 3,
             repositories: vec![],
             global_executable: None,
+            bundled_executables_tracked: false,
         }
     }
 }
@@ -194,6 +202,31 @@ impl Library {
         self
     }
 
+    /// Resolves saved app companion paths to this launch's companion before
+    /// the library is used by the shell, a window open, or the task host.
+    pub fn follow_bundled_executable(&mut self, current: &str) {
+        if !self.bundled_executables_tracked {
+            for repository in &mut self.repositories {
+                for (worktree, executable) in &repository.executables {
+                    if crate::installation::same_image_store_choice(
+                        Path::new(executable),
+                        Path::new(current),
+                    ) {
+                        repository.bundled_executables.insert(worktree.clone());
+                    }
+                }
+            }
+            self.bundled_executables_tracked = true;
+        }
+        for repository in &mut self.repositories {
+            for worktree in &repository.bundled_executables {
+                repository
+                    .executables
+                    .insert(worktree.clone(), current.into());
+            }
+        }
+    }
+
     /// Clears a global executable saved by the removed managed install.
     pub fn forget_managed_executable(&mut self, managed: Option<&Path>) {
         if managed.is_some_and(|m| self.global_executable.as_deref().map(Path::new) == Some(m)) {
@@ -214,6 +247,7 @@ impl Library {
                 && r.executables
                     .iter()
                     .all(|(k, v)| absolute(k) && absolute(v))
+                && r.bundled_executables.iter().all(|p| absolute(p))
                 && r.acknowledged.iter().all(|p| absolute(p))
         };
         if self
@@ -285,10 +319,14 @@ impl Library {
             .unwrap_or_else(|| Repository::discovered(found));
         for legacy in self.repositories.iter().filter(|r| stale(r)) {
             for (path, executable) in &legacy.executables {
-                merged
-                    .executables
-                    .entry(path.clone())
-                    .or_insert_with(|| executable.clone());
+                if let std::collections::btree_map::Entry::Vacant(entry) =
+                    merged.executables.entry(path.clone())
+                {
+                    entry.insert(executable.clone());
+                    if legacy.bundled_executables.contains(path) {
+                        merged.bundled_executables.insert(path.clone());
+                    }
+                }
             }
             merged
                 .acknowledged
@@ -668,6 +706,47 @@ mod tests {
             panic!("expected the saved library");
         };
         assert_eq!(loaded.repositories, library.repositories);
+    }
+
+    #[test]
+    fn saved_companion_images_follow_the_current_app_without_changing_other_choices() {
+        let directory = tempfile::tempdir().unwrap();
+        let images = directory.path().join("com.atomicobject.rhizome/images");
+        let binary = if cfg!(windows) { "rzm.exe" } else { "rzm" };
+        let current = images.join("a".repeat(64)).join(binary);
+        let previous = images.join("b".repeat(64)).join(binary);
+        let dev = directory
+            .path()
+            .join("com.atomicobject.rhizome.dev/images")
+            .join("c".repeat(64))
+            .join(binary);
+        let custom = directory.path().join("custom").join(binary);
+        let selection = |folder: &str, executable: &Path| {
+            (
+                directory.path().join(folder).to_str().unwrap().to_string(),
+                executable.to_str().unwrap().to_string(),
+            )
+        };
+        let mut library = Library {
+            repositories: vec![Repository {
+                executables: BTreeMap::from([
+                    selection("app", &previous),
+                    selection("dev", &dev),
+                    selection("custom", &custom),
+                ]),
+                ..Repository::default()
+            }],
+            ..Library::default()
+        };
+        library.follow_bundled_executable(current.to_str().unwrap());
+        assert_eq!(
+            library.repositories[0].executables,
+            BTreeMap::from([
+                selection("app", &current),
+                selection("dev", &dev),
+                selection("custom", &custom),
+            ])
+        );
     }
 
     #[test]

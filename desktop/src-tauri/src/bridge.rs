@@ -61,6 +61,11 @@ pub struct Request<'a> {
     /// Replaces a live headless runtime with a fresh one during open.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub restart: bool,
+    /// An automatic shutdown leaves a terminal-owned runtime running.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub headless_only: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folders: Option<&'a [String]>,
     #[serde(skip_serializing_if = "Option::is_none")]

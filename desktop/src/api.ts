@@ -23,6 +23,7 @@ export interface Repository {
   name: string;
   primary?: string;
   executables?: Record<string, string>;
+  bundledExecutables?: string[];
   acknowledged: string[];
   lastOpened?: number;
   /** The app version whose pin offer was dismissed; a newer app offers again. */
@@ -118,8 +119,11 @@ export interface CredentialStatus {
 export interface GlobalInfo {
   /** This app's bundled rzm, even when a global override is selected. */
   bundledPath?: string;
+  bundledVersion?: string;
+  bundledBuildId?: string;
   path: string;
   version: string;
+  buildId?: string;
   /** True when the global executable is the one inside this app. */
   bundled: boolean;
 }
@@ -193,6 +197,7 @@ export interface OpenState {
 export type RuntimeState = "running" | "starting" | "stopped";
 export interface Runtime {
   version?: string;
+  buildId?: string;
   providerAccess?: RuntimeReport[];
   state: RuntimeState;
   mode: "headless" | "attached" | null;
@@ -536,7 +541,7 @@ type Args = {
   add: { path: string };
   remove: { id: string };
   "set-primary": { id: string; worktree: string | null };
-  "set-executable": { id: string; worktree: string; executable: string | null };
+  "set-executable": { id: string; worktree: string; executable: string | null; bundled?: boolean };
   "set-global-executable": { executable: string | null };
   "app-executable": Record<string, never>;
   "global-status": Record<string, never>;

@@ -88,6 +88,11 @@ esac`, argsLog, argsLog, argsLog))
 	require.Equal(t, appruntime.BuildID("v1.2.3", bundled), openedBuild)
 	require.Equal(t, "v1.2.3", res.Version)
 
+	_, err = s.Open(context.Background(), Request{Folder: folder, Executable: bundled})
+	require.NoError(t, err)
+	require.Equal(t, bundled, openedExecutable)
+	require.Equal(t, appruntime.BuildID("v1.2.3", bundled), openedBuild, "selecting the app uses its exact build")
+
 	// Scope and Settings also use the bundled executable without downloading.
 	_, err = s.Scope(context.Background(), Request{Operation: "scope", Folder: folder, GlobalExecutable: globalOverride})
 	require.NoError(t, err)

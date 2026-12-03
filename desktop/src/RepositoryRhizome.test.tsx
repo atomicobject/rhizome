@@ -59,10 +59,10 @@ describe("repository Rhizome version", () => {
     });
     expect(action).toHaveClass("primary");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    expect(screen.getByText(/acme runs Rhizome v0.51.0/)).toBeVisible();
+    expect(screen.getByText("v0.51.0 cannot report these settings for acme.")).toBeVisible();
     fireEvent.click(action);
     await waitFor(() => expect(onReload).toHaveBeenCalledOnce());
-    expect(p.onSelect).toHaveBeenCalledWith("/app/rzm");
+    expect(p.onSelect).toHaveBeenCalledWith("/app/rzm", true);
     expect(vi.mocked(p.onSelect).mock.invocationCallOrder[0]).toBeLessThan(
       onReload.mock.invocationCallOrder[0],
     );
@@ -104,6 +104,15 @@ describe("repository Rhizome version", () => {
     await waitFor(() => expect(p.onChoose).toHaveBeenCalledOnce());
   });
 
+  it("saves app following when a legacy selection already uses the app path", async () => {
+    const p = props({ chosen: "/app/rzm" });
+    show(p, false);
+    const choice = screen.getByRole("radio", { name: /The app's Rhizome/ });
+    expect(choice).toBeChecked();
+    fireEvent.click(choice);
+    await waitFor(() => expect(p.onSelect).toHaveBeenCalledExactlyOnceWith("/app/rzm", true));
+  });
+
   it("keeps the actual bundled executable available with a global override", async () => {
     const p = props({
       app: {
@@ -117,7 +126,79 @@ describe("repository Rhizome version", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Use the app's Rhizome for this repository" }),
     );
-    await waitFor(() => expect(p.onSelect).toHaveBeenCalledWith("/app/rzm"));
+    await waitFor(() => expect(p.onSelect).toHaveBeenCalledWith("/app/rzm", true));
+  });
+
+  it.each([
+    ["0.55.0", false],
+    ["0.54.0", true],
+  ])("compares the pinned release to serving version %s", (version, differs) => {
+    const p = props({ runtime: { state: "running", mode: "headless", version } });
+    p.worktree.pinnedVersion = "v0.55.0";
+    show(p, false);
+    const warning = screen.queryByText("The serving build differs from the selected build.");
+    if (differs) expect(warning).toBeVisible();
+    else expect(warning).toBeNull();
+  });
+
+  it("shows different builds even when selected and serving versions match", () => {
+    show(
+      props({
+        chosen: "/app/rzm",
+        app: {
+          path: "/custom/global-rzm",
+          version: "v0.50.0",
+          bundled: false,
+          bundledPath: "/app/rzm",
+          bundledVersion: "v0.55.0",
+          bundledBuildId: "0123456789abcdef",
+        },
+        runtime: {
+          state: "running",
+          mode: "headless",
+          version: "v0.55.0",
+          buildId: "fedcba9876543210",
+          executable: "/work/acme/.rhizome/bin/rzm",
+        },
+      }),
+      false,
+    );
+    expect(screen.getByText("Selected").parentElement).toHaveTextContent(
+      "v0.55.0 · build 01234567",
+    );
+    expect(screen.getByText("Serving").parentElement).toHaveTextContent("v0.55.0 · build fedcba98");
+    expect(screen.getByText("/work/acme/.rhizome/bin/rzm")).toBeVisible();
+    expect(screen.getByText("The serving build differs from the selected build.")).toBeVisible();
+  });
+
+  it("shows the global build and only shows a serving build while running", () => {
+    const p = props({
+      app: { path: "/app/rzm", version: "v0.55.0", bundled: true, buildId: "0123456789abcdef" },
+      runtime: {
+        state: "running",
+        mode: "attached",
+        version: "v0.55.0",
+        buildId: "0123456789abcdef",
+        executable: "/app/rzm",
+      },
+    });
+    p.worktree = { ...p.worktree, authority: "global", pinnedVersion: undefined };
+    const { rerender, onReload } = show(p, false);
+    expect(screen.getByText("Selected").parentElement).toHaveTextContent(
+      "v0.55.0 · build 01234567",
+    );
+    expect(screen.getByText("Serving").parentElement).toHaveTextContent("v0.55.0 · build 01234567");
+    expect(screen.queryByText(/serving build differs/)).toBeNull();
+    rerender(
+      <RepositoryRhizome
+        {...p}
+        runtime={{ state: "stopped", mode: null }}
+        unsupported={false}
+        disabled={false}
+        onReload={onReload}
+      />,
+    );
+    expect(screen.queryByText("Serving")).toBeNull();
   });
 
   it("shows source authority without offering ineffective overrides", () => {

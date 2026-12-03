@@ -3,13 +3,20 @@
 //! the same within a short budget without waiting on anything.
 use super::{
     api::{label, Running},
-    Api, Host,
+    Api, Host, Release,
 };
 use crate::{
-    bridge::{self, Request},
+    bridge::{self, Failure, Request},
     commands::Desktop,
+    pipeline::HeadlessWorktrees,
 };
-use std::{sync::atomic::Ordering, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    future::Future,
+    path::Path,
+    sync::atomic::Ordering,
+    time::Duration,
+};
 use tauri::{AppHandle, Manager};
 
 const REQUEST: Duration = Duration::from_secs(10);
@@ -116,33 +123,120 @@ async fn wait_idle_up_to(busy: &[Busy], failures: u32) {
     }
 }
 
-/// Quit Completely's last step: stops holding, then stops each headless
-/// runtime the app held, as Stop Rhizome does. Attached runtimes belong to
-/// their terminal.
-pub async fn release_all(app: &AppHandle) {
-    let directory = app.state::<Desktop>().directory.clone();
+/// Releases the host streams, then shuts down the headless runtimes the
+/// app opened for the host or for windows.
+pub async fn release_all(
+    app: &AppHandle,
+    window_worktrees: HeadlessWorktrees,
+) -> Vec<(String, String)> {
     let host = app.state::<Host>();
     host.closing.store(true, Ordering::SeqCst);
     let _syncing = host.syncing.lock().await;
-    let stops = host
-        .release()
+    release_headless(host.release(), window_worktrees, |worktree, run_ids| {
+        let app = app.clone();
+        async move {
+            let desktop = app.state::<Desktop>();
+            stop_headless(&desktop.directory, &bridge::sidecar()?, &worktree, &run_ids).await
+        }
+    })
+    .await
+}
+
+async fn release_headless<F>(
+    held: Vec<Release>,
+    window_worktrees: HeadlessWorktrees,
+    stop: impl Fn(String, BTreeSet<Option<String>>) -> F,
+) -> Vec<(String, String)>
+where
+    F: Future<Output = Result<(), Failure>> + Send + 'static,
+{
+    let mut worktrees: BTreeMap<_, _> = window_worktrees
         .into_iter()
-        .filter(|held| held.headless)
-        .map(|held| {
-            let directory = directory.clone();
-            tauri::async_runtime::spawn(async move {
-                let request = Request {
-                    operation: "stop",
-                    folder: Some(&held.checkout),
-                    ..Request::default()
-                };
-                let _ = bridge::call(&directory, request, Duration::from_secs(30)).await;
-            })
-        })
-        .collect::<Vec<_>>();
-    for stop in stops {
-        let _ = stop.await;
+        .map(|(worktree, run_id)| (worktree, BTreeSet::from([run_id])))
+        .collect();
+    for held in held.into_iter().filter(|held| held.headless) {
+        worktrees
+            .entry(held.checkout)
+            .or_default()
+            .insert(held.run_id);
     }
+    let stops: Vec<_> = worktrees
+        .into_iter()
+        .map(|(worktree, run_ids)| {
+            let task = tauri::async_runtime::spawn(stop(worktree.clone(), run_ids));
+            (worktree, task)
+        })
+        .collect();
+    let mut failures = vec![];
+    for (worktree, stop) in stops {
+        match stop.await {
+            Ok(Ok(())) => {}
+            Ok(Err(failure)) => failures.push((worktree, failure.message)),
+            Err(error) => failures.push((worktree, error.to_string())),
+        }
+    }
+    failures
+}
+
+async fn stop_headless(
+    directory: &Path,
+    sidecar: &Path,
+    worktree: &str,
+    run_ids: &BTreeSet<Option<String>>,
+) -> Result<(), Failure> {
+    let folders = [worktree.to_string()];
+    let status = bridge::call_sidecar(
+        directory,
+        Request {
+            operation: "status",
+            folders: Some(&folders),
+            ..Request::default()
+        },
+        REQUEST,
+        sidecar,
+    )
+    .await?;
+    let runtime = status["runtimes"]
+        .get(worktree)
+        .ok_or_else(|| "The Rhizome companion did not report the runtime.".to_string())?;
+    if let Some(error) = runtime["error"].as_str() {
+        return Err(error.to_string().into());
+    }
+    let running = runtime["state"] == "running";
+    if runtime["state"] == "stopped" || (running && runtime["mode"] == "attached") {
+        return Ok(());
+    }
+    let reported_run_id = if running {
+        runtime["runId"].as_str().filter(|id| !id.is_empty())
+    } else {
+        None
+    };
+    // Try identified runs before a legacy open that returned no ID. A
+    // starting runtime may have no status ID to distinguish host and window runs.
+    for expected_run_id in run_ids.iter().rev().map(Option::as_deref) {
+        if let (Some(expected), Some(reported)) = (expected_run_id, reported_run_id) {
+            if expected != reported {
+                continue;
+            }
+        }
+        let stopped = bridge::call_sidecar(
+            directory,
+            Request {
+                operation: "stop",
+                folder: Some(worktree),
+                headless_only: true,
+                run_id: expected_run_id.or(reported_run_id),
+                ..Request::default()
+            },
+            Duration::from_secs(30),
+            sidecar,
+        )
+        .await?;
+        if reported_run_id.is_some() || stopped["stopped"] == true {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// The native terminate path (`RunEvent::Exit`: logout, restart, shutdown,
@@ -185,6 +279,8 @@ pub fn terminate(app: &AppHandle) {
         let request = Request {
             operation: "stop",
             folder: Some(&held.checkout),
+            headless_only: true,
+            run_id: held.run_id.as_deref(),
             ..Request::default()
         };
         if let Err(error) = bridge::send(&directory, request) {

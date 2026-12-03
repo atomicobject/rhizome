@@ -437,8 +437,11 @@ export function App() {
     repository: Repository,
     path: string,
     executable: string | null,
+    bundled = false,
   ) {
-    setLibrary(await request("set-executable", { id: repository.id, worktree: path, executable }));
+    setLibrary(
+      await request("set-executable", { id: repository.id, worktree: path, executable, bundled }),
+    );
     if (runtimes[path]?.state === "running" || runtimes[path]?.state === "starting") {
       await request("restart", { id: repository.id, worktree: path });
     }
@@ -462,7 +465,7 @@ export function App() {
   function useAppExecutable(repository: Repository, path: string) {
     void perform("Using the app’s Rhizome…", async () => {
       const executable = await request("app-executable", {});
-      await setWorktreeExecutable(repository, path, executable);
+      await setWorktreeExecutable(repository, path, executable, true);
     });
   }
 
@@ -822,10 +825,11 @@ export function App() {
             name: repository.name,
             worktree,
             chosen: repository.executables?.[target.worktree],
+            bundledExecutables: repository.bundledExecutables,
             app: global,
-            runningVersion: runtimes[target.worktree]?.version,
-            onSelect: (executable) =>
-              setWorktreeExecutable(repository, target.worktree, executable),
+            runtime: runtimes[target.worktree],
+            onSelect: (executable, bundled) =>
+              setWorktreeExecutable(repository, target.worktree, executable, bundled),
             onChoose: () => chooseExecutable(repository, target.worktree),
             onAdvance: async () => {
               if (worktree.pinOffer)

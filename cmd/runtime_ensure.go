@@ -9,7 +9,6 @@ import (
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
-	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
 
 // vaultRuntimeAutostart resolves whether this invocation may start a headless
@@ -36,26 +35,21 @@ func vaultRuntimeEnsureOptions(vaultPath string, wait bool, out io.Writer) (appr
 	return appruntime.EnsureOptions{
 		VaultPath:  vaultPath,
 		Executable: executable,
-		BuildID:    appruntime.BuildID(version.Version, executable),
 		Autostart:  vaultRuntimeAutostart(vaultPath),
 		Wait:       wait,
 		Logf:       logf,
 	}, nil
 }
 
-// ensureVaultRuntime attaches to the vault's runtime, starting a headless one
-// when auto-start allows it. With wait false it returns as soon as the spawn is
-// under way and the client is nil.
-func ensureVaultRuntime(ctx context.Context, vaultDef obsidian.VaultDefinition, wait bool, out io.Writer) (*appruntime.Client, appruntime.Health, error) {
-	opts, err := vaultRuntimeEnsureOptions(vaultDef.BasePath(), wait, out)
+// ensureVaultRuntime keeps the vault warm. The existing runtime owns the
+// build. If none is running, start one without waiting for publication.
+func ensureVaultRuntime(ctx context.Context, vaultDef obsidian.VaultDefinition, out io.Writer) error {
+	opts, err := vaultRuntimeEnsureOptions(vaultDef.BasePath(), false, out)
 	if err != nil {
-		return nil, appruntime.Health{}, err
+		return err
 	}
-	result, err := appruntime.Ensure(ctx, opts)
-	if err != nil {
-		return nil, appruntime.Health{}, err
-	}
-	return result.Client, result.Health, nil
+	_, err = appruntime.Ensure(ctx, opts)
+	return err
 }
 
 // backgroundEnsure is the work startVaultRuntimeInBackground hands to a
@@ -64,7 +58,7 @@ var backgroundEnsure = func(ctx context.Context, vaultDef obsidian.VaultDefiniti
 	// Readers only need a runtime to exist eventually, so readiness is never
 	// awaited and every failure is silent: this must not change what the
 	// command prints or how fast it answers.
-	_, _, _ = ensureVaultRuntime(ctx, vaultDef, false, nil)
+	_ = ensureVaultRuntime(ctx, vaultDef, nil)
 }
 
 // startVaultRuntimeInBackground triggers ensure without blocking. Read-only

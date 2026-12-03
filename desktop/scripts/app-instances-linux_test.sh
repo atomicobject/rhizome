@@ -8,13 +8,14 @@ skip() {
   echo "app-instances-linux_test: skipped ($*)"
   exit 0
 }
-command -v busctl >/dev/null || skip "needs busctl"
 command -v python3 >/dev/null || skip "needs python3"
+here="$(cd "$(dirname "$0")" && pwd)"
+python3 -I "$here/app-instances-vaults_test.py"
+command -v busctl >/dev/null || skip "needs busctl"
 busctl --user status >/dev/null 2>&1 || skip "needs a session bus"
 python3 -c 'import gi; gi.require_version("Gio", "2.0"); from gi.repository import Gio' 2>/dev/null ||
   skip "needs PyGObject"
 
-here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=app-instances.sh
 source "$here/app-instances.sh"
 APP_QUIT_SECONDS=2
@@ -24,6 +25,7 @@ bundle_id="com.atomicobject.rhizome.app_instances_test.p$$"
 installed="$tmp/installed/bin"
 stray="$tmp/build/release"
 cleanup() {
+  if [[ -n "${terminal:-}" ]]; then kill "$terminal" 2>/dev/null || true; fi
   # shellcheck disable=SC2046
   kill -KILL $(app_pids "$bundle_id" "$installed") $(app_pids "$bundle_id" "$stray") 2>/dev/null || true
   rm -rf "${tmp:?}"
@@ -99,6 +101,24 @@ launch "$stray" --stubborn
 output="$(stop_app "$bundle_id" "$installed" 2>&1)" || fail "stop_app failed: $output"
 [[ "$output" == *"did not stop; killing"* ]] || fail "no forced-kill message in: $output"
 assert_stopped
+
+echo "stop_app leaves a terminal running the installed rzm"
+cp "$python" "$installed/rzm"
+printf '%s\n' 'import time; time.sleep(600)' >"$tmp/start"
+(cd "$tmp" && exec "$installed/rzm" start) &
+terminal=$!
+launch "$installed"
+for _ in $(seq 1 50); do
+  [[ "$(pid_executable "$terminal")" == "$installed/rzm" ]] && break
+  sleep 0.2
+done
+[[ "$(pid_executable "$terminal")" == "$installed/rzm" ]] || fail "the terminal rzm did not start"
+stop_app "$bundle_id" "$installed"
+assert_stopped
+kill -0 "$terminal" 2>/dev/null || fail "stop_app killed the terminal's rzm"
+kill "$terminal"
+wait "$terminal" || true
+unset terminal
 
 echo "verify_app accepts the installed copy"
 launch "$installed"

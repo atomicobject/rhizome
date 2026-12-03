@@ -330,9 +330,7 @@ func TestCanceledReplacementKeepsTheLiveHeadlessOwner(t *testing.T) {
 	require.NotNil(t, result.Client)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	err = replaceHeadless(ctx, result.Client, result.Health, EnsureOptions{
-		VaultPath: vault, BuildID: "new-build",
-	}, func(string, ...any) {})
+	err = replaceHeadless(ctx, result.Client, result.Health, vault, "new-build", func(string, ...any) {})
 	require.ErrorIs(t, err, context.Canceled)
 	_, stillLive, err := LiveManifest(context.Background(), vault)
 	require.NoError(t, err)
@@ -484,4 +482,56 @@ func TestEnsureStopsWhenTheCallerCancels(t *testing.T) {
 		t.Fatal("a cancelled caller must not wait out the budget")
 	}
 	require.Nil(t, spawned.Load())
+}
+
+func TestEnsureChecksExecutableBuildWhenStartingRuntimeBecomesLive(t *testing.T) {
+	for _, samePath := range []bool{true, false} {
+		name := "shim"
+		if samePath {
+			name = "direct executable"
+		}
+		t.Run(name, func(t *testing.T) {
+			vault := newTestVault(t)
+			old := startFakeRuntime(t, vault, ModeHeadless, "old-build")
+			old.unhealthy.Store(true)
+			target := testBinary(t)
+			if !samePath {
+				target = filepath.Join(t.TempDir(), "shim")
+				require.NoError(t, os.WriteFile(target, []byte("shim"), 0o700))
+			}
+			spawned := useHelperSpawn(t)
+			t.Setenv("RZM_TEST_HELPER_BUILD", "new-build")
+			stopSpawnedRuntime(t, vault)
+			type outcome struct {
+				result EnsureResult
+				err    error
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			done := make(chan outcome, 1)
+			go func() {
+				result, err := Ensure(ctx, EnsureOptions{
+					VaultPath: vault, Executable: target, SameExecutableBuildID: "new-build",
+					Autostart: true, Wait: true,
+				})
+				done <- outcome{result, err}
+			}()
+			require.Eventually(t, func() bool { return old.probes.Load() > 0 }, 5*time.Second, 10*time.Millisecond)
+			published := old.manifest
+			published.Executable = testBinary(t)
+			require.NoError(t, WriteManifest(vault, published))
+			old.unhealthy.Store(false)
+
+			got := <-done
+			require.NoError(t, got.err)
+			require.Equal(t, samePath, got.result.Spawned)
+			if samePath {
+				require.NotEqual(t, old.manifest.RunID, got.result.Health.RunID)
+				require.Equal(t, "new-build", got.result.Health.BuildID)
+			} else {
+				require.Equal(t, old.manifest.RunID, got.result.Health.RunID)
+				require.Nil(t, spawned.Load())
+			}
+		})
+	}
 }
