@@ -74,6 +74,8 @@ The skill icon and description appear on a chip below the native text field. The
 
 - Fable checked the actual conversations on the running fixture, repeated the read-only warning query, and independently hashed the 29 authored files. It closed the live lookup, quote context, cross-page selection, diagnostic identity, source origin and Agent page findings. Astra confirmed the scoped warning and membership queries. It verified that six unlisted contributors produce partial capture coverage and the current membership query returns six distinct paths.
 
+- Neon verified the frame identity, current queries and contributor coverage. Its Record pane review found that a row and its open details could both match one attachment. Browser checks now reopen each selection in its original place, including a quote from a child record in a structured file. The Record pane quote keeps the owning note path without adding inspection data. After a user visits another collection, reopening waits for the selected record’s pane to appear. Neon confirmed the return journey in Chromium and WebKit, and the grouped-row regression now verifies that either occurrence opens the same detail pane.
+
 ## Compounding Follow-ups
 
 Keep the submitted conversation and selected record paths with the release evidence so future changes can repeat the ambiguity check.
