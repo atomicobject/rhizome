@@ -65,17 +65,22 @@ func (s *Service) sendTurn(session Session, live *liveSession, turn *turnState, 
 	if err == nil {
 		err = live.session.SendTurn(turn.ctx, content)
 	}
-	if err != nil {
-		// No provider turn id and a live connection means the harness refused
-		// the turn (Codex can fail reloading MCP first). A dropped connection
-		// may have taken the prompt with it, so that stays uncertain.
+	if errors.Is(err, harness.ErrTransportClosed) {
+		// The event reader still owns the remaining events and removes the
+		// disconnected process before waking a queued turn.
 		s.mu.Lock()
-		notStarted := turn.record.providerID == "" && !errors.Is(err, harness.ErrTransportClosed)
+		turn.transportErr = err
+		s.mu.Unlock()
+		_ = stopLiveSession(live)
+		return
+	}
+	if err != nil {
+		// No provider turn id means the harness refused the turn (Codex can
+		// fail reloading MCP before starting it).
+		s.mu.Lock()
+		notStarted := turn.record.providerID == ""
 		s.mu.Unlock()
 		outcome := turnOutcome{status: statusFailed, failure: err.Error(), requestStatus: statusCancelled, notStarted: notStarted}
-		if errors.Is(err, harness.ErrTransportClosed) {
-			outcome.requestStatus = requestExpired
-		}
 		finished, woken := s.finishLiveTurn(live, turn, outcome)
 		if finished && s.ctx.Err() == nil {
 			s.persistHarnessError(session.ID, session.Harness, err)
