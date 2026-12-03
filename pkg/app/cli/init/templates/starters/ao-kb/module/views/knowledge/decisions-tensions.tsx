@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { NodeLink, Section, useViewParams } from "@rhizome/kit";
 import type { ViewNodeRef } from "@rhizome/kit";
-import { REQUESTS, answerers, callsFor, sidesOf } from "./lib/decisions.ts";
+import { REQUESTS } from "./lib/decision-requests.ts";
+import { answerers, callsFor, sidesOf } from "./lib/decisions.ts";
 import type { Conflict, Tagged, Tension } from "./lib/decisions.ts";
 import { Request } from "./request.tsx";
 import type { Data } from "./decisions.tsx";

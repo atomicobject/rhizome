@@ -72,13 +72,16 @@ if (fixture === "testdata/ao-kb/booking") {
 
 if (fixture === "testdata/ao-kb-product/account") {
   const model = path.join(vault, "products/alpha/artifacts/_assets/_model");
-  const decision = path.join(vault, "assertions/selected.md");
   const features = path.join(model, "features.yaml");
 
-  fs.writeFileSync(
-    decision,
-    fs.readFileSync(decision, "utf8").replace("id:", "kind: decision\nid:"),
-  );
+  for (const relativePath of ["assertions/selected.md", "assertions/alpha/selected.md"]) {
+    const decision = path.join(vault, relativePath);
+    fs.writeFileSync(
+      decision,
+      fs.readFileSync(decision, "utf8").replace("id:", "kind: decision\nid:"),
+    );
+  }
+
   fs.writeFileSync(
     features,
     fs
@@ -89,7 +92,7 @@ if (fixture === "testdata/ao-kb-product/account") {
   for (const product of ["alpha", "beta"]) {
     fs.writeFileSync(
       path.join(vault, `products/${product}/decisions.md`),
-      `# Decisions\n\n## 2026-11-02 - ${product} decision entry\n\n**Why:** ${product === "alpha" ? "[[assertions/selected]]" : "Synthetic beta rationale"}\n`,
+      `# Decisions\n\n## 2026-11-02 - ${product} decision entry\n\n**Why:** ${product === "alpha" ? "[[assertions/selected.md]]" : "Synthetic beta rationale"}\n`,
     );
   }
 

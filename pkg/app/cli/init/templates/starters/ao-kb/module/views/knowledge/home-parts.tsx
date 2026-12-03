@@ -6,7 +6,7 @@ import type { Site } from "./lib/site.ts";
 import { lensOf } from "./lib/lenses.ts";
 import type { ModelRow } from "./lib/lenses.ts";
 import { isOpenFollowUpStatus } from "./lib/model.ts";
-import { fullNames, inProduct, openQuestion, productLabel } from "./lib/decisions.ts";
+import { fullNames, inProduct, loggedClaimPaths, openQuestion, productLabel } from "./lib/decisions.ts";
 import type { Conflict } from "./lib/decisions.ts";
 import { ListLink, RecordTitle } from "./site/data.tsx";
 import { briefParts, tensionItems } from "./decisions-tensions.tsx";
@@ -26,8 +26,8 @@ export const isOpen = (r: ModelRow) => isOpenFollowUpStatus(r.status);
 export const isOverdue = (r: ModelRow) => r.facts.some((f) => f.tone === "risk");
 /** Decision claims that no decisions.md entry links, as the Decisions log tab counts them. */
 export const unloggedOf = (d: Data) => {
-  const logged = new Set((d.log ?? []).flatMap((e) => e.slugs));
-  return d.claims.filter((c) => c.kind === "decision" && !logged.has(c.slug));
+  const logged = loggedClaimPaths(d.log ?? [], d.claimOf);
+  return d.claims.filter((c) => c.kind === "decision" && !logged.has(c.path));
 };
 
 const SETTLED: Record<string, string> = {

@@ -27,6 +27,7 @@ import {
   indexClaims,
   inProduct,
   knowledgeProducts,
+  loggedClaimPaths,
   openQuestion,
   parseLog,
   parseTensions,
@@ -45,7 +46,8 @@ import { ModelFreshness } from "./parts.tsx";
 import { modelRows } from "./delivery-parts.tsx";
 import { LOG, uniq } from "./decisions-parts.tsx";
 import type { Shared } from "./decisions-parts.tsx";
-import { LogTab, QuestionsTab, ScopeTab } from "./decisions-tabs.tsx";
+import { QuestionsTab, ScopeTab } from "./decisions-tabs.tsx";
+import { LogTab } from "./decisions-log-tab.tsx";
 import { TensionsTab, tensionItems } from "./decisions-tensions.tsx";
 import type { Item } from "./decisions-tensions.tsx";
 import "./knowledge.css";
@@ -282,7 +284,7 @@ function Body({
       i.conflicts.filter((c) => c.open && c.blocking).map((c) => c.id),
     ),
   ).length;
-  const logged = new Set(logs.flatMap((log) => log.entries.flatMap((entry) => entry.slugs)));
+  const logged = loggedClaimPaths(logs.flatMap((log) => log.entries), d.claimOf);
   return (
     <>
       <AreaHeader title="Decisions">
@@ -304,7 +306,7 @@ function Body({
           </Fact>
         )}
         {d.scopeCalls && <Fact value={shown.calls.length}>scope calls</Fact>}
-        <Fact value={shown.decisions.filter((c) => !logged.has(c.slug)).length}>
+        <Fact value={shown.decisions.filter((c) => !logged.has(c.path)).length}>
           decisions not logged
         </Fact>
       </Facts>

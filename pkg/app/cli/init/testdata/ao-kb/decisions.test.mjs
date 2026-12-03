@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { REQUESTS } from "../../templates/starters/ao-kb/module/views/knowledge/lib/decision-requests.ts";
 import {
-  REQUESTS,
   inProduct,
   indexClaims,
   openQuestion,

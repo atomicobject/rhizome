@@ -60,7 +60,7 @@ export default defineConfig({
     },
     {
       name: "product",
-      testMatch: /areas\.spec\.ts/,
+      testMatch: /areas(?:-regressions)?\.spec\.ts/,
       use: { ...use, baseURL: `http://127.0.0.1:${productPort}` },
     },
     {
