@@ -13,10 +13,15 @@ use crate::{
 use serde::Deserialize;
 use serde_json::json;
 use tauri::{
-    menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu},
+    menu::{
+        CheckMenuItem, IsMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu,
+        HELP_SUBMENU_ID,
+    },
     AppHandle, LogicalPosition, Manager, Window, Wry,
 };
 use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 
 #[cfg(any(windows, test))]
 #[path = "windows_keyboard.rs"]
@@ -635,6 +640,10 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(target_os = "linux")]
     let maximize = MenuItem::with_id(app, "maximize", "Maximize", true, None::<&str>)?;
     let window_menu = Submenu::with_items(app, "Window", true, &[&minimize, &maximize])?;
+    let release_notes =
+        MenuItem::with_id(app, "release-notes", "Release Notes", true, None::<&str>)?;
+    let help_menu =
+        Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[&release_notes])?;
     app.set_menu(Menu::with_items(
         app,
         &[
@@ -644,6 +653,7 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
             &view_menu,
             &go_menu,
             &window_menu,
+            &help_menu,
         ],
     )?)?;
     app.manage(ShortcutItems(shortcuts));
@@ -699,6 +709,17 @@ fn dispatch(app: &AppHandle, id: &str, window: Option<Window>) {
             }
         }
         "check-updates" => crate::updater::check_from_menu(app),
+        "release-notes" => {
+            if let Err(error) = app.opener().open_url(
+                "https://github.com/atomicobject/rhizome/releases",
+                None::<&str>,
+            ) {
+                app.dialog()
+                    .message(format!("Could not open release notes: {error}"))
+                    .title("Rhizome")
+                    .show(|_| {});
+            }
+        }
         "sidebar" => toggle_sidebar(app, window),
         "chat" => {
             if let Some(window) = window {
