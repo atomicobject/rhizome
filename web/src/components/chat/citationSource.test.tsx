@@ -12,7 +12,8 @@ import { elementLabel } from "../citations/citeTargets";
 import { useLocationSnapshot } from "../locationStore";
 import type { ChatCitation } from "./citation";
 import { CitationSourceStatus, MessageCitations } from "./CitationParts";
-import { matchQuote, openCitationSource } from "./citationSource";
+import { matchQuote } from "./citationMatches";
+import { openCitationSource } from "./citationSource";
 
 describe("matchQuote", () => {
   it("finds a quote whose line breaks differ from the page", () => {

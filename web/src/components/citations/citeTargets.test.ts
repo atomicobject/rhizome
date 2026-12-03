@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { citeTarget, elementContent, quoteContent, targetFor } from "./citeTargets";
+import { citeTarget } from "./citeDescriptor";
+import { elementContent, quoteContent, targetFor } from "./citeTargets";
 
 function page(html: string): HTMLElement {
   const root = document.createElement("main");

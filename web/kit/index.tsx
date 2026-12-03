@@ -148,7 +148,7 @@ export {
   citeTarget,
   type CiteTarget,
   type ElementInspection,
-} from "../src/components/citations/citeTargets";
+} from "../src/components/citations/citeDescriptor";
 
 export type { ViewConfig, ViewModule } from "./startView";
 

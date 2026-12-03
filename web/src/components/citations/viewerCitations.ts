@@ -15,15 +15,8 @@ import {
   togglePick,
   type ViewportRect,
 } from "./citeCapture";
-import {
-  type CaptureContent,
-  type CiteSource,
-  clip,
-  hasControlCharacters,
-  LIMITS,
-  parseCiteDescriptor,
-  squash,
-} from "./citeTargets";
+import { hasControlCharacters, LIMITS, parseCiteDescriptor } from "./citeDescriptor";
+import { type CaptureContent, type CiteSource, clip, squash } from "./citeTargets";
 
 /** How far the host trusts what a sandboxed note declares about its own elements. */
 export const NOTE_DECLARED = "page-declared, unverified";

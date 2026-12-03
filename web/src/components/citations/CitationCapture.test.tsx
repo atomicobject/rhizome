@@ -1,9 +1,11 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CaptureOverlay, CitePickToggle, watchWindow } from "./CitationCapture";
+import { CaptureOverlay, CitePickToggle } from "./CitationCapture";
+import { watchWindow } from "./captureDocuments";
 import { resetCapture, setPicking } from "./citeCapture";
-import { ATTACH_CITATIONS_EVENT, citeTarget, type CitationCandidate } from "./citeTargets";
+import { citeTarget } from "./citeDescriptor";
+import { ATTACH_CITATIONS_EVENT, type CitationCandidate } from "./citeTargets";
 import { receiveViewerCitation, type CitingViewer, type ViewerCitation } from "./viewerCitations";
 
 const PAGE = {
