@@ -77,9 +77,9 @@ func FTS5AllTermsQuery(text string) string {
 	seen := map[string]struct{}{}
 	var out []string
 	for _, word := range strings.Fields(strings.ToLower(text)) {
-		// A chunk with no letter or number yields no token, and an empty
-		// phrase must not reach MATCH.
-		if strings.IndexFunc(word, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) < 0 {
+		// A chunk without a token character (unicode61: letters, numbers,
+		// private use) yields no token, and an empty phrase must not reach MATCH.
+		if strings.IndexFunc(word, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.Is(unicode.Co, r) }) < 0 {
 			continue
 		}
 		if _, ok := seen[word]; ok {
