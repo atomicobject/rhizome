@@ -79,3 +79,18 @@ func modelFamily(model harness.ModelOption, families []string) (string, []int) {
 	}
 	return family, version
 }
+
+// LatestOfFamily returns the newest model of one family, such as "haiku" or
+// "luna", from a harness's model list.
+func LatestOfFamily(models []harness.ModelOption, family string) (harness.ModelOption, bool) {
+	best, bestVersion := -1, []int(nil)
+	for i, model := range models {
+		if found, version := modelFamily(model, []string{family}); found == family && (best < 0 || slices.Compare(version, bestVersion) > 0) {
+			best, bestVersion = i, version
+		}
+	}
+	if best < 0 {
+		return harness.ModelOption{}, false
+	}
+	return models[best], true
+}

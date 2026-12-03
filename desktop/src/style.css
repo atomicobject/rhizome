@@ -2,6 +2,8 @@
    and appearance as the pages it hosts. The app sets the appearance natively;
    the shell sets data-theme on its root from the desktop settings. */
 @import "../../web/src/tokens.css";
+/* For the highlight.js colors; its prose rules apply only under .markdown. */
+@import "../../web/src/markdown.css";
 
 :root {
   font-family: var(--font-sans);
@@ -1797,11 +1799,103 @@ label.choice {
 .upgrade-decision details {
   margin-top: 8px;
 }
-.upgrade-diff {
-  max-height: 320px;
-  overflow: auto;
-  padding: 10px;
+.upgrade-summary {
+  line-height: 1.45;
+}
+.upgrade-summary[data-loading] {
+  height: 1.2em;
+  max-width: 60%;
+  border-radius: 4px;
   background: var(--surface-sunk);
+}
+.upgrade-decision summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.file-diff {
+  margin-top: 8px;
+}
+.file-diff-legend {
+  display: flex;
+  gap: 16px;
   font-size: var(--fs-xs);
-  white-space: pre;
+}
+.file-diff-key {
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.file-diff-key[data-kind="removed"],
+.file-diff tr[data-kind="removed"] {
+  background: var(--accent-soft);
+}
+.file-diff-key[data-kind="added"],
+.file-diff tr[data-kind="added"] {
+  background: var(--success-soft);
+}
+.file-diff table {
+  display: block;
+  max-height: 420px;
+  overflow: auto;
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+.file-diff th {
+  position: sticky;
+  top: 0;
+  padding: 2px 6px;
+  background: var(--surface-sunk);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-weight: 500;
+  text-align: right;
+}
+.file-diff td {
+  padding: 0 6px;
+  vertical-align: top;
+}
+.file-diff-number {
+  min-width: 3ch;
+  color: var(--text-faint);
+  text-align: right;
+  user-select: none;
+}
+.file-diff-sign {
+  user-select: none;
+}
+.file-diff tr[data-kind="removed"] .file-diff-sign {
+  color: var(--accent-ink);
+}
+.file-diff tr[data-kind="added"] .file-diff-sign {
+  color: var(--success-ink);
+}
+.file-diff-code code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+.file-diff-code {
+  width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.file-diff mark {
+  border-radius: 2px;
+  color: inherit;
+}
+.file-diff tr[data-kind="removed"] mark {
+  background: color-mix(in srgb, var(--accent-ink) 22%, transparent);
+}
+.file-diff tr[data-kind="added"] mark {
+  background: color-mix(in srgb, var(--success-ink) 22%, transparent);
+}
+.file-diff-gap td {
+  padding: 2px 6px;
+  background: var(--surface-sunk);
+  color: var(--text-muted);
+  text-align: center;
 }

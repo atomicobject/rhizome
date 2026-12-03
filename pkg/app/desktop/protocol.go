@@ -33,6 +33,8 @@ type Request struct {
 	Harness string      `json:"harness,omitempty"`
 	Enabled *bool       `json:"enabled,omitempty"`
 	Edits   *ScopeEdits `json:"edits,omitempty"`
+	// Changes are the file decisions change-summary describes.
+	Changes []ChangeInput `json:"changes,omitempty"`
 	// Restart makes open replace a live headless runtime with a fresh one.
 	Restart bool `json:"restart,omitempty"`
 	// Folders and Repositories select what the status operation reports.
@@ -133,6 +135,8 @@ func (s *Service) Handle(ctx context.Context, req Request) Response {
 			response.Result, err = s.ChatSettings(ctx)
 		case "chat-settings-set":
 			response.Result, err = s.SetChatSettings(ctx, req)
+		case "change-summary":
+			response.Result, err = s.SummarizeChanges(ctx, req.Changes)
 		case "global-status":
 			response.Result, err = s.GlobalStatus(ctx, req.GlobalExecutable)
 		case "cli-link-status":

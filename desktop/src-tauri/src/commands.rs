@@ -8,7 +8,7 @@ use crate::{
     pipeline,
     presence::Presence,
     security,
-    setup::{ScopeEdits, Secret, SettingsChoices, SetupChoices},
+    setup::{ChangeInput, ScopeEdits, Secret, SettingsChoices, SetupChoices},
     state::{valid_id, Discovery, Library, Preferences},
     updater,
     windows::{self, Sessions},
@@ -109,6 +109,10 @@ pub enum Action {
     ChatSettingsSet {
         harness: String,
         enabled: bool,
+    },
+    /// Summarizes file decisions with the chat agent's small model.
+    ChangeSummary {
+        changes: Vec<ChangeInput>,
     },
     /// Opens a chat agent's install guide; the shell cannot open arbitrary URLs.
     OpenChatInstall {
@@ -481,6 +485,18 @@ pub async fn desktop_request(
                 &state.directory,
                 Request {
                     operation: "chat-settings",
+                    ..Request::default()
+                },
+                bridge::TIMEOUT,
+            )
+            .await
+        }
+        Action::ChangeSummary { changes } => {
+            bridge::call(
+                &state.directory,
+                Request {
+                    operation: "change-summary",
+                    changes: Some(&changes),
                     ..Request::default()
                 },
                 bridge::TIMEOUT,

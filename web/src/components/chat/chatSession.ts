@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 import { ApiError } from "../../api/client";
 import { createAgentSession } from "../../api/internalAgentClient";
@@ -382,7 +382,9 @@ export function useChatDestination(key: string, reveal?: () => void) {
 
   revealRef.current = reveal;
 
-  useEffect(() => {
+  // Registers during the commit that shows the composer, so a citation that
+  // arrives right after a conversation appears joins that conversation's draft.
+  useLayoutEffect(() => {
     const entry: Destination = { key, reveal: revealRef };
 
     destinations.push(entry);
