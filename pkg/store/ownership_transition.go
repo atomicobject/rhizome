@@ -156,33 +156,6 @@ func (s *Store) ApplyOwnershipTransitions(ctx context.Context, transitions []Own
 	return result, nil
 }
 
-func beginOwnershipNoteRefreshTx(ctx context.Context, tx *sql.Tx, transition OwnershipTransition) (OwnershipTransitionResult, error) {
-	states, err := ownershipCurrentStatesTx(ctx, tx, []OwnershipTransition{transition})
-	if err != nil {
-		return OwnershipTransitionResult{}, err
-	}
-	current := states[transition.Path]
-	source := transition.Note
-	row := current.note
-	if !current.noteFound || current.codeOwned || row.Projection.Status != NoteProjectionStatusCurrent ||
-		row.ContentHash == "" || row.ContentHash != row.Projection.SourceContentHash ||
-		row.FormatID != source.FormatID || row.Projection.ProviderVersion != source.ProviderVersion ||
-		row.Projection.ProjectionVersion != source.ProjectionVersion {
-		return OwnershipTransitionResult{}, fmt.Errorf("current note owner changed before in-place refresh of %q", transition.Path)
-	}
-	if err := invalidateOwnershipMetadataStateTx(ctx, tx); err != nil {
-		return OwnershipTransitionResult{}, err
-	}
-	generation, err := advanceOwnershipReconciliationGenerationTx(ctx, tx)
-	if err != nil {
-		return OwnershipTransitionResult{}, err
-	}
-	return OwnershipTransitionResult{
-		TransitionedPaths:        []string{transition.Path},
-		ReconciliationGeneration: generation,
-	}, nil
-}
-
 func ownershipSourceStateMatchesRow(state NoteSourceState, row NoteMetadataRow) bool {
 	return state.Title == row.Title &&
 		state.FormatID == row.FormatID &&

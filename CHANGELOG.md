@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 - Rhizome Desktop restores each window's selected view, route, and per-window tab and view state when reopened after quitting.
+- Edits to a Markdown note can update open views without reindexing its backlinks. On macOS, Rhizome also recognizes editor saves that replace a file. Full embedding updates hold the index writer for less time.
+- Custom views can change several fields and linked checkboxes in one Save with `useSetFields`. Native Save makes fewer requests to refresh the table and sidebar.
+- Refreshing a validation issue or an AO KB citation preserves the reader's place. Clearing a bulk table selection keeps the current scroll position.
 
 ## [v0.55.0] - 2026-12-02
 

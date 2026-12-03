@@ -1,6 +1,8 @@
 package web
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/sourcetxn"
 	"github.com/atomicobject/rhizome/pkg/validate"
 	"github.com/stretchr/testify/require"
 )
@@ -112,4 +115,17 @@ func requireImmediateEditReleased(t *testing.T, srv *Server, baseURL string, coo
 	reservation, err := coordinator.ReserveRepairPaths(t.Context(), srv.validationVaultIdentity(), paths)
 	require.NoError(t, err)
 	reservation.Release()
+}
+
+func TestPublicEditCommitReportsUnresolvedJournal(t *testing.T) {
+	// A rollback can fail after a source conflict. Recovery takes precedence.
+	applyErr := errors.Join(&sourcetxn.RecoveryRequiredError{
+		CommitErr: sourcetxn.ErrSourceChanged, RecoveryErr: errors.New("journal sync failed"),
+	}, errors.New("repair interrupted"))
+	w := httptest.NewRecorder()
+	writePublicEditCommit(w, OntologyEditSessionResponse{}, applyErr)
+	require.Equal(t, http.StatusServiceUnavailable, w.Code)
+	var response ErrorResponse
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&response))
+	require.Equal(t, "EDIT_RECOVERY_REQUIRED", response.Code)
 }

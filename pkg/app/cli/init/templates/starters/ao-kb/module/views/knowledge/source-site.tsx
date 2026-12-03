@@ -133,15 +133,23 @@ export function SourceNote({
   target?: Target;
 }) {
   const row = target && "row" in target ? target.row : undefined;
+  const assertion = target?.assertion;
   const at = row?.state === "linked" ? row.at : undefined;
   // This page's own mark: another tab's retained source page holds one too.
   const marked = useRef<HTMLElement>(null);
   const mark: MarkdownMark | undefined =
     at === undefined ? undefined : { at, label: LINKED_HERE, ref: marked };
-  // Scroll to the mark again when another assertion lands on the same block.
+  // Scroll once per assertion landing. Edits can move the mark while the reader is elsewhere.
+  const landing = useRef<{ assertion: string; scrolled: boolean } | null>(null);
   useEffect(() => {
-    if (at !== undefined) marked.current?.scrollIntoView({ block: "center" });
-  }, [at, target?.assertion]);
+    if (landing.current?.assertion !== assertion) {
+      landing.current = assertion === undefined ? null : { assertion, scrolled: false };
+    }
+    const element = marked.current;
+    if (!landing.current || landing.current.scrolled || !element) return;
+    landing.current.scrolled = true;
+    element.scrollIntoView({ block: "center" });
+  }, [assertion, at, content]);
   return (
     <Section title="Source note">
       <Body text={noteBody(content)} site={site} mark={mark} />

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+
+	"github.com/atomicobject/rhizome/pkg/sourcetxn"
 )
 
 func (s *Server) handlePublicEdits(w http.ResponseWriter, r *http.Request) {
@@ -25,15 +27,25 @@ func (s *Server) handlePublicEdits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, err := s.applyOntologyEditsResponse(r.Context(), req.Ops)
-	if err != nil {
+	writePublicEditCommit(w, resp, err)
+}
+
+func editNeedsRecovery(err error) bool {
+	var recovery *sourcetxn.RecoveryRequiredError
+	return errors.As(err, &recovery)
+}
+
+func writePublicEditCommit(w http.ResponseWriter, resp OntologyEditSessionResponse, err error) {
+	switch {
+	case editNeedsRecovery(err):
+		writePublicError(w, http.StatusServiceUnavailable, "EDIT_RECOVERY_REQUIRED", errors.New("Rhizome must recover the interrupted save before it can confirm which changes were written"))
+	case err != nil:
 		writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, err)
-		return
-	}
-	if resp.Status == OntologyEditSessionStatusConflicted {
+	case resp.Status == OntologyEditSessionStatusConflicted:
 		writeJSON(w, http.StatusConflict, resp)
-		return
+	default:
+		writeJSON(w, http.StatusOK, resp)
 	}
-	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) applyOntologyEditsResponse(ctx context.Context, ops []OntologyEditOp) (OntologyEditSessionResponse, error) {

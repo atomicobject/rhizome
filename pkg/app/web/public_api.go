@@ -299,15 +299,7 @@ func (s *Server) handlePublicEditSessionByID(w http.ResponseWriter, r *http.Requ
 			}
 		}
 		resp, commitErr := s.commitOntologyEditSessionResponse(r.Context(), sessionID, req)
-		if commitErr != nil {
-			writePublicError(w, http.StatusBadRequest, PublicErrorBadRequest, commitErr)
-			return
-		}
-		if resp.Status == OntologyEditSessionStatusConflicted {
-			writeJSON(w, http.StatusConflict, resp)
-			return
-		}
-		writeJSON(w, http.StatusOK, resp)
+		writePublicEditCommit(w, resp, commitErr)
 	default:
 		writePublicError(w, http.StatusMethodNotAllowed, PublicErrorMethodNotAllowed, errors.New("method not allowed"))
 	}

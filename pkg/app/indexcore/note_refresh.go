@@ -14,9 +14,11 @@ import (
 )
 
 func (d Discovery) inPlaceCandidate(request Request, plan noteownership.TransitionPlan) string {
-	if d.FullDiscovery || request.ForceOntology || len(d.affected) != 1 {
+	if d.FullDiscovery || request.ForceOntology {
 		return ""
 	}
+	// An editor save also reports its vanished temporary file. Discovery
+	// includes it as a candidate only if it previously had an owner.
 	candidates := d.Snapshot.Candidates()
 	if len(candidates) != 1 {
 		return ""

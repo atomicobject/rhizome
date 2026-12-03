@@ -1319,6 +1319,9 @@ func (s *Server) commitTransientOntologyEditSession(ctx context.Context, session
 		if execution != nil {
 			refreshedProjection = execution.Refresh
 		}
+		if editNeedsRecovery(applyErr) {
+			return OntologyEditSessionResponse{}, applyErr
+		}
 		if applyErr != nil {
 			if execution == nil || execution.AppliedTransactions == 0 {
 				return ontologyEditApplyConflictResponse(session, resp, ops, validationPlan, applyErr), nil

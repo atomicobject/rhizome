@@ -16,3 +16,5 @@ Normalizes recursive filesystem events and follower hints into debounced, vault-
 
 - [[Indexing pipeline (Hub)]]
 - [[Ignore + exclude rules]]
+
+The macOS watcher uses extended file IDs from the vendored FSEvents binding. The repository vendor refresh reapplies its patch from `scripts/vendor/fsevents-extended-data.patch`.

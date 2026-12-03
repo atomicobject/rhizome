@@ -3304,6 +3304,15 @@ export interface components {
     };
   };
   responses: {
+    /** @description The edit journal needs recovery before the server can confirm which changes were written. Error code EDIT_RECOVERY_REQUIRED. */
+    EditRecoveryRequired: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["ErrorResponse"];
+      };
+    };
     /** @description Current personal preferences. Responses are not cached. Successful mutations publish view_preferences.changed with scope, revision, and vaultKey on the vault SSE stream (family reset also sets includeSlots to true); clients refresh on focus and reconnect for cross-process changes. */
     ViewPreferencesSnapshot: {
       headers: {
@@ -5258,6 +5267,7 @@ export interface operations {
           "application/json": components["schemas"]["OntologyEditSessionResponse"];
         };
       };
+      503: components["responses"]["EditRecoveryRequired"];
     };
   };
   createPublicEditSession: {
@@ -5486,6 +5496,7 @@ export interface operations {
           "application/json": components["schemas"]["OntologyEditSessionResponse"];
         };
       };
+      503: components["responses"]["EditRecoveryRequired"];
     };
   };
 }

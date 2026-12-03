@@ -544,10 +544,7 @@ export function NotesShell({ active = true }: { active?: boolean }) {
         document.querySelector<HTMLButtonElement>("button.ontology-edit-toggle")?.focus();
       });
     }
-
-    await refreshSidebar();
-    await queryClient.invalidateQueries({ queryKey: queryKeys.views.all() });
-  }, [editSession, queryClient, refreshSidebar]);
+  }, [editSession]);
 
   const discard = useCallback(async () => {
     if (!confirmDiscard(editSession.summary, editSession.vaultKey)) return;

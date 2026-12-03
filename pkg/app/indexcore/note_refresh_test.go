@@ -22,6 +22,7 @@ func TestScopedNoteEditMatchesFreshRebuild(t *testing.T) {
 		name, source, before, after string
 	}{
 		{"body", linked, plain, "# Target\n\n## Details\n\nNew text.\n"},
+		{"editor replacement", linked, plain, "# Target\n\n## Details\n\nReplacement text.\n"},
 		{"aliases", "# Source\nSee [[Old Alias]], [[New Alias]].\n", "---\naliases: [Old Alias]\n---\n" + plain, "---\naliases: [New Alias]\n---\n" + plain},
 		{"fragment targets", linked, plain, "# Target\n\n## Summary\n\nSome text.\n"},
 		{"outgoing graph links", linked, plain + "See [[untouched]].\n", plain + "See [[source]].\n"},
@@ -46,15 +47,21 @@ type Alternate @node(matches: ["type:Alternate"]) { title: String }
 			for _, fixture := range []*fixture{f, fresh} {
 				if tt.after == "" {
 					require.NoError(t, os.Remove(filepath.Join(fixture.root, "notes/target.md")))
+				} else if tt.name == "editor replacement" {
+					writeFixtureNote(t, fixture, "notes/target.md.tmp", tt.after)
+					require.NoError(t, os.Rename(filepath.Join(fixture.root, "notes/target.md.tmp"), filepath.Join(fixture.root, "notes/target.md")))
 				} else {
 					writeFixtureNote(t, fixture, "notes/target.md", tt.after)
 				}
 			}
 			scoped := f.request
 			scoped.Paths = []paths.RelPath{"notes/target.md"}
+			if tt.name == "editor replacement" {
+				scoped.Paths = append(scoped.Paths, "notes/target.md.tmp")
+			}
 			result := f.publish(t, scoped)
 			require.False(t, result.FullDiscovery)
-			if tt.name == "body" {
+			if tt.name == "body" || tt.name == "editor replacement" {
 				require.Equal(t, 1, result.Ontology.Assessed)
 			}
 			if tt.name == "resolved type" {

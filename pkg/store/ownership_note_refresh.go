@@ -1,0 +1,50 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+func beginOwnershipNoteRefreshTx(ctx context.Context, tx *sql.Tx, transition OwnershipTransition) (OwnershipTransitionResult, error) {
+	states, err := ownershipCurrentStatesTx(ctx, tx, []OwnershipTransition{transition})
+	if err != nil {
+		return OwnershipTransitionResult{}, err
+	}
+	current := states[transition.Path]
+	source := transition.Note
+	row := current.note
+	if !current.noteFound || current.codeOwned || row.Projection.Status != NoteProjectionStatusCurrent ||
+		row.ContentHash == "" || row.ContentHash != row.Projection.SourceContentHash ||
+		row.FormatID != source.FormatID || row.Projection.ProviderVersion != source.ProviderVersion ||
+		row.Projection.ProjectionVersion != source.ProjectionVersion {
+		return OwnershipTransitionResult{}, fmt.Errorf("current note owner changed before in-place refresh of %q", transition.Path)
+	}
+	if ownershipPreparedCurrentMatchesRow(*source, row) {
+		return OwnershipTransitionResult{}, nil
+	}
+	// Exact reads also check the path's projection. Withdraw its old facts
+	// and vectors while retaining the link topology needed for publication.
+	if _, err := tx.ExecContext(ctx, "UPDATE note_projection_state SET status = ? WHERE note_id = ?", NoteProjectionStatusStale, row.NoteID); err != nil {
+		return OwnershipTransitionResult{}, err
+	}
+	for _, stmt := range []string{
+		`DELETE FROM ontology_node_embedding_state WHERE node_id IN (SELECT node_id FROM ontology_nodes WHERE note_path = ?)`,
+		`DELETE FROM intel_chunks WHERE owner_type = 'ontology_node' AND owner_id IN (SELECT node_id FROM ontology_nodes WHERE note_path = ?)`,
+	} {
+		if _, err := tx.ExecContext(ctx, stmt, transition.Path); err != nil {
+			return OwnershipTransitionResult{}, err
+		}
+	}
+	if err := invalidateOwnershipMetadataStateTx(ctx, tx); err != nil {
+		return OwnershipTransitionResult{}, err
+	}
+	generation, err := advanceOwnershipReconciliationGenerationTx(ctx, tx)
+	if err != nil {
+		return OwnershipTransitionResult{}, err
+	}
+	return OwnershipTransitionResult{
+		TransitionedPaths:        []string{transition.Path},
+		ReconciliationGeneration: generation,
+	}, nil
+}

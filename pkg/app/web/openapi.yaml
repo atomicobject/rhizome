@@ -1585,6 +1585,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OntologyEditSessionResponse"
+        "503":
+          $ref: "#/components/responses/EditRecoveryRequired"
   /api/v1/edit-sessions:
     post:
       operationId: createPublicEditSession
@@ -1759,8 +1761,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OntologyEditSessionResponse"
+        "503":
+          $ref: "#/components/responses/EditRecoveryRequired"
 components:
   responses:
+    EditRecoveryRequired:
+      description: The edit journal needs recovery before the server can confirm which changes were written. Error code EDIT_RECOVERY_REQUIRED.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
     ViewPreferencesSnapshot:
       description: Current personal preferences. Responses are not cached. Successful mutations publish view_preferences.changed with scope, revision, and vaultKey on the vault SSE stream (family reset also sets includeSlots to true); clients refresh on focus and reconnect for cross-process changes.
       content:

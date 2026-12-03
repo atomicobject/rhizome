@@ -35,7 +35,6 @@ import {
 import {
   ConfiguredViewTableGroup,
   ConfiguredViewTableRow,
-  focusRow,
   type TableRowProps,
   type TableRowState,
 } from "./ConfiguredViewTableRows";
@@ -46,6 +45,7 @@ import { RecordRailPortal } from "./recordRail";
 import { useRememberedExpansion } from "./useRememberedExpansion";
 import { useViewReorder } from "./useViewReorder";
 import { useRowSelection } from "./useRowSelection";
+import { focusVisibleTableRow, releaseTableToolbarSpace } from "./focusManagement";
 import { useLoadOnScroll } from "./useScrollLoading";
 
 type Props = {
@@ -387,7 +387,10 @@ export function ConfiguredViewTable({
     <div
       ref={scroll.ref}
       className={`configured-view__table-wrap${selection.checked.size > 0 ? " has-checked" : ""}`}
-      onScroll={scroll.onScroll}
+      onScroll={(event) => {
+        releaseTableToolbarSpace(event.currentTarget);
+        scroll.onScroll();
+      }}
     >
       {loading && (
         <div className="configured-view__loading-overlay" aria-live="polite">
@@ -459,7 +462,8 @@ export function ConfiguredViewTable({
             selection.clear();
 
             // The bar goes away with its focused control; focus returns to the rows.
-            if (tabbableRowKey) focusRow(tabbableRowKey);
+            if (scroll.ref.current)
+              focusVisibleTableRow(scroll.ref.current, tabbableRowKey ?? undefined);
           }}
         />
       )}

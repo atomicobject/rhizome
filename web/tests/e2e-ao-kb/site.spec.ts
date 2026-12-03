@@ -1,3 +1,5 @@
+import { readFile, rename, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 // The Knowledge site (SPEC-0135 R9) on the legacy fixture (testdata/ao-kb-legacy, AO schema 5),
@@ -274,6 +276,61 @@ test("a source's assertion param survives a reload and a copied URL", async ({ p
   await copy.goto(page.url());
   await expect(linked(copy)).toBeVisible();
   await copy.close();
+});
+
+test("a source keeps its scroll position when an edit shifts the citation highlight", async ({
+  page,
+  request,
+}) => {
+  const note = "sources/documents/ferry-handbook.md";
+  const { vaultPath } = await (await request.get("/api/v1/status")).json();
+  const file = path.join(vaultPath, note);
+  const original = await readFile(file, "utf8");
+  // Blank lines move the source offset without adding height above the citation.
+  const updated = original.replace("\n- Boarding:", `${"\n".repeat(100)}- Updated boarding:`);
+  expect(updated).not.toBe(original);
+
+  await page.setViewportSize({ width: 1280, height: 400 });
+  await page.goto(
+    `/notes?note=${note}&presentation=ao-kb.source&assertion=assertions/body-linked.md`,
+  );
+  const f = frame(page);
+  const mark = f.locator(".rz-markdown-mark:visible");
+  await expect(mark).toContainText("Boarding:");
+  await expect(mark).toBeInViewport();
+  const citing = f.getByRole("region", { name: "Assertions that cite it" });
+  const nextAssertion = citing.getByRole("link", { name: "Handbook rule 01", exact: true });
+  await expect(nextAssertion).toBeVisible();
+
+  const offset = await mark.evaluate((el) => {
+    const win = el.ownerDocument.defaultView!;
+    win.scrollTo(0, Math.ceil(win.scrollY + el.getBoundingClientRect().bottom + 100));
+
+    return win.scrollY;
+  });
+
+  await expect(mark).not.toBeInViewport();
+
+  try {
+    await writeFile(`${file}.tmp`, updated);
+    await rename(`${file}.tmp`, file);
+    await expect(mark).toContainText("Updated boarding:", { timeout: 15000 });
+    await expect(mark.getByRole("link", { name: "the boarding claim" })).toBeVisible();
+    expect(await mark.evaluate((el) => el.ownerDocument.defaultView!.scrollY)).toBe(offset);
+    await expect(mark).not.toBeInViewport();
+
+    await nextAssertion.click();
+    await f
+      .getByRole("region", { name: "Sources", exact: true })
+      .getByRole("link", { name: "Open in source", exact: true })
+      .click();
+    await expect(page).toHaveURL(/[?&]assertion=assertions%2Fhandbook-rule-01\.md/);
+    await expect(mark).toContainText("Fares:");
+    await expect(mark).toBeInViewport();
+  } finally {
+    await writeFile(`${file}.tmp`, original);
+    await rename(`${file}.tmp`, file);
+  }
 });
 
 const tab = (page: Page, name: RegExp) =>
