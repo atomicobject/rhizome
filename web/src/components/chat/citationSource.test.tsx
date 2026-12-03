@@ -211,6 +211,15 @@ describe("Open source", () => {
             </tr>
           </tbody>
         </table>
+        <aside data-right-pane>
+          <article
+            data-cite-record-path="pilot/review.md"
+            data-cite-reading-panel="pilot/review.md:"
+            data-rhizome-cite={descriptor("Confirmed")}
+          >
+            Review date
+          </article>
+        </aside>
       </Page>,
     );
 

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "./fixtures";
+import { chooseView } from "./workspaceView";
 
 // Capture for chat citations (docs/design/chat-citations.md): the host's Cite
 // action and pick mode on a native note, a sandboxed HTML note, and a
@@ -80,6 +81,81 @@ test("quotes a sentence and picks a list item in a native note", async ({ page }
       source: expect.objectContaining({ kind: "note", path: "notes/product-brief.md" }),
     }),
   ]);
+});
+
+test("reopening a structured note quote restores its child record and presentation", async ({
+  page,
+}) => {
+  const response = await page.request.post("/api/v1/graphql", {
+    data: {
+      query:
+        '{ nativeService(filters:[{field:"id",op:eq,value:"booking"}]) { ref { notePath kind nodeId fragment } } }',
+    },
+  });
+
+  const { data } = await response.json();
+  const ref = data.nativeService[0].ref;
+
+  const params = new URLSearchParams({
+    note: ref.notePath,
+    kind: ref.kind,
+    presentation: "builtin:read",
+  });
+
+  if (ref.nodeId) params.set("nodeId", ref.nodeId);
+  const address = `/notes?${params}${ref.fragment ? "#" + encodeURIComponent(ref.fragment) : ""}`;
+  await page.goto(address);
+  const value = page.getByRole("region", { name: "Record value" });
+  const detail = value.getByText("Literal **text**, never Markdown", { exact: true });
+  await detail.scrollIntoViewIfNeeded();
+  await selectWords(detail, "Literal **text**, never Markdown");
+  await cite(page).click();
+
+  const chip = page.getByRole("button", {
+    name: "Citation 1: Literal **text**, never Markdown",
+    exact: true,
+  });
+
+  await chip.click();
+  await page.getByRole("button", { name: "Open source" }).click();
+  await expect(value.locator("[data-cited-source]")).toContainText(
+    "Literal **text**, never Markdown",
+  );
+  const url = new URL(page.url());
+  expect(url.searchParams.get("presentation")).toBe("builtin:read");
+  expect(url.searchParams.get("nodeId")).toBe(ref.nodeId || null);
+
+  if (ref.fragment) expect(decodeURIComponent(url.hash.slice(1))).toBe(ref.fragment);
+});
+
+test("Open source restores the selected table row's Record pane after attaching opens Chat", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/notes/tv-work-item");
+  await chooseView(page, "Table");
+  const row = page.locator("tr[data-row-key]").filter({ hasText: "East beacon timing" }).first();
+  await row.focus();
+  const record = page.locator("[data-cite-reading-panel].view-record");
+  await expect(record).toContainText("Retime the east beacon to the new schedule.");
+  const citations = await collect(page);
+  await selectWords(record, "Retime the east beacon");
+  await cite(page).click();
+  await expect(record).toBeHidden();
+  const [quote] = await citations.jsonValue();
+  expect(quote).toMatchObject({
+    kind: "quote",
+    source: { path: "notes/type-views/items/east-beacon.md" },
+  });
+  expect(quote).not.toHaveProperty("inspection");
+  await page
+    .getByRole("button", { name: "Citation 1: Retime the east beacon", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Open source" }).click();
+  await expect(record).toBeVisible();
+  await expect(
+    record.locator("[data-cited-source]").or(record.locator(":scope[data-cited-source]")),
+  ).toContainText("Retime the east beacon");
 });
 
 test("quotes and picks inside a sandboxed HTML note through its viewer", async ({

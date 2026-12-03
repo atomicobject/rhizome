@@ -8,11 +8,12 @@ import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
 import { getAgentSession } from "../../api/internalAgentClient";
-import { isJsonObject, isNodeRef, isString, type JsonValue } from "../../api/parse";
+import { decodeJson, isJsonObject, isNodeRef, isString, type JsonValue } from "../../api/parse";
 import { queryKeys } from "../../api/queryKeys";
 import type { NodeRef } from "../../api/types";
 import { elementContent } from "../citations/citeTargets";
 import type { FrameCitation } from "../citations/frameCitation";
+import { openRecordPane } from "../shellPanes";
 import { notifyLocationChange } from "../locationStore";
 import { type ChatCitation, citationRoute } from "./citation";
 
@@ -96,7 +97,7 @@ const UNREADABLE = [
   ".citation-source-status",
 ].join(",");
 
-const NOT_PAGE = `${UNREADABLE},[data-right-pane]:not(:has([data-cite-reading-panel])),[data-cite-message-id]`;
+const NOT_PAGE = `${UNREADABLE},[data-right-pane]:not(:has([data-cite-reading-panel])),[data-cite-message-id],[data-cite-record-path]`;
 
 function readable(element: Element, skip = UNREADABLE) {
   if (element.closest(skip)) return false;
@@ -184,13 +185,17 @@ const sameRef = (left: NodeRef, right: NodeRef) =>
   (left.nodeId ?? "") === (right.nodeId ?? "");
 
 /** The items on the page that declare the same record and field as `citation`. */
-function declaredItems(root: Element, citation: ChatCitation) {
+function declaredItems(root: Element, citation: ChatCitation, skip: string) {
   const primary = citation.inspection?.primary;
   const issueKey = citation.inspection?.values?.issueKey;
 
   if (!primary && !isString(issueKey)) return [];
 
-  return [...root.querySelectorAll<HTMLElement>("[data-rhizome-cite]")].flatMap((element) => {
+  const items = [...root.querySelectorAll<HTMLElement>("[data-rhizome-cite]")];
+
+  if (root instanceof HTMLElement && root.hasAttribute("data-rhizome-cite")) items.unshift(root);
+
+  return items.flatMap((element) => {
     let descriptor: unknown;
 
     try {
@@ -208,14 +213,14 @@ function declaredItems(root: Element, citation: ChatCitation) {
 
     return matches &&
       (inspection.field ?? undefined) === citation.inspection?.field &&
-      readable(element, NOT_PAGE)
+      readable(element, skip)
       ? [{ element, label, values: inspection.values }]
       : [];
   });
 }
 
-function findOnPage(citation: ChatCitation): Found {
-  let root = document.querySelector(".app-shell__main") ?? document.body;
+function findOnPage(citation: ChatCitation, panel?: Element): Found {
+  let root = panel ?? document.querySelector(".app-shell__main") ?? document.body;
 
   if (citation.source.state?.startsWith("/views/")) {
     const frames = [
@@ -234,7 +239,8 @@ function findOnPage(citation: ChatCitation): Found {
     root = body;
   }
 
-  const declared = declaredItems(root, citation);
+  const skip = panel ? UNREADABLE : NOT_PAGE;
+  const declared = declaredItems(root, citation, skip);
   const labeled = declared.filter((item) => item.label === citation.label);
   const items = labeled.length ? labeled : declared;
   const [item] = items;
@@ -258,7 +264,7 @@ function findOnPage(citation: ChatCitation): Found {
   if (citation.kind === "element" && !identified) {
     const rows = [...root.querySelectorAll<HTMLElement>("tr, [role=row]")].filter(
       (row) =>
-        readable(row, NOT_PAGE) &&
+        readable(row, skip) &&
         elementContent({ element: row, descriptor: null }, root, "native").text === citation.text,
     );
 
@@ -267,11 +273,11 @@ function findOnPage(citation: ChatCitation): Found {
     if (rows[0]) return { kind: "here", element: rows[0] };
   }
 
-  const found: Found = identified ? { kind: "gone" } : findText(root, citation, NOT_PAGE);
+  const found: Found = identified ? { kind: "gone" } : findText(root, citation, skip);
 
   // Text inside an embedded page is out of reach from here.
   return found.kind === "gone" &&
-    [...root.querySelectorAll("iframe")].some((frame) => readable(frame, NOT_PAGE))
+    [...root.querySelectorAll("iframe")].some((frame) => readable(frame, skip))
     ? { kind: "gone", framed: true }
     : found;
 }
@@ -493,11 +499,45 @@ export async function openCitationSource(citation: ChatCitation, queryClient: Qu
 
   const { pathname } = window.location;
 
-  const found = await whenSettled(
-    target.find,
-    queryClient,
-    () => run === opening && window.location.pathname === pathname,
-  );
+  const live = () => run === opening && window.location.pathname === pathname;
+  let find = target.find;
+  const { state, viewId } = citation.source;
+  const panelRow = state?.startsWith("{") && decodeJson(state, isJsonObject)?.recordPanelRow;
+
+  if (viewId && isString(panelRow) && panelRow) {
+    const view = `[data-cite-view-id="${CSS.escape(viewId)}"]`;
+    const row = `tr[data-row-key="${CSS.escape(panelRow)}"]`;
+    const panel = `[data-cite-reading-panel="${CSS.escape(panelRow)}"]`;
+
+    const selected = await whenSettled(
+      () => {
+        const match = [...document.querySelectorAll<HTMLElement>(`${view} ${row}`)].filter((el) =>
+          readable(el),
+        );
+
+        return match.length === 1 && match[0]
+          ? { kind: "here", element: match[0] }
+          : { kind: "gone" };
+      },
+      queryClient,
+      live,
+    );
+
+    if (!selected) return;
+
+    if (selected.kind === "here") {
+      selected.element.focus({ preventScroll: true });
+      openRecordPane();
+    }
+
+    find = () => {
+      const record = [...document.querySelectorAll(`${view}${panel}`)].find((el) => readable(el));
+
+      return record ? findOnPage(citation, record) : { kind: "gone" };
+    };
+  }
+
+  const found = await whenSettled(find, queryClient, live);
 
   if (!found) return;
 

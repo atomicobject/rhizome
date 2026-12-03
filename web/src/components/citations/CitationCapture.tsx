@@ -158,7 +158,9 @@ function hostRoot(node: Node, page: () => CiteSource): Root | null {
             kind: "note",
             title: ambient.path === path ? ambient.title : (path.split("/").pop() ?? path),
             path,
-            route: `/notes?${new URLSearchParams({ note: path })}`,
+            route:
+              pane?.closest<HTMLElement>("[data-cite-note-route]")?.dataset.citeNoteRoute ??
+              `/notes?${new URLSearchParams({ note: path })}`,
           }
         : ambient;
 
@@ -167,6 +169,7 @@ function hostRoot(node: Node, page: () => CiteSource): Root | null {
             ...base,
             kind: "view",
             title: view.dataset.citeViewTitle || base.title,
+            path: view.dataset.citeRecordPath || base.path,
             viewId: view.dataset.citeViewId,
             state: view.dataset.citeViewState,
           })

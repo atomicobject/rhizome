@@ -100,7 +100,9 @@ export function ConfiguredViewRecord({
   return (
     <article
       data-rhizome-cite={JSON.stringify(rowTarget(row, capabilities, title))}
-      data-cite-reading-panel
+      data-cite-record-path={row.ref.notePath}
+      data-cite-reading-panel={configuredTableRowKey(row)}
+      data-cite-view-state={JSON.stringify({ recordPanelRow: configuredTableRowKey(row) })}
       data-cite-view-id={viewID}
       data-cite-view-title={title}
       className="view-record"

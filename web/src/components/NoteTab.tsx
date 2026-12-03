@@ -23,6 +23,7 @@ import { useViewSelection } from "../views/useViewSelection";
 import { type OpenNodeOptions, type ViewContext } from "../views/context";
 import { ViewPreferenceReset, type ViewServices } from "../views/ViewHost";
 import { flushEditors } from "./editing/editorFlush";
+import { noteCitationRoute } from "./citations/noteCitationRoute";
 import { OntologyNotePane } from "./OntologyNotePane";
 import { buildNoteWebHref, normalizeNotePath } from "../lib/content";
 import { joinNoteTarget, splitNoteTarget } from "../lib/noteTarget";
@@ -350,7 +351,18 @@ export const NoteTab = memo(function NoteTab({
     );
 
   return (
-    <div className="notes-note-tab">
+    <div
+      className="notes-note-tab"
+      data-cite-note-route={
+        workspace &&
+        noteCitationRoute(
+          workspace.node.ref,
+          tab.presentation || (choice?.id !== target.defaultChoiceId ? choice?.id : undefined),
+          workspace.node.ref.notePath === tab.path ? tab.query || undefined : undefined,
+          window.location,
+        )
+      }
+    >
       <OntologyNotePane
         active={active}
         bodyResident={bodyResident || rootWorkspace?.content.format === "html"}
