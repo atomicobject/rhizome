@@ -78,6 +78,15 @@ func (s *Server) readFileView(ctx context.Context, rel string) (FileViewResponse
 		}
 		resp.Frontmatter = frontmatterFromProjection(projection)
 		resp.Links = s.resolveProjectedLinksWithBase(rel, projection.Facts.DocumentBase, projection.Facts.Links)
+		if destinations := projection.Facts.RelativeLinkDefinitions; len(destinations) > 0 {
+			definitions := make([]noteformat.UnresolvedAuthoredLinkFact, 0, len(destinations))
+			for _, destination := range destinations {
+				definitions = append(definitions, noteformat.UnresolvedAuthoredLinkFact{
+					Resolution: noteformat.LinkResolutionRelativePath, Target: destination, ResolverInput: destination,
+				})
+			}
+			resp.LinkDefinitions = s.resolveProjectedLinksWithBase(rel, nil, definitions)
+		}
 	}
 
 	if kind == "code" {

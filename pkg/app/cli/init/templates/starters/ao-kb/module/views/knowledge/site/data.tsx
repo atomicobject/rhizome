@@ -290,11 +290,11 @@ function useNoteLinks(from: string | undefined) {
     queryFn: async () => {
       const response = await fetch(`/api/v1/files/view?path=${encodeURIComponent(from ?? "")}`);
       const data: unknown = response.ok ? await response.json() : undefined;
-      const links: FileLink[] =
-        data && typeof data === "object" && "links" in data && Array.isArray(data.links)
-          ? data.links
-          : [];
-      return resolvedNoteLinks(links);
+      if (!data || typeof data !== "object") return NO_LINKS;
+      const links: FileLink[] = "links" in data && Array.isArray(data.links) ? data.links : [];
+      const definitions: FileLink[] =
+        "linkDefinitions" in data && Array.isArray(data.linkDefinitions) ? data.linkDefinitions : [];
+      return resolvedNoteLinks([...links, ...definitions]);
     },
   });
 }

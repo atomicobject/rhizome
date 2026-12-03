@@ -155,20 +155,24 @@ type ProjectionFacts struct {
 	Tags             []TagFact
 	Aliases          []AliasFact
 	Links            []UnresolvedAuthoredLinkFact
-	FragmentTargets  []FragmentTargetFact
-	SearchRegions    []SearchRegionFact
+	// RelativeLinkDefinitions are authored destinations available to the renderer.
+	// A definition alone does not establish an outgoing link.
+	RelativeLinkDefinitions []string
+	FragmentTargets         []FragmentTargetFact
+	SearchRegions           []SearchRegionFact
 }
 
 func (f ProjectionFacts) clone() ProjectionFacts {
 	out := ProjectionFacts{
-		Structure:        f.Structure.Copy(),
-		RootMetadata:     append([]RootMetadataFact(nil), f.RootMetadata...),
-		InlineProperties: append([]InlinePropertyFact(nil), f.InlineProperties...),
-		Tags:             append([]TagFact(nil), f.Tags...),
-		Aliases:          append([]AliasFact(nil), f.Aliases...),
-		Links:            append([]UnresolvedAuthoredLinkFact(nil), f.Links...),
-		FragmentTargets:  append([]FragmentTargetFact(nil), f.FragmentTargets...),
-		SearchRegions:    append([]SearchRegionFact(nil), f.SearchRegions...),
+		Structure:               f.Structure.Copy(),
+		RootMetadata:            append([]RootMetadataFact(nil), f.RootMetadata...),
+		InlineProperties:        append([]InlinePropertyFact(nil), f.InlineProperties...),
+		Tags:                    append([]TagFact(nil), f.Tags...),
+		Aliases:                 append([]AliasFact(nil), f.Aliases...),
+		Links:                   append([]UnresolvedAuthoredLinkFact(nil), f.Links...),
+		RelativeLinkDefinitions: append([]string(nil), f.RelativeLinkDefinitions...),
+		FragmentTargets:         append([]FragmentTargetFact(nil), f.FragmentTargets...),
+		SearchRegions:           append([]SearchRegionFact(nil), f.SearchRegions...),
 	}
 	if f.DocumentBase != nil {
 		base := *f.DocumentBase
@@ -192,7 +196,7 @@ func (f ProjectionFacts) clone() ProjectionFacts {
 
 func (f ProjectionFacts) empty() bool {
 	return f.Structure == nil && f.Title == nil && f.DocumentBase == nil && len(f.RootMetadata) == 0 && len(f.InlineProperties) == 0 &&
-		len(f.Tags) == 0 && len(f.Aliases) == 0 && len(f.Links) == 0 && len(f.FragmentTargets) == 0 && len(f.SearchRegions) == 0
+		len(f.Tags) == 0 && len(f.Aliases) == 0 && len(f.Links) == 0 && len(f.RelativeLinkDefinitions) == 0 && len(f.FragmentTargets) == 0 && len(f.SearchRegions) == 0
 }
 
 func validateProjectionFacts(facts ProjectionFacts, sourceLength int) error {

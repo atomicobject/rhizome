@@ -13,6 +13,45 @@ import (
 	"testing"
 )
 
+func TestRefreshRetypesVersion29GlobSelections(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	writeOntologyTestConfig(t, root)
+	writeOntologySchema(t, root, `type PublicNote @node(matches: ["notes AND NOT notes/private/**/*.md"]) { name: String }`)
+	writeOntologyNote(t, root, "notes/guide.md", "# Guide\n")
+	const privatePath = "notes/private/draft.md"
+	writeOntologyNote(t, root, privatePath, "# Draft\n")
+	store, err := codeanchorsqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	indexer := testkit.NoteMetadataIndexer(t)
+	vault := obsidian.VaultDefinition{Path: root}
+	_, err = ensureIndexedForTest(ctx, indexer, vault, &obsidian.Note{}, store)
+	require.NoError(t, err)
+
+	// v29 treated the negated glob as a literal path. Both notes had this type.
+	publicType, found, err := store.GetOntologyTypeByPath(ctx, "notes/guide.md")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, "PublicNote", publicType.TypeName)
+	publicType.NotePath = privatePath
+	require.NoError(t, store.UpsertOntologyTypes(ctx, []codeanchorsqlite.OntologyNoteTypeRow{publicType}))
+	state, err := store.GetOntologySchemaState(ctx)
+	require.NoError(t, err)
+	state.MaterializationVersion = 29
+	require.NoError(t, store.UpsertOntologySchemaState(ctx, state))
+
+	refresh, err := ensureIndexedForTest(ctx, indexer, vault, &obsidian.Note{}, store)
+	require.NoError(t, err)
+	after, _, err := store.GetOntologyTypeByPath(ctx, privatePath)
+	require.NoError(t, err)
+	require.NotEqual(t, "PublicNote", after.TypeName)
+	require.True(t, refresh.Rebuilt, "all v29 assessments must be checked even when their stored rows agree")
+	again, err := ensureIndexedForTest(ctx, indexer, vault, &obsidian.Note{}, store)
+	require.NoError(t, err)
+	require.False(t, again.Dirty)
+}
+
 func TestOntologyRejectsFutureMaterializationWithoutMutation(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()

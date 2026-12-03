@@ -30,7 +30,7 @@ func (Provider) Descriptor() noteformat.Descriptor {
 		ID:                "markdown",
 		Extensions:        []string{".md"},
 		ProviderVersion:   "markdown-provider-v1",
-		ProjectionVersion: "markdown-projection-v7",
+		ProjectionVersion: "markdown-projection-v8",
 		OwnershipPolicy:   noteformat.OwnershipDefault,
 		Capabilities: noteformat.MustCapabilities(
 			noteformat.CapabilitySourceReading,
@@ -84,6 +84,9 @@ func projectFacts(notePath, content string) (noteformat.ProjectionFacts, []notef
 	facts.Tags = tagFacts(content, frontmatter)
 	facts.InlineProperties = inlinePropertyFacts(content)
 	facts.Links = linkFacts(content)
+	if strings.Contains(content, "]:") {
+		facts.RelativeLinkDefinitions = markdownsyntax.ExtractMarkdownReferenceDefinitions(content)
+	}
 	facts.FragmentTargets = fragmentTargetFacts(content)
 	facts.SearchRegions = searchRegions(content)
 	facts.Structure = mdstructure.Parse(notePath, content)

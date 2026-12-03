@@ -11,4 +11,6 @@ A schedule memo. Its date is an integer, which is not a readable date.
 
 See [[winter-schedule-thin|Winter crossings]].
 
-[Boarding instructions](ferry-handbook%23appendix.html#r%C3%A9sum%C3%A9)
+[Boarding instructions][guide]
+
+[guide]: ferry-handbook%23appendix.html#r%C3%A9sum%C3%A9

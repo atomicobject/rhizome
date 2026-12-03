@@ -248,16 +248,17 @@ type TreeEntry struct {
 
 // FileViewResponse returns content + metadata for a file.
 type FileViewResponse struct {
-	Path         string                 `json:"path"`
-	ResolvedPath string                 `json:"resolvedPath,omitempty"` // set when Path resolves through a symlink
-	Kind         string                 `json:"kind"`                   // note|code|file
-	Title        string                 `json:"title,omitempty"`
-	Lang         string                 `json:"lang,omitempty"`
-	Frontmatter  map[string]interface{} `json:"frontmatter,omitempty"`
-	Content      string                 `json:"content,omitempty"`
-	Links        []ResolvedLink         `json:"links,omitempty"`
-	CodeRefs     []CodeRefLink          `json:"codeRefs,omitempty"`
-	RelatedNotes []RelatedNote          `json:"relatedNotes,omitempty"`
+	Path            string                 `json:"path"`
+	ResolvedPath    string                 `json:"resolvedPath,omitempty"` // set when Path resolves through a symlink
+	Kind            string                 `json:"kind"`                   // note|code|file
+	Title           string                 `json:"title,omitempty"`
+	Lang            string                 `json:"lang,omitempty"`
+	Frontmatter     map[string]interface{} `json:"frontmatter,omitempty"`
+	Content         string                 `json:"content,omitempty"`
+	Links           []ResolvedLink         `json:"links,omitempty"`
+	LinkDefinitions []ResolvedLink         `json:"linkDefinitions,omitempty"`
+	CodeRefs        []CodeRefLink          `json:"codeRefs,omitempty"`
+	RelatedNotes    []RelatedNote          `json:"relatedNotes,omitempty"`
 }
 
 // ErrorResponse is returned on API failures.

@@ -72,10 +72,11 @@ The index diagnostic uses the note selector and the configured code roots and la
 
 ## Status
 
-Complete on the feature branch. The pull request will be recorded here before merge.
+Delivered in [PR #193](https://github.com/atomicobject/rhizome/pull/193).
 
 ## Execution Notes
 
+- PR review exposed two upgrade and navigation cases. On the same unchanged vault, v0.55.0 and the first PR binary both retained the `PublicNote` type on `notes/private/draft.md` despite a negated glob. Materialization version 30 removed that type on ordinary indexing and kept it on `notes/guide.md`. In the browser, a reference-style Source link opened the competing Markdown record. The file view now supplies reference destinations separately, which lets the renderer open the indexed HTML and keeps unused definitions out of the graph.
 - 2026-12-03: Startup sync compares discovered files with stored rows, so existing indexes pick up newly owned HTML without a metadata version bump.
 - Upgrade proof used a synthetic vault with the tagged v0.55.0 binary. Its index contained a Markdown plan and a YAML model, and the old diagnostic said the absent HTML was indexed. An ordinary index with the updated binary added the linked HTML as a third note. The database and the config file were reused, and the config checksum stayed identical.
 - Chromium in a synthetic AO KB found the walkthrough with Cmd-P and opened it from an artifact and a Source record. Relative sibling links opened, PNG, PDF and missing targets stayed unresolved, and a protocol-relative link opened externally. A second fixture verified that ordinary clicks on an encoded hash in a filename and a fragment in another link opened the two different documents.

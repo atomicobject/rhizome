@@ -647,6 +647,8 @@ func TestFileViewResolvesRelativeLinksOnlyToNotes(t *testing.T) {
 			"[d](diagram.pdf) [e](missing.html) [f](//example.com/x.html)",
 			"[g](report.html%23details.html) [h](report.html#details.html)",
 			"[i](report.html#r%C3%A9sum%C3%A9) [j](report.html#literal%2520)",
+			"[Boarding][guide]", "", "[guide]: report.html%23details.html#r%C3%A9sum%C3%A9",
+			"[unused]: missing.html",
 		}, "\n"),
 		"report.html":                  "<h2 id=\"details\">Details</h2>\n",
 		"report.html#details.html":     "<p>a file whose name holds #</p>\n",
@@ -664,6 +666,11 @@ func TestFileViewResolvesRelativeLinksOnlyToNotes(t *testing.T) {
 
 	file, err := srv.readFileView(t.Context(), "walkthrough.md")
 	require.NoError(t, err)
+	require.Len(t, file.LinkDefinitions, 2)
+	require.Equal(t, "report.html%23details.html#r%C3%A9sum%C3%A9", file.LinkDefinitions[0].Text)
+	require.Equal(t, "report.html#details.html", file.LinkDefinitions[0].ResolvedNotePath)
+	require.Equal(t, "résumé", file.LinkDefinitions[0].Anchor)
+	require.Empty(t, file.LinkDefinitions[1].ResolvedNotePath)
 	got := map[string]string{}
 	anchors := map[string]string{}
 	for _, link := range file.Links {

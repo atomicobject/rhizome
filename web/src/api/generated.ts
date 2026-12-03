@@ -1651,6 +1651,8 @@ export interface components {
         [key: string]: unknown;
       };
       links?: components["schemas"]["LinkRef"][];
+      /** @description Destinations declared by reference definitions, resolved with the same rules as relative links. A definition may be unused. */
+      linkDefinitions?: components["schemas"]["LinkRef"][];
       codeRefs?: components["schemas"]["CodeRef"][];
       relatedNotes?: components["schemas"]["RelatedNote"][];
     };

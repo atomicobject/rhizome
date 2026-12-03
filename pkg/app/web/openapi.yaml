@@ -2742,6 +2742,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LinkRef"
+        linkDefinitions:
+          type: array
+          description: Destinations declared by reference definitions, resolved with the same rules as relative links. A definition may be unused.
+          items:
+            $ref: "#/components/schemas/LinkRef"
         codeRefs:
           type: array
           items:
