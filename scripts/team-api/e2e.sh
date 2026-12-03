@@ -16,7 +16,11 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 GOOS="$(go env GOOS)"
-RZM="$ROOT/bin/$GOOS/rzm"
+RZM="$ROOT/bin/$GOOS/rzm-cli"
+full_rzm="$ROOT/bin/$GOOS/rzm"
+if [[ -x "$full_rzm" && ( ! -x "$RZM" || "$full_rzm" -nt "$RZM" ) ]]; then
+	RZM="$full_rzm"
+fi
 TEAM_API="$ROOT/bin/$GOOS/team-api"
 PORT="${TEAM_API_E2E_PORT:-8789}"
 UPSTREAMS="${TEAM_API_E2E_UPSTREAMS:-fake}"

@@ -7,15 +7,15 @@ repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
 case "$(uname -s)" in
 	Darwin)
 		platform=darwin
-		exe=rzm
+		suffix=
 		;;
 	Linux)
 		platform=linux
-		exe=rzm
+		suffix=
 		;;
 	CYGWIN*|MINGW*|MSYS*)
 		platform=windows
-		exe=rzm.exe
+		suffix=.exe
 		;;
 	*)
 		printf 'scripts/rzm: unsupported platform: %s\n' "$(uname -s)" >&2
@@ -23,11 +23,16 @@ case "$(uname -s)" in
 		;;
 esac
 
-target="$repo_root/bin/$platform/$exe"
-if [ ! -x "$target" ]; then
-	printf 'scripts/rzm: expected executable at %s\n' "$target" >&2
-	printf 'Run make build first, or make build-all to build every platform binary.\n' >&2
-	exit 1
+target="$repo_root/bin/$platform/rzm$suffix"
+if [ -x "$target" ]; then
+	exec "$target" "$@"
 fi
 
-exec "$target" "$@"
+cli_target="$repo_root/bin/$platform/rzm-cli$suffix"
+if [ -x "$cli_target" ]; then
+	RZM_SKIP_REPO_DELEGATE=1 exec "$cli_target" "$@"
+fi
+
+printf 'scripts/rzm: expected an executable at %s or %s\n' "$target" "$cli_target" >&2
+printf 'Run make build, or NO_WEB=1 make build for a CLI-only binary.\n' >&2
+exit 1

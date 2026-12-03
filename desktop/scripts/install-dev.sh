@@ -56,6 +56,14 @@ replace_install() {
   mv "$staged" "$installed"
 }
 
+# The webui tag requires Go to embed the built index.html and assets.
+require_web_ui() {
+  if ! go version -m "$1" | grep -E '[[:space:]]-tags=([^,]*,)*webui(,|$)' >/dev/null; then
+    echo "Rhizome Dev requires the web UI in $1." >&2
+    return 1
+  fi
+}
+
 install_macos() {
   local apps installed built ids
   apps="${RHIZOME_DEV_APP_DIR:-/Applications}"
@@ -83,6 +91,7 @@ install_macos() {
   # Notarization credentials would make Tauri upload this local build to Apple.
   (cd desktop && env -u APPLE_ID -u APPLE_PASSWORD -u APPLE_TEAM_ID -u APPLE_API_KEY -u APPLE_API_ISSUER -u APPLE_API_KEY_PATH \
     npm run tauri -- build --bundles app --config src-tauri/tauri.dev.conf.json)
+  require_web_ui "$(app_exec_dir "$built")/rzm"
   # Every copy with this identifier must be gone before the relaunch: a launch
   # while any copy holds the single-instance socket hands off to that copy.
   stop_app "$bundle_id" "$installed"
@@ -119,6 +128,7 @@ install_linux() {
   data="${XDG_DATA_HOME:-$HOME/.local/share}"
 
   (cd desktop && npm run tauri -- build --no-bundle --config src-tauri/tauri.dev.conf.json)
+  require_web_ui "$release/rzm"
   # The desktop executable and its sidecars must sit together: the app runs
   # the rzm beside rhizome-desktop as its own bundled executable.
   stop_app "$bundle_id" "$installed"
@@ -149,7 +159,8 @@ install_linux() {
   verify_restored_vaults "$bundle_id" "$installed"
 }
 
-make build
+make build NO_WEB= BINARY_NAME=rzm
+require_web_ui "$root/bin/$(go env GOOS)/rzm"
 if [[ ! -d desktop/node_modules || desktop/package-lock.json -nt desktop/node_modules ]]; then
   (cd desktop && npm ci)
 fi

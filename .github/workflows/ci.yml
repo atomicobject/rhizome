@@ -198,11 +198,14 @@ jobs:
           node-version: "22"
 
       - name: Build CLI runtime fixture
-        run: NO_WEB=1 make build
+        run: |
+          NO_WEB=1 make build
+          test ! -e bin/linux/rzm
+          ./scripts/rzm --version
 
       - name: Exercise compiled host routing through one vault runtime
         env:
-          RZM_CODE_MODE_RUNTIME_FIXTURE: ${{ github.workspace }}/bin/linux/rzm
+          RZM_CODE_MODE_RUNTIME_FIXTURE: ${{ github.workspace }}/bin/linux/rzm-cli
         run: go test -tags fts5 -count=1 ./cmd -run '^TestNodeScriptCallsRunInOneVaultRuntime$'
 
   installer-tests:

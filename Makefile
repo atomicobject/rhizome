@@ -1,4 +1,4 @@
-BINARY_NAME=rzm
+BINARY_NAME=$(if $(NO_WEB),rzm-cli,rzm)
 WEB_DIR=web
 WEB_DIST=pkg/app/web/assets/dist
 WEB_STAMP=$(WEB_DIST)/.web-build
@@ -31,13 +31,21 @@ ifneq (,$(wildcard local.mk))
 include local.mk
 endif
 
+ifdef NO_WEB
+# Compare whole paths even when the checkout directory contains spaces.
+protected-build-outputs = [$(abspath bin/$(GOOS)/rzm$(EXE_SUFFIX))] [$(abspath bin/rzm)]
+check-build-output = $(if $(findstring [$(abspath $(1))],$(protected-build-outputs)),$(error The rzm path is reserved for builds with the web UI. Use the default rzm-cli name for NO_WEB builds))
+endif
+
 build: web-build
+	$(call check-build-output,bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX))
 	@mkdir -p bin/$(GOOS)
 	@mkdir -p .gocache .gomodcache .gotmp
 	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} GOOS=$(GOOS) GOARCH=$(GOARCH) go build -mod=vendor $(BUILD_TAGS) $(if $(strip $(BUILD_LDFLAGS)),-ldflags "$(BUILD_LDFLAGS)") -o bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX)
 	$(MAKE) team-api-build
 
 build-release: web-build
+	$(call check-build-output,bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX))
 	@mkdir -p bin/$(GOOS)
 	@mkdir -p .gocache .gomodcache .gotmp
 	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} GOOS=$(GOOS) GOARCH=$(GOARCH) python3 scripts/release/run_clean.py build -- go build -mod=vendor $(BUILD_TAGS) $(RELEASE_FLAGS) -o bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX)
@@ -58,6 +66,8 @@ clean-all:
 	$(MAKE) clean GOOS=darwin GOARCH=amd64
 	$(MAKE) clean GOOS=linux GOARCH=amd64
 	$(MAKE) clean GOOS=windows GOARCH=amd64
+	rm -f bin/darwin/rzm bin/darwin/rzm-cli bin/linux/rzm bin/linux/rzm-cli \
+		bin/windows/rzm.exe bin/windows/rzm-cli.exe bin/rzm bin/rzm-cli
 
 lint:
 	@printf '\n==> lint\n'
@@ -85,17 +95,21 @@ vet:
 	$(CGO_LDFLAGS_ENV) GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} go vet -mod=vendor $(CGO_TAGS) ./...
 	@printf '<== vet\n'
 
+CODE_MODE_RUNTIME_FIXTURE=$$(for binary in '$(abspath $(DEV_BINARY))' '$(abspath bin/$(GOOS)/rzm-cli$(EXE_SUFFIX))'; do \
+	if [ -x "$$binary" ]; then printf '%s\n' "$$binary"; break; fi; \
+	done)
+
 # Keep test fixtures outside the repository so ancestor discovery stays isolated.
 test:
 	@printf '\n==> test\n'
 	@mkdir -p .gocache .gomodcache .gotmp
-	$(CGO_LDFLAGS_ENV) RZM_CODE_MODE_RUNTIME_FIXTURE="$$( [ -x '$(DEV_BINARY)' ] && echo '$(PWD)/$(DEV_BINARY)' )" GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} go test -mod=vendor -tags "fts5" -race -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) ./...
+	$(CGO_LDFLAGS_ENV) RZM_CODE_MODE_RUNTIME_FIXTURE="$(CODE_MODE_RUNTIME_FIXTURE)" GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} go test -mod=vendor -tags "fts5" -race -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) ./...
 	@printf '<== test\n'
 
 test-fast:
 	@printf '\n==> test-fast\n'
 	@mkdir -p .gocache .gomodcache .gotmp
-	$(CGO_LDFLAGS_ENV) RZM_CODE_MODE_RUNTIME_FIXTURE="$$( [ -x '$(DEV_BINARY)' ] && echo '$(PWD)/$(DEV_BINARY)' )" GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} go test -mod=vendor -tags "fts5" -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) ./...
+	$(CGO_LDFLAGS_ENV) RZM_CODE_MODE_RUNTIME_FIXTURE="$(CODE_MODE_RUNTIME_FIXTURE)" GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} go test -mod=vendor -tags "fts5" -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) ./...
 	@printf '<== test-fast\n'
 
 test-content:
@@ -256,6 +270,7 @@ vendor-treesitter:
 	./scripts/vendor/update_tree_sitter.sh
 
 build-stripped: web-build
+	$(call check-build-output,bin/$(BINARY_NAME))
 	@mkdir -p .gocache .gomodcache .gotmp
 	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} go build -mod=vendor $(BUILD_TAGS) $(RELEASE_FLAGS) -o bin/${BINARY_NAME}
 
@@ -270,6 +285,7 @@ ifdef TEMPLATE_VAULT_BIN_DIR
 endif
 
 dev-build-backend: web-build
+	$(call check-build-output,$(DEV_BINARY))
 	@mkdir -p bin/$(GOOS)
 	@mkdir -p .gocache .gomodcache .gotmp
 	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} GOOS=$(GOOS) GOARCH=$(GOARCH) go build -mod=vendor $(BUILD_TAGS) -o $(DEV_BINARY)
