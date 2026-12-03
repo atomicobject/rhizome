@@ -12,6 +12,7 @@ import { isJsonObject, isNodeRef, isString, type JsonValue } from "../../api/par
 import { queryKeys } from "../../api/queryKeys";
 import type { NodeRef } from "../../api/types";
 import { elementContent } from "../citations/citeTargets";
+import type { FrameCitation } from "../citations/frameCitation";
 import { notifyLocationChange } from "../locationStore";
 import { type ChatCitation, citationRoute } from "./citation";
 
@@ -110,7 +111,7 @@ function readableText(root: Element, skip: string) {
   const starts: number[] = [];
   let text = "";
 
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) =>
       node.parentElement && readable(node.parentElement, skip)
         ? NodeFilter.FILTER_ACCEPT
@@ -118,7 +119,8 @@ function readableText(root: Element, skip: string) {
   });
 
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (!(node instanceof Text)) continue;
+    if (!root.ownerDocument.defaultView || !(node instanceof root.ownerDocument.defaultView.Text))
+      continue;
     nodes.push(node);
     starts.push(text.length);
     text += node.data;
@@ -147,7 +149,7 @@ function findText(root: Element, citation: ChatCitation, skip = UNREADABLE): Fou
   if (match.found === "many") return { kind: "many", count: match.count };
 
   if (match.found === "none") return { kind: "gone" };
-  const range = document.createRange();
+  const range = root.ownerDocument.createRange();
 
   range.setStart(...point(match.start, false));
   range.setEnd(...point(match.end, true));
@@ -155,7 +157,11 @@ function findText(root: Element, citation: ChatCitation, skip = UNREADABLE): Fou
   const block = parent.closest(BLOCK);
   const element = block && root.contains(block) ? block : parent;
 
-  return element instanceof HTMLElement ? { kind: "here", element, range } : { kind: "gone" };
+  const view = element.ownerDocument.defaultView;
+
+  return view && element instanceof view.HTMLElement
+    ? { kind: "here", element, range }
+    : { kind: "gone" };
 }
 
 /** JSON with sorted keys, so values stored and read back compare equal. */
@@ -209,7 +215,25 @@ function declaredItems(root: Element, citation: ChatCitation) {
 }
 
 function findOnPage(citation: ChatCitation): Found {
-  const root = document.querySelector(".app-shell__main") ?? document.body;
+  let root = document.querySelector(".app-shell__main") ?? document.body;
+
+  if (citation.source.state?.startsWith("/views/")) {
+    const frames = [
+      ...document.querySelectorAll<HTMLIFrameElement>("iframe[data-cite-frame]"),
+    ].filter((frame) => {
+      if (!readable(frame) || !frame.dataset.citeFrame) return false;
+      const { source }: FrameCitation = JSON.parse(frame.dataset.citeFrame);
+
+      return source.viewId === citation.source.viewId && source.state === citation.source.state;
+    });
+
+    if (frames.length > 1) return { kind: "many", count: frames.length };
+    const body = frames[0]?.contentDocument?.body;
+
+    if (!body) return { kind: "gone", framed: true };
+    root = body;
+  }
+
   const declared = declaredItems(root, citation);
   const labeled = declared.filter((item) => item.label === citation.label);
   const items = labeled.length ? labeled : declared;
@@ -307,7 +331,16 @@ let unmark = () => {};
 /** Brings the found item into view, marks it until the page changes, and moves focus to it. */
 function mark({ element, range }: { element: HTMLElement; range?: Range }) {
   unmark();
-  const highlights = globalThis.CSS?.highlights;
+  const doc = element.ownerDocument;
+  const highlights = doc.defaultView?.CSS?.highlights;
+  const frameStyle = doc !== document ? doc.createElement("style") : undefined;
+
+  if (frameStyle) {
+    frameStyle.textContent =
+      "[data-cited-source]{outline:2px solid Highlight;outline-offset:2px}::highlight(rhizome-cited-source){background:Highlight;color:HighlightText}";
+    doc.head.append(frameStyle);
+  }
+
   const ownTabIndex = !element.hasAttribute("tabindex");
 
   if (range && highlights) highlights.set(HIGHLIGHT, new Highlight(range));
@@ -319,6 +352,7 @@ function mark({ element, range }: { element: HTMLElement; range?: Range }) {
   element.focus({ preventScroll: true });
 
   const clear = () => {
+    frameStyle?.remove();
     highlights?.delete(HIGHLIGHT);
     element.removeAttribute("data-cited-source");
 

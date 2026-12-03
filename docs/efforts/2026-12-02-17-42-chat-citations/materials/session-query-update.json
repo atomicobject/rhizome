@@ -107,6 +107,7 @@
   ],
   "agentQueries": [
     {
+      "event": 1343,
       "name": "rhizome_session/ontology_query",
       "arguments": {
         "query": "query EastBeacon($ref: String!) {\n  node(ref: $ref) {\n    title\n    ... on TvWorkItem {\n      nextStep\n      project { title path }\n    }\n  }\n}",
@@ -114,15 +115,70 @@
           "ref": "notes/type-views/items/east-beacon.md"
         }
       },
-      "output": {
-        "content": [
-          {
-            "type": "text",
-            "text": "{\"data\":{\"node\":{\"title\":\"East beacon timing\",\"nextStep\":\"Set the east beacon to a 14-second interval.\",\"project\":{\"title\":\"Lantern\",\"path\":\"notes/type-views/projects/lantern.md\"}}},\"extensions\":{\"generation\":\"f7ad2b386f65.3c00000000-26e.4867cf311ea5.ce07abfdc09e739c.54.8921ad19e996-cab4f62e5da8\"}}\n"
+      "result": {
+        "data": {
+          "node": {
+            "title": "East beacon timing",
+            "nextStep": null,
+            "project": {
+              "title": "Lantern",
+              "path": "notes/type-views/projects/lantern.md"
+            }
           }
-        ],
-        "structuredContent": null,
-        "_meta": null
+        },
+        "extensions": {
+          "generation": "f7ad2b386f65.2500000000-257.4867cf311ea5.ce07abfdc09e739c.52.8921ad19e996-cab4f62e5da8"
+        }
+      }
+    },
+    {
+      "event": 1378,
+      "name": "rhizome_session/ontology_query",
+      "arguments": {
+        "query": "query EastBeacon($ref: String!) {\n  node(ref: $ref) {\n    title\n    ... on TvWorkItem {\n      nextStep\n      project { title path }\n    }\n  }\n}",
+        "variables": {
+          "ref": "notes/type-views/items/east-beacon.md"
+        }
+      },
+      "result": {
+        "data": {
+          "node": {
+            "title": "East beacon timing",
+            "nextStep": null,
+            "project": {
+              "title": "Lantern",
+              "path": "notes/type-views/projects/lantern.md"
+            }
+          }
+        },
+        "extensions": {
+          "generation": "f7ad2b386f65.2500000000-257.4867cf311ea5.ce07abfdc09e739c.52.8921ad19e996-cab4f62e5da8"
+        }
+      }
+    },
+    {
+      "event": 1381,
+      "name": "rhizome_session/ontology_query",
+      "arguments": {
+        "query": "query EastBeacon($ref: String!) {\n  node(ref: $ref) {\n    title\n    ... on TvWorkItem {\n      nextStep\n      project { title path }\n    }\n  }\n}",
+        "variables": {
+          "ref": "notes/type-views/items/east-beacon.md"
+        }
+      },
+      "result": {
+        "data": {
+          "node": {
+            "title": "East beacon timing",
+            "nextStep": "Set the east beacon to a 14-second interval.",
+            "project": {
+              "title": "Lantern",
+              "path": "notes/type-views/projects/lantern.md"
+            }
+          }
+        },
+        "extensions": {
+          "generation": "f7ad2b386f65.3c00000000-26e.4867cf311ea5.ce07abfdc09e739c.54.8921ad19e996-cab4f62e5da8"
+        }
       }
     }
   ],

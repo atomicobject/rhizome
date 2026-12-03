@@ -259,7 +259,7 @@ export function DiagnosticDetail({
       <h3>{issueLabel(diagnostic.code)}</h3>
       <p
         className="problem-detail__message"
-        data-issue-key={diagnostic.issueKey}
+        data-cite-issue-key={diagnostic.issueKey}
         data-rhizome-cite={JSON.stringify(
           diagnosticTarget(diagnostic, issueLabel(diagnostic.code)),
         )}

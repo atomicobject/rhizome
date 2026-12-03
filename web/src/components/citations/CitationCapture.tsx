@@ -132,7 +132,12 @@ function hostRoot(node: Node, page: () => CiteSource): Root | null {
     source: () => {
       const ambient = page();
       const path = pane?.dataset.citeNotePath;
-      const issueKey = element.closest<HTMLElement>("[data-issue-key]")?.dataset.issueKey;
+
+      const issue = element.closest<HTMLElement>(
+        "[data-issue-key], [data-cite-issue-key]",
+      )?.dataset;
+
+      const issueKey = issue?.issueKey ?? issue?.citeIssueKey;
 
       if (issueKey) {
         const url = new URL(ambient.route ?? "/notes/issues", window.location.origin);

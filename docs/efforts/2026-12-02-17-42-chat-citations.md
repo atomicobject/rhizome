@@ -48,7 +48,7 @@ A renderer can identify the record, field, source values, contributors and curre
 
 ## Deviations
 
-The skill icon and description appear on a chip below the native text field. The invocation also highlights in the field. Capture works in embedded pages. Reopening a capture marks an exact match where the reader can locate one and otherwise explains what is available. The packaged desktop application was not installed from this branch. Browser checks cover Chromium and WebKit. The sandboxed HTML-note browser case runs in Chromium because its isolated hostname is unavailable in the WebKit test setup.
+The skill icon and description appear on a chip below the native text field. The invocation also highlights in the field. Capture works in embedded pages. Reopening a capture marks an exact match where the reader can locate one and otherwise explains what is available. An isolated macOS app bundle launched its own fixture vault and feature runtime. The Mac mini’s screen was locked, so a native window gesture could not be observed. The interaction checks and screenshots come from browser sessions running the feature. Browser checks cover Chromium and WebKit. The sandboxed HTML-note browser case runs in Chromium because its isolated hostname is unavailable in the WebKit test setup.
 
 ## Execution Notes
 
@@ -71,6 +71,8 @@ The skill icon and description appear on a chip below the native text field. The
 - A separate chat reran the selected Problems warning’s `CurrentWarning` query directly. It matched the saved issue key to a current broken link to `[[Missing inspection log]]` at line 11 of `notes/December review.md`. Validation generation 52 matched the published generation. [Result in Chat](2026-12-02-17-42-chat-citations/materials/agent-warning-result.png) · [Recorded session tool call and result](2026-12-02-17-42-chat-citations/materials/agent-warning-query.json)
 
 - On the expanded Agent page, selecting “14-second interval” in a stored assistant message attached that excerpt. Typing `$beacon-review` highlighted the invocation and showed its catalog chip. A browser check also quoted the December review in its read-only Markdown view and confirmed that switching to Edit disabled capture. [Skill and chat quote](2026-12-02-17-42-chat-citations/materials/skill-and-chat-quote.png)
+
+- Fable checked the actual conversations on the running fixture, repeated the read-only warning query, and independently hashed the 29 authored files. It closed the live lookup, quote context, cross-page selection, diagnostic identity, source origin and Agent page findings. Astra confirmed the scoped warning and membership queries. It verified that six unlisted contributors produce partial capture coverage and the current membership query returns six distinct paths.
 
 ## Compounding Follow-ups
 

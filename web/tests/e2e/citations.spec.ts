@@ -171,6 +171,17 @@ test("quotes and picks inside a same-origin experience frame", async ({ page }) 
   ]);
 });
 
+test("reopening a custom view quote marks the text in its own frame", async ({ page }) => {
+  await page.goto("/notes/group/E2E%20Experience");
+  const frame = page.frameLocator("iframe.experience-frame[data-shown]");
+  const heading = frame.getByRole("heading", { name: "Experience home" });
+  await selectWords(heading, "Experience home");
+  await cite(page).click();
+  await page.getByRole("button", { name: "Citation 1: Experience home", exact: true }).click();
+  await page.getByRole("button", { name: "Open source" }).click();
+  await expect(heading).toHaveAttribute("data-cited-source", "");
+});
+
 test("retained page and panel citations follow the shown invocation", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/notes/group/E2E%20Experience");
