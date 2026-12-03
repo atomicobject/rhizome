@@ -3,7 +3,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { ApiError } from "../../api/client";
 import { createAgentSession } from "../../api/internalAgentClient";
 import { isCallable } from "../../api/parse";
-import type { AgentViewContext } from "../../api/types";
+import type { AgentMessage, AgentViewContext } from "../../api/types";
 import type { CitationCandidate } from "./citation";
 import {
   type ChatDraft,
@@ -176,6 +176,15 @@ export function retargetChatSubmission(key: string, submission: ChatSubmission):
 export const isChatRejection = (cause: unknown): cause is ApiError =>
   cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 408;
 
+const missingArchivedSend =
+  "The deleted chat has no saved copy of the previous send. Your next draft is ready.";
+
+export class DeletedChatSend extends Error {
+  constructor() {
+    super(missingArchivedSend);
+  }
+}
+
 export class UnconfirmedChatSend extends Error {
   constructor(
     readonly sessionID: string,
@@ -206,6 +215,7 @@ export function settleChatSubmission(
   const previousTarget = submission.unconfirmedSessionID;
 
   if (delivered) outcome = "delivered";
+  else if (cause instanceof DeletedChatSend) outcome = "retired";
   else if (cause instanceof UnconfirmedChatSend)
     outcome = { unconfirmedSessionID: cause.sessionID };
   else if (previousTarget || (previousTarget === "" && cause === undefined))
@@ -215,6 +225,33 @@ export function settleChatSubmission(
   for (const [key, draft] of current().drafts)
     if (draft.delivery?.submission === submission)
       changeDraft(key, () => settleDraft(draft, submission, outcome));
+}
+
+/** A deleted conversation owns its pending send; only the next draft moves to a new chat. */
+export function moveDraftFromDeletedChat(sessionID: string, messages?: AgentMessage[]) {
+  const key = chatDraftKey(sessionID);
+  const submission = readChatDraft(key).delivery?.submission;
+
+  if (submission?.unconfirmedSessionID === sessionID) {
+    const saved = messages?.some(
+      (message) =>
+        message.role === "user" &&
+        message.id > 0 &&
+        message.clientSubmissionId === submission.clientSubmissionId,
+    );
+
+    changeDraft(key, (draft) => ({
+      ...draft,
+      delivery: undefined,
+      sendError: saved
+        ? undefined
+        : messages
+          ? missingArchivedSend
+          : "The previous send belonged to a deleted chat. Your next draft is ready.",
+    }));
+  }
+
+  moveChatDraft(key, chatDraftKey(""));
 }
 
 /**

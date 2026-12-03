@@ -99,7 +99,6 @@ test("reopening a structured note quote restores its child record and presentati
   const params = new URLSearchParams({
     note: ref.notePath,
     kind: ref.kind,
-    presentation: "builtin:read",
   });
 
   if (ref.nodeId) params.set("nodeId", ref.nodeId);
@@ -116,6 +115,8 @@ test("reopening a structured note quote restores its child record and presentati
     exact: true,
   });
 
+  await chooseView(page, "Source");
+  await expect(page.getByLabel("Note source")).toBeVisible();
   await chip.click();
   await page.getByRole("button", { name: "Open source" }).click();
   await expect(value.locator("[data-cited-source]")).toContainText(
@@ -134,7 +135,7 @@ test("Open source restores a Record pane quote after visiting a different collec
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/notes/tv-work-item");
   await chooseView(page, "Table");
-  const row = page.locator("tr[data-row-key]").filter({ hasText: "East beacon timing" }).first();
+  const row = page.locator('tr[data-row-key="notes/type-views/items/east-beacon.md:"]');
   await row.focus();
   const record = page.locator("[data-cite-reading-panel].view-record");
   await expect(record).toContainText("Retime the east beacon to the new schedule.");
@@ -148,6 +149,9 @@ test("Open source restores a Record pane quote after visiting a different collec
     source: { path: "notes/type-views/items/east-beacon.md" },
   });
   expect(quote).not.toHaveProperty("inspection");
+  const groupKey = await row.getAttribute("data-group-key");
+  await page.locator(`button[data-group-key="${groupKey}"][aria-expanded=true]`).click();
+  await expect(row).toHaveCount(0);
   const collections = page.getByRole("region", { name: "Collections" });
   await collections.getByRole("button", { name: /^Lane projects \(\d+\)$/ }).click();
   await expect(page).toHaveURL(/\/notes\/tv-project(?:\?|$)/);
@@ -156,6 +160,7 @@ test("Open source restores a Record pane quote after visiting a different collec
     .click();
   await page.getByRole("button", { name: "Open source" }).click();
   await expect(record).toBeVisible();
+  await expect(row).toHaveCount(0);
   await expect(
     record.locator("[data-cited-source]").or(record.locator(":scope[data-cited-source]")),
   ).toContainText("Retime the east beacon");

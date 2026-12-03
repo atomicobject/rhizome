@@ -26,7 +26,7 @@ export function noteCitationRoute(
   if (sameNode && !issue) {
     const params = new URLSearchParams(location.search);
 
-    if (presentation && !params.has("presentation")) params.set("presentation", presentation);
+    if (presentation) params.set("presentation", presentation);
 
     return location.pathname + "?" + params + location.hash;
   }

@@ -929,6 +929,52 @@ describe("Chat in the right pane", () => {
     expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("a newer thought");
   });
 
+  it("keeps a newer draft sendable after the unresolved send's chat was deleted", async () => {
+    window.localStorage.setItem(SESSION_KEY, "agt-1");
+    const path = "/api/agent/sessions/agt-1";
+    const reply = deferredReply<AgentSessionResponse>();
+    let archived = false;
+    let unavailable = false;
+    http
+      .on("GET", path, () => {
+        if (unavailable) throw new Error("Recovery unavailable");
+
+        return jsonReply({ session: session({ archived }), messages: [], events: [] });
+      })
+      .on("POST", path + "/messages", () =>
+        archived ? jsonReply({ error: "Chat was deleted" }, 409) : reply.promise,
+      )
+      .json("POST", "/api/agent/sessions", { session: session({ id: "agt-next" }) })
+      .json("GET", "/api/agent/sessions/agt-next", {
+        session: session({ id: "agt-next" }),
+        messages: [],
+        events: [],
+      })
+      .json("POST", "/api/agent/sessions/agt-next/messages", {
+        session: session({ id: "agt-next" }),
+      });
+    render(<ChatDrawer />);
+    await screen.findByRole("button", { name: "GPT Standard · Default" });
+    const input = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.change(input, { target: { value: "Original" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(http.count("POST", path + "/messages")).toBe(1));
+    fireEvent.change(input, { target: { value: "Follow-up" } });
+    unavailable = true;
+    await act(async () => reply.reject(new Error("Send unavailable")));
+    const retry = await screen.findByRole("button", { name: "Retry send" });
+    archived = true;
+    unavailable = false;
+    fireEvent.click(retry);
+    await waitFor(() => expect(window.localStorage.getItem(SESSION_KEY)).not.toBe("agt-1"));
+    expect(input).toHaveValue("Follow-up");
+    fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+    await waitFor(() =>
+      expect(http.count("POST", "/api/agent/sessions/agt-next/messages")).toBe(1),
+    );
+    expect(http.count("POST", path + "/messages")).toBe(2);
+  });
+
   it("starts over when the Agent page deleted the pane's session", async () => {
     window.localStorage.setItem(SESSION_KEY, "agt-1");
     http.json("GET", "/api/agent/sessions/agt-1", {

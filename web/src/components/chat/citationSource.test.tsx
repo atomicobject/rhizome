@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { withFakeFetch } from "../../test/fakeFetch";
+import { deferredReply, withFakeFetch } from "../../test/fakeFetch";
 import { renderWithQueryClient as render } from "../../test/renderWithQueryClient";
 import { useLocationSnapshot } from "../locationStore";
 import type { ChatCitation } from "./citation";
@@ -92,6 +92,17 @@ describe("Open source", () => {
     await waitFor(() => expect(screen.getByText("Friday is confirmed.")).toHaveFocus());
     expect(window.location.pathname).toBe("/notes/pilot");
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("keeps the reader's new page if chat history arrives after they leave", async () => {
+    const history = deferredReply<{ session: { id: string }; messages: { id: number }[] }>();
+    http.on("GET", "/api/agent/sessions/agt-away", () => history.promise);
+    const opening = openCitationSource(chatQuote("agt-away", "7"), new QueryClient());
+    await waitFor(() => expect(http.count("GET", "/api/agent/sessions/agt-away")).toBe(1));
+    window.history.pushState({}, "", "/notes?note=next.md");
+    history.resolve({ session: { id: "agt-away" }, messages: [{ id: 7 }] });
+    await opening;
+    expect(location.pathname + location.search).toBe("/notes?note=next.md");
   });
 
   it("opens a subagent's message under its root chat", async () => {

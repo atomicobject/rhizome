@@ -24,7 +24,7 @@ import type {
   AgentSessionsResponse,
 } from "../../api/types";
 import type { ChatSubmission } from "../chat/chatDraft";
-import { isChatRejection, UnconfirmedChatSend } from "../chat/chatSession";
+import { DeletedChatSend, isChatRejection, UnconfirmedChatSend } from "../chat/chatSession";
 import { joinDeltas } from "./AgentTimeline";
 import { answerPageRequest, type PageIdentity } from "./pageText";
 import { isTreeEvent } from "./subagentTree";
@@ -364,6 +364,8 @@ export function useAgentThread(
         // A concrete rejection can come after persistence, when worker startup fails.
         return isChatRejection(cause) ? cause : undefined;
       }
+
+      if (snapshot?.session.archived) throw new DeletedChatSend();
 
       if (snapshot && isChatRejection(cause)) throw cause;
       throw new UnconfirmedChatSend(targetID, cause);

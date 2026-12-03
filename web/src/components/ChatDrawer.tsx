@@ -32,6 +32,7 @@ import {
   createChatForSubmission,
   endChatSend,
   moveChatDraft,
+  moveDraftFromDeletedChat,
   offerChatDraft,
   openChatSubagent,
   postChatSend,
@@ -335,7 +336,10 @@ export function ChatPanel() {
     if (!sessionGone) return;
     // A send still waiting would otherwise post to the deleted chat.
     cancelChatSend();
-    moveChatDraft(chatDraftKey(sessionID), chatDraftKey(""));
+    moveDraftFromDeletedChat(
+      sessionID,
+      session?.archived ? thread.sessionQuery.data?.messages : undefined,
+    );
     setChatSession("");
   }, [sessionGone]);
 

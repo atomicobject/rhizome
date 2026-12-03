@@ -357,7 +357,7 @@ export const NoteTab = memo(function NoteTab({
         workspace &&
         noteCitationRoute(
           workspace.node.ref,
-          tab.presentation || (choice?.id !== target.defaultChoiceId ? choice?.id : undefined),
+          choice?.id ?? tab.presentation ?? undefined,
           workspace.node.ref.notePath === tab.path ? tab.query || undefined : undefined,
           window.location,
         )

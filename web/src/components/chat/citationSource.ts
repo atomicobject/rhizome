@@ -13,6 +13,7 @@ import { queryKeys } from "../../api/queryKeys";
 import type { NodeRef } from "../../api/types";
 import { elementContent } from "../citations/citeTargets";
 import type { FrameCitation } from "../citations/frameCitation";
+import { SELECT_RECORD_FOR_CITATION } from "../recordRail";
 import { openRecordPane } from "../shellPanes";
 import { notifyLocationChange } from "../locationStore";
 import { type ChatCitation, citationRoute } from "./citation";
@@ -488,13 +489,14 @@ let opening = 0;
  */
 export async function openCitationSource(citation: ChatCitation, queryClient: QueryClient) {
   const run = ++opening;
+  const startingRoute = here();
 
   unmark();
   setStatus(null);
   const chat = Boolean(citation.source.sessionId && citation.source.messageId);
   const target = chat ? await chatTarget(citation, queryClient) : pageTarget(citation);
 
-  if (run !== opening) return;
+  if (run !== opening || here() !== startingRoute) return;
 
   if (target.href && target.href !== here()) {
     window.history.pushState({}, "", target.href);
@@ -524,7 +526,20 @@ export async function openCitationSource(citation: ChatCitation, queryClient: Qu
           readable(el),
         );
 
-        return match ? { kind: "here", element: match } : { kind: "gone" };
+        if (match) return { kind: "here", element: match };
+
+        const table = [
+          ...document.querySelectorAll<HTMLTableElement>(`${view} table.configured-view__table`),
+        ].find((el) => readable(el));
+
+        const select = new CustomEvent(SELECT_RECORD_FOR_CITATION, {
+          detail: panelRow,
+          cancelable: true,
+        });
+
+        return table && !table.dispatchEvent(select)
+          ? { kind: "here", element: table }
+          : { kind: "gone" };
       },
       queryClient,
       live,
