@@ -5,6 +5,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { deferredReply, withFakeFetch } from "../../test/fakeFetch";
 import { renderWithQueryClient as render } from "../../test/renderWithQueryClient";
+import type { NativeSourceContent } from "../../api/nativeSource";
+import { workspaceWithEmbeddedRelation } from "../body/noteInfoFixtures.test-support";
+import { NativeRecordValue } from "../NativeRecordValue";
 import { useLocationSnapshot } from "../locationStore";
 import type { ChatCitation } from "./citation";
 import { CitationSourceStatus, MessageCitations } from "./CitationParts";
@@ -279,6 +282,60 @@ describe("Open source", () => {
       "“Review date” has changed since you cited it. The citation keeps what you captured.",
     );
   });
+
+  it.each([true, false])(
+    "never substitutes a sibling for a removed raw property (legacy: %s)",
+    async (legacy) => {
+      const workspace = workspaceWithEmbeddedRelation();
+      const address = "/rows/0/a~1b";
+      const value = { kind: "string" as const, scalar: "Friday" };
+
+      const citation: ChatCitation = {
+        id: "property",
+        number: 1,
+        kind: "element",
+        label: "a/b",
+        text: "Friday",
+        capturedAt: captured,
+        source: { kind: "note", title: "Pilot", route: "/notes/pilot" },
+        inspection: {
+          primary: workspace.node.ref,
+          provenance: "native",
+          subject: legacy ? "record" : "field",
+          field: legacy ? undefined : address,
+          values: { address, value },
+        },
+      };
+
+      const show = (keys: string[]) => {
+        const source: NativeSourceContent = {
+          representation: "source_value",
+          mediaType: "application/json",
+          text: "",
+          address: "/rows/0",
+          value: { kind: "object", entries: keys.map((key) => ({ key, value })) },
+        };
+
+        return (
+          <Page citations={[citation]}>
+            <NativeRecordValue source={source} workspace={workspace} />
+          </Page>
+        );
+      };
+
+      const page = render(show(["a/b", "other"]));
+      openSource("Citation 1: a/b");
+      await waitFor(() =>
+        expect(screen.getByText("a/b").closest("[data-rhizome-cite]")).toHaveFocus(),
+      );
+      page.rerender(show(["other"]));
+      fireEvent.click(screen.getByRole("button", { name: "Open source" }));
+      await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("no longer shows"));
+      expect(screen.getByText("other").closest("[data-rhizome-cite]")).not.toHaveAttribute(
+        "data-cited-source",
+      );
+    },
+  );
 
   it("restores a record pane when its row appears in two table groups", async () => {
     const key = "review.md:";

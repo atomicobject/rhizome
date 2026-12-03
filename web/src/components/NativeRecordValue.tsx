@@ -178,7 +178,9 @@ export function NativeRecordValue({ source, workspace }: Props) {
   const propertyTarget: PropertyTarget = (key, value) => {
     const address = `${source.address || ""}/${String(key).replaceAll("~", "~0").replaceAll("/", "~1")}`;
 
-    return JSON.stringify(recordTarget(keyLabel(key), workspace.node.ref, { address, value }));
+    return JSON.stringify(
+      recordTarget(keyLabel(key), workspace.node.ref, { address, value }, [], address),
+    );
   };
 
   const remaining = remainingValue({ source, workspace });

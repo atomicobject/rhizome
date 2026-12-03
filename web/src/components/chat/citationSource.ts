@@ -189,6 +189,17 @@ const sameRef = (left: NodeRef, right: NodeRef) =>
 function declaredItems(root: Element, citation: ChatCitation, skip: string) {
   const primary = citation.inspection?.primary;
   const issueKey = citation.inspection?.values?.issueKey;
+  const values = citation.inspection?.values;
+
+  // Older native property captures stored the JSON pointer only with the value.
+  const propertyAddress =
+    citation.inspection?.provenance === "native" &&
+    isString(values?.address) &&
+    values.address.startsWith("/") &&
+    (!citation.inspection.field || citation.inspection.field === values.address) &&
+    (isJsonObject(values.value) || citation.inspection.omitted?.includes("value"))
+      ? values.address
+      : undefined;
 
   if (!primary && !isString(issueKey)) return [];
 
@@ -214,7 +225,8 @@ function declaredItems(root: Element, citation: ChatCitation, skip: string) {
       : primary && pageRef && sameRef(pageRef, primary);
 
     return matches &&
-      (inspection.field ?? undefined) === citation.inspection?.field &&
+      (inspection.field ?? undefined) === (propertyAddress ?? citation.inspection?.field) &&
+      (!propertyAddress || label === citation.label) &&
       readable(element, skip)
       ? [{ element, label, values: inspection.values }]
       : [];

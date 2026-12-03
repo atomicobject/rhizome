@@ -88,6 +88,8 @@ The skill icon and description appear on a chip below the native text field. The
 
 - The AO KB browser test queried the Timetable topic's members, attached the row, then used **Open source** to return to it. The visible row failed to highlight until reopening used the same reference parser as capture for nullable GraphQL fields. The case passed in Chromium and WebKit. The storage and HTTP tests also confirmed a saved element retains its inspection data on read.
 
+- A regression removed the cited `a/b` property from a rendered record and left a sibling with the same value. Open source had marked the sibling as changed. It now uses the property's escaped address, `/rows/0/a~1b`, and reports the removal. The test also reopens citations saved before the address appeared in the field.
+
 ## Compounding Follow-ups
 
 Keep the submitted conversation and selected record paths with the release evidence so future changes can repeat the ambiguity check.
