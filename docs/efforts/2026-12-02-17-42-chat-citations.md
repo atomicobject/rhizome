@@ -94,4 +94,4 @@ Keep the submitted conversation and selected record paths with the release evide
 
 ## Status
 
-Delivered on `t3/chat-context-citations` through `76e7ab1b5`. The integrated `make verify` run covered Go race and integration suites, 2,452 web unit tests and 368 passing browser cases with one configured WebKit skip. The later changes to source reopening and archived chats passed the focused checks above.
+The implementation is in [PR #189](https://github.com/atomicobject/rhizome/pull/189), through behavior commit `76e7ab1b5`. The integrated `make verify` run covered Go race and integration suites, 2,452 web unit tests and 368 passing browser cases with one configured WebKit skip. The later changes to source reopening and archived chats passed the focused checks above.
