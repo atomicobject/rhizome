@@ -45,9 +45,13 @@ pub struct Runtime {
     #[serde(default)]
     pub pid: Option<i64>,
     #[serde(default)]
+    pub run_id: Option<String>,
+    #[serde(default)]
     pub url: Option<String>,
     #[serde(default)]
     pub version: Option<String>,
+    #[serde(default)]
+    pub build_id: Option<String>,
     #[serde(default)]
     pub provider_access: Option<Vec<Value>>,
     /// The executable the runtime's manifest records, so the shell can say
@@ -78,7 +82,7 @@ struct Snapshot {
     published: Option<Value>,
 }
 
-/// A development build's size and modification time; `None` while missing.
+/// An executable's size and modification time; `None` while missing.
 type Stamp = Option<(u64, SystemTime)>;
 
 fn stamp(path: &str) -> Stamp {
@@ -92,7 +96,7 @@ struct Build {
     changed: bool,
 }
 
-/// Records each development build's stamp and returns the builds that changed
+/// Records each selected executable's stamp and returns the builds that changed
 /// and then held still for a poll, so a build still being written waits. A
 /// build seen for the first time is the one already running.
 fn settled(builds: &mut BTreeMap<String, Build>, current: BTreeMap<String, Stamp>) -> Vec<String> {
@@ -114,17 +118,31 @@ fn settled(builds: &mut BTreeMap<String, Build>, current: BTreeMap<String, Stamp
     ready
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct BuildTarget {
+    repository: String,
+    executable: String,
+    development: bool,
+}
+
+fn same_executable(a: &str, b: &str) -> bool {
+    a == b
+        || std::fs::canonicalize(a)
+            .ok()
+            .zip(std::fs::canonicalize(b).ok())
+            .is_some_and(|(a, b)| a == b)
+}
+
 /// The app-wide view of repositories and runtimes. One loop polls it for every
 /// window, so status polls never overlap and one bridge process serves a tick.
 pub struct Presence {
     wake: Notify,
     discover: AtomicBool,
     snapshot: Mutex<Snapshot>,
-    /// Development builds that discovered worktrees run, by executable path.
+    /// Builds that discovered worktrees select, by executable path.
     builds: Mutex<BTreeMap<String, Build>>,
-    /// Worktrees whose build changed while their runtime was starting, by
-    /// path to repository id, replaced once they run.
-    waiting: Mutex<BTreeMap<String, String>>,
+    /// Worktrees whose runtime was starting when its selected build changed.
+    waiting: Mutex<BTreeMap<String, BuildTarget>>,
 }
 
 impl Default for Presence {
@@ -182,44 +200,86 @@ impl Presence {
         }
     }
 
-    /// Running headless worktrees whose development build changed and
+    /// Running headless worktrees whose selected executable changed and
     /// settled since the last poll, as repository id and worktree path.
-    fn rebuilt(&self) -> Vec<(String, String)> {
-        let (uses, runtimes) = {
+    fn rebuilt(&self, library: &Library, bundled: Option<&str>) -> Vec<(String, String)> {
+        let (targets, runtimes) = {
             let snapshot = self.snapshot.lock().unwrap();
-            let mut uses = vec![];
-            for (id, found) in &snapshot.repositories {
-                for worktree in found["info"]["worktrees"].as_array().into_iter().flatten() {
-                    if let (Some(path), Some(executable)) =
-                        (worktree["path"].as_str(), worktree["executable"].as_str())
-                    {
-                        uses.push((executable.to_string(), id.clone(), path.to_string()));
+            let mut targets = BTreeMap::new();
+            for repository in &library.repositories {
+                let Some(worktrees) = snapshot
+                    .repositories
+                    .get(&repository.id)
+                    .and_then(|entry| entry["info"]["worktrees"].as_array())
+                else {
+                    continue;
+                };
+                for worktree in worktrees {
+                    let Some(path) = worktree["path"].as_str() else {
+                        continue;
+                    };
+                    let authority = worktree["authority"].as_str();
+                    let selected = worktree["executable"]
+                        .as_str()
+                        .or_else(|| repository.executables.get(path).map(String::as_str))
+                        .or_else(|| match authority {
+                            Some("global") => library.global_executable.as_deref().or(bundled),
+                            // A managed pin can use the bundle when its version matches.
+                            // The runtime's executable below tells us which one it used.
+                            Some("managed") => bundled,
+                            _ => None,
+                        });
+                    if let Some(executable) = selected {
+                        targets.insert(
+                            path.to_string(),
+                            BuildTarget {
+                                repository: repository.id.clone(),
+                                executable: executable.into(),
+                                development: authority == Some("development"),
+                            },
+                        );
                     }
                 }
             }
-            (uses, snapshot.runtimes.clone())
+            (targets, snapshot.runtimes.clone())
         };
-        let current = uses.iter().map(|(e, _, _)| (e.clone(), stamp(e))).collect();
+        let current: BTreeMap<_, _> = targets
+            .values()
+            .map(|target| &target.executable)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|executable| (executable.clone(), stamp(executable)))
+            .collect();
         let ready = settled(&mut self.builds.lock().unwrap(), current);
         let mut waiting = self.waiting.lock().unwrap();
-        for (executable, id, path) in uses {
-            if ready.contains(&executable) {
-                waiting.insert(path, id);
+        for (path, target) in &targets {
+            if ready.contains(&target.executable) {
+                waiting.insert(path.clone(), target.clone());
             }
         }
-        // A runtime still starting may have loaded the old build; it waits
-        // until it runs. One that stopped will start on the new build.
         let mut rebuilt = vec![];
-        waiting.retain(
-            |path, id| match runtimes.get(path).map(|r| (r.state, r.mode.as_deref())) {
-                Some((State::Starting, _)) => true,
-                Some((State::Running, Some("headless"))) => {
-                    rebuilt.push((id.clone(), path.clone()));
-                    false
-                }
-                _ => false,
-            },
-        );
+        waiting.retain(|path, target| {
+            if targets.get(path) != Some(target) {
+                return false;
+            }
+            let Some(runtime) = runtimes.get(path) else {
+                return false;
+            };
+            if runtime.state == State::Starting {
+                return true;
+            }
+            if runtime.state == State::Running
+                && runtime.mode.as_deref() == Some("headless")
+                && (target.development
+                    || runtime
+                        .executable
+                        .as_deref()
+                        .map_or(true, |actual| same_executable(actual, &target.executable)))
+            {
+                rebuilt.push((target.repository.clone(), path.clone()));
+            }
+            false
+        });
         rebuilt
     }
 
@@ -285,7 +345,7 @@ impl Presence {
             };
             runtimes.insert(
                 path.clone(),
-                json!({ "state": state, "mode": runtime.mode, "version": runtime.version, "providerAccess": runtime.provider_access, "executable": runtime.executable }),
+                json!({ "state": state, "mode": runtime.mode, "version": runtime.version, "buildId": runtime.build_id, "providerAccess": runtime.provider_access, "executable": runtime.executable }),
             );
         }
         for path in opening {
@@ -402,13 +462,14 @@ async fn poll(app: &AppHandle) {
     for (window, action) in app.state::<Panes>().supervise(&runtimes) {
         match action {
             Supervise::Relaunch(generation) => pipeline::relaunch(app, &window, generation),
-            Supervise::Follow(generation, url, pid) => {
-                pipeline::follow(app, &window, generation, url, pid)
+            Supervise::Follow(generation, opened) => {
+                pipeline::follow(app, &window, generation, &opened)
             }
             Supervise::GaveUp(generation) => pipeline::abandon(app, &window, generation),
         }
     }
-    for (id, worktree) in presence.rebuilt() {
+    let bundled = bridge::sidecar().ok();
+    for (id, worktree) in presence.rebuilt(&library, bundled.as_deref().and_then(|p| p.to_str())) {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             let name = worktree.clone();
@@ -456,21 +517,24 @@ mod tests {
             state: State::Running,
             mode: Some("headless".into()),
             pid: Some(4),
+            run_id: None,
             url: Some(origin.into()),
             version: None,
+            build_id: None,
             provider_access: None,
             executable: None,
         }
     }
 
     #[test]
-    fn provider_reports_survive_presence_and_old_runtimes_remain_unknown() {
+    fn build_and_provider_reports_survive_presence_and_old_runtimes_remain_unknown() {
         let old: Runtime =
             serde_json::from_value(json!({"state":"running","mode":"headless"})).unwrap();
         assert_eq!(old.provider_access, None);
+        assert_eq!(old.build_id, None);
         let reports = json!([{"provider":"voyage","active":{"provider":"voyage","source":"team","saved":false},"next":{"provider":"voyage","source":"direct","saved":true},"restartRequired":true}]);
         let runtime: Runtime = serde_json::from_value(
-            json!({"state":"running","version":"v1.2.3","providerAccess":reports}),
+            json!({"state":"running","version":"v1.2.3","buildId":"build123","providerAccess":reports}),
         )
         .unwrap();
         let presence = Presence::default();
@@ -482,6 +546,7 @@ mod tests {
             .insert("/work/project".into(), runtime);
         let message = presence.changed(&BTreeSet::new()).unwrap();
         assert_eq!(message["runtimes"]["/work/project"]["version"], "v1.2.3");
+        assert_eq!(message["runtimes"]["/work/project"]["buildId"], "build123");
         assert_eq!(
             message["runtimes"]["/work/project"]["providerAccess"],
             reports
@@ -543,8 +608,10 @@ mod tests {
             state: State::Stopped,
             mode: None,
             pid: None,
+            run_id: None,
             url: None,
             version: None,
+            build_id: None,
             provider_access: None,
             executable: None,
         };
@@ -584,6 +651,13 @@ mod tests {
 
     #[test]
     fn a_rebuilt_runtime_still_starting_is_restarted_once_it_runs() {
+        let library = Library {
+            repositories: vec![Repository {
+                id: "a".repeat(64),
+                ..Repository::default()
+            }],
+            ..Library::default()
+        };
         let directory = tempfile::tempdir().unwrap();
         let executable = directory.path().join("rzm");
         std::fs::write(&executable, b"old").unwrap();
@@ -600,8 +674,10 @@ mod tests {
                     state,
                     mode: Some("headless".into()),
                     pid: Some(1),
+                    run_id: None,
                     url: None,
                     version: None,
+                    build_id: None,
                     provider_access: None,
                     executable: None,
                 },
@@ -609,26 +685,36 @@ mod tests {
         };
         set(State::Running);
         assert!(
-            presence.rebuilt().is_empty(),
+            presence.rebuilt(&library, None).is_empty(),
             "first sight is the running build"
         );
         std::fs::write(&executable, b"new build").unwrap();
         assert!(
-            presence.rebuilt().is_empty(),
+            presence.rebuilt(&library, None).is_empty(),
             "waits for the build to hold still"
         );
         set(State::Starting);
         assert!(
-            presence.rebuilt().is_empty(),
+            presence.rebuilt(&library, None).is_empty(),
             "a starting runtime is not replaced yet"
         );
         set(State::Running);
-        assert_eq!(presence.rebuilt(), vec![("a".repeat(64), "/w".to_string())]);
-        assert!(presence.rebuilt().is_empty());
+        assert_eq!(
+            presence.rebuilt(&library, None),
+            vec![("a".repeat(64), "/w".to_string())]
+        );
+        assert!(presence.rebuilt(&library, None).is_empty());
     }
 
     #[test]
     fn a_shared_build_restarts_each_running_worktree_once() {
+        let library = Library {
+            repositories: vec![Repository {
+                id: "a".repeat(64),
+                ..Repository::default()
+            }],
+            ..Library::default()
+        };
         let directory = tempfile::tempdir().unwrap();
         let executable = directory.path().join("rzm");
         std::fs::write(&executable, b"old").unwrap();
@@ -638,8 +724,10 @@ mod tests {
                 state,
                 mode: Some("headless".into()),
                 pid: Some(1),
+                run_id: None,
                 url: None,
                 version: None,
+                build_id: None,
                 provider_access: None,
                 executable: None,
             };
@@ -657,18 +745,136 @@ mod tests {
             ]);
         };
         set(State::Running);
-        presence.rebuilt();
+        presence.rebuilt(&library, None);
         std::fs::write(&executable, b"new build").unwrap();
-        presence.rebuilt();
+        presence.rebuilt(&library, None);
         set(State::Starting);
         let id = "a".repeat(64);
-        assert_eq!(presence.rebuilt(), vec![(id.clone(), "/a".to_string())]);
+        assert_eq!(
+            presence.rebuilt(&library, None),
+            vec![(id.clone(), "/a".to_string())]
+        );
         assert!(
-            presence.rebuilt().is_empty(),
+            presence.rebuilt(&library, None).is_empty(),
             "the running one is not reopened"
         );
         set(State::Running);
-        assert_eq!(presence.rebuilt(), vec![(id, "/b".to_string())]);
+        assert_eq!(
+            presence.rebuilt(&library, None),
+            vec![(id, "/b".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_changed_selected_or_bundled_build_restarts_only_matching_headless_runtimes() {
+        let directory = tempfile::tempdir().unwrap();
+        let bundled = directory.path().join("bundled-rzm");
+        let chosen = directory.path().join("chosen-rzm");
+        for executable in [&bundled, &chosen] {
+            std::fs::write(executable, b"old").unwrap();
+        }
+        let bundled = bundled.to_str().unwrap();
+        let chosen = chosen.to_str().unwrap();
+        let id = "b".repeat(64);
+        let library = Library {
+            repositories: vec![Repository {
+                id: id.clone(),
+                executables: BTreeMap::from([
+                    ("/chosen".into(), chosen.into()),
+                    ("/shim".into(), chosen.into()),
+                ]),
+                ..Repository::default()
+            }],
+            ..Library::default()
+        };
+        let presence = Presence::default();
+        {
+            let mut snapshot = presence.snapshot.lock().unwrap();
+            snapshot.repositories.insert(
+                id.clone(),
+                json!({"info": {"worktrees": [
+                    {"path": "/bundled", "authority": "global"},
+                    {"path": "/chosen", "authority": "managed"},
+                    {"path": "/attached", "authority": "global"},
+                    {"path": "/shim", "authority": "managed"},
+                    {"path": "/pinned", "authority": "managed"},
+                    {"path": "/stopped", "authority": "global"},
+                ]}}),
+            );
+            for (path, state, mode, executable) in [
+                ("/bundled", State::Running, "headless", bundled),
+                ("/chosen", State::Running, "headless", chosen),
+                ("/attached", State::Running, "attached", bundled),
+                ("/shim", State::Running, "headless", "/real/rzm"),
+                ("/pinned", State::Running, "headless", "/pin/rzm"),
+                ("/stopped", State::Stopped, "headless", bundled),
+            ] {
+                snapshot.runtimes.insert(
+                    path.into(),
+                    Runtime {
+                        state,
+                        mode: Some(mode.into()),
+                        executable: Some(executable.into()),
+                        ..running("http://127.0.0.1:1/")
+                    },
+                );
+            }
+        }
+
+        assert!(presence.rebuilt(&library, Some(bundled)).is_empty());
+        for executable in [bundled, chosen] {
+            std::fs::write(executable, b"updated build").unwrap();
+        }
+        assert!(presence.rebuilt(&library, Some(bundled)).is_empty());
+        assert_eq!(
+            presence.rebuilt(&library, Some(bundled)),
+            vec![(id.clone(), "/bundled".into()), (id, "/chosen".into()),]
+        );
+        assert!(presence.rebuilt(&library, Some(bundled)).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_development_symlink_target_change_reopens_the_worktree() {
+        let directory = tempfile::tempdir().unwrap();
+        let previous = directory.path().join("previous-rzm");
+        let updated = directory.path().join("updated-rzm");
+        let selected = directory.path().join("rzm");
+        let replacement_link = directory.path().join("rzm-next");
+        std::fs::write(&previous, b"old").unwrap();
+        std::fs::write(&updated, b"updated build").unwrap();
+        std::os::unix::fs::symlink(&previous, &selected).unwrap();
+        std::os::unix::fs::symlink(&updated, &replacement_link).unwrap();
+        let id = "a".repeat(64);
+        let library = Library {
+            repositories: vec![Repository {
+                id: id.clone(),
+                ..Repository::default()
+            }],
+            ..Library::default()
+        };
+        let presence = Presence::default();
+        {
+            let mut snapshot = presence.snapshot.lock().unwrap();
+            snapshot.repositories.insert(
+                id.clone(),
+                json!({"info": {"worktrees": [
+                    {"path": "/w", "authority": "development", "executable": selected}
+                ]}}),
+            );
+            snapshot.runtimes.insert(
+                "/w".into(),
+                Runtime {
+                    executable: Some(previous.to_str().unwrap().into()),
+                    ..running("http://127.0.0.1:1/")
+                },
+            );
+        }
+        assert!(presence.rebuilt(&library, None).is_empty());
+        std::fs::rename(replacement_link, selected).unwrap();
+        assert!(presence.rebuilt(&library, None).is_empty());
+        assert_eq!(presence.rebuilt(&library, None), vec![(id, "/w".into())]);
+        assert!(presence.rebuilt(&library, None).is_empty());
     }
 
     #[test]
@@ -685,8 +891,10 @@ mod tests {
             state,
             mode: Some("headless".into()),
             pid: Some(1),
+            run_id: None,
             url: None,
             version: None,
+            build_id: None,
             provider_access: None,
             executable: None,
         };
@@ -711,7 +919,14 @@ mod tests {
         drop(builds);
         assert_eq!(presence.interval(false), IDLE, "the build settled");
 
-        (presence.waiting.lock().unwrap()).insert("/w".into(), "a".repeat(64));
+        (presence.waiting.lock().unwrap()).insert(
+            "/w".into(),
+            BuildTarget {
+                repository: "a".repeat(64),
+                executable: "/rzm".into(),
+                development: false,
+            },
+        );
         assert_eq!(presence.interval(false), POLL, "a rebuilt runtime waits");
     }
 

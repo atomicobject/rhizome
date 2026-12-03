@@ -69,17 +69,43 @@ pid_executable() {
   fi
 }
 
-# PIDs of processes running an executable from directory $1.
+# A terminal can invoke the same rzm. App companions use desktop-bridge or
+# the exact serve command the runtime spawner builds in pkg/app/runtime/spawn.go.
+linux_app_rzm() {
+  local command flag
+  {
+    IFS= read -r -d '' _ && IFS= read -r -d '' command || return 1
+    [[ "$command" == desktop-bridge ]] && return 0
+    [[ "$command" == serve ]] &&
+      IFS= read -r -d '' flag && [[ "$flag" == --headless ]] &&
+      IFS= read -r -d '' flag && [[ "$flag" == --vault ]]
+  } 2>/dev/null <"/proc/$1/cmdline"
+}
+
+# PIDs of processes running an executable from directory $1. A terminal running
+# the bundled rzm is not an app instance or sidecar.
 pids_running_from() {
-  local dir="$1" exe pid
+  local dir="$1" exe pid command
   if [[ "$APP_OS" == Darwin ]]; then
-    pgrep -f "^$dir/" || true
+    ps -wwaxo pid=,command= | while read -r pid command; do
+      [[ "$command" == "$dir/"* ]] || continue
+      case "$command" in
+        "$dir/rzm desktop-bridge "*|"$dir/rzm serve --headless --vault "*) ;;
+        "$dir/rzm"|"$dir/rzm "*) continue ;;
+      esac
+      echo "$pid"
+    done
     return
   fi
   for exe in /proc/[0-9]*/exe; do
     pid="${exe#/proc/}"
     pid="${pid%/exe}"
-    [[ "$(readlink "$exe" 2>/dev/null)" == "$dir/"* ]] && echo "$pid"
+    command="$(readlink "$exe" 2>/dev/null)" || continue
+    [[ "$command" == "$dir/"* ]] || continue
+    case "$command" in
+      "$dir/rzm"|"$dir/rzm (deleted)") linux_app_rzm "$pid" || continue ;;
+    esac
+    echo "$pid"
   done
   return 0
 }
@@ -224,4 +250,17 @@ verify_app() {
     echo "$launched $(pid_executable "$launched")" >&2
   done
   return 1
+}
+
+# Verify the live vault runtimes for the windows the Dev app restores.
+verify_restored_vaults() {
+  local bundle_id="$1" installed="$2" data_dir
+  if [[ "$APP_OS" == Darwin ]]; then
+    data_dir="$HOME/Library/Application Support/$bundle_id"
+  else
+    data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/$bundle_id"
+  fi
+  node "$(dirname "${BASH_SOURCE[0]}")/verify-restored-vaults.mjs" \
+    "${APP_DATA_DIR:-${RHIZOME_DESKTOP_DATA_DIR:-$data_dir}}" "$(app_exec_dir "$installed")/rzm" \
+    "${APP_VAULT_VERIFY_SECONDS:-18}" "$APP_OS" "$bundle_id"
 }

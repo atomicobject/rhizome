@@ -43,12 +43,17 @@ func TestStatusForwardsProviderReportsOnlyFromVerifiedLiveRuntime(t *testing.T) 
 	service := testService(t)
 	folder := config(t, repoconfig.LocalRhizomeConfig{})
 	reports := []provideraccess.RuntimeReport{{Provider: "voyage", Next: provideraccess.Report{Provider: "voyage", Source: provideraccess.SourceTeam}}}
-	health := appruntime.Health{VaultPath: folder, PID: os.Getpid(), RunID: "report-run", Mode: appruntime.ModeHeadless, Version: "v1.2.3", ProviderAccess: reports}
+	health := appruntime.Health{VaultPath: folder, PID: os.Getpid(), RunID: "report-run", Mode: appruntime.ModeHeadless, Version: "v1.2.3", BuildID: "live-build", ProviderAccess: reports}
 	fakeRuntime(t, folder, appruntime.InstanceManifest{VaultPath: folder, Executable: "/tools/rzm"}, health, 0)
 	status := service.runtimeStatus(context.Background(), folder)
 	require.Equal(t, StateRunning, status.State)
 	require.Equal(t, "v1.2.3", status.Version)
+	require.Equal(t, "live-build", status.BuildID)
 	require.Equal(t, reports, status.ProviderAccess)
+	wire, err := json.Marshal(status)
+	require.NoError(t, err)
+	require.Contains(t, string(wire), `"buildId":"live-build"`)
+	require.Contains(t, string(wire), `"runId":"report-run"`)
 	require.Equal(t, "/tools/rzm", status.Executable, "the shell names the rzm that serves the worktree")
 	foreign := config(t, repoconfig.LocalRhizomeConfig{})
 	health.VaultPath = t.TempDir()
@@ -56,6 +61,8 @@ func TestStatusForwardsProviderReportsOnlyFromVerifiedLiveRuntime(t *testing.T) 
 	status = service.runtimeStatus(context.Background(), foreign)
 	require.Equal(t, StateStopped, status.State)
 	require.Empty(t, status.Version)
+	require.Empty(t, status.BuildID)
+	require.Empty(t, status.RunID)
 	require.Empty(t, status.ProviderAccess)
 }
 
@@ -92,7 +99,7 @@ func TestStatusReportsOnlyVerifiedRuntimes(t *testing.T) {
 	require.Equal(t, "folder_missing", result.Repositories[1].Error.Code)
 
 	running := result.Runtimes[main]
-	require.Equal(t, RuntimeStatus{State: StateRunning, Mode: "headless", Ready: true, PID: os.Getpid(), URL: running.URL}, running)
+	require.Equal(t, RuntimeStatus{State: StateRunning, Mode: "headless", Ready: true, PID: os.Getpid(), URL: running.URL, RunID: healthy.RunID}, running)
 	require.True(t, strings.HasPrefix(running.URL, "http://127.0.0.1:"))
 	require.Equal(t, RuntimeStatus{State: StateStopped}, result.Runtimes[feature])
 	for _, folder := range []string{foreign, remote, impostor} {

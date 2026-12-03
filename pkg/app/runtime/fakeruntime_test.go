@@ -70,8 +70,9 @@ func startFakeRuntime(t *testing.T, vaultPath string, mode Mode, buildID string)
 	fake := &fakeRuntime{vaultPath: vaultPath}
 	mux := http.NewServeMux()
 	mux.HandleFunc(HealthPath, func(w http.ResponseWriter, r *http.Request) {
+		unhealthy := fake.unhealthy.Load()
 		fake.probes.Add(1)
-		if fake.unhealthy.Load() {
+		if unhealthy {
 			http.Error(w, "not ready", http.StatusServiceUnavailable)
 			return
 		}

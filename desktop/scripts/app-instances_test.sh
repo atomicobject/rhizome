@@ -11,6 +11,7 @@ if [[ "$(uname)" != Darwin ]]; then
   echo "app-instances_test: skipped (macOS and Linux only)"
   exit 0
 fi
+python3 -I "$here/app-instances-vaults_test.py"
 # shellcheck source=app-instances.sh
 source "$here/app-instances.sh"
 APP_QUIT_SECONDS=2
@@ -22,6 +23,7 @@ installed="$tmp/Applications/Fake.app"
 stray="$tmp/build/Fake.app"
 lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 cleanup() {
+  if [[ -n "${terminal:-}" ]]; then kill "$terminal" 2>/dev/null || true; fi
   # shellcheck disable=SC2046
   kill -KILL $(app_pids "$bundle_id" "$installed") $(app_pids "$bundle_id" "$stray") $(cat "$installed.runtime" "$stray.runtime" 2>/dev/null) 2>/dev/null || true
   "$lsregister" -u "$installed" "$stray" 2>/dev/null || true
@@ -50,6 +52,10 @@ echo "launched_pids excludes exited processes from a platform snapshot"
 # and writes its PID to <bundle>.runtime.
 cat >"$tmp/fake.swift" <<'SWIFT'
 import AppKit
+if CommandLine.arguments.dropFirst().first == "start" {
+  Thread.sleep(forTimeInterval: 600)
+  exit(0)
+}
 let stubborn = CommandLine.arguments.contains("--stubborn")
 if stubborn { signal(SIGTERM, SIG_IGN) }
 if CommandLine.arguments.contains("--runtime") {
@@ -129,6 +135,19 @@ for app in "$installed" "$stray"; do
   ! kill -0 "$runtime" 2>/dev/null || fail "the runtime $runtime is still running"
   assert_stopped
 done
+
+echo "stop_app leaves a terminal running the bundled rzm"
+cp "$tmp/fake" "$installed/Contents/MacOS/rzm"
+"$installed/Contents/MacOS/rzm" start &
+terminal=$!
+open "$installed"
+wait_launched 1
+stop_app "$bundle_id" "$installed"
+assert_stopped
+kill -0 "$terminal" 2>/dev/null || fail "stop_app killed the terminal's rzm"
+kill "$terminal"
+wait "$terminal" || true
+unset terminal
 
 echo "verify_app accepts the installed copy"
 open "$installed"

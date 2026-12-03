@@ -37,6 +37,10 @@ type Request struct {
 	Changes []ChangeInput `json:"changes,omitempty"`
 	// Restart makes open replace a live headless runtime with a fresh one.
 	Restart bool `json:"restart,omitempty"`
+	// HeadlessOnly limits a stop request to a verified headless runtime.
+	HeadlessOnly bool `json:"headlessOnly,omitempty"`
+	// RunID selects the instance to stop when HeadlessOnly is set.
+	RunID string `json:"runId,omitempty"`
 	// Folders and Repositories select what the status operation reports.
 	Folders      []string        `json:"folders,omitempty"`
 	Repositories []RepositoryRef `json:"repositories,omitempty"`

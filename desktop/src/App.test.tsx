@@ -967,6 +967,7 @@ describe("desktop shell", () => {
         id: repository.id,
         worktree: main,
         executable: "/Applications/Rhizome Dev.app/Contents/MacOS/rzm",
+        bundled: true,
       }),
     );
     await waitFor(() => expect(opened()).toHaveLength(2));
@@ -1159,6 +1160,14 @@ describe("desktop shell", () => {
     pick.mockResolvedValue("/tools/other/rzm");
     const choose = lastMenu().find((item) => item.label === "Choose Executable…")!;
     act(() => emit({ type: "menu", id: choose.id! }));
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("set-executable", {
+        id: repository.id,
+        worktree: main,
+        executable: "/tools/other/rzm",
+        bundled: false,
+      }),
+    );
     // The running runtime is replaced, or Open would reuse it.
     await waitFor(() =>
       expect(call).toHaveBeenCalledWith("restart", { id: repository.id, worktree: main }),
@@ -1724,6 +1733,7 @@ it("selects the bundled Rhizome, restarts the runtime, and reloads repository se
     id: repository.id,
     worktree: main,
     executable: bundled,
+    bundled: true,
   });
   expect(call).toHaveBeenCalledWith("restart", { id: repository.id, worktree: main });
   expect(screen.getByRole("radio", { name: /The app's Rhizome/ })).toBeChecked();
@@ -1733,6 +1743,7 @@ it("selects the bundled Rhizome, restarts the runtime, and reloads repository se
       id: repository.id,
       worktree: main,
       executable: null,
+      bundled: false,
     }),
   );
   expect(

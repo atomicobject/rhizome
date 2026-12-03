@@ -778,7 +778,7 @@ mod tests {
             Ok(())
         }));
         let generation = pane.select(1, 1, "r", "/w").unwrap().0;
-        pane.expect(generation, &runtime(), 1, true);
+        pane.expect(generation, &runtime(), 1, None, true);
         pane.navigation_started(&page("/notes"));
         pane.loaded(&page("/notes"));
         // Its first report revealed it (crate::windows).

@@ -28,6 +28,7 @@ type stopTestRuntime struct {
 	vaultPath    string
 	manifest     InstanceManifest
 	shutdowns    atomic.Int32
+	unresponsive atomic.Bool
 	obeysStop    bool
 	alive        atomic.Bool
 	terminations atomic.Int32
@@ -54,6 +55,10 @@ func newStopTestRuntime(t *testing.T, mode Mode, pid int, obeysStop bool) *stopT
 
 	mux := http.NewServeMux()
 	mux.HandleFunc(HealthPath, func(w http.ResponseWriter, r *http.Request) {
+		if rt.unresponsive.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(Health{
 			InstanceID: rt.manifest.InstanceID,
 			RunID:      rt.manifest.RunID,
@@ -382,4 +387,111 @@ func TestStopAllCancelsAPendingChildBeforeElection(t *testing.T) {
 	manifest := InstanceManifest{InstanceID: InstanceID(vault), VaultPath: vault, PID: os.Getpid(), RunID: "pending-child"}
 	require.ErrorIs(t, registry.ElectIntent(vaultconfig.WithEnv(context.Background(), env), vault, "pending-child", true, manifest), ErrStartCancelled)
 	require.NoFileExists(t, ManifestPath(vault))
+}
+
+func TestStopVaultHeadlessOnlyStopsMatchingRun(t *testing.T) {
+	rt := newStopTestRuntime(t, ModeHeadless, os.Getpid(), true)
+	stubProcessOps(t, rt)
+
+	stopped, err := StopVaultHeadless(t.Context(), rt.vaultPath, "previous-run", 50*time.Millisecond)
+	require.NoError(t, err)
+	require.False(t, stopped)
+	require.True(t, rt.alive.Load())
+	require.Zero(t, rt.shutdowns.Load())
+
+	stopped, err = StopVaultHeadless(t.Context(), rt.vaultPath, rt.manifest.RunID, 50*time.Millisecond)
+	require.NoError(t, err)
+	require.True(t, stopped)
+	require.False(t, rt.alive.Load())
+	require.Equal(t, int32(1), rt.shutdowns.Load())
+	require.Zero(t, rt.terminations.Load())
+}
+
+func TestStopVaultHeadlessHandlesUnresponsiveRuntime(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		mode              Mode
+		runID             string
+		terminationStalls bool
+		wantShutdown      bool
+		wantStopped       bool
+		wantError         string
+	}{
+		{name: "headless", mode: ModeHeadless, wantShutdown: true, wantStopped: true},
+		{name: "headless still running", mode: ModeHeadless, terminationStalls: true, wantShutdown: true, wantError: "still running after termination"},
+		{name: "attached", mode: ModeAttached},
+		{name: "successor", mode: ModeHeadless, runID: "previous-run"},
+		{name: "unknown mode", mode: "unknown", wantError: "runtime mode"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := newStopTestRuntime(t, tc.mode, os.Getpid(), false)
+			stubProcessOps(t, rt)
+			rt.unresponsive.Store(true)
+			release, acquired, err := indexlock.TryAcquire(LockPath(rt.vaultPath))
+			require.NoError(t, err)
+			require.True(t, acquired)
+			t.Cleanup(func() { _ = release() })
+			if tc.terminationStalls {
+				processTerminateFn = func(string, InstanceManifest) error { return nil }
+			}
+
+			stopped, err := StopVaultHeadless(t.Context(), rt.vaultPath, tc.runID, 50*time.Millisecond)
+			if tc.wantError == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.wantError)
+			}
+			require.Equal(t, tc.wantStopped, stopped)
+			require.Equal(t, tc.wantShutdown, rt.shutdowns.Load() != 0)
+			require.Equal(t, !tc.wantStopped, rt.alive.Load())
+		})
+	}
+}
+
+func TestStopVaultHeadlessReportsUnpublishedOwner(t *testing.T) {
+	vault := newTestVault(t)
+	release, acquired, err := indexlock.TryAcquire(LockPath(vault))
+	require.NoError(t, err)
+	require.True(t, acquired)
+	t.Cleanup(func() { _ = release() })
+
+	stopped, err := StopVaultHeadless(t.Context(), vault, "", 50*time.Millisecond)
+	require.ErrorContains(t, err, "without a responding runtime manifest")
+	require.False(t, stopped)
+	pid, live := LockOwner(vault)
+	require.True(t, live)
+	require.Equal(t, os.Getpid(), pid)
+}
+
+func TestStopVaultHeadlessStopsMatchingRuntimeAfterPublication(t *testing.T) {
+	rt := newStopTestRuntime(t, ModeHeadless, os.Getpid(), true)
+	stubProcessOps(t, rt)
+	require.NoError(t, os.Remove(ManifestPath(rt.vaultPath)))
+	release, acquired, err := indexlock.TryAcquire(LockPath(rt.vaultPath))
+	require.NoError(t, err)
+	require.True(t, acquired)
+	t.Cleanup(func() { _ = release() })
+
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	type outcome struct {
+		stopped bool
+		err     error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		stopped, err := StopVaultHeadless(ctx, rt.vaultPath, rt.manifest.RunID, 500*time.Millisecond)
+		done <- outcome{stopped, err}
+	}()
+	select {
+	case result := <-done:
+		t.Fatalf("stop returned before the owner published: %+v", result)
+	case <-time.After(50 * time.Millisecond):
+	}
+	require.NoError(t, WriteManifest(rt.vaultPath, rt.manifest))
+	result := <-done
+	require.NoError(t, result.err)
+	require.True(t, result.stopped)
+	require.Equal(t, int32(1), rt.shutdowns.Load())
+	require.False(t, rt.alive.Load())
 }

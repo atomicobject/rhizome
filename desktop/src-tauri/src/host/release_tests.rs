@@ -121,3 +121,156 @@ fn waiting_does_not_treat_a_failed_answer_as_idle() {
     );
     assert_eq!(seen.iter().count(), 1, "only the first drain was answered");
 }
+
+#[test]
+fn quit_stops_window_and_host_headless_worktrees_once_and_collects_failures() {
+    let released = |path: &str, headless| Release {
+        checkout: path.into(),
+        headless,
+        run_id: Some("host-run".into()),
+        api: None,
+        running: false,
+    };
+    let held = vec![
+        released("/host", true),
+        released("/shared", true),
+        released("/terminal", false),
+    ];
+    let window_worktrees = ["/window", "/shared", "/failed"]
+        .into_iter()
+        .map(|path| (path.into(), Some("window-run".into())))
+        .collect();
+    let (send, seen) = mpsc::channel();
+    let failures = block_on(release_headless(
+        held,
+        window_worktrees,
+        move |worktree, run_ids| {
+            let send = send.clone();
+            async move {
+                send.send((worktree.clone(), run_ids)).unwrap();
+                if worktree == "/failed" {
+                    Err("Runtime did not shut down.".to_string().into())
+                } else {
+                    Ok(())
+                }
+            }
+        },
+    ));
+    let mut stopped: Vec<_> = seen.into_iter().collect();
+    stopped.sort();
+    assert_eq!(stopped.len(), 4);
+    assert_eq!(
+        stopped
+            .iter()
+            .map(|(path, _)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["/failed", "/host", "/shared", "/window"]
+    );
+    assert_eq!(
+        stopped[2].1,
+        BTreeSet::from([Some("host-run".into()), Some("window-run".into())])
+    );
+    assert_eq!(
+        failures,
+        [("/failed".into(), "Runtime did not shut down.".into())]
+    );
+}
+
+#[cfg(unix)]
+fn stop_fixture(
+    runtime: serde_json::Value,
+    response: serde_json::Value,
+) -> (tempfile::TempDir, std::path::PathBuf) {
+    let directory = tempfile::tempdir().unwrap();
+    let sidecar = directory.path().join("companion");
+    let status = serde_json::json!({"protocol": 1, "result": {"runtimes": {"/work": runtime}}});
+    crate::test_support::write_executable(
+        &sidecar,
+        format!(
+            r#"#!/bin/sh
+request=$(/bin/cat)
+case "$request" in
+    *'"operation":"status"'*) printf '%s' '{status}' ;;
+    *'"operation":"stop"'*)
+        printf '%s' "$request" > stop.json
+        printf '%s' '{response}'
+        ;;
+esac
+"#
+        )
+        .as_bytes(),
+    );
+    (directory, sidecar)
+}
+
+#[cfg(unix)]
+#[test]
+fn automatic_stop_reports_failure_to_stop_a_starting_runtime() {
+    let (directory, sidecar) = stop_fixture(
+        serde_json::json!({"state": "starting"}),
+        serde_json::json!({"protocol": 1, "error": {
+            "code": "stop_failed", "message": "Runtime did not shut down."
+        }}),
+    );
+    let failure = block_on(stop_headless(
+        directory.path(),
+        &sidecar,
+        "/work",
+        &BTreeSet::from([Some("window-run".into())]),
+    ))
+    .unwrap_err();
+    assert_eq!(failure.message, "Runtime did not shut down.");
+    let stop = stop_request(directory.path());
+    assert_eq!(stop["headlessOnly"], true);
+    assert_eq!(stop["runId"], "window-run");
+}
+
+#[cfg(unix)]
+fn stop_request(directory: &Path) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(directory.join("stop.json")).unwrap()).unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn automatic_stop_skips_stopped_attached_and_unowned_runtimes() {
+    for runtime in [
+        serde_json::json!({"state": "stopped"}),
+        serde_json::json!({"state": "running", "mode": "attached", "runId": "window-run"}),
+        serde_json::json!({"state": "running", "mode": "headless", "runId": "successor"}),
+    ] {
+        let (directory, sidecar) = stop_fixture(
+            runtime,
+            serde_json::json!({"protocol": 1, "result": {"stopped": false}}),
+        );
+        block_on(stop_headless(
+            directory.path(),
+            &sidecar,
+            "/work",
+            &BTreeSet::from([Some("window-run".into())]),
+        ))
+        .unwrap();
+        assert!(!directory.path().join("stop.json").exists());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn automatic_stop_is_guarded_by_the_matching_window_or_host_run() {
+    for run_id in ["window-run", "host-run"] {
+        let (directory, sidecar) = stop_fixture(
+            serde_json::json!({"state": "running", "mode": "headless", "runId": run_id}),
+            serde_json::json!({"protocol": 1, "result": {"stopped": false}}),
+        );
+        block_on(stop_headless(
+            directory.path(),
+            &sidecar,
+            "/work",
+            &BTreeSet::from([Some("window-run".into()), Some("host-run".into())]),
+        ))
+        .unwrap();
+        let stop = stop_request(directory.path());
+        assert_eq!(stop["folder"], "/work");
+        assert_eq!(stop["headlessOnly"], true);
+        assert_eq!(stop["runId"], run_id);
+    }
+}

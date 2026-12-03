@@ -11,9 +11,9 @@ type StopResult struct {
 }
 
 // Stop shuts down the folder's runtime as `rzm stop` does: gracefully, then
-// terminating a headless runtime that ignores shutdown. Like Open, it acts
-// only on a runtime whose manifest and health name this folder. It runs no
-// repository executable, so it needs no trust.
+// terminating a headless runtime that ignores shutdown. HeadlessOnly limits
+// the request to headless runtimes, optionally matching a specific run ID.
+// Stop runs no repository executable, so it needs no trust.
 func (s *Service) Stop(ctx context.Context, req Request) (StopResult, error) {
 	info, _, err := s.inspect(req.Folder)
 	if err != nil {
@@ -22,8 +22,14 @@ func (s *Service) Stop(ctx context.Context, req Request) (StopResult, error) {
 	if err := checkRecordedRuntimeIdentity(ctx, info.Path); err != nil {
 		return StopResult{}, err
 	}
-	if err := appruntime.StopVault(ctx, info.Path, 0); err != nil {
+	stopped := true
+	if req.HeadlessOnly {
+		stopped, err = appruntime.StopVaultHeadless(ctx, info.Path, req.RunID, 0)
+	} else {
+		err = appruntime.StopVault(ctx, info.Path, 0)
+	}
+	if err != nil {
 		return StopResult{}, problem("runtime_error", "Rhizome did not stop: "+err.Error())
 	}
-	return StopResult{Stopped: true}, nil
+	return StopResult{Stopped: stopped}, nil
 }

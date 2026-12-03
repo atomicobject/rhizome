@@ -176,7 +176,8 @@ async fn download<R: Runtime>(
 }
 
 /// Installs the downloaded release and relaunches, restoring the windows.
-/// Running Rhizome runtimes are separate processes and keep running.
+/// Restored windows and task hosts go through the new companion's normal
+/// open, which checks any surviving runtime against the selected build.
 pub fn install(app: &AppHandle) -> Result<(), String> {
     crate::installation::prepare_update()?;
     let ready = app.state::<Updates>().ready.lock().unwrap().take();

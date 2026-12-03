@@ -138,6 +138,9 @@ type EnsureOptions struct {
 	Executable string
 	// BuildID is the caller's own build; a headless runtime with another build is replaced.
 	BuildID string
+	// SameExecutableBuildID applies when BuildID is empty and a live headless
+	// runtime records the selected executable. Shims may run a different binary.
+	SameExecutableBuildID string
 	// Replace shuts down a live headless runtime once even when its build
 	// matches, so the caller gets a fresh process. An attached one is an error.
 	Replace bool

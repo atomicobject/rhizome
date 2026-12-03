@@ -4,14 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"log/slog"
 	"os"
+	"path/filepath"
+	goruntime "runtime"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/diagnostics"
 	"github.com/atomicobject/rhizome/pkg/logging"
+	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 )
 
@@ -30,9 +33,11 @@ var replacedBuilds sync.Map
 //
 // It attaches to a probe-verified manifest; waits (never spawns) while a
 // manifest's PID is alive but unresponsive; and spawns only under
-// SpawnLockPath. A headless runtime whose BuildID differs from opts.BuildID is
-// shut down and replaced; an attached one returns ErrAttachedMismatch. With
-// Autostart false and nothing live it returns ErrAutostartDisabled. With Wait
+// SpawnLockPath. It replaces a headless runtime that differs from the desired
+// build. BuildID applies to all runtimes, while SameExecutableBuildID applies
+// only to headless runtimes from the selected executable. A mismatched attached
+// runtime returns ErrAttachedMismatch. With Autostart false and nothing live
+// it returns ErrAutostartDisabled. With Wait
 // false it returns as soon as a spawn was triggered, a spawn lease was held,
 // or an elected owner was observed, with no client.
 func Ensure(ctx context.Context, opts EnsureOptions) (result EnsureResult, resultErr error) {
@@ -87,7 +92,12 @@ func Ensure(ctx context.Context, opts EnsureOptions) (result EnsureResult, resul
 		client, health, err := LiveManifest(ctx, opts.VaultPath)
 		switch {
 		case err == nil:
-			if !opts.Replace && !buildMismatch(opts.BuildID, health.BuildID) {
+			wantBuild := opts.BuildID
+			if wantBuild == "" && opts.SameExecutableBuildID != "" && health.Mode == ModeHeadless &&
+				sameExecutablePath(client.Manifest.Executable, opts.Executable) {
+				wantBuild = opts.SameExecutableBuildID
+			}
+			if !opts.Replace && !buildMismatch(wantBuild, health.BuildID) {
 				logf("attached to runtime pid %d", health.PID)
 				return EnsureResult{Client: client, Health: health, Spawned: spawned}, nil
 			}
@@ -98,13 +108,13 @@ func Ensure(ctx context.Context, opts EnsureOptions) (result EnsureResult, resul
 				// Replacing again would only restart the same binary until the
 				// budget runs out. A runtime from our executable means a rebuild
 				// landed mid-call; one from elsewhere is another client's build.
-				if !sameExecutable(client.Manifest.Executable, opts.Executable) {
-					return EnsureResult{}, fmt.Errorf("%w: pid %d runs build %s from %s, not %s", ErrBuildMismatch, health.PID, health.BuildID, client.Manifest.Executable, opts.BuildID)
+				if !sameExecutablePath(client.Manifest.Executable, opts.Executable) {
+					return EnsureResult{}, fmt.Errorf("%w: pid %d runs build %s from %s, not %s", ErrBuildMismatch, health.PID, health.BuildID, client.Manifest.Executable, wantBuild)
 				}
-				logf("warning: runtime pid %d runs build %s, not %s; the executable changed during this call", health.PID, health.BuildID, opts.BuildID)
+				logf("warning: runtime pid %d runs build %s, not %s; the executable changed during this call", health.PID, health.BuildID, wantBuild)
 				return EnsureResult{Client: client, Health: health, Spawned: spawned}, nil
 			}
-			if err := replaceHeadless(ctx, client, health, opts, logf); err != nil {
+			if err := replaceHeadless(ctx, client, health, opts.VaultPath, wantBuild, logf); err != nil {
 				return EnsureResult{}, err
 			}
 			opts.Replace = false
@@ -176,6 +186,34 @@ func sameExecutable(runtimeExecutable, executable string) bool {
 	a, errA := os.Stat(runtimeExecutable)
 	b, errB := os.Stat(executable)
 	return errA == nil && errB == nil && os.SameFile(a, b)
+}
+
+// A rebuild may replace the file at the same path while the old process runs.
+func sameExecutablePath(runtimeExecutable, executable string) bool {
+	if executable == "" {
+		executable, _ = os.Executable()
+	}
+	if runtimeExecutable == "" || executable == "" {
+		return false
+	}
+	if sameExecutable(runtimeExecutable, executable) {
+		return true
+	}
+	a, b := canonicalExecutablePath(runtimeExecutable), canonicalExecutablePath(executable)
+	if goruntime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func canonicalExecutablePath(path string) string {
+	if absolute, err := filepath.Abs(path); err == nil {
+		path = absolute
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
+	return filepath.Clean(path)
 }
 
 func buildMismatch(want, got string) bool {
@@ -312,17 +350,17 @@ func waitProbeReady(ctx context.Context, vaultPath string, deadline time.Time) e
 	return fmt.Errorf("%w: no runtime became ready within spawn budget", ErrNoRuntime)
 }
 
-func replaceHeadless(ctx context.Context, client *Client, health Health, opts EnsureOptions, logf func(string, ...any)) error {
-	if previous, ok := replacedBuilds.Load(opts.VaultPath); ok && previous == health.BuildID {
-		logf("warning: build-mismatch ping-pong at %s: runtime build %s has already been replaced once by this process; two different rzm binaries are competing for this vault", opts.VaultPath, health.BuildID)
+func replaceHeadless(ctx context.Context, client *Client, health Health, vaultPath, wantBuild string, logf func(string, ...any)) error {
+	if previous, ok := replacedBuilds.Load(vaultPath); ok && previous == health.BuildID {
+		logf("warning: build-mismatch ping-pong at %s: runtime build %s has already been replaced once by this process; two different rzm binaries are competing for this vault", vaultPath, health.BuildID)
 	}
-	replacedBuilds.Store(opts.VaultPath, health.BuildID)
-	logf("replacing headless runtime pid %d (build %s, want %s)…", health.PID, health.BuildID, opts.BuildID)
+	replacedBuilds.Store(vaultPath, health.BuildID)
+	logf("replacing headless runtime pid %d (build %s, want %s)…", health.PID, health.BuildID, wantBuild)
 	if err := RequestShutdown(ctx, client, StopGrace); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if killErr := TerminateHeadless(opts.VaultPath, client.Manifest); killErr != nil {
+		if killErr := TerminateHeadless(vaultPath, client.Manifest); killErr != nil {
 			return fmt.Errorf("stop headless runtime pid %d: %w", health.PID, err)
 		}
 		if err := WaitForExit(ctx, client.Manifest, StopGrace); err != nil {

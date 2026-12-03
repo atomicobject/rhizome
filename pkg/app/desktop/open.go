@@ -19,11 +19,14 @@ import (
 )
 
 type OpenResult struct {
-	URL     string `json:"url"`
-	Version string `json:"version"`
-	PID     int    `json:"pid"`
-	Mode    string `json:"mode"`
-	Spawned bool   `json:"spawned"`
+	URL        string `json:"url"`
+	Version    string `json:"version"`
+	PID        int    `json:"pid"`
+	Mode       string `json:"mode"`
+	Spawned    bool   `json:"spawned"`
+	BuildID    string `json:"buildId,omitempty"`
+	RunID      string `json:"runId,omitempty"`
+	Executable string `json:"executable,omitempty"`
 }
 
 func (s *Service) Open(ctx context.Context, req Request) (OpenResult, error) {
@@ -67,18 +70,29 @@ func (s *Service) Open(ctx context.Context, req Request) (OpenResult, error) {
 		}
 		return OpenResult{}, problem("runtime_error", "This Rhizome version does not support desktop runtimes. Update the folder's selected Rhizome version to one with `serve --headless`, or select a current development build.")
 	}
-	build := ""
-	if ex.ExactBuild {
-		build = appruntime.BuildID(version, target)
+	opts := appruntime.EnsureOptions{
+		VaultPath: info.Path, Executable: target, Replace: req.Restart, Autostart: true, Wait: true,
 	}
-	result, err := s.ensure(ctx, appruntime.EnsureOptions{VaultPath: info.Path, Executable: target, BuildID: build, Replace: req.Restart, Autostart: true, Wait: true})
+	build := appruntime.BuildID(version, target)
+	if ex.ExactBuild {
+		opts.BuildID = build
+	} else {
+		opts.SameExecutableBuildID = build
+	}
+	result, err := s.ensure(ctx, opts)
 	if err != nil {
 		return OpenResult{}, problem("runtime_error", err.Error())
 	}
-	if build != "" && result.Health.BuildID != build {
+	opened, err := openResult(info.Path, result)
+	if err != nil {
+		return OpenResult{}, err
+	}
+	if (opts.BuildID != "" && opened.BuildID != opts.BuildID) ||
+		(opts.SameExecutableBuildID != "" && result.Health.Mode == appruntime.ModeHeadless &&
+			repoexec.SamePath(opened.Executable, target) && opened.BuildID != opts.SameExecutableBuildID) {
 		return OpenResult{}, problem("runtime_error", "The running Rhizome build does not match the selected executable.")
 	}
-	return openResult(info.Path, result)
+	return opened, nil
 }
 
 // prepare resolves what runs for the folder through repoexec.Resolve, then
@@ -110,9 +124,9 @@ func (s *Service) prepare(ctx context.Context, info FolderInfo, plan repoexec.Pl
 	if err := executable(ex.Target); err != nil {
 		return ex, err
 	}
-	// The user's choice may be a shim wherever it ends up running.
-	if req.Executable != "" && ex.Target == req.Executable {
-		ex.ExactBuild = false
+	if !ex.ExactBuild {
+		bundled, _ := bundledExecutable(ex.Target)
+		ex.ExactBuild = bundled != ""
 	}
 	return ex, nil
 }
@@ -202,5 +216,8 @@ func openResult(folder string, result appruntime.EnsureResult) (OpenResult, erro
 	if !repoexec.SamePath(health.VaultPath, folder) || health.PID <= 0 || (health.Mode != appruntime.ModeAttached && health.Mode != appruntime.ModeHeadless) {
 		return OpenResult{}, problem("runtime_error", "The running Rhizome identity does not match this folder.")
 	}
-	return OpenResult{URL: origin, Version: health.Version, PID: health.PID, Mode: string(health.Mode), Spawned: result.Spawned}, nil
+	return OpenResult{
+		URL: origin, Version: health.Version, PID: health.PID, Mode: string(health.Mode), Spawned: result.Spawned,
+		BuildID: health.BuildID, RunID: health.RunID, Executable: result.Client.Manifest.Executable,
+	}, nil
 }

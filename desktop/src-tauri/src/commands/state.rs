@@ -55,15 +55,18 @@ impl Desktop {
     /// Hold the returned guard while changing and saving the library.
     pub async fn library(&self) -> Result<(MutexGuard<'_, ()>, Library), Failure> {
         let guard = self.library.lock().await;
-        let library = match Library::load(&self.directory)? {
-            Stored::Current(library) => library,
+        let bundled = bridge::sidecar()
+            .ok()
+            .and_then(|sidecar| super::app_executable_path(&sidecar).ok());
+        let (mut library, migrated) = match Library::load(&self.directory)? {
+            Stored::Current(library) => (library, false),
             Stored::Legacy(legacy) if legacy.folders.is_empty() => {
                 let mut library = Library {
                     global_executable: legacy.global_executable,
                     ..Library::default()
                 };
                 library.forget_managed_executable(managed_executable().as_deref());
-                library
+                (library, false)
             }
             Stored::Legacy(legacy) => {
                 let mut found = vec![];
@@ -76,10 +79,15 @@ impl Desktop {
                 }
                 let mut library = migrate(legacy, &found);
                 library.forget_managed_executable(managed_executable().as_deref());
-                self.store(&library)?;
-                library
+                (library, true)
             }
         };
+        if let Some(bundled) = bundled.as_deref() {
+            library.follow_bundled_executable(bundled);
+        }
+        if migrated {
+            self.store(&library)?;
+        }
         Ok((guard, library))
     }
 

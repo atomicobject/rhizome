@@ -9,10 +9,14 @@ use crate::{
 };
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeMap,
+    future::Future,
     path::Path,
+    sync::Mutex,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Manager, Window};
+use tokio::sync::RwLock;
 use url::Url;
 
 const LOAD_TIMEOUT: Duration = Duration::from_secs(60);
@@ -195,7 +199,7 @@ fn reopen(app: &AppHandle, window: &str, generation: u64, reason: Option<&'stati
 
 /// Moves the worktree `generation` displayed to the verified address of its
 /// replacement runtime, unless a newer open or a deselection replaced it.
-pub fn follow(app: &AppHandle, window: &str, generation: u64, url: Url, pid: i64) {
+pub fn follow(app: &AppHandle, window: &str, generation: u64, opened: &Opened) {
     let panes = app.state::<Panes>();
     let Some(worktree) = panes.with(window, |pane| pane.target().1) else {
         return;
@@ -220,7 +224,14 @@ pub fn follow(app: &AppHandle, window: &str, generation: u64, url: Url, pid: i64
     if let Some(handle) = handle {
         let _ = windows::sync_visibility(&handle);
     }
-    if let Err(failure) = show(&progress, &worktree, url, pid, true) {
+    if let Err(failure) = show(
+        &progress,
+        &worktree,
+        opened.url.clone(),
+        opened.pid,
+        opened.build_id.as_deref(),
+        true,
+    ) {
         progress.fail(&failure);
     }
     progress.settle(true);
@@ -244,9 +255,8 @@ pub async fn restart(
     if !opened.spawned {
         return Ok(());
     }
-    let (url, pid) = (opened.url, opened.pid);
     for (window, generation) in app.state::<Panes>().showing(&worktree) {
-        follow(&app, &window, generation, url.clone(), pid);
+        follow(&app, &window, generation, &opened);
     }
     Ok(())
 }
@@ -267,7 +277,7 @@ pub async fn stop(app: AppHandle, worktree: String) -> Result<(), Failure> {
     let stopped = {
         let lock = desktop.worktree(&worktree);
         let _serialized = lock.lock().await;
-        bridge::call(
+        let stopped = bridge::call(
             &desktop.directory,
             Request {
                 operation: "stop",
@@ -276,7 +286,11 @@ pub async fn stop(app: AppHandle, worktree: String) -> Result<(), Failure> {
             },
             bridge::TIMEOUT,
         )
-        .await
+        .await;
+        if stopped.is_ok() {
+            app.state::<WindowRuntimes>().forget(&worktree).await;
+        }
+        stopped
     };
     app.state::<Presence>().refresh();
     if stopped.is_err() {
@@ -288,13 +302,84 @@ pub async fn stop(app: AppHandle, worktree: String) -> Result<(), Failure> {
     stopped.map(|_| ())
 }
 
-/// A runtime the companion opened and verified.
+/// A runtime the companion verified, after opening it or checking its status.
+#[derive(Debug, PartialEq)]
 pub struct Opened {
     pub url: Url,
     pub pid: i64,
+    pub build_id: Option<String>,
+    pub run_id: Option<String>,
     pub spawned: bool,
     /// `headless` or `attached`.
     pub mode: String,
+}
+
+/// The headless run each worktree last opened, if it reported an ID.
+pub type HeadlessWorktrees = BTreeMap<String, Option<String>>;
+
+/// Includes worktrees opened in windows that have since closed.
+pub struct WindowRuntimes(RwLock<Option<Mutex<HeadlessWorktrees>>>);
+
+impl Default for WindowRuntimes {
+    fn default() -> Self {
+        Self(RwLock::new(Some(Mutex::default())))
+    }
+}
+
+impl WindowRuntimes {
+    async fn open(
+        &self,
+        worktree: &str,
+        open: impl Future<Output = Result<Opened, Failure>>,
+    ) -> Result<Option<Opened>, Failure> {
+        let guard = self.0.read().await;
+        let Some(worktrees) = guard.as_ref() else {
+            return Ok(None);
+        };
+        let opened = open.await?;
+        Self::record(&mut worktrees.lock().unwrap(), worktree, &opened);
+        Ok(Some(opened))
+    }
+
+    fn record(worktrees: &mut HeadlessWorktrees, worktree: &str, opened: &Opened) {
+        if opened.mode == "headless" {
+            worktrees.insert(worktree.into(), opened.run_id.clone());
+        } else {
+            worktrees.remove(worktree);
+        }
+    }
+
+    async fn forget(&self, worktree: &str) {
+        if let Some(worktrees) = self.0.read().await.as_ref() {
+            worktrees.lock().unwrap().remove(worktree);
+        }
+    }
+
+    /// Waits for bridge opens already in flight and fences any new ones.
+    #[cfg(any(target_os = "macos", test))]
+    async fn close(&self) -> HeadlessWorktrees {
+        self.0
+            .write()
+            .await
+            .take()
+            .map(|worktrees| worktrees.into_inner().unwrap())
+            .unwrap_or_default()
+    }
+}
+
+/// Saves each page before sleeping its pane, so supervised runtimes can be
+/// stopped without the supervisor relaunching them.
+#[cfg(target_os = "macos")]
+pub async fn release_windows(app: &AppHandle) -> HeadlessWorktrees {
+    let worktrees = app.state::<WindowRuntimes>().close().await;
+    windows::quit(app);
+    for label in app.state::<Panes>().sleep_all() {
+        if let Some(window) = app.get_window(&label) {
+            windows::blank(&window);
+            let _ = windows::sync_visibility(&window);
+        }
+    }
+    worktrees
 }
 
 /// Opens `worktree`'s runtime through the companion, starting it when needed,
@@ -312,13 +397,19 @@ pub async fn open_runtime(
     let repository = library.repository(id)?;
     let lock = desktop.worktree(worktree);
     let _serialized = lock.lock().await;
-    if only_running && !running(&desktop, worktree).await {
+    if only_running && !running_headless(&desktop, worktree).await {
         return Ok(None);
     }
-    let executable = repository.executables.get(worktree).map(String::as_str);
-    verified(&desktop, &library, executable, worktree, replace)
+    let request = Request {
+        folder: Some(worktree),
+        executable: repository.executables.get(worktree).map(String::as_str),
+        global_executable: library.global_executable.as_deref(),
+        restart: replace,
+        ..Request::default()
+    };
+    app.state::<WindowRuntimes>()
+        .open(worktree, verified(&desktop, request))
         .await
-        .map(Some)
 }
 
 /// Opens the runtime of a repository's task checkout for the menu bar host,
@@ -333,25 +424,24 @@ pub async fn hold(app: &AppHandle, worktree: &str) -> Result<Opened, Failure> {
         .map(String::as_str);
     let lock = desktop.worktree(worktree);
     let _serialized = lock.lock().await;
-    verified(&desktop, &library, executable, worktree, false).await
+    verified(
+        &desktop,
+        Request {
+            folder: Some(worktree),
+            executable,
+            global_executable: library.global_executable.as_deref(),
+            ..Request::default()
+        },
+    )
+    .await
 }
 
-async fn verified(
-    desktop: &Desktop,
-    library: &Library,
-    executable: Option<&str>,
-    worktree: &str,
-    replace: bool,
-) -> Result<Opened, Failure> {
+async fn verified(desktop: &Desktop, request: Request<'_>) -> Result<Opened, Failure> {
     let opened = bridge::call(
         &desktop.directory,
         Request {
             operation: "open",
-            folder: Some(worktree),
-            executable,
-            global_executable: library.global_executable.as_deref(),
-            restart: replace,
-            ..Request::default()
+            ..request
         },
         bridge::TIMEOUT,
     )
@@ -367,13 +457,21 @@ async fn verified(
     Ok(Opened {
         url,
         pid,
+        build_id: opened["buildId"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned),
+        run_id: opened["runId"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned),
         spawned: opened["spawned"].as_bool().unwrap_or(false),
         mode: opened["mode"].as_str().unwrap_or_default().to_string(),
     })
 }
 
-/// Whether the companion verifies `worktree`'s runtime as running right now.
-async fn running(desktop: &Desktop, worktree: &str) -> bool {
+/// A build watcher may replace a running headless runtime.
+async fn running_headless(desktop: &Desktop, worktree: &str) -> bool {
     let folders = [worktree.to_string()];
     bridge::call(
         &desktop.directory,
@@ -385,7 +483,10 @@ async fn running(desktop: &Desktop, worktree: &str) -> bool {
         bridge::TIMEOUT,
     )
     .await
-    .is_ok_and(|status| status["runtimes"][worktree]["state"] == "running")
+    .is_ok_and(|status| {
+        let runtime = &status["runtimes"][worktree];
+        runtime["state"] == "running" && runtime["mode"] == "headless"
+    })
 }
 
 /// Clears the page of the worktree `generation` gave up on, unless a newer
@@ -517,30 +618,22 @@ async fn run(
         return Ok(false);
     }
     progress.step("starting", json!({}));
-    let opened = bridge::call(
-        &desktop.directory,
-        Request {
-            operation: "open",
-            ..request
-        },
-        bridge::TIMEOUT,
-    )
-    .await?;
+    let opened = progress
+        .app
+        .state::<WindowRuntimes>()
+        .open(worktree, verified(&desktop, request))
+        .await?;
     drop(_serialized);
-    let url = security::runtime_url(
-        opened["url"]
-            .as_str()
-            .ok_or("Rhizome returned no workspace address.".to_string())?,
-    )?;
-    let pid = opened["pid"]
-        .as_i64()
-        .ok_or("Rhizome returned no runtime process.".to_string())?;
+    let Some(opened) = opened else {
+        return Ok(false);
+    };
     show(
         progress,
         worktree,
-        url,
-        pid,
-        opened["spawned"].as_bool().unwrap_or(false),
+        opened.url,
+        opened.pid,
+        opened.build_id.as_deref(),
+        opened.spawned,
     )
 }
 
@@ -550,6 +643,7 @@ fn show(
     worktree: &str,
     url: Url,
     pid: i64,
+    build_id: Option<&str>,
     restarted: bool,
 ) -> Result<bool, Failure> {
     let app = &progress.app;
@@ -559,7 +653,7 @@ fn show(
     let load = app
         .state::<Panes>()
         .with(&progress.window, |pane| {
-            pane.expect(progress.generation, &url, pid, restarted)
+            pane.expect(progress.generation, &url, pid, build_id, restarted)
         })
         .unwrap_or(Load::Stale);
     match load {
@@ -639,4 +733,65 @@ pub fn reveal(app: &AppHandle, window: &str, generation: u64) {
     app.state::<Panes>()
         .with(window, |pane| pane.report(generation, "ready", json!({})));
     presence::publish(app);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closing_windows_waits_for_an_in_flight_open_and_keeps_only_headless_worktrees() {
+        tauri::async_runtime::block_on(async {
+            let runtimes = std::sync::Arc::new(WindowRuntimes::default());
+            let opened = |mode: &str| Opened {
+                url: Url::parse("http://127.0.0.1:1111/").unwrap(),
+                pid: 1,
+                build_id: None,
+                run_id: Some("opened-run".into()),
+                spawned: true,
+                mode: mode.into(),
+            };
+            runtimes
+                .open("/terminal", async { Ok(opened("attached")) })
+                .await
+                .unwrap();
+            runtimes
+                .open("/stopped", async { Ok(opened("headless")) })
+                .await
+                .unwrap();
+            runtimes.forget("/stopped").await;
+            let (started, opening) = tokio::sync::oneshot::channel();
+            let (finish, finishing) = tokio::sync::oneshot::channel();
+            let opening_runtimes = runtimes.clone();
+            let open = tauri::async_runtime::spawn(async move {
+                opening_runtimes
+                    .open("/window", async {
+                        started.send(()).unwrap();
+                        finishing.await.unwrap();
+                        Ok(opened("headless"))
+                    })
+                    .await
+                    .unwrap();
+            });
+            opening.await.unwrap();
+            let closing = runtimes.close();
+            tokio::pin!(closing);
+            std::future::poll_fn(|cx| {
+                assert!(closing.as_mut().poll(cx).is_pending());
+                std::task::Poll::Ready(())
+            })
+            .await;
+            finish.send(()).unwrap();
+            open.await.unwrap();
+            assert_eq!(
+                closing.await,
+                BTreeMap::from([("/window".into(), Some("opened-run".into()))])
+            );
+            assert!(runtimes
+                .open("/late", async { panic!("opened during quit") })
+                .await
+                .unwrap()
+                .is_none());
+        });
+    }
 }

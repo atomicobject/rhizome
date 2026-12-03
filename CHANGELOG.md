@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Rhizome Desktop verifies the selected build for each vault after an install or update and reloads the page when that build changes. Repository Settings shows which build is serving the vault.
+
 - The Ontology Atlas keeps relation and implementation lines visible while you hover or focus types.
 - GraphQL typed roots accept `text:` to find records that contain every given word, using the lexical index, so it works without embeddings. It combines with `filters` and `sort` before paging, orders by relevance by default, and reports it as `score`. For example, `meeting(text: "indemnity clause", filters: [...])`.
 - Large ontology diagrams open faster, and the Atlas shows its loading message in the center of the canvas.

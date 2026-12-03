@@ -1,4 +1,5 @@
 use crate::{
+    pipeline::Opened,
     presence::{Runtime, State},
     security,
 };
@@ -23,6 +24,15 @@ const STOPPED_POLLS: u8 = 2;
 pub struct Shown {
     pub pid: i64,
     pub origin: Url,
+    pub build_id: Option<String>,
+}
+
+impl Shown {
+    fn matches(&self, origin: &Url, pid: i64, build_id: Option<&str>) -> bool {
+        security::same_origin(&self.origin, origin)
+            && self.build_id.as_deref() == build_id
+            && (self.pid == pid || build_id.is_some())
+    }
 }
 
 /// One window's content state. Every open starts a new generation; work from
@@ -56,8 +66,8 @@ pub struct Pane {
     stopped: u8,
     /// Relaunches since the last completed page load.
     failures: u8,
-    /// The runtime origin whose page last finished loading in the content view.
-    page: Option<Url>,
+    /// The runtime whose page last finished loading in the content view.
+    page: Option<Shown>,
     /// The content view's current top-level document, from its last page load.
     pub document: Option<Url>,
     /// The current document reported page state, so the toolbar shows its controls.
@@ -113,7 +123,7 @@ pub enum Load {
 #[derive(Debug, PartialEq)]
 pub enum Supervise {
     Relaunch(u64),
-    Follow(u64, Url, i64),
+    Follow(u64, Opened),
     GaveUp(u64),
 }
 
@@ -373,15 +383,25 @@ impl Pane {
                 let origin = security::runtime_url(runtime.url.as_deref()?).ok()?;
                 let pid = runtime.pid?;
                 let shown = self.supervised.as_mut()?;
-                if self.ready && security::same_origin(&shown.origin, &origin) {
-                    // The web UI reconnects its own streams to a replacement.
+                if self.ready && shown.matches(&origin, pid, runtime.build_id.as_deref()) {
+                    // The loaded UI can reconnect to another process of the same build.
                     shown.pid = pid;
                     return None;
                 }
                 if !self.ready && !self.allow_relaunch() {
                     return Some(self.give_up());
                 }
-                Some(Supervise::Follow(self.generation, origin, pid))
+                Some(Supervise::Follow(
+                    self.generation,
+                    Opened {
+                        url: origin,
+                        pid,
+                        build_id: runtime.build_id.clone(),
+                        run_id: runtime.run_id.clone(),
+                        mode: runtime.mode.clone().unwrap_or_default(),
+                        spawned: false,
+                    },
+                ))
             }
             Some(State::Stopped) if !elsewhere => {
                 self.stopped += 1;
@@ -434,26 +454,34 @@ impl Pane {
         self.generation == generation
     }
 
-    /// Records the verified runtime origin. A page of that origin that finished
-    /// loading, from a runtime that was not restarted, is ready without
-    /// reloading; anything else, including an earlier load that failed or
-    /// never finished, navigates again.
-    pub fn expect(&mut self, generation: u64, url: &Url, pid: i64, restarted: bool) -> Load {
+    /// Reuses a loaded page only when it belongs to the same runtime build
+    /// and the open did not restart it.
+    pub fn expect(
+        &mut self,
+        generation: u64,
+        url: &Url,
+        pid: i64,
+        build_id: Option<&str>,
+        restarted: bool,
+    ) -> Load {
         if !self.current(generation) {
             return Load::Stale;
         }
         self.unreported = None;
-        self.supervised = Some(Shown {
+        let shown = Shown {
             pid,
             origin: url.clone(),
-        });
+            build_id: build_id.map(str::to_owned),
+        };
+        self.supervised = Some(shown.clone());
         *self.expected.write().unwrap() = Some(url.clone());
         let reuse = !restarted
             && self
                 .page
                 .as_ref()
-                .is_some_and(|page| security::same_origin(page, url));
+                .is_some_and(|page| page.matches(url, pid, build_id));
         if reuse {
+            self.page = Some(shown);
             self.ready = true;
             self.failures = 0;
             Load::Ready
@@ -494,7 +522,7 @@ impl Pane {
         self.ready = true;
         self.unreported = (!self.reported).then_some(generation);
         self.failures = 0;
-        self.page = Some(origin);
+        self.page = self.supervised.clone();
         Some(generation)
     }
 
@@ -613,6 +641,20 @@ impl Panes {
                 Some((window.clone(), generation, cleared))
             })
             .collect()
+    }
+
+    /// Fences every open and returns the views that need to leave their runtime pages.
+    #[cfg(target_os = "macos")]
+    pub fn sleep_all(&self) -> Vec<String> {
+        let mut panes = self.0.lock().unwrap();
+        let mut cleared = vec![];
+        for (window, pane) in panes.iter_mut().filter(|(_, p)| !p.worktree.is_empty()) {
+            let worktree = pane.worktree.clone();
+            if let Some((_, true)) = pane.sleep(&worktree) {
+                cleared.push(window.clone());
+            }
+        }
+        cleared
     }
 
     /// Windows displaying `worktree`'s runtime, with their generations.
@@ -770,7 +812,7 @@ mod tests {
             None,
             "the open reaches the new runtime itself"
         );
-        pane.expect(generation, &url("http://127.0.0.1:1111/"), 1, true);
+        pane.expect(generation, &url("http://127.0.0.1:1111/"), 1, None, true);
         pane.settle(generation, true);
         assert_eq!(
             pane.showing("/w"),
@@ -785,7 +827,7 @@ mod tests {
         let mut pane = Pane::default();
         let origin = url("http://127.0.0.1:1111/");
         let generation = open(&mut pane, 1, "/w");
-        pane.expect(generation, &origin, 1, true);
+        pane.expect(generation, &origin, 1, None, true);
         pane.navigation_started(&origin);
         assert_eq!(pane.loaded(&origin), Some(generation));
         assert!(pane.awaiting_report(generation));
@@ -804,7 +846,7 @@ mod tests {
         let mut pane = Pane::default();
         let origin = url("http://127.0.0.1:1111/");
         let generation = open(&mut pane, 1, "/w");
-        pane.expect(generation, &origin, 1, true);
+        pane.expect(generation, &origin, 1, None, true);
         pane.navigation_started(&origin);
         pane.loaded(&origin);
         assert!(
@@ -821,10 +863,10 @@ mod tests {
         let mut pane = Pane::default();
         let origin = url("http://127.0.0.1:1111/");
         let first = open(&mut pane, 1, "/w");
-        pane.expect(first, &origin, 1, true);
+        pane.expect(first, &origin, 1, None, true);
         assert_eq!(finish(&mut pane, &origin), Some(first));
         let generation = pane.resume(first, 2, Some("moved")).unwrap();
-        pane.expect(generation, &origin, 2, true);
+        pane.expect(generation, &origin, 2, None, true);
         assert_eq!(
             pane.loaded(&origin),
             None,
@@ -841,12 +883,12 @@ mod tests {
         let second = open(&mut pane, 2, "/w");
         assert!(!pane.current(first));
         assert!(matches!(
-            pane.expect(first, &url("http://127.0.0.1:1111/"), 1, true),
+            pane.expect(first, &url("http://127.0.0.1:1111/"), 1, None, true),
             Load::Stale
         ));
         assert_eq!(*pane.expected.read().unwrap(), None);
         assert!(matches!(
-            pane.expect(second, &url("http://127.0.0.1:2222/"), 1, true),
+            pane.expect(second, &url("http://127.0.0.1:2222/"), 1, None, true),
             Load::Navigate
         ));
         assert_eq!(finish(&mut pane, &url("http://127.0.0.1:1111/")), None);
@@ -874,7 +916,7 @@ mod tests {
     fn content_stays_hidden_until_loaded_and_while_covered() {
         let mut pane = Pane::default();
         let generation = open(&mut pane, 1, "/w");
-        pane.expect(generation, &url("http://127.0.0.1:1111/"), 1, true);
+        pane.expect(generation, &url("http://127.0.0.1:1111/"), 1, None, true);
         assert!(!pane.visible());
         assert_eq!(finish(&mut pane, &url("about:blank")), None);
         pane.cover(true);
@@ -891,17 +933,17 @@ mod tests {
         let mut pane = Pane::default();
         let runtime = url("http://127.0.0.1:1111/");
         let first = open(&mut pane, 1, "/w");
-        pane.expect(first, &runtime, 1, false);
+        pane.expect(first, &runtime, 1, None, false);
         finish(&mut pane, &runtime);
         let again = open(&mut pane, 2, "/w");
         assert!(matches!(
-            pane.expect(again, &runtime, 1, false),
+            pane.expect(again, &runtime, 1, None, false),
             Load::Ready
         ));
         assert!(pane.visible());
         let restarted = open(&mut pane, 3, "/w");
         assert!(matches!(
-            pane.expect(restarted, &runtime, 1, true),
+            pane.expect(restarted, &runtime, 1, None, true),
             Load::Navigate
         ));
         assert!(pane.timed_out(restarted));
@@ -913,12 +955,12 @@ mod tests {
         let mut pane = Pane::default();
         let runtime = url("http://127.0.0.1:1111/");
         let first = open(&mut pane, 1, "/w");
-        pane.expect(first, &runtime, 1, true);
+        pane.expect(first, &runtime, 1, None, true);
         assert!(pane.timed_out(first));
         assert_eq!(finish(&mut pane, &runtime), Some(first));
         assert!(pane.visible());
         let next = open(&mut pane, 2, "/w");
-        pane.expect(next, &runtime, 1, true);
+        pane.expect(next, &runtime, 1, None, true);
         assert!(pane.timed_out(next));
         open(&mut pane, 3, "/other");
         assert_eq!(
@@ -934,13 +976,13 @@ mod tests {
         let runtime = url("http://127.0.0.1:1111/");
         let first = open(&mut pane, 1, "/w");
         assert!(matches!(
-            pane.expect(first, &runtime, 1, false),
+            pane.expect(first, &runtime, 1, None, false),
             Load::Navigate
         ));
         assert!(pane.timed_out(first));
         let retry = open(&mut pane, 2, "/w");
         assert!(matches!(
-            pane.expect(retry, &runtime, 1, false),
+            pane.expect(retry, &runtime, 1, None, false),
             Load::Navigate
         ));
         assert!(!pane.visible());
@@ -951,8 +993,10 @@ mod tests {
             state,
             mode: Some("headless".into()),
             pid: Some(pid),
+            run_id: None,
             url: Some(origin.into()),
             version: None,
+            build_id: None,
             provider_access: None,
             executable: None,
         }
@@ -960,9 +1004,13 @@ mod tests {
 
     /// A pane showing `origin` from runtime pid 1, as after a completed open.
     fn displayed(origin: &str) -> Pane {
+        displayed_build(origin, None)
+    }
+
+    fn displayed_build(origin: &str, build_id: Option<&str>) -> Pane {
         let mut pane = Pane::default();
         let generation = open(&mut pane, 1, "/w");
-        pane.expect(generation, &url(origin), 1, true);
+        pane.expect(generation, &url(origin), 1, build_id, true);
         pane.settle(generation, true);
         finish(&mut pane, &url(origin));
         pane
@@ -988,7 +1036,7 @@ mod tests {
         assert!(!pane.settling());
         let generation = open(&mut pane, 1, "/w");
         assert!(pane.settling(), "opening");
-        pane.expect(generation, &url(A), 1, true);
+        pane.expect(generation, &url(A), 1, None, true);
         pane.settle(generation, true);
         assert!(pane.settling(), "loading");
         finish(&mut pane, &url(A));
@@ -998,7 +1046,7 @@ mod tests {
         assert_eq!(pane.observe(Some(&stopped), false), None);
         assert!(pane.settling(), "a stopped runtime awaits relaunch");
         assert_eq!(
-            pane.observe(Some(&runtime(State::Running, A, 2)), false),
+            pane.observe(Some(&runtime(State::Running, A, 1)), false),
             None
         );
         assert!(!pane.settling(), "the runtime came back");
@@ -1036,7 +1084,7 @@ mod tests {
             panic!("expected a relaunch");
         };
         let generation = pane.resume(generation, 3, Some("stopped")).unwrap();
-        pane.expect(generation, &url(B), 2, true);
+        pane.expect(generation, &url(B), 2, None, true);
         pane.settle(generation, true);
         finish(&mut pane, &url(B));
         for _ in 0..3 {
@@ -1045,19 +1093,68 @@ mod tests {
     }
 
     #[test]
-    fn a_replaced_runtime_is_followed_only_when_its_origin_changes() {
-        let mut pane = displayed(A);
-        assert_eq!(
-            pane.observe(Some(&runtime(State::Running, A, 7)), false),
-            None
-        );
+    fn a_same_origin_replacement_reloads_when_the_build_changes_or_is_unknown() {
+        for (loaded, replacement) in [(Some("old"), Some("new")), (None, None)] {
+            let mut pane = displayed_build(A, loaded);
+            let mut runtime = runtime(State::Running, A, 2);
+            runtime.build_id = replacement.map(str::to_owned);
+            runtime.run_id = Some("replacement".into());
+            let Some(Supervise::Follow(generation, opened)) = pane.observe(Some(&runtime), false)
+            else {
+                panic!("expected a follow after the runtime was replaced");
+            };
+            assert_eq!(opened.build_id.as_deref(), replacement);
+            assert_eq!(opened.run_id.as_deref(), Some("replacement"));
+            let generation = pane.resume(generation, 2, Some("moved")).unwrap();
+            assert!(matches!(
+                pane.expect(
+                    generation,
+                    &opened.url,
+                    opened.pid,
+                    opened.build_id.as_deref(),
+                    false
+                ),
+                Load::Navigate
+            ));
+        }
+    }
+
+    #[test]
+    fn a_ready_pane_reuses_its_page_for_the_same_build_and_origin() {
+        let mut pane = displayed_build(A, Some("build"));
+        let mut running = runtime(State::Running, A, 1);
+        running.build_id = Some("build".into());
+        assert_eq!(pane.observe(Some(&running), false), None);
+        running.pid = Some(7);
+        assert_eq!(pane.observe(Some(&running), false), None);
         assert_eq!(pane.supervised.as_ref().unwrap().pid, 7);
         assert!(pane.visible());
+        running.url = Some(B.into());
         assert_eq!(
-            pane.observe(Some(&runtime(State::Running, B, 8)), false),
-            Some(Supervise::Follow(pane.generation, url(B), 8))
+            pane.observe(Some(&running), false),
+            Some(Supervise::Follow(
+                pane.generation,
+                Opened {
+                    url: url(B),
+                    pid: 7,
+                    build_id: Some("build".into()),
+                    run_id: None,
+                    spawned: false,
+                    mode: "headless".into(),
+                },
+            ))
         );
         assert_eq!(pane.failures, 0, "following a ready page is not a retry");
+    }
+
+    #[test]
+    fn reopening_checks_the_loaded_build_even_when_the_bridge_reused_the_runtime() {
+        let mut pane = displayed_build(A, Some("old"));
+        let generation = open(&mut pane, 2, "/w");
+        assert!(matches!(
+            pane.expect(generation, &url(A), 1, Some("new"), false),
+            Load::Navigate
+        ));
     }
 
     #[test]
@@ -1067,7 +1164,17 @@ mod tests {
         pane.settle(generation, true);
         assert_eq!(
             pane.observe(Some(&runtime(State::Running, A, 9)), false),
-            Some(Supervise::Follow(generation, url(A), 9))
+            Some(Supervise::Follow(
+                generation,
+                Opened {
+                    url: url(A),
+                    pid: 9,
+                    build_id: None,
+                    run_id: None,
+                    spawned: false,
+                    mode: "headless".into(),
+                },
+            ))
         );
     }
 
@@ -1107,7 +1214,7 @@ mod tests {
         };
         let (other, cleared) = pane.select(2, 2, "other", "/other").unwrap();
         assert!(cleared, "the abandoned page leaves the view");
-        pane.expect(other, &url(B), 2, true);
+        pane.expect(other, &url(B), 2, None, true);
         finish(&mut pane, &url(B));
         assert!(!pane.abandon(gave_up), "the newer selection owns the view");
         assert_eq!(*pane.expected.read().unwrap(), Some(url(B)));
@@ -1137,7 +1244,7 @@ mod tests {
             assert!(!pane.visible());
             assert_eq!(pane.target().1, "/w", "the selection stays");
             let generation = open(pane, 2, "/w");
-            pane.expect(generation, &url(A), 2, true);
+            pane.expect(generation, &url(A), 2, None, true);
             pane.settle(generation, true);
             finish(pane, &url(A));
             assert!(pane.visible(), "opening again wakes it");
@@ -1150,14 +1257,14 @@ mod tests {
         let opening = open(&mut pane, 1, "/w");
         let (sleeping, _) = pane.sleep("/w").unwrap();
         assert!(matches!(
-            pane.expect(opening, &url(A), 1, false),
+            pane.expect(opening, &url(A), 1, None, false),
             Load::Stale
         ));
         assert!(!pane.busy(), "the supervisor and other windows see no open");
 
         let woken = pane.resume(sleeping, 2, None).unwrap();
         assert!(pane.reconnecting.is_none(), "shown as an ordinary open");
-        pane.expect(woken, &url(A), 1, false);
+        pane.expect(woken, &url(A), 1, None, false);
         finish(&mut pane, &url(A));
         assert!(pane.visible());
     }
@@ -1228,7 +1335,17 @@ mod tests {
             panes.supervise(&runtimes),
             vec![(
                 "window-2".to_string(),
-                Supervise::Follow(generation, url(B), 3)
+                Supervise::Follow(
+                    generation,
+                    Opened {
+                        url: url(B),
+                        pid: 3,
+                        build_id: None,
+                        run_id: None,
+                        spawned: false,
+                        mode: "headless".into(),
+                    },
+                )
             )]
         );
     }

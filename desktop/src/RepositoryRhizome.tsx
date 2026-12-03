@@ -1,16 +1,28 @@
 import { useState } from "react";
-import { failure, type Failure, type GlobalInfo, type Worktree } from "./api";
+import { failure, type Failure, type GlobalInfo, type Runtime, type Worktree } from "./api";
 
 export interface RepositoryRhizomeProps {
   name: string;
   worktree: Worktree;
   chosen?: string;
+  bundledExecutables?: string[];
   app: GlobalInfo | null;
-  runningVersion?: string;
-  onSelect: (executable: string | null) => Promise<void>;
+  runtime?: Runtime;
+  onSelect: (executable: string | null, bundled?: boolean) => Promise<void>;
   onChoose: () => Promise<boolean>;
   onAdvance: () => Promise<void>;
   onTrust?: () => Promise<void>;
+}
+
+function buildLabel(version?: string, buildId?: string): string {
+  return (
+    [version, buildId && `build ${buildId.slice(0, 8)}`].filter(Boolean).join(" · ") ||
+    "Build unavailable"
+  );
+}
+
+function normalizeVersion(version: string): string {
+  return version.trim().replace(/^v/, "");
 }
 
 /** The local execution choice is independent of the shared repository pin. */
@@ -18,8 +30,9 @@ export function RepositoryRhizome({
   name,
   worktree,
   chosen,
+  bundledExecutables,
   app,
-  runningVersion,
+  runtime,
   onSelect,
   onChoose,
   onAdvance,
@@ -44,11 +57,33 @@ export function RepositoryRhizome({
   const development = worktree.authority === "development";
   const pin = worktree.pinnedVersion;
   const appPath = app?.bundledPath || app?.path;
-  const selection = chosen ? (chosen === appPath ? "app" : "other") : "default";
+  const followsApp = bundledExecutables?.includes(worktree.path);
+  const selection =
+    followsApp || (chosen && chosen === appPath) ? "app" : chosen ? "other" : "default";
   const offer = managed && worktree.pinOffer?.state === "advance" ? worktree.pinOffer : null;
-  const defaultVersion = managed ? pin : development ? undefined : app?.version;
-  const selectedVersion = !chosen ? defaultVersion : chosen === app?.path ? app.version : undefined;
-  const version = runningVersion || selectedVersion;
+  const globalDefault = !managed && worktree.authority !== "external";
+  const selectedGlobal = app && (chosen ? chosen === app.path : globalDefault) ? app : undefined;
+  const selected: { path?: string; version?: string; buildId?: string } = development
+    ? { path: worktree.executable }
+    : selection === "app" && app?.bundledPath
+      ? {
+          path: app.bundledPath,
+          version: app.bundledVersion || selectedGlobal?.version,
+          buildId: app.bundledBuildId || selectedGlobal?.buildId,
+        }
+      : selectedGlobal || {
+          path: chosen,
+          version: selection === "default" && managed ? pin : undefined,
+        };
+  const { path: selectedPath, version: selectedVersion, buildId: selectedBuildId } = selected;
+  const serving = runtime?.state === "running" ? runtime : undefined;
+  const differentBuild =
+    serving &&
+    (serving.buildId && selectedBuildId
+      ? serving.buildId !== selectedBuildId
+      : serving.version &&
+        selectedVersion &&
+        normalizeVersion(serving.version) !== normalizeVersion(selectedVersion));
 
   async function change(action: () => Promise<void | boolean>) {
     setBusy(true);
@@ -67,7 +102,7 @@ export function RepositoryRhizome({
     }
   }
 
-  const useApp = () => appPath && void change(() => onSelect(appPath));
+  const useApp = () => appPath && void change(() => onSelect(appPath, true));
 
   async function trust() {
     if (!onTrust) return;
@@ -129,6 +164,7 @@ export function RepositoryRhizome({
                     type="radio"
                     name="repo-executable"
                     checked={selection === "app"}
+                    onClick={selection === "app" && !followsApp ? useApp : undefined}
                     onChange={useApp}
                   />
                   <span className="choice-label">
@@ -158,7 +194,23 @@ export function RepositoryRhizome({
           </fieldset>
         )}
         {note && <p className="hint">{note}</p>}
-        {version && <p className="hint">Runs Rhizome {version}.</p>}
+        <p className="hint">
+          <strong>Selected</strong> {buildLabel(selectedVersion, selectedBuildId)}
+        </p>
+        {serving && (
+          <p className="hint">
+            <strong>Serving</strong> {buildLabel(serving.version, serving.buildId)}
+            {serving.executable && serving.executable !== selectedPath && (
+              <>
+                {" "}
+                <span className="path">{serving.executable}</span>
+              </>
+            )}
+          </p>
+        )}
+        {differentBuild && (
+          <p className="hint warning-ink">The serving build differs from the selected build.</p>
+        )}
         {worktree.trusted && <p className="hint">Trusted on this Mac</p>}
         {!worktree.trusted && onTrust && (
           <div className="actions start">
@@ -189,11 +241,8 @@ export function RepositoryRhizome({
         <div className="repo-settings-status" role="alert">
           <h2>This repository's Rhizome is too old to change settings here</h2>
           <p>
-            {name} runs{" "}
-            {version
-              ? `Rhizome ${version}`
-              : chosen || worktree.executable || "the selected Rhizome executable"}
-            . This executable cannot report these settings.
+            {selectedVersion || selectedPath || "The selected Rhizome executable"} cannot report
+            these settings for {name}.
           </p>
           <div className="actions start">
             {offer && (

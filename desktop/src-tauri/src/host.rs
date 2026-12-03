@@ -55,6 +55,7 @@ struct Held {
     ids: Vec<String>,
     api: Option<Api>,
     headless: bool,
+    run_id: Option<String>,
     status: Option<HostStatus>,
     problem: Option<String>,
     failures: u32,
@@ -85,6 +86,7 @@ pub struct Release {
     pub api: Option<Api>,
     pub checkout: String,
     pub headless: bool,
+    pub run_id: Option<String>,
     pub running: bool,
 }
 
@@ -284,6 +286,7 @@ impl Host {
                     api: held.api.take(),
                     checkout: held.checkout.clone(),
                     headless: held.headless,
+                    run_id: held.run_id.take(),
                     running: held.status.as_ref().is_some_and(|s| s.active().is_some()),
                 }
             })
@@ -388,6 +391,7 @@ fn attach(app: &AppHandle, key: &str, opened: pipeline::Opened) {
     held.generation += 1;
     held.api = Some(api.clone());
     held.headless = opened.mode == "headless";
+    held.run_id = opened.run_id;
     held.retry_at = None;
     // Quitting lets this runtime go once the open finishes; hold nothing.
     if host.closing() {

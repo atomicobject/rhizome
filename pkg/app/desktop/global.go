@@ -8,16 +8,21 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/app/appbundle"
 	"github.com/atomicobject/rhizome/pkg/app/repoexec"
+	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
 
 var desktopExecutable = os.Executable
 
 type GlobalInfo struct {
-	Path        string `json:"path"`
-	Version     string `json:"version"`
-	Bundled     bool   `json:"bundled"`
-	BundledPath string `json:"bundledPath,omitempty"`
+	Path           string `json:"path"`
+	Version        string `json:"version"`
+	Bundled        bool   `json:"bundled"`
+	BundledPath    string `json:"bundledPath,omitempty"`
+	BundledVersion string `json:"bundledVersion,omitempty"`
+	BuildID        string `json:"buildId,omitempty"`
+	BundledBuildID string `json:"bundledBuildId,omitempty"`
 }
 
 func (s *Service) globalExecutable(override string) (string, error) {
@@ -62,6 +67,10 @@ func (s *Service) GlobalStatus(ctx context.Context, override string) (GlobalInfo
 		if err != nil {
 			return info, err
 		}
+		if info.BundledPath != "" {
+			info.BundledVersion = version.Version
+			info.BundledBuildID = appruntime.BuildID(info.BundledVersion, info.BundledPath)
+		}
 	}
 	target, err := s.globalExecutable(override)
 	if err != nil {
@@ -80,6 +89,7 @@ func (s *Service) GlobalStatus(ctx context.Context, override string) (GlobalInfo
 	if err != nil {
 		return info, problem("missing_executable", err.Error())
 	}
+	info.BuildID = appruntime.BuildID(info.Version, target)
 	bundled, err := bundledExecutable(target)
 	if err != nil {
 		return info, err
@@ -88,19 +98,28 @@ func (s *Service) GlobalStatus(ctx context.Context, override string) (GlobalInfo
 	return info, nil
 }
 
-// bundledExecutable returns the resolved path of an rzm a desktop app ships:
-// inside a macOS bundle, or beside the desktop executable elsewhere. It
-// returns "" for any other executable.
+// bundledExecutable returns the resolved path of a Rhizome companion in a
+// macOS bundle, a portable image, or beside the desktop in a local build.
 func bundledExecutable(path string) (string, error) {
 	bundle, err := appbundle.Resolve(path)
 	if err != nil {
 		return "", err
 	}
 	if bundle != nil {
-		return bundle.ExecutablePath, nil
+		sidecar := filepath.Join(bundle.Root, "Contents", "MacOS", repoexec.ExecutableName())
+		if bundle.Portable || (bundle.Rhizome() && appbundle.SamePath(bundle.ExecutablePath, sidecar)) {
+			return bundle.ExecutablePath, nil
+		}
+		return "", nil
 	}
 	if appbundle.BesideDesktop(path) {
-		return filepath.EvalSymlinks(path)
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return "", err
+		}
+		if appbundle.SamePath(resolved, filepath.Join(filepath.Dir(resolved), repoexec.ExecutableName())) {
+			return resolved, nil
+		}
 	}
 	return "", nil
 }

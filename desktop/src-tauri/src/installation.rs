@@ -96,6 +96,27 @@ pub fn sidecar() -> Option<PathBuf> {
     PREPARED.get().map(|prepared| prepared.image.clone())
 }
 
+/// A saved companion path can belong to an earlier image or bundle of this app.
+pub fn same_image_store_choice(saved: &Path, current: &Path) -> bool {
+    image_directory(saved)
+        .zip(image_directory(current))
+        .is_some_and(|(saved, current)| saved == current)
+}
+
+fn image_directory(executable: &Path) -> Option<&Path> {
+    let filename = if cfg!(windows) { "rzm.exe" } else { "rzm" };
+    let hash_dir = executable.parent()?;
+    let hash = hash_dir.file_name()?.to_str()?;
+    let images = hash_dir.parent()?;
+    (executable.file_name()? == filename
+        && images.file_name()? == "images"
+        && hash.len() == 64
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    .then_some(images)
+}
+
 pub fn integration_error() -> Option<String> {
     PREPARED
         .get()

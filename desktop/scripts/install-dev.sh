@@ -90,6 +90,7 @@ install_macos() {
   echo "Installed $installed ($(git rev-parse --short HEAD))"
   open "$installed"
   verify_app "$bundle_id" "$installed"
+  verify_restored_vaults "$bundle_id" "$installed"
 }
 
 # The applications-menu entry gtk-launch and desktop launchers start the app
@@ -145,6 +146,7 @@ install_linux() {
     "${launch[@]}" setsid -f "$installed/rhizome-desktop" </dev/null >/dev/null 2>&1
   fi
   verify_app "$bundle_id" "$installed"
+  verify_restored_vaults "$bundle_id" "$installed"
 }
 
 make build
