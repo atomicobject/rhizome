@@ -127,6 +127,8 @@ export function clip(value: string, max: number): string {
   return characters.length > max ? `${characters.slice(0, max - 1).join("")}…` : value;
 }
 
+export const elementLabel = (text: string) => clip(squash(text) || "Selected item", LIMITS.label);
+
 /** The text an element shows; DOMs without layout, such as jsdom, give its raw text. */
 function shownText(element: Element): string {
   const view = element.ownerDocument.defaultView;
@@ -362,7 +364,7 @@ export function elementContent(target: Target, root: Element, provenance: string
   const declared =
     target.descriptor === null ? null : parseCiteDescriptor(target.descriptor, provenance);
 
-  const label = clip(squash(declared?.label || shownLabel) || "Selected item", LIMITS.label);
+  const label = elementLabel(declared?.label || shownLabel);
   const heading = headingFor(target.element, root);
 
   const content: CaptureContent = {

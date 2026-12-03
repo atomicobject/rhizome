@@ -8,6 +8,7 @@ import { renderWithQueryClient as render } from "../../test/renderWithQueryClien
 import type { NativeSourceContent } from "../../api/nativeSource";
 import { workspaceWithEmbeddedRelation } from "../body/noteInfoFixtures.test-support";
 import { NativeRecordValue } from "../NativeRecordValue";
+import { elementLabel } from "../citations/citeTargets";
 import { useLocationSnapshot } from "../locationStore";
 import type { ChatCitation } from "./citation";
 import { CitationSourceStatus, MessageCitations } from "./CitationParts";
@@ -287,14 +288,16 @@ describe("Open source", () => {
     "never substitutes a sibling for a removed raw property (legacy: %s)",
     async (legacy) => {
       const workspace = workspaceWithEmbeddedRelation();
-      const address = "/rows/0/a~1b";
+      const key = "a/b  " + "x".repeat(130);
+      const label = elementLabel(key);
+      const address = "/rows/0/" + key.replace("/", "~1");
       const value = { kind: "string" as const, scalar: "Friday" };
 
       const citation: ChatCitation = {
         id: "property",
         number: 1,
         kind: "element",
-        label: "a/b",
+        label,
         text: "Friday",
         capturedAt: captured,
         source: { kind: "note", title: "Pilot", route: "/notes/pilot" },
@@ -323,10 +326,12 @@ describe("Open source", () => {
         );
       };
 
-      const page = render(show(["a/b", "other"]));
-      openSource("Citation 1: a/b");
+      const page = render(show([key, "other"]));
+      openSource("Citation 1: " + label);
       await waitFor(() =>
-        expect(screen.getByText("a/b").closest("[data-rhizome-cite]")).toHaveFocus(),
+        expect(
+          screen.getByText(key, { collapseWhitespace: false }).closest("[data-rhizome-cite]"),
+        ).toHaveFocus(),
       );
       page.rerender(show(["other"]));
       fireEvent.click(screen.getByRole("button", { name: "Open source" }));

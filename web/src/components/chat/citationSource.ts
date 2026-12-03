@@ -11,7 +11,7 @@ import { getAgentSession } from "../../api/internalAgentClient";
 import { decodeJson, isJsonObject, isString, type JsonValue } from "../../api/parse";
 import { queryKeys } from "../../api/queryKeys";
 import type { NodeRef } from "../../api/types";
-import { elementContent, parseNodeRef } from "../citations/citeTargets";
+import { elementContent, elementLabel, parseNodeRef } from "../citations/citeTargets";
 import type { FrameCitation } from "../citations/frameCitation";
 import { SELECT_RECORD_FOR_CITATION } from "../recordRail";
 import { openRecordPane } from "../shellPanes";
@@ -220,15 +220,18 @@ function declaredItems(root: Element, citation: ChatCitation, skip: string) {
     const { inspection, label } = descriptor;
     const pageRef = parseNodeRef(inspection.primary);
 
+    const labelMatches =
+      label === citation.label || (isString(label) && elementLabel(label) === citation.label);
+
     const matches = isString(issueKey)
       ? isJsonObject(inspection.values) && inspection.values.issueKey === issueKey
       : primary && pageRef && sameRef(pageRef, primary);
 
     return matches &&
       (inspection.field ?? undefined) === (propertyAddress ?? citation.inspection?.field) &&
-      (!propertyAddress || label === citation.label) &&
+      (!propertyAddress || labelMatches) &&
       readable(element, skip)
-      ? [{ element, label, values: inspection.values }]
+      ? [{ element, labelMatches, values: inspection.values }]
       : [];
   });
 }
@@ -255,7 +258,7 @@ function findOnPage(citation: ChatCitation, panel?: Element): Found {
 
   const skip = panel ? UNREADABLE : NOT_PAGE;
   const declared = declaredItems(root, citation, skip);
-  const labeled = declared.filter((item) => item.label === citation.label);
+  const labeled = declared.filter((item) => item.labelMatches);
   const items = labeled.length ? labeled : declared;
   const [item] = items;
 
