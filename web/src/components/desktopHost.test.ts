@@ -516,8 +516,9 @@ describe("Desktop report location", () => {
       );
     }
 
-    // When 50 long-ID tasks plus a full viewState still exceed 4,096 units even in minimal form,
-    // batching with seenTaskKeys delivers every notification identity across consecutive reports.
+    // When 50 long-ID tasks plus verbose activity items and a full viewState still exceed 4,096
+    // units even in minimal form, task identities still fit ahead of activity details and batching
+    // with seenTaskKeys delivers every notification identity across consecutive reports.
     const fiftyTasks = {
       needs: 50,
       items: Array.from({ length: 50 }, (_, index) => ({
@@ -526,6 +527,15 @@ describe("Desktop report location", () => {
         state: "due" as const,
         name: taskText,
         text: taskText,
+      })),
+    };
+
+    const verboseActivity = {
+      count: 8,
+      items: Array.from({ length: 8 }, (_, index) => ({
+        id: `indexing-job-${index}-${"a".repeat(80)}`,
+        title: `Background indexing pass ${index} ${"b".repeat(70)}`,
+        detail: `Processing markdown and ontology projections ${"c".repeat(160)}`,
       })),
     };
 
@@ -550,11 +560,17 @@ describe("Desktop report location", () => {
           location: "/notes",
           viewState: { [tabsKey]: fullTabs, [railKey]: "outline" },
           tasks: fiftyTasks,
+          activity: verboseActivity,
         },
         seen,
+        { initialTasks: true },
       );
 
       expect(result.title.length).toBeLessThanOrEqual(4096);
+      expect(parseDesktopTitle(result.title)).toMatchObject({
+        activity: { count: 8 },
+        tasks: { needs: 50, initial: true },
+      });
 
       for (const key of result.deliveredTaskKeys) seen.add(key);
 

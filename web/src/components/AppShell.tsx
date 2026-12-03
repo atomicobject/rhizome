@@ -278,6 +278,8 @@ function DesktopReporter({ route }: { route: Route }) {
   const pane = useShellPanes();
   const paneCollapsed = route === "agent" ? undefined : pane.paneCollapsed;
   const reportedTaskKeysRef = useRef<Set<string>>(new Set());
+  const initialTasksPendingRef = useRef(true);
+  const initialTasksBatchingRef = useRef(false);
   const [taskBatch, setTaskBatch] = useState(0);
 
   useEffect(() => {
@@ -287,36 +289,54 @@ function DesktopReporter({ route }: { route: Route }) {
       if (!activeKeys.has(key)) reportedTaskKeysRef.current.delete(key);
     }
 
-    const { title, deliveredTaskKeys, hasRemainingUnseenTasks } = desktopTitleWithMeta(
-      {
-        section: route,
-        search,
-        location,
-        viewState,
-        issues,
-        health,
-        sidebarCollapsed,
-        sidebarToggles,
-        paneCollapsed,
-        request,
-        tasks,
-        activity,
-      },
-      reportedTaskKeysRef.current,
-    );
+    const report = {
+      section: route,
+      search,
+      location,
+      viewState,
+      issues,
+      health,
+      sidebarCollapsed,
+      sidebarToggles,
+      paneCollapsed,
+      request,
+      tasks,
+      activity,
+    };
 
-    document.title = title;
+    let result = desktopTitleWithMeta(report, reportedTaskKeysRef.current, {
+      initialTasks: initialTasksBatchingRef.current,
+    });
+
+    // If the first task list must be split across batches, mark every startup batch as initial
+    // so Inbox::reported seeds Seen without firing notifications for already-waiting tasks.
+    if (
+      tasks !== undefined &&
+      initialTasksPendingRef.current &&
+      !initialTasksBatchingRef.current &&
+      result.hasRemainingUnseenTasks
+    ) {
+      initialTasksBatchingRef.current = true;
+      result = desktopTitleWithMeta(report, reportedTaskKeysRef.current, { initialTasks: true });
+    }
+
+    document.title = result.title;
 
     let deliveredNewTask = false;
 
-    for (const key of deliveredTaskKeys) {
+    for (const key of result.deliveredTaskKeys) {
       if (!reportedTaskKeysRef.current.has(key)) {
         reportedTaskKeysRef.current.add(key);
         deliveredNewTask = true;
       }
     }
 
-    if (!hasRemainingUnseenTasks || !deliveredNewTask) return;
+    if (tasks !== undefined && (!result.hasRemainingUnseenTasks || !deliveredNewTask)) {
+      initialTasksPendingRef.current = false;
+      initialTasksBatchingRef.current = false;
+    }
+
+    if (!result.hasRemainingUnseenTasks || !deliveredNewTask) return;
 
     const timer = window.setTimeout(() => setTaskBatch((n) => n + 1), 0);
 

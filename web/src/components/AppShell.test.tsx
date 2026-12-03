@@ -632,6 +632,54 @@ describe("AppShell", () => {
       await waitFor(() => expect(report().location).toBe("/notes/spec"));
     });
 
+    it("keeps a restored Home location when the window reopens outside Notes", async () => {
+      noteReplies();
+      window.history.replaceState({}, "", "/ontology");
+      window.__RHIZOME_DESKTOP_VIEW_STATE_HOST__ = true;
+
+      render(<AppShell />);
+
+      await waitFor(() => expect(document.title).toBe("rhizome-desktop:view-state"));
+
+      await act(async () => {
+        window.dispatchEvent(
+          new CustomEvent("rhizome:desktop", {
+            detail: {
+              command: "view-state",
+              worktree: "/tmp/x/",
+              entries: {
+                [tabsKey]: JSON.stringify({
+                  v: 3,
+                  tabs: [{ kind: "note", path: "docs/a.md", title: "First note" }],
+                }),
+                [homeKey]: "/notes/spec",
+                [railKey]: "outline",
+              },
+            },
+          }),
+        );
+      });
+
+      await waitFor(() =>
+        expect(report()).toMatchObject({
+          section: "ontology",
+          location: "/ontology",
+          viewState: expect.objectContaining({ [homeKey]: "/notes/spec" }),
+        }),
+      );
+
+      await act(async () => {
+        window.history.pushState({}, "", "/notes?note=docs%2Fa.md");
+        notifyLocationChange();
+      });
+
+      expect(await screen.findByRole("tab", { name: "First note" })).toBeVisible();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("tab", { name: "Home" }));
+      });
+      expect(window.location.pathname).toBe("/notes/spec");
+    });
+
     it("carries each Tasks request to the app in the title, numbered", async () => {
       // A fresh module graph, since the page keeps its latest request for the
       // document's life and other tests compare the whole report.

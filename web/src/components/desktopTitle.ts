@@ -42,7 +42,7 @@ const utf8 = new TextEncoder();
 
 type DesktopWireTaskItem = Omit<DesktopTaskItem, "text"> & { text?: string };
 
-type DesktopWireTasks = { needs: number; items: DesktopWireTaskItem[] };
+type DesktopWireTasks = { needs: number; items: DesktopWireTaskItem[]; initial?: boolean };
 
 type DesktopTitlePayload = Omit<DesktopReport, "location" | "viewState" | "tasks"> & {
   v: 1;
@@ -295,13 +295,17 @@ function fitTaskItems(
   payload: DesktopTitlePayload,
   tasks: DesktopTasks,
   seenTaskKeys?: ReadonlySet<string>,
+  initial?: boolean,
 ): FittedTasksResult {
+  const buildTasks = (items: DesktopWireTaskItem[]): DesktopWireTasks =>
+    initial ? { needs: tasks.needs, items, initial: true } : { needs: tasks.needs, items };
+
   const fits = (items: DesktopWireTaskItem[]) =>
-    fitsTitleBudget(encodeDesktopTitle({ ...payload, tasks: { needs: tasks.needs, items } }));
+    fitsTitleBudget(encodeDesktopTitle({ ...payload, tasks: buildTasks(items) }));
 
   if (fits(tasks.items)) {
     return {
-      tasks: { needs: tasks.needs, items: tasks.items },
+      tasks: buildTasks(tasks.items),
       deliveredTaskKeys: tasks.items.map(desktopTaskKey),
       hasRemainingUnseenTasks: false,
     };
@@ -313,7 +317,7 @@ function fitTaskItems(
 
     if (fits(compacted)) {
       return {
-        tasks: { needs: tasks.needs, items: compacted },
+        tasks: buildTasks(compacted),
         deliveredTaskKeys: tasks.items.map(desktopTaskKey),
         hasRemainingUnseenTasks: false,
       };
@@ -347,7 +351,7 @@ function fitTaskItems(
   });
 
   return {
-    tasks: { needs: tasks.needs, items: kept },
+    tasks: buildTasks(kept),
     deliveredTaskKeys: [...deliveredKeys],
     hasRemainingUnseenTasks,
   };
@@ -386,6 +390,7 @@ function fitCorePayload(
 export function desktopTitleWithMeta(
   report: DesktopReport,
   seenTaskKeys?: ReadonlySet<string>,
+  options?: { initialTasks?: boolean },
 ): DesktopTitleResult {
   const { location, viewState, tasks, activity, ...coreToolbar } = report;
   let payload = fitCorePayload(coreToolbar);
@@ -424,7 +429,11 @@ export function desktopTitleWithMeta(
   let hasTasks = false;
 
   if (tasks !== undefined) {
-    const withTasks: DesktopTitlePayload = { ...payload, tasks: { needs: tasks.needs, items: [] } };
+    const summaryTasks: DesktopWireTasks = options?.initialTasks
+      ? { needs: tasks.needs, items: [], initial: true }
+      : { needs: tasks.needs, items: [] };
+
+    const withTasks: DesktopTitlePayload = { ...payload, tasks: summaryTasks };
 
     if (fitsTitleBudget(encodeDesktopTitle(withTasks))) {
       payload = withTasks;
@@ -432,18 +441,20 @@ export function desktopTitleWithMeta(
     }
   }
 
-  if (hasActivity && activity !== undefined) {
-    payload = { ...payload, activity: fitActivityItems(payload, activity) };
-  }
-
+  // Fit task notification identities ahead of activity details so verbose activity items
+  // can never starve task delivery.
   let deliveredTaskKeys: string[] = [];
   let hasRemainingUnseenTasks = false;
 
   if (hasTasks && tasks !== undefined) {
-    const fittedTasks = fitTaskItems(payload, tasks, seenTaskKeys);
+    const fittedTasks = fitTaskItems(payload, tasks, seenTaskKeys, options?.initialTasks);
     payload = { ...payload, tasks: fittedTasks.tasks };
     deliveredTaskKeys = fittedTasks.deliveredTaskKeys;
     hasRemainingUnseenTasks = fittedTasks.hasRemainingUnseenTasks;
+  }
+
+  if (hasActivity && activity !== undefined) {
+    payload = { ...payload, activity: fitActivityItems(payload, activity) };
   }
 
   return {

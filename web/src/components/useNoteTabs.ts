@@ -1007,8 +1007,9 @@ export function useNoteTabs(
     }
 
     // Home's own location (its subject, view, and params) comes back with the
-    // tabs when the URL shows another tab.
+    // tabs when the URL shows another tab or another section.
     if (
+      !notesRoute ||
       location.note ||
       location.search != null ||
       location.view ||
@@ -1088,7 +1089,7 @@ export function useNoteTabs(
         : pagedTabs,
     );
     setHydratedVault(vaultName);
-  }, [changesAvailable, commitTabs, location, vaultName]);
+  }, [changesAvailable, commitTabs, location, notesRoute, vaultName]);
 
   useEffect(() => {
     const selectedCollection = collectionForSelection(location.selection);
