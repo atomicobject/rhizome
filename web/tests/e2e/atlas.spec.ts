@@ -139,6 +139,71 @@ test("Atlas rendered cards match layout dimensions and relation handles leave fr
   await expectAtlasGeometry(page);
 });
 
+test("Atlas keeps relation and implements connectors while tracing types", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  const connector = (id: string) =>
+    page.getByTestId(`rf__edge-${id}`).locator("path.react-flow__edge-path");
+
+  const alwaysShown = ["rel:Project.owner->Person", "impl:GvWork->GvStory"];
+  const neighbor = connector("rel:Project.decisions->Decision");
+  const project = page.locator('.react-flow__node[data-id="Project"] .ontology-node__card');
+  const search = page.getByRole("searchbox", { name: "Find a type" });
+
+  async function expectRestingConnectors() {
+    for (const id of alwaysShown) await expect(connector(id)).toHaveAttribute("d", /^M .+ L /);
+    await expect(neighbor).toHaveCount(0);
+  }
+
+  await page.goto("/ontology");
+  await expectRestingConnectors();
+
+  // Waiting for paths to return would miss the frames where all lines disappear.
+  const trace = await page.locator(".atlas-canvas").evaluateHandle((canvas, ids) => {
+    const missing = new Set<string>();
+
+    const observer = new MutationObserver(() => {
+      for (const id of ids) {
+        if (!canvas.querySelector(`[data-testid="rf__edge-${id}"] path.react-flow__edge-path`)) {
+          missing.add(id);
+        }
+      }
+    });
+
+    observer.observe(canvas, { childList: true, subtree: true });
+
+    return { missing, observer };
+  }, alwaysShown);
+
+  await project.hover();
+  await expect(neighbor).toHaveAttribute("d", /^M .+ L /);
+  await search.hover();
+  await expect(neighbor).toHaveCount(0);
+  await search.fill("Project");
+  await search.press("Enter");
+  await expect(neighbor).toHaveAttribute("d", /^M .+ L /);
+  await page.getByRole("button", { name: "Show all types" }).click();
+  await expectRestingConnectors();
+
+  const missing = await trace.evaluate(({ missing, observer }) => {
+    observer.disconnect();
+
+    return [...missing];
+  });
+
+  expect(missing).toEqual([]);
+
+  await project.click();
+  await expect(page).toHaveURL(/\/ontology\/type\/Project$/);
+  await page
+    .getByRole("complementary", { name: "Ontology navigation" })
+    .getByRole("button", { name: "Atlas", exact: true })
+    .click();
+  await expectRestingConnectors();
+  await page.reload();
+  await expectRestingConnectors();
+});
+
 test("Atlas pans on scroll and supports pinch zoom, drag pan, and zoom controls", async ({
   page,
 }) => {

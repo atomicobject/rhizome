@@ -29,11 +29,11 @@ export default defineConfig({
     },
     // Rhizome Desktop renders in WKWebView. JavaScriptCore differs from V8 in
     // ways the frames' protocol depends on (proper tail calls change a
-    // message's event.source), so the experience and board specs run here too.
+    // message's event.source). Atlas also relies on browser layout and measurement.
     {
       name: "webkit",
       testMatch:
-        /(type-(board|cards)|experience-(frames|panel)|citations|client-diagnostics|starter-readiness)\.spec\.ts/,
+        /(atlas|type-(board|cards)|experience-(frames|panel)|citations|client-diagnostics|starter-readiness)\.spec\.ts/,
       // The host-resolver flag is Chromium-only.
       use: { browserName: "webkit", launchOptions: { args: [] } },
     },
