@@ -122,6 +122,7 @@ fn settled(builds: &mut BTreeMap<String, Build>, current: BTreeMap<String, Stamp
 struct BuildTarget {
     repository: String,
     executable: String,
+    development: bool,
 }
 
 fn same_executable(a: &str, b: &str) -> bool {
@@ -217,10 +218,11 @@ impl Presence {
                     let Some(path) = worktree["path"].as_str() else {
                         continue;
                     };
+                    let authority = worktree["authority"].as_str();
                     let selected = worktree["executable"]
                         .as_str()
                         .or_else(|| repository.executables.get(path).map(String::as_str))
-                        .or_else(|| match worktree["authority"].as_str() {
+                        .or_else(|| match authority {
                             Some("global") => library.global_executable.as_deref().or(bundled),
                             // A managed pin can use the bundle when its version matches.
                             // The runtime's executable below tells us which one it used.
@@ -233,6 +235,7 @@ impl Presence {
                             BuildTarget {
                                 repository: repository.id.clone(),
                                 executable: executable.into(),
+                                development: authority == Some("development"),
                             },
                         );
                     }
@@ -267,10 +270,11 @@ impl Presence {
             }
             if runtime.state == State::Running
                 && runtime.mode.as_deref() == Some("headless")
-                && runtime
-                    .executable
-                    .as_deref()
-                    .map_or(true, |actual| same_executable(actual, &target.executable))
+                && (target.development
+                    || runtime
+                        .executable
+                        .as_deref()
+                        .map_or(true, |actual| same_executable(actual, &target.executable)))
             {
                 rebuilt.push((target.repository.clone(), path.clone()));
             }
@@ -829,6 +833,50 @@ mod tests {
         assert!(presence.rebuilt(&library, Some(bundled)).is_empty());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_development_symlink_target_change_reopens_the_worktree() {
+        let directory = tempfile::tempdir().unwrap();
+        let previous = directory.path().join("previous-rzm");
+        let updated = directory.path().join("updated-rzm");
+        let selected = directory.path().join("rzm");
+        let replacement_link = directory.path().join("rzm-next");
+        std::fs::write(&previous, b"old").unwrap();
+        std::fs::write(&updated, b"updated build").unwrap();
+        std::os::unix::fs::symlink(&previous, &selected).unwrap();
+        std::os::unix::fs::symlink(&updated, &replacement_link).unwrap();
+        let id = "a".repeat(64);
+        let library = Library {
+            repositories: vec![Repository {
+                id: id.clone(),
+                ..Repository::default()
+            }],
+            ..Library::default()
+        };
+        let presence = Presence::default();
+        {
+            let mut snapshot = presence.snapshot.lock().unwrap();
+            snapshot.repositories.insert(
+                id.clone(),
+                json!({"info": {"worktrees": [
+                    {"path": "/w", "authority": "development", "executable": selected}
+                ]}}),
+            );
+            snapshot.runtimes.insert(
+                "/w".into(),
+                Runtime {
+                    executable: Some(previous.to_str().unwrap().into()),
+                    ..running("http://127.0.0.1:1/")
+                },
+            );
+        }
+        assert!(presence.rebuilt(&library, None).is_empty());
+        std::fs::rename(replacement_link, selected).unwrap();
+        assert!(presence.rebuilt(&library, None).is_empty());
+        assert_eq!(presence.rebuilt(&library, None), vec![(id, "/w".into())]);
+        assert!(presence.rebuilt(&library, None).is_empty());
+    }
+
     #[test]
     fn polls_quickly_only_while_something_is_changing() {
         let presence = Presence::default();
@@ -876,6 +924,7 @@ mod tests {
             BuildTarget {
                 repository: "a".repeat(64),
                 executable: "/rzm".into(),
+                development: false,
             },
         );
         assert_eq!(presence.interval(false), POLL, "a rebuilt runtime waits");
