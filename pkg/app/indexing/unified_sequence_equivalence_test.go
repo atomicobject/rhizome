@@ -69,8 +69,7 @@ func TestQuietLiveRuntimeMatchesFreshBatchSequences(t *testing.T) {
 		{name: "exclude removed", initial: func(t *testing.T, root string) { selection(t, root, true) }, change: func(t *testing.T, root string) { selection(t, root, false) }, dirty: map[string]cache.DirtyKind{".rhizome/config.yml": cache.DirtyModified}},
 	} {
 		t.Run(sequence.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-			defer cancel()
+			ctx := t.Context()
 			liveRoot, freshRoot := t.TempDir(), t.TempDir()
 			roots := []string{liveRoot, freshRoot}
 			var incrementalRoot string
@@ -97,52 +96,64 @@ func TestQuietLiveRuntimeMatchesFreshBatchSequences(t *testing.T) {
 					VaultPath: root, VaultDef: definition, NoteMetadata: testkit.NoteMetadataIndexer(t), SkipConfigPersistence: true,
 				}))
 			}
+			batchSnapshot := func(root string) map[string][]string {
+				t.Helper()
+				run(root)
+				store, closeStore, err := indexstore.Open(root, indexstore.Options{Access: indexstore.ReadWrite, RequireEnabled: false})
+				require.NoError(t, err)
+				defer closeStore()
+				snapshot, err := canonicalWorkloadSnapshot(t, ctx, store, root)
+				require.NoError(t, err)
+				return snapshot
+			}
 			run(liveRoot)
-			if sequence.incremental {
-				run(incrementalRoot)
-			}
-			rt, err := bootstrap.NewLiveRuntime(ctx, bootstrap.LiveOptions{VaultName: liveRoot, DisableWatchHub: true, DisableSessionStore: true})
-			require.NoError(t, err)
-			defer func() { require.NoError(t, rt.Close()) }()
-			require.NoError(t, rt.WaitForSearch(ctx))
-			require.NoError(t, rt.WaitForCodeIndex(ctx))
-			quiet := func() bool {
-				last := rt.LiveHealth().LastCompletedEpoch
-				debt, err := workloadDerivedDebt(ctx, rt.IntelStore())
-				return err == nil && debt == 0 && last != nil && last.Status == "completed" && !rt.Lane().Status().Busy
-			}
-			require.True(t, pollWorkloadCondition(ctx, 10*time.Second, 10*time.Millisecond, quiet), "initial runtime must settle")
-			sharedService := rt.CodeAnchorService()
-			beforeContext, err := sharedService.NotesForFile(ctx, "src/unit_0000.go")
-			require.NoError(t, err)
-			previousEpoch := rt.LiveHealth().LastCompletedEpoch.ID
-			for _, root := range roots {
-				sequence.change(t, root)
-			}
-			run(freshRoot)
-			fresh, closeFresh, err := indexstore.Open(freshRoot, indexstore.Options{Access: indexstore.ReadWrite, RequireEnabled: false})
-			require.NoError(t, err)
-			defer closeFresh()
-			want, err := canonicalWorkloadSnapshot(t, ctx, fresh, freshRoot)
-			require.NoError(t, err)
+			sequence.change(t, freshRoot)
+			want := batchSnapshot(freshRoot)
 			require.NotEmpty(t, want["scope"])
 			require.NotEmpty(t, want["graph-doc-scores"])
 			var incremental map[string][]string
 			if sequence.incremental {
 				run(incrementalRoot)
-				store, closeStore, err := indexstore.Open(incrementalRoot, indexstore.Options{Access: indexstore.ReadWrite, RequireEnabled: false})
-				require.NoError(t, err)
-				incremental, err = canonicalWorkloadSnapshot(t, ctx, store, incrementalRoot)
-				closeStore()
-				require.NoError(t, err)
+				sequence.change(t, incrementalRoot)
+				incremental = batchSnapshot(incrementalRoot)
 			}
+
+			rt, err := bootstrap.NewLiveRuntime(ctx, bootstrap.LiveOptions{VaultName: liveRoot, DisableWatchHub: true, DisableSessionStore: true})
+			require.NoError(t, err)
+			defer func() { require.NoError(t, rt.Close()) }()
+			readyCtx, cancelReady := context.WithTimeout(ctx, 30*time.Second)
+			defer cancelReady()
+			require.NoError(t, rt.WaitForSearch(readyCtx))
+			require.NoError(t, rt.WaitForCodeIndex(readyCtx))
+			cancelReady()
+			waitForQuiet := func(afterEpoch int64) bool {
+				const timeout = 10 * time.Second
+				waitCtx, cancel := context.WithTimeout(ctx, timeout)
+				defer cancel()
+				return pollWorkloadCondition(waitCtx, timeout, 10*time.Millisecond, func() bool {
+					health := rt.LiveHealth()
+					last := health.LastCompletedEpoch
+					if last == nil || last.ID <= afterEpoch || last.Status != "completed" || health.PendingDirtyCount != 0 {
+						return false
+					}
+					status := rt.Lane().Status()
+					if status.Busy || status.Queued != 0 {
+						return false
+					}
+					debt, err := workloadDerivedDebt(waitCtx, rt.IntelStore())
+					return err == nil && debt == 0
+				})
+			}
+			require.True(t, waitForQuiet(0), "initial runtime must settle")
+			sharedService := rt.CodeAnchorService()
+			beforeContext, err := sharedService.NotesForFile(ctx, "src/unit_0000.go")
+			require.NoError(t, err)
+			previousEpoch := rt.LiveHealth().LastCompletedEpoch.ID
+			sequence.change(t, liveRoot)
 			for path, kind := range sequence.dirty {
 				rt.Cache().MarkDirty(path, kind)
 			}
-			require.True(t, pollWorkloadCondition(ctx, 10*time.Second, 10*time.Millisecond, func() bool {
-				last := rt.LiveHealth().LastCompletedEpoch
-				return last != nil && last.ID > previousEpoch && quiet()
-			}), "runtime must publish and drain the changed files")
+			require.True(t, waitForQuiet(previousEpoch), "runtime must publish and drain the changed files")
 			got, err := canonicalWorkloadSnapshot(t, ctx, rt.IntelStore(), liveRoot)
 			require.NoError(t, err)
 			for name, rows := range want {
