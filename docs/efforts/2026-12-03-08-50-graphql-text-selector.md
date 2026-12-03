@@ -79,4 +79,4 @@ None from the plan. The matching rule changed during review, from splitting on p
 
 ## Status
 
-Complete on the branch; the pull request number is recorded below once filed.
+Complete in [PR #194](https://github.com/atomicobject/rhizome/pull/194).
