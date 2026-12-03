@@ -622,7 +622,9 @@ describe("TasksWorkspace", () => {
       { error: "mode must be auto, notify, or off" },
       400,
     );
-    fireEvent.click(within(mode).getByRole("button", { name: "Off" }));
+    const off = within(mode).getByRole("button", { name: "Off" });
+    await waitFor(() => expect(off).toBeEnabled());
+    fireEvent.click(off);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Could not change the mode: mode must be auto, notify, or off",
     );
