@@ -17,6 +17,8 @@ func newTextSelectorEnv(t *testing.T) *queryTestEnv {
 		"notes/meetings/retro.md":    "---\ntype: Meeting\nstatus: open\n---\n# Retro\nIndemnity came up, but no clause was discussed.\n",
 		"notes/meetings/planning.md": "---\ntype: Meeting\nstatus: open\n---\n# Planning\nInvoices and billing only.\n",
 		"notes/matters/contract.md":  "---\ntype: Matter\nstatus: open\n---\n# Contract\nTrack the indemnity clause.\n",
+		"notes/meetings/soc.md":      "---\ntype: Meeting\nstatus: open\n---\n# Audit prep\nThe SOC review is next week.\n",
+		"notes/meetings/soc-2.md":    "---\ntype: Meeting\nstatus: open\n---\n# Audit\nSOC 2 evidence is due.\n",
 	}
 	env := newCustomQueryTestEnv(t, `
 interface Work {
@@ -46,7 +48,8 @@ func runTextQuery(t *testing.T, env *queryTestEnv, query string) Result {
 	t.Helper()
 	prepared, errs := Prepare(env.execSchema, query)
 	require.Empty(t, errs)
-	require.True(t, prepared.UsesSearch, "text reads the lexical index, so the read cache must bypass it")
+	require.True(t, prepared.UsesLexical, "text reads the lexical index, so the read cache must bypass it")
+	require.False(t, prepared.UsesSearch, "text needs no search or embedding runtime")
 	return Execute(context.Background(), env.deps(nil), env.schema, prepared)
 }
 
@@ -97,9 +100,19 @@ func TestInterfaceRootTextSpansImplementors(t *testing.T) {
 
 func TestTypedRootTextNeverWidens(t *testing.T) {
 	env := newTextSelectorEnv(t)
-	result := runTextQuery(t, env, `{ meeting(text: "-- !!", first: 10) { path } }`)
+	result := runTextQuery(t, env, `{
+	  none: meeting(text: "-- !!", first: 10) { path }
+	  short: meeting(text: "SOC 2", first: 10) { path }
+	  joined: meeting(text: "soc_2", first: 10) { path }
+	  internal: meeting(text: "doc section", first: 10) { path }
+	  filename: meeting(text: "kickoff md", first: 10) { path }
+	}`)
 	require.Empty(t, result.Errors)
-	require.Empty(t, result.Data["meeting"], "text without words matches nothing")
+	require.Empty(t, result.Data["none"], "text without words matches nothing")
+	require.Equal(t, []string{"notes/meetings/soc-2.md"}, resultPaths(result.Data["short"]), "one-character words are still required")
+	require.Equal(t, []string{"notes/meetings/soc-2.md"}, resultPaths(result.Data["joined"]), "punctuation separates words")
+	require.Empty(t, result.Data["internal"], "index metadata columns never match")
+	require.Empty(t, result.Data["filename"], "the path column never matches")
 
 	for query, message := range map[string]string{
 		`{ meeting(text: "  ") { path } }`:                      "text must contain at least one word",

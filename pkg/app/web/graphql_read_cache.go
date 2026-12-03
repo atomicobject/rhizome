@@ -178,7 +178,7 @@ func graphQLResultStorable(resp ontologyquery.Result) bool {
 // graphQLReadBypassed reports whether a prepared read depends on state the
 // generation does not cover.
 func graphQLReadBypassed(defs *ontologyDefinitions, prepared *ontologyquery.PreparedQuery) bool {
-	if prepared.UsesSemantic || prepared.UsesSearch {
+	if prepared.UsesSemantic || prepared.UsesSearch || prepared.UsesLexical {
 		return true
 	}
 	if prepared.Introspection {

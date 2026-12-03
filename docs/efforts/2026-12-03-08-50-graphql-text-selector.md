@@ -50,6 +50,7 @@ Drew asked on December 3, 2026 for the text selector to be planned and implement
 ## Execution Notes
 
 - SQLite rejects `bm25()` once the grouping CTE is flattened into the aggregate, so the CTE is `MATERIALIZED`.
+- Sol review round 1 and Greptile found that dropping stopwords and one-character words broke "every word" (`SOC 2` matched `SOC` alone) and that an unscoped `MATCH` let internal columns match (`doc section` hit every Markdown section through `item_type`; reproduced in SQLite). The query now keeps every word and is scoped to `{title body}`. Sol also found that reusing `UsesSearch` made `rzm ontology query` start the semantic runtime; `text` now sets its own `UsesLexical` flag.
 - Matching requires every word in one indexed row (a doc section, provider region, or embedded record), which is FTS5's natural unit. A note whose words are split across two sections does not match.
 
 ## Actual Delivered

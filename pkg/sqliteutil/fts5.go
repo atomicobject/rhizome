@@ -69,19 +69,13 @@ func FTS5QueryFromText(text string) string {
 }
 
 // FTS5AllTermsQuery converts free-form text into a safe FTS5 MATCH expression
-// that requires every word. Stopwords and one-character tokens are dropped
-// unless nothing else remains. It returns "" when the text has no words.
+// that requires every word in the title or body column. Anything other than a
+// letter or digit separates words, matching the index tokenizer, and no word
+// is dropped. It returns "" when the text has no words.
 func FTS5AllTermsQuery(text string) string {
-	raw := fts5Tokens(text)
-	var tokens []string
-	for _, tok := range raw {
-		if len(tok) >= 2 && !isStopword(tok) {
-			tokens = append(tokens, tok)
-		}
-	}
-	if len(tokens) == 0 {
-		tokens = raw
-	}
+	tokens := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
 	seen := make(map[string]struct{}, len(tokens))
 	out := make([]string, 0, len(tokens))
 	for _, tok := range tokens {
@@ -91,7 +85,10 @@ func FTS5AllTermsQuery(text string) string {
 		seen[tok] = struct{}{}
 		out = append(out, `"`+tok+`"`)
 	}
-	return strings.Join(out, " AND ")
+	if len(out) == 0 {
+		return ""
+	}
+	return "{title body} : (" + strings.Join(out, " AND ") + ")"
 }
 
 func fts5Tokens(text string) []string {

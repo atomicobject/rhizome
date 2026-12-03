@@ -91,7 +91,8 @@ func PrepareWithOptions(execSchema *ExecutableSchema, raw string, opts PrepareOp
 	}
 	usesSemantic := false
 	usesSearch := false
-	if errs := validateSelectionSet(execSchema, op.SelectionSet, doc.Fragments, true, &usesSemantic, &usesSearch, coercedVariables); len(errs) > 0 {
+	usesLexical := false
+	if errs := validateSelectionSet(execSchema, op.SelectionSet, doc.Fragments, true, &usesSemantic, &usesSearch, &usesLexical, coercedVariables); len(errs) > 0 {
 		return nil, errs
 	}
 
@@ -102,12 +103,13 @@ func PrepareWithOptions(execSchema *ExecutableSchema, raw string, opts PrepareOp
 		Variables:    coercedVariables,
 		UsesSemantic: usesSemantic,
 		UsesSearch:   usesSearch,
+		UsesLexical:  usesLexical,
 		schema:       execSchema.Schema,
 		rootTypes:    execSchema.RootTypes,
 	}, nil
 }
 
-func validateSelectionSet(execSchema *ExecutableSchema, set ast.SelectionSet, fragments ast.FragmentDefinitionList, root bool, usesSemantic *bool, usesSearch *bool, variables map[string]any) []Error {
+func validateSelectionSet(execSchema *ExecutableSchema, set ast.SelectionSet, fragments ast.FragmentDefinitionList, root bool, usesSemantic *bool, usesSearch *bool, usesLexical *bool, variables map[string]any) []Error {
 	var errs []Error
 	for _, selection := range set {
 		switch current := selection.(type) {
@@ -198,8 +200,7 @@ func validateSelectionSet(execSchema *ExecutableSchema, set ast.SelectionSet, fr
 					}
 					if textArg, ok := args["text"]; ok && textArg != nil {
 						modeCount++
-						// Text reads the lexical index, which the read cache's generation does not cover.
-						*usesSearch = true
+						*usesLexical = true
 						if strings.TrimSpace(stringArg(textArg)) == "" {
 							errs = append(errs, Error{Message: fmt.Sprintf("%s(...) text must contain at least one word", current.Name)})
 						}
@@ -218,7 +219,7 @@ func validateSelectionSet(execSchema *ExecutableSchema, set ast.SelectionSet, fr
 			if current.Definition != nil && current.ObjectDefinition != nil && current.ObjectDefinition.Name == "NodeWorkspaceProjection" && current.Name == "sourceLinks" {
 				errs = append(errs, validateTypedRootOffset("sourceLinks", current.ArgumentMap(variables))...)
 			}
-			if childErrs := validateSelectionSet(execSchema, current.SelectionSet, fragments, false, usesSemantic, usesSearch, variables); len(childErrs) > 0 {
+			if childErrs := validateSelectionSet(execSchema, current.SelectionSet, fragments, false, usesSemantic, usesSearch, usesLexical, variables); len(childErrs) > 0 {
 				errs = append(errs, childErrs...)
 			}
 		case *ast.InlineFragment:
@@ -226,7 +227,7 @@ func validateSelectionSet(execSchema *ExecutableSchema, set ast.SelectionSet, fr
 				errs = append(errs, Error{Message: "inline fragment directives are not supported"})
 				continue
 			}
-			if childErrs := validateSelectionSet(execSchema, current.SelectionSet, fragments, root, usesSemantic, usesSearch, variables); len(childErrs) > 0 {
+			if childErrs := validateSelectionSet(execSchema, current.SelectionSet, fragments, root, usesSemantic, usesSearch, usesLexical, variables); len(childErrs) > 0 {
 				errs = append(errs, childErrs...)
 			}
 		case *ast.FragmentSpread:
@@ -239,7 +240,7 @@ func validateSelectionSet(execSchema *ExecutableSchema, set ast.SelectionSet, fr
 				errs = append(errs, Error{Message: fmt.Sprintf("fragment %q not found", current.Name)})
 				continue
 			}
-			if childErrs := validateSelectionSet(execSchema, fragment.SelectionSet, fragments, root, usesSemantic, usesSearch, variables); len(childErrs) > 0 {
+			if childErrs := validateSelectionSet(execSchema, fragment.SelectionSet, fragments, root, usesSemantic, usesSearch, usesLexical, variables); len(childErrs) > 0 {
 				errs = append(errs, childErrs...)
 			}
 		default:

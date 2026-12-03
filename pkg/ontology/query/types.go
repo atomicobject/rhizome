@@ -143,12 +143,14 @@ func (e *ExecutableSchema) MatchesOntologySchema(schema *ontoschema.Schema) bool
 }
 
 type PreparedQuery struct {
-	Raw           string
-	Document      *ast.QueryDocument
-	Operation     *ast.OperationDefinition
-	Variables     map[string]any
-	UsesSemantic  bool
-	UsesSearch    bool
+	Raw          string
+	Document     *ast.QueryDocument
+	Operation    *ast.OperationDefinition
+	Variables    map[string]any
+	UsesSemantic bool
+	UsesSearch   bool
+	// UsesLexical marks text selectors, which read the lexical index directly.
+	UsesLexical   bool
 	Introspection bool
 	schema        *ast.Schema
 	rootTypes     map[string]string

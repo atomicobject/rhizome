@@ -242,13 +242,13 @@ Selections that only require catalog identity, locator metadata, titles, note pa
 ### Text Root Selection
 
 - Generated note and eligible note-interface roots MUST accept `text: String`. Embedded-node roots and `notes(...)` do not accept it.
-- `text` MUST match notes whose indexed lexical text (a doc section, provider-owned region, or embedded record of the note) contains every word of the input, with the index's stemming. It MUST NOT accept FTS query syntax; punctuation separates words.
+- `text` MUST match notes whose indexed lexical text (the title or body of one doc section, provider-owned region, or embedded record of the note) contains every word of the input, with the index's stemming. Every word counts, including one-character words and stopwords; index metadata such as item kinds, ids, and paths never matches. It MUST NOT accept FTS query syntax; anything other than a letter or digit separates words.
 - Prepare-time validation MUST reject a blank `text` string. Input with no indexable words MUST return no records rather than widening to the type's collection.
 - Type and interface narrowing MUST run inside the index query, before the candidate cap, using the root's concrete implementors.
 - `filters` and `sort` MUST apply to the full bounded candidate window (at most 5000 notes) before pagination, with the same coverage statuses as other selectors. Without `sort`, results MUST be ordered by relevance, ties broken by note path.
 - `NoteNode.score` MUST carry the BM25 relevance (higher is better, comparable only within one query).
 - `text` is an explicit lexical selector. It MUST NOT fall back to semantic retrieval, and `semantic:` MUST NOT fall back to it.
-- Operations using `text` MUST bypass generation-keyed read caches, because the lexical index is not covered by the index generation.
+- Operations using `text` MUST bypass generation-keyed read caches, because the lexical index is not covered by the index generation. They MUST NOT require the semantic or unified-search runtime.
 
 ### Fixture and Regression Expectations
 
