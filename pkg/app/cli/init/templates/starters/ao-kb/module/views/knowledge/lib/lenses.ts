@@ -6,7 +6,7 @@ import { graphql, readNodes, typedRootCoverage } from "@rhizome/kit";
 import { refKey } from "./knowledge.ts";
 import type { Ref } from "./knowledge.ts";
 import type { ProductRow } from "./model.ts";
-import { kindOf, modelParent, modelProducts, rootOf } from "./model.ts";
+import { isOpenFollowUpStatus, kindOf, modelParent, modelProducts, rootOf } from "./model.ts";
 
 export type Lens = { id: string; label: string; kinds: string[] };
 
@@ -391,7 +391,7 @@ async function readModel() {
         const value = str(r[f]);
         if (!value) return [];
         const overdue =
-          f === "v_due" && value < today() && r.v_status !== "done" && r.v_status !== "closed";
+          f === "v_due" && value < today() && isOpenFollowUpStatus(r.v_status);
         const shown =
           f === "v_owner" && ownedByPerson(kindOf(t.name))
             ? person(value, people)

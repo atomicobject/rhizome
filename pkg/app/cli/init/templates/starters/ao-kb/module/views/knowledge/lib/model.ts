@@ -16,23 +16,24 @@ export const kindOf = (typeName: string) =>
     .replace(/_([0-9a-f]+)_/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)));
 /** The typed root that lists a type's records. */
 export const rootOf = (typeName: string) => typeName[0].toLowerCase() + typeName.slice(1);
-/** A model record's products: its `products` tag, else the product folder its file sits in
- * (`products/<slug>/…`), since a product-mode KB writes product-origin records untagged. An
- * untagged account-origin record was admitted for the selected product (tagged with it or `*`,
- * which the compiler consumes), so it applies to every product shown. */
+/** Product folders own their model records. Shared records use authored product tags.
+ * Older account bindings may omit the tags after admitting a row for the selected product. */
 export const productsOf = (
   tagged: unknown,
   ref: { notePath?: string | null; typeName?: string | null } | null | undefined,
 ): string[] => {
+  const folder = /^products\/([^/]+)\//.exec(ref?.notePath ?? "")?.[1];
+  if (folder) return [folder];
   if (typeof tagged === "string" && tagged) return [tagged];
   const tags = Array.isArray(tagged)
     ? tagged.filter((value): value is string => typeof value === "string" && value.length > 0)
     : [];
   if (tags.length) return tags;
-  const folder = /^products\/([^/]+)\//.exec(ref?.notePath ?? "")?.[1];
-  if (folder) return [folder];
   return ref?.typeName?.endsWith("_account") ? ["*"] : [];
 };
+
+export const isOpenFollowUpStatus = (status: unknown) =>
+  status !== "done" && status !== "closed" && status !== "dropped";
 
 type ProductRef = Pick<Ref, "notePath" | "fragment" | "typeName">;
 

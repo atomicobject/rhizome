@@ -5,6 +5,7 @@ import { Section } from "@rhizome/kit";
 import type { Site } from "./lib/site.ts";
 import { lensOf } from "./lib/lenses.ts";
 import type { ModelRow } from "./lib/lenses.ts";
+import { isOpenFollowUpStatus } from "./lib/model.ts";
 import { fullNames, inProduct, openQuestion, productLabel } from "./lib/decisions.ts";
 import type { Conflict } from "./lib/decisions.ts";
 import { ListLink, RecordTitle } from "./site/data.tsx";
@@ -21,7 +22,7 @@ export const isFollowUp = (r: ModelRow) => r.kind === "follow-up";
 // System shows all but the scope lens (system.tsx), and Definition & delivery shows the scope records.
 export const isScope = (r: ModelRow) => lensOf(r.kind).id === "scope";
 export const inSystem = (r: ModelRow) => !isFollowUp(r) && !isScope(r);
-export const isOpen = (r: ModelRow) => !/^(done|closed|dropped)$/.test(r.status ?? "");
+export const isOpen = (r: ModelRow) => isOpenFollowUpStatus(r.status);
 export const isOverdue = (r: ModelRow) => r.facts.some((f) => f.tone === "risk");
 /** Decision claims that no decisions.md entry links, as the Decisions log tab counts them. */
 export const unloggedOf = (d: Data) => {

@@ -73,10 +73,17 @@ if (fixture === "testdata/ao-kb/booking") {
 if (fixture === "testdata/ao-kb-product/account") {
   const model = path.join(vault, "products/alpha/artifacts/_assets/_model");
   const decision = path.join(vault, "assertions/selected.md");
+  const features = path.join(model, "features.yaml");
 
   fs.writeFileSync(
     decision,
     fs.readFileSync(decision, "utf8").replace("id:", "kind: decision\nid:"),
+  );
+  fs.writeFileSync(
+    features,
+    fs
+      .readFileSync(features, "utf8")
+      .replace("t: Alpha feature\n", "t: Alpha feature\n    products: [beta]\n"),
   );
 
   for (const product of ["alpha", "beta"]) {

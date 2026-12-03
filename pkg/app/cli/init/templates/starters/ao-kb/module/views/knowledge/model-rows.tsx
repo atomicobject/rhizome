@@ -4,6 +4,7 @@ import { useState } from "react";
 import { NodeLink, Section, Segmented } from "@rhizome/kit";
 import { isId, kindLabel, kindOrder, today, unsupported } from "./lib/lenses.ts";
 import type { Lens, ModelRow } from "./lib/lenses.ts";
+import { isOpenFollowUpStatus } from "./lib/model.ts";
 import { plural } from "./site/data.tsx";
 import "./areas.css";
 import "./system.css";
@@ -109,8 +110,7 @@ export function FollowUps({
           (r) =>
             !isOverdue(r) &&
             factOf(r, "due") === now &&
-            r.status !== "done" &&
-            r.status !== "closed",
+            isOpenFollowUpStatus(r.status),
         )
         .sort(byDue);
   const lead = new Set([...overdue, ...dueToday]);

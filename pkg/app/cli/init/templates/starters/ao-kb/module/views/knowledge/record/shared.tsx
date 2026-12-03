@@ -3,10 +3,9 @@ import type { ReactNode } from "react";
 import { Diagram, NodeLink, Section, StatusMark, mermaid } from "@rhizome/kit";
 import type { sectionStatus } from "@rhizome/kit";
 import { ownerKey, refKey } from "../lib/knowledge.ts";
-import { EVIDENCED_BY } from "../lib/model.ts";
+import { EVIDENCED_BY, isOpenFollowUpStatus, kindOf } from "../lib/model.ts";
 import { MODEL_WORDS } from "../lib/relations.ts";
 import { inWords, ownedByPerson, person, today } from "../lib/lenses.ts";
-import { kindOf } from "../lib/model.ts";
 import type { People } from "../lib/lenses.ts";
 import { Record as ClaimLink } from "../parts.tsx";
 import { evidenceLinks, fieldPath, linksOf, val, vals } from "./data.ts";
@@ -426,7 +425,7 @@ export function headerFacts(
     due = val(own, "due"),
     owner = val(own, "owner"),
     when = val(own, "when");
-  const late = !!due && due < today() && status !== "done" && status !== "closed";
+  const late = !!due && due < today() && isOpenFollowUpStatus(status);
   return [
     { label: "horizon", value: val(own, "horizon") },
     { label: "status", value: status },

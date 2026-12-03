@@ -196,12 +196,13 @@ test("a model type's kind reads the same for every origin the compiler emits", (
       assert.equal(kindOf(sourceType(kind, origin)), kind);
 });
 
-test("a model record belongs to its tagged products, else to where the compiler admitted it", () => {
+test("product folders own their rows and shared model rows use authored tags", () => {
   const model = "artifacts/_assets/_model/features.yaml";
   const at = (notePath, typeName = "AOKBModel_feature_single") => ({ notePath, typeName });
   assert.deepEqual(productsOf(["alpha", "*"], at(model)), ["alpha", "*"]);
   assert.deepEqual(productsOf(undefined, at(`products/beta/${model}`, "AOKBModel_feature_product")), ["beta"]);
   assert.deepEqual(productsOf([], at(`products/beta/${model}`, "AOKBModel_feature_product")), ["beta"]);
+  assert.deepEqual(productsOf(["alpha"], at(`products/beta/${model}`, "AOKBModel_feature_product")), ["beta"]);
   // Account rows are admitted only when tagged with the selected product or "*".
   assert.deepEqual(productsOf(undefined, at(model, "AOKBModel_feature_account")), ["*"]);
   assert.deepEqual(productsOf(undefined, at(model)), []);

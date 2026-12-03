@@ -695,7 +695,9 @@ test("only current unanswered questions appear on the Decisions agenda", async (
   await expect(settled.getByText("Withdrawn", { exact: true })).toBeVisible();
 });
 
-test("Definition & delivery scopes product-origin features to their product", async ({ page }) => {
+test("Definition & delivery keeps a feature in its owning product when tags disagree", async ({
+  page,
+}) => {
   test.skip(test.info().project.name !== "product", "requires the product fixture");
   await page.goto(area("delivery", { product: "alpha" }));
   const view = content(page);

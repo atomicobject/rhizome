@@ -18,6 +18,7 @@ import {
 import type { Site } from "./lib/site.ts";
 import { today, useModel } from "./lib/lenses.ts";
 import type { ModelRow } from "./lib/lenses.ts";
+import { isOpenFollowUpStatus } from "./lib/model.ts";
 import { inProduct, slugOf } from "./lib/decisions.ts";
 import {
   BRIEFINGS,
@@ -161,7 +162,7 @@ function DeliverablesTab({ k }: { k: K }) {
 
 // ---- Follow-ups
 const fact = (r: ModelRow, label: string) => r.facts.find((f) => f.label === label)?.value;
-const isOpen = (r: ModelRow) => !/^(done|closed|dropped)$/.test(r.status ?? "");
+const isOpen = (r: ModelRow) => isOpenFollowUpStatus(r.status);
 const isOverdue = (r: ModelRow) => r.facts.some((f) => f.tone === "risk");
 
 function FollowUpsTab({ rows }: { rows: ModelRow[] }) {
