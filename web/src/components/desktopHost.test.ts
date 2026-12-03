@@ -614,7 +614,7 @@ describe("Desktop report location", () => {
 
     const hugeRequestTitle = desktopTitle({
       section: "tasks",
-      search: " ".repeat(500),
+      search: " ".repeat(200),
       location: "/tasks",
       viewState: { [railKey]: "outline" },
       request: { n: 1, action: "openTaskWorktree", path: `/${"p".repeat(4200)}` },
@@ -624,5 +624,28 @@ describe("Desktop report location", () => {
     const parsedRequestTitle = parseDesktopTitle(hugeRequestTitle);
     expect(parsedRequestTitle).not.toHaveProperty("request");
     expect(parsedRequestTitle.location).toBe("/tasks");
+
+    // Even a very long search URL leaves guaranteed room for task notification identities.
+    const longUrlResult = desktopTitleWithMeta({
+      section: "notes",
+      search: "a".repeat(500),
+      location: `/notes?search=${"q".repeat(3800)}`,
+      viewState: { [railKey]: "outline" },
+      tasks: {
+        needs: 2,
+        items: [
+          { id: "task-1", task: "review", state: "due", text: "Due now" },
+          { id: "task-2", task: "lint", state: "ready", text: "Ready" },
+        ],
+      },
+    });
+
+    expect(longUrlResult.title.length).toBeLessThanOrEqual(4096);
+    expect(longUrlResult.deliveredTaskKeys).toHaveLength(2);
+    expect(longUrlResult.hasRemainingUnseenTasks).toBe(false);
+    expect(parseDesktopTitle(longUrlResult.title)).toMatchObject({
+      viewState: { [railKey]: "outline" },
+      tasks: { needs: 2 },
+    });
   });
 });

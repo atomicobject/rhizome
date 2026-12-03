@@ -369,11 +369,11 @@ function fitCorePayload(
   const search = boundedSearch(coreToolbar.search);
   const candidate: DesktopTitlePayload = { v: 1, ...coreToolbar, search };
 
-  if (fitsTitleBudget(encodeDesktopTitle(candidate))) return candidate;
+  if (fitsViewStateBudget(encodeDesktopTitle(candidate))) return candidate;
 
   const { request: _droppedRequest, ...withoutRequest } = candidate;
 
-  if (fitsTitleBudget(encodeDesktopTitle(withoutRequest))) return withoutRequest;
+  if (fitsViewStateBudget(encodeDesktopTitle(withoutRequest))) return withoutRequest;
 
   const chars = Array.from(search);
 
@@ -381,7 +381,7 @@ function fitCorePayload(
     chars.pop();
     const trimmed: DesktopTitlePayload = { ...withoutRequest, search: chars.join("") };
 
-    if (fitsTitleBudget(encodeDesktopTitle(trimmed))) return trimmed;
+    if (fitsViewStateBudget(encodeDesktopTitle(trimmed))) return trimmed;
   }
 
   return { ...withoutRequest, search: "" };
@@ -400,7 +400,9 @@ export function desktopTitleWithMeta(
   if (validLocation !== undefined) {
     const withLocation: DesktopTitlePayload = { ...payload, location: validLocation };
 
-    if (fitsTitleBudget(encodeDesktopTitle(withLocation))) payload = withLocation;
+    // Keep core + location within VIEW_STATE_TITLE_UTF16_LIMIT so optional task
+    // notification identities always have a guaranteed share of the 4,096-unit budget.
+    if (fitsViewStateBudget(encodeDesktopTitle(withLocation))) payload = withLocation;
   }
 
   // Compute viewState against a task- and activity-independent ceiling so background
