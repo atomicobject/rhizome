@@ -129,3 +129,16 @@ func TestPublicEditCommitReportsUnresolvedJournal(t *testing.T) {
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&response))
 	require.Equal(t, "EDIT_RECOVERY_REQUIRED", response.Code)
 }
+
+func TestPublicImmediateEditBodyLimit(t *testing.T) {
+	const payload = `{"ops":[]}`
+	atLimit := payload + strings.Repeat(" ", maxImmediateEditBodyBytes-len(payload))
+	for _, tc := range []struct {
+		body   string
+		status int
+	}{{atLimit, http.StatusBadRequest}, {atLimit + " ", http.StatusRequestEntityTooLarge}} {
+		w := httptest.NewRecorder()
+		new(Server).handlePublicEdits(w, httptest.NewRequest(http.MethodPost, "/api/v1/edits", strings.NewReader(tc.body)))
+		require.Equal(t, tc.status, w.Code)
+	}
+}

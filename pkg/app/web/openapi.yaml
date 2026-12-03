@@ -1585,6 +1585,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OntologyEditSessionResponse"
+        "413":
+          description: The edit request exceeds 1 MiB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "503":
           $ref: "#/components/responses/EditRecoveryRequired"
   /api/v1/edit-sessions:

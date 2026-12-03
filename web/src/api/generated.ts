@@ -5267,6 +5267,15 @@ export interface operations {
           "application/json": components["schemas"]["OntologyEditSessionResponse"];
         };
       };
+      /** @description The edit request exceeds 1 MiB. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
       503: components["responses"]["EditRecoveryRequired"];
     };
   };

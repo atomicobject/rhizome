@@ -10,6 +10,8 @@ import (
 	"github.com/atomicobject/rhizome/pkg/sourcetxn"
 )
 
+const maxImmediateEditBodyBytes = 1 << 20
+
 func (s *Server) handlePublicEdits(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writePublicError(w, http.StatusMethodNotAllowed, PublicErrorMethodNotAllowed, errors.New("method not allowed"))
@@ -18,7 +20,12 @@ func (s *Server) handlePublicEdits(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Ops []OntologyEditOp `json:"ops"`
 	}
-	body, err := io.ReadAll(r.Body)
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxImmediateEditBodyBytes))
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		writePublicError(w, http.StatusRequestEntityTooLarge, PublicErrorBadRequest, err)
+		return
+	}
 	if err == nil {
 		err = json.Unmarshal(body, &req)
 	}
