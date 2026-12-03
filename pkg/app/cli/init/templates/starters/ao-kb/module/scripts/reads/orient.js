@@ -67,7 +67,7 @@ if (args.counts) {
 const next = [];
 if (!probe.ok) next.push('Knowledge roots did not answer: run check.mjs and follow references/failures-and-freshness.md.');
 if (covered.status !== 'covered') next.push(`Answer ${covered.uncovered.join(', ')} through AO's own reads; Rhizome covers only ${scope.kind === 'marked-product' ? scope.products[0] : 'its admitted products'}.`);
-if (!semantic.ok) next.push('Semantic recall is unavailable: use the find: argument or the search root and label recall lexical.');
+if (!semantic.ok) next.push('Semantic recall is unavailable: use text: on the same root (every word, ranked by score, combines with filters) and label recall lexical.');
 if (scope.schemaVersion < 8) next.push("AO's kb_query.py refuses this schemaVersion, so claim status is unknown; AO's migration is the way forward.");
 
 return {

@@ -36,7 +36,7 @@ AO-specific GraphQL and code-mode shapes, and the traps that cost earlier sessio
 
 ## Exact words with filters
 
-`text:` returns the root's records with one body section containing every word (stemmed, any order), ranked by relevance in `score`. It needs no embeddings, and `filters` and `sort` apply to every match before paging, so one query answers "current decisions for this product that mention SSO". `find:` matches only titles and paths. A record whose text lacks a word is not a match, so `text:` misses paraphrases; use `semantic:` for those.
+`text:` returns the root's records with one body section containing every word (stemmed, any order), ranked by relevance in `score`. It needs no embeddings, and `filters` and `sort` apply to every match before paging, so one query answers "current decisions for this product that mention SSO". `find:` matches only titles and paths. A record whose text lacks a word is not a match, so `text:` misses paraphrases; use `semantic:` for those. It works on every typed root: `source(text: ...)` finds the source summaries that use a term, and `concept(text: ...)` finds where a term is defined.
 
 ```graphql
 {

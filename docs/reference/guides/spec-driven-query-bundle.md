@@ -50,6 +50,12 @@ rzm agent query-recipe run \
   --inputs-json '{"type":"SpecLike","topics":["<feature-topic>"]}'
 ```
 
+The survey ranks by meaning and can miss a record that names an exact identifier, error string, config key, or spec id. `text:` on a typed root returns every record whose title or one section contains all of the words, ranked by `score`. It needs no embeddings and combines with `filters` and `sort`:
+
+```bash
+rzm agent ontology-query --query '{ specLike(text: "<exact term>", first: 20) { ... on NoteNode { path title score } } }'
+```
+
 For substantive implementation tied to a spec, story, or acceptance criterion, prefer exact known-path evidence. Semantic discovery and file context can fill a real gap when ownership, tests, or documentation bindings remain unclear:
 
 ```bash
