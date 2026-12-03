@@ -113,6 +113,7 @@ The setup gives you starting points to change. Edit `docs/engineering/` with you
 | Compare workflows | [Choosing a starter](docs/reference/guides/choosing-your-starter.md) |
 | Understand retrieval and links between notes and code | [How Rhizome works](docs/reference/guides/how-rhizome-works.md) |
 | Use `rzm` from a terminal or script, or install without the app | [Command-line reference](docs/reference/guides/command-line.md) |
+| Add note include patterns from a module script with `rzm config add-note-includes` | [Modules, actions, and views](docs/reference/guides/command-line.md#modules-actions-and-views) |
 | Diagnose slow indexing, runtime failures, or workspace stalls | [Operational diagnostics](docs/reference/guides/diagnostics.md) |
 | Contribute to Rhizome itself | [Contributor guide](CONTRIBUTING.md) |
 
