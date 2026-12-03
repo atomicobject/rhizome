@@ -11,6 +11,11 @@ import (
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 )
 
+type derivedWitness struct {
+	sources      map[string][]string
+	fingerprints map[string]string
+}
+
 func memberPaths(members []codeanchor.DerivedWork) []string {
 	paths := make([]string, 0, len(members))
 	for _, member := range members {
@@ -28,6 +33,15 @@ func consumedPaths(inputs map[string][]string) []string {
 	return slices.Compact(paths)
 }
 
+func fingerprintPaths(paths []string) []string {
+	// The full fingerprint includes the rows and their paths. Keep the exact
+	// source list for disk checks, which also catch unpublished edits.
+	if len(paths) > 0 && paths[0] == "" {
+		return paths[:1]
+	}
+	return paths
+}
+
 func independentMembers(members []codeanchor.DerivedWork, inputs map[string][]string, changed []string) []codeanchor.DerivedWork {
 	var live []codeanchor.DerivedWork
 	for _, member := range members {
@@ -42,18 +56,15 @@ func independentMembers(members []codeanchor.DerivedWork, inputs map[string][]st
 // path, including RECORD hosts whose own tickets are outside this group.
 func (s *derivedScheduler) captureWitness(ctx context.Context, members []codeanchor.DerivedWork, inputs map[string][]string, changed []string) ([]codeanchor.DerivedWork, error) {
 	live := independentMembers(members, inputs, changed)
-	fingerprints, err := s.watcher.intelStore.DerivedSourceFingerprints(ctx, members[0].Kind, consumedPaths(inputs))
+	sources := make(map[string][]string, len(live))
+	for _, member := range live {
+		sources[member.Path] = inputs[member.Path]
+	}
+	fingerprints, err := s.watcher.intelStore.DerivedSourceFingerprints(ctx, members[0].Kind, fingerprintPaths(consumedPaths(sources)))
 	if err != nil {
 		return nil, err
 	}
-	s.witness = make(map[string]map[string]string, len(live))
-	for _, member := range live {
-		witness := map[string]string{}
-		for _, path := range inputs[member.Path] {
-			witness[path] = fingerprints[path]
-		}
-		s.witness[member.Path] = witness
-	}
+	s.witness = &derivedWitness{sources: sources, fingerprints: fingerprints}
 	return live, nil
 }
 
@@ -71,27 +82,22 @@ func (s *derivedScheduler) currentMembers(ctx context.Context, members []codeanc
 		}
 		inputs[member.Path] = []string{member.Path}
 		if s.witness != nil {
-			inputs[member.Path] = nil
-			for path := range s.witness[member.Path] {
-				inputs[member.Path] = append(inputs[member.Path], path)
-			}
-			if _, ok := s.witness[member.Path]; !ok {
+			if sources, ok := s.witness.sources[member.Path]; ok {
+				inputs[member.Path] = sources
+			} else {
 				changed = append(changed, member.Path)
-				inputs[member.Path] = []string{member.Path}
 			}
 		}
 	}
 	if s.witness != nil {
 		paths := consumedPaths(inputs)
-		fingerprints, err := w.intelStore.DerivedSourceFingerprints(ctx, members[0].Kind, paths)
+		fingerprints, err := w.intelStore.DerivedSourceFingerprints(ctx, members[0].Kind, fingerprintPaths(paths))
 		if err != nil {
 			return nil, err
 		}
-		for _, witness := range s.witness {
-			for path, fingerprint := range witness {
-				if fingerprints[path] != fingerprint {
-					changed = append(changed, path)
-				}
+		for path, fingerprint := range fingerprints {
+			if s.witness.fingerprints[path] != fingerprint {
+				changed = append(changed, path)
 			}
 		}
 		// Global witnesses cover inventory changes; exact paths also reject disk

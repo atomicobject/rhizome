@@ -27,7 +27,7 @@ type derivedScheduler struct {
 	done    chan struct{}
 	mu      sync.Mutex
 	running codeanchor.DerivedKind
-	witness map[string]map[string]string
+	witness *derivedWitness
 	single  map[codeanchor.DerivedScope]int64
 	members []codeanchor.DerivedWork
 }

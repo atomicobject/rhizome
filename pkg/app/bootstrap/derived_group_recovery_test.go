@@ -44,6 +44,53 @@ func TestDerivedGroupRejectsDirectSaveForOnlyItsMember(t *testing.T) {
 	require.Equal(t, 3, texts)
 }
 
+func TestDerivedFullOntologyRejectsConcurrentSourceChanges(t *testing.T) {
+	for _, directSave := range []bool{false, true} {
+		t.Run(fmt.Sprintf("directSave=%t", directSave), func(t *testing.T) {
+			w, provider, _ := groupedWatcher(t, true, 2)
+			schema, err := ontoschema.LoadSchema(w.vaultPath)
+			require.NoError(t, err)
+			tickets, err := w.intelStore.MarkDerivedDirty(t.Context(), []codeanchor.DerivedScope{{Kind: codeanchor.DerivedOntology}})
+			require.NoError(t, err)
+			require.NoError(t, w.intelStore.ActivateDerivedWork(t.Context(), tickets))
+			ticket := tickets[0]
+			const path = "notes/project-0000.md"
+			filename := filepath.Join(w.vaultPath, path)
+			provider.before = func() {
+				require.NoError(t, os.WriteFile(filename, []byte(indexingworkload.Note(0, 2, "Saved")), 0o600))
+				if directSave {
+					publishDerivedTestSave(t, w, schema, path)
+				}
+			}
+			d := &derivedScheduler{watcher: w, ctx: t.Context()}
+			require.ErrorIs(t, d.execute(ticket), errDerivedSuperseded)
+			current, err := w.intelStore.CurrentDerivedWork(t.Context(), ticket)
+			require.NoError(t, err)
+			require.True(t, current, "the source changed without creating a new derived ticket")
+			countFresh := func() int {
+				var count int
+				require.NoError(t, w.intelStore.DB().QueryRowContext(t.Context(), `SELECT count(DISTINCT s.note_path) FROM ontology_node_embedding_state s JOIN ontology_nodes n ON n.node_id=s.node_id JOIN intel_embeddings e ON e.chunk_id=s.chunk_id WHERE s.node_structure_fingerprint=n.structural_fingerprint`).Scan(&count))
+				return count
+			}
+			require.Zero(t, countFresh(), "a full result cannot publish only its unaffected sources")
+			_, sent := provider.counts()
+			require.Equal(t, 2, sent)
+
+			if !directSave {
+				require.NoError(t, os.WriteFile(filename, []byte(indexingworkload.Note(0, 2, "Changed")), 0o600))
+			}
+			require.NoError(t, d.execute(ticket))
+			require.Equal(t, 2, countFresh())
+			_, sent = provider.counts()
+			if directSave {
+				require.Equal(t, 3, sent, "retry embeds only the newly saved source")
+			} else {
+				require.Equal(t, 2, sent, "retry reuses both vectors after the disk edit is reverted")
+			}
+		})
+	}
+}
+
 func TestDerivedGroupRestartReusesCancelledVectors(t *testing.T) {
 	w, p, work := groupedWatcher(t, true, 50)
 	group := groupKind(work, codeanchor.DerivedOntology)
