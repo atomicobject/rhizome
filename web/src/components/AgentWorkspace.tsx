@@ -264,6 +264,8 @@ export function AgentWorkspace({
       return;
     }
 
+    if (sessionID === selectedID) cancelWaiting();
+
     try {
       await deleteAgentSession(sessionID);
       moveDraftFromDeletedChat(sessionID);

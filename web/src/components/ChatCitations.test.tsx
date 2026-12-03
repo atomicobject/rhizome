@@ -230,4 +230,39 @@ describe("citing into chat", () => {
     expect(screen.queryByRole("complementary", { name: "Chat" })).toBeNull();
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
   });
+
+  it("keeps a cited draft when its chat is deleted while Send waits for settings", async () => {
+    const current = session();
+    const response = settingsWith(readyStatus);
+    const saving = deferredReply<typeof response>();
+
+    setChatAvailable(false);
+    window.history.replaceState({}, "", "/agent");
+    setup(http, { current });
+    http
+      .on("PUT", "/api/agent/settings", () => saving.promise)
+      .json("DELETE", `/api/agent/sessions/${current.id}`, { deleted: true })
+      .json("POST", MESSAGES, { error: "Chat was deleted" }, 409);
+    render(<Page agentPage />);
+    await screen.findByRole("heading", { name: current.title });
+
+    fireEvent.click(await screen.findByRole("button", { name: "GPT Standard · Medium" }));
+    fireEvent.click(screen.getByRole("option", { name: /GPT Fast/ }));
+    await waitFor(() => expect(http.count("PUT", "/api/agent/settings")).toBe(1));
+
+    act(() => attachToChat([callNotes]));
+    const message = screen.getByRole("textbox", { name: "Message" });
+
+    fireEvent.change(message, { target: { value: "Review the decision" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByRole("button", { name: "Stop" });
+    fireEvent.click(screen.getByRole("button", { name: `Delete ${current.title}` }));
+    fireEvent.click(screen.getByRole("button", { name: `Confirm delete ${current.title}` }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: current.title })).toBeNull());
+    await act(async () => saving.resolve(response));
+
+    expect(http.count("POST", MESSAGES)).toBe(0);
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("Review the decision");
+    expect(screen.getByRole("button", { name: "Citation 1: We confirmed Friday" })).toBeVisible();
+  });
 });
