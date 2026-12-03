@@ -75,7 +75,6 @@ None from the plan. The matching rule changed during review, from splitting on p
 
 - `text:` on relation fields and embedded-node roots (radar items, commitments) is not built. Matters' embedded records still use `contains` filters.
 - The personal Matters skill can replace its 5,000-meeting JavaScript filter and its pre-add duplicate search with `text:` plus `filters`.
-- Generated `.agents` and `.claude` skill copies on `main` lag their templates (custom-views experiences, companion skills). This change regenerated only the two references it edited.
 
 ## Status
 

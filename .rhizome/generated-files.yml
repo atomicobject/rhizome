@@ -52,9 +52,9 @@ written:
   .agents/skills/rhizome/references/markdown-mutations.md: 5ccfad689d31c368
   .agents/skills/rhizome/references/onboarding.md: 9f544b92087b1552
   .agents/skills/rhizome/references/ontology-authoring.md: ca751f230d388774
-  .agents/skills/rhizome/references/ontology-usage.md: 6dc255af54ef2c12
+  .agents/skills/rhizome/references/ontology-usage.md: 3c23a435c5e4e700
   .agents/skills/rhizome/references/reports-and-health.md: 47849fa37df2132c
-  .agents/skills/rhizome/references/search-and-code-evidence.md: 517c10d908edc627
+  .agents/skills/rhizome/references/search-and-code-evidence.md: 922c7701dff6c1d9
   .agents/skills/rhizome/references/sessions.md: 41f928fceeef751f
   .agents/skills/rhizome/references/setup-and-starters.md: 7594380e6d0324d0
   .agents/skills/rhizome/references/skill-authoring.md: 289c9caeaa3d181b
@@ -114,9 +114,9 @@ written:
   .claude/skills/rhizome/references/markdown-mutations.md: 5ccfad689d31c368
   .claude/skills/rhizome/references/onboarding.md: 9f544b92087b1552
   .claude/skills/rhizome/references/ontology-authoring.md: ca751f230d388774
-  .claude/skills/rhizome/references/ontology-usage.md: 6dc255af54ef2c12
+  .claude/skills/rhizome/references/ontology-usage.md: 3c23a435c5e4e700
   .claude/skills/rhizome/references/reports-and-health.md: 47849fa37df2132c
-  .claude/skills/rhizome/references/search-and-code-evidence.md: 517c10d908edc627
+  .claude/skills/rhizome/references/search-and-code-evidence.md: 922c7701dff6c1d9
   .claude/skills/rhizome/references/sessions.md: 41f928fceeef751f
   .claude/skills/rhizome/references/setup-and-starters.md: 7594380e6d0324d0
   .claude/skills/rhizome/references/skill-authoring.md: 289c9caeaa3d181b
