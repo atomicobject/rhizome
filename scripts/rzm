@@ -24,13 +24,12 @@ case "$(uname -s)" in
 esac
 
 target="$repo_root/bin/$platform/rzm$suffix"
+cli_target="$repo_root/bin/$platform/rzm-cli$suffix"
+if [ -x "$cli_target" ] && { [ ! -x "$target" ] || [ "$cli_target" -nt "$target" ]; }; then
+	RZM_SKIP_REPO_DELEGATE=1 exec "$cli_target" "$@"
+fi
 if [ -x "$target" ]; then
 	exec "$target" "$@"
-fi
-
-cli_target="$repo_root/bin/$platform/rzm-cli$suffix"
-if [ -x "$cli_target" ]; then
-	RZM_SKIP_REPO_DELEGATE=1 exec "$cli_target" "$@"
 fi
 
 printf 'scripts/rzm: expected an executable at %s or %s\n' "$target" "$cli_target" >&2
