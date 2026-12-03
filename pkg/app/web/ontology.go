@@ -972,24 +972,28 @@ func (s *Server) createOntologyEditSessionResponse(ctx context.Context, req Onto
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
-	now := time.Now()
-	canonicalOps, err := s.canonicalizeOntologyEditOps(ctx, defs, req.Ops)
-	if err != nil {
-		return OntologyEditSessionResponse{}, err
-	}
-	canonicalOps, err = s.reduceOntologyEditOps(ctx, defs, canonicalOps)
-	if err != nil {
-		return OntologyEditSessionResponse{}, err
-	}
-	editor, err := s.replayOntologyEditOps(defs, canonicalOps)
-	if err != nil {
-		return OntologyEditSessionResponse{}, err
-	}
-	session, err := s.createOntologyEditSession(now, req.SessionID, canonicalOps, editor)
+	session, err := s.prepareOntologyEditSession(ctx, defs, req.SessionID, req.Ops)
 	if err != nil {
 		return OntologyEditSessionResponse{}, err
 	}
 	return s.buildOntologyEditSessionResponse(ctx, session, defs, false, false)
+}
+
+func (s *Server) prepareOntologyEditSession(ctx context.Context, defs *ontologyDefinitions, sessionID string, ops []OntologyEditOp) (*ontologyEditSession, error) {
+	now := time.Now()
+	canonicalOps, err := s.canonicalizeOntologyEditOps(ctx, defs, ops)
+	if err != nil {
+		return nil, err
+	}
+	canonicalOps, err = s.reduceOntologyEditOps(ctx, defs, canonicalOps)
+	if err != nil {
+		return nil, err
+	}
+	editor, err := s.replayOntologyEditOps(defs, canonicalOps)
+	if err != nil {
+		return nil, err
+	}
+	return s.createOntologyEditSession(now, sessionID, canonicalOps, editor)
 }
 
 func (s *Server) getOntologyEditSessionResponse(ctx context.Context, sessionID string) (OntologyEditSessionResponse, error) {

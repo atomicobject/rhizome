@@ -14,11 +14,7 @@ import {
   type ReactNode,
 } from "react";
 
-import {
-  commitOntologyEditSession,
-  createOntologyEditSession,
-  deleteOntologyEditSession,
-} from "../src/api/client";
+import { applyOntologyEdits } from "../src/api/client";
 import type { OntologyEditOp } from "../src/api/types";
 import {
   EDIT_SESSION_HELLO_MESSAGE,
@@ -87,16 +83,7 @@ export function setFieldOp(target: NodeTarget, field: string, value: FieldValue)
 
 /** Commit ops in a one-off edit session. Throws when Rhizome does not commit them. */
 export async function commitOps(ops: OntologyEditOp[]) {
-  const session = await createOntologyEditSession(ops);
-  let committed;
-
-  // Sessions have no expiry and reserve their note, so the session is deleted
-  // whether the commit succeeded, conflicted, or threw.
-  try {
-    committed = await commitOntologyEditSession(session.sessionId);
-  } finally {
-    await deleteOntologyEditSession(session.sessionId).catch(() => null);
-  }
+  const committed = await applyOntologyEdits(ops);
 
   if (committed.outcome === "committed" || committed.outcome === "unchanged") return committed;
 
@@ -224,7 +211,7 @@ function workspaceHost() {
 }
 
 export type EditWriter = {
-  /** Where writes go: staged in the workspace session, or committed one by one. */
+  /** Where writes go: staged in the workspace session, or committed immediately. */
   target: "workspace" | "immediate";
   /** The session reads reflect; null reads committed state. */
   session: StagedSession;

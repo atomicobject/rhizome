@@ -500,6 +500,7 @@ func (s *Server) publicCapabilities(ctx context.Context) (PublicCapabilitiesResp
 		EditSessions: PublicEditSessionsInfo{
 			Available: true,
 			Endpoints: []string{
+				"/api/v1/edits",
 				"/api/v1/edit-sessions",
 				"/api/v1/edit-sessions/{id}",
 				"/api/v1/edit-sessions/{id}/stage",

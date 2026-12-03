@@ -886,6 +886,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/edits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Commit a batch of ontology edits in one request
+     * @description Applies the operations in one commit. The server releases the temporary edit session and its reservations before responding.
+     */
+    post: operations["applyPublicOntologyEdits"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/edit-sessions": {
     parameters: {
       query?: never;
@@ -5194,6 +5214,50 @@ export interface operations {
         };
       };
       503: components["responses"]["IndexInitializing"];
+    };
+  };
+  applyPublicOntologyEdits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          ops: components["schemas"]["OntologyEditOp"][];
+        };
+      };
+    };
+    responses: {
+      /** @description Canonical commit result, either committed or unchanged */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OntologyEditSessionResponse"];
+        };
+      };
+      /** @description Invalid edit request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Edit conflict. No operations were committed. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OntologyEditSessionResponse"];
+        };
+      };
     };
   };
   createPublicEditSession: {
