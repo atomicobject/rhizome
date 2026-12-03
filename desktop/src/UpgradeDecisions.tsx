@@ -14,6 +14,17 @@ const agentNames = { claude: "Claude Code", codex: "Codex", antigravity: "Antigr
 // a small model's context: 12 KB per file, 400 KB in all.
 const summaryDiffLimit = (files: number) => Math.min(12_000, Math.floor(400_000 / files));
 
+/** Renders a file's diff only while it is open; diffs can be large. */
+function Comparison({ path, diff }: { path: string; diff: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Compare with Rhizome's version</summary>
+      {open && <FileDiff path={path} diff={diff} />}
+    </details>
+  );
+}
+
 export function UpgradeDecisions({
   decisions,
   choices,
@@ -118,12 +129,7 @@ export function UpgradeDecisions({
               ))}
             </p>
           )}
-          {decision.diff && (
-            <details>
-              <summary>Compare with Rhizome's version</summary>
-              <FileDiff path={decision.path} diff={decision.diff} />
-            </details>
-          )}
+          {decision.diff && <Comparison path={decision.path} diff={decision.diff} />}
         </div>
       ))}
     </div>

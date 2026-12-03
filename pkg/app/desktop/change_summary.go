@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/atomicobject/rhizome/pkg/app/agentchat"
 	"github.com/atomicobject/rhizome/pkg/harness"
@@ -35,6 +36,8 @@ type ChangeSummaries struct {
 // summaryFamilies is each agent's small, fast model family. Antigravity has
 // no tool-free generation mode, so it has none.
 var summaryFamilies = map[harness.Kind]string{harness.KindClaude: "haiku", harness.KindCodex: "luna"}
+
+const summaryTimeout = 3 * time.Minute
 
 const summarySchema = `{"type":"object","additionalProperties":false,"required":["summaries"],"properties":{"summaries":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["path","summary"],"properties":{"path":{"type":"string"},"summary":{"type":"string"}}}}}}`
 
@@ -66,6 +69,10 @@ func (s *Service) SummarizeChanges(ctx context.Context, changes []ChangeInput) (
 	} else if kind == harness.KindClaude {
 		request.Model = "haiku"
 	}
+	// Ends the agent's call before the native host's five-minute bridge
+	// timeout kills this process and orphans it.
+	ctx, cancel := context.WithTimeout(ctx, summaryTimeout)
+	defer cancel()
 	result, err := drivers[kind].Generate(ctx, request)
 	if err != nil {
 		return ChangeSummaries{}, problem("summary_failed", fmt.Sprintf("Could not summarize the changes: %v", err))

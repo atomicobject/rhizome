@@ -1,3 +1,4 @@
+import { memo } from "react";
 import hljs from "highlight.js/lib/core";
 import bash from "highlight.js/lib/languages/bash";
 import css from "highlight.js/lib/languages/css";
@@ -177,7 +178,7 @@ function Code({ row, language }: { row: Line; language?: string }) {
 
 const signs = { context: " ", removed: "−", added: "+" };
 
-export function FileDiff({ path, diff }: { path: string; diff: string }) {
+export const FileDiff = memo(function FileDiff({ path, diff }: { path: string; diff: string }) {
   const language = byExtension[path.slice(path.lastIndexOf(".") + 1).toLowerCase()];
   const rows = parse(diff);
   return (
@@ -235,4 +236,4 @@ export function FileDiff({ path, diff }: { path: string; diff: string }) {
       </table>
     </div>
   );
-}
+});

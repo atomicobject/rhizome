@@ -284,9 +284,9 @@ it("defers every decision, summarizes each one, and shows which side of the diff
     changes: decisions.map(({ path, kind, diff }) => ({ path, kind, diff })),
   });
   expect(screen.getByText(`From ${decisions[0].from}`)).toBeVisible();
-  expect(screen.getByRole("table", { hidden: true })).not.toBeVisible();
+  expect(screen.queryByRole("table", { hidden: true })).toBeNull();
   fireEvent.click(screen.getByText("Compare with Rhizome's version"));
-  expect(screen.getByRole("columnheader", { name: "Yours" })).toBeVisible();
+  expect(await screen.findByRole("columnheader", { name: "Yours" })).toBeVisible();
   expect(screen.getByLabelText("In your file now")).toBeVisible();
   expect(screen.getByText("old").tagName).toBe("MARK");
   expect(screen.getByText("new").tagName).toBe("MARK");
