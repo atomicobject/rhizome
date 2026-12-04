@@ -14,9 +14,9 @@ import {
   useViewContext,
   useViewParams,
 } from "@rhizome/kit";
-import { ledgerRows, liveEntry, storyState } from "./lib/model.mjs";
+import { deliveredWith, ledgerRows, liveEntry, storyState } from "./lib/model.mjs";
 import { openEffort, recordDecision, request } from "./lib/requests.mjs";
-import { useDelivery, type Context } from "./data.tsx";
+import { useDelivery, type Context, type Effort } from "./data.tsx";
 import { Locator, kindLabel } from "./atlas.tsx";
 import { questionsOf } from "./decisions.tsx";
 import {
@@ -29,13 +29,15 @@ import {
 } from "./record-parts.tsx";
 import {
   EffortLink,
+  InlineText,
   Notices,
   RecordLink,
-  Request,
+  RowRequest,
   StateMark,
   VIEW,
   ViewLink,
   day,
+  idInTitle,
   plural,
 } from "./parts.tsx";
 
@@ -130,11 +132,14 @@ function Story({
   story,
   specPath,
   focused,
+  shared,
 }: {
   ctx: Context | null;
   story: StoryRead;
   specPath: string;
   focused: boolean;
+  /** The stories' efforts are named once above, so the row leaves them out. */
+  shared: boolean;
 }) {
   const derived = ctx
     ? storyState(
@@ -149,7 +154,7 @@ function Story({
         ctx,
       )
     : null;
-  const efforts = ctx?.frozenBy.get(story.id) ?? [];
+  const efforts = shared ? [] : (ctx?.frozenBy.get(story.id) ?? []);
   const criteria = story.acceptanceCriteria?.criteria ?? [];
   return (
     <article
@@ -159,33 +164,22 @@ function Story({
     >
       <div className="aed-row-head">
         <h3 className="aed-move-title">{story.title}</h3>
-        <span className="aed-id">{story.id}</span>
+        {!idInTitle(story.id, story.title) && <span className="aed-id">{story.id}</span>}
         <span className="aed-row-end">
           {derived ? <StateMark state={derived.key} label={derived.label} /> : null}
           <span className="aed-authored"> · authored {story.status}</span>
         </span>
       </div>
       {story.summary && <p className="aed-prose">{story.summary}</p>}
-      <div className="aed-row-meta">
-        {derived && <span>{derived.reason}</span>}
-        {efforts.map((e) => {
-          const entry = ctx ? liveEntry(e, ctx) : null;
-          const landing = ctx?.history?.efforts?.[e.path];
-          const pr = entry?.ref.pr
-            ? `#${entry.ref.pr.number}`
-            : landing?.pr
-              ? `#${landing.pr}`
-              : (e.pullRequests[0] ?? null);
-          return (
-            <span key={e.path}>
-              <EffortLink effort={e} refName={entry?.ref.name} tip={entry?.ref.tip}>
-                {e.name}
-              </EffortLink>
-              {pr ? ` ${pr}` : ""}
-            </span>
-          );
-        })}
-      </div>
+      {(efforts.length > 0 || derived?.key === "satisfied") && !shared && (
+        <div className="aed-row-meta">
+          {/* The efforts carry the evidence; with none, the reason says what was read. */}
+          {!efforts.length && derived && <span>{derived.reason}</span>}
+          {efforts.map((e) => (
+            <EffortFact key={e.path} ctx={ctx!} effort={e} />
+          ))}
+        </div>
+      )}
       {criteria.length > 0 && (
         <details className="aed-fold" open={focused}>
           <summary>
@@ -206,6 +200,23 @@ function Story({
         </details>
       )}
     </article>
+  );
+}
+
+/** An effort that froze a story: its title, its pull request, and where it is. */
+function EffortFact({ ctx, effort }: { ctx: Context; effort: Effort }) {
+  const entry = liveEntry(effort, ctx);
+  const pr = entry?.ref.pr
+    ? `#${entry.ref.pr.number}`
+    : (deliveredWith(effort, ctx).pullRequests[0] ?? null);
+  return (
+    <span>
+      <EffortLink effort={effort} refName={entry?.ref.name} tip={entry?.ref.tip}>
+        {effort.name}
+      </EffortLink>
+      {pr ? ` ${pr}` : ""}
+      <span className="aed-faint"> · {ctx.positions.get(effort.path)?.label.toLowerCase()}</span>
+    </span>
   );
 }
 
@@ -282,6 +293,14 @@ export default function SpecPage() {
   const questions = questionsOf(spec?.openQuestions?.content);
   const locator = { id: spec?.id, title: spec?.title, path };
   const retired = spec?.specStatus === "archived" || spec?.specStatus === "superseded";
+  // When every story was frozen by the same efforts, they are named once above the stories.
+  const frozen = stories.map((s) => ctx?.frozenBy.get(s.id) ?? []);
+  const sharedEfforts =
+    stories.length > 1 &&
+    frozen[0].length > 0 &&
+    frozen.every((f) => f.map((e) => e.path).join() === frozen[0].map((e) => e.path).join())
+      ? frozen[0]
+      : null;
   const ready =
     ctx && !retired
       ? stories.filter(
@@ -329,15 +348,18 @@ export default function SpecPage() {
                 <ViewLink view={VIEW.trace} params={{ path }}>
                   Trace
                 </ViewLink>
+                <RowRequest
+                  shown
+                  label="Revise this spec"
+                  text={request({
+                    route: "specify",
+                    ask: "Help me revise this spec: ask what should change, then edit stories, criteria, and requirements on a branch.",
+                    records: [locator],
+                    write: true,
+                  })}
+                />
               </>
             )
-          }
-          aside={
-            ctx && spec?.id ? (
-              <Section title="Where it sits" caption="Every spec by kind; this one is marked.">
-                <Locator ctx={ctx} specId={spec.id} />
-              </Section>
-            ) : null
           }
         >
           {() =>
@@ -345,35 +367,43 @@ export default function SpecPage() {
               <div className="aed-record">
                 <Notices items={notices} />
                 {spec.summary && <p className="aed-outcome">{spec.summary}</p>}
-                <div className="aed-acts">
-                  <Request
-                    label="Revise"
-                    text={request({
-                      route: "specify",
-                      ask: "Help me revise this spec: ask what should change, then edit stories, criteria, and requirements on a branch.",
-                      records: [locator],
-                      write: true,
-                    })}
-                  />
-                </div>
                 {ctx && spec.id && <Lineage ctx={ctx} specId={spec.id} />}
+                {ctx && spec.id && (
+                  <Section title="Where it sits">
+                    <Locator ctx={ctx} specId={spec.id} />
+                  </Section>
+                )}
                 {stories.length > 0 && (
                   <Section
                     title="Stories"
                     caption={
-                      focusStory
-                        ? undefined
-                        : "Criteria fold under each story; a story opened from a link shows its own."
+                      sharedEfforts && ctx ? (
+                        <>
+                          All {stories.length} frozen into{" "}
+                          {sharedEfforts.map((e, i) => (
+                            <span key={e.path}>
+                              {i > 0 && ", "}
+                              <EffortFact ctx={ctx} effort={e} />
+                            </span>
+                          ))}
+                          .
+                        </>
+                      ) : undefined
                     }
                     count={stories.length}
                     controls={
                       ready.length > 0 && (
-                        <Request
+                        <RowRequest
+                          shown
                           text={openEffort(
                             ready.map((s) => ({ id: s.id, title: s.title, path })),
                             locator,
                           )}
-                          label={`${ready.length} ready`}
+                          label={
+                            ready.length === 1
+                              ? "Open an effort for the ready story"
+                              : `Open an effort for the ${ready.length} ready`
+                          }
                         />
                       )
                     }
@@ -386,6 +416,7 @@ export default function SpecPage() {
                           story={s}
                           specPath={path}
                           focused={s.id === focusStory}
+                          shared={Boolean(sharedEfforts)}
                         />
                       ))}
                     </div>
@@ -400,12 +431,18 @@ export default function SpecPage() {
                   <Section
                     title="Open questions"
                     count={questions.length}
-                    controls={<Request text={recordDecision(locator, questions[0])} />}
+                    controls={
+                      <RowRequest
+                        shown
+                        label="Decide the first"
+                        text={recordDecision(locator, questions[0])}
+                      />
+                    }
                   >
                     <ul className="aed-rows">
                       {questions.map((q) => (
                         <li key={q} className="aed-prose">
-                          {q}
+                          <InlineText text={q} />
                         </li>
                       ))}
                     </ul>
@@ -420,18 +457,14 @@ export default function SpecPage() {
                     <span className="aed-muted">requests an agent drafts on a branch</span>
                   </summary>
                   <div className="aed-fold-body aed-acts">
-                    <Request
-                      label="Revise stories or criteria"
-                      text={request({
-                        route: "specify",
-                        ask: "Revise this spec's stories and acceptance criteria with me.",
-                        records: [locator],
-                        write: true,
-                      })}
+                    <RowRequest
+                      shown
+                      label="Record a decision"
+                      text={recordDecision(locator, null)}
                     />
-                    <Request label="Record a decision" text={recordDecision(locator, null)} />
                     {spec.specStatus !== "superseded" && (
-                      <Request
+                      <RowRequest
+                        shown
                         label="Supersede this spec"
                         text={request({
                           route: "specify",

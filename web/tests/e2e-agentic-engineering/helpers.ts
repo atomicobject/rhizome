@@ -35,16 +35,17 @@ export const workspace = (variant: string, minute: string) =>
 export const tab = (f: FrameLocator, label: string) =>
   f.getByRole("tab", { name: new RegExp(`^${label}\\s*\\d*$`) });
 
-/**
- * The text a request button hands to chat: switch its menu to Copy, press it, and read the
- * clipboard. Needs clipboard permissions on the context.
- */
-export async function requestText(page: Page, scope: Locator) {
-  await scope.getByRole("button", { name: "More ways to use this request" }).first().click();
-  await content(page).getByRole("menuitemradio", { name: "Copy request" }).click();
-  await expect(content(page).getByText("Copied.", { exact: true }).first()).toBeVisible();
+/** The text a row request drafts: press it and read the chat composer the draft lands in. */
+export async function draftedRequest(page: Page, scope: Locator, label: string) {
+  await scope.getByRole("button", { name: label }).first().click();
 
-  return page.evaluate(() => navigator.clipboard.readText());
+  const message = page
+    .getByRole("complementary", { name: "Chat" })
+    .getByRole("textbox", { name: "Message" });
+
+  await expect(message).not.toHaveValue("");
+
+  return message.inputValue();
 }
 
 export async function capture(page: Page, info: TestInfo, scenario: string) {

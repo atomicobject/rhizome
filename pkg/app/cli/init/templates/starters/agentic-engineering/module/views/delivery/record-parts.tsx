@@ -24,35 +24,46 @@ export type DecisionItem = {
 
 /** A record's decisions; `focus` (a decision ref) highlights one and gives it an anchor. */
 export function DecisionItems({ items, focus }: { items: DecisionItem[]; focus: string | null }) {
+  // Who decided is named on each decision that records it; a missing one is said once.
+  const unattributed = items.filter((d) => !d.by?.displayName).length;
   return (
-    <ul className="aed-rows">
-      {items.map((d) => {
-        const heading = decisionHeading(d.title);
-        const rest = d.title.replace(/^\s*\*\*[^*]+\*\*\s*/, "").trim();
-        const status = d.status ?? "accepted";
-        return (
-          <li
-            key={d.ref.ref}
-            id={`decision-${d.ref.ref}`}
-            className={d.ref.ref === focus ? "aed-hit" : undefined}
-          >
-            <div className="aed-row-head">
-              <strong>{heading}</strong>
-              {status !== "accepted" && <span className="aed-tag">{status}</span>}
-              {d.decided && <span className="aed-row-end aed-muted aed-num">{day(d.decided)}</span>}
-            </div>
-            {rest && rest !== heading && <p className="aed-prose">{rest}</p>}
-            <div className="aed-row-meta">
-              {d.question && <span>Question: {d.question}</span>}
-              <span>
-                {d.by?.displayName ? `by ${d.by.displayName}` : "who decided is not recorded"}
-              </span>
-              {d.why && <span>Why: {d.why}</span>}
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      {unattributed > 0 && (
+        <p className="aed-cap">
+          {unattributed === items.length
+            ? "None records who decided."
+            : `${unattributed} of ${items.length} do not record who decided.`}
+        </p>
+      )}
+      <ul className="aed-rows">
+        {items.map((d) => {
+          const heading = decisionHeading(d.title);
+          const rest = d.title.replace(/^\s*\*\*[^*]+\*\*\s*/, "").trim();
+          const status = d.status ?? "accepted";
+          return (
+            <li
+              key={d.ref.ref}
+              id={`decision-${d.ref.ref}`}
+              className={d.ref.ref === focus ? "aed-hit" : undefined}
+            >
+              <div className="aed-row-head">
+                <strong>{heading}</strong>
+                {status !== "accepted" && <span className="aed-tag">{status}</span>}
+                {d.decided && (
+                  <span className="aed-row-end aed-muted aed-num">{day(d.decided)}</span>
+                )}
+              </div>
+              {rest && rest !== heading && <p className="aed-prose">{rest}</p>}
+              <div className="aed-row-meta">
+                {d.question && <span>Question: {d.question}</span>}
+                {d.by?.displayName && <span>by {d.by.displayName}</span>}
+                {d.why && <span>Why: {d.why}</span>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }
 

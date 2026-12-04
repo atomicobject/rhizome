@@ -3,11 +3,11 @@ import {
   area,
   capture,
   content,
+  draftedRequest,
   home,
   noOverflow,
   panel,
   record,
-  requestText,
   specPath,
   specTitle,
   tab,
@@ -136,12 +136,11 @@ test("criteria links open the notes they name, resolved from the spec", async ({
   ).toBeVisible();
 });
 
-test("a spec request names its skill route and the spec", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+test("a spec request names its skill route and the spec", async ({ page }) => {
   await page.goto(record(specPath));
   const article = content(page).getByRole("article", { name: specTitle });
   await expect(article.getByRole("heading", { name: specTitle, level: 1 })).toBeVisible();
-  const text = await requestText(page, article);
+  const text = await draftedRequest(page, article, "Revise this spec");
   expect(text).toContain("specify");
   expect(text).toContain(specPath);
 });

@@ -1,7 +1,7 @@
 // Work in flight: efforts on a branch, in review, or landed and still open, each with its derived
 // position, the evidence for it, and its gate track. Shared by Home and Work › In flight.
-import { effortPosition, gateTrack, liveEntry } from "./lib/model.mjs";
-import { closeEffort, resumeEffort, reviewChange } from "./lib/requests.mjs";
+import { changeRequest, effortPosition, gateTrack, liveEntry, reviewState } from "./lib/model.mjs";
+import { closeEffort, modelRequest, resumeEffort, reviewChange } from "./lib/requests.mjs";
 import type { Context, Effort } from "./data.tsx";
 import { EffortLink, GateTrack, RowRequest, ViewLink, VIEW, plural } from "./parts.tsx";
 
@@ -45,12 +45,37 @@ export const effortLocator = (r: FlightRow) => ({
   ref: r.effort.onDefault ? null : r.refName,
 });
 
-function requestFor(r: FlightRow) {
-  const at = effortLocator(r);
-  if (r.position.key === "in-review")
-    return reviewChange(at, r.pr ? `#${r.pr.number}` : null, r.position.reason);
-  if (r.position.key === "landed-open") return closeEffort(at, r.position.reason);
-  return resumeEffort(at, r.position.reason);
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+/** A change's state in words, said alike on Home and In flight: what blocks its pull request, or its position. */
+export function changeState(ctx: Context, r: FlightRow) {
+  const read = reviewState(r.effort, ctx);
+  if (read) return cap(read.blockers.length ? read.blockers.join(", ") : "ready to merge");
+  return r.position.label;
+}
+
+/**
+ * A change's request and the action that names it, alike on Home, In flight, and the effort pages:
+ * the pull request's request when one was read, else close a landed effort or resume a branch.
+ */
+export function changeAction(
+  ctx: Context,
+  effort: Effort,
+  position: { key: string; reason: string } | null | undefined,
+  at: Parameters<typeof closeEffort>[0],
+  entry?: Parameters<typeof changeRequest>[2],
+) {
+  const pr = changeRequest(effort, ctx, entry ?? liveEntry(effort, ctx));
+  if (pr) return { label: pr.ask, text: modelRequest(pr, [at]), draft: pr.blocked };
+  if (position?.key === "in-review")
+    return {
+      label: "Check it is ready to merge",
+      text: reviewChange(at, null, position.reason),
+      draft: false,
+    };
+  if (position?.key === "landed-open")
+    return { label: "Close it", text: closeEffort(at, position.reason), draft: true };
+  return { label: "Resume it", text: resumeEffort(at, position?.reason), draft: true };
 }
 
 export function FlightItem({ ctx, row }: { ctx: Context; row: FlightRow }) {
@@ -77,18 +102,8 @@ export function FlightItem({ ctx, row }: { ctx: Context; row: FlightRow }) {
             {pr.isDraft ? " (draft)" : ""}
           </a>
         )}
-        <span>{position.reason}</span>
-        <RowRequest
-          text={requestFor(row)}
-          draft={position.key !== "in-review"}
-          label={
-            position.key === "in-review"
-              ? "Check it is ready to merge"
-              : position.key === "landed-open"
-                ? "Close it"
-                : "Resume it"
-          }
-        />
+        <span>{position.key === "in-review" ? changeState(ctx, row) : position.reason}</span>
+        <RowRequest shown {...changeAction(ctx, effort, position, effortLocator(row))} />
       </p>
     </li>
   );

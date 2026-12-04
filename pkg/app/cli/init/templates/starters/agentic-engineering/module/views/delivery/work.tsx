@@ -7,7 +7,17 @@ import { useCurrentUser, useDelivery } from "./data.tsx";
 import { FLIGHT, FlightList, flightRows } from "./inflight.tsx";
 import { OwedTab } from "./owed.tsx";
 import { ShippedTab } from "./river.tsx";
-import { AreaHeader, AreaTabs, Notices, Page, VIEW, ViewLink, plural, useTab } from "./parts.tsx";
+import {
+  About,
+  AreaHeader,
+  AreaTabs,
+  Notices,
+  Page,
+  VIEW,
+  ViewLink,
+  plural,
+  useTab,
+} from "./parts.tsx";
 
 export function WorkArea() {
   const { ctx, query, notices } = useDelivery({ live: true, history: true });
@@ -85,9 +95,13 @@ export function WorkArea() {
             </p>
           )}
           <p className="aed-cap">
-            Positions are exclusive and derived in order: in review, on a branch (quiet after seven
-            days without a commit), landed and still open. Branches are compared with the default
-            branch by path, so a squash merge leaves nothing behind.
+            Efforts on a branch, in review, or landed and still open.
+            <About>
+              Positions are exclusive and derived in order: in review, on a branch (quiet after
+              seven days without a commit), then landed and still open. Branches are compared with
+              the default branch by path, so a squash merge leaves nothing behind. The marks run
+              plan, change, then landing; a filled mark is met.
+            </About>
           </p>
           {shown.length ? (
             <FlightList ctx={ctx} rows={shown} />

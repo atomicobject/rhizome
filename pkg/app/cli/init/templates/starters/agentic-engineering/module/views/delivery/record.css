@@ -83,9 +83,9 @@
   color: var(--text-muted);
   font-weight: 500;
 }
+/* A focused item: a neutral tint, since teal is kept for links. */
 .aed-hit {
-  background: color-mix(in srgb, var(--link) 9%, transparent);
-  box-shadow: inset 3px 0 0 var(--link);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 
 /* ---- Stories on a spec page ---- */

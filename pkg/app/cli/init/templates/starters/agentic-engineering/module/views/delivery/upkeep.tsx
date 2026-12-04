@@ -4,11 +4,12 @@
 // request per group and a quiet request per row.
 import { useEffect } from "react";
 import { Section, sectionStatus, useMarkReady, useViewParams } from "@rhizome/kit";
-import { deliveredWith, driftGrid, liveEntry, upkeep } from "./lib/model.mjs";
+import { deliveredWith, driftGrid, liveEntry, retiredSpec, upkeep } from "./lib/model.mjs";
 import { fixRecords, modelRequest, settleStories } from "./lib/requests.mjs";
 import { useDelivery, type Context } from "./data.tsx";
 import "./charts.css";
 import {
+  About,
   AreaHeader,
   AreaTabs,
   InlineText,
@@ -165,6 +166,10 @@ function DriftTab({ ctx }: { ctx: Context }) {
   // Only drift is shaded, so the healthy ready backlog never reads as the loudest cell.
   const max = Math.max(1, ...grid.drift.map(([r, c]) => grid.cells[r][c].length));
   const isDrift = (r: string, c: string) => grid.drift.some(([dr, dc]) => dr === r && dc === c);
+  // Next leaves archived and superseded specs out of ready; the grid counts every story, so say so.
+  const retired = grid.cells.ready.open.filter((id) =>
+    retiredSpec(ctx.specsById.get(ctx.storiesById.get(id)?.specId ?? "")),
+  ).length;
   return (
     <>
       <figure>
@@ -220,11 +225,16 @@ function DriftTab({ ctx }: { ctx: Context }) {
           </tbody>
         </table>
         <figcaption className="aed-cap">
-          Every story, {grid.total} in all, by its authored status (rows) and what the efforts that
-          froze it show (columns). Only drift is shaded, deeper with the count: stories delivered
-          but still authored draft or ready, which Settle lists with previews. Authored satisfied
-          with no effort reads as no effort recorded, which is not drift. Each other count opens its
-          stories below, by spec.
+          All {grid.total} stories, authored status against what their efforts show. Shaded cells
+          are drift; select a count to list its stories.
+          {retired > 0 &&
+            ` Ready, in no effort includes ${retired} in archived or superseded specs, which Next leaves out.`}
+          <About>
+            Rows are the authored status; columns are what the efforts that froze each story show.
+            Shading deepens with the count. Drift is a story delivered but still authored draft or
+            ready, which Settle lists with previews. Authored satisfied with no effort reads as no
+            effort recorded, which is not drift.
+          </About>
         </figcaption>
       </figure>
       {selected && isDrift(row, col) ? (
@@ -411,10 +421,10 @@ export default function UpkeepArea() {
   }, [ctx, markReady]);
   const u = ctx ? upkeep(ctx) : { drift: [], unclosed: [], recordGaps: [] };
   const grid = ctx ? driftGrid(ctx) : null;
-  const drifting = grid ? grid.drift.reduce((n, [r, c]) => n + grid.cells[r][c].length, 0) : 0;
   const tabs = [
     { value: "settle", label: "Settle", count: u.drift.length },
-    { value: "drift", label: "Drift", count: drifting },
+    // Drift's shaded cells are Settle's stories, so the tab carries no second count.
+    { value: "drift", label: "Drift" },
     { value: "unclosed", label: "Unclosed", count: u.unclosed.length },
     { value: "gaps", label: "Record gaps", count: u.recordGaps.length },
   ];

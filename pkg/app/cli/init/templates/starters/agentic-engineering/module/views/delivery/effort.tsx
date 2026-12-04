@@ -14,7 +14,8 @@ import {
   useViewParams,
 } from "@rhizome/kit";
 import { gateTrack, liveEntry, owedChecks, reviewRounds, storyState } from "./lib/model.mjs";
-import { closeEffort, resumeEffort, reviewChange } from "./lib/requests.mjs";
+import { closeEffort, resumeEffort } from "./lib/requests.mjs";
+import { changeAction } from "./inflight.tsx";
 import { RoundLine } from "./rounds.tsx";
 import { useDelivery, type Context, type Effort } from "./data.tsx";
 import { OwedPreview } from "./owed.tsx";
@@ -30,13 +31,15 @@ import {
   GateTrack,
   Notices,
   RecordLink,
-  Request,
+  RowRequest,
+  STATE_LABEL,
   StateMark,
   StoryLink,
   VIEW,
   ViewLink,
   WritePreview,
   day,
+  idInTitle,
   plural,
 } from "./parts.tsx";
 
@@ -259,15 +262,26 @@ function FrozenStories({ ctx, effort }: { ctx: Context; effort: Effort }) {
     story: ctx.storiesById.get(id),
   }));
   if (!stories.length) return <p className="aed-cap">No stories are frozen into this effort.</p>;
+  // A state every story shares is said once above them; each row keeps only its mark.
+  const keys = new Set(stories.map(({ story }) => (story ? storyState(story, ctx).key : "none")));
+  const one = stories.length > 1 && keys.size === 1 ? [...keys][0] : null;
   return (
     <>
+      {one && (
+        <p className="aed-cap">
+          All {stories.length} {(STATE_LABEL[one] ?? "not indexed").toLowerCase()}.
+        </p>
+      )}
       <ul className="aed-cells-list">
         {stories.map(({ id, story }) => {
           const state = story ? storyState(story, ctx) : null;
           const spec = story ? ctx.specsById.get(story.specId) : null;
           return (
             <li key={id} className="aed-row-head">
-              <StateMark state={state?.key ?? "none"} label={state ? undefined : "not indexed"} />
+              <StateMark
+                state={state?.key ?? "none"}
+                label={one ? "" : state ? undefined : "not indexed"}
+              />
               {story ? (
                 <StoryLink
                   story={{ id, path: story.path }}
@@ -279,9 +293,9 @@ function FrozenStories({ ctx, effort }: { ctx: Context; effort: Effort }) {
               ) : (
                 <span className="aed-muted">{id}</span>
               )}
-              <span className="aed-id">{id}</span>
+              {!(story && idInTitle(id, story.title)) && <span className="aed-id">{id}</span>}
               {/* A reason that names this effort repeats the page it is on. */}
-              {state && !state.reason.includes(effort.id) && (
+              {!one && state && !state.reason.includes(effort.id) && (
                 <span className="aed-faint">{state.reason}</span>
               )}
             </li>
@@ -354,8 +368,6 @@ export default function EffortPage() {
   const decisions = read?.decisions?.decisions ?? [];
   const ledger = reviewRounds(read?.reviewLedger?.content);
   const locator = { id: read?.id, title: read?.name ?? read?.title, path };
-  const live = effort && ctx ? liveEntry(effort, ctx) : null;
-  const pr = live?.ref.pr ? `#${live.ref.pr.number}` : null;
   const open = read?.status === "planned" || read?.status === "active";
   return (
     <main className="aed-page">
@@ -408,14 +420,13 @@ export default function EffortPage() {
                 {read.summary && <p className="aed-outcome">{read.summary}</p>}
                 {(open || position?.key === "in-review") && (
                   <div className="aed-acts">
-                    {position?.key === "in-review" ? (
-                      <Request
-                        text={reviewChange(locator, pr)}
-                        label="Ask for a merge check"
-                        draft={false}
+                    {position?.key !== "landed-open" && (
+                      <RowRequest
+                        shown
+                        {...(ctx && effort
+                          ? changeAction(ctx, effort, position, locator)
+                          : { label: "Resume it", text: resumeEffort(locator), draft: true })}
                       />
-                    ) : (
-                      <Request text={resumeEffort(locator)} label="Resume" draft={false} />
                     )}
                     {open && !workspace && (
                       <WritePreview

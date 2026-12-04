@@ -487,7 +487,7 @@ export function effortPosition(effort, ctx, entry = liveEntry(effort, ctx)) {
     const prFact = ctx.reads.gh ? 'no open pull request' : `pull request state not read${ctx.live?.read?.reason ? ` (${ctx.live.read.reason})` : ''}`;
     return {
       key: 'on-branch', label: quiet ? 'On a branch, quiet' : 'On a branch',
-      reason: `Changed on ${entry.ref.name}, ${where}; ${prFact}${age === null ? '' : `; last commit ${plural(age, 'day')} ago`}.`,
+      reason: `Changed on ${entry.ref.name}, ${where}; ${prFact}${age === null ? '' : age <= 0 ? '; last commit today' : `; last commit ${plural(age, 'day')} ago`}.`,
     };
   }
   if (!effort.onDefault) return { key: 'on-branch', label: 'On a branch', reason: `Not on ${base}, and no branch that was read has it (uncommitted, or its ref was not reported).` };
@@ -549,9 +549,11 @@ export function readyBySpec(ctx) {
 
 const prOf = (effort, ctx) => liveEntry(effort, ctx)?.ref.pr ?? null;
 
-/** An effort's pull request with what blocks it from merging; null when no pull request is read. */
-export function reviewState(effort, ctx) {
-  const entry = liveEntry(effort, ctx);
+/**
+ * An effort's pull request with what blocks it from merging; null when no pull request is read.
+ * `entry` names the live ref to read, as on a branch's page; by default the one liveEntry picks.
+ */
+export function reviewState(effort, ctx, entry = liveEntry(effort, ctx)) {
   const pr = entry?.ref.pr;
   return pr ? { pr, entry, blockers: prBlockers(pr, entry.snapshot.status ?? effort.status) } : null;
 }
@@ -568,6 +570,29 @@ export function prBlockers(pr, snapshotStatus) {
   else if (pr.mergeable !== 'MERGEABLE') out.push('mergeability is not checked yet');
   if (snapshotStatus !== 'complete') out.push(`the effort is not closed on the branch (status ${snapshotStatus || 'unset'})`);
   return out;
+}
+
+/**
+ * What to ask about an effort's pull request, alike on Home, In flight, and the effort pages: close
+ * the effort on its branch first, clear what blocks the pull request, or confirm it is ready.
+ * `ask` names the action for the control that sends it. Null when no live pull request was read.
+ * @param {Effort} e
+ * @param {Context} ctx
+ * @param {{ ref: LiveRef, snapshot: RefEffort } | null} [entry]
+ */
+export function changeRequest(e, ctx, entry = liveEntry(e, ctx)) {
+  const read = reviewState(e, ctx, entry);
+  if (!read) return null;
+  const { pr, blockers } = read;
+  const on = read.entry.ref.name;
+  if (!blockers.length)
+    return { route: 'review', ask: 'Check it is ready to merge', blocked: false,
+      text: `Confirm PR #${pr.number} (${e.path} on ${on}) is ready to merge, then report what is left for me.` };
+  return blockers.some(b => b.includes('effort'))
+    ? { route: 'close', ask: 'Close it on the branch', blocked: true,
+      text: `Close ${e.path} on ${on} before PR #${pr.number} merges.` }
+    : { route: 'review', ask: 'Unblock it', blocked: true,
+      text: `Unblock PR #${pr.number} for ${e.path}: ${blockers.join(', ')}.` };
 }
 
 /**
@@ -590,7 +615,7 @@ export function needsYou(ctx, opts = {}) {
   for (const { e, pr, entry } of ready) {
     all.push({ signal: 'merge-ready', key: `merge-ready:${e.path}`, title: e.name,
       reason: `PR #${pr.number} on ${entry.ref.name}: checks ${pr.checks}, review ${(pr.reviewDecision ?? 'not required').toLowerCase().replace('_', ' ')}, effort closed on the branch.`,
-      short: `#${pr.number}`, target: { path: e.path, ref: entry.ref.name, tip: entry.ref.tip, url: pr.url }, request: route('review', `Confirm PR #${pr.number} (${e.path} on ${entry.ref.name}) is ready to merge, then report what is left for me.`) });
+      short: `#${pr.number}`, target: { path: e.path, ref: entry.ref.name, tip: entry.ref.tip, url: pr.url }, request: changeRequest(e, ctx) });
   }
   const waiting = ctx.portfolio.decisions.filter(d => d.status === 'proposed' && personMatches(d.by, user));
   for (const d of waiting) {
@@ -619,10 +644,8 @@ export function needsYou(ctx, opts = {}) {
         target: { path }, request: route1, count: mineHere.length, short: e.name });
   }
   for (const { e, pr, entry, blockers } of blocked) {
-    const closeFirst = blockers.some(b => b.includes('effort'));
     all.push({ signal: 'pr-blocked', key: `pr-blocked:${e.path}`, title: e.name, reason: `PR #${pr.number} on ${entry.ref.name}: ${blockers.join(', ')}.`, short: `#${pr.number} (${blockers[0]})`,
-      target: { path: e.path, ref: entry.ref.name, tip: entry.ref.tip, url: pr.url },
-      request: route(closeFirst ? 'close' : 'review', closeFirst ? `Close ${e.path} on ${entry.ref.name} before PR #${pr.number} merges.` : `Unblock PR #${pr.number} for ${e.path}: ${blockers.join(', ')}.`) });
+      target: { path: e.path, ref: entry.ref.name, tip: entry.ref.tip, url: pr.url }, request: changeRequest(e, ctx) });
   }
   for (const e of positioned('landed-open')) {
     all.push({ signal: 'landed-open', key: `landed-open:${e.path}`, title: e.name, reason: ctx.positions.get(e.path)?.reason ?? '', short: e.id,

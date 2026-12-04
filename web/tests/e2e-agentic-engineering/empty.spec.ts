@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { area, capture, content, home, panel, requestText } from "./helpers";
+import { area, capture, content, draftedRequest, home, panel } from "./helpers";
 
 for (const colorScheme of ["light", "dark"] as const) {
   test.describe(colorScheme, () => {
@@ -7,14 +7,11 @@ for (const colorScheme of ["light", "dark"] as const) {
 
     test("a new project starts from one request to write the first spec", async ({
       page,
-      context,
     }, info) => {
-      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
       await page.goto(home);
       const start = content(page).getByRole("region", { name: "Start" });
       await expect(start.getByRole("heading", { name: "No specs or efforts yet" })).toBeVisible();
-      await expect(start.getByText("Write the first spec")).toBeVisible();
-      expect(await requestText(page, start)).toContain("specify");
+      expect(await draftedRequest(page, start, "Write the first spec")).toContain("specify");
       await expect(content(page).getByRole("region", { name: "Needs you" })).toHaveCount(0);
       await panel(page).getByText("Browse", { exact: true }).click();
       await expect(panel(page).getByRole("button", { name: /^Specs\s*0$/ })).toBeVisible();

@@ -131,6 +131,24 @@ button.aed-fact {
   font-size: 13px;
   color: var(--text-muted);
 }
+/* An owed check: its words, then its request at the end of the line. */
+.aed-check {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 14px;
+}
+.aed-check > p {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.aed-check > .aed-row-req {
+  flex: none;
+}
+@container delivery (max-width: 639px) {
+  .aed-check {
+    flex-wrap: wrap;
+  }
+}
 .aed-row-end {
   margin-left: auto;
 }
@@ -221,7 +239,8 @@ button.aed-fact {
     padding: 0;
     border: 0;
   }
-  .aed-table td:first-child {
+  .aed-table td:first-child,
+  .aed-table td[data-label="Efforts"]:has(svg) {
     flex: 1 1 100%;
   }
   .aed-table td[data-label]:not(:first-child)::before {
@@ -284,6 +303,35 @@ button.aed-fact {
 }
 .aed-legend-lg {
   font-size: 14px;
+}
+/* Home's contracts bar: every story, one segment per derived state, in the state colours. */
+.aed-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  margin: 2px 0 10px;
+}
+.aed-bar > span {
+  min-width: 2px;
+  border-radius: 2px;
+}
+.aed-bar > [data-s="satisfied"] {
+  background: var(--aed-satisfied);
+}
+.aed-bar > [data-s="delivered"] {
+  background: var(--aed-delivered);
+}
+.aed-bar > [data-s="in-flight"] {
+  background: var(--aed-inflight);
+}
+.aed-bar > [data-s="ready"] {
+  background: var(--aed-ready);
+}
+.aed-bar > [data-s="draft"] {
+  box-shadow: inset 0 0 0 1.5px var(--aed-draft);
+}
+.aed-bar > [data-s="retired"] {
+  background: var(--border);
 }
 .aed-legend > span {
   display: inline-flex;
@@ -370,27 +418,6 @@ button.aed-fact {
 }
 
 /* ---- Buttons, requests and the preview sheet ---- */
-.aed-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--surface);
-  font: 500 13px/1 var(--font-sans);
-  color: var(--text);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.aed-btn:hover {
-  background: var(--surface-tint, var(--surface-sunk));
-}
-.aed-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
 .aed-request {
   display: inline-flex;
   align-items: center;
@@ -434,8 +461,7 @@ button.aed-fact {
   }
 }
 .aed-row-meta > .aed-row-req,
-.aed-group-head > .aed-row-req,
-.aed-group-head > .aed-request {
+.aed-group-head > .aed-row-req {
   margin-left: auto;
 }
 .aed-sheet {
@@ -477,8 +503,7 @@ button.aed-fact {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .aed-table tbody tr,
-  .aed-btn {
+  .aed-table tbody tr {
     transition: background-color 120ms;
   }
 }

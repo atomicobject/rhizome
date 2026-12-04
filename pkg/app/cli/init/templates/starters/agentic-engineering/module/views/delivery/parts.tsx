@@ -12,7 +12,7 @@ import {
   workspaceViewHref,
 } from "@rhizome/kit";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@rhizome/ui";
-import { MessageSquare } from "lucide-react";
+import { Eye, MessageSquare } from "lucide-react";
 import { applyPreview } from "./lib/requests.mjs";
 import "./delivery.css";
 import "./parts.css";
@@ -128,11 +128,20 @@ export function useTab(tabs: Tab[]) {
 }
 
 const INLINE = /(`[^`]+`|\*\*[^*]+\*\*|\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\))/g;
-/** A title or check written in Markdown: `code` and **bold** render; wiki and Markdown links show their text. */
+const TODO = /^\s*\[TODO\b[^\]]*\]\s*/i;
+/**
+ * A title or check written in Markdown: `code` and **bold** render; wiki and Markdown links show
+ * their text. A leading [TODO: …] marker becomes a faint "To confirm" tag.
+ */
 export function InlineText({ text }: { text: string }) {
+  const raw = String(text ?? "");
+  const todo = TODO.test(raw);
   return (
     <>
-      {String(text ?? "")
+      {todo && <span className="aed-tag aed-tag-faint">To confirm</span>}
+      {todo && " "}
+      {raw
+        .replace(TODO, "")
         .split(INLINE)
         .map((part, i) => {
           if (i % 2 === 0) return part;
@@ -145,6 +154,12 @@ export function InlineText({ text }: { text: string }) {
     </>
   );
 }
+
+/** True when a story's title already starts with its short id (US3 - …), so the id need not repeat. */
+export const idInTitle = (id: string, title: string) => {
+  const n = /-US(\d+)$/.exec(id)?.[1];
+  return Boolean(n) && new RegExp(`^US0*${n}\\b`).test(title.trim());
+};
 
 export function Notices({ items }: { items: string[] }) {
   if (!items.length) return null;
@@ -305,6 +320,28 @@ const STATE_CLASS: Record<string, string> = {
   ready: "aed-s-ready",
   draft: "aed-s-draft",
 };
+/**
+ * How a block was derived, behind a quiet toggle at the end of its one-line caption. It renders
+ * inline, so it can sit inside a caption paragraph.
+ */
+export function About({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      {" "}
+      <button
+        type="button"
+        className="aed-about"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        About this
+      </button>
+      {open && <span className="aed-about-text">{children}</span>}
+    </>
+  );
+}
+
 export const STATE_ORDER = ["satisfied", "delivered", "in-flight", "ready", "draft"] as const;
 export const STATE_LABEL: Record<string, string> = {
   satisfied: "Satisfied",
@@ -537,7 +574,8 @@ export function WritePreview({
   const notRun = command.error ? (command.error.reason ?? command.error.message) : null;
   return (
     <>
-      <button type="button" className="aed-btn" onClick={run}>
+      <button type="button" className="aed-row-req aed-row-req-on" onClick={run}>
+        <Eye aria-hidden="true" size={13} strokeWidth={1.75} />
         {label}
       </button>
       <Dialog open={open} onOpenChange={setOpen}>

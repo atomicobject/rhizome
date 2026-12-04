@@ -198,6 +198,28 @@ button.aed-title {
 .aed-cap + .aed-group {
   margin-top: 14px;
 }
+.aed-about {
+  color: var(--text-faint);
+  font-size: 12px;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.aed-about:hover,
+.aed-about[aria-expanded="true"] {
+  color: var(--link);
+}
+.aed-about-text {
+  display: block;
+  margin-top: 4px;
+  max-width: 72ch;
+}
+.aed-clamp1 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+}
 .aed-clamp {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -219,6 +241,11 @@ button.aed-title {
   line-height: 18px;
   color: var(--text-muted);
   white-space: nowrap;
+}
+.aed-tag-faint {
+  color: var(--text-faint);
+  border-color: var(--border);
+  font-weight: 400;
 }
 .aed-tag-dashed {
   border-style: dashed;
@@ -277,5 +304,28 @@ button.aed-title {
 @container delivery (max-width: 760px) {
   .aed-tabs {
     gap: 0 16px;
+  }
+}
+@container delivery (max-width: 639px) {
+  /* Tabs scroll sideways here; a faded edge says there are more. */
+  .aed-tabs {
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+  /* Every fact carries its dot, and the list is shifted left under its parent's clip, so a dot
+     at a line's start is hidden. */
+  .aed-page .rz-record-head .rz-facts {
+    overflow: hidden;
+  }
+  .aed-page .rz-record-head .rz-facts-list {
+    margin-left: -14px;
+    column-gap: 0;
+  }
+  .aed-page .rz-record-head .rz-facts-list > *::before {
+    display: inline-block;
+    width: 14px;
+    margin-right: 0;
+    color: var(--text-faint);
+    text-align: center;
+    content: "·";
   }
 }
