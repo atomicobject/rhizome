@@ -129,7 +129,7 @@ written:
   .rhizome/modules/action-items/ontology/action-items.graphql: b2b177dd9acbd65c
   .rhizome/modules/action-items/recipes/action-items.yaml: 8246a77453eb9071
   .rhizome/modules/action-items/views/action-items.yaml: 8a2b90e98887652d
-  .rhizome/modules/agentic-engineering/ontology/spec-driven.graphql: c91dd2268eda1978
+  .rhizome/modules/agentic-engineering/ontology/spec-driven.graphql: dbab711d94c398ff
   .rhizome/modules/agentic-engineering/recipes/spec-driven.yaml: abaa87c1fde45376
   .rhizome/modules/agentic-engineering/views/delivery/README.md: 35530cdcc6a25489
   .rhizome/modules/agentic-engineering/views/delivery/data.tsx: 71512c444128e202
@@ -240,5 +240,5 @@ written:
   docs/reference/guides/compounding.md: 0f7f2efc69277c70
   docs/reference/guides/core-identity.md: 8a593f277edf2906
   docs/reference/guides/harness-capabilities.md: 08103bcfbaf38b6f
-  docs/reference/guides/ontology-driven-transcript-ingestion.md: 52dae4cc2e5e6ff8
-  docs/reference/guides/spec-driven-query-bundle.md: fc901d987421c4a5
+  docs/reference/guides/ontology-driven-transcript-ingestion.md: cde8f07831b4a5a5
+  docs/reference/guides/spec-driven-query-bundle.md: c7f85c7c8c9dd7e8

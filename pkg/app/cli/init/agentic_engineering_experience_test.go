@@ -315,10 +315,7 @@ func setupAgenticEngineeringRecipeVault(t *testing.T, notes map[string]string) (
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"**/*.md\", \"**/*.html\"]\n"), 0o644))
 
-	ontologyFiles, err := loadStarterOntologyTemplates(templateAgenticEngineering)
-	require.NoError(t, err)
-	require.Len(t, ontologyFiles, 1)
-	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "ontology", ontologyFiles[0].Path), ontologyFiles[0].Content, 0o644))
+	installStarterOntologySchemas(t, root, templateAgenticEngineering)
 
 	recipeFiles, err := loadStarterQueryRecipeTemplates(templateAgenticEngineering)
 	require.NoError(t, err)
