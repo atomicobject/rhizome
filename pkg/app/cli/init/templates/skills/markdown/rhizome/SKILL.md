@@ -1,6 +1,6 @@
 ---
 name: rhizome
-description: Use before changing behavior a note, spec, or decision record may constrain, when the rationale behind existing code matters, when a note or linked heading moves, or for any explicit Rhizome operation, including code-mode scripts and GraphQL queries. Also use to explain what Rhizome is or can do, to choose, set up, update, or repair Rhizome starters in a repository, to customize the vault's note types, schema, or views, and to automate vault work with Rhizome scripts, module actions, or scheduled tasks. Not for a local edit whose whole effect is visible in the diff.
+description: Use for explicit Rhizome operations (search, ontology/GraphQL, code mode, validation, sessions, setup/starters, views, schema, automation), link-safe Markdown note moves or linked heading renames, or cross-note rationale that source and tests do not answer. Skip for ordinary local code edits and bug fixes.
 ---
 
 # Rhizome
@@ -11,15 +11,13 @@ This skill is the entrypoint for using Rhizome. Classify the request, pick one r
 
 Use Rhizome before acting when any of these hold:
 
-- The change touches a boundary, contract, or invariant that a subsystem note, spec, or decision record may document.
-- You need to know why something is built the way it is, not just where it is.
-- Markdown note/attachment moves, or a heading that other notes link to is renamed. These are hard routes: use the mutation reference, not filesystem or text edits.
-- The user names Rhizome, a session, search, validation, typed notes, or the ontology.
-- The work changes reusable intent, rationale, or an operating boundary that a durable note should record, so the nearest owning note needs an update.
+- The user names Rhizome, a session, search, validation, typed notes, views, automation, or the ontology.
+- A Markdown note/attachment moves, or a heading that other notes link to is renamed. These are hard routes: use the mutation reference, not filesystem or text edits.
+- Source code and tests do not explain the rationale, or the work modifies a documented spec, decision record, or operating boundary that a durable note should record.
 
-Skip it when the whole effect of an edit is visible in the diff and nothing it depends on is unresolved. Diff size alone does not decide this. If the user restricts retrieval, say what evidence that leaves out.
+Skip it for ordinary code edits and bug fixes whose scope is clear from source and tests. Diff size alone does not decide this. If the user restricts retrieval, say what evidence that leaves out.
 
-This skill owns universal Rhizome mechanics. A more-specific workflow skill owns the deliverable and calls this one for retrieval, typed notes, graph, validation, or mutation mechanics; do not replace its workflow. Explicit Rhizome operations, structured-note mutations, and the hard routes above need a working integration: if it is unavailable, stop that operation, say which layer is missing, and never imply Rhizome was used when it was not.
+This skill owns universal Rhizome mechanics. A more-specific workflow skill owns the deliverable and calls this one for retrieval, typed notes, graph, validation, or mutation mechanics; do not replace its workflow. If Rhizome is missing, unbuilt, or broken, continue ordinary coding work with normal codebase tools and note the gap only if it affects the result; stop only for explicit Rhizome operations, structured-note mutations, or link-sensitive Markdown moves/renames, name the failed layer, and never imply Rhizome was used when it was not.
 
 ## Classify, then route
 
@@ -43,7 +41,7 @@ This skill owns universal Rhizome mechanics. A more-specific workflow skill owns
 | Create or revise ontology-backed Markdown | `references/structured-markdown.md` |
 | Query or diagnose the live ontology | `references/ontology-usage.md` |
 | Configure view mounts, defaults, or native layouts | `references/views.md` |
-| Build a custom HTML/TSX view or multi-page experience | Load `custom-views`; use `references/views.md` for target discovery |
+| Build a custom HTML/TSX view or multi-page experience | `references/custom-views.md` (and `references/views.md` for target discovery) |
 | Shape the vault to a team's work: a tracker, pipeline, new note type or field, or shared view | `references/customization.md` |
 | Change ontology SDL, migrations, or recipes | `references/ontology-authoring.md` |
 | Bind durable docs to code or graph context | `references/documentation-bindings.md` |

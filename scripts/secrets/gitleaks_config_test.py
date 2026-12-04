@@ -32,7 +32,7 @@ class GeneratedFingerprintTest(unittest.TestCase):
     def test_generated_skill_fingerprints_are_not_api_keys(self):
         digest = hashlib.sha256(b"synthetic kit API reference 5\n").hexdigest()[:16]
         rows = "written:\n" + "".join(
-            f"  .{harness}/skills/custom-views/references/kit-api.md: {digest}\n"
+            f"  .{harness}/skills/rhizome/references/custom-views/kit-api.md: {digest}\n"
             for harness in ("agents", "claude")
         )
         self.assertEqual([], self.scan(".rhizome/generated-files.yml", rows))
@@ -43,7 +43,7 @@ class GeneratedFingerprintTest(unittest.TestCase):
         for entry in (
             f"api_key: {digest[:16]}",
             f"api_key: {digest[:32]}",
-            f".agents/skills/custom-views/references/kit-api.md: {digest[:32]}",
+            f".agents/skills/rhizome/references/custom-views/kit-api.md: {digest[:32]}",
         ):
             with self.subTest(entry=entry.split(":", 1)[0]):
                 findings = self.scan(".rhizome/generated-files.yml", f"written:\n  {entry}\n")

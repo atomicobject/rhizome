@@ -53,86 +53,56 @@ func localHasEnabledAnchors(cfg repoconfig.LocalConfig) bool {
 	return repoconfig.CodeAnchorRootsConfigured(cfg.Code)
 }
 
-func renderDocPatternGuidance(patterns []string) []string {
-	if len(patterns) == 0 {
-		return nil
-	}
-	joined := fmt.Sprintf("`%s`", strings.Join(patterns, "`, `"))
-
-	var out []string
-
-	hasReadme := false
-	hasContext := false
-	for _, p := range patterns {
-		if strings.EqualFold(strings.TrimSpace(p), "README.md") {
-			hasReadme = true
-		}
-		if strings.EqualFold(strings.TrimSpace(p), "CONTEXT.md") {
-			hasContext = true
-		}
+// renderRepoConfig renders a compact repo config summary from canonical LocalConfig.
+func renderRepoConfig(localCfg repoconfig.LocalConfig) string {
+	parts := []string{
+		"Config: `.rhizome/config.yml`, ignore: `.rhizome/ignore`",
+		renderNotesScope(localCfg.Notes.Includes, localCfg.Notes.Links),
 	}
 
-	switch {
-	case hasReadme && hasContext:
-		out = append(out, fmt.Sprintf("- **Module docs convention**: keep `%s` / `%s` near each major directory to explain scope, invariants, and entry points, and link/`![[embed]]` deeper design/runbook notes.", "README.md", "CONTEXT.md"))
-	case hasReadme:
-		out = append(out, fmt.Sprintf("- **Module docs convention**: use `%s` as directory-level context: what this module does, invariants/sharp edges, key entry points, and links/`![[embed]]`s to deeper docs.", "README.md"))
-	case hasContext:
-		out = append(out, fmt.Sprintf("- **Module docs convention**: use `%s` as module context near code: what this module does, invariants/sharp edges, key entry points, and links/`![[embed]]`s to deeper docs.", "CONTEXT.md"))
-	default:
-		out = append(out, fmt.Sprintf("- **Module docs convention**: use %s near code to provide module context (scope, invariants, entry points) and links/`![[embed]]`s to deeper design/runbook docs.", joined))
+	if codeSummary := renderCodeScope(localCfg); codeSummary != "" {
+		parts = append(parts, codeSummary)
 	}
 
-	return out
+	lines := []string{"- " + strings.Join(parts, ". ") + "."}
+	if len(localCfg.FileCtx.DocPatterns) > 0 {
+		lines = append(lines, fmt.Sprintf("- Module docs (`file_context`): `%s`.", strings.Join(localCfg.FileCtx.DocPatterns, "`, `")))
+	}
+	return strings.Join(lines, "\n")
 }
 
-// renderRepoConfig renders the repo config summary from canonical LocalConfig.
-func renderRepoConfig(localCfg repoconfig.LocalConfig) string {
-	var lines []string
-
-	lines = append(lines, fmt.Sprintf("- **Rhizome config**: `%s`", ".rhizome/config.yml"))
-	lines = append(lines, fmt.Sprintf("- **Ignore rules**: `%s` (preferred)", ".rhizome/ignore"))
-
-	// Notes
-	lines = append(lines, renderNotesScope(localCfg.Notes.Includes))
-	if localCfg.Notes.Links != "" && localCfg.Notes.Links != obsidian.LinkTypeBoth {
-		lines = append(lines, fmt.Sprintf("- **Links mode**: `%s`", localCfg.Notes.Links))
-	}
-
-	// file_context docs
-	if len(localCfg.FileCtx.DocPatterns) > 0 {
-		lines = append(lines, fmt.Sprintf("- **`file_context` doc patterns**: `%s`", strings.Join(localCfg.FileCtx.DocPatterns, "`, `")))
-		lines = append(lines, renderDocPatternGuidance(localCfg.FileCtx.DocPatterns)...)
-	}
-
-	// Code scope
+func renderCodeScope(localCfg repoconfig.LocalConfig) string {
+	var code string
 	if localHasCodeScanning(localCfg) {
 		if limits := codeFolderLimits(localCfg.Code); len(limits) > 0 {
-			lines = append(lines, fmt.Sprintf("- **Code indexing**: limited to `%s`", strings.Join(limits, "`, `")))
+			code = fmt.Sprintf("Code: limited to `%s`", strings.Join(limits, "`, `"))
 		} else {
-			lines = append(lines, "- **Code indexing**: whole repository; language from each file's extension")
+			code = "Code: whole repository"
 		}
 		if len(localCfg.Code.Scan) > 0 {
-			lines = append(lines, fmt.Sprintf("- **Code scanning globs**: `%s`", strings.Join(localCfg.Code.Scan, "`, `")))
+			code += fmt.Sprintf(" (scan: `%s`)", strings.Join(localCfg.Code.Scan, "`, `"))
 		}
 	}
 
-	// Disabled languages
-	if len(localCfg.Code.DisabledLanguages) > 0 {
-		lines = append(lines, fmt.Sprintf("- **Code anchors (never prompt)**: `%s`", strings.Join(localCfg.Code.DisabledLanguages, "`, `")))
-	}
-
-	// Anchors
+	var anchorNotes []string
 	if localHasEnabledAnchors(localCfg) {
-		lines = append(lines, "- **Code anchors**: enabled")
+		anchorNotes = append(anchorNotes, "anchors enabled")
 	}
-
-	return strings.Join(lines, "\n")
+	if len(localCfg.Code.DisabledLanguages) > 0 {
+		anchorNotes = append(anchorNotes, fmt.Sprintf("disabled anchors: `%s`", strings.Join(localCfg.Code.DisabledLanguages, "`, `")))
+	}
+	if len(anchorNotes) == 0 {
+		return code
+	}
+	if code == "" {
+		return "Code: " + strings.Join(anchorNotes, "; ")
+	}
+	return code + " (" + strings.Join(anchorNotes, "; ") + ")"
 }
 
 // renderNotesScope states which files are notes. The legacy default include
 // stands for every default format, so it is named by format, not by glob.
-func renderNotesScope(includes []string) string {
+func renderNotesScope(includes []string, links string) string {
 	var others []string
 	everywhere := len(includes) == 0
 	for _, include := range includes {
@@ -142,14 +112,19 @@ func renderNotesScope(includes []string) string {
 		}
 		others = append(others, include)
 	}
+	var scope string
 	switch {
 	case everywhere && len(others) == 0:
-		return "- **Notes**: every Markdown and HTML file"
+		scope = "Notes: Markdown/HTML"
 	case everywhere:
-		return fmt.Sprintf("- **Notes**: every Markdown and HTML file, plus `%s`", strings.Join(others, "`, `"))
+		scope = fmt.Sprintf("Notes: Markdown/HTML + `%s`", strings.Join(others, "`, `"))
 	default:
-		return fmt.Sprintf("- **Notes**: includes `%s`", strings.Join(others, "`, `"))
+		scope = fmt.Sprintf("Notes: `%s`", strings.Join(others, "`, `"))
 	}
+	if links != "" && links != obsidian.LinkTypeBoth {
+		scope += fmt.Sprintf(" (links: `%s`)", links)
+	}
+	return scope
 }
 
 type managedDocBlock struct {

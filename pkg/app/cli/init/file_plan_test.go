@@ -310,17 +310,17 @@ func TestSyncRemovesDroppedModuleFilesOnlyWhenUnedited(t *testing.T) {
 
 func TestSyncRemovesAWorkflowThatIsTurnedOff(t *testing.T) {
 	root := t.TempDir()
-	syncForTest(t, root, []string{templateCore, templateAgenticEngineering}, failUI{t})
-	require.DirExists(t, filepath.Join(root, ".agents", "skills", "foundation-review"))
+	syncForTest(t, root, []string{templateCore, templateAgenticEngineering, templateActionItems}, failUI{t})
+	require.DirExists(t, filepath.Join(root, ".agents", "skills", "action-items"))
 	// A file someone added to a Rhizome skill folder stays with its folder.
-	writeTestFile(t, root, ".claude/skills/ingest-transcript/NOTES.md", "mine\n")
+	writeTestFile(t, root, ".claude/skills/agentic-engineering/NOTES.md", "mine\n")
 
 	syncForTest(t, root, nil, failUI{t})
 
-	require.NoDirExists(t, filepath.Join(root, ".agents", "skills", "foundation-review"))
+	require.NoDirExists(t, filepath.Join(root, ".agents", "skills", "action-items"))
 	require.NoDirExists(t, filepath.Join(root, ".agents", "skills", "agentic-engineering"))
-	require.NoFileExists(t, filepath.Join(root, ".claude", "skills", "ingest-transcript", "SKILL.md"))
-	require.FileExists(t, filepath.Join(root, ".claude", "skills", "ingest-transcript", "NOTES.md"))
+	require.NoFileExists(t, filepath.Join(root, ".claude", "skills", "agentic-engineering", "SKILL.md"))
+	require.FileExists(t, filepath.Join(root, ".claude", "skills", "agentic-engineering", "NOTES.md"))
 	require.NoFileExists(t, filepath.Join(root, ".rhizome", "modules", "agentic-engineering", "views", "efforts.yaml"), "saved views of a removed workflow go")
 	require.NoFileExists(t, filepath.Join(root, ".rhizome", "modules", "agentic-engineering", "recipes", "spec-driven.yaml"))
 	require.FileExists(t, filepath.Join(root, ".rhizome", "modules", "agentic-engineering", "ontology", "spec-driven.graphql"), "the schema stays for existing notes")
@@ -423,17 +423,17 @@ func TestSyncAsksAboutUnknownUpdatesAndRemovalsSeparately(t *testing.T) {
 	simulateUpgradeFromMarkers(t, root)
 	writeTestFile(t, root, sessionsRef, "unknown history\n")
 	// A skill of a starter this repository no longer uses, from before the record.
-	writeTestFile(t, root, ".agents/skills/foundation-review/SKILL.md", "inactive starter skill\n")
-	writeTestFile(t, root, ".agents/skills/foundation-review/.rhizome-managed", "managed-by: rzm init\n")
+	writeTestFile(t, root, ".agents/skills/action-items/SKILL.md", "inactive starter skill\n")
+	writeTestFile(t, root, ".agents/skills/action-items/.rhizome-managed", "managed-by: rzm init\n")
 
 	ui := &scriptedUI{unknown: "keep"}
 	syncForTest(t, root, nil, ui)
 
 	require.Equal(t, []string{
 		"unknown:" + sessionsRef,
-		"unknown:.agents/skills/foundation-review/SKILL.md",
+		"unknown:.agents/skills/action-items/SKILL.md",
 	}, ui.asked)
-	require.FileExists(t, filepath.Join(root, ".agents", "skills", "foundation-review", "SKILL.md"))
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "action-items", "SKILL.md"))
 
 	// A kept removal is remembered.
 	syncForTest(t, root, nil, failUI{t})
@@ -503,7 +503,7 @@ func TestSyncLeavesAnUnlinkedWorkflowInPlace(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, "Our own version now.\n", readTestFile(t, root, routerSkill))
-	require.FileExists(t, filepath.Join(root, ".agents", "skills", "foundation-review", "SKILL.md"))
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "foundation-review.md"))
 	require.FileExists(t, filepath.Join(root, ".rhizome", "modules", "agentic-engineering", "views", "efforts.yaml"))
 	require.Contains(t, readTestFile(t, root, "AGENTS.md"), managedTemplateBlockStartPrefix+templateAgenticEngineering)
 }

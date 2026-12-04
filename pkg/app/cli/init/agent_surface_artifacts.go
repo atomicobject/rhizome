@@ -146,3 +146,18 @@ func isRetiredStarterSkillName(name string) bool {
 	}
 	return false
 }
+
+func isComplexDomainRetiredSkill(name string) bool {
+	switch name {
+	case "domain-backport",
+		"domain-modeling",
+		"requirements-curation",
+		"requirements-ingest",
+		"spec-from-domain",
+		"traceability-review",
+		"workflow-mapping":
+		return true
+	default:
+		return false
+	}
+}

@@ -1,6 +1,6 @@
 # Views and defaults
 
-View definitions live in tracked `.rhizome/views/` YAML files. Editing mounts, defaults, and layouts does not require changing ontology SDL. For a page implemented in HTML or TSX, load the `custom-views` skill; it owns the code and browser verification.
+View definitions live in tracked `.rhizome/views/` YAML files. Editing mounts, defaults, and layouts does not require changing ontology SDL. For a page implemented in HTML or TSX, read `custom-views.md`; it owns the code and browser verification.
 
 ## Discover before writing
 
@@ -41,7 +41,7 @@ Choose a mount independently of the source:
 
 `group` belongs only on `group` and `standalone` mounts; validation reports it, and the view ignores it, on the others.
 
-Mount a view whose source is one type or interface on that type or interface, so it appears in that collection's view list rather than as a second rail entry beside the type. Use `standalone` only for a dashboard spanning several types or when the user explicitly asks for a dedicated sidebar entry. For a multi-area experience, mount Home on the group (`default: true`), mount each area with `{ kind: standalone, group: <Group> }`, let the rail fold type lists under `Types` (with `mount.default: true` on custom type lists), and hide record-launched utilities with `mount.hidden: true`; see `custom-views`.
+Mount a view whose source is one type or interface on that type or interface, so it appears in that collection's view list rather than as a second rail entry beside the type. Use `standalone` only for a dashboard spanning several types or when the user explicitly asks for a dedicated sidebar entry. For a multi-area experience, mount Home on the group (`default: true`), mount each area with `{ kind: standalone, group: <Group> }`, let the rail fold type lists under `Types` (with `mount.default: true` on custom type lists), and hide record-launched utilities with `mount.hidden: true`; see `custom-views.md`.
 
 When a native view customizes the type's standard Table, Cards, or Board (columns, card fields, sort, grouping), add `replaceGenerated: true`:
 
@@ -86,7 +86,7 @@ An authored view keeps its own configuration; the profile fills only what it lea
 
 Meaningful view choices are remembered automatically in ignored `.rhizome/user-state.sqlite`, scoped to the definition and concrete invocation. The effective value is built-in default, then authored configuration, then a valid personal override. Reset removes overrides and follows current repository defaults. For custom views, the host reset includes every child widget in that instance, even unmounted widgets; a kit accessor reset clears only its own key. Separate host instances remain independent. Reloads, server restarts, and index rebuilds retain personal choices. Different type, interface, group, node, and standalone instances remain separate, even when one generic definition serves them. Legacy sources import once and cannot restore changed or reset state.
 
-Native views remember filters and presets, sorting, grouping, columns, density, widths, board fields, and stable expansion choices. Temporary search, paging, drag state, focus, and camera motion remain local. Custom code uses the kit's `useViewPreference` or subscribed `getViewPreference` with validated defaults from `configuration`; load `custom-views` for its contract and examples. Do not handroll persistence keys or change YAML after ordinary interaction.
+Native views remember filters and presets, sorting, grouping, columns, density, widths, board fields, and stable expansion choices. Temporary search, paging, drag state, focus, and camera motion remain local. Custom code uses the kit's `useViewPreference` or subscribed `getViewPreference` with validated defaults from `configuration`; read `custom-views.md` for its contract and examples. Do not handroll persistence keys or change YAML after ordinary interaction.
 
 ## Save shared configuration
 
@@ -113,7 +113,7 @@ All notes offers two bundled views, mounted with `kind: workspace`: **Briefing**
 
 The views get better as the schema says more: `@view` stage, order, and tone on lifecycle enums, `KEY` importance, `@requiresWhen`, links between member types, and `@display(role: PARENT)` for trees (see `ontology-authoring.md`).
 
-A repository definition with a bundled view's id replaces it. To customize the bundled views, copy their folder into the repository with `rzm view eject <id>` (code mode: `rzm.view({ action: "eject", id })` on a read-write connection). Eject copies the whole folder, which holds the group views and the type Briefing because they share modules, into `.rhizome/views/group/`, writes nothing if any destination file exists or any of the folder's views already comes from the repository (after an earlier release's eject, move that folder out of `.rhizome/views` and eject again), and leaves the copies resolving those ids, so default selection and Trace applicability still apply. Load `custom-views` to change the copied code.
+A repository definition with a bundled view's id replaces it. To customize the bundled views, copy their folder into the repository with `rzm view eject <id>` (code mode: `rzm.view({ action: "eject", id })` on a read-write connection). Eject copies the whole folder, which holds the group views and the type Briefing because they share modules, into `.rhizome/views/group/`, writes nothing if any destination file exists or any of the folder's views already comes from the repository (after an earlier release's eject, move that folder out of `.rhizome/views` and eject again), and leaves the copies resolving those ids, so default selection and Trace applicability still apply. Read `custom-views.md` to change the copied code.
 
 ## Verify the mounted result
 

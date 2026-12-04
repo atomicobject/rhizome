@@ -8,7 +8,7 @@ targetRules = ["generic-api-key"]
 condition = "AND"
 regexTarget = "line"
 paths = ['''(?:^|/)\.rhizome/generated-files\.yml$''']
-regexes = ['''(?m)^  \.(?:agents|claude)/skills/custom-views/references/kit-api\.md: [0-9a-f]{16}\r?$''']
+regexes = ['''(?m)^  \.(?:agents|claude)/skills/(?:custom-views/references|rhizome/references/custom-views)/kit-api\.md: [0-9a-f]{16}\r?$''']
 
 [[rules]]
 id = "rhizome-encrypted-bundle"

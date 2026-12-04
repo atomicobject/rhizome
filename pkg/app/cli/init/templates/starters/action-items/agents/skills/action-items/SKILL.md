@@ -1,6 +1,6 @@
 ---
 name: action-items
-description: Use whenever creating, finding, updating, completing, assigning, reviewing, or summarizing action items, including "my action items" questions. Not for effort closure, spec coverage, or quality-gate checklists, which the effort and spec workflow skills own.
+description: Create, query, update, assign, or summarize `#action-item` commitments (including "my action items"). Not for effort closure or spec/gate checklists.
 ---
 
 # Action Items

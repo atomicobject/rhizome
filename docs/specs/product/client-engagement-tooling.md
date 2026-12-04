@@ -3,7 +3,7 @@ type: ProductSpec
 id: SPEC-0067
 summary: "Defines two new binary-embedded Rhizome skills for AO client engagements: client-harness-builder (packages vault findings into Rhizome-free Claude Code deliverables) and assumption-tracker (flags and synthesizes uncertain findings into structured meeting questions)."
 spec-status: active
-last-updated: 2026-07-19
+last-updated: 2026-12-04
 aliases:
   - SPEC-0067
   - client-engagement-tooling
@@ -15,14 +15,14 @@ aliases:
 
 When Atomic Object runs a client engagement — such as a legacy codebase documentation project — Rhizome accelerates the internal workflow, but the client receives deliverables (markdown docs, Claude Code commands, CLAUDE.md/AGENTS.md entry points) that must work without any Rhizome dependency. There is currently no standardized skill to produce these Rhizome-free client artifacts, and no structured workflow for flagging code analysis uncertainties and converting them into actionable kickoff questions. This spec defines both.
 
-The two new skills are binary-embedded so AO teams can produce them via `rzm init` without rediscovering the pattern. `client-harness-builder` is universal; `assumption-tracker` ships with the `action-items` starter because its authoring and synthesis contracts require the ActionItem ontology and recipes.
+The two new skills are binary-embedded so AO teams can produce them via `rzm init` without rediscovering the pattern. Both `client-harness-builder` and `assumption-tracker` (along with `legacy-codebase-assessor` and the `assessment-assumptions` recipe) ship in the optional `legacy-assessment` add-on (`rzm init --add-addon legacy-assessment`), which requires `action-items` so the `ActionItem` ontology is present while keeping ordinary repositories free of unused engagement skill listings.
 
 ## Goals
 
 - An AO engineer can run `client-harness-builder` on a Rhizome vault and produce `.claude/commands/` files, CLAUDE.md/AGENTS.md entry points, and a maintenance runbook that work without any `rzm` dependencies
 - An AO engineer documenting a legacy codebase can flag uncertain findings using `assumption-tracker` with a consistent tagging convention
 - An AO engineer can query all open assumptions before a client meeting and synthesize them into organized, specific questions
-- Both skills ship as binary-embedded templates; `assumption-tracker` is installed with the `action-items` starter so its required ontology and recipes are present
+- Both skills ship as binary-embedded templates in the optional `legacy-assessment` add-on (which requires `action-items` so the `ActionItem` ontology is present)
 
 ## Non-Goals
 
@@ -43,8 +43,8 @@ When the Rhizome vault has sufficient documentation of a codebase module or subs
 
 #### Acceptance Criteria
 
-- The `client-harness-builder` skill exists in `.agents/skills/` and `.claude/skills/` after `rzm init`.
-  - The skill installs via `rzm init` (any template) and appears in both harness directories.
+- The `client-harness-builder` skill exists in `.agents/skills/` and `.claude/skills/` after enabling the `legacy-assessment` add-on (`rzm init --add-addon legacy-assessment`).
+  - The skill installs via `rzm init --add-addon legacy-assessment` and appears in both harness directories.
 - The skill produces `.claude/commands/` files containing no `rzm` references.
   - Every command file the skill generates uses only Claude Code patterns: context-loading `@` references, step-by-step instructions, and plain markdown. No `rzm agent`, `rzm index`, or `.rhizome/` references appear in output files.
 - The skill includes three reference command templates: document-table, update-module-docs, generate-arch-overview.
@@ -64,7 +64,7 @@ During code analysis, agents encounter fields, rules, and behaviors where the co
 
 #### Acceptance Criteria
 
-- The `assumption-tracker` skill exists after `rzm init` installs the `action-items` starter and documents the `#assumption/<type>` tagging convention.
+- The `assumption-tracker` skill exists after enabling the `legacy-assessment` add-on (`rzm init --add-addon legacy-assessment`) and documents the `#assumption/<type>` tagging convention.
   - The skill installs in `.agents/skills/` and `.claude/skills/` and defines four assumption types: `business-logic`, `schema`, `integration`, `process`.
 - Assumption items are authored as ActionItem checkbox items with `#assumption/<type>` in the title.
   - Convention: `- [ ] #action-item #assumption/<type> Confirm: <specific question>`. Items live in the note near the uncertain code/field, not in a catch-all file.
@@ -109,7 +109,7 @@ Without a standard scaffold, each engagement invents its own directory structure
 
 ## Requirements
 
-- `client-harness-builder` MUST install universally; `assumption-tracker` and `assessment-assumptions` MUST install from the `action-items` starter with the ActionItem ontology
+- `client-harness-builder`, `assumption-tracker`, and `assessment-assumptions` MUST install from the optional `legacy-assessment` add-on (requiring `action-items` for the ActionItem ontology)
 - `client-harness-builder` output files MUST contain no `rzm` commands, no `.rhizome/` path references
 - `assumption-tracker` MUST define exactly four assumption types as the standard vocabulary
 - The `assessment-assumptions` query recipe MUST query the `actionItem` root directly (not through a containing note type)
@@ -122,9 +122,9 @@ Without a standard scaffold, each engagement invents its own directory structure
 
 ## Documentation Plan
 
-- `pkg/app/cli/init/templates/skills/markdown/client-harness-builder/SKILL.md` — new binary-embedded skill
-- `pkg/app/cli/init/templates/skills/markdown/client-harness-builder/references/document-table.md` — command template
-- `pkg/app/cli/init/templates/skills/markdown/client-harness-builder/references/update-module-docs.md` — command template
-- `pkg/app/cli/init/templates/skills/markdown/client-harness-builder/references/generate-arch-overview.md` — command template
-- `pkg/app/cli/init/templates/starters/action-items/agents/skills/assumption-tracker/SKILL.md` — ActionItem-backed binary-embedded skill
-- `.rhizome/query-recipes/action-items.yaml` — action-items recipe bundle containing `assessment-assumptions`
+- `pkg/app/cli/init/templates/starters/legacy-assessment/agents/skills/client-harness-builder/SKILL.md` — binary-embedded skill
+- `pkg/app/cli/init/templates/starters/legacy-assessment/agents/skills/client-harness-builder/references/document-table.md` — command template
+- `pkg/app/cli/init/templates/starters/legacy-assessment/agents/skills/client-harness-builder/references/update-module-docs.md` — command template
+- `pkg/app/cli/init/templates/starters/legacy-assessment/agents/skills/client-harness-builder/references/generate-arch-overview.md` — command template
+- `pkg/app/cli/init/templates/starters/legacy-assessment/agents/skills/assumption-tracker/SKILL.md` — ActionItem-backed binary-embedded skill
+- `pkg/app/cli/init/templates/starters/legacy-assessment/module/recipes/legacy-assessment.yaml` — recipe bundle containing `assessment-assumptions`

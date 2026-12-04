@@ -345,7 +345,7 @@ func TestApplyAgentSurfaces_SkillDescriptionsCoverOntologyDrivenWorkflows(t *tes
 	require.NoFileExists(t, filepath.Join(starterRoot, ".claude", "skills", "code-docs", "SKILL.md"))
 	require.NoFileExists(t, filepath.Join(starterRoot, ".claude", "skills", "development-loop", "SKILL.md"))
 
-	ingestBody, err := os.ReadFile(filepath.Join(starterRoot, ".claude", "skills", "ingest-transcript", "SKILL.md"))
+	ingestBody, err := os.ReadFile(filepath.Join(starterRoot, ".claude", "skills", "agentic-engineering", "references", "ingest-transcript.md"))
 	require.NoError(t, err)
 	ingestText := string(ingestBody)
 	require.Contains(t, ingestText, "agentic-engineering specify")
@@ -622,4 +622,33 @@ func TestManagedFencesNeverTruncateUserProse(t *testing.T) {
 			require.True(t, strings.HasPrefix(readTestFile(t, root, "AGENTS.md"), strings.TrimSpace(tc.existing)+"\n\n"), "the user's prose survives")
 		})
 	}
+}
+
+func TestRenderRepoConfigCompact(t *testing.T) {
+	defaultCfg := repoconfig.LocalConfig{
+		Code: repoconfig.LocalCodeConfig{
+			Enabled:           true,
+			DisabledLanguages: []string{"python", "cs"},
+		},
+	}
+	got := renderRepoConfig(defaultCfg)
+	require.Equal(t, "- Config: `.rhizome/config.yml`, ignore: `.rhizome/ignore`. Notes: Markdown/HTML. Code: whole repository (anchors enabled; disabled anchors: `python`, `cs`).", got)
+	require.NotContains(t, got, "\n")
+
+	customCfg := repoconfig.LocalConfig{
+		Notes: repoconfig.LocalVaultConfig{
+			Includes: []string{"docs/**/*.md", ".kb/curation/_conflicts.md"},
+			Links:    "wikilinks",
+		},
+		FileCtx: repoconfig.LocalFileContextConfig{
+			DocPatterns: []string{"README.md", "CONTEXT.md"},
+		},
+		Code: repoconfig.LocalCodeConfig{
+			Go: &repoconfig.LocalCodeLangConfig{Roots: []string{"cmd", "pkg"}},
+		},
+	}
+	custom := renderRepoConfig(customCfg)
+	require.Contains(t, custom, "Notes: `docs/**/*.md`, `.kb/curation/_conflicts.md` (links: `wikilinks`)")
+	require.Contains(t, custom, "Code: limited to `cmd`, `pkg` (anchors enabled)")
+	require.Contains(t, custom, "- Module docs (`file_context`): `README.md`, `CONTEXT.md`.")
 }

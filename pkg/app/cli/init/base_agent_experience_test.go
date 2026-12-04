@@ -68,6 +68,12 @@ func TestBaseRhizomeBundleDoesNotAssumeStarterContracts(t *testing.T) {
 	sort.Strings(forbidden)
 
 	for _, file := range rhizome.Files {
+		// Worked custom-view examples under references/custom-views/ illustrate
+		// real starter types and module actions; keep the core router and guides
+		// starter-agnostic.
+		if strings.HasPrefix(file.Path, "references/custom-views/") {
+			continue
+		}
 		body := string(file.Content)
 		for _, term := range forbidden {
 			require.Falsef(t, baseContractTokenPresent(body, term), "base skill %s/%s names starter-owned contract %q", rhizome.Name, file.Path, term)

@@ -55,6 +55,15 @@ var retiredStarterSkillNames = []string{
 	"plan",
 	"implement",
 	"effort-finish",
+	"foundation-review",
+	"ingest-transcript",
+	"domain-backport",
+	"domain-modeling",
+	"requirements-curation",
+	"requirements-ingest",
+	"spec-from-domain",
+	"traceability-review",
+	"workflow-mapping",
 }
 
 //go:embed legacy_process_fingerprints.json

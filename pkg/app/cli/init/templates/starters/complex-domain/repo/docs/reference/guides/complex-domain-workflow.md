@@ -102,7 +102,7 @@ Source version 1 supports accepted requirement R. Version 2 changes the rule whi
 
 ## Skills and views
 
-Keep the eight workflow entrypoints: `complex-domain`, `requirements-ingest`, `requirements-curation`, `domain-modeling`, `workflow-mapping`, `spec-from-domain`, `traceability-review`, and `domain-backport`.
+Keep the `complex-domain` router skill and its seven workflow routes: `requirements-ingest`, `requirements-curation`, `domain-modeling`, `workflow-mapping`, `spec-from-domain`, `traceability-review`, and `domain-backport`.
 
 Use the configured views as workbenches:
 

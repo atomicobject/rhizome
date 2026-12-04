@@ -16,7 +16,7 @@ If an existing type has the fields, the answer is a view (step 3) or a typed not
 
 - **For one person:** they sort, filter, group, and pick columns in the app. Rhizome remembers those choices per person and writes nothing to the repository.
 - **For the team:** the person arranges the view and uses the workspace's save-to-repository action, or you author the view YAML. Either way the result is a tracked file the team reviews. `references/views.md` owns mounts, defaults, and layouts.
-- **Past tables, cards, and boards:** load the `custom-views` skill for HTML or TSX pages and multi-page experiences.
+- **Past tables, cards, and boards:** read `custom-views.md` for HTML or TSX pages and multi-page experiences.
 
 ## 4. Change the schema only when a consumer needs it
 

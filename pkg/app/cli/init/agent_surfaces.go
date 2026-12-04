@@ -15,6 +15,7 @@ import (
 const coreRhizomeSkillName = "rhizome"
 
 var retiredCoreSkillNames = []string{
+	"custom-views",
 	"rhizome-note-authoring",
 	"rhizome-onboard",
 	"rhizome-ontology",
@@ -353,7 +354,9 @@ func planStaleSkills(projectRoot string, surface skillSurface, keep map[string]b
 		case retiredCore:
 			requires = surface.rel + "/" + coreRhizomeSkillName + "/SKILL.md"
 		case retiredStarter:
-			if _, ok := shipped[templateAgenticEngineering]; ok {
+			if _, ok := shipped[templateComplexDomain]; ok && isComplexDomainRetiredSkill(name) {
+				requires = surface.rel + "/" + templateComplexDomain + "/SKILL.md"
+			} else if _, ok := shipped[templateAgenticEngineering]; ok {
 				requires = surface.rel + "/" + templateAgenticEngineering + "/SKILL.md"
 			}
 		}

@@ -168,47 +168,6 @@ tags:
   - source-context
 ---
 apiVersion: rhizome.query-recipe.v1
-id: assessment-assumptions
-name: Assessment assumptions
-problem: List open ActionItem assumptions so legacy-codebase documentation work can turn uncertain findings into reviewable kickoff questions.
-inputSpec:
-  mode: none
-query:
-  graphQL: |
-    query AssessmentAssumptions {
-      actionItem(
-        first: 100
-        filters: [{ field: "done", op: eq, value: "false" }]
-        sort: [{ field: "notePath", direction: asc }]
-      ) {
-        ref { ref notePath kind nodeId fragment typeName }
-        title
-        done
-        assignee { ref { ref notePath typeName } title displayName }
-        due
-        notePath
-      }
-    }
-outputContract:
-  expectedPaths:
-    - actionItem.ref.ref
-    - actionItem.title
-    - actionItem.done
-    - actionItem.notePath
-  empty: No open action items were found; confirm assumptions use the ActionItem checkbox shape and #assumption tags.
-  partial: Filter the returned open ActionItem rows client-side to titles containing #assumption before drafting questions.
-  highVolume: Keep the first page and narrow by notePath or assumption type before widening.
-adaptationGuidance:
-  summary: Preserve direct open ActionItem retrieval; assumption tags remain a client-side classification because they are authored in item text.
-  rules:
-    - Keep title, done, notePath, assignee, and due visible for grouping and meeting-question drafting.
-    - Do not infer assumptions from arbitrary prose or include completed items in the synthesis set.
-tags:
-  - action-items
-  - assessment
-  - assumptions
----
-apiVersion: rhizome.query-recipe.v1
 id: action-items-for-context
 name: Action items for context
 problem: Find ActionItem rows owned by a source context note such as a spec, effort, project, meeting, or reference note.

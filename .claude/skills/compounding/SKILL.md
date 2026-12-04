@@ -1,6 +1,6 @@
 ---
 name: compounding
-description: Use when mining this repository's Claude Code or Codex sessions for reusable project knowledge or recurring agent friction, reviewing or approving the resulting proposals, looking up the context shards that apply to files, a command, or a task, re-verifying shards whose files changed, or reporting where agents lose effort and whether fixes worked.
+description: Mine Claude Code or Codex sessions for project knowledge and agent friction, review proposals, look up or re-verify context shards, or report friction trends.
 ---
 
 # Compounding
