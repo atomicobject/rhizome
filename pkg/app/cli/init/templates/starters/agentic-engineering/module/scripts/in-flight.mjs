@@ -1,8 +1,10 @@
 // in-flight: efforts and specs that exist on local branches, worktrees, or open pull-request heads but
 // not on the default branch. The comparison is by path and content, not ancestry, so squash and merge
 // commits do not leave ghosts: a file version counts as in flight only when that exact content never
-// appeared at that path on the default branch. A branch's older version of a file the default branch
-// changed after the branch's last commit is reported under `stale`, not as work in flight. Results for
+// appeared at that path on the default branch. Without an open pull request, a branch's older version of
+// a file the default branch changed after the branch's last commit is counted under `stale`, not as work
+// in flight; `stale` lists the newest ten unless the `stale` input asks for all of them. A pull request
+// whose head commit is not fetched is reported `unread`, never read from another commit. Results for
 // each tip are cached by tip and default tip.
 //
 //   node .rhizome/modules/agentic-engineering/scripts/in-flight.mjs < /dev/null
@@ -10,8 +12,9 @@
 import { approvalStated, checklistCounts, frozenStoryIds, parseFrontmatter, sectionText } from '../views/delivery/lib/model.mjs';
 import { EFFORTS_DIR, SPECS_DIR, cache, catFile, defaultBranch, git, isGitRepo, isMain, lastLine, parseTree, run, runAction } from './lib/git.mjs';
 
-const CACHE_VERSION = 4;
+const CACHE_VERSION = 5;
 const PR_LIMIT = 200;
+const STALE_LIMIT = 10;
 const FAILING = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE']);
 
 /** Whether a path under docs/ is an effort or spec record. */
@@ -66,15 +69,8 @@ function recordFiles(root, revs) {
 
 const landedKey = (path, blob) => `${path}\0${blob}`;
 
-/**
- * Every (path, blob) pair that appeared under the record folders in the default branch's history,
- * merge results included, and the date each path was last changed there. Cached by the default tip.
- */
-function landedHistory(root, base, store) {
-  if (store.landed?.tip === base.tip) return { blobs: new Set(store.landed.blobs), touched: new Map(Object.entries(store.landed.touched ?? {})) };
-  const out = git(root, ['-c', 'core.quotepath=false', 'log', '-m', '--raw', '--root', '--no-abbrev', '--no-renames', '--format=%x00%cI', base.tip, '--', EFFORTS_DIR, SPECS_DIR]);
-  const blobs = new Set();
-  const touched = new Map();
+/** Each `:old new status\tpath` line of a `git log --raw` output, with the date of the commit block it is in. */
+function rawLines(out, each) {
   let date = '';
   for (const line of out.split('\n')) {
     if (line.startsWith('\0')) {
@@ -82,10 +78,27 @@ function landedHistory(root, base, store) {
       continue;
     }
     const m = line.match(/^:\d+ \d+ ([0-9a-f]+) ([0-9a-f]+) \w+\t(.+)$/);
-    if (!m) continue;
-    for (const b of [m[1], m[2]]) if (!/^0+$/.test(b)) blobs.add(landedKey(m[3], b));
-    if (!touched.has(m[3])) touched.set(m[3], date);
+    if (m) each(m[3], [m[1], m[2]], date);
   }
+}
+
+/**
+ * Every (path, blob) pair that appeared under the record folders in the default branch's history,
+ * merge results included, and the date each path was last changed there. That date comes from
+ * first-parent diffs only: a merge's diff against the branch it brought in lists files the default
+ * branch changed, not files the merge changed. Cached by the default tip.
+ */
+function landedHistory(root, base, store) {
+  if (store.landed?.tip === base.tip) return { blobs: new Set(store.landed.blobs), touched: new Map(Object.entries(store.landed.touched ?? {})) };
+  const log = extra => git(root, ['-c', 'core.quotepath=false', 'log', ...extra, '-m', '--raw', '--root', '--no-abbrev', '--no-renames', '--format=%x00%cI', base.tip, '--', EFFORTS_DIR, SPECS_DIR]);
+  const blobs = new Set();
+  rawLines(log([]), (path, pair) => {
+    for (const b of pair) if (!/^0+$/.test(b)) blobs.add(landedKey(path, b));
+  });
+  const touched = new Map();
+  rawLines(log(['--first-parent']), (path, _, date) => {
+    if (!touched.has(path)) touched.set(path, date);
+  });
   return { blobs, touched };
 }
 
@@ -169,7 +182,7 @@ function worktrees(root) {
   return out;
 }
 
-/** @param {string} root @param {{ refresh?: boolean }} [opts] */
+/** @param {string} root @param {{ refresh?: boolean, stale?: boolean }} [opts] */
 export async function inFlight(root, opts = {}) {
   if (!isGitRepo(root)) return { read: { git: false, gh: false, reason: 'not a Git repository' }, defaultBranch: null, refs: [] };
   const prsRead = pullRequests(root);
@@ -202,21 +215,18 @@ export async function inFlight(root, opts = {}) {
     const name = p.isCrossRepository ? `${p.headRepositoryOwner?.login ?? 'fork'}:${p.headRefName}` : p.headRefName;
     add(name, 'pr', p.headRefOid, { pr, prHead: p.headRefOid });
   }
-  refs.delete(base.name);
 
-  // A PR head that is not fetched falls back to the local branch, then origin's copy of it.
-  const heads = catFile(root, [...refs.values()].flatMap(r => (r.prHead ? [r.prHead, `refs/remotes/origin/${r.name}`] : [])));
+  // A pull request is read at its head commit only. A local branch or origin's copy of the same name may
+  // be another commit, so an unfetched head is reported unread rather than read from either.
+  const heads = catFile(root, [...refs.values()].flatMap(r => (r.prHead ? [r.prHead] : [])));
   for (const r of refs.values()) {
     if (!r.prHead) continue;
-    if (heads.get(r.prHead)) r.tip = r.prHead;
-    else if (!r.kinds.includes('branch') && !r.kinds.includes('worktree')) {
-      const origin = heads.get(`refs/remotes/origin/${r.name}`);
-      if (origin) r.tip = origin.sha;
-      else r.unread = 'head commit not fetched';
-    }
+    if (heads.get(r.prHead)?.type === 'commit') r.tip = r.prHead;
+    else r.unread = 'head commit not fetched';
   }
-  // Only after pull-request heads resolve: a local branch at the default tip may have a newer PR head.
-  for (const [name, r] of refs) if (r.tip === base.tip) refs.delete(name);
+  // Only after pull-request heads resolve. A local default branch ahead of origin's stays: its unpushed
+  // commits are not on the default branch yet.
+  for (const [name, r] of refs) if (r.tip === base.tip && !r.unread && !r.pr) refs.delete(name);
 
   const landed = landedHistory(root, base, old);
   const tips = [...new Set([...refs.values()].filter(r => !r.unread).map(r => r.tip))];
@@ -246,14 +256,15 @@ export async function inFlight(root, opts = {}) {
       dates.set(sha, date);
     }
   }
-  const live = (tip, c) => c.change === 'added' || Date.parse(dates.get(tip) ?? '') > Date.parse(landed.touched.get(c.path) ?? '');
-  const liveChanges = tip => (tipChanges[`${base.tip}:${tip}`] ?? []).filter(c => live(tip, c));
-  const staleChanges = tip => (tipChanges[`${base.tip}:${tip}`] ?? []).filter(c => !live(tip, c));
+  // An open pull request is evidence of unmerged work, so its changes are never stale.
+  const live = (r, c) => Boolean(r.pr) || c.change === 'added' || Date.parse(dates.get(r.tip) ?? '') > Date.parse(landed.touched.get(c.path) ?? '');
+  const liveChanges = r => (tipChanges[`${base.tip}:${r.tip}`] ?? []).filter(c => live(r, c));
+  const staleChanges = r => (tipChanges[`${base.tip}:${r.tip}`] ?? []).filter(c => !live(r, c));
 
   // Parse each changed blob once; blobs are content-addressed, so cached parses never go stale.
   const parsed = { ...(old.blobs ?? {}) };
-  const changed = [...refs.values()].filter(r => r.unread || liveChanges(r.tip).length);
-  const used = changed.flatMap(r => (r.unread ? [] : liveChanges(r.tip)));
+  const changed = [...refs.values()].filter(r => r.unread || liveChanges(r).length);
+  const used = changed.flatMap(r => (r.unread ? [] : liveChanges(r)));
   // A modified effort also reports its status on the default branch, which the index may not be serving.
   const bases = used.filter(c => c.change === 'modified' && recordKind(c.path) === 'effort').map(c => ({ path: c.path, blob: onDefault.get(c.path) }));
   const missing = [...new Set([...used, ...bases].map(c => c.blob))].filter(b => b && !parsed[b]);
@@ -261,7 +272,7 @@ export async function inFlight(root, opts = {}) {
   const pathOf = new Map([...used, ...bases].map(c => [c.blob, c.path]));
   for (const b of missing) parsed[b] = snapshot(pathOf.get(b) ?? '', blobs.get(b)?.data.toString('utf8') ?? '');
   const out = changed.map(r => {
-    const changes = r.unread ? [] : liveChanges(r.tip);
+    const changes = r.unread ? [] : liveChanges(r);
     const pick = kind => changes.filter(c => recordKind(c.path) === kind).map(c => ({ path: c.path, change: c.change, blob: c.blob, ...parsed[c.blob],
       ...(kind === 'effort' && c.change === 'modified' ? { defaultStatus: parsed[onDefault.get(c.path)]?.status ?? null } : {}) }));
     return {
@@ -269,11 +280,9 @@ export async function inFlight(root, opts = {}) {
       ...(r.unread ? { unread: r.unread } : {}), efforts: pick('effort'), specs: pick('spec'),
     };
   }).sort((a, b) => String(b.tipDate ?? '').localeCompare(String(a.tipDate ?? '')));
-  const stale = [...refs.values()].filter(r => !r.unread && staleChanges(r.tip).length).map(r => ({
-    name: r.name, tip: r.tip, tipDate: dates.get(r.tip) ?? null, pr: r.pr,
-    reason: `last commit predates ${base.name}'s newer change to these files; possibly squash-merged history, possibly unmerged work`,
-    changes: staleChanges(r.tip).map(c => ({ path: c.path, change: c.change, blob: c.blob })),
-  }));
+  const stale = [...refs.values()].filter(r => !r.unread && staleChanges(r).length)
+    .map(r => ({ name: r.name, tip: r.tip, tipDate: dates.get(r.tip) ?? null, paths: staleChanges(r).length, ...(opts.stale ? { changes: staleChanges(r).map(c => ({ path: c.path, change: c.change, blob: c.blob })) } : {}) }))
+    .sort((a, b) => String(b.tipDate ?? '').localeCompare(String(a.tipDate ?? '')));
 
   store.save({
     version: CACHE_VERSION,
@@ -287,10 +296,12 @@ export async function inFlight(root, opts = {}) {
     scanned: { refs: refs.size, tips: tips.length, read: fresh.length, pullRequests: prs.length },
     notRead: ['branches only on a remote', 'uncommitted changes in worktrees', ...(prs.length >= PR_LIMIT ? [`open pull requests past the first ${PR_LIMIT}`] : [])],
     refs: out,
-    stale,
+    staleCount: stale.length,
+    staleReason: `without an open pull request, the last commit predates ${base.name}'s newer change to these files; possibly squash-merged history, possibly unmerged work`,
+    stale: opts.stale ? stale : stale.slice(0, STALE_LIMIT),
   };
 }
 
 if (isMain(import.meta.url)) {
-  runAction(input => inFlight(process.cwd(), { refresh: Boolean(input.refresh) }));
+  runAction(input => inFlight(process.cwd(), { refresh: Boolean(input.refresh), stale: Boolean(input.stale) }));
 }

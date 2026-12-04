@@ -1,8 +1,8 @@
 // status: one JSON desk for an agent starting or resuming delivery work. It reads the graph (one
 // code-mode call), branch state (`in-flight`), and landing history (`history`), then reports this
-// branch's efforts, the cross-branch picture, what needs the current user, owed and drift counts,
-// setup gaps in the team's quality-gates policy, and a suggested skill route. Every source that was
-// not read says why.
+// branch's efforts, the cross-branch picture (open pull requests and a count of stale refs), what needs
+// the current user, owed and drift counts, setup gaps in the team's quality-gates policy, and a suggested
+// skill route. Every source that was not read says why.
 //
 //   node .rhizome/modules/agentic-engineering/scripts/status.mjs < /dev/null
 
@@ -122,6 +122,11 @@ export async function status(root, opts = {}) {
     user: who ? { ...who, filtered: true } : { name: null, path: null, filtered: false, reason: user?.error ?? 'current user not read' },
     branch: branch && { name: branch.name, head: branch.head, isDefault, defaultBranch: ctx.defaultBranch, pr: here?.pr ?? null, efforts: branchEfforts, specs: (here?.specs ?? []).map(s => ({ id: s.id, title: s.title, path: s.path, change: s.change, specStatus: s.specStatus })) },
     elsewhere,
+    // Open pull requests with record changes, including heads that were not fetched and so not read.
+    inFlight: ctx.live?.read?.git ? {
+      refs: ctx.live.refs.length, staleRefs: ctx.live.staleCount ?? 0,
+      pullRequests: ctx.live.refs.filter(r => r.pr).map(r => ({ number: r.pr.number, url: r.pr.url, ref: r.name, efforts: r.efforts.map(e => e.path), ...(r.unread ? { unread: r.unread } : {}) })),
+    } : null,
     counts: {
       efforts: ctx.efforts.length, positions,
       owed: read.owed ? [...ctx.owedByEffort.values()].reduce((n, items) => n + items.length, 0) : null,

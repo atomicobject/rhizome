@@ -82,8 +82,9 @@ export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
  *   defaultStatus?: string | null, createdAt?: string | null, stories?: string[] | null, governingSpecs?: string[], closure?: Checklist | null,
  *   openActionItems?: number | null, planApprovedBy?: string | null, planApprovalSection?: boolean }} RefEffort
  * @typedef {{ name: string, kinds: string[], tip: string, tipDate: string | null, worktree: string | null,
- *   pr: PullRequest | null, efforts: RefEffort[], specs: object[] }} LiveRef
- * @typedef {{ read: { git: boolean, gh: boolean, reason: string | null }, defaultBranch: string | null, refs: LiveRef[] }} Live
+ *   pr: PullRequest | null, efforts: RefEffort[], specs: object[], unread?: string }} LiveRef
+ * @typedef {{ read: { git: boolean, gh: boolean, reason: string | null }, defaultBranch: string | null, refs: LiveRef[],
+ *   staleCount?: number }} Live
  * @typedef {{ read: { git: boolean, reason: string | null }, defaultBranch?: string | null,
  *   efforts: Record<string, { sha: string, date: string, pr: number | null, subject?: string }>,
  *   tags: { name: string, date: string, release: boolean }[] }} History

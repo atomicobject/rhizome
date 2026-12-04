@@ -86,7 +86,7 @@ test('in-flight reports only unlanded record content, ignoring squash-merged bra
   assert.deepEqual(fresh.efforts.map(e => [e.path, e.change, e.id, e.status]).sort(),
     [['docs/efforts/c.md', 'added', 'EFF-C', 'planned'], ['docs/efforts/ws/c-effort.html', 'added', 'EFF-W', 'active']]);
   assert.deepEqual(fresh.efforts.find(e => e.id === 'EFF-C').stories, ['SPEC-0001-US1']);
-  assert.deepEqual(first.stale.map(r => [r.name, r.changes.map(c => c.path)]), [['old', ['docs/efforts/a.md']]], 'an older version is reported, not dropped');
+  assert.deepEqual([first.staleCount, first.stale.map(r => [r.name, r.paths])], [1, [['old', 1]]], 'an older version is counted, not dropped');
 
   const cached = await inFlight(root);
   assert.equal(cached.scanned.read, 0, 'second read uses the tip cache');
@@ -159,6 +159,92 @@ test('in-flight: merge commits land, paths compare separately, and pull-request 
   assert.equal(result.refs.find(r => r.name === 'someone:main').unread, 'head commit not fetched');
   assert.deepEqual(result.stale, []);
   assert.equal(history(root).efforts['docs/efforts/a.md'].subject, 'start');
+});
+
+const fakeGh = (t, prs) => {
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho '${JSON.stringify(prs)}'\n`);
+  chmodSync(join(bin, 'gh'), 0o755);
+  t.after(() => rmSync(join(bin, 'gh'), { force: true }));
+};
+const pr = (number, headRefName, headRefOid) => ({ number, title: `PR ${number}`, url: `u${number}`, state: 'OPEN', headRefName, headRefOid, isCrossRepository: false, isDraft: false, statusCheckRollup: [] });
+
+test('in-flight: an unrelated merge does not stale a branch, and an open pull request is never stale', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  write('docs/specs/s.md', '---\nid: SPEC-0001\n---\n# S\n');
+  commit('start');
+  git('checkout', '-q', '-b', 'unrelated');
+  write('docs/specs/s.md', '---\nid: SPEC-0001\n---\n# S, revised\n');
+  commit('unrelated spec edit');
+  git('checkout', '-q', '-b', 'older', 'main');
+  write('docs/efforts/a.md', effort('EFF-A', 'active', '\nAn edit older than main\'s.\n'));
+  commit('older edit');
+  git('checkout', '-q', 'main');
+  write('docs/efforts/a.md', effort('EFF-A', 'active', '\nMain line.\n'));
+  commit('main edit');
+  git('checkout', '-q', '-b', 'later');
+  write('docs/efforts/a.md', effort('EFF-A', 'complete', '\nMain line.\nClosed later.\n'));
+  commit('close after main');
+  git('checkout', '-q', 'main');
+  // The merge diff against `unrelated` lists a.md, which main changed; main's own diff does not.
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'merge', '-q', '--no-ff', '-m', 'Merge pull request #4 from team/unrelated', 'unrelated');
+
+  const quiet = await inFlight(root);
+  assert.deepEqual(quiet.refs.map(r => r.name), ['later'], 'the unmerged closure stays in flight');
+  assert.deepEqual(quiet.stale.map(r => r.name), ['older']);
+
+  fakeGh(t, [pr(5, 'older', git('rev-parse', 'older').trim())]);
+  const withPr = await inFlight(root);
+  assert.deepEqual(withPr.refs.map(r => r.name).sort(), ['later', 'older'], 'an open pull request keeps its changes in flight');
+  assert.equal(withPr.staleCount, 0);
+});
+
+test('in-flight: an unfetched pull-request head is unread, never read from a local branch', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  commit('start');
+  const start = git('rev-parse', 'HEAD').trim();
+  git('branch', '-q', 'parked');
+  git('checkout', '-q', '-b', 'local');
+  write('docs/efforts/a.md', effort('EFF-A', 'complete'));
+  commit('local copy');
+  git('checkout', '-q', 'main');
+  write('docs/efforts/n.md', effort('EFF-N', 'planned'));
+  commit('unpushed');
+  // origin/main is behind local main: the unpushed effort is not on the default branch yet.
+  git('update-ref', 'refs/remotes/origin/main', start);
+  fakeGh(t, [pr(6, 'parked', 'e'.repeat(40)), pr(7, 'local', 'd'.repeat(40))]);
+
+  const result = await inFlight(root);
+  assert.equal(result.defaultRef, 'origin/main');
+  const byName = Object.fromEntries(result.refs.map(r => [r.name, r]));
+  assert.deepEqual(Object.keys(byName).sort(), ['local', 'main', 'parked']);
+  for (const name of ['parked', 'local']) assert.deepEqual([byName[name].unread, byName[name].efforts], ['head commit not fetched', []], name);
+  assert.deepEqual(byName.main.efforts.map(e => [e.path, e.change]), [['docs/efforts/n.md', 'added']]);
+
+  const s = await status(root);
+  assert.deepEqual(s.inFlight.pullRequests.map(p => [p.number, p.unread ?? null]).sort(), [[6, 'head commit not fetched'], [7, 'head commit not fetched']]);
+});
+
+test('in-flight counts stale refs and lists the newest ten unless asked for all', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  commit('start');
+  for (let i = 0; i < 12; i++) {
+    git('checkout', '-q', '-b', `old-${String(i).padStart(2, '0')}`, 'main');
+    write('docs/efforts/a.md', effort('EFF-A', 'active', `\nDraft ${i}.\n`));
+    commit(`draft ${i}`);
+    git('checkout', '-q', 'main');
+  }
+  write('docs/efforts/a.md', effort('EFF-A', 'complete'));
+  commit('main moves on');
+  const capped = await inFlight(root);
+  assert.equal(capped.staleCount, 12);
+  assert.deepEqual(capped.stale.map(r => r.name), Array.from({ length: 10 }, (_, i) => `old-${String(11 - i).padStart(2, '0')}`));
+  assert.ok(capped.stale.every(r => r.paths === 1 && !r.changes));
+  const all = await inFlight(root, { stale: true });
+  assert.equal(all.stale.length, 12);
+  assert.deepEqual(all.stale[0].changes.map(c => c.path), ['docs/efforts/a.md']);
 });
 
 test('reads degrade with a reason outside a Git repository', async t => {
