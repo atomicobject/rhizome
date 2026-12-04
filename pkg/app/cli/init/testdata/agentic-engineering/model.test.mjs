@@ -58,7 +58,8 @@ const LIVE = {
 
 const HISTORY = {
   read: { git: true, reason: null }, defaultBranch: 'main',
-  efforts: { 'docs/efforts/e1.md': { sha: '111', date: '2026-11-03T09:00:00Z', pr: 12 }, 'docs/efforts/e4.md': { sha: '444', date: '2026-10-02T09:00:00Z', pr: null } },
+  efforts: { 'docs/efforts/e1.md': { sha: '111', date: '2026-11-03T09:00:00Z', pr: 12 }, 'docs/efforts/e2.md': { sha: '222', date: '2026-11-20T11:00:00Z', pr: null },
+    'docs/efforts/e4.md': { sha: '444', date: '2026-10-02T09:00:00Z', pr: null } },
   tags: [{ name: 'v1.0.0', date: '2026-11-10T00:00:00Z', release: true }, { name: 'nightly', date: '2026-12-01T00:00:00Z', release: false }],
 };
 
@@ -138,6 +139,27 @@ test('a landed effort edited on an open-PR branch is in review, and done when no
   settled.userStory.forEach(s => { s.status = 'satisfied'; });
   const done = m.buildContext(m.normalizePortfolio(settled), null, null, { now: NOW });
   assert.equal(m.effortPosition(effort(done, 'EFF-1'), done).key, 'done');
+});
+
+test('the index is on the default branch only where Git agrees', () => {
+  // The index serves a feature branch: EFF-6 is new there, EFF-7 is uncommitted, and EFF-1 was closed there.
+  const data = structuredClone(DATA);
+  data.effort.push({ ...data.effort[1], id: 'EFF-6', name: 'New on branch', status: 'active', ref: ref('docs/efforts/e6.md', 'EffortNote'), followsUp: null, owner: null });
+  data.effort.push({ ...data.effort[1], id: 'EFF-7', name: 'Uncommitted', status: 'complete', ref: ref('docs/efforts/e7.md', 'EffortNote'), followsUp: null, owner: null });
+  data.effort[1].status = 'complete';
+  const live = { read: { git: true, gh: true, reason: null }, defaultBranch: 'main', refs: [{ name: 'feat', kinds: ['branch', 'worktree'], tip: 'f', tipDate: '2026-12-03T10:00:00Z', worktree: '/w', pr: null,
+    efforts: [{ path: 'docs/efforts/e6.md', change: 'added', id: 'EFF-6', name: 'New on branch', status: 'active', stories: [] },
+      { path: 'docs/efforts/e2.md', change: 'modified', id: 'EFF-2', name: 'Open one', status: 'complete', defaultStatus: 'active', stories: [] }], specs: [] }] };
+  const ctx = m.buildContext(m.normalizePortfolio(data), live, HISTORY, { now: NOW });
+  assert.deepEqual(['EFF-6', 'EFF-7', 'EFF-2'].map(id => effort(ctx, id).onDefault), [false, false, true]);
+  assert.equal(m.effortPosition(effort(ctx, 'EFF-7'), ctx).key, 'on-branch');
+  assert.equal(m.statusOnDefault(effort(ctx, 'EFF-2'), ctx), 'active', 'the default branch status, not the served branch\'s');
+  assert.equal(m.statusOnDefault(effort(ctx, 'EFF-6'), ctx), null);
+  const shipped = m.cadence(ctx).weeks.flatMap(w => w.efforts.map(e => e.id));
+  assert.deepEqual(shipped.sort(), ['EFF-1', 'EFF-4'], 'branch-only and branch-closed efforts have not shipped');
+  assert.ok(!m.releaseWindow(ctx).efforts.some(e => ['EFF-6', 'EFF-7'].includes(e.id)));
+  const u = m.upkeep(ctx);
+  assert.ok(![...u.unclosed, ...u.recordGaps].some(r => /e[67]\.md/.test(r.path)), 'unmerged efforts are not record gaps');
 });
 
 test('storyState derives delivery from frozen scope', () => {

@@ -23,6 +23,7 @@
  *   needsYou(ctx, { user? })            { rows ≤ NEEDS_YOU_LIMIT of { signal, key, title, reason, target, request },
  *                                         checkedSignals, hidden }.
  *   ledgerRows(ctx)  driftGrid(ctx)  gateTrack(effort, ctx)  cadence(ctx)  upkeep(ctx)  releaseWindow(ctx)
+ *   statusOnDefault(effort, ctx)        Authored status on the default branch, or null when the effort is only on a branch.
  *   Helpers: frozenStoryIds(text), checklistCounts(text), owedKind(title), decisionHeading(title),
  *            parseFrontmatter(text), sectionText(markdown, heading), personMatches(person, user).
  *
@@ -78,7 +79,7 @@ export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
  * @typedef {{ number: number, url: string, title?: string, state?: string, isDraft: boolean, checks: string,
  *   reviewDecision: string | null, mergeable: string | null }} PullRequest
  * @typedef {{ path: string, change: string, id: string | null, name: string | null, status: string | null,
- *   createdAt?: string | null, stories?: string[], governingSpecs?: string[], closure?: Checklist | null,
+ *   defaultStatus?: string | null, createdAt?: string | null, stories?: string[], governingSpecs?: string[], closure?: Checklist | null,
  *   openActionItems?: number, planApprovedBy?: string | null }} RefEffort
  * @typedef {{ name: string, kinds: string[], tip: string, tipDate: string | null, worktree: string | null,
  *   pr: PullRequest | null, efforts: RefEffort[], specs: object[] }} LiveRef
@@ -230,6 +231,14 @@ export function buildContext(portfolio, live = null, history = null, opts = {}) 
       }
     }
   }
+  // The index reads the serving checkout, so an indexed effort is on the default branch only when Git agrees:
+  // `in-flight` reports its path as added on a branch, or `history` never saw it land.
+  for (const e of efforts) {
+    if (!e.onDefault) continue;
+    const added = (liveByPath.get(e.path) ?? []).some(x => x.snapshot.change === 'added');
+    const neverLanded = Boolean(history?.read?.git) && isEffortRecord(e.path) && !history?.efforts?.[e.path];
+    if (added || neverLanded) e.onDefault = false;
+  }
   const storiesBySpec = new Map();
   for (const s of [...portfolio.stories].sort((a, b) => a.n - b.n)) {
     if (!storiesBySpec.has(s.specId)) storiesBySpec.set(s.specId, []);
@@ -286,6 +295,19 @@ function frozenScope(effort, ctx) {
 }
 
 const landingOf = (effort, ctx) => ctx.history?.efforts?.[effort.path] ?? null;
+
+/** Paths `history` records landings for: Markdown notes directly in docs/efforts and workspace entries. */
+const isEffortRecord = path => /^docs\/efforts\/(?!README\.md$)[^/]+\.md$/.test(path) || /^docs\/efforts\/[^/]+\/[^/]+-effort\.html$/.test(path);
+
+/**
+ * Authored status on the default branch, or null when the effort is not there. A branch that changed the file
+ * reports the default branch's status, because the index may be serving that branch.
+ */
+export function statusOnDefault(effort, ctx) {
+  if (!effort.onDefault) return null;
+  const changed = (ctx.liveByPath.get(effort.path) ?? []).find(x => x.snapshot.defaultStatus !== undefined);
+  return changed ? changed.snapshot.defaultStatus ?? null : effort.status;
+}
 const days = (from, to) => Math.floor((to - new Date(from).getTime()) / DAY);
 const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
@@ -309,7 +331,7 @@ export function effortPosition(effort, ctx) {
       reason: `Changed on ${entry.ref.name}, ${where}; ${prFact}${age === null ? '' : `; last commit ${plural(age, 'day')} ago`}.`,
     };
   }
-  if (!effort.onDefault) return { key: 'on-branch', label: 'On a branch', reason: 'Read from a branch; its ref was not reported.' };
+  if (!effort.onDefault) return { key: 'on-branch', label: 'On a branch', reason: `Not on ${base}, and no branch that was read has it (uncommitted, or its ref was not reported).` };
   if (effort.status === 'archived') return { key: 'archived', label: 'Archived', reason: 'Authored status archived.' };
   if (effort.status !== 'complete') {
     return { key: 'landed-open', label: 'Landed, still open', reason: `On ${base} with authored status ${effort.status || 'unset'}.` };
@@ -527,7 +549,7 @@ const mondayOf = iso => {
 
 /** Landed efforts per week (Monday, UTC) with release tags; `enough` is false below CADENCE_MIN_EFFORTS. */
 export function cadence(ctx) {
-  const landed = ctx.efforts.filter(e => e.onDefault && e.status === 'complete').map(e => ({ e, ...effortDate(e, ctx) })).filter(x => x.date);
+  const landed = ctx.efforts.filter(e => statusOnDefault(e, ctx) === 'complete').map(e => ({ e, ...effortDate(e, ctx) })).filter(x => x.date);
   const byWeek = new Map();
   for (const x of landed) {
     const w = mondayOf(x.date);
@@ -556,15 +578,18 @@ export function upkeep(ctx) {
   const gaps = [];
   for (const e of ctx.efforts.filter(x => x.onDefault)) {
     const pos = ctx.positions.get(e.path);
+    const status = statusOnDefault(e, ctx);
+    // A branch changing the note may be closing it; its checklist is that branch's, not the default branch's.
+    const changing = ctx.liveByPath.has(e.path);
     if (pos?.key === 'landed-open') unclosed.push({ kind: 'landed-open', key: e.path, title: e.name, path: e.path, reason: pos.reason, fix: fix('close', `Close ${e.path} or record why it stays ${e.status}.`) });
-    else if (e.status === 'complete' && (e.closure?.unchecked ?? 0) > 0) {
+    else if (status === 'complete' && !changing && (e.closure?.unchecked ?? 0) > 0) {
       unclosed.push({ kind: 'closure-unchecked', key: e.path, title: e.name, path: e.path, reason: `Complete with ${plural(e.closure?.unchecked ?? 0, 'closure item')} unchecked.`, fix: fix('close', `Finish or carry forward the unchecked closure items in ${e.path}.`) });
     }
-    if (e.status === 'archived') continue;
+    if (status === 'archived') continue;
     if (!e.governingSpecs.length && !e.frozenStories.length) {
       gaps.push({ kind: 'no-frozen-scope', key: e.path, title: e.name, path: e.path, reason: 'No governing specs or frozen stories recorded.', fix: fix('effort', `Record the frozen scope ${e.path} delivered, labelled as retroactive.`) });
     }
-    if (e.status === 'complete' && !e.pullRequests.length && !landingOf(e, ctx)?.pr && ctx.history) {
+    if (status === 'complete' && !changing && !e.pullRequests.length && !landingOf(e, ctx)?.pr && ctx.history) {
       gaps.push({ kind: 'no-pull-request', key: `${e.path}#pr`, title: e.name, path: e.path, reason: 'Complete, with no pull request in the note or the landing commit.', fix: fix('close', `Record the pull request that delivered ${e.path} in pull-requests.`) });
     }
   }
@@ -575,7 +600,7 @@ export function upkeep(ctx) {
 export function releaseWindow(ctx) {
   const tag = (ctx.history?.tags ?? []).filter(t => t.release).sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
   const since = tag ? tag.date : new Date(ctx.now.getTime() - RELEASE_WINDOW_DAYS * DAY).toISOString();
-  const efforts = ctx.efforts.filter(e => e.onDefault && e.status !== 'archived').map(e => ({ e, ...effortDate(e, ctx) }))
+  const efforts = ctx.efforts.filter(e => e.onDefault && statusOnDefault(e, ctx) !== 'archived').map(e => ({ e, ...effortDate(e, ctx) }))
     .filter(x => x.date && new Date(x.date).getTime() > new Date(since).getTime())
     .sort((a, b) => b.date.localeCompare(a.date))
     .map(x => ({ id: x.e.id, name: x.e.name, path: x.e.path, date: x.date, source: x.source, position: ctx.positions.get(x.e.path)?.key ?? null }));

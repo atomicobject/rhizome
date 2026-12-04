@@ -6,7 +6,7 @@
 //   echo '{"effort": "EFF-2026-01-01-10-00"}' | node .rhizome/modules/agentic-engineering/scripts/drift.mjs
 
 import { pathToFileURL } from 'node:url';
-import { driftGrid, gateTrack, storyState, upkeep } from '../views/delivery/lib/model.mjs';
+import { driftGrid, gateTrack, statusOnDefault, storyState, upkeep } from '../views/delivery/lib/model.mjs';
 import { Refused, runAction } from './lib/git.mjs';
 import { loadContext } from './status.mjs';
 
@@ -29,7 +29,7 @@ export async function drift(root, opts = {}) {
     return {
       read,
       effort: { id: effort.id, name: effort.name, path: effort.path, onDefault: effort.onDefault },
-      authored: { status: effort.onDefault ? effort.status : null, branch, planApprovedBy: effort.planApprovedBy, closure: effort.closure, pullRequests: effort.pullRequests },
+      authored: { status: statusOnDefault(effort, ctx), branch, planApprovedBy: effort.planApprovedBy, closure: effort.closure, pullRequests: effort.pullRequests },
       derived: { position: ctx.positions.get(effort.path), gates: gateTrack(effort, ctx) },
       stories,
       owed: (ctx.owedByEffort.get(effort.path) ?? []).map(a => ({ title: a.title, kind: a.kind, due: a.due, ref: a.ref })),
@@ -39,7 +39,7 @@ export async function drift(root, opts = {}) {
   /** @type {Record<string, Record<string, number>>} */
   const statusByPosition = {};
   for (const e of ctx.efforts) {
-    const s = e.onDefault ? e.status || 'unset' : 'branch only';
+    const s = e.onDefault ? statusOnDefault(e, ctx) || 'unset' : 'branch only';
     const p = ctx.positions.get(e.path)?.key ?? 'unknown';
     statusByPosition[s] ??= {};
     statusByPosition[s][p] = (statusByPosition[s][p] ?? 0) + 1;

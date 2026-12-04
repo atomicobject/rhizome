@@ -238,13 +238,16 @@ export async function inFlight(root, opts = {}) {
   const parsed = { ...(old.blobs ?? {}) };
   const changed = [...refs.values()].filter(r => r.unread || liveChanges(r.tip).length);
   const used = changed.flatMap(r => (r.unread ? [] : liveChanges(r.tip)));
-  const missing = [...new Set(used.map(c => c.blob))].filter(b => !parsed[b]);
+  // A modified effort also reports its status on the default branch, which the index may not be serving.
+  const bases = used.filter(c => c.change === 'modified' && recordKind(c.path) === 'effort').map(c => ({ path: c.path, blob: onDefault.get(c.path) }));
+  const missing = [...new Set([...used, ...bases].map(c => c.blob))].filter(b => b && !parsed[b]);
   const blobs = catFile(root, missing);
-  const pathOf = new Map(used.map(c => [c.blob, c.path]));
+  const pathOf = new Map([...used, ...bases].map(c => [c.blob, c.path]));
   for (const b of missing) parsed[b] = snapshot(pathOf.get(b) ?? '', blobs.get(b)?.data.toString('utf8') ?? '');
   const out = changed.map(r => {
     const changes = r.unread ? [] : liveChanges(r.tip);
-    const pick = kind => changes.filter(c => recordKind(c.path) === kind).map(c => ({ path: c.path, change: c.change, blob: c.blob, ...parsed[c.blob] }));
+    const pick = kind => changes.filter(c => recordKind(c.path) === kind).map(c => ({ path: c.path, change: c.change, blob: c.blob, ...parsed[c.blob],
+      ...(kind === 'effort' && c.change === 'modified' ? { defaultStatus: parsed[onDefault.get(c.path)]?.status ?? null } : {}) }));
     return {
       name: r.name, kinds: r.kinds, tip: r.tip, tipDate: dates.get(r.tip) ?? null, worktree: r.worktree, pr: r.pr,
       ...(r.unread ? { unread: r.unread } : {}), efforts: pick('effort'), specs: pick('spec'),
@@ -255,7 +258,7 @@ export async function inFlight(root, opts = {}) {
     version: CACHE_VERSION,
     landed: { tip: base.tip, blobs: [...landed.blobs], touched: Object.fromEntries(landed.touched) },
     tips: Object.fromEntries(Object.entries(tipChanges)),
-    blobs: Object.fromEntries(used.map(c => [c.blob, parsed[c.blob]])),
+    blobs: Object.fromEntries([...used, ...bases].filter(c => c.blob).map(c => [c.blob, parsed[c.blob]])),
   });
   return {
     read: { git: true, gh: !ghReason, reason: ghReason },

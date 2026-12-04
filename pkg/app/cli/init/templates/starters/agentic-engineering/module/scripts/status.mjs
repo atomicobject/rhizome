@@ -52,13 +52,17 @@ export function setupGaps(root) {
   return text.split('\n').flatMap((line, i) => [...line.matchAll(/`(\[[^\]`]+\])`/g)].map(m => ({ file: QUALITY_GATES, line: i + 1, text: m[1] })));
 }
 
+/** The checked-out branch and commit; head is null on an unborn branch (a repository with no commits). */
 function currentBranch(root) {
   if (!isGitRepo(root)) return null;
-  const head = git(root, ['rev-parse', 'HEAD']).trim();
+  let head = null;
+  try {
+    head = git(root, ['rev-parse', '--verify', '--quiet', 'HEAD']).trim() || null;
+  } catch {}
   try {
     return { name: git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']).trim(), head };
   } catch {
-    return { name: `detached@${head.slice(0, 8)}`, head };
+    return head ? { name: `detached@${head.slice(0, 8)}`, head } : null;
   }
 }
 
@@ -66,7 +70,9 @@ const marks = gates => Object.fromEntries(gates.map(g => [g.key, g.state === 'fi
 
 /** The route an agent should take next on this branch, else the first thing waiting on the user. */
 function suggestRoute(branchEfforts, waiting, gaps) {
-  for (const e of branchEfforts) {
+  // This branch's own new effort first, then one still open, before an older effort it touched.
+  const order = e => (e.change === 'added' ? 0 : 2) + (e.branchStatus === 'complete' ? 1 : 0);
+  for (const e of [...branchEfforts].sort((a, b) => order(a) - order(b))) {
     const done = e.branchStatus === 'complete';
     if (e.pr && !done) return { route: 'close', reason: `${e.path} has PR #${e.pr.number} open but is ${e.branchStatus || 'unset'} on this branch.` };
     if (e.pr) return { route: 'review', reason: `${e.path} is closed on this branch; PR #${e.pr.number} is open.` };
@@ -92,7 +98,7 @@ export async function status(root, opts = {}) {
     const effort = ctx.effortsByPath.get(s.path);
     const gates = effort ? gateTrack(effort, ctx) : [];
     return {
-      id: s.id, name: s.name, path: s.path, change: s.change, branchStatus: s.status, defaultStatus: effort?.onDefault ? effort.status : null,
+      id: s.id, name: s.name, path: s.path, change: s.change, branchStatus: s.status, defaultStatus: s.change === 'added' ? null : s.defaultStatus ?? effort?.status ?? null,
       position: ctx.positions.get(s.path) ?? null, pr: here?.pr ?? null, stories: s.stories, closure: s.closure, openActionItems: s.openActionItems,
       gates: marks(gates),
     };

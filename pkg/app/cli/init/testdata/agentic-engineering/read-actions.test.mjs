@@ -8,7 +8,7 @@ import { checksOf, inFlight, recordKind, snapshot } from '../../templates/starte
 import { history } from '../../templates/starters/agentic-engineering/module/scripts/history.mjs';
 import { Refused, catFile } from '../../templates/starters/agentic-engineering/module/scripts/lib/git.mjs';
 import { show } from '../../templates/starters/agentic-engineering/module/scripts/show.mjs';
-import { setupGaps } from '../../templates/starters/agentic-engineering/module/scripts/status.mjs';
+import { setupGaps, status } from '../../templates/starters/agentic-engineering/module/scripts/status.mjs';
 
 // Hermetic Git, and no gh on PATH so pull-request reads degrade instead of reaching the network.
 const gitPath = execFileSync('sh', ['-c', 'command -v git']).toString().trim();
@@ -79,7 +79,7 @@ test('in-flight reports only unlanded record content, ignoring squash-merged bra
   assert.equal(first.defaultBranch, 'main');
   assert.deepEqual(first.refs.map(r => r.name), ['late', 'new']);
   const [late, fresh] = first.refs;
-  assert.deepEqual(late.efforts.map(e => [e.path, e.change, e.status]), [['docs/efforts/a.md', 'modified', 'active']]);
+  assert.deepEqual(late.efforts.map(e => [e.path, e.change, e.status, e.defaultStatus]), [['docs/efforts/a.md', 'modified', 'active', 'complete']]);
   assert.deepEqual(fresh.efforts.map(e => [e.path, e.change, e.id, e.status]).sort(),
     [['docs/efforts/c.md', 'added', 'EFF-C', 'planned'], ['docs/efforts/ws/c-effort.html', 'added', 'EFF-W', 'active']]);
   assert.deepEqual(fresh.efforts.find(e => e.id === 'EFF-C').stories, ['SPEC-0001-US1']);
@@ -118,6 +118,16 @@ test('reads degrade with a reason outside a Git repository', async t => {
   assert.equal(history(root).read.reason, 'not a Git repository');
   assert.throws(() => show(root, { ref: 'main', path: 'docs/x.md' }), Refused);
   assert.deepEqual(setupGaps(root).map(g => g.line), [null]);
+});
+
+test('status answers in a repository with no commits yet', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'ae-unborn-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
+  const s = await status(root);
+  assert.deepEqual([s.branch.name, s.branch.head, s.read.git], ['main', null, false]);
+  assert.match(s.read.liveReason, /no default branch found/);
+  assert.ok(s.suggested.reason);
 });
 
 test('record kinds, snapshots, check rollups, and setup gaps', t => {
