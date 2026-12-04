@@ -171,13 +171,36 @@ export function frozenStoryIds(text) {
 /** A story id without the block-anchor caret (`^SPEC-1-US2`) a section item may carry. @param {string} id */
 export const bareId = id => id.replace(/^\^/, '');
 
-/** Task-list items in Markdown text (`-`, `*`, `+`, `1.`, or `1)` markers), outside fenced code blocks. */
+/**
+ * Markdown lines (text, or lines already split) with fenced code blocks, their fences, and HTML comments
+ * blanked, index for index, so headings, list items, and fields in examples are never read as records.
+ * @param {string | string[] | null | undefined} text @returns {string[]}
+ */
+export function proseLines(text) {
+  /** @type {string | null} */ let fence = null;
+  let comment = false;
+  return (Array.isArray(text) ? text : String(text ?? '').split('\n')).map(line => {
+    const f = comment ? null : line.match(/^\s*(`{3,}|~{3,})/);
+    if (f) fence = !fence ? f[1][0] : f[1][0] === fence ? null : fence;
+    if (f || fence) return '';
+    let out = '';
+    for (let rest = line; rest;) {
+      const at = rest.indexOf(comment ? '-->' : '<!--');
+      if (at < 0) return comment ? out : out + rest;
+      if (!comment) out += rest.slice(0, at);
+      rest = rest.slice(at + (comment ? 3 : 4));
+      comment = !comment;
+    }
+    return out;
+  });
+}
+
+/** Task-list items in Markdown text (`-`, `*`, `+`, `1.`, or `1)` markers), outside fenced code blocks and HTML comments. */
 export function checklistItems(text) {
-  let fence = false;
-  return String(text ?? '').split('\n').flatMap(line => {
-    if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence;
-    const m = fence ? null : line.match(/^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]/);
-    return m ? [{ line, checked: m[1] !== ' ' }] : [];
+  const lines = String(text ?? '').split('\n');
+  return proseLines(lines).flatMap((prose, i) => {
+    const m = prose.match(/^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]/);
+    return m ? [{ line: lines[i], checked: m[1] !== ' ' }] : [];
   });
 }
 
@@ -266,13 +289,14 @@ export function sectionText(markdown, heading) {
   return sectionTexts(markdown, heading)[0] ?? null;
 }
 
-/** Bodies of every `## Heading` section with this heading, in order; more than one is an ambiguous record. */
+/** Bodies of every `## Heading` section with this heading, in order; more than one is an ambiguous record. Headings in fenced code or HTML comments are not sections. */
 export function sectionTexts(markdown, heading) {
   const lines = String(markdown ?? '').split('\n');
+  const prose = proseLines(lines);
   const out = [];
-  lines.forEach((l, at) => {
+  prose.forEach((l, at) => {
     if (l.trim().toLowerCase() !== `## ${heading}`.toLowerCase()) return;
-    const end = lines.findIndex((x, i) => i > at && /^#{1,2} /.test(x));
+    const end = prose.findIndex((x, i) => i > at && /^#{1,2} /.test(x));
     out.push(lines.slice(at + 1, end < 0 ? undefined : end).join('\n'));
   });
   return out;

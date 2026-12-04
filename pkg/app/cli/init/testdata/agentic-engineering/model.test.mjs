@@ -134,6 +134,18 @@ test('normalizePortfolio keeps summaries and defaults decision status to accepte
   assert.deepEqual(m.normalizePortfolio(null), { specs: [], stories: [], efforts: [], decisions: [], actionItems: [], owedRead: false });
 });
 
+test('sections and checklists skip fenced examples and HTML comments', () => {
+  const note = [
+    '## Stories In Scope (Frozen)', '', '- SPEC-0001.US1', '~~~md', '## Not a heading', '~~~', '- SPEC-0001.US2', '',
+    '## Execution Notes', '', '```md', '## Stories In Scope (Frozen)', '', '- [[s#^SPEC-0001-US9|example]]', '```', '<!--', '## Closure Checklist', '-->', '',
+    '## Closure Checklist', '', '- [x] Gates', '~~~', '```', '- [ ] Fenced example', '~~~', '<!-- - [ ] Commented example -->', '- [ ] Docs <!-- why -->',
+  ].join('\n');
+  assert.equal(m.sectionTexts(note, 'Stories In Scope (Frozen)').length, 1, 'a fenced heading is not a second section');
+  assert.deepEqual(m.frozenStoryIds(m.sectionText(note, 'Stories In Scope (Frozen)')), ['SPEC-0001-US1', 'SPEC-0001-US2'], 'a fenced heading does not end the section');
+  assert.equal(m.sectionTexts(note, 'Closure Checklist').length, 1, 'a commented heading is not a section');
+  assert.deepEqual(m.checklistCounts(m.sectionText(note, 'Closure Checklist')), { checked: 1, unchecked: 1 });
+});
+
 test('effortPosition places each effort by evidence, first match wins', () => {
   const ctx = full();
   const key = id => m.effortPosition(effort(ctx, id), ctx);
