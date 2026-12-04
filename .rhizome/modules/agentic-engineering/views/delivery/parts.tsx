@@ -12,7 +12,7 @@ import {
   workspaceViewHref,
 } from "@rhizome/kit";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@rhizome/ui";
-import { MessageSquare } from "lucide-react";
+import { Eye, MessageSquare } from "lucide-react";
 import { applyPreview } from "./lib/requests.mjs";
 import "./delivery.css";
 import "./parts.css";
@@ -128,11 +128,20 @@ export function useTab(tabs: Tab[]) {
 }
 
 const INLINE = /(`[^`]+`|\*\*[^*]+\*\*|\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\))/g;
-/** A title or check written in Markdown: `code` and **bold** render; wiki and Markdown links show their text. */
+const TODO = /^\s*\[TODO\b[^\]]*\]\s*/i;
+/**
+ * A title or check written in Markdown: `code` and **bold** render; wiki and Markdown links show
+ * their text. A leading [TODO: …] marker becomes a faint "To confirm" tag.
+ */
 export function InlineText({ text }: { text: string }) {
+  const raw = String(text ?? "");
+  const todo = TODO.test(raw);
   return (
     <>
-      {String(text ?? "")
+      {todo && <span className="aed-tag aed-tag-faint">To confirm</span>}
+      {todo && " "}
+      {raw
+        .replace(TODO, "")
         .split(INLINE)
         .map((part, i) => {
           if (i % 2 === 0) return part;
@@ -145,6 +154,12 @@ export function InlineText({ text }: { text: string }) {
     </>
   );
 }
+
+/** True when a story's title already starts with its short id (US3 - …), so the id need not repeat. */
+export const idInTitle = (id: string, title: string) => {
+  const n = /-US(\d+)$/.exec(id)?.[1];
+  return Boolean(n) && new RegExp(`^US0*${n}\\b`).test(title.trim());
+};
 
 export function Notices({ items }: { items: string[] }) {
   if (!items.length) return null;
@@ -235,21 +250,33 @@ export function RecordLink({
   );
 }
 
+/**
+ * The branch reader's params: the commit the live read saw, so a fork's `owner:branch` label or a
+ * local branch that moved since still opens that snapshot, and the ref name as its label.
+ */
+export const branchParams = (path: string, name: string, tip?: string | null) => ({
+  ref: tip || name,
+  name,
+  path,
+});
+
 /** An effort: indexed ones open their note; branch-only ones open the branch reader. */
 export function EffortLink({
   effort,
   refName,
+  tip,
   children,
 }: {
   effort: { path: string; form?: string; onDefault?: boolean };
   refName?: string | null;
+  tip?: string | null;
   children: ReactNode;
 }) {
   if (effort.onDefault === false && refName)
     return (
       <ViewLink
         view={VIEW.branch}
-        params={{ ref: refName, path: effort.path }}
+        params={branchParams(effort.path, refName, tip)}
         className="aed-title"
       >
         {children}
@@ -293,6 +320,28 @@ const STATE_CLASS: Record<string, string> = {
   ready: "aed-s-ready",
   draft: "aed-s-draft",
 };
+/**
+ * How a block was derived, behind a quiet toggle at the end of its one-line caption. It renders
+ * inline, so it can sit inside a caption paragraph.
+ */
+export function About({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      {" "}
+      <button
+        type="button"
+        className="aed-about"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        About this
+      </button>
+      {open && <span className="aed-about-text">{children}</span>}
+    </>
+  );
+}
+
 export const STATE_ORDER = ["satisfied", "delivered", "in-flight", "ready", "draft"] as const;
 export const STATE_LABEL: Record<string, string> = {
   satisfied: "Satisfied",
@@ -321,7 +370,7 @@ export function StateLegend({ states = STATE_ORDER }: { states?: readonly string
   );
 }
 
-type Gate = { key: string; label: string; state: string; detail: string };
+type Gate = { key: string; label: string; state: string; detail: string; next?: string };
 const GATE_CLASS: Record<string, string> = {
   filled: "aed-gate-yes",
   hollow: "aed-gate-no",
@@ -346,12 +395,16 @@ const NEXT: Record<string, string> = {
   landed: "land it",
   owed: "settle owed checks",
 };
-/** The first gate not yet met, in track order, as the step it needs; null when every read gate is met. */
+/**
+ * The first gate not yet met, in track order, as the step it needs; null when nothing is left. Once
+ * the work has landed, the change gates are history: closing it and settling its checks remain.
+ */
 export function nextGate(gates: Gate[]) {
-  // Once the work has landed, the gates before landing are history: only settling remains.
-  const at = gates.findIndex((x) => x.key === "landed" && x.state === "filled");
-  const g = gates.slice(Math.max(at, 0)).find((x) => x.state === "hollow");
-  return g ? (NEXT[g.key] ?? g.label.toLowerCase()) : null;
+  const landed = gates.some((x) => x.key === "landed" && x.state === "filled");
+  const g = landed
+    ? gates.find((x) => (x.key === "closed" || x.key === "owed") && x.state === "hollow")
+    : gates.find((x) => x.state === "hollow");
+  return g ? (g.next ?? NEXT[g.key] ?? g.label.toLowerCase()) : null;
 }
 
 /**
@@ -396,7 +449,15 @@ export function GateTrack({
           </span>
         ))}
       </span>
-      {next && <span className="aed-gate-next">{open ? `next: ${open}` : "gates met"}</span>}
+      {next && (
+        <span className="aed-gate-next">
+          {open
+            ? `next: ${open}`
+            : gates.some((g) => g.state === "hollow")
+              ? "landed"
+              : "nothing owed"}
+        </span>
+      )}
     </span>
   );
 }
@@ -513,7 +574,8 @@ export function WritePreview({
   const notRun = command.error ? (command.error.reason ?? command.error.message) : null;
   return (
     <>
-      <button type="button" className="aed-btn" onClick={run}>
+      <button type="button" className="aed-row-req aed-row-req-on" onClick={run}>
+        <Eye aria-hidden="true" size={13} strokeWidth={1.75} />
         {label}
       </button>
       <Dialog open={open} onOpenChange={setOpen}>

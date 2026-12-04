@@ -9,6 +9,7 @@ mount:
 params:
   - { name: tab, kind: string }
   - { name: position, kind: string }
+  - { name: state, kind: string }
   - { name: who, kind: string }
   - { name: group, kind: string }
   - { name: only, kind: string }

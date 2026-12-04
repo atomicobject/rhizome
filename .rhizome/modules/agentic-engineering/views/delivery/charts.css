@@ -85,16 +85,6 @@ a.aed-cell:focus-visible {
     top: 8px;
   }
 }
-@container delivery (max-width: 560px) {
-  .aed-region {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-  }
-  .aed-region-name span {
-    display: inline;
-    margin-left: 6px;
-  }
-}
 .aed-region {
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr);
@@ -112,6 +102,17 @@ a.aed-cell:focus-visible {
   display: block;
   font-weight: 400;
   color: var(--text-muted);
+}
+/* After the base rules, so a narrow page stacks the region name above its tiles. */
+@container delivery (max-width: 560px) {
+  .aed-region {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .aed-region-name span {
+    display: inline;
+    margin-left: 6px;
+  }
 }
 .aed-tiles {
   display: grid;
@@ -143,15 +144,16 @@ a.aed-cell:focus-visible {
 }
 /* A spec with no stories: a quieter tile, so it reads as storyless rather than unread. */
 .aed-tile[data-empty] {
-  border-color: var(--border);
-  background: var(--surface-sunk);
+  border-style: dotted;
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--text) 4%, var(--surface));
 }
 .aed-tile[data-empty] .aed-tile-id {
   color: var(--text-faint);
 }
 .aed-s-empty {
-  border: 1px solid var(--border);
-  background: var(--surface-sunk);
+  border: 1px dotted var(--border-strong);
+  background: color-mix(in srgb, var(--text) 4%, var(--surface));
 }
 .aed-tile[data-faded] {
   border-style: dashed;
@@ -199,15 +201,22 @@ a.aed-cell:focus-visible {
   box-shadow: inset 3px 0 0 var(--text);
 }
 /* Where a spec sits: the same tiles, small, with the subject in ink and its neighbours lit. */
+/* One row per spec kind: its name, then a square per spec. */
 .aed-locator {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 5px 12px;
+  max-width: 560px;
+}
+.aed-locator-kind {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.aed-locator-cells {
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
-  max-width: 420px;
-}
-/* A gap opens before the first spec of each kind. */
-.aed-locator a[data-kind]:not(:first-child) {
-  margin-left: 6px;
 }
 .aed-locator a {
   display: block;
@@ -221,6 +230,11 @@ a.aed-cell:focus-visible {
 }
 .aed-locator a[data-here] {
   background: var(--text);
+}
+
+.aed-month-axis text {
+  font: 400 12px var(--font-sans);
+  fill: var(--text-faint);
 }
 
 /* ---- River: one dot per landed effort, by week ---- */
@@ -238,6 +252,14 @@ a.aed-cell:focus-visible {
 }
 .aed-river .aed-base {
   stroke: var(--border);
+}
+/* A folded run of empty weeks: a broken baseline with its length in faint type above it. */
+.aed-river .aed-base-gap {
+  stroke-dasharray: 2 4;
+}
+.aed-river text.aed-gap-n {
+  font-size: 12px;
+  fill: var(--text-faint);
 }
 .aed-dot-clean {
   fill: var(--text);
@@ -268,24 +290,6 @@ a.aed-cell:focus-visible {
   fill: none;
   stroke: transparent;
 }
-.aed-complete {
-  display: inline-flex;
-  gap: 4px;
-  vertical-align: middle;
-}
-.aed-complete i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  box-sizing: border-box;
-}
-.aed-complete i[data-yes] {
-  background: var(--text);
-}
-.aed-complete i:not([data-yes]) {
-  border: 1.5px solid var(--aed-ready);
-}
-
 /* ---- Drift grid: authored × derived, numerals on capped tints ---- */
 .aed-grid {
   border-collapse: separate;

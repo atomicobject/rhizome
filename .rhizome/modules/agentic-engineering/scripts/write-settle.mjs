@@ -14,8 +14,9 @@
 // it ("closed in"), else says the pull request is unknown; the commit that
 // added the effort is reported as `landed` only, since an effort often lands
 // planned and is delivered later. A whole-corpus run lists the first
-// LIMIT rows and edits beside `counts`; `full`, `stories`, or `effort` lists
-// every one. The plan always covers every edit.
+// LIMIT rows and edits beside `counts` and no plan token, since a token applies
+// every edit; `full`, `stories`, or `effort` lists every one with its token.
+import { deliveryPullRequests } from '../views/delivery/lib/model.mjs';
 import { history } from './history.mjs';
 import { Plan, list, run, setStoryStatus, storyIndex, storyKey } from './write-lib.mjs';
 
@@ -46,7 +47,7 @@ run((input) => {
     const name = effort.id ?? effort.path;
     if (effort.scopeUnread) plan.notes.push(`${name}: frozen scope not read (${effort.scopeUnread})`);
     for (const range of effort.scopeRanges ?? []) plan.notes.push(`${name} names a story range, whose stories are not read: "${range}"; list them to settle them`);
-    const { pullRequests, prSource } = deliveryPullRequests(effort);
+    const { pullRequests, prSource } = deliveryPullRequests({ ...effort, closingPr: effort.closure?.pr });
     for (const id of effort.stories) {
       const story = stories.get(id);
       if (!story || !UNSETTLED.has(String(story.status)) || (onlyStories.size && !onlyStories.has(id))) continue;
@@ -74,7 +75,7 @@ run((input) => {
   const bySpec = {};
   for (const row of all) bySpec[row.spec] = (bySpec[row.spec] ?? 0) + 1;
   const counts = { stories: all.length, link: all.length - all.filter((r) => r.evidence === 'text').length, text: all.filter((r) => r.evidence === 'text').length, edits: plan.edits.length, bySpec };
-  if (all.length > limit || plan.edits.length > limit) plan.notes.push(`showing ${Math.min(limit, all.length)} of ${all.length} stories and ${Math.min(limit, plan.edits.length)} of ${plan.edits.length} edits; pass full: true, stories, or effort to list them all (the plan covers every edit)`);
+  if (all.length > limit || plan.edits.length > limit) plan.notes.push(`showing ${Math.min(limit, all.length)} of ${all.length} stories and ${Math.min(limit, plan.edits.length)} of ${plan.edits.length} edits; pass full: true, stories, or effort to list them all and get a plan to apply`);
   plan.finish(input, { read: { git: true, defaultBranch: landed.branch }, counts, stories: all.slice(0, limit) }, limit);
 });
 
@@ -83,13 +84,4 @@ function landedEfforts(root) {
   const h = history(root);
   if (!h.read.git) return { read: false, reason: h.read.reason };
   return { read: true, branch: h.defaultBranch, efforts: Object.entries(h.onDefault).map(([path, e]) => ({ path, ...e, landing: h.efforts[path] ?? null, closure: h.closures[path] ?? null })) };
-}
-
-/** The pull requests that delivered an effort, and where that came from; never the commit that only added it. */
-export function deliveryPullRequests(effort) {
-  const number = (v) => (/^#?\d+$/.test(String(v).trim()) ? `#${String(v).trim().replace(/^#/, '')}` : String(v));
-  if (effort.pullRequests?.length) return { pullRequests: effort.pullRequests.map(number), prSource: 'recorded' };
-  if (effort.deliveredPullRequests?.length) return { pullRequests: effort.deliveredPullRequests, prSource: 'actual-delivered' };
-  if (effort.closure?.pr) return { pullRequests: [`#${effort.closure.pr}`], prSource: 'closure' };
-  return { pullRequests: [], prSource: 'unknown' };
 }

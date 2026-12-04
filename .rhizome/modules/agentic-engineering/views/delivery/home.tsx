@@ -12,7 +12,6 @@ import {
   liveEntry,
   needsYou,
   owedChecks,
-  prBlockers,
   readyBySpec,
   releaseWindow,
   storyState,
@@ -20,18 +19,20 @@ import {
 } from "./lib/model.mjs";
 import { modelRequest, owedCheck, startSpecifying } from "./lib/requests.mjs";
 import { useCurrentUser, useDelivery, type Context, type User } from "./data.tsx";
-import { flightRows, type FlightRow } from "./inflight.tsx";
+import { changeState, flightRows, type FlightRow } from "./inflight.tsx";
 import type { OwedRow } from "./owed.tsx";
 import {
+  About,
   AreaHeader,
   EffortLink,
+  branchParams,
   GateTrack,
   InlineText,
   Notices,
   Page,
   RecordLink,
-  Request,
   RowRequest,
+  STATE_ORDER,
   StateMark,
   VIEW,
   ViewLink,
@@ -40,7 +41,13 @@ import {
 } from "./parts.tsx";
 
 type Row = ReturnType<typeof needsYou>["rows"][number];
-type Target = { path?: string; ref?: string | null; url?: string; list?: string };
+type Target = {
+  path?: string;
+  ref?: string | null;
+  tip?: string | null;
+  url?: string;
+  list?: string;
+};
 
 /** Lists a rolled-up row opens: the area tab that holds exactly its records. */
 const LISTS: Record<string, { view: string; params: Record<string, string>; label: string }> = {
@@ -51,6 +58,16 @@ const LISTS: Record<string, { view: string; params: Record<string, string>; labe
     view: VIEW.work,
     params: { tab: "inflight", position: "in-review" },
     label: "Open the pull requests",
+  },
+  "merge-ready": {
+    view: VIEW.work,
+    params: { tab: "inflight", position: "in-review", state: "ready" },
+    label: "Open the pull requests ready to merge",
+  },
+  "pr-blocked": {
+    view: VIEW.work,
+    params: { tab: "inflight", position: "in-review", state: "blocked" },
+    label: "Open the pull requests not ready",
   },
   "landed-open": {
     view: VIEW.work,
@@ -110,7 +127,7 @@ function RowTarget({ ctx, row }: { ctx: Context; row: Row }) {
         Open the decision
       </RecordLink>
     ) : effort && !effort.onDefault && target.ref ? (
-      <ViewLink view={VIEW.branch} params={{ ref: target.ref, path: target.path }}>
+      <ViewLink view={VIEW.branch} params={branchParams(target.path, target.ref, target.tip)}>
         Open from {target.ref}
       </ViewLink>
     ) : (
@@ -156,7 +173,17 @@ function NeedsYou({
     <Section
       title="Needs you"
       count={rows.length + hidden}
-      caption={`${user ? `For ${user.name}, with unassigned work. ` : ""}In a fixed order: changes ready to merge, decisions, owed checks, changes not ready, landed efforts still open, quiet branches, stories to settle. A signal with more than ${NEEDS_YOU_PER_SIGNAL} rows becomes one row that opens its list${hidden ? `; ${hidden} more wait behind the first ${NEEDS_YOU_LIMIT}` : ""}.`}
+      caption={
+        <>
+          Most urgent first{user ? `, for ${user.name} and unassigned work` : ""}
+          {hidden ? `; ${hidden} more wait behind these ${NEEDS_YOU_LIMIT}` : ""}.
+          <About>
+            The order is fixed: changes ready to merge, decisions, owed checks, changes not ready,
+            landed efforts still open, quiet branches, then stories to settle. A signal with more
+            than {NEEDS_YOU_PER_SIGNAL} rows becomes one row that opens its list.
+          </About>
+        </>
+      }
     >
       <ol className="aed-moves">
         {rows.map((row, i) => {
@@ -270,17 +297,6 @@ function Facts({
   );
 }
 
-/** The state of a change in words: the pull request's blockers, or the branch's age. */
-function changeState(ctx: Context, r: FlightRow) {
-  const entry = liveEntry(r.effort, ctx);
-  const pr = entry?.ref.pr;
-  if (pr) {
-    const blockers = prBlockers(pr, entry?.snapshot.status ?? r.effort.status);
-    return blockers.length ? blockers.join(", ") : "ready to merge";
-  }
-  return r.position.label.toLowerCase();
-}
-
 const ago = (iso: string | null | undefined, now: Date) => {
   if (!iso) return "";
   const d = Math.floor((now.getTime() - new Date(iso).getTime()) / 86_400_000);
@@ -295,7 +311,15 @@ function WaitingOnYou({ ctx, rows }: { ctx: Context; rows: FlightRow[] }) {
     <Section
       title="Waiting on you"
       count={changes.length}
-      caption="Pull requests and branches that carry effort records, in review first. The marks run plan (scope, approval, closed), change (pull request, checks, review), then landing (landed, owed checks)."
+      caption={
+        <>
+          Pull requests and branches with effort records, in review first.
+          <About>
+            The marks run plan (scope, approval, closed), change (pull request, checks, review),
+            then landing (landed, owed checks). A filled mark is met; a hollow one is not.
+          </About>
+        </>
+      }
       controls={
         changes.length > shown.length ? (
           <ViewLink view={VIEW.work} params={{ tab: "inflight" }}>
@@ -339,7 +363,7 @@ function WaitingOnYou({ ctx, rows }: { ctx: Context; rows: FlightRow[] }) {
                     {r.refName && <span className="aed-id aed-sub">{r.refName}</span>}
                   </td>
                   <td data-label="Effort">
-                    <EffortLink effort={r.effort} refName={r.refName}>
+                    <EffortLink effort={r.effort} refName={r.refName} tip={r.tip}>
                       {r.effort.name}
                     </EffortLink>
                     <span className="aed-id aed-sub">{r.effort.id}</span>
@@ -373,7 +397,15 @@ function OnlyYou({ rows, user }: { rows: OwedRow[]; user: User | null }) {
     <Section
       title="Only you can do these"
       count={rows.length}
-      caption={`Owed click-throughs and decisions${user ? ` for ${user.name} or no one` : ""}, overdue first. No agent can do them; an agent can give the steps and check them off once you confirm.`}
+      caption={
+        <>
+          Click-throughs and decisions no agent can do, overdue first.
+          <About>
+            Owed{user ? ` by ${user.name} or by no one named` : ""}. An agent can give the steps and
+            check each one off once you confirm it.
+          </About>
+        </>
+      }
       controls={
         rows.length > shown.length ? (
           <ViewLink view={VIEW.work} params={{ tab: "owed", who: "everyone", only: "you" }}>
@@ -385,7 +417,7 @@ function OnlyYou({ rows, user }: { rows: OwedRow[]; user: User | null }) {
       <ul className="aed-rows">
         {shown.map((r) => (
           <li key={r.item.ref}>
-            <p className="aed-clamp">
+            <p className="aed-clamp1" title={r.text}>
               <InlineText text={r.text} />
             </p>
             <div className="aed-row-meta">
@@ -402,6 +434,7 @@ function OnlyYou({ rows, user }: { rows: OwedRow[]; user: User | null }) {
                     : "not landed"}
               </span>
               <RowRequest
+                shown
                 label="Get the steps"
                 text={owedCheck(
                   { id: r.effort.id, title: r.effort.name, path: r.effort.path },
@@ -417,28 +450,76 @@ function OnlyYou({ rows, user }: { rows: OwedRow[]; user: User | null }) {
   );
 }
 
+/** Where each state's count opens: exactly the stories it counts. */
+const CONTRACT_LINKS: Record<
+  string,
+  { view: string; params: Record<string, string>; label: string }
+> = {
+  satisfied: {
+    view: VIEW.specs,
+    params: { tab: "ledger", state: "satisfied" },
+    label: "satisfied",
+  },
+  delivered: { view: VIEW.upkeep, params: { tab: "settle" }, label: "delivered, not settled" },
+  "in-flight": {
+    view: VIEW.specs,
+    params: { tab: "ledger", state: "in-flight" },
+    label: "in flight",
+  },
+  ready: { view: VIEW.specs, params: { tab: "next" }, label: "ready, in no effort" },
+  draft: { view: VIEW.specs, params: { tab: "ledger", state: "draft" }, label: "draft" },
+};
+
+/** Every story in one proportional bar by derived state, with each count opening its stories. */
 function Contracts({ ctx }: { ctx: Context }) {
   const counts: Record<string, number> = {};
   for (const s of ctx.portfolio.stories) {
     const k = storyState(s, ctx).key;
     counts[k] = (counts[k] ?? 0) + 1;
   }
-  counts.ready = readyBySpec(ctx).reduce((n, g) => n + g.stories.length, 0);
+  // Ready leaves out archived and superseded specs, as Next does; those stories are counted apart.
+  const ready = readyBySpec(ctx).reduce((n, g) => n + g.stories.length, 0);
+  const retired = (counts.ready ?? 0) - ready;
+  counts.ready = ready;
+  const total = ctx.portfolio.stories.length;
+  const parts = [
+    ...STATE_ORDER.map((s) => ({ key: s as string, n: counts[s] ?? 0 })),
+    { key: "retired", n: retired },
+  ].filter((p) => p.n > 0);
   return (
     <Section
       title="Contracts at a glance"
-      caption={`${plural(ctx.portfolio.specs.length, "spec")} hold ${plural(ctx.portfolio.stories.length, "story", "stories")}, placed by evidence beside their authored status. Ready counts leave out archived and superseded specs.`}
+      caption={`${plural(total, "story", "stories")} in ${plural(ctx.portfolio.specs.length, "spec")}, placed by evidence.`}
     >
+      {total > 0 && (
+        <div
+          className="aed-bar"
+          role="img"
+          aria-label={parts
+            .map((p) => `${p.n} ${CONTRACT_LINKS[p.key]?.label ?? "ready in retired specs"}`)
+            .join(", ")}
+        >
+          {parts.map((p) => (
+            <span key={p.key} data-s={p.key} style={{ flexGrow: p.n }} />
+          ))}
+        </div>
+      )}
       <p className="aed-legend aed-legend-lg">
-        <ViewLink view={VIEW.specs} params={{ tab: "ledger", state: "satisfied" }}>
-          <StateMark state="satisfied" label={`${counts.satisfied ?? 0} satisfied`} />
-        </ViewLink>
-        <ViewLink view={VIEW.upkeep} params={{ tab: "settle" }}>
-          <StateMark state="delivered" label={`${counts.delivered ?? 0} delivered, not settled`} />
-        </ViewLink>
-        <ViewLink view={VIEW.specs} params={{ tab: "next" }}>
-          <StateMark state="ready" label={`${counts.ready ?? 0} ready, in no effort`} />
-        </ViewLink>
+        {parts.map((p) =>
+          CONTRACT_LINKS[p.key] ? (
+            <ViewLink
+              key={p.key}
+              view={CONTRACT_LINKS[p.key].view}
+              params={CONTRACT_LINKS[p.key].params}
+            >
+              <StateMark state={p.key} label={`${p.n} ${CONTRACT_LINKS[p.key].label}`} />
+            </ViewLink>
+          ) : (
+            <span key={p.key} className="aed-faint">
+              {p.n} ready in archived or superseded specs
+            </span>
+          ),
+        )}
       </p>
     </Section>
   );
@@ -453,7 +534,11 @@ function SinceRelease({ ctx }: { ctx: Context }) {
     <Section
       title="Since the last release"
       count={w.efforts.length}
-      caption={`Efforts landed ${basis}. Dates come from Git where it was read, else from the note.`}
+      caption={
+        w.efforts.length
+          ? `Efforts landed ${basis}. Dates come from Git where it was read, else from the note.`
+          : undefined
+      }
       empty={w.efforts.length ? undefined : `Nothing landed ${basis}.`}
     >
       {() => (
@@ -493,7 +578,7 @@ function FirstDay() {
           with the outcome you want; an agent drafts the first spec with you.
         </p>
         <div className="aed-acts">
-          <Request text={startSpecifying()} label="Write the first spec" />
+          <RowRequest shown text={startSpecifying()} label="Write the first spec" />
         </div>
       </section>
       {gaps.length > 0 && (

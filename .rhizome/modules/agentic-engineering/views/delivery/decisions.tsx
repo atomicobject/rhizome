@@ -7,13 +7,13 @@ import { retiredSpec } from "./lib/model.mjs";
 import { recordDecision, settleDecision } from "./lib/requests.mjs";
 import { useDelivery, type Context } from "./data.tsx";
 import {
+  About,
   AreaHeader,
   AreaTabs,
   InlineText,
   Notices,
   Page,
   RecordLink,
-  Request,
   RowRequest,
   VIEW,
   ViewLink,
@@ -103,9 +103,9 @@ function DecisionRow({ ctx, d, request }: { ctx: Context; d: Decision; request?:
         <span>
           In <Owner ctx={ctx} d={d} />
         </span>
-        <span>{d.by ? `by ${d.by.name}` : "who decided is not recorded"}</span>
+        {d.by && <span>by {d.by.name}</span>}
         {d.status === "superseded" && <span className="aed-tag">superseded</span>}
-        {request && <Request text={request} />}
+        {request && <RowRequest shown label="Talk it through" text={request} />}
       </div>
     </li>
   );
@@ -133,6 +133,7 @@ export default function DecisionsArea() {
       .map((d) => ({ date: d.decided ?? "", d, doc: null as RefDoc | null })),
     ...records.map((doc) => ({ date: doc.lastVerified ?? "", d: null as Decision | null, doc })),
   ].sort((a, b) => b.date.localeCompare(a.date));
+  const unattributed = log.filter((x) => x.d && !x.d.by).length;
   const questions = (extra.data?.specLike ?? [])
     .filter((s) => !retiredSpec({ status: s.specStatus ?? "" }))
     .map((s) => ({ s, items: questionsOf(s.openQuestions?.content) }))
@@ -206,8 +207,14 @@ export default function DecisionsArea() {
         <>
           <p className="aed-cap">
             {log.length
-              ? "Accepted and superseded decisions, newest first, with decision records under a decisions folder (dated by their last-verified date)."
+              ? `Accepted and superseded decisions, newest first.${unattributed ? ` ${unattributed} do not record who decided.` : ""}`
               : "No decision is accepted yet."}
+            {log.length > 0 && (
+              <About>
+                Decision records under a decisions folder are listed beside them, dated by their
+                last-verified date.
+              </About>
+            )}
           </p>
           <ul className="aed-rows">
             {log.map((x) =>

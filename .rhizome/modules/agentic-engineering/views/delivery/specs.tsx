@@ -8,15 +8,17 @@ import { useDelivery, type Context } from "./data.tsx";
 import { AtlasTab } from "./atlas.tsx";
 import { LedgerTab } from "./ledger.tsx";
 import {
+  About,
   AreaHeader,
   AreaTabs,
   Notices,
   Page,
   RecordLink,
-  Request,
+  RowRequest,
   StoryLink,
   VIEW,
   ViewLink,
+  idInTitle,
   plural,
   useTab,
 } from "./parts.tsx";
@@ -40,9 +42,12 @@ function NextTab({ ctx }: { ctx: Context }) {
   return (
     <>
       <p className="aed-cap">
-        Stories authored ready that no open or delivered effort has frozen, by spec; archived and
-        superseded specs are left out. Opening an effort freezes them as its scope; the plan waits
-        for your approval.
+        Ready stories no effort has frozen, by spec.
+        <About>
+          Stories authored ready that no open or delivered effort has frozen; archived and
+          superseded specs are left out. Opening an effort freezes them as its scope, and its plan
+          waits for your approval.
+        </About>
       </p>
       {groups.map(({ spec, stories }) => (
         <section key={spec.id} className="aed-group" aria-label={spec.title}>
@@ -50,7 +55,8 @@ function NextTab({ ctx }: { ctx: Context }) {
             <RecordLink path={spec.path}>{spec.title}</RecordLink>
             <span className="aed-id">{spec.id}</span>
             <span className="aed-row-end">
-              <Request
+              <RowRequest
+                shown
                 text={openEffort(
                   stories.map((s: { id: string; title: string; path: string }) => ({
                     id: s.id,
@@ -59,7 +65,11 @@ function NextTab({ ctx }: { ctx: Context }) {
                   })),
                   { id: spec.id, title: spec.title, path: spec.path },
                 )}
-                label={plural(stories.length, "story", "stories")}
+                label={
+                  stories.length === 1
+                    ? "Open an effort for it"
+                    : `Open an effort for these ${stories.length}`
+                }
               />
             </span>
           </h3>
@@ -73,7 +83,7 @@ function NextTab({ ctx }: { ctx: Context }) {
                 >
                   {s.title}
                 </StoryLink>
-                <span className="aed-id">{s.id}</span>
+                {!idInTitle(s.id, s.title) && <span className="aed-id">{s.id}</span>}
               </li>
             ))}
           </ul>

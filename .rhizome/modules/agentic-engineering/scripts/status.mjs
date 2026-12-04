@@ -101,7 +101,12 @@ export async function status(root, opts = {}) {
   const { ctx, user, read } = await loadContext(root, opts);
   const branch = currentBranch(root);
   const isDefault = branch?.name === ctx.defaultBranch;
-  const here = ctx.live?.refs?.find(r => r.name === branch?.name) ?? null;
+  // A pull request and the local branch it came from share a name and may sit at different commits;
+  // this checkout is the one at HEAD, and it carries its branch's pull request.
+  const named = (ctx.live?.refs ?? []).filter(r => r.name === branch?.name);
+  const local = named.find(r => r.tip === branch?.head) ?? named[0] ?? null;
+  const pr = local?.pr ?? named.find(r => r.pr)?.pr ?? null;
+  const here = local && pr && !local.pr ? { ...local, pr } : local;
   const branchEfforts = (here?.efforts ?? []).map(s => {
     const effort = ctx.effortsByPath.get(s.path);
     // This branch's copy, not the open-PR-or-newest one another branch may hold.

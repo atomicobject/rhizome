@@ -8,3 +8,4 @@ mount:
 params:
   - { name: ref, kind: string, identity: true }
   - { name: path, kind: string, identity: true }
+  - { name: name, kind: string }

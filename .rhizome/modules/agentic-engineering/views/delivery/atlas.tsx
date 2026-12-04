@@ -1,7 +1,7 @@
 // Specs › Atlas (SPEC-0143 US4, DESIGN D8): one tile per spec, grouped by kind in id order, one
 // square per story in authored order coloured by derived delivery state. Lenses swap what the
 // tiles show on the same coordinates; pointing at a recent effort traces the specs it crossed.
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Segmented, useViewParams, usePageNavigation } from "@rhizome/kit";
 import { ledgerRows } from "./lib/model.mjs";
 import { ChartBox, useChart } from "./lib/chart.tsx";
@@ -258,29 +258,38 @@ export function Locator({ ctx, specId }: { ctx: Context; specId: string }) {
   for (const route of routes(rows).values())
     if (route.specs.has(specId)) route.specs.forEach((id) => near.add(id));
   near.delete(specId);
+  const kinds = [...new Set(rows.map((r) => r.kind))];
   return (
     <figure>
       <ChartBox chart={chart} label="Where this spec sits among all specs">
         <div className="aed-locator">
-          {rows.map((r, i) => (
-            <a
-              key={r.id}
-              data-kind={i === 0 || rows[i - 1].kind !== r.kind ? kindLabel(r.kind) : undefined}
-              data-here={r.id === specId ? "" : undefined}
-              data-lit={near.has(r.id) ? "" : undefined}
-              {...chart.item(
-                i,
-                `${r.id} ${r.title}${r.id === specId ? "\nThis spec" : near.has(r.id) ? "\nShares an effort" : ""}`,
-                () => nav.openNode(noteRef(r.path)),
-              )}
-            />
+          {kinds.map((kind) => (
+            <Fragment key={kind}>
+              <span className="aed-locator-kind">{kindLabel(kind)}</span>
+              <span className="aed-locator-cells">
+                {rows.map((r, i) =>
+                  r.kind !== kind ? null : (
+                    <a
+                      key={r.id}
+                      data-here={r.id === specId ? "" : undefined}
+                      data-lit={near.has(r.id) ? "" : undefined}
+                      {...chart.item(
+                        i,
+                        `${r.id} ${r.title}${r.id === specId ? "\nThis spec" : near.has(r.id) ? "\nShares an effort" : ""}`,
+                        () => nav.openNode(noteRef(r.path)),
+                      )}
+                    />
+                  ),
+                )}
+              </span>
+            </Fragment>
           ))}
         </div>
       </ChartBox>
       <figcaption className="aed-cap">
-        This spec in ink among {plural(rows.length, "spec")}, by kind, then id; a gap starts each
-        kind.{" "}
-        {plural(near.size, "spec")} that share an effort with it are lit.
+        This spec in ink among {plural(rows.length, "spec")}
+        {near.size > 0 && `; the ${plural(near.size, "spec")} that share an effort with it in teal`}
+        .
       </figcaption>
     </figure>
   );

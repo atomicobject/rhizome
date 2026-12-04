@@ -1,13 +1,15 @@
 // Branch effort (hidden utility): an effort note that exists only on a branch, read from Git by
-// the `show` action and labelled with the ref and commit it came from. It is not indexed, so it has
-// no links into the graph beyond what the live read places.
+// the `show` action and labelled with the ref and commit it came from. Links pass the commit the live
+// read saw as `ref` and the branch's name as `name`, and the gates read that same snapshot. It is not
+// indexed, so it has no links into the graph beyond what the live read places.
 import { useEffect } from "react";
 import { Section, sectionStatus, useActionQuery, useMarkReady, useViewParams } from "@rhizome/kit";
-import { gateTrack, liveEntry, parseFrontmatter } from "./lib/model.mjs";
+import { effortPosition, gateTrack, parseFrontmatter } from "./lib/model.mjs";
 import { resumeEffort, reviewChange } from "./lib/requests.mjs";
 import { useDelivery } from "./data.tsx";
 import { MarkdownBody } from "./record-parts.tsx";
-import { AreaHeader, GateTrack, Notices, Page, Request } from "./parts.tsx";
+import { AreaHeader, GateTrack, Notices, Page, RowRequest } from "./parts.tsx";
+import { changeAction } from "./inflight.tsx";
 
 type Shown = { ref: string; sha: string; path: string; truncated: boolean; text: string };
 
@@ -15,6 +17,7 @@ export default function BranchEffort() {
   const params = useViewParams();
   const ref = typeof params.ref === "string" ? params.ref : "";
   const path = typeof params.path === "string" ? params.path : "";
+  const label = typeof params.name === "string" && params.name ? params.name : ref;
   const shown = useActionQuery<Shown>(
     "agentic-engineering/show",
     { ref, path },
@@ -29,10 +32,14 @@ export default function BranchEffort() {
   const fm = (text ? parseFrontmatter(text) : {}) as Record<string, unknown>;
   const body = text.replace(/^---\n[\s\S]*?\n---\n?/, "");
   const effort = ctx?.effortsByPath.get(path) ?? null;
-  const entry = effort && ctx ? liveEntry(effort, ctx) : null;
-  const position = effort ? ctx?.positions.get(path) : null;
+  // The live snapshot this page shows: the one at the commit read, else the ref of that name.
+  const sha = shown.data?.sha ?? ref;
+  const entries = ctx?.liveByPath.get(path) ?? [];
+  const entry =
+    entries.find((x) => x.ref.tip === sha) ?? entries.find((x) => x.ref.name === ref) ?? null;
+  const position = effort && ctx && entry ? effortPosition(effort, ctx, entry) : null;
   const name = String(fm.name ?? effort?.name ?? path.split("/").pop() ?? "Effort");
-  const locator = { id: String(fm.id ?? effort?.id ?? ""), title: name, path, ref };
+  const locator = { id: String(fm.id ?? effort?.id ?? ""), title: name, path, ref: label };
   const pr = entry?.ref.pr ?? null;
   const error = shown.error as { status?: string; reason?: string; message?: string } | null;
   return (
@@ -40,7 +47,7 @@ export default function BranchEffort() {
       <AreaHeader title={name}>
         {shown.data ? (
           <>
-            Read from <span className="aed-id">{shown.data.ref}</span> at{" "}
+            Read from <span className="aed-id">{label}</span> at{" "}
             <span className="aed-id">{shown.data.sha.slice(0, 8)}</span>, not indexed.{" "}
           </>
         ) : null}
@@ -60,10 +67,10 @@ export default function BranchEffort() {
         </p>
       ) : error ? (
         <p className="aed-refused">
-          Not read from {ref}: {error.reason ?? error.message ?? "the show action failed"}.
+          Not read from {label}: {error.reason ?? error.message ?? "the show action failed"}.
         </p>
       ) : !shown.data ? (
-        <Section title="Effort" status={sectionStatus(shown)} what={`${path} at ${ref}`}>
+        <Section title="Effort" status={sectionStatus(shown)} what={`${path} at ${label}`}>
           {() => null}
         </Section>
       ) : (
@@ -76,15 +83,22 @@ export default function BranchEffort() {
                 #{pr.number} {pr.isDraft ? "draft" : String(pr.state ?? "open").toLowerCase()}
               </a>
             )}
-            <Request
-              text={pr ? reviewChange(locator, `#${pr.number}`) : resumeEffort(locator)}
-              label={pr ? "Ask for a merge check" : "Resume"}
-              draft={false}
+            <RowRequest
+              shown
+              {...(effort && ctx
+                ? changeAction(ctx, effort, position, locator, entry)
+                : pr
+                  ? {
+                      label: "Check it is ready to merge",
+                      text: reviewChange(locator, `#${pr.number}`),
+                      draft: false,
+                    }
+                  : { label: "Resume it", text: resumeEffort(locator), draft: true })}
             />
           </div>
-          {effort && ctx && (
+          {effort && ctx && entry && (
             <Section title="Gates">
-              <GateTrack gates={gateTrack(effort, ctx)} full />
+              <GateTrack gates={gateTrack(effort, ctx, entry)} full />
             </Section>
           )}
           <article className="aed-record">

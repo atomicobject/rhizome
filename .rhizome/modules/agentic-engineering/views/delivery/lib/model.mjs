@@ -28,6 +28,8 @@
  *   readyBySpec(ctx)                    Ready stories in no effort, grouped by spec; retired specs left out.
  *   ledgerRows(ctx)  driftGrid(ctx)  gateTrack(effort, ctx, entry?)  cadence(ctx)  upkeep(ctx)  releaseWindow(ctx)
  *   statusOnDefault(effort, ctx)        Authored status on the default branch, or null when the effort is only on a branch.
+ *   deliveryPullRequests(e)  deliveredWith(effort, ctx)
+ *                                       The pull requests that delivered an effort and their source; never the adding commit's.
  *   owedChecks(ctx, { user? })          Open checks in effort notes, overdue first: { item, effort, kind, inferred, text, overdue, ... }.
  *   reviewRounds(markdown)              { rounds, scored } from a Review Ledger table; scored when ≥ 2 rounds have a score.
  *   liveEntry(effort, ctx)              The effort's newest branch snapshot and its ref, or null.
@@ -100,7 +102,7 @@ export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
  * @typedef {{ read: { git: boolean, gh: boolean, reason: string | null }, defaultBranch: string | null, refs: LiveRef[],
  *   staleCount?: number }} Live
  * @typedef {{ status: string | null, stories: string[], textStories?: string[], scopeRanges?: string[], scopeUnread?: string,
- *   closure?: Checklist | null, pullRequests?: string[] }} DefaultCopy
+ *   closure?: Checklist | null, pullRequests?: string[], deliveredPullRequests?: string[] }} DefaultCopy
  * @typedef {{ sha: string, date: string | null, pr: number | null, subject?: string, committed?: string, bulk?: string }} Commit
  *   A null date with `bulk` set means the commit was the root or added many records at once, so its date says nothing.
  * @typedef {{ read: { git: boolean, reason: string | null }, defaultBranch?: string | null,
@@ -446,6 +448,26 @@ export function defaultCopy(effort, ctx) {
 export function statusOnDefault(effort, ctx) {
   return defaultCopy(effort, ctx)?.status ?? null;
 }
+
+/**
+ * The pull requests that delivered an effort, and where that came from: recorded in the note, named in
+ * its Actual Delivered, or the one whose commit closed it; never the commit that only added it, which
+ * is often a planning pull request. Settle and the views share this lookup.
+ * @param {{ pullRequests?: string[] | null, deliveredPullRequests?: string[] | null, closingPr?: number | null }} e
+ */
+export function deliveryPullRequests(e) {
+  const number = v => (/^#?\d+$/.test(String(v).trim()) ? `#${String(v).trim().replace(/^#/, '')}` : String(v));
+  if (e.pullRequests?.length) return { pullRequests: e.pullRequests.map(number), prSource: 'recorded' };
+  if (e.deliveredPullRequests?.length) return { pullRequests: e.deliveredPullRequests, prSource: 'actual-delivered' };
+  if (e.closingPr) return { pullRequests: [`#${e.closingPr}`], prSource: 'closure' };
+  return { pullRequests: [], prSource: 'unknown' };
+}
+
+/** `deliveryPullRequests` for an effort in a context: its default-branch copy and the commit that closed it. */
+export function deliveredWith(effort, ctx) {
+  const copy = defaultCopy(effort, ctx);
+  return deliveryPullRequests({ pullRequests: copy?.pullRequests ?? effort.pullRequests, deliveredPullRequests: copy?.deliveredPullRequests, closingPr: closureOf(effort, ctx)?.pr });
+}
 const days = (from, to) => Math.floor((to - new Date(from).getTime()) / DAY);
 const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
@@ -465,7 +487,7 @@ export function effortPosition(effort, ctx, entry = liveEntry(effort, ctx)) {
     const prFact = ctx.reads.gh ? 'no open pull request' : `pull request state not read${ctx.live?.read?.reason ? ` (${ctx.live.read.reason})` : ''}`;
     return {
       key: 'on-branch', label: quiet ? 'On a branch, quiet' : 'On a branch',
-      reason: `Changed on ${entry.ref.name}, ${where}; ${prFact}${age === null ? '' : `; last commit ${plural(age, 'day')} ago`}.`,
+      reason: `Changed on ${entry.ref.name}, ${where}; ${prFact}${age === null ? '' : age <= 0 ? '; last commit today' : `; last commit ${plural(age, 'day')} ago`}.`,
     };
   }
   if (!effort.onDefault) return { key: 'on-branch', label: 'On a branch', reason: `Not on ${base}, and no branch that was read has it (uncommitted, or its ref was not reported).` };
@@ -527,6 +549,15 @@ export function readyBySpec(ctx) {
 
 const prOf = (effort, ctx) => liveEntry(effort, ctx)?.ref.pr ?? null;
 
+/**
+ * An effort's pull request with what blocks it from merging; null when no pull request is read.
+ * `entry` names the live ref to read, as on a branch's page; by default the one liveEntry picks.
+ */
+export function reviewState(effort, ctx, entry = liveEntry(effort, ctx)) {
+  const pr = entry?.ref.pr;
+  return pr ? { pr, entry, blockers: prBlockers(pr, entry.snapshot.status ?? effort.status) } : null;
+}
+
 export function prBlockers(pr, snapshotStatus) {
   const out = [];
   if (pr.isDraft) out.push('it is a draft');
@@ -535,8 +566,33 @@ export function prBlockers(pr, snapshotStatus) {
   if (pr.reviewDecision === 'CHANGES_REQUESTED') out.push('changes are requested');
   else if (pr.reviewDecision === 'REVIEW_REQUIRED') out.push('review is required');
   if (pr.mergeable === 'CONFLICTING') out.push('it has conflicts');
+  // GitHub reports UNKNOWN until it has computed mergeability; that is not yet a yes.
+  else if (pr.mergeable !== 'MERGEABLE') out.push('mergeability is not checked yet');
   if (snapshotStatus !== 'complete') out.push(`the effort is not closed on the branch (status ${snapshotStatus || 'unset'})`);
   return out;
+}
+
+/**
+ * What to ask about an effort's pull request, alike on Home, In flight, and the effort pages: close
+ * the effort on its branch first, clear what blocks the pull request, or confirm it is ready.
+ * `ask` names the action for the control that sends it. Null when no live pull request was read.
+ * @param {Effort} e
+ * @param {Context} ctx
+ * @param {{ ref: LiveRef, snapshot: RefEffort } | null} [entry]
+ */
+export function changeRequest(e, ctx, entry = liveEntry(e, ctx)) {
+  const read = reviewState(e, ctx, entry);
+  if (!read) return null;
+  const { pr, blockers } = read;
+  const on = read.entry.ref.name;
+  if (!blockers.length)
+    return { route: 'review', ask: 'Check it is ready to merge', blocked: false,
+      text: `Confirm PR #${pr.number} (${e.path} on ${on}) is ready to merge, then report what is left for me.` };
+  return blockers.some(b => b.includes('effort'))
+    ? { route: 'close', ask: 'Close it on the branch', blocked: true,
+      text: `Close ${e.path} on ${on} before PR #${pr.number} merges.` }
+    : { route: 'review', ask: 'Unblock it', blocked: true,
+      text: `Unblock PR #${pr.number} for ${e.path}: ${blockers.join(', ')}.` };
 }
 
 /**
@@ -553,16 +609,13 @@ export function needsYou(ctx, opts = {}) {
   const review = positioned('in-review');
   const ready = [], blocked = [];
   for (const e of review) {
-    const entry = liveEntry(e, ctx);
-    const pr = entry?.ref.pr;
-    if (!pr) continue;
-    const blockers = prBlockers(pr, entry?.snapshot.status ?? e.status);
-    (blockers.length ? blocked : ready).push({ e, pr, entry, blockers });
+    const read = reviewState(e, ctx);
+    if (read) (read.blockers.length ? blocked : ready).push({ e, ...read });
   }
   for (const { e, pr, entry } of ready) {
     all.push({ signal: 'merge-ready', key: `merge-ready:${e.path}`, title: e.name,
       reason: `PR #${pr.number} on ${entry.ref.name}: checks ${pr.checks}, review ${(pr.reviewDecision ?? 'not required').toLowerCase().replace('_', ' ')}, effort closed on the branch.`,
-      short: `#${pr.number}`, target: { path: e.path, ref: entry.ref.name, url: pr.url }, request: route('review', `Confirm PR #${pr.number} (${e.path} on ${entry.ref.name}) is ready to merge, then report what is left for me.`) });
+      short: `#${pr.number}`, target: { path: e.path, ref: entry.ref.name, tip: entry.ref.tip, url: pr.url }, request: changeRequest(e, ctx) });
   }
   const waiting = ctx.portfolio.decisions.filter(d => d.status === 'proposed' && personMatches(d.by, user));
   for (const d of waiting) {
@@ -570,43 +623,29 @@ export function needsYou(ctx, opts = {}) {
       reason: `Proposed in ${d.path}${d.by ? `, waiting on ${d.by.name}` : ', no one named'}${d.question ? `: ${d.question}` : ''}.`,
       short: `"${d.heading}"`, target: { path: d.path, ref: d.ref }, request: route('decide', `Help me decide "${d.heading}" in ${d.path}. Show the options and the decisions it touches; record only what I choose.`) });
   }
-  // Owed checks: one row per effort, overdue efforts first; a lone check keeps its own words.
-  const owedItems = [];
-  const owedGroups = [];
-  for (const [path, items] of ctx.owedByEffort) {
-    const e = ctx.effortsByPath.get(path);
-    if (!e || !e.onDefault || IN_FLIGHT.has(ctx.positions.get(path)?.key ?? '')) continue;
-    const landed = landingOf(e, ctx)?.date ?? e.closedAt ?? e.createdAt;
-    const mineHere = items.filter(a => personMatches(a.assignee, user)).map(a => ({
-      a,
-      // A due date is a calendar day: overdue from the day after it.
-      overdue: a.due ? String(a.due).slice(0, 10) < ctx.now.toISOString().slice(0, 10) : landed ? days(landed, ctx.now.getTime()) >= OWED_OVERDUE_DAYS : false,
-      at: a.due ?? landed ?? '',
-    }));
-    if (!mineHere.length) continue;
-    owedItems.push(...mineHere.map(x => ({ ...x, e })));
+  // Owed checks: the rows owedChecks lists, so every page counts, dates, and kinds them alike; one row
+  // per effort, overdue efforts first; a lone check keeps its own words.
+  const owedItems = owedChecks(ctx, { user });
+  const owedGroups = new Map();
+  for (const x of owedItems) owedGroups.set(x.effort.path, [...(owedGroups.get(x.effort.path) ?? []), x]);
+  for (const [path, mineHere] of owedGroups) {
+    const e = mineHere[0].effort;
     const overdue = mineHere.filter(x => x.overdue).length;
-    const at = mineHere.map(x => String(x.at)).sort()[0];
     const route1 = route('settle', mineHere.length === 1
-      ? `Help me settle the owed ${mineHere[0].a.kind} "${mineHere[0].a.title}" in ${path}; I will confirm it is done.`
+      ? `Help me settle the owed ${mineHere[0].kind} "${mineHere[0].text}" in ${path}; I will confirm it is done.`
       : `Help me settle the ${mineHere.length} owed checks in ${path}, one at a time; I will confirm each one that is done.`);
-    const a = mineHere[0].a;
-    const row = mineHere.length === 1
-      ? { signal: 'owed', key: `owed:${a.ref}`, title: a.title.replace(/^\s*\*\*[^*]+\*\*\s*:?\s*/, ''),
-        reason: `${a.kind[0].toUpperCase()}${a.kind.slice(1)} owed for ${e.id}${a.assignee ? `, assigned to ${a.assignee.name}` : ''}${a.due ? `, due ${a.due}` : ''}${overdue ? ' (overdue)' : ''}.`,
+    const { item: a, kind } = mineHere[0];
+    all.push(mineHere.length === 1
+      ? { signal: 'owed', key: `owed:${a.ref}`, title: mineHere[0].text,
+        reason: `${kind[0].toUpperCase()}${kind.slice(1)} owed for ${e.id}${a.assignee ? `, assigned to ${a.assignee.name}` : ''}${a.due ? `, due ${a.due}` : ''}${overdue ? ' (overdue)' : ''}.`,
         target: { path, ref: a.ref }, request: route1, count: 1, short: e.name }
       : { signal: 'owed', key: `owed:${path}`, title: e.name,
-        reason: `${plural(mineHere.length, 'check')} owed for ${e.id}${overdue ? `, ${overdue} overdue` : ''}: ${kindsOf(mineHere.map(x => x.a.kind))}.`,
-        target: { path }, request: route1, count: mineHere.length, short: e.name };
-    owedGroups.push({ overdue: overdue > 0, at, row });
+        reason: `${plural(mineHere.length, 'check')} owed for ${e.id}${overdue ? `, ${overdue} overdue` : ''}: ${kindsOf(mineHere.map(x => x.kind))}.`,
+        target: { path }, request: route1, count: mineHere.length, short: e.name });
   }
-  owedGroups.sort((a, b) => Number(b.overdue) - Number(a.overdue) || String(a.at).localeCompare(String(b.at)));
-  all.push(...owedGroups.map(x => x.row));
   for (const { e, pr, entry, blockers } of blocked) {
-    const closeFirst = blockers.some(b => b.includes('effort'));
     all.push({ signal: 'pr-blocked', key: `pr-blocked:${e.path}`, title: e.name, reason: `PR #${pr.number} on ${entry.ref.name}: ${blockers.join(', ')}.`, short: `#${pr.number} (${blockers[0]})`,
-      target: { path: e.path, ref: entry.ref.name, url: pr.url },
-      request: route(closeFirst ? 'close' : 'review', closeFirst ? `Close ${e.path} on ${entry.ref.name} before PR #${pr.number} merges.` : `Unblock PR #${pr.number} for ${e.path}: ${blockers.join(', ')}.`) });
+      target: { path: e.path, ref: entry.ref.name, tip: entry.ref.tip, url: pr.url }, request: changeRequest(e, ctx) });
   }
   for (const e of positioned('landed-open')) {
     all.push({ signal: 'landed-open', key: `landed-open:${e.path}`, title: e.name, reason: ctx.positions.get(e.path)?.reason ?? '', short: e.id,
@@ -615,20 +654,20 @@ export function needsYou(ctx, opts = {}) {
   for (const e of positioned('on-branch').filter(e => ctx.positions.get(e.path)?.label.endsWith('quiet'))) {
     const entry = liveEntry(e, ctx);
     all.push({ signal: 'quiet-branch', key: `quiet-branch:${e.path}`, title: e.name, reason: ctx.positions.get(e.path)?.reason ?? '', short: entry?.ref.name ?? e.id,
-      target: { path: e.path, ref: entry?.ref.name ?? null }, request: route('status', `Report where ${e.path} on ${entry?.ref.name} stands and what it needs to finish or stop.`) });
+      target: { path: e.path, ref: entry?.ref.name ?? null, tip: entry?.ref.tip ?? null }, request: route('status', `Report where ${e.path} on ${entry?.ref.name} stands and what it needs to finish or stop.`) });
   }
   const settle = ctx.portfolio.stories.filter(s => storyState(s, ctx).key === 'delivered');
   if (settle.length) {
     all.push({ signal: 'settle', key: 'settle', title: `${plural(settle.length, 'story', 'stories')} to settle`,
       reason: `Frozen into efforts that landed complete while still authored draft or ready.`,
-      count: settle.length, target: { list: 'delivered' }, request: route('settle', `Run settle --dry-run for the ${settle.length} delivered stories and show me the flips before applying any.`) });
+      count: settle.length, target: { list: 'delivered' }, request: route('settle', `Run settle --full true (it previews by default) for the ${settle.length} delivered stories and show me the flips before applying any.`) });
   }
   const count = signal => (signal === 'owed' ? owedItems.length : all.filter(r => r.signal === signal).length);
   const ghRead = ctx.reads.gh;
   const checkedSignals = [
     { signal: 'merge-ready', label: 'Pull requests ready to merge', count: count('merge-ready'), read: ghRead, reason: ghRead ? null : 'PR state not read' },
     { signal: 'decision', label: 'Decisions waiting on you', count: count('decision'), read: true, reason: null },
-    { signal: 'owed', label: 'Checks owed on landed efforts', count: count('owed'), read: ctx.reads.owed, reason: ctx.reads.owedReason },
+    { signal: 'owed', label: 'Owed checks', count: count('owed'), read: ctx.reads.owed, reason: ctx.reads.owedReason },
     { signal: 'pr-blocked', label: 'Pull requests not ready', count: count('pr-blocked'), read: ghRead, reason: ghRead ? null : 'PR state not read' },
     { signal: 'landed-open', label: 'Landed efforts still open', count: count('landed-open'), read: true, reason: null },
     { signal: 'quiet-branch', label: `Branches quiet for ${QUIET_BRANCH_DAYS} days`, count: count('quiet-branch'), read: ctx.reads.git, reason: ctx.reads.git ? null : ctx.reads.liveReason },
@@ -651,18 +690,18 @@ function rollUp(all, owedItems, ctx) {
   const route = (r, text) => ({ route: r, text });
   const ROLL = {
     'merge-ready': rows => ({ title: `${rows.length} pull requests ready to merge`, reason: `${listOf(rows.map(r => r.short))}: checks pass, review is settled, and each effort is closed on its branch.`,
-      target: { list: 'in-review' }, request: route('review', `Confirm which of ${rows.map(r => r.short).join(', ')} are ready to merge, then report what is left for me.`) }),
+      target: { list: 'merge-ready' }, request: route('review', `Confirm which of ${rows.map(r => r.short).join(', ')} are ready to merge, then report what is left for me.`) }),
     decision: rows => ({ title: `${rows.length} decisions waiting on you`, reason: `Proposed and not yet decided: ${listOf(rows.map(r => r.short))}.`,
       target: { list: 'decisions' }, request: route('decide', `Walk me through the ${rows.length} proposed decisions waiting on me, one at a time. Show the options; record only what I choose.`) }),
     owed: rows => {
       const overdue = owedItems.filter(x => x.overdue).length;
-      const human = owedItems.filter(x => humanOnly(x.a.kind)).length;
-      return { title: `${plural(owedItems.length, 'check')} owed on ${rows.length} landed efforts`,
-        reason: `${overdue ? `${overdue} overdue. ` : ''}${human ? `${human} only a person can do (click-throughs and decisions). ` : ''}Oldest first: ${listOf(rows.map(r => r.short))}.`,
-        target: { list: 'owed' }, request: route('settle', `Walk me through the ${owedItems.length} owed checks on landed efforts, oldest first. Run what an agent can and list what only I can do; I will confirm each one that is done.`) };
+      const human = owedItems.filter(x => humanOnly(x.kind)).length;
+      return { title: `${plural(owedItems.length, 'check')} owed on ${rows.length} efforts`,
+        reason: `${overdue ? `${overdue} overdue. ` : ''}${human ? `${human} only you can do (click-throughs and decisions). ` : ''}Oldest first: ${listOf(rows.map(r => r.short))}.`,
+        target: { list: 'owed' }, request: route('settle', `Walk me through the ${owedItems.length} owed checks, oldest first. Run what an agent can and list what only I can do; I will confirm each one that is done.`) };
     },
     'pr-blocked': rows => ({ title: `${rows.length} pull requests not ready`, reason: `${listOf(rows.map(r => r.short))}.`,
-      target: { list: 'in-review' }, request: route('review', `Report what blocks each of ${rows.map(r => r.short.split(' ')[0]).join(', ')} and the next step for each.`) }),
+      target: { list: 'pr-blocked' }, request: route('review', `Report what blocks each of ${rows.map(r => r.short.split(' ')[0]).join(', ')} and the next step for each.`) }),
     'landed-open': rows => ({ title: `${rows.length} landed efforts still open`, reason: `On ${ctx.defaultBranch ?? 'the default branch'} with an authored status other than complete: ${listOf(rows.map(r => r.short))}.`,
       target: { list: 'landed-open' }, request: route('close', `Close the ${rows.length} landed efforts that are still open, one at a time; show me what each still needs before changing it.`) }),
     'quiet-branch': rows => ({ title: `${rows.length} branches quiet for ${QUIET_BRANCH_DAYS} days or more`, reason: `${listOf(rows.map(r => r.short))}.`,
@@ -709,7 +748,8 @@ export function owedChecks(ctx, opts = {}) {
     for (const item of items) {
       if (!personMatches(item.assignee, opts.user ?? null)) continue;
       const since = item.due ?? landedAt;
-      const overdue = item.due ? new Date(item.due).getTime() < ctx.now.getTime()
+      // A due date is a calendar day: overdue from the day after it.
+      const overdue = item.due ? String(item.due).slice(0, 10) < ctx.now.toISOString().slice(0, 10)
         : landedAt ? days(landedAt, ctx.now.getTime()) > OWED_OVERDUE_DAYS : false;
       rows.push({ item, effort, ...owedKindOf(item.title), text: item.title.replace(/^\s*\*\*[^*]+\*\*\s*:?\s*/, ''),
         overdue, landedAt, pr: pr ? `#${pr}` : effort.pullRequests[0] ?? null, since });
@@ -825,7 +865,10 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
       approval ? 'recorded in the field' : approvalSection ? 'stated under Plan Approval' : 'not recorded'),
     mark('closed', 'Closed', status === 'complete' ? 'filled' : 'hollow', `authored ${status || 'unset'}${entry ? ` on ${entry.ref.name}` : ''}`),
     mark('pr', 'Pull request', prLabel ? 'filled' : ghUnknown ? 'unknown' : 'hollow', prLabel ?? (ghUnknown ? 'PR state not read' : 'none found')),
-    mark('checks', 'Checks', prGate(pr?.checks === 'passing' || pr?.checks === 'none'), prDetail(pr?.checks)),
+    // A pull request with conflicts cannot merge whatever its checks say, so its next step is to resolve them.
+    pr?.mergeable === 'CONFLICTING'
+      ? { ...mark('checks', 'Checks', 'hollow', `${pr.checks}; it has conflicts`), next: 'resolve conflicts' }
+      : mark('checks', 'Checks', prGate(pr?.checks === 'passing' || pr?.checks === 'none'), prDetail(pr?.checks)),
     // No review decision means the repository requires none, as needsYou reads it.
     mark('review', 'Review', prGate(!pr?.reviewDecision || pr.reviewDecision === 'APPROVED'), prDetail((pr?.reviewDecision ?? 'not required').toLowerCase().replace('_', ' '))),
     mark('landed', 'Landed', landedHere ? 'filled' : 'hollow', landedHere ? (landing?.date ? `${landing.date.slice(0, 10)}${landing.pr ? ` (#${landing.pr})` : ''}` : `on ${ctx.defaultBranch ?? 'the default branch'}`) : 'not yet'),

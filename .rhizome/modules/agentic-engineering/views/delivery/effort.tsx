@@ -14,22 +14,32 @@ import {
   useViewParams,
 } from "@rhizome/kit";
 import { gateTrack, liveEntry, owedChecks, reviewRounds, storyState } from "./lib/model.mjs";
-import { closeEffort, resumeEffort, reviewChange } from "./lib/requests.mjs";
+import { closeEffort, resumeEffort } from "./lib/requests.mjs";
+import { changeAction } from "./inflight.tsx";
 import { RoundLine } from "./rounds.tsx";
 import { useDelivery, type Context, type Effort } from "./data.tsx";
 import { OwedPreview } from "./owed.tsx";
-import { DecisionItems, Fold, MarkdownBody, refArg, type DecisionItem } from "./record-parts.tsx";
+import {
+  DecisionItems,
+  Fold,
+  LinkSource,
+  MarkdownBody,
+  refArg,
+  type DecisionItem,
+} from "./record-parts.tsx";
 import {
   GateTrack,
   Notices,
   RecordLink,
-  Request,
+  RowRequest,
+  STATE_LABEL,
   StateMark,
   StoryLink,
   VIEW,
   ViewLink,
   WritePreview,
   day,
+  idInTitle,
   plural,
 } from "./parts.tsx";
 
@@ -121,7 +131,7 @@ function Jump({ to, children }: { to: string; children: ReactNode }) {
 }
 
 /** Long Markdown shown to about eight lines, with a control to read the rest. */
-function Clamped({ source }: { source: string }) {
+function Clamped({ source, from }: { source: string; from?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
   const [all, setAll] = useState(false);
@@ -132,7 +142,7 @@ function Clamped({ source }: { source: string }) {
   return (
     <>
       <div ref={box} className={all ? undefined : "aed-clamped"} data-long={long || undefined}>
-        <MarkdownBody source={source} />
+        <MarkdownBody source={source} from={from} />
       </div>
       {(long || all) && (
         <button type="button" className="aed-pl aed-more" onClick={() => setAll(!all)}>
@@ -252,15 +262,26 @@ function FrozenStories({ ctx, effort }: { ctx: Context; effort: Effort }) {
     story: ctx.storiesById.get(id),
   }));
   if (!stories.length) return <p className="aed-cap">No stories are frozen into this effort.</p>;
+  // A state every story shares is said once above them; each row keeps only its mark.
+  const keys = new Set(stories.map(({ story }) => (story ? storyState(story, ctx).key : "none")));
+  const one = stories.length > 1 && keys.size === 1 ? [...keys][0] : null;
   return (
     <>
+      {one && (
+        <p className="aed-cap">
+          All {stories.length} {(STATE_LABEL[one] ?? "not indexed").toLowerCase()}.
+        </p>
+      )}
       <ul className="aed-cells-list">
         {stories.map(({ id, story }) => {
           const state = story ? storyState(story, ctx) : null;
           const spec = story ? ctx.specsById.get(story.specId) : null;
           return (
             <li key={id} className="aed-row-head">
-              <StateMark state={state?.key ?? "none"} label={state ? undefined : "not indexed"} />
+              <StateMark
+                state={state?.key ?? "none"}
+                label={one ? "" : state ? undefined : "not indexed"}
+              />
               {story ? (
                 <StoryLink
                   story={{ id, path: story.path }}
@@ -272,9 +293,9 @@ function FrozenStories({ ctx, effort }: { ctx: Context; effort: Effort }) {
               ) : (
                 <span className="aed-muted">{id}</span>
               )}
-              <span className="aed-id">{id}</span>
+              {!(story && idInTitle(id, story.title)) && <span className="aed-id">{id}</span>}
               {/* A reason that names this effort repeats the page it is on. */}
-              {state && !state.reason.includes(effort.id) && (
+              {!one && state && !state.reason.includes(effort.id) && (
                 <span className="aed-faint">{state.reason}</span>
               )}
             </li>
@@ -285,7 +306,15 @@ function FrozenStories({ ctx, effort }: { ctx: Context; effort: Effort }) {
   );
 }
 
-function ExecutionLog({ refValue, workspace }: { refValue: string; workspace: boolean }) {
+function ExecutionLog({
+  refValue,
+  workspace,
+  from,
+}: {
+  refValue: string;
+  workspace: boolean;
+  from?: string;
+}) {
   const [open, setOpen] = useState(false);
   const log = useGraphQL<{
     node: { executionNotes?: Body; workLog?: { executionNotes?: Body } | null } | null;
@@ -298,7 +327,7 @@ function ExecutionLog({ refValue, workspace }: { refValue: string; workspace: bo
       {open && !log.data ? (
         <p className="aed-muted">Reading the log…</p>
       ) : body ? (
-        <MarkdownBody source={body} />
+        <MarkdownBody source={body} from={from} />
       ) : (
         <p className="aed-muted">This effort has no execution notes.</p>
       )}
@@ -334,205 +363,224 @@ export default function EffortPage() {
     (read?.ref.typeName ?? (context.kind === "node" ? context.type : "")) === "EffortWorkspace";
   const material = read?.workLog ?? read?.implementationPlan ?? null;
   const delivered = read?.actualDelivered?.content ?? material?.actualDelivered?.content ?? null;
+  // A workspace's sections live in its materials, and their links resolve from there.
+  const materialPath = material?.ref.notePath;
   const decisions = read?.decisions?.decisions ?? [];
   const ledger = reviewRounds(read?.reviewLedger?.content);
   const locator = { id: read?.id, title: read?.name ?? read?.title, path };
-  const live = effort && ctx ? liveEntry(effort, ctx) : null;
-  const pr = live?.ref.pr ? `#${live.ref.pr.number}` : null;
   const open = read?.status === "planned" || read?.status === "active";
   return (
     <main className="aed-page">
-      <RecordPage
-        title={read?.name ?? read?.title ?? "Effort"}
-        wrapTitle
-        status={sectionStatus(own)}
-        what="this effort"
-        facts={
-          read && (
-            <Facts>
-              <span className="rz-fact aed-id">{read.id}</span>
-              <span className="rz-fact">
-                Authored <b>{read.status}</b>
-                {position ? ` · ${position.label}` : ""}
-              </span>
-              {read.owner?.displayName && (
+      <LinkSource.Provider value={path || undefined}>
+        <RecordPage
+          title={read?.name ?? read?.title ?? "Effort"}
+          wrapTitle
+          status={sectionStatus(own)}
+          what="this effort"
+          facts={
+            read && (
+              <Facts>
+                <span className="rz-fact aed-id">{read.id}</span>
                 <span className="rz-fact">
-                  Owner <b>{read.owner.displayName}</b>
+                  Authored <b>{read.status}</b>
+                  {position ? ` · ${position.label}` : ""}
                 </span>
-              )}
-              {read.createdAt && (
-                <span className="rz-fact">
-                  Opened <b>{day(read.createdAt)}</b>
-                </span>
-              )}
-              {read.closedAt && (
-                <span className="rz-fact">
-                  Closed <b>{day(read.closedAt)}</b>
-                </span>
-              )}
-            </Facts>
-          )
-        }
-        actions={
-          read && (
-            <>
-              <ViewLink view={VIEW.trace} params={{ path }}>
-                Trace
-              </ViewLink>
-            </>
-          )
-        }
-      >
-        {() =>
-          read && (
-            <div className="aed-record">
-              <Notices items={notices} />
-              {read.summary && <p className="aed-outcome">{read.summary}</p>}
-              {(open || position?.key === "in-review") && (
-                <div className="aed-acts">
-                  {position?.key === "in-review" ? (
-                    <Request
-                      text={reviewChange(locator, pr)}
-                      label="Ask for a merge check"
-                      draft={false}
+                {read.owner?.displayName && (
+                  <span className="rz-fact">
+                    Owner <b>{read.owner.displayName}</b>
+                  </span>
+                )}
+                {read.createdAt && (
+                  <span className="rz-fact">
+                    Opened <b>{day(read.createdAt)}</b>
+                  </span>
+                )}
+                {read.closedAt && (
+                  <span className="rz-fact">
+                    Closed <b>{day(read.closedAt)}</b>
+                  </span>
+                )}
+              </Facts>
+            )
+          }
+          actions={
+            read && (
+              <>
+                <ViewLink view={VIEW.trace} params={{ path }}>
+                  Trace
+                </ViewLink>
+              </>
+            )
+          }
+        >
+          {() =>
+            read && (
+              <div className="aed-record">
+                <Notices items={notices} />
+                {read.summary && <p className="aed-outcome">{read.summary}</p>}
+                {(open || position?.key === "in-review") && (
+                  <div className="aed-acts">
+                    {position?.key !== "landed-open" && (
+                      <RowRequest
+                        shown
+                        {...(ctx && effort
+                          ? changeAction(ctx, effort, position, locator)
+                          : { label: "Resume it", text: resumeEffort(locator), draft: true })}
+                      />
+                    )}
+                    {open && !workspace && (
+                      <WritePreview
+                        action="effort-close"
+                        input={{ effort: path }}
+                        route="close"
+                        label="Preview closing"
+                        fallback={closeEffort(locator)}
+                      />
+                    )}
+                  </div>
+                )}
+                {ctx && effort && (
+                  <Section title="Still owed">
+                    <StillOwed ctx={ctx} effort={effort} />
+                  </Section>
+                )}
+                <Section title="Actual delivered">
+                  {delivered ? (
+                    <Clamped
+                      source={delivered}
+                      from={read.actualDelivered?.content ? undefined : materialPath}
                     />
                   ) : (
-                    <Request text={resumeEffort(locator)} label="Resume" draft={false} />
+                    <p className="aed-cap">
+                      Actual Delivered is empty
+                      {open ? "; closing fills it in" : ", so closure cannot be checked against it"}
+                      .
+                    </p>
                   )}
-                  {open && !workspace && (
-                    <WritePreview
-                      action="effort-close"
-                      input={{ effort: path }}
-                      route="close"
-                      label="Preview closing"
-                      fallback={closeEffort(locator)}
-                    />
-                  )}
-                </div>
-              )}
-              {ctx && effort && (
-                <Section title="Still owed">
-                  <StillOwed ctx={ctx} effort={effort} />
                 </Section>
-              )}
-              <Section title="Actual delivered">
-                {delivered ? (
-                  <Clamped source={delivered} />
-                ) : (
-                  <p className="aed-cap">
-                    Actual Delivered is empty
-                    {open ? "; closing fills it in" : ", so closure cannot be checked against it"}.
+                {ctx && effort && (
+                  <div className="aed-two">
+                    <Section title="Gates">
+                      <GateTrack gates={gateTrack(effort, ctx)} full />
+                    </Section>
+                    <Section title="Pull requests and landing">
+                      <Landing ctx={ctx} effort={effort} />
+                    </Section>
+                  </div>
+                )}
+                {ctx && effort && (
+                  <div id="aed-frozen">
+                    <Section title="Stories it froze" count={effort.frozenStories?.length ?? 0}>
+                      <FrozenStories ctx={ctx} effort={effort} />
+                    </Section>
+                  </div>
+                )}
+                {decisions.length > 0 && (
+                  <Section title="Decisions" count={decisions.length}>
+                    <DecisionItems items={decisions} focus={focusDecision} />
+                  </Section>
+                )}
+                {ledger.rounds.length > 0 &&
+                  (ledger.scored ? (
+                    <Section title="Review rounds" count={ledger.rounds.length}>
+                      <RoundLine rounds={ledger.rounds} />
+                    </Section>
+                  ) : (
+                    <Fold
+                      title="Review ledger"
+                      note={plural(ledger.rounds.length, "round")}
+                      body={read.reviewLedger?.content}
+                    />
+                  ))}
+                {(read.governingSpecs?.length ?? 0) > 0 && (
+                  <p className="aed-row-meta">
+                    Governed by{" "}
+                    {read.governingSpecs!.map((s) => (
+                      <RecordLink key={s.id} path={s.ref?.notePath ?? ""} className="aed-pl">
+                        {s.id}
+                      </RecordLink>
+                    ))}
+                    {read.followsUp && (
+                      <span>
+                        follows up{" "}
+                        <RecordLink path={read.followsUp.ref?.notePath ?? ""} className="aed-pl">
+                          {read.followsUp.id}
+                        </RecordLink>
+                      </span>
+                    )}
                   </p>
                 )}
-              </Section>
-              {ctx && effort && (
-                <div className="aed-two">
-                  <Section title="Gates">
-                    <GateTrack gates={gateTrack(effort, ctx)} full />
+                <Fold title="Scope" body={read.scope?.content} />
+                <Fold title="Plan" body={read.plan?.content} />
+                <Fold
+                  title="Plan approval"
+                  body={read.planApproval?.content}
+                  note={
+                    read.planApprovedBy
+                      ? `by ${read.planApprovedBy}`
+                      : effort?.planApprovalSection
+                        ? "stated in the section, no approver field"
+                        : "no approver recorded"
+                  }
+                />
+                <Fold
+                  title="Original intended delivery"
+                  body={read.originalIntendedDelivery?.content}
+                />
+                <Fold
+                  title="Deviations"
+                  body={read.deviations?.content ?? material?.deviations?.content}
+                  from={read.deviations?.content ? undefined : materialPath}
+                />
+                <Fold title="Frozen spec set" body={read.specSetFrozen?.content} />
+                <Fold title="Frozen stories" body={read.storiesInScopeFrozen?.content} />
+                <Fold
+                  id="aed-closure"
+                  title="Closure checklist"
+                  body={read.closureChecklist?.content ?? material?.closureChecklist?.content}
+                  from={read.closureChecklist?.content ? undefined : materialPath}
+                  note={
+                    effort?.closure
+                      ? `${effort.closure.checked} checked, ${effort.closure.unchecked} open`
+                      : undefined
+                  }
+                />
+                <Fold title="Compounding follow-ups" body={read.compoundingFollowUps?.content} />
+                <Fold title="Status" body={read.statusSection?.content} />
+                {workspace && (
+                  <Section title="Workspace material">
+                    <ul className="aed-rows">
+                      {[
+                        read.implementationPlan,
+                        read.workLog,
+                        read.frozenScope,
+                        ...(read.materials ?? []),
+                      ]
+                        .filter(
+                          (m, i, all): m is Material =>
+                            !!m && all.findIndex((n) => n?.ref.notePath === m.ref.notePath) === i,
+                        )
+                        .map((m) => (
+                          <li key={m.ref.notePath} className="aed-row-head">
+                            <RecordLink path={m.ref.notePath}>
+                              {m.title ?? m.ref.notePath}
+                            </RecordLink>
+                            <span className="aed-id">{m.ref.notePath}</span>
+                          </li>
+                        ))}
+                    </ul>
                   </Section>
-                  <Section title="Pull requests and landing">
-                    <Landing ctx={ctx} effort={effort} />
-                  </Section>
-                </div>
-              )}
-              {ctx && effort && (
-                <div id="aed-frozen">
-                  <Section title="Stories it froze" count={effort.frozenStories?.length ?? 0}>
-                    <FrozenStories ctx={ctx} effort={effort} />
-                  </Section>
-                </div>
-              )}
-              {decisions.length > 0 && (
-                <Section title="Decisions" count={decisions.length}>
-                  <DecisionItems items={decisions} focus={focusDecision} />
-                </Section>
-              )}
-              {ledger.rounds.length > 0 &&
-                (ledger.scored ? (
-                  <Section title="Review rounds" count={ledger.rounds.length}>
-                    <RoundLine rounds={ledger.rounds} />
-                  </Section>
-                ) : (
-                  <Fold
-                    title="Review ledger"
-                    note={plural(ledger.rounds.length, "round")}
-                    body={read.reviewLedger?.content}
-                  />
-                ))}
-              {(read.governingSpecs?.length ?? 0) > 0 && (
-                <p className="aed-row-meta">
-                  Governed by{" "}
-                  {read.governingSpecs!.map((s) => (
-                    <RecordLink key={s.id} path={s.ref?.notePath ?? ""} className="aed-pl">
-                      {s.id}
-                    </RecordLink>
-                  ))}
-                  {read.followsUp && (
-                    <span>
-                      follows up{" "}
-                      <RecordLink path={read.followsUp.ref?.notePath ?? ""} className="aed-pl">
-                        {read.followsUp.id}
-                      </RecordLink>
-                    </span>
-                  )}
-                </p>
-              )}
-              <Fold title="Scope" body={read.scope?.content} />
-              <Fold title="Plan" body={read.plan?.content} />
-              <Fold
-                title="Plan approval"
-                body={read.planApproval?.content}
-                note={read.planApprovedBy ? `by ${read.planApprovedBy}` : "no approver recorded"}
-              />
-              <Fold
-                title="Original intended delivery"
-                body={read.originalIntendedDelivery?.content}
-              />
-              <Fold
-                title="Deviations"
-                body={read.deviations?.content ?? material?.deviations?.content}
-              />
-              <Fold title="Frozen spec set" body={read.specSetFrozen?.content} />
-              <Fold title="Frozen stories" body={read.storiesInScopeFrozen?.content} />
-              <Fold
-                id="aed-closure"
-                title="Closure checklist"
-                body={read.closureChecklist?.content ?? material?.closureChecklist?.content}
-                note={
-                  effort?.closure
-                    ? `${effort.closure.checked} checked, ${effort.closure.unchecked} open`
-                    : undefined
-                }
-              />
-              <Fold title="Compounding follow-ups" body={read.compoundingFollowUps?.content} />
-              <Fold title="Status" body={read.statusSection?.content} />
-              {workspace && (
-                <Section title="Workspace material">
-                  <ul className="aed-rows">
-                    {[
-                      read.implementationPlan,
-                      read.workLog,
-                      read.frozenScope,
-                      ...(read.materials ?? []),
-                    ]
-                      .filter(
-                        (m, i, all): m is Material =>
-                          !!m && all.findIndex((n) => n?.ref.notePath === m.ref.notePath) === i,
-                      )
-                      .map((m) => (
-                        <li key={m.ref.notePath} className="aed-row-head">
-                          <RecordLink path={m.ref.notePath}>{m.title ?? m.ref.notePath}</RecordLink>
-                          <span className="aed-id">{m.ref.notePath}</span>
-                        </li>
-                      ))}
-                  </ul>
-                </Section>
-              )}
-              <ExecutionLog refValue={refValue} workspace={workspace} />
-            </div>
-          )
-        }
-      </RecordPage>
+                )}
+                <ExecutionLog
+                  refValue={refValue}
+                  workspace={workspace}
+                  from={workspace ? read.workLog?.ref.notePath : undefined}
+                />
+              </div>
+            )
+          }
+        </RecordPage>
+      </LinkSource.Provider>
     </main>
   );
 }

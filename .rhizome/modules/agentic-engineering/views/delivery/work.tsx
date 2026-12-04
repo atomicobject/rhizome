@@ -2,12 +2,22 @@
 // people owe on landed work, and what shipped by week and release.
 import { useEffect } from "react";
 import { Section, sectionStatus, useMarkReady, useViewParams } from "@rhizome/kit";
-import { cadence, owedChecks } from "./lib/model.mjs";
+import { cadence, owedChecks, reviewState } from "./lib/model.mjs";
 import { useCurrentUser, useDelivery } from "./data.tsx";
 import { FLIGHT, FlightList, flightRows } from "./inflight.tsx";
 import { OwedTab } from "./owed.tsx";
 import { ShippedTab } from "./river.tsx";
-import { AreaHeader, AreaTabs, Notices, Page, VIEW, ViewLink, plural, useTab } from "./parts.tsx";
+import {
+  About,
+  AreaHeader,
+  AreaTabs,
+  Notices,
+  Page,
+  VIEW,
+  ViewLink,
+  plural,
+  useTab,
+} from "./parts.tsx";
 
 export function WorkArea() {
   const { ctx, query, notices } = useDelivery({ live: true, history: true });
@@ -30,7 +40,22 @@ export function WorkArea() {
   const owedTab = tab === "owed";
   const user = useCurrentUser(owedTab);
   const position = typeof params.position === "string" ? params.position : null;
-  const shown = position ? flights.filter((r) => r.position.key === position) : flights;
+  // Home's ready and not-ready rows open the pull requests they counted, read by the same rule.
+  const state = params.state === "ready" || params.state === "blocked" ? params.state : null;
+  const reviewed = (r: (typeof flights)[number]) => {
+    const read = ctx ? reviewState(r.effort, ctx) : null;
+    return read ? (read.blockers.length ? "blocked" : "ready") : null;
+  };
+  const shown = flights.filter(
+    (r) => (!position || r.position.key === position) && (!state || reviewed(r) === state),
+  );
+  const showing = state
+    ? state === "ready"
+      ? "pull requests ready to merge"
+      : "pull requests not ready"
+    : position
+      ? (FLIGHT.find((f) => f.key === position)?.label.toLowerCase() ?? position)
+      : null;
   return (
     <Page>
       <AreaHeader title="Work">
@@ -42,8 +67,8 @@ export function WorkArea() {
             ,{" "}
             <ViewLink view={VIEW.work} params={{ tab: "owed" }}>
               {owedRead ? `${plural(owed, "check")} owed` : "owed checks not read"}
-            </ViewLink>{" "}
-            on landed work, and{" "}
+            </ViewLink>
+            , and{" "}
             <ViewLink view={VIEW.work} params={{ tab: "shipped" }}>
               {plural(landed, "effort")} landed
             </ViewLink>
@@ -61,19 +86,22 @@ export function WorkArea() {
         <p className="aed-cap">No efforts yet. Efforts live under docs/efforts.</p>
       ) : tab === "inflight" ? (
         <>
-          {position && (
+          {showing && (
             <p className="aed-filters">
-              Showing {FLIGHT.find((f) => f.key === position)?.label.toLowerCase() ?? position}{" "}
-              only.{" "}
+              Showing {showing} only.{" "}
               <ViewLink view={VIEW.work} params={{ tab: "inflight" }}>
                 Show all {flights.length}
               </ViewLink>
             </p>
           )}
           <p className="aed-cap">
-            Positions are exclusive and derived in order: in review, on a branch (quiet after seven
-            days without a commit), landed and still open. Branches are compared with the default
-            branch by path, so a squash merge leaves nothing behind.
+            Efforts on a branch, in review, or landed and still open.
+            <About>
+              Positions are exclusive and derived in order: in review, on a branch (quiet after
+              seven days without a commit), then landed and still open. Branches are compared with
+              the default branch by path, so a squash merge leaves nothing behind. The marks run
+              plan, change, then landing; a filled mark is met.
+            </About>
           </p>
           {shown.length ? (
             <FlightList ctx={ctx} rows={shown} />
