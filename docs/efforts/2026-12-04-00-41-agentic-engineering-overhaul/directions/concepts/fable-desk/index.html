@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desk · Delivery</title>
+<style>
+/* House tokens copied from web/src/tokens.css so the prototype reads like a bundled view. */
+:root {
+  color-scheme: light dark;
+  --surface: light-dark(#ffffff, #1c1b1a);
+  --surface-tint: light-dark(#f5f5f3, #242321);
+  --surface-strong: light-dark(#ebeae7, #2d2c2a);
+  --border: light-dark(#e3e2de, #33312f);
+  --border-strong: light-dark(#cfcdc8, #45433f);
+  --border-faint: light-dark(#edece9, #292826);
+  --text: light-dark(#1f1e1d, #ecebe9);
+  --text-muted: light-dark(#5b5955, #b8b5b0);
+  --text-faint: light-dark(#6b6965, #9c9994);
+  --link: light-dark(#0b6a66, #75b9b5);
+  --link-line: light-dark(color-mix(in srgb, #16cbc4 45%, transparent), color-mix(in srgb, #75b9b5 45%, transparent));
+  --focus-ring: light-dark(#c8313a, #ff6b72);
+  --risk: light-dark(#fd4f57, #ff5a62);
+  --risk-ink: light-dark(#9c1d24, #ff9096);
+  --success: light-dark(#2f8a50, #4cb873);
+  --success-ink: light-dark(#1e6b3b, #7fd69c);
+  --info: light-dark(#3295bd, #5fb3d6);
+  --warning-soft: light-dark(#fbefd4, #362b19);
+  --warning-ink: light-dark(#8a5a0f, #e8c27e);
+  --neutral-mark: light-dark(#8a8682, #a29d97);
+  /* The one accent: delivered, but the record has not caught up. House orange, checked against the
+     neutral with the dataviz validator in both appearances (normal 17.0 / 16.3, worst CVD 12.1 / 11.4). */
+  --lag-mark: light-dark(#d05200, #ff9848);
+  --series-1: light-dark(#5c5853, #c9c4bd);
+  --series-2: light-dark(#007eae, #49c8ff);
+  --chrome-bg: light-dark(#45433f, #2b2a28);
+  --chrome-text: #f4f3f1;
+  --chrome-muted: light-dark(#cbc7c1, #b9b5ae);
+  --chrome-pill: light-dark(#f1efec, #45433f);
+  --chrome-pill-text: light-dark(#2b2a28, #f4f3f1);
+  --chrome-raised: color-mix(in srgb, var(--chrome-text) 9%, var(--chrome-bg));
+  --chrome-link: #75b9b5;
+  --selection: light-dark(color-mix(in srgb, #45433f 9%, #ffffff), color-mix(in srgb, #45433f 45%, #1c1b1a));
+  --selection-edge: light-dark(#45433f, #b9b5ae);
+  --font-sans: "Inter", -apple-system, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  background: var(--chrome-bg);
+  color: var(--text);
+  font: 400 14px/1.45 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: light-dark(#fccfd2, #6a2e32); }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 2px; }
+a { color: inherit; }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+button { font: inherit; color: inherit; }
+
+/* ---- Sidebar (experience chrome) ---- */
+.sb { display: flex; flex-direction: column; min-height: 0; padding: 12px 8px 10px; color: var(--chrome-text); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--chrome-raised) transparent; }
+.sb-title { padding: 2px 8px 10px; font: 600 16px/1.25 var(--font-sans); }
+.sb-title small { display: block; font: 400 13px/1.35 var(--font-sans); color: var(--chrome-muted); }
+.sb-nav a { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: 6px; font-size: 14px; text-decoration: none; color: var(--chrome-text); }
+.sb-nav a:hover { background: var(--chrome-raised); }
+.sb-nav a[aria-current="page"] { background: var(--chrome-pill); color: var(--chrome-pill-text); font-weight: 500; }
+.sb-nav .n { margin-left: auto; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--chrome-muted); }
+.sb-nav a[aria-current="page"] .n { color: inherit; opacity: 0.7; }
+.sb-nav .soon { opacity: 0.72; }
+.sb-group { margin: 14px 8px 4px; font: 500 13px/1.35 var(--font-sans); color: var(--chrome-muted); }
+.sb-panel { margin-top: 4px; padding: 0 8px; font-size: 13px; color: var(--chrome-muted); }
+.sb-panel a { color: var(--chrome-text); text-decoration: none; }
+.sb-panel a:hover { text-decoration: underline; }
+.sb-row { display: flex; align-items: baseline; gap: 8px; min-height: 28px; padding: 4px 0; }
+.sb-row .n { margin-left: auto; font-variant-numeric: tabular-nums; }
+.sb-foot { margin-top: auto; padding: 14px 8px 0; font-size: 13px; line-height: 1.4; color: var(--chrome-muted); }
+.sb-foot a { color: var(--chrome-text); }
+
+/* ---- Content panel ---- */
+.panel { margin: 6px 6px 6px 0; border-radius: 10px; background: var(--surface); overflow-y: auto; height: calc(100vh - 12px); scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.page { max-width: 1180px; margin-inline: auto; padding: 16px 22px 48px; }
+.page > * + * { margin-top: 18px; }
+.head h1 { font: 700 18px/1.2 var(--font-sans); letter-spacing: -0.01em; }
+.head p { margin-top: 3px; font-size: 13px; color: var(--text-muted); max-width: 92ch; }
+.sec { font: 600 15px/1.35 var(--font-sans); margin: 0 0 10px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.sec .count { font-weight: 400; font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.sec .aside { margin-left: auto; font-weight: 400; font-size: 13px; }
+section + section { margin-top: 26px; }
+.cap, .foot { font-size: 13px; color: var(--text-muted); max-width: 96ch; }
+.cap + *, * + .cap { margin-top: 8px; }
+.num { font-variant-numeric: tabular-nums; }
+.id { font: 500 12px/1.4 var(--font-mono); color: var(--text-faint); white-space: nowrap; }
+.muted { color: var(--text-muted); }
+.faint { color: var(--text-faint); }
+.dash { color: var(--text-faint); }
+.title { color: var(--text); font-weight: 500; text-decoration: none; }
+.title:hover, .title:focus-visible { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 2px; }
+.pl { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 2px; }
+.pl:hover { text-decoration-color: currentColor; }
+.clamp1, .clamp2 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.clamp1 { -webkit-line-clamp: 1; }
+.clamp2 { -webkit-line-clamp: 2; }
+
+/* Facts line */
+.facts { display: flex; flex-wrap: wrap; gap: 4px 22px; font-size: 13px; color: var(--text-muted); }
+.facts b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.facts > span { white-space: nowrap; }
+
+/* Underline tabs, as the AO KB area tabs */
+.tabs { display: flex; flex-wrap: wrap; gap: 0 22px; border-bottom: 1px solid var(--border); }
+.tabs a { display: inline-flex; align-items: baseline; gap: 6px; padding: 8px 0 9px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--text-muted); text-decoration: none; white-space: nowrap; }
+.tabs a:hover { color: var(--text); }
+.tabs a[aria-selected="true"] { color: var(--text); font-weight: 500; border-bottom-color: var(--text); }
+.tabs .n { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-faint); }
+
+/* Segmented control */
+.seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 4px; overflow: hidden; }
+.seg a, .seg button { appearance: none; background: none; border: 0; border-left: 1px solid var(--border-strong); padding: 3px 10px; font-size: 13px; color: var(--text-muted); text-decoration: none; cursor: pointer; white-space: nowrap; }
+.seg > :first-child { border-left: 0; }
+.seg [aria-pressed="true"], .seg [aria-selected="true"] { background: var(--surface-tint); color: var(--text); font-weight: 500; }
+.seg .n { margin-left: 5px; font-variant-numeric: tabular-nums; color: var(--text-faint); font-weight: 400; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; font-size: 13px; color: var(--text-muted); }
+.filters label, .filters .fl { display: inline-flex; align-items: center; gap: 8px; }
+.filters .seg { flex-wrap: wrap; }
+
+/* Tables */
+.t { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+.t th { padding: 7px 12px 7px 0; font-weight: 500; color: var(--text-muted); border-bottom: 1px solid var(--border); vertical-align: bottom; white-space: nowrap; }
+.t td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--border-faint); vertical-align: top; }
+.t tbody tr:hover { background: var(--surface-tint); }
+.t .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.t .nw { white-space: nowrap; }
+.t td .title { font-size: 14px; }
+.t .sub { display: block; margin-top: 2px; color: var(--text-muted); }
+.t .sub.clamp1, .t .sub.clamp2 { display: -webkit-box; }
+.t tr[aria-selected="true"] { background: var(--selection); box-shadow: inset 3px 0 0 var(--selection-edge); }
+
+/* Chips and tags */
+.chip { display: inline-flex; align-items: center; padding: 1px 8px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface-tint); color: var(--text-muted); font: 500 13px/1.4 var(--font-sans); }
+.tag { display: inline-block; font-size: 13px; line-height: 18px; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--text-muted); white-space: nowrap; }
+.sid { font: 500 12px/1.4 var(--font-mono); color: var(--text-muted); text-decoration: none; white-space: nowrap; }
+a.sid:hover { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); }
+.ids { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; }
+
+/* Status marks: 9px shapes, always beside a label or carrying a title */
+.mk { display: inline-block; width: 11px; height: 11px; vertical-align: -1px; margin-right: 5px; flex: none; }
+.st { white-space: nowrap; }
+.warn { color: var(--warning-ink); }
+
+/* Buttons and request disclosures (stand-ins for SendToChatButton and action buttons) */
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); font: 500 13px/1 var(--font-sans); color: var(--text); cursor: pointer; text-decoration: none; white-space: nowrap; }
+.btn:hover { background: var(--surface-tint); }
+.btn svg { width: 14px; height: 14px; flex: none; }
+.btn-ghost { border-color: transparent; color: var(--text-muted); }
+details.req { display: inline-block; vertical-align: top; }
+details.req > summary { list-style: none; }
+details.req > summary::-webkit-details-marker { display: none; }
+details.req[open] { display: block; }
+details.req pre { margin: 8px 0 0; padding: 10px 12px; max-width: 86ch; border-radius: 6px; background: var(--surface-tint); color: var(--text-muted); font: 12px/1.5 var(--font-mono); white-space: pre-wrap; }
+details.req .req-note { margin-top: 6px; font-size: 13px; color: var(--text-muted); }
+
+/* Data from outside the snapshot is always fenced and says where it came from. */
+.fx { border: 1px dashed var(--border-strong); border-radius: 6px; padding: 10px 12px 4px; }
+.fx-note { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; font-size: 13px; color: var(--text-muted); }
+.fx-note .tag { border-style: dashed; }
+.fx .t tr:last-child td { border-bottom: 0; }
+
+/* Next moves */
+.moves > li { display: grid; grid-template-columns: 20px 1fr; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border-faint); }
+.moves > li:last-child { border-bottom: 0; }
+.moves .mn { font: 13px var(--font-mono); color: var(--text-faint); padding-top: 1px; }
+.moves h3 { font-size: 14px; font-weight: 600; }
+.moves p { margin-top: 3px; font-size: 13px; color: var(--text-muted); max-width: 92ch; }
+.moves .acts { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 13px; }
+
+/* Stacked amount bar: text always sits beside it */
+.stack { display: inline-flex; gap: 2px; width: 120px; height: 8px; vertical-align: middle; }
+.stack > i { display: block; min-width: 2px; border-radius: 1px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--text-muted); }
+.swatches i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
+
+/* Charts */
+.chart { position: relative; }
+.chart svg { display: block; overflow: visible; }
+.chart text { font-family: var(--font-sans); fill: var(--text-muted); }
+.tip { position: fixed; z-index: 20; max-width: 340px; padding: 6px 9px; border-radius: 6px; background: var(--text); color: var(--surface); font-size: 13px; line-height: 1.4; white-space: pre-line; pointer-events: none; box-shadow: 0 4px 14px rgb(0 0 0 / 0.2); transform: translate(-50%, calc(-100% - 8px)); }
+.tip[hidden] { display: none; }
+details.twin { margin-top: 10px; }
+details.twin > summary { cursor: pointer; font-size: 13px; color: var(--link); width: fit-content; }
+details.twin[open] > summary { margin-bottom: 8px; }
+
+/* Record pages */
+.rec-head { display: grid; gap: 6px; }
+.rec-head h1 { font: 700 20px/1.25 var(--font-sans); letter-spacing: -0.01em; text-wrap: balance; max-width: 40ch; }
+.rec-kind { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-muted); }
+.rec-sum { font-size: 15px; line-height: 1.55; max-width: 72ch; }
+.crumb { font-size: 13px; color: var(--text-muted); }
+.fold { border-top: 1px solid var(--border-faint); }
+.fold > summary { display: flex; align-items: baseline; gap: 8px; padding: 9px 0; cursor: pointer; font-weight: 500; }
+.fold > summary span { font-weight: 400; font-size: 13px; color: var(--text-muted); }
+.fold > p { padding: 0 0 12px 18px; font-size: 13px; color: var(--text-muted); max-width: 80ch; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); gap: 28px; align-items: start; }
+@media (max-width: 1100px) { .two { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: no-preference) { .t tbody tr, .btn, .sb-nav a { transition: background-color 120ms; } }
+
+/* Desk */
+.dk-sub { margin: 18px 0 8px; font: 600 14px/1.35 var(--font-sans); }
+.dk-sub .count { font-weight: 400; font-size: 13px; color: var(--text-muted); }
+.dk-prs td:first-child { width: 44%; }
+.dk-debts td { padding-top: 9px; padding-bottom: 9px; }
+.dk-debts .dk-n { width: 56px; font-size: 15px; font-weight: 600; padding-right: 16px; }
+.dk-eff { display: block; font-weight: 400; font-size: 13px; }
+.dk-grp + .dk-grp { margin-top: 18px; }
+.dk-grp h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); font-size: 14px; font-weight: 600; }
+.dk-grp h3 .title { font-weight: 600; }
+.dk-grp h3 .muted { font-weight: 400; font-size: 13px; }
+.dk-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: start; padding: 8px 8px 8px 10px; border-bottom: 1px solid var(--border-faint); }
+.dk-item:hover { background: var(--surface-tint); }
+.dk-item[aria-current] { background: var(--selection); box-shadow: inset 3px 0 0 var(--selection-edge); }
+.dk-text { color: var(--text); text-decoration: none; }
+.dk-text:hover { color: var(--link); }
+.dk-meta { display: flex; align-items: center; gap: 10px; }
+.dk-item[data-m="done"] .dk-text, .dk-item[data-m="drop"] .dk-text { text-decoration: line-through; color: var(--text-faint); }
+.dk-tri { display: inline-flex; gap: 2px; opacity: 0; }
+.dk-item:hover .dk-tri, .dk-item:focus-within .dk-tri, .dk-item[aria-current] .dk-tri, .dk-item:not([data-m=""]) .dk-tri, .dk-acts .dk-tri { opacity: 1; }
+.dk-tri button { appearance: none; border: 1px solid transparent; border-radius: 4px; background: none; padding: 1px 7px; font-size: 13px; color: var(--text-muted); cursor: pointer; }
+.dk-tri button:hover { border-color: var(--border-strong); color: var(--text); }
+.dk-tri button[aria-pressed="true"] { border-color: var(--border-strong); background: var(--surface); color: var(--text); font-weight: 500; }
+.dk-detail { position: sticky; top: 16px; display: grid; gap: 12px; padding-left: 24px; border-left: 1px solid var(--border); }
+.dk-full { font-size: 15px; line-height: 1.55; }
+.dk-dl { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 6px 12px; font-size: 13px; }
+.dk-dl dt { color: var(--text-muted); font-weight: 500; }
+.dk-acts .dk-tri button { border-color: var(--border-strong); padding: 4px 12px; }
+@media (prefers-reduced-motion: no-preference) { .dk-tri { transition: opacity 120ms; } }
+.dk-reqs { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.moves .acts { margin-top: 8px; }
+.dk-by { width: 22%; }
+.dk-by .title { font-weight: 400; font-size: 13px; }
+</style>
+</head>
+<body>
+<aside class="sb"></aside>
+<main class="panel"></main>
+<script src="../../data/ae-data.js"></script>
+<script>window.AE_FIXTURES = {"prs":[{"n":160,"title":"feat(init): effort gate skills a team turns on in its review policy","opened":"2026-11-19","updated":"2026-11-20","branch":"feature/port-research-review-skills","add":2984,"del":47,"files":43,"passed":21,"failed":0,"effort":"EFF-2026-11-19-12-15"},{"n":18,"title":"test(vault): cover nearest ancestor config winning over the git root","opened":"2026-10-11","updated":"2026-10-11","branch":"test/vault-discovery-nearest-config","add":19,"del":0,"files":1,"passed":17,"failed":2,"effort":null},{"n":17,"title":"ci: overlap setup with background steps and reuse Go cache in e2e","opened":"2026-10-11","updated":"2026-10-17","branch":"ci/background-steps","add":42,"del":14,"files":1,"passed":20,"failed":0,"effort":null},{"n":8,"title":"fix(desktop): opening a repository clears its new-worktree marker","opened":"2026-10-07","updated":"2026-10-17","branch":"t3/new-worktree-indicator","add":85,"del":20,"files":9,"passed":19,"failed":0,"effort":null}],"releases":[{"v":"v0.51.0","date":"2026-11-06"},{"v":"v0.52.1","date":"2026-11-12"},{"v":"v0.53.0","date":"2026-11-16"},{"v":"v0.54.0","date":"2026-11-20"},{"v":"v0.55.0","date":"2026-12-02"},{"v":"v0.56.0","date":"2026-12-03"}],"worktrees":[{"date":"2026-12-03","ahead":5,"branch":"t3/agentic-experience-overhaul","subject":"feat(desktop): add release notes to the Help menu (#200)"},{"date":"2026-12-03","ahead":41,"branch":"t3/chat-context-citations","subject":"refactor(chat): separate citation capture and source matching"},{"date":"2026-12-03","ahead":4,"branch":"t3/agent-text-ablation-audit","subject":"release: v0.56.0 (#199)"},{"date":"2026-12-03","ahead":3,"branch":"t3/ontology-view-loading","subject":"test(web): wait for the panel height save before reloading"},{"date":"2026-12-03","ahead":2,"branch":"t3/audit-notes-includes-design","subject":"fix(index): refresh wildcard types and resolve Markdown reference destinations"},{"date":"2026-12-03","ahead":2,"branch":"t3/atlas-connector-lines","subject":"fix(web): keep Atlas connectors visible during tracing"},{"date":"2026-12-03","ahead":16,"branch":"t3/reduce-rhizome-round-trip-latency","subject":"docs(indexing): record single-note refresh rules"},{"date":"2026-12-03","ahead":1,"branch":"t3/text-selector-guidance","subject":"docs(starters): point agents at text: for exact terms"},{"date":"2026-12-03","ahead":0,"branch":"t3/html-notes-authored-links","subject":"Reduce file-to-view latency and keep scroll position through refreshes (#190)"},{"date":"2026-12-03","ahead":0,"branch":"t3/html-anchor-rendering-fixes","subject":"Reduce file-to-view latency and keep scroll position through refreshes (#190)"},{"date":"2026-12-02","ahead":9,"branch":"t3/fix-windows-indexing-parity-test","subject":"test(indexing): isolate live parity wait deadlines"},{"date":"2026-12-02","ahead":9,"branch":"t3/fix-bootstrap-provider-timeout","subject":"test(bootstrap): separate structure and provider waits"},{"date":"2026-12-02","ahead":8,"branch":"t3/chat-submission-citation-gaps","subject":"fix(chat): reconcile submission retries and citation limits"},{"date":"2026-12-02","ahead":8,"branch":"t3/chat-citation-navigation","subject":"feat(chat): reopen cited sources and show skills beside the draft"},{"date":"2026-12-02","ahead":4,"branch":"t3/restore-desktop-view-state","subject":"fix(desktop): cap core and location within view-state ceiling to guarantee task room"},{"date":"2026-12-02","ahead":4,"branch":"t3/profile-native-save","subject":"feat(kit): commit related field edits in one request"},{"date":"2026-12-02","ahead":4,"branch":"diagnostic/windows-hook-v055","subject":"ci: verify the Windows hook process tree fix"},{"date":"2026-12-02","ahead":3,"branch":"t3/optimize-single-note-sync","subject":"perf(watcher): scope verified macOS file replacements"},{"date":"2026-12-02","ahead":3,"branch":"release-prep/v0.55.0","subject":"chore(release): refresh v0.55.0 after chat startup fix"},{"date":"2026-12-02","ahead":20,"branch":"t3/fix-chat-send-draft-races","subject":"fix(chat): preserve drafts while sending and retrying"},{"date":"2026-12-02","ahead":2,"branch":"t3/web-chat-citations","subject":"feat(chat): cite quotes and elements in chat drafts"},{"date":"2026-12-02","ahead":2,"branch":"t3/selection-capture-adapters","subject":"feat(web): capture chat citations from pages, frames, and HTML notes"},{"date":"2026-12-02","ahead":2,"branch":"t3/backend-chat-citations","subject":"feat(chat): store message citations and inspect cited elements"},{"date":"2026-12-02","ahead":2,"branch":"fix/windows-hook-cleanup","subject":"test(hooks): bound Windows cancellation test cleanup"},{"date":"2026-12-02","ahead":2,"branch":"fix/chat-send-settings","subject":"fix(chat): wait for settings before sending"},{"date":"2026-12-02","ahead":14,"branch":"t3/windows-smoke-window-ordering","subject":"test(desktop): verify Windows accepts the smoke shortcut input"},{"date":"2026-12-02","ahead":13,"branch":"t3/fix-windows-inteldb-handle-leak","subject":"test(store): wait for rollback before removing the contention fixture"},{"date":"2026-12-02","ahead":11,"branch":"t3/iframe-citation-identity","subject":"fix(web): bind citations to the shown iframe view"},{"date":"2026-12-02","ahead":11,"branch":"t3/chat-session-element-lookup","subject":"feat(chat): run citation queries through the session bridge"},{"date":"2026-12-02","ahead":10,"branch":"t3/queued-followup-connection-drop","subject":"fix(agentchat): restart queued follow-ups after transport closes"},{"date":"2026-12-02","ahead":1,"branch":"t3/watcher-atomic-rename","subject":"perf(watcher): scope verified macOS file replacements"},{"date":"2026-12-02","ahead":1,"branch":"t3/reduce-embedding-writer-blocking","subject":"perf(indexing): avoid duplicate fingerprints for full derived work"},{"date":"2026-12-02","ahead":1,"branch":"t3/reduce-edit-view-latency","subject":"perf(indexing): refresh ordinary note edits in place"},{"date":"2026-12-02","ahead":1,"branch":"t3/ignore-built-web-assets","subject":"build(web): keep generated UI assets out of Git"},{"date":"2026-12-02","ahead":1,"branch":"t3/atomic-multifield-edit","subject":"feat(kit): commit related field edits in one request"},{"date":"2026-12-02","ahead":0,"branch":"release-review-source/v0.55.0-refresh","subject":"fix(chat): wait for settings before sending (#187)"},{"date":"2026-12-01","ahead":53,"branch":"t3/port-ao-kb-starter","subject":"fix(ao-kb): show artifact dependents in conflict briefs and select record codes"},{"date":"2026-12-01","ahead":4,"branch":"t3/provider-scoped-skill-discovery","subject":"fix(agent): keep skill error visible across queries and close picker on popover blur"},{"date":"2026-12-01","ahead":34,"branch":"t3/subagent-support","subject":"fix(agent): hold a stopped branch until a person or parent runs it again"},{"date":"2026-12-01","ahead":3,"branch":"t3/ao-kb-multi-flat-compat-chat","subject":"fix(ao-kb): retain product filter during registry read errors"},{"date":"2026-12-01","ahead":2,"branch":"t3/rhizome-dev-macos-permissions","subject":"fix(desktop): also stop runtimes started by Rhizome Dev copies outside /Applications"},{"date":"2026-12-01","ahead":2,"branch":"t3/harness-subagent-support","subject":"feat(harness): route native subagents and structured questions"},{"date":"2026-12-01","ahead":2,"branch":"t3/chat-subagent-support","subject":"feat(agentchat): add durable subagent sessions and requests"},{"date":"2026-11-29","ahead":7,"branch":"t3/view-switcher-mockup","subject":"fix(web): move focus to the tab a ⌘-number shortcut selects"},{"date":"2026-11-28","ahead":11,"branch":"t3/fix-agent-config-add-antigravity","subject":"fix(chat): bound Antigravity command output in event text"},{"date":"2026-11-23","ahead":136,"branch":"t3/scheduled-task-operations","subject":"chore: request a fresh review now that the release.rs finding is withdrawn"},{"date":"2026-11-14","ahead":1,"branch":"t3/collection-title-click-opens-note","subject":"fix(web): open a note from a click on its table row title"},{"date":"2026-11-12","ahead":4,"branch":"t3/agentic-delivery-logic","subject":"chore(delivery): refresh installed delivery file hashes"},{"date":"2026-11-09","ahead":7,"branch":"t3/agentic-delivery-installer-tests","subject":"test(ae): add disposable delivery browser harness"},{"date":"2026-11-09","ahead":161,"branch":"t3/improve-knowledge-base-views","subject":"fix(ao-kb): disclose incomplete Review document counts"},{"date":"2026-11-04","ahead":101,"branch":"t3/explorer-ontology-map-polish","subject":"style(web): Explorer folders untangle into a tree, count notes and files, and key only the hues in view"},{"date":"2026-11-03","ahead":1,"branch":"t3/provider-access-settings","subject":"feat(desktop): make provider access explicit in settings"},{"date":"2026-11-02","ahead":73,"branch":"feat/compounding-workspace","subject":"fix(procrun): find Windows commands through PATHEXT"},{"date":"2026-10-25","ahead":9,"branch":"t3/validate-scheduled-tasks","subject":"feat(validate): report invalid scheduled task files"},{"date":"2026-10-25","ahead":20,"branch":"feat/workbench-redesign-b6-docs","subject":"docs(design): match the finder example to the shipped 640px palette, and note the tracked reference images"},{"date":"2026-10-25","ahead":14,"branch":"feat/workbench-redesign-b4-finder","subject":"fix(finder): keep the search stable while type labels load"},{"date":"2026-10-25","ahead":13,"branch":"feat/design-system-parity-3-ux-a11y","subject":"test(web): reopen View options after reload in the stale preferences journey"},{"date":"2026-10-25","ahead":11,"branch":"feat/design-system-parity-2-theme","subject":"fix(web): teal hovers on note links, neutral context chips"},{"date":"2026-10-17","ahead":7,"branch":"t3/critical-subsystem-audit","subject":"merge: preserve subsystem ownership in desktop integration"},{"date":"2026-10-07","ahead":12,"branch":"t3/desktop-repo-init","subject":"fix(desktop): keep the setup key from children and stale providers"},{"date":"2026-10-05","ahead":1,"branch":"t3code/rhizome-logo-concepts","subject":"feat: replace logo and app icons with the runner r mark"},{"date":"2026-10-04","ahead":99,"branch":"fix/watcher-sync-integration","subject":"fix(runtime): integrate watcher synchronization with live indexing"},{"date":"2026-10-04","ahead":95,"branch":"agent/view-settings-ui","subject":"test(namespacegit): disable automatic fixture maintenance (#74)"},{"date":"2026-10-04","ahead":95,"branch":"agent/view-settings-guidance","subject":"test(namespacegit): disable automatic fixture maintenance (#74)"},{"date":"2026-10-04","ahead":95,"branch":"agent/view-settings-e2e","subject":"test(namespacegit): disable automatic fixture maintenance (#74)"},{"date":"2026-10-04","ahead":95,"branch":"agent/view-settings-client","subject":"test(namespacegit): disable automatic fixture maintenance (#74)"},{"date":"2026-10-04","ahead":95,"branch":"agent/view-settings-backend","subject":"test(namespacegit): disable automatic fixture maintenance (#74)"},{"date":"2026-10-04","ahead":103,"branch":"t3code/evaluate-rhizome-desktop","subject":"fix(desktop): resolve vault subpaths through pkg/paths and create a missing Trash (greploop iteration 4)"},{"date":"2026-10-02","ahead":7,"branch":"feat/unified-views-collections","subject":"fix(web): wait for vault identity before migrating view choices"},{"date":"2026-10-02","ahead":4,"branch":"feat/unified-views-nodes","subject":"fix(views): label canonical node tabs with focused titles"},{"date":"2026-10-02","ahead":16,"branch":"feat/unified-views-e2e","subject":"fix(views): label canonical node tabs with focused titles"}]};</script>
+<script>
+/* Shared data layer and shell for the three concepts. Every count on every page comes from
+   the predicates here, so a number always equals the list its link opens. */
+const D = window.AE_DATA;
+const FX = window.AE_FIXTURES; // data captured outside the snapshot; always fenced in the UI
+const TODAY = D.generated; // "2026-12-04"
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const day = (iso) => (iso ? `${+iso.slice(8, 10)} ${MONTHS[+iso.slice(5, 7) - 1]}` : "");
+const ms = (iso) => Date.parse(iso.slice(0, 10) + "T12:00:00Z");
+const daysAgo = (iso) => Math.round((ms(TODAY) - ms(iso)) / 864e5);
+const age = (iso) => { const n = daysAgo(iso); return n < 1 ? "today" : n < 14 ? `${n}d` : n < 70 ? `${Math.round(n / 7)}w` : `${Math.round(n / 30)}mo`; };
+const weekOf = (iso) => { const t = new Date(ms(iso)); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
+const addDays = (iso, n) => new Date(ms(iso) + n * 864e5).toISOString().slice(0, 10);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+const by = (f) => (a, b) => (f(a) < f(b) ? -1 : f(a) > f(b) ? 1 : 0);
+const group = (xs, f) => xs.reduce((m, x) => (m.get(f(x))?.push(x) || m.set(f(x), [x]), m), new Map());
+
+const KINDS = [["ProductSpec", "Product"], ["ExperienceSpec", "Experience"], ["TechnicalSpec", "Technical"], ["OperationsSpec", "Operations"], ["ProcessSpec", "Process"]];
+const KIND = Object.fromEntries(KINDS);
+
+/* ---- Join the snapshot once ---- */
+const specs = D.specs.map((s) => ({ ...s, num: s.id.slice(5), kind: KIND[s.ref.typeName], stories: [], efforts: [] })).sort(by((s) => s.id));
+const specById = new Map(specs.map((s) => [s.id, s]));
+const efforts = D.efforts.map((e) => ({
+  ...e,
+  date: e.id.slice(4, 14), // the local day in the id; created-at is UTC and can roll over
+  specs: e.governingSpecs.map((g) => specById.get(g.id)).filter(Boolean),
+  stories: [],
+  owed: [],
+})).sort(by((e) => e.id));
+const effortById = new Map(efforts.map((e) => [e.id, e]));
+const effortByPath = new Map(efforts.map((e) => [e.ref.path, e]));
+efforts.forEach((e) => { e.week = weekOf(e.date); e.specs.forEach((s) => s.efforts.push(e)); });
+const stories = D.stories.map((s) => {
+  const spec = specById.get(s.id.replace(/-US\d+$/, ""));
+  const claimed = s.efforts.map((x) => effortById.get(x.id)).filter(Boolean);
+  const delivered = claimed.some((e) => e.status === "complete");
+  // The one derived state: a closed effort froze this story, yet the story is not recorded satisfied.
+  const state = s.status === "satisfied" ? "satisfied" : delivered ? "unsettled" : s.status;
+  const st = { ...s, spec, claimed, state, n: +s.id.split("-US")[1], short: s.title.replace(/^US\d+\s*-\s*/, "") };
+  spec?.stories.push(st);
+  claimed.forEach((e) => e.stories.push(st));
+  return st;
+});
+specs.forEach((s) => s.stories.sort(by((x) => x.n)));
+/* The kind of an owed item is inferred from its wording; the record has no kind field yet.
+   The first three need a person at the machine; the rest could be handed to an agent. */
+const KINDS_OF_CHECK = [
+  ["click", "Click-through", /click through|walk through|packaged/i, true],
+  ["live", "Live check", /live check|soak|launch at login|^install |on the (first|second) public release|^trust a|^reinstall/i, true],
+  ["decide", "Decision", /^decide/i, true],
+  ["measure", "Measurement", /^(re-)?measure/i, false],
+  ["revisit", "Revisit when", /^revisit/i, false],
+  ["work", "Follow-up work", /./, false],
+];
+const owed = D.actionItems.filter((a) => !a.done && effortByPath.has(a.notePath)).map((a, i) => {
+  const effort = effortByPath.get(a.notePath);
+  const k = KINDS_OF_CHECK.find(([, , re]) => re.test(a.title));
+  const item = { ...a, i, effort, kind: k[0], kindLabel: k[1], human: k[3] };
+  effort.owed.push(item);
+  return item;
+}).sort(by((a) => a.effort.id));
+const fixtureItems = D.actionItems.filter((a) => !effortByPath.has(a.notePath)).length;
+
+const SIG = {
+  owed,
+  unsettled: stories.filter((s) => s.state === "unsettled"),
+  unchecked: efforts.filter((e) => e.status === "complete" && e.uncheckedClosure > 0),
+  noSpec: efforts.filter((e) => !e.specs.length),
+  noPR: efforts.filter((e) => !e.prs.length),
+  noApproval: efforts.filter((e) => !e.planApprovedBy),
+  stale: efforts.filter((e) => e.status === "active" && daysAgo(e.date) > 30),
+};
+const stateCount = (xs) => xs.reduce((m, s) => ((m[s.state] = (m[s.state] || 0) + 1), m), { satisfied: 0, unsettled: 0, ready: 0, draft: 0 });
+
+/* ---- Marks and small parts ---- */
+const SHAPES = {
+  dot: '<circle cx="5.5" cy="5.5" r="4.5" fill="var(--success)"/>',
+  ring: '<circle cx="5.5" cy="5.5" r="3.75" fill="none" stroke="var(--neutral-mark)" stroke-width="1.5"/>',
+  half: '<circle cx="5.5" cy="5.5" r="3.75" fill="none" stroke="var(--info)" stroke-width="1.5"/><path d="M5.5 1.75a3.75 3.75 0 0 1 0 7.5z" fill="var(--info)"/>',
+  tri: '<path d="M5.5 1 10.5 10H.5z" fill="var(--lag-mark)"/>',
+  dashed: '<circle cx="5.5" cy="5.5" r="3.75" fill="none" stroke="var(--neutral-mark)" stroke-width="1.5" stroke-dasharray="2 1.6"/>',
+  solid: '<circle cx="5.5" cy="5.5" r="4.5" fill="var(--text)"/>',
+  mid: '<circle cx="5.5" cy="5.5" r="4.5" fill="var(--neutral-mark)"/>',
+};
+const mk = (shape, title) => `<svg class="mk" viewBox="0 0 11 11" ${title ? `role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>` : 'aria-hidden="true">'}${SHAPES[shape]}</svg>`;
+const STATUS = {
+  complete: ["dot", "Complete"], active: ["half", "Active"], planned: ["ring", "Planned"], archived: ["dashed", "Archived"], superseded: ["dashed", "Superseded"],
+  satisfied: ["dot", "Satisfied"], ready: ["ring", "Ready"], draft: ["dashed", "Draft"], unsettled: ["tri", "Delivered, not marked"],
+};
+const status = (v, label) => `<span class="st">${mk(STATUS[v][0])}${esc(label || STATUS[v][1])}</span>`;
+const ARROW = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5"/></svg>';
+
+const H = (...seg) => { const last = seg[seg.length - 1]; const q = last && typeof last === "object" ? seg.pop() : null; const qs = q ? new URLSearchParams(Object.entries(q).filter(([, v]) => v != null && v !== "")).toString() : ""; return "#/" + seg.join("/") + (qs ? "?" + qs : ""); };
+const specLink = (s) => `<a class="sid" href="${H("spec", s.id)}" data-tip="${esc(s.title)}">${s.id}</a>`;
+const specIds = (xs) => (xs.length ? `<span class="ids">${xs.map(specLink).join("")}</span>` : '<span class="dash">—</span>');
+const prs = (e) => (e.prs.length ? `<span class="num">${e.prs.map((n) => "#" + n).join(" ")}</span>` : '<span class="dash">—</span>');
+const dash = '<span class="dash">—</span>';
+const tabs = (items, cur, href) => `<nav class="tabs" role="tablist">${items.map(([id, label, n]) => `<a role="tab" aria-selected="${id === cur}" href="${href(id)}">${esc(label)}${n != null ? `<span class="n">${n}</span>` : ""}</a>`).join("")}</nav>`;
+const seg = (items, cur, href) => `<span class="seg">${items.map(([id, label, n]) => `<a aria-pressed="${id === cur}" href="${href(id)}">${esc(label)}${n != null ? `<span class="n">${n}</span>` : ""}</a>`).join("")}</span>`;
+/* A request the page hands to an agent. In the product this is SendToChatButton mode="draft". */
+const request = (label, text) => `<details class="req"><summary class="btn">${ARROW}${esc(label)}</summary><pre>${esc(text)}</pre><p class="req-note">In the product this lands in Chat as a draft. The page writes nothing.</p></details>`;
+const fenced = (kind, note, body) => `<div class="fx"><p class="fx-note"><span class="tag">${esc(kind)}</span><span>${note}</span></p>${body}</div>`;
+const stack = (parts) => { const total = parts.reduce((n, p) => n + p[0], 0) || 1; return `<span class="stack" aria-hidden="true">${parts.filter((p) => p[0]).map(([n, css]) => `<i style="flex:${n / total};${css}"></i>`).join("")}</span>`; };
+const stub = (title, job, reads) => `<div class="page"><header class="head"><h1>${esc(title)}</h1><p>${esc(job)}</p></header><p class="cap">Not built in this prototype. It would read: ${esc(reads)}</p></div>`;
+
+/* ---- Shell: sidebar, router, tooltip ---- */
+function route() {
+  const [p, q] = location.hash.replace(/^#\/?/, "").split("?");
+  const s = p.split("/").filter(Boolean).map(decodeURIComponent);
+  return { name: s[0] || "home", arg: s[1], q: Object.fromEntries(new URLSearchParams(q || "")) };
+}
+function render() {
+  const r = route();
+  const view = APP.routes[r.name] || APP.routes.home;
+  const area = APP.areaOf?.(r) || r.name;
+  document.querySelector(".sb").innerHTML = `
+    <div class="sb-title">Delivery<small>rhizome · ${esc(APP.name)} concept</small></div>
+    <nav class="sb-nav" aria-label="Areas">${APP.nav.map(([id, label, n, built]) => `<a href="${H(id)}" ${id === area ? 'aria-current="page"' : ""} class="${built === false ? "soon" : ""}">${esc(label)}${n != null ? `<span class="n">${n}</span>` : ""}</a>`).join("")}</nav>
+    ${APP.panel ? APP.panel(r) : ""}
+    <p class="sb-foot">Prototype on the ${TODAY} snapshot of this repository: ${specs.length} specs, ${efforts.length} efforts, ${stories.length} stories. Fenced blocks come from outside the snapshot.</p>`;
+  const panel = document.querySelector(".panel");
+  panel.innerHTML = view(r);
+  if (panel.dataset.at !== location.hash.split("?")[0]) panel.scrollTop = 0;
+  panel.dataset.at = location.hash.split("?")[0];
+  document.title = `${APP.name} · Delivery`;
+  APP.after?.(r);
+}
+const tip = document.createElement("div");
+tip.className = "tip"; tip.hidden = true; tip.setAttribute("role", "tooltip");
+function showTip(e) {
+  const el = e.target.closest?.("[data-tip]");
+  if (!el) { tip.hidden = true; return; }
+  const b = el.getBoundingClientRect();
+  tip.textContent = el.dataset.tip; tip.hidden = false;
+  tip.style.left = Math.min(Math.max(b.left + b.width / 2, 180), innerWidth - 180) + "px";
+  tip.style.top = Math.max(b.top, 48) + "px";
+}
+addEventListener("DOMContentLoaded", () => {
+  document.body.append(tip);
+  for (const t of ["mouseover", "focusin"]) document.addEventListener(t, showTip);
+  for (const t of ["mouseout", "focusout"]) document.addEventListener(t, () => (tip.hidden = true));
+  document.querySelector(".panel").addEventListener("scroll", () => (tip.hidden = true));
+  addEventListener("hashchange", render);
+  render();
+});
+
+/* DESK: delivery as debts. Every row is something one party owes another: you owe checks on
+   delivered work, agents owe you finished branches, and the record owes the truth. */
+const mine = SIG.owed.filter((a) => a.human);
+const unsettledSpecs = [...group(SIG.unsettled, (s) => s.spec.id)].map(([id, sts]) => ({ spec: specById.get(id), sts })).sort((a, b) => b.sts.length - a.sts.length || (a.spec.id < b.spec.id ? -1 : 1));
+const uncheckedItems = SIG.unchecked.reduce((n, e) => n + e.uncheckedClosure, 0);
+const marks = new Map(); // prototype-only triage marks; the product would write a triage:: field
+
+const REQ = {
+  settle: (spec, sts) => `Use the agentic-engineering skill's reconcile route on ${spec.id} (${spec.ref.path}).
+
+A closed effort froze each of these stories, but none is recorded satisfied:
+${sts.map((s) => `- ${s.id}  status:: ${s.status}  frozen by ${s.claimed.map((e) => e.id).join(", ")}`).join("\n")}
+
+For each story, compare the effort's Actual Delivered section with the story's acceptance criteria. Propose satisfied only where every criterion has evidence, and list what is missing for the rest. Change nothing until I confirm.`,
+  script: (a) => `Use the agentic-engineering skill's owed route on this item from ${a.effort.id} (${a.notePath}):
+
+"${a.title}"
+
+Write a numbered script I can follow at the machine, with the expected result after each step and the place to record what I saw. Leave the item unchecked; I mark it when I have done it.`,
+  doNow: (a) => `Use the agentic-engineering skill's owed route on this item from ${a.effort.id} (${a.notePath}):
+
+"${a.title}"
+
+Say whether this is still needed against main today. If it is local and low-risk, propose the change and its checks; if it crosses the effort boundary in docs/engineering/review-and-approval.md, say so and stop. Leave the item unchecked until I confirm.`,
+  closure: (e) => `Use the agentic-engineering skill's finish route on ${e.id} (${e.ref.path}).
+
+It is recorded complete with ${e.uncheckedClosure} unchecked closure items and ${e.checkedClosure} checked. For each unchecked item say whether the evidence now exists (name it), whether it should become an owed action item with an assignee, or whether it no longer applies. Propose the edits; write nothing until I confirm.`,
+};
+
+const kindTag = (a) => `<span class="tag">${a.kindLabel}</span>`;
+const effortLine = (e) => `<a class="title" href="${H("effort", e.id)}">${esc(e.name)}</a>`;
+const triage = (a) => { const m = marks.get(a.i); return `<span class="dk-tri" role="group" aria-label="Triage">${[["done", "Done"], ["keep", "Keep"], ["drop", "Drop"]].map(([v, l]) => `<button data-mark="${v}" data-item="${a.i}" aria-pressed="${m === v}" data-tip="${v === "done" ? "Checks the item in the effort note" : v === "keep" ? "Still owed; hides it for two weeks" : "No longer applies; strikes it with a reason"}">${l}</button>`).join("")}</span>`; };
+
+function home() {
+  const clicks = SIG.owed.filter((a) => a.kind === "click");
+  const recent = efforts.filter((e) => daysAgo(e.date) <= 30 && e.owed.length).sort((a, b) => b.owed.length - a.owed.length)[0];
+  const worst = unsettledSpecs[0];
+  const moves = [];
+  if (clicks.length) moves.push({
+    t: `${plural(clicks.length, "click-through")} in the packaged app ${clicks.length === 1 ? "is" : "are"} owed`,
+    why: `The oldest was left by ${clicks[0].effort.name} on ${day(clicks[0].effort.date)}, ${age(clicks[0].effort.date)} ago. No agent can do these; they wait on a person at the app.`,
+    open: [H("owed", { kind: "click" }), "Open the click-throughs"],
+    req: request("Draft: one script for all of them", `Use the agentic-engineering skill's owed route.\n\nCombine these ${clicks.length} click-throughs into one pass through the packaged app, ordered so I open each screen once:\n${clicks.map((a) => `- ${a.effort.id}: ${a.title}`).join("\n")}\n\nGive the expected result after each step. Leave every item unchecked.`),
+  });
+  if (recent) moves.push({
+    t: `${recent.name} closed with ${plural(recent.owed.length, "check")} still open`,
+    why: `Opened ${day(recent.date)} and merged as ${recent.prs.map((n) => "#" + n).join(", ")}. ${recent.owed.filter((a) => a.human).length} of them need you at a machine.`,
+    open: [H("effort", recent.id), "Open the effort"],
+  });
+  if (worst) moves.push({
+    t: `${SIG.unsettled.length} delivered stories still read ready or draft`,
+    why: `Closed efforts froze them and nothing marked them satisfied. ${worst.spec.title} (${worst.spec.id}) has the most: ${worst.sts.length} of its ${worst.spec.stories.length}.`,
+    open: [H("owed", { tab: "stories" }), "Open stories to settle"],
+    req: request(`Draft: settle ${worst.spec.id}`, REQ.settle(worst.spec, worst.sts)),
+  });
+  const debts = [
+    [SIG.unsettled.length, "Stories delivered but not marked satisfied", `${stateCount(SIG.unsettled.map((s) => ({ state: s.status }))).ready} recorded ready, ${SIG.unsettled.filter((s) => s.status === "draft").length} draft, across ${unsettledSpecs.length} specs`, H("owed", { tab: "stories" })],
+    [uncheckedItems, "Closure items unchecked on closed efforts", `${SIG.unchecked.length} efforts are complete with boxes still open`, H("owed", { tab: "closure" })],
+    [SIG.noApproval.length, "Efforts with no plan approver recorded", `of ${efforts.length}; approval lives in chat and Plan Approval prose`, H("owed", { tab: "closure", gap: "approval" })],
+    [SIG.noSpec.length, "Efforts that name no governing spec", "nothing ties them to a contract", H("owed", { tab: "closure", gap: "spec" })],
+    [SIG.noPR.length, "Efforts that cite no pull request", "the change they shipped cannot be followed", H("owed", { tab: "closure", gap: "pr" })],
+    [SIG.stale.length, "Efforts still active after 30 days", SIG.stale.map((e) => `${e.name}, since ${day(e.date)}`).join("; "), SIG.stale[0] ? H("effort", SIG.stale[0].id) : null],
+  ].filter((d) => d[0]);
+  const stalePrs = FX.prs.filter((p) => daysAgo(p.opened) > 7);
+  const fresh = FX.worktrees.filter((w) => daysAgo(w.date) <= 3 && w.ahead > 0);
+  return `<div class="page">
+  <header class="head"><h1>Desk</h1>
+    <p>What is owed, and by whom. You owe <a class="pl" href="${H("owed")}">${plural(SIG.owed.length, "check")}</a> on delivered work, ${mine.length} of which only a person can do. The record owes <a class="pl" href="${H("owed", { tab: "stories" })}">${SIG.unsettled.length} story updates</a> and <a class="pl" href="${H("owed", { tab: "closure" })}">${uncheckedItems} closure items</a>.</p></header>
+
+  <section><h2 class="sec">Next up</h2>
+    <ol class="moves">${moves.map((m, i) => `<li><span class="mn">${i + 1}</span><div><h3>${esc(m.t)}</h3><p>${esc(m.why)}</p><div class="acts"><a class="pl" href="${m.open[0]}">${m.open[1]}</a>${m.req || ""}</div></div></li>`).join("")}</ol>
+    <p class="foot">Ranked by fixed rules: checks only a person can do, oldest first; then the recently closed effort that left the most open; then delivered stories the record has not caught up with.</p>
+  </section>
+
+  <section><h2 class="sec">Waiting on you <span class="count">${FX.prs.length} pull requests · ${mine.length} checks</span></h2>
+    ${fenced("Captured with gh", `Open pull requests on ${TODAY}. The snapshot holds only what is merged to main; a module action calling <span class="id">gh pr list</span> would supply this.`, `
+    <table class="t dk-prs"><thead><tr><th>Pull request</th><th>Opened</th><th>Checks</th><th>Effort on the branch</th><th class="r">Size</th></tr></thead><tbody>
+    ${FX.prs.map((p) => `<tr><td><span class="title">${esc(p.title)}</span><span class="sub"><span class="num">#${p.n}</span> · <span class="id">${esc(p.branch)}</span></span></td>
+      <td class="nw num">${day(p.opened)}<span class="sub ${daysAgo(p.opened) > 7 ? "warn" : ""}">${age(p.opened)} open</span></td>
+      <td class="nw">${p.failed ? `<span class="st">${mk("tri")}${p.failed} failed</span><span class="sub num">${p.passed} passed</span>` : `<span class="st">${mk("dot")}${p.passed} passed</span>`}</td>
+      <td>${p.effort ? `<span class="id">${p.effort}</span><span class="sub">closed on the branch; not on main</span>` : `<span class="muted">None; a local fix</span>`}</td>
+      <td class="r">+${p.add.toLocaleString()} −${p.del}<span class="sub">${plural(p.files, "file")}</span></td></tr>`).join("")}
+    </tbody></table>`)}
+    <p class="cap">${stalePrs.length} of ${FX.prs.length} have been open more than a week. Review verdicts and scores are not shown because no effort records them in a form a page can read.</p>
+
+    <h3 class="dk-sub">Checks only you can do <span class="count">${mine.length}</span></h3>
+    <table class="t"><thead><tr><th>Owed</th><th>Kind</th><th>Left by</th><th class="r">Age</th></tr></thead><tbody>
+    ${mine.slice(0, 6).map((a) => `<tr><td><a class="dk-text clamp2" href="${H("owed", { item: a.i })}">${esc(a.title)}</a></td><td class="nw">${kindTag(a)}</td><td class="dk-by">${effortLine(a.effort)}</td><td class="r">${age(a.effort.date)}</td></tr>`).join("")}
+    </tbody></table>
+    <p class="cap"><a class="pl" href="${H("owed", { who: "me" })}">All ${mine.length} checks only you can do</a> · <a class="pl" href="${H("owed", { who: "agent" })}">${SIG.owed.length - mine.length} items an agent could take</a>. Kind is inferred from each item's wording; none carries a due date.</p>
+  </section>
+
+  <section><h2 class="sec">Waiting on agents <span class="count">${fresh.length} branches moved in the last three days</span></h2>
+    ${fenced("Captured with git", `Worktree branches with commits ahead of main, newest first. Efforts are opened and closed on branches, so work in flight never appears in the index of main.`, `
+    <table class="t"><thead><tr><th>Branch</th><th>Last commit</th><th class="r">Ahead of main</th></tr></thead><tbody>
+    ${fresh.slice().sort((a, b) => b.ahead - a.ahead).slice(0, 6).map((w) => `<tr><td><span class="id">${esc(w.branch)}</span><span class="sub clamp1">${esc(w.subject)}</span></td><td class="nw num">${day(w.date)}</td><td class="r">${w.ahead}</td></tr>`).join("")}
+    </tbody></table>`)}
+    <p class="cap">${FX.worktrees.length} worktree branches exist; the six furthest ahead are shown. Ahead counts overstate squash-merged work, so the product would compare each branch with its pull request head instead.</p>
+  </section>
+
+  <section><h2 class="sec">The record owes</h2>
+    <table class="t dk-debts"><tbody>
+    ${debts.map(([n, what, detail, href]) => `<tr><td class="r dk-n">${n}</td><td>${href ? `<a class="title" href="${href}">${esc(what)}</a>` : esc(what)}<span class="sub">${esc(detail)}</span></td></tr>`).join("")}
+    </tbody></table>
+    <p class="cap">Each line is a place where the records disagree with what happened. None blocks a merge; together they are why story status cannot be trusted today.</p>
+  </section>
+</div>`;
+}
+
+function owedPage(r) {
+  const tab = r.q.tab || "checks";
+  const head = `<header class="head"><h1>Owed</h1><p>Debts left behind by delivered work. Checks are action items inside effort notes; story and closure debts are computed from the records. ${fixtureItems} action items under docs/playground are test fixtures and are left out.</p></header>
+  ${tabs([["checks", "Checks", SIG.owed.length], ["stories", "Stories to settle", SIG.unsettled.length], ["closure", "Closure", SIG.unchecked.length]], tab, (id) => H("owed", { tab: id === "checks" ? null : id }))}`;
+  if (tab === "stories") return `<div class="page">${head}
+    <p class="cap">A closed effort froze each of these stories, yet the story is still recorded ready or draft. Settling is a judgment about acceptance criteria, so the page drafts the request and an agent proposes the change for you to confirm.</p>
+    <table class="t"><thead><tr><th>Spec</th><th>Delivered, not marked</th><th>Frozen by</th><th></th></tr></thead><tbody>
+    ${unsettledSpecs.map(({ spec, sts }) => { const c = stateCount(spec.stories); const effs = [...new Set(sts.flatMap((s) => s.claimed))];
+      return `<tr><td><a class="title" href="${H("spec", spec.id)}">${esc(spec.title)}</a><span class="sub"><span class="id">${spec.id}</span> · ${spec.kind}</span></td>
+      <td class="nw">${stack([[c.satisfied, "background:var(--text)"], [c.unsettled, "background:var(--lag-mark)"], [c.ready + c.draft, "background:var(--border-strong)"]])} <span class="num">${sts.length} of ${spec.stories.length}</span><span class="sub">${sts.map((s) => "US" + s.n).join(" ")}</span></td>
+      <td>${effs.map((e) => `<a class="title dk-eff" href="${H("effort", e.id)}">${esc(e.name)}</a>`).join("")}</td>
+      <td>${request("Draft settle request", REQ.settle(spec, sts))}</td></tr>`; }).join("")}
+    </tbody></table>
+    <p class="swatches"><span><i style="background:var(--text)"></i>Satisfied</span><span><i style="background:var(--lag-mark)"></i>Delivered, not marked</span><span><i style="background:var(--border-strong)"></i>Not yet delivered</span></p></div>`;
+  if (tab === "closure") {
+    const gap = r.q.gap;
+    const sets = { approval: [SIG.noApproval, "record no plan approver"], spec: [SIG.noSpec, "name no governing spec"], pr: [SIG.noPR, "cite no pull request"] };
+    const rows = gap ? sets[gap][0] : SIG.unchecked.slice().sort((a, b) => b.uncheckedClosure - a.uncheckedClosure);
+    return `<div class="page">${head}
+    <p class="filters"><span class="fl">Show ${seg([["", "Unchecked closure items", SIG.unchecked.length], ["approval", "No approver", SIG.noApproval.length], ["spec", "No spec", SIG.noSpec.length], ["pr", "No pull request", SIG.noPR.length]], gap || "", (id) => H("owed", { tab: "closure", gap: id || null }))}</span></p>
+    <p class="cap">${gap ? `${rows.length} efforts ${sets[gap][1]}.` : `${rows.length} efforts are recorded complete while their closure checklist still has open boxes: ${uncheckedItems} in all.`}</p>
+    <table class="t"><thead><tr><th>Effort</th><th>Opened</th><th>Closure checklist</th><th class="r">Checks owed</th><th></th></tr></thead><tbody>
+    ${rows.map((e) => `<tr><td>${effortLine(e)}<span class="sub"><span class="id">${e.id}</span></span></td><td class="nw num">${day(e.date)}</td>
+      <td class="nw">${e.hasClosure ? `${stack([[e.checkedClosure, "background:var(--text)"], [e.uncheckedClosure, "background:var(--lag-mark)"]])} <span class="num">${e.uncheckedClosure ? `${e.uncheckedClosure} of ${e.checkedClosure + e.uncheckedClosure} open` : `all ${e.checkedClosure} checked`}</span>` : '<span class="muted">No checklist</span>'}</td>
+      <td class="r">${e.owed.length || dash}</td><td>${e.uncheckedClosure ? request("Draft closure review", REQ.closure(e)) : ""}</td></tr>`).join("")}
+    </tbody></table></div>`;
+  }
+  const kind = r.q.kind || "", who = r.q.who || "";
+  const pool = SIG.owed.filter((a) => (!who || (who === "me") === a.human));
+  const list = pool.filter((a) => !kind || a.kind === kind);
+  const sel = list.find((a) => String(a.i) === r.q.item) || list[0];
+  const q = (o) => H("owed", { who: who || null, kind: kind || null, item: r.q.item, ...o });
+  const kinds = KINDS_OF_CHECK.map(([id, label]) => [id, label, pool.filter((a) => a.kind === id).length]).filter((k) => k[2] || k[0] === kind);
+  return `<div class="page">${head}
+  <p class="filters"><span class="fl">Who ${seg([["", "Anyone", SIG.owed.length], ["me", "Only you", mine.length], ["agent", "An agent could", SIG.owed.length - mine.length]], who, (id) => q({ who: id || null, kind: null, item: null }))}</span>
+    <span class="fl">Kind ${seg([["", "All", pool.length], ...kinds], kind, (id) => q({ kind: id || null, item: null }))}</span></p>
+  <div class="two dk-owed">
+    <div>${[...group(list, (a) => a.effort.id)].map(([id, items]) => { const e = effortById.get(id); return `
+      <div class="dk-grp"><h3>${effortLine(e)} <span class="muted num">closed ${age(e.date)} ago · ${prs(e)}</span></h3>
+      <ul>${items.map((a) => `<li class="dk-item" data-m="${marks.get(a.i) || ""}" ${a === sel ? 'aria-current="true"' : ""}><a class="dk-text clamp2" href="${q({ item: a.i })}">${esc(a.title)}</a><span class="dk-meta">${kindTag(a)}${triage(a)}</span></li>`).join("")}</ul></div>`; }).join("") || '<p class="cap">Nothing owed matches these filters.</p>'}
+    </div>
+    ${sel ? `<aside class="dk-detail" aria-label="Selected item">
+      <p class="rec-kind">${kindTag(sel)}<span>${sel.human ? "Needs a person at the machine" : "An agent could take this"}</span></p>
+      <p class="dk-full">${esc(sel.title)}</p>
+      <dl class="dk-dl"><dt>Left by</dt><dd>${effortLine(sel.effort)}</dd><dt>Closed</dt><dd class="num">${day(sel.effort.date)}, ${age(sel.effort.date)} ago</dd><dt>Merged as</dt><dd>${prs(sel.effort)}</dd><dt>Contracts</dt><dd>${specIds(sel.effort.specs)}</dd><dt>Assignee</dt><dd>${esc(sel.assignee?.title || "Not set")}</dd><dt>Due</dt><dd>${sel.due ? day(sel.due) : "Not set"}</dd></dl>
+      <p class="dk-acts">${triage(sel)}</p>
+      <div>${request(sel.human ? "Draft: script this check" : "Draft: take this on", (sel.human ? REQ.script : REQ.doNow)(sel))}</div>
+      <p class="cap">Done, Keep and Drop would write a triage mark on the item through a module action, with undo; a scheduled task then settles the checkbox. In this prototype they only mark the row. Keys: J and K move, D marks done.</p>
+    </aside>` : ""}
+  </div></div>`;
+}
+
+function effortPage(r) {
+  const e = effortById.get(r.arg) || effortById.get("EFF-2026-11-22-11-38");
+  const c = stateCount(e.stories);
+  const gaps = [!e.planApprovedBy && "no plan approver recorded", !e.specs.length && "no governing spec", !e.prs.length && "no pull request cited"].filter(Boolean);
+  return `<div class="page">
+  <p class="crumb"><a class="pl" href="${H("owed")}">Owed</a> / Effort</p>
+  <header class="rec-head"><p class="rec-kind"><span class="chip">Effort</span><span class="id">${e.id}</span>${status(e.status)}</p>
+    <h1>${esc(e.name)}</h1><p class="rec-sum">${esc(e.summary)}</p>
+    <p class="facts"><span>Opened <b>${day(e.date)}</b></span><span>Merged as <b>${e.prs.length ? e.prs.map((n) => "#" + n).join(" ") : "not cited"}</b></span><span>Contracts ${specIds(e.specs)}</span><span>Plan approved by <b>${esc(e.planApprovedBy?.replace(/\[\[.*\|(.*)\]\]/, "$1") || "not recorded")}</b></span></p></header>
+
+  <section><h2 class="sec">Still owed <span class="count">${e.owed.length}</span></h2>
+    ${e.owed.length ? `<ul class="dk-grp">${e.owed.map((a) => `<li class="dk-item" data-m="${marks.get(a.i) || ""}"><a class="dk-text" href="${H("owed", { item: a.i })}">${esc(a.title)}</a><span class="dk-meta">${kindTag(a)}${triage(a)}</span></li>`).join("")}</ul>` : `<p class="cap">Nothing. This effort left no open action items.</p>`}
+  </section>
+
+  <section><h2 class="sec">What it delivered <span class="count">${e.stories.length ? `${e.stories.length} stories frozen` : "no stories frozen"}</span></h2>
+    ${e.stories.length ? `<table class="t"><thead><tr><th>Story</th><th>Recorded</th><th>Contract</th></tr></thead><tbody>
+    ${e.stories.map((s) => `<tr><td><a class="title" href="${H("spec", s.spec.id)}">${esc(s.short)}</a><span class="sub clamp1">${esc(s.summary)}</span></td><td class="nw">${status(s.state, s.state === "unsettled" ? `Delivered, recorded ${s.status}` : null)}</td><td class="nw">${specLink(s.spec)} <span class="id">US${s.n}</span></td></tr>`).join("")}
+    </tbody></table>
+    ${c.unsettled ? `<div class="cap dk-reqs"><span>${c.unsettled} of ${e.stories.length} are not recorded satisfied although this effort is complete.</span> ${[...group(e.stories.filter((s) => s.state === "unsettled"), (s) => s.spec.id)].map(([id, sts]) => request(`Draft: settle ${id}`, REQ.settle(specById.get(id), sts))).join(" ")}</div>` : ""}` : `<p class="cap">The effort names ${e.specs.length ? "its contracts but froze no stories" : "no contract and froze no stories"}, so nothing here can be checked against a promise.</p>`}
+  </section>
+
+  <section><h2 class="sec">How it closed</h2>
+    <p>${e.hasClosure ? `${stack([[e.checkedClosure, "background:var(--text)"], [e.uncheckedClosure, "background:var(--lag-mark)"]])} <span class="num">${e.checkedClosure} closure items checked${e.uncheckedClosure ? `, ${e.uncheckedClosure} open` : ""}</span>` : "The note has no closure checklist."}${gaps.length ? ` <span class="muted">· Also ${gaps.join(", ")}.</span>` : ""}</p>
+    ${e.uncheckedClosure ? `<div class="cap">${request("Draft closure review", REQ.closure(e))}</div>` : ""}
+  </section>
+
+  <section><h2 class="sec">From the note <span class="count">${e.lines} lines · <span class="id">${e.ref.path}</span></span></h2>
+    ${["Plan", "Actual delivered", "Deviations", "Execution notes"].map((t) => `<details class="fold"><summary>${t}<span>opens this section of the note</span></summary><p>The snapshot carries no note bodies, so the prototype stops here. The page would render this section on demand, outcome first and the long log last.</p></details>`).join("")}
+  </section>
+</div>`;
+}
+
+function specPage(r) {
+  const s = specById.get(r.arg);
+  if (!s) return stub("Contract", "A spec's page.", "the spec and its stories");
+  return `<div class="page"><p class="crumb"><a class="pl" href="${H("owed", { tab: "stories" })}">Stories to settle</a> / Contract</p>
+  <header class="rec-head"><p class="rec-kind"><span class="chip">${s.kind} spec</span><span class="id">${s.id}</span>${status(s.specStatus)}</p><h1>${esc(s.title)}</h1><p class="rec-sum">${esc(s.summary)}</p></header>
+  <section><h2 class="sec">Stories <span class="count">${s.stories.length}</span></h2>
+  <table class="t"><thead><tr><th>Story</th><th>Recorded</th><th>Frozen by</th></tr></thead><tbody>${s.stories.map((st) => `<tr><td><span class="title">${esc(st.short)}</span></td><td class="nw">${status(st.state, st.state === "unsettled" ? `Delivered, recorded ${st.status}` : null)}</td><td>${st.claimed.map((e) => `<a class="title dk-eff" href="${H("effort", e.id)}">${esc(e.name)}</a>`).join("") || dash}</td></tr>`).join("")}</tbody></table></section></div>`;
+}
+
+const APP = {
+  name: "Desk",
+  nav: [["home", "Desk"], ["owed", "Owed", SIG.owed.length], ["flight", "In flight", null, false], ["shipped", "Shipped", null, false], ["contracts", "Contracts", specs.length, false]],
+  areaOf: (r) => (r.name === "effort" || r.name === "spec" ? "owed" : r.name),
+  routes: {
+    home, owed: owedPage, effort: effortPage, spec: specPage,
+    flight: () => stub("In flight", "Branches, worktrees and open pull requests, each with the effort it carries and what it still waits on.", "a module action over git worktree list, git show <ref>:<effort path> and gh pr list."),
+    shipped: () => stub("Shipped", "Closed efforts between releases, grouped by the contract they changed.", "efforts, their pull requests and release tags."),
+    contracts: () => stub("Contracts", "Every spec with its stories and the efforts that froze them.", "specs, stories and efforts."),
+  },
+  panel: () => `<div class="sb-group">On your desk</div><div class="sb-panel">
+    <a class="sb-row" href="${H("owed", { who: "me" })}">Only you can do<span class="n">${mine.length}</span></a>
+    <a class="sb-row" href="${H("owed", { who: "agent" })}">An agent could take<span class="n">${SIG.owed.length - mine.length}</span></a>
+    <a class="sb-row" href="${H("owed", { tab: "stories" })}">Stories to settle<span class="n">${SIG.unsettled.length}</span></a>
+    <a class="sb-row" href="${H("owed", { tab: "closure" })}">Closure items open<span class="n">${uncheckedItems}</span></a></div>`,
+};
+
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-mark]");
+  if (!b) return;
+  const i = +b.dataset.item;
+  marks.get(i) === b.dataset.mark ? marks.delete(i) : marks.set(i, b.dataset.mark);
+  render();
+});
+document.addEventListener("keydown", (ev) => {
+  const r = route();
+  if (r.name !== "owed" || (r.q.tab && r.q.tab !== "checks") || ev.target.closest("input,textarea,summary,button") || ev.metaKey || ev.ctrlKey) return;
+  const items = [...document.querySelectorAll(".dk-owed .dk-item")];
+  const at = items.findIndex((li) => li.hasAttribute("aria-current"));
+  const k = ev.key.toLowerCase();
+  if (k === "j" || k === "k") { const next = items[Math.min(Math.max(at + (k === "j" ? 1 : -1), 0), items.length - 1)]; if (next) { location.hash = next.querySelector("a").getAttribute("href"); } }
+  if (k === "d" && items[at]) items[at].querySelector('[data-mark="done"]').click();
+});
+</script>
+</body>
+</html>

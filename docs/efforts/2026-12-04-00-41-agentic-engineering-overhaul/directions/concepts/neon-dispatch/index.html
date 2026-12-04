@@ -1,0 +1,1782 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Delivery · Dispatch — Agentic Engineering Concept</title>
+<style>
+/* ==========================================================================
+   Rhizome House Tokens — Concept 3: Chronological Delivery Dispatch
+   Centered editorial broadsheet, Delivery River SVG, light & dark native.
+   ========================================================================== */
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#f6f5f1, #141312);
+  --surface: light-dark(#ffffff, #1b1a19);
+  --surface-tint: light-dark(#f8f7f4, #21201e);
+  --surface-sunk: light-dark(#f1f0eb, #262523);
+  --surface-strong: light-dark(#e7e5df, #302e2b);
+  --border: light-dark(#e1dfd9, #33312e);
+  --border-strong: light-dark(#c9c6be, #484541);
+  --border-faint: light-dark(#edece6, #282725);
+
+  --text: light-dark(#1e1d1c, #ecebe8);
+  --text-muted: light-dark(#595753, #b8b5af);
+  --text-faint: light-dark(#6d6a65, #98948e);
+
+  --accent: light-dark(#fd4f57, #ff5a62);
+  --accent-soft: light-dark(#ffeaec, #3b2022);
+  --accent-line: light-dark(#fccfd2, #6a2e32);
+  --accent-ink: light-dark(#9c1d24, #ff9096);
+
+  --success: light-dark(#2f8a50, #4cb873);
+  --success-soft: light-dark(#e4f3e8, #17301f);
+  --success-ink: light-dark(#1e6b3b, #7fd69c);
+
+  --warning: light-dark(#c58f2b, #e5b34c);
+  --warning-soft: light-dark(#fbefd4, #362b19);
+  --warning-ink: light-dark(#8a5a0f, #e8c27e);
+
+  --info: light-dark(#007eae, #49c8ff);
+  --info-soft: light-dark(#e1f0f7, #1b2c34);
+  --info-ink: light-dark(#1f6f91, #8ccbe6);
+
+  --link: light-dark(#0b6a66, #75b9b5);
+  --link-line: light-dark(
+    color-mix(in srgb, #16cbc4 45%, transparent),
+    color-mix(in srgb, #75b9b5 45%, transparent)
+  );
+  --focus-ring: light-dark(#c8313a, #ff6b72);
+
+  /* Swimlane palette (no red/teal for categorical lanes) */
+  --lane-tech: light-dark(#1264df, #63a6ff);
+  --lane-exp: light-dark(#d05200, #ff9848);
+  --lane-prod: light-dark(#9c168e, #df88d5);
+  --lane-ops: light-dark(#697900, #c4da36);
+  --lane-unlinked: light-dark(#7e7a75, #9c9891);
+
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --r-sm: 3px;
+  --r: 4px;
+  --r-md: 6px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --shadow-tip: 0 6px 18px light-dark(rgba(30, 29, 28, 0.18), rgba(0, 0, 0, 0.55));
+}
+
+:root[data-appearance="light"] { color-scheme: light; }
+:root[data-appearance="dark"]  { color-scheme: dark; }
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.46 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: light-dark(rgba(11, 106, 102, 0.16), rgba(117, 185, 181, 0.26));
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+button, input, select { font: inherit; color: inherit; }
+
+/* ==========================================================================
+   Editorial Broadsheet Sheet (distinct centered paper-on-stone frame)
+   ========================================================================== */
+.dp-sheet {
+  max-width: 1140px;
+  margin: 0 auto;
+  min-height: 100vh;
+  background: var(--surface);
+  border-left: 1px solid var(--border-faint);
+  border-right: 1px solid var(--border-faint);
+  padding: 18px 28px 46px;
+}
+
+/* Masthead */
+.dp-masthead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--text);
+}
+
+.dp-mast-left {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dp-mast-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.dp-mast-edition {
+  font: 12px var(--font-mono);
+  color: var(--text-muted);
+}
+
+.dp-mast-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dp-search {
+  position: relative;
+}
+
+.dp-search-input {
+  width: 210px;
+  height: 28px;
+  padding: 0 8px 0 26px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface-tint);
+  font-size: 12.5px;
+}
+
+.dp-search-icon {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-faint);
+  pointer-events: none;
+}
+
+.dp-search-menu {
+  position: absolute;
+  right: 0;
+  top: 32px;
+  width: 320px;
+  max-height: 300px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-tip);
+  padding: 4px;
+  display: none;
+  z-index: 50;
+}
+
+.dp-search-menu.open { display: block; }
+.dp-search-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 6px 8px;
+  border-radius: var(--r);
+  text-align: left;
+  cursor: pointer;
+  display: grid;
+  gap: 1px;
+}
+.dp-search-item:hover { background: var(--surface-sunk); }
+
+.dp-theme-seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 2px;
+  background: var(--surface-tint);
+}
+
+.dp-theme-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: 2px 7px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.dp-theme-btn[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* Primary Section Bar under Masthead */
+.dp-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+}
+
+.dp-nav-tabs {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.dp-nav-btn {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 9px 0;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  font-size: 13.5px;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.dp-nav-btn:hover { color: var(--text); }
+.dp-nav-btn[aria-current="page"] {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--text);
+}
+
+.dp-nav-meta {
+  font: 12px var(--font-mono);
+  color: var(--text-faint);
+}
+
+/* Content spacing */
+.dp-content > * + * { margin-top: 24px; }
+
+.dp-mono {
+  font: 12px/1.35 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.dp-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.dp-section-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.dp-caption {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--text-muted);
+  max-width: 82ch;
+}
+
+.link-title {
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+  color: var(--text);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.link-title:hover,
+.link-title:focus-visible {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+
+.link-action {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--link);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.link-action:hover,
+.link-action:focus-visible {
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+
+.dp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: var(--r);
+  padding: 4px 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.dp-btn:hover { background: var(--surface-sunk); }
+.dp-btn-ask { color: var(--link); }
+.dp-btn-ask:hover { border-color: var(--link); }
+
+.dp-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  line-height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.dp-tag-ok { color: var(--success-ink); background: var(--success-soft); border-color: color-mix(in srgb, var(--success) 38%, var(--border)); }
+.dp-tag-warn { color: var(--warning-ink); background: var(--warning-soft); border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); }
+.dp-tag-risk { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent-line); }
+.dp-tag-ill { border-style: dashed; border-color: var(--border-strong); background: var(--surface-sunk); }
+
+/* ==========================================================================
+   Delivery River SVG (Home Hero)
+   ========================================================================== */
+.dp-river-box {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-tint);
+  padding: 12px 14px 10px;
+}
+
+.dp-river-box svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.dp-mark { cursor: pointer; }
+.dp-mark:focus-visible { outline: none; }
+.dp-mark-focus { display: none; fill: none; stroke: var(--focus-ring); stroke-width: 2; }
+.dp-mark:focus-visible .dp-mark-focus { display: block; }
+.dp-mark:hover .dp-mark-dot { stroke: var(--text); stroke-width: 1.75; }
+
+.dp-tip {
+  position: absolute;
+  z-index: 30;
+  pointer-events: none;
+  max-width: 310px;
+  padding: 7px 10px;
+  border-radius: var(--r-md);
+  background: var(--text);
+  color: var(--surface);
+  font-size: 12.5px;
+  line-height: 1.4;
+  white-space: pre-line;
+  box-shadow: var(--shadow-tip);
+  transform: translate(-50%, calc(-100% - 10px));
+  display: none;
+}
+
+.dp-tip.show { display: block; }
+
+.dp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 15px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-faint);
+  font-size: 12px;
+  color: var(--text-muted);
+  align-items: center;
+}
+
+.dp-swatch { display: inline-flex; align-items: center; gap: 5px; }
+.dp-swatch i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+.dp-swatch i.hollow { background: var(--surface); border: 2px solid var(--warning); }
+
+/* ==========================================================================
+   Broadsheet 2-Column Body (Shipped Stream + Upstream/Decisions Rail)
+   ========================================================================== */
+.dp-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.72fr) minmax(290px, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.dp-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 2px;
+  background: var(--surface-tint);
+  gap: 2px;
+  margin-bottom: 12px;
+}
+
+.dp-seg button {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  padding: 3px 9px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.dp-seg button:hover { color: var(--text); }
+.dp-seg button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.dp-day-group {
+  margin-bottom: 18px;
+}
+
+.dp-day-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+
+.dp-day-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.dp-entry {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 4px 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border-faint);
+}
+
+.dp-entry:last-child { border-bottom: 0; }
+.dp-entry-time { font: 11.5px var(--font-mono); color: var(--text-faint); padding-top: 2px; }
+.dp-entry-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.dp-entry-summary {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.dp-entry-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 5px;
+  align-items: center;
+}
+
+/* Right rail */
+.dp-rail {
+  display: grid;
+  gap: 20px;
+  padding-left: 22px;
+  border-left: 1px solid var(--border-faint);
+}
+
+.dp-rail-block { display: grid; gap: 8px; }
+.dp-rail-block h3 { margin: 0; font-size: 14px; font-weight: 600; }
+
+.dp-illustrative {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-tint);
+  padding: 10px 12px;
+}
+
+.dp-lane-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.dp-lane-list li {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border-faint);
+  font-size: 12.5px;
+}
+.dp-lane-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+
+/* Tables */
+.dp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.dp-table th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  padding: 6px 10px 7px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.dp-table td {
+  padding: 8px 10px 8px 0;
+  border-bottom: 1px solid var(--border-faint);
+  vertical-align: top;
+}
+
+.dp-table tbody tr:hover { background: var(--surface-tint); }
+.dp-num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dp-nowrap { white-space: nowrap; }
+
+/* Area Tabs */
+.dp-areatabs {
+  display: flex;
+  gap: 22px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+}
+
+.dp-areatab {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 8px 0 9px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  font-size: 14px;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.dp-areatab:hover { color: var(--text); }
+.dp-areatab[aria-selected="true"] {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--text);
+}
+
+/* Release Window Band */
+.dp-release {
+  border-top: 1px solid var(--border);
+  padding: 14px 0 8px;
+}
+
+.dp-release-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+/* Lifecycle Spine on Effort Chronicle */
+.dp-spine {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-tint);
+}
+
+.dp-step {
+  display: grid;
+  gap: 3px;
+  align-content: start;
+  position: relative;
+}
+
+.dp-step-k { font-size: 11.5px; color: var(--text-muted); }
+.dp-step-v { font-size: 13px; font-weight: 600; color: var(--text); }
+.dp-step-s { font: 11.5px var(--font-mono); color: var(--text-muted); }
+
+/* Drawer */
+.dp-drawer {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  width: 480px;
+  max-width: calc(100vw - 40px);
+  z-index: 60;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-tip);
+  padding: 12px 14px;
+  display: none;
+  gap: 8px;
+}
+.dp-drawer.open { display: grid; }
+.dp-drawer pre {
+  margin: 0;
+  padding: 9px 10px;
+  background: var(--surface-sunk);
+  border: 1px solid var(--border-faint);
+  border-radius: var(--r);
+  font: 12px/1.45 var(--font-mono);
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+@media (max-width: 960px) {
+  .dp-columns { grid-template-columns: 1fr; }
+  .dp-rail { padding-left: 0; border-left: 0; border-top: 1px solid var(--border); padding-top: 18px; }
+  .dp-spine { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+</style>
+</head>
+<body>
+<div class="dp-sheet">
+  <header class="dp-masthead">
+    <div class="dp-mast-left">
+      <h1 class="dp-mast-title">Delivery · Dispatch</h1>
+      <span class="dp-mast-edition" id="mast-edition"></span>
+    </div>
+    <div class="dp-mast-right">
+      <div class="dp-search">
+        <svg class="dp-search-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.8"></circle>
+          <path d="M10.7 10.7L14 14" stroke-linecap="round"></path>
+        </svg>
+        <input id="dp-search" class="dp-search-input" type="search" placeholder="Find effort, PR, spec…" aria-label="Find effort, PR, or spec" autocomplete="off" />
+        <div id="dp-search-menu" class="dp-search-menu" role="listbox"></div>
+      </div>
+      <div class="dp-theme-seg" role="group" aria-label="Appearance">
+        <button class="dp-theme-btn" data-theme-set="auto" aria-pressed="true">Auto</button>
+        <button class="dp-theme-btn" data-theme-set="light" aria-pressed="false">Light</button>
+        <button class="dp-theme-btn" data-theme-set="dark" aria-pressed="false">Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="dp-nav" aria-label="Dispatch views">
+    <div class="dp-nav-tabs">
+      <button class="dp-nav-btn" data-nav="home" aria-current="page">Dispatch</button>
+      <button class="dp-nav-btn" data-nav="releases">Release Ledger &amp; Velocity</button>
+      <button class="dp-nav-btn" data-nav="effort">Effort Chronicle</button>
+      <button class="dp-nav-btn" data-nav="spec">Spec Chronicle</button>
+    </div>
+    <span class="dp-nav-meta">Concept 3 · Chronological River &amp; Release Ledger</span>
+  </nav>
+
+  <main id="app" class="dp-content"></main>
+</div>
+
+<aside id="dp-drawer" class="dp-drawer" aria-label="Agent request draft">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <strong id="dp-drawer-title" style="font-size:13.5px">Draft request</strong>
+    <button class="dp-btn" id="dp-drawer-close" type="button">Close</button>
+  </div>
+  <pre id="dp-drawer-pre"></pre>
+  <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-muted)">
+    <span>Routes via SendToChatButton (mode="draft")</span>
+    <button class="dp-btn dp-btn-ask" id="dp-drawer-copy" type="button">Copy prompt</button>
+  </div>
+</aside>
+
+<script src="../../data/ae-data.js"></script>
+<script>
+(function () {
+  "use strict";
+  const RAW = window.AE_DATA;
+  if (!RAW) {
+    document.getElementById("app").innerHTML = "<p>Could not load ../../../data/ae-data.js</p>";
+    return;
+  }
+
+  /* ------------------------------------------------------------------------
+     1. Real Data Model & Chronological Indexing
+     ------------------------------------------------------------------------ */
+  const SNAPSHOT_DATE = RAW.generated || "2026-12-04";
+  const specs = RAW.specs.slice();
+  const efforts = RAW.efforts.slice();
+  const stories = RAW.stories.slice();
+  const effortAI = RAW.actionItems.filter(a => (a.notePath || "").startsWith("docs/efforts/"));
+
+  const specById = new Map(specs.map(s => [s.id, s]));
+  const specByPath = new Map(specs.map(s => [s.ref.path, s]));
+  const effortById = new Map(efforts.map(e => [e.id, e]));
+  const effortByPath = new Map(efforts.map(e => [e.ref.path, e]));
+
+  const storiesBySpec = new Map();
+  const storiesByEffort = new Map();
+  for (const st of stories) {
+    const sp = specByPath.get(st.ref.path) || null;
+    st._spec = sp;
+    st._efforts = (st.efforts || []).map(x => effortById.get(x.id)).filter(Boolean);
+    st._drifted = st._efforts.some(e => e.status === "complete") && st.status !== "satisfied";
+    if (sp) {
+      if (!storiesBySpec.has(sp.id)) storiesBySpec.set(sp.id, []);
+      storiesBySpec.get(sp.id).push(st);
+    }
+    for (const e of st._efforts) {
+      if (!storiesByEffort.has(e.id)) storiesByEffort.set(e.id, []);
+      storiesByEffort.get(e.id).push(st);
+    }
+  }
+
+  const openAIByEffort = new Map();
+  for (const a of effortAI) {
+    const e = effortByPath.get(a.notePath);
+    if (!e || a.done) continue;
+    if (!openAIByEffort.has(e.id)) openAIByEffort.set(e.id, []);
+    openAIByEffort.get(e.id).push(a);
+  }
+
+  const LANES = [
+    { id: "Technical",  label: "Technical",     color: "var(--lane-tech)" },
+    { id: "Experience", label: "Experience",    color: "var(--lane-exp)" },
+    { id: "Product",    label: "Product",       color: "var(--lane-prod)" },
+    { id: "OpsProcess", label: "Ops / Process", color: "var(--lane-ops)" },
+    { id: "Unlinked",   label: "No gov. spec",  color: "var(--lane-unlinked)" }
+  ];
+
+  const effortsBySpec = new Map();
+  for (const e of efforts) {
+    e._date = (e.createdAt || "").slice(0, 10);
+    e._time = (e.createdAt || "").slice(11, 16) || "00:00";
+    e._month = (e.createdAt || "").slice(0, 7);
+    e._ms = Date.parse(e.createdAt || "2026-10-05T00:00:00Z");
+    e._stories = storiesByEffort.get(e.id) || [];
+    e._drifted = e._stories.filter(s => s._drifted);
+    e._openAI = openAIByEffort.get(e.id) || [];
+    e._clean = e.status === "complete" && e.uncheckedClosure === 0 && e._openAI.length === 0;
+
+    // Assign swimlane from first governing spec type
+    const firstGov = (e.governingSpecs || []).map(g => specById.get(g.id)).find(Boolean);
+    if (!firstGov) e._lane = "Unlinked";
+    else if (firstGov.ref.typeName === "TechnicalSpec") e._lane = "Technical";
+    else if (firstGov.ref.typeName === "ExperienceSpec") e._lane = "Experience";
+    else if (firstGov.ref.typeName === "ProductSpec") e._lane = "Product";
+    else e._lane = "OpsProcess";
+
+    const touched = new Set((e.governingSpecs || []).map(g => g.id));
+    for (const st of e._stories) if (st._spec) touched.add(st._spec.id);
+    e._specIds = [...touched];
+    for (const sid of touched) {
+      if (!effortsBySpec.has(sid)) effortsBySpec.set(sid, []);
+      effortsBySpec.get(sid).push(e);
+    }
+  }
+
+  const effortsDesc = efforts.slice().sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+  const effortsAsc = efforts.slice().sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+
+  for (const sp of specs) {
+    sp._stories = storiesBySpec.get(sp.id) || [];
+    sp._efforts = (effortsBySpec.get(sp.id) || []).slice().sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+    sp._sat = sp._stories.filter(s => s.status === "satisfied").length;
+    sp._drift = sp._stories.filter(s => s._drifted).length;
+    sp._kind = sp.ref.typeName.replace(/Spec$/, "");
+  }
+
+  // Real Rhizome release dates documented in discovery/03-workflow-mining.md
+  const RELEASE_MARKERS = [
+    { tag: "v0.53.0", date: "2026-11-16", ms: Date.parse("2026-11-16T18:00:00Z") },
+    { tag: "v0.54.0", date: "2026-11-20", ms: Date.parse("2026-11-20T18:00:00Z") },
+    { tag: "v0.55.0", date: "2026-12-02", ms: Date.parse("2026-12-02T12:00:00Z") },
+    { tag: "v0.56.0", date: "2026-12-03", ms: Date.parse("2026-12-03T20:00:00Z") }
+  ];
+
+  const RELEASE_WINDOWS = [
+    { id: "w-dec",   label: "v0.55 – v0.56 (Dec 1 – Dec 4)",   from: "2026-12-01", to: "2026-12-05" },
+    { id: "w-nov2",  label: "v0.54 window (Nov 17 – Nov 30)",  from: "2026-11-17", to: "2026-11-30" },
+    { id: "w-nov1",  label: "v0.53 window (Nov 1 – Nov 16)",   from: "2026-11-01", to: "2026-11-16" },
+    { id: "w-oct",   label: "October wave (Oct 1 – Oct 31)",   from: "2026-10-01", to: "2026-10-31" },
+    { id: "w-early", label: "Early history (Apr – Sep 30)",    from: "2026-04-01", to: "2026-09-30" }
+  ].map(w => {
+    const list = effortsDesc.filter(e => e._date >= w.from && e._date <= w.to);
+    const prs = [...new Set(list.flatMap(e => e.prs))];
+    const specSet = new Set(list.flatMap(e => e._specIds));
+    const owed = list.reduce((s, e) => s + e._openAI.length, 0);
+    return { ...w, efforts: list, prs, specCount: specSet.size, owed };
+  });
+
+  // Illustrative upstream worktree lanes & structured decisions (explicitly badged)
+  const ILLUSTRATIVE_LANES = [
+    { lane: "lane-a · views",   model: "opus-xhigh", ports: ":4101", branch: "t3/ae-overhaul-views",    state: "Testing", tone: "ok" },
+    { lane: "lane-b · actions", model: "opus-xhigh", ports: ":4102", branch: "t3/ae-overhaul-actions",  state: "Coding",  tone: "ok" },
+    { lane: "stale PR #160",    model: "—",          ports: "—",     branch: "feature/port-research…",  state: "15d stale", tone: "risk" }
+  ];
+
+  const ILLUSTRATIVE_DECISIONS = [
+    { id: "D-14", title: "Ink titles with teal hover; teal reserved for links", spec: "SPEC-0135", by: "Drew Colthorp", date: "2026-11-08", note: "Guard against reviewer suggestions turning table titles teal." },
+    { id: "D-13", title: "Close efforts on the feature branch before squash merge", spec: "release.md", by: "Drew Colthorp", date: "2026-11-12", note: "Eliminated post-merge open-effort drift after 17-effort audit (#136)." },
+    { id: "D-11", title: "Run full gates serially in one integration checkout", spec: "quality-gates", by: "Drew Colthorp", date: "2026-11-14", note: "Prevents load-induced timing flakes and E2E port collisions." },
+    { id: "D-09", title: "Keep Delivery views centred with max-width; no multi-column card bloat", spec: "SPEC-0137", by: "Drew Colthorp", date: "2026-11-09", note: "Checked before applying design-loop aesthetic suggestions." }
+  ];
+
+  const ILLUSTRATIVE_REVIEWS = [
+    { pr: "#194", effort: "EFF-2026-12-03-08-50", sol: "3 rounds · approved", greptile: "5/5 (2 passes)", council: "—",          verdict: "Merged" },
+    { pr: "#190", effort: "EFF-2026-12-02-19-14", sol: "2 rounds · approved", greptile: "5/5 (1 pass)",   council: "—",          verdict: "Merged" },
+    { pr: "#180", effort: "EFF-2026-12-01-11-30", sol: "4 rounds · approved", greptile: "5/5 (capped)",   council: "Opus 9/Sol 9", verdict: "Merged" },
+    { pr: "#163–165", effort: "EFF-2026-11-22-11-38", sol: "3 rounds · approved", greptile: "5/5 (3 passes)", council: "Planning",   verdict: "Merged" }
+  ];
+
+  /* ------------------------------------------------------------------------
+     2. UI State & Helpers
+     ------------------------------------------------------------------------ */
+  const state = {
+    view: "home",            // home | releases | effort | spec
+    releaseTab: "windows",   // windows | velocity | decisions
+    streamWindow: "w-dec",   // w-dec | w-nov1 | w-oct | all
+    showRiverTable: false,
+    showVelTable: true,
+    effortId: "EFF-2026-11-22-11-38",
+    specId: "SPEC-0127"
+  };
+
+  function navigate(view, opts = {}) {
+    state.view = view;
+    if (opts.releaseTab) state.releaseTab = opts.releaseTab;
+    if (opts.effortId) state.effortId = opts.effortId;
+    if (opts.specId) state.specId = opts.specId;
+    render();
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function fmtDate(iso) {
+    if (!iso) return "—";
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+    if (!m) return iso;
+    const mo = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    return mo[+m[2] - 1] + " " + (+m[3]) + ", " + m[1];
+  }
+
+  function cleanApprover(raw) {
+    if (!raw) return null;
+    const m = /\[\[[^\]|]+\|([^\]]+)\]\]/.exec(raw);
+    return m ? m[1] : raw;
+  }
+
+  function openDrawer(title, text) {
+    document.getElementById("dp-drawer-title").textContent = title;
+    document.getElementById("dp-drawer-pre").textContent = text;
+    document.getElementById("dp-drawer").classList.add("open");
+  }
+
+  /* ------------------------------------------------------------------------
+     3. Hand-Built SVG 1: Delivery River (87 Efforts Across 5 Swimlanes)
+     ------------------------------------------------------------------------ */
+  const T_EARLY_A = Date.parse("2026-04-20T00:00:00Z");
+  const T_EARLY_B = Date.parse("2026-07-25T00:00:00Z");
+  const T_MAIN_A  = Date.parse("2026-09-01T00:00:00Z");
+  const T_MAIN_B  = Date.parse("2026-12-05T23:59:59Z");
+
+  function riverU(ms) {
+    if (ms <= T_EARLY_B) {
+      return 0.02 + Math.max(0, Math.min(1, (ms - T_EARLY_A) / (T_EARLY_B - T_EARLY_A))) * 0.11;
+    }
+    return 0.19 + Math.max(0, Math.min(1, (ms - T_MAIN_A) / (T_MAIN_B - T_MAIN_A))) * 0.79;
+  }
+
+  function stackOffsets(items) {
+    // Deterministic vertical micro-stacking for same-day efforts in one swimlane
+    const sorted = items.map((it, i) => ({ ...it, i })).sort((a, b) => a.x - b.x);
+    const out = new Array(items.length).fill(0);
+    const placed = [];
+    const cand = [0, -9, 9, -17, 17, -24, 24];
+    for (const cur of sorted) {
+      let chosen = 0;
+      for (const dy of cand) {
+        const hit = placed.some(p => {
+          const dx = cur.x - p.x;
+          const ddy = dy - p.dy;
+          const minD = cur.r + p.r + 1.5;
+          return dx * dx + ddy * ddy < minD * minD;
+        });
+        if (!hit) { chosen = dy; break; }
+      }
+      out[cur.i] = chosen;
+      placed.push({ x: cur.x, dy: chosen, r: cur.r });
+    }
+    return out;
+  }
+
+  function renderDeliveryRiver() {
+    // Omit empty swimlanes (restraint rule: drop lanes with 0 records and state it in caption)
+    const activeLanes = LANES.filter(l => effortsAsc.some(e => e._lane === l.id));
+    const emptyLanes = LANES.filter(l => !effortsAsc.some(e => e._lane === l.id));
+
+    const W = 1054;
+    const labelW = 118;
+    const rightPad = 24;
+    const rowH = 44;
+    const topPad = 30;
+    const botPad = 26;
+    const H = topPad + activeLanes.length * rowH + botPad;
+    const x = ms => labelW + riverU(ms) * (W - labelW - rightPad);
+
+    const breakX1 = labelW + 0.135 * (W - labelW - rightPad);
+    const breakX2 = labelW + 0.18 * (W - labelW - rightPad);
+    const rewriteX = x(Date.parse("2026-10-05T00:00:00Z"));
+
+    const ticks = [
+      { l: "May",    ms: Date.parse("2026-05-01T00:00:00Z") },
+      { l: "Jul",    ms: Date.parse("2026-07-01T00:00:00Z") },
+      { l: "Sep 1",  ms: Date.parse("2026-09-01T00:00:00Z") },
+      { l: "Sep 15", ms: Date.parse("2026-09-15T00:00:00Z") },
+      { l: "Oct 1",  ms: Date.parse("2026-10-01T00:00:00Z") },
+      { l: "Oct 15", ms: Date.parse("2026-10-15T00:00:00Z") },
+      { l: "Nov 1",  ms: Date.parse("2026-11-01T00:00:00Z") },
+      { l: "Nov 15", ms: Date.parse("2026-11-15T00:00:00Z") },
+      { l: "Dec 1",  ms: Date.parse("2026-12-01T00:00:00Z") }
+    ];
+
+    const gridSvg = ticks.map(t => `
+      <line x1="${x(t.ms).toFixed(1)}" x2="${x(t.ms).toFixed(1)}" y1="${topPad}" y2="${H - botPad}" stroke="var(--border-faint)"></line>
+      <text x="${x(t.ms).toFixed(1)}" y="${H - 7}" text-anchor="middle" style="font:500 11.5px var(--font-mono);fill:var(--text-faint)">${t.l}</text>
+    `).join("");
+
+    const releaseSvg = RELEASE_MARKERS.map((r, i) => {
+      const rx = x(r.ms);
+      const is55 = r.tag === "v0.55.0";
+      const is56 = r.tag === "v0.56.0";
+      const anchor = is55 ? "end" : is56 ? "start" : "middle";
+      const dx = is55 ? -4 : is56 ? 4 : 0;
+      const ly = is55 ? 12 : is56 ? 22 : (i % 2 === 0 ? 12 : 22);
+      return `
+        <line x1="${rx.toFixed(1)}" x2="${rx.toFixed(1)}" y1="${topPad}" y2="${H - botPad}" stroke="var(--link)" stroke-opacity="0.45" stroke-dasharray="2 3"></line>
+        <text x="${(rx + dx).toFixed(1)}" y="${ly}" text-anchor="${anchor}" style="font:500 10.5px var(--font-mono);fill:var(--link)">${r.tag}</text>
+      `;
+    }).join("");
+
+    let globalIdx = 0;
+    const maxLines = Math.max(...efforts.map(e => e.lines || 50), 1);
+    const lanesSvg = activeLanes.map((lane, ri) => {
+      const y = topPad + ri * rowH + rowH / 2;
+      const list = effortsAsc.filter(e => e._lane === lane.id);
+      const pts = list.map(e => ({
+        e,
+        x: x(e._ms),
+        r: 4 + 6.2 * Math.sqrt((e.lines || 60) / maxLines)
+      }));
+      const offsets = stackOffsets(pts);
+
+      const marks = pts.map((pt, i) => {
+        const e = pt.e;
+        const cx = pt.x;
+        const cy = y + offsets[i];
+        const tab = globalIdx++ === 0 ? "0" : "-1";
+        const isRisk = e.status === "active";
+        const isWarn = !isRisk && (e.uncheckedClosure > 0 || e._openAI.length > 0);
+        const fill = isRisk ? "var(--surface)" : isWarn ? "var(--surface)" : lane.color;
+        const stroke = isRisk ? "var(--accent)" : isWarn ? "var(--warning)" : "var(--surface)";
+        const sw = isRisk || isWarn ? 2 : 1;
+        const tip = `${e.name}\n${fmtDate(e._date)} · ${e.status} · ${e.lines} lines${e.prs.length ? " · " + e.prs.map(p=>"#"+p).join(" ") : ""}\n${e.checkedClosure}/${e.checkedClosure + e.uncheckedClosure} closure checked · ${e._openAI.length} open owed checks`;
+
+        return `
+          <g class="dp-mark" tabindex="${tab}" role="button" data-open-effort="${esc(e.id)}" data-tip="${esc(tip)}" aria-label="${esc(e.name + ", " + fmtDate(e._date))}">
+            <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(pt.r + 4).toFixed(1)}" fill="transparent"></circle>
+            <circle class="dp-mark-dot" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${pt.r.toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"></circle>
+            <circle class="dp-mark-focus" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(pt.r + 3.5).toFixed(1)}"></circle>
+          </g>
+        `;
+      }).join("");
+
+      return `
+        <g>
+          <text x="2" y="${y + 4}" style="font:500 12.5px var(--font-sans);fill:var(--text-muted)">${esc(lane.label)}</text>
+          <text x="${labelW - 10}" y="${y + 4}" text-anchor="end" style="font:11.5px var(--font-mono);fill:var(--text-faint)">${list.length}</text>
+          <line x1="${labelW}" x2="${W - rightPad}" y1="${y}" y2="${y}" stroke="var(--border)"></line>
+          ${marks}
+        </g>
+      `;
+    }).join("");
+
+    // Monthly Table Twin
+    const months = ["2026-04","2026-07","2026-09","2026-10","2026-11","2026-12"];
+    const mRows = months.map(m => {
+      const list = efforts.filter(e => e._month === m);
+      const clean = list.filter(e => e._clean).length;
+      const prs = new Set(list.flatMap(e => e.prs)).size;
+      const owed = list.reduce((s, e) => s + e._openAI.length, 0);
+      const med = list.length ? list.map(e => e.lines).sort((a,b)=>a-b)[Math.floor(list.length/2)] : 0;
+      return `<tr><td class="dp-mono">${m}</td><td class="dp-num">${list.length}</td><td class="dp-num">${clean}</td><td class="dp-num">${list.length - clean}</td><td class="dp-num">${prs}</td><td class="dp-num">${owed}</td><td class="dp-num">${med}</td></tr>`;
+    }).join("");
+
+    return `
+      <div class="dp-river-box" id="river-box">
+        <div id="river-tip" class="dp-tip" role="tooltip"></div>
+        <svg id="river-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Delivery river of all 87 efforts from April to December 2026 across ${activeLanes.length} populated swimlanes. Arrow keys move between efforts; Enter opens an effort chronicle.">
+          ${gridSvg}
+          <rect x="${breakX1.toFixed(1)}" y="${topPad}" width="${(breakX2 - breakX1).toFixed(1)}" height="${H - topPad - botPad}" fill="var(--surface-strong)" opacity="0.65"></rect>
+          <line x1="${rewriteX.toFixed(1)}" x2="${rewriteX.toFixed(1)}" y1="${topPad}" y2="${H - botPad}" stroke="var(--text-faint)" stroke-dasharray="3 3" stroke-opacity="0.55"></line>
+          <text x="${rewriteX.toFixed(1)}" y="15" text-anchor="middle" style="font:10.5px var(--font-mono);fill:var(--text-faint)">Oct 5 history rewrite</text>
+          ${releaseSvg}
+          ${lanesSvg}
+        </svg>
+        <div class="dp-legend">
+          <span class="dp-swatch"><i style="background:var(--lane-tech)"></i>Cleanly closed (filled by swimlane)</span>
+          <span class="dp-swatch"><i class="hollow"></i>Unchecked closure or open owed checks</span>
+          <span class="dp-swatch"><i class="hollow" style="border-color:var(--accent)"></i>Still active (stale)</span>
+          <span style="margin-left:auto">
+            <button class="link-action" id="toggle-river-table" type="button">
+              ${state.showRiverTable ? "Hide monthly table twin" : "Show monthly table twin"}
+            </button>
+          </span>
+        </div>
+        <p class="dp-caption" style="margin:6px 0 0;font-size:12px">
+          Encoding: horizontal position = <code>created-at</code> (shaded band = Jul–Sep axis break); circle area ∝ effort note line count; swimlane = primary <code>governing-specs</code> kind${emptyLanes.length ? ` (${emptyLanes.map(l=>l.label).join(", ")}: 0, omitted)` : ""}; teal dashed verticals = recent release tags.
+        </p>
+        ${state.showRiverTable ? `
+          <table class="dp-table" style="margin-top:10px" aria-label="Monthly effort cadence table twin">
+            <thead>
+              <tr><th>Month</th><th class="dp-num">Efforts</th><th class="dp-num">Cleanly closed</th><th class="dp-num">Open closure / owed</th><th class="dp-num">Unique PRs</th><th class="dp-num">Owed checks</th><th class="dp-num">Median lines</th></tr>
+            </thead>
+            <tbody>${mRows}</tbody>
+          </table>
+        ` : ""}
+      </div>
+    `;
+  }
+
+  /* ------------------------------------------------------------------------
+     4. View 1: Home ("Dispatch")
+     ------------------------------------------------------------------------ */
+  function renderHome() {
+    const winMap = new Map(RELEASE_WINDOWS.map(w => [w.id, w]));
+    const streamList = state.streamWindow === "all"
+      ? effortsDesc
+      : (winMap.get(state.streamWindow)?.efforts || effortsDesc);
+
+    // Group streamList by date
+    const byDay = [];
+    const seen = new Map();
+    for (const e of streamList) {
+      if (!seen.has(e._date)) {
+        const grp = { date: e._date, items: [] };
+        seen.set(e._date, grp);
+        byDay.push(grp);
+      }
+      seen.get(e._date).items.push(e);
+    }
+
+    const recentOwed = effortAI
+      .filter(a => !a.done)
+      .map(a => ({ a, e: effortByPath.get(a.notePath) }))
+      .filter(x => x.e)
+      .sort((x, y) => (y.e.createdAt || "").localeCompare(x.e.createdAt || ""))
+      .slice(0, 5);
+
+    return `
+      <section aria-labelledby="sec-river">
+        <div class="dp-section-head">
+          <h2 id="sec-river">Delivery river — April to December 2026</h2>
+          <span class="dp-mono">${efforts.length} efforts · ${new Set(efforts.flatMap(e=>e.prs)).size} PRs mentioned · median 0d open on main</span>
+        </div>
+        ${renderDeliveryRiver()}
+      </section>
+
+      <div class="dp-columns">
+        <section aria-labelledby="sec-stream">
+          <div class="dp-section-head">
+            <h2 id="sec-stream">Shipped stream</h2>
+            <button class="link-action" data-nav="releases" type="button">Release windows &amp; notes →</button>
+          </div>
+          <div class="dp-seg" role="group" aria-label="Filter stream by window">
+            ${[
+              ["w-dec",  `Dec 1–4 (${winMap.get("w-dec").efforts.length})`],
+              ["w-nov2", `Nov 17–30 (${winMap.get("w-nov2").efforts.length})`],
+              ["w-nov1", `Nov 1–16 (${winMap.get("w-nov1").efforts.length})`],
+              ["w-oct",  `Oct (${winMap.get("w-oct").efforts.length})`],
+              ["all",    `All (${efforts.length})`]
+            ].map(([k, lbl]) => `
+              <button type="button" data-stream-win="${k}" aria-pressed="${state.streamWindow === k}">${lbl}</button>
+            `).join("")}
+          </div>
+
+          ${byDay.map(grp => `
+            <div class="dp-day-group">
+              <div class="dp-day-head">
+                <h3>${fmtDate(grp.date)}</h3>
+                <span class="dp-mono">${grp.items.length} ${grp.items.length === 1 ? "effort" : "efforts"}</span>
+              </div>
+              ${grp.items.map(e => `
+                <article class="dp-entry">
+                  <span class="dp-entry-time">${esc(e._time)}</span>
+                  <div>
+                    <div class="dp-entry-head">
+                      <button class="link-title" data-open-effort="${esc(e.id)}">${esc(e.name)}</button>
+                      ${e.prs.slice(0, 4).map(p => `<span class="dp-mono">#${p}</span>`).join("")}
+                      ${e.status !== "complete" ? `<span class="dp-tag dp-tag-risk">${esc(e.status)}</span>` : ""}
+                    </div>
+                    <p class="dp-entry-summary">${esc(e.summary || "")}</p>
+                    <div class="dp-entry-meta">
+                      ${(e.governingSpecs || []).slice(0, 3).map(g =>
+                        `<button class="dp-tag" style="cursor:pointer" data-open-spec="${esc(g.id)}">${esc(g.id)}</button>`
+                      ).join("")}
+                      ${(e.governingSpecs || []).length > 3 ? `<span class="dp-mono">+${e.governingSpecs.length - 3} specs</span>` : ""}
+                      ${e._openAI.length ? `<span class="dp-tag dp-tag-risk">${e._openAI.length} owed</span>` : ""}
+                      ${e._drifted.length ? `<span class="dp-tag dp-tag-warn">${e._drifted.length} story drift</span>` : ""}
+                      ${e.uncheckedClosure > 0 ? `<span class="dp-tag dp-tag-warn">${e.uncheckedClosure} unchecked</span>` : ""}
+                      ${e._clean && !e._drifted.length ? `<span class="dp-tag dp-tag-ok">Clean</span>` : ""}
+                    </div>
+                  </div>
+                </article>
+              `).join("")}
+            </div>
+          `).join("")}
+        </section>
+
+        <aside class="dp-rail" aria-label="Upstream lanes, decisions, and owed release checks">
+          <div class="dp-rail-block">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+              <h3>Upstream lanes</h3>
+              <span class="dp-tag dp-tag-ill">Illustrative</span>
+            </div>
+            <div class="dp-illustrative">
+              <p class="dp-caption" style="font-size:12px;margin-bottom:6px">
+                Supplied by <code>materials/lanes.json</code> + <code>git worktree list</code> + <code>gh pr list</code>.
+              </p>
+              <ul class="dp-lane-list">
+                ${ILLUSTRATIVE_LANES.map(l => `
+                  <li>
+                    <div style="display:flex;justify-content:space-between;gap:6px;align-items:baseline">
+                      <strong>${esc(l.lane)}</strong>
+                      <span class="dp-tag dp-tag-${l.tone}">${esc(l.state)}</span>
+                    </div>
+                    <div class="dp-mono" style="margin-top:2px">${esc(l.branch)} · ${esc(l.model)} ${esc(l.ports)}</div>
+                  </li>
+                `).join("")}
+              </ul>
+            </div>
+          </div>
+
+          <div class="dp-rail-block">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+              <h3>Recent decisions</h3>
+              <span class="dp-tag dp-tag-ill">Illustrative schema</span>
+            </div>
+            <div class="dp-illustrative">
+              <p class="dp-caption" style="font-size:12px;margin-bottom:6px">
+                Preview of a structured <code>Decision</code> type (replaces 136 buried “Drew chose…” prose notes).
+              </p>
+              <ul class="dp-lane-list">
+                ${ILLUSTRATIVE_DECISIONS.map(d => `
+                  <li>
+                    <div><span class="dp-mono">${esc(d.id)}</span> · <strong>${esc(d.title)}</strong></div>
+                    <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${esc(d.by)} · ${esc(d.date)} · ${esc(d.spec)}</div>
+                  </li>
+                `).join("")}
+              </ul>
+              <button class="link-action" style="margin-top:8px;font-size:12.5px" data-nav-rel="decisions" type="button">Open decisions &amp; review ledger →</button>
+            </div>
+          </div>
+
+          <div class="dp-rail-block">
+            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px">
+              <h3>Latest post-merge owed checks</h3>
+              <span class="dp-mono">${effortAI.filter(a=>!a.done).length} open</span>
+            </div>
+            <ul class="dp-lane-list">
+              ${recentOwed.map(({ a, e }) => `
+                <li>
+                  <div style="font-size:12.5px;line-height:1.38">${esc(a.title)}</div>
+                  <div style="margin-top:3px;font-size:12px;color:var(--text-muted)">
+                    <button class="link-title" data-open-effort="${esc(e.id)}">${esc(e.name)}</button>
+                    <span class="dp-mono" style="margin-left:4px">${esc(e._date)}</span>
+                  </div>
+                </li>
+              `).join("")}
+            </ul>
+          </div>
+        </aside>
+      </div>
+    `;
+  }
+
+  /* ------------------------------------------------------------------------
+     5. Hand-Built SVG 2: Weekly Throughput Bar Chart (Sep – Dec 2026)
+     ------------------------------------------------------------------------ */
+  function buildWeeklySeries() {
+    // Group Sep–Dec efforts into ISO weeks starting Mondays from 2026-08-31
+    const startMs = Date.parse("2026-08-31T00:00:00Z");
+    const endMs = Date.parse("2026-12-07T00:00:00Z");
+    const weeks = [];
+    for (let ms = startMs; ms < endMs; ms += 7 * 864e5) {
+      const next = ms + 7 * 864e5;
+      const d = new Date(ms);
+      const mo = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getUTCMonth()];
+      const label = mo + " " + d.getUTCDate();
+      const list = efforts.filter(e => e._ms >= ms && e._ms < next);
+      const clean = list.filter(e => e._clean).length;
+      const prs = new Set(list.flatMap(e => e.prs)).size;
+      weeks.push({ label, iso: d.toISOString().slice(0, 10), total: list.length, clean, openDebt: list.length - clean, prs });
+    }
+    return weeks;
+  }
+
+  function renderVelocityChart() {
+    const weeks = buildWeeklySeries();
+    const maxV = Math.max(...weeks.map(w => w.total), 1);
+    const W = 1040, H = 228;
+    const padL = 38, padR = 16, padT = 24, padB = 34;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const step = plotW / weeks.length;
+    const barW = Math.min(38, step * 0.62);
+    const y = v => padT + plotH - (v / maxV) * plotH;
+
+    const yTicks = [0, Math.round(maxV / 2), maxV];
+    const grid = yTicks.map(v => `
+      <line x1="${padL}" x2="${W - padR}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--border-faint)"></line>
+      <text x="${padL - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" style="font:11.5px var(--font-mono);fill:var(--text-faint)">${v}</text>
+    `).join("");
+
+    const bars = weeks.map((w, i) => {
+      const cx = padL + i * step + step / 2;
+      const bx = cx - barW / 2;
+      const cleanH = (w.clean / maxV) * plotH;
+      const debtH = (w.openDebt / maxV) * plotH;
+      const topY = y(w.total);
+      const tip = `Week of ${w.label} (${w.iso})\n${w.total} efforts (${w.clean} clean · ${w.openDebt} w/ unchecked closure or owed items)\n${w.prs} unique PRs mentioned`;
+      return `
+        <g class="dp-mark" tabindex="${i === 0 ? "0" : "-1"}" data-vel-tip="${esc(tip)}" aria-label="${esc("Week of " + w.label + ": " + w.total + " efforts")}">
+          <rect x="${(cx - step / 2).toFixed(1)}" y="${padT}" width="${step.toFixed(1)}" height="${plotH}" fill="transparent"></rect>
+          ${w.clean ? `<rect x="${bx.toFixed(1)}" y="${(padT + plotH - cleanH).toFixed(1)}" width="${barW.toFixed(1)}" height="${cleanH.toFixed(1)}" rx="2" fill="var(--lane-tech)"></rect>` : ""}
+          ${w.openDebt ? `<rect x="${bx.toFixed(1)}" y="${(padT + plotH - cleanH - debtH).toFixed(1)}" width="${barW.toFixed(1)}" height="${debtH.toFixed(1)}" rx="2" fill="var(--warning)"></rect>` : ""}
+          ${w.total ? `<text x="${cx.toFixed(1)}" y="${(topY - 6).toFixed(1)}" text-anchor="middle" style="font:600 11.5px var(--font-mono);fill:var(--text)">${w.total}</text>` : ""}
+          <text x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle" style="font:500 11px var(--font-mono);fill:var(--text-muted)">${w.label}</text>
+        </g>
+      `;
+    }).join("");
+
+    return `
+      <div class="dp-river-box" id="vel-box">
+        <div id="vel-tip" class="dp-tip" role="tooltip"></div>
+        <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weekly effort throughput from September to December 2026">
+          ${grid}
+          <line x1="${padL}" x2="${W - padR}" y1="${padT + plotH}" y2="${padT + plotH}" stroke="var(--border)"></line>
+          ${bars}
+        </svg>
+        <div class="dp-legend">
+          <span class="dp-swatch"><i style="background:var(--lane-tech)"></i>Cleanly closed efforts</span>
+          <span class="dp-swatch"><i style="background:var(--warning)"></i>Complete w/ unchecked closure or owed items (or active)</span>
+          <span style="margin-left:auto" class="dp-mono">2 pre-Sep efforts (Apr 30, Jul 9) fall outside the Sep–Dec weekly range (all 87 appear on the River &amp; Release Windows)</span>
+        </div>
+      </div>
+
+      <table class="dp-table" style="margin-top:14px" aria-label="Weekly delivery throughput table twin">
+        <thead>
+          <tr><th>Week starting</th><th class="dp-num">Efforts</th><th class="dp-num">Cleanly closed</th><th class="dp-num">Open closure / owed</th><th class="dp-num">PRs mentioned</th></tr>
+        </thead>
+        <tbody>
+          ${weeks.slice().reverse().map(w => `
+            <tr>
+              <td class="dp-mono">${w.iso} (${w.label})</td>
+              <td class="dp-num" style="font-weight:600">${w.total}</td>
+              <td class="dp-num">${w.clean}</td>
+              <td class="dp-num">${w.openDebt}</td>
+              <td class="dp-num">${w.prs}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    `;
+  }
+
+  /* ------------------------------------------------------------------------
+     6. View 2: Area Page ("Release Ledger & Velocity")
+     ------------------------------------------------------------------------ */
+  function renderReleasesArea() {
+    const tabs = [
+      { id: "windows",   label: "Release windows", count: RELEASE_WINDOWS.length },
+      { id: "velocity",  label: "Weekly velocity", count: 14 },
+      { id: "decisions", label: "Decisions & reviews (illustrative)", count: ILLUSTRATIVE_DECISIONS.length }
+    ];
+
+    let body = "";
+    if (state.releaseTab === "windows") {
+      body = `
+        <p class="dp-caption">
+          Real efforts grouped into chronological release windows matching Rhizome's weekly cadence (v0.53–v0.56). Draft a release-evidence prompt directly from any cut.
+        </p>
+        ${RELEASE_WINDOWS.map(w => `
+          <section class="dp-release">
+            <div class="dp-release-head">
+              <div>
+                <strong style="font-size:14.5px">${esc(w.label)}</strong>
+                <span class="dp-mono" style="margin-left:10px">${w.efforts.length} efforts · ${w.prs.length} PRs · ${w.specCount} specs touched${w.owed ? ` · ${w.owed} owed checks` : ""}</span>
+              </div>
+              <button class="dp-btn dp-btn-ask" type="button" data-rel-ask="${esc(w.id)}">Draft release notes ask</button>
+            </div>
+            <table class="dp-table">
+              <thead><tr><th>Effort</th><th>PRs</th><th>Governing specs</th><th>Closure</th><th class="dp-nowrap">Date</th></tr></thead>
+              <tbody>
+                ${w.efforts.slice(0, 8).map(e => `
+                  <tr>
+                    <td><button class="link-title" data-open-effort="${esc(e.id)}">${esc(e.name)}</button></td>
+                    <td class="dp-mono">${e.prs.slice(0, 3).map(p => "#" + p).join(" ") || "—"}</td>
+                    <td class="dp-mono">${(e.governingSpecs || []).slice(0, 3).map(g => `<button class="link-action" data-open-spec="${esc(g.id)}">${esc(g.id)}</button>`).join(" ") || "—"}</td>
+                    <td>${e.uncheckedClosure ? `<span class="dp-tag dp-tag-warn">${e.checkedClosure}/${e.checkedClosure + e.uncheckedClosure}</span>` : `<span class="dp-tag dp-tag-ok">Clean</span>`}</td>
+                    <td class="dp-nowrap dp-mono">${esc(e._date)}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+            ${w.efforts.length > 8 ? `<p class="dp-caption" style="margin-top:6px">+ ${w.efforts.length - 8} earlier efforts in this window.</p>` : ""}
+          </section>
+        `).join("")}
+      `;
+    } else if (state.releaseTab === "velocity") {
+      body = `
+        <p class="dp-caption">
+          Weekly delivery volume from real <code>Effort.createdAt</code> timestamps. Note that <code>closed-at</code> is not yet modeled, so cycle-time duration cannot be charted until the ontology adds it.
+        </p>
+        ${renderVelocityChart()}
+      `;
+    } else {
+      body = `
+        <div class="dp-illustrative">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+            <strong style="font-size:14px">Structured Decision Ledger</strong>
+            <span class="dp-tag dp-tag-ill">Illustrative · requires Decision type / ## Decisions table</span>
+          </div>
+          <p class="dp-caption" style="margin-bottom:8px">
+            Answers “what did we decide, and does this reviewer finding contradict it?” Real repo holds 136 “Drew chose/approved…” phrases buried in prose.
+          </p>
+          <table class="dp-table">
+            <thead><tr><th>ID</th><th>Decision &amp; rationale</th><th>Scope</th><th>Decided by</th><th>Date</th></tr></thead>
+            <tbody>
+              ${ILLUSTRATIVE_DECISIONS.map(d => `
+                <tr>
+                  <td class="dp-mono">${esc(d.id)}</td>
+                  <td><strong>${esc(d.title)}</strong><div style="font-size:12.5px;color:var(--text-muted)">${esc(d.note)}</div></td>
+                  <td class="dp-mono">${esc(d.spec)}</td>
+                  <td class="dp-nowrap">${esc(d.by)}</td>
+                  <td class="dp-nowrap dp-mono">${esc(d.date)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="dp-illustrative" style="margin-top:16px">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+            <strong style="font-size:14px">Review Stack Convergence</strong>
+            <span class="dp-tag dp-tag-ill">Illustrative · requires materials/reviews.md</span>
+          </div>
+          <table class="dp-table">
+            <thead><tr><th>PR</th><th>Effort</th><th>sol-loop</th><th>Greptile</th><th>Council</th><th>Verdict</th></tr></thead>
+            <tbody>
+              ${ILLUSTRATIVE_REVIEWS.map(r => `
+                <tr>
+                  <td class="dp-mono">${esc(r.pr)}</td>
+                  <td class="dp-mono"><button class="link-action" data-open-effort="${esc(r.effort)}">${esc(r.effort)}</button></td>
+                  <td>${esc(r.sol)}</td>
+                  <td>${esc(r.greptile)}</td>
+                  <td>${esc(r.council)}</td>
+                  <td><span class="dp-tag dp-tag-ok">${esc(r.verdict)}</span></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    return `
+      <header style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px">
+        <div>
+          <h2 style="margin:0;font-size:18px;font-weight:700">Release Ledger &amp; Velocity</h2>
+          <p class="dp-caption" style="margin:3px 0 0">What shipped between release cuts, weekly effort cadence, and the structured decision &amp; review ledger.</p>
+        </div>
+      </header>
+      <div class="dp-areatabs" role="tablist">
+        ${tabs.map(t => `
+          <button class="dp-areatab" role="tab" type="button" data-rel-tab="${t.id}" aria-selected="${state.releaseTab === t.id}">
+            <span>${esc(t.label)}</span>
+            <span class="dp-mono">${t.count}</span>
+          </button>
+        `).join("")}
+      </div>
+      <div>${body}</div>
+    `;
+  }
+
+  /* ------------------------------------------------------------------------
+     7. View 3 & 4: Longitudinal Chronicle Record Pages (Effort & Spec)
+     ------------------------------------------------------------------------ */
+  function renderEffortChronicle() {
+    const e = effortById.get(state.effortId) || effortById.get("EFF-2026-11-22-11-38") || effortsDesc[0];
+    const approver = cleanApprover(e.planApprovedBy);
+
+    // Find sibling efforts sharing any governing spec (longitudinal arc!)
+    const govSet = new Set((e.governingSpecs || []).map(g => g.id));
+    const arcEfforts = govSet.size
+      ? effortsAsc.filter(other => (other.governingSpecs || []).some(g => govSet.has(g.id)))
+      : [e];
+
+    return `
+      <header style="display:flex;justify-content:space-between;align-items:baseline;gap:14px;flex-wrap:wrap">
+        <div>
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px">
+            <span class="dp-mono">${esc(e.id)}</span>
+            <span class="dp-tag ${e.status === "complete" ? "dp-tag-ok" : "dp-tag-risk"}">${esc(e.status)}</span>
+            <span class="dp-tag">${esc(e._lane)} lane</span>
+          </div>
+          <h2 style="margin:0;font-size:19px;font-weight:700">${esc(e.name)}</h2>
+          <p class="dp-caption" style="margin:4px 0 0">${esc(e.summary || "")}</p>
+        </div>
+        <button class="dp-btn dp-btn-ask" type="button" id="eff-chron-ask">Draft closure / follow-up ask</button>
+      </header>
+
+      <section aria-label="Effort lifecycle spine">
+        <div class="dp-spine">
+          <div class="dp-step">
+            <span class="dp-step-k">1. Opened</span>
+            <span class="dp-step-v">${fmtDate(e._date)}</span>
+            <span class="dp-step-s">${esc(e._time)} UTC</span>
+          </div>
+          <div class="dp-step">
+            <span class="dp-step-k">2. Frozen scope</span>
+            <span class="dp-step-v">${(e.governingSpecs || []).length} specs · ${e._stories.length} stories</span>
+            <span class="dp-step-s">${e._drifted.length ? e._drifted.length + " story drift" : "aligned"}</span>
+          </div>
+          <div class="dp-step">
+            <span class="dp-step-k">3. Plan approval</span>
+            <span class="dp-step-v">${approver ? esc(approver) : "Not recorded"}</span>
+            <span class="dp-step-s">${approver ? "plan-approved-by" : "check Plan Approval H2"}</span>
+          </div>
+          <div class="dp-step">
+            <span class="dp-step-k">4. Pull requests</span>
+            <span class="dp-step-v">${e.prs.length ? e.prs.map(p => "#" + p).join(" ") : "None parsed"}</span>
+            <span class="dp-step-s">${e.lines} note lines</span>
+          </div>
+          <div class="dp-step">
+            <span class="dp-step-k">5. Closure gate</span>
+            <span class="dp-step-v">${e.checkedClosure}/${e.checkedClosure + e.uncheckedClosure} checked</span>
+            <span class="dp-step-s">${e.uncheckedClosure ? e.uncheckedClosure + " open items" : "clean closure"}</span>
+          </div>
+          <div class="dp-step">
+            <span class="dp-step-k">6. Post-merge owed</span>
+            <span class="dp-step-v" style="color:${e._openAI.length ? "var(--accent-ink)" : "inherit"}">${e._openAI.length} checks</span>
+            <span class="dp-step-s">${e._openAI.length ? "human follow-up" : "none owed"}</span>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="dp-section-head">
+          <h2>Longitudinal arc on shared contracts</h2>
+          <span class="dp-mono">${arcEfforts.length} efforts sharing ${(e.governingSpecs || []).map(g => g.id).join(", ") || "no governing specs"}</span>
+        </div>
+        <table class="dp-table">
+          <thead><tr><th>Date</th><th>Effort</th><th>PRs</th><th>Shared specs</th><th>Closure</th></tr></thead>
+          <tbody>
+            ${arcEfforts.map(x => `
+              <tr style="${x.id === e.id ? "background:var(--surface-sunk);font-weight:600" : ""}">
+                <td class="dp-nowrap dp-mono">${esc(x._date)}</td>
+                <td>
+                  ${x.id === e.id ? `<span>${esc(x.name)} (this effort)</span>` : `<button class="link-title" data-open-effort="${esc(x.id)}">${esc(x.name)}</button>`}
+                </td>
+                <td class="dp-mono">${x.prs.map(p => "#" + p).join(" ") || "—"}</td>
+                <td class="dp-mono">${(x.governingSpecs || []).map(g => `<button class="link-action" data-open-spec="${esc(g.id)}">${esc(g.id)}</button>`).join(" ")}</td>
+                <td>${x.uncheckedClosure ? `<span class="dp-tag dp-tag-warn">${x.uncheckedClosure} open</span>` : `<span class="dp-tag dp-tag-ok">Clean</span>`}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </section>
+
+      ${e._openAI.length ? `
+        <section>
+          <div class="dp-section-head">
+            <h2>Owed post-merge checks</h2>
+            <span class="dp-mono">${e._openAI.length} open</span>
+          </div>
+          <ul style="margin:0;padding-left:18px;font-size:13.5px">
+            ${e._openAI.map(a => `<li style="margin:5px 0">${esc(a.title)}</li>`).join("")}
+          </ul>
+        </section>
+      ` : ""}
+
+      <section>
+        <div class="dp-section-head">
+          <h2>Stories frozen in this effort</h2>
+          <span class="dp-mono">${e._stories.length} stories</span>
+        </div>
+        ${e._stories.length ? `
+          <table class="dp-table">
+            <thead><tr><th>Story</th><th>Recorded</th><th>Delivery check</th></tr></thead>
+            <tbody>
+              ${e._stories.map(st => `
+                <tr>
+                  <td><span class="dp-mono">${esc(st.id)}</span> <span style="margin-left:6px">${esc(st.title)}</span></td>
+                  <td><span class="dp-tag">${esc(st.status)}</span></td>
+                  <td><span class="dp-tag ${st._drifted ? "dp-tag-warn" : "dp-tag-ok"}">${st._drifted ? "Drifted (effort complete)" : "Aligned"}</span></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        ` : `<p class="dp-caption">No stories carry an inbound reference to ${esc(e.id)}.</p>`}
+      </section>
+    `;
+  }
+
+  function renderSpecChronicle() {
+    const sp = specById.get(state.specId) || specById.get("SPEC-0127") || specs[0];
+    return `
+      <header style="display:flex;justify-content:space-between;align-items:baseline;gap:14px;flex-wrap:wrap">
+        <div>
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px">
+            <span class="dp-mono">${esc(sp.id)}</span>
+            <span class="dp-tag">${esc(sp._kind)}Spec</span>
+            <span class="dp-tag">${esc(sp.specStatus)}</span>
+          </div>
+          <h2 style="margin:0;font-size:19px;font-weight:700">${esc(sp.title)}</h2>
+          <p class="dp-caption" style="margin:4px 0 0">${esc(sp.summary || "")}</p>
+        </div>
+        <button class="dp-btn dp-btn-ask" type="button" id="spec-chron-ask">Draft reconcile ask</button>
+      </header>
+
+      <section>
+        <div class="dp-section-head">
+          <h2>Delivery chronicle (${sp._efforts.length} efforts, oldest to newest)</h2>
+          <span class="dp-mono">Updated ${fmtDate(sp.lastUpdated)} · ${sp._sat}/${sp._stories.length} stories satisfied (${sp._drift} drifted)</span>
+        </div>
+        ${sp._efforts.length ? `
+          <table class="dp-table">
+            <thead><tr><th>Date</th><th>Effort</th><th>PRs</th><th class="dp-num">Stories linked</th><th class="dp-num">Owed</th></tr></thead>
+            <tbody>
+              ${sp._efforts.map(e => `
+                <tr>
+                  <td class="dp-nowrap dp-mono">${esc(e._date)}</td>
+                  <td>
+                    <button class="link-title" data-open-effort="${esc(e.id)}">${esc(e.name)}</button>
+                    <div style="font-size:12.5px;color:var(--text-muted)">${esc(e.summary || "")}</div>
+                  </td>
+                  <td class="dp-mono">${e.prs.map(p => "#" + p).join(" ") || "—"}</td>
+                  <td class="dp-num">${e._stories.filter(s => s._spec && s._spec.id === sp.id).length || "—"}</td>
+                  <td class="dp-num">${e._openAI.length || "—"}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        ` : `<p class="dp-caption">No efforts have delivered against ${esc(sp.id)} yet.</p>`}
+      </section>
+
+      <section>
+        <div class="dp-section-head">
+          <h2>Story ledger</h2>
+          <span class="dp-mono">${sp._stories.length} stories</span>
+        </div>
+        ${sp._stories.length ? `
+          <table class="dp-table">
+            <thead><tr><th>Story</th><th>Status</th><th>Delivering efforts</th></tr></thead>
+            <tbody>
+              ${sp._stories.map(st => `
+                <tr>
+                  <td><span class="dp-mono">${esc(st.id)}</span> <span style="margin-left:6px">${esc(st.title)}</span></td>
+                  <td><span class="dp-tag ${st._drifted ? "dp-tag-warn" : st.status === "satisfied" ? "dp-tag-ok" : ""}">${esc(st.status)}${st._drifted ? " · drift" : ""}</span></td>
+                  <td>${st._efforts.length ? st._efforts.map(e => `<button class="link-title" data-open-effort="${esc(e.id)}">${esc(e.name)}</button> <span class="dp-mono">(${esc(e._date)})</span>`).join(", ") : "—"}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        ` : `<p class="dp-caption">Requirements-only contract (0 user stories).</p>`}
+      </section>
+    `;
+  }
+
+  /* ------------------------------------------------------------------------
+     8. Render & Bind Interactive Charts / Events
+     ------------------------------------------------------------------------ */
+  function render() {
+    document.getElementById("mast-edition").textContent =
+      `Edition ${fmtDate(SNAPSHOT_DATE)} · ${efforts.length} efforts · ${specs.length} specs`;
+
+    document.querySelectorAll(".dp-nav-btn[data-nav]").forEach(btn => {
+      if (btn.getAttribute("data-nav") === state.view) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+    });
+
+    const app = document.getElementById("app");
+    if (state.view === "home") app.innerHTML = renderHome();
+    else if (state.view === "releases") app.innerHTML = renderReleasesArea();
+    else if (state.view === "effort") app.innerHTML = renderEffortChronicle();
+    else if (state.view === "spec") app.innerHTML = renderSpecChronicle();
+
+    bindChartTips("river-box", "river-tip", "[data-tip]", "data-tip");
+    bindChartTips("vel-box", "vel-tip", "[data-vel-tip]", "data-vel-tip");
+  }
+
+  function bindChartTips(boxId, tipId, selector, attr) {
+    const box = document.getElementById(boxId);
+    const tip = document.getElementById(tipId);
+    if (!box || !tip) return;
+    const marks = [...box.querySelectorAll(selector)];
+
+    function show(el) {
+      const br = box.getBoundingClientRect();
+      const er = el.getBoundingClientRect();
+      tip.textContent = el.getAttribute(attr) || "";
+      tip.style.left = Math.min(br.width - 155, Math.max(155, er.left - br.left + er.width / 2)) + "px";
+      tip.style.top = Math.max(46, er.top - br.top + 2) + "px";
+      tip.classList.add("show");
+    }
+    function hide() { tip.classList.remove("show"); }
+
+    marks.forEach((m, idx) => {
+      m.addEventListener("mouseenter", () => show(m));
+      m.addEventListener("mouseleave", hide);
+      m.addEventListener("focus", () => show(m));
+      m.addEventListener("blur", hide);
+      m.addEventListener("keydown", ev => {
+        if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+          ev.preventDefault();
+          const next = marks[(idx + 1) % marks.length];
+          marks.forEach(x => x.setAttribute("tabindex", "-1"));
+          next.setAttribute("tabindex", "0");
+          next.focus();
+        } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+          ev.preventDefault();
+          const prev = marks[(idx - 1 + marks.length) % marks.length];
+          marks.forEach(x => x.setAttribute("tabindex", "-1"));
+          prev.setAttribute("tabindex", "0");
+          prev.focus();
+        } else if ((ev.key === "Enter" || ev.key === " ") && m.hasAttribute("data-open-effort")) {
+          ev.preventDefault();
+          navigate("effort", { effortId: m.getAttribute("data-open-effort") });
+        }
+      });
+    });
+  }
+
+  document.addEventListener("click", ev => {
+    const t = ev.target.closest("button, [data-open-effort], [data-open-spec]");
+    if (!t) return;
+
+    if (t.matches("[data-nav]")) { navigate(t.getAttribute("data-nav")); return; }
+    if (t.matches("[data-nav-rel]")) { navigate("releases", { releaseTab: t.getAttribute("data-nav-rel") }); return; }
+    if (t.matches("[data-rel-tab]")) { state.releaseTab = t.getAttribute("data-rel-tab"); render(); return; }
+    if (t.matches("[data-stream-win]")) { state.streamWindow = t.getAttribute("data-stream-win"); render(); return; }
+    if (t.matches("[data-open-effort]")) { navigate("effort", { effortId: t.getAttribute("data-open-effort") }); return; }
+    if (t.matches("[data-open-spec]")) { navigate("spec", { specId: t.getAttribute("data-open-spec") }); return; }
+    if (t.id === "toggle-river-table") { state.showRiverTable = !state.showRiverTable; render(); return; }
+    if (t.matches("[data-rel-ask]")) {
+      const w = RELEASE_WINDOWS.find(x => x.id === t.getAttribute("data-rel-ask"));
+      if (w) openDrawer(`Release notes draft: ${w.label}`, [
+        `Use the rhizome-release skill to draft narrative release notes for ${w.label}:`,
+        `Efforts (${w.efforts.length}): ${w.efforts.slice(0, 8).map(e => e.id).join(", ")}${w.efforts.length > 8 ? ", …" : ""}`,
+        `PRs referenced (${w.prs.length}): ${w.prs.slice(0, 12).map(p => "#" + p).join(", ")}`,
+        `Flag the ${w.owed} open post-merge checks still owed before publishing. Write nothing until I confirm.`
+      ].join("\n"));
+      return;
+    }
+    if (t.id === "eff-chron-ask") {
+      const e = effortById.get(state.effortId);
+      if (e) openDrawer(`Follow-up ask for ${e.id}`,
+        `Use agentic-engineering reconcile on ${e.ref.path} (${e.id}).\nVerify ${e._drifted.length} drifted stories, ${e.uncheckedClosure} unchecked closure lines, and ${e._openAI.length} open owed checks. Propose edits before writing.`);
+      return;
+    }
+    if (t.id === "spec-chron-ask") {
+      const sp = specById.get(state.specId);
+      if (sp) openDrawer(`Reconcile ${sp.id}`,
+        `Use agentic-engineering reconcile on ${sp.ref.path} (${sp.id}).\n${sp._drift} of ${sp._stories.length} stories were delivered across ${sp._efforts.length} efforts without flipping to status:: satisfied. Confirm before editing.`);
+      return;
+    }
+    if (t.matches("[data-theme-set]")) {
+      const mode = t.getAttribute("data-theme-set");
+      if (mode === "auto") document.documentElement.removeAttribute("data-appearance");
+      else document.documentElement.setAttribute("data-appearance", mode);
+      document.querySelectorAll("[data-theme-set]").forEach(b =>
+        b.setAttribute("aria-pressed", String(b.getAttribute("data-theme-set") === mode))
+      );
+      return;
+    }
+  });
+
+  // Search box
+  const sInput = document.getElementById("dp-search");
+  const sMenu = document.getElementById("dp-search-menu");
+  sInput.addEventListener("input", () => {
+    const q = sInput.value.trim().toLowerCase();
+    if (!q) { sMenu.classList.remove("open"); sMenu.innerHTML = ""; return; }
+    const hits = [];
+    for (const e of effortsDesc) {
+      if (e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q) || e.prs.some(p => ("#" + p).includes(q)))
+        hits.push({ kind: "effort", id: e.id, t: e.name, m: `${e._date} · ${e.prs.map(p=>"#"+p).join(" ") || e.id}` });
+    }
+    for (const sp of specs) {
+      if (sp.title.toLowerCase().includes(q) || sp.id.toLowerCase().includes(q))
+        hits.push({ kind: "spec", id: sp.id, t: sp.title, m: `${sp.id} · ${sp._kind} · ${sp._efforts.length} efforts` });
+    }
+    sMenu.innerHTML = hits.length
+      ? hits.slice(0, 10).map(h => `
+          <button class="dp-search-item" type="button" data-open-${h.kind}="${esc(h.id)}">
+            <span style="font-size:13px;font-weight:500">${esc(h.t)}</span>
+            <span class="dp-mono">${esc(h.m)}</span>
+          </button>`).join("")
+      : `<div class="dp-search-item"><span class="dp-mono">No matching effort or spec</span></div>`;
+    sMenu.classList.add("open");
+  });
+  sMenu.addEventListener("click", () => { sMenu.classList.remove("open"); sInput.value = ""; });
+  document.addEventListener("click", ev => { if (!ev.target.closest(".dp-search")) sMenu.classList.remove("open"); });
+
+  document.getElementById("dp-drawer-close").addEventListener("click", () => document.getElementById("dp-drawer").classList.remove("open"));
+  document.getElementById("dp-drawer-copy").addEventListener("click", () => {
+    const txt = document.getElementById("dp-drawer-pre").textContent;
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
+    const b = document.getElementById("dp-drawer-copy");
+    b.textContent = "Copied";
+    setTimeout(() => { b.textContent = "Copy prompt"; }, 1200);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

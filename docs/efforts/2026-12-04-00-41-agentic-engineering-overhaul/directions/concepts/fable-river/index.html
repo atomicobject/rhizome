@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>River · Delivery</title>
+<style>
+/* House tokens copied from web/src/tokens.css so the prototype reads like a bundled view. */
+:root {
+  color-scheme: light dark;
+  --surface: light-dark(#ffffff, #1c1b1a);
+  --surface-tint: light-dark(#f5f5f3, #242321);
+  --surface-strong: light-dark(#ebeae7, #2d2c2a);
+  --border: light-dark(#e3e2de, #33312f);
+  --border-strong: light-dark(#cfcdc8, #45433f);
+  --border-faint: light-dark(#edece9, #292826);
+  --text: light-dark(#1f1e1d, #ecebe9);
+  --text-muted: light-dark(#5b5955, #b8b5b0);
+  --text-faint: light-dark(#6b6965, #9c9994);
+  --link: light-dark(#0b6a66, #75b9b5);
+  --link-line: light-dark(color-mix(in srgb, #16cbc4 45%, transparent), color-mix(in srgb, #75b9b5 45%, transparent));
+  --focus-ring: light-dark(#c8313a, #ff6b72);
+  --risk: light-dark(#fd4f57, #ff5a62);
+  --risk-ink: light-dark(#9c1d24, #ff9096);
+  --success: light-dark(#2f8a50, #4cb873);
+  --success-ink: light-dark(#1e6b3b, #7fd69c);
+  --info: light-dark(#3295bd, #5fb3d6);
+  --warning-soft: light-dark(#fbefd4, #362b19);
+  --warning-ink: light-dark(#8a5a0f, #e8c27e);
+  --neutral-mark: light-dark(#8a8682, #a29d97);
+  /* The one accent: delivered, but the record has not caught up. House orange, checked against the
+     neutral with the dataviz validator in both appearances (normal 17.0 / 16.3, worst CVD 12.1 / 11.4). */
+  --lag-mark: light-dark(#d05200, #ff9848);
+  --series-1: light-dark(#5c5853, #c9c4bd);
+  --series-2: light-dark(#007eae, #49c8ff);
+  --chrome-bg: light-dark(#45433f, #2b2a28);
+  --chrome-text: #f4f3f1;
+  --chrome-muted: light-dark(#cbc7c1, #b9b5ae);
+  --chrome-pill: light-dark(#f1efec, #45433f);
+  --chrome-pill-text: light-dark(#2b2a28, #f4f3f1);
+  --chrome-raised: color-mix(in srgb, var(--chrome-text) 9%, var(--chrome-bg));
+  --chrome-link: #75b9b5;
+  --selection: light-dark(color-mix(in srgb, #45433f 9%, #ffffff), color-mix(in srgb, #45433f 45%, #1c1b1a));
+  --selection-edge: light-dark(#45433f, #b9b5ae);
+  --font-sans: "Inter", -apple-system, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  background: var(--chrome-bg);
+  color: var(--text);
+  font: 400 14px/1.45 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: light-dark(#fccfd2, #6a2e32); }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 2px; }
+a { color: inherit; }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+button { font: inherit; color: inherit; }
+
+/* ---- Sidebar (experience chrome) ---- */
+.sb { display: flex; flex-direction: column; min-height: 0; padding: 12px 8px 10px; color: var(--chrome-text); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--chrome-raised) transparent; }
+.sb-title { padding: 2px 8px 10px; font: 600 16px/1.25 var(--font-sans); }
+.sb-title small { display: block; font: 400 13px/1.35 var(--font-sans); color: var(--chrome-muted); }
+.sb-nav a { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: 6px; font-size: 14px; text-decoration: none; color: var(--chrome-text); }
+.sb-nav a:hover { background: var(--chrome-raised); }
+.sb-nav a[aria-current="page"] { background: var(--chrome-pill); color: var(--chrome-pill-text); font-weight: 500; }
+.sb-nav .n { margin-left: auto; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--chrome-muted); }
+.sb-nav a[aria-current="page"] .n { color: inherit; opacity: 0.7; }
+.sb-nav .soon { opacity: 0.72; }
+.sb-group { margin: 14px 8px 4px; font: 500 13px/1.35 var(--font-sans); color: var(--chrome-muted); }
+.sb-panel { margin-top: 4px; padding: 0 8px; font-size: 13px; color: var(--chrome-muted); }
+.sb-panel a { color: var(--chrome-text); text-decoration: none; }
+.sb-panel a:hover { text-decoration: underline; }
+.sb-row { display: flex; align-items: baseline; gap: 8px; min-height: 28px; padding: 4px 0; }
+.sb-row .n { margin-left: auto; font-variant-numeric: tabular-nums; }
+.sb-foot { margin-top: auto; padding: 14px 8px 0; font-size: 13px; line-height: 1.4; color: var(--chrome-muted); }
+.sb-foot a { color: var(--chrome-text); }
+
+/* ---- Content panel ---- */
+.panel { margin: 6px 6px 6px 0; border-radius: 10px; background: var(--surface); overflow-y: auto; height: calc(100vh - 12px); scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.page { max-width: 1180px; margin-inline: auto; padding: 16px 22px 48px; }
+.page > * + * { margin-top: 18px; }
+.head h1 { font: 700 18px/1.2 var(--font-sans); letter-spacing: -0.01em; }
+.head p { margin-top: 3px; font-size: 13px; color: var(--text-muted); max-width: 92ch; }
+.sec { font: 600 15px/1.35 var(--font-sans); margin: 0 0 10px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.sec .count { font-weight: 400; font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.sec .aside { margin-left: auto; font-weight: 400; font-size: 13px; }
+section + section { margin-top: 26px; }
+.cap, .foot { font-size: 13px; color: var(--text-muted); max-width: 96ch; }
+.cap + *, * + .cap { margin-top: 8px; }
+.num { font-variant-numeric: tabular-nums; }
+.id { font: 500 12px/1.4 var(--font-mono); color: var(--text-faint); white-space: nowrap; }
+.muted { color: var(--text-muted); }
+.faint { color: var(--text-faint); }
+.dash { color: var(--text-faint); }
+.title { color: var(--text); font-weight: 500; text-decoration: none; }
+.title:hover, .title:focus-visible { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 2px; }
+.pl { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 2px; }
+.pl:hover { text-decoration-color: currentColor; }
+.clamp1, .clamp2 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.clamp1 { -webkit-line-clamp: 1; }
+.clamp2 { -webkit-line-clamp: 2; }
+
+/* Facts line */
+.facts { display: flex; flex-wrap: wrap; gap: 4px 22px; font-size: 13px; color: var(--text-muted); }
+.facts b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.facts > span { white-space: nowrap; }
+
+/* Underline tabs, as the AO KB area tabs */
+.tabs { display: flex; flex-wrap: wrap; gap: 0 22px; border-bottom: 1px solid var(--border); }
+.tabs a { display: inline-flex; align-items: baseline; gap: 6px; padding: 8px 0 9px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--text-muted); text-decoration: none; white-space: nowrap; }
+.tabs a:hover { color: var(--text); }
+.tabs a[aria-selected="true"] { color: var(--text); font-weight: 500; border-bottom-color: var(--text); }
+.tabs .n { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-faint); }
+
+/* Segmented control */
+.seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 4px; overflow: hidden; }
+.seg a, .seg button { appearance: none; background: none; border: 0; border-left: 1px solid var(--border-strong); padding: 3px 10px; font-size: 13px; color: var(--text-muted); text-decoration: none; cursor: pointer; white-space: nowrap; }
+.seg > :first-child { border-left: 0; }
+.seg [aria-pressed="true"], .seg [aria-selected="true"] { background: var(--surface-tint); color: var(--text); font-weight: 500; }
+.seg .n { margin-left: 5px; font-variant-numeric: tabular-nums; color: var(--text-faint); font-weight: 400; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; font-size: 13px; color: var(--text-muted); }
+.filters label, .filters .fl { display: inline-flex; align-items: center; gap: 8px; }
+.filters .seg { flex-wrap: wrap; }
+
+/* Tables */
+.t { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+.t th { padding: 7px 12px 7px 0; font-weight: 500; color: var(--text-muted); border-bottom: 1px solid var(--border); vertical-align: bottom; white-space: nowrap; }
+.t td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--border-faint); vertical-align: top; }
+.t tbody tr:hover { background: var(--surface-tint); }
+.t .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.t .nw { white-space: nowrap; }
+.t td .title { font-size: 14px; }
+.t .sub { display: block; margin-top: 2px; color: var(--text-muted); }
+.t .sub.clamp1, .t .sub.clamp2 { display: -webkit-box; }
+.t tr[aria-selected="true"] { background: var(--selection); box-shadow: inset 3px 0 0 var(--selection-edge); }
+
+/* Chips and tags */
+.chip { display: inline-flex; align-items: center; padding: 1px 8px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface-tint); color: var(--text-muted); font: 500 13px/1.4 var(--font-sans); }
+.tag { display: inline-block; font-size: 13px; line-height: 18px; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--text-muted); white-space: nowrap; }
+.sid { font: 500 12px/1.4 var(--font-mono); color: var(--text-muted); text-decoration: none; white-space: nowrap; }
+a.sid:hover { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); }
+.ids { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; }
+
+/* Status marks: 9px shapes, always beside a label or carrying a title */
+.mk { display: inline-block; width: 11px; height: 11px; vertical-align: -1px; margin-right: 5px; flex: none; }
+.st { white-space: nowrap; }
+.warn { color: var(--warning-ink); }
+
+/* Buttons and request disclosures (stand-ins for SendToChatButton and action buttons) */
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); font: 500 13px/1 var(--font-sans); color: var(--text); cursor: pointer; text-decoration: none; white-space: nowrap; }
+.btn:hover { background: var(--surface-tint); }
+.btn svg { width: 14px; height: 14px; flex: none; }
+.btn-ghost { border-color: transparent; color: var(--text-muted); }
+details.req { display: inline-block; vertical-align: top; }
+details.req > summary { list-style: none; }
+details.req > summary::-webkit-details-marker { display: none; }
+details.req[open] { display: block; }
+details.req pre { margin: 8px 0 0; padding: 10px 12px; max-width: 86ch; border-radius: 6px; background: var(--surface-tint); color: var(--text-muted); font: 12px/1.5 var(--font-mono); white-space: pre-wrap; }
+details.req .req-note { margin-top: 6px; font-size: 13px; color: var(--text-muted); }
+
+/* Data from outside the snapshot is always fenced and says where it came from. */
+.fx { border: 1px dashed var(--border-strong); border-radius: 6px; padding: 10px 12px 4px; }
+.fx-note { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; font-size: 13px; color: var(--text-muted); }
+.fx-note .tag { border-style: dashed; }
+.fx .t tr:last-child td { border-bottom: 0; }
+
+/* Next moves */
+.moves > li { display: grid; grid-template-columns: 20px 1fr; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border-faint); }
+.moves > li:last-child { border-bottom: 0; }
+.moves .mn { font: 13px var(--font-mono); color: var(--text-faint); padding-top: 1px; }
+.moves h3 { font-size: 14px; font-weight: 600; }
+.moves p { margin-top: 3px; font-size: 13px; color: var(--text-muted); max-width: 92ch; }
+.moves .acts { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 13px; }
+
+/* Stacked amount bar: text always sits beside it */
+.stack { display: inline-flex; gap: 2px; width: 120px; height: 8px; vertical-align: middle; }
+.stack > i { display: block; min-width: 2px; border-radius: 1px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--text-muted); }
+.swatches i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
+
+/* Charts */
+.chart { position: relative; }
+.chart svg { display: block; overflow: visible; }
+.chart text { font-family: var(--font-sans); fill: var(--text-muted); }
+.tip { position: fixed; z-index: 20; max-width: 340px; padding: 6px 9px; border-radius: 6px; background: var(--text); color: var(--surface); font-size: 13px; line-height: 1.4; white-space: pre-line; pointer-events: none; box-shadow: 0 4px 14px rgb(0 0 0 / 0.2); transform: translate(-50%, calc(-100% - 8px)); }
+.tip[hidden] { display: none; }
+details.twin { margin-top: 10px; }
+details.twin > summary { cursor: pointer; font-size: 13px; color: var(--link); width: fit-content; }
+details.twin[open] > summary { margin-bottom: 8px; }
+
+/* Record pages */
+.rec-head { display: grid; gap: 6px; }
+.rec-head h1 { font: 700 20px/1.25 var(--font-sans); letter-spacing: -0.01em; text-wrap: balance; max-width: 40ch; }
+.rec-kind { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-muted); }
+.rec-sum { font-size: 15px; line-height: 1.55; max-width: 72ch; }
+.crumb { font-size: 13px; color: var(--text-muted); }
+.fold { border-top: 1px solid var(--border-faint); }
+.fold > summary { display: flex; align-items: baseline; gap: 8px; padding: 9px 0; cursor: pointer; font-weight: 500; }
+.fold > summary span { font-weight: 400; font-size: 13px; color: var(--text-muted); }
+.fold > p { padding: 0 0 12px 18px; font-size: 13px; color: var(--text-muted); max-width: 80ch; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); gap: 28px; align-items: start; }
+@media (max-width: 1100px) { .two { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: no-preference) { .t tbody tr, .btn, .sb-nav a { transition: background-color 120ms; } }
+
+/* River */
+.rv-stream .rv-dot, .chart .rv-dot { cursor: pointer; outline: none; }
+.rv-dot:hover circle:last-of-type, .rv-dot:focus-visible circle:last-of-type { stroke: var(--link); stroke-width: 2; }
+.rv-stream.focus .rv-dot:not(.here) { opacity: 0.32; }
+.rv-rel text { fill: var(--text-faint); }
+.rv-legend svg { margin-right: 6px; vertical-align: -1px; }
+.rv-figcap { margin-bottom: 4px; font: 500 13px/1.35 var(--font-sans); color: var(--text-muted); }
+.rv-bar { outline: none; }
+.rv-bar:hover path { fill: var(--text); }
+.chart + .chart { margin-top: 18px; }
+
+.rv-chain { position: relative; display: inline-flex; gap: 5px; vertical-align: middle; padding: 2px 0; }
+.rv-chain::before { content: ""; position: absolute; left: 4px; right: 4px; top: 50%; border-top: 1px solid var(--border-strong); }
+.rv-chain i { position: relative; width: 9px; height: 9px; border-radius: 50%; }
+.rv-chain i.y { background: var(--text); }
+.rv-chain i.n { background: var(--surface); border: 1.5px solid var(--neutral-mark); }
+.t tbody tr:hover .rv-chain i.n { background: var(--surface-tint); }
+.filters .rv-chain::before { display: none; }
+
+.rv-feed td:nth-child(2) { width: 46%; }
+.rv-feed .rv-week:hover { background: none; }
+.rv-feed .rv-week th { position: sticky; top: 0; z-index: 1; padding: 22px 0 7px; background: var(--surface); border-bottom: 1px solid var(--border); font: 600 15px/1.35 var(--font-sans); color: var(--text); white-space: normal; }
+.rv-feed tbody:first-of-type .rv-week th { padding-top: 10px; }
+.rv-week .count { margin-left: 8px; font-weight: 400; font-size: 13px; color: var(--text-muted); }
+.rv-feed thead th { border-bottom: 0; padding-bottom: 0; }
+
+.rv-matrix th[scope="row"] { font-weight: 500; color: var(--text); border-bottom: 1px solid var(--border-faint); }
+.rv-matrix td { padding: 8px 12px; border-left: 2px solid var(--surface); }
+.rv-matrix td b { font-weight: 600; }
+.rv-matrix tbody tr:hover { background: none; }
+.rv-matrix th.r { padding-right: 12px; }
+.rv-thread-label:hover text { fill: var(--link) !important; text-decoration: underline; }
+.rv-in { display: block; font-weight: 400; font-size: 13px; }
+
+.rv-thread + .rv-thread { margin-top: 16px; }
+.rv-thread h3 { font-size: 14px; font-weight: 500; }
+.rv-thread h3 .muted { font-weight: 400; font-size: 13px; margin-left: 4px; }
+.rv-thread ol { margin: 8px 0 0 4px; border-left: 1.5px solid var(--border-strong); }
+.rv-thread li { position: relative; display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; padding: 4px 0 4px 16px; font-size: 13px; }
+.rv-thread li::before { content: ""; position: absolute; left: -5px; top: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--surface); border: 1.5px solid var(--neutral-mark); }
+.rv-thread li[aria-current]::before { background: var(--text); border-color: var(--text); }
+.rv-thread li .title { font-weight: 400; font-size: 13px; }
+.rv-owed li { padding: 7px 0; border-bottom: 1px solid var(--border-faint); max-width: 96ch; }
+.rv-owed .tag { margin-right: 6px; }
+
+.rv-jump .sb-row { display: grid; grid-template-columns: 52px 84px 1fr; align-items: center; gap: 8px; min-height: 26px; padding: 2px 0; }
+.rv-jump i { height: 6px; border-radius: 2px; background: var(--chrome-muted); }
+.rv-jump .n { text-align: right; color: var(--chrome-muted); }
+.rv-more { margin-top: 8px; line-height: 1.4; }
+.rv-matrix th[scope="row"], .rv-matrix td { vertical-align: middle; }
+</style>
+</head>
+<body>
+<aside class="sb"></aside>
+<main class="panel"></main>
+<script src="../../data/ae-data.js"></script>
+<script>window.AE_FIXTURES = {"prs":[{"n":160,"title":"feat(init): effort gate skills a team turns on in its review policy","opened":"2026-11-19","updated":"2026-11-20","branch":"feature/port-research-review-skills","add":2984,"del":47,"files":43,"passed":21,"failed":0,"effort":"EFF-2026-11-19-12-15"},{"n":18,"title":"test(vault): cover nearest ancestor config winning over the git root","opened":"2026-10-11","updated":"2026-10-11","branch":"test/vault-discovery-nearest-config","add":19,"del":0,"files":1,"passed":17,"failed":2,"effort":null},{"n":17,"title":"ci: overlap setup with background steps and reuse Go cache in e2e","opened":"2026-10-11","updated":"2026-10-17","branch":"ci/background-steps","add":42,"del":14,"files":1,"passed":20,"failed":0,"effort":null},{"n":8,"title":"fix(desktop): opening a repository clears its new-worktree marker","opened":"2026-10-07","updated":"2026-10-17","branch":"t3/new-worktree-indicator","add":85,"del":20,"files":9,"passed":19,"failed":0,"effort":null}],"releases":[{"v":"v0.51.0","date":"2026-11-06"},{"v":"v0.52.1","date":"2026-11-12"},{"v":"v0.53.0","date":"2026-11-16"},{"v":"v0.54.0","date":"2026-11-20"},{"v":"v0.55.0","date":"2026-12-02"},{"v":"v0.56.0","date":"2026-12-03"}],"worktrees":[{"date":"2026-12-03","ahead":5,"branch":"t3/agentic-experience-overhaul","subject":"feat(desktop): add release notes to the Help menu (#200)"},{"date":"2026-12-03","ahead":41,"branch":"t3/chat-context-citations","subject":"refactor(chat): separate citation capture and source matching"},{"date":"2026-12-03","ahead":4,"branch":"t3/agent-text-ablation-audit","subject":"release: v0.56.0 (#199)"},{"date":"2026-12-03","ahead":3,"branch":"t3/ontology-view-loading","subject":"test(web): wait for the panel height save before reloading"},{"date":"2026-12-03","ahead":2,"branch":"t3/audit-notes-includes-design","subject":"fix(index): refresh wildcard types and resolve Markdown reference destinations"},{"date":"2026-12-03","ahead":2,"branch":"t3/atlas-connector-lines","subject":"fix(web): keep Atlas connectors visible during tracing"},{"date":"2026-12-03","ahead":16,"branch":"t3/reduce-rhizome-round-trip-latency","subject":"docs(indexing): record single-note refresh rules"},{"date":"2026-12-03","ahead":1,"branch":"t3/text-selector-guidance","subject":"docs(starters): point agents at text: for exact terms"},{"date":"2026-12-03","ahead":0,"branch":"t3/html-notes-authored-links","subject":"Reduce file-to-view latency and keep scroll position through refreshes (#190)"},{"date":"2026-12-03","ahead":0,"branch":"t3/html-anchor-rendering-fixes","subject":"Reduce file-to-view latency and keep scroll position through refreshes (#190)"},{"date":"2026-12-02","ahead":9,"branch":"t3/fix-windows-indexing-parity-test","subject":"test(indexing): isolate live parity wait deadlines"},{"date":"2026-12-02","ahead":9,"branch":"t3/fix-bootstrap-provider-timeout","subject":"test(bootstrap): separate structure and provider waits"},{"date":"2026-12-02","ahead":8,"branch":"t3/chat-submission-citation-gaps","subject":"fix(chat): reconcile submission retries and citation limits"},{"date":"2026-12-02","ahead":8,"branch":"t3/chat-citation-navigation","subject":"feat(chat): reopen cited sources and show skills beside the draft"},{"date":"2026-12-02","ahead":4,"branch":"t3/restore-desktop-view-state","subject":"fix(desktop): cap core and location within view-state ceiling to guarantee task room"},{"date":"2026-12-02","ahead":4,"branch":"t3/profile-native-save","subject":"feat(kit): commit related field edits in one request"},{"date":"2026-12-02","ahead":4,"branch":"diagnostic/windows-hook-v055","subject":"ci: verify the Windows hook process tree fix"},{"date":"2026-12-02","ahead":3,"branch":"t3/optimize-single-note-sync","subject":"perf(watcher): scope verified macOS file replacements"},{"date":"2026-12-02","ahead":3,"branch":"release-prep/v0.55.0","subject":"chore(release): refresh v0.55.0 after chat startup fix"},{"date":"2026-12-02","ahead":20,"branch":"t3/fix-chat-send-draft-races","subject":"fix(chat): preserve drafts while sending and retrying"},{"date":"2026-12-02","ahead":2,"branch":"t3/web-chat-citations","subject":"feat(chat): cite quotes and elements in chat drafts"},{"date":"2026-12-02","ahead":2,"branch":"t3/selection-capture-adapters","subject":"feat(web): capture chat citations from pages, frames, and HTML notes"},{"date":"2026-12-02","ahead":2,"branch":"t3/backend-chat-citations","subject":"feat(chat): store message citations and inspect cited elements"},{"date":"2026-12-02","ahead":2,"branch":"fix/windows-hook-cleanup","subject":"test(hooks): bound Windows cancellation test cleanup"},{"date":"2026-12-02","ahead":2,"branch":"fix/chat-send-settings","subject":"fix(chat): wait for settings before sending"},{"date":"2026-12-02","ahead":14,"branch":"t3/windows-smoke-window-ordering","subject":"test(desktop): verify Windows accepts the smoke shortcut input"},{"date":"2026-12-02","ahead":13,"branch":"t3/fix-windows-inteldb-handle-leak","subject":"test(store): wait for rollback before removing the contention fixture"},{"date":"2026-12-02","ahead":11,"branch":"t3/iframe-citation-identity","subject":"fix(web): bind citations to the shown iframe view"},{"date":"2026-12-02","ahead":11,"branch":"t3/chat-session-element-lookup","subject":"feat(chat): run citation queries through the session bridge"},{"date":"2026-12-02","ahead":10,"branch":"t3/queued-followup-connection-drop","subject":"fix(agentchat): restart queued follow-ups after transport closes"},{"date":"2026-12-02","ahead":1,"branch":"t3/watcher-atomic-rename","subject":"perf(watcher): scope verified macOS file replacements"},{"date":"2026-12-02","ahead":1,"branch":"t3/reduce-embedding-writer-blocking","subject":"perf(indexing): avoid duplicate fingerprints for full derived work"},{"date":"2026-12-02","ahead":1,"branch":"t3/reduce-edit-view-latency","subject":"perf(indexing): refresh ordinary note edits in place"},{"date":"2026-12-02","ahead":1,"branch":"t3/ignore-built-web-assets","subject":"build(web): keep generated UI assets out of Git"},{"date":"2026-12-02","ahead":1,"branch":"t3/atomic-multifield-edit","subject":"feat(kit): commit related field edits in one request"},{"date":"2026-12-02","ahead":0,"branch":"release-review-source/v0.55.0-refresh","subject":"fix(chat): wait for settings before sending (#187)"},{"date":"2026-12-01","ahead":53,"branch":"t3/port-ao-kb-starter","subject":"fix(ao-kb): show artifact dependents in conflict briefs and select record codes"},{"date":"2026-12-01","ahead":4,"branch":"t3/provider-scoped-skill-discovery","subject":"fix(agent): keep skill error visible across queries and close picker on popover blur"},{"date":"2026-12-01","ahead":34,"branch":"t3/subagent-support","subject":"fix(agent): hold a stopped branch until a person or parent runs it again"},{"date":"2026-12-01","ahead":3,"branch":"t3/ao-kb-multi-flat-compat-chat","subject":"fix(ao-kb): retain product filter during registry read errors"},{"date":"2026-12-01","ahead":2,"branch":"t3/rhizome-dev-macos-permissions","subject":"fix(desktop): also stop runtimes started by Rhizome Dev copies outside /Applications"},{"date":"2026-12-01","ahead":2,"branch":"t3/harness-subagent-support","subject":"feat(harness): route native subagents and structured questions"},{"date":"2026-12-01","ahead":2,"branch":"t3/chat-subagent-support","subject":"feat(agentchat): add durable subagent sessions and requests"},{"date":"2026-11-29","ahead":7,"branch":"t3/view-switcher-mockup","subject":"fix(web): move focus to the tab a ⌘-number shortcut selects"},{"date":"2026-11-28","ahead":11,"branch":"t3/fix-agent-config-add-antigravity","subject":"fix(chat): bound Antigravity command output in event text"},{"date":"2026-11-23","ahead":136,"branch":"t3/scheduled-task-operations","subject":"chore: request a fresh review now that the release.rs finding is withdrawn"},{"date":"2026-11-14","ahead":1,"branch":"t3/collection-title-click-opens-note","subject":"fix(web): open a note from a click on its table row title"},{"date":"2026-11-12","ahead":4,"branch":"t3/agentic-delivery-logic","subject":"chore(delivery): refresh installed delivery file hashes"},{"date":"2026-11-09","ahead":7,"branch":"t3/agentic-delivery-installer-tests","subject":"test(ae): add disposable delivery browser harness"},{"date":"2026-11-09","ahead":161,"branch":"t3/improve-knowledge-base-views","subject":"fix(ao-kb): disclose incomplete Review document counts"},{"date":"2026-11-04","ahead":101,"branch":"t3/explorer-ontology-map-polish","subject":"style(web): Explorer folders untangle into a tree, count notes and files, and key only the hues in view"},{"date":"2026-11-03","ahead":1,"branch":"t3/provider-access-settings","subject":"feat(desktop): make provider access explicit in settings"},{"date":"2026-11-02","ahead":73,"branch":"feat/compounding-workspace","subject":"fix(procrun): find Windows commands through PATHEXT"},{"date":"2026-10-25","ahead":9,"branch":"t3/validate-scheduled-tasks","subject":"feat(validate): report invalid scheduled task files"},{"date":"2026-10-25","ahead":20,"branch":"feat/workbench-redesign-b6-docs","subject":"docs(design): match the finder example to the shipped 640px palette, and note the tracked reference images"},{"date":"2026-10-25","ahead":14,"branch":"feat/workbench-redesign-b4-finder","subject":"fix(finder): keep the search stable while type labels load"},{"date":"2026-10-25","ahead":13,"branch":"feat/design-system-parity-3-ux-a11y","subject":"test(web): reopen View options after reload in the stale preferences journey"},{"date":"2026-10-25","ahead":11,"branch":"feat/design-system-parity-2-theme","subject":"fix(web): teal hovers on note links, neutral context chips"},{"date":"2026-10-17","ahead":7,"branch":"t3/critical-subsystem-audit","subject":"merge: preserve subsystem ownership in desktop integration"},{"date":"2026-10-07","ahead":12,"branch":"t3/desktop-repo-init","subject":"fix(desktop): keep the setup key from children and stale providers"},{"date":"2026-10-05","ahead":1,"branch":"t3code/rhizome-logo-concepts","subject":"feat: replace logo and app icons with the runner r mark"},{"date":"2026-10-04","ahead":99,"branch":"fix/watcher-sync-integration","subject":"fix(runtime): integrate watcher synchronization with live indexing"},{"date":"2026-10-04","ahead":95,"branch":"agent/view-settings-ui","subject":"test(namespacegit): disable automatic fixture maintenance (#74)"},{"date":"2026-10-04","ahead":95,"branch":"agent/view-settings-guidance","subject":"test(namespacegit): disable automatic fixture maintenance (#74)"},{"date":"2026-10-04","ahead":95,"branch":"agent/view-settings-e2e","subject":"test(namespacegit): disable automatic fixture maintenance (#74)"},{"date":"2026-10-04","ahead":95,"branch":"agent/view-settings-client","subject":"test(namespacegit): disable automatic fixture maintenance (#74)"},{"date":"2026-10-04","ahead":95,"branch":"agent/view-settings-backend","subject":"test(namespacegit): disable automatic fixture maintenance (#74)"},{"date":"2026-10-04","ahead":103,"branch":"t3code/evaluate-rhizome-desktop","subject":"fix(desktop): resolve vault subpaths through pkg/paths and create a missing Trash (greploop iteration 4)"},{"date":"2026-10-02","ahead":7,"branch":"feat/unified-views-collections","subject":"fix(web): wait for vault identity before migrating view choices"},{"date":"2026-10-02","ahead":4,"branch":"feat/unified-views-nodes","subject":"fix(views): label canonical node tabs with focused titles"},{"date":"2026-10-02","ahead":16,"branch":"feat/unified-views-e2e","subject":"fix(views): label canonical node tabs with focused titles"}]};</script>
+<script>
+/* Shared data layer and shell for the three concepts. Every count on every page comes from
+   the predicates here, so a number always equals the list its link opens. */
+const D = window.AE_DATA;
+const FX = window.AE_FIXTURES; // data captured outside the snapshot; always fenced in the UI
+const TODAY = D.generated; // "2026-12-04"
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const day = (iso) => (iso ? `${+iso.slice(8, 10)} ${MONTHS[+iso.slice(5, 7) - 1]}` : "");
+const ms = (iso) => Date.parse(iso.slice(0, 10) + "T12:00:00Z");
+const daysAgo = (iso) => Math.round((ms(TODAY) - ms(iso)) / 864e5);
+const age = (iso) => { const n = daysAgo(iso); return n < 1 ? "today" : n < 14 ? `${n}d` : n < 70 ? `${Math.round(n / 7)}w` : `${Math.round(n / 30)}mo`; };
+const weekOf = (iso) => { const t = new Date(ms(iso)); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
+const addDays = (iso, n) => new Date(ms(iso) + n * 864e5).toISOString().slice(0, 10);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+const by = (f) => (a, b) => (f(a) < f(b) ? -1 : f(a) > f(b) ? 1 : 0);
+const group = (xs, f) => xs.reduce((m, x) => (m.get(f(x))?.push(x) || m.set(f(x), [x]), m), new Map());
+
+const KINDS = [["ProductSpec", "Product"], ["ExperienceSpec", "Experience"], ["TechnicalSpec", "Technical"], ["OperationsSpec", "Operations"], ["ProcessSpec", "Process"]];
+const KIND = Object.fromEntries(KINDS);
+
+/* ---- Join the snapshot once ---- */
+const specs = D.specs.map((s) => ({ ...s, num: s.id.slice(5), kind: KIND[s.ref.typeName], stories: [], efforts: [] })).sort(by((s) => s.id));
+const specById = new Map(specs.map((s) => [s.id, s]));
+const efforts = D.efforts.map((e) => ({
+  ...e,
+  date: e.id.slice(4, 14), // the local day in the id; created-at is UTC and can roll over
+  specs: e.governingSpecs.map((g) => specById.get(g.id)).filter(Boolean),
+  stories: [],
+  owed: [],
+})).sort(by((e) => e.id));
+const effortById = new Map(efforts.map((e) => [e.id, e]));
+const effortByPath = new Map(efforts.map((e) => [e.ref.path, e]));
+efforts.forEach((e) => { e.week = weekOf(e.date); e.specs.forEach((s) => s.efforts.push(e)); });
+const stories = D.stories.map((s) => {
+  const spec = specById.get(s.id.replace(/-US\d+$/, ""));
+  const claimed = s.efforts.map((x) => effortById.get(x.id)).filter(Boolean);
+  const delivered = claimed.some((e) => e.status === "complete");
+  // The one derived state: a closed effort froze this story, yet the story is not recorded satisfied.
+  const state = s.status === "satisfied" ? "satisfied" : delivered ? "unsettled" : s.status;
+  const st = { ...s, spec, claimed, state, n: +s.id.split("-US")[1], short: s.title.replace(/^US\d+\s*-\s*/, "") };
+  spec?.stories.push(st);
+  claimed.forEach((e) => e.stories.push(st));
+  return st;
+});
+specs.forEach((s) => s.stories.sort(by((x) => x.n)));
+/* The kind of an owed item is inferred from its wording; the record has no kind field yet.
+   The first three need a person at the machine; the rest could be handed to an agent. */
+const KINDS_OF_CHECK = [
+  ["click", "Click-through", /click through|walk through|packaged/i, true],
+  ["live", "Live check", /live check|soak|launch at login|^install |on the (first|second) public release|^trust a|^reinstall/i, true],
+  ["decide", "Decision", /^decide/i, true],
+  ["measure", "Measurement", /^(re-)?measure/i, false],
+  ["revisit", "Revisit when", /^revisit/i, false],
+  ["work", "Follow-up work", /./, false],
+];
+const owed = D.actionItems.filter((a) => !a.done && effortByPath.has(a.notePath)).map((a, i) => {
+  const effort = effortByPath.get(a.notePath);
+  const k = KINDS_OF_CHECK.find(([, , re]) => re.test(a.title));
+  const item = { ...a, i, effort, kind: k[0], kindLabel: k[1], human: k[3] };
+  effort.owed.push(item);
+  return item;
+}).sort(by((a) => a.effort.id));
+const fixtureItems = D.actionItems.filter((a) => !effortByPath.has(a.notePath)).length;
+
+const SIG = {
+  owed,
+  unsettled: stories.filter((s) => s.state === "unsettled"),
+  unchecked: efforts.filter((e) => e.status === "complete" && e.uncheckedClosure > 0),
+  noSpec: efforts.filter((e) => !e.specs.length),
+  noPR: efforts.filter((e) => !e.prs.length),
+  noApproval: efforts.filter((e) => !e.planApprovedBy),
+  stale: efforts.filter((e) => e.status === "active" && daysAgo(e.date) > 30),
+};
+const stateCount = (xs) => xs.reduce((m, s) => ((m[s.state] = (m[s.state] || 0) + 1), m), { satisfied: 0, unsettled: 0, ready: 0, draft: 0 });
+
+/* ---- Marks and small parts ---- */
+const SHAPES = {
+  dot: '<circle cx="5.5" cy="5.5" r="4.5" fill="var(--success)"/>',
+  ring: '<circle cx="5.5" cy="5.5" r="3.75" fill="none" stroke="var(--neutral-mark)" stroke-width="1.5"/>',
+  half: '<circle cx="5.5" cy="5.5" r="3.75" fill="none" stroke="var(--info)" stroke-width="1.5"/><path d="M5.5 1.75a3.75 3.75 0 0 1 0 7.5z" fill="var(--info)"/>',
+  tri: '<path d="M5.5 1 10.5 10H.5z" fill="var(--lag-mark)"/>',
+  dashed: '<circle cx="5.5" cy="5.5" r="3.75" fill="none" stroke="var(--neutral-mark)" stroke-width="1.5" stroke-dasharray="2 1.6"/>',
+  solid: '<circle cx="5.5" cy="5.5" r="4.5" fill="var(--text)"/>',
+  mid: '<circle cx="5.5" cy="5.5" r="4.5" fill="var(--neutral-mark)"/>',
+};
+const mk = (shape, title) => `<svg class="mk" viewBox="0 0 11 11" ${title ? `role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>` : 'aria-hidden="true">'}${SHAPES[shape]}</svg>`;
+const STATUS = {
+  complete: ["dot", "Complete"], active: ["half", "Active"], planned: ["ring", "Planned"], archived: ["dashed", "Archived"], superseded: ["dashed", "Superseded"],
+  satisfied: ["dot", "Satisfied"], ready: ["ring", "Ready"], draft: ["dashed", "Draft"], unsettled: ["tri", "Delivered, not marked"],
+};
+const status = (v, label) => `<span class="st">${mk(STATUS[v][0])}${esc(label || STATUS[v][1])}</span>`;
+const ARROW = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5"/></svg>';
+
+const H = (...seg) => { const last = seg[seg.length - 1]; const q = last && typeof last === "object" ? seg.pop() : null; const qs = q ? new URLSearchParams(Object.entries(q).filter(([, v]) => v != null && v !== "")).toString() : ""; return "#/" + seg.join("/") + (qs ? "?" + qs : ""); };
+const specLink = (s) => `<a class="sid" href="${H("spec", s.id)}" data-tip="${esc(s.title)}">${s.id}</a>`;
+const specIds = (xs) => (xs.length ? `<span class="ids">${xs.map(specLink).join("")}</span>` : '<span class="dash">—</span>');
+const prs = (e) => (e.prs.length ? `<span class="num">${e.prs.map((n) => "#" + n).join(" ")}</span>` : '<span class="dash">—</span>');
+const dash = '<span class="dash">—</span>';
+const tabs = (items, cur, href) => `<nav class="tabs" role="tablist">${items.map(([id, label, n]) => `<a role="tab" aria-selected="${id === cur}" href="${href(id)}">${esc(label)}${n != null ? `<span class="n">${n}</span>` : ""}</a>`).join("")}</nav>`;
+const seg = (items, cur, href) => `<span class="seg">${items.map(([id, label, n]) => `<a aria-pressed="${id === cur}" href="${href(id)}">${esc(label)}${n != null ? `<span class="n">${n}</span>` : ""}</a>`).join("")}</span>`;
+/* A request the page hands to an agent. In the product this is SendToChatButton mode="draft". */
+const request = (label, text) => `<details class="req"><summary class="btn">${ARROW}${esc(label)}</summary><pre>${esc(text)}</pre><p class="req-note">In the product this lands in Chat as a draft. The page writes nothing.</p></details>`;
+const fenced = (kind, note, body) => `<div class="fx"><p class="fx-note"><span class="tag">${esc(kind)}</span><span>${note}</span></p>${body}</div>`;
+const stack = (parts) => { const total = parts.reduce((n, p) => n + p[0], 0) || 1; return `<span class="stack" aria-hidden="true">${parts.filter((p) => p[0]).map(([n, css]) => `<i style="flex:${n / total};${css}"></i>`).join("")}</span>`; };
+const stub = (title, job, reads) => `<div class="page"><header class="head"><h1>${esc(title)}</h1><p>${esc(job)}</p></header><p class="cap">Not built in this prototype. It would read: ${esc(reads)}</p></div>`;
+
+/* ---- Shell: sidebar, router, tooltip ---- */
+function route() {
+  const [p, q] = location.hash.replace(/^#\/?/, "").split("?");
+  const s = p.split("/").filter(Boolean).map(decodeURIComponent);
+  return { name: s[0] || "home", arg: s[1], q: Object.fromEntries(new URLSearchParams(q || "")) };
+}
+function render() {
+  const r = route();
+  const view = APP.routes[r.name] || APP.routes.home;
+  const area = APP.areaOf?.(r) || r.name;
+  document.querySelector(".sb").innerHTML = `
+    <div class="sb-title">Delivery<small>rhizome · ${esc(APP.name)} concept</small></div>
+    <nav class="sb-nav" aria-label="Areas">${APP.nav.map(([id, label, n, built]) => `<a href="${H(id)}" ${id === area ? 'aria-current="page"' : ""} class="${built === false ? "soon" : ""}">${esc(label)}${n != null ? `<span class="n">${n}</span>` : ""}</a>`).join("")}</nav>
+    ${APP.panel ? APP.panel(r) : ""}
+    <p class="sb-foot">Prototype on the ${TODAY} snapshot of this repository: ${specs.length} specs, ${efforts.length} efforts, ${stories.length} stories. Fenced blocks come from outside the snapshot.</p>`;
+  const panel = document.querySelector(".panel");
+  panel.innerHTML = view(r);
+  if (panel.dataset.at !== location.hash.split("?")[0]) panel.scrollTop = 0;
+  panel.dataset.at = location.hash.split("?")[0];
+  document.title = `${APP.name} · Delivery`;
+  APP.after?.(r);
+}
+const tip = document.createElement("div");
+tip.className = "tip"; tip.hidden = true; tip.setAttribute("role", "tooltip");
+function showTip(e) {
+  const el = e.target.closest?.("[data-tip]");
+  if (!el) { tip.hidden = true; return; }
+  const b = el.getBoundingClientRect();
+  tip.textContent = el.dataset.tip; tip.hidden = false;
+  tip.style.left = Math.min(Math.max(b.left + b.width / 2, 180), innerWidth - 180) + "px";
+  tip.style.top = Math.max(b.top, 48) + "px";
+}
+addEventListener("DOMContentLoaded", () => {
+  document.body.append(tip);
+  for (const t of ["mouseover", "focusin"]) document.addEventListener(t, showTip);
+  for (const t of ["mouseout", "focusout"]) document.addEventListener(t, () => (tip.hidden = true));
+  document.querySelector(".panel").addEventListener("scroll", () => (tip.hidden = true));
+  addEventListener("hashchange", render);
+  render();
+});
+
+/* RIVER: delivery is a stream of efforts through time. The page is the time axis, newest
+   first, and specs, pull requests, record quality and leftovers hang off the stream at
+   the moment they happened. One time scale serves every chart. */
+const byWeek = group(efforts, (e) => e.week);
+const THIS_WEEK = weekOf(TODAY);
+/* Slots of the shared time scale: one per week; three or more empty weeks collapse into a break. */
+const SLOTS = (() => {
+  const slots = [];
+  let run = [];
+  const flush = () => { if (run.length >= 3) slots.push({ gap: run.length }); else run.forEach((w) => slots.push({ week: w, efforts: [] })); run = []; };
+  for (let w = efforts[0].week; w <= THIS_WEEK; w = addDays(w, 7)) { if (byWeek.has(w)) { flush(); slots.push({ week: w, efforts: byWeek.get(w) }); } else run.push(w); }
+  flush();
+  return slots;
+})();
+const weeks = SLOTS.filter((s) => s.week && s.efforts.length).reverse();
+const releases = FX.releases.slice().sort(by((r) => r.date));
+const LINKS = [["Governing spec", (e) => e.specs.length > 0], ["Frozen stories", (e) => e.stories.length > 0], ["Plan approver", (e) => !!e.planApprovedBy], ["Pull request", (e) => e.prs.length > 0], ["Clean closure", (e) => e.hasClosure && !e.uncheckedClosure]];
+const threads = specs.filter((s) => s.efforts.length >= 3).sort((a, b) => b.efforts.length - a.efforts.length || (a.id < b.id ? -1 : 1));
+
+const DOT = {
+  clean: ["Closed clean", (x, y) => `<circle cx="${x}" cy="${y}" r="4.5" fill="var(--text)"/>`],
+  open: ["Closed with closure items unchecked", (x, y) => `<circle cx="${x}" cy="${y}" r="3.75" fill="var(--surface)" stroke="var(--text)" stroke-width="1.5"/>`],
+  owed: ["Left checks owed", (x, y) => `<circle cx="${x}" cy="${y}" r="4.5" fill="var(--lag-mark)"/>`],
+  active: ["Still active", (x, y) => `<circle cx="${x}" cy="${y}" r="3.75" fill="var(--surface)" stroke="var(--info)" stroke-width="1.5"/><path d="M${x} ${y - 3.75}a3.75 3.75 0 0 1 0 7.5z" fill="var(--info)"/>`],
+  archived: ["Archived", (x, y) => `<circle cx="${x}" cy="${y}" r="3.75" fill="var(--surface)" stroke="var(--neutral-mark)" stroke-width="1.5" stroke-dasharray="2 1.6"/>`],
+};
+const dotState = (e) => (e.status === "active" ? "active" : e.status === "archived" ? "archived" : e.owed.length ? "owed" : e.uncheckedClosure ? "open" : "clean");
+const dotLegend = (keys) => `<p class="swatches rv-legend">${keys.map((k) => `<span><svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true">${DOT[k][1](5.5, 5.5)}</svg>${DOT[k][0]}</span>`).join("")}</p>`;
+const W = 944;
+const slotW = W / SLOTS.length;
+const slotX = (week) => SLOTS.findIndex((s) => s.week === week) * slotW;
+const xOf = (iso) => slotX(weekOf(iso)) + (((new Date(ms(iso)).getUTCDay() + 6) % 7) + 0.5) / 7 * slotW;
+const axis = (y) => SLOTS.map((s, i) => s.gap
+  ? `<text x="${i * slotW + slotW / 2}" y="${y}" text-anchor="middle" font-size="12" style="fill:var(--text-faint)">${s.gap} wk</text><path d="M${i * slotW + slotW / 2 - 7} ${y - 19}l4 -4 4 4 4 -4" fill="none" stroke="var(--border-strong)"/>`
+  : `<text x="${i * slotW + slotW / 2}" y="${y}" text-anchor="middle" font-size="12" class="num">${day(s.week)}</text>`).join("");
+
+/* The stream: one dot per effort, stacked in the week it was opened. */
+function stream(here) {
+  const top = 38, rows = Math.ceil(Math.max(...SLOTS.map((s) => s.efforts?.length || 0)) / 4), base = top + 18 + rows * 12, h = base + 24;
+  return `<figure class="chart"><svg class="rv-stream ${here ? "focus" : ""}" width="${W}" height="${h}" viewBox="0 0 ${W} ${h}" role="group" aria-label="Efforts by the week they were opened">
+  <line x1="0" x2="${W}" y1="${base + 0.5}" y2="${base + 0.5}" stroke="var(--border)"/>
+  ${releases.map((r, i) => { const x = Math.round(xOf(r.date)) + 0.5; return `<g class="rv-rel"><line x1="${x}" x2="${x}" y1="${i % 2 ? 30 : 16}" y2="${base}" stroke="var(--border-strong)" stroke-dasharray="2 3"/><text x="${x}" y="${i % 2 ? 26 : 12}" text-anchor="middle" font-size="12" style="font-family:var(--font-mono)">${r.v}</text></g>`; }).join("")}
+  ${SLOTS.map((s, i) => (s.gap ? "" : `${s.efforts.length ? `<text x="${i * slotW + slotW / 2}" y="${base - Math.ceil(s.efforts.length / 4) * 12 - 5}" text-anchor="middle" font-size="13" font-weight="600" style="fill:var(--text)" class="num">${s.efforts.length}</text>` : ""}${s.efforts.map((e, k) => { const x = i * slotW + (slotW - 45) / 2 + (k % 4) * 12 + 4.5, y = base - Math.floor(k / 4) * 12 - 6.5; return `<a class="rv-dot ${e === here ? "here" : ""}" href="${H("effort", e.id)}" tabindex="-1" data-tip="${esc(`${e.name}\n${day(e.date)} · ${DOT[dotState(e)][0]}`)}">${e === here ? `<circle cx="${x}" cy="${y}" r="8" fill="none" stroke="var(--text)" stroke-width="1.5"/>` : ""}${DOT[dotState(e)][1](x, y)}</a>`; }).join("")}`)).join("")}
+  ${axis(base + 17)}</svg></figure>`;
+}
+const chain = (e) => { const miss = LINKS.filter((l) => !l[1](e)).map((l) => l[0].toLowerCase()); const label = miss.length ? `${5 - miss.length} of 5 recorded. Missing: ${miss.join(", ")}` : "All five recorded"; return `<span class="rv-chain" role="img" aria-label="${label}" data-tip="${label}">${LINKS.map((l) => `<i class="${l[1](e) ? "y" : "n"}"></i>`).join("")}</span>`; };
+
+function feedRows(es) {
+  return es.slice().sort((a, b) => (a.id < b.id ? 1 : -1)).map((e) => `<tr><td class="nw num">${day(e.date)}</td>
+    <td><a class="title" href="${H("effort", e.id)}">${esc(e.name)}</a><span class="sub clamp1">${esc(e.summary)}</span></td>
+    <td>${specIds(e.specs)}</td><td class="nw">${prs(e)}</td><td class="nw">${chain(e)}</td><td class="r">${e.owed.length || dash}</td></tr>`).join("");
+}
+function home(r) {
+  const grouping = r.q.by === "release" ? "release" : "week";
+  const cur = byWeek.get(THIS_WEEK) || [];
+  let groups;
+  if (grouping === "week") groups = weeks.map((s) => ({ id: s.week, title: s.week === THIS_WEEK ? "This week" : `Week of ${day(s.week)}`, es: s.efforts, rel: releases.filter((x) => weekOf(x.date) === s.week) }));
+  else {
+    const edges = releases.map((x) => x.date);
+    groups = [{ id: "next", title: `Since ${releases.at(-1).v}`, note: "not yet released", es: efforts.filter((e) => e.date > edges.at(-1)) },
+      ...releases.map((x, i) => ({ id: x.v, title: x.v, note: `released ${day(x.date)}`, es: efforts.filter((e) => e.date <= x.date && (i === 0 || e.date > edges[i - 1])) })).reverse()];
+    groups.at(-1).note += "; everything opened before it";
+    groups = groups.filter((g) => g.es.length);
+  }
+  return `<div class="page">
+  <header class="head"><h1>River</h1>
+    <p>${efforts.length} efforts since ${day(efforts[0].date)}, newest first. ${plural(cur.length, "effort")} opened this week. An effort is placed on the day it was opened, because the record keeps no closed date; on main the two are usually the same day.</p></header>
+  ${stream()}
+  ${dotLegend(["clean", "open", "owed", "active", "archived"])}
+  <p class="cap">One dot per effort in the week it was opened, four to a row; the number is the week's total. Dashed lines are releases, read from CHANGELOG.md, which is outside the snapshot. Quiet stretches of three weeks or more are folded.</p>
+  <details class="twin"><summary>Show the stream as a table</summary><table class="t"><thead><tr><th>Week of</th><th class="r">Efforts</th><th class="r">Closed clean</th><th class="r">Closure unchecked</th><th class="r">Left checks owed</th><th>Released that week</th></tr></thead><tbody>
+    ${weeks.map((s) => { const c = group(s.efforts, dotState); return `<tr><td class="num">${day(s.week)}</td><td class="r">${s.efforts.length}</td><td class="r">${c.get("clean")?.length || dash}</td><td class="r">${c.get("open")?.length || dash}</td><td class="r">${c.get("owed")?.length || dash}</td><td>${releases.filter((x) => weekOf(x.date) === s.week).map((x) => `<span class="id">${x.v}</span>`).join(" ") || dash}</td></tr>`; }).join("")}</tbody></table></details>
+
+  <section>
+    <p class="filters"><span class="fl">Group by ${seg([["week", "Week"], ["release", "Release"]], grouping, (id) => H("home", { by: id === "week" ? null : id }))}</span>
+      <span>Record: governing spec, frozen stories, plan approver, pull request, clean closure. <span class="rv-chain"><i class="y"></i></span> recorded <span class="rv-chain"><i class="n"></i></span> missing</span></p>
+    <table class="t rv-feed"><thead><tr><th>Opened</th><th>Effort</th><th>Contracts</th><th>Merged as</th><th>Record</th><th class="r">Owed</th></tr></thead>
+    ${groups.map((g) => `<tbody id="g-${g.id}"><tr class="rv-week"><th colspan="6" scope="rowgroup"><span>${g.title}</span> <span class="count">${g.note ? g.note + " · " : ""}${plural(g.es.length, "effort")} · ${plural(g.es.reduce((n, e) => n + e.prs.length, 0), "pull request")} cited${g.es.reduce((n, e) => n + e.owed.length, 0) ? ` · ${plural(g.es.reduce((n, e) => n + e.owed.length, 0), "check")} still owed` : ""}${g.rel?.length ? ` · released ${g.rel.map((x) => `${x.v} on ${day(x.date)}`).join(", ")}` : ""}</span></th></tr>${feedRows(g.es)}</tbody>`).join("")}
+    </table>
+    ${grouping === "release" ? `<p class="cap">Each effort sits under the first release after the day it was opened. With a closed date and a merge commit on the effort, this would be exact: what shipped in each release.</p>` : ""}
+  </section>
+</div>`;
+}
+
+/* A hand-built bar chart on the shared time scale. */
+function bars(title, value, unit) {
+  const max = Math.max(...SLOTS.map((s) => (s.gap ? 0 : value(s.efforts)))), top = 20, ph = 96, base = top + ph, h = base + 24;
+  return `<figure class="chart"><figcaption class="rv-figcap">${title}</figcaption><svg width="${W}" height="${h}" viewBox="0 0 ${W} ${h}" role="group" aria-label="${title}">
+  <line x1="0" x2="${W}" y1="${base + 0.5}" y2="${base + 0.5}" stroke="var(--border)"/>
+  ${SLOTS.map((s, i) => { if (s.gap) return ""; const v = value(s.efforts), bh = max ? Math.round(v / max * ph) : 0, x = i * slotW + 10, w = slotW - 20; return v ? `<g class="rv-bar" tabindex="-1" data-tip="Week of ${day(s.week)}\n${plural(v, unit)}"><path d="M${x} ${base}v${-(bh - 3)}q0 -3 3 -3h${w - 6}q3 0 3 3v${bh - 3}z" fill="var(--series-1)"/><text x="${x + w / 2}" y="${base - bh - 5}" text-anchor="middle" font-size="13" style="fill:var(--text)" class="num">${v}</text></g>` : ""; }).join("")}
+  ${axis(base + 17)}</svg></figure>`;
+}
+function cadence(r) {
+  const tab = r.q.tab || "weeks";
+  const head = `<header class="head"><h1>Cadence</h1><p>How the stream moves: how much opens each week, how well each stretch was recorded, and which contracts keep being returned to.</p></header>
+  ${tabs([["weeks", "Per week"], ["record", "Record over time"], ["threads", "Threads", threads.length]], tab, (id) => H("cadence", { tab: id === "weeks" ? null : id }))}`;
+  if (tab === "record") {
+    const months = [...group(efforts, (e) => e.date.slice(0, 7))].sort(by((m) => m[0]));
+    return `<div class="page">${head}
+    <p class="cap">For the efforts opened in each month, how many carry each link of the record. A weak column is a habit that slipped; a weak row is a link the workflow does not maintain.</p>
+    <table class="t rv-matrix"><thead><tr><th>Link recorded</th>${months.map(([m, es]) => `<th class="r">${MONTHS[+m.slice(5) - 1]}<span class="sub num">${plural(es.length, "effort")}</span></th>`).join("")}<th class="r">All</th></tr></thead><tbody>
+    ${LINKS.map(([label, has]) => `<tr><th scope="row">${label}</th>${months.map(([m, es]) => { const n = es.filter(has).length, p = n / es.length; return `<td class="r" style="background:color-mix(in srgb, var(--text) ${Math.round(p * 34)}%, var(--surface))" data-tip="${label}, ${MONTHS[+m.slice(5) - 1]}\n${n} of ${es.length} efforts (${Math.round(p * 100)}%)"><b>${Math.round(p * 100)}%</b><span class="sub num">${n} of ${es.length}</span></td>`; }).join("")}<td class="r"><b>${Math.round(efforts.filter(has).length / efforts.length * 100)}%</b><span class="sub num">${efforts.filter(has).length} of ${efforts.length}</span></td></tr>`).join("")}
+    </tbody></table>
+    <p class="cap">Darker means a larger share. Months with one effort say little. A plan approver is recorded on ${efforts.length - SIG.noApproval.length} of ${efforts.length} efforts in three spellings; a clean closure means a checklist with every box checked.</p></div>`;
+  }
+  if (tab === "threads") {
+    const rowH = 30, top = 8, h = top + threads.length * rowH + 26, left = 330;
+    const s0 = Math.min(...threads.flatMap((s) => s.efforts.map((e) => SLOTS.findIndex((x) => x.week === e.week)))), scale = (W - left) / (W - s0 * slotW), tx = (x) => left + (x - s0 * slotW) * scale;
+    return `<div class="page">${head}
+    <p class="cap">Contracts that three or more efforts returned to, each on the same time scale. A long thread is a contract still being worked out; a tight cluster is one push delivered in phases.</p>
+    <figure class="chart"><svg width="${W}" height="${h}" viewBox="0 0 ${W} ${h}" role="group" aria-label="Efforts per contract over time">
+    ${threads.map((s, i) => { const y = top + i * rowH + 12, xs = s.efforts.map((e) => tx(xOf(e.date))); return `<a href="${H("spec", s.id)}" class="rv-thread-label"><text x="0" y="${y + 4}" font-size="13" font-weight="500" style="fill:var(--text)">${esc(s.title.length > 40 ? s.title.slice(0, 39) + "…" : s.title)}</text></a><text x="${left - 14}" y="${y + 4}" text-anchor="end" font-size="13" class="num">${s.efforts.length}</text>
+      <line x1="${left}" x2="${W}" y1="${y + 0.5}" y2="${y + 0.5}" stroke="var(--border-faint)"/><line x1="${Math.min(...xs)}" x2="${Math.max(...xs)}" y1="${y + 0.5}" y2="${y + 0.5}" stroke="var(--neutral-mark)" stroke-width="1.5"/>
+      ${s.efforts.map((e, k) => `<a class="rv-dot" href="${H("effort", e.id)}" tabindex="-1" data-tip="${esc(`${e.name}\n${day(e.date)} · ${DOT[dotState(e)][0]}`)}"><circle cx="${xs[k]}" cy="${y}" r="6.5" fill="var(--surface)"/>${DOT[dotState(e)][1](xs[k], y)}</a>`).join("")}`; }).join("")}
+    ${SLOTS.map((s, i) => (i >= s0 && s.week ? `<text x="${tx(i * slotW + slotW / 2)}" y="${h - 6}" text-anchor="middle" font-size="12" class="num">${day(s.week)}</text>` : "")).join("")}
+    </svg></figure>
+    ${dotLegend(["clean", "open", "owed", "active"])}
+    <details class="twin"><summary>Show the threads as a table</summary><table class="t"><thead><tr><th>Contract</th><th class="r">Efforts</th><th>First</th><th>Latest</th><th>In order</th></tr></thead><tbody>
+    ${threads.map((s) => `<tr><td><a class="title" href="${H("spec", s.id)}">${esc(s.title)}</a> <span class="id">${s.id}</span></td><td class="r">${s.efforts.length}</td><td class="nw num">${day(s.efforts[0].date)}</td><td class="nw num">${day(s.efforts.at(-1).date)}</td><td>${s.efforts.map((e) => `<a class="title rv-in" href="${H("effort", e.id)}">${esc(e.name)}</a>`).join("")}</td></tr>`).join("")}</tbody></table></details></div>`;
+  }
+  return `<div class="page">${head}
+  ${bars("Efforts opened per week", (es) => es.length, "effort")}
+  ${bars("Pull requests cited by those efforts", (es) => es.reduce((n, e) => n + e.prs.length, 0), "pull request")}
+  ${bars("Checks still owed from those efforts", (es) => es.reduce((n, e) => n + e.owed.length, 0), "check")}
+  <p class="cap">Three counts on one time scale, each with its own axis. Pull request numbers are read from effort prose, so a week's count is what its efforts cite, not what merged. Folded stretches had no efforts.</p>
+  <details class="twin" open><summary>The same numbers as a table</summary><table class="t"><thead><tr><th>Week of</th><th class="r">Efforts</th><th class="r">Pull requests cited</th><th class="r">Stories frozen</th><th class="r">Checks still owed</th></tr></thead><tbody>
+  ${weeks.map((s) => `<tr><td class="num"><a class="title" href="${H("home")}" data-week="${s.week}">${day(s.week)}</a></td><td class="r">${s.efforts.length}</td><td class="r">${s.efforts.reduce((n, e) => n + e.prs.length, 0) || dash}</td><td class="r">${s.efforts.reduce((n, e) => n + e.stories.length, 0) || dash}</td><td class="r">${s.efforts.reduce((n, e) => n + e.owed.length, 0) || dash}</td></tr>`).join("")}</tbody></table></details></div>`;
+}
+
+function effortPage(r) {
+  const e = effortById.get(r.arg) || effortById.get("EFF-2026-11-15-15-45");
+  const same = (byWeek.get(e.week) || []).filter((x) => x !== e);
+  const rel = releases.find((x) => x.date >= e.date);
+  const c = stateCount(e.stories);
+  const gap = (a, b) => { const n = Math.round((ms(b.date) - ms(a.date)) / 864e5); return n === 0 ? "same day" : `${n}d later`; };
+  return `<div class="page">
+  <p class="crumb"><a class="pl" href="${H("home")}">River</a> / Week of ${day(e.week)}</p>
+  <header class="rec-head"><p class="rec-kind"><span class="chip">Effort</span><span class="id">${e.id}</span>${status(e.status)}</p>
+    <h1>${esc(e.name)}</h1><p class="rec-sum">${esc(e.summary)}</p>
+    <p class="facts"><span>Opened <b>${day(e.date)}</b></span><span>Merged as <b>${e.prs.length ? e.prs.map((n) => "#" + n).join(" ") : "not cited"}</b></span><span>Record ${chain(e)}</span>${rel ? `<span>Next release after it <b class="id">${rel.v}</b>, ${day(rel.date)}</span>` : "<span>Not yet in a release</span>"}</p></header>
+
+  <section><h2 class="sec">In the stream</h2>${stream(e)}
+    <p class="cap">${same.length ? `Opened in a week of ${same.length + 1} efforts.` : "The only effort opened that week."} ${same.length ? `Alongside it: ${same.slice(0, 6).map((x) => `<a class="pl" href="${H("effort", x.id)}">${esc(x.name)}</a>`).join(", ")}${same.length > 6 ? `, and ${same.length - 6} more` : ""}.` : ""}</p></section>
+
+  <section><h2 class="sec">Threads it belongs to <span class="count">${e.specs.length ? plural(e.specs.length, "contract") : "none"}</span></h2>
+    ${e.specs.length ? e.specs.map((s) => `<div class="rv-thread"><h3><a class="title" href="${H("spec", s.id)}">${esc(s.title)}</a> <span class="id">${s.id}</span> <span class="muted">${s.efforts.length === 1 ? "this is the only effort on it" : `${s.efforts.length} efforts`}</span></h3>
+      <ol>${s.efforts.map((x, i) => `<li ${x === e ? 'aria-current="true"' : ""}><span class="num muted">${day(x.date)}${i ? ` · ${gap(s.efforts[i - 1], x)}` : ""}</span>${x === e ? `<b>${esc(x.name)}</b>` : `<a class="title" href="${H("effort", x.id)}">${esc(x.name)}</a>`}</li>`).join("")}</ol></div>`).join("") : `<p class="cap">This effort names no governing spec, so nothing connects it to what came before or after.</p>`}
+  </section>
+
+  <section><h2 class="sec">What it carried <span class="count">${e.stories.length ? `${plural(e.stories.length, "story", "stories")} · ${c.satisfied} satisfied · ${c.unsettled} delivered, not marked` : "no stories frozen"}</span></h2>
+    ${e.stories.length ? `<table class="t"><thead><tr><th>Story</th><th>Recorded now</th><th>Contract</th></tr></thead><tbody>${e.stories.map((s) => `<tr><td><span class="title">${esc(s.short)}</span><span class="sub clamp1">${esc(s.summary)}</span></td><td class="nw">${status(s.state, s.state === "unsettled" ? `Delivered, recorded ${s.status}` : null)}</td><td class="nw">${specLink(s.spec)} <span class="id">US${s.n}</span></td></tr>`).join("")}</tbody></table>` : ""}
+  </section>
+
+  <section><h2 class="sec">Left behind</h2>
+    <p>${e.hasClosure ? `${e.checkedClosure} closure items checked${e.uncheckedClosure ? `, ${e.uncheckedClosure} still open` : ""}.` : "No closure checklist."} ${e.owed.length ? `${plural(e.owed.length, "check")} still owed:` : "No checks owed."}</p>
+    ${e.owed.length ? `<ul class="rv-owed">${e.owed.map((a) => `<li><span class="tag">${a.kindLabel}</span> ${esc(a.title)}</li>`).join("")}</ul>` : ""}
+  </section>
+</div>`;
+}
+function specPage(r) {
+  const s = specById.get(r.arg);
+  if (!s) return stub("Contract", "A spec's page.", "the spec, its stories and its thread of efforts");
+  return `<div class="page"><p class="crumb"><a class="pl" href="${H("cadence", { tab: "threads" })}">Threads</a> / Contract</p>
+  <header class="rec-head"><p class="rec-kind"><span class="chip">${s.kind} spec</span><span class="id">${s.id}</span>${status(s.specStatus)}</p><h1>${esc(s.title)}</h1><p class="rec-sum">${esc(s.summary)}</p></header>
+  <section><h2 class="sec">Its thread <span class="count">${plural(s.efforts.length, "effort")}</span></h2><div class="rv-thread"><ol>${s.efforts.map((x) => `<li><span class="num muted">${day(x.date)}</span><a class="title" href="${H("effort", x.id)}">${esc(x.name)}</a></li>`).join("") || '<li class="muted">No effort names this spec.</li>'}</ol></div></section></div>`;
+}
+
+const APP = {
+  name: "River",
+  nav: [["home", "River", efforts.length], ["cadence", "Cadence"]],
+  areaOf: (r) => (r.name === "effort" ? "home" : r.name === "spec" ? "cadence" : r.name),
+  routes: { home, cadence, effort: effortPage, spec: specPage },
+  panel: () => { const max = Math.max(...weeks.map((s) => s.efforts.length)); return `<div class="sb-group">Jump to a week</div><div class="sb-panel rv-jump">${weeks.slice(0, 11).map((s) => `<a class="sb-row" href="${H("home")}" data-week="${s.week}"><span class="num">${day(s.week)}</span><i style="width:${Math.round(s.efforts.length / max * 84)}px"></i><span class="n">${s.efforts.length}</span></a>`).join("")}<p class="rv-more">${weeks.length - 11} earlier weeks are further down the river.</p></div>`; },
+};
+let jump = null;
+document.addEventListener("click", (ev) => { const a = ev.target.closest?.("[data-week]"); if (a) { jump = a.dataset.week; if (route().name === "home" && !route().q.by) { ev.preventDefault(); scrollToWeek(); } } });
+function scrollToWeek() { const el = jump && document.getElementById("g-" + jump); jump = null; if (el) document.querySelector(".panel").scrollTo({ top: el.offsetTop - 34, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }
+APP.after = () => { if (jump) requestAnimationFrame(scrollToWeek); };
+</script>
+</body>
+</html>
