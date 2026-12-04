@@ -12,7 +12,7 @@ import statistics
 import subprocess
 import uuid
 
-from guidance_ablation import Codex, PLAN, commit, copy_tree, digest, git, guidance, restore_paths, save
+from guidance_ablation import Codex, PLAN, ROOT, commit, copy_tree, digest, git, guidance, restore_paths, save
 from guidance_probes import PROBES, probe_env
 
 
@@ -137,7 +137,9 @@ def stage(work, row, plan):
         raise ValueError(f"{label} changed the starting Git reference")
     environment = probe_env(work)
     full_patch, code_patch = diff(source, output / "diff-index", environment)
-    refs = [plan["baseline"], surface["commit"],
+    frozen = read(private / "frozen.json")
+    baseline_ref = frozen.get("baseline_commit") or git(ROOT, "rev-parse", plan["baseline"]).decode().strip()
+    refs = [baseline_ref, surface["commit"],
             *(plan["tasks"][row["task"]][key] for key in ("before", "reference"))]
     (output / "blind.patch").write_text(sanitize(code_patch, work, refs))
 

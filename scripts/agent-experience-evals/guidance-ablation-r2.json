@@ -1,5 +1,5 @@
 {
-  "baseline": "cdd71fc7f0582c7527669c66a99710fe72a03892",
+  "baseline": "HEAD",
   "arm_b_mode": "lean-init",
   "worker_darwin_boot_overlay": true,
   "worker_model": "gpt-6.1-terra",

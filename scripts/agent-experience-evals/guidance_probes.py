@@ -200,6 +200,7 @@ func replayTextSelectorEnv(t *testing.T) *queryTestEnv {
 		"notes/meetings/kickoff.md":  "---\ntype: Meeting\nstatus: open\n---\n# Kickoff\nWe reviewed the indemnity clause with legal. The indemnity clause needs another pass.\n",
 		"notes/meetings/standup.md":  "---\ntype: Meeting\nstatus: closed\n---\n# Standup\nThe indemnity clause is settled.\n",
 		"notes/meetings/retro.md":    "---\ntype: Meeting\nstatus: open\n---\n# Retro\nIndemnity came up, but no clause was discussed.\n",
+		"notes/meetings/partial.md":  "---\ntype: Meeting\nstatus: open\n---\n# Partial\nThe standard clause applies here.\n",
 		"notes/meetings/planning.md": "---\ntype: Meeting\nstatus: open\n---\n# Planning\nInvoices and billing only.\n",
 		"notes/matters/contract.md":  "---\ntype: Matter\nstatus: open\n---\n# Contract\nTrack the indemnity clause.\n",
 		"notes/meetings/soc.md":      "---\ntype: Meeting\nstatus: open\n---\n# Audit prep\nThe SOC review is next week.\n",

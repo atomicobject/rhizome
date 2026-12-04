@@ -140,9 +140,10 @@ def event(run_dir: Path, state: str, **fields) -> None:
 def prepare(work: Path, plan: dict, plan_path: Path = PLAN) -> None:
     private = work / "private"
     private.mkdir(mode=0o700)
+    baseline = git(ROOT, "rev-parse", plan["baseline"]).decode().strip()
     archive = private / "source.tar"
     with archive.open("wb") as file:
-        subprocess.run(["git", "archive", plan["baseline"]], cwd=ROOT, stdout=file, check=True)
+        subprocess.run(["git", "archive", baseline], cwd=ROOT, stdout=file, check=True)
     full = private / "full"
     full.mkdir()
     subprocess.run(["tar", "-xf", str(archive), "-C", str(full)], check=True)
@@ -151,7 +152,7 @@ def prepare(work: Path, plan: dict, plan_path: Path = PLAN) -> None:
         for p in (full / "scripts/agent-experience-evals").glob("guidance*"):
             if p.is_file():
                 p.unlink()
-    docs = {path for path in tracked(ROOT, plan["baseline"]) if guidance(path)}
+    docs = {path for path in tracked(ROOT, baseline) if guidance(path)}
     private_seed = uuid.uuid4().hex
     rng = random.Random(plan["seed"])
     matrix = []
@@ -201,7 +202,9 @@ def prepare(work: Path, plan: dict, plan_path: Path = PLAN) -> None:
     (private / "runs").mkdir()
     save(private / "matrix.json", matrix)
     save(private / "frozen.json", {
-        "plan_sha256": digest(plan_path.read_bytes()), "runner_sha256": digest(Path(__file__).read_bytes())
+        "baseline_commit": baseline,
+        "plan_sha256": digest(plan_path.read_bytes()),
+        "runner_sha256": digest(Path(__file__).read_bytes()),
     })
     print(f"Prepared {len(matrix)} clean checkouts. Matching non-guidance trees verified.")
 
@@ -444,9 +447,9 @@ def main() -> None:
     if args.action == "seal":
         if wanted["plan_sha256"] != actual["plan_sha256"] or any((work / "private/runs").glob("*/reserved")):
             raise ValueError("cannot revise preflight code after any model starts or change the registered plan")
-        save(frozen, actual)
+        save(frozen, wanted | actual)
         return
-    if wanted != actual:
+    if {k: wanted.get(k) for k in actual} != actual:
         raise ValueError("frozen plan or runner changed")
     matrix = json.loads((work / "private/matrix.json").read_text())
     if args.action == "preflight":

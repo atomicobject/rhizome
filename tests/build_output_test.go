@@ -123,22 +123,24 @@ func TestRepositoryLauncherUsesNewestExecutable(t *testing.T) {
 
 	install := func(name, output string, modified time.Time) {
 		path := filepath.Join(bin, name)
-		body := "#!/bin/sh\nprintf '%s\\n' '" + output + "' \"$@\"\n"
+		body := "#!/bin/sh\nprintf '%s\\nskip=%s\\n' '" + output + "' \"${RZM_SKIP_REPO_DELEGATE:-}\"\nprintf '%s\\n' \"$@\"\n"
 		require.NoError(t, os.WriteFile(path, []byte(body), 0o755))
 		require.NoError(t, os.Chtimes(path, modified, modified))
 	}
-	expect := func(label string) {
-		out, err := exec.Command(script, "--version", "two words").CombinedOutput()
+	expect := func(label, skip string) {
+		cmd := exec.Command(script, "--version", "two words")
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+		out, err := cmd.CombinedOutput()
 		require.NoError(t, err, "%s", out)
-		require.Equal(t, label+"\n--version\ntwo words\n", string(out))
+		require.Equal(t, label+"\nskip="+skip+"\n--version\ntwo words\n", string(out))
 	}
 
 	install("rzm-cli", "cli", time.Unix(100, 0))
-	expect("cli")
+	expect("cli", "1")
 	install("rzm", "web", time.Unix(200, 0))
-	expect("web")
+	expect("web", "")
 	install("rzm-cli", "new cli", time.Unix(300, 0))
-	expect("new cli")
+	expect("new cli", "1")
 	require.NoError(t, os.Remove(filepath.Join(bin, "rzm-cli")))
-	expect("web")
+	expect("web", "")
 }
