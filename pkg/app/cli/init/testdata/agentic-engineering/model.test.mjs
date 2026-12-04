@@ -276,6 +276,15 @@ test('ledgerRows, driftGrid, cadence, upkeep, and releaseWindow read the whole c
   assert.deepEqual(noTags.efforts.map(e => e.id), ['EFF-2']);
 });
 
+test('a branch-only effort reaches its spec through a bare-basename link or a story new on the branch', () => {
+  const branchEffort = (path, extra) => ({ name: `feature/${path}`, kinds: ['branch'], tip: 'f00', tipDate: '2026-12-02T10:00:00Z', worktree: null, pr: null, specs: [],
+    efforts: [{ path, change: 'added', id: path, name: path, status: 'active', stories: [], ...extra }] });
+  const live = { ...LIVE, refs: [branchEffort('docs/efforts/basename.md', { governingSpecs: ['booking.md'] }), branchEffort('docs/efforts/new-story.md', { stories: ['SPEC-0002-US1'] })] };
+  const rows = m.ledgerRows(m.buildContext(m.normalizePortfolio(DATA), live, HISTORY, { now: NOW }));
+  assert.ok(rows[0].efforts.some(e => e.id === 'docs/efforts/basename.md'), '[[booking]] resolves to SPEC-0001');
+  assert.ok(rows[1].efforts.some(e => e.id === 'docs/efforts/new-story.md'), 'SPEC-0002-US1 is new on the branch');
+});
+
 test('evidence edge cases: approval text, gates, grid precedence, dates, and owners', () => {
   assert.ok(m.approvalStated('Approved by Ada on 2026-12-01: "go ahead".'));
   for (const none of ['No approver recorded.', '<!-- guidance -->', '', 'Pending review.', '- not yet approved']) assert.ok(!m.approvalStated(none), none);

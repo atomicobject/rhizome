@@ -294,8 +294,10 @@ export function buildContext(portfolio, live = null, history = null, opts = {}) 
   const now = new Date(opts.now ?? Date.now());
   const efforts = portfolio.efforts.map(e => ({ ...e }));
   const effortsByPath = new Map(efforts.map(e => [e.path, e]));
-  // A branch snapshot names governing specs by id or by note path; the index names them by id.
+  // A branch snapshot names governing specs by id, by note path, or by a bare `[[basename]]` link; the index names them by id.
   const specIdByPath = new Map(portfolio.specs.map(s => [s.path, s.id]));
+  const baseNames = portfolio.specs.map(s => s.path.split('/').pop() ?? s.path);
+  portfolio.specs.forEach((s, i) => { if (baseNames.indexOf(baseNames[i]) === baseNames.lastIndexOf(baseNames[i])) specIdByPath.set(baseNames[i], s.id); });
   /** @type {Map<string, { ref: LiveRef, snapshot: RefEffort }[]>} */
   const liveByPath = new Map();
   for (const ref of live?.refs ?? []) {
@@ -601,7 +603,8 @@ function effortDate(e, ctx) {
 export function ledgerRows(ctx) {
   const effortsBySpec = new Map();
   for (const e of ctx.efforts) {
-    const specs = new Set([...e.governingSpecs, ...frozenScope(e, ctx).map(id => ctx.storiesById.get(id)?.specId).filter(Boolean)]);
+    // A story new on a branch is not in the index yet; its id names its spec.
+    const specs = new Set([...e.governingSpecs, ...frozenScope(e, ctx).map(id => ctx.storiesById.get(id)?.specId ?? id.match(/^(.*)-US\d+$/)?.[1]).filter(Boolean)]);
     for (const id of specs) {
       if (!effortsBySpec.has(id)) effortsBySpec.set(id, []);
       effortsBySpec.get(id).push(e);
