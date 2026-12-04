@@ -9,6 +9,7 @@ summary: Rebuild the Agentic Engineering starter's Delivery experience, skill, a
 governing-specs:
   - "[[agentic-engineering-delivery|SPEC-0143]]"
 closed-at: "2026-12-04T11:31:29Z"
+pull-requests: ["#201"]
 ---
 
 # Agentic Engineering overhaul
@@ -93,7 +94,7 @@ See SPEC-0143's Decisions section for the product decisions. Delivery decisions 
 
 - [x] Every frozen story delivered or carried as a deviation
 - [x] Gates, browser verification, and reviews recorded
-- [ ] Pull request recorded
+- [x] Pull request recorded
 
 Carried forward on 2026-12-04: Pull request recorded: the pull request opens after this closure; its number is added with effort-close --pull-requests (docs/engineering/release.md).
 
