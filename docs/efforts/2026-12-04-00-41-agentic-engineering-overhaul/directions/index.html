@@ -307,11 +307,11 @@ footer.end { padding: 36px 0 40px; color: var(--muted); font-size: 13px; line-he
   <div class="ship">
     <nav class="rail" aria-label="The new Delivery sidebar">
       <div class="rail__vault">Delivery<span>Agentic Engineering</span></div>
-      <a href="#part-home">Home<span>Needs you · In flight · Since the last release</span></a>
+      <a href="#part-home">Home<span>Facts · Needs you · Waiting on you · Only you · Since the last release</span></a>
       <a href="#part-work">Work<span>In flight · Owed checks · Shipped</span></a>
-      <a href="#part-specs">Specs<span>Ledger · Next · Areas</span></a>
+      <a href="#part-specs">Specs<span>Atlas · Ledger · Next · Areas</span></a>
       <a href="#part-decisions">Decisions<span>Waiting · Log · Open questions</span></a>
-      <a href="#part-upkeep">Upkeep<span>Drift · Unclosed · Record gaps</span></a>
+      <a href="#part-upkeep">Upkeep<span>Settle · Drift · Unclosed · Record gaps</span></a>
       <p class="rail__foot">Tabs the data cannot fill are left out. Areas appears only when a repository has feature areas.</p>
     </nav>
 
@@ -335,10 +335,11 @@ footer.end { padding: 36px 0 40px; color: var(--muted); font-size: 13px; line-he
       </div>
 
       <div class="visuals">
-        <h3>Six visuals, each with a table twin</h3>
+        <h3>Seven visuals, each with a table twin</h3>
         <ol>
+          <li><b>Spec atlas</b> in Specs › Atlas: one tile per spec grouped by kind, one square per story painted by delivery state, with Story status, Efforts and Last updated lenses and a recent-efforts rail that traces the specs an effort crossed.<span class="from">Fable Atlas, chosen by all three designers.</span></li>
           <li><b>Contract ledger</b> in Specs › Ledger: one row per spec, a cell per story painted by delivery state, efforts as ticks on a shared time axis.<span class="from">Atlas story cells on the River's time axis.</span></li>
-          <li><b>Cadence strip</b> in Work › Shipped: efforts per landing week with release tags.<span class="from">River and Dispatch weekly counts.</span></li>
+          <li><b>Shipped river</b> in Work › Shipped: one dot per effort in its landing week, styled by closure state, with dashed release rules.<span class="from">Fable River; Opus River and Neon Dispatch weekly counts.</span></li>
           <li><b>Drift grid</b> in Upkeep › Drift: authored × derived story state as a 3 × 3 grid of numerals.<span class="from">Fable's council proposal; the Desks' Reconcile lists.</span></li>
           <li><b>Gate track</b> on In flight rows and the effort header: frozen scope, plan approval, closed, PR, checks, review, landed, owed.<span class="from">Fable's council proposal; Neon Dispatch's lifecycle spine is its closest prototype.</span></li>
           <li><b>Trace</b>, a hidden page: spec → story → criterion → effort → PR → code files that cite the id.<span class="from">Neon Atlas's hop explorer; Fable's proof chain.</span></li>
@@ -353,7 +354,7 @@ footer.end { padding: 36px 0 40px; color: var(--muted); font-size: 13px; line-he
     <div class="part" id="part-home">
       <div><p class="part__name">Home</p><p class="part__tabs">No tabs</p></div>
       <div class="part__body">
-        <p>Notices, then <b>Needs you</b> (merge-ready pull requests, decisions waiting, owed checks on landed work, stalled branches, one bulk row for stories to settle), then <b>In flight</b> with a gate track per effort, <b>Contracts at a glance</b> as three linked counts, and <b>Since the last release</b> last.</p>
+        <p>One sentence of linked totals and a strip of facts (in review, owed checks, only you, stories to settle, unclosed efforts, latest landed), each opening its exact list. Then <b>Needs you</b>: at most seven numbered moves from fixed-priority signals, where a signal with many rows becomes one row that opens its list. Then <b>Waiting on you</b> (pull requests and branches with a gate track and the next gate), <b>Only you can do these</b> (human-only checks), <b>Contracts at a glance</b>, and <b>Since the last release</b> last.</p>
         <p class="part__from">From the Desk prototypes: Fable's "Next up" and trays, Opus's numbered moves with a reason and a request, Neon's standing strip. "Since the last release" comes from the River and Dispatch.</p>
       </div>
       <div class="part__shots">
@@ -371,10 +372,10 @@ footer.end { padding: 36px 0 40px; color: var(--muted); font-size: 13px; line-he
       </div>
     </div>
     <div class="part" id="part-specs">
-      <div><p class="part__name">Specs</p><p class="part__tabs">Ledger · Next · Areas</p></div>
+      <div><p class="part__name">Specs</p><p class="part__tabs">Atlas · Ledger · Next · Areas</p></div>
       <div class="part__body">
-        <p>The contract ledger shows every spec and every story at once. Next lists ready stories that no effort has picked up. Areas appears only when a repository writes feature areas.</p>
-        <p class="part__from">The Atlas prototypes proved a whole-corpus picture reads at 134 specs; the ledger keeps their per-story cells and drops the treemap. Next is Opus Atlas's frontier.</p>
+        <p>The Atlas shows every spec and every story at once as tiles; the Ledger is its table twin with efforts on a time axis. Next lists ready stories that no effort has picked up, leaving out retired specs. Areas appears only when a repository writes feature areas.</p>
+        <p class="part__from">The Atlas prototypes proved a whole-corpus picture reads at 134 specs. Fable's tile grid shipped; Opus's treemap stays here as an alternative lens. Next is Opus Atlas's frontier.</p>
       </div>
       <div class="part__shots">
         <figure class="shot"><a class="frame" href="concepts/fable-atlas/index.html"><picture><source srcset="concepts/fable-atlas/home-dark.png" media="(prefers-color-scheme: dark)"><img src="concepts/fable-atlas/home.png" alt="Fable's Atlas: every spec as a row of story squares, grouped by spec kind." width="1280" height="800" loading="lazy"></picture></a><figcaption>Fable Atlas, the map</figcaption></figure>
@@ -389,9 +390,9 @@ footer.end { padding: 36px 0 40px; color: var(--muted); font-size: 13px; line-he
       <div class="part__shots"><div class="noshot">No prototype: the snapshot held no decision records to draw.</div></div>
     </div>
     <div class="part" id="part-upkeep">
-      <div><p class="part__name">Upkeep</p><p class="part__tabs">Drift · Unclosed · Record gaps</p></div>
+      <div><p class="part__name">Upkeep</p><p class="part__tabs">Settle · Drift · Unclosed · Record gaps</p></div>
       <div class="part__body">
-        <p>Where the record disagrees with the evidence: stories delivered but not settled, complete efforts with unchecked closure items, efforts with no recorded plan approval or pull request. Each row carries a fix, sent as a request.</p>
+        <p>Where the record disagrees with the evidence. Settle leads: stories delivered but never marked satisfied, grouped by spec, with a dry-run settle preview. Drift is a grid of authored status against derived state, then complete efforts with unchecked closure items, and record gaps such as a missing plan approval or pull request. Each group carries one fix, sent as a request.</p>
         <p class="part__from">From Opus Desk's Reconcile area, Fable Desk's "The record owes", and Neon Desk's Story drift and Closure hygiene. Record gaps echoes Fable River's Record over time.</p>
       </div>
       <div class="part__shots">
