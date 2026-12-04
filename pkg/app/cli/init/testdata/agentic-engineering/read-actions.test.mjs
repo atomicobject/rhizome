@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { checksOf, inFlight, recordKind, snapshot } from '../../templates/starters/agentic-engineering/module/scripts/in-flight.mjs';
 import { history } from '../../templates/starters/agentic-engineering/module/scripts/history.mjs';
 import { Refused, catFile } from '../../templates/starters/agentic-engineering/module/scripts/lib/git.mjs';
+import { summarize } from '../../templates/starters/agentic-engineering/module/scripts/drift.mjs';
 import { show } from '../../templates/starters/agentic-engineering/module/scripts/show.mjs';
 import { setupGaps, status } from '../../templates/starters/agentic-engineering/module/scripts/status.mjs';
 
@@ -330,6 +331,19 @@ test('record kinds, snapshots, check rollups, and setup gaps', t => {
   writeFileSync(join(root, 'docs/engineering/quality-gates.md'), '# Gates\n\nSee [testing](testing-policy.md).\n\n| Fast | `[lint command]` |\n| Full | `make check` |\n');
   writeFileSync(join(root, 'docs/engineering/review-and-approval.md'), '# Review\n\n| Automated review | `[review tool or command]` | `greptile` |\n');
   assert.deepEqual(setupGaps(root).map(g => [g.file.split('/').pop(), g.line, g.text]), [['quality-gates.md', 5, '[lint command]'], ['review-and-approval.md', 3, '[review tool or command]']]);
+});
+
+test('a whole-corpus drift gives counts, drift ids, and the first rows of each Upkeep kind', () => {
+  const ids = n => Array.from({ length: n }, (_, i) => `SPEC-1-US${i + 1}`);
+  const rows = n => ids(n).map(key => ({ kind: 'k', key }));
+  const cells = { draft: { open: ids(2), 'in-flight': [], delivered: ids(12) }, ready: { open: [], 'in-flight': [], delivered: [] }, satisfied: { open: [], 'in-flight': [], delivered: [] } };
+  const out = summarize({ read: { graph: true }, statusByPosition: {}, grid: { rows: [], cols: [], cells, drift: [['draft', 'delivered']], total: 14 }, upkeep: { drift: rows(12), unclosed: rows(3), recordGaps: [] } });
+  assert.equal(out.grid.cells, undefined);
+  assert.deepEqual(out.grid.counts.draft, { open: 2, 'in-flight': 0, delivered: 12 });
+  assert.deepEqual(out.grid.driftIds, { 'draft→delivered': ids(12) });
+  assert.deepEqual(out.upkeep.counts, { drift: 12, unclosed: 3, recordGaps: 0 });
+  assert.deepEqual([out.upkeep.drift.length, out.upkeep.unclosed.length], [10, 3]);
+  assert.match(out.upkeep.more, /pass full: true/);
 });
 
 test('read actions run when started through a symbolic link', t => {
