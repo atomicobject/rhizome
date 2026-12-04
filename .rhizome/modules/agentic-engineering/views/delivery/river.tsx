@@ -42,11 +42,16 @@ function River({ ctx, data }: { ctx: Context; data: ReturnType<typeof cadence> }
   const chart = useChart(data.weeks.reduce((n, w) => n + w.efforts.length, 0));
   const width = Math.max(320, chart.width || 900);
   const gaps = cols.filter((c) => c.kind === "gap").length;
+  // Gaps take 30px while weeks are wider; on a narrow page they shrink to a week's width so the
+  // whole timeline fits without scrolling.
+  const wide = Math.floor((width - 8 - gaps * 30) / Math.max(1, cols.length - gaps));
   const colW = Math.max(
-    26,
-    Math.min(96, Math.floor((width - 8 - gaps * 30) / Math.max(1, cols.length - gaps))),
+    16,
+    Math.min(96, wide >= 30 ? wide : Math.floor((width - 8) / Math.max(1, cols.length))),
   );
-  const step = 10;
+  // Narrow weeks pack their dots closer so a phone-width page still shows every week.
+  const step = colW >= 26 ? 10 : 8;
+  const r = step === 10 ? 3.6 : 3;
   const perRow = Math.max(2, Math.min(6, Math.floor((colW - 6) / step)));
   const tallest = Math.max(1, ...data.weeks.map((w) => Math.ceil(w.efforts.length / perRow)));
   // Release labels sit in up to two rows above the tallest stack, clear of the tab bar.
@@ -63,7 +68,7 @@ function River({ ctx, data }: { ctx: Context; data: ReturnType<typeof cadence> }
       c.week.efforts.forEach((e, i) => {
         marks.push({
           e,
-          x: x + (i % perRow) * step + 5,
+          x: x + (i % perRow) * step + step / 2,
           y: base - 6 - Math.floor(i / perRow) * step,
         });
       });
@@ -72,23 +77,36 @@ function River({ ctx, data }: { ctx: Context; data: ReturnType<typeof cadence> }
   }
   const ruleX = (date: string) => {
     const week = data.weeks.find((w) => w.start <= date && date < addDays(w.start, 7));
-    return week && xs.has(week.start) ? xs.get(week.start)! + perRow * step + 2 : null;
+    return week && xs.has(week.start)
+      ? xs.get(week.start)! + Math.min(colW - 1, perRow * step + 2)
+      : null;
   };
-  // Tags whose rules fall within a label's width share one label ("v0.53.0, v0.54.0"); neighbouring
-  // labels alternate between two rows.
-  const rules: { x: number; names: string[] }[] = [];
+  // Each tag keeps its rule. Its label takes the first of two rows where it clears the label before
+  // it; with no room in either, it joins the label to its left ("v0.53.0, v0.54.0").
+  const CH = 6.4;
+  const spanOf = (at: number, text: string) => {
+    const w = text.length * CH;
+    const anchor = at - w / 2 < 0 ? "start" : at + w / 2 > x ? "end" : "middle";
+    const left = anchor === "start" ? at : anchor === "end" ? at - w : at - w / 2;
+    return { anchor, left, right: left + w } as const;
+  };
+  const rules: { x: number; xs: number[]; names: string[]; row: number }[] = [];
+  const ends = [-Infinity, -Infinity];
   for (const t of [...data.tags].sort((a, b) => a.date.localeCompare(b.date))) {
     const rx = ruleX(t.date.slice(0, 10));
     if (rx === null) continue;
+    const span = spanOf(rx, t.name);
+    const row = ends.findIndex((end) => span.left >= end + 6);
     const last = rules[rules.length - 1];
-    if (last && rx - last.x < 24) last.names.push(t.name);
-    else rules.push({ x: rx, names: [t.name] });
+    if (row < 0 && last) {
+      last.xs.push(rx);
+      last.names.push(t.name);
+      ends[last.row] = spanOf(last.x, last.names.join(", ")).right;
+      continue;
+    }
+    rules.push({ x: rx, xs: [rx], names: [t.name], row: Math.max(0, row) });
+    ends[Math.max(0, row)] = span.right;
   }
-  const labelRow = rules.map(() => 0);
-  rules.forEach((rule, k) => {
-    if (k && rule.x - rules[k - 1].x < 9 * rules[k - 1].names.join(", ").length && !labelRow[k - 1])
-      labelRow[k] = 1;
-  });
   // Axis labels (weeks and folded gaps) are thinned so none overlaps the one before it.
   let lastEnd = -Infinity;
   const labelled = new Set<number>();
@@ -103,19 +121,22 @@ function River({ ctx, data }: { ctx: Context; data: ReturnType<typeof cadence> }
     <ChartBox chart={chart} label="Efforts landed per week" className="aed-river">
       <svg width={x + 4} height={height} role="presentation">
         <line className="aed-base" x1={0} x2={x} y1={base} y2={base} />
-        {rules.map((rule, k) => (
+        {rules.map((rule) => (
           <g key={rule.names.join()}>
-            <line
-              className="aed-rule"
-              x1={rule.x}
-              x2={rule.x}
-              y1={16 + labelRow[k] * 13}
-              y2={base}
-            />
+            {rule.xs.map((rx, j) => (
+              <line
+                key={j}
+                className="aed-rule"
+                x1={rx}
+                x2={rx}
+                y1={16 + rule.row * 13}
+                y2={base}
+              />
+            ))}
             <text
               x={rule.x}
-              y={12 + labelRow[k] * 13}
-              textAnchor={rule.x < 30 ? "start" : rule.x > x - 30 ? "end" : "middle"}
+              y={12 + rule.row * 13}
+              textAnchor={spanOf(rule.x, rule.names.join(", ")).anchor}
               className="aed-axis"
             >
               {rule.names.join(", ")}
@@ -167,8 +188,8 @@ function River({ ctx, data }: { ctx: Context; data: ReturnType<typeof cadence> }
                 () => nav.openNode({ notePath: m.e.path, kind: "note" }),
               )}
             >
-              <circle className="aed-dot-ring" cx={m.x} cy={m.y} r={6} />
-              <circle className={dot.cls} cx={m.x} cy={m.y} r={3.6} />
+              <circle className="aed-dot-ring" cx={m.x} cy={m.y} r={r + 2.4} />
+              <circle className={dot.cls} cx={m.x} cy={m.y} r={r} />
             </g>
           );
         })}
