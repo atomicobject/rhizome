@@ -498,3 +498,13 @@ test('a branch reader shows gates only for the commit and ref it was opened at',
   assert.equal(m.snapshotEntry(ctx, 'docs/efforts/e3.md', 'older', 'feature/cancel'), null, 'the branch moved on since the link was made');
   assert.equal(m.snapshotEntry(ctx, 'docs/efforts/e3.md', 'abc', 'someone:feature/cancel'), null, 'another ref at the same commit');
 });
+
+test('stories share one caption only when they have the same efforts and the same delivery evidence', () => {
+  // EFF-1 delivered US1 and US2 on main; its branch copy adds US3 under an open pull request.
+  const live = { ...LIVE, refs: [{ ...LIVE.refs[0], name: 'feature/more', pr: { ...LIVE.refs[0].pr, number: 9 },
+    efforts: [{ path: 'docs/efforts/e1.md', change: 'modified', id: 'EFF-1', name: 'Book', status: 'complete', defaultStatus: 'complete', stories: ['SPEC-0001-US1', 'SPEC-0001-US2', 'SPEC-0001-US3'] }] }] };
+  const ctx = m.buildContext(m.normalizePortfolio(DATA), live, HISTORY, { now: NOW });
+  assert.deepEqual(m.storyEfforts(ctx, 'SPEC-0001-US3').map(e => e.id), ['EFF-1']);
+  assert.equal(m.sharedStoryEfforts(ctx, ['SPEC-0001-US1', 'SPEC-0001-US3']), null, 'US1 was delivered on main; US3 is only on the branch');
+  assert.deepEqual(m.sharedStoryEfforts(ctx, ['SPEC-0001-US1', 'SPEC-0001-US2'])?.map(e => e.id), ['EFF-1']);
+});

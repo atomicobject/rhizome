@@ -14,7 +14,14 @@ import {
   useViewContext,
   useViewParams,
 } from "@rhizome/kit";
-import { deliveredWith, ledgerRows, liveEntry, storyState } from "./lib/model.mjs";
+import {
+  deliveredWith,
+  ledgerRows,
+  liveEntry,
+  sharedStoryEfforts,
+  storyEfforts,
+  storyState,
+} from "./lib/model.mjs";
 import { openEffort, recordDecision, request } from "./lib/requests.mjs";
 import { useDelivery, type Context, type Effort } from "./data.tsx";
 import { Locator, kindLabel } from "./atlas.tsx";
@@ -204,15 +211,6 @@ function Story({
 }
 
 /**
- * The efforts behind a story: those that delivered it on the default branch, as Settle and Upkeep
- * cite them, else those carrying it now.
- */
-function storyEfforts(ctx: Context, storyId: string) {
-  const delivered = ctx.deliveredBy.get(storyId) ?? [];
-  return delivered.length ? delivered : (ctx.frozenBy.get(storyId) ?? []);
-}
-
-/**
  * An effort behind a story: its title, its pull request, and where it is. An effort that delivered
  * the story cites its delivery pull requests and opens its note; one in flight cites its open one.
  */
@@ -306,14 +304,13 @@ export default function SpecPage() {
   const questions = questionsOf(spec?.openQuestions?.content);
   const locator = { id: spec?.id, title: spec?.title, path };
   const retired = spec?.specStatus === "archived" || spec?.specStatus === "superseded";
-  // When every story was frozen by the same efforts, they are named once above the stories.
-  const frozen = stories.map((s) => (ctx ? storyEfforts(ctx, s.id) : []));
-  const sharedEfforts =
-    stories.length > 1 &&
-    frozen[0].length > 0 &&
-    frozen.every((f) => f.map((e) => e.path).join() === frozen[0].map((e) => e.path).join())
-      ? frozen[0]
-      : null;
+  // When every story has the same efforts and delivery evidence, they are named once above the stories.
+  const sharedEfforts = ctx
+    ? sharedStoryEfforts(
+        ctx,
+        stories.map((s) => s.id),
+      )
+    : null;
   const ready =
     ctx && !retired
       ? stories.filter(

@@ -448,6 +448,27 @@ export function snapshotEntry(ctx, path, sha, name) {
   return (ctx.liveByPath.get(path) ?? []).find(x => x.ref.tip === sha && x.ref.name === name) ?? null;
 }
 
+/**
+ * The efforts behind a story: those that delivered it on the default branch, as Settle and Upkeep
+ * cite them, else those carrying it now.
+ * @param {Context} ctx @param {string} storyId
+ */
+export function storyEfforts(ctx, storyId) {
+  const delivered = ctx.deliveredBy.get(storyId) ?? [];
+  return delivered.length ? delivered : (ctx.frozenBy.get(storyId) ?? []);
+}
+
+/**
+ * The efforts to name once for all of these stories, or null: only when every story has the same
+ * efforts with the same delivery evidence (each delivered it on the default branch, or each carries it).
+ * @param {Context} ctx @param {string[]} storyIds
+ */
+export function sharedStoryEfforts(ctx, storyIds) {
+  const key = id => storyEfforts(ctx, id).map(e => `${e.path}:${(ctx.deliveredBy.get(id) ?? []).includes(e)}`).join();
+  const first = storyIds.length > 1 ? key(storyIds[0]) : '';
+  return first && storyIds.every(id => key(id) === first) ? storyEfforts(ctx, storyIds[0]) : null;
+}
+
 /** Frozen story ids for an effort: its branch snapshot's when it is on a branch, else its default-branch copy's. */
 function frozenScope(effort, ctx) {
   const entry = liveEntry(effort, ctx);
