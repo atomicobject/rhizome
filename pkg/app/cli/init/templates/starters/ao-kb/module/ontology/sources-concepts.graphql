@@ -1,5 +1,5 @@
 """An AO KB Markdown source record. Archived files under sources/_raw hold the original evidence."""
-type Source @node(matches: ["sources/**/*.md AND NOT sources/_raw"], propertyCase: AS_DEFINED) @display(group: "Knowledge") {
+type Source @node(matches: ["sources/**/*.md AND NOT sources/_raw"], propertyCase: AS_DEFINED) @display(group: "Knowledge Base") {
   """AO logical source identity; native nodeId and path retain physical identity."""
   aoId: String @field(source: "id")
   """AO KB authored name; absent and unknown values are preserved without inferred defaults."""
@@ -43,7 +43,7 @@ type Source @node(matches: ["sources/**/*.md AND NOT sources/_raw"], propertyCas
 }
 
 """AO KB concept membership comes from authored links, never an inferred primary-concept assignment."""
-type Concept @node(paths: ["concepts/**/*.md"], propertyCase: AS_DEFINED) @display(group: "Knowledge") {
+type Concept @node(paths: ["concepts/**/*.md"], propertyCase: AS_DEFINED) @display(group: "Knowledge Base") {
   """AO KB authored id; absent and unknown values are preserved without inferred defaults."""
   aoId: String @field(source: "id")
   """AO KB authored name; absent and unknown values are preserved without inferred defaults."""
@@ -73,7 +73,7 @@ type Concept @node(paths: ["concepts/**/*.md"], propertyCase: AS_DEFINED) @displ
 }
 
 """A concept's explicit ## Related Concepts section; these links are relatedness, not support."""
-type RelatedConcepts implements Section @node(locator: EMBEDDED) @display(group: "Knowledge") {
+type RelatedConcepts implements Section @node(locator: EMBEDDED) @display(group: "Knowledge Base") {
   """Resolved concept links in this section only. Graph membership deduplicates repeated targets."""
   relatedConcepts: [Concept!] @neighbors(direction: OUTBOUND, type: "Concept", scope: SUBTREE)
 }

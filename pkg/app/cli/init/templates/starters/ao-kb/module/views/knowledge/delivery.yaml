@@ -6,7 +6,7 @@ source:
   entry: delivery.tsx
 mount:
   kind: standalone
-  group: Knowledge
+  group: Knowledge Base
   order: 25
 params:
   - { name: tab, kind: string, default: scope }
