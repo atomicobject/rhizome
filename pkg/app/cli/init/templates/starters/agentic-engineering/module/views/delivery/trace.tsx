@@ -15,9 +15,13 @@ import { ChartBox, useChart } from "./lib/chart.tsx";
 import { useDelivery, type Context, type Effort, type Story } from "./data.tsx";
 import {
   AreaHeader,
+  EffortLink,
   Notices,
   Page,
   RecordLink,
+  STANDALONE,
+  VIEW,
+  branchParams,
   StateMark,
   StoryLink,
   Twin,
@@ -266,20 +270,33 @@ export default function Trace() {
           <section className="aed-hop" aria-label="Efforts">
             <h2>Efforts {columns[3].total}</h2>
             <ul>
-              {shownEfforts.map((e, i) => (
-                <li key={e.path} data-focus={lit?.has(e.path) ? "" : undefined}>
-                  <span
-                    {...chart.item(
-                      shownStories.length + i,
-                      `${e.id} ${e.name}: ${ctx.positions.get(e.path)?.label}`,
-                      () => nav.openNode(noteRef(e.path)),
-                    )}
-                  >
-                    <RecordLink path={e.path}>{e.name}</RecordLink>
-                  </span>{" "}
-                  <span className="aed-faint">{ctx.positions.get(e.path)?.label}</span>
-                </li>
-              ))}
+              {shownEfforts.map((e, i) => {
+                // A branch-only effort is not indexed; it opens from the branch it was read on.
+                const entry = e.onDefault ? null : liveEntry(e, ctx);
+                return (
+                  <li key={e.path} data-focus={lit?.has(e.path) ? "" : undefined}>
+                    <span
+                      {...chart.item(
+                        shownStories.length + i,
+                        `${e.id} ${e.name}: ${ctx.positions.get(e.path)?.label}`,
+                        () =>
+                          entry
+                            ? nav.openView(
+                                VIEW.branch,
+                                STANDALONE,
+                                branchParams(e.path, entry.ref.name, entry.ref.tip),
+                              )
+                            : nav.openNode(noteRef(e.path)),
+                      )}
+                    >
+                      <EffortLink effort={e} refName={entry?.ref.name} tip={entry?.ref.tip}>
+                        {e.name}
+                      </EffortLink>
+                    </span>{" "}
+                    <span className="aed-faint">{ctx.positions.get(e.path)?.label}</span>
+                  </li>
+                );
+              })}
               {more(efforts.length)}
               {!efforts.length && (
                 <li className="aed-muted">No effort has frozen these stories.</li>

@@ -265,13 +265,19 @@ function LineageRows({
 }) {
   return (
     <ol className="aed-rows aed-lineage">
-      {row.efforts.map((e) => (
-        <li key={e.path} className="aed-row-head">
-          <span className="aed-num aed-muted aed-lineage-day">{day(e.date)}</span>
-          <RecordLink path={e.path}>{e.name}</RecordLink>
-          <span className="aed-faint">{ctx.positions.get(e.path)?.label}</span>
-        </li>
-      ))}
+      {row.efforts.map((e) => {
+        const effort = ctx.effortsByPath.get(e.path);
+        const entry = effort ? liveEntry(effort, ctx) : null;
+        return (
+          <li key={e.path} className="aed-row-head">
+            <span className="aed-num aed-muted aed-lineage-day">{day(e.date)}</span>
+            <EffortLink effort={effort ?? e} refName={entry?.ref.name} tip={entry?.ref.tip}>
+              {e.name}
+            </EffortLink>
+            <span className="aed-faint">{ctx.positions.get(e.path)?.label}</span>
+          </li>
+        );
+      })}
     </ol>
   );
 }
