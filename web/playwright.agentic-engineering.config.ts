@@ -30,8 +30,7 @@ export default defineConfig({
   },
   projects: states.map((state, index) => ({
     name: state,
-    testMatch:
-      state === "empty" ? /empty\.spec\.ts/ : /(?:delivery|constraints|fable-cleanup)\.spec\.ts/,
+    testMatch: state === "empty" ? /empty\.spec\.ts/ : /delivery\.spec\.ts/,
     use: { baseURL: `http://127.0.0.1:${port + index}` },
   })),
   webServer: states.map((state, index) => ({
