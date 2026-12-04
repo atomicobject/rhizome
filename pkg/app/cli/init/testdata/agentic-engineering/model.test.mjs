@@ -123,6 +123,14 @@ test('normalizePortfolio keeps summaries and defaults decision status to accepte
   const workspace = m.normalizePortfolio({ effort: [{ id: 'EFF-W', status: 'complete', ref: ref('docs/efforts/w/x-effort.html', 'EffortWorkspace'),
     frozenScope: { storiesInScopeFrozen: { content: '[[s#^SPEC-0001-US1|A]]' }, closureChecklist: { content: '- [ ] Ship' }, planApproval: null } }] }).efforts[0];
   assert.deepEqual([workspace.form, workspace.frozenStories, workspace.closure], ['workspace', ['SPEC-0001-US1'], { checked: 0, unchecked: 1 }], 'a workspace reads its selected frozen-scope material');
+  const logged = m.normalizePortfolio({ effort: [
+    { id: 'EFF-L', status: 'complete', ref: ref('docs/efforts/l/x-effort.html', 'EffortWorkspace'), workLog: { closureChecklist: { content: '- [x] Gates\n- [ ] Docs' } } },
+    { id: 'EFF-M', status: 'complete', ref: ref('docs/efforts/m/x-effort.html', 'EffortWorkspace'), workLog: { closureChecklist: { content: '- [x] Gates' } },
+      frozenScope: { storiesInScopeFrozen: { content: '[[s#^SPEC-0001-US1|A]]' }, closureChecklist: { content: '- [ ] Stale copy' }, planApproval: null } },
+  ] }).efforts;
+  assert.deepEqual(logged.map(e => [e.frozenStories, e.closure]), [[[], { checked: 1, unchecked: 1 }], [['SPEC-0001-US1'], { checked: 1, unchecked: 0 }]],
+    'a workspace reads its closure checklist from its work log, and frozen membership from its frozen scope');
+  assert.match(m.PORTFOLIO_QUERY, /workLog \{ closureChecklist \{ content \}/);
   assert.deepEqual(m.normalizePortfolio(null), { specs: [], stories: [], efforts: [], decisions: [], actionItems: [], owedRead: false });
 });
 

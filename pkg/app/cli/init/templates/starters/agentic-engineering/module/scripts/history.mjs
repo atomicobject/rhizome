@@ -9,7 +9,7 @@
 //
 //   node .rhizome/modules/agentic-engineering/scripts/history.mjs < /dev/null
 
-import { frozenSections, recordKind, snapshot } from './in-flight.mjs';
+import { frozenSections, recordKind, snapshot, workLogClosure } from './in-flight.mjs';
 import { EFFORTS_DIR, catFile, defaultBranch, git, isGitRepo, isMain, runAction } from './lib/git.mjs';
 
 const TAG_LIMIT = 50;
@@ -78,12 +78,13 @@ function defaultEfforts(root, tip) {
   const blobs = catFile(root, paths.map(at));
   /** @type {Record<string, ReturnType<typeof snapshot>>} */
   const out = Object.fromEntries(paths.map(path => [path, snapshot(path, blobs.get(at(path))?.data.toString('utf8') ?? '')]));
-  const materials = catFile(root, Object.values(out).flatMap(e => (e.frozenScopePath ? [at(e.frozenScopePath)] : [])));
+  const materials = catFile(root, Object.values(out).flatMap(e => [e.frozenScopePath, e.workLogPath].filter(Boolean).map(at)));
   for (const e of Object.values(out)) {
     if (e.stories) continue;
     const obj = e.frozenScopePath ? materials.get(at(e.frozenScopePath)) : null;
     Object.assign(e, obj?.type === 'blob' ? frozenSections(obj.data.toString('utf8'))
-      : { stories: [], scopeUnread: e.frozenScopePath ? `selected material ${e.frozenScopePath} not found` : 'no frozen-scope material selected' });
+      : { stories: [], scopeUnread: e.frozenScopePath ? `selected material ${e.frozenScopePath} not found` : 'no frozen-scope material selected' },
+    workLogClosure(e, materials.get(at(e.workLogPath))));
   }
   return out;
 }

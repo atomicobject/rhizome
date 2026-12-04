@@ -71,7 +71,7 @@ export const PORTFOLIO_QUERY = `query AgenticEngineeringPortfolio {
     governingSpecs { id }
     ... on Node { title ${NODE} }
     ... on EffortNote { storiesInScopeFrozen { content } closureChecklist { content } planApproval { content } }
-    ... on EffortWorkspace { workLog { ... on Node { ${NODE} } } frozenScope { storiesInScopeFrozen { content } closureChecklist { content } planApproval { content } ... on Node { ${NODE} } } }
+    ... on EffortWorkspace { workLog { closureChecklist { content } ... on Node { ${NODE} } } frozenScope { storiesInScopeFrozen { content } closureChecklist { content } planApproval { content } ... on Node { ${NODE} } } }
   }
   decision(first: 5000) { status decided question by { displayName ... on Node { ${NODE} } } ... on Node { title ${NODE} } }
 }`;
@@ -311,15 +311,15 @@ export function normalizePortfolio(data) {
     const m = id.match(/^(.*)-US(\d+)$/);
     return { id, specId: m ? m[1] : '', n: m ? Number(m[2]) : 0, title: s.title ?? id, status: s.status ?? '', path: s.ref?.notePath ?? '' };
   });
-  // A workspace's frozen sections live in the material its entry selects as frozen scope.
-  const efforts = (d.effort ?? []).map(e => ({ e, scope: e.frozenScope ?? e, frozen: readFrozenScope((e.frozenScope ?? e).storiesInScopeFrozen?.content) })).map(({ e, scope, frozen }) => ({
+  // A workspace's frozen sections live in the material its entry selects as frozen scope; its closure checklist in its work log.
+  const efforts = (d.effort ?? []).map(e => ({ e, scope: e.frozenScope ?? e, log: e.workLog ?? e.frozenScope ?? e, frozen: readFrozenScope((e.frozenScope ?? e).storiesInScopeFrozen?.content) })).map(({ e, scope, log, frozen }) => ({
     id: e.id, name: e.name ?? e.title ?? e.id, path: e.ref?.notePath ?? '',
     form: /** @type {'note' | 'workspace'} */ (e.ref?.typeName === 'EffortWorkspace' ? 'workspace' : 'note'),
     status: e.status ?? '', createdAt: e.createdAt ?? null, planApprovedBy: e.planApprovedBy || null,
     planApprovalSection: approvalStated(scope.planApproval?.content), pullRequests: e.pullRequests ?? [], closedAt: e.closedAt ?? null,
     owner: person(e.owner), followsUp: e.followsUp?.id ?? null, governingSpecs: (e.governingSpecs ?? []).map(s => s.id),
     frozenStories: frozen.stories.map(x => x.id), frozenTextOnly: frozen.stories.filter(x => x.evidence === 'text').map(x => x.id), frozenRanges: frozen.ranges,
-    closure: scope.closureChecklist ? checklistCounts(scope.closureChecklist.content) : null, onDefault: true,
+    closure: log.closureChecklist ? checklistCounts(log.closureChecklist.content) : null, onDefault: true,
     // A workspace's owed checks live in the materials its entry links explicitly, never in folder neighbours.
     materials: [e.workLog, e.frozenScope].map(x => x?.ref?.notePath).filter(Boolean),
   }));
