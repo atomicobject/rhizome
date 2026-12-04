@@ -225,11 +225,11 @@ export class Plan {
     return `${hash.digest('hex').slice(0, 16)}.${Math.floor(this.at.getTime() / 1000)}`;
   }
 
-  /** Print the result; on apply, write every planned file or refuse. */
-  finish(input, extra = {}) {
+  /** Print the result, listing at most `limit` edits; on apply, write every planned file or refuse. The plan covers every edit. */
+  finish(input, extra = {}, limit = Infinity) {
     const dryRun = isDryRun(input);
     const plan = this.fingerprint();
-    const result = { dryRun, plan, edits: this.edits, ...extra };
+    const result = { dryRun, plan, edits: this.edits.slice(0, limit), ...extra };
     if (this.notes.length) result.notes = this.notes;
     if (this.refused.length) {
       result.refused = this.refused;

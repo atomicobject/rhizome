@@ -13,11 +13,14 @@
 // its Actual Delivered names, else the pull request of the commit that closed
 // it ("closed in"), else says the pull request is unknown; the commit that
 // added the effort is reported as `landed` only, since an effort often lands
-// planned and is delivered later.
+// planned and is delivered later. A whole-corpus run lists the first
+// LIMIT rows and edits beside `counts`; `full`, `stories`, or `effort` lists
+// every one. The plan always covers every edit.
 import { history } from './history.mjs';
 import { Plan, list, run, setStoryStatus, storyIndex, storyKey } from './write-lib.mjs';
 
 const UNSETTLED = new Set(['draft', 'ready']);
+const LIMIT = 20;
 
 run((input) => {
   const plan = new Plan(process.cwd(), input);
@@ -64,7 +67,14 @@ run((input) => {
     setStoryStatus(plan, stories.get(row.story), 'satisfied', `delivered by ${by}`);
   }
   if (textOnly.length) plan.notes.push(`${textOnly.length} ${textOnly.length === 1 ? 'story is' : 'stories are'} frozen only as plain-text ids and not flipped; name them in stories to settle them: ${textOnly.join(', ')}`);
-  plan.finish(input, { read: { git: true, defaultBranch: landed.branch }, stories: [...rows.values()] });
+  const all = [...rows.values()];
+  const limit = input.full === true || String(input.full) === 'true' || want || onlyStories.size ? Infinity : LIMIT;
+  /** @type {Record<string, number>} */
+  const bySpec = {};
+  for (const row of all) bySpec[row.spec] = (bySpec[row.spec] ?? 0) + 1;
+  const counts = { stories: all.length, link: all.length - all.filter((r) => r.evidence === 'text').length, text: all.filter((r) => r.evidence === 'text').length, edits: plan.edits.length, bySpec };
+  if (all.length > limit || plan.edits.length > limit) plan.notes.push(`showing ${Math.min(limit, all.length)} of ${all.length} stories and ${Math.min(limit, plan.edits.length)} of ${plan.edits.length} edits; pass full: true, stories, or effort to list them all (the plan covers every edit)`);
+  plan.finish(input, { read: { git: true, defaultBranch: landed.branch }, counts, stories: all.slice(0, limit) }, limit);
 });
 
 /** Every effort record committed on the default branch, as `history` reads it, with the commits that landed and closed it. */
