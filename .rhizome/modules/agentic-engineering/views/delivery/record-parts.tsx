@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { MarkdownDocument } from "@rhizome/kit/markdown";
 import { decisionHeading } from "./lib/model.mjs";
 import { day } from "./parts.tsx";
+import "./record.css";
 
 /** The `node(ref:)` argument for a view context ref. */
 export const refArg = (ref: object | null) =>

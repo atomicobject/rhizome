@@ -14,6 +14,7 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@rhizome/ui";
 import { applyPreview } from "./lib/requests.mjs";
 import "./delivery.css";
+import "./parts.css";
 
 export const GROUP = { kind: "group", group: "Delivery" } as const;
 export const STANDALONE = { kind: "standalone" } as const;
@@ -372,9 +373,10 @@ export function WritePreview({
   };
   const result = command.data;
   const edits = result?.edits ?? [];
-  const refused =
-    result?.refused ?? (command.error?.status === "refused" ? command.error.reason : null);
-  const missing = command.error && command.error.status === "error";
+  // `refused` is the action's own answer (stale plan, bad input); `notRun` is the runtime declining
+  // to run it at all (untrusted repository, action not installed), which falls back to a request.
+  const refused = result?.refused ?? null;
+  const notRun = command.error ? (command.error.reason ?? command.error.message) : null;
   return (
     <>
       <button type="button" className="aed-btn" onClick={run}>
@@ -396,12 +398,11 @@ export function WritePreview({
                 Refused: {Array.isArray(refused) ? refused.join("; ") : String(refused)}
               </p>
             )}
-            {missing && (
+            {notRun && (
               <>
                 <p className="aed-muted">
-                  The {action} action did not run ({command.error?.reason ?? command.error?.message}
-                  ). Hand the request to an agent instead; it previews the edits before applying
-                  them.
+                  The {action} action did not run: {notRun}. Hand the request to an agent instead;
+                  it previews the edits before applying them.
                 </p>
                 <Request text={fallback} />
               </>

@@ -108,12 +108,13 @@ function unalias(node: Record<string, unknown> | null): SpecRead | null {
 }
 
 /** A criterion's whole list item as Markdown: marker dropped, continuation lines dedented, and
- * the `verification::` hint left to its own line. The `summary` field stops at the first line. */
+ * the `verification::` hint and block anchors (`^id`) left out. The `summary` field is cut short. */
 function criterionText(content: string) {
   const [first, ...rest] = content.split("\n");
   const indent = first.match(/^\s*[-*+]\s+/)?.[0].length ?? 0;
   return [first.slice(indent), ...rest.map((l) => l.replace(new RegExp(`^ {0,${indent}}`), ""))]
     .filter((l) => !/^\s*verification::/.test(l))
+    .map((l) => l.replace(/\s+\^[\w-]+\s*$/, ""))
     .join("\n");
 }
 

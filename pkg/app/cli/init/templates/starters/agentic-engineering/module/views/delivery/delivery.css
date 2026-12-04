@@ -226,6 +226,7 @@ button.aed-title {
 .aed-notice {
   display: flex;
   flex-wrap: wrap;
+  overflow-wrap: anywhere;
   gap: 4px 8px;
   align-items: baseline;
   padding: 6px 10px;

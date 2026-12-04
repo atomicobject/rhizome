@@ -44,6 +44,8 @@ function readyRows(ctx: Context) {
 
 function NextTab({ ctx }: { ctx: Context }) {
   const groups = readyRows(ctx);
+  if (!groups.length)
+    return <p className="aed-cap">No story is authored ready and waiting for an effort.</p>;
   return (
     <>
       <p className="aed-cap">
@@ -133,7 +135,7 @@ export default function SpecsArea() {
     { value: "ledger", label: "Ledger", count: specs },
     { value: "next", label: "Next", count: ready },
     { value: "areas", label: "Areas", count: areaList.length },
-  ].filter((t) => t.count > 0);
+  ].filter((t) => t.value !== "areas" || t.count > 0);
   const tab = useTab(tabs);
   return (
     <Page>
@@ -148,7 +150,7 @@ export default function SpecsArea() {
           </>
         )}
       </AreaHeader>
-      {tabs.length > 0 && <AreaTabs label="Specs" tabs={tabs} value={tab} />}
+      {specs > 0 && <AreaTabs label="Specs" tabs={tabs} value={tab} />}
       <Notices items={notices} />
       {!ctx ? (
         <Section title="Specs" status={sectionStatus(query)} what="specs">

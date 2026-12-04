@@ -104,7 +104,7 @@ export default function DeliveryPanel() {
   const context = location.context;
   const path = context.kind === "node" ? context.ref.notePath : null;
   const isEffort = context.kind === "node" && /^Effort(Note|Workspace)$/.test(context.type ?? "");
-  const { ctx } = useDelivery({ live: isEffort, history: false });
+  const { ctx, query } = useDelivery({ live: isEffort, history: false });
   const markReady = useMarkReady();
   useEffect(() => {
     if (ctx) markReady();
@@ -184,6 +184,9 @@ export default function DeliveryPanel() {
           onKeyDown={(e) => e.key === "Escape" && setFind("")}
         />
       </form>
+      {query.error && (
+        <p className="aep-note">Could not read the portfolio: {query.error.message}</p>
+      )}
       {q && (
         <section className="aep-section" aria-label="Matches">
           <h2 className="aep-head">Matches {matches.length}</h2>

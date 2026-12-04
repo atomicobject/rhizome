@@ -128,7 +128,8 @@ export default function DecisionsArea() {
       label: "Open questions",
       count: questions.reduce((n, q) => n + q.items.length, 0),
     },
-  ].filter((t) => t.count > 0);
+  ];
+  const none = !decisions.length && !records.length && !questions.length;
   const tab = useTab(tabs);
   return (
     <Page>
@@ -150,13 +151,13 @@ export default function DecisionsArea() {
           </>
         )}
       </AreaHeader>
-      {tabs.length > 0 && <AreaTabs label="Decisions" tabs={tabs} value={tab} />}
+      {!none && <AreaTabs label="Decisions" tabs={tabs} value={tab} />}
       <Notices items={notices} />
       {!ctx ? (
         <Section title="Decisions" status={sectionStatus(query, extra)} what="decisions">
           {() => null}
         </Section>
-      ) : !tabs.length ? (
+      ) : none ? (
         <p className="aed-cap">
           No decisions are recorded yet. A decision is a list item under a spec's or effort's
           Decisions heading, with status, decided, by, question, and why; an agent records one in
@@ -165,7 +166,9 @@ export default function DecisionsArea() {
       ) : tab === "waiting" ? (
         <>
           <p className="aed-cap">
-            Proposed decisions, in the record that owns them. Only a person accepts one.
+            {waiting.length
+              ? "Proposed decisions, in the record that owns them. Only a person accepts one."
+              : "No decision is waiting. A decision with status proposed appears here until a person accepts it."}
           </p>
           <ul className="aed-rows">
             {waiting.map((d) => (
@@ -181,8 +184,9 @@ export default function DecisionsArea() {
       ) : tab === "log" ? (
         <>
           <p className="aed-cap">
-            Accepted and superseded decisions, newest first, with decision records under a decisions
-            folder (dated by their last-verified date).
+            {log.length
+              ? "Accepted and superseded decisions, newest first, with decision records under a decisions folder (dated by their last-verified date)."
+              : "No decision is accepted yet."}
           </p>
           <ul className="aed-rows">
             {log.map((x) =>
@@ -203,7 +207,11 @@ export default function DecisionsArea() {
         </>
       ) : (
         <>
-          <p className="aed-cap">The Open Questions section of each spec, as written.</p>
+          <p className="aed-cap">
+            {questions.length
+              ? "The Open Questions section of each spec, as written."
+              : "No spec lists an open question."}
+          </p>
           {questions.map(({ s, items }) => (
             <section key={s.id} className="aed-group" aria-label={s.title}>
               <h3 className="aed-group-head">

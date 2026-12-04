@@ -23,7 +23,8 @@ export function WorkArea() {
     { value: "inflight", label: "In flight", count: flights.length },
     { value: "owed", label: "Owed checks", count: owed },
     { value: "shipped", label: "Shipped", count: landed },
-  ].filter((t) => t.count > 0 || (t.value === "inflight" && !ctx));
+  ];
+  const none = ctx && !ctx.efforts.length;
   const tab = useTab(tabs);
   const owedTab = tab === "owed";
   const user = useCurrentUser(owedTab);
@@ -49,14 +50,14 @@ export function WorkArea() {
           </>
         )}
       </AreaHeader>
-      {tabs.length > 0 && <AreaTabs label="Work" tabs={tabs} value={tab} />}
+      {!none && <AreaTabs label="Work" tabs={tabs} value={tab} />}
       <Notices items={notices} />
       {!ctx ? (
         <Section title="Efforts" status={sectionStatus(query)} what="efforts">
           {() => null}
         </Section>
-      ) : !tabs.length ? (
-        <p className="aed-cap">No effort is in flight, owes a check, or has landed yet.</p>
+      ) : none ? (
+        <p className="aed-cap">No efforts yet. Efforts live under docs/efforts.</p>
       ) : tab === "inflight" ? (
         <>
           {position && (
@@ -73,7 +74,11 @@ export function WorkArea() {
             days without a commit), landed and still open. Branches are compared with the default
             branch by path, so a squash merge leaves nothing behind.
           </p>
-          {shown.length ? <FlightList ctx={ctx} rows={shown} /> : <p className="aed-cap">None.</p>}
+          {shown.length ? (
+            <FlightList ctx={ctx} rows={shown} />
+          ) : (
+            <p className="aed-cap">No effort is in flight.</p>
+          )}
         </>
       ) : owedTab ? (
         <OwedTab ctx={ctx} user={user} />

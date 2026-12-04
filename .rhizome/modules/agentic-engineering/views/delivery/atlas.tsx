@@ -142,6 +142,7 @@ export function AtlasTab({ ctx }: { ctx: Context }) {
             { value: "updated", label: "Last updated" },
           ]}
         />
+        {lens === "status" ? <StateLegend /> : null}
       </div>
       <div className="aed-atlas" data-tracing={lit ? "" : undefined}>
         <figure>
@@ -191,7 +192,6 @@ export function AtlasTab({ ctx }: { ctx: Context }) {
               </div>
             ))}
           </ChartBox>
-          {lens === "status" ? <StateLegend /> : null}
           <figcaption className="aed-cap">
             {lens === "status"
               ? "One tile per spec, grouped by kind in id order; one square per story in authored order, coloured by derived delivery state. Dashed, faded tiles are archived or superseded."

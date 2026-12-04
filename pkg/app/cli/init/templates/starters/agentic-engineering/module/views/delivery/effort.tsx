@@ -25,7 +25,6 @@ import {
   Notices,
   RecordLink,
   Request,
-  StateLegend,
   StateMark,
   StoryLink,
   VIEW,
@@ -214,12 +213,11 @@ function FrozenStories({ ctx, effort }: { ctx: Context; effort: Effort }) {
                 <span className="aed-muted">{id}</span>
               )}
               <span className="aed-id">{id}</span>
-              {state && <span className="aed-row-end aed-faint">{state.reason}</span>}
+              {state && <span className="aed-faint">{state.reason}</span>}
             </li>
           );
         })}
       </ul>
-      <StateLegend />
     </>
   );
 }
@@ -406,7 +404,7 @@ export default function EffortPage() {
               <Fold
                 title="Plan approval"
                 body={read.planApproval?.content}
-                note={read.planApprovedBy ? `by ${read.planApprovedBy}` : "not recorded"}
+                note={read.planApprovedBy ? `by ${read.planApprovedBy}` : "no approver recorded"}
               />
               <Fold
                 title="Original intended delivery"
@@ -438,7 +436,10 @@ export default function EffortPage() {
                       read.frozenScope,
                       ...(read.materials ?? []),
                     ]
-                      .filter((m): m is Material => !!m)
+                      .filter(
+                        (m, i, all): m is Material =>
+                          !!m && all.findIndex((n) => n?.ref.notePath === m.ref.notePath) === i,
+                      )
                       .map((m) => (
                         <li key={m.ref.notePath} className="aed-row-head">
                           <RecordLink path={m.ref.notePath}>{m.title ?? m.ref.notePath}</RecordLink>

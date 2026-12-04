@@ -9,6 +9,11 @@
 .aed-record > .aed-fold + .aed-fold {
   margin-top: -14px;
 }
+/* The grid gap spaces sections here; the kit's sibling margin would double it. */
+.aed-record > .rz-section + .rz-section,
+.aed-two > .rz-section + .rz-section {
+  margin-top: 0;
+}
 .aed-fold {
   border-top: 1px solid var(--border-faint);
 }
