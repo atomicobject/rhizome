@@ -547,20 +547,37 @@ func TestSyncPreservesUnownedCustomViewsAndUnrecordedNotesInRetiredSkills(t *tes
 	require.FileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", "SKILL.md"))
 	require.Empty(t, report.Removed)
 
-	// When Rhizome did record a retired skill folder, only recorded files are
-	// removed; user-added files in the same folder survive.
-	recorded := ".agents/skills/foundation-review/SKILL.md"
-	writeTestFile(t, root, recorded, "old rhizome skill\n")
-	writeTestFile(t, root, ".agents/skills/foundation-review/NOTES.md", "team notes\n")
-	record, ok := loadGeneratedFiles(root)
-	require.True(t, ok)
-	record.recordWritten(recorded, contentFingerprint([]byte("old rhizome skill\n")))
-	require.NoError(t, record.save(root))
+	// When Rhizome did record a retired skill folder (both starter and
+	// rhizome-* core names), only recorded files are removed and user-added
+	// files in the same folder survive across repeated runs.
+	for _, recorded := range []string{
+		".agents/skills/foundation-review/SKILL.md",
+		".agents/skills/rhizome-onboard/SKILL.md",
+	} {
+		dir := filepath.Dir(recorded)
+		writeTestFile(t, root, recorded, "old rhizome skill\n")
+		writeTestFile(t, root, filepath.ToSlash(filepath.Join(dir, "NOTES.md")), "team notes\n")
+		record, ok := loadGeneratedFiles(root)
+		require.True(t, ok)
+		record.recordWritten(recorded, contentFingerprint([]byte("old rhizome skill\n")))
+		require.NoError(t, record.save(root))
+	}
 
 	report = syncForTest(t, root, []string{templateCore, templateAgenticEngineering}, failUI{t})
-	require.NoFileExists(t, filepath.Join(root, filepath.FromSlash(recorded)))
-	require.FileExists(t, filepath.Join(root, ".agents", "skills", "foundation-review", "NOTES.md"))
-	require.Contains(t, report.Removed, recorded)
+	for _, skill := range []string{"foundation-review", "rhizome-onboard"} {
+		recorded := ".agents/skills/" + skill + "/SKILL.md"
+		require.NoFileExists(t, filepath.Join(root, filepath.FromSlash(recorded)))
+		require.FileExists(t, filepath.Join(root, ".agents", "skills", skill, "NOTES.md"))
+		require.Contains(t, report.Removed, recorded)
+	}
+
+	// A second sync after SKILL.md is gone must not claim leftover user notes
+	// by folder name.
+	second := syncForTest(t, root, []string{templateCore, templateAgenticEngineering}, failUI{t})
+	require.Empty(t, second.Removed)
+	for _, skill := range []string{"foundation-review", "rhizome-onboard"} {
+		require.FileExists(t, filepath.Join(root, ".agents", "skills", skill, "NOTES.md"))
+	}
 }
 
 func TestSyncEjectPreservesFormerStandaloneStarterSkills(t *testing.T) {

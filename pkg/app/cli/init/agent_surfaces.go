@@ -331,10 +331,12 @@ func planStaleSkills(projectRoot string, surface skillSurface, keep map[string]b
 		dir := surface.rel + "/" + name
 		absDir := filepath.Join(projectRoot, filepath.FromSlash(dir))
 		legacyMarker := hasLegacySkillMarker(absDir)
-		// Retired rhizome-* names are Rhizome's by name. Other folders (including
-		// generic retired core names like "custom-views") need the record or an
-		// older marker, because they may be a team's own skill.
-		ownedByName := (retiredCore && strings.HasPrefix(name, "rhizome-")) || contains(legacyNameOwnedSkills, name)
+		// Retired rhizome-* names with a SKILL.md are Rhizome's by name (for
+		// pre-record folders). Once SKILL.md is gone, leftover user files in
+		// the folder are not claimed by name. Generic retired names like
+		// "custom-views" always require the record or an older marker.
+		_, skillFileErr := os.Stat(filepath.Join(absDir, "SKILL.md"))
+		ownedByName := skillFileErr == nil && ((retiredCore && strings.HasPrefix(name, "rhizome-")) || contains(legacyNameOwnedSkills, name))
 		if !ownedByName && !legacyMarker && !record.ownsUnder(dir) {
 			continue
 		}
