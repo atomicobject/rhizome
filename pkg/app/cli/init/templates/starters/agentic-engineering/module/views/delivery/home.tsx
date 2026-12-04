@@ -75,10 +75,10 @@ const LISTS: Record<string, { view: string; params: Record<string, string>; labe
     params: { tab: "inflight", position: "landed-open" },
     label: "Open the landed efforts",
   },
-  "on-branch": {
+  "quiet-branch": {
     view: VIEW.work,
-    params: { tab: "inflight", position: "on-branch" },
-    label: "Open the branches",
+    params: { tab: "inflight", position: "on-branch", quiet: "true" },
+    label: "Open the quiet branches",
   },
 };
 

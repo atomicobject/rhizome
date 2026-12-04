@@ -626,6 +626,12 @@ export function changeRequest(e, ctx, entry = liveEntry(e, ctx)) {
       text: `Unblock PR #${pr.number} for ${e.path}: ${blockers.join(', ')}.` };
 }
 
+/** Whether an effort sits on a branch without a commit for QUIET_BRANCH_DAYS: Home's quiet-branch rows and Work's quiet list. */
+export function quietBranch(effort, ctx) {
+  const p = ctx.positions.get(effort.path);
+  return p?.key === 'on-branch' && p.label.endsWith('quiet');
+}
+
 /**
  * @param {Context} ctx
  * @param {{ user?: string | null }} [opts]
@@ -682,7 +688,7 @@ export function needsYou(ctx, opts = {}) {
     all.push({ signal: 'landed-open', key: `landed-open:${e.path}`, title: e.name, reason: ctx.positions.get(e.path)?.reason ?? '', short: e.id,
       target: { path: e.path }, request: route('close', `${e.path} is on ${ctx.defaultBranch ?? 'the default branch'} but still ${statusOnDefault(e, ctx) || 'unset'}. Close it or tell me what remains.`) });
   }
-  for (const e of positioned('on-branch').filter(e => ctx.positions.get(e.path)?.label.endsWith('quiet'))) {
+  for (const e of ctx.efforts.filter(e => quietBranch(e, ctx) && mine(e))) {
     const entry = liveEntry(e, ctx);
     all.push({ signal: 'quiet-branch', key: `quiet-branch:${e.path}`, title: e.name, reason: ctx.positions.get(e.path)?.reason ?? '', short: entry?.ref.name ?? e.id,
       target: { path: e.path, ref: entry?.ref.name ?? null, tip: entry?.ref.tip ?? null }, request: route('status', `Report where ${e.path} on ${entry?.ref.name} stands and what it needs to finish or stop.`) });
@@ -736,7 +742,7 @@ function rollUp(all, owedItems, ctx) {
     'landed-open': rows => ({ title: `${rows.length} landed efforts still open`, reason: `On ${ctx.defaultBranch ?? 'the default branch'} with an authored status other than complete: ${listOf(rows.map(r => r.short))}.`,
       target: { list: 'landed-open' }, request: route('close', `Close the ${rows.length} landed efforts that are still open, one at a time; show me what each still needs before changing it.`) }),
     'quiet-branch': rows => ({ title: `${rows.length} branches quiet for ${QUIET_BRANCH_DAYS} days or more`, reason: `${listOf(rows.map(r => r.short))}.`,
-      target: { list: 'on-branch' }, request: route('status', `Report where each of the ${rows.length} quiet branches stands and what it needs to finish or stop.`) }),
+      target: { list: 'quiet-branch' }, request: route('status', `Report where each of the ${rows.length} quiet branches stands and what it needs to finish or stop.`) }),
   };
   return order.flatMap(signal => {
     const rows = all.filter(r => r.signal === signal);

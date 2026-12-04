@@ -478,3 +478,16 @@ test('a pull request GitHub has not checked for mergeability is pending, not rea
   const checks = m.gateTrack(effort(ctx, 'EFF-3'), ctx).find(g => g.key === 'checks');
   assert.deepEqual([checks.state, checks.next], ['unknown', 'verify mergeability']);
 });
+
+test('Home\'s quiet-branch rollup opens a list of exactly the quiet branches it counted', () => {
+  const branch = (n, tipDate) => ({ name: `b${n}`, kinds: ['branch'], tip: `t${n}`, tipDate, worktree: null, pr: null,
+    efforts: [{ path: `docs/efforts/b${n}.md`, change: 'added', id: `EFF-B${n}`, name: `B${n}`, status: 'active', stories: [] }], specs: [] });
+  const live = { ...LIVE, refs: [...LIVE.refs, branch(1, '2026-11-02T10:00:00Z'), branch(2, '2026-11-03T10:00:00Z'), branch(3, '2026-12-03T10:00:00Z')] };
+  const ctx = m.buildContext(m.normalizePortfolio(DATA), live, HISTORY, { now: NOW });
+  const row = m.needsYou(ctx).rows.find(r => r.signal === 'quiet-branch');
+  assert.deepEqual(row.target, { list: 'quiet-branch' });
+  const quiet = ctx.efforts.filter(e => m.quietBranch(e, ctx)).map(e => e.id);
+  assert.deepEqual(quiet.sort(), ['EFF-5', 'EFF-B1', 'EFF-B2']);
+  assert.equal(row.count, quiet.length);
+  assert.equal(ctx.positions.get('docs/efforts/b3.md').key, 'on-branch', 'an active branch is on a branch but not in the quiet list');
+});

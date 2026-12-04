@@ -2,7 +2,7 @@
 // people owe on landed work, and what shipped by week and release.
 import { useEffect } from "react";
 import { Section, sectionStatus, useMarkReady, useViewParams } from "@rhizome/kit";
-import { cadence, owedChecks, personMatches, reviewState } from "./lib/model.mjs";
+import { cadence, owedChecks, personMatches, quietBranch, reviewState } from "./lib/model.mjs";
 import { useCurrentUser, useDelivery } from "./data.tsx";
 import { FLIGHT, FlightList, flightRows } from "./inflight.tsx";
 import { OwedTab } from "./owed.tsx";
@@ -44,6 +44,8 @@ export function WorkArea() {
   const position = typeof params.position === "string" ? params.position : null;
   // Home's ready and not-ready rows open the pull requests they counted, read by the same rule.
   const state = params.state === "ready" || params.state === "blocked" ? params.state : null;
+  // Home's quiet-branch row opens the branches it counted, by the same rule.
+  const quiet = params.quiet === "true";
   const reviewed = (r: (typeof flights)[number]) => {
     const read = ctx ? reviewState(r.effort, ctx) : null;
     return read ? (read.blockers.length ? "blocked" : "ready") : null;
@@ -52,17 +54,20 @@ export function WorkArea() {
     (r) =>
       (!position || r.position.key === position) &&
       (!state || reviewed(r) === state) &&
+      (!quiet || (ctx !== null && quietBranch(r.effort, ctx))) &&
       (!mineOnly || personMatches(r.effort.owner, user?.path ?? null)),
   );
   const showing = state
     ? state === "ready"
       ? "pull requests ready to merge"
       : "pull requests not ready"
-    : position
-      ? (FLIGHT.find((f) => f.key === position)?.label.toLowerCase() ?? position)
-      : mineOnly
-        ? "efforts in flight"
-        : null;
+    : quiet
+      ? "quiet branches"
+      : position
+        ? (FLIGHT.find((f) => f.key === position)?.label.toLowerCase() ?? position)
+        : mineOnly
+          ? "efforts in flight"
+          : null;
   const owner = mineOnly ? `, owned by ${user?.name ?? "you"} or no one,` : "";
   return (
     <Page>
