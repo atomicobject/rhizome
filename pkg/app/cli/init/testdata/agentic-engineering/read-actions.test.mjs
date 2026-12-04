@@ -184,7 +184,8 @@ test('record kinds, snapshots, check rollups, and setup gaps', t => {
   assert.equal(recordKind('docs/specs/README.md'), null);
 
   const s = snapshot('docs/efforts/x.md', `${effort('EFF-X', 'active')}\n## Closure Checklist\n\n- [x] Done\n- [ ] Not yet\n\n- [ ] Click through #action-item\n`);
-  assert.deepEqual([s.id, s.status, s.closure, s.openActionItems], ['EFF-X', 'active', { checked: 1, unchecked: 2 }, 1]);
+  assert.deepEqual([s.id, s.status, s.closure, s.openActionItems, s.planApprovalSection], ['EFF-X', 'active', { checked: 1, unchecked: 2 }, 1, false]);
+  assert.equal(snapshot('docs/efforts/x.md', `${effort('EFF-X', 'active')}\n## Plan Approval\n\nApproved by Ada in chat on 2026-12-01.\n`).planApprovalSection, true);
   assert.deepEqual(snapshot('docs/efforts/y.md', '---\ngoverning-specs: ["[[docs/specs/a|SPEC-0143]]", "[[docs/specs/b.md]]"]\n---\n').governingSpecs, ['SPEC-0143', 'docs/specs/b.md']);
   assert.equal(snapshot('docs/specs/x.md', '---\nid: SPEC-9\nspec-status: draft\n---\n# Title here\n').title, 'Title here');
 

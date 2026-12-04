@@ -275,3 +275,39 @@ test('ledgerRows, driftGrid, cadence, upkeep, and releaseWindow read the whole c
   assert.equal(noTags.basis, 'days');
   assert.deepEqual(noTags.efforts.map(e => e.id), ['EFF-2']);
 });
+
+test('evidence edge cases: approval text, gates, grid precedence, dates, and owners', () => {
+  assert.ok(m.approvalStated('Approved by Ada on 2026-12-01: "go ahead".'));
+  for (const none of ['No approver recorded.', '<!-- guidance -->', '', 'Pending review.', '- not yet approved']) assert.ok(!m.approvalStated(none), none);
+  assert.equal(m.owedKind('**  **: blank kind'), 'check');
+
+  const data = structuredClone(DATA);
+  data.effort[1].planApproval = { content: 'No approver recorded.' };
+  data.effort[2].pullRequests = ['#41'];
+  data.actionItem[0].assignee = null;
+  data.actionItem[0].due = '2026-12-04';
+  // EFF-9 landed complete and froze US3, which EFF-3 also carries on an open-PR branch.
+  data.effort.push({ ...data.effort[0], id: 'EFF-9', name: 'Also US3', ref: ref('docs/efforts/e9.md', 'EffortNote'), closedAt: '2026-11-25T10:00:00Z',
+    storiesInScopeFrozen: { content: '- SPEC-0001.US3' } });
+  const history = structuredClone(HISTORY);
+  history.efforts['docs/efforts/e9.md'] = { sha: '999', date: '2026-11-01T09:00:00Z', pr: 20 };
+  const live = structuredClone(LIVE);
+  live.refs[0].pr.reviewDecision = null;
+  live.refs[1].tipDate = '2026-11-27T12:00:00Z';
+  const ctx = m.buildContext(m.normalizePortfolio(data), live, history, { now: NOW });
+  const gates = id => Object.fromEntries(m.gateTrack(effort(ctx, id), ctx).map(g => [g.key, [g.state, g.detail]]));
+
+  assert.deepEqual(gates('EFF-2').approval, ['hollow', 'not recorded'], 'a heading that says no approver is not an approval');
+  assert.deepEqual(gates('EFF-4').pr, ['filled', '#41']);
+  assert.deepEqual(gates('EFF-3').review, ['filled', 'not required']);
+  assert.deepEqual(gates('EFF-5').checks, ['hollow', 'no open pull request'], 'gh read and no pull request is not unknown');
+  assert.equal(m.effortPosition(effort(ctx, 'EFF-5'), ctx).label, 'On a branch, quiet', 'quiet from the seventh day');
+
+  assert.equal(m.storyState(story(ctx, 'SPEC-0001-US3'), ctx).key, 'delivered');
+  assert.ok(m.driftGrid(ctx).cells.ready.delivered.includes('SPEC-0001-US3'), 'the grid agrees with storyState');
+
+  const owed = m.needsYou(ctx).rows.find(r => r.signal === 'owed');
+  assert.doesNotMatch(owed.reason, /overdue/, 'due today is not overdue');
+  assert.deepEqual(m.upkeep(ctx).recordGaps.filter(g => g.kind === 'owed-no-assignee').map(g => g.path), ['docs/efforts/e4.md']);
+  assert.deepEqual(m.ledgerRows(ctx)[0].efforts.find(e => e.id === 'EFF-9'), { id: 'EFF-9', name: 'Also US3', path: 'docs/efforts/e9.md', position: 'to-settle', date: '2026-11-25T10:00:00Z', source: 'closed-at' });
+});

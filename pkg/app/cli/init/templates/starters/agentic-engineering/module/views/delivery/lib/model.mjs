@@ -24,7 +24,7 @@
  *                                         checkedSignals, hidden }.
  *   ledgerRows(ctx)  driftGrid(ctx)  gateTrack(effort, ctx)  cadence(ctx)  upkeep(ctx)  releaseWindow(ctx)
  *   statusOnDefault(effort, ctx)        Authored status on the default branch, or null when the effort is only on a branch.
- *   Helpers: frozenStoryIds(text), checklistCounts(text), owedKind(title), decisionHeading(title),
+ *   Helpers: frozenStoryIds(text), checklistCounts(text), owedKind(title), decisionHeading(title), approvalStated(text),
  *            parseFrontmatter(text), sectionText(markdown, heading), personMatches(person, user).
  *
  * A `request` is { route, text }: a draft for a chat agent using the agentic-engineering skill's route.
@@ -79,8 +79,8 @@ export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
  * @typedef {{ number: number, url: string, title?: string, state?: string, isDraft: boolean, checks: string,
  *   reviewDecision: string | null, mergeable: string | null }} PullRequest
  * @typedef {{ path: string, change: string, id: string | null, name: string | null, status: string | null,
- *   defaultStatus?: string | null, createdAt?: string | null, stories?: string[], governingSpecs?: string[], closure?: Checklist | null,
- *   openActionItems?: number, planApprovedBy?: string | null }} RefEffort
+ *   defaultStatus?: string | null, createdAt?: string | null, stories?: string[] | null, governingSpecs?: string[], closure?: Checklist | null,
+ *   openActionItems?: number | null, planApprovedBy?: string | null, planApprovalSection?: boolean }} RefEffort
  * @typedef {{ name: string, kinds: string[], tip: string, tipDate: string | null, worktree: string | null,
  *   pr: PullRequest | null, efforts: RefEffort[], specs: object[] }} LiveRef
  * @typedef {{ read: { git: boolean, gh: boolean, reason: string | null }, defaultBranch: string | null, refs: LiveRef[] }} Live
@@ -110,7 +110,16 @@ export function checklistCounts(text) {
 /** Kind of an owed check: its bold prefix (`**Click-through**: …`), else "check". */
 export function owedKind(title) {
   const m = String(title ?? '').match(/^\s*\*\*([^*]+?)\*\*\s*:?/);
-  return m ? m[1].replace(/:$/, '').trim() : 'check';
+  return m?.[1].replace(/:$/, '').trim() || 'check';
+}
+
+/**
+ * Whether a Plan Approval section states an approval: it has text beyond HTML comments, and that text does
+ * not open by saying there is none ("No approver recorded.", "Pending", "Not yet approved").
+ */
+export function approvalStated(text) {
+  const t = String(text ?? '').replace(/<!--[\s\S]*?-->/g, '').replace(/^[\s>*_-]+/gm, ' ').replace(/\s+/g, ' ').trim();
+  return Boolean(t) && !/^(no|none|not|pending|tbd|todo|awaiting|waiting|unapproved)\b/i.test(t);
 }
 
 /** A decision item's bold title when it has one, else its first sentence. */
@@ -184,7 +193,7 @@ export function normalizePortfolio(data) {
     id: e.id, name: e.name ?? e.title ?? e.id, path: e.ref?.notePath ?? '',
     form: /** @type {'note' | 'workspace'} */ (e.ref?.typeName === 'EffortWorkspace' ? 'workspace' : 'note'),
     status: e.status ?? '', createdAt: e.createdAt ?? null, planApprovedBy: e.planApprovedBy || null,
-    planApprovalSection: Boolean(scope.planApproval), pullRequests: e.pullRequests ?? [], closedAt: e.closedAt ?? null,
+    planApprovalSection: approvalStated(scope.planApproval?.content), pullRequests: e.pullRequests ?? [], closedAt: e.closedAt ?? null,
     owner: person(e.owner), followsUp: e.followsUp?.id ?? null, governingSpecs: (e.governingSpecs ?? []).map(s => s.id),
     frozenStories: frozenStoryIds(scope.storiesInScopeFrozen?.content),
     closure: scope.closureChecklist ? checklistCounts(scope.closureChecklist.content) : null, onDefault: true,
@@ -225,7 +234,7 @@ export function buildContext(portfolio, live = null, history = null, opts = {}) 
           id: snapshot.id ?? snapshot.path, name: snapshot.name ?? snapshot.path, path: snapshot.path,
           form: /** @type {'note' | 'workspace'} */ (snapshot.path.endsWith('.html') ? 'workspace' : 'note'),
           status: snapshot.status ?? '', createdAt: snapshot.createdAt ?? null, planApprovedBy: snapshot.planApprovedBy ?? null,
-          planApprovalSection: false, pullRequests: [], closedAt: null, owner: null, followsUp: null,
+          planApprovalSection: Boolean(snapshot.planApprovalSection), pullRequests: [], closedAt: null, owner: null, followsUp: null,
           governingSpecs: (snapshot.governingSpecs ?? []).map(g => specIdByPath.get(g) ?? g), frozenStories: snapshot.stories ?? [], closure: snapshot.closure ?? null, onDefault: false,
         };
         efforts.push(e);
@@ -326,7 +335,7 @@ export function effortPosition(effort, ctx) {
       return { key: 'in-review', label: 'In review', reason: `Changed on ${entry.ref.name}, ${where}; PR #${pr.number} is open${pr.isDraft ? ' as a draft' : ''}.` };
     }
     const age = entry.ref.tipDate ? days(entry.ref.tipDate, ctx.now.getTime()) : null;
-    const quiet = age !== null && age > QUIET_BRANCH_DAYS;
+    const quiet = age !== null && age >= QUIET_BRANCH_DAYS;
     const prFact = ctx.reads.gh ? 'no open pull request' : `pull request state not read${ctx.live?.read?.reason ? ` (${ctx.live.read.reason})` : ''}`;
     return {
       key: 'on-branch', label: quiet ? 'On a branch, quiet' : 'On a branch',
@@ -351,12 +360,20 @@ export function effortPosition(effort, ctx) {
 
 const IN_FLIGHT = new Set(['in-review', 'on-branch', 'landed-open']);
 
-/** @param {Story} story @param {Context} ctx */
-export function storyState(story, ctx) {
+/** Efforts that delivered a story (landed complete, not changing on a branch) and efforts carrying it in flight. */
+function deliveryOf(story, ctx) {
   const efforts = ctx.frozenBy.get(story.id) ?? [];
   const pos = e => ctx.positions.get(e.path) ?? effortPosition(e, ctx);
-  const delivered = efforts.filter(e => e.onDefault && e.status === 'complete' && !IN_FLIGHT.has(pos(e).key));
-  const flying = efforts.filter(e => IN_FLIGHT.has(pos(e).key));
+  return {
+    efforts, pos,
+    delivered: efforts.filter(e => e.onDefault && e.status === 'complete' && !IN_FLIGHT.has(pos(e).key)),
+    flying: efforts.filter(e => IN_FLIGHT.has(pos(e).key)),
+  };
+}
+
+/** @param {Story} story @param {Context} ctx */
+export function storyState(story, ctx) {
+  const { efforts, pos, delivered, flying } = deliveryOf(story, ctx);
   if (story.status === 'satisfied') {
     const by = delivered[0] ?? efforts[0];
     return { key: 'satisfied', label: 'Satisfied', reason: by ? `Authored satisfied; delivered by ${by.id}.` : 'Authored satisfied; no effort recorded.' };
@@ -425,7 +442,8 @@ export function needsYou(ctx, opts = {}) {
     const landed = landingOf(e, ctx)?.date ?? e.closedAt ?? e.createdAt;
     for (const a of items) {
       if (!personMatches(a.assignee, user)) continue;
-      const overdue = a.due ? new Date(a.due).getTime() < ctx.now.getTime() : landed ? days(landed, ctx.now.getTime()) > OWED_OVERDUE_DAYS : false;
+      // A due date is a calendar day: overdue from the day after it.
+      const overdue = a.due ? String(a.due).slice(0, 10) < ctx.now.toISOString().slice(0, 10) : landed ? days(landed, ctx.now.getTime()) >= OWED_OVERDUE_DAYS : false;
       owedRows.push({ overdue, at: a.due ?? landed ?? '', row: { signal: 'owed', key: `owed:${a.ref}`, title: a.title.replace(/^\s*\*\*[^*]+\*\*\s*:?\s*/, ''),
         reason: `${a.kind[0].toUpperCase()}${a.kind.slice(1)} owed for ${e.id}${a.assignee ? `, assigned to ${a.assignee.name}` : ''}${a.due ? `, due ${a.due}` : ''}${overdue ? ' (overdue)' : ''}.`,
         target: { path, ref: a.ref }, request: route('settle', `Help me settle the owed ${a.kind} "${a.title}" in ${path}; I will confirm it is done.`) } });
@@ -472,6 +490,8 @@ export function needsYou(ctx, opts = {}) {
 
 function effortDate(e, ctx) {
   const landing = landingOf(e, ctx);
+  // An effort added while planned and closed later landed complete no earlier than its closure.
+  if (landing?.date && e.closedAt && Date.parse(e.closedAt) > Date.parse(landing.date)) return { date: e.closedAt, source: 'closed-at' };
   if (landing?.date) return { date: landing.date, source: 'git' };
   if (e.closedAt) return { date: e.closedAt, source: 'closed-at' };
   const tip = liveEntry(e, ctx)?.ref.tipDate;
@@ -507,10 +527,9 @@ export function driftGrid(ctx) {
   const cells = Object.fromEntries(GRID_ROWS.map(r => [r, Object.fromEntries(GRID_COLS.map(c => [c, []]))]));
   for (const s of ctx.portfolio.stories) {
     const row = GRID_ROWS.includes(s.status) ? s.status : 'draft';
-    const efforts = ctx.frozenBy.get(s.id) ?? [];
-    const keys = efforts.map(e => ctx.positions.get(e.path)?.key ?? '');
-    const col = keys.some(k => IN_FLIGHT.has(k)) ? 'in-flight'
-      : efforts.some(e => e.onDefault && e.status === 'complete') ? 'delivered' : 'open';
+    // Same precedence as storyState, so the grid's delivered cells are exactly the stories to settle.
+    const { delivered, flying } = deliveryOf(s, ctx);
+    const col = delivered.length ? 'delivered' : flying.length ? 'in-flight' : 'open';
     cells[row][col].push(s.id);
   }
   const drift = [['draft', 'delivered'], ['ready', 'delivered']].filter(([r, c]) => cells[r][c].length);
@@ -524,20 +543,26 @@ export function gateTrack(effort, ctx) {
   const landing = landingOf(effort, ctx);
   const status = entry?.snapshot.status ?? effort.status;
   const approval = effort.planApprovedBy || entry?.snapshot.planApprovedBy;
+  const approvalSection = effort.planApprovalSection || Boolean(entry?.snapshot.planApprovalSection);
   const owed = ctx.owedByEffort.get(effort.path)?.length ?? entry?.snapshot.openActionItems ?? (ctx.reads.owed ? 0 : null);
   const mark = (key, label, state, detail) => ({ key, label, state, detail });
   const prNumber = pr?.number ?? landing?.pr ?? effort.pullRequests[0] ?? null;
+  const prLabel = prNumber === null ? null : /^\d+$/.test(String(prNumber)) ? `#${prNumber}` : String(prNumber);
   const ghUnknown = !ctx.reads.gh && !landing;
   const landedHere = effort.onDefault && !entry;
+  // With gh read and no open pull request, checks and review are absent, not unknown.
+  const prGate = filled => (pr ? (filled ? 'filled' : 'hollow') : landedHere || !ctx.reads.gh ? 'unknown' : 'hollow');
+  const prDetail = value => (pr ? value : landedHere ? 'not read for merged work' : ctx.reads.gh ? 'no open pull request' : 'PR state not read');
   return [
     mark('scope', 'Scope frozen', frozenScope(effort, ctx).length || effort.governingSpecs.length ? 'filled' : 'hollow',
       `${plural(frozenScope(effort, ctx).length, 'story', 'stories')}, ${plural(effort.governingSpecs.length, 'spec')}`),
-    mark('approval', 'Plan approval recorded', approval ? 'filled' : effort.planApprovalSection ? 'filled' : 'hollow',
-      approval ? 'recorded in the field' : effort.planApprovalSection ? 'stated under Plan Approval' : 'not recorded'),
+    mark('approval', 'Plan approval recorded', approval || approvalSection ? 'filled' : 'hollow',
+      approval ? 'recorded in the field' : approvalSection ? 'stated under Plan Approval' : 'not recorded'),
     mark('closed', 'Closed', status === 'complete' ? 'filled' : 'hollow', `authored ${status || 'unset'}${entry ? ` on ${entry.ref.name}` : ''}`),
-    mark('pr', 'Pull request', prNumber ? 'filled' : ghUnknown ? 'unknown' : 'hollow', prNumber ? `#${prNumber}` : ghUnknown ? 'PR state not read' : 'none found'),
-    mark('checks', 'Checks', pr ? (pr.checks === 'passing' || pr.checks === 'none' ? 'filled' : 'hollow') : 'unknown', pr ? pr.checks : landedHere ? 'not read for merged work' : 'PR state not read'),
-    mark('review', 'Review', pr ? (pr.reviewDecision === 'APPROVED' ? 'filled' : 'hollow') : 'unknown', pr ? (pr.reviewDecision ?? 'none').toLowerCase() : landedHere ? 'not read for merged work' : 'PR state not read'),
+    mark('pr', 'Pull request', prLabel ? 'filled' : ghUnknown ? 'unknown' : 'hollow', prLabel ?? (ghUnknown ? 'PR state not read' : 'none found')),
+    mark('checks', 'Checks', prGate(pr?.checks === 'passing' || pr?.checks === 'none'), prDetail(pr?.checks)),
+    // No review decision means the repository requires none, as needsYou reads it.
+    mark('review', 'Review', prGate(!pr?.reviewDecision || pr.reviewDecision === 'APPROVED'), prDetail((pr?.reviewDecision ?? 'not required').toLowerCase().replace('_', ' '))),
     mark('landed', 'Landed', landedHere ? 'filled' : 'hollow', landedHere ? (landing ? `${landing.date.slice(0, 10)}${landing.pr ? ` (#${landing.pr})` : ''}` : `on ${ctx.defaultBranch ?? 'the default branch'}`) : 'not yet'),
     mark('owed', 'Owed checks settled', owed === null ? 'unknown' : owed ? 'hollow' : 'filled', owed === null ? ctx.reads.owedReason : owed ? `${plural(owed, 'open check')}` : 'none open'),
   ];
@@ -590,6 +615,9 @@ export function upkeep(ctx) {
     if (status === 'archived') continue;
     if (!e.governingSpecs.length && !e.frozenStories.length) {
       gaps.push({ kind: 'no-frozen-scope', key: e.path, title: e.name, path: e.path, reason: 'No governing specs or frozen stories recorded.', fix: fix('effort', `Record the frozen scope ${e.path} delivered, labelled as retroactive.`) });
+    }
+    for (const a of ctx.owedByEffort.get(e.path) ?? []) {
+      if (!a.assignee) gaps.push({ kind: 'owed-no-assignee', key: a.ref, title: a.title, path: e.path, reason: `Open check in ${e.id} with no assignee.`, fix: fix('settle', `Name who owes "${a.title}" in ${e.path} with assignee::.`) });
     }
     if (status === 'complete' && !changing && !e.pullRequests.length && !landingOf(e, ctx)?.pr && ctx.history) {
       gaps.push({ kind: 'no-pull-request', key: `${e.path}#pr`, title: e.name, path: e.path, reason: 'Complete, with no pull request in the note or the landing commit.', fix: fix('close', `Record the pull request that delivered ${e.path} in pull-requests.`) });

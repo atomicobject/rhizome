@@ -8,7 +8,7 @@
 //   node .rhizome/modules/agentic-engineering/scripts/in-flight.mjs < /dev/null
 
 import { pathToFileURL } from 'node:url';
-import { checklistCounts, frozenStoryIds, parseFrontmatter, sectionText } from '../views/delivery/lib/model.mjs';
+import { approvalStated, checklistCounts, frozenStoryIds, parseFrontmatter, sectionText } from '../views/delivery/lib/model.mjs';
 import { EFFORTS_DIR, SPECS_DIR, cache, catFile, defaultBranch, git, isGitRepo, lastLine, parseTree, run, runAction } from './lib/git.mjs';
 
 const CACHE_VERSION = 4;
@@ -118,6 +118,7 @@ export function snapshot(path, text) {
   return {
     ...base,
     stories: frozenStoryIds(sectionText(text, 'Stories In Scope (Frozen)')),
+    planApprovalSection: approvalStated(sectionText(text, 'Plan Approval')),
     closure: sectionText(text, 'Closure Checklist') === null ? null : checklistCounts(sectionText(text, 'Closure Checklist')),
     openActionItems: (text.match(/^\s*[-*] \[ \].*#action-item/gm) ?? []).length,
   };
