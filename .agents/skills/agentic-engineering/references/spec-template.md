@@ -7,9 +7,10 @@ Use this reference for starter examples. The live ontology authoring guide and c
 - **Summary**: 1-2 paragraphs describing the contract, audience/system, and why it matters.
 - **Goals**: observable outcomes this spec must preserve.
 - **Non-Goals**: exclusions that prevent likely scope creep.
-- **User Stories**: embedded stories with descriptive `USn - Outcome` headings, required metadata bullets (`- id:: ^...`, `- summary::`, `- status::`), and direct acceptance-criterion bullets when the spec family uses story-based decomposition.
+- **User Stories**: embedded stories with descriptive `USn - Outcome` headings, required metadata bullets (`- id:: ^...`, `- summary::`, `- status::` starting at `draft`, `ready` once its criteria are observable), and direct acceptance-criterion bullets when the spec family uses story-based decomposition.
 - **Requirements**: testable MUST/SHOULD/MAY obligations, including cross-story constraints and codebase constraints.
 - **Open Questions**: real unresolved decisions with proposed answers or decision prompts.
+- **Decisions** (optional): settled choices as items written by `decision-record`; see `references/decide.md`.
 
 Include key entities, edge cases, dependencies, assumptions, and documentation plan when relevant.
 
@@ -60,7 +61,7 @@ aliases:
 
 - id:: ^SPEC-0007-US1
 - summary:: <one user-facing outcome, including actor/context when useful>
-- status:: ready
+- status:: draft
 
 #### Acceptance Criteria
 

@@ -249,3 +249,57 @@ adaptationGuidance:
 tags:
   - action-items
   - source-context
+---
+apiVersion: rhizome.query-recipe.v1
+id: open-action-items-in-folder
+name: Open action items in a folder
+problem: List open ActionItem rows whose source notes live under one folder, such as the open follow-ups across a family of records.
+inputSpec:
+  mode: required_anchor
+  primaryInput: folder
+  inputs:
+    - name: folder
+      required: true
+      kind: string
+      description: Vault-relative folder path ending in a slash, such as `docs/efforts/`.
+    - name: offset
+      kind: integer
+      description: Rows to skip; use extensions.typedRoots.actionItem.nextOffset for the next page.
+query:
+  graphQL: |
+    query OpenActionItemsInFolder($folder: String!, $offset: Int = 0) {
+      actionItem(
+        first: 100
+        offset: $offset
+        filters: [
+          { field: "done", op: eq, value: "false" }
+          { field: "notePath", op: contains, value: $folder }
+        ]
+        sort: [{ field: "due", direction: asc }, { field: "notePath", direction: asc }]
+      ) {
+        ref { ref notePath kind nodeId fragment typeName }
+        title
+        done
+        assignee { ref { ref notePath typeName } title displayName }
+        due
+        notePath
+      }
+    }
+outputContract:
+  expectedPaths:
+    - actionItem.ref.ref
+    - actionItem.title
+    - actionItem.assignee.ref.ref
+    - actionItem.due
+    - actionItem.notePath
+  empty: No open #action-item rows were found under the folder; confirm the folder path before claiming none are open.
+  partial: When extensions.typedRoots.actionItem.hasMore is true, repeat with offset set to nextOffset.
+  highVolume: Read every page, then group by assignee or source note; keep the source note path on each row.
+adaptationGuidance:
+  summary: Folder-scoped inventory of open action items, oldest due date first.
+  rules:
+    - The filter matches the folder text anywhere in the note path; keep the trailing slash so sibling folders stay out.
+    - Keep the direct ActionItem root; do not query through a containing note type.
+tags:
+  - action-items
+  - source-context
