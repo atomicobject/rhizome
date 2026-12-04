@@ -1,56 +1,8 @@
-# AGENTS.md
+# Rhizome
 
-Work style: direct and readable. Lead with the outcome, include only what the reader needs, and write complete sentences instead of shorthand.
-- When explaining a design, flow, or structure to the user, use the harness's diagram or visual explanation skill if one is installed (Visualize in Codex); a short answer or an audit needs no visual
-- Be concise, direct, and candid. Challenge weak assumptions and distinguish verified facts from uncertainty
-- Ground research in authoritative, current sources and link important evidence
-- Preserve the original goal and constraints; finish authorized work end to end and verify the actual result before claiming completion
-- Ask questions only when a decision is materially ambiguous, risky, or requires approval
-- Use relevant skills. Delegate independent subtasks to subagents, or ask for an independent review, when that speeds the work or adds a fresh perspective; keep working while they run, then synthesize their findings
-- Keep changes focused and simple. Avoid unrelated edits, unnecessary abstractions, and low-signal tests
-- Test observable behavior, review substantial changes, and validate user-facing work in the real interface when applicable
-- When a test flakes, diagnose and fix the cause before merging. A passing rerun is evidence for diagnosis, not a fix; do not add retries or increase timeouts merely to hide the failure.
-- When waiting for a process or review, use the available completion or watch tool and follow its handoff instructions. Use bounded polling only when no completion signal is available.
-- Preserve unrelated work and never take destructive, production, or external actions beyond what the user authorized
-- Report blockers, outcomes, and evidence. On long tasks, say briefly what you are about to do, and end with a recap that stands on its own
+Keep changes within the requested scope. Preserve existing behavior outside it. Run checks that exercise the change. Get authorization before publishing, deploying, or changing a live vault.
 
-# Subagents
-When delegating, assign independent ownership, use the available model appropriate to the task, and inspect the integrated changes before reporting completion.
-
-## Protocol
-
-- Engineering policy lives in `docs/engineering/` (testing, quality gates, documentation, review and approval, architecture, release) and outranks skill defaults. It owns the gate commands, test layers, file-size and compatibility rules, commit conventions, and release flow; do not restate them here.
-- Greptile does not review PRs in this repository on its own, and `@greptile review` comments do nothing. Run `greptile review --json` from the branch instead: it reviews committed changes since the merge base with `main` and reports confidence and comments. Commit fixes and rerun it.
-- Use `gh` CLI (outside sandbox) for PRs/CI. Before opening or merging a PR for effort-driven work, follow the effort-closure rule in [release policy](docs/engineering/release.md).
-- Follow [credential policy](docs/engineering/secrets.md): no live credentials or encrypted bundles in Git, synthetic fixtures only, no credentials in release artifacts. Never print secrets or copy them into agent context.
-- Never read `.env` files, `~/.config/rhizome/config.yml`, or credential environment variables (`env`, `printenv`, `echo $X_API_KEY`, `ATOMIC_RHIZOME_KEY`). Check whether a credential is set without showing it (`[ -n "$VOYAGE_API_KEY" ]`). Never write a key value into code, tests, docs, or commands; use synthetic fixtures. The pre-commit check (`make hooks-setup`) blocks staged files containing local credential values — do not bypass it.
-- When an independent analysis or review would help, `scripts/claude-fable '<prompt>'` runs Claude Fable through Claude Code OAuth (removes `ANTHROPIC_API_KEY`, defaults to read-only plan mode). Set `CLAUDE_FABLE_PERMISSION_MODE=acceptEdits` only when edits are explicitly authorized; inspect its diff before keeping changes.
-- Commits: stage only what this conversation changed (everything if asked to "commit all"). **Never** revert/clean/stash unrelated diffs or untracked files — assume they're in-progress work.
-
-## Subsystems
-
-- Load the owning subsystem note or `<name>-subsystem` skill when a change touches behavior, contracts, or invariants, or when ownership is unclear; a mechanical edit needs no preflight. Constraints in those notes are normative. Map: `docs/reference/subsystems/overview.md`; folder→note table: `docs/reference/subsystems/README.md`.
-- If a change moves a subsystem invariant, update the note in the same change set and bump `last-verified`.
-- New language support (coderefs/anchors): follow the polyglot fixture pattern — see `docs/reference/subsystems/code-intel.md`. Integration tests: `go test -tags=integration ./...`.
-
-## Template sources of truth (never edit generated copies)
-
-- RHIZOME.md / managed-block templates: `docs/rhizome-md-templates/*` (embedded in binary). Scope: how agents use Rhizome tools — features/config/troubleshooting docs go in vault notes; repo-specific preferences go here in AGENTS.md.
-- Skill templates: `pkg/app/cli/init/templates/skills/...` (core) and `pkg/app/cli/init/templates/starters/<id>/agents/skills/...` (starter). `.agents/skills` and `.claude/skills` copies are generated by `rzm init`.
-- Repository-local coding skills are not `rzm init` templates — keep them checked in under the harness directories they support. In particular, Impeccable intentionally lives in `.agents/skills/impeccable` and `.claude/skills/impeccable`; it supports work on Rhizome itself and must not be moved into `pkg/app/cli/init/templates/skills` or shipped to downstream repositories.
-
-## Dogfood testing against other repos
-
-- Set `RZM` to the absolute path of this checkout's `bin/<goos>/rzm`, never PATH `rzm`. Run `make build` first; `RZM_SKIP_REPO_DELEGATE=1` to bypass repo-pinned delegation. Run from the other repo's root; confirm with `"$RZM" --version`.
-- Index first: `"$RZM" index` (`--rebuild` if indexer changed or matches look stale).
-- Debugging: `code anchors explain <file>`, `code symbols <file>`, `search -f <file> --mode docs_for_code`.
-
-## Environment notes
-
-- `make build` writes `bin/<os>/rzm` with the web UI. `NO_WEB=1 make build` writes `bin/<os>/rzm-cli` for CLI tasks. Rhizome Dev can reload vaults from the `rzm` path when that binary changes. Deps vendored. SQLite embedded via CGO (FTS5 tag). No external services; embedding providers optional via env keys.
-- Test fixture vault: register once with `rzm vault add testvault testdata/integration/python-app/vault`, then run commands from that dir with `--vault testvault`.
-- `rzm note create` sends its content to the Obsidian app through an `obsidian://` URI and does not read stdin. In agent sessions, write the Markdown file directly instead.
-- Rhizome Dev (`/Applications/Rhizome Dev.app` on macOS, `~/.local/share/rhizome-dev/bin` on Linux) is the desktop app built from `main`. After desktop or runtime changes land on `main`, run `make desktop-install-dev` from the primary checkout: it rebuilds `rzm` and the app, quits the running copy, installs it, and relaunches it. Never install from a worktree or feature branch; the script refuses so unmerged work does not replace the app Drew uses. To try unmerged desktop changes, use `make desktop-dev`, or the bundle from `make desktop-build` with `RHIZOME_DESKTOP_DATA_DIR` set to a temporary absolute directory.
+Follow the [engineering policy](docs/engineering/README.md) and the affected [subsystem contract](docs/reference/subsystems/README.md). Use Rhizome's link-safe commands for note moves and linked heading renames. Keep local credential values out of agent context.
 
 <!-- BEGIN RZM INIT RHIZOME BLOCK -->
 # Rhizome integration

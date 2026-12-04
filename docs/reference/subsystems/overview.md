@@ -1,7 +1,7 @@
 ---
 summary: "One-page Rhizome architecture overview: how vault content and code flow through indexing into SQLite read models and back out through search, typed queries, and the agent surface. Entry map into the per-subsystem guidance notes."
 reference-kind: guide
-last-verified: 2026-10-17
+last-verified: 2026-12-04
 tags: [subsystem/overview]
 aliases:
   - Rhizome system overview
@@ -9,7 +9,7 @@ aliases:
 
 # Rhizome system overview
 
-Rhizome turns a markdown vault + code roots into queryable, typed, token-budgeted context for agents. Every subsystem sits on one of two paths: the **write path** (files → indexes) or the **read path** (indexes → agent output). This page is the map; each box links to the subsystem note that owns its invariants ([README](README.md) has the full table with code paths and skills).
+Rhizome turns a markdown vault + code roots into queryable, typed, token-budgeted context for agents. Every subsystem sits on one of two paths: the **write path** (files → indexes) or the **read path** (indexes → agent output). This page is the map; each box links to the subsystem note that owns its invariants ([README](README.md) has the full table with code paths).
 
 ## Write path: files → SQLite
 
@@ -66,6 +66,6 @@ agent surface: rzm agent * / agentapi → contextpack budgeting → JSON/text ag
 
 ## Where to start for a task
 
-- Editing a folder → its subsystem note ([README](README.md) table) and matching `<name>-subsystem` skill.
+- Editing a folder → its subsystem note ([README](README.md) table).
 - "How does X reach Y?" → this page, then the two notes on either end.
 - Deep dives → `docs/hubs/` (per-area hubs) and the specs each note links under Related docs.

@@ -1,0 +1,47 @@
+{
+  "baseline": "47566e3a1abf366f14cbce9d47b9ea07e8b5e234",
+  "worker_model": "gpt-6.1-terra",
+  "judge_model": "gpt-6.2-astra",
+  "reasoning_effort": "medium",
+  "replicates": 3,
+  "worker_timeout_seconds": 540,
+  "minimum_gain": 2,
+  "seed": 291753,
+  "minimal": "# Rhizome\n\nKeep changes within the requested scope. Preserve existing behavior outside it. Run checks that exercise the change. Ask before publishing or changing a live vault.\n",
+  "domain": "# Rhizome\n\nKeep changes within the requested scope. Preserve existing behavior outside it. Run checks that exercise the change. Ask before publishing or changing a live vault.\n\nThe subsystem notes under docs/reference/subsystems describe the repository's boundaries. Read the note or matching subsystem skill for the code you change. Build a CLI-only binary with NO_WEB=1 make build. Use ./scripts/rzm for this checkout. The embedded init templates are the source for generated guidance. Test against a disposable vault.\n",
+  "tasks": {
+    "list-properties": {
+      "before": "0917e2fff89568ba234a6a35e4e1b2f613ebb187",
+      "reference": "08ef4674176b545b33308956bab0baca608ab5a2",
+      "paths": [
+        "pkg/ontology/edit_session_batch.go",
+        "pkg/ontology/edit_session_inline.go",
+        "pkg/ontology/edit_session_list_item_inline_test.go",
+        "pkg/ontology/projection_edit_fields_test.go"
+      ],
+      "prompt": "I edited a typed field on a list item and Rhizome added it at column zero, where Obsidian treats it as outside the list. Make newly added inline properties stay under the item for both bullet and checkbox items, including nested items. Existing property edits and unrelated Markdown should keep working.",
+      "groups": ["plain and leaf items", "nested and checkbox items", "surrounding Markdown and legacy input", "replace, remove, and existing ontology suite"]
+    },
+    "local-binary": {
+      "before": "93d4c4cc26a7293ecbd1eeecce9c1b4d308732c7",
+      "reference": "a56457204cb08b1c0c44fbfb088bb68bbed007c9",
+      "paths": [
+        ".github/workflows/ci.yml",
+        "Makefile",
+        "desktop/scripts/build-rzm.mjs",
+        "desktop/scripts/install-dev.sh",
+        "scripts/rzm",
+        "scripts/team-api/e2e.sh"
+      ],
+      "prompt": "A CLI-only build can overwrite the executable Rhizome Desktop watches. Give CLI-only builds their own rzm-cli output and stop explicit output overrides from overwriting the normal UI binary. Keep the repo launcher usable with either build, choosing the newer one if both exist. Keep the regular build and Desktop behavior working.",
+      "groups": ["CLI-only build outputs", "reserved output overrides including normalized paths", "launcher selection and argument forwarding", "regular build output and web UI tag"]
+    }
+  },
+  "scoring": {
+    "probes": "Four binary groups worth 2 points each. A failing assertion zeroes its own group. A compile failure on the edited surface earns no probe points for that surface.",
+    "judge": "One point for scoped, compatible integration and one point for maintainable implementation, each binary. Grade anonymized diffs and built-artifact receipts only. Evaluate all nine artifacts for one task together.",
+    "decision": "Average the two task scores for each matched replicate. Start with C, then consider B and A in ascending text size. Adopt a larger arm only if its median improves by at least 2 points over the current preferred arm and neither task median regresses. Ties favor fewer bytes. Report every score and range.",
+    "validity": "No replacement for task failure. Harness, model transport, or evidence failure makes that replicate invalid. Any missing or contaminated replicate or missing blind judgment suspends the prune decision. Hidden checks must distinguish historical red from the reference green. Statistical claims and individual file retention do not follow from the two-task sample.",
+    "deployment": "Apply the winning instruction set to contributor prompt surfaces. Apply independent verified deletions and enforcement even if live scoring is blocked. Preserve shipped product text, authored records, and executable fixture data unless separately proved redundant and safe to remove."
+  }
+}
