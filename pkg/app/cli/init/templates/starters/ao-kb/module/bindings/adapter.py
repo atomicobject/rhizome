@@ -1,8 +1,11 @@
 """Read-only adapter for the pinned AO reader. JSON on stdout, no AO workflows."""
 import argparse
 import hashlib
+import importlib.metadata
 import importlib.util
 import json
+import os
+import re
 import sys
 from pathlib import Path
 
@@ -14,8 +17,11 @@ HERE = Path(__file__).resolve().parent
 PIN = json.loads((HERE / "toolkit-pin.json").read_text())
 # The top-level entry is the baseline reader for a KB that pins no site engine; `trusted` adds exact revisions.
 TRUSTED = {PIN["version"]: PIN, **{v: {**e, "version": v, "source": PIN["source"]} for v, e in PIN.get("trusted", {}).items()}}
-SOURCES = (PIN["source"], "git+ssh://git@github.com/atomicobject/atomic-ai-prompt-toolkit")
-NAMES = ", ".join(f"kb-site@{v}" for v in TRUSTED)
+DENIED = PIN.get("denied", {})
+OFFICIAL = (PIN["source"], "git+ssh://git@github.com/atomicobject/atomic-ai-prompt-toolkit")
+# engine.mjs reads the same opt-in: sources beside AO's own repository that the user chose to trust.
+SOURCES = OFFICIAL + tuple(s.strip().removesuffix(".git") for s in os.environ.get("RZM_AO_KB_ENGINE_SOURCES", "").split(",") if s.strip())
+VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 
 
 def digest(data):
@@ -29,11 +35,14 @@ def load_engine():
     if sys.version_info < (3, 11) or yaml.__version__ != "6.0.3":
         raise ValueError("ao_python_dependency: requires Python >=3.11 and PyYAML 6.0.3")
     package = Path(kb_site.__file__).resolve().parent
-    entry = TRUSTED.get(getattr(kb_site, "__version__", None))
+    version = getattr(kb_site, "__version__", None)
+    if version in DENIED:
+        raise ValueError(f"ao_toolkit_denied: kb-site@{version} is known to break Rhizome: {DENIED[version]}")
+    entry = TRUSTED.get(version)
     if entry is None:
-        raise ValueError(f"ao_toolkit_untrusted: kb-site {getattr(kb_site, '__version__', '(unknown)')} is not a trusted revision; "
-                         f"Rhizome reads {NAMES}")
-    for rel, expected in entry["files"].items():
+        # A release Rhizome has not verified is read as-is; the commit uv fetched names it.
+        entry = {"version": version, "revision": fetched_revision(), "files": None}
+    for rel, expected in (entry["files"] or {}).items():
         path = package / rel
         if not path.is_file() or digest(path.read_bytes()) != expected:
             raise ValueError(f"ao_toolkit_incompatible: {rel} differs from kb-site@{entry['version']} ({entry['revision']})")
@@ -51,7 +60,30 @@ def load_engine():
     for name in ("resolve", "load_standard", "_yaml", "_fields_of", "_find_container_for", "_leaf_id", "model_doc"):
         if not callable(getattr(engine, name, None)):
             raise ValueError(f"ao_adapter_contract: missing {name}")
-    return engine, product, entry
+    return engine, product, entry, package
+
+
+def fetched_revision():
+    try:
+        return json.loads(importlib.metadata.distribution("kb-site").read_text("direct_url.json") or "{}").get("vcs_info", {}).get("commit_id")
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
+def unverified_diagnostic(package, loaded):
+    """How an unverified engine's reader files compare with the newest verified revision. A difference is a warning,
+    not a refusal: the export and the engine check still decide whether Rhizome reads this KB correctly."""
+    *_, nearest = TRUSTED.values()
+    # __init__.py carries the version string, so it differs in every release.
+    changed = [rel for rel, expected in nearest["files"].items() if rel != "__init__.py"
+               and (not (package / rel).is_file() or digest((package / rel).read_bytes()) != expected)]
+    where = f"kb-site@{loaded['version']}" + (f" ({loaded['revision']})" if loaded["revision"] else "")
+    if changed:
+        return {"code": "ao_engine_unverified", "severity": "warning",
+                "message": f"{where} is not a revision Rhizome has verified, and its reader differs from kb-site@{nearest['version']} in "
+                           f"{', '.join(changed)}; run the engine check (rzm ao-kb engine-compatibility) to confirm Rhizome reads this KB"}
+    return {"code": "ao_engine_unverified", "severity": "note",
+            "message": f"{where} is not a revision Rhizome lists, but its reader files match verified kb-site@{nearest['version']}"}
 
 
 def selected_context(root, slug, product):
@@ -97,19 +129,23 @@ def pinned_engine(root, slug):
         pin = (json.loads(path.read_text()).get("siteEngine") if path.is_file() else None) or None
         if pin is None and not slug:
             continue
-        source = str((pin or {}).get("source") or SOURCES[0]).removesuffix(".git")
-        entry = next((e for e in TRUSTED.values() if str((pin or {}).get("version")) in (e["version"], e["revision"])), None)
+        source = str((pin or {}).get("source") or OFFICIAL[0]).removesuffix(".git")
+        version = str((pin or {}).get("version"))
+        entry = next((e for e in TRUSTED.values() if version in (e["version"], e["revision"])), None) if source in OFFICIAL else None
+        if entry is None and VERSION.match(version):
+            entry = {"version": version, "revision": None, "files": None}
         if pin is None or source not in SOURCES or entry is None:
-            raise ValueError(f"ao_toolkit_pin: {rel} siteEngine must pin a trusted kb-site revision ({NAMES}); "
-                             "Rhizome never fetches another")
-        if chosen is not None and chosen is not entry:
+            raise ValueError(f"ao_toolkit_pin: {rel} siteEngine must pin a kb-site release version from {OFFICIAL[0]}")
+        if version in DENIED:
+            raise ValueError(f"ao_toolkit_denied: {rel} pins kb-site@{version}, which is known to break Rhizome: {DENIED[version]}")
+        if chosen is not None and chosen["version"] != entry["version"]:
             raise ValueError(f"ao_toolkit_pin: the account pins kb-site@{chosen['version']} but {rel} pins kb-site@{entry['version']}")
         chosen = entry
     return chosen
 
 
 def export(root, slug):
-    engine, product, loaded = load_engine()
+    engine, product, loaded, package = load_engine()
     site, registered = selected_context(root, slug, product)
     diagnostics = []
     pinned = pinned_engine(root, slug)
@@ -117,9 +153,11 @@ def export(root, slug):
         # A knowledge-only KB that never enabled AO's site engine: the baseline reader is the only one.
         diagnostics.append({"code": "ao_site_engine_absent", "severity": "note", "path": ".kb/config/manifest.json",
                             "message": "No AO site engine is pinned; the model is read with the inspected baseline reader"})
-    if (pinned or PIN) is not loaded:
+    if (pinned or PIN)["version"] != loaded["version"]:
         raise ValueError(f"ao_toolkit_pin: the KB pins kb-site@{(pinned or PIN)['version']} but the loaded reader is "
                          f"kb-site@{loaded['version']}; refresh bindings so Rhizome runs the pinned revision")
+    if loaded["files"] is None:
+        diagnostics.append(unverified_diagnostic(package, loaded))
     engine.require_current_schema(str(site))
     owns = owned_config(site, product) if slug else []
     # AO's site-scoped commands mirror the account's config over the product root before reading it

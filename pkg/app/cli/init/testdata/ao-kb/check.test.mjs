@@ -269,6 +269,18 @@ test('public check preserves independent knowledge and model readiness', t => {
   assert.equal(report.bindings.model.status, 'incomplete');
 });
 
+test('ready bindings read by an unverified engine whose reader differs warn, without blocking readiness', t => {
+  const root = fixture(t);
+  const ready = diagnostics => () => ({...unselected(), bindingsReady: true, knowledgeReady: true, modelReady: true, status: 'ready', diagnostics,
+    bindings: {knowledge: {ready: true, status: 'ready'}, model: {ready: true, status: 'ready'}}});
+  const message = 'kb-site@3.172.0 is not a revision Rhizome has verified, and its reader differs from kb-site@3.158.0 in kits/core/_build/metamodel.py';
+  const row = named(root, 'model bindings', ready([{code: 'ao_engine_unverified', severity: 'warning', message}]));
+  assert.equal(row.status, 'warning');
+  assert.ok(row.message.endsWith(`${message}.`), row.message);
+  assert.equal(named(root, 'model bindings', ready([{code: 'ao_engine_unverified', severity: 'note', message: 'matches'}])).status, 'ok');
+  assert.equal(check(root, {runCompiler: ready([{code: 'ao_engine_unverified', severity: 'warning', message}])}).bindingsReady, true);
+});
+
 test('local schema types whose query roots collide with the starter knowledge types are named', t => {
   const local = 'type assertion @node(paths: ["assertions/*.md"]) { id: ID }\ntype hub @node(paths: ["MOCs/*.md"]) { x: String }\n';
   const row = named(fixture(t, { '.rhizome/ontology/core-knowledge.graphql': local }), 'knowledge bindings');

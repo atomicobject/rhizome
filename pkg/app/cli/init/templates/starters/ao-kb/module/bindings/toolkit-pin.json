@@ -64,5 +64,6 @@
         "kits/core/_build/modules/workspace.yaml": "sha256:b3104190f73a67175dc3f325784ba59f5bdd2c17f46e711c619d1e7b8691004b"
       }
     }
-  }
+  },
+  "denied": {}
 }

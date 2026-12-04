@@ -431,7 +431,7 @@ test('a knowledge-only single-product KB without a site engine pin publishes kno
   const stale = await check({...options, exportModel: reached, checkDependencies: deps});
   assert.equal(stale.knowledgeReady, false);
   assert.ok(stale.diagnostics.some(d => d.code === 'ao_knowledge_stale'));
-  await writeFile(path.join(options.root, '.kb/config/manifest.json'), '{"siteEngine": {"version": "9.0.0"}}');
+  await writeFile(path.join(options.root, '.kb/config/manifest.json'), '{"siteEngine": {"version": "latest"}}');
   await assert.rejects(refresh({...options, selection: single, exportModel: reached}), /ao_toolkit_pin/);
 });
 

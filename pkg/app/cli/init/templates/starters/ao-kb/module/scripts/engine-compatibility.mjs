@@ -1,7 +1,7 @@
 // Read-only action: stdin {prepare?}, stdout one JSON report, exit 0 whenever a report is printed.
 // It rehearses the selected scope with the pinned AO engine in a temporary copy: model export, render,
 // combined schema, index, and typed-query verification. The KB, its index, and its bindings are never
-// written; only `prepare` lets uv download the exact trusted package into its own cache.
+// written; only `prepare` lets uv download the exact pinned package into its own cache.
 import {copyFile, lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -126,13 +126,14 @@ export async function compatibility(root, {prepare = false, rzm = process.env.RZ
   try {
     const selection = await readJSON(path.join(root, SELECTION)) || {formatVersion: 1, accountRoot: '.', product: null, toolkit: null};
     const {pin, pinned} = await resolveEngine(root, BINDINGS, selection.product);
-    report.engine = {version: pin.version, revision: pin.revision, pinned};
+    // An engine Rhizome has not verified is still checked; its revision is the commit AO's release tag names.
+    report.engine = {version: pin.version, revision: pin.revision, pinned, verified: Boolean(pin.files)};
     report.stage = 'scope';
     scratch = await realpath(await mkdtemp(path.join(os.tmpdir(), 'aokb-compat-')));
     const {totals, copy} = await copyScope(root, scratch);
     report.checks.files = totals.files;
     // The report names the engine the copy pins, so a manifest edited during the copy cannot pass as another revision.
-    if ((await resolveEngine(scratch, BINDINGS, selection.product)).pin.revision !== pin.revision) throw new Error('ao_input_changed: a site engine manifest changed while the check copied the KB; rerun the check');
+    if ((await resolveEngine(scratch, BINDINGS, selection.product)).pin.version !== pin.version) throw new Error('ao_input_changed: a site engine manifest changed while the check copied the KB; rerun the check');
     const ontology = path.join(scratch, '.rhizome/modules/ao-kb/ontology');
     await mkdir(ontology, {recursive: true});
     await mkdir(path.dirname(path.join(scratch, SELECTION)), {recursive: true});
@@ -152,6 +153,7 @@ export async function compatibility(root, {prepare = false, rzm = process.env.RZ
       ir = await adapter(scratch, BINDINGS, selection, {offline: true});
     }
     report.checks.records = ir.records.length;
+    report.engine.revision = ir.toolkit?.revision ?? report.engine.revision;
     report.stage = 'render';
     const rendered = render(ir);
     report.stage = 'schema';
@@ -173,7 +175,7 @@ export async function compatibility(root, {prepare = false, rzm = process.env.RZ
     await verifyKnowledgeIndex(scratch, query);
     report.checks.knowledgeNotes = notes.length;
     return {...report, status: 'compatible', stage: 'verify',
-      message: `kb-site@${pin.version} reads this KB's ${selection.product ? `${selection.product} product` : 'account'} scope: ${report.checks.records} model records, ${report.checks.identities} authored list-record IDs, ${report.checks.links} links between those records, and ${notes.length} knowledge notes verified in a temporary index`};
+      message: `kb-site@${pin.version}${pin.files ? '' : ', a release Rhizome has not verified,'} reads this KB's ${selection.product ? `${selection.product} product` : 'account'} scope: ${report.checks.records} model records, ${report.checks.identities} authored list-record IDs, ${report.checks.links} links between those records, and ${notes.length} knowledge notes verified in a temporary index`};
   } catch (error) {
     const reason = error.diagnostics?.find(d => d.severity === 'error')?.code || error.message.split(':')[0];
     const engine = ['export', 'render', 'schema', 'verify'].includes(report.stage) || (report.stage === 'resolve' && reason.startsWith('ao_toolkit_'));
@@ -182,7 +184,7 @@ export async function compatibility(root, {prepare = false, rzm = process.env.RZ
     const canPrepare = reason === 'ao_dependency_unavailable' && !prepare;
     return {...report, status, reason, stage: DEPENDENCY.has(reason) ? 'dependency' : report.stage === 'verify-knowledge' ? 'verify' : report.stage, canPrepare,
       // A pin diagnostic already names its recovery.
-      message: reason === 'ao_toolkit_pin' ? message : `${message.replace(/\.?\s*$/, '.')} ${NEXT[canPrepare ? 'prepare' : status]}`};
+      message: ['ao_toolkit_pin', 'ao_toolkit_denied'].includes(reason) ? message : `${message.replace(/\.?\s*$/, '.')} ${NEXT[canPrepare ? 'prepare' : status]}`};
   } finally {
     if (scratch) await rm(scratch, {recursive: true, force: true});
   }

@@ -1,4 +1,4 @@
-description: Check, in a temporary copy, that the pinned AO site engine reads the selected scope; with prepare, let uv fetch only that exact trusted engine. The KB, its index, and its bindings stay unchanged
+description: Check, in a temporary copy, that the pinned AO site engine reads the selected scope; with prepare, let uv fetch only that pinned engine. The KB, its index, and its bindings stay unchanged
 inputs:
   prepare: {kind: bool}
 run:

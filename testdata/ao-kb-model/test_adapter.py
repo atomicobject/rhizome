@@ -1,6 +1,7 @@
 """Live AO oracle tests. Run only with the pinned read-only toolkit on PYTHONPATH."""
 import copy
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -10,6 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 BINDINGS = HERE.parents[1] / "pkg/app/cli/init/templates/starters/ao-kb/module/bindings"
 sys.path.insert(0, str(BINDINGS))
+import adapter  # noqa: E402
 from adapter import PIN, TRUSTED, export, load_engine  # noqa: E402
 
 
@@ -19,9 +21,10 @@ class AdapterTests(unittest.TestCase):
         self.addCleanup(self.scratch.cleanup)
         self.root = Path(self.scratch.name)
         shutil.copytree(HERE / "account", self.root, dirs_exist_ok=True)
-        self.engine, _, self.loaded = load_engine()
-        # The fixture pins the baseline; the suite also runs against every other trusted engine.
-        if self.loaded is not PIN:
+        self.engine, _, self.loaded, _ = load_engine()
+        # The fixture pins the baseline; the suite also runs against any other release, verified or not.
+        self.baseline = self.loaded["version"] == PIN["version"]
+        if not self.baseline:
             self.pin_all(self.root, self.loaded["version"])
 
     def pin_all(self, root, version, source=None):
@@ -40,7 +43,7 @@ class AdapterTests(unittest.TestCase):
 
     def test_live_export_matches_offline_intermediate(self):
         got = export(self.root, "alpha")
-        if self.loaded is PIN:
+        if self.baseline:
             # The intermediate was captured with the baseline engine, whose standard metamodel it embeds.
             want = json.loads((HERE / "intermediate.json").read_text())
             # JSON serialisation normalises AO's tuples without changing occurrence order.
@@ -220,8 +223,8 @@ class AdapterTests(unittest.TestCase):
         for name in ("manifest.json", "metamodel.yaml"):
             (self.root / ".kb/config" / name).unlink()
         (self.root / ".kb/config/vault.md").write_text('---\nschemaVersion: 8\nproductMode: single\nproducts: ["solo"]\n---\n')
-        if self.loaded is not PIN:
-            # A KB that pins no engine reads with the baseline, never another trusted revision.
+        if not self.baseline:
+            # A KB that pins no engine reads with the baseline, never another revision.
             with self.assertRaisesRegex(ValueError, f"pins kb-site@{PIN['version']} but the loaded reader"):
                 export(self.root, None)
             return
@@ -238,14 +241,22 @@ class AdapterTests(unittest.TestCase):
         account = self.root / ".kb/config/manifest.json"
         product = self.root / "products/alpha/.kb/config/manifest.json"
         account.write_text("{}")
-        with self.assertRaisesRegex(ValueError, r"ao_toolkit_pin: \.kb/config/manifest\.json siteEngine must pin a trusted"):
+        with self.assertRaisesRegex(ValueError, r"ao_toolkit_pin: \.kb/config/manifest\.json siteEngine must pin a kb-site release"):
             export(self.root, "alpha")
-        self.pin_all(self.root, self.loaded["revision"])
+        self.pin_all(self.root, self.loaded["revision"] if self.loaded["files"] else self.loaded["version"])
         self.assertFalse(any(d["severity"] == "error" for d in export(self.root, "alpha")["diagnostics"]))
-        self.pin_all(self.root, self.loaded["version"], "git+https://example.com/fork")
-        with self.assertRaisesRegex(ValueError, "ao_toolkit_pin.*never fetches another"):
+        fork = "git+https://example.com/fork"
+        self.pin_all(self.root, self.loaded["version"], fork)
+        with self.assertRaisesRegex(ValueError, "ao_toolkit_pin.*must pin a kb-site release version from git\\+https://github.com/atomicobject"):
             export(self.root, "alpha")
-        other = next((e for e in TRUSTED.values() if e is not self.loaded), None)
+        # A source the user opted into reads like AO's own.
+        saved = adapter.SOURCES
+        adapter.SOURCES = saved + (fork,)
+        self.addCleanup(setattr, adapter, "SOURCES", saved)
+        if not self.loaded["files"]:
+            self.assertFalse(any(d["severity"] == "error" for d in export(self.root, "alpha")["diagnostics"]))
+        adapter.SOURCES = saved
+        other = next((e for e in TRUSTED.values() if e["version"] != self.loaded["version"]), None)
         if other is None:
             self.skipTest("one trusted engine")
         self.pin_all(self.root, self.loaded["version"])
@@ -254,6 +265,26 @@ class AdapterTests(unittest.TestCase):
             export(self.root, "alpha")
         product.write_text(account.read_text())
         with self.assertRaisesRegex(ValueError, f"pins kb-site@{other['version']} but the loaded reader is kb-site@{self.loaded['version']}"):
+            export(self.root, "alpha")
+
+    def test_unverified_release_is_read_with_a_reader_comparison(self):
+        """Any AO release reads; only a release Rhizome lists skips the comparison with the newest verified reader."""
+        got = export(self.root, "alpha")
+        unverified = [d for d in got["diagnostics"] if d["code"] == "ao_engine_unverified"]
+        if self.loaded["files"]:
+            self.assertEqual(unverified, [])
+            return
+        self.assertEqual(len(unverified), 1)
+        self.assertIn(unverified[0]["severity"], ("note", "warning"))
+        self.assertIn(f"kb-site@{self.loaded['version']}", unverified[0]["message"])
+        self.assertFalse(any(d["severity"] == "error" for d in got["diagnostics"]))
+
+    def test_a_denied_release_is_refused(self):
+        saved = dict(adapter.DENIED)
+        self.addCleanup(lambda: (adapter.DENIED.clear(), adapter.DENIED.update(saved)))
+        adapter.DENIED["9.0.0"] = "it drops model rows"
+        self.pin_all(self.root, "9.0.0")
+        with self.assertRaisesRegex(ValueError, "ao_toolkit_denied: .*kb-site@9.0.0, which is known to break Rhizome: it drops model rows"):
             export(self.root, "alpha")
 
     def booking_multi_flat(self, mode="multi-flat"):
