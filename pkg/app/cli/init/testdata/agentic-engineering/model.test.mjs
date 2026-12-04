@@ -524,3 +524,7 @@ test('Waiting on you counts and opens branches and pull requests, not landed eff
   assert.equal(keys.get('EFF-2'), 'landed-open');
   assert.deepEqual(ctx.efforts.filter(e => m.isChange(keys.get(e.id))).map(e => e.id).sort(), ['EFF-3', 'EFF-5']);
 });
+
+test('checklist counts read every task-list marker and skip fenced code', () => {
+  assert.deepEqual(m.checklistCounts('- [x] a\n+ [ ] b\n1. [X] c\n2) [ ] d\n```\n- [ ] not an item\n```\n* [ ] e'), { checked: 2, unchecked: 3 });
+});

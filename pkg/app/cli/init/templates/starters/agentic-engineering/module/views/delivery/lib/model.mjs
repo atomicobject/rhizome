@@ -39,7 +39,7 @@
  *   defaultCopy(effort, ctx)            The effort as committed on the default branch (status, frozen stories), or null.
  *                                       One landed-delivery rule: a story is delivered by an effort whose default copy is
  *                                       complete and freezes it, whatever a branch or the served checkout says.
- *   Helpers: readFrozenScope(text), frozenStoryIds(text), checklistCounts(text), owedKind(title), owedKindOf(title), decisionHeading(title),
+ *   Helpers: readFrozenScope(text), frozenStoryIds(text), checklistItems(text), checklistCounts(text), owedKind(title), owedKindOf(title), decisionHeading(title),
  *            approvalStated(text), parseFrontmatter(text), sectionText(markdown, heading), sectionTexts(markdown, heading),
  *            personMatches(person, user), retiredSpec(spec), humanOnly(kind) (HUMAN_ONLY_KINDS: owed checks no agent can do).
  *
@@ -171,10 +171,21 @@ export function frozenStoryIds(text) {
 /** A story id without the block-anchor caret (`^SPEC-1-US2`) a section item may carry. @param {string} id */
 export const bareId = id => id.replace(/^\^/, '');
 
-/** Checkbox counts in Markdown text. */
+/** Task-list items in Markdown text (`-`, `*`, `+`, `1.`, or `1)` markers), outside fenced code blocks. */
+export function checklistItems(text) {
+  let fence = false;
+  return String(text ?? '').split('\n').flatMap(line => {
+    if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence;
+    const m = fence ? null : line.match(/^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]/);
+    return m ? [{ line, checked: m[1] !== ' ' }] : [];
+  });
+}
+
+/** Checkbox counts in Markdown text, read as checklistItems reads them. */
 export function checklistCounts(text) {
-  const t = String(text ?? '');
-  return { checked: (t.match(/^\s*[-*] \[[xX]\]/gm) ?? []).length, unchecked: (t.match(/^\s*[-*] \[ \]/gm) ?? []).length };
+  const items = checklistItems(text);
+  const checked = items.filter(i => i.checked).length;
+  return { checked, unchecked: items.length - checked };
 }
 
 /** Kind of an owed check: its bold prefix (`**Click-through**: …`), else "check". */

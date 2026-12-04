@@ -6,7 +6,7 @@
 // frozen stories to satisfied. Never touches plan-approved-by.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { frozenStoryIds, sectionTexts } from '../views/delivery/lib/model.mjs';
+import { checklistItems, frozenStoryIds, sectionTexts } from '../views/delivery/lib/model.mjs';
 import { Plan, ROOTS, bare, fmValue, list, localDate, resolveNote, run, sectionBody, sectionRange, setStoryStatus, splitLines, storyIndex, storyKey, substantive, utcSeconds, yaml } from './write-lib.mjs';
 
 const TEMPLATE = 'docs/efforts/templates/effort.md.template';
@@ -36,7 +36,7 @@ run((input) => {
   // reason, not wording inside an item ("nothing carried forward" waives nothing) or a bare label.
   const checklist = sectionRange(lines, 'Closure Checklist');
   const body = checklist ? lines.slice(checklist.body, checklist.end).map(bare) : [];
-  const unchecked = body.filter((l) => /^\s*[-*+]\s+\[ \]/.test(l));
+  const unchecked = checklistItems(body.join('\n')).filter((i) => !i.checked).map((i) => i.line);
   const notes = body.filter((l) => /^\s*(?:[-*+]\s+)?Carried forward\b/i.test(l) && !/^\s*[-*+]\s+\[.\]/.test(l))
     .map((l) => l.replace(/^\s*(?:[-*+]\s+)?Carried forward(?: on [^:]*)?:?\s*/i, '').trim()).filter(reasonGiven);
   const carryRecorded = notes.includes(carry);
@@ -100,7 +100,7 @@ function reasonGiven(text) {
 }
 
 function short(line) {
-  const text = line.replace(/^\s*[-*+]\s+(\[.\]\s+)?/, '').trim();
+  const text = line.replace(/^\s*(?:[-*+]|\d+[.)])\s+(\[.\]\s+)?/, '').trim();
   return text.length > 90 ? `${text.slice(0, 87)}…` : text;
 }
 

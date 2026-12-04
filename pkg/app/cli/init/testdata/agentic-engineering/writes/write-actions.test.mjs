@@ -470,3 +470,11 @@ test('effort-new refuses when the template has no section for the stories it was
   assert.match(r.refused[0], /no "## Stories In Scope \(Frozen\)" section, so the 1 selected link\(s\) cannot be frozen/);
   assert.equal(action(root, 'effort-new', { ...input, 'dry-run': false, plan: r.plan }).status, 2, 'nothing applies');
 });
+
+test('effort-close reads numbered and plus task items as closure items, and skips fenced examples', () => {
+  const root = repo();
+  writeFileSync(join(root, PLANNED), read(root, PLANNED).replace('- [ ] Inspect the installed experience.',
+    '```md\n- [ ] An example in a fence.\n```\n1. [ ] Inspect the installed experience.\n+ [x] Tag the release.'));
+  const refused = ok(action(root, 'effort-close', { effort: PLANNED })).refused;
+  assert.ok(refused.includes('1 closure item(s) unchecked: Inspect the installed experience.; check them or pass carry-forward with the reason and authority'), refused.join('\n'));
+});
