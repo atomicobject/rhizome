@@ -248,12 +248,13 @@ class AdapterTests(unittest.TestCase):
         self.pin_all(self.root, self.loaded["version"], fork)
         with self.assertRaisesRegex(ValueError, "ao_toolkit_pin.*must pin a kb-site release version from git\\+https://github.com/atomicobject"):
             export(self.root, "alpha")
-        # A source the user opted into reads like AO's own.
+        # A source the user opted into reads as unverified, even at a version Rhizome verified from AO's repository.
         saved = adapter.SOURCES
         adapter.SOURCES = saved + (fork,)
         self.addCleanup(setattr, adapter, "SOURCES", saved)
-        if not self.loaded["files"]:
-            self.assertFalse(any(d["severity"] == "error" for d in export(self.root, "alpha")["diagnostics"]))
+        diagnostics = export(self.root, "alpha")["diagnostics"]
+        self.assertFalse(any(d["severity"] == "error" for d in diagnostics))
+        self.assertTrue(any(d["code"] == "ao_engine_unverified" for d in diagnostics))
         adapter.SOURCES = saved
         other = next((e for e in TRUSTED.values() if e["version"] != self.loaded["version"]), None)
         if other is None:

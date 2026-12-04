@@ -28,7 +28,8 @@ def digest(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
-def load_engine():
+def load_engine(official=True):
+    """Loads the installed kb-site. Only an official pin is held to the package hashes Rhizome verified for its version."""
     import kb_site
     import yaml
     from kb_site import product
@@ -38,7 +39,7 @@ def load_engine():
     version = getattr(kb_site, "__version__", None)
     if version in DENIED:
         raise ValueError(f"ao_toolkit_denied: kb-site@{version} is known to break Rhizome: {DENIED[version]}")
-    entry = TRUSTED.get(version)
+    entry = TRUSTED.get(version) if official else None
     if entry is None:
         # A release Rhizome has not verified is read as-is; the commit uv fetched names it.
         entry = {"version": version, "revision": fetched_revision(), "files": None}
@@ -120,6 +121,18 @@ def owned_config(site, product):
     return [owns] if isinstance(owns, str) else list(owns)
 
 
+def official_pin(root, slug):
+    """Whether every siteEngine the KB pins comes from AO's repository, read before AO's code runs so a source the
+    user opted into is never held to the hashes Rhizome verified for AO's own release of the same version."""
+    rels = [".kb/config/manifest.json"] + ([f"products/{slug}/.kb/config/manifest.json"] if slug and "/" not in slug and "\\" not in slug else [])
+    for rel in rels:
+        path = root / rel
+        pin = (json.loads(path.read_text()).get("siteEngine") if path.is_file() else None) or {}
+        if str(pin.get("source") or OFFICIAL[0]).removesuffix(".git") not in OFFICIAL:
+            return False
+    return True
+
+
 def pinned_engine(root, slug):
     """The trusted entry the account manifest, and a selected product's manifest, pin; None when an unscoped KB
     never enabled AO's site engine."""
@@ -145,7 +158,7 @@ def pinned_engine(root, slug):
 
 
 def export(root, slug):
-    engine, product, loaded, package = load_engine()
+    engine, product, loaded, package = load_engine(official_pin(root, slug))
     site, registered = selected_context(root, slug, product)
     diagnostics = []
     pinned = pinned_engine(root, slug)

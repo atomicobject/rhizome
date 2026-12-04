@@ -54,28 +54,25 @@ export async function resolveEngine(root, directory, product = null) {
 }
 
 // Release tags do not move, so a version's commit is recorded once uv has fetched it and reused when uv runs offline.
-const cacheFile = () => path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'rhizome', 'ao-kb-engines.json');
-const cacheKey = pin => `${pin.source}#kb-site@${pin.version}`;
-async function readCache() {
-  try { return JSON.parse(await readFile(cacheFile(), 'utf8')); }
-  catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return {}; throw error; }
-}
+// Each release has its own file, so two setups fetching different releases never overwrite each other's entry.
+const cacheFile = pin => path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'rhizome', 'ao-kb-engines',
+  createHash('sha256').update(`${pin.source}#kb-site@${pin.version}`).digest('hex'));
+const COMMIT = /^[0-9a-f]{40}$/;
 
 /** The commit an unverified pin's release tag named when uv last fetched it, or null before the first fetch. */
 export async function engineRevision(pin) {
   if (pin.revision) return pin.revision;
-  const revision = (await readCache())[cacheKey(pin)];
-  return /^[0-9a-f]{40}$/.test(revision ?? '') ? revision : null;
+  let revision = null;
+  try { revision = (await readFile(cacheFile(pin), 'utf8')).trim(); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  return COMMIT.test(revision ?? '') ? revision : null;
 }
 
 export async function rememberRevision(pin, revision) {
-  if (pin.revision || !/^[0-9a-f]{40}$/.test(revision ?? '')) return;
-  const file = cacheFile();
-  const cache = await readCache();
-  if (cache[cacheKey(pin)] === revision) return;
-  cache[cacheKey(pin)] = revision;
+  if (pin.revision || !COMMIT.test(revision ?? '') || await engineRevision(pin) === revision) return;
+  const file = cacheFile(pin);
   await mkdir(path.dirname(file), {recursive: true});
   const temporary = `${file}.${process.pid}.tmp`;
-  await writeFile(temporary, JSON.stringify(cache, null, 2) + '\n');
+  await writeFile(temporary, revision + '\n');
   await rename(temporary, file);
 }
