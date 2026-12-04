@@ -14,6 +14,16 @@ import uuid
 
 from guidance_ablation import Codex, PLAN, ROOT, commit, copy_tree, digest, git, guidance, restore_paths, save
 from guidance_probes import PROBES, probe_env
+import guidance_probes
+
+
+def grader_fingerprint(plan):
+    parts = [
+        json.dumps(plan, sort_keys=True).encode(),
+        Path(guidance_probes.__file__).resolve().read_bytes(),
+        Path(__file__).resolve().read_bytes(),
+    ]
+    return digest(b"\0".join(parts))
 
 
 def read(path):
@@ -117,7 +127,10 @@ def stage(work, row, plan):
     label = row["run"]
     private = work / "private"
     output = private / "runs" / label
-    if (output / "probe.json").exists() and read(output / "probe.json").get("grader_version") == 2:
+    fingerprint = grader_fingerprint(plan)
+    if ((output / "probe.json").exists() and (output / "blind.patch").exists()
+            and read(output / "probe.json").get("grader_version") == 2
+            and read(output / "probe.json").get("grader_fingerprint") == fingerprint):
         return
     status = read(output / "finished.json")
     stream = events(output / "events.jsonl")
@@ -157,6 +170,7 @@ def stage(work, row, plan):
         subprocess.run(["git", "apply", "--binary", "--"], cwd=repo, input=full_patch, check=True)
     result = native_probe(work, plan, row["task"], repo)
     result["grader_version"] = 2
+    result["grader_fingerprint"] = fingerprint
     result["usage"] = stream[-1].get("usage")
     save(output / "probe.json", result)
     print(label, result["groups"], flush=True)

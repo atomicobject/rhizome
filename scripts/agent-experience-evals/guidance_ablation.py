@@ -99,8 +99,11 @@ def arm_b_root_text(plan: dict) -> str:
 
 
 def restore_paths(repo: Path, spec: dict) -> None:
+    commit_ref = spec["before"]
+    if git(ROOT, "cat-file", "-e", f"{commit_ref}^{{commit}}", allowed_failure=True) is None:
+        raise ValueError(f"historical commit {commit_ref} is missing; fetch full history first")
     for relative in spec["paths"]:
-        blob = git(ROOT, "show", f'{spec["before"]}:{relative}', allowed_failure=True)
+        blob = git(ROOT, "show", f"{commit_ref}:{relative}", allowed_failure=True)
         path = repo / relative
         if blob is None:
             path.unlink(missing_ok=True)

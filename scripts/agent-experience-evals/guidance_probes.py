@@ -89,8 +89,14 @@ def build_paths(repo, env, opts):
 
 
 def launcher(repo, scratch, env):
+    if sys.platform == "darwin":
+        platform = "darwin"
+    elif sys.platform.startswith("linux"):
+        platform = "linux"
+    else:
+        raise RuntimeError(f"unsupported host platform for launcher probe: {sys.platform}")
     fixture = scratch / "Launcher fixture"
-    bindir = fixture / "bin/darwin"
+    bindir = fixture / "bin" / platform
     scripts = fixture / "scripts"
     bindir.mkdir(parents=True)
     scripts.mkdir()

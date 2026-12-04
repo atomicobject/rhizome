@@ -10,6 +10,9 @@ sys.path.insert(0, str(ROOT))
 
 import guidance_ablation
 import guidance_probes
+import guidance_score
+import tempfile
+from unittest import mock
 
 
 class GuidanceAblationTests(unittest.TestCase):
@@ -42,6 +45,28 @@ class GuidanceAblationTests(unittest.TestCase):
             self.assertTrue(spec["before"])
             self.assertTrue(spec["reference"])
             self.assertTrue(spec["paths"])
+
+    def test_restore_paths_rejects_missing_historical_commit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            target = repo / "keep.go"
+            target.write_text("package keep\n")
+            with self.assertRaises(ValueError):
+                guidance_ablation.restore_paths(repo, {
+                    "before": "0000000000000000000000000000000000000000",
+                    "paths": ["keep.go"],
+                })
+            self.assertTrue(target.exists())
+
+    def test_grader_fingerprint_changes_with_plan(self) -> None:
+        a = guidance_score.grader_fingerprint({"seed": 1})
+        b = guidance_score.grader_fingerprint({"seed": 2})
+        self.assertNotEqual(a, b)
+
+    def test_launcher_rejects_unsupported_platform(self) -> None:
+        with mock.patch.object(guidance_probes.sys, "platform", "win32"):
+            with self.assertRaises(RuntimeError):
+                guidance_probes.launcher(Path("."), Path("."), {})
 
 
 if __name__ == "__main__":
