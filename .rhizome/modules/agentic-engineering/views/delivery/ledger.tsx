@@ -31,7 +31,7 @@ const SORTS: Record<string, (a: LedgerRow, b: LedgerRow) => number> = {
 };
 
 type Axis = { from: number; to: number; months: number[] };
-const TRACK = 160;
+const TRACK = 200;
 /** Where a date falls on the shared track; dates before its start sit at the left edge. */
 const atX = (axis: Axis, t: number) =>
   4 + (Math.max(0, t - axis.from) / Math.max(1, axis.to - axis.from)) * (TRACK - 8);
@@ -68,6 +68,38 @@ function MonthAxis({ axis }: { axis: Axis }) {
   );
 }
 
+/** One effort tick as the track draws it: ink when landed, hollow while in flight. */
+function Tick({ flying, x = 1.5 }: { flying: boolean; x?: number }) {
+  return (
+    <rect
+      x={x - 1.5}
+      y={2}
+      width={3}
+      height={10}
+      rx={1}
+      fill={flying ? "var(--surface)" : "var(--text)"}
+      stroke={flying ? "var(--aed-inflight)" : "none"}
+    />
+  );
+}
+
+/** The track's key and span, in the legend above the rows. */
+function TickKey({ axis }: { axis: Axis }) {
+  return (
+    <p className="aed-legend">
+      {[false, true].map((flying) => (
+        <span key={String(flying)}>
+          <svg width="5" height="14" aria-hidden="true">
+            <Tick flying={flying} x={2.5} />
+          </svg>
+          &nbsp;{flying ? "Effort in flight" : "Effort landed"}
+        </span>
+      ))}
+      <span>Efforts from {day(new Date(axis.from).toISOString())} to now</span>
+    </p>
+  );
+}
+
 /** Effort ticks on the ledger's shared axis: ink when landed, hollow while in flight. */
 function Ticks({ row, axis }: { row: LedgerRow; axis: Axis }) {
   const w = TRACK;
@@ -95,18 +127,10 @@ function Ticks({ row, axis }: { row: LedgerRow; axis: Axis }) {
         const flying =
           e.position === "in-review" || e.position === "on-branch" || e.position === "landed-open";
         return (
-          <rect
-            key={e.path}
-            x={x(e.date!) - 1.5}
-            y={2}
-            width={3}
-            height={10}
-            rx={1}
-            fill={flying ? "var(--surface)" : "var(--text)"}
-            stroke={flying ? "var(--aed-inflight)" : "none"}
-          >
+          <g key={e.path}>
             <title>{`${e.id} ${e.name}, ${day(e.date)}`}</title>
-          </rect>
+            <Tick flying={flying} x={x(e.date!)} />
+          </g>
         );
       })}
     </svg>
@@ -230,6 +254,11 @@ export function LedgerTab({ ctx }: { ctx: Context }) {
           ]}
         />
         <StateLegend />
+        <TickKey axis={axis} />
+      </div>
+      {/* Below 900px the header row hides, so the month scale sits above the rows instead. */}
+      <div className="aed-ledger-scale" aria-hidden="true">
+        <MonthAxis axis={axis} />
       </div>
       <div className="aed-table-wrap">
         <table className="aed-table" aria-label="Contract ledger">
@@ -237,8 +266,8 @@ export function LedgerTab({ ctx }: { ctx: Context }) {
             <tr>
               <th>Spec</th>
               <th>Stories</th>
-              <th>
-                <span className="aed-sr">Efforts over time</span>
+              <th className="aed-track-head">
+                Efforts
                 <MonthAxis axis={axis} />
               </th>
               <th className="aed-r">Open stories</th>
@@ -283,8 +312,7 @@ export function LedgerTab({ ctx }: { ctx: Context }) {
         </table>
       </div>
       <p className="aed-cap">
-        Ticks mark when each effort landed, on one axis from{" "}
-        {day(new Date(axis.from).toISOString())} to now; hollow ticks are in flight.
+        Ticks mark when each effort landed, on one axis for every spec.
         {earlier > 0 && ` ${plural(earlier, "earlier effort")} sit at the left edge.`}
         <About>
           A tick sits at the effort's landing date, or its authored date when Git was not read.

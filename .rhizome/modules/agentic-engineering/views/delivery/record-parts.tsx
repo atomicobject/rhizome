@@ -31,7 +31,9 @@ export function DecisionItems({ items, focus }: { items: DecisionItem[]; focus: 
       {unattributed > 0 && (
         <p className="aed-cap">
           {unattributed === items.length
-            ? "None records who decided."
+            ? items.length === 1
+              ? "Who decided is not recorded."
+              : `None of the ${items.length} records who decided.`
             : `${unattributed} of ${items.length} do not record who decided.`}
         </p>
       )}

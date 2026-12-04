@@ -8,7 +8,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ACTION_ITEMS_QUERY, ACTION_ITEMS_ROOTS, PORTFOLIO_QUERY, PORTFOLIO_ROOTS, buildContext, driftGrid, effortPosition, gateTrack, needsYou, normalizePortfolio, upkeep } from '../views/delivery/lib/model.mjs';
+import { ACTION_ITEMS_QUERY, ACTION_ITEMS_ROOTS, PORTFOLIO_QUERY, PORTFOLIO_ROOTS, buildContext, driftGrid, effortPosition, gateTrack, needsYou, normalizePortfolio, owedChecks, upkeep } from '../views/delivery/lib/model.mjs';
 import { history } from './history.mjs';
 import { inFlight } from './in-flight.mjs';
 import { git, graphRead, isGitRepo, isMain, runAction } from './lib/git.mjs';
@@ -101,10 +101,11 @@ export async function status(root, opts = {}) {
   const { ctx, user, read } = await loadContext(root, opts);
   const branch = currentBranch(root);
   const isDefault = branch?.name === ctx.defaultBranch;
-  // A pull request and the local branch it came from share a name and may sit at different commits;
-  // this checkout is the one at HEAD, and it carries its branch's pull request.
+  // A pull request and the local branch it came from share a name and may sit at different commits.
+  // This checkout's records are the ref at HEAD only (none when HEAD changes no record); its branch's
+  // pull request is attached separately, never read in place of the checkout.
   const named = (ctx.live?.refs ?? []).filter(r => r.name === branch?.name);
-  const local = named.find(r => r.tip === branch?.head) ?? named[0] ?? null;
+  const local = named.find(r => r.tip === branch?.head) ?? null;
   const pr = local?.pr ?? named.find(r => r.pr)?.pr ?? null;
   const here = local && pr && !local.pr ? { ...local, pr } : local;
   const branchEfforts = (here?.efforts ?? []).map(s => {
@@ -131,7 +132,7 @@ export async function status(root, opts = {}) {
   return {
     read,
     user: who ? { ...who, filtered: true } : { name: null, path: null, filtered: false, reason: user?.error ?? 'current user not read' },
-    branch: branch && { name: branch.name, head: branch.head, isDefault, defaultBranch: ctx.defaultBranch, pr: here?.pr ?? null, efforts: branchEfforts, specs: (here?.specs ?? []).map(s => ({ id: s.id, title: s.title, path: s.path, change: s.change, specStatus: s.specStatus })) },
+    branch: branch && { name: branch.name, head: branch.head, isDefault, defaultBranch: ctx.defaultBranch, pr, efforts: branchEfforts, specs: (here?.specs ?? []).map(s => ({ id: s.id, title: s.title, path: s.path, change: s.change, specStatus: s.specStatus })) },
     elsewhere,
     // Open pull requests with record changes, including heads that were not fetched and so not read.
     inFlight: ctx.live?.read?.git ? {
@@ -141,7 +142,8 @@ export async function status(root, opts = {}) {
     // Counts read from the graph are null, not zero, when it was not read.
     counts: read.graph ? {
       efforts: ctx.efforts.length, positions,
-      owed: read.owed ? [...ctx.owedByEffort.values()].reduce((n, items) => n + items.length, 0) : null,
+      // Owed on landed work, as Home and Work count them.
+      owed: read.owed ? owedChecks(ctx).length : null,
       drift: Object.fromEntries(grid.drift.map(([r, c]) => [`${r}→${c}`, grid.cells[r][c].length])),
       upkeep: { drift: upkeepRows.drift.length, unclosed: upkeepRows.unclosed.length, recordGaps: upkeepRows.recordGaps.length },
     } : { efforts: null, positions: null, owed: null, drift: null, upkeep: null },

@@ -236,6 +236,20 @@ a.aed-cell:focus-visible {
   font: 400 12px var(--font-sans);
   fill: var(--text-faint);
 }
+.aed-track-head .aed-month-axis {
+  display: block;
+  margin-top: 2px;
+}
+.aed-ledger-scale {
+  display: none;
+}
+@container delivery (max-width: 899px) {
+  .aed-ledger-scale {
+    display: block;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--border);
+  }
+}
 
 /* ---- River: one dot per landed effort, by week ---- */
 .aed-river text.aed-week-n {

@@ -122,6 +122,14 @@ button.aed-fact {
 .aed-row-head > strong {
   font-weight: 500;
 }
+/* On a narrow page a story row's state mark keeps its title beside it: the title wraps in the space
+   left, and what follows drops below. */
+@container delivery (max-width: 899px) {
+  .aed-row-head > .aed-state:first-child + .aed-title {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
 .aed-row-meta {
   display: flex;
   flex-wrap: wrap;
@@ -137,7 +145,7 @@ button.aed-fact {
   align-items: baseline;
   gap: 4px 14px;
 }
-.aed-check > p {
+.aed-check > .aed-check-text {
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -240,7 +248,8 @@ button.aed-fact {
     border: 0;
   }
   .aed-table td:first-child,
-  .aed-table td[data-label="Efforts"]:has(svg) {
+  .aed-table td[data-label="Efforts"]:has(svg),
+  .aed-waiting td[data-label="Effort"] {
     flex: 1 1 100%;
   }
   .aed-table td[data-label]:not(:first-child)::before {
@@ -492,9 +501,10 @@ button.aed-fact {
 .aed-refused {
   color: var(--risk-ink, var(--accent-ink));
 }
+/* As many equal columns as there are facts, so a strip of five leaves no empty sixth slot. */
 @container delivery (min-width: 900px) {
   .aed-facts {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   }
 }
 @container delivery (max-width: 479px) {

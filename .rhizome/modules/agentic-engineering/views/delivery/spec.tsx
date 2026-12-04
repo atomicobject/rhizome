@@ -154,7 +154,7 @@ function Story({
         ctx,
       )
     : null;
-  const efforts = shared ? [] : (ctx?.frozenBy.get(story.id) ?? []);
+  const efforts = shared || !ctx ? [] : storyEfforts(ctx, story.id);
   const criteria = story.acceptanceCriteria?.criteria ?? [];
   return (
     <article
@@ -176,7 +176,7 @@ function Story({
           {/* The efforts carry the evidence; with none, the reason says what was read. */}
           {!efforts.length && derived && <span>{derived.reason}</span>}
           {efforts.map((e) => (
-            <EffortFact key={e.path} ctx={ctx!} effort={e} />
+            <EffortFact key={e.path} ctx={ctx!} effort={e} storyId={story.id} />
           ))}
         </div>
       )}
@@ -203,9 +203,22 @@ function Story({
   );
 }
 
-/** An effort that froze a story: its title, its pull request, and where it is. */
-function EffortFact({ ctx, effort }: { ctx: Context; effort: Effort }) {
-  const entry = liveEntry(effort, ctx);
+/**
+ * The efforts behind a story: those that delivered it on the default branch, as Settle and Upkeep
+ * cite them, else those carrying it now.
+ */
+function storyEfforts(ctx: Context, storyId: string) {
+  const delivered = ctx.deliveredBy.get(storyId) ?? [];
+  return delivered.length ? delivered : (ctx.frozenBy.get(storyId) ?? []);
+}
+
+/**
+ * An effort behind a story: its title, its pull request, and where it is. An effort that delivered
+ * the story cites its delivery pull requests and opens its note; one in flight cites its open one.
+ */
+function EffortFact({ ctx, effort, storyId }: { ctx: Context; effort: Effort; storyId: string }) {
+  const delivered = (ctx.deliveredBy.get(storyId) ?? []).includes(effort);
+  const entry = delivered ? null : liveEntry(effort, ctx);
   const pr = entry?.ref.pr
     ? `#${entry.ref.pr.number}`
     : (deliveredWith(effort, ctx).pullRequests[0] ?? null);
@@ -294,7 +307,7 @@ export default function SpecPage() {
   const locator = { id: spec?.id, title: spec?.title, path };
   const retired = spec?.specStatus === "archived" || spec?.specStatus === "superseded";
   // When every story was frozen by the same efforts, they are named once above the stories.
-  const frozen = stories.map((s) => ctx?.frozenBy.get(s.id) ?? []);
+  const frozen = stories.map((s) => (ctx ? storyEfforts(ctx, s.id) : []));
   const sharedEfforts =
     stories.length > 1 &&
     frozen[0].length > 0 &&
@@ -379,11 +392,14 @@ export default function SpecPage() {
                     caption={
                       sharedEfforts && ctx ? (
                         <>
-                          All {stories.length} frozen into{" "}
+                          All {stories.length}{" "}
+                          {stories.every((s) => ctx.deliveredBy.get(s.id)?.length)
+                            ? "delivered by"
+                            : "frozen into"}{" "}
                           {sharedEfforts.map((e, i) => (
                             <span key={e.path}>
                               {i > 0 && ", "}
-                              <EffortFact ctx={ctx} effort={e} />
+                              <EffortFact ctx={ctx} effort={e} storyId={stories[0].id} />
                             </span>
                           ))}
                           .

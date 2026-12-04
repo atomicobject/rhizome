@@ -11,12 +11,12 @@
 // names it; a frozen story range or an ambiguous frozen section is noted,
 // never read. Each row cites the effort's recorded pull requests, else those
 // its Actual Delivered names, else the pull request of the commit that closed
-// it ("closed in"), else says the pull request is unknown; the commit that
+// it ("closed in") unless that commit closed many at once, else says the pull request is unknown; the commit that
 // added the effort is reported as `landed` only, since an effort often lands
 // planned and is delivered later. A whole-corpus run lists the first
 // LIMIT rows and edits beside `counts` and no plan token, since a token applies
 // every edit; `full`, `stories`, or `effort` lists every one with its token.
-import { deliveryPullRequests } from '../views/delivery/lib/model.mjs';
+import { commitPr, deliveryPullRequests } from '../views/delivery/lib/model.mjs';
 import { history } from './history.mjs';
 import { Plan, list, run, setStoryStatus, storyIndex, storyKey } from './write-lib.mjs';
 
@@ -47,7 +47,7 @@ run((input) => {
     const name = effort.id ?? effort.path;
     if (effort.scopeUnread) plan.notes.push(`${name}: frozen scope not read (${effort.scopeUnread})`);
     for (const range of effort.scopeRanges ?? []) plan.notes.push(`${name} names a story range, whose stories are not read: "${range}"; list them to settle them`);
-    const { pullRequests, prSource } = deliveryPullRequests({ ...effort, closingPr: effort.closure?.pr });
+    const { pullRequests, prSource } = deliveryPullRequests({ ...effort, closingPr: commitPr(effort.closure) });
     for (const id of effort.stories) {
       const story = stories.get(id);
       if (!story || !UNSETTLED.has(String(story.status)) || (onlyStories.size && !onlyStories.has(id))) continue;

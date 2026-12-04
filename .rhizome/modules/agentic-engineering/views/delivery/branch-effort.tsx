@@ -32,11 +32,15 @@ export default function BranchEffort() {
   const fm = (text ? parseFrontmatter(text) : {}) as Record<string, unknown>;
   const body = text.replace(/^---\n[\s\S]*?\n---\n?/, "");
   const effort = ctx?.effortsByPath.get(path) ?? null;
-  // The live snapshot this page shows: the one at the commit read, else the ref of that name.
+  // The live snapshot this page shows: the one at the commit read under this ref's name, since a local
+  // branch and a fork's pull request can share a commit; else the ref of that name, else that commit.
   const sha = shown.data?.sha ?? ref;
   const entries = ctx?.liveByPath.get(path) ?? [];
   const entry =
-    entries.find((x) => x.ref.tip === sha) ?? entries.find((x) => x.ref.name === ref) ?? null;
+    entries.find((x) => x.ref.tip === sha && x.ref.name === label) ??
+    entries.find((x) => x.ref.name === label) ??
+    entries.find((x) => x.ref.tip === sha) ??
+    null;
   const position = effort && ctx && entry ? effortPosition(effort, ctx, entry) : null;
   const name = String(fm.name ?? effort?.name ?? path.split("/").pop() ?? "Effort");
   const locator = { id: String(fm.id ?? effort?.id ?? ""), title: name, path, ref: label };

@@ -1,9 +1,9 @@
-// Owed checks: the open action items carried by effort notes, grouped by effort, overdue first.
-// A kind comes from the item's bold prefix; one read from its wording is labelled inferred.
+// Owed checks: the open action items carried by landed effort notes, grouped by effort, overdue
+// first. A kind comes from the item's bold prefix; one read from its wording has a dashed tag.
 // Click-throughs and decisions are the checks only a person can do (review-and-approval policy).
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { MoreToggle, Segmented, useViewParams, usePageNavigation } from "@rhizome/kit";
-import { humanOnly, liveEntry, owedChecks } from "./lib/model.mjs";
+import { humanOnly, owedChecks } from "./lib/model.mjs";
 import { owedCheck, owedChecksOn } from "./lib/requests.mjs";
 import type { Context, User } from "./data.tsx";
 import { About, InlineText, RecordLink, RowRequest, day, plural } from "./parts.tsx";
@@ -13,8 +13,9 @@ export type OwedRow = ReturnType<typeof owedChecks>[number];
 const kindLabel = (k: string) => k[0].toUpperCase() + k.slice(1);
 
 /**
- * One check, clamped to two lines until clicked. `from` names its effort when the list is not
- * grouped by effort; `assignee` is false when the group head already names who owes it.
+ * One check, clamped to two lines with a "Show all" button when it runs longer. `from` names its
+ * effort when the list is not grouped by effort; `assignee` is false when the group head already
+ * names who owes it.
  */
 function OwedItem({
   row,
@@ -27,19 +28,39 @@ function OwedItem({
 }) {
   const { item, effort } = row;
   const [whole, setWhole] = useState(false);
+  const words = useRef<HTMLParagraphElement>(null);
+  const [long, setLong] = useState(false);
+  // Measured, not guessed from length: whether two lines hold the check depends on the page width.
+  useLayoutEffect(() => {
+    const el = words.current;
+    if (!el || whole) return;
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 2);
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [whole]);
   // A plain check is the default kind, so only the other kinds carry a tag.
   const tagged = row.kind !== "check" || row.inferred;
   const shownAssignee = assignee;
   return (
     <li>
       <div className="aed-check">
-        <p
-          className={whole ? undefined : "aed-clamp"}
-          title={whole ? undefined : row.text}
-          onClick={() => setWhole(true)}
-        >
-          <InlineText text={row.text} />
-        </p>
+        <div className="aed-check-text">
+          <p ref={words} className={whole ? undefined : "aed-clamp"}>
+            <InlineText text={row.text} />
+          </p>
+          {(long || whole) && (
+            <button
+              type="button"
+              className="aed-about"
+              aria-expanded={whole}
+              onClick={() => setWhole(!whole)}
+            >
+              {whole ? "Show less" : "Show all"}
+            </button>
+          )}
+        </div>
         <RowRequest
           label={humanOnly(row.kind) ? "Get the steps" : "Settle it"}
           text={owedCheck(
@@ -52,9 +73,11 @@ function OwedItem({
       {(tagged || from || shownAssignee || item.due) && (
         <div className="aed-row-meta">
           {tagged && (
-            <span className={row.inferred ? "aed-tag aed-tag-dashed" : "aed-tag"}>
+            <span
+              className={row.inferred ? "aed-tag aed-tag-dashed" : "aed-tag"}
+              title={row.inferred ? "Kind read from the wording" : undefined}
+            >
               {kindLabel(row.kind)}
-              {row.inferred ? ", inferred" : ""}
             </span>
           )}
           {from && (
@@ -149,8 +172,9 @@ export function OwedTab({ ctx, user }: { ctx: Context; user: User | null }) {
       <p className="aed-cap">
         By effort, overdue first.
         <About>
-          A check is overdue past its due date, or, with no due date, once its effort landed more
-          than two weeks ago. Click-throughs and decisions are the checks only a person can do.
+          Checks on landed efforts only. A check is overdue past its due date, or, with no due date,
+          once its effort landed more than two weeks ago. Click-throughs and decisions are the
+          checks only a person can do; a dashed kind was read from the check's wording.
         </About>
       </p>
       {!ctx.reads.owed ? (
@@ -169,10 +193,6 @@ export function OwedTab({ ctx, user }: { ctx: Context; user: User | null }) {
         [...byEffort].map(([path, items]) => {
           const { effort, pr, landedAt } = items[0];
           const overdue = items.filter((r) => r.overdue).length;
-          // Where the effort is, in the words In flight uses, and its pull request.
-          const position = ctx.positions.get(path);
-          const live = liveEntry(effort, ctx)?.ref.pr;
-          const change = pr ?? (live ? `#${live.number}` : null);
           const names = new Set(items.map((r) => r.item.assignee?.name ?? ""));
           const shared = names.size === 1 ? [...names][0] : null;
           return (
@@ -183,24 +203,23 @@ export function OwedTab({ ctx, user }: { ctx: Context; user: User | null }) {
                 <span className="aed-muted">
                   {plural(items.length, "check")}
                   {overdue ? `, ${overdue} overdue` : ""}
-                  {landedAt
-                    ? ` · landed ${day(landedAt)}`
-                    : position && position.key !== "done" && !position.key.startsWith("checks")
-                      ? ` · ${position.label.toLowerCase()}`
-                      : " · landed, date not read"}
-                  {change ? ` · ${change}` : ""}
+                  {landedAt ? ` · landed ${day(landedAt)}` : " · landed, date not read"}
+                  {pr ? ` · ${pr}` : ""}
                   {shared !== null && shared !== user?.name ? ` · ${shared || "no assignee"}` : ""}
                 </span>
-                <span className="aed-row-end">
-                  <RowRequest
-                    shown
-                    text={owedChecksOn(
-                      { id: effort.id, title: effort.name, path },
-                      items.map((r) => r.text),
-                    )}
-                    label={items.length > 1 ? `Settle these ${items.length}` : "Settle it"}
-                  />
-                </span>
+                {/* A lone check carries its own request on its row. */}
+                {items.length > 1 && (
+                  <span className="aed-row-end">
+                    <RowRequest
+                      shown
+                      text={owedChecksOn(
+                        { id: effort.id, title: effort.name, path },
+                        items.map((r) => r.text),
+                      )}
+                      label={`Settle these ${items.length}`}
+                    />
+                  </span>
+                )}
               </h3>
               <OwedGroup items={items} assignee={shared === null} />
             </section>

@@ -2,10 +2,10 @@
 // above, dashed release rules with their tags, dot style by what the effort left open; the list
 // beneath groups by week or by release. Long empty stretches fold to a short gap.
 import { Segmented, useViewParams, usePageNavigation } from "@rhizome/kit";
-import { cadence, deliveredWith } from "./lib/model.mjs";
+import { cadence, deliveredWith, liveEntry } from "./lib/model.mjs";
 import { ChartBox, useChart } from "./lib/chart.tsx";
 import type { Context } from "./data.tsx";
-import { About, RecordLink, Twin, day, plural } from "./parts.tsx";
+import { About, PrList, RecordLink, Twin, day, plural } from "./parts.tsx";
 
 type Week = ReturnType<typeof cadence>["weeks"][number];
 type Landed = Week["efforts"][number];
@@ -81,41 +81,50 @@ function River({ ctx, data }: { ctx: Context; data: ReturnType<typeof cadence> }
       ? xs.get(week.start)! + Math.min(colW - 1, perRow * step + 2)
       : null;
   };
-  // Each tag keeps its rule. Its label takes the first of two rows where it can start at or before
-  // its rule, inside the chart, without crossing the label before it, so labels read in release
-  // order. With no room it joins the label before it as a range, and a range that would still run
-  // past the right edge joins the one before that.
+  // Each release week keeps its rule; tags in the same week share it and one label. A label takes the
+  // first of two rows where it can start at or before its rule, inside the chart, without crossing
+  // the label before it, so labels read in release order. With no room it joins the label before it
+  // as a range centred on its rules, and a range that would still run past the right edge joins the
+  // one before that.
   const CH = 6.4;
   const textOf = (names: string[]) =>
     names.length > 1 ? `${names[0]}–${names[names.length - 1]}` : names[0];
   const W = (text: string) => text.length * CH;
   const place = (at: number, text: string, floor: number) =>
     Math.max(floor, 0, Math.min(at - W(text) / 2, x - W(text)));
+  const middle = (xs: number[]) => (xs[0] + xs[xs.length - 1]) / 2;
   type Rule = { xs: number[]; names: string[]; row: number; floor: number; left: number };
-  const rules: Rule[] = [];
-  let ends = [-Infinity, -Infinity];
+  const weeks: { rx: number; names: string[] }[] = [];
   for (const t of [...data.tags].sort((a, b) => a.date.localeCompare(b.date))) {
     const rx = ruleX(t.date.slice(0, 10));
     if (rx === null) continue;
+    const same = weeks[weeks.length - 1];
+    if (same?.rx === rx) same.names.push(t.name);
+    else weeks.push({ rx, names: [t.name] });
+  }
+  const rules: Rule[] = [];
+  let ends = [-Infinity, -Infinity];
+  for (const { rx, names } of weeks) {
+    const text = textOf(names);
     // A label never starts left of the one before it, in either row.
     const after = rules.length ? rules[rules.length - 1].left : -Infinity;
     const row = ends.findIndex((end) => {
-      const left = place(rx, t.name, Math.max(end + 8, after));
-      return left <= rx && left + W(t.name) <= x;
+      const left = place(rx, text, Math.max(end + 8, after));
+      return left <= rx && left + W(text) <= x;
     });
     if (row >= 0 || !rules.length) {
       const r = Math.max(0, row);
       const floor = Math.max(ends[r] + 8, after);
-      const left = place(rx, t.name, floor);
-      rules.push({ xs: [rx], names: [t.name], row: r, floor, left });
-      ends[r] = left + W(t.name);
+      const left = place(rx, text, floor);
+      rules.push({ xs: [rx], names: [...names], row: r, floor, left });
+      ends[r] = left + W(text);
       continue;
     }
     let last = rules[rules.length - 1];
     last.xs.push(rx);
-    last.names.push(t.name);
+    last.names.push(...names);
     for (;;) {
-      last.left = place(last.xs[0], textOf(last.names), last.floor);
+      last.left = place(middle(last.xs), textOf(last.names), last.floor);
       if (last.left + W(textOf(last.names)) <= x || rules.length < 2) break;
       rules.pop();
       const before = rules[rules.length - 1];
@@ -191,7 +200,7 @@ function River({ ctx, data }: { ctx: Context; data: ReturnType<typeof cadence> }
               textAnchor="middle"
               className="aed-gap-n"
             >
-              {Math.min(colW, 30) >= 24 ? `${c.weeks} wk` : ""}
+              {Math.min(colW, 30) >= 22 ? `${c.weeks}w` : ""}
               <title>{`${c.weeks} weeks with nothing landed`}</title>
             </text>
           ) : (
@@ -373,7 +382,14 @@ export function ShippedTab({ ctx }: { ctx: Context }) {
           <ul className="aed-rows">
             {efforts.map((e) => {
               const effort = ctx.effortsByPath.get(e.path);
-              const prs = effort ? deliveredWith(effort, ctx).pullRequests : [];
+              const delivered = effort ? deliveredWith(effort, ctx) : null;
+              const prs = delivered?.pullRequests ?? [];
+              // A landed effort a branch is changing again says so, as its dot does.
+              const position = ctx.positions.get(e.path)?.key;
+              const reopened =
+                effort && (position === "in-review" || position === "on-branch")
+                  ? liveEntry(effort, ctx)
+                  : null;
               return (
                 <li key={e.path} className="aed-row-head">
                   <RecordLink path={e.path}>{e.name}</RecordLink>
@@ -383,7 +399,15 @@ export function ShippedTab({ ctx }: { ctx: Context }) {
                       <span className="aed-id">{effort.governingSpecs.slice(0, 2).join(" ")}</span>
                     ) : null}
                     <Completeness ctx={ctx} path={e.path} prs={prs} />
-                    {prs.length > 0 && <span>{prs.join(" ")}</span>}
+                    <PrList prs={prs} prose={delivered?.prSource === "actual-delivered"} />
+                    {reopened && (
+                      <span className="aed-faint">
+                        reopened
+                        {reopened.ref.pr
+                          ? ` · PR #${reopened.ref.pr.number} open`
+                          : ` on ${reopened.ref.name}`}
+                      </span>
+                    )}
                     <span className="aed-num">{day(e.date)}</span>
                   </span>
                 </li>
