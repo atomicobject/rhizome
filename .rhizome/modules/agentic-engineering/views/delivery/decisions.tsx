@@ -1,0 +1,242 @@
+// Decisions (SPEC-0143 US5): proposed decisions waiting on someone, the log of accepted and
+// superseded ones with existing decision reference docs, and the specs' open questions. Each
+// decision opens inside its owning spec or effort, at that item.
+import { useEffect } from "react";
+import { Section, sectionStatus, useGraphQL, useMarkReady } from "@rhizome/kit";
+import { recordDecision, settleDecision } from "./lib/requests.mjs";
+import { useDelivery, type Context } from "./data.tsx";
+import {
+  AreaHeader,
+  AreaTabs,
+  Notices,
+  Page,
+  RecordLink,
+  Request,
+  VIEW,
+  ViewLink,
+  day,
+  plural,
+  useTab,
+} from "./parts.tsx";
+
+type Decision = Context["portfolio"]["decisions"][number];
+type RefDoc = {
+  title: string;
+  summary?: string | null;
+  lastVerified?: string | null;
+  ref: { notePath: string };
+};
+type SpecQuestions = {
+  id: string;
+  title: string;
+  ref: { notePath: string };
+  openQuestions?: { content?: string | null } | null;
+};
+
+const SPEC_TYPES = [
+  "ProcessSpec",
+  "ProductSpec",
+  "TechnicalSpec",
+  "ExperienceSpec",
+  "OperationsSpec",
+];
+const EXTRA = `query AgenticEngineeringDecisionSources {
+  referenceDoc(first: 2000) { title summary lastVerified ref { notePath } }
+  specLike(first: 5000) { id ... on Node { title ref { notePath } } ${SPEC_TYPES.map((t) => `... on ${t} { openQuestions { content } }`).join(" ")} }
+}`;
+
+/** Open questions as their list items, or the whole section when it is prose. */
+export function questionsOf(content: string | null | undefined) {
+  const body = String(content ?? "")
+    .split("\n")
+    .filter((l) => !/^#{1,6}\s/.test(l))
+    .join("\n")
+    .trim();
+  if (!body || /^(none|n\/a|no open questions)\.?$/i.test(body)) return [];
+  const items = body.split("\n").filter((l) => /^\s*([-*]|\d+\.)\s+\S/.test(l));
+  return items.length ? items.map((l) => l.replace(/^\s*([-*]|\d+\.)\s+/, "").trim()) : [body];
+}
+
+/** The decision's owner opens on its Delivery page with the decision focused. */
+function Owner({ ctx, d }: { ctx: Context; d: Decision }) {
+  const spec = ctx.portfolio.specs.find((s) => s.path === d.path);
+  const effort = ctx.effortsByPath.get(d.path);
+  const kind = spec?.kind ?? effort?.form ?? null;
+  const label = spec ? `${spec.id} ${spec.title}` : effort ? `${effort.id} ${effort.name}` : d.path;
+  return (
+    <RecordLink
+      path={d.path}
+      kind={kind}
+      params={kind ? { decision: d.ref } : undefined}
+      className="aed-pl"
+    >
+      {label}
+    </RecordLink>
+  );
+}
+
+function DecisionRow({ ctx, d, request }: { ctx: Context; d: Decision; request?: string }) {
+  return (
+    <li>
+      <div className="aed-row-head">
+        <strong>{d.heading}</strong>
+        {d.decided && <span className="aed-row-end aed-muted aed-num">{day(d.decided)}</span>}
+      </div>
+      {d.question && <p className="aed-sub">Question: {d.question}</p>}
+      <div className="aed-row-meta">
+        <span>
+          In <Owner ctx={ctx} d={d} />
+        </span>
+        <span>{d.by ? `by ${d.by.name}` : "who decided is not recorded"}</span>
+        {d.status === "superseded" && <span className="aed-tag">superseded</span>}
+        {request && <Request text={request} />}
+      </div>
+    </li>
+  );
+}
+
+export default function DecisionsArea() {
+  const { ctx, query, notices } = useDelivery({ live: false });
+  const extra = useGraphQL<{ referenceDoc?: RefDoc[]; specLike?: SpecQuestions[] }>(
+    EXTRA,
+    undefined,
+    { partial: true },
+  );
+  const markReady = useMarkReady();
+  useEffect(() => {
+    if (ctx && extra.data) markReady();
+  }, [ctx, extra.data, markReady]);
+  const decisions = ctx?.portfolio.decisions ?? [];
+  const waiting = decisions.filter((d) => d.status === "proposed");
+  const records = (extra.data?.referenceDoc ?? []).filter((r) =>
+    /(^|\/)decisions\//.test(r.ref.notePath),
+  );
+  const log = [
+    ...decisions
+      .filter((d) => d.status !== "proposed")
+      .map((d) => ({ date: d.decided ?? "", d, doc: null as RefDoc | null })),
+    ...records.map((doc) => ({ date: doc.lastVerified ?? "", d: null as Decision | null, doc })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
+  const questions = (extra.data?.specLike ?? [])
+    .map((s) => ({ s, items: questionsOf(s.openQuestions?.content) }))
+    .filter((q) => q.items.length);
+  const tabs = [
+    { value: "waiting", label: "Waiting", count: waiting.length },
+    { value: "log", label: "Log", count: log.length },
+    {
+      value: "questions",
+      label: "Open questions",
+      count: questions.reduce((n, q) => n + q.items.length, 0),
+    },
+  ];
+  const none = !decisions.length && !records.length && !questions.length;
+  const tab = useTab(tabs);
+  return (
+    <Page>
+      <AreaHeader title="Decisions">
+        {ctx && (
+          <>
+            <ViewLink view={VIEW.decisions} params={{ tab: "waiting" }}>
+              {waiting.length} proposed
+            </ViewLink>
+            ,{" "}
+            <ViewLink view={VIEW.decisions} params={{ tab: "log" }}>
+              {plural(log.length, "recorded decision")}
+            </ViewLink>
+            , and open questions in{" "}
+            <ViewLink view={VIEW.decisions} params={{ tab: "questions" }}>
+              {plural(questions.length, "spec")}
+            </ViewLink>
+            .
+          </>
+        )}
+      </AreaHeader>
+      {!none && <AreaTabs label="Decisions" tabs={tabs} value={tab} />}
+      <Notices items={notices} />
+      {!ctx ? (
+        <Section title="Decisions" status={sectionStatus(query, extra)} what="decisions">
+          {() => null}
+        </Section>
+      ) : none ? (
+        <p className="aed-cap">
+          No decisions are recorded yet. A decision is a list item under a spec's or effort's
+          Decisions heading, with status, decided, by, question, and why; an agent records one in
+          your words.
+        </p>
+      ) : tab === "waiting" ? (
+        <>
+          <p className="aed-cap">
+            {waiting.length
+              ? "Proposed decisions, in the record that owns them. Only a person accepts one."
+              : "No decision is waiting. A decision with status proposed appears here until a person accepts it."}
+          </p>
+          <ul className="aed-rows">
+            {waiting.map((d) => (
+              <DecisionRow
+                key={d.ref}
+                ctx={ctx}
+                d={d}
+                request={settleDecision({ path: d.path }, d.heading)}
+              />
+            ))}
+          </ul>
+        </>
+      ) : tab === "log" ? (
+        <>
+          <p className="aed-cap">
+            {log.length
+              ? "Accepted and superseded decisions, newest first, with decision records under a decisions folder (dated by their last-verified date)."
+              : "No decision is accepted yet."}
+          </p>
+          <ul className="aed-rows">
+            {log.map((x) =>
+              x.d ? (
+                <DecisionRow key={x.d.ref} ctx={ctx} d={x.d} />
+              ) : (
+                <li key={x.doc!.ref.notePath}>
+                  <div className="aed-row-head">
+                    <RecordLink path={x.doc!.ref.notePath}>{x.doc!.title}</RecordLink>
+                    <span className="aed-tag">decision record</span>
+                    {x.date && <span className="aed-row-end aed-muted aed-num">{day(x.date)}</span>}
+                  </div>
+                  {x.doc!.summary && <p className="aed-sub aed-clamp">{x.doc!.summary}</p>}
+                </li>
+              ),
+            )}
+          </ul>
+        </>
+      ) : (
+        <>
+          <p className="aed-cap">
+            {questions.length
+              ? "The Open Questions section of each spec, as written."
+              : "No spec lists an open question."}
+          </p>
+          {questions.map(({ s, items }) => (
+            <section key={s.id} className="aed-group" aria-label={s.title}>
+              <h3 className="aed-group-head">
+                <RecordLink path={s.ref.notePath}>{s.title}</RecordLink>
+                <span className="aed-id">{s.id}</span>
+                <span className="aed-row-end">
+                  <Request
+                    text={recordDecision(
+                      { id: s.id, title: s.title, path: s.ref.notePath },
+                      items[0],
+                    )}
+                  />
+                </span>
+              </h3>
+              <ul className="aed-rows">
+                {items.map((q) => (
+                  <li key={q} className="aed-prose">
+                    {q}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </>
+      )}
+    </Page>
+  );
+}

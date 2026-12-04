@@ -1,0 +1,14 @@
+apiVersion: rhizome.view.v1
+id: agentic-engineering.specs
+name: Specs
+source: { kind: custom, entry: specs.tsx }
+mount:
+  kind: standalone
+  group: Delivery
+  order: 3
+params:
+  - { name: tab, kind: string }
+  - { name: lens, kind: string }
+  - { name: effort, kind: string }
+  - { name: sort, kind: string }
+  - { name: state, kind: string }

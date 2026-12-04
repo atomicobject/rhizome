@@ -1,0 +1,364 @@
+/* Delivery charts: one tab stop each, arrow keys inside, a tooltip on hover and focus, a caption
+   that states the encoding, and a table twin. Marks use the delivery-state tokens from
+   delivery.css; text stays in text inks. */
+.aed-chart {
+  position: relative;
+  min-width: 0;
+}
+.aed-chart svg {
+  display: block;
+  overflow: visible;
+}
+.aed-chart text {
+  font-family: var(--font-sans);
+  fill: var(--text-muted);
+}
+.aed-chart [role="button"] {
+  cursor: pointer;
+  outline: none;
+}
+.aed-tip {
+  position: absolute;
+  z-index: 5;
+  max-width: 320px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: pre-line;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.2);
+  transform: translate(-50%, calc(-100% - 8px));
+}
+.aed-twin {
+  margin-top: 10px;
+}
+.aed-twin > summary {
+  width: fit-content;
+  font-size: 13px;
+  color: var(--link);
+  cursor: pointer;
+}
+.aed-twin[open] > summary {
+  margin-bottom: 8px;
+}
+.aed-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* ---- Story cells: one square per story in authored order ---- */
+.aed-cells {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.aed-cell {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 1.5px;
+  box-sizing: border-box;
+}
+a.aed-cell:hover,
+a.aed-cell:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--ring));
+  outline-offset: 1px;
+}
+
+/* ---- Atlas: one tile per spec, grouped by kind ---- */
+.aed-atlas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+@container delivery (min-width: 1040px) {
+  .aed-atlas {
+    grid-template-columns: minmax(0, 1fr) 250px;
+  }
+}
+.aed-region {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 10px;
+  padding: 6px 0;
+}
+.aed-region + .aed-region {
+  border-top: 1px solid var(--border-faint);
+}
+.aed-region-name {
+  font: 500 13px/1.35 var(--font-sans);
+  color: var(--text);
+}
+.aed-region-name span {
+  display: block;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.aed-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
+  gap: 5px;
+}
+.aed-tile {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-height: 38px;
+  padding: 3px 5px 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  transition: opacity 150ms;
+}
+.aed-tile:hover,
+.aed-tile[data-hot] {
+  border-color: var(--text);
+}
+.aed-tile:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--ring));
+  outline-offset: 1px;
+}
+.aed-tile-id {
+  font: 500 11px/1.2 var(--font-mono);
+  color: var(--text-muted);
+}
+.aed-tile[data-faded] {
+  border-style: dashed;
+}
+.aed-tile[data-faded] .aed-cells,
+.aed-tile[data-faded] .aed-tile-id {
+  opacity: 0.55;
+}
+.aed-atlas[data-tracing] .aed-tile:not([data-lit]) {
+  opacity: 0.28;
+}
+.aed-atlas[data-tracing] .aed-tile[data-lit] {
+  border-color: var(--link);
+  box-shadow: 0 0 0 1px var(--link);
+}
+.aed-heat {
+  height: 6px;
+  border-radius: 1px;
+  background: var(--text);
+}
+.aed-atlas-side li {
+  border-bottom: 1px solid var(--border-faint);
+}
+.aed-atlas-effort {
+  appearance: none;
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+  padding: 5px 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+}
+.aed-atlas-effort:hover,
+.aed-atlas-effort:focus-visible,
+.aed-atlas-effort[aria-pressed="true"] {
+  background: var(--surface-tint, var(--surface-sunk));
+}
+.aed-atlas-effort[aria-pressed="true"] {
+  box-shadow: inset 3px 0 0 var(--text);
+}
+/* Where a spec sits: the same tiles, small, with the subject in ink and its neighbours lit. */
+.aed-locator {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 420px;
+}
+.aed-locator a {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--surface-strong);
+}
+.aed-locator a[data-lit] {
+  background: var(--link);
+}
+.aed-locator a[data-here] {
+  background: var(--text);
+}
+
+/* ---- River: one dot per landed effort, by week ---- */
+.aed-river text.aed-week-n {
+  font-weight: 600;
+  fill: var(--text);
+  font-size: 12px;
+}
+.aed-river text.aed-axis {
+  font-size: 12px;
+}
+.aed-river .aed-rule {
+  stroke: var(--border-strong);
+  stroke-dasharray: 3 3;
+}
+.aed-river .aed-base {
+  stroke: var(--border);
+}
+.aed-dot-clean {
+  fill: var(--text);
+}
+.aed-dot-unchecked {
+  fill: var(--surface);
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+.aed-dot-owed {
+  fill: var(--aed-delivered);
+}
+.aed-dot-active {
+  fill: var(--aed-inflight);
+}
+.aed-dot-archived {
+  fill: none;
+  stroke: var(--aed-ready);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 2;
+}
+.aed-river [role="button"]:hover .aed-dot-ring,
+.aed-river [role="button"]:focus-visible .aed-dot-ring {
+  stroke: var(--focus-ring, var(--link));
+  stroke-width: 2;
+}
+.aed-dot-ring {
+  fill: none;
+  stroke: transparent;
+}
+.aed-complete {
+  display: inline-flex;
+  gap: 4px;
+  vertical-align: middle;
+}
+.aed-complete i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+.aed-complete i[data-yes] {
+  background: var(--text);
+}
+.aed-complete i:not([data-yes]) {
+  border: 1.5px solid var(--aed-ready);
+}
+
+/* ---- Drift grid: authored × derived, numerals on capped tints ---- */
+.aed-grid {
+  border-collapse: separate;
+  border-spacing: 3px;
+  font-size: 14px;
+}
+.aed-grid th {
+  padding: 4px 8px;
+  font: 500 13px/1.3 var(--font-sans);
+  color: var(--text-muted);
+  text-align: center;
+}
+.aed-grid tbody th {
+  text-align: left;
+  color: var(--text);
+}
+.aed-grid td {
+  min-width: 96px;
+  height: 40px;
+  padding: 0;
+  border-radius: 4px;
+  text-align: center;
+}
+.aed-grid td a,
+.aed-grid td span {
+  display: block;
+  line-height: 40px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  text-decoration: none;
+}
+.aed-grid td a {
+  font-weight: 600;
+}
+.aed-grid td a:hover,
+.aed-grid td a:focus-visible {
+  outline: 2px solid var(--text-faint);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+.aed-grid td[aria-selected="true"] {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.aed-grid td[data-drift] {
+  box-shadow: inset 0 -3px 0 var(--aed-delivered);
+}
+
+/* ---- Trace: hop columns either side of the focus record ---- */
+/* Six hops: one row when wide, two rows of three, then two columns on a phone. */
+.aed-trace {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 18px;
+}
+@container delivery (min-width: 900px) {
+  .aed-trace {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+@container delivery (max-width: 479px) {
+  .aed-grid td {
+    min-width: 56px;
+  }
+  .aed-grid th {
+    padding: 4px;
+  }
+  .aed-trace {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.aed-hop h2 {
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--border);
+  font: 500 13px/1.35 var(--font-sans);
+  color: var(--text-muted);
+}
+.aed-hop li {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border-faint);
+  font-size: 13px;
+}
+.aed-hop li[data-focus] {
+  box-shadow: inset 3px 0 0 var(--text);
+  padding-left: 8px;
+}
+
+/* ---- Round scores ---- */
+.aed-rounds .aed-line {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.aed-rounds .aed-pt {
+  fill: var(--surface);
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.aed-rounds .aed-gridline {
+  stroke: var(--border-faint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aed-tile {
+    transition: none;
+  }
+}

@@ -3,7 +3,16 @@ id: agentic-engineering.stage.history
 name: History
 source: { kind: custom, entry: stage.tsx }
 mount:
-  kind: group
-  group: Delivery
-  order: 5
+  kind: standalone
+  hidden: true
+params:
+  - { name: tab, kind: string }
+  - { name: position, kind: string }
+  - { name: who, kind: string }
+  - { name: group, kind: string }
+  - { name: lens, kind: string }
+  - { name: effort, kind: string }
+  - { name: sort, kind: string }
+  - { name: state, kind: string }
+  - { name: cell, kind: string }
 configuration: { stage: history }

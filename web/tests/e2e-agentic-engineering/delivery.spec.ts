@@ -1,384 +1,172 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
+  area,
   capture,
   content,
-  groups,
   home,
   noOverflow,
-  openGroup,
+  panel,
   record,
+  requestText,
   specPath,
   specTitle,
-  stage,
+  tab,
   workspace,
 } from "./helpers";
 
+const effort = "docs/efforts/2026-11-09-10-02-harbor.md";
+
 for (const colorScheme of ["light", "dark"] as const) {
   test.describe(colorScheme, () => {
-    test.use({ colorScheme, viewport: { width: 1440, height: 1000 } });
-    test("Delivery mounts its home with every factual group", async ({ page }, info) => {
-      await page.goto("/notes");
-      await openGroup(page, "Delivery");
+    test.use({ colorScheme, viewport: { width: 1280, height: 900 } });
 
-      for (const name of groups)
-        await expect(
-          content(page)
-            .getByRole("navigation", { name: "Delivery workflow" })
-            .getByRole("link", { name: new RegExp(name) }),
-        ).toBeVisible();
-      await expect(content(page).getByRole("link", { name: /Current contracts/ })).toBeVisible();
-      await expect(content(page).getByRole("link", { name: /Record review/ })).toBeVisible();
-      await expect(content(page).getByText(/overlap/i)).toBeVisible();
-      await expect(
-        content(page)
-          .getByText(/^≥?3 stories in ≥?2 specs$/)
-          .first(),
-      ).toBeVisible();
-      await expect(
-        content(page).getByText("Some sources didn't load", { exact: true }),
-      ).toHaveCount(0);
-      const panel = page.frameLocator("iframe.panel-frame[data-shown]");
-      await expect(
-        panel.getByRole("link", { name: /^3 stories in 2 specs Ready stories$/ }),
-      ).toBeVisible();
+    test("Home places the portfolio and says what it could not read", async ({ page }, info) => {
+      await page.goto(home);
+      const f = content(page);
+      await expect(f.getByRole("heading", { name: "Delivery", level: 1 })).toBeVisible();
+      await expect(f.getByRole("link", { name: "5 specs", exact: true })).toBeVisible();
+      await expect(f.getByRole("link", { name: "10 in flight", exact: true })).toBeVisible();
+      // The fixture repository is untrusted, so Git and history are not read; Home says so.
+      await expect(f.getByText(/^Showing the default branch only:/)).toBeVisible();
+      await expect(f.getByText(/^Landing dates are authored, not read from Git:/)).toBeVisible();
+      await expect(f.getByRole("link", { name: /In review, PR state not read/ })).toBeVisible();
+      const needs = f.getByRole("region", { name: "Needs you" });
+      await expect(needs.getByRole("heading", { name: "Needs you 10" })).toBeVisible();
+      await expect(needs.getByRole("listitem")).toHaveCount(7);
+      await expect(needs.getByText(/3 more wait behind them/)).toBeVisible();
       await capture(page, info, "home");
     });
 
-    test("stage lists are Delivery group tabs that home links open", async ({ page }, info) => {
-      await page.goto(home);
-      const tabs = page.getByRole("toolbar", { name: "Workspace view" });
+    test("each area opens with tabs that carry their counts", async ({ page }, info) => {
+      const areas = [
+        ["work", "Work", ["In flight", "Owed checks", "Shipped"]],
+        ["specs", "Specs", ["Atlas", "Ledger", "Next"]],
+        ["decisions", "Decisions", ["Waiting", "Log", "Open questions"]],
+        ["upkeep", "Upkeep", ["Settle", "Drift", "Unclosed", "Record gaps"]],
+      ] as const;
 
-      for (const name of ["Delivery", "Shaping", "Ready", "Planned", "Active", "History"])
-        await expect(tabs.getByRole("button", { name, exact: true })).toBeVisible();
+      for (const [id, title, tabs] of areas) {
+        await page.goto(area(id));
+        const f = content(page);
+        await expect(f.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+        await expect(f.getByRole("tablist", { name: title }).getByRole("tab")).toHaveCount(
+          tabs.length,
+        );
 
-      // Picking a tab is remembered per group; picking the default Delivery tab clears it.
-      await tabs.getByRole("button", { name: "Delivery", exact: true }).click();
-      await content(page).getByRole("link", { name: "Open planned efforts →" }).click();
-      await expect(page).toHaveURL(
-        /\/notes\/group\/Delivery\?presentation=agentic-engineering\.stage\.planned/,
-      );
-      await expect(tabs.getByRole("button", { name: "Planned", exact: true })).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
-      await expect(
-        content(page).getByRole("heading", { name: "Planned efforts", exact: true, level: 1 }),
-      ).toBeVisible();
-      await expect(
-        content(page).getByRole("navigation", { name: "Delivery workflow" }),
-      ).toHaveCount(0);
-      await tabs.getByRole("button", { name: "Ready", exact: true }).click();
-      await expect(
-        content(page).getByRole("heading", { name: "Ready stories", exact: true, level: 1 }),
-      ).toBeVisible();
-      await capture(page, info, "stage-group-tab");
-      await tabs.getByRole("button", { name: "Delivery", exact: true }).click();
-      await expect(
-        content(page).getByRole("link", { name: "Open planned efforts →" }),
-      ).toBeVisible();
-    });
-
-    for (const [value, title] of [
-      ["shaping", "Shaping specs"],
-      ["ready", "Ready stories"],
-      ["planned", "Planned efforts"],
-      ["active", "Active efforts"],
-      ["history", "Delivery history"],
-      ["contracts", "Current contracts"],
-      ["review", "Record review"],
-    ]) {
-      test(`${title} opens its installed stage`, async ({ page }, info) => {
-        await page.goto(stage(value));
-        await expect(
-          content(page).getByRole("heading", { name: new RegExp(title), level: 1 }),
-        ).toBeVisible();
-
-        if (value === "ready")
-          await expect(
-            content(page)
-              .getByText(/^≥?3 stories · ≥?2 specs$/)
-              .first(),
-          ).toBeVisible();
-        await capture(page, info, `stage-${value}`);
-      });
-    }
-
-    test("ready selection composes exact scope and clipboard matches preview", async ({
-      page,
-      context,
-    }, info) => {
-      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-      await page.goto(stage("ready"));
-      const f = content(page);
-      const send = f.getByRole("button", { name: "Send to Rhizome chat", exact: true });
-      await expect(send).toBeDisabled();
-      await f.getByRole("checkbox", { name: /US1.*Reserve a seat/i }).check();
-      const prompt = f.getByRole("textbox", { name: /prompt/i });
-      const preview = await prompt.inputValue();
-      expect(preview).toContain(`${specPath}#^SPEC-9001-US1`);
-      expect(preview).not.toContain("#^SPEC-9001-US3");
-      expect(preview).toMatch(/effort/);
-      expect(preview).toMatch(/plan/);
-      await f.getByRole("button", { name: "More ways to use this request" }).click();
-      await f.getByRole("menuitemradio", { name: "Copy request" }).click();
-      await expect(f.getByText("Copied.", { exact: true })).toBeVisible();
-      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(preview);
-      await capture(page, info, "ready-selected");
-      // Copy is now every request button's default, after a reload too.
-      await page.goto(stage("active"));
-      await expect(
-        content(page).getByRole("button", { name: "Copy request", exact: true }),
-      ).toBeDisabled();
-    });
-
-    test("effort stage selection loads exact scope and notes unrecorded scope", async ({
-      page,
-    }, info) => {
-      const f = content(page);
-
-      for (const [value, title, route] of [
-        ["planned", "Plan harbor boarding", "classify"],
-        ["active", "Active all checked", "implement"],
-        ["history", "Complete with unselected ready story", "finish"],
-      ]) {
-        await page.goto(stage(value));
-        await f.getByRole("checkbox", { name: `Select ${title}`, exact: true }).check();
-        await expect(
-          f.getByRole("button", { name: "Send to Rhizome chat", exact: true }),
-        ).toBeEnabled();
-        await expect(f.getByRole("textbox", { name: /prompt/i })).toHaveValue(new RegExp(route));
+        for (const label of tabs) await expect(tab(f, label)).toBeVisible();
+        await capture(page, info, `area-${id}`);
       }
 
-      await page.goto(stage("active"));
-      await f
-        .getByRole("checkbox", { name: "Select Harbor legacy workspace", exact: true })
-        .check();
-      await expect(
-        f.getByRole("button", { name: "Send to Rhizome chat", exact: true }),
-      ).toBeEnabled();
-      await expect(f.getByRole("textbox", { name: /prompt/i })).toHaveValue(
-        /\(active; frozen scope not recorded, inspect the effort\)/,
-      );
-      await expect(f.getByText(/Some selected scope is incomplete/)).toHaveCount(0);
-      await capture(page, info, "selection-incomplete");
+      // Areas appears only when a FeatureArea exists; the fixture has none.
+      await page.goto(area("specs"));
+      await expect(tab(content(page), "Areas")).toHaveCount(0);
+      await page.goto(area("decisions"));
+      await expect(content(page).getByText(/^No decision is waiting\./)).toBeVisible();
     });
-
-    test("clipboard failure preserves the selected prompt for manual copy", async ({
-      page,
-    }, info) => {
-      await page.addInitScript(() =>
-        Object.defineProperty(navigator, "clipboard", {
-          value: {
-            writeText: async () => {
-              throw new Error("synthetic clipboard denial");
-            },
-          },
-        }),
-      );
-      await page.goto(stage("ready"));
-      const f = content(page);
-      await f.getByRole("checkbox", { name: /US1.*Reserve a seat/ }).check();
-      await f.getByRole("button", { name: "More ways to use this request" }).click();
-      await f.getByRole("menuitemradio", { name: "Copy request" }).click();
-      await expect(f.getByText(/Could not copy/)).toBeVisible();
-      await expect(f.getByRole("textbox", { name: /prompt/i })).toHaveValue(/SPEC-9001-US1/);
-      await capture(page, info, "clipboard-error");
-    });
-
-    test("spec opens inline criteria and preserves direct link, Back and tabs", async ({
-      page,
-      context,
-    }, info) => {
-      await page.goto(record(specPath, "SPEC-9001-US1"));
-      await expect(
-        content(page).getByRole("heading", { name: specTitle, exact: true }),
-      ).toBeVisible();
-      await expect(content(page).getByText(/harbor confirmation ends here/)).toBeVisible();
-      await expect(content(page).getByText(/nested example is detail/)).toBeVisible();
-      await content(page)
-        .getByText(/harbor confirmation ends here/)
-        .scrollIntoViewIfNeeded();
-      await capture(page, info, "spec-expanded");
-      await content(page).getByText("Related efforts", { exact: true }).click();
-      await expect(
-        content(page)
-          .getByText(/Governing-specs metadata:/)
-          .first(),
-      ).toBeVisible();
-      await expect(
-        content(page)
-          .getByText(/Stories In Scope \(Frozen\):/)
-          .first(),
-      ).toBeVisible();
-
-      const frozenSpec = content(page)
-        .getByText(/Spec Set \(Frozen\):/)
-        .first();
-
-      await expect(frozenSpec).toBeVisible();
-      await frozenSpec.scrollIntoViewIfNeeded();
-      await capture(page, info, "frozen-spec-relationships");
-      const direct = page.url();
-      await page.reload();
-      await expect(content(page).getByText(/harbor confirmation ends here/)).toBeVisible();
-      const tab = await context.newPage();
-      await tab.goto(direct);
-      await expect(content(tab).getByText(/harbor confirmation ends here/)).toBeVisible();
-      await tab.close();
-      await content(page)
-        .getByRole("link", { name: /Ready stories/ })
-        .first()
-        .click();
-      await expect(page).toHaveURL(/presentation=agentic-engineering\.stage\.ready/);
-      await expect(
-        content(page).getByRole("heading", { name: "Ready stories", exact: true, level: 1 }),
-      ).toBeVisible();
-      await page.goBack();
-      await expect(
-        content(page).getByRole("heading", { name: specTitle, exact: true }),
-      ).toBeVisible();
-      await page.goForward();
-      await expect(page).toHaveURL(/presentation=agentic-engineering\.stage\.ready/);
-    });
-
-    test("explicit workspace preserves frozen, entry and log provenance", async ({
-      page,
-    }, info) => {
-      await page.goto(record(workspace("explicit", "00")));
-      const f = content(page);
-      await expect(
-        f.getByRole("heading", { name: "Harbor explicit workspace", exact: true }),
-      ).toBeVisible();
-      await expect(f.getByText(/Story A first occurrence/)).toBeVisible();
-      await expect(f.getByText(/Story A repeated occurrence/)).toBeVisible();
-      await expect(f.getByText(/Unresolved authored scope/)).toBeVisible();
-      await expect(f.getByText(/snapshot/i).first()).toBeVisible();
-      await expect(
-        f.locator("p.ae-note").getByText("No approver recorded.", { exact: true }),
-      ).toBeVisible();
-      await capture(page, info, "workspace-provenance");
-    });
-
-    test("inline active effort stays active with all checklist items checked", async ({
-      page,
-    }, info) => {
-      await page.goto(record("docs/efforts/2026-11-09-10-02-harbor.md"));
-      await expect(
-        content(page).getByRole("heading", { name: "Active all checked", exact: true }),
-      ).toBeVisible();
-      await expect(
-        content(page)
-          .getByText(/active/i)
-          .first(),
-      ).toBeVisible();
-      await expect(content(page).getByText(/acceptance.ready/i)).toHaveCount(0);
-      await capture(page, info, "inline-effort");
-    });
-
-    test("legacy workspace keeps unknown authority and opens its safe HTML plan", async ({
-      page,
-    }, info) => {
-      await page.goto(record(workspace("legacy", "02")));
-      const f = content(page);
-      await expect(
-        f.getByRole("heading", { name: "Harbor legacy workspace", exact: true }),
-      ).toBeVisible();
-      await expect(
-        f.getByRole("region", { name: "Frozen scope" }).getByText("unknown", { exact: true }),
-      ).toBeVisible();
-      await capture(page, info, "legacy-workspace");
-      await f.getByRole("button", { name: /Open implementation plan:/ }).click();
-
-      const plan = page.frameLocator(
-        'iframe[title="Interactive HTML note: docs/efforts/harbor-legacy/plan.html"]',
-      );
-
-      await expect(plan.getByText(/Inspect selected sources before implementation/)).toBeVisible();
-      await capture(page, info, "html-plan");
-    });
-
-    test("panel Find navigates by identifier and records actual visits", async ({ page }, info) => {
-      await page.goto(home);
-      const panel = page.frameLocator("iframe.panel-frame[data-shown]");
-      const find = panel.getByRole("searchbox", { name: /find/i });
-      await find.fill("SPEC-9001");
-      await find.press("Enter");
-      await expect(
-        content(page).getByRole("heading", { name: specTitle, exact: true }),
-      ).toBeVisible();
-      await expect(panel.getByRole("list", { name: /Recent/i })).toContainText(specTitle);
-      await page
-        .getByRole("button", { name: "Fill the sidebar with Delivery", exact: true })
-        .click();
-      await panel.getByRole("list", { name: /Recent/i }).scrollIntoViewIfNeeded();
-      await capture(page, info, "panel-find-recent");
-      await page.reload();
-      await expect(panel.getByRole("list", { name: /Recent/i })).toContainText(specTitle);
-    });
-
-    for (const width of [768, 390]) {
-      test(`long criteria reflow at ${width}px with keyboard controls`, async ({ page }, info) => {
-        await page.setViewportSize({ width, height: 900 });
-        await page.goto(record(specPath));
-
-        if (width < 480)
-          await page.getByRole("button", { name: "Hide sidebar", exact: true }).click();
-        const disclosure = content(page).getByRole("button", { name: /US1.*Reserve a seat/i });
-        await disclosure.focus();
-        await expect(disclosure).toBeFocused();
-        await page.keyboard.press("Enter");
-        await expect(content(page).getByText(/harbor confirmation ends here/)).toBeVisible();
-        await noOverflow(page);
-        await capture(page, info, `narrow-${width}`);
-      });
-    }
   });
 }
 
-test("legacy and invalid frozen sources remain visibly incomplete", async ({ page }) => {
-  for (const [variant, minute] of [
-    ["legacy", "02"],
-    ["broken", "03"],
-    ["unsupported", "04"],
-    ["duplicate", "05"],
-    ["missing-sections", "07"],
+test("a count opens exactly the records it counts", async ({ page }) => {
+  await page.goto(home);
+  const f = content(page);
+  await f.getByRole("link", { name: /^11 Unclosed efforts/ }).click();
+  await expect(page).toHaveURL(/view=agentic-engineering\.upkeep&tab=unclosed/);
+  await expect(tab(f, "Unclosed")).toHaveAttribute("aria-selected", "true");
+  await expect(f.getByRole("main").getByRole("list").first().getByRole("listitem")).toHaveCount(11);
+  await page.goto(home);
+  await f.getByRole("link", { name: "10 in flight", exact: true }).click();
+  await expect(page).toHaveURL(/view=agentic-engineering\.work&tab=inflight/);
+  await expect(f.getByRole("heading", { name: "Landed, still open 10" })).toBeVisible();
+});
+
+test("a cold-opened spec focuses the story in its URL and shows whole criteria", async ({
+  page,
+}, info) => {
+  await page.goto(record(specPath, { story: "SPEC-9001-US1" }));
+  const f = content(page);
+  await expect(f.getByRole("heading", { name: specTitle, level: 1 })).toBeVisible();
+  const story = f.getByRole("article", { name: /^US1 - Reserve a seat/ });
+  await expect(story).toHaveClass(/aed-hit/);
+  await expect(story.getByText(/harbor confirmation ends here\.$/)).toBeVisible();
+  await expect(f.getByText("^ae-a-confirmation")).toHaveCount(0);
+  await expect(f.getByRole("article", { name: /^US2 - / })).not.toHaveClass(/aed-hit/);
+  await capture(page, info, "spec-story");
+});
+
+test("a spec request names its skill route and the spec", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(record(specPath));
+  const article = content(page).getByRole("article", { name: specTitle });
+  await expect(article.getByRole("heading", { name: specTitle, level: 1 })).toBeVisible();
+  const text = await requestText(page, article);
+  expect(text).toContain("specify");
+  expect(text).toContain(specPath);
+});
+
+test("closing an effort runs as a preview and falls back to a request", async ({ page }, info) => {
+  await page.goto(record(effort));
+  const f = content(page);
+  await expect(f.getByRole("heading", { name: "Active all checked", level: 1 })).toBeVisible();
+  await expect(f.getByRole("list", { name: "Gate track" })).toContainText("Plan approval");
+  await f.getByRole("button", { name: "Preview closing" }).click();
+  const sheet = f.getByRole("dialog", { name: "Preview closing" });
+  await expect(sheet.getByText(/action did not run: .*not trusted/)).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "More ways to use this request" })).toBeVisible();
+  await capture(page, info, "effort-close-preview");
+});
+
+test("old stage ids open the tab that replaced them", async ({ page }) => {
+  await page.goto(area("stage.planned"));
+  const f = content(page);
+  await expect(f.getByRole("heading", { name: "Work", level: 1 })).toBeVisible();
+  await expect(tab(f, "In flight")).toHaveAttribute("aria-selected", "true");
+  await page.goto(area("stage.ready"));
+  await expect(tab(f, "Next")).toHaveAttribute("aria-selected", "true");
+});
+
+test("trace lists a spec's stories, criteria, and efforts", async ({ page }, info) => {
+  await page.goto(area("trace", { path: specPath }));
+  const f = content(page);
+  await expect(f.getByRole("heading", { name: "Trace: SPEC-9001", level: 1 })).toBeVisible();
+  await expect(f.getByRole("heading", { name: "Stories 4" })).toBeVisible();
+  await expect(f.getByRole("heading", { name: "Criteria 8" })).toBeVisible();
+  await capture(page, info, "trace");
+});
+
+test("the panel finds a story by id and opens its spec focused on it", async ({ page }) => {
+  await page.goto(home);
+  const find = panel(page).getByRole("searchbox", { name: /Find a spec, story, or effort/ });
+  await find.fill("SPEC-9001-US2");
+  await panel(page)
+    .getByRole("region", { name: "Matches" })
+    .getByRole("button", { name: /Explain a service disruption/ })
+    .click();
+  await expect(page).toHaveURL(/story=SPEC-9001-US2/);
+  await expect(
+    content(page).getByRole("article", { name: /^US2 - Explain a service disruption/ }),
+  ).toHaveClass(/aed-hit/);
+});
+
+test("a continuous visit logs no console errors", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on("pageerror", (e) => errors.push(String(e)));
+
+  for (const [url, heading] of [
+    [home, "Needs you 10"],
+    [area("work", { tab: "shipped" }), "Work"],
+    [area("specs", { tab: "ledger" }), "Specs"],
+    [area("upkeep", { tab: "drift" }), "Upkeep"],
+    [record(specPath), specTitle],
+    [record(effort), "Active all checked"],
+    [record(workspace("explicit", "00")), "Harbor explicit workspace"],
+    [area("trace", { path: specPath }), "Criteria 8"],
   ]) {
-    await page.goto(record(workspace(variant, minute)));
-    await expect(
-      content(page).getByRole("heading", { name: `Harbor ${variant} workspace`, exact: true }),
-    ).toBeVisible();
-    await expect(
-      content(page)
-        .getByText(/unavailable|incomplete|unresolved|unsupported|duplicate|missing/i)
-        .first(),
-    ).toBeVisible();
-
-    if (variant === "broken")
-      await expect(
-        content(page)
-          .getByRole("region", { name: "Frozen scope" })
-          .getByText(/materials\/missing\.md/),
-      ).toBeVisible();
+    await page.goto(url);
+    await expect(content(page).getByRole("heading", { name: heading }).first()).toBeVisible();
   }
-});
 
-test("criterion selection stays criterion only", async ({ page }) => {
-  await page.goto(record(workspace("criterion-only", "01")));
-  await expect(content(page).getByText(/Only criterion A confirmation/)).toBeVisible();
-  await expect(
-    content(page)
-      .getByText(/criterion.only/i)
-      .first(),
-  ).toBeVisible();
-});
-
-test("unknown stage is an explicit invalid route", async ({ page }) => {
-  await page.goto(stage("invented"));
-  await expect(
-    content(page)
-      .getByText(/invalid|unknown stage/i)
-      .first(),
-  ).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test("scratch install indexes both effort forms without counting materials as efforts", async ({
@@ -411,42 +199,34 @@ test("a failed data transport remains an error rather than an empty portfolio", 
 }) => {
   await page.route("**/api/v1/graphql", (route) => route.abort("failed"));
   await page.goto(home);
-  await expect(
-    content(page)
-      .getByText(/error|failed|unavailable/i)
-      .first(),
-  ).toBeVisible();
-  await expect(content(page).getByText(/no specs|no efforts|everything.*complete/i)).toHaveCount(0);
+  // The kit retries a failed read with backoff (about 7 s) before it reports the error.
+  await expect(content(page).getByText(/^Could not load the portfolio:/)).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(panel(page).getByText(/^Could not read the portfolio:/)).toBeVisible();
+  await expect(content(page).getByText(/No specs or efforts yet/)).toHaveCount(0);
+  await expect(content(page).getByRole("link", { name: /^\d+ specs?$/ })).toHaveCount(0);
 });
 
-test("completed unselected stories do not become confirmed record-review findings", async ({
-  page,
-}) => {
-  await page.goto(stage("ready"));
-  await expect(
-    content(page)
-      .getByText(/US1 - Reserve a seat/)
-      .first(),
-  ).toBeVisible();
-  await expect(
-    content(page)
-      .getByText(/US3 - Recover a saved itinerary/)
-      .first(),
-  ).toBeVisible();
-  await page.goto(stage("review"));
-  await expect(
-    content(page).getByText("Complete with unselected ready story", { exact: true }),
-  ).toHaveCount(0);
-});
+async function narrow(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 900 });
 
-test("same source preserves its roles without inventing a disagreement", async ({ page }) => {
-  await page.goto(record(workspace("same-source", "06")));
-  await expect(
-    content(page).getByRole("heading", { name: "Harbor same-source workspace", exact: true }),
-  ).toBeVisible();
-  await expect(
-    content(page)
-      .getByText(/same source|both.*roles|frozen scope.*work log/i)
-      .first(),
-  ).toBeVisible();
-});
+  for (const url of [
+    home,
+    area("work"),
+    area("specs", { tab: "ledger" }),
+    area("upkeep", { tab: "unclosed" }),
+    record(specPath),
+    record(effort),
+    record(workspace("explicit", "00")),
+  ]) {
+    await page.goto(url);
+    await expect(content(page).locator(".aed-page").first()).toBeVisible();
+    await noOverflow(page);
+  }
+}
+
+for (const width of [760, 640])
+  test(`pages fit ${width}px without horizontal scroll`, async ({ page }) => {
+    await narrow(page, width);
+  });

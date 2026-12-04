@@ -311,3 +311,31 @@ test('evidence edge cases: approval text, gates, grid precedence, dates, and own
   assert.deepEqual(m.upkeep(ctx).recordGaps.filter(g => g.kind === 'owed-no-assignee').map(g => g.path), ['docs/efforts/e4.md']);
   assert.deepEqual(m.ledgerRows(ctx)[0].efforts.find(e => e.id === 'EFF-9'), { id: 'EFF-9', name: 'Also US3', path: 'docs/efforts/e9.md', position: 'to-settle', date: '2026-11-25T10:00:00Z', source: 'closed-at' });
 });
+
+test('owedChecks lists open checks in efforts, overdue first, with authored or inferred kinds', () => {
+  assert.deepEqual(m.owedKindOf('**Soak**: two days'), { kind: 'Soak', inferred: false });
+  assert.deepEqual(m.owedKindOf('Click through the packaged app'), { kind: 'click-through', inferred: true });
+  assert.deepEqual(m.owedKindOf('Tidy the README'), { kind: 'check', inferred: false });
+
+  const data = structuredClone(DATA);
+  data.actionItem.push({ done: false, due: '2026-12-20', assignee: null, title: 'Install on a clean machine', ref: node('docs/efforts/e1.md', 'item-10') });
+  const ctx = m.buildContext(m.normalizePortfolio(data), null, HISTORY, { now: NOW });
+  const rows = m.owedChecks(ctx);
+  assert.deepEqual(rows.map(r => [r.effort.id, r.kind, r.inferred, r.overdue]), [['EFF-4', 'Click-through', false, true], ['EFF-1', 'install', true, false]]);
+  assert.equal(rows[0].text, 'try the booking flow');
+  assert.equal(rows[0].landedAt, '2026-10-02T09:00:00Z');
+  assert.equal(rows[1].pr, '#12');
+  assert.deepEqual(m.owedChecks(ctx, { user: 'people/Bo.md' }).map(r => r.effort.id), ['EFF-1'], 'unassigned checks stay visible to everyone');
+
+  const gaps = m.upkeep(ctx).recordGaps.filter(g => g.kind === 'owed-unassigned');
+  assert.deepEqual(gaps.map(g => [g.path, g.fix.route]), [['docs/efforts/e1.md', 'close']]);
+});
+
+test('reviewRounds reads a review ledger table leniently', () => {
+  const md = '## Review Ledger\n\n| Round | Reviewer | Score | Findings | Head |\n|---|---|---|---|---|\n| 1 | Sol | 6.6/10 | 4 open | abc1234 |\n| 2 | Opus | 7.9/10 | 1 open | def5678 |\n';
+  const r = m.reviewRounds(md);
+  assert.equal(r.scored, true);
+  assert.deepEqual(r.rounds.map(x => [x.round, x.reviewer, x.score, x.max, x.head]), [['1', 'Sol', 6.6, 10, 'abc1234'], ['2', 'Opus', 7.9, 10, 'def5678']]);
+  assert.equal(m.reviewRounds('| Round | Verdict |\n|---|---|\n| 1 | approve |').scored, false);
+  assert.deepEqual(m.reviewRounds('No table here.'), { rounds: [], scored: false });
+});

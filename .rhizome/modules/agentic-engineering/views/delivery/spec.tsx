@@ -1,261 +1,415 @@
-import type { LiveSpec, LiveStory } from "./data.tsx";
-import { field } from "./reads.ts";
-import { EffortRelationships } from "./relationships.tsx";
-import { useDeliveryRecord } from "./data.tsx";
-import { useViewContext } from "@rhizome/kit";
-import { SourceContent, FieldEvidence } from "./evidence.tsx";
+// The spec page for all five spec types (SPEC-0143 US4). It reads its own record first, then
+// places each story by evidence: authored and derived state side by side, full criteria, the
+// efforts and pull requests that delivered it, the spec's decisions and open questions, and where
+// the spec sits among all specs. `story` and `decision` params focus one item.
+import { useEffect, useMemo } from "react";
 import {
-  Notice,
-  NoticeMark,
-  ReadState,
-  Ready,
-  RecordedStatus,
-  RecordMemberships,
-  unit,
-} from "./presentation.tsx";
-import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
-import {
-  DisclosureIcon,
   Fact,
   Facts,
   RecordPage,
   Section,
-  usePageNavigation,
+  sectionStatus,
+  useGraphQL,
+  useMarkReady,
+  useViewContext,
   useViewParams,
 } from "@rhizome/kit";
-import type { SectionStatus } from "@rhizome/kit";
-import { identity } from "./lib/index.ts";
-import type { Story } from "./lib/index.ts";
+import { ledgerRows, liveEntry, storyState } from "./lib/model.mjs";
+import { openEffort, recordDecision, request } from "./lib/requests.mjs";
+import { useDelivery, type Context } from "./data.tsx";
+import { Locator, kindLabel } from "./atlas.tsx";
+import { questionsOf } from "./decisions.tsx";
+import { DecisionItems, Fold, MarkdownBody, refArg, type DecisionItem } from "./record-parts.tsx";
+import {
+  EffortLink,
+  Notices,
+  RecordLink,
+  Request,
+  StateMark,
+  VIEW,
+  ViewLink,
+  day,
+  plural,
+} from "./parts.tsx";
 
-export type SpecProps = {
-  record: LiveSpec | null;
+const SPEC_TYPES = [
+  "ProcessSpec",
+  "ProductSpec",
+  "TechnicalSpec",
+  "ExperienceSpec",
+  "OperationsSpec",
+];
+const STORY_TYPES = SPEC_TYPES.filter((t) => t !== "ProcessSpec");
+
+type Criterion = { summary: string; content?: string | null; verification?: string | null };
+type StoryRead = {
+  id: string;
   title: string;
-  status: SectionStatus;
-  narrative: ReactNode;
-  storyContent?: (story: Story) => ReactNode;
+  summary?: string | null;
+  status: string;
+  acceptanceCriteria?: { criteria?: Criterion[] | null } | null;
+};
+type Body = { content?: string | null } | null;
+type SpecRead = {
+  title: string;
+  ref: { notePath: string; typeName?: string | null };
+  id?: string;
+  summary?: string;
+  specStatus?: string;
+  lastUpdated?: string | null;
+  successor?: { id: string; title?: string; ref?: { notePath: string } } | null;
+  goals?: Body;
+  nonGoals?: Body;
+  requirements?: Body;
+  openQuestions?: Body;
+  decisions?: { decisions?: DecisionItem[] | null } | null;
+  userStories?: { stories?: StoryRead[] | null } | null;
 };
 
-export function InlineStory({
+// A section can be required in one spec type and optional in another, and GraphQL rejects
+// same-named fields of different nullability across fragments, so each type's fields are aliased
+// `<Type>_<field>` and `unalias` folds them back.
+const SECTIONS: Record<string, string> = {
+  goals: "{ content }",
+  nonGoals: "{ content }",
+  requirements: "{ content }",
+  openQuestions: "{ content }",
+  decisions:
+    "{ decisions { title status decided question why supersedes by { displayName } ref { ref } } }",
+  userStories:
+    "{ stories { id title summary status acceptanceCriteria { criteria { summary content verification } } } }",
+};
+const typed = (t: string) =>
+  `... on ${t} { ${Object.entries(SECTIONS)
+    .filter(([f]) => f !== "userStories" || STORY_TYPES.includes(t))
+    .map(([f, sel]) => `${t}_${f}: ${f} ${sel}`)
+    .join(" ")} }`;
+
+const SPEC_QUERY = `query AgenticEngineeringSpec($ref: String!) {
+  node(ref: $ref) {
+    title ref { notePath typeName }
+    ... on SpecLike { id summary specStatus lastUpdated successor { id ... on Node { title ref { notePath } } } }
+    ${SPEC_TYPES.map(typed).join("\n    ")}
+  }
+}`;
+
+const bareId = (id: string) => id.replace(/^\^/, "");
+
+function unalias(node: Record<string, unknown> | null): SpecRead | null {
+  if (!node) return null;
+  const out: Record<string, unknown> = { ...node };
+  for (const t of SPEC_TYPES)
+    for (const f of Object.keys(SECTIONS))
+      if (node[`${t}_${f}`] != null) out[f] = node[`${t}_${f}`];
+  // Section items carry their block anchor (`^SPEC-1-US2`); the model keys stories by the bare id.
+  const stories = (out.userStories as SpecRead["userStories"])?.stories;
+  if (stories) out.userStories = { stories: stories.map((st) => ({ ...st, id: bareId(st.id) })) };
+  return out as SpecRead;
+}
+
+/** A criterion's whole list item as Markdown: marker dropped, continuation lines dedented, and
+ * the `verification::` hint and block anchors (`^id`) left out. The `summary` field is cut short. */
+function criterionText(content: string) {
+  const [first, ...rest] = content.split("\n");
+  const indent = first.match(/^\s*[-*+]\s+/)?.[0].length ?? 0;
+  return [first.slice(indent), ...rest.map((l) => l.replace(new RegExp(`^ {0,${indent}}`), ""))]
+    .filter((l) => !/^\s*verification::/.test(l))
+    .map((l) => l.replace(/\s+\^[\w-]+\s*$/, ""))
+    .join("\n");
+}
+
+function Story({
+  ctx,
   story,
-  focus,
-  children,
+  specPath,
+  focused,
 }: {
-  story: LiveStory;
-  focus: boolean;
-  children?: ReactNode;
+  ctx: Context | null;
+  story: StoryRead;
+  specPath: string;
+  focused: boolean;
 }) {
-  const details = useRef<HTMLDetailsElement>(null);
-  const [open, setOpen] = useState(focus);
-  useEffect(() => {
-    if (!focus || !details.current) return;
-    setOpen(true);
-    const element = details.current;
-    element.scrollIntoView({ block: "nearest" });
-    element.dataset.arrived = "";
-    const summary = element.querySelector("summary");
-    summary?.addEventListener("blur", () => delete element.dataset.arrived, { once: true });
-    summary?.focus();
-  }, [focus]);
+  const derived = ctx
+    ? storyState(
+        {
+          id: story.id,
+          specId: "",
+          n: 0,
+          title: story.title,
+          status: story.status,
+          path: specPath,
+        },
+        ctx,
+      )
+    : null;
+  const efforts = ctx?.frozenBy.get(story.id) ?? [];
+  const criteria = story.acceptanceCriteria?.criteria ?? [];
   return (
-    <details ref={details} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary tabIndex={0} role="button">
-        <DisclosureIcon open={false} />
-        <strong>{story.title || story.ref.fragment || "Untitled story"}</strong>{" "}
-        <span className="ae-summary-facts ae-note">
-          <RecordedStatus status={story.status} />{" "}
-          <span>
-            {story.criteriaCoverage.complete ? "" : "≥"}
-            {story.criteria.length} {unit(story.criteria.length, "criteria")}
-          </span>
+    <article
+      id={story.id}
+      className={`aed-story${focused ? " aed-hit" : ""}`}
+      aria-label={story.title}
+    >
+      <div className="aed-row-head">
+        <h3 className="aed-move-title">{story.title}</h3>
+        <span className="aed-id">{story.id}</span>
+        <span className="aed-row-end">
+          {derived ? <StateMark state={derived.key} label={derived.label} /> : null}
+          <span className="aed-authored"> · authored {story.status}</span>
         </span>
-      </summary>
-      {open && children}
-      {!story.criteriaCoverage.complete && (
-        <Notice role="status">Criteria read is incomplete.</Notice>
+      </div>
+      {story.summary && <p className="aed-prose">{story.summary}</p>}
+      <div className="aed-row-meta">
+        {derived && <span>{derived.reason}</span>}
+        {efforts.map((e) => {
+          const entry = ctx ? liveEntry(e, ctx) : null;
+          const landing = ctx?.history?.efforts?.[e.path];
+          const pr = entry?.ref.pr
+            ? `#${entry.ref.pr.number}`
+            : landing?.pr
+              ? `#${landing.pr}`
+              : (e.pullRequests[0] ?? null);
+          return (
+            <span key={e.path}>
+              <EffortLink effort={e} refName={entry?.ref.name}>
+                {e.id}
+              </EffortLink>
+              {pr ? ` ${pr}` : ""}
+            </span>
+          );
+        })}
+      </div>
+      {criteria.length > 0 && (
+        <details className="aed-fold" open={focused || criteria.length <= 6}>
+          <summary>
+            Acceptance criteria <span className="aed-muted">{criteria.length}</span>
+          </summary>
+          <ol className="aed-criteria">
+            {criteria.map((c, i) => (
+              <li key={i}>
+                {c.content ? (
+                  <MarkdownBody source={criterionText(c.content)} />
+                ) : (
+                  <span className="aed-prose">{c.summary}</span>
+                )}
+                {c.verification && <span className="aed-sub">Verified by: {c.verification}</span>}
+              </li>
+            ))}
+          </ol>
+        </details>
       )}
-      {open && !children && (
-        <ol>
-          {story.criteria.map((criterion) => (
-            <li key={identity(criterion.ref)}>
-              {criterion.title || criterion.locator || "Criterion text unavailable"}
-            </li>
-          ))}
-        </ol>
-      )}
-      {!story.criteria.length && (
-        <p className="ae-note">
-          {!story.criteriaCoverage.complete
-            ? "Criterion read unavailable."
-            : field(story.source, "acceptanceCriteria")?.present
-              ? "The recorded acceptance-criteria section contains no criterion nodes."
-              : "No acceptance-criteria section recorded."}
-        </p>
-      )}
-    </details>
+    </article>
   );
 }
 
-export function SpecPage({ record, title, status, narrative, storyContent }: SpecProps) {
-  const stories: readonly LiveStory[] = record?.stories ?? [];
-  const params = useViewParams();
-  const nav = usePageNavigation();
-  const storyParam = typeof params.story === "string" ? params.story : null;
-  const id = record && field(record.source, "id")?.values?.[0];
-  const updated = record && field(record.source, "lastUpdated")?.values?.[0];
-  const focused = stories.find(
-    (story) =>
-      story.locator === storyParam ||
-      identity(story.ref) === storyParam ||
-      story.ref.nodeId === storyParam ||
-      story.ref.fragment === storyParam ||
-      story.ref.fragment === `^${storyParam}`,
-  );
+function Lineage({ ctx, specId }: { ctx: Context; specId: string }) {
+  const row = ledgerRows(ctx).find((r) => r.id === specId);
+  if (!row?.efforts.length) return <p className="aed-cap">No effort has touched this spec.</p>;
   return (
-    <main className="ae-page">
-      <Ready status={status} />
+    <ol className="aed-rows">
+      {row.efforts.map((e) => (
+        <li key={e.path} className="aed-row-head">
+          <span className="aed-num aed-muted" style={{ minWidth: 48 }}>
+            {day(e.date)}
+          </span>
+          <RecordLink path={e.path}>{e.name}</RecordLink>
+          <span className="aed-faint">{ctx.positions.get(e.path)?.label}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export default function SpecPage() {
+  const context = useViewContext();
+  const params = useViewParams();
+  const ref = context.kind === "node" ? context.ref : null;
+  const own = useGraphQL<{ node: Record<string, unknown> | null }>(
+    SPEC_QUERY,
+    { ref: refArg(ref) },
+    { enabled: ref !== null, partial: true },
+  );
+  const { ctx, notices } = useDelivery({ live: true, history: true });
+  const markReady = useMarkReady();
+  const spec = useMemo(() => unalias(own.data?.node ?? null), [own.data]);
+  useEffect(() => {
+    if (own.data) markReady();
+  }, [own.data, markReady]);
+  const focusStory = typeof params.story === "string" ? params.story : null;
+  const focusDecision = typeof params.decision === "string" ? params.decision : null;
+  useEffect(() => {
+    const id = focusStory ?? (focusDecision ? `decision-${focusDecision}` : null);
+    if (spec && id) document.getElementById(id)?.scrollIntoView({ block: "start" });
+  }, [spec, focusStory, focusDecision]);
+  const path = spec?.ref.notePath ?? ref?.notePath ?? "";
+  const stories = spec?.userStories?.stories ?? [];
+  const decisions = spec?.decisions?.decisions ?? [];
+  const questions = questionsOf(spec?.openQuestions?.content);
+  const locator = { id: spec?.id, title: spec?.title, path };
+  const ready = ctx
+    ? stories.filter(
+        (s) => storyState({ ...s, specId: spec?.id ?? "", n: 0, path }, ctx).key === "ready",
+      )
+    : [];
+  return (
+    <main className="aed-page">
       <RecordPage
-        title={record?.title || title}
-        status={status}
-        what="this spec"
-        partial={
-          record && (!record.coverage.complete || !record.storiesCoverage.complete) ? (
-            <>
-              <NoticeMark />
-              <span>
-                Partial contract read. Story and criterion counts describe loaded evidence.
-              </span>
-            </>
-          ) : undefined
+        kind={
+          <span className="aed-tag">
+            {kindLabel(spec?.ref.typeName ?? (context.kind === "node" ? context.type : "Spec"))}{" "}
+            spec
+          </span>
         }
+        title={spec?.title ?? "Spec"}
+        wrapTitle
+        status={sectionStatus(own)}
+        what="this spec"
         facts={
-          <Facts note={<RecordedStatus status={record?.status} />}>
-            {id && (
-              <Fact>
-                <code className="ae-path">{id}</code>
-              </Fact>
-            )}
-            {updated && <Fact>Updated {updated}</Fact>}
-            {record && (
-              <Fact>
-                <RecordMemberships record={record} />
-              </Fact>
-            )}
-          </Facts>
+          spec && (
+            <Facts>
+              <Fact value={spec.id} />
+              <Fact value={spec.specStatus}>status</Fact>
+              <Fact value={stories.length}>{stories.length === 1 ? "story" : "stories"}</Fact>
+              {spec.lastUpdated && <Fact value={day(spec.lastUpdated)}>updated</Fact>}
+              {spec.successor && (
+                <span className="rz-fact">
+                  succeeded by{" "}
+                  <RecordLink path={spec.successor.ref?.notePath ?? ""} className="aed-pl">
+                    {spec.successor.id}
+                  </RecordLink>
+                </span>
+              )}
+            </Facts>
+          )
+        }
+        actions={
+          spec && (
+            <>
+              <ViewLink view={VIEW.trace} params={{ path }}>
+                Trace
+              </ViewLink>
+            </>
+          )
+        }
+        aside={
+          ctx && spec?.id ? (
+            <>
+              <Section title="Where it sits">
+                <Locator ctx={ctx} specId={spec.id} />
+              </Section>
+              <Section title="Efforts that touched it">
+                <Lineage ctx={ctx} specId={spec.id} />
+              </Section>
+            </>
+          ) : null
         }
       >
         {() =>
-          record ? (
-            <>
-              <p>{field(record.source, "summary")?.values?.[0]}</p>
-              <Section
-                title="What done means"
-                count={`${record.storiesCoverage.complete ? "" : "≥"}${record.stories.length} ${unit(record.stories.length, "stories")}`}
-              >
-                {storyParam && !focused && (
-                  <Notice role="status">
-                    The requested inline story was not found in this read.{" "}
-                    <button className="ae-link" onClick={() => nav.setViewParams({ story: null })}>
-                      Clear story focus
-                    </button>
-                  </Notice>
-                )}
-                {stories.map((story) => (
-                  <InlineStory key={identity(story.ref)} story={story} focus={story === focused}>
-                    {storyContent?.(story)}
-                  </InlineStory>
-                ))}
-                {!record.stories.length && (
-                  <p className="ae-note">
-                    {!record.storiesCoverage.complete
-                      ? "Story read unavailable."
-                      : field(record.source, "userStories")?.present
-                        ? "The recorded user-stories section contains no stories."
-                        : "No user-stories section recorded."}
-                  </p>
-                )}
-              </Section>
-              <EffortRelationships spec={record} />
-              <Section title="Source" className="ae-source-section">
-                {narrative}
-              </Section>
-            </>
-          ) : (
-            <Notice>This subject did not resolve to a supported spec.</Notice>
+          spec && (
+            <div className="aed-record">
+              <Notices items={notices} />
+              {spec.summary && <p className="aed-outcome">{spec.summary}</p>}
+              <div className="aed-acts">
+                <Request
+                  label="Revise"
+                  text={request({
+                    route: "specify",
+                    ask: "Help me revise this spec: ask what should change, then edit stories, criteria, and requirements on a branch.",
+                    records: [locator],
+                    write: true,
+                  })}
+                />
+              </div>
+              {stories.length > 0 && (
+                <Section
+                  title="Stories"
+                  count={stories.length}
+                  controls={
+                    ready.length > 0 && (
+                      <Request
+                        text={openEffort(
+                          ready.map((s) => ({ id: s.id, title: s.title, path })),
+                          locator,
+                        )}
+                        label={`${ready.length} ready`}
+                      />
+                    )
+                  }
+                >
+                  <div className="aed-stories">
+                    {stories.map((s) => (
+                      <Story
+                        key={s.id}
+                        ctx={ctx}
+                        story={s}
+                        specPath={path}
+                        focused={s.id === focusStory}
+                      />
+                    ))}
+                  </div>
+                </Section>
+              )}
+              {decisions.length > 0 && (
+                <Section title="Decisions" count={decisions.length}>
+                  <DecisionItems items={decisions} focus={focusDecision} />
+                </Section>
+              )}
+              {questions.length > 0 && (
+                <Section
+                  title="Open questions"
+                  count={questions.length}
+                  controls={<Request text={recordDecision(locator, questions[0])} />}
+                >
+                  <ul className="aed-rows">
+                    {questions.map((q) => (
+                      <li key={q} className="aed-prose">
+                        {q}
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+              )}
+              <Fold title="Goals" body={spec.goals?.content} />
+              <Fold title="Non-goals" body={spec.nonGoals?.content} />
+              <Fold title="Requirements" body={spec.requirements?.content} />
+              <details className="aed-fold">
+                <summary>
+                  Ask for a change{" "}
+                  <span className="aed-muted">requests an agent drafts on a branch</span>
+                </summary>
+                <div className="aed-fold-body aed-acts">
+                  <Request
+                    label="Revise stories or criteria"
+                    text={request({
+                      route: "specify",
+                      ask: "Revise this spec's stories and acceptance criteria with me.",
+                      records: [locator],
+                      write: true,
+                    })}
+                  />
+                  <Request label="Record a decision" text={recordDecision(locator, null)} />
+                  {spec.specStatus !== "superseded" && (
+                    <Request
+                      label="Supersede this spec"
+                      text={request({
+                        route: "specify",
+                        ask: "Draft a successor spec for this one and mark this one superseded once I approve.",
+                        records: [locator],
+                        write: true,
+                      })}
+                    />
+                  )}
+                </div>
+              </details>
+              {!stories.length && (
+                <p className="aed-cap">
+                  {plural(0, "story", "stories")}; this spec has no user stories section.
+                </p>
+              )}
+            </div>
           )
         }
       </RecordPage>
     </main>
-  );
-}
-
-export default function Page() {
-  const context = useViewContext();
-  const [sourceOpen, setSourceOpen] = useState(false);
-  const query = useDeliveryRecord(context.kind === "node" ? context.ref : null);
-  const record = query.data?.record;
-  if (!query.data)
-    return (
-      <main className="ae-page">
-        <ReadState query={query} />
-        <RecordPage
-          title={context.kind === "node" ? context.ref.notePath : "Invalid spec route"}
-          status={{ status: query.state === "loading" ? "loading" : "ready" }}
-          what="this spec"
-        >
-          {query.state === "missing-node" && <Notice>Spec source unavailable.</Notice>}
-          {query.state === "invalid-route" && <Notice>Invalid spec route.</Notice>}
-        </RecordPage>
-      </main>
-    );
-  return (
-    <>
-      <ReadState query={query} />
-      {query.data && (
-        <SpecPage
-          title={query.data.node.title}
-          record={record?.kind === "spec" ? record : null}
-          status={{ status: "ready" }}
-          narrative={
-            <>
-              <FieldEvidence node={query.data.node} />
-              <details
-                open={sourceOpen}
-                onToggle={(event) => setSourceOpen(event.currentTarget.open)}
-              >
-                <summary>
-                  <DisclosureIcon open={false} />
-                  Contract source
-                </summary>
-                {sourceOpen && <SourceContent node={query.data.node} />}
-              </details>
-            </>
-          }
-          storyContent={(story) => {
-            const stories: readonly LiveStory[] = record?.kind === "spec" ? record.stories : [];
-            const source = stories.find(
-              (item) => identity(item.ref) === identity(story.ref),
-            )?.source;
-            const selectedStory = stories.find(
-              (item) => identity(item.ref) === identity(story.ref),
-            );
-            return source && selectedStory ? (
-              <>
-                <p>{field(source, "summary")?.values?.[0]}</p>
-                <ol>
-                  {selectedStory.criteria.map((criterion) => (
-                    <li key={identity(criterion.ref)}>
-                      <SourceContent node={criterion.source} />
-                    </li>
-                  ))}
-                </ol>
-              </>
-            ) : (
-              <p>Story source unavailable.</p>
-            );
-          }}
-        />
-      )}
-    </>
   );
 }

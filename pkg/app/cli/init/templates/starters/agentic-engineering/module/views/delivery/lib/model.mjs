@@ -24,7 +24,10 @@
  *                                         checkedSignals, hidden }.
  *   ledgerRows(ctx)  driftGrid(ctx)  gateTrack(effort, ctx)  cadence(ctx)  upkeep(ctx)  releaseWindow(ctx)
  *   statusOnDefault(effort, ctx)        Authored status on the default branch, or null when the effort is only on a branch.
- *   Helpers: frozenStoryIds(text), checklistCounts(text), owedKind(title), decisionHeading(title), approvalStated(text),
+ *   owedChecks(ctx, { user? })          Open checks in effort notes, overdue first: { item, effort, kind, inferred, text, overdue, ... }.
+ *   reviewRounds(markdown)              { rounds, scored } from a Review Ledger table; scored when ≥ 2 rounds have a score.
+ *   liveEntry(effort, ctx)              The effort's newest branch snapshot and its ref, or null.
+ *   Helpers: frozenStoryIds(text), checklistCounts(text), owedKind(title), owedKindOf(title), decisionHeading(title), approvalStated(text),
  *            parseFrontmatter(text), sectionText(markdown, heading), personMatches(person, user).
  *
  * A `request` is { route, text }: a draft for a chat agent using the agentic-engineering skill's route.
@@ -293,7 +296,7 @@ export function buildContext(portfolio, live = null, history = null, opts = {}) 
 /** @typedef {ReturnType<typeof buildContext>} Context */
 
 /** The live ref entry that decides an effort's branch position: an open PR first, then the newest tip. */
-function liveEntry(effort, ctx) {
+export function liveEntry(effort, ctx) {
   const entries = ctx.liveByPath.get(effort.path) ?? [];
   return entries.find(x => x.ref.pr && (x.ref.pr.state ?? 'OPEN') === 'OPEN')
     ?? [...entries].sort((a, b) => String(b.ref.tipDate ?? '').localeCompare(String(a.ref.tipDate ?? '')))[0] ?? null;
@@ -486,6 +489,75 @@ export function needsYou(ctx, opts = {}) {
   return { rows: all.slice(0, NEEDS_YOU_LIMIT), checkedSignals, hidden: Math.max(0, all.length - NEEDS_YOU_LIMIT) };
 }
 
+// ---------- Owed checks ----------
+
+/** @type {[RegExp, string][]} */
+const INFERRED_KINDS = [
+  [/click[- ]?through|walk through|in the (packaged |desktop )?app\b/i, 'click-through'],
+  [/\bsoak\b|for (two|three|four|\d+) days/i, 'soak'],
+  [/\blive (run|check|test)\b|\breal (agent|machine|harness)\b/i, 'live run'],
+  [/\binstall/i, 'install'],
+  [/\bdecide\b|\bdecision\b/i, 'decision'],
+];
+
+/** An owed check's kind: its bold prefix when authored, else inferred from wording and labelled so. */
+export function owedKindOf(title) {
+  if (/^\s*\*\*[^*]+\*\*/.test(String(title ?? ''))) return { kind: owedKind(title), inferred: false };
+  for (const [re, kind] of INFERRED_KINDS) if (re.test(String(title ?? ''))) return { kind, inferred: true };
+  return { kind: 'check', inferred: false };
+}
+
+/**
+ * Open action items inside effort notes, overdue first, then oldest. Overdue means past its due
+ * date, or, without one, landed more than OWED_OVERDUE_DAYS ago.
+ * @param {Context} ctx
+ * @param {{ user?: string | null }} [opts]
+ */
+export function owedChecks(ctx, opts = {}) {
+  const rows = [];
+  for (const [path, items] of ctx.owedByEffort) {
+    const effort = ctx.effortsByPath.get(path);
+    if (!effort) continue;
+    const landedAt = effort.onDefault ? landingOf(effort, ctx)?.date ?? effort.closedAt ?? null : null;
+    const pr = landingOf(effort, ctx)?.pr ?? null;
+    for (const item of items) {
+      if (!personMatches(item.assignee, opts.user ?? null)) continue;
+      const since = item.due ?? landedAt;
+      const overdue = item.due ? new Date(item.due).getTime() < ctx.now.getTime()
+        : landedAt ? days(landedAt, ctx.now.getTime()) > OWED_OVERDUE_DAYS : false;
+      rows.push({ item, effort, ...owedKindOf(item.title), text: item.title.replace(/^\s*\*\*[^*]+\*\*\s*:?\s*/, ''),
+        overdue, landedAt, pr: pr ? `#${pr}` : effort.pullRequests[0] ?? null, since });
+    }
+  }
+  return rows.sort((a, b) => Number(b.overdue) - Number(a.overdue) || String(a.since ?? '~').localeCompare(String(b.since ?? '~')));
+}
+
+// ---------- Review ledger ----------
+
+/**
+ * Rounds from a `## Review Ledger` Markdown table, read leniently: the first table whose header
+ * names a round; columns found by header words. `score` is the first number in the score or
+ * verdict cell (`4/5`, `7.9`, `8.2/10` → 4, 7.9, 8.2) and `max` its denominator when given.
+ * `scored` is true when at least two rounds carry a score.
+ */
+export function reviewRounds(markdown) {
+  const lines = String(markdown ?? '').split('\n').map(l => l.trim()).filter(l => l.startsWith('|'));
+  const cells = l => l.replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+  const head = lines.length ? cells(lines[0]).map(c => c.toLowerCase()) : [];
+  const col = (...words) => head.findIndex(h => words.some(w => h.includes(w)));
+  const at = { round: col('round', '#'), reviewer: col('reviewer', 'by', 'who'), score: col('score'), verdict: col('verdict', 'result'),
+    findings: col('finding', 'open'), head: col('head', 'commit', 'sha') };
+  if (at.round < 0) return { rounds: [], scored: false };
+  const rounds = lines.slice(1).filter(l => !/^\|[\s:|-]+\|?$/.test(l)).map(cells).map((c, i) => {
+    const scoreText = (at.score >= 0 ? c[at.score] : '') || (at.verdict >= 0 ? c[at.verdict] : '') || '';
+    const m = scoreText.match(/(-?\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?))?/);
+    return { round: c[at.round] || String(i + 1), reviewer: at.reviewer >= 0 ? c[at.reviewer] ?? '' : '',
+      verdict: at.verdict >= 0 ? c[at.verdict] ?? '' : '', findings: at.findings >= 0 ? c[at.findings] ?? '' : '',
+      head: at.head >= 0 ? c[at.head] ?? '' : '', score: m ? Number(m[1]) : null, max: m?.[2] ? Number(m[2]) : null };
+  });
+  return { rounds, scored: rounds.filter(r => r.score !== null).length >= 2 };
+}
+
 // ---------- Whole-corpus reads ----------
 
 function effortDate(e, ctx) {
@@ -621,6 +693,13 @@ export function upkeep(ctx) {
     }
     if (status === 'complete' && !changing && !e.pullRequests.length && !landingOf(e, ctx)?.pr && ctx.history) {
       gaps.push({ kind: 'no-pull-request', key: `${e.path}#pr`, title: e.name, path: e.path, reason: 'Complete, with no pull request in the note or the landing commit.', fix: fix('close', `Record the pull request that delivered ${e.path} in pull-requests.`) });
+    }
+  }
+  for (const [path, items] of ctx.owedByEffort) {
+    const e = ctx.effortsByPath.get(path);
+    for (const a of items.filter(a => !a.assignee)) {
+      gaps.push({ kind: 'owed-unassigned', key: a.ref, title: e?.name ?? path, path, reason: `Open check with no assignee: ${a.title.replace(/^\s*\*\*[^*]+\*\*\s*:?\s*/, '')}`,
+        fix: fix('close', `Give the open check "${a.title}" in ${path} an assignee:: (ask me who).`) });
     }
   }
   return { drift, unclosed, recordGaps: gaps };
