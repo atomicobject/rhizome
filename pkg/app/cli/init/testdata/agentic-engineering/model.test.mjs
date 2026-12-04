@@ -517,3 +517,10 @@ test('a story id read with its block-anchor caret keys its spec and frozen scope
   assert.equal(us1?.specId, 'SPEC-0001');
   assert.equal(m.storyState(us1, ctx).key, 'delivered');
 });
+
+test('Waiting on you counts and opens branches and pull requests, not landed efforts still open', () => {
+  const ctx = full();
+  const keys = new Map(ctx.efforts.map(e => [e.id, ctx.positions.get(e.path).key]));
+  assert.equal(keys.get('EFF-2'), 'landed-open');
+  assert.deepEqual(ctx.efforts.filter(e => m.isChange(keys.get(e.id))).map(e => e.id).sort(), ['EFF-3', 'EFF-5']);
+});

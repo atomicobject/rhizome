@@ -573,6 +573,8 @@ export function effortPosition(effort, ctx, entry = liveEntry(effort, ctx)) {
 }
 
 const IN_FLIGHT = new Set(['in-review', 'on-branch', 'landed-open']);
+/** Whether a position is a change on a branch or pull request, not landed work: Home's Waiting on you and its Work list. @param {string} key */
+export const isChange = key => key === 'in-review' || key === 'on-branch';
 
 /**
  * Efforts that delivered a story (complete and freezing it on the default branch, whatever a branch is

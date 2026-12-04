@@ -2,7 +2,14 @@
 // people owe on landed work, and what shipped by week and release.
 import { useEffect } from "react";
 import { Section, sectionStatus, useMarkReady, useViewParams } from "@rhizome/kit";
-import { cadence, owedChecks, personMatches, quietBranch, reviewState } from "./lib/model.mjs";
+import {
+  cadence,
+  isChange,
+  owedChecks,
+  personMatches,
+  quietBranch,
+  reviewState,
+} from "./lib/model.mjs";
 import { useCurrentUser, useDelivery } from "./data.tsx";
 import { FLIGHT, FlightList, flightRows } from "./inflight.tsx";
 import { OwedTab } from "./owed.tsx";
@@ -46,6 +53,8 @@ export function WorkArea() {
   const state = params.state === "ready" || params.state === "blocked" ? params.state : null;
   // Home's quiet-branch row opens the branches it counted, by the same rule.
   const quiet = params.quiet === "true";
+  // Home's Waiting on you opens the branches and pull requests it counted, leaving out landed work.
+  const changes = params.changes === "true";
   const reviewed = (r: (typeof flights)[number]) => {
     const read = ctx ? reviewState(r.effort, ctx) : null;
     return read ? (read.blockers.length ? "blocked" : "ready") : null;
@@ -55,6 +64,7 @@ export function WorkArea() {
       (!position || r.position.key === position) &&
       (!state || reviewed(r) === state) &&
       (!quiet || (ctx !== null && quietBranch(r.effort, ctx))) &&
+      (!changes || isChange(r.position.key)) &&
       (!mineOnly || personMatches(r.effort.owner, user?.path ?? null)),
   );
   const showing = state
@@ -63,11 +73,13 @@ export function WorkArea() {
       : "pull requests not ready"
     : quiet
       ? "quiet branches"
-      : position
-        ? (FLIGHT.find((f) => f.key === position)?.label.toLowerCase() ?? position)
-        : mineOnly
-          ? "efforts in flight"
-          : null;
+      : changes
+        ? "branches and pull requests"
+        : position
+          ? (FLIGHT.find((f) => f.key === position)?.label.toLowerCase() ?? position)
+          : mineOnly
+            ? "efforts in flight"
+            : null;
   const owner = mineOnly ? `, owned by ${user?.name ?? "you"} or no one,` : "";
   return (
     <Page>
