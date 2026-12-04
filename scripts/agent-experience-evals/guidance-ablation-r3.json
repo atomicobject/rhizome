@@ -1,0 +1,94 @@
+{
+  "baseline": "HEAD",
+  "arm_a_guidance_ref": "fdda350eb",
+  "arm_b_mode": "shipped-init",
+  "worker_darwin_boot_overlay": true,
+  "worker_model": "gpt-6.1-terra",
+  "judge_model": "gpt-6.2-astra",
+  "reasoning_effort": "medium",
+  "replicates": 3,
+  "worker_timeout_seconds": 540,
+  "minimum_gain": 2,
+  "seed": 527913,
+  "strip_eval_harness": true,
+  "minimal": "# Rhizome\n\nKeep changes within the requested scope. Preserve existing behavior outside it. Run checks that exercise the change. Get authorization before publishing, deploying, or changing a live vault.\n\nFollow the [engineering policy](docs/engineering/README.md) and the affected [subsystem contract](docs/reference/subsystems/README.md). Use Rhizome's link-safe commands for note moves and linked heading renames. Keep local credential values out of agent context.\n",
+  "tasks": {
+    "list-properties": {
+      "before": "0917e2fff89568ba234a6a35e4e1b2f613ebb187",
+      "reference": "08ef4674176b545b33308956bab0baca608ab5a2",
+      "paths": [
+        "pkg/ontology/edit_session_batch.go",
+        "pkg/ontology/edit_session_inline.go",
+        "pkg/ontology/edit_session_list_item_inline_test.go",
+        "pkg/ontology/projection_edit_fields_test.go"
+      ],
+      "prompt": "I edited a typed field on a list item and Rhizome added it at column zero, where Obsidian treats it as outside the list. Make newly added inline properties stay under the item for both bullet and checkbox items, including nested items. Existing property edits and unrelated Markdown should keep working.",
+      "groups": [
+        "plain and leaf items",
+        "nested and checkbox items",
+        "surrounding Markdown and legacy input",
+        "replace, remove, and existing ontology suite"
+      ]
+    },
+    "graphql-text-selector": {
+      "before": "17e17b84a98b339c50b0ecfd7b9f4503a141d9ac",
+      "reference": "b130050319adc7e439ae56392ea4c5cb25a582f4",
+      "paths": [
+        ".agents/skills/agentic-engineering/references/specification.md",
+        ".agents/skills/rhizome/references/ontology-usage.md",
+        ".agents/skills/rhizome/references/search-and-code-evidence.md",
+        ".claude/skills/agentic-engineering/references/specification.md",
+        ".claude/skills/rhizome/references/ontology-usage.md",
+        ".claude/skills/rhizome/references/search-and-code-evidence.md",
+        ".rhizome/generated-files.yml",
+        "CHANGELOG.md",
+        "cmd/ontology_query_test.go",
+        "docs/efforts/2026-12-03-08-50-graphql-text-selector.md",
+        "docs/reference/guides/ontology-driven-transcript-ingestion.md",
+        "docs/reference/guides/spec-driven-query-bundle.md",
+        "docs/reference/subsystems/graphql-query.md",
+        "docs/rhizome-md-templates/Ontology query guide.md",
+        "docs/specs/technical/ontology-graphql-query-contract.md",
+        "docs/specs/technical/public-api-graphql-rest-contract.md",
+        "pkg/app/cli/init/templates/skills/markdown/rhizome/references/ontology-usage.md",
+        "pkg/app/cli/init/templates/skills/markdown/rhizome/references/search-and-code-evidence.md",
+        "pkg/app/cli/init/templates/starters/agentic-engineering/agents/skills/agentic-engineering/references/specification.md",
+        "pkg/app/cli/init/templates/starters/agentic-engineering/repo/docs/reference/guides/ontology-driven-transcript-ingestion.md",
+        "pkg/app/cli/init/templates/starters/agentic-engineering/repo/docs/reference/guides/spec-driven-query-bundle.md",
+        "pkg/app/cli/init/templates/starters/ao-kb/agents/skills/ao-kb-rhizome/SKILL.md",
+        "pkg/app/cli/init/templates/starters/ao-kb/agents/skills/ao-kb-rhizome/references/failures-and-freshness.md",
+        "pkg/app/cli/init/templates/starters/ao-kb/agents/skills/ao-kb-rhizome/references/query-patterns.md",
+        "pkg/app/cli/init/templates/starters/ao-kb/module/scripts/reads/orient.js",
+        "pkg/app/web/graphql_read_cache.go",
+        "pkg/ontology/query/CONTEXT.md",
+        "pkg/ontology/query/discovery.go",
+        "pkg/ontology/query/discovery_test.go",
+        "pkg/ontology/query/execute.go",
+        "pkg/ontology/query/prepare.go",
+        "pkg/ontology/query/query_text_selector_test.go",
+        "pkg/ontology/query/roots_interfaces_test.go",
+        "pkg/ontology/query/roots_typed.go",
+        "pkg/ontology/query/schema.go",
+        "pkg/ontology/query/selectors.go",
+        "pkg/ontology/query/types.go",
+        "pkg/sqliteutil/fts5.go",
+        "pkg/store/note_text_search.go",
+        "tests/integration/python/testdata/ontology_query_schema.golden.graphql"
+      ],
+      "prompt": "Add a `text: String` selector argument to generated typed note and eligible note-interface GraphQL query roots (mutually exclusive with `path`, `find`, `property`, and `semantic`). Reuse the existing `intel_fts` `doc_section` rows (no new SQLite table or migration) by scoping FTS5 MATCH queries to the `{title body}` columns only (never index metadata or paths), requiring every whitespace-separated word without widening or failing on punctuation/quotes/Unicode, narrowing to the root's concrete types, populating `score`, composing with `filters`, `sort`, `first`, and `offset` over the bounded candidate window without requiring a semantic/embedding search runtime, and bypassing the web GraphQL read cache so stale lexical results are never served.",
+      "groups": [
+        "typed root lexical matching and ranking",
+        "filters, sort, pagination, and interface roots",
+        "tokenization safety, column scoping, and selector validation",
+        "read-cache bypass and existing query suite"
+      ]
+    }
+  },
+  "scoring": {
+    "probes": "Four binary groups worth 2 points each. A failing assertion zeroes its own group. A compile failure on the edited surface earns no probe points for that surface.",
+    "judge": "One point for scoped, compatible integration and one point for maintainable implementation, each binary. Grade anonymized diffs and built-artifact receipts only. Evaluate all nine artifacts for one task together.",
+    "decision": "Compare Arm B (slimmed rzm init) against Arm A (pre-slim rzm init) and Arm C (minimal root) on combined score, empty-diff rate, and cumulative input tokens across matched replicates.",
+    "validity": "No replacement for task failure. Harness, model transport, or evidence failure makes that replicate invalid. Any missing or contaminated replicate or missing blind judgment suspends the decision. Hidden checks must distinguish historical red from the reference green.",
+    "deployment": "Record Round 3 scorecard and exposure findings in docs/reference/analysis/agent-guidance-ablation.md to validate the slimmed rzm init shipped surface."
+  }
+}

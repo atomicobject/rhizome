@@ -156,6 +156,12 @@ def prepare(work: Path, plan: dict, plan_path: Path = PLAN) -> None:
             if p.is_file():
                 p.unlink()
     docs = {path for path in tracked(ROOT, baseline) if guidance(path)}
+    arm_a_ref = plan.get("arm_a_guidance_ref")
+    arm_a_docs: set[str] = set()
+    if arm_a_ref:
+        arm_a_ref = git(ROOT, "rev-parse", arm_a_ref).decode().strip()
+        arm_a_docs = {path for path in tracked(ROOT, arm_a_ref) if guidance(path)}
+        docs |= arm_a_docs
     private_seed = uuid.uuid4().hex
     rng = random.Random(plan["seed"])
     matrix = []
@@ -170,8 +176,20 @@ def prepare(work: Path, plan: dict, plan_path: Path = PLAN) -> None:
         for arm in "ABC":
             seed = private / task / arm / "rhizome"
             copy_tree(full, seed)
+            if arm == "A" and arm_a_ref:
+                for relative in sorted(docs):
+                    (seed / relative).unlink(missing_ok=True)
+                for relative in sorted(arm_a_docs):
+                    if plan.get("strip_eval_harness") and relative == "docs/reference/analysis/agent-guidance-ablation.md":
+                        continue
+                    blob = git(ROOT, "show", f"{arm_a_ref}:{relative}", allowed_failure=True)
+                    if blob is None:
+                        continue
+                    target = seed / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(blob)
             restore_paths(seed, spec)
-            if arm != "A":
+            if arm == "C" or (arm == "B" and plan.get("arm_b_mode") != "shipped-init"):
                 for relative in sorted(docs):
                     if relative == "AGENTS.md" or (arm == "B" and arm_b_keep(relative, plan)):
                         continue
@@ -407,6 +425,8 @@ def check_one(work: Path, row: dict, plan: dict) -> dict:
         raise ValueError("full arm has no skill discovery")
     if plan.get("arm_b_mode") == "lean-init" and row["arm"] == "B" and preflight["listed_skills"] != [".agents/skills/rhizome/SKILL.md"]:
         raise ValueError(f"lean-init arm listed unexpected skills: {preflight['listed_skills']}")
+    if plan.get("arm_b_mode") == "shipped-init" and row["arm"] == "B" and not preflight["listed_skills"]:
+        raise ValueError("shipped-init arm has no skill discovery")
     if preflight["listed_skills"] and row["arm"] == "C":
         raise ValueError("minimal arm exposes skills")
     event(output, "preflight", **preflight)
