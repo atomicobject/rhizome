@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The Agentic Engineering starter's Delivery experience is rebuilt around who acts next. Home lists the next moves, open pull requests with their gates, and checks only a person can do. Work, Specs, Decisions, and Upkeep replace the stage tabs and add a spec atlas, a shipped-work river, and a drift grid. Each effort's position and each story's delivery state come from Git and the records, and every count opens the records it counts.
+- `rzm agentic-engineering status`, `in-flight`, `history`, `show`, and `drift` read delivery state, including branches and open pull requests. `effort-new`, `effort-close`, `settle`, and `decision-record` preview their edits and apply them only with the previewed plan. The `agentic-engineering` skill routes work through these actions and records decisions in specs, efforts, and `docs/decisions/`.
 - Rhizome Desktop's Help > Release Notes opens the published release history in your browser, newest first.
 
 ## [v0.56.0] - 2026-12-03
