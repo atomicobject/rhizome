@@ -9,6 +9,7 @@ Open [index.html](index.html) in a desktop browser from disk, or in Rhizome's HT
 - `index.html`: the site. Four sections: what shipped, the 19 explored directions (nine UI prototypes and ten paradigms that were written up and set aside), seven ranked follow-ups, and the reply form.
 - `concepts/<designer>-<concept>/`: the nine static prototypes by Opus, Fable, and Neon (Desk, Atlas, and River or Dispatch each), with the designers' screenshots. Open any `index.html` directly.
 - `data/ae-data.js`: the snapshot every prototype renders. It holds this repository's own records as of 4 Dec 2026: 134 specs, 87 efforts, 460 user stories, and 80 action items.
+- `shipped/`: captures of the shipped Delivery pages on this repository at 1280 × 800, light and dark.
 - `shots/`: captures of `index.html` at 1280 × 800 in light and dark, and at 390 px wide.
 
 ## What is real
