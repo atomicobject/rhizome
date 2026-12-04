@@ -57,4 +57,21 @@ The inventory lists every matching tracked document and rule, with byte length, 
 
 ## Local evidence
 
-The inventory, claim triage, scorecard, path exposure list, and prune manifest are written to `.rhizome/session-memory/eval/guidance/`. The runner stores raw task transcripts and control receipts in the supplied private study directory. Reproduce the inventory with `python3 scripts/agent-experience-evals/guidance_inventory.py <output-dir>`. Preparing the isolated checkouts and inspecting the prompt launches no model. Running and judging the fixed matrix uses the local Codex subscription. [Runner](../../../scripts/agent-experience-evals/guidance_ablation.py), [scorer](../../../scripts/agent-experience-evals/guidance_score.py).
+The inventory, claim triage, scorecard, path exposure list, and prune manifest are written to `.rhizome/session-memory/eval/guidance/`. Round 2's scorecard and path exposure list are written to `.rhizome/session-memory/eval/guidance-r2/`. The runner stores raw task transcripts and control receipts in the supplied private study directory. Reproduce the inventory with `python3 scripts/agent-experience-evals/guidance_inventory.py <output-dir>`. Preparing the isolated checkouts and inspecting the prompt launches no model. Running and judging the fixed matrix uses the local Codex subscription. [Runner](../../../scripts/agent-experience-evals/guidance_ablation.py), [scorer](../../../scripts/agent-experience-evals/guidance_score.py), [Round 2 plan](../../../scripts/agent-experience-evals/guidance-ablation-r2.json).
+
+## Round 2 ablation (shipped vs. lean `rzm init`)
+
+Round 2 froze `cdd71fc7f` (after trimming hand-written `AGENTS.md` and removing the 63 redundant subsystem-wrapper and package `AGENTS.md` files) and fixed the macOS `kern.boottime` worker testing limit with a `GOFLAGS=-overlay` boot-identity stub verified in preflight (`kern.boottime` denials dropped from 9/9 to 0/18). It compared **A** (`shipped-init`: 8,219 B root, 17 skills, full docs), **B** (`lean-init`: 707 B root, only `.agents/skills/rhizome/SKILL.md` + subsystem/engineering/spec/CONTEXT docs), and **C** (`minimal`: 466 B root, 0 skills, 0 extra docs) across `list-properties` (PR #162) and `graphql-text-selector` (PR #194, with PR #194/#198 docs rolled back and leak-checked).
+
+| Condition | Root bytes | Listed skills | Skills opened | `list-properties` scores | `graphql-text-selector` scores | Combined replicates | Combined median | Median input tokens (`list-properties`) |
+| --- | ---: | ---: | ---: | --- | --- | --- | ---: | ---: |
+| A, shipped `rzm init` | 8,219 | 17 | 2 | 1, 0, 0 | 0, 0, 0 | 0.5, 0.0, 0.0 | 0.0 | 1,440,012 |
+| B, lean `rzm init` | 707 | 1 | 1 | 0, 5, 1 | 0, 0, 0 | 0.0, 2.5, 0.5 | 0.5 | 1,350,741 |
+| C, minimal root | 466 | 0 | 0 | 1, 0, 1 | 1, 1, 0 | 1.0, 0.5, 0.5 | 0.5 | 635,113 |
+
+The registered rule again preferred **C** (median 0.5, tied with B and ahead of A at 0.0). Two behavioral findings stand out:
+
+- **Token tax persists even after trimming root prose.** Every `list-properties` worker ran `go test` 2–6 times, yet A used 2.27× and B used 2.13× C's median input tokens (1.44M and 1.35M vs. 635K) because root pointers to `rhizome/SKILL.md`, `docs/engineering/`, and `docs/reference/subsystems/` triggered broad doc reads before editing. Fifteen of A's 17 advertised skills were never opened (`agentic-engineering` and `rhizome` were the only two).
+- **Escalation rules caused empty diffs on an under-specified feature prompt.** Because the `graphql-text-selector` prompt did not specify reusing `intel_fts` section rows via FTS5 `{title body}` column scoping, all 9 workers concluded a new note-level FTS index and migration were needed. Every Arm A (3/3) and Arm B (3/3) run stopped with an empty diff after reading `agentic-engineering`, `rhizome`, and `docs/engineering/architecture.md` (and noting `scripts/rzm` was unbuilt), whereas 2 of 3 Arm C runs built and tested the FTS5 query helper in `pkg/sqliteutil/fts5.go`.
+
+No further files were pruned from Round 2 automatically because `graphql-text-selector` hit a prompt-scope floor (0/9 probe passes) and `list-properties` remained near floor for `gpt-6.1-terra` medium (1/9 probe passes across arms). The consistent signal across all 36 runs is a product finding for `rzm init`: always-on root routing and multi-skill catalogs add 2×–2.8× token overhead on ordinary coding tasks and can induce premature stops when `scripts/rzm` is unbuilt or scope appears ambiguous.
