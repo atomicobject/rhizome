@@ -13,3 +13,5 @@ params:
   - { name: who, kind: string }
   - { name: group, kind: string }
   - { name: only, kind: string }
+  - { name: quiet, kind: string }
+  - { name: changes, kind: string }
