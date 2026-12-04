@@ -191,7 +191,7 @@ test('settle lists stories frozen into landed complete efforts and flips them', 
   assert.equal(row.status, 'ready');
   assert.equal(row.efforts[0].id, 'EFF-2026-11-09-10-03');
   assert.match(row.efforts[0].landed, /^[0-9a-f]{12}$/);
-  assert.deepEqual(row.efforts[0].pullRequests, ['#1'], 'the commit that added the effort file names its pull request');
+  assert.deepEqual([row.efforts[0].pullRequests, row.efforts[0].prSource], [['#1'], 'closure'], 'added complete: the adding commit is also the closing one');
   assert.deepEqual(preview.edits.map((e) => e.after), ['- status:: satisfied']);
 
   assert.deepEqual(ok(action(root, 'settle', { stories: ['SPEC-9001-US1'] })).edits, []);
@@ -359,4 +359,32 @@ test('a link label, a duplicate frozen section, or a range never selects a story
   assert.match(preview.notes.join('\n'), /EFF-2026-11-09-10-03 names a story range/);
   writeFileSync(join(root, PLANNED), read(root, PLANNED).replace('## Plan Approval', '## Stories In Scope (Frozen)\n\n[[docs/specs/experience/harbor-booking.md#^SPEC-9001-US2|Story B]]\n\n## Plan Approval'));
   assert.match(ok(action(root, 'effort-close', { effort: PLANNED, satisfy: ['SPEC-9001-US1'], 'carry-forward': 'x' })).refused.at(-1), /more than one Stories In Scope \(Frozen\) section/);
+});
+
+test('settle cites the delivering pull request, never one that only added a planned effort', () => {
+  const root = repo({ gitInit: true });
+  writeFileSync(join(root, PLANNED), read(root, PLANNED).replace('status: planned', 'status: complete'));
+  sh(root, 'commit', '-q', '-am', 'Close the harbor effort (#7)');
+  const closed = ok(action(root, 'settle', {}));
+  const [row] = closed.stories;
+  assert.deepEqual([row.story, row.efforts[0].pullRequests, row.efforts[0].prSource], ['SPEC-9001-US1', ['#7'], 'closure']);
+  assert.notEqual(row.efforts[0].landed, row.efforts[0].closed, 'landed in the seed commit, closed later');
+  assert.match(closed.edits[0].summary, /delivered by EFF-2026-11-09-10-01 \(closed in #7\)/);
+
+  writeFileSync(join(root, PLANNED), read(root, PLANNED).replace('No runtime delivery acceptance is claimed.', 'Delivered in #5 and [#6](https://example.test/o/r/pull/6); see ^SPEC-9001-US1.'));
+  sh(root, 'commit', '-q', '-am', 'Record delivery (#8)');
+  assert.deepEqual(ok(action(root, 'settle', {})).stories[0].efforts[0].pullRequests, ['#5', '#6'], 'Actual Delivered names them');
+
+  writeFileSync(join(root, PLANNED), read(root, PLANNED).replace('status: complete', 'status: complete\npull-requests: ["41"]'));
+  sh(root, 'commit', '-q', '-am', 'Record pull requests');
+  const recorded = ok(action(root, 'settle', {})).stories[0].efforts[0];
+  assert.deepEqual([recorded.pullRequests, recorded.prSource], [['#41'], 'recorded']);
+
+  // A complete effort whose closing commit names no pull request says so.
+  const direct = repo({ gitInit: true });
+  writeFileSync(join(direct, PLANNED), read(direct, PLANNED).replace('status: planned', 'status: complete'));
+  sh(direct, 'commit', '-q', '-am', 'close directly');
+  const unknown = ok(action(direct, 'settle', {}));
+  assert.deepEqual(unknown.stories[0].efforts[0].prSource, 'unknown');
+  assert.match(unknown.edits[0].summary, /\(pull request unknown\)/);
 });

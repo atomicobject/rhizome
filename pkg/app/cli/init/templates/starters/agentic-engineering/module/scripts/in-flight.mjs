@@ -12,7 +12,7 @@
 import { approvalStated, checklistCounts, parseFrontmatter, readFrozenScope, sectionText, sectionTexts } from '../views/delivery/lib/model.mjs';
 import { EFFORTS_DIR, SPECS_DIR, cache, catFile, defaultBranch, git, isGitRepo, isMain, lastLine, parseTree, run, runAction } from './lib/git.mjs';
 
-const CACHE_VERSION = 6;
+const CACHE_VERSION = 7;
 const PR_LIMIT = 200;
 const STALE_LIMIT = 10;
 const FAILING = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE']);
@@ -132,8 +132,8 @@ export function snapshot(path, text) {
 
 /**
  * The frozen sections of an effort note or a workspace's selected material: story ids (and which are
- * plain-text ids), story ranges, plan approval, and the closure checklist. Two frozen story sections are
- * ambiguous, so neither is read and `scopeUnread` says why.
+ * plain-text ids), story ranges, plan approval, the closure checklist, and the pull requests Actual
+ * Delivered names. Two frozen story sections are ambiguous, so neither is read and `scopeUnread` says why.
  */
 export function frozenSections(text) {
   const sections = sectionTexts(text, 'Stories In Scope (Frozen)');
@@ -146,6 +146,7 @@ export function frozenSections(text) {
     ...(scope ? {} : { scopeUnread: `${sections.length} Stories In Scope (Frozen) sections; neither is read` }),
     planApprovalSection: approvalStated(sectionText(text, 'Plan Approval')),
     closure: closure === null ? null : checklistCounts(closure),
+    deliveredPullRequests: [...new Set([...String(sectionText(text, 'Actual Delivered') ?? '').matchAll(/(?:\/pull\/|(?<![\w/&#])#)(\d+)\b/g)].map(m => `#${m[1]}`))],
   };
 }
 

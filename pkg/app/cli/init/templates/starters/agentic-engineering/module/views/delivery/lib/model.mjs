@@ -92,8 +92,9 @@ export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
  *   staleCount?: number }} Live
  * @typedef {{ status: string | null, stories: string[], textStories?: string[], scopeRanges?: string[], scopeUnread?: string,
  *   closure?: Checklist | null, pullRequests?: string[] }} DefaultCopy
+ * @typedef {{ sha: string, date: string, pr: number | null, subject?: string }} Commit
  * @typedef {{ read: { git: boolean, reason: string | null }, defaultBranch?: string | null,
- *   efforts: Record<string, { sha: string, date: string, pr: number | null, subject?: string }>,
+ *   efforts: Record<string, Commit>, closures?: Record<string, Commit>,
  *   onDefault?: Record<string, DefaultCopy>, tags: { name: string, date: string, release: boolean }[] }} History
  */
 
@@ -375,6 +376,8 @@ function frozenScope(effort, ctx) {
 }
 
 const landingOf = (effort, ctx) => ctx.history?.efforts?.[effort.path] ?? null;
+/** The default-branch commit that set a complete effort's status to complete, when `history` found it. */
+const closureOf = (effort, ctx) => (statusOnDefault(effort, ctx) === 'complete' ? ctx.history?.closures?.[effort.path] ?? null : null);
 
 /** Paths `history` records landings for: Markdown notes directly in docs/efforts and workspace entries. */
 const isEffortRecord = path => /^docs\/efforts\/(?!README\.md$)[^/]+\.md$/.test(path) || /^docs\/efforts\/[^/]+\/[^/]+-effort\.html$/.test(path);
@@ -569,6 +572,9 @@ export function needsYou(ctx, opts = {}) {
 // ---------- Whole-corpus reads ----------
 
 function effortDate(e, ctx) {
+  // A complete effort shipped when its closure landed, which is often later than the commit that added it.
+  const closure = closureOf(e, ctx);
+  if (closure?.date) return { date: closure.date, source: 'git' };
   const landing = landingOf(e, ctx);
   // An effort added while planned and closed later landed complete no earlier than its closure.
   if (landing?.date && e.closedAt && Date.parse(e.closedAt) > Date.parse(landing.date)) return { date: e.closedAt, source: 'closed-at' };
@@ -703,8 +709,10 @@ export function upkeep(ctx) {
     for (const a of ctx.owedByEffort.get(e.path) ?? []) {
       if (!a.assignee) gaps.push({ kind: 'owed-no-assignee', key: a.ref, title: a.title, path: e.path, reason: `Open check in ${e.id} with no assignee.`, fix: fix('settle', `Name who owes "${a.title}" in ${e.path} with assignee::.`) });
     }
-    if (status === 'complete' && !changing && !e.pullRequests.length && !landingOf(e, ctx)?.pr && ctx.history) {
-      gaps.push({ kind: 'no-pull-request', key: `${e.path}#pr`, title: e.name, path: e.path, reason: 'Complete, with no pull request in the note or the landing commit.', fix: fix('close', `Record the pull request that delivered ${e.path} in pull-requests.`) });
+    // The commit that added the effort may be a planning pull request; the one that closed it delivered it.
+    const closingPr = ctx.history?.closures ? closureOf(e, ctx)?.pr : landingOf(e, ctx)?.pr;
+    if (status === 'complete' && !changing && !e.pullRequests.length && !closingPr && ctx.history) {
+      gaps.push({ kind: 'no-pull-request', key: `${e.path}#pr`, title: e.name, path: e.path, reason: 'Complete, with no pull request in the note or the commit that closed it.', fix: fix('close', `Record the pull request that delivered ${e.path} in pull-requests.`) });
     }
   }
   return { drift, unclosed, recordGaps: gaps };

@@ -354,3 +354,10 @@ test('one landed-delivery rule: a branch rewording a complete effort keeps its s
   assert.equal(effort(m.buildContext(m.normalizePortfolio(data), null, { ...history, onDefault: { 'docs/efforts/e1.md': history.onDefault['docs/efforts/e1.md'] } }, { now: NOW }), 'EFF-2').onDefault, false,
     'an effort missing from the default tip is not on the default branch');
 });
+
+test('a complete effort dates and cites the commit that closed it, not the one that added it', () => {
+  const history = { ...structuredClone(HISTORY), closures: { 'docs/efforts/e1.md': { sha: '555', date: '2026-11-28T09:00:00Z', pr: null } } };
+  const ctx = m.buildContext(m.normalizePortfolio(DATA), null, history, { now: NOW });
+  assert.deepEqual(m.ledgerRows(ctx)[0].efforts.find(e => e.id === 'EFF-1'), { id: 'EFF-1', name: 'Book', path: 'docs/efforts/e1.md', position: 'to-settle', date: '2026-11-28T09:00:00Z', source: 'git' });
+  assert.ok(m.upkeep(ctx).recordGaps.some(g => g.kind === 'no-pull-request' && g.path === 'docs/efforts/e1.md'), 'the planning pull request that added it is not delivery evidence');
+});
