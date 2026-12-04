@@ -73,10 +73,12 @@ const TITLE_LIMIT: usize = 64 * 1024;
 const VIEW_STATE_BYTES_LIMIT: usize = 32 * 1024;
 
 pub fn needs_full_title(title: &str) -> bool {
-    // WebKit truncates the native title, including at Unicode boundaries.
-    title.strip_prefix(PREFIX).is_some_and(|payload| {
-        payload.starts_with('{') && serde_json::from_str::<serde::de::IgnoredAny>(payload).is_err()
-    })
+    // Conversion from WebKit's native title can be empty when truncation splits a surrogate pair.
+    title.is_empty()
+        || title.strip_prefix(PREFIX).is_some_and(|payload| {
+            payload.starts_with('{')
+                && serde_json::from_str::<serde::de::IgnoredAny>(payload).is_err()
+        })
 }
 
 pub fn full_title_script(pane: &Pane) -> Option<String> {
@@ -903,6 +905,21 @@ mod tests {
             received.try_recv().unwrap()["state"],
             json!({"section": "notes", "search": ""}),
         );
+    }
+
+    #[test]
+    fn an_empty_native_title_can_recover_the_first_report() {
+        let (mut pane, _received) = shown_pane();
+        loading(&mut pane, &page("/notes"));
+
+        assert!(needs_full_title(""));
+        assert!(full_title_script(&pane).is_some());
+        assert!(!switches_section(&mut pane));
+
+        let full = r#"rhizome-desktop:{"v":1,"section":"notes","search":"","location":"/notes"}"#;
+        assert!(titled(&mut pane, full).0);
+        assert!(switches_section(&mut pane));
+        assert!(selects_note_tab(&mut pane));
     }
 
     #[test]
