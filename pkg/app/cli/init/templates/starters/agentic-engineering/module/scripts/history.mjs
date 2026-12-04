@@ -2,7 +2,10 @@
 // number a squash subject's `(#N)` or a merge subject's `Merge pull request #N` carries), the
 // first-parent commit that last set each effort's status to complete (`closures`), each effort record
 // as it is on the default tip (`onDefault`: status, pull requests, and frozen scope, a workspace's from
-// its selected material), plus release tags. Nothing is authored.
+// its selected material), plus release tags. Nothing is authored. A root commit, or one that touches
+// more than BULK_EFFORTS effort records at once (an import or a history rewrite), says nothing about
+// when those efforts landed or closed: their entries keep the commit but carry `date: null`, the commit
+// date as `committed`, and a `bulk` reason.
 //
 //   node .rhizome/modules/agentic-engineering/scripts/history.mjs < /dev/null
 
@@ -12,6 +15,8 @@ import { EFFORTS_DIR, catFile, defaultBranch, git, isGitRepo, isMain, runAction 
 const TAG_LIMIT = 50;
 /** Tags that name a release: v1.2.3 or 1.2.3, without a pre-release suffix. */
 const RELEASE_TAG = /^v?\d+\.\d+\.\d+$/;
+/** More effort records than this in one commit make it an import, not a landing. */
+export const BULK_EFFORTS = 5;
 
 /** @param {string} root */
 export function history(root) {
@@ -19,12 +24,12 @@ export function history(root) {
   const base = defaultBranch(root);
   if (!base) return { read: { git: false, reason: 'no default branch found' }, defaultBranch: null, efforts: {}, closures: {}, onDefault: {}, tags: [] };
   // `-m` with `--first-parent` diffs a merge against its first parent on every Git version.
-  const log = extra => git(root, ['-c', 'core.quotepath=false', 'log', '--first-parent', '-m', '--no-renames', '--name-only', ...extra, '--format=%x00%H%x09%cI%x09%s', base.tip, '--', EFFORTS_DIR]);
+  const log = extra => git(root, ['-c', 'core.quotepath=false', 'log', '--first-parent', '-m', '--no-renames', '--name-only', ...extra, '--format=%x00%H%x09%P%x09%cI%x09%s', base.tip, '--', EFFORTS_DIR]);
   // Newest commit first, so the first one seen for a path is the one the current file descends from.
   /** @type {Record<string, { sha: string, date: string, pr: number | null, subject: string }>} */
-  const efforts = newestPerEffort(log(['--diff-filter=A']));
+  const efforts = newestPerEffort(log(['--diff-filter=A']), 'added');
   // The commit that last added a complete status line: the closure, which is not always the landing.
-  const closures = newestPerEffort(log(['-G', '^status:[[:space:]]*["\']?complete|"status":[[:space:]]*"complete"']));
+  const closures = newestPerEffort(log(['-G', '^status:[[:space:]]*["\']?complete|"status":[[:space:]]*"complete"']), 'closed');
   const tags = git(root, ['for-each-ref', '--sort=-creatordate', `--count=${TAG_LIMIT}`, '--format=%(refname:short)%09%(creatordate:iso-strict)%09%(*objectname)%(objectname)', 'refs/tags'])
     .split('\n').filter(Boolean).map(line => {
       const [name, date, sha] = line.split('\t');
@@ -35,20 +40,29 @@ export function history(root) {
   return { read: { git: true, reason: null }, defaultBranch: base.name, defaultTip: base.tip, efforts, closures, onDefault, tags };
 }
 
-/** The newest commit naming each effort record in a `--name-only` log, with the pull request its subject names. */
-function newestPerEffort(out) {
-  /** @type {Record<string, { sha: string, date: string, pr: number | null, subject: string }>} */
-  const found = {};
-  let commit = null;
+/**
+ * The newest commit naming each effort record in a `--name-only` log, with the pull request its subject
+ * names. A root or bulk commit keeps its sha but loses its date (see the header).
+ * @param {string} out @param {string} verb what the log's commits did to a record, for the bulk reason
+ */
+function newestPerEffort(out, verb) {
+  /** @type {{ sha: string, date: string, pr: number | null, subject: string, root: boolean, paths: string[] }[]} */
+  const commits = [];
   for (const line of out.split('\n')) {
     if (line.startsWith('\0')) {
-      const [sha, date, ...subject] = line.slice(1).split('\t');
+      const [sha, parents, date, ...subject] = line.slice(1).split('\t');
       const s = subject.join('\t');
       // A squash or rebase subject ends `(#N)`; a merge commit says `Merge pull request #N from …`.
-      commit = { sha, date, pr: Number(s.match(/\(#(\d+)\)\s*$/)?.[1] ?? s.match(/^Merge pull request #(\d+)\b/)?.[1]) || null, subject: s };
-    } else if (commit && line && recordKind(line) === 'effort' && !found[line]) {
-      found[line] = commit;
+      commits.push({ sha, date, pr: Number(s.match(/\(#(\d+)\)\s*$/)?.[1] ?? s.match(/^Merge pull request #(\d+)\b/)?.[1]) || null, subject: s, root: !parents.trim(), paths: [] });
+    } else if (commits.length && line && recordKind(line) === 'effort') {
+      commits[commits.length - 1].paths.push(line);
     }
+  }
+  /** @type {Record<string, { sha: string, date: string | null, pr: number | null, subject: string, committed?: string, bulk?: string }>} */
+  const found = {};
+  for (const { paths, root, ...c } of commits) {
+    const bulk = root ? 'the root commit' : paths.length > BULK_EFFORTS ? `a commit that ${verb} ${paths.length} effort records` : null;
+    for (const path of paths) if (!found[path]) found[path] = bulk ? { ...c, date: null, committed: c.date, bulk } : c;
   }
   return found;
 }

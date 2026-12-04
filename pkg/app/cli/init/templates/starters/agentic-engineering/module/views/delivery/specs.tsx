@@ -2,7 +2,7 @@
 // has frozen, and feature areas when the repository has any.
 import { useEffect } from "react";
 import { Section, sectionStatus, useGraphQL, useMarkReady } from "@rhizome/kit";
-import { storyState } from "./lib/model.mjs";
+import { readyBySpec } from "./lib/model.mjs";
 import { openEffort } from "./lib/requests.mjs";
 import { useDelivery, type Context } from "./data.tsx";
 import { AtlasTab } from "./atlas.tsx";
@@ -31,16 +31,7 @@ type Area = {
 };
 const AREAS = `query AgenticEngineeringAreas { featureArea(first: 500) { id title summary owner specs { id } ref { notePath } } }`;
 
-function readyRows(ctx: Context) {
-  return ctx.portfolio.specs
-    .map((spec) => ({
-      spec,
-      stories: (ctx.storiesBySpec.get(spec.id) ?? []).filter(
-        (s: { id: string }) => storyState(s as never, ctx).key === "ready",
-      ),
-    }))
-    .filter((g) => g.stories.length);
-}
+const readyRows = (ctx: Context) => readyBySpec(ctx);
 
 function NextTab({ ctx }: { ctx: Context }) {
   const groups = readyRows(ctx);
@@ -49,8 +40,9 @@ function NextTab({ ctx }: { ctx: Context }) {
   return (
     <>
       <p className="aed-cap">
-        Stories authored ready that no open or delivered effort has frozen, by spec. Opening an
-        effort freezes them as its scope; the plan waits for your approval.
+        Stories authored ready that no open or delivered effort has frozen, by spec; archived and
+        superseded specs are left out. Opening an effort freezes them as its scope; the plan waits
+        for your approval.
       </p>
       {groups.map(({ spec, stories }) => (
         <section key={spec.id} className="aed-group" aria-label={spec.title}>

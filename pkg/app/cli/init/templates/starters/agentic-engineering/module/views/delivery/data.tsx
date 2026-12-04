@@ -144,8 +144,7 @@ export function useDelivery(options: { live?: boolean; history?: boolean } = {})
   const live = useLive(options.live ?? true);
   const history = useHistory(options.history ?? false);
   const ctx = useMemo(
-    () =>
-      portfolio ? buildContext(portfolio, live.live, history.history, { owedReason }) : null,
+    () => (portfolio ? buildContext(portfolio, live.live, history.history, { owedReason }) : null),
     [portfolio, live.live, history.history, owedReason],
   );
   const notices: string[] = [...partial];

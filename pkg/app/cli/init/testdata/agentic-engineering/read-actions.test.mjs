@@ -105,6 +105,8 @@ test('in-flight reports only unlanded record content, ignoring squash-merged bra
   assert.equal(h.efforts['docs/efforts/m.md'].pr, 15, 'a merge commit names its pull request');
   assert.equal(h.efforts['docs/efforts/a.md'].subject, 'start');
   assert.equal(h.efforts['docs/efforts/README.md'], undefined);
+  assert.deepEqual([h.efforts['docs/efforts/a.md'].date, h.efforts['docs/efforts/a.md'].bulk], [null, 'the root commit'], 'a root commit dates nothing');
+  assert.equal(typeof h.efforts['docs/efforts/b.md'].date, 'string');
   assert.deepEqual(['a', 'b', 'm'].map(x => h.onDefault[`docs/efforts/${x}.md`].status), ['complete', 'complete', 'complete'], 'the default tip\'s copy');
   assert.deepEqual(h.onDefault['docs/efforts/a.md'].stories, ['SPEC-0001-US1']);
   assert.equal(h.onDefault['docs/efforts/c.md'], undefined, 'a branch-only effort is not on the default tip');
@@ -163,6 +165,20 @@ test('in-flight: merge commits land, paths compare separately, and pull-request 
   assert.equal(result.refs.find(r => r.name === 'someone:main').unread, 'head commit not fetched');
   assert.deepEqual(result.stale, []);
   assert.equal(history(root).efforts['docs/efforts/a.md'].subject, 'start');
+});
+
+test('history: a commit that adds or closes many efforts at once dates none of them', t => {
+  const { root, write, commit } = repo(t);
+  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  commit('start');
+  for (let i = 0; i < 6; i++) write(`docs/efforts/i${i}.md`, effort(`EFF-I${i}`, 'complete'));
+  commit('import (#3)');
+  write('docs/efforts/a.md', effort('EFF-A', 'complete'));
+  commit('close a (#4)');
+  const h = history(root);
+  assert.deepEqual([h.efforts['docs/efforts/i0.md'].date, h.efforts['docs/efforts/i0.md'].bulk, h.efforts['docs/efforts/i0.md'].pr], [null, 'a commit that added 6 effort records', 3]);
+  assert.equal(h.closures['docs/efforts/i0.md'].bulk, 'a commit that closed 6 effort records');
+  assert.equal(typeof h.closures['docs/efforts/a.md'].date, 'string', 'a one-effort closure keeps its date');
 });
 
 const fakeGh = (t, prs) => {

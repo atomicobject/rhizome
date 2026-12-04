@@ -23,6 +23,7 @@
  *   storyState(story, ctx)              { key, label, reason }: satisfied | delivered | in-flight | ready | draft.
  *   needsYou(ctx, { user? })            { rows ≤ NEEDS_YOU_LIMIT of { signal, key, title, reason, target, request },
  *                                         checkedSignals, hidden }.
+ *   readyBySpec(ctx)                    Ready stories in no effort, grouped by spec; retired specs left out.
  *   ledgerRows(ctx)  driftGrid(ctx)  gateTrack(effort, ctx, entry?)  cadence(ctx)  upkeep(ctx)  releaseWindow(ctx)
  *   statusOnDefault(effort, ctx)        Authored status on the default branch, or null when the effort is only on a branch.
  *   owedChecks(ctx, { user? })          Open checks in effort notes, overdue first: { item, effort, kind, inferred, text, overdue, ... }.
@@ -33,7 +34,7 @@
  *                                       complete and freezes it, whatever a branch or the served checkout says.
  *   Helpers: readFrozenScope(text), frozenStoryIds(text), checklistCounts(text), owedKind(title), owedKindOf(title), decisionHeading(title),
  *            approvalStated(text), parseFrontmatter(text), sectionText(markdown, heading), sectionTexts(markdown, heading),
- *            personMatches(person, user).
+ *            personMatches(person, user), retiredSpec(spec), humanOnly(kind) (HUMAN_ONLY_KINDS: owed checks no agent can do).
  *
  * A `request` is { route, text }: a draft for a chat agent using the agentic-engineering skill's route.
  */
@@ -96,7 +97,8 @@ export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
  *   staleCount?: number }} Live
  * @typedef {{ status: string | null, stories: string[], textStories?: string[], scopeRanges?: string[], scopeUnread?: string,
  *   closure?: Checklist | null, pullRequests?: string[] }} DefaultCopy
- * @typedef {{ sha: string, date: string, pr: number | null, subject?: string }} Commit
+ * @typedef {{ sha: string, date: string | null, pr: number | null, subject?: string, committed?: string, bulk?: string }} Commit
+ *   A null date with `bulk` set means the commit was the root or added many records at once, so its date says nothing.
  * @typedef {{ read: { git: boolean, reason: string | null }, defaultBranch?: string | null,
  *   efforts: Record<string, Commit>, closures?: Record<string, Commit>,
  *   onDefault?: Record<string, DefaultCopy>, tags: { name: string, date: string, release: boolean }[] }} History
@@ -240,6 +242,15 @@ export function sectionTexts(markdown, heading) {
   });
   return out;
 }
+
+/** An archived or superseded spec: its stories are history, not backlog. */
+export function retiredSpec(spec) {
+  return spec?.status === 'archived' || spec?.status === 'superseded';
+}
+
+/** Owed-check kinds only a person can do: a click-through at the app, or a decision only they can make. */
+export const HUMAN_ONLY_KINDS = ['click-through', 'decision'];
+export const humanOnly = kind => HUMAN_ONLY_KINDS.includes(String(kind ?? '').toLowerCase());
 
 /** True when no user filter is given, the person is unnamed, or names match by display name or path. */
 export function personMatches(person, user) {
@@ -486,6 +497,13 @@ export function storyState(story, ctx) {
   }
   const label = story.status === 'ready' ? 'Ready' : 'Draft';
   return { key: story.status === 'ready' ? 'ready' : 'draft', label, reason: `Authored ${story.status || 'draft'}; in no open or delivered effort's frozen scope.` };
+}
+
+/** Ready stories no effort has frozen, by spec in spec order; archived and superseded specs hold none. */
+export function readyBySpec(ctx) {
+  return ctx.portfolio.specs.filter(spec => !retiredSpec(spec))
+    .map(spec => ({ spec, stories: (ctx.storiesBySpec.get(spec.id) ?? []).filter(s => storyState(s, ctx).key === 'ready') }))
+    .filter(g => g.stories.length);
 }
 
 // ---------- Home: needs you ----------
@@ -739,7 +757,7 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
     mark('checks', 'Checks', prGate(pr?.checks === 'passing' || pr?.checks === 'none'), prDetail(pr?.checks)),
     // No review decision means the repository requires none, as needsYou reads it.
     mark('review', 'Review', prGate(!pr?.reviewDecision || pr.reviewDecision === 'APPROVED'), prDetail((pr?.reviewDecision ?? 'not required').toLowerCase().replace('_', ' '))),
-    mark('landed', 'Landed', landedHere ? 'filled' : 'hollow', landedHere ? (landing ? `${landing.date.slice(0, 10)}${landing.pr ? ` (#${landing.pr})` : ''}` : `on ${ctx.defaultBranch ?? 'the default branch'}`) : 'not yet'),
+    mark('landed', 'Landed', landedHere ? 'filled' : 'hollow', landedHere ? (landing?.date ? `${landing.date.slice(0, 10)}${landing.pr ? ` (#${landing.pr})` : ''}` : `on ${ctx.defaultBranch ?? 'the default branch'}`) : 'not yet'),
     mark('owed', 'Owed checks settled', owed === null ? 'unknown' : owed ? 'hollow' : 'filled', owed === null ? ctx.reads.owedReason : owed ? `${plural(owed, 'open check')}` : 'none open'),
   ];
 }

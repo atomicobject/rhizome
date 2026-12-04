@@ -189,6 +189,13 @@ export function ShippedTab({ ctx }: { ctx: Context }) {
   const nav = usePageNavigation();
   const data = cadence(ctx);
   const by = params.group === "release" && data.tags.length ? "release" : "week";
+  // Efforts a root, import, or batch-closing commit added or closed: its date is not when they landed.
+  const bulk = new Map<string, { why: string; n: number }>();
+  for (const e of data.weeks.flatMap((w) => w.efforts)) {
+    const h = ctx.history;
+    const c = h?.closures?.[e.path]?.bulk ? h.closures[e.path] : h?.efforts?.[e.path];
+    if (c?.bulk) bulk.set(c.sha, { why: c.bulk, n: (bulk.get(c.sha)?.n ?? 0) + 1 });
+  }
   if (!data.enough)
     return (
       <p className="aed-cap">
@@ -205,6 +212,8 @@ export function ShippedTab({ ctx }: { ctx: Context }) {
           number is the week's total. Dashed lines are release tags. Landing dates come from the
           commit that added the effort when Git was read, else from closed-at or created-at, which
           the tooltip names. Three or more empty weeks fold into one gap.
+          {bulk.size > 0 &&
+            ` ${[...bulk].map(([sha, b]) => `${plural(b.n, "effort")} came through ${b.why} (${sha.slice(0, 8)})`).join("; ")}, whose date is not when they landed, so closed-at or the commit that added them dates them instead.`}
         </figcaption>
         <Twin>
           <table className="aed-table">

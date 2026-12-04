@@ -7,6 +7,7 @@ import {
   NEEDS_YOU_LIMIT,
   needsYou,
   owedChecks,
+  readyBySpec,
   releaseWindow,
   storyState,
   upkeep,
@@ -199,6 +200,7 @@ function Contracts({ ctx }: { ctx: Context }) {
     const k = storyState(s, ctx).key;
     counts[k] = (counts[k] ?? 0) + 1;
   }
+  counts.ready = readyBySpec(ctx).reduce((n, g) => n + g.stories.length, 0);
   return (
     <Section
       title="Contracts at a glance"

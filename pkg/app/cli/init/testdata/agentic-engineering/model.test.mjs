@@ -317,7 +317,7 @@ test('evidence edge cases: approval text, gates, grid precedence, dates, and own
 
   const owed = m.needsYou(ctx).rows.find(r => r.signal === 'owed');
   assert.doesNotMatch(owed.reason, /overdue/, 'due today is not overdue');
-  assert.deepEqual(m.upkeep(ctx).recordGaps.filter(g => g.kind === 'owed-no-assignee').map(g => g.path), ['docs/efforts/e4.md']);
+  assert.deepEqual(m.upkeep(ctx).recordGaps.filter(g => g.kind.startsWith('owed')).map(g => [g.kind, g.path]), [['owed-no-assignee', 'docs/efforts/e4.md']], 'one gap per unassigned check');
   assert.deepEqual(m.ledgerRows(ctx)[0].efforts.find(e => e.id === 'EFF-9'), { id: 'EFF-9', name: 'Also US3', path: 'docs/efforts/e9.md', position: 'to-settle', date: '2026-11-25T10:00:00Z', source: 'closed-at' });
 });
 

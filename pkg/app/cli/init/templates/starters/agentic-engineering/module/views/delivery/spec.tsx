@@ -246,11 +246,13 @@ export default function SpecPage() {
   const decisions = spec?.decisions?.decisions ?? [];
   const questions = questionsOf(spec?.openQuestions?.content);
   const locator = { id: spec?.id, title: spec?.title, path };
-  const ready = ctx
-    ? stories.filter(
-        (s) => storyState({ ...s, specId: spec?.id ?? "", n: 0, path }, ctx).key === "ready",
-      )
-    : [];
+  const retired = spec?.specStatus === "archived" || spec?.specStatus === "superseded";
+  const ready =
+    ctx && !retired
+      ? stories.filter(
+          (s) => storyState({ ...s, specId: spec?.id ?? "", n: 0, path }, ctx).key === "ready",
+        )
+      : [];
   return (
     <main className="aed-page">
       <RecordPage

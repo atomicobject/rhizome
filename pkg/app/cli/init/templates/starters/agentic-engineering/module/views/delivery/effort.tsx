@@ -169,11 +169,17 @@ function Landing({ ctx, effort }: { ctx: Context; effort: Effort }) {
       )}
       <dt>Landed</dt>
       <dd>
-        {landing ? (
+        {landing?.date ? (
           <>
             {day(landing.date)} <span className="aed-id">{landing.sha.slice(0, 8)}</span>
             {landing.pr ? ` from #${landing.pr}` : ""}
           </>
+        ) : landing ? (
+          <span className="aed-muted">
+            date unknown: added by {landing.bulk ?? "a bulk commit"}{" "}
+            <span className="aed-id">{landing.sha.slice(0, 8)}</span>
+            {effort.closedAt ? `; closed ${day(effort.closedAt)} per the note` : ""}
+          </span>
         ) : effort.onDefault ? (
           <span className="aed-muted">
             {ctx.reads.historyReason
