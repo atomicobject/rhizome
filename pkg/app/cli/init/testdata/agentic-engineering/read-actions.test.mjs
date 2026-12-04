@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { checksOf, inFlight, recordKind, snapshot } from '../../templates/starters/agentic-engineering/module/scripts/in-flight.mjs';
 import { history } from '../../templates/starters/agentic-engineering/module/scripts/history.mjs';
-import { Refused } from '../../templates/starters/agentic-engineering/module/scripts/lib/git.mjs';
+import { Refused, catFile } from '../../templates/starters/agentic-engineering/module/scripts/lib/git.mjs';
 import { show } from '../../templates/starters/agentic-engineering/module/scripts/show.mjs';
 import { setupGaps } from '../../templates/starters/agentic-engineering/module/scripts/status.mjs';
 
@@ -88,12 +88,23 @@ test('in-flight reports only unlanded record content, ignoring squash-merged bra
   assert.equal(cached.scanned.read, 0, 'second read uses the tip cache');
   assert.deepEqual(cached.refs, first.refs);
 
+  git('checkout', '-q', '-b', 'merged', 'main');
+  write('docs/efforts/m.md', effort('EFF-M', 'complete'));
+  commit('merged work');
+  git('checkout', '-q', 'main');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'merge', '-q', '--no-ff', '-m', 'Merge pull request #15 from team/merged', 'merged');
+  git('branch', '-q', '-D', 'merged');
+
   const h = history(root);
   assert.equal(h.efforts['docs/efforts/b.md'].pr, 12);
+  assert.equal(h.efforts['docs/efforts/m.md'].pr, 15, 'a merge commit names its pull request');
   assert.equal(h.efforts['docs/efforts/a.md'].subject, 'start');
   assert.equal(h.efforts['docs/efforts/README.md'], undefined);
 
   assert.match(show(root, { ref: 'new', path: 'docs/efforts/c.md' }).text, /id: EFF-C/);
+  const objects = catFile(root, ['main:docs/no such file.md', 'main:docs/efforts/a.md']);
+  assert.equal(objects.get('main:docs/no such file.md'), null);
+  assert.match(objects.get('main:docs/efforts/a.md').data.toString(), /id: EFF-A/, 'a missing name with spaces does not shift later objects');
   for (const input of [{ ref: 'new', path: 'docs/../x.md' }, { ref: 'new', path: 'README.md' }, { ref: '--all', path: 'docs/efforts/c.md' },
     { ref: 'nope', path: 'docs/efforts/c.md' }, { ref: 'main', path: 'docs/efforts/c.md' }, { ref: 'new' }]) {
     assert.throws(() => show(root, input), Refused, JSON.stringify(input));

@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { checklistCounts, frozenStoryIds, parseFrontmatter, sectionText } from '../views/delivery/lib/model.mjs';
 import { EFFORTS_DIR, SPECS_DIR, cache, catFile, defaultBranch, git, isGitRepo, lastLine, parseTree, run, runAction } from './lib/git.mjs';
 
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 const FAILING = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE']);
 
 /** Whether a path under docs/ is an effort or spec record. */
@@ -91,8 +91,10 @@ export function snapshot(path, text) {
     const fm = parseFrontmatter(text);
     return { id: fm.id ?? null, title: fm.title ?? text.match(/^# (.+)$/m)?.[1]?.trim() ?? null, specStatus: fm['spec-status'] ?? null };
   }
+  const list = v => (Array.isArray(v) ? v : v ? [v] : []);
+  const html = path.endsWith('.html');
   let fm;
-  if (path.endsWith('.html')) {
+  if (html) {
     const json = text.match(/<script[^>]*id=["']rhizome-metadata["'][^>]*>([\s\S]*?)<\/script>/)?.[1];
     try {
       fm = json ? JSON.parse(json) : {};
@@ -102,14 +104,25 @@ export function snapshot(path, text) {
   } else {
     fm = parseFrontmatter(text);
   }
-  const list = v => (Array.isArray(v) ? v : v ? [v] : []);
-  return {
+  const base = {
     id: fm.id ?? null, name: fm.name ?? null, status: fm.status ?? null, createdAt: fm['created-at'] ?? null,
-    planApprovedBy: fm['plan-approved-by'] || null, governingSpecs: list(fm['governing-specs']),
+    planApprovedBy: fm['plan-approved-by'] || null, governingSpecs: list(fm['governing-specs']), pullRequests: list(fm['pull-requests']).map(String),
+  };
+  // A workspace keeps its frozen scope in the material its entry selects, which this file does not contain.
+  if (html) return { ...base, stories: null, closure: null, openActionItems: null, frozenScopePath: linkPath(fm['frozen-scope']) };
+  return {
+    ...base,
     stories: frozenStoryIds(sectionText(text, 'Stories In Scope (Frozen)')),
     closure: sectionText(text, 'Closure Checklist') === null ? null : checklistCounts(sectionText(text, 'Closure Checklist')),
     openActionItems: (text.match(/^\s*[-*] \[ \].*#action-item/gm) ?? []).length,
   };
+}
+
+/** The repo-relative Markdown path a `[[wikilink]]` names, or null. */
+function linkPath(value) {
+  const target = String(value ?? '').trim().replace(/^\[\[|\]\]$/g, '').split('|')[0].split('#')[0].trim();
+  if (!target) return null;
+  return target.endsWith('.md') ? target : `${target}.md`;
 }
 
 /** Summarize a pull request's check rollup as passing, failing, pending, or none. */

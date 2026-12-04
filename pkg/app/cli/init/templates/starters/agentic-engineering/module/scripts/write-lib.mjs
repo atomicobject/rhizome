@@ -13,22 +13,12 @@
 // scripts edit text directly and re-check each file's bytes before writing.
 
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, sep } from 'node:path';
+import { readInput } from './lib/git.mjs';
 
 export const SPEC_TYPES = new Set(['ProductSpec', 'TechnicalSpec', 'ExperienceSpec', 'ProcessSpec', 'OperationsSpec']);
 export const ROOTS = { specs: 'docs/specs', efforts: 'docs/efforts', decisions: 'docs/decisions' };
-
-/** @returns {Record<string, any>} */
-export function readInput() {
-  let raw = '';
-  try { raw = readFileSync(0, 'utf8'); } catch { raw = ''; }
-  if (!raw.trim()) return {};
-  const value = JSON.parse(raw);
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('input must be a JSON object');
-  return value;
-}
 
 /** dry-run defaults to true; only an explicit false applies. */
 export function isDryRun(input) {
@@ -351,15 +341,18 @@ export function resolveNote(plan, value, dirs) {
   return null;
 }
 
-/** Every embedded user story in the spec folder, by block id. */
+/** Every embedded user story in the spec folder, by block id; fenced code is skipped. */
 export function storyIndex(plan) {
   /** @type {Map<string, { id: string, spec: string, specId?: string, line: number, statusLine?: number, status?: string, summary?: string }>} */
   const stories = new Map();
   for (const path of markdownFiles(plan.root, ROOTS.specs)) {
     const lines = plan.lines(path);
     const specId = fmValue(lines, 'id');
+    let fence = null;
     for (let i = 0; i < lines.length; i++) {
-      const id = bare(lines[i]).match(/^\s*-\s+id::\s*\^(\S+)\s*$/);
+      const f = bare(lines[i]).match(/^\s*(`{3,}|~{3,})/);
+      if (f) { if (!fence) fence = f[1][0]; else if (f[1][0] === fence) fence = null; continue; }
+      const id = fence ? null : bare(lines[i]).match(/^\s*-\s+id::\s*\^(\S+)\s*$/);
       if (!id) continue;
       const story = { id: id[1], spec: path, specId: typeof specId === 'string' ? specId : undefined, line: i };
       for (let j = i + 1; j < lines.length; j++) {
@@ -375,17 +368,9 @@ export function storyIndex(plan) {
   return stories;
 }
 
-export const storyKey = (value) => String(value).trim().replace(/^.*#/, '').replace(/^\^/, '').replace(/\|.*$/, '').replace(/\]\]$/, '');
-
-/** Story ids an effort froze: `#^<id>` targets in Stories In Scope (Frozen) that name a story. */
-export function frozenStories(lines, stories) {
-  const body = sectionBody(lines, 'Stories In Scope (Frozen)') ?? '';
-  const ids = [];
-  for (const match of body.matchAll(/#\^([A-Za-z0-9][\w.-]*)/g)) {
-    if (stories.has(match[1]) && !ids.includes(match[1])) ids.push(match[1]);
-  }
-  return ids;
-}
+/** A story id from a link, a `^block` id, or the plain `SPEC-1.US2` form the model also reads. */
+export const storyKey = (value) => String(value).trim().replace(/^.*#/, '').replace(/^\^/, '').replace(/\|.*$/, '').replace(/\]\]$/, '')
+  .replace(/^([A-Z][A-Z0-9]*-\d+)\.US(\d+)$/, '$1-US$2');
 
 /** Flip a story's `- status::` line. */
 export function setStoryStatus(plan, story, status, why) {
@@ -395,14 +380,4 @@ export function setStoryStatus(plan, story, status, why) {
   const line = bare(lines[story.statusLine]).replace(/(status::\s*)\S.*$/, `$1${status}`);
   plan.replaceLine(story.spec, story.statusLine, line, `${story.id}: ${story.status} → ${status} (${why})`);
   story.status = status;
-}
-
-/**
- * Run git in the repository; null when git or the repository is unavailable.
- * @returns {any} a string, or a Buffer when encoding is 'buffer'.
- */
-export function git(root, args, input, encoding = 'utf8') {
-  try {
-    return execFileSync('git', args, { cwd: root, encoding: encoding === 'buffer' ? undefined : encoding, input, stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
-  } catch { return null; }
 }

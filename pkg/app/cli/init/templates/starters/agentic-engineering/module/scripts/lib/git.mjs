@@ -84,11 +84,13 @@ export function catFile(root, names) {
     const nl = buf.indexOf(10, pos);
     const header = buf.subarray(pos, nl).toString('utf8');
     pos = nl + 1;
-    const [sha, type, size] = header.split(' ');
-    if (type === 'missing' || size === undefined) {
+    // `<sha> <type> <size>`, or `<name> missing` where the name may contain spaces.
+    const m = header.match(/^([0-9a-f]{40,64}) (\S+) (\d+)$/);
+    if (!m) {
       out.set(name, null);
       continue;
     }
+    const [, sha, type, size] = m;
     const n = Number(size);
     out.set(name, { sha, type, data: buf.subarray(pos, pos + n) });
     pos += n + 1;

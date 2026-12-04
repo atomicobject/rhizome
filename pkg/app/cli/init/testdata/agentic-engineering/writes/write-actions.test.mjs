@@ -200,11 +200,33 @@ test('settle lists stories frozen into landed complete efforts and flips them', 
   assert.deepEqual(ok(action(root, 'settle', {})).stories, []);
 });
 
-test('settle outside git says so and treats complete efforts in the checkout as landed', () => {
+test('settle refuses without landing evidence', () => {
   const root = repo();
   const result = ok(action(root, 'settle', {}));
-  assert.equal(result.read.git, false);
-  assert.match(result.read.reason, /no default branch found/);
+  assert.deepEqual(result.edits, []);
+  assert.match(result.refused[0], /landing evidence not read \(not a Git repository\)/);
+});
+
+test('settle reads frozen scope from the default branch with the model\'s reader', () => {
+  const root = repo({ gitInit: true });
+  const complete = 'docs/efforts/2026-11-09-10-03-harbor.md';
+  const link = (n, label) => `[[docs/specs/experience/harbor-booking.md#^SPEC-9001-US${n}|${label}]]`;
+  // Landed: a plain-text id counts; a link after an exclusion line does not.
+  writeFileSync(join(root, complete), read(root, complete).replace(`${link(4, 'Satisfied story D')}`, `${link(4, 'Satisfied story D')}\n- SPEC-9001.US3 - recover itineraries\n\nExplicitly excluded:\n- ${link(1, 'Story A')}`));
+  sh(root, 'commit', '-q', '-am', 'Freeze story C (#7)');
+  // Only on a branch, committed and in the working copy: never settled.
+  sh(root, 'checkout', '-q', '-b', 'feature');
+  writeFileSync(join(root, complete), read(root, complete).replace('- SPEC-9001.US3', `- ${link(2, 'Story B')}\n- SPEC-9001.US3`));
+  sh(root, 'commit', '-q', '-am', 'widen scope on a branch');
+
+  const preview = ok(action(root, 'settle', {}));
+  assert.deepEqual(preview.stories.map((r) => r.story), ['SPEC-9001-US3']);
+  assert.deepEqual(ok(action(root, 'settle', { effort: complete })).stories.map((r) => r.story), ['SPEC-9001-US3']);
+  assert.match(ok(action(root, 'settle', { effort: 'EFF-NOPE' })).refused[0], /no effort on main matches EFF-NOPE/);
+
+  writeFileSync(join(root, PLANNED), read(root, PLANNED).replace(link(1, 'Story A'), `Explicitly excluded:\n${link(1, 'Story A')}`));
+  const close = ok(action(root, 'effort-close', { effort: PLANNED, satisfy: ['SPEC-9001-US1'], 'carry-forward': 'x' }));
+  assert.match(close.refused.at(-1), /SPEC-9001-US1 is not frozen into/);
 });
 
 test('decision-record appends items, creates the section, supersedes, and stays idempotent', () => {

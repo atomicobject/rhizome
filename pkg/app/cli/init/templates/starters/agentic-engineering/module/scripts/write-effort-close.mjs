@@ -6,7 +6,8 @@
 // frozen stories to satisfied. Never touches plan-approved-by.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Plan, ROOTS, bare, fmValue, frozenStories, list, localDate, resolveNote, run, sectionBody, sectionRange, setStoryStatus, splitLines, storyIndex, storyKey, substantive, utcSeconds, yaml } from './write-lib.mjs';
+import { frozenStoryIds } from '../views/delivery/lib/model.mjs';
+import { Plan, ROOTS, bare, fmValue, list, localDate, resolveNote, run, sectionBody, sectionRange, setStoryStatus, splitLines, storyIndex, storyKey, substantive, utcSeconds, yaml } from './write-lib.mjs';
 
 const TEMPLATE = 'docs/efforts/templates/effort.md.template';
 
@@ -46,7 +47,8 @@ run((input) => {
 
   // Stories to satisfy must be frozen into this effort.
   const stories = storyIndex(plan);
-  const frozen = frozenStories(lines, stories);
+  // The shared model's reader: links and plain ids, stopping at an exclusion line.
+  const frozen = frozenStoryIds(sectionBody(lines, 'Stories In Scope (Frozen)')).filter((id) => stories.has(id));
   const satisfy = [];
   for (const value of list(input.satisfy)) {
     const id = storyKey(value);

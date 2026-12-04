@@ -27,7 +27,7 @@ const DATA = {
       closureChecklist: { content: '- [x] Gates\n- [x] Docs' }, planApproval: null },
     { id: 'EFF-2', name: 'Open one', status: 'active', createdAt: '2026-11-20T10:00:00Z', planApprovedBy: null, pullRequests: [], closedAt: null,
       owner: { displayName: 'Ada', ref: ref('people/Ada.md') }, followsUp: { id: 'EFF-1' }, governingSpecs: [], title: 'Open one',
-      ref: ref('docs/efforts/e2.md', 'EffortNote'), storiesInScopeFrozen: null, closureChecklist: null, planApproval: { ref: { ref: 'x' } } },
+      ref: ref('docs/efforts/e2.md', 'EffortNote'), storiesInScopeFrozen: null, closureChecklist: null, planApproval: { content: 'Approved by Ada in chat.' } },
     { id: 'EFF-4', name: 'Owed', status: 'complete', createdAt: '2026-10-01T10:00:00Z', planApprovedBy: null, pullRequests: ['41'], closedAt: null,
       owner: null, followsUp: null, governingSpecs: [{ id: 'SPEC-0002' }], title: 'Owed', ref: ref('docs/efforts/e4.md', 'EffortNote'),
       storiesInScopeFrozen: { content: 'None.' }, closureChecklist: { content: '- [ ] Release note' }, planApproval: null },
@@ -110,6 +110,9 @@ test('normalizePortfolio keeps summaries and defaults decision status to accepte
   assert.deepEqual(p.efforts[0].closure, { checked: 2, unchecked: 0 });
   assert.deepEqual(p.decisions.map(d => d.status), ['proposed', 'accepted', 'proposed']);
   assert.equal(p.actionItems[0].kind, 'Click-through');
+  const workspace = m.normalizePortfolio({ effort: [{ id: 'EFF-W', status: 'complete', ref: ref('docs/efforts/w/x-effort.html', 'EffortWorkspace'),
+    frozenScope: { storiesInScopeFrozen: { content: '[[s#^SPEC-0001-US1|A]]' }, closureChecklist: { content: '- [ ] Ship' }, planApproval: null } }] }).efforts[0];
+  assert.deepEqual([workspace.form, workspace.frozenStories, workspace.closure], ['workspace', ['SPEC-0001-US1'], { checked: 0, unchecked: 1 }], 'a workspace reads its selected frozen-scope material');
   assert.deepEqual(m.normalizePortfolio(null), { specs: [], stories: [], efforts: [], decisions: [], actionItems: [], owedRead: false });
 });
 
