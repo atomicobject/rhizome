@@ -71,7 +71,7 @@ export const PORTFOLIO_QUERY = `query AgenticEngineeringPortfolio {
     governingSpecs { id }
     ... on Node { title ${NODE} }
     ... on EffortNote { storiesInScopeFrozen { content } closureChecklist { content } planApproval { content } }
-    ... on EffortWorkspace { workLog { ... on Node { ${NODE} } } frozenScope { storiesInScopeFrozen { content } closureChecklist { content } planApproval { content } ... on Node { ${NODE} } } }
+    ... on EffortWorkspace { workLog { closureChecklist { content } ... on Node { ${NODE} } } frozenScope { storiesInScopeFrozen { content } closureChecklist { content } planApproval { content } ... on Node { ${NODE} } } }
   }
   decision(first: 5000) { status decided question by { displayName ... on Node { ${NODE} } } ... on Node { title ${NODE} } }
 }`;
@@ -171,13 +171,36 @@ export function frozenStoryIds(text) {
 /** A story id without the block-anchor caret (`^SPEC-1-US2`) a section item may carry. @param {string} id */
 export const bareId = id => id.replace(/^\^/, '');
 
-/** Task-list items in Markdown text (`-`, `*`, `+`, `1.`, or `1)` markers), outside fenced code blocks. */
+/**
+ * Markdown lines (text, or lines already split) with fenced code blocks, their fences, and HTML comments
+ * blanked, index for index, so headings, list items, and fields in examples are never read as records.
+ * @param {string | string[] | null | undefined} text @returns {string[]}
+ */
+export function proseLines(text) {
+  /** @type {string | null} */ let fence = null;
+  let comment = false;
+  return (Array.isArray(text) ? text : String(text ?? '').split('\n')).map(line => {
+    const f = comment ? null : line.match(/^\s*(`{3,}|~{3,})/);
+    if (f) fence = !fence ? f[1][0] : f[1][0] === fence ? null : fence;
+    if (f || fence) return '';
+    let out = '';
+    for (let rest = line; rest;) {
+      const at = rest.indexOf(comment ? '-->' : '<!--');
+      if (at < 0) return comment ? out : out + rest;
+      if (!comment) out += rest.slice(0, at);
+      rest = rest.slice(at + (comment ? 3 : 4));
+      comment = !comment;
+    }
+    return out;
+  });
+}
+
+/** Task-list items in Markdown text (`-`, `*`, `+`, `1.`, or `1)` markers), outside fenced code blocks and HTML comments. */
 export function checklistItems(text) {
-  let fence = false;
-  return String(text ?? '').split('\n').flatMap(line => {
-    if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence;
-    const m = fence ? null : line.match(/^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]/);
-    return m ? [{ line, checked: m[1] !== ' ' }] : [];
+  const lines = String(text ?? '').split('\n');
+  return proseLines(lines).flatMap((prose, i) => {
+    const m = prose.match(/^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]/);
+    return m ? [{ line: lines[i], checked: m[1] !== ' ' }] : [];
   });
 }
 
@@ -266,13 +289,14 @@ export function sectionText(markdown, heading) {
   return sectionTexts(markdown, heading)[0] ?? null;
 }
 
-/** Bodies of every `## Heading` section with this heading, in order; more than one is an ambiguous record. */
+/** Bodies of every `## Heading` section with this heading, in order; more than one is an ambiguous record. Headings in fenced code or HTML comments are not sections. */
 export function sectionTexts(markdown, heading) {
   const lines = String(markdown ?? '').split('\n');
+  const prose = proseLines(lines);
   const out = [];
-  lines.forEach((l, at) => {
+  prose.forEach((l, at) => {
     if (l.trim().toLowerCase() !== `## ${heading}`.toLowerCase()) return;
-    const end = lines.findIndex((x, i) => i > at && /^#{1,2} /.test(x));
+    const end = prose.findIndex((x, i) => i > at && /^#{1,2} /.test(x));
     out.push(lines.slice(at + 1, end < 0 ? undefined : end).join('\n'));
   });
   return out;
@@ -311,15 +335,15 @@ export function normalizePortfolio(data) {
     const m = id.match(/^(.*)-US(\d+)$/);
     return { id, specId: m ? m[1] : '', n: m ? Number(m[2]) : 0, title: s.title ?? id, status: s.status ?? '', path: s.ref?.notePath ?? '' };
   });
-  // A workspace's frozen sections live in the material its entry selects as frozen scope.
-  const efforts = (d.effort ?? []).map(e => ({ e, scope: e.frozenScope ?? e, frozen: readFrozenScope((e.frozenScope ?? e).storiesInScopeFrozen?.content) })).map(({ e, scope, frozen }) => ({
+  // A workspace's frozen sections live in the material its entry selects as frozen scope; its closure checklist in its work log.
+  const efforts = (d.effort ?? []).map(e => ({ e, scope: e.frozenScope ?? e, log: e.workLog ?? e.frozenScope ?? e, frozen: readFrozenScope((e.frozenScope ?? e).storiesInScopeFrozen?.content) })).map(({ e, scope, log, frozen }) => ({
     id: e.id, name: e.name ?? e.title ?? e.id, path: e.ref?.notePath ?? '',
     form: /** @type {'note' | 'workspace'} */ (e.ref?.typeName === 'EffortWorkspace' ? 'workspace' : 'note'),
     status: e.status ?? '', createdAt: e.createdAt ?? null, planApprovedBy: e.planApprovedBy || null,
     planApprovalSection: approvalStated(scope.planApproval?.content), pullRequests: e.pullRequests ?? [], closedAt: e.closedAt ?? null,
     owner: person(e.owner), followsUp: e.followsUp?.id ?? null, governingSpecs: (e.governingSpecs ?? []).map(s => s.id),
     frozenStories: frozen.stories.map(x => x.id), frozenTextOnly: frozen.stories.filter(x => x.evidence === 'text').map(x => x.id), frozenRanges: frozen.ranges,
-    closure: scope.closureChecklist ? checklistCounts(scope.closureChecklist.content) : null, onDefault: true,
+    closure: log.closureChecklist ? checklistCounts(log.closureChecklist.content) : null, onDefault: true,
     // A workspace's owed checks live in the materials its entry links explicitly, never in folder neighbours.
     materials: [e.workLog, e.frozenScope].map(x => x?.ref?.notePath).filter(Boolean),
   }));

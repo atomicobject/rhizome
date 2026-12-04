@@ -12,6 +12,7 @@
 // reads as accepted) in the same section flips that item to superseded.
 // Fields may be written `  key:: value` or `  - key:: value`.
 import { LIST_LINE, Plan, ROOTS, SPEC_TYPES, bare, localDate, resolveNote, run, sectionRange } from './write-lib.mjs';
+import { proseLines } from '../views/delivery/lib/model.mjs';
 
 const TARGET_TYPES = new Set([...SPEC_TYPES, 'EffortNote', 'DecisionLog']);
 const one = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -83,18 +84,19 @@ run((input) => {
 
 /**
  * Direct list items in the Decisions section: the title line, the last continuation line, the prefix its
- * fields use, and each `key::` field (first occurrence).
+ * fields use, and each `key::` field (first occurrence). Examples in fenced code or HTML comments are not items.
  * @returns {DecisionItem[]}
  */
 function decisionItems(lines) {
   const range = sectionRange(lines, 'Decisions');
   if (!range) return [];
+  const prose = proseLines(lines.map(bare));
   /** @type {DecisionItem[]} */
   const items = [];
   /** @type {DecisionItem | null} */
   let current = null;
   for (let i = range.body; i < range.end; i++) {
-    const line = bare(lines[i]);
+    const line = prose[i];
     if (LIST_LINE.test(line) && !/^\s/.test(line)) {
       current = { title: line.replace(LIST_LINE, '').trim(), line: i, last: i, prefix: '  ', fields: {} };
       items.push(current);

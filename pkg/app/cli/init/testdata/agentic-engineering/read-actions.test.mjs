@@ -184,6 +184,23 @@ test('history: a commit that adds or closes many efforts at once dates none of t
   assert.equal(typeof h.closures['docs/efforts/a.md'].date, 'string', 'a one-effort closure keeps its date');
 });
 
+test('history: only a commit that changes the parsed status to complete is a closure', t => {
+  const { root, write, commit } = repo(t);
+  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  const entry = 'docs/efforts/w/2026-12-01-10-00-effort.html';
+  const meta = json => `<script type="application/json" id="rhizome-metadata">${json}</script>`;
+  write(entry, meta('{"id":"EFF-W","status":"active"}'));
+  commit('start');
+  write('docs/efforts/a.md', effort('EFF-A', 'complete'));
+  write(entry, meta('{"id":"EFF-W","status":"complete"}'));
+  commit('close both (#4)');
+  write('docs/efforts/a.md', effort('EFF-A', 'complete').replace('status: complete', 'status: "complete"'));
+  write(entry, meta('{"id":"EFF-W","status":"complete","pull-requests":["#4"]}'));
+  commit('requote and record (#5)');
+  const h = history(root);
+  assert.deepEqual([h.closures['docs/efforts/a.md'].pr, h.closures[entry].pr], [4, 4]);
+});
+
 const fakeGh = (t, prs) => {
   writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho '${JSON.stringify(prs)}'\n`);
   chmodSync(join(bin, 'gh'), 0o755);
@@ -375,6 +392,22 @@ test('in-flight reads a branch-only workspace\'s scope from its selected materia
   git('checkout', '-q', 'main');
   const [ws] = (await inFlight(root)).refs;
   assert.deepEqual([ws.efforts[0].id, ws.efforts[0].stories, ws.efforts[0].textStories], ['EFF-W', ['SPEC-0001-US2', 'SPEC-0001-US4'], ['SPEC-0001-US4']]);
+});
+
+test('a workspace\'s closure checklist comes from its work log, on a branch and on the default branch', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  commit('start');
+  git('checkout', '-q', '-b', 'ws');
+  const entry = 'docs/efforts/ws/2026-12-01-10-00-effort.html';
+  write(entry, '<script type="application/json" id="rhizome-metadata">{"id":"EFF-W","status":"active","work-log":"docs/efforts/ws/work-log.md"}</script>');
+  write('docs/efforts/ws/work-log.md', '# Log\n\n## Closure Checklist\n\n- [x] Gates\n- [ ] Docs\n');
+  commit('workspace');
+  git('checkout', '-q', 'main');
+  const [ws] = (await inFlight(root)).refs;
+  assert.deepEqual(ws.efforts[0].closure, { checked: 1, unchecked: 1 });
+  git('merge', '-q', '--no-ff', '-m', 'Merge pull request #7 from ws', 'ws');
+  assert.deepEqual(history(root).onDefault[entry].closure, { checked: 1, unchecked: 1 });
 });
 
 test('status routes by this branch\'s own plan approval and reads unclear prose as not approved', async t => {
