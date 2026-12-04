@@ -2,10 +2,10 @@
 // above, dashed release rules with their tags, dot style by what the effort left open; the list
 // beneath groups by week or by release. Long empty stretches fold to a short gap.
 import { Segmented, useViewParams, usePageNavigation } from "@rhizome/kit";
-import { cadence, gateTrack } from "./lib/model.mjs";
+import { cadence } from "./lib/model.mjs";
 import { ChartBox, useChart } from "./lib/chart.tsx";
 import type { Context } from "./data.tsx";
-import { GateTrack, RecordLink, Twin, day, plural } from "./parts.tsx";
+import { RecordLink, Twin, day, plural } from "./parts.tsx";
 
 type Week = ReturnType<typeof cadence>["weeks"][number];
 type Landed = Week["efforts"][number];
@@ -15,11 +15,8 @@ const DOT: Record<string, { cls: string; label: string }> = {
   "to-settle": { cls: "aed-dot-unchecked", label: "Left items to settle" },
   "checks-owed": { cls: "aed-dot-owed", label: "Left checks owed" },
 };
-const dotOf = (ctx: Context, path: string) =>
-  DOT[ctx.positions.get(path)?.key ?? ""] ?? {
-    cls: "aed-dot-active",
-    label: "Reopened or in flight",
-  };
+const ACTIVE = { cls: "aed-dot-active", label: "Reopened or in flight" };
+const dotOf = (ctx: Context, path: string) => DOT[ctx.positions.get(path)?.key ?? ""] ?? ACTIVE;
 
 /** Weeks with long empty stretches folded: 3+ empty weeks become one gap column. */
 function fold(weeks: Week[]) {
@@ -44,11 +41,16 @@ function River({ ctx, data }: { ctx: Context; data: ReturnType<typeof cadence> }
   const marks: { e: Landed; x: number; y: number }[] = [];
   const chart = useChart(data.weeks.reduce((n, w) => n + w.efforts.length, 0));
   const width = Math.max(320, chart.width || 900);
-  const colW = Math.max(26, Math.min(54, Math.floor((width - 8) / Math.max(1, cols.length))));
-  const perRow = colW >= 46 ? 4 : colW >= 36 ? 3 : 2;
+  const gaps = cols.filter((c) => c.kind === "gap").length;
+  const colW = Math.max(
+    26,
+    Math.min(96, Math.floor((width - 8 - gaps * 30) / Math.max(1, cols.length - gaps))),
+  );
   const step = 10;
+  const perRow = Math.max(2, Math.min(6, Math.floor((colW - 6) / step)));
   const tallest = Math.max(1, ...data.weeks.map((w) => Math.ceil(w.efforts.length / perRow)));
-  const top = 40;
+  // Release labels sit in up to two rows above the tallest stack, clear of the tab bar.
+  const top = 52;
   const base = top + tallest * step + 6;
   const height = base + 22;
   const xs = new Map<string, number>();
@@ -72,33 +74,67 @@ function River({ ctx, data }: { ctx: Context; data: ReturnType<typeof cadence> }
     const week = data.weeks.find((w) => w.start <= date && date < addDays(w.start, 7));
     return week && xs.has(week.start) ? xs.get(week.start)! + perRow * step + 2 : null;
   };
+  // Tags whose rules fall within a label's width share one label ("v0.53.0, v0.54.0"); neighbouring
+  // labels alternate between two rows.
+  const rules: { x: number; names: string[] }[] = [];
+  for (const t of [...data.tags].sort((a, b) => a.date.localeCompare(b.date))) {
+    const rx = ruleX(t.date.slice(0, 10));
+    if (rx === null) continue;
+    const last = rules[rules.length - 1];
+    if (last && rx - last.x < 24) last.names.push(t.name);
+    else rules.push({ x: rx, names: [t.name] });
+  }
+  const labelRow = rules.map(() => 0);
+  rules.forEach((rule, k) => {
+    if (k && rule.x - rules[k - 1].x < 9 * rules[k - 1].names.join(", ").length && !labelRow[k - 1])
+      labelRow[k] = 1;
+  });
+  // Axis labels (weeks and folded gaps) are thinned so none overlaps the one before it.
+  let lastEnd = -Infinity;
+  const labelled = new Set<number>();
+  cols.forEach((c, k) => {
+    const start = c.kind === "week" ? colX[k] : colX[k] + Math.min(colW, 30) / 2 - 15;
+    if (start < lastEnd + 6) return;
+    labelled.add(k);
+    lastEnd = start + (c.kind === "week" ? 40 : 30);
+  });
   let i = -1;
   return (
     <ChartBox chart={chart} label="Efforts landed per week" className="aed-river">
       <svg width={x + 4} height={height} role="presentation">
         <line className="aed-base" x1={0} x2={x} y1={base} y2={base} />
-        {data.tags.map((t, k) => {
-          const rx = ruleX(t.date.slice(0, 10));
-          return rx === null ? null : (
-            <g key={t.name}>
-              <line className="aed-rule" x1={rx} x2={rx} y1={16 + (k % 2) * 12} y2={base} />
-              <text x={rx} y={12 + (k % 2) * 12} textAnchor="middle" className="aed-axis">
-                {t.name}
-              </text>
-            </g>
-          );
-        })}
-        {cols.map((c, k) =>
-          c.kind === "gap" ? (
+        {rules.map((rule, k) => (
+          <g key={rule.names.join()}>
+            <line
+              className="aed-rule"
+              x1={rule.x}
+              x2={rule.x}
+              y1={16 + labelRow[k] * 13}
+              y2={base}
+            />
             <text
-              key={`gap-${k}`}
-              x={colX[k] + Math.min(colW, 30) / 2}
-              y={base + 15}
-              textAnchor="middle"
+              x={rule.x}
+              y={12 + labelRow[k] * 13}
+              textAnchor={rule.x < 30 ? "start" : rule.x > x - 30 ? "end" : "middle"}
               className="aed-axis"
             >
-              {c.weeks} wk
+              {rule.names.join(", ")}
             </text>
+          </g>
+        ))}
+        {cols.map((c, k) =>
+          c.kind === "gap" ? (
+            labelled.has(k) && (
+              <text
+                key={`gap-${k}`}
+                x={colX[k] + Math.min(colW, 30) / 2}
+                y={base + 15}
+                textAnchor="middle"
+                className="aed-axis"
+              >
+                {c.weeks} wk
+              </text>
+            )
           ) : (
             <g key={c.week.start}>
               {c.week.efforts.length > 0 && (
@@ -111,7 +147,7 @@ function River({ ctx, data }: { ctx: Context; data: ReturnType<typeof cadence> }
                   {c.week.efforts.length}
                 </text>
               )}
-              {(k % Math.max(1, Math.round(90 / colW)) === 0 || cols.length < 12) && (
+              {labelled.has(k) && (
                 <text x={xs.get(c.week.start)!} y={base + 15} className="aed-axis">
                   {day(c.week.start)}
                 </text>
@@ -147,7 +183,7 @@ const addDays = (iso: string, n: number) =>
 function Legend() {
   return (
     <p className="aed-legend">
-      {Object.values(DOT).map((d) => (
+      {[...Object.values(DOT), ACTIVE].map((d) => (
         <span key={d.cls}>
           <svg width="12" height="12" aria-hidden="true">
             <circle className={d.cls} cx="6" cy="6" r="4" />
@@ -156,6 +192,31 @@ function Legend() {
         </span>
       ))}
     </p>
+  );
+}
+
+/** D8's record-completeness row for a landed effort: what its record carries, in five marks. */
+function Completeness({ ctx, path }: { ctx: Context; path: string }) {
+  const e = ctx.effortsByPath.get(path);
+  if (!e) return null;
+  const pr =
+    e.pullRequests.length > 0 ||
+    Boolean(ctx.history?.closures?.[path]?.pr ?? ctx.history?.efforts?.[path]?.pr);
+  const marks = [
+    ["governing spec", e.governingSpecs.length > 0],
+    ["frozen stories", (e.frozenStories ?? []).length > 0],
+    ["plan approver", Boolean(e.planApprovedBy || e.planApprovalSection)],
+    ["pull request", pr],
+    ["clean closure", ctx.positions.get(path)?.key === "done"],
+  ] as const;
+  const missing = marks.filter(([, yes]) => !yes).map(([label]) => label);
+  const text = missing.length ? `Missing: ${missing.join(", ")}` : "Record complete";
+  return (
+    <span className="aed-complete" role="img" aria-label={text} title={text}>
+      {marks.map(([label, yes]) => (
+        <i key={label} data-yes={yes ? "" : undefined} />
+      ))}
+    </span>
   );
 }
 
@@ -209,12 +270,19 @@ export function ShippedTab({ ctx }: { ctx: Context }) {
         <Legend />
         <figcaption className="aed-cap">
           One dot per effort in the week it landed, {plural(data.landed, "effort")} in all; the
-          number is the week's total. Dashed lines are release tags. Landing dates come from the
-          commit that added the effort when Git was read, else from closed-at or created-at, which
-          the tooltip names. Three or more empty weeks fold into one gap.
+          number is the week's total, and dashed lines are release tags.
           {bulk.size > 0 &&
             ` ${[...bulk].map(([sha, b]) => `${plural(b.n, "effort")} came through ${b.why} (${sha.slice(0, 8)})`).join("; ")}, whose date is not when they landed, so closed-at or the commit that added them dates them instead.`}
         </figcaption>
+        <details className="aed-twin">
+          <summary>About this chart</summary>
+          <p className="aed-cap">
+            A complete effort lands when the commit that closed it reached the default branch;
+            without one, the commit that added it, or its closed-at or created-at date, which the
+            tooltip names. Three or more empty weeks fold into one gap. Arrow keys move between
+            dots; Enter opens one.
+          </p>
+        </details>
         <Twin>
           <table className="aed-table">
             <thead>
@@ -254,8 +322,8 @@ export function ShippedTab({ ctx }: { ctx: Context }) {
           />
         )}
         <span>
-          Marks after each effort: scope, plan approval, closed, pull request, checks, review,
-          landed, owed checks.
+          Marks after each effort show what its record carries: governing spec, frozen stories, plan
+          approver, pull request, clean closure.
         </span>
       </div>
       {groups(data, by).map(([label, efforts]) => (
@@ -271,11 +339,14 @@ export function ShippedTab({ ctx }: { ctx: Context }) {
                   <RecordLink path={e.path}>{e.name}</RecordLink>
                   <span className="aed-id">{e.id}</span>
                   <span className="aed-row-end aed-row-meta">
+                    {effort?.governingSpecs.length ? (
+                      <span className="aed-id">{effort.governingSpecs.slice(0, 2).join(" ")}</span>
+                    ) : null}
                     {effort?.pullRequests.length ? (
                       <span>{effort.pullRequests.join(" ")}</span>
                     ) : null}
                     <span className="aed-num">{day(e.date)}</span>
-                    {effort && <GateTrack gates={gateTrack(effort, ctx)} />}
+                    <Completeness ctx={ctx} path={e.path} />
                   </span>
                 </li>
               );

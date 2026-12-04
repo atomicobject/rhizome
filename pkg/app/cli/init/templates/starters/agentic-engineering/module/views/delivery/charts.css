@@ -75,9 +75,24 @@ a.aed-cell:focus-visible {
   gap: 24px;
   align-items: start;
 }
-@container delivery (min-width: 1040px) {
+/* The recent-efforts route list sits beside the tiles from a 1280 window with the sidebar open. */
+@container delivery (min-width: 860px) {
   .aed-atlas {
-    grid-template-columns: minmax(0, 1fr) 250px;
+    grid-template-columns: minmax(0, 1fr) 220px;
+  }
+  .aed-atlas-side {
+    position: sticky;
+    top: 8px;
+  }
+}
+@container delivery (max-width: 560px) {
+  .aed-region {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .aed-region-name span {
+    display: inline;
+    margin-left: 6px;
   }
 }
 .aed-region {
@@ -123,8 +138,20 @@ a.aed-cell:focus-visible {
   outline-offset: 1px;
 }
 .aed-tile-id {
-  font: 500 11px/1.2 var(--font-mono);
+  font: 500 12px/1.2 var(--font-mono);
   color: var(--text-muted);
+}
+/* A spec with no stories: a quieter tile, so it reads as storyless rather than unread. */
+.aed-tile[data-empty] {
+  border-color: var(--border);
+  background: var(--surface-sunk);
+}
+.aed-tile[data-empty] .aed-tile-id {
+  color: var(--text-faint);
+}
+.aed-s-empty {
+  border: 1px solid var(--border);
+  background: var(--surface-sunk);
 }
 .aed-tile[data-faded] {
   border-style: dashed;
@@ -177,6 +204,10 @@ a.aed-cell:focus-visible {
   flex-wrap: wrap;
   gap: 2px;
   max-width: 420px;
+}
+/* A gap opens before the first spec of each kind. */
+.aed-locator a[data-kind]:not(:first-child) {
+  margin-left: 6px;
 }
 .aed-locator a {
   display: block;
@@ -276,6 +307,7 @@ a.aed-cell:focus-visible {
   height: 40px;
   padding: 0;
   border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--border-faint);
   text-align: center;
 }
 .aed-grid td a,
@@ -287,6 +319,9 @@ a.aed-cell:focus-visible {
   text-decoration: none;
 }
 .aed-grid td a {
+  font-weight: 400;
+}
+.aed-grid td[data-drift] a {
   font-weight: 600;
 }
 .aed-grid td a:hover,
@@ -299,8 +334,9 @@ a.aed-cell:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: -2px;
 }
-.aed-grid td[data-drift] {
-  box-shadow: inset 0 -3px 0 var(--aed-delivered);
+.aed-grid td[data-drift],
+.aed-grid thead td {
+  box-shadow: none;
 }
 
 /* ---- Trace: hop columns either side of the focus record ---- */

@@ -142,7 +142,15 @@ export function AtlasTab({ ctx }: { ctx: Context }) {
             { value: "updated", label: "Last updated" },
           ]}
         />
-        {lens === "status" ? <StateLegend /> : null}
+        {lens === "status" ? (
+          <div className="aed-legend">
+            <StateLegend />
+            <span>
+              <i className="aed-mark aed-s-empty" aria-hidden="true" />
+              No stories
+            </span>
+          </div>
+        ) : null}
       </div>
       <div className="aed-atlas" data-tracing={lit ? "" : undefined}>
         <figure>
@@ -161,6 +169,7 @@ export function AtlasTab({ ctx }: { ctx: Context }) {
                         key={row.id}
                         className="aed-tile"
                         data-faded={faded(row.status) ? "" : undefined}
+                        data-empty={row.stories.length ? undefined : ""}
                         data-lit={lit?.has(row.id) ? "" : undefined}
                         data-hot={chart.hot === i ? "" : undefined}
                         {...chart.item(i, tileText(row), () => nav.openNode(noteRef(row.path)))}
@@ -256,6 +265,7 @@ export function Locator({ ctx, specId }: { ctx: Context; specId: string }) {
           {rows.map((r, i) => (
             <a
               key={r.id}
+              data-kind={i === 0 || rows[i - 1].kind !== r.kind ? kindLabel(r.kind) : undefined}
               data-here={r.id === specId ? "" : undefined}
               data-lit={near.has(r.id) ? "" : undefined}
               {...chart.item(
@@ -268,7 +278,8 @@ export function Locator({ ctx, specId }: { ctx: Context; specId: string }) {
         </div>
       </ChartBox>
       <figcaption className="aed-cap">
-        This spec in ink among {plural(rows.length, "spec")} in atlas order (kind, then id);{" "}
+        This spec in ink among {plural(rows.length, "spec")}, by kind, then id; a gap starts each
+        kind.{" "}
         {plural(near.size, "spec")} that share an effort with it are lit.
       </figcaption>
     </figure>
