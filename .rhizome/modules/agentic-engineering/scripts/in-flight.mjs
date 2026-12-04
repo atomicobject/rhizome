@@ -125,8 +125,8 @@ export function snapshot(path, text) {
     id: fm.id ?? null, name: fm.name ?? null, status: fm.status ?? null, createdAt: fm['created-at'] ?? null,
     planApprovedBy: fm['plan-approved-by'] || null, governingSpecs: list(fm['governing-specs']).map(specRef), pullRequests: list(fm['pull-requests']).map(String),
   };
-  // A workspace keeps its frozen scope in the material its entry selects, which this file does not contain.
-  if (html) return { ...base, stories: null, closure: null, openActionItems: null, frozenScopePath: linkPath(fm['frozen-scope']) };
+  // A workspace keeps its frozen scope and its closure checklist in the materials its entry selects, which this file does not contain.
+  if (html) return { ...base, stories: null, closure: null, openActionItems: null, frozenScopePath: linkPath(fm['frozen-scope']), workLogPath: linkPath(fm['work-log']) };
   return { ...base, ...frozenSections(text), openActionItems: (text.match(/^\s*[-*] \[ \].*#action-item/gm) ?? []).length };
 }
 
@@ -148,6 +148,13 @@ export function frozenSections(text) {
     closure: closure === null ? null : checklistCounts(closure),
     deliveredPullRequests: [...new Set([...String(sectionText(text, 'Actual Delivered') ?? '').matchAll(/(?:\/pull\/|(?<![\w/&#])#)(\d+)\b/g)].map(m => `#${m[1]}`))],
   };
+}
+
+/** `{ closure }` from the work-log blob a workspace entry selects, or `{}` when it selects none, so its frozen scope's checklist stands. */
+export function workLogClosure(entry, obj) {
+  if (!entry?.workLogPath) return {};
+  const closure = obj?.type === 'blob' ? sectionText(obj.data.toString('utf8'), 'Closure Checklist') : null;
+  return { closure: closure === null ? null : checklistCounts(closure) };
 }
 
 /** A governing-spec value as a spec id when the link names one (`[[path|SPEC-1]]`), else its note path. */
@@ -290,13 +297,16 @@ export async function inFlight(root, opts = {}) {
   const blobs = catFile(root, missing);
   const pathOf = new Map([...used, ...bases].map(c => [c.blob, c.path]));
   for (const b of missing) parsed[b] = snapshot(pathOf.get(b) ?? '', blobs.get(b)?.data.toString('utf8') ?? '');
-  // A workspace's frozen scope is in the material its entry selects, read at the same commit.
+  // A workspace's frozen scope and work log are the materials its entry selects, read at the same commit.
   const material = (tip, c) => `${tip}:${parsed[c.blob]?.frozenScopePath}`;
-  const materials = catFile(root, changed.flatMap(r => (r.unread ? [] : liveChanges(r).filter(c => parsed[c.blob]?.frozenScopePath).map(c => material(r.tip, c)))));
+  const workLog = (tip, c) => `${tip}:${parsed[c.blob]?.workLogPath}`;
+  const materials = catFile(root, changed.flatMap(r => (r.unread ? [] : liveChanges(r).flatMap(c => [
+    ...(parsed[c.blob]?.frozenScopePath ? [material(r.tip, c)] : []), ...(parsed[c.blob]?.workLogPath ? [workLog(r.tip, c)] : [])]))));
   const scopeAt = (tip, c) => {
-    if (!parsed[c.blob]?.frozenScopePath) return {};
-    const obj = materials.get(material(tip, c));
-    return obj?.type === 'blob' ? frozenSections(obj.data.toString('utf8')) : { stories: [], scopeUnread: `selected material ${parsed[c.blob].frozenScopePath} not found` };
+    const p = parsed[c.blob];
+    const obj = p?.frozenScopePath ? materials.get(material(tip, c)) : null;
+    const scope = !p?.frozenScopePath ? {} : obj?.type === 'blob' ? frozenSections(obj.data.toString('utf8')) : { stories: [], scopeUnread: `selected material ${p.frozenScopePath} not found` };
+    return { ...scope, ...workLogClosure(p, materials.get(workLog(tip, c))) };
   };
   // When each effort record last changed on its ref, which a later unrelated commit does not move.
   // Cached by tip and path, like the tip's changes.

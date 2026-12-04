@@ -9,7 +9,7 @@
 //
 //   node .rhizome/modules/agentic-engineering/scripts/history.mjs < /dev/null
 
-import { frozenSections, recordKind, snapshot } from './in-flight.mjs';
+import { frozenSections, recordKind, snapshot, workLogClosure } from './in-flight.mjs';
 import { EFFORTS_DIR, catFile, defaultBranch, git, isGitRepo, isMain, runAction } from './lib/git.mjs';
 
 const TAG_LIMIT = 50;
@@ -28,8 +28,13 @@ export function history(root) {
   // Newest commit first, so the first one seen for a path is the one the current file descends from.
   /** @type {Record<string, { sha: string, date: string, pr: number | null, subject: string }>} */
   const efforts = newestPerEffort(log(['--diff-filter=A']), 'added');
-  // The commit that last added a complete status line: the closure, which is not always the landing.
-  const closures = newestPerEffort(log(['-G', '^status:[[:space:]]*["\']?complete|"status":[[:space:]]*"complete"']), 'closed');
+  // The commit that last turned an effort's parsed status complete: the closure, which is not always the landing.
+  // `-G` only finds candidates; re-quoting the value or editing another field on a one-line JSON entry matches it too.
+  const closures = newestPerEffort(log(['-G', '^status:[[:space:]]*["\']?complete|"status":[[:space:]]*"complete"']), 'closed', commits => {
+    const blobs = catFile(root, commits.flatMap(c => c.paths.flatMap(p => [`${c.sha}:${p}`, `${c.sha}^:${p}`])));
+    const status = name => { const obj = blobs.get(name); return obj?.type === 'blob' ? snapshot(name.slice(name.indexOf(':') + 1), obj.data.toString('utf8')).status : null; };
+    return commits.map(c => ({ ...c, paths: c.paths.filter(p => status(`${c.sha}:${p}`) === 'complete' && status(`${c.sha}^:${p}`) !== 'complete') }));
+  });
   const tags = git(root, ['for-each-ref', '--sort=-creatordate', `--count=${TAG_LIMIT}`, '--format=%(refname:short)%09%(creatordate:iso-strict)%09%(*objectname)%(objectname)', 'refs/tags'])
     .split('\n').filter(Boolean).map(line => {
       const [name, date, sha] = line.split('\t');
@@ -44,8 +49,9 @@ export function history(root) {
  * The newest commit naming each effort record in a `--name-only` log, with the pull request its subject
  * names. A root or bulk commit keeps its sha but loses its date (see the header).
  * @param {string} out @param {string} verb what the log's commits did to a record, for the bulk reason
+ * @param {(commits: { sha: string, paths: string[] }[]) => any[]} [keep] drops paths a commit did not really change that way
  */
-function newestPerEffort(out, verb) {
+function newestPerEffort(out, verb, keep = commits => commits) {
   /** @type {{ sha: string, date: string, pr: number | null, subject: string, root: boolean, paths: string[] }[]} */
   const commits = [];
   for (const line of out.split('\n')) {
@@ -60,7 +66,7 @@ function newestPerEffort(out, verb) {
   }
   /** @type {Record<string, { sha: string, date: string | null, pr: number | null, subject: string, committed?: string, bulk?: string }>} */
   const found = {};
-  for (const { paths, root, ...c } of commits) {
+  for (const { paths, root, ...c } of keep(commits)) {
     const bulk = root ? 'the root commit' : paths.length > BULK_EFFORTS ? `a commit that ${verb} ${paths.length} effort records` : null;
     for (const path of paths) if (!found[path]) found[path] = bulk ? { ...c, date: null, committed: c.date, bulk } : c;
   }
@@ -78,12 +84,13 @@ function defaultEfforts(root, tip) {
   const blobs = catFile(root, paths.map(at));
   /** @type {Record<string, ReturnType<typeof snapshot>>} */
   const out = Object.fromEntries(paths.map(path => [path, snapshot(path, blobs.get(at(path))?.data.toString('utf8') ?? '')]));
-  const materials = catFile(root, Object.values(out).flatMap(e => (e.frozenScopePath ? [at(e.frozenScopePath)] : [])));
+  const materials = catFile(root, Object.values(out).flatMap(e => [e.frozenScopePath, e.workLogPath].filter(Boolean).map(at)));
   for (const e of Object.values(out)) {
     if (e.stories) continue;
     const obj = e.frozenScopePath ? materials.get(at(e.frozenScopePath)) : null;
     Object.assign(e, obj?.type === 'blob' ? frozenSections(obj.data.toString('utf8'))
-      : { stories: [], scopeUnread: e.frozenScopePath ? `selected material ${e.frozenScopePath} not found` : 'no frozen-scope material selected' });
+      : { stories: [], scopeUnread: e.frozenScopePath ? `selected material ${e.frozenScopePath} not found` : 'no frozen-scope material selected' },
+    workLogClosure(e, materials.get(at(e.workLogPath))));
   }
   return out;
 }

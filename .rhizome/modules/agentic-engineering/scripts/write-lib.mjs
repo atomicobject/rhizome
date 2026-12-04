@@ -15,6 +15,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, relative, sep } from 'node:path';
+import { proseLines } from '../views/delivery/lib/model.mjs';
 import { readInput } from './lib/git.mjs';
 
 export const SPEC_TYPES = new Set(['ProductSpec', 'TechnicalSpec', 'ExperienceSpec', 'ProcessSpec', 'OperationsSpec']);
@@ -96,16 +97,13 @@ function unquote(value) {
 /** YAML scalar or flow sequence; JSON strings are valid YAML. */
 export const yaml = (value) => JSON.stringify(value);
 
-/** `## Heading` range: heading line, body start, end (exclusive). Skips fenced code. */
+/** `## Heading` range: heading line, body start, end (exclusive). Skips fenced code and HTML comments. */
 export function sectionRange(lines, heading) {
   const want = heading.trim().toLowerCase();
   const headings = [];
-  let fence = null;
-  for (let i = 0; i < lines.length; i++) {
-    const line = bare(lines[i]);
-    const f = line.match(/^\s*(`{3,}|~{3,})/);
-    if (f) { if (!fence) fence = f[1][0]; else if (f[1][0] === fence) fence = null; continue; }
-    if (fence) continue;
+  const prose = proseLines(lines.map(bare));
+  for (let i = 0; i < prose.length; i++) {
+    const line = prose[i];
     const h = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
     if (h) headings.push({ index: i, level: h[1].length, text: h[2] });
   }
