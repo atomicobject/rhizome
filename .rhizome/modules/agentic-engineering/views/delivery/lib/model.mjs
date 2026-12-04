@@ -567,8 +567,9 @@ export function gateTrack(effort, ctx) {
   return [
     mark('scope', 'Scope frozen', frozenScope(effort, ctx).length || effort.governingSpecs.length ? 'filled' : 'hollow',
       `${plural(frozenScope(effort, ctx).length, 'story', 'stories')}, ${plural(effort.governingSpecs.length, 'spec')}`),
-    mark('approval', 'Plan approval recorded', approval ? 'filled' : effort.planApprovalSection ? 'filled' : 'hollow',
-      approval ? 'recorded in the field' : effort.planApprovalSection ? 'stated under Plan Approval' : 'not recorded'),
+    // Only plan-approved-by records approval; a filled Plan Approval section alone is not approval.
+    mark('approval', 'Plan approval recorded', approval ? 'filled' : effort.planApprovalSection ? 'unknown' : 'hollow',
+      approval ? `by ${approval}` : effort.planApprovalSection ? 'section written, plan-approved-by empty' : 'not recorded'),
     mark('closed', 'Closed', status === 'complete' ? 'filled' : 'hollow', `authored ${status || 'unset'}${entry ? ` on ${entry.ref.name}` : ''}`),
     mark('pr', 'Pull request', prNumber ? 'filled' : ghUnknown ? 'unknown' : 'hollow', prNumber ? `#${prNumber}` : ghUnknown ? 'PR state not read' : 'none found'),
     mark('checks', 'Checks', pr ? (pr.checks === 'passing' || pr.checks === 'none' ? 'filled' : 'hollow') : 'unknown', pr ? pr.checks : landedHere ? 'not read for merged work' : 'PR state not read'),

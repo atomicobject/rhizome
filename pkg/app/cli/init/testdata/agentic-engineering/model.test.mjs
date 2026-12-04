@@ -198,7 +198,8 @@ test('gateTrack marks evidence as filled, hollow, or unknown', () => {
   assert.equal(e1.landed, 'filled');
   assert.equal(e1.pr, 'filled');
   assert.equal(e1.checks, 'unknown');
-  assert.equal(marks('EFF-2').approval, 'filled');
+  assert.equal(marks('EFF-1').approval, 'filled');
+  assert.equal(marks('EFF-2').approval, 'unknown');
   assert.equal(marks('EFF-4').owed, 'hollow');
 });
 
