@@ -1,0 +1,7 @@
+description: Where the authored record disagrees with Git, pull requests, and the graph, for one effort (by id or path) or the whole corpus, with fix requests
+inputs:
+  effort: { kind: string }
+  refresh: { kind: bool }
+run:
+  command: [node, "{module}/scripts/drift.mjs"]
+timeout: 90s

@@ -1,0 +1,6 @@
+description: Efforts and specs on local branches, worktrees, and open pull-request heads that differ from the default branch, with pull-request state when gh is available
+inputs:
+  refresh: { kind: bool }
+run:
+  command: [node, "{module}/scripts/in-flight.mjs"]
+timeout: 60s

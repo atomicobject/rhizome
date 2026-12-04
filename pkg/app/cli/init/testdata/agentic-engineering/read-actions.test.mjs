@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { checksOf, inFlight, recordKind, snapshot } from '../../templates/starters/agentic-engineering/module/scripts/in-flight.mjs';
+import { history } from '../../templates/starters/agentic-engineering/module/scripts/history.mjs';
+import { Refused } from '../../templates/starters/agentic-engineering/module/scripts/lib/git.mjs';
+import { show } from '../../templates/starters/agentic-engineering/module/scripts/show.mjs';
+import { setupGaps } from '../../templates/starters/agentic-engineering/module/scripts/status.mjs';
+
+// Hermetic Git, and no gh on PATH so pull-request reads degrade instead of reaching the network.
+const gitPath = execFileSync('sh', ['-c', 'command -v git']).toString().trim();
+const bin = mkdtempSync(join(tmpdir(), 'ae-bin-'));
+symlinkSync(gitPath, join(bin, 'git'));
+process.env.PATH = bin;
+process.env.GIT_CONFIG_GLOBAL = '/dev/null';
+process.env.GIT_CONFIG_NOSYSTEM = '1';
+process.on('exit', () => rmSync(bin, { recursive: true, force: true }));
+
+const effort = (id, status, extra = '') => `---\ntype: EffortNote\nid: ${id}\nname: Effort ${id}\nstatus: ${status}\n---\n# ${id}\n\n## Stories In Scope (Frozen)\n\n- SPEC-0001.US1\n${extra}`;
+
+function repo(t) {
+  const root = mkdtempSync(join(tmpdir(), 'ae-read-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let clock = Date.parse('2026-11-01T12:00:00Z');
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: root }).toString();
+  const write = (path, text) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  };
+  const commit = message => {
+    clock += 60 * 60 * 1000;
+    const date = new Date(clock).toISOString();
+    git('add', '-A');
+    execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', message],
+      { cwd: root, env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } });
+  };
+  git('init', '-q', '-b', 'main');
+  return { root, git, write, commit };
+}
+
+test('in-flight reports only unlanded record content, ignoring squash-merged branches and older versions', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/README.md', '# Efforts\n');
+  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  write('docs/specs/product/s.md', '---\nid: SPEC-0001\nspec-status: active\n---\n# Spec one\n');
+  commit('start');
+  const start = git('rev-parse', 'HEAD').trim();
+
+  git('checkout', '-q', '-b', 'old', start);
+  write('docs/efforts/a.md', effort('EFF-A', 'active', '\nAn older draft.\n'));
+  commit('older draft');
+
+  git('checkout', '-q', '-b', 'feat', start);
+  write('docs/efforts/a.md', effort('EFF-A', 'complete'));
+  write('docs/efforts/b.md', effort('EFF-B', 'complete'));
+  commit('finish');
+
+  // Squash-merge feat: main gets the same content in a new commit.
+  git('checkout', '-q', 'main');
+  write('docs/efforts/a.md', effort('EFF-A', 'complete'));
+  write('docs/efforts/b.md', effort('EFF-B', 'complete'));
+  commit('feat: finish the work (#12)');
+
+  git('checkout', '-q', '-b', 'new');
+  write('docs/efforts/c.md', effort('EFF-C', 'planned'));
+  write('docs/efforts/ws/c-effort.html', '<script type="application/json" id="rhizome-metadata">{"id":"EFF-W","status":"active","name":"Workspace"}</script>');
+  commit('plan c');
+
+  git('checkout', '-q', '-b', 'late', start);
+  write('docs/efforts/a.md', effort('EFF-A', 'active', '\nA later change.\n'));
+  commit('later change');
+  git('checkout', '-q', 'main');
+
+  const first = await inFlight(root);
+  assert.deepEqual(first.read, { git: true, gh: false, reason: 'gh not found' });
+  assert.equal(first.defaultBranch, 'main');
+  assert.deepEqual(first.refs.map(r => r.name), ['late', 'new']);
+  const [late, fresh] = first.refs;
+  assert.deepEqual(late.efforts.map(e => [e.path, e.change, e.status]), [['docs/efforts/a.md', 'modified', 'active']]);
+  assert.deepEqual(fresh.efforts.map(e => [e.path, e.change, e.id, e.status]).sort(),
+    [['docs/efforts/c.md', 'added', 'EFF-C', 'planned'], ['docs/efforts/ws/c-effort.html', 'added', 'EFF-W', 'active']]);
+  assert.deepEqual(fresh.efforts.find(e => e.id === 'EFF-C').stories, ['SPEC-0001-US1']);
+
+  const cached = await inFlight(root);
+  assert.equal(cached.scanned.read, 0, 'second read uses the tip cache');
+  assert.deepEqual(cached.refs, first.refs);
+
+  const h = history(root);
+  assert.equal(h.efforts['docs/efforts/b.md'].pr, 12);
+  assert.equal(h.efforts['docs/efforts/a.md'].subject, 'start');
+  assert.equal(h.efforts['docs/efforts/README.md'], undefined);
+
+  assert.match(show(root, { ref: 'new', path: 'docs/efforts/c.md' }).text, /id: EFF-C/);
+  for (const input of [{ ref: 'new', path: 'docs/../x.md' }, { ref: 'new', path: 'README.md' }, { ref: '--all', path: 'docs/efforts/c.md' },
+    { ref: 'nope', path: 'docs/efforts/c.md' }, { ref: 'main', path: 'docs/efforts/c.md' }, { ref: 'new' }]) {
+    assert.throws(() => show(root, input), Refused, JSON.stringify(input));
+  }
+});
+
+test('reads degrade with a reason outside a Git repository', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'ae-none-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.equal((await inFlight(root)).read.reason, 'not a Git repository');
+  assert.equal(history(root).read.reason, 'not a Git repository');
+  assert.throws(() => show(root, { ref: 'main', path: 'docs/x.md' }), Refused);
+  assert.deepEqual(setupGaps(root).map(g => g.line), [null]);
+});
+
+test('record kinds, snapshots, check rollups, and setup gaps', t => {
+  assert.equal(recordKind('docs/efforts/x.md'), 'effort');
+  assert.equal(recordKind('docs/efforts/README.md'), null);
+  assert.equal(recordKind('docs/efforts/ws/x-effort.html'), 'effort');
+  assert.equal(recordKind('docs/efforts/ws/notes.md'), null);
+  assert.equal(recordKind('docs/specs/a/b/c.md'), 'spec');
+  assert.equal(recordKind('docs/specs/README.md'), null);
+
+  const s = snapshot('docs/efforts/x.md', `${effort('EFF-X', 'active')}\n## Closure Checklist\n\n- [x] Done\n- [ ] Not yet\n\n- [ ] Click through #action-item\n`);
+  assert.deepEqual([s.id, s.status, s.closure, s.openActionItems], ['EFF-X', 'active', { checked: 1, unchecked: 2 }, 1]);
+  assert.equal(snapshot('docs/specs/x.md', '---\nid: SPEC-9\nspec-status: draft\n---\n# Title here\n').title, 'Title here');
+
+  assert.equal(checksOf([]), 'none');
+  assert.equal(checksOf([{ status: 'COMPLETED', conclusion: 'SUCCESS' }]), 'passing');
+  assert.equal(checksOf([{ status: 'IN_PROGRESS' }, { status: 'COMPLETED', conclusion: 'SUCCESS' }]), 'pending');
+  assert.equal(checksOf([{ status: 'IN_PROGRESS' }, { state: 'FAILURE' }]), 'failing');
+
+  const root = mkdtempSync(join(tmpdir(), 'ae-gaps-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'docs/engineering'), { recursive: true });
+  writeFileSync(join(root, 'docs/engineering/quality-gates.md'), '# Gates\n\nSee [testing](testing-policy.md).\n\n| Fast | `[lint command]` |\n| Full | `make check` |\n');
+  assert.deepEqual(setupGaps(root).map(g => [g.line, g.text]), [[5, '[lint command]']]);
+});
