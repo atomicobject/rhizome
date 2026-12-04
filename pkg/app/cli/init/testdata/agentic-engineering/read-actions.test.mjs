@@ -227,6 +227,11 @@ test('in-flight: an unfetched pull-request head is unread, never read from a loc
 
   const s = await status(root);
   assert.deepEqual(s.inFlight.pullRequests.map(p => [p.number, p.unread ?? null]).sort(), [[6, 'head commit not fetched'], [7, 'head commit not fetched']]);
+  // No rzm on PATH: the graph is unread, so its counts are unknown rather than zero.
+  assert.equal(s.read.graph, false);
+  assert.deepEqual(s.counts, { efforts: null, positions: null, owed: null, drift: null, upkeep: null });
+  assert.deepEqual(['decision', 'owed', 'landed-open', 'settle'].map(k => s.needsYou.counts[k]), [null, null, null, null]);
+  assert.equal(s.needsYou.counts['merge-ready'], 0, 'pull-request signals were read');
 });
 
 test('in-flight counts stale refs and lists the newest ten unless asked for all', async t => {
@@ -297,7 +302,7 @@ test('status answers in a repository with no commits yet', async t => {
   const s = await status(root);
   assert.deepEqual([s.branch.name, s.branch.head, s.read.git], ['main', null, false]);
   assert.match(s.read.liveReason, /no default branch found/);
-  assert.ok(s.suggested.reason);
+  assert.match(s.suggested.reason, /What is waiting is unknown: the graph was not read/);
 });
 
 test('record kinds, snapshots, check rollups, and setup gaps', t => {
