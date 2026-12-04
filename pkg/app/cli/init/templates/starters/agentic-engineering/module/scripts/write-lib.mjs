@@ -13,7 +13,7 @@
 // scripts edit text directly and re-check each file's bytes before writing.
 
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, sep } from 'node:path';
 import { readInput } from './lib/git.mjs';
 
@@ -239,24 +239,43 @@ export class Plan {
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
   }
 
+  /**
+   * Stage every changed file beside its destination, re-check that no destination changed since
+   * planning, then move them into place, so a failure before the moves writes nothing. A failure
+   * during the moves (rare: a rename in the same folder) names what was written.
+   */
   write() {
-    const pending = [...this.files].filter(([path]) => this.edits.some((e) => e.path === path));
-    for (const [path, file] of pending) {
-      if (file.original === null) continue;
-      if (lstatSync(join(this.root, path)).isSymbolicLink()) refuse(`${path} is a symbolic link; records are edited in place only`);
-      if (readFileSync(join(this.root, path), 'utf8') !== file.original) refuse(`${path} changed while planning; preview again`);
-    }
-    for (const [path, file] of pending) {
-      const target = join(this.root, path);
-      const content = file.lines.join('\n');
-      if (file.original === null) {
-        mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, content, { flag: 'wx' });
-        continue;
+    const pending = [...this.files].filter(([path]) => this.edits.some((e) => e.path === path))
+      .map(([path, file]) => ({ path, file, target: join(this.root, path), temp: `${join(this.root, path)}.ae-${process.pid}` }));
+    const staged = [];
+    const unstage = () => { for (const p of staged) rmSync(p.temp, { force: true }); };
+    for (const p of pending) {
+      try {
+        mkdirSync(dirname(p.target), { recursive: true });
+        writeFileSync(p.temp, p.file.lines.join('\n'), { flag: 'wx', mode: p.file.original === null ? 0o644 : statSync(p.target).mode });
+        staged.push(p);
+      } catch (error) {
+        unstage();
+        refuse(`could not write ${p.path} (${error instanceof Error ? error.message : error}); nothing was written`);
       }
-      const temp = `${target}.ae-${process.pid}`;
-      writeFileSync(temp, content, { mode: statSync(target).mode });
-      renameSync(temp, target);
+    }
+    for (const p of staged) {
+      const changed = p.file.original === null ? existsSync(p.target)
+        : lstatSync(p.target).isSymbolicLink() || readFileSync(p.target, 'utf8') !== p.file.original;
+      if (changed) {
+        unstage();
+        refuse(`${p.path} changed while planning; nothing was written; preview again`);
+      }
+    }
+    const done = [];
+    for (const p of staged) {
+      try {
+        renameSync(p.temp, p.target);
+        done.push(p.path);
+      } catch (error) {
+        unstage();
+        refuse(`wrote ${done.join(', ') || 'nothing'} before ${p.path} failed (${error instanceof Error ? error.message : error}); restore with git and preview again`);
+      }
     }
   }
 }
@@ -377,7 +396,7 @@ export function setStoryStatus(plan, story, status, why) {
   if (story.statusLine === undefined) { plan.refused.push(`${story.id} in ${story.spec} has no status line`); return; }
   if (story.status === status) return;
   const lines = plan.lines(story.spec);
-  const line = bare(lines[story.statusLine]).replace(/(status::\s*)\S.*$/, `$1${status}`);
+  const line = bare(lines[story.statusLine]).replace(/(status::).*$/, `$1 ${status}`);
   plan.replaceLine(story.spec, story.statusLine, line, `${story.id}: ${story.status} → ${status} (${why})`);
   story.status = status;
 }

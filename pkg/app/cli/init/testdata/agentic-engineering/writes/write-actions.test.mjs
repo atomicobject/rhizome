@@ -277,3 +277,62 @@ test('decision-record appends after prose in an existing Decisions section', () 
   assert.equal(result.edits[0].after, '\n- Board by row\n  status:: proposed');
   assert.match(read(root, PLANNED), /chose the harbor route in chat\.\n\n- Board by row\n  status:: proposed\n\n## Status/);
 });
+
+test('effort-close needs a named owner and its own carry-forward note', () => {
+  const root = repo();
+  const base = read(root, PLANNED).replace('- [ ] Inspect the installed experience.', '- [ ] Inspect the installed experience; nothing carried forward.')
+    .replace('## Status', '## Owed Checks\n\n- [ ] Soak for three days #action-item\n  assignee::\n  due:: 2026-12-10\n\n## Status');
+  writeFileSync(join(root, PLANNED), base);
+  const refused = ok(action(root, 'effort-close', { effort: PLANNED })).refused;
+  assert.ok(refused.some((r) => /closure item\(s\) unchecked/.test(r)), 'wording inside an item is not a carry-forward note');
+  assert.ok(refused.some((r) => /owed check without assignee/.test(r)), 'a blank assignee is no owner');
+
+  writeFileSync(join(root, PLANNED), base.replace('  assignee::\n', '  assignee:: [[Pat Lee]]\n')
+    .replace('nothing carried forward.\n', 'nothing carried forward.\nCarried forward on 2026-12-01: deferred by Pat Lee\n'));
+  assert.equal(ok(action(root, 'effort-close', { effort: PLANNED })).refused, undefined, 'an existing note covers the unchecked item');
+  const again = ok(action(root, 'effort-close', { effort: PLANNED, 'carry-forward': 'deferred by Pat Lee' }));
+  assert.ok(!again.edits.some((e) => /Carried forward/.test(e.after)), 'the same reason is not recorded twice');
+  const fresh = ok(action(root, 'effort-close', { effort: PLANNED, 'carry-forward': 'soak moved to release week by Pat Lee' }));
+  assert.ok(fresh.edits.some((e) => /Carried forward on 2026-12-04: soak moved/.test(e.after)), 'a new reason is recorded');
+
+  writeFileSync(join(root, SPEC), read(root, SPEC).replace(/(### US1[\s\S]*?- status::) ready/, '$1'));
+  const blank = ok(action(root, 'effort-close', { effort: PLANNED, satisfy: ['SPEC-9001.US1'] }));
+  assert.ok(blank.edits.some((e) => e.before === '- status::' && e.after === '- status:: satisfied'), 'a blank story status is set, not skipped');
+});
+
+test('decision-record reads nested fields and path-typed logs, and accepts a proposal in place', () => {
+  const root = repo();
+  mkdirSync(join(root, 'docs/decisions'), { recursive: true });
+  const log = 'docs/decisions/platform.md';
+  writeFileSync(join(root, log), '---\nsummary: "Platform calls"\n---\n# Platform\n\n## Decisions\n\n- **D1 - One queue** Use one queue.\n  - status:: accepted\n  - decided:: 2026-11-01\n- **D2 - Keep SQLite** No status recorded.\n- **D3 - Pick a region**\n  - status:: proposed\n  - question:: Which region?\n');
+  writeFileSync(join(root, 'docs/decisions/README.md'), '---\nsummary: "Hub"\n---\n# Decisions\n');
+  assert.match(ok(action(root, 'decision-record', { target: 'docs/decisions/README.md', title: 'X', status: 'proposed' })).refused[0], /untyped/, 'the README is the hub, not a log');
+
+  const two = apply(root, 'decision-record', { target: log, title: 'D4 - Two queues', status: 'accepted', by: 'Pat Lee', supersedes: 'D1 - One queue' });
+  assert.deepEqual([two.edits[0].before, two.edits[0].after], ['  - status:: accepted', '  - status:: superseded']);
+  const postgres = apply(root, 'decision-record', { target: log, title: 'D5 - Postgres', status: 'accepted', by: 'Pat Lee', supersedes: '**D2 - Keep SQLite**' });
+  assert.equal(postgres.edits[0].after, '  status:: superseded', 'a decision without a status reads as accepted');
+
+  const accepted = apply(root, 'decision-record', { target: log, title: 'D3 - Pick a region', status: 'accepted', by: 'Pat Lee', why: 'Latency' });
+  assert.deepEqual(accepted.edits.map((e) => e.after), ['  - status:: accepted', '  - decided:: 2026-12-04\n  - by:: Pat Lee\n  - why:: Latency']);
+  assert.deepEqual(ok(action(root, 'decision-record', { target: log, title: '**D3 - Pick a region**', status: 'accepted', by: 'Pat Lee', 'dry-run': false })).edits, [], 'an accepted repeat is a no-op');
+  assert.match(read(root, log), /- \*\*D3 - Pick a region\*\*\n {2}- status:: accepted\n {2}- question:: Which region\?\n {2}- decided:: 2026-12-04/);
+});
+
+test('a write that fails on its second file leaves the first untouched', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'needs a non-root POSIX user' }, () => {
+  const root = repo();
+  const input = { effort: 'EFF-2026-11-09-10-01', satisfy: ['SPEC-9001-US1'], 'carry-forward': 'deferred by the lead' };
+  const preview = ok(action(root, 'effort-close', input));
+  assert.deepEqual([...new Set(preview.edits.map((e) => e.path))].sort(), [PLANNED, SPEC].sort());
+  const effort = read(root, PLANNED);
+  const specDir = join(root, dirname(SPEC));
+  chmodSync(specDir, 0o555);
+  try {
+    const result = action(root, 'effort-close', { ...input, 'dry-run': false, plan: preview.plan });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /nothing was written/);
+  } finally {
+    chmodSync(specDir, 0o755);
+  }
+  assert.equal(read(root, PLANNED), effort);
+});

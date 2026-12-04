@@ -32,17 +32,20 @@ run((input) => {
     plan.refused.push('Actual Delivered is empty; record what was verified as delivered first');
   }
 
-  // Unchecked closure items need a carry-forward note.
+  // Unchecked closure items need a carry-forward note: its own line starting "Carried forward", not
+  // wording inside an item ("nothing carried forward" waives nothing).
   const checklist = sectionRange(lines, 'Closure Checklist');
-  const unchecked = checklist ? lines.slice(checklist.body, checklist.end).map(bare).filter((l) => /^\s*[-*+]\s+\[ \]/.test(l)) : [];
-  const alreadyCarried = checklist && /carried forward/i.test(lines.slice(checklist.body, checklist.end).join('\n'));
-  if (unchecked.length && !carry && !alreadyCarried) {
+  const body = checklist ? lines.slice(checklist.body, checklist.end).map(bare) : [];
+  const unchecked = body.filter((l) => /^\s*[-*+]\s+\[ \]/.test(l));
+  const notes = body.filter((l) => /^\s*(?:[-*+]\s+)?Carried forward\b/i.test(l) && !/^\s*[-*+]\s+\[.\]/.test(l));
+  const carryRecorded = notes.some((l) => l.replace(/^\s*(?:[-*+]\s+)?Carried forward(?: on [^:]*)?:\s*/i, '').trim() === carry);
+  if (unchecked.length && !carry && !notes.length) {
     plan.refused.push(`${unchecked.length} closure item(s) unchecked: ${unchecked.map(short).join(' | ')}; check them or pass carry-forward with the reason and authority`);
   }
 
   // Owed checks are open action items; each needs an owner.
   for (const item of openActionItems(lines)) {
-    if (!/assignee::/.test(item.text)) plan.refused.push(`owed check without assignee:: (line ${item.line + 1}): ${short(item.first)}`);
+    if (!/assignee::[ \t]*\S/.test(item.text)) plan.refused.push(`owed check without assignee:: (line ${item.line + 1}): ${short(item.first)}`);
   }
 
   // Stories to satisfy must be frozen into this effort.
@@ -60,7 +63,7 @@ run((input) => {
 
   const at = plan.at;
   for (const story of satisfy) setStoryStatus(plan, story, 'satisfied', `delivered by ${effort.id ?? effort.path}`);
-  if (unchecked.length && carry && !alreadyCarried) {
+  if (unchecked.length && carry && !carryRecorded) {
     plan.appendToSection(effort.path, 'Closure Checklist', [`Carried forward on ${localDate(at)}: ${carry}`], 'Record why unchecked closure items are carried forward');
   }
   const existingPRs = fmValue(lines, 'pull-requests');
