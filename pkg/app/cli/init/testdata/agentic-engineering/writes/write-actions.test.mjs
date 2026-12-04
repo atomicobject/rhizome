@@ -279,6 +279,15 @@ test('decision-record appends items, creates the section, supersedes, and stays 
   assert.deepEqual(refused.refused, ['an accepted decision needs by: the person who decided']);
 });
 
+test('decision-record ignores example items in fenced code and HTML comments', () => {
+  const root = repo();
+  writeFileSync(join(root, SPEC), `${read(root, SPEC)}\n## Decisions\n\nThe format:\n\n\`\`\`md\n- Use tabs\n  status:: proposed\n\`\`\`\n<!--\n- Use spaces\n  status:: accepted\n-->\n`);
+  const accepted = ok(action(root, 'decision-record', { target: SPEC, title: 'Use tabs', status: 'accepted', by: 'Pat Lee' }));
+  assert.deepEqual(accepted.edits.map((e) => e.after.trim()), ['- Use tabs\n  status:: accepted\n  decided:: 2026-12-04\n  by:: Pat Lee'], 'the fenced example is not the proposal');
+  const proposed = ok(action(root, 'decision-record', { target: SPEC, title: 'Use spaces', status: 'proposed' }));
+  assert.deepEqual([proposed.notes ?? [], proposed.edits.map((e) => e.after.trim())], [[], ['- Use spaces\n  status:: proposed']], 'a commented example is not already recorded');
+});
+
 test('write actions refuse records outside their folders and the repository', { skip: process.platform === 'win32' && 'symlinks need privileges' }, () => {
   const root = repo();
   const outside = mkdtempSync(join(tmpdir(), 'ae-outside-'));
