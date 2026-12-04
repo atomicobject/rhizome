@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Rhizome Desktop's Help > Release Notes opens the published release history in your browser, newest first.
+
 ## [v0.56.0] - 2026-12-03
 
 - Cite passages or pick records across reading views and send them together in Chat. Reopen sources from the draft or conversation. Supported views let agents inspect the selected data and query related records. The composer highlights skill invocations.
