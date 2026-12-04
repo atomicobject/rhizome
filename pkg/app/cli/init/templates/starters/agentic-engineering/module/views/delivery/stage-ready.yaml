@@ -3,7 +3,9 @@ id: agentic-engineering.stage.ready
 name: Ready
 source: { kind: custom, entry: stage.tsx }
 mount:
-  kind: standalone
+  # The previous release mounted each stage on the Delivery group, so old bookmarks carry that context.
+  kind: group
+  group: Delivery
   hidden: true
 params:
   - { name: tab, kind: string }
