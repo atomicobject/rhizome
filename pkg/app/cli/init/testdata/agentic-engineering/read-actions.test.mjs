@@ -281,6 +281,27 @@ test('status suggests no close for a branch copy older than the default branch\'
   assert.notEqual(s.suggested.route, 'close');
 });
 
+test('a later commit that leaves the effort record alone does not reopen an effort the default branch closed', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/e.md', effort('EFF-E', 'active'));
+  commit('start');
+  git('checkout', '-q', '-b', 'old');
+  write('docs/efforts/e.md', effort('EFF-E', 'active', '\nA draft before closing.\n'));
+  commit('draft');
+  git('checkout', '-q', 'main');
+  write('docs/efforts/e.md', effort('EFF-E', 'complete'));
+  commit('close on main');
+  git('checkout', '-q', 'old');
+  write('README.md', '# Readme\n');
+  commit('readme only, after the closure');
+  fakeGh(t, [pr(9, 'old', git('rev-parse', 'old').trim())]);
+  fakeRzm(t, [{ id: 'EFF-E', name: 'Effort EFF-E', status: 'complete', ref: { notePath: 'docs/efforts/e.md', typeName: 'EffortNote' } }]);
+
+  const s = await status(root);
+  assert.equal(s.counts.positions['in-review'], undefined, 'the branch copy is still the one from before the closure');
+  assert.deepEqual(s.branch.efforts, []);
+});
+
 test('status reads this checkout at HEAD when its pull request is at an older commit', async t => {
   const { root, git, write, commit } = repo(t);
   write('docs/efforts/README.md', '# Efforts\n');

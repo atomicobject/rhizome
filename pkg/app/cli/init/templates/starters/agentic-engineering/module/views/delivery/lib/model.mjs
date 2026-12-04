@@ -99,7 +99,7 @@ export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
  * @typedef {{ path: string, change: string, id: string | null, name: string | null, status: string | null,
  *   defaultStatus?: string | null, createdAt?: string | null, stories?: string[] | null, governingSpecs?: string[], closure?: Checklist | null,
  *   openActionItems?: number | null, planApprovedBy?: string | null, planApprovalSection?: boolean,
- *   textStories?: string[], scopeRanges?: string[], scopeUnread?: string }} RefEffort
+ *   textStories?: string[], scopeRanges?: string[], scopeUnread?: string, changedAt?: string | null }} RefEffort
  * @typedef {{ name: string, kinds: string[], tip: string, tipDate: string | null, worktree: string | null,
  *   pr: PullRequest | null, efforts: RefEffort[], specs: object[], unread?: string }} LiveRef
  * @typedef {{ read: { git: boolean, gh: boolean, reason: string | null }, defaultBranch: string | null, refs: LiveRef[],
@@ -415,15 +415,16 @@ export function buildContext(portfolio, live = null, history = null, opts = {}) 
 
 /**
  * Whether a branch copy is the note as it was before the default branch closed the effort, not a
- * reopening: the default branch has it complete, the branch copy is not, and the branch's last commit
- * predates that closure. With no dates to compare, the closure stands.
+ * reopening: the default branch has it complete, the branch copy is not, and the branch's last change to
+ * the record (its tip when that is not reported) predates that closure. With no dates to compare, the
+ * closure stands.
  * @param {Effort} effort @param {Context} ctx @param {{ ref: LiveRef, snapshot: RefEffort }} entry
  */
 export function staleCopy(effort, ctx, entry) {
   if (entry.snapshot.status === 'complete' || defaultCopy(effort, ctx)?.status !== 'complete') return false;
   const closure = closureOf(effort, ctx);
   const closed = Date.parse(closure?.date ?? closure?.committed ?? effort.closedAt ?? '');
-  return !(Date.parse(entry.ref.tipDate ?? '') > closed);
+  return !(Date.parse(entry.snapshot.changedAt ?? entry.ref.tipDate ?? '') > closed);
 }
 
 /** The branch copies of an effort that are work on it: every one but a stale copy. */
