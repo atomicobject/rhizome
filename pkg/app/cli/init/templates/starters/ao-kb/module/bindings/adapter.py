@@ -139,7 +139,7 @@ def pinned_engine(root, slug):
         if version in DENIED:
             raise ValueError(f"ao_toolkit_denied: {rel} pins kb-site@{version}, which is known to break Rhizome: {DENIED[version]}")
         if chosen is not None and (chosen["version"], chosen.get("source")) != (entry["version"], entry.get("source")):
-            raise ValueError(f"ao_toolkit_pin: the account pins kb-site@{chosen['version']} but {rel} pins kb-site@{entry['version']}")
+            raise ValueError(f"ao_toolkit_pin: the account pins kb-site@{chosen['version']} from {chosen.get('source')} but {rel} pins kb-site@{entry['version']} from {entry.get('source')}")
         chosen = entry
     return chosen
 

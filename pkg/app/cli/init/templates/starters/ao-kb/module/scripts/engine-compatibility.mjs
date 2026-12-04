@@ -133,7 +133,8 @@ export async function compatibility(root, {prepare = false, rzm = process.env.RZ
     const {totals, copy} = await copyScope(root, scratch);
     report.checks.files = totals.files;
     // The report names the engine the copy pins, so a manifest edited during the copy cannot pass as another revision.
-    if ((await resolveEngine(scratch, BINDINGS, selection.product)).pin.version !== pin.version) throw new Error('ao_input_changed: a site engine manifest changed while the check copied the KB; rerun the check');
+    const copied = (await resolveEngine(scratch, BINDINGS, selection.product)).pin;
+    if (copied.version !== pin.version || copied.source !== pin.source) throw new Error('ao_input_changed: a site engine manifest changed while the check copied the KB; rerun the check');
     const ontology = path.join(scratch, '.rhizome/modules/ao-kb/ontology');
     await mkdir(ontology, {recursive: true});
     await mkdir(path.dirname(path.join(scratch, SELECTION)), {recursive: true});

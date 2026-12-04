@@ -260,7 +260,7 @@ class AdapterTests(unittest.TestCase):
             self.skipTest("one trusted engine")
         self.pin_all(self.root, self.loaded["version"])
         account.write_text(json.dumps({"siteEngine": {"version": other["version"]}}))
-        with self.assertRaisesRegex(ValueError, f"account pins kb-site@{other['version']} but products/alpha"):
+        with self.assertRaisesRegex(ValueError, f"account pins kb-site@{other['version']} from \\S+ but products/alpha"):
             export(self.root, "alpha")
         product.write_text(account.read_text())
         with self.assertRaisesRegex(ValueError, f"pins kb-site@{other['version']} but the loaded reader is kb-site@{self.loaded['version']}"):
