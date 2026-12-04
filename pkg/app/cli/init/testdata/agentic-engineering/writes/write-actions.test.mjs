@@ -478,3 +478,22 @@ test('effort-close reads numbered and plus task items as closure items, and skip
   const refused = ok(action(root, 'effort-close', { effort: PLANNED })).refused;
   assert.ok(refused.includes('1 closure item(s) unchecked: Inspect the installed experience.; check them or pass carry-forward with the reason and authority'), refused.join('\n'));
 });
+
+test('write actions refuse the whole write set when source ownership marks a path read-only', () => {
+  const root = repo();
+  const spec = read(root, SPEC);
+  const decision = { target: 'SPEC-9001', title: 'Keep itineraries local-first', status: 'proposed' };
+  mkdirSync(join(root, '.rhizome'), { recursive: true });
+  writeFileSync(join(root, '.rhizome/source-ownership.yml'), 'sources:\n  - owner: Product team\n    reason: Specs are edited in the product tracker.\n    paths:\n      - docs/specs/**\n');
+  const preview = ok(action(root, 'decision-record', decision));
+  assert.deepEqual(preview.refused, [`${SPEC} is read-only (Product team): Specs are edited in the product tracker.`]);
+  const applied = action(root, 'decision-record', { ...decision, 'dry-run': false, plan: preview.plan });
+  assert.equal(applied.status, 2);
+  assert.match(applied.stderr, /read-only \(Product team\)/);
+  assert.equal(read(root, SPEC), spec);
+
+  writeFileSync(join(root, '.rhizome/source-ownership.yml'), 'sources:\n  - owner: Product team\n');
+  assert.match(ok(action(root, 'decision-record', decision)).refused[0], /source ownership/, 'an unreadable declaration refuses writes');
+  writeFileSync(join(root, '.rhizome/source-ownership.yml'), 'sources:\n  - owner: Ops\n    reason: Runbooks live elsewhere.\n    paths: [docs/runbooks/**]\n');
+  assert.equal(ok(action(root, 'decision-record', decision)).refused, undefined, 'paths owned elsewhere leave records writable');
+});

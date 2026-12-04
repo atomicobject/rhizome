@@ -14,7 +14,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix, sep } from 'node:path';
+import { dirname, join, posix, relative, sep } from 'node:path';
 import { readInput } from './lib/git.mjs';
 
 export const SPEC_TYPES = new Set(['ProductSpec', 'TechnicalSpec', 'ExperienceSpec', 'ProcessSpec', 'OperationsSpec']);
@@ -234,6 +234,7 @@ export class Plan {
     const plan = this.fingerprint();
     const result = { dryRun, plan: this.edits.length > limit ? null : plan, edits: this.edits.slice(0, limit), ...extra };
     if (this.notes.length) result.notes = this.notes;
+    this.refused.push(...ownershipRefusals(this.root, [...new Set(this.edits.map((e) => e.path))]));
     if (this.refused.length) {
       result.refused = this.refused;
       if (!dryRun) refuse(this.refused.join('; '));
@@ -286,6 +287,69 @@ export class Plan {
       }
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Source ownership
+
+const OWNERSHIP = '.rhizome/source-ownership.yml';
+
+/**
+ * Read `.rhizome/source-ownership.yml` the way Rhizome's own writers do (pkg/sourceownership): every source
+ * needs an owner, a reason, and path globs, and a declaration this reader cannot follow refuses every write.
+ * @returns {{ owner: string, reason: string, paths: string[] }[]}
+ */
+export function sourceOwnership(root) {
+  let text;
+  try { text = readFileSync(join(root, OWNERSHIP), 'utf8'); } catch (error) {
+    if (/** @type {any} */ (error).code === 'ENOENT') return [];
+    throw error;
+  }
+  const sources = [];
+  /** @type {any} */ let source = null;
+  let inPaths = false;
+  const scalar = (v) => v.replace(/\s+#.*$/, '').trim().replace(/^(["'])(.*)\1$/, '$2');
+  for (const [i, line] of text.split(/\r?\n/).entries()) {
+    if (/^\s*(#.*)?$/.test(line) || /^sources:\s*(\[\s*\])?\s*(#.*)?$/.test(line)) continue;
+    const entry = line.match(/^(\s*)(- +)?(owner|reason|paths):\s*(.*)$/);
+    const item = line.match(/^\s+- +(.*)$/);
+    if (entry && (entry[2] || source)) {
+      if (entry[2]) sources.push(source = { owner: '', reason: '', paths: [] });
+      const value = scalar(entry[4]);
+      inPaths = entry[3] === 'paths' && value === '';
+      if (entry[3] !== 'paths') source[entry[3]] = value;
+      else if (value.startsWith('[') && value.endsWith(']')) source.paths.push(...value.slice(1, -1).split(',').map(scalar).filter(Boolean));
+      else if (value) throw new Error(`${OWNERSHIP} line ${i + 1}: paths must be a list`);
+    } else if (item && inPaths) source.paths.push(scalar(item[1]));
+    else throw new Error(`${OWNERSHIP} line ${i + 1} is not a source owner, reason, or path`);
+  }
+  for (const [i, s] of sources.entries()) {
+    if (!s.owner || !s.reason || !s.paths.length) throw new Error(`${OWNERSHIP} entry ${i + 1} needs owner, reason, and paths`);
+  }
+  return sources;
+}
+
+/** One refusal per path a configured owner keeps read-only, matched as written and as it resolves on disk. */
+export function ownershipRefusals(root, paths) {
+  if (!paths.length) return [];
+  let sources;
+  try { sources = sourceOwnership(root); } catch (error) {
+    return [`cannot read source ownership (${error instanceof Error ? error.message : error}); nothing was written`];
+  }
+  if (!sources.length) return [];
+  // ponytail: path.matchesGlob arrived in Node 20.17 and 22.5; older Node refuses instead of guessing doublestar rules.
+  const matchesGlob = /** @type {any} */ (posix).matchesGlob;
+  if (typeof matchesGlob !== 'function') return [`checking ${OWNERSHIP} needs Node 20.17 or later; nothing was written`];
+  const realRoot = realpathSync(root);
+  const out = [];
+  for (const path of paths) {
+    let parent = dirname(join(root, path));
+    while (!existsSync(parent)) parent = dirname(parent);
+    const physical = relative(realRoot, join(realpathSync(parent), relative(parent, join(root, path)))).split(sep).join('/');
+    const owner = sources.find((s) => s.paths.some((p) => matchesGlob(path, p) || matchesGlob(physical, p)));
+    if (owner) out.push(`${path} is read-only (${owner.owner}): ${owner.reason}`);
+  }
+  return out;
 }
 
 /** Refuse: the last stderr line becomes the envelope's reason (SPEC-0131). */
