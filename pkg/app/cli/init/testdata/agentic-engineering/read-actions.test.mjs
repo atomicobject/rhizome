@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { checksOf, inFlight, recordKind, snapshot } from '../../templates/starters/agentic-engineering/module/scripts/in-flight.mjs';
 import { history } from '../../templates/starters/agentic-engineering/module/scripts/history.mjs';
 import { Refused, catFile } from '../../templates/starters/agentic-engineering/module/scripts/lib/git.mjs';
+import { summarize } from '../../templates/starters/agentic-engineering/module/scripts/drift.mjs';
 import { show } from '../../templates/starters/agentic-engineering/module/scripts/show.mjs';
 import { setupGaps, status } from '../../templates/starters/agentic-engineering/module/scripts/status.mjs';
 
@@ -18,6 +20,8 @@ process.env.PATH = bin;
 process.env.GIT_CONFIG_GLOBAL = '/dev/null';
 process.env.GIT_CONFIG_NOSYSTEM = '1';
 process.on('exit', () => rmSync(bin, { recursive: true, force: true }));
+
+const moduleDir = join(dirname(fileURLToPath(import.meta.url)), '../../templates/starters/agentic-engineering/module');
 
 const effort = (id, status, extra = '') => `---\ntype: EffortNote\nid: ${id}\nname: Effort ${id}\nstatus: ${status}\n---\n# ${id}\n\n## Stories In Scope (Frozen)\n\n- SPEC-0001.US1\n${extra}`;
 
@@ -83,7 +87,7 @@ test('in-flight reports only unlanded record content, ignoring squash-merged bra
   assert.deepEqual(fresh.efforts.map(e => [e.path, e.change, e.id, e.status]).sort(),
     [['docs/efforts/c.md', 'added', 'EFF-C', 'planned'], ['docs/efforts/ws/c-effort.html', 'added', 'EFF-W', 'active']]);
   assert.deepEqual(fresh.efforts.find(e => e.id === 'EFF-C').stories, ['SPEC-0001-US1']);
-  assert.deepEqual(first.stale.map(r => [r.name, r.changes.map(c => c.path)]), [['old', ['docs/efforts/a.md']]], 'an older version is reported, not dropped');
+  assert.deepEqual([first.staleCount, first.stale.map(r => [r.name, r.paths])], [1, [['old', 1]]], 'an older version is counted, not dropped');
 
   const cached = await inFlight(root);
   assert.equal(cached.scanned.read, 0, 'second read uses the tip cache');
@@ -101,6 +105,9 @@ test('in-flight reports only unlanded record content, ignoring squash-merged bra
   assert.equal(h.efforts['docs/efforts/m.md'].pr, 15, 'a merge commit names its pull request');
   assert.equal(h.efforts['docs/efforts/a.md'].subject, 'start');
   assert.equal(h.efforts['docs/efforts/README.md'], undefined);
+  assert.deepEqual(['a', 'b', 'm'].map(x => h.onDefault[`docs/efforts/${x}.md`].status), ['complete', 'complete', 'complete'], 'the default tip\'s copy');
+  assert.deepEqual(h.onDefault['docs/efforts/a.md'].stories, ['SPEC-0001-US1']);
+  assert.equal(h.onDefault['docs/efforts/c.md'], undefined, 'a branch-only effort is not on the default tip');
 
   assert.match(show(root, { ref: 'new', path: 'docs/efforts/c.md' }).text, /id: EFF-C/);
   const newTip = git('rev-parse', 'new').trim();
@@ -158,6 +165,128 @@ test('in-flight: merge commits land, paths compare separately, and pull-request 
   assert.equal(history(root).efforts['docs/efforts/a.md'].subject, 'start');
 });
 
+const fakeGh = (t, prs) => {
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho '${JSON.stringify(prs)}'\n`);
+  chmodSync(join(bin, 'gh'), 0o755);
+  t.after(() => rmSync(join(bin, 'gh'), { force: true }));
+};
+const pr = (number, headRefName, headRefOid) => ({ number, title: `PR ${number}`, url: `u${number}`, state: 'OPEN', headRefName, headRefOid, isCrossRepository: false, isDraft: false, statusCheckRollup: [] });
+
+test('in-flight: an unrelated merge does not stale a branch, and an open pull request is never stale', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  write('docs/specs/s.md', '---\nid: SPEC-0001\n---\n# S\n');
+  commit('start');
+  git('checkout', '-q', '-b', 'unrelated');
+  write('docs/specs/s.md', '---\nid: SPEC-0001\n---\n# S, revised\n');
+  commit('unrelated spec edit');
+  git('checkout', '-q', '-b', 'older', 'main');
+  write('docs/efforts/a.md', effort('EFF-A', 'active', '\nAn edit older than main\'s.\n'));
+  commit('older edit');
+  git('checkout', '-q', 'main');
+  write('docs/efforts/a.md', effort('EFF-A', 'active', '\nMain line.\n'));
+  commit('main edit');
+  git('checkout', '-q', '-b', 'later');
+  write('docs/efforts/a.md', effort('EFF-A', 'complete', '\nMain line.\nClosed later.\n'));
+  commit('close after main');
+  git('checkout', '-q', 'main');
+  // The merge diff against `unrelated` lists a.md, which main changed; main's own diff does not.
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'merge', '-q', '--no-ff', '-m', 'Merge pull request #4 from team/unrelated', 'unrelated');
+
+  const quiet = await inFlight(root);
+  assert.deepEqual(quiet.refs.map(r => r.name), ['later'], 'the unmerged closure stays in flight');
+  assert.deepEqual(quiet.stale.map(r => r.name), ['older']);
+
+  fakeGh(t, [pr(5, 'older', git('rev-parse', 'older').trim())]);
+  const withPr = await inFlight(root);
+  assert.deepEqual(withPr.refs.map(r => r.name).sort(), ['later', 'older'], 'an open pull request keeps its changes in flight');
+  assert.equal(withPr.staleCount, 0);
+});
+
+test('in-flight: an unfetched pull-request head is unread, never read from a local branch', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  commit('start');
+  const start = git('rev-parse', 'HEAD').trim();
+  git('branch', '-q', 'parked');
+  git('checkout', '-q', '-b', 'local');
+  write('docs/efforts/a.md', effort('EFF-A', 'complete'));
+  commit('local copy');
+  git('checkout', '-q', 'main');
+  write('docs/efforts/n.md', effort('EFF-N', 'planned'));
+  commit('unpushed');
+  // origin/main is behind local main: the unpushed effort is not on the default branch yet.
+  git('update-ref', 'refs/remotes/origin/main', start);
+  fakeGh(t, [pr(6, 'parked', 'e'.repeat(40)), pr(7, 'local', 'd'.repeat(40))]);
+
+  const result = await inFlight(root);
+  assert.equal(result.defaultRef, 'origin/main');
+  const byName = Object.fromEntries(result.refs.map(r => [r.name, r]));
+  assert.deepEqual(Object.keys(byName).sort(), ['local', 'main', 'parked']);
+  for (const name of ['parked', 'local']) assert.deepEqual([byName[name].unread, byName[name].efforts], ['head commit not fetched', []], name);
+  assert.deepEqual(byName.main.efforts.map(e => [e.path, e.change]), [['docs/efforts/n.md', 'added']]);
+
+  const s = await status(root);
+  assert.deepEqual(s.inFlight.pullRequests.map(p => [p.number, p.unread ?? null]).sort(), [[6, 'head commit not fetched'], [7, 'head commit not fetched']]);
+  // No rzm on PATH: the graph is unread, so its counts are unknown rather than zero.
+  assert.equal(s.read.graph, false);
+  assert.deepEqual(s.counts, { efforts: null, positions: null, owed: null, drift: null, upkeep: null });
+  assert.deepEqual(['decision', 'owed', 'landed-open', 'settle'].map(k => s.needsYou.counts[k]), [null, null, null, null]);
+  assert.equal(s.needsYou.counts['merge-ready'], 0, 'pull-request signals were read');
+});
+
+test('in-flight counts stale refs and lists the newest ten unless asked for all', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  commit('start');
+  for (let i = 0; i < 12; i++) {
+    git('checkout', '-q', '-b', `old-${String(i).padStart(2, '0')}`, 'main');
+    write('docs/efforts/a.md', effort('EFF-A', 'active', `\nDraft ${i}.\n`));
+    commit(`draft ${i}`);
+    git('checkout', '-q', 'main');
+  }
+  write('docs/efforts/a.md', effort('EFF-A', 'complete'));
+  commit('main moves on');
+  const capped = await inFlight(root);
+  assert.equal(capped.staleCount, 12);
+  assert.deepEqual(capped.stale.map(r => r.name), Array.from({ length: 10 }, (_, i) => `old-${String(11 - i).padStart(2, '0')}`));
+  assert.ok(capped.stale.every(r => r.paths === 1 && !r.changes));
+  const all = await inFlight(root, { stale: true });
+  assert.equal(all.stale.length, 12);
+  assert.deepEqual(all.stale[0].changes.map(c => c.path), ['docs/efforts/a.md']);
+});
+
+test('in-flight reads a branch-only workspace\'s scope from its selected material at the same commit', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  commit('start');
+  git('checkout', '-q', '-b', 'ws');
+  write('docs/efforts/ws/2026-12-01-10-00-effort.html', '<script type="application/json" id="rhizome-metadata">{"id":"EFF-W","status":"active","frozen-scope":"[[docs/efforts/ws/materials/frozen.md]]"}</script>');
+  write('docs/efforts/ws/materials/frozen.md', '# Frozen\n\n## Stories In Scope (Frozen)\n\n[[docs/specs/s.md#^SPEC-0001-US2|Story B, not SPEC-0001-US3]]\n- SPEC-0001.US4\n');
+  commit('workspace');
+  git('checkout', '-q', 'main');
+  const [ws] = (await inFlight(root)).refs;
+  assert.deepEqual([ws.efforts[0].id, ws.efforts[0].stories, ws.efforts[0].textStories], ['EFF-W', ['SPEC-0001-US2', 'SPEC-0001-US4'], ['SPEC-0001-US4']]);
+});
+
+test('status routes by this branch\'s own plan approval and reads unclear prose as not approved', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/README.md', '# Efforts\n');
+  commit('start');
+  git('checkout', '-q', '-b', 'declined');
+  write('docs/efforts/e.md', effort('EFF-E', 'active', '\n## Plan Approval\n\nDrew declined this revision and asked for a new plan.\n'));
+  commit('declined plan');
+  git('checkout', '-q', '-b', 'approved');
+  write('docs/efforts/e.md', effort('EFF-E', 'active', '\n## Plan Approval\n\nApproved by Drew in chat on 2026-12-01.\n'));
+  commit('approved elsewhere');
+  git('checkout', '-q', 'declined');
+  const s = await status(root);
+  assert.deepEqual([s.branch.name, s.branch.efforts[0].gates.approval, s.suggested.route], ['declined', false, 'plan']);
+  assert.match(s.suggested.reason, /read its Plan Approval section before implementing/);
+  git('checkout', '-q', 'approved');
+  assert.equal((await status(root)).suggested.route, 'implement');
+});
+
 test('reads degrade with a reason outside a Git repository', async t => {
   const root = mkdtempSync(join(tmpdir(), 'ae-none-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -174,7 +303,7 @@ test('status answers in a repository with no commits yet', async t => {
   const s = await status(root);
   assert.deepEqual([s.branch.name, s.branch.head, s.read.git], ['main', null, false]);
   assert.match(s.read.liveReason, /no default branch found/);
-  assert.ok(s.suggested.reason);
+  assert.match(s.suggested.reason, /What is waiting is unknown: the graph was not read/);
 });
 
 test('record kinds, snapshots, check rollups, and setup gaps', t => {
@@ -202,4 +331,28 @@ test('record kinds, snapshots, check rollups, and setup gaps', t => {
   writeFileSync(join(root, 'docs/engineering/quality-gates.md'), '# Gates\n\nSee [testing](testing-policy.md).\n\n| Fast | `[lint command]` |\n| Full | `make check` |\n');
   writeFileSync(join(root, 'docs/engineering/review-and-approval.md'), '# Review\n\n| Automated review | `[review tool or command]` | `greptile` |\n');
   assert.deepEqual(setupGaps(root).map(g => [g.file.split('/').pop(), g.line, g.text]), [['quality-gates.md', 5, '[lint command]'], ['review-and-approval.md', 3, '[review tool or command]']]);
+});
+
+test('a whole-corpus drift gives counts, drift ids, and the first rows of each Upkeep kind', () => {
+  const ids = n => Array.from({ length: n }, (_, i) => `SPEC-1-US${i + 1}`);
+  const rows = n => ids(n).map(key => ({ kind: 'k', key }));
+  const cells = { draft: { open: ids(2), 'in-flight': [], delivered: ids(12) }, ready: { open: [], 'in-flight': [], delivered: [] }, satisfied: { open: [], 'in-flight': [], delivered: [] } };
+  const out = summarize({ read: { graph: true }, statusByPosition: {}, grid: { rows: [], cols: [], cells, drift: [['draft', 'delivered']], total: 14 }, upkeep: { drift: rows(12), unclosed: rows(3), recordGaps: [] } });
+  assert.equal(out.grid.cells, undefined);
+  assert.deepEqual(out.grid.counts.draft, { open: 2, 'in-flight': 0, delivered: 12 });
+  assert.deepEqual(out.grid.driftIds, { 'draft→delivered': ids(12) });
+  assert.deepEqual(out.upkeep.counts, { drift: 12, unclosed: 3, recordGaps: 0 });
+  assert.deepEqual([out.upkeep.drift.length, out.upkeep.unclosed.length], [10, 3]);
+  assert.match(out.upkeep.more, /pass full: true/);
+});
+
+test('read actions run when started through a symbolic link', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ae-link-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  symlinkSync(moduleDir, join(dir, 'module'));
+  for (const script of ['history', 'in-flight', 'status', 'drift', 'show']) {
+    // Each answers or refuses (show without input refuses); before the fix each exited 0 silently.
+    const r = spawnSync(process.execPath, [join(dir, 'module/scripts', `${script}.mjs`)], { cwd: dir, input: '', encoding: 'utf8', env: { ...process.env, RZM: '/nonexistent' } });
+    assert.ok((r.stdout + r.stderr).trim(), `${script} printed nothing (exit ${r.status})`);
+  }
 });

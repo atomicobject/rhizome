@@ -2,6 +2,7 @@ description: Where the authored record disagrees with Git, pull requests, and th
 inputs:
   effort: { kind: string }
   refresh: { kind: bool }
+  full: { kind: bool }
 run:
   command: [node, "{module}/scripts/drift.mjs"]
 timeout: 90s

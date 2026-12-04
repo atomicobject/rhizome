@@ -97,6 +97,8 @@ test('an apply reuses the preview\'s clock, so a later clock still matches the p
   ok(action(root, 'effort-close', { ...close, 'dry-run': false, plan: closePreview.plan }, LATER));
   assert.match(read(root, PLANNED), /^closed-at: "2026-12-04T15:30:00Z"$/m);
 
+  const huge = action(root, 'decision-record', { target: PLANNED, title: 'Board by row', status: 'proposed', 'dry-run': false, plan: `abc.${'9'.repeat(20)}` });
+  assert.deepEqual([huge.status, /files changed since the preview/.test(huge.stderr)], [2, true], 'a malformed plan refuses, not throws');
   const noPlan = action(root, 'decision-record', { target: PLANNED, title: 'Board by row', status: 'proposed', 'dry-run': false });
   assert.equal(noPlan.status, 2);
   assert.match(noPlan.stderr, /needs the plan from a preview/);
@@ -170,6 +172,8 @@ test('effort-close applies minimal edits, flips only named frozen stories, and i
   const rerun = ok(action(root, 'effort-close', { ...input, 'dry-run': false }));
   assert.deepEqual(rerun.edits, []);
   assert.match(rerun.notes[0], /already closed/);
+  assert.deepEqual(ok(action(root, 'effort-close', { effort: input.effort, 'pull-requests': ['12', '#12'] })).edits, [], '12 and #12 are the recorded #12');
+  assert.deepEqual(ok(action(root, 'effort-close', { effort: input.effort, 'pull-requests': ['13', '#13'] })).edits.map((e) => e.after), ['pull-requests: ["#12","#13"]']);
 });
 
 test('settle lists stories frozen into landed complete efforts and flips them', () => {
@@ -191,13 +195,32 @@ test('settle lists stories frozen into landed complete efforts and flips them', 
   assert.equal(row.status, 'ready');
   assert.equal(row.efforts[0].id, 'EFF-2026-11-09-10-03');
   assert.match(row.efforts[0].landed, /^[0-9a-f]{12}$/);
-  assert.deepEqual(row.efforts[0].pullRequests, ['#1'], 'the commit that added the effort file names its pull request');
+  assert.deepEqual([row.efforts[0].pullRequests, row.efforts[0].prSource], [['#1'], 'closure'], 'added complete: the adding commit is also the closing one');
   assert.deepEqual(preview.edits.map((e) => e.after), ['- status:: satisfied']);
 
   assert.deepEqual(ok(action(root, 'settle', { stories: ['SPEC-9001-US1'] })).edits, []);
   ok(action(root, 'settle', { 'dry-run': false, plan: preview.plan }));
   assert.match(read(root, SPEC), /### US3[\s\S]*?- status:: satisfied/);
   assert.deepEqual(ok(action(root, 'settle', {})).stories, []);
+});
+
+test('a whole-corpus settle lists a capped sample beside counts; its plan applies every edit', () => {
+  const root = repo({ gitInit: true });
+  const complete = 'docs/efforts/2026-11-09-10-03-harbor.md';
+  const ns = Array.from({ length: 22 }, (_, i) => i + 10);
+  writeFileSync(join(root, SPEC), read(root, SPEC) + ns.map((n) => `\n### US${n} - Story ${n}\n\n- id:: ^SPEC-9001-US${n}\n- status:: ready\n`).join(''));
+  writeFileSync(join(root, complete), read(root, complete).replace('|Satisfied story D]]', `|Satisfied story D]]\n${ns.map((n) => `- [[${SPEC}#^SPEC-9001-US${n}|US${n}]]`).join('\n')}`));
+  sh(root, 'commit', '-q', '-am', 'Freeze 22 stories (#9)');
+
+  const preview = ok(action(root, 'settle', {}));
+  assert.deepEqual([preview.stories.length, preview.edits.length], [20, 20]);
+  assert.deepEqual(preview.counts, { stories: 22, link: 22, text: 0, edits: 22, bySpec: { [SPEC]: 22 } });
+  assert.match(preview.notes.join('\n'), /showing 20 of 22 stories and 20 of 22 edits; pass full: true/);
+  const full = ok(action(root, 'settle', { full: true }));
+  assert.deepEqual([full.stories.length, full.edits.length, full.plan], [22, 22, preview.plan]);
+  assert.equal(ok(action(root, 'settle', { stories: ns.map((n) => `SPEC-9001-US${n}`) })).stories.length, 22, 'naming stories lists them all');
+  ok(action(root, 'settle', { 'dry-run': false, plan: preview.plan }));
+  assert.equal((read(root, SPEC).match(/- status:: satisfied/g) ?? []).length, 23, 'all 22 flipped, beside the satisfied US4');
 });
 
 test('settle refuses without landing evidence', () => {
@@ -220,8 +243,12 @@ test('settle reads frozen scope from the default branch with the model\'s reader
   sh(root, 'commit', '-q', '-am', 'widen scope on a branch');
 
   const preview = ok(action(root, 'settle', {}));
-  assert.deepEqual(preview.stories.map((r) => r.story), ['SPEC-9001-US3']);
+  assert.deepEqual(preview.stories.map((r) => [r.story, r.evidence]), [['SPEC-9001-US3', 'text']]);
+  assert.deepEqual(preview.edits, [], 'a plain-text id is listed, not flipped in bulk');
+  assert.match(preview.notes.join('\n'), /frozen only as plain-text ids and not flipped; name them in stories to settle them: SPEC-9001-US3/);
+  assert.deepEqual(ok(action(root, 'settle', { stories: ['SPEC-9001.US3'] })).edits.map((e) => e.after), ['- status:: satisfied'], 'naming it settles it');
   assert.deepEqual(ok(action(root, 'settle', { effort: complete })).stories.map((r) => r.story), ['SPEC-9001-US3']);
+  assert.deepEqual(ok(action(root, 'settle', { effort: `[[${complete.replace(/\.md$/, '')}|the harbor effort]]` })).stories.map((r) => r.story), ['SPEC-9001-US3'], 'a wikilink names the effort');
   assert.match(ok(action(root, 'settle', { effort: 'EFF-NOPE' })).refused[0], /no effort on main matches EFF-NOPE/);
 
   writeFileSync(join(root, PLANNED), read(root, PLANNED).replace(link(1, 'Story A'), `Explicitly excluded:\n${link(1, 'Story A')}`));
@@ -335,4 +362,98 @@ test('a write that fails on its second file leaves the first untouched', { skip:
     chmodSync(specDir, 0o755);
   }
   assert.equal(read(root, PLANNED), effort);
+});
+
+test('a link label, a duplicate frozen section, or a range never selects a story', () => {
+  const root = repo({ gitInit: true });
+  // Closure: the frozen link targets US1 and its label mentions US2.
+  writeFileSync(join(root, PLANNED), read(root, PLANNED).replace('|Story A]]', '|Story A, after SPEC-9001-US2]]'));
+  const close = ok(action(root, 'effort-close', { effort: PLANNED, satisfy: ['SPEC-9001-US2'], 'carry-forward': 'x' }));
+  assert.match(close.refused.at(-1), /SPEC-9001-US2 is not frozen into/);
+
+  // Settlement: a complete workspace with two frozen story sections, and a complete note naming a range.
+  const entry = 'docs/efforts/harbor-duplicate/2026-11-09-11-05-effort.html';
+  writeFileSync(join(root, entry), read(root, entry).replace('"status": "active"', '"status": "complete"'));
+  const complete = 'docs/efforts/2026-11-09-10-03-harbor.md';
+  writeFileSync(join(root, complete), read(root, complete).replace('|Satisfied story D]]', '|Satisfied story D]]\n\nAll of SPEC-9001 (`^SPEC-9001-US1` through `^SPEC-9001-US3`).'));
+  sh(root, 'commit', '-q', '-am', 'close the duplicate workspace (#8)');
+  const preview = ok(action(root, 'settle', {}));
+  assert.deepEqual(preview.stories, [], 'neither duplicate section nor a range endpoint is read');
+  assert.match(preview.notes.join('\n'), /EFF-2026-11-09-11-05: frozen scope not read \(2 Stories In Scope \(Frozen\) sections; neither is read\)/);
+  assert.match(preview.notes.join('\n'), /EFF-2026-11-09-10-03 names a story range/);
+  writeFileSync(join(root, PLANNED), read(root, PLANNED).replace('## Plan Approval', '## Stories In Scope (Frozen)\n\n[[docs/specs/experience/harbor-booking.md#^SPEC-9001-US2|Story B]]\n\n## Plan Approval'));
+  assert.match(ok(action(root, 'effort-close', { effort: PLANNED, satisfy: ['SPEC-9001-US1'], 'carry-forward': 'x' })).refused.at(-1), /more than one Stories In Scope \(Frozen\) section/);
+});
+
+test('settle cites the delivering pull request, never one that only added a planned effort', () => {
+  const root = repo({ gitInit: true });
+  writeFileSync(join(root, PLANNED), read(root, PLANNED).replace('status: planned', 'status: complete'));
+  sh(root, 'commit', '-q', '-am', 'Close the harbor effort (#7)');
+  const closed = ok(action(root, 'settle', {}));
+  const [row] = closed.stories;
+  assert.deepEqual([row.story, row.efforts[0].pullRequests, row.efforts[0].prSource], ['SPEC-9001-US1', ['#7'], 'closure']);
+  assert.notEqual(row.efforts[0].landed, row.efforts[0].closed, 'landed in the seed commit, closed later');
+  assert.match(closed.edits[0].summary, /delivered by EFF-2026-11-09-10-01 \(closed in #7\)/);
+
+  writeFileSync(join(root, PLANNED), read(root, PLANNED).replace('No runtime delivery acceptance is claimed.', 'Delivered in #5 and [#6](https://example.test/o/r/pull/6); see ^SPEC-9001-US1.'));
+  sh(root, 'commit', '-q', '-am', 'Record delivery (#8)');
+  assert.deepEqual(ok(action(root, 'settle', {})).stories[0].efforts[0].pullRequests, ['#5', '#6'], 'Actual Delivered names them');
+
+  writeFileSync(join(root, PLANNED), read(root, PLANNED).replace('status: complete', 'status: complete\npull-requests: ["41"]'));
+  sh(root, 'commit', '-q', '-am', 'Record pull requests');
+  const recorded = ok(action(root, 'settle', {})).stories[0].efforts[0];
+  assert.deepEqual([recorded.pullRequests, recorded.prSource], [['#41'], 'recorded']);
+
+  // A complete effort whose closing commit names no pull request says so.
+  const direct = repo({ gitInit: true });
+  writeFileSync(join(direct, PLANNED), read(direct, PLANNED).replace('status: planned', 'status: complete'));
+  sh(direct, 'commit', '-q', '-am', 'close directly');
+  const unknown = ok(action(direct, 'settle', {}));
+  assert.deepEqual(unknown.stories[0].efforts[0].prSource, 'unknown');
+  assert.match(unknown.edits[0].summary, /\(pull request unknown\)/);
+});
+
+test('write actions refuse a record folder that is itself a link out of the repository', { skip: process.platform === 'win32' && 'symlinks need privileges' }, () => {
+  const root = repo();
+  const outside = mkdtempSync(join(tmpdir(), 'ae-outside-'));
+  roots.push(outside);
+  cpSync(join(root, 'docs'), join(outside, 'docs'), { recursive: true });
+  rmSync(join(root, 'docs/efforts'), { recursive: true });
+  rmSync(join(root, 'docs/specs'), { recursive: true });
+  symlinkSync(join(outside, 'docs/efforts'), join(root, 'docs/efforts'));
+  symlinkSync(join(outside, 'docs/specs'), join(root, 'docs/specs'));
+  const before = read(root, PLANNED);
+  assert.match(ok(action(root, 'effort-close', { effort: 'EFF-2026-11-09-10-01', 'carry-forward': 'deferred by the lead' })).refused[0], /no effort found/, 'id lookup');
+  assert.match(ok(action(root, 'decision-record', { target: 'SPEC-9001', title: 'Escape', status: 'proposed' })).refused[0], /no spec, effort, or decision log found/);
+  const created = ok(action(root, 'effort-new', { title: 'Escape', summary: 'Y', stories: ['SPEC-9001-US1'] }));
+  assert.deepEqual(created.edits, []);
+  assert.match(created.refused.join('; '), /no user story found for SPEC-9001-US1/, 'story index enumeration');
+  assert.equal(readFileSync(join(outside, PLANNED), 'utf8'), before);
+});
+
+test('effort-close needs a carry-forward that gives a reason, and an owed check\'s own assignee', () => {
+  const root = repo();
+  const base = read(root, PLANNED).replace('- [ ] Inspect the installed experience.', '- [ ] Inspect the installed experience.\nCarried forward:');
+  writeFileSync(join(root, PLANNED), base);
+  assert.ok(ok(action(root, 'effort-close', { effort: PLANNED })).refused.some((r) => /closure item\(s\) unchecked/.test(r)), 'a bare label waives nothing');
+  assert.match(ok(action(root, 'effort-close', { effort: PLANNED, 'carry-forward': 'n/a' })).refused.join(), /gives no reason/);
+
+  writeFileSync(join(root, PLANNED), base.replace('Carried forward:', 'Carried forward: deferred to release week by Pat Lee')
+    .replace('## Status', '## Owed Checks\n\n- [ ] Click through the booking flow #action-item\n  - [ ] Record the result #action-item\n    assignee:: [[Pat Lee]]\n\n## Status'));
+  const refused = ok(action(root, 'effort-close', { effort: PLANNED })).refused;
+  assert.deepEqual(refused.map((r) => r.replace(/\(line \d+\)/, '')), ['owed check without assignee:: : Click through the booking flow #action-item'], 'a nested item\'s assignee is its own');
+});
+
+test('accepting a proposal applies the decider\'s fields and shows what they replace', () => {
+  const root = repo();
+  writeFileSync(join(root, PLANNED), read(root, PLANNED).replace('## Status', '## Decisions\n\n- Board by row\n  status:: proposed\n  decided::\n  why:: Lower cost\n\n## Status'));
+  const accepted = apply(root, 'decision-record', { target: PLANNED, title: 'Board by row', status: 'accepted', by: '[[Pat Lee]]', why: 'Accessibility is required' });
+  assert.deepEqual(accepted.edits.map((e) => [e.before ?? null, e.after]), [
+    ['  status:: proposed', '  status:: accepted'],
+    ['  decided::', '  decided:: 2026-12-04'],
+    ['  why:: Lower cost', '  why:: Accessibility is required'],
+    [null, '  by:: [[Pat Lee]]'],
+  ]);
+  assert.match(read(root, PLANNED), /- Board by row\n {2}status:: accepted\n {2}decided:: 2026-12-04\n {2}why:: Accessibility is required\n {2}by:: \[\[Pat Lee\]\]/);
+  assert.match(ok(action(root, 'decision-record', { target: PLANNED, title: 'Pick a gate', status: 'proposed', by: 'Pat Lee' })).notes[0], /plain text, not a \[\[Person\]\] link/);
 });

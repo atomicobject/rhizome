@@ -276,6 +276,15 @@ test('ledgerRows, driftGrid, cadence, upkeep, and releaseWindow read the whole c
   assert.deepEqual(noTags.efforts.map(e => e.id), ['EFF-2']);
 });
 
+test('a branch-only effort reaches its spec through a bare-basename link or a story new on the branch', () => {
+  const branchEffort = (path, extra) => ({ name: `feature/${path}`, kinds: ['branch'], tip: 'f00', tipDate: '2026-12-02T10:00:00Z', worktree: null, pr: null, specs: [],
+    efforts: [{ path, change: 'added', id: path, name: path, status: 'active', stories: [], ...extra }] });
+  const live = { ...LIVE, refs: [branchEffort('docs/efforts/basename.md', { governingSpecs: ['booking.md'] }), branchEffort('docs/efforts/new-story.md', { stories: ['SPEC-0002-US1'] })] };
+  const rows = m.ledgerRows(m.buildContext(m.normalizePortfolio(DATA), live, HISTORY, { now: NOW }));
+  assert.ok(rows[0].efforts.some(e => e.id === 'docs/efforts/basename.md'), '[[booking]] resolves to SPEC-0001');
+  assert.ok(rows[1].efforts.some(e => e.id === 'docs/efforts/new-story.md'), 'SPEC-0002-US1 is new on the branch');
+});
+
 test('evidence edge cases: approval text, gates, grid precedence, dates, and owners', () => {
   assert.ok(m.approvalStated('Approved by Ada on 2026-12-01: "go ahead".'));
   for (const none of ['No approver recorded.', '<!-- guidance -->', '', 'Pending review.', '- not yet approved']) assert.ok(!m.approvalStated(none), none);
@@ -327,8 +336,8 @@ test('owedChecks lists open checks in efforts, overdue first, with authored or i
   assert.equal(rows[1].pr, '#12');
   assert.deepEqual(m.owedChecks(ctx, { user: 'people/Bo.md' }).map(r => r.effort.id), ['EFF-1'], 'unassigned checks stay visible to everyone');
 
-  const gaps = m.upkeep(ctx).recordGaps.filter(g => g.kind === 'owed-unassigned');
-  assert.deepEqual(gaps.map(g => [g.path, g.fix.route]), [['docs/efforts/e1.md', 'close']]);
+  const gaps = m.upkeep(ctx).recordGaps.filter(g => g.kind === 'owed-no-assignee' && g.key === 'docs/efforts/e1.md#item-10');
+  assert.deepEqual(gaps.map(g => [g.path, g.fix.route]), [['docs/efforts/e1.md', 'settle']]);
 });
 
 test('reviewRounds reads a review ledger table leniently', () => {
@@ -338,4 +347,60 @@ test('reviewRounds reads a review ledger table leniently', () => {
   assert.deepEqual(r.rounds.map(x => [x.round, x.reviewer, x.score, x.max, x.head]), [['1', 'Sol', 6.6, 10, 'abc1234'], ['2', 'Opus', 7.9, 10, 'def5678']]);
   assert.equal(m.reviewRounds('| Round | Verdict |\n|---|---|\n| 1 | approve |').scored, false);
   assert.deepEqual(m.reviewRounds('No table here.'), { rounds: [], scored: false });
+});
+
+test('frozen scope reads link targets and plain-id entries, not labels, prose, comments, examples, or ranges', () => {
+  const read = text => m.readFrozenScope(text);
+  assert.deepEqual(read('- [[s#^SPEC-1-US2|SPEC-1-US2]] (depends on SPEC-1-US7, which is not part of this effort)').stories, [{ id: 'SPEC-1-US2', evidence: 'link' }]);
+  assert.deepEqual(m.frozenStoryIds('[[docs/specs/h.md#^SPEC-9001-US1|Story A, see SPEC-9001-US2]]'), ['SPEC-9001-US1'], 'a link label is not scope');
+  assert.deepEqual(read('<!-- e.g. - SPEC-1.US9 -->\n```\n- SPEC-1.US8\n```\n- SPEC-1.US3 - title\n- [[s#^SPEC-1-US4-AC1|AC1]]\n- [x](spec.md#%5ESPEC-1-US5)\n- `SPEC-1.US6`: thing\n- SPEC-1.US10 (phase 1)'),
+    { stories: [{ id: 'SPEC-1-US3', evidence: 'text' }, { id: 'SPEC-1-US5', evidence: 'link' }, { id: 'SPEC-1-US6', evidence: 'text' }], ranges: [] });
+  const range = 'All eleven stories of SPEC-0126 (`^SPEC-0126-US1` through `^SPEC-0126-US11`).';
+  assert.deepEqual(read(range), { stories: [], ranges: [range] }, 'a range is not read as its endpoints');
+  assert.deepEqual(read('- SPEC-0131 US1–US3.').ranges, ['- SPEC-0131 US1–US3.']);
+
+  const data = structuredClone(DATA);
+  data.effort[0].storiesInScopeFrozen.content = `${range}\n- SPEC-0001.US2 - change`;
+  const ctx = m.buildContext(m.normalizePortfolio(data), null, HISTORY, { now: NOW });
+  assert.deepEqual(effort(ctx, 'EFF-1').frozenTextOnly, ['SPEC-0001-US2']);
+  assert.equal(m.storyState(story(ctx, 'SPEC-0001-US1'), ctx).key, 'ready', 'a range endpoint is not delivered');
+  assert.match(m.storyState(story(ctx, 'SPEC-0001-US2'), ctx).reason, /EFF-1 as a plain-text id/);
+  assert.deepEqual(m.upkeep(ctx).recordGaps.filter(g => g.kind === 'scope-range').map(g => g.path), ['docs/efforts/e1.md']);
+});
+
+test('one landed-delivery rule: a branch rewording a complete effort keeps its stories delivered, and Git\'s default copy decides', () => {
+  // EFF-1 is complete on main; an open-PR branch only rewords it.
+  const live = { ...LIVE, refs: [{ ...LIVE.refs[0], efforts: [{ path: 'docs/efforts/e1.md', change: 'modified', id: 'EFF-1', name: 'Book', status: 'complete', defaultStatus: 'complete', stories: ['SPEC-0001-US1', 'SPEC-0001-US2'] }] }] };
+  const ctx = m.buildContext(m.normalizePortfolio(DATA), live, HISTORY, { now: NOW });
+  assert.equal(m.effortPosition(effort(ctx, 'EFF-1'), ctx).key, 'in-review');
+  assert.equal(m.storyState(story(ctx, 'SPEC-0001-US1'), ctx).key, 'delivered');
+  assert.ok(m.driftGrid(ctx).cells.ready.delivered.includes('SPEC-0001-US1'));
+
+  // The index serves an uncommitted closure of EFF-2 that freezes US3; Git's default copy is still active.
+  const data = structuredClone(DATA);
+  data.effort[1].status = 'complete';
+  data.effort[1].storiesInScopeFrozen = { content: '- [[booking#^SPEC-0001-US3|Cancel]]' };
+  const history = { ...structuredClone(HISTORY), onDefault: {
+    'docs/efforts/e1.md': { status: 'complete', stories: ['SPEC-0001-US1', 'SPEC-0001-US2'], textStories: ['SPEC-0001-US2'] },
+    'docs/efforts/e2.md': { status: 'active', stories: [] }, 'docs/efforts/e4.md': { status: 'complete', stories: [] } } };
+  const dirty = m.buildContext(m.normalizePortfolio(data), null, history, { now: NOW });
+  assert.equal(m.statusOnDefault(effort(dirty, 'EFF-2'), dirty), 'active');
+  assert.equal(m.effortPosition(effort(dirty, 'EFF-2'), dirty).key, 'landed-open');
+  assert.equal(m.storyState(story(dirty, 'SPEC-0001-US3'), dirty).key, 'ready', 'an uncommitted closure delivers nothing');
+  assert.match(m.storyState(story(dirty, 'SPEC-0001-US2'), dirty).reason, /as a plain-text id/);
+  assert.equal(effort(m.buildContext(m.normalizePortfolio(data), null, { ...history, onDefault: { 'docs/efforts/e1.md': history.onDefault['docs/efforts/e1.md'] } }, { now: NOW }), 'EFF-2').onDefault, false,
+    'an effort missing from the default tip is not on the default branch');
+});
+
+test('a complete effort dates and cites the commit that closed it, not the one that added it', () => {
+  const history = { ...structuredClone(HISTORY), closures: { 'docs/efforts/e1.md': { sha: '555', date: '2026-11-28T09:00:00Z', pr: null } } };
+  const ctx = m.buildContext(m.normalizePortfolio(DATA), null, history, { now: NOW });
+  assert.deepEqual(m.ledgerRows(ctx)[0].efforts.find(e => e.id === 'EFF-1'), { id: 'EFF-1', name: 'Book', path: 'docs/efforts/e1.md', position: 'to-settle', date: '2026-11-28T09:00:00Z', source: 'git' });
+  assert.ok(m.upkeep(ctx).recordGaps.some(g => g.kind === 'no-pull-request' && g.path === 'docs/efforts/e1.md'), 'the planning pull request that added it is not delivery evidence');
+});
+
+test('only an affirmative approval counts', () => {
+  for (const yes of ['Approved by Ada on 2026-12-01: "go ahead".', 'No objections. Approved by Drew.', 'Not blocking; Drew approved the plan.', 'The user asked for it, authorizing this plan.']) assert.ok(m.approvalStated(yes), yes);
+  for (const no of ['Drew declined this revision and asked for a new plan.', 'Drew directed this work in chat.', '`plan-approved-by` stays unset until Drew approves.',
+    'Approved by Drew; an earlier revision was rejected.', 'Waiting for Drew to approve.', 'Changes requested by Ada.', '`plan-approved-by` is the field to fill.']) assert.ok(!m.approvalStated(no), no);
 });
