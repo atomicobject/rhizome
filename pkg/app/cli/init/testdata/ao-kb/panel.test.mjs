@@ -73,7 +73,7 @@ test("Recent keeps subjects newest first, once each, bounded", () => {
 });
 
 test("Recent records records and collections, never groups or the workspace", () => {
-  assert.equal(recentEntry({ kind: "group", group: "Knowledge" }), null);
+  assert.equal(recentEntry({ kind: "group", group: "Knowledge Base" }), null);
   assert.equal(recentEntry({ kind: "workspace" }), null);
   assert.equal(recentEntry({ kind: "standalone" }), null);
   assert.deepEqual(recentEntry({ kind: "type", type: "Source" }), { key: "type:Source", kind: "type", name: "Source" });
@@ -101,7 +101,7 @@ test("the locator's scope: a concept and its Related Concepts, an assertion's co
   assert.equal(assertion.mark, undefined);
   // A record the site does not know, or a page that is not a record, collapses the locator.
   assert.equal(locatorScope(site, ctx("ReferenceDoc", "docs/ref.md")), null);
-  assert.equal(locatorScope(site, { kind: "group", group: "Knowledge" }), null);
+  assert.equal(locatorScope(site, { kind: "group", group: "Knowledge Base" }), null);
   // Sources and artifacts wait for their scope read, then take its concepts.
   assert.equal(locatorScope(site, ctx("Source", "sources/meetings/kickoff.md")), undefined);
   const source = locatorScope(site, ctx("Source", "sources/meetings/kickoff.md"), {
