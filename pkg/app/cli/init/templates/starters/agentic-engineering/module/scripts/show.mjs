@@ -5,8 +5,7 @@
 //   echo '{"ref": "feature/x", "path": "docs/efforts/2026-01-01-10-00-x.md"}' | node .rhizome/modules/agentic-engineering/scripts/show.mjs
 
 import { posix } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { Refused, catFile, git, isGitRepo, runAction } from './lib/git.mjs';
+import { Refused, catFile, git, isGitRepo, isMain, runAction } from './lib/git.mjs';
 
 const MAX_BYTES = 512 * 1024;
 
@@ -35,6 +34,6 @@ export function show(root, input) {
   return { ref, sha, path, blob: obj.sha, truncated, text: obj.data.subarray(0, MAX_BYTES).toString('utf8') };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (isMain(import.meta.url)) {
   runAction(input => show(process.cwd(), input));
 }

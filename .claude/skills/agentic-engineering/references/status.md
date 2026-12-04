@@ -15,7 +15,7 @@ Use the risk classes in `docs/engineering/review-and-approval.md`; `docs/enginee
 - Never reopen a `complete` or `archived` effort. New work against a slice it delivered gets a new effort.
 - A spec edited while a `planned` or `active` effort holds it frozen needs a deviation on that effort or an explicit refreeze (`specify`, then `close`).
 - When plan approval is required but absent, stop before implementation and name the missing decision. Approval stated in the conversation counts; record it.
-- Setup gaps from `status` (bracketed placeholder commands in `docs/engineering/quality-gates.md`) are settled through `implement` before delivery that depends on them.
+- Setup gaps from `status` (bracketed placeholders in `docs/engineering/quality-gates.md` or `docs/engineering/review-and-approval.md`) are settled through `implement` before delivery that depends on them.
 
 ## Resume an effort
 

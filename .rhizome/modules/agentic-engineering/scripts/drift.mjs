@@ -1,16 +1,18 @@
 // drift: where the authored record disagrees with what Git, pull requests, and the graph show. With an
 // `effort` input (id or path) it compares one effort and its frozen stories; without one it covers the
 // whole corpus: the story drift grid, Upkeep rows with fix requests, and authored effort status against
-// derived position.
+// derived position. The whole-corpus answer gives the grid's counts, the drift cells' ids, and the first
+// LIMIT Upkeep rows of each kind; `full` gives every cell and row.
 //
 //   echo '{"effort": "EFF-2026-01-01-10-00"}' | node .rhizome/modules/agentic-engineering/scripts/drift.mjs
 
-import { pathToFileURL } from 'node:url';
 import { driftGrid, gateTrack, statusOnDefault, storyState, upkeep } from '../views/delivery/lib/model.mjs';
-import { Refused, runAction } from './lib/git.mjs';
+import { Refused, isMain, runAction } from './lib/git.mjs';
 import { loadContext } from './status.mjs';
 
-/** @param {string} root @param {{ effort?: string, refresh?: boolean, now?: string }} [opts] */
+const LIMIT = 10;
+
+/** @param {string} root @param {{ effort?: string, refresh?: boolean, full?: boolean, now?: string }} [opts] */
 export async function drift(root, opts = {}) {
   const { ctx, read } = await loadContext(root, opts);
   const rows = upkeep(ctx);
@@ -44,9 +46,31 @@ export async function drift(root, opts = {}) {
     statusByPosition[s] ??= {};
     statusByPosition[s][p] = (statusByPosition[s][p] ?? 0) + 1;
   }
-  return { read, grid: driftGrid(ctx), statusByPosition, upkeep: rows };
+  const result = { read, grid: driftGrid(ctx), statusByPosition, upkeep: rows };
+  return opts.full ? result : summarize(result);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  runAction(input => drift(process.cwd(), { effort: input.effort, refresh: Boolean(input.refresh) }));
+/**
+ * The whole-corpus answer without its long lists: each grid cell's count, the drift cells' ids, and the
+ * first `limit` Upkeep rows of each kind beside their counts.
+ * @param {{ grid: ReturnType<typeof driftGrid>, upkeep: ReturnType<typeof upkeep> } & Record<string, any>} result
+ */
+export function summarize({ grid, upkeep: rows, ...rest }, limit = LIMIT) {
+  const { cells, ...shape } = grid;
+  const counts = Object.fromEntries(Object.entries(cells).map(([r, cols]) => [r, Object.fromEntries(Object.entries(cols).map(([c, ids]) => [c, ids.length]))]));
+  const lists = /** @type {const} */ (['drift', 'unclosed', 'recordGaps']);
+  const cut = lists.some(k => rows[k].length > limit);
+  return {
+    ...rest,
+    grid: { ...shape, counts, driftIds: Object.fromEntries(grid.drift.map(([r, c]) => [`${r}→${c}`, cells[r][c]])) },
+    upkeep: {
+      counts: Object.fromEntries(lists.map(k => [k, rows[k].length])),
+      ...Object.fromEntries(lists.map(k => [k, rows[k].slice(0, limit)])),
+      ...(cut ? { more: `showing the first ${limit} rows of each kind; pass full: true for every row` } : {}),
+    },
+  };
+}
+
+if (isMain(import.meta.url)) {
+  runAction(input => drift(process.cwd(), { effort: input.effort, refresh: Boolean(input.refresh), full: Boolean(input.full) }));
 }

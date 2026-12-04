@@ -2,6 +2,7 @@ description: "List stories delivered but not settled (frozen into a complete eff
 inputs:
   stories: { kind: list }
   effort: { kind: string }
+  full: { kind: bool }
   dry-run: { kind: bool }
   plan: { kind: string }
 run:

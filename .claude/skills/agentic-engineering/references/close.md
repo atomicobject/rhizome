@@ -18,11 +18,11 @@ When reusable knowledge changed, update its smallest durable home (the governing
 4. Preview, then apply after the user has seen the edits:
 
 ```bash
-rzm agentic-engineering effort-close --effort <id or path> --satisfy <story-id> [--pull-requests <#N>] [--carry-forward "<reason and authority>"]
+rzm agentic-engineering effort-close --effort <id or path> --satisfy <story-id> [--pull-requests <N>] [--carry-forward "<reason and authority>"]
 rzm agentic-engineering effort-close ... --dry-run false --plan <plan from the preview>
 ```
 
-Closing comes before the pull request exists, so leave out `--pull-requests` then and rerun `effort-close --effort <id> --pull-requests <#N>` once the number exists; it only adds the number. It refuses while Actual Delivered is empty, closure items are unchecked without a carry-forward reason, or an owed check has no assignee. Name in `satisfy` only stories whose whole applicable scope was delivered and accepted; a partial slice stays as it is.
+Closing comes before the pull request exists, so leave out `--pull-requests` then and rerun `effort-close --effort <id> --pull-requests <N>` once the number exists; it only adds the number. Pass the bare number (`41`): in a shell, `#41` starts a comment and drops the rest of the line. It refuses while Actual Delivered is empty, closure items are unchecked without a carry-forward reason, or an owed check has no assignee. Name in `satisfy` only stories whose whole applicable scope was delivered and accepted; a partial slice stays as it is.
 
 5. Commit the closure with the work, under `docs/engineering/release.md` and `docs/engineering/quality-gates.md`. The pull request body carries why, what changed, verification, the review ledger summary, and the owed checks. Completion does not authorize merging; `docs/engineering/review-and-approval.md` says who merges.
 
