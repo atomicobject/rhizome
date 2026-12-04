@@ -459,3 +459,14 @@ test('accepting a proposal applies the decider\'s fields and shows what they rep
   assert.match(read(root, PLANNED), /- Board by row\n {2}status:: accepted\n {2}decided:: 2026-12-04\n {2}why:: Accessibility is required\n {2}by:: \[\[Pat Lee\]\]/);
   assert.match(ok(action(root, 'decision-record', { target: PLANNED, title: 'Pick a gate', status: 'proposed', by: 'Pat Lee' })).notes[0], /plain text, not a \[\[Person\]\] link/);
 });
+
+test('effort-new refuses when the template has no section for the stories it was asked to freeze', { skip: process.platform === 'win32' && 'the fake rzm is a shell script' }, () => {
+  const root = repo();
+  const template = 'docs/efforts/templates/effort.md.template';
+  writeFileSync(join(root, template), read(root, template).replace('## Stories In Scope (Frozen)', '## Scope'));
+  const input = { title: 'Lost scope', summary: 'Y', stories: ['SPEC-9001-US3'] };
+  const r = ok(action(root, 'effort-new', input));
+  assert.deepEqual(r.edits, []);
+  assert.match(r.refused[0], /no "## Stories In Scope \(Frozen\)" section, so the 1 selected link\(s\) cannot be frozen/);
+  assert.equal(action(root, 'effort-new', { ...input, 'dry-run': false, plan: r.plan }).status, 2, 'nothing applies');
+});

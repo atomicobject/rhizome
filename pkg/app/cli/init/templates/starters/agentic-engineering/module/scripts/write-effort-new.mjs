@@ -70,12 +70,14 @@ run((input) => {
     return `- ${link(s)}${updated ? ` (last updated ${updated})` : ''}`;
   });
   const storyLines = selected.map((s) => `- [[${s.spec.replace(/\.md$/, '')}#^${s.id}|${s.id}]]${s.summary ? `: ${s.summary}` : ''}`);
-  for (const [heading, body] of [['Spec Set (Frozen)', specLines.length ? specLines : ['No specs selected.']],
-    ['Stories In Scope (Frozen)', storyLines.length ? storyLines : ['No stories selected.']]]) {
+  for (const [heading, chosen] of [['Spec Set (Frozen)', specLines], ['Stories In Scope (Frozen)', storyLines]]) {
     const range = sectionRange(lines, heading);
-    if (range) lines.splice(range.body, range.end - range.body, '', ...body, '');
-    else plan.notes.push(`${TEMPLATE} has no "## ${heading}" section; the frozen links were not written`);
+    if (range) lines.splice(range.body, range.end - range.body, '', ...(chosen.length ? chosen : [`No ${heading.startsWith('Spec') ? 'specs' : 'stories'} selected.`]), '');
+    // Selected records the note cannot hold would be dropped from the frozen scope, so that refuses.
+    else if (chosen.length) plan.refused.push(`${TEMPLATE} has no "## ${heading}" section, so the ${chosen.length} selected link(s) cannot be frozen; add the section to the template`);
+    else plan.notes.push(`${TEMPLATE} has no "## ${heading}" section; nothing was selected for it`);
   }
+  if (plan.refused.length) return plan.finish(input);
   plan.create(path, lines.join('\n'), `Create ${id} "${title}" (planned) freezing ${specs.length} spec(s) and ${selected.length} story(ies)`);
   plan.finish(input, { id, path });
 });
