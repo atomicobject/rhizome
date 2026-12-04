@@ -2,7 +2,7 @@ apiVersion: rhizome.skill-overlay.v1
 id: complex-domain.effort-new
 targetSkill: agentic-engineering
 fragments:
-  - file: references/effort-setup.md
+  - file: references/effort.md
     slot: scope.additional-context
     op: append
     order: 10

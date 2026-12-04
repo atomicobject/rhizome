@@ -207,10 +207,8 @@ func TestAgenticEngineeringExperienceHooksStripAndTargetExtensions(t *testing.T)
 		require.Equal(t, "stripped_empty_slot", entry.Outcome)
 	}
 
-	for _, filePath := range []string{"references/alignment.md", "references/reconciliation.md"} {
-		file := requireSkillTemplateFile(t, requireSkillTemplate(t, skills, "agentic-engineering"), filePath)
-		require.NotContains(t, string(file.Content), "rzm:skill-slot")
-	}
+	closeFile := requireSkillTemplateFile(t, requireSkillTemplate(t, skills, "agentic-engineering"), "references/close.md")
+	require.NotContains(t, string(closeFile.Content), "rzm:skill-slot")
 
 	rawSkills, err := loadStarterSkillTemplates(templateAgenticEngineering)
 	require.NoError(t, err)
@@ -224,13 +222,13 @@ func TestAgenticEngineeringExperienceHooksStripAndTargetExtensions(t *testing.T)
 			TargetSkill: "agentic-engineering",
 			Fragments: []skilloverlay.Fragment{
 				{
-					File:    "references/alignment.md",
+					File:    "references/close.md",
 					Slot:    "alignment.additional-context",
 					Op:      skilloverlay.Append,
 					Content: "Alignment extension fragment.",
 				},
 				{
-					File:    "references/reconciliation.md",
+					File:    "references/close.md",
 					Slot:    "reconciliation.additional-targets",
 					Op:      skilloverlay.Append,
 					Content: "Reconciliation extension fragment.",
@@ -241,14 +239,15 @@ func TestAgenticEngineeringExperienceHooksStripAndTargetExtensions(t *testing.T)
 	require.NoError(t, err)
 
 	router := requireSkillTemplate(t, rendered, "agentic-engineering")
-	alignment := string(requireSkillTemplateFile(t, router, "references/alignment.md").Content)
-	reconciliation := string(requireSkillTemplateFile(t, router, "references/reconciliation.md").Content)
-	require.Contains(t, alignment, "Alignment extension fragment.")
-	require.NotContains(t, alignment, "Reconciliation extension fragment.")
-	require.Contains(t, reconciliation, "Reconciliation extension fragment.")
-	require.NotContains(t, reconciliation, "Alignment extension fragment.")
-	require.NotContains(t, alignment, "rzm:skill-slot")
-	require.NotContains(t, reconciliation, "rzm:skill-slot")
+	// Both hooks live in the close reference: alignment under Align, reconciliation under Reconcile durable docs.
+	closing := string(requireSkillTemplateFile(t, router, "references/close.md").Content)
+	align := strings.Index(closing, "Alignment extension fragment.")
+	reconcile := strings.Index(closing, "Reconciliation extension fragment.")
+	require.Positive(t, align)
+	require.Greater(t, strings.Index(closing, "## Reconcile durable docs"), align)
+	require.Greater(t, reconcile, strings.Index(closing, "## Reconcile durable docs"))
+	require.Less(t, reconcile, strings.Index(closing, "## Record and close"))
+	require.NotContains(t, closing, "rzm:skill-slot")
 }
 
 func TestAgenticEngineeringInstalledDocsValidateReferenceFieldsAndEffortLinks(t *testing.T) {

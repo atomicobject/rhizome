@@ -3,7 +3,7 @@ type: TechnicalSpec
 summary: "Defines render-time skill template overlay slots so starter templates can inject or override bounded workflow guidance in built-in Rhizome skill templates without forking whole skills."
 id: SPEC-0063
 spec-status: active
-last-updated: 2026-09-29
+last-updated: 2026-12-04
 aliases:
   - SPEC-0063
   - Skill template overlays
@@ -81,7 +81,7 @@ apiVersion: rhizome.skill-overlay.v1
 id: complex-domain-specify
 targetSkill: agentic-engineering
 fragments:
-  - file: references/specification.md
+  - file: references/specify.md
     slot: context.after-discovery
     op: append
     order: 20
@@ -156,13 +156,13 @@ fragments:
 
 ### Complex-Domain Overlay Contract
 
-- `complex-domain` SHOULD overlay the `agentic-engineering` specification reference to require domain/requirement context packs before creating or changing specs.
-- `complex-domain` SHOULD overlay the `agentic-engineering` effort-setup reference to preserve material upstream requirement/domain context alongside frozen spec and story scope.
-- `complex-domain` SHOULD overlay the `agentic-engineering` planning reference to require requirement trace packs before architecture, phase, test, or foundation decisions.
-- `complex-domain` SHOULD overlay the `agentic-engineering` implementation reference to check linked requirements before coding, investigation, or tests and to record domain mismatches for `domain-backport`.
-- `complex-domain` SHOULD overlay the `agentic-engineering` compounding reference's `routing.additional-compounding` slot to capture repeated domain/traceability friction as durable future-capacity work.
+- `complex-domain` SHOULD overlay the `agentic-engineering` specify reference (`references/specify.md`) to require domain/requirement context packs before creating or changing specs.
+- `complex-domain` SHOULD overlay the `agentic-engineering` effort reference (`references/effort.md`) to preserve material upstream requirement/domain context alongside frozen spec and story scope.
+- `complex-domain` SHOULD overlay the `agentic-engineering` plan reference (`references/plan.md`) to require requirement trace packs before architecture, phase, test, or foundation decisions.
+- `complex-domain` SHOULD overlay the `agentic-engineering` implement reference (`references/implement.md`) to check linked requirements before coding, investigation, or tests and to record domain mismatches for `domain-backport`.
+- `complex-domain` SHOULD overlay the `routing.additional-compounding` slot in the `agentic-engineering` close reference (`references/close.md`) to capture repeated domain/traceability friction as durable future-capacity work.
 - `complex-domain` MAY overlay `ingest-transcript` to route domain-heavy source material into requirement-source extraction.
-- `agentic-engineering` exposes the extension slot `alignment.additional-context` in `references/alignment.md` after classification of findings, and `reconciliation.additional-targets` in `references/reconciliation.md` after selection of the smallest durable home. `complex-domain` may consume these hooks for affected domain evidence and reconciliation targets, reusing current context and preserving authority boundaries. Empty hooks add no behavior to Agentic Engineering alone.
+- `agentic-engineering` exposes the extension slots `alignment.additional-context` (after classification of findings) and `reconciliation.additional-targets` (after selection of the smallest durable home) in `references/close.md`. `complex-domain` may consume these hooks for affected domain evidence and reconciliation targets, reusing current context and preserving authority boundaries. Empty hooks add no behavior to Agentic Engineering alone.
 - `domain-backport` owns delivery-to-domain reconciliation for requirements, domain types, processes, workflows, sources, and related action items. It is a complex-domain skill, not an Agentic Engineering overlay target.
 - These overlays MUST read as native workflow instructions in the final skill. They MUST NOT mention installation conditionals.
 
@@ -214,7 +214,7 @@ fragments:
   - `agentic-engineering,complex-domain` renders the same effective skill output as `complex-domain` plus explicit Agentic Engineering selection, modulo resolved-template explanation.
   - overlays render consistently into the canonical `.agents` tree and the enabled `.claude` mirror.
   - a broken overlay fails before partial skill writes.
-- Golden tests SHOULD cover the `agentic-engineering` router and its specification, planning, and implementation references with and without complex-domain overlays.
+- Golden tests SHOULD cover the `agentic-engineering` router and its specify, plan, implement, and close references with and without complex-domain overlays.
 - Debug tests SHOULD prove the init log or manifest names applied overlays without embedding full skill bodies.
 
 ## User Stories
