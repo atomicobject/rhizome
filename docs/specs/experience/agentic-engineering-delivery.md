@@ -38,7 +38,7 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 
 - id:: ^SPEC-0143-US1
 - summary:: A lead opens Delivery Home and sees a ranked, capped list of what needs a person now, each row naming its evidence, followed by work in flight, the state of the contracts, and what shipped since the last release.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -51,7 +51,7 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 
 - id:: ^SPEC-0143-US2
 - summary:: Work › In flight lists every effort that exists on a branch, worktree, or open pull request but not yet on the default branch, with its derived position and gate track, and opens a branch-only effort read straight from Git.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -65,7 +65,7 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 
 - id:: ^SPEC-0143-US3
 - summary:: Work › Owed checks lists the open human checks carried by efforts, and Work › Shipped shows landed efforts by week with release boundaries.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -76,7 +76,7 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 
 - id:: ^SPEC-0143-US4
 - summary:: Specs › Ledger shows every spec as a row of story cells colored by derived delivery state with its efforts on a shared time axis, and a spec page shows each story's authored and derived state, its criteria, and the effort and pull request that delivered it.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -89,7 +89,7 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 
 - id:: ^SPEC-0143-US5
 - summary:: Decisions › Waiting, Log, and Open questions show decisions recorded inside specs, efforts, and decision logs, and an agent can record a decision in the human's words.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -102,7 +102,7 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 
 - id:: ^SPEC-0143-US6
 - summary:: Upkeep shows where the record disagrees with the evidence, as a drift grid of authored against derived story state and lists of unclosed efforts and record gaps, each with a previewed fix an agent can apply.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -114,7 +114,7 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 
 - id:: ^SPEC-0143-US7
 - summary:: An effort page leads with its outcome, position, gate track, pull requests, delivered stories, owed checks, and decisions, and keeps the plan, frozen scope, review ledger, and execution log behind progressive disclosure.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -126,7 +126,7 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 
 - id:: ^SPEC-0143-US8
 - summary:: The panel finds any spec, story, or effort by id, title, or alias, shows context for the current record, and keeps recent visits, and a trace page follows one record across specs, stories, efforts, pull requests, and citing code.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -137,7 +137,7 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 
 - id:: ^SPEC-0143-US9
 - summary:: Module actions read the desk, work in flight, landing history, files at a ref, and drift, and preview then apply effort creation, closure, settling, and decision records, through views, agents, and the command line alike.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -150,7 +150,7 @@ This contract replaces the buckets with two rules. **Evidence places the record*
 
 - id:: ^SPEC-0143-US10
 - summary:: The agentic-engineering skill is a short router that starts from the status action and routes to one reference per activity, covering specify, explore, effort, plan, implement, review, close, settle, and decide, with team tools named in policy tables.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
