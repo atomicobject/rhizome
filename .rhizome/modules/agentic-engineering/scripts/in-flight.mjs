@@ -298,9 +298,18 @@ export async function inFlight(root, opts = {}) {
     const obj = materials.get(material(tip, c));
     return obj?.type === 'blob' ? frozenSections(obj.data.toString('utf8')) : { stories: [], scopeUnread: `selected material ${parsed[c.blob].frozenScopePath} not found` };
   };
+  // When each effort record last changed on its ref, which a later unrelated commit does not move.
+  // Cached by tip and path, like the tip's changes.
+  const changedAt = {};
+  const lastChange = (tip, path) => {
+    const key = `${tip}:${path}`;
+    changedAt[key] = old.changedAt?.[key] ?? (git(root, ['log', '-1', '--format=%cI', tip, '--', path]).trim() || null);
+    return changedAt[key];
+  };
   const out = changed.map(r => {
     const changes = r.unread ? [] : liveChanges(r);
-    const pick = kind => changes.filter(c => recordKind(c.path) === kind).map(c => ({ path: c.path, change: c.change, blob: c.blob, ...parsed[c.blob], ...(kind === 'effort' ? scopeAt(r.tip, c) : {}),
+    const pick = kind => changes.filter(c => recordKind(c.path) === kind).map(c => ({ path: c.path, change: c.change, blob: c.blob, ...parsed[c.blob],
+      ...(kind === 'effort' ? { ...scopeAt(r.tip, c), changedAt: lastChange(r.tip, c.path) } : {}),
       ...(kind === 'effort' && c.change === 'modified' ? { defaultStatus: parsed[onDefault.get(c.path)]?.status ?? null } : {}) }));
     return {
       name: r.name, kinds: r.kinds, tip: r.tip, tipDate: dates.get(r.tip) ?? null, worktree: r.worktree, pr: r.pr,
@@ -316,6 +325,7 @@ export async function inFlight(root, opts = {}) {
     landed: { tip: base.tip, blobs: [...landed.blobs], touched: Object.fromEntries(landed.touched) },
     tips: Object.fromEntries(Object.entries(tipChanges)),
     blobs: Object.fromEntries([...used, ...bases].filter(c => c.blob).map(c => [c.blob, parsed[c.blob]])),
+    changedAt,
   });
   return {
     read: { git: true, gh: !ghReason, reason: ghReason },

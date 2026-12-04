@@ -39,7 +39,7 @@
  *   defaultCopy(effort, ctx)            The effort as committed on the default branch (status, frozen stories), or null.
  *                                       One landed-delivery rule: a story is delivered by an effort whose default copy is
  *                                       complete and freezes it, whatever a branch or the served checkout says.
- *   Helpers: readFrozenScope(text), frozenStoryIds(text), checklistCounts(text), owedKind(title), owedKindOf(title), decisionHeading(title),
+ *   Helpers: readFrozenScope(text), frozenStoryIds(text), checklistItems(text), checklistCounts(text), owedKind(title), owedKindOf(title), decisionHeading(title),
  *            approvalStated(text), parseFrontmatter(text), sectionText(markdown, heading), sectionTexts(markdown, heading),
  *            personMatches(person, user), retiredSpec(spec), humanOnly(kind) (HUMAN_ONLY_KINDS: owed checks no agent can do).
  *
@@ -99,7 +99,7 @@ export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
  * @typedef {{ path: string, change: string, id: string | null, name: string | null, status: string | null,
  *   defaultStatus?: string | null, createdAt?: string | null, stories?: string[] | null, governingSpecs?: string[], closure?: Checklist | null,
  *   openActionItems?: number | null, planApprovedBy?: string | null, planApprovalSection?: boolean,
- *   textStories?: string[], scopeRanges?: string[], scopeUnread?: string }} RefEffort
+ *   textStories?: string[], scopeRanges?: string[], scopeUnread?: string, changedAt?: string | null }} RefEffort
  * @typedef {{ name: string, kinds: string[], tip: string, tipDate: string | null, worktree: string | null,
  *   pr: PullRequest | null, efforts: RefEffort[], specs: object[], unread?: string }} LiveRef
  * @typedef {{ read: { git: boolean, gh: boolean, reason: string | null }, defaultBranch: string | null, refs: LiveRef[],
@@ -168,10 +168,24 @@ export function frozenStoryIds(text) {
   return readFrozenScope(text).stories.map(s => s.id);
 }
 
-/** Checkbox counts in Markdown text. */
+/** A story id without the block-anchor caret (`^SPEC-1-US2`) a section item may carry. @param {string} id */
+export const bareId = id => id.replace(/^\^/, '');
+
+/** Task-list items in Markdown text (`-`, `*`, `+`, `1.`, or `1)` markers), outside fenced code blocks. */
+export function checklistItems(text) {
+  let fence = false;
+  return String(text ?? '').split('\n').flatMap(line => {
+    if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence;
+    const m = fence ? null : line.match(/^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]/);
+    return m ? [{ line, checked: m[1] !== ' ' }] : [];
+  });
+}
+
+/** Checkbox counts in Markdown text, read as checklistItems reads them. */
 export function checklistCounts(text) {
-  const t = String(text ?? '');
-  return { checked: (t.match(/^\s*[-*] \[[xX]\]/gm) ?? []).length, unchecked: (t.match(/^\s*[-*] \[ \]/gm) ?? []).length };
+  const items = checklistItems(text);
+  const checked = items.filter(i => i.checked).length;
+  return { checked, unchecked: items.length - checked };
 }
 
 /** Kind of an owed check: its bold prefix (`**Click-through**: …`), else "check". */
@@ -293,8 +307,9 @@ export function normalizePortfolio(data) {
     status: s.specStatus ?? '', lastUpdated: s.lastUpdated ?? null,
   }));
   const stories = (d.userStory ?? []).map(s => {
-    const m = String(s.id ?? '').match(/^(.*)-US(\d+)$/);
-    return { id: s.id, specId: m ? m[1] : '', n: m ? Number(m[2]) : 0, title: s.title ?? s.id, status: s.status ?? '', path: s.ref?.notePath ?? '' };
+    const id = bareId(String(s.id ?? ''));
+    const m = id.match(/^(.*)-US(\d+)$/);
+    return { id, specId: m ? m[1] : '', n: m ? Number(m[2]) : 0, title: s.title ?? id, status: s.status ?? '', path: s.ref?.notePath ?? '' };
   });
   // A workspace's frozen sections live in the material its entry selects as frozen scope.
   const efforts = (d.effort ?? []).map(e => ({ e, scope: e.frozenScope ?? e, frozen: readFrozenScope((e.frozenScope ?? e).storiesInScopeFrozen?.content) })).map(({ e, scope, frozen }) => ({
@@ -414,16 +429,22 @@ export function buildContext(portfolio, live = null, history = null, opts = {}) 
 /** @typedef {ReturnType<typeof buildContext>} Context */
 
 /**
- * The branch copies of an effort that are work on it. When the default branch has closed the effort, a
- * branch copy that is not complete and whose last commit predates that closure is the note as it was
- * before closing, not a reopening, so it is left out; with no dates to compare, the closure stands.
+ * Whether a branch copy is the note as it was before the default branch closed the effort, not a
+ * reopening: the default branch has it complete, the branch copy is not, and the branch's last change to
+ * the record (its tip when that is not reported) predates that closure. With no dates to compare, the
+ * closure stands.
+ * @param {Effort} effort @param {Context} ctx @param {{ ref: LiveRef, snapshot: RefEffort }} entry
  */
-function liveEntries(effort, ctx) {
-  const entries = ctx.liveByPath.get(effort.path) ?? [];
-  if (!entries.length || defaultCopy(effort, ctx)?.status !== 'complete') return entries;
+export function staleCopy(effort, ctx, entry) {
+  if (entry.snapshot.status === 'complete' || defaultCopy(effort, ctx)?.status !== 'complete') return false;
   const closure = closureOf(effort, ctx);
   const closed = Date.parse(closure?.date ?? closure?.committed ?? effort.closedAt ?? '');
-  return entries.filter(x => x.snapshot.status === 'complete' || Date.parse(x.ref.tipDate ?? '') > closed);
+  return !(Date.parse(entry.snapshot.changedAt ?? entry.ref.tipDate ?? '') > closed);
+}
+
+/** The branch copies of an effort that are work on it: every one but a stale copy. */
+function liveEntries(effort, ctx) {
+  return (ctx.liveByPath.get(effort.path) ?? []).filter(x => !staleCopy(effort, ctx, x));
 }
 
 /** The live ref entry that decides an effort's branch position: an open PR first, then the newest tip. */
@@ -431,6 +452,36 @@ export function liveEntry(effort, ctx) {
   const entries = liveEntries(effort, ctx);
   return entries.find(x => x.ref.pr && (x.ref.pr.state ?? 'OPEN') === 'OPEN')
     ?? [...entries].sort((a, b) => String(b.ref.tipDate ?? '').localeCompare(String(a.ref.tipDate ?? '')))[0] ?? null;
+}
+
+/**
+ * The live entry a branch reader may show gates and pull-request actions for: the one read at this
+ * commit under this ref's name. Once the branch moves on, its newer commit is another snapshot, so null.
+ * @param {Context} ctx @param {string} path @param {string} sha @param {string} name
+ */
+export function snapshotEntry(ctx, path, sha, name) {
+  return (ctx.liveByPath.get(path) ?? []).find(x => x.ref.tip === sha && x.ref.name === name) ?? null;
+}
+
+/**
+ * The efforts behind a story: those that delivered it on the default branch, as Settle and Upkeep
+ * cite them, else those carrying it now.
+ * @param {Context} ctx @param {string} storyId
+ */
+export function storyEfforts(ctx, storyId) {
+  const delivered = ctx.deliveredBy.get(storyId) ?? [];
+  return delivered.length ? delivered : (ctx.frozenBy.get(storyId) ?? []);
+}
+
+/**
+ * The efforts to name once for all of these stories, or null: only when every story has the same
+ * efforts with the same delivery evidence (each delivered it on the default branch, or each carries it).
+ * @param {Context} ctx @param {string[]} storyIds
+ */
+export function sharedStoryEfforts(ctx, storyIds) {
+  const key = id => storyEfforts(ctx, id).map(e => `${e.path}:${(ctx.deliveredBy.get(id) ?? []).includes(e)}`).join();
+  const first = storyIds.length > 1 ? key(storyIds[0]) : '';
+  return first && storyIds.every(id => key(id) === first) ? storyEfforts(ctx, storyIds[0]) : null;
 }
 
 /** Frozen story ids for an effort: its branch snapshot's when it is on a branch, else its default-branch copy's. */
@@ -533,6 +584,8 @@ export function effortPosition(effort, ctx, entry = liveEntry(effort, ctx)) {
 }
 
 const IN_FLIGHT = new Set(['in-review', 'on-branch', 'landed-open']);
+/** Whether a position is a change on a branch or pull request, not landed work: Home's Waiting on you and its Work list. @param {string} key */
+export const isChange = key => key === 'in-review' || key === 'on-branch';
 
 /**
  * Efforts that delivered a story (complete and freezing it on the default branch, whatever a branch is
@@ -620,6 +673,12 @@ export function changeRequest(e, ctx, entry = liveEntry(e, ctx)) {
       text: `Unblock PR #${pr.number} for ${e.path}: ${blockers.join(', ')}.` };
 }
 
+/** Whether an effort sits on a branch without a commit for QUIET_BRANCH_DAYS: Home's quiet-branch rows and Work's quiet list. */
+export function quietBranch(effort, ctx) {
+  const p = ctx.positions.get(effort.path);
+  return p?.key === 'on-branch' && p.label.endsWith('quiet');
+}
+
 /**
  * @param {Context} ctx
  * @param {{ user?: string | null }} [opts]
@@ -676,7 +735,7 @@ export function needsYou(ctx, opts = {}) {
     all.push({ signal: 'landed-open', key: `landed-open:${e.path}`, title: e.name, reason: ctx.positions.get(e.path)?.reason ?? '', short: e.id,
       target: { path: e.path }, request: route('close', `${e.path} is on ${ctx.defaultBranch ?? 'the default branch'} but still ${statusOnDefault(e, ctx) || 'unset'}. Close it or tell me what remains.`) });
   }
-  for (const e of positioned('on-branch').filter(e => ctx.positions.get(e.path)?.label.endsWith('quiet'))) {
+  for (const e of ctx.efforts.filter(e => quietBranch(e, ctx) && mine(e))) {
     const entry = liveEntry(e, ctx);
     all.push({ signal: 'quiet-branch', key: `quiet-branch:${e.path}`, title: e.name, reason: ctx.positions.get(e.path)?.reason ?? '', short: entry?.ref.name ?? e.id,
       target: { path: e.path, ref: entry?.ref.name ?? null, tip: entry?.ref.tip ?? null }, request: route('status', `Report where ${e.path} on ${entry?.ref.name} stands and what it needs to finish or stop.`) });
@@ -730,7 +789,7 @@ function rollUp(all, owedItems, ctx) {
     'landed-open': rows => ({ title: `${rows.length} landed efforts still open`, reason: `On ${ctx.defaultBranch ?? 'the default branch'} with an authored status other than complete: ${listOf(rows.map(r => r.short))}.`,
       target: { list: 'landed-open' }, request: route('close', `Close the ${rows.length} landed efforts that are still open, one at a time; show me what each still needs before changing it.`) }),
     'quiet-branch': rows => ({ title: `${rows.length} branches quiet for ${QUIET_BRANCH_DAYS} days or more`, reason: `${listOf(rows.map(r => r.short))}.`,
-      target: { list: 'on-branch' }, request: route('status', `Report where each of the ${rows.length} quiet branches stands and what it needs to finish or stop.`) }),
+      target: { list: 'quiet-branch' }, request: route('status', `Report where each of the ${rows.length} quiet branches stands and what it needs to finish or stop.`) }),
   };
   return order.flatMap(signal => {
     const rows = all.filter(r => r.signal === signal);

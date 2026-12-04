@@ -10,6 +10,7 @@ import {
   cadence,
   gateTrack,
   humanOnly,
+  isChange,
   liveEntry,
   needsYou,
   owedChecks,
@@ -75,10 +76,10 @@ const LISTS: Record<string, { view: string; params: Record<string, string>; labe
     params: { tab: "inflight", position: "landed-open" },
     label: "Open the landed efforts",
   },
-  "on-branch": {
+  "quiet-branch": {
     view: VIEW.work,
-    params: { tab: "inflight", position: "on-branch" },
-    label: "Open the branches",
+    params: { tab: "inflight", position: "on-branch", quiet: "true" },
+    label: "Open the quiet branches",
   },
 };
 
@@ -320,7 +321,7 @@ const ago = (iso: string | null | undefined, now: Date) => {
 
 /** Pull requests and branches carrying effort records: in review first, then quiet or active branches. */
 function WaitingOnYou({ ctx, rows }: { ctx: Context; rows: FlightRow[] }) {
-  const changes = rows.filter((r) => r.position.key !== "landed-open");
+  const changes = rows.filter((r) => isChange(r.position.key));
   const shown = changes.slice(0, 6);
   return (
     <Section
@@ -337,7 +338,7 @@ function WaitingOnYou({ ctx, rows }: { ctx: Context; rows: FlightRow[] }) {
       }
       controls={
         changes.length > shown.length ? (
-          <ViewLink view={VIEW.work} params={{ tab: "inflight" }}>
+          <ViewLink view={VIEW.work} params={{ tab: "inflight", changes: "true" }}>
             All {changes.length} in flight
           </ViewLink>
         ) : undefined
