@@ -293,8 +293,9 @@ if __name__ == "__main__":
     parser.add_argument("action", choices=("sandbox-controls", "probe", "judge", "report"))
     parser.add_argument("work", type=Path)
     parser.add_argument("--destination", type=Path)
+    parser.add_argument("--plan", type=Path, default=PLAN)
     args = parser.parse_args()
-    plan = read(PLAN)
+    plan = read(args.plan.resolve())
     work = args.work.resolve()
     matrix = read(work / "private/matrix.json")
     if args.action == "sandbox-controls":

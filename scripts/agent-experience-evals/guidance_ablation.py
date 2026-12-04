@@ -78,6 +78,26 @@ def domain_guidance(path: str) -> bool:
                 and "/templates/" not in path))
 
 
+def lean_init_guidance(path: str) -> bool:
+    parts = Path(path).parts
+    if path.startswith(".agents/skills/rhizome/"):
+        return True
+    return (path.startswith(("docs/specs/", "docs/reference/subsystems/", "docs/engineering/"))
+            or parts[-1] == "CONTEXT.md")
+
+
+def arm_b_keep(path: str, plan: dict) -> bool:
+    if plan.get("arm_b_mode") == "lean-init":
+        return lean_init_guidance(path)
+    return domain_guidance(path)
+
+
+def arm_b_root_text(plan: dict) -> str:
+    if plan.get("arm_b_mode") == "lean-init":
+        return plan["lean_init"]
+    return plan["domain"]
+
+
 def restore_paths(repo: Path, spec: dict) -> None:
     for relative in spec["paths"]:
         blob = git(ROOT, "show", f'{spec["before"]}:{relative}', allowed_failure=True)
@@ -117,7 +137,7 @@ def event(run_dir: Path, state: str, **fields) -> None:
     save(run_dir / (state + ".json"), {"at": time.time(), **fields})
 
 
-def prepare(work: Path, plan: dict) -> None:
+def prepare(work: Path, plan: dict, plan_path: Path = PLAN) -> None:
     private = work / "private"
     private.mkdir(mode=0o700)
     archive = private / "source.tar"
@@ -126,6 +146,11 @@ def prepare(work: Path, plan: dict) -> None:
     full = private / "full"
     full.mkdir()
     subprocess.run(["tar", "-xf", str(archive), "-C", str(full)], check=True)
+    if plan.get("strip_eval_harness"):
+        (full / "docs/reference/analysis/agent-guidance-ablation.md").unlink(missing_ok=True)
+        for p in (full / "scripts/agent-experience-evals").glob("guidance*"):
+            if p.is_file():
+                p.unlink()
     docs = {path for path in tracked(ROOT, plan["baseline"]) if guidance(path)}
     private_seed = uuid.uuid4().hex
     rng = random.Random(plan["seed"])
@@ -144,10 +169,10 @@ def prepare(work: Path, plan: dict) -> None:
             restore_paths(seed, spec)
             if arm != "A":
                 for relative in sorted(docs):
-                    if relative == "AGENTS.md" or (arm == "B" and domain_guidance(relative)):
+                    if relative == "AGENTS.md" or (arm == "B" and arm_b_keep(relative, plan)):
                         continue
                     (seed / relative).unlink(missing_ok=True)
-                (seed / "AGENTS.md").write_text(plan["domain" if arm == "B" else "minimal"])
+                (seed / "AGENTS.md").write_text(arm_b_root_text(plan) if arm == "B" else plan["minimal"])
             checkouts = []
             for row in matrix:
                 if (row["task"], row["arm"]) == (task, arm):
@@ -176,13 +201,24 @@ def prepare(work: Path, plan: dict) -> None:
     (private / "runs").mkdir()
     save(private / "matrix.json", matrix)
     save(private / "frozen.json", {
-        "plan_sha256": digest(PLAN.read_bytes()), "runner_sha256": digest(Path(__file__).read_bytes())
+        "plan_sha256": digest(plan_path.read_bytes()), "runner_sha256": digest(Path(__file__).read_bytes())
     })
     print(f"Prepared {len(matrix)} clean checkouts. Matching non-guidance trees verified.")
 
 
 def invoke(args: list[str], **kwargs) -> subprocess.CompletedProcess:
     return subprocess.run(args, capture_output=True, text=True, timeout=45, check=True, **kwargs)
+
+
+def real_tool_path(tool: str) -> Path:
+    found = shutil.which(tool)
+    if not found:
+        raise FileNotFoundError(tool)
+    resolved = Path(found).resolve()
+    if resolved.name == "mise":
+        actual = subprocess.check_output(["mise", "which", tool], text=True).strip()
+        return Path(actual).resolve()
+    return resolved
 
 
 class Codex:
@@ -201,15 +237,37 @@ class Codex:
                  "/Library/Developer/CommandLineTools/usr/bin"]
         runtime = set()
         for tool in ["go", "node", "python3", "rg"]:
-            path = Path(shutil.which(tool)).resolve().parent
+            path = real_tool_path(tool).parent
             paths.insert(0, str(path))
             runtime.add(str(path.parent))
+        tools = Path("/Library/Developer/CommandLineTools")
+        if tools.is_dir():
+            paths.insert(0, str(tools / "usr/bin"))
         temp_env = {
             "PATH": os.pathsep.join(dict.fromkeys(paths)), "TMPDIR": str(self.scratch),
             "GOCACHE": str(self.scratch / "go-cache"), "GOMODCACHE": str(self.scratch / "go-mod"),
             "GOTOOLCHAIN": "local", "GOPROXY": "off", "NO_COLOR": "1",
             "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
         }
+        if tools.is_dir():
+            temp_env.update({
+                "DEVELOPER_DIR": str(tools),
+                "CC": str(tools / "usr/bin/clang"),
+                "CXX": str(tools / "usr/bin/clang++"),
+                "SDKROOT": str(tools / "SDKs/MacOSX.sdk"),
+            })
+        if not readonly and sys.platform == "darwin" and plan.get("worker_darwin_boot_overlay"):
+            boot_target = self.repo / "pkg/vault/indexlock/runtime_darwin.go"
+            if boot_target.is_file():
+                replacement = self.scratch / "boot_identity.go"
+                replacement.write_text(
+                    'package indexlock\n\nfunc runtimeIdentity() (string, error) {\n'
+                    '    return shortHostname() + ":boot-1700000000", nil\n}\n'
+                )
+                overlay = self.scratch / "go-overlay.json"
+                overlay.write_text(json.dumps({"Replace": {str(boot_target): str(replacement)}}))
+                temp_env["GOFLAGS"] = f"-overlay={overlay}"
+        self.plan = plan
         self.env = temp_env | {"HOME": str(transient), "CODEX_HOME": str(self.editor_home)}
         denied = [work / "private", actual_home, Path.home() / ".agents", Path.home() / ".claude",
                   Path.home() / ".t3", Path.home() / "Developer", self.editor_home]
@@ -300,8 +358,15 @@ for path in paths[1:]:
         mcp = json.loads(self.probe("mcp", "list", "--json"))
         if any(entry.get("enabled", True) for entry in mcp):
             raise ValueError("MCP is enabled")
+        go_boot_overlay_ok = None
+        if not self.readonly and sys.platform == "darwin" and self.plan.get("worker_darwin_boot_overlay"):
+            go_exe = str(real_tool_path("go"))
+            go_check = self.sandbox(go_exe, "test", "-mod=vendor", "-tags=fts5", "-count=1", "./pkg/vault/indexlock")
+            invoke(go_check, cwd=self.repo, env=self.env)
+            go_boot_overlay_ok = True
         return {"root_sha256": digest(expected.encode()), "listed_skills": sorted(skills),
-                "isolated_auth": True, "sandbox_probe": True, "mcp": [], "prompt_sha256": digest(prompt.encode())}
+                "isolated_auth": True, "sandbox_probe": True, "go_boot_overlay_ok": go_boot_overlay_ok,
+                "mcp": [], "prompt_sha256": digest(prompt.encode())}
 
     def run(self, prompt: str, output: Path, cutoff: int) -> dict:
         cmd = [*self.prefix, "exec", "--ignore-user-config", "--strict-config",
@@ -334,6 +399,8 @@ def check_one(work: Path, row: dict, plan: dict) -> dict:
     preflight = client.preflight(spec["prompt"], private)
     if not preflight["listed_skills"] and row["arm"] == "A":
         raise ValueError("full arm has no skill discovery")
+    if plan.get("arm_b_mode") == "lean-init" and row["arm"] == "B" and preflight["listed_skills"] != [".agents/skills/rhizome/SKILL.md"]:
+        raise ValueError(f"lean-init arm listed unexpected skills: {preflight['listed_skills']}")
     if preflight["listed_skills"] and row["arm"] == "C":
         raise ValueError("minimal arm exposes skills")
     event(output, "preflight", **preflight)
@@ -363,15 +430,17 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["prepare", "seal", "preflight", "launch"])
     parser.add_argument("work", type=Path)
+    parser.add_argument("--plan", type=Path, default=PLAN)
     args = parser.parse_args()
     work = args.work.resolve()
-    plan = json.loads(PLAN.read_text())
+    plan_path = args.plan.resolve()
+    plan = json.loads(plan_path.read_text())
     if args.action == "prepare":
-        prepare(work, plan)
+        prepare(work, plan, plan_path)
         return
     frozen = work / "private/frozen.json"
     wanted = json.loads(frozen.read_text())
-    actual = {"plan_sha256": digest(PLAN.read_bytes()), "runner_sha256": digest(Path(__file__).read_bytes())}
+    actual = {"plan_sha256": digest(plan_path.read_bytes()), "runner_sha256": digest(Path(__file__).read_bytes())}
     if args.action == "seal":
         if wanted["plan_sha256"] != actual["plan_sha256"] or any((work / "private/runs").glob("*/reserved")):
             raise ValueError("cannot revise preflight code after any model starts or change the registered plan")
