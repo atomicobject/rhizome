@@ -265,8 +265,8 @@ test('legacy admission covers single-product schemaVersion 4 through 8 and refus
   await assert.rejects(knowledge(root, directory, single), /ao_schema_unsupported:.*legacy product-mode accounts are not supported.*AO's own migration/);
   await writeFile(vault, original);
   await assert.rejects(knowledge(root, directory, { formatVersion: 1, product: 'harbor' }), /ao_schema_unsupported/);
-  // A scaffold manifest without siteEngine reads as absent, but a recorded engine must match the pin.
-  await writeFile(path.join(root, '.kb/config/manifest.json'), JSON.stringify({ toolkit: { version: '4.2.0' }, siteEngine: { version: '9.0.0' } }));
+  // A scaffold manifest without siteEngine reads as absent, but a recorded engine must name a release.
+  await writeFile(path.join(root, '.kb/config/manifest.json'), JSON.stringify({ toolkit: { version: '4.2.0' }, siteEngine: { version: 'latest' } }));
   await assert.rejects(knowledge(root, directory, single), /ao_toolkit_pin/);
 });
 

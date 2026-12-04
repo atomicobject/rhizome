@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {readFile, readdir, realpath, mkdtemp, mkdir, writeFile, rm} from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import {resolveEngine} from './engine.mjs';
+import {engineRevision, rememberRevision, resolveEngine} from './engine.mjs';
 
 export const hash = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
 export const json = value => JSON.stringify(value, null, 2) + '\n';
@@ -19,17 +19,27 @@ export function run(command, args, options = {}) {
 }
 export async function adapter(root, directory, selection, {offline = false} = {}) {
   const {pin} = await resolveEngine(root, directory, selection.product);
-  let spec = `${pin.source}@${pin.revision}#subdirectory=packages/kb-site`;
+  // An unverified version is fetched by AO's release tag; offline, uv needs the commit that tag named when it was fetched.
+  const revision = await engineRevision(pin);
+  if (!revision && offline && !selection.toolkit) {
+    const message = `ao_dependency_unavailable: kb-site@${pin.version} has not been fetched yet, so uv cannot prepare it offline; \`rzm ao-kb refresh-bindings\` or the engine-compatibility action with prepare fetches AO's kb-site@${pin.version} release`;
+    throw Object.assign(new Error(message), {diagnostics: [{code: 'ao_dependency_unavailable', severity: 'error', message}]});
+  }
+  let spec = `${pin.source}@${revision ?? `kb-site%40${pin.version}`}#subdirectory=packages/kb-site`;
   if (selection.toolkit) {
     spec = await realpath(selection.toolkit);
-    const revision = run('git', ['-C', spec, 'rev-parse', 'HEAD']).trim();
-    if (revision !== pin.revision) throw new Error(`ao_toolkit_revision: expected ${pin.revision} (kb-site@${pin.version})`);
+    // A verified pin names its revision; for any other version the adapter checks the checkout's kb-site version.
+    if (pin.revision && run('git', ['-C', spec, 'rev-parse', 'HEAD']).trim() !== pin.revision) throw new Error(`ao_toolkit_revision: expected ${pin.revision} (kb-site@${pin.version})`);
   }
   // uv builds/caches the pinned package outside the checkout; never creates AO's .venv.
   const argv = ['run', ...(offline ? ['--offline'] : []), '--no-project', '--with', spec,
     '--with', 'pyyaml==6.0.3', 'python', path.join(directory, 'adapter.py'), '--root', root];
   if (selection.product) argv.push('--product', selection.product);
-  try { return JSON.parse(run('uv', argv, {cwd: root})); }
+  try {
+    const ir = JSON.parse(run('uv', argv, {cwd: root}));
+    if (!selection.toolkit && ir.toolkit?.version === pin.version) await rememberRevision(pin, ir.toolkit.revision);
+    return ir;
+  }
   catch (error) {
     let payload;
     try { payload = JSON.parse(error.stdout); }

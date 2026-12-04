@@ -5,6 +5,7 @@ package aokb
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -24,9 +25,11 @@ import (
 )
 
 // fakeAdapter stands in for `uv run ... adapter.py`: it prints the checked AO intermediate
-// that AOKB_INTERMEDIATE names, with its input hashes taken from the vault as AO would.
+// that AOKB_INTERMEDIATE names, with its input hashes taken from the vault as AO would. With
+// AOKB_ENGINE set, it reads as that unverified kb-site release, at the commit its tag names, and
+// appends the package uv was asked for to AOKB_UV_LOG.
 const fakeAdapter = `import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
+import {appendFileSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 const args = process.argv.slice(2);
 if (args[0] === '--version') { console.log('uv 0.0.0-fixture'); process.exit(0); }
@@ -35,6 +38,11 @@ const ir = JSON.parse(readFileSync(process.env.AOKB_INTERMEDIATE, 'utf8'));
 for (const input of ir.inputs) {
   try { input.hash = 'sha256:' + createHash('sha256').update(readFileSync(path.join(root, input.path))).digest('hex'); }
   catch (error) { if (error.code !== 'ENOENT') throw error; input.hash = null; }
+}
+if (process.env.AOKB_ENGINE) {
+  appendFileSync(process.env.AOKB_UV_LOG, args.find(arg => arg.includes('packages/kb-site')) + '\n');
+  ir.toolkit = {...ir.toolkit, version: process.env.AOKB_ENGINE, revision: '0123456789abcdef0123456789abcdef01234567'};
+  ir.diagnostics.push({code: 'ao_engine_unverified', severity: 'warning', message: 'kb-site@' + process.env.AOKB_ENGINE + ' is not a revision Rhizome has verified'});
 }
 process.stdout.write(JSON.stringify(ir));
 `
@@ -83,7 +91,7 @@ func TestAOKBRefreshAndIndexIncludeNewSources(t *testing.T) {
 			env = append(env, value)
 		}
 	}
-	env = append(env, "PATH="+bin)
+	env = append(env, "PATH="+bin, "XDG_CACHE_HOME="+t.TempDir())
 	t.Cleanup(func() { fixture.StopRuntime(t, kb.root) })
 	intermediate := filepath.Join(model, "intermediate.json")
 	run := func(args ...string) map[string]any {
@@ -203,6 +211,30 @@ func TestAOKBRefreshAndIndexIncludeNewSources(t *testing.T) {
 	output, err = kb.rzm("ontology", "query", "--query", `{ curationDocument(first: 10) { path } }`)
 	require.NoError(t, err, output)
 	require.Contains(t, output, ".kb/curation/_lifecycle_log.md")
+
+	// A KB AO scaffolded with a kb-site release Rhizome has not verified refreshes by that release's tag,
+	// then indexes and checks offline at the commit the tag named.
+	for _, manifest := range []string{".kb/config/manifest.json", "products/alpha/.kb/config/manifest.json"} {
+		kb.write(manifest, `{"siteEngine": {"source": "git+ssh://git@github.com/atomicobject/atomic-ai-prompt-toolkit", "version": "3.173.0"}}`)
+	}
+	uvLog := filepath.Join(t.TempDir(), "uv.log")
+	env = append(env, "AOKB_ENGINE=3.173.0", "AOKB_UV_LOG="+uvLog)
+	// Until refresh fetches the release, the offline check cannot prepare it and says how to.
+	report = run(compiler, "check")
+	require.Equal(t, "dependency missing", report["status"], report)
+	require.Contains(t, fmt.Sprint(report["diagnostics"]), "kb-site@3.173.0 has not been fetched yet")
+	report = run(compiler, "refresh-bindings")
+	require.Equal(t, true, report["bindingsReady"], report)
+	report = run(compiler, "index")
+	require.Equal(t, true, report["indexReady"], report)
+	report = run(check)
+	require.Equal(t, true, report["indexReady"], report)
+	fetched, err := os.ReadFile(uvLog)
+	require.NoError(t, err)
+	const toolkit = "git+https://github.com/atomicobject/atomic-ai-prompt-toolkit@"
+	packages := strings.Fields(string(fetched))
+	require.Equal(t, toolkit+"kb-site%403.173.0#subdirectory=packages/kb-site", packages[0], "refresh fetches the release tag")
+	require.Subset(t, []string{toolkit + "0123456789abcdef0123456789abcdef01234567#subdirectory=packages/kb-site"}, packages[1:], "offline runs use the commit")
 
 	config := kb.read(".rhizome/config.yml")
 	for _, kept := range []string{"# Synthetic AO KB vault.", "# Markdown everywhere; refresh adds the model sources.", "links: wikilinks"} {

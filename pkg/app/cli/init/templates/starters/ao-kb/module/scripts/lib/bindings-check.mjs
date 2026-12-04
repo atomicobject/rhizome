@@ -231,7 +231,9 @@ export function bindingRows(root, report) {
 
   const bindingsPath = `${MODULE}/bindings/manifest.json`;
   if (report.bindingsReady) {
-    add('model bindings', 'ok', `Bindings match the selected product's model configuration. Authored values refresh through normal indexing.`, bindingsPath);
+    // An engine release Rhizome has not verified still reads; a reader that differs from the verified one is worth a check.
+    const unverified = (report.diagnostics ?? []).find(d => d.code === 'ao_engine_unverified' && d.severity === 'warning');
+    add('model bindings', unverified ? 'warning' : 'ok', `Bindings match the selected product's model configuration. Authored values refresh through normal indexing.${unverified ? ` ${unverified.message}.` : ''}`, bindingsPath);
   } else if (codes.includes('ao_selection_required')) {
     add('model bindings', 'pending', `No product selected yet. ${SELECT}`, bindingsPath);
   } else if (dependency) {

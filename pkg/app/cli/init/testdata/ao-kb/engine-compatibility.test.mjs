@@ -1,4 +1,4 @@
-// The trusted AO site-engine allowlist, the uv package each pin selects, and the engine-compatibility report.
+// The AO site engines Rhizome reads (any official release, with verified and denied entries), the uv package each pin selects, and the engine-compatibility report.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -7,7 +7,7 @@ import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, wr
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveEngine, trustedEngines } from '../../templates/starters/ao-kb/module/bindings/engine.mjs';
+import { engineRevision, resolveEngine, trustedEngines } from '../../templates/starters/ao-kb/module/bindings/engine.mjs';
 import { adapter } from '../../templates/starters/ao-kb/module/bindings/runtime.mjs';
 import { compareGraph, compatibility } from '../../templates/starters/ao-kb/module/scripts/engine-compatibility.mjs';
 
@@ -81,22 +81,63 @@ test('a KB that pins no engine reads with the baseline; a pinned version or revi
   }
 });
 
-test('unknown versions, other sources, and disagreeing manifests are refused with recovery guidance', async t => {
+test('any official release reads unverified; non-release spellings, other sources, and disagreeing manifests are refused', async t => {
   const root = await temp(t, 'ao-kb-engine-');
-  await write(root, { '.kb/config/manifest.json': manifest('9.9.9') });
-  await assert.rejects(resolveEngine(root, bindings), /^Error: ao_toolkit_pin: \.kb\/config\/manifest\.json must pin a trusted site engine, kb-site@3\.137\.0 \(e9dce95\w+\) or kb-site@3\.158\.0 \(e0686bc\w+\).*it records 9\.9\.9\. Rhizome never fetches another revision: update Rhizome/);
-  await write(root, { '.kb/config/manifest.json': manifest('3.158.0', 'git+https://example.com/fork') });
-  await assert.rejects(resolveEngine(root, bindings), /records 3\.158\.0 from git\+https:\/\/example\.com\/fork/);
-  // A selected product needs both manifests to pin one trusted engine.
+  for (const source of [undefined, 'git+ssh://git@github.com/atomicobject/atomic-ai-prompt-toolkit.git']) {
+    await write(root, { '.kb/config/manifest.json': manifest('9.9.9', source) });
+    assert.deepEqual(await resolveEngine(root, bindings).then(r => [r.pin, r.pinned]), [{ version: '9.9.9', revision: null, source: SOURCE, files: null }, true]);
+  }
+  await write(root, { '.kb/config/manifest.json': manifest('latest') });
+  await assert.rejects(resolveEngine(root, bindings), /^Error: ao_toolkit_pin: \.kb\/config\/manifest\.json must pin a kb-site release version such as 3\.172\.0, or a revision Rhizome lists \(kb-site@3\.137\.0 \(e9dce95\w+\), kb-site@3\.158\.0 \(e0686bc\w+\), kb-site@3\.167\.0 \(45a499e\w+\), kb-site@3\.172\.0 \(6f03db3\w+\)\); it records latest$/);
+  const fork = 'git+https://example.com/fork';
+  await write(root, { '.kb/config/manifest.json': manifest('3.158.0', fork) });
+  await assert.rejects(resolveEngine(root, bindings), /pins kb-site from git\+https:\/\/example\.com\/fork, which is not AO's toolkit repository .* RZM_AO_KB_ENGINE_SOURCES=git\+https:\/\/example\.com\/fork/);
+  // A source the user opts into is fetched as it is spelled, never as a verified revision.
+  process.env.RZM_AO_KB_ENGINE_SOURCES = `${fork}.git`;
+  t.after(() => { delete process.env.RZM_AO_KB_ENGINE_SOURCES; });
+  assert.deepEqual((await resolveEngine(root, bindings)).pin, { version: '3.158.0', revision: null, source: fork, files: null });
+  // The account and a product must pin one engine: the same release from another source is another engine.
+  await write(root, { 'products/alpha/.kb/config/manifest.json': manifest('3.158.0') });
+  await assert.rejects(resolveEngine(root, bindings, 'alpha'), /pins kb-site@3\.158\.0 from git\+https:\/\/example\.com\/fork but products\/alpha\/\.kb\/config\/manifest\.json pins kb-site@3\.158\.0 from git\+https:\/\/github\.com\/atomicobject/);
+  delete process.env.RZM_AO_KB_ENGINE_SOURCES;
+  // A selected product needs both manifests to pin one engine.
   await write(root, { '.kb/config/manifest.json': '{}', 'products/alpha/.kb/config/manifest.json': manifest('3.158.0') });
-  await assert.rejects(resolveEngine(root, bindings, 'alpha'), /ao_toolkit_pin: \.kb\/config\/manifest\.json must pin .* it records no siteEngine/);
+  await assert.rejects(resolveEngine(root, bindings, 'alpha'), /ao_toolkit_pin: \.kb\/config\/manifest\.json records no siteEngine/);
   await write(root, { '.kb/config/manifest.json': manifest('3.137.0') });
-  await assert.rejects(resolveEngine(root, bindings, 'alpha'), /\.kb\/config\/manifest\.json pins kb-site@3\.137\.0 but products\/alpha\/\.kb\/config\/manifest\.json pins kb-site@3\.158\.0/);
+  await assert.rejects(resolveEngine(root, bindings, 'alpha'), /\.kb\/config\/manifest\.json pins kb-site@3\.137\.0 from \S+ but products\/alpha\/\.kb\/config\/manifest\.json pins kb-site@3\.158\.0/);
   await write(root, { '.kb/config/manifest.json': manifest(NEXT) });
   const both = await resolveEngine(root, bindings, 'alpha');
   assert.equal(both.pin.version, '3.158.0');
   assert.deepEqual(both.inputs.map(i => i.path), ['.kb/config/manifest.json', 'products/alpha/.kb/config/manifest.json']);
   await assert.rejects(resolveEngine(root, bindings, '../alpha'), /ao_product_invalid/);
+});
+
+test('only a release listed as denied is refused, with its reason', async t => {
+  const directory = await temp(t, 'ao-kb-bindings-');
+  const pins = JSON.parse(await readFile(path.join(bindings, 'toolkit-pin.json'), 'utf8'));
+  assert.deepEqual(pins.denied, {}, 'no kb-site release is known to break Rhizome today');
+  await writeFile(path.join(directory, 'toolkit-pin.json'), JSON.stringify({ ...pins, denied: { '3.170.0': 'it drops product rows' } }));
+  const root = await write(await temp(t, 'ao-kb-engine-'), { '.kb/config/manifest.json': manifest('3.170.0') });
+  await assert.rejects(resolveEngine(root, directory), /^Error: ao_toolkit_denied: \.kb\/config\/manifest\.json pins kb-site@3\.170\.0, which is known to break Rhizome: it drops product rows\. Pin another kb-site release/);
+  await write(root, { '.kb/config/manifest.json': manifest('3.170.1') });
+  assert.equal((await resolveEngine(root, directory)).pin.version, '3.170.1');
+});
+
+test('an unverified release is fetched by its AO tag once, then offline by the commit uv reported', unix, async t => {
+  const SHA = '0123456789abcdef0123456789abcdef01234567';
+  const saved = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = await temp(t, 'ao-kb-cache-');
+  t.after(() => { if (saved === undefined) delete process.env.XDG_CACHE_HOME; else process.env.XDG_CACHE_HOME = saved; });
+  const uv = await fakeUv(t, `echo '{"formatVersion":1,"toolkit":{"version":"3.173.0","revision":"${SHA}"}}'`);
+  const root = await write(await temp(t, 'ao-kb-engine-'), { '.kb/config/manifest.json': manifest('3.173.0') });
+  const { pin } = await resolveEngine(root, bindings);
+  await assert.rejects(adapter(root, bindings, { product: null }, { offline: true }), /ao_dependency_unavailable: kb-site@3\.173\.0 has not been fetched yet.*prepare fetches AO's kb-site@3\.173\.0 release/);
+  await adapter(root, bindings, { product: null });
+  assert.ok((await uv.argv()).includes(`${SOURCE}@kb-site%403.173.0#subdirectory=packages/kb-site`));
+  assert.equal(await engineRevision(pin), SHA);
+  await adapter(root, bindings, { product: null }, { offline: true });
+  const argv = await uv.argv();
+  assert.ok(argv.includes(`${SOURCE}@${SHA}#subdirectory=packages/kb-site`) && argv.includes('--offline'), argv.join(' '));
 });
 
 test('the model export asks uv for exactly the pinned revision, and a local toolkit must be at it', unix, async t => {
@@ -139,7 +180,7 @@ test('the compatibility report names the outcome to act on and leaves the KB unc
   const offline = await fakeUv(t, 'echo "error: Remote Git fetches are not allowed because network connectivity is disabled" >&2\nexit 2');
   const uncached = await compatibility(root);
   assert.deepEqual({ ...uncached, message: undefined, checks: undefined },
-    { status: 'dependency-missing', reason: 'ao_dependency_unavailable', stage: 'dependency', canPrepare: true, engine: { version: '3.137.0', revision: BASE, pinned: true }, message: undefined, checks: undefined });
+    { status: 'dependency-missing', reason: 'ao_dependency_unavailable', stage: 'dependency', canPrepare: true, engine: { version: '3.137.0', revision: BASE, pinned: true, verified: true }, message: undefined, checks: undefined });
   assert.match(uncached.message, /kb-site@3\.137\.0 .* Rerun with prepare/);
   assert.ok((await offline.argv()).includes('--offline'));
   const prepared = await compatibility(root, { prepare: true });
@@ -155,7 +196,7 @@ test('the compatibility report names the outcome to act on and leaves the KB unc
   await write(root, { 'products/alpha/.kb/config/manifest.json': manifest('9.9.9') });
   const pinned = await compatibility(root);
   assert.deepEqual([pinned.status, pinned.reason, pinned.stage, pinned.engine, pinned.canPrepare], ['incompatible', 'ao_toolkit_pin', 'resolve', null, false]);
-  assert.match(pinned.message, /products\/alpha\/\.kb\/config\/manifest\.json must pin a trusted site engine/);
+  assert.match(pinned.message, /pins kb-site@3\.137\.0 from \S+ but products\/alpha\/\.kb\/config\/manifest\.json pins kb-site@9\.9\.9/);
 
   await write(root, { 'products/alpha/.kb/config/manifest.json': manifest(BASE) });
   await symlink(path.join(root, 'assertions'), path.join(root, 'concepts/linked'));
