@@ -172,6 +172,8 @@ test('effort-close applies minimal edits, flips only named frozen stories, and i
   const rerun = ok(action(root, 'effort-close', { ...input, 'dry-run': false }));
   assert.deepEqual(rerun.edits, []);
   assert.match(rerun.notes[0], /already closed/);
+  assert.deepEqual(ok(action(root, 'effort-close', { effort: input.effort, 'pull-requests': ['12', '#12'] })).edits, [], '12 and #12 are the recorded #12');
+  assert.deepEqual(ok(action(root, 'effort-close', { effort: input.effort, 'pull-requests': ['13', '#13'] })).edits.map((e) => e.after), ['pull-requests: ["#12","#13"]']);
 });
 
 test('settle lists stories frozen into landed complete efforts and flips them', () => {
@@ -246,6 +248,7 @@ test('settle reads frozen scope from the default branch with the model\'s reader
   assert.match(preview.notes.join('\n'), /frozen only as plain-text ids and not flipped; name them in stories to settle them: SPEC-9001-US3/);
   assert.deepEqual(ok(action(root, 'settle', { stories: ['SPEC-9001.US3'] })).edits.map((e) => e.after), ['- status:: satisfied'], 'naming it settles it');
   assert.deepEqual(ok(action(root, 'settle', { effort: complete })).stories.map((r) => r.story), ['SPEC-9001-US3']);
+  assert.deepEqual(ok(action(root, 'settle', { effort: `[[${complete.replace(/\.md$/, '')}|the harbor effort]]` })).stories.map((r) => r.story), ['SPEC-9001-US3'], 'a wikilink names the effort');
   assert.match(ok(action(root, 'settle', { effort: 'EFF-NOPE' })).refused[0], /no effort on main matches EFF-NOPE/);
 
   writeFileSync(join(root, PLANNED), read(root, PLANNED).replace(link(1, 'Story A'), `Explicitly excluded:\n${link(1, 'Story A')}`));

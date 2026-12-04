@@ -29,7 +29,8 @@ run((input) => {
     plan.refused.push(`landing evidence not read (${landed.reason}); settle needs the default branch to know what shipped`);
     return plan.finish(input, { read: { git: false, reason: landed.reason } });
   }
-  const want = String(input.effort ?? '').trim().replace(/^\.\//, '');
+  // An id, a path, or a `[[wikilink|alias]]` to either, as effort-close accepts.
+  const want = String(input.effort ?? '').trim().replace(/^\[\[|\]\]$/g, '').split('|')[0].trim().replace(/^\.\//, '');
   const efforts = want ? landed.efforts.filter((e) => [e.id, e.path, e.path.replace(/\.(md|html)$/, '')].includes(want)) : landed.efforts;
   if (want && !efforts.length) {
     plan.refused.push(`no effort on ${landed.branch} matches ${want}`);

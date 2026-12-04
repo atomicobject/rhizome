@@ -73,7 +73,12 @@ run((input) => {
     plan.appendToSection(effort.path, 'Closure Checklist', [`Carried forward on ${localDate(at)}: ${carry}`], 'Record why unchecked closure items are carried forward');
   }
   const existingPRs = fmValue(lines, 'pull-requests');
-  const prs = [...new Set([...(Array.isArray(existingPRs) ? existingPRs : existingPRs ? [existingPRs] : []), ...list(input['pull-requests'])])];
+  // `41` and `#41` name one pull request: a new one is stored as `#41`, and a recorded one keeps its form.
+  const prKey = (v) => String(v).trim().replace(/^#(?=\d+$)/, '');
+  const prs = [];
+  for (const v of [...(Array.isArray(existingPRs) ? existingPRs : existingPRs ? [existingPRs] : []), ...list(input['pull-requests']).map((v) => (/^#?\d+$/.test(String(v).trim()) ? `#${prKey(v)}` : String(v).trim()))]) {
+    if (!prs.some((p) => prKey(p) === prKey(v))) prs.push(v);
+  }
   if (prs.length && JSON.stringify(prs) !== JSON.stringify(existingPRs)) plan.setFrontmatter(effort.path, 'pull-requests', yaml(prs), `pull-requests: ${prs.join(', ')}`);
   // closed-at records this closure; an effort closed earlier keeps its history unstamped.
   if (status !== 'complete') {
