@@ -132,7 +132,11 @@ export function OwedTab({ ctx, user }: { ctx: Context; user: User | null }) {
                 <span className="aed-muted">
                   {plural(items.length, "check")}
                   {overdue ? `, ${overdue} overdue` : ""}
-                  {landedAt ? ` · landed ${day(landedAt)}` : " · not landed"}
+                  {landedAt
+                    ? ` · landed ${day(landedAt)}`
+                    : effort.onDefault
+                      ? " · landed, date not read"
+                      : " · not landed"}
                   {pr ? ` in ${pr}` : ""}
                 </span>
                 <Request

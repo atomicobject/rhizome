@@ -19,12 +19,12 @@ export type Story = Portfolio["stories"][number];
 type Live = Parameters<typeof buildContext>[1];
 type History = Parameters<typeof buildContext>[2];
 
-const ROOTS: Record<string, string> = {
-  specLike: "specs",
-  userStory: "stories",
-  effort: "efforts",
-  decision: "decisions",
-  actionItem: "action items",
+const ROOTS: Record<string, [string, string]> = {
+  specLike: ["spec", "specs"],
+  userStory: ["story", "stories"],
+  effort: ["effort", "efforts"],
+  decision: ["decision", "decisions"],
+  actionItem: ["action item", "action items"],
 };
 
 /**
@@ -69,7 +69,7 @@ export function usePortfolio() {
     }
     for (const [root, { n, why }] of failed)
       out.push(
-        `${n} ${ROOTS[root] ?? "records"} could not be read whole and are left out (${why}).`,
+        `${n} ${(ROOTS[root] ?? ["record", "records"])[n === 1 ? 0 : 1]} could not be read whole and ${n === 1 ? "is" : "are"} left out (${why}).`,
       );
     return out;
   }, [query.data, query.partialErrors, owed.data, owed.partialErrors]);

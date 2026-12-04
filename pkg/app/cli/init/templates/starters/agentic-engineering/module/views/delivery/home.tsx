@@ -303,7 +303,13 @@ function WaitingOnYou({ ctx, rows }: { ctx: Context; rows: FlightRow[] }) {
           </ViewLink>
         ) : undefined
       }
-      empty={changes.length ? undefined : "No pull request or branch carries an effort record."}
+      empty={
+        changes.length
+          ? undefined
+          : ctx.reads.git
+            ? "No pull request or branch carries an effort record."
+            : "Branches were not read, so none is listed."
+      }
     >
       {() => (
         <table className="aed-table aed-waiting">
@@ -343,7 +349,11 @@ function WaitingOnYou({ ctx, rows }: { ctx: Context; rows: FlightRow[] }) {
                     <GateTrack gates={gateTrack(r.effort, ctx)} next />
                   </td>
                   <td data-label="Last commit" className="aed-r">
-                    {!tip ? "—" : ago(tip, ctx.now) === "today" ? "today" : `${ago(tip, ctx.now)} ago`}
+                    {!tip
+                      ? "—"
+                      : ago(tip, ctx.now) === "today"
+                        ? "today"
+                        : `${ago(tip, ctx.now)} ago`}
                   </td>
                 </tr>
               );
@@ -582,4 +592,3 @@ export default function Home() {
     </Page>
   );
 }
-

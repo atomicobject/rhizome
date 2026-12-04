@@ -23,7 +23,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     test("Home places the portfolio and says what it could not read", async ({ page }, info) => {
       await page.goto(home);
       const f = content(page);
-      await expect(f.getByRole("heading", { name: "Delivery", level: 1 })).toBeVisible();
+      // The workspace header shows the group title; the page keeps its h1 for screen readers.
+      await expect(f.getByRole("heading", { name: "Delivery", level: 1 })).toHaveCount(1);
       await expect(f.getByRole("link", { name: "5 specs", exact: true })).toBeVisible();
       await expect(f.getByRole("link", { name: "10 in flight", exact: true })).toBeVisible();
       // The fixture repository is untrusted, so Git and history are not read; Home says so.
@@ -31,9 +32,14 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(f.getByText(/^Landing dates are authored, not read from Git:/)).toBeVisible();
       await expect(f.getByRole("link", { name: /In review, PR state not read/ })).toBeVisible();
       const needs = f.getByRole("region", { name: "Needs you" });
-      await expect(needs.getByRole("heading", { name: "Needs you 10" })).toBeVisible();
-      await expect(needs.getByRole("listitem")).toHaveCount(7);
-      await expect(needs.getByText(/3 more wait behind them/)).toBeVisible();
+      await expect(needs.getByRole("heading", { name: "Needs you 2" })).toBeVisible();
+      await expect(needs.getByRole("listitem")).toHaveCount(2);
+      // Ten landed efforts still open roll up into one row that opens their list.
+      await expect(needs.getByText("10 landed efforts still open")).toBeVisible();
+      await expect(needs.getByRole("link", { name: "Open the landed efforts" })).toBeVisible();
+      await expect(
+        f.getByRole("region", { name: "Waiting on you" }).getByText(/^Branches were not read/),
+      ).toBeVisible();
       await capture(page, info, "home");
     });
 
@@ -41,7 +47,6 @@ for (const colorScheme of ["light", "dark"] as const) {
       const areas = [
         ["work", "Work", ["In flight", "Owed checks", "Shipped"]],
         ["specs", "Specs", ["Atlas", "Ledger", "Next"]],
-        ["decisions", "Decisions", ["Waiting", "Log", "Open questions"]],
         ["upkeep", "Upkeep", ["Settle", "Drift", "Unclosed", "Record gaps"]],
       ] as const;
 
@@ -60,8 +65,10 @@ for (const colorScheme of ["light", "dark"] as const) {
       // Areas appears only when a FeatureArea exists; the fixture has none.
       await page.goto(area("specs"));
       await expect(tab(content(page), "Areas")).toHaveCount(0);
+      // The fixture records no decision and no open question, so Decisions is one line, not tabs.
       await page.goto(area("decisions"));
-      await expect(content(page).getByText(/^No decision is waiting\./)).toBeVisible();
+      await expect(content(page).getByText(/^No decisions are recorded yet\./)).toBeVisible();
+      await expect(content(page).getByRole("tablist")).toHaveCount(0);
     });
   });
 }
@@ -72,7 +79,8 @@ test("a count opens exactly the records it counts", async ({ page }) => {
   await f.getByRole("link", { name: /^11 Unclosed efforts/ }).click();
   await expect(page).toHaveURL(/view=agentic-engineering\.upkeep&tab=unclosed/);
   await expect(tab(f, "Unclosed")).toHaveAttribute("aria-selected", "true");
-  await expect(f.getByRole("main").getByRole("list").first().getByRole("listitem")).toHaveCount(11);
+  // Unclosed groups its efforts by reason; together the groups hold exactly the eleven counted.
+  await expect(f.getByRole("main").getByRole("region").getByRole("listitem")).toHaveCount(11);
   await page.goto(home);
   await f.getByRole("link", { name: "10 in flight", exact: true }).click();
   await expect(page).toHaveURL(/view=agentic-engineering\.work&tab=inflight/);
@@ -90,7 +98,8 @@ test("owed checks on landed efforts are read and listed where they are counted",
   await page.goto(area("work", { tab: "owed" }));
   await expect(tab(f, "Owed checks")).toHaveAccessibleName(/^Owed checks\s*1$/);
   await expect(f.getByText(check)).toBeVisible();
-  await expect(f.getByText(/not read/)).toHaveCount(0);
+  await expect(f.getByText(/^Owed checks were not read/)).toHaveCount(0);
+  await expect(f.getByText("Click-through", { exact: true })).toBeVisible();
 });
 
 test("a cold-opened spec focuses the story in its URL and shows whole criteria", async ({
@@ -167,7 +176,7 @@ test("a continuous visit logs no console errors", async ({ page }) => {
   page.on("pageerror", (e) => errors.push(String(e)));
 
   for (const [url, heading] of [
-    [home, "Needs you 10"],
+    [home, "Needs you 2"],
     [area("work", { tab: "shipped" }), "Work"],
     [area("specs", { tab: "ledger" }), "Specs"],
     [area("upkeep", { tab: "drift" }), "Upkeep"],

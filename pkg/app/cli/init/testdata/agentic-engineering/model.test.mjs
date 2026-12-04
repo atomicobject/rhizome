@@ -68,6 +68,15 @@ const bare = () => m.buildContext(m.normalizePortfolio(DATA), null, null, { now:
 const effort = (ctx, id) => ctx.efforts.find(e => e.id === id);
 const story = (ctx, id) => ctx.portfolio.stories.find(s => s.id === id);
 
+test('an action item labelled in bold keeps its words and its kind', () => {
+  // The index titles such an item with its label alone; the checkbox line holds the check.
+  const { actionItems: [a] } = m.normalizePortfolio({ actionItem: [{ title: 'Click-through', done: false,
+    content: '- [ ] **Click-through**: Walk the booking flow #action-item assignee:: [[Ann]]\n  due:: 2026-11-20' }] });
+  assert.equal(a.title, '**Click-through**: Walk the booking flow');
+  assert.equal(a.kind, 'Click-through');
+  assert.equal(m.normalizePortfolio({ actionItem: [{ title: 'Run the soak' }] }).actionItems[0].title, 'Run the soak');
+});
+
 test('helpers parse frozen scope, checklists, kinds, headings, and frontmatter', () => {
   assert.deepEqual(m.frozenStoryIds(DATA.effort[0].storiesInScopeFrozen.content), ['SPEC-0001-US1', 'SPEC-0001-US2']);
   assert.deepEqual(m.checklistCounts('- [x] a\n- [ ] b\n  - [X] c'), { checked: 2, unchecked: 1 });

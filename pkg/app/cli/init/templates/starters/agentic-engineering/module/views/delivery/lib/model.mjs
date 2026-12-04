@@ -73,7 +73,7 @@ export const PORTFOLIO_QUERY = `query AgenticEngineeringPortfolio {
 
 /** Owed checks need the optional action-items add-on; without it this query fails and the portfolio still reads. */
 export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
-  actionItem(first: 5000) { done due assignee { displayName ... on Node { ${NODE} } } ... on Node { title ${NODE} } }
+  actionItem(first: 5000) { done due content assignee { displayName ... on Node { ${NODE} } } ... on Node { title ${NODE} } }
 }`;
 
 /**
@@ -170,6 +170,18 @@ export function checklistCounts(text) {
 }
 
 /** Kind of an owed check: its bold prefix (`**Click-through**: …`), else "check". */
+/**
+ * An action item's words from its checkbox line: the indexed title of an item that opens with a bold
+ * label ("**Click-through**: Walk…") is only the label, which loses both the check and its kind.
+ */
+export function itemLine(content) {
+  return String(content ?? '').split('\n')[0]
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+\[[^\]]\]\s*/, '')
+    .replace(/\s+[\w-]+::.*$/, '')
+    .replace(/\s*#action-item\b/g, '')
+    .trim();
+}
+
 export function owedKind(title) {
   const m = String(title ?? '').match(/^\s*\*\*([^*]+?)\*\*\s*:?/);
   return m?.[1].replace(/:$/, '').trim() || 'check';
@@ -293,10 +305,11 @@ export function normalizePortfolio(data) {
     ref: x.ref?.ref ?? '', path: x.ref?.notePath ?? '', title: x.title ?? '', heading: decisionHeading(x.title),
     status: x.status ?? 'accepted', authoredStatus: x.status ?? null, decided: x.decided ?? null, by: person(x.by), question: x.question ?? null,
   }));
-  const actionItems = (d.actionItem ?? []).map(a => ({
-    ref: a.ref?.ref ?? '', path: a.ref?.notePath ?? '', title: a.title ?? '', done: Boolean(a.done), due: a.due ?? null,
-    assignee: person(a.assignee), kind: owedKind(a.title),
-  }));
+  const actionItems = (d.actionItem ?? []).map(a => {
+    const title = itemLine(a.content) || a.title || '';
+    return { ref: a.ref?.ref ?? '', path: a.ref?.notePath ?? '', title, done: Boolean(a.done), due: a.due ?? null,
+      assignee: person(a.assignee), kind: owedKind(title) };
+  });
   return { specs, stories, efforts, decisions, actionItems, owedRead: Array.isArray(d.actionItem) };
 }
 
