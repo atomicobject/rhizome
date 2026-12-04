@@ -2,7 +2,7 @@
 // people owe on landed work, and what shipped by week and release.
 import { useEffect } from "react";
 import { Section, sectionStatus, useMarkReady, useViewParams } from "@rhizome/kit";
-import { cadence, owedChecks, reviewState } from "./lib/model.mjs";
+import { cadence, owedChecks, personMatches, reviewState } from "./lib/model.mjs";
 import { useCurrentUser, useDelivery } from "./data.tsx";
 import { FLIGHT, FlightList, flightRows } from "./inflight.tsx";
 import { OwedTab } from "./owed.tsx";
@@ -38,7 +38,9 @@ export function WorkArea() {
   const none = ctx && !ctx.efforts.length;
   const tab = useTab(tabs);
   const owedTab = tab === "owed";
-  const user = useCurrentUser(owedTab);
+  // Home's rolled-up rows count the user's and unowned efforts, and open their list with who=mine.
+  const mineOnly = tab === "inflight" && params.who === "mine";
+  const user = useCurrentUser(owedTab || mineOnly);
   const position = typeof params.position === "string" ? params.position : null;
   // Home's ready and not-ready rows open the pull requests they counted, read by the same rule.
   const state = params.state === "ready" || params.state === "blocked" ? params.state : null;
@@ -47,7 +49,10 @@ export function WorkArea() {
     return read ? (read.blockers.length ? "blocked" : "ready") : null;
   };
   const shown = flights.filter(
-    (r) => (!position || r.position.key === position) && (!state || reviewed(r) === state),
+    (r) =>
+      (!position || r.position.key === position) &&
+      (!state || reviewed(r) === state) &&
+      (!mineOnly || personMatches(r.effort.owner, user?.path ?? null)),
   );
   const showing = state
     ? state === "ready"
@@ -55,7 +60,10 @@ export function WorkArea() {
       : "pull requests not ready"
     : position
       ? (FLIGHT.find((f) => f.key === position)?.label.toLowerCase() ?? position)
-      : null;
+      : mineOnly
+        ? "efforts in flight"
+        : null;
+  const owner = mineOnly ? `, owned by ${user?.name ?? "you"} or no one,` : "";
   return (
     <Page>
       <AreaHeader title="Work">
@@ -88,7 +96,8 @@ export function WorkArea() {
         <>
           {showing && (
             <p className="aed-filters">
-              Showing {showing} only.{" "}
+              Showing {showing}
+              {owner} only.{" "}
               <ViewLink view={VIEW.work} params={{ tab: "inflight" }}>
                 Show all {flights.length}
               </ViewLink>

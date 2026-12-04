@@ -7,6 +7,7 @@ import { Section, sectionStatus, useActionQuery, useMarkReady } from "@rhizome/k
 import {
   NEEDS_YOU_LIMIT,
   NEEDS_YOU_PER_SIGNAL,
+  cadence,
   gateTrack,
   humanOnly,
   liveEntry,
@@ -102,13 +103,21 @@ function asks(row: Row) {
   }
 }
 
-/** Where a Needs-you row opens: its list, its decision inside its owner, or its record. */
-function RowTarget({ ctx, row }: { ctx: Context; row: Row }) {
+/**
+ * Where a Needs-you row opens: its list, its decision inside its owner, or its record. A list of
+ * efforts keeps Needs you's owner scope (the user's and unowned ones), so it opens what the row counted.
+ */
+function RowTarget({ ctx, row, user }: { ctx: Context; row: Row; user: User | null }) {
   const target = row.target as Target;
   const list = target.list ? LISTS[target.list] : null;
   if (list)
     return (
-      <ViewLink view={list.view} params={list.params}>
+      <ViewLink
+        view={list.view}
+        params={
+          user && list.params.tab === "inflight" ? { ...list.params, who: "mine" } : list.params
+        }
+      >
         {list.label}
       </ViewLink>
     );
@@ -199,7 +208,7 @@ function NeedsYou({
                   <InlineText text={row.reason} />
                 </p>
                 <div className="aed-acts">
-                  <RowTarget ctx={ctx} row={row} />
+                  <RowTarget ctx={ctx} row={row} user={user} />
                   <RowRequest
                     shown
                     label={asks(row)}
@@ -219,7 +228,10 @@ function NeedsYou({
   );
 }
 
-/** The facts strip: each figure opens exactly the list it counts; zeros are faint. */
+/**
+ * The facts strip: each figure opens exactly the list it counts; zeros are faint. Owed checks are
+ * everyone's; "Only you" is the user's and unassigned ones, as the Only you block counts them.
+ */
 function Facts({
   ctx,
   ghRead,
@@ -234,7 +246,10 @@ function Facts({
   const review = flightRows(ctx).filter((r) => r.position.key === "in-review").length;
   const settle = ctx.portfolio.stories.filter((s) => storyState(s, ctx).key === "delivered");
   const unclosed = upkeep(ctx).unclosed;
-  const latest = releaseWindow(ctx).efforts[0] ?? null;
+  const latest =
+    cadence(ctx)
+      .weeks.flatMap((w) => w.efforts)
+      .sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
   const fact = (
     label: string,
     value: string | number,
@@ -274,7 +289,7 @@ function Facts({
         ctx.reads.owed ? human.length : "—",
         ctx.reads.owed ? "click-throughs, decisions" : "not read",
         VIEW.work,
-        { tab: "owed", who: "everyone", only: "you" },
+        { tab: "owed", only: "you" },
       )}
       {fact(
         "Stories to settle",
@@ -408,7 +423,7 @@ function OnlyYou({ rows, user }: { rows: OwedRow[]; user: User | null }) {
       }
       controls={
         rows.length > shown.length ? (
-          <ViewLink view={VIEW.work} params={{ tab: "owed", who: "everyone", only: "you" }}>
+          <ViewLink view={VIEW.work} params={{ tab: "owed", only: "you" }}>
             All {rows.length}
           </ViewLink>
         ) : undefined
@@ -632,9 +647,9 @@ export default function Home() {
             <ViewLink view={VIEW.upkeep} params={{ tab: "settle" }}>
               {delivered} are delivered but not settled
             </ViewLink>
-            .{" "}
+            . {plural(ctx.efforts.length, "effort")}:{" "}
             <ViewLink view={VIEW.work} params={{ tab: "shipped" }}>
-              {plural(ctx.efforts.length, "effort")}
+              {cadence(ctx).landed} landed
             </ViewLink>
             ,{" "}
             <ViewLink view={VIEW.work} params={{ tab: "inflight" }}>
@@ -665,7 +680,7 @@ export default function Home() {
             ctx={ctx}
             ghRead={!live.read.gh && !live.read.git && !live.read.pending}
             owed={owed}
-            human={owedChecks(ctx).filter((r) => humanOnly(r.kind))}
+            human={human}
           />
           {needs && <NeedsYou ctx={ctx} user={user} needs={needs} />}
           <WaitingOnYou ctx={ctx} rows={flights} />
