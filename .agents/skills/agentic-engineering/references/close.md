@@ -1,0 +1,33 @@
+# Close
+
+Deliverable: the effort closed on its branch, before its pull request opens, so the closure lands in the same merge as the work. Return to `implement` if feature work remains.
+
+## Align
+
+Load `query-recipe run --id closure-drift-pack --input path=<effort path>` and `rzm agentic-engineering drift` for the effort. Compare delivered behavior, tests, docs, and the effort's claims against the frozen scope, judging test evidence by `docs/engineering/testing-policy.md`. Run `rzm agent validate frozen-scope-drift`; its findings are a closure gate. List findings first (missing criteria, unsupported claims, stale links, unrecorded deviations, evidence gaps) and classify each as a safe fix, needs decision, historical, pre-existing, or out of scope.
+
+## Reconcile durable docs
+
+When reusable knowledge changed, update its smallest durable home (the governing spec, a reference doc, code-adjacent rationale, or a `docs/engineering/` document when team policy changed), per `docs/engineering/documentation.md`. Cite the finding or deviation each edit resolves. Effort-specific rationale stays in Execution Notes.
+
+## Record and close
+
+1. Fill Actual Delivered with verified outcomes, including partial ones, and Deviations with each difference from the plan and its authority.
+2. Check each Closure Checklist item that is true. An item left unchecked needs a carry-forward reason and the authority for it.
+3. Turn every check only a person can do (click-through, live run, install, soak, a pending decision) into an owed check under `## Owed Checks`: `- [ ] **<Kind>**: <what to do> #action-item` with `assignee::` and, when known, `due::`. The kinds are the team's, from the Owed check kinds table in `docs/engineering/review-and-approval.md`.
+4. Preview, then apply after the user has seen the edits:
+
+```bash
+rzm agentic-engineering effort-close --effort <id or path> --pull-requests <#N> --satisfy <story-id> [--carry-forward "<reason and authority>"]
+rzm agentic-engineering effort-close ... --dry-run false --plan <plan from the preview>
+```
+
+It refuses while Actual Delivered is empty, closure items are unchecked without a carry-forward reason, or an owed check has no assignee. Name in `satisfy` only stories whose whole applicable scope was delivered and accepted; a partial slice stays as it is.
+
+5. Commit the closure with the work, under `docs/engineering/release.md` and `docs/engineering/quality-gates.md`. The pull request body carries why, what changed, verification, the review ledger summary, and the owed checks. Completion does not authorize merging; `docs/engineering/review-and-approval.md` says who merges.
+
+## Friction
+
+When the effort hit the same friction more than once, name the recurrence, the evidence, and the smallest durable improvement (a test, script, template, validation rule, or skill change) in the pull request body. When the compounding add-on is installed, its skill owns capturing it.
+
+Decision boundaries: the human accepts completion, material deviations, and carried-forward items. Present closure-blocking decisions one at a time with a recommendation; settle mechanical updates yourself.

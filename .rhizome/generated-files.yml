@@ -3,21 +3,20 @@
 version: 1
 written:
   .agents/skills/action-items/SKILL.md: 856cfedcb182b863
-  .agents/skills/agentic-engineering/SKILL.md: 1f2d046c8f00b7b7
-  .agents/skills/agentic-engineering/references/alignment.md: 7c4406a3ff2b30e6
+  .agents/skills/agentic-engineering/SKILL.md: 307bae184e35afc1
   .agents/skills/agentic-engineering/references/batch-plan-template.md: 67aa63944d698c68
-  .agents/skills/agentic-engineering/references/closure-report-contract.md: b44220b007bf0631
-  .agents/skills/agentic-engineering/references/closure.md: fbc1c22536687635
-  .agents/skills/agentic-engineering/references/compounding.md: c644f0774ddc342f
-  .agents/skills/agentic-engineering/references/effort-setup.md: 216cc9b5b460c79b
-  .agents/skills/agentic-engineering/references/implementation.md: 6ad899a4fad8f03d
-  .agents/skills/agentic-engineering/references/planning.md: 9932b9eb5605e222
-  .agents/skills/agentic-engineering/references/quality-gates.md: 78ecf29c4b62d5e4
-  .agents/skills/agentic-engineering/references/reconciliation.md: 4e3707f37c965252
-  .agents/skills/agentic-engineering/references/spec-template.md: 8da172c4ecf7bfbb
-  .agents/skills/agentic-engineering/references/specification.md: 7c654b9a78e16566
-  .agents/skills/agentic-engineering/references/traceability.md: c9afa209aeb33b07
-  .agents/skills/agentic-engineering/references/workflow-state.md: 79d7a64fc5c19779
+  .agents/skills/agentic-engineering/references/close.md: a0a2b6d01139e9e3
+  .agents/skills/agentic-engineering/references/decide.md: c17e4d9bfc3d006a
+  .agents/skills/agentic-engineering/references/effort.md: bb07f8dd6c440a06
+  .agents/skills/agentic-engineering/references/explore.md: b9118d459c1db7f3
+  .agents/skills/agentic-engineering/references/implement.md: 5621a36690efac9c
+  .agents/skills/agentic-engineering/references/plan.md: 42ccfa645598117c
+  .agents/skills/agentic-engineering/references/review.md: 9e7d3a775af40282
+  .agents/skills/agentic-engineering/references/scored-rounds.md: ec9fe8e4b8c9ac04
+  .agents/skills/agentic-engineering/references/settle.md: 2cd553ebcc56f330
+  .agents/skills/agentic-engineering/references/spec-template.md: a9f185c032fe7e2d
+  .agents/skills/agentic-engineering/references/specify.md: 8d5f14e958d55b78
+  .agents/skills/agentic-engineering/references/status.md: 81ac9e3fb6eebe8e
   .agents/skills/assumption-tracker/SKILL.md: e31ff0c6347a34d5
   .agents/skills/client-harness-builder/SKILL.md: 1d6aeff4c18412f4
   .agents/skills/client-harness-builder/references/document-table.md: 0b985bcda68184ae
@@ -65,21 +64,20 @@ written:
   .agents/skills/rhizome/references/views.md: d76e5c1f887a84db
   .claude/settings.json#rhizome-sandbox: a17fcf0a2f50e2d4
   .claude/skills/action-items/SKILL.md: 856cfedcb182b863
-  .claude/skills/agentic-engineering/SKILL.md: 1f2d046c8f00b7b7
-  .claude/skills/agentic-engineering/references/alignment.md: 7c4406a3ff2b30e6
+  .claude/skills/agentic-engineering/SKILL.md: 307bae184e35afc1
   .claude/skills/agentic-engineering/references/batch-plan-template.md: 67aa63944d698c68
-  .claude/skills/agentic-engineering/references/closure-report-contract.md: b44220b007bf0631
-  .claude/skills/agentic-engineering/references/closure.md: fbc1c22536687635
-  .claude/skills/agentic-engineering/references/compounding.md: c644f0774ddc342f
-  .claude/skills/agentic-engineering/references/effort-setup.md: 216cc9b5b460c79b
-  .claude/skills/agentic-engineering/references/implementation.md: 6ad899a4fad8f03d
-  .claude/skills/agentic-engineering/references/planning.md: 9932b9eb5605e222
-  .claude/skills/agentic-engineering/references/quality-gates.md: 78ecf29c4b62d5e4
-  .claude/skills/agentic-engineering/references/reconciliation.md: 4e3707f37c965252
-  .claude/skills/agentic-engineering/references/spec-template.md: 8da172c4ecf7bfbb
-  .claude/skills/agentic-engineering/references/specification.md: 7c654b9a78e16566
-  .claude/skills/agentic-engineering/references/traceability.md: c9afa209aeb33b07
-  .claude/skills/agentic-engineering/references/workflow-state.md: 79d7a64fc5c19779
+  .claude/skills/agentic-engineering/references/close.md: a0a2b6d01139e9e3
+  .claude/skills/agentic-engineering/references/decide.md: c17e4d9bfc3d006a
+  .claude/skills/agentic-engineering/references/effort.md: bb07f8dd6c440a06
+  .claude/skills/agentic-engineering/references/explore.md: b9118d459c1db7f3
+  .claude/skills/agentic-engineering/references/implement.md: 5621a36690efac9c
+  .claude/skills/agentic-engineering/references/plan.md: 42ccfa645598117c
+  .claude/skills/agentic-engineering/references/review.md: 9e7d3a775af40282
+  .claude/skills/agentic-engineering/references/scored-rounds.md: ec9fe8e4b8c9ac04
+  .claude/skills/agentic-engineering/references/settle.md: 2cd553ebcc56f330
+  .claude/skills/agentic-engineering/references/spec-template.md: a9f185c032fe7e2d
+  .claude/skills/agentic-engineering/references/specify.md: 8d5f14e958d55b78
+  .claude/skills/agentic-engineering/references/status.md: 81ac9e3fb6eebe8e
   .claude/skills/assumption-tracker/SKILL.md: e31ff0c6347a34d5
   .claude/skills/client-harness-builder/SKILL.md: 1d6aeff4c18412f4
   .claude/skills/client-harness-builder/references/document-table.md: 0b985bcda68184ae
@@ -127,21 +125,30 @@ written:
   .claude/skills/rhizome/references/views.md: d76e5c1f887a84db
   .codex/config.toml#rhizome-sandbox: 54d9924328c49a3b
   .rhizome/modules/action-items/ontology/action-items.graphql: b2b177dd9acbd65c
-  .rhizome/modules/action-items/recipes/action-items.yaml: 8246a77453eb9071
+  .rhizome/modules/action-items/recipes/action-items.yaml: 7b7e12dfa5f63abd
   .rhizome/modules/action-items/views/action-items.yaml: 8a2b90e98887652d
+  .rhizome/modules/agentic-engineering/actions/decision-record.yaml: c286cb45b626fc84
   .rhizome/modules/agentic-engineering/actions/drift.yaml: c4bd27fb46d99ea1
+  .rhizome/modules/agentic-engineering/actions/effort-close.yaml: 43f62bdae7f71f84
+  .rhizome/modules/agentic-engineering/actions/effort-new.yaml: dc6b35de4eb6bfa0
   .rhizome/modules/agentic-engineering/actions/history.yaml: 3e53edc4d81f7294
   .rhizome/modules/agentic-engineering/actions/in-flight.yaml: e5d033828415bcd9
+  .rhizome/modules/agentic-engineering/actions/settle.yaml: e8b7bc8384080278
   .rhizome/modules/agentic-engineering/actions/show.yaml: b2d333dd94e50857
   .rhizome/modules/agentic-engineering/actions/status.yaml: 1882e4732e3adb86
   .rhizome/modules/agentic-engineering/ontology/spec-driven.graphql: dbab711d94c398ff
-  .rhizome/modules/agentic-engineering/recipes/spec-driven.yaml: abaa87c1fde45376
+  .rhizome/modules/agentic-engineering/recipes/spec-driven.yaml: c0fed483d6747712
   .rhizome/modules/agentic-engineering/scripts/drift.mjs: d0b5d8728a64e71c
   .rhizome/modules/agentic-engineering/scripts/history.mjs: 387228279dfb612c
   .rhizome/modules/agentic-engineering/scripts/in-flight.mjs: 8b444f9ddd6d158c
   .rhizome/modules/agentic-engineering/scripts/lib/git.mjs: 1753a454265a1d78
   .rhizome/modules/agentic-engineering/scripts/show.mjs: c1645b677fc43c11
   .rhizome/modules/agentic-engineering/scripts/status.mjs: 1770bf3b8d19aa4d
+  .rhizome/modules/agentic-engineering/scripts/write-decision-record.mjs: af97a4f6a9c0d8d0
+  .rhizome/modules/agentic-engineering/scripts/write-effort-close.mjs: d3e90c7d635a09d6
+  .rhizome/modules/agentic-engineering/scripts/write-effort-new.mjs: 416c8b30290ae2d2
+  .rhizome/modules/agentic-engineering/scripts/write-lib.mjs: 3c4f4ee1e13c4069
+  .rhizome/modules/agentic-engineering/scripts/write-settle.mjs: 2e08d90a4688b65f
   .rhizome/modules/agentic-engineering/views/delivery/README.md: 35530cdcc6a25489
   .rhizome/modules/agentic-engineering/views/delivery/data.tsx: 71512c444128e202
   .rhizome/modules/agentic-engineering/views/delivery/delivery.css: 2523bf5ca92cfa1c
@@ -235,11 +242,12 @@ written:
   .rhizome/modules/core/ontology/core.graphql: f428b3096d62bde1
   .rhizome/modules/core/recipes/core.yaml: b827188339002edb
   AGENTS.md#action-items: b9dee797a18a3bff
-  AGENTS.md#agentic-engineering: 737877a99f942574
+  AGENTS.md#agentic-engineering: df86a633c5bb5d00
   AGENTS.md#compounding: 3128aee8be9d37c6
   AGENTS.md#core: 7700941d8ff06922
   AGENTS.md#rhizome: 9f808d6a05250b1e
   CLAUDE.md#rhizome: 73f661b1e661ce44
+  docs/decisions/README.md: a0a9cb04a1fcf238
   docs/efforts/templates/effort.md.template: 7a7be3d1d7d77fc7
   docs/efforts/templates/workspace/effort.css.template: 394b040cd28640a5
   docs/efforts/templates/workspace/materials/material.md.template: c53434699191a876
