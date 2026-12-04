@@ -6,6 +6,7 @@ import { ledgerRows } from "./lib/model.mjs";
 import type { Context } from "./data.tsx";
 import { Cells, kindLabel, type LedgerRow } from "./atlas.tsx";
 import {
+  About,
   RecordLink,
   STATE_LABEL,
   STATE_ORDER,
@@ -29,10 +30,48 @@ const SORTS: Record<string, (a: LedgerRow, b: LedgerRow) => number> = {
   id: (a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }),
 };
 
+type Axis = { from: number; to: number; months: number[] };
+const TRACK = 160;
+/** Where a date falls on the shared track; dates before its start sit at the left edge. */
+const atX = (axis: Axis, t: number) =>
+  4 + (Math.max(0, t - axis.from) / Math.max(1, axis.to - axis.from)) * (TRACK - 8);
+
+/** The shared track's time span: about six months back, with a mark at each month's start. */
+function axisOf(dates: string[]): Axis {
+  const to = Date.now();
+  const first = dates.length ? new Date(dates[0]).getTime() : to;
+  const from = Math.max(first, to - 183 * 86_400_000);
+  const months: number[] = [];
+  const m = new Date(from);
+  for (let d = Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 1); d < to;) {
+    months.push(d);
+    const n = new Date(d);
+    d = Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 1, 1);
+  }
+  return { from, to, months };
+}
+
+/** The month names over the track, each centred on its span; a span too narrow for a name has none. */
+function MonthAxis({ axis }: { axis: Axis }) {
+  return (
+    <svg width={TRACK} height={14} aria-hidden="true" className="aed-month-axis">
+      {axis.months.map((m, i) => {
+        const start = atX(axis, m);
+        const end = atX(axis, axis.months[i + 1] ?? axis.to);
+        return end - start < 20 ? null : (
+          <text key={m} x={(start + end) / 2} y={11} textAnchor="middle">
+            {new Date(m).toLocaleString("en", { month: "short", timeZone: "UTC" })}
+          </text>
+        );
+      })}
+    </svg>
+  );
+}
+
 /** Effort ticks on the ledger's shared axis: ink when landed, hollow while in flight. */
-function Ticks({ row, from, to }: { row: LedgerRow; from: number; to: number }) {
-  const w = 160;
-  const x = (d: string) => 4 + ((new Date(d).getTime() - from) / Math.max(1, to - from)) * (w - 8);
+function Ticks({ row, axis }: { row: LedgerRow; axis: Axis }) {
+  const w = TRACK;
+  const x = (d: string) => atX(axis, new Date(d).getTime());
   const dated = row.efforts.filter((e) => e.date);
   return (
     <svg
@@ -41,6 +80,16 @@ function Ticks({ row, from, to }: { row: LedgerRow; from: number; to: number }) 
       role="img"
       aria-label={dated.map((e) => `${e.id} ${day(e.date)}`).join(", ") || "No efforts"}
     >
+      {axis.months.map((m) => (
+        <line
+          key={m}
+          x1={atX(axis, m)}
+          x2={atX(axis, m)}
+          y1={0}
+          y2={14}
+          stroke="var(--border-faint)"
+        />
+      ))}
       <line x1={0} x2={w} y1={7} y2={7} stroke="var(--border-faint)" />
       {dated.map((e) => {
         const flying =
@@ -164,8 +213,8 @@ export function LedgerTab({ ctx }: { ctx: Context }) {
     .flatMap((r) => r.efforts.map((e) => e.date))
     .filter(Boolean)
     .sort() as string[];
-  const from = dates.length ? new Date(dates[0]).getTime() : Date.now();
-  const to = Math.max(Date.now(), dates.length ? new Date(dates[dates.length - 1]).getTime() : 0);
+  const axis = axisOf(dates);
+  const earlier = dates.filter((d) => new Date(d).getTime() < axis.from).length;
   return (
     <>
       <div className="aed-filters">
@@ -188,7 +237,10 @@ export function LedgerTab({ ctx }: { ctx: Context }) {
             <tr>
               <th>Spec</th>
               <th>Stories</th>
-              <th>Efforts, {day(dates[0])} to now</th>
+              <th>
+                <span className="aed-sr">Efforts over time</span>
+                <MonthAxis axis={axis} />
+              </th>
               <th className="aed-r">Open stories</th>
               <th className="aed-r">Touched</th>
             </tr>
@@ -217,7 +269,7 @@ export function LedgerTab({ ctx }: { ctx: Context }) {
                   )}
                 </td>
                 <td data-label="Efforts">
-                  <Ticks row={r} from={from} to={to} />
+                  <Ticks row={r} axis={axis} />
                 </td>
                 <td data-label="Open stories" className="aed-r">
                   {r.open}
@@ -231,9 +283,13 @@ export function LedgerTab({ ctx }: { ctx: Context }) {
         </table>
       </div>
       <p className="aed-cap">
-        Story cells open the story on its spec page. Effort ticks sit at each effort's landing date
-        (or its authored date when Git was not read) on one axis shared by every row; hollow ticks
-        are still in flight. Open counts stories that are not satisfied.
+        Ticks mark when each effort landed, on one axis from{" "}
+        {day(new Date(axis.from).toISOString())} to now; hollow ticks are in flight.
+        {earlier > 0 && ` ${plural(earlier, "earlier effort")} sit at the left edge.`}
+        <About>
+          A tick sits at the effort's landing date, or its authored date when Git was not read.
+          Story cells open the story on its spec page. Open counts stories that are not satisfied.
+        </About>
       </p>
       <Twin label="Show as numbers">
         <LedgerTable ctx={ctx} rows={rows} />
