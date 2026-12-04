@@ -181,6 +181,23 @@ test('history: a commit that adds or closes many efforts at once dates none of t
   assert.equal(typeof h.closures['docs/efforts/a.md'].date, 'string', 'a one-effort closure keeps its date');
 });
 
+test('history: only a commit that changes the parsed status to complete is a closure', t => {
+  const { root, write, commit } = repo(t);
+  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  const entry = 'docs/efforts/w/2026-12-01-10-00-effort.html';
+  const meta = json => `<script type="application/json" id="rhizome-metadata">${json}</script>`;
+  write(entry, meta('{"id":"EFF-W","status":"active"}'));
+  commit('start');
+  write('docs/efforts/a.md', effort('EFF-A', 'complete'));
+  write(entry, meta('{"id":"EFF-W","status":"complete"}'));
+  commit('close both (#4)');
+  write('docs/efforts/a.md', effort('EFF-A', 'complete').replace('status: complete', 'status: "complete"'));
+  write(entry, meta('{"id":"EFF-W","status":"complete","pull-requests":["#4"]}'));
+  commit('requote and record (#5)');
+  const h = history(root);
+  assert.deepEqual([h.closures['docs/efforts/a.md'].pr, h.closures[entry].pr], [4, 4]);
+});
+
 const fakeGh = (t, prs) => {
   writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho '${JSON.stringify(prs)}'\n`);
   chmodSync(join(bin, 'gh'), 0o755);
