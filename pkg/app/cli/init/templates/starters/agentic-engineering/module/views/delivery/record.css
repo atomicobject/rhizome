@@ -24,6 +24,31 @@
   padding: 9px 0;
   font-weight: 500;
   cursor: pointer;
+  list-style: none;
+}
+.aed-fold > summary::-webkit-details-marker {
+  display: none;
+}
+/* A chevron keeps the disclosure visible, since a flex summary drops the native marker. */
+.aed-fold > summary::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  margin: 0 3px 0 1px;
+  border: solid var(--text-faint);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.aed-fold[open] > summary::before {
+  transform: rotate(45deg);
+}
+.aed-fold > summary:hover::before {
+  border-color: var(--text-muted);
+}
+.aed-fold > summary:hover {
+  color: var(--text);
 }
 .aed-fold > summary .aed-muted {
   font-weight: 400;
@@ -93,18 +118,21 @@
   font-size: 13px;
   color: var(--text-muted);
 }
-.aed-criteria {
+.aed-page .aed-criteria {
   display: grid;
   gap: 6px;
   margin: 2px 0 0;
   padding-left: 22px;
+  list-style: decimal;
 }
 .aed-criteria > li {
-  display: grid;
-  gap: 2px;
+  display: list-item;
   min-width: 0;
   padding-left: 2px;
   overflow-wrap: anywhere;
+}
+.aed-criteria > li > * + * {
+  margin-top: 2px;
 }
 .aed-criteria > li::marker {
   font-size: 12px;
@@ -115,7 +143,7 @@
   gap: 6px;
 }
 
-@container delivery (max-width: 760px) {
+@container delivery (max-width: 420px) {
   .aed-dl {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -129,4 +157,28 @@
 }
 .aed-record :where(code) {
   overflow-wrap: anywhere;
+}
+.aed-criteria .markdown > :first-child {
+  margin-top: 0;
+}
+.aed-criteria .markdown > :last-child {
+  margin-bottom: 0;
+}
+.aed-lineage-day {
+  min-width: 52px;
+}
+/* Long Markdown (Actual delivered) shows about eight lines until "Read all". */
+.aed-clamped {
+  max-height: 12.5em;
+  overflow: hidden;
+}
+.aed-clamped[data-long] {
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+.aed-more {
+  margin-top: 4px;
+  font-size: 13px;
+}
+#aed-frozen {
+  scroll-margin-top: 12px;
 }

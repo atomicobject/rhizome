@@ -5,8 +5,14 @@ import { useEffect, useMemo, useState } from "react";
 import { getViewInvocation, useMarkReady, usePageNavigation, useViewLocation } from "@rhizome/kit";
 import { gateTrack, ledgerRows } from "./lib/model.mjs";
 import { useDelivery, type Context } from "./data.tsx";
-import { GateTrack, STATE_LABEL, STATE_ORDER, VIEW, noteRef, plural } from "./parts.tsx";
+import { GateTrack, STATE_LABEL, STATE_ORDER, VIEW, day, noteRef, plural } from "./parts.tsx";
 import "./panel.css";
+
+/** An effort's opening day from its id (EFF-2026-12-04-00-41 → 4 Dec), which is shorter than the id. */
+const effortDay = (id: string) => {
+  const m = /^EFF-(\d{4}-\d{2}-\d{2})/.exec(id);
+  return m ? day(m[1]) : id;
+};
 
 type Hit = {
   key: string;
@@ -92,7 +98,7 @@ function EffortContext({ ctx, path }: { ctx: Context; path: string }) {
         {effort.id} · {position?.label ?? effort.status}
       </p>
       <div className="aep-gates">
-        <GateTrack gates={gateTrack(effort, ctx)} />
+        <GateTrack gates={gateTrack(effort, ctx)} next />
       </div>
     </>
   );
@@ -160,7 +166,7 @@ export default function DeliveryPanel() {
         onClick={() => open(h)}
       >
         <span className="aep-name">{h.title}</span>
-        <span className="aep-aside">{h.id}</span>
+        <span className="aep-aside">{h.kind === "effort" ? effortDay(h.id) : h.id}</span>
       </button>
     </li>
   );

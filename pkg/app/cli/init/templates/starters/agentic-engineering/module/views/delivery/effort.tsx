@@ -2,9 +2,8 @@
 // owed, what was actually delivered, the gate track, pull requests and landing, the stories it
 // froze, decisions, and review rounds. Plan, scope, and closure fold away; the execution log is
 // read only when opened. A `decision` param focuses one decision.
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Fact,
   Facts,
   RecordPage,
   Section,
@@ -104,14 +103,56 @@ const LOG_QUERY = `query AgenticEngineeringEffortLog($ref: String!) {
   node(ref: $ref) { ... on EffortNote { executionNotes { content } } ... on EffortWorkspace { workLog { executionNotes { content } } } }
 }`;
 
-/** Still owed: open checks, unchecked closure items, and frozen stories not yet satisfied. */
+/** Opens a fold or section further down the page and scrolls to it. */
+function Jump({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      className="aed-pl"
+      onClick={() => {
+        const el = document.getElementById(to);
+        if (el instanceof HTMLDetailsElement) el.open = true;
+        el?.scrollIntoView({ block: "start", behavior: "smooth" });
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Long Markdown shown to about eight lines, with a control to read the rest. */
+function Clamped({ source }: { source: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [long, setLong] = useState(false);
+  const [all, setAll] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el) setLong(el.scrollHeight > el.clientHeight + 4);
+  }, [source]);
+  return (
+    <>
+      <div ref={box} className={all ? undefined : "aed-clamped"} data-long={long || undefined}>
+        <MarkdownBody source={source} />
+      </div>
+      {(long || all) && (
+        <button type="button" className="aed-pl aed-more" onClick={() => setAll(!all)}>
+          {all ? "Show less" : "Read all"}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** Still owed: open checks, unchecked closure items, frozen stories not yet satisfied, and a landed effort left open. */
 function StillOwed({ ctx, effort }: { ctx: Context; effort: Effort }) {
   const checks = owedChecks(ctx).filter((r) => r.effort.path === effort.path);
   const unsettled = (effort.frozenStories ?? [])
     .map((id: string) => ctx.storiesById.get(id))
     .filter((s): s is NonNullable<typeof s> => !!s && storyState(s, ctx).key !== "satisfied");
   const unchecked = effort.closure?.unchecked ?? 0;
-  if (!checks.length && !unsettled.length && !unchecked)
+  const position = ctx.positions.get(effort.path);
+  const landedOpen = position?.key === "landed-open";
+  if (!checks.length && !unsettled.length && !unchecked && !landedOpen)
     return (
       <p className="aed-cap">
         {ctx.reads.owed
@@ -121,11 +162,18 @@ function StillOwed({ ctx, effort }: { ctx: Context; effort: Effort }) {
     );
   return (
     <>
+      {landedOpen && (
+        <p>Landed, and still open: {position?.reason} Closing it records what was delivered.</p>
+      )}
       {(unchecked > 0 || unsettled.length > 0) && (
         <p className="aed-row-meta">
-          {unchecked > 0 && <span>{plural(unchecked, "closure item")} unchecked</span>}
+          {unchecked > 0 && (
+            <Jump to="aed-closure">{plural(unchecked, "closure item")} unchecked</Jump>
+          )}
           {unsettled.length > 0 && (
-            <span>{plural(unsettled.length, "frozen story", "frozen stories")} not satisfied</span>
+            <Jump to="aed-frozen">
+              {plural(unsettled.length, "frozen story", "frozen stories")} not satisfied
+            </Jump>
           )}
         </p>
       )}
@@ -154,7 +202,11 @@ function Landing({ ctx, effort }: { ctx: Context; effort: Effort }) {
           .map((n: string) => (
             <span key={n}> {String(n).startsWith("#") ? n : `#${n}`}</span>
           ))}
-        {!pr && !authored.length && <span className="aed-muted">none recorded</span>}
+        {!pr && !authored.length && (
+          <span className="aed-muted">
+            {landing?.pr ? `none in the note; it landed from #${landing.pr}` : "none recorded"}
+          </span>
+        )}
       </dd>
       {entry && (
         <>
@@ -221,7 +273,10 @@ function FrozenStories({ ctx, effort }: { ctx: Context; effort: Effort }) {
                 <span className="aed-muted">{id}</span>
               )}
               <span className="aed-id">{id}</span>
-              {state && <span className="aed-faint">{state.reason}</span>}
+              {/* A reason that names this effort repeats the page it is on. */}
+              {state && !state.reason.includes(effort.id) && (
+                <span className="aed-faint">{state.reason}</span>
+              )}
             </li>
           );
         })}
@@ -288,7 +343,6 @@ export default function EffortPage() {
   return (
     <main className="aed-page">
       <RecordPage
-        kind={<span className="aed-tag">{workspace ? "Effort workspace" : "Effort"}</span>}
         title={read?.name ?? read?.title ?? "Effort"}
         wrapTitle
         status={sectionStatus(own)}
@@ -296,12 +350,26 @@ export default function EffortPage() {
         facts={
           read && (
             <Facts>
-              <Fact value={read.id} />
-              <Fact value={read.status}>authored</Fact>
-              {position && <Fact value={position.label} />}
-              {read.owner?.displayName && <Fact value={read.owner.displayName}>owner</Fact>}
-              {read.createdAt && <Fact value={day(read.createdAt)}>opened</Fact>}
-              {read.closedAt && <Fact value={day(read.closedAt)}>closed</Fact>}
+              <span className="rz-fact aed-id">{read.id}</span>
+              <span className="rz-fact">
+                Authored <b>{read.status}</b>
+                {position ? ` · ${position.label}` : ""}
+              </span>
+              {read.owner?.displayName && (
+                <span className="rz-fact">
+                  Owner <b>{read.owner.displayName}</b>
+                </span>
+              )}
+              {read.createdAt && (
+                <span className="rz-fact">
+                  Opened <b>{day(read.createdAt)}</b>
+                </span>
+              )}
+              {read.closedAt && (
+                <span className="rz-fact">
+                  Closed <b>{day(read.closedAt)}</b>
+                </span>
+              )}
             </Facts>
           )
         }
@@ -349,7 +417,7 @@ export default function EffortPage() {
               )}
               <Section title="Actual delivered">
                 {delivered ? (
-                  <MarkdownBody source={delivered} />
+                  <Clamped source={delivered} />
                 ) : (
                   <p className="aed-cap">
                     Actual Delivered is empty
@@ -368,9 +436,11 @@ export default function EffortPage() {
                 </div>
               )}
               {ctx && effort && (
-                <Section title="Stories it froze" count={effort.frozenStories?.length ?? 0}>
-                  <FrozenStories ctx={ctx} effort={effort} />
-                </Section>
+                <div id="aed-frozen">
+                  <Section title="Stories it froze" count={effort.frozenStories?.length ?? 0}>
+                    <FrozenStories ctx={ctx} effort={effort} />
+                  </Section>
+                </div>
               )}
               {decisions.length > 0 && (
                 <Section title="Decisions" count={decisions.length}>
@@ -425,6 +495,7 @@ export default function EffortPage() {
               <Fold title="Frozen spec set" body={read.specSetFrozen?.content} />
               <Fold title="Frozen stories" body={read.storiesInScopeFrozen?.content} />
               <Fold
+                id="aed-closure"
                 title="Closure checklist"
                 body={read.closureChecklist?.content ?? material?.closureChecklist?.content}
                 note={

@@ -281,6 +281,9 @@ export default function Trace() {
                 </li>
               ))}
               {more(efforts.length)}
+              {!efforts.length && (
+                <li className="aed-muted">No effort has frozen these stories.</li>
+              )}
             </ul>
           </section>
           <section className="aed-hop" aria-label="Pull requests">
@@ -299,6 +302,13 @@ export default function Trace() {
                 </li>
               ))}
               {more(prs.length)}
+              {!prs.length && (
+                <li className="aed-muted">
+                  {efforts.length
+                    ? "No effort here records a pull request yet."
+                    : "None without an effort."}
+                </li>
+              )}
             </ul>
           </section>
           <section className="aed-hop" aria-label="Code and tests">
@@ -313,6 +323,9 @@ export default function Trace() {
                 </li>
               ))}
               {more(code.length)}
+              {!code.length && (
+                <li className="aed-muted">No code or test cites {spec0 ? spec0.id : "it"}.</li>
+              )}
             </ul>
           </section>
         </div>
