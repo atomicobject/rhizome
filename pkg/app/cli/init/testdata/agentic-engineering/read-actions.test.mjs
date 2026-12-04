@@ -104,6 +104,9 @@ test('in-flight reports only unlanded record content, ignoring squash-merged bra
   assert.equal(h.efforts['docs/efforts/m.md'].pr, 15, 'a merge commit names its pull request');
   assert.equal(h.efforts['docs/efforts/a.md'].subject, 'start');
   assert.equal(h.efforts['docs/efforts/README.md'], undefined);
+  assert.deepEqual(['a', 'b', 'm'].map(x => h.onDefault[`docs/efforts/${x}.md`].status), ['complete', 'complete', 'complete'], 'the default tip\'s copy');
+  assert.deepEqual(h.onDefault['docs/efforts/a.md'].stories, ['SPEC-0001-US1']);
+  assert.equal(h.onDefault['docs/efforts/c.md'], undefined, 'a branch-only effort is not on the default tip');
 
   assert.match(show(root, { ref: 'new', path: 'docs/efforts/c.md' }).text, /id: EFF-C/);
   const newTip = git('rev-parse', 'new').trim();

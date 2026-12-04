@@ -1,11 +1,12 @@
 // history: when each effort note landed on the default branch (commit, date, and the pull request
-// number a squash subject's `(#N)` or a merge subject's `Merge pull request #N` carries), plus release
-// tags. One `git log` and one `git for-each-ref`; nothing is authored.
+// number a squash subject's `(#N)` or a merge subject's `Merge pull request #N` carries), each effort
+// record as it is on the default tip (`onDefault`: status, pull requests, and frozen scope, a
+// workspace's from its selected material), plus release tags. Nothing is authored.
 //
 //   node .rhizome/modules/agentic-engineering/scripts/history.mjs < /dev/null
 
-import { recordKind } from './in-flight.mjs';
-import { EFFORTS_DIR, defaultBranch, git, isGitRepo, isMain, runAction } from './lib/git.mjs';
+import { frozenSections, recordKind, snapshot } from './in-flight.mjs';
+import { EFFORTS_DIR, catFile, defaultBranch, git, isGitRepo, isMain, runAction } from './lib/git.mjs';
 
 const TAG_LIMIT = 50;
 /** Tags that name a release: v1.2.3 or 1.2.3, without a pre-release suffix. */
@@ -13,9 +14,9 @@ const RELEASE_TAG = /^v?\d+\.\d+\.\d+$/;
 
 /** @param {string} root */
 export function history(root) {
-  if (!isGitRepo(root)) return { read: { git: false, reason: 'not a Git repository' }, defaultBranch: null, efforts: {}, tags: [] };
+  if (!isGitRepo(root)) return { read: { git: false, reason: 'not a Git repository' }, defaultBranch: null, efforts: {}, onDefault: {}, tags: [] };
   const base = defaultBranch(root);
-  if (!base) return { read: { git: false, reason: 'no default branch found' }, defaultBranch: null, efforts: {}, tags: [] };
+  if (!base) return { read: { git: false, reason: 'no default branch found' }, defaultBranch: null, efforts: {}, onDefault: {}, tags: [] };
   /** @type {Record<string, { sha: string, date: string, pr: number | null, subject: string }>} */
   const efforts = {};
   const out = git(root, ['-c', 'core.quotepath=false', 'log', '--first-parent', '--diff-filter=A', '--no-renames', '--name-only', '--format=%x00%H%x09%cI%x09%s', base.tip, '--', EFFORTS_DIR]);
@@ -36,7 +37,28 @@ export function history(root) {
       const [name, date, sha] = line.split('\t');
       return { name, date, sha: sha.slice(0, 40), release: RELEASE_TAG.test(name) };
     });
-  return { read: { git: true, reason: null }, defaultBranch: base.name, defaultTip: base.tip, efforts, tags };
+  return { read: { git: true, reason: null }, defaultBranch: base.name, defaultTip: base.tip, efforts, onDefault: defaultEfforts(root, base.tip), tags };
+}
+
+/**
+ * Every effort record committed at the default tip, parsed as in-flight parses a branch: status, pull
+ * requests, and frozen scope, a workspace's from the material its entry selects at the same commit.
+ * Status, drift, and settle all read delivery from this copy, never from a branch or the working tree.
+ */
+function defaultEfforts(root, tip) {
+  const paths = git(root, ['-c', 'core.quotepath=false', 'ls-tree', '-r', '--name-only', tip, '--', EFFORTS_DIR]).split('\n').filter(p => recordKind(p) === 'effort');
+  const at = p => `${tip}:${p}`;
+  const blobs = catFile(root, paths.map(at));
+  /** @type {Record<string, ReturnType<typeof snapshot>>} */
+  const out = Object.fromEntries(paths.map(path => [path, snapshot(path, blobs.get(at(path))?.data.toString('utf8') ?? '')]));
+  const materials = catFile(root, Object.values(out).flatMap(e => (e.frozenScopePath ? [at(e.frozenScopePath)] : [])));
+  for (const e of Object.values(out)) {
+    if (e.stories) continue;
+    const obj = e.frozenScopePath ? materials.get(at(e.frozenScopePath)) : null;
+    Object.assign(e, obj?.type === 'blob' ? frozenSections(obj.data.toString('utf8'))
+      : { stories: [], scopeUnread: e.frozenScopePath ? `selected material ${e.frozenScopePath} not found` : 'no frozen-scope material selected' });
+  }
+  return out;
 }
 
 if (isMain(import.meta.url)) {

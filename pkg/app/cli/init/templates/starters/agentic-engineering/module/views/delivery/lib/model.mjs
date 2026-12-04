@@ -24,6 +24,9 @@
  *                                         checkedSignals, hidden }.
  *   ledgerRows(ctx)  driftGrid(ctx)  gateTrack(effort, ctx)  cadence(ctx)  upkeep(ctx)  releaseWindow(ctx)
  *   statusOnDefault(effort, ctx)        Authored status on the default branch, or null when the effort is only on a branch.
+ *   defaultCopy(effort, ctx)            The effort as committed on the default branch (status, frozen stories), or null.
+ *                                       One landed-delivery rule: a story is delivered by an effort whose default copy is
+ *                                       complete and freezes it, whatever a branch or the served checkout says.
  *   Helpers: readFrozenScope(text), frozenStoryIds(text), checklistCounts(text), owedKind(title), decisionHeading(title),
  *            approvalStated(text), parseFrontmatter(text), sectionText(markdown, heading), sectionTexts(markdown, heading),
  *            personMatches(person, user).
@@ -87,9 +90,11 @@ export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
  *   pr: PullRequest | null, efforts: RefEffort[], specs: object[], unread?: string }} LiveRef
  * @typedef {{ read: { git: boolean, gh: boolean, reason: string | null }, defaultBranch: string | null, refs: LiveRef[],
  *   staleCount?: number }} Live
+ * @typedef {{ status: string | null, stories: string[], textStories?: string[], scopeRanges?: string[], scopeUnread?: string,
+ *   closure?: Checklist | null, pullRequests?: string[] }} DefaultCopy
  * @typedef {{ read: { git: boolean, reason: string | null }, defaultBranch?: string | null,
  *   efforts: Record<string, { sha: string, date: string, pr: number | null, subject?: string }>,
- *   tags: { name: string, date: string, release: boolean }[] }} History
+ *   onDefault?: Record<string, DefaultCopy>, tags: { name: string, date: string, release: boolean }[] }} History
  */
 
 // ---------- Markdown helpers ----------
@@ -298,11 +303,11 @@ export function buildContext(portfolio, live = null, history = null, opts = {}) 
     }
   }
   // The index reads the serving checkout, so an indexed effort is on the default branch only when Git agrees:
-  // `in-flight` reports its path as added on a branch, or `history` never saw it land.
+  // `in-flight` reports its path as added on a branch, or `history` does not find it on the default tip.
   for (const e of efforts) {
     if (!e.onDefault) continue;
     const added = (liveByPath.get(e.path) ?? []).some(x => x.snapshot.change === 'added');
-    const neverLanded = Boolean(history?.read?.git) && isEffortRecord(e.path) && !history?.efforts?.[e.path];
+    const neverLanded = Boolean(history?.read?.git) && isEffortRecord(e.path) && !(history?.onDefault ? history.onDefault[e.path] : history?.efforts?.[e.path]);
     if (added || neverLanded) e.onDefault = false;
   }
   const storiesBySpec = new Map();
@@ -332,6 +337,9 @@ export function buildContext(portfolio, live = null, history = null, opts = {}) 
     },
     /** @type {Map<string, Effort[]>} */
     frozenBy: new Map(),
+    /** Efforts whose default-branch copy is complete and freezes the story: the one landed-delivery rule. */
+    /** @type {Map<string, Effort[]>} */
+    deliveredBy: new Map(),
     /** @type {Map<string, { key: string, label: string, reason: string }>} */
     positions: new Map(),
   };
@@ -339,6 +347,12 @@ export function buildContext(portfolio, live = null, history = null, opts = {}) 
     for (const id of frozenScope(e, ctx)) {
       if (!ctx.frozenBy.has(id)) ctx.frozenBy.set(id, []);
       ctx.frozenBy.get(id)?.push(e);
+    }
+    const copy = defaultCopy(e, ctx);
+    if (copy?.status !== 'complete') continue;
+    for (const id of copy.stories) {
+      if (!ctx.deliveredBy.has(id)) ctx.deliveredBy.set(id, []);
+      ctx.deliveredBy.get(id)?.push(e);
     }
   }
   for (const e of efforts) ctx.positions.set(e.path, effortPosition(e, ctx));
@@ -354,10 +368,10 @@ function liveEntry(effort, ctx) {
     ?? [...entries].sort((a, b) => String(b.ref.tipDate ?? '').localeCompare(String(a.ref.tipDate ?? '')))[0] ?? null;
 }
 
-/** Frozen story ids for an effort, from its branch snapshot when it is in flight. */
+/** Frozen story ids for an effort: its branch snapshot's when it is on a branch, else its default-branch copy's. */
 function frozenScope(effort, ctx) {
   const entry = liveEntry(effort, ctx);
-  return entry?.snapshot.stories ?? effort.frozenStories ?? [];
+  return entry?.snapshot.stories ?? defaultCopy(effort, ctx)?.stories ?? effort.frozenStories ?? [];
 }
 
 const landingOf = (effort, ctx) => ctx.history?.efforts?.[effort.path] ?? null;
@@ -366,13 +380,22 @@ const landingOf = (effort, ctx) => ctx.history?.efforts?.[effort.path] ?? null;
 const isEffortRecord = path => /^docs\/efforts\/(?!README\.md$)[^/]+\.md$/.test(path) || /^docs\/efforts\/[^/]+\/[^/]+-effort\.html$/.test(path);
 
 /**
- * Authored status on the default branch, or null when the effort is not there. A branch that changed the file
- * reports the default branch's status, because the index may be serving that branch.
+ * The effort as committed on the default branch, or null when it is not there. `history` reads that copy from
+ * Git; without it, a branch that changed the file reports the default status, and otherwise the index's copy
+ * stands in. The index may serve a branch or uncommitted edits, so it is the last resort.
+ * @returns {DefaultCopy | null}
  */
-export function statusOnDefault(effort, ctx) {
+export function defaultCopy(effort, ctx) {
   if (!effort.onDefault) return null;
+  const fromGit = ctx.history?.onDefault?.[effort.path];
+  if (fromGit) return fromGit;
   const changed = (ctx.liveByPath.get(effort.path) ?? []).find(x => x.snapshot.defaultStatus !== undefined);
-  return changed ? changed.snapshot.defaultStatus ?? null : effort.status;
+  return { status: changed ? changed.snapshot.defaultStatus ?? null : effort.status, stories: effort.frozenStories, textStories: effort.frozenTextOnly ?? [], closure: effort.closure };
+}
+
+/** Authored status on the default branch, or null when the effort is not there. */
+export function statusOnDefault(effort, ctx) {
+  return defaultCopy(effort, ctx)?.status ?? null;
 }
 const days = (from, to) => Math.floor((to - new Date(from).getTime()) / DAY);
 const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
@@ -398,14 +421,15 @@ export function effortPosition(effort, ctx) {
     };
   }
   if (!effort.onDefault) return { key: 'on-branch', label: 'On a branch', reason: `Not on ${base}, and no branch that was read has it (uncommitted, or its ref was not reported).` };
-  if (effort.status === 'archived') return { key: 'archived', label: 'Archived', reason: 'Authored status archived.' };
-  if (effort.status !== 'complete') {
-    return { key: 'landed-open', label: 'Landed, still open', reason: `On ${base} with authored status ${effort.status || 'unset'}.` };
+  const copy = /** @type {DefaultCopy} */ (defaultCopy(effort, ctx));
+  if (copy.status === 'archived') return { key: 'archived', label: 'Archived', reason: 'Authored status archived.' };
+  if (copy.status !== 'complete') {
+    return { key: 'landed-open', label: 'Landed, still open', reason: `On ${base} with authored status ${copy.status || 'unset'}.` };
   }
   const owed = ctx.owedByEffort.get(effort.path) ?? [];
   if (owed.length) return { key: 'checks-owed', label: 'Landed, checks owed', reason: `Complete; ${plural(owed.length, 'open action item')} in the note.` };
-  const open = effort.frozenStories.filter(id => { const s = ctx.storiesById.get(id); return s && s.status !== 'satisfied'; });
-  const unchecked = effort.closure?.unchecked ?? 0;
+  const open = copy.stories.filter(id => { const s = ctx.storiesById.get(id); return s && s.status !== 'satisfied'; });
+  const unchecked = (copy.closure ?? effort.closure)?.unchecked ?? 0;
   if (open.length || unchecked) {
     const parts = [open.length && `${plural(open.length, 'frozen story', 'frozen stories')} not satisfied`, unchecked && `${plural(unchecked, 'closure item')} unchecked`].filter(Boolean);
     return { key: 'to-settle', label: 'Landed, to settle', reason: `Complete; ${parts.join(', ')}.` };
@@ -415,15 +439,15 @@ export function effortPosition(effort, ctx) {
 
 const IN_FLIGHT = new Set(['in-review', 'on-branch', 'landed-open']);
 
-/** Efforts that delivered a story (landed complete, not changing on a branch) and efforts carrying it in flight. */
+/**
+ * Efforts that delivered a story (complete and freezing it on the default branch, whatever a branch is
+ * changing) and efforts carrying it in flight.
+ */
 function deliveryOf(story, ctx) {
   const efforts = ctx.frozenBy.get(story.id) ?? [];
   const pos = e => ctx.positions.get(e.path) ?? effortPosition(e, ctx);
-  return {
-    efforts, pos,
-    delivered: efforts.filter(e => e.onDefault && e.status === 'complete' && !IN_FLIGHT.has(pos(e).key)),
-    flying: efforts.filter(e => IN_FLIGHT.has(pos(e).key)),
-  };
+  const delivered = ctx.deliveredBy.get(story.id) ?? [];
+  return { efforts: [...new Set([...delivered, ...efforts])], pos, delivered, flying: efforts.filter(e => IN_FLIGHT.has(pos(e).key)) };
 }
 
 /** @param {Story} story @param {Context} ctx */
@@ -434,7 +458,7 @@ export function storyState(story, ctx) {
     return { key: 'satisfied', label: 'Satisfied', reason: by ? `Authored satisfied; delivered by ${by.id}.` : 'Authored satisfied; no effort recorded.' };
   }
   if (delivered.length) {
-    const text = delivered.every(e => e.frozenTextOnly?.includes(story.id)) ? ' as a plain-text id' : '';
+    const text = delivered.every(e => defaultCopy(e, ctx)?.textStories?.includes(story.id)) ? ' as a plain-text id' : '';
     return { key: 'delivered', label: 'Delivered, not settled', reason: `Authored ${story.status}; frozen into ${delivered[0].id}${text}, which landed complete.` };
   }
   if (flying.length) {
@@ -515,7 +539,7 @@ export function needsYou(ctx, opts = {}) {
   }
   for (const e of positioned('landed-open')) {
     all.push({ signal: 'landed-open', key: `landed-open:${e.path}`, title: e.name, reason: ctx.positions.get(e.path)?.reason ?? '',
-      target: { path: e.path }, request: route('close', `${e.path} is on ${ctx.defaultBranch ?? 'the default branch'} but still ${e.status}. Close it or tell me what remains.`) });
+      target: { path: e.path }, request: route('close', `${e.path} is on ${ctx.defaultBranch ?? 'the default branch'} but still ${statusOnDefault(e, ctx) || 'unset'}. Close it or tell me what remains.`) });
   }
   for (const e of positioned('on-branch').filter(e => ctx.positions.get(e.path)?.label.endsWith('quiet'))) {
     const entry = liveEntry(e, ctx);
@@ -597,7 +621,7 @@ export function gateTrack(effort, ctx) {
   const entry = liveEntry(effort, ctx);
   const pr = entry?.ref.pr ?? null;
   const landing = landingOf(effort, ctx);
-  const status = entry?.snapshot.status ?? effort.status;
+  const status = entry?.snapshot.status ?? statusOnDefault(effort, ctx) ?? effort.status;
   const approval = effort.planApprovedBy || entry?.snapshot.planApprovedBy;
   const approvalSection = effort.planApprovalSection || Boolean(entry?.snapshot.planApprovalSection);
   const owed = ctx.owedByEffort.get(effort.path)?.length ?? entry?.snapshot.openActionItems ?? (ctx.reads.owed ? 0 : null);
@@ -664,7 +688,7 @@ export function upkeep(ctx) {
     const status = statusOnDefault(e, ctx);
     // A branch changing the note may be closing it; its checklist is that branch's, not the default branch's.
     const changing = ctx.liveByPath.has(e.path);
-    if (pos?.key === 'landed-open') unclosed.push({ kind: 'landed-open', key: e.path, title: e.name, path: e.path, reason: pos.reason, fix: fix('close', `Close ${e.path} or record why it stays ${e.status}.`) });
+    if (pos?.key === 'landed-open') unclosed.push({ kind: 'landed-open', key: e.path, title: e.name, path: e.path, reason: pos.reason, fix: fix('close', `Close ${e.path} or record why it stays ${status || 'unset'}.`) });
     else if (status === 'complete' && !changing && (e.closure?.unchecked ?? 0) > 0) {
       unclosed.push({ kind: 'closure-unchecked', key: e.path, title: e.name, path: e.path, reason: `Complete with ${plural(e.closure?.unchecked ?? 0, 'closure item')} unchecked.`, fix: fix('close', `Finish or carry forward the unchecked closure items in ${e.path}.`) });
     }

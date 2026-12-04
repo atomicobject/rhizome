@@ -330,3 +330,27 @@ test('frozen scope reads link targets and plain-id entries, not labels, prose, c
   assert.match(m.storyState(story(ctx, 'SPEC-0001-US2'), ctx).reason, /EFF-1 as a plain-text id/);
   assert.deepEqual(m.upkeep(ctx).recordGaps.filter(g => g.kind === 'scope-range').map(g => g.path), ['docs/efforts/e1.md']);
 });
+
+test('one landed-delivery rule: a branch rewording a complete effort keeps its stories delivered, and Git\'s default copy decides', () => {
+  // EFF-1 is complete on main; an open-PR branch only rewords it.
+  const live = { ...LIVE, refs: [{ ...LIVE.refs[0], efforts: [{ path: 'docs/efforts/e1.md', change: 'modified', id: 'EFF-1', name: 'Book', status: 'complete', defaultStatus: 'complete', stories: ['SPEC-0001-US1', 'SPEC-0001-US2'] }] }] };
+  const ctx = m.buildContext(m.normalizePortfolio(DATA), live, HISTORY, { now: NOW });
+  assert.equal(m.effortPosition(effort(ctx, 'EFF-1'), ctx).key, 'in-review');
+  assert.equal(m.storyState(story(ctx, 'SPEC-0001-US1'), ctx).key, 'delivered');
+  assert.ok(m.driftGrid(ctx).cells.ready.delivered.includes('SPEC-0001-US1'));
+
+  // The index serves an uncommitted closure of EFF-2 that freezes US3; Git's default copy is still active.
+  const data = structuredClone(DATA);
+  data.effort[1].status = 'complete';
+  data.effort[1].storiesInScopeFrozen = { content: '- [[booking#^SPEC-0001-US3|Cancel]]' };
+  const history = { ...structuredClone(HISTORY), onDefault: {
+    'docs/efforts/e1.md': { status: 'complete', stories: ['SPEC-0001-US1', 'SPEC-0001-US2'], textStories: ['SPEC-0001-US2'] },
+    'docs/efforts/e2.md': { status: 'active', stories: [] }, 'docs/efforts/e4.md': { status: 'complete', stories: [] } } };
+  const dirty = m.buildContext(m.normalizePortfolio(data), null, history, { now: NOW });
+  assert.equal(m.statusOnDefault(effort(dirty, 'EFF-2'), dirty), 'active');
+  assert.equal(m.effortPosition(effort(dirty, 'EFF-2'), dirty).key, 'landed-open');
+  assert.equal(m.storyState(story(dirty, 'SPEC-0001-US3'), dirty).key, 'ready', 'an uncommitted closure delivers nothing');
+  assert.match(m.storyState(story(dirty, 'SPEC-0001-US2'), dirty).reason, /as a plain-text id/);
+  assert.equal(effort(m.buildContext(m.normalizePortfolio(data), null, { ...history, onDefault: { 'docs/efforts/e1.md': history.onDefault['docs/efforts/e1.md'] } }, { now: NOW }), 'EFF-2').onDefault, false,
+    'an effort missing from the default tip is not on the default branch');
+});

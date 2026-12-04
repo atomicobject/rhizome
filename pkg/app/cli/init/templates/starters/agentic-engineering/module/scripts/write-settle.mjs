@@ -11,8 +11,6 @@
 // names it; a frozen story range or an ambiguous frozen section is noted,
 // never read.
 import { history } from './history.mjs';
-import { frozenSections, recordKind, snapshot } from './in-flight.mjs';
-import { EFFORTS_DIR, catFile, defaultBranch, git, isGitRepo } from './lib/git.mjs';
 import { Plan, list, run, setStoryStatus, storyIndex, storyKey } from './write-lib.mjs';
 
 const UNSETTLED = new Set(['draft', 'ready']);
@@ -64,26 +62,9 @@ run((input) => {
   plan.finish(input, { read: { git: true, defaultBranch: landed.branch }, stories: [...rows.values()] });
 });
 
-/**
- * Every effort record committed on the default branch, parsed as `in-flight` parses a branch: status,
- * pull requests, and frozen story ids (from the selected frozen-scope material for a workspace), with the
- * commit that landed it from `history`.
- */
+/** Every effort record committed on the default branch, as `history` reads it, with the commit that landed it. */
 function landedEfforts(root) {
-  if (!isGitRepo(root)) return { read: false, reason: 'not a Git repository' };
-  const base = defaultBranch(root);
-  if (!base) return { read: false, reason: 'no default branch found' };
-  const landings = history(root).efforts;
-  const paths = git(root, ['-c', 'core.quotepath=false', 'ls-tree', '-r', '--name-only', base.tip, '--', EFFORTS_DIR])
-    .split('\n').filter((p) => recordKind(p) === 'effort');
-  const at = (p) => `${base.tip}:${p}`;
-  const blobs = catFile(root, paths.map(at));
-  const efforts = paths.map((path) => ({ path, ...snapshot(path, blobs.get(at(path))?.data.toString('utf8') ?? ''), landing: landings[path] ?? null }));
-  const materials = catFile(root, efforts.flatMap((e) => (e.frozenScopePath ? [at(e.frozenScopePath)] : [])));
-  for (const e of efforts) {
-    if (e.stories) continue;
-    const text = e.frozenScopePath ? materials.get(at(e.frozenScopePath))?.data.toString('utf8') : null;
-    Object.assign(e, text ? frozenSections(text) : { stories: [], scopeUnread: e.frozenScopePath ? `selected material ${e.frozenScopePath} not found` : 'no frozen-scope material selected' });
-  }
-  return { read: true, branch: base.name, efforts };
+  const h = history(root);
+  if (!h.read.git) return { read: false, reason: h.read.reason };
+  return { read: true, branch: h.defaultBranch, efforts: Object.entries(h.onDefault).map(([path, e]) => ({ path, ...e, landing: h.efforts[path] ?? null })) };
 }
