@@ -1,0 +1,927 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas · Delivery</title>
+<style>
+/* House tokens (web/src/tokens.css values), light-dark pairs resolved by color-scheme. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f5f5f3, #151413);
+  --surface: light-dark(#ffffff, #1c1b1a);
+  --surface-sunk: light-dark(#f5f5f3, #242321);
+  --surface-strong: light-dark(#ebeae7, #2d2c2a);
+  --border: light-dark(#e3e2de, #33312f);
+  --border-strong: light-dark(#cfcdc8, #45433f);
+  --border-faint: light-dark(#edece9, #292826);
+  --text: light-dark(#1f1e1d, #ecebe9);
+  --text-muted: light-dark(#5b5955, #b8b5b0);
+  --text-faint: light-dark(#6b6965, #9c9994);
+  --link: light-dark(#0b6a66, #75b9b5);
+  --link-line: light-dark(rgb(22 203 196 / 0.45), rgb(117 185 181 / 0.45));
+  --risk: light-dark(#c8313a, #ff6b72);
+  --focus-ring: light-dark(#c8313a, #ff6b72);
+  --success: light-dark(#2f8a50, #4cb873);
+  --success-ink: light-dark(#1e6b3b, #7fd69c);
+  --info: light-dark(#3295bd, #5fb3d6);
+  --warning: #dcad66;
+  --warning-ink: light-dark(#8a5a0f, #e8c27e);
+  --kind-1: light-dark(#1264df, #4b92f5);
+  --kind-2: light-dark(#9c168e, #c65ab9);
+  --kind-3: light-dark(#d05200, #e36e1d);
+  --kind-0: light-dark(#8a8682, #a29d97);
+  --selection: light-dark(#ecebe8, #2f2e2c);
+  --chrome-bg: light-dark(#45433f, #2b2a28);
+  --chrome-text: #f4f3f1;
+  --chrome-muted: light-dark(#cbc7c1, #b9b5ae);
+  --chrome-raised: color-mix(in srgb, var(--chrome-text) 9%, var(--chrome-bg));
+  --chrome-active: color-mix(in srgb, var(--chrome-text) 16%, var(--chrome-bg));
+  --chrome-link: #75b9b5;
+  --font-sans: "Inter", -apple-system, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  /* Delivery truth fills: tinted so ink labels stay legible on them. */
+  --truth-satisfied: color-mix(in srgb, var(--success) 72%, var(--surface));
+  --truth-unrec: color-mix(in srgb, var(--warning) 85%, var(--surface));
+  --truth-ready: var(--surface-strong);
+  --truth-draft: var(--surface);
+}
+:root[data-appearance="light"] { color-scheme: light; }
+:root[data-appearance="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--chrome-bg);
+  color: var(--text);
+  font: 14px/1.45 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: color-mix(in srgb, var(--link) 22%, transparent); }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+.mono, code { font: 500 12px var(--font-mono); }
+.muted { color: var(--text-muted); }
+.faint { color: var(--text-faint); }
+.empty-dash { color: var(--text-faint); font-weight: 400; }
+
+/* Shell: themed sidebar, white inset content panel. */
+.shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); height: 100vh; }
+.side {
+  overflow: auto;
+  padding: 14px 10px 12px;
+  color: var(--chrome-text);
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.side-title { display: flex; align-items: baseline; justify-content: space-between; padding: 0 8px; font: 600 14px/1.3 var(--font-sans); }
+.side-title span { font: 400 12px var(--font-sans); color: var(--chrome-muted); }
+.side-nav { display: grid; gap: 1px; }
+.side-nav a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--chrome-text);
+  text-decoration: none;
+  font-weight: 500;
+}
+.side-nav a:hover { background: var(--chrome-raised); }
+.side-nav a[aria-current="page"] { background: var(--chrome-active); }
+.side-nav a .num { color: var(--chrome-muted); font-weight: 400; font-size: 12px; }
+.side-sec { display: grid; gap: 4px; }
+.side-label { padding: 0 8px; font: 500 12px/1.35 var(--font-sans); color: var(--chrome-muted); }
+.side-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--chrome-text);
+  text-decoration: none;
+}
+.side-row:hover { background: var(--chrome-raised); }
+.side-row[aria-current="true"] { background: var(--chrome-active); }
+.side-row > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-row .num { color: var(--chrome-muted); flex: none; font-size: 12px; }
+.side-find {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--chrome-raised);
+  color: var(--chrome-text);
+  font: 13px var(--font-sans);
+}
+.side-find::placeholder { color: var(--chrome-muted); }
+.side-find:focus-visible { outline: 2px solid var(--chrome-text); outline-offset: 0; }
+.side-foot { margin-top: auto; padding: 8px 8px 0; border-top: 1px solid var(--chrome-raised); color: var(--chrome-muted); font-size: 12px; display: grid; gap: 6px; }
+.side-foot .seg { display: inline-flex; gap: 2px; }
+.side-foot button { border: 0; border-radius: 5px; padding: 2px 7px; background: transparent; color: var(--chrome-muted); font: 12px var(--font-sans); cursor: pointer; }
+.side-foot button[aria-pressed="true"] { background: var(--chrome-active); color: var(--chrome-text); }
+.panel { margin: 6px 6px 6px 0; border-radius: 10px; background: var(--surface); overflow: auto; }
+.page { max-width: 1160px; margin-inline: auto; padding: 16px 22px 48px; container: page / inline-size; }
+.page > * + * { margin-top: 20px; }
+
+/* Links: record titles ink with teal hover; actions and prose teal. */
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 2px; }
+a.t { color: var(--text); font-weight: 500; }
+a.t:hover, a.t:focus-visible { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); }
+.prose a { text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 2px; }
+
+/* Headings */
+.head { display: grid; gap: 3px; }
+.head h1 { margin: 0; font: 700 18px/1.25 var(--font-sans); letter-spacing: -0.01em; }
+.head p { margin: 0; font-size: 13px; color: var(--text-muted); max-width: 90ch; }
+.sh { margin: 0 0 10px; font: 600 15px/1.35 var(--font-sans); display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.sh .num { font-weight: 400; color: var(--text-muted); font-size: 14px; }
+.sh .sh-tail { margin-left: auto; font-weight: 400; font-size: 13px; }
+.cap { margin: 6px 0 0; font-size: 13px; color: var(--text-muted); max-width: 96ch; }
+section > .cap:first-child { margin-top: 0; }
+
+/* Tabs */
+.tabs { display: flex; flex-wrap: wrap; gap: 0 22px; border-bottom: 1px solid var(--border); margin-top: 12px !important; }
+.tabs a {
+  padding: 8px 0 9px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  text-decoration: none;
+  display: inline-flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.tabs a:hover { color: var(--text); }
+.tabs a[aria-selected="true"] { color: var(--text); font-weight: 500; border-bottom-color: var(--text); }
+.tabs .num { font-size: 12px; color: var(--text-faint); }
+
+/* Standing strip and facts */
+.standing { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px 18px; margin: 0; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.standing > div { display: grid; gap: 2px; align-content: start; }
+.standing dt { font: 500 13px/1.35 var(--font-sans); color: var(--text-muted); }
+.standing dt a { color: inherit; }
+.standing dt a:hover { color: var(--link); }
+.standing dd { margin: 0; font: 600 16px/1.3 var(--font-sans); font-variant-numeric: tabular-nums; }
+.standing dd small { display: block; font: 400 13px/1.35 var(--font-sans); color: var(--text-muted); }
+@container page (max-width: 900px) { .standing { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.facts { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; font-size: 13px; color: var(--text-muted); }
+.facts b { color: var(--text); font-weight: 500; }
+
+/* Moves */
+.moves { list-style: none; margin: 0; padding: 0; }
+.moves > li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border-faint); }
+.moves > li:last-child { border-bottom: 0; }
+.move-n { font-size: 13px; color: var(--text-faint); padding-top: 1px; font-variant-numeric: tabular-nums; }
+.move-t { margin: 0; font-weight: 600; }
+.move-why { margin: 3px 0 0; font-size: 13px; color: var(--text-muted); max-width: 100ch; }
+.move-act { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 13px; }
+
+/* Rows and tables */
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows > li { padding: 8px 0; border-bottom: 1px solid var(--border-faint); }
+.rows > li:last-child { border-bottom: 0; }
+.row-head { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+.row-head > .t { min-width: 0; }
+.row-fixed { flex-wrap: nowrap; align-items: flex-start; }
+.row-fixed > .t { flex: 1; }
+.row-fixed .triage { flex: none; }
+.row-meta { margin-top: 2px; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; color: var(--text-muted); }
+.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.clamp1 { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tbl th { text-align: left; font: 500 13px/1.35 var(--font-sans); color: var(--text-muted); padding: 6px 12px 6px 0; border-bottom: 1px solid var(--border); vertical-align: bottom; }
+.tbl th button { all: unset; cursor: pointer; }
+.tbl th button:hover { color: var(--text); }
+.tbl td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--border-faint); vertical-align: top; }
+.tbl tbody tr:hover { background: var(--surface-sunk); }
+.tbl .r { text-align: right; font-variant-numeric: tabular-nums; }
+.tbl .nw { white-space: nowrap; }
+.tbl td.title { min-width: 260px; }
+.tbl td .sub { display: block; font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+.list-more { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 500; }
+
+/* Chips and tags */
+.chip { display: inline-block; font: 500 13px/20px var(--font-sans); padding: 0 6px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface-sunk); color: var(--text-muted); }
+.tag { display: inline-block; font: 12px/18px var(--font-sans); padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--text-muted); white-space: nowrap; }
+.tag-warn { color: var(--warning-ink); border-color: color-mix(in srgb, var(--warning) 70%, transparent); }
+.tag-risk { color: var(--risk); border-color: currentColor; }
+.fam { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.fam i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+
+/* Status marks: shape plus colour, always with a word nearby. */
+.mk { display: inline-block; width: 11px; height: 11px; vertical-align: -1px; flex: none; }
+.mk-word { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+
+/* Requests (stand-in for SendToChatButton): show the text that would go to chat. */
+.req { display: inline-block; }
+.req > button {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 26px; padding: 0 9px;
+  border: 1px solid var(--border-strong); border-radius: 6px;
+  background: var(--surface); color: var(--text);
+  font: 500 13px var(--font-sans); cursor: pointer;
+}
+.req > button:hover { background: var(--surface-sunk); }
+.req > button svg { width: 13px; height: 13px; }
+.req-text {
+  display: block; margin: 6px 0 0; padding: 8px 10px; max-width: 80ch;
+  white-space: pre-wrap; font: 12px/1.5 var(--font-mono); color: var(--text-muted);
+  background: var(--surface-sunk); border-radius: 6px;
+}
+.req-text[hidden] { display: none; }
+.req-note { display: block; margin-top: 4px; font-size: 12px; color: var(--text-faint); }
+
+/* Illustrative fixtures are visibly not snapshot data. */
+.fixture { border: 1px dashed var(--border-strong); border-radius: 8px; padding: 10px 12px; }
+.fixture-label { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin: 0 0 6px; font-size: 13px; color: var(--text-muted); }
+.fixture-label b { font: 500 12px/18px var(--font-sans); padding: 0 6px; border-radius: 4px; border: 1px dashed var(--text-faint); color: var(--text-muted); }
+
+/* Triage marks (prototype only; Matters' keep/done/drop pattern). */
+.triage { display: inline-flex; gap: 2px; margin-left: auto; opacity: 0; transition: opacity 0.12s; }
+li:hover .triage, li:focus-within .triage, .triage.set { opacity: 1; }
+.triage button { border: 1px solid transparent; border-radius: 5px; background: none; padding: 1px 6px; font: 12px var(--font-sans); color: var(--text-muted); cursor: pointer; }
+.triage button:hover { border-color: var(--border); color: var(--text); }
+.triage button[aria-pressed="true"] { border-color: var(--border-strong); background: var(--surface-sunk); color: var(--text); font-weight: 500; }
+li.marked .row-head .t { text-decoration: line-through; text-decoration-color: var(--text-faint); color: var(--text-muted); }
+
+/* Bars: thin stacked bars with a 2px surface gap between fills. */
+.sbar { display: inline-flex; gap: 2px; height: 8px; width: 140px; vertical-align: middle; }
+.sbar > span { display: block; height: 100%; min-width: 2px; border-radius: 1px; }
+.sw { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--text-muted); margin: 8px 0 0; }
+.sw i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.f-satisfied { background: var(--truth-satisfied); }
+.f-unrec { background: var(--truth-unrec); }
+.f-ready { background: var(--truth-ready); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.f-draft { background: repeating-linear-gradient(135deg, var(--border-strong) 0 1.5px, transparent 1.5px 4px); box-shadow: inset 0 0 0 1px var(--border-strong); }
+
+/* Charts */
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { font: 500 12px var(--font-sans); fill: var(--text-faint); }
+.chart .lbl { font: 500 13px var(--font-sans); fill: var(--text-muted); }
+.chart .ink { fill: var(--text); }
+.chart .grid { stroke: var(--border-faint); }
+.chart .base { stroke: var(--border); }
+.chart [data-tip] { cursor: pointer; }
+.chart [tabindex]:focus-visible { outline: none; stroke: var(--focus-ring); stroke-width: 2; }
+#tip {
+  position: fixed; z-index: 50; pointer-events: none;
+  max-width: 340px; padding: 6px 9px; border-radius: 6px;
+  background: var(--text); color: var(--surface);
+  font: 13px/1.4 var(--font-sans); white-space: pre-line;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.2);
+}
+#tip[hidden] { display: none; }
+details.twin { margin-top: 8px; font-size: 13px; }
+details.twin > summary { cursor: pointer; color: var(--link); font-weight: 500; width: max-content; }
+details.twin[open] > summary { margin-bottom: 8px; }
+
+/* Record page header */
+.rec-head { display: grid; gap: 6px; }
+.rec-head .chip { justify-self: start; }
+.rec-head h1 { margin: 0; font: 900 24px/1.18 Merriweather, Georgia, serif; letter-spacing: -0.005em; max-width: 34em; }
+.rec-head .summary { margin: 0; font-size: 15px; line-height: 1.6; max-width: 72ch; }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; align-items: start; }
+.cols > * + * { margin-top: 0; }
+.stack > * + * { margin-top: 22px; }
+@container page (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.handoff { border-top: 1px solid var(--border); padding-top: 12px; }
+.handoff > summary { cursor: pointer; font-weight: 600; }
+.handoff .rows { margin-top: 8px; }
+.note-path { font: 500 12px var(--font-mono); color: var(--text-muted); overflow-wrap: anywhere; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; padding: 2px; gap: 2px; background: var(--surface); }
+.seg a, .seg button { border: 0; background: none; border-radius: 5px; padding: 2px 9px; font: 13px var(--font-sans); color: var(--text-muted); cursor: pointer; text-decoration: none; }
+.seg a[aria-pressed="true"], .seg button[aria-pressed="true"] { background: var(--surface-strong); color: var(--text); font-weight: 500; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; font-size: 13px; color: var(--text-muted); }
+.find-in { height: 28px; width: 240px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); font: 13px var(--font-sans); }
+
+/* Atlas concept */
+.at-map svg { font-family: var(--font-sans); }
+.at-tile { cursor: pointer; }
+.at-tile .edge { fill: none; stroke: var(--surface); stroke-width: 1.5; }
+.at-tile.archived { opacity: 0.42; }
+.at-tile .lbl-t { font: 500 13px var(--font-sans); fill: var(--text); paint-order: stroke; stroke: color-mix(in srgb, var(--surface) 75%, transparent); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.at-tile .lbl-id { font: 500 11px var(--font-mono); fill: var(--text-muted); paint-order: stroke; stroke: color-mix(in srgb, var(--surface) 75%, transparent); stroke-width: 3px; pointer-events: none; }
+.at-tile:focus-visible { outline: none; }
+.at-tile:focus-visible .ring, .at-tile.lit .ring { stroke: var(--text); stroke-width: 2; }
+.at-tile .ring { fill: none; stroke: none; }
+.at-region-lbl { font: 600 13px var(--font-sans); fill: var(--text); }
+.at-region-sub { font: 400 12px var(--font-sans); fill: var(--text-muted); }
+[data-tracing] .at-tile:not(.lit) { opacity: 0.25; }
+[data-tracing] .at-tile.archived.lit { opacity: 0.6; }
+.at-route { fill: none; stroke: var(--link); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+.at-stop { fill: var(--surface); stroke: var(--link); stroke-width: 2; pointer-events: none; }
+.at-home { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+.at-home > * { margin: 0 !important; }
+.at-exp li { cursor: default; }
+.at-exp li:hover, .at-exp li.on { background: var(--surface-sunk); }
+.at-exp li { padding-inline: 6px !important; border-radius: 4px; }
+.at-dots { display: inline-flex; gap: 3px; align-items: center; }
+.at-dots i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.at-strip { display: flex; flex-wrap: wrap; gap: 3px; margin: 6px 0 4px; }
+.at-strip a { width: 34px; height: 26px; border-radius: 3px; display: grid; place-items: center; font: 500 11px var(--font-sans); color: var(--text); text-decoration: none; font-variant-numeric: tabular-nums; }
+.at-strip a:hover { outline: 2px solid var(--text); outline-offset: 1px; }
+.at-matrix { border-collapse: separate; border-spacing: 2px; font-size: 12px; }
+.at-matrix th { font: 500 11px var(--font-mono); color: var(--text-muted); padding: 2px 4px; white-space: nowrap; }
+.at-matrix th.rowh { text-align: left; font: 500 13px var(--font-sans); color: var(--text); max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
+.at-matrix td { width: 38px; height: 26px; text-align: center; border-radius: 3px; font-variant-numeric: tabular-nums; }
+.at-matrix td.self { background: repeating-linear-gradient(135deg, var(--border) 0 1px, transparent 1px 5px); }
+.side-locator { padding: 0 8px; }
+.side-locator svg { width: 100%; height: auto; display: block; border-radius: 4px; background: var(--chrome-raised); }
+.at-crop { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+</style>
+</head>
+<body>
+<div class="shell"><aside class="side"></aside><div class="panel"><main class="page"></main></div></div>
+<script src="../../data/ae-data.js"></script>
+<script>if (!window.AE_DATA) document.body.innerHTML = '<p style="font:14px system-ui;padding:24px">ae-data.js did not load. Open this page from $AE/concepts/opus/atlas/ so ../../../data/ae-data.js resolves.</p>';</script>
+<script>
+"use strict";
+// ---------- Data model shared by every concept (pure joins over window.AE_DATA) ----------
+const AE = window.AE_DATA;
+const TODAY = "2026-12-04";
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const dayNum = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
+const isoOf = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
+const ageDays = (iso) => dayNum(TODAY) - dayNum(iso);
+const fmtDate = (iso) => { if (!iso) return "—"; const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return `${d} ${MONTHS[m - 1]}${y !== 2026 ? " " + y : ""}`; };
+const fmtAge = (days) => (days < 1 ? "today" : days < 14 ? `${days}d` : days < 60 ? `${Math.round(days / 7)}w` : `${Math.round(days / 30)}mo`);
+const groupBy = (xs, f) => { const m = new Map(); for (const x of xs) { const k = f(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); } return m; };
+const countBy = (xs, f) => { const m = {}; for (const x of xs) { const k = f(x); m[k] = (m[k] || 0) + 1; } return m; };
+const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+
+const FAMILY = { TechnicalSpec: "Technical", ProductSpec: "Product", ExperienceSpec: "Experience", ProcessSpec: "Process", OperationsSpec: "Operations" };
+const FAMILY_ORDER = ["Technical", "Product", "Experience", "Process", "Operations"];
+const famColor = (f) => ({ Technical: "var(--kind-1)", Product: "var(--kind-2)", Experience: "var(--kind-3)" })[f] || "var(--kind-0)";
+const famDot = (f) => `<span class="fam"><i style="background:${famColor(f)}"></i>${esc(f)}</span>`;
+
+const specs = AE.specs.map((s) => ({ ...s, family: FAMILY[s.ref.typeName] || "Other" })).sort((a, b) => (a.id < b.id ? -1 : 1));
+const specById = new Map(specs.map((s) => [s.id, s]));
+const efforts = AE.efforts.map((e) => ({ ...e, date: e.id.slice(4, 14) })).sort((a, b) => (a.id < b.id ? -1 : 1));
+const effortById = new Map(efforts.map((e) => [e.id, e]));
+const effortByPath = new Map(efforts.map((e) => [e.ref.path, e]));
+const stories = AE.stories.map((t) => ({ ...t, specId: t.id.replace(/-US\d+$/, ""), usn: Number(t.id.match(/US(\d+)$/)[1]) }));
+
+// Delivery truth: the recorded status, corrected by the efforts that name the story.
+// "unrec" = named by an effort that is complete, yet still marked ready or draft (inference, labelled as such).
+function truthOf(t) {
+  if (t.status === "satisfied") return "satisfied";
+  if (t.efforts.some((x) => effortById.get(x.id)?.status === "complete")) return "unrec";
+  return t.status === "ready" ? "ready" : "draft";
+}
+for (const t of stories) t.truth = truthOf(t);
+const TRUTH = {
+  satisfied: { label: "Satisfied", long: "Marked satisfied", mark: "done" },
+  unrec: { label: "Delivered, unmarked", long: "Named by a complete effort, still marked ready or draft", mark: "warn" },
+  ready: { label: "Ready", long: "Ready, no effort names it", mark: "open" },
+  draft: { label: "Draft", long: "Draft, no effort names it", mark: "muted" },
+};
+const TRUTH_ORDER = ["satisfied", "unrec", "ready", "draft"];
+const storiesBySpec = groupBy(stories, (t) => t.specId);
+for (const s of specs) {
+  s.stories = (storiesBySpec.get(s.id) || []).sort((a, b) => a.usn - b.usn);
+  s.truth = countBy(s.stories, (t) => t.truth);
+  s.governedBy = efforts.filter((e) => e.governingSpecs.some((g) => g.id === s.id));
+  const named = new Set(s.stories.flatMap((t) => t.efforts.map((x) => x.id)));
+  s.efforts = efforts.filter((e) => s.governedBy.includes(e) || named.has(e.id));
+  s.lastEffort = s.efforts.length ? s.efforts[s.efforts.length - 1].date : null;
+}
+for (const e of efforts) {
+  e.stories = stories.filter((t) => t.efforts.some((x) => x.id === e.id));
+  e.specs = e.governingSpecs.map((g) => specById.get(g.id)).filter(Boolean);
+  e.family = e.specs[0]?.family || "None";
+}
+
+// Owed: open action items written inside effort notes. Kind is inferred from the wording.
+function owedKind(title) {
+  if (/^decide/i.test(title)) return "decision";
+  if (/^revisit/i.test(title)) return "revisit";
+  if (/click|walk through|packaged|install|soak|log out|live check|trust a fixture|retained heap|re-measure|measure d1|calibrate/i.test(title)) return "check";
+  return "work";
+}
+const OWED_KIND = {
+  check: { label: "Human checks", one: "human check", why: "Needs the packaged app, a real machine, or time; an agent cannot do it from the harness." },
+  decision: { label: "Decisions", one: "decision", why: "A choice someone has to make before the work can move." },
+  work: { label: "Follow-up work", one: "follow-up", why: "Deferred engineering left by a closed effort." },
+  revisit: { label: "Revisit when triggered", one: "conditional revisit", why: "Only worth doing when the named trigger happens." },
+};
+const OWED_ORDER = ["check", "decision", "work", "revisit"];
+const owed = AE.actionItems
+  .filter((a) => a.notePath.startsWith("docs/efforts/") && !a.done)
+  .map((a, i) => ({ ...a, i, effort: effortByPath.get(a.notePath), kind: owedKind(a.title) }))
+  .map((a) => ({ ...a, since: a.effort?.date || TODAY, age: ageDays(a.effort?.date || TODAY) }))
+  .sort((a, b) => b.age - a.age);
+for (const e of efforts) e.owed = owed.filter((o) => o.effort === e);
+
+// ---------- Small renderers ----------
+function mark(kind, label) {
+  const a = label ? ` role="img" aria-label="${esc(label)}"` : ` aria-hidden="true"`;
+  const svg = {
+    done: `<circle cx="5.5" cy="5.5" r="4.5" fill="var(--success)"/>`,
+    active: `<circle cx="5.5" cy="5.5" r="4" fill="none" stroke="var(--info)" stroke-width="1.5"/><path d="M5.5 1.5a4 4 0 0 1 0 8z" fill="var(--info)"/>`,
+    open: `<circle cx="5.5" cy="5.5" r="4" fill="none" stroke="var(--text-faint)" stroke-width="1.5"/>`,
+    muted: `<circle cx="5.5" cy="5.5" r="4" fill="none" stroke="var(--text-faint)" stroke-width="1.3" stroke-dasharray="2 1.6"/>`,
+    warn: `<path d="M5.5 1 10.4 9.8H.6z" fill="var(--warning)" stroke="var(--warning-ink)" stroke-width="0.9" stroke-linejoin="round"/>`,
+    risk: `<circle cx="5.5" cy="5.5" r="5.5" fill="var(--risk)"/><rect x="4.8" y="2.3" width="1.4" height="4.2" rx=".6" fill="var(--surface)"/><circle cx="5.5" cy="8.2" r=".8" fill="var(--surface)"/>`,
+  }[kind];
+  return `<svg class="mk" viewBox="0 0 11 11"${a}>${svg}</svg>`;
+}
+const statusMark = (status) => ({ complete: "done", active: "active", planned: "open", archived: "muted", superseded: "muted", proposed: "open", satisfied: "done", ready: "open", draft: "muted" })[status] || "open";
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const statusWord = (status) => `<span class="mk-word">${mark(statusMark(status))}${esc(cap(status))}</span>`;
+const truthWord = (k) => `<span class="mk-word" title="${esc(TRUTH[k].long)}">${mark(TRUTH[k].mark)}${esc(TRUTH[k].label)}</span>`;
+const specTitle = (s) => s.title.replace(/\s+/g, " ");
+const specLink = (s, withId = true) => `<a class="t" href="#/spec/${s.id}">${esc(specTitle(s))}</a>${withId ? ` <span class="mono faint">${s.id}</span>` : ""}`;
+const effortName = (e) => cap(e.name);
+const effortLink = (e, withId = false) => `<a class="t" href="#/effort/${e.id}">${esc(effortName(e))}</a>${withId ? ` <span class="mono faint">${e.id}</span>` : ""}`;
+const prList = (e) => (e.prs.length ? e.prs.map((n) => `#${n}`).join(", ") : "");
+function truthBar(counts, width = 140) {
+  const total = sum(TRUTH_ORDER.map((k) => counts[k] || 0));
+  if (!total) return `<span class="faint" style="font-size:13px">No stories</span>`;
+  const tip = TRUTH_ORDER.filter((k) => counts[k]).map((k) => `${counts[k]} ${TRUTH[k].label.toLowerCase()}`).join(" · ");
+  return `<span class="sbar" style="width:${width}px" role="img" aria-label="${esc(tip)}" data-tip="${esc(tip)}">${TRUTH_ORDER.filter((k) => counts[k])
+    .map((k) => `<span class="f-${k}" style="flex:${counts[k]}"></span>`)
+    .join("")}</span>`;
+}
+const truthSwatches = (counts) =>
+  `<p class="sw">${TRUTH_ORDER.map((k) => `<span><i class="f-${k}"></i>${esc(TRUTH[k].label)}${counts ? ` <span class="num">${counts[k] || 0}</span>` : ""}</span>`).join("")}</p>`;
+
+// Requests: what a SendToChatButton would carry. Clicking shows the text (and copies it when allowed).
+const REQS = [];
+function request(label, text, mode = "send") {
+  REQS.push(text);
+  const icon = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12v7H7l-3 2.5v-2.5H2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
+  return `<span class="req"><button type="button" data-req="${REQS.length - 1}" title="${mode === "draft" ? "Drafts into chat for you to finish" : "Sends to chat"}">${icon}${esc(label)}</button><pre class="req-text" hidden>${esc(text)}<span class="req-note">${mode === "draft" ? "Lands as a draft in Chat; nothing is written until you confirm." : "Read-only ask; sends to Chat."}</span></pre></span>`;
+}
+const fixtureLabel = (source) => `<p class="fixture-label"><b>Illustrative fixture</b><span>${source}</span></p>`;
+
+// Owed rows with prototype-only triage marks.
+const TRIAGE = new Map();
+function owedRow(o, { showEffort = true } = {}) {
+  const t = TRIAGE.get(o.i);
+  const btn = (v, l) => `<button type="button" data-triage="${o.i}:${v}" aria-pressed="${t === v}">${l}</button>`;
+  return `<li class="${t && t !== "keep" ? "marked" : ""}">
+    <div class="row-head row-fixed"><span class="t clamp2" style="font-weight:500">${esc(o.title)}</span>
+      <span class="triage ${t ? "set" : ""}" aria-label="Triage">${btn("done", "Done")}${btn("keep", "Keep")}${btn("drop", "Drop")}</span></div>
+    <div class="row-meta">${showEffort && o.effort ? `<span>From ${effortLink(o.effort)}</span>` : ""}
+      <span class="num" title="Days since the effort opened">${fmtAge(o.age)} old</span>
+      ${o.due ? `<span class="num">Due ${fmtDate(o.due)}</span>` : ""}
+      <span>${esc(OWED_KIND[o.kind].one)}</span></div></li>`;
+}
+
+// ---------- Shell: router, sidebar, find, tooltip, appearance ----------
+function parseRoute() {
+  const h = location.hash.replace(/^#/, "") || "/";
+  const [path, q] = h.split("?");
+  return { parts: path.split("/").filter(Boolean), params: new URLSearchParams(q || ""), path };
+}
+function tabs(base, current, list) {
+  return `<nav class="tabs" role="tablist">${list
+    .map((t) => `<a role="tab" href="#${base}${t.id === list[0].id ? "" : "?tab=" + t.id}" aria-selected="${t.id === current}">${esc(t.label)}${t.count != null ? ` <span class="num">${t.count}</span>` : ""}</a>`)
+    .join("")}</nav>`;
+}
+function findIndex() {
+  return [
+    ...specs.map((s) => ({ href: `#/spec/${s.id}`, title: specTitle(s), key: `${s.id} ${s.title}`.toLowerCase(), type: s.id })),
+    ...efforts.map((e) => ({ href: `#/effort/${e.id}`, title: effortName(e), key: `${e.id} ${e.name}`.toLowerCase(), type: "Effort" })),
+  ];
+}
+const FIND = findIndex();
+function findResults(q) {
+  q = q.trim().toLowerCase();
+  if (!q) return "";
+  const hits = FIND.filter((r) => r.key.includes(q)).slice(0, 7);
+  return hits.length
+    ? hits.map((h) => `<a class="side-row" href="${h.href}"><span>${esc(h.title)}</span><span class="num">${esc(h.type)}</span></a>`).join("")
+    : `<p class="side-label">No title matches</p>`;
+}
+function sidebar(nav, route, panelHtml, conceptName) {
+  const cur = "/" + route.parts.join("/");
+  return `<div class="side-title">Delivery <span>${esc(conceptName)}</span></div>
+  <nav class="side-nav" aria-label="Delivery">${nav
+    .map((n) => `<a href="#${n.href}" ${n.match(cur) ? 'aria-current="page"' : ""}><span>${esc(n.label)}</span>${n.count != null ? `<span class="num">${n.count}</span>` : ""}</a>`)
+    .join("")}</nav>
+  <div class="side-sec"><input class="side-find" id="find" placeholder="Find a spec or effort" aria-label="Find a spec or effort" value="${esc(FIND_Q)}"><div id="find-results">${findResults(FIND_Q)}</div></div>
+  ${panelHtml}
+  <div class="side-foot"><span>Prototype · snapshot of main, ${fmtDate(TODAY)}</span>
+  <span class="seg" role="group" aria-label="Appearance">${["system", "light", "dark"].map((a) => `<button type="button" data-appearance="${a}" aria-pressed="${APPEARANCE === a}">${cap(a)}</button>`).join("")}</span></div>`;
+}
+let FIND_Q = "";
+let APPEARANCE = "system";
+function setAppearance(a) {
+  APPEARANCE = a;
+  if (a === "system") document.documentElement.removeAttribute("data-appearance");
+  else document.documentElement.setAttribute("data-appearance", a);
+}
+
+function boot(render) {
+  const tip = document.createElement("div");
+  tip.id = "tip";
+  tip.hidden = true;
+  document.body.append(tip);
+  const draw = () => {
+    REQS.length = 0;
+    const route = parseRoute();
+    const { side, main } = render(route);
+    document.querySelector(".side").innerHTML = side;
+    document.querySelector(".page").innerHTML = main;
+    document.querySelector(".panel").scrollTop = 0;
+    document.title = (document.querySelector(".page h1")?.textContent || "Delivery") + " · Delivery";
+  };
+  window.addEventListener("hashchange", draw);
+  document.addEventListener("click", (ev) => {
+    const r = ev.target.closest("[data-req]");
+    if (r) {
+      const pre = r.nextElementSibling;
+      pre.hidden = !pre.hidden;
+      try { navigator.clipboard?.writeText(REQS[Number(r.dataset.req)]).catch(() => {}); } catch {}
+      return;
+    }
+    const tr = ev.target.closest("[data-triage]");
+    if (tr) {
+      const [i, v] = tr.dataset.triage.split(":");
+      TRIAGE.get(Number(i)) === v ? TRIAGE.delete(Number(i)) : TRIAGE.set(Number(i), v);
+      const li = tr.closest("li");
+      const o = owed.find((x) => x.i === Number(i));
+      li.outerHTML = owedRow(o, { showEffort: !!li.querySelector(".row-meta a") });
+      return;
+    }
+    const ap = ev.target.closest("[data-appearance]");
+    if (ap) { setAppearance(ap.dataset.appearance); draw(); return; }
+    const go = ev.target.closest("[data-href]");
+    if (go) location.hash = go.dataset.href;
+  });
+  document.addEventListener("input", (ev) => {
+    if (ev.target.id === "find") { FIND_Q = ev.target.value; document.getElementById("find-results").innerHTML = findResults(FIND_Q); }
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.target.id === "find" && ev.key === "Enter") { const a = document.querySelector("#find-results a"); if (a) location.hash = a.getAttribute("href"); }
+    const el = ev.target.closest?.("[data-href]");
+    if (el && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); location.hash = el.dataset.href; }
+  });
+  const showTip = (el, x, y) => { tip.textContent = el.dataset.tip; tip.hidden = false; const w = tip.offsetWidth; tip.style.left = Math.min(window.innerWidth - w - 8, Math.max(8, x - w / 2)) + "px"; tip.style.top = Math.max(8, y - tip.offsetHeight - 10) + "px"; };
+  document.addEventListener("mouseover", (ev) => { const el = ev.target.closest("[data-tip]"); if (el) showTip(el, ev.clientX, ev.clientY); });
+  document.addEventListener("mousemove", (ev) => { const el = ev.target.closest("[data-tip]"); if (el) showTip(el, ev.clientX, ev.clientY); else tip.hidden = true; });
+  document.addEventListener("focusin", (ev) => { const el = ev.target.closest("[data-tip]"); if (el) { const r = el.getBoundingClientRect(); showTip(el, r.left + r.width / 2, r.top); } else tip.hidden = true; });
+  document.addEventListener("mouseleave", () => (tip.hidden = true));
+  draw();
+}
+
+// ---------- Record pieces shared by the concepts ----------
+function storyRows(list, { showSpec = false, focus = null } = {}) {
+  return `<ul class="rows">${list
+    .map((t) => {
+      const s = specById.get(t.specId);
+      const named = t.efforts.map((x) => effortById.get(x.id)).filter(Boolean);
+      return `<li id="story-${t.id}" ${focus === t.id ? 'style="background:var(--selection)"' : ""}>
+        <div class="row-head">${truthWord(t.truth)}<a class="t" href="#/spec/${t.specId}?story=${t.id}">${esc(t.title)}</a>${showSpec && s ? `<span class="mono faint">${s.id}</span>` : ""}</div>
+        ${t.summary ? `<div class="row-meta clamp2" style="display:-webkit-box">${esc(t.summary)}</div>` : ""}
+        ${named.length ? `<div class="row-meta"><span>Named by ${named.map((e) => effortLink(e)).join(", ")}</span>${t.truth === "unrec" ? `<span>recorded as ${esc(t.status)}</span>` : ""}</div>` : ""}</li>`;
+    })
+    .join("")}</ul>`;
+}
+function handoff(items) {
+  return `<details class="handoff"><summary>Change this record</summary><p class="cap">Views never write delivery records. Each request goes to Chat for the agentic-engineering skill, which proposes the edit and waits for you.</p><ul class="rows">${items
+    .map(([what, label, text]) => `<li><div class="row-head"><span>${esc(what)}</span><span style="margin-left:auto">${request(label, text, "draft")}</span></div></li>`)
+    .join("")}</ul></details>`;
+}
+function effortHandoff(e) {
+  return handoff([
+    ["Close out against the evidence", "Draft close-out", `Use the agentic-engineering skill's finish route on ${e.id} (${e.ref.path}). Compare Actual Delivered with the frozen stories, propose satisfied for each delivered story with its PR, turn each unchecked closure item into a checked item or an owed #action-item with assignee:: and due::. Write nothing until I confirm.`],
+    ["Record plan approval", "Draft approval", `Use the agentic-engineering skill's approval route on ${e.id} (${e.ref.path}). Show me where the plan was approved (quote and date) and propose plan-approved-by as the Person link. If you cannot find an approval, say so and leave the field empty; never infer it.`],
+    ["Record a deviation", "Draft deviation", `Use the agentic-engineering skill to append a deviation to ${e.id} (${e.ref.path}): what changed from the frozen plan, why, and who decided. Ask me for the decision before writing.`],
+  ]);
+}
+function specHandoff(s) {
+  return handoff([
+    ["Reconcile story status", "Draft reconcile", `Use the agentic-engineering skill's reconcile route on ${s.id} (${s.ref.path}). For each story named by a complete effort but still ready or draft, check that effort's Actual Delivered section and propose status:: satisfied with the effort and PR, or say why it is not delivered. Write nothing until I confirm.`],
+    ["Prune answered open questions", "Draft prune", `Use the agentic-engineering skill's specify route on ${s.id} (${s.ref.path}). List each Open Questions bullet with where it was answered (effort, PR, or decision) and propose removing or answering it. Change nothing until I confirm.`],
+    ["Start an effort from ready stories", "Draft effort", `Use the agentic-engineering skill's effort route. Propose a new effort for ${s.id} (${s.ref.path}) covering its ready stories that no effort names. Draft scope and a batch plan; do not freeze or open the effort until I approve the plan.`],
+  ]);
+}
+
+
+// ---------- Atlas: specs are territory, efforts are routes across it ----------
+// One deterministic layout, computed once, reused by Home, the Territory map, record-page crops and the panel locator.
+const MW = 1000, MH = 560;
+for (const e of efforts) {
+  const ids = [...e.governingSpecs.map((g) => g.id), ...e.stories.map((t) => t.specId)];
+  e.route = [...new Set(ids)].map((id) => specById.get(id)).filter(Boolean);
+}
+function squarify(items, x, y, w, h) {
+  const total = sum(items.map((i) => i.weight));
+  let rest = items.map((i) => ({ item: i, area: (i.weight * w * h) / total }));
+  const out = [];
+  while (rest.length) {
+    const short = Math.min(w, h);
+    const worst = (row) => { const s = sum(row.map((r) => r.area)); const mx = Math.max(...row.map((r) => r.area)), mn = Math.min(...row.map((r) => r.area)); return Math.max((short * short * mx) / (s * s), (s * s) / (short * short * mn)); };
+    let row = [rest[0]], i = 1;
+    while (i < rest.length && worst([...row, rest[i]]) <= worst(row)) row.push(rest[i++]);
+    const s = sum(row.map((r) => r.area));
+    if (w >= h) { const sw = s / h; let cy = y; for (const r of row) { const rh = r.area / sw; out.push({ ...r.item, x, y: cy, w: sw, h: rh }); cy += rh; } x += sw; w -= sw; }
+    else { const sh = s / w; let cx = x; for (const r of row) { const rw = r.area / sh; out.push({ ...r.item, x: cx, y, w: rw, h: sh }); cx += rw; } y += sh; h -= sh; }
+    rest = rest.slice(row.length);
+  }
+  return out;
+}
+const weightOf = (s) => Math.max(s.stories.length, 1.2);
+const REGIONS = (() => {
+  const fams = ["Technical", "Product", "Experience", "Process & operations"].map((f) => {
+    const list = specs.filter((s) => (f === "Process & operations" ? s.family === "Process" || s.family === "Operations" : s.family === f));
+    return { family: f, list, weight: sum(list.map(weightOf)) };
+  });
+  const rects = squarify(fams, 0, 0, MW, MH);
+  const tiles = [];
+  for (const r of rects) {
+    const ins = { x: r.x + 3, y: r.y + 24, w: r.w - 6, h: r.h - 27 };
+    const items = r.list.slice().sort((a, b) => weightOf(b) - weightOf(a) || (a.id < b.id ? -1 : 1)).map((s) => ({ spec: s, weight: weightOf(s) }));
+    for (const t of squarify(items, ins.x, ins.y, ins.w, ins.h)) tiles.push(t);
+  }
+  return { rects, tiles };
+})();
+const TILE = new Map(REGIONS.tiles.map((t) => [t.spec.id, t]));
+const center = (s) => { const t = TILE.get(s.id); return [t.x + t.w / 2, t.y + t.h / 2]; };
+
+// Colour modes for the map.
+const UPDATED = [
+  { label: "Within a month", test: (d) => d <= 31, shade: 92 },
+  { label: "1–3 months", test: (d) => d > 31 && d <= 92, shade: 62 },
+  { label: "3–6 months", test: (d) => d > 92 && d <= 183, shade: 36 },
+  { label: "Over 6 months", test: (d) => d > 183, shade: 16 },
+];
+const ACTIVITY = [
+  { label: "No effort", test: (n) => n === 0, shade: 0 },
+  { label: "1 effort", test: (n) => n === 1, shade: 28 },
+  { label: "2–3 efforts", test: (n) => n >= 2 && n <= 3, shade: 55 },
+  { label: "4 or more", test: (n) => n >= 4, shade: 88 },
+];
+const shadeFill = (n) => (n ? `color-mix(in srgb, var(--kind-1) ${n}%, var(--surface))` : "var(--surface)");
+function tileFill(t, mode) {
+  const s = t.spec;
+  const { x, y, w, h } = t;
+  const g = 0.75; // half the 1.5px surface gap
+  if (mode === "updated") { const b = UPDATED.find((u) => u.test(ageDays(s.lastUpdated || "2026-01-01"))); return `<rect x="${x + g}" y="${y + g}" width="${w - 2 * g}" height="${h - 2 * g}" rx="2" fill="${shadeFill(b.shade)}"/>`; }
+  if (mode === "activity") { const b = ACTIVITY.find((u) => u.test(s.efforts.length)); return `<rect x="${x + g}" y="${y + g}" width="${w - 2 * g}" height="${h - 2 * g}" rx="2" fill="${shadeFill(b.shade)}" ${b.shade ? "" : 'stroke="var(--border-strong)"'}/>`; }
+  if (!s.stories.length) return `<rect x="${x + g + 0.5}" y="${y + g + 0.5}" width="${w - 2 * g - 1}" height="${h - 2 * g - 1}" rx="2" fill="var(--surface)" stroke="var(--border-strong)" stroke-dasharray="3 2"/>`;
+  let out = "", cx = x + g;
+  const W = w - 2 * g;
+  for (const k of TRUTH_ORDER) {
+    const n = s.truth[k] || 0;
+    if (!n) continue;
+    const sw = (W * n) / s.stories.length;
+    out += `<rect x="${cx}" y="${y + g}" width="${sw}" height="${h - 2 * g}" fill="${k === "draft" ? "url(#hatch)" : `var(--truth-${k === "unrec" ? "unrec" : k})`}" ${k === "ready" || k === "draft" ? "" : ""}/>`;
+    cx += sw;
+  }
+  return out;
+}
+function mapSvg({ mode = "truth", lit = null, route = null, viewBox = `0 0 ${MW} ${MH}`, labels = true, id = "atlas" } = {}) {
+  let svg = `<svg viewBox="${viewBox}" role="img" aria-label="Atlas of ${specs.length} specs" ${lit ? "data-tracing" : ""} id="${id}">
+    <defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="var(--surface)"/><line x1="0" y1="0" x2="0" y2="5" stroke="var(--border-strong)" stroke-width="1.6"/></pattern></defs>`;
+  for (const r of REGIONS.rects) {
+    const stories = sum(r.list.map((s) => s.stories.length));
+    const name = r.w < 140 ? r.family.split(" ")[0] : r.family;
+    svg += `<text class="at-region-lbl" x="${r.x + 4}" y="${r.y + 16}" data-tip="${esc(`${r.family}: ${r.list.length} specs, ${stories} stories`)}">${esc(name)}</text>${r.w > 260 ? `<text class="at-region-sub" x="${r.x + 10 + name.length * 8}" y="${r.y + 16}">${r.list.length} specs · ${stories} stories</text>` : ""}`;
+  }
+  for (const t of REGIONS.tiles) {
+    const s = t.spec;
+    const tip = `${s.id} ${specTitle(s)}\n${s.family} spec · ${s.specStatus}\n${s.stories.length ? TRUTH_ORDER.filter((k) => s.truth[k]).map((k) => `${s.truth[k]} ${TRUTH[k].label.toLowerCase()}`).join(" · ") : "No user stories"}\n${plural(s.efforts.length, "effort")}`;
+    const maxChars = Math.floor((t.w - 10) / 7.2);
+    const title = specTitle(s);
+    const lab = labels && t.w > 58 && t.h > 22 ? `<text class="lbl-t" x="${t.x + 5}" y="${t.y + 16}">${esc(title.length > maxChars ? title.slice(0, Math.max(maxChars - 1, 1)) + "…" : title)}</text>${t.h > 38 ? `<text class="lbl-id" x="${t.x + 5}" y="${t.y + 31}">${s.id}</text>` : ""}` : "";
+    svg += `<g class="at-tile ${s.specStatus !== "active" ? "archived" : ""} ${lit && lit.has(s.id) ? "lit" : ""}" data-spec="${s.id}" data-href="/spec/${s.id}" data-tip="${esc(tip)}" tabindex="-1" role="link" aria-label="${esc(s.id + " " + title)}">${tileFill(t, mode)}<rect class="ring" x="${t.x + 1}" y="${t.y + 1}" width="${t.w - 2}" height="${t.h - 2}" rx="2"/>${lab}</g>`;
+  }
+  svg += `<g class="routes">${route ? routeSvg(route) : ""}</g></svg>`;
+  return svg;
+}
+function routeSvg(list) {
+  if (!list.length) return "";
+  const pts = list.map(center);
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, dx = x1 - x0, dy = y1 - y0;
+    d += ` Q${mx - dy * 0.18},${my + dx * 0.18} ${x1},${y1}`;
+  }
+  return `<path class="at-route" d="${d}"/>${pts.map(([x, y]) => `<circle class="at-stop" cx="${x}" cy="${y}" r="4.5"/>`).join("")}`;
+}
+function legend(mode, counts) {
+  if (mode === "updated") return `<p class="sw">${UPDATED.map((u) => `<span><i style="background:${shadeFill(u.shade)};box-shadow:inset 0 0 0 1px var(--border)"></i>${u.label}</span>`).join("")}</p>`;
+  if (mode === "activity") return `<p class="sw">${ACTIVITY.map((u) => `<span><i style="background:${shadeFill(u.shade)};box-shadow:inset 0 0 0 1px var(--border-strong)"></i>${u.label}</span>`).join("")}</p>`;
+  return `${truthSwatches(counts)}<p class="sw" style="margin-top:2px"><span><i style="background:var(--surface);box-shadow:inset 0 0 0 1px var(--border-strong)"></i>No stories (dashed)</span><span><i style="background:var(--surface-strong);opacity:.42"></i>Archived or superseded (faded)</span></p>`;
+}
+const CAPTION = {
+  truth: "Each rectangle is a spec, its area proportional to its user stories (a spec with none gets a minimum tile). Fills split the spec's stories left to right: satisfied, named by a complete effort but still unmarked, ready with no effort, draft. Regions are spec families.",
+  updated: "Same tiles, shaded by the spec's last-updated date. Darker is more recent.",
+  activity: "Same tiles, shaded by how many efforts governed the spec or named its stories.",
+};
+// Hover tracing, wired once: a tile lights the specs it shares efforts with; an expedition row draws its route.
+function trace(svg, specIds, route) {
+  if (!svg) return;
+  const lit = new Set(specIds);
+  svg.toggleAttribute("data-tracing", !!specIds);
+  for (const g of svg.querySelectorAll(".at-tile")) g.classList.toggle("lit", lit.has(g.dataset.spec));
+  svg.querySelector(".routes").innerHTML = route ? routeSvg(route) : "";
+}
+document.addEventListener("mouseover", (ev) => {
+  const svg = document.getElementById("atlas");
+  if (!svg || svg.dataset.fixed) return;
+  const row = ev.target.closest("[data-effort]");
+  if (row) { const e = effortById.get(row.dataset.effort); trace(svg, e.route.map((s) => s.id), e.route); return; }
+  const tile = ev.target.closest(".at-tile");
+  if (tile && svg.contains(tile)) {
+    const s = specById.get(tile.dataset.spec);
+    const co = new Set([s.id, ...s.efforts.flatMap((e) => e.route.map((x) => x.id))]);
+    trace(svg, [...co], null);
+    return;
+  }
+  if (svg.hasAttribute("data-tracing") && !ev.target.closest(".at-map")) trace(svg, null, null);
+});
+document.addEventListener("mouseout", (ev) => {
+  const svg = document.getElementById("atlas");
+  if (svg && !svg.dataset.fixed && ev.target.closest?.(".at-map") && !ev.relatedTarget?.closest?.(".at-map")) trace(svg, null, null);
+});
+
+const truthAll = countBy(stories, (t) => t.truth);
+const activeSpecs = specs.filter((s) => s.specStatus === "active");
+const expRow = (e) => `<li data-effort="${e.id}"><div class="row-head">${effortLink(e)}<span class="num muted" style="margin-left:auto;font-size:13px">${fmtDate(e.date)}</span></div>
+  <div class="row-meta"><span class="at-dots">${e.route.map((s) => `<i style="background:${famColor(s.family)}" title="${s.id}"></i>`).join("")}</span><span>${e.route.length ? plural(e.route.length, "spec") : "No spec recorded"}</span>${e.prs.length ? `<span class="num">${prList(e)}</span>` : ""}</div></li>`;
+
+function home() {
+  const unsettled = specs.filter((s) => s.truth.unrec).sort((a, b) => b.truth.unrec - a.truth.unrec)[0];
+  const frontier = activeSpecs.filter((s) => s.truth.ready).sort((a, b) => b.truth.ready - a.truth.ready || (a.id < b.id ? 1 : -1));
+  const quiet = activeSpecs.filter((s) => !s.efforts.length && s.stories.length).sort((a, b) => (a.lastUpdated || "").localeCompare(b.lastUpdated || ""));
+  const f0 = frontier[0];
+  return `<div class="head"><h1>Atlas</h1><p>${specs.length} specs as territory, sized by their user stories and painted by delivery evidence. Efforts are routes across the specs they governed or whose stories they named. Hover a spec to light the territory it shares efforts with.</p></div>
+  <p class="facts"><span><b class="num">${specs.length}</b> specs (${activeSpecs.length} active)</span><span><b class="num">${stories.length}</b> stories</span><span><b class="num">${efforts.length}</b> efforts</span><span><b class="num">${specs.filter((s) => !s.efforts.length).length}</b> specs no effort has crossed</span></p>
+  <section class="at-map"><div class="chart">${mapSvg()}</div>${legend("truth", truthAll)}<p class="cap">${CAPTION.truth} <a href="#/territory?tab=coverage">Table version</a>.</p></section>
+  <div class="at-home">
+    <section><h2 class="sh">Where to go next</h2><ol class="moves">
+      <li><span class="move-n">1</span><div><p class="move-t">Settle ${esc(specTitle(unsettled))}</p><p class="move-why">${unsettled.truth.unrec} of its ${unsettled.stories.length} stories are named by complete efforts but still unmarked, the largest gold patch on the map.</p><p class="move-act"><a href="#/spec/${unsettled.id}">Open the spec</a>${request(`Propose satisfied for ${unsettled.truth.unrec}`, `Use the agentic-engineering skill's reconcile route on ${unsettled.id} (${unsettled.ref.path}). For each story named by a complete effort but still ready or draft, check that effort's Actual Delivered section and propose status:: satisfied with the PR, or say why not. Write nothing until I confirm.`, "draft")}</p></div></li>
+      <li><span class="move-n">2</span><div><p class="move-t">Frontier: ${esc(specTitle(f0))}</p><p class="move-why">${f0.truth.ready} ready stories that no effort names, the most of any active spec. ${frontier.slice(1, 3).map((s) => `${specLink(s, false)} (${s.truth.ready})`).join(" and ")} follow.</p><p class="move-act"><a href="#/spec/${f0.id}">Open the spec</a>${request("Draft an effort", `Use the agentic-engineering skill's effort route. Propose an effort for ${f0.id} (${f0.ref.path}) covering its ready stories that no effort names. Draft scope and a batch plan; do not open or freeze the effort until I approve the plan.`, "draft")}</p></div></li>
+      <li><span class="move-n">3</span><div><p class="move-t">Quiet territory: ${quiet.length} active specs with stories and no effort</p><p class="move-why">Oldest: ${specLink(quiet[0], false)}, last updated ${fmtDate(quiet[0].lastUpdated)}. Either the work happened without an effort, or the contract no longer describes the product.</p><p class="move-act"><a href="#/territory?tab=coverage&amp;sort=quiet">List them</a>${request("Check what still holds", `Use the agentic-engineering skill's align route on these active specs that no effort has governed. For each, say whether the code on main implements its stories (cite files), and recommend keep, archive, or reconcile. Change nothing.\n${quiet.slice(0, 12).map((s) => `- ${s.id} ${s.ref.path}`).join("\n")}`)}</p></div></li>
+    </ol></section>
+    <section><h2 class="sh">Recent expeditions <span class="sh-tail"><a href="#/expeditions">All ${efforts.length}</a></span></h2><p class="cap" style="margin:-6px 0 4px">Hover one to draw its route on the map above. <a href="#/expeditions">Expeditions</a> keeps the map beside the list.</p><ul class="rows at-exp">${efforts.slice(-8).reverse().map(expRow).join("")}</ul></section>
+  </div>`;
+}
+
+function territory(route) {
+  const tab = route.params.get("tab") || "map";
+  let body = "";
+  if (tab === "map") {
+    const mode = route.params.get("color") || "truth";
+    const seg = `<div class="filters"><span>Colour by</span><span class="seg">${[["truth", "Delivery truth"], ["updated", "Last updated"], ["activity", "Efforts"]].map(([k, l]) => `<a href="#/territory${k === "truth" ? "" : "?color=" + k}" aria-pressed="${mode === k}">${l}</a>`).join("")}</span></div>`;
+    body = `${seg}<section class="at-map"><div class="chart">${mapSvg({ mode })}</div>${legend(mode, truthAll)}<p class="cap">${CAPTION[mode]} The layout never changes between colourings or pages, so a spec keeps its place.</p></section>`;
+  } else if (tab === "coverage") {
+    const sort = route.params.get("sort") || "family";
+    let list = specs.slice();
+    if (sort === "quiet") list = activeSpecs.filter((s) => !s.efforts.length && s.stories.length).sort((a, b) => (a.lastUpdated || "").localeCompare(b.lastUpdated || ""));
+    else list.sort((a, b) => FAMILY_ORDER.indexOf(a.family) - FAMILY_ORDER.indexOf(b.family) || b.stories.length - a.stories.length);
+    const n = (v) => (v ? v : '<span class="empty-dash">—</span>');
+    body = `<div class="filters"><span>Show</span><span class="seg"><a href="#/territory?tab=coverage" aria-pressed="${sort !== "quiet"}">All specs</a><a href="#/territory?tab=coverage&amp;sort=quiet" aria-pressed="${sort === "quiet"}">Active with stories, no effort</a></span><span class="num">${list.length} specs</span></div>
+    <table class="tbl"><thead><tr><th>Spec</th><th>Family</th><th>Stories</th><th class="r">Satisfied</th><th class="r">Delivered, unmarked</th><th class="r">Ready</th><th class="r">Draft</th><th class="r">Efforts</th><th>Updated</th></tr></thead><tbody>${list
+      .map((s) => `<tr><td class="title">${specLink(s, false)}<span class="sub mono">${s.id}${s.specStatus !== "active" ? ` · ${s.specStatus}` : ""}</span></td><td class="nw">${famDot(s.family)}</td><td class="nw">${truthBar(s.truth, 90)}</td><td class="r">${n(s.truth.satisfied)}</td><td class="r">${n(s.truth.unrec)}</td><td class="r">${n(s.truth.ready)}</td><td class="r">${n(s.truth.draft)}</td><td class="r">${n(s.efforts.length)}</td><td class="nw num">${fmtDate(s.lastUpdated)}</td></tr>`)
+      .join("")}</tbody></table>`;
+  } else {
+    const top = specs.filter((s) => s.efforts.length >= 3).sort((a, b) => b.efforts.length - a.efforts.length || (a.id < b.id ? -1 : 1)).slice(0, 14);
+    const shared = (a, b) => a.efforts.filter((e) => b.efforts.includes(e)).length;
+    const max = Math.max(...top.flatMap((a) => top.filter((b) => b !== a).map((b) => shared(a, b))));
+    const pairs = [];
+    for (let i = 0; i < specs.length; i++) for (let j = i + 1; j < specs.length; j++) { const n = shared(specs[i], specs[j]); if (n >= 2) pairs.push([specs[i], specs[j], n]); }
+    pairs.sort((a, b) => b[2] - a[2]);
+    body = `<section><p class="cap" style="margin:0">Specs crossed by the same efforts are coupled in practice, whatever the folders say. The grid shows the ${top.length} most-travelled specs; each cell counts efforts that crossed both.</p>
+    <div class="chart" style="margin-top:12px;overflow-x:auto"><table class="at-matrix" role="grid"><thead><tr><th></th>${top.map((s) => `<th title="${esc(specTitle(s))}">${s.id.replace("SPEC-", "")}</th>`).join("")}</tr></thead><tbody>${top
+      .map((a) => `<tr><th class="rowh" title="${esc(specTitle(a))}"><a class="t" href="#/spec/${a.id}">${esc(specTitle(a))}</a></th>${top
+        .map((b) => { if (a === b) return `<td class="self" aria-label="same spec"></td>`; const n = shared(a, b); return `<td ${n ? `tabindex="0" data-tip="${esc(`${a.id} and ${b.id}: ${n} shared ${n === 1 ? "effort" : "efforts"}`)}"` : ""} style="background:${n ? `color-mix(in srgb, var(--kind-1) ${Math.round(14 + (66 * n) / max)}%, var(--surface))` : "var(--surface-sunk)"};color:${n / max > 0.6 ? "var(--surface)" : "var(--text)"}">${n || ""}</td>`; })
+        .join("")}</tr>`)
+      .join("")}</tbody></table></div>
+    <p class="cap">Column heads are spec numbers; rows name the same specs in the same order. Darker cells share more efforts.</p></section>
+    <section><h2 class="sh">Strongest couplings <span class="num">${pairs.length}</span></h2><table class="tbl"><thead><tr><th>Spec</th><th>Spec</th><th class="r">Shared efforts</th></tr></thead><tbody>${pairs.slice(0, 12).map(([a, b, n]) => `<tr><td>${specLink(a)}</td><td>${specLink(b)}</td><td class="r">${n}</td></tr>`).join("")}</tbody></table></section>`;
+  }
+  return `<div class="head"><h1>Territory</h1><p>The whole body of contracts: ${specs.length} specs in ${FAMILY_ORDER.length} families, ${stories.length} stories. ${truthAll.unrec} stories are named by complete efforts but still unmarked.</p></div>
+  ${tabs("/territory", tab, [{ id: "map", label: "Map" }, { id: "coverage", label: "Coverage", count: specs.length }, { id: "crossings", label: "Crossings" }])}
+  ${body}`;
+}
+
+function expeditions(route) {
+  const tab = route.params.get("tab") || "list";
+  let body;
+  if (tab === "list") {
+    body = `<div class="at-home" style="grid-template-columns:minmax(0,1fr) 420px"><section><ul class="rows at-exp">${efforts.slice().reverse().map(expRow).join("")}</ul></section>
+      <section class="at-map" style="position:sticky;top:0"><div class="chart">${mapSvg({ labels: false })}</div><p class="cap">Hover an effort to draw its route. Stops are its governing specs, then specs whose stories it named.</p></section></div>`;
+  } else {
+    const lanes = ["Technical", "Product", "Experience", "Process", "None"];
+    const start = dayNum("2026-09-01"), end = dayNum(TODAY), W = 1000, L = 110, rowH = 46;
+    const x = (iso) => L + ((W - L - 16) * (dayNum(iso) - start)) / (end - start);
+    const early = efforts.filter((e) => e.date < "2026-09-01");
+    let svg = `<svg viewBox="0 0 ${W} ${lanes.length * rowH + 30}" role="img" aria-label="Efforts by date and family">`;
+    for (let m = 8; m < 12; m++) { const iso = `2026-${String(m + 1).padStart(2, "0")}-01`; svg += `<line class="grid" x1="${x(iso)}" x2="${x(iso)}" y1="0" y2="${lanes.length * rowH}"/><text x="${x(iso) + 4}" y="${lanes.length * rowH + 16}">${MONTHS[m]}</text>`; }
+    lanes.forEach((f, i) => {
+      const y = i * rowH + rowH / 2;
+      svg += `<text class="lbl" x="0" y="${y + 4}">${f === "None" ? "No spec" : f}</text><line class="grid" x1="${L}" x2="${W}" y1="${y}" y2="${y}"/>`;
+      const list = efforts.filter((e) => e.date >= "2026-09-01" && (f === "Process" ? ["Process", "Operations"].includes(e.family) : e.family === f));
+      const seen = {};
+      for (const e of list) {
+        const k = e.date; seen[k] = (seen[k] || 0) + 1;
+        const dy = ((seen[k] - 1) % 3) * 9 - 9;
+        const r = 3 + Math.min(e.route.length, 6);
+        svg += `<circle tabindex="0" data-href="/effort/${e.id}" data-tip="${esc(`${fmtDate(e.date)} · ${effortName(e)}\n${plural(e.route.length, "spec")} on its route`)}" cx="${x(e.date)}" cy="${y + dy}" r="${r}" fill="${f === "None" ? "var(--surface)" : famColor(f)}" fill-opacity="${f === "None" ? 1 : 0.85}" stroke="${f === "None" ? "var(--kind-0)" : "var(--surface)"}" stroke-width="1.5"/>`;
+      }
+    });
+    svg += `</svg>`;
+    body = `<section><div class="chart">${svg}</div><p class="cap">One dot per effort from September, on the day it opened, in the lane of its first governing spec's family. Dot size grows with the number of specs on its route. ${early.length} earlier efforts (${early.map((e) => fmtDate(e.date)).join(", ")}) sit before the axis.</p>
+    <details class="twin"><summary>Table</summary><table class="tbl"><thead><tr><th>Family</th>${["Sep", "Oct", "Nov", "Dec"].map((m) => `<th class="r">${m}</th>`).join("")}</tr></thead><tbody>${lanes.map((f) => `<tr><td>${f === "None" ? "No spec" : f}</td>${["09", "10", "11", "12"].map((m) => `<td class="r">${efforts.filter((e) => e.date.slice(5, 7) === m && (f === "Process" ? ["Process", "Operations"].includes(e.family) : e.family === f)).length}</td>`).join("")}</tr>`).join("")}</tbody></table></details></section>`;
+  }
+  return `<div class="head"><h1>Expeditions</h1><p>${efforts.length} efforts, each a route across the specs it governed or whose stories it named. ${efforts.filter((e) => !e.route.length).length} recorded no spec at all.</p></div>
+  ${tabs("/expeditions", tab, [{ id: "list", label: "Routes", count: efforts.length }, { id: "timeline", label: "Timeline" }])}${body}`;
+}
+
+function cropBox(ids, pad = 120) {
+  const ts = ids.map((id) => TILE.get(id));
+  let x0 = Math.min(...ts.map((t) => t.x)) - pad, y0 = Math.min(...ts.map((t) => t.y)) - pad;
+  let x1 = Math.max(...ts.map((t) => t.x + t.w)) + pad, y1 = Math.max(...ts.map((t) => t.y + t.h)) + pad;
+  let w = Math.max(x1 - x0, 300), h = Math.max(y1 - y0, 220);
+  x0 = Math.max(0, Math.min(x0, MW - w)); y0 = Math.max(0, Math.min(y0, MH - h));
+  return `${x0} ${y0} ${Math.min(w, MW)} ${Math.min(h, MH)}`;
+}
+
+function specPage(id, route) {
+  const s = specById.get(id);
+  if (!s) return `<p>No spec ${esc(id)} in the snapshot.</p>`;
+  const focus = route.params.get("story");
+  const co = new Map();
+  for (const e of s.efforts) for (const x of e.route) if (x !== s) co.set(x, (co.get(x) || 0) + 1);
+  const neighbours = [...co].sort((a, b) => b[1] - a[1]);
+  const lit = new Set([s.id, ...co.keys()]);
+  const start = dayNum("2026-09-01"), end = dayNum(TODAY);
+  const strip = s.efforts.length ? `<svg viewBox="0 0 640 44" role="img" aria-label="Efforts on this spec by date"><line class="base" x1="0" x2="640" y1="22" y2="22"/>${[9, 10, 11, 12].map((m) => { const xx = (640 * (dayNum(`2026-${String(m).padStart(2, "0")}-01`) - start)) / (end - start); return `<line class="grid" x1="${xx}" x2="${xx}" y1="8" y2="36"/><text x="${xx + 3}" y="42">${MONTHS[m - 1]}</text>`; }).join("")}${s.efforts.map((e) => { const xx = Math.max(4, (640 * (dayNum(e.date) - start)) / (end - start)); return `<circle tabindex="0" data-href="/effort/${e.id}" data-tip="${esc(fmtDate(e.date) + " · " + effortName(e))}" cx="${xx}" cy="22" r="6" fill="var(--link)" stroke="var(--surface)" stroke-width="1.5"/>`; }).join("")}${s.lastUpdated && s.lastUpdated >= "2026-09-01" ? `<path d="M${(640 * (dayNum(s.lastUpdated) - start)) / (end - start)} 6v32" stroke="var(--text)" stroke-width="1.5" data-tip="Spec last updated ${fmtDate(s.lastUpdated)}"/>` : ""}</svg>` : "";
+  return `<header class="rec-head"><span class="chip">${esc(s.family)} spec</span><h1>${esc(specTitle(s))}</h1>
+    <p class="facts"><span class="mono">${s.id}</span>${statusWord(s.specStatus)}<span>Updated <b class="num">${fmtDate(s.lastUpdated)}</b></span><span><b class="num">${s.stories.length}</b> stories</span><span>Crossed by <b class="num">${s.efforts.length}</b> efforts</span></p>
+    <p class="summary">${esc(s.summary)}</p></header>
+  <div class="cols"><div class="stack">
+    <section><h2 class="sh">The territory up close <span class="num">${s.stories.length}</span></h2>${s.stories.length ? `<div class="at-strip">${s.stories.map((t) => `<a href="#/spec/${s.id}?story=${t.id}" class="f-${t.truth}" data-tip="${esc(`${t.title}\n${TRUTH[t.truth].long}`)}" ${focus === t.id ? 'style="outline:2px solid var(--text);outline-offset:1px"' : ""}>US${t.usn}</a>`).join("")}</div>${truthSwatches(s.truth)}` : `<p class="cap" style="margin:0">This spec has no user stories, so its tile is a dashed outline.</p>`}</section>
+    ${s.stories.length ? `<section><h2 class="sh">Stories</h2>${storyRows(s.stories, { focus })}</section>` : ""}
+    <section><h2 class="sh">Expeditions that crossed it <span class="num">${s.efforts.length}</span></h2>${s.efforts.length ? `<div class="chart">${strip}</div><p class="cap">Dots are efforts on the day they opened; the vertical tick is the spec's last update.</p><ul class="rows">${s.efforts.slice().reverse().map((e) => `<li><div class="row-head">${effortLink(e)}<span class="num muted" style="margin-left:auto;font-size:13px">${fmtDate(e.date)}</span></div><div class="row-meta"><span>${s.governedBy.includes(e) ? "Governed by this spec" : "Named its stories"}</span>${e.prs.length ? `<span class="num">${prList(e)}</span>` : ""}</div></li>`).join("")}</ul>` : `<p class="cap" style="margin:0">No effort has crossed this spec.</p>`}</section>
+    ${specHandoff(s)}
+  </div>
+  <aside class="stack">
+    <section><h2 class="sh">Where it sits</h2><div class="at-crop chart">${mapSvg({ lit, viewBox: cropBox([s.id]), id: "crop" })}</div><p class="cap">The atlas around this spec, same positions as Home. Lit tiles share an effort with it.</p></section>
+    <section><h2 class="sh">Shares efforts with <span class="num">${neighbours.length}</span></h2>${neighbours.length ? `<ul class="rows">${neighbours.slice(0, 8).map(([x, n]) => `<li><div class="row-head row-fixed">${specLink(x, false)}<span class="num muted" style="margin-left:auto">${n}</span></div></li>`).join("")}</ul>` : `<p class="cap" style="margin:0">No other spec shares an effort with this one.</p>`}</section>
+    <section><h2 class="sh">Source</h2><p class="note-path" style="margin:0">${esc(s.ref.path)}</p></section>
+  </aside></div>`;
+}
+
+function effortPage(id) {
+  const e = effortById.get(id);
+  if (!e) return `<p>No effort ${esc(id)} in the snapshot.</p>`;
+  const lit = new Set(e.route.map((s) => s.id));
+  return `<header class="rec-head"><span class="chip">Effort note</span><h1>${esc(effortName(e))}</h1>
+    <p class="facts"><span class="mono">${e.id}</span>${statusWord(e.status)}<span>Opened <b class="num">${fmtDate(e.date)}</b></span>${e.prs.length ? `<span>PRs <b class="num">${prList(e)}</b></span>` : ""}<span>Plan approval <b>${e.planApprovedBy ? "recorded" : "not recorded"}</b></span></p>
+    <p class="summary">${esc(e.summary)}</p></header>
+  <section class="at-map"><h2 class="sh">Route <span class="num">${plural(e.route.length, "spec")}</span></h2>${e.route.length ? `<div class="chart">${mapSvg({ lit, route: e.route, id: "route-map" })}</div><p class="cap">Stops in order: governing specs as recorded, then specs whose stories it named.</p>` : `<p class="cap" style="margin:0">This effort recorded no governing spec and names no stories, so it has no route.</p>`}</section>
+  <div class="cols"><div class="stack">
+    ${e.stories.length ? `<section><h2 class="sh">Stories it named <span class="num">${e.stories.length}</span></h2>${truthSwatches(countBy(e.stories, (t) => t.truth))}${storyRows(e.stories, { showSpec: true })}</section>` : ""}
+    <section><h2 class="sh">Owed <span class="num">${e.owed.length}</span></h2>${e.owed.length ? `<ul class="rows">${e.owed.map((o) => owedRow(o, { showEffort: false })).join("")}</ul>` : `<p class="cap" style="margin:0">Nothing owed from this effort.</p>`}</section>
+    ${effortHandoff(e)}
+  </div>
+  <aside class="stack"><section><h2 class="sh">Stops</h2>${e.route.length ? `<ul class="rows">${e.route.map((s, i) => `<li><div class="row-head"><span class="num muted">${i + 1}</span>${specLink(s, false)}</div><div class="row-meta"><span class="mono">${s.id}</span>${truthBar(s.truth, 100)}</div></li>`).join("")}</ul>` : `<p class="cap" style="margin:0">—</p>`}</section>
+  <section><h2 class="sh">Source</h2><p class="note-path" style="margin:0">${esc(e.ref.path)}</p></section></aside></div>`;
+}
+
+// Panel: a locator drawn in chrome colours from the same coordinates.
+function locator(ids) {
+  const lit = new Set(ids);
+  return `<svg viewBox="0 0 ${MW} ${MH}" role="img" aria-label="Locator">${REGIONS.tiles.map((t) => `<rect x="${t.x + 2}" y="${t.y + 2}" width="${Math.max(t.w - 4, 1)}" height="${Math.max(t.h - 4, 1)}" rx="3" fill="${lit.has(t.spec.id) ? "var(--chrome-link)" : "color-mix(in srgb, var(--chrome-text) 16%, transparent)"}"/>`).join("")}</svg>`;
+}
+function panel(route) {
+  const [kind, id] = route.parts;
+  let ids = [], title = "Every spec";
+  if (kind === "spec" && specById.get(id)) { ids = [id]; title = id; }
+  if (kind === "effort" && effortById.get(id)) { ids = effortById.get(id).route.map((s) => s.id); title = `${plural(ids.length, "spec")} on this route`; }
+  return `<div class="side-sec"><div class="side-label">You are here · ${esc(title)}</div><div class="side-locator">${locator(ids)}</div></div>
+  <div class="side-sec"><div class="side-label">Delivery truth</div>${TRUTH_ORDER.map((k) => `<a class="side-row" href="#/territory?tab=coverage"><span>${TRUTH[k].label}</span><span class="num">${truthAll[k] || 0}</span></a>`).join("")}</div>`;
+}
+
+function render(route) {
+  const [kind, id] = route.parts;
+  const main = kind === "territory" ? territory(route) : kind === "expeditions" ? expeditions(route) : kind === "spec" ? specPage(id, route) : kind === "effort" ? effortPage(id) : home();
+  const nav = [
+    { href: "/", label: "Atlas", match: (c) => c === "/" },
+    { href: "/territory", label: "Territory", count: specs.length, match: (c) => c === "/territory" },
+    { href: "/expeditions", label: "Expeditions", count: efforts.length, match: (c) => c === "/expeditions" },
+  ];
+  return { side: sidebar(nav, route, panel(route), "B · The atlas"), main };
+}
+boot(render);
+</script>
+</body>
+</html>

@@ -26,7 +26,7 @@ const deliveryInstallRoot = ".rhizome/modules/agentic-engineering/views/delivery
 var deliveryNativeBaseline = map[string]string{
 	"efforts.yaml":       "74e3810c2c89941e0c2e6f036eb71d35c762aeb06781bfc64de8715c9efec537",
 	"feature-areas.yaml": "79a2c23d9da7b18da84ad3edca3088793f461648b5669491ee5c27c00fa2b567",
-	"specs.yaml":         "50b804397b2ee138dfdf7e11a4e2ab9971d4c8c9cf64134b161e43bbc1e54c6b",
+	"specs.yaml":         "a6a5f57655211c33926c080f85b4faca45b5b9daa88271399834c53d83d008ff",
 	"user-stories.yaml":  "249c69287538b817d599003f181317ca1fe1d7a5bfb9373975ccb0f4a8b4c091",
 }
 
@@ -117,9 +117,9 @@ func TestAgenticEngineeringDeliveryEjectPreservesLocalExperience(t *testing.T) {
 	}
 	manifest := deliveryInstallRoot + "experience.yml"
 	writeTestFile(t, root, manifest, readTestFile(t, root, manifest)+"\n# Team experience customization.\n")
-	writeTestFile(t, root, deliveryInstallRoot+"team.yaml", "apiVersion: rhizome.view.v1\nid: team.delivery\nname: Team delivery\nsource: {kind: custom, entry: team.tsx}\nmount: {kind: group, group: Delivery}\n")
+	writeTestFile(t, root, deliveryInstallRoot+"team.yaml", "apiVersion: rhizome.view.v1\nid: team.delivery\nname: Team delivery\nsource: {kind: custom, entry: team.tsx}\nmount: {kind: group, group: Agentic Engineering}\n")
 	writeTestFile(t, root, deliveryInstallRoot+"team.tsx", "export default function TeamDelivery() { return <p>Team delivery</p>; }\n")
-	scope := userstate.Scope{ViewID: "agentic-engineering.home", Context: userstate.Context{Kind: viewconfig.MountKindGroup, Group: "Delivery"}}
+	scope := userstate.Scope{ViewID: "agentic-engineering.home", Context: userstate.Context{Kind: viewconfig.MountKindGroup, Group: "Agentic Engineering"}}
 	state, err := userstate.Open(context.Background(), root)
 	require.NoError(t, err)
 	preference, err := state.Patch(context.Background(), scope, 0, map[string]json.RawMessage{"density": json.RawMessage(`"compact"`)}, nil)
@@ -150,8 +150,8 @@ func TestAgenticEngineeringDeliveryEjectPreservesLocalExperience(t *testing.T) {
 	requireDeliveryNativeBaseline(t, root)
 	requireDeliveryRegistry(t, root)
 	srv := serveEjectedVault(t, root)
-	page := getInvocationJSON(t, srv, "team.delivery", `{"kind":"group","group":"Delivery"}`)
-	panel := getInvocationJSON(t, srv, "agentic-engineering.panel", `{"kind":"group","group":"Delivery"}`)
+	page := getInvocationJSON(t, srv, "team.delivery", `{"kind":"group","group":"Agentic Engineering"}`)
+	panel := getInvocationJSON(t, srv, "agentic-engineering.panel", `{"kind":"group","group":"Agentic Engineering"}`)
 	require.Equal(t, page.View.ExperienceKey, panel.View.ExperienceKey)
 	require.True(t, strings.HasPrefix(panel.View.Name, "Team "), "registry resolves the edited panel")
 }
@@ -223,7 +223,7 @@ func requireDeliveryRegistry(t *testing.T, root string) {
 	defs := deliveryDefinitions(t, root)
 	home := deliveryDefinition(t, defs, "agentic-engineering.home")
 	require.Equal(t, viewconfig.MountKindGroup, home.Mount.Kind)
-	require.Equal(t, "Delivery", home.Mount.Group)
+	require.Equal(t, "Agentic Engineering", home.Mount.Group)
 	require.True(t, home.Mount.Default)
 	stage := deliveryDefinition(t, defs, "agentic-engineering.stage")
 	require.Equal(t, viewconfig.MountKindStandalone, stage.Mount.Kind)
@@ -243,7 +243,21 @@ func requireDeliveryRegistry(t *testing.T, root string) {
 			entry = "spec.tsx"
 			requireDeliveryParam(t, def, "story", false)
 		}
+		requireDeliveryParam(t, def, "decision", false)
 		require.Equal(t, entry, def.SourceSpec.Entry)
+	}
+	for i, area := range []string{"work", "specs", "decisions", "upkeep"} {
+		def := deliveryDefinition(t, defs, "agentic-engineering."+area)
+		require.Equal(t, viewconfig.MountKindStandalone, def.Mount.Kind, area)
+		require.Equal(t, "Agentic Engineering", def.Mount.Group, area)
+		require.Equal(t, i+2, def.Mount.Order, "areas follow Home in sidebar order")
+		require.False(t, def.Mount.Hidden, area)
+		requireDeliveryParam(t, def, "tab", false)
+	}
+	for _, id := range []string{"agentic-engineering.trace", "agentic-engineering.branch-effort"} {
+		def := deliveryDefinition(t, defs, id)
+		require.Equal(t, viewconfig.MountKindStandalone, def.Mount.Kind)
+		require.True(t, def.Mount.Hidden, id)
 	}
 	result := validate.RunViews(context.Background(), validate.RunContext{
 		VaultDef: obsidian.VaultDefinition{Path: root}, VaultPath: root, NoteReader: &obsidian.Note{}, MaxIssues: 100,
@@ -260,14 +274,19 @@ func requireDeliveryRegistry(t *testing.T, root string) {
 	key := entries[home.ID].ExperienceKey
 	require.NotEmpty(t, key, "default exports participate in the experience host")
 	require.Equal(t, key, entries["agentic-engineering.panel"].ExperienceKey)
-	require.NotContains(t, entries, stage.ID, "hidden stage stays out of public discovery")
+	for _, id := range []string{stage.ID, "agentic-engineering.stage.ready", "agentic-engineering.trace", "agentic-engineering.branch-effort"} {
+		require.NotContains(t, entries, id, "hidden pages stay out of public discovery")
+	}
+	for _, id := range []string{"agentic-engineering.work", "agentic-engineering.specs", "agentic-engineering.decisions", "agentic-engineering.upkeep"} {
+		require.Equal(t, key, entries[id].ExperienceKey, id)
+	}
 	for _, id := range []string{"spec-driven.specs", "spec-driven.efforts", "spec-driven.user-stories", "spec-driven.feature-areas"} {
 		require.Contains(t, entries, id)
 		require.Empty(t, entries[id].Issues, id)
 	}
 	var group *appviews.ViewTarget
 	for i := range catalog.Targets {
-		if catalog.Targets[i].Kind == viewconfig.MountKindGroup && catalog.Targets[i].Name == "Delivery" {
+		if catalog.Targets[i].Kind == viewconfig.MountKindGroup && catalog.Targets[i].Name == "Agentic Engineering" {
 			group = &catalog.Targets[i]
 		}
 	}
@@ -277,22 +296,23 @@ func requireDeliveryRegistry(t *testing.T, root string) {
 	for _, choice := range group.Choices {
 		defaultFound = defaultFound || choice.ID == group.DefaultChoiceID && choice.ViewID == home.ID
 	}
-	require.True(t, defaultFound, "Delivery opens home")
+	require.True(t, defaultFound, "Agentic Engineering opens home")
 	var tabs []string
 	for _, choice := range group.Choices {
-		if choice.ViewID == home.ID || strings.HasPrefix(choice.ViewID, "agentic-engineering.stage.") {
+		if strings.HasPrefix(choice.ViewID, "agentic-engineering.") {
 			tabs = append(tabs, choice.ViewID)
 		}
 	}
-	require.Equal(t, []string{home.ID, "agentic-engineering.stage.shaping", "agentic-engineering.stage.ready",
-		"agentic-engineering.stage.planned", "agentic-engineering.stage.active", "agentic-engineering.stage.history"}, tabs,
-		"stage lists are Delivery group tabs, in workflow order after home")
+	require.Equal(t, []string{home.ID}, tabs, "the old stage tabs are gone from the Agentic Engineering group")
 	for _, stage := range []string{"shaping", "ready", "planned", "active", "history"} {
 		def := deliveryDefinition(t, defs, "agentic-engineering.stage."+stage)
+		require.Equal(t, viewconfig.MountKindStandalone, def.Mount.Kind)
+		require.True(t, def.Mount.Hidden, "old stage ids stay as hidden aliases for one release")
 		require.Equal(t, "stage.tsx", def.SourceSpec.Entry)
 		require.Equal(t, map[string]any{"stage": stage}, def.Configuration)
+		requireDeliveryParam(t, def, "tab", false)
 	}
-	page := getInvocationJSON(t, srv, home.ID, `{"kind":"group","group":"Delivery"}`)
+	page := getInvocationJSON(t, srv, home.ID, `{"kind":"group","group":"Agentic Engineering"}`)
 	resp := get(t, srv, page.Entry)
 	require.Equal(t, http.StatusOK, resp.StatusCode, readBody(t, resp))
 }

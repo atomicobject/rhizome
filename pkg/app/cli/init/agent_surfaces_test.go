@@ -255,19 +255,20 @@ func TestApplyAgentSurfaces_PlanAndImplementSkillsPreferLiveSurfaceGating(t *tes
 	_, err := applyAgentSurfacesForTest(root, harnesses, "test", []string{templateAgenticEngineering}, AgentSurfaceOptions{})
 	require.NoError(t, err)
 
-	planBody, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "planning.md"))
+	planBody, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "plan.md"))
 	require.NoError(t, err)
 	planText := string(planBody)
 	require.NotContains(t, planText, "rzm:skill-slot")
 	require.NotContains(t, planText, "rzm agent start")
 
-	implementBody, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "implementation.md"))
+	implementBody, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "implement.md"))
 	require.NoError(t, err)
 	implementText := string(implementBody)
 	require.NotContains(t, implementText, "rzm:skill-slot")
-	require.Contains(t, implementText, "references/traceability.md")
-	traceabilityBody, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "traceability.md"))
+	require.Contains(t, implementText, "traceability section of `references/specify.md`")
+	traceabilityBody, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "specify.md"))
 	require.NoError(t, err)
+	require.Contains(t, string(traceabilityBody), "## Traceability links")
 	require.Contains(t, string(traceabilityBody), "rzm agent node-link --target")
 	require.Contains(t, string(traceabilityBody), "locator.wikilink")
 	for _, retired := range []string{"specify", "effort-new", "plan", "implement", "effort-finish"} {
@@ -337,10 +338,10 @@ func TestApplyAgentSurfaces_SkillDescriptionsCoverOntologyDrivenWorkflows(t *tes
 	routerBody, err := os.ReadFile(filepath.Join(starterRoot, ".claude", "skills", "agentic-engineering", "SKILL.md"))
 	require.NoError(t, err)
 	routerText := string(routerBody)
-	require.Contains(t, routerText, "| Phase argument | When | Load |")
-	require.Contains(t, routerText, "references/specification.md")
-	require.Contains(t, routerText, "references/implementation.md")
-	require.Contains(t, routerText, "references/closure-report-contract.md")
+	require.Contains(t, routerText, "| Route | When | Load |")
+	require.Contains(t, routerText, "references/specify.md")
+	require.Contains(t, routerText, "references/implement.md")
+	require.Contains(t, routerText, "references/close.md")
 	require.NoFileExists(t, filepath.Join(starterRoot, ".claude", "skills", "code-docs", "SKILL.md"))
 	require.NoFileExists(t, filepath.Join(starterRoot, ".claude", "skills", "development-loop", "SKILL.md"))
 
@@ -446,7 +447,7 @@ func TestApplyAgentSurfaces_KeepsOpenAgentAndClaudeSkillsInSync(t *testing.T) {
 				}
 			}
 			if len(tc.starters) > 1 {
-				specify, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "specification.md"))
+				specify, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "specify.md"))
 				require.NoError(t, err)
 				require.Contains(t, string(specify), "domain-topic-survey")
 			}

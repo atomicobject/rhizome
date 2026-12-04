@@ -1,7 +1,7 @@
 apiVersion: rhizome.view.v1
 id: spec-driven.specs
 name: Specs
-description: Specs by lifecycle status, with cards grouped by feature area and a table.
+description: Specs by lifecycle status, as cards and a table.
 source:
   kind: ontology_interface
   interface: SpecLike
@@ -12,8 +12,6 @@ mount:
 defaults:
   variant: kanban
   first: 200
-  group:
-    field: featureAreas
   sort:
     - field: specStatus
       direction: asc

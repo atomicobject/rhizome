@@ -1,0 +1,10 @@
+description: "List stories delivered but not settled (frozen into a complete effort on the default branch while draft or ready) with the effort and pull request behind each; dry-run false flips them to satisfied"
+inputs:
+  stories: { kind: list }
+  effort: { kind: string }
+  full: { kind: bool }
+  dry-run: { kind: bool }
+  plan: { kind: string }
+run:
+  command: [node, "{module}/scripts/write-settle.mjs"]
+timeout: 60s

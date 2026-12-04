@@ -2,7 +2,7 @@ apiVersion: rhizome.skill-overlay.v1
 id: complex-domain.reconciliation
 targetSkill: agentic-engineering
 fragments:
-  - file: references/reconciliation.md
+  - file: references/close.md
     slot: reconciliation.additional-targets
     op: append
     order: 10

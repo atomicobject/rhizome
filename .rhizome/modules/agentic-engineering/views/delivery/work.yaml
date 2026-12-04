@@ -1,0 +1,17 @@
+apiVersion: rhizome.view.v1
+id: agentic-engineering.work
+name: Work
+source: { kind: custom, entry: work.tsx }
+mount:
+  kind: standalone
+  group: Agentic Engineering
+  order: 2
+params:
+  - { name: tab, kind: string }
+  - { name: position, kind: string }
+  - { name: state, kind: string }
+  - { name: who, kind: string }
+  - { name: group, kind: string }
+  - { name: only, kind: string }
+  - { name: quiet, kind: string }
+  - { name: changes, kind: string }

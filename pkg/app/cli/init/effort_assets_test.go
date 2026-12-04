@@ -49,9 +49,9 @@ func TestRun_EffortAssetsScaffoldIdempotentlyWithoutActiveEfforts(t *testing.T) 
 		require.Contains(t, string(before["docs/efforts/templates/workspace/"+name]), `href="effort.css"`)
 	}
 	require.Contains(t, string(before["docs/efforts/templates/workspace/plan.html.template"]), `aria-label="Plan sequence"`)
-	guidance, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "effort-setup.md"))
+	guidance, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "effort.md"))
 	require.NoError(t, err)
-	for _, contract := range []string{"EffortNote", "EffortWorkspace", "ref.typeName", "shared `EFF` pool", "JSON serializer", `\u003c/script>`, "quoted attributes", "Markdown note mutation", "%Y-%m-%dT%H:%M:%SZ"} {
+	for _, contract := range []string{"EffortNote", "EffortWorkspace", "rzm agentic-engineering effort-new", "next-id --type EffortNote --path", "docs/efforts/templates/effort.md.template", "`created-at` in UTC", "leaves `plan-approved-by` absent"} {
 		require.Contains(t, string(guidance), contract)
 	}
 	require.NoError(t, Run(opts))

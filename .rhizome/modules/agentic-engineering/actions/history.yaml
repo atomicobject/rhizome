@@ -1,0 +1,4 @@
+description: When each effort note landed on the default branch, with its commit and pull-request number, plus release tags
+run:
+  command: [node, "{module}/scripts/history.mjs"]
+timeout: 30s

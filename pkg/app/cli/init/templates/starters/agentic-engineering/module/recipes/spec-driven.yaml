@@ -91,7 +91,7 @@ tags:
 apiVersion: rhizome.query-recipe.v1
 id: effort-execution-context
 name: Effort execution context
-problem: Load the active effort's frozen scope, plan approval, execution plan, delivery truth, deviations, and closure checklist before planning, implementing, auditing, backporting, or compounding.
+problem: Load the active effort's frozen scope, plan approval, execution plan, delivery truth, deviations, and closure checklist before planning, implementing, reviewing, or closing.
 inputSpec:
   mode: required_anchor
   primaryInput: path
@@ -124,6 +124,10 @@ query:
           status
           summary
           planApprovedBy
+          pullRequests
+          closedAt
+          owner { displayName }
+          followsUp { id }
         }
         ... on EffortNote {
           scope {
@@ -178,6 +182,18 @@ query:
             content
           }
           compoundingFollowUps {
+            content
+          }
+          planApproval {
+            content
+          }
+          decisions {
+            content
+          }
+          owedChecks {
+            content
+          }
+          reviewLedger {
             content
           }
           statusSection {
@@ -260,7 +276,7 @@ outputContract:
     - note.governingSpecs.path
   empty: The effort path did not resolve; confirm the current effort before making scope or closure decisions.
   partial: >-
-    A blank planApprovedBy means no approval is recorded on the effort, not that approval is missing. Policy
+    A blank planApprovedBy means no approval is recorded in the field; read planApproval, where a Markdown effort may state it in prose. Policy
     accepts explicit approval in chat and requires recording it only when a current user is configured, so
     reconcile the metadata with the actual authorization in the conversation before asking again, and ask only
     when neither exists. Expected paths are form-dependent; Markdown efforts return inline sections, while
@@ -275,7 +291,7 @@ outputContract:
     empty scope. Preserve authored unresolved references. Require an exact approved plan revision and report
     disagreements. Missing components, unresolved links, or empty delivery evidence must be reported; absence does
     not authorize execution or closure. A resolved non-effort note is the wrong anchor.
-  highVolume: Focused sourceLinks return at most 100 occurrences. Compare sourceLinkCount and continue with offset until every occurrence is read, preserving source revision and graph generation across pages. Missing or changed evidence leaves coverage incomplete; a full page alone does not prove membership. Keep this anchored to one effort. Do not broaden to every effort unless doing a process audit.
+  highVolume: Focused sourceLinks return at most 100 occurrences. Compare sourceLinkCount and continue with offset until every occurrence is read, preserving source revision and graph generation across pages. Missing or changed evidence leaves coverage incomplete; a full page alone does not prove membership. Keep this anchored to one effort. Broaden to every effort only for a question about the process itself.
 adaptationGuidance:
   summary: Preserve one-effort anchored loading of frozen scope, plan approval, plan, delivery truth, execution notes, deviations, closure checklist, and current status.
   rules:
@@ -284,11 +300,7 @@ adaptationGuidance:
     - Component links use canonical vault-relative paths. Preserve missing or partial evidence explicitly and fetch sources by the returned paths before lifecycle decisions.
     - Keep `path` as the primary input so phase skills can load a known effort without discovery.
     - Preserve frozen spec identity, closure checklist, and status evidence even if section field names evolve.
-    - If effort lifecycle fields move, adapt the query to keep audit/backport/compound/status evidence visible.
-examples:
-  - name: Saved-query-recipes effort
-    inputs:
-      path: docs/efforts/2026-04-30-13-31-saved-query-recipes.md
+    - If effort lifecycle fields move, adapt the query to keep review, closure, and status evidence visible.
 tags:
   - spec-driven
   - effort
@@ -428,8 +440,8 @@ outputContract:
     - note.productStories.stories.acceptanceCriteria.content
     - note.experienceStories.stories.acceptanceCriteria.content
     - note.operationsStories.stories.acceptanceCriteria.content
-  empty: The spec path did not resolve; confirm the frozen spec path before planning or auditing against it.
-  partial: Process specs may not have user stories. Use returned paths, summaries, ids, statuses, references, and acceptance criteria content to decide whether to run the detail pack or fetch full files. The inbound effort list is capped at 20 and includes closed efforts, so it is for reading only; after editing the spec, list affected efforts with `validate frozen-scope-drift` and the Deviations search described in the specification reference.
+  empty: The spec path did not resolve; confirm the frozen spec path before planning or reviewing against it.
+  partial: Process specs may not have user stories. Use returned paths, summaries, ids, statuses, references, and acceptance criteria content to decide whether to run the detail pack or fetch full files. The inbound effort list is capped at 20 and includes closed efforts, so it is for reading only; after editing the spec, list affected efforts with `validate frozen-scope-drift` and the Deviations search described in the `specify` route's reference.
   highVolume: Prefer this index pack before the detail pack when an effort has several frozen specs.
 adaptationGuidance:
   summary: Preserve compact index-first loading of one governing spec without full section content.
@@ -437,10 +449,6 @@ adaptationGuidance:
     - Keep path, id, title, summary, status, and lastUpdated for spec identity.
     - Keep story ids, statuses, acceptance criteria content, and reference paths for targeted follow-up.
     - Keep reference, decision, and inbound effort summaries so agents can choose deeper context intentionally.
-examples:
-  - name: Saved-query-recipes spec index
-    inputs:
-      path: docs/specs/technical/saved-query-recipes.md
 tags:
   - spec-driven
   - spec
@@ -450,7 +458,7 @@ tags:
 apiVersion: rhizome.query-recipe.v1
 id: frozen-spec-detail-pack
 name: Frozen spec detail pack
-problem: Load full governing spec section content after the frozen spec index shows that this spec needs deeper reading for planning, implementation, audit, or backport.
+problem: Load full governing spec section content after the frozen spec index shows that this spec needs deeper reading for planning, implementation, review, or closure.
 inputSpec:
   mode: required_anchor
   primaryInput: path
@@ -607,7 +615,7 @@ outputContract:
     - note.productStories.stories.references.path
     - note.experienceStories.stories.references.path
     - note.operationsStories.stories.references.path
-  empty: The spec path did not resolve; confirm the frozen spec path before planning or auditing against it.
+  empty: The spec path did not resolve; confirm the frozen spec path before planning or reviewing against it.
   partial: Process specs may not have user stories. For story-bearing specs, missing stories or criteria means the effort should not assume acceptance coverage.
   highVolume: Prefer `frozen-spec-index-pack` first when there are several frozen specs; run this detail pack only for specs whose full section content is needed.
 adaptationGuidance:
@@ -616,10 +624,6 @@ adaptationGuidance:
     - Keep generic `note(path:)` plus concrete spec fragments so the recipe works across spec families.
     - Preserve story ids, titles, statuses, references, and acceptance criteria content for story-bearing specs.
     - Preserve linked references and backlinked efforts so planning can detect prior art and ownership.
-examples:
-  - name: Saved-query-recipes spec
-    inputs:
-      path: docs/specs/technical/saved-query-recipes.md
 tags:
   - spec-driven
   - spec
@@ -628,7 +632,7 @@ tags:
 apiVersion: rhizome.query-recipe.v1
 id: story-acceptance-pack
 name: Story acceptance pack
-problem: Load the story and acceptance-criterion scope for a spec so effort creation, planning, implementation, and audits freeze exact story ids and acceptance criteria content.
+problem: Load the story and acceptance-criterion scope for a spec so effort creation, planning, implementation, and review freeze exact story ids and acceptance criteria content.
 inputSpec:
   mode: required_anchor
   primaryInput: path
@@ -772,16 +776,12 @@ outputContract:
   partial: "Only stories with `status: ready` should be selected for ordinary execution efforts unless the effort is explicitly story-shaping work. Inbound efforts are mention context. An empty relation does not prove no frozen coverage or unclaimed scope; inspect explicitly selected effort scope for membership, including frozenScope materials."
   highVolume: Do not widen beyond one spec during effort creation; freeze explicit story ids, acceptance criteria content, and durable link locators.
 adaptationGuidance:
-  summary: Preserve ready story, acceptance criterion, locator, reference, decision, and prior effort visibility for story selection, implementation linking, and audit.
+  summary: Preserve ready story, acceptance criterion, locator, reference, decision, and prior effort visibility for story selection, implementation linking, and review.
   rules:
     - Keep story ids, status, increment, acceptance criteria content, and locator fields in the result. Select an individual criterion through its `criteria` entry; the section-level result is context, not a criterion link.
     - Use `locator.wikilink` or `locator.linkTarget` for code/doc links only when `requiresFix` is false. A planned locator does not exist yet and must never be persisted as a citation. When `requiresFix` is true, inspect the repair with `rzm agent node-link --ensure plan`; if source mutation is authorized, apply it through a write-capable Rhizome surface, rerun this recipe, and cite only the returned durable link. Otherwise cite the nearest durable parent and record the missing precise target as follow-up.
     - Treat UserStory.efforts and AcceptanceCriterion.efforts as inbound mention context only. Empty relations do not prove a story is unclaimed or has no frozen coverage; selection through an EffortMaterial may create no inbound Effort relation. Inspect explicitly selected effort frozen sections for exact membership. Ready stories remain ready regardless of mentions.
     - If story families move out of spec notes, adapt this recipe to the new story root while keeping exact story ids, acceptance criteria content, and locator metadata.
-examples:
-  - name: Saved-query-recipes stories
-    inputs:
-      path: docs/specs/technical/saved-query-recipes.md
 tags:
   - spec-driven
   - stories
@@ -790,7 +790,7 @@ tags:
 apiVersion: rhizome.query-recipe.v1
 id: closure-drift-pack
 name: Closure drift pack
-problem: Load effort delivery truth, frozen scope, deviations, checklist, and closure fields so audit, backport, and compound compare actual work against frozen intent.
+problem: Load effort delivery truth, frozen scope, deviations, checklist, and closure fields so closure compares actual work against frozen intent.
 inputSpec:
   mode: required_anchor
   primaryInput: path
@@ -820,6 +820,8 @@ query:
         ... on Effort {
           id
           planApprovedBy
+          pullRequests
+          closedAt
           status
           summary
         }
@@ -873,6 +875,18 @@ query:
             content
           }
           compoundingFollowUps {
+            content
+          }
+          planApproval {
+            content
+          }
+          decisions {
+            content
+          }
+          owedChecks {
+            content
+          }
+          reviewLedger {
             content
           }
           statusSection {
@@ -953,9 +967,9 @@ outputContract:
     - note.workLog.closureChecklist.content
     - note.materials.path
     - note.governingSpecs.path
-  empty: The effort path did not resolve; do not audit or close until the owning effort is known.
+  empty: The effort path did not resolve; do not review or close until the owning effort is known.
   partial: >-
-    A blank planApprovedBy means no approval is recorded on the effort, not that approval is missing. Policy
+    A blank planApprovedBy means no approval is recorded in the field; read planApproval, where a Markdown effort may state it in prose. Policy
     accepts explicit approval in chat and requires recording it only when a current user is configured, so
     reconcile the metadata with the actual authorization in the conversation before asking again, and ask only
     when neither exists. Expected paths are form-dependent; Markdown efforts return inline sections, while
@@ -970,7 +984,7 @@ outputContract:
     empty scope. Preserve authored unresolved references. Require an exact approved plan revision and report
     disagreements. Missing components, unresolved links, or empty delivery evidence must be reported; absence does
     not authorize execution or closure. A resolved non-effort note is the wrong anchor.
-  highVolume: Focused sourceLinks return at most 100 occurrences. Compare sourceLinkCount and continue with offset until every occurrence is read, preserving source revision and graph generation across pages. Missing or changed evidence leaves coverage incomplete; a full page alone does not prove membership. Keep this anchored to one effort during closure; use broader effort queries only for process audits.
+  highVolume: Focused sourceLinks return at most 100 occurrences. Compare sourceLinkCount and continue with offset until every occurrence is read, preserving source revision and graph generation across pages. Missing or changed evidence leaves coverage incomplete; a full page alone does not prove membership. Keep this anchored to one effort during closure; use broader effort queries only for questions about the process itself.
 adaptationGuidance:
   summary: Preserve closure comparison between frozen intent, plan approval, execution evidence, actual delivery, deviations, checklist, and current effort status.
   rules:
@@ -978,12 +992,8 @@ adaptationGuidance:
     - Keep workspace component paths, titles, and source references. Read only explicitly linked components; never infer membership from directory proximity or substitute inline Markdown sections for unread HTML sources.
     - Component links use canonical vault-relative paths. Preserve missing or partial evidence explicitly and fetch sources by the returned paths before lifecycle decisions.
     - Keep actual-delivery and deviations content visible so closure does not rely on plan text alone.
-    - Keep frozen spec identity and story scope content visible for backport decisions.
+    - Keep frozen spec identity and story scope content visible for reconciling durable docs.
     - Keep effort status and status-section content visible for closeout gating.
-examples:
-  - name: Saved-query-recipes closure
-    inputs:
-      path: docs/efforts/2026-04-30-13-31-saved-query-recipes.md
 tags:
   - spec-driven
   - closure
@@ -1145,13 +1155,101 @@ examples:
   - name: Related specs for a feature topic
     inputs:
       type: SpecLike
-      topics: typed semantic survey; query recipe prior art
+      topics: account sign-in; password reset
   - name: Architecture reference and rationale
     inputs:
       type: ReferenceDoc
-      topics: semantic retrieval ranking
+      topics: caching strategy
 tags:
   - spec-driven
   - semantic
   - ontology
   - survey
+---
+apiVersion: rhizome.query-recipe.v1
+id: decisions-touching
+name: Decisions touching a record
+problem: Load the decisions recorded in a spec, effort, or decision log, together with those in an effort's governing specs, the specs it links, the efforts that link it, and the decision logs that link it, before changing what they govern.
+inputSpec:
+  mode: required_anchor
+  primaryInput: path
+  inputs:
+    - name: path
+      required: true
+      kind: string
+      description: Vault-relative path or id of a spec, effort, or decision log.
+query:
+  graphQL: |
+    query DecisionsTouching($path: String!) {
+      note(path: $path) {
+        path
+        title
+        ...RecordDecisions
+        ... on EffortNote {
+          governingSpecs {
+            ... on NoteNode { path title }
+            ...RecordDecisions
+          }
+        }
+        specs: linked(type: "SpecLike", first: 20) {
+          path
+          title
+          ...RecordDecisions
+        }
+        efforts: backlinked(type: "Effort", first: 50) {
+          path
+          title
+          ...RecordDecisions
+        }
+        logs: backlinked(type: "DecisionLog", first: 20) {
+          path
+          title
+          ...RecordDecisions
+        }
+      }
+    }
+
+    fragment RecordDecisions on Node {
+      ... on ProductSpec { id decisions { ...DecisionItems } }
+      ... on TechnicalSpec { id decisions { ...DecisionItems } }
+      ... on ExperienceSpec { id decisions { ...DecisionItems } }
+      ... on OperationsSpec { id decisions { ...DecisionItems } }
+      ... on ProcessSpec { id decisions { ...DecisionItems } }
+      ... on EffortNote { id status decisions { ...DecisionItems } }
+      ... on DecisionLog { decisions { ...DecisionItems } }
+    }
+
+    fragment DecisionItems on DecisionsSection {
+      decisions {
+        title
+        status
+        decided
+        by { displayName }
+        question
+        why
+        supersedes
+        ... on Node { ref { ref } }
+      }
+    }
+outputContract:
+  expectedPaths:
+    - note.path
+    - note.decisions.decisions.title
+    - note.decisions.decisions.status
+    - note.governingSpecs.path
+    - note.specs.path
+    - note.efforts.path
+    - note.logs.path
+  empty: The path did not resolve, or no linked record has a Decisions section; a Decisions section written as prose has no items, so read it before concluding nothing was decided.
+  partial: Linked specs stop at 20, efforts at 50, and logs at 20. A decision with no status reads as accepted.
+  highVolume: Keep this anchored to one record; run it again on a linked record rather than widening the query.
+adaptationGuidance:
+  summary: Preserve one-record loading of its own decisions and those of the specs, efforts, and logs one link away.
+  rules:
+    - Follow accepted decisions; surface proposed ones to a person instead of building on them.
+    - Treat superseded decisions as history and use the decision that replaced them.
+    - Keep `by`, `decided`, and the item ref visible so answers cite who decided and where.
+tags:
+  - agentic-engineering
+  - decisions
+  - phase-context

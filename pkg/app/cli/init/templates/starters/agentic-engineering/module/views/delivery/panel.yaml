@@ -1,8 +1,6 @@
 apiVersion: rhizome.view.v1
 id: agentic-engineering.panel
-name: Delivery
+name: Agentic Engineering
 source: { kind: custom, entry: panel.tsx }
 mount:
   kind: panel
-params:
-  - { name: stage, kind: string }

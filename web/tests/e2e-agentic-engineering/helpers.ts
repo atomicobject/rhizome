@@ -1,43 +1,52 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import {
+  expect,
+  type FrameLocator,
+  type Locator,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
 
-export { openGroup } from "../e2e/groupViewHelpers";
-
+/** The page frame: the Agentic Engineering area pages and its spec and effort pages render here. */
 export const content = (page: Page) => page.frameLocator("iframe.experience-frame[data-shown]");
 
-export const home = "/notes/group/Delivery";
+/** The Agentic Engineering panel under the sidebar. */
+export const panel = (page: Page) => page.frameLocator("iframe.panel-frame[data-shown]");
 
-const tabs = ["shaping", "ready", "planned", "active", "history"];
+export const home = `/notes/group/${encodeURIComponent("Agentic Engineering")}`;
 
-/** Stage lists are Delivery group tabs; Current contracts and Record review stay standalone pages. */
-export const stage = (value: string) =>
-  tabs.includes(value)
-    ? `/notes/group/Delivery?presentation=agentic-engineering.stage.${value}`
-    : `/notes?view=agentic-engineering.stage&stage=${value}`;
+/** An Agentic Engineering area page (work, specs, decisions, upkeep) or hidden utility, with its params. */
+export const area = (id: string, params: Record<string, string> = {}) =>
+  `/notes?${new URLSearchParams({ view: `agentic-engineering.${id}`, ...params })}`;
 
 export const specPath = "docs/specs/experience/harbor-booking.md";
 
 export const specTitle = "Harbor booking and recovery for passengers with long itineraries";
 
-export function record(note: string, story?: string) {
-  const params = new URLSearchParams({ note });
-
-  if (story) params.set("story", story);
-
-  return `/notes?${params}`;
+export function record(note: string, params: Record<string, string> = {}) {
+  return `/notes?${new URLSearchParams({ note, ...params })}`;
 }
 
 export const workspace = (variant: string, minute: string) =>
   `docs/efforts/harbor-${variant}/2026-11-09-11-${minute}-effort.html`;
 
-export const groups = [
-  "Shaping specs",
-  "Ready stories",
-  "Planned efforts",
-  "Active efforts",
-  "Delivery history",
-];
+/** A tab in an area's tab bar, by its label and count. */
+export const tab = (f: FrameLocator, label: string) =>
+  f.getByRole("tab", { name: new RegExp(`^${label}\\s*\\d*$`) });
+
+/** The text a row request drafts: press it and read the chat composer the draft lands in. */
+export async function draftedRequest(page: Page, scope: Locator, label: string) {
+  await scope.getByRole("button", { name: label }).first().click();
+
+  const message = page
+    .getByRole("complementary", { name: "Chat" })
+    .getByRole("textbox", { name: "Message" });
+
+  await expect(message).not.toHaveValue("");
+
+  return message.inputValue();
+}
 
 export async function capture(page: Page, info: TestInfo, scenario: string) {
   const file = info.outputPath(`${scenario}.png`);
@@ -83,6 +92,7 @@ export async function noOverflow(page: Page) {
   for (const frame of page.frames().filter((entry) => entry.parentFrame())) {
     expect(
       await frame.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      frame.url(),
     ).toBe(true);
   }
 }

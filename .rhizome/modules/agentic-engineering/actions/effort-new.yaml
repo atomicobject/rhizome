@@ -1,0 +1,12 @@
+description: "Write a planned EffortNote from the team's effort template, freezing the named specs and stories; dry-run (default true) returns the edits without writing, and plan-approved-by is never written"
+inputs:
+  title: { kind: string, required: true }
+  summary: { kind: string, required: true }
+  specs: { kind: list }
+  stories: { kind: list }
+  slug: { kind: string }
+  dry-run: { kind: bool }
+  plan: { kind: string }
+run:
+  command: [node, "{module}/scripts/write-effort-new.mjs"]
+timeout: 3m

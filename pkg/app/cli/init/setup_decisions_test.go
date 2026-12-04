@@ -61,7 +61,7 @@ func TestTakeLegacyDecisionPreservesIdentifiers(t *testing.T) {
 	require.NoError(t, err)
 	require.NoFileExists(t, filepath.Join(root, legacyEffortPath))
 	updated := readTestFile(t, root, moduleEffortPath)
-	require.Contains(t, updated, `group: "Delivery"`)
+	require.Contains(t, updated, `group: "Agentic Engineering"`)
 	require.NotContains(t, updated, "type Custom")
 	contracts, err := parseIdentifierAllocationContracts("taken schema", []byte(updated))
 	require.NoError(t, err)
@@ -230,7 +230,7 @@ func TestLegacyOwnershipRecoveryUsesOnlyExactGitEvidence(t *testing.T) {
 				require.Empty(t, plan.Writes.Decisions)
 				_, err = runInit(t, RunOptions{Dir: root})
 				require.NoError(t, err)
-				require.Contains(t, readTestFile(t, root, moduleEffortPath), `group: "Delivery"`)
+				require.Contains(t, readTestFile(t, root, moduleEffortPath), `group: "Agentic Engineering"`)
 				require.NoFileExists(t, filepath.Join(root, legacyEffortPath))
 			}
 		})
