@@ -1,18 +1,17 @@
 // status: one JSON desk for an agent starting or resuming delivery work. It reads the graph (one
 // code-mode call), branch state (`in-flight`), and landing history (`history`), then reports this
-// branch's efforts, the cross-branch picture, what needs the current user, owed and drift counts,
-// setup gaps in the team's quality-gates policy, and a suggested skill route. Every source that was
-// not read says why.
+// branch's efforts, the cross-branch picture (open pull requests and a count of stale refs), what needs
+// the current user, owed and drift counts, setup gaps in the team's quality-gates policy, and a suggested
+// skill route. Every source that was not read says why.
 //
 //   node .rhizome/modules/agentic-engineering/scripts/status.mjs < /dev/null
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { ACTION_ITEMS_QUERY, ACTION_ITEMS_ROOTS, PORTFOLIO_QUERY, PORTFOLIO_ROOTS, buildContext, driftGrid, gateTrack, needsYou, normalizePortfolio, upkeep } from '../views/delivery/lib/model.mjs';
+import { ACTION_ITEMS_QUERY, ACTION_ITEMS_ROOTS, PORTFOLIO_QUERY, PORTFOLIO_ROOTS, buildContext, driftGrid, effortPosition, gateTrack, needsYou, normalizePortfolio, upkeep } from '../views/delivery/lib/model.mjs';
 import { history } from './history.mjs';
 import { inFlight } from './in-flight.mjs';
-import { git, graphRead, isGitRepo, runAction } from './lib/git.mjs';
+import { git, graphRead, isGitRepo, isMain, runAction } from './lib/git.mjs';
 
 /** Team policy files whose bracketed placeholders are setup gaps until the team fills them in. */
 const POLICY_FILES = {
@@ -75,7 +74,7 @@ function currentBranch(root) {
 const marks = gates => Object.fromEntries(gates.map(g => [g.key, g.state === 'filled' ? true : g.state === 'hollow' ? false : null]));
 
 /** The route an agent should take next on this branch, else the first thing waiting on the user. */
-function suggestRoute(branchEfforts, waiting, gaps) {
+function suggestRoute(branchEfforts, waiting, gaps, read) {
   // This branch's own new effort first, then one still open, before an older effort it touched.
   const order = e => (e.change === 'added' ? 0 : 2) + (e.branchStatus === 'complete' ? 1 : 0);
   for (const e of [...branchEfforts].sort((a, b) => order(a) - order(b))) {
@@ -83,11 +82,14 @@ function suggestRoute(branchEfforts, waiting, gaps) {
     if (e.pr && !done) return { route: 'close', reason: `${e.path} has PR #${e.pr.number} open but is ${e.branchStatus || 'unset'} on this branch.` };
     if (e.pr) return { route: 'review', reason: `${e.path} is closed on this branch; PR #${e.pr.number} is open.` };
     if (done) return { route: 'review', reason: `${e.path} is closed on this branch with no open pull request.` };
-    if (!e.gates.approval) return { route: 'plan', reason: `${e.path} has no recorded plan approval.` };
+    if (!e.gates.approval) return { route: 'plan', reason: `${e.path} has no affirmative plan approval on this branch; read its Plan Approval section before implementing.` };
     return { route: 'implement', reason: `${e.path} is ${e.branchStatus || 'unset'} with an approved plan.` };
   }
   const first = waiting.rows[0];
   if (first) return { route: first.request.route, reason: `${first.title}: ${first.reason}`, request: first.request.text };
+  if (!read.graph) {
+    return { route: null, reason: `No effort changes on this branch. What is waiting is unknown: the graph was not read (${read.graphReason}). Run status again, or classify the request.` };
+  }
   return {
     route: null,
     reason: `No effort changes on this branch and nothing waiting${gaps.length ? `; ${gaps.length} setup ${gaps.length === 1 ? 'gap' : 'gaps'} in ${[...new Set(gaps.map(g => g.file))].join(' and ')}` : ''}. Classify the request.`,
@@ -102,10 +104,12 @@ export async function status(root, opts = {}) {
   const here = ctx.live?.refs?.find(r => r.name === branch?.name) ?? null;
   const branchEfforts = (here?.efforts ?? []).map(s => {
     const effort = ctx.effortsByPath.get(s.path);
-    const gates = effort ? gateTrack(effort, ctx) : [];
+    // This branch's copy, not the open-PR-or-newest one another branch may hold.
+    const entry = here ? { ref: here, snapshot: s } : null;
+    const gates = effort ? gateTrack(effort, ctx, entry) : [];
     return {
       id: s.id, name: s.name, path: s.path, change: s.change, branchStatus: s.status, defaultStatus: s.change === 'added' ? null : s.defaultStatus ?? effort?.status ?? null,
-      position: ctx.positions.get(s.path) ?? null, pr: here?.pr ?? null, stories: s.stories, closure: s.closure, openActionItems: s.openActionItems,
+      position: effort ? effortPosition(effort, ctx, entry) : null, pr: here?.pr ?? null, stories: s.stories, closure: s.closure, openActionItems: s.openActionItems,
       gates: marks(gates),
     };
   });
@@ -116,6 +120,7 @@ export async function status(root, opts = {}) {
   const grid = driftGrid(ctx);
   const upkeepRows = upkeep(ctx);
   const gaps = setupGaps(root);
+  const signals = waiting.checkedSignals.map(s => (read.graph || !GRAPH_SIGNALS.has(s.signal) ? s : { ...s, read: false, reason: read.graphReason }));
   const elsewhere = ctx.efforts.filter(e => ['in-review', 'on-branch'].includes(ctx.positions.get(e.path)?.key ?? '') && !branchEfforts.some(b => b.path === e.path))
     .map(e => ({ id: e.id, name: e.name, path: e.path, position: ctx.positions.get(e.path) }));
   return {
@@ -123,23 +128,28 @@ export async function status(root, opts = {}) {
     user: who ? { ...who, filtered: true } : { name: null, path: null, filtered: false, reason: user?.error ?? 'current user not read' },
     branch: branch && { name: branch.name, head: branch.head, isDefault, defaultBranch: ctx.defaultBranch, pr: here?.pr ?? null, efforts: branchEfforts, specs: (here?.specs ?? []).map(s => ({ id: s.id, title: s.title, path: s.path, change: s.change, specStatus: s.specStatus })) },
     elsewhere,
-    counts: {
+    // Open pull requests with record changes, including heads that were not fetched and so not read.
+    inFlight: ctx.live?.read?.git ? {
+      refs: ctx.live.refs.length, staleRefs: ctx.live.staleCount ?? 0,
+      pullRequests: ctx.live.refs.filter(r => r.pr).map(r => ({ number: r.pr.number, url: r.pr.url, ref: r.name, efforts: r.efforts.map(e => e.path), ...(r.unread ? { unread: r.unread } : {}) })),
+    } : null,
+    // Counts read from the graph are null, not zero, when it was not read.
+    counts: read.graph ? {
       efforts: ctx.efforts.length, positions,
       owed: read.owed ? [...ctx.owedByEffort.values()].reduce((n, items) => n + items.length, 0) : null,
       drift: Object.fromEntries(grid.drift.map(([r, c]) => [`${r}→${c}`, grid.cells[r][c].length])),
       upkeep: { drift: upkeepRows.drift.length, unclosed: upkeepRows.unclosed.length, recordGaps: upkeepRows.recordGaps.length },
-    },
+    } : { efforts: null, positions: null, owed: null, drift: null, upkeep: null },
     needsYou: {
       rows: waiting.rows.map(r => ({ signal: r.signal, title: r.title, reason: r.reason, target: r.target, request: r.request })), hidden: waiting.hidden,
-      counts: Object.fromEntries(waiting.checkedSignals.map(s => [s.signal, s.count])),
-      unread: waiting.checkedSignals.map(s => (read.graph || !GRAPH_SIGNALS.has(s.signal) ? s : { ...s, read: false, reason: read.graphReason }))
-        .filter(s => !s.read).map(s => ({ signal: s.signal, reason: s.reason })),
+      counts: Object.fromEntries(signals.map(s => [s.signal, s.read ? s.count : null])),
+      unread: signals.filter(s => !s.read).map(s => ({ signal: s.signal, reason: s.reason })),
     },
     setupGaps: gaps,
-    suggested: suggestRoute(branchEfforts, waiting, gaps),
+    suggested: suggestRoute(branchEfforts, waiting, gaps, read),
   };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (isMain(import.meta.url)) {
   runAction(input => status(process.cwd(), { refresh: Boolean(input.refresh) }));
 }
