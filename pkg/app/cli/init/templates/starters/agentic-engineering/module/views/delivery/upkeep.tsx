@@ -15,6 +15,7 @@ import {
   InlineText,
   Notices,
   Page,
+  PrList,
   RecordLink,
   RowRequest,
   StateMark,
@@ -30,21 +31,18 @@ type Fix = ReturnType<typeof upkeep>["drift"][number];
 
 /** The efforts that delivered a story and their pull requests, as settle cites them. */
 function behind(ctx: Context, storyId: string) {
-  return (ctx.deliveredBy.get(storyId) ?? []).map((e) => ({
-    effort: e,
-    prs: deliveredWith(e, ctx).pullRequests,
-  }));
+  return (ctx.deliveredBy.get(storyId) ?? []).map((e) => ({ effort: e, ...deliveredWith(e, ctx) }));
 }
 
-function By({ items }: { items: ReturnType<typeof behind> }) {
+function By({ items, also }: { items: ReturnType<typeof behind>; also?: boolean }) {
   return (
     <>
-      by{" "}
+      {also ? "also by" : "by"}{" "}
       {items.map((b, i) => (
         <span key={b.effort.path}>
           {i > 0 ? ", " : ""}
-          <RecordLink path={b.effort.path}>{b.effort.name}</RecordLink>
-          {b.prs.length ? ` ${b.prs.join(" ")}` : ""}
+          <RecordLink path={b.effort.path}>{b.effort.name}</RecordLink>{" "}
+          <PrList prs={b.pullRequests} prose={b.prSource === "actual-delivered"} />
         </span>
       ))}
     </>
@@ -86,9 +84,14 @@ function SettleTab({ ctx, rows }: { ctx: Context; rows: Fix[] }) {
       {[...bySpec].map(([specId, items]) => {
         const spec = ctx.specsById.get(specId);
         const by = items.map((r) => behind(ctx, r.key));
-        const key = (b: ReturnType<typeof behind>) => b.map((x) => x.effort.path).join("|");
-        // What every row shares is said once, in the head.
-        const sharedBy = by.every((b) => key(b) === key(by[0]));
+        // What every row shares is said once, in the head: its authored status and the efforts behind
+        // every story; a row names only an effort the others do not share.
+        const common = by[0].filter((b) =>
+          by.every((row) => row.some((x) => x.effort === b.effort)),
+        );
+        const extra = by.map((row) =>
+          row.filter((x) => !common.some((c) => c.effort === x.effort)),
+        );
         const status = (id: string) => ctx.storiesById.get(id)?.status ?? "";
         const sharedStatus = items.every((r) => status(r.key) === status(items[0].key));
         return (
@@ -96,11 +99,11 @@ function SettleTab({ ctx, rows }: { ctx: Context; rows: Fix[] }) {
             <h3 className="aed-group-head">
               {spec ? <RecordLink path={spec.path}>{spec.title}</RecordLink> : specId}
               <span className="aed-id">{specId}</span>
-              {(sharedBy || sharedStatus) && (
+              {(common.length > 0 || sharedStatus) && (
                 <span className="aed-muted aed-group-note">
                   {sharedStatus ? `authored ${status(items[0].key)}` : ""}
-                  {sharedStatus && sharedBy && by[0].length ? " · " : ""}
-                  {sharedBy && by[0].length ? <By items={by[0]} /> : null}
+                  {sharedStatus && common.length ? " · " : ""}
+                  {common.length ? <By items={common} /> : null}
                 </span>
               )}
               <span className="aed-row-end">
@@ -108,7 +111,7 @@ function SettleTab({ ctx, rows }: { ctx: Context; rows: Fix[] }) {
                   action="settle"
                   input={{ stories: items.map((r) => r.key) }}
                   route="settle"
-                  label={`Preview ${plural(items.length, "flip")}`}
+                  label={`Preview settling ${items.length}`}
                   fallback={settleStories(
                     items.map((r) => ({ id: r.key, title: r.title, path: r.path })),
                     specId,
@@ -130,11 +133,11 @@ function SettleTab({ ctx, rows }: { ctx: Context; rows: Fix[] }) {
                   {!r.title.startsWith(r.key.replace(/^.*-(US\d+)$/, "$1")) && (
                     <span className="aed-id">{r.key.replace(`${specId}-`, "")}</span>
                   )}
-                  {(!sharedStatus || !sharedBy) && (
+                  {(!sharedStatus || extra[i].length > 0) && (
                     <span className="aed-faint">
                       {!sharedStatus ? `authored ${status(r.key)}` : ""}
-                      {!sharedStatus && !sharedBy && by[i].length ? " · " : ""}
-                      {!sharedBy && by[i].length ? <By items={by[i]} /> : null}
+                      {!sharedStatus && extra[i].length ? " · " : ""}
+                      {extra[i].length ? <By items={extra[i]} also={common.length > 0} /> : null}
                     </span>
                   )}
                 </li>
@@ -161,7 +164,11 @@ const COL_LABEL: Record<string, string> = {
 function DriftTab({ ctx }: { ctx: Context }) {
   const params = useViewParams();
   const grid = driftGrid(ctx);
-  const [row, col] = typeof params.cell === "string" ? params.cell.split(":") : [];
+  // With no cell chosen, the largest drift is open, so the page lists stories rather than ending at the grid.
+  const largest = [...grid.drift].sort(
+    ([r1, c1], [r2, c2]) => grid.cells[r2][c2].length - grid.cells[r1][c1].length,
+  )[0];
+  const [row, col] = typeof params.cell === "string" ? params.cell.split(":") : (largest ?? []);
   const selected = row && col ? (grid.cells[row]?.[col] ?? null) : null;
   // Only drift is shaded, so the healthy ready backlog never reads as the loudest cell.
   const max = Math.max(1, ...grid.drift.map(([r, c]) => grid.cells[r][c].length));
@@ -237,18 +244,20 @@ function DriftTab({ ctx }: { ctx: Context }) {
           </About>
         </figcaption>
       </figure>
-      {selected && isDrift(row, col) ? (
-        <p className="aed-cap">
-          These {plural(selected.length, "story", "stories")} are the drift Settle lists, grouped by
-          spec with a preview of each flip.{" "}
-          <ViewLink view={VIEW.upkeep} params={{ tab: "settle" }}>
-            Open Settle
-          </ViewLink>
-        </p>
-      ) : selected ? (
+      {selected ? (
         <Section
           title={`${ROW_LABEL[row]}, ${COL_LABEL[col].toLowerCase()}`}
           count={selected.length}
+          caption={
+            isDrift(row, col) ? (
+              <>
+                Drift: Settle lists these with a preview of each flip.{" "}
+                <ViewLink view={VIEW.upkeep} params={{ tab: "settle" }}>
+                  Open Settle
+                </ViewLink>
+              </>
+            ) : undefined
+          }
         >
           {[
             ...selected.reduce((bySpec, id) => {
@@ -290,8 +299,11 @@ function DriftTab({ ctx }: { ctx: Context }) {
   );
 }
 
-/** How each kind of finding reads as a group, and what its one request asks for every record in it. */
-const KINDS: Record<string, { head: string; ask: string; verb: string }> = {
+/**
+ * How each kind of finding reads as a group, and what its one request asks for every record in it.
+ * `same` is the model's reason when it only restates the head, so it is never printed.
+ */
+const KINDS: Record<string, { head: string; ask: string; verb: string; same?: string }> = {
   "landed-open": {
     head: "Landed, still planned or active",
     verb: "Close",
@@ -304,6 +316,7 @@ const KINDS: Record<string, { head: string; ask: string; verb: string }> = {
   },
   "no-frozen-scope": {
     head: "No governing spec or frozen stories",
+    same: "No governing specs or frozen stories recorded.",
     verb: "Record scope for",
     ask: "record the frozen scope each delivered, labelled as retroactive.",
   },
@@ -314,6 +327,7 @@ const KINDS: Record<string, { head: string; ask: string; verb: string }> = {
   },
   "no-pull-request": {
     head: "Complete, with no pull request on record",
+    same: "No pull request in the note or the commit that closed it.",
     verb: "Record PRs for",
     ask: "record the pull request that delivered each in pull-requests.",
   },
@@ -355,8 +369,9 @@ function FixList({
         .sort(([a], [b]) => rank(a) - rank(b))
         .map(([kind, items]) => {
           const k = KINDS[kind] ?? { head: kind, ask: items[0].reason, verb: "Fix" };
-          // A reason every row shares is said once, in the head.
+          // A reason every row shares is said once, under the head, unless the head already says it.
           const shared = items.every((r) => r.reason === items[0].reason);
+          const said = (r: Fix) => r.reason === k.same;
           const records = [...new Map(items.map((r) => [r.path, at(r).locator])).values()];
           return (
             <section key={kind} className="aed-group" aria-label={k.head}>
@@ -369,7 +384,9 @@ function FixList({
                   label={items.length > 1 ? `${k.verb} all ${items.length}` : `${k.verb} it`}
                 />
               </h3>
-              {shared && items.length > 1 && <p className="aed-cap">{items[0].reason}</p>}
+              {shared && items.length > 1 && !said(items[0]) && (
+                <p className="aed-cap">{items[0].reason}</p>
+              )}
               <ul className="aed-rows">
                 {items.map((r) => {
                   const { effort, locator } = at(r);
@@ -395,7 +412,7 @@ function FixList({
                           <RowRequest label="Fix this one" text={modelRequest(r.fix, [locator])} />
                         </span>
                       </div>
-                      {(!shared || items.length === 1) && !unchecked && (
+                      {(!shared || items.length === 1) && !unchecked && !said(r) && (
                         <p className="aed-row-meta">
                           <span>
                             <InlineText text={r.reason} />

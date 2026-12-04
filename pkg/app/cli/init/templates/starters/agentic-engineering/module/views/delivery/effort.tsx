@@ -172,9 +172,7 @@ function StillOwed({ ctx, effort }: { ctx: Context; effort: Effort }) {
     );
   return (
     <>
-      {landedOpen && (
-        <p>Landed, and still open: {position?.reason} Closing it records what was delivered.</p>
-      )}
+      {landedOpen && <p>Not closed yet; closing it records what was delivered.</p>}
       {(unchecked > 0 || unsettled.length > 0) && (
         <p className="aed-row-meta">
           {unchecked > 0 && (
@@ -420,7 +418,8 @@ export default function EffortPage() {
                 {read.summary && <p className="aed-outcome">{read.summary}</p>}
                 {(open || position?.key === "in-review") && (
                   <div className="aed-acts">
-                    {position?.key !== "landed-open" && (
+                    {/* A note previews its closing below; a workspace has no preview, so it asks. */}
+                    {(position?.key !== "landed-open" || workspace) && (
                       <RowRequest
                         shown
                         {...(ctx && effort

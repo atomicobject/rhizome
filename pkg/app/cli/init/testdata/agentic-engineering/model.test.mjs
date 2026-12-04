@@ -464,6 +464,11 @@ test('a batch-closing commit delivers none of the efforts it closed', () => {
   assert.deepEqual(m.deliveredWith(effort(ctx, 'EFF-1'), ctx), { pullRequests: [], prSource: 'unknown' });
   assert.ok(m.upkeep(ctx).recordGaps.some(g => g.kind === 'no-pull-request' && g.path === 'docs/efforts/e1.md'));
   assert.equal(m.commitPr({ sha: '1', date: '2026-11-01', pr: 9 }), 9);
+  // Numbers only Actual Delivered names stay a gap, listed in order and capped.
+  const e1 = effort(ctx, 'EFF-1');
+  history.onDefault = { [e1.path]: { ...m.defaultCopy(e1, ctx), deliveredPullRequests: ['#21', '#15', '#16', '#3', '#40'] } };
+  const named = m.upkeep(m.buildContext(m.normalizePortfolio(DATA), null, history, { now: NOW })).recordGaps.find(g => g.kind === 'no-pull-request' && g.path === e1.path);
+  assert.equal(named?.reason, 'Only named in Actual Delivered: #3 #15 #16 and 2 more.');
 });
 
 test('a pull request GitHub has not checked for mergeability is pending, not ready to land', () => {

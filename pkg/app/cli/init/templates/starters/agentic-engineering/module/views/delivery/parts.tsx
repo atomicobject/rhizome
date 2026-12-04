@@ -13,6 +13,7 @@ import {
 } from "@rhizome/kit";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@rhizome/ui";
 import { Eye, MessageSquare } from "lucide-react";
+import { byPrNumber } from "./lib/model.mjs";
 import { applyPreview } from "./lib/requests.mjs";
 import "./delivery.css";
 import "./parts.css";
@@ -152,6 +153,23 @@ export function InlineText({ text }: { text: string }) {
           return part.slice(1, part.indexOf("]("));
         })}
     </>
+  );
+}
+
+/**
+ * Pull request numbers in order, the first three shown and the rest as "+N", with every number in the
+ * title. Numbers an effort names only in its Actual Delivered prose are faint and say so.
+ */
+export function PrList({ prs, prose }: { prs: string[]; prose?: boolean }) {
+  if (!prs.length) return null;
+  const sorted = [...prs].sort(byPrNumber);
+  const more = sorted.length - 3;
+  const all = `${prose ? "Named in Actual Delivered: " : ""}${sorted.join(" ")}`;
+  return (
+    <span className={prose ? "aed-faint" : undefined} title={more > 0 || prose ? all : undefined}>
+      {sorted.slice(0, 3).join(" ")}
+      {more > 0 ? ` +${more}` : ""}
+    </span>
   );
 }
 

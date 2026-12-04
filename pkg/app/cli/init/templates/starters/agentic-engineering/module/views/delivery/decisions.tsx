@@ -80,12 +80,7 @@ function Owner({ ctx, d }: { ctx: Context; d: Decision }) {
   const kind = spec?.kind ?? effort?.form ?? null;
   const label = spec ? `${spec.id} ${spec.title}` : effort ? `${effort.id} ${effort.name}` : d.path;
   return (
-    <RecordLink
-      path={d.path}
-      kind={kind}
-      params={kind ? { decision: d.ref } : undefined}
-      className="aed-pl"
-    >
+    <RecordLink path={d.path} kind={kind} params={kind ? { decision: d.ref } : undefined}>
       {label}
     </RecordLink>
   );
@@ -165,9 +160,13 @@ export default function DecisionsArea() {
             <ViewLink view={VIEW.decisions} params={{ tab: "log" }}>
               {plural(log.length, "recorded decision")}
             </ViewLink>
-            , and open questions in{" "}
+            , and{" "}
             <ViewLink view={VIEW.decisions} params={{ tab: "questions" }}>
-              {plural(questions.length, "spec")}
+              {plural(
+                questions.reduce((n, q) => n + q.items.length, 0),
+                "open question",
+              )}{" "}
+              in {plural(questions.length, "spec")}
             </ViewLink>
             .
           </>

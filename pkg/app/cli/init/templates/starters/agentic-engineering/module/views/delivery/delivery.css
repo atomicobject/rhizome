@@ -195,7 +195,8 @@ button.aed-title {
 .aed-page > .aed-tabs + * {
   margin-top: 16px;
 }
-.aed-cap + .aed-group {
+.aed-cap + .aed-group,
+.rz-caption + .aed-group {
   margin-top: 14px;
 }
 .aed-about {

@@ -484,6 +484,8 @@ export function deliveryPullRequests(e) {
  * (`bulk`): such a commit closed or added many records at once and delivered none of them.
  * @param {Commit | null | undefined} commit
  */
+/** Orders pull request labels ("#12", "owner/repo#7") by their trailing number. @param {string} a @param {string} b */
+export const byPrNumber = (a, b) => Number(/(\d+)\D*$/.exec(a)?.[1] ?? 0) - Number(/(\d+)\D*$/.exec(b)?.[1] ?? 0);
 export const commitPr = commit => (commit && !commit.bulk ? commit.pr ?? null : null);
 
 /** `deliveryPullRequests` for an effort in a context: its default-branch copy and the commit that closed it. */
@@ -963,7 +965,7 @@ export function upkeep(ctx) {
     // unless it closed many at once. Numbers Actual Delivered names in prose are not a record.
     const closingPr = commitPr(ctx.history?.closures ? closureOf(e, ctx) : landingOf(e, ctx));
     if (status === 'complete' && !changing && !e.pullRequests.length && !closingPr && ctx.history) {
-      const named = defaultCopy(e, ctx)?.deliveredPullRequests ?? [];
+      const named = [...(defaultCopy(e, ctx)?.deliveredPullRequests ?? [])].sort(byPrNumber);
       gaps.push({ kind: 'no-pull-request', key: `${e.path}#pr`, title: e.name, path: e.path,
         reason: named.length ? `Only named in Actual Delivered: ${named.slice(0, 3).join(' ')}${named.length > 3 ? ` and ${named.length - 3} more` : ''}.` : 'No pull request in the note or the commit that closed it.',
         fix: fix('close', `Record the pull request that delivered ${e.path} in pull-requests.`) });
