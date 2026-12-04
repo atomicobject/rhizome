@@ -2,7 +2,7 @@ apiVersion: rhizome.skill-overlay.v1
 id: complex-domain.compound
 targetSkill: agentic-engineering
 fragments:
-  - file: references/compounding.md
+  - file: references/close.md
     slot: routing.additional-compounding
     op: append
     order: 10

@@ -33,20 +33,20 @@ func TestLoadAllSkillTemplatesAppliesComplexDomainOverlays(t *testing.T) {
 	}
 
 	router := requireSkillTemplate(t, skills, "agentic-engineering")
-	specify := string(requireSkillTemplateFile(t, router, "references/specification.md").Content)
+	specify := string(requireSkillTemplateFile(t, router, "references/specify.md").Content)
 	require.Contains(t, specify, "domain-topic-survey")
 	require.Contains(t, specify, "candidate requirements that should not yet become delivery commitments")
 
-	plan := string(requireSkillTemplateFile(t, router, "references/planning.md").Content)
+	plan := string(requireSkillTemplateFile(t, router, "references/plan.md").Content)
 	require.Contains(t, plan, "spec-domain-context-pack")
 	require.Contains(t, plan, "complex-domain.uncovered-requirements")
 
-	implement := string(requireSkillTemplateFile(t, router, "references/implementation.md").Content)
+	implement := string(requireSkillTemplateFile(t, router, "references/implement.md").Content)
 	require.Contains(t, implement, "requirement-trace-pack")
 	require.Contains(t, implement, "domain-backport")
 	require.Contains(t, implement, "misunderstood domain rules")
 
-	compounding := string(requireSkillTemplateFile(t, router, "references/compounding.md").Content)
+	compounding := string(requireSkillTemplateFile(t, router, "references/close.md").Content)
 	require.Contains(t, compounding, "coverage and stale-source views")
 
 	require.ElementsMatch(t, []string{

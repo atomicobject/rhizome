@@ -1,0 +1,381 @@
+// @ts-check
+// Shared mechanics for the agentic-engineering write actions.
+//
+// Every write action reads its input JSON on stdin and plans minimal text
+// edits: one changed frontmatter line, one changed list-metadata line, or
+// appended lines. Nothing else in a file moves. `dry-run` defaults to true and
+// returns the plan; `dry-run: false` recomputes the plan from the files on disk
+// and writes exactly those edits. Pass the preview's `plan` fingerprint back on
+// apply to refuse when a file changed in between.
+//
+// Rhizome's CLI has no writer for embedded `- key:: value` list metadata, and a
+// frontmatter-only writer would split one closure into two writers, so these
+// scripts edit text directly and re-check each file's bytes before writing.
+
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+export const SPEC_TYPES = new Set(['ProductSpec', 'TechnicalSpec', 'ExperienceSpec', 'ProcessSpec', 'OperationsSpec']);
+export const ROOTS = { specs: 'docs/specs', efforts: 'docs/efforts', decisions: 'docs/decisions' };
+
+/** @returns {Record<string, any>} */
+export function readInput() {
+  let raw = '';
+  try { raw = readFileSync(0, 'utf8'); } catch { raw = ''; }
+  if (!raw.trim()) return {};
+  const value = JSON.parse(raw);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('input must be a JSON object');
+  return value;
+}
+
+/** dry-run defaults to true; only an explicit false applies. */
+export function isDryRun(input) {
+  const value = input['dry-run'];
+  return !(value === false || value === 'false');
+}
+
+export function list(value) {
+  if (value == null || value === '') return [];
+  return (Array.isArray(value) ? value : [value]).map(String).map((s) => s.trim()).filter(Boolean);
+}
+
+/** Current time; AE_WRITE_NOW (ISO) pins it for tests. */
+export function now() {
+  return process.env.AE_WRITE_NOW ? new Date(process.env.AE_WRITE_NOW) : new Date();
+}
+export const utcSeconds = (date) => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
+const pad = (n) => String(n).padStart(2, '0');
+export const localDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const localStamp = (d) => `${localDate(d)}-${pad(d.getHours())}-${pad(d.getMinutes())}`;
+
+// ---------------------------------------------------------------------------
+// Lines, frontmatter, sections
+
+export const splitLines = (text) => text.split('\n');
+const eolOf = (lines) => (lines.some((l) => l.endsWith('\r')) ? '\r' : '');
+export const bare = (line) => line.replace(/\r$/, '');
+export const LIST_LINE = /^\s*([-*+]|\d+[.)])\s/;
+
+/** @returns {{ close: number } | null} index of the closing `---`. */
+export function frontmatterRange(lines) {
+  if (bare(lines[0] ?? '').trim() !== '---') return null;
+  for (let i = 1; i < lines.length; i++) if (bare(lines[i]).trim() === '---') return { close: i };
+  return null;
+}
+
+/** A top-level frontmatter key: its line, last continuation line, and raw value. */
+export function fmField(lines, key) {
+  const range = frontmatterRange(lines);
+  if (!range) return null;
+  for (let i = 1; i < range.close; i++) {
+    const match = bare(lines[i]).match(/^([A-Za-z0-9_-]+):(.*)$/);
+    if (!match || match[1] !== key) continue;
+    let end = i;
+    while (end + 1 < range.close && /^(\s+\S|\s*-\s)/.test(bare(lines[end + 1]))) end++;
+    return { index: i, end, raw: match[2].trim(), block: lines.slice(i + 1, end + 1).map(bare) };
+  }
+  return null;
+}
+
+/** Scalar or list value of a frontmatter key, unquoted. */
+export function fmValue(lines, key) {
+  const field = fmField(lines, key);
+  if (!field) return undefined;
+  if (!field.raw && field.block.length) return field.block.map((l) => unquote(l.replace(/^\s*-\s*/, '')));
+  if (field.raw.startsWith('[')) {
+    try { return JSON.parse(field.raw).map(String); } catch {
+      return field.raw.slice(1, -1).split(',').map((s) => unquote(s.trim())).filter(Boolean);
+    }
+  }
+  return unquote(field.raw);
+}
+
+function unquote(value) {
+  const v = value.trim();
+  if (v.startsWith('"')) { try { return JSON.parse(v); } catch { return v.slice(1, -1); } }
+  if (v.startsWith("'") && v.endsWith("'")) return v.slice(1, -1).replace(/''/g, "'");
+  return v;
+}
+
+/** YAML scalar or flow sequence; JSON strings are valid YAML. */
+export const yaml = (value) => JSON.stringify(value);
+
+/** `## Heading` range: heading line, body start, end (exclusive). Skips fenced code. */
+export function sectionRange(lines, heading) {
+  const want = heading.trim().toLowerCase();
+  const headings = [];
+  let fence = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = bare(lines[i]);
+    const f = line.match(/^\s*(`{3,}|~{3,})/);
+    if (f) { if (!fence) fence = f[1][0]; else if (f[1][0] === fence) fence = null; continue; }
+    if (fence) continue;
+    const h = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
+    if (h) headings.push({ index: i, level: h[1].length, text: h[2] });
+  }
+  const start = headings.find((h) => h.level === 2 && h.text.toLowerCase() === want);
+  if (!start) return null;
+  const next = headings.find((h) => h.index > start.index && h.level <= 2);
+  return { start: start.index, body: start.index + 1, end: next ? next.index : lines.length };
+}
+
+export function sectionBody(lines, heading) {
+  const range = sectionRange(lines, heading);
+  return range ? lines.slice(range.body, range.end).map(bare).join('\n') : null;
+}
+
+/** Section text with HTML comments and whitespace removed; '' means empty. */
+export const substantive = (text) => (text ?? '').replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim();
+
+// ---------------------------------------------------------------------------
+// The plan
+
+export class Plan {
+  /** @param {string} root */
+  constructor(root) {
+    this.root = root;
+    /** @type {Map<string, { original: string | null, lines: string[] }>} */
+    this.files = new Map();
+    /** @type {{ path: string, summary: string, before?: string, after?: string }[]} */
+    this.edits = [];
+    /** @type {string[]} */
+    this.refused = [];
+    /** @type {string[]} */
+    this.notes = [];
+  }
+
+  exists(path) { return this.files.has(path) || existsSync(join(this.root, path)); }
+
+  /** @returns {string[]} the file's lines as planned so far. */
+  lines(path) {
+    if (!this.files.has(path)) {
+      const original = readFileSync(join(this.root, path), 'utf8');
+      this.files.set(path, { original, lines: splitLines(original) });
+    }
+    return this.files.get(path).lines;
+  }
+
+  text(path) { return this.lines(path).join('\n'); }
+
+  create(path, content, summary) {
+    if (this.exists(path)) { this.refused.push(`${path} already exists`); return; }
+    this.files.set(path, { original: null, lines: splitLines(content) });
+    this.edits.push({ path, summary, after: content });
+  }
+
+  replaceLine(path, index, line, summary) {
+    const lines = this.lines(path);
+    const before = bare(lines[index]);
+    if (before === line) return;
+    lines[index] = line + eolOf(lines);
+    this.edits.push({ path, summary, before, after: line });
+  }
+
+  /** Replace lines [start, end] inclusive with one line. */
+  replaceRange(path, start, end, line, summary) {
+    const lines = this.lines(path);
+    const before = lines.slice(start, end + 1).map(bare).join('\n');
+    if (before === line) return;
+    lines.splice(start, end - start + 1, line + eolOf(lines));
+    this.edits.push({ path, summary, before, after: line });
+  }
+
+  insert(path, index, newLines, summary) {
+    const lines = this.lines(path);
+    const eol = eolOf(lines);
+    lines.splice(index, 0, ...newLines.map((l) => l + eol));
+    this.edits.push({ path, summary, after: newLines.join('\n') });
+  }
+
+  /** Set a top-level frontmatter key, keeping every other line in place. */
+  setFrontmatter(path, key, value, summary) {
+    const lines = this.lines(path);
+    const range = frontmatterRange(lines);
+    if (!range) { this.refused.push(`${path} has no frontmatter`); return; }
+    const line = `${key}: ${value}`;
+    const field = fmField(lines, key);
+    if (field) this.replaceRange(path, field.index, field.end, line, summary);
+    else this.insert(path, range.close, [line], summary);
+  }
+
+  /**
+   * Append lines after the last non-blank line of a `## Heading` section, or
+   * add the section at the end of the file. A list item continues a list that
+   * ends the section; anything else gets a blank line before it.
+   */
+  appendToSection(path, heading, newLines, summary) {
+    const lines = this.lines(path);
+    const range = sectionRange(lines, heading);
+    const start = range ? range.body : 0;
+    let at = range ? range.end : lines.length;
+    while (at > start && bare(lines[at - 1]).trim() === '') at--;
+    if (!range) { this.insert(path, at, ['', `## ${heading}`, '', ...newLines], summary); return; }
+    const last = bare(lines[at - 1]);
+    const joinsList = at > range.body && LIST_LINE.test(newLines[0]) && (LIST_LINE.test(last) || /^\s+\S/.test(last));
+    const lead = joinsList ? [] : [''];
+    const trail = at < lines.length && bare(lines[at]).trim() !== '' ? [''] : [];
+    this.insert(path, at, [...lead, ...newLines, ...trail], summary);
+  }
+
+  fingerprint() {
+    const hash = createHash('sha256');
+    for (const [path, file] of [...this.files].sort(([a], [b]) => a.localeCompare(b))) {
+      hash.update(`${path}\0${file.original === null ? '<new>' : createHash('sha256').update(file.original).digest('hex')}\0`);
+    }
+    hash.update(JSON.stringify(this.edits));
+    return hash.digest('hex').slice(0, 16);
+  }
+
+  /** Print the result; on apply, write every planned file or refuse. */
+  finish(input, extra = {}) {
+    const dryRun = isDryRun(input);
+    const plan = this.fingerprint();
+    const result = { dryRun, plan, edits: this.edits, ...extra };
+    if (this.notes.length) result.notes = this.notes;
+    if (this.refused.length) {
+      result.refused = this.refused;
+      if (!dryRun) refuse(this.refused.join('; '));
+    } else if (!dryRun) {
+      if (input.plan && String(input.plan) !== plan) refuse(`files changed since the preview (plan ${input.plan}, now ${plan}); preview again`);
+      this.write();
+    }
+    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+  }
+
+  write() {
+    const pending = [...this.files].filter(([path]) => this.edits.some((e) => e.path === path));
+    for (const [path, file] of pending) {
+      if (file.original === null) continue;
+      if (readFileSync(join(this.root, path), 'utf8') !== file.original) refuse(`${path} changed while planning; preview again`);
+    }
+    for (const [path, file] of pending) {
+      const target = join(this.root, path);
+      const content = file.lines.join('\n');
+      if (file.original === null) {
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, content, { flag: 'wx' });
+        continue;
+      }
+      const temp = `${target}.ae-${process.pid}`;
+      writeFileSync(temp, content, { mode: statSync(target).mode });
+      renameSync(temp, target);
+    }
+  }
+}
+
+/** Refuse: the last stderr line becomes the envelope's reason (SPEC-0131). */
+export function refuse(reason) {
+  process.stderr.write(`${reason}\n`);
+  process.exit(2);
+}
+
+/** Run an action body; unexpected errors exit 1 with the message. */
+export function run(body) {
+  try { body(readInput()); } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exit(1);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Records
+
+/** Markdown files under a repo-relative folder, as repo-relative paths. */
+export function markdownFiles(root, dir) {
+  const out = [];
+  const walk = (rel) => {
+    let entries;
+    try { entries = readdirSync(join(root, rel), { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const child = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) walk(child);
+      else if (entry.name.endsWith('.md')) out.push(child);
+    }
+  };
+  walk(dir);
+  return out.sort();
+}
+
+/** @returns {{ path: string, lines: string[], type?: string, id?: string, aliases: string[] }} */
+export function note(plan, path) {
+  const lines = plan.lines(path);
+  const aliases = fmValue(lines, 'aliases');
+  return { path, lines, type: fmValue(lines, 'type'), id: fmValue(lines, 'id'),
+    aliases: Array.isArray(aliases) ? aliases : aliases ? [aliases] : [] };
+}
+
+const normalizePath = (value) => value.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\[\[|\]\]$/g, '').split('|')[0].split('#')[0];
+
+/** Resolve a path or an id/alias to a note under the given folders. */
+export function resolveNote(plan, value, dirs) {
+  const raw = normalizePath(String(value).trim());
+  for (const candidate of [raw, `${raw}.md`]) {
+    if (candidate.endsWith('.md') && plan.exists(candidate)) return note(plan, candidate);
+  }
+  const want = raw.toLowerCase();
+  for (const dir of dirs) {
+    for (const path of markdownFiles(plan.root, dir)) {
+      const record = note(plan, path);
+      if ([record.id, ...record.aliases].some((v) => v && String(v).toLowerCase() === want)) return record;
+    }
+  }
+  return null;
+}
+
+/** Every embedded user story in the spec folder, by block id. */
+export function storyIndex(plan) {
+  /** @type {Map<string, { id: string, spec: string, specId?: string, line: number, statusLine?: number, status?: string, summary?: string }>} */
+  const stories = new Map();
+  for (const path of markdownFiles(plan.root, ROOTS.specs)) {
+    const lines = plan.lines(path);
+    const specId = fmValue(lines, 'id');
+    for (let i = 0; i < lines.length; i++) {
+      const id = bare(lines[i]).match(/^\s*-\s+id::\s*\^(\S+)\s*$/);
+      if (!id) continue;
+      const story = { id: id[1], spec: path, specId: typeof specId === 'string' ? specId : undefined, line: i };
+      for (let j = i + 1; j < lines.length; j++) {
+        const line = bare(lines[j]);
+        if (/^#{1,6}\s/.test(line) || /^\s*-\s+id::/.test(line)) break;
+        const field = line.match(/^\s*-\s+(status|summary)::\s*(.*)$/);
+        if (field?.[1] === 'status' && story.statusLine === undefined) { story.statusLine = j; story.status = field[2].trim(); }
+        if (field?.[1] === 'summary' && story.summary === undefined) story.summary = field[2].trim();
+      }
+      stories.set(story.id, story);
+    }
+  }
+  return stories;
+}
+
+export const storyKey = (value) => String(value).trim().replace(/^.*#/, '').replace(/^\^/, '').replace(/\|.*$/, '').replace(/\]\]$/, '');
+
+/** Story ids an effort froze: `#^<id>` targets in Stories In Scope (Frozen) that name a story. */
+export function frozenStories(lines, stories) {
+  const body = sectionBody(lines, 'Stories In Scope (Frozen)') ?? '';
+  const ids = [];
+  for (const match of body.matchAll(/#\^([A-Za-z0-9][\w.-]*)/g)) {
+    if (stories.has(match[1]) && !ids.includes(match[1])) ids.push(match[1]);
+  }
+  return ids;
+}
+
+/** Flip a story's `- status::` line. */
+export function setStoryStatus(plan, story, status, why) {
+  if (story.statusLine === undefined) { plan.refused.push(`${story.id} in ${story.spec} has no status line`); return; }
+  if (story.status === status) return;
+  const lines = plan.lines(story.spec);
+  const line = bare(lines[story.statusLine]).replace(/(status::\s*)\S.*$/, `$1${status}`);
+  plan.replaceLine(story.spec, story.statusLine, line, `${story.id}: ${story.status} → ${status} (${why})`);
+  story.status = status;
+}
+
+/**
+ * Run git in the repository; null when git or the repository is unavailable.
+ * @returns {any} a string, or a Buffer when encoding is 'buffer'.
+ */
+export function git(root, args, input, encoding = 'utf8') {
+  try {
+    return execFileSync('git', args, { cwd: root, encoding: encoding === 'buffer' ? undefined : encoding, input, stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
+  } catch { return null; }
+}

@@ -75,21 +75,24 @@ func TestAgenticEngineeringSkillTopology(t *testing.T) {
 	body := string(requireSkillTemplateFile(t, router, "SKILL.md").Content)
 	referenceLines := 0
 	for _, ref := range []string{
-		"workflow-state.md", "specification.md", "effort-setup.md", "planning.md",
-		"implementation.md", "quality-gates.md", "alignment.md", "reconciliation.md",
-		"compounding.md", "closure.md", "closure-report-contract.md",
+		"status.md", "specify.md", "explore.md", "effort.md", "plan.md",
+		"implement.md", "review.md", "close.md", "settle.md", "decide.md",
 	} {
 		require.Contains(t, body, "references/"+ref)
 		content := requireSkillTemplateFile(t, router, "references/"+ref).Content
 		require.NotEmpty(t, content)
 		referenceLines += len(strings.Split(string(content), "\n"))
 	}
-	planning := requireSkillTemplateFile(t, router, "references/planning.md")
+	planning := requireSkillTemplateFile(t, router, "references/plan.md")
 	require.Contains(t, string(planning.Content), "references/batch-plan-template.md")
 	batchTemplate := requireSkillTemplateFile(t, router, "references/batch-plan-template.md")
 	require.NotEmpty(t, batchTemplate.Content)
-	require.LessOrEqual(t, len(strings.Split(body, "\n")), 55, "router should remain a compact dispatcher")
-	require.LessOrEqual(t, referenceLines, 200, "router resources should stay lazy while allowing phase-keyed dual-form effort guidance")
+	require.LessOrEqual(t, len(strings.Split(body, "\n")), 90, "router should remain a compact dispatcher")
+	require.LessOrEqual(t, referenceLines, 230, "one short reference per route, overlay slots included")
+	require.Contains(t, string(requireSkillTemplateFile(t, router, "references/review.md").Content), "references/scored-rounds.md")
+	for _, alias := range []string{"`classify`", "`gates`", "`align`", "`reconcile`", "`compound`", "`finish`"} {
+		require.Contains(t, body, alias, "earlier phase arguments must still route")
+	}
 	for _, universal := range []string{"rzm agent start", "semantic-query", "file-context", "note move"} {
 		require.NotContains(t, body, universal)
 	}
@@ -137,14 +140,13 @@ func TestAgenticEngineeringPhaseResourcesWireWorkflowLeverage(t *testing.T) {
 func TestAgenticEngineeringPhasesConsultConcernDocsContextually(t *testing.T) {
 	router := requireSkillTemplate(t, mustLoadStarterSkills(t), "agentic-engineering")
 	reads := map[string][]string{
-		"workflow-state.md": {"docs/engineering/README.md", "docs/engineering/review-and-approval.md"},
-		"specification.md":  {"docs/engineering/documentation.md", "docs/engineering/review-and-approval.md"},
-		"planning.md":       {"docs/engineering/architecture.md", "docs/engineering/testing-policy.md", "docs/engineering/documentation.md", "docs/engineering/release.md"},
-		"implementation.md": {"docs/engineering/testing-policy.md", "docs/engineering/quality-gates.md", "docs/engineering/architecture.md", "docs/engineering/documentation.md"},
-		"quality-gates.md":  {"docs/engineering/quality-gates.md", "docs/engineering/release.md"},
-		"alignment.md":      {"docs/engineering/testing-policy.md", "docs/engineering/documentation.md"},
-		"reconciliation.md": {"docs/engineering/documentation.md"},
-		"closure.md":        {"docs/engineering/quality-gates.md", "docs/engineering/release.md", "docs/engineering/review-and-approval.md"},
+		"status.md":    {"docs/engineering/README.md", "docs/engineering/review-and-approval.md"},
+		"specify.md":   {"docs/engineering/documentation.md", "docs/engineering/review-and-approval.md"},
+		"plan.md":      {"docs/engineering/architecture.md", "docs/engineering/testing-policy.md", "docs/engineering/documentation.md", "docs/engineering/release.md"},
+		"implement.md": {"docs/engineering/testing-policy.md", "docs/engineering/quality-gates.md", "docs/engineering/architecture.md", "docs/engineering/documentation.md", "docs/engineering/release.md"},
+		"review.md":    {"docs/engineering/review-and-approval.md"},
+		"close.md":     {"docs/engineering/quality-gates.md", "docs/engineering/release.md", "docs/engineering/review-and-approval.md", "docs/engineering/testing-policy.md", "docs/engineering/documentation.md"},
+		"settle.md":    {"docs/engineering/release.md"},
 	}
 	for ref, docs := range reads {
 		body := string(requireSkillTemplateFile(t, router, "references/"+ref).Content)
@@ -170,22 +172,21 @@ func TestAgenticEngineeringWorkflowSkillsAreThinAndClosed(t *testing.T) {
 
 	router := requireSkillTemplate(t, mustLoadStarterSkills(t), "agentic-engineering")
 	requireSkillTemplateFile(t, router, "references/spec-template.md")
-	requireSkillTemplateFile(t, router, "references/traceability.md")
+	require.Contains(t, string(requireSkillTemplateFile(t, router, "references/specify.md").Content), "## Traceability links")
 	ingest := skillBodyFromTemplates(t, templateAgenticEngineering, "ingest-transcript")
 	require.Contains(t, ingest, "docs/reference/guides/ontology-driven-transcript-ingestion.md")
 }
 
 func TestAgenticEngineeringClosureIsLazyAndSelfContained(t *testing.T) {
 	routerBody := skillBodyFromTemplates(t, templateAgenticEngineering, "agentic-engineering")
-	require.Contains(t, routerBody, "references/closure.md")
-	require.Contains(t, routerBody, "references/closure-report-contract.md")
+	require.Contains(t, routerBody, "references/close.md")
+	require.Contains(t, routerBody, "plan-approved-by")
 
 	router := requireSkillTemplate(t, mustLoadStarterSkills(t), "agentic-engineering")
-	closure := string(requireSkillTemplateFile(t, router, "references/closure.md").Content)
-	contract := string(requireSkillTemplateFile(t, router, "references/closure-report-contract.md").Content)
-	require.Contains(t, closure, "status: complete")
-	require.Contains(t, contract, "# <Specialist> Closure Report")
-	require.Contains(t, contract, "Decisions required")
+	closure := string(requireSkillTemplateFile(t, router, "references/close.md").Content)
+	for _, contract := range []string{"rzm agentic-engineering effort-close", "--dry-run false --plan", "## Owed Checks", "assignee::", "before its pull request opens"} {
+		require.Contains(t, closure, contract)
+	}
 }
 
 func TestAgenticEngineeringCoreOwnsUniversalLeverage(t *testing.T) {

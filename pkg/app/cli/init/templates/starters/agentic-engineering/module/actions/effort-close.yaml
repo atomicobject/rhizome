@@ -1,0 +1,11 @@
+description: "Close a Markdown effort on its branch: set status complete, closed-at, and pull-requests, and flip the named frozen stories to satisfied; refuses while Actual Delivered is empty, closure items are unchecked without carry-forward, or an owed check has no assignee. dry-run defaults to true"
+inputs:
+  effort: { kind: string, required: true }
+  pull-requests: { kind: list }
+  satisfy: { kind: list }
+  carry-forward: { kind: string }
+  dry-run: { kind: bool }
+  plan: { kind: string }
+run:
+  command: [node, "{module}/scripts/write-effort-close.mjs"]
+timeout: 30s
