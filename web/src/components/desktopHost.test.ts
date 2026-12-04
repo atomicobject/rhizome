@@ -470,7 +470,7 @@ describe("Desktop report location", () => {
       viewState: { [railKey]: "outline", [key]: "" },
     };
 
-    const emptyValueTitle = desktopTitleWithMeta(report, undefined, { revision: 9 }).title;
+    const emptyValueTitle = desktopTitle(report);
     report.viewState[key] = "a".repeat(3000 - emptyValueTitle.length);
 
     const before = parseDesktopTitle(
@@ -481,7 +481,7 @@ describe("Desktop report location", () => {
       desktopTitleWithMeta(report, undefined, { revision: 10 }).title,
     );
 
-    expect(before).toMatchObject({ revision: 9, viewState: { [railKey]: "outline" } });
+    expect(before).toMatchObject({ revision: 9, viewState: report.viewState });
     expect(after).toEqual({ ...before, revision: 10 });
   });
 

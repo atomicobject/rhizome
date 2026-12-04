@@ -366,11 +366,10 @@ function boundedSearch(search: string): string {
 
 function fitCorePayload(
   coreToolbar: Omit<DesktopReport, "location" | "viewState" | "tasks" | "activity">,
-  revision: number | undefined,
 ): DesktopTitlePayload {
   const search = boundedSearch(coreToolbar.search);
-  // WebKit only observes the first 1,000 code units of the title.
-  const candidate: DesktopTitlePayload = { v: 1, revision, ...coreToolbar, search };
+  // Keep the revision near the start for WebKit. JSON omits it while fitting saved state.
+  const candidate: DesktopTitlePayload = { v: 1, revision: undefined, ...coreToolbar, search };
 
   if (fitsViewStateBudget(encodeDesktopTitle(candidate))) return candidate;
 
@@ -396,13 +395,7 @@ export function desktopTitleWithMeta(
   options?: { initialTasks?: boolean; revision?: number },
 ): DesktopTitleResult {
   const { location, viewState, tasks, activity, ...coreToolbar } = report;
-  const revision = options?.revision;
-
-  // Reserve a fixed width so revision growth cannot evict stored tabs or settings.
-  let payload = fitCorePayload(
-    coreToolbar,
-    revision === undefined ? undefined : Number.MAX_SAFE_INTEGER,
-  );
+  let payload = fitCorePayload(coreToolbar);
 
   const validLocation = boundedLocation(location);
 
@@ -421,6 +414,11 @@ export function desktopTitleWithMeta(
 
     if (fittedViewState !== undefined) payload = { ...payload, viewState: fittedViewState };
   }
+
+  const revision = options?.revision;
+
+  // Allow for the largest revision in the full title budget.
+  payload.revision = revision === undefined ? undefined : Number.MAX_SAFE_INTEGER;
 
   // Reserve lightweight count summaries for both activity and tasks before filling detail items.
   let hasActivity = false;

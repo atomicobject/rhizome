@@ -495,7 +495,7 @@ describe("AppShell", () => {
       delete window.__RHIZOME_DESKTOP_VIEW_STATE__;
     });
 
-    it("hides the header and reports the section, search, and issues in the title", async () => {
+    it("hides the header and reports the section, search, and issues for an older Desktop host", async () => {
       http.json("GET", "/api/v2/validate", {
         status: "ok",
         generation: 1,
@@ -513,7 +513,6 @@ describe("AppShell", () => {
       await waitFor(() =>
         expect(report()).toEqual({
           v: 1,
-          revision: expect.any(Number),
           section: "notes",
           search: "meetings",
           location,
@@ -530,6 +529,7 @@ describe("AppShell", () => {
     });
 
     it("reports window state after navigation and after a storage write at the same location", async () => {
+      window.__RHIZOME_DESKTOP_TASK_ACK__ = true;
       noteReplies();
       http.json("GET", "/api/v1/views/planning.backlog", {}, 404);
       http.json("GET", "/api/agent/sessions", { sessions: [] });

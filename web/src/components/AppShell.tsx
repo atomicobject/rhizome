@@ -316,7 +316,8 @@ function DesktopReporter({ route }: { route: Route }) {
       activity,
     };
 
-    const revision = ++titleRevisionRef.current;
+    const revision =
+      window.__RHIZOME_DESKTOP_TASK_ACK__ === true ? ++titleRevisionRef.current : undefined;
 
     let result = desktopTitleWithMeta(report, reportedTaskKeys, {
       initialTasks: initialTasksBatchingRef.current,
@@ -353,15 +354,12 @@ function DesktopReporter({ route }: { route: Route }) {
       return deliveredNewTask && result.hasRemainingUnseenTasks;
     };
 
-    const waitForDesktop =
-      window.__RHIZOME_DESKTOP_TASK_ACK__ === true &&
-      result.deliveredTaskKeys.some((key) => !reportedTaskKeys.has(key));
-
-    const stopWaiting = waitForDesktop
-      ? whenDesktopReceivesTaskBatch(revision, () => {
-          if (finishTaskBatch()) setTaskBatch((n) => n + 1);
-        })
-      : undefined;
+    const stopWaiting =
+      revision !== undefined && result.deliveredTaskKeys.some((key) => !reportedTaskKeys.has(key))
+        ? whenDesktopReceivesTaskBatch(revision, () => {
+            if (finishTaskBatch()) setTaskBatch((n) => n + 1);
+          })
+        : undefined;
 
     document.title = result.title;
 
