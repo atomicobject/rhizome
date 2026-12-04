@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { checksOf, inFlight, recordKind, snapshot } from '../../templates/starters/agentic-engineering/module/scripts/in-flight.mjs';
 import { history } from '../../templates/starters/agentic-engineering/module/scripts/history.mjs';
 import { Refused, catFile } from '../../templates/starters/agentic-engineering/module/scripts/lib/git.mjs';
@@ -18,6 +19,8 @@ process.env.PATH = bin;
 process.env.GIT_CONFIG_GLOBAL = '/dev/null';
 process.env.GIT_CONFIG_NOSYSTEM = '1';
 process.on('exit', () => rmSync(bin, { recursive: true, force: true }));
+
+const moduleDir = join(dirname(fileURLToPath(import.meta.url)), '../../templates/starters/agentic-engineering/module');
 
 const effort = (id, status, extra = '') => `---\ntype: EffortNote\nid: ${id}\nname: Effort ${id}\nstatus: ${status}\n---\n# ${id}\n\n## Stories In Scope (Frozen)\n\n- SPEC-0001.US1\n${extra}`;
 
@@ -202,4 +205,15 @@ test('record kinds, snapshots, check rollups, and setup gaps', t => {
   writeFileSync(join(root, 'docs/engineering/quality-gates.md'), '# Gates\n\nSee [testing](testing-policy.md).\n\n| Fast | `[lint command]` |\n| Full | `make check` |\n');
   writeFileSync(join(root, 'docs/engineering/review-and-approval.md'), '# Review\n\n| Automated review | `[review tool or command]` | `greptile` |\n');
   assert.deepEqual(setupGaps(root).map(g => [g.file.split('/').pop(), g.line, g.text]), [['quality-gates.md', 5, '[lint command]'], ['review-and-approval.md', 3, '[review tool or command]']]);
+});
+
+test('read actions run when started through a symbolic link', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ae-link-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  symlinkSync(moduleDir, join(dir, 'module'));
+  for (const script of ['history', 'in-flight', 'status', 'drift', 'show']) {
+    // Each answers or refuses (show without input refuses); before the fix each exited 0 silently.
+    const r = spawnSync(process.execPath, [join(dir, 'module/scripts', `${script}.mjs`)], { cwd: dir, input: '', encoding: 'utf8', env: { ...process.env, RZM: '/nonexistent' } });
+    assert.ok((r.stdout + r.stderr).trim(), `${script} printed nothing (exit ${r.status})`);
+  }
 });

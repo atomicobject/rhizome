@@ -5,9 +5,8 @@
 //
 //   echo '{"effort": "EFF-2026-01-01-10-00"}' | node .rhizome/modules/agentic-engineering/scripts/drift.mjs
 
-import { pathToFileURL } from 'node:url';
 import { driftGrid, gateTrack, statusOnDefault, storyState, upkeep } from '../views/delivery/lib/model.mjs';
-import { Refused, runAction } from './lib/git.mjs';
+import { Refused, isMain, runAction } from './lib/git.mjs';
 import { loadContext } from './status.mjs';
 
 /** @param {string} root @param {{ effort?: string, refresh?: boolean, now?: string }} [opts] */
@@ -47,6 +46,6 @@ export async function drift(root, opts = {}) {
   return { read, grid: driftGrid(ctx), statusByPosition, upkeep: rows };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (isMain(import.meta.url)) {
   runAction(input => drift(process.cwd(), { effort: input.effort, refresh: Boolean(input.refresh) }));
 }

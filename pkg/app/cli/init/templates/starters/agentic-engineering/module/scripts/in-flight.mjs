@@ -7,9 +7,8 @@
 //
 //   node .rhizome/modules/agentic-engineering/scripts/in-flight.mjs < /dev/null
 
-import { pathToFileURL } from 'node:url';
 import { approvalStated, checklistCounts, frozenStoryIds, parseFrontmatter, sectionText } from '../views/delivery/lib/model.mjs';
-import { EFFORTS_DIR, SPECS_DIR, cache, catFile, defaultBranch, git, isGitRepo, lastLine, parseTree, run, runAction } from './lib/git.mjs';
+import { EFFORTS_DIR, SPECS_DIR, cache, catFile, defaultBranch, git, isGitRepo, isMain, lastLine, parseTree, run, runAction } from './lib/git.mjs';
 
 const CACHE_VERSION = 4;
 const PR_LIMIT = 200;
@@ -292,6 +291,6 @@ export async function inFlight(root, opts = {}) {
   };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (isMain(import.meta.url)) {
   runAction(input => inFlight(process.cwd(), { refresh: Boolean(input.refresh) }));
 }

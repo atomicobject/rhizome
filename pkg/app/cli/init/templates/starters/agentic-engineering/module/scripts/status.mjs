@@ -8,11 +8,10 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { ACTION_ITEMS_QUERY, ACTION_ITEMS_ROOTS, PORTFOLIO_QUERY, PORTFOLIO_ROOTS, buildContext, driftGrid, gateTrack, needsYou, normalizePortfolio, upkeep } from '../views/delivery/lib/model.mjs';
 import { history } from './history.mjs';
 import { inFlight } from './in-flight.mjs';
-import { git, graphRead, isGitRepo, runAction } from './lib/git.mjs';
+import { git, graphRead, isGitRepo, isMain, runAction } from './lib/git.mjs';
 
 /** Team policy files whose bracketed placeholders are setup gaps until the team fills them in. */
 const POLICY_FILES = {
@@ -140,6 +139,6 @@ export async function status(root, opts = {}) {
   };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (isMain(import.meta.url)) {
   runAction(input => status(process.cwd(), { refresh: Boolean(input.refresh) }));
 }

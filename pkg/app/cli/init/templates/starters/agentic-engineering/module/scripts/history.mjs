@@ -4,9 +4,8 @@
 //
 //   node .rhizome/modules/agentic-engineering/scripts/history.mjs < /dev/null
 
-import { pathToFileURL } from 'node:url';
 import { recordKind } from './in-flight.mjs';
-import { EFFORTS_DIR, defaultBranch, git, isGitRepo, runAction } from './lib/git.mjs';
+import { EFFORTS_DIR, defaultBranch, git, isGitRepo, isMain, runAction } from './lib/git.mjs';
 
 const TAG_LIMIT = 50;
 /** Tags that name a release: v1.2.3 or 1.2.3, without a pre-release suffix. */
@@ -40,6 +39,6 @@ export function history(root) {
   return { read: { git: true, reason: null }, defaultBranch: base.name, defaultTip: base.tip, efforts, tags };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (isMain(import.meta.url)) {
   runAction(() => history(process.cwd()));
 }

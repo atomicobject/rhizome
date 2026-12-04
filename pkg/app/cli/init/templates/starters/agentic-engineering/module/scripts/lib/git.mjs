@@ -3,14 +3,27 @@
 // and exit 2 with a stderr line is a refusal.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 /** Folders the delivery records live in; the starter's templates install them here in every repository. */
 export const EFFORTS_DIR = 'docs/efforts';
 export const SPECS_DIR = 'docs/specs';
 
 export class Refused extends Error {}
+
+/**
+ * True when the module at metaUrl is the script Node was started with. Node resolves import.meta.url
+ * through symbolic links and leaves process.argv[1] as typed, so compare real paths.
+ */
+export function isMain(metaUrl) {
+  try {
+    return Boolean(process.argv[1]) && metaUrl === pathToFileURL(realpathSync(process.argv[1])).href;
+  } catch {
+    return false;
+  }
+}
 
 /** Read the action input from stdin (empty when run by hand). */
 export function readInput() {
