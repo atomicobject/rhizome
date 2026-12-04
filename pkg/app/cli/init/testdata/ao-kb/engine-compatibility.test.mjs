@@ -96,12 +96,15 @@ test('any official release reads unverified; non-release spellings, other source
   process.env.RZM_AO_KB_ENGINE_SOURCES = `${fork}.git`;
   t.after(() => { delete process.env.RZM_AO_KB_ENGINE_SOURCES; });
   assert.deepEqual((await resolveEngine(root, bindings)).pin, { version: '3.158.0', revision: null, source: fork, files: null });
+  // The account and a product must pin one engine: the same release from another source is another engine.
+  await write(root, { 'products/alpha/.kb/config/manifest.json': manifest('3.158.0') });
+  await assert.rejects(resolveEngine(root, bindings, 'alpha'), /pins kb-site@3\.158\.0 from git\+https:\/\/example\.com\/fork but products\/alpha\/\.kb\/config\/manifest\.json pins kb-site@3\.158\.0 from git\+https:\/\/github\.com\/atomicobject/);
   delete process.env.RZM_AO_KB_ENGINE_SOURCES;
   // A selected product needs both manifests to pin one engine.
   await write(root, { '.kb/config/manifest.json': '{}', 'products/alpha/.kb/config/manifest.json': manifest('3.158.0') });
   await assert.rejects(resolveEngine(root, bindings, 'alpha'), /ao_toolkit_pin: \.kb\/config\/manifest\.json records no siteEngine/);
   await write(root, { '.kb/config/manifest.json': manifest('3.137.0') });
-  await assert.rejects(resolveEngine(root, bindings, 'alpha'), /\.kb\/config\/manifest\.json pins kb-site@3\.137\.0 but products\/alpha\/\.kb\/config\/manifest\.json pins kb-site@3\.158\.0/);
+  await assert.rejects(resolveEngine(root, bindings, 'alpha'), /\.kb\/config\/manifest\.json pins kb-site@3\.137\.0 from \S+ but products\/alpha\/\.kb\/config\/manifest\.json pins kb-site@3\.158\.0/);
   await write(root, { '.kb/config/manifest.json': manifest(NEXT) });
   const both = await resolveEngine(root, bindings, 'alpha');
   assert.equal(both.pin.version, '3.158.0');
@@ -193,7 +196,7 @@ test('the compatibility report names the outcome to act on and leaves the KB unc
   await write(root, { 'products/alpha/.kb/config/manifest.json': manifest('9.9.9') });
   const pinned = await compatibility(root);
   assert.deepEqual([pinned.status, pinned.reason, pinned.stage, pinned.engine, pinned.canPrepare], ['incompatible', 'ao_toolkit_pin', 'resolve', null, false]);
-  assert.match(pinned.message, /pins kb-site@3\.137\.0 but products\/alpha\/\.kb\/config\/manifest\.json pins kb-site@9\.9\.9/);
+  assert.match(pinned.message, /pins kb-site@3\.137\.0 from \S+ but products\/alpha\/\.kb\/config\/manifest\.json pins kb-site@9\.9\.9/);
 
   await write(root, { 'products/alpha/.kb/config/manifest.json': manifest(BASE) });
   await symlink(path.join(root, 'assertions'), path.join(root, 'concepts/linked'));

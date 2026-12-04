@@ -47,7 +47,7 @@ export async function resolveEngine(root, directory, product = null) {
     const listed = SOURCES.includes(source) && engines.find(e => [e.version, e.revision].includes(version));
     const engine = listed || (VERSION.test(version) && {version, revision: null, source: SOURCES.includes(source) ? SOURCES[0] : source, files: null});
     if (!engine) throw new Error(`ao_toolkit_pin: ${name} must pin a kb-site release version such as 3.172.0, or a revision Rhizome lists (${engines.map(e => `kb-site@${e.version} (${e.revision})`).join(', ')}); it records ${version || 'no version'}`);
-    if (chosen && chosen.version !== engine.version) throw new Error(`ao_toolkit_pin: .kb/config/manifest.json pins kb-site@${chosen.version} but ${name} pins kb-site@${engine.version}; the account and product must pin one engine`);
+    if (chosen && (chosen.version !== engine.version || chosen.source !== engine.source)) throw new Error(`ao_toolkit_pin: .kb/config/manifest.json pins kb-site@${chosen.version} from ${chosen.source} but ${name} pins kb-site@${engine.version} from ${engine.source}; the account and product must pin one engine`);
     chosen ||= engine;
   }
   return {pin: chosen || engines[0], pinned: Boolean(chosen), inputs};

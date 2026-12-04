@@ -1,7 +1,6 @@
 """Live AO oracle tests. Run only with the pinned read-only toolkit on PYTHONPATH."""
 import copy
 import json
-import os
 import shutil
 import sys
 import tempfile

@@ -133,12 +133,12 @@ def pinned_engine(root, slug):
         version = str((pin or {}).get("version"))
         entry = next((e for e in TRUSTED.values() if version in (e["version"], e["revision"])), None) if source in OFFICIAL else None
         if entry is None and VERSION.match(version):
-            entry = {"version": version, "revision": None, "files": None}
+            entry = {"version": version, "revision": None, "files": None, "source": OFFICIAL[0] if source in OFFICIAL else source}
         if pin is None or source not in SOURCES or entry is None:
             raise ValueError(f"ao_toolkit_pin: {rel} siteEngine must pin a kb-site release version from {OFFICIAL[0]}")
         if version in DENIED:
             raise ValueError(f"ao_toolkit_denied: {rel} pins kb-site@{version}, which is known to break Rhizome: {DENIED[version]}")
-        if chosen is not None and chosen["version"] != entry["version"]:
+        if chosen is not None and (chosen["version"], chosen.get("source")) != (entry["version"], entry.get("source")):
             raise ValueError(f"ao_toolkit_pin: the account pins kb-site@{chosen['version']} but {rel} pins kb-site@{entry['version']}")
         chosen = entry
     return chosen
