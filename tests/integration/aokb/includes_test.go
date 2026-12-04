@@ -41,7 +41,7 @@ for (const input of ir.inputs) {
 }
 if (process.env.AOKB_ENGINE) {
   appendFileSync(process.env.AOKB_UV_LOG, args.find(arg => arg.includes('packages/kb-site')) + '\n');
-  ir.toolkit = {...ir.toolkit, version: process.env.AOKB_ENGINE, revision: '6f03db3d54fd84747f9382f8c9787d77214b34f2'};
+  ir.toolkit = {...ir.toolkit, version: process.env.AOKB_ENGINE, revision: '0123456789abcdef0123456789abcdef01234567'};
   ir.diagnostics.push({code: 'ao_engine_unverified', severity: 'warning', message: 'kb-site@' + process.env.AOKB_ENGINE + ' is not a revision Rhizome has verified'});
 }
 process.stdout.write(JSON.stringify(ir));
@@ -215,14 +215,14 @@ func TestAOKBRefreshAndIndexIncludeNewSources(t *testing.T) {
 	// A KB AO scaffolded with a kb-site release Rhizome has not verified refreshes by that release's tag,
 	// then indexes and checks offline at the commit the tag named.
 	for _, manifest := range []string{".kb/config/manifest.json", "products/alpha/.kb/config/manifest.json"} {
-		kb.write(manifest, `{"siteEngine": {"source": "git+ssh://git@github.com/atomicobject/atomic-ai-prompt-toolkit", "version": "3.172.0"}}`)
+		kb.write(manifest, `{"siteEngine": {"source": "git+ssh://git@github.com/atomicobject/atomic-ai-prompt-toolkit", "version": "3.173.0"}}`)
 	}
 	uvLog := filepath.Join(t.TempDir(), "uv.log")
-	env = append(env, "AOKB_ENGINE=3.172.0", "AOKB_UV_LOG="+uvLog)
+	env = append(env, "AOKB_ENGINE=3.173.0", "AOKB_UV_LOG="+uvLog)
 	// Until refresh fetches the release, the offline check cannot prepare it and says how to.
 	report = run(compiler, "check")
 	require.Equal(t, "dependency missing", report["status"], report)
-	require.Contains(t, fmt.Sprint(report["diagnostics"]), "kb-site@3.172.0 has not been fetched yet")
+	require.Contains(t, fmt.Sprint(report["diagnostics"]), "kb-site@3.173.0 has not been fetched yet")
 	report = run(compiler, "refresh-bindings")
 	require.Equal(t, true, report["bindingsReady"], report)
 	report = run(compiler, "index")
@@ -233,8 +233,8 @@ func TestAOKBRefreshAndIndexIncludeNewSources(t *testing.T) {
 	require.NoError(t, err)
 	const toolkit = "git+https://github.com/atomicobject/atomic-ai-prompt-toolkit@"
 	packages := strings.Fields(string(fetched))
-	require.Equal(t, toolkit+"kb-site%403.172.0#subdirectory=packages/kb-site", packages[0], "refresh fetches the release tag")
-	require.Subset(t, []string{toolkit + "6f03db3d54fd84747f9382f8c9787d77214b34f2#subdirectory=packages/kb-site"}, packages[1:], "offline runs use the commit")
+	require.Equal(t, toolkit+"kb-site%403.173.0#subdirectory=packages/kb-site", packages[0], "refresh fetches the release tag")
+	require.Subset(t, []string{toolkit + "0123456789abcdef0123456789abcdef01234567#subdirectory=packages/kb-site"}, packages[1:], "offline runs use the commit")
 
 	config := kb.read(".rhizome/config.yml")
 	for _, kept := range []string{"# Synthetic AO KB vault.", "# Markdown everywhere; refresh adds the model sources.", "links: wikilinks"} {

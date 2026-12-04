@@ -88,7 +88,7 @@ test('any official release reads unverified; non-release spellings, other source
     assert.deepEqual(await resolveEngine(root, bindings).then(r => [r.pin, r.pinned]), [{ version: '9.9.9', revision: null, source: SOURCE, files: null }, true]);
   }
   await write(root, { '.kb/config/manifest.json': manifest('latest') });
-  await assert.rejects(resolveEngine(root, bindings), /^Error: ao_toolkit_pin: \.kb\/config\/manifest\.json must pin a kb-site release version such as 3\.172\.0, or a revision Rhizome lists \(kb-site@3\.137\.0 \(e9dce95\w+\), kb-site@3\.158\.0 \(e0686bc\w+\)\); it records latest$/);
+  await assert.rejects(resolveEngine(root, bindings), /^Error: ao_toolkit_pin: \.kb\/config\/manifest\.json must pin a kb-site release version such as 3\.172\.0, or a revision Rhizome lists \(kb-site@3\.137\.0 \(e9dce95\w+\), kb-site@3\.158\.0 \(e0686bc\w+\), kb-site@3\.167\.0 \(45a499e\w+\), kb-site@3\.172\.0 \(6f03db3\w+\)\); it records latest$/);
   const fork = 'git+https://example.com/fork';
   await write(root, { '.kb/config/manifest.json': manifest('3.158.0', fork) });
   await assert.rejects(resolveEngine(root, bindings), /pins kb-site from git\+https:\/\/example\.com\/fork, which is not AO's toolkit repository .* RZM_AO_KB_ENGINE_SOURCES=git\+https:\/\/example\.com\/fork/);
@@ -124,16 +124,16 @@ test('only a release listed as denied is refused, with its reason', async t => {
 });
 
 test('an unverified release is fetched by its AO tag once, then offline by the commit uv reported', unix, async t => {
-  const SHA = '6f03db3d54fd84747f9382f8c9787d77214b34f2';
+  const SHA = '0123456789abcdef0123456789abcdef01234567';
   const saved = process.env.XDG_CACHE_HOME;
   process.env.XDG_CACHE_HOME = await temp(t, 'ao-kb-cache-');
   t.after(() => { if (saved === undefined) delete process.env.XDG_CACHE_HOME; else process.env.XDG_CACHE_HOME = saved; });
-  const uv = await fakeUv(t, `echo '{"formatVersion":1,"toolkit":{"version":"3.172.0","revision":"${SHA}"}}'`);
-  const root = await write(await temp(t, 'ao-kb-engine-'), { '.kb/config/manifest.json': manifest('3.172.0') });
+  const uv = await fakeUv(t, `echo '{"formatVersion":1,"toolkit":{"version":"3.173.0","revision":"${SHA}"}}'`);
+  const root = await write(await temp(t, 'ao-kb-engine-'), { '.kb/config/manifest.json': manifest('3.173.0') });
   const { pin } = await resolveEngine(root, bindings);
-  await assert.rejects(adapter(root, bindings, { product: null }, { offline: true }), /ao_dependency_unavailable: kb-site@3\.172\.0 has not been fetched yet.*prepare fetches AO's kb-site@3\.172\.0 release/);
+  await assert.rejects(adapter(root, bindings, { product: null }, { offline: true }), /ao_dependency_unavailable: kb-site@3\.173\.0 has not been fetched yet.*prepare fetches AO's kb-site@3\.173\.0 release/);
   await adapter(root, bindings, { product: null });
-  assert.ok((await uv.argv()).includes(`${SOURCE}@kb-site%403.172.0#subdirectory=packages/kb-site`));
+  assert.ok((await uv.argv()).includes(`${SOURCE}@kb-site%403.173.0#subdirectory=packages/kb-site`));
   assert.equal(await engineRevision(pin), SHA);
   await adapter(root, bindings, { product: null }, { offline: true });
   const argv = await uv.argv();
