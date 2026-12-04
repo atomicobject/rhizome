@@ -87,6 +87,23 @@ test("a count opens exactly the records it counts", async ({ page }) => {
   await expect(f.getByRole("heading", { name: "Landed, still open 10" })).toBeVisible();
 });
 
+test("Home's quiet-branch and in-flight links open Work filtered to what they counted", async ({
+  page,
+}) => {
+  // Branches are not read in the fixture, so both lists Home counted are empty; Work must not
+  // fall back to the ten landed efforts it would show unfiltered.
+  const f = content(page);
+
+  for (const [param, label] of [
+    ["quiet", "quiet branches"],
+    ["changes", "branches and pull requests"],
+  ] as const) {
+    await page.goto(area("work", { tab: "inflight", [param]: "true" }));
+    await expect(f.getByText(`Showing ${label} only.`)).toBeVisible();
+    await expect(f.getByRole("heading", { name: /^Landed, still open/ })).toHaveCount(0);
+  }
+});
+
 test("owed checks on landed efforts are read and listed where they are counted", async ({
   page,
 }) => {
