@@ -220,7 +220,14 @@ func installStarterOntologySchemas(t *testing.T, root string, templates ...strin
 	t.Helper()
 	dir := filepath.Join(root, ".rhizome", "ontology")
 	require.NoError(t, os.MkdirAll(dir, 0o755))
+	// Install required starters too, as init does: their types (such as core's Person) are referenced.
+	registry, err := loadStarterTemplateMetadataRegistry()
+	require.NoError(t, err)
+	var withRequired []string
 	for _, template := range templates {
+		withRequired = append(withRequired, registry[template].Requires...)
+	}
+	for _, template := range append(withRequired, templates...) {
 		files, err := loadStarterOntologyTemplates(template)
 		require.NoError(t, err)
 		require.NotEmpty(t, files, "starter %s should have ontology files", template)
