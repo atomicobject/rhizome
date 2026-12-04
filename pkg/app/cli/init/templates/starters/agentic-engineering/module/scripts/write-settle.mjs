@@ -6,10 +6,12 @@
 // default branch, read with the shared model's extractors, so unmerged edits
 // never count; the working copy's specs are only the edit target. Without Git
 // there is no landing evidence and settle refuses. Optional `stories` and
-// `effort` inputs narrow the set.
-import { frozenStoryIds, sectionText } from '../views/delivery/lib/model.mjs';
+// `effort` inputs narrow the set. A story frozen only as a plain-text id (no
+// link) is listed with `evidence: "text"` but flipped only when `stories`
+// names it; a frozen story range or an ambiguous frozen section is noted,
+// never read.
 import { history } from './history.mjs';
-import { recordKind, snapshot } from './in-flight.mjs';
+import { frozenSections, recordKind, snapshot } from './in-flight.mjs';
 import { EFFORTS_DIR, catFile, defaultBranch, git, isGitRepo } from './lib/git.mjs';
 import { Plan, list, run, setStoryStatus, storyIndex, storyKey } from './write-lib.mjs';
 
@@ -31,25 +33,34 @@ run((input) => {
   const stories = storyIndex(plan);
   const onlyStories = new Set(list(input.stories).map(storyKey));
 
-  /** @type {Map<string, { story: string, spec: string, status: string, efforts: { id?: string, path: string, pullRequests: string[], landed?: string }[] }>} */
+  /** @type {Map<string, { story: string, spec: string, status: string, evidence: 'link' | 'text', efforts: { id?: string, path: string, pullRequests: string[], landed?: string }[] }>} */
   const rows = new Map();
   for (const effort of efforts) {
     if (effort.status !== 'complete') continue;
+    const name = effort.id ?? effort.path;
+    if (effort.scopeUnread) plan.notes.push(`${name}: frozen scope not read (${effort.scopeUnread})`);
+    for (const range of effort.scopeRanges ?? []) plan.notes.push(`${name} names a story range, whose stories are not read: "${range}"; list them to settle them`);
     const pullRequests = effort.pullRequests.length ? effort.pullRequests : effort.landing?.pr ? [`#${effort.landing.pr}`] : [];
     for (const id of effort.stories) {
       const story = stories.get(id);
       if (!story || !UNSETTLED.has(String(story.status)) || (onlyStories.size && !onlyStories.has(id))) continue;
-      const row = rows.get(id) ?? { story: id, spec: story.spec, status: String(story.status), efforts: [] };
+      const evidence = effort.textStories?.includes(id) ? 'text' : 'link';
+      const row = rows.get(id) ?? { story: id, spec: story.spec, status: String(story.status), evidence, efforts: [] };
+      if (evidence === 'link') row.evidence = 'link';
       row.efforts.push({ id: effort.id ?? undefined, path: effort.path, pullRequests, ...(effort.landing ? { landed: effort.landing.sha.slice(0, 12) } : {}) });
       rows.set(id, row);
     }
   }
   for (const id of onlyStories) if (!rows.has(id)) plan.notes.push(`${id} is not delivered-not-settled; nothing to do`);
 
+  const textOnly = [];
   for (const row of rows.values()) {
+    // A plain-text id is not a link the graph checks, so it is flipped only when named.
+    if (row.evidence === 'text' && !onlyStories.has(row.story)) { textOnly.push(row.story); continue; }
     const by = row.efforts.map((e) => [e.id ?? e.path, ...e.pullRequests].join(' ')).join('; ');
     setStoryStatus(plan, stories.get(row.story), 'satisfied', `delivered by ${by}`);
   }
+  if (textOnly.length) plan.notes.push(`${textOnly.length} ${textOnly.length === 1 ? 'story is' : 'stories are'} frozen only as plain-text ids and not flipped; name them in stories to settle them: ${textOnly.join(', ')}`);
   plan.finish(input, { read: { git: true, defaultBranch: landed.branch }, stories: [...rows.values()] });
 });
 
@@ -72,7 +83,7 @@ function landedEfforts(root) {
   for (const e of efforts) {
     if (e.stories) continue;
     const text = e.frozenScopePath ? materials.get(at(e.frozenScopePath))?.data.toString('utf8') : null;
-    e.stories = text ? frozenStoryIds(sectionText(text, 'Stories In Scope (Frozen)')) : [];
+    Object.assign(e, text ? frozenSections(text) : { stories: [], scopeUnread: e.frozenScopePath ? `selected material ${e.frozenScopePath} not found` : 'no frozen-scope material selected' });
   }
   return { read: true, branch: base.name, efforts };
 }

@@ -220,7 +220,10 @@ test('settle reads frozen scope from the default branch with the model\'s reader
   sh(root, 'commit', '-q', '-am', 'widen scope on a branch');
 
   const preview = ok(action(root, 'settle', {}));
-  assert.deepEqual(preview.stories.map((r) => r.story), ['SPEC-9001-US3']);
+  assert.deepEqual(preview.stories.map((r) => [r.story, r.evidence]), [['SPEC-9001-US3', 'text']]);
+  assert.deepEqual(preview.edits, [], 'a plain-text id is listed, not flipped in bulk');
+  assert.match(preview.notes.join('\n'), /frozen only as plain-text ids and not flipped; name them in stories to settle them: SPEC-9001-US3/);
+  assert.deepEqual(ok(action(root, 'settle', { stories: ['SPEC-9001.US3'] })).edits.map((e) => e.after), ['- status:: satisfied'], 'naming it settles it');
   assert.deepEqual(ok(action(root, 'settle', { effort: complete })).stories.map((r) => r.story), ['SPEC-9001-US3']);
   assert.match(ok(action(root, 'settle', { effort: 'EFF-NOPE' })).refused[0], /no effort on main matches EFF-NOPE/);
 
@@ -335,4 +338,25 @@ test('a write that fails on its second file leaves the first untouched', { skip:
     chmodSync(specDir, 0o755);
   }
   assert.equal(read(root, PLANNED), effort);
+});
+
+test('a link label, a duplicate frozen section, or a range never selects a story', () => {
+  const root = repo({ gitInit: true });
+  // Closure: the frozen link targets US1 and its label mentions US2.
+  writeFileSync(join(root, PLANNED), read(root, PLANNED).replace('|Story A]]', '|Story A, after SPEC-9001-US2]]'));
+  const close = ok(action(root, 'effort-close', { effort: PLANNED, satisfy: ['SPEC-9001-US2'], 'carry-forward': 'x' }));
+  assert.match(close.refused.at(-1), /SPEC-9001-US2 is not frozen into/);
+
+  // Settlement: a complete workspace with two frozen story sections, and a complete note naming a range.
+  const entry = 'docs/efforts/harbor-duplicate/2026-11-09-11-05-effort.html';
+  writeFileSync(join(root, entry), read(root, entry).replace('"status": "active"', '"status": "complete"'));
+  const complete = 'docs/efforts/2026-11-09-10-03-harbor.md';
+  writeFileSync(join(root, complete), read(root, complete).replace('|Satisfied story D]]', '|Satisfied story D]]\n\nAll of SPEC-9001 (`^SPEC-9001-US1` through `^SPEC-9001-US3`).'));
+  sh(root, 'commit', '-q', '-am', 'close the duplicate workspace (#8)');
+  const preview = ok(action(root, 'settle', {}));
+  assert.deepEqual(preview.stories, [], 'neither duplicate section nor a range endpoint is read');
+  assert.match(preview.notes.join('\n'), /EFF-2026-11-09-11-05: frozen scope not read \(2 Stories In Scope \(Frozen\) sections; neither is read\)/);
+  assert.match(preview.notes.join('\n'), /EFF-2026-11-09-10-03 names a story range/);
+  writeFileSync(join(root, PLANNED), read(root, PLANNED).replace('## Plan Approval', '## Stories In Scope (Frozen)\n\n[[docs/specs/experience/harbor-booking.md#^SPEC-9001-US2|Story B]]\n\n## Plan Approval'));
+  assert.match(ok(action(root, 'effort-close', { effort: PLANNED, satisfy: ['SPEC-9001-US1'], 'carry-forward': 'x' })).refused.at(-1), /more than one Stories In Scope \(Frozen\) section/);
 });

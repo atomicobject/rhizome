@@ -247,6 +247,19 @@ test('in-flight counts stale refs and lists the newest ten unless asked for all'
   assert.deepEqual(all.stale[0].changes.map(c => c.path), ['docs/efforts/a.md']);
 });
 
+test('in-flight reads a branch-only workspace\'s scope from its selected material at the same commit', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  commit('start');
+  git('checkout', '-q', '-b', 'ws');
+  write('docs/efforts/ws/2026-12-01-10-00-effort.html', '<script type="application/json" id="rhizome-metadata">{"id":"EFF-W","status":"active","frozen-scope":"[[docs/efforts/ws/materials/frozen.md]]"}</script>');
+  write('docs/efforts/ws/materials/frozen.md', '# Frozen\n\n## Stories In Scope (Frozen)\n\n[[docs/specs/s.md#^SPEC-0001-US2|Story B, not SPEC-0001-US3]]\n- SPEC-0001.US4\n');
+  commit('workspace');
+  git('checkout', '-q', 'main');
+  const [ws] = (await inFlight(root)).refs;
+  assert.deepEqual([ws.efforts[0].id, ws.efforts[0].stories, ws.efforts[0].textStories], ['EFF-W', ['SPEC-0001-US2', 'SPEC-0001-US4'], ['SPEC-0001-US4']]);
+});
+
 test('reads degrade with a reason outside a Git repository', async t => {
   const root = mkdtempSync(join(tmpdir(), 'ae-none-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

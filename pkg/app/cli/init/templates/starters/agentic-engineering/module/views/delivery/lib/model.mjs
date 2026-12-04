@@ -24,8 +24,9 @@
  *                                         checkedSignals, hidden }.
  *   ledgerRows(ctx)  driftGrid(ctx)  gateTrack(effort, ctx)  cadence(ctx)  upkeep(ctx)  releaseWindow(ctx)
  *   statusOnDefault(effort, ctx)        Authored status on the default branch, or null when the effort is only on a branch.
- *   Helpers: frozenStoryIds(text), checklistCounts(text), owedKind(title), decisionHeading(title), approvalStated(text),
- *            parseFrontmatter(text), sectionText(markdown, heading), personMatches(person, user).
+ *   Helpers: readFrozenScope(text), frozenStoryIds(text), checklistCounts(text), owedKind(title), decisionHeading(title),
+ *            approvalStated(text), parseFrontmatter(text), sectionText(markdown, heading), sectionTexts(markdown, heading),
+ *            personMatches(person, user).
  *
  * A `request` is { route, text }: a draft for a chat agent using the agentic-engineering skill's route.
  */
@@ -71,7 +72,7 @@ export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
  * @typedef {{ id: string, name: string, path: string, form: 'note' | 'workspace', status: string, createdAt: string | null,
  *   planApprovedBy: string | null, planApprovalSection: boolean, pullRequests: string[], closedAt: string | null,
  *   owner: Person | null, followsUp: string | null, governingSpecs: string[], frozenStories: string[],
- *   closure: Checklist | null, onDefault: boolean }} Effort
+ *   frozenTextOnly?: string[], frozenRanges?: string[], closure: Checklist | null, onDefault: boolean }} Effort
  * @typedef {{ ref: string, path: string, title: string, heading: string, status: string, authoredStatus: string | null,
  *   decided: string | null, by: Person | null, question: string | null }} Decision
  * @typedef {{ ref: string, path: string, title: string, done: boolean, due: string | null, assignee: Person | null, kind: string }} ActionItem
@@ -80,7 +81,8 @@ export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
  *   reviewDecision: string | null, mergeable: string | null }} PullRequest
  * @typedef {{ path: string, change: string, id: string | null, name: string | null, status: string | null,
  *   defaultStatus?: string | null, createdAt?: string | null, stories?: string[] | null, governingSpecs?: string[], closure?: Checklist | null,
- *   openActionItems?: number | null, planApprovedBy?: string | null, planApprovalSection?: boolean }} RefEffort
+ *   openActionItems?: number | null, planApprovedBy?: string | null, planApprovalSection?: boolean,
+ *   textStories?: string[], scopeRanges?: string[], scopeUnread?: string }} RefEffort
  * @typedef {{ name: string, kinds: string[], tip: string, tipDate: string | null, worktree: string | null,
  *   pr: PullRequest | null, efforts: RefEffort[], specs: object[], unread?: string }} LiveRef
  * @typedef {{ read: { git: boolean, gh: boolean, reason: string | null }, defaultBranch: string | null, refs: LiveRef[],
@@ -92,14 +94,57 @@ export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
 
 // ---------- Markdown helpers ----------
 
-/** Story ids frozen in a section: link targets `#^SPEC-1-US2` and plain `SPEC-1.US2` ids, stopping at an exclusion line. */
-export function frozenStoryIds(text) {
-  const ids = new Set();
-  for (const line of String(text ?? '').split('\n')) {
-    if (/^\s*[-*]?\s*(\*\*)?(explicitly\s+)?(excluded|out of scope|not in scope)\b/i.test(line)) break;
-    for (const m of line.matchAll(/\b([A-Z][A-Z0-9]*-\d+)[.-]US(\d+)\b(?![.-]AC)/g)) ids.add(`${m[1]}-US${m[2]}`);
+const EXCLUSION = /^\s*[-*]?\s*(\*\*)?(explicitly\s+)?(excluded|out of scope|not in scope)\b/i;
+const LINK = /\[\[([^\]|]+)(?:\|[^\]]*)?\]\]|\[[^\]]*\]\(([^)\s]+)\)/g;
+/** A list item whose content is a story id, optionally in backticks or bold and followed by a title. */
+const ID_ENTRY = /^\s*(?:[-*+]|\d+[.)])\s+(?:\*\*|`)?\^?([A-Z][A-Z0-9]*-\d+)[.-]US(\d+)(?:\*\*|`)?(?=\s*$|\s*[:\u2013\u2014]|\s+-\s)/;
+const RANGE = /\bUS\d+`?\s*(?:through|thru|to|\u2013|\u2014|-|\.\.)\s*`?\^?(?:[A-Z][A-Z0-9]*-\d+[.-])?US\d+\b/i;
+
+/** The story a link target names (`spec#^SPEC-1-US2`), or null; a criterion target (`…-US2-AC1`) is not a story. */
+function storyTarget(target) {
+  let fragment = String(target ?? '').split('#').slice(1).join('#');
+  try {
+    fragment = decodeURIComponent(fragment);
+  } catch {}
+  const m = fragment.replace(/^\^/, '').trim().match(/^([A-Z][A-Z0-9]*-\d+)[.-]US(\d+)$/);
+  return m ? `${m[1]}-US${m[2]}` : null;
+}
+
+/**
+ * Frozen scope in a section, stopping at an exclusion line: story ids from link targets
+ * (`[[spec#^SPEC-1-US2|label]]`, `[label](spec.md#^SPEC-1-US2)`), as `link` evidence, and from list items
+ * whose content is the id (`- SPEC-1.US2`, `` - `SPEC-1.US2` - title ``), as `text` evidence. Link labels,
+ * prose mentions, HTML comments, and fenced examples are not scope. `ranges` holds lines that name a story
+ * range ("US1 through US11"), whose members are not read.
+ * @returns {{ stories: { id: string, evidence: 'link' | 'text' }[], ranges: string[] }}
+ */
+export function readFrozenScope(text) {
+  /** @type {Map<string, 'link' | 'text'>} */
+  const found = new Map();
+  const ranges = [];
+  let fence = null;
+  for (const line of String(text ?? '').replace(/<!--[\s\S]*?-->/g, '').split('\n')) {
+    const f = line.match(/^\s*(`{3,}|~{3,})/);
+    if (f) {
+      fence = !fence ? f[1][0] : f[1][0] === fence ? null : fence;
+      continue;
+    }
+    if (fence) continue;
+    if (EXCLUSION.test(line)) break;
+    for (const m of line.matchAll(LINK)) {
+      const id = storyTarget(m[1] ?? m[2]);
+      if (id) found.set(id, 'link');
+    }
+    const entry = line.match(ID_ENTRY);
+    if (entry && !found.has(`${entry[1]}-US${entry[2]}`)) found.set(`${entry[1]}-US${entry[2]}`, 'text');
+    if (RANGE.test(line.replace(LINK, ''))) ranges.push(line.trim());
   }
-  return [...ids];
+  return { stories: [...found].map(([id, evidence]) => ({ id, evidence })), ranges };
+}
+
+/** Story ids frozen in a section, from links and plain-id entries (see readFrozenScope). */
+export function frozenStoryIds(text) {
+  return readFrozenScope(text).stories.map(s => s.id);
 }
 
 /** Checkbox counts in Markdown text. */
@@ -159,11 +204,19 @@ function unquote(s) {
 
 /** Body of one `## Heading` section, or null. */
 export function sectionText(markdown, heading) {
+  return sectionTexts(markdown, heading)[0] ?? null;
+}
+
+/** Bodies of every `## Heading` section with this heading, in order; more than one is an ambiguous record. */
+export function sectionTexts(markdown, heading) {
   const lines = String(markdown ?? '').split('\n');
-  const at = lines.findIndex(l => l.trim().toLowerCase() === `## ${heading}`.toLowerCase());
-  if (at < 0) return null;
-  const end = lines.findIndex((l, i) => i > at && /^#{1,2} /.test(l));
-  return lines.slice(at + 1, end < 0 ? undefined : end).join('\n');
+  const out = [];
+  lines.forEach((l, at) => {
+    if (l.trim().toLowerCase() !== `## ${heading}`.toLowerCase()) return;
+    const end = lines.findIndex((x, i) => i > at && /^#{1,2} /.test(x));
+    out.push(lines.slice(at + 1, end < 0 ? undefined : end).join('\n'));
+  });
+  return out;
 }
 
 /** True when no user filter is given, the person is unnamed, or names match by display name or path. */
@@ -190,13 +243,13 @@ export function normalizePortfolio(data) {
     return { id: s.id, specId: m ? m[1] : '', n: m ? Number(m[2]) : 0, title: s.title ?? s.id, status: s.status ?? '', path: s.ref?.notePath ?? '' };
   });
   // A workspace's frozen sections live in the material its entry selects as frozen scope.
-  const efforts = (d.effort ?? []).map(e => ({ e, scope: e.frozenScope ?? e })).map(({ e, scope }) => ({
+  const efforts = (d.effort ?? []).map(e => ({ e, scope: e.frozenScope ?? e, frozen: readFrozenScope((e.frozenScope ?? e).storiesInScopeFrozen?.content) })).map(({ e, scope, frozen }) => ({
     id: e.id, name: e.name ?? e.title ?? e.id, path: e.ref?.notePath ?? '',
     form: /** @type {'note' | 'workspace'} */ (e.ref?.typeName === 'EffortWorkspace' ? 'workspace' : 'note'),
     status: e.status ?? '', createdAt: e.createdAt ?? null, planApprovedBy: e.planApprovedBy || null,
     planApprovalSection: approvalStated(scope.planApproval?.content), pullRequests: e.pullRequests ?? [], closedAt: e.closedAt ?? null,
     owner: person(e.owner), followsUp: e.followsUp?.id ?? null, governingSpecs: (e.governingSpecs ?? []).map(s => s.id),
-    frozenStories: frozenStoryIds(scope.storiesInScopeFrozen?.content),
+    frozenStories: frozen.stories.map(x => x.id), frozenTextOnly: frozen.stories.filter(x => x.evidence === 'text').map(x => x.id), frozenRanges: frozen.ranges,
     closure: scope.closureChecklist ? checklistCounts(scope.closureChecklist.content) : null, onDefault: true,
   }));
   const decisions = (d.decision ?? []).map(x => ({
@@ -236,7 +289,8 @@ export function buildContext(portfolio, live = null, history = null, opts = {}) 
           form: /** @type {'note' | 'workspace'} */ (snapshot.path.endsWith('.html') ? 'workspace' : 'note'),
           status: snapshot.status ?? '', createdAt: snapshot.createdAt ?? null, planApprovedBy: snapshot.planApprovedBy ?? null,
           planApprovalSection: Boolean(snapshot.planApprovalSection), pullRequests: [], closedAt: null, owner: null, followsUp: null,
-          governingSpecs: (snapshot.governingSpecs ?? []).map(g => specIdByPath.get(g) ?? g), frozenStories: snapshot.stories ?? [], closure: snapshot.closure ?? null, onDefault: false,
+          governingSpecs: (snapshot.governingSpecs ?? []).map(g => specIdByPath.get(g) ?? g), frozenStories: snapshot.stories ?? [],
+          frozenTextOnly: snapshot.textStories ?? [], frozenRanges: snapshot.scopeRanges ?? [], closure: snapshot.closure ?? null, onDefault: false,
         };
         efforts.push(e);
         effortsByPath.set(e.path, e);
@@ -380,7 +434,8 @@ export function storyState(story, ctx) {
     return { key: 'satisfied', label: 'Satisfied', reason: by ? `Authored satisfied; delivered by ${by.id}.` : 'Authored satisfied; no effort recorded.' };
   }
   if (delivered.length) {
-    return { key: 'delivered', label: 'Delivered, not settled', reason: `Authored ${story.status}; frozen into ${delivered[0].id}, which landed complete.` };
+    const text = delivered.every(e => e.frozenTextOnly?.includes(story.id)) ? ' as a plain-text id' : '';
+    return { key: 'delivered', label: 'Delivered, not settled', reason: `Authored ${story.status}; frozen into ${delivered[0].id}${text}, which landed complete.` };
   }
   if (flying.length) {
     return { key: 'in-flight', label: 'In flight', reason: `Frozen into ${flying[0].id}, ${pos(flying[0]).label.toLowerCase()}.` };
@@ -616,6 +671,10 @@ export function upkeep(ctx) {
     if (status === 'archived') continue;
     if (!e.governingSpecs.length && !e.frozenStories.length) {
       gaps.push({ kind: 'no-frozen-scope', key: e.path, title: e.name, path: e.path, reason: 'No governing specs or frozen stories recorded.', fix: fix('effort', `Record the frozen scope ${e.path} delivered, labelled as retroactive.`) });
+    }
+    if (e.frozenRanges?.length) {
+      gaps.push({ kind: 'scope-range', key: `${e.path}#range`, title: e.name, path: e.path, reason: `Frozen scope names a story range, whose stories are not read: "${e.frozenRanges[0]}".`,
+        fix: fix('effort', `List each story in the frozen range in ${e.path} as its own link, labelled as retroactive.`) });
     }
     for (const a of ctx.owedByEffort.get(e.path) ?? []) {
       if (!a.assignee) gaps.push({ kind: 'owed-no-assignee', key: a.ref, title: a.title, path: e.path, reason: `Open check in ${e.id} with no assignee.`, fix: fix('settle', `Name who owes "${a.title}" in ${e.path} with assignee::.`) });

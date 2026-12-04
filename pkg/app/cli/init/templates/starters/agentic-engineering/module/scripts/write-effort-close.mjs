@@ -6,7 +6,7 @@
 // frozen stories to satisfied. Never touches plan-approved-by.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { frozenStoryIds } from '../views/delivery/lib/model.mjs';
+import { frozenStoryIds, sectionTexts } from '../views/delivery/lib/model.mjs';
 import { Plan, ROOTS, bare, fmValue, list, localDate, resolveNote, run, sectionBody, sectionRange, setStoryStatus, splitLines, storyIndex, storyKey, substantive, utcSeconds, yaml } from './write-lib.mjs';
 
 const TEMPLATE = 'docs/efforts/templates/effort.md.template';
@@ -50,12 +50,16 @@ run((input) => {
 
   // Stories to satisfy must be frozen into this effort.
   const stories = storyIndex(plan);
-  // The shared model's reader: links and plain ids, stopping at an exclusion line.
-  const frozen = frozenStoryIds(sectionBody(lines, 'Stories In Scope (Frozen)')).filter((id) => stories.has(id));
+  // The shared model's reader: link targets and plain-id entries, stopping at an exclusion line. Two
+  // frozen story sections are ambiguous, so neither is read.
+  const ambiguous = sectionTexts(lines.map(bare).join('\n'), 'Stories In Scope (Frozen)').length > 1;
+  const frozen = ambiguous ? [] : frozenStoryIds(sectionBody(lines, 'Stories In Scope (Frozen)')).filter((id) => stories.has(id));
+  if (ambiguous && list(input.satisfy).length) plan.refused.push(`${effort.path} has more than one Stories In Scope (Frozen) section; merge them before satisfying stories`);
   const satisfy = [];
   for (const value of list(input.satisfy)) {
     const id = storyKey(value);
     if (!stories.has(id)) plan.refused.push(`no user story found for ${value}`);
+    else if (ambiguous) continue;
     else if (!frozen.includes(id)) plan.refused.push(`${id} is not frozen into ${effort.path}; only frozen stories can be satisfied here`);
     else satisfy.push(stories.get(id));
   }

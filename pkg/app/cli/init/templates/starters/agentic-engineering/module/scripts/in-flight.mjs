@@ -9,10 +9,10 @@
 //
 //   node .rhizome/modules/agentic-engineering/scripts/in-flight.mjs < /dev/null
 
-import { approvalStated, checklistCounts, frozenStoryIds, parseFrontmatter, sectionText } from '../views/delivery/lib/model.mjs';
+import { approvalStated, checklistCounts, parseFrontmatter, readFrozenScope, sectionText, sectionTexts } from '../views/delivery/lib/model.mjs';
 import { EFFORTS_DIR, SPECS_DIR, cache, catFile, defaultBranch, git, isGitRepo, isMain, lastLine, parseTree, run, runAction } from './lib/git.mjs';
 
-const CACHE_VERSION = 5;
+const CACHE_VERSION = 6;
 const PR_LIMIT = 200;
 const STALE_LIMIT = 10;
 const FAILING = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE']);
@@ -127,12 +127,25 @@ export function snapshot(path, text) {
   };
   // A workspace keeps its frozen scope in the material its entry selects, which this file does not contain.
   if (html) return { ...base, stories: null, closure: null, openActionItems: null, frozenScopePath: linkPath(fm['frozen-scope']) };
+  return { ...base, ...frozenSections(text), openActionItems: (text.match(/^\s*[-*] \[ \].*#action-item/gm) ?? []).length };
+}
+
+/**
+ * The frozen sections of an effort note or a workspace's selected material: story ids (and which are
+ * plain-text ids), story ranges, plan approval, and the closure checklist. Two frozen story sections are
+ * ambiguous, so neither is read and `scopeUnread` says why.
+ */
+export function frozenSections(text) {
+  const sections = sectionTexts(text, 'Stories In Scope (Frozen)');
+  const scope = sections.length > 1 ? null : readFrozenScope(sections[0]);
+  const closure = sectionText(text, 'Closure Checklist');
   return {
-    ...base,
-    stories: frozenStoryIds(sectionText(text, 'Stories In Scope (Frozen)')),
+    stories: scope ? scope.stories.map(s => s.id) : [],
+    textStories: scope ? scope.stories.filter(s => s.evidence === 'text').map(s => s.id) : [],
+    scopeRanges: scope?.ranges ?? [],
+    ...(scope ? {} : { scopeUnread: `${sections.length} Stories In Scope (Frozen) sections; neither is read` }),
     planApprovalSection: approvalStated(sectionText(text, 'Plan Approval')),
-    closure: sectionText(text, 'Closure Checklist') === null ? null : checklistCounts(sectionText(text, 'Closure Checklist')),
-    openActionItems: (text.match(/^\s*[-*] \[ \].*#action-item/gm) ?? []).length,
+    closure: closure === null ? null : checklistCounts(closure),
   };
 }
 
@@ -271,9 +284,17 @@ export async function inFlight(root, opts = {}) {
   const blobs = catFile(root, missing);
   const pathOf = new Map([...used, ...bases].map(c => [c.blob, c.path]));
   for (const b of missing) parsed[b] = snapshot(pathOf.get(b) ?? '', blobs.get(b)?.data.toString('utf8') ?? '');
+  // A workspace's frozen scope is in the material its entry selects, read at the same commit.
+  const material = (tip, c) => `${tip}:${parsed[c.blob]?.frozenScopePath}`;
+  const materials = catFile(root, changed.flatMap(r => (r.unread ? [] : liveChanges(r).filter(c => parsed[c.blob]?.frozenScopePath).map(c => material(r.tip, c)))));
+  const scopeAt = (tip, c) => {
+    if (!parsed[c.blob]?.frozenScopePath) return {};
+    const obj = materials.get(material(tip, c));
+    return obj?.type === 'blob' ? frozenSections(obj.data.toString('utf8')) : { stories: [], scopeUnread: `selected material ${parsed[c.blob].frozenScopePath} not found` };
+  };
   const out = changed.map(r => {
     const changes = r.unread ? [] : liveChanges(r);
-    const pick = kind => changes.filter(c => recordKind(c.path) === kind).map(c => ({ path: c.path, change: c.change, blob: c.blob, ...parsed[c.blob],
+    const pick = kind => changes.filter(c => recordKind(c.path) === kind).map(c => ({ path: c.path, change: c.change, blob: c.blob, ...parsed[c.blob], ...(kind === 'effort' ? scopeAt(r.tip, c) : {}),
       ...(kind === 'effort' && c.change === 'modified' ? { defaultStatus: parsed[onDefault.get(c.path)]?.status ?? null } : {}) }));
     return {
       name: r.name, kinds: r.kinds, tip: r.tip, tipDate: dates.get(r.tip) ?? null, worktree: r.worktree, pr: r.pr,

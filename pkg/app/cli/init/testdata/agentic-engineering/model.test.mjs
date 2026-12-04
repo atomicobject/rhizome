@@ -311,3 +311,22 @@ test('evidence edge cases: approval text, gates, grid precedence, dates, and own
   assert.deepEqual(m.upkeep(ctx).recordGaps.filter(g => g.kind === 'owed-no-assignee').map(g => g.path), ['docs/efforts/e4.md']);
   assert.deepEqual(m.ledgerRows(ctx)[0].efforts.find(e => e.id === 'EFF-9'), { id: 'EFF-9', name: 'Also US3', path: 'docs/efforts/e9.md', position: 'to-settle', date: '2026-11-25T10:00:00Z', source: 'closed-at' });
 });
+
+test('frozen scope reads link targets and plain-id entries, not labels, prose, comments, examples, or ranges', () => {
+  const read = text => m.readFrozenScope(text);
+  assert.deepEqual(read('- [[s#^SPEC-1-US2|SPEC-1-US2]] (depends on SPEC-1-US7, which is not part of this effort)').stories, [{ id: 'SPEC-1-US2', evidence: 'link' }]);
+  assert.deepEqual(m.frozenStoryIds('[[docs/specs/h.md#^SPEC-9001-US1|Story A, see SPEC-9001-US2]]'), ['SPEC-9001-US1'], 'a link label is not scope');
+  assert.deepEqual(read('<!-- e.g. - SPEC-1.US9 -->\n```\n- SPEC-1.US8\n```\n- SPEC-1.US3 - title\n- [[s#^SPEC-1-US4-AC1|AC1]]\n- [x](spec.md#%5ESPEC-1-US5)\n- `SPEC-1.US6`: thing\n- SPEC-1.US10 (phase 1)'),
+    { stories: [{ id: 'SPEC-1-US3', evidence: 'text' }, { id: 'SPEC-1-US5', evidence: 'link' }, { id: 'SPEC-1-US6', evidence: 'text' }], ranges: [] });
+  const range = 'All eleven stories of SPEC-0126 (`^SPEC-0126-US1` through `^SPEC-0126-US11`).';
+  assert.deepEqual(read(range), { stories: [], ranges: [range] }, 'a range is not read as its endpoints');
+  assert.deepEqual(read('- SPEC-0131 US1–US3.').ranges, ['- SPEC-0131 US1–US3.']);
+
+  const data = structuredClone(DATA);
+  data.effort[0].storiesInScopeFrozen.content = `${range}\n- SPEC-0001.US2 - change`;
+  const ctx = m.buildContext(m.normalizePortfolio(data), null, HISTORY, { now: NOW });
+  assert.deepEqual(effort(ctx, 'EFF-1').frozenTextOnly, ['SPEC-0001-US2']);
+  assert.equal(m.storyState(story(ctx, 'SPEC-0001-US1'), ctx).key, 'ready', 'a range endpoint is not delivered');
+  assert.match(m.storyState(story(ctx, 'SPEC-0001-US2'), ctx).reason, /EFF-1 as a plain-text id/);
+  assert.deepEqual(m.upkeep(ctx).recordGaps.filter(g => g.kind === 'scope-range').map(g => g.path), ['docs/efforts/e1.md']);
+});
