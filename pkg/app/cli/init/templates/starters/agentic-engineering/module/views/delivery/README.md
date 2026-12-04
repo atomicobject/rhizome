@@ -10,4 +10,4 @@ Requests: every agent request comes from a pure builder in `lib/requests.mjs` th
 
 Charts are hand-built SVG and HTML sharing one keyboard model (`lib/chart.tsx`); each has a caption that states its encoding and a table twin. CSS is plain token CSS prefixed `aed-` (pages) and `aep-` (panel).
 
-Tests: `node --test lib/model.test.mjs lib/requests.test.mjs`.
+Tests live outside the shipped module, in `pkg/app/cli/init/testdata/agentic-engineering/` (`node --test` runs them; so does `TestAgenticEngineeringDeliveryLibrary`).

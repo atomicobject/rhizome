@@ -12,7 +12,7 @@ import {
   request,
   reviewChange,
   settleStories,
-} from "./requests.mjs";
+} from "../../templates/starters/agentic-engineering/module/views/delivery/lib/requests.mjs";
 
 const effort = { id: "EFF-1", title: "Harbor", path: "docs/efforts/harbor.md" };
 

@@ -1,7 +1,7 @@
-// Run with: node --test pkg/app/cli/init/templates/starters/agentic-engineering/module/views/delivery/lib/model.test.mjs
+// Run with: node --test pkg/app/cli/init/testdata/agentic-engineering/model.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import * as m from './model.mjs';
+import * as m from '../../templates/starters/agentic-engineering/module/views/delivery/lib/model.mjs';
 
 const NOW = '2026-12-04T12:00:00Z';
 const ref = (path, typeName) => ({ ref: path, notePath: path, typeName });
@@ -81,6 +81,11 @@ test('helpers parse frozen scope, checklists, kinds, headings, and frontmatter',
   assert.ok(m.personMatches(null, 'Ada'));
   assert.ok(m.personMatches({ name: 'Ada', path: 'people/Ada.md' }, 'people/ada.md'));
   assert.ok(!m.personMatches({ name: 'Bo', path: null }, 'Ada'));
+});
+
+test('PORTFOLIO_QUERY stays within the typed-root page limit and names every root', () => {
+  for (const [, n] of m.PORTFOLIO_QUERY.matchAll(/first: (\d+)/g)) assert.ok(Number(n) <= 5000, n);
+  for (const root of m.PORTFOLIO_ROOTS) assert.match(m.PORTFOLIO_QUERY, new RegExp(`\\b${root}\\(first:`));
 });
 
 test('normalizePortfolio keeps summaries and defaults decision status to accepted', () => {
