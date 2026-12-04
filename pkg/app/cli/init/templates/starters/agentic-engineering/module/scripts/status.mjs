@@ -14,7 +14,11 @@ import { history } from './history.mjs';
 import { inFlight } from './in-flight.mjs';
 import { git, graphRead, isGitRepo, runAction } from './lib/git.mjs';
 
-const QUALITY_GATES = 'docs/engineering/quality-gates.md';
+/** Team policy files whose bracketed placeholders are setup gaps until the team fills them in. */
+const POLICY_FILES = {
+  'docs/engineering/quality-gates.md': 'quality-gate commands are not recorded',
+  'docs/engineering/review-and-approval.md': 'the review stack, authorization phrases, and owed-check kinds are not recorded',
+};
 /** Needs-you signals that come from the graph rather than Git or pull requests. */
 const GRAPH_SIGNALS = new Set(['decision', 'owed', 'landed-open', 'settle']);
 
@@ -41,15 +45,17 @@ export async function loadContext(root, opts = {}) {
   return { ctx, user: graph.user, read };
 }
 
-/** Bracketed placeholder commands the team has not filled in yet. */
+/** Bracketed placeholders the team has not filled in yet, in each policy file. */
 export function setupGaps(root) {
-  let text;
-  try {
-    text = readFileSync(join(root, QUALITY_GATES), 'utf8');
-  } catch {
-    return [{ file: QUALITY_GATES, line: null, text: 'missing; quality-gate commands are not recorded' }];
-  }
-  return text.split('\n').flatMap((line, i) => [...line.matchAll(/`(\[[^\]`]+\])`/g)].map(m => ({ file: QUALITY_GATES, line: i + 1, text: m[1] })));
+  return Object.entries(POLICY_FILES).flatMap(([file, unset]) => {
+    let text;
+    try {
+      text = readFileSync(join(root, file), 'utf8');
+    } catch {
+      return [{ file, line: null, text: `missing; ${unset}` }];
+    }
+    return text.split('\n').flatMap((line, i) => [...line.matchAll(/`(\[[^\]`]+\])`/g)].map(m => ({ file, line: i + 1, text: m[1] })));
+  });
 }
 
 /** The checked-out branch and commit; head is null on an unborn branch (a repository with no commits). */
@@ -84,7 +90,7 @@ function suggestRoute(branchEfforts, waiting, gaps) {
   if (first) return { route: first.request.route, reason: `${first.title}: ${first.reason}`, request: first.request.text };
   return {
     route: null,
-    reason: `No effort changes on this branch and nothing waiting${gaps.length ? `; ${gaps.length} setup ${gaps.length === 1 ? 'gap' : 'gaps'} in ${QUALITY_GATES}` : ''}. Classify the request.`,
+    reason: `No effort changes on this branch and nothing waiting${gaps.length ? `; ${gaps.length} setup ${gaps.length === 1 ? 'gap' : 'gaps'} in ${[...new Set(gaps.map(g => g.file))].join(' and ')}` : ''}. Classify the request.`,
   };
 }
 
@@ -125,6 +131,7 @@ export async function status(root, opts = {}) {
     },
     needsYou: {
       rows: waiting.rows.map(r => ({ signal: r.signal, title: r.title, reason: r.reason, target: r.target, request: r.request })), hidden: waiting.hidden,
+      counts: Object.fromEntries(waiting.checkedSignals.map(s => [s.signal, s.count])),
       unread: waiting.checkedSignals.map(s => (read.graph || !GRAPH_SIGNALS.has(s.signal) ? s : { ...s, read: false, reason: read.graphReason }))
         .filter(s => !s.read).map(s => ({ signal: s.signal, reason: s.reason })),
     },

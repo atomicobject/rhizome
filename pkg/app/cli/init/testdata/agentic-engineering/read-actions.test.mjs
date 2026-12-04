@@ -103,6 +103,8 @@ test('in-flight reports only unlanded record content, ignoring squash-merged bra
   assert.equal(h.efforts['docs/efforts/README.md'], undefined);
 
   assert.match(show(root, { ref: 'new', path: 'docs/efforts/c.md' }).text, /id: EFF-C/);
+  const newTip = git('rev-parse', 'new').trim();
+  assert.match(show(root, { ref: `detached@${newTip.slice(0, 8)}`, path: 'docs/efforts/c.md' }).text, /id: EFF-C/, 'the name in-flight gives a detached worktree');
   const objects = catFile(root, ['main:docs/no such file.md', 'main:docs/efforts/a.md']);
   assert.equal(objects.get('main:docs/no such file.md'), null);
   assert.match(objects.get('main:docs/efforts/a.md').data.toString(), /id: EFF-A/, 'a missing name with spaces does not shift later objects');
@@ -162,7 +164,7 @@ test('reads degrade with a reason outside a Git repository', async t => {
   assert.equal((await inFlight(root)).read.reason, 'not a Git repository');
   assert.equal(history(root).read.reason, 'not a Git repository');
   assert.throws(() => show(root, { ref: 'main', path: 'docs/x.md' }), Refused);
-  assert.deepEqual(setupGaps(root).map(g => g.line), [null]);
+  assert.deepEqual(setupGaps(root).map(g => [g.file, g.line]), [['docs/engineering/quality-gates.md', null], ['docs/engineering/review-and-approval.md', null]]);
 });
 
 test('status answers in a repository with no commits yet', async t => {
@@ -198,5 +200,6 @@ test('record kinds, snapshots, check rollups, and setup gaps', t => {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'docs/engineering'), { recursive: true });
   writeFileSync(join(root, 'docs/engineering/quality-gates.md'), '# Gates\n\nSee [testing](testing-policy.md).\n\n| Fast | `[lint command]` |\n| Full | `make check` |\n');
-  assert.deepEqual(setupGaps(root).map(g => [g.line, g.text]), [[5, '[lint command]']]);
+  writeFileSync(join(root, 'docs/engineering/review-and-approval.md'), '# Review\n\n| Automated review | `[review tool or command]` | `greptile` |\n');
+  assert.deepEqual(setupGaps(root).map(g => [g.file.split('/').pop(), g.line, g.text]), [['quality-gates.md', 5, '[lint command]'], ['review-and-approval.md', 3, '[review tool or command]']]);
 });

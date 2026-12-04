@@ -1,5 +1,6 @@
 // show: one file under docs/ as it is at a Git ref, for records that exist only on a branch and so are
-// not indexed. Refuses paths outside docs/ and refs that do not name a commit.
+// not indexed. Accepts the `detached@<sha>` names in-flight gives detached worktrees. Refuses paths
+// outside docs/ and refs that do not name a commit.
 //
 //   echo '{"ref": "feature/x", "path": "docs/efforts/2026-01-01-10-00-x.md"}' | node .rhizome/modules/agentic-engineering/scripts/show.mjs
 
@@ -26,7 +27,7 @@ export function show(root, input) {
       return null;
     }
   };
-  const sha = resolve(ref) ?? resolve(`refs/remotes/origin/${ref}`);
+  const sha = resolve(ref.replace(/^detached@(?=[0-9a-f]{7,40}$)/, '')) ?? resolve(`refs/remotes/origin/${ref}`);
   if (!sha) throw new Refused(`no commit named ${ref}`);
   const obj = catFile(root, [`${sha}:${path}`]).get(`${sha}:${path}`);
   if (!obj || obj.type !== 'blob') throw new Refused(`${path} does not exist at ${ref}`);

@@ -236,7 +236,7 @@ export class Plan {
       if (String(input.plan) !== plan) refuse(`files changed since the preview (plan ${input.plan}, now ${plan}); preview again`);
       this.write();
     }
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+    process.stdout.write(JSON.stringify(result) + '\n');
   }
 
   /**

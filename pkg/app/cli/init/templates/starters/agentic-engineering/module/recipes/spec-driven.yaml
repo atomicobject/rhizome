@@ -124,6 +124,10 @@ query:
           status
           summary
           planApprovedBy
+          pullRequests
+          closedAt
+          owner { displayName }
+          followsUp { id }
         }
         ... on EffortNote {
           scope {
@@ -178,6 +182,18 @@ query:
             content
           }
           compoundingFollowUps {
+            content
+          }
+          planApproval {
+            content
+          }
+          decisions {
+            content
+          }
+          owedChecks {
+            content
+          }
+          reviewLedger {
             content
           }
           statusSection {
@@ -260,7 +276,7 @@ outputContract:
     - note.governingSpecs.path
   empty: The effort path did not resolve; confirm the current effort before making scope or closure decisions.
   partial: >-
-    A blank planApprovedBy means no approval is recorded on the effort, not that approval is missing. Policy
+    A blank planApprovedBy means no approval is recorded in the field; read planApproval, where a Markdown effort may state it in prose. Policy
     accepts explicit approval in chat and requires recording it only when a current user is configured, so
     reconcile the metadata with the actual authorization in the conversation before asking again, and ask only
     when neither exists. Expected paths are form-dependent; Markdown efforts return inline sections, while
@@ -425,7 +441,7 @@ outputContract:
     - note.experienceStories.stories.acceptanceCriteria.content
     - note.operationsStories.stories.acceptanceCriteria.content
   empty: The spec path did not resolve; confirm the frozen spec path before planning or reviewing against it.
-  partial: Process specs may not have user stories. Use returned paths, summaries, ids, statuses, references, and acceptance criteria content to decide whether to run the detail pack or fetch full files. The inbound effort list is capped at 20 and includes closed efforts, so it is for reading only; after editing the spec, list affected efforts with `validate frozen-scope-drift` and the Deviations search described in the specification reference.
+  partial: Process specs may not have user stories. Use returned paths, summaries, ids, statuses, references, and acceptance criteria content to decide whether to run the detail pack or fetch full files. The inbound effort list is capped at 20 and includes closed efforts, so it is for reading only; after editing the spec, list affected efforts with `validate frozen-scope-drift` and the Deviations search described in the `specify` route's reference.
   highVolume: Prefer this index pack before the detail pack when an effort has several frozen specs.
 adaptationGuidance:
   summary: Preserve compact index-first loading of one governing spec without full section content.
@@ -804,6 +820,8 @@ query:
         ... on Effort {
           id
           planApprovedBy
+          pullRequests
+          closedAt
           status
           summary
         }
@@ -857,6 +875,18 @@ query:
             content
           }
           compoundingFollowUps {
+            content
+          }
+          planApproval {
+            content
+          }
+          decisions {
+            content
+          }
+          owedChecks {
+            content
+          }
+          reviewLedger {
             content
           }
           statusSection {
@@ -939,7 +969,7 @@ outputContract:
     - note.governingSpecs.path
   empty: The effort path did not resolve; do not review or close until the owning effort is known.
   partial: >-
-    A blank planApprovedBy means no approval is recorded on the effort, not that approval is missing. Policy
+    A blank planApprovedBy means no approval is recorded in the field; read planApproval, where a Markdown effort may state it in prose. Policy
     accepts explicit approval in chat and requires recording it only when a current user is configured, so
     reconcile the metadata with the actual authorization in the conversation before asking again, and ask only
     when neither exists. Expected paths are form-dependent; Markdown efforts return inline sections, while
