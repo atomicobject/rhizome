@@ -3,7 +3,7 @@
 version: 1
 written:
   .agents/skills/action-items/SKILL.md: 856cfedcb182b863
-  .agents/skills/agentic-engineering/SKILL.md: 52f83c87b27da043
+  .agents/skills/agentic-engineering/SKILL.md: 9c2ad8202ea41227
   .agents/skills/agentic-engineering/references/batch-plan-template.md: 67aa63944d698c68
   .agents/skills/agentic-engineering/references/close.md: 3c2f2fe04a970664
   .agents/skills/agentic-engineering/references/decide.md: c17e4d9bfc3d006a
@@ -64,7 +64,7 @@ written:
   .agents/skills/rhizome/references/views.md: d76e5c1f887a84db
   .claude/settings.json#rhizome-sandbox: a17fcf0a2f50e2d4
   .claude/skills/action-items/SKILL.md: 856cfedcb182b863
-  .claude/skills/agentic-engineering/SKILL.md: 52f83c87b27da043
+  .claude/skills/agentic-engineering/SKILL.md: 9c2ad8202ea41227
   .claude/skills/agentic-engineering/references/batch-plan-template.md: 67aa63944d698c68
   .claude/skills/agentic-engineering/references/close.md: 3c2f2fe04a970664
   .claude/skills/agentic-engineering/references/decide.md: c17e4d9bfc3d006a

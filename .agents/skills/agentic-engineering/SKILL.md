@@ -44,7 +44,7 @@ A view request names its route, the record path, and any previewed edits. Treat 
 
 ## Actions
 
-`rzm agentic-engineering <action> --<input> <value>`, or `rzm.actionRun({ id: "agentic-engineering/<action>", input })`. A refusal names `rzm trust` when the repository is untrusted; then use the query recipes and edit records only as the user authorizes.
+`rzm agentic-engineering <action>` with each input as a flag (`rzm agentic-engineering show --ref <ref> --path <path>`), or `rzm.actionRun({ id: "agentic-engineering/<action>", input })`. A refusal names `rzm trust` when the repository is untrusted; then use the query recipes and edit records only as the user authorizes.
 
 | Action | Kind | Returns |
 | --- | --- | --- |
