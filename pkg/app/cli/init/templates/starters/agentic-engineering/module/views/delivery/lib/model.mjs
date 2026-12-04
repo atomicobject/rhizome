@@ -212,6 +212,8 @@ export function buildContext(portfolio, live = null, history = null, opts = {}) 
   const now = new Date(opts.now ?? Date.now());
   const efforts = portfolio.efforts.map(e => ({ ...e }));
   const effortsByPath = new Map(efforts.map(e => [e.path, e]));
+  // A branch snapshot names governing specs by id or by note path; the index names them by id.
+  const specIdByPath = new Map(portfolio.specs.map(s => [s.path, s.id]));
   /** @type {Map<string, { ref: LiveRef, snapshot: RefEffort }[]>} */
   const liveByPath = new Map();
   for (const ref of live?.refs ?? []) {
@@ -224,7 +226,7 @@ export function buildContext(portfolio, live = null, history = null, opts = {}) 
           form: /** @type {'note' | 'workspace'} */ (snapshot.path.endsWith('.html') ? 'workspace' : 'note'),
           status: snapshot.status ?? '', createdAt: snapshot.createdAt ?? null, planApprovedBy: snapshot.planApprovedBy ?? null,
           planApprovalSection: false, pullRequests: [], closedAt: null, owner: null, followsUp: null,
-          governingSpecs: snapshot.governingSpecs ?? [], frozenStories: snapshot.stories ?? [], closure: snapshot.closure ?? null, onDefault: false,
+          governingSpecs: (snapshot.governingSpecs ?? []).map(g => specIdByPath.get(g) ?? g), frozenStories: snapshot.stories ?? [], closure: snapshot.closure ?? null, onDefault: false,
         };
         efforts.push(e);
         effortsByPath.set(e.path, e);

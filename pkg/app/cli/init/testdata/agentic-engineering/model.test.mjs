@@ -158,6 +158,9 @@ test('the index is on the default branch only where Git agrees', () => {
   const shipped = m.cadence(ctx).weeks.flatMap(w => w.efforts.map(e => e.id));
   assert.deepEqual(shipped.sort(), ['EFF-1', 'EFF-4'], 'branch-only and branch-closed efforts have not shipped');
   assert.ok(!m.releaseWindow(ctx).efforts.some(e => ['EFF-6', 'EFF-7'].includes(e.id)));
+  const branchOnly = { ...live, refs: [{ ...live.refs[0], efforts: [{ path: 'docs/efforts/e8.md', change: 'added', id: 'EFF-8', name: 'Spec by path', status: 'active', stories: [], governingSpecs: ['docs/specs/empty.md'] }] }] };
+  const byPath = m.buildContext(m.normalizePortfolio(DATA), branchOnly, HISTORY, { now: NOW });
+  assert.deepEqual(m.ledgerRows(byPath).find(r => r.id === 'SPEC-0002').efforts.map(e => e.id), ['EFF-4', 'EFF-8'], 'a branch snapshot\'s spec path resolves to its id');
   const u = m.upkeep(ctx);
   assert.ok(![...u.unclosed, ...u.recordGaps].some(r => /e[67]\.md/.test(r.path)), 'unmerged efforts are not record gaps');
 });

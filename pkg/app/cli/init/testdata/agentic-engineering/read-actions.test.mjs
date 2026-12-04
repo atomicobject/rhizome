@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -83,6 +83,7 @@ test('in-flight reports only unlanded record content, ignoring squash-merged bra
   assert.deepEqual(fresh.efforts.map(e => [e.path, e.change, e.id, e.status]).sort(),
     [['docs/efforts/c.md', 'added', 'EFF-C', 'planned'], ['docs/efforts/ws/c-effort.html', 'added', 'EFF-W', 'active']]);
   assert.deepEqual(fresh.efforts.find(e => e.id === 'EFF-C').stories, ['SPEC-0001-US1']);
+  assert.deepEqual(first.stale.map(r => [r.name, r.changes.map(c => c.path)]), [['old', ['docs/efforts/a.md']]], 'an older version is reported, not dropped');
 
   const cached = await inFlight(root);
   assert.equal(cached.scanned.read, 0, 'second read uses the tip cache');
@@ -109,6 +110,50 @@ test('in-flight reports only unlanded record content, ignoring squash-merged bra
     { ref: 'nope', path: 'docs/efforts/c.md' }, { ref: 'main', path: 'docs/efforts/c.md' }, { ref: 'new' }]) {
     assert.throws(() => show(root, input), Refused, JSON.stringify(input));
   }
+});
+
+test('in-flight: merge commits land, paths compare separately, and pull-request heads win over a stale local branch', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/a.md', effort('EFF-A', 'active'));
+  commit('start');
+  // A branch merges main into itself, resolving a conflict, then lands through a merge commit.
+  git('checkout', '-q', '-b', 'merged');
+  write('docs/efforts/a.md', effort('EFF-A', 'complete', '\nBranch line.\n'));
+  commit('close on branch');
+  git('checkout', '-q', 'main');
+  write('docs/efforts/a.md', effort('EFF-A', 'active', '\nMain line.\n'));
+  commit('main edit');
+  git('checkout', '-q', 'merged');
+  try { git('merge', '-q', 'main'); } catch {}
+  write('docs/efforts/a.md', effort('EFF-A', 'complete', '\nBranch line.\nMain line.\n'));
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '-am', 'resolve');
+  git('checkout', '-q', 'main');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'merge', '-q', '--no-ff', '-m', 'Merge pull request #3 from team/merged', 'merged');
+  // A new record whose content once existed at another path is still new at its own path.
+  git('checkout', '-q', '-b', 'copy', 'main');
+  write('docs/efforts/d.md', effort('EFF-A', 'active'));
+  commit('copy an old version');
+  // A local branch left at main's tip while its pull request has moved on.
+  git('checkout', '-q', '-b', 'race', 'main');
+  write('docs/efforts/r.md', effort('EFF-R', 'planned'));
+  commit('race work');
+  const raceHead = git('rev-parse', 'HEAD').trim();
+  git('checkout', '-q', 'main');
+  git('branch', '-q', '-f', 'race', 'main');
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho '${JSON.stringify([
+    { number: 9, title: 'Race', url: 'u9', state: 'OPEN', headRefName: 'race', headRefOid: raceHead, isCrossRepository: false, isDraft: false, statusCheckRollup: [] },
+    { number: 10, title: 'Fork', url: 'u10', state: 'OPEN', headRefName: 'main', headRefOid: 'f'.repeat(40), isCrossRepository: true, headRepositoryOwner: { login: 'someone' }, isDraft: false, statusCheckRollup: [] },
+  ])}'\n`);
+  chmodSync(join(bin, 'gh'), 0o755);
+  t.after(() => rmSync(join(bin, 'gh'), { force: true }));
+
+  const result = await inFlight(root);
+  assert.deepEqual(result.refs.map(r => r.name).sort(), ['copy', 'race', 'someone:main']);
+  assert.deepEqual(result.refs.find(r => r.name === 'copy').efforts.map(e => [e.path, e.change]), [['docs/efforts/d.md', 'added']]);
+  assert.deepEqual(result.refs.find(r => r.name === 'race').efforts.map(e => e.path), ['docs/efforts/r.md']);
+  assert.equal(result.refs.find(r => r.name === 'someone:main').unread, 'head commit not fetched');
+  assert.deepEqual(result.stale, []);
+  assert.equal(history(root).efforts['docs/efforts/a.md'].subject, 'start');
 });
 
 test('reads degrade with a reason outside a Git repository', async t => {
@@ -140,6 +185,7 @@ test('record kinds, snapshots, check rollups, and setup gaps', t => {
 
   const s = snapshot('docs/efforts/x.md', `${effort('EFF-X', 'active')}\n## Closure Checklist\n\n- [x] Done\n- [ ] Not yet\n\n- [ ] Click through #action-item\n`);
   assert.deepEqual([s.id, s.status, s.closure, s.openActionItems], ['EFF-X', 'active', { checked: 1, unchecked: 2 }, 1]);
+  assert.deepEqual(snapshot('docs/efforts/y.md', '---\ngoverning-specs: ["[[docs/specs/a|SPEC-0143]]", "[[docs/specs/b.md]]"]\n---\n').governingSpecs, ['SPEC-0143', 'docs/specs/b.md']);
   assert.equal(snapshot('docs/specs/x.md', '---\nid: SPEC-9\nspec-status: draft\n---\n# Title here\n').title, 'Title here');
 
   assert.equal(checksOf([]), 'none');
