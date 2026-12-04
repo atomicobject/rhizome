@@ -166,8 +166,8 @@ function Facts({ ctx, ghRead }: { ctx: Context; ghRead: boolean }) {
       )}
       {fact(
         "Owed checks",
-        owed.length,
-        `${owed.filter((r) => r.overdue).length} overdue`,
+        ctx.reads.owed ? owed.length : "—",
+        ctx.reads.owed ? `${owed.filter((r) => r.overdue).length} overdue` : "not read",
         VIEW.work,
         { tab: "owed", who: "everyone" },
       )}

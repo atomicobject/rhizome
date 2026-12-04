@@ -3,7 +3,12 @@
 // and counts all come from lib/model.mjs; this file only reads and says what was not read.
 import { useMemo } from "react";
 import { typedRootCoverage, useActionQuery, useGraphQL } from "@rhizome/kit";
-import { PORTFOLIO_QUERY, buildContext, normalizePortfolio } from "./lib/model.mjs";
+import {
+  ACTION_ITEMS_QUERY,
+  PORTFOLIO_QUERY,
+  buildContext,
+  normalizePortfolio,
+} from "./lib/model.mjs";
 
 export type Context = ReturnType<typeof buildContext>;
 export type Portfolio = ReturnType<typeof normalizePortfolio>;
@@ -22,16 +27,34 @@ const ROOTS: Record<string, string> = {
   actionItem: "action items",
 };
 
-/** The portfolio summary: one GraphQL read, normalized by the shared model. */
+/**
+ * The portfolio summary, normalized by the shared model, with owed checks read beside it. The
+ * action-items add-on is optional, so its read may fail; then owed checks are unread, never zero.
+ * The portfolio waits for that read to settle so a page never shows a count it then takes back.
+ */
 export function usePortfolio() {
   const query = useGraphQL<Record<string, unknown>>(PORTFOLIO_QUERY, undefined, { partial: true });
+  const owed = useGraphQL<{ actionItem?: unknown[] }>(ACTION_ITEMS_QUERY, undefined, {
+    partial: true,
+  });
+  const owedItems = owed.data?.actionItem;
+  const owedReason = owed.error
+    ? `owed checks not read (${owed.error.message}); the action-items add-on may be off`
+    : null;
   const portfolio = useMemo(
-    () => (query.data ? normalizePortfolio(query.data) : null),
-    [query.data],
+    () =>
+      query.data && !owed.isPending
+        ? normalizePortfolio(
+            Array.isArray(owedItems) ? { ...query.data, actionItem: owedItems } : query.data,
+          )
+        : null,
+    [query.data, owed.isPending, owedItems],
   );
   const partial = useMemo(() => {
     const out: string[] = [];
-    const coverage = query.data ? typedRootCoverage(query.data) : undefined;
+    const coverage = query.data
+      ? { ...typedRootCoverage(query.data), ...(owed.data ? typedRootCoverage(owed.data) : {}) }
+      : undefined;
     for (const [alias, label] of Object.entries(ROOTS)) {
       const c = coverage?.[alias];
       if (c && c.status !== "complete")
@@ -39,7 +62,7 @@ export function usePortfolio() {
     }
     // Group tolerated errors by root so the notice names what is missing and why.
     const failed = new Map<string, { n: number; why: string }>();
-    for (const e of query.partialErrors ?? []) {
+    for (const e of [...(query.partialErrors ?? []), ...(owed.partialErrors ?? [])]) {
       const root = e.path?.[0] ?? "";
       const f = failed.get(root) ?? { n: 0, why: e.message };
       failed.set(root, { ...f, n: f.n + 1 });
@@ -49,8 +72,8 @@ export function usePortfolio() {
         `${n} ${ROOTS[root] ?? "records"} could not be read whole and are left out (${why}).`,
       );
     return out;
-  }, [query.data, query.partialErrors]);
-  return { query, portfolio, partial };
+  }, [query.data, query.partialErrors, owed.data, owed.partialErrors]);
+  return { query, portfolio, partial, owedReason };
 }
 
 /** What the live read said about itself, as one sentence each for Git and for pull requests. */
@@ -117,14 +140,17 @@ export function useCurrentUser(enabled = true): User | null {
  * default branch alone places records.
  */
 export function useDelivery(options: { live?: boolean; history?: boolean } = {}) {
-  const { query, portfolio, partial } = usePortfolio();
+  const { query, portfolio, partial, owedReason } = usePortfolio();
   const live = useLive(options.live ?? true);
   const history = useHistory(options.history ?? false);
   const ctx = useMemo(
-    () => (portfolio ? buildContext(portfolio, live.live, history.history) : null),
-    [portfolio, live.live, history.history],
+    () =>
+      portfolio ? buildContext(portfolio, live.live, history.history, { owedReason }) : null,
+    [portfolio, live.live, history.history, owedReason],
   );
   const notices: string[] = [...partial];
+  const unread = ctx && !ctx.reads.owed ? (ctx.reads.owedReason ?? "owed checks not read") : null;
+  if (unread) notices.push(`${unread[0].toUpperCase()}${unread.slice(1)}.`);
   if (options.live !== false) {
     if (live.read.git) notices.push(`Showing the default branch only: ${live.read.git}.`);
     else if (live.read.gh) notices.push(`Pull request state not read: ${live.read.gh}.`);

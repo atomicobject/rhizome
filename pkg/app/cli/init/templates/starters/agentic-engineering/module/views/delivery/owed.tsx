@@ -85,7 +85,11 @@ export function OwedTab({ ctx, user }: { ctx: Context; user: User | null }) {
           Overdue first: past the due date, or landed more than two weeks ago with no due date.
         </span>
       </div>
-      {!rows.length ? (
+      {!ctx.reads.owed ? (
+        <p className="aed-cap">
+          Owed checks were not read, so none are listed: {ctx.reads.owedReason}.
+        </p>
+      ) : !rows.length ? (
         <p className="aed-cap">
           {who === "mine"
             ? `No open checks are assigned to ${user?.name}. Everyone together has ${plural(everyone, "open check")}.`

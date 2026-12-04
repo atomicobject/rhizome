@@ -114,7 +114,9 @@ function StillOwed({ ctx, effort }: { ctx: Context; effort: Effort }) {
   if (!checks.length && !unsettled.length && !unchecked)
     return (
       <p className="aed-cap">
-        Nothing is owed: no open checks, closure items, or unsettled stories.
+        {ctx.reads.owed
+          ? "Nothing is owed: no open checks, closure items, or unsettled stories."
+          : `No closure items or unsettled stories; ${ctx.reads.owedReason}, so open checks are unknown.`}
       </p>
     );
   return (

@@ -79,6 +79,20 @@ test("a count opens exactly the records it counts", async ({ page }) => {
   await expect(f.getByRole("heading", { name: "Landed, still open 10" })).toBeVisible();
 });
 
+test("owed checks on landed efforts are read and listed where they are counted", async ({
+  page,
+}) => {
+  const check = /Walk the harbor booking flow in the packaged app/;
+  await page.goto(home);
+  const f = content(page);
+  await expect(f.getByRole("link", { name: /^1 Owed checks, 1 overdue/ })).toBeVisible();
+  await expect(f.getByRole("region", { name: "Needs you" }).getByText(check)).toBeVisible();
+  await page.goto(area("work", { tab: "owed" }));
+  await expect(tab(f, "Owed checks")).toHaveAccessibleName(/^Owed checks\s*1$/);
+  await expect(f.getByText(check)).toBeVisible();
+  await expect(f.getByText(/not read/)).toHaveCount(0);
+});
+
 test("a cold-opened spec focuses the story in its URL and shows whole criteria", async ({
   page,
 }, info) => {
