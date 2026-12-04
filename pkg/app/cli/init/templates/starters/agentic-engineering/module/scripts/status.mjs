@@ -8,7 +8,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ACTION_ITEMS_QUERY, ACTION_ITEMS_ROOTS, PORTFOLIO_QUERY, PORTFOLIO_ROOTS, buildContext, driftGrid, effortPosition, gateTrack, needsYou, normalizePortfolio, owedChecks, upkeep } from '../views/delivery/lib/model.mjs';
+import { ACTION_ITEMS_QUERY, ACTION_ITEMS_ROOTS, PORTFOLIO_QUERY, PORTFOLIO_ROOTS, buildContext, driftGrid, effortPosition, gateTrack, needsYou, normalizePortfolio, owedChecks, staleCopy, upkeep } from '../views/delivery/lib/model.mjs';
 import { history } from './history.mjs';
 import { inFlight } from './in-flight.mjs';
 import { git, graphRead, isGitRepo, isMain, runAction } from './lib/git.mjs';
@@ -108,7 +108,11 @@ export async function status(root, opts = {}) {
   const local = named.find(r => r.tip === branch?.head) ?? null;
   const pr = local?.pr ?? named.find(r => r.pr)?.pr ?? null;
   const here = local && pr && !local.pr ? { ...local, pr } : local;
-  const branchEfforts = (here?.efforts ?? []).map(s => {
+  // A stale copy of an effort the default branch closed is not work on this branch, as the positions read it.
+  const branchEfforts = (here?.efforts ?? []).filter(s => {
+    const effort = ctx.effortsByPath.get(s.path);
+    return !(here && effort && staleCopy(effort, ctx, { ref: here, snapshot: s }));
+  }).map(s => {
     const effort = ctx.effortsByPath.get(s.path);
     // This branch's copy, not the open-PR-or-newest one another branch may hold.
     const entry = here ? { ref: here, snapshot: s } : null;

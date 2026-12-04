@@ -414,16 +414,21 @@ export function buildContext(portfolio, live = null, history = null, opts = {}) 
 /** @typedef {ReturnType<typeof buildContext>} Context */
 
 /**
- * The branch copies of an effort that are work on it. When the default branch has closed the effort, a
- * branch copy that is not complete and whose last commit predates that closure is the note as it was
- * before closing, not a reopening, so it is left out; with no dates to compare, the closure stands.
+ * Whether a branch copy is the note as it was before the default branch closed the effort, not a
+ * reopening: the default branch has it complete, the branch copy is not, and the branch's last commit
+ * predates that closure. With no dates to compare, the closure stands.
+ * @param {Effort} effort @param {Context} ctx @param {{ ref: LiveRef, snapshot: RefEffort }} entry
  */
-function liveEntries(effort, ctx) {
-  const entries = ctx.liveByPath.get(effort.path) ?? [];
-  if (!entries.length || defaultCopy(effort, ctx)?.status !== 'complete') return entries;
+export function staleCopy(effort, ctx, entry) {
+  if (entry.snapshot.status === 'complete' || defaultCopy(effort, ctx)?.status !== 'complete') return false;
   const closure = closureOf(effort, ctx);
   const closed = Date.parse(closure?.date ?? closure?.committed ?? effort.closedAt ?? '');
-  return entries.filter(x => x.snapshot.status === 'complete' || Date.parse(x.ref.tipDate ?? '') > closed);
+  return !(Date.parse(entry.ref.tipDate ?? '') > closed);
+}
+
+/** The branch copies of an effort that are work on it: every one but a stale copy. */
+function liveEntries(effort, ctx) {
+  return (ctx.liveByPath.get(effort.path) ?? []).filter(x => !staleCopy(effort, ctx, x));
 }
 
 /** The live ref entry that decides an effort's branch position: an open PR first, then the newest tip. */

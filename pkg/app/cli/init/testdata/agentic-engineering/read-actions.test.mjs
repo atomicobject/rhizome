@@ -251,6 +251,36 @@ test('in-flight: an unfetched pull-request head is unread, never read from a loc
   assert.equal(s.needsYou.counts['merge-ready'], 0, 'pull-request signals were read');
 });
 
+/** A fake rzm whose code-mode call returns these effort rows and no action items. */
+const fakeRzm = (t, efforts) => {
+  const body = { ok: true, result: { graph: { ok: true, payload: { data: { effort: efforts } } }, user: { ok: false }, extra: [{ ok: true, payload: { data: { actionItem: [] } } }] } };
+  writeFileSync(join(bin, 'body.json'), JSON.stringify(body));
+  writeFileSync(join(bin, 'rzm'), `#!/bin/sh\nexec /bin/cat '${join(bin, 'body.json')}'\n`);
+  chmodSync(join(bin, 'rzm'), 0o755);
+  t.after(() => rmSync(join(bin, 'rzm'), { force: true }));
+};
+
+test('status suggests no close for a branch copy older than the default branch\'s closure', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/e.md', effort('EFF-E', 'active'));
+  commit('start');
+  git('checkout', '-q', '-b', 'old');
+  write('docs/efforts/e.md', effort('EFF-E', 'active', '\nA draft before closing.\n'));
+  commit('draft');
+  git('checkout', '-q', 'main');
+  write('docs/efforts/e.md', effort('EFF-E', 'complete'));
+  commit('close on main');
+  git('checkout', '-q', 'old');
+  fakeGh(t, [pr(9, 'old', git('rev-parse', 'old').trim())]);
+  fakeRzm(t, [{ id: 'EFF-E', name: 'Effort EFF-E', status: 'complete', ref: { notePath: 'docs/efforts/e.md', typeName: 'EffortNote' } }]);
+
+  const s = await status(root);
+  assert.equal(s.read.graph, true);
+  assert.equal(s.counts.positions['in-review'], undefined, 'the model ignores the stale copy');
+  assert.deepEqual(s.branch.efforts, []);
+  assert.notEqual(s.suggested.route, 'close');
+});
+
 test('status reads this checkout at HEAD when its pull request is at an older commit', async t => {
   const { root, git, write, commit } = repo(t);
   write('docs/efforts/README.md', '# Efforts\n');
