@@ -40,10 +40,10 @@ function sh(root, ...args) {
   return execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' });
 }
 
-function action(root, name, input) {
+function action(root, name, input, now = NOW) {
   const result = spawnSync(process.execPath, [join(scripts, `write-${name}.mjs`)], {
     cwd: root, input: JSON.stringify(input), encoding: 'utf8',
-    env: { ...process.env, AE_WRITE_NOW: NOW, RZM: join(root, '.fake-rzm') },
+    env: { ...process.env, AE_WRITE_NOW: now, RZM: join(root, '.fake-rzm') },
   });
   const out = { status: result.status, stderr: result.stderr.trim() };
   if (result.status === 0) out.json = JSON.parse(result.stdout);
@@ -52,6 +52,8 @@ function action(root, name, input) {
 
 const read = (root, path) => readFileSync(join(root, path), 'utf8');
 const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.json; };
+/** Preview, then apply with the preview's plan. */
+const apply = (root, name, input) => ok(action(root, name, { ...input, 'dry-run': false, plan: ok(action(root, name, input)).plan }));
 
 test('effort-new previews, applies exactly the preview, and refuses a second create', { skip: process.platform === 'win32' && 'the fake rzm is a shell script' }, () => {
   const root = repo();
@@ -79,6 +81,25 @@ test('effort-new previews, applies exactly the preview, and refuses a second cre
   const again = action(root, 'effort-new', { ...input, 'dry-run': false });
   assert.equal(again.status, 2);
   assert.match(again.stderr, /already exists/);
+});
+
+test('an apply reuses the preview\'s clock, so a later clock still matches the plan', { skip: process.platform === 'win32' && 'the fake rzm is a shell script' }, () => {
+  const LATER = '2026-12-05T09:45:12Z';
+  const root = repo();
+  const input = { title: 'Later apply', summary: 'Clock moves between preview and apply', stories: ['SPEC-9001-US3'] };
+  const preview = ok(action(root, 'effort-new', input));
+  const applied = ok(action(root, 'effort-new', { ...input, 'dry-run': false, plan: preview.plan }, LATER));
+  assert.deepEqual(applied.edits, preview.edits);
+  assert.match(read(root, preview.edits[0].path), /^created-at: "2026-12-04T15:30:00Z"$/m);
+
+  const close = { effort: 'EFF-2026-11-09-10-01', 'carry-forward': 'Moved to an owed check by the lead' };
+  const closePreview = ok(action(root, 'effort-close', close));
+  ok(action(root, 'effort-close', { ...close, 'dry-run': false, plan: closePreview.plan }, LATER));
+  assert.match(read(root, PLANNED), /^closed-at: "2026-12-04T15:30:00Z"$/m);
+
+  const noPlan = action(root, 'decision-record', { target: PLANNED, title: 'Board by row', status: 'proposed', 'dry-run': false });
+  assert.equal(noPlan.status, 2);
+  assert.match(noPlan.stderr, /needs the plan from a preview/);
 });
 
 test('effort-new refuses unknown records and adds a story\'s spec to the spec set', { skip: process.platform === 'win32' && 'the fake rzm is a shell script' }, () => {
@@ -192,15 +213,15 @@ test('decision-record appends items, creates the section, supersedes, and stays 
   const first = { target: 'SPEC-9001', title: 'Keep itineraries local-first', status: 'accepted', by: 'Pat Lee', question: 'Where do saved itineraries live?', why: 'Offline recovery matters\nmore than sync' };
   const preview = ok(action(root, 'decision-record', first));
   assert.equal(preview.edits[0].after, '\n## Decisions\n\n- Keep itineraries local-first\n  status:: accepted\n  decided:: 2026-12-04\n  by:: Pat Lee\n  question:: Where do saved itineraries live?\n  why:: Offline recovery matters more than sync');
-  ok(action(root, 'decision-record', { ...first, 'dry-run': false }));
+  apply(root, 'decision-record', first);
   assert.equal(read(root, SPEC), `${spec}${preview.edits[0].after}\n`);
 
   const second = { target: SPEC, title: 'Sync itineraries through the account', status: 'accepted', by: 'Pat Lee', supersedes: 'Keep itineraries local-first' };
-  const replaced = ok(action(root, 'decision-record', { ...second, 'dry-run': false }));
+  const replaced = apply(root, 'decision-record', second);
   assert.deepEqual(replaced.edits.map((e) => e.after), ['  status:: superseded', '- Sync itineraries through the account\n  status:: accepted\n  decided:: 2026-12-04\n  by:: Pat Lee\n  supersedes:: Keep itineraries local-first']);
   assert.match(read(root, SPEC), /why:: Offline recovery matters more than sync\n- Sync itineraries/);
 
-  assert.deepEqual(ok(action(root, 'decision-record', { ...second, 'dry-run': false })).edits, []);
+  assert.deepEqual(ok(action(root, 'decision-record', { ...second, 'dry-run': false })).edits, [], 'an apply with nothing to do needs no plan');
   const proposed = ok(action(root, 'decision-record', { target: PLANNED, title: 'Pick a boarding order', status: 'proposed', question: 'Families first?' }));
   assert.doesNotMatch(proposed.edits[0].after, /decided::/);
   const refused = ok(action(root, 'decision-record', { target: PLANNED, title: 'Ship it', status: 'accepted' }));
@@ -210,7 +231,7 @@ test('decision-record appends items, creates the section, supersedes, and stays 
 test('decision-record appends after prose in an existing Decisions section', () => {
   const root = repo();
   writeFileSync(join(root, PLANNED), read(root, PLANNED).replace('## Status', '## Decisions\n\nThe lead chose the harbor route in chat.\n\n## Status'));
-  const result = ok(action(root, 'decision-record', { target: PLANNED, title: 'Board by row', status: 'proposed', 'dry-run': false }));
+  const result = apply(root, 'decision-record', { target: PLANNED, title: 'Board by row', status: 'proposed' });
   assert.equal(result.edits[0].after, '\n- Board by row\n  status:: proposed');
   assert.match(read(root, PLANNED), /chose the harbor route in chat\.\n\n- Board by row\n  status:: proposed\n\n## Status/);
 });

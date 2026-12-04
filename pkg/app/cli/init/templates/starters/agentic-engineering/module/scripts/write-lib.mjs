@@ -5,8 +5,8 @@
 // edits: one changed frontmatter line, one changed list-metadata line, or
 // appended lines. Nothing else in a file moves. `dry-run` defaults to true and
 // returns the plan; `dry-run: false` recomputes the plan from the files on disk
-// and writes exactly those edits. Pass the preview's `plan` fingerprint back on
-// apply to refuse when a file changed in between.
+// and writes exactly those edits. An apply needs the preview's `plan`: it carries
+// the preview's clock, so timestamps match, and refuses when a file changed.
 //
 // Rhizome's CLI has no writer for embedded `- key:: value` list metadata, and a
 // frontmatter-only writer would split one closure into two writers, so these
@@ -41,8 +41,10 @@ export function list(value) {
   return (Array.isArray(value) ? value : [value]).map(String).map((s) => s.trim()).filter(Boolean);
 }
 
-/** Current time; AE_WRITE_NOW (ISO) pins it for tests. */
-export function now() {
+/** The action clock: the preview's, from a `<hash>.<seconds>` plan token; else AE_WRITE_NOW (ISO, for tests); else now. */
+export function now(input = {}) {
+  const seconds = String(input.plan ?? '').match(/\.(\d+)$/)?.[1];
+  if (seconds) return new Date(Number(seconds) * 1000);
   return process.env.AE_WRITE_NOW ? new Date(process.env.AE_WRITE_NOW) : new Date();
 }
 export const utcSeconds = (date) => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -133,9 +135,11 @@ export const substantive = (text) => (text ?? '').replace(/<!--[\s\S]*?-->/g, ''
 // The plan
 
 export class Plan {
-  /** @param {string} root */
-  constructor(root) {
+  /** @param {string} root @param {Record<string, any>} [input] */
+  constructor(root, input = {}) {
     this.root = root;
+    /** The clock every planned timestamp uses; the plan token carries it to the apply. */
+    this.at = now(input);
     /** @type {Map<string, { original: string | null, lines: string[] }>} */
     this.files = new Map();
     /** @type {{ path: string, summary: string, before?: string, after?: string }[]} */
@@ -225,7 +229,7 @@ export class Plan {
       hash.update(`${path}\0${file.original === null ? '<new>' : createHash('sha256').update(file.original).digest('hex')}\0`);
     }
     hash.update(JSON.stringify(this.edits));
-    return hash.digest('hex').slice(0, 16);
+    return `${hash.digest('hex').slice(0, 16)}.${Math.floor(this.at.getTime() / 1000)}`;
   }
 
   /** Print the result; on apply, write every planned file or refuse. */
@@ -237,8 +241,9 @@ export class Plan {
     if (this.refused.length) {
       result.refused = this.refused;
       if (!dryRun) refuse(this.refused.join('; '));
-    } else if (!dryRun) {
-      if (input.plan && String(input.plan) !== plan) refuse(`files changed since the preview (plan ${input.plan}, now ${plan}); preview again`);
+    } else if (!dryRun && this.edits.length) {
+      if (!input.plan) refuse('an apply needs the plan from a preview; run with dry-run first and pass its plan');
+      if (String(input.plan) !== plan) refuse(`files changed since the preview (plan ${input.plan}, now ${plan}); preview again`);
       this.write();
     }
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');

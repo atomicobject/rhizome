@@ -8,7 +8,7 @@ import { Plan, ROOTS, fmValue, frontmatterRange, frozenStories, git, list, markd
 const UNSETTLED = new Set(['draft', 'ready']);
 
 run((input) => {
-  const plan = new Plan(process.cwd());
+  const plan = new Plan(process.cwd(), input);
   const stories = storyIndex(plan);
   const landed = landedEfforts(plan.root);
   const onlyStories = new Set(list(input.stories).map(storyKey));

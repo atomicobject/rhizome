@@ -4,13 +4,13 @@
 // the note when it is absent. An accepted decision needs `by` and gets today's
 // `decided`; a `supersedes` title that names an accepted decision in the same
 // section flips that item to superseded.
-import { LIST_LINE, Plan, ROOTS, SPEC_TYPES, bare, localDate, now, resolveNote, run, sectionRange } from './write-lib.mjs';
+import { LIST_LINE, Plan, ROOTS, SPEC_TYPES, bare, localDate, resolveNote, run, sectionRange } from './write-lib.mjs';
 
 const TARGET_TYPES = new Set([...SPEC_TYPES, 'EffortNote', 'DecisionLog']);
 const one = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
 
 run((input) => {
-  const plan = new Plan(process.cwd());
+  const plan = new Plan(process.cwd(), input);
   const title = one(input.title);
   const status = one(input.status);
   const fields = { by: one(input.by), question: one(input.question), why: one(input.why), supersedes: one(input.supersedes) };
@@ -30,7 +30,7 @@ run((input) => {
   }
 
   const item = [`- ${title}`, `  status:: ${status}`];
-  if (status === 'accepted') item.push(`  decided:: ${localDate(now())}`);
+  if (status === 'accepted') item.push(`  decided:: ${localDate(plan.at)}`);
   for (const key of ['by', 'question', 'why', 'supersedes']) if (fields[key]) item.push(`  ${key}:: ${fields[key]}`);
 
   if (fields.supersedes && status === 'accepted') {

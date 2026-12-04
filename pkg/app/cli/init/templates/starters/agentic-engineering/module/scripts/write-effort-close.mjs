@@ -6,12 +6,12 @@
 // frozen stories to satisfied. Never touches plan-approved-by.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Plan, ROOTS, bare, fmValue, frozenStories, list, localDate, now, resolveNote, run, sectionBody, sectionRange, setStoryStatus, splitLines, storyIndex, storyKey, substantive, utcSeconds, yaml } from './write-lib.mjs';
+import { Plan, ROOTS, bare, fmValue, frozenStories, list, localDate, resolveNote, run, sectionBody, sectionRange, setStoryStatus, splitLines, storyIndex, storyKey, substantive, utcSeconds, yaml } from './write-lib.mjs';
 
 const TEMPLATE = 'docs/efforts/templates/effort.md.template';
 
 run((input) => {
-  const plan = new Plan(process.cwd());
+  const plan = new Plan(process.cwd(), input);
   if (!input.effort) { plan.refused.push('effort is required (an id or a path)'); return plan.finish(input); }
   const effort = resolveNote(plan, input.effort, [ROOTS.efforts]);
   if (!effort) { plan.refused.push(`no effort found for ${input.effort}`); return plan.finish(input); }
@@ -56,7 +56,7 @@ run((input) => {
   }
   if (plan.refused.length) return plan.finish(input);
 
-  const at = now();
+  const at = plan.at;
   for (const story of satisfy) setStoryStatus(plan, story, 'satisfied', `delivered by ${effort.id ?? effort.path}`);
   if (unchecked.length && carry && !alreadyCarried) {
     plan.appendToSection(effort.path, 'Closure Checklist', [`Carried forward on ${localDate(at)}: ${carry}`], 'Record why unchecked closure items are carried forward');
