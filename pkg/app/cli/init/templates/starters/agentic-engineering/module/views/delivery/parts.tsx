@@ -14,6 +14,7 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@rhizome/ui";
 import { applyPreview } from "./lib/requests.mjs";
 import "./delivery.css";
+import "./parts.css";
 
 export const GROUP = { kind: "group", group: "Delivery" } as const;
 export const STANDALONE = { kind: "standalone" } as const;

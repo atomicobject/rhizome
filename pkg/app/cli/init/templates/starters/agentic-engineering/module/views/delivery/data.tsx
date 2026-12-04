@@ -37,8 +37,17 @@ export function usePortfolio() {
       if (c && c.status !== "complete")
         out.push(`Read ${c.returnedCount} ${label}; more exist, so ${label} counts are partial.`);
     }
-    if (query.partialErrors?.length)
-      out.push(`${query.partialErrors.length} records could not be read whole and are left out.`);
+    // Group tolerated errors by root so the notice names what is missing and why.
+    const failed = new Map<string, { n: number; why: string }>();
+    for (const e of query.partialErrors ?? []) {
+      const root = e.path?.[0] ?? "";
+      const f = failed.get(root) ?? { n: 0, why: e.message };
+      failed.set(root, { ...f, n: f.n + 1 });
+    }
+    for (const [root, { n, why }] of failed)
+      out.push(
+        `${n} ${ROOTS[root] ?? "records"} could not be read whole and are left out (${why}).`,
+      );
     return out;
   }, [query.data, query.partialErrors]);
   return { query, portfolio, partial };

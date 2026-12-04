@@ -2,7 +2,7 @@
 // places each story by evidence: authored and derived state side by side, full criteria, the
 // efforts and pull requests that delivered it, the spec's decisions and open questions, and where
 // the spec sits among all specs. `story` and `decision` params focus one item.
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import {
   Fact,
   Facts,
@@ -19,7 +19,7 @@ import { openEffort, recordDecision, request } from "./lib/requests.mjs";
 import { useDelivery, type Context } from "./data.tsx";
 import { Locator, kindLabel } from "./atlas.tsx";
 import { questionsOf } from "./decisions.tsx";
-import { DecisionItems, Fold, refArg, type DecisionItem } from "./record-parts.tsx";
+import { DecisionItems, Fold, MarkdownBody, refArg, type DecisionItem } from "./record-parts.tsx";
 import {
   EffortLink,
   Notices,
@@ -41,7 +41,7 @@ const SPEC_TYPES = [
 ];
 const STORY_TYPES = SPEC_TYPES.filter((t) => t !== "ProcessSpec");
 
-type Criterion = { summary: string; detail?: string | null; verification?: string | null };
+type Criterion = { summary: string; content?: string | null; verification?: string | null };
 type StoryRead = {
   id: string;
   title: string;
@@ -66,14 +66,56 @@ type SpecRead = {
   userStories?: { stories?: StoryRead[] | null } | null;
 };
 
+// A section can be required in one spec type and optional in another, and GraphQL rejects
+// same-named fields of different nullability across fragments, so each type's fields are aliased
+// `<Type>_<field>` and `unalias` folds them back.
+const SECTIONS: Record<string, string> = {
+  goals: "{ content }",
+  nonGoals: "{ content }",
+  requirements: "{ content }",
+  openQuestions: "{ content }",
+  decisions:
+    "{ decisions { title status decided question why supersedes by { displayName } ref { ref } } }",
+  userStories:
+    "{ stories { id title summary status acceptanceCriteria { criteria { summary content verification } } } }",
+};
+const typed = (t: string) =>
+  `... on ${t} { ${Object.entries(SECTIONS)
+    .filter(([f]) => f !== "userStories" || STORY_TYPES.includes(t))
+    .map(([f, sel]) => `${t}_${f}: ${f} ${sel}`)
+    .join(" ")} }`;
+
 const SPEC_QUERY = `query AgenticEngineeringSpec($ref: String!) {
   node(ref: $ref) {
     title ref { notePath typeName }
     ... on SpecLike { id summary specStatus lastUpdated successor { id ... on Node { title ref { notePath } } } }
-    ${SPEC_TYPES.map((t) => `... on ${t} { goals { content } nonGoals { content } requirements { content } openQuestions { content } decisions { decisions { title status decided question why supersedes by { displayName } ref { ref } } } }`).join("\n    ")}
-    ${STORY_TYPES.map((t) => `... on ${t} { userStories { stories { id title summary status acceptanceCriteria { criteria { summary detail verification } } } } }`).join("\n    ")}
+    ${SPEC_TYPES.map(typed).join("\n    ")}
   }
 }`;
+
+const bareId = (id: string) => id.replace(/^\^/, "");
+
+function unalias(node: Record<string, unknown> | null): SpecRead | null {
+  if (!node) return null;
+  const out: Record<string, unknown> = { ...node };
+  for (const t of SPEC_TYPES)
+    for (const f of Object.keys(SECTIONS))
+      if (node[`${t}_${f}`] != null) out[f] = node[`${t}_${f}`];
+  // Section items carry their block anchor (`^SPEC-1-US2`); the model keys stories by the bare id.
+  const stories = (out.userStories as SpecRead["userStories"])?.stories;
+  if (stories) out.userStories = { stories: stories.map((st) => ({ ...st, id: bareId(st.id) })) };
+  return out as SpecRead;
+}
+
+/** A criterion's whole list item as Markdown: marker dropped, continuation lines dedented, and
+ * the `verification::` hint left to its own line. The `summary` field stops at the first line. */
+function criterionText(content: string) {
+  const [first, ...rest] = content.split("\n");
+  const indent = first.match(/^\s*[-*+]\s+/)?.[0].length ?? 0;
+  return [first.slice(indent), ...rest.map((l) => l.replace(new RegExp(`^ {0,${indent}}`), ""))]
+    .filter((l) => !/^\s*verification::/.test(l))
+    .join("\n");
+}
 
 function Story({
   ctx,
@@ -144,8 +186,11 @@ function Story({
           <ol className="aed-criteria">
             {criteria.map((c, i) => (
               <li key={i}>
-                <span className="aed-prose">{c.summary}</span>
-                {c.detail && <span className="aed-sub">{c.detail}</span>}
+                {c.content ? (
+                  <MarkdownBody source={criterionText(c.content)} />
+                ) : (
+                  <span className="aed-prose">{c.summary}</span>
+                )}
                 {c.verification && <span className="aed-sub">Verified by: {c.verification}</span>}
               </li>
             ))}
@@ -178,14 +223,14 @@ export default function SpecPage() {
   const context = useViewContext();
   const params = useViewParams();
   const ref = context.kind === "node" ? context.ref : null;
-  const own = useGraphQL<{ node: SpecRead | null }>(
+  const own = useGraphQL<{ node: Record<string, unknown> | null }>(
     SPEC_QUERY,
     { ref: refArg(ref) },
     { enabled: ref !== null, partial: true },
   );
   const { ctx, notices } = useDelivery({ live: true, history: true });
   const markReady = useMarkReady();
-  const spec = own.data?.node ?? null;
+  const spec = useMemo(() => unalias(own.data?.node ?? null), [own.data]);
   useEffect(() => {
     if (own.data) markReady();
   }, [own.data, markReady]);
@@ -242,14 +287,6 @@ export default function SpecPage() {
               <ViewLink view={VIEW.trace} params={{ path }}>
                 Trace
               </ViewLink>
-              <Request
-                text={request({
-                  route: "specify",
-                  ask: "Help me revise this spec: ask what should change, then edit stories, criteria, and requirements on a branch.",
-                  records: [locator],
-                  write: true,
-                })}
-              />
             </>
           )
         }
@@ -271,6 +308,17 @@ export default function SpecPage() {
             <div className="aed-record">
               <Notices items={notices} />
               {spec.summary && <p className="aed-outcome">{spec.summary}</p>}
+              <div className="aed-acts">
+                <Request
+                  label="Revise"
+                  text={request({
+                    route: "specify",
+                    ask: "Help me revise this spec: ask what should change, then edit stories, criteria, and requirements on a branch.",
+                    records: [locator],
+                    write: true,
+                  })}
+                />
+              </div>
               {stories.length > 0 && (
                 <Section
                   title="Stories"

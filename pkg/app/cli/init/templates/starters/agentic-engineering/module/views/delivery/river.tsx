@@ -81,8 +81,8 @@ function River({ ctx, data }: { ctx: Context; data: ReturnType<typeof cadence> }
           const rx = ruleX(t.date.slice(0, 10));
           return rx === null ? null : (
             <g key={t.name}>
-              <line className="aed-rule" x1={rx} x2={rx} y1={12 + (k % 2) * 12} y2={base} />
-              <text x={rx} y={9 + (k % 2) * 12} textAnchor="middle" className="aed-axis">
+              <line className="aed-rule" x1={rx} x2={rx} y1={16 + (k % 2) * 12} y2={base} />
+              <text x={rx} y={12 + (k % 2) * 12} textAnchor="middle" className="aed-axis">
                 {t.name}
               </text>
             </g>

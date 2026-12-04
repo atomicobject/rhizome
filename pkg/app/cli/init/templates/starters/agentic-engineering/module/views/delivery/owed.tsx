@@ -88,7 +88,7 @@ export function OwedTab({ ctx, user }: { ctx: Context; user: User | null }) {
       {!rows.length ? (
         <p className="aed-cap">
           {who === "mine"
-            ? `No open checks are assigned to ${user?.name}. ${plural(everyone, "check")} are open for everyone.`
+            ? `No open checks are assigned to ${user?.name}. Everyone together has ${plural(everyone, "open check")}.`
             : "No effort note carries an open action item."}
         </p>
       ) : (

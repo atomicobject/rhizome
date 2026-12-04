@@ -35,18 +35,21 @@ type Criteria = {
 type CodePath = { path: string; title?: string | null; line?: number | null };
 type Read = Record<
   string,
-  | { userStories?: { stories?: Criteria[] | null } | null }
+  | Record<string, { stories?: Criteria[] | null } | null>
   | { available: boolean; code: CodePath[]; tests: CodePath[] }
   | null
 >;
 
-/** One aliased read per spec: its stories' criteria and the code that cites it. */
+/**
+ * One aliased read per spec: its stories' criteria and the code that cites it. User stories are
+ * aliased by spec type because the field is required in some types and optional in others.
+ */
 function traceQuery(n: number) {
   const vars = Array.from({ length: n }, (_, i) => `$r${i}: String!, $p${i}: String!`).join(", ");
   const parts = Array.from(
     { length: n },
     (_, i) =>
-      `s${i}: node(ref: $r${i}) { ${STORY_TYPES.map((t) => `... on ${t} { userStories { stories { id acceptanceCriteria { criteria { summary } } } } }`).join(" ")} }
+      `s${i}: node(ref: $r${i}) { ${STORY_TYPES.map((t) => `... on ${t} { ${t}: userStories { stories { id acceptanceCriteria { criteria { summary } } } } }`).join(" ")} }
     c${i}: code { codeForNote(path: $p${i}, first: 30) { available code { path title line } tests { path title line } } }`,
   );
   return `query AgenticEngineeringTrace(${vars}) {\n    ${parts.join("\n    ")}\n  }`;
@@ -151,12 +154,11 @@ export default function Trace() {
   const code: CodePath[] = [];
   let codeRead = true;
   specs.forEach((_, i) => {
-    const s = read.data?.[`s${i}`] as {
-      userStories?: { stories?: Criteria[] | null } | null;
-    } | null;
-    for (const st of s?.userStories?.stories ?? [])
+    const s = read.data?.[`s${i}`] as Record<string, { stories?: Criteria[] | null } | null> | null;
+    const stories = STORY_TYPES.flatMap((t) => s?.[t]?.stories ?? []);
+    for (const st of stories)
       criteria.set(
-        st.id,
+        st.id.replace(/^\^/, ""),
         (st.acceptanceCriteria?.criteria ?? []).map((c) => c.summary),
       );
     const c = (

@@ -305,24 +305,6 @@ export default function EffortPage() {
               <ViewLink view={VIEW.trace} params={{ path }}>
                 Trace
               </ViewLink>
-              {position?.key === "in-review" ? (
-                <Request
-                  text={reviewChange(locator, pr)}
-                  label="Ask for a merge check"
-                  draft={false}
-                />
-              ) : open ? (
-                <Request text={resumeEffort(locator)} label="Resume" draft={false} />
-              ) : null}
-              {open && !workspace && (
-                <WritePreview
-                  action="effort-close"
-                  input={{ effort: path }}
-                  route="close"
-                  label="Preview closing"
-                  fallback={closeEffort(locator)}
-                />
-              )}
             </>
           )
         }
@@ -332,6 +314,28 @@ export default function EffortPage() {
             <div className="aed-record">
               <Notices items={notices} />
               {read.summary && <p className="aed-outcome">{read.summary}</p>}
+              {(open || position?.key === "in-review") && (
+                <div className="aed-acts">
+                  {position?.key === "in-review" ? (
+                    <Request
+                      text={reviewChange(locator, pr)}
+                      label="Ask for a merge check"
+                      draft={false}
+                    />
+                  ) : (
+                    <Request text={resumeEffort(locator)} label="Resume" draft={false} />
+                  )}
+                  {open && !workspace && (
+                    <WritePreview
+                      action="effort-close"
+                      input={{ effort: path }}
+                      route="close"
+                      label="Preview closing"
+                      fallback={closeEffort(locator)}
+                    />
+                  )}
+                </div>
+              )}
               {ctx && effort && (
                 <Section title="Still owed">
                   <StillOwed ctx={ctx} effort={effort} />

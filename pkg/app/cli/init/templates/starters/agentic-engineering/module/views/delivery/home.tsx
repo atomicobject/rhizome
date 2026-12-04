@@ -74,8 +74,16 @@ function RowTarget({ ctx, row }: { ctx: Context; row: Row }) {
   );
 }
 
-function NeedsYou({ ctx, user }: { ctx: Context; user: User | null }) {
-  const { rows, checkedSignals, hidden } = needsYou(ctx, { user: user?.path ?? null });
+function NeedsYou({
+  ctx,
+  user,
+  needs,
+}: {
+  ctx: Context;
+  user: User | null;
+  needs: ReturnType<typeof needsYou>;
+}) {
+  const { rows, checkedSignals, hidden } = needs;
   if (!rows.length)
     return (
       <Section title="Needs you" count={0}>
@@ -296,6 +304,10 @@ export default function Home() {
   const flights = ctx ? flightRows(ctx) : [];
   const user = useCurrentUser();
   const owed = ctx ? owedChecks(ctx, { user: user?.path ?? null }) : [];
+  const needs = ctx ? needsYou(ctx, { user: user?.path ?? null }) : null;
+  // Owed checks already ranked into Needs you are not repeated below it.
+  const ranked = new Set(needs?.rows.map((r) => r.key));
+  const moreOwed = owed.filter((r) => !ranked.has(`owed:${r.item.ref}`));
   const delivered = ctx
     ? ctx.portfolio.stories.filter((s) => storyState(s, ctx).key === "delivered").length
     : 0;
@@ -331,7 +343,7 @@ export default function Home() {
       ) : (
         <>
           <Facts ctx={ctx} ghRead={!live.read.gh && !live.read.git && !live.read.pending} />
-          <NeedsYou ctx={ctx} user={user} />
+          {needs && <NeedsYou ctx={ctx} user={user} needs={needs} />}
           <Section
             title="In flight"
             count={flights.length}
@@ -340,18 +352,18 @@ export default function Home() {
           >
             {() => <FlightList ctx={ctx} rows={flights} limit={4} />}
           </Section>
-          {owed.length > 0 && (
+          {moreOwed.length > 0 && (
             <Section
-              title="Only you can do these"
-              count={owed.length}
-              caption={`Checks a person owes on landed work${user ? `, assigned to ${user.name} or to no one` : ""}, overdue first.`}
+              title="More owed checks"
+              count={moreOwed.length}
+              caption={`Checks a person owes on landed work${user ? `, assigned to ${user.name} or to no one` : ""}, overdue first, beyond those in Needs you.`}
               controls={
                 <ViewLink view={VIEW.work} params={{ tab: "owed" }}>
                   All {plural(owed.length, "owed check")}
                 </ViewLink>
               }
             >
-              <OwedPreview rows={owed} />
+              <OwedPreview rows={moreOwed} />
             </Section>
           )}
           <Contracts ctx={ctx} />

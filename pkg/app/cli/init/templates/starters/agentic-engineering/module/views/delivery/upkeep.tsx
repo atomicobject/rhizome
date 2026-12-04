@@ -6,6 +6,7 @@ import { Section, sectionStatus, useMarkReady, useViewParams } from "@rhizome/ki
 import { driftGrid, liveEntry, upkeep } from "./lib/model.mjs";
 import { modelRequest, settleStories } from "./lib/requests.mjs";
 import { useDelivery, type Context } from "./data.tsx";
+import "./charts.css";
 import {
   AreaHeader,
   AreaTabs,
@@ -36,6 +37,13 @@ function behind(ctx: Context, storyId: string) {
 }
 
 function SettleTab({ ctx, rows }: { ctx: Context; rows: Fix[] }) {
+  if (!rows.length)
+    return (
+      <p className="aed-cap">
+        Nothing to settle: no story frozen into a complete, landed effort still reads draft or
+        ready.
+      </p>
+    );
   const bySpec = new Map<string, Fix[]>();
   for (const r of rows) {
     const specId = ctx.storiesById.get(r.key)?.specId ?? "";
@@ -226,27 +234,43 @@ function DriftTab({ ctx }: { ctx: Context }) {
   );
 }
 
-function FixList({ ctx, rows, note }: { ctx: Context; rows: Fix[]; note: string }) {
+/** One row per effort; an effort with several findings lists each with its own request. */
+function FixList({
+  ctx,
+  rows,
+  note,
+  empty,
+}: {
+  ctx: Context;
+  rows: Fix[];
+  note: string;
+  empty: string;
+}) {
+  if (!rows.length) return <p className="aed-cap">{empty}</p>;
+  const byPath = new Map<string, Fix[]>();
+  for (const r of rows) byPath.set(r.path, [...(byPath.get(r.path) ?? []), r]);
   return (
     <>
       <p className="aed-cap">{note}</p>
       <ul className="aed-rows">
-        {rows.map((r) => {
-          const effort = ctx.effortsByPath.get(r.path);
+        {[...byPath].map(([path, fixes]) => {
+          const effort = ctx.effortsByPath.get(path);
           const ref = effort ? liveEntry(effort, ctx)?.ref.name : null;
           return (
-            <li key={`${r.kind}:${r.key}`}>
+            <li key={path}>
               <div className="aed-row-head">
-                <RecordLink path={r.path}>{r.title}</RecordLink>
+                <RecordLink path={path}>{fixes[0].title}</RecordLink>
                 {effort && <span className="aed-id">{effort.id}</span>}
-              </div>
-              <div className="aed-row-meta">
-                <span>{r.reason}</span>
                 {ref && <span className="aed-id">also on {ref}</span>}
-                <Request
-                  text={modelRequest(r.fix, [{ id: effort?.id, title: r.title, path: r.path }])}
-                />
               </div>
+              {fixes.map((r) => (
+                <div key={`${r.kind}:${r.key}`} className="aed-row-meta">
+                  <span>{r.reason}</span>
+                  <Request
+                    text={modelRequest(r.fix, [{ id: effort?.id, title: r.title, path: r.path }])}
+                  />
+                </div>
+              ))}
             </li>
           );
         })}
@@ -263,12 +287,14 @@ export default function UpkeepArea() {
   }, [ctx, markReady]);
   const u = ctx ? upkeep(ctx) : { drift: [], unclosed: [], recordGaps: [] };
   const grid = ctx ? driftGrid(ctx) : null;
+  const drifting = grid ? grid.drift.reduce((n, [r, c]) => n + grid.cells[r][c].length, 0) : 0;
   const tabs = [
     { value: "settle", label: "Settle", count: u.drift.length },
-    { value: "drift", label: "Drift", count: grid?.total ?? 0 },
+    { value: "drift", label: "Drift", count: drifting },
     { value: "unclosed", label: "Unclosed", count: u.unclosed.length },
     { value: "gaps", label: "Record gaps", count: u.recordGaps.length },
-  ].filter((t) => t.count > 0);
+  ];
+  const none = !grid?.total && !u.unclosed.length && !u.recordGaps.length;
   const tab = useTab(tabs);
   return (
     <Page>
@@ -290,15 +316,15 @@ export default function UpkeepArea() {
           </>
         )}
       </AreaHeader>
-      {tabs.length > 0 && <AreaTabs label="Upkeep" tabs={tabs} value={tab} />}
+      {!none && <AreaTabs label="Upkeep" tabs={tabs} value={tab} />}
       <Notices items={notices} />
       {!ctx ? (
         <Section title="Upkeep" status={sectionStatus(query)} what="the record">
           {() => null}
         </Section>
-      ) : !tabs.length ? (
+      ) : none ? (
         <p className="aed-cap">
-          The record agrees with the evidence: nothing to settle, close, or fill in.
+          No stories or efforts are recorded yet, so there is nothing to settle, close, or fill in.
         </p>
       ) : tab === "settle" ? (
         <SettleTab ctx={ctx} rows={u.drift} />
@@ -309,12 +335,14 @@ export default function UpkeepArea() {
           ctx={ctx}
           rows={u.unclosed as Fix[]}
           note="Landed efforts still planned or active, and complete efforts with unchecked closure items."
+          empty="Every landed effort is closed, with its closure checklist checked."
         />
       ) : (
         <FixList
           ctx={ctx}
           rows={u.recordGaps as Fix[]}
           note="Efforts with no governing spec or frozen scope, and complete efforts with no pull request on record."
+          empty="Every effort names its scope, and every complete effort has a pull request on record."
         />
       )}
     </Page>

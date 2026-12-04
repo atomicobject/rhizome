@@ -7,6 +7,7 @@ body:has(.aep-panel) {
 }
 .aep-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 4px 8px 12px;
   color: var(--chrome-muted);
@@ -19,6 +20,7 @@ body:has(.aep-panel) {
 }
 .aep-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 .aep-head,
@@ -30,6 +32,7 @@ body:has(.aep-panel) {
 }
 .aep-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1px;
   margin: 0;
   padding: 0;
@@ -67,7 +70,12 @@ body:has(.aep-panel) {
   white-space: nowrap;
 }
 .aep-aside {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
