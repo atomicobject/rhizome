@@ -508,3 +508,12 @@ test('stories share one caption only when they have the same efforts and the sam
   assert.equal(m.sharedStoryEfforts(ctx, ['SPEC-0001-US1', 'SPEC-0001-US3']), null, 'US1 was delivered on main; US3 is only on the branch');
   assert.deepEqual(m.sharedStoryEfforts(ctx, ['SPEC-0001-US1', 'SPEC-0001-US2'])?.map(e => e.id), ['EFF-1']);
 });
+
+test('a story id read with its block-anchor caret keys its spec and frozen scope by the bare id', () => {
+  const data = structuredClone(DATA);
+  data.userStory = data.userStory.map(s => ({ ...s, id: `^${s.id}` }));
+  const ctx = m.buildContext(m.normalizePortfolio(data), null, HISTORY, { now: NOW });
+  const us1 = story(ctx, 'SPEC-0001-US1');
+  assert.equal(us1?.specId, 'SPEC-0001');
+  assert.equal(m.storyState(us1, ctx).key, 'delivered');
+});

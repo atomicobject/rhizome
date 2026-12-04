@@ -15,6 +15,7 @@ import {
   useViewParams,
 } from "@rhizome/kit";
 import {
+  bareId,
   deliveredWith,
   ledgerRows,
   liveEntry,
@@ -108,8 +109,6 @@ const SPEC_QUERY = `query AgenticEngineeringSpec($ref: String!) {
     ${SPEC_TYPES.map(typed).join("\n    ")}
   }
 }`;
-
-const bareId = (id: string) => id.replace(/^\^/, "");
 
 function unalias(node: Record<string, unknown> | null): SpecRead | null {
   if (!node) return null;

@@ -168,6 +168,9 @@ export function frozenStoryIds(text) {
   return readFrozenScope(text).stories.map(s => s.id);
 }
 
+/** A story id without the block-anchor caret (`^SPEC-1-US2`) a section item may carry. @param {string} id */
+export const bareId = id => id.replace(/^\^/, '');
+
 /** Checkbox counts in Markdown text. */
 export function checklistCounts(text) {
   const t = String(text ?? '');
@@ -293,8 +296,9 @@ export function normalizePortfolio(data) {
     status: s.specStatus ?? '', lastUpdated: s.lastUpdated ?? null,
   }));
   const stories = (d.userStory ?? []).map(s => {
-    const m = String(s.id ?? '').match(/^(.*)-US(\d+)$/);
-    return { id: s.id, specId: m ? m[1] : '', n: m ? Number(m[2]) : 0, title: s.title ?? s.id, status: s.status ?? '', path: s.ref?.notePath ?? '' };
+    const id = bareId(String(s.id ?? ''));
+    const m = id.match(/^(.*)-US(\d+)$/);
+    return { id, specId: m ? m[1] : '', n: m ? Number(m[2]) : 0, title: s.title ?? id, status: s.status ?? '', path: s.ref?.notePath ?? '' };
   });
   // A workspace's frozen sections live in the material its entry selects as frozen scope.
   const efforts = (d.effort ?? []).map(e => ({ e, scope: e.frozenScope ?? e, frozen: readFrozenScope((e.frozenScope ?? e).storiesInScopeFrozen?.content) })).map(({ e, scope, frozen }) => ({
