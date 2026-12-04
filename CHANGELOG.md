@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The section selector and navigation shortcuts stay available in Rhizome Desktop when a note or saved workspace state makes the page report too long for WebKit.
+
 - Rhizome Desktop's Help > Release Notes opens the published release history in your browser, newest first.
 
 ## [v0.56.0] - 2026-12-03

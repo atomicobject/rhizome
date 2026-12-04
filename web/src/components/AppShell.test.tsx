@@ -512,6 +512,7 @@ describe("AppShell", () => {
       await waitFor(() =>
         expect(report()).toEqual({
           v: 1,
+          revision: expect.any(Number),
           section: "notes",
           search: "meetings",
           location,
@@ -533,12 +534,13 @@ describe("AppShell", () => {
       http.json("GET", "/api/agent/sessions", { sessions: [] });
       window.history.replaceState({}, "", "/ontology");
       const viewKey = 'rhizome:view:transient:v3:["/tmp/x","planning.backlog"]';
+      const viewState = (search: string) => JSON.stringify({ filter: "x".repeat(1100), search });
 
       const state = {
         [tabsKey]: JSON.stringify({ v: 3, tabs: [{ kind: "note", path: "docs/a.md" }] }),
         [homeKey]: "/notes/spec",
         [railKey]: "outline",
-        [viewKey]: '{"search":"draft"}',
+        [viewKey]: viewState("draft"),
       };
 
       for (const [key, value] of Object.entries(state)) sessionStorage.setItem(key, value);
@@ -548,16 +550,20 @@ describe("AppShell", () => {
         expect(report()).toMatchObject({ location: "/ontology", viewState: state }),
       );
 
+      // WebKit only sends the first 1,000 code units to the desktop host.
+      const nativeTitle = document.title.slice(0, 1000);
+      expect(document.title.length).toBeGreaterThan(nativeTitle.length);
       await act(async () => {
-        sessionStorage.setItem(viewKey, '{"search":"review"}');
+        sessionStorage.setItem(viewKey, viewState("review"));
         notifyDesktopViewState(viewKey);
       });
       expect(report()).toMatchObject({
         location: "/ontology",
-        viewState: { ...state, [viewKey]: '{"search":"review"}' },
+        viewState: { ...state, [viewKey]: viewState("review") },
       });
+      expect(document.title.slice(0, 1000)).not.toBe(nativeTitle);
 
-      sessionStorage.setItem(viewKey, '{"search":"ready"}');
+      sessionStorage.setItem(viewKey, viewState("ready"));
       act(() => {
         window.history.pushState({}, "", "/explorer");
         notifyLocationChange();
@@ -565,7 +571,7 @@ describe("AppShell", () => {
       await waitFor(() =>
         expect(report()).toMatchObject({
           location: "/explorer",
-          viewState: { ...state, [viewKey]: '{"search":"ready"}' },
+          viewState: { ...state, [viewKey]: viewState("ready") },
         }),
       );
 

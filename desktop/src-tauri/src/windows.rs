@@ -11,7 +11,10 @@ use crate::{
     terminal::Focus,
 };
 use serde::Deserialize;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
 use tauri::{
     webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder},
     window::WindowBuilder,
@@ -248,6 +251,8 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
     if page::profiling_for(app).enabled {
         view = view.initialization_script(page::RENDER_PROFILING);
     }
+    let title_revision = Arc::new(AtomicU64::new(0));
+    let load_revision = title_revision.clone();
     let content = window.add_child(
         view
             // Tauri's native file-drop handler claims every drag, so the page never
@@ -263,109 +268,32 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
                     None => security::empty_frame_document(target),
                 })
             })
-            // The page reports the state the toolbar shows through its title.
-            .on_document_title_changed(|webview, title| {
-                let app = webview.app_handle();
-                let window = webview.window();
-                let label = window.label();
-                let view_state_reply = app
-                    .state::<Panes>()
-                    .with(label, |pane| {
-                        if !page::requests_view_state(pane, &title) {
-                            return None;
-                        }
-                        let (_, worktree) = pane.target();
-                        if worktree.is_empty() {
-                            return None;
-                        }
-                        let saved = app.state::<Sessions>().get(label);
-                        let entries = if saved.worktree.as_deref() == Some(worktree.as_str()) {
-                            page::sanitize_view_state(&saved.view_state)
-                        } else {
-                            std::collections::BTreeMap::new()
-                        };
-                        Some(page::Command::ViewState { worktree, entries })
-                    })
-                    .flatten();
-                if let Some(command) = view_state_reply {
-                    if let Some(script) = command.script() {
-                        let _ = webview.eval(script);
-                    }
+            .on_document_title_changed(move |webview, title| {
+                let revision = title_revision.fetch_add(1, Ordering::Relaxed) + 1;
+                if !page::needs_full_title(&title) {
+                    receive_title(&webview, &title);
                     return;
                 }
-                let (first, toggled, fallback) = app
+
+                let script = webview
+                    .app_handle()
                     .state::<Panes>()
-                    .with(label, |pane| {
-                        let (first, toggled, view) = page::titled(pane, &title);
-                        let fallback = view.and_then(|view| {
-                            let (_, worktree) = pane.target();
-                            if worktree.is_empty() {
-                                return None;
-                            }
-                            let fallback = view.location.is_none();
-                            app.state::<Sessions>().update_view_state(
-                                app,
-                                label,
-                                &worktree,
-                                view.location,
-                                view.view_state,
-                            );
-                            fallback.then_some(worktree)
-                        });
-                        (first, toggled, fallback)
+                    .with(webview.window().label(), |pane| {
+                        page::full_title_script(pane)
                     })
-                    .unwrap_or_default();
-                if let Some(worktree) = fallback {
-                    let window = window.clone();
-                    // Query the WebView after its title callback unwinds.
-                    tauri::async_runtime::spawn(async move {
-                        let app = window.app_handle();
-                        let page = live_page(&window, &worktree);
-                        app.state::<Sessions>().update_view_state(
-                            app,
-                            window.label(),
-                            &worktree,
-                            page,
-                            None,
-                        );
+                    .flatten();
+                if let Some(script) = script {
+                    let latest_revision = title_revision.clone();
+                    let content = webview.clone();
+                    let _ = webview.eval_with_callback(script, move |value| {
+                        if latest_revision.load(Ordering::Relaxed) != revision {
+                            return;
+                        }
+                        if let Ok(title) = serde_json::from_str::<String>(&value) {
+                            receive_title(&content, &title);
+                        }
                     });
                 }
-                // Each runtime document takes the current theme and sidebar
-                // state once it reports.
-                if first {
-                    let saved = Preferences::load(&app.state::<Desktop>().directory);
-                    for command in [
-                        page::Command::Theme { theme: saved.theme },
-                        page::Command::Sidebar {
-                            collapsed: saved.sidebar_collapsed,
-                        },
-                    ] {
-                        let _ = webview.eval(command.script().unwrap_or_default());
-                    }
-                }
-                if let Some(collapsed) = toggled {
-                    page::sidebar_reported(app, collapsed);
-                }
-                // A page waiting on its first report shows now, with the
-                // theme and sidebar it was just sent.
-                if first {
-                    if let Some(generation) = app
-                        .state::<Panes>()
-                        .with(label, |pane| pane.first_report())
-                        .flatten()
-                    {
-                        crate::pipeline::reveal(app, label, generation);
-                    }
-                }
-                if let Some(ask) = app
-                    .state::<Panes>()
-                    .with(label, |pane| pane.asked.take())
-                    .flatten()
-                {
-                    crate::tasks::handle(app, label, ask);
-                }
-                crate::inbox::reported(app, label);
-                crate::menu::refresh_panels(app);
             })
             .on_new_window(move |target, _| {
                 if security::external_url(&target) {
@@ -373,7 +301,7 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
                 }
                 NewWindowResponse::Deny
             })
-            .on_page_load(|webview, payload| {
+            .on_page_load(move |webview, payload| {
                 let shown = || {
                     webview
                         .app_handle()
@@ -391,6 +319,7 @@ pub fn create(app: &AppHandle, session: WindowSession) -> tauri::Result<Window> 
                     return;
                 }
                 if payload.event() == PageLoadEvent::Started {
+                    load_revision.fetch_add(1, Ordering::Relaxed);
                     webview
                         .app_handle()
                         .state::<Panes>()
@@ -567,6 +496,105 @@ pub fn browse(window: &Window, to: Browse) -> Result<(), String> {
         Browse::Reload => content.reload(),
     }
     .map_err(|e| e.to_string())
+}
+
+fn receive_title(webview: &tauri::Webview, title: &str) {
+    let app = webview.app_handle();
+    let window = webview.window();
+    let label = window.label();
+    let view_state_reply = app
+        .state::<Panes>()
+        .with(label, |pane| {
+            if !page::requests_view_state(pane, title) {
+                return None;
+            }
+            let (_, worktree) = pane.target();
+            if worktree.is_empty() {
+                return None;
+            }
+            let saved = app.state::<Sessions>().get(label);
+            let entries = if saved.worktree.as_deref() == Some(worktree.as_str()) {
+                page::sanitize_view_state(&saved.view_state)
+            } else {
+                std::collections::BTreeMap::new()
+            };
+            Some(page::Command::ViewState { worktree, entries })
+        })
+        .flatten();
+    if let Some(command) = view_state_reply {
+        if let Some(script) = command.script() {
+            let _ = webview.eval(script);
+        }
+        return;
+    }
+    let (first, toggled, fallback) = app
+        .state::<Panes>()
+        .with(label, |pane| {
+            let (first, toggled, view) = page::titled(pane, title);
+            let fallback = view.and_then(|view| {
+                let (_, worktree) = pane.target();
+                if worktree.is_empty() {
+                    return None;
+                }
+                let fallback = view.location.is_none();
+                app.state::<Sessions>().update_view_state(
+                    app,
+                    label,
+                    &worktree,
+                    view.location,
+                    view.view_state,
+                );
+                fallback.then_some(worktree)
+            });
+            (first, toggled, fallback)
+        })
+        .unwrap_or_default();
+    if let Some(worktree) = fallback {
+        let window = window.clone();
+        // Query the WebView after its title callback unwinds.
+        tauri::async_runtime::spawn(async move {
+            let app = window.app_handle();
+            let page = live_page(&window, &worktree);
+            app.state::<Sessions>()
+                .update_view_state(app, window.label(), &worktree, page, None);
+        });
+    }
+    // Each runtime document takes the current theme and sidebar
+    // state once it reports.
+    if first {
+        let saved = Preferences::load(&app.state::<Desktop>().directory);
+        for command in [
+            page::Command::Theme { theme: saved.theme },
+            page::Command::Sidebar {
+                collapsed: saved.sidebar_collapsed,
+            },
+        ] {
+            let _ = webview.eval(command.script().unwrap_or_default());
+        }
+    }
+    if let Some(collapsed) = toggled {
+        page::sidebar_reported(app, collapsed);
+    }
+    // A page waiting on its first report shows now, with the
+    // theme and sidebar it was just sent.
+    if first {
+        if let Some(generation) = app
+            .state::<Panes>()
+            .with(label, |pane| pane.first_report())
+            .flatten()
+        {
+            crate::pipeline::reveal(app, label, generation);
+        }
+    }
+    if let Some(ask) = app
+        .state::<Panes>()
+        .with(label, |pane| pane.asked.take())
+        .flatten()
+    {
+        crate::tasks::handle(app, label, ask);
+    }
+    crate::inbox::reported(app, label);
+    crate::menu::refresh_panels(app);
 }
 
 /// Hands a toolbar command to the workspace page while the content view shows

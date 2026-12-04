@@ -286,6 +286,7 @@ function DesktopReporter({ route }: { route: Route }) {
   // The Agent page is the full chat, so it has no right pane.
   const pane = useShellPanes();
   const paneCollapsed = route === "agent" ? undefined : pane.paneCollapsed;
+  const titleRevisionRef = useRef(0);
   const reportedTaskKeysRef = useRef<Set<string>>(new Set());
   const initialTasksPendingRef = useRef(true);
   const initialTasksBatchingRef = useRef(false);
@@ -313,8 +314,11 @@ function DesktopReporter({ route }: { route: Route }) {
       activity,
     };
 
+    const revision = ++titleRevisionRef.current;
+
     let result = desktopTitleWithMeta(report, reportedTaskKeysRef.current, {
       initialTasks: initialTasksBatchingRef.current,
+      revision,
     });
 
     // If the first task list must be split across batches, mark every startup batch as initial
@@ -326,7 +330,10 @@ function DesktopReporter({ route }: { route: Route }) {
       result.hasRemainingUnseenTasks
     ) {
       initialTasksBatchingRef.current = true;
-      result = desktopTitleWithMeta(report, reportedTaskKeysRef.current, { initialTasks: true });
+      result = desktopTitleWithMeta(report, reportedTaskKeysRef.current, {
+        initialTasks: true,
+        revision,
+      });
     }
 
     document.title = result.title;

@@ -71,6 +71,25 @@ const ACTIVITY_DETAIL_LIMIT: usize = 240;
 const TITLE_LIMIT: usize = 64 * 1024;
 const VIEW_STATE_BYTES_LIMIT: usize = 32 * 1024;
 
+pub fn needs_full_title(title: &str) -> bool {
+    // WebKit truncates the native title, including at Unicode boundaries.
+    title.strip_prefix(PREFIX).is_some_and(|payload| {
+        payload.starts_with('{') && serde_json::from_str::<serde::de::IgnoredAny>(payload).is_err()
+    })
+}
+
+pub fn full_title_script(pane: &Pane) -> Option<String> {
+    if !on_runtime_document(pane) {
+        return None;
+    }
+    let origin = pane.document.as_ref()?.origin().ascii_serialization();
+    Some(format!(
+        "location.origin === {} ? document.title.slice(0, {}) : null",
+        json!(origin),
+        TITLE_LIMIT + 1
+    ))
+}
+
 fn view_state_key(key: &str) -> bool {
     matches!(
         key,
@@ -285,30 +304,29 @@ pub fn loading(pane: &mut Pane, url: &Url) {
 /// earlier app command must not undo a newer choice.
 pub fn titled(pane: &mut Pane, title: &str) -> (bool, Option<bool>, Option<ViewReport>) {
     let runtime = pane.expected.read().unwrap().clone();
-    let report = pane
+    let Some(report) = pane
         .document
         .as_ref()
-        .and_then(|document| decode(title, document, runtime.as_ref()));
-    let first = !pane.reported && report.is_some();
-    pane.reported = report.is_some();
-    pane.section = report.as_ref().map(|r| r.section);
+        .and_then(|document| decode(title, document, runtime.as_ref()))
+    else {
+        return (false, None, None);
+    };
+    let first = !pane.reported;
+    pane.reported = true;
+    pane.section = Some(report.section);
     let previous_toggles = pane.sidebar_toggles;
-    pane.sidebar = report.as_ref().and_then(|r| r.sidebar_collapsed);
-    pane.sidebar_toggles = report.as_ref().and_then(|r| r.sidebar_toggles);
-    pane.right_pane_collapsed = report.as_ref().and_then(|r| r.pane_collapsed);
-    pane.graphql = report
-        .as_ref()
-        .is_some_and(|r| r.section == Section::Graphql);
-    if let Some(report) = &report {
-        asked(pane, report.request.as_ref());
-    }
-    pane.tasks = report.as_ref().and_then(|r| r.tasks.clone());
+    pane.sidebar = report.sidebar_collapsed;
+    pane.sidebar_toggles = report.sidebar_toggles;
+    pane.right_pane_collapsed = report.pane_collapsed;
+    pane.graphql = report.section == Section::Graphql;
+    asked(pane, report.request.as_ref());
+    pane.tasks = report.tasks.clone();
     let toggled = match (previous_toggles, pane.sidebar_toggles) {
         (Some(before), Some(now)) if now > before => pane.sidebar,
         _ => None,
     };
     pane.send(json!({"type": "page", "state": report}));
-    let view = report.map(|report| ViewReport {
+    let view = Some(ViewReport {
         // Explicit `viewState: {}` clears stored entries; omitting `viewState`
         // (older runtimes or a full title budget) keeps the last snapshot.
         view_state: report.view_state,
@@ -804,7 +822,8 @@ mod tests {
 
         loading(&mut pane, &viewer);
         titled(&mut pane, report);
-        assert_eq!(page_states(), vec![json!(null), json!(null)]);
+        assert_eq!(page_states(), vec![json!(null)]);
+        assert!(full_title_script(&pane).is_none());
         assert!(!on_runtime(&pane));
         assert!(!pane.reported);
 
@@ -824,7 +843,6 @@ mod tests {
             page_states(),
             vec![
                 json!(null),
-                json!(null),
                 json!({"section": "agent", "search": ""}),
                 json!({"section": "agent", "search": ""})
             ]
@@ -838,6 +856,38 @@ mod tests {
         );
         loading(&mut pane, &viewer);
         assert!(!on_runtime_document(&pane));
+    }
+
+    #[test]
+    fn a_truncated_title_keeps_the_selector_and_shortcuts_until_the_full_report_arrives() {
+        let (mut pane, received) = shown_pane();
+        loading(&mut pane, &page("/notes"));
+        let initial = r#"rhizome-desktop:{"v":1,"section":"notes","search":""}"#;
+        titled(&mut pane, initial);
+        assert!(switches_section(&mut pane));
+        assert!(selects_note_tab(&mut pane));
+        let _ = received.try_iter().last();
+
+        let location = format!("/notes?note=reports/{}.html", "long-".repeat(220));
+        let full = format!(
+            r#"rhizome-desktop:{{"v":1,"section":"notes","search":"","location":"{location}"}}"#,
+        );
+        let clipped = &full[..1000];
+        assert!(needs_full_title(clipped));
+        assert!(!needs_full_title(&full));
+        assert!(!needs_full_title(VIEW_STATE_REQUEST));
+        assert!(full_title_script(&pane).is_some());
+        assert!(titled(&mut pane, clipped).2.is_none());
+        assert!(received.try_recv().is_err());
+        assert!(switches_section(&mut pane));
+        assert!(selects_note_tab(&mut pane));
+
+        let restored = titled(&mut pane, &full).2.unwrap();
+        assert_eq!(restored.location.as_deref(), Some(location.as_str()));
+        assert_eq!(
+            received.try_recv().unwrap()["state"],
+            json!({"section": "notes", "search": ""}),
+        );
     }
 
     #[test]

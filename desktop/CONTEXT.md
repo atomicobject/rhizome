@@ -24,6 +24,8 @@ The full-bundle Tauri fallback handles root-owned or otherwise ineligible instal
 
 The content document's `rhizome-desktop:` title report can include `location` and `viewState`. The page escapes repeated ASCII spaces as `\u0020` so WebKit's title normalization stays lossless, keeps the full title within Chromium's 4,096 UTF-16 code-unit limit, and sends an explicit empty `viewState` when storage is empty while omitting `viewState` if no entry fits the reserved budget. [`page.rs`](src-tauri/src/page.rs) accepts a same-origin relative page of at most 8 KiB and allowlisted storage entries totaling at most 32 KiB of key and value bytes. Rust keeps both fields out of the shell messages. On restore, [`pipeline.rs`](src-tauri/src/pipeline.rs) joins the saved page to the verified runtime origin. When a fresh runtime origin requests `rhizome-desktop:view-state`, [`windows.rs`](src-tauri/src/windows.rs) verifies the runtime document and delivers the window's latest saved, sanitized storage entries and worktree via `Command::ViewState`, so runtime restarts on a new port receive current tabs rather than a stale startup snapshot. Older runtime reports can omit both fields.
 
+WebKit limits its native title notification to 1,000 UTF-16 code units. Each report starts with a revision so WebKit notices changes anywhere in the payload. A truncated notification prompts Desktop to read the full title from the verified top-level document. A newer notification or a page load supersedes a pending read. The toolbar keeps its last valid report until the page loads a new document or reports again.
+
 # Menu bar host and quitting (macOS)
 
 SPEC-0104 US7–US8 and EFF-2026-11-22-11-38 own this behavior; the README's Operation section describes it for people.

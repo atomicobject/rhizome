@@ -46,6 +46,7 @@ type DesktopWireTasks = { needs: number; items: DesktopWireTaskItem[]; initial?:
 
 type DesktopTitlePayload = Omit<DesktopReport, "location" | "viewState" | "tasks"> & {
   v: 1;
+  revision?: number;
   location?: string;
   viewState?: Record<string, string>;
   tasks?: DesktopWireTasks;
@@ -365,9 +366,11 @@ function boundedSearch(search: string): string {
 
 function fitCorePayload(
   coreToolbar: Omit<DesktopReport, "location" | "viewState" | "tasks" | "activity">,
+  revision: number | undefined,
 ): DesktopTitlePayload {
   const search = boundedSearch(coreToolbar.search);
-  const candidate: DesktopTitlePayload = { v: 1, ...coreToolbar, search };
+  // WebKit only observes the first 1,000 code units of the title.
+  const candidate: DesktopTitlePayload = { v: 1, revision, ...coreToolbar, search };
 
   if (fitsViewStateBudget(encodeDesktopTitle(candidate))) return candidate;
 
@@ -390,10 +393,10 @@ function fitCorePayload(
 export function desktopTitleWithMeta(
   report: DesktopReport,
   seenTaskKeys?: ReadonlySet<string>,
-  options?: { initialTasks?: boolean },
+  options?: { initialTasks?: boolean; revision?: number },
 ): DesktopTitleResult {
   const { location, viewState, tasks, activity, ...coreToolbar } = report;
-  let payload = fitCorePayload(coreToolbar);
+  let payload = fitCorePayload(coreToolbar, options?.revision);
 
   const validLocation = boundedLocation(location);
 
