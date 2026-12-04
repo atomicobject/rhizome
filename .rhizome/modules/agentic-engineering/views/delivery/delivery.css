@@ -25,24 +25,33 @@ body:has(.aed-page) {
   line-height: 1.45;
   color: var(--text);
 }
+/* The reset sits at class weight (:where) and before every spacing rule, so the page rhythm below
+   and the kit's rendered Markdown (.markdown p, ul, ol, h2) both win over it. */
+.aed-page :where(h1, h2, h3, p, ul, ol, dl, dd, figure) {
+  margin: 0;
+}
+.aed-page :where(ul, ol) {
+  padding: 0;
+  list-style: none;
+}
 .aed-page > * + * {
   margin-top: 18px;
 }
-.aed-page h1,
-.aed-page h2,
-.aed-page h3,
-.aed-page p,
-.aed-page ul,
-.aed-page ol,
-.aed-page dl,
-.aed-page dd,
-.aed-page figure {
-  margin: 0;
+/* Rendered Markdown keeps its lists, paragraphs and checkboxes, in the product's sans headings. */
+.aed-page .markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-family: var(--font-sans);
+  letter-spacing: normal;
 }
-.aed-page ul,
-.aed-page ol {
-  padding: 0;
-  list-style: none;
+.aed-page .markdown :is(h1, h2) {
+  font-size: 15px;
+  font-weight: 600;
+}
+.aed-page .markdown :is(h3, h4, h5, h6) {
+  font-size: 14px;
+  font-weight: 600;
+}
+.aed-page .rz-facts-list {
+  margin-left: 0;
 }
 .aed-page :focus-visible {
   outline: 2px solid var(--focus-ring, var(--ring));
@@ -66,9 +75,10 @@ body:has(.aed-page) {
 }
 .aed-tabs {
   display: flex;
-  flex-wrap: wrap;
   gap: 0 22px;
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
   border-bottom: 1px solid var(--border);
 }
 .aed-tab {
@@ -180,6 +190,13 @@ button.aed-title {
 .aed-cap + *,
 * + .aed-cap {
   margin-top: 8px;
+}
+/* Every tab opens the same distance under its tab bar, and groups stand clear of their caption. */
+.aed-page > .aed-tabs + * {
+  margin-top: 16px;
+}
+.aed-cap + .aed-group {
+  margin-top: 14px;
 }
 .aed-clamp {
   display: -webkit-box;

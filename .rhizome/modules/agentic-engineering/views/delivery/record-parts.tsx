@@ -62,6 +62,7 @@ export const MarkdownBody = ({ source }: { source: string }) => (
 
 /** A Markdown section folded behind its heading. */
 export function Fold({
+  id,
   title,
   body,
   note,
@@ -69,6 +70,7 @@ export function Fold({
   onToggle,
   children,
 }: {
+  id?: string;
   title: string;
   body?: string | null;
   note?: ReactNode;
@@ -79,6 +81,7 @@ export function Fold({
   if (!body && !children) return null;
   return (
     <details
+      id={id}
       className="aed-fold"
       open={open}
       onToggle={(e) => onToggle?.((e.target as HTMLDetailsElement).open)}

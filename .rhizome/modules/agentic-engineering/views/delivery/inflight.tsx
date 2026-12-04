@@ -3,7 +3,7 @@
 import { effortPosition, gateTrack, liveEntry } from "./lib/model.mjs";
 import { closeEffort, resumeEffort, reviewChange } from "./lib/requests.mjs";
 import type { Context, Effort } from "./data.tsx";
-import { EffortLink, GateTrack, Request, ViewLink, VIEW, plural } from "./parts.tsx";
+import { EffortLink, GateTrack, RowRequest, ViewLink, VIEW, plural } from "./parts.tsx";
 
 export const FLIGHT = [
   { key: "in-review", label: "In review" },
@@ -56,11 +56,13 @@ export function FlightItem({ ctx, row }: { ctx: Context; row: FlightRow }) {
         </EffortLink>
         <span className="aed-id">{effort.id}</span>
         <span className="aed-row-end">
-          <GateTrack gates={gateTrack(effort, ctx)} />
+          <GateTrack gates={gateTrack(effort, ctx)} next />
         </span>
       </div>
       <p className="aed-row-meta">
-        <span className="aed-tag">{position.label}</span>
+        {position.key === "on-branch" && position.label !== "On a branch" && (
+          <span className="aed-tag">{position.label.replace(/^On a branch, /, "")}</span>
+        )}
         {refName && <span className="aed-id">{refName}</span>}
         {pr && (
           <a className="aed-pl" href={pr.url} target="_blank" rel="noreferrer">
@@ -69,10 +71,18 @@ export function FlightItem({ ctx, row }: { ctx: Context; row: FlightRow }) {
           </a>
         )}
         <span>{position.reason}</span>
+        <RowRequest
+          text={requestFor(row)}
+          draft={position.key !== "in-review"}
+          label={
+            position.key === "in-review"
+              ? "Check it is ready to merge"
+              : position.key === "landed-open"
+                ? "Close it"
+                : "Resume it"
+          }
+        />
       </p>
-      <div className="aed-acts">
-        <Request text={requestFor(row)} draft={position.key !== "in-review"} />
-      </div>
     </li>
   );
 }

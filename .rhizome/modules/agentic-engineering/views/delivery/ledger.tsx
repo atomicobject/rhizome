@@ -189,7 +189,7 @@ export function LedgerTab({ ctx }: { ctx: Context }) {
               <th>Spec</th>
               <th>Stories</th>
               <th>Efforts, {day(dates[0])} to now</th>
-              <th className="aed-r">Open</th>
+              <th className="aed-r">Open stories</th>
               <th className="aed-r">Touched</th>
             </tr>
           </thead>
@@ -219,7 +219,7 @@ export function LedgerTab({ ctx }: { ctx: Context }) {
                 <td data-label="Efforts">
                   <Ticks row={r} from={from} to={to} />
                 </td>
-                <td data-label="Open" className="aed-r">
+                <td data-label="Open stories" className="aed-r">
                   {r.open}
                 </td>
                 <td data-label="Touched" className="aed-r">

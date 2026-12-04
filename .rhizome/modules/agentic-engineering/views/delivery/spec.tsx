@@ -172,7 +172,7 @@ function Story({
           return (
             <span key={e.path}>
               <EffortLink effort={e} refName={entry?.ref.name}>
-                {e.id}
+                {e.name}
               </EffortLink>
               {pr ? ` ${pr}` : ""}
             </span>
@@ -180,7 +180,7 @@ function Story({
         })}
       </div>
       {criteria.length > 0 && (
-        <details className="aed-fold" open={focused || criteria.length <= 6}>
+        <details className="aed-fold" open={focused}>
           <summary>
             Acceptance criteria <span className="aed-muted">{criteria.length}</span>
           </summary>
@@ -202,16 +202,41 @@ function Story({
   );
 }
 
+/** The efforts that froze this spec's stories, oldest first, on one compact list. */
 function Lineage({ ctx, specId }: { ctx: Context; specId: string }) {
   const row = ledgerRows(ctx).find((r) => r.id === specId);
-  if (!row?.efforts.length) return <p className="aed-cap">No effort has touched this spec.</p>;
+  if (!row?.efforts.length)
+    return (
+      <Section title="Efforts that touched it" count={0}>
+        <p className="aed-cap">No effort has frozen a story from this spec.</p>
+      </Section>
+    );
+  const dates = row.efforts.map((e) => e.date).filter(Boolean).sort();
   return (
-    <ol className="aed-rows">
+    <Section
+      title="Efforts that touched it"
+      count={row.efforts.length}
+      caption={
+        dates.length > 1 ? `From ${day(dates[0])} to ${day(dates[dates.length - 1])}.` : undefined
+      }
+    >
+      <LineageRows row={row} ctx={ctx} />
+    </Section>
+  );
+}
+
+function LineageRows({
+  ctx,
+  row,
+}: {
+  ctx: Context;
+  row: { efforts: { path: string; name: string; date: string | null }[] };
+}) {
+  return (
+    <ol className="aed-rows aed-lineage">
       {row.efforts.map((e) => (
         <li key={e.path} className="aed-row-head">
-          <span className="aed-num aed-muted" style={{ minWidth: 48 }}>
-            {day(e.date)}
-          </span>
+          <span className="aed-num aed-muted aed-lineage-day">{day(e.date)}</span>
           <RecordLink path={e.path}>{e.name}</RecordLink>
           <span className="aed-faint">{ctx.positions.get(e.path)?.label}</span>
         </li>
@@ -246,20 +271,16 @@ export default function SpecPage() {
   const decisions = spec?.decisions?.decisions ?? [];
   const questions = questionsOf(spec?.openQuestions?.content);
   const locator = { id: spec?.id, title: spec?.title, path };
-  const ready = ctx
-    ? stories.filter(
-        (s) => storyState({ ...s, specId: spec?.id ?? "", n: 0, path }, ctx).key === "ready",
-      )
-    : [];
+  const retired = spec?.specStatus === "archived" || spec?.specStatus === "superseded";
+  const ready =
+    ctx && !retired
+      ? stories.filter(
+          (s) => storyState({ ...s, specId: spec?.id ?? "", n: 0, path }, ctx).key === "ready",
+        )
+      : [];
   return (
     <main className="aed-page">
       <RecordPage
-        kind={
-          <span className="aed-tag">
-            {kindLabel(spec?.ref.typeName ?? (context.kind === "node" ? context.type : "Spec"))}{" "}
-            spec
-          </span>
-        }
         title={spec?.title ?? "Spec"}
         wrapTitle
         status={sectionStatus(own)}
@@ -267,10 +288,17 @@ export default function SpecPage() {
         facts={
           spec && (
             <Facts>
-              <Fact value={spec.id} />
-              <Fact value={spec.specStatus}>status</Fact>
+              <span className="rz-fact aed-id">{spec.id}</span>
+              <span className="rz-fact">
+                {kindLabel(spec.ref.typeName ?? (context.kind === "node" ? context.type : "Spec"))}{" "}
+                spec, <b>{spec.specStatus}</b>
+              </span>
               <Fact value={stories.length}>{stories.length === 1 ? "story" : "stories"}</Fact>
-              {spec.lastUpdated && <Fact value={day(spec.lastUpdated)}>updated</Fact>}
+              {spec.lastUpdated && (
+                <span className="rz-fact">
+                  Updated <b>{day(spec.lastUpdated)}</b>
+                </span>
+              )}
               {spec.successor && (
                 <span className="rz-fact">
                   succeeded by{" "}
@@ -293,14 +321,9 @@ export default function SpecPage() {
         }
         aside={
           ctx && spec?.id ? (
-            <>
-              <Section title="Where it sits">
-                <Locator ctx={ctx} specId={spec.id} />
-              </Section>
-              <Section title="Efforts that touched it">
-                <Lineage ctx={ctx} specId={spec.id} />
-              </Section>
-            </>
+            <Section title="Where it sits" caption="Every spec by kind; this one is marked.">
+              <Locator ctx={ctx} specId={spec.id} />
+            </Section>
           ) : null
         }
       >
@@ -320,9 +343,15 @@ export default function SpecPage() {
                   })}
                 />
               </div>
+              {ctx && spec.id && <Lineage ctx={ctx} specId={spec.id} />}
               {stories.length > 0 && (
                 <Section
                   title="Stories"
+                  caption={
+                    focusStory
+                      ? undefined
+                      : "Criteria fold under each story; a story opened from a link shows its own."
+                  }
                   count={stories.length}
                   controls={
                     ready.length > 0 && (

@@ -72,7 +72,7 @@ body:has(.aep-panel) {
 .aep-aside {
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 50%;
+  max-width: 40%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -86,6 +86,19 @@ body:has(.aep-panel) {
 }
 .aep-gates {
   padding: 2px 8px;
+}
+/* Gate marks on the chrome surface: chrome ink, not page ink, in both appearances. */
+.aep-panel .aed-gate-yes {
+  background: var(--chrome-text);
+}
+.aep-panel .aed-gate-no {
+  border-color: var(--chrome-muted);
+}
+.aep-panel .aed-gate-unknown {
+  background: color-mix(in srgb, var(--chrome-muted) 55%, transparent);
+}
+.aep-panel .aed-gate-next {
+  color: var(--chrome-muted);
 }
 .aep-panel .aep-input {
   box-sizing: border-box;

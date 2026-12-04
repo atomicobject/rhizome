@@ -3,15 +3,18 @@
 // decision opens inside its owning spec or effort, at that item.
 import { useEffect } from "react";
 import { Section, sectionStatus, useGraphQL, useMarkReady } from "@rhizome/kit";
+import { retiredSpec } from "./lib/model.mjs";
 import { recordDecision, settleDecision } from "./lib/requests.mjs";
 import { useDelivery, type Context } from "./data.tsx";
 import {
   AreaHeader,
   AreaTabs,
+  InlineText,
   Notices,
   Page,
   RecordLink,
   Request,
+  RowRequest,
   VIEW,
   ViewLink,
   day,
@@ -28,6 +31,7 @@ type RefDoc = {
 };
 type SpecQuestions = {
   id: string;
+  specStatus?: string | null;
   title: string;
   ref: { notePath: string };
   openQuestions?: { content?: string | null } | null;
@@ -42,19 +46,31 @@ const SPEC_TYPES = [
 ];
 const EXTRA = `query AgenticEngineeringDecisionSources {
   referenceDoc(first: 2000) { title summary lastVerified ref { notePath } }
-  specLike(first: 5000) { id ... on Node { title ref { notePath } } ${SPEC_TYPES.map((t) => `... on ${t} { openQuestions { content } }`).join(" ")} }
+  specLike(first: 5000) { id specStatus ... on Node { title ref { notePath } } ${SPEC_TYPES.map((t) => `... on ${t} { openQuestions { content } }`).join(" ")} }
 }`;
 
-/** Open questions as their list items, or the whole section when it is prose. */
+/** An item that records an answer rather than asking: "None.", "Resolved 2026-10-25: …", "Drew accepted …". */
+const SETTLED =
+  /^(\*\*|_)*(none|n\/a|nothing|no (open|blocking|product|discretionary)|resolved|decided|answered|settled|closed)\b|^\w+ (accepted|approved|decided|resolved|settled)\b/i;
+
+/**
+ * The questions still open in a spec's Open Questions section: its top-level list items that ask
+ * something, or, when it is prose, the paragraphs that ask a question or carry a [TODO marker. A
+ * section that says nothing is open counts for nothing.
+ */
 export function questionsOf(content: string | null | undefined) {
-  const body = String(content ?? "")
+  const lines = String(content ?? "")
     .split("\n")
-    .filter((l) => !/^#{1,6}\s/.test(l))
+    .filter((l) => !/^#{1,6}\s/.test(l));
+  const items = lines
+    .filter((l) => /^([-*]|\d+\.)\s+\S/.test(l))
+    .map((l) => l.replace(/^([-*]|\d+\.)\s+/, "").trim());
+  if (items.length) return items.filter((t) => !SETTLED.test(t));
+  return lines
     .join("\n")
-    .trim();
-  if (!body || /^(none|n\/a|no open questions)\.?$/i.test(body)) return [];
-  const items = body.split("\n").filter((l) => /^\s*([-*]|\d+\.)\s+\S/.test(l));
-  return items.length ? items.map((l) => l.replace(/^\s*([-*]|\d+\.)\s+/, "").trim()) : [body];
+    .split(/\n\s*\n/)
+    .map((t) => t.trim())
+    .filter((t) => t && !SETTLED.test(t) && /\?|\[TODO/i.test(t));
 }
 
 /** The decision's owner opens on its Delivery page with the decision focused. */
@@ -118,6 +134,7 @@ export default function DecisionsArea() {
     ...records.map((doc) => ({ date: doc.lastVerified ?? "", d: null as Decision | null, doc })),
   ].sort((a, b) => b.date.localeCompare(a.date));
   const questions = (extra.data?.specLike ?? [])
+    .filter((s) => !retiredSpec({ status: s.specStatus ?? "" }))
     .map((s) => ({ s, items: questionsOf(s.openQuestions?.content) }))
     .filter((q) => q.items.length);
   const tabs = [
@@ -136,9 +153,13 @@ export default function DecisionsArea() {
       <AreaHeader title="Decisions">
         {ctx && (
           <>
-            <ViewLink view={VIEW.decisions} params={{ tab: "waiting" }}>
-              {waiting.length} proposed
-            </ViewLink>
+            {waiting.length ? (
+              <ViewLink view={VIEW.decisions} params={{ tab: "waiting" }}>
+                {waiting.length} proposed
+              </ViewLink>
+            ) : (
+              "None proposed"
+            )}
             ,{" "}
             <ViewLink view={VIEW.decisions} params={{ tab: "log" }}>
               {plural(log.length, "recorded decision")}
@@ -209,27 +230,27 @@ export default function DecisionsArea() {
         <>
           <p className="aed-cap">
             {questions.length
-              ? "The Open Questions section of each spec, as written."
-              : "No spec lists an open question."}
+              ? "Questions still open in each active spec's Open Questions section. Items that record an answer (None, Resolved, accepted) are left out, as are archived and superseded specs."
+              : "No active spec lists an open question."}
           </p>
           {questions.map(({ s, items }) => (
-            <section key={s.id} className="aed-group" aria-label={s.title}>
+            <section key={s.id} className="aed-group aed-questions" aria-label={s.title}>
               <h3 className="aed-group-head">
                 <RecordLink path={s.ref.notePath}>{s.title}</RecordLink>
                 <span className="aed-id">{s.id}</span>
-                <span className="aed-row-end">
-                  <Request
-                    text={recordDecision(
-                      { id: s.id, title: s.title, path: s.ref.notePath },
-                      items[0],
-                    )}
-                  />
-                </span>
               </h3>
               <ul className="aed-rows">
                 {items.map((q) => (
-                  <li key={q} className="aed-prose">
-                    {q}
+                  <li key={q} className="aed-row-head">
+                    <span className="aed-prose">
+                      <InlineText text={q} />
+                    </span>
+                    <span className="aed-row-end">
+                      <RowRequest
+                        label="Decide it"
+                        text={recordDecision({ id: s.id, title: s.title, path: s.ref.notePath }, q)}
+                      />
+                    </span>
                   </li>
                 ))}
               </ul>

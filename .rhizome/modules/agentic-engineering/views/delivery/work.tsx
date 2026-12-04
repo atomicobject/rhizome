@@ -18,10 +18,11 @@ export function WorkArea() {
   }, [ctx, markReady]);
   const flights = ctx ? flightRows(ctx) : [];
   const owed = ctx ? owedChecks(ctx).length : 0;
+  const owedRead = ctx?.reads.owed ?? true;
   const landed = ctx ? cadence(ctx).landed : 0;
   const tabs = [
     { value: "inflight", label: "In flight", count: flights.length },
-    { value: "owed", label: "Owed checks", count: owed },
+    { value: "owed", label: "Owed checks", count: owedRead ? owed : undefined },
     { value: "shipped", label: "Shipped", count: landed },
   ];
   const none = ctx && !ctx.efforts.length;
@@ -40,7 +41,7 @@ export function WorkArea() {
             </ViewLink>
             ,{" "}
             <ViewLink view={VIEW.work} params={{ tab: "owed" }}>
-              {plural(owed, "check")} owed
+              {owedRead ? `${plural(owed, "check")} owed` : "owed checks not read"}
             </ViewLink>{" "}
             on landed work, and{" "}
             <ViewLink view={VIEW.work} params={{ tab: "shipped" }}>

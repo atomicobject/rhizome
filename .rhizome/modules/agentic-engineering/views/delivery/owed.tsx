@@ -1,37 +1,45 @@
-// Owed checks: the open action items carried by effort notes, grouped by kind, overdue first.
+// Owed checks: the open action items carried by effort notes, grouped by effort, overdue first.
 // A kind comes from the item's bold prefix; one read from its wording is labelled inferred.
+// Click-throughs and decisions are the checks only a person can do (review-and-approval policy).
 import { Segmented, useViewParams, usePageNavigation } from "@rhizome/kit";
-import { owedChecks } from "./lib/model.mjs";
-import { owedCheck } from "./lib/requests.mjs";
+import { humanOnly, owedChecks } from "./lib/model.mjs";
+import { owedCheck, owedChecksOn } from "./lib/requests.mjs";
 import type { Context, User } from "./data.tsx";
-import { RecordLink, Request, day, plural } from "./parts.tsx";
+import { InlineText, RecordLink, Request, RowRequest, day, plural } from "./parts.tsx";
 
 export type OwedRow = ReturnType<typeof owedChecks>[number];
 
-function OwedItem({ row }: { row: OwedRow }) {
+const kindLabel = (k: string) => k[0].toUpperCase() + k.slice(1);
+
+/** One check; `from` names its effort when the list is not already grouped by effort. */
+function OwedItem({ row, from }: { row: OwedRow; from?: boolean }) {
   const { item, effort } = row;
   return (
     <li>
-      <p>{row.text}</p>
+      <p>
+        <InlineText text={row.text} />
+      </p>
       <div className="aed-row-meta">
-        {row.inferred && <span className="aed-tag aed-tag-dashed">{row.kind}, inferred</span>}
-        {row.overdue && <span className="aed-tag">overdue</span>}
-        <span>
-          From{" "}
-          <RecordLink path={effort.path} className="aed-title">
-            {effort.name}
-          </RecordLink>
+        <span className={row.inferred ? "aed-tag aed-tag-dashed" : "aed-tag"}>
+          {kindLabel(row.kind)}
+          {row.inferred ? ", inferred" : ""}
         </span>
-        {row.pr && <span>{row.pr}</span>}
+        {from && (
+          <span>
+            From{" "}
+            <RecordLink path={effort.path} className="aed-title">
+              {effort.name}
+            </RecordLink>
+          </span>
+        )}
         <span>{item.assignee ? item.assignee.name : "No assignee"}</span>
-        <span>
-          {item.due
-            ? `due ${day(item.due)}`
-            : row.landedAt
-              ? `landed ${day(row.landedAt)}`
-              : "not landed"}
-        </span>
-        <Request
+        {item.due && (
+          <span>
+            {row.overdue ? "overdue, " : ""}due {day(item.due)}
+          </span>
+        )}
+        <RowRequest
+          label={humanOnly(row.kind) ? "Get the steps" : "Settle it"}
           text={owedCheck(
             { id: effort.id, title: effort.name, path: effort.path },
             row.text,
@@ -43,7 +51,7 @@ function OwedItem({ row }: { row: OwedRow }) {
   );
 }
 
-/** A short preview for Home: the oldest overdue checks first. */
+/** A short list of checks, as on an effort page. */
 export function OwedPreview({ rows, limit = 4 }: { rows: OwedRow[]; limit?: number }) {
   return (
     <ul className="aed-rows">
@@ -54,16 +62,17 @@ export function OwedPreview({ rows, limit = 4 }: { rows: OwedRow[]; limit?: numb
   );
 }
 
-/** Work › Owed checks: grouped by kind, with a Mine/Everyone toggle when the current user resolves. */
+/** Work › Owed checks: grouped by effort, with Mine/Everyone and an only-you filter. */
 export function OwedTab({ ctx, user }: { ctx: Context; user: User | null }) {
   const params = useViewParams();
   const nav = usePageNavigation();
   const who = user && params.who !== "everyone" ? "mine" : "everyone";
-  const rows = owedChecks(ctx, { user: who === "mine" ? (user?.path ?? null) : null });
-  const everyone = who === "mine" ? owedChecks(ctx).length : rows.length;
-  const kinds = [...new Set(rows.map((r) => r.kind))].sort(
-    (a, b) => rows.filter((r) => r.kind === b).length - rows.filter((r) => r.kind === a).length,
-  );
+  const human = params.only === "you";
+  const mine = owedChecks(ctx, { user: who === "mine" ? (user?.path ?? null) : null });
+  const rows = human ? mine.filter((r) => humanOnly(r.kind)) : mine;
+  const everyone = who === "mine" ? owedChecks(ctx).length : mine.length;
+  const byEffort = new Map<string, OwedRow[]>();
+  for (const r of rows) byEffort.set(r.effort.path, [...(byEffort.get(r.effort.path) ?? []), r]);
   return (
     <>
       <div className="aed-filters">
@@ -76,34 +85,67 @@ export function OwedTab({ ctx, user }: { ctx: Context; user: User | null }) {
               nav.setViewParams({ who: value === "everyone" ? "everyone" : null })
             }
             options={[
-              { value: "mine", label: "Mine", count: who === "mine" ? rows.length : undefined },
+              { value: "mine", label: "Mine", count: who === "mine" ? mine.length : undefined },
               { value: "everyone", label: "Everyone", count: everyone },
             ]}
           />
         )}
-        <span>
-          Overdue first: past the due date, or landed more than two weeks ago with no due date.
-        </span>
+        <Segmented
+          label="Kinds"
+          value={human ? "human" : "all"}
+          onChange={(value) => nav.setViewParams({ only: value === "human" ? "you" : null })}
+          options={[
+            { value: "all", label: "Every kind", count: mine.length },
+            {
+              value: "human",
+              label: "Only you can do",
+              count: mine.filter((r) => humanOnly(r.kind)).length,
+            },
+          ]}
+        />
       </div>
-      {!rows.length ? (
+      <p className="aed-cap">
+        By effort, overdue first: past the due date, or landed more than two weeks ago with no due
+        date. Click-throughs and decisions are the checks only a person can do.
+      </p>
+      {!ctx.reads.owed ? (
         <p className="aed-cap">
-          {who === "mine"
-            ? `No open checks are assigned to ${user?.name}. Everyone together has ${plural(everyone, "open check")}.`
-            : "No effort note carries an open action item."}
+          Owed checks were not read, so none are listed: {ctx.reads.owedReason}.
+        </p>
+      ) : !rows.length ? (
+        <p className="aed-cap">
+          {human
+            ? "No click-through or decision is owed."
+            : who === "mine"
+              ? `No open checks are assigned to ${user?.name}. Everyone together has ${plural(everyone, "open check")}.`
+              : "No effort note carries an open action item."}
         </p>
       ) : (
-        kinds.map((kind) => {
-          const items = rows.filter((r) => r.kind === kind);
+        [...byEffort].map(([path, items]) => {
+          const { effort, pr, landedAt } = items[0];
+          const overdue = items.filter((r) => r.overdue).length;
           return (
-            <section key={kind} className="aed-group" aria-label={kind}>
+            <section key={path} className="aed-group" aria-label={effort.name}>
               <h3 className="aed-group-head">
-                {kind[0].toUpperCase() + kind.slice(1)}
+                <RecordLink path={path}>{effort.name}</RecordLink>
+                <span className="aed-id">{effort.id}</span>
                 <span className="aed-muted">
-                  {items.length}
-                  {items.some((r) => r.overdue)
-                    ? `, ${items.filter((r) => r.overdue).length} overdue`
-                    : ""}
+                  {plural(items.length, "check")}
+                  {overdue ? `, ${overdue} overdue` : ""}
+                  {landedAt
+                    ? ` · landed ${day(landedAt)}`
+                    : effort.onDefault
+                      ? " · landed, date not read"
+                      : " · not landed"}
+                  {pr ? ` in ${pr}` : ""}
                 </span>
+                <Request
+                  text={owedChecksOn(
+                    { id: effort.id, title: effort.name, path },
+                    items.map((r) => r.text),
+                  )}
+                  label={items.length > 1 ? `All ${items.length}` : undefined}
+                />
               </h3>
               <ul className="aed-rows">
                 {items.map((r) => (

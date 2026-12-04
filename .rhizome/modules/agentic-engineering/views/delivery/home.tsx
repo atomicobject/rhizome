@@ -1,26 +1,37 @@
-// Delivery Home, the lead's desk (SPEC-0143 US1): what needs a person now, ranked by fixed
-// signals; work in flight; checks only a person can do; the contracts at a glance; and, last,
-// what landed since the newest release.
+// Delivery Home, the lead's desk (SPEC-0143 US1): the facts that open their lists; what needs a
+// person now, ranked by fixed signals with long signals rolled into one row; the pull requests and
+// branches waiting on review; the checks only a person can do; the contracts at a glance; and,
+// last, what landed since the newest release.
 import { useEffect } from "react";
 import { Section, sectionStatus, useActionQuery, useMarkReady } from "@rhizome/kit";
 import {
   NEEDS_YOU_LIMIT,
+  NEEDS_YOU_PER_SIGNAL,
+  gateTrack,
+  humanOnly,
+  liveEntry,
   needsYou,
   owedChecks,
+  prBlockers,
+  readyBySpec,
   releaseWindow,
   storyState,
   upkeep,
 } from "./lib/model.mjs";
-import { modelRequest, startSpecifying } from "./lib/requests.mjs";
+import { modelRequest, owedCheck, startSpecifying } from "./lib/requests.mjs";
 import { useCurrentUser, useDelivery, type Context, type User } from "./data.tsx";
-import { FlightList, flightRows } from "./inflight.tsx";
-import { OwedPreview } from "./owed.tsx";
+import { flightRows, type FlightRow } from "./inflight.tsx";
+import type { OwedRow } from "./owed.tsx";
 import {
   AreaHeader,
+  EffortLink,
+  GateTrack,
+  InlineText,
   Notices,
   Page,
   RecordLink,
   Request,
+  RowRequest,
   StateMark,
   VIEW,
   ViewLink,
@@ -29,14 +40,59 @@ import {
 } from "./parts.tsx";
 
 type Row = ReturnType<typeof needsYou>["rows"][number];
+type Target = { path?: string; ref?: string | null; url?: string; list?: string };
 
-/** Where a Needs-you row opens: its record, its decision inside its owner, or the settle list. */
+/** Lists a rolled-up row opens: the area tab that holds exactly its records. */
+const LISTS: Record<string, { view: string; params: Record<string, string>; label: string }> = {
+  delivered: { view: VIEW.upkeep, params: { tab: "settle" }, label: "Open the stories to settle" },
+  owed: { view: VIEW.work, params: { tab: "owed" }, label: "Open the owed checks" },
+  decisions: { view: VIEW.decisions, params: { tab: "waiting" }, label: "Open the decisions" },
+  "in-review": {
+    view: VIEW.work,
+    params: { tab: "inflight", position: "in-review" },
+    label: "Open the pull requests",
+  },
+  "landed-open": {
+    view: VIEW.work,
+    params: { tab: "inflight", position: "landed-open" },
+    label: "Open the landed efforts",
+  },
+  "on-branch": {
+    view: VIEW.work,
+    params: { tab: "inflight", position: "on-branch" },
+    label: "Open the branches",
+  },
+};
+
+/** What a row's request asks for, in words, so the control names its action. */
+function asks(row: Row) {
+  const many = Boolean((row.target as Target).list);
+  switch (row.signal) {
+    case "merge-ready":
+      return many ? "Check they are ready to merge" : "Check it is ready to merge";
+    case "decision":
+      return many ? "Go through the decisions" : "Talk the decision through";
+    case "owed":
+      return (row.count ?? 1) > 1 ? "Settle the checks" : "Settle the check";
+    case "pr-blocked":
+      return row.request.route === "close" ? "Close it on the branch" : "Unblock it";
+    case "landed-open":
+      return many ? "Close them" : "Close it";
+    case "quiet-branch":
+      return "Ask where it stands";
+    default:
+      return "Preview the settle";
+  }
+}
+
+/** Where a Needs-you row opens: its list, its decision inside its owner, or its record. */
 function RowTarget({ ctx, row }: { ctx: Context; row: Row }) {
-  const target = row.target as { path?: string; ref?: string | null; url?: string; list?: string };
-  if (target.list === "delivered")
+  const target = row.target as Target;
+  const list = target.list ? LISTS[target.list] : null;
+  if (list)
     return (
-      <ViewLink view={VIEW.upkeep} params={{ tab: "settle" }}>
-        Open the stories to settle
+      <ViewLink view={list.view} params={list.params}>
+        {list.label}
       </ViewLink>
     );
   if (!target.path) return null;
@@ -59,7 +115,7 @@ function RowTarget({ ctx, row }: { ctx: Context; row: Row }) {
       </ViewLink>
     ) : (
       <RecordLink path={target.path} className="aed-pl">
-        Open the {row.signal === "owed" ? "effort" : "record"}
+        Open the effort
       </RecordLink>
     );
   return (
@@ -100,45 +156,55 @@ function NeedsYou({
     <Section
       title="Needs you"
       count={rows.length + hidden}
-      caption={`${user ? `For ${user.name}, with unassigned work. ` : ""}Ranked by fixed signals: changes ready to merge, decisions waiting, owed checks (overdue first), changes not ready, landed efforts still open, quiet branches, then stories to settle. At most ${NEEDS_YOU_LIMIT} show${hidden ? `; ${hidden} more wait behind them` : ""}.`}
+      caption={`${user ? `For ${user.name}, with unassigned work. ` : ""}In a fixed order: changes ready to merge, decisions, owed checks, changes not ready, landed efforts still open, quiet branches, stories to settle. A signal with more than ${NEEDS_YOU_PER_SIGNAL} rows becomes one row that opens its list${hidden ? `; ${hidden} more wait behind the first ${NEEDS_YOU_LIMIT}` : ""}.`}
     >
       <ol className="aed-moves">
-        {rows.map((row, i) => (
-          <li key={row.key}>
-            <span className="aed-move-n">{i + 1}</span>
-            <div>
-              <h3 className="aed-move-title">{row.title}</h3>
-              <p className="aed-move-reason">{row.reason}</p>
-              <div className="aed-acts">
-                <RowTarget ctx={ctx} row={row} />
-                <Request
-                  text={modelRequest(
-                    row.request,
-                    row.target.path
-                      ? [
-                          {
-                            path: row.target.path,
-                            ref: (row.target as { ref?: string | null }).ref ?? null,
-                          },
-                        ]
-                      : [],
-                  )}
-                />
+        {rows.map((row, i) => {
+          const target = row.target as Target;
+          return (
+            <li key={row.key}>
+              <span className="aed-move-n">{i + 1}</span>
+              <div>
+                <h3 className="aed-move-title">
+                  <InlineText text={row.title} />
+                </h3>
+                <p className="aed-move-reason">
+                  <InlineText text={row.reason} />
+                </p>
+                <div className="aed-acts">
+                  <RowTarget ctx={ctx} row={row} />
+                  <RowRequest
+                    shown
+                    label={asks(row)}
+                    draft={row.signal !== "merge-ready" && row.signal !== "quiet-branch"}
+                    text={modelRequest(
+                      row.request,
+                      target.path ? [{ path: target.path, ref: target.ref ?? null }] : [],
+                    )}
+                  />
+                </div>
               </div>
-            </div>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ol>
     </Section>
   );
 }
 
-/** The facts strip: each figure opens exactly the list it counts. */
-function Facts({ ctx, ghRead }: { ctx: Context; ghRead: boolean }) {
-  const flights = flightRows(ctx);
-  const review = flights.filter((r) => r.position.key === "in-review").length;
-  const owed = owedChecks(ctx);
-  const proposed = ctx.portfolio.decisions.filter((d) => d.status === "proposed").length;
+/** The facts strip: each figure opens exactly the list it counts; zeros are faint. */
+function Facts({
+  ctx,
+  ghRead,
+  owed,
+  human,
+}: {
+  ctx: Context;
+  ghRead: boolean;
+  owed: OwedRow[];
+  human: OwedRow[];
+}) {
+  const review = flightRows(ctx).filter((r) => r.position.key === "in-review").length;
   const settle = ctx.portfolio.stories.filter((s) => storyState(s, ctx).key === "delivered");
   const unclosed = upkeep(ctx).unclosed;
   const latest = releaseWindow(ctx).efforts[0] ?? null;
@@ -149,7 +215,12 @@ function Facts({ ctx, ghRead }: { ctx: Context; ghRead: boolean }) {
     view: string,
     params: Record<string, string>,
   ) => (
-    <ViewLink view={view} params={params} className="aed-fact" label={`${value} ${label}, ${sub}`}>
+    <ViewLink
+      view={view}
+      params={params}
+      className={`aed-fact${value === 0 ? " aed-fact-zero" : ""}`}
+      label={`${value} ${label}, ${sub}`}
+    >
       <span className="aed-fact-label">{label}</span>
       <span className="aed-fact-value">{value}</span>
       <span className="aed-fact-sub">{sub}</span>
@@ -166,12 +237,18 @@ function Facts({ ctx, ghRead }: { ctx: Context; ghRead: boolean }) {
       )}
       {fact(
         "Owed checks",
-        owed.length,
-        `${owed.filter((r) => r.overdue).length} overdue`,
+        ctx.reads.owed ? owed.length : "—",
+        ctx.reads.owed ? `${owed.filter((r) => r.overdue).length} overdue` : "not read",
         VIEW.work,
         { tab: "owed", who: "everyone" },
       )}
-      {fact("Decisions waiting", proposed, "proposed", VIEW.decisions, { tab: "waiting" })}
+      {fact(
+        "Only you",
+        ctx.reads.owed ? human.length : "—",
+        ctx.reads.owed ? "click-throughs, decisions" : "not read",
+        VIEW.work,
+        { tab: "owed", who: "everyone", only: "you" },
+      )}
       {fact(
         "Stories to settle",
         settle.length,
@@ -183,7 +260,7 @@ function Facts({ ctx, ghRead }: { ctx: Context; ghRead: boolean }) {
         tab: "unclosed",
       })}
       {latest ? (
-        <RecordLink path={latest.path} className="aed-fact">
+        <RecordLink path={latest.path} className="aed-fact aed-fact-wide">
           <span className="aed-fact-label">Latest landed</span>
           <span className="aed-fact-value">{day(latest.date)}</span>
           <span className="aed-fact-sub">{latest.name}</span>
@@ -193,18 +270,166 @@ function Facts({ ctx, ghRead }: { ctx: Context; ghRead: boolean }) {
   );
 }
 
+/** The state of a change in words: the pull request's blockers, or the branch's age. */
+function changeState(ctx: Context, r: FlightRow) {
+  const entry = liveEntry(r.effort, ctx);
+  const pr = entry?.ref.pr;
+  if (pr) {
+    const blockers = prBlockers(pr, entry?.snapshot.status ?? r.effort.status);
+    return blockers.length ? blockers.join(", ") : "ready to merge";
+  }
+  return r.position.label.toLowerCase();
+}
+
+const ago = (iso: string | null | undefined, now: Date) => {
+  if (!iso) return "";
+  const d = Math.floor((now.getTime() - new Date(iso).getTime()) / 86_400_000);
+  return d <= 0 ? "today" : d === 1 ? "1 day" : d < 14 ? `${d} days` : `${Math.floor(d / 7)} weeks`;
+};
+
+/** Pull requests and branches carrying effort records: in review first, then quiet or active branches. */
+function WaitingOnYou({ ctx, rows }: { ctx: Context; rows: FlightRow[] }) {
+  const changes = rows.filter((r) => r.position.key !== "landed-open");
+  const shown = changes.slice(0, 6);
+  return (
+    <Section
+      title="Waiting on you"
+      count={changes.length}
+      caption="Pull requests and branches that carry effort records, in review first. The marks run plan (scope, approval, closed), change (pull request, checks, review), then landing (landed, owed checks)."
+      controls={
+        changes.length > shown.length ? (
+          <ViewLink view={VIEW.work} params={{ tab: "inflight" }}>
+            All {changes.length} in flight
+          </ViewLink>
+        ) : undefined
+      }
+      empty={
+        changes.length
+          ? undefined
+          : ctx.reads.git
+            ? "No pull request or branch carries an effort record."
+            : "Branches were not read, so none is listed."
+      }
+    >
+      {() => (
+        <table className="aed-table aed-waiting">
+          <thead>
+            <tr>
+              <th>Change</th>
+              <th>Effort</th>
+              <th>State</th>
+              <th>Gates</th>
+              <th className="aed-r">Last commit</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((r) => {
+              const tip = liveEntry(r.effort, ctx)?.ref.tipDate ?? null;
+              return (
+                <tr key={r.effort.path}>
+                  <td className="aed-nw">
+                    {r.pr ? (
+                      <a className="aed-pl" href={r.pr.url} target="_blank" rel="noreferrer">
+                        #{r.pr.number}
+                        {r.pr.isDraft ? " (draft)" : ""}
+                      </a>
+                    ) : (
+                      <span className="aed-muted">branch</span>
+                    )}
+                    {r.refName && <span className="aed-id aed-sub">{r.refName}</span>}
+                  </td>
+                  <td data-label="Effort">
+                    <EffortLink effort={r.effort} refName={r.refName}>
+                      {r.effort.name}
+                    </EffortLink>
+                    <span className="aed-id aed-sub">{r.effort.id}</span>
+                  </td>
+                  <td data-label="State">{changeState(ctx, r)}</td>
+                  <td data-label="Gates">
+                    <GateTrack gates={gateTrack(r.effort, ctx)} next />
+                  </td>
+                  <td data-label="Last commit" className="aed-r">
+                    {!tip
+                      ? "—"
+                      : ago(tip, ctx.now) === "today"
+                        ? "today"
+                        : `${ago(tip, ctx.now)} ago`}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </Section>
+  );
+}
+
+/** Click-throughs and decisions owed on landed work: the checks no agent can do, oldest first. */
+function OnlyYou({ rows, user }: { rows: OwedRow[]; user: User | null }) {
+  if (!rows.length) return null;
+  const shown = rows.slice(0, 5);
+  return (
+    <Section
+      title="Only you can do these"
+      count={rows.length}
+      caption={`Owed click-throughs and decisions${user ? ` for ${user.name} or no one` : ""}, overdue first. No agent can do them; an agent can give the steps and check them off once you confirm.`}
+      controls={
+        rows.length > shown.length ? (
+          <ViewLink view={VIEW.work} params={{ tab: "owed", who: "everyone", only: "you" }}>
+            All {rows.length}
+          </ViewLink>
+        ) : undefined
+      }
+    >
+      <ul className="aed-rows">
+        {shown.map((r) => (
+          <li key={r.item.ref}>
+            <p className="aed-clamp">
+              <InlineText text={r.text} />
+            </p>
+            <div className="aed-row-meta">
+              <span>{r.kind[0].toUpperCase() + r.kind.slice(1)}</span>
+              <span>
+                <RecordLink path={r.effort.path}>{r.effort.name}</RecordLink>
+              </span>
+              <span>
+                {r.overdue ? "overdue, " : ""}
+                {r.item.due
+                  ? `due ${day(r.item.due)}`
+                  : r.landedAt
+                    ? `landed ${day(r.landedAt)}`
+                    : "not landed"}
+              </span>
+              <RowRequest
+                label="Get the steps"
+                text={owedCheck(
+                  { id: r.effort.id, title: r.effort.name, path: r.effort.path },
+                  r.text,
+                  r.kind,
+                )}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
 function Contracts({ ctx }: { ctx: Context }) {
   const counts: Record<string, number> = {};
   for (const s of ctx.portfolio.stories) {
     const k = storyState(s, ctx).key;
     counts[k] = (counts[k] ?? 0) + 1;
   }
+  counts.ready = readyBySpec(ctx).reduce((n, g) => n + g.stories.length, 0);
   return (
     <Section
       title="Contracts at a glance"
-      caption={`${plural(ctx.portfolio.specs.length, "spec")} hold ${plural(ctx.portfolio.stories.length, "story", "stories")}, placed by evidence beside their authored status.`}
+      caption={`${plural(ctx.portfolio.specs.length, "spec")} hold ${plural(ctx.portfolio.stories.length, "story", "stories")}, placed by evidence beside their authored status. Ready counts leave out archived and superseded specs.`}
     >
-      <p className="aed-legend" style={{ fontSize: 14 }}>
+      <p className="aed-legend aed-legend-lg">
         <ViewLink view={VIEW.specs} params={{ tab: "ledger", state: "satisfied" }}>
           <StateMark state="satisfied" label={`${counts.satisfied ?? 0} satisfied`} />
         </ViewLink>
@@ -303,17 +528,18 @@ export default function Home() {
   const empty = ctx && !ctx.portfolio.specs.length && !ctx.efforts.length;
   const flights = ctx ? flightRows(ctx) : [];
   const user = useCurrentUser();
-  const owed = ctx ? owedChecks(ctx, { user: user?.path ?? null }) : [];
+  const owed = ctx ? owedChecks(ctx) : [];
+  const human = ctx
+    ? owedChecks(ctx, { user: user?.path ?? null }).filter((r) => humanOnly(r.kind))
+    : [];
   const needs = ctx ? needsYou(ctx, { user: user?.path ?? null }) : null;
-  // Owed checks already ranked into Needs you are not repeated below it.
-  const ranked = new Set(needs?.rows.map((r) => r.key));
-  const moreOwed = owed.filter((r) => !ranked.has(`owed:${r.item.ref}`));
   const delivered = ctx
     ? ctx.portfolio.stories.filter((s) => storyState(s, ctx).key === "delivered").length
     : 0;
+  const proposed = ctx ? ctx.portfolio.decisions.filter((d) => d.status === "proposed").length : 0;
   return (
     <Page>
-      <AreaHeader title="Delivery">
+      <AreaHeader title="Delivery" hideTitle>
         {ctx && !empty && (
           <>
             <ViewLink view={VIEW.specs}>{plural(ctx.portfolio.specs.length, "spec")}</ViewLink> hold{" "}
@@ -329,6 +555,14 @@ export default function Home() {
             <ViewLink view={VIEW.work} params={{ tab: "inflight" }}>
               {flights.length} in flight
             </ViewLink>
+            {proposed > 0 && (
+              <>
+                ;{" "}
+                <ViewLink view={VIEW.decisions} params={{ tab: "waiting" }}>
+                  {plural(proposed, "decision")} waiting
+                </ViewLink>
+              </>
+            )}
             .
           </>
         )}
@@ -342,30 +576,15 @@ export default function Home() {
         <FirstDay />
       ) : (
         <>
-          <Facts ctx={ctx} ghRead={!live.read.gh && !live.read.git && !live.read.pending} />
+          <Facts
+            ctx={ctx}
+            ghRead={!live.read.gh && !live.read.git && !live.read.pending}
+            owed={owed}
+            human={owedChecks(ctx).filter((r) => humanOnly(r.kind))}
+          />
           {needs && <NeedsYou ctx={ctx} user={user} needs={needs} />}
-          <Section
-            title="In flight"
-            count={flights.length}
-            caption="Efforts on a branch, in review, or landed and still open. The marks track scope frozen, plan approval, closed, pull request, checks, review, landed, and owed checks."
-            empty={flights.length ? undefined : "No effort is in flight."}
-          >
-            {() => <FlightList ctx={ctx} rows={flights} limit={4} />}
-          </Section>
-          {moreOwed.length > 0 && (
-            <Section
-              title="More owed checks"
-              count={moreOwed.length}
-              caption={`Checks a person owes on landed work${user ? `, assigned to ${user.name} or to no one` : ""}, overdue first, beyond those in Needs you.`}
-              controls={
-                <ViewLink view={VIEW.work} params={{ tab: "owed" }}>
-                  All {plural(owed.length, "owed check")}
-                </ViewLink>
-              }
-            >
-              <OwedPreview rows={moreOwed} />
-            </Section>
-          )}
+          <WaitingOnYou ctx={ctx} rows={flights} />
+          <OnlyYou rows={human} user={user} />
           <Contracts ctx={ctx} />
           <SinceRelease ctx={ctx} />
         </>
