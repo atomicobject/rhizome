@@ -1,6 +1,6 @@
 # Review and approval
 
-Consulted when classifying risk, finding an approver, and deciding whether a pause is wanted. Used during specification, planning, and closure.
+Consulted when classifying risk, finding an approver, reviewing a change, deciding what an authorization phrase permits, and recording owed checks. Used during specification, planning, review, and closure.
 
 ## Risk classes
 
@@ -11,6 +11,34 @@ A clear local task is everything else. It combines scope, change, and focused ve
 ## Approval
 
 An effort-driven plan needs explicit approval in chat before implementation, recorded on the effort when a current user is configured. An approved plan authorizes all covered steps: resolve routine implementation choices and continue, and ask only for a material decision outside that authority or an unauthorized destructive action.
+
+## Review stack
+
+Steps run in table order, and each round is recorded under its ledger name in the effort's Review Ledger, or in the pull request body for a local fix. Review the full diff yourself as well; for a visual change, inspect the screenshots yourself.
+
+| Step | Run | Stop when | Ledger name |
+| --- | --- | --- | --- |
+| Council, when a spec or plan asks for one | Three reviewers from different model providers score the spec, plan, or concepts out of 10 against a stated bar | Every reviewer scores about 9, or the scores plateau; the score table goes in the pull request body under `## Council review` | `council` |
+| Sol loop | The `sol-loop` skill: a GPT Sol reviewer reviews the full diff, the lead fixes accepted findings, repeat | Sol approves; 3 rounds by default, up to 5 for effort-driven or risky changes | `sol-loop` |
+| Greptile | `greptile review --json` from the branch after every push; commit fixes and rerun | It scores the current head 5/5 with no unresolved comments. When a large diff keeps producing narrower findings, Drew decides whether to stop after one final review | `greptile` |
+
+## Authorization modes
+
+| Phrase | Plan approval | Open PR | Merge |
+| --- | --- | --- | --- |
+| `full stop` | Approves the plan for the requested work; record Drew's words under Plan Approval | Yes, once the review stack and CI pass | No. Leave the pull request ready and unmerged for Drew |
+| `full send` | Approves the plan for the requested work; record Drew's words under Plan Approval | Yes | Yes, squash-merge once the merge gate below passes |
+| No phrase | Explicit approval in chat | When asked | Drew merges |
+
+## Owed check kinds
+
+| Kind | Means |
+| --- | --- |
+| Click-through | Drew walks the named screens in the packaged Rhizome Desktop app or the browser UI and confirms the behavior, with screenshots when the effort asks for them |
+| Live run | A real run that tests could not cover, such as `rzm trust` on a real repository or a scheduled task firing on its schedule |
+| Install | `make desktop-install-dev` from the primary checkout after the merge, then a check that the installed app shows the change |
+| Soak | The change runs for the named period, such as three days on the Mac mini, and its logs show no regression |
+| Decision | An open question only Drew can answer, recorded as a proposed decision |
 
 ## Pauses
 
