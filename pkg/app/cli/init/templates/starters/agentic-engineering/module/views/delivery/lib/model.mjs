@@ -138,7 +138,7 @@ export function readFrozenScope(text) {
   /** @type {Map<string, 'link' | 'text'>} */
   const found = new Map();
   const ranges = [];
-  let fence = null;
+  /** @type {string | null} */ let fence = null;
   for (const line of String(text ?? '').replace(/<!--[\s\S]*?-->/g, '').split('\n')) {
     const f = line.match(/^\s*(`{3,}|~{3,})/);
     if (f) {
@@ -223,7 +223,7 @@ export function parseFrontmatter(text) {
   /** @type {Record<string, any>} */
   const out = {};
   if (!m) return out;
-  let key = null;
+  /** @type {string | null} */ let key = null;
   for (const line of m[1].split(/\r?\n/)) {
     const item = line.match(/^\s+-\s+(.*)$/);
     if (item && key) { (out[key] = Array.isArray(out[key]) ? out[key] : []).push(unquote(item[1])); continue; }
