@@ -198,6 +198,90 @@ type AcceptanceCriterion
 }
 
 """
+Lifecycle for a recorded decision.
+"""
+enum DecisionStatus
+  @guidance(
+    meaning: "Marks whether a decision waits on a person, is in force, or was replaced.",
+    authoring: "Leave a decision `proposed` until the person who owns the call answers it. A list item without a status reads as accepted.",
+    agentImplications: "Never accept a proposed decision on a person's behalf."
+  ) {
+  proposed
+    @view(label: "Proposed", order: 10, stage: "open")
+    @guidance(
+      meaning: "The question is written down and waits on a person's answer.",
+      authoring: "Write the question and the options or recommendation; leave `by::` for the person expected to decide, or empty.",
+      agentImplications: "Surface it to a person; do not build on it as settled."
+    )
+  accepted
+    @view(label: "Accepted", order: 20, stage: "done")
+    @guidance(
+      meaning: "The decision is in force.",
+      authoring: "Record who decided and when, in their own words where possible.",
+      agentImplications: "Follow it, or raise a new proposed decision to change it."
+    )
+  superseded
+    @view(label: "Superseded", order: 90, collapsed: true, stage: "dropped")
+    @guidance(
+      meaning: "A later decision replaced this one.",
+      authoring: "Keep the item for history and link the replacement's `supersedes::` back to it.",
+      agentImplications: "Use the replacing decision instead."
+    )
+}
+
+"""
+Section holding a record's decisions. Prose without list items stays valid.
+"""
+type DecisionsSection implements Section {
+  """Decisions authored as direct list items inside the section."""
+  decisions: [Decision!]
+    @contains(shape: LIST_ITEM)
+    @guidance(
+      meaning: "The calls recorded in this section.",
+      authoring: "Write one direct list item per decision: a bold short title, then the decision. Put `status::`, `decided::`, `by::`, `question::`, `why::`, and `supersedes::` on indented continuation lines when known.",
+      agentImplications: "Treat each item as one durable decision; cite it rather than restating it."
+    )
+}
+
+"""
+One decision recorded as a list item in a `## Decisions` section of a spec, effort, or decision log.
+"""
+type Decision
+  implements Section
+  @node(locator: EMBEDDED)
+  @display(singular: "Decision", plural: "Decisions", group: "Delivery")
+  @guidance(
+    meaning: "A recorded call about intended behavior, scope, or approach, with who made it and why.",
+    authoring: "Keep the first line to the decision itself, optionally after a bold title. Add continuation fields only when known; never invent who decided or when.",
+    agentImplications: "Record a person's decision in their own words with `by::` and `decided::`. Write open questions as `proposed` and leave them for a person."
+  ) {
+  """The decision's first-line text, excluding an optional bold title prefix."""
+  summary: String @field(sourceKind: ITEM_SUMMARY)
+
+  """Indented context, options, or consequences."""
+  detail: String @field(sourceKind: ITEM_DETAIL)
+
+  """Lifecycle of the decision; absent reads as accepted."""
+  status: DecisionStatus @display(importance: KEY) @field
+
+  """Date the decision was made."""
+  decided: Date @display(importance: KEY) @field
+
+  """Person who made the call, or who is expected to make a proposed one."""
+  by: Person @link(includeBodyLinks: false, includeBacklinks: false)
+    @policy(requiresUserConfirmation: true, reason: "A decision must name the real person who made it.")
+
+  """The question the decision answers."""
+  question: String @field
+
+  """Why this option was chosen."""
+  why: String @field
+
+  """Earlier decision this one replaces, as a link to its list item."""
+  supersedes: String @display(importance: DETAIL) @field
+}
+
+"""
 Requirements subtree for a spec.
 Use this for cross-cutting, system-level, or non-story-specific constraints.
 Keep story-local "done" criteria inside each user story's Acceptance Criteria subtree.
@@ -349,6 +433,13 @@ type ProcessSpec
       authoring: "Keep only real unresolved decisions here; remove or resolve stale questions during substantive edits.",
       agentImplications: "Surface these before treating the process as fully settled."
     )
+  decisions: DecisionsSection
+    @contains(level: H2, heading: "Decisions")
+    @guidance(
+      meaning: "Calls made about this contract, with who made them and why.",
+      authoring: "Record each decision as one list item with `status::`, `decided::`, `by::`, and `why::` on continuation lines when known. Prose is valid too.",
+      agentImplications: "Check a request against accepted decisions before changing the contract, and surface proposed ones to a person instead of deciding them."
+    )
 }
 
 """
@@ -426,6 +517,13 @@ type ProductSpec
       meaning: "Unresolved product decisions.",
       authoring: "Use explicit proposed answers or decision prompts; do not hide blocking ambiguity in vague prose.",
       agentImplications: "Do not mark related stories `ready` while a blocking question remains unresolved."
+    )
+  decisions: DecisionsSection
+    @contains(level: H2, heading: "Decisions")
+    @guidance(
+      meaning: "Calls made about this contract, with who made them and why.",
+      authoring: "Record each decision as one list item with `status::`, `decided::`, `by::`, and `why::` on continuation lines when known. Prose is valid too.",
+      agentImplications: "Check a request against accepted decisions before changing the contract, and surface proposed ones to a person instead of deciding them."
     )
 }
 
@@ -507,6 +605,13 @@ type TechnicalSpec
       authoring: "Record the concrete decision needed, the leading option, and what evidence would resolve it.",
       agentImplications: "Do not proceed to implementation planning if a MUST-level technical question remains open."
     )
+  decisions: DecisionsSection
+    @contains(level: H2, heading: "Decisions")
+    @guidance(
+      meaning: "Calls made about this contract, with who made them and why.",
+      authoring: "Record each decision as one list item with `status::`, `decided::`, `by::`, and `why::` on continuation lines when known. Prose is valid too.",
+      agentImplications: "Check a request against accepted decisions before changing the contract, and surface proposed ones to a person instead of deciding them."
+    )
 }
 
 """
@@ -585,6 +690,13 @@ type ExperienceSpec
       authoring: "Record decision prompts about flows, copy, visual treatment, state behavior, or accessibility tradeoffs.",
       agentImplications: "Surface these before treating a UI plan as complete."
     )
+  decisions: DecisionsSection
+    @contains(level: H2, heading: "Decisions")
+    @guidance(
+      meaning: "Calls made about this contract, with who made them and why.",
+      authoring: "Record each decision as one list item with `status::`, `decided::`, `by::`, and `why::` on continuation lines when known. Prose is valid too.",
+      agentImplications: "Check a request against accepted decisions before changing the contract, and surface proposed ones to a person instead of deciding them."
+    )
 }
 
 """
@@ -662,6 +774,13 @@ type OperationsSpec
       meaning: "Unresolved operational decisions.",
       authoring: "Record unknowns about ownership, environment behavior, rollout sequencing, monitoring thresholds, or support expectations.",
       agentImplications: "Surface these as readiness risks."
+    )
+  decisions: DecisionsSection
+    @contains(level: H2, heading: "Decisions")
+    @guidance(
+      meaning: "Calls made about this contract, with who made them and why.",
+      authoring: "Record each decision as one list item with `status::`, `decided::`, `by::`, and `why::` on continuation lines when known. Prose is valid too.",
+      agentImplications: "Check a request against accepted decisions before changing the contract, and surface proposed ones to a person instead of deciding them."
     )
 }
 
@@ -796,6 +915,18 @@ interface Effort @display(singular: "Effort", plural: "Efforts", group: "Deliver
   """Frozen governing spec set; preserve exact selected sources."""
   governingSpecs: [SpecLike!] @link(source: "governing-specs", includeBodyLinks: false, includeBacklinks: false)
     @policy(forbidAutonomousSemanticEdits: true, editScope: "FROZEN_SNAPSHOT", reason: "Frozen normative spec input for the effort.")
+
+  """Pull requests that delivered the effort, as numbers or URLs. Supplements what Git history shows."""
+  pullRequests: [String!] @display(importance: DETAIL) @field(source: "pull-requests")
+
+  """When the effort was closed. Without it, readers fall back to the date the note landed."""
+  closedAt: DateTime @display(importance: DETAIL) @field(source: "closed-at")
+
+  """Person accountable for the effort."""
+  owner: Person @link(includeBodyLinks: false, includeBacklinks: false)
+
+  """Earlier effort this one follows up or stacks on."""
+  followsUp: Effort @display(importance: DETAIL) @link(source: "follows-up", includeBodyLinks: false, includeBacklinks: false)
 }
 
 """A file explicitly linkable as collateral within an effort workspace. Folder location establishes type only, never membership."""
@@ -877,7 +1008,17 @@ type EffortWorkspace implements Effort
   governingSpecs: [SpecLike!]! @link(source: "governing-specs", includeBodyLinks: false, includeBacklinks: false)
     @policy(forbidAutonomousSemanticEdits: true, editScope: "FROZEN_SNAPSHOT", reason: "Frozen normative spec input for the effort.")
 
+  """Pull requests that delivered the effort, as numbers or URLs. Supplements what Git history shows."""
+  pullRequests: [String!] @display(importance: DETAIL) @field(source: "pull-requests")
 
+  """When the effort was closed. Without it, readers fall back to the date the note landed."""
+  closedAt: DateTime @display(importance: DETAIL) @field(source: "closed-at")
+
+  """Person accountable for the effort."""
+  owner: Person @link(includeBodyLinks: false, includeBacklinks: false)
+
+  """Earlier effort this one follows up or stacks on."""
+  followsUp: Effort @display(importance: DETAIL) @link(source: "follows-up", includeBodyLinks: false, includeBacklinks: false)
 }
 
 """
@@ -935,9 +1076,21 @@ type EffortNote
   governingSpecs: [SpecLike!] @link(source: "governing-specs", includeBodyLinks: false, includeBacklinks: false)
     @policy(forbidAutonomousSemanticEdits: true, editScope: "FROZEN_SNAPSHOT", reason: "Frozen normative spec input for the effort.")
 
+  """Pull requests that delivered the effort, as numbers or URLs. Supplements what Git history shows."""
+  pullRequests: [String!] @display(importance: DETAIL) @field(source: "pull-requests")
+
+  """When the effort was closed. Without it, readers fall back to the date the note landed."""
+  closedAt: DateTime @display(importance: DETAIL) @field(source: "closed-at")
+
+  """Person accountable for the effort."""
+  owner: Person @link(includeBodyLinks: false, includeBacklinks: false)
+
+  """Earlier effort this one follows up or stacks on."""
+  followsUp: Effort @display(importance: DETAIL) @link(source: "follows-up", includeBodyLinks: false, includeBacklinks: false)
+
   scope: NarrativeSection @contains(level: H2, heading: "Scope", required: true)
   specSetFrozen: FrozenSpecSetSection
-    @contains(level: H2, heading: "Spec Set (Frozen)", required: true)
+    @contains(level: H2, heading: "Spec Set (Frozen)")
     @guidance(
       meaning: "Normative frozen spec input for the effort.",
       authoring: "Record the exact governing spec set and snapshot context. Do not treat this as a casual related-spec list.",
@@ -945,7 +1098,7 @@ type EffortNote
     )
     @policy(forbidAutonomousSemanticEdits: true, editScope: "FROZEN_SNAPSHOT", reason: "This section captures the frozen normative spec input for the effort.")
   storiesInScopeFrozen: FrozenStoryScopeSection
-    @contains(level: H2, heading: "Stories In Scope (Frozen)", required: true)
+    @contains(level: H2, heading: "Stories In Scope (Frozen)")
     @guidance(
       meaning: "Frozen selected story slice and snapshot context for this effort.",
       authoring: "Record the exact story and acceptance-criterion slice as wikilinks to embedded node block targets, preserving readable ids as link display text. Do not use plain text ids; they will not index effort-to-story / effort-to-criterion graph edges.",
@@ -953,7 +1106,7 @@ type EffortNote
     )
     @policy(forbidAutonomousSemanticEdits: true, editScope: "FROZEN_SNAPSHOT", reason: "This section captures the frozen story slice selected for the effort.")
   specCoverageChecklist: NarrativeSection
-    @contains(level: H2, heading: "Spec Coverage Checklist", required: true)
+    @contains(level: H2, heading: "Spec Coverage Checklist")
     @guidance(
       meaning: "Checklist that maps the frozen scope against the governing spec commitments for this effort.",
       authoring: "Use this to verify that the planned effort covers the relevant spec obligations and to make any deliberate omissions visible. When checklist items refer to selected stories or acceptance criteria, reuse the durable wikilinks from `Stories In Scope (Frozen)` instead of plain bracketed ids.",
@@ -967,7 +1120,7 @@ type EffortNote
       agentImplications: "Do not infer schema-level workflow state from prose phases inside this section. Preserve story and criterion links so plan tasks remain navigable and queryable. Treat a sparse plan without concrete tasks, validation, documentation, and phase exit criteria as not decision-complete."
     )
   originalIntendedDelivery: NarrativeSection
-    @contains(level: H2, heading: "Original Intended Delivery", required: true)
+    @contains(level: H2, heading: "Original Intended Delivery")
     @guidance(
       meaning: "Snapshot of what the effort originally intended to deliver when execution began.",
       authoring: "Capture the original intended outcome here and preserve it as a baseline. Do not silently rewrite it to match later reality.",
@@ -975,14 +1128,14 @@ type EffortNote
     )
     @policy(forbidAutonomousSemanticEdits: true, editScope: "FROZEN_SNAPSHOT", reason: "This section preserves the original intended delivery baseline for the effort.")
   actualDelivered: NarrativeSection
-    @contains(level: H2, heading: "Actual Delivered", required: true)
+    @contains(level: H2, heading: "Actual Delivered")
     @guidance(
       meaning: "Outcome-truth record of what this effort actually shipped or completed.",
       authoring: "Describe the real delivered outcome here, including partial delivery where relevant. Do not just restate the plan.",
       agentImplications: "Use this as the outcome truth for audit, backport, and closure rather than assuming the original plan fully landed."
     )
   executionNotes: NarrativeSection
-    @contains(level: H2, heading: "Execution Notes", required: true)
+    @contains(level: H2, heading: "Execution Notes")
     @guidance(
       meaning: "Append-only effort-local journal. Append-only historical execution evidence for the effort. Use this for human decisions, agent surprises, learnings, validation, blockers, handoffs, and resume points.",
       authoring: "Append new timestamped entries instead of rewriting prior history. Use UTC second-precision DateTime entries with event kinds like `[decision]`, `[surprise]`, `[learning]`, `[validation]`, `[blocker]`, `[handoff]`, and `[resume]`.",
@@ -990,25 +1143,54 @@ type EffortNote
     )
     @policy(forbidAutonomousSemanticEdits: true, editScope: "APPEND_ONLY", reason: "Execution Notes are an append-only historical record.")
   deviations: NarrativeSection
-    @contains(level: H2, heading: "Deviations", required: true)
+    @contains(level: H2, heading: "Deviations")
     @guidance(
       meaning: "Running record of real divergence between frozen plan or scope and execution reality.",
       authoring: "Record deviations when they happen, including omitted work, changed behavior, or delivery reality that differs from the original plan.",
       agentImplications: "Do not bury divergence in chat or code alone. Keep this current whenever execution departs from the frozen contract."
     )
   closureChecklist: NarrativeSection
-    @contains(level: H2, heading: "Closure Checklist", required: true)
+    @contains(level: H2, heading: "Closure Checklist")
     @guidance(
       meaning: "Human-reviewable checklist for effort closure evidence.",
       authoring: "Track quality gates, alignment check, specs/docs backport, and follow-up or compounding triage here. Use checkboxes instead of separate closure-status frontmatter.",
       agentImplications: "Treat unchecked closure items as remaining work before marking the effort complete."
     )
   compoundingFollowUps: NarrativeSection
-    @contains(level: H2, heading: "Compounding Follow-ups", required: true)
+    @contains(level: H2, heading: "Compounding Follow-ups")
     @guidance(
       meaning: "Future-capacity follow-ups discovered during the effort.",
       authoring: "Record repeated friction, missing support, missing agent capabilities, and the smallest durable fix. Use this for compounding triage, not ordinary execution history.",
       agentImplications: "Use this section before closing the effort to decide what should become tests, scripts, specs, skills, evidence rules, access paths, safety gates, or follow-on efforts."
+    )
+  planApproval: NarrativeSection
+    @contains(level: H2, heading: "Plan Approval")
+    @guidance(
+      meaning: "How and by whom the plan was approved, in the approver's words where possible.",
+      authoring: "Quote or cite the real approval and name who gave it. Leave the section out until approval exists.",
+      agentImplications: "Never write approval on a person's behalf. Absent approval means the plan is not approved."
+    )
+    @policy(requiresUserConfirmation: true, reason: "Plan approval must reflect a real human approver.")
+  decisions: DecisionsSection
+    @contains(level: H2, heading: "Decisions")
+    @guidance(
+      meaning: "Calls made during the effort, with who made them and why.",
+      authoring: "Record each decision as one list item with `status::`, `decided::`, `by::`, and `why::` on continuation lines when known. Write open questions as `proposed` items.",
+      agentImplications: "Ask a person to answer proposed decisions. Move a decision that changes the contract into the governing spec as well."
+    )
+  owedChecks: NarrativeSection
+    @contains(level: H2, heading: "Owed Checks")
+    @guidance(
+      meaning: "Checks a person still owes after the effort closes, such as trying the built product.",
+      authoring: "Write each as an action item with an assignee. Start it with a bold kind, such as `**Click-through**:`, when the kind matters.",
+      agentImplications: "List these as follow-ups; do not check them off on a person's behalf."
+    )
+  reviewLedger: NarrativeSection
+    @contains(level: H2, heading: "Review Ledger")
+    @guidance(
+      meaning: "One row per review round: round, reviewer, verdict or score, open findings, and head commit.",
+      authoring: "Use a Markdown table with those columns and add a row per round; keep findings themselves in the review tool or execution notes.",
+      agentImplications: "Read the latest row to see whether review converged before closing."
     )
   statusSection: NarrativeSection
     @contains(level: H2, heading: "Status", required: true)
@@ -1017,6 +1199,23 @@ type EffortNote
       authoring: "Keep this aligned with the `status` field and use it to explain the current state, blocker, or closure condition in human-readable terms.",
       agentImplications: "Keep this prose synchronized with the effort lifecycle state rather than letting the field and section drift apart."
     )
+}
+
+"""
+Log of decisions that belong to no single spec or effort.
+"""
+type DecisionLog
+  @node(paths: ["docs/decisions/**/*.md"])
+  @display(singular: "Decision log", plural: "Decision logs", group: "Delivery")
+  @guidance(
+    meaning: "A home for cross-cutting decisions that no single spec or effort owns.",
+    authoring: "Record decisions as list items under `## Decisions`, as specs and efforts do. Prefer the owning spec or effort when one exists.",
+    agentImplications: "Check accepted decisions here before proposing a change they govern."
+  ) {
+  """Short statement of what this log covers."""
+  summary: String
+
+  decisions: DecisionsSection @contains(level: H2, heading: "Decisions")
 }
 
 """

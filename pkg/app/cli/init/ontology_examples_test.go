@@ -58,6 +58,7 @@ func TestStarterOntologySchemasExposeViewGroupingMetadata(t *testing.T) {
 			dir := filepath.Join(root, ".rhizome", "ontology")
 			require.NoError(t, os.MkdirAll(dir, 0o755))
 			require.NoError(t, os.WriteFile(filepath.Join(dir, filepath.Base(tc.path)), body, 0o644))
+			installStarterOntologySchemas(t, root, templateCore)
 
 			schema, err := ontoschema.LoadSchema(root)
 			require.NoError(t, err)
