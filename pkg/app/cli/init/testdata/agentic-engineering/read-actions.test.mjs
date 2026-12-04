@@ -251,6 +251,26 @@ test('in-flight: an unfetched pull-request head is unread, never read from a loc
   assert.equal(s.needsYou.counts['merge-ready'], 0, 'pull-request signals were read');
 });
 
+test('status reads this checkout at HEAD when its pull request is at an older commit', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/README.md', '# Efforts\n');
+  commit('start');
+  git('checkout', '-q', '-b', 'feat');
+  const approved = '\n## Plan Approval\n\nApproved by Drew in chat on 2026-12-01.\n';
+  write('docs/efforts/e.md', effort('EFF-E', 'active', approved));
+  commit('open the effort');
+  const pushed = git('rev-parse', 'HEAD').trim();
+  write('docs/efforts/e.md', effort('EFF-E', 'complete', approved));
+  commit('close it, not pushed yet');
+  fakeGh(t, [pr(8, 'feat', pushed)]);
+
+  const feat = (await inFlight(root)).refs.filter(r => r.name === 'feat');
+  assert.deepEqual(feat.find(r => r.pr)?.efforts.map(e => e.status), ['active'], 'the pull request is read at its head');
+  assert.deepEqual(feat.find(r => !r.pr)?.efforts.map(e => e.status), ['complete'], 'the local branch keeps its own tip');
+  const s = await status(root);
+  assert.deepEqual([s.branch.efforts[0].branchStatus, s.branch.pr?.number, s.suggested.route], ['complete', 8, 'review']);
+});
+
 test('in-flight counts stale refs and lists the newest ten unless asked for all', async t => {
   const { root, git, write, commit } = repo(t);
   write('docs/efforts/a.md', effort('EFF-A', 'active'));

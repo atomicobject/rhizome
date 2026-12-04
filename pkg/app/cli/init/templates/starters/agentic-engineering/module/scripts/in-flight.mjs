@@ -227,11 +227,16 @@ export async function inFlight(root, opts = {}) {
     const pr = { number: p.number, url: p.url, title: p.title, state: p.state ?? 'OPEN', isDraft: Boolean(p.isDraft), checks: checksOf(p.statusCheckRollup), reviewDecision: p.reviewDecision || null, mergeable: p.mergeable || null };
     // A fork's branch is not this repository's branch of the same name.
     const name = p.isCrossRepository ? `${p.headRepositoryOwner?.login ?? 'fork'}:${p.headRefName}` : p.headRefName;
-    add(name, 'pr', p.headRefOid, { pr, prHead: p.headRefOid });
+    // A local branch at another commit than its pull request (closure committed, not yet pushed) keeps
+    // its own tip; both are read under the same name, and status picks the checkout by HEAD.
+    const local = refs.get(name);
+    if (local && local.tip !== p.headRefOid) refs.set(`${name}\0pr`, { name, kinds: ['pr'], tip: p.headRefOid, worktree: null, pr, prHead: p.headRefOid });
+    else add(name, 'pr', p.headRefOid, { pr, prHead: p.headRefOid });
   }
 
   // A pull request is read at its head commit only. A local branch or origin's copy of the same name may
-  // be another commit, so an unfetched head is reported unread rather than read from either.
+  // be another commit, so an unfetched head is reported unread rather than read from either; the local
+  // branch is still read as itself.
   const heads = catFile(root, [...refs.values()].flatMap(r => (r.prHead ? [r.prHead] : [])));
   for (const r of refs.values()) {
     if (!r.prHead) continue;
@@ -240,7 +245,7 @@ export async function inFlight(root, opts = {}) {
   }
   // Only after pull-request heads resolve. A local default branch ahead of origin's stays: its unpushed
   // commits are not on the default branch yet.
-  for (const [name, r] of refs) if (r.tip === base.tip && !r.unread && !r.pr) refs.delete(name);
+  for (const [key, r] of refs) if (r.tip === base.tip && !r.unread && !r.pr) refs.delete(key);
 
   const landed = landedHistory(root, base, old);
   const tips = [...new Set([...refs.values()].filter(r => !r.unread).map(r => r.tip))];
