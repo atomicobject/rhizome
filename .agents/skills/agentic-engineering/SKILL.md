@@ -9,7 +9,7 @@ user-invocable: true
 
 A **spec** states intended behavior; its **stories** (`- id:: ^<SPEC>-US<n>`) carry an authored status: `draft`, `ready`, or `satisfied`. An **effort** is a bounded delivery record under `docs/efforts/` whose **frozen scope** is the exact spec and story links in its Spec Set (Frozen) and Stories In Scope (Frozen) sections. Its **position** comes from where its file lives: on a branch, in review, landed and still open, landed with checks owed, landed but unsettled, or done. A story's **delivery state** comes the same way; it is *delivered, not settled* when a landed complete effort froze it and it is still `draft` or `ready`. An **owed check** is an open `#action-item` in an effort note, with an `assignee::` and a kind (click-through, live run, install, soak, decision). A **decision** is an item in a `## Decisions` section of a spec, an effort, or a decision log under `docs/decisions/`, with status `proposed`, `accepted`, or `superseded`.
 
-Start with `rzm agentic-engineering status` (in code mode, `action_run({ id: "agentic-engineering/status" })`) and take the route it suggests unless the request names one. Load the route's one reference; load another only when it names it. The user's request comes first, then team policy in `docs/engineering/`, then this skill. The `rhizome` skill owns retrieval, validation, and safe Markdown mutations.
+Start with `rzm agentic-engineering status` (in code mode, `rzm.actionRun({ id: "agentic-engineering/status" })`) and take the route it suggests unless the request names one. Load the route's one reference; load another only when it names it. The user's request comes first, then team policy in `docs/engineering/`, then this skill. The `rhizome` skill owns retrieval, validation, and safe Markdown mutations.
 
 ## Routes
 
@@ -44,7 +44,7 @@ A view request names its route, the record path, and any previewed edits. Treat 
 
 ## Actions
 
-`rzm agentic-engineering <action> --<input> <value>`, or `action_run({ id: "agentic-engineering/<action>", input })`. A refusal names `rzm trust` when the repository is untrusted; then use the query recipes and edit records only as the user authorizes.
+`rzm agentic-engineering <action> --<input> <value>`, or `rzm.actionRun({ id: "agentic-engineering/<action>", input })`. A refusal names `rzm trust` when the repository is untrusted; then use the query recipes and edit records only as the user authorizes.
 
 | Action | Kind | Returns |
 | --- | --- | --- |

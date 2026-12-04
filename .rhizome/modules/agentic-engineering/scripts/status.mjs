@@ -9,12 +9,16 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { PORTFOLIO_QUERY, PORTFOLIO_ROOTS, buildContext, driftGrid, gateTrack, needsYou, normalizePortfolio, upkeep } from '../views/delivery/lib/model.mjs';
+import { ACTION_ITEMS_QUERY, ACTION_ITEMS_ROOTS, PORTFOLIO_QUERY, PORTFOLIO_ROOTS, buildContext, driftGrid, gateTrack, needsYou, normalizePortfolio, upkeep } from '../views/delivery/lib/model.mjs';
 import { history } from './history.mjs';
 import { inFlight } from './in-flight.mjs';
 import { git, graphRead, isGitRepo, runAction } from './lib/git.mjs';
 
-const QUALITY_GATES = 'docs/engineering/quality-gates.md';
+/** Team policy files whose bracketed placeholders are setup gaps until the team fills them in. */
+const POLICY_FILES = {
+  'docs/engineering/quality-gates.md': 'quality-gate commands are not recorded',
+  'docs/engineering/review-and-approval.md': 'the review stack, authorization phrases, and owed-check kinds are not recorded',
+};
 /** Needs-you signals that come from the graph rather than Git or pull requests. */
 const GRAPH_SIGNALS = new Set(['decision', 'owed', 'landed-open', 'settle']);
 
@@ -23,37 +27,48 @@ const GRAPH_SIGNALS = new Set(['decision', 'owed', 'landed-open', 'settle']);
  * @param {string} root @param {{ refresh?: boolean, now?: string }} [opts]
  */
 export async function loadContext(root, opts = {}) {
-  const graphP = graphRead(root, PORTFOLIO_QUERY);
+  const graphP = graphRead(root, PORTFOLIO_QUERY, [ACTION_ITEMS_QUERY]);
   const live = await inFlight(root, { refresh: opts.refresh });
   const hist = history(root);
   const graph = await graphP;
-  const partial = PORTFOLIO_ROOTS.filter(r => graph.typedRoots[r]?.hasMore);
-  const ctx = buildContext(normalizePortfolio(graph.data), live, hist, { now: opts.now });
+  // Owed checks come from the optional action-items add-on; their failure leaves the portfolio intact.
+  const [owed] = graph.extra;
+  const owedReason = owed.reason && `owed checks not read (${owed.reason}); the action-items add-on may be off`;
+  const partial = [...PORTFOLIO_ROOTS.filter(r => graph.typedRoots[r]?.hasMore), ...ACTION_ITEMS_ROOTS.filter(r => owed.typedRoots[r]?.hasMore)];
+  const data = graph.data && owed.data ? { ...graph.data, ...owed.data } : graph.data;
+  const ctx = buildContext(normalizePortfolio(data), live, hist, { now: opts.now, owedReason });
   const read = {
     graph: !graph.reason, graphReason: graph.reason ?? (partial.length ? `more than 5000 rows in ${partial.join(', ')}; totals are partial` : null),
+    owed: !graph.reason && ctx.reads.owed, owedReason: graph.reason ?? ctx.reads.owedReason,
     git: ctx.reads.git, gh: ctx.reads.gh, liveReason: ctx.reads.liveReason, historyReason: ctx.reads.historyReason,
   };
   return { ctx, user: graph.user, read };
 }
 
-/** Bracketed placeholder commands the team has not filled in yet. */
+/** Bracketed placeholders the team has not filled in yet, in each policy file. */
 export function setupGaps(root) {
-  let text;
-  try {
-    text = readFileSync(join(root, QUALITY_GATES), 'utf8');
-  } catch {
-    return [{ file: QUALITY_GATES, line: null, text: 'missing; quality-gate commands are not recorded' }];
-  }
-  return text.split('\n').flatMap((line, i) => [...line.matchAll(/`(\[[^\]`]+\])`/g)].map(m => ({ file: QUALITY_GATES, line: i + 1, text: m[1] })));
+  return Object.entries(POLICY_FILES).flatMap(([file, unset]) => {
+    let text;
+    try {
+      text = readFileSync(join(root, file), 'utf8');
+    } catch {
+      return [{ file, line: null, text: `missing; ${unset}` }];
+    }
+    return text.split('\n').flatMap((line, i) => [...line.matchAll(/`(\[[^\]`]+\])`/g)].map(m => ({ file, line: i + 1, text: m[1] })));
+  });
 }
 
+/** The checked-out branch and commit; head is null on an unborn branch (a repository with no commits). */
 function currentBranch(root) {
   if (!isGitRepo(root)) return null;
-  const head = git(root, ['rev-parse', 'HEAD']).trim();
+  let head = null;
+  try {
+    head = git(root, ['rev-parse', '--verify', '--quiet', 'HEAD']).trim() || null;
+  } catch {}
   try {
     return { name: git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']).trim(), head };
   } catch {
-    return { name: `detached@${head.slice(0, 8)}`, head };
+    return head ? { name: `detached@${head.slice(0, 8)}`, head } : null;
   }
 }
 
@@ -61,7 +76,9 @@ const marks = gates => Object.fromEntries(gates.map(g => [g.key, g.state === 'fi
 
 /** The route an agent should take next on this branch, else the first thing waiting on the user. */
 function suggestRoute(branchEfforts, waiting, gaps) {
-  for (const e of branchEfforts) {
+  // This branch's own new effort first, then one still open, before an older effort it touched.
+  const order = e => (e.change === 'added' ? 0 : 2) + (e.branchStatus === 'complete' ? 1 : 0);
+  for (const e of [...branchEfforts].sort((a, b) => order(a) - order(b))) {
     const done = e.branchStatus === 'complete';
     if (e.pr && !done) return { route: 'close', reason: `${e.path} has PR #${e.pr.number} open but is ${e.branchStatus || 'unset'} on this branch.` };
     if (e.pr) return { route: 'review', reason: `${e.path} is closed on this branch; PR #${e.pr.number} is open.` };
@@ -73,7 +90,7 @@ function suggestRoute(branchEfforts, waiting, gaps) {
   if (first) return { route: first.request.route, reason: `${first.title}: ${first.reason}`, request: first.request.text };
   return {
     route: null,
-    reason: `No effort changes on this branch and nothing waiting${gaps.length ? `; ${gaps.length} setup ${gaps.length === 1 ? 'gap' : 'gaps'} in ${QUALITY_GATES}` : ''}. Classify the request.`,
+    reason: `No effort changes on this branch and nothing waiting${gaps.length ? `; ${gaps.length} setup ${gaps.length === 1 ? 'gap' : 'gaps'} in ${[...new Set(gaps.map(g => g.file))].join(' and ')}` : ''}. Classify the request.`,
   };
 }
 
@@ -87,7 +104,7 @@ export async function status(root, opts = {}) {
     const effort = ctx.effortsByPath.get(s.path);
     const gates = effort ? gateTrack(effort, ctx) : [];
     return {
-      id: s.id, name: s.name, path: s.path, change: s.change, branchStatus: s.status, defaultStatus: effort?.onDefault ? effort.status : null,
+      id: s.id, name: s.name, path: s.path, change: s.change, branchStatus: s.status, defaultStatus: s.change === 'added' ? null : s.defaultStatus ?? effort?.status ?? null,
       position: ctx.positions.get(s.path) ?? null, pr: here?.pr ?? null, stories: s.stories, closure: s.closure, openActionItems: s.openActionItems,
       gates: marks(gates),
     };
@@ -108,12 +125,13 @@ export async function status(root, opts = {}) {
     elsewhere,
     counts: {
       efforts: ctx.efforts.length, positions,
-      owed: [...ctx.owedByEffort.values()].reduce((n, items) => n + items.length, 0),
+      owed: read.owed ? [...ctx.owedByEffort.values()].reduce((n, items) => n + items.length, 0) : null,
       drift: Object.fromEntries(grid.drift.map(([r, c]) => [`${r}→${c}`, grid.cells[r][c].length])),
       upkeep: { drift: upkeepRows.drift.length, unclosed: upkeepRows.unclosed.length, recordGaps: upkeepRows.recordGaps.length },
     },
     needsYou: {
       rows: waiting.rows.map(r => ({ signal: r.signal, title: r.title, reason: r.reason, target: r.target, request: r.request })), hidden: waiting.hidden,
+      counts: Object.fromEntries(waiting.checkedSignals.map(s => [s.signal, s.count])),
       unread: waiting.checkedSignals.map(s => (read.graph || !GRAPH_SIGNALS.has(s.signal) ? s : { ...s, read: false, reason: read.graphReason }))
         .filter(s => !s.read).map(s => ({ signal: s.signal, reason: s.reason })),
     },

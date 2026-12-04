@@ -5,30 +5,20 @@
 // edits: one changed frontmatter line, one changed list-metadata line, or
 // appended lines. Nothing else in a file moves. `dry-run` defaults to true and
 // returns the plan; `dry-run: false` recomputes the plan from the files on disk
-// and writes exactly those edits. Pass the preview's `plan` fingerprint back on
-// apply to refuse when a file changed in between.
+// and writes exactly those edits. An apply needs the preview's `plan`: it carries
+// the preview's clock, so timestamps match, and refuses when a file changed.
 //
 // Rhizome's CLI has no writer for embedded `- key:: value` list metadata, and a
 // frontmatter-only writer would split one closure into two writers, so these
 // scripts edit text directly and re-check each file's bytes before writing.
 
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, posix, sep } from 'node:path';
+import { readInput } from './lib/git.mjs';
 
 export const SPEC_TYPES = new Set(['ProductSpec', 'TechnicalSpec', 'ExperienceSpec', 'ProcessSpec', 'OperationsSpec']);
 export const ROOTS = { specs: 'docs/specs', efforts: 'docs/efforts', decisions: 'docs/decisions' };
-
-/** @returns {Record<string, any>} */
-export function readInput() {
-  let raw = '';
-  try { raw = readFileSync(0, 'utf8'); } catch { raw = ''; }
-  if (!raw.trim()) return {};
-  const value = JSON.parse(raw);
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('input must be a JSON object');
-  return value;
-}
 
 /** dry-run defaults to true; only an explicit false applies. */
 export function isDryRun(input) {
@@ -41,8 +31,10 @@ export function list(value) {
   return (Array.isArray(value) ? value : [value]).map(String).map((s) => s.trim()).filter(Boolean);
 }
 
-/** Current time; AE_WRITE_NOW (ISO) pins it for tests. */
-export function now() {
+/** The action clock: the preview's, from a `<hash>.<seconds>` plan token; else AE_WRITE_NOW (ISO, for tests); else now. */
+export function now(input = {}) {
+  const seconds = String(input.plan ?? '').match(/\.(\d+)$/)?.[1];
+  if (seconds) return new Date(Number(seconds) * 1000);
   return process.env.AE_WRITE_NOW ? new Date(process.env.AE_WRITE_NOW) : new Date();
 }
 export const utcSeconds = (date) => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -133,9 +125,11 @@ export const substantive = (text) => (text ?? '').replace(/<!--[\s\S]*?-->/g, ''
 // The plan
 
 export class Plan {
-  /** @param {string} root */
-  constructor(root) {
+  /** @param {string} root @param {Record<string, any>} [input] */
+  constructor(root, input = {}) {
     this.root = root;
+    /** The clock every planned timestamp uses; the plan token carries it to the apply. */
+    this.at = now(input);
     /** @type {Map<string, { original: string | null, lines: string[] }>} */
     this.files = new Map();
     /** @type {{ path: string, summary: string, before?: string, after?: string }[]} */
@@ -225,7 +219,7 @@ export class Plan {
       hash.update(`${path}\0${file.original === null ? '<new>' : createHash('sha256').update(file.original).digest('hex')}\0`);
     }
     hash.update(JSON.stringify(this.edits));
-    return hash.digest('hex').slice(0, 16);
+    return `${hash.digest('hex').slice(0, 16)}.${Math.floor(this.at.getTime() / 1000)}`;
   }
 
   /** Print the result; on apply, write every planned file or refuse. */
@@ -237,30 +231,51 @@ export class Plan {
     if (this.refused.length) {
       result.refused = this.refused;
       if (!dryRun) refuse(this.refused.join('; '));
-    } else if (!dryRun) {
-      if (input.plan && String(input.plan) !== plan) refuse(`files changed since the preview (plan ${input.plan}, now ${plan}); preview again`);
+    } else if (!dryRun && this.edits.length) {
+      if (!input.plan) refuse('an apply needs the plan from a preview; run with dry-run first and pass its plan');
+      if (String(input.plan) !== plan) refuse(`files changed since the preview (plan ${input.plan}, now ${plan}); preview again`);
       this.write();
     }
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+    process.stdout.write(JSON.stringify(result) + '\n');
   }
 
+  /**
+   * Stage every changed file beside its destination, re-check that no destination changed since
+   * planning, then move them into place, so a failure before the moves writes nothing. A failure
+   * during the moves (rare: a rename in the same folder) names what was written.
+   */
   write() {
-    const pending = [...this.files].filter(([path]) => this.edits.some((e) => e.path === path));
-    for (const [path, file] of pending) {
-      if (file.original === null) continue;
-      if (readFileSync(join(this.root, path), 'utf8') !== file.original) refuse(`${path} changed while planning; preview again`);
-    }
-    for (const [path, file] of pending) {
-      const target = join(this.root, path);
-      const content = file.lines.join('\n');
-      if (file.original === null) {
-        mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, content, { flag: 'wx' });
-        continue;
+    const pending = [...this.files].filter(([path]) => this.edits.some((e) => e.path === path))
+      .map(([path, file]) => ({ path, file, target: join(this.root, path), temp: `${join(this.root, path)}.ae-${process.pid}` }));
+    const staged = [];
+    const unstage = () => { for (const p of staged) rmSync(p.temp, { force: true }); };
+    for (const p of pending) {
+      try {
+        mkdirSync(dirname(p.target), { recursive: true });
+        writeFileSync(p.temp, p.file.lines.join('\n'), { flag: 'wx', mode: p.file.original === null ? 0o644 : statSync(p.target).mode });
+        staged.push(p);
+      } catch (error) {
+        unstage();
+        refuse(`could not write ${p.path} (${error instanceof Error ? error.message : error}); nothing was written`);
       }
-      const temp = `${target}.ae-${process.pid}`;
-      writeFileSync(temp, content, { mode: statSync(target).mode });
-      renameSync(temp, target);
+    }
+    for (const p of staged) {
+      const changed = p.file.original === null ? existsSync(p.target)
+        : lstatSync(p.target).isSymbolicLink() || readFileSync(p.target, 'utf8') !== p.file.original;
+      if (changed) {
+        unstage();
+        refuse(`${p.path} changed while planning; nothing was written; preview again`);
+      }
+    }
+    const done = [];
+    for (const p of staged) {
+      try {
+        renameSync(p.temp, p.target);
+        done.push(p.path);
+      } catch (error) {
+        unstage();
+        refuse(`wrote ${done.join(', ') || 'nothing'} before ${p.path} failed (${error instanceof Error ? error.message : error}); restore with git and preview again`);
+      }
     }
   }
 }
@@ -290,8 +305,9 @@ export function markdownFiles(root, dir) {
     try { entries = readdirSync(join(root, rel), { withFileTypes: true }); } catch { return; }
     for (const entry of entries) {
       const child = `${rel}/${entry.name}`;
+      // Symbolic links are skipped: a record must live in the folder, not point elsewhere.
       if (entry.isDirectory()) walk(child);
-      else if (entry.name.endsWith('.md')) out.push(child);
+      else if (entry.isFile() && entry.name.endsWith('.md')) out.push(child);
     }
   };
   walk(dir);
@@ -308,11 +324,31 @@ export function note(plan, path) {
 
 const normalizePath = (value) => value.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\[\[|\]\]$/g, '').split('|')[0].split('#')[0];
 
+/**
+ * A repo-relative path inside one of `dirs`, or null for `..`, absolute paths, control characters,
+ * other folders, and symbolic links that resolve outside the folder.
+ */
+export function containedPath(root, value, dirs) {
+  if (!value || value.startsWith('/') || /^[A-Za-z]:/.test(value) || /[\0-\x1f]/.test(value)) return null;
+  const path = posix.normalize(value);
+  if (path.split('/').includes('..')) return null;
+  const dir = dirs.find((d) => path.startsWith(`${d}/`));
+  if (!dir) return null;
+  try {
+    const realRoot = realpathSync(root);
+    const realDir = realpathSync(join(root, dir));
+    if (!realDir.startsWith(realRoot + sep)) return null;
+    if (existsSync(join(root, path)) && (!realpathSync(join(root, path)).startsWith(realDir + sep) || lstatSync(join(root, path)).isSymbolicLink())) return null;
+  } catch { return null; }
+  return path;
+}
+
 /** Resolve a path or an id/alias to a note under the given folders. */
 export function resolveNote(plan, value, dirs) {
   const raw = normalizePath(String(value).trim());
   for (const candidate of [raw, `${raw}.md`]) {
-    if (candidate.endsWith('.md') && plan.exists(candidate)) return note(plan, candidate);
+    const path = candidate.endsWith('.md') ? containedPath(plan.root, candidate, dirs) : null;
+    if (path && plan.exists(path)) return note(plan, path);
   }
   const want = raw.toLowerCase();
   for (const dir of dirs) {
@@ -324,15 +360,18 @@ export function resolveNote(plan, value, dirs) {
   return null;
 }
 
-/** Every embedded user story in the spec folder, by block id. */
+/** Every embedded user story in the spec folder, by block id; fenced code is skipped. */
 export function storyIndex(plan) {
   /** @type {Map<string, { id: string, spec: string, specId?: string, line: number, statusLine?: number, status?: string, summary?: string }>} */
   const stories = new Map();
   for (const path of markdownFiles(plan.root, ROOTS.specs)) {
     const lines = plan.lines(path);
     const specId = fmValue(lines, 'id');
+    let fence = null;
     for (let i = 0; i < lines.length; i++) {
-      const id = bare(lines[i]).match(/^\s*-\s+id::\s*\^(\S+)\s*$/);
+      const f = bare(lines[i]).match(/^\s*(`{3,}|~{3,})/);
+      if (f) { if (!fence) fence = f[1][0]; else if (f[1][0] === fence) fence = null; continue; }
+      const id = fence ? null : bare(lines[i]).match(/^\s*-\s+id::\s*\^(\S+)\s*$/);
       if (!id) continue;
       const story = { id: id[1], spec: path, specId: typeof specId === 'string' ? specId : undefined, line: i };
       for (let j = i + 1; j < lines.length; j++) {
@@ -348,34 +387,16 @@ export function storyIndex(plan) {
   return stories;
 }
 
-export const storyKey = (value) => String(value).trim().replace(/^.*#/, '').replace(/^\^/, '').replace(/\|.*$/, '').replace(/\]\]$/, '');
-
-/** Story ids an effort froze: `#^<id>` targets in Stories In Scope (Frozen) that name a story. */
-export function frozenStories(lines, stories) {
-  const body = sectionBody(lines, 'Stories In Scope (Frozen)') ?? '';
-  const ids = [];
-  for (const match of body.matchAll(/#\^([A-Za-z0-9][\w.-]*)/g)) {
-    if (stories.has(match[1]) && !ids.includes(match[1])) ids.push(match[1]);
-  }
-  return ids;
-}
+/** A story id from a link, a `^block` id, or the plain `SPEC-1.US2` form the model also reads. */
+export const storyKey = (value) => String(value).trim().replace(/^.*#/, '').replace(/^\^/, '').replace(/\|.*$/, '').replace(/\]\]$/, '')
+  .replace(/^([A-Z][A-Z0-9]*-\d+)\.US(\d+)$/, '$1-US$2');
 
 /** Flip a story's `- status::` line. */
 export function setStoryStatus(plan, story, status, why) {
   if (story.statusLine === undefined) { plan.refused.push(`${story.id} in ${story.spec} has no status line`); return; }
   if (story.status === status) return;
   const lines = plan.lines(story.spec);
-  const line = bare(lines[story.statusLine]).replace(/(status::\s*)\S.*$/, `$1${status}`);
+  const line = bare(lines[story.statusLine]).replace(/(status::).*$/, `$1 ${status}`);
   plan.replaceLine(story.spec, story.statusLine, line, `${story.id}: ${story.status} → ${status} (${why})`);
   story.status = status;
-}
-
-/**
- * Run git in the repository; null when git or the repository is unavailable.
- * @returns {any} a string, or a Buffer when encoding is 'buffer'.
- */
-export function git(root, args, input, encoding = 'utf8') {
-  try {
-    return execFileSync('git', args, { cwd: root, encoding: encoding === 'buffer' ? undefined : encoding, input, stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
-  } catch { return null; }
 }

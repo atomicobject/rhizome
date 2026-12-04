@@ -5,12 +5,12 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Plan, ROOTS, SPEC_TYPES, fmValue, list, localStamp, now, resolveNote, run, sectionRange, splitLines, storyIndex, storyKey, utcSeconds, yaml } from './write-lib.mjs';
+import { Plan, ROOTS, SPEC_TYPES, fmValue, list, localStamp, resolveNote, run, sectionRange, splitLines, storyIndex, storyKey, utcSeconds, yaml } from './write-lib.mjs';
 
 const TEMPLATE = 'docs/efforts/templates/effort.md.template';
 
 run((input) => {
-  const plan = new Plan(process.cwd());
+  const plan = new Plan(process.cwd(), input);
   const title = String(input.title ?? '').replace(/\s+/g, ' ').trim();
   const summary = String(input.summary ?? '').replace(/\s+/g, ' ').trim();
   if (!title) plan.refused.push('title is required');
@@ -43,7 +43,7 @@ run((input) => {
   }
   if (plan.refused.length || template === undefined) return plan.finish(input);
 
-  const at = now();
+  const at = plan.at;
   const path = `${ROOTS.efforts}/${localStamp(at)}-${slug}.md`;
   const id = allocate(plan, path);
   if (!id) return plan.finish(input);

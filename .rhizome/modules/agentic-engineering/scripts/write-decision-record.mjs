@@ -1,16 +1,26 @@
 // @ts-check
 // decision-record: append a Decision item to the `## Decisions` section of a
-// spec, an effort note, or a decision log, creating the section at the end of
+// spec, an effort note, or a decision log (a note under docs/decisions/ other
+// than its README hub, typed by its path), creating the section at the end of
 // the note when it is absent. An accepted decision needs `by` and gets today's
-// `decided`; a `supersedes` title that names an accepted decision in the same
-// section flips that item to superseded.
-import { LIST_LINE, Plan, ROOTS, SPEC_TYPES, bare, localDate, now, resolveNote, run, sectionRange } from './write-lib.mjs';
+// `decided`. Recording `accepted` for an existing proposed decision with the
+// same title accepts that item in place; any other repeat is a no-op. A
+// `supersedes` title that names an accepted decision (one without a status
+// reads as accepted) in the same section flips that item to superseded.
+// Fields may be written `  key:: value` or `  - key:: value`.
+import { LIST_LINE, Plan, ROOTS, SPEC_TYPES, bare, localDate, resolveNote, run, sectionRange } from './write-lib.mjs';
 
 const TARGET_TYPES = new Set([...SPEC_TYPES, 'EffortNote', 'DecisionLog']);
 const one = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
+const plain = (title) => one(title).replace(/\*\*/g, '');
+const bold = (title) => one(title).match(/^\*\*(.+?)\*\*/)?.[1].replace(/[.:,;]$/, '').trim() ?? null;
+/** Titles match with bold markup removed, or by their bold short titles. */
+const sameTitle = (a, b) => plain(a) === plain(b) || (bold(a) ?? plain(a)) === (bold(b) ?? plain(b));
+const typeOf = (note) => note.type ?? (note.path.startsWith(`${ROOTS.decisions}/`) && !/(^|\/)README\.md$/i.test(note.path) ? 'DecisionLog' : undefined);
+const statusOf = (item) => item.fields.status?.value || 'accepted';
 
 run((input) => {
-  const plan = new Plan(process.cwd());
+  const plan = new Plan(process.cwd(), input);
   const title = one(input.title);
   const status = one(input.status);
   const fields = { by: one(input.by), question: one(input.question), why: one(input.why), supersedes: one(input.supersedes) };
@@ -20,44 +30,77 @@ run((input) => {
   if (status === 'accepted' && !fields.by) plan.refused.push('an accepted decision needs by: the person who decided');
   const target = input.target ? resolveNote(plan, input.target, [ROOTS.specs, ROOTS.efforts, ROOTS.decisions]) : null;
   if (input.target && !target) plan.refused.push(`no spec, effort, or decision log found for ${input.target}`);
-  else if (target && !TARGET_TYPES.has(String(target.type))) plan.refused.push(`${target.path} is ${target.type ?? 'untyped'}; decisions go in a spec, an EffortNote, or a DecisionLog`);
+  else if (target && !TARGET_TYPES.has(String(typeOf(target)))) plan.refused.push(`${target.path} is ${target.type ?? 'untyped'}; decisions go in a spec, an EffortNote, or a DecisionLog`);
   if (plan.refused.length || !target) return plan.finish(input);
+  const path = target.path;
 
-  const items = decisionItems(target.lines);
-  if (items.some((item) => item.title === title)) {
-    plan.notes.push(`"${title}" is already recorded in ${target.path}`);
-    return plan.finish(input, { target: target.path });
+  const existing = decisionItems(plan.lines(path)).find((item) => sameTitle(item.title, title));
+  const accepting = existing && statusOf(existing) === 'proposed' && status === 'accepted';
+  if (existing && !accepting) {
+    plan.notes.push(`"${title}" is already recorded in ${path} as ${statusOf(existing)}`);
+    return plan.finish(input, { target: path });
+  }
+
+  if (fields.supersedes && status === 'accepted') {
+    const old = decisionItems(plan.lines(path)).find((item) => sameTitle(item.title, fields.supersedes) && !sameTitle(item.title, title));
+    if (old && statusOf(old) === 'accepted') {
+      const summary = `"${plain(old.title)}": accepted → superseded`;
+      if (old.fields.status) plan.replaceLine(path, old.fields.status.line, bare(plan.lines(path)[old.fields.status.line]).replace(/(status::).*$/, '$1 superseded'), summary);
+      else plan.insert(path, old.line + 1, [`${old.prefix}status:: superseded`], summary);
+    } else plan.notes.push(`no accepted decision titled "${fields.supersedes}" in ${path}; recorded supersedes:: only`);
+  }
+
+  if (accepting) {
+    // Accept the proposed item in place: its status, when and by whom, and any new context.
+    const item = /** @type {DecisionItem} */ (decisionItems(plan.lines(path)).find((i) => sameTitle(i.title, title)));
+    const statusField = /** @type {Field} */ (item.fields.status);
+    plan.replaceLine(path, statusField.line, bare(plan.lines(path)[statusField.line]).replace(/(status::).*$/, '$1 accepted'), `"${plain(item.title)}": proposed → accepted`);
+    if (item.fields.by && item.fields.by.value !== fields.by) plan.replaceLine(path, item.fields.by.line, bare(plan.lines(path)[item.fields.by.line]).replace(/(by::).*$/, `$1 ${fields.by}`), `by: ${fields.by}`);
+    const added = [['decided', localDate(plan.at)], ['by', fields.by], ['question', fields.question], ['why', fields.why], ['supersedes', fields.supersedes]]
+      .filter(([key, value]) => value && !item.fields[key]).map(([key, value]) => `${item.prefix}${key}:: ${value}`);
+    if (added.length) plan.insert(path, item.last + 1, added, `Record when and by whom "${plain(item.title)}" was accepted`);
+    return plan.finish(input, { target: path });
   }
 
   const item = [`- ${title}`, `  status:: ${status}`];
-  if (status === 'accepted') item.push(`  decided:: ${localDate(now())}`);
+  if (status === 'accepted') item.push(`  decided:: ${localDate(plan.at)}`);
   for (const key of ['by', 'question', 'why', 'supersedes']) if (fields[key]) item.push(`  ${key}:: ${fields[key]}`);
-
-  if (fields.supersedes && status === 'accepted') {
-    const old = items.find((i) => i.title === fields.supersedes);
-    if (old?.statusLine !== undefined && old.status === 'accepted') {
-      const line = bare(target.lines[old.statusLine]).replace(/(status::\s*)\S+/, '$1superseded');
-      plan.replaceLine(target.path, old.statusLine, line, `"${old.title}": accepted → superseded`);
-    } else plan.notes.push(`no accepted decision titled "${fields.supersedes}" in ${target.path}; recorded supersedes:: only`);
-  }
-  plan.appendToSection(target.path, 'Decisions', item, `Record ${status} decision "${title}"`);
-  plan.finish(input, { target: target.path });
+  plan.appendToSection(path, 'Decisions', item, `Record ${status} decision "${title}"`);
+  plan.finish(input, { target: path });
 });
 
-/** Direct list items in the Decisions section: title line and status field. */
+/**
+ * @typedef {{ line: number, value: string }} Field
+ * @typedef {{ title: string, line: number, last: number, prefix: string, fields: Record<string, Field> }} DecisionItem
+ */
+
+/**
+ * Direct list items in the Decisions section: the title line, the last continuation line, the prefix its
+ * fields use, and each `key::` field (first occurrence).
+ * @returns {DecisionItem[]}
+ */
 function decisionItems(lines) {
   const range = sectionRange(lines, 'Decisions');
   if (!range) return [];
+  /** @type {DecisionItem[]} */
   const items = [];
+  /** @type {DecisionItem | null} */
+  let current = null;
   for (let i = range.body; i < range.end; i++) {
     const line = bare(lines[i]);
     if (LIST_LINE.test(line) && !/^\s/.test(line)) {
-      items.push({ title: line.replace(LIST_LINE, '').trim(), line: i });
+      current = { title: line.replace(LIST_LINE, '').trim(), line: i, last: i, prefix: '  ', fields: {} };
+      items.push(current);
       continue;
     }
-    const field = line.match(/^\s+status::\s*(\S+)/);
-    const current = items[items.length - 1];
-    if (field && current && current.statusLine === undefined) Object.assign(current, { statusLine: i, status: field[1] });
+    if (!line.trim()) continue;
+    if (!/^\s/.test(line)) { current = null; continue; }
+    if (!current) continue;
+    current.last = i;
+    const field = line.match(/^(\s+(?:[-*+]\s+)?)([\w-]+)::\s*(.*)$/);
+    if (!field) continue;
+    if (!Object.keys(current.fields).length) current.prefix = field[1];
+    current.fields[field[2]] ??= { line: i, value: field[3].trim() };
   }
   return items;
 }

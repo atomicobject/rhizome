@@ -6,12 +6,13 @@
 // frozen stories to satisfied. Never touches plan-approved-by.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Plan, ROOTS, bare, fmValue, frozenStories, list, localDate, now, resolveNote, run, sectionBody, sectionRange, setStoryStatus, splitLines, storyIndex, storyKey, substantive, utcSeconds, yaml } from './write-lib.mjs';
+import { frozenStoryIds } from '../views/delivery/lib/model.mjs';
+import { Plan, ROOTS, bare, fmValue, list, localDate, resolveNote, run, sectionBody, sectionRange, setStoryStatus, splitLines, storyIndex, storyKey, substantive, utcSeconds, yaml } from './write-lib.mjs';
 
 const TEMPLATE = 'docs/efforts/templates/effort.md.template';
 
 run((input) => {
-  const plan = new Plan(process.cwd());
+  const plan = new Plan(process.cwd(), input);
   if (!input.effort) { plan.refused.push('effort is required (an id or a path)'); return plan.finish(input); }
   const effort = resolveNote(plan, input.effort, [ROOTS.efforts]);
   if (!effort) { plan.refused.push(`no effort found for ${input.effort}`); return plan.finish(input); }
@@ -31,22 +32,26 @@ run((input) => {
     plan.refused.push('Actual Delivered is empty; record what was verified as delivered first');
   }
 
-  // Unchecked closure items need a carry-forward note.
+  // Unchecked closure items need a carry-forward note: its own line starting "Carried forward", not
+  // wording inside an item ("nothing carried forward" waives nothing).
   const checklist = sectionRange(lines, 'Closure Checklist');
-  const unchecked = checklist ? lines.slice(checklist.body, checklist.end).map(bare).filter((l) => /^\s*[-*+]\s+\[ \]/.test(l)) : [];
-  const alreadyCarried = checklist && /carried forward/i.test(lines.slice(checklist.body, checklist.end).join('\n'));
-  if (unchecked.length && !carry && !alreadyCarried) {
+  const body = checklist ? lines.slice(checklist.body, checklist.end).map(bare) : [];
+  const unchecked = body.filter((l) => /^\s*[-*+]\s+\[ \]/.test(l));
+  const notes = body.filter((l) => /^\s*(?:[-*+]\s+)?Carried forward\b/i.test(l) && !/^\s*[-*+]\s+\[.\]/.test(l));
+  const carryRecorded = notes.some((l) => l.replace(/^\s*(?:[-*+]\s+)?Carried forward(?: on [^:]*)?:\s*/i, '').trim() === carry);
+  if (unchecked.length && !carry && !notes.length) {
     plan.refused.push(`${unchecked.length} closure item(s) unchecked: ${unchecked.map(short).join(' | ')}; check them or pass carry-forward with the reason and authority`);
   }
 
   // Owed checks are open action items; each needs an owner.
   for (const item of openActionItems(lines)) {
-    if (!/assignee::/.test(item.text)) plan.refused.push(`owed check without assignee:: (line ${item.line + 1}): ${short(item.first)}`);
+    if (!/assignee::[ \t]*\S/.test(item.text)) plan.refused.push(`owed check without assignee:: (line ${item.line + 1}): ${short(item.first)}`);
   }
 
   // Stories to satisfy must be frozen into this effort.
   const stories = storyIndex(plan);
-  const frozen = frozenStories(lines, stories);
+  // The shared model's reader: links and plain ids, stopping at an exclusion line.
+  const frozen = frozenStoryIds(sectionBody(lines, 'Stories In Scope (Frozen)')).filter((id) => stories.has(id));
   const satisfy = [];
   for (const value of list(input.satisfy)) {
     const id = storyKey(value);
@@ -56,9 +61,9 @@ run((input) => {
   }
   if (plan.refused.length) return plan.finish(input);
 
-  const at = now();
+  const at = plan.at;
   for (const story of satisfy) setStoryStatus(plan, story, 'satisfied', `delivered by ${effort.id ?? effort.path}`);
-  if (unchecked.length && carry && !alreadyCarried) {
+  if (unchecked.length && carry && !carryRecorded) {
     plan.appendToSection(effort.path, 'Closure Checklist', [`Carried forward on ${localDate(at)}: ${carry}`], 'Record why unchecked closure items are carried forward');
   }
   const existingPRs = fmValue(lines, 'pull-requests');
