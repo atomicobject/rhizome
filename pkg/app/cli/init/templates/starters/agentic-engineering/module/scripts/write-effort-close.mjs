@@ -1,0 +1,111 @@
+// @ts-check
+// effort-close: close a Markdown effort on its branch. Refuses while Actual
+// Delivered is empty, while closure items are unchecked with no carry-forward
+// note, or while an open action item (an owed check) has no assignee. Otherwise
+// sets status complete, closed-at, and pull-requests, and flips the named
+// frozen stories to satisfied. Never touches plan-approved-by.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Plan, ROOTS, bare, fmValue, frozenStories, list, localDate, now, resolveNote, run, sectionBody, sectionRange, setStoryStatus, splitLines, storyIndex, storyKey, substantive, utcSeconds, yaml } from './write-lib.mjs';
+
+const TEMPLATE = 'docs/efforts/templates/effort.md.template';
+
+run((input) => {
+  const plan = new Plan(process.cwd());
+  if (!input.effort) { plan.refused.push('effort is required (an id or a path)'); return plan.finish(input); }
+  const effort = resolveNote(plan, input.effort, [ROOTS.efforts]);
+  if (!effort) { plan.refused.push(`no effort found for ${input.effort}`); return plan.finish(input); }
+  if (effort.type !== 'EffortNote') {
+    plan.refused.push(`${effort.path} is ${effort.type ?? 'untyped'}; effort-close closes Markdown EffortNote records`);
+    return plan.finish(input);
+  }
+  const status = fmValue(effort.lines, 'status');
+  if (status === 'archived') { plan.refused.push(`${effort.path} is archived; archived efforts are historical record`); return plan.finish(input); }
+
+  const lines = effort.lines;
+  const carry = String(input['carry-forward'] ?? '').replace(/\s+/g, ' ').trim();
+
+  // Actual Delivered must say something beyond the template's guidance.
+  const delivered = substantive(sectionBody(lines, 'Actual Delivered'));
+  if (!delivered || delivered === templateGuidance(plan, 'Actual Delivered')) {
+    plan.refused.push('Actual Delivered is empty; record what was verified as delivered first');
+  }
+
+  // Unchecked closure items need a carry-forward note.
+  const checklist = sectionRange(lines, 'Closure Checklist');
+  const unchecked = checklist ? lines.slice(checklist.body, checklist.end).map(bare).filter((l) => /^\s*[-*+]\s+\[ \]/.test(l)) : [];
+  const alreadyCarried = checklist && /carried forward/i.test(lines.slice(checklist.body, checklist.end).join('\n'));
+  if (unchecked.length && !carry && !alreadyCarried) {
+    plan.refused.push(`${unchecked.length} closure item(s) unchecked: ${unchecked.map(short).join(' | ')}; check them or pass carry-forward with the reason and authority`);
+  }
+
+  // Owed checks are open action items; each needs an owner.
+  for (const item of openActionItems(lines)) {
+    if (!/assignee::/.test(item.text)) plan.refused.push(`owed check without assignee:: (line ${item.line + 1}): ${short(item.first)}`);
+  }
+
+  // Stories to satisfy must be frozen into this effort.
+  const stories = storyIndex(plan);
+  const frozen = frozenStories(lines, stories);
+  const satisfy = [];
+  for (const value of list(input.satisfy)) {
+    const id = storyKey(value);
+    if (!stories.has(id)) plan.refused.push(`no user story found for ${value}`);
+    else if (!frozen.includes(id)) plan.refused.push(`${id} is not frozen into ${effort.path}; only frozen stories can be satisfied here`);
+    else satisfy.push(stories.get(id));
+  }
+  if (plan.refused.length) return plan.finish(input);
+
+  const at = now();
+  for (const story of satisfy) setStoryStatus(plan, story, 'satisfied', `delivered by ${effort.id ?? effort.path}`);
+  if (unchecked.length && carry && !alreadyCarried) {
+    plan.appendToSection(effort.path, 'Closure Checklist', [`Carried forward on ${localDate(at)}: ${carry}`], 'Record why unchecked closure items are carried forward');
+  }
+  const existingPRs = fmValue(lines, 'pull-requests');
+  const prs = [...new Set([...(Array.isArray(existingPRs) ? existingPRs : existingPRs ? [existingPRs] : []), ...list(input['pull-requests'])])];
+  if (prs.length && JSON.stringify(prs) !== JSON.stringify(existingPRs)) plan.setFrontmatter(effort.path, 'pull-requests', yaml(prs), `pull-requests: ${prs.join(', ')}`);
+  // closed-at records this closure; an effort closed earlier keeps its history unstamped.
+  if (status !== 'complete') {
+    if (!fmValue(lines, 'closed-at')) plan.setFrontmatter(effort.path, 'closed-at', yaml(utcSeconds(at)), `closed-at: ${utcSeconds(at)}`);
+    plan.setFrontmatter(effort.path, 'status', 'complete', `status: ${status ?? '(none)'} → complete`);
+  }
+  if (!plan.edits.length) plan.notes.push(`${effort.path} is already closed with these values`);
+
+  plan.finish(input, {
+    effort: { id: effort.id, path: effort.path },
+    satisfied: satisfy.map((s) => ({ story: s.id, spec: s.spec })),
+    frozenNotSatisfied: frozen.filter((id) => stories.get(id)?.status !== 'satisfied'),
+  });
+});
+
+function short(line) {
+  const text = line.replace(/^\s*[-*+]\s+(\[.\]\s+)?/, '').trim();
+  return text.length > 90 ? `${text.slice(0, 87)}…` : text;
+}
+
+/** Open `- [ ] … #action-item` items with their indented continuation lines. */
+function openActionItems(lines) {
+  const items = [];
+  let fence = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = bare(lines[i]);
+    if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence;
+    if (fence || !/^\s*[-*+]\s+\[ \]\s/.test(line) || !/#action-item\b/.test(line)) continue;
+    const indent = line.match(/^\s*/)[0].length;
+    const text = [line];
+    for (let j = i + 1; j < lines.length; j++) {
+      const next = bare(lines[j]);
+      if (!next.trim() || next.match(/^\s*/)[0].length <= indent) break;
+      text.push(next);
+    }
+    items.push({ line: i, first: line, text: text.join('\n') });
+  }
+  return items;
+}
+
+/** The template's own guidance text for a section, so untouched guidance counts as empty. */
+function templateGuidance(plan, heading) {
+  try {
+    return substantive(sectionBody(splitLines(readFileSync(join(plan.root, TEMPLATE), 'utf8')), heading)) || null;
+  } catch { return null; }
+}
