@@ -1,0 +1,14 @@
+description: "Append a Decision item (proposed or accepted, with by, question, why, supersedes) to the Decisions section of a spec, effort, or decision log; dry-run defaults to true"
+inputs:
+  target: { kind: string, required: true }
+  title: { kind: string, required: true }
+  status: { kind: string, required: true, enum: [proposed, accepted] }
+  by: { kind: string }
+  question: { kind: string }
+  why: { kind: string }
+  supersedes: { kind: string }
+  dry-run: { kind: bool }
+  plan: { kind: string }
+run:
+  command: [node, "{module}/scripts/write-decision-record.mjs"]
+timeout: 30s

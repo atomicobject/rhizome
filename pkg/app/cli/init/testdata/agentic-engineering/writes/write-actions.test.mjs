@@ -1,0 +1,216 @@
+// Write actions against a temporary copy of testdata/agentic-engineering/mixed.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const initDir = join(here, '..', '..', '..');
+const starter = join(initDir, 'templates', 'starters', 'agentic-engineering');
+const scripts = join(starter, 'module', 'scripts');
+const fixture = join(initDir, '..', '..', '..', '..', 'testdata', 'agentic-engineering', 'mixed');
+const NOW = '2026-12-04T15:30:00Z';
+const SPEC = 'docs/specs/experience/harbor-booking.md';
+const PLANNED = 'docs/efforts/2026-11-09-10-01-harbor.md';
+const roots = [];
+after(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
+
+function repo({ gitInit = false } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'ae-writes-'));
+  roots.push(root);
+  cpSync(fixture, root, { recursive: true });
+  mkdirSync(join(root, 'docs/efforts/templates'), { recursive: true });
+  cpSync(join(starter, 'repo/docs/efforts/templates/effort.md.template'), join(root, 'docs/efforts/templates/effort.md.template'));
+  // A stand-in for `rzm agent next-id`: EFF-<stamp> from the prospective file name.
+  const fake = join(root, '.fake-rzm');
+  writeFileSync(fake, `#!/bin/sh\nfor a; do p="$a"; done\nb=$(basename "$p" .md)\necho "{\\"next\\":\\"EFF-$(echo "$b" | cut -c1-16)\\"}"\n`);
+  chmodSync(fake, 0o755);
+  if (gitInit) {
+    sh(root, 'init', '-q', '-b', 'main');
+    sh(root, 'add', '-A');
+    sh(root, 'commit', '-q', '-m', 'seed (#1)');
+  }
+  return root;
+}
+
+function sh(root, ...args) {
+  return execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' });
+}
+
+function action(root, name, input) {
+  const result = spawnSync(process.execPath, [join(scripts, `write-${name}.mjs`)], {
+    cwd: root, input: JSON.stringify(input), encoding: 'utf8',
+    env: { ...process.env, AE_WRITE_NOW: NOW, RZM: join(root, '.fake-rzm') },
+  });
+  const out = { status: result.status, stderr: result.stderr.trim() };
+  if (result.status === 0) out.json = JSON.parse(result.stdout);
+  return out;
+}
+
+const read = (root, path) => readFileSync(join(root, path), 'utf8');
+const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.json; };
+
+test('effort-new previews, applies exactly the preview, and refuses a second create', { skip: process.platform === 'win32' && 'the fake rzm is a shell script' }, () => {
+  const root = repo();
+  const input = { title: 'Recover saved itineraries', summary: 'Deliver story C', specs: ['SPEC-9001'], stories: ['SPEC-9001-US3'] };
+  const preview = ok(action(root, 'effort-new', input));
+  assert.equal(preview.dryRun, true);
+  assert.equal(preview.edits.length, 1);
+  const created = preview.edits[0];
+  assert.match(created.path, /^docs\/efforts\/\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-recover-saved-itineraries\.md$/);
+  assert.equal(preview.id, `EFF-${created.path.slice(13, 29)}`);
+  assert.ok(!existsSync(join(root, created.path)), 'dry-run writes nothing');
+  const body = created.after;
+  assert.match(body, /^status: planned$/m);
+  assert.match(body, new RegExp(`^id: "${preview.id}"$`, 'm'));
+  assert.match(body, /^created-at: "2026-12-04T15:30:00Z"$/m);
+  assert.match(body, /^governing-specs: \["\[\[docs\/specs\/experience\/harbor-booking\|SPEC-9001\]\]"\]$/m);
+  assert.match(body, /- \[\[docs\/specs\/experience\/harbor-booking#\^SPEC-9001-US3\|SPEC-9001-US3\]\]: Passenger outcome C/);
+  assert.doesNotMatch(body, /plan-approved-by/);
+  assert.doesNotMatch(body, /\{\{/);
+
+  const applied = ok(action(root, 'effort-new', { ...input, 'dry-run': false, plan: preview.plan }));
+  assert.deepEqual(applied.edits, preview.edits);
+  assert.equal(read(root, created.path), created.after);
+
+  const again = action(root, 'effort-new', { ...input, 'dry-run': false });
+  assert.equal(again.status, 2);
+  assert.match(again.stderr, /already exists/);
+});
+
+test('effort-new refuses unknown records and adds a story\'s spec to the spec set', { skip: process.platform === 'win32' && 'the fake rzm is a shell script' }, () => {
+  const root = repo();
+  const refused = ok(action(root, 'effort-new', { title: 'X', summary: 'Y', specs: ['SPEC-0000'], stories: ['SPEC-9001-US99'] }));
+  assert.deepEqual(refused.edits, []);
+  assert.deepEqual(refused.refused, ['no spec found for SPEC-0000', 'no user story found for SPEC-9001-US99']);
+  const applyRefused = action(root, 'effort-new', { title: '', summary: 'Y', 'dry-run': false });
+  assert.equal(applyRefused.status, 2);
+  assert.match(applyRefused.stderr, /title is required/);
+  const implied = ok(action(root, 'effort-new', { title: 'Story only', summary: 'Y', stories: ['^SPEC-9001-US2'] }));
+  assert.match(implied.edits[0].after, /governing-specs: \["\[\[docs\/specs\/experience\/harbor-booking\|SPEC-9001\]\]"\]/);
+  assert.match(implied.notes[0], /added to the spec set because SPEC-9001-US2/);
+});
+
+test('effort-close refuses until delivery, closure items, and owed checks are accounted for', () => {
+  const root = repo();
+  const refusals = ok(action(root, 'effort-close', { effort: 'EFF-2026-11-09-10-01', satisfy: ['SPEC-9001-US2'] })).refused;
+  assert.equal(refusals.length, 2);
+  assert.match(refusals[0], /1 closure item\(s\) unchecked: Inspect the installed experience\./);
+  assert.match(refusals[1], /SPEC-9001-US2 is not frozen into/);
+
+  const effort = read(root, PLANNED)
+    .replace('No runtime delivery acceptance is claimed.', '')
+    .replace('## Status', '## Owed Checks\n\n- [ ] Click through the booking flow #action-item\n  due:: 2026-12-10\n- [ ] Soak for three days #action-item\n  assignee:: [[Pat Lee]]\n\n## Status');
+  writeFileSync(join(root, PLANNED), effort);
+  const more = action(root, 'effort-close', { effort: PLANNED, 'carry-forward': 'deferred by the lead', 'dry-run': false });
+  assert.equal(more.status, 2);
+  assert.match(more.stderr, /Actual Delivered is empty/);
+  assert.match(more.stderr, /owed check without assignee:: \(line \d+\): Click through the booking flow #action-item/);
+  assert.doesNotMatch(more.stderr, /Soak/);
+  assert.equal(read(root, PLANNED), effort, 'a refused apply writes nothing');
+
+  const workspace = ok(action(root, 'effort-close', { effort: 'docs/efforts/harbor-explicit/work-log.md' }));
+  assert.match(workspace.refused[0], /closes Markdown EffortNote records/);
+  const archived = ok(action(root, 'effort-close', { effort: 'EFF-2026-11-09-10-04' }));
+  assert.match(archived.refused[0], /archived/);
+});
+
+test('effort-close applies minimal edits, flips only named frozen stories, and is idempotent', () => {
+  const root = repo();
+  const spec = read(root, SPEC);
+  const effort = read(root, PLANNED);
+  const input = { effort: 'EFF-2026-11-09-10-01', satisfy: ['SPEC-9001-US1'], 'pull-requests': ['#12'], 'carry-forward': 'Moved to an owed check by the lead' };
+  const preview = ok(action(root, 'effort-close', input));
+  assert.equal(preview.refused, undefined);
+  assert.deepEqual(preview.edits.map((e) => [e.path, e.before ?? null, e.after]), [
+    [SPEC, '- status:: ready', '- status:: satisfied'],
+    [PLANNED, null, '\nCarried forward on 2026-12-04: Moved to an owed check by the lead'],
+    [PLANNED, null, 'pull-requests: ["#12"]'],
+    [PLANNED, null, 'closed-at: "2026-12-04T15:30:00Z"'],
+    [PLANNED, 'status: planned', 'status: complete'],
+  ]);
+  assert.equal(read(root, SPEC), spec, 'dry-run writes nothing');
+
+  const stale = action(root, 'effort-close', { ...input, 'dry-run': false, plan: 'not-the-preview' });
+  assert.equal(stale.status, 2);
+  assert.match(stale.stderr, /files changed since the preview/);
+
+  ok(action(root, 'effort-close', { ...input, 'dry-run': false, plan: preview.plan }));
+  assert.equal(read(root, SPEC), spec.replace(/(### US1[\s\S]*?- status:: )ready/, '$1satisfied'));
+  assert.equal(read(root, PLANNED), effort
+    .replace('status: planned', 'status: complete')
+    .replace('governing-specs: ["[[docs/specs/experience/harbor-booking.md]]"]\n', '$&pull-requests: ["#12"]\nclosed-at: "2026-12-04T15:30:00Z"\n')
+    .replace('- [ ] Inspect the installed experience.\n', '$&\nCarried forward on 2026-12-04: Moved to an owed check by the lead\n'));
+  assert.doesNotMatch(read(root, PLANNED), /plan-approved-by/);
+
+  const rerun = ok(action(root, 'effort-close', { ...input, 'dry-run': false }));
+  assert.deepEqual(rerun.edits, []);
+  assert.match(rerun.notes[0], /already closed/);
+});
+
+test('settle lists stories frozen into landed complete efforts and flips them', () => {
+  const root = repo({ gitInit: true });
+  const complete = 'docs/efforts/2026-11-09-10-03-harbor.md';
+  writeFileSync(join(root, complete), read(root, complete).replace('|Satisfied story D]]', '|Satisfied story D]]\n- [[docs/specs/experience/harbor-booking.md#^SPEC-9001-US3|Story C]]'));
+  sh(root, 'commit', '-q', '-am', 'Freeze story C (#7)');
+  // Complete only on a branch: not landed, so not listed.
+  sh(root, 'checkout', '-q', '-b', 'feature');
+  const active = 'docs/efforts/2026-11-09-10-02-harbor.md';
+  writeFileSync(join(root, active), read(root, active).replace('status: active', 'status: complete'));
+  sh(root, 'commit', '-q', '-am', 'close on branch');
+
+  const preview = ok(action(root, 'settle', {}));
+  assert.deepEqual(preview.read, { git: true, defaultBranch: 'main' });
+  assert.equal(preview.stories.length, 1);
+  const [row] = preview.stories;
+  assert.equal(row.story, 'SPEC-9001-US3');
+  assert.equal(row.status, 'ready');
+  assert.equal(row.efforts[0].id, 'EFF-2026-11-09-10-03');
+  assert.match(row.efforts[0].landed, /^[0-9a-f]{12}$/);
+  assert.deepEqual(row.efforts[0].pullRequests, ['#1'], 'the commit that added the effort file names its pull request');
+  assert.deepEqual(preview.edits.map((e) => e.after), ['- status:: satisfied']);
+
+  assert.deepEqual(ok(action(root, 'settle', { stories: ['SPEC-9001-US1'] })).edits, []);
+  ok(action(root, 'settle', { 'dry-run': false, plan: preview.plan }));
+  assert.match(read(root, SPEC), /### US3[\s\S]*?- status:: satisfied/);
+  assert.deepEqual(ok(action(root, 'settle', {})).stories, []);
+});
+
+test('settle outside git says so and treats complete efforts in the checkout as landed', () => {
+  const root = repo();
+  const result = ok(action(root, 'settle', {}));
+  assert.equal(result.read.git, false);
+  assert.match(result.read.reason, /no default branch found/);
+});
+
+test('decision-record appends items, creates the section, supersedes, and stays idempotent', () => {
+  const root = repo();
+  const spec = read(root, SPEC);
+  const first = { target: 'SPEC-9001', title: 'Keep itineraries local-first', status: 'accepted', by: 'Pat Lee', question: 'Where do saved itineraries live?', why: 'Offline recovery matters\nmore than sync' };
+  const preview = ok(action(root, 'decision-record', first));
+  assert.equal(preview.edits[0].after, '\n## Decisions\n\n- Keep itineraries local-first\n  status:: accepted\n  decided:: 2026-12-04\n  by:: Pat Lee\n  question:: Where do saved itineraries live?\n  why:: Offline recovery matters more than sync');
+  ok(action(root, 'decision-record', { ...first, 'dry-run': false }));
+  assert.equal(read(root, SPEC), `${spec}${preview.edits[0].after}\n`);
+
+  const second = { target: SPEC, title: 'Sync itineraries through the account', status: 'accepted', by: 'Pat Lee', supersedes: 'Keep itineraries local-first' };
+  const replaced = ok(action(root, 'decision-record', { ...second, 'dry-run': false }));
+  assert.deepEqual(replaced.edits.map((e) => e.after), ['  status:: superseded', '- Sync itineraries through the account\n  status:: accepted\n  decided:: 2026-12-04\n  by:: Pat Lee\n  supersedes:: Keep itineraries local-first']);
+  assert.match(read(root, SPEC), /why:: Offline recovery matters more than sync\n- Sync itineraries/);
+
+  assert.deepEqual(ok(action(root, 'decision-record', { ...second, 'dry-run': false })).edits, []);
+  const proposed = ok(action(root, 'decision-record', { target: PLANNED, title: 'Pick a boarding order', status: 'proposed', question: 'Families first?' }));
+  assert.doesNotMatch(proposed.edits[0].after, /decided::/);
+  const refused = ok(action(root, 'decision-record', { target: PLANNED, title: 'Ship it', status: 'accepted' }));
+  assert.deepEqual(refused.refused, ['an accepted decision needs by: the person who decided']);
+});
+
+test('decision-record appends after prose in an existing Decisions section', () => {
+  const root = repo();
+  writeFileSync(join(root, PLANNED), read(root, PLANNED).replace('## Status', '## Decisions\n\nThe lead chose the harbor route in chat.\n\n## Status'));
+  const result = ok(action(root, 'decision-record', { target: PLANNED, title: 'Board by row', status: 'proposed', 'dry-run': false }));
+  assert.equal(result.edits[0].after, '\n- Board by row\n  status:: proposed');
+  assert.match(read(root, PLANNED), /chose the harbor route in chat\.\n\n- Board by row\n  status:: proposed\n\n## Status/);
+});

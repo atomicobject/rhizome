@@ -396,7 +396,7 @@ func TestStarterDirectoriesGroupAssetsByDestination(t *testing.T) {
 	allowed := map[string][]string{
 		".":      {"agents", "module", "repo", "template.yaml"},
 		"agents": {"AGENTS.md", "skill-overlays", "skills"},
-		"module": {"ontology", "recipes", "views", "tasks", "scripts"},
+		"module": {"actions", "ontology", "recipes", "views", "tasks", "scripts"},
 	}
 	for _, template := range []string{templateCore, templateActionItems, templateAgenticEngineering, templateComplexDomain} {
 		t.Run(template, func(t *testing.T) {
