@@ -1,0 +1,566 @@
+// @ts-check
+/**
+ * Delivery model for the Agentic Engineering starter. Views import it from their own folder
+ * (`./lib/model.mjs`) and module scripts from `../views/delivery/lib/model.mjs`. It has no
+ * dependencies and never reads the network, Git, or the graph itself: callers pass data in.
+ *
+ * Exported API (names are stable):
+ *
+ *   PORTFOLIO_QUERY                     GraphQL for specs, stories, efforts, decisions, and action items (summaries only).
+ *   QUIET_BRANCH_DAYS, OWED_OVERDUE_DAYS, NEEDS_YOU_LIMIT, RELEASE_WINDOW_DAYS, CADENCE_MIN_EFFORTS
+ *   normalizePortfolio(data)            GraphQL `data` → { specs, stories, efforts, decisions, actionItems }.
+ *   buildContext(portfolio, live?, history?, { now? })
+ *                                       Indexes the durable plane (portfolio) with the live plane (`in-flight`
+ *                                       action result) and Git history (`history` action result). Either may be null.
+ *   effortPosition(effort, ctx)         { key, label, reason }: in-review | on-branch | landed-open | checks-owed |
+ *                                       to-settle | done | archived. First match wins.
+ *   storyState(story, ctx)              { key, label, reason }: satisfied | delivered | in-flight | ready | draft.
+ *   needsYou(ctx, { user? })            { rows ≤ NEEDS_YOU_LIMIT of { signal, key, title, reason, target, request },
+ *                                         checkedSignals, hidden }.
+ *   ledgerRows(ctx)  driftGrid(ctx)  gateTrack(effort, ctx)  cadence(ctx)  upkeep(ctx)  releaseWindow(ctx)
+ *   Helpers: frozenStoryIds(text), checklistCounts(text), owedKind(title), decisionHeading(title),
+ *            parseFrontmatter(text), sectionText(markdown, heading), personMatches(person, user).
+ *
+ * A `request` is { route, text }: a draft for a chat agent using the agentic-engineering skill's route.
+ */
+
+export const QUIET_BRANCH_DAYS = 7;
+export const OWED_OVERDUE_DAYS = 14;
+export const NEEDS_YOU_LIMIT = 7;
+export const RELEASE_WINDOW_DAYS = 14;
+export const CADENCE_MIN_EFFORTS = 3;
+
+const DAY = 24 * 60 * 60 * 1000;
+const NODE = 'ref { ref notePath typeName }';
+
+export const PORTFOLIO_QUERY = `query AgenticEngineeringPortfolio {
+  specLike(first: 5000) { id specStatus lastUpdated ... on Node { title ${NODE} } }
+  userStory(first: 10000) { id status ... on Node { title ${NODE} } }
+  effort(first: 5000) {
+    id name status createdAt planApprovedBy pullRequests closedAt
+    owner { displayName ... on Node { ${NODE} } }
+    followsUp { id }
+    governingSpecs { id }
+    ... on Node { title ${NODE} }
+    ... on EffortNote { storiesInScopeFrozen { content } closureChecklist { content } planApproval { ref { ref } } }
+  }
+  decision(first: 10000) { status decided question by { displayName ... on Node { ${NODE} } } ... on Node { title ${NODE} } }
+  actionItem(first: 10000) { done due assignee { displayName ... on Node { ${NODE} } } ... on Node { title ${NODE} } }
+}`;
+
+/**
+ * @typedef {{ name: string, path: string | null }} Person
+ * @typedef {{ id: string, title: string, path: string, kind: string, status: string, lastUpdated: string | null }} Spec
+ * @typedef {{ id: string, specId: string, n: number, title: string, status: string, path: string }} Story
+ * @typedef {{ checked: number, unchecked: number }} Checklist
+ * @typedef {{ id: string, name: string, path: string, form: 'note' | 'workspace', status: string, createdAt: string | null,
+ *   planApprovedBy: string | null, planApprovalSection: boolean, pullRequests: string[], closedAt: string | null,
+ *   owner: Person | null, followsUp: string | null, governingSpecs: string[], frozenStories: string[],
+ *   closure: Checklist | null, onDefault: boolean }} Effort
+ * @typedef {{ ref: string, path: string, title: string, heading: string, status: string, authoredStatus: string | null,
+ *   decided: string | null, by: Person | null, question: string | null }} Decision
+ * @typedef {{ ref: string, path: string, title: string, done: boolean, due: string | null, assignee: Person | null, kind: string }} ActionItem
+ * @typedef {{ specs: Spec[], stories: Story[], efforts: Effort[], decisions: Decision[], actionItems: ActionItem[] }} Portfolio
+ * @typedef {{ number: number, url: string, title?: string, state?: string, isDraft: boolean, checks: string,
+ *   reviewDecision: string | null, mergeable: string | null }} PullRequest
+ * @typedef {{ path: string, change: string, id: string | null, name: string | null, status: string | null,
+ *   createdAt?: string | null, stories?: string[], governingSpecs?: string[], closure?: Checklist | null,
+ *   openActionItems?: number, planApprovedBy?: string | null }} RefEffort
+ * @typedef {{ name: string, kinds: string[], tip: string, tipDate: string | null, worktree: string | null,
+ *   pr: PullRequest | null, efforts: RefEffort[], specs: object[] }} LiveRef
+ * @typedef {{ read: { git: boolean, gh: boolean, reason: string | null }, defaultBranch: string | null, refs: LiveRef[] }} Live
+ * @typedef {{ read: { git: boolean, reason: string | null }, defaultBranch?: string | null,
+ *   efforts: Record<string, { sha: string, date: string, pr: number | null, subject?: string }>,
+ *   tags: { name: string, date: string, release: boolean }[] }} History
+ */
+
+// ---------- Markdown helpers ----------
+
+/** Story ids frozen in a section: link targets `#^SPEC-1-US2` and plain `SPEC-1.US2` ids, stopping at an exclusion line. */
+export function frozenStoryIds(text) {
+  const ids = new Set();
+  for (const line of String(text ?? '').split('\n')) {
+    if (/^\s*[-*]?\s*(\*\*)?(explicitly\s+)?(excluded|out of scope|not in scope)\b/i.test(line)) break;
+    for (const m of line.matchAll(/\b([A-Z][A-Z0-9]*-\d+)[.-]US(\d+)\b(?![.-]AC)/g)) ids.add(`${m[1]}-US${m[2]}`);
+  }
+  return [...ids];
+}
+
+/** Checkbox counts in Markdown text. */
+export function checklistCounts(text) {
+  const t = String(text ?? '');
+  return { checked: (t.match(/^\s*[-*] \[[xX]\]/gm) ?? []).length, unchecked: (t.match(/^\s*[-*] \[ \]/gm) ?? []).length };
+}
+
+/** Kind of an owed check: its bold prefix (`**Click-through**: …`), else "check". */
+export function owedKind(title) {
+  const m = String(title ?? '').match(/^\s*\*\*([^*]+?)\*\*\s*:?/);
+  return m ? m[1].replace(/:$/, '').trim() : 'check';
+}
+
+/** A decision item's bold title when it has one, else its first sentence. */
+export function decisionHeading(title) {
+  const t = String(title ?? '').trim();
+  const m = t.match(/^\*\*(.+?)\*\*/);
+  if (m) return m[1].replace(/[.:,;]$/, '').trim();
+  const s = t.match(/^(.{1,140}?[.!?])(\s|$)/);
+  return (s ? s[1] : t.slice(0, 140)).trim();
+}
+
+/** Minimal frontmatter reader: scalars, inline lists, and block lists at the top level. */
+export function parseFrontmatter(text) {
+  const m = String(text ?? '').match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  /** @type {Record<string, any>} */
+  const out = {};
+  if (!m) return out;
+  let key = null;
+  for (const line of m[1].split(/\r?\n/)) {
+    const item = line.match(/^\s+-\s+(.*)$/);
+    if (item && key) { (out[key] = Array.isArray(out[key]) ? out[key] : []).push(unquote(item[1])); continue; }
+    const kv = line.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
+    if (!kv) continue;
+    key = kv[1];
+    const v = kv[2].trim();
+    if (v.startsWith('[') && v.endsWith(']')) out[key] = v.slice(1, -1).split(',').map(s => unquote(s.trim())).filter(Boolean);
+    else out[key] = v === '' ? [] : unquote(v);
+  }
+  for (const [k, v] of Object.entries(out)) if (Array.isArray(v) && v.length === 0) out[k] = null;
+  return out;
+}
+
+function unquote(s) {
+  return s.replace(/^(["'])(.*)\1$/, '$2');
+}
+
+/** Body of one `## Heading` section, or null. */
+export function sectionText(markdown, heading) {
+  const lines = String(markdown ?? '').split('\n');
+  const at = lines.findIndex(l => l.trim().toLowerCase() === `## ${heading}`.toLowerCase());
+  if (at < 0) return null;
+  const end = lines.findIndex((l, i) => i > at && /^#{1,2} /.test(l));
+  return lines.slice(at + 1, end < 0 ? undefined : end).join('\n');
+}
+
+/** True when no user filter is given, the person is unnamed, or names match by display name or path. */
+export function personMatches(person, user) {
+  if (!user) return true;
+  if (!person) return true;
+  const u = String(user).toLowerCase();
+  return person.name?.toLowerCase() === u || person.path?.toLowerCase() === u;
+}
+
+// ---------- Normalization ----------
+
+const person = p => (p ? { name: p.displayName ?? p.title ?? '', path: p.ref?.notePath ?? null } : null);
+
+/** @returns {Portfolio} */
+export function normalizePortfolio(data) {
+  const d = data ?? {};
+  const specs = (d.specLike ?? []).map(s => ({
+    id: s.id, title: s.title ?? s.id, path: s.ref?.notePath ?? '', kind: s.ref?.typeName ?? 'Spec',
+    status: s.specStatus ?? '', lastUpdated: s.lastUpdated ?? null,
+  }));
+  const stories = (d.userStory ?? []).map(s => {
+    const m = String(s.id ?? '').match(/^(.*)-US(\d+)$/);
+    return { id: s.id, specId: m ? m[1] : '', n: m ? Number(m[2]) : 0, title: s.title ?? s.id, status: s.status ?? '', path: s.ref?.notePath ?? '' };
+  });
+  const efforts = (d.effort ?? []).map(e => ({
+    id: e.id, name: e.name ?? e.title ?? e.id, path: e.ref?.notePath ?? '',
+    form: /** @type {'note' | 'workspace'} */ (e.ref?.typeName === 'EffortWorkspace' ? 'workspace' : 'note'),
+    status: e.status ?? '', createdAt: e.createdAt ?? null, planApprovedBy: e.planApprovedBy || null,
+    planApprovalSection: Boolean(e.planApproval), pullRequests: e.pullRequests ?? [], closedAt: e.closedAt ?? null,
+    owner: person(e.owner), followsUp: e.followsUp?.id ?? null, governingSpecs: (e.governingSpecs ?? []).map(s => s.id),
+    frozenStories: frozenStoryIds(e.storiesInScopeFrozen?.content),
+    closure: e.closureChecklist ? checklistCounts(e.closureChecklist.content) : null, onDefault: true,
+  }));
+  const decisions = (d.decision ?? []).map(x => ({
+    ref: x.ref?.ref ?? '', path: x.ref?.notePath ?? '', title: x.title ?? '', heading: decisionHeading(x.title),
+    status: x.status ?? 'accepted', authoredStatus: x.status ?? null, decided: x.decided ?? null, by: person(x.by), question: x.question ?? null,
+  }));
+  const actionItems = (d.actionItem ?? []).map(a => ({
+    ref: a.ref?.ref ?? '', path: a.ref?.notePath ?? '', title: a.title ?? '', done: Boolean(a.done), due: a.due ?? null,
+    assignee: person(a.assignee), kind: owedKind(a.title),
+  }));
+  return { specs, stories, efforts, decisions, actionItems };
+}
+
+// ---------- Context ----------
+
+/**
+ * @param {Portfolio} portfolio
+ * @param {Live | null} [live]
+ * @param {History | null} [history]
+ * @param {{ now?: Date | string | number }} [opts]
+ */
+export function buildContext(portfolio, live = null, history = null, opts = {}) {
+  const now = new Date(opts.now ?? Date.now());
+  const efforts = portfolio.efforts.map(e => ({ ...e }));
+  const effortsByPath = new Map(efforts.map(e => [e.path, e]));
+  /** @type {Map<string, { ref: LiveRef, snapshot: RefEffort }[]>} */
+  const liveByPath = new Map();
+  for (const ref of live?.refs ?? []) {
+    for (const snapshot of ref.efforts ?? []) {
+      if (!liveByPath.has(snapshot.path)) liveByPath.set(snapshot.path, []);
+      liveByPath.get(snapshot.path)?.push({ ref, snapshot });
+      if (!effortsByPath.has(snapshot.path)) {
+        const e = {
+          id: snapshot.id ?? snapshot.path, name: snapshot.name ?? snapshot.path, path: snapshot.path,
+          form: /** @type {'note' | 'workspace'} */ (snapshot.path.endsWith('.html') ? 'workspace' : 'note'),
+          status: snapshot.status ?? '', createdAt: snapshot.createdAt ?? null, planApprovedBy: snapshot.planApprovedBy ?? null,
+          planApprovalSection: false, pullRequests: [], closedAt: null, owner: null, followsUp: null,
+          governingSpecs: snapshot.governingSpecs ?? [], frozenStories: snapshot.stories ?? [], closure: snapshot.closure ?? null, onDefault: false,
+        };
+        efforts.push(e);
+        effortsByPath.set(e.path, e);
+      }
+    }
+  }
+  const storiesBySpec = new Map();
+  for (const s of [...portfolio.stories].sort((a, b) => a.n - b.n)) {
+    if (!storiesBySpec.has(s.specId)) storiesBySpec.set(s.specId, []);
+    storiesBySpec.get(s.specId).push(s);
+  }
+  const owedByEffort = new Map();
+  for (const a of portfolio.actionItems) {
+    if (a.done || !effortsByPath.has(a.path)) continue;
+    if (!owedByEffort.has(a.path)) owedByEffort.set(a.path, []);
+    owedByEffort.get(a.path).push(a);
+  }
+  const ctx = {
+    now, portfolio, live, history, efforts, effortsByPath, liveByPath, storiesBySpec, owedByEffort,
+    specsById: new Map(portfolio.specs.map(s => [s.id, s])),
+    storiesById: new Map(portfolio.stories.map(s => [s.id, s])),
+    effortsById: new Map(efforts.map(e => [e.id, e])),
+    defaultBranch: live?.defaultBranch ?? history?.defaultBranch ?? null,
+    reads: {
+      git: Boolean(live?.read?.git || history?.read?.git),
+      gh: Boolean(live?.read?.gh),
+      liveReason: live ? live.read?.reason ?? null : 'branch state not read',
+      historyReason: history ? history.read?.reason ?? null : 'Git history not read',
+    },
+    /** @type {Map<string, Effort[]>} */
+    frozenBy: new Map(),
+    /** @type {Map<string, { key: string, label: string, reason: string }>} */
+    positions: new Map(),
+  };
+  for (const e of efforts) {
+    for (const id of frozenScope(e, ctx)) {
+      if (!ctx.frozenBy.has(id)) ctx.frozenBy.set(id, []);
+      ctx.frozenBy.get(id)?.push(e);
+    }
+  }
+  for (const e of efforts) ctx.positions.set(e.path, effortPosition(e, ctx));
+  return ctx;
+}
+
+/** @typedef {ReturnType<typeof buildContext>} Context */
+
+/** The live ref entry that decides an effort's branch position: an open PR first, then the newest tip. */
+function liveEntry(effort, ctx) {
+  const entries = ctx.liveByPath.get(effort.path) ?? [];
+  return entries.find(x => x.ref.pr && (x.ref.pr.state ?? 'OPEN') === 'OPEN')
+    ?? [...entries].sort((a, b) => String(b.ref.tipDate ?? '').localeCompare(String(a.ref.tipDate ?? '')))[0] ?? null;
+}
+
+/** Frozen story ids for an effort, from its branch snapshot when it is in flight. */
+function frozenScope(effort, ctx) {
+  const entry = liveEntry(effort, ctx);
+  return entry?.snapshot.stories ?? effort.frozenStories ?? [];
+}
+
+const landingOf = (effort, ctx) => ctx.history?.efforts?.[effort.path] ?? null;
+const days = (from, to) => Math.floor((to - new Date(from).getTime()) / DAY);
+const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+
+// ---------- Positions and states ----------
+
+/** @param {Effort} effort @param {Context} ctx */
+export function effortPosition(effort, ctx) {
+  const entry = liveEntry(effort, ctx);
+  const base = ctx.defaultBranch ?? 'the default branch';
+  if (entry) {
+    const where = entry.snapshot.change === 'added' || !effort.onDefault ? `not on ${base}` : `different on ${base}`;
+    const pr = entry.ref.pr;
+    if (pr && (pr.state ?? 'OPEN') === 'OPEN') {
+      return { key: 'in-review', label: 'In review', reason: `Changed on ${entry.ref.name}, ${where}; PR #${pr.number} is open${pr.isDraft ? ' as a draft' : ''}.` };
+    }
+    const age = entry.ref.tipDate ? days(entry.ref.tipDate, ctx.now.getTime()) : null;
+    const quiet = age !== null && age > QUIET_BRANCH_DAYS;
+    const prFact = ctx.reads.gh ? 'no open pull request' : `pull request state not read${ctx.live?.read?.reason ? ` (${ctx.live.read.reason})` : ''}`;
+    return {
+      key: 'on-branch', label: quiet ? 'On a branch, quiet' : 'On a branch',
+      reason: `Changed on ${entry.ref.name}, ${where}; ${prFact}${age === null ? '' : `; last commit ${plural(age, 'day')} ago`}.`,
+    };
+  }
+  if (!effort.onDefault) return { key: 'on-branch', label: 'On a branch', reason: 'Read from a branch; its ref was not reported.' };
+  if (effort.status === 'archived') return { key: 'archived', label: 'Archived', reason: 'Authored status archived.' };
+  if (effort.status !== 'complete') {
+    return { key: 'landed-open', label: 'Landed, still open', reason: `On ${base} with authored status ${effort.status || 'unset'}.` };
+  }
+  const owed = ctx.owedByEffort.get(effort.path) ?? [];
+  if (owed.length) return { key: 'checks-owed', label: 'Landed, checks owed', reason: `Complete; ${plural(owed.length, 'open action item')} in the note.` };
+  const open = effort.frozenStories.filter(id => { const s = ctx.storiesById.get(id); return s && s.status !== 'satisfied'; });
+  const unchecked = effort.closure?.unchecked ?? 0;
+  if (open.length || unchecked) {
+    const parts = [open.length && `${plural(open.length, 'frozen story', 'frozen stories')} not satisfied`, unchecked && `${plural(unchecked, 'closure item')} unchecked`].filter(Boolean);
+    return { key: 'to-settle', label: 'Landed, to settle', reason: `Complete; ${parts.join(', ')}.` };
+  }
+  return { key: 'done', label: 'Done', reason: 'Complete; nothing open.' };
+}
+
+const IN_FLIGHT = new Set(['in-review', 'on-branch', 'landed-open']);
+
+/** @param {Story} story @param {Context} ctx */
+export function storyState(story, ctx) {
+  const efforts = ctx.frozenBy.get(story.id) ?? [];
+  const pos = e => ctx.positions.get(e.path) ?? effortPosition(e, ctx);
+  const delivered = efforts.filter(e => e.onDefault && e.status === 'complete' && !IN_FLIGHT.has(pos(e).key));
+  const flying = efforts.filter(e => IN_FLIGHT.has(pos(e).key));
+  if (story.status === 'satisfied') {
+    const by = delivered[0] ?? efforts[0];
+    return { key: 'satisfied', label: 'Satisfied', reason: by ? `Authored satisfied; delivered by ${by.id}.` : 'Authored satisfied; no effort recorded.' };
+  }
+  if (delivered.length) {
+    return { key: 'delivered', label: 'Delivered, not settled', reason: `Authored ${story.status}; frozen into ${delivered[0].id}, which landed complete.` };
+  }
+  if (flying.length) {
+    return { key: 'in-flight', label: 'In flight', reason: `Frozen into ${flying[0].id}, ${pos(flying[0]).label.toLowerCase()}.` };
+  }
+  const label = story.status === 'ready' ? 'Ready' : 'Draft';
+  return { key: story.status === 'ready' ? 'ready' : 'draft', label, reason: `Authored ${story.status || 'draft'}; in no open or delivered effort's frozen scope.` };
+}
+
+// ---------- Home: needs you ----------
+
+const prOf = (effort, ctx) => liveEntry(effort, ctx)?.ref.pr ?? null;
+
+function prBlockers(pr, snapshotStatus) {
+  const out = [];
+  if (pr.isDraft) out.push('it is a draft');
+  if (pr.checks === 'failing') out.push('checks are failing');
+  if (pr.checks === 'pending') out.push('checks are running');
+  if (pr.reviewDecision === 'CHANGES_REQUESTED') out.push('changes are requested');
+  else if (pr.reviewDecision === 'REVIEW_REQUIRED') out.push('review is required');
+  if (pr.mergeable === 'CONFLICTING') out.push('it has conflicts');
+  if (snapshotStatus !== 'complete') out.push(`the effort is not closed on the branch (status ${snapshotStatus || 'unset'})`);
+  return out;
+}
+
+/**
+ * @param {Context} ctx
+ * @param {{ user?: string | null }} [opts]
+ */
+export function needsYou(ctx, opts = {}) {
+  const user = opts.user ?? null;
+  const all = [];
+  const mine = e => personMatches(e.owner, user);
+  const positioned = key => ctx.efforts.filter(e => ctx.positions.get(e.path)?.key === key && mine(e));
+  const route = (r, text) => ({ route: r, text });
+
+  const review = positioned('in-review');
+  const ready = [], blocked = [];
+  for (const e of review) {
+    const entry = liveEntry(e, ctx);
+    const pr = entry?.ref.pr;
+    if (!pr) continue;
+    const blockers = prBlockers(pr, entry?.snapshot.status ?? e.status);
+    (blockers.length ? blocked : ready).push({ e, pr, entry, blockers });
+  }
+  for (const { e, pr, entry } of ready) {
+    all.push({ signal: 'merge-ready', key: `merge-ready:${e.path}`, title: e.name,
+      reason: `PR #${pr.number} on ${entry.ref.name}: checks ${pr.checks}, review ${(pr.reviewDecision ?? 'not required').toLowerCase().replace('_', ' ')}, effort closed on the branch.`,
+      target: { path: e.path, ref: entry.ref.name, url: pr.url }, request: route('review', `Confirm PR #${pr.number} (${e.path} on ${entry.ref.name}) is ready to merge, then report what is left for me.`) });
+  }
+  const waiting = ctx.portfolio.decisions.filter(d => d.status === 'proposed' && personMatches(d.by, user));
+  for (const d of waiting) {
+    all.push({ signal: 'decision', key: `decision:${d.ref}`, title: d.heading,
+      reason: `Proposed in ${d.path}${d.by ? `, waiting on ${d.by.name}` : ', no one named'}${d.question ? `: ${d.question}` : ''}.`,
+      target: { path: d.path, ref: d.ref }, request: route('decide', `Help me decide "${d.heading}" in ${d.path}. Show the options and the decisions it touches; record only what I choose.`) });
+  }
+  const owedRows = [];
+  for (const [path, items] of ctx.owedByEffort) {
+    const e = ctx.effortsByPath.get(path);
+    if (!e || !e.onDefault || IN_FLIGHT.has(ctx.positions.get(path)?.key ?? '')) continue;
+    const landed = landingOf(e, ctx)?.date ?? e.closedAt ?? e.createdAt;
+    for (const a of items) {
+      if (!personMatches(a.assignee, user)) continue;
+      const overdue = a.due ? new Date(a.due).getTime() < ctx.now.getTime() : landed ? days(landed, ctx.now.getTime()) > OWED_OVERDUE_DAYS : false;
+      owedRows.push({ overdue, at: a.due ?? landed ?? '', row: { signal: 'owed', key: `owed:${a.ref}`, title: a.title.replace(/^\s*\*\*[^*]+\*\*\s*:?\s*/, ''),
+        reason: `${a.kind[0].toUpperCase()}${a.kind.slice(1)} owed for ${e.id}${a.assignee ? `, assigned to ${a.assignee.name}` : ''}${a.due ? `, due ${a.due}` : ''}${overdue ? ' (overdue)' : ''}.`,
+        target: { path, ref: a.ref }, request: route('settle', `Help me settle the owed ${a.kind} "${a.title}" in ${path}; I will confirm it is done.`) } });
+    }
+  }
+  owedRows.sort((a, b) => Number(b.overdue) - Number(a.overdue) || String(a.at).localeCompare(String(b.at)));
+  all.push(...owedRows.map(x => x.row));
+  for (const { e, pr, entry, blockers } of blocked) {
+    const closeFirst = blockers.some(b => b.includes('effort'));
+    all.push({ signal: 'pr-blocked', key: `pr-blocked:${e.path}`, title: e.name, reason: `PR #${pr.number} on ${entry.ref.name}: ${blockers.join(', ')}.`,
+      target: { path: e.path, ref: entry.ref.name, url: pr.url },
+      request: route(closeFirst ? 'close' : 'review', closeFirst ? `Close ${e.path} on ${entry.ref.name} before PR #${pr.number} merges.` : `Unblock PR #${pr.number} for ${e.path}: ${blockers.join(', ')}.`) });
+  }
+  for (const e of positioned('landed-open')) {
+    all.push({ signal: 'landed-open', key: `landed-open:${e.path}`, title: e.name, reason: ctx.positions.get(e.path)?.reason ?? '',
+      target: { path: e.path }, request: route('close', `${e.path} is on ${ctx.defaultBranch ?? 'the default branch'} but still ${e.status}. Close it or tell me what remains.`) });
+  }
+  for (const e of positioned('on-branch').filter(e => ctx.positions.get(e.path)?.label.endsWith('quiet'))) {
+    const entry = liveEntry(e, ctx);
+    all.push({ signal: 'quiet-branch', key: `quiet-branch:${e.path}`, title: e.name, reason: ctx.positions.get(e.path)?.reason ?? '',
+      target: { path: e.path, ref: entry?.ref.name ?? null }, request: route('status', `Report where ${e.path} on ${entry?.ref.name} stands and what it needs to finish or stop.`) });
+  }
+  const settle = ctx.portfolio.stories.filter(s => storyState(s, ctx).key === 'delivered');
+  if (settle.length) {
+    all.push({ signal: 'settle', key: 'settle', title: `${plural(settle.length, 'story', 'stories')} to settle`,
+      reason: `Frozen into efforts that landed complete while still authored draft or ready.`,
+      target: { list: 'delivered' }, request: route('settle', `Run settle --dry-run for the ${settle.length} delivered stories and show me the flips before applying any.`) });
+  }
+  const count = signal => all.filter(r => r.signal === signal).length;
+  const ghRead = ctx.reads.gh;
+  const checkedSignals = [
+    { signal: 'merge-ready', label: 'Pull requests ready to merge', count: count('merge-ready'), read: ghRead, reason: ghRead ? null : 'PR state not read' },
+    { signal: 'decision', label: 'Decisions waiting on you', count: count('decision'), read: true, reason: null },
+    { signal: 'owed', label: 'Checks owed on landed efforts', count: count('owed'), read: true, reason: null },
+    { signal: 'pr-blocked', label: 'Pull requests not ready', count: count('pr-blocked'), read: ghRead, reason: ghRead ? null : 'PR state not read' },
+    { signal: 'landed-open', label: 'Landed efforts still open', count: count('landed-open'), read: true, reason: null },
+    { signal: 'quiet-branch', label: `Branches quiet for ${QUIET_BRANCH_DAYS} days`, count: count('quiet-branch'), read: ctx.reads.git, reason: ctx.reads.git ? null : ctx.reads.liveReason },
+    { signal: 'settle', label: 'Stories to settle', count: settle.length, read: true, reason: null },
+  ];
+  return { rows: all.slice(0, NEEDS_YOU_LIMIT), checkedSignals, hidden: Math.max(0, all.length - NEEDS_YOU_LIMIT) };
+}
+
+// ---------- Whole-corpus reads ----------
+
+function effortDate(e, ctx) {
+  const landing = landingOf(e, ctx);
+  if (landing?.date) return { date: landing.date, source: 'git' };
+  if (e.closedAt) return { date: e.closedAt, source: 'closed-at' };
+  const tip = liveEntry(e, ctx)?.ref.tipDate;
+  if (tip) return { date: tip, source: 'branch' };
+  return { date: e.createdAt, source: 'created-at' };
+}
+
+/** One row per spec: stories in authored order with their derived states, and efforts on a shared time axis. */
+export function ledgerRows(ctx) {
+  const effortsBySpec = new Map();
+  for (const e of ctx.efforts) {
+    const specs = new Set([...e.governingSpecs, ...frozenScope(e, ctx).map(id => ctx.storiesById.get(id)?.specId).filter(Boolean)]);
+    for (const id of specs) {
+      if (!effortsBySpec.has(id)) effortsBySpec.set(id, []);
+      effortsBySpec.get(id).push(e);
+    }
+  }
+  return ctx.portfolio.specs.map(spec => {
+    const stories = (ctx.storiesBySpec.get(spec.id) ?? []).map(s => ({ id: s.id, title: s.title, status: s.status, state: storyState(s, ctx) }));
+    const efforts = (effortsBySpec.get(spec.id) ?? []).map(e => ({ id: e.id, name: e.name, path: e.path, position: ctx.positions.get(e.path)?.key ?? null, ...effortDate(e, ctx) }))
+      .sort((a, b) => String(a.date ?? '\uffff').localeCompare(String(b.date ?? '\uffff')));
+    const open = stories.filter(s => s.state.key !== 'satisfied').length;
+    return { id: spec.id, title: spec.title, path: spec.path, kind: spec.kind, status: spec.status, lastUpdated: spec.lastUpdated, stories, efforts, open };
+  });
+}
+
+const GRID_ROWS = ['draft', 'ready', 'satisfied'];
+const GRID_COLS = ['open', 'in-flight', 'delivered'];
+
+/** Authored story status × derived delivery, with the exact story ids in each cell. */
+export function driftGrid(ctx) {
+  /** @type {Record<string, Record<string, string[]>>} */
+  const cells = Object.fromEntries(GRID_ROWS.map(r => [r, Object.fromEntries(GRID_COLS.map(c => [c, []]))]));
+  for (const s of ctx.portfolio.stories) {
+    const row = GRID_ROWS.includes(s.status) ? s.status : 'draft';
+    const efforts = ctx.frozenBy.get(s.id) ?? [];
+    const keys = efforts.map(e => ctx.positions.get(e.path)?.key ?? '');
+    const col = keys.some(k => IN_FLIGHT.has(k)) ? 'in-flight'
+      : efforts.some(e => e.onDefault && e.status === 'complete') ? 'delivered' : 'open';
+    cells[row][col].push(s.id);
+  }
+  const drift = [['draft', 'delivered'], ['ready', 'delivered']].filter(([r, c]) => cells[r][c].length);
+  return { rows: GRID_ROWS, cols: GRID_COLS, cells, drift, total: ctx.portfolio.stories.length };
+}
+
+/** Gate marks for one effort: filled when evidenced, hollow when not, unknown when the source was not read. */
+export function gateTrack(effort, ctx) {
+  const entry = liveEntry(effort, ctx);
+  const pr = entry?.ref.pr ?? null;
+  const landing = landingOf(effort, ctx);
+  const status = entry?.snapshot.status ?? effort.status;
+  const approval = effort.planApprovedBy || entry?.snapshot.planApprovedBy;
+  const owed = ctx.owedByEffort.get(effort.path)?.length ?? entry?.snapshot.openActionItems ?? 0;
+  const mark = (key, label, state, detail) => ({ key, label, state, detail });
+  const prNumber = pr?.number ?? landing?.pr ?? effort.pullRequests[0] ?? null;
+  const ghUnknown = !ctx.reads.gh && !landing;
+  const landedHere = effort.onDefault && !entry;
+  return [
+    mark('scope', 'Scope frozen', frozenScope(effort, ctx).length || effort.governingSpecs.length ? 'filled' : 'hollow',
+      `${plural(frozenScope(effort, ctx).length, 'story', 'stories')}, ${plural(effort.governingSpecs.length, 'spec')}`),
+    mark('approval', 'Plan approval recorded', approval ? 'filled' : effort.planApprovalSection ? 'filled' : 'hollow',
+      approval ? 'recorded in the field' : effort.planApprovalSection ? 'stated under Plan Approval' : 'not recorded'),
+    mark('closed', 'Closed', status === 'complete' ? 'filled' : 'hollow', `authored ${status || 'unset'}${entry ? ` on ${entry.ref.name}` : ''}`),
+    mark('pr', 'Pull request', prNumber ? 'filled' : ghUnknown ? 'unknown' : 'hollow', prNumber ? `#${prNumber}` : ghUnknown ? 'PR state not read' : 'none found'),
+    mark('checks', 'Checks', pr ? (pr.checks === 'passing' || pr.checks === 'none' ? 'filled' : 'hollow') : 'unknown', pr ? pr.checks : landedHere ? 'not read for merged work' : 'PR state not read'),
+    mark('review', 'Review', pr ? (pr.reviewDecision === 'APPROVED' ? 'filled' : 'hollow') : 'unknown', pr ? (pr.reviewDecision ?? 'none').toLowerCase() : landedHere ? 'not read for merged work' : 'PR state not read'),
+    mark('landed', 'Landed', landedHere ? 'filled' : 'hollow', landedHere ? (landing ? `${landing.date.slice(0, 10)}${landing.pr ? ` (#${landing.pr})` : ''}` : `on ${ctx.defaultBranch ?? 'the default branch'}`) : 'not yet'),
+    mark('owed', 'Owed checks settled', owed ? 'hollow' : 'filled', owed ? `${plural(owed, 'open check')}` : 'none open'),
+  ];
+}
+
+const mondayOf = iso => {
+  const d = new Date(iso);
+  const day = (d.getUTCDay() + 6) % 7;
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day)).toISOString().slice(0, 10);
+};
+
+/** Landed efforts per week (Monday, UTC) with release tags; `enough` is false below CADENCE_MIN_EFFORTS. */
+export function cadence(ctx) {
+  const landed = ctx.efforts.filter(e => e.onDefault && e.status === 'complete').map(e => ({ e, ...effortDate(e, ctx) })).filter(x => x.date);
+  const byWeek = new Map();
+  for (const x of landed) {
+    const w = mondayOf(x.date);
+    if (!byWeek.has(w)) byWeek.set(w, []);
+    byWeek.get(w).push({ id: x.e.id, name: x.e.name, path: x.e.path, date: x.date, source: x.source });
+  }
+  const starts = [...byWeek.keys()].sort();
+  const weeks = [];
+  if (starts.length) {
+    for (let t = new Date(starts[0]).getTime(); t <= new Date(starts[starts.length - 1]).getTime(); t += 7 * DAY) {
+      const w = new Date(t).toISOString().slice(0, 10);
+      weeks.push({ start: w, efforts: byWeek.get(w) ?? [] });
+    }
+  }
+  const tags = (ctx.history?.tags ?? []).filter(t => t.release && weeks.length && t.date >= weeks[0].start).map(t => ({ name: t.name, date: t.date }));
+  return { weeks, tags, landed: landed.length, enough: landed.length >= CADENCE_MIN_EFFORTS, needs: `Draws when ${CADENCE_MIN_EFFORTS} efforts have landed.` };
+}
+
+/** Where the record disagrees with the evidence, each row with a fix request. */
+export function upkeep(ctx) {
+  const fix = (r, text) => ({ route: r, text });
+  const drift = ctx.portfolio.stories.map(s => ({ s, st: storyState(s, ctx) })).filter(x => x.st.key === 'delivered')
+    .map(({ s, st }) => ({ kind: 'story-not-settled', key: s.id, title: s.title, path: s.path, reason: st.reason,
+      fix: fix('settle', `Settle ${s.id}: confirm it is delivered and set it to satisfied.`) }));
+  const unclosed = [];
+  const gaps = [];
+  for (const e of ctx.efforts.filter(x => x.onDefault)) {
+    const pos = ctx.positions.get(e.path);
+    if (pos?.key === 'landed-open') unclosed.push({ kind: 'landed-open', key: e.path, title: e.name, path: e.path, reason: pos.reason, fix: fix('close', `Close ${e.path} or record why it stays ${e.status}.`) });
+    else if (e.status === 'complete' && (e.closure?.unchecked ?? 0) > 0) {
+      unclosed.push({ kind: 'closure-unchecked', key: e.path, title: e.name, path: e.path, reason: `Complete with ${plural(e.closure?.unchecked ?? 0, 'closure item')} unchecked.`, fix: fix('close', `Finish or carry forward the unchecked closure items in ${e.path}.`) });
+    }
+    if (e.status === 'archived') continue;
+    if (!e.governingSpecs.length && !e.frozenStories.length) {
+      gaps.push({ kind: 'no-frozen-scope', key: e.path, title: e.name, path: e.path, reason: 'No governing specs or frozen stories recorded.', fix: fix('effort', `Record the frozen scope ${e.path} delivered, labelled as retroactive.`) });
+    }
+    if (e.status === 'complete' && !e.pullRequests.length && !landingOf(e, ctx)?.pr && ctx.history) {
+      gaps.push({ kind: 'no-pull-request', key: `${e.path}#pr`, title: e.name, path: e.path, reason: 'Complete, with no pull request in the note or the landing commit.', fix: fix('close', `Record the pull request that delivered ${e.path} in pull-requests.`) });
+    }
+  }
+  return { drift, unclosed, recordGaps: gaps };
+}
+
+/** Efforts landed since the newest release tag, or in the last RELEASE_WINDOW_DAYS when no tag exists. */
+export function releaseWindow(ctx) {
+  const tag = (ctx.history?.tags ?? []).filter(t => t.release).sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
+  const since = tag ? tag.date : new Date(ctx.now.getTime() - RELEASE_WINDOW_DAYS * DAY).toISOString();
+  const efforts = ctx.efforts.filter(e => e.onDefault && e.status !== 'archived').map(e => ({ e, ...effortDate(e, ctx) }))
+    .filter(x => x.date && new Date(x.date).getTime() > new Date(since).getTime())
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .map(x => ({ id: x.e.id, name: x.e.name, path: x.e.path, date: x.date, source: x.source, position: ctx.positions.get(x.e.path)?.key ?? null }));
+  return { basis: tag ? 'tag' : 'days', tag: tag?.name ?? null, since, efforts };
+}
