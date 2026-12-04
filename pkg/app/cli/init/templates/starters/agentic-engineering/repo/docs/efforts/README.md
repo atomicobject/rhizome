@@ -4,42 +4,36 @@ summary: "Hub for bounded execution records in the Agentic Engineering workflow.
 
 # Efforts
 
-Efforts capture execution against frozen scope. [Review and approval policy](../engineering/review-and-approval.md) determines when work requires an effort. The installed ontology and authoring guidance define the two supported forms.
+An effort records delivery against frozen scope: the exact specs and stories one slice delivers, its plan and approval, what actually shipped, and the checks a person still owes. [Review and approval policy](../engineering/review-and-approval.md) decides when work needs an effort; a clear local fix does not.
 
-## Choose a form
+## Create
 
-- Use Markdown `EffortNote` for simple work, keeping scope, plan, and lifecycle evidence inline. Existing Markdown efforts remain valid without conversion.
-- Use an HTML `EffortWorkspace` folder when separate plan, work log, or supporting materials help. The entry owns identity; its canonical metadata explicitly selects `implementation-plan`, `work-log`, `governing-specs`, optional `frozen-scope`, and optional `materials`.
-- Use exact vault-relative component paths with extensions. The work log must be Markdown. Browser navigation links may be document-relative. `EffortMaterial` classification does not establish membership; only fields marked `@workspaceMember` select components for workspace navigation. Unlinked neighbors, backlinks, and folder proximity do not select components.
+Run `rzm agentic-engineering effort-new`, read the preview, then apply it with `--dry-run false --plan <plan>`. It allocates the identifier, names the file `<local timestamp>-<slug>.md`, fills `templates/effort.md.template`, and freezes the specs and stories you name. Keep the identifier and aliases stable afterwards.
 
-## Create and freeze
+## Sections
 
-- Follow the installed Agentic Engineering effort-setup guidance for live ontology shape, allocation, timestamps, and context-specific escaping. Allocate `EffortNote` or `EffortWorkspace` from the shared `EFF` pool, never the `Effort` interface. Preserve the returned identifier and aliases after creation.
-- Freeze exact selected specs and, where present, ready stories and acceptance criteria. Story increments may help selection but do not replace explicit links to embedded block targets. Requirements-only specs need no invented stories.
-- Markdown keeps governing links in Spec Set (Frozen) and lists the same specs in `governing-specs` frontmatter; story links stay in Stories In Scope (Frozen). Workspaces select an authoritative Markdown `EffortMaterial` through `frozen-scope`. Its Spec Set (Frozen) and Stories In Scope (Frozen) H2 sections retain exact selections and revisions. Entry prose is a summary; `governing-specs` remains separate governing metadata. A different log is a snapshot. When scope and log select the same source, retain both roles and read it once. Missing selectors leave legacy authority unknown without migration. Missing, broken, unsupported, or duplicate sections remain incomplete evidence. Inbound story or criterion effort relations prove mentions, not frozen selection. Do not add live effort links to selected stories.
-- Keep approval absent until a real human grants it for an exact plan revision and scope. For HTML, author `plan-approved-by` metadata through a supported HTML surface or an authorized source edit. No CLI or agent root-metadata writer exists. A populated link, status, or work-log section is not approval.
+Scope, Plan, and Status are required. The template includes the rest; optional sections may stay empty or be removed.
 
-## Record lifecycle evidence
+| Section | Holds |
+| --- | --- |
+| Scope | The outcome, boundaries, and exclusions |
+| Spec Set (Frozen) | Exact governing spec links and revisions, matching `governing-specs` |
+| Stories In Scope (Frozen) | The selected story and criterion links |
+| Plan | Gaps, delivery batches with exit evidence, tests, documentation, validation |
+| Plan Approval (optional) | The approver's name and words, the date, and the plan revision; added only when a person approves |
+| Decisions (optional) | Decisions made during the effort |
+| Review Ledger (optional) | One row per review round |
+| Actual Delivered | Verified outcomes, including partial ones |
+| Deviations | Differences from the frozen scope and plan, with their authority |
+| Owed Checks (optional) | Checks only a person can do, as assigned action items |
+| Closure Checklist | Closure conditions; an unchecked item needs a carry-forward reason |
+| Status | The current state, next item, and blocker |
+| Execution Notes | Append-only entries with UTC timestamps |
 
-- Markdown retains Scope, Spec Set (Frozen), Stories In Scope (Frozen), Spec Coverage Checklist, Plan, Original Intended Delivery, Actual Delivered, Execution Notes, Deviations, Compounding Follow-ups, Closure Checklist, and Status.
-- The linked Markdown work log uses H2 sections: Spec Set (Frozen), Stories In Scope (Frozen), Plan Approval, Original Intended Delivery, Actual Delivered, Deviations, Closure Checklist, Status, and Execution Notes. These support lifecycle queries; HTML headings do not become ontology sections.
-- Append execution events as work happens. Preserve frozen snapshots and record deviations and required approvals for material changes. Keep entry status and approval consistent with the log; surface disagreements before acting. The spec is not a running log.
+## Lifecycle
 
-## Resume and close
+An effort starts `planned`, becomes `active` when work starts, and is closed `complete` on its branch with `rzm agentic-engineering effort-close` before its pull request opens, so the closure lands with the work. After the merge, `rzm agentic-engineering settle` marks delivered stories satisfied, and owed checks stay open until their assignees report them done. `archived` marks an effort that was abandoned. Complete and archived efforts are historical record; new work against what they delivered gets a new effort.
 
-- Inspect `ref.typeName` on shared `Effort` results. Use `effort-execution-context` for planning or resume and `closure-drift-pack` for closure, anchored to the owning effort. Read complete plans, logs, and selected materials before decisions.
-- Reconcile approval, frozen scope, actual delivery, deviations, and closure evidence with the current checkout. Existing approval continues across sessions while scope and authority agree; material plan changes require any necessary approval for changed work.
-- At handoff, record current revision, verified outcomes, next unfinished item, blockers, and the next useful action. Close only under repository gate and approval policy. Completion does not authorize publication; complete and archived efforts remain historical.
-- When release tooling collects effort evidence, `docs/engineering/release.md` names it and what it reads.
+## Older forms
 
-## Reusable document assets
-
-Copy assets from `templates/`, replace every placeholder, and keep the inert `.template` sources unchanged:
-
-- Markdown: `templates/effort.md.template` becomes a timestamped `.md` effort.
-- Workspace: copy `templates/workspace/overview.html.template` to a timestamped HTML entry in the effort folder, alongside `plan.html`, `work-log.md`, and `effort.css` from their corresponding templates. Add a material from `materials/material.md.template` only when actual supporting content exists.
-- Select exact metadata paths; remove unused examples and use empty arrays for absent governing specs or materials. These are authoring assets, not a runtime renderer. Follow effort-setup guidance for serialization and escaping before indexing.
-
-Markdown frontmatter placeholders ending in `_yaml` take complete YAML string scalars, including their quotes. JSON-encode each string (for example, Go `encoding/json.Marshal`) to safely preserve quotes, backslashes, and newlines; JSON strings are valid YAML scalars. Use the same encoded identifier for `id` and `aliases`. `governing_specs_yaml` takes a JSON-encoded array of the wikilinks frozen under Spec Set (Frozen), for example `["[[docs/specs/product/checkout|SPEC-0007]]"]`; JSON arrays are valid YAML sequences. The body placeholder `effort_title` is separate: use Markdown heading text on one line. Replace placeholders in a single pass so inserted text is never interpreted as another placeholder.
-
-HTML placeholders ending in `_json` take complete JSON values, including string quotes or array brackets, serialized with HTML escaping enabled (for example, Go `encoding/json.Marshal`). Escape literal `<`, `>`, and `&` as JSON Unicode escapes so text such as `</script>` cannot end the metadata element. The `governing_specs_json` and `materials_json` values are arrays of exact vault-relative paths; use `[]` when absent. Placeholders ending in `_html` take HTML-escaped text (for example, Go `html.EscapeString`), separately from JSON values. The timestamp in the navigation URL is the allocated numeric filename timestamp. Replace placeholders in a single pass so placeholder-like user text remains literal.
+Efforts written with earlier sections (Spec Coverage Checklist, Original Intended Delivery, Compounding Follow-ups) stay valid, as do HTML `EffortWorkspace` folders, which are read through their linked work log. The workspace templates remain in `templates/workspace/` for teams that use them; new efforts use the Markdown template.
