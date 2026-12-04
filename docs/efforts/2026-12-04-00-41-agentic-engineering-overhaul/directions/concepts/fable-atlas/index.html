@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas · Delivery</title>
+<style>
+/* House tokens copied from web/src/tokens.css so the prototype reads like a bundled view. */
+:root {
+  color-scheme: light dark;
+  --surface: light-dark(#ffffff, #1c1b1a);
+  --surface-tint: light-dark(#f5f5f3, #242321);
+  --surface-strong: light-dark(#ebeae7, #2d2c2a);
+  --border: light-dark(#e3e2de, #33312f);
+  --border-strong: light-dark(#cfcdc8, #45433f);
+  --border-faint: light-dark(#edece9, #292826);
+  --text: light-dark(#1f1e1d, #ecebe9);
+  --text-muted: light-dark(#5b5955, #b8b5b0);
+  --text-faint: light-dark(#6b6965, #9c9994);
+  --link: light-dark(#0b6a66, #75b9b5);
+  --link-line: light-dark(color-mix(in srgb, #16cbc4 45%, transparent), color-mix(in srgb, #75b9b5 45%, transparent));
+  --focus-ring: light-dark(#c8313a, #ff6b72);
+  --risk: light-dark(#fd4f57, #ff5a62);
+  --risk-ink: light-dark(#9c1d24, #ff9096);
+  --success: light-dark(#2f8a50, #4cb873);
+  --success-ink: light-dark(#1e6b3b, #7fd69c);
+  --info: light-dark(#3295bd, #5fb3d6);
+  --warning-soft: light-dark(#fbefd4, #362b19);
+  --warning-ink: light-dark(#8a5a0f, #e8c27e);
+  --neutral-mark: light-dark(#8a8682, #a29d97);
+  /* The one accent: delivered, but the record has not caught up. House orange, checked against the
+     neutral with the dataviz validator in both appearances (normal 17.0 / 16.3, worst CVD 12.1 / 11.4). */
+  --lag-mark: light-dark(#d05200, #ff9848);
+  --series-1: light-dark(#5c5853, #c9c4bd);
+  --series-2: light-dark(#007eae, #49c8ff);
+  --chrome-bg: light-dark(#45433f, #2b2a28);
+  --chrome-text: #f4f3f1;
+  --chrome-muted: light-dark(#cbc7c1, #b9b5ae);
+  --chrome-pill: light-dark(#f1efec, #45433f);
+  --chrome-pill-text: light-dark(#2b2a28, #f4f3f1);
+  --chrome-raised: color-mix(in srgb, var(--chrome-text) 9%, var(--chrome-bg));
+  --chrome-link: #75b9b5;
+  --selection: light-dark(color-mix(in srgb, #45433f 9%, #ffffff), color-mix(in srgb, #45433f 45%, #1c1b1a));
+  --selection-edge: light-dark(#45433f, #b9b5ae);
+  --font-sans: "Inter", -apple-system, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  background: var(--chrome-bg);
+  color: var(--text);
+  font: 400 14px/1.45 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: light-dark(#fccfd2, #6a2e32); }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 2px; }
+a { color: inherit; }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+button { font: inherit; color: inherit; }
+
+/* ---- Sidebar (experience chrome) ---- */
+.sb { display: flex; flex-direction: column; min-height: 0; padding: 12px 8px 10px; color: var(--chrome-text); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--chrome-raised) transparent; }
+.sb-title { padding: 2px 8px 10px; font: 600 16px/1.25 var(--font-sans); }
+.sb-title small { display: block; font: 400 13px/1.35 var(--font-sans); color: var(--chrome-muted); }
+.sb-nav a { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: 6px; font-size: 14px; text-decoration: none; color: var(--chrome-text); }
+.sb-nav a:hover { background: var(--chrome-raised); }
+.sb-nav a[aria-current="page"] { background: var(--chrome-pill); color: var(--chrome-pill-text); font-weight: 500; }
+.sb-nav .n { margin-left: auto; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--chrome-muted); }
+.sb-nav a[aria-current="page"] .n { color: inherit; opacity: 0.7; }
+.sb-nav .soon { opacity: 0.72; }
+.sb-group { margin: 14px 8px 4px; font: 500 13px/1.35 var(--font-sans); color: var(--chrome-muted); }
+.sb-panel { margin-top: 4px; padding: 0 8px; font-size: 13px; color: var(--chrome-muted); }
+.sb-panel a { color: var(--chrome-text); text-decoration: none; }
+.sb-panel a:hover { text-decoration: underline; }
+.sb-row { display: flex; align-items: baseline; gap: 8px; min-height: 28px; padding: 4px 0; }
+.sb-row .n { margin-left: auto; font-variant-numeric: tabular-nums; }
+.sb-foot { margin-top: auto; padding: 14px 8px 0; font-size: 13px; line-height: 1.4; color: var(--chrome-muted); }
+.sb-foot a { color: var(--chrome-text); }
+
+/* ---- Content panel ---- */
+.panel { margin: 6px 6px 6px 0; border-radius: 10px; background: var(--surface); overflow-y: auto; height: calc(100vh - 12px); scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.page { max-width: 1180px; margin-inline: auto; padding: 16px 22px 48px; }
+.page > * + * { margin-top: 18px; }
+.head h1 { font: 700 18px/1.2 var(--font-sans); letter-spacing: -0.01em; }
+.head p { margin-top: 3px; font-size: 13px; color: var(--text-muted); max-width: 92ch; }
+.sec { font: 600 15px/1.35 var(--font-sans); margin: 0 0 10px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.sec .count { font-weight: 400; font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.sec .aside { margin-left: auto; font-weight: 400; font-size: 13px; }
+section + section { margin-top: 26px; }
+.cap, .foot { font-size: 13px; color: var(--text-muted); max-width: 96ch; }
+.cap + *, * + .cap { margin-top: 8px; }
+.num { font-variant-numeric: tabular-nums; }
+.id { font: 500 12px/1.4 var(--font-mono); color: var(--text-faint); white-space: nowrap; }
+.muted { color: var(--text-muted); }
+.faint { color: var(--text-faint); }
+.dash { color: var(--text-faint); }
+.title { color: var(--text); font-weight: 500; text-decoration: none; }
+.title:hover, .title:focus-visible { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 2px; }
+.pl { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 2px; }
+.pl:hover { text-decoration-color: currentColor; }
+.clamp1, .clamp2 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.clamp1 { -webkit-line-clamp: 1; }
+.clamp2 { -webkit-line-clamp: 2; }
+
+/* Facts line */
+.facts { display: flex; flex-wrap: wrap; gap: 4px 22px; font-size: 13px; color: var(--text-muted); }
+.facts b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.facts > span { white-space: nowrap; }
+
+/* Underline tabs, as the AO KB area tabs */
+.tabs { display: flex; flex-wrap: wrap; gap: 0 22px; border-bottom: 1px solid var(--border); }
+.tabs a { display: inline-flex; align-items: baseline; gap: 6px; padding: 8px 0 9px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--text-muted); text-decoration: none; white-space: nowrap; }
+.tabs a:hover { color: var(--text); }
+.tabs a[aria-selected="true"] { color: var(--text); font-weight: 500; border-bottom-color: var(--text); }
+.tabs .n { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-faint); }
+
+/* Segmented control */
+.seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 4px; overflow: hidden; }
+.seg a, .seg button { appearance: none; background: none; border: 0; border-left: 1px solid var(--border-strong); padding: 3px 10px; font-size: 13px; color: var(--text-muted); text-decoration: none; cursor: pointer; white-space: nowrap; }
+.seg > :first-child { border-left: 0; }
+.seg [aria-pressed="true"], .seg [aria-selected="true"] { background: var(--surface-tint); color: var(--text); font-weight: 500; }
+.seg .n { margin-left: 5px; font-variant-numeric: tabular-nums; color: var(--text-faint); font-weight: 400; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; font-size: 13px; color: var(--text-muted); }
+.filters label, .filters .fl { display: inline-flex; align-items: center; gap: 8px; }
+.filters .seg { flex-wrap: wrap; }
+
+/* Tables */
+.t { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+.t th { padding: 7px 12px 7px 0; font-weight: 500; color: var(--text-muted); border-bottom: 1px solid var(--border); vertical-align: bottom; white-space: nowrap; }
+.t td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--border-faint); vertical-align: top; }
+.t tbody tr:hover { background: var(--surface-tint); }
+.t .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.t .nw { white-space: nowrap; }
+.t td .title { font-size: 14px; }
+.t .sub { display: block; margin-top: 2px; color: var(--text-muted); }
+.t .sub.clamp1, .t .sub.clamp2 { display: -webkit-box; }
+.t tr[aria-selected="true"] { background: var(--selection); box-shadow: inset 3px 0 0 var(--selection-edge); }
+
+/* Chips and tags */
+.chip { display: inline-flex; align-items: center; padding: 1px 8px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface-tint); color: var(--text-muted); font: 500 13px/1.4 var(--font-sans); }
+.tag { display: inline-block; font-size: 13px; line-height: 18px; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--text-muted); white-space: nowrap; }
+.sid { font: 500 12px/1.4 var(--font-mono); color: var(--text-muted); text-decoration: none; white-space: nowrap; }
+a.sid:hover { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); }
+.ids { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; }
+
+/* Status marks: 9px shapes, always beside a label or carrying a title */
+.mk { display: inline-block; width: 11px; height: 11px; vertical-align: -1px; margin-right: 5px; flex: none; }
+.st { white-space: nowrap; }
+.warn { color: var(--warning-ink); }
+
+/* Buttons and request disclosures (stand-ins for SendToChatButton and action buttons) */
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); font: 500 13px/1 var(--font-sans); color: var(--text); cursor: pointer; text-decoration: none; white-space: nowrap; }
+.btn:hover { background: var(--surface-tint); }
+.btn svg { width: 14px; height: 14px; flex: none; }
+.btn-ghost { border-color: transparent; color: var(--text-muted); }
+details.req { display: inline-block; vertical-align: top; }
+details.req > summary { list-style: none; }
+details.req > summary::-webkit-details-marker { display: none; }
+details.req[open] { display: block; }
+details.req pre { margin: 8px 0 0; padding: 10px 12px; max-width: 86ch; border-radius: 6px; background: var(--surface-tint); color: var(--text-muted); font: 12px/1.5 var(--font-mono); white-space: pre-wrap; }
+details.req .req-note { margin-top: 6px; font-size: 13px; color: var(--text-muted); }
+
+/* Data from outside the snapshot is always fenced and says where it came from. */
+.fx { border: 1px dashed var(--border-strong); border-radius: 6px; padding: 10px 12px 4px; }
+.fx-note { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; font-size: 13px; color: var(--text-muted); }
+.fx-note .tag { border-style: dashed; }
+.fx .t tr:last-child td { border-bottom: 0; }
+
+/* Next moves */
+.moves > li { display: grid; grid-template-columns: 20px 1fr; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border-faint); }
+.moves > li:last-child { border-bottom: 0; }
+.moves .mn { font: 13px var(--font-mono); color: var(--text-faint); padding-top: 1px; }
+.moves h3 { font-size: 14px; font-weight: 600; }
+.moves p { margin-top: 3px; font-size: 13px; color: var(--text-muted); max-width: 92ch; }
+.moves .acts { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 13px; }
+
+/* Stacked amount bar: text always sits beside it */
+.stack { display: inline-flex; gap: 2px; width: 120px; height: 8px; vertical-align: middle; }
+.stack > i { display: block; min-width: 2px; border-radius: 1px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--text-muted); }
+.swatches i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
+
+/* Charts */
+.chart { position: relative; }
+.chart svg { display: block; overflow: visible; }
+.chart text { font-family: var(--font-sans); fill: var(--text-muted); }
+.tip { position: fixed; z-index: 20; max-width: 340px; padding: 6px 9px; border-radius: 6px; background: var(--text); color: var(--surface); font-size: 13px; line-height: 1.4; white-space: pre-line; pointer-events: none; box-shadow: 0 4px 14px rgb(0 0 0 / 0.2); transform: translate(-50%, calc(-100% - 8px)); }
+.tip[hidden] { display: none; }
+details.twin { margin-top: 10px; }
+details.twin > summary { cursor: pointer; font-size: 13px; color: var(--link); width: fit-content; }
+details.twin[open] > summary { margin-bottom: 8px; }
+
+/* Record pages */
+.rec-head { display: grid; gap: 6px; }
+.rec-head h1 { font: 700 20px/1.25 var(--font-sans); letter-spacing: -0.01em; text-wrap: balance; max-width: 40ch; }
+.rec-kind { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-muted); }
+.rec-sum { font-size: 15px; line-height: 1.55; max-width: 72ch; }
+.crumb { font-size: 13px; color: var(--text-muted); }
+.fold { border-top: 1px solid var(--border-faint); }
+.fold > summary { display: flex; align-items: baseline; gap: 8px; padding: 9px 0; cursor: pointer; font-weight: 500; }
+.fold > summary span { font-weight: 400; font-size: 13px; color: var(--text-muted); }
+.fold > p { padding: 0 0 12px 18px; font-size: 13px; color: var(--text-muted); max-width: 80ch; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); gap: 28px; align-items: start; }
+@media (max-width: 1100px) { .two { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: no-preference) { .t tbody tr, .btn, .sb-nav a { transition: background-color 120ms; } }
+
+/* Atlas */
+.at-stage { display: grid; grid-template-columns: auto minmax(180px, 1fr); gap: 28px; align-items: start; }
+@media (max-width: 1180px) { .at-stage { grid-template-columns: minmax(0, 1fr); } .at-stage .chart { overflow-x: auto; } }
+.at-map .frame { stroke: var(--border-strong); }
+.at-map .at-num { font-family: var(--font-mono); fill: var(--text-muted); }
+.at-tile { cursor: pointer; outline: none; }
+.at-tile:hover .frame { stroke: var(--text); }
+.at-tile:focus-visible .frame { stroke: var(--focus-ring); stroke-width: 2; }
+.at-map.tracing .at-tile:not(.lit) { opacity: 0.3; }
+.at-map.tracing .at-tile.lit .frame { stroke: var(--link); stroke-width: 2; }
+.at-map.tracing .at-tile.lit .pc:not(.on) { opacity: 0.25; }
+@media (prefers-reduced-motion: no-preference) { .at-tile, .at-map .pc { transition: opacity 150ms; } }
+.at-rail .sec { margin-bottom: 6px; }
+.at-rail li { border-bottom: 1px solid var(--border-faint); }
+.at-exp { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px; padding: 6px 6px 6px 4px; font-size: 13px; text-decoration: none; color: var(--text); }
+.at-exp:hover, .at-exp:focus-visible { background: var(--surface-tint); }
+.at-exp[aria-pressed="true"] { background: var(--selection); box-shadow: inset 3px 0 0 var(--selection-edge); }
+.at-rail .cap { margin-top: 10px; }
+
+.at-loc rect { fill: var(--surface-strong); }
+.at-loc rect.lit { fill: var(--link); }
+.at-loc rect.here { fill: var(--text); }
+.at-loc a:hover rect { stroke: var(--text); }
+.at-loc-legend i.here { background: var(--text); }
+.at-loc-legend i.lit { background: var(--link); }
+.at-loc-legend { margin: 8px 0 10px; }
+.at-chrome rect { fill: color-mix(in srgb, var(--chrome-text) 16%, var(--chrome-bg)); }
+.at-chrome rect.lit { fill: var(--chrome-link); }
+.at-chrome rect.here { fill: var(--chrome-text); }
+.at-loc-cap { margin-top: 8px; line-height: 1.4; }
+.at-find { width: 100%; height: 28px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--chrome-text) 22%, var(--chrome-bg)); border-radius: 6px; background: var(--chrome-raised); color: var(--chrome-text); font: 13px var(--font-sans); }
+.at-find::placeholder { color: var(--chrome-muted); }
+.at-found li { padding: 4px 0; }
+
+.at-routes { grid-template-columns: minmax(0, 1fr) 264px; }
+.at-routes tbody tr { cursor: pointer; }
+.at-side { position: sticky; top: 16px; display: grid; gap: 10px; }
+.at-side-h { font: 600 16px/1.3 var(--font-sans); }
+.at-dl { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 5px 12px; font-size: 13px; }
+.at-dl dt { color: var(--text-muted); font-weight: 500; }
+.at-crossed li { padding: 5px 0; border-bottom: 1px solid var(--border-faint); font-size: 13px; }
+.at-crossed .title { font-size: 13px; }
+.at-thread li { padding: 1px 0; }
+.at-thread .title { font-weight: 400; font-size: 13px; }
+.at-thread .num { display: inline-block; width: 48px; }
+.at-claim { display: block; font-weight: 400; font-size: 13px; }
+.at-routes { grid-template-columns: minmax(0, 1fr) 270px; }
+.at-routes .t th:first-child, .at-routes .t td:first-child { padding-left: 10px; }
+.at-routes .stack { width: 64px; }
+.at-side .rec-kind { flex-wrap: wrap; gap: 6px 10px; }
+</style>
+</head>
+<body>
+<aside class="sb"></aside>
+<main class="panel"></main>
+<script src="../../data/ae-data.js"></script>
+<script>window.AE_FIXTURES = {"prs":[{"n":160,"title":"feat(init): effort gate skills a team turns on in its review policy","opened":"2026-11-19","updated":"2026-11-20","branch":"feature/port-research-review-skills","add":2984,"del":47,"files":43,"passed":21,"failed":0,"effort":"EFF-2026-11-19-12-15"},{"n":18,"title":"test(vault): cover nearest ancestor config winning over the git root","opened":"2026-10-11","updated":"2026-10-11","branch":"test/vault-discovery-nearest-config","add":19,"del":0,"files":1,"passed":17,"failed":2,"effort":null},{"n":17,"title":"ci: overlap setup with background steps and reuse Go cache in e2e","opened":"2026-10-11","updated":"2026-10-17","branch":"ci/background-steps","add":42,"del":14,"files":1,"passed":20,"failed":0,"effort":null},{"n":8,"title":"fix(desktop): opening a repository clears its new-worktree marker","opened":"2026-10-07","updated":"2026-10-17","branch":"t3/new-worktree-indicator","add":85,"del":20,"files":9,"passed":19,"failed":0,"effort":null}],"releases":[{"v":"v0.51.0","date":"2026-11-06"},{"v":"v0.52.1","date":"2026-11-12"},{"v":"v0.53.0","date":"2026-11-16"},{"v":"v0.54.0","date":"2026-11-20"},{"v":"v0.55.0","date":"2026-12-02"},{"v":"v0.56.0","date":"2026-12-03"}],"worktrees":[{"date":"2026-12-03","ahead":5,"branch":"t3/agentic-experience-overhaul","subject":"feat(desktop): add release notes to the Help menu (#200)"},{"date":"2026-12-03","ahead":41,"branch":"t3/chat-context-citations","subject":"refactor(chat): separate citation capture and source matching"},{"date":"2026-12-03","ahead":4,"branch":"t3/agent-text-ablation-audit","subject":"release: v0.56.0 (#199)"},{"date":"2026-12-03","ahead":3,"branch":"t3/ontology-view-loading","subject":"test(web): wait for the panel height save before reloading"},{"date":"2026-12-03","ahead":2,"branch":"t3/audit-notes-includes-design","subject":"fix(index): refresh wildcard types and resolve Markdown reference destinations"},{"date":"2026-12-03","ahead":2,"branch":"t3/atlas-connector-lines","subject":"fix(web): keep Atlas connectors visible during tracing"},{"date":"2026-12-03","ahead":16,"branch":"t3/reduce-rhizome-round-trip-latency","subject":"docs(indexing): record single-note refresh rules"},{"date":"2026-12-03","ahead":1,"branch":"t3/text-selector-guidance","subject":"docs(starters): point agents at text: for exact terms"},{"date":"2026-12-03","ahead":0,"branch":"t3/html-notes-authored-links","subject":"Reduce file-to-view latency and keep scroll position through refreshes (#190)"},{"date":"2026-12-03","ahead":0,"branch":"t3/html-anchor-rendering-fixes","subject":"Reduce file-to-view latency and keep scroll position through refreshes (#190)"},{"date":"2026-12-02","ahead":9,"branch":"t3/fix-windows-indexing-parity-test","subject":"test(indexing): isolate live parity wait deadlines"},{"date":"2026-12-02","ahead":9,"branch":"t3/fix-bootstrap-provider-timeout","subject":"test(bootstrap): separate structure and provider waits"},{"date":"2026-12-02","ahead":8,"branch":"t3/chat-submission-citation-gaps","subject":"fix(chat): reconcile submission retries and citation limits"},{"date":"2026-12-02","ahead":8,"branch":"t3/chat-citation-navigation","subject":"feat(chat): reopen cited sources and show skills beside the draft"},{"date":"2026-12-02","ahead":4,"branch":"t3/restore-desktop-view-state","subject":"fix(desktop): cap core and location within view-state ceiling to guarantee task room"},{"date":"2026-12-02","ahead":4,"branch":"t3/profile-native-save","subject":"feat(kit): commit related field edits in one request"},{"date":"2026-12-02","ahead":4,"branch":"diagnostic/windows-hook-v055","subject":"ci: verify the Windows hook process tree fix"},{"date":"2026-12-02","ahead":3,"branch":"t3/optimize-single-note-sync","subject":"perf(watcher): scope verified macOS file replacements"},{"date":"2026-12-02","ahead":3,"branch":"release-prep/v0.55.0","subject":"chore(release): refresh v0.55.0 after chat startup fix"},{"date":"2026-12-02","ahead":20,"branch":"t3/fix-chat-send-draft-races","subject":"fix(chat): preserve drafts while sending and retrying"},{"date":"2026-12-02","ahead":2,"branch":"t3/web-chat-citations","subject":"feat(chat): cite quotes and elements in chat drafts"},{"date":"2026-12-02","ahead":2,"branch":"t3/selection-capture-adapters","subject":"feat(web): capture chat citations from pages, frames, and HTML notes"},{"date":"2026-12-02","ahead":2,"branch":"t3/backend-chat-citations","subject":"feat(chat): store message citations and inspect cited elements"},{"date":"2026-12-02","ahead":2,"branch":"fix/windows-hook-cleanup","subject":"test(hooks): bound Windows cancellation test cleanup"},{"date":"2026-12-02","ahead":2,"branch":"fix/chat-send-settings","subject":"fix(chat): wait for settings before sending"},{"date":"2026-12-02","ahead":14,"branch":"t3/windows-smoke-window-ordering","subject":"test(desktop): verify Windows accepts the smoke shortcut input"},{"date":"2026-12-02","ahead":13,"branch":"t3/fix-windows-inteldb-handle-leak","subject":"test(store): wait for rollback before removing the contention fixture"},{"date":"2026-12-02","ahead":11,"branch":"t3/iframe-citation-identity","subject":"fix(web): bind citations to the shown iframe view"},{"date":"2026-12-02","ahead":11,"branch":"t3/chat-session-element-lookup","subject":"feat(chat): run citation queries through the session bridge"},{"date":"2026-12-02","ahead":10,"branch":"t3/queued-followup-connection-drop","subject":"fix(agentchat): restart queued follow-ups after transport closes"},{"date":"2026-12-02","ahead":1,"branch":"t3/watcher-atomic-rename","subject":"perf(watcher): scope verified macOS file replacements"},{"date":"2026-12-02","ahead":1,"branch":"t3/reduce-embedding-writer-blocking","subject":"perf(indexing): avoid duplicate fingerprints for full derived work"},{"date":"2026-12-02","ahead":1,"branch":"t3/reduce-edit-view-latency","subject":"perf(indexing): refresh ordinary note edits in place"},{"date":"2026-12-02","ahead":1,"branch":"t3/ignore-built-web-assets","subject":"build(web): keep generated UI assets out of Git"},{"date":"2026-12-02","ahead":1,"branch":"t3/atomic-multifield-edit","subject":"feat(kit): commit related field edits in one request"},{"date":"2026-12-02","ahead":0,"branch":"release-review-source/v0.55.0-refresh","subject":"fix(chat): wait for settings before sending (#187)"},{"date":"2026-12-01","ahead":53,"branch":"t3/port-ao-kb-starter","subject":"fix(ao-kb): show artifact dependents in conflict briefs and select record codes"},{"date":"2026-12-01","ahead":4,"branch":"t3/provider-scoped-skill-discovery","subject":"fix(agent): keep skill error visible across queries and close picker on popover blur"},{"date":"2026-12-01","ahead":34,"branch":"t3/subagent-support","subject":"fix(agent): hold a stopped branch until a person or parent runs it again"},{"date":"2026-12-01","ahead":3,"branch":"t3/ao-kb-multi-flat-compat-chat","subject":"fix(ao-kb): retain product filter during registry read errors"},{"date":"2026-12-01","ahead":2,"branch":"t3/rhizome-dev-macos-permissions","subject":"fix(desktop): also stop runtimes started by Rhizome Dev copies outside /Applications"},{"date":"2026-12-01","ahead":2,"branch":"t3/harness-subagent-support","subject":"feat(harness): route native subagents and structured questions"},{"date":"2026-12-01","ahead":2,"branch":"t3/chat-subagent-support","subject":"feat(agentchat): add durable subagent sessions and requests"},{"date":"2026-11-29","ahead":7,"branch":"t3/view-switcher-mockup","subject":"fix(web): move focus to the tab a ⌘-number shortcut selects"},{"date":"2026-11-28","ahead":11,"branch":"t3/fix-agent-config-add-antigravity","subject":"fix(chat): bound Antigravity command output in event text"},{"date":"2026-11-23","ahead":136,"branch":"t3/scheduled-task-operations","subject":"chore: request a fresh review now that the release.rs finding is withdrawn"},{"date":"2026-11-14","ahead":1,"branch":"t3/collection-title-click-opens-note","subject":"fix(web): open a note from a click on its table row title"},{"date":"2026-11-12","ahead":4,"branch":"t3/agentic-delivery-logic","subject":"chore(delivery): refresh installed delivery file hashes"},{"date":"2026-11-09","ahead":7,"branch":"t3/agentic-delivery-installer-tests","subject":"test(ae): add disposable delivery browser harness"},{"date":"2026-11-09","ahead":161,"branch":"t3/improve-knowledge-base-views","subject":"fix(ao-kb): disclose incomplete Review document counts"},{"date":"2026-11-04","ahead":101,"branch":"t3/explorer-ontology-map-polish","subject":"style(web): Explorer folders untangle into a tree, count notes and files, and key only the hues in view"},{"date":"2026-11-03","ahead":1,"branch":"t3/provider-access-settings","subject":"feat(desktop): make provider access explicit in settings"},{"date":"2026-11-02","ahead":73,"branch":"feat/compounding-workspace","subject":"fix(procrun): find Windows commands through PATHEXT"},{"date":"2026-10-25","ahead":9,"branch":"t3/validate-scheduled-tasks","subject":"feat(validate): report invalid scheduled task files"},{"date":"2026-10-25","ahead":20,"branch":"feat/workbench-redesign-b6-docs","subject":"docs(design): match the finder example to the shipped 640px palette, and note the tracked reference images"},{"date":"2026-10-25","ahead":14,"branch":"feat/workbench-redesign-b4-finder","subject":"fix(finder): keep the search stable while type labels load"},{"date":"2026-10-25","ahead":13,"branch":"feat/design-system-parity-3-ux-a11y","subject":"test(web): reopen View options after reload in the stale preferences journey"},{"date":"2026-10-25","ahead":11,"branch":"feat/design-system-parity-2-theme","subject":"fix(web): teal hovers on note links, neutral context chips"},{"date":"2026-10-17","ahead":7,"branch":"t3/critical-subsystem-audit","subject":"merge: preserve subsystem ownership in desktop integration"},{"date":"2026-10-07","ahead":12,"branch":"t3/desktop-repo-init","subject":"fix(desktop): keep the setup key from children and stale providers"},{"date":"2026-10-05","ahead":1,"branch":"t3code/rhizome-logo-concepts","subject":"feat: replace logo and app icons with the runner r mark"},{"date":"2026-10-04","ahead":99,"branch":"fix/watcher-sync-integration","subject":"fix(runtime): integrate watcher synchronization with live indexing"},{"date":"2026-10-04","ahead":95,"branch":"agent/view-settings-ui","subject":"test(namespacegit): disable automatic fixture maintenance (#74)"},{"date":"2026-10-04","ahead":95,"branch":"agent/view-settings-guidance","subject":"test(namespacegit): disable automatic fixture maintenance (#74)"},{"date":"2026-10-04","ahead":95,"branch":"agent/view-settings-e2e","subject":"test(namespacegit): disable automatic fixture maintenance (#74)"},{"date":"2026-10-04","ahead":95,"branch":"agent/view-settings-client","subject":"test(namespacegit): disable automatic fixture maintenance (#74)"},{"date":"2026-10-04","ahead":95,"branch":"agent/view-settings-backend","subject":"test(namespacegit): disable automatic fixture maintenance (#74)"},{"date":"2026-10-04","ahead":103,"branch":"t3code/evaluate-rhizome-desktop","subject":"fix(desktop): resolve vault subpaths through pkg/paths and create a missing Trash (greploop iteration 4)"},{"date":"2026-10-02","ahead":7,"branch":"feat/unified-views-collections","subject":"fix(web): wait for vault identity before migrating view choices"},{"date":"2026-10-02","ahead":4,"branch":"feat/unified-views-nodes","subject":"fix(views): label canonical node tabs with focused titles"},{"date":"2026-10-02","ahead":16,"branch":"feat/unified-views-e2e","subject":"fix(views): label canonical node tabs with focused titles"}]};</script>
+<script>
+/* Shared data layer and shell for the three concepts. Every count on every page comes from
+   the predicates here, so a number always equals the list its link opens. */
+const D = window.AE_DATA;
+const FX = window.AE_FIXTURES; // data captured outside the snapshot; always fenced in the UI
+const TODAY = D.generated; // "2026-12-04"
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const day = (iso) => (iso ? `${+iso.slice(8, 10)} ${MONTHS[+iso.slice(5, 7) - 1]}` : "");
+const ms = (iso) => Date.parse(iso.slice(0, 10) + "T12:00:00Z");
+const daysAgo = (iso) => Math.round((ms(TODAY) - ms(iso)) / 864e5);
+const age = (iso) => { const n = daysAgo(iso); return n < 1 ? "today" : n < 14 ? `${n}d` : n < 70 ? `${Math.round(n / 7)}w` : `${Math.round(n / 30)}mo`; };
+const weekOf = (iso) => { const t = new Date(ms(iso)); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
+const addDays = (iso, n) => new Date(ms(iso) + n * 864e5).toISOString().slice(0, 10);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+const by = (f) => (a, b) => (f(a) < f(b) ? -1 : f(a) > f(b) ? 1 : 0);
+const group = (xs, f) => xs.reduce((m, x) => (m.get(f(x))?.push(x) || m.set(f(x), [x]), m), new Map());
+
+const KINDS = [["ProductSpec", "Product"], ["ExperienceSpec", "Experience"], ["TechnicalSpec", "Technical"], ["OperationsSpec", "Operations"], ["ProcessSpec", "Process"]];
+const KIND = Object.fromEntries(KINDS);
+
+/* ---- Join the snapshot once ---- */
+const specs = D.specs.map((s) => ({ ...s, num: s.id.slice(5), kind: KIND[s.ref.typeName], stories: [], efforts: [] })).sort(by((s) => s.id));
+const specById = new Map(specs.map((s) => [s.id, s]));
+const efforts = D.efforts.map((e) => ({
+  ...e,
+  date: e.id.slice(4, 14), // the local day in the id; created-at is UTC and can roll over
+  specs: e.governingSpecs.map((g) => specById.get(g.id)).filter(Boolean),
+  stories: [],
+  owed: [],
+})).sort(by((e) => e.id));
+const effortById = new Map(efforts.map((e) => [e.id, e]));
+const effortByPath = new Map(efforts.map((e) => [e.ref.path, e]));
+efforts.forEach((e) => { e.week = weekOf(e.date); e.specs.forEach((s) => s.efforts.push(e)); });
+const stories = D.stories.map((s) => {
+  const spec = specById.get(s.id.replace(/-US\d+$/, ""));
+  const claimed = s.efforts.map((x) => effortById.get(x.id)).filter(Boolean);
+  const delivered = claimed.some((e) => e.status === "complete");
+  // The one derived state: a closed effort froze this story, yet the story is not recorded satisfied.
+  const state = s.status === "satisfied" ? "satisfied" : delivered ? "unsettled" : s.status;
+  const st = { ...s, spec, claimed, state, n: +s.id.split("-US")[1], short: s.title.replace(/^US\d+\s*-\s*/, "") };
+  spec?.stories.push(st);
+  claimed.forEach((e) => e.stories.push(st));
+  return st;
+});
+specs.forEach((s) => s.stories.sort(by((x) => x.n)));
+/* The kind of an owed item is inferred from its wording; the record has no kind field yet.
+   The first three need a person at the machine; the rest could be handed to an agent. */
+const KINDS_OF_CHECK = [
+  ["click", "Click-through", /click through|walk through|packaged/i, true],
+  ["live", "Live check", /live check|soak|launch at login|^install |on the (first|second) public release|^trust a|^reinstall/i, true],
+  ["decide", "Decision", /^decide/i, true],
+  ["measure", "Measurement", /^(re-)?measure/i, false],
+  ["revisit", "Revisit when", /^revisit/i, false],
+  ["work", "Follow-up work", /./, false],
+];
+const owed = D.actionItems.filter((a) => !a.done && effortByPath.has(a.notePath)).map((a, i) => {
+  const effort = effortByPath.get(a.notePath);
+  const k = KINDS_OF_CHECK.find(([, , re]) => re.test(a.title));
+  const item = { ...a, i, effort, kind: k[0], kindLabel: k[1], human: k[3] };
+  effort.owed.push(item);
+  return item;
+}).sort(by((a) => a.effort.id));
+const fixtureItems = D.actionItems.filter((a) => !effortByPath.has(a.notePath)).length;
+
+const SIG = {
+  owed,
+  unsettled: stories.filter((s) => s.state === "unsettled"),
+  unchecked: efforts.filter((e) => e.status === "complete" && e.uncheckedClosure > 0),
+  noSpec: efforts.filter((e) => !e.specs.length),
+  noPR: efforts.filter((e) => !e.prs.length),
+  noApproval: efforts.filter((e) => !e.planApprovedBy),
+  stale: efforts.filter((e) => e.status === "active" && daysAgo(e.date) > 30),
+};
+const stateCount = (xs) => xs.reduce((m, s) => ((m[s.state] = (m[s.state] || 0) + 1), m), { satisfied: 0, unsettled: 0, ready: 0, draft: 0 });
+
+/* ---- Marks and small parts ---- */
+const SHAPES = {
+  dot: '<circle cx="5.5" cy="5.5" r="4.5" fill="var(--success)"/>',
+  ring: '<circle cx="5.5" cy="5.5" r="3.75" fill="none" stroke="var(--neutral-mark)" stroke-width="1.5"/>',
+  half: '<circle cx="5.5" cy="5.5" r="3.75" fill="none" stroke="var(--info)" stroke-width="1.5"/><path d="M5.5 1.75a3.75 3.75 0 0 1 0 7.5z" fill="var(--info)"/>',
+  tri: '<path d="M5.5 1 10.5 10H.5z" fill="var(--lag-mark)"/>',
+  dashed: '<circle cx="5.5" cy="5.5" r="3.75" fill="none" stroke="var(--neutral-mark)" stroke-width="1.5" stroke-dasharray="2 1.6"/>',
+  solid: '<circle cx="5.5" cy="5.5" r="4.5" fill="var(--text)"/>',
+  mid: '<circle cx="5.5" cy="5.5" r="4.5" fill="var(--neutral-mark)"/>',
+};
+const mk = (shape, title) => `<svg class="mk" viewBox="0 0 11 11" ${title ? `role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>` : 'aria-hidden="true">'}${SHAPES[shape]}</svg>`;
+const STATUS = {
+  complete: ["dot", "Complete"], active: ["half", "Active"], planned: ["ring", "Planned"], archived: ["dashed", "Archived"], superseded: ["dashed", "Superseded"],
+  satisfied: ["dot", "Satisfied"], ready: ["ring", "Ready"], draft: ["dashed", "Draft"], unsettled: ["tri", "Delivered, not marked"],
+};
+const status = (v, label) => `<span class="st">${mk(STATUS[v][0])}${esc(label || STATUS[v][1])}</span>`;
+const ARROW = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5"/></svg>';
+
+const H = (...seg) => { const last = seg[seg.length - 1]; const q = last && typeof last === "object" ? seg.pop() : null; const qs = q ? new URLSearchParams(Object.entries(q).filter(([, v]) => v != null && v !== "")).toString() : ""; return "#/" + seg.join("/") + (qs ? "?" + qs : ""); };
+const specLink = (s) => `<a class="sid" href="${H("spec", s.id)}" data-tip="${esc(s.title)}">${s.id}</a>`;
+const specIds = (xs) => (xs.length ? `<span class="ids">${xs.map(specLink).join("")}</span>` : '<span class="dash">—</span>');
+const prs = (e) => (e.prs.length ? `<span class="num">${e.prs.map((n) => "#" + n).join(" ")}</span>` : '<span class="dash">—</span>');
+const dash = '<span class="dash">—</span>';
+const tabs = (items, cur, href) => `<nav class="tabs" role="tablist">${items.map(([id, label, n]) => `<a role="tab" aria-selected="${id === cur}" href="${href(id)}">${esc(label)}${n != null ? `<span class="n">${n}</span>` : ""}</a>`).join("")}</nav>`;
+const seg = (items, cur, href) => `<span class="seg">${items.map(([id, label, n]) => `<a aria-pressed="${id === cur}" href="${href(id)}">${esc(label)}${n != null ? `<span class="n">${n}</span>` : ""}</a>`).join("")}</span>`;
+/* A request the page hands to an agent. In the product this is SendToChatButton mode="draft". */
+const request = (label, text) => `<details class="req"><summary class="btn">${ARROW}${esc(label)}</summary><pre>${esc(text)}</pre><p class="req-note">In the product this lands in Chat as a draft. The page writes nothing.</p></details>`;
+const fenced = (kind, note, body) => `<div class="fx"><p class="fx-note"><span class="tag">${esc(kind)}</span><span>${note}</span></p>${body}</div>`;
+const stack = (parts) => { const total = parts.reduce((n, p) => n + p[0], 0) || 1; return `<span class="stack" aria-hidden="true">${parts.filter((p) => p[0]).map(([n, css]) => `<i style="flex:${n / total};${css}"></i>`).join("")}</span>`; };
+const stub = (title, job, reads) => `<div class="page"><header class="head"><h1>${esc(title)}</h1><p>${esc(job)}</p></header><p class="cap">Not built in this prototype. It would read: ${esc(reads)}</p></div>`;
+
+/* ---- Shell: sidebar, router, tooltip ---- */
+function route() {
+  const [p, q] = location.hash.replace(/^#\/?/, "").split("?");
+  const s = p.split("/").filter(Boolean).map(decodeURIComponent);
+  return { name: s[0] || "home", arg: s[1], q: Object.fromEntries(new URLSearchParams(q || "")) };
+}
+function render() {
+  const r = route();
+  const view = APP.routes[r.name] || APP.routes.home;
+  const area = APP.areaOf?.(r) || r.name;
+  document.querySelector(".sb").innerHTML = `
+    <div class="sb-title">Delivery<small>rhizome · ${esc(APP.name)} concept</small></div>
+    <nav class="sb-nav" aria-label="Areas">${APP.nav.map(([id, label, n, built]) => `<a href="${H(id)}" ${id === area ? 'aria-current="page"' : ""} class="${built === false ? "soon" : ""}">${esc(label)}${n != null ? `<span class="n">${n}</span>` : ""}</a>`).join("")}</nav>
+    ${APP.panel ? APP.panel(r) : ""}
+    <p class="sb-foot">Prototype on the ${TODAY} snapshot of this repository: ${specs.length} specs, ${efforts.length} efforts, ${stories.length} stories. Fenced blocks come from outside the snapshot.</p>`;
+  const panel = document.querySelector(".panel");
+  panel.innerHTML = view(r);
+  if (panel.dataset.at !== location.hash.split("?")[0]) panel.scrollTop = 0;
+  panel.dataset.at = location.hash.split("?")[0];
+  document.title = `${APP.name} · Delivery`;
+  APP.after?.(r);
+}
+const tip = document.createElement("div");
+tip.className = "tip"; tip.hidden = true; tip.setAttribute("role", "tooltip");
+function showTip(e) {
+  const el = e.target.closest?.("[data-tip]");
+  if (!el) { tip.hidden = true; return; }
+  const b = el.getBoundingClientRect();
+  tip.textContent = el.dataset.tip; tip.hidden = false;
+  tip.style.left = Math.min(Math.max(b.left + b.width / 2, 180), innerWidth - 180) + "px";
+  tip.style.top = Math.max(b.top, 48) + "px";
+}
+addEventListener("DOMContentLoaded", () => {
+  document.body.append(tip);
+  for (const t of ["mouseover", "focusin"]) document.addEventListener(t, showTip);
+  for (const t of ["mouseout", "focusout"]) document.addEventListener(t, () => (tip.hidden = true));
+  document.querySelector(".panel").addEventListener("scroll", () => (tip.hidden = true));
+  addEventListener("hashchange", render);
+  render();
+});
+
+/* ATLAS: specs are territory. Each spec is a plot at a fixed place; its stories are parcels
+   inside it; an effort is an expedition whose route is the plots it crossed. The same
+   coordinates serve the home map, the record locator and the sidebar, so place has meaning. */
+const COLS = 12;
+const routeOf = (e) => [...new Set([...e.specs, ...e.stories.map((s) => s.spec)])];
+const withStories = specs.filter((s) => s.stories.length);
+const inert = specs.filter((s) => s.specStatus === "active" && !s.stories.length && !s.efforts.length);
+const busiest = specs.filter((s) => s.efforts.length >= 3).sort((a, b) => b.efforts.length - a.efforts.length || (a.id < b.id ? -1 : 1));
+const maxTraffic = Math.max(...specs.map((s) => s.efforts.length));
+const monthsSince = (iso) => (iso ? (+TODAY.slice(0, 4) - +iso.slice(0, 4)) * 12 + (+TODAY.slice(5, 7) - +iso.slice(5, 7)) : 99);
+const recency = (s) => { const m = monthsSince(s.lastUpdated); return m <= 0 ? 40 : m === 1 ? 28 : m <= 3 ? 16 : m <= 6 ? 8 : 0; };
+const byDateDesc = efforts.slice().sort((a, b) => (a.id < b.id ? 1 : -1));
+
+function layout(tw, th, gap, bandGap, gutter) {
+  let y = 0;
+  const tiles = [], bands = [];
+  for (const [type, label] of KINDS) {
+    const xs = specs.filter((s) => s.ref.typeName === type);
+    if (!xs.length) continue;
+    bands.push({ label, n: xs.length, y });
+    xs.forEach((s, i) => tiles.push({ s, x: gutter + (i % COLS) * (tw + gap), y: y + Math.floor(i / COLS) * (th + gap) }));
+    y += Math.ceil(xs.length / COLS) * (th + gap) - gap + bandGap;
+  }
+  return { tiles, bands, w: gutter + COLS * (tw + gap) - gap, h: y - bandGap };
+}
+const PARCEL = { satisfied: 'fill="var(--text)"', unsettled: 'fill="var(--lag-mark)"', ready: 'fill="var(--neutral-mark)"', draft: 'fill="none" stroke="var(--neutral-mark)"' };
+const specTip = (s) => { const c = stateCount(s.stories); return `${s.id}  ${s.title}\n${s.kind} · ${s.specStatus}${s.lastUpdated ? ` · updated ${day(s.lastUpdated)}` : ""}\n${s.stories.length ? `${plural(s.stories.length, "story", "stories")}: ${c.satisfied} satisfied, ${c.unsettled} delivered not marked, ${c.ready} ready, ${c.draft} draft` : "No user stories"}\n${s.efforts.length ? plural(s.efforts.length, "expedition") : "Never crossed by an effort"}`; };
+
+/* The big map. Tiles are links with one tab stop; arrow keys move between them. */
+function bigMap(lens, pin) {
+  const tw = 54, th = 38, L = layout(tw, th, 5, 13, 84);
+  const pinned = pin && effortById.get(pin);
+  const lit = new Set(pinned ? routeOf(pinned) : []), on = new Set(pinned ? pinned.stories : []);
+  return `<svg class="at-map ${pinned ? "tracing" : ""}" data-pin="${pin || ""}" width="${L.w}" height="${L.h}" viewBox="0 0 ${L.w} ${L.h}" role="group" aria-label="Map of ${specs.length} specs grouped by kind">
+  ${L.bands.map((b) => `<text x="0" y="${b.y + 14}" font-size="13" font-weight="500">${b.label}</text><text x="0" y="${b.y + 31}" font-size="13" class="num">${b.n}</text>`).join("")}
+  ${L.tiles.map(({ s, x, y }, i) => {
+    const old = s.specStatus !== "active";
+    const tint = lens === "traffic" ? (s.efforts.length ? 8 + 32 * (s.efforts.length / maxTraffic) : 0) : lens === "updated" ? recency(s) : 0;
+    const inner = lens === "stories"
+      ? s.stories.map((st, k) => `<rect class="pc ${on.has(st) ? "on" : ""}" data-story="${st.id}" x="${x + 4 + (k % 7) * 7 - (PARCEL[st.state].includes("none") ? -0.5 : 0)}" y="${y + 18 + Math.floor(k / 7) * 7 + (PARCEL[st.state].includes("none") ? 0.5 : 0)}" width="${PARCEL[st.state].includes("none") ? 5 : 6}" height="${PARCEL[st.state].includes("none") ? 5 : 6}" ${PARCEL[st.state]}/>`).join("")
+      : `<text x="${x + tw - 5}" y="${y + th - 7}" text-anchor="end" font-size="13" font-weight="600" style="fill:var(--text)">${lens === "traffic" ? s.efforts.length || "" : s.lastUpdated ? MONTHS[+s.lastUpdated.slice(5, 7) - 1] : ""}</text>`;
+    return `<a class="at-tile ${lit.has(s) ? "lit" : ""}" href="${H("spec", s.id)}" data-spec="${s.id}" data-i="${i}" tabindex="${i ? -1 : 0}" data-tip="${esc(specTip(s))}" aria-label="${esc(specTip(s).replace(/\n/g, ". "))}">
+      <rect class="frame" x="${x + 0.5}" y="${y + 0.5}" width="${tw - 1}" height="${th - 1}" rx="3" ${old ? 'stroke-dasharray="3 2"' : ""} style="fill:${tint ? `color-mix(in srgb, var(--text) ${tint}%, var(--surface))` : "var(--surface)"}"/>
+      <text class="at-num" x="${x + 4}" y="${y + 13}" font-size="12" ${old ? 'opacity="0.7"' : ""}>${s.num}</text>${inner}</a>`;
+  }).join("")}</svg>`;
+}
+/* The locator: same order and columns, no labels. Used on record pages, beside lists and in the sidebar. */
+function locator({ lit = [], here, on = [], tw = 20, th = 14, gap = 3, chrome = false, links = true }) {
+  const L = layout(tw, th, gap, gap + 5, 0), litSet = new Set(lit);
+  return `<svg class="at-loc ${chrome ? "at-chrome" : ""}" width="${L.w}" height="${L.h}" viewBox="0 0 ${L.w} ${L.h}" role="img" aria-label="Where this sits among the ${specs.length} specs">
+  ${L.tiles.map(({ s, x, y }) => { const cls = s === here ? "here" : litSet.has(s) ? "lit" : ""; const r = `<rect class="${cls}" x="${x + 0.5}" y="${y + 0.5}" width="${tw - 1}" height="${th - 1}" rx="2"/>`; return links ? `<a href="${H("spec", s.id)}" tabindex="-1" data-tip="${esc(s.id + "  " + s.title)}">${r}</a>` : r; }).join("")}</svg>`;
+}
+
+const LEGEND = {
+  stories: `<p class="swatches"><span><i style="background:var(--text)"></i>Satisfied</span><span><i style="background:var(--lag-mark)"></i>Delivered, not marked</span><span><i style="background:var(--neutral-mark)"></i>Ready</span><span><i style="border:1px solid var(--neutral-mark)"></i>Draft</span><span><i style="border:1px dashed var(--neutral-mark);width:18px"></i>Archived or superseded spec</span></p>
+    <p class="cap">One plot per spec, in id order within its kind, twelve to a row. One square per user story. Orange means a closed effort froze the story and nothing marked it satisfied. A plot with no squares has no stories (${specs.length - withStories.length} specs).</p>`,
+  traffic: `<p class="swatches"><span><i style="background:color-mix(in srgb, var(--text) 13%, var(--surface))"></i>1 expedition</span><span><i style="background:color-mix(in srgb, var(--text) 24%, var(--surface))"></i>3</span><span><i style="background:color-mix(in srgb, var(--text) 40%, var(--surface))"></i>${maxTraffic}</span></p>
+    <p class="cap">The number is how many efforts named the spec as governing; the tint grows with it. ${specs.filter((s) => !s.efforts.length).length} specs were never crossed, and ${SIG.noSpec.length} efforts crossed nothing.</p>`,
+  updated: `<p class="swatches"><span><i style="background:color-mix(in srgb, var(--text) 40%, var(--surface))"></i>This month</span><span><i style="background:color-mix(in srgb, var(--text) 28%, var(--surface))"></i>Last month</span><span><i style="background:color-mix(in srgb, var(--text) 16%, var(--surface))"></i>2 to 3 months</span><span><i style="background:color-mix(in srgb, var(--text) 8%, var(--surface))"></i>4 to 6</span><span><i style="border:1px solid var(--border-strong)"></i>Older</span></p>
+    <p class="cap">The month is each spec's last-updated field, which authors set by hand; it is not a commit date.</p>`,
+};
+
+function home(r) {
+  const lens = LEGEND[r.q.lens] ? r.q.lens : "stories";
+  const all = stateCount(stories);
+  return `<div class="page">
+  <header class="head"><h1>Atlas</h1>
+    <p>${specs.length} specs hold ${stories.length} stories. ${all.satisfied} are satisfied and <a class="pl" href="${H("frontier")}">${all.unsettled} were delivered without being marked</a>. ${efforts.length} <a class="pl" href="${H("expeditions")}">expeditions</a> crossed ${specs.filter((s) => s.efforts.length).length} of the specs; ${inert.length} active specs have neither stories nor an effort.</p></header>
+  <p class="filters"><span class="fl">Show ${seg([["stories", "Story status"], ["traffic", "Expeditions"], ["updated", "Last updated"]], lens, (id) => H("home", { lens: id === "stories" ? null : id, pin: r.q.pin }))}</span></p>
+  <div class="at-stage">
+    <figure class="chart">${bigMap(lens, r.q.pin)}</figure>
+    <aside class="at-rail"><h2 class="sec">Recent expeditions</h2>
+      <ul>${byDateDesc.slice(0, 11).map((e) => `<li><a class="at-exp" href="${H("home", { lens: lens === "stories" ? null : lens, pin: r.q.pin === e.id ? null : e.id })}" data-route="${e.id}" aria-pressed="${r.q.pin === e.id}"><span class="num muted">${day(e.date)}</span><span class="clamp2">${esc(e.name)}</span></a></li>`).join("")}</ul>
+      <p class="cap">Point at one to trace its route on the map; select it to keep the route. <a class="pl" href="${H("expeditions")}">All ${efforts.length}</a></p></aside>
+  </div>
+  ${LEGEND[lens]}
+  <details class="twin"><summary>Show the map as a table</summary>
+    <table class="t"><thead><tr><th>Spec</th><th>Kind</th><th class="r">Satisfied</th><th class="r">Delivered, not marked</th><th class="r">Ready</th><th class="r">Draft</th><th class="r">Expeditions</th><th>Updated</th></tr></thead><tbody>
+    ${specs.map((s) => { const c = stateCount(s.stories); return `<tr><td><a class="title" href="${H("spec", s.id)}">${esc(s.title)}</a> <span class="id">${s.id}</span></td><td>${s.kind}${s.specStatus !== "active" ? `, ${s.specStatus}` : ""}</td><td class="r">${c.satisfied || dash}</td><td class="r">${c.unsettled || dash}</td><td class="r">${c.ready || dash}</td><td class="r">${c.draft || dash}</td><td class="r">${s.efforts.length || dash}</td><td class="nw num">${s.lastUpdated ? day(s.lastUpdated) : dash}</td></tr>`; }).join("")}
+    </tbody></table></details>
+
+  <section><h2 class="sec">Regions</h2>
+    <table class="t"><thead><tr><th>Kind</th><th class="r">Specs</th><th class="r">Stories</th><th>Standing of the stories</th><th class="r">Expeditions</th><th>Last crossed</th></tr></thead><tbody>
+    ${KINDS.map(([type, label]) => { const xs = specs.filter((s) => s.ref.typeName === type); const c = stateCount(xs.flatMap((s) => s.stories)); const es = [...new Set(xs.flatMap((s) => s.efforts))].sort(by((e) => e.id)); const n = xs.reduce((k, s) => k + s.stories.length, 0); const gone = xs.filter((s) => s.specStatus !== "active").length;
+      return `<tr><td><span class="title">${label}</span></td><td class="r">${xs.length}${gone ? `<span class="sub">${gone} retired</span>` : ""}</td><td class="r">${n || dash}</td>
+      <td>${n ? `${stack([[c.satisfied, "background:var(--text)"], [c.unsettled, "background:var(--lag-mark)"], [c.ready, "background:var(--neutral-mark)"], [c.draft, "background:var(--border-strong)"]])} <span class="num">${c.satisfied} satisfied · ${c.unsettled} not marked · ${c.ready} ready · ${c.draft} draft</span>` : '<span class="muted">No stories</span>'}</td>
+      <td class="r">${es.length || dash}</td><td class="nw">${es.length ? `<a class="title" href="${H("expeditions", { sel: es.at(-1).id })}">${esc(es.at(-1).name)}</a><span class="sub num">${day(es.at(-1).date)}</span>` : dash}</td></tr>`; }).join("")}
+    </tbody></table>
+  </section>
+</div>`;
+}
+
+function expeditions(r) {
+  const tab = r.q.tab || "routes";
+  const head = `<header class="head"><h1>Expeditions</h1><p>Each effort, read as the route it took across the contracts. ${efforts.length - SIG.noSpec.length} of ${efforts.length} name a governing spec; ${efforts.filter((e) => e.stories.length).length} froze stories. Work with no route cannot be found from the map.</p></header>
+  ${tabs([["routes", "Routes", efforts.length], ["shared", "Shared ground", busiest.length]], tab, (id) => H("expeditions", { tab: id === "routes" ? null : id }))}`;
+  if (tab === "shared") return `<div class="page">${head}
+    <p class="cap">Specs crossed by three or more expeditions, in the order the expeditions set out. Repeated crossings are where a contract is still moving.</p>
+    <table class="t"><thead><tr><th>Spec</th><th class="r">Crossings</th><th>Expeditions, oldest first</th></tr></thead><tbody>
+    ${busiest.map((s) => `<tr><td><a class="title" href="${H("spec", s.id)}">${esc(s.title)}</a><span class="sub"><span class="id">${s.id}</span> · ${s.kind}</span></td><td class="r">${s.efforts.length}</td>
+      <td><ol class="at-thread">${s.efforts.map((e) => `<li><span class="num muted">${day(e.date)}</span> <a class="title" href="${H("expeditions", { sel: e.id })}">${esc(e.name)}</a></li>`).join("")}</ol></td></tr>`).join("")}
+    </tbody></table></div>`;
+  const sel = effortById.get(r.q.sel) || byDateDesc[0];
+  const route = routeOf(sel), c = stateCount(sel.stories);
+  return `<div class="page">${head}
+  <div class="two at-routes">
+    <table class="t"><thead><tr><th>Set out</th><th>Expedition</th><th class="r">Crossed</th><th>Parcels claimed</th></tr></thead><tbody>
+    ${byDateDesc.map((e) => { const k = stateCount(e.stories); return `<tr aria-selected="${e === sel}" data-route="${e.id}"><td class="nw num">${day(e.date)}</td><td><a class="title" href="${H("expeditions", { sel: e.id })}">${esc(e.name)}</a></td><td class="r">${routeOf(e).length || dash}</td>
+      <td class="nw">${e.stories.length ? `${stack([[k.satisfied, "background:var(--text)"], [k.unsettled, "background:var(--lag-mark)"]])} <span class="num">${k.satisfied} of ${e.stories.length} settled</span>` : dash}</td></tr>`; }).join("")}
+    </tbody></table>
+    <aside class="at-side" aria-label="Selected expedition">
+      <figure class="chart at-locwrap" data-pin="${sel.id}">${locator({ lit: route, tw: 19 })}</figure>
+      <p class="rec-kind"><span class="chip">Effort</span><span class="id">${sel.id}</span>${status(sel.status)}</p>
+      <h2 class="at-side-h">${esc(sel.name)}</h2>
+      <p class="muted clamp2" style="-webkit-line-clamp:4">${esc(sel.summary)}</p>
+      <dl class="at-dl"><dt>Set out</dt><dd class="num">${day(sel.date)}</dd><dt>Merged as</dt><dd>${prs(sel)}</dd><dt>Claimed</dt><dd class="num">${sel.stories.length ? `${plural(sel.stories.length, "story", "stories")}, ${c.unsettled} not marked` : "No stories"}</dd><dt>Left owed</dt><dd class="num">${sel.owed.length ? plural(sel.owed.length, "check") : "Nothing"}</dd></dl>
+      ${route.length ? `<ul class="at-crossed">${route.map((s) => `<li><a class="title" href="${H("spec", s.id)}">${esc(s.title)}</a> <span class="id">${s.id}</span></li>`).join("")}</ul>` : `<p class="cap">This effort names no governing spec and froze no stories, so it has no route. It is on the map nowhere.</p>`}
+    </aside>
+  </div></div>`;
+}
+
+function specPage(r) {
+  const s = specById.get(r.arg) || specById.get("SPEC-0127");
+  const c = stateCount(s.stories);
+  const fellow = [...new Set(s.efforts.flatMap(routeOf))].filter((x) => x !== s);
+  const open = s.stories.filter((st) => st.state === "unsettled");
+  const req = `Use the agentic-engineering skill's reconcile route on ${s.id} (${s.ref.path}).\n\nA closed effort froze each of these stories, but none is recorded satisfied:\n${open.map((st) => `- ${st.id}  status:: ${st.status}  frozen by ${st.claimed.map((e) => e.id).join(", ")}`).join("\n")}\n\nFor each story, compare the effort's Actual Delivered section with the story's acceptance criteria. Propose satisfied only where every criterion has evidence, and list what is missing for the rest. Change nothing until I confirm.`;
+  return `<div class="page">
+  <p class="crumb"><a class="pl" href="${H("home")}">Atlas</a> / ${s.kind}</p>
+  <header class="rec-head"><p class="rec-kind"><span class="chip">${s.kind} spec</span><span class="id">${s.id}</span>${status(s.specStatus)}</p>
+    <h1>${esc(s.title)}</h1><p class="rec-sum">${esc(s.summary)}</p>
+    <p class="facts"><span>Updated <b>${s.lastUpdated ? day(s.lastUpdated) : "not recorded"}</b></span><span><b>${s.stories.length}</b> stories</span><span><b>${s.efforts.length}</b> expeditions</span><span class="id">${s.ref.path}</span></p></header>
+  <div class="two">
+    <section><h2 class="sec">Parcels <span class="count">${s.stories.length ? `${c.satisfied} satisfied · ${c.unsettled} delivered, not marked · ${c.ready} ready · ${c.draft} draft` : "none"}</span></h2>
+      ${s.stories.length ? `<table class="t"><thead><tr><th>Story</th><th>Standing</th><th>Claimed by</th></tr></thead><tbody>
+      ${s.stories.map((st) => `<tr><td><span class="title">${esc(st.short)}</span> <span class="id">US${st.n}</span><span class="sub clamp2">${esc(st.summary)}</span></td><td class="nw">${status(st.state, st.state === "unsettled" ? `Delivered, recorded ${st.status}` : null)}</td><td>${st.claimed.map((e) => `<a class="title at-claim" href="${H("expeditions", { sel: e.id })}">${esc(e.name)}</a>`).join("") || dash}</td></tr>`).join("")}
+      </tbody></table>${open.length ? `<div class="cap">${request(`Draft: settle ${plural(open.length, "delivered story", "delivered stories")}`, req)}</div>` : ""}` : `<p class="cap">This spec has no user stories, so there is nothing an effort could claim or a reader could check.</p>`}
+    </section>
+    <aside><h2 class="sec">Where it sits</h2>
+      <figure class="chart">${locator({ here: s, lit: fellow })}</figure>
+      <p class="swatches at-loc-legend"><span><i class="here"></i>This spec</span>${fellow.length ? `<span><i class="lit"></i>Crossed on the same expedition</span>` : ""}</p>
+      ${fellow.length ? `<ul class="at-crossed">${fellow.slice(0, 8).map((x) => `<li><a class="title" href="${H("spec", x.id)}">${esc(x.title)}</a> <span class="id">${x.id}</span></li>`).join("")}</ul>${fellow.length > 8 ? `<p class="cap">and ${fellow.length - 8} more</p>` : ""}` : `<p class="cap">No expedition crossed this spec together with another.</p>`}
+    </aside>
+  </div>
+  <section><h2 class="sec">Expeditions that crossed it <span class="count">${s.efforts.length}</span></h2>
+    ${s.efforts.length ? `<table class="t"><thead><tr><th>Set out</th><th>Expedition</th><th>Claimed here</th><th>Also crossed</th><th>Merged as</th></tr></thead><tbody>
+    ${s.efforts.map((e) => { const mineHere = e.stories.filter((st) => st.spec === s); return `<tr><td class="nw num">${day(e.date)}</td><td><a class="title" href="${H("expeditions", { sel: e.id })}">${esc(e.name)}</a></td><td>${mineHere.length ? `<span class="id">${mineHere.map((st) => "US" + st.n).join(" ")}</span>` : '<span class="muted">No stories frozen</span>'}</td><td>${specIds(routeOf(e).filter((x) => x !== s))}</td><td class="nw">${prs(e)}</td></tr>`; }).join("")}
+    </tbody></table>` : `<p class="cap">No effort names this spec as governing.</p>`}
+  </section>
+</div>`;
+}
+
+function frontier() {
+  const rows = specs.filter((s) => s.stories.some((st) => st.state === "unsettled")).map((s) => ({ s, n: s.stories.filter((st) => st.state === "unsettled").length })).sort((a, b) => b.n - a.n);
+  return `<div class="page"><header class="head"><h1>Frontier</h1><p>Where the map and the ground disagree: ${rows.length} specs with delivered stories nobody marked, and ${inert.length} active specs that no story or effort has touched.</p></header>
+  <section><h2 class="sec">Delivered, not marked <span class="count">${SIG.unsettled.length} stories in ${rows.length} specs</span></h2>
+  <table class="t"><thead><tr><th>Spec</th><th class="r">Not marked</th><th class="r">Stories</th></tr></thead><tbody>${rows.map(({ s, n }) => `<tr><td><a class="title" href="${H("spec", s.id)}">${esc(s.title)}</a> <span class="id">${s.id}</span></td><td class="r">${n}</td><td class="r">${s.stories.length}</td></tr>`).join("")}</tbody></table></section>
+  <section><h2 class="sec">Uncharted <span class="count">${inert.length} active specs with no stories and no effort</span></h2>
+  <table class="t"><thead><tr><th>Spec</th><th>Kind</th><th>Updated</th></tr></thead><tbody>${inert.map((s) => `<tr><td><a class="title" href="${H("spec", s.id)}">${esc(s.title)}</a> <span class="id">${s.id}</span></td><td>${s.kind}</td><td class="num">${s.lastUpdated ? day(s.lastUpdated) : dash}</td></tr>`).join("")}</tbody></table></section></div>`;
+}
+
+const APP = {
+  name: "Atlas",
+  nav: [["home", "Atlas", specs.length], ["expeditions", "Expeditions", efforts.length], ["frontier", "Frontier", SIG.unsettled.length]],
+  areaOf: (r) => (r.name === "spec" ? "home" : r.name),
+  routes: { home, expeditions, spec: specPage, frontier, effort: (r) => expeditions({ ...r, q: { sel: r.arg } }) },
+  panel: (r) => {
+    const s = r.name === "spec" ? specById.get(r.arg) || specById.get("SPEC-0127") : null;
+    const e = r.name === "expeditions" ? effortById.get(r.q.sel) || byDateDesc[0] : r.name === "home" ? effortById.get(r.q.pin) : null;
+    const lit = s ? [...new Set(s.efforts.flatMap(routeOf))].filter((x) => x !== s) : e ? routeOf(e) : [];
+    return `<div class="sb-group">Find a spec</div><div class="sb-panel"><input class="at-find" type="search" placeholder="Title or number" aria-label="Find a spec by title or number"><ul class="at-found"></ul></div>
+    <div class="sb-group">${s ? "You are here" : e ? "Route shown" : "The territory"}</div><div class="sb-panel">${locator({ here: s, lit, tw: 14, th: 10, gap: 3, chrome: true, links: false })}
+    <p class="at-loc-cap">${s ? `${esc(s.title)}${lit.length ? `, with ${plural(lit.length, "spec")} crossed alongside it` : ""}` : e ? `${esc(e.name)}: ${lit.length ? plural(lit.length, "spec") : "no specs"}` : `${KINDS.map(([t, l]) => `${l} ${specs.filter((x) => x.ref.typeName === t).length}`).join(" · ")}`}</p></div>`;
+  },
+  after: () => {
+    const input = document.querySelector(".at-find"), out = document.querySelector(".at-found");
+    const hits = () => { const q = input.value.trim().toLowerCase(); return q ? specs.filter((s) => s.title.toLowerCase().includes(q) || s.id.toLowerCase().includes(q)).slice(0, 6) : []; };
+    input.addEventListener("input", () => (out.innerHTML = hits().map((s) => `<li><a href="${H("spec", s.id)}">${esc(s.title)}</a></li>`).join("")));
+    input.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && hits()[0]) location.hash = H("spec", hits()[0].id); });
+  },
+};
+
+/* Tracing: light an expedition's route on whichever map is on the page. */
+function trace(id) {
+  const map = document.querySelector(".at-map");
+  if (!map) return;
+  const e = effortById.get(id || map.dataset.pin);
+  const lit = new Set(e ? routeOf(e).map((s) => s.id) : []), on = new Set(e ? e.stories.map((s) => s.id) : []);
+  map.classList.toggle("tracing", !!e);
+  map.querySelectorAll(".at-tile").forEach((t) => t.classList.toggle("lit", lit.has(t.dataset.spec)));
+  map.querySelectorAll(".pc").forEach((p) => p.classList.toggle("on", on.has(p.dataset.story)));
+}
+for (const t of ["mouseover", "focusin"]) document.addEventListener(t, (ev) => { const el = ev.target.closest?.(".at-exp[data-route]"); if (el) trace(el.dataset.route); });
+for (const t of ["mouseout", "focusout"]) document.addEventListener(t, (ev) => { if (ev.target.closest?.(".at-exp[data-route]")) trace(null); });
+document.addEventListener("keydown", (ev) => {
+  const t = ev.target.closest?.(".at-tile");
+  const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: COLS, ArrowUp: -COLS }[ev.key];
+  if (!t || !step) return;
+  const tiles = [...document.querySelectorAll(".at-tile")], next = tiles[+t.dataset.i + step];
+  if (next) { ev.preventDefault(); t.tabIndex = -1; next.tabIndex = 0; next.focus(); }
+});
+document.addEventListener("click", (ev) => { const row = ev.target.closest?.(".at-routes tr[data-route]"); if (row && !ev.target.closest("a")) location.hash = H("expeditions", { sel: row.dataset.route }); });
+</script>
+</body>
+</html>

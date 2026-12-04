@@ -92,31 +92,47 @@ When delegating, assign independent ownership, use the available model appropria
 <!-- BEGIN RZM INIT TEMPLATE BLOCK: agentic-engineering -->
 ## Agentic Engineering
 
-This starter is Rhizome's repository harness for Agentic Engineering. It routes engineering work without claiming that every activity is specification work or that the bundled defaults replace this team's process.
+Delivery work runs through the `agentic-engineering` skill: specs state intended behavior, an effort freezes a slice of it, and closure records what shipped. Start with `rzm agentic-engineering status`, which reports where work stands and suggests a route. Bundled defaults never replace this team's process.
 
 ## Route
 
 | Situation | Route |
 | --- | --- |
-| Clear, local, low-risk task | `agentic-engineering implement` |
-| Start, resume, or unclear delivery work | `agentic-engineering` |
-| Define intended behavior | `agentic-engineering specify` |
-| Open a bounded multi-phase effort, then design it | `agentic-engineering effort`, then `agentic-engineering plan` |
-| Finish or hand off an effort | `agentic-engineering finish` |
+| Start, resume, or unclear work | `agentic-engineering status` |
+| Clear, local, low-risk fix or bug | `agentic-engineering implement` |
+| Define or revise intended behavior | `agentic-engineering specify` |
+| Compare directions before choosing one | `agentic-engineering explore` |
+| Freeze a slice into an effort, then plan it | `agentic-engineering effort`, then `agentic-engineering plan` |
+| Review a change | `agentic-engineering review` |
+| Close an effort on its branch before the pull request | `agentic-engineering close` |
+| After a merge: owed checks, story status, unclosed efforts | `agentic-engineering settle` |
+| Record a decision, or check work against recorded ones | `agentic-engineering decide` |
 | A plan requested a formative-phase review | `foundation-review` |
 | Ingest source material | `ingest-transcript` |
 
-The core `rhizome` skill owns sessions, retrieval, validation, ontology-aware authoring, documentation bindings, and safe mutations.
+Routes are entry points into one task, not mandatory stops. A clear local task ends after its checks and a concise report. The core `rhizome` skill owns sessions, retrieval, validation, ontology-aware authoring, and safe mutations.
 
-Phase names are entry points into one task, not mandatory stops. A clear local task ends after its applicable checks and concise report; it needs no effort or closure workflow unless the work crosses the local policy's effort boundary.
+## Actions and views
+
+`rzm agentic-engineering <action>` reads delivery state with `status`, `in-flight`, `history`, `show`, and `drift`, and writes records with `effort-new`, `effort-close`, `settle`, and `decision-record`. Write actions preview by default; apply one with `--dry-run false --plan <plan>` after the user has seen the edits.
+
+| Agentic Engineering view | Shows |
+| --- | --- |
+| Home | What needs a person next, work waiting on review, and what shipped since the last release |
+| Work | Efforts in flight, owed checks, and shipped efforts |
+| Specs | Each spec's stories by delivery state |
+| Decisions | Decisions waiting on a person, the decision log, and open questions |
+| Upkeep | Drift between records and Git, unclosed efforts, and record gaps |
+
+A request sent from a view names its route and record; check it against the files before acting.
 
 ## Precedence and boundaries
 
-- The user's request comes first, then the team's policy in [docs/engineering/](docs/engineering/README.md), then skill defaults. Local policy is factored by concern: testing, quality gates, documentation, review and approval, architecture, release.
-- An approved plan is authorization: resolve routine implementation choices and complete every step it covers. Stop for a material decision outside that authority, a destructive action, or a genuine scope change. When a skill makes you stop, name the skill file.
-- Approval continues across phase transitions, review fixes, handoffs, and fresh sessions while scope agrees. Reuse current context and evidence, refreshing only what later changes invalidate.
+- The user's request comes first, then the team's policy in [docs/engineering/](docs/engineering/README.md), then skill defaults.
+- An approved plan is authorization: resolve routine choices and complete every step it covers, across routes, review fixes, and fresh sessions. Stop for a material decision outside it, a destructive action, or a scope change, and name the skill file that stopped you.
 - Quality-gate commands come from the local document; a bracketed placeholder is a setup gap, never a command to invent.
-- Closed efforts are historical record; new effort-driven work gets a new effort, while a clear local fix remains local.
+- Authorization phrases, and who opens and merges pull requests, come from `docs/engineering/review-and-approval.md`.
+- Closed efforts are historical record; new effort-driven work gets a new effort, while a clear local fix stays local.
 
 ## Agent Modes
 

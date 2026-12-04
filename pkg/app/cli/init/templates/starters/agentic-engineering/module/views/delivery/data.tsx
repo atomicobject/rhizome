@@ -1,62 +1,160 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { graphql, readNodes, responseGeneration, typedRootCoverage, useViewActive } from '@rhizome/kit';
-import { markdownChecklist } from '@rhizome/kit/markdown';
-import { reader, type ReadAPI } from './reads.ts';
-import { identity, type Coverage, type Ref } from './lib/index.ts';
-export type { LiveNode, FieldState, LiveSpec, LiveStory, LiveCriterion, LiveEffort, RecordDetail, PortfolioRead } from './queries.ts';
+// The reads every Delivery page shares: the portfolio summary from the index, the live plane from
+// the in-flight action, and landing history from the history action. Positions, states, ranking
+// and counts all come from lib/model.mjs; this file only reads and says what was not read.
+import { useMemo } from "react";
+import { typedRootCoverage, useActionQuery, useGraphQL } from "@rhizome/kit";
+import {
+  ACTION_ITEMS_QUERY,
+  PORTFOLIO_QUERY,
+  buildContext,
+  normalizePortfolio,
+} from "./lib/model.mjs";
 
-const api: ReadAPI = { graphql, readNodes, generation: responseGeneration, roots: typedRootCoverage, markdownChecklist };
-const recordKey = (ref: Ref | null) => ['agentic-engineering', 'record', ref ? identity(ref) : null];
+export type Context = ReturnType<typeof buildContext>;
+export type Portfolio = ReturnType<typeof normalizePortfolio>;
+export type Effort = Context["efforts"][number];
+export type Spec = Portfolio["specs"][number];
+export type Story = Portfolio["stories"][number];
 
-export function useDeliveryPortfolio(options: { enabled?: boolean; review?: boolean } = {}) {
-  const active = useViewActive();
-  const queryClient = useQueryClient();
-  const query = useQuery({
-    queryKey: ['agentic-engineering', 'portfolio', options.review ?? false],
-    queryFn: ({ signal }) => reader(api, signal).portfolio(options.review),
-    enabled: active && options.enabled !== false,
-    subscribed: active,
-    retry: false,
+type Live = Parameters<typeof buildContext>[1];
+type History = Parameters<typeof buildContext>[2];
+
+const ROOTS: Record<string, [string, string]> = {
+  specLike: ["spec", "specs"],
+  userStory: ["story", "stories"],
+  effort: ["effort", "efforts"],
+  decision: ["decision", "decisions"],
+  actionItem: ["action item", "action items"],
+};
+
+/**
+ * The portfolio summary, normalized by the shared model, with owed checks read beside it. The
+ * action-items add-on is optional, so its read may fail; then owed checks are unread, never zero.
+ * The portfolio waits for that read to settle so a page never shows a count it then takes back.
+ */
+export function usePortfolio() {
+  const query = useGraphQL<Record<string, unknown>>(PORTFOLIO_QUERY, undefined, { partial: true });
+  const owed = useGraphQL<{ actionItem?: unknown[] }>(ACTION_ITEMS_QUERY, undefined, {
+    partial: true,
   });
-  return { ...query, state: query.isPending ? 'loading' : query.isError ? 'error'
-    : query.data?.coverage.complete ? 'ready' : 'partial', refresh: () => {
-      void queryClient.invalidateQueries({ queryKey: ['agentic-engineering', 'record'] });
-      void queryClient.invalidateQueries({ queryKey: ['agentic-engineering', 'selection'] });
-      return query.refetch();
-    },
-    retained: query.isError && query.data !== undefined, mode: 'committed' as const };
+  const owedItems = owed.data?.actionItem;
+  const owedReason = owed.error
+    ? `owed checks not read (${owed.error.message}); the action-items add-on may be off`
+    : null;
+  const portfolio = useMemo(
+    () =>
+      query.data && !owed.isPending
+        ? normalizePortfolio(
+            Array.isArray(owedItems) ? { ...query.data, actionItem: owedItems } : query.data,
+          )
+        : null,
+    [query.data, owed.isPending, owedItems],
+  );
+  const partial = useMemo(() => {
+    const out: string[] = [];
+    const coverage = query.data
+      ? { ...typedRootCoverage(query.data), ...(owed.data ? typedRootCoverage(owed.data) : {}) }
+      : undefined;
+    for (const [alias, label] of Object.entries(ROOTS)) {
+      const c = coverage?.[alias];
+      if (c && c.status !== "complete")
+        out.push(`Read ${c.returnedCount} ${label}; more exist, so ${label} counts are partial.`);
+    }
+    // Group tolerated errors by root so the notice names what is missing and why.
+    const failed = new Map<string, { n: number; why: string }>();
+    for (const e of [...(query.partialErrors ?? []), ...(owed.partialErrors ?? [])]) {
+      const root = e.path?.[0] ?? "";
+      const f = failed.get(root) ?? { n: 0, why: e.message };
+      failed.set(root, { ...f, n: f.n + 1 });
+    }
+    for (const [root, { n, why }] of failed)
+      out.push(
+        `${n} ${(ROOTS[root] ?? ["record", "records"])[n === 1 ? 0 : 1]} could not be read whole and ${n === 1 ? "is" : "are"} left out (${why}).`,
+      );
+    return out;
+  }, [query.data, query.partialErrors, owed.data, owed.partialErrors]);
+  return { query, portfolio, partial, owedReason };
 }
 
-export function useDeliveryRecord(ref: Ref | null) {
-  const active = useViewActive();
-  const query = useQuery({
-    queryKey: recordKey(ref),
-    queryFn: ({ signal }) => ref ? reader(api, signal).record(ref) : Promise.resolve(null),
-    enabled: active && ref !== null,
-    subscribed: active,
-    retry: false,
-  });
-  return { ...query, state: !ref ? 'invalid-route' : query.isPending ? 'loading' : query.isError ? 'error'
-    : query.data === null ? 'missing-node' : query.data?.coverage.complete ? 'ready' : 'partial',
-    refresh: query.refetch, retained: query.isError && query.data !== undefined, mode: 'committed' as const };
+/** What the live read said about itself, as one sentence each for Git and for pull requests. */
+export type LiveRead = {
+  pending: boolean;
+  git: string | null;
+  gh: string | null;
+};
+
+/** Work on branches, worktrees and pull requests, from the in-flight action. */
+export function useLive(enabled = true) {
+  const query = useActionQuery<NonNullable<Live>>(
+    "agentic-engineering/in-flight",
+    {},
+    { enabled, refetchInterval: 60_000, retry: false },
+  );
+  const read: LiveRead = {
+    pending: enabled && query.isPending,
+    git: null,
+    gh: null,
+  };
+  if (enabled && !query.isPending) {
+    if (query.error) read.git = query.error.reason ?? query.error.message;
+    else if (!query.data?.read.git) read.git = query.data?.read.reason ?? "Git was not read";
+    else if (!query.data.read.gh) read.gh = query.data.read.reason ?? "gh not found";
+  }
+  return { query, live: query.data ?? null, read };
+}
+
+/** Landing commits and release tags, from the history action. */
+export function useHistory(enabled = true) {
+  const query = useActionQuery<NonNullable<History>>(
+    "agentic-engineering/history",
+    {},
+    { enabled, refetchInterval: false, retry: false },
+  );
+  const reason =
+    enabled && !query.isPending
+      ? query.error
+        ? (query.error.reason ?? query.error.message)
+        : query.data && !query.data.read.git
+          ? (query.data.read.reason ?? "Git history was not read")
+          : null
+      : null;
+  return { query, history: query.data ?? null, reason };
+}
+
+export type User = { path: string; name: string };
+type UserRead = {
+  ontology?: { currentUser?: { found: boolean; path?: string | null; title?: string | null } };
+};
+const USER_QUERY = `query AgenticEngineeringCurrentUser { ontology { currentUser { found path title } } }`;
+
+/** The configured current user (`rzm agent current-user set`), or null when none resolves. */
+export function useCurrentUser(enabled = true): User | null {
+  const query = useGraphQL<UserRead>(USER_QUERY, undefined, { enabled, partial: true });
+  const user = query.data?.ontology?.currentUser;
+  return user?.found && user.path ? { path: user.path, name: user.title ?? user.path } : null;
 }
 
 /**
- * Only selected effort rows load their execution scope for prompt composition. Each effort is read
- * through the record cache the effort page shares, so changing the selection reads only new efforts.
- * A cached record from another graph generation is read again: a generation move refetches only
- * observed queries, and these records have no observer.
+ * The model context for a page. Pages that show nothing from Git pass live/history false and read
+ * only the index. The context rebuilds when any read lands; until the live read answers, the
+ * default branch alone places records.
  */
-export function useDeliverySelectedEfforts(refs: readonly Ref[], generation: Coverage['graphGeneration']) {
-  const active = useViewActive();
-  const queryClient = useQueryClient();
-  return useQuery({
-    queryKey: ['agentic-engineering', 'selection', refs.map(identity), generation],
-    queryFn: ({ signal }) => reader(api, signal).selectedEfforts(refs, ref => queryClient.fetchQuery({
-      queryKey: recordKey(ref), queryFn: ({ signal }) => reader(api, signal).record(ref), retry: false,
-      staleTime: query => query.state.data?.record?.coverage.graphGeneration === generation ? Infinity : 0 })),
-    enabled: active && refs.length > 0,
-    subscribed: active,
-    retry: false,
-  });
+export function useDelivery(options: { live?: boolean; history?: boolean } = {}) {
+  const { query, portfolio, partial, owedReason } = usePortfolio();
+  const live = useLive(options.live ?? true);
+  const history = useHistory(options.history ?? false);
+  const ctx = useMemo(
+    () => (portfolio ? buildContext(portfolio, live.live, history.history, { owedReason }) : null),
+    [portfolio, live.live, history.history, owedReason],
+  );
+  const notices: string[] = [...partial];
+  const unread = ctx && !ctx.reads.owed ? (ctx.reads.owedReason ?? "owed checks not read") : null;
+  if (unread) notices.push(`${unread[0].toUpperCase()}${unread.slice(1)}.`);
+  if (options.live !== false) {
+    if (live.read.git) notices.push(`Showing the default branch only: ${live.read.git}.`);
+    else if (live.read.gh) notices.push(`Pull request state not read: ${live.read.gh}.`);
+  }
+  if (options.history && history.reason)
+    notices.push(`Landing dates are authored, not read from Git: ${history.reason}.`);
+  return { query, ctx, notices, live, history };
 }

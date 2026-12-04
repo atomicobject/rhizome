@@ -71,7 +71,7 @@ func TestInitMigratesVerifiedLegacyOwnership(t *testing.T) {
 		require.NoFileExists(t, filepath.Join(root, ".rhizome/ontology", name))
 	}
 	updated := readTestFile(t, root, moduleEffortPath)
-	require.Contains(t, updated, `group: "Delivery"`)
+	require.Contains(t, updated, `group: "Agentic Engineering"`)
 	contracts, err := parseIdentifierAllocationContracts("migrated", []byte(updated))
 	require.NoError(t, err)
 	for _, name := range []string{"EffortNote.id", "EffortWorkspace.id"} {
@@ -185,7 +185,7 @@ func TestInitMigratesLegacyOwnershipWithoutGeneratedRecord(t *testing.T) {
 	_, err = runInit(t, RunOptions{Dir: root})
 	require.NoError(t, err)
 	require.NoFileExists(t, filepath.Join(root, legacyEffortPath))
-	require.Contains(t, readTestFile(t, root, moduleEffortPath), `group: "Delivery"`)
+	require.Contains(t, readTestFile(t, root, moduleEffortPath), `group: "Agentic Engineering"`)
 	record, ok := loadGeneratedFiles(root)
 	require.True(t, ok)
 	require.Contains(t, record.Written, moduleEffortPath)

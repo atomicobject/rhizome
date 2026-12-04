@@ -1,0 +1,2782 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Delivery · Desk — Agentic Engineering Concept</title>
+<style>
+/* ==========================================================================
+   Rhizome House Tokens (mirrored from web/src/tokens.css)
+   Light & dark via color-scheme + light-dark(), overridable via data-appearance.
+   ========================================================================== */
+:root {
+  color-scheme: light dark;
+
+  --ao-teal: #16cbc4;
+  --ao-teal-ink: #0b6a66;
+
+  --bg: light-dark(#f5f5f3, #151413);
+  --surface: light-dark(#ffffff, #1c1b1a);
+  --surface-tint: light-dark(#f8f8f6, #22211f);
+  --surface-sunk: light-dark(#f5f5f3, #242321);
+  --surface-strong: light-dark(#ebeae7, #2d2c2a);
+  --border: light-dark(#e3e2de, #33312f);
+  --border-strong: light-dark(#cfcdc8, #45433f);
+  --border-faint: light-dark(#edece9, #292826);
+
+  --text: light-dark(#1f1e1d, #ecebe9);
+  --text-muted: light-dark(#5b5955, #b8b5b0);
+  --text-faint: light-dark(#6b6965, #9c9994);
+
+  --accent: light-dark(#fd4f57, #ff5a62);
+  --accent-fill: #c8313a;
+  --accent-fill-hover: light-dark(#ad2a32, #b02a33);
+  --accent-soft: light-dark(#ffeaec, #3b2022);
+  --accent-line: light-dark(#fccfd2, #6a2e32);
+  --accent-ink: light-dark(#9c1d24, #ff9096);
+  --risk: light-dark(#b42318, #ff8f87);
+
+  --success: light-dark(#2f8a50, #4cb873);
+  --success-soft: light-dark(#e4f3e8, #17301f);
+  --success-ink: light-dark(#1e6b3b, #7fd69c);
+
+  --warning: light-dark(#c58f2b, #e0ad48);
+  --warning-soft: light-dark(#fbefd4, #362b19);
+  --warning-ink: light-dark(#8a5a0f, #e8c27e);
+
+  --info: light-dark(#3295bd, #5fb3d6);
+  --info-soft: light-dark(#e1f0f7, #1b2c34);
+  --info-ink: light-dark(#1f6f91, #8ccbe6);
+
+  --link: light-dark(#0b6a66, #75b9b5);
+  --link-line: light-dark(
+    color-mix(in srgb, #16cbc4 45%, transparent),
+    color-mix(in srgb, #75b9b5 45%, transparent)
+  );
+  --focus-ring: light-dark(#c8313a, #ff6b72);
+
+  --series-1: light-dark(#5c5853, #c9c4bd);
+  --series-2: light-dark(#007eae, #49c8ff);
+  --series-3: light-dark(#aa7400, #f5bd27);
+  --series-4: light-dark(#9c9891, #6b6761);
+  --series-link: light-dark(#16cbc4, #2fd3cc);
+
+  /* Graphite sidebar chrome */
+  --chrome-bg: light-dark(#45433f, #262523);
+  --chrome-top: light-dark(#3b3936, #1f1e1c);
+  --chrome-text: #f4f3f1;
+  --chrome-muted: light-dark(#cbc7c1, #b3afa8);
+  --chrome-raised: color-mix(in srgb, var(--chrome-text) 9%, var(--chrome-bg));
+  --chrome-active: color-mix(in srgb, var(--chrome-text) 16%, var(--chrome-bg));
+  --chrome-pill: light-dark(#f1efec, #45433f);
+  --chrome-pill-text: light-dark(#2b2a28, #f4f3f1);
+  --chrome-border: color-mix(in srgb, var(--chrome-text) 12%, transparent);
+  --chrome-link: #75b9b5;
+
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --r-sm: 3px;
+  --r: 4px;
+  --r-md: 6px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --shadow-tip: 0 4px 14px light-dark(rgba(31, 30, 29, 0.18), rgba(0, 0, 0, 0.55));
+}
+
+:root[data-appearance="light"] { color-scheme: light; }
+:root[data-appearance="dark"]  { color-scheme: dark; }
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--surface);
+  color: var(--text);
+  font: 14px/1.45 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: light-dark(rgba(11, 106, 102, 0.16), rgba(117, 185, 181, 0.26));
+  color: var(--text);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+button, input, select {
+  font: inherit;
+  color: inherit;
+}
+
+/* ==========================================================================
+   App Frame: Graphite sidebar rail + centered Desk surface
+   ========================================================================== */
+.dk-shell {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.dk-rail {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  background: var(--chrome-bg);
+  color: var(--chrome-muted);
+  display: flex;
+  flex-direction: column;
+  padding: 12px 10px 14px;
+  gap: 14px;
+  border-right: 1px solid var(--chrome-border);
+}
+
+.dk-rail :focus-visible {
+  outline: 2px solid var(--chrome-text);
+  outline-offset: -2px;
+}
+
+.dk-brand {
+  padding: 2px 8px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.dk-brand-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--chrome-text);
+  letter-spacing: -0.01em;
+}
+
+.dk-brand-tag {
+  font: 11px/1 var(--font-mono);
+  color: var(--chrome-muted);
+  opacity: 0.85;
+}
+
+.dk-find {
+  position: relative;
+}
+
+.dk-find-input {
+  width: 100%;
+  height: 29px;
+  padding: 0 8px 0 28px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--chrome-raised);
+  color: var(--chrome-text);
+  font-size: 13px;
+}
+
+.dk-find-input::placeholder {
+  color: color-mix(in srgb, var(--chrome-text) 24%, var(--chrome-muted));
+}
+
+.dk-find-input:hover {
+  background: var(--chrome-active);
+}
+
+.dk-find-icon {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--chrome-muted);
+  pointer-events: none;
+}
+
+.dk-find-results {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 33px;
+  z-index: 40;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-tip);
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 4px;
+  display: none;
+}
+
+.dk-find-results.open { display: block; }
+
+.dk-find-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 6px 8px;
+  border-radius: var(--r);
+  text-align: left;
+  cursor: pointer;
+  display: grid;
+  gap: 1px;
+}
+
+.dk-find-item:hover { background: var(--surface-sunk); }
+.dk-find-item-title { font-size: 13px; font-weight: 500; color: var(--text); }
+.dk-find-item-meta { font: 11.5px var(--font-mono); color: var(--text-muted); }
+
+.dk-rail-section {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+#rail-visited {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dk-rail-head {
+  margin: 0 0 2px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--chrome-muted);
+}
+
+.dk-rail-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 29px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--chrome-muted);
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s var(--ease);
+}
+
+.dk-rail-row:hover {
+  background: var(--chrome-raised);
+  color: var(--chrome-text);
+}
+
+.dk-rail-row[aria-current="page"] {
+  background: var(--chrome-pill);
+  color: var(--chrome-pill-text);
+  font-weight: 600;
+}
+
+.dk-rail-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dk-rail-count {
+  flex: none;
+  font: 12px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+
+.dk-rail-note {
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--chrome-muted);
+}
+
+.dk-rail-box {
+  margin: 0 4px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--chrome-raised);
+  display: grid;
+  gap: 6px;
+}
+
+.dk-rail-box-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--chrome-text);
+}
+
+.dk-rail-box-line {
+  font-size: 12px;
+  color: var(--chrome-muted);
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dk-rail-btn {
+  border: 1px solid var(--chrome-border);
+  background: var(--chrome-active);
+  color: var(--chrome-text);
+  border-radius: var(--r);
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: center;
+}
+
+.dk-rail-btn:hover { background: color-mix(in srgb, var(--chrome-text) 22%, var(--chrome-bg)); }
+
+.dk-rail-foot {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--chrome-border);
+  display: grid;
+  gap: 8px;
+}
+
+.dk-theme-row {
+  display: flex;
+  gap: 3px;
+  padding: 2px;
+  background: var(--chrome-top);
+  border-radius: var(--r-md);
+}
+
+.dk-theme-btn {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--chrome-muted);
+  font-size: 12px;
+  padding: 4px 6px;
+  border-radius: var(--r);
+  cursor: pointer;
+}
+
+.dk-theme-btn[aria-pressed="true"] {
+  background: var(--chrome-pill);
+  color: var(--chrome-pill-text);
+  font-weight: 500;
+}
+
+/* ==========================================================================
+   Main Content Pane
+   ========================================================================== */
+.dk-main {
+  min-width: 0;
+  background: var(--surface);
+}
+
+.dk-page {
+  max-width: 1020px;
+  margin: 0 auto;
+  padding: 14px 26px 36px;
+}
+
+.dk-page > * + * {
+  margin-top: 16px;
+}
+
+/* Headings & links */
+.dk-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.dk-head h1 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.dk-head-sub {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.dk-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.dk-section-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dk-section h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.dk-count {
+  font: 12.5px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.dk-caption {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--text-muted);
+  max-width: 78ch;
+}
+
+/* Ink titles with teal hover; teal for action/prose links */
+.link-title {
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.link-title:hover,
+.link-title:focus-visible {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+
+.link-action {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--link);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.link-action:hover,
+.link-action:focus-visible {
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+
+/* Standing strip (AO KB pattern) */
+.dk-standing {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+  padding: 8px 0 10px;
+  border-top: 1px solid var(--border-faint);
+  border-bottom: 1px solid var(--border);
+}
+
+.dk-standing > div {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+}
+
+.dk-standing dt {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.dk-standing dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.dk-standing-sub {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.dk-standing-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+
+.dk-standing-link:hover { color: var(--link); }
+
+/* Tags, mono ids, status marks */
+.dk-mono {
+  font: 12px/1.3 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.dk-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.dk-tag-risk {
+  color: var(--accent-ink);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.dk-tag-warn {
+  color: var(--warning-ink);
+  border-color: color-mix(in srgb, var(--warning) 45%, var(--border));
+  background: var(--warning-soft);
+}
+
+.dk-tag-ok {
+  color: var(--success-ink);
+  border-color: color-mix(in srgb, var(--success) 38%, var(--border));
+  background: var(--success-soft);
+}
+
+.dk-tag-ill {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+  background: var(--surface-sunk);
+}
+
+.dk-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.dk-dot-ok { background: var(--success); }
+.dk-dot-warn { background: var(--warning); }
+.dk-dot-risk { background: var(--accent); }
+.dk-dot-muted { background: var(--series-4); }
+
+/* Illustrative container: unmistakably labelled, never pretends to be live data */
+.dk-illustrative {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-tint);
+  padding: 9px 12px;
+}
+
+.dk-illustrative-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.dk-illustrative-note {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Buttons */
+.dk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: var(--r);
+  padding: 4px 9px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dk-btn:hover { background: var(--surface-sunk); border-color: var(--text-faint); }
+
+.dk-btn-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 3px 6px;
+}
+
+.dk-btn-ghost:hover {
+  background: var(--surface-sunk);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.dk-btn-ask {
+  border-color: var(--border-strong);
+  color: var(--link);
+}
+
+.dk-btn-ask:hover {
+  background: var(--surface-sunk);
+  border-color: var(--link);
+}
+
+/* Segmented filter chips */
+.dk-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.dk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.dk-chip:hover { color: var(--text); border-color: var(--border-strong); }
+
+.dk-chip[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--surface);
+  border-color: var(--text);
+  font-weight: 500;
+}
+
+.dk-chip-n {
+  font: 11.5px var(--font-mono);
+  opacity: 0.8;
+}
+
+/* Tables (AO KB dense hairline style) */
+.dk-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.dk-table th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  padding: 6px 10px 7px 0;
+  border-bottom: 1px solid var(--border);
+  vertical-align: bottom;
+}
+
+.dk-table td {
+  padding: 6px 10px 6px 0;
+  border-bottom: 1px solid var(--border-faint);
+  vertical-align: top;
+  line-height: 1.38;
+}
+
+.dk-table tr:last-child td { border-bottom: 0; }
+.dk-table tbody tr:hover { background: var(--surface-tint); }
+.dk-num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dk-nowrap { white-space: nowrap; }
+
+/* Owed queue rows with Matters-inspired in-place Triage */
+.dk-queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+
+.dk-qrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 14px;
+  padding: 9px 4px;
+  border-bottom: 1px solid var(--border-faint);
+  align-items: start;
+}
+
+.dk-qrow:hover { background: var(--surface-tint); }
+
+.dk-qrow.triaged-done .dk-qtitle,
+.dk-qrow.triaged-drop .dk-qtitle {
+  text-decoration: line-through;
+  color: var(--text-faint);
+}
+
+.dk-qrow.triaged-keep .dk-qtitle {
+  color: var(--text-muted);
+}
+
+.dk-qtitle {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.dk-qmeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.dk-triage {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0.45;
+  transition: opacity 0.12s var(--ease);
+}
+
+.dk-qrow:hover .dk-triage,
+.dk-qrow:focus-within .dk-triage,
+.dk-qrow.has-triage .dk-triage {
+  opacity: 1;
+}
+
+.dk-tbtn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  border-radius: var(--r-sm);
+  padding: 2px 7px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dk-tbtn:hover { color: var(--text); border-color: var(--border-strong); }
+
+.dk-tbtn[aria-pressed="true"][data-mark="done"] {
+  background: var(--success-soft);
+  color: var(--success-ink);
+  border-color: var(--success);
+  font-weight: 500;
+}
+
+.dk-tbtn[aria-pressed="true"][data-mark="keep"] {
+  background: var(--info-soft);
+  color: var(--info-ink);
+  border-color: var(--info);
+  font-weight: 500;
+}
+
+.dk-tbtn[aria-pressed="true"][data-mark="drop"] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-color: var(--accent-line);
+  font-weight: 500;
+}
+
+/* Ranked moves (AO KB NextUp pattern) */
+.dk-moves {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+
+.dk-moves > li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-faint);
+}
+
+.dk-moves > li:last-child { border-bottom: 0; }
+.dk-move-n { font: 12.5px var(--font-mono); color: var(--text-faint); padding-top: 2px; }
+.dk-move-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); }
+.dk-move-why { margin: 3px 0 0; font-size: 13px; color: var(--text-muted); max-width: 75ch; }
+.dk-move-actions { margin: 7px 0 0; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+
+/* Area Tabs (AO KB underline bar) */
+.dk-areatabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dk-areatab {
+  appearance: none;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  padding: 8px 0 9px;
+  font-size: 14px;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.dk-areatab:hover { color: var(--text); }
+.dk-areatab[aria-selected="true"] {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--text);
+}
+
+/* Hand-built SVG Chart + Table Twin */
+.dk-chart-box {
+  position: relative;
+  margin-top: 8px;
+}
+
+.dk-chart-box svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.dk-bar-row { cursor: pointer; }
+.dk-bar-row:hover .dk-bar-bg,
+.dk-bar-row:focus-visible .dk-bar-bg {
+  fill: var(--surface-sunk);
+}
+.dk-bar-row:focus-visible { outline: none; }
+.dk-bar-row:focus-visible .dk-bar-focus { stroke: var(--focus-ring); stroke-width: 1.5; }
+.dk-bar-label { font: 500 12.5px var(--font-sans); fill: var(--text); }
+.dk-bar-id { font: 11.5px var(--font-mono); fill: var(--text-muted); }
+.dk-bar-val { font: 12px var(--font-mono); fill: var(--text-muted); }
+.dk-axis-tick { font: 11.5px var(--font-mono); fill: var(--text-faint); }
+
+.dk-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.dk-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dk-swatch i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.dk-tip {
+  position: absolute;
+  z-index: 30;
+  pointer-events: none;
+  max-width: 300px;
+  padding: 6px 9px;
+  border-radius: var(--r-md);
+  background: var(--text);
+  color: var(--surface);
+  font-size: 12.5px;
+  line-height: 1.4;
+  white-space: pre-line;
+  box-shadow: var(--shadow-tip);
+  transform: translate(-50%, calc(-100% - 10px));
+  display: none;
+}
+
+.dk-tip.show { display: block; }
+
+/* Record Dossier */
+.dk-facts {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px 14px;
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--border-faint);
+  border-bottom: 1px solid var(--border);
+  margin: 0;
+}
+
+.dk-facts dt { font-size: 12px; color: var(--text-muted); }
+.dk-facts dd { margin: 2px 0 0; font-size: 13.5px; font-weight: 500; color: var(--text); }
+
+.dk-progress-bar {
+  display: inline-flex;
+  width: 108px;
+  height: 7px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--surface-strong);
+  vertical-align: middle;
+}
+
+.dk-progress-bar > span { display: block; height: 100%; }
+
+.dk-details {
+  border-top: 1px solid var(--border-faint);
+  padding-top: 10px;
+}
+
+.dk-details summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.dk-details summary:hover { color: var(--text); }
+
+/* Search/filter bar on list views */
+.dk-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.dk-input {
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  width: 260px;
+  max-width: 100%;
+}
+
+.dk-select {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* Request Handoff Drawer (non-blocking bottom sheet, not a modal dialog) */
+.dk-drawer {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  width: 480px;
+  max-width: calc(100vw - 40px);
+  z-index: 60;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-tip);
+  padding: 12px 14px;
+  display: none;
+  gap: 8px;
+}
+
+.dk-drawer.open { display: grid; }
+.dk-drawer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.dk-drawer-title { font-size: 13.5px; font-weight: 600; }
+.dk-drawer-pre {
+  margin: 0;
+  padding: 9px 10px;
+  background: var(--surface-sunk);
+  border: 1px solid var(--border-faint);
+  border-radius: var(--r);
+  font: 12px/1.45 var(--font-mono);
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow-y: auto;
+  color: var(--text);
+}
+.dk-drawer-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.dk-crumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+@media (max-width: 920px) {
+  .dk-shell { grid-template-columns: 1fr; }
+  .dk-rail { position: static; height: auto; }
+  .dk-standing { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+</style>
+</head>
+<body>
+<div class="dk-shell">
+  <aside class="dk-rail" aria-label="Delivery Desk navigation">
+    <div class="dk-brand">
+      <p class="dk-brand-title">Delivery · Desk</p>
+      <span class="dk-brand-tag">Concept 1</span>
+    </div>
+
+    <div class="dk-find">
+      <svg class="dk-find-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <circle cx="7" cy="7" r="4.8"></circle>
+        <path d="M10.7 10.7L14 14" stroke-linecap="round"></path>
+      </svg>
+      <input id="rail-find" class="dk-find-input" type="search" placeholder="Find spec, effort, PR…" aria-label="Find spec, effort, or PR" autocomplete="off" />
+      <div id="rail-find-results" class="dk-find-results" role="listbox"></div>
+    </div>
+
+    <nav class="dk-rail-section" aria-label="Areas">
+      <p class="dk-rail-head">Views</p>
+      <button class="dk-rail-row" data-nav="home" aria-current="page">
+        <span class="dk-rail-name">Desk</span>
+        <span class="dk-rail-count" id="nav-count-desk"></span>
+      </button>
+      <button class="dk-rail-row" data-nav="owed">
+        <span class="dk-rail-name">Owed &amp; Drift</span>
+        <span class="dk-rail-count" id="nav-count-owed"></span>
+      </button>
+      <button class="dk-rail-row" data-nav="efforts">
+        <span class="dk-rail-name">Efforts</span>
+        <span class="dk-rail-count" id="nav-count-efforts"></span>
+      </button>
+      <button class="dk-rail-row" data-nav="contracts">
+        <span class="dk-rail-name">Contracts</span>
+        <span class="dk-rail-count" id="nav-count-contracts"></span>
+      </button>
+    </nav>
+
+    <div class="dk-rail-section" id="rail-context"></div>
+
+    <div class="dk-rail-section" id="rail-recent-wrap">
+      <p class="dk-rail-head">Sample dossiers</p>
+      <button class="dk-rail-row" id="jump-sample-effort">
+        <span class="dk-rail-name">Effort: Scheduled task hosting</span>
+      </button>
+      <button class="dk-rail-row" id="jump-sample-spec">
+        <span class="dk-rail-name">Spec: Scheduled tasks</span>
+      </button>
+    </div>
+
+    <div class="dk-rail-section" id="rail-visited-wrap" style="display:none">
+      <p class="dk-rail-head">Recent</p>
+      <div id="rail-visited"></div>
+    </div>
+
+    <div class="dk-rail-foot">
+      <p class="dk-rail-note" id="rail-snapshot-meta"></p>
+      <div class="dk-theme-row" role="group" aria-label="Appearance">
+        <button class="dk-theme-btn" data-theme-set="auto" aria-pressed="true">Auto</button>
+        <button class="dk-theme-btn" data-theme-set="light" aria-pressed="false">Light</button>
+        <button class="dk-theme-btn" data-theme-set="dark" aria-pressed="false">Dark</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="dk-main">
+    <div id="app" class="dk-page"></div>
+  </main>
+</div>
+
+<aside id="request-drawer" class="dk-drawer" aria-label="Agent request draft">
+  <div class="dk-drawer-head">
+    <span class="dk-drawer-title" id="drawer-title">Draft request for agent</span>
+    <button class="dk-btn dk-btn-ghost" id="drawer-close" type="button">Close</button>
+  </div>
+  <pre id="drawer-pre" class="dk-drawer-pre"></pre>
+  <div class="dk-drawer-foot">
+    <span>Routes via SendToChatButton (mode="draft") in Rhizome.</span>
+    <button class="dk-btn dk-btn-ask" id="drawer-copy" type="button">Copy prompt</button>
+  </div>
+</aside>
+
+<script src="../../data/ae-data.js"></script>
+<script>
+(function () {
+  "use strict";
+  const RAW = window.AE_DATA;
+  if (!RAW) {
+    document.getElementById("app").innerHTML = "<p>Could not load ../../../data/ae-data.js</p>";
+    return;
+  }
+
+  /* ------------------------------------------------------------------------
+     1. Pure Data Model & Joins (100% grounded in AE_DATA)
+     ------------------------------------------------------------------------ */
+  const SNAPSHOT_DATE = RAW.generated || "2026-12-04";
+  const SNAPSHOT_MS = Date.parse(SNAPSHOT_DATE + "T23:59:59Z");
+
+  const specs = RAW.specs.slice();
+  const efforts = RAW.efforts.slice();
+  const stories = RAW.stories.slice();
+  const allActionItems = RAW.actionItems.slice();
+
+  const specById = new Map(specs.map(s => [s.id, s]));
+  const specByPath = new Map(specs.map(s => [s.ref.path, s]));
+  const effortById = new Map(efforts.map(e => [e.id, e]));
+  const effortByPath = new Map(efforts.map(e => [e.ref.path, e]));
+
+  // Delivery-scoped action items: only docs/efforts/ (exclude docs/playground/)
+  const effortActionItems = [];
+  const excludedActionItems = [];
+  allActionItems.forEach((a, idx) => {
+    const item = { ...a, _uid: "ai-" + idx };
+    if ((a.notePath || "").startsWith("docs/efforts/")) {
+      item.effort = effortByPath.get(a.notePath) || null;
+      item.bucket = inferBucket(a.title);
+      effortActionItems.push(item);
+    } else {
+      excludedActionItems.push(item);
+    }
+  });
+  const openEffortAI = effortActionItems.filter(a => !a.done);
+
+  function inferBucket(title) {
+    const s = (title || "").toLowerCase();
+    if (/click through|packaged|walk through|desktop app|dmg|install|menus|keyboard shortcuts|dock|toolbar|sidebar toggle/.test(s))
+      return "Desktop & packaged";
+    if (/soak|release|public release|updates itself|live |mac mini|run `|trust/.test(s))
+      return "Live run & release";
+    if (/decide|decision|calibrate|confirm|review|revisit|optionally/.test(s))
+      return "Decision";
+    if (/split |refactor|sidecar|stale|cleanup|migrate|remove|delete|rename/.test(s))
+      return "Code hygiene";
+    return "Follow-up";
+  }
+
+  // Enrich stories and link to specs + efforts
+  const storiesBySpec = new Map();
+  const storiesByEffort = new Map();
+  const driftedStories = [];
+
+  for (const st of stories) {
+    const sp = specByPath.get(st.ref.path) || null;
+    st._spec = sp;
+    const effs = (st.efforts || []).map(x => effortById.get(x.id)).filter(Boolean);
+    st._efforts = effs;
+    st._completeEfforts = effs.filter(e => e.status === "complete");
+    st._drifted = st._completeEfforts.length > 0 && st.status !== "satisfied";
+    if (st._drifted) driftedStories.push(st);
+    if (sp) {
+      if (!storiesBySpec.has(sp.id)) storiesBySpec.set(sp.id, []);
+      storiesBySpec.get(sp.id).push(st);
+    }
+    for (const e of effs) {
+      if (!storiesByEffort.has(e.id)) storiesByEffort.set(e.id, []);
+      storiesByEffort.get(e.id).push(st);
+    }
+  }
+
+  // Enrich efforts
+  const openAIByEffort = new Map();
+  const allAIByEffort = new Map();
+  for (const a of effortActionItems) {
+    if (!a.effort) continue;
+    const eid = a.effort.id;
+    if (!allAIByEffort.has(eid)) allAIByEffort.set(eid, []);
+    allAIByEffort.get(eid).push(a);
+    if (!a.done) {
+      if (!openAIByEffort.has(eid)) openAIByEffort.set(eid, []);
+      openAIByEffort.get(eid).push(a);
+    }
+  }
+
+  const effortsBySpec = new Map();
+  for (const e of efforts) {
+    e._stories = storiesByEffort.get(e.id) || [];
+    e._driftedStories = e._stories.filter(s => s._drifted);
+    e._openAI = openAIByEffort.get(e.id) || [];
+    e._allAI = allAIByEffort.get(e.id) || [];
+    e._date = (e.createdAt || "").slice(0, 10);
+    e._ageDays = e.createdAt ? Math.max(0, Math.round((SNAPSHOT_MS - Date.parse(e.createdAt)) / 864e5)) : null;
+    const touchedSpecs = new Set((e.governingSpecs || []).map(g => g.id));
+    for (const st of e._stories) if (st._spec) touchedSpecs.add(st._spec.id);
+    e._specIds = [...touchedSpecs];
+    for (const sid of touchedSpecs) {
+      if (!effortsBySpec.has(sid)) effortsBySpec.set(sid, []);
+      effortsBySpec.get(sid).push(e);
+    }
+  }
+
+  // Enrich specs
+  for (const sp of specs) {
+    const sts = storiesBySpec.get(sp.id) || [];
+    sp._stories = sts;
+    sp._efforts = (effortsBySpec.get(sp.id) || []).slice().sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+    sp._satisfied = sts.filter(s => s.status === "satisfied").length;
+    sp._drifted = sts.filter(s => s._drifted).length;
+    sp._unstarted = sts.length - sp._satisfied - sp._drifted;
+    sp._kindShort = sp.ref.typeName.replace(/Spec$/, "");
+  }
+
+  const activeEfforts = efforts.filter(e => e.status === "active" || e.status === "planned");
+  const completeWithUnchecked = efforts.filter(e => e.status === "complete" && e.uncheckedClosure > 0);
+  const missingGovSpecs = efforts.filter(e => !e.governingSpecs || e.governingSpecs.length === 0);
+  const recent7dEfforts = efforts.filter(e => e._ageDays !== null && e._ageDays <= 7);
+  const recent7dPRs = new Set(recent7dEfforts.flatMap(e => e.prs || [])).size;
+  const driftedSpecs = specs.filter(s => s._drifted > 0).sort((a, b) => b._drifted - a._drifted || b._stories.length - a._stories.length);
+
+  /* ------------------------------------------------------------------------
+     Illustrative live Git/GitHub PR fixture (clearly labelled in UI)
+     Grounded in discovery doc 03 facts (e.g. PR #160 open 15d), never mixed
+     with window.AE_DATA records.
+     ------------------------------------------------------------------------ */
+  const ILLUSTRATIVE_PRS = [
+    {
+      pr: "#196",
+      title: "feat(delivery): add delivery pr-status action and story-sync closure check",
+      branch: "t3/delivery-closure-sync",
+      effortId: "EFF-2026-12-04-08-10",
+      mode: "full-stop",
+      ci: "Pass (14/14)",
+      solLoop: "3 rounds · approved",
+      greptile: "5/5 · 0 open",
+      effortClosed: true,
+      behindMain: 0,
+      age: "2 h",
+      verdict: "Ready to merge",
+      tone: "ok",
+      why: "All merge gates green; effort closed on branch with 0 unchecked items."
+    },
+    {
+      pr: "#195",
+      title: "refactor(ontology): collapse 5 spec subtypes onto shared field template",
+      branch: "t3/spec-kind-unify",
+      effortId: "EFF-2026-12-03-16-40",
+      mode: "full-stop",
+      ci: "Pass (14/14)",
+      solLoop: "3 rounds · approved",
+      greptile: "4/5 · 1 P2 comment",
+      effortClosed: false,
+      behindMain: 2,
+      age: "14 h",
+      verdict: "Needs decision",
+      tone: "warn",
+      why: "Awaiting human decision D4 (keep ProcessSpec alias vs. migration) before closure."
+    },
+    {
+      pr: "#160",
+      title: "feat(init): effort gate skills and pre-closure drift check",
+      branch: "origin/feature/port-research-review-skills",
+      effortId: "EFF-2026-11-19-12-15",
+      mode: "standard",
+      ci: "Stale (15d old)",
+      solLoop: "Not recorded",
+      greptile: "Not run",
+      effortClosed: true,
+      behindMain: 24,
+      age: "15 d",
+      verdict: "Stale (>7d)",
+      tone: "risk",
+      why: "Effort exists only on unmerged branch; last commit 2026-11-20. Rebase or close."
+    }
+  ];
+
+  /* ------------------------------------------------------------------------
+     2. UI State (view routing, filters, Matters-style in-place Triage marks)
+     ------------------------------------------------------------------------ */
+  const state = {
+    view: "home",        // home | owed | efforts | contracts | effort | spec
+    owedTab: "owed",     // owed | drift | hygiene | queue
+    owedBucket: "all",
+    homeBucket: "all",
+    searchText: "",
+    effortFilter: "all",
+    specFilter: "active",
+    specKind: "all",
+    recordId: null,
+    triage: {},          // { [uid]: "done" | "keep" | "drop" }
+    selectedDriftSpecs: new Set(),
+    showChartTable: false,
+    recent: []
+  };
+
+  try {
+    const saved = JSON.parse(sessionStorage.getItem("dk_recent_v1") || "[]");
+    if (Array.isArray(saved)) state.recent = saved;
+  } catch (_) {}
+
+  function pushRecent(kind, id, title) {
+    state.recent = [{ kind, id, title }, ...state.recent.filter(r => !(r.kind === kind && r.id === id))].slice(0, 6);
+    try { sessionStorage.setItem("dk_recent_v1", JSON.stringify(state.recent)); } catch (_) {}
+  }
+
+  function navigate(view, opts = {}) {
+    state.view = view;
+    if (opts.owedTab) state.owedTab = opts.owedTab;
+    if (opts.owedBucket !== undefined) state.owedBucket = opts.owedBucket;
+    if (opts.specFilter !== undefined) state.specFilter = opts.specFilter;
+    if (opts.effortFilter !== undefined) state.effortFilter = opts.effortFilter;
+    if (opts.recordId !== undefined) state.recordId = opts.recordId;
+    if (view === "effort" && state.recordId) {
+      const e = effortById.get(state.recordId);
+      if (e) pushRecent("effort", e.id, e.name);
+    }
+    if (view === "spec" && state.recordId) {
+      const s = specById.get(state.recordId);
+      if (s) pushRecent("spec", s.id, s.title);
+    }
+    render();
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  /* ------------------------------------------------------------------------
+     3. Helpers & Escaping
+     ------------------------------------------------------------------------ */
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function plural(n, one, many) {
+    return n + " " + (n === 1 ? one : (many || one + "s"));
+  }
+
+  function formatDate(iso) {
+    if (!iso) return "Not stated";
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+    if (!m) return iso;
+    const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    return months[+m[2] - 1] + " " + (+m[3]) + ", " + m[1];
+  }
+
+  function cleanApprover(raw) {
+    if (!raw) return null;
+    const m = /\[\[[^\]|]+\|([^\]]+)\]\]/.exec(raw);
+    return m ? m[1] : raw;
+  }
+
+  function openDrawer(title, prompt) {
+    document.getElementById("drawer-title").textContent = title;
+    document.getElementById("drawer-pre").textContent = prompt;
+    document.getElementById("request-drawer").classList.add("open");
+  }
+
+  function triageCounts() {
+    const counts = { done: 0, keep: 0, drop: 0, total: 0 };
+    for (const v of Object.values(state.triage)) {
+      if (counts[v] !== undefined) { counts[v]++; counts.total++; }
+    }
+    return counts;
+  }
+
+  function buildTriagePrompt() {
+    const lines = ["Use the agentic-engineering skill to apply my triaged effort follow-ups:", ""];
+    for (const [uid, mark] of Object.entries(state.triage)) {
+      const item = effortActionItems.find(a => a._uid === uid);
+      if (!item) continue;
+      lines.push(`- [${mark.toUpperCase()}] ${item.notePath}`);
+      lines.push(`  item: "${item.title}"`);
+    }
+    lines.push("", "Check completed checkboxes for DONE, append acknowledged-on for KEEP, and strike/archive DROP. Confirm before writing.");
+    return lines.join("\n");
+  }
+
+  /* ------------------------------------------------------------------------
+     4. Render Rail (Counts, Contextual Box, Recent)
+     ------------------------------------------------------------------------ */
+  function renderRail() {
+    const tc = triageCounts();
+    const remainingOwed = Math.max(0, openEffortAI.length - tc.done - tc.drop);
+
+    document.getElementById("nav-count-desk").textContent = remainingOwed;
+    document.getElementById("nav-count-owed").textContent = remainingOwed + driftedStories.length;
+    document.getElementById("nav-count-efforts").textContent = efforts.length;
+    document.getElementById("nav-count-contracts").textContent = specs.length;
+    document.getElementById("rail-snapshot-meta").textContent =
+      `Snapshot ${SNAPSHOT_DATE} · ${specs.length} specs · ${efforts.length} efforts`;
+
+    document.querySelectorAll(".dk-rail-row[data-nav]").forEach(btn => {
+      const target = btn.getAttribute("data-nav");
+      const current =
+        state.view === target ||
+        (state.view === "effort" && target === "efforts") ||
+        (state.view === "spec" && target === "contracts");
+      if (current) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+    });
+
+    // Contextual panel region
+    const ctx = document.getElementById("rail-context");
+    if (state.view === "effort" && state.recordId && effortById.has(state.recordId)) {
+      const e = effortById.get(state.recordId);
+      const govLinks = (e.governingSpecs || []).map(g => {
+        const sp = specById.get(g.id);
+        return `<button class="dk-rail-row" data-open-spec="${esc(g.id)}">
+          <span class="dk-rail-name">${esc(sp ? sp.title : g.id)}</span>
+          <span class="dk-rail-count">${esc(g.id.replace("SPEC-",""))}</span>
+        </button>`;
+      }).join("");
+      ctx.innerHTML = `
+        <p class="dk-rail-head">This effort</p>
+        <div class="dk-rail-box">
+          <div class="dk-rail-box-title">${esc(e.id)}</div>
+          <div class="dk-rail-box-line"><span>Status</span><span>${esc(e.status)}</span></div>
+          <div class="dk-rail-box-line"><span>Owed checks</span><span>${e._openAI.length}</span></div>
+          <div class="dk-rail-box-line"><span>Story drift</span><span>${e._driftedStories.length} / ${e._stories.length}</span></div>
+          <div class="dk-rail-box-line"><span>Closure</span><span>${e.checkedClosure}/${e.checkedClosure + e.uncheckedClosure}</span></div>
+        </div>
+        ${govLinks ? `<p class="dk-rail-head" style="margin-top:6px">Governing specs</p>${govLinks}` : ""}
+      `;
+    } else if (state.view === "spec" && state.recordId && specById.has(state.recordId)) {
+      const sp = specById.get(state.recordId);
+      const effLinks = sp._efforts.slice(0, 5).map(e => `
+        <button class="dk-rail-row" data-open-effort="${esc(e.id)}">
+          <span class="dk-rail-name">${esc(e.name)}</span>
+          <span class="dk-rail-count">${esc(e._date.slice(5))}</span>
+        </button>
+      `).join("");
+      ctx.innerHTML = `
+        <p class="dk-rail-head">This contract</p>
+        <div class="dk-rail-box">
+          <div class="dk-rail-box-title">${esc(sp.id)}</div>
+          <div class="dk-rail-box-line"><span>Stories</span><span>${sp._satisfied}/${sp._stories.length} sat.</span></div>
+          <div class="dk-rail-box-line"><span>Drifted</span><span>${sp._drifted}</span></div>
+          <div class="dk-rail-box-line"><span>Linked efforts</span><span>${sp._efforts.length}</span></div>
+        </div>
+        ${effLinks ? `<p class="dk-rail-head" style="margin-top:6px">Delivering efforts</p>${effLinks}` : ""}
+      `;
+    } else if (tc.total > 0) {
+      ctx.innerHTML = `
+        <p class="dk-rail-head">Staged triage</p>
+        <div class="dk-rail-box">
+          <div class="dk-rail-box-title">${plural(tc.total, "item")} marked</div>
+          <div class="dk-rail-box-line"><span>Done / Keep / Drop</span><span>${tc.done} / ${tc.keep} / ${tc.drop}</span></div>
+          <button class="dk-rail-btn" id="rail-send-triage" type="button">Draft batch write ask</button>
+        </div>
+      `;
+    } else {
+      ctx.innerHTML = `
+        <p class="dk-rail-head">Desk pulse</p>
+        <div class="dk-rail-box">
+          <div class="dk-rail-box-line"><span>Stale active</span><span>${activeEfforts.length}</span></div>
+          <div class="dk-rail-box-line"><span>Unchecked closures</span><span>${completeWithUnchecked.length}</span></div>
+          <div class="dk-rail-box-line"><span>Specs w/ story drift</span><span>${driftedSpecs.length}</span></div>
+          <div class="dk-rail-box-line"><span>No governing spec</span><span>${missingGovSpecs.length}</span></div>
+        </div>
+      `;
+    }
+
+    // Recent visited
+    const visitedWrap = document.getElementById("rail-visited-wrap");
+    const visitedEl = document.getElementById("rail-visited");
+    if (state.recent.length > 0) {
+      visitedWrap.style.display = "";
+      visitedEl.innerHTML = state.recent.map(r => `
+        <button class="dk-rail-row" data-open-${r.kind}="${esc(r.id)}">
+          <span class="dk-rail-name">${esc(r.title)}</span>
+          <span class="dk-rail-count">${esc(r.kind === "spec" ? r.id.replace("SPEC-","S") : "EFF")}</span>
+        </button>
+      `).join("");
+    } else {
+      visitedWrap.style.display = "none";
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     5. Hand-Built SVG Chart: Story Drift Across Active Specs + Table Twin
+     ------------------------------------------------------------------------ */
+  function renderDriftChart() {
+    const top = driftedSpecs.slice(0, 10);
+    const maxStories = Math.max(...top.map(s => s._stories.length), 1);
+    const W = 940;
+    const labelW = 290;
+    const rightW = 92;
+    const plotW = W - labelW - rightW;
+    const rowH = 29;
+    const topPad = 8;
+    const botPad = 26;
+    const H = topPad + top.length * rowH + botPad;
+
+    const x = v => labelW + (v / maxStories) * plotW;
+    const tickStep = maxStories > 12 ? 5 : 2;
+    const ticks = [];
+    for (let v = 0; v <= maxStories; v += tickStep) ticks.push(v);
+
+    const gridSvg = ticks.map(v => `
+      <line x1="${x(v).toFixed(1)}" x2="${x(v).toFixed(1)}" y1="${topPad}" y2="${H - botPad}" stroke="var(--border-faint)" stroke-width="1"></line>
+      <text class="dk-axis-tick" x="${x(v).toFixed(1)}" y="${H - 8}" text-anchor="middle">${v}</text>
+    `).join("");
+
+    const rowsSvg = top.map((sp, i) => {
+      const y = topPad + i * rowH;
+      const barY = y + 7;
+      const barH = 14;
+      const satW = (sp._satisfied / maxStories) * plotW;
+      const drfW = (sp._drifted / maxStories) * plotW;
+      const remW = (sp._unstarted / maxStories) * plotW;
+      const shortTitle = sp.title.length > 31 ? sp.title.slice(0, 30) + "…" : sp.title;
+      const tip = `${sp.id} · ${sp.title}\n${sp._drifted} delivered in complete effort but not satisfied · ${sp._satisfied} satisfied · ${sp._unstarted} unstarted (${sp._stories.length} total across ${sp._efforts.length} efforts)`;
+
+      return `
+        <g class="dk-bar-row" tabindex="${i === 0 ? "0" : "-1"}" role="button"
+           data-chart-idx="${i}" data-open-spec="${esc(sp.id)}" data-tip="${esc(tip)}"
+           aria-label="${esc(sp.id + " " + sp.title + ": " + sp._drifted + " drifted of " + sp._stories.length + " stories")}">
+          <rect class="dk-bar-bg" x="0" y="${y}" width="${W}" height="${rowH - 1}" rx="3" fill="transparent"></rect>
+          <rect class="dk-bar-focus" x="1" y="${y + 1}" width="${W - 2}" height="${rowH - 3}" rx="3" fill="none"></rect>
+          <text class="dk-bar-id" x="4" y="${y + 18}">${esc(sp.id)}</text>
+          <text class="dk-bar-label" x="78" y="${y + 18}">${esc(shortTitle)}</text>
+          ${satW > 0 ? `<rect x="${labelW.toFixed(1)}" y="${barY}" width="${Math.max(2, satW - 1).toFixed(1)}" height="${barH}" rx="2" fill="var(--success)"></rect>` : ""}
+          ${drfW > 0 ? `<rect x="${(labelW + satW).toFixed(1)}" y="${barY}" width="${Math.max(2, drfW - 1).toFixed(1)}" height="${barH}" rx="2" fill="var(--warning)"></rect>` : ""}
+          ${remW > 0 ? `<rect x="${(labelW + satW + drfW).toFixed(1)}" y="${barY}" width="${Math.max(2, remW).toFixed(1)}" height="${barH}" rx="2" fill="var(--series-4)" opacity="0.55"></rect>` : ""}
+          <text class="dk-bar-val" x="${(W - 4).toFixed(1)}" y="${y + 18}" text-anchor="end">${sp._drifted}/${sp._stories.length} drift</text>
+        </g>
+      `;
+    }).join("");
+
+    const tableRows = top.map(sp => `
+      <tr>
+        <td>
+          <span class="dk-mono">${esc(sp.id)}</span>
+          <button class="link-title" style="margin-left:6px" data-open-spec="${esc(sp.id)}">${esc(sp.title)}</button>
+        </td>
+        <td class="dk-num">${sp._satisfied}</td>
+        <td class="dk-num" style="color:var(--warning-ink);font-weight:600">${sp._drifted}</td>
+        <td class="dk-num">${sp._unstarted}</td>
+        <td class="dk-num">${sp._stories.length}</td>
+        <td class="dk-num">${sp._efforts.length}</td>
+      </tr>
+    `).join("");
+
+    return `
+      <div class="dk-chart-box" id="drift-chart-box">
+        <div id="drift-tip" class="dk-tip" role="tooltip"></div>
+        <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Top 10 specs with story status drift. Arrow keys move between specs; Enter opens the spec contract.">
+          ${gridSvg}
+          <line x1="${labelW}" x2="${labelW}" y1="${topPad}" y2="${H - botPad}" stroke="var(--border)" stroke-width="1"></line>
+          ${rowsSvg}
+        </svg>
+        <div class="dk-legend">
+          <span class="dk-swatch"><i style="background:var(--success)"></i>Satisfied</span>
+          <span class="dk-swatch"><i style="background:var(--warning)"></i>Delivered in complete effort, still ready/draft (drift)</span>
+          <span class="dk-swatch"><i style="background:var(--series-4);opacity:0.65"></i>No delivering effort recorded</span>
+          <span style="margin-left:auto">
+            <button class="link-action" id="toggle-chart-table" type="button">
+              ${state.showChartTable ? "Hide table twin" : "Show table twin (10 rows)"}
+            </button>
+          </span>
+        </div>
+      </div>
+      ${state.showChartTable ? `
+        <table class="dk-table" style="margin-top:12px" aria-label="Story drift table twin">
+          <thead>
+            <tr>
+              <th>Specification</th>
+              <th class="dk-num">Satisfied</th>
+              <th class="dk-num">Drifted</th>
+              <th class="dk-num">Unstarted</th>
+              <th class="dk-num">Total stories</th>
+              <th class="dk-num">Efforts</th>
+            </tr>
+          </thead>
+          <tbody>${tableRows}</tbody>
+        </table>
+      ` : ""}
+    `;
+  }
+
+  /* ------------------------------------------------------------------------
+     6. Owed Row Component (used on Home, Area page, and Effort Dossier)
+     ------------------------------------------------------------------------ */
+  function renderOwedRow(item, opts = {}) {
+    const mark = state.triage[item._uid] || "";
+    const rowCls = ["dk-qrow", mark ? "has-triage triaged-" + mark : ""].filter(Boolean).join(" ");
+    const effortHtml = !opts.hideEffort && item.effort
+      ? `<button class="link-title" data-open-effort="${esc(item.effort.id)}">${esc(item.effort.name)}</button>
+         <span class="dk-mono">${esc(item.effort._date)}</span>
+         ${item.effort.prs.slice(0, 3).map(p => `<span class="dk-mono">#${p}</span>`).join("")}`
+      : "";
+    return `
+      <li class="${rowCls}">
+        <div>
+          <p class="dk-qtitle">${esc(item.title)}</p>
+          <div class="dk-qmeta">
+            ${effortHtml}
+            <span class="dk-tag">${esc(item.bucket)}</span>
+            ${item.assignee ? `<span>${esc(item.assignee.title)}</span>` : `<span>Unassigned</span>`}
+          </div>
+        </div>
+        <div class="dk-triage" role="group" aria-label="Triage action item">
+          <button class="dk-tbtn" type="button" data-triage="${esc(item._uid)}" data-mark="done" aria-pressed="${mark === "done"}">Done</button>
+          <button class="dk-tbtn" type="button" data-triage="${esc(item._uid)}" data-mark="keep" aria-pressed="${mark === "keep"}">Keep</button>
+          <button class="dk-tbtn" type="button" data-triage="${esc(item._uid)}" data-mark="drop" aria-pressed="${mark === "drop"}">Drop</button>
+        </div>
+      </li>
+    `;
+  }
+
+  /* ------------------------------------------------------------------------
+     7. View 1: Home ("Desk")
+     ------------------------------------------------------------------------ */
+  function renderHome() {
+    const tc = triageCounts();
+    const remainingOwed = openEffortAI.length - tc.done - tc.drop;
+    const bucketCounts = new Map([["all", openEffortAI.length]]);
+    for (const a of openEffortAI) bucketCounts.set(a.bucket, (bucketCounts.get(a.bucket) || 0) + 1);
+    const filteredHomeOwed = state.homeBucket === "all"
+      ? openEffortAI
+      : openEffortAI.filter(a => a.bucket === state.homeBucket);
+    const sortedOwed = filteredHomeOwed.slice().sort((a, b) =>
+      ((b.effort && b.effort.createdAt) || "").localeCompare((a.effort && a.effort.createdAt) || "")
+    );
+
+    const top3Specs = driftedSpecs.slice(0, 3).map(s => `${s.id} (${s._drifted})`).join(", ");
+    const totalUncheckedLines = completeWithUnchecked.reduce((sum, e) => sum + e.uncheckedClosure, 0);
+
+    return `
+      <header class="dk-head">
+        <div>
+          <h1>Delivery Desk</h1>
+          <p class="dk-head-sub">What is owed, ready for a merge decision, or drifting across ${specs.length} specs and ${efforts.length} efforts as of ${formatDate(SNAPSHOT_DATE)}.</p>
+        </div>
+        <button class="dk-btn dk-btn-ask" type="button" id="home-brief-ask">Draft morning triage ask</button>
+      </header>
+
+      <dl class="dk-standing" aria-label="Current delivery standing">
+        <div>
+          <dt>Ready / blocked PRs</dt>
+          <dd>
+            <button class="dk-standing-link" data-nav-owed="queue">3 in flight</button>
+            <span class="dk-standing-sub">Illustrative gh feed</span>
+          </dd>
+        </div>
+        <div>
+          <dt>Owed by you</dt>
+          <dd>
+            <button class="dk-standing-link" data-nav-owed="owed">${remainingOwed} checks</button>
+            <span class="dk-standing-sub">${tc.total ? `${tc.total} triaged this visit` : `across ${openAIByEffort.size} efforts`}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>Story drift</dt>
+          <dd>
+            <button class="dk-standing-link" data-nav-owed="drift">${driftedStories.length} stories</button>
+            <span class="dk-standing-sub">across ${driftedSpecs.length} active specs</span>
+          </dd>
+        </div>
+        <div>
+          <dt>Unchecked closure</dt>
+          <dd>
+            <button class="dk-standing-link" data-nav-owed="hygiene">${completeWithUnchecked.length} efforts</button>
+            <span class="dk-standing-sub">${totalUncheckedLines} open checklist lines</span>
+          </dd>
+        </div>
+        <div>
+          <dt>Stale open efforts</dt>
+          <dd>
+            <button class="dk-standing-link" data-open-effort="${esc(activeEfforts[0] ? activeEfforts[0].id : "")}">${activeEfforts.length} active</button>
+            <span class="dk-standing-sub">${activeEfforts[0] ? `since ${formatDate(activeEfforts[0]._date)}` : "none on main"}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>Shipped (last 7d)</dt>
+          <dd>
+            <button class="dk-standing-link" data-nav="efforts">${recent7dEfforts.length} efforts</button>
+            <span class="dk-standing-sub">${recent7dPRs} PRs mentioned</span>
+          </dd>
+        </div>
+      </dl>
+
+      <section class="dk-section" aria-labelledby="sec-merge">
+        <div class="dk-section-head">
+          <div class="dk-section-title-wrap">
+            <h2 id="sec-merge">Merge gate &amp; live branches</h2>
+            <span class="dk-tag dk-tag-ill">Illustrative · not in snapshot</span>
+          </div>
+          <button class="link-action" data-nav-owed="queue" type="button">Open merge queue →</button>
+        </div>
+        <div class="dk-illustrative">
+          <div class="dk-illustrative-bar">
+            <span class="dk-illustrative-note">
+              Real source: module action <code>delivery/pr-status</code> reading <code>gh pr list --json</code>, branch effort frontmatter, and <code>git worktree list</code>. On <code>main</code>, efforts land already <code>complete</code>.
+            </span>
+          </div>
+          <table class="dk-table">
+            <thead>
+              <tr>
+                <th>Pull request &amp; branch</th>
+                <th>CI</th>
+                <th>Review stack</th>
+                <th>Branch effort</th>
+                <th>State</th>
+                <th class="dk-num">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${ILLUSTRATIVE_PRS.map(pr => `
+                <tr>
+                  <td>
+                    <span class="dk-mono">${esc(pr.pr)}</span>
+                    <span style="font-weight:500;margin-left:5px">${esc(pr.title)}</span>
+                    <div class="dk-qmeta" style="margin-top:2px">
+                      <span class="dk-mono">${esc(pr.branch)}</span>
+                      <span>· ${esc(pr.why)}</span>
+                    </div>
+                  </td>
+                  <td class="dk-nowrap">${esc(pr.ci)}</td>
+                  <td class="dk-nowrap">
+                    <div>${esc(pr.solLoop)}</div>
+                    <div class="dk-mono">${esc(pr.greptile)}</div>
+                  </td>
+                  <td class="dk-nowrap">
+                    <div class="dk-mono">${esc(pr.effortId)}</div>
+                    <div style="font-size:12px;color:var(--text-muted)">${pr.effortClosed ? "Closed on branch" : "Still open"} · ${pr.behindMain ? pr.behindMain + " behind" : "current"}</div>
+                  </td>
+                  <td class="dk-nowrap">
+                    <span class="dk-tag dk-tag-${pr.tone}"><span class="dk-dot dk-dot-${pr.tone}"></span>${esc(pr.verdict)}</span>
+                  </td>
+                  <td class="dk-num">
+                    <button class="dk-btn dk-btn-ask" type="button" data-pr-ask="${esc(pr.pr)}">Draft ask</button>
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="dk-section" aria-labelledby="sec-owed">
+        <div class="dk-section-head">
+          <div class="dk-section-title-wrap">
+            <h2 id="sec-owed">Owed by you</h2>
+            <span class="dk-count">${remainingOwed} open</span>
+          </div>
+          <button class="link-action" data-nav-owed="owed" type="button">View all ${openEffortAI.length} checks →</button>
+        </div>
+        <p class="dk-caption" style="margin-bottom:7px">
+          Real open <code>#action-item</code> lines in <code>docs/efforts/</code> (30 playground items excluded). Buckets inferred from text until <code>kind::</code> is modeled; hover or focus a row to triage.
+        </p>
+        <div class="dk-chips" role="group" aria-label="Filter owed checks by inferred kind">
+          ${[...bucketCounts.entries()].map(([b, c]) => `
+            <button class="dk-chip" type="button" data-home-bucket="${esc(b)}" aria-pressed="${state.homeBucket === b}">
+              <span>${b === "all" ? "All" : esc(b)}</span>
+              <span class="dk-chip-n">${c}</span>
+            </button>
+          `).join("")}
+        </div>
+        <ul class="dk-queue">
+          ${sortedOwed.slice(0, 7).map(a => renderOwedRow(a)).join("")}
+        </ul>
+      </section>
+
+      <section class="dk-section" aria-labelledby="sec-moves">
+        <div class="dk-section-head">
+          <div class="dk-section-title-wrap">
+            <h2 id="sec-moves">Drift to hand back to agents</h2>
+            <span class="dk-count">3 moves</span>
+          </div>
+        </div>
+        <p class="dk-caption">
+          Computed from live repository records in priority order: stale open efforts, delivered-but-unsatisfied stories, and closure hygiene gaps.
+        </p>
+        <ol class="dk-moves">
+          <li>
+            <span class="dk-move-n">1</span>
+            <div>
+              <p class="dk-move-title">Close or archive the stale active pilot effort (${esc(activeEfforts[0].id)})</p>
+              <p class="dk-move-why">
+                “${esc(activeEfforts[0].name)}” has remained <code>active</code> since ${formatDate(activeEfforts[0]._date)} (${activeEfforts[0]._ageDays} days), making it the only active effort on <code>main</code>.
+              </p>
+              <div class="dk-move-actions">
+                <button class="link-action" data-open-effort="${esc(activeEfforts[0].id)}" type="button">Open effort dossier</button>
+                <button class="dk-btn dk-btn-ask" type="button" data-move-ask="stale">Draft archive request</button>
+              </div>
+            </div>
+          </li>
+          <li>
+            <span class="dk-move-n">2</span>
+            <div>
+              <p class="dk-move-title">Reconcile ${driftedStories.length} delivered stories still marked ready or draft</p>
+              <p class="dk-move-why">
+                Frozen inside <code>complete</code> efforts across ${driftedSpecs.length} specs without flipping to <code>satisfied</code>. Largest gaps: ${esc(top3Specs)}.
+              </p>
+              <div class="dk-move-actions">
+                <button class="link-action" data-nav-owed="drift" type="button">Inspect all ${driftedStories.length} drifted stories</button>
+                <button class="dk-btn dk-btn-ask" type="button" data-move-ask="drift">Draft reconciliation pass</button>
+              </div>
+            </div>
+          </li>
+          <li>
+            <span class="dk-move-n">3</span>
+            <div>
+              <p class="dk-move-title">Settle ${completeWithUnchecked.length} complete efforts with unchecked closure items and ${missingGovSpecs.length} without governing specs</p>
+              <p class="dk-move-why">
+                ${totalUncheckedLines} checklist lines remain open on completed efforts (many carried forward in the Nov 12 audit); ${missingGovSpecs.length} efforts have an empty <code>governing-specs</code> list.
+              </p>
+              <div class="dk-move-actions">
+                <button class="link-action" data-nav-owed="hygiene" type="button">Open closure hygiene</button>
+                <button class="dk-btn dk-btn-ask" type="button" data-move-ask="hygiene">Draft audit request</button>
+              </div>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <section class="dk-section" aria-labelledby="sec-chart">
+        <div class="dk-section-head">
+          <div class="dk-section-title-wrap">
+            <h2 id="sec-chart">Where story status lags behind delivery</h2>
+            <span class="dk-count">top 10 of ${driftedSpecs.length} drifted specs</span>
+          </div>
+          <button class="link-action" data-nav="contracts" type="button">All ${specs.length} contracts →</button>
+        </div>
+        <p class="dk-caption">
+          Each bar represents one active specification scaled to its total story count (max ${Math.max(...driftedSpecs.slice(0, 10).map(s => s._stories.length))}). Amber segments count stories linked to a <code>complete</code> effort whose recorded status is still <code>ready</code> or <code>draft</code>. Click or press Enter on any row to open its contract.
+        </p>
+        ${renderDriftChart()}
+      </section>
+    `;
+  }
+
+  /* ------------------------------------------------------------------------
+     8. View 2: Area Page ("Owed & Drift" with AO KB underline AreaTabs)
+     ------------------------------------------------------------------------ */
+  function renderOwedArea() {
+    const tc = triageCounts();
+    const tabs = [
+      { id: "owed", label: "Owed checks", count: openEffortAI.length },
+      { id: "drift", label: "Story drift", count: driftedStories.length },
+      { id: "hygiene", label: "Closure hygiene", count: completeWithUnchecked.length + activeEfforts.length },
+      { id: "queue", label: "Merge queue (illustrative)", count: ILLUSTRATIVE_PRS.length }
+    ];
+
+    let body = "";
+    if (state.owedTab === "owed") {
+      const bucketCounts = new Map([["all", openEffortAI.length]]);
+      for (const a of openEffortAI) bucketCounts.set(a.bucket, (bucketCounts.get(a.bucket) || 0) + 1);
+      const q = state.searchText.trim().toLowerCase();
+      const rows = openEffortAI
+        .filter(a => state.owedBucket === "all" || a.bucket === state.owedBucket)
+        .filter(a => !q || a.title.toLowerCase().includes(q) || (a.effort && a.effort.name.toLowerCase().includes(q)))
+        .sort((a, b) => ((b.effort && b.effort.createdAt) || "").localeCompare((a.effort && a.effort.createdAt) || ""));
+
+      body = `
+        <div class="dk-filter-row">
+          <input class="dk-input" id="area-search" type="search" placeholder="Filter checks or effort…" value="${esc(state.searchText)}" />
+          ${tc.total > 0 ? `<button class="dk-btn dk-btn-ask" id="area-send-triage" type="button">Draft batch write for ${tc.total} triaged</button>` : ""}
+        </div>
+        <div class="dk-chips">
+          ${[...bucketCounts.entries()].map(([b, c]) => `
+            <button class="dk-chip" type="button" data-area-bucket="${esc(b)}" aria-pressed="${state.owedBucket === b}">
+              <span>${b === "all" ? "All" : esc(b)}</span><span class="dk-chip-n">${c}</span>
+            </button>
+          `).join("")}
+        </div>
+        <p class="dk-caption">Showing ${rows.length} of ${openEffortAI.length} open effort follow-ups (${effortActionItems.length - openEffortAI.length} already checked done in source; ${excludedActionItems.length} playground items excluded).</p>
+        <ul class="dk-queue">${rows.map(a => renderOwedRow(a)).join("")}</ul>
+      `;
+    } else if (state.owedTab === "drift") {
+      const selectedCount = state.selectedDriftSpecs.size;
+      const rows = driftedSpecs.map(sp => {
+        const drfList = sp._stories.filter(s => s._drifted);
+        const effNames = [...new Set(drfList.flatMap(s => s._completeEfforts.map(e => e.id)))];
+        const checked = state.selectedDriftSpecs.has(sp.id);
+        return `
+          <tr>
+            <td style="width:24px"><input type="checkbox" data-drift-select="${esc(sp.id)}" ${checked ? "checked" : ""} aria-label="Select ${esc(sp.id)}" /></td>
+            <td>
+              <span class="dk-mono">${esc(sp.id)}</span>
+              <button class="link-title" style="margin-left:6px" data-open-spec="${esc(sp.id)}">${esc(sp.title)}</button>
+              <div class="dk-qmeta">
+                ${drfList.slice(0, 4).map(s => `<span class="dk-mono">${esc(s.id.replace(sp.id + "-", ""))} (${esc(s.status)})</span>`).join("")}
+                ${drfList.length > 4 ? `<span>+${drfList.length - 4} more</span>` : ""}
+              </div>
+            </td>
+            <td class="dk-nowrap"><span class="dk-tag">${esc(sp._kindShort)}</span></td>
+            <td class="dk-num" style="color:var(--warning-ink);font-weight:600">${sp._drifted} / ${sp._stories.length}</td>
+            <td class="dk-mono">${effNames.slice(0, 2).map(id => `<button class="link-action" data-open-effort="${esc(id)}">${esc(id.slice(4, 14))}</button>`).join(", ")}${effNames.length > 2 ? ` +${effNames.length - 2}` : ""}</td>
+          </tr>
+        `;
+      }).join("");
+
+      body = `
+        <div class="dk-filter-row">
+          <p class="dk-caption" style="margin:0;flex:1">
+            ${driftedStories.length} stories across ${driftedSpecs.length} specs were frozen into <code>complete</code> efforts without flipping to <code>satisfied</code> (${driftedStories.filter(s=>s.status==="ready").length} ready, ${driftedStories.filter(s=>s.status==="draft").length} draft).
+          </p>
+          <button class="dk-btn dk-btn-ask" id="drift-batch-ask" type="button">
+            ${selectedCount ? `Draft reconcile ask (${selectedCount} specs)` : "Draft reconcile ask (top 5 specs)"}
+          </button>
+        </div>
+        <table class="dk-table">
+          <thead>
+            <tr>
+              <th></th>
+              <th>Specification &amp; drifted stories</th>
+              <th>Kind</th>
+              <th class="dk-num">Drifted / Total</th>
+              <th>Delivering efforts</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    } else if (state.owedTab === "hygiene") {
+      const flagged = [
+        ...activeEfforts.map(e => ({ e, reason: `Active for ${e._ageDays}d (stale)`, tone: "risk" })),
+        ...completeWithUnchecked
+          .slice()
+          .sort((a, b) => b.uncheckedClosure - a.uncheckedClosure)
+          .map(e => ({ e, reason: `${e.uncheckedClosure} unchecked closure items`, tone: "warn" }))
+      ];
+      body = `
+        <p class="dk-caption">
+          Real effort records with open lifecycle debt: ${activeEfforts.length} stale active effort, ${completeWithUnchecked.length} complete efforts with unchecked closure items, and ${missingGovSpecs.length} efforts missing <code>governing-specs</code>.
+        </p>
+        <table class="dk-table">
+          <thead>
+            <tr>
+              <th>Effort</th>
+              <th>Issue</th>
+              <th class="dk-num">Closure</th>
+              <th class="dk-num">Owed checks</th>
+              <th class="dk-num">PRs</th>
+              <th class="dk-nowrap">Created</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${flagged.map(({ e, reason, tone }) => `
+              <tr>
+                <td>
+                  <button class="link-title" data-open-effort="${esc(e.id)}">${esc(e.name)}</button>
+                  <div class="dk-mono">${esc(e.id)}</div>
+                </td>
+                <td><span class="dk-tag dk-tag-${tone}">${esc(reason)}</span></td>
+                <td class="dk-num">${e.checkedClosure}/${e.checkedClosure + e.uncheckedClosure}</td>
+                <td class="dk-num">${e._openAI.length || "—"}</td>
+                <td class="dk-num">${e.prs.length ? e.prs.slice(0, 3).map(p => "#" + p).join(" ") : "—"}</td>
+                <td class="dk-nowrap dk-mono">${esc(e._date)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+    } else {
+      body = `
+        <div class="dk-illustrative">
+          <div class="dk-illustrative-bar">
+            <span class="dk-tag dk-tag-ill">Illustrative fixture</span>
+            <span class="dk-illustrative-note">Supplied in production by <code>delivery/pr-status</code> (gh CLI + branch effort reader + worktree scanner).</span>
+          </div>
+          <table class="dk-table">
+            <thead>
+              <tr>
+                <th>PR &amp; Branch</th>
+                <th>Mode</th>
+                <th>CI &amp; Reviews</th>
+                <th>Age / Behind</th>
+                <th>Verdict</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${ILLUSTRATIVE_PRS.map(pr => `
+                <tr>
+                  <td>
+                    <span class="dk-mono">${esc(pr.pr)}</span> <strong>${esc(pr.title)}</strong>
+                    <div class="dk-mono">${esc(pr.branch)} · ${esc(pr.effortId)}</div>
+                    <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px">${esc(pr.why)}</div>
+                  </td>
+                  <td class="dk-mono">${esc(pr.mode)}</td>
+                  <td><div>${esc(pr.ci)}</div><div class="dk-mono">${esc(pr.solLoop)} · ${esc(pr.greptile)}</div></td>
+                  <td class="dk-nowrap dk-mono">${esc(pr.age)} · -${pr.behindMain} main</td>
+                  <td><span class="dk-tag dk-tag-${pr.tone}">${esc(pr.verdict)}</span></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    return `
+      <header class="dk-head">
+        <div>
+          <h1>Owed &amp; Drift</h1>
+          <p class="dk-head-sub">Human verification debt, unreconciled story statuses, and closure gaps across Delivery. All counts match Desk Home.</p>
+        </div>
+      </header>
+      <div class="dk-areatabs" role="tablist" aria-label="Owed and Drift perspectives">
+        ${tabs.map(t => `
+          <button class="dk-areatab" role="tab" type="button" data-owed-tab="${t.id}" aria-selected="${state.owedTab === t.id}">
+            <span>${esc(t.label)}</span>
+            <span class="dk-count">${t.count}</span>
+          </button>
+        `).join("")}
+      </div>
+      <div role="tabpanel">${body}</div>
+    `;
+  }
+
+  /* ------------------------------------------------------------------------
+     9. View 3 & 4: Efforts Index & Contracts Index
+     ------------------------------------------------------------------------ */
+  function renderEffortsIndex() {
+    const q = state.searchText.trim().toLowerCase();
+    const list = efforts
+      .filter(e => {
+        if (state.effortFilter === "owed") return e._openAI.length > 0;
+        if (state.effortFilter === "unchecked") return e.uncheckedClosure > 0;
+        if (state.effortFilter === "drifted") return e._driftedStories.length > 0;
+        if (state.effortFilter === "nogov") return !e.governingSpecs || e.governingSpecs.length === 0;
+        return true;
+      })
+      .filter(e => !q || e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q) || e.prs.some(p => ("#" + p).includes(q)))
+      .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+
+    return `
+      <header class="dk-head">
+        <div>
+          <h1>Efforts</h1>
+          <p class="dk-head-sub">${efforts.length} recorded efforts (${efforts.filter(e=>e.status==="complete").length} complete, ${activeEfforts.length} active, 1 archived). Click any effort for its outcome-first dossier.</p>
+        </div>
+      </header>
+      <div class="dk-filter-row">
+        <input class="dk-input" id="area-search" type="search" placeholder="Search effort, ID, or #PR…" value="${esc(state.searchText)}" />
+        <div class="dk-chips" style="margin:0">
+          ${[
+            ["all", "All", efforts.length],
+            ["owed", "Has owed checks", openAIByEffort.size],
+            ["drifted", "Has story drift", efforts.filter(e=>e._driftedStories.length>0).length],
+            ["unchecked", "Unchecked closure", completeWithUnchecked.length],
+            ["nogov", "No governing spec", missingGovSpecs.length]
+          ].map(([k, lbl, n]) => `
+            <button class="dk-chip" type="button" data-eff-filter="${k}" aria-pressed="${state.effortFilter === k}">
+              <span>${lbl}</span><span class="dk-chip-n">${n}</span>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+      <table class="dk-table">
+        <thead>
+          <tr>
+            <th>Effort</th>
+            <th>Status</th>
+            <th>PRs</th>
+            <th class="dk-num">Specs</th>
+            <th class="dk-num">Owed</th>
+            <th class="dk-num">Closure</th>
+            <th class="dk-nowrap">Created</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${list.map(e => `
+            <tr>
+              <td>
+                <button class="link-title" data-open-effort="${esc(e.id)}">${esc(e.name)}</button>
+                <div class="dk-qmeta"><span class="dk-mono">${esc(e.id)}</span><span>${e.lines} lines</span></div>
+              </td>
+              <td class="dk-nowrap"><span class="dk-tag ${e.status === "active" ? "dk-tag-risk" : ""}">${esc(e.status)}</span></td>
+              <td class="dk-mono">${e.prs.length ? e.prs.slice(0, 4).map(p => "#" + p).join(" ") : "—"}</td>
+              <td class="dk-num">${(e.governingSpecs || []).length}</td>
+              <td class="dk-num">${e._openAI.length ? `<span style="color:var(--accent-ink);font-weight:600">${e._openAI.length}</span>` : "—"}</td>
+              <td class="dk-num">${e.uncheckedClosure > 0 ? `<span style="color:var(--warning-ink)">${e.checkedClosure}/${e.checkedClosure + e.uncheckedClosure}</span>` : `${e.checkedClosure}/${e.checkedClosure}`}</td>
+              <td class="dk-nowrap dk-mono">${esc(e._date)}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    `;
+  }
+
+  function renderContractsIndex() {
+    const q = state.searchText.trim().toLowerCase();
+    const list = specs
+      .filter(s => {
+        if (state.specFilter === "active") return s.specStatus === "active";
+        if (state.specFilter === "drifted") return s._drifted > 0;
+        if (state.specFilter === "archived") return s.specStatus !== "active";
+        return true;
+      })
+      .filter(s => state.specKind === "all" || s._kindShort === state.specKind)
+      .filter(s => !q || s.title.toLowerCase().includes(q) || s.id.toLowerCase().includes(q))
+      .sort((a, b) => b._drifted - a._drifted || b._efforts.length - a._efforts.length || (b.lastUpdated || "").localeCompare(a.lastUpdated || ""));
+
+    return `
+      <header class="dk-head">
+        <div>
+          <h1>Contracts</h1>
+          <p class="dk-head-sub">${specs.length} specifications (${specs.filter(s=>s.specStatus==="active").length} active, ${driftedSpecs.length} with story drift). Sorted by reconciliation gap and activity.</p>
+        </div>
+      </header>
+      <div class="dk-filter-row">
+        <input class="dk-input" id="area-search" type="search" placeholder="Search SPEC-ID or title…" value="${esc(state.searchText)}" />
+        <select class="dk-select" id="spec-kind-select" aria-label="Filter by spec kind">
+          <option value="all" ${state.specKind==="all"?"selected":""}>All kinds (134)</option>
+          <option value="Technical" ${state.specKind==="Technical"?"selected":""}>Technical (80)</option>
+          <option value="Product" ${state.specKind==="Product"?"selected":""}>Product (24)</option>
+          <option value="Experience" ${state.specKind==="Experience"?"selected":""}>Experience (17)</option>
+          <option value="Process" ${state.specKind==="Process"?"selected":""}>Process (12)</option>
+          <option value="Operations" ${state.specKind==="Operations"?"selected":""}>Operations (1)</option>
+        </select>
+        <div class="dk-chips" style="margin:0">
+          ${[
+            ["active", "Active", specs.filter(s=>s.specStatus==="active").length],
+            ["drifted", "With drift", driftedSpecs.length],
+            ["all", "All", specs.length],
+            ["archived", "Archived / Superseded", specs.filter(s=>s.specStatus!=="active").length]
+          ].map(([k, lbl, n]) => `
+            <button class="dk-chip" type="button" data-spec-filter="${k}" aria-pressed="${state.specFilter === k}">
+              <span>${lbl}</span><span class="dk-chip-n">${n}</span>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+      <table class="dk-table">
+        <thead>
+          <tr>
+            <th>Specification</th>
+            <th>Kind</th>
+            <th>Story truth</th>
+            <th class="dk-num">Efforts</th>
+            <th class="dk-nowrap">Updated</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${list.map(sp => {
+            const tot = sp._stories.length;
+            const satPct = tot ? (sp._satisfied / tot) * 100 : 0;
+            const drfPct = tot ? (sp._drifted / tot) * 100 : 0;
+            return `
+              <tr>
+                <td>
+                  <span class="dk-mono">${esc(sp.id)}</span>
+                  <button class="link-title" style="margin-left:6px" data-open-spec="${esc(sp.id)}">${esc(sp.title)}</button>
+                </td>
+                <td class="dk-nowrap"><span class="dk-tag">${esc(sp._kindShort)}</span></td>
+                <td class="dk-nowrap">
+                  ${tot ? `
+                    <span class="dk-progress-bar" aria-hidden="true">
+                      <span style="width:${satPct.toFixed(1)}%;background:var(--success)"></span>
+                      <span style="width:${drfPct.toFixed(1)}%;background:var(--warning)"></span>
+                    </span>
+                    <span class="dk-mono" style="margin-left:6px">${sp._satisfied}/${tot} sat${sp._drifted ? ` · ${sp._drifted} drift` : ""}</span>
+                  ` : `<span style="color:var(--text-faint)">No stories</span>`}
+                </td>
+                <td class="dk-num">${sp._efforts.length || "—"}</td>
+                <td class="dk-nowrap dk-mono">${esc(sp.lastUpdated || "—")}</td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      </table>
+    `;
+  }
+
+  /* ------------------------------------------------------------------------
+     10. Record Pages: Outcome-First Effort Dossier & Spec Contract
+     ------------------------------------------------------------------------ */
+  function renderEffortRecord(id) {
+    const e = effortById.get(id) || effortById.get("EFF-2026-11-22-11-38") || efforts[0];
+    const approver = cleanApprover(e.planApprovedBy);
+    const totalClosure = e.checkedClosure + e.uncheckedClosure;
+    const closurePct = totalClosure ? Math.round((e.checkedClosure / totalClosure) * 100) : 100;
+
+    return `
+      <div class="dk-crumb">
+        <button class="link-action" data-nav="home" type="button">Desk</button>
+        <span>/</span>
+        <button class="link-action" data-nav="efforts" type="button">Efforts</button>
+        <span>/</span>
+        <span class="dk-mono">${esc(e.id)}</span>
+      </div>
+
+      <header class="dk-head">
+        <div>
+          <h1>${esc(e.name)}</h1>
+          <p class="dk-head-sub">${esc(e.summary || "No summary recorded in frontmatter.")}</p>
+        </div>
+        <button class="dk-btn dk-btn-ask" type="button" id="record-effort-ask">Draft reconciliation ask</button>
+      </header>
+
+      <dl class="dk-facts">
+        <div>
+          <dt>Status</dt>
+          <dd><span class="dk-tag ${e.status === "active" ? "dk-tag-risk" : "dk-tag-ok"}">${esc(e.status)}</span></dd>
+        </div>
+        <div>
+          <dt>Created</dt>
+          <dd>${formatDate(e._date)}</dd>
+        </div>
+        <div>
+          <dt>Pull requests</dt>
+          <dd class="dk-mono">${e.prs.length ? e.prs.map(p => "#" + p).join(", ") : "None detected in prose"}</dd>
+        </div>
+        <div>
+          <dt>Plan approval</dt>
+          <dd>${approver ? esc(approver) : `<span style="color:var(--text-muted)">Not stated in frontmatter</span>`}</dd>
+        </div>
+        <div>
+          <dt>Closure checklist</dt>
+          <dd>
+            <span class="dk-progress-bar" style="width:72px;margin-right:6px" aria-hidden="true">
+              <span style="width:${closurePct}%;background:${e.uncheckedClosure ? "var(--warning)" : "var(--success)"}"></span>
+            </span>
+            <span class="dk-mono">${e.checkedClosure}/${totalClosure}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>Owed follow-ups</dt>
+          <dd>${e._openAI.length ? `<span style="color:var(--accent-ink)">${plural(e._openAI.length, "open check")}</span>` : "0 open"}</dd>
+        </div>
+      </dl>
+
+      <section class="dk-section">
+        <div class="dk-section-head">
+          <div class="dk-section-title-wrap">
+            <h2>Owed human follow-ups</h2>
+            <span class="dk-count">${e._openAI.length} open · ${e._allAI.length - e._openAI.length} done</span>
+          </div>
+        </div>
+        ${e._openAI.length ? `
+          <ul class="dk-queue">
+            ${e._openAI.map(a => renderOwedRow(a, { hideEffort: true })).join("")}
+          </ul>
+        ` : `<p class="dk-caption">No open follow-up action items recorded in this effort note.</p>`}
+      </section>
+
+      <section class="dk-section">
+        <div class="dk-section-head">
+          <div class="dk-section-title-wrap">
+            <h2>Governing contracts &amp; frozen stories</h2>
+            <span class="dk-count">${(e.governingSpecs || []).length} specs · ${e._stories.length} stories${e._driftedStories.length ? ` · ${e._driftedStories.length} drifted` : ""}</span>
+          </div>
+        </div>
+        ${(e.governingSpecs || []).length ? `
+          <div class="dk-chips" style="margin-bottom:12px">
+            ${e.governingSpecs.map(g => {
+              const sp = specById.get(g.id);
+              return `<button class="dk-btn" type="button" data-open-spec="${esc(g.id)}">
+                <span class="dk-mono">${esc(g.id)}</span>
+                <span>${esc(sp ? sp.title : "Spec")}</span>
+              </button>`;
+            }).join("")}
+          </div>
+        ` : `<p class="dk-caption">No <code>governing-specs</code> recorded in frontmatter.</p>`}
+
+        ${e._stories.length ? `
+          <table class="dk-table">
+            <thead>
+              <tr>
+                <th>Story</th>
+                <th>Recorded status</th>
+                <th>Observed truth</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${e._stories.map(st => `
+                <tr>
+                  <td>
+                    <span class="dk-mono">${esc(st.id)}</span>
+                    ${st._spec ? `<button class="link-title" style="margin-left:6px" data-open-spec="${esc(st._spec.id)}">${esc(st.title)}</button>` : `<span>${esc(st.title)}</span>`}
+                    <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px">${esc(st.summary || "")}</div>
+                  </td>
+                  <td class="dk-nowrap"><span class="dk-tag">${esc(st.status)}</span></td>
+                  <td class="dk-nowrap">
+                    ${st._drifted
+                      ? `<span class="dk-tag dk-tag-warn">Drifted — effort is complete</span>`
+                      : `<span class="dk-tag dk-tag-ok">Aligned</span>`}
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        ` : `<p class="dk-caption">No user stories explicitly reference this effort ID.</p>`}
+      </section>
+
+      <section class="dk-section">
+        <div class="dk-section-head">
+          <div class="dk-section-title-wrap">
+            <h2>Review &amp; execution ledger</h2>
+            <span class="dk-tag dk-tag-ill">Illustrative structured material</span>
+          </div>
+        </div>
+        <div class="dk-illustrative">
+          <p class="dk-illustrative-note" style="margin:0 0 8px">
+            Replaces the unstructured Execution Notes prose dump (this note is ${e.lines} lines; repo median 714 words). Real source: <code>materials/reviews.md</code> + Effort frontmatter <code>pull-requests</code> / <code>closed-at</code>.
+          </p>
+          <table class="dk-table">
+            <thead>
+              <tr><th>Gate</th><th>Model / Tool</th><th>Rounds</th><th>Result</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Implementation review</td><td>sol-loop</td><td class="dk-mono">3 rounds</td><td><span class="dk-tag dk-tag-ok">Approved</span></td></tr>
+              <tr><td>Pre-merge static review</td><td>Greptile CLI</td><td class="dk-mono">2 passes</td><td><span class="dk-tag dk-tag-ok">5/5 · 0 comments</span></td></tr>
+              <tr><td>Full gate</td><td>make check-full</td><td class="dk-mono">Serial checkout</td><td><span class="dk-tag dk-tag-ok">Pass</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <details class="dk-details">
+        <summary>Source record &amp; raw provenance (${e.lines} lines in ${esc(e.ref.path)})</summary>
+        <p class="dk-caption" style="margin-top:8px">
+          Record type: <code>${esc(e.ref.typeName)}</code> · Path: <code>${esc(e.ref.path)}</code> · Full prose remains collapsed until opened so outcomes and owed checks lead the page.
+        </p>
+      </details>
+    `;
+  }
+
+  function renderSpecRecord(id) {
+    const sp = specById.get(id) || specById.get("SPEC-0127") || specs[0];
+    return `
+      <div class="dk-crumb">
+        <button class="link-action" data-nav="home" type="button">Desk</button>
+        <span>/</span>
+        <button class="link-action" data-nav="contracts" type="button">Contracts</button>
+        <span>/</span>
+        <span class="dk-mono">${esc(sp.id)}</span>
+      </div>
+
+      <header class="dk-head">
+        <div>
+          <h1>${esc(sp.title)}</h1>
+          <p class="dk-head-sub">${esc(sp.summary || "")}</p>
+        </div>
+        <button class="dk-btn dk-btn-ask" type="button" id="record-spec-ask">Draft story reconcile ask</button>
+      </header>
+
+      <dl class="dk-facts">
+        <div><dt>Identifier</dt><dd class="dk-mono">${esc(sp.id)}</dd></div>
+        <div><dt>Kind</dt><dd><span class="dk-tag">${esc(sp._kindShort)}</span></dd></div>
+        <div><dt>Status</dt><dd>${esc(sp.specStatus)}</dd></div>
+        <div><dt>Last updated</dt><dd>${formatDate(sp.lastUpdated)}</dd></div>
+        <div><dt>Stories</dt><dd>${sp._satisfied}/${sp._stories.length} satisfied · <span style="color:${sp._drifted ? "var(--warning-ink)" : "inherit"}">${sp._drifted} drifted</span></dd></div>
+        <div><dt>Delivering efforts</dt><dd>${sp._efforts.length}</dd></div>
+      </dl>
+
+      <section class="dk-section">
+        <div class="dk-section-head">
+          <div class="dk-section-title-wrap">
+            <h2>Stories &amp; delivery truth</h2>
+            <span class="dk-count">${sp._stories.length} stories</span>
+          </div>
+        </div>
+        ${sp._stories.length ? `
+          <table class="dk-table">
+            <thead>
+              <tr>
+                <th>User story</th>
+                <th>Recorded</th>
+                <th>Delivering efforts</th>
+                <th>Truth check</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${sp._stories.map(st => `
+                <tr>
+                  <td>
+                    <span class="dk-mono">${esc(st.id)}</span>
+                    <div style="font-weight:500">${esc(st.title)}</div>
+                    <div style="font-size:12.5px;color:var(--text-muted)">${esc(st.summary || "")}</div>
+                  </td>
+                  <td class="dk-nowrap"><span class="dk-tag">${esc(st.status)}</span></td>
+                  <td>
+                    ${st._efforts.length
+                      ? st._efforts.map(e => `<div><button class="link-title" data-open-effort="${esc(e.id)}">${esc(e.name)}</button> <span class="dk-mono">${esc(e._date)}</span></div>`).join("")
+                      : `<span style="color:var(--text-faint)">None linked</span>`}
+                  </td>
+                  <td class="dk-nowrap">
+                    ${st._drifted
+                      ? `<span class="dk-tag dk-tag-warn">Delivered, not satisfied</span>`
+                      : st.status === "satisfied" && st._efforts.length === 0
+                        ? `<span class="dk-tag">Satisfied (no effort link)</span>`
+                        : st.status === "satisfied"
+                          ? `<span class="dk-tag dk-tag-ok">Satisfied &amp; linked</span>`
+                          : `<span class="dk-tag">Not yet delivered</span>`}
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        ` : `<p class="dk-caption">This specification carries requirements without embedded User Stories.</p>`}
+      </section>
+
+      <section class="dk-section">
+        <div class="dk-section-head">
+          <div class="dk-section-title-wrap">
+            <h2>Efforts touching this contract</h2>
+            <span class="dk-count">${sp._efforts.length}</span>
+          </div>
+        </div>
+        ${sp._efforts.length ? `
+          <table class="dk-table">
+            <thead>
+              <tr><th>Effort</th><th>Status</th><th>PRs</th><th class="dk-num">Owed</th><th class="dk-nowrap">Created</th></tr>
+            </thead>
+            <tbody>
+              ${sp._efforts.map(e => `
+                <tr>
+                  <td>
+                    <button class="link-title" data-open-effort="${esc(e.id)}">${esc(e.name)}</button>
+                    <div class="dk-mono">${esc(e.id)}</div>
+                  </td>
+                  <td><span class="dk-tag">${esc(e.status)}</span></td>
+                  <td class="dk-mono">${e.prs.length ? e.prs.map(p => "#" + p).join(" ") : "—"}</td>
+                  <td class="dk-num">${e._openAI.length || "—"}</td>
+                  <td class="dk-nowrap dk-mono">${esc(e._date)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        ` : `<p class="dk-caption">No efforts reference ${esc(sp.id)} in <code>governing-specs</code> or frozen stories.</p>`}
+      </section>
+
+      <details class="dk-details">
+        <summary>Source path (${esc(sp.ref.path)})</summary>
+        <p class="dk-caption" style="margin-top:8px">Type: <code>${esc(sp.ref.typeName)}</code> · Status: <code>${esc(sp.specStatus)}</code></p>
+      </details>
+    `;
+  }
+
+  /* ------------------------------------------------------------------------
+     11. Main Render & Event Binding
+     ------------------------------------------------------------------------ */
+  function render() {
+    renderRail();
+    const app = document.getElementById("app");
+    if (state.view === "home") app.innerHTML = renderHome();
+    else if (state.view === "owed") app.innerHTML = renderOwedArea();
+    else if (state.view === "efforts") app.innerHTML = renderEffortsIndex();
+    else if (state.view === "contracts") app.innerHTML = renderContractsIndex();
+    else if (state.view === "effort") app.innerHTML = renderEffortRecord(state.recordId);
+    else if (state.view === "spec") app.innerHTML = renderSpecRecord(state.recordId);
+    bindChartInteractions();
+  }
+
+  function bindChartInteractions() {
+    const box = document.getElementById("drift-chart-box");
+    const tip = document.getElementById("drift-tip");
+    if (!box || !tip) return;
+    const rows = [...box.querySelectorAll(".dk-bar-row")];
+
+    function showTip(el) {
+      const boxRect = box.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      tip.textContent = el.getAttribute("data-tip") || "";
+      tip.style.left = Math.min(boxRect.width - 155, Math.max(155, elRect.left - boxRect.left + elRect.width * 0.52)) + "px";
+      tip.style.top = (elRect.top - boxRect.top + 4) + "px";
+      tip.classList.add("show");
+    }
+    function hideTip() { tip.classList.remove("show"); }
+
+    rows.forEach((row, idx) => {
+      row.addEventListener("mouseenter", () => showTip(row));
+      row.addEventListener("mouseleave", hideTip);
+      row.addEventListener("focus", () => showTip(row));
+      row.addEventListener("blur", hideTip);
+      row.addEventListener("keydown", ev => {
+        if (ev.key === "ArrowDown" || ev.key === "ArrowRight") {
+          ev.preventDefault();
+          const next = rows[(idx + 1) % rows.length];
+          rows.forEach(r => r.setAttribute("tabindex", "-1"));
+          next.setAttribute("tabindex", "0");
+          next.focus();
+        } else if (ev.key === "ArrowUp" || ev.key === "ArrowLeft") {
+          ev.preventDefault();
+          const prev = rows[(idx - 1 + rows.length) % rows.length];
+          rows.forEach(r => r.setAttribute("tabindex", "-1"));
+          prev.setAttribute("tabindex", "0");
+          prev.focus();
+        } else if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          navigate("spec", { recordId: row.getAttribute("data-open-spec") });
+        }
+      });
+    });
+  }
+
+  // Delegated click handlers
+  document.addEventListener("click", ev => {
+    const t = ev.target.closest("button, [data-open-spec], [data-open-effort]");
+    if (!t) return;
+
+    if (t.matches("[data-nav]")) {
+      state.searchText = "";
+      navigate(t.getAttribute("data-nav"));
+      return;
+    }
+    if (t.matches("[data-nav-owed]")) {
+      state.searchText = "";
+      navigate("owed", { owedTab: t.getAttribute("data-nav-owed") });
+      return;
+    }
+    if (t.matches("[data-owed-tab]")) {
+      state.owedTab = t.getAttribute("data-owed-tab");
+      render();
+      return;
+    }
+    if (t.matches("[data-open-effort]")) {
+      const id = t.getAttribute("data-open-effort");
+      if (id) navigate("effort", { recordId: id });
+      return;
+    }
+    if (t.matches("[data-open-spec]")) {
+      const id = t.getAttribute("data-open-spec");
+      if (id) navigate("spec", { recordId: id });
+      return;
+    }
+    if (t.matches("[data-triage]")) {
+      const uid = t.getAttribute("data-triage");
+      const mark = t.getAttribute("data-mark");
+      if (state.triage[uid] === mark) delete state.triage[uid];
+      else state.triage[uid] = mark;
+      render();
+      return;
+    }
+    if (t.matches("[data-home-bucket]")) {
+      state.homeBucket = t.getAttribute("data-home-bucket");
+      render();
+      return;
+    }
+    if (t.matches("[data-area-bucket]")) {
+      state.owedBucket = t.getAttribute("data-area-bucket");
+      render();
+      return;
+    }
+    if (t.matches("[data-eff-filter]")) {
+      state.effortFilter = t.getAttribute("data-eff-filter");
+      render();
+      return;
+    }
+    if (t.matches("[data-spec-filter]")) {
+      state.specFilter = t.getAttribute("data-spec-filter");
+      render();
+      return;
+    }
+    if (t.id === "toggle-chart-table") {
+      state.showChartTable = !state.showChartTable;
+      render();
+      return;
+    }
+    if (t.id === "jump-sample-effort") {
+      navigate("effort", { recordId: "EFF-2026-11-22-11-38" });
+      return;
+    }
+    if (t.id === "jump-sample-spec") {
+      navigate("spec", { recordId: "SPEC-0127" });
+      return;
+    }
+    if (t.id === "rail-send-triage" || t.id === "area-send-triage") {
+      openDrawer("Batch apply triaged effort follow-ups", buildTriagePrompt());
+      return;
+    }
+    if (t.id === "home-brief-ask") {
+      openDrawer("Morning Desk triage", [
+        "Use the agentic-engineering skill to prepare a concise desk briefing:",
+        `- Check open PRs via delivery/pr-status (flag stale > 7d, CI, sol-loop, Greptile)`,
+        `- List the ${openEffortAI.length} open effort follow-up items grouped by desktop click-through vs engineering`,
+        `- Summarize the top 5 specs with story drift (${driftedStories.length} total across ${driftedSpecs.length} specs).`,
+        "Change nothing until I confirm."
+      ].join("\n"));
+      return;
+    }
+    if (t.matches("[data-pr-ask]")) {
+      const prNum = t.getAttribute("data-pr-ask");
+      const pr = ILLUSTRATIVE_PRS.find(p => p.pr === prNum);
+      if (pr) {
+        openDrawer(`Action request for ${pr.pr}`, [
+          `Use the agentic-engineering skill on ${pr.pr} (${pr.branch}, effort ${pr.effortId}):`,
+          `Observed state (illustrative): ${pr.verdict} — ${pr.why}`,
+          pr.tone === "ok"
+            ? "Verify CI and mergeability against main, then confirm before merging."
+            : "Diagnose what blocks closure or rebase and propose the smallest next step. Change nothing until I confirm."
+        ].join("\n"));
+      }
+      return;
+    }
+    if (t.matches("[data-move-ask]")) {
+      const k = t.getAttribute("data-move-ask");
+      if (k === "stale") {
+        const e = activeEfforts[0];
+        openDrawer("Archive stale pilot effort",
+          `Use agentic-engineering finish on ${e.ref.path} (${e.id}).\nIt has been active since ${e._date}. Verify whether the HTML effort pilot is superseded, draft closure/archive notes, and confirm before editing.`);
+      } else if (k === "drift") {
+        const sample = driftedSpecs.slice(0, 5).map(s => `- ${s.id} (${s.ref.path}): ${s._drifted} drifted stories`).join("\n");
+        openDrawer("Reconcile drifted user stories",
+          `Use agentic-engineering align & reconcile on the top drifted specs:\n${sample}\nVerify each story frozen in a complete effort and propose status:: satisfied updates. Change nothing until I confirm.`);
+      } else {
+        openDrawer("Closure hygiene audit",
+          `Use agentic-engineering align to audit ${completeWithUnchecked.length} complete efforts with unchecked closure items and ${missingGovSpecs.length} efforts missing governing-specs. Propose carried-forward vs resolvable splits before editing.`);
+      }
+      return;
+    }
+    if (t.id === "drift-batch-ask") {
+      const chosen = state.selectedDriftSpecs.size
+        ? [...state.selectedDriftSpecs].map(id => specById.get(id)).filter(Boolean)
+        : driftedSpecs.slice(0, 5);
+      openDrawer("Reconcile selected specs", [
+        "Use agentic-engineering reconcile to verify delivered stories and flip status:: to satisfied where evidence confirms delivery:",
+        ...chosen.map(s => `- ${s.id} (${s.ref.path}): ${s._drifted}/${s._stories.length} stories drifted`),
+        "Leave unverified stories unchanged and confirm diffs before writing."
+      ].join("\n"));
+      return;
+    }
+    if (t.id === "record-effort-ask") {
+      const e = effortById.get(state.recordId) || effortById.get("EFF-2026-11-22-11-38");
+      openDrawer(`Reconcile ${e.id}`, [
+        `Use agentic-engineering reconcile on ${e.ref.path} (${e.id}):`,
+        `- ${e._driftedStories.length} frozen stories still not marked satisfied`,
+        `- ${e._openAI.length} open follow-up action items`,
+        `- ${e.uncheckedClosure} unchecked closure items`,
+        "Propose exact frontmatter and story updates; change nothing until I confirm."
+      ].join("\n"));
+      return;
+    }
+    if (t.id === "record-spec-ask") {
+      const sp = specById.get(state.recordId) || specById.get("SPEC-0127");
+      openDrawer(`Reconcile ${sp.id}`, [
+        `Use agentic-engineering reconcile on ${sp.ref.path} (${sp.id}):`,
+        `Check the ${sp._drifted} stories linked to complete efforts (${sp._efforts.slice(0, 4).map(e => e.id).join(", ")}) and propose flipping verified stories to status:: satisfied.`,
+        "Confirm before writing."
+      ].join("\n"));
+      return;
+    }
+    if (t.matches("[data-theme-set]")) {
+      const mode = t.getAttribute("data-theme-set");
+      if (mode === "auto") document.documentElement.removeAttribute("data-appearance");
+      else document.documentElement.setAttribute("data-appearance", mode);
+      document.querySelectorAll("[data-theme-set]").forEach(b =>
+        b.setAttribute("aria-pressed", String(b.getAttribute("data-theme-set") === mode))
+      );
+      return;
+    }
+  });
+
+  document.addEventListener("change", ev => {
+    if (ev.target.matches("[data-drift-select]")) {
+      const id = ev.target.getAttribute("data-drift-select");
+      if (ev.target.checked) state.selectedDriftSpecs.add(id);
+      else state.selectedDriftSpecs.delete(id);
+      render();
+    } else if (ev.target.id === "spec-kind-select") {
+      state.specKind = ev.target.value;
+      render();
+    }
+  });
+
+  document.addEventListener("input", ev => {
+    if (ev.target.id === "area-search") {
+      state.searchText = ev.target.value;
+      const pos = ev.target.selectionStart;
+      render();
+      const el = document.getElementById("area-search");
+      if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+    }
+  });
+
+  // Rail live search
+  const findInput = document.getElementById("rail-find");
+  const findBox = document.getElementById("rail-find-results");
+  findInput.addEventListener("input", () => {
+    const q = findInput.value.trim().toLowerCase();
+    if (!q) { findBox.classList.remove("open"); findBox.innerHTML = ""; return; }
+    const hits = [];
+    for (const sp of specs) {
+      if (sp.id.toLowerCase().includes(q) || sp.title.toLowerCase().includes(q))
+        hits.push({ kind: "spec", id: sp.id, title: sp.title, meta: `${sp.id} · ${sp._kindShort} · ${sp._drifted} drift` });
+    }
+    for (const e of efforts) {
+      if (e.id.toLowerCase().includes(q) || e.name.toLowerCase().includes(q) || e.prs.some(p => ("#" + p).includes(q)))
+        hits.push({ kind: "effort", id: e.id, title: e.name, meta: `${e.id} · ${e.prs.map(p => "#" + p).join(" ")}` });
+    }
+    if (!hits.length) {
+      findBox.innerHTML = `<div class="dk-find-item"><span class="dk-find-item-meta">No matching spec or effort</span></div>`;
+    } else {
+      findBox.innerHTML = hits.slice(0, 10).map(h => `
+        <button class="dk-find-item" type="button" data-open-${h.kind}="${esc(h.id)}">
+          <span class="dk-find-item-title">${esc(h.title)}</span>
+          <span class="dk-find-item-meta">${esc(h.meta)}</span>
+        </button>
+      `).join("");
+    }
+    findBox.classList.add("open");
+  });
+
+  findBox.addEventListener("click", () => {
+    findBox.classList.remove("open");
+    findInput.value = "";
+  });
+
+  document.addEventListener("click", ev => {
+    if (!ev.target.closest(".dk-find")) findBox.classList.remove("open");
+  });
+
+  // Drawer controls
+  document.getElementById("drawer-close").addEventListener("click", () => {
+    document.getElementById("request-drawer").classList.remove("open");
+  });
+  document.getElementById("drawer-copy").addEventListener("click", () => {
+    const text = document.getElementById("drawer-pre").textContent;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    const btn = document.getElementById("drawer-copy");
+    btn.textContent = "Copied";
+    setTimeout(() => { btn.textContent = "Copy prompt"; }, 1200);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

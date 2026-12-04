@@ -1,0 +1,7 @@
+description: One file under docs/ as it is at a Git ref, for records that exist only on a branch
+inputs:
+  ref: { kind: string, required: true }
+  path: { kind: string, required: true }
+run:
+  command: [node, "{module}/scripts/show.mjs"]
+timeout: 30s

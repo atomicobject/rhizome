@@ -1,0 +1,908 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desk · Delivery</title>
+<style>
+/* House tokens (web/src/tokens.css values), light-dark pairs resolved by color-scheme. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f5f5f3, #151413);
+  --surface: light-dark(#ffffff, #1c1b1a);
+  --surface-sunk: light-dark(#f5f5f3, #242321);
+  --surface-strong: light-dark(#ebeae7, #2d2c2a);
+  --border: light-dark(#e3e2de, #33312f);
+  --border-strong: light-dark(#cfcdc8, #45433f);
+  --border-faint: light-dark(#edece9, #292826);
+  --text: light-dark(#1f1e1d, #ecebe9);
+  --text-muted: light-dark(#5b5955, #b8b5b0);
+  --text-faint: light-dark(#6b6965, #9c9994);
+  --link: light-dark(#0b6a66, #75b9b5);
+  --link-line: light-dark(rgb(22 203 196 / 0.45), rgb(117 185 181 / 0.45));
+  --risk: light-dark(#c8313a, #ff6b72);
+  --focus-ring: light-dark(#c8313a, #ff6b72);
+  --success: light-dark(#2f8a50, #4cb873);
+  --success-ink: light-dark(#1e6b3b, #7fd69c);
+  --info: light-dark(#3295bd, #5fb3d6);
+  --warning: #dcad66;
+  --warning-ink: light-dark(#8a5a0f, #e8c27e);
+  --kind-1: light-dark(#1264df, #4b92f5);
+  --kind-2: light-dark(#9c168e, #c65ab9);
+  --kind-3: light-dark(#d05200, #e36e1d);
+  --kind-0: light-dark(#8a8682, #a29d97);
+  --selection: light-dark(#ecebe8, #2f2e2c);
+  --chrome-bg: light-dark(#45433f, #2b2a28);
+  --chrome-text: #f4f3f1;
+  --chrome-muted: light-dark(#cbc7c1, #b9b5ae);
+  --chrome-raised: color-mix(in srgb, var(--chrome-text) 9%, var(--chrome-bg));
+  --chrome-active: color-mix(in srgb, var(--chrome-text) 16%, var(--chrome-bg));
+  --chrome-link: #75b9b5;
+  --font-sans: "Inter", -apple-system, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  /* Delivery truth fills: tinted so ink labels stay legible on them. */
+  --truth-satisfied: color-mix(in srgb, var(--success) 72%, var(--surface));
+  --truth-unrec: color-mix(in srgb, var(--warning) 85%, var(--surface));
+  --truth-ready: var(--surface-strong);
+  --truth-draft: var(--surface);
+}
+:root[data-appearance="light"] { color-scheme: light; }
+:root[data-appearance="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--chrome-bg);
+  color: var(--text);
+  font: 14px/1.45 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: color-mix(in srgb, var(--link) 22%, transparent); }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+.mono, code { font: 500 12px var(--font-mono); }
+.muted { color: var(--text-muted); }
+.faint { color: var(--text-faint); }
+.empty-dash { color: var(--text-faint); font-weight: 400; }
+
+/* Shell: themed sidebar, white inset content panel. */
+.shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); height: 100vh; }
+.side {
+  overflow: auto;
+  padding: 14px 10px 12px;
+  color: var(--chrome-text);
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.side-title { display: flex; align-items: baseline; justify-content: space-between; padding: 0 8px; font: 600 14px/1.3 var(--font-sans); }
+.side-title span { font: 400 12px var(--font-sans); color: var(--chrome-muted); }
+.side-nav { display: grid; gap: 1px; }
+.side-nav a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--chrome-text);
+  text-decoration: none;
+  font-weight: 500;
+}
+.side-nav a:hover { background: var(--chrome-raised); }
+.side-nav a[aria-current="page"] { background: var(--chrome-active); }
+.side-nav a .num { color: var(--chrome-muted); font-weight: 400; font-size: 12px; }
+.side-sec { display: grid; gap: 4px; }
+.side-label { padding: 0 8px; font: 500 12px/1.35 var(--font-sans); color: var(--chrome-muted); }
+.side-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--chrome-text);
+  text-decoration: none;
+}
+.side-row:hover { background: var(--chrome-raised); }
+.side-row[aria-current="true"] { background: var(--chrome-active); }
+.side-row > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-row .num { color: var(--chrome-muted); flex: none; font-size: 12px; }
+.side-find {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--chrome-raised);
+  color: var(--chrome-text);
+  font: 13px var(--font-sans);
+}
+.side-find::placeholder { color: var(--chrome-muted); }
+.side-find:focus-visible { outline: 2px solid var(--chrome-text); outline-offset: 0; }
+.side-foot { margin-top: auto; padding: 8px 8px 0; border-top: 1px solid var(--chrome-raised); color: var(--chrome-muted); font-size: 12px; display: grid; gap: 6px; }
+.side-foot .seg { display: inline-flex; gap: 2px; }
+.side-foot button { border: 0; border-radius: 5px; padding: 2px 7px; background: transparent; color: var(--chrome-muted); font: 12px var(--font-sans); cursor: pointer; }
+.side-foot button[aria-pressed="true"] { background: var(--chrome-active); color: var(--chrome-text); }
+.panel { margin: 6px 6px 6px 0; border-radius: 10px; background: var(--surface); overflow: auto; }
+.page { max-width: 1160px; margin-inline: auto; padding: 16px 22px 48px; container: page / inline-size; }
+.page > * + * { margin-top: 20px; }
+
+/* Links: record titles ink with teal hover; actions and prose teal. */
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 2px; }
+a.t { color: var(--text); font-weight: 500; }
+a.t:hover, a.t:focus-visible { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); }
+.prose a { text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 2px; }
+
+/* Headings */
+.head { display: grid; gap: 3px; }
+.head h1 { margin: 0; font: 700 18px/1.25 var(--font-sans); letter-spacing: -0.01em; }
+.head p { margin: 0; font-size: 13px; color: var(--text-muted); max-width: 90ch; }
+.sh { margin: 0 0 10px; font: 600 15px/1.35 var(--font-sans); display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.sh .num { font-weight: 400; color: var(--text-muted); font-size: 14px; }
+.sh .sh-tail { margin-left: auto; font-weight: 400; font-size: 13px; }
+.cap { margin: 6px 0 0; font-size: 13px; color: var(--text-muted); max-width: 96ch; }
+section > .cap:first-child { margin-top: 0; }
+
+/* Tabs */
+.tabs { display: flex; flex-wrap: wrap; gap: 0 22px; border-bottom: 1px solid var(--border); margin-top: 12px !important; }
+.tabs a {
+  padding: 8px 0 9px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  text-decoration: none;
+  display: inline-flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.tabs a:hover { color: var(--text); }
+.tabs a[aria-selected="true"] { color: var(--text); font-weight: 500; border-bottom-color: var(--text); }
+.tabs .num { font-size: 12px; color: var(--text-faint); }
+
+/* Standing strip and facts */
+.standing { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px 18px; margin: 0; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.standing > div { display: grid; gap: 2px; align-content: start; }
+.standing dt { font: 500 13px/1.35 var(--font-sans); color: var(--text-muted); }
+.standing dt a { color: inherit; }
+.standing dt a:hover { color: var(--link); }
+.standing dd { margin: 0; font: 600 16px/1.3 var(--font-sans); font-variant-numeric: tabular-nums; }
+.standing dd small { display: block; font: 400 13px/1.35 var(--font-sans); color: var(--text-muted); }
+@container page (max-width: 900px) { .standing { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.facts { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; font-size: 13px; color: var(--text-muted); }
+.facts b { color: var(--text); font-weight: 500; }
+
+/* Moves */
+.moves { list-style: none; margin: 0; padding: 0; }
+.moves > li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border-faint); }
+.moves > li:last-child { border-bottom: 0; }
+.move-n { font-size: 13px; color: var(--text-faint); padding-top: 1px; font-variant-numeric: tabular-nums; }
+.move-t { margin: 0; font-weight: 600; }
+.move-why { margin: 3px 0 0; font-size: 13px; color: var(--text-muted); max-width: 100ch; }
+.move-act { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 13px; }
+
+/* Rows and tables */
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows > li { padding: 8px 0; border-bottom: 1px solid var(--border-faint); }
+.rows > li:last-child { border-bottom: 0; }
+.row-head { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+.row-head > .t { min-width: 0; }
+.row-fixed { flex-wrap: nowrap; align-items: flex-start; }
+.row-fixed > .t { flex: 1; }
+.row-fixed .triage { flex: none; }
+.row-meta { margin-top: 2px; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; color: var(--text-muted); }
+.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.clamp1 { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tbl th { text-align: left; font: 500 13px/1.35 var(--font-sans); color: var(--text-muted); padding: 6px 12px 6px 0; border-bottom: 1px solid var(--border); vertical-align: bottom; }
+.tbl th button { all: unset; cursor: pointer; }
+.tbl th button:hover { color: var(--text); }
+.tbl td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--border-faint); vertical-align: top; }
+.tbl tbody tr:hover { background: var(--surface-sunk); }
+.tbl .r { text-align: right; font-variant-numeric: tabular-nums; }
+.tbl .nw { white-space: nowrap; }
+.tbl td.title { min-width: 260px; }
+.tbl td .sub { display: block; font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+.list-more { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 500; }
+
+/* Chips and tags */
+.chip { display: inline-block; font: 500 13px/20px var(--font-sans); padding: 0 6px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface-sunk); color: var(--text-muted); }
+.tag { display: inline-block; font: 12px/18px var(--font-sans); padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--text-muted); white-space: nowrap; }
+.tag-warn { color: var(--warning-ink); border-color: color-mix(in srgb, var(--warning) 70%, transparent); }
+.tag-risk { color: var(--risk); border-color: currentColor; }
+.fam { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.fam i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+
+/* Status marks: shape plus colour, always with a word nearby. */
+.mk { display: inline-block; width: 11px; height: 11px; vertical-align: -1px; flex: none; }
+.mk-word { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+
+/* Requests (stand-in for SendToChatButton): show the text that would go to chat. */
+.req { display: inline-block; }
+.req > button {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 26px; padding: 0 9px;
+  border: 1px solid var(--border-strong); border-radius: 6px;
+  background: var(--surface); color: var(--text);
+  font: 500 13px var(--font-sans); cursor: pointer;
+}
+.req > button:hover { background: var(--surface-sunk); }
+.req > button svg { width: 13px; height: 13px; }
+.req-text {
+  display: block; margin: 6px 0 0; padding: 8px 10px; max-width: 80ch;
+  white-space: pre-wrap; font: 12px/1.5 var(--font-mono); color: var(--text-muted);
+  background: var(--surface-sunk); border-radius: 6px;
+}
+.req-text[hidden] { display: none; }
+.req-note { display: block; margin-top: 4px; font-size: 12px; color: var(--text-faint); }
+
+/* Illustrative fixtures are visibly not snapshot data. */
+.fixture { border: 1px dashed var(--border-strong); border-radius: 8px; padding: 10px 12px; }
+.fixture-label { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin: 0 0 6px; font-size: 13px; color: var(--text-muted); }
+.fixture-label b { font: 500 12px/18px var(--font-sans); padding: 0 6px; border-radius: 4px; border: 1px dashed var(--text-faint); color: var(--text-muted); }
+
+/* Triage marks (prototype only; Matters' keep/done/drop pattern). */
+.triage { display: inline-flex; gap: 2px; margin-left: auto; opacity: 0; transition: opacity 0.12s; }
+li:hover .triage, li:focus-within .triage, .triage.set { opacity: 1; }
+.triage button { border: 1px solid transparent; border-radius: 5px; background: none; padding: 1px 6px; font: 12px var(--font-sans); color: var(--text-muted); cursor: pointer; }
+.triage button:hover { border-color: var(--border); color: var(--text); }
+.triage button[aria-pressed="true"] { border-color: var(--border-strong); background: var(--surface-sunk); color: var(--text); font-weight: 500; }
+li.marked .row-head .t { text-decoration: line-through; text-decoration-color: var(--text-faint); color: var(--text-muted); }
+
+/* Bars: thin stacked bars with a 2px surface gap between fills. */
+.sbar { display: inline-flex; gap: 2px; height: 8px; width: 140px; vertical-align: middle; }
+.sbar > span { display: block; height: 100%; min-width: 2px; border-radius: 1px; }
+.sw { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--text-muted); margin: 8px 0 0; }
+.sw i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.f-satisfied { background: var(--truth-satisfied); }
+.f-unrec { background: var(--truth-unrec); }
+.f-ready { background: var(--truth-ready); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.f-draft { background: repeating-linear-gradient(135deg, var(--border-strong) 0 1.5px, transparent 1.5px 4px); box-shadow: inset 0 0 0 1px var(--border-strong); }
+
+/* Charts */
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { font: 500 12px var(--font-sans); fill: var(--text-faint); }
+.chart .lbl { font: 500 13px var(--font-sans); fill: var(--text-muted); }
+.chart .ink { fill: var(--text); }
+.chart .grid { stroke: var(--border-faint); }
+.chart .base { stroke: var(--border); }
+.chart [data-tip] { cursor: pointer; }
+.chart [tabindex]:focus-visible { outline: none; stroke: var(--focus-ring); stroke-width: 2; }
+#tip {
+  position: fixed; z-index: 50; pointer-events: none;
+  max-width: 340px; padding: 6px 9px; border-radius: 6px;
+  background: var(--text); color: var(--surface);
+  font: 13px/1.4 var(--font-sans); white-space: pre-line;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.2);
+}
+#tip[hidden] { display: none; }
+details.twin { margin-top: 8px; font-size: 13px; }
+details.twin > summary { cursor: pointer; color: var(--link); font-weight: 500; width: max-content; }
+details.twin[open] > summary { margin-bottom: 8px; }
+
+/* Record page header */
+.rec-head { display: grid; gap: 6px; }
+.rec-head .chip { justify-self: start; }
+.rec-head h1 { margin: 0; font: 900 24px/1.18 Merriweather, Georgia, serif; letter-spacing: -0.005em; max-width: 34em; }
+.rec-head .summary { margin: 0; font-size: 15px; line-height: 1.6; max-width: 72ch; }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; align-items: start; }
+.cols > * + * { margin-top: 0; }
+.stack > * + * { margin-top: 22px; }
+@container page (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.handoff { border-top: 1px solid var(--border); padding-top: 12px; }
+.handoff > summary { cursor: pointer; font-weight: 600; }
+.handoff .rows { margin-top: 8px; }
+.note-path { font: 500 12px var(--font-mono); color: var(--text-muted); overflow-wrap: anywhere; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; padding: 2px; gap: 2px; background: var(--surface); }
+.seg a, .seg button { border: 0; background: none; border-radius: 5px; padding: 2px 9px; font: 13px var(--font-sans); color: var(--text-muted); cursor: pointer; text-decoration: none; }
+.seg a[aria-pressed="true"], .seg button[aria-pressed="true"] { background: var(--surface-strong); color: var(--text); font-weight: 500; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; font-size: 13px; color: var(--text-muted); }
+.find-in { height: 28px; width: 240px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); font: 13px var(--font-sans); }
+
+/* Desk concept */
+.dk-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; align-items: start; }
+.dk-grid > * { margin: 0 !important; }
+@container page (max-width: 940px) { .dk-grid { grid-template-columns: minmax(0, 1fr); } }
+.dk-pr { list-style: none; margin: 0; padding: 0; }
+.dk-pr li { padding: 8px 0; border-bottom: 1px solid var(--border-faint); }
+.dk-pr li:last-child { border-bottom: 0; }
+.dk-pr .row-head .mono { color: var(--text-muted); }
+.dk-group + .dk-group { margin-top: 26px; }
+.dk-spec + .dk-spec { border-top: 1px solid var(--border-faint); }
+.dk-spec { padding: 10px 0; }
+.dk-spec summary { cursor: pointer; font-size: 13px; color: var(--link); font-weight: 500; margin-top: 6px; width: max-content; }
+.dk-spec .rows { margin-top: 6px; padding-left: 14px; border-left: 1px solid var(--border); }
+.dk-eff + .dk-eff { margin-top: 18px; }
+.dk-eff > .row-head { padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.dk-eff .rows { padding-left: 0; }
+.dk-closure { display: inline-flex; gap: 2px; width: 120px; height: 8px; vertical-align: middle; }
+.dk-closure span { border-radius: 1px; }
+.dk-aside { display: grid; gap: 22px; }
+.dk-aside .sbar { width: 100%; height: 10px; }
+.dk-highlight { background: var(--selection); border-radius: 6px; padding-inline: 8px !important; }
+.dk-recent .row-head .num { margin-left: auto; color: var(--text-muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="shell"><aside class="side"></aside><div class="panel"><main class="page"></main></div></div>
+<script src="../../data/ae-data.js"></script>
+<script>if (!window.AE_DATA) document.body.innerHTML = '<p style="font:14px system-ui;padding:24px">ae-data.js did not load. Open this page from $AE/concepts/opus/desk/ so ../../../data/ae-data.js resolves.</p>';</script>
+<script>
+"use strict";
+// ---------- Data model shared by every concept (pure joins over window.AE_DATA) ----------
+const AE = window.AE_DATA;
+const TODAY = "2026-12-04";
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const dayNum = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
+const isoOf = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
+const ageDays = (iso) => dayNum(TODAY) - dayNum(iso);
+const fmtDate = (iso) => { if (!iso) return "—"; const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return `${d} ${MONTHS[m - 1]}${y !== 2026 ? " " + y : ""}`; };
+const fmtAge = (days) => (days < 1 ? "today" : days < 14 ? `${days}d` : days < 60 ? `${Math.round(days / 7)}w` : `${Math.round(days / 30)}mo`);
+const groupBy = (xs, f) => { const m = new Map(); for (const x of xs) { const k = f(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); } return m; };
+const countBy = (xs, f) => { const m = {}; for (const x of xs) { const k = f(x); m[k] = (m[k] || 0) + 1; } return m; };
+const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+
+const FAMILY = { TechnicalSpec: "Technical", ProductSpec: "Product", ExperienceSpec: "Experience", ProcessSpec: "Process", OperationsSpec: "Operations" };
+const FAMILY_ORDER = ["Technical", "Product", "Experience", "Process", "Operations"];
+const famColor = (f) => ({ Technical: "var(--kind-1)", Product: "var(--kind-2)", Experience: "var(--kind-3)" })[f] || "var(--kind-0)";
+const famDot = (f) => `<span class="fam"><i style="background:${famColor(f)}"></i>${esc(f)}</span>`;
+
+const specs = AE.specs.map((s) => ({ ...s, family: FAMILY[s.ref.typeName] || "Other" })).sort((a, b) => (a.id < b.id ? -1 : 1));
+const specById = new Map(specs.map((s) => [s.id, s]));
+const efforts = AE.efforts.map((e) => ({ ...e, date: e.id.slice(4, 14) })).sort((a, b) => (a.id < b.id ? -1 : 1));
+const effortById = new Map(efforts.map((e) => [e.id, e]));
+const effortByPath = new Map(efforts.map((e) => [e.ref.path, e]));
+const stories = AE.stories.map((t) => ({ ...t, specId: t.id.replace(/-US\d+$/, ""), usn: Number(t.id.match(/US(\d+)$/)[1]) }));
+
+// Delivery truth: the recorded status, corrected by the efforts that name the story.
+// "unrec" = named by an effort that is complete, yet still marked ready or draft (inference, labelled as such).
+function truthOf(t) {
+  if (t.status === "satisfied") return "satisfied";
+  if (t.efforts.some((x) => effortById.get(x.id)?.status === "complete")) return "unrec";
+  return t.status === "ready" ? "ready" : "draft";
+}
+for (const t of stories) t.truth = truthOf(t);
+const TRUTH = {
+  satisfied: { label: "Satisfied", long: "Marked satisfied", mark: "done" },
+  unrec: { label: "Delivered, unmarked", long: "Named by a complete effort, still marked ready or draft", mark: "warn" },
+  ready: { label: "Ready", long: "Ready, no effort names it", mark: "open" },
+  draft: { label: "Draft", long: "Draft, no effort names it", mark: "muted" },
+};
+const TRUTH_ORDER = ["satisfied", "unrec", "ready", "draft"];
+const storiesBySpec = groupBy(stories, (t) => t.specId);
+for (const s of specs) {
+  s.stories = (storiesBySpec.get(s.id) || []).sort((a, b) => a.usn - b.usn);
+  s.truth = countBy(s.stories, (t) => t.truth);
+  s.governedBy = efforts.filter((e) => e.governingSpecs.some((g) => g.id === s.id));
+  const named = new Set(s.stories.flatMap((t) => t.efforts.map((x) => x.id)));
+  s.efforts = efforts.filter((e) => s.governedBy.includes(e) || named.has(e.id));
+  s.lastEffort = s.efforts.length ? s.efforts[s.efforts.length - 1].date : null;
+}
+for (const e of efforts) {
+  e.stories = stories.filter((t) => t.efforts.some((x) => x.id === e.id));
+  e.specs = e.governingSpecs.map((g) => specById.get(g.id)).filter(Boolean);
+  e.family = e.specs[0]?.family || "None";
+}
+
+// Owed: open action items written inside effort notes. Kind is inferred from the wording.
+function owedKind(title) {
+  if (/^decide/i.test(title)) return "decision";
+  if (/^revisit/i.test(title)) return "revisit";
+  if (/click|walk through|packaged|install|soak|log out|live check|trust a fixture|retained heap|re-measure|measure d1|calibrate/i.test(title)) return "check";
+  return "work";
+}
+const OWED_KIND = {
+  check: { label: "Human checks", one: "human check", why: "Needs the packaged app, a real machine, or time; an agent cannot do it from the harness." },
+  decision: { label: "Decisions", one: "decision", why: "A choice someone has to make before the work can move." },
+  work: { label: "Follow-up work", one: "follow-up", why: "Deferred engineering left by a closed effort." },
+  revisit: { label: "Revisit when triggered", one: "conditional revisit", why: "Only worth doing when the named trigger happens." },
+};
+const OWED_ORDER = ["check", "decision", "work", "revisit"];
+const owed = AE.actionItems
+  .filter((a) => a.notePath.startsWith("docs/efforts/") && !a.done)
+  .map((a, i) => ({ ...a, i, effort: effortByPath.get(a.notePath), kind: owedKind(a.title) }))
+  .map((a) => ({ ...a, since: a.effort?.date || TODAY, age: ageDays(a.effort?.date || TODAY) }))
+  .sort((a, b) => b.age - a.age);
+for (const e of efforts) e.owed = owed.filter((o) => o.effort === e);
+
+// ---------- Small renderers ----------
+function mark(kind, label) {
+  const a = label ? ` role="img" aria-label="${esc(label)}"` : ` aria-hidden="true"`;
+  const svg = {
+    done: `<circle cx="5.5" cy="5.5" r="4.5" fill="var(--success)"/>`,
+    active: `<circle cx="5.5" cy="5.5" r="4" fill="none" stroke="var(--info)" stroke-width="1.5"/><path d="M5.5 1.5a4 4 0 0 1 0 8z" fill="var(--info)"/>`,
+    open: `<circle cx="5.5" cy="5.5" r="4" fill="none" stroke="var(--text-faint)" stroke-width="1.5"/>`,
+    muted: `<circle cx="5.5" cy="5.5" r="4" fill="none" stroke="var(--text-faint)" stroke-width="1.3" stroke-dasharray="2 1.6"/>`,
+    warn: `<path d="M5.5 1 10.4 9.8H.6z" fill="var(--warning)" stroke="var(--warning-ink)" stroke-width="0.9" stroke-linejoin="round"/>`,
+    risk: `<circle cx="5.5" cy="5.5" r="5.5" fill="var(--risk)"/><rect x="4.8" y="2.3" width="1.4" height="4.2" rx=".6" fill="var(--surface)"/><circle cx="5.5" cy="8.2" r=".8" fill="var(--surface)"/>`,
+  }[kind];
+  return `<svg class="mk" viewBox="0 0 11 11"${a}>${svg}</svg>`;
+}
+const statusMark = (status) => ({ complete: "done", active: "active", planned: "open", archived: "muted", superseded: "muted", proposed: "open", satisfied: "done", ready: "open", draft: "muted" })[status] || "open";
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const statusWord = (status) => `<span class="mk-word">${mark(statusMark(status))}${esc(cap(status))}</span>`;
+const truthWord = (k) => `<span class="mk-word" title="${esc(TRUTH[k].long)}">${mark(TRUTH[k].mark)}${esc(TRUTH[k].label)}</span>`;
+const specTitle = (s) => s.title.replace(/\s+/g, " ");
+const specLink = (s, withId = true) => `<a class="t" href="#/spec/${s.id}">${esc(specTitle(s))}</a>${withId ? ` <span class="mono faint">${s.id}</span>` : ""}`;
+const effortName = (e) => cap(e.name);
+const effortLink = (e, withId = false) => `<a class="t" href="#/effort/${e.id}">${esc(effortName(e))}</a>${withId ? ` <span class="mono faint">${e.id}</span>` : ""}`;
+const prList = (e) => (e.prs.length ? e.prs.map((n) => `#${n}`).join(", ") : "");
+function truthBar(counts, width = 140) {
+  const total = sum(TRUTH_ORDER.map((k) => counts[k] || 0));
+  if (!total) return `<span class="faint" style="font-size:13px">No stories</span>`;
+  const tip = TRUTH_ORDER.filter((k) => counts[k]).map((k) => `${counts[k]} ${TRUTH[k].label.toLowerCase()}`).join(" · ");
+  return `<span class="sbar" style="width:${width}px" role="img" aria-label="${esc(tip)}" data-tip="${esc(tip)}">${TRUTH_ORDER.filter((k) => counts[k])
+    .map((k) => `<span class="f-${k}" style="flex:${counts[k]}"></span>`)
+    .join("")}</span>`;
+}
+const truthSwatches = (counts) =>
+  `<p class="sw">${TRUTH_ORDER.map((k) => `<span><i class="f-${k}"></i>${esc(TRUTH[k].label)}${counts ? ` <span class="num">${counts[k] || 0}</span>` : ""}</span>`).join("")}</p>`;
+
+// Requests: what a SendToChatButton would carry. Clicking shows the text (and copies it when allowed).
+const REQS = [];
+function request(label, text, mode = "send") {
+  REQS.push(text);
+  const icon = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12v7H7l-3 2.5v-2.5H2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
+  return `<span class="req"><button type="button" data-req="${REQS.length - 1}" title="${mode === "draft" ? "Drafts into chat for you to finish" : "Sends to chat"}">${icon}${esc(label)}</button><pre class="req-text" hidden>${esc(text)}<span class="req-note">${mode === "draft" ? "Lands as a draft in Chat; nothing is written until you confirm." : "Read-only ask; sends to Chat."}</span></pre></span>`;
+}
+const fixtureLabel = (source) => `<p class="fixture-label"><b>Illustrative fixture</b><span>${source}</span></p>`;
+
+// Owed rows with prototype-only triage marks.
+const TRIAGE = new Map();
+function owedRow(o, { showEffort = true } = {}) {
+  const t = TRIAGE.get(o.i);
+  const btn = (v, l) => `<button type="button" data-triage="${o.i}:${v}" aria-pressed="${t === v}">${l}</button>`;
+  return `<li class="${t && t !== "keep" ? "marked" : ""}">
+    <div class="row-head row-fixed"><span class="t clamp2" style="font-weight:500">${esc(o.title)}</span>
+      <span class="triage ${t ? "set" : ""}" aria-label="Triage">${btn("done", "Done")}${btn("keep", "Keep")}${btn("drop", "Drop")}</span></div>
+    <div class="row-meta">${showEffort && o.effort ? `<span>From ${effortLink(o.effort)}</span>` : ""}
+      <span class="num" title="Days since the effort opened">${fmtAge(o.age)} old</span>
+      ${o.due ? `<span class="num">Due ${fmtDate(o.due)}</span>` : ""}
+      <span>${esc(OWED_KIND[o.kind].one)}</span></div></li>`;
+}
+
+// ---------- Shell: router, sidebar, find, tooltip, appearance ----------
+function parseRoute() {
+  const h = location.hash.replace(/^#/, "") || "/";
+  const [path, q] = h.split("?");
+  return { parts: path.split("/").filter(Boolean), params: new URLSearchParams(q || ""), path };
+}
+function tabs(base, current, list) {
+  return `<nav class="tabs" role="tablist">${list
+    .map((t) => `<a role="tab" href="#${base}${t.id === list[0].id ? "" : "?tab=" + t.id}" aria-selected="${t.id === current}">${esc(t.label)}${t.count != null ? ` <span class="num">${t.count}</span>` : ""}</a>`)
+    .join("")}</nav>`;
+}
+function findIndex() {
+  return [
+    ...specs.map((s) => ({ href: `#/spec/${s.id}`, title: specTitle(s), key: `${s.id} ${s.title}`.toLowerCase(), type: s.id })),
+    ...efforts.map((e) => ({ href: `#/effort/${e.id}`, title: effortName(e), key: `${e.id} ${e.name}`.toLowerCase(), type: "Effort" })),
+  ];
+}
+const FIND = findIndex();
+function findResults(q) {
+  q = q.trim().toLowerCase();
+  if (!q) return "";
+  const hits = FIND.filter((r) => r.key.includes(q)).slice(0, 7);
+  return hits.length
+    ? hits.map((h) => `<a class="side-row" href="${h.href}"><span>${esc(h.title)}</span><span class="num">${esc(h.type)}</span></a>`).join("")
+    : `<p class="side-label">No title matches</p>`;
+}
+function sidebar(nav, route, panelHtml, conceptName) {
+  const cur = "/" + route.parts.join("/");
+  return `<div class="side-title">Delivery <span>${esc(conceptName)}</span></div>
+  <nav class="side-nav" aria-label="Delivery">${nav
+    .map((n) => `<a href="#${n.href}" ${n.match(cur) ? 'aria-current="page"' : ""}><span>${esc(n.label)}</span>${n.count != null ? `<span class="num">${n.count}</span>` : ""}</a>`)
+    .join("")}</nav>
+  <div class="side-sec"><input class="side-find" id="find" placeholder="Find a spec or effort" aria-label="Find a spec or effort" value="${esc(FIND_Q)}"><div id="find-results">${findResults(FIND_Q)}</div></div>
+  ${panelHtml}
+  <div class="side-foot"><span>Prototype · snapshot of main, ${fmtDate(TODAY)}</span>
+  <span class="seg" role="group" aria-label="Appearance">${["system", "light", "dark"].map((a) => `<button type="button" data-appearance="${a}" aria-pressed="${APPEARANCE === a}">${cap(a)}</button>`).join("")}</span></div>`;
+}
+let FIND_Q = "";
+let APPEARANCE = "system";
+function setAppearance(a) {
+  APPEARANCE = a;
+  if (a === "system") document.documentElement.removeAttribute("data-appearance");
+  else document.documentElement.setAttribute("data-appearance", a);
+}
+
+function boot(render) {
+  const tip = document.createElement("div");
+  tip.id = "tip";
+  tip.hidden = true;
+  document.body.append(tip);
+  const draw = () => {
+    REQS.length = 0;
+    const route = parseRoute();
+    const { side, main } = render(route);
+    document.querySelector(".side").innerHTML = side;
+    document.querySelector(".page").innerHTML = main;
+    document.querySelector(".panel").scrollTop = 0;
+    document.title = (document.querySelector(".page h1")?.textContent || "Delivery") + " · Delivery";
+  };
+  window.addEventListener("hashchange", draw);
+  document.addEventListener("click", (ev) => {
+    const r = ev.target.closest("[data-req]");
+    if (r) {
+      const pre = r.nextElementSibling;
+      pre.hidden = !pre.hidden;
+      try { navigator.clipboard?.writeText(REQS[Number(r.dataset.req)]).catch(() => {}); } catch {}
+      return;
+    }
+    const tr = ev.target.closest("[data-triage]");
+    if (tr) {
+      const [i, v] = tr.dataset.triage.split(":");
+      TRIAGE.get(Number(i)) === v ? TRIAGE.delete(Number(i)) : TRIAGE.set(Number(i), v);
+      const li = tr.closest("li");
+      const o = owed.find((x) => x.i === Number(i));
+      li.outerHTML = owedRow(o, { showEffort: !!li.querySelector(".row-meta a") });
+      return;
+    }
+    const ap = ev.target.closest("[data-appearance]");
+    if (ap) { setAppearance(ap.dataset.appearance); draw(); return; }
+    const go = ev.target.closest("[data-href]");
+    if (go) location.hash = go.dataset.href;
+  });
+  document.addEventListener("input", (ev) => {
+    if (ev.target.id === "find") { FIND_Q = ev.target.value; document.getElementById("find-results").innerHTML = findResults(FIND_Q); }
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.target.id === "find" && ev.key === "Enter") { const a = document.querySelector("#find-results a"); if (a) location.hash = a.getAttribute("href"); }
+    const el = ev.target.closest?.("[data-href]");
+    if (el && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); location.hash = el.dataset.href; }
+  });
+  const showTip = (el, x, y) => { tip.textContent = el.dataset.tip; tip.hidden = false; const w = tip.offsetWidth; tip.style.left = Math.min(window.innerWidth - w - 8, Math.max(8, x - w / 2)) + "px"; tip.style.top = Math.max(8, y - tip.offsetHeight - 10) + "px"; };
+  document.addEventListener("mouseover", (ev) => { const el = ev.target.closest("[data-tip]"); if (el) showTip(el, ev.clientX, ev.clientY); });
+  document.addEventListener("mousemove", (ev) => { const el = ev.target.closest("[data-tip]"); if (el) showTip(el, ev.clientX, ev.clientY); else tip.hidden = true; });
+  document.addEventListener("focusin", (ev) => { const el = ev.target.closest("[data-tip]"); if (el) { const r = el.getBoundingClientRect(); showTip(el, r.left + r.width / 2, r.top); } else tip.hidden = true; });
+  document.addEventListener("mouseleave", () => (tip.hidden = true));
+  draw();
+}
+
+// ---------- Record pieces shared by the concepts ----------
+function storyRows(list, { showSpec = false, focus = null } = {}) {
+  return `<ul class="rows">${list
+    .map((t) => {
+      const s = specById.get(t.specId);
+      const named = t.efforts.map((x) => effortById.get(x.id)).filter(Boolean);
+      return `<li id="story-${t.id}" ${focus === t.id ? 'style="background:var(--selection)"' : ""}>
+        <div class="row-head">${truthWord(t.truth)}<a class="t" href="#/spec/${t.specId}?story=${t.id}">${esc(t.title)}</a>${showSpec && s ? `<span class="mono faint">${s.id}</span>` : ""}</div>
+        ${t.summary ? `<div class="row-meta clamp2" style="display:-webkit-box">${esc(t.summary)}</div>` : ""}
+        ${named.length ? `<div class="row-meta"><span>Named by ${named.map((e) => effortLink(e)).join(", ")}</span>${t.truth === "unrec" ? `<span>recorded as ${esc(t.status)}</span>` : ""}</div>` : ""}</li>`;
+    })
+    .join("")}</ul>`;
+}
+function handoff(items) {
+  return `<details class="handoff"><summary>Change this record</summary><p class="cap">Views never write delivery records. Each request goes to Chat for the agentic-engineering skill, which proposes the edit and waits for you.</p><ul class="rows">${items
+    .map(([what, label, text]) => `<li><div class="row-head"><span>${esc(what)}</span><span style="margin-left:auto">${request(label, text, "draft")}</span></div></li>`)
+    .join("")}</ul></details>`;
+}
+function effortHandoff(e) {
+  return handoff([
+    ["Close out against the evidence", "Draft close-out", `Use the agentic-engineering skill's finish route on ${e.id} (${e.ref.path}). Compare Actual Delivered with the frozen stories, propose satisfied for each delivered story with its PR, turn each unchecked closure item into a checked item or an owed #action-item with assignee:: and due::. Write nothing until I confirm.`],
+    ["Record plan approval", "Draft approval", `Use the agentic-engineering skill's approval route on ${e.id} (${e.ref.path}). Show me where the plan was approved (quote and date) and propose plan-approved-by as the Person link. If you cannot find an approval, say so and leave the field empty; never infer it.`],
+    ["Record a deviation", "Draft deviation", `Use the agentic-engineering skill to append a deviation to ${e.id} (${e.ref.path}): what changed from the frozen plan, why, and who decided. Ask me for the decision before writing.`],
+  ]);
+}
+function specHandoff(s) {
+  return handoff([
+    ["Reconcile story status", "Draft reconcile", `Use the agentic-engineering skill's reconcile route on ${s.id} (${s.ref.path}). For each story named by a complete effort but still ready or draft, check that effort's Actual Delivered section and propose status:: satisfied with the effort and PR, or say why it is not delivered. Write nothing until I confirm.`],
+    ["Prune answered open questions", "Draft prune", `Use the agentic-engineering skill's specify route on ${s.id} (${s.ref.path}). List each Open Questions bullet with where it was answered (effort, PR, or decision) and propose removing or answering it. Change nothing until I confirm.`],
+    ["Start an effort from ready stories", "Draft effort", `Use the agentic-engineering skill's effort route. Propose a new effort for ${s.id} (${s.ref.path}) covering its ready stories that no effort names. Draft scope and a batch plan; do not freeze or open the effort until I approve the plan.`],
+  ]);
+}
+
+
+// ---------- Desk: delivery as a desk of obligations ----------
+// Open pull requests are not in the snapshot. Captured with `gh pr list --state open` on 4 Dec 2026
+// for this prototype; a module action (delivery pr-status) would supply them live.
+const PRS = [
+  { n: 8, opened: "2026-10-07", title: "fix(desktop): opening a repository clears its new-worktree marker", branch: "t3/new-worktree-indicator", size: 105, pass: 19, fail: 0, skip: 1 },
+  { n: 17, opened: "2026-10-11", title: "ci: overlap setup with background steps and reuse Go cache in e2e", branch: "ci/background-steps", size: 56, pass: 20, fail: 0, skip: 0 },
+  { n: 18, opened: "2026-10-11", title: "test(vault): cover nearest ancestor config winning over the git root", branch: "test/vault-discovery-nearest-config", size: 19, pass: 17, fail: 2, skip: 1 },
+  { n: 160, opened: "2026-11-19", title: "feat(init): effort gate skills a team turns on in its review policy", branch: "feature/port-research-review-skills", size: 3031, pass: 21, fail: 0, skip: 2, effort: "EFF-2026-11-19-12-15" },
+];
+const PR_SOURCE = "Open pull requests captured with <code>gh pr list</code> on 4 Dec for this prototype. A <code>delivery pr-status</code> module action would read them live, with the last Greptile score and sol-loop verdict.";
+
+const unrecStories = stories.filter((t) => t.truth === "unrec");
+const unrecSpecs = specs.filter((s) => s.truth.unrec).sort((a, b) => b.truth.unrec - a.truth.unrec || (a.id < b.id ? 1 : -1));
+const closureGaps = efforts.filter((e) => e.status === "complete" && e.uncheckedClosure > 0).sort((a, b) => b.uncheckedClosure - a.uncheckedClosure);
+const noApproval = efforts.filter((e) => !e.planApprovedBy);
+const owedEfforts = [...new Set(owed.map((o) => o.effort))];
+const byKind = groupBy(owed, (o) => o.kind);
+const truthAll = countBy(stories, (t) => t.truth);
+
+function prChecks(p) {
+  return p.fail
+    ? `<span class="mk-word">${mark("risk")}${p.fail} failing</span>`
+    : `<span class="mk-word">${mark("done")}Checks pass</span>`;
+}
+function prRows() {
+  return `<ul class="dk-pr">${PRS.slice().sort((a, b) => (a.opened < b.opened ? -1 : 1)).map((p) => `<li>
+    <div class="row-head"><span class="num" style="color:var(--text-muted)">#${p.n}</span><span class="t clamp2" style="font-weight:500">${esc(p.title)}</span></div>
+    <div class="row-meta"><span class="num">Open ${fmtAge(ageDays(p.opened))}</span>${prChecks(p)}<span>Greptile <span class="empty-dash">—</span></span>${p.effort ? `<span>Carries <span class="mono">${p.effort}</span>, complete on its branch</span>` : `<span>No effort</span>`}</div></li>`).join("")}</ul>`;
+}
+
+// Age chart: owed items per kind, split by age since the effort opened.
+const AGE_BUCKETS = [
+  { id: "a", label: "Under 2 weeks", test: (d) => d < 14, shade: 24 },
+  { id: "b", label: "2–4 weeks", test: (d) => d >= 14 && d < 30, shade: 44 },
+  { id: "c", label: "1–2 months", test: (d) => d >= 30 && d < 61, shade: 66 },
+  { id: "d", label: "Over 2 months", test: (d) => d >= 61, shade: 90 },
+];
+function ageChart() {
+  const W = 1000, L = 190, R = 60, rowH = 30;
+  const rows = OWED_ORDER.map((k) => ({ k, items: byKind.get(k) || [] }));
+  const max = Math.max(...rows.map((r) => r.items.length));
+  const x = (n) => ((W - L - R) * n) / max;
+  let svg = `<svg viewBox="0 0 ${W} ${rows.length * rowH + 26}" role="img" aria-label="Owed items by kind and age">`;
+  for (let t = 0; t <= max; t += 5) svg += `<line class="grid" x1="${L + x(t)}" x2="${L + x(t)}" y1="0" y2="${rows.length * rowH}"/><text x="${L + x(t)}" y="${rows.length * rowH + 16}" text-anchor="middle">${t}</text>`;
+  rows.forEach((r, i) => {
+    const y = i * rowH + 7;
+    svg += `<text class="lbl" x="0" y="${y + 12}">${esc(OWED_KIND[r.k].label)}</text>`;
+    let cx = L;
+    for (const b of AGE_BUCKETS) {
+      const n = r.items.filter((o) => b.test(o.age)).length;
+      if (!n) continue;
+      const w = Math.max(x(n) - 2, 2);
+      svg += `<rect tabindex="0" data-tip="${esc(`${OWED_KIND[r.k].label} · ${b.label}: ${n}`)}" x="${cx}" y="${y}" width="${w}" height="16" rx="2" fill="color-mix(in srgb, var(--text) ${b.shade}%, var(--surface))"/>`;
+      cx += x(n);
+    }
+    svg += `<text class="ink" x="${cx + 6}" y="${y + 12}" style="font-variant-numeric:tabular-nums">${r.items.length}</text>`;
+  });
+  svg += `<line class="base" x1="${L}" x2="${L}" y1="0" y2="${rows.length * rowH}"/></svg>`;
+  const legend = `<p class="sw">${AGE_BUCKETS.map((b) => `<span><i style="background:color-mix(in srgb, var(--text) ${b.shade}%, var(--surface))"></i>${b.label}</span>`).join("")}</p>`;
+  const twin = `<details class="twin"><summary>Table</summary><table class="tbl"><thead><tr><th>Kind</th>${AGE_BUCKETS.map((b) => `<th class="r">${b.label}</th>`).join("")}<th class="r">Total</th></tr></thead><tbody>${rows
+    .map((r) => `<tr><td>${OWED_KIND[r.k].label}</td>${AGE_BUCKETS.map((b) => `<td class="r">${r.items.filter((o) => b.test(o.age)).length}</td>`).join("")}<td class="r">${r.items.length}</td></tr>`)
+    .join("")}</tbody></table></details>`;
+  return `<div class="chart">${svg}</div>${legend}<p class="cap">Each bar counts open follow-ups of one kind; shade is age since the effort that left them opened (efforts record no close date). Kinds are inferred from each item's wording.</p>${twin}`;
+}
+
+function home() {
+  const checks = byKind.get("check") || [];
+  const oldChecks = checks.filter((o) => o.age > 30);
+  const top = unrecSpecs[0];
+  const topEfforts = top.efforts.filter((e) => e.status === "complete");
+  const latest = efforts[efforts.length - 1];
+  const oldestPr = PRS.reduce((a, b) => (a.opened < b.opened ? a : b));
+  const pr160 = PRS.find((p) => p.n === 160);
+  const human = owed.filter((o) => o.kind === "check" || o.kind === "decision").slice(0, 7);
+  const recent = efforts.slice(-6).reverse();
+  return `
+  <div class="head"><h1>Desk</h1><p>What needs a person, read from <code>main</code> on ${fmtDate(TODAY)}. Every count opens the list it counts.</p></div>
+  <dl class="standing">
+    <div><dt>Pull requests open</dt><dd class="num">${PRS.length}<small>oldest ${fmtAge(ageDays(oldestPr.opened))} · fixture</small></dd></div>
+    <div><dt><a href="#/owed">Owed</a></dt><dd class="num">${owed.length}<small>from ${owedEfforts.length} efforts</small></dd></div>
+    <div><dt><a href="#/owed">Human checks</a></dt><dd class="num">${checks.length}<small>${oldChecks.length} older than a month</small></dd></div>
+    <div><dt><a href="#/reconcile">Stories to reconcile</a></dt><dd class="num">${unrecStories.length}<small>in ${unrecSpecs.length} specs</small></dd></div>
+    <div><dt><a href="#/reconcile?tab=closure">Unchecked closure</a></dt><dd class="num">${sum(closureGaps.map((e) => e.uncheckedClosure))}<small>in ${closureGaps.length} closed efforts</small></dd></div>
+    <div><dt><a href="#/library?tab=efforts">Latest effort</a></dt><dd class="num">${fmtDate(latest.date)}<small class="clamp1">${esc(effortName(latest))}</small></dd></div>
+  </dl>
+  <section>
+    <h2 class="sh">Next up</h2>
+    <ol class="moves">
+      <li><span class="move-n">1</span><div>
+        <p class="move-t">Merge or close #160, open ${fmtAge(ageDays(pr160.opened))} with a closed effort inside <span class="tag">fixture</span></p>
+        <p class="move-why">Checks pass (${pr160.pass} of ${pr160.pass + pr160.skip}, ${pr160.skip} skipped). Its effort <span class="mono">${pr160.effort}</span> is marked complete on the branch, so <code>main</code> shows nothing in flight. Three October pull requests (#8, #17, #18) are older still.</p>
+        <p class="move-act">${request("Ask what blocks #160", `Use the agentic-engineering skill's status route on PR #160 (${pr160.branch}). Report CI, the last Greptile review and the head it reviewed, how far it is behind main, and whether its effort ${pr160.effort} closed on the branch. Change nothing.`)}</p></div></li>
+      <li><span class="move-n">2</span><div>
+        <p class="move-t">${oldChecks.length} human checks have waited more than a month</p>
+        <p class="move-why">Oldest: “${esc(oldChecks[0].title.slice(0, 110))}…”, owed since ${fmtDate(oldChecks[0].since)} by ${effortLink(oldChecks[0].effort)}. These need the packaged app or a real machine, so no agent can close them.</p>
+        <p class="move-act"><a href="#/owed">Open human checks</a>${request("Draft click-through scripts", `Use the agentic-engineering skill's owed route. For the three oldest human checks below, write a click-through script I can follow in the packaged app: steps, the expected result, and what to capture. Don't mark anything done.\n${oldChecks.slice(0, 3).map((o) => `- ${o.title} (${o.notePath})`).join("\n")}`, "draft")}</p></div></li>
+      <li><span class="move-n">3</span><div>
+        <p class="move-t">Reconcile ${esc(specTitle(top))}: ${top.truth.unrec} stories delivered but unmarked</p>
+        <p class="move-why">Named by ${plural(topEfforts.length, "complete effort")} (${topEfforts.slice(0, 3).map((e) => effortLink(e)).join(", ")}${topEfforts.length > 3 ? ", …" : ""}) yet still recorded as draft or ready, so every ready list counts them as open work.</p>
+        <p class="move-act"><a href="#/reconcile?spec=${top.id}">Open in Reconcile</a>${request(`Propose satisfied for ${top.truth.unrec}`, `Use the agentic-engineering skill's reconcile route on ${top.id} (${top.ref.path}). For each story below, check the named effort's Actual Delivered section and propose status:: satisfied with the effort and PR as evidence, or say why it is not delivered. Write nothing until I confirm.\n${top.stories.filter((t) => t.truth === "unrec").map((t) => `- ${t.id} ${t.title} (named by ${t.efforts.map((x) => x.id).join(", ")})`).join("\n")}`, "draft")}</p></div></li>
+    </ol>
+    <p class="cap">Moves come from four signals in a fixed order: pull requests waiting on you, human checks older than a month, stories delivered but unmarked, then unchecked closure items.</p>
+  </section>
+  <div class="dk-grid">
+    <section><h2 class="sh">Only you can do these <span class="num">${checks.length + (byKind.get("decision") || []).length}</span></h2>
+      <p class="cap" style="margin:0 0 4px">Human checks and decisions, oldest first. Done, Keep and Drop write a <code>triage::</code> mark that the skill settles later (prototype: marks stay on this page).</p>
+      <ul class="rows">${human.map((o) => owedRow(o)).join("")}</ul>
+      <a class="list-more" href="#/owed">Show all ${owed.length} owed items</a></section>
+    <section class="fixture"><h2 class="sh">Pull requests <span class="num">${PRS.length}</span></h2>${fixtureLabel(PR_SOURCE)}${prRows()}</section>
+  </div>
+  <section><h2 class="sh">Owed, by age <span class="sh-tail"><a href="#/owed?tab=aging">Open aging</a></span></h2>${ageChart()}</section>
+  <section class="dk-recent"><h2 class="sh">Recently closed</h2>
+    <ul class="rows">${recent.map((e) => `<li><div class="row-head">${effortLink(e)}<span class="num">${fmtDate(e.date)}</span></div>
+      <div class="row-meta">${e.specs.length ? `<span>${e.specs.slice(0, 3).map((s) => `<span class="mono">${s.id}</span>`).join(" ")}</span>` : `<span>No governing spec</span>`}${e.prs.length ? `<span>${prList(e)}</span>` : ""}<span>${e.owed.length ? plural(e.owed.length, "owed item") : "Nothing owed"}</span>${e.stories.length ? `<span>${truthBar(countBy(e.stories, (t) => t.truth), 90)} ${plural(e.stories.length, "story", "stories")}</span>` : ""}</div></li>`).join("")}</ul></section>`;
+}
+
+function owedPage(route) {
+  const tab = route.params.get("tab") || "kind";
+  const withDue = owed.filter((o) => o.due).length;
+  let body = "";
+  if (tab === "kind") {
+    body = OWED_ORDER.map((k) => {
+      const items = byKind.get(k) || [];
+      const req = {
+        check: request(`Draft scripts for ${items.length}`, `Use the agentic-engineering skill's owed route. For each human check below, write a click-through or live-run script (steps, expected result, what to capture) and propose an assignee:: and due:: date. Don't mark anything done.\n${items.map((o) => `- ${o.title} (${o.notePath})`).join("\n")}`, "draft"),
+        decision: request(`Brief ${items.length} decisions`, `Use the agentic-engineering skill's decide route. For each decision below, list the options already discussed in its effort, the evidence for each, and your recommendation. Record nothing until I choose.\n${items.map((o) => `- ${o.title} (${o.notePath})`).join("\n")}`, "draft"),
+        work: request(`Sort ${items.length} into efforts`, `Use the agentic-engineering skill's classify route on these follow-ups. Group them into clear local fixes and candidate efforts, name the governing spec for each, and flag any already done on main. Change nothing.\n${items.map((o) => `- ${o.title} (${o.notePath})`).join("\n")}`),
+        revisit: request(`Check ${items.length} triggers`, `Use the agentic-engineering skill's owed route. For each conditional revisit below, say whether its trigger has happened on main since the effort closed, with evidence. Change nothing.\n${items.map((o) => `- ${o.title} (${o.notePath})`).join("\n")}`),
+      }[k];
+      return `<section class="dk-group"><h2 class="sh">${OWED_KIND[k].label} <span class="num">${items.length}</span><span class="sh-tail">${req}</span></h2><p class="cap" style="margin:-6px 0 4px">${OWED_KIND[k].why}</p><ul class="rows">${items.map((o) => owedRow(o)).join("")}</ul></section>`;
+    }).join("");
+  } else if (tab === "effort") {
+    body = owedEfforts
+      .slice()
+      .sort((a, b) => b.owed.length - a.owed.length || (a.id < b.id ? 1 : -1))
+      .map((e) => `<section class="dk-eff"><div class="row-head">${effortLink(e)}<span class="num muted">${fmtDate(e.date)}</span><span class="num muted" style="margin-left:auto">${e.owed.length}</span></div><ul class="rows">${e.owed.map((o) => owedRow(o, { showEffort: false })).join("")}</ul></section>`)
+      .join("");
+  } else {
+    body = `<section>${ageChart()}</section><section><h2 class="sh">Oldest ten</h2><ul class="rows">${owed.slice(0, 10).map((o) => owedRow(o)).join("")}</ul></section>`;
+  }
+  return `<div class="head"><h1>Owed</h1><p>${owed.length} open follow-ups that efforts left in their notes, from ${owedEfforts.length} efforts. ${withDue ? `${withDue} have a due date.` : "None has a due date."} Ages count from the day the effort opened.</p></div>
+  ${tabs("/owed", tab, [{ id: "kind", label: "By kind", count: owed.length }, { id: "effort", label: "By effort", count: owedEfforts.length }, { id: "aging", label: "Aging" }])}
+  ${body}`;
+}
+
+function closureBar(e) {
+  const total = e.checkedClosure + e.uncheckedClosure;
+  return `<span class="dk-closure" role="img" aria-label="${e.checkedClosure} of ${total} checked"><span style="flex:${e.checkedClosure};background:var(--truth-satisfied)"></span><span class="f-ready" style="flex:${e.uncheckedClosure}"></span></span>`;
+}
+
+function reconcilePage(route) {
+  const tab = route.params.get("tab") || "stories";
+  const focus = route.params.get("spec");
+  let body = "";
+  if (tab === "stories") {
+    const specRow = (s) => {
+      const list = s.stories.filter((t) => t.truth === "unrec");
+      const named = [...new Set(list.flatMap((t) => t.efforts.map((x) => x.id)))].map((id) => effortById.get(id)).filter((e) => e.status === "complete");
+      return `<div class="dk-spec ${focus === s.id ? "dk-highlight" : ""}">
+        <div class="row-head">${specLink(s)}<span style="margin-left:auto" class="mk-word">${truthBar(s.truth, 130)}</span><span class="num" style="min-width:5ch;text-align:right">${list.length}</span></div>
+        <div class="row-meta">${famDot(s.family)}<span>Named by ${named.slice(0, 3).map((e) => effortLink(e)).join(", ")}${named.length > 3 ? ` and ${named.length - 3} more` : ""}</span></div>
+        <details ${focus === s.id ? "open" : ""}><summary>Show the ${plural(list.length, "story", "stories")}</summary>${storyRows(list)}
+          <p style="margin:8px 0 0">${request(`Propose satisfied for ${list.length}`, `Use the agentic-engineering skill's reconcile route on ${s.id} (${s.ref.path}). For each story below, check the named effort's Actual Delivered section and propose status:: satisfied with the effort and PR as evidence, or say why it is not delivered. Write nothing until I confirm.\n${list.map((t) => `- ${t.id} ${t.title}`).join("\n")}`, "draft")}</p></details></div>`;
+    };
+    body = `<section><p class="cap" style="margin:0">${unrecStories.length} stories are named by a complete effort but still recorded as ready (${unrecStories.filter((t) => t.status === "ready").length}) or draft (${unrecStories.filter((t) => t.status === "draft").length}). Naming is evidence, not proof: an effort can name a story it did not finish, so each group goes to an agent to check before anything changes.</p>${truthSwatches(truthAll)}</section>
+    <section><h2 class="sh">By spec <span class="num">${unrecSpecs.length}</span><span class="sh-tail">Delivered, unmarked</span></h2>${unrecSpecs.map(specRow).join("")}</section>`;
+  } else if (tab === "closure") {
+    body = `<section><p class="cap" style="margin:0">${closureGaps.length} complete efforts still have ${sum(closureGaps.map((e) => e.uncheckedClosure))} unchecked closure items. Each one is either done and unticked, or owed and unowned.</p>
+    <table class="tbl" style="margin-top:12px"><thead><tr><th>Effort</th><th>Opened</th><th>Closure</th><th class="r">Unchecked</th><th class="r">Owed</th></tr></thead><tbody>${closureGaps
+      .map((e) => `<tr><td class="title">${effortLink(e)}<span class="sub mono">${e.id}</span></td><td class="nw num">${fmtDate(e.date)}</td><td class="nw">${closureBar(e)} <span class="num muted">${e.checkedClosure} of ${e.checkedClosure + e.uncheckedClosure}</span></td><td class="r">${e.uncheckedClosure}</td><td class="r">${e.owed.length || '<span class="empty-dash">—</span>'}</td></tr>`)
+      .join("")}</tbody></table>
+    <p style="margin-top:12px">${request(`Settle ${closureGaps.length} checklists`, `Use the agentic-engineering skill's finish route on these complete efforts. For each unchecked closure item, verify it against main and tick it, or turn it into an owed #action-item with assignee:: and due::. Propose the edits per effort; write nothing until I confirm.\n${closureGaps.map((e) => `- ${e.id} ${e.ref.path} (${e.uncheckedClosure} unchecked)`).join("\n")}`, "draft")}</p></section>`;
+  } else {
+    const spell = countBy(efforts.filter((e) => e.planApprovedBy), (e) => e.planApprovedBy);
+    const months = groupBy(efforts, (e) => e.date.slice(0, 7));
+    const W = 1000, H = 150, L = 40, bw = 64;
+    const keys = [...months.keys()];
+    const max = Math.max(...keys.map((k) => months.get(k).length));
+    let svg = `<svg viewBox="0 0 ${W} ${H + 26}" role="img" aria-label="Efforts per month with and without recorded approval">`;
+    keys.forEach((k, i) => {
+      const list = months.get(k), yes = list.filter((e) => e.planApprovedBy).length, no = list.length - yes;
+      const x = L + i * (bw + 40), hNo = (H * no) / max, hYes = (H * yes) / max;
+      svg += `<rect tabindex="0" data-tip="${esc(`${fmtDate(k + "-01").replace(/^1 /, "")}: ${no} without approval`)}" x="${x}" y="${H - hNo}" width="${bw}" height="${hNo}" rx="2" fill="var(--surface-strong)" stroke="var(--border-strong)"/>`;
+      if (yes) svg += `<rect tabindex="0" data-tip="${esc(`${k}: ${yes} with approval recorded`)}" x="${x}" y="${H - hNo - hYes - 2}" width="${bw}" height="${hYes}" rx="2" fill="var(--truth-satisfied)"/>`;
+      svg += `<text class="lbl" x="${x + bw / 2}" y="${H + 18}" text-anchor="middle">${MONTHS[Number(k.slice(5)) - 1]}</text><text class="ink" x="${x + bw / 2}" y="${H - hNo - hYes - 8}" text-anchor="middle">${list.length}</text>`;
+    });
+    svg += `<line class="base" x1="${L - 10}" x2="${W}" y1="${H}" y2="${H}"/></svg>`;
+    body = `<section><p class="cap" style="margin:0">${noApproval.length} of ${efforts.length} efforts have no <code>plan-approved-by</code>. Approval mostly lives as chat quotes in Plan Approval prose, and worktrees often have no current user configured. The ${efforts.length - noApproval.length} recorded values use ${Object.keys(spell).length} spellings.</p></section>
+    <section><h2 class="sh">Recorded approval by month</h2><div class="chart">${svg}</div><p class="sw"><span><i class="f-satisfied"></i>Approval recorded</span><span><i class="f-ready"></i>Not recorded</span></p>
+    <details class="twin"><summary>Table</summary><table class="tbl"><thead><tr><th>Month</th><th class="r">Recorded</th><th class="r">Not recorded</th></tr></thead><tbody>${keys.map((k) => `<tr><td>${k}</td><td class="r">${months.get(k).filter((e) => e.planApprovedBy).length}</td><td class="r">${months.get(k).filter((e) => !e.planApprovedBy).length}</td></tr>`).join("")}</tbody></table></details></section>
+    <section><h2 class="sh">Spellings in use</h2><table class="tbl"><thead><tr><th>Value of plan-approved-by</th><th class="r">Efforts</th></tr></thead><tbody>${Object.entries(spell).sort((a, b) => b[1] - a[1]).map(([v, n]) => `<tr><td><code>${esc(v)}</code></td><td class="r">${n}</td></tr>`).join("")}</tbody></table>
+    <p style="margin-top:12px">${request("Normalize recorded approvals", `Use the agentic-engineering skill's approval route. Rewrite every recorded plan-approved-by value to the Person link for that person. Leave missing values empty: never infer approval. Show the edits before writing.`, "draft")}</p></section>`;
+  }
+  return `<div class="head"><h1>Reconcile</h1><p>Records whose recorded status disagrees with the evidence beside them. This view writes nothing; each group hands a proposal to an agent.</p></div>
+  ${tabs("/reconcile", tab, [{ id: "stories", label: "Story status", count: unrecStories.length }, { id: "closure", label: "Closure checklists", count: closureGaps.length }, { id: "approval", label: "Plan approval", count: noApproval.length }])}
+  ${body}`;
+}
+
+function libraryPage(route) {
+  const tab = route.params.get("tab") || "specs";
+  let table;
+  if (tab === "specs") {
+    const list = specs.slice().sort((a, b) => (b.lastUpdated || "").localeCompare(a.lastUpdated || "") || (a.id < b.id ? 1 : -1));
+    table = `<table class="tbl"><thead><tr><th>Spec</th><th>Family</th><th>Status</th><th>Stories</th><th class="r">Efforts</th><th>Updated</th></tr></thead><tbody>${list
+      .map((s) => `<tr data-key="${esc((s.id + " " + s.title).toLowerCase())}"><td class="title">${specLink(s, false)}<span class="sub mono">${s.id}</span></td><td class="nw">${famDot(s.family)}</td><td class="nw">${statusWord(s.specStatus)}</td><td class="nw">${truthBar(s.truth, 110)} <span class="num muted">${s.stories.length || ""}</span></td><td class="r">${s.efforts.length || '<span class="empty-dash">—</span>'}</td><td class="nw num">${fmtDate(s.lastUpdated)}</td></tr>`)
+      .join("")}</tbody></table>`;
+  } else {
+    const list = efforts.slice().reverse();
+    table = `<table class="tbl"><thead><tr><th>Effort</th><th>Opened</th><th>Specs</th><th>PRs</th><th class="r">Owed</th><th>Closure</th></tr></thead><tbody>${list
+      .map((e) => `<tr data-key="${esc((e.id + " " + e.name).toLowerCase())}"><td class="title">${effortLink(e)}<span class="sub mono">${e.id}</span></td><td class="nw num">${fmtDate(e.date)}</td><td>${e.specs.map((s) => `<a class="mono" href="#/spec/${s.id}" style="color:var(--text-muted)">${s.id}</a>`).join(" ") || '<span class="empty-dash">—</span>'}</td><td class="nw num">${prList(e) || '<span class="empty-dash">—</span>'}</td><td class="r">${e.owed.length || '<span class="empty-dash">—</span>'}</td><td class="nw">${e.hasClosure ? `${closureBar(e)}` : '<span class="empty-dash">—</span>'}</td></tr>`)
+      .join("")}</tbody></table>`;
+  }
+  return `<div class="head"><h1>Library</h1><p>Every spec and effort on <code>main</code>: ${specs.length} specs (${specs.filter((s) => s.specStatus === "active").length} active) and ${efforts.length} efforts (${efforts.filter((e) => e.status === "complete").length} complete). The desk shows what needs you; this is where the rest lives.</p></div>
+  ${tabs("/library", tab, [{ id: "specs", label: "Specs", count: specs.length }, { id: "efforts", label: "Efforts", count: efforts.length }])}
+  <div class="filters"><input class="find-in" id="lib-find" placeholder="Filter by title or id" aria-label="Filter by title or id"></div>
+  ${table}`;
+}
+
+function effortPage(id) {
+  const e = effortById.get(id);
+  if (!e) return `<p>No effort ${esc(id)} in the snapshot.</p>`;
+  const tc = countBy(e.stories, (t) => t.truth);
+  const unrec = e.stories.filter((t) => t.truth === "unrec");
+  const same = efforts.filter((x) => x !== e && x.specs.some((s) => e.specs.includes(s))).reverse().slice(0, 6);
+  const total = e.checkedClosure + e.uncheckedClosure;
+  return `<header class="rec-head"><span class="chip">Effort note</span><h1>${esc(effortName(e))}</h1>
+    <p class="facts"><span class="mono">${e.id}</span>${statusWord(e.status)}<span>Opened <b class="num">${fmtDate(e.date)}</b></span>${e.prs.length ? `<span>PRs <b class="num">${prList(e)}</b></span>` : ""}<span>Plan approval <b>${e.planApprovedBy ? esc(e.planApprovedBy.replace(/^\[\[.*\|(.*)\]\]$/, "$1")) : "not recorded"}</b></span><span class="num">${e.lines} lines</span></p>
+    <p class="summary">${esc(e.summary)}</p></header>
+  <div class="cols"><div class="stack">
+    <section><h2 class="sh">Still owed <span class="num">${e.owed.length}</span></h2>${e.owed.length ? `<ul class="rows">${e.owed.map((o) => owedRow(o, { showEffort: false })).join("")}</ul>` : `<p class="cap" style="margin:0">Nothing owed from this effort.</p>`}</section>
+    <section><h2 class="sh">Stories it named <span class="num">${e.stories.length}</span>${unrec.length ? `<span class="sh-tail">${request(`Propose satisfied for ${unrec.length}`, `Use the agentic-engineering skill's reconcile route on ${e.id} (${e.ref.path}). For each story below, check Actual Delivered and propose status:: satisfied with the PR, or say why not. Write nothing until I confirm.\n${unrec.map((t) => `- ${t.id} ${t.title}`).join("\n")}`, "draft")}</span>` : ""}</h2>
+      ${e.stories.length ? `${truthSwatches(tc)}${storyRows(e.stories, { showSpec: true })}` : `<p class="cap" style="margin:0">This effort names no stories.</p>`}</section>
+    <section><h2 class="sh">Closure checklist</h2>${e.hasClosure ? `<p style="margin:0">${closureBar(e)} <span class="num">${e.checkedClosure} of ${total} checked</span>${e.uncheckedClosure ? ` · <span class="mk-word">${mark("warn")}${e.uncheckedClosure} unchecked on a ${esc(e.status)} effort</span>` : ""}</p>` : `<p class="cap" style="margin:0">No closure checklist found.</p>`}</section>
+    ${same.length ? `<section><h2 class="sh">Same specs, other efforts</h2><ul class="rows">${same.map((x) => `<li><div class="row-head">${effortLink(x)}<span class="num muted" style="margin-left:auto">${fmtDate(x.date)}</span></div><div class="row-meta">Shares ${x.specs.filter((s) => e.specs.includes(s)).map((s) => `<span class="mono">${s.id}</span>`).join(" ")}</div></li>`).join("")}</ul></section>` : ""}
+    ${effortHandoff(e)}
+  </div>
+  <aside class="dk-aside">
+    <section><h2 class="sh">Governing specs <span class="num">${e.specs.length}</span></h2>${e.specs.length ? `<ul class="rows">${e.specs.map((s) => `<li><div class="row-head">${specLink(s, false)}</div><div class="row-meta"><span class="mono">${s.id}</span>${truthBar(s.truth, 100)}</div></li>`).join("")}</ul>` : `<p class="cap" style="margin:0">No <code>governing-specs</code> recorded.</p>`}</section>
+    <section><h2 class="sh">Source</h2><p class="note-path" style="margin:0">${esc(e.ref.path)}</p></section>
+  </aside></div>`;
+}
+
+function specPage(id, route) {
+  const s = specById.get(id);
+  if (!s) return `<p>No spec ${esc(id)} in the snapshot.</p>`;
+  const focus = route.params.get("story");
+  const groups = TRUTH_ORDER.filter((k) => s.truth[k]);
+  return `<header class="rec-head"><span class="chip">${esc(s.family)} spec</span><h1>${esc(specTitle(s))}</h1>
+    <p class="facts"><span class="mono">${s.id}</span>${statusWord(s.specStatus)}<span>Updated <b class="num">${fmtDate(s.lastUpdated)}</b></span><span><b class="num">${s.stories.length}</b> stories</span><span><b class="num">${s.efforts.length}</b> efforts</span></p>
+    <p class="summary">${esc(s.summary)}</p></header>
+  <div class="cols"><div class="stack">
+    ${groups.length ? groups.map((k) => `<section><h2 class="sh">${esc(TRUTH[k].long)} <span class="num">${s.truth[k]}</span></h2>${storyRows(s.stories.filter((t) => t.truth === k), { focus })}</section>`).join("") : `<section><p class="cap">This spec has no user stories.</p></section>`}
+    ${specHandoff(s)}
+  </div>
+  <aside class="dk-aside">
+    ${s.stories.length ? `<section><h2 class="sh">Delivery truth</h2>${truthBar(s.truth, 300)}${truthSwatches(s.truth)}${s.truth.unrec ? `<p style="margin:10px 0 0"><a href="#/reconcile?spec=${s.id}">Reconcile ${s.truth.unrec}</a></p>` : ""}</section>` : ""}
+    <section><h2 class="sh">Efforts <span class="num">${s.efforts.length}</span></h2>${s.efforts.length ? `<ul class="rows">${s.efforts.slice().reverse().map((e) => `<li><div class="row-head">${effortLink(e)}</div><div class="row-meta"><span class="num">${fmtDate(e.date)}</span><span>${s.governedBy.includes(e) ? "governed" : "named stories"}</span>${e.owed.length ? `<span>${e.owed.length} owed</span>` : ""}</div></li>`).join("")}</ul>` : `<p class="cap" style="margin:0">No effort has governed or named this spec.</p>`}</section>
+    <section><h2 class="sh">Source</h2><p class="note-path" style="margin:0">${esc(s.ref.path)}</p></section>
+  </aside></div>`;
+}
+
+function deskPanel(route) {
+  const [kind, id] = route.parts;
+  let ctx = "";
+  if (kind === "effort" && effortById.get(id)) {
+    const e = effortById.get(id);
+    ctx = `<div class="side-sec"><div class="side-label">This effort</div>
+      <a class="side-row" href="#/effort/${e.id}"><span>Owed</span><span class="num">${e.owed.length}</span></a>
+      <a class="side-row" href="#/effort/${e.id}"><span>Stories to reconcile</span><span class="num">${e.stories.filter((t) => t.truth === "unrec").length}</span></a>
+      <a class="side-row" href="#/effort/${e.id}"><span>Unchecked closure</span><span class="num">${e.uncheckedClosure}</span></a></div>`;
+  } else if (kind === "spec" && specById.get(id)) {
+    const s = specById.get(id);
+    ctx = `<div class="side-sec"><div class="side-label">This spec</div>${TRUTH_ORDER.map((k) => `<a class="side-row" href="#/spec/${s.id}"><span>${TRUTH[k].label}</span><span class="num">${s.truth[k] || 0}</span></a>`).join("")}</div>`;
+  }
+  return `${ctx}<div class="side-sec"><div class="side-label">On the desk</div>
+    <a class="side-row" href="#/"><span>Pull requests open</span><span class="num">${PRS.length}</span></a>
+    <a class="side-row" href="#/owed"><span>Human checks</span><span class="num">${(byKind.get("check") || []).length}</span></a>
+    <a class="side-row" href="#/owed"><span>Decisions</span><span class="num">${(byKind.get("decision") || []).length}</span></a>
+    <a class="side-row" href="#/reconcile"><span>Stories to reconcile</span><span class="num">${unrecStories.length}</span></a></div>`;
+}
+
+function render(route) {
+  const [kind, id] = route.parts;
+  const main =
+    kind === "owed" ? owedPage(route)
+    : kind === "reconcile" ? reconcilePage(route)
+    : kind === "library" ? libraryPage(route)
+    : kind === "effort" ? effortPage(id)
+    : kind === "spec" ? specPage(id, route)
+    : home();
+  const nav = [
+    { href: "/", label: "Desk", match: (c) => c === "/" },
+    { href: "/owed", label: "Owed", count: owed.length, match: (c) => c === "/owed" },
+    { href: "/reconcile", label: "Reconcile", count: unrecStories.length, match: (c) => c === "/reconcile" },
+    { href: "/library", label: "Library", match: (c) => c === "/library" },
+  ];
+  return { side: sidebar(nav, route, deskPanel(route), "A · The desk"), main };
+}
+document.addEventListener("input", (ev) => {
+  if (ev.target.id !== "lib-find") return;
+  const q = ev.target.value.trim().toLowerCase();
+  for (const tr of document.querySelectorAll("tr[data-key]")) tr.hidden = !!q && !tr.dataset.key.includes(q);
+});
+boot(render);
+</script>
+</body>
+</html>

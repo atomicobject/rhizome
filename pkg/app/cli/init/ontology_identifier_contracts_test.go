@@ -199,7 +199,7 @@ func applyScaffoldForTest(t *testing.T, root string, ui ownershipUI) syncReport 
 	t.Helper()
 	record, _ := loadGeneratedFiles(root)
 	plan := &filePlan{}
-	require.NoError(t, planTemplateScaffold(root, []string{templateAgenticEngineering}, false, record, plan))
+	require.NoError(t, planTemplateScaffold(root, []string{templateCore, templateAgenticEngineering}, false, record, plan))
 	report, err := applyFilePlan(root, plan, record, ui)
 	require.NoError(t, err)
 	return report

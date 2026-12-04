@@ -13,51 +13,52 @@ governing-specs: {{governing_specs_yaml}}
 
 ## Scope
 
-State the outcome, boundaries, and exclusions.
+<!-- The outcome, its boundaries, and what is excluded. -->
 
 ## Spec Set (Frozen)
 
-Link the exact governing specs with vault-relative paths and record snapshot revisions. List the same specs in `governing-specs` frontmatter.
+<!-- Exact governing spec links with the revision each was frozen at; the same specs as `governing-specs`. -->
 
 ## Stories In Scope (Frozen)
 
-Link selected story and acceptance-criterion block targets with readable aliases. Preserve the selected slice.
-
-## Spec Coverage Checklist
-
-Map each selected obligation to planned work and evidence.
+<!-- Selected story and acceptance-criterion links with readable aliases. -->
 
 ## Plan
 
-Describe current-state gaps, architecture decisions, phases, concrete tasks, affected files, validation, documentation, and exit criteria.
+<!-- The current-state gaps, owning modules and contracts, delivery batches with exit evidence, tests, documentation, and validation. When a person approves the plan, add a Plan Approval section after this one with their name, their words, the date, and the plan revision. -->
 
-## Original Intended Delivery
+## Decisions
 
-Preserve the original intended outcome once execution begins.
+<!-- Optional. One list item per decision, with status, decided, by, and why on continuation lines; an open question is proposed. -->
+
+## Review Ledger
+
+<!-- Optional. One table row per review round: round, reviewer, verdict or score, open findings, head commit. -->
 
 ## Actual Delivered
 
-Record verified delivery, including partial outcomes.
-
-## Execution Notes
-
-Append timestamped UTC second-precision entries for decisions, surprises, learnings, validation, blockers, handoffs, and resumes.
+<!-- Verified outcomes, including partial ones. -->
 
 ## Deviations
 
-Record differences from the frozen plan and scope, with their authority.
+<!-- Each difference from the frozen scope and plan, with its authority. -->
+
+## Owed Checks
+
+<!-- Optional. Checks only a person can do after closure, as open action items that start with a bold kind (for example Click-through) and carry an assignee and, when known, a due date. -->
 
 ## Closure Checklist
 
 - [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
+- [ ] The review stack is finished and each round is in the Review Ledger.
+- [ ] Actual Delivered is verified against the frozen scope.
 - [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
-
-## Compounding Follow-ups
-
-Record recurring friction and the smallest durable improvement.
+- [ ] Every owed check has an assignee.
 
 ## Status
 
-Explain the current state, next unfinished task, and any blocker.
+<!-- The current state, the next unfinished item, and any blocker. -->
+
+## Execution Notes
+
+<!-- Append-only entries with UTC second-precision timestamps: decisions, surprises, validation, blockers, handoffs, and resume points. -->

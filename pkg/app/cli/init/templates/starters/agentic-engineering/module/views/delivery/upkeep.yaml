@@ -1,0 +1,11 @@
+apiVersion: rhizome.view.v1
+id: agentic-engineering.upkeep
+name: Upkeep
+source: { kind: custom, entry: upkeep.tsx }
+mount:
+  kind: standalone
+  group: Agentic Engineering
+  order: 5
+params:
+  - { name: tab, kind: string }
+  - { name: cell, kind: string }

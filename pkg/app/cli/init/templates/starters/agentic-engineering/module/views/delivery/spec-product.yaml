@@ -8,3 +8,4 @@ mount:
   default: true
 params:
   - { name: story, kind: string }
+  - { name: decision, kind: string }

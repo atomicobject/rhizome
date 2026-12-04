@@ -7,3 +7,12 @@ mount:
   hidden: true
 params:
   - { name: stage, kind: string, identity: true }
+  - { name: tab, kind: string }
+  - { name: position, kind: string }
+  - { name: who, kind: string }
+  - { name: group, kind: string }
+  - { name: lens, kind: string }
+  - { name: effort, kind: string }
+  - { name: sort, kind: string }
+  - { name: state, kind: string }
+  - { name: cell, kind: string }

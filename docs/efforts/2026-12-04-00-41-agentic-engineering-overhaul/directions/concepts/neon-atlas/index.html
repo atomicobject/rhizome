@@ -1,0 +1,2320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Delivery · Spec Atlas — Agentic Engineering Concept</title>
+<style>
+/* ==========================================================================
+   Rhizome House Tokens — Concept 2: Spatial Spec Atlas
+   Top-bar + full-width centered cartography layout, light & dark native.
+   ========================================================================== */
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#f5f5f3, #151413);
+  --surface: light-dark(#ffffff, #1c1b1a);
+  --surface-tint: light-dark(#f7f7f5, #22211f);
+  --surface-sunk: light-dark(#f2f1ed, #252422);
+  --surface-strong: light-dark(#e9e8e3, #2f2e2b);
+  --border: light-dark(#e3e2de, #33312f);
+  --border-strong: light-dark(#cfcdc8, #464440);
+  --border-faint: light-dark(#edece9, #292826);
+
+  --text: light-dark(#1f1e1d, #ecebe9);
+  --text-muted: light-dark(#5b5955, #b8b5b0);
+  --text-faint: light-dark(#6b6965, #9c9994);
+
+  --accent: light-dark(#fd4f57, #ff5a62);
+  --accent-soft: light-dark(#ffeaec, #3b2022);
+  --accent-line: light-dark(#fccfd2, #6a2e32);
+  --accent-ink: light-dark(#9c1d24, #ff9096);
+
+  --success: light-dark(#2f8a50, #4cb873);
+  --success-soft: light-dark(#e4f3e8, #17301f);
+  --success-ink: light-dark(#1e6b3b, #7fd69c);
+
+  --warning: light-dark(#c58f2b, #e5b34c);
+  --warning-soft: light-dark(#fbefd4, #362b19);
+  --warning-ink: light-dark(#8a5a0f, #e8c27e);
+
+  --info: light-dark(#007eae, #49c8ff);
+  --info-soft: light-dark(#e1f0f7, #1b2c34);
+  --info-ink: light-dark(#1f6f91, #8ccbe6);
+
+  --link: light-dark(#0b6a66, #75b9b5);
+  --link-line: light-dark(
+    color-mix(in srgb, #16cbc4 45%, transparent),
+    color-mix(in srgb, #75b9b5 45%, transparent)
+  );
+  --focus-ring: light-dark(#c8313a, #ff6b72);
+
+  /* Categorical & series tokens */
+  --series-sat: var(--success);
+  --series-drift: var(--warning);
+  --series-ready: light-dark(#1264df, #63a6ff);
+  --series-draft: light-dark(#8a8682, #8b8781);
+  --series-other: light-dark(#8a8682, #a29d97);
+
+  --kind-tech: light-dark(#1264df, #63a6ff);
+  --kind-prod: light-dark(#9c168e, #df88d5);
+  --kind-exp: light-dark(#d05200, #ff9848);
+  --kind-proc: light-dark(#8a8682, #a29d97);
+  --kind-ops: light-dark(#697900, #c4da36);
+
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --r-sm: 3px;
+  --r: 4px;
+  --r-md: 6px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --shadow-tip: 0 6px 18px light-dark(rgba(31, 30, 29, 0.18), rgba(0, 0, 0, 0.55));
+}
+
+:root[data-appearance="light"] { color-scheme: light; }
+:root[data-appearance="dark"]  { color-scheme: dark; }
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--surface);
+  color: var(--text);
+  font: 14px/1.45 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: light-dark(rgba(11, 106, 102, 0.16), rgba(117, 185, 181, 0.26));
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+button, input, select { font: inherit; color: inherit; }
+
+/* ==========================================================================
+   Top Navigation Frame (distinct from Concept 1's sidebar)
+   ========================================================================== */
+.at-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.at-topbar-inner {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 0 22px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.at-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: none;
+}
+
+.at-brand-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.at-brand-sub {
+  font: 11.5px var(--font-mono);
+  color: var(--text-faint);
+}
+
+.at-nav {
+  display: flex;
+  align-items: stretch;
+  gap: 18px;
+  height: 48px;
+}
+
+.at-nav-btn {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  height: 100%;
+  border-bottom: 2px solid transparent;
+  font-size: 13.5px;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.at-nav-btn:hover { color: var(--text); }
+
+.at-nav-btn[aria-current="page"] {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--text);
+}
+
+.at-topbar-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.at-jump {
+  position: relative;
+}
+
+.at-jump-input {
+  width: 220px;
+  height: 29px;
+  padding: 0 9px 0 27px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-tint);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.at-jump-input:focus { background: var(--surface); border-color: var(--border-strong); }
+
+.at-jump-icon {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-faint);
+  pointer-events: none;
+}
+
+.at-jump-menu {
+  position: absolute;
+  right: 0;
+  top: 33px;
+  width: 320px;
+  max-height: 320px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-tip);
+  padding: 4px;
+  display: none;
+  z-index: 50;
+}
+
+.at-jump-menu.open { display: block; }
+
+.at-jump-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 6px 8px;
+  border-radius: var(--r);
+  text-align: left;
+  cursor: pointer;
+  display: grid;
+  gap: 1px;
+}
+
+.at-jump-item:hover { background: var(--surface-sunk); }
+.at-jump-t { font-size: 13px; font-weight: 500; }
+.at-jump-m { font: 11.5px var(--font-mono); color: var(--text-muted); }
+
+.at-theme-seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 2px;
+  background: var(--surface-tint);
+}
+
+.at-theme-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: 2px 7px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.at-theme-btn[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+  box-shadow: 0 1px 2px light-dark(rgba(0,0,0,0.08), rgba(0,0,0,0.35));
+}
+
+/* ==========================================================================
+   Page Container & Typography
+   ========================================================================== */
+.at-page {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 14px 22px 40px;
+}
+
+.at-page > * + * { margin-top: 16px; }
+
+.at-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.at-head h1 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.at-sub {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  max-width: 82ch;
+}
+
+.at-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.at-section-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.at-caption {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--text-muted);
+  max-width: 84ch;
+}
+
+.at-mono {
+  font: 12px/1.3 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+/* Ink titles with teal hover */
+.link-title {
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+  color: var(--text);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.link-title:hover,
+.link-title:focus-visible {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+
+.link-action {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--link);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.link-action:hover,
+.link-action:focus-visible {
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+
+.at-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: var(--r);
+  padding: 4px 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.at-btn:hover { background: var(--surface-sunk); }
+.at-btn-ask { color: var(--link); }
+.at-btn-ask:hover { border-color: var(--link); }
+
+/* Controls & Segmented bars */
+.at-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  align-items: center;
+  padding: 8px 0 12px;
+  border-top: 1px solid var(--border-faint);
+  border-bottom: 1px solid var(--border);
+}
+
+.at-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 2px;
+  background: var(--surface-tint);
+  gap: 2px;
+}
+
+.at-seg button {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  padding: 3px 9px;
+  border-radius: 3px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.at-seg button:hover { color: var(--text); }
+.at-seg button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px light-dark(rgba(0,0,0,0.08), rgba(0,0,0,0.35));
+}
+
+.at-seg-n { font: 11.5px var(--font-mono); color: var(--text-faint); }
+
+/* Area Tabs */
+.at-areatabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+  border-bottom: 1px solid var(--border);
+}
+
+.at-areatab {
+  appearance: none;
+  border: 0;
+  background: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  padding: 8px 0 9px;
+  font-size: 14px;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.at-areatab:hover { color: var(--text); }
+.at-areatab[aria-selected="true"] {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--text);
+}
+
+/* ==========================================================================
+   Hero Spatial Territory Map + Synchronized Table Twin (AO KB .ak-overmap)
+   ========================================================================== */
+.at-overmap {
+  display: grid;
+  grid-template-columns: minmax(0, 770px) minmax(290px, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.at-map-frame {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-tint);
+  padding: 10px 12px 10px;
+}
+
+.at-map-frame svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.at-edge {
+  stroke: var(--link);
+  stroke-opacity: 0.34;
+  transition: opacity 0.14s var(--ease), stroke-opacity 0.14s var(--ease);
+}
+
+.at-edge.faint {
+  stroke: var(--series-other);
+  stroke-opacity: 0.2;
+}
+
+.at-map-svg[data-hover="true"] .at-edge:not(.lit) {
+  stroke-opacity: 0.06;
+}
+
+.at-map-svg[data-hover="true"] .at-edge.lit {
+  stroke: var(--link);
+  stroke-opacity: 0.92;
+}
+
+.at-node {
+  cursor: pointer;
+  transition: opacity 0.14s var(--ease);
+}
+
+.at-node:focus-visible { outline: none; }
+.at-node-focus { display: none; fill: none; stroke: var(--focus-ring); stroke-width: 2; }
+.at-node:focus-visible .at-node-focus { display: block; }
+.at-node.dim { opacity: 0.18; }
+.at-node.faint { opacity: 0.25; pointer-events: none; }
+
+.at-label {
+  font: 500 12px var(--font-sans);
+  fill: var(--text);
+  paint-order: stroke;
+  stroke: var(--surface-tint);
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
+  pointer-events: none;
+  transition: opacity 0.14s var(--ease);
+}
+
+.at-label.dim { opacity: 0.14; }
+.at-label.lit { font-weight: 600; }
+
+.at-tip {
+  position: absolute;
+  z-index: 30;
+  pointer-events: none;
+  max-width: 310px;
+  padding: 7px 10px;
+  border-radius: var(--r-md);
+  background: var(--text);
+  color: var(--surface);
+  font-size: 12.5px;
+  line-height: 1.4;
+  white-space: pre-line;
+  box-shadow: var(--shadow-tip);
+  transform: translate(-50%, calc(-100% - 10px));
+  display: none;
+}
+
+.at-tip.show { display: block; }
+
+.at-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 15px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-faint);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.at-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.at-swatch i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.at-swatch i.hollow {
+  background: var(--surface);
+  border: 1.75px solid var(--series-other);
+}
+
+.at-swatch i.line {
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--link);
+}
+
+/* Territory Table Twin beside the Map */
+.at-side {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.at-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.at-side-head h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.at-select {
+  height: 27px;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  font-size: 12.5px;
+}
+
+.at-side-list {
+  max-height: 448px;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+}
+
+.at-side-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  padding: 7px 6px;
+  border-bottom: 1px solid var(--border-faint);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.at-side-row:hover,
+.at-side-row.active-hover {
+  background: var(--surface-sunk);
+}
+
+.at-side-title {
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.at-side-row:hover .at-side-title { color: var(--link); }
+
+.at-side-meta {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.at-mini-bar {
+  display: inline-flex;
+  width: 68px;
+  height: 6px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--surface-strong);
+  vertical-align: middle;
+}
+
+.at-mini-bar > span { display: block; height: 100%; }
+
+/* ==========================================================================
+   Matrix Grid (AO KB matrix.tsx style)
+   ========================================================================== */
+.at-matrix-wrap { overflow-x: auto; }
+
+.at-matrix {
+  border-collapse: separate;
+  border-spacing: 3px;
+  width: 100%;
+  font-size: 13px;
+}
+
+.at-matrix th {
+  padding: 5px 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  text-align: center;
+  vertical-align: bottom;
+}
+
+.at-matrix th.row-h { text-align: left; min-width: 130px; }
+.at-matrix th.group-h {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom: 2px solid var(--border-strong);
+  padding-bottom: 4px;
+}
+
+.at-matrix tbody th {
+  text-align: left;
+  color: var(--text);
+  font-weight: 500;
+  padding: 6px 8px;
+  border-radius: var(--r);
+}
+
+.at-matrix td {
+  height: 32px;
+  min-width: 72px;
+  padding: 0;
+  border-radius: var(--r);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.at-matrix td button {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-weight: 500;
+  cursor: pointer;
+  border-radius: var(--r);
+}
+
+.at-matrix td button:hover {
+  outline: 1px solid var(--text-muted);
+  outline-offset: -1px;
+}
+
+.at-matrix td.empty {
+  color: var(--text-faint);
+  background: var(--surface-tint);
+}
+
+/* Standard tables */
+.at-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.at-table th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  padding: 6px 10px 7px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.at-table td {
+  padding: 8px 10px 8px 0;
+  border-bottom: 1px solid var(--border-faint);
+  vertical-align: top;
+}
+
+.at-table tbody tr:hover { background: var(--surface-tint); }
+.at-num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.at-nowrap { white-space: nowrap; }
+
+/* Tags */
+.at-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.at-tag-ok { color: var(--success-ink); background: var(--success-soft); border-color: color-mix(in srgb, var(--success) 38%, var(--border)); }
+.at-tag-warn { color: var(--warning-ink); background: var(--warning-soft); border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); }
+.at-tag-risk { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent-line); }
+.at-tag-ill { border-style: dashed; border-color: var(--border-strong); background: var(--surface-sunk); }
+
+/* Scoped Pair on Spec Record Page (AO KB pattern) */
+.at-scoped-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: stretch;
+}
+
+.at-panel-box {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-tint);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: relative;
+}
+
+.at-panel-box h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.at-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px 18px;
+  margin: 0;
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--border-faint);
+  border-bottom: 1px solid var(--border);
+}
+
+.at-facts dt { font-size: 12px; color: var(--text-muted); }
+.at-facts dd { margin: 2px 0 0; font-size: 13.5px; font-weight: 500; }
+
+/* Illustrative block */
+.at-illustrative {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-tint);
+  padding: 12px 14px;
+}
+
+/* Traceability 4-column explorer */
+.at-trace-wrap {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-tint);
+  padding: 14px;
+  overflow-x: auto;
+}
+
+.at-trace-wrap svg { display: block; width: 100%; height: auto; }
+
+/* Non-blocking request drawer */
+.at-drawer {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  width: 470px;
+  max-width: calc(100vw - 40px);
+  z-index: 60;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-tip);
+  padding: 12px 14px;
+  display: none;
+  gap: 8px;
+}
+
+.at-drawer.open { display: grid; }
+.at-drawer pre {
+  margin: 0;
+  padding: 9px 10px;
+  background: var(--surface-sunk);
+  border: 1px solid var(--border-faint);
+  border-radius: var(--r);
+  font: 12px/1.45 var(--font-mono);
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+@media (max-width: 1020px) {
+  .at-overmap { grid-template-columns: 1fr; }
+  .at-scoped-pair { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<header class="at-topbar">
+  <div class="at-topbar-inner">
+    <div class="at-brand">
+      <p class="at-brand-title">Delivery · Spec Atlas</p>
+      <span class="at-brand-sub">Concept 2</span>
+    </div>
+    <nav class="at-nav" aria-label="Atlas areas">
+      <button class="at-nav-btn" data-nav="home" aria-current="page">Territory</button>
+      <button class="at-nav-btn" data-nav="area">Matrix &amp; Trace</button>
+      <button class="at-nav-btn" data-nav="spec">Spec Record</button>
+      <button class="at-nav-btn" data-nav="effort">Effort Record</button>
+    </nav>
+    <div class="at-topbar-right">
+      <div class="at-jump">
+        <svg class="at-jump-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.8"></circle>
+          <path d="M10.7 10.7L14 14" stroke-linecap="round"></path>
+        </svg>
+        <input id="jump-input" class="at-jump-input" type="search" placeholder="Jump to SPEC or effort…" aria-label="Jump to spec or effort" autocomplete="off" />
+        <div id="jump-menu" class="at-jump-menu" role="listbox"></div>
+      </div>
+      <div class="at-theme-seg" role="group" aria-label="Appearance">
+        <button class="at-theme-btn" data-theme-set="auto" aria-pressed="true">Auto</button>
+        <button class="at-theme-btn" data-theme-set="light" aria-pressed="false">Light</button>
+        <button class="at-theme-btn" data-theme-set="dark" aria-pressed="false">Dark</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main id="app" class="at-page"></main>
+
+<aside id="at-drawer" class="at-drawer" aria-label="Agent request draft">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <strong id="at-drawer-title" style="font-size:13.5px">Draft request</strong>
+    <button class="at-btn" id="at-drawer-close" type="button">Close</button>
+  </div>
+  <pre id="at-drawer-pre"></pre>
+  <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-muted)">
+    <span>Routes via SendToChatButton (mode="draft")</span>
+    <button class="at-btn at-btn-ask" id="at-drawer-copy" type="button">Copy prompt</button>
+  </div>
+</aside>
+
+<script src="../../data/ae-data.js"></script>
+<script>
+(function () {
+  "use strict";
+  const RAW = window.AE_DATA;
+  if (!RAW) {
+    document.getElementById("app").innerHTML = "<p>Could not load ../../../data/ae-data.js</p>";
+    return;
+  }
+
+  /* ------------------------------------------------------------------------
+     1. Real Data Model, Graph Edges & Deterministic Spatial Layout
+     ------------------------------------------------------------------------ */
+  const specs = RAW.specs.slice();
+  const efforts = RAW.efforts.slice();
+  const stories = RAW.stories.slice();
+  const effortAI = RAW.actionItems.filter(a => (a.notePath || "").startsWith("docs/efforts/"));
+
+  const specById = new Map(specs.map(s => [s.id, s]));
+  const specByPath = new Map(specs.map(s => [s.ref.path, s]));
+  const effortById = new Map(efforts.map(e => [e.id, e]));
+  const effortByPath = new Map(efforts.map(e => [e.ref.path, e]));
+
+  const storiesBySpec = new Map();
+  const storiesByEffort = new Map();
+
+  for (const st of stories) {
+    const sp = specByPath.get(st.ref.path) || null;
+    st._spec = sp;
+    st._efforts = (st.efforts || []).map(x => effortById.get(x.id)).filter(Boolean);
+    st._completeEfforts = st._efforts.filter(e => e.status === "complete");
+    st._drifted = st._completeEfforts.length > 0 && st.status !== "satisfied";
+    if (sp) {
+      if (!storiesBySpec.has(sp.id)) storiesBySpec.set(sp.id, []);
+      storiesBySpec.get(sp.id).push(st);
+    }
+    for (const e of st._efforts) {
+      if (!storiesByEffort.has(e.id)) storiesByEffort.set(e.id, []);
+      storiesByEffort.get(e.id).push(st);
+    }
+  }
+
+  const openAIByEffort = new Map();
+  for (const a of effortAI) {
+    const e = effortByPath.get(a.notePath);
+    if (!e || a.done) continue;
+    if (!openAIByEffort.has(e.id)) openAIByEffort.set(e.id, []);
+    openAIByEffort.get(e.id).push(a);
+  }
+
+  const effortsBySpec = new Map();
+  const coEdgesMap = new Map(); // "SPEC-A--SPEC-B" => { a, b, efforts: [] }
+
+  for (const e of efforts) {
+    e._date = (e.createdAt || "").slice(0, 10);
+    e._ms = Date.parse(e.createdAt || "2026-10-05T00:00:00Z");
+    e._stories = storiesByEffort.get(e.id) || [];
+    e._driftedStories = e._stories.filter(s => s._drifted);
+    e._openAI = openAIByEffort.get(e.id) || [];
+
+    const govIds = [...new Set((e.governingSpecs || []).map(g => g.id).filter(id => specById.has(id)))];
+    const allIds = new Set(govIds);
+    for (const st of e._stories) if (st._spec) allIds.add(st._spec.id);
+    e._specIds = [...allIds];
+
+    for (const sid of allIds) {
+      if (!effortsBySpec.has(sid)) effortsBySpec.set(sid, []);
+      effortsBySpec.get(sid).push(e);
+    }
+
+    // Co-governed edges: strictly from authored governingSpecs
+    for (let i = 0; i < govIds.length; i++) {
+      for (let j = i + 1; j < govIds.length; j++) {
+        const pair = [govIds[i], govIds[j]].sort();
+        const k = pair[0] + "--" + pair[1];
+        if (!coEdgesMap.has(k)) coEdgesMap.set(k, { a: pair[0], b: pair[1], efforts: [] });
+        coEdgesMap.get(k).efforts.push(e);
+      }
+    }
+  }
+
+  const neighborsBySpec = new Map();
+  const coEdges = [...coEdgesMap.values()];
+  for (const edge of coEdges) {
+    if (!neighborsBySpec.has(edge.a)) neighborsBySpec.set(edge.a, new Set());
+    if (!neighborsBySpec.has(edge.b)) neighborsBySpec.set(edge.b, new Set());
+    neighborsBySpec.get(edge.a).add(edge.b);
+    neighborsBySpec.get(edge.b).add(edge.a);
+  }
+
+  const KINDS = ["Technical", "Product", "Experience", "Process", "Operations"];
+  for (const sp of specs) {
+    const sts = storiesBySpec.get(sp.id) || [];
+    sp._stories = sts;
+    sp._efforts = (effortsBySpec.get(sp.id) || []).slice().sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+    sp._sat = sts.filter(s => s.status === "satisfied").length;
+    sp._drift = sts.filter(s => s._drifted).length;
+    sp._ready = sts.filter(s => !s._drifted && s.status === "ready").length;
+    sp._draft = sts.filter(s => !s._drifted && s.status === "draft").length;
+    sp._kind = sp.ref.typeName.replace(/Spec$/, "");
+    sp._neighbors = [...(neighborsBySpec.get(sp.id) || [])];
+    sp._weight = sts.length + sp._efforts.length * 2;
+  }
+
+  // Deterministic force + collision-separation layout for all 67 worked specs
+  const MAP_W = 760;
+  const MAP_H = 428;
+  const workedSpecs = specs.filter(s => s._efforts.length > 0).sort((a, b) => b._neighbors.length - a._neighbors.length || b._weight - a._weight || a.id.localeCompare(b.id));
+
+  function buildTerritoryLayout(nodesList, edgesList) {
+    const maxW = Math.max(...nodesList.map(s => s._weight), 1);
+    const idxById = new Map();
+    const nodes = nodesList.map((sp, i) => {
+      idxById.set(sp.id, i);
+      const r = 5 + 14.5 * Math.sqrt(Math.max(1, sp._weight) / maxW);
+      // Deterministic golden-angle initialization stretched across landscape aspect
+      const connected = sp._neighbors.length > 0;
+      const angle = i * 2.399963229728653;
+      const dist = connected ? 32 + Math.sqrt(i + 1) * 32 : 195 + (i % 15) * 9;
+      return {
+        id: sp.id,
+        sp,
+        r,
+        x: MAP_W / 2 + Math.cos(angle) * dist * 1.65,
+        y: MAP_H / 2 + Math.sin(angle) * dist * 0.72,
+        vx: 0,
+        vy: 0
+      };
+    });
+
+    const edges = [];
+    for (const e of edgesList) {
+      if (idxById.has(e.a) && idxById.has(e.b)) {
+        edges.push({ a: idxById.get(e.a), b: idxById.get(e.b), weight: e.efforts.length, efforts: e.efforts });
+      }
+    }
+
+    // Landscape-aware spring-electric simulation (200 deterministic iterations)
+    for (let iter = 0; iter < 200; iter++) {
+      const cool = 1 - iter / 230;
+      for (let i = 0; i < nodes.length; i++) {
+        const u = nodes[i];
+        // Stronger vertical pull than horizontal pull keeps cluster wide & legible
+        u.vx += (MAP_W / 2 - u.x) * 0.0045;
+        u.vy += (MAP_H / 2 - u.y) * 0.0155;
+        for (let j = i + 1; j < nodes.length; j++) {
+          const v = nodes[j];
+          let dx = u.x - v.x;
+          let dy = u.y - v.y;
+          let d2 = dx * dx + dy * dy;
+          if (d2 < 0.01) { dx = 0.5; dy = 0.5; d2 = 0.5; }
+          const d = Math.sqrt(d2);
+          const minSep = u.r + v.r + 22;
+          let rep = 1450 / (d2 + 160);
+          if (d < minSep) rep += (minSep - d) * 0.36;
+          const fx = (dx / d) * rep;
+          const fy = (dy / d) * rep;
+          u.vx += fx; u.vy += fy;
+          v.vx -= fx; v.vy -= fy;
+        }
+      }
+      for (const e of edges) {
+        const u = nodes[e.a], v = nodes[e.b];
+        const dx = v.x - u.x, dy = v.y - u.y;
+        const d = Math.sqrt(dx * dx + dy * dy) || 1;
+        const target = Math.max(u.r + v.r + 32, 82 - Math.min(20, e.weight * 6));
+        const pull = (d - target) * 0.02 * Math.min(2, 0.8 + e.weight * 0.35);
+        const fx = (dx / d) * pull;
+        const fy = (dy / d) * pull;
+        u.vx += fx; u.vy += fy;
+        v.vx -= fx; v.vy -= fy;
+      }
+      for (const n of nodes) {
+        n.vx *= 0.72;
+        n.vy *= 0.72;
+        n.x += n.vx * cool;
+        n.y += n.vy * cool;
+      }
+    }
+
+    // Final hard collision separation pass with generous whitespace
+    for (let pass = 0; pass < 36; pass++) {
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          const u = nodes[i], v = nodes[j];
+          const dx = u.x - v.x, dy = u.y - v.y;
+          const d = Math.sqrt(dx * dx + dy * dy) || 0.01;
+          const minD = u.r + v.r + 12;
+          if (d < minD) {
+            const push = (minD - d) * 0.52;
+            u.x += (dx / d) * push; u.y += (dy / d) * push;
+            v.x -= (dx / d) * push; v.y -= (dy / d) * push;
+          }
+        }
+      }
+    }
+
+    // Fit cleanly into landscape viewport with safe horizontal & vertical margins
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const n of nodes) {
+      minX = Math.min(minX, n.x - n.r);
+      maxX = Math.max(maxX, n.x + n.r);
+      minY = Math.min(minY, n.y - n.r);
+      maxY = Math.max(maxY, n.y + n.r);
+    }
+    const padX = 56, padY = 28;
+    const spanX = Math.max(1, maxX - minX);
+    const spanY = Math.max(1, maxY - minY);
+    const sx = (MAP_W - padX * 2) / spanX;
+    const sy = (MAP_H - padY * 2) / spanY;
+    const scaleX = Math.min(sx, sy * 1.42);
+    const scaleY = Math.min(sy, sx);
+    const offX = (MAP_W - spanX * scaleX) / 2 - minX * scaleX;
+    const offY = (MAP_H - spanY * scaleY) / 2 - minY * scaleY;
+
+    for (const n of nodes) {
+      n.x = n.x * scaleX + offX;
+      n.y = n.y * scaleY + offY;
+    }
+
+    // Greedy non-overlapping label placement that checks BOTH other labels AND other node circles
+    const placedBoxes = [];
+    const labelPriority = nodes.slice().sort((a, b) =>
+      (b.sp._efforts.length * 3 + b.sp._drift * 2 + b.sp._neighbors.length) -
+      (a.sp._efforts.length * 3 + a.sp._drift * 2 + a.sp._neighbors.length)
+    );
+    const labeledIds = new Set();
+    for (const n of labelPriority) {
+      if (labeledIds.size >= 14) break;
+      const text = shortTitle(n.sp.title, 22);
+      const bw = text.length * 6.3 + 8;
+      const bh = 15;
+      const candidates = [
+        { lx: n.x - bw / 2, ly: n.y - n.r - 17 },
+        { lx: n.x - bw / 2, ly: n.y + n.r + 4 },
+        { lx: n.x + n.r + 5, ly: n.y - 7 },
+        { lx: n.x - n.r - bw - 5, ly: n.y - 7 }
+      ];
+      for (const c of candidates) {
+        const lx = Math.max(8, Math.min(MAP_W - bw - 8, c.lx));
+        const ly = Math.max(6, Math.min(MAP_H - bh - 6, c.ly));
+        const box = { x1: lx, y1: ly, x2: lx + bw, y2: ly + bh };
+        const hitsLabel = placedBoxes.some(b => !(box.x2 + 4 < b.x1 || box.x1 - 4 > b.x2 || box.y2 + 3 < b.y1 || box.y1 - 3 > b.y2));
+        if (hitsLabel) continue;
+        const hitsNode = nodes.some(other => {
+          if (other.id === n.id) return false;
+          const cx = Math.max(box.x1, Math.min(other.x, box.x2));
+          const cy = Math.max(box.y1, Math.min(other.y, box.y2));
+          const dx = other.x - cx, dy = other.y - cy;
+          return dx * dx + dy * dy < (other.r + 3) * (other.r + 3);
+        });
+        if (!hitsNode) {
+          placedBoxes.push(box);
+          n.label = { text, x: lx + bw / 2, y: ly + 11.5 };
+          labeledIds.add(n.id);
+          break;
+        }
+      }
+    }
+
+    const byId = new Map(nodes.map(n => [n.id, n]));
+    return { nodes, edges, byId };
+  }
+
+  function shortTitle(t, max) {
+    return t.length > max ? t.slice(0, max - 1) + "…" : t;
+  }
+
+  const LAYOUT = buildTerritoryLayout(workedSpecs, coEdges);
+
+  // Shared 2026 Effort Time Axis (with axis break between Jul and Sep, AO KB timeline style)
+  const sortedEffortDates = efforts.map(e => e._ms).sort((a, b) => a - b);
+  const T_EARLY_START = Date.parse("2026-04-20T00:00:00Z");
+  const T_EARLY_END   = Date.parse("2026-07-25T00:00:00Z");
+  const T_MAIN_START  = Date.parse("2026-09-01T00:00:00Z");
+  const T_MAIN_END    = Date.parse("2026-12-06T00:00:00Z");
+
+  function timeToU(ms) {
+    if (ms <= T_EARLY_END) {
+      return 0.02 + Math.max(0, Math.min(1, (ms - T_EARLY_START) / (T_EARLY_END - T_EARLY_START))) * 0.14;
+    }
+    return 0.22 + Math.max(0, Math.min(1, (ms - T_MAIN_START) / (T_MAIN_END - T_MAIN_START))) * 0.76;
+  }
+
+  /* ------------------------------------------------------------------------
+     2. UI State
+     ------------------------------------------------------------------------ */
+  const state = {
+    view: "home",        // home | area | spec | effort
+    areaTab: "matrix",   // matrix | trace | expeditions
+    mapScope: "worked",  // worked | cogoverned | drifted
+    kindFilter: "all",
+    sideSort: "efforts", // efforts | drift | stories | updated
+    matrixSearch: "",
+    matrixHealth: "all", // all | drifted | active_worked | active_unworked | archived
+    specId: "SPEC-0127",
+    effortId: "EFF-2026-11-22-11-38",
+    traceSpecId: "SPEC-0127"
+  };
+
+  function navigate(view, opts = {}) {
+    state.view = view;
+    if (opts.areaTab) state.areaTab = opts.areaTab;
+    if (opts.kindFilter !== undefined) state.kindFilter = opts.kindFilter;
+    if (opts.matrixHealth !== undefined) state.matrixHealth = opts.matrixHealth;
+    if (opts.specId) { state.specId = opts.specId; state.traceSpecId = opts.specId; }
+    if (opts.effortId) state.effortId = opts.effortId;
+    render();
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function fmtDate(iso) {
+    if (!iso) return "—";
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+    if (!m) return iso;
+    const mo = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    return mo[+m[2] - 1] + " " + (+m[3]) + ", " + m[1];
+  }
+
+  function openDrawer(title, text) {
+    document.getElementById("at-drawer-title").textContent = title;
+    document.getElementById("at-drawer-pre").textContent = text;
+    document.getElementById("at-drawer").classList.add("open");
+  }
+
+  /* ------------------------------------------------------------------------
+     3. SVG Node Donut Ring Renderer (AO KB map.tsx geometry)
+     ------------------------------------------------------------------------ */
+  function renderNodeGlyph(n, opts = {}) {
+    const sp = n.sp;
+    const total = sp._stories.length;
+    const scale = opts.scale || 1;
+    const r = n.r;
+
+    let body = "";
+    if (opts.faint) {
+      body = `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r.toFixed(1)}" fill="var(--series-other)" opacity="0.3"></circle>`;
+    } else if (total === 0) {
+      body = `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r.toFixed(1)}" fill="var(--surface)" stroke="var(--series-other)" stroke-width="${(1.75 * scale).toFixed(2)}"></circle>`;
+    } else {
+      const rr = r * 0.66;
+      const sw = r * 0.68;
+      const C = 2 * Math.PI * rr;
+      const parts = [
+        { v: sp._sat,   color: "var(--series-sat)" },
+        { v: sp._drift, color: "var(--series-drift)" },
+        { v: sp._ready, color: "var(--series-ready)" },
+        { v: sp._draft, color: "var(--series-draft)" }
+      ].filter(p => p.v > 0);
+      const gap = parts.length > 1 ? Math.min(1.8 * scale, C * 0.04) : 0;
+      let offset = 0;
+      const arcs = parts.map(p => {
+        const len = (C * p.v) / total;
+        const dash = `${Math.max(0.5, len - gap).toFixed(2)} ${(C - len + gap).toFixed(2)}`;
+        const at = (-offset).toFixed(2);
+        offset += len;
+        return `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${rr.toFixed(2)}" fill="none" stroke="${p.color}" stroke-width="${sw.toFixed(2)}" stroke-dasharray="${dash}" stroke-dashoffset="${at}"></circle>`;
+      }).join("");
+      body = `<g transform="rotate(-90 ${n.x.toFixed(1)} ${n.y.toFixed(1)})">${arcs}</g>`;
+    }
+
+    const ring = opts.ring
+      ? `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${(r + 3.5 * scale).toFixed(1)}" fill="none" stroke="var(--text)" stroke-width="${(2 * scale).toFixed(2)}"></circle>`
+      : "";
+    const focus = `<circle class="at-node-focus" cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${(r + 4 * scale).toFixed(1)}"></circle>`;
+    const hit = `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${(r + 5 * scale).toFixed(1)}" fill="transparent"></circle>`;
+    return hit + body + ring + focus;
+  }
+
+  function specTooltip(sp) {
+    const storyLine = sp._stories.length
+      ? `${sp._sat} satisfied · ${sp._drift} drifted · ${sp._ready} ready · ${sp._draft} draft (${sp._stories.length} stories)`
+      : "Requirements-only spec (0 user stories)";
+    return `${sp.id} · ${sp.title}\n${sp._kind}Spec · ${sp._efforts.length} linked efforts · ${sp._neighbors.length} co-governed neighbors\n${storyLine}`;
+  }
+
+  /* ------------------------------------------------------------------------
+     4. View 1: Home ("Territory")
+     ------------------------------------------------------------------------ */
+  function renderHome() {
+    const activeCount = specs.filter(s => s.specStatus === "active").length;
+    const cogovCount = workedSpecs.filter(s => s._neighbors.length > 0).length;
+    const driftWorkedCount = workedSpecs.filter(s => s._drift > 0).length;
+
+    const visibleNodes = LAYOUT.nodes.filter(n => {
+      if (state.mapScope === "cogoverned" && n.sp._neighbors.length === 0) return false;
+      if (state.mapScope === "drifted" && n.sp._drift === 0) return false;
+      if (state.kindFilter !== "all" && n.sp._kind !== state.kindFilter) return false;
+      return true;
+    });
+    const visibleSet = new Set(visibleNodes.map(n => n.id));
+
+    const sideNodes = visibleNodes.slice().sort((a, b) => {
+      if (state.sideSort === "drift") return b.sp._drift - a.sp._drift || b.sp._efforts.length - a.sp._efforts.length;
+      if (state.sideSort === "stories") return b.sp._stories.length - a.sp._stories.length || b.sp._efforts.length - a.sp._efforts.length;
+      if (state.sideSort === "updated") return (b.sp.lastUpdated || "").localeCompare(a.sp.lastUpdated || "");
+      return b.sp._efforts.length - a.sp._efforts.length || b.sp._drift - a.sp._drift;
+    });
+
+    const edgesSvg = LAYOUT.edges.map(e => {
+      const u = LAYOUT.nodes[e.a], v = LAYOUT.nodes[e.b];
+      const both = visibleSet.has(u.id) && visibleSet.has(v.id);
+      return `<line class="at-edge ${both ? "" : "faint"}" data-ea="${esc(u.id)}" data-eb="${esc(v.id)}"
+        x1="${u.x.toFixed(1)}" y1="${u.y.toFixed(1)}" x2="${v.x.toFixed(1)}" y2="${v.y.toFixed(1)}"
+        stroke-width="${Math.min(3, 1 + e.weight * 0.55).toFixed(2)}"></line>`;
+    }).join("");
+
+    const nodesSvg = LAYOUT.nodes.map((n, idx) => {
+      const on = visibleSet.has(n.id);
+      return `<g class="at-node ${on ? "" : "faint"}" data-node-id="${esc(n.id)}"
+        tabindex="${on && idx === 0 ? "0" : "-1"}" role="button"
+        data-tip="${esc(specTooltip(n.sp))}"
+        aria-label="${esc(n.sp.id + " " + n.sp.title)}">
+        ${renderNodeGlyph(n, { faint: !on })}
+      </g>`;
+    }).join("");
+
+    const labelsSvg = LAYOUT.nodes.filter(n => n.label && visibleSet.has(n.id)).map(n =>
+      `<text class="at-label" data-label-id="${esc(n.id)}" x="${n.label.x.toFixed(1)}" y="${n.label.y.toFixed(1)}" text-anchor="middle">${esc(n.label.text)}</text>`
+    ).join("");
+
+    // Matrix data: Spec Family × Delivery Health
+    const matrixCols = [
+      { key: "active_worked",   label: "Worked",    group: "Spec status",  tone: "info",  fn: list => list.filter(s => s.specStatus === "active" && s._efforts.length > 0).length,  health: "active_worked" },
+      { key: "active_unworked", label: "No effort", group: "Spec status",  tone: "muted", fn: list => list.filter(s => s.specStatus === "active" && s._efforts.length === 0).length, health: "active_unworked" },
+      { key: "archived",        label: "Archived",  group: "Spec status",  tone: "muted", fn: list => list.filter(s => s.specStatus !== "active").length,                             health: "archived" },
+      { key: "sat",             label: "Satisfied", group: "Story truth",  tone: "ok",    fn: list => list.reduce((a, s) => a + s._sat, 0),                                           health: "all" },
+      { key: "drift",           label: "Drifted",   group: "Story truth",  tone: "warn",  fn: list => list.reduce((a, s) => a + s._drift, 0),                                         health: "drifted" },
+      { key: "ready",           label: "Ready",     group: "Story truth",  tone: "info",  fn: list => list.reduce((a, s) => a + s._ready, 0),                                         health: "all" },
+      { key: "draft",           label: "Draft",     group: "Story truth",  tone: "muted", fn: list => list.reduce((a, s) => a + s._draft, 0),                                         health: "all" }
+    ];
+
+    const colMax = {};
+    for (const c of matrixCols) {
+      colMax[c.key] = Math.max(1, ...KINDS.map(k => c.fn(specs.filter(s => s._kind === k))));
+    }
+
+    function cellBg(tone, val, max) {
+      if (!val) return "";
+      const pct = Math.round(12 + (val / max) * 36);
+      const base = tone === "ok" ? "var(--success)"
+        : tone === "warn" ? "var(--warning)"
+        : tone === "info" ? "var(--series-ready)"
+        : "var(--series-other)";
+      return `background: color-mix(in srgb, ${base} ${pct}%, var(--surface))`;
+    }
+
+    return `
+      <header class="at-head">
+        <div>
+          <h1>Spec Territory</h1>
+          <p class="at-sub">
+            Specifications as a spatial map: ${specs.length} specs (${activeCount} active), ${workedSpecs.length} connected to efforts, ${coEdges.length} co-governed pairs derived solely from <code>governing-specs</code>.
+          </p>
+        </div>
+        <button class="link-action" data-nav="area" type="button">Open full matrix &amp; traceability →</button>
+      </header>
+
+      <div class="at-controls" aria-label="Territory filters">
+        <div class="at-seg" role="group" aria-label="Map scope">
+          <button type="button" data-map-scope="worked" aria-pressed="${state.mapScope === "worked"}">Worked territory <span class="at-seg-n">${workedSpecs.length}</span></button>
+          <button type="button" data-map-scope="cogoverned" aria-pressed="${state.mapScope === "cogoverned"}">Co-governed web <span class="at-seg-n">${cogovCount}</span></button>
+          <button type="button" data-map-scope="drifted" aria-pressed="${state.mapScope === "drifted"}">With story drift <span class="at-seg-n">${driftWorkedCount}</span></button>
+        </div>
+        <div class="at-seg" role="group" aria-label="Spec kind">
+          <button type="button" data-kind="all" aria-pressed="${state.kindFilter === "all"}">All kinds</button>
+          ${KINDS.filter(k => k !== "Process").map(k => `
+            <button type="button" data-kind="${k}" aria-pressed="${state.kindFilter === k}">${k}</button>
+          `).join("")}
+        </div>
+      </div>
+
+      <section aria-labelledby="sec-map">
+        <div class="at-section-head">
+          <h2 id="sec-map">Co-evolution map</h2>
+          <span class="at-mono">${visibleNodes.length} specs in view · ${specs.length - workedSpecs.length} specs with 0 efforts omitted from graph (shown in matrix below)</span>
+        </div>
+        <div class="at-overmap">
+          <div class="at-map-frame" id="territory-map-box">
+            <div id="map-tip" class="at-tip" role="tooltip"></div>
+            <svg class="at-map-svg" id="territory-svg" viewBox="0 0 ${MAP_W} ${MAP_H}" role="img"
+              aria-label="Spec co-evolution territory map. Arrow keys cycle specs; Enter opens a spec record.">
+              <g>${edgesSvg}</g>
+              <g>${nodesSvg}</g>
+              <g>${labelsSvg}</g>
+            </svg>
+            <div class="at-legend">
+              <span class="at-swatch"><i style="background:var(--series-sat)"></i>Satisfied</span>
+              <span class="at-swatch"><i style="background:var(--series-drift)"></i>Delivered, not satisfied (drift)</span>
+              <span class="at-swatch"><i style="background:var(--series-ready)"></i>Unstarted ready</span>
+              <span class="at-swatch"><i style="background:var(--series-draft)"></i>Unstarted draft</span>
+              <span class="at-swatch"><i class="hollow"></i>Requirements-only (0 stories)</span>
+              <span class="at-swatch"><i class="line"></i>Shared governing effort</span>
+            </div>
+            <p class="at-caption" style="margin:6px 0 0;font-size:12px">
+              Encoding: circle radius follows <code>stories + 2 × efforts</code>; donut arcs divide a spec's stories by delivery truth; lines connect specs co-governed by at least one shared effort. Positions are deterministic and reused on every Spec Record page.
+            </p>
+          </div>
+
+          <div class="at-side" aria-label="Territory index table twin">
+            <div class="at-side-head">
+              <h3>Territory index (${sideNodes.length})</h3>
+              <select class="at-select" id="side-sort" aria-label="Sort territory index">
+                <option value="efforts" ${state.sideSort==="efforts"?"selected":""}>Most efforts</option>
+                <option value="drift" ${state.sideSort==="drift"?"selected":""}>Most story drift</option>
+                <option value="stories" ${state.sideSort==="stories"?"selected":""}>Most stories</option>
+                <option value="updated" ${state.sideSort==="updated"?"selected":""}>Recently updated</option>
+              </select>
+            </div>
+            <div class="at-side-list" id="territory-side-list">
+              ${sideNodes.map(n => {
+                const sp = n.sp;
+                const tot = sp._stories.length;
+                const satP = tot ? (sp._sat / tot) * 100 : 0;
+                const drfP = tot ? (sp._drift / tot) * 100 : 0;
+                const rdyP = tot ? (sp._ready / tot) * 100 : 0;
+                return `
+                  <div class="at-side-row" data-side-id="${esc(sp.id)}" data-open-spec="${esc(sp.id)}" tabindex="0" role="button">
+                    <span class="at-side-title">${esc(sp.title)}</span>
+                    <span class="at-mono">${esc(sp.id)}</span>
+                    <div class="at-side-meta">
+                      ${tot ? `<span class="at-mini-bar" aria-hidden="true">
+                        <span style="width:${satP.toFixed(1)}%;background:var(--series-sat)"></span>
+                        <span style="width:${drfP.toFixed(1)}%;background:var(--series-drift)"></span>
+                        <span style="width:${rdyP.toFixed(1)}%;background:var(--series-ready)"></span>
+                      </span>` : `<span>0 stories</span>`}
+                      <span>${sp._efforts.length} eff</span>
+                      ${sp._drift ? `<span style="color:var(--warning-ink);font-weight:500">${sp._drift} drift</span>` : ""}
+                      <span style="margin-left:auto">${sp._neighbors.length} links</span>
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="sec-matrix">
+        <div class="at-section-head">
+          <h2 id="sec-matrix">Holdings &amp; contract health by spec family</h2>
+          <span class="at-mono">Click any cell to open that exact slice in Matrix &amp; Trace</span>
+        </div>
+        <p class="at-caption">
+          Covers all ${specs.length} specs and ${stories.length} stories. Notice that all 12 ProcessSpecs are archived, while 50 active specs have no linked effort yet and 120 delivered stories remain unsynchronized.
+        </p>
+        <div class="at-matrix-wrap">
+          <table class="at-matrix" role="grid" aria-label="Spec family by delivery health matrix">
+            <thead>
+              <tr>
+                <th rowspan="2" class="row-h">Spec family</th>
+                <th colspan="3" class="group-h">Specifications (${specs.length})</th>
+                <th colspan="4" class="group-h">User stories (${stories.length})</th>
+              </tr>
+              <tr>
+                ${matrixCols.map(c => `<th>${esc(c.label)}</th>`).join("")}
+              </tr>
+            </thead>
+            <tbody>
+              ${KINDS.map(k => {
+                const list = specs.filter(s => s._kind === k);
+                return `
+                  <tr>
+                    <th scope="row">${esc(k)} <span class="at-mono" style="margin-left:4px">${list.length}</span></th>
+                    ${matrixCols.map(c => {
+                      const val = c.fn(list);
+                      if (!val) return `<td class="empty">0</td>`;
+                      return `<td style="${cellBg(c.tone, val, colMax[c.key])}">
+                        <button type="button" data-matrix-drill="${esc(k)}|${esc(c.health)}" aria-label="${esc(k + " " + c.label + ": " + val)}">${val}</button>
+                      </td>`;
+                    }).join("")}
+                  </tr>
+                `;
+              }).join("")}
+              <tr>
+                <th scope="row" style="border-top:1px solid var(--border)">All families <span class="at-mono" style="margin-left:4px">${specs.length}</span></th>
+                ${matrixCols.map(c => {
+                  const val = c.fn(specs);
+                  return `<td style="border-top:1px solid var(--border);font-weight:600">
+                    <button type="button" data-matrix-drill="all|${esc(c.health)}">${val}</button>
+                  </td>`;
+                }).join("")}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `;
+  }
+
+  /* ------------------------------------------------------------------------
+     5. View 2: Area Page ("Matrix & Trace" with underline AreaTabs)
+     ------------------------------------------------------------------------ */
+  function renderTraceSVG(sp) {
+    const sts = sp._stories.slice(0, 8);
+    const effs = sp._efforts.slice(0, 6);
+    const W = 1120;
+    const rows = Math.max(sts.length, effs.length, 3);
+    const H = Math.max(250, 72 + rows * 44);
+
+    const colX = [16, 265, 575, 865];
+    const colW = [206, 264, 244, 238];
+
+    const specBoxY = Math.round(H / 2 - 36);
+    const storyY = i => 56 + i * ((H - 80) / Math.max(1, sts.length));
+    const effY = i => 56 + i * ((H - 80) / Math.max(1, effs.length));
+
+    const effPos = new Map();
+    effs.forEach((e, i) => effPos.set(e.id, { x: colX[2], y: effY(i) + 17 }));
+
+    const lines = [];
+    sts.forEach((st, i) => {
+      const sy = storyY(i) + 16;
+      lines.push(`<path d="M ${colX[0] + colW[0]} ${specBoxY + 36} C ${colX[0] + colW[0] + 24} ${specBoxY + 36}, ${colX[1] - 24} ${sy}, ${colX[1]} ${sy}" fill="none" stroke="var(--border-strong)" stroke-width="1.25"></path>`);
+      for (const e of st._efforts) {
+        const ep = effPos.get(e.id);
+        if (ep) {
+          lines.push(`<path d="M ${colX[1] + colW[1]} ${sy} C ${colX[1] + colW[1] + 24} ${sy}, ${ep.x - 24} ${ep.y}, ${ep.x} ${ep.y}" fill="none" stroke="${st._drifted ? "var(--warning)" : "var(--link)"}" stroke-width="1.5" stroke-opacity="0.78"></path>`);
+        }
+      }
+    });
+    // Also connect governing efforts that have no direct story link
+    effs.forEach((e, i) => {
+      const ep = effPos.get(e.id);
+      const hasStoryLink = sts.some(st => st._efforts.some(x => x.id === e.id));
+      if (!hasStoryLink) {
+        lines.push(`<path d="M ${colX[0] + colW[0]} ${specBoxY + 36} C ${colX[0] + colW[0] + 180} ${specBoxY + 36}, ${ep.x - 160} ${ep.y}, ${ep.x} ${ep.y}" fill="none" stroke="var(--link)" stroke-dasharray="4 3" stroke-width="1.25" stroke-opacity="0.65"></path>`);
+      }
+      // Dotted illustrative line to code/test anchor column
+      lines.push(`<path d="M ${colX[2] + colW[2]} ${ep.y} C ${colX[2] + colW[2] + 20} ${ep.y}, ${colX[3] - 20} ${88 + (i % 3) * 58}, ${colX[3]} ${88 + (i % 3) * 58}" fill="none" stroke="var(--border-strong)" stroke-dasharray="2 3" stroke-width="1.2"></path>`);
+    });
+
+    const storyBoxes = sts.length ? sts.map((st, i) => {
+      const y = storyY(i);
+      const barColor = st._drifted ? "var(--warning)" : st.status === "satisfied" ? "var(--success)" : "var(--series-ready)";
+      return `
+        <g>
+          <rect x="${colX[1]}" y="${y}" width="${colW[1]}" height="33" rx="4" fill="var(--surface)" stroke="var(--border-strong)"></rect>
+          <rect x="${colX[1]}" y="${y}" width="4" height="33" rx="2" fill="${barColor}"></rect>
+          <text x="${colX[1] + 11}" y="${y + 13}" style="font:600 11.5px var(--font-mono);fill:var(--text-muted)">${esc(st.id.replace(sp.id + "-", ""))} · ${esc(st.status)}${st._drifted ? " (drift)" : ""}</text>
+          <text x="${colX[1] + 11}" y="${y + 27}" style="font:500 12px var(--font-sans);fill:var(--text)">${esc(shortTitle(st.title.replace(/^US\d+\s*-\s*/, ""), 34))}</text>
+        </g>
+      `;
+    }).join("") : `<text x="${colX[1]}" y="${specBoxY + 36}" style="font:12.5px var(--font-sans);fill:var(--text-muted)">No user stories in this spec</text>`;
+
+    const effBoxes = effs.length ? effs.map((e, i) => {
+      const y = effY(i);
+      return `
+        <g style="cursor:pointer" data-open-effort="${esc(e.id)}">
+          <rect x="${colX[2]}" y="${y}" width="${colW[2]}" height="35" rx="4" fill="var(--surface)" stroke="var(--border-strong)"></rect>
+          <text x="${colX[2] + 9}" y="${y + 14}" style="font:600 11px var(--font-mono);fill:var(--link)">${esc(e.id.slice(4, 14))} · ${e.prs.length ? e.prs.slice(0,2).map(p=>"#"+p).join(" ") : "no PR"}</text>
+          <text x="${colX[2] + 9}" y="${y + 28}" style="font:500 12px var(--font-sans);fill:var(--text)">${esc(shortTitle(e.name, 31))}</text>
+        </g>
+      `;
+    }).join("") : `<text x="${colX[2]}" y="${specBoxY + 36}" style="font:12.5px var(--font-sans);fill:var(--text-muted)">No efforts linked</text>`;
+
+    const illNodes = [
+      { label: "Code anchors (506 repo files)", sub: `Search code citing ${sp.id}` },
+      { label: "Verification checks (332 hints)", sub: "Structured verification:: -> test" },
+      { label: "Recorded decisions", sub: "Future Decision / ADR nodes" }
+    ].map((item, i) => {
+      const y = 70 + i * 58;
+      return `
+        <g>
+          <rect x="${colX[3]}" y="${y}" width="${colW[3]}" height="38" rx="4" fill="var(--surface)" stroke="var(--border-strong)" stroke-dasharray="4 3"></rect>
+          <text x="${colX[3] + 9}" y="${y + 15}" style="font:500 12px var(--font-sans);fill:var(--text-muted)">${esc(item.label)}</text>
+          <text x="${colX[3] + 9}" y="${y + 30}" style="font:11px var(--font-mono);fill:var(--text-faint)">${esc(item.sub)}</text>
+        </g>
+      `;
+    }).join("");
+
+    return `
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Traceability graph for ${esc(sp.id)}">
+        <text x="${colX[0]}" y="22" style="font:600 12px var(--font-sans);fill:var(--text-muted)">1. Governing Contract</text>
+        <text x="${colX[1]}" y="22" style="font:600 12px var(--font-sans);fill:var(--text-muted)">2. User Stories (${sp._stories.length}${sp._stories.length > 8 ? ", showing 8" : ""})</text>
+        <text x="${colX[2]}" y="22" style="font:600 12px var(--font-sans);fill:var(--text-muted)">3. Efforts &amp; PRs (${sp._efforts.length})</text>
+        <text x="${colX[3]}" y="22" style="font:600 12px var(--font-sans);fill:var(--text-muted)">4. Code &amp; Tests (Illustrative)</text>
+        <line x1="16" x2="${W - 16}" y1="30" y2="30" stroke="var(--border-faint)"></line>
+        ${lines.join("")}
+        <g style="cursor:pointer" data-open-spec="${esc(sp.id)}">
+          <rect x="${colX[0]}" y="${specBoxY}" width="${colW[0]}" height="72" rx="5" fill="var(--surface)" stroke="var(--text)" stroke-width="1.5"></rect>
+          <text x="${colX[0] + 10}" y="${specBoxY + 19}" style="font:600 11.5px var(--font-mono);fill:var(--link)">${esc(sp.id)} · ${esc(sp._kind)}</text>
+          <text x="${colX[0] + 10}" y="${specBoxY + 37}" style="font:600 12.5px var(--font-sans);fill:var(--text)">${esc(shortTitle(sp.title, 26))}</text>
+          <text x="${colX[0] + 10}" y="${specBoxY + 56}" style="font:11.5px var(--font-mono);fill:var(--text-muted)">${sp._sat} sat · ${sp._drift} drift · ${sp._neighbors.length} links</text>
+        </g>
+        ${storyBoxes}
+        ${effBoxes}
+        ${illNodes}
+      </svg>
+    `;
+  }
+
+  function renderArea() {
+    const tabs = [
+      { id: "matrix", label: "Spec × Story matrix", count: specs.length },
+      { id: "trace", label: "Traceability hop explorer", count: workedSpecs.length },
+      { id: "expeditions", label: "Cross-cutting expeditions", count: efforts.length }
+    ];
+
+    let body = "";
+    if (state.areaTab === "matrix") {
+      const q = state.matrixSearch.trim().toLowerCase();
+      const filtered = specs
+        .filter(s => state.kindFilter === "all" || s._kind === state.kindFilter)
+        .filter(s => {
+          if (state.matrixHealth === "drifted") return s._drift > 0;
+          if (state.matrixHealth === "active_worked") return s.specStatus === "active" && s._efforts.length > 0;
+          if (state.matrixHealth === "active_unworked") return s.specStatus === "active" && s._efforts.length === 0;
+          if (state.matrixHealth === "archived") return s.specStatus !== "active";
+          return true;
+        })
+        .filter(s => !q || s.title.toLowerCase().includes(q) || s.id.toLowerCase().includes(q))
+        .sort((a, b) => b._drift - a._drift || b._efforts.length - a._efforts.length || b._stories.length - a._stories.length);
+
+      body = `
+        <div class="at-controls" style="border-top:0;padding-top:4px">
+          <input id="matrix-search" class="at-jump-input" style="padding-left:10px;width:240px" type="search" placeholder="Filter spec ID or title…" value="${esc(state.matrixSearch)}" />
+          <div class="at-seg">
+            ${[
+              ["all", "All"],
+              ["drifted", "Drifted"],
+              ["active_worked", "Active w/ efforts"],
+              ["active_unworked", "Active w/o efforts"],
+              ["archived", "Archived"]
+            ].map(([k, lbl]) => `
+              <button type="button" data-health-filter="${k}" aria-pressed="${state.matrixHealth === k}">${lbl}</button>
+            `).join("")}
+          </div>
+          <div class="at-seg">
+            <button type="button" data-kind="all" aria-pressed="${state.kindFilter === "all"}">All kinds</button>
+            ${KINDS.map(k => `<button type="button" data-kind="${k}" aria-pressed="${state.kindFilter === k}">${k}</button>`).join("")}
+          </div>
+        </div>
+        <p class="at-caption">Showing ${filtered.length} of ${specs.length} specifications. Inline bars split stories into satisfied (green), delivered-not-satisfied drift (amber), ready (blue), and draft (gray).</p>
+        <table class="at-table">
+          <thead>
+            <tr>
+              <th>Specification</th>
+              <th>Kind</th>
+              <th>Story truth bar</th>
+              <th class="at-num">Sat</th>
+              <th class="at-num">Drift</th>
+              <th class="at-num">Ready</th>
+              <th class="at-num">Draft</th>
+              <th class="at-num">Efforts</th>
+              <th class="at-nowrap">Updated</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filtered.map(sp => {
+              const t = sp._stories.length;
+              return `
+                <tr>
+                  <td>
+                    <span class="at-mono">${esc(sp.id)}</span>
+                    <button class="link-title" style="margin-left:6px" data-open-spec="${esc(sp.id)}">${esc(sp.title)}</button>
+                    ${sp.specStatus !== "active" ? `<span class="at-tag" style="margin-left:6px">${esc(sp.specStatus)}</span>` : ""}
+                  </td>
+                  <td class="at-nowrap"><span class="at-tag">${esc(sp._kind)}</span></td>
+                  <td class="at-nowrap">
+                    ${t ? `<span class="at-mini-bar" style="width:92px;height:7px" aria-hidden="true">
+                      <span style="width:${(sp._sat/t*100).toFixed(1)}%;background:var(--series-sat)"></span>
+                      <span style="width:${(sp._drift/t*100).toFixed(1)}%;background:var(--series-drift)"></span>
+                      <span style="width:${(sp._ready/t*100).toFixed(1)}%;background:var(--series-ready)"></span>
+                    </span>` : `<span class="at-mono">—</span>`}
+                  </td>
+                  <td class="at-num">${sp._sat || "—"}</td>
+                  <td class="at-num" style="${sp._drift ? "color:var(--warning-ink);font-weight:600" : ""}">${sp._drift || "—"}</td>
+                  <td class="at-num">${sp._ready || "—"}</td>
+                  <td class="at-num">${sp._draft || "—"}</td>
+                  <td class="at-num">${sp._efforts.length || "—"}</td>
+                  <td class="at-nowrap at-mono">${esc(sp.lastUpdated || "—")}</td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      `;
+    } else if (state.areaTab === "trace") {
+      const sp = specById.get(state.traceSpecId) || specById.get("SPEC-0127") || workedSpecs[0];
+      const traceChoices = workedSpecs.slice().sort((a, b) => (b._stories.length + b._efforts.length * 2) - (a._stories.length + a._efforts.length * 2));
+      body = `
+        <div class="at-controls" style="border-top:0;padding-top:4px">
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-muted)">
+            Focus specification
+            <select id="trace-spec-select" class="at-select" style="height:30px;min-width:300px">
+              ${traceChoices.map(s => `<option value="${esc(s.id)}" ${s.id === sp.id ? "selected" : ""}>${esc(s.id)} — ${esc(s.title)} (${s._stories.length} stories, ${s._efforts.length} efforts)</option>`).join("")}
+            </select>
+          </label>
+          <button class="link-action" data-open-spec="${esc(sp.id)}" type="button">Open ${esc(sp.id)} cartography page →</button>
+        </div>
+        <div class="at-trace-wrap">
+          ${renderTraceSVG(sp)}
+          <p class="at-caption" style="margin:10px 0 0;font-size:12px">
+            Solid amber paths show stories frozen into a complete effort without being marked <code>satisfied</code>. Dashed teal paths connect governing efforts without story-level links. Column 4 is <strong>illustrative</strong>: real code anchors require querying <code>code_anchors</code> and structured <code>verification::</code> links.
+          </p>
+        </div>
+        <h3 style="margin:16px 0 6px;font-size:14px">Table twin for ${esc(sp.id)} (${sp._stories.length} stories)</h3>
+        <table class="at-table">
+          <thead>
+            <tr><th>Story</th><th>Status</th><th>Delivering efforts</th><th>PRs</th></tr>
+          </thead>
+          <tbody>
+            ${sp._stories.length ? sp._stories.map(st => `
+              <tr>
+                <td><span class="at-mono">${esc(st.id)}</span> <span style="margin-left:6px">${esc(st.title)}</span></td>
+                <td><span class="at-tag ${st._drifted ? "at-tag-warn" : st.status === "satisfied" ? "at-tag-ok" : ""}">${esc(st.status)}${st._drifted ? " · drift" : ""}</span></td>
+                <td>${st._efforts.length ? st._efforts.map(e => `<button class="link-title" data-open-effort="${esc(e.id)}">${esc(e.name)}</button>`).join(", ") : "—"}</td>
+                <td class="at-mono">${[...new Set(st._efforts.flatMap(e => e.prs))].map(p => "#" + p).join(" ") || "—"}</td>
+              </tr>
+            `).join("") : `<tr><td colspan="4" style="color:var(--text-muted)">Requirements-only spec — ${sp._efforts.length} governing efforts linked directly.</td></tr>`}
+          </tbody>
+        </table>
+      `;
+    } else {
+      const sorted = efforts.slice().sort((a, b) => (b.governingSpecs || []).length - (a.governingSpecs || []).length || (b.createdAt || "").localeCompare(a.createdAt || ""));
+      body = `
+        <p class="at-caption">
+          Efforts ordered by territory breadth (number of co-governed specs). Multi-spec efforts create the ${coEdges.length} co-evolution edges drawn on the Territory Map; 20 efforts have no recorded <code>governing-specs</code>.
+        </p>
+        <table class="at-table">
+          <thead>
+            <tr><th>Expedition (Effort)</th><th class="at-num">Specs</th><th>Territories crossed</th><th>PRs</th><th class="at-nowrap">Created</th></tr>
+          </thead>
+          <tbody>
+            ${sorted.map(e => `
+              <tr>
+                <td>
+                  <button class="link-title" data-open-effort="${esc(e.id)}">${esc(e.name)}</button>
+                  <div class="at-mono">${esc(e.id)}</div>
+                </td>
+                <td class="at-num" style="font-weight:600">${(e.governingSpecs || []).length}</td>
+                <td>
+                  ${(e.governingSpecs || []).length
+                    ? e.governingSpecs.slice(0, 5).map(g => `<button class="at-tag" style="cursor:pointer;margin:0 4px 4px 0" data-open-spec="${esc(g.id)}">${esc(g.id)}</button>`).join("") +
+                      ((e.governingSpecs.length > 5) ? `<span class="at-mono">+${e.governingSpecs.length - 5}</span>` : "")
+                    : `<span style="color:var(--text-faint)">Unlinked</span>`}
+                </td>
+                <td class="at-mono">${e.prs.slice(0, 3).map(p => "#" + p).join(" ") || "—"}</td>
+                <td class="at-nowrap at-mono">${esc(e._date)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+    }
+
+    return `
+      <header class="at-head">
+        <div>
+          <h1>Matrix &amp; Trace</h1>
+          <p class="at-sub">Exact counts, story truth bars, multi-hop contract traceability, and cross-cutting expeditions across all ${specs.length} specs.</p>
+        </div>
+      </header>
+      <div class="at-areatabs" role="tablist">
+        ${tabs.map(t => `
+          <button class="at-areatab" role="tab" type="button" data-area-tab="${t.id}" aria-selected="${state.areaTab === t.id}">
+            <span>${esc(t.label)}</span>
+            <span class="at-mono">${t.count}</span>
+          </button>
+        `).join("")}
+      </div>
+      <div>${body}</div>
+    `;
+  }
+
+  /* ------------------------------------------------------------------------
+     6. View 3: Spec Record Page (with AO KB Scoped Pair!)
+     ------------------------------------------------------------------------ */
+  function renderScopedNeighborhood(sp) {
+    const center = LAYOUT.byId.get(sp.id);
+    if (!center) {
+      return `
+        <div class="at-panel-box">
+          <h3>Local territory neighborhood</h3>
+          <p class="at-caption" style="margin:auto 0">
+            <strong>Not placed on the worked map yet.</strong> ${esc(sp.id)} has 0 linked efforts in this snapshot, so it carries no shared-effort coordinates. Once an effort governs ${esc(sp.id)}, it appears on Territory and here.
+          </p>
+        </div>
+      `;
+    }
+    const hoodIds = new Set([sp.id, ...sp._neighbors]);
+    const hoodNodes = [...hoodIds].map(id => LAYOUT.byId.get(id)).filter(Boolean);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const n of hoodNodes) {
+      minX = Math.min(minX, n.x - n.r - 44);
+      maxX = Math.max(maxX, n.x + n.r + 44);
+      minY = Math.min(minY, n.y - n.r - 28);
+      maxY = Math.max(maxY, n.y + n.r + 28);
+    }
+    const bw = Math.max(240, maxX - minX);
+    const bh = Math.max(170, maxY - minY);
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    const targetRatio = 520 / 245;
+    let vw = bw, vh = bh;
+    if (vw / vh > targetRatio) vh = vw / targetRatio;
+    else vw = vh * targetRatio;
+    const vx = cx - vw / 2, vy = cy - vh / 2;
+    const scale = vw / 520;
+
+    const inCrop = n => n.x + n.r >= vx && n.x - n.r <= vx + vw && n.y + n.r >= vy && n.y - n.r <= vy + vh;
+    const drawnNodes = LAYOUT.nodes.filter(inCrop);
+    const drawnSet = new Set(drawnNodes.map(n => n.id));
+    const drawnEdges = LAYOUT.edges.filter(e => drawnSet.has(LAYOUT.nodes[e.a].id) && drawnSet.has(LAYOUT.nodes[e.b].id));
+
+    return `
+      <div class="at-panel-box">
+        <div style="display:flex;justify-content:space-between;align-items:baseline">
+          <h3>Local territory neighborhood</h3>
+          <span class="at-mono">${sp._neighbors.length} co-governed neighbors</span>
+        </div>
+        <svg viewBox="${vx.toFixed(1)} ${vy.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}" style="width:100%;height:230px;display:block;overflow:hidden" role="img" aria-label="Cropped territory neighborhood for ${esc(sp.id)}">
+          ${drawnEdges.map(e => {
+            const u = LAYOUT.nodes[e.a], v = LAYOUT.nodes[e.b];
+            const direct = u.id === sp.id || v.id === sp.id;
+            return `<line x1="${u.x.toFixed(1)}" y1="${u.y.toFixed(1)}" x2="${v.x.toFixed(1)}" y2="${v.y.toFixed(1)}"
+              stroke="${direct ? "var(--link)" : "var(--series-other)"}"
+              stroke-opacity="${direct ? "0.75" : "0.18"}"
+              stroke-width="${((direct ? 1.8 : 1) * scale).toFixed(2)}"></line>`;
+          }).join("")}
+          ${drawnNodes.map(n => {
+            const on = hoodIds.has(n.id);
+            return `<g class="at-node ${on ? "" : "faint"}" ${on ? `data-open-spec="${esc(n.id)}"` : ""}>
+              ${renderNodeGlyph(n, { faint: !on, ring: n.id === sp.id, scale })}
+            </g>`;
+          }).join("")}
+          ${hoodNodes.map(n => `
+            <text x="${n.x.toFixed(1)}" y="${(n.y - n.r - 5 * scale).toFixed(1)}" text-anchor="middle"
+              style="font:${n.id === sp.id ? "700" : "500"} ${(11.5 * scale).toFixed(1)}px var(--font-sans);fill:var(--text);paint-order:stroke;stroke:var(--surface-tint);stroke-width:${(3 * scale).toFixed(1)}px">
+              ${esc(n.id === sp.id ? n.sp.id : shortTitle(n.sp.title, 18))}
+            </text>
+          `).join("")}
+        </svg>
+        <p class="at-caption" style="margin:0;font-size:12px">
+          Cropped directly from Home's Territory coordinates (never re-laid out). Ringed node is ${esc(sp.id)}; teal lines mark shared governing efforts.
+        </p>
+      </div>
+    `;
+  }
+
+  function renderExpeditionStrip(sp) {
+    const W = 500, H = 175;
+    const x = ms => 24 + timeToU(ms) * (W - 48);
+    const inScope = new Set(sp._efforts.map(e => e.id));
+    const breakX1 = 24 + 0.165 * (W - 48);
+    const breakX2 = 24 + 0.21 * (W - 48);
+
+    const ticks = [
+      { label: "May", ms: Date.parse("2026-05-01T00:00:00Z") },
+      { label: "Jul", ms: Date.parse("2026-07-01T00:00:00Z") },
+      { label: "Sep", ms: Date.parse("2026-09-05T00:00:00Z") },
+      { label: "Oct", ms: Date.parse("2026-10-05T00:00:00Z") },
+      { label: "Nov", ms: Date.parse("2026-11-05T00:00:00Z") },
+      { label: "Dec", ms: Date.parse("2026-12-03T00:00:00Z") }
+    ];
+
+    const scopeMarks = sp._efforts.slice().sort((a, b) => a._ms - b._ms);
+    const labelSlotsTop = [];
+    const labelSlotsBot = [];
+
+    return `
+      <div class="at-panel-box">
+        <div style="display:flex;justify-content:space-between;align-items:baseline">
+          <h3>Expedition strip (shared 2026 axis)</h3>
+          <span class="at-mono">${sp._efforts.length} of ${efforts.length} repo efforts</span>
+        </div>
+        <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:175px;display:block;margin-top:auto" role="img" aria-label="Efforts touching ${esc(sp.id)} placed on the 2026 time axis">
+          ${ticks.map(t => `
+            <line x1="${x(t.ms).toFixed(1)}" x2="${x(t.ms).toFixed(1)}" y1="18" y2="${H - 34}" stroke="var(--border-faint)"></line>
+            <text x="${x(t.ms).toFixed(1)}" y="${H - 14}" text-anchor="middle" style="font:500 11.5px var(--font-mono);fill:var(--text-faint)">${t.label}</text>
+          `).join("")}
+          <rect x="${breakX1.toFixed(1)}" y="18" width="${(breakX2 - breakX1).toFixed(1)}" height="${H - 52}" fill="var(--surface-strong)" opacity="0.65"></rect>
+          <line x1="24" x2="${W - 24}" y1="88" y2="88" stroke="var(--border)"></line>
+          ${efforts.filter(e => !inScope.has(e.id)).map((e, i) => `
+            <circle cx="${x(e._ms).toFixed(1)}" cy="${(88 + ((i % 5) - 2) * 5).toFixed(1)}" r="3.2" fill="var(--series-other)" opacity="0.28"></circle>
+          `).join("")}
+          ${scopeMarks.map((e, i) => {
+            const cx = x(e._ms);
+            const above = i % 2 === 0;
+            const cy = 88 + (above ? -14 : 14);
+            const r = Math.min(10.5, 5 + Math.sqrt(e.lines / 48));
+            const color = e.uncheckedClosure > 0 ? "var(--warning)" : "var(--link)";
+            const slots = above ? labelSlotsTop : labelSlotsBot;
+            const fits = slots.every(px => Math.abs(px - cx) >= 42);
+            let labelEl = "";
+            if (fits) {
+              slots.push(cx);
+              const ly = above ? cy - r - 6 : cy + r + 13;
+              labelEl = `<text x="${cx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" style="font:500 10.5px var(--font-mono);fill:var(--text)">${esc(e._date.slice(5))}</text>`;
+            }
+            return `
+              <g style="cursor:pointer" data-open-effort="${esc(e.id)}">
+                <title>${esc(e.name)} (${e._date}) · ${e.prs.map(p=>"#"+p).join(" ") || "no PR"}</title>
+                <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${color}" stroke="var(--surface)" stroke-width="1.5"></circle>
+                ${labelEl}
+              </g>
+            `;
+          }).join("")}
+        </svg>
+        <p class="at-caption" style="margin:0;font-size:12px">
+          Background dots show all ${efforts.length} repo efforts for cadence context (shaded band = Jul–Sep axis break). Highlighted circles are ${esc(sp.id)}'s expeditions (amber = unchecked closure items).
+        </p>
+      </div>
+    `;
+  }
+
+  function renderSpecRecord() {
+    const sp = specById.get(state.specId) || specById.get("SPEC-0127") || specs[0];
+    return `
+      <header class="at-head">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+            <span class="at-tag">${esc(sp._kind)}Spec</span>
+            <span class="at-mono">${esc(sp.id)}</span>
+            <span class="at-tag ${sp.specStatus === "active" ? "at-tag-ok" : ""}">${esc(sp.specStatus)}</span>
+          </div>
+          <h1>${esc(sp.title)}</h1>
+          <p class="at-sub">${esc(sp.summary || "")}</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="at-btn" type="button" data-trace-open="${esc(sp.id)}">Open in Trace</button>
+          <button class="at-btn at-btn-ask" type="button" id="spec-reconcile-ask">Draft reconcile ask</button>
+        </div>
+      </header>
+
+      <dl class="at-facts">
+        <div><dt>Last updated</dt><dd>${fmtDate(sp.lastUpdated)}</dd></div>
+        <div><dt>Stories satisfied</dt><dd>${sp._sat} of ${sp._stories.length}</dd></div>
+        <div><dt>Delivery drift</dt><dd style="color:${sp._drift ? "var(--warning-ink)" : "inherit"}">${sp._drift} delivered not satisfied</dd></div>
+        <div><dt>Linked expeditions</dt><dd>${sp._efforts.length}</dd></div>
+        <div><dt>Co-governed neighbors</dt><dd>${sp._neighbors.length}</dd></div>
+        <div><dt>Source path</dt><dd class="at-mono" style="word-break:break-all">${esc(sp.ref.path)}</dd></div>
+      </dl>
+
+      <section class="at-scoped-pair" aria-label="Where this specification sits">
+        ${renderScopedNeighborhood(sp)}
+        ${renderExpeditionStrip(sp)}
+      </section>
+
+      <section>
+        <div class="at-section-head">
+          <h2>Stories &amp; observed delivery truth</h2>
+          <span class="at-mono">${sp._stories.length} stories</span>
+        </div>
+        ${sp._stories.length ? `
+          <table class="at-table">
+            <thead>
+              <tr><th>Story</th><th>Recorded</th><th>Observed delivery truth</th><th>Efforts</th></tr>
+            </thead>
+            <tbody>
+              ${sp._stories.map(st => `
+                <tr>
+                  <td>
+                    <span class="at-mono">${esc(st.id)}</span>
+                    <div style="font-weight:500">${esc(st.title)}</div>
+                    <div style="font-size:12.5px;color:var(--text-muted)">${esc(st.summary || "")}</div>
+                  </td>
+                  <td class="at-nowrap"><span class="at-tag">${esc(st.status)}</span></td>
+                  <td class="at-nowrap">
+                    ${st._drifted
+                      ? `<span class="at-tag at-tag-warn">Drifted — delivered in complete effort</span>`
+                      : st.status === "satisfied"
+                        ? `<span class="at-tag at-tag-ok">Satisfied</span>`
+                        : `<span class="at-tag">Open / unstarted</span>`}
+                  </td>
+                  <td>
+                    ${st._efforts.length
+                      ? st._efforts.map(e => `<div><button class="link-title" data-open-effort="${esc(e.id)}">${esc(e.name)}</button> <span class="at-mono">${e.prs.slice(0,2).map(p=>"#"+p).join(" ")}</span></div>`).join("")
+                      : `<span class="at-mono">—</span>`}
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        ` : `<p class="at-caption">No embedded User Stories on this specification.</p>`}
+      </section>
+
+      <section class="at-illustrative">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+          <strong style="font-size:13.5px">Anchored code, tests &amp; decisions</strong>
+          <span class="at-tag at-tag-ill">Illustrative · not in snapshot</span>
+        </div>
+        <p class="at-caption" style="margin:0">
+          Real sources: <code>runtime-note-code-evidence-pack</code> (across the repo, 506 code files cite <code>SPEC-NNNN</code> and 42 distinct story IDs appear in code/tests) plus structured <code>Decision</code> records linking design choices back to ${esc(sp.id)}.
+        </p>
+      </section>
+    `;
+  }
+
+  function renderEffortRecord() {
+    const e = effortById.get(state.effortId) || effortById.get("EFF-2026-11-22-11-38") || efforts[0];
+    return `
+      <header class="at-head">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+            <span class="at-tag">Expedition · ${esc(e.ref.typeName)}</span>
+            <span class="at-mono">${esc(e.id)}</span>
+            <span class="at-tag ${e.status === "complete" ? "at-tag-ok" : "at-tag-risk"}">${esc(e.status)}</span>
+          </div>
+          <h1>${esc(e.name)}</h1>
+          <p class="at-sub">${esc(e.summary || "")}</p>
+        </div>
+        <button class="at-btn at-btn-ask" type="button" id="effort-reconcile-ask">Draft reconcile ask</button>
+      </header>
+
+      <dl class="at-facts">
+        <div><dt>Created</dt><dd>${fmtDate(e._date)}</dd></div>
+        <div><dt>PRs mentioned</dt><dd class="at-mono">${e.prs.length ? e.prs.map(p => "#" + p).join(", ") : "None"}</dd></div>
+        <div><dt>Governing specs</dt><dd>${(e.governingSpecs || []).length}</dd></div>
+        <div><dt>Stories linked</dt><dd>${e._stories.length} (${e._driftedStories.length} drifted)</dd></div>
+        <div><dt>Closure checklist</dt><dd>${e.checkedClosure}/${e.checkedClosure + e.uncheckedClosure} checked</dd></div>
+        <div><dt>Owed follow-ups</dt><dd>${e._openAI.length} open</dd></div>
+      </dl>
+
+      <section>
+        <div class="at-section-head">
+          <h2>Territories crossed by this expedition</h2>
+        </div>
+        ${(e.governingSpecs || []).length ? `
+          <table class="at-table">
+            <thead><tr><th>Specification</th><th>Kind</th><th>Story truth</th><th class="at-num">All efforts</th></tr></thead>
+            <tbody>
+              ${e.governingSpecs.map(g => {
+                const sp = specById.get(g.id);
+                if (!sp) return "";
+                return `
+                  <tr>
+                    <td><span class="at-mono">${esc(sp.id)}</span> <button class="link-title" style="margin-left:6px" data-open-spec="${esc(sp.id)}">${esc(sp.title)}</button></td>
+                    <td><span class="at-tag">${esc(sp._kind)}</span></td>
+                    <td class="at-mono">${sp._sat}/${sp._stories.length} sat · ${sp._drift} drift</td>
+                    <td class="at-num">${sp._efforts.length}</td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        ` : `<p class="at-caption">No <code>governing-specs</code> linked in frontmatter.</p>`}
+      </section>
+
+      <section>
+        <div class="at-section-head">
+          <h2>Frozen stories &amp; open follow-ups</h2>
+          <span class="at-mono">${e._stories.length} stories · ${e._openAI.length} owed checks</span>
+        </div>
+        ${e._openAI.length ? `
+          <ul style="margin:0 0 14px;padding-left:18px;font-size:13px">
+            ${e._openAI.map(a => `<li style="margin:4px 0">${esc(a.title)}</li>`).join("")}
+          </ul>
+        ` : ""}
+        ${e._stories.length ? `
+          <table class="at-table">
+            <thead><tr><th>Story</th><th>Recorded</th><th>State</th></tr></thead>
+            <tbody>
+              ${e._stories.map(st => `
+                <tr>
+                  <td><span class="at-mono">${esc(st.id)}</span> <span style="margin-left:6px">${esc(st.title)}</span></td>
+                  <td><span class="at-tag">${esc(st.status)}</span></td>
+                  <td><span class="at-tag ${st._drifted ? "at-tag-warn" : "at-tag-ok"}">${st._drifted ? "Drifted (effort complete)" : "Aligned"}</span></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        ` : `<p class="at-caption">No story links reference ${esc(e.id)}.</p>`}
+      </section>
+    `;
+  }
+
+  /* ------------------------------------------------------------------------
+     7. Render + Interactive Map Cross-Highlighting & Keyboard Navigation
+     ------------------------------------------------------------------------ */
+  function render() {
+    document.querySelectorAll(".at-nav-btn[data-nav]").forEach(btn => {
+      const target = btn.getAttribute("data-nav");
+      if (state.view === target) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+    });
+
+    const app = document.getElementById("app");
+    if (state.view === "home") app.innerHTML = renderHome();
+    else if (state.view === "area") app.innerHTML = renderArea();
+    else if (state.view === "spec") app.innerHTML = renderSpecRecord();
+    else if (state.view === "effort") app.innerHTML = renderEffortRecord();
+
+    bindTerritoryMap();
+  }
+
+  function bindTerritoryMap() {
+    const svg = document.getElementById("territory-svg");
+    const box = document.getElementById("territory-map-box");
+    const tip = document.getElementById("map-tip");
+    if (!svg || !box || !tip) return;
+
+    const nodes = [...svg.querySelectorAll(".at-node:not(.faint)")];
+    const allNodes = [...svg.querySelectorAll(".at-node")];
+    const allEdges = [...svg.querySelectorAll(".at-edge")];
+    const allLabels = [...svg.querySelectorAll(".at-label")];
+    const sideRows = [...document.querySelectorAll(".at-side-row")];
+
+    function highlight(id, showTipForEl) {
+      if (!id) {
+        svg.removeAttribute("data-hover");
+        allNodes.forEach(n => n.classList.remove("dim"));
+        allEdges.forEach(e => e.classList.remove("lit"));
+        allLabels.forEach(l => l.classList.remove("dim", "lit"));
+        sideRows.forEach(r => r.classList.remove("active-hover"));
+        tip.classList.remove("show");
+        return;
+      }
+      const sp = specById.get(id);
+      const near = new Set([id, ...(sp ? sp._neighbors : [])]);
+      svg.setAttribute("data-hover", "true");
+      allNodes.forEach(n => {
+        const nid = n.getAttribute("data-node-id");
+        n.classList.toggle("dim", !near.has(nid));
+      });
+      allEdges.forEach(e => {
+        const a = e.getAttribute("data-ea"), b = e.getAttribute("data-eb");
+        e.classList.toggle("lit", a === id || b === id);
+      });
+      allLabels.forEach(l => {
+        const lid = l.getAttribute("data-label-id");
+        l.classList.toggle("dim", !near.has(lid));
+        l.classList.toggle("lit", lid === id);
+      });
+      sideRows.forEach(r => r.classList.toggle("active-hover", r.getAttribute("data-side-id") === id));
+
+      const targetEl = showTipForEl || svg.querySelector(`.at-node[data-node-id="${id}"]`);
+      if (targetEl && sp) {
+        const br = box.getBoundingClientRect();
+        const nr = targetEl.getBoundingClientRect();
+        tip.textContent = specTooltip(sp);
+        tip.style.left = Math.min(br.width - 155, Math.max(155, nr.left - br.left + nr.width / 2)) + "px";
+        tip.style.top = Math.max(56, nr.top - br.top + 2) + "px";
+        tip.classList.add("show");
+      }
+    }
+
+    nodes.forEach((node, idx) => {
+      const id = node.getAttribute("data-node-id");
+      node.addEventListener("mouseenter", () => highlight(id, node));
+      node.addEventListener("mouseleave", () => highlight(null));
+      node.addEventListener("focus", () => highlight(id, node));
+      node.addEventListener("blur", () => highlight(null));
+      node.addEventListener("click", () => navigate("spec", { specId: id }));
+      node.addEventListener("keydown", ev => {
+        if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+          ev.preventDefault();
+          const next = nodes[(idx + 1) % nodes.length];
+          nodes.forEach(x => x.setAttribute("tabindex", "-1"));
+          next.setAttribute("tabindex", "0");
+          next.focus();
+        } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+          ev.preventDefault();
+          const prev = nodes[(idx - 1 + nodes.length) % nodes.length];
+          nodes.forEach(x => x.setAttribute("tabindex", "-1"));
+          prev.setAttribute("tabindex", "0");
+          prev.focus();
+        } else if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          navigate("spec", { specId: id });
+        }
+      });
+    });
+
+    sideRows.forEach(row => {
+      const id = row.getAttribute("data-side-id");
+      row.addEventListener("mouseenter", () => highlight(id));
+      row.addEventListener("mouseleave", () => highlight(null));
+      row.addEventListener("focus", () => highlight(id));
+      row.addEventListener("blur", () => highlight(null));
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     8. Global Event Handlers
+     ------------------------------------------------------------------------ */
+  document.addEventListener("click", ev => {
+    const t = ev.target.closest("button, [data-open-spec], [data-open-effort], [data-matrix-drill], [data-trace-open]");
+    if (!t) return;
+
+    if (t.matches("[data-nav]")) {
+      navigate(t.getAttribute("data-nav"));
+      return;
+    }
+    if (t.matches("[data-map-scope]")) {
+      state.mapScope = t.getAttribute("data-map-scope");
+      render();
+      return;
+    }
+    if (t.matches("[data-kind]")) {
+      state.kindFilter = t.getAttribute("data-kind");
+      render();
+      return;
+    }
+    if (t.matches("[data-area-tab]")) {
+      state.areaTab = t.getAttribute("data-area-tab");
+      render();
+      return;
+    }
+    if (t.matches("[data-health-filter]")) {
+      state.matrixHealth = t.getAttribute("data-health-filter");
+      render();
+      return;
+    }
+    if (t.matches("[data-matrix-drill]")) {
+      const [kind, health] = t.getAttribute("data-matrix-drill").split("|");
+      navigate("area", { areaTab: "matrix", kindFilter: kind, matrixHealth: health });
+      return;
+    }
+    if (t.matches("[data-trace-open]")) {
+      state.traceSpecId = t.getAttribute("data-trace-open");
+      navigate("area", { areaTab: "trace" });
+      return;
+    }
+    if (t.matches("[data-open-spec]")) {
+      navigate("spec", { specId: t.getAttribute("data-open-spec") });
+      return;
+    }
+    if (t.matches("[data-open-effort]")) {
+      navigate("effort", { effortId: t.getAttribute("data-open-effort") });
+      return;
+    }
+    if (t.id === "spec-reconcile-ask") {
+      const sp = specById.get(state.specId);
+      if (sp) openDrawer(`Reconcile ${sp.id}`,
+        `Use agentic-engineering align and reconcile on ${sp.ref.path} (${sp.id}).\n${sp._drift} of ${sp._stories.length} stories are frozen in complete efforts (${sp._efforts.slice(0,4).map(e=>e.id).join(", ")}) but not yet marked status:: satisfied.\nVerify delivery evidence and propose updates before editing.`);
+      return;
+    }
+    if (t.id === "effort-reconcile-ask") {
+      const e = effortById.get(state.effortId);
+      if (e) openDrawer(`Reconcile ${e.id}`,
+        `Use agentic-engineering reconcile on ${e.ref.path} (${e.id}).\nCheck ${e._driftedStories.length} drifted stories and ${e._openAI.length} open follow-up checks. Propose changes before writing.`);
+      return;
+    }
+    if (t.matches("[data-theme-set]")) {
+      const mode = t.getAttribute("data-theme-set");
+      if (mode === "auto") document.documentElement.removeAttribute("data-appearance");
+      else document.documentElement.setAttribute("data-appearance", mode);
+      document.querySelectorAll("[data-theme-set]").forEach(b =>
+        b.setAttribute("aria-pressed", String(b.getAttribute("data-theme-set") === mode))
+      );
+      return;
+    }
+  });
+
+  document.addEventListener("change", ev => {
+    if (ev.target.id === "side-sort") {
+      state.sideSort = ev.target.value;
+      render();
+    } else if (ev.target.id === "trace-spec-select") {
+      state.traceSpecId = ev.target.value;
+      render();
+    }
+  });
+
+  document.addEventListener("input", ev => {
+    if (ev.target.id === "matrix-search") {
+      state.matrixSearch = ev.target.value;
+      const pos = ev.target.selectionStart;
+      render();
+      const el = document.getElementById("matrix-search");
+      if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+    }
+  });
+
+  // Top jump search
+  const jumpInput = document.getElementById("jump-input");
+  const jumpMenu = document.getElementById("jump-menu");
+  jumpInput.addEventListener("input", () => {
+    const q = jumpInput.value.trim().toLowerCase();
+    if (!q) { jumpMenu.classList.remove("open"); jumpMenu.innerHTML = ""; return; }
+    const hits = [];
+    for (const sp of specs) {
+      if (sp.id.toLowerCase().includes(q) || sp.title.toLowerCase().includes(q))
+        hits.push({ kind: "spec", id: sp.id, t: sp.title, m: `${sp.id} · ${sp._kind} · ${sp._efforts.length} efforts` });
+    }
+    for (const e of efforts) {
+      if (e.id.toLowerCase().includes(q) || e.name.toLowerCase().includes(q))
+        hits.push({ kind: "effort", id: e.id, t: e.name, m: `${e.id} · ${e.prs.map(p=>"#"+p).join(" ")}` });
+    }
+    jumpMenu.innerHTML = hits.length
+      ? hits.slice(0, 10).map(h => `
+          <button class="at-jump-item" type="button" data-open-${h.kind}="${esc(h.id)}">
+            <span class="at-jump-t">${esc(h.t)}</span>
+            <span class="at-jump-m">${esc(h.m)}</span>
+          </button>`).join("")
+      : `<div class="at-jump-item"><span class="at-jump-m">No matches</span></div>`;
+    jumpMenu.classList.add("open");
+  });
+  jumpMenu.addEventListener("click", () => { jumpMenu.classList.remove("open"); jumpInput.value = ""; });
+  document.addEventListener("click", ev => { if (!ev.target.closest(".at-jump")) jumpMenu.classList.remove("open"); });
+
+  document.getElementById("at-drawer-close").addEventListener("click", () => document.getElementById("at-drawer").classList.remove("open"));
+  document.getElementById("at-drawer-copy").addEventListener("click", () => {
+    const txt = document.getElementById("at-drawer-pre").textContent;
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
+    const b = document.getElementById("at-drawer-copy");
+    b.textContent = "Copied";
+    setTimeout(() => { b.textContent = "Copy prompt"; }, 1200);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

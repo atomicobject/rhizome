@@ -1,0 +1,11 @@
+apiVersion: rhizome.view.v1
+id: agentic-engineering.branch-effort
+name: Effort on a branch
+source: { kind: custom, entry: branch-effort.tsx }
+mount:
+  kind: standalone
+  hidden: true
+params:
+  - { name: ref, kind: string, identity: true }
+  - { name: path, kind: string, identity: true }
+  - { name: name, kind: string }

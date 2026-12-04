@@ -1,0 +1,6 @@
+description: One desk for starting or resuming delivery work; this branch's efforts, work on other branches, what needs you, owed and drift counts, setup gaps, and a suggested route
+inputs:
+  refresh: { kind: bool }
+run:
+  command: [node, "{module}/scripts/status.mjs"]
+timeout: 90s

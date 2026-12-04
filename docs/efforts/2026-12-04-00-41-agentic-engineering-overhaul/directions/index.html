@@ -1,0 +1,997 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Directions explored</title>
+<meta name="description" content="The directions explored for the Agentic Engineering overhaul (EFF-2026-12-04-00-41): nine UI prototypes on real data and ten paradigms set aside, each with where it could go next.">
+<style>
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("../../../../web/public/fonts/inter-var-latin.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 100 800; font-display: swap; src: url("../../../../web/public/fonts/jetbrains-mono-var-latin.woff2") format("woff2"); }
+@font-face { font-family: "Merriweather"; font-style: normal; font-weight: 300 900; font-display: swap; src: url("../../../../web/public/fonts/merriweather-var-latin.woff2") format("woff2"); }
+
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --tint: #f5f5f3;
+  --strong: #ebeae7;
+  --border: #e3e2de;
+  --border-strong: #cfcdc8;
+  --border-faint: #edece9;
+  --text: #1f1e1d;
+  --muted: #5b5955;
+  --faint: #6b6965;
+  --link: #0b6a66;
+  --link-line: color-mix(in srgb, #16cbc4 55%, transparent);
+  --focus: #c8313a;
+  --select: #ffeaec;
+  --success: #2f8a50;
+  --warn-ink: #8a5a0f;
+  --chrome: #45433f;
+  --chrome-text: #f4f3f1;
+  --chrome-muted: #cbc7c1;
+  --chrome-pill: #f1efec;
+  --chrome-pill-text: #2b2a28;
+  --chrome-raised: color-mix(in srgb, #f4f3f1 9%, #45433f);
+  --shadow-tray: 0 -1px 0 var(--border), 0 -6px 18px rgba(42, 39, 36, 0.06);
+  --sans: Inter, -apple-system, system-ui, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --serif: Merriweather, Georgia, "Times New Roman", serif;
+  --col: 1100px;
+  --gutter: 24px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1b1a;
+    --tint: #242321;
+    --strong: #2d2c2a;
+    --border: #33312f;
+    --border-strong: #45433f;
+    --border-faint: #2a2927;
+    --text: #ecebe9;
+    --muted: #b8b5b0;
+    --faint: #9c9994;
+    --link: #75b9b5;
+    --link-line: color-mix(in srgb, #75b9b5 50%, transparent);
+    --focus: #ff6b72;
+    --select: #5a2a2e;
+    --success: #4cb873;
+    --warn-ink: #e0b46a;
+    --chrome: #2b2a28;
+    --chrome-text: #f4f3f1;
+    --chrome-muted: #bdb9b3;
+    --chrome-pill: #45433f;
+    --chrome-pill-text: #f4f3f1;
+    --chrome-raised: color-mix(in srgb, #f4f3f1 7%, #2b2a28);
+    --shadow-tray: 0 -1px 0 var(--border), 0 -6px 18px rgba(0, 0, 0, 0.4);
+  }
+}
+
+* { box-sizing: border-box; }
+html { background: var(--bg); scrollbar-color: var(--border-strong) transparent; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 14px/1.45 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+body.has-tray { padding-bottom: 72px; }
+::selection { background: var(--select); color: var(--text); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+a { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 2px; text-decoration-thickness: 1px; }
+a:hover { text-decoration-color: currentColor; }
+code, .mono { font: 500 12px/1.4 var(--mono); }
+.num { font-variant-numeric: tabular-nums; }
+p { margin: 0; }
+ul, ol { margin: 0; padding: 0; }
+h1, h2, h3, h4 { margin: 0; text-wrap: balance; }
+
+.page { max-width: calc(var(--col) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter); }
+
+/* Header */
+.top { padding: 36px 0 20px; border-bottom: 1px solid var(--border); }
+.top__meta { color: var(--muted); font-size: 13px; font-weight: 500; }
+.top__meta a { color: var(--muted); text-decoration-color: var(--border-strong); }
+.top h1 { font: 900 28px/1.18 var(--serif); letter-spacing: -0.015em; margin: 10px 0 10px; }
+.top__lede { font-size: 15px; line-height: 1.6; max-width: 72ch; }
+.top__nav { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 16px; font-size: 13px; font-weight: 500; }
+.top__nav a { color: var(--text); text-decoration: none; }
+.top__nav a:hover { color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); }
+.top__nav .num { color: var(--faint); font-weight: 400; margin-left: 3px; }
+
+.honesty { margin-top: 18px; padding: 12px 14px; background: var(--tint); border-radius: 6px; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 100%; }
+.honesty strong { color: var(--text); font-weight: 600; }
+.honesty summary { cursor: pointer; color: var(--text); font-weight: 500; list-style: none; display: flex; align-items: center; gap: 6px; }
+.honesty summary::-webkit-details-marker { display: none; }
+.honesty ul { margin-top: 8px; padding-left: 18px; display: grid; gap: 4px; }
+.chev { width: 16px; height: 16px; flex: none; transition: transform 160ms ease-out; color: var(--faint); }
+details[open] > summary .chev { transform: rotate(90deg); }
+
+/* Sections */
+section.block { padding: 40px 0 8px; }
+.block__head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 6px; }
+.block h2 { font: 600 20px/1.3 var(--sans); letter-spacing: -0.01em; }
+.block__count { color: var(--faint); font-size: 14px; }
+.block__lede { color: var(--muted); max-width: 78ch; line-height: 1.55; margin-bottom: 20px; }
+.group { margin-top: 28px; }
+.group__head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.group h3 { font: 600 16px/1.3 var(--sans); }
+.group__note { color: var(--muted); font-size: 13px; }
+
+/* Shipped: paradigm + sidebar */
+.ship { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 32px; align-items: start; }
+.rail { background: var(--chrome); color: var(--chrome-text); border-radius: 10px; padding: 12px 8px 14px; font-size: 14px; }
+.rail__vault { padding: 2px 8px 10px; font-weight: 600; font-size: 15px; }
+.rail__vault span { display: block; font-weight: 400; font-size: 13px; color: var(--chrome-muted); }
+.rail__group { padding: 6px 8px 4px; font-size: 13px; font-weight: 500; color: var(--chrome-muted); }
+.rail a { display: block; padding: 5px 8px 6px; border-radius: 6px; color: var(--chrome-text); text-decoration: none; }
+.rail a:hover { background: var(--chrome-raised); }
+.rail a:first-of-type { background: var(--chrome-pill); color: var(--chrome-pill-text); }
+.rail a span { display: block; font-size: 13px; color: var(--chrome-muted); line-height: 1.35; margin-top: 1px; }
+.rail a:first-of-type span { color: color-mix(in srgb, var(--chrome-pill-text) 72%, transparent); }
+.rail a:focus-visible { outline-color: var(--chrome-text); }
+.rail__foot { margin: 12px 8px 0; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--chrome-text) 16%, transparent); font-size: 13px; color: var(--chrome-muted); line-height: 1.45; }
+
+.rules { display: grid; gap: 0; }
+.rule { padding: 12px 0 13px; border-bottom: 1px solid var(--border-faint); display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 6px 20px; }
+.rule:first-child { padding-top: 2px; }
+.rule h3 { font: 600 15px/1.35 var(--sans); }
+.rule p { line-height: 1.55; max-width: 70ch; }
+.rule .from { grid-column: 2; color: var(--muted); font-size: 13px; }
+.visuals { margin-top: 18px; }
+.visuals h3 { font: 600 15px/1.35 var(--sans); margin-bottom: 8px; }
+.visuals ol { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 28px; }
+.visuals li { padding: 6px 0; border-bottom: 1px solid var(--border-faint); line-height: 1.5; }
+.visuals li b { font-weight: 600; }
+.visuals li .from { color: var(--muted); font-size: 13px; display: block; }
+.visuals__cut { margin-top: 10px; color: var(--muted); font-size: 13px; }
+
+.parts { margin-top: 30px; border-top: 1px solid var(--border); }
+.part { display: grid; grid-template-columns: 120px minmax(0, 680px) 232px; justify-content: space-between; gap: 18px 24px; padding: 16px 0; border-bottom: 1px solid var(--border-faint); align-items: start; scroll-margin-top: 16px; }
+.part__name { font: 600 15px/1.35 var(--sans); }
+.part__tabs { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.part__body p + p { margin-top: 6px; }
+.part__body p { line-height: 1.55; }
+.part__from { color: var(--muted); font-size: 13px; }
+.part__shots { display: grid; gap: 8px; }
+
+/* Thumbnails */
+.shot { margin: 0; }
+.shot a.frame { display: block; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: var(--tint); line-height: 0; text-decoration: none; }
+.shot a.frame:hover { border-color: var(--border-strong); }
+.shot img { width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: left top; display: block; }
+.shot figcaption { font-size: 13px; color: var(--muted); margin-top: 5px; line-height: 1.4; }
+.noshot { border: 1px dashed var(--border-strong); border-radius: 6px; aspect-ratio: 16 / 10; display: grid; place-items: center; padding: 14px; text-align: center; color: var(--muted); font-size: 13px; line-height: 1.45; }
+
+/* Direction entries */
+.dir { display: grid; grid-template-columns: minmax(0, 680px) 320px; justify-content: space-between; gap: 16px 32px; padding: 20px 0 22px; border-bottom: 1px solid var(--border-faint); scroll-margin-top: 16px; }
+.dir__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.dir__title { font: 600 16px/1.3 var(--sans); }
+.dir__src { color: var(--muted); font-size: 13px; }
+.dir__idea { margin-top: 6px; font-size: 15px; line-height: 1.55; }
+.facts { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 5px 14px; margin: 12px 0 0; }
+.facts dt { color: var(--muted); font-size: 13px; font-weight: 500; padding-top: 1px; }
+.facts dd { margin: 0; line-height: 1.5; }
+.next { margin-top: 12px; padding: 10px 12px 11px; background: var(--tint); border-radius: 6px; line-height: 1.5; }
+.next b { font-weight: 600; display: block; font-size: 13px; margin-bottom: 2px; }
+.aside { display: grid; gap: 10px; align-content: start; }
+.when { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px 11px; line-height: 1.5; }
+.when b { font-weight: 600; display: block; font-size: 13px; margin-bottom: 2px; }
+.when q { quotes: none; }
+.chip { display: inline-block; font-size: 12px; font-weight: 500; color: var(--muted); border: 1px solid var(--border-strong); border-radius: 3px; padding: 0 5px; line-height: 18px; vertical-align: 1px; white-space: nowrap; }
+.chip--fixture { border-style: dashed; }
+
+/* Picks */
+.pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; }
+.pick button, .btn {
+  font: 500 13px/1 var(--sans); color: var(--text); background: var(--bg);
+  border: 1px solid var(--border-strong); border-radius: 6px; height: 28px; padding: 0 10px;
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap;
+}
+.pick button:hover, .btn:hover { background: var(--tint); }
+.pick button[aria-pressed="true"] { background: var(--strong); border-color: var(--muted); font-weight: 600; }
+.pick button::before {
+  content: ""; width: 14px; height: 14px; flex: none; margin-left: -2px; display: none; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.pick button[aria-pressed="true"]::before { display: block; }
+.pick input, .reply textarea {
+  font: 400 13px/1.4 var(--sans); color: var(--text); background: var(--bg);
+  border: 1px solid var(--border-strong); border-radius: 6px;
+}
+.pick input { height: 28px; padding: 0 9px; flex: 1 1 200px; min-width: 0; max-width: 340px; }
+.pick input::placeholder, .reply textarea::placeholder { color: var(--faint); }
+.pick input:focus-visible, .reply textarea:focus-visible { outline-offset: 1px; }
+.no-js .pick button, .no-js .pick input { cursor: default; }
+
+/* Where next */
+.ranked { list-style: none; counter-reset: r; border-top: 1px solid var(--border); }
+.ranked > li { counter-increment: r; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 10px; padding: 16px 0 18px; border-bottom: 1px solid var(--border-faint); scroll-margin-top: 16px; }
+.ranked > li::before { content: counter(r); font: 600 15px/1.35 var(--sans); color: var(--faint); font-variant-numeric: tabular-nums; }
+.ranked h3 { font: 600 15px/1.35 var(--sans); }
+.ranked p { line-height: 1.55; max-width: 80ch; margin-top: 4px; }
+.ranked .src { color: var(--muted); font-size: 13px; margin-top: 6px; }
+.ranked .src a { white-space: nowrap; }
+
+/* Reply */
+.reply { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px 32px; align-items: start; }
+.reply label { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin-bottom: 6px; }
+.reply textarea { width: 100%; padding: 9px 10px; resize: vertical; line-height: 1.5; }
+#message { min-height: 168px; font-size: 13px; background: var(--tint); }
+#general { min-height: 72px; }
+.reply__actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.btn--primary { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
+.btn--primary:hover { background: var(--text); opacity: 0.88; }
+.btn--ghost { border-color: transparent; color: var(--muted); background: transparent; }
+.btn--ghost:hover { color: var(--text); }
+.btn[disabled] { background: var(--tint); color: var(--faint); border-color: var(--border); cursor: default; opacity: 1; }
+.status { font-size: 13px; color: var(--muted); }
+.status.ok { color: var(--success); }
+.reply__how { color: var(--muted); line-height: 1.55; font-size: 13px; }
+.reply__how p + p { margin-top: 8px; }
+.noscript { padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: 6px; color: var(--muted); margin-bottom: 12px; }
+
+/* Sticky tray */
+.tray { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); box-shadow: var(--shadow-tray); z-index: 10; }
+.tray__in { max-width: calc(var(--col) + 2 * var(--gutter)); margin: 0 auto; padding: 10px var(--gutter); display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+.tray__sum { flex: 1 1 320px; font-size: 13px; color: var(--muted); min-width: 0; }
+.tray__sum b { color: var(--text); font-weight: 600; }
+.tray__sum .sep { color: var(--border-strong); margin: 0 6px; }
+.tray__acts { display: flex; gap: 8px; align-items: center; }
+
+footer.end { padding: 36px 0 40px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+
+@media (max-width: 900px) {
+  .ship { grid-template-columns: 1fr; }
+  .rail { max-width: 420px; }
+  .part { grid-template-columns: 100px minmax(0, 1fr); }
+  .part__shots { grid-column: 2; grid-template-columns: repeat(2, minmax(0, 220px)); }
+  .dir { grid-template-columns: minmax(0, 1fr) 260px; }
+  .reply { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  :root { --gutter: 16px; }
+  .top { padding-top: 24px; }
+  .top h1 { font-size: 24px; }
+  .rule { grid-template-columns: 1fr; }
+  .rule .from { grid-column: 1; }
+  .visuals ol { grid-template-columns: 1fr; }
+  .part { grid-template-columns: 1fr; gap: 8px; }
+  .part__shots { grid-column: 1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dir { grid-template-columns: 1fr; }
+  .dir .aside { order: 2; }
+  .facts { grid-template-columns: 1fr; gap: 0; }
+  .facts dd + dt { margin-top: 8px; }
+  .ranked > li { grid-template-columns: 22px minmax(0, 1fr); }
+  .tray__in { padding: 8px var(--gutter); }
+  .tray__sum { flex-basis: 100%; }
+  body.has-tray { padding-bottom: 96px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+@media print { .tray, .pick { display: none; } body.has-tray { padding-bottom: 0; } }
+</style>
+</head>
+<body class="no-js">
+<div class="page">
+
+<header class="top">
+  <p class="top__meta"><a href="../../2026-12-04-00-41-agentic-engineering-overhaul.md">Agentic Engineering overhaul</a> · <span class="mono">EFF-2026-12-04-00-41</span> · governed by <a href="../../../specs/experience/agentic-engineering-delivery.md">SPEC-0143</a> · 4 Dec 2026</p>
+  <h1>Directions explored</h1>
+  <p class="top__lede">The overhaul chose one direction. Getting there, three designers built nine prototypes on this repository's real records, and the council (Astra, Neon, Fable) argued for and against ten other ways to organize delivery. This page walks through each one, says where it could go next, and lets you mark it <b>More like this</b>, <b>This too</b>, or <b>Instead</b>. The tray at the bottom turns your marks into a message to paste back.</p>
+  <nav class="top__nav" aria-label="On this page">
+    <a href="#shipped">What shipped tonight</a>
+    <a href="#explored">Explored directions<span class="num">19</span></a>
+    <a href="#next">Where we could go next<span class="num">7</span></a>
+    <a href="#reply">Tell me what you want</a>
+  </nav>
+  <details class="honesty">
+    <summary><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>What is real and what is illustrative</summary>
+    <ul>
+      <li><strong>Real.</strong> Every prototype renders <code>data/ae-data.js</code>, a snapshot of this repository's own records taken on 4 Dec 2026: 134 specs, 87 efforts, 460 user stories and 80 action items. Counts on this page come from the designers' notes, which computed them from that snapshot.</li>
+      <li><strong>Captured outside the snapshot, and fenced in the prototype.</strong> Open pull requests from <code>gh pr list</code> on 4 Dec (Opus Desk, Fable Desk), worktree branches from <code>git worktree list</code> (Fable Desk), and release dates from Git tags or <code>CHANGELOG.md</code> (Opus River, Fable River, Neon Dispatch).</li>
+      <li><strong>Illustrative.</strong> Rows invented to show a layout, each labelled in its prototype: the merge gate in Neon Desk, the upstream lanes and decisions in Neon Dispatch, and the code and tests column of Neon Atlas's trace.</li>
+      <li><strong>Inferred.</strong> The kind of an owed check (click-through, live check, decision) is guessed from its wording in all three Desks, and "delivered, not marked" means a complete effort froze the story while the story still reads <code>ready</code> or <code>draft</code>.</li>
+      <li>The prototypes are static. Requests are shown as text, never sent, and Done, Keep and Drop marks write nothing.</li>
+    </ul>
+  </details>
+</header>
+
+<!-- ============================== 1. SHIPPED ============================== -->
+<section class="block" id="shipped" aria-labelledby="shipped-h">
+  <div class="block__head"><h2 id="shipped-h">What shipped tonight</h2></div>
+  <p class="block__lede">The chosen direction, built in this effort under SPEC-0143. It keeps every story and effort status as written, and places records by evidence instead.</p>
+
+  <div class="ship">
+    <nav class="rail" aria-label="The new Delivery sidebar">
+      <div class="rail__vault">Delivery<span>Agentic Engineering</span></div>
+      <a href="#part-home">Home<span>Facts · Needs you · Waiting on you · Only you · Since the last release</span></a>
+      <a href="#part-work">Work<span>In flight · Owed checks · Shipped</span></a>
+      <a href="#part-specs">Specs<span>Atlas · Ledger · Next · Areas</span></a>
+      <a href="#part-decisions">Decisions<span>Waiting · Log · Open questions</span></a>
+      <a href="#part-upkeep">Upkeep<span>Settle · Drift · Unclosed · Record gaps</span></a>
+      <p class="rail__foot">Tabs the data cannot fill are left out. Areas appears only when a repository has feature areas.</p>
+    </nav>
+
+    <div>
+      <div class="rules">
+        <div class="rule">
+          <h3>Evidence places the record</h3>
+          <p>Each effort gets a derived position (in review, on a branch, landed and still open, landed with checks owed, landed with stories to settle, done) and each story a derived delivery state. The authored status shows beside it, and any disagreement becomes an Upkeep row with a fix.</p>
+          <p class="from">From Fable's council proposal. The three Desk prototypes showed why: 120 stories were delivered and never marked satisfied.</p>
+        </div>
+        <div class="rule">
+          <h3>Organized by who acts next</h3>
+          <p>Home is the lead's queue: at most seven rows, each naming the evidence and offering a request. Behind it sit three bodies of record (Work, Specs, Decisions) and one place where the record is repaired (Upkeep).</p>
+          <p class="from">From Fable's council proposal and Astra's "next handoff". All three designers ranked their Desk prototype first.</p>
+        </div>
+        <div class="rule">
+          <h3>Two planes</h3>
+          <p>The live plane (branches, worktrees, open pull requests, owed checks) is read by module actions through <code>git</code>, and <code>gh</code> when present. The durable plane (specs, stories, efforts, decisions) is read from the index. When a read is unavailable, the page says so and shows the default branch only.</p>
+          <p class="from">From Neon's council proposal. Astra added that each source keeps its own "observed at" and its own failure message.</p>
+        </div>
+      </div>
+
+      <div class="visuals">
+        <h3>Seven visuals, each with a table twin</h3>
+        <ol>
+          <li><b>Spec atlas</b> in Specs › Atlas: one tile per spec grouped by kind, one square per story painted by delivery state, with Story status, Efforts and Last updated lenses and a recent-efforts rail that traces the specs an effort crossed.<span class="from">Fable Atlas, chosen by all three designers.</span></li>
+          <li><b>Contract ledger</b> in Specs › Ledger: one row per spec, a cell per story painted by delivery state, efforts as ticks on a shared time axis.<span class="from">Atlas story cells on the River's time axis.</span></li>
+          <li><b>Shipped river</b> in Work › Shipped: one dot per effort in its landing week, styled by closure state, with dashed release rules.<span class="from">Fable River; Opus River and Neon Dispatch weekly counts.</span></li>
+          <li><b>Drift grid</b> in Upkeep › Drift: authored × derived story state as a 3 × 3 grid of numerals.<span class="from">Fable's council proposal; the Desks' Reconcile lists.</span></li>
+          <li><b>Gate track</b> on In flight rows and the effort header: frozen scope, plan approval, closed, PR, checks, review, landed, owed.<span class="from">Fable's council proposal; Neon Dispatch's lifecycle spine is its closest prototype.</span></li>
+          <li><b>Trace</b>, a hidden page: spec → story → criterion → effort → PR → code files that cite the id.<span class="from">Neon Atlas's hop explorer; Fable's proof chain.</span></li>
+          <li><b>Round scores</b> on the effort page, drawn only when a review ledger records scores.<span class="from">This repository's scored review rounds, via Fable's council proposal.</span></li>
+        </ol>
+        <p class="visuals__cut">Rejected as decorative or dishonest here: Gantt or burndown, force-directed spec graph, status donut, story sankey, cycle-time histogram.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="parts">
+    <div class="part" id="part-home">
+      <div><p class="part__name">Home</p><p class="part__tabs">No tabs</p></div>
+      <div class="part__body">
+        <p>One sentence of linked totals and a strip of facts (in review, owed checks, only you, stories to settle, unclosed efforts), each opening its exact list. Then <b>Needs you</b>: at most seven numbered moves from fixed-priority signals, where a signal with many rows becomes one row that opens its list. Then <b>Waiting on you</b> (pull requests and branches with a gate track and the next gate), <b>Only you can do these</b> (human-only checks), <b>Contracts at a glance</b>, and <b>Since the last release</b> last.</p>
+        <p class="part__from">From the Desk prototypes: Fable's "Next up" and trays, Opus's numbered moves with a reason and a request, Neon's standing strip. "Since the last release" comes from the River and Dispatch.</p>
+      </div>
+      <div class="part__shots">
+        <figure class="shot"><a class="frame" href="shipped/home.png"><picture><source srcset="shipped/home-dark.png" media="(prefers-color-scheme: dark)"><img src="shipped/home.png" alt="The shipped Delivery Home on this repository: linked totals, a facts strip, and five numbered moves under Needs you." width="1280" height="800" loading="lazy"></picture></a><figcaption>Shipped: Home on this repository</figcaption></figure>
+        <figure class="shot"><a class="frame" href="concepts/fable-desk/index.html"><picture><source srcset="concepts/fable-desk/home-dark.png" media="(prefers-color-scheme: dark)"><img src="concepts/fable-desk/home.png" alt="Fable's Desk Home: three ranked next moves, then open pull requests waiting on the lead." width="1280" height="800" loading="lazy"></picture></a><figcaption>Fable Desk, Home</figcaption></figure>
+      </div>
+    </div>
+    <div class="part" id="part-work">
+      <div><p class="part__name">Work</p><p class="part__tabs">In flight · Owed checks · Shipped</p></div>
+      <div class="part__body">
+        <p>Efforts by position, then by time. In flight reads branches, worktrees and pull requests; an effort that exists only on a branch opens from <code>git show</code> and says it is not indexed. Owed checks are open action items in effort notes. Shipped carries the river of landed efforts.</p>
+        <p class="part__from">In flight follows Fable Desk's "Waiting on agents" tray and Astra's Changes area. Owed checks follow Fable's and Opus's Owed areas. Shipped follows the River and Dispatch.</p>
+      </div>
+      <div class="part__shots">
+        <figure class="shot"><a class="frame" href="shipped/work-shipped.png"><picture><source srcset="shipped/work-shipped-dark.png" media="(prefers-color-scheme: dark)"><img src="shipped/work-shipped.png" alt="The shipped Work, Shipped tab: one dot per effort in its landing week, release rules, and the list by week." width="1280" height="800" loading="lazy"></picture></a><figcaption>Shipped: Work › Shipped</figcaption></figure>
+        <figure class="shot"><a class="frame" href="concepts/fable-desk/area.png"><img src="concepts/fable-desk/area.png" alt="Fable's Desk Owed area: owed checks grouped by effort with kind chips and Done, Keep, Drop marks." width="1280" height="800" loading="lazy"></a><figcaption>Fable Desk, Owed › Checks</figcaption></figure>
+      </div>
+    </div>
+    <div class="part" id="part-specs">
+      <div><p class="part__name">Specs</p><p class="part__tabs">Atlas · Ledger · Next · Areas</p></div>
+      <div class="part__body">
+        <p>The Atlas shows every spec and every story at once as tiles; the Ledger is its table twin with efforts on a time axis. Next lists ready stories that no effort has picked up, leaving out retired specs. Areas appears only when a repository writes feature areas.</p>
+        <p class="part__from">The Atlas prototypes proved a whole-corpus picture reads at 134 specs. Fable's tile grid shipped; Opus's treemap stays here as an alternative lens. Next is Opus Atlas's frontier.</p>
+      </div>
+      <div class="part__shots">
+        <figure class="shot"><a class="frame" href="shipped/specs-atlas.png"><picture><source srcset="shipped/specs-atlas-dark.png" media="(prefers-color-scheme: dark)"><img src="shipped/specs-atlas.png" alt="The shipped Specs Atlas: one tile per spec grouped by kind, one square per story coloured by delivery state." width="1280" height="800" loading="lazy"></picture></a><figcaption>Shipped: Specs › Atlas</figcaption></figure>
+        <figure class="shot"><a class="frame" href="concepts/fable-atlas/index.html"><picture><source srcset="concepts/fable-atlas/home-dark.png" media="(prefers-color-scheme: dark)"><img src="concepts/fable-atlas/home.png" alt="Fable's Atlas: every spec as a row of story squares, grouped by spec kind." width="1280" height="800" loading="lazy"></picture></a><figcaption>Fable Atlas, the map</figcaption></figure>
+      </div>
+    </div>
+    <div class="part" id="part-decisions">
+      <div><p class="part__name">Decisions</p><p class="part__tabs">Waiting · Log · Open questions</p></div>
+      <div class="part__body">
+        <p>Decisions are list items in an optional <code>## Decisions</code> section on specs and effort notes, plus a new decision log note type. A decision opens inside the record that owns it. Existing decision records also appear in the log.</p>
+        <p class="part__from">All three council proposals asked for it. No prototype drew real decisions because none were recorded as data; Fable declined to invent them, and Neon Dispatch drew an illustrative rail.</p>
+      </div>
+      <div class="part__shots"><div class="noshot">No prototype: the snapshot held no decision records to draw.</div></div>
+    </div>
+    <div class="part" id="part-upkeep">
+      <div><p class="part__name">Upkeep</p><p class="part__tabs">Settle · Drift · Unclosed · Record gaps</p></div>
+      <div class="part__body">
+        <p>Where the record disagrees with the evidence. Settle leads: stories delivered but never marked satisfied, grouped by spec, with a dry-run settle preview. Drift is a grid of authored status against derived state, then complete efforts with unchecked closure items, and record gaps such as a missing plan approval or pull request. Each group carries one fix, sent as a request.</p>
+        <p class="part__from">From Opus Desk's Reconcile area, Fable Desk's "The record owes", and Neon Desk's Story drift and Closure hygiene. Record gaps echoes Fable River's Record over time.</p>
+      </div>
+      <div class="part__shots">
+        <figure class="shot"><a class="frame" href="shipped/upkeep-drift.png"><picture><source srcset="shipped/upkeep-drift-dark.png" media="(prefers-color-scheme: dark)"><img src="shipped/upkeep-drift.png" alt="The shipped Upkeep Drift grid: authored story status against derived delivery state." width="1280" height="800" loading="lazy"></picture></a><figcaption>Shipped: Upkeep › Drift</figcaption></figure>
+        <figure class="shot"><a class="frame" href="concepts/fable-river/area.png"><img src="concepts/fable-river/area.png" alt="Fable's River, Record over time: a month by link matrix of how often efforts recorded a governing spec, frozen stories, plan approver, pull request and clean closure." width="1280" height="800" loading="lazy"></a><figcaption>Fable River, Record over time</figcaption></figure>
+      </div>
+    </div>
+    <div class="part" id="part-records">
+      <div><p class="part__name">Record pages</p><p class="part__tabs">Spec · Effort · Trace</p></div>
+      <div class="part__body">
+        <p>The effort page leads with its outcome: gate track, pull requests, stories delivered, owed checks, then decisions and the review ledger, with the long execution log collapsed. The spec page leads with its stories, authored status beside delivery state.</p>
+        <p class="part__from">The effort page follows Opus Desk's close-out sheet, Fable Desk's effort page and Neon Desk's dossier. The spec page follows the Atlas spec pages.</p>
+      </div>
+      <div class="part__shots">
+        <figure class="shot"><a class="frame" href="shipped/effort-note.png"><picture><source srcset="shipped/effort-note-dark.png" media="(prefers-color-scheme: dark)"><img src="shipped/effort-note.png" alt="The shipped effort page: summary, what is still owed, what was delivered, and the gate track." width="1280" height="800" loading="lazy"></picture></a><figcaption>Shipped: an effort page</figcaption></figure>
+        <figure class="shot"><a class="frame" href="shipped/spec.png"><picture><source srcset="shipped/spec-dark.png" media="(prefers-color-scheme: dark)"><img src="shipped/spec.png" alt="The shipped spec page: where the spec sits, the efforts that touched it, and its stories with delivery state." width="1280" height="800" loading="lazy"></picture></a><figcaption>Shipped: a spec page</figcaption></figure>
+        <figure class="shot"><a class="frame" href="concepts/fable-desk/record.png"><img src="concepts/fable-desk/record.png" alt="Fable's Desk effort page: what the effort still owes, then the stories it delivered." width="1280" height="800" loading="lazy"></a><figcaption>Fable Desk, effort page</figcaption></figure>
+        <figure class="shot"><a class="frame" href="concepts/fable-atlas/record.png"><img src="concepts/fable-atlas/record.png" alt="Fable's Atlas spec page: stories with their standing and the efforts that claimed them." width="1280" height="800" loading="lazy"></a><figcaption>Fable Atlas, spec page</figcaption></figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== 2. EXPLORED ============================== -->
+<section class="block" id="explored" aria-labelledby="explored-h">
+  <div class="block__head"><h2 id="explored-h">The explored directions</h2><span class="block__count num">19</span></div>
+  <p class="block__lede">Nine prototypes and ten paradigms that were written up and set aside. Opus, Fable and Neon each built a Desk, an Atlas and a time-based concept, and all three ranked them in that order. The shipped design follows the ranking: the Desk became Home and Work, and the Atlas and River survive as perspectives inside Specs, Work and Upkeep.</p>
+
+  <!-- ---------- Desk ---------- -->
+  <div class="group" id="g-desk">
+    <div class="group__head"><h3>Desk: who owes what</h3><p class="group__note">Each designer ranked it first. It became the shipped Home and Work.</p></div>
+
+    <article class="dir" id="opus-desk" data-pickable data-name="Desk (Opus prototype)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">Desk</h4><p class="dir__src">Opus · UI prototype · ranked 1st of 3 by Opus</p></div>
+        <p class="dir__idea">Delivery is a desk of obligations: a record reaches Home only when a person has to move it, and the rest of the corpus is a back office called Library.</p>
+        <dl class="facts">
+          <dt>Serves</dt><dd>The lead every morning: what is ready to merge, what do I owe (19 human checks, 3 decisions), what is stale or unclosed.</dd>
+          <dt>Strong</dt><dd>It follows AO KB's Home exactly: a standing strip, at most three numbered moves with a reason and a request, and counts that equal the lists they open. Its Reconcile area turns 120 delivered-but-unmarked stories into a worklist with one request per spec.</dd>
+          <dt>Weak</dt><dd>It has the least whole-corpus picture. Its best signal, open pull requests, is not in the index, so the top move vanishes without a <code>gh</code> action. An empty repository shows an empty desk.</dd>
+          <dt>Needs</dt><dd>A pull-request status action, a <code>kind::</code> and <code>triage::</code> on action items, a scheduled task that settles marks, and a close date on efforts.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>Its Reconcile area already became Upkeep › Drift and Unclosed. Its Done, Keep and Drop marks are the start of "marks now, land later" (follow-up 1).</div>
+        <div class="pick" role="group" aria-label="Your pick for Desk (Opus)"></div>
+      </div>
+      <div class="aside">
+        <figure class="shot"><a class="frame" href="concepts/opus-desk/index.html"><img src="concepts/opus-desk/home.png" alt="Opus's Desk Home: a standing strip of counts, three numbered moves, then lists of what only the lead can do." width="1280" height="800" loading="lazy"></a><figcaption><a href="concepts/opus-desk/index.html">Open prototype</a> · <span class="chip chip--fixture">PRs captured with gh</span></figcaption></figure>
+      </div>
+    </article>
+
+    <article class="dir" id="fable-desk" data-pickable data-name="Desk (Fable prototype)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">Desk</h4><p class="dir__src">Fable · UI prototype · ranked 1st of 3 by Fable</p></div>
+        <p class="dir__idea">Delivery is a set of debts between the lead, the agents and the record, and the site is the lead's desk: what you owe, what you are owed, and where the record owes the truth, oldest first.</p>
+        <dl class="facts">
+          <dt>Serves</dt><dd>The lead, several times a day: what do I owe, what waits on me to merge, what is in flight, what is unclosed.</dd>
+          <dt>Strong</dt><dd>Its first screen tells the lead what to do next. It splits 46 owed checks into 19 that need a person and 27 an agent could take, which its designer called the most useful thing in the prototype. Empty trays name what they checked.</dd>
+          <dt>Weak</dt><dd>It sees nothing whole and has no sense of time. Two of its three trays need Git and <code>gh</code> reads. "The record owes" can become a guilt board: 70 efforts with no recorded approver is history nobody will backfill.</dd>
+          <dt>Needs</dt><dd>An in-flight action that compares against pull-request heads (squash merges break "ahead of main"), required assignees at closure, triage marks with undo, a review ledger per effort.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>Bring its "only you" and "an agent could take this" split into Work › Owed checks as a filter, and give Upkeep a way to write off a debt on purpose so old gaps stop counting against today.</div>
+        <div class="pick" role="group" aria-label="Your pick for Desk (Fable)"></div>
+      </div>
+      <div class="aside">
+        <figure class="shot"><a class="frame" href="concepts/fable-desk/index.html"><picture><source srcset="concepts/fable-desk/home-dark.png" media="(prefers-color-scheme: dark)"><img src="concepts/fable-desk/home.png" alt="Fable's Desk Home: three ranked next moves with drafted requests, then pull requests waiting on the lead." width="1280" height="800" loading="lazy"></picture></a><figcaption><a href="concepts/fable-desk/index.html">Open prototype</a> · <a href="concepts/fable-desk/area.png">Owed</a> · <a href="concepts/fable-desk/record.png">Effort</a> · <span class="chip chip--fixture">PRs and worktrees captured</span></figcaption></figure>
+      </div>
+    </article>
+
+    <article class="dir" id="neon-desk" data-pickable data-name="Desk (Neon prototype)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">Delivery Desk</h4><p class="dir__src">Neon · UI prototype · ranked 1st of 3 by Neon</p></div>
+        <p class="dir__idea">Work arrives at the lead as concrete obligations (pull requests to merge, human checks owed after merge, drifted records to hand back to agents) instead of lifecycle buckets.</p>
+        <dl class="facts">
+          <dt>Serves</dt><dd>A lead supervising autonomous agents: merge readiness, owed checks, stale work, and the 120 drifted stories across 32 specs.</dd>
+          <dt>Strong</dt><dd>Obligations stay live where status buckets are dead on arrival (on <code>main</code>, Planned holds 0 efforts and Active one stale pilot). In-place Done, Keep and Drop stage one batch request. A top-ten story drift bar chart comes with a table twin.</dd>
+          <dt>Weak</dt><dd>Little sense of how 134 contracts cluster or how tempo changes over months. Its hero, the merge gate, depends on live Git and GitHub state.</dd>
+          <dt>Needs</dt><dd>A pull-request status action, action item kinds and required assignees, close and story-status actions with confirmation, a <code>materials/reviews.md</code> convention for review evidence.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>Use its top-ten drift bar chart as the "which specs first" list beside Upkeep's drift grid, and its effort dossier's approval line in the effort header.</div>
+        <div class="pick" role="group" aria-label="Your pick for Delivery Desk (Neon)"></div>
+      </div>
+      <div class="aside">
+        <figure class="shot"><a class="frame" href="concepts/neon-desk/index.html"><img src="concepts/neon-desk/home.png" alt="Neon's Delivery Desk in dark appearance: a strip of counts, an illustrative merge gate table, then owed checks with filter chips." width="1280" height="800" loading="lazy"></a><figcaption><a href="concepts/neon-desk/index.html">Open prototype</a> · <span class="chip chip--fixture">Merge gate illustrative</span></figcaption></figure>
+      </div>
+    </article>
+  </div>
+
+  <!-- ---------- Atlas ---------- -->
+  <div class="group" id="g-atlas">
+    <div class="group__head"><h3>Atlas: where things stand</h3><p class="group__note">Each designer ranked it second. Its story cells live on in Specs › Ledger.</p></div>
+
+    <article class="dir" id="opus-atlas" data-pickable data-name="Atlas (Opus prototype)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">Atlas</h4><p class="dir__src">Opus · UI prototype · ranked 2nd of 3 by Opus</p></div>
+        <p class="dir__idea">The body of contracts is a map you can see whole: each spec is a treemap tile sized by its stories and painted by delivery truth, and efforts are routes across the specs they touched.</p>
+        <dl class="facts">
+          <dt>Serves</dt><dd>A lead or designer planning the next move: where we are solid, where drift sits, what ground is untouched (35 active specs with stories and no effort), which specs change together.</dd>
+          <dt>Strong</dt><dd>One honest picture of 134 specs and 460 stories. The drift patches (SPEC-0127, SPEC-0038, SPEC-0102, SPEC-0135) jump out. One deterministic layout is reused on Home, the spec page crop, the effort route and the panel.</dd>
+          <dt>Weak</dt><dd>Treemap areas compare poorly, small tiles turn anonymous and labels truncate. Area rewards specs that write many stories. It is the most expensive Home to load.</dd>
+          <dt>Needs</dt><dd>A per-spec summary read, a frozen-scope relation that separates "froze" from "mentioned", a deterministic treemap layout with the shared chart keyboard model.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>Make the treemap a "Map" lens on Specs › Ledger, fed by the same summary read, with a table-first fallback below about ten specs.</div>
+        <div class="pick" role="group" aria-label="Your pick for Atlas (Opus)"></div>
+      </div>
+      <div class="aside">
+        <figure class="shot"><a class="frame" href="concepts/opus-atlas/index.html"><img src="concepts/opus-atlas/home.png" alt="Opus's Atlas: a treemap of all specs grouped by kind, tiles painted green for satisfied, gold for delivered but unmarked, gray for ready, hatched for draft." width="1280" height="800" loading="lazy"></a><figcaption><a href="concepts/opus-atlas/index.html">Open prototype</a></figcaption></figure>
+      </div>
+    </article>
+
+    <article class="dir" id="fable-atlas" data-pickable data-name="Atlas (Fable prototype)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">Atlas</h4><p class="dir__src">Fable · UI prototype · ranked 2nd of 3 by Fable</p></div>
+        <p class="dir__idea">Specs are territory: each spec is a plot at a fixed place, its stories are parcels inside it, and an effort is an expedition whose route is the plots it crossed.</p>
+        <dl class="facts">
+          <dt>Serves</dt><dd>A lead or a newcomer who needs the shape of the whole contract: which spec covers this and is it current, where the record lags, what is heavily worked or untouched.</dd>
+          <dt>Strong</dt><dd>The one view that shows every spec at a glance, built entirely from the snapshot with no new data. Positions are stable, so the map, the spec page locator and the sidebar miniature build one mental map.</dd>
+          <dt>Weak</dt><dd>Id order within kind is honest but weakly meaningful. It has no "what now". The 20 efforts with no governing spec have no route. Its designer says it suits roughly 40 to 400 specs.</dd>
+          <dt>Needs</dt><dd>Nothing new for the map. Meaningful regions need a grouping on specs (feature areas or a domain field).</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>The shipped panel deliberately shows no map. This prototype is the case for one: a "you are here" miniature on spec and effort pages once the ledger's order is settled.</div>
+        <div class="pick" role="group" aria-label="Your pick for Atlas (Fable)"></div>
+      </div>
+      <div class="aside">
+        <figure class="shot"><a class="frame" href="concepts/fable-atlas/index.html"><picture><source srcset="concepts/fable-atlas/home-dark.png" media="(prefers-color-scheme: dark)"><img src="concepts/fable-atlas/home.png" alt="Fable's Atlas: every spec as a row of story squares by kind, with recent expeditions listed at the right." width="1280" height="800" loading="lazy"></picture></a><figcaption><a href="concepts/fable-atlas/index.html">Open prototype</a> · <a href="concepts/fable-atlas/route.png">Route</a> · <a href="concepts/fable-atlas/area.png">Expeditions</a> · <a href="concepts/fable-atlas/record.png">Spec</a></figcaption></figure>
+      </div>
+    </article>
+
+    <article class="dir" id="neon-atlas" data-pickable data-name="Spec Atlas (Neon prototype)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">Spec Atlas</h4><p class="dir__src">Neon · UI prototype · ranked 2nd of 3 by Neon</p></div>
+        <p class="dir__idea">Specs form a territory stitched together by shared governing efforts: the 67 worked specs are circles placed by a deterministic layout, ringed by delivery truth and joined by 121 co-governed pairs.</p>
+        <dl class="facts">
+          <dt>Serves</dt><dd>Architects and tech leads orienting in 50 to 200 specs: which spec covers this code, which contracts are coupled, how a spec traces to stories, efforts and code.</dd>
+          <dt>Strong</dt><dd>The most information per pixel. It finds coupling without anyone writing feature areas. Its traceability hop explorer and its spec page's scoped pair (map crop beside a time axis) are strong ideas.</dd>
+          <dt>Weak</dt><dd>A small repository collapses to a few floating dots. It does not answer Monday-morning questions. Half the specs (67 of 134) have no effort and sit off the graph.</dd>
+          <dt>Needs</dt><dd>Stricter governing specs at effort setup (20 efforts omit them), code and verification links for the trace's last column, a shared tested layout library.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>Its hop explorer is the closest prototype of the shipped Trace page. Make the code column real from the existing code-evidence recipe (506 files cite a spec id). Leave the force layout out; the design rejected it as unstable.</div>
+        <div class="pick" role="group" aria-label="Your pick for Spec Atlas (Neon)"></div>
+      </div>
+      <div class="aside">
+        <figure class="shot"><a class="frame" href="concepts/neon-atlas/index.html"><img src="concepts/neon-atlas/home.png" alt="Neon's Spec Atlas in dark appearance: a co-evolution map of specs as ringed circles joined by lines, beside a territory index." width="1280" height="800" loading="lazy"></a><figcaption><a href="concepts/neon-atlas/index.html">Open prototype</a> · <span class="chip chip--fixture">Code column illustrative</span></figcaption></figure>
+      </div>
+    </article>
+  </div>
+
+  <!-- ---------- River ---------- -->
+  <div class="group" id="g-river">
+    <div class="group__head"><h3>River and Dispatch: when it happened</h3><p class="group__note">Each designer ranked it third. Its time axis feeds Work › Shipped and the ledger's effort ticks.</p></div>
+
+    <article class="dir" id="opus-river" data-pickable data-name="River, the chronicle (Opus prototype)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">River, the chronicle</h4><p class="dir__src">Opus · UI prototype · ranked 3rd of 3 by Opus</p></div>
+        <p class="dir__idea">Delivery is a chronicle on one time axis: efforts are events on the day they opened, specs are streams that efforts cross, and release tags are bridges.</p>
+        <dl class="facts">
+          <dt>Serves</dt><dd>The lead writing release notes or a weekly update, and anyone returning after time away: what shipped, which contracts are hot or dormant, which specs were delivered after their last edit (16).</dd>
+          <dt>Strong</dt><dd>Its Streams lanes are the best single picture of spec activity over time. The effort page shows "before and after on the same specs". The Releases page drafts a release request per window.</dd>
+          <dt>Weak</dt><dd>It is mostly history: on <code>main</code> every effort is complete within a day of opening, so it says nothing about what is in flight or owed. Release windows are approximate.</dd>
+          <dt>Needs</dt><dd>Merge and close dates on efforts from a Git or <code>gh</code> action, a release reader over <code>git tag</code>, branch-aware efforts.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>A Release notes view built from the River: Work › Shipped grouped by release window, with one draft request per window to the team's release skill (follow-up 4).</div>
+        <div class="pick" role="group" aria-label="Your pick for River (Opus)"></div>
+      </div>
+      <div class="aside">
+        <figure class="shot"><a class="frame" href="concepts/opus-river/index.html"><img src="concepts/opus-river/home.png" alt="Opus's Chronicle: a weekly stacked bar chart of efforts by spec family with release tag markers, then the journal by week." width="1280" height="800" loading="lazy"></a><figcaption><a href="concepts/opus-river/index.html">Open prototype</a> · <span class="chip chip--fixture">Release dates from Git tags</span></figcaption></figure>
+      </div>
+    </article>
+
+    <article class="dir" id="fable-river" data-pickable data-name="River (Fable prototype)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">River</h4><p class="dir__src">Fable · UI prototype · ranked 3rd of 3 by Fable</p></div>
+        <p class="dir__idea">Delivery is a stream of efforts through time, newest first, with specs, pull requests, record quality and leftovers hanging off the stream at the moment they happened.</p>
+        <dl class="facts">
+          <dt>Serves</dt><dd>The lead looking back: what shipped since the last release, how the pace is changing, which contracts keep being returned to, whether record-keeping is improving.</dd>
+          <dt>Strong</dt><dd>Two charts found things nobody knew: Record over time (plan approver never passed 25% in any month with more than one effort, while governing spec rose from 13% to 100%) and Threads (16 specs worked by three or more efforts).</dd>
+          <dt>Weak</dt><dd>Its designer calls it the least actionable: everything is history, placed by opening date because efforts record no close date. The feed is 87 rows and grows without bound.</dd>
+          <dt>Needs</dt><dd><code>closed-at</code>, typed pull requests and a merge commit on efforts, a release read, a stable identity for plan approval.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>Put Threads on Specs › Ledger as a "most returned to" lens, and use Record over time as the body of Upkeep › Record gaps (follow-ups 3 and 5).</div>
+        <div class="pick" role="group" aria-label="Your pick for River (Fable)"></div>
+      </div>
+      <div class="aside">
+        <figure class="shot"><a class="frame" href="concepts/fable-river/index.html"><picture><source srcset="concepts/fable-river/home-dark.png" media="(prefers-color-scheme: dark)"><img src="concepts/fable-river/home.png" alt="Fable's River: one dot per effort in the week it opened, release markers above, and the feed grouped by week below." width="1280" height="800" loading="lazy"></picture></a><figcaption><a href="concepts/fable-river/index.html">Open prototype</a> · <a href="concepts/fable-river/threads.png">Threads</a> · <a href="concepts/fable-river/area.png">Record over time</a> · <a href="concepts/fable-river/record.png">Effort</a></figcaption></figure>
+      </div>
+    </article>
+
+    <article class="dir" id="neon-dispatch" data-pickable data-name="Dispatch (Neon prototype)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">Delivery Dispatch</h4><p class="dir__src">Neon · UI prototype · ranked 3rd of 3 by Neon</p></div>
+        <p class="dir__idea">Because efforts land on <code>main</code> already complete, about 35 a month, and ship in weekly releases, Delivery reads as an editorial chronicle of shipped work, upstream lanes, decisions and release cuts.</p>
+        <dl class="facts">
+          <dt>Serves</dt><dd>Leads running many parallel agents and weekly releases, and teammates catching up: what we decided, what is in flight, what shipped, how review went.</dd>
+          <dt>Strong</dt><dd>It tells the repository's real story: waves of 17, 20 and 13 efforts in a week, and SPEC-0127 carried by five stacked efforts over four weeks. The effort page's lifecycle spine and longitudinal arc make multi-effort specs legible.</dd>
+          <dt>Weak</dt><dd>Old debt sinks out of sight as time moves on. Cycle time cannot be computed honestly yet. Its upstream lanes, decisions and review stack are illustrative.</dd>
+          <dt>Needs</dt><dd>A Decision type, <code>closed-at</code> and pull requests on efforts, a worktree action, a review ledger convention, a tag reader.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>Its lifecycle spine is the closest prototype of the shipped gate track. Next, pair its release windows with Opus's Releases page for the release notes view, and its longitudinal arc with the effort page's lineage (follow-ups 3 and 4).</div>
+        <div class="pick" role="group" aria-label="Your pick for Delivery Dispatch (Neon)"></div>
+      </div>
+      <div class="aside">
+        <figure class="shot"><a class="frame" href="concepts/neon-dispatch/index.html"><img src="concepts/neon-dispatch/home.png" alt="Neon's Dispatch in dark appearance: a swimlane river of efforts by spec kind with release markers, then a shipped stream beside an upstream lanes rail." width="1280" height="800" loading="lazy"></a><figcaption><a href="concepts/neon-dispatch/index.html">Open prototype</a> · <span class="chip chip--fixture">Lanes and decisions illustrative</span></figcaption></figure>
+      </div>
+    </article>
+  </div>
+
+  <!-- ---------- Paradigms ---------- -->
+  <div class="group" id="g-paradigms">
+    <div class="group__head"><h3>Paradigms set aside</h3><p class="group__note">Written up by the council and the designers, not built. Each says when it would be the right choice.</p></div>
+
+    <article class="dir" id="spec-atlas" data-pickable data-name="Spec atlas as the primary view (Fable council)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">Spec atlas as the primary view</h4><p class="dir__src">Fable · council round 1</p></div>
+        <p class="dir__idea">Specs become territory on a spatial map, clustered by feature area and links, with efforts drawn as expeditions and a locator on every record page.</p>
+        <dl class="facts">
+          <dt>Strong</dt><dd>Navigation by capability, with a locator that keeps every record in place.</dd>
+          <dt>Set aside</dt><dd>It needs area data nobody here writes (zero feature area notes) and a layout that stays put as specs are added. It answers "which spec covers this" and leaves merge readiness, owed checks and work in flight untouched.</dd>
+          <dt>Needs</dt><dd>Authored feature areas, a stable layout.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>Specs › Areas already appears only when a repository writes feature areas. That tab is where a map could live for teams that author them.</div>
+        <div class="pick" role="group" aria-label="Your pick for Spec atlas as the primary view"></div>
+      </div>
+      <div class="aside"><div class="when"><b>Right choice when</b>a mature product has stable, authored feature areas and many readers who navigate by capability: onboarding engineers, product people, support.</div></div>
+    </article>
+
+    <article class="dir" id="repaired-pipeline" data-pickable data-name="Repaired pipeline (Fable council)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">Repaired pipeline</h4><p class="dir__src">Fable · council round 1</p></div>
+        <p class="dir__idea">Keep the stage model (shaping, ready, planned, active, done) and fix what broke it: actions that move statuses, closure that flips stories, a board that allows drag.</p>
+        <dl class="facts">
+          <dt>Strong</dt><dd>Familiar, and it fixes the current starter's stage tabs instead of replacing them.</dd>
+          <dt>Set aside</dt><dd>Here an effort's whole life happens on a branch and arrives complete, so every working column stays empty however well statuses are kept.</dd>
+          <dt>Needs</dt><dd>A team ceremony that keeps statuses true.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>Its useful half shipped: closing an effort flips the stories it named to satisfied. If a downstream team keeps efforts on the default branch, Work › In flight already lists "Landed, still open"; build a board only if that list runs long.</div>
+        <div class="pick" role="group" aria-label="Your pick for Repaired pipeline"></div>
+      </div>
+      <div class="aside"><div class="when"><b>Right choice when</b>efforts live on the default branch for days or weeks, several people pull from a shared ready queue, and a ceremony keeps statuses true.</div></div>
+    </article>
+
+    <article class="dir" id="agent-cockpit" data-pickable data-name="Agent cockpit (Fable council)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">Agent cockpit</h4><p class="dir__src">Fable · council round 1, and Fable's prototype notes</p></div>
+        <p class="dir__idea">The site becomes a live console for running work: lanes, worktrees, ports, heads and review rounds as they happen, with controls to start, pause and integrate.</p>
+        <dl class="facts">
+          <dt>Strong</dt><dd>It shows agent work while it happens, not after it lands.</dd>
+          <dt>Set aside</dt><dd>Orchestration state lives in harness-specific tools, so a shipped starter could only scrape it, and a cockpit showing stale or partial lane state is worse than none. Every prototype row would have been fixture data.</dd>
+          <dt>Needs</dt><dd>Run records that Rhizome hosts and can observe directly.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>Once Rhizome's own chat agents and subagents (SPEC-0142) record their runs, show the agent working each In flight row; build a cockpit only after that proves reliable (follow-up 7).</div>
+        <div class="pick" role="group" aria-label="Your pick for Agent cockpit"></div>
+      </div>
+      <div class="aside"><div class="when"><b>Right choice when</b>Rhizome hosts the agents itself and can observe their runs directly, for example through its own chat agents and subagents.</div></div>
+    </article>
+
+    <article class="dir" id="pr-console" data-pickable data-name="PR-centric console (Neon council)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">PR-centric console</h4><p class="dir__src">Neon · council round 1</p></div>
+        <p class="dir__idea">Pull requests become the primary indexed record, mirrored from GitHub into Markdown on a schedule, and every view pivots on pull-request state (draft, review, mergeable, merged).</p>
+        <dl class="facts">
+          <dt>Strong</dt><dd>One queue that matches how most teams already work.</dd>
+          <dt>Set aside</dt><dd>It turns Rhizome into a weaker GitHub clone with two-way sync conflicts, breaks offline, GitLab and no-remote repositories, and puts durable intent beneath pull-request churn.</dd>
+          <dt>Needs</dt><dd>A scheduled mirror and conflict handling.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>Keep pull requests as live reads through the in-flight action, never as mirrored files. The optional <code>pull-requests</code> field on efforts is the only durable trace.</div>
+        <div class="pick" role="group" aria-label="Your pick for PR-centric console"></div>
+      </div>
+      <div class="aside"><div class="when"><b>Right choice when</b>a team does not practice spec-driven work and wants a local desktop front end over its GitHub pull request and issue queues.</div></div>
+    </article>
+
+    <article class="dir" id="matters-minimal" data-pickable data-name="Pure Matters minimalism (Neon council)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">Pure Matters minimalism</h4><p class="dir__src">Neon · council round 1</p></div>
+        <p class="dir__idea">Ship one Home briefing (needs you, plus live work) and the spec and effort record pages, and leave exploration, coverage and history to native tables and chat.</p>
+        <dl class="facts">
+          <dt>Strong</dt><dd>Three pages to maintain, and it works well for a couple dozen personal matters.</dd>
+          <dt>Set aside</dt><dd>Flat native tables cannot answer whole-corpus engineering questions at 134 specs, 460 stories and 506 files citing specs: unanchored specs, delivered-but-ready drift, release grouping, review convergence.</dd>
+          <dt>Needs</dt><dd>Nothing beyond the skill and actions.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>The shipped site already drops tabs its data cannot fill. Open it on a fresh repository and check that the first day is effectively this.</div>
+        <div class="pick" role="group" aria-label="Your pick for Pure Matters minimalism"></div>
+      </div>
+      <div class="aside"><div class="when"><b>Right choice when</b>a solo developer or a small repository (fewer than about 15 specs) wants the skill and actions with little custom UI to maintain.</div></div>
+    </article>
+
+    <article class="dir" id="state-machine" data-pickable data-name="CI-enforced state machine (Neon council)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">CI-enforced state machine</h4><p class="dir__src">Neon · council round 1</p></div>
+        <p class="dir__idea">Keep Shape, Build, Settle and force it to stay accurate with Git hooks, CI blockers and scheduled agents that promote specs, open and close efforts from branch events, and satisfy stories when linked tests pass.</p>
+        <dl class="facts">
+          <dt>Strong</dt><dd>The record can never drift.</dd>
+          <dt>Set aside</dt><dd>Machines would change normative intent and claim acceptance, which crosses the human-authority line. It breaks spikes, quick fixes and design hill climbs, and ties a portable starter to CI and hook infrastructure.</dd>
+          <dt>Needs</dt><dd>CI and hooks in every adopting repository.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>A team could opt into one gate without the machine: a CI step that runs the read-only <code>drift</code> action and fails on new drift, writing nothing.</div>
+        <div class="pick" role="group" aria-label="Your pick for CI-enforced state machine"></div>
+      </div>
+      <div class="aside"><div class="when"><b>Right choice when</b>a regulated team (medical, avionics, formal audit) must have machine-enforced traceability gates over developer flexibility.</div></div>
+    </article>
+
+    <article class="dir" id="contract-atlas" data-pickable data-name="Contract atlas (Astra council)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">Contract atlas</h4><p class="dir__src">Astra · council round 1</p></div>
+        <p class="dir__idea">Make the coverage matrix Home and organize the experience by product area, current contract and evidence.</p>
+        <dl class="facts">
+          <dt>Strong</dt><dd>It answers which subsystem a proposed change would affect, and it works offline.</dd>
+          <dt>Set aside</dt><dd>It buries a branch waiting for review, and feature areas contribute no navigation in this corpus. In Astra's words, the matrix belongs under Specs.</dd>
+          <dt>Needs</dt><dd>Feature areas, or another grouping with meaning.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>Astra's spec × month matrix (efforts naming a governing spec, per month) is a candidate twin for the ledger's effort ticks on Specs › Ledger.</div>
+        <div class="pick" role="group" aria-label="Your pick for Contract atlas"></div>
+      </div>
+      <div class="aside"><div class="when"><b>Right choice when</b>a requirements-heavy team mostly asks which subsystem a proposed change would affect.</div></div>
+    </article>
+
+    <article class="dir" id="pr-workbench" data-pickable data-name="Pull request workbench (Astra council)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">Pull request workbench</h4><p class="dir__src">Astra · council round 1</p></div>
+        <p class="dir__idea">Make the forge's merge queue Home, with a live brief per head and effort records as supporting documents.</p>
+        <dl class="facts">
+          <dt>Strong</dt><dd>In Astra's words, the clearest readiness model: "checks met" shows only when every required result covers the current head and passes.</dd>
+          <dt>Set aside</dt><dd>It misses early design, local work, and the packaged-app check still owed weeks after merge.</dd>
+          <dt>Needs</dt><dd>A forge adapter for checks, reviews and mergeability per head.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>Adopt its readiness rule for Home's merge-ready row: show "checks met" only for the current head, with the review ledger as evidence (follow-up 2).</div>
+        <div class="pick" role="group" aria-label="Your pick for Pull request workbench"></div>
+      </div>
+      <div class="aside"><div class="when"><b>Right choice when</b>a team does all its work through one forge and its main duty is integration.</div></div>
+    </article>
+
+    <article class="dir" id="journal" data-pickable data-name="Engineering journal (Astra council)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">Engineering journal</h4><p class="dir__src">Astra · council round 1</p></div>
+        <p class="dir__idea">Make a weekly account of proposals, decisions, experiments, verifications and merged changes the primary reading order.</p>
+        <dl class="facts">
+          <dt>Strong</dt><dd>The source record could support excellent release briefs.</dd>
+          <dt>Set aside</dt><dd>A recent observation can outrank an old obligation that still needs a person.</dd>
+          <dt>Needs</dt><dd>Dated evidence on every effort.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>Generate the journal as a weekly note from a scheduled task instead of making it the site's spine, and keep its dated evidence on effort pages.</div>
+        <div class="pick" role="group" aria-label="Your pick for Engineering journal"></div>
+      </div>
+      <div class="aside"><div class="when"><b>Right choice when</b>a release lead or an asynchronous team needs to reconstruct what happened.</div></div>
+    </article>
+
+    <article class="dir" id="proof-chain" data-pickable data-name="Proof chain (Fable prototype notes)">
+      <div>
+        <div class="dir__head"><h4 class="dir__title">Proof chain</h4><p class="dir__src">Fable · considered in the prototype notes, not built</p></div>
+        <p class="dir__idea">Make spec → story → criterion → effort → pull request → code the spine of the site.</p>
+        <dl class="facts">
+          <dt>Strong</dt><dd>The most rigorous idea, and the best fit for Rhizome's thesis of typed, traceable context.</dd>
+          <dt>Set aside</dt><dd>Acceptance criteria, pull requests and code links were not in the snapshot, so the prototype would have been mostly fenced fixtures. Its residue is River's five-link record glyph.</dd>
+          <dt>Needs</dt><dd>Verification links on criteria and typed pull requests on efforts.</dd>
+        </dl>
+        <div class="next"><b>Where to go with it</b>It shipped as the hidden Trace page. Next, open Trace from every story row and add <code>verification::</code> links so the criterion hop carries evidence.</div>
+        <div class="pick" role="group" aria-label="Your pick for Proof chain"></div>
+      </div>
+      <div class="aside"><div class="when"><b>Right choice when</b>acceptance criteria carry verification links and efforts record their pull requests, so every hop has evidence.</div></div>
+    </article>
+  </div>
+</section>
+
+<!-- ============================== 3. NEXT ============================== -->
+<section class="block" id="next" aria-labelledby="next-h">
+  <div class="block__head"><h2 id="next-h">Where we could go next</h2><span class="block__count num">7</span></div>
+  <p class="block__lede">Follow-ups that combine ideas from several directions, ranked by value to the lead against what they need. None is built.</p>
+  <ol class="ranked">
+    <li id="next-marks" data-pickable data-name="Follow-up: marks now, land later"><div>
+      <h3>Marks now, land later</h3>
+      <p>Done, Keep and Drop on owed checks, and Settle on delivered stories, written as marks through one action with undo and landed on a branch by a scheduled task, the way Matters handles triage. Tonight the views only preview edits and hand them to an agent.</p>
+      <p class="src">From <a href="#opus-desk">Opus Desk</a>, <a href="#fable-desk">Fable Desk</a>, <a href="#neon-desk">Neon Desk</a>. Needs a mark field that the action-items starter owns (this starter cannot extend that type) and a landing task.</p>
+      <div class="pick" role="group" aria-label="Your pick for marks now, land later"></div>
+    </div></li>
+    <li id="next-readiness" data-pickable data-name="Follow-up: review convergence and readiness for this head"><div>
+      <h3>Review convergence and readiness for this head</h3>
+      <p>Home's merge-ready row says "checks met" only when every required check and review covers the pull request's current head, and the effort page's review ledger and round scores show whether review converged or plateaued.</p>
+      <p class="src">From <a href="#pr-workbench">Pull request workbench</a>, <a href="#neon-dispatch">Neon Dispatch</a>, <a href="#fable-desk">Fable Desk</a>. Needs check results per head from the forge; the design's review ledger already records the head per round.</p>
+      <div class="pick" role="group" aria-label="Your pick for review convergence"></div>
+    </div></li>
+    <li id="next-threads" data-pickable data-name="Follow-up: threads chart and effort lineage"><div>
+      <h3>Threads chart and effort lineage</h3>
+      <p>A "most returned to" lens on Specs › Ledger drawn as threads on the shared time axis, and "before and after on the same specs" on each effort page.</p>
+      <p class="src">From <a href="#fable-river">Fable River</a>, <a href="#opus-river">Opus River</a>, <a href="#neon-dispatch">Neon Dispatch</a>, <a href="#contract-atlas">Contract atlas</a>. Needs landing dates from the history action, which the design already includes.</p>
+      <div class="pick" role="group" aria-label="Your pick for threads chart"></div>
+    </div></li>
+    <li id="next-release" data-pickable data-name="Follow-up: release notes view from the River"><div>
+      <h3>A release notes view built from the River</h3>
+      <p>Work › Shipped grouped by release window, each window with a draft request to the team's release skill, so release evidence starts from the record instead of the Git log.</p>
+      <p class="src">From <a href="#opus-river">Opus River</a>, <a href="#neon-dispatch">Neon Dispatch</a>, <a href="#journal">Engineering journal</a>. Needs release tags from the history action.</p>
+      <div class="pick" role="group" aria-label="Your pick for release notes view"></div>
+    </div></li>
+    <li id="next-record" data-pickable data-name="Follow-up: record over time in Upkeep"><div>
+      <h3>Record over time in Upkeep › Record gaps</h3>
+      <p>The month × link matrix (governing spec, frozen stories, plan approver, pull request, clean closure) shows whether record-keeping is improving, and points at the one habit that is not: plan approval.</p>
+      <p class="src">From <a href="#fable-river">Fable River</a>, <a href="#opus-desk">Opus Desk</a> (its Plan approval tab). Needs nothing new.</p>
+      <div class="pick" role="group" aria-label="Your pick for record over time"></div>
+    </div></li>
+    <li id="next-map" data-pickable data-name="Follow-up: map lens on Specs"><div>
+      <h3>A map lens on Specs</h3>
+      <p>The treemap or story-square map as a "Map" toggle on Specs › Ledger, keeping the same coordinates on spec pages, with a table fallback in small repositories.</p>
+      <p class="src">From <a href="#opus-atlas">Opus Atlas</a>, <a href="#fable-atlas">Fable Atlas</a>, <a href="#neon-atlas">Neon Atlas</a>, <a href="#spec-atlas">Spec atlas</a>. Needs a grouping with meaning and a per-spec summary read.</p>
+      <div class="pick" role="group" aria-label="Your pick for map lens"></div>
+    </div></li>
+    <li id="next-cockpit" data-pickable data-name="Follow-up: agent cockpit once Rhizome hosts agents"><div>
+      <h3>Agents on In flight rows, then a cockpit</h3>
+      <p>When Rhizome's own chat agents and subagents record their runs, show which agent is working each in-flight effort and its last observed state. A full cockpit comes only after that proves reliable.</p>
+      <p class="src">From <a href="#agent-cockpit">Agent cockpit</a>, <a href="#neon-dispatch">Neon Dispatch</a> (its illustrative upstream lanes). Needs run records Rhizome hosts itself.</p>
+      <div class="pick" role="group" aria-label="Your pick for agent cockpit"></div>
+    </div></li>
+  </ol>
+</section>
+
+<!-- ============================== 4. REPLY ============================== -->
+<section class="block" id="reply" aria-labelledby="reply-h">
+  <div class="block__head"><h2 id="reply-h">Tell me what you want</h2></div>
+  <noscript><p class="noscript">Scripts are not running here, so the pick buttons do nothing. Reply in chat with the names of the directions you want more of, want as well, or want instead.</p></noscript>
+  <div class="reply">
+    <div>
+      <label for="general">Anything else</label>
+      <textarea id="general" rows="3" placeholder="A note that is not about one direction"></textarea>
+      <label for="message" style="margin-top:16px">Message to paste back</label>
+      <textarea id="message" rows="8" readonly placeholder="Pick More like this, This too or Instead on any direction above, or add a note. The message builds here."></textarea>
+      <div class="reply__actions">
+        <button type="button" class="btn btn--primary" id="copy" disabled>Copy message</button>
+        <button type="button" class="btn btn--ghost" id="clear" disabled>Clear all picks</button>
+        <span class="status" id="status" role="status" aria-live="polite"></span>
+      </div>
+    </div>
+    <div class="reply__how">
+      <p><b>More like this</b> means push further in that direction. <b>This too</b> means add it alongside what shipped. <b>Instead</b> means it should replace part of what shipped; a note saying which part helps.</p>
+      <p>Picks and notes are kept in this browser when it allows storage. Inside Rhizome's HTML viewer, storage and the clipboard may be blocked; the message stays selectable, so copy it by hand.</p>
+    </div>
+  </div>
+</section>
+
+<footer class="end">
+  Prototypes, screenshots and data were copied from the effort's working folder on 4 Dec 2026 and are not maintained. Each prototype's own fenced blocks name their sources. See the folder's <a href="README.md">README</a>.
+</footer>
+</div>
+
+<div class="tray" id="tray" hidden>
+  <div class="tray__in">
+    <p class="tray__sum" id="tray-sum">No picks yet</p>
+    <div class="tray__acts">
+      <a class="btn" href="#reply" style="text-decoration:none">Review message</a>
+      <button type="button" class="btn btn--primary" id="tray-copy" disabled>Copy</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const STORE = "ae-directions-picks-v1";
+  const CHOICES = [
+    ["more", "More like this"],
+    ["too", "This too"],
+    ["instead", "Instead"],
+  ];
+  const LABEL = Object.fromEntries(CHOICES);
+
+  let state = { picks: {}, notes: {} };
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE) || "null");
+    if (saved && typeof saved === "object") {
+      state = { picks: saved.picks || {}, notes: saved.notes || {} };
+    }
+  } catch { /* storage blocked (opaque origin) or unreadable: start empty */ }
+  const save = () => {
+    try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* storage blocked */ }
+  };
+
+  document.body.classList.remove("no-js");
+  const entries = [...document.querySelectorAll("[data-pickable]")];
+  const $ = (id) => document.getElementById(id);
+  const message = $("message"), general = $("general"), status = $("status");
+  const copyBtn = $("copy"), clearBtn = $("clear"), trayCopy = $("tray-copy"), tray = $("tray"), traySum = $("tray-sum");
+
+  for (const el of entries) {
+    const id = el.id, name = el.dataset.name;
+    const group = el.querySelector(".pick");
+    for (const [value, label] of CHOICES) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.pick = value;
+      b.textContent = label;
+      b.setAttribute("aria-pressed", String(state.picks[id] === value));
+      b.addEventListener("click", () => {
+        if (state.picks[id] === value) delete state.picks[id];
+        else state.picks[id] = value;
+        for (const other of group.querySelectorAll("button")) {
+          other.setAttribute("aria-pressed", String(state.picks[id] === other.dataset.pick));
+        }
+        changed();
+      });
+      group.append(b);
+    }
+    const note = document.createElement("input");
+    note.type = "text";
+    note.placeholder = "Note (optional)";
+    note.setAttribute("aria-label", "Note on " + name);
+    note.value = state.notes[id] || "";
+    note.addEventListener("input", () => {
+      const v = note.value.trim();
+      if (v) state.notes[id] = note.value; else delete state.notes[id];
+      changed();
+    });
+    group.append(note);
+  }
+  general.value = state.notes.general || "";
+  general.addEventListener("input", () => {
+    if (general.value.trim()) state.notes.general = general.value; else delete state.notes.general;
+    changed();
+  });
+
+  const nameOf = (id) => (document.getElementById(id) || {}).dataset?.name || id;
+  const order = entries.map((el) => el.id);
+
+  function build() {
+    const lines = [];
+    for (const [value, label] of CHOICES) {
+      const names = order.filter((id) => state.picks[id] === value).map(nameOf);
+      if (names.length) lines.push(label + " — " + names.join("; "));
+    }
+    const notes = order.filter((id) => state.notes[id]?.trim()).map((id) => nameOf(id) + ": " + state.notes[id].trim());
+    if (state.notes.general?.trim()) notes.push(state.notes.general.trim());
+    if (notes.length) lines.push("Notes — " + notes.join("; "));
+    if (!lines.length) return "";
+    const body = lines.join(";\n");
+    return "For the Agentic Engineering overhaul (EFF-2026-12-04-00-41):\n" + body + (/[.!?]$/.test(body) ? "" : ".");
+  }
+
+  function changed() {
+    save();
+    render();
+  }
+
+  function render() {
+    const text = build();
+    message.value = text;
+    const counts = CHOICES.map(([v]) => order.filter((id) => state.picks[id] === v).length);
+    const noteCount = order.filter((id) => state.notes[id]?.trim()).length + (state.notes.general?.trim() ? 1 : 0);
+    traySum.innerHTML = CHOICES.map(([, label], i) => `${label} <b class="num">${counts[i]}</b>`).join('<span class="sep">·</span>')
+      + `<span class="sep">·</span>Notes <b class="num">${noteCount}</b>`;
+    const empty = !text;
+    copyBtn.disabled = trayCopy.disabled = clearBtn.disabled = empty;
+    status.textContent = "";
+    status.className = "status";
+  }
+
+  async function copy() {
+    const text = build();
+    if (!text) return;
+    message.value = text;
+    try {
+      await navigator.clipboard.writeText(text);
+      return say("Copied", true);
+    } catch { /* clipboard denied: fall back to selection */ }
+    message.focus();
+    message.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch { ok = false; }
+    if (ok) return say("Copied", true);
+    location.hash = "reply";
+    message.focus();
+    message.select();
+    say("This page cannot reach the clipboard. The message is selected; press Copy (Cmd+C or Ctrl+C).", false);
+  }
+  function say(text, ok) {
+    status.textContent = text;
+    status.className = ok ? "status ok" : "status";
+  }
+
+  let clearArmed = null;
+  clearBtn.addEventListener("click", () => {
+    if (!clearArmed) {
+      clearBtn.textContent = "Click again to clear";
+      clearArmed = setTimeout(() => { clearArmed = null; clearBtn.textContent = "Clear all picks"; }, 3000);
+      return;
+    }
+    clearTimeout(clearArmed);
+    clearArmed = null;
+    clearBtn.textContent = "Clear all picks";
+    state = { picks: {}, notes: {} };
+    for (const b of document.querySelectorAll(".pick button")) b.setAttribute("aria-pressed", "false");
+    for (const i of document.querySelectorAll(".pick input")) i.value = "";
+    general.value = "";
+    changed();
+    say("Cleared", false);
+  });
+
+  copyBtn.addEventListener("click", copy);
+  trayCopy.addEventListener("click", copy);
+  tray.hidden = false;
+  document.body.classList.add("has-tray");
+  render();
+})();
+</script>
+</body>
+</html>
