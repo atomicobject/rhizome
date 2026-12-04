@@ -204,7 +204,7 @@ test('settle lists stories frozen into landed complete efforts and flips them', 
   assert.deepEqual(ok(action(root, 'settle', {})).stories, []);
 });
 
-test('a whole-corpus settle lists a capped sample beside counts; its plan applies every edit', () => {
+test('a whole-corpus settle lists a capped sample beside counts and no plan; the full preview\'s plan applies every edit', () => {
   const root = repo({ gitInit: true });
   const complete = 'docs/efforts/2026-11-09-10-03-harbor.md';
   const ns = Array.from({ length: 22 }, (_, i) => i + 10);
@@ -213,13 +213,15 @@ test('a whole-corpus settle lists a capped sample beside counts; its plan applie
   sh(root, 'commit', '-q', '-am', 'Freeze 22 stories (#9)');
 
   const preview = ok(action(root, 'settle', {}));
-  assert.deepEqual([preview.stories.length, preview.edits.length], [20, 20]);
+  assert.deepEqual([preview.stories.length, preview.edits.length, preview.plan], [20, 20, null], 'a capped preview issues no token');
   assert.deepEqual(preview.counts, { stories: 22, link: 22, text: 0, edits: 22, bySpec: { [SPEC]: 22 } });
   assert.match(preview.notes.join('\n'), /showing 20 of 22 stories and 20 of 22 edits; pass full: true/);
   const full = ok(action(root, 'settle', { full: true }));
-  assert.deepEqual([full.stories.length, full.edits.length, full.plan], [22, 22, preview.plan]);
+  assert.deepEqual([full.stories.length, full.edits.length], [22, 22]);
+  assert.match(full.plan, /^[0-9a-f]{16}\.\d+$/);
   assert.equal(ok(action(root, 'settle', { stories: ns.map((n) => `SPEC-9001-US${n}`) })).stories.length, 22, 'naming stories lists them all');
-  ok(action(root, 'settle', { 'dry-run': false, plan: preview.plan }));
+  assert.equal(action(root, 'settle', { 'dry-run': false }).status, 2, 'no token, no apply');
+  ok(action(root, 'settle', { 'dry-run': false, plan: full.plan }));
   assert.equal((read(root, SPEC).match(/- status:: satisfied/g) ?? []).length, 23, 'all 22 flipped, beside the satisfied US4');
 });
 
