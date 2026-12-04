@@ -1,7 +1,7 @@
 ---
 summary: "Design constraints and review checklist for vault validation checks (pkg/validate) and their CLI/agent/web surfaces."
 reference-kind: guide
-last-verified: 2026-11-07
+last-verified: 2026-12-03
 code-paths:
   - pkg/validate
   - pkg/app/validationrun
@@ -49,7 +49,7 @@ Vault-wide validation checks plus the fix-suggestion/apply pipeline. `pkg/valida
 
 ## Design constraints
 
-- **Bundled skill validation is injected.** `RunContext.SkillOverlays` supplies a `skilloverlay.Manifest` selected by command/serve composition and passed through `validationrun.Prepare`, indexing options and projection requests. The skill-overlays check fails visibly when the callback is absent or fails, clones caller-owned issues before sorting, and preserves full issue counts before centralized truncation. `pkg/validate` never imports init or discovers embedded templates. The pure overlay engine lives in `pkg/skilloverlay`; init owns bundle/starter resolution.
+- **Bundled skill validation is injected.** `RunContext.SkillOverlays` supplies a `skilloverlay.Manifest` selected by command/serve composition and passed through `validationrun.Prepare`, indexing options and projection requests. The skill-overlays check fails visibly when the callback is absent or fails, clones caller-owned issues before sorting, and preserves full issue counts before centralized truncation. The pure overlay engine lives in `pkg/skilloverlay`; init owns bundle/starter resolution.
 
 - Identifier block-id migration checks cancellation between notes, recursive sections, migrations, and reference-source scans. Cancellation discards partial diagnostics and repairs. The suite joins its checks before returning cancellation, so indexing releases its lease without publishing an incomplete snapshot as complete.
 
@@ -70,8 +70,8 @@ Vault-wide validation checks plus the fix-suggestion/apply pipeline. `pkg/valida
 - **Recipe applicability follows selected discovery.** `validationrun.Prepare` resolves authoritative selection before feature facts for CLI, live, and indexed runs and call `queryrecipe.HasDefaultSources` only when query-recipes is selected, covering `.rhizome/query-recipes`, `docs/query-recipes`, `docs/rhizome-md-templates`, and `.agents/skills`. A recipe or inspection/load diagnostic makes the check applicable so execution can publish its findings. Broken root symlinks remain diagnostics; missing or empty roots and unrelated skill files remain absent. Presence discovery does not cache an inventory or change suite composition.
 - **Code-anchor applicability requires roots.** `code_anchors` uses `ApplicabilityCodeAnchors`: code must be configured and `VaultFeatureFacts.CodeAnchorRootsConfigured` must be true, meaning at least one language outside `code.disabledLanguages` has code folders after `obsidian.LoadCodeConfig` applies automatic scope (`obsidian.CodeAnchorRootsConfigured`); code on without named folders covers the whole project, so it counts. The shared `validationrun.Prepare` fact producer sets it. Without folders for an enabled language the outcome is `not_applicable` with a summary pointing at `rzm init --check`, folder limits, and `code.disabledLanguages`, never `blocked` on `rzm index`. `code_frontmatter` and `companion_docs` keep `ApplicabilityCode`.
 - **Module names stay dispatchable.** `modules` (`all` suite, `ApplicabilityModules`: `.rhizome/modules` exists) reports `invalid_module_name` for a folder `assetroots.Modules` rejects and `reserved_module_name` for one named like an entry in `BuiltinCommandNames`, the top-level rzm commands that `pkg/validate` keeps without importing `cmd` (a cmd test compares the two). Both issues are non-fixable: only a person can choose the new folder name.
-- **Action declarations share the runner's parser.** `actions` (`all` suite, `ApplicabilityModules`) parses every module's `actions/*.yaml` with `actiondef.Load`, the parser `pkg/app/actions` runs, then checks that each script or `{module}` command path exists and that no action shares a name with a recipe in its module ([[module-actions|SPEC-0131]]). Every finding is one non-fixable `invalid_action_file` issue. The parser lives in `pkg/vault/actiondef` so validation never imports `pkg/app`.
-- **Task files share the runner's parser.** `tasks` (`all` suite, `ApplicabilityTasks`: `.rhizome/tasks` exists) parses the working tree's `*.yml`/`*.yaml` files directly inside `.rhizome/tasks` and each module's `tasks` folder (`assetroots.Roots`, `taskdef.IsTaskFile`) with `taskdef.Load`, the parser `pkg/app/tasks` uses at the primary ref, and reports one `invalid_task_file` issue per unreadable, invalid, or duplicate-id file. The parser lives in `pkg/vault/taskdef` so validation never imports `pkg/app`.
+- **Action declarations share the runner's parser.** `actions` (`all` suite, `ApplicabilityModules`) parses every module's `actions/*.yaml` with `actiondef.Load`, the parser `pkg/app/actions` runs, then checks that each script or `{module}` command path exists and that no action shares a name with a recipe in its module ([[module-actions|SPEC-0131]]). Every finding is one non-fixable `invalid_action_file` issue. The parser lives in `pkg/vault/actiondef`.
+- **Task files share the runner's parser.** `tasks` (`all` suite, `ApplicabilityTasks`: `.rhizome/tasks` exists) parses the working tree's `*.yml`/`*.yaml` files directly inside `.rhizome/tasks` and each module's `tasks` folder (`assetroots.Roots`, `taskdef.IsTaskFile`) with `taskdef.Load`, the parser `pkg/app/tasks` uses at the primary ref, and reports one `invalid_task_file` issue per unreadable, invalid, or duplicate-id file. The parser lives in `pkg/vault/taskdef`.
 - **Template frontmatter is a soft skip.** `code_frontmatter` checks that every note's frontmatter parses and that code-anchor definitions are valid. When parsing fails and the raw frontmatter block contains Templater `<% ... %>` or core `{{...}}` placeholders, the note is skipped and listed in one aggregated `Notes` entry. Other YAML errors remain `code_frontmatter_yaml_error` issues.
 - **Snapshots retain applicability and indexed membership.** Published snapshots distinguish `completed`, `failed`, `blocked`, `not_applicable`, and legacy `skipped` outcomes. Public check names use canonical catalog IDs. Note counts and diagnostic note memberships derive from the indexed note inventory; producer hints alone cannot classify a path as a note. A type scope counts schema issues about the type plus issues whose note membership is a note of that type, resolved against the current ontology projection at query time; an interface scope does the same over its implementing types, which the serving layer resolves from the schema (see the stores note).
 - **Browser-applicable means safe or confirmable.** Every issue may carry `agent_required` guidance, so "has a repair" filters use `repairAvailability=applicable` (a `safe` or `needs_confirmation` action), never mere action presence.
@@ -177,24 +177,6 @@ Vault-wide validation checks plus the fix-suggestion/apply pipeline. `pkg/valida
 - Delta drift: edited rename destinations omitted from `changed`, case-only moves treated as unrelated collisions, or recovery refreshing a different path set than the original commit.
 - Any ontology adapter dependency exposing `Commit`/`CommitWithOptions`, or a `PostApplyRefresher` that can construct/release the engine's index-lock lease, expose its cleanup function, accept a token for another vault, or trigger a second freshness/index pass during prepared-runtime postchecks.
 - Identifier repair assembled from caller-supplied ranges/plans, different field/link inventories, unmatched diagnostics, or a source/schema snapshot that was not revalidated under the apply lease.
-
-## Key files
-
-- `pkg/validate/types.go` — ids, `DefaultChecks`, result/fix shapes, `Options`/`RunContext`
-- `pkg/validate/registry.go` — typed descriptors and registry-derived surfaces
-- `pkg/validate/selection.go`, `pkg/validate/applicability.go` — suite composition and prerequisite outcomes/evidence
-- `pkg/validate/checks.go` — suite orchestration, result finalization, `ResolveChecks`/`CanonicalCheck`
-- `pkg/validate/frozen_scope_drift.go` — reference implementation: batched store reads, Notes soft-skips, acknowledgement marker, complete deterministic issue production
-- `pkg/validate/apply.go`, `pkg/validate/fixes.go` — fix plan build/apply
-- `pkg/validate/fix_plan.go`, `transaction.go`, `repair_planner.go`, `repair_preparation.go`, `lifecycle_policy.go` — repair planning foundation and lifecycle policy
-- `pkg/validate/transaction_stage.go`, `transaction_journal.go` — staged commit, exact delta, durable recovery, and cleanup
-- `pkg/validate/ontology_operation_adapter.go`, `postapply.go`, `repair_session.go` — preview, prepared-runtime refresh, and validate-owned plan/apply orchestration seams
-- `pkg/validate/identifierreconcile/` — deterministic collision planning, provenance, sealed complete discovery, and repair assembly
-- `cmd/validation_product.go`, `cmd/validation_product_runner.go` — shared human/agent/CI shells and exact-root production composition
-- `pkg/app/validationrun/run.go`, `result.go` — shared neutral run/result contract
-- `pkg/app/operations/validation_contract.go`, `validation_catalog.go`, `ci_renderer.go` — CLI aliases, catalog, and renderers
-- `pkg/app/validationproduct/projection.go` — read-only live/scratch projection orchestration and prepared suite execution
-- `pkg/app/web/validate.go` — web surface
 
 ## Related docs
 

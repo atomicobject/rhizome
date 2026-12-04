@@ -10,11 +10,16 @@ import (
 	"testing"
 )
 
-func TestSkillCompositionImportBoundaries(t *testing.T) {
-	for _, rule := range []struct{ root, forbidden string }{
-		{".", "github.com/atomicobject/rhizome/pkg/app/"},
-		{"../validate", "github.com/atomicobject/rhizome/pkg/app/"},
-		{"../app/bootstrap", "github.com/atomicobject/rhizome/pkg/app/cli/init"},
+func TestApplicationImportBoundaries(t *testing.T) {
+	const module = "github.com/atomicobject/rhizome/pkg/"
+	for _, rule := range []struct {
+		root      string
+		forbidden []string
+	}{
+		{".", []string{"app"}},
+		{"../validate", []string{"app"}},
+		{"../app/bootstrap", []string{"app/cli/init"}},
+		{"../app/unifiedsearch", []string{"app/oneshotruntime", "app/bootstrap", "app/mcp"}},
 	} {
 		err := filepath.WalkDir(rule.root, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
@@ -32,8 +37,11 @@ func TestSkillCompositionImportBoundaries(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if strings.HasPrefix(imported, rule.forbidden) {
-					t.Errorf("%s imports application package %s", path, imported)
+				for _, pkg := range rule.forbidden {
+					prefix := module + pkg
+					if imported == prefix || strings.HasPrefix(imported, prefix+"/") {
+						t.Errorf("%s imports %s across the %s boundary", path, imported, rule.root)
+					}
 				}
 			}
 			return nil

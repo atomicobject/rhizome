@@ -3,6 +3,9 @@
 package repocontent_test
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"os"
 	"path/filepath"
@@ -15,6 +18,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology/queryrecipe"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 var retiredCoreSkills = []string{"rhizome-note-authoring", "rhizome-onboard", "rhizome-ontology", "rhizome-skill-creator"}
@@ -39,6 +43,53 @@ func TestManagedRhizomeRouterStructure(t *testing.T) {
 	for _, forbidden := range append(retiredCoreSkills, "rzm agent start --profile") {
 		require.NotContains(t, text, forbidden)
 	}
+}
+
+func TestRepositoryGeneratedAgentGuidanceIsCurrent(t *testing.T) {
+	root := repositoryRoot(t)
+	plan, err := cliinit.Plan(cliinit.RunOptions{
+		Env: testkit.Env(t),
+		Dir: root,
+	})
+	require.NoError(t, err)
+	require.True(t, plan.Configured)
+	pending := append([]string{}, plan.Writes.Files...)
+	for _, decision := range plan.Writes.Decisions {
+		pending = append(pending, decision.Path)
+		pending = append(pending, decision.Copies...)
+	}
+	for _, path := range pending {
+		file, _, _ := strings.Cut(filepath.ToSlash(path), "#")
+		if file == "AGENTS.md" || file == "CLAUDE.md" || generatedGuidanceFile(file) {
+			t.Errorf("%s: edit the template and refresh generated agent guidance with rzm init", path)
+		}
+	}
+	var record struct {
+		Written map[string]string `yaml:"written"`
+	}
+	body, err := os.ReadFile(filepath.Join(root, ".rhizome", "generated-files.yml"))
+	require.NoError(t, err)
+	require.NoError(t, yaml.Unmarshal(body, &record))
+	for file, fingerprint := range record.Written {
+		if !generatedGuidanceFile(file) {
+			continue
+		}
+		path := filepath.FromSlash(file)
+		require.True(t, filepath.IsLocal(path) && filepath.Clean(path) == path, file)
+		content, err := os.ReadFile(filepath.Join(root, path))
+		require.NoError(t, err, file)
+		content = bytes.ReplaceAll(content, []byte("\r\n"), []byte("\n"))
+		sum := sha256.Sum256(append(bytes.TrimRight(content, "\n"), '\n'))
+		if hex.EncodeToString(sum[:8]) != fingerprint {
+			t.Errorf("%s: edit the template and refresh generated agent guidance with rzm init", file)
+		}
+	}
+}
+
+func generatedGuidanceFile(file string) bool {
+	return strings.HasPrefix(file, ".agents/skills/") ||
+		strings.HasPrefix(file, ".claude/skills/") ||
+		strings.HasPrefix(file, ".cursor/rules/")
 }
 
 func TestLiveAgentSkillsExcludeRetiredRoutes(t *testing.T) {

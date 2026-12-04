@@ -17,7 +17,6 @@ During editing, run the affected layer's checks and focused tests after a cohere
 | Web end to end | changes to the web experience | `make web-e2e` |
 | Combined verification | full code checks and browser tests in one checkout | `make verify` (builds the CLI and web assets, runs `check-full`, then `web-e2e`, stopping on failure) |
 | Desktop verification | changes to `desktop/` or the desktop bridge | `make desktop-deps`, then `make desktop-check` and `make desktop-build` on macOS; exercise the packaged app with a real fixture folder |
-| CI test jobs | pull requests and `main` | Linux runs unit and integration tests with `-race`; Windows runs them without it, since the race detector is OS-agnostic and the Windows job exists for path and file-locking behavior. Go jobs are skipped when a pull request only touches `web/` |
 | CI content check | pull requests | `rzm ci` runs the default validation suite read-only and is not a substitute for `make check` |
 | Repository content contracts | changes to shipped guidance, recipes, or repository schemas | `make test-content` runs the explicitly tagged content suite; package unit tests use synthetic fixtures |
 
