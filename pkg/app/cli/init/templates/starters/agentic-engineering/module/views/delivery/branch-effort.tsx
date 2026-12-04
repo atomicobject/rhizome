@@ -1,10 +1,11 @@
 // Branch effort (hidden utility): an effort note that exists only on a branch, read from Git by
 // the `show` action and labelled with the ref and commit it came from. Links pass the commit the live
-// read saw as `ref` and the branch's name as `name`, and the gates read that same snapshot. It is not
-// indexed, so it has no links into the graph beyond what the live read places.
+// read saw as `ref` and the branch's name as `name`, and the gates read that same snapshot; when the
+// live read no longer has it, gates and pull-request actions are left out. It is not indexed, so it
+// has no links into the graph beyond what the live read places.
 import { useEffect } from "react";
 import { Section, sectionStatus, useActionQuery, useMarkReady, useViewParams } from "@rhizome/kit";
-import { effortPosition, gateTrack, parseFrontmatter } from "./lib/model.mjs";
+import { effortPosition, gateTrack, parseFrontmatter, snapshotEntry } from "./lib/model.mjs";
 import { resumeEffort, reviewChange } from "./lib/requests.mjs";
 import { useDelivery } from "./data.tsx";
 import { MarkdownBody } from "./record-parts.tsx";
@@ -33,14 +34,9 @@ export default function BranchEffort() {
   const body = text.replace(/^---\n[\s\S]*?\n---\n?/, "");
   const effort = ctx?.effortsByPath.get(path) ?? null;
   // The live snapshot this page shows: the one at the commit read under this ref's name, since a local
-  // branch and a fork's pull request can share a commit; else the ref of that name, else that commit.
+  // branch and a fork's pull request can share a commit. Another commit's gates would not be this note's.
   const sha = shown.data?.sha ?? ref;
-  const entries = ctx?.liveByPath.get(path) ?? [];
-  const entry =
-    entries.find((x) => x.ref.tip === sha && x.ref.name === label) ??
-    entries.find((x) => x.ref.name === label) ??
-    entries.find((x) => x.ref.tip === sha) ??
-    null;
+  const entry = ctx ? snapshotEntry(ctx, path, sha, label) : null;
   const position = effort && ctx && entry ? effortPosition(effort, ctx, entry) : null;
   const name = String(fm.name ?? effort?.name ?? path.split("/").pop() ?? "Effort");
   const locator = { id: String(fm.id ?? effort?.id ?? ""), title: name, path, ref: label };
@@ -89,7 +85,7 @@ export default function BranchEffort() {
             )}
             <RowRequest
               shown
-              {...(effort && ctx
+              {...(effort && ctx && entry
                 ? changeAction(ctx, effort, position, locator, entry)
                 : pr
                   ? {
@@ -100,11 +96,16 @@ export default function BranchEffort() {
                   : { label: "Resume it", text: resumeEffort(locator), draft: true })}
             />
           </div>
-          {effort && ctx && entry && (
+          {effort && ctx && entry ? (
             <Section title="Gates">
               <GateTrack gates={gateTrack(effort, ctx, entry)} full />
             </Section>
-          )}
+          ) : ctx ? (
+            <p className="aed-cap">
+              Gates and pull-request actions are not shown: the branch read did not report this
+              commit under {label}.
+            </p>
+          ) : null}
           <article className="aed-record">
             <MarkdownBody source={body} />
           </article>

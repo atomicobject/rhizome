@@ -491,3 +491,10 @@ test('Home\'s quiet-branch rollup opens a list of exactly the quiet branches it 
   assert.equal(row.count, quiet.length);
   assert.equal(ctx.positions.get('docs/efforts/b3.md').key, 'on-branch', 'an active branch is on a branch but not in the quiet list');
 });
+
+test('a branch reader shows gates only for the commit and ref it was opened at', () => {
+  const ctx = full();
+  assert.equal(m.snapshotEntry(ctx, 'docs/efforts/e3.md', 'abc', 'feature/cancel')?.ref.pr?.number, 7);
+  assert.equal(m.snapshotEntry(ctx, 'docs/efforts/e3.md', 'older', 'feature/cancel'), null, 'the branch moved on since the link was made');
+  assert.equal(m.snapshotEntry(ctx, 'docs/efforts/e3.md', 'abc', 'someone:feature/cancel'), null, 'another ref at the same commit');
+});

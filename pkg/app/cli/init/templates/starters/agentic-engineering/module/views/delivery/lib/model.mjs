@@ -439,6 +439,15 @@ export function liveEntry(effort, ctx) {
     ?? [...entries].sort((a, b) => String(b.ref.tipDate ?? '').localeCompare(String(a.ref.tipDate ?? '')))[0] ?? null;
 }
 
+/**
+ * The live entry a branch reader may show gates and pull-request actions for: the one read at this
+ * commit under this ref's name. Once the branch moves on, its newer commit is another snapshot, so null.
+ * @param {Context} ctx @param {string} path @param {string} sha @param {string} name
+ */
+export function snapshotEntry(ctx, path, sha, name) {
+  return (ctx.liveByPath.get(path) ?? []).find(x => x.ref.tip === sha && x.ref.name === name) ?? null;
+}
+
 /** Frozen story ids for an effort: its branch snapshot's when it is on a branch, else its default-branch copy's. */
 function frozenScope(effort, ctx) {
   const entry = liveEntry(effort, ctx);
