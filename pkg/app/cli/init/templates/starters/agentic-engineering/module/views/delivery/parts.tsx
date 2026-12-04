@@ -396,14 +396,16 @@ const NEXT: Record<string, string> = {
   owed: "settle owed checks",
 };
 /**
- * The first gate not yet met, in track order, as the step it needs; null when nothing is left. Once
- * the work has landed, the change gates are history: closing it and settling its checks remain.
+ * The first gate not yet met, in track order, as the step it needs; null when nothing is left. A
+ * pending gate that names its step (mergeability not computed yet) counts as not met. Once the work
+ * has landed, the change gates are history: closing it and settling its checks remain.
  */
 export function nextGate(gates: Gate[]) {
   const landed = gates.some((x) => x.key === "landed" && x.state === "filled");
+  const open = (x: Gate) => x.state === "hollow" || (x.state === "unknown" && Boolean(x.next));
   const g = landed
     ? gates.find((x) => (x.key === "closed" || x.key === "owed") && x.state === "hollow")
-    : gates.find((x) => x.state === "hollow");
+    : gates.find(open);
   return g ? (g.next ?? NEXT[g.key] ?? g.label.toLowerCase()) : null;
 }
 

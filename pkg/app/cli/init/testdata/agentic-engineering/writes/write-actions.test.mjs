@@ -195,7 +195,7 @@ test('settle lists stories frozen into landed complete efforts and flips them', 
   assert.equal(row.status, 'ready');
   assert.equal(row.efforts[0].id, 'EFF-2026-11-09-10-03');
   assert.match(row.efforts[0].landed, /^[0-9a-f]{12}$/);
-  assert.deepEqual([row.efforts[0].pullRequests, row.efforts[0].prSource], [['#1'], 'closure'], 'added complete: the adding commit is also the closing one');
+  assert.deepEqual([row.efforts[0].pullRequests, row.efforts[0].prSource], [[], 'unknown'], 'the root commit that seeded every record delivered none of them');
   assert.deepEqual(preview.edits.map((e) => e.after), ['- status:: satisfied']);
 
   assert.deepEqual(ok(action(root, 'settle', { stories: ['SPEC-9001-US1'] })).edits, []);

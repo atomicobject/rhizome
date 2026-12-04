@@ -28,11 +28,14 @@
  *   readyBySpec(ctx)                    Ready stories in no effort, grouped by spec; retired specs left out.
  *   ledgerRows(ctx)  driftGrid(ctx)  gateTrack(effort, ctx, entry?)  cadence(ctx)  upkeep(ctx)  releaseWindow(ctx)
  *   statusOnDefault(effort, ctx)        Authored status on the default branch, or null when the effort is only on a branch.
- *   deliveryPullRequests(e)  deliveredWith(effort, ctx)
- *                                       The pull requests that delivered an effort and their source; never the adding commit's.
- *   owedChecks(ctx, { user? })          Open checks in effort notes, overdue first: { item, effort, kind, inferred, text, overdue, ... }.
+ *   deliveryPullRequests(e)  deliveredWith(effort, ctx)  commitPr(commit)
+ *                                       The pull requests that delivered an effort and their source; never the adding commit's,
+ *                                       nor a bulk commit's (commitPr).
+ *   owedChecks(ctx, { user?, path? })   Open checks in landed effort notes (or one effort's, by path), overdue first:
+ *                                       { item, effort, kind, inferred, text, overdue, ... }.
  *   reviewRounds(markdown)              { rounds, scored } from a Review Ledger table; scored when ≥ 2 rounds have a score.
- *   liveEntry(effort, ctx)              The effort's newest branch snapshot and its ref, or null.
+ *   liveEntry(effort, ctx)              The effort's newest branch snapshot and its ref, or null; a branch copy older than
+ *                                       the default branch's closure of the effort is not work on it.
  *   defaultCopy(effort, ctx)            The effort as committed on the default branch (status, frozen stories), or null.
  *                                       One landed-delivery rule: a story is delivered by an effort whose default copy is
  *                                       complete and freezes it, whatever a branch or the served checkout says.
@@ -410,9 +413,22 @@ export function buildContext(portfolio, live = null, history = null, opts = {}) 
 
 /** @typedef {ReturnType<typeof buildContext>} Context */
 
+/**
+ * The branch copies of an effort that are work on it. When the default branch has closed the effort, a
+ * branch copy that is not complete and whose last commit predates that closure is the note as it was
+ * before closing, not a reopening, so it is left out; with no dates to compare, the closure stands.
+ */
+function liveEntries(effort, ctx) {
+  const entries = ctx.liveByPath.get(effort.path) ?? [];
+  if (!entries.length || defaultCopy(effort, ctx)?.status !== 'complete') return entries;
+  const closure = closureOf(effort, ctx);
+  const closed = Date.parse(closure?.date ?? closure?.committed ?? effort.closedAt ?? '');
+  return entries.filter(x => x.snapshot.status === 'complete' || Date.parse(x.ref.tipDate ?? '') > closed);
+}
+
 /** The live ref entry that decides an effort's branch position: an open PR first, then the newest tip. */
 export function liveEntry(effort, ctx) {
-  const entries = ctx.liveByPath.get(effort.path) ?? [];
+  const entries = liveEntries(effort, ctx);
   return entries.find(x => x.ref.pr && (x.ref.pr.state ?? 'OPEN') === 'OPEN')
     ?? [...entries].sort((a, b) => String(b.ref.tipDate ?? '').localeCompare(String(a.ref.tipDate ?? '')))[0] ?? null;
 }
@@ -463,10 +479,17 @@ export function deliveryPullRequests(e) {
   return { pullRequests: [], prSource: 'unknown' };
 }
 
+/**
+ * The pull request a landing or closing commit names, or null for a root, import, or batch-closing commit
+ * (`bulk`): such a commit closed or added many records at once and delivered none of them.
+ * @param {Commit | null | undefined} commit
+ */
+export const commitPr = commit => (commit && !commit.bulk ? commit.pr ?? null : null);
+
 /** `deliveryPullRequests` for an effort in a context: its default-branch copy and the commit that closed it. */
 export function deliveredWith(effort, ctx) {
   const copy = defaultCopy(effort, ctx);
-  return deliveryPullRequests({ pullRequests: copy?.pullRequests ?? effort.pullRequests, deliveredPullRequests: copy?.deliveredPullRequests, closingPr: closureOf(effort, ctx)?.pr });
+  return deliveryPullRequests({ pullRequests: copy?.pullRequests ?? effort.pullRequests, deliveredPullRequests: copy?.deliveredPullRequests, closingPr: commitPr(closureOf(effort, ctx)) });
 }
 const days = (from, to) => Math.floor((to - new Date(from).getTime()) / DAY);
 const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
@@ -733,18 +756,20 @@ export function owedKindOf(title) {
 }
 
 /**
- * Open action items inside effort notes, overdue first, then oldest. Overdue means past its due
- * date, or, without one, landed more than OWED_OVERDUE_DAYS ago.
+ * Open action items inside landed effort notes, overdue first, then oldest. Checks are owed on landed
+ * work, so an effort on a branch, in review, or landed and still open is left out; `path` reads one
+ * effort's checks whatever its position, as its own page does. Overdue means past its due date, or,
+ * without one, landed more than OWED_OVERDUE_DAYS ago.
  * @param {Context} ctx
- * @param {{ user?: string | null }} [opts]
+ * @param {{ user?: string | null, path?: string | null }} [opts]
  */
 export function owedChecks(ctx, opts = {}) {
   const rows = [];
   for (const [path, items] of ctx.owedByEffort) {
     const effort = ctx.effortsByPath.get(path);
-    if (!effort) continue;
+    if (!effort || (opts.path ? path !== opts.path : !effort.onDefault || IN_FLIGHT.has(ctx.positions.get(path)?.key ?? ''))) continue;
     const landedAt = effort.onDefault ? landingOf(effort, ctx)?.date ?? effort.closedAt ?? null : null;
-    const pr = landingOf(effort, ctx)?.pr ?? null;
+    const pr = commitPr(landingOf(effort, ctx));
     for (const item of items) {
       if (!personMatches(item.assignee, opts.user ?? null)) continue;
       const since = item.due ?? landedAt;
@@ -851,7 +876,7 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
   const approvalSection = entry ? Boolean(entry.snapshot.planApprovalSection) : effort.planApprovalSection;
   const owed = ctx.owedByEffort.get(effort.path)?.length ?? entry?.snapshot.openActionItems ?? (ctx.reads.owed ? 0 : null);
   const mark = (key, label, state, detail) => ({ key, label, state, detail });
-  const prNumber = pr?.number ?? landing?.pr ?? effort.pullRequests[0] ?? null;
+  const prNumber = pr?.number ?? commitPr(landing) ?? effort.pullRequests[0] ?? null;
   const prLabel = prNumber === null ? null : /^\d+$/.test(String(prNumber)) ? `#${prNumber}` : String(prNumber);
   const ghUnknown = !ctx.reads.gh && !landing;
   const landedHere = effort.onDefault && !entry;
@@ -865,10 +890,13 @@ export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
       approval ? 'recorded in the field' : approvalSection ? 'stated under Plan Approval' : 'not recorded'),
     mark('closed', 'Closed', status === 'complete' ? 'filled' : 'hollow', `authored ${status || 'unset'}${entry ? ` on ${entry.ref.name}` : ''}`),
     mark('pr', 'Pull request', prLabel ? 'filled' : ghUnknown ? 'unknown' : 'hollow', prLabel ?? (ghUnknown ? 'PR state not read' : 'none found')),
-    // A pull request with conflicts cannot merge whatever its checks say, so its next step is to resolve them.
+    // A pull request with conflicts cannot merge whatever its checks say, so its next step is to resolve them;
+    // one whose mergeability GitHub has not computed (UNKNOWN) is pending, not ready to land.
     pr?.mergeable === 'CONFLICTING'
       ? { ...mark('checks', 'Checks', 'hollow', `${pr.checks}; it has conflicts`), next: 'resolve conflicts' }
-      : mark('checks', 'Checks', prGate(pr?.checks === 'passing' || pr?.checks === 'none'), prDetail(pr?.checks)),
+      : pr && pr.mergeable !== 'MERGEABLE' && (pr.checks === 'passing' || pr.checks === 'none')
+        ? { ...mark('checks', 'Checks', 'unknown', `${pr.checks}; mergeability not checked yet`), next: 'verify mergeability' }
+        : mark('checks', 'Checks', prGate(pr?.checks === 'passing' || pr?.checks === 'none'), prDetail(pr?.checks)),
     // No review decision means the repository requires none, as needsYou reads it.
     mark('review', 'Review', prGate(!pr?.reviewDecision || pr.reviewDecision === 'APPROVED'), prDetail((pr?.reviewDecision ?? 'not required').toLowerCase().replace('_', ' '))),
     mark('landed', 'Landed', landedHere ? 'filled' : 'hollow', landedHere ? (landing?.date ? `${landing.date.slice(0, 10)}${landing.pr ? ` (#${landing.pr})` : ''}` : `on ${ctx.defaultBranch ?? 'the default branch'}`) : 'not yet'),
@@ -915,7 +943,7 @@ export function upkeep(ctx) {
     const pos = ctx.positions.get(e.path);
     const status = statusOnDefault(e, ctx);
     // A branch changing the note may be closing it; its checklist is that branch's, not the default branch's.
-    const changing = ctx.liveByPath.has(e.path);
+    const changing = liveEntries(e, ctx).length > 0;
     if (pos?.key === 'landed-open') unclosed.push({ kind: 'landed-open', key: e.path, title: e.name, path: e.path, reason: pos.reason, fix: fix('close', `Close ${e.path} or record why it stays ${status || 'unset'}.`) });
     else if (status === 'complete' && !changing && (e.closure?.unchecked ?? 0) > 0) {
       unclosed.push({ kind: 'closure-unchecked', key: e.path, title: e.name, path: e.path, reason: `Complete with ${plural(e.closure?.unchecked ?? 0, 'closure item')} unchecked.`, fix: fix('close', `Finish or carry forward the unchecked closure items in ${e.path}.`) });
@@ -931,10 +959,14 @@ export function upkeep(ctx) {
     for (const a of ctx.owedByEffort.get(e.path) ?? []) {
       if (!a.assignee) gaps.push({ kind: 'owed-no-assignee', key: a.ref, title: a.title, path: e.path, reason: `Open check in ${e.id} with no assignee.`, fix: fix('settle', `Name who owes "${a.title}" in ${e.path} with assignee::.`) });
     }
-    // The commit that added the effort may be a planning pull request; the one that closed it delivered it.
-    const closingPr = ctx.history?.closures ? closureOf(e, ctx)?.pr : landingOf(e, ctx)?.pr;
+    // The commit that added the effort may be a planning pull request; the one that closed it delivered it,
+    // unless it closed many at once. Numbers Actual Delivered names in prose are not a record.
+    const closingPr = commitPr(ctx.history?.closures ? closureOf(e, ctx) : landingOf(e, ctx));
     if (status === 'complete' && !changing && !e.pullRequests.length && !closingPr && ctx.history) {
-      gaps.push({ kind: 'no-pull-request', key: `${e.path}#pr`, title: e.name, path: e.path, reason: 'Complete, with no pull request in the note or the commit that closed it.', fix: fix('close', `Record the pull request that delivered ${e.path} in pull-requests.`) });
+      const named = defaultCopy(e, ctx)?.deliveredPullRequests ?? [];
+      gaps.push({ kind: 'no-pull-request', key: `${e.path}#pr`, title: e.name, path: e.path,
+        reason: named.length ? `Only named in Actual Delivered: ${named.slice(0, 3).join(' ')}${named.length > 3 ? ` and ${named.length - 3} more` : ''}.` : 'No pull request in the note or the commit that closed it.',
+        fix: fix('close', `Record the pull request that delivered ${e.path} in pull-requests.`) });
     }
   }
   return { drift, unclosed, recordGaps: gaps };

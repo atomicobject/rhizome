@@ -271,6 +271,24 @@ test('status reads this checkout at HEAD when its pull request is at an older co
   assert.deepEqual([s.branch.efforts[0].branchStatus, s.branch.pr?.number, s.suggested.route], ['complete', 8, 'review']);
 });
 
+test('status lists no records for a checkout whose HEAD changes none, while its pull request does', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/README.md', '# Efforts\n');
+  commit('start');
+  git('checkout', '-q', '-b', 'feat');
+  write('docs/efforts/e.md', effort('EFF-E', 'active'));
+  commit('open the effort');
+  const pushed = git('rev-parse', 'HEAD').trim();
+  git('rm', '-q', 'docs/efforts/e.md');
+  commit('drop it locally, not pushed yet');
+  fakeGh(t, [pr(8, 'feat', pushed)]);
+
+  const s = await status(root);
+  assert.deepEqual(s.branch.efforts, [], 'the pull request head is not this checkout');
+  assert.equal(s.branch.pr?.number, 8, 'the branch still names its pull request');
+  assert.ok(s.elsewhere.some(e => e.path === 'docs/efforts/e.md'), 'the pull request\'s effort is listed as elsewhere');
+});
+
 test('in-flight counts stale refs and lists the newest ten unless asked for all', async t => {
   const { root, git, write, commit } = repo(t);
   write('docs/efforts/a.md', effort('EFF-A', 'active'));

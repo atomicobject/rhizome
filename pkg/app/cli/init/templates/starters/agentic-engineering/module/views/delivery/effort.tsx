@@ -155,7 +155,7 @@ function Clamped({ source, from }: { source: string; from?: string }) {
 
 /** Still owed: open checks, unchecked closure items, frozen stories not yet satisfied, and a landed effort left open. */
 function StillOwed({ ctx, effort }: { ctx: Context; effort: Effort }) {
-  const checks = owedChecks(ctx).filter((r) => r.effort.path === effort.path);
+  const checks = owedChecks(ctx, { path: effort.path });
   const unsettled = (effort.frozenStories ?? [])
     .map((id: string) => ctx.storiesById.get(id))
     .filter((s): s is NonNullable<typeof s> => !!s && storyState(s, ctx).key !== "satisfied");

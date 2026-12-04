@@ -427,3 +427,49 @@ test('only an affirmative approval counts', () => {
   for (const no of ['Drew declined this revision and asked for a new plan.', 'Drew directed this work in chat.', '`plan-approved-by` stays unset until Drew approves.',
     'Approved by Drew; an earlier revision was rejected.', 'Waiting for Drew to approve.', 'Changes requested by Ada.', '`plan-approved-by` is the field to fill.']) assert.ok(!m.approvalStated(no), no);
 });
+
+test('owed checks are owed on landed work: an effort in flight is left out everywhere but its own page', () => {
+  const data = structuredClone(DATA);
+  data.actionItem.push({ done: false, due: null, assignee: null, title: 'Walk through the cancel flow', ref: node('docs/efforts/e2.md', 'item-12') });
+  const ctx = m.buildContext(m.normalizePortfolio(data), LIVE, HISTORY, { now: NOW });
+  assert.equal(m.effortPosition(effort(ctx, 'EFF-2'), ctx).key, 'landed-open');
+  assert.deepEqual(m.owedChecks(ctx).map(r => r.effort.id), ['EFF-4']);
+  assert.ok(!m.needsYou(ctx).rows.some(r => r.signal === 'owed' && r.target.path === 'docs/efforts/e2.md'), 'Needs you counts what Work lists');
+  assert.deepEqual(m.owedChecks(ctx, { path: 'docs/efforts/e2.md' }).map(r => r.text), ['Walk through the cancel flow']);
+});
+
+test('a branch copy older than the default branch\'s closure is not work in review', () => {
+  // EFF-4 closed on main on 1 Oct (closed-at); an open PR whose last commit is older still has it active.
+  const stale = { ...LIVE, refs: [{ ...LIVE.refs[0], tipDate: '2026-09-20T10:00:00Z', pr: { ...LIVE.refs[0].pr, mergeable: 'CONFLICTING' },
+    efforts: [{ path: 'docs/efforts/e4.md', change: 'modified', id: 'EFF-4', name: 'Owed', status: 'active', defaultStatus: 'complete', stories: [] }] }] };
+  const data = structuredClone(DATA);
+  data.effort[2].closedAt = '2026-10-01';
+  const ctx = m.buildContext(m.normalizePortfolio(data), stale, HISTORY, { now: NOW });
+  const e4 = effort(ctx, 'EFF-4');
+  assert.equal(ctx.positions.get(e4.path).key, 'checks-owed');
+  assert.equal(m.changeRequest(e4, ctx), null, 'no "close it on the branch" for an effort main closed');
+  assert.ok(!m.needsYou(ctx).rows.some(r => r.signal === 'pr-blocked'));
+  assert.equal(m.gateTrack(e4, ctx).find(g => g.key === 'closed').state, 'filled');
+  // The same branch committing after the closure reopens it.
+  const reopened = structuredClone(stale);
+  reopened.refs[0].tipDate = '2026-11-01T10:00:00Z';
+  const later = m.buildContext(m.normalizePortfolio(data), reopened, HISTORY, { now: NOW });
+  assert.equal(later.positions.get(e4.path).key, 'in-review');
+});
+
+test('a batch-closing commit delivers none of the efforts it closed', () => {
+  const history = { ...structuredClone(HISTORY), closures: {
+    'docs/efforts/e1.md': { sha: '777', date: null, committed: '2026-11-28T09:00:00Z', pr: 136, bulk: 'a commit that closed 17 effort records' } } };
+  const ctx = m.buildContext(m.normalizePortfolio(DATA), null, history, { now: NOW });
+  assert.deepEqual(m.deliveredWith(effort(ctx, 'EFF-1'), ctx), { pullRequests: [], prSource: 'unknown' });
+  assert.ok(m.upkeep(ctx).recordGaps.some(g => g.kind === 'no-pull-request' && g.path === 'docs/efforts/e1.md'));
+  assert.equal(m.commitPr({ sha: '1', date: '2026-11-01', pr: 9 }), 9);
+});
+
+test('a pull request GitHub has not checked for mergeability is pending, not ready to land', () => {
+  const live = structuredClone(LIVE);
+  live.refs[0].pr.mergeable = 'UNKNOWN';
+  const ctx = m.buildContext(m.normalizePortfolio(DATA), live, HISTORY, { now: NOW });
+  const checks = m.gateTrack(effort(ctx, 'EFF-3'), ctx).find(g => g.key === 'checks');
+  assert.deepEqual([checks.state, checks.next], ['unknown', 'verify mergeability']);
+});
