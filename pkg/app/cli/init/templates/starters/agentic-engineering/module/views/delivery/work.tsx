@@ -1,0 +1,87 @@
+// Work (SPEC-0143 US2, US3): efforts in flight across branches and pull requests, the checks
+// people owe on landed work, and what shipped by week and release.
+import { useEffect } from "react";
+import { Section, sectionStatus, useMarkReady, useViewParams } from "@rhizome/kit";
+import { cadence, owedChecks } from "./lib/model.mjs";
+import { useCurrentUser, useDelivery } from "./data.tsx";
+import { FLIGHT, FlightList, flightRows } from "./inflight.tsx";
+import { OwedTab } from "./owed.tsx";
+import { ShippedTab } from "./river.tsx";
+import { AreaHeader, AreaTabs, Notices, Page, VIEW, ViewLink, plural, useTab } from "./parts.tsx";
+
+export function WorkArea() {
+  const { ctx, query, notices } = useDelivery({ live: true, history: true });
+  const params = useViewParams();
+  const markReady = useMarkReady();
+  useEffect(() => {
+    if (ctx) markReady();
+  }, [ctx, markReady]);
+  const flights = ctx ? flightRows(ctx) : [];
+  const owed = ctx ? owedChecks(ctx).length : 0;
+  const landed = ctx ? cadence(ctx).landed : 0;
+  const tabs = [
+    { value: "inflight", label: "In flight", count: flights.length },
+    { value: "owed", label: "Owed checks", count: owed },
+    { value: "shipped", label: "Shipped", count: landed },
+  ].filter((t) => t.count > 0 || (t.value === "inflight" && !ctx));
+  const tab = useTab(tabs);
+  const owedTab = tab === "owed";
+  const user = useCurrentUser(owedTab);
+  const position = typeof params.position === "string" ? params.position : null;
+  const shown = position ? flights.filter((r) => r.position.key === position) : flights;
+  return (
+    <Page>
+      <AreaHeader title="Work">
+        {ctx && (
+          <>
+            <ViewLink view={VIEW.work} params={{ tab: "inflight" }}>
+              {flights.length} in flight
+            </ViewLink>
+            ,{" "}
+            <ViewLink view={VIEW.work} params={{ tab: "owed" }}>
+              {plural(owed, "check")} owed
+            </ViewLink>{" "}
+            on landed work, and{" "}
+            <ViewLink view={VIEW.work} params={{ tab: "shipped" }}>
+              {plural(landed, "effort")} landed
+            </ViewLink>
+            .
+          </>
+        )}
+      </AreaHeader>
+      {tabs.length > 0 && <AreaTabs label="Work" tabs={tabs} value={tab} />}
+      <Notices items={notices} />
+      {!ctx ? (
+        <Section title="Efforts" status={sectionStatus(query)} what="efforts">
+          {() => null}
+        </Section>
+      ) : !tabs.length ? (
+        <p className="aed-cap">No effort is in flight, owes a check, or has landed yet.</p>
+      ) : tab === "inflight" ? (
+        <>
+          {position && (
+            <p className="aed-filters">
+              Showing {FLIGHT.find((f) => f.key === position)?.label.toLowerCase() ?? position}{" "}
+              only.{" "}
+              <ViewLink view={VIEW.work} params={{ tab: "inflight" }}>
+                Show all {flights.length}
+              </ViewLink>
+            </p>
+          )}
+          <p className="aed-cap">
+            Positions are exclusive and derived in order: in review, on a branch (quiet after seven
+            days without a commit), landed and still open. Branches are compared with the default
+            branch by path, so a squash merge leaves nothing behind.
+          </p>
+          {shown.length ? <FlightList ctx={ctx} rows={shown} /> : <p className="aed-cap">None.</p>}
+        </>
+      ) : owedTab ? (
+        <OwedTab ctx={ctx} user={user} />
+      ) : (
+        <ShippedTab ctx={ctx} />
+      )}
+    </Page>
+  );
+}
+
+export default WorkArea;

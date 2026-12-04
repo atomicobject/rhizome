@@ -432,6 +432,7 @@ export function needsYou(ctx, opts = {}) {
 
 // ---------- Owed checks ----------
 
+/** @type {[RegExp, string][]} */
 const INFERRED_KINDS = [
   [/click[- ]?through|walk through|in the (packaged |desktop )?app\b/i, 'click-through'],
   [/\bsoak\b|for (two|three|four|\d+) days/i, 'soak'],

@@ -1,0 +1,10 @@
+apiVersion: rhizome.view.v1
+id: agentic-engineering.trace
+name: Delivery trace
+source: { kind: custom, entry: trace.tsx }
+mount:
+  kind: standalone
+  hidden: true
+params:
+  - { name: path, kind: string, identity: true }
+  - { name: story, kind: string }

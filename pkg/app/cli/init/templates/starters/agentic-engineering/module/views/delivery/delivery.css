@@ -1,971 +1,669 @@
-.ae-page {
-  container-type: inline-size;
-  padding: 20px 24px;
-  font: 14px/1.5 var(--font-sans);
-  color: var(--text);
-  max-width: 1120px;
-  margin: auto;
-  overflow-wrap: anywhere;
+/* Delivery pages: plain token CSS, every class prefixed aed-, imported by each entry so a cold
+   open matches a warm one. 14px body, 12-13px meta, ink titles with a teal hover; teal is kept
+   for prose and action links. Delivery-state marks were checked with the dataviz validator in
+   both appearances: ink, house orange, blue and the neutral gray clear the normal-vision floor
+   (worst pair 15.6) and CVD separation (worst 9.1); draft is told apart by shape (hollow). */
+.aed-page,
+.aep-panel {
+  --aed-satisfied: var(--text);
+  --aed-delivered: light-dark(#d05200, #ff9848);
+  --aed-inflight: light-dark(#0b5cad, #6aa8ff);
+  --aed-ready: light-dark(#8a8682, #a29d97);
+  --aed-draft: light-dark(#8a8682, #a29d97);
+  --aed-muted-mark: var(--border-strong);
 }
-.ae-page h1 {
-  font-size: 18px;
-  font-weight: 700;
-  margin: 0 0 16px;
-}
-.ae-page li {
-  margin: 6px 0;
-}
-.ae-page pre {
-  max-width: 100%;
-  overflow: auto;
-}
-/* 700 is for view titles only. Authored prose keeps its own emphasis. */
-.ae-page strong:not(.ae-prose *, summary > strong) {
-  font-weight: 600;
-}
-/* The kit spaces only adjacent sections. These pages put notes, fields, and disclosures between them. */
-.ae-page .rz-section:not(:first-child) {
-  margin-top: 22px;
-}
-.ae-page textarea {
-  box-sizing: border-box;
-  width: 100%;
-  font: 14px/1.5 var(--font-sans);
-  color: var(--text);
+html:has(.aed-page),
+body:has(.aed-page) {
   background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-md, 6px);
-  padding: 8px;
 }
-.ae-page label:has(> textarea) {
-  display: grid;
-  gap: 4px;
+.aed-page {
+  container: delivery / inline-size;
+  max-width: 1240px;
+  margin-inline: auto;
+  padding: 14px var(--sp-6, 18px) 32px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.aed-page > * + * {
+  margin-top: 18px;
+}
+.aed-page h1,
+.aed-page h2,
+.aed-page h3,
+.aed-page p,
+.aed-page ul,
+.aed-page ol,
+.aed-page dl,
+.aed-page dd,
+.aed-page figure {
+  margin: 0;
+}
+.aed-page ul,
+.aed-page ol {
+  padding: 0;
+  list-style: none;
+}
+.aed-page :focus-visible {
+  outline: 2px solid var(--focus-ring, var(--ring));
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 
-.ae-link {
+/* ---- Area anatomy: title, one sentence of linked totals, underline tabs, filters ---- */
+.aed-head {
+  display: grid;
+  gap: 3px;
+}
+.aed-head h1 {
+  font: 700 18px/1.25 var(--font-sans);
+  letter-spacing: -0.01em;
+}
+.aed-head p {
+  font-size: 13px;
+  color: var(--text-muted);
+  max-width: 96ch;
+}
+.aed-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+}
+.aed-tab {
+  appearance: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: -1px;
+  padding: 8px 0 9px;
   border: 0;
+  border-bottom: 2px solid transparent;
   background: none;
-  padding: 0;
-  font: inherit;
-  color: var(--link);
-  text-align: left;
-  text-decoration: none;
+  font: 400 14px/1.2 var(--font-sans);
+  color: var(--text-muted);
+  white-space: nowrap;
   cursor: pointer;
 }
-.ae-link:is(:hover, :focus-visible) {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.ae-note {
-  color: var(--text-muted);
-  font-size: 13px;
-}
-.ae-label,
-.ae-page label:has(> textarea),
-.ae-relations > dt {
-  font: var(--label-structure, 500 13px/1.35 var(--font-sans));
-  color: var(--label-color, var(--text-muted));
-}
-/* Paths, identifiers, and locators read as evidence. */
-.ae-path {
-  font: 500 12px/1.4 var(--font-mono);
-  font-variant-numeric: normal;
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
-}
-
-/* One treatment for failed, partial, and changed states: the house mark, then the message. */
-.ae-notice,
-.ae-page [data-record-partial] {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 8px 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md, 6px);
-  background: var(--surface-sunk);
+.aed-tab:hover {
   color: var(--text);
-  font-size: 13px;
 }
-.ae-notice:first-child {
-  margin-top: 0;
+.aed-tab[aria-selected="true"] {
+  color: var(--text);
+  font-weight: 500;
+  border-bottom-color: var(--text);
 }
-.ae-page [data-record-partial] {
-  margin: 12px 0 0;
-}
-.ae-notice-mark {
-  flex: none;
+.aed-tab-n {
+  font: 12px var(--font-mono);
   color: var(--text-faint);
 }
-.ae-notice-mark[data-tone="risk"] {
-  color: var(--accent);
-}
-.ae-notice-body {
-  flex: 1;
-  min-width: 0;
-}
-.ae-notice-body > :is(p, ul, details) + :is(p, ul, details) {
-  margin-top: 4px;
-}
-.ae-notice-body > ul {
-  margin-bottom: 6px;
-}
-.ae-notice .ae-notice-body > details {
-  border: 0;
-  padding: 0;
-  color: var(--text-muted);
-}
-
-.ae-map {
-  display: grid;
-  grid-template-columns: 2fr 2fr 1fr;
-  gap: 24px;
-  margin: 18px 0;
-}
-.ae-activity {
-  --ae-tone: var(--type-1);
-  display: flex;
-  flex-direction: column;
-  border-top: 2px solid color-mix(in srgb, var(--ae-tone) 70%, var(--border));
-  padding-top: 6px;
-  min-width: 0;
-}
-.ae-activity[data-activity="Build"] {
-  --ae-tone: var(--type-6);
-}
-.ae-activity[data-activity="Settle"] {
-  --ae-tone: var(--type-10);
-}
-.ae-stages {
-  display: flex;
-  flex: 1;
-  gap: 10px;
-  margin-top: 6px;
-}
-.ae-stage {
-  flex: 1;
-  min-width: 0;
-  border-radius: 6px;
-  padding: 6px 8px;
-  margin-inline: -8px;
-}
-.ae-map-compact .ae-stage {
-  margin-inline: 0;
-}
-.ae-stage:hover {
-  background: color-mix(in srgb, var(--ae-tone) 7%, transparent);
-}
-.ae-stage:has([aria-current="page"]) {
-  background: var(--selection);
-  font-weight: 600;
-}
-.ae-stage .ae-link {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  color: var(--text);
-}
-.ae-number {
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.3;
-  font-variant-numeric: tabular-nums;
-}
-.ae-stage-title {
-  font-size: 13px;
-  color: var(--text-muted);
-}
-.ae-this-record {
-  font-size: 13px;
-}
-.ae-record-workflow .ae-map {
-  grid-template-columns: 2fr 2fr 1fr;
-  gap: 12px;
-  margin: 12px 0 18px;
-}
-.ae-record-workflow .ae-stage {
-  padding: 6px;
-  font-size: 13px;
-}
-
-.ae-columns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 28px 36px;
-  margin-top: 24px;
-}
-.ae-home-work > div > h2 {
-  margin: 0 0 2px;
-  font-size: 16px;
-  font-weight: 600;
-}
-.ae-support {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20px 36px;
-  border-top: 1px solid var(--border);
-  margin-top: 28px;
-  padding-top: 14px;
-}
-
-.ae-row {
-  padding: 9px 0;
-  border-bottom: 1px solid var(--border);
-}
-.ae-select-row {
-  display: flex;
-  gap: 10px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--border);
-}
-.ae-select-row > div {
-  min-width: 0;
-  flex: 1;
-}
-.ae-select-row > input {
-  align-self: flex-start;
-  margin-top: 4px;
-}
-.ae-story-group > .ae-select-row + .ae-select-row {
-  padding-left: 24px;
-}
-:is(.ae-row, .ae-select-row) [data-record-key] {
-  padding-left: 0;
-  font-size: 14px;
-  font-weight: var(--title-weight, 500);
-}
-/* A row or a record header draws its own rule, so the facts strip inside it draws none. */
-:is(.ae-row, .ae-select-row, .ae-page article > header) .rz-facts {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.ae-list-tools {
+.aed-filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-}
-.ae-list-tools > span:last-child {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.ae-pending > li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 10px;
-  margin: 2px 0;
-}
-.ae-with-aside {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
-  gap: 32px;
-  margin-top: 24px;
-}
-.ae-brief {
-  margin-top: 0;
-}
-.ae-prompt {
-  padding: 0;
-}
-.ae-page .ae-prompt textarea {
-  display: block;
-  margin-bottom: 8px;
-  resize: vertical;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: 12px/1.6 var(--font-mono);
-  max-height: 420px;
-  overflow: auto;
-  padding: 10px;
-  background: var(--surface-sunk);
-  border-color: var(--border);
-}
-.ae-prompt p:empty {
-  display: none;
-}
-
-.ae-page details {
-  border-bottom: 1px solid var(--border);
-  padding: 12px 0;
-}
-:is(.ae-page, .ae-read-state) summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 6px;
-  list-style: none;
-  cursor: pointer;
-}
-:is(.ae-page, .ae-read-state) summary::-webkit-details-marker {
-  display: none;
-}
-:is(.ae-page, .ae-read-state) summary > .rz-disclosure-icon {
-  align-self: center;
-}
-:is(.ae-page, .ae-read-state) details[open] > summary > .rz-disclosure-icon {
-  transform: rotate(90deg);
-}
-.ae-page summary > strong {
-  flex: 1 1 14em;
+  gap: 8px 20px;
   min-width: 0;
-  font-weight: var(--title-weight, 500);
+  font-size: 13px;
+  color: var(--text-muted);
 }
-/* Fixed columns, so recorded statuses line up down a list of stories. */
-.ae-summary-facts {
-  display: grid;
-  grid-template-columns: 9em 9.5em;
-  gap: 8px;
-  margin-left: auto;
+.aed-filters:empty {
+  display: none;
 }
-.ae-summary-facts > :last-child {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
+.aed-filters .rz-segmented-wrap,
+.aed-filters .rz-segmented {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
-
-.ae-page article > header > div {
+.aed-page .rz-section-head {
   flex-wrap: wrap;
 }
-.ae-page article h1 {
-  margin: 0;
-  white-space: normal;
-  overflow: visible;
-  min-width: 180px;
-}
-/* The read state shares the page's column and left edge. */
-.ae-read-state {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 8px 24px 0;
-  font: 14px/1.5 var(--font-sans);
+
+/* ---- Text ---- */
+.aed-title {
   color: var(--text);
-}
-.ae-page .ae-read-state {
-  padding: 0 0 8px;
-}
-.ae-read-state > p {
-  margin: 4px 0;
-}
-/* A quiet refresh in the page's top-right corner; it takes no row of its own. */
-.ae-read-state {
-  position: relative;
-}
-.ae-page .ae-read-state:not(:has(.ae-notice, [role="status"])) {
-  padding: 0;
-}
-.ae-read-state > .ae-saved {
-  position: absolute;
-  top: 30px;
-  right: 24px;
-  margin: 0;
-  z-index: 1;
-}
-.ae-page .ae-read-state > .ae-saved {
-  top: 8px;
-  right: 0;
-}
-.ae-saved {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-.ae-partial-detail {
-  position: relative;
-  font-size: 13px;
-}
-.ae-page .ae-partial-detail,
-.ae-partial-detail {
-  border: 0;
-  padding: 0;
-}
-.ae-partial-detail > summary {
-  color: var(--text-muted);
-  text-decoration: underline dotted;
-  cursor: pointer;
-}
-.ae-partial-detail > code {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  width: 360px;
-  margin-top: 4px;
-  padding: 8px;
-  white-space: pre-wrap;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
-}
-.ae-saved .ae-refresh {
-  font-size: 13px;
-  color: var(--text-muted);
-}
-.ae-occurrences {
-  padding-left: 20px;
-}
-.ae-occurrences > li {
-  padding: 12px 0 18px;
-  border-bottom: 1px solid var(--border);
-}
-.ae-occurrences > li > code {
-  display: block;
-}
-.ae-relations {
-  display: grid;
-  grid-template-columns: 190px minmax(0, 1fr);
-  gap: 4px 12px;
-  margin-top: 6px;
-}
-.ae-relations > dd {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.ae-source {
-  white-space: pre-wrap;
-  font: 12px/1.5 var(--font-mono);
-  overflow: auto;
-  max-height: 420px;
-}
-
-.ae-prose ul {
-  list-style: disc;
-  padding-left: 22px;
-}
-.ae-prose ol {
-  list-style: decimal;
-  padding-left: 24px;
-}
-.ae-prose p {
-  margin: 8px 0;
-}
-.ae-prose pre {
-  padding: 10px;
-  background: var(--surface-sunk);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-}
-.ae-prose a {
-  color: var(--link);
-  text-decoration: underline;
-}
-.ae-prose ul.contains-task-list {
-  list-style: none;
-  padding-left: 0;
-}
-
-/* The panel sits on the sidebar's chrome: 28px rows, chrome-tinted controls, counts at the right. */
-body:has(.ae-panel-state) {
-  background: var(--chrome-bg);
-}
-.ae-panel-state {
-  --text: var(--chrome-text);
-  --text-muted: var(--chrome-muted);
-  --text-faint: var(--chrome-muted);
-  --label-color: var(--chrome-muted);
-  color: var(--chrome-text);
-}
-.ae-panel-state .ae-read-state {
-  padding: 8px 12px 0;
-}
-.ae-panel-state :is(.ae-saved, .ae-refresh) {
-  display: none;
-}
-.ae-panel-state .ae-notice {
-  border-color: transparent;
-  background: var(--chrome-raised);
-}
-.ae-panel-state .ae-notice-mark[data-tone="risk"] {
-  color: var(--chrome-risk);
-}
-.ae-panel {
-  display: grid;
-  gap: 14px;
-  padding: 6px 8px 12px;
-  font: 14px/1.35 var(--font-sans);
-  color: var(--chrome-muted);
-  overflow-wrap: anywhere;
-}
-.ae-panel .rz-section-head,
-.ae-panel > label,
-.ae-map-compact .ae-activity > strong {
-  margin: 0;
-  padding: 0 8px;
-  font: var(--label-structure, 500 13px/1.35 var(--font-sans));
-  color: var(--chrome-muted);
-}
-.ae-panel :is(.rz-caption, .ae-note) {
-  margin: 0;
-  padding: 2px 8px;
-}
-.ae-panel-here {
-  padding: 2px 8px;
-  color: var(--chrome-text);
-  font-weight: 600;
-}
-.ae-panel ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.ae-panel li {
-  margin: 0;
-}
-.ae-panel > label {
-  display: grid;
-  gap: 4px;
-}
-.ae-panel input {
-  box-sizing: border-box;
-  width: calc(100% + 16px);
-  height: 28px;
-  margin-inline: -8px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--r-md, 6px);
-  background: var(--chrome-raised);
-  color: var(--chrome-text);
-  font: 400 13px/1 var(--font-sans);
-}
-.ae-panel input:hover {
-  background: var(--chrome-active);
-}
-/* The engine's clear button is an off-palette blue. Escape still clears the field. */
-.ae-panel input::-webkit-search-cancel-button {
-  appearance: none;
-}
-.ae-panel :is(.ae-link, [data-record-key]) {
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 28px;
-  padding: 2px 8px;
-  border-radius: var(--r-md, 6px);
-  color: var(--chrome-muted);
-  font-size: 14px;
+  font-weight: 500;
   text-decoration: none;
+  cursor: pointer;
 }
-.ae-panel :is(.ae-link, [data-record-key]):hover {
-  background: var(--chrome-raised);
-  color: var(--chrome-text);
-}
-.ae-panel .ae-link[aria-current="page"] {
-  background: var(--chrome-pill);
-  color: var(--chrome-pill-text);
-  font-weight: 600;
-}
-.ae-panel :focus-visible {
-  outline: 2px solid var(--chrome-text);
-  outline-offset: -2px;
-}
-.ae-map-compact {
-  grid-template-columns: 1fr;
-  gap: 10px;
-  margin: 0;
-}
-.ae-map-compact .ae-activity {
-  border-top: 0;
-  padding-top: 0;
-}
-.ae-map-compact .ae-stages {
-  flex-direction: column;
-  gap: 1px;
-  margin-top: 2px;
-}
-.ae-map-compact .ae-stage {
+button.aed-title {
+  appearance: none;
+  padding: 0;
   border: 0;
   background: none;
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+}
+.aed-title:hover,
+.aed-title:focus-visible {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+.aed-pl {
+  appearance: none;
   padding: 0;
-  font-weight: inherit;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
-.ae-map-compact .ae-stage .ae-link {
-  flex-flow: row wrap;
-  align-items: baseline;
-  gap: 0 8px;
+.aed-pl:hover {
+  text-decoration-color: currentColor;
 }
-.ae-map-compact .ae-stage-title {
-  order: 1;
+.aed-id {
+  font: 500 12px/1.4 var(--font-mono);
+  color: var(--text-faint);
+  white-space: nowrap;
 }
-.ae-map-compact .ae-this-record {
-  order: 2;
+.aed-muted {
+  color: var(--text-muted);
 }
-.ae-map-compact .ae-stage-count {
-  order: 3;
-  margin-left: auto;
-  font-size: 13px;
+.aed-faint {
+  color: var(--text-faint);
+}
+.aed-num {
   font-variant-numeric: tabular-nums;
 }
-.ae-map-compact .ae-number {
-  font-size: inherit;
-  font-weight: inherit;
-}
-
-@media (max-width: 800px) {
-  .ae-columns,
-  .ae-map {
-    grid-template-columns: 1fr;
-  }
-  .ae-map {
-    gap: 14px;
-  }
-  .ae-page {
-    padding: 16px;
-  }
-  .ae-read-state {
-    padding-inline: 16px;
-  }
-  .ae-number {
-    font-size: 20px;
-  }
-}
-@media (max-width: 480px) {
-  .ae-record-workflow .ae-map,
-  .ae-relations {
-    grid-template-columns: 1fr;
-  }
-}
-
-.ae-prompt-reasons {
-  margin: 0 0 10px;
-  padding: 0;
-  list-style: none;
-  color: var(--text-muted);
+.aed-cap {
   font-size: 13px;
-}
-.ae-prompt-reasons > li {
-  margin: 0;
-}
-.ae-prompt-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.ae-title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-}
-.ae-page .ae-title-row h1 {
-  margin: 0;
-}
-.ae-count {
   color: var(--text-muted);
+  max-width: 96ch;
+}
+.aed-cap + *,
+* + .aed-cap {
+  margin-top: 8px;
+}
+.aed-clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.aed-sub {
+  display: block;
+  margin-top: 2px;
   font-size: 13px;
-  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
 }
-.ae-page .ae-rule {
-  margin: 2px 0 0;
-}
-.ae-list-tools {
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--border);
-}
-
-/* The resume aside stays in view beside a long brief. */
-.ae-brief-aside {
-  align-self: start;
-  position: sticky;
-  top: 12px;
-}
-.ae-brief-aside .rz-section:first-child {
-  margin-top: 0;
-}
-
-.ae-source-link {
+.aed-tag {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
   font-size: 12px;
+  line-height: 18px;
   color: var(--text-muted);
+  white-space: nowrap;
 }
-/* Split only when the frame leaves the main column room to read. */
-@container (max-width: 980px) {
-  .ae-brief {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  /* Outranks `.ae-with-aside > aside`, or the stacked aside stays sticky and the brief scrolls under it. */
-  .ae-brief > .ae-brief-aside {
-    position: static;
-    order: -1;
-  }
+.aed-tag-dashed {
+  border-style: dashed;
 }
-
-.ae-visually-hidden {
+.aed-sr {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip-path: inset(50%);
+  clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-.ae-page input[type="checkbox"],
-.ae-select-all input {
-  accent-color: var(--text);
+
+/* ---- Notices: what was not read, said once, above what it qualifies ---- */
+.aed-notices {
+  display: grid;
+  gap: 4px;
 }
-/* A row reads as one line: title at the left, facts at the right. */
-.ae-row-main {
+.aed-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  padding: 6px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.aed-notice b {
+  font-weight: 500;
+  color: var(--text);
+}
+
+/* ---- Facts strip (Home): each figure opens the list it counts ---- */
+.aed-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px 20px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.aed-fact {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+}
+button.aed-fact {
+  cursor: pointer;
+}
+.aed-fact dt,
+.aed-fact-label {
+  font: 500 13px/1.35 var(--font-sans);
+  color: var(--text-muted);
+}
+.aed-fact-value {
+  font: 600 18px/1.3 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+button.aed-fact:hover .aed-fact-value,
+button.aed-fact:focus-visible .aed-fact-value {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 3px;
+}
+.aed-fact-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Numbered moves (Needs you) ---- */
+.aed-moves > li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-faint);
+}
+.aed-moves > li:last-child {
+  border-bottom: 0;
+}
+.aed-move-n {
+  padding-top: 1px;
+  font: 13px var(--font-mono);
+  color: var(--text-faint);
+}
+.aed-move-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+.aed-move-reason {
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--text-muted);
+  max-width: 92ch;
+}
+.aed-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+/* ---- Rows and tables ---- */
+.aed-rows > li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-faint);
+}
+.aed-rows > li:last-child {
+  border-bottom: 0;
+}
+.aed-row-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 2px 16px;
+  gap: 2px 10px;
 }
-.ae-row-main > [data-record-key] {
-  flex: 1 1 18em;
-  min-width: 0;
-}
-.ae-row-main > .rz-facts {
-  flex: none;
-}
-.ae-row-main .rz-facts-list {
-  margin-left: 0;
-}
-.ae-row .ae-row-main {
+.aed-row-meta {
   display: flex;
-}
-.ae-list-tools {
-  justify-content: space-between;
-}
-.ae-select-all {
-  display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 2px 14px;
+  margin-top: 3px;
   font-size: 13px;
   color: var(--text-muted);
 }
-.ae-pending-details {
-  padding: 4px 0 0;
-  border: 0;
-}
-.ae-page .ae-pending-details {
-  border: 0;
-  padding: 2px 0 0;
-}
-.ae-pending-details > summary {
-  font-size: 13px;
-  color: var(--text-muted);
-}
-.ae-more {
-  margin: 6px 0 0;
-  font-size: 13px;
-}
-.ae-home-work .rz-section-head {
-  color: var(--text);
-}
-.ae-support {
-  gap: 8px 28px;
-  font-size: 13px;
-}
-.ae-map-note {
-  margin: -6px 0 0;
-}
-.ae-memberships .ae-link {
-  font: inherit;
-}
-.ae-page article > header .rz-facts-list {
-  margin-left: 0;
-}
-/* A focused story is a soft fill, not an outline box. */
-.ae-page details:has(> summary:focus:not(:focus-visible)) > summary {
-  outline: none;
-}
-.ae-page details[open] > summary {
-  margin-bottom: 6px;
-}
-.ae-page details[open] > summary ~ * {
-  margin-left: 22px;
-}
-.ae-prose table {
-  display: block;
-  overflow-x: auto;
-  border-collapse: collapse;
-}
-.ae-prose :is(td, th) {
-  padding: 4px 10px 4px 0;
-  vertical-align: top;
-  text-align: left;
-}
-.ae-source-section .rz-section-head {
-  font-size: 13px;
-}
-.ae-source-section details > summary {
-  font-size: 13px;
-  color: var(--text-muted);
-}
-.ae-prompt[data-empty] {
-  background: none;
-  border: 0;
-  padding: 0;
-}
-.ae-map-compact .ae-stage-title {
-  font-size: inherit;
-  color: inherit;
-}
-
-.ae-tabs {
-  display: flex;
-  overflow-x: auto;
-  scrollbar-width: none;
-  white-space: nowrap;
-  gap: 2px 18px;
-  margin: 14px 0 4px;
-  border-bottom: 1px solid var(--border);
-  font-size: 13px;
-}
-.ae-tab .ae-link {
-  display: inline-block;
-  padding: 6px 0 7px;
-  margin-bottom: -1px;
-  color: var(--text-muted);
-  border-bottom: 2px solid transparent;
-}
-.ae-tab .ae-link:hover {
-  color: var(--text);
-  text-decoration: none;
-}
-.ae-tab .ae-link[aria-current="page"] {
-  color: var(--text);
-  font-weight: 600;
-  border-bottom-color: var(--text);
-}
-.ae-tab[data-supporting] {
+.aed-row-end {
   margin-left: auto;
 }
-.ae-tab[data-supporting] + .ae-tab[data-supporting] {
-  margin-left: 0;
+.aed-group + .aed-group {
+  margin-top: 18px;
 }
-.ae-tab .ae-count {
+.aed-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  font-weight: 600;
+}
+.aed-group-head .aed-muted {
   font-weight: 400;
-}
-.ae-with-aside > aside {
-  align-self: start;
-  position: sticky;
-  top: 12px;
-}
-.ae-page details > ol {
-  list-style: decimal;
-  padding-left: 22px;
-}
-.ae-page details > ol > li > .ae-prose > :first-child {
-  margin-top: 0;
-}
-.ae-page details > ol > li > .ae-prose > ul:only-child {
-  list-style: none;
-  padding-left: 0;
-}
-.ae-page details:has(> summary:focus) {
-  background: color-mix(in srgb, var(--selection) 60%, transparent);
-  border-radius: 4px;
-}
-.ae-page summary:focus-visible {
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-.ae-prose .contains-task-list > li {
-  position: relative;
-  padding-left: 24px;
-}
-.ae-prose .contains-task-list > li > input[type="checkbox"] {
-  position: absolute;
-  left: 2px;
-  top: 4px;
-  margin: 0;
-}
-.ae-prose .contains-task-list input[disabled] {
-  opacity: 1;
-  accent-color: var(--text-muted);
-}
-.ae-prose table {
-  overflow-wrap: normal;
   font-size: 13px;
 }
-.ae-prose th {
+.aed-table-wrap {
+  min-width: 0;
+}
+.aed-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+.aed-table th {
+  padding: 7px 12px 7px 0;
+  border-bottom: 1px solid var(--border);
+  font-weight: 500;
+  color: var(--text-muted);
+  vertical-align: bottom;
+}
+.aed-table td {
+  padding: 8px 12px 8px 0;
+  border-bottom: 1px solid var(--border-faint);
+  vertical-align: top;
+}
+.aed-table tbody tr:hover {
+  background: var(--surface-tint, var(--surface-sunk));
+}
+.aed-table .aed-r {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.ae-prose :is(td, th) {
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border);
+.aed-table .aed-nw {
+  white-space: nowrap;
 }
-@media (max-width: 800px) and (min-width: 561px) {
-  .ae-map {
-    grid-template-columns: 2fr 2fr 1fr;
+.aed-table td .aed-title {
+  font-size: 14px;
+}
+.aed-table th button {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+/* Below a table's natural width a row reads as a block: its first cell, then labelled values. */
+@container delivery (max-width: 899px) {
+  .aed-table,
+  .aed-table :is(thead, tbody, tr, th, td) {
+    display: block;
+  }
+  .aed-table thead {
+    display: none;
+  }
+  .aed-table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 16px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border-faint);
+  }
+  .aed-table td {
+    padding: 0;
+    border: 0;
+  }
+  .aed-table td:first-child {
+    flex: 1 1 100%;
+  }
+  .aed-table td[data-label]:not(:first-child)::before {
+    content: attr(data-label) " ";
+    color: var(--text-faint);
+  }
+  .aed-table .aed-r {
+    text-align: left;
   }
 }
 
-/* Stage lists keep the prompt beside them down to a narrow frame, then dock it. */
-@container (max-width: 640px) {
-  .ae-with-aside {
+/* ---- Marks: delivery states and positions, always beside a label or naming one ---- */
+.aed-mark {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  vertical-align: -1px;
+  border-radius: 2px;
+  box-sizing: border-box;
+}
+.aed-s-satisfied {
+  background: var(--aed-satisfied);
+}
+.aed-s-delivered {
+  background: var(--aed-delivered);
+}
+.aed-s-inflight {
+  background: var(--aed-inflight);
+}
+.aed-s-ready {
+  background: var(--aed-ready);
+}
+.aed-s-draft {
+  border: 1.5px solid var(--aed-draft);
+  background: var(--surface);
+}
+.aed-s-none {
+  border: 1.5px dashed var(--aed-muted-mark);
+  background: none;
+}
+.aed-state {
+  white-space: nowrap;
+}
+.aed-authored {
+  color: var(--text-faint);
+}
+.aed-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.aed-legend > span {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+/* ---- Gate track: eight marks, filled / hollow / dash, each with a text label ---- */
+.aed-gates {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  vertical-align: middle;
+}
+.aed-gate {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+.aed-gate-yes {
+  background: var(--text);
+}
+.aed-gate-no {
+  border: 1.5px solid var(--aed-ready);
+}
+.aed-gate-unknown {
+  width: 9px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--aed-muted-mark);
+}
+.aed-gates-full {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 4px 16px;
+  font-size: 13px;
+}
+.aed-gates-full > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-muted);
+}
+.aed-gates-full .aed-gate-yes + span,
+.aed-gates-full [data-gate="yes"] {
+  color: var(--text);
+}
+
+/* ---- Buttons, requests and the preview sheet ---- */
+.aed-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  font: 500 13px/1 var(--font-sans);
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.aed-btn:hover {
+  background: var(--surface-tint, var(--surface-sunk));
+}
+.aed-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.aed-request {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.aed-sheet {
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+}
+.aed-sheet pre,
+.aed-pre {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 260px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--surface-sunk);
+  font: 12px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+}
+.aed-edits > li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-faint);
+}
+.aed-edits > li:last-child {
+  border-bottom: 0;
+}
+.aed-refused {
+  color: var(--risk-ink, var(--accent-ink));
+}
+
+/* ---- Disclosures and record pages ---- */
+.aed-fold {
+  border-top: 1px solid var(--border-faint);
+}
+.aed-fold > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 9px 0;
+  font-weight: 500;
+  cursor: pointer;
+}
+.aed-fold > summary .aed-muted {
+  font-weight: 400;
+  font-size: 13px;
+}
+.aed-fold-body {
+  padding: 0 0 12px;
+}
+.aed-prose {
+  max-width: 80ch;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.aed-outcome {
+  max-width: 76ch;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.aed-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+@container delivery (min-width: 1000px) {
+  .aed-two {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+  }
+}
+.aed-dl {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 5px 12px;
+  font-size: 13px;
+}
+.aed-dl dt {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.aed-hit {
+  background: color-mix(in srgb, var(--link) 9%, transparent);
+  box-shadow: inset 3px 0 0 var(--link);
+}
+.aed-start {
+  display: grid;
+  gap: 8px;
+  max-width: 76ch;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.aed-start h2 {
+  font: 600 15px/1.35 var(--font-sans);
+}
+
+@container delivery (max-width: 760px) {
+  .aed-tabs {
+    gap: 0 16px;
+  }
+  .aed-dl {
     grid-template-columns: minmax(0, 1fr);
   }
-  .ae-with-aside:not(.ae-brief) > aside {
-    position: sticky;
-    top: auto;
-    bottom: 0;
-    padding: 8px 0;
-    background: var(--surface);
-    border-top: 1px solid var(--border);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .aed-table tbody tr,
+  .aed-btn {
+    transition: background-color 120ms;
   }
-  .ae-with-aside:not(.ae-brief) > aside textarea {
-    max-height: 120px;
-  }
-  .ae-tabs {
-    flex-wrap: wrap;
-    overflow: visible;
-    white-space: normal;
-  }
-  .ae-tab[data-supporting] {
-    margin-left: 0;
-  }
-}
-/* 4 fact columns line up down a list. */
-.ae-row-main .rz-facts-list:empty {
-  display: none;
-}
-.ae-row-main .rz-facts-note {
-  min-width: 6.5em;
-}
-.ae-row-main .rz-facts-list {
-  min-width: 5.5em;
-  justify-content: flex-end;
-}
-.ae-story-group > .ae-select-row:first-child [data-record-key] {
-  font-weight: 600;
-}
-.ae-page details[data-arrived] > summary:focus-visible {
-  outline: none;
-}
-.ae-page textarea {
-  max-height: min(60vh, 560px);
-}
-.ae-page .ae-prompt textarea {
-  max-height: min(60vh, 560px);
-}
-.ae-saved:has([role="status"]) .ae-refresh {
-  color: var(--link);
-}
-.ae-plan-link {
-  margin: 6px 0;
-}
-.ae-plan-link + :not(.ae-plan-link) {
-  margin-top: 10px;
-}
-@container (min-width: 561px) {
-  .ae-home-map.ae-map,
-  .ae-page > .ae-map {
-    grid-template-columns: 3fr 2fr 1fr;
-    column-gap: 36px;
-  }
-}
-.ae-page .rz-section-controls .ae-source-link {
-  font-weight: 400;
-}
-.ae-page > .ae-map {
-  margin-top: 34px;
-}
-.ae-row-main .rz-facts-note:has(+ .rz-facts-list:empty) {
-  min-width: 0;
 }
