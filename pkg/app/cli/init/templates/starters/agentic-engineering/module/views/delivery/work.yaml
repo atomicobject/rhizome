@@ -11,3 +11,4 @@ params:
   - { name: position, kind: string }
   - { name: who, kind: string }
   - { name: group, kind: string }
+  - { name: only, kind: string }

@@ -1,19 +1,22 @@
 // Upkeep (SPEC-0143 US6): where the record disagrees with the evidence. Settle leads (stories
 // delivered but unmarked, previewed before any request), then the drift grid of authored against
-// derived story state, efforts left unclosed, and record gaps; every row carries a fix request.
+// derived story state, efforts left unclosed, and record gaps, each grouped by reason with one
+// request per group and a quiet request per row.
 import { useEffect } from "react";
 import { Section, sectionStatus, useMarkReady, useViewParams } from "@rhizome/kit";
 import { driftGrid, liveEntry, upkeep } from "./lib/model.mjs";
-import { modelRequest, settleStories } from "./lib/requests.mjs";
+import { fixRecords, modelRequest, settleStories } from "./lib/requests.mjs";
 import { useDelivery, type Context } from "./data.tsx";
 import "./charts.css";
 import {
   AreaHeader,
   AreaTabs,
+  InlineText,
   Notices,
   Page,
   RecordLink,
   Request,
+  RowRequest,
   StateMark,
   StoryLink,
   VIEW,
@@ -142,10 +145,8 @@ function DriftTab({ ctx }: { ctx: Context }) {
   const grid = driftGrid(ctx);
   const [row, col] = typeof params.cell === "string" ? params.cell.split(":") : [];
   const selected = row && col ? (grid.cells[row]?.[col] ?? null) : null;
-  const max = Math.max(
-    1,
-    ...grid.rows.flatMap((r) => grid.cols.map((c) => grid.cells[r][c].length)),
-  );
+  // Only drift is shaded, so the healthy ready backlog never reads as the loudest cell.
+  const max = Math.max(1, ...grid.drift.map(([r, c]) => grid.cells[r][c].length));
   const isDrift = (r: string, c: string) => grid.drift.some(([dr, dc]) => dr === r && dc === c);
   return (
     <>
@@ -167,17 +168,20 @@ function DriftTab({ ctx }: { ctx: Context }) {
                 <th scope="row">{ROW_LABEL[r]}</th>
                 {grid.cols.map((c) => {
                   const n = grid.cells[r][c].length;
-                  const tint = n ? 6 + Math.round((n / max) * 22) : 0;
+                  const drift = isDrift(r, c) && n > 0;
+                  const tint = drift ? 12 + Math.round((n / max) * 26) : 0;
                   return (
                     <td
                       key={c}
                       aria-selected={row === r && col === c ? true : undefined}
-                      data-drift={isDrift(r, c) && n ? "" : undefined}
-                      style={{
-                        background: n
-                          ? `color-mix(in srgb, var(--text) ${tint}%, var(--surface))`
-                          : "var(--surface-sunk)",
-                      }}
+                      data-drift={drift ? "" : undefined}
+                      style={
+                        drift
+                          ? {
+                              background: `color-mix(in srgb, var(--aed-delivered) ${tint}%, var(--surface))`,
+                            }
+                          : undefined
+                      }
                     >
                       {n ? (
                         <ViewLink
@@ -200,41 +204,94 @@ function DriftTab({ ctx }: { ctx: Context }) {
         </table>
         <figcaption className="aed-cap">
           Every story, {grid.total} in all, by its authored status (rows) and what the efforts that
-          froze it show (columns). Shade grows with the count; cells underlined in orange are drift:
-          delivered but still authored draft or ready. Authored satisfied with no effort reads as no
-          effort recorded, which is not drift. Each count opens its stories below.
+          froze it show (columns). Only drift is shaded, deeper with the count: stories delivered
+          but still authored draft or ready, which Settle lists with previews. Authored satisfied
+          with no effort reads as no effort recorded, which is not drift. Each other count opens its
+          stories below, by spec.
         </figcaption>
       </figure>
-      {selected && (
+      {selected && isDrift(row, col) ? (
+        <p className="aed-cap">
+          These {plural(selected.length, "story", "stories")} are the drift Settle lists, grouped by
+          spec with a preview of each flip.{" "}
+          <ViewLink view={VIEW.upkeep} params={{ tab: "settle" }}>
+            Open Settle
+          </ViewLink>
+        </p>
+      ) : selected ? (
         <Section
           title={`${ROW_LABEL[row]}, ${COL_LABEL[col].toLowerCase()}`}
           count={selected.length}
         >
-          <ul className="aed-rows">
-            {selected.map((id) => {
-              const story = ctx.storiesById.get(id);
-              const spec = story ? ctx.specsById.get(story.specId) : null;
-              return (
-                <li key={id} className="aed-row-head">
-                  <StoryLink
-                    story={{ id, path: story?.path ?? "" }}
-                    specKind={spec?.kind}
-                    className="aed-title"
-                  >
-                    {story?.title ?? id}
-                  </StoryLink>
-                  <span className="aed-id">{id}</span>
-                </li>
-              );
-            })}
-          </ul>
+          {[
+            ...selected.reduce((bySpec, id) => {
+              const specId = ctx.storiesById.get(id)?.specId ?? "";
+              return bySpec.set(specId, [...(bySpec.get(specId) ?? []), id]);
+            }, new Map<string, string[]>()),
+          ].map(([specId, ids]) => {
+            const spec = ctx.specsById.get(specId);
+            return (
+              <section key={specId} className="aed-group" aria-label={spec?.title ?? specId}>
+                <h3 className="aed-group-head">
+                  {spec ? <RecordLink path={spec.path}>{spec.title}</RecordLink> : specId}
+                  <span className="aed-id">{specId}</span>
+                  <span className="aed-muted">{ids.length}</span>
+                </h3>
+                <ul className="aed-rows">
+                  {ids.map((id) => {
+                    const story = ctx.storiesById.get(id);
+                    return (
+                      <li key={id} className="aed-row-head">
+                        <StoryLink
+                          story={{ id, path: story?.path ?? "" }}
+                          specKind={spec?.kind}
+                          className="aed-title"
+                        >
+                          {story?.title ?? id}
+                        </StoryLink>
+                        <span className="aed-id">{id.replace(`${specId}-`, "")}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            );
+          })}
         </Section>
-      )}
+      ) : null}
     </>
   );
 }
 
-/** One row per effort; an effort with several findings lists each with its own request. */
+/** How each kind of finding reads as a group, and what its one request asks for every record in it. */
+const KINDS: Record<string, { head: string; ask: string }> = {
+  "landed-open": {
+    head: "Landed, still planned or active",
+    ask: "each is on the default branch with an authored status other than complete. Close it with the effort-close action, or tell me what remains.",
+  },
+  "closure-unchecked": {
+    head: "Complete, with closure items unchecked",
+    ask: "finish or carry forward the unchecked closure items in each.",
+  },
+  "no-frozen-scope": {
+    head: "No governing spec or frozen stories",
+    ask: "record the frozen scope each delivered, labelled as retroactive.",
+  },
+  "scope-range": {
+    head: "Frozen scope names a story range, so its stories are not read",
+    ask: "list each story in the frozen range as its own link, labelled as retroactive.",
+  },
+  "no-pull-request": {
+    head: "Complete, with no pull request on record",
+    ask: "record the pull request that delivered each in pull-requests.",
+  },
+  "owed-no-assignee": {
+    head: "Open checks with no assignee",
+    ask: "name who owes each open check with assignee:: (ask me who).",
+  },
+};
+
+/** Findings grouped by reason: the head says it once and carries one request for the group. */
 function FixList({
   ctx,
   rows,
@@ -247,34 +304,64 @@ function FixList({
   empty: string;
 }) {
   if (!rows.length) return <p className="aed-cap">{empty}</p>;
-  const byPath = new Map<string, Fix[]>();
-  for (const r of rows) byPath.set(r.path, [...(byPath.get(r.path) ?? []), r]);
+  const byKind = new Map<string, Fix[]>();
+  for (const r of rows) byKind.set(r.kind, [...(byKind.get(r.kind) ?? []), r]);
+  const at = (r: Fix) => {
+    const effort = ctx.effortsByPath.get(r.path);
+    return { effort, locator: { id: effort?.id, title: effort?.name ?? r.title, path: r.path } };
+  };
   return (
     <>
       <p className="aed-cap">{note}</p>
-      <ul className="aed-rows">
-        {[...byPath].map(([path, fixes]) => {
-          const effort = ctx.effortsByPath.get(path);
-          const ref = effort ? liveEntry(effort, ctx)?.ref.name : null;
-          return (
-            <li key={path}>
-              <div className="aed-row-head">
-                <RecordLink path={path}>{fixes[0].title}</RecordLink>
-                {effort && <span className="aed-id">{effort.id}</span>}
-                {ref && <span className="aed-id">also on {ref}</span>}
-              </div>
-              {fixes.map((r) => (
-                <div key={`${r.kind}:${r.key}`} className="aed-row-meta">
-                  <span>{r.reason}</span>
-                  <Request
-                    text={modelRequest(r.fix, [{ id: effort?.id, title: r.title, path: r.path }])}
-                  />
-                </div>
-              ))}
-            </li>
-          );
-        })}
-      </ul>
+      {[...byKind].map(([kind, items]) => {
+        const k = KINDS[kind] ?? { head: kind, ask: items[0].reason };
+        // A reason every row shares is said once, in the head.
+        const shared = items.every((r) => r.reason === items[0].reason);
+        const records = [...new Map(items.map((r) => [r.path, at(r).locator])).values()];
+        return (
+          <section key={kind} className="aed-group" aria-label={k.head}>
+            <h3 className="aed-group-head">
+              {k.head}
+              <span className="aed-muted">{items.length}</span>
+              <Request
+                text={fixRecords(records, k.ask, items[0].fix.route)}
+                label={items.length > 1 ? `Fix all ${items.length}` : undefined}
+              />
+            </h3>
+            {shared && items.length > 1 && <p className="aed-cap">{items[0].reason}</p>}
+            <ul className="aed-rows">
+              {items.map((r) => {
+                const { effort, locator } = at(r);
+                const ref = effort ? liveEntry(effort, ctx)?.ref.name : null;
+                const check = kind === "owed-no-assignee";
+                return (
+                  <li key={`${r.kind}:${r.key}`}>
+                    <div className="aed-row-head">
+                      <RecordLink path={r.path}>
+                        <InlineText
+                          text={check ? r.title.replace(/^\s*\*\*[^*]+\*\*\s*:?\s*/, "") : r.title}
+                        />
+                      </RecordLink>
+                      {effort && !check && <span className="aed-id">{effort.id}</span>}
+                      {ref && <span className="aed-id">also on {ref}</span>}
+                      <span className="aed-row-end">
+                        <RowRequest label="Fix this one" text={modelRequest(r.fix, [locator])} />
+                      </span>
+                    </div>
+                    {(!shared || items.length === 1) && (
+                      <p className="aed-row-meta">
+                        <span>
+                          <InlineText text={r.reason} />
+                        </span>
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
     </>
   );
 }

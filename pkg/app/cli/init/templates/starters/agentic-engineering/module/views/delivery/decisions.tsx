@@ -9,10 +9,12 @@ import { useDelivery, type Context } from "./data.tsx";
 import {
   AreaHeader,
   AreaTabs,
+  InlineText,
   Notices,
   Page,
   RecordLink,
   Request,
+  RowRequest,
   VIEW,
   ViewLink,
   day,
@@ -151,9 +153,13 @@ export default function DecisionsArea() {
       <AreaHeader title="Decisions">
         {ctx && (
           <>
-            <ViewLink view={VIEW.decisions} params={{ tab: "waiting" }}>
-              {waiting.length} proposed
-            </ViewLink>
+            {waiting.length ? (
+              <ViewLink view={VIEW.decisions} params={{ tab: "waiting" }}>
+                {waiting.length} proposed
+              </ViewLink>
+            ) : (
+              "None proposed"
+            )}
             ,{" "}
             <ViewLink view={VIEW.decisions} params={{ tab: "log" }}>
               {plural(log.length, "recorded decision")}
@@ -228,23 +234,23 @@ export default function DecisionsArea() {
               : "No active spec lists an open question."}
           </p>
           {questions.map(({ s, items }) => (
-            <section key={s.id} className="aed-group" aria-label={s.title}>
+            <section key={s.id} className="aed-group aed-questions" aria-label={s.title}>
               <h3 className="aed-group-head">
                 <RecordLink path={s.ref.notePath}>{s.title}</RecordLink>
                 <span className="aed-id">{s.id}</span>
-                <span className="aed-row-end">
-                  <Request
-                    text={recordDecision(
-                      { id: s.id, title: s.title, path: s.ref.notePath },
-                      items[0],
-                    )}
-                  />
-                </span>
               </h3>
               <ul className="aed-rows">
                 {items.map((q) => (
-                  <li key={q} className="aed-prose">
-                    {q}
+                  <li key={q} className="aed-row-head">
+                    <span className="aed-prose">
+                      <InlineText text={q} />
+                    </span>
+                    <span className="aed-row-end">
+                      <RowRequest
+                        label="Decide it"
+                        text={recordDecision({ id: s.id, title: s.title, path: s.ref.notePath }, q)}
+                      />
+                    </span>
                   </li>
                 ))}
               </ul>
