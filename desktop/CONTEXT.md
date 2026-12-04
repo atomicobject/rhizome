@@ -26,6 +26,8 @@ The content document's `rhizome-desktop:` title report can include `location` an
 
 WebKit limits its native title notification to 1,000 UTF-16 code units. Each report starts with a revision so WebKit notices changes anywhere in the payload. A truncated notification prompts Desktop to read the full title from the verified top-level document. A newer notification or a page load supersedes a pending read. The toolbar keeps its last valid report until the page loads a new document or reports again.
 
+Desktop acknowledges each task batch after the inbox handles it. The runtime keeps sending unacknowledged task items first so a newer title can replace an older report without losing task notifications.
+
 # Menu bar host and quitting (macOS)
 
 SPEC-0104 US7–US8 and EFF-2026-11-22-11-38 own this behavior; the README's Operation section describes it for people.

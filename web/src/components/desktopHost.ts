@@ -22,6 +22,8 @@ export {
 
 export const SECTIONS = ["notes", "ontology", "explorer", "agent", "tasks", "graphql"] as const;
 
+const DESKTOP_COMMAND_EVENT = "rhizome:desktop";
+
 export type Section = (typeof SECTIONS)[number];
 
 export type DesktopCommand =
@@ -186,8 +188,30 @@ export function useDesktopCommands(handle: (command: DesktopCommand) => void) {
       if (command) onCommand(command);
     };
 
-    window.addEventListener("rhizome:desktop", listener);
+    window.addEventListener(DESKTOP_COMMAND_EVENT, listener);
 
-    return () => window.removeEventListener("rhizome:desktop", listener);
+    return () => window.removeEventListener(DESKTOP_COMMAND_EVENT, listener);
   }, []);
+}
+
+export function whenDesktopReceivesTaskBatch(revision: number, received: () => void) {
+  const stop = () => window.removeEventListener(DESKTOP_COMMAND_EVENT, listener);
+
+  const listener = (event: Event) => {
+    const detail: unknown = event instanceof CustomEvent ? event.detail : null;
+
+    if (
+      !isJsonObject(detail) ||
+      detail.command !== "task-batch-received" ||
+      detail.revision !== revision
+    )
+      return;
+
+    stop();
+    received();
+  };
+
+  window.addEventListener(DESKTOP_COMMAND_EVENT, listener);
+
+  return stop;
 }

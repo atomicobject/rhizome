@@ -396,7 +396,13 @@ export function desktopTitleWithMeta(
   options?: { initialTasks?: boolean; revision?: number },
 ): DesktopTitleResult {
   const { location, viewState, tasks, activity, ...coreToolbar } = report;
-  let payload = fitCorePayload(coreToolbar, options?.revision);
+  const revision = options?.revision;
+
+  // Reserve a fixed width so revision growth cannot evict stored tabs or settings.
+  let payload = fitCorePayload(
+    coreToolbar,
+    revision === undefined ? undefined : Number.MAX_SAFE_INTEGER,
+  );
 
   const validLocation = boundedLocation(location);
 
@@ -463,7 +469,7 @@ export function desktopTitleWithMeta(
   }
 
   return {
-    title: encodeDesktopTitle(payload),
+    title: encodeDesktopTitle({ ...payload, revision }),
     deliveredTaskKeys,
     hasRemainingUnseenTasks,
   };

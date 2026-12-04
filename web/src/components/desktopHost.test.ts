@@ -461,6 +461,30 @@ describe("Desktop report location", () => {
     expect(parseDesktopTitle(title)).toMatchObject({ location });
   });
 
+  it("keeps the same saved state when the report revision gains a digit", () => {
+    const key = `${transientPrefix}large`;
+
+    const report = {
+      section: "notes" as const,
+      search: "",
+      viewState: { [railKey]: "outline", [key]: "" },
+    };
+
+    const emptyValueTitle = desktopTitleWithMeta(report, undefined, { revision: 9 }).title;
+    report.viewState[key] = "a".repeat(3000 - emptyValueTitle.length);
+
+    const before = parseDesktopTitle(
+      desktopTitleWithMeta(report, undefined, { revision: 9 }).title,
+    );
+
+    const after = parseDesktopTitle(
+      desktopTitleWithMeta(report, undefined, { revision: 10 }).title,
+    );
+
+    expect(before).toMatchObject({ revision: 9, viewState: { [railKey]: "outline" } });
+    expect(after).toEqual({ ...before, revision: 10 });
+  });
+
   it("compacts task display text to keep all notification identities within 4,096 UTF-16 units and batches overflow", () => {
     const taskText = "a".repeat(115);
 

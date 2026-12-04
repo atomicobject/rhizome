@@ -10,8 +10,9 @@ use std::collections::BTreeMap;
 use tauri::{AppHandle, Manager, Runtime, Window};
 use url::Url;
 
-/// Marks the content view so the web UI hides its header and reports state.
-pub const MARKER: &str = "window.__RHIZOME_DESKTOP__ = true;";
+/// Marks the content view and its support for acknowledging task batches.
+pub const MARKER: &str =
+    "window.__RHIZOME_DESKTOP__ = true; window.__RHIZOME_DESKTOP_TASK_ACK__ = true;";
 
 /// Tells the content view that this host delivers live saved view state on demand.
 pub const VIEW_STATE_HOST: &str = "window.__RHIZOME_DESKTOP_VIEW_STATE_HOST__ = true;";
@@ -189,6 +190,8 @@ pub enum Health {
 pub struct Report {
     #[serde(skip_serializing)]
     v: u8,
+    #[serde(default, skip_serializing)]
+    revision: Option<u64>,
     section: Section,
     search: String,
     #[serde(default, skip_serializing)]
@@ -331,6 +334,12 @@ pub fn titled(pane: &mut Pane, title: &str) -> (bool, Option<bool>, Option<ViewR
         // (older runtimes or a full title budget) keeps the last snapshot.
         view_state: report.view_state,
         location: report.location,
+        task_revision: report.revision.filter(|_| {
+            report
+                .tasks
+                .as_ref()
+                .is_some_and(|tasks| !tasks.items.is_empty())
+        }),
     });
     (first, toggled, view)
 }
@@ -338,6 +347,7 @@ pub fn titled(pane: &mut Pane, title: &str) -> (bool, Option<bool>, Option<ViewR
 pub struct ViewReport {
     pub location: Option<String>,
     pub view_state: Option<BTreeMap<String, String>>,
+    pub task_revision: Option<u64>,
 }
 
 /// Whether a verified runtime document is requesting the window's latest saved view state.
@@ -498,6 +508,11 @@ pub enum Command {
     #[serde(skip_deserializing)]
     Task {
         task: String,
+    },
+    /// Acknowledges the task items accepted from this document title.
+    #[serde(skip_deserializing, rename = "task-batch-received")]
+    TaskBatchReceived {
+        revision: u64,
     },
     /// Tells the page that Settings changed the chat agent, so it reads the
     /// chat settings again. Only the app sends it.
@@ -991,9 +1006,10 @@ mod tests {
     #[test]
     fn keeps_the_documents_task_items_and_relays_only_their_count() {
         let (mut pane, received) = shown_pane();
-        let title = r#"rhizome-desktop:{"v":1,"section":"notes","search":"","tasks":{"needs":2,"items":[{"id":"8","task":"flaky","state":"ready","text":"x"}]}}"#;
+        let title = r#"rhizome-desktop:{"v":1,"revision":11,"section":"notes","search":"","tasks":{"needs":2,"items":[{"id":"8","task":"flaky","state":"ready","text":"x"}]}}"#;
         loading(&mut pane, &page("/notes"));
-        titled(&mut pane, title);
+        let (_, _, report) = titled(&mut pane, title);
+        assert_eq!(report.unwrap().task_revision, Some(11));
         assert_eq!(pane.tasks.as_ref().map(|t| t.needs), Some(2));
         assert_eq!(
             received.try_iter().last().unwrap()["state"],

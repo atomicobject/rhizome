@@ -527,15 +527,15 @@ fn receive_title(webview: &tauri::Webview, title: &str) {
         }
         return;
     }
-    let (first, toggled, fallback) = app
+    let Some((first, toggled, fallback, task_revision)) = app
         .state::<Panes>()
         .with(label, |pane| {
             let (first, toggled, view) = page::titled(pane, title);
-            let fallback = view.and_then(|view| {
-                let (_, worktree) = pane.target();
-                if worktree.is_empty() {
-                    return None;
-                }
+            let view = view?;
+            let (_, worktree) = pane.target();
+            let fallback = if worktree.is_empty() {
+                None
+            } else {
                 let fallback = view.location.is_none();
                 app.state::<Sessions>().update_view_state(
                     app,
@@ -545,10 +545,13 @@ fn receive_title(webview: &tauri::Webview, title: &str) {
                     view.view_state,
                 );
                 fallback.then_some(worktree)
-            });
-            (first, toggled, fallback)
+            };
+            Some((first, toggled, fallback, view.task_revision))
         })
-        .unwrap_or_default();
+        .flatten()
+    else {
+        return;
+    };
     if let Some(worktree) = fallback {
         let window = window.clone();
         // Query the WebView after its title callback unwinds.
@@ -594,6 +597,15 @@ fn receive_title(webview: &tauri::Webview, title: &str) {
         crate::tasks::handle(app, label, ask);
     }
     crate::inbox::reported(app, label);
+    if let Some(script) =
+        task_revision.and_then(|revision| (page::Command::TaskBatchReceived { revision }).script())
+    {
+        // The acknowledgment belongs to the title the inbox consumed.
+        let _ = webview.eval(format!(
+            "if (document.title === {}) {{ {script} }}",
+            serde_json::json!(title)
+        ));
+    }
     crate::menu::refresh_panels(app);
 }
 

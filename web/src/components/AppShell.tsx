@@ -20,6 +20,7 @@ import {
   useDesktopRequest,
   useDesktopViewState,
   useDesktopViewStateReady,
+  whenDesktopReceivesTaskBatch,
 } from "./desktopHost";
 import { useDesktopTasks } from "./desktopTasks";
 import { sectionFromShortcut, SectionSwitcher } from "./SectionSwitcher";
@@ -294,9 +295,10 @@ function DesktopReporter({ route }: { route: Route }) {
 
   useEffect(() => {
     const activeKeys = new Set((tasks?.items ?? []).map(desktopTaskKey));
+    const reportedTaskKeys = reportedTaskKeysRef.current;
 
-    for (const key of reportedTaskKeysRef.current) {
-      if (!activeKeys.has(key)) reportedTaskKeysRef.current.delete(key);
+    for (const key of reportedTaskKeys) {
+      if (!activeKeys.has(key)) reportedTaskKeys.delete(key);
     }
 
     const report = {
@@ -316,7 +318,7 @@ function DesktopReporter({ route }: { route: Route }) {
 
     const revision = ++titleRevisionRef.current;
 
-    let result = desktopTitleWithMeta(report, reportedTaskKeysRef.current, {
+    let result = desktopTitleWithMeta(report, reportedTaskKeys, {
       initialTasks: initialTasksBatchingRef.current,
       revision,
     });
@@ -330,29 +332,42 @@ function DesktopReporter({ route }: { route: Route }) {
       result.hasRemainingUnseenTasks
     ) {
       initialTasksBatchingRef.current = true;
-      result = desktopTitleWithMeta(report, reportedTaskKeysRef.current, {
+      result = desktopTitleWithMeta(report, reportedTaskKeys, {
         initialTasks: true,
         revision,
       });
     }
 
+    const finishTaskBatch = () => {
+      const previousCount = reportedTaskKeys.size;
+
+      for (const key of result.deliveredTaskKeys) reportedTaskKeys.add(key);
+
+      const deliveredNewTask = reportedTaskKeys.size > previousCount;
+
+      if (tasks !== undefined && (!result.hasRemainingUnseenTasks || !deliveredNewTask)) {
+        initialTasksPendingRef.current = false;
+        initialTasksBatchingRef.current = false;
+      }
+
+      return deliveredNewTask && result.hasRemainingUnseenTasks;
+    };
+
+    const waitForDesktop =
+      window.__RHIZOME_DESKTOP_TASK_ACK__ === true &&
+      result.deliveredTaskKeys.some((key) => !reportedTaskKeys.has(key));
+
+    const stopWaiting = waitForDesktop
+      ? whenDesktopReceivesTaskBatch(revision, () => {
+          if (finishTaskBatch()) setTaskBatch((n) => n + 1);
+        })
+      : undefined;
+
     document.title = result.title;
 
-    let deliveredNewTask = false;
+    if (stopWaiting) return stopWaiting;
 
-    for (const key of result.deliveredTaskKeys) {
-      if (!reportedTaskKeysRef.current.has(key)) {
-        reportedTaskKeysRef.current.add(key);
-        deliveredNewTask = true;
-      }
-    }
-
-    if (tasks !== undefined && (!result.hasRemainingUnseenTasks || !deliveredNewTask)) {
-      initialTasksPendingRef.current = false;
-      initialTasksBatchingRef.current = false;
-    }
-
-    if (!result.hasRemainingUnseenTasks || !deliveredNewTask) return;
+    if (!finishTaskBatch()) return;
 
     const timer = window.setTimeout(() => setTaskBatch((n) => n + 1), 0);
 

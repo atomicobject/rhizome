@@ -490,6 +490,7 @@ describe("AppShell", () => {
 
     afterEach(() => {
       delete window.__RHIZOME_DESKTOP__;
+      delete window.__RHIZOME_DESKTOP_TASK_ACK__;
       delete window.__RHIZOME_DESKTOP_VIEW_STATE_HOST__;
       delete window.__RHIZOME_DESKTOP_VIEW_STATE__;
     });
@@ -592,6 +593,53 @@ describe("AppShell", () => {
         });
         await waitFor(() => expect(report()).toMatchObject({ section, location }));
       }
+    });
+
+    it("keeps task identities in replacement reports until Desktop acknowledges them", async () => {
+      window.__RHIZOME_DESKTOP_TASK_ACK__ = true;
+      window.history.replaceState({}, "", "/ontology");
+
+      const items = Array.from({ length: 40 }, (_, index) => ({
+        id: `task-${index}-${"a".repeat(150)}`,
+        task: "daily",
+        state: "due",
+      }));
+
+      http.json("GET", "/api/tasks", reportFixture());
+      http.json("GET", "/api/tasks/state", { ...stateFixture(), items });
+      render(<AppShell />);
+      await waitFor(() => expect(report().tasks?.needs).toBe(items.length));
+
+      const initial = report();
+
+      expect(document.title.length).toBeGreaterThan(1000);
+      expect(initial.tasks.items[0]?.id).toBe(items[0].id);
+      expect(initial.tasks.items.length).toBeLessThan(items.length);
+
+      await act(async () => {
+        window.history.pushState({}, "", "/explorer");
+        notifyLocationChange();
+      });
+      const replacement = report();
+
+      expect(replacement.location).toBe("/explorer");
+      expect(replacement.revision).toBeGreaterThan(initial.revision);
+      expect(replacement.tasks.items[0]?.id).toBe(items[0].id);
+
+      const acknowledge = (revision: number) =>
+        act(() => {
+          window.dispatchEvent(
+            new CustomEvent("rhizome:desktop", {
+              detail: { command: "task-batch-received", revision },
+            }),
+          );
+        });
+
+      acknowledge(initial.revision);
+      expect(report()).toEqual(replacement);
+
+      acknowledge(replacement.revision);
+      expect(report().tasks.items[0]?.id).toBe(items[replacement.tasks.items.length].id);
     });
 
     it("restores open note tabs, their Home location, and the rail before Notes mounts", async () => {
