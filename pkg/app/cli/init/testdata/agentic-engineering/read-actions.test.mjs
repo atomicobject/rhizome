@@ -263,6 +263,24 @@ test('in-flight reads a branch-only workspace\'s scope from its selected materia
   assert.deepEqual([ws.efforts[0].id, ws.efforts[0].stories, ws.efforts[0].textStories], ['EFF-W', ['SPEC-0001-US2', 'SPEC-0001-US4'], ['SPEC-0001-US4']]);
 });
 
+test('status routes by this branch\'s own plan approval and reads unclear prose as not approved', async t => {
+  const { root, git, write, commit } = repo(t);
+  write('docs/efforts/README.md', '# Efforts\n');
+  commit('start');
+  git('checkout', '-q', '-b', 'declined');
+  write('docs/efforts/e.md', effort('EFF-E', 'active', '\n## Plan Approval\n\nDrew declined this revision and asked for a new plan.\n'));
+  commit('declined plan');
+  git('checkout', '-q', '-b', 'approved');
+  write('docs/efforts/e.md', effort('EFF-E', 'active', '\n## Plan Approval\n\nApproved by Drew in chat on 2026-12-01.\n'));
+  commit('approved elsewhere');
+  git('checkout', '-q', 'declined');
+  const s = await status(root);
+  assert.deepEqual([s.branch.name, s.branch.efforts[0].gates.approval, s.suggested.route], ['declined', false, 'plan']);
+  assert.match(s.suggested.reason, /read its Plan Approval section before implementing/);
+  git('checkout', '-q', 'approved');
+  assert.equal((await status(root)).suggested.route, 'implement');
+});
+
 test('reads degrade with a reason outside a Git repository', async t => {
   const root = mkdtempSync(join(tmpdir(), 'ae-none-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

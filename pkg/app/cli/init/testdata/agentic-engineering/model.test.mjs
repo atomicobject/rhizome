@@ -361,3 +361,9 @@ test('a complete effort dates and cites the commit that closed it, not the one t
   assert.deepEqual(m.ledgerRows(ctx)[0].efforts.find(e => e.id === 'EFF-1'), { id: 'EFF-1', name: 'Book', path: 'docs/efforts/e1.md', position: 'to-settle', date: '2026-11-28T09:00:00Z', source: 'git' });
   assert.ok(m.upkeep(ctx).recordGaps.some(g => g.kind === 'no-pull-request' && g.path === 'docs/efforts/e1.md'), 'the planning pull request that added it is not delivery evidence');
 });
+
+test('only an affirmative approval counts', () => {
+  for (const yes of ['Approved by Ada on 2026-12-01: "go ahead".', 'No objections. Approved by Drew.', 'Not blocking; Drew approved the plan.', 'The user asked for it, authorizing this plan.']) assert.ok(m.approvalStated(yes), yes);
+  for (const no of ['Drew declined this revision and asked for a new plan.', 'Drew directed this work in chat.', '`plan-approved-by` stays unset until Drew approves.',
+    'Approved by Drew; an earlier revision was rejected.', 'Waiting for Drew to approve.', 'Changes requested by Ada.', '`plan-approved-by` is the field to fill.']) assert.ok(!m.approvalStated(no), no);
+});

@@ -17,12 +17,13 @@
  *   buildContext(portfolio, live?, history?, { now?, owedReason? })
  *                                       Indexes the durable plane (portfolio) with the live plane (`in-flight`
  *                                       action result) and Git history (`history` action result). Either may be null.
- *   effortPosition(effort, ctx)         { key, label, reason }: in-review | on-branch | landed-open | checks-owed |
- *                                       to-settle | done | archived. First match wins.
+ *   effortPosition(effort, ctx, entry?) { key, label, reason }: in-review | on-branch | landed-open | checks-owed |
+ *                                       to-settle | done | archived. First match wins. `entry` ({ ref, snapshot }) reads
+ *                                       one branch's copy instead of the open-PR-or-newest one.
  *   storyState(story, ctx)              { key, label, reason }: satisfied | delivered | in-flight | ready | draft.
  *   needsYou(ctx, { user? })            { rows ≤ NEEDS_YOU_LIMIT of { signal, key, title, reason, target, request },
  *                                         checkedSignals, hidden }.
- *   ledgerRows(ctx)  driftGrid(ctx)  gateTrack(effort, ctx)  cadence(ctx)  upkeep(ctx)  releaseWindow(ctx)
+ *   ledgerRows(ctx)  driftGrid(ctx)  gateTrack(effort, ctx, entry?)  cadence(ctx)  upkeep(ctx)  releaseWindow(ctx)
  *   statusOnDefault(effort, ctx)        Authored status on the default branch, or null when the effort is only on a branch.
  *   defaultCopy(effort, ctx)            The effort as committed on the default branch (status, frozen stories), or null.
  *                                       One landed-delivery rule: a story is delivered by an effort whose default copy is
@@ -165,13 +166,25 @@ export function owedKind(title) {
   return m?.[1].replace(/:$/, '').trim() || 'check';
 }
 
+const APPROVED = /\b(approv(ed|es|al)|authori[sz](ed|es|ing|ation)|signed[- ]off|sign-?off|lgtm|go[- ]ahead|green-?lit|accepted)\b/i;
+const NOT_APPROVED = new RegExp([
+  '\\b(declin|reject|denie|deny|withdr[ae]w|revok|rescind|veto|disapprov|unapprov)\\w*',
+  '\\bchanges requested|\\brequested changes',
+  '\\b(asked|asks|asking) for (a |an )?(new|revised|different|another) plan',
+  '\\b(not|never|no longer)( yet)? (approved|authori[sz]ed|signed off)',
+  '\\bno (approval|approver|sign-?off)',
+  '\\b(awaiting|waiting|pending|needs?|requires?|without|until)\\b[^.;]*\\b(approv|authori[sz]|sign-?off)',
+].join('|'), 'i');
+
 /**
- * Whether a Plan Approval section states an approval: it has text beyond HTML comments, and that text does
- * not open by saying there is none ("No approver recorded.", "Pending", "Not yet approved").
+ * Whether a Plan Approval section affirmatively states an approval: an approval word ("approved",
+ * "authorized", "go-ahead") and no rejection or condition ("declined", "asked for a new plan", "not yet
+ * approved", "until Drew approves"). Unclear prose is not an approval; an agent reads the section.
  */
 export function approvalStated(text) {
-  const t = String(text ?? '').replace(/<!--[\s\S]*?-->/g, '').replace(/^[\s>*_-]+/gm, ' ').replace(/\s+/g, ' ').trim();
-  return Boolean(t) && !/^(no|none|not|pending|tbd|todo|awaiting|waiting|unapproved)\b/i.test(t);
+  // The field name `plan-approved-by` is not an approval.
+  const t = String(text ?? '').replace(/<!--[\s\S]*?-->/g, '').replace(/plan-approved-by/gi, '').replace(/^[\s>*_-]+/gm, ' ').replace(/\s+/g, ' ').trim();
+  return APPROVED.test(t) && !NOT_APPROVED.test(t);
 }
 
 /** A decision item's bold title when it has one, else its first sentence. */
@@ -405,9 +418,8 @@ const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
 // ---------- Positions and states ----------
 
-/** @param {Effort} effort @param {Context} ctx */
-export function effortPosition(effort, ctx) {
-  const entry = liveEntry(effort, ctx);
+/** @param {Effort} effort @param {Context} ctx @param {{ ref: LiveRef, snapshot: RefEffort } | null} [entry] */
+export function effortPosition(effort, ctx, entry = liveEntry(effort, ctx)) {
   const base = ctx.defaultBranch ?? 'the default branch';
   if (entry) {
     const where = entry.snapshot.change === 'added' || !effort.onDefault ? `not on ${base}` : `different on ${base}`;
@@ -622,14 +634,17 @@ export function driftGrid(ctx) {
   return { rows: GRID_ROWS, cols: GRID_COLS, cells, drift, total: ctx.portfolio.stories.length };
 }
 
-/** Gate marks for one effort: filled when evidenced, hollow when not, unknown when the source was not read. */
-export function gateTrack(effort, ctx) {
-  const entry = liveEntry(effort, ctx);
+/**
+ * Gate marks for one effort: filled when evidenced, hollow when not, unknown when the source was not read.
+ * On a branch, plan approval comes from that branch's copy only, never the index's or another ref's.
+ * @param {Effort} effort @param {Context} ctx @param {{ ref: LiveRef, snapshot: RefEffort } | null} [entry]
+ */
+export function gateTrack(effort, ctx, entry = liveEntry(effort, ctx)) {
   const pr = entry?.ref.pr ?? null;
   const landing = landingOf(effort, ctx);
   const status = entry?.snapshot.status ?? statusOnDefault(effort, ctx) ?? effort.status;
-  const approval = effort.planApprovedBy || entry?.snapshot.planApprovedBy;
-  const approvalSection = effort.planApprovalSection || Boolean(entry?.snapshot.planApprovalSection);
+  const approval = entry ? entry.snapshot.planApprovedBy : effort.planApprovedBy;
+  const approvalSection = entry ? Boolean(entry.snapshot.planApprovalSection) : effort.planApprovalSection;
   const owed = ctx.owedByEffort.get(effort.path)?.length ?? entry?.snapshot.openActionItems ?? (ctx.reads.owed ? 0 : null);
   const mark = (key, label, state, detail) => ({ key, label, state, detail });
   const prNumber = pr?.number ?? landing?.pr ?? effort.pullRequests[0] ?? null;

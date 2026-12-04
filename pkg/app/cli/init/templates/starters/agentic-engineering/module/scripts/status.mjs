@@ -8,7 +8,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ACTION_ITEMS_QUERY, ACTION_ITEMS_ROOTS, PORTFOLIO_QUERY, PORTFOLIO_ROOTS, buildContext, driftGrid, gateTrack, needsYou, normalizePortfolio, upkeep } from '../views/delivery/lib/model.mjs';
+import { ACTION_ITEMS_QUERY, ACTION_ITEMS_ROOTS, PORTFOLIO_QUERY, PORTFOLIO_ROOTS, buildContext, driftGrid, effortPosition, gateTrack, needsYou, normalizePortfolio, upkeep } from '../views/delivery/lib/model.mjs';
 import { history } from './history.mjs';
 import { inFlight } from './in-flight.mjs';
 import { git, graphRead, isGitRepo, isMain, runAction } from './lib/git.mjs';
@@ -82,7 +82,7 @@ function suggestRoute(branchEfforts, waiting, gaps) {
     if (e.pr && !done) return { route: 'close', reason: `${e.path} has PR #${e.pr.number} open but is ${e.branchStatus || 'unset'} on this branch.` };
     if (e.pr) return { route: 'review', reason: `${e.path} is closed on this branch; PR #${e.pr.number} is open.` };
     if (done) return { route: 'review', reason: `${e.path} is closed on this branch with no open pull request.` };
-    if (!e.gates.approval) return { route: 'plan', reason: `${e.path} has no recorded plan approval.` };
+    if (!e.gates.approval) return { route: 'plan', reason: `${e.path} has no affirmative plan approval on this branch; read its Plan Approval section before implementing.` };
     return { route: 'implement', reason: `${e.path} is ${e.branchStatus || 'unset'} with an approved plan.` };
   }
   const first = waiting.rows[0];
@@ -101,10 +101,12 @@ export async function status(root, opts = {}) {
   const here = ctx.live?.refs?.find(r => r.name === branch?.name) ?? null;
   const branchEfforts = (here?.efforts ?? []).map(s => {
     const effort = ctx.effortsByPath.get(s.path);
-    const gates = effort ? gateTrack(effort, ctx) : [];
+    // This branch's copy, not the open-PR-or-newest one another branch may hold.
+    const entry = here ? { ref: here, snapshot: s } : null;
+    const gates = effort ? gateTrack(effort, ctx, entry) : [];
     return {
       id: s.id, name: s.name, path: s.path, change: s.change, branchStatus: s.status, defaultStatus: s.change === 'added' ? null : s.defaultStatus ?? effort?.status ?? null,
-      position: ctx.positions.get(s.path) ?? null, pr: here?.pr ?? null, stories: s.stories, closure: s.closure, openActionItems: s.openActionItems,
+      position: effort ? effortPosition(effort, ctx, entry) : null, pr: here?.pr ?? null, stories: s.stories, closure: s.closure, openActionItems: s.openActionItems,
       gates: marks(gates),
     };
   });
