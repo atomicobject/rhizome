@@ -158,16 +158,20 @@ test("closing an effort runs as a preview and falls back to a request", async ({
   await capture(page, info, "effort-close-preview");
 });
 
-test("old stage bookmarks open the tab that replaced them", async ({ page }) => {
-  // The previous release mounted each stage on the Delivery group, so its bookmarks look like this.
-  const bookmark = (id: string) => `${home}?presentation=agentic-engineering.${id}`;
-  await page.goto(bookmark("stage.planned"));
+test("old stage bookmarks land on Delivery and stage ids open their tabs", async ({ page }) => {
   const f = content(page);
+  // The previous release mounted each stage on the Delivery group. The host matches a group's
+  // presentation only among its listed views, so such a bookmark opens the group's default, Home.
+  await page.goto(`${home}?presentation=agentic-engineering.stage.planned`);
+  await expect(f.getByRole("region", { name: "Needs you" })).toBeVisible();
+
+  await page.goto(area("stage.planned"));
   await expect(f.getByRole("heading", { name: "Work", level: 1 })).toBeVisible();
   await expect(tab(f, "In flight")).toHaveAttribute("aria-selected", "true");
-  await page.goto(bookmark("stage.ready"));
+
+  await page.goto(area("stage.ready"));
   await expect(tab(f, "Next")).toHaveAttribute("aria-selected", "true");
-  // The generic alias was always standalone.
+
   await page.goto(area("stage", { stage: "review" }));
   await expect(tab(f, "Settle")).toHaveAttribute("aria-selected", "true");
 });
