@@ -70,19 +70,21 @@ test("the server gives Knowledge records and the group the Knowledge panel, and 
       ?.panel;
 
   for (const [kind, name] of [
-    ["group", "Knowledge"],
+    ["group", "Knowledge Base"],
     ["node", "Concept"],
     ["node", "Assertion"],
     ["node", "Source"],
     ["node", "Artifact"],
   ])
     expect(panelOf(kind, name)).toMatchObject({ kind: "view", viewId: "ao-kb.panel" });
-  // The group keeps its Knowledge identity and reads as the experience title.
-  expect(
-    catalog.targets.find(
-      (t: { kind: string; name: string }) => t.kind === "group" && t.name === "Knowledge",
-    )?.label,
-  ).toBe("Knowledge Base");
+
+  // The group uses the Knowledge Base identity directly, matching the experience title.
+  const groupTarget = catalog.targets.find(
+    (t: { kind: string; name: string }) => t.kind === "group" && t.name === "Knowledge Base",
+  );
+
+  expect(groupTarget).toBeDefined();
+  expect(groupTarget?.label).toBeUndefined();
   expect(catalog.issues ?? []).toEqual([]);
 });
 

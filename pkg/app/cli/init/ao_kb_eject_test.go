@@ -63,7 +63,7 @@ func TestEjectedAOKBExperienceKeepsLocalPagesAndPanel(t *testing.T) {
 	panel := readTestFile(t, root, site+"panel.yaml")
 	require.Contains(t, strings.ReplaceAll(panel, "\r\n", "\n"), "name: Knowledge Base\n")
 	writeTestFile(t, root, site+"panel.yaml", strings.Replace(panel, "name: Knowledge Base", "name: Team knowledge", 1))
-	writeTestFile(t, root, site+"glossary.yaml", "apiVersion: rhizome.view.v1\nid: team.glossary\nname: Glossary\nsource:\n  kind: custom\n  entry: glossary.tsx\nmount:\n  kind: group\n  group: Knowledge\n  order: 90\n")
+	writeTestFile(t, root, site+"glossary.yaml", "apiVersion: rhizome.view.v1\nid: team.glossary\nname: Glossary\nsource:\n  kind: custom\n  entry: glossary.tsx\nmount:\n  kind: group\n  group: Knowledge Base\n  order: 90\n")
 	writeTestFile(t, root, site+"glossary.tsx", "export default function Glossary() {\n  return <div className=\""+ejectedUtility+"\">Glossary</div>;\n}\n")
 
 	before := aoKBFiles(t, filepath.Join(root, ".rhizome", "modules", "ao-kb"))
@@ -92,20 +92,20 @@ func TestEjectedAOKBExperienceKeepsLocalPagesAndPanel(t *testing.T) {
 	want := viewconfig.Panel{Kind: viewconfig.PanelView, ViewID: "ao-kb.panel", ExperienceKey: key}
 	var group *appviews.ViewTarget
 	for i, target := range catalog.Targets {
-		if target.Kind == viewconfig.MountKindGroup && target.Name == "Knowledge" {
+		if target.Kind == viewconfig.MountKindGroup && target.Name == "Knowledge Base" {
 			group = &catalog.Targets[i]
 		}
 	}
 	require.NotNil(t, group)
-	require.Equal(t, "Knowledge Base", group.Label, "the group reads as the experience title")
+	require.Empty(t, group.Label, "the group name already matches the experience title")
 	require.Equal(t, want, group.Panel, "the group still resolves to the ejected panel")
 	var listed bool
 	for _, choice := range group.Choices {
 		listed = listed || choice.ViewID == "team.glossary"
 	}
-	require.True(t, listed, "the new page is a choice for the Knowledge group: %+v", group.Choices)
+	require.True(t, listed, "the new page is a choice for the Knowledge Base group: %+v", group.Choices)
 
-	knowledge := `{"kind":"group","group":"Knowledge"}`
+	knowledge := `{"kind":"group","group":"Knowledge Base"}`
 	page := getInvocationJSON(t, srv, "team.glossary", knowledge)
 	require.Equal(t, key, page.View.ExperienceKey)
 	panelInvocation := getInvocationJSON(t, srv, "ao-kb.panel", knowledge)

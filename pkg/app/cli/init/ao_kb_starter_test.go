@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"github.com/atomicobject/rhizome/pkg/ontology/viewconfig"
 	"github.com/atomicobject/rhizome/pkg/sourceownership"
 	"github.com/atomicobject/rhizome/pkg/validate"
 	"github.com/atomicobject/rhizome/pkg/vault/actiondef"
@@ -178,6 +180,37 @@ func TestAOKBFreshStaticInstallValidatesBeforeRefresh(t *testing.T) {
 	})
 	require.True(t, result.OK, "%+v", result.Issues)
 	requireUpToDate(t, root)
+}
+
+func TestAOKBStarterGroupsAllTypesUnderKnowledgeBase(t *testing.T) {
+	root := installAOKBFixture(t)
+	model, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "testdata", "ao-kb", "expected-model.graphql"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "modules", "ao-kb", "ontology", "ao-model.generated.graphql"), model, 0o644))
+	writeTestFile(t, root, ".rhizome/ontology/local.graphql", "type DecisionLog @node(paths: [\"decisions.md\"]) @display(group: \"Knowledge Base\") {\n  title: String\n}\n")
+
+	compiled, err := schema.LoadSchema(root)
+	require.NoError(t, err)
+	for name, nt := range compiled.Types {
+		if name == "AOKBModelFile" || name == "Person" {
+			continue
+		}
+		require.Equal(t, "Knowledge Base", nt.DisplayGroup, "type %s should belong to Knowledge Base", name)
+	}
+	require.Equal(t, "Knowledge Base", compiled.Interfaces["AOKBModelRecord"].DisplayGroup)
+
+	tree := viewconfig.DisplayTree(compiled)
+	require.Contains(t, tree.Roots, "Knowledge Base")
+	require.NotContains(t, tree.Roots, "Knowledge")
+	require.Contains(t, tree.Roots["Knowledge Base"], "DecisionLog")
+	require.Contains(t, tree.Roots["Knowledge Base"], "Assertion")
+	require.Contains(t, tree.Roots["Knowledge Base"], "Artifact")
+	require.Contains(t, tree.Roots["Knowledge Base"], "AOKBModelRecord")
+
+	result := validate.RunViews(context.Background(), validate.RunContext{
+		VaultDef: obsidian.VaultDefinition{Path: root}, VaultPath: root, NoteReader: &obsidian.Note{}, MaxIssues: 100,
+	})
+	require.True(t, result.OK, "%+v", result.Issues)
 }
 
 // A declaration a repository writes for a tool of its own, beside the AO KB add-on.

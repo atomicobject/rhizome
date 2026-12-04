@@ -1,7 +1,7 @@
 // Where each Knowledge Base view is mounted, so links open it with the right subject. Area views
 // sit on the group; the record lists are their type's collection page under Types; trace is a
 // hidden standalone page that record pages link to.
-export const GROUP = { kind: "group", group: "Knowledge" } as const;
+export const GROUP = { kind: "group", group: "Knowledge Base" } as const;
 const TYPE_LISTS: Record<string, string> = {
   "ao-kb.assertions": "Assertion",
   "ao-kb.concepts": "Concept",

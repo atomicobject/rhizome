@@ -6,7 +6,7 @@ source:
   entry: decisions.tsx
 mount:
   kind: standalone
-  group: Knowledge
+  group: Knowledge Base
   order: 15
 params:
   - { name: tab, kind: string, default: tensions }
