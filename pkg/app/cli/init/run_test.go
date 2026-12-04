@@ -1239,11 +1239,11 @@ func TestRun_TemplateAgenticEngineeringScaffoldsDocs(t *testing.T) {
 	require.NoDirExists(t, filepath.Join(root, ".agents", "skills", "rhizome-debugging"))
 	require.NoDirExists(t, filepath.Join(root, ".agents", "skills", "_shared"))
 
-	for _, reference := range []string{"workflow-state.md", "specification.md", "effort-setup.md", "planning.md", "batch-plan-template.md", "implementation.md", "quality-gates.md", "alignment.md", "reconciliation.md", "compounding.md", "closure.md", "closure-report-contract.md"} {
+	for _, reference := range []string{"status.md", "specify.md", "explore.md", "effort.md", "plan.md", "batch-plan-template.md", "implement.md", "review.md", "scored-rounds.md", "close.md", "settle.md", "decide.md"} {
 		require.FileExists(t, filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", reference))
 	}
 
-	specifyBody, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "specification.md"))
+	specifyBody, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "specify.md"))
 	require.NoError(t, err)
 	require.Contains(t, string(specifyBody), "references/spec-template.md")
 	specTemplateBody, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "spec-template.md"))
@@ -1258,7 +1258,7 @@ func TestRun_TemplateAgenticEngineeringScaffoldsDocs(t *testing.T) {
 	require.NotContains(t, string(specifyBody), "rzm:skill-slot")
 	require.FileExists(t, filepath.Join(root, ".agents", "skills", "action-items", "SKILL.md"))
 
-	planBody, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "planning.md"))
+	planBody, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "plan.md"))
 	require.NoError(t, err)
 	require.Contains(t, string(planBody), "references/batch-plan-template.md")
 
@@ -1353,22 +1353,22 @@ func TestRun_TemplateComplexDomainScaffoldsDocs(t *testing.T) {
 		require.FileExists(t, filepath.Join(root, ".agents", "skills", skill, "SKILL.md"))
 	}
 
-	specifySkill, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "specification.md"))
+	specifySkill, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "specify.md"))
 	require.NoError(t, err)
 	require.Contains(t, string(specifySkill), "domain-topic-survey")
 	require.NotContains(t, string(specifySkill), "rzm:skill-slot")
 
-	planSkill, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "planning.md"))
+	planSkill, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "plan.md"))
 	require.NoError(t, err)
 	require.Contains(t, string(planSkill), "spec-domain-context-pack")
 	require.Contains(t, string(planSkill), "complex-domain.uncovered-requirements")
 	require.NotContains(t, string(planSkill), "rzm:skill-slot")
 
-	implementSkill, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "implementation.md"))
+	implementSkill, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "implement.md"))
 	require.NoError(t, err)
 	require.Contains(t, string(implementSkill), "domain-backport")
 	require.NotContains(t, string(implementSkill), "rzm:skill-slot")
-	routerSkill, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "compounding.md"))
+	routerSkill, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "close.md"))
 	require.NoError(t, err)
 	require.NotContains(t, string(routerSkill), "rzm:skill-slot")
 
@@ -1770,7 +1770,7 @@ func TestRun_RerunPreservesEjectedLegacyStarterSkills(t *testing.T) {
 	require.NoError(t, err)
 
 	require.FileExists(t, filepath.Join(root, ".agents", "skills", "agentic-engineering", "SKILL.md"))
-	require.FileExists(t, filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "planning.md"))
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "plan.md"))
 	updatedAgents, err := os.ReadFile(agentsPath)
 	require.NoError(t, err)
 	require.Contains(t, string(updatedAgents), legacyFence)

@@ -3,7 +3,7 @@ type: ReferenceDoc
 summary: "Conceptual guide explaining why Rhizome's core mechanisms — typed ontologies, code anchors, and starters — produce better agent retrieval than flat search or ad hoc context loading."
 reference-kind: guide
 status: active
-last-verified: 2026-10-01
+last-verified: 2026-12-04
 ---
 
 # How Rhizome Works
@@ -164,11 +164,11 @@ This tree highlights the primary installed surfaces and omits supporting referen
 
 .agents/skills/
   agentic-engineering/SKILL.md ← router for delivery work
-  agentic-engineering/references/specification.md ← specify phase
-  agentic-engineering/references/planning.md       ← plan phase
-  agentic-engineering/references/implementation.md ← implement phase
-  agentic-engineering/references/effort-setup.md  ← phase text for creating efforts
-  agentic-engineering/references/closure.md       ← phase text for evidence and closure
+  agentic-engineering/references/specify.md   ← specify route
+  agentic-engineering/references/effort.md    ← open an effort with frozen scope
+  agentic-engineering/references/plan.md      ← plan route
+  agentic-engineering/references/implement.md ← implement route
+  agentic-engineering/references/close.md     ← align, reconcile, and close on the branch
 
 docs/engineering/
   README.md                ← policy index and precedence

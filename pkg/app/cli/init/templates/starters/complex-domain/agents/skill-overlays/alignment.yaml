@@ -2,7 +2,7 @@ apiVersion: rhizome.skill-overlay.v1
 id: complex-domain.alignment
 targetSkill: agentic-engineering
 fragments:
-  - file: references/alignment.md
+  - file: references/close.md
     slot: alignment.additional-context
     op: append
     order: 10
