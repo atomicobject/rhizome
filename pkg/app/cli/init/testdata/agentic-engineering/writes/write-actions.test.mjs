@@ -1,7 +1,7 @@
 // Write actions against a temporary copy of testdata/agentic-engineering/mixed.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -226,6 +226,26 @@ test('decision-record appends items, creates the section, supersedes, and stays 
   assert.doesNotMatch(proposed.edits[0].after, /decided::/);
   const refused = ok(action(root, 'decision-record', { target: PLANNED, title: 'Ship it', status: 'accepted' }));
   assert.deepEqual(refused.refused, ['an accepted decision needs by: the person who decided']);
+});
+
+test('write actions refuse records outside their folders and the repository', { skip: process.platform === 'win32' && 'symlinks need privileges' }, () => {
+  const root = repo();
+  const outside = mkdtempSync(join(tmpdir(), 'ae-outside-'));
+  roots.push(outside);
+  const stray = read(root, PLANNED).replace('EFF-2026-11-09-10-01', 'EFF-OUTSIDE');
+  mkdirSync(join(outside, 'docs/efforts'), { recursive: true });
+  writeFileSync(join(outside, 'docs/efforts/stray.md'), stray);
+  symlinkSync(join(outside, 'docs/efforts/stray.md'), join(root, 'docs/efforts/linked.md'));
+  symlinkSync(join(outside, 'docs/efforts'), join(root, 'docs/specs/linked'));
+  writeFileSync(join(root, 'notes.md'), read(root, PLANNED));
+  const relativeOut = `${join('..', outside.split('/').pop(), 'docs/efforts/stray.md')}`;
+  for (const target of [relativeOut, join(outside, 'docs/efforts/stray.md'), 'docs/efforts/linked.md', 'docs/specs/linked/stray.md', 'notes.md', 'docs/efforts/../../notes.md', 'EFF-OUTSIDE']) {
+    const result = ok(action(root, 'decision-record', { target, title: 'Escape', status: 'proposed' }));
+    assert.deepEqual(result.edits, [], target);
+    assert.match(result.refused[0], /no spec, effort, or decision log found/, target);
+    assert.match(ok(action(root, 'effort-close', { effort: target, 'carry-forward': 'x' })).refused[0], /no effort found/, target);
+  }
+  assert.equal(readFileSync(join(outside, 'docs/efforts/stray.md'), 'utf8'), stray);
 });
 
 test('decision-record appends after prose in an existing Decisions section', () => {

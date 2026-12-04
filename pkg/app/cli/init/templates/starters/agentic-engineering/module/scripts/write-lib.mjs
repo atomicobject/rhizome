@@ -14,8 +14,8 @@
 
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, posix, sep } from 'node:path';
 
 export const SPEC_TYPES = new Set(['ProductSpec', 'TechnicalSpec', 'ExperienceSpec', 'ProcessSpec', 'OperationsSpec']);
 export const ROOTS = { specs: 'docs/specs', efforts: 'docs/efforts', decisions: 'docs/decisions' };
@@ -253,6 +253,7 @@ export class Plan {
     const pending = [...this.files].filter(([path]) => this.edits.some((e) => e.path === path));
     for (const [path, file] of pending) {
       if (file.original === null) continue;
+      if (lstatSync(join(this.root, path)).isSymbolicLink()) refuse(`${path} is a symbolic link; records are edited in place only`);
       if (readFileSync(join(this.root, path), 'utf8') !== file.original) refuse(`${path} changed while planning; preview again`);
     }
     for (const [path, file] of pending) {
@@ -295,8 +296,9 @@ export function markdownFiles(root, dir) {
     try { entries = readdirSync(join(root, rel), { withFileTypes: true }); } catch { return; }
     for (const entry of entries) {
       const child = `${rel}/${entry.name}`;
+      // Symbolic links are skipped: a record must live in the folder, not point elsewhere.
       if (entry.isDirectory()) walk(child);
-      else if (entry.name.endsWith('.md')) out.push(child);
+      else if (entry.isFile() && entry.name.endsWith('.md')) out.push(child);
     }
   };
   walk(dir);
@@ -313,11 +315,31 @@ export function note(plan, path) {
 
 const normalizePath = (value) => value.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\[\[|\]\]$/g, '').split('|')[0].split('#')[0];
 
+/**
+ * A repo-relative path inside one of `dirs`, or null for `..`, absolute paths, control characters,
+ * other folders, and symbolic links that resolve outside the folder.
+ */
+export function containedPath(root, value, dirs) {
+  if (!value || value.startsWith('/') || /^[A-Za-z]:/.test(value) || /[\0-\x1f]/.test(value)) return null;
+  const path = posix.normalize(value);
+  if (path.split('/').includes('..')) return null;
+  const dir = dirs.find((d) => path.startsWith(`${d}/`));
+  if (!dir) return null;
+  try {
+    const realRoot = realpathSync(root);
+    const realDir = realpathSync(join(root, dir));
+    if (!realDir.startsWith(realRoot + sep)) return null;
+    if (existsSync(join(root, path)) && (!realpathSync(join(root, path)).startsWith(realDir + sep) || lstatSync(join(root, path)).isSymbolicLink())) return null;
+  } catch { return null; }
+  return path;
+}
+
 /** Resolve a path or an id/alias to a note under the given folders. */
 export function resolveNote(plan, value, dirs) {
   const raw = normalizePath(String(value).trim());
   for (const candidate of [raw, `${raw}.md`]) {
-    if (candidate.endsWith('.md') && plan.exists(candidate)) return note(plan, candidate);
+    const path = candidate.endsWith('.md') ? containedPath(plan.root, candidate, dirs) : null;
+    if (path && plan.exists(path)) return note(plan, path);
   }
   const want = raw.toLowerCase();
   for (const dir of dirs) {
