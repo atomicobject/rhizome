@@ -6,7 +6,8 @@
  *
  * Exported API (names are stable):
  *
- *   PORTFOLIO_QUERY                     GraphQL for specs, stories, efforts, decisions, and action items (summaries only).
+ *   PORTFOLIO_QUERY, PORTFOLIO_ROOTS    GraphQL for specs, stories, efforts, decisions, and action items (summaries only),
+ *                                       and its typed roots, whose coverage callers check (each caps at 5000 rows).
  *   QUIET_BRANCH_DAYS, OWED_OVERDUE_DAYS, NEEDS_YOU_LIMIT, RELEASE_WINDOW_DAYS, CADENCE_MIN_EFFORTS
  *   normalizePortfolio(data)            GraphQL `data` → { specs, stories, efforts, decisions, actionItems }.
  *   buildContext(portfolio, live?, history?, { now? })
@@ -33,9 +34,12 @@ export const CADENCE_MIN_EFFORTS = 3;
 const DAY = 24 * 60 * 60 * 1000;
 const NODE = 'ref { ref notePath typeName }';
 
+/** Typed roots PORTFOLIO_QUERY reads; each returns at most 5000 rows, so check its coverage before presenting totals. */
+export const PORTFOLIO_ROOTS = ['specLike', 'userStory', 'effort', 'decision', 'actionItem'];
+
 export const PORTFOLIO_QUERY = `query AgenticEngineeringPortfolio {
   specLike(first: 5000) { id specStatus lastUpdated ... on Node { title ${NODE} } }
-  userStory(first: 10000) { id status ... on Node { title ${NODE} } }
+  userStory(first: 5000) { id status ... on Node { title ${NODE} } }
   effort(first: 5000) {
     id name status createdAt planApprovedBy pullRequests closedAt
     owner { displayName ... on Node { ${NODE} } }
@@ -44,8 +48,8 @@ export const PORTFOLIO_QUERY = `query AgenticEngineeringPortfolio {
     ... on Node { title ${NODE} }
     ... on EffortNote { storiesInScopeFrozen { content } closureChecklist { content } planApproval { ref { ref } } }
   }
-  decision(first: 10000) { status decided question by { displayName ... on Node { ${NODE} } } ... on Node { title ${NODE} } }
-  actionItem(first: 10000) { done due assignee { displayName ... on Node { ${NODE} } } ... on Node { title ${NODE} } }
+  decision(first: 5000) { status decided question by { displayName ... on Node { ${NODE} } } ... on Node { title ${NODE} } }
+  actionItem(first: 5000) { done due assignee { displayName ... on Node { ${NODE} } } ... on Node { title ${NODE} } }
 }`;
 
 /**
