@@ -31,6 +31,38 @@
         "kits/core/_build/modules/org.yaml": "sha256:31e750b617d5b9f9c690b8d8b5ffe306a2acbb469e8b8bc0b65239ef765151eb",
         "kits/core/_build/modules/workspace.yaml": "sha256:c1531453347bf3ddc7512489cc29cb9999336d8fb95d6817cadd510659b0e761"
       }
+    },
+    "3.167.0": {
+      "revision": "45a499e5aa453f27b904744cd890ebe4853bf11a",
+      "files": {
+        "__init__.py": "sha256:19ec113316311ff07cf80eaa93a7ab6c45a8765c73701e7bfac31febbe57635f",
+        "product.py": "sha256:10aeaa59af09ce98c58cc599c3999605b1ef1ea7e5f1660968d664e6183dbb65",
+        "vault.py": "sha256:8d40822e7a20cb9ddfdf6d253572ebfee98a843a3bbcda7fae03c5b974425e32",
+        "kits/core/_build/metamodel.py": "sha256:924e3e998e2770fe4563804ce9a27459e8e22f99a26f72ad80fe2a3f9f1af73e",
+        "kits/core/_build/account.py": "sha256:18a73ab2140b867843bd374fd0b02b68b3986bd461f77d5ece31f51dfbe10ea5",
+        "kits/core/_build/_kbcore.py": "sha256:1b92af2cb7b404eebacea40ed964fb54b6c554d948b909b0fc557df26ffb113c",
+        "kits/core/_build/metamodel.schema.yaml": "sha256:7f3e5886bbd70ca309de5734b4ec9727a62fff5eef8fb00a91174dbe89d46189",
+        "kits/core/_build/standard-metamodel.yaml": "sha256:0f3d6c6671fb148bfb21e15d8ed4975b8c54b5e236fcb69bae99531d733ad638",
+        "kits/core/_build/modules/experience.yaml": "sha256:c32fdb0295b4f05e7ed779a85fd36d82b629e86ecb4117016ee6c3fa0211b48a",
+        "kits/core/_build/modules/org.yaml": "sha256:31e750b617d5b9f9c690b8d8b5ffe306a2acbb469e8b8bc0b65239ef765151eb",
+        "kits/core/_build/modules/workspace.yaml": "sha256:2e0aedeffc0718e4022a44cdf5f345d61ff41aeba5e57413c6450277555c532b"
+      }
+    },
+    "3.172.0": {
+      "revision": "6f03db3d54fd84747f9382f8c9787d77214b34f2",
+      "files": {
+        "__init__.py": "sha256:c91950553455dee7ad97d2797a6285aae20075c1c0b110c4ab754b6259c4edb9",
+        "product.py": "sha256:10aeaa59af09ce98c58cc599c3999605b1ef1ea7e5f1660968d664e6183dbb65",
+        "vault.py": "sha256:8d40822e7a20cb9ddfdf6d253572ebfee98a843a3bbcda7fae03c5b974425e32",
+        "kits/core/_build/metamodel.py": "sha256:f07201f4d8feddb033f86ee1a65bafaaae7bdccf9bfe7e326058ece84b815128",
+        "kits/core/_build/account.py": "sha256:18a73ab2140b867843bd374fd0b02b68b3986bd461f77d5ece31f51dfbe10ea5",
+        "kits/core/_build/_kbcore.py": "sha256:f491d3960a8ad3c93c3118e9185b8cf81cd187a3ce0857b1361af4ebd62f4ff5",
+        "kits/core/_build/metamodel.schema.yaml": "sha256:243cb0091bcfbd6e30d9824e85b86ae515ef46515c00d420e50b4a29539de64b",
+        "kits/core/_build/standard-metamodel.yaml": "sha256:f75a92edbb67a4375178700f4c913999ed3277d39fe2514726358bf218a17e11",
+        "kits/core/_build/modules/experience.yaml": "sha256:c32fdb0295b4f05e7ed779a85fd36d82b629e86ecb4117016ee6c3fa0211b48a",
+        "kits/core/_build/modules/org.yaml": "sha256:31e750b617d5b9f9c690b8d8b5ffe306a2acbb469e8b8bc0b65239ef765151eb",
+        "kits/core/_build/modules/workspace.yaml": "sha256:b3104190f73a67175dc3f325784ba59f5bdd2c17f46e711c619d1e7b8691004b"
+      }
     }
   }
 }

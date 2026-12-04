@@ -59,7 +59,7 @@ async function productKB(t) {
 
 test('the pin file keeps its 3.137.0 baseline and adds only exact, hashed revisions', async () => {
   const engines = await trustedEngines(bindings);
-  assert.deepEqual(engines.map(e => [e.version, e.revision, e.source]), [['3.137.0', BASE, SOURCE], ['3.158.0', NEXT, SOURCE]]);
+  assert.deepEqual(engines.map(e => [e.version, e.revision, e.source]), [['3.137.0', BASE, SOURCE], ['3.158.0', NEXT, SOURCE], ['3.167.0', '45a499e5aa453f27b904744cd890ebe4853bf11a', SOURCE], ['3.172.0', '6f03db3d54fd84747f9382f8c9787d77214b34f2', SOURCE]]);
   for (const engine of engines) {
     assert.ok(engine.files['kits/core/_build/metamodel.py']);
     assert.ok(Object.values(engine.files).every(value => /^sha256:[0-9a-f]{64}$/.test(value)));
