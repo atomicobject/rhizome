@@ -536,3 +536,61 @@ func TestSyncWritesALinkedClaudeMdOnceAndKeepsTheAgentsMdEdit(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "AGENTS.md", target)
 }
+
+func TestSyncPreservesUnownedCustomViewsAndUnrecordedNotesInRetiredSkills(t *testing.T) {
+	root := t.TempDir()
+	// First run must not delete a handwritten skill that shares a retired
+	// non-rhizome-* name such as custom-views.
+	writeTestFile(t, root, ".agents/skills/custom-views/SKILL.md", "team custom views skill\n")
+
+	report := syncForTest(t, root, nil, failUI{t})
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", "SKILL.md"))
+	require.Empty(t, report.Removed)
+
+	// When Rhizome did record a retired skill folder, only recorded files are
+	// removed; user-added files in the same folder survive.
+	recorded := ".agents/skills/foundation-review/SKILL.md"
+	writeTestFile(t, root, recorded, "old rhizome skill\n")
+	writeTestFile(t, root, ".agents/skills/foundation-review/NOTES.md", "team notes\n")
+	record, ok := loadGeneratedFiles(root)
+	require.True(t, ok)
+	record.recordWritten(recorded, contentFingerprint([]byte("old rhizome skill\n")))
+	require.NoError(t, record.save(root))
+
+	report = syncForTest(t, root, []string{templateCore, templateAgenticEngineering}, failUI{t})
+	require.NoFileExists(t, filepath.Join(root, filepath.FromSlash(recorded)))
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "foundation-review", "NOTES.md"))
+	require.Contains(t, report.Removed, recorded)
+}
+
+func TestSyncEjectPreservesFormerStandaloneStarterSkills(t *testing.T) {
+	root := t.TempDir()
+	syncForTest(t, root, []string{templateCore, templateAgenticEngineering}, failUI{t})
+
+	// Simulate a pre-slim checkout that still has standalone foundation-review
+	// and ingest-transcript recorded under agentic-engineering.
+	record, ok := loadGeneratedFiles(root)
+	require.True(t, ok)
+	for _, rel := range []string{
+		".agents/skills/foundation-review/SKILL.md",
+		".agents/skills/ingest-transcript/SKILL.md",
+	} {
+		writeTestFile(t, root, rel, "pre-slim skill\n")
+		record.recordWritten(rel, contentFingerprint([]byte("pre-slim skill\n")))
+	}
+	require.NoError(t, record.save(root))
+
+	_, err := syncGeneratedFiles(root, generatedInputs{
+		harnesses: AgentHarnesses{HasAgents: true, HasAgentSkills: true, HasClaude: true},
+		section:   "test guidance",
+		templates: []string{templateCore},
+		surfaceOpts: AgentSurfaceOptions{
+			PreserveTemplateBlocks: []string{templateAgenticEngineering},
+			PreserveSkillTemplates: []string{templateAgenticEngineering},
+		},
+	}, failUI{t})
+	require.NoError(t, err)
+
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "foundation-review", "SKILL.md"))
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "ingest-transcript", "SKILL.md"))
+}

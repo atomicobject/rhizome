@@ -147,15 +147,13 @@ func TestCoreStarterOwnsSharedRuntimeRecipes(t *testing.T) {
 	}
 	core := ids("core", "core.yaml")
 	actionItems := ids("action-items", "action-items.yaml")
-	legacyAssessment := ids("legacy-assessment", "legacy-assessment.yaml")
 	engineering := ids("agentic-engineering", "spec-driven.yaml")
 	for _, id := range []string{"runtime-authoring-context", "runtime-schema-capability-pack"} {
 		require.Contains(t, core, id)
 		require.NotContains(t, engineering, id)
 	}
 	require.NotContains(t, core, "assessment-assumptions")
-	require.NotContains(t, actionItems, "assessment-assumptions")
-	require.Contains(t, legacyAssessment, "assessment-assumptions")
+	require.Contains(t, actionItems, "assessment-assumptions")
 }
 
 func TestShippedEngineeringRecipesValidateAgainstStarterSchema(t *testing.T) {

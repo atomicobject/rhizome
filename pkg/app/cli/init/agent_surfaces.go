@@ -331,10 +331,11 @@ func planStaleSkills(projectRoot string, surface skillSurface, keep map[string]b
 		dir := surface.rel + "/" + name
 		absDir := filepath.Join(projectRoot, filepath.FromSlash(dir))
 		legacyMarker := hasLegacySkillMarker(absDir)
-		// Retired rhizome-* names are Rhizome's by name. Other folders need the
-		// record or an older marker, because names like "plan" may be a team's
-		// own skill.
-		if !retiredCore && !legacyMarker && !record.ownsUnder(dir) {
+		// Retired rhizome-* names are Rhizome's by name. Other folders (including
+		// generic retired core names like "custom-views") need the record or an
+		// older marker, because they may be a team's own skill.
+		ownedByName := (retiredCore && strings.HasPrefix(name, "rhizome-")) || contains(legacyNameOwnedSkills, name)
+		if !ownedByName && !legacyMarker && !record.ownsUnder(dir) {
 			continue
 		}
 		// Rhizome remembers the skills it retired and cleans them up without
@@ -345,9 +346,9 @@ func planStaleSkills(projectRoot string, surface skillSurface, keep map[string]b
 			plan.legacyDirs = append(plan.legacyDirs, dir)
 		}
 		// With a record, only files Rhizome wrote are candidates; anything
-		// someone added to the folder stays. Older folders without a record
-		// offer every file for a decision.
-		recordedOnly := record.ownsUnder(dir) && !legacyMarker && !retired
+		// someone added to the folder stays, even for retired skills. Older
+		// folders without a record offer every file for a decision.
+		recordedOnly := record.ownsUnder(dir) && !legacyMarker
 		// Retired skills go only once their replacement is in place.
 		requires := ""
 		switch {

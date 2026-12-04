@@ -56,20 +56,19 @@ A **spec** describes the behavior and constraints, with links to the notes, desi
 
 ## Bring source material into the project
 
-Meeting notes, prototypes, and design files can provide the context for a spec. Use `ingest-transcript` when you want a transcript or interview turned into durable notes with its source retained:
+Meeting notes, prototypes, and design files can provide the context for a spec. Use `agentic-engineering ingest-transcript` when you want a transcript or interview turned into durable notes with its source retained:
 
-> Use ingest-transcript to capture this meeting in the project. Distinguish agreed decisions from suggestions and open questions.
+> Use agentic-engineering ingest-transcript to capture this meeting in the project. Distinguish agreed decisions from suggestions and open questions.
 
 Then ask `agentic-engineering specify` to work from that material. A source note is evidence; it does not automatically authorize everything someone discussed.
 
 ## Supporting skills
 
-| Skill | When it helps |
+| Skill / Route | When it helps |
 | --- | --- |
-| `rhizome` | Find relevant project context, query structured notes, validate documents, or safely move linked notes |
-| `foundation-review` | Review foundational choices when the implementation plan calls for that pause |
+| `rhizome` | Find relevant project context, query structured notes, validate documents, safely move linked notes, or build custom views (`references/custom-views.md`) |
+| `agentic-engineering foundation-review` | Review foundational choices when the implementation plan calls for that pause |
 | `action-items` | Capture, assign, find, or complete commitments in project Markdown |
-| `custom-views` | Build a project view or tool around the questions your team needs to answer |
 
 For example:
 

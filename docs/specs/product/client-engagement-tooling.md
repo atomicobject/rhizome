@@ -15,7 +15,7 @@ aliases:
 
 When Atomic Object runs a client engagement — such as a legacy codebase documentation project — Rhizome accelerates the internal workflow, but the client receives deliverables (markdown docs, Claude Code commands, CLAUDE.md/AGENTS.md entry points) that must work without any Rhizome dependency. There is currently no standardized skill to produce these Rhizome-free client artifacts, and no structured workflow for flagging code analysis uncertainties and converting them into actionable kickoff questions. This spec defines both.
 
-The two new skills are binary-embedded so AO teams can produce them via `rzm init` without rediscovering the pattern. Both `client-harness-builder` and `assumption-tracker` (along with `legacy-codebase-assessor` and the `assessment-assumptions` recipe) ship in the optional `legacy-assessment` add-on (`rzm init --add-addon legacy-assessment`), which requires `action-items` so the `ActionItem` ontology is present while keeping ordinary repositories free of unused engagement skill listings.
+The two new skills are binary-embedded so AO teams can produce them via `rzm init` without rediscovering the pattern. Both `client-harness-builder` and `assumption-tracker` (along with `legacy-codebase-assessor`) ship in the optional `legacy-assessment` add-on (`rzm init --add-addon legacy-assessment`), which requires `action-items` so the `ActionItem` ontology and `assessment-assumptions` recipe are present while keeping ordinary repositories free of unused engagement skill listings.
 
 ## Goals
 
@@ -109,7 +109,7 @@ Without a standard scaffold, each engagement invents its own directory structure
 
 ## Requirements
 
-- `client-harness-builder`, `assumption-tracker`, and `assessment-assumptions` MUST install from the optional `legacy-assessment` add-on (requiring `action-items` for the ActionItem ontology)
+- `client-harness-builder` and `assumption-tracker` MUST install from the optional `legacy-assessment` add-on (requiring `action-items`, which owns the `ActionItem` ontology and `assessment-assumptions` recipe)
 - `client-harness-builder` output files MUST contain no `rzm` commands, no `.rhizome/` path references
 - `assumption-tracker` MUST define exactly four assumption types as the standard vocabulary
 - The `assessment-assumptions` query recipe MUST query the `actionItem` root directly (not through a containing note type)
@@ -127,4 +127,4 @@ Without a standard scaffold, each engagement invents its own directory structure
 - `pkg/app/cli/init/templates/starters/legacy-assessment/agents/skills/client-harness-builder/references/update-module-docs.md` — command template
 - `pkg/app/cli/init/templates/starters/legacy-assessment/agents/skills/client-harness-builder/references/generate-arch-overview.md` — command template
 - `pkg/app/cli/init/templates/starters/legacy-assessment/agents/skills/assumption-tracker/SKILL.md` — ActionItem-backed binary-embedded skill
-- `pkg/app/cli/init/templates/starters/legacy-assessment/module/recipes/legacy-assessment.yaml` — recipe bundle containing `assessment-assumptions`
+- `pkg/app/cli/init/templates/starters/action-items/module/recipes/action-items.yaml` — action-items recipe bundle containing `assessment-assumptions`

@@ -146,6 +146,9 @@ func addPreservedSkillNames(keep map[string]bool, templates []string) error {
 		for _, tmpl := range skillTemplates {
 			keep[tmpl.Name] = true
 		}
+		for _, retired := range retiredSkillsByFormerStarter[template] {
+			keep[retired] = true
+		}
 	}
 	return nil
 }

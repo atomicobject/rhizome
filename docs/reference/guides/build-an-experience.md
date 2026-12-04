@@ -10,7 +10,7 @@ status: active
 
 An experience is a folder of custom views that Rhizome runs as one site: a group home, record pages, lists, and a panel at the bottom of the Notes sidebar ([[experiences|SPEC-0136]]). This guide builds a small one in a team module. The same files work in the flat `.rhizome/views` folder, in a bundled starter's module, and in an ejected copy of one; nothing in Rhizome treats them differently.
 
-The agent-facing guide is the `custom-views` skill and its `references/experiences.md`; this page is the same material for people, with a complete example.
+The agent-facing guide is the `rhizome` skill's `references/custom-views.md` and `references/custom-views/experiences.md`; this page is the same material for people, with a complete example.
 
 ## What you get
 

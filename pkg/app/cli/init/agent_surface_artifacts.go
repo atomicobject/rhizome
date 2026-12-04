@@ -148,16 +148,27 @@ func isRetiredStarterSkillName(name string) bool {
 }
 
 func isComplexDomainRetiredSkill(name string) bool {
-	switch name {
-	case "domain-backport",
+	return contains(retiredSkillsByFormerStarter[templateComplexDomain], name)
+}
+
+// retiredSkillsByFormerStarter maps each starter to standalone skills it used
+// to ship before they folded into router references or moved to an optional
+// add-on. Ejecting a starter preserves these folders if they exist on disk.
+var retiredSkillsByFormerStarter = map[string][]string{
+	templateAgenticEngineering: {
+		"foundation-review",
+		"ingest-transcript",
+	},
+	templateComplexDomain: {
+		"domain-backport",
 		"domain-modeling",
 		"requirements-curation",
 		"requirements-ingest",
 		"spec-from-domain",
 		"traceability-review",
-		"workflow-mapping":
-		return true
-	default:
-		return false
-	}
+		"workflow-mapping",
+	},
+	templateActionItems: {
+		"assumption-tracker",
+	},
 }

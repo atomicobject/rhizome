@@ -113,7 +113,7 @@ Each team member runs `./bin/rzm agent current-user set "<Their Name>"` on their
 ls .agents/skills/
 ```
 
-Every enabled agent-skill surface should include the base `rhizome` skill. For `agentic-engineering` you should also see the `agentic-engineering` router plus `foundation-review` and `ingest-transcript`.
+Every enabled agent-skill surface should include the base `rhizome` skill (with custom-view guidance under its `references/`). For `agentic-engineering` you should also see the `agentic-engineering` router skill (which routes `foundation-review` and `ingest-transcript` under its `references/`) and `action-items`.
 
 Rhizome installs skills once for Cursor, Codex, and other compatible harnesses
 under the shared `.agents/skills/` surface. Claude also receives a mirrored

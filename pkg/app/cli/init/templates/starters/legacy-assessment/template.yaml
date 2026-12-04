@@ -7,6 +7,5 @@ requires:
   - action-items
 optionalAddon: true
 installedAssetTypes:
-  - query-recipes
   - skills
   - managed-docs

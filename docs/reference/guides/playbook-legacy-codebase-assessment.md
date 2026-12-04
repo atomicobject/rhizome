@@ -45,10 +45,13 @@ The CLI commands those skills run live inside their SKILL.md files. You don't ne
 
 From the repo root, run `rzm init`. It shows what Rhizome found (docs, code languages, suggested skips, agents, and semantic search), then asks:
 
-- **Workflow**: Agentic Engineering if you plan to produce a structured assessment vault (it includes the `action-items` layer that `assumption-tracker` uses), or Search and agent guidance only if you just want reports. To install only `action-items` for the `assumption-tracker` phase, run `rzm init --workflow action-items` instead.
+- **Workflow & add-ons**: Choose **Agentic Engineering** if you plan to produce a structured assessment vault (it activates `action-items`), then press `e` → **Add-ons** and turn on **Legacy assessment** (`legacy-assessment`) so `legacy-codebase-assessor`, `assumption-tracker`, and `client-harness-builder` install.
+  - Non-interactive fresh Agentic Engineering setup: `rzm init --workflow agentic-engineering --addons action-items,legacy-assessment`
+  - Existing setup that already has Action Items enabled: `rzm init --add-addon legacy-assessment`
+  - Action-items-only assessment vault (without Agentic Engineering): `rzm init --workflow action-items --addons legacy-assessment`
 - **Semantic search key**: asked only when no key is available. A Voyage AI key enables the `code_similarity` report; press Enter to set it up later.
 
-Confirm with `Set up Rhizome? [Y/n/e to edit]`. Init writes the configuration and the `AGENTS.md` guidance block the assessment agent uses. When an agent runs init without a terminal, it uses the recommendations; pass `--workflow agentic-engineering` or `--workflow none` to choose.
+Confirm with `Set up Rhizome? [Y/n/e to edit]`. Init writes the configuration, the `AGENTS.md` guidance block, and the engagement skills under `.agents/skills/` (and `.claude/skills/` when Claude Code is enabled).
 
 Code indexing covers the whole repository, and each file's language comes from its extension, so you do not need to list source folders. Check the **Skip** row on the findings screen: legacy repositories often carry checked-in dependencies, generated code, or minified bundles that fill search results with code the team does not maintain. Init writes confirmed skips to `.rhizome/ignore`; add your own lines there for anything it missed. To limit code indexing to specific folders, see [Advanced configuration tuning](<Advanced configuration tuning.md>).
 

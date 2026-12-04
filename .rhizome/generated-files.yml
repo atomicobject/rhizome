@@ -111,7 +111,7 @@ written:
   .claude/skills/rhizome/references/views.md: 419ee585282c866d
   .codex/config.toml#rhizome-sandbox: 54d9924328c49a3b
   .rhizome/modules/action-items/ontology/action-items.graphql: b2b177dd9acbd65c
-  .rhizome/modules/action-items/recipes/action-items.yaml: da9a1be830ff1001
+  .rhizome/modules/action-items/recipes/action-items.yaml: 7b7e12dfa5f63abd
   .rhizome/modules/action-items/views/action-items.yaml: 8a2b90e98887652d
   .rhizome/modules/agentic-engineering/actions/decision-record.yaml: c286cb45b626fc84
   .rhizome/modules/agentic-engineering/actions/drift.yaml: 0ead1f9ed2b7a87f
