@@ -6,11 +6,15 @@
  *
  * Exported API (names are stable):
  *
- *   PORTFOLIO_QUERY, PORTFOLIO_ROOTS    GraphQL for specs, stories, efforts, decisions, and action items (summaries only),
- *                                       and its typed roots, whose coverage callers check (each caps at 5000 rows).
+ *   PORTFOLIO_QUERY, PORTFOLIO_ROOTS    GraphQL for specs, stories, efforts, and decisions (summaries only), and its
+ *                                       typed roots, whose coverage callers check (each caps at 5000 rows).
+ *   ACTION_ITEMS_QUERY, ACTION_ITEMS_ROOTS
+ *                                       Owed checks, read separately because the action-items add-on is optional: run it
+ *                                       beside PORTFOLIO_QUERY, tolerate its failure, and pass `{ ...portfolio, actionItem }`.
  *   QUIET_BRANCH_DAYS, OWED_OVERDUE_DAYS, NEEDS_YOU_LIMIT, RELEASE_WINDOW_DAYS, CADENCE_MIN_EFFORTS
- *   normalizePortfolio(data)            GraphQL `data` → { specs, stories, efforts, decisions, actionItems }.
- *   buildContext(portfolio, live?, history?, { now? })
+ *   normalizePortfolio(data)            GraphQL `data` → { specs, stories, efforts, decisions, actionItems, owedRead }; owedRead
+ *                                       is false when `data.actionItem` is absent (owed checks unread, not zero).
+ *   buildContext(portfolio, live?, history?, { now?, owedReason? })
  *                                       Indexes the durable plane (portfolio) with the live plane (`in-flight`
  *                                       action result) and Git history (`history` action result). Either may be null.
  *   effortPosition(effort, ctx)         { key, label, reason }: in-review | on-branch | landed-open | checks-owed |
@@ -35,7 +39,8 @@ const DAY = 24 * 60 * 60 * 1000;
 const NODE = 'ref { ref notePath typeName }';
 
 /** Typed roots PORTFOLIO_QUERY reads; each returns at most 5000 rows, so check its coverage before presenting totals. */
-export const PORTFOLIO_ROOTS = ['specLike', 'userStory', 'effort', 'decision', 'actionItem'];
+export const PORTFOLIO_ROOTS = ['specLike', 'userStory', 'effort', 'decision'];
+export const ACTION_ITEMS_ROOTS = ['actionItem'];
 
 export const PORTFOLIO_QUERY = `query AgenticEngineeringPortfolio {
   specLike(first: 5000) { id specStatus lastUpdated ... on Node { title ${NODE} } }
@@ -49,6 +54,10 @@ export const PORTFOLIO_QUERY = `query AgenticEngineeringPortfolio {
     ... on EffortNote { storiesInScopeFrozen { content } closureChecklist { content } planApproval { ref { ref } } }
   }
   decision(first: 5000) { status decided question by { displayName ... on Node { ${NODE} } } ... on Node { title ${NODE} } }
+}`;
+
+/** Owed checks need the optional action-items add-on; without it this query fails and the portfolio still reads. */
+export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
   actionItem(first: 5000) { done due assignee { displayName ... on Node { ${NODE} } } ... on Node { title ${NODE} } }
 }`;
 
@@ -64,7 +73,7 @@ export const PORTFOLIO_QUERY = `query AgenticEngineeringPortfolio {
  * @typedef {{ ref: string, path: string, title: string, heading: string, status: string, authoredStatus: string | null,
  *   decided: string | null, by: Person | null, question: string | null }} Decision
  * @typedef {{ ref: string, path: string, title: string, done: boolean, due: string | null, assignee: Person | null, kind: string }} ActionItem
- * @typedef {{ specs: Spec[], stories: Story[], efforts: Effort[], decisions: Decision[], actionItems: ActionItem[] }} Portfolio
+ * @typedef {{ specs: Spec[], stories: Story[], efforts: Effort[], decisions: Decision[], actionItems: ActionItem[], owedRead?: boolean }} Portfolio
  * @typedef {{ number: number, url: string, title?: string, state?: string, isDraft: boolean, checks: string,
  *   reviewDecision: string | null, mergeable: string | null }} PullRequest
  * @typedef {{ path: string, change: string, id: string | null, name: string | null, status: string | null,
@@ -185,7 +194,7 @@ export function normalizePortfolio(data) {
     ref: a.ref?.ref ?? '', path: a.ref?.notePath ?? '', title: a.title ?? '', done: Boolean(a.done), due: a.due ?? null,
     assignee: person(a.assignee), kind: owedKind(a.title),
   }));
-  return { specs, stories, efforts, decisions, actionItems };
+  return { specs, stories, efforts, decisions, actionItems, owedRead: Array.isArray(d.actionItem) };
 }
 
 // ---------- Context ----------
@@ -194,7 +203,7 @@ export function normalizePortfolio(data) {
  * @param {Portfolio} portfolio
  * @param {Live | null} [live]
  * @param {History | null} [history]
- * @param {{ now?: Date | string | number }} [opts]
+ * @param {{ now?: Date | string | number, owedReason?: string | null }} [opts]
  */
 export function buildContext(portfolio, live = null, history = null, opts = {}) {
   const now = new Date(opts.now ?? Date.now());
@@ -241,6 +250,8 @@ export function buildContext(portfolio, live = null, history = null, opts = {}) 
       gh: Boolean(live?.read?.gh),
       liveReason: live ? live.read?.reason ?? null : 'branch state not read',
       historyReason: history ? history.read?.reason ?? null : 'Git history not read',
+      owed: portfolio.owedRead !== false,
+      owedReason: portfolio.owedRead !== false ? null : opts.owedReason ?? 'owed checks not read',
     },
     /** @type {Map<string, Effort[]>} */
     frozenBy: new Map(),
@@ -309,7 +320,7 @@ export function effortPosition(effort, ctx) {
     const parts = [open.length && `${plural(open.length, 'frozen story', 'frozen stories')} not satisfied`, unchecked && `${plural(unchecked, 'closure item')} unchecked`].filter(Boolean);
     return { key: 'to-settle', label: 'Landed, to settle', reason: `Complete; ${parts.join(', ')}.` };
   }
-  return { key: 'done', label: 'Done', reason: 'Complete; nothing open.' };
+  return { key: 'done', label: 'Done', reason: `Complete; nothing open${ctx.reads.owed ? '' : ` (${ctx.reads.owedReason})`}.` };
 }
 
 const IN_FLIGHT = new Set(['in-review', 'on-branch', 'landed-open']);
@@ -422,7 +433,7 @@ export function needsYou(ctx, opts = {}) {
   const checkedSignals = [
     { signal: 'merge-ready', label: 'Pull requests ready to merge', count: count('merge-ready'), read: ghRead, reason: ghRead ? null : 'PR state not read' },
     { signal: 'decision', label: 'Decisions waiting on you', count: count('decision'), read: true, reason: null },
-    { signal: 'owed', label: 'Checks owed on landed efforts', count: count('owed'), read: true, reason: null },
+    { signal: 'owed', label: 'Checks owed on landed efforts', count: count('owed'), read: ctx.reads.owed, reason: ctx.reads.owedReason },
     { signal: 'pr-blocked', label: 'Pull requests not ready', count: count('pr-blocked'), read: ghRead, reason: ghRead ? null : 'PR state not read' },
     { signal: 'landed-open', label: 'Landed efforts still open', count: count('landed-open'), read: true, reason: null },
     { signal: 'quiet-branch', label: `Branches quiet for ${QUIET_BRANCH_DAYS} days`, count: count('quiet-branch'), read: ctx.reads.git, reason: ctx.reads.git ? null : ctx.reads.liveReason },
@@ -487,7 +498,7 @@ export function gateTrack(effort, ctx) {
   const landing = landingOf(effort, ctx);
   const status = entry?.snapshot.status ?? effort.status;
   const approval = effort.planApprovedBy || entry?.snapshot.planApprovedBy;
-  const owed = ctx.owedByEffort.get(effort.path)?.length ?? entry?.snapshot.openActionItems ?? 0;
+  const owed = ctx.owedByEffort.get(effort.path)?.length ?? entry?.snapshot.openActionItems ?? (ctx.reads.owed ? 0 : null);
   const mark = (key, label, state, detail) => ({ key, label, state, detail });
   const prNumber = pr?.number ?? landing?.pr ?? effort.pullRequests[0] ?? null;
   const ghUnknown = !ctx.reads.gh && !landing;
@@ -502,7 +513,7 @@ export function gateTrack(effort, ctx) {
     mark('checks', 'Checks', pr ? (pr.checks === 'passing' || pr.checks === 'none' ? 'filled' : 'hollow') : 'unknown', pr ? pr.checks : landedHere ? 'not read for merged work' : 'PR state not read'),
     mark('review', 'Review', pr ? (pr.reviewDecision === 'APPROVED' ? 'filled' : 'hollow') : 'unknown', pr ? (pr.reviewDecision ?? 'none').toLowerCase() : landedHere ? 'not read for merged work' : 'PR state not read'),
     mark('landed', 'Landed', landedHere ? 'filled' : 'hollow', landedHere ? (landing ? `${landing.date.slice(0, 10)}${landing.pr ? ` (#${landing.pr})` : ''}` : `on ${ctx.defaultBranch ?? 'the default branch'}`) : 'not yet'),
-    mark('owed', 'Owed checks settled', owed ? 'hollow' : 'filled', owed ? `${plural(owed, 'open check')}` : 'none open'),
+    mark('owed', 'Owed checks settled', owed === null ? 'unknown' : owed ? 'hollow' : 'filled', owed === null ? ctx.reads.owedReason : owed ? `${plural(owed, 'open check')}` : 'none open'),
   ];
 }
 

@@ -138,22 +138,32 @@ export function run(cmd, args, { cwd, timeoutMs = 15000 } = {}) {
 /** Last non-empty line of a message. */
 export const lastLine = text => String(text ?? '').trim().split('\n').filter(Boolean).pop()?.trim() ?? '';
 
-const GRAPH_CODE = `const [graph, user] = await Promise.all([
+const GRAPH_CODE = `const [graph, user, ...extra] = await Promise.all([
   rzm.ontologyQuery({ query: input.query }),
   rzm.currentUser({ action: 'show' }),
+  ...input.extra.map(query => rzm.ontologyQuery({ query }).catch(error => ({ ok: false, error: String(error?.message ?? error) }))),
 ]);
-return { graph, user };`;
+return { graph, user, extra };`;
+
+/** One ontology query result: its data and typed-root coverage, or why it was not read. */
+function queryResult(r) {
+  const payload = r?.ok ? r.payload : null;
+  if (payload?.data) return { data: payload.data, typedRoots: payload.extensions?.typedRoots ?? {}, reason: null };
+  return { data: null, typedRoots: {}, reason: `graph query: ${r?.diagnostic?.errors?.[0]?.message ?? (lastLine(r?.stderr) || r?.error || 'failed')}` };
+}
 
 /**
  * One code-mode call through the Rhizome runtime for this repository (RZM names the binary that runs the
- * action): a GraphQL query and the configured current user. Never throws; `reason` says why the graph
- * was not read.
- * @returns {Promise<{ data: any, typedRoots: Record<string, any>, user: any, reason: string | null }>}
+ * action): a GraphQL query, optional extra queries that may fail on their own, and the configured current
+ * user. Never throws; each `reason` says why that query was not read.
+ * @param {string} root @param {string} query @param {string[]} [extra]
+ * @returns {Promise<{ data: any, typedRoots: Record<string, any>, user: any, reason: string | null,
+ *   extra: { data: any, typedRoots: Record<string, any>, reason: string | null }[] }>}
  */
-export async function graphRead(root, query) {
+export async function graphRead(root, query, extra = []) {
   const bin = process.env.RZM || 'rzm';
-  const r = await run(bin, ['agent', 'code', 'execute', '--timeout', '60s', '--input', JSON.stringify({ query }), '--code', GRAPH_CODE], { cwd: root, timeoutMs: 70000 });
-  const fail = reason => ({ data: null, typedRoots: {}, user: null, reason });
+  const r = await run(bin, ['agent', 'code', 'execute', '--timeout', '60s', '--input', JSON.stringify({ query, extra }), '--code', GRAPH_CODE], { cwd: root, timeoutMs: 70000 });
+  const fail = reason => ({ data: null, typedRoots: {}, user: null, reason, extra: extra.map(() => ({ data: null, typedRoots: {}, reason })) });
   if (r.missing) return fail(`${bin} not found`);
   let body;
   try {
@@ -162,11 +172,9 @@ export async function graphRead(root, query) {
     return fail(`code mode: ${lastLine(r.err) || `exit ${r.code}`}`);
   }
   if (!body.ok) return fail(`code mode: ${body.error?.message ?? 'failed'}`);
-  const { graph, user } = body.result ?? {};
-  const payload = graph?.ok ? graph.payload : null;
+  const { graph, user, extra: extraResults = [] } = body.result ?? {};
   const who = user?.ok ? user.payload : { configured: false, found: false, error: lastLine(user?.stderr) || 'current user not read' };
-  if (!payload?.data) return { ...fail(`graph query: ${graph?.diagnostic?.errors?.[0]?.message ?? (lastLine(graph?.stderr) || 'failed')}`), user: who };
-  return { data: payload.data, typedRoots: payload.extensions?.typedRoots ?? {}, user: who, reason: null };
+  return { ...queryResult(graph), user: who, extra: extra.map((_, i) => queryResult(extraResults[i])) };
 }
 
 /** A small JSON cache under .rhizome/cache, which `rzm init`'s .rhizome/.gitignore keeps out of Git. */

@@ -84,8 +84,20 @@ test('helpers parse frozen scope, checklists, kinds, headings, and frontmatter',
 });
 
 test('PORTFOLIO_QUERY stays within the typed-root page limit and names every root', () => {
-  for (const [, n] of m.PORTFOLIO_QUERY.matchAll(/first: (\d+)/g)) assert.ok(Number(n) <= 5000, n);
-  for (const root of m.PORTFOLIO_ROOTS) assert.match(m.PORTFOLIO_QUERY, new RegExp(`\\b${root}\\(first:`));
+  for (const [query, roots] of [[m.PORTFOLIO_QUERY, m.PORTFOLIO_ROOTS], [m.ACTION_ITEMS_QUERY, m.ACTION_ITEMS_ROOTS]]) {
+    for (const [, n] of query.matchAll(/first: (\d+)/g)) assert.ok(Number(n) <= 5000, n);
+    for (const root of roots) assert.match(query, new RegExp(`\\b${root}\\(first:`));
+  }
+  assert.doesNotMatch(m.PORTFOLIO_QUERY, /actionItem/, 'the optional add-on cannot fail the portfolio read');
+});
+
+test('without the action-items read, owed checks are unread rather than zero', () => {
+  const { actionItem, ...rest } = DATA;
+  const ctx = m.buildContext(m.normalizePortfolio(rest), LIVE, HISTORY, { now: NOW, owedReason: 'owed checks not read (add-on off)' });
+  assert.equal(ctx.portfolio.efforts.length, 3, 'the portfolio still reads');
+  const owed = m.needsYou(ctx).checkedSignals.find(s => s.signal === 'owed');
+  assert.deepEqual([owed.read, owed.reason], [false, 'owed checks not read (add-on off)']);
+  assert.equal(m.gateTrack(effort(ctx, 'EFF-4'), ctx).find(g => g.key === 'owed').state, 'unknown');
 });
 
 test('normalizePortfolio keeps summaries and defaults decision status to accepted', () => {
@@ -98,7 +110,7 @@ test('normalizePortfolio keeps summaries and defaults decision status to accepte
   assert.deepEqual(p.efforts[0].closure, { checked: 2, unchecked: 0 });
   assert.deepEqual(p.decisions.map(d => d.status), ['proposed', 'accepted', 'proposed']);
   assert.equal(p.actionItems[0].kind, 'Click-through');
-  assert.deepEqual(m.normalizePortfolio(null), { specs: [], stories: [], efforts: [], decisions: [], actionItems: [] });
+  assert.deepEqual(m.normalizePortfolio(null), { specs: [], stories: [], efforts: [], decisions: [], actionItems: [], owedRead: false });
 });
 
 test('effortPosition places each effort by evidence, first match wins', () => {

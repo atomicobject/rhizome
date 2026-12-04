@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { PORTFOLIO_QUERY, PORTFOLIO_ROOTS, buildContext, driftGrid, gateTrack, needsYou, normalizePortfolio, upkeep } from '../views/delivery/lib/model.mjs';
+import { ACTION_ITEMS_QUERY, ACTION_ITEMS_ROOTS, PORTFOLIO_QUERY, PORTFOLIO_ROOTS, buildContext, driftGrid, gateTrack, needsYou, normalizePortfolio, upkeep } from '../views/delivery/lib/model.mjs';
 import { history } from './history.mjs';
 import { inFlight } from './in-flight.mjs';
 import { git, graphRead, isGitRepo, runAction } from './lib/git.mjs';
@@ -23,14 +23,19 @@ const GRAPH_SIGNALS = new Set(['decision', 'owed', 'landed-open', 'settle']);
  * @param {string} root @param {{ refresh?: boolean, now?: string }} [opts]
  */
 export async function loadContext(root, opts = {}) {
-  const graphP = graphRead(root, PORTFOLIO_QUERY);
+  const graphP = graphRead(root, PORTFOLIO_QUERY, [ACTION_ITEMS_QUERY]);
   const live = await inFlight(root, { refresh: opts.refresh });
   const hist = history(root);
   const graph = await graphP;
-  const partial = PORTFOLIO_ROOTS.filter(r => graph.typedRoots[r]?.hasMore);
-  const ctx = buildContext(normalizePortfolio(graph.data), live, hist, { now: opts.now });
+  // Owed checks come from the optional action-items add-on; their failure leaves the portfolio intact.
+  const [owed] = graph.extra;
+  const owedReason = owed.reason && `owed checks not read (${owed.reason}); the action-items add-on may be off`;
+  const partial = [...PORTFOLIO_ROOTS.filter(r => graph.typedRoots[r]?.hasMore), ...ACTION_ITEMS_ROOTS.filter(r => owed.typedRoots[r]?.hasMore)];
+  const data = graph.data && owed.data ? { ...graph.data, ...owed.data } : graph.data;
+  const ctx = buildContext(normalizePortfolio(data), live, hist, { now: opts.now, owedReason });
   const read = {
     graph: !graph.reason, graphReason: graph.reason ?? (partial.length ? `more than 5000 rows in ${partial.join(', ')}; totals are partial` : null),
+    owed: !graph.reason && ctx.reads.owed, owedReason: graph.reason ?? ctx.reads.owedReason,
     git: ctx.reads.git, gh: ctx.reads.gh, liveReason: ctx.reads.liveReason, historyReason: ctx.reads.historyReason,
   };
   return { ctx, user: graph.user, read };
@@ -108,7 +113,7 @@ export async function status(root, opts = {}) {
     elsewhere,
     counts: {
       efforts: ctx.efforts.length, positions,
-      owed: [...ctx.owedByEffort.values()].reduce((n, items) => n + items.length, 0),
+      owed: read.owed ? [...ctx.owedByEffort.values()].reduce((n, items) => n + items.length, 0) : null,
       drift: Object.fromEntries(grid.drift.map(([r, c]) => [`${r}→${c}`, grid.cells[r][c].length])),
       upkeep: { drift: upkeepRows.drift.length, unclosed: upkeepRows.unclosed.length, recordGaps: upkeepRows.recordGaps.length },
     },
