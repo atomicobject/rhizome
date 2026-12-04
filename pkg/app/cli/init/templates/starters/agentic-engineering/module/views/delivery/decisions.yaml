@@ -4,7 +4,7 @@ name: Decisions
 source: { kind: custom, entry: decisions.tsx }
 mount:
   kind: standalone
-  group: Delivery
+  group: Agentic Engineering
   order: 4
 params:
   - { name: tab, kind: string }

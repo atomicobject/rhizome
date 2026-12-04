@@ -4,7 +4,7 @@ name: Upkeep
 source: { kind: custom, entry: upkeep.tsx }
 mount:
   kind: standalone
-  group: Delivery
+  group: Agentic Engineering
   order: 5
 params:
   - { name: tab, kind: string }

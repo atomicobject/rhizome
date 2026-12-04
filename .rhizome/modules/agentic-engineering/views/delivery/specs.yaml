@@ -4,7 +4,7 @@ name: Specs
 source: { kind: custom, entry: specs.tsx }
 mount:
   kind: standalone
-  group: Delivery
+  group: Agentic Engineering
   order: 3
 params:
   - { name: tab, kind: string }

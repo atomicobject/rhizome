@@ -249,7 +249,7 @@ One decision recorded as a list item in a `## Decisions` section of a spec, effo
 type Decision
   implements Section
   @node(locator: EMBEDDED)
-  @display(singular: "Decision", plural: "Decisions", group: "Delivery")
+  @display(singular: "Decision", plural: "Decisions", group: "Agentic Engineering")
   @guidance(
     meaning: "A recorded call about intended behavior, scope, or approach, with who made it and why.",
     authoring: "Keep the first line to the decision itself, optionally after a bold title. Add continuation fields only when known; never invent who decided or when.",
@@ -302,7 +302,7 @@ Shared contract for normative specs in the spec-driven delivery starter.
 Specs define the desired world-state. They should stay stable enough to freeze into efforts.
 """
 interface SpecLike
-  @display(singular: "Spec", plural: "Specs", group: "Delivery")
+  @display(singular: "Spec", plural: "Specs", group: "Agentic Engineering")
   @guidance(
     meaning: "Shared contract for normative spec artifacts that define intended world-state.",
     authoring: "Write specs as cohesive contracts, not patch logs. Make the problem, desired outcome, boundaries, requirements, evidence, and unresolved decisions explicit enough that an effort can freeze a slice without rediscovering intent in chat.",
@@ -339,7 +339,7 @@ Use it as a lightweight planning boundary, not as a replacement for a spec.
 """
 type FeatureArea
   @node(paths: ["docs/feature-areas/**/*.md", "pkg/app/cli/init/templates/starters/agentic-engineering/repo/docs/feature-areas/**/*.md"])
-  @display(singular: "Feature area", plural: "Feature areas", group: "Delivery")
+  @display(singular: "Feature area", plural: "Feature areas", group: "Agentic Engineering")
   @companionDocs(paths: ["docs/engineering/review-and-approval.md"], purpose: "workflow")
   {
   """Stable feature-area identifier, e.g. FA-0001."""
@@ -875,7 +875,7 @@ Shared identity and lifecycle for a bounded execution effort.
 Markdown efforts keep inline sections; workspace efforts link their components explicitly.
 The interface does not normalize plan bodies, infer folder membership, or grant approval.
 """
-interface Effort @display(singular: "Effort", plural: "Efforts", group: "Delivery") {
+interface Effort @display(singular: "Effort", plural: "Efforts", group: "Agentic Engineering") {
   """Stable filename-derived local-minute identifier for the effort, e.g. EFF-2026-08-05-14-32."""
   id: String! @field(source: "id")
 
@@ -1206,7 +1206,7 @@ Log of decisions that belong to no single spec or effort.
 """
 type DecisionLog
   @node(paths: ["docs/decisions/**/*.md"])
-  @display(singular: "Decision log", plural: "Decision logs", group: "Delivery")
+  @display(singular: "Decision log", plural: "Decision logs", group: "Agentic Engineering")
   @guidance(
     meaning: "A home for cross-cutting decisions that no single spec or effort owns.",
     authoring: "Record decisions as list items under `## Decisions`, as specs and efforts do. Prefer the owning spec or effort when one exists.",

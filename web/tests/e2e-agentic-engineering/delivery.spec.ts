@@ -24,7 +24,9 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.goto(home);
       const f = content(page);
       // The workspace header shows the group title; the page keeps its h1 for screen readers.
-      await expect(f.getByRole("heading", { name: "Delivery", level: 1 })).toHaveCount(1);
+      await expect(f.getByRole("heading", { name: "Agentic Engineering", level: 1 })).toHaveCount(
+        1,
+      );
       await expect(f.getByRole("link", { name: "5 specs", exact: true })).toBeVisible();
       await expect(f.getByRole("link", { name: "10 in flight", exact: true })).toBeVisible();
       // The fixture repository is untrusted, so Git and history are not read; Home says so.
@@ -174,9 +176,9 @@ test("closing an effort runs as a preview and falls back to a request", async ({
   await capture(page, info, "effort-close-preview");
 });
 
-test("old stage bookmarks land on Delivery and stage ids open their tabs", async ({ page }) => {
+test("old stage bookmarks land on Home and stage ids open their tabs", async ({ page }) => {
   const f = content(page);
-  // The previous release mounted each stage on the Delivery group. The host matches a group's
+  // The previous release mounted each stage on the group. The host matches a group's
   // presentation only among its listed views, so such a bookmark opens the group's default, Home.
   await page.goto(`${home}?presentation=agentic-engineering.stage.planned`);
   await expect(f.getByRole("region", { name: "Needs you" })).toBeVisible();

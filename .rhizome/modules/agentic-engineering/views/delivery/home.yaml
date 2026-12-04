@@ -4,6 +4,6 @@ name: Home
 source: { kind: custom, entry: home.tsx }
 mount:
   kind: group
-  group: Delivery
+  group: Agentic Engineering
   order: 1
   default: true

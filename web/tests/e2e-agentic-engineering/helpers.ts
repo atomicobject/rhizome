@@ -8,15 +8,15 @@ import {
   type TestInfo,
 } from "@playwright/test";
 
-/** The page frame: Delivery's area pages and its spec and effort pages render here. */
+/** The page frame: the Agentic Engineering area pages and its spec and effort pages render here. */
 export const content = (page: Page) => page.frameLocator("iframe.experience-frame[data-shown]");
 
-/** The Delivery panel under the sidebar. */
+/** The Agentic Engineering panel under the sidebar. */
 export const panel = (page: Page) => page.frameLocator("iframe.panel-frame[data-shown]");
 
-export const home = "/notes/group/Delivery";
+export const home = `/notes/group/${encodeURIComponent("Agentic Engineering")}`;
 
-/** A Delivery area page (work, specs, decisions, upkeep) or hidden utility, with its params. */
+/** An Agentic Engineering area page (work, specs, decisions, upkeep) or hidden utility, with its params. */
 export const area = (id: string, params: Record<string, string> = {}) =>
   `/notes?${new URLSearchParams({ view: `agentic-engineering.${id}`, ...params })}`;
 

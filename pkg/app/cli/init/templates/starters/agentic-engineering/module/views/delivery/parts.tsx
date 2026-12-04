@@ -18,7 +18,7 @@ import { applyPreview } from "./lib/requests.mjs";
 import "./delivery.css";
 import "./parts.css";
 
-export const GROUP = { kind: "group", group: "Delivery" } as const;
+export const GROUP = { kind: "group", group: "Agentic Engineering" } as const;
 export const STANDALONE = { kind: "standalone" } as const;
 export const VIEW = {
   home: "agentic-engineering.home",
@@ -72,7 +72,7 @@ export function AreaHeader({
   children,
 }: {
   title: string;
-  /** The host already shows this title above the page (Home under the Delivery group header). */
+  /** The host already shows this title above the page (Home under the Agentic Engineering group header). */
   hideTitle?: boolean;
   children?: ReactNode;
 }) {

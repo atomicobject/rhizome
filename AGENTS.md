@@ -116,7 +116,7 @@ Routes are entry points into one task, not mandatory stops. A clear local task e
 
 `rzm agentic-engineering <action>` reads delivery state with `status`, `in-flight`, `history`, `show`, and `drift`, and writes records with `effort-new`, `effort-close`, `settle`, and `decision-record`. Write actions preview by default; apply one with `--dry-run false --plan <plan>` after the user has seen the edits.
 
-| Delivery view | Shows |
+| Agentic Engineering view | Shows |
 | --- | --- |
 | Home | What needs a person next, work waiting on review, and what shipped since the last release |
 | Work | Efforts in flight, owed checks, and shipped efforts |

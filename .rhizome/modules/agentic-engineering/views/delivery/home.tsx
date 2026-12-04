@@ -590,7 +590,7 @@ function FirstDay() {
       <section className="aed-start" aria-label="Start">
         <h2>No specs or efforts yet</h2>
         <p className="aed-muted">
-          Delivery fills in as you write specs in docs/specs and open efforts in docs/efforts. Start
+          This fills in as you write specs in docs/specs and open efforts in docs/efforts. Start
           with the outcome you want; an agent drafts the first spec with you.
         </p>
         <div className="aed-acts">
@@ -640,7 +640,7 @@ export default function Home() {
   const proposed = ctx ? ctx.portfolio.decisions.filter((d) => d.status === "proposed").length : 0;
   return (
     <Page>
-      <AreaHeader title="Delivery" hideTitle>
+      <AreaHeader title="Agentic Engineering" hideTitle>
         {ctx && !empty && (
           <>
             <ViewLink view={VIEW.specs}>{plural(ctx.portfolio.specs.length, "spec")}</ViewLink> hold{" "}

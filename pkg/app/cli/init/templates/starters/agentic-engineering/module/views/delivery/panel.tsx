@@ -233,7 +233,7 @@ export default function DeliveryPanel() {
     .map((k) => byKey.get(k))
     .filter((h): h is Hit => !!h && h.key !== path);
   return (
-    <aside className="aep-panel" aria-label="Delivery">
+    <aside className="aep-panel" aria-label="Agentic Engineering">
       <form
         className="aep-find"
         role="search"
