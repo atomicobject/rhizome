@@ -71,7 +71,7 @@ export const PORTFOLIO_QUERY = `query AgenticEngineeringPortfolio {
     governingSpecs { id }
     ... on Node { title ${NODE} }
     ... on EffortNote { storiesInScopeFrozen { content } closureChecklist { content } planApproval { content } }
-    ... on EffortWorkspace { frozenScope { storiesInScopeFrozen { content } closureChecklist { content } planApproval { content } } }
+    ... on EffortWorkspace { workLog { ... on Node { ${NODE} } } frozenScope { storiesInScopeFrozen { content } closureChecklist { content } planApproval { content } ... on Node { ${NODE} } } }
   }
   decision(first: 5000) { status decided question by { displayName ... on Node { ${NODE} } } ... on Node { title ${NODE} } }
 }`;
@@ -89,7 +89,7 @@ export const ACTION_ITEMS_QUERY = `query AgenticEngineeringActionItems {
  * @typedef {{ id: string, name: string, path: string, form: 'note' | 'workspace', status: string, createdAt: string | null,
  *   planApprovedBy: string | null, planApprovalSection: boolean, pullRequests: string[], closedAt: string | null,
  *   owner: Person | null, followsUp: string | null, governingSpecs: string[], frozenStories: string[],
- *   frozenTextOnly?: string[], frozenRanges?: string[], closure: Checklist | null, onDefault: boolean }} Effort
+ *   frozenTextOnly?: string[], frozenRanges?: string[], closure: Checklist | null, onDefault: boolean, materials?: string[] }} Effort
  * @typedef {{ ref: string, path: string, title: string, heading: string, status: string, authoredStatus: string | null,
  *   decided: string | null, by: Person | null, question: string | null }} Decision
  * @typedef {{ ref: string, path: string, title: string, done: boolean, due: string | null, assignee: Person | null, kind: string }} ActionItem
@@ -320,6 +320,8 @@ export function normalizePortfolio(data) {
     owner: person(e.owner), followsUp: e.followsUp?.id ?? null, governingSpecs: (e.governingSpecs ?? []).map(s => s.id),
     frozenStories: frozen.stories.map(x => x.id), frozenTextOnly: frozen.stories.filter(x => x.evidence === 'text').map(x => x.id), frozenRanges: frozen.ranges,
     closure: scope.closureChecklist ? checklistCounts(scope.closureChecklist.content) : null, onDefault: true,
+    // A workspace's owed checks live in the materials its entry links explicitly, never in folder neighbours.
+    materials: [e.workLog, e.frozenScope].map(x => x?.ref?.notePath).filter(Boolean),
   }));
   const decisions = (d.decision ?? []).map(x => ({
     ref: x.ref?.ref ?? '', path: x.ref?.notePath ?? '', title: x.title ?? '', heading: decisionHeading(x.title),
@@ -382,11 +384,13 @@ export function buildContext(portfolio, live = null, history = null, opts = {}) 
     if (!storiesBySpec.has(s.specId)) storiesBySpec.set(s.specId, []);
     storiesBySpec.get(s.specId).push(s);
   }
+  const effortPathOf = new Map(efforts.flatMap(e => [...(e.materials ?? []).map(p => [p, e.path]), [e.path, e.path]]));
   const owedByEffort = new Map();
   for (const a of portfolio.actionItems) {
-    if (a.done || !effortsByPath.has(a.path)) continue;
-    if (!owedByEffort.has(a.path)) owedByEffort.set(a.path, []);
-    owedByEffort.get(a.path).push(a);
+    const path = effortPathOf.get(a.path);
+    if (a.done || !path) continue;
+    if (!owedByEffort.has(path)) owedByEffort.set(path, []);
+    owedByEffort.get(path).push(a);
   }
   const ctx = {
     now, portfolio, live, history, efforts, effortsByPath, liveByPath, storiesBySpec, owedByEffort,

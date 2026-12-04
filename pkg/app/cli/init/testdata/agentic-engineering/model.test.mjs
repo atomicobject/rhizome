@@ -528,3 +528,18 @@ test('Waiting on you counts and opens branches and pull requests, not landed eff
 test('checklist counts read every task-list marker and skip fenced code', () => {
   assert.deepEqual(m.checklistCounts('- [x] a\n+ [ ] b\n1. [X] c\n2) [ ] d\n```\n- [ ] not an item\n```\n* [ ] e'), { checked: 2, unchecked: 3 });
 });
+
+test('owed checks in a workspace\'s linked work log and frozen-scope material belong to its entry', () => {
+  const entry = 'docs/efforts/w/2026-11-01-10-00-effort.html';
+  const data = { effort: [{ id: 'EFF-W', name: 'Workspace', status: 'complete', ref: ref(entry, 'EffortWorkspace'),
+    workLog: { ref: ref('docs/efforts/w/work-log.md', 'EffortMaterial') },
+    frozenScope: { ref: ref('docs/efforts/w/scope.md', 'EffortMaterial'), storiesInScopeFrozen: null, closureChecklist: null, planApproval: null } }],
+  actionItem: [
+    { done: false, due: null, assignee: null, title: '**Click-through**: open the app', ref: node('docs/efforts/w/work-log.md', 'item-1') },
+    { done: false, due: null, assignee: null, title: 'Release note', ref: node('docs/efforts/w/scope.md', 'item-2') },
+    { done: false, due: null, assignee: null, title: 'Unlinked', ref: node('docs/efforts/w/materials/other.md', 'item-3') },
+  ] };
+  assert.match(m.PORTFOLIO_QUERY, /workLog \{/);
+  const ctx = m.buildContext(m.normalizePortfolio(data), null, null, { now: NOW });
+  assert.deepEqual((ctx.owedByEffort.get(entry) ?? []).map(a => a.title), ['**Click-through**: open the app', 'Release note']);
+});
