@@ -146,6 +146,12 @@ test('sections and checklists skip fenced examples and HTML comments', () => {
   assert.deepEqual(m.checklistCounts(m.sectionText(note, 'Closure Checklist')), { checked: 1, unchecked: 1 });
 });
 
+test('a comment opener inside inline code does not hide later sections', () => {
+  const note = ['## Execution Notes', '', 'Handle the `<!--` token and ``a ` <!-- b``.', '', '## Closure Checklist', '', '- [ ] Docs'].join('\n');
+  assert.deepEqual(m.checklistCounts(m.sectionText(note, 'Closure Checklist')), { checked: 0, unchecked: 1 });
+  assert.deepEqual(m.proseLines(['a `x` <!-- hidden --> b']), ['a `x`  b'], 'a real comment after a code span is still hidden');
+});
+
 test('effortPosition places each effort by evidence, first match wins', () => {
   const ctx = full();
   const key = id => m.effortPosition(effort(ctx, id), ctx);

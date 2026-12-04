@@ -185,7 +185,8 @@ export function proseLines(text) {
     if (f || fence) return '';
     let out = '';
     for (let rest = line; rest;) {
-      const at = rest.indexOf(comment ? '-->' : '<!--');
+      // An opener inside an inline code span is text; the span is masked at equal length.
+      const at = comment ? rest.indexOf('-->') : rest.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, m => ' '.repeat(m.length)).indexOf('<!--');
       if (at < 0) return comment ? out : out + rest;
       if (!comment) out += rest.slice(0, at);
       rest = rest.slice(at + (comment ? 3 : 4));

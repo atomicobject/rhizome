@@ -140,7 +140,7 @@ written:
   .rhizome/modules/agentic-engineering/recipes/spec-driven.yaml: 5d05f3be408b677a
   .rhizome/modules/agentic-engineering/scripts/drift.mjs: 874f8db8775af1e6
   .rhizome/modules/agentic-engineering/scripts/history.mjs: 9f76a4feddf4c28a
-  .rhizome/modules/agentic-engineering/scripts/in-flight.mjs: 9a775b730ce7fd89
+  .rhizome/modules/agentic-engineering/scripts/in-flight.mjs: 379190b10c3bfaee
   .rhizome/modules/agentic-engineering/scripts/lib/git.mjs: a2ad1a8c18b8eb24
   .rhizome/modules/agentic-engineering/scripts/show.mjs: d69a132053f096f5
   .rhizome/modules/agentic-engineering/scripts/status.mjs: d8adbc479c468364
@@ -167,7 +167,7 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/inflight.tsx: b511bc7d73c36f39
   .rhizome/modules/agentic-engineering/views/delivery/ledger.tsx: 4d80629d1b1267a6
   .rhizome/modules/agentic-engineering/views/delivery/lib/chart.tsx: 8200ecf3c9ae00be
-  .rhizome/modules/agentic-engineering/views/delivery/lib/model.mjs: 4d91553e1f3a588d
+  .rhizome/modules/agentic-engineering/views/delivery/lib/model.mjs: 9e9047763b5da13b
   .rhizome/modules/agentic-engineering/views/delivery/lib/requests.mjs: b7d7e0c8d52b04f1
   .rhizome/modules/agentic-engineering/views/delivery/owed.tsx: b830312bc60ec6e4
   .rhizome/modules/agentic-engineering/views/delivery/panel.css: 46ee2644b8813621
