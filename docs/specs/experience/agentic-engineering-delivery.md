@@ -1,0 +1,208 @@
+---
+type: ExperienceSpec
+id: SPEC-0143
+aliases: [SPEC-0143]
+summary: "The Agentic Engineering starter's Delivery experience and skill place every spec, story, and effort by evidence from the index and from Git, organize the site by who must act next, and give agents and people the same actions for reading work in flight and settling the record."
+spec-status: active
+last-updated: 2026-12-04
+---
+
+# Agentic Engineering delivery
+
+## Summary
+
+[[agentic-engineering-delivery-experience|SPEC-0137]] organized Delivery around authored status buckets: Shaping, Ready, Planned, Active, and History. In practice those buckets are empty or wrong. Teams that use agents open and close an effort on a feature branch, so the default branch only ever sees finished efforts, and nobody flips a story to `satisfied` after it ships. In this repository 85 of 87 efforts are complete, and only 33 of 163 stories frozen into complete efforts are marked satisfied.
+
+This contract replaces the buckets with two rules. **Evidence places the record**: each effort gets a derived position and each story a derived delivery state, computed from typed links and from Git, shown beside the authored status, and any disagreement becomes a row with a fix. **The site is organized by who must act next**: Home is the lead's desk, and behind it sit the bodies of record (Work, Specs, Decisions) and one Upkeep area. The companion skill becomes a short router over module actions that read the same evidence, so the views, agents, and the command line share one model.
+
+## Goals
+
+- A lead opens Delivery and sees what needs them now: changes ready to merge, decisions waiting, checks they owe, and work that has gone quiet, each with the evidence behind it.
+- Work in flight on branches, worktrees, and pull requests is visible without being merged first.
+- Every spec shows how much of its contract has been delivered, by which efforts, and which stories are delivered but not yet settled.
+- Decisions are findable where they were made, with who decided, when, and why.
+- An agent resumes, closes, and settles work through actions that refuse unsafe edits and preview every change, instead of hand-editing frontmatter.
+- The site works on a team's first day, in a small team, and at this repository's scale, and degrades honestly when Git, `gh`, or trust is unavailable.
+
+## Non-Goals
+
+- Running a team's tools (review bots, CI, agent harnesses) from actions or views. Teams name their tools in policy tables the agent reads.
+- Approving plans, choosing scope, accepting deviations, or merging from the UI or an action.
+- Retyping or collapsing the five spec types, removing `EffortWorkspace`, or any migration that rewrites existing notes. Every ontology change is additive.
+- A live agent console, lane registry, or Gantt-style planning.
+- Writing records directly from views in this version. Views preview write actions and hand the change to an agent.
+
+## User Stories
+
+### US1 - See what needs me now
+
+- id:: ^SPEC-0143-US1
+- summary:: A lead opens Delivery Home and sees a ranked, capped list of what needs a person now, each row naming its evidence, followed by work in flight, the state of the contracts, and what shipped since the last release.
+- status:: ready
+
+#### Acceptance Criteria
+
+- Home lists at most seven "Needs you" rows from fixed-priority signals: changes ready to merge with a closed effort, decisions waiting, owed checks on landed efforts (overdue first), changes in review that are not ready with the blocking fact, landed efforts still open, branches with an effort and no pull request for seven days, and one bulk row for stories to settle.
+- Each row has a title, a reason sentence naming the evidence, a link to the record, and a request an agent can act on. The empty state names every signal it checked.
+- Below the list, Home shows work in flight with a gate track per effort, three linked contract counts that open exactly the records they count, and, last, what landed since the newest release tag or in the last 14 days when no tag exists, saying which.
+- A first-day repository shows one start card and the unsettled setup placeholders by name instead of empty sections.
+
+### US2 - Follow work in flight across branches
+
+- id:: ^SPEC-0143-US2
+- summary:: Work › In flight lists every effort that exists on a branch, worktree, or open pull request but not yet on the default branch, with its derived position and gate track, and opens a branch-only effort read straight from Git.
+- status:: ready
+
+#### Acceptance Criteria
+
+- Positions are exclusive and derived in this order: In review, On a branch (quiet after seven days without a commit), Landed and still open, Landed with checks owed, Landed to settle, Done. Each shows its reason.
+- Comparison with the default branch is path-based, so squash merges do not leave phantom branches.
+- The gate track shows frozen scope, plan approval recorded, closed on the branch, pull request, checks, review, landed, and owed checks as filled, hollow, or unreadable marks with text labels.
+- An effort that exists only on a branch opens on a page labelled with the ref and commit it was read from, not the index.
+- Without Git, trust, or Node the page says once that it shows the default branch only. Without `gh` it says pull-request state was not read.
+
+### US3 - Owe and ship
+
+- id:: ^SPEC-0143-US3
+- summary:: Work › Owed checks lists the open human checks carried by efforts, and Work › Shipped shows landed efforts by week with release boundaries.
+- status:: ready
+
+#### Acceptance Criteria
+
+- Owed checks are open action items inside effort notes, grouped by kind (a bold prefix, default "check") with assignee, due date, source effort, and its pull request, overdue first, with a Mine/Everyone toggle when a current user resolves.
+- Shipped shows a cadence strip of efforts per landing week with release-tag rules and a list grouped by release beneath it. Landing dates come from Git, and an authored date is marked as such.
+
+### US4 - Read the contract ledger and a spec
+
+- id:: ^SPEC-0143-US4
+- summary:: Specs › Ledger shows every spec as a row of story cells colored by derived delivery state with its efforts on a shared time axis, and a spec page shows each story's authored and derived state, its criteria, and the effort and pull request that delivered it.
+- status:: ready
+
+#### Acceptance Criteria
+
+- Story delivery states are Satisfied, Delivered not settled, In flight, Ready, and Draft. A satisfied story with no recorded effort reads "no effort recorded" without a warning.
+- The ledger sorts by open work, last touched, or id, opens the exact spec or story from any cell, and has a table twin with the same rows as numerals.
+- Specs › Next lists ready stories that no effort has frozen. An Areas tab appears only when a feature area exists.
+- A spec page reads its own record first, then shows stories with full criteria, delivering efforts and pull requests, decisions recorded in the spec, open questions, and a disclosure of change requests.
+
+### US5 - Find and record decisions
+
+- id:: ^SPEC-0143-US5
+- summary:: Decisions › Waiting, Log, and Open questions show decisions recorded inside specs, efforts, and decision logs, and an agent can record a decision in the human's words.
+- status:: ready
+
+#### Acceptance Criteria
+
+- A Decision is a list item in a `## Decisions` section with status `proposed`, `accepted`, or `superseded`, the date, who decided, the question, and why. Prose-only Decisions sections stay valid.
+- Waiting lists proposed decisions, Log lists accepted and superseded decisions and existing decision reference docs newest first, and Open questions lists specs' open-question sections.
+- A decision opens inside its owning spec or effort at that item.
+- `decision-record` appends an item, previews it first, and never invents who decided.
+
+### US6 - Keep the record honest
+
+- id:: ^SPEC-0143-US6
+- summary:: Upkeep shows where the record disagrees with the evidence, as a drift grid of authored against derived story state and lists of unclosed efforts and record gaps, each with a previewed fix an agent can apply.
+- status:: ready
+
+#### Acceptance Criteria
+
+- The drift grid crosses authored story status with derived delivery state, and each cell opens its exact list.
+- Unclosed lists landed efforts that are still planned or active, or complete with unchecked closure items. Record gaps lists efforts without governing specs or frozen scope, and open checks without an assignee.
+- A settle preview lists every story flip with the effort and pull request behind it before any request is sent.
+
+### US7 - Read an effort outcome first
+
+- id:: ^SPEC-0143-US7
+- summary:: An effort page leads with its outcome, position, gate track, pull requests, delivered stories, owed checks, and decisions, and keeps the plan, frozen scope, review ledger, and execution log behind progressive disclosure.
+- status:: ready
+
+#### Acceptance Criteria
+
+- Both effort forms render on one page through the shared interface fields.
+- A review ledger table renders as rounds with a small score line when the rounds carry numeric scores, and as plain prose otherwise.
+- The execution log is collapsed and read only when opened.
+
+### US8 - Navigate with the panel and trace
+
+- id:: ^SPEC-0143-US8
+- summary:: The panel finds any spec, story, or effort by id, title, or alias, shows context for the current record, and keeps recent visits, and a trace page follows one record across specs, stories, efforts, pull requests, and citing code.
+- status:: ready
+
+#### Acceptance Criteria
+
+- The panel never repeats the sidebar's area list. Its context block appears only on record pages, and Recent only after visits.
+- Trace shows hop columns either side of the focus record, capped per column with a count of the rest.
+
+### US9 - Give agents the same evidence
+
+- id:: ^SPEC-0143-US9
+- summary:: Module actions read the desk, work in flight, landing history, files at a ref, and drift, and preview then apply effort creation, closure, settling, and decision records, through views, agents, and the command line alike.
+- status:: ready
+
+#### Acceptance Criteria
+
+- `status`, `in-flight`, `history`, `show`, and `drift` return JSON with what was and was not read. `in-flight` finishes in a few seconds on a repository with hundreds of refs by skipping refs whose specs and efforts match the default branch.
+- `effort-new`, `effort-close`, `settle`, and `decision-record` default to a dry run that lists every edit, apply exactly that list, and refuse with reasons. `effort-close` refuses an empty Actual Delivered, unchecked closure items without a carry-forward note, and open checks without an assignee, and flips only stories frozen into that effort.
+- No action writes `plan-approved-by` or merges.
+- Views and scripts import one model module for positions, delivery states, ranking, and thresholds.
+
+### US10 - Route agent work through a short skill
+
+- id:: ^SPEC-0143-US10
+- summary:: The agentic-engineering skill is a short router that starts from the status action and routes to one reference per activity, covering specify, explore, effort, plan, implement, review, close, settle, and decide, with team tools named in policy tables.
+- status:: ready
+
+#### Acceptance Criteria
+
+- Old phase arguments still route.
+- One scored-rounds reference covers councils, review loops, and design hill climbs with a ledger row per round and a plateau stop rule.
+- `docs/engineering/review-and-approval.md` ships placeholder tables for the review stack, authorization phrases, and owed-check kinds, and the skill reads them instead of naming tools.
+
+### US11 - Install and upgrade safely
+
+- id:: ^SPEC-0143-US11
+- summary:: A fresh install, an upgraded repository, and an ejected starter all get the new experience, actions, and skill, and existing notes stay valid with no new validation findings.
+- status:: ready
+
+#### Acceptance Criteria
+
+- Ontology changes are additive: optional effort fields for pull requests, close date, owner, and follow-up; optional effort sections; typed frozen-scope relations; Decision items; and a DecisionLog type.
+- `rzm validate all` reports no new findings on an existing repository after upgrade.
+- Old stage view ids resolve for one release as hidden aliases of the new tabs.
+
+## Requirements
+
+- MUST derive positions and delivery states in one starter-owned model module shared by views and action scripts, and MUST show the authored status beside every derived one.
+- MUST compare branches with the default branch by path, bound the refs it reads, cache by ref tip, and say what was not read.
+- MUST keep every count linked to exactly the records it counts, and MUST omit tabs and charts the data cannot fill rather than render them empty.
+- MUST give every visual a table twin, a not-enough-data state, and keyboard access.
+- MUST NOT write records from views in this version. Write actions MUST preview their edits and MUST NOT write `plan-approved-by`.
+- MUST keep team tool names out of shipped defaults.
+- SHOULD keep idle Home reads to portfolio summaries and one in-flight action call.
+
+## Decisions
+
+- **D1 - Evidence places records; authored status is shown beside it**
+  - status:: accepted
+  - decided:: 2026-12-04
+  - question:: Should Delivery keep status buckets or derive positions?
+  - why:: Efforts live and close on branches, so buckets on the default branch are always empty or stale. Council round 1 (Astra, Neon, Fable) converged on derived positions.
+- **D2 - Views preview writes and hand off to agents in this version**
+  - status:: accepted
+  - decided:: 2026-12-04
+  - question:: Should the UI write owed checks and story status directly?
+  - why:: The app usually serves the default branch, so an in-place edit would leave uncommitted changes there. Marks with later landing are a recorded next direction.
+- **D3 - Keep the five spec types and both effort forms**
+  - status:: accepted
+  - decided:: 2026-12-04
+  - question:: Should the spec types collapse into one?
+  - why:: Retyping existing notes is a migration with no reader benefit; the views treat every spec type as one noun with a kind facet.
+
+## Open Questions
+
+- [TODO: Confirm with user] Settle this repository's 130 delivered-but-unsettled stories in one reviewed pull request using `settle`, after reviewing its preview.
+- [TODO: Confirm with user] Build "marks now, land later" (Matters-style direct marks with a scheduled landing pull request) as the next increment.
+
+## Documentation plan
+
+Update the starter's README and Delivery README, the skill and AGENTS block, the efforts and decisions READMEs, `docs/engineering/review-and-approval.md` placeholders, the CLI subsystem note if init behavior changes, and the changelog. Mark SPEC-0137 superseded with this spec as its successor.

@@ -3,8 +3,9 @@ type: ExperienceSpec
 id: SPEC-0137
 aliases: [SPEC-0137]
 summary: "A complete source-grounded Delivery experience for shaping specifications, selecting work, resuming efforts, and inspecting delivery evidence."
-spec-status: active
-last-updated: 2026-11-14
+spec-status: superseded
+successor: "[[agentic-engineering-delivery|SPEC-0143]]"
+last-updated: 2026-12-04
 ---
 
 # Agentic Engineering delivery experience
