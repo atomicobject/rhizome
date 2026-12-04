@@ -144,6 +144,8 @@ written:
   .rhizome/modules/agentic-engineering/views/delivery/lib/coverage.ts: 783e556f745c986c
   .rhizome/modules/agentic-engineering/views/delivery/lib/groups.ts: 194c5aed7a4bf084
   .rhizome/modules/agentic-engineering/views/delivery/lib/index.ts: dc39c6722000e750
+  .rhizome/modules/agentic-engineering/views/delivery/lib/model.mjs: 3e42aeb50bee1c82
+  .rhizome/modules/agentic-engineering/views/delivery/lib/model.test.mjs: 22a7ea4e1bca2250
   .rhizome/modules/agentic-engineering/views/delivery/lib/model.ts: 4676f88ff47a6d47
   .rhizome/modules/agentic-engineering/views/delivery/lib/prompts.ts: 7df93f7b742dc3b9
   .rhizome/modules/agentic-engineering/views/delivery/lib/scope.ts: f8ea51a602dc38f1

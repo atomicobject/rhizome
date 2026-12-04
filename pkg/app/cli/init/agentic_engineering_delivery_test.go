@@ -31,6 +31,7 @@ func TestAgenticEngineeringDeliveryLibrary(t *testing.T) {
 	tests, err := filepath.Glob("testdata/agentic-engineering/*.test.mjs")
 	require.NoError(t, err)
 	require.NotEmpty(t, tests)
+	tests = append(tests, "templates/starters/agentic-engineering/module/views/delivery/lib/model.test.mjs")
 	out, err := exec.Command(node, append([]string{"--experimental-strip-types", "--test"}, tests...)...).CombinedOutput()
 	require.NoError(t, err, "delivery library tests failed:\n%s", out)
 }
