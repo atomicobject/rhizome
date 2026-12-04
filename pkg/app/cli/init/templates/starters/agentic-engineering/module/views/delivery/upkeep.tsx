@@ -4,7 +4,7 @@
 // request per group and a quiet request per row.
 import { useEffect } from "react";
 import { Section, sectionStatus, useMarkReady, useViewParams } from "@rhizome/kit";
-import { driftGrid, liveEntry, upkeep } from "./lib/model.mjs";
+import { deliveredWith, driftGrid, liveEntry, upkeep } from "./lib/model.mjs";
 import { fixRecords, modelRequest, settleStories } from "./lib/requests.mjs";
 import { useDelivery, type Context } from "./data.tsx";
 import "./charts.css";
@@ -15,7 +15,6 @@ import {
   Notices,
   Page,
   RecordLink,
-  Request,
   RowRequest,
   StateMark,
   StoryLink,
@@ -28,15 +27,27 @@ import {
 
 type Fix = ReturnType<typeof upkeep>["drift"][number];
 
-/** The landed effort and pull request behind a delivered story. */
+/** The efforts that delivered a story and their pull requests, as settle cites them. */
 function behind(ctx: Context, storyId: string) {
-  const efforts = (ctx.frozenBy.get(storyId) ?? []).filter(
-    (e) => e.onDefault && e.status === "complete",
+  return (ctx.deliveredBy.get(storyId) ?? []).map((e) => ({
+    effort: e,
+    prs: deliveredWith(e, ctx).pullRequests,
+  }));
+}
+
+function By({ items }: { items: ReturnType<typeof behind> }) {
+  return (
+    <>
+      by{" "}
+      {items.map((b, i) => (
+        <span key={b.effort.path}>
+          {i > 0 ? ", " : ""}
+          <RecordLink path={b.effort.path}>{b.effort.name}</RecordLink>
+          {b.prs.length ? ` ${b.prs.join(" ")}` : ""}
+        </span>
+      ))}
+    </>
   );
-  return efforts.map((e) => {
-    const landing = ctx.history?.efforts?.[e.path];
-    return { effort: e, pr: landing?.pr ? `#${landing.pr}` : (e.pullRequests[0] ?? null) };
-  });
 }
 
 function SettleTab({ ctx, rows }: { ctx: Context; rows: Fix[] }) {
@@ -73,11 +84,24 @@ function SettleTab({ ctx, rows }: { ctx: Context; rows: Fix[] }) {
       </div>
       {[...bySpec].map(([specId, items]) => {
         const spec = ctx.specsById.get(specId);
+        const by = items.map((r) => behind(ctx, r.key));
+        const key = (b: ReturnType<typeof behind>) => b.map((x) => x.effort.path).join("|");
+        // What every row shares is said once, in the head.
+        const sharedBy = by.every((b) => key(b) === key(by[0]));
+        const status = (id: string) => ctx.storiesById.get(id)?.status ?? "";
+        const sharedStatus = items.every((r) => status(r.key) === status(items[0].key));
         return (
           <section key={specId} className="aed-group" aria-label={spec?.title ?? specId}>
             <h3 className="aed-group-head">
               {spec ? <RecordLink path={spec.path}>{spec.title}</RecordLink> : specId}
               <span className="aed-id">{specId}</span>
+              {(sharedBy || sharedStatus) && (
+                <span className="aed-muted aed-group-note">
+                  {sharedStatus ? `authored ${status(items[0].key)}` : ""}
+                  {sharedStatus && sharedBy && by[0].length ? " · " : ""}
+                  {sharedBy && by[0].length ? <By items={by[0]} /> : null}
+                </span>
+              )}
               <span className="aed-row-end">
                 <WritePreview
                   action="settle"
@@ -92,33 +116,26 @@ function SettleTab({ ctx, rows }: { ctx: Context; rows: Fix[] }) {
               </span>
             </h3>
             <ul className="aed-rows">
-              {items.map((r) => (
-                <li key={r.key}>
-                  <div className="aed-row-head">
-                    <StoryLink
-                      story={{ id: r.key, path: r.path }}
-                      specKind={spec?.kind}
-                      className="aed-title"
-                    >
-                      {r.title}
-                    </StoryLink>
-                    <span className="aed-id">{r.key}</span>
-                  </div>
-                  <div className="aed-row-meta">
-                    <StateMark
-                      state="delivered"
-                      label={`authored ${ctx.storiesById.get(r.key)?.status}`}
-                    />
-                    {behind(ctx, r.key).map((b) => (
-                      <span key={b.effort.path}>
-                        by{" "}
-                        <RecordLink path={b.effort.path} className="aed-pl">
-                          {b.effort.id}
-                        </RecordLink>
-                        {b.pr ? ` (${b.pr})` : ""}
-                      </span>
-                    ))}
-                  </div>
+              {items.map((r, i) => (
+                <li key={r.key} className="aed-row-head">
+                  <StateMark state="delivered" label="" />
+                  <StoryLink
+                    story={{ id: r.key, path: r.path }}
+                    specKind={spec?.kind}
+                    className="aed-title"
+                  >
+                    {r.title}
+                  </StoryLink>
+                  {!r.title.startsWith(r.key.replace(/^.*-(US\d+)$/, "$1")) && (
+                    <span className="aed-id">{r.key.replace(`${specId}-`, "")}</span>
+                  )}
+                  {(!sharedStatus || !sharedBy) && (
+                    <span className="aed-faint">
+                      {!sharedStatus ? `authored ${status(r.key)}` : ""}
+                      {!sharedStatus && !sharedBy && by[i].length ? " · " : ""}
+                      {!sharedBy && by[i].length ? <By items={by[i]} /> : null}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -264,31 +281,42 @@ function DriftTab({ ctx }: { ctx: Context }) {
 }
 
 /** How each kind of finding reads as a group, and what its one request asks for every record in it. */
-const KINDS: Record<string, { head: string; ask: string }> = {
+const KINDS: Record<string, { head: string; ask: string; verb: string }> = {
   "landed-open": {
     head: "Landed, still planned or active",
+    verb: "Close",
     ask: "each is on the default branch with an authored status other than complete. Close it with the effort-close action, or tell me what remains.",
   },
   "closure-unchecked": {
     head: "Complete, with closure items unchecked",
+    verb: "Finish",
     ask: "finish or carry forward the unchecked closure items in each.",
   },
   "no-frozen-scope": {
     head: "No governing spec or frozen stories",
+    verb: "Record scope for",
     ask: "record the frozen scope each delivered, labelled as retroactive.",
   },
   "scope-range": {
     head: "Frozen scope names a story range, so its stories are not read",
+    verb: "List stories for",
     ask: "list each story in the frozen range as its own link, labelled as retroactive.",
   },
   "no-pull-request": {
     head: "Complete, with no pull request on record",
+    verb: "Record PRs for",
     ask: "record the pull request that delivered each in pull-requests.",
   },
   "owed-no-assignee": {
     head: "Open checks with no assignee",
+    verb: "Assign",
     ask: "name who owes each open check with assignee:: (ask me who).",
   },
+};
+
+const rank = (kind: string) => {
+  const i = Object.keys(KINDS).indexOf(kind);
+  return i < 0 ? Infinity : i;
 };
 
 /** Findings grouped by reason: the head says it once and carries one request for the group. */
@@ -313,55 +341,64 @@ function FixList({
   return (
     <>
       <p className="aed-cap">{note}</p>
-      {[...byKind].map(([kind, items]) => {
-        const k = KINDS[kind] ?? { head: kind, ask: items[0].reason };
-        // A reason every row shares is said once, in the head.
-        const shared = items.every((r) => r.reason === items[0].reason);
-        const records = [...new Map(items.map((r) => [r.path, at(r).locator])).values()];
-        return (
-          <section key={kind} className="aed-group" aria-label={k.head}>
-            <h3 className="aed-group-head">
-              {k.head}
-              <span className="aed-muted">{items.length}</span>
-              <Request
-                text={fixRecords(records, k.ask, items[0].fix.route)}
-                label={items.length > 1 ? `Fix all ${items.length}` : undefined}
-              />
-            </h3>
-            {shared && items.length > 1 && <p className="aed-cap">{items[0].reason}</p>}
-            <ul className="aed-rows">
-              {items.map((r) => {
-                const { effort, locator } = at(r);
-                const ref = effort ? liveEntry(effort, ctx)?.ref.name : null;
-                const check = kind === "owed-no-assignee";
-                return (
-                  <li key={`${r.kind}:${r.key}`}>
-                    <div className="aed-row-head">
-                      <RecordLink path={r.path}>
-                        <InlineText
-                          text={check ? r.title.replace(/^\s*\*\*[^*]+\*\*\s*:?\s*/, "") : r.title}
-                        />
-                      </RecordLink>
-                      {effort && !check && <span className="aed-id">{effort.id}</span>}
-                      {ref && <span className="aed-id">also on {ref}</span>}
-                      <span className="aed-row-end">
-                        <RowRequest label="Fix this one" text={modelRequest(r.fix, [locator])} />
-                      </span>
-                    </div>
-                    {(!shared || items.length === 1) && (
-                      <p className="aed-row-meta">
-                        <span>
-                          <InlineText text={r.reason} />
+      {[...byKind]
+        .sort(([a], [b]) => rank(a) - rank(b))
+        .map(([kind, items]) => {
+          const k = KINDS[kind] ?? { head: kind, ask: items[0].reason, verb: "Fix" };
+          // A reason every row shares is said once, in the head.
+          const shared = items.every((r) => r.reason === items[0].reason);
+          const records = [...new Map(items.map((r) => [r.path, at(r).locator])).values()];
+          return (
+            <section key={kind} className="aed-group" aria-label={k.head}>
+              <h3 className="aed-group-head">
+                {k.head}
+                <span className="aed-muted">{items.length}</span>
+                <RowRequest
+                  shown
+                  text={fixRecords(records, k.ask, items[0].fix.route)}
+                  label={items.length > 1 ? `${k.verb} all ${items.length}` : `${k.verb} it`}
+                />
+              </h3>
+              {shared && items.length > 1 && <p className="aed-cap">{items[0].reason}</p>}
+              <ul className="aed-rows">
+                {items.map((r) => {
+                  const { effort, locator } = at(r);
+                  const ref = effort ? liveEntry(effort, ctx)?.ref.name : null;
+                  const check = kind === "owed-no-assignee";
+                  // The head names the reason; a closure row keeps only its count.
+                  const unchecked =
+                    kind === "closure-unchecked" ? /(\d+) closure item/.exec(r.reason)?.[1] : null;
+                  return (
+                    <li key={`${r.kind}:${r.key}`}>
+                      <div className="aed-row-head">
+                        <RecordLink path={r.path}>
+                          <InlineText
+                            text={
+                              check ? r.title.replace(/^\s*\*\*[^*]+\*\*\s*:?\s*/, "") : r.title
+                            }
+                          />
+                        </RecordLink>
+                        {effort && !check && <span className="aed-id">{effort.id}</span>}
+                        {ref && <span className="aed-id">also on {ref}</span>}
+                        {unchecked && <span className="aed-muted">{unchecked} unchecked</span>}
+                        <span className="aed-row-end">
+                          <RowRequest label="Fix this one" text={modelRequest(r.fix, [locator])} />
                         </span>
-                      </p>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        );
-      })}
+                      </div>
+                      {(!shared || items.length === 1) && !unchecked && (
+                        <p className="aed-row-meta">
+                          <span>
+                            <InlineText text={r.reason} />
+                          </span>
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          );
+        })}
     </>
   );
 }

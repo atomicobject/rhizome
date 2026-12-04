@@ -278,55 +278,55 @@ export function ShippedTab({ ctx }: { ctx: Context }) {
     const c = h?.closures?.[e.path]?.bulk ? h.closures[e.path] : h?.efforts?.[e.path];
     if (c?.bulk) bulk.set(c.sha, { why: c.bulk, n: (bulk.get(c.sha)?.n ?? 0) + 1 });
   }
-  if (!data.enough)
-    return (
-      <p className="aed-cap">
-        {plural(data.landed, "effort")} landed so far. {data.needs}
-      </p>
-    );
   return (
     <>
-      <figure>
-        <River ctx={ctx} data={data} />
-        <Legend />
-        <figcaption className="aed-cap">
-          One dot per effort in the week it landed, {plural(data.landed, "effort")} in all; the
-          number is the week's total, and dashed lines are release tags.
-          {bulk.size > 0 &&
-            ` ${[...bulk].map(([sha, b]) => `${plural(b.n, "effort")} came through ${b.why} (${sha.slice(0, 8)})`).join("; ")}, whose date is not when they landed, so closed-at or the commit that added them dates them instead.`}
-        </figcaption>
-        <details className="aed-twin">
-          <summary>About this chart</summary>
-          <p className="aed-cap">
-            A complete effort lands when the commit that closed it reached the default branch;
-            without one, the commit that added it, or its closed-at or created-at date, which the
-            tooltip names. Three or more empty weeks fold into one gap. Arrow keys move between
-            dots; Enter opens one.
-          </p>
-        </details>
-        <Twin>
-          <table className="aed-table">
-            <thead>
-              <tr>
-                <th>Week</th>
-                <th className="aed-r">Landed</th>
-                <th>Efforts</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.weeks.map((w) => (
-                <tr key={w.start}>
-                  <td data-label="Week">{day(w.start)}</td>
-                  <td data-label="Landed" className="aed-r">
-                    {w.efforts.length}
-                  </td>
-                  <td data-label="Efforts">{w.efforts.map((e) => e.name).join("; ")}</td>
+      {!data.enough ? (
+        <p className="aed-cap">
+          {plural(data.landed, "effort")} landed so far. The chart {data.needs.toLowerCase()}
+        </p>
+      ) : (
+        <figure>
+          <River ctx={ctx} data={data} />
+          <Legend />
+          <figcaption className="aed-cap">
+            One dot per effort in the week it landed, {plural(data.landed, "effort")} in all; the
+            number is the week's total, and dashed lines are release tags.
+            {bulk.size > 0 &&
+              ` ${[...bulk].map(([sha, b]) => `${plural(b.n, "effort")} came through ${b.why} (${sha.slice(0, 8)})`).join("; ")}, whose date is not when they landed, so closed-at or the commit that added them dates them instead.`}
+          </figcaption>
+          <details className="aed-twin">
+            <summary>About this chart</summary>
+            <p className="aed-cap">
+              A complete effort lands when the commit that closed it reached the default branch;
+              without one, the commit that added it, or its closed-at or created-at date, which the
+              tooltip names. Three or more empty weeks fold into one gap. Arrow keys move between
+              dots; Enter opens one.
+            </p>
+          </details>
+          <Twin>
+            <table className="aed-table">
+              <thead>
+                <tr>
+                  <th>Week</th>
+                  <th className="aed-r">Landed</th>
+                  <th>Efforts</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </Twin>
-      </figure>
+              </thead>
+              <tbody>
+                {data.weeks.map((w) => (
+                  <tr key={w.start}>
+                    <td data-label="Week">{day(w.start)}</td>
+                    <td data-label="Landed" className="aed-r">
+                      {w.efforts.length}
+                    </td>
+                    <td data-label="Efforts">{w.efforts.map((e) => e.name).join("; ")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Twin>
+        </figure>
+      )}
       <div className="aed-filters">
         {data.tags.length > 0 && (
           <Segmented

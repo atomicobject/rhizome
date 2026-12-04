@@ -25,6 +25,7 @@ import type { OwedRow } from "./owed.tsx";
 import {
   AreaHeader,
   EffortLink,
+  branchParams,
   GateTrack,
   InlineText,
   Notices,
@@ -40,7 +41,13 @@ import {
 } from "./parts.tsx";
 
 type Row = ReturnType<typeof needsYou>["rows"][number];
-type Target = { path?: string; ref?: string | null; url?: string; list?: string };
+type Target = {
+  path?: string;
+  ref?: string | null;
+  tip?: string | null;
+  url?: string;
+  list?: string;
+};
 
 /** Lists a rolled-up row opens: the area tab that holds exactly its records. */
 const LISTS: Record<string, { view: string; params: Record<string, string>; label: string }> = {
@@ -51,6 +58,16 @@ const LISTS: Record<string, { view: string; params: Record<string, string>; labe
     view: VIEW.work,
     params: { tab: "inflight", position: "in-review" },
     label: "Open the pull requests",
+  },
+  "merge-ready": {
+    view: VIEW.work,
+    params: { tab: "inflight", position: "in-review", state: "ready" },
+    label: "Open the pull requests ready to merge",
+  },
+  "pr-blocked": {
+    view: VIEW.work,
+    params: { tab: "inflight", position: "in-review", state: "blocked" },
+    label: "Open the pull requests not ready",
   },
   "landed-open": {
     view: VIEW.work,
@@ -110,7 +127,7 @@ function RowTarget({ ctx, row }: { ctx: Context; row: Row }) {
         Open the decision
       </RecordLink>
     ) : effort && !effort.onDefault && target.ref ? (
-      <ViewLink view={VIEW.branch} params={{ ref: target.ref, path: target.path }}>
+      <ViewLink view={VIEW.branch} params={branchParams(target.path, target.ref, target.tip)}>
         Open from {target.ref}
       </ViewLink>
     ) : (
@@ -339,7 +356,7 @@ function WaitingOnYou({ ctx, rows }: { ctx: Context; rows: FlightRow[] }) {
                     {r.refName && <span className="aed-id aed-sub">{r.refName}</span>}
                   </td>
                   <td data-label="Effort">
-                    <EffortLink effort={r.effort} refName={r.refName}>
+                    <EffortLink effort={r.effort} refName={r.refName} tip={r.tip}>
                       {r.effort.name}
                     </EffortLink>
                     <span className="aed-id aed-sub">{r.effort.id}</span>

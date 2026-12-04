@@ -19,7 +19,14 @@ import { openEffort, recordDecision, request } from "./lib/requests.mjs";
 import { useDelivery, type Context } from "./data.tsx";
 import { Locator, kindLabel } from "./atlas.tsx";
 import { questionsOf } from "./decisions.tsx";
-import { DecisionItems, Fold, MarkdownBody, refArg, type DecisionItem } from "./record-parts.tsx";
+import {
+  DecisionItems,
+  Fold,
+  LinkSource,
+  MarkdownBody,
+  refArg,
+  type DecisionItem,
+} from "./record-parts.tsx";
 import {
   EffortLink,
   Notices,
@@ -171,7 +178,7 @@ function Story({
               : (e.pullRequests[0] ?? null);
           return (
             <span key={e.path}>
-              <EffortLink effort={e} refName={entry?.ref.name}>
+              <EffortLink effort={e} refName={entry?.ref.name} tip={entry?.ref.tip}>
                 {e.name}
               </EffortLink>
               {pr ? ` ${pr}` : ""}
@@ -211,7 +218,10 @@ function Lineage({ ctx, specId }: { ctx: Context; specId: string }) {
         <p className="aed-cap">No effort has frozen a story from this spec.</p>
       </Section>
     );
-  const dates = row.efforts.map((e) => e.date).filter(Boolean).sort();
+  const dates = row.efforts
+    .map((e) => e.date)
+    .filter(Boolean)
+    .sort();
   return (
     <Section
       title="Efforts that touched it"
@@ -280,165 +290,169 @@ export default function SpecPage() {
       : [];
   return (
     <main className="aed-page">
-      <RecordPage
-        title={spec?.title ?? "Spec"}
-        wrapTitle
-        status={sectionStatus(own)}
-        what="this spec"
-        facts={
-          spec && (
-            <Facts>
-              <span className="rz-fact aed-id">{spec.id}</span>
-              <span className="rz-fact">
-                {kindLabel(spec.ref.typeName ?? (context.kind === "node" ? context.type : "Spec"))}{" "}
-                spec, <b>{spec.specStatus}</b>
-              </span>
-              <Fact value={stories.length}>{stories.length === 1 ? "story" : "stories"}</Fact>
-              {spec.lastUpdated && (
+      <LinkSource.Provider value={path || undefined}>
+        <RecordPage
+          title={spec?.title ?? "Spec"}
+          wrapTitle
+          status={sectionStatus(own)}
+          what="this spec"
+          facts={
+            spec && (
+              <Facts>
+                <span className="rz-fact aed-id">{spec.id}</span>
                 <span className="rz-fact">
-                  Updated <b>{day(spec.lastUpdated)}</b>
+                  {kindLabel(
+                    spec.ref.typeName ?? (context.kind === "node" ? context.type : "Spec"),
+                  )}{" "}
+                  spec, <b>{spec.specStatus}</b>
                 </span>
-              )}
-              {spec.successor && (
-                <span className="rz-fact">
-                  succeeded by{" "}
-                  <RecordLink path={spec.successor.ref?.notePath ?? ""} className="aed-pl">
-                    {spec.successor.id}
-                  </RecordLink>
-                </span>
-              )}
-            </Facts>
-          )
-        }
-        actions={
-          spec && (
-            <>
-              <ViewLink view={VIEW.trace} params={{ path }}>
-                Trace
-              </ViewLink>
-            </>
-          )
-        }
-        aside={
-          ctx && spec?.id ? (
-            <Section title="Where it sits" caption="Every spec by kind; this one is marked.">
-              <Locator ctx={ctx} specId={spec.id} />
-            </Section>
-          ) : null
-        }
-      >
-        {() =>
-          spec && (
-            <div className="aed-record">
-              <Notices items={notices} />
-              {spec.summary && <p className="aed-outcome">{spec.summary}</p>}
-              <div className="aed-acts">
-                <Request
-                  label="Revise"
-                  text={request({
-                    route: "specify",
-                    ask: "Help me revise this spec: ask what should change, then edit stories, criteria, and requirements on a branch.",
-                    records: [locator],
-                    write: true,
-                  })}
-                />
-              </div>
-              {ctx && spec.id && <Lineage ctx={ctx} specId={spec.id} />}
-              {stories.length > 0 && (
-                <Section
-                  title="Stories"
-                  caption={
-                    focusStory
-                      ? undefined
-                      : "Criteria fold under each story; a story opened from a link shows its own."
-                  }
-                  count={stories.length}
-                  controls={
-                    ready.length > 0 && (
-                      <Request
-                        text={openEffort(
-                          ready.map((s) => ({ id: s.id, title: s.title, path })),
-                          locator,
-                        )}
-                        label={`${ready.length} ready`}
-                      />
-                    )
-                  }
-                >
-                  <div className="aed-stories">
-                    {stories.map((s) => (
-                      <Story
-                        key={s.id}
-                        ctx={ctx}
-                        story={s}
-                        specPath={path}
-                        focused={s.id === focusStory}
-                      />
-                    ))}
-                  </div>
-                </Section>
-              )}
-              {decisions.length > 0 && (
-                <Section title="Decisions" count={decisions.length}>
-                  <DecisionItems items={decisions} focus={focusDecision} />
-                </Section>
-              )}
-              {questions.length > 0 && (
-                <Section
-                  title="Open questions"
-                  count={questions.length}
-                  controls={<Request text={recordDecision(locator, questions[0])} />}
-                >
-                  <ul className="aed-rows">
-                    {questions.map((q) => (
-                      <li key={q} className="aed-prose">
-                        {q}
-                      </li>
-                    ))}
-                  </ul>
-                </Section>
-              )}
-              <Fold title="Goals" body={spec.goals?.content} />
-              <Fold title="Non-goals" body={spec.nonGoals?.content} />
-              <Fold title="Requirements" body={spec.requirements?.content} />
-              <details className="aed-fold">
-                <summary>
-                  Ask for a change{" "}
-                  <span className="aed-muted">requests an agent drafts on a branch</span>
-                </summary>
-                <div className="aed-fold-body aed-acts">
+                <Fact value={stories.length}>{stories.length === 1 ? "story" : "stories"}</Fact>
+                {spec.lastUpdated && (
+                  <span className="rz-fact">
+                    Updated <b>{day(spec.lastUpdated)}</b>
+                  </span>
+                )}
+                {spec.successor && (
+                  <span className="rz-fact">
+                    succeeded by{" "}
+                    <RecordLink path={spec.successor.ref?.notePath ?? ""} className="aed-pl">
+                      {spec.successor.id}
+                    </RecordLink>
+                  </span>
+                )}
+              </Facts>
+            )
+          }
+          actions={
+            spec && (
+              <>
+                <ViewLink view={VIEW.trace} params={{ path }}>
+                  Trace
+                </ViewLink>
+              </>
+            )
+          }
+          aside={
+            ctx && spec?.id ? (
+              <Section title="Where it sits" caption="Every spec by kind; this one is marked.">
+                <Locator ctx={ctx} specId={spec.id} />
+              </Section>
+            ) : null
+          }
+        >
+          {() =>
+            spec && (
+              <div className="aed-record">
+                <Notices items={notices} />
+                {spec.summary && <p className="aed-outcome">{spec.summary}</p>}
+                <div className="aed-acts">
                   <Request
-                    label="Revise stories or criteria"
+                    label="Revise"
                     text={request({
                       route: "specify",
-                      ask: "Revise this spec's stories and acceptance criteria with me.",
+                      ask: "Help me revise this spec: ask what should change, then edit stories, criteria, and requirements on a branch.",
                       records: [locator],
                       write: true,
                     })}
                   />
-                  <Request label="Record a decision" text={recordDecision(locator, null)} />
-                  {spec.specStatus !== "superseded" && (
+                </div>
+                {ctx && spec.id && <Lineage ctx={ctx} specId={spec.id} />}
+                {stories.length > 0 && (
+                  <Section
+                    title="Stories"
+                    caption={
+                      focusStory
+                        ? undefined
+                        : "Criteria fold under each story; a story opened from a link shows its own."
+                    }
+                    count={stories.length}
+                    controls={
+                      ready.length > 0 && (
+                        <Request
+                          text={openEffort(
+                            ready.map((s) => ({ id: s.id, title: s.title, path })),
+                            locator,
+                          )}
+                          label={`${ready.length} ready`}
+                        />
+                      )
+                    }
+                  >
+                    <div className="aed-stories">
+                      {stories.map((s) => (
+                        <Story
+                          key={s.id}
+                          ctx={ctx}
+                          story={s}
+                          specPath={path}
+                          focused={s.id === focusStory}
+                        />
+                      ))}
+                    </div>
+                  </Section>
+                )}
+                {decisions.length > 0 && (
+                  <Section title="Decisions" count={decisions.length}>
+                    <DecisionItems items={decisions} focus={focusDecision} />
+                  </Section>
+                )}
+                {questions.length > 0 && (
+                  <Section
+                    title="Open questions"
+                    count={questions.length}
+                    controls={<Request text={recordDecision(locator, questions[0])} />}
+                  >
+                    <ul className="aed-rows">
+                      {questions.map((q) => (
+                        <li key={q} className="aed-prose">
+                          {q}
+                        </li>
+                      ))}
+                    </ul>
+                  </Section>
+                )}
+                <Fold title="Goals" body={spec.goals?.content} />
+                <Fold title="Non-goals" body={spec.nonGoals?.content} />
+                <Fold title="Requirements" body={spec.requirements?.content} />
+                <details className="aed-fold">
+                  <summary>
+                    Ask for a change{" "}
+                    <span className="aed-muted">requests an agent drafts on a branch</span>
+                  </summary>
+                  <div className="aed-fold-body aed-acts">
                     <Request
-                      label="Supersede this spec"
+                      label="Revise stories or criteria"
                       text={request({
                         route: "specify",
-                        ask: "Draft a successor spec for this one and mark this one superseded once I approve.",
+                        ask: "Revise this spec's stories and acceptance criteria with me.",
                         records: [locator],
                         write: true,
                       })}
                     />
-                  )}
-                </div>
-              </details>
-              {!stories.length && (
-                <p className="aed-cap">
-                  {plural(0, "story", "stories")}; this spec has no user stories section.
-                </p>
-              )}
-            </div>
-          )
-        }
-      </RecordPage>
+                    <Request label="Record a decision" text={recordDecision(locator, null)} />
+                    {spec.specStatus !== "superseded" && (
+                      <Request
+                        label="Supersede this spec"
+                        text={request({
+                          route: "specify",
+                          ask: "Draft a successor spec for this one and mark this one superseded once I approve.",
+                          records: [locator],
+                          write: true,
+                        })}
+                      />
+                    )}
+                  </div>
+                </details>
+                {!stories.length && (
+                  <p className="aed-cap">
+                    {plural(0, "story", "stories")}; this spec has no user stories section.
+                  </p>
+                )}
+              </div>
+            )
+          }
+        </RecordPage>
+      </LinkSource.Provider>
     </main>
   );
 }

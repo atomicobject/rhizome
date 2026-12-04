@@ -15,6 +15,7 @@ export type FlightRow = {
   effort: Effort;
   position: { key: string; label: string; reason: string };
   refName: string | null;
+  tip: string | null;
   pr: { number: number; url: string; isDraft: boolean } | null;
 };
 
@@ -25,7 +26,13 @@ export function flightRows(ctx: Context): FlightRow[] {
     .map((effort) => {
       const position = ctx.positions.get(effort.path) ?? effortPosition(effort, ctx);
       const entry = liveEntry(effort, ctx);
-      return { effort, position, refName: entry?.ref.name ?? null, pr: entry?.ref.pr ?? null };
+      return {
+        effort,
+        position,
+        refName: entry?.ref.name ?? null,
+        tip: entry?.ref.tip ?? null,
+        pr: entry?.ref.pr ?? null,
+      };
     })
     .filter((r) => order.includes(r.position.key))
     .sort((a, b) => order.indexOf(a.position.key) - order.indexOf(b.position.key));
@@ -47,11 +54,11 @@ function requestFor(r: FlightRow) {
 }
 
 export function FlightItem({ ctx, row }: { ctx: Context; row: FlightRow }) {
-  const { effort, position, refName, pr } = row;
+  const { effort, position, refName, tip, pr } = row;
   return (
     <li>
       <div className="aed-row-head">
-        <EffortLink effort={effort} refName={refName}>
+        <EffortLink effort={effort} refName={refName} tip={tip}>
           {effort.name}
         </EffortLink>
         <span className="aed-id">{effort.id}</span>

@@ -1,11 +1,27 @@
-// The Delivery panel (SPEC-0143 D2): find a spec, story, or effort by id or title; a context block
-// only on spec and effort pages; Recent after visits; and one closed Browse disclosure. It never
-// repeats the sidebar's area list. Recent lives in sessionStorage keyed by vault and experience.
+// The Delivery panel (SPEC-0143 D2): find a spec, story, or effort by id, title, or authored alias;
+// a context block only on spec and effort pages; Recent after visits; and one closed Browse
+// disclosure. It never repeats the sidebar's area list. Recent lives in sessionStorage keyed by vault
+// and experience.
 import { useEffect, useMemo, useState } from "react";
-import { getViewInvocation, useMarkReady, usePageNavigation, useViewLocation } from "@rhizome/kit";
-import { gateTrack, ledgerRows } from "./lib/model.mjs";
+import {
+  getViewInvocation,
+  useGraphQL,
+  useMarkReady,
+  usePageNavigation,
+  useViewLocation,
+} from "@rhizome/kit";
+import { gateTrack, ledgerRows, liveEntry } from "./lib/model.mjs";
 import { useDelivery, type Context } from "./data.tsx";
-import { GateTrack, STATE_LABEL, STATE_ORDER, VIEW, day, noteRef, plural } from "./parts.tsx";
+import {
+  GateTrack,
+  STATE_LABEL,
+  STATE_ORDER,
+  VIEW,
+  branchParams,
+  day,
+  noteRef,
+  plural,
+} from "./parts.tsx";
 import "./panel.css";
 
 /** An effort's opening day from its id (EFF-2026-12-04-00-41 → 4 Dec), which is shorter than the id. */
@@ -39,6 +55,30 @@ function readRecent(key: string): string[] {
   }
 }
 
+type AliasRead = { [root: string]: { ref?: { notePath: string }; frontmatter?: unknown }[] };
+
+/** Authored aliases by note path, read once a search starts. */
+function useAliases(enabled: boolean) {
+  const read = useGraphQL<AliasRead>(
+    `query AgenticEngineeringAliases {
+      specLike(first: 5000) { ... on Note { ref { notePath } frontmatter } }
+      effort(first: 5000) { ... on Note { ref { notePath } frontmatter } }
+    }`,
+    undefined,
+    { enabled, partial: true },
+  );
+  return useMemo(() => {
+    const out = new Map<string, string>();
+    for (const rows of Object.values(read.data ?? {}))
+      for (const r of rows ?? []) {
+        const fm = r.frontmatter as { aliases?: unknown } | null | undefined;
+        const aliases = Array.isArray(fm?.aliases) ? fm.aliases : fm?.aliases ? [fm.aliases] : [];
+        if (r.ref?.notePath && aliases.length) out.set(r.ref.notePath, aliases.join(" "));
+      }
+    return out;
+  }, [read.data]);
+}
+
 function index(ctx: Context): Hit[] {
   return [
     ...ctx.portfolio.specs.map((s) => ({
@@ -48,15 +88,13 @@ function index(ctx: Context): Hit[] {
       title: s.title,
       kind: "spec" as const,
     })),
-    ...ctx.efforts
-      .filter((e) => e.onDefault)
-      .map((e) => ({
-        key: e.path,
-        path: e.path,
-        id: e.id,
-        title: e.name,
-        kind: "effort" as const,
-      })),
+    ...ctx.efforts.map((e) => ({
+      key: e.path,
+      path: e.path,
+      id: e.id,
+      title: e.name,
+      kind: "effort" as const,
+    })),
     ...ctx.portfolio.stories.map((s) => ({
       key: s.id,
       path: s.path,
@@ -109,8 +147,9 @@ export default function DeliveryPanel() {
   const nav = usePageNavigation();
   const context = location.context;
   const path = context.kind === "node" ? context.ref.notePath : null;
-  const isEffort = context.kind === "node" && /^Effort(Note|Workspace)$/.test(context.type ?? "");
-  const { ctx, query } = useDelivery({ live: isEffort, history: false });
+  // A record page reads Git and history; the panel reads the same, so its context agrees with the page.
+  const isRecord = context.kind === "node";
+  const { ctx, query } = useDelivery({ live: isRecord, history: isRecord });
   const markReady = useMarkReady();
   useEffect(() => {
     if (ctx) markReady();
@@ -134,10 +173,26 @@ export default function DeliveryPanel() {
     });
   }, [here, key]);
   const q = find.trim().toLowerCase();
+  const aliases = useAliases(q.length > 0);
   const matches = q
-    ? hits.filter((h) => `${h.id} ${h.title}`.toLowerCase().includes(q)).slice(0, 10)
+    ? hits
+        .filter((h) =>
+          `${h.id} ${h.title} ${h.kind === "story" ? "" : (aliases.get(h.path) ?? "")}`
+            .toLowerCase()
+            .includes(q),
+        )
+        .slice(0, 10)
     : [];
   const open = (h: Hit) => {
+    const effort = h.kind === "effort" ? ctx?.effortsByPath.get(h.path) : null;
+    // An effort only on another branch is not indexed; it opens from the branch it was read on.
+    const entry = effort && ctx && !effort.onDefault ? liveEntry(effort, ctx) : null;
+    if (entry && !ctx?.portfolio.efforts.some((e) => e.path === h.path))
+      return nav.openView(
+        VIEW.branch,
+        { kind: "standalone" },
+        branchParams(h.path, entry.ref.name, entry.ref.tip),
+      );
     const spec =
       h.kind === "story" ? ctx?.specsById.get(ctx.storiesById.get(h.id)?.specId ?? "") : null;
     if (spec) {
@@ -157,16 +212,20 @@ export default function DeliveryPanel() {
     }
     nav.openNode(noteRef(h.path));
   };
-  const Row = ({ h }: { h: Hit }) => (
+  // Matches show the id that was searched for; Recent shows titles, with the id in the tooltip.
+  const Row = ({ h, ids = true }: { h: Hit; ids?: boolean }) => (
     <li>
       <button
         type="button"
         className="aep-row"
+        title={ids ? undefined : h.id}
         aria-current={h.key === path ? "page" : undefined}
         onClick={() => open(h)}
       >
         <span className="aep-name">{h.title}</span>
-        <span className="aep-aside">{h.kind === "effort" ? effortDay(h.id) : h.id}</span>
+        {(ids || h.kind === "effort") && (
+          <span className="aep-aside">{h.kind === "effort" ? effortDay(h.id) : h.id}</span>
+        )}
       </button>
     </li>
   );
@@ -235,7 +294,7 @@ export default function DeliveryPanel() {
           <h2 className="aep-head">Recent</h2>
           <ul className="aep-list">
             {shownRecent.map((h) => (
-              <Row key={h.key} h={h} />
+              <Row key={h.key} h={h} ids={false} />
             ))}
           </ul>
         </section>

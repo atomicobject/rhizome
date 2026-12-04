@@ -116,6 +116,26 @@ test("a cold-opened spec focuses the story in its URL and shows whole criteria",
   await capture(page, info, "spec-story");
 });
 
+test("criteria links open the notes they name, resolved from the spec", async ({ page }) => {
+  await page.goto(record(specPath, { story: "SPEC-9001-US1" }));
+  const f = content(page);
+  await f.getByRole("link", { name: "Recorded departure contract", exact: true }).click();
+  await expect(
+    f.getByRole("heading", { name: "Harbor active contract 5", exact: true, level: 1 }),
+  ).toBeVisible();
+
+  await page.goBack();
+  await f.getByRole("link", { name: "relative plan", exact: true }).click();
+
+  const plan = page.frameLocator(
+    'iframe[title="Interactive HTML note: docs/efforts/harbor-legacy/plan.html"]',
+  );
+
+  await expect(
+    plan.getByText("Inspect selected sources before implementation.", { exact: true }),
+  ).toBeVisible();
+});
+
 test("a spec request names its skill route and the spec", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto(record(specPath));
@@ -138,13 +158,25 @@ test("closing an effort runs as a preview and falls back to a request", async ({
   await capture(page, info, "effort-close-preview");
 });
 
-test("old stage ids open the tab that replaced them", async ({ page }) => {
-  await page.goto(area("stage.planned"));
+test("old stage bookmarks open the tab that replaced them", async ({ page }) => {
+  // The previous release mounted each stage on the Delivery group, so its bookmarks look like this.
+  const bookmark = (id: string) => `${home}?presentation=agentic-engineering.${id}`;
+  await page.goto(bookmark("stage.planned"));
   const f = content(page);
   await expect(f.getByRole("heading", { name: "Work", level: 1 })).toBeVisible();
   await expect(tab(f, "In flight")).toHaveAttribute("aria-selected", "true");
-  await page.goto(area("stage.ready"));
+  await page.goto(bookmark("stage.ready"));
   await expect(tab(f, "Next")).toHaveAttribute("aria-selected", "true");
+  // The generic alias was always standalone.
+  await page.goto(area("stage", { stage: "review" }));
+  await expect(tab(f, "Settle")).toHaveAttribute("aria-selected", "true");
+});
+
+test("Shipped lists landed efforts before there are enough to chart", async ({ page }) => {
+  await page.goto(area("work", { tab: "shipped" }));
+  const f = content(page);
+  await expect(f.getByText(/^1 effort landed so far\. The chart draws when 3/)).toBeVisible();
+  await expect(f.getByRole("link", { name: "Complete with unselected ready story" })).toBeVisible();
 });
 
 test("trace lists a spec's stories, criteria, and efforts", async ({ page }, info) => {

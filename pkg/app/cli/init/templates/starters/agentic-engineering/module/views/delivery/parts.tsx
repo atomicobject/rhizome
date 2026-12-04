@@ -235,21 +235,33 @@ export function RecordLink({
   );
 }
 
+/**
+ * The branch reader's params: the commit the live read saw, so a fork's `owner:branch` label or a
+ * local branch that moved since still opens that snapshot, and the ref name as its label.
+ */
+export const branchParams = (path: string, name: string, tip?: string | null) => ({
+  ref: tip || name,
+  name,
+  path,
+});
+
 /** An effort: indexed ones open their note; branch-only ones open the branch reader. */
 export function EffortLink({
   effort,
   refName,
+  tip,
   children,
 }: {
   effort: { path: string; form?: string; onDefault?: boolean };
   refName?: string | null;
+  tip?: string | null;
   children: ReactNode;
 }) {
   if (effort.onDefault === false && refName)
     return (
       <ViewLink
         view={VIEW.branch}
-        params={{ ref: refName, path: effort.path }}
+        params={branchParams(effort.path, refName, tip)}
         className="aed-title"
       >
         {children}
@@ -321,7 +333,7 @@ export function StateLegend({ states = STATE_ORDER }: { states?: readonly string
   );
 }
 
-type Gate = { key: string; label: string; state: string; detail: string };
+type Gate = { key: string; label: string; state: string; detail: string; next?: string };
 const GATE_CLASS: Record<string, string> = {
   filled: "aed-gate-yes",
   hollow: "aed-gate-no",
@@ -346,12 +358,16 @@ const NEXT: Record<string, string> = {
   landed: "land it",
   owed: "settle owed checks",
 };
-/** The first gate not yet met, in track order, as the step it needs; null when every read gate is met. */
+/**
+ * The first gate not yet met, in track order, as the step it needs; null when nothing is left. Once
+ * the work has landed, the change gates are history: closing it and settling its checks remain.
+ */
 export function nextGate(gates: Gate[]) {
-  // Once the work has landed, the gates before landing are history: only settling remains.
-  const at = gates.findIndex((x) => x.key === "landed" && x.state === "filled");
-  const g = gates.slice(Math.max(at, 0)).find((x) => x.state === "hollow");
-  return g ? (NEXT[g.key] ?? g.label.toLowerCase()) : null;
+  const landed = gates.some((x) => x.key === "landed" && x.state === "filled");
+  const g = landed
+    ? gates.find((x) => (x.key === "closed" || x.key === "owed") && x.state === "hollow")
+    : gates.find((x) => x.state === "hollow");
+  return g ? (g.next ?? NEXT[g.key] ?? g.label.toLowerCase()) : null;
 }
 
 /**
@@ -396,7 +412,15 @@ export function GateTrack({
           </span>
         ))}
       </span>
-      {next && <span className="aed-gate-next">{open ? `next: ${open}` : "gates met"}</span>}
+      {next && (
+        <span className="aed-gate-next">
+          {open
+            ? `next: ${open}`
+            : gates.some((g) => g.state === "hollow")
+              ? "landed"
+              : "nothing owed"}
+        </span>
+      )}
     </span>
   );
 }
