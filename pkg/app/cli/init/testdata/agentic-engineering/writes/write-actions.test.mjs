@@ -37,7 +37,7 @@ function repo({ gitInit = false } = {}) {
 }
 
 function sh(root, ...args) {
-  return execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' });
+  return execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: root, encoding: 'utf8' });
 }
 
 function action(root, name, input, now = NOW) {
@@ -496,4 +496,15 @@ test('write actions refuse the whole write set when source ownership marks a pat
   assert.match(ok(action(root, 'decision-record', decision)).refused[0], /source ownership/, 'an unreadable declaration refuses writes');
   writeFileSync(join(root, '.rhizome/source-ownership.yml'), 'sources:\n  - owner: Ops\n    reason: Runbooks live elsewhere.\n    paths: [docs/runbooks/**]\n');
   assert.equal(ok(action(root, 'decision-record', decision)).refused, undefined, 'paths owned elsewhere leave records writable');
+});
+
+test('write actions read a CRLF note and write it back as CRLF', () => {
+  const root = repo();
+  writeFileSync(join(root, PLANNED), read(root, PLANNED).replace(/\r?\n/g, '\r\n'));
+  apply(root, 'decision-record', { target: PLANNED, title: 'Board by row', status: 'proposed' });
+  apply(root, 'effort-close', { effort: PLANNED, 'carry-forward': 'deferred by Pat Lee' });
+  const after = read(root, PLANNED);
+  assert.doesNotMatch(after, /[^\r]\n/, 'every line still ends in CRLF');
+  assert.match(after, /\r\n## Decisions\r\n\r\n- Board by row\r\n {2}status:: proposed\r\n/);
+  assert.match(after, /^status: complete\r$/m);
 });

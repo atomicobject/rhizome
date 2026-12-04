@@ -24,7 +24,7 @@ func TestAgenticEngineeringPortfolioQueriesValidate(t *testing.T) {
 	model, err := filepath.Abs("templates/starters/agentic-engineering/module/views/delivery/lib/model.mjs")
 	require.NoError(t, err)
 	out, err := exec.Command(node, "--input-type=module", "-e",
-		`const m = await import(process.argv[1]); console.log(JSON.stringify({ portfolio: m.PORTFOLIO_QUERY, actionItems: m.ACTION_ITEMS_QUERY }))`,
+		`const m = await import((await import('node:url')).pathToFileURL(process.argv[1]).href); console.log(JSON.stringify({ portfolio: m.PORTFOLIO_QUERY, actionItems: m.ACTION_ITEMS_QUERY }))`,
 		model).Output()
 	require.NoError(t, err)
 	var queries struct{ Portfolio, ActionItems string }

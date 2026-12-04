@@ -13,10 +13,13 @@ import { show } from '../../templates/starters/agentic-engineering/module/script
 import { setupGaps, status } from '../../templates/starters/agentic-engineering/module/scripts/status.mjs';
 
 // Hermetic Git, and no gh on PATH so pull-request reads degrade instead of reaching the network.
-const gitPath = execFileSync('sh', ['-c', 'command -v git']).toString().trim();
+// On Windows, Git's cmd folder holds git.exe and no gh or rzm.
+const windows = process.platform === 'win32';
+const gitPath = execFileSync(windows ? 'where' : 'sh', windows ? ['git'] : ['-c', 'command -v git']).toString().split(/\r?\n/)[0].trim();
 const bin = mkdtempSync(join(tmpdir(), 'ae-bin-'));
-symlinkSync(gitPath, join(bin, 'git'));
-process.env.PATH = bin;
+if (!windows) symlinkSync(gitPath, join(bin, 'git'));
+process.env.PATH = windows ? dirname(gitPath) : bin;
+const shellStubs = windows && 'the fake gh and rzm are shell scripts';
 process.env.GIT_CONFIG_GLOBAL = '/dev/null';
 process.env.GIT_CONFIG_NOSYSTEM = '1';
 process.on('exit', () => rmSync(bin, { recursive: true, force: true }));
@@ -123,7 +126,7 @@ test('in-flight reports only unlanded record content, ignoring squash-merged bra
   }
 });
 
-test('in-flight: merge commits land, paths compare separately, and pull-request heads win over a stale local branch', async t => {
+test('in-flight: merge commits land, paths compare separately, and pull-request heads win over a stale local branch', { skip: shellStubs }, async t => {
   const { root, git, write, commit } = repo(t);
   write('docs/efforts/a.md', effort('EFF-A', 'active'));
   commit('start');
@@ -188,7 +191,7 @@ const fakeGh = (t, prs) => {
 };
 const pr = (number, headRefName, headRefOid) => ({ number, title: `PR ${number}`, url: `u${number}`, state: 'OPEN', headRefName, headRefOid, isCrossRepository: false, isDraft: false, statusCheckRollup: [] });
 
-test('in-flight: an unrelated merge does not stale a branch, and an open pull request is never stale', async t => {
+test('in-flight: an unrelated merge does not stale a branch, and an open pull request is never stale', { skip: shellStubs }, async t => {
   const { root, git, write, commit } = repo(t);
   write('docs/efforts/a.md', effort('EFF-A', 'active'));
   write('docs/specs/s.md', '---\nid: SPEC-0001\n---\n# S\n');
@@ -219,7 +222,7 @@ test('in-flight: an unrelated merge does not stale a branch, and an open pull re
   assert.equal(withPr.staleCount, 0);
 });
 
-test('in-flight: an unfetched pull-request head is unread, never read from a local branch', async t => {
+test('in-flight: an unfetched pull-request head is unread, never read from a local branch', { skip: shellStubs }, async t => {
   const { root, git, write, commit } = repo(t);
   write('docs/efforts/a.md', effort('EFF-A', 'active'));
   commit('start');
@@ -260,7 +263,7 @@ const fakeRzm = (t, efforts) => {
   t.after(() => rmSync(join(bin, 'rzm'), { force: true }));
 };
 
-test('status suggests no close for a branch copy older than the default branch\'s closure', async t => {
+test('status suggests no close for a branch copy older than the default branch\'s closure', { skip: shellStubs }, async t => {
   const { root, git, write, commit } = repo(t);
   write('docs/efforts/e.md', effort('EFF-E', 'active'));
   commit('start');
@@ -281,7 +284,7 @@ test('status suggests no close for a branch copy older than the default branch\'
   assert.notEqual(s.suggested.route, 'close');
 });
 
-test('a later commit that leaves the effort record alone does not reopen an effort the default branch closed', async t => {
+test('a later commit that leaves the effort record alone does not reopen an effort the default branch closed', { skip: shellStubs }, async t => {
   const { root, git, write, commit } = repo(t);
   write('docs/efforts/e.md', effort('EFF-E', 'active'));
   commit('start');
@@ -302,7 +305,7 @@ test('a later commit that leaves the effort record alone does not reopen an effo
   assert.deepEqual(s.branch.efforts, []);
 });
 
-test('status reads this checkout at HEAD when its pull request is at an older commit', async t => {
+test('status reads this checkout at HEAD when its pull request is at an older commit', { skip: shellStubs }, async t => {
   const { root, git, write, commit } = repo(t);
   write('docs/efforts/README.md', '# Efforts\n');
   commit('start');
@@ -322,7 +325,7 @@ test('status reads this checkout at HEAD when its pull request is at an older co
   assert.deepEqual([s.branch.efforts[0].branchStatus, s.branch.pr?.number, s.suggested.route], ['complete', 8, 'review']);
 });
 
-test('status lists no records for a checkout whose HEAD changes none, while its pull request does', async t => {
+test('status lists no records for a checkout whose HEAD changes none, while its pull request does', { skip: shellStubs }, async t => {
   const { root, git, write, commit } = repo(t);
   write('docs/efforts/README.md', '# Efforts\n');
   commit('start');

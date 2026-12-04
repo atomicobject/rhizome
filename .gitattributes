@@ -13,6 +13,7 @@ pkg/app/cli/init/testdata/ao-kb/** text eol=lf
 testdata/ao-kb/** text eol=lf
 testdata/ao-kb-model/** text eol=lf
 testdata/ao-kb-product/** text eol=lf
+testdata/agentic-engineering/** text eol=lf
 
 # Keep native desktop formatter input stable on Windows.
 desktop/** text=auto eol=lf
