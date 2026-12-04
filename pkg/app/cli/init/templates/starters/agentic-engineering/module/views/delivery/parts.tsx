@@ -1,6 +1,6 @@
 // Shared page parts: area anatomy, links that carry their scope, state marks, the gate track,
 // requests, and the write preview sheet. Every link here opens exactly what its label names.
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import {
   SendToChatButton,
@@ -12,6 +12,7 @@ import {
   workspaceViewHref,
 } from "@rhizome/kit";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@rhizome/ui";
+import { MessageSquare } from "lucide-react";
 import { applyPreview } from "./lib/requests.mjs";
 import "./delivery.css";
 import "./parts.css";
@@ -64,10 +65,19 @@ export function Page({ children, label }: { children: ReactNode; label?: string 
   );
 }
 
-export function AreaHeader({ title, children }: { title: string; children?: ReactNode }) {
+export function AreaHeader({
+  title,
+  hideTitle,
+  children,
+}: {
+  title: string;
+  /** The host already shows this title above the page (Home under the Delivery group header). */
+  hideTitle?: boolean;
+  children?: ReactNode;
+}) {
   return (
     <header className="aed-head">
-      <h1>{title}</h1>
+      <h1 className={hideTitle ? "aed-sr" : undefined}>{title}</h1>
       {children && <p>{children}</p>}
     </header>
   );
@@ -100,13 +110,40 @@ export function AreaTabs({ label, tabs, value }: { label: string; tabs: Tab[]; v
 /** The tab an old stage alias opens on; see stage.tsx. */
 export const AliasTab = createContext<string | undefined>(undefined);
 
-/** The chosen tab: the URL param, then an alias's configured tab, then the first available. */
+/**
+ * The chosen tab: the URL param, then an alias's configured tab, then the first tab with something
+ * in it, so an area never opens on an empty tab when another has rows.
+ */
 export function useTab(tabs: Tab[]) {
   const params = useViewParams();
   const configured = useViewConfiguration() as { tab?: unknown } | undefined;
   const alias = useContext(AliasTab);
   const wanted = typeof params.tab === "string" ? params.tab : (configured?.tab ?? alias);
-  return tabs.find((t) => t.value === wanted)?.value ?? tabs[0]?.value ?? "";
+  return (
+    tabs.find((t) => t.value === wanted)?.value ??
+    tabs.find((t) => t.count === undefined || t.count > 0)?.value ??
+    tabs[0]?.value ??
+    ""
+  );
+}
+
+const INLINE = /(`[^`]+`|\*\*[^*]+\*\*|\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\))/g;
+/** A title or check written in Markdown: `code` and **bold** render; wiki and Markdown links show their text. */
+export function InlineText({ text }: { text: string }) {
+  return (
+    <>
+      {String(text ?? "")
+        .split(INLINE)
+        .map((part, i) => {
+          if (i % 2 === 0) return part;
+          if (part.startsWith("`")) return <code key={i}>{part.slice(1, -1)}</code>;
+          if (part.startsWith("**")) return <strong key={i}>{part.slice(2, -2)}</strong>;
+          if (part.startsWith("[["))
+            return part.slice(2, -2).split("|").pop()!.split("#").pop()!.replace(/^\^/, "");
+          return part.slice(1, part.indexOf("]("));
+        })}
+    </>
+  );
 }
 
 export function Notices({ items }: { items: string[] }) {
@@ -292,33 +329,130 @@ const GATE_CLASS: Record<string, string> = {
 };
 const GATE_WORD: Record<string, string> = { filled: "yes", hollow: "no", unknown: "not read" };
 
-/** Eight marks in a row; the label lists every gate so the marks are never colour or shape alone. */
-export function GateTrack({ gates, full }: { gates: Gate[]; full?: boolean }) {
+const GATE_GROUPS = [
+  ["scope", "approval", "closed"],
+  ["pr", "checks", "review"],
+  ["landed", "owed"],
+];
+const dated = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (d) => day(d));
+
+const NEXT: Record<string, string> = {
+  scope: "freeze the scope",
+  approval: "record plan approval",
+  closed: "close the effort",
+  pr: "open a pull request",
+  checks: "pass checks",
+  review: "settle review",
+  landed: "land it",
+  owed: "settle owed checks",
+};
+/** The first gate not yet met, in track order, as the step it needs; null when every read gate is met. */
+export function nextGate(gates: Gate[]) {
+  // Once the work has landed, the gates before landing are history: only settling remains.
+  const at = gates.findIndex((x) => x.key === "landed" && x.state === "filled");
+  const g = gates.slice(Math.max(at, 0)).find((x) => x.state === "hollow");
+  return g ? (NEXT[g.key] ?? g.label.toLowerCase()) : null;
+}
+
+/**
+ * Eight marks in three clusters (plan, change, landing); the label lists every gate so the marks
+ * are never colour or shape alone. `next` follows the marks with the first gate still open, in
+ * words. The full form is a two-column list, in track order down each column.
+ */
+export function GateTrack({
+  gates,
+  full,
+  next,
+}: {
+  gates: Gate[];
+  full?: boolean;
+  next?: boolean;
+}) {
   if (full)
     return (
-      <div className="aed-gates-full" role="list" aria-label="Gate track">
+      <ul className="aed-gates-full" aria-label="Gate track">
         {gates.map((g) => (
-          <span key={g.key} role="listitem" data-gate={GATE_WORD[g.state]}>
+          <li key={g.key} data-gate={GATE_WORD[g.state]}>
             <i className={`aed-gate ${GATE_CLASS[g.state]}`} aria-hidden="true" />
             <span>
-              {g.label}
-              <span className="aed-faint"> · {g.detail}</span>
+              <span className="aed-gate-name">{g.label}</span>
+              <span className="aed-faint"> · {dated(g.detail)}</span>
             </span>
+          </li>
+        ))}
+      </ul>
+    );
+  const text = gates.map((g) => `${g.label}: ${dated(g.detail)}`).join("; ");
+  const open = next ? nextGate(gates) : null;
+  return (
+    <span className="aed-gates-line">
+      <span className="aed-gates" role="img" aria-label={text} title={text.replace(/; /g, "\n")}>
+        {GATE_GROUPS.map((keys) => (
+          <span key={keys[0]} className="aed-gate-group">
+            {keys.map((k) => {
+              const g = gates.find((x) => x.key === k);
+              return g ? <i key={k} className={`aed-gate ${GATE_CLASS[g.state]}`} /> : null;
+            })}
           </span>
         ))}
-      </div>
-    );
-  const text = gates.map((g) => `${g.label}: ${g.detail}`).join("; ");
-  return (
-    <span className="aed-gates" role="img" aria-label={text} title={text.replace(/; /g, "\n")}>
-      {gates.map((g) => (
-        <i key={g.key} className={`aed-gate ${GATE_CLASS[g.state]}`} />
-      ))}
+      </span>
+      {next && <span className="aed-gate-next">{open ? `next: ${open}` : "gates met"}</span>}
     </span>
   );
 }
 
 // ---- Requests and previews ----
+
+/**
+ * The quiet request for one row: a text button naming its action. Rows show it on hover or focus,
+ * and always on touch screens and narrow pages (parts.css); `shown` keeps it visible. It drafts the
+ * request in Rhizome chat, or copies it where there is no chat.
+ */
+export function RowRequest({
+  text,
+  label,
+  draft = true,
+  shown,
+}: {
+  text: string | (() => Promise<string>);
+  label: string;
+  draft?: boolean;
+  shown?: boolean;
+}) {
+  const nav = usePageNavigation();
+  const [said, setSaid] = useState<string | null>(null);
+  useEffect(() => {
+    if (!said) return;
+    const t = setTimeout(() => setSaid(null), 2500);
+    return () => clearTimeout(t);
+  }, [said]);
+  async function run() {
+    let request = "";
+    try {
+      request = typeof text === "function" ? await text() : text;
+      await nav.sendToChat(request, { mode: draft ? "draft" : "send" });
+      setSaid(draft ? "Drafted in chat" : "Sent to chat");
+    } catch {
+      try {
+        await navigator.clipboard.writeText(request);
+        setSaid("Copied the request");
+      } catch {
+        setSaid("Could not copy the request");
+      }
+    }
+  }
+  return (
+    <button
+      type="button"
+      className={`aed-row-req${shown ? " aed-row-req-on" : ""}`}
+      onClick={run}
+      title={draft ? "Draft this request in Rhizome chat" : "Send this request to Rhizome chat"}
+    >
+      <MessageSquare aria-hidden="true" size={13} strokeWidth={1.75} />
+      <span aria-live="polite">{said ?? label}</span>
+    </button>
+  );
+}
 
 /** A request for an agent. Record-changing requests open as drafts the person finishes. */
 export function Request({

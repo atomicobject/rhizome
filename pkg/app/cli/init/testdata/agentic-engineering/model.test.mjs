@@ -192,16 +192,30 @@ test('needsYou ranks fixed-priority signals and filters by user', () => {
   assert.ok(ada.checkedSignals.every(s => s.read));
 });
 
-test('needsYou caps rows and reports what it could not read', () => {
+test('needsYou rolls a long signal into one row that opens its list, and reports what it could not read', () => {
   const many = structuredClone(DATA);
   for (let i = 0; i < 10; i++) many.decision.push({ status: 'proposed', title: `Q${i}`, by: null, ref: node('docs/specs/booking.md', `q${i}`) });
   const ctx = m.buildContext(m.normalizePortfolio(many), null, null, { now: NOW });
   const out = m.needsYou(ctx);
-  assert.equal(out.rows.length, m.NEEDS_YOU_LIMIT);
-  assert.ok(out.hidden > 0);
+  const decisions = out.rows.filter(r => r.signal === 'decision');
+  assert.deepEqual(decisions.map(r => [r.title, r.count, r.target.list]), [['12 decisions waiting on you', 12, 'decisions']]);
+  assert.match(decisions[0].reason, /, and 9 more\.$/);
+  assert.equal(out.checkedSignals.find(s => s.signal === 'decision').count, 12, 'counts are items, not rows');
+  assert.ok(out.rows.length <= m.NEEDS_YOU_LIMIT);
   const merge = out.checkedSignals.find(s => s.signal === 'merge-ready');
   assert.equal(merge.read, false);
   assert.equal(out.checkedSignals.find(s => s.signal === 'quiet-branch').reason, 'branch state not read');
+});
+
+test('needsYou groups an effort\'s owed checks into one row', () => {
+  const data = structuredClone(DATA);
+  data.actionItem.push({ done: false, due: null, assignee: null, title: '**Live run**: book on a real account', ref: node('docs/efforts/e4.md', 'item-11') });
+  const ctx = m.buildContext(m.normalizePortfolio(data), LIVE, HISTORY, { now: NOW });
+  const owed = m.needsYou(ctx).rows.filter(r => r.signal === 'owed');
+  assert.equal(owed.length, 1);
+  assert.equal(owed[0].title, effort(ctx, 'EFF-4').name);
+  assert.match(owed[0].reason, /^2 checks owed for EFF-4, 2 overdue: 1 click-through, 1 live run\.$/);
+  assert.equal(owed[0].count, 2);
 });
 
 test('blocked pull requests name the blocking fact', () => {

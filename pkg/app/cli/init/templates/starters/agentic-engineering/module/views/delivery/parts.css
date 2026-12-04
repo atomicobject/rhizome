@@ -24,6 +24,10 @@
 button.aed-fact {
   cursor: pointer;
 }
+.aed-fact-zero .aed-fact-value {
+  color: var(--text-faint);
+  font-weight: 500;
+}
 .aed-fact dt,
 .aed-fact-label {
   font: 500 13px/1.35 var(--font-sans);
@@ -34,8 +38,7 @@ button.aed-fact {
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
-button.aed-fact:hover .aed-fact-value,
-button.aed-fact:focus-visible .aed-fact-value {
+.aed-fact:is(a, button):is(:hover, :focus-visible) .aed-fact-value {
   color: var(--link);
   text-decoration: underline;
   text-decoration-color: var(--link-line);
@@ -47,6 +50,12 @@ button.aed-fact:focus-visible .aed-fact-value {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.aed-fact-wide .aed-fact-sub {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
 }
 
 /* ---- Numbered moves (Needs you) ---- */
@@ -72,6 +81,14 @@ button.aed-fact:focus-visible .aed-fact-value {
   -webkit-line-clamp: 2;
   font-size: 14px;
   font-weight: 500;
+}
+.aed-move-title code,
+.aed-move-reason code,
+.aed-rows code {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--surface-sunk);
+  font: 0.9em var(--font-mono);
 }
 .aed-move-reason {
   margin-top: 3px;
@@ -118,7 +135,13 @@ button.aed-fact:focus-visible .aed-fact-value {
   margin-left: auto;
 }
 .aed-group + .aed-group {
-  margin-top: 18px;
+  margin-top: 22px;
+}
+.aed-group > .aed-rows {
+  padding-left: 12px;
+}
+.aed-group-head .aed-title {
+  font-weight: 600;
 }
 .aed-group-head {
   display: flex;
@@ -210,6 +233,11 @@ button.aed-fact:focus-visible .aed-fact-value {
   }
 }
 
+.aed-waiting .aed-id {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
 /* ---- Marks: delivery states and positions, always beside a label or naming one ---- */
 .aed-mark {
   display: inline-block;
@@ -254,19 +282,38 @@ button.aed-fact:focus-visible .aed-fact-value {
   font-size: 12px;
   color: var(--text-muted);
 }
+.aed-legend-lg {
+  font-size: 14px;
+}
 .aed-legend > span {
   display: inline-flex;
   align-items: center;
   white-space: nowrap;
 }
 
-/* ---- Gate track: eight marks, filled / hollow / dash, each with a text label ---- */
-.aed-gates {
+/* ---- Gate track: eight marks in three clusters (plan, change, landing), each with a text label ---- */
+.aed-gates-line {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 3px;
+  gap: 2px 8px;
   vertical-align: middle;
+}
+.aed-gates {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  vertical-align: middle;
+}
+.aed-gate-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.aed-gate-next {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 .aed-gate {
   display: inline-block;
@@ -288,16 +335,21 @@ button.aed-fact:focus-visible .aed-fact-value {
   border-radius: 1px;
   background: var(--aed-muted-mark);
 }
+/* The full track reads down two columns in track order: plan and change gates, then the rest. */
 .aed-gates-full {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 4px 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(4, auto);
+  grid-auto-flow: column;
+  gap: 5px 24px;
+  max-width: 760px;
   font-size: 13px;
 }
-.aed-gates-full > span {
-  display: inline-flex;
+.aed-gates-full > li {
+  display: flex;
   align-items: flex-start;
-  gap: 7px;
+  gap: 8px;
+  min-width: 0;
   color: var(--text-muted);
 }
 .aed-gates-full .aed-gate {
@@ -306,9 +358,15 @@ button.aed-fact:focus-visible .aed-fact-value {
 .aed-gates-full .aed-gate-unknown {
   margin-top: 8px;
 }
-.aed-gates-full .aed-gate-yes + span,
-.aed-gates-full [data-gate="yes"] {
+.aed-gates-full [data-gate="yes"] .aed-gate-name {
   color: var(--text);
+}
+@container delivery (max-width: 559px) {
+  .aed-gates-full {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-flow: row;
+  }
 }
 
 /* ---- Buttons, requests and the preview sheet ---- */
@@ -337,6 +395,48 @@ button.aed-fact:focus-visible .aed-fact-value {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+/* The quiet per-row request: a text action, shown when its row is pointed at or focused, and
+   always on touch screens and narrow pages, where there is no hover. */
+.aed-row-req {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 500 13px/1.4 var(--font-sans);
+  color: var(--link);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.aed-row-req:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 3px;
+}
+.aed-row-req svg {
+  flex: none;
+  opacity: 0.8;
+}
+:is(li, tr, .aed-group-head):not(:hover, :focus-within) .aed-row-req:not(.aed-row-req-on) {
+  opacity: 0;
+}
+@media (hover: none) {
+  .aed-row-req {
+    opacity: 1 !important;
+  }
+}
+@container delivery (max-width: 639px) {
+  .aed-row-req {
+    opacity: 1 !important;
+  }
+}
+.aed-row-meta > .aed-row-req,
+.aed-group-head > .aed-row-req,
+.aed-group-head > .aed-request {
+  margin-left: auto;
 }
 .aed-sheet {
   display: grid;
@@ -380,5 +480,28 @@ button.aed-fact:focus-visible .aed-fact-value {
   .aed-table tbody tr,
   .aed-btn {
     transition: background-color 120ms;
+  }
+}
+
+/* Open questions: the head and its questions share the prose measure, each question with its request beside it. */
+.aed-questions {
+  max-width: calc(80ch + 150px);
+}
+.aed-questions .aed-row-head {
+  flex-wrap: nowrap;
+  align-items: start;
+  gap: 16px;
+}
+.aed-questions .aed-prose {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.aed-questions .aed-row-end {
+  flex: none;
+  padding-top: 2px;
+}
+@container delivery (max-width: 639px) {
+  .aed-questions .aed-row-head {
+    flex-wrap: wrap;
   }
 }

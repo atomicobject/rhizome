@@ -6,9 +6,13 @@ import {
   WRITE_GUARD,
   applyPreview,
   closeEffort,
+  fixRecord,
+  fixRecords,
   locator,
   modelRequest,
   openEffort,
+  owedCheck,
+  owedChecksOn,
   request,
   reviewChange,
   settleStories,
@@ -46,6 +50,19 @@ test("record-changing requests carry the write guard and list every record", () 
   assert.match(text, /Scope: SPEC-1/);
   assert.ok(text.includes(WRITE_GUARD));
   assert.match(closeEffort(effort), /effort-close/);
+});
+
+test("a group's one request names every record or check in it, and one item asks as its row would", () => {
+  const other = { id: "EFF-2", title: "Quay", path: "docs/efforts/quay.md" };
+  const fix = fixRecords([effort, other], "record the pull request.", "close");
+  assert.match(fix, /Fix these 2 records/);
+  assert.match(fix, /- EFF-1 "Harbor" \(docs\/efforts\/harbor\.md\)\n- EFF-2 "Quay"/);
+  assert.ok(fix.includes(WRITE_GUARD));
+  assert.equal(fixRecords([effort], "x", "close"), fixRecord(effort, "x", "close"));
+  const owed = owedChecksOn(effort, ["Click through setup", "Run the soak"]);
+  assert.match(owed, /the 2 owed checks/);
+  assert.match(owed, /"Click through setup"; "Run the soak"/);
+  assert.equal(owedChecksOn(effort, ["Run the soak"]), owedCheck(effort, "Run the soak", null));
 });
 
 test("review requests stay read-only and name the pull request", () => {

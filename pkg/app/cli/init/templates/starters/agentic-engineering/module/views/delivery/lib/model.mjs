@@ -11,7 +11,7 @@
  *   ACTION_ITEMS_QUERY, ACTION_ITEMS_ROOTS
  *                                       Owed checks, read separately because the action-items add-on is optional: run it
  *                                       beside PORTFOLIO_QUERY, tolerate its failure, and pass `{ ...portfolio, actionItem }`.
- *   QUIET_BRANCH_DAYS, OWED_OVERDUE_DAYS, NEEDS_YOU_LIMIT, RELEASE_WINDOW_DAYS, CADENCE_MIN_EFFORTS
+ *   QUIET_BRANCH_DAYS, OWED_OVERDUE_DAYS, NEEDS_YOU_LIMIT, NEEDS_YOU_PER_SIGNAL, RELEASE_WINDOW_DAYS, CADENCE_MIN_EFFORTS
  *   normalizePortfolio(data)            GraphQL `data` → { specs, stories, efforts, decisions, actionItems, owedRead }; owedRead
  *                                       is false when `data.actionItem` is absent (owed checks unread, not zero).
  *   buildContext(portfolio, live?, history?, { now?, owedReason? })
@@ -21,7 +21,9 @@
  *                                       to-settle | done | archived. First match wins. `entry` ({ ref, snapshot }) reads
  *                                       one branch's copy instead of the open-PR-or-newest one.
  *   storyState(story, ctx)              { key, label, reason }: satisfied | delivered | in-flight | ready | draft.
- *   needsYou(ctx, { user? })            { rows ≤ NEEDS_YOU_LIMIT of { signal, key, title, reason, target, request },
+ *   needsYou(ctx, { user? })            { rows ≤ NEEDS_YOU_LIMIT of { signal, key, title, reason, target, request, count? },
+ *                                         owed checks one row per effort, and a signal with more than NEEDS_YOU_PER_SIGNAL
+ *                                         rows rolled into one row whose target is its list ({ list }),
  *                                         checkedSignals, hidden }.
  *   readyBySpec(ctx)                    Ready stories in no effort, grouped by spec; retired specs left out.
  *   ledgerRows(ctx)  driftGrid(ctx)  gateTrack(effort, ctx, entry?)  cadence(ctx)  upkeep(ctx)  releaseWindow(ctx)
@@ -42,6 +44,8 @@
 export const QUIET_BRANCH_DAYS = 7;
 export const OWED_OVERDUE_DAYS = 14;
 export const NEEDS_YOU_LIMIT = 7;
+/** A Needs-you signal with more rows than this rolls up into one row that opens its list. */
+export const NEEDS_YOU_PER_SIGNAL = 2;
 export const RELEASE_WINDOW_DAYS = 14;
 export const CADENCE_MIN_EFFORTS = 3;
 
@@ -510,7 +514,7 @@ export function readyBySpec(ctx) {
 
 const prOf = (effort, ctx) => liveEntry(effort, ctx)?.ref.pr ?? null;
 
-function prBlockers(pr, snapshotStatus) {
+export function prBlockers(pr, snapshotStatus) {
   const out = [];
   if (pr.isDraft) out.push('it is a draft');
   if (pr.checks === 'failing') out.push('checks are failing');
@@ -545,52 +549,68 @@ export function needsYou(ctx, opts = {}) {
   for (const { e, pr, entry } of ready) {
     all.push({ signal: 'merge-ready', key: `merge-ready:${e.path}`, title: e.name,
       reason: `PR #${pr.number} on ${entry.ref.name}: checks ${pr.checks}, review ${(pr.reviewDecision ?? 'not required').toLowerCase().replace('_', ' ')}, effort closed on the branch.`,
-      target: { path: e.path, ref: entry.ref.name, url: pr.url }, request: route('review', `Confirm PR #${pr.number} (${e.path} on ${entry.ref.name}) is ready to merge, then report what is left for me.`) });
+      short: `#${pr.number}`, target: { path: e.path, ref: entry.ref.name, url: pr.url }, request: route('review', `Confirm PR #${pr.number} (${e.path} on ${entry.ref.name}) is ready to merge, then report what is left for me.`) });
   }
   const waiting = ctx.portfolio.decisions.filter(d => d.status === 'proposed' && personMatches(d.by, user));
   for (const d of waiting) {
     all.push({ signal: 'decision', key: `decision:${d.ref}`, title: d.heading,
       reason: `Proposed in ${d.path}${d.by ? `, waiting on ${d.by.name}` : ', no one named'}${d.question ? `: ${d.question}` : ''}.`,
-      target: { path: d.path, ref: d.ref }, request: route('decide', `Help me decide "${d.heading}" in ${d.path}. Show the options and the decisions it touches; record only what I choose.`) });
+      short: `"${d.heading}"`, target: { path: d.path, ref: d.ref }, request: route('decide', `Help me decide "${d.heading}" in ${d.path}. Show the options and the decisions it touches; record only what I choose.`) });
   }
-  const owedRows = [];
+  // Owed checks: one row per effort, overdue efforts first; a lone check keeps its own words.
+  const owedItems = [];
+  const owedGroups = [];
   for (const [path, items] of ctx.owedByEffort) {
     const e = ctx.effortsByPath.get(path);
     if (!e || !e.onDefault || IN_FLIGHT.has(ctx.positions.get(path)?.key ?? '')) continue;
     const landed = landingOf(e, ctx)?.date ?? e.closedAt ?? e.createdAt;
-    for (const a of items) {
-      if (!personMatches(a.assignee, user)) continue;
+    const mineHere = items.filter(a => personMatches(a.assignee, user)).map(a => ({
+      a,
       // A due date is a calendar day: overdue from the day after it.
-      const overdue = a.due ? String(a.due).slice(0, 10) < ctx.now.toISOString().slice(0, 10) : landed ? days(landed, ctx.now.getTime()) >= OWED_OVERDUE_DAYS : false;
-      owedRows.push({ overdue, at: a.due ?? landed ?? '', row: { signal: 'owed', key: `owed:${a.ref}`, title: a.title.replace(/^\s*\*\*[^*]+\*\*\s*:?\s*/, ''),
+      overdue: a.due ? String(a.due).slice(0, 10) < ctx.now.toISOString().slice(0, 10) : landed ? days(landed, ctx.now.getTime()) >= OWED_OVERDUE_DAYS : false,
+      at: a.due ?? landed ?? '',
+    }));
+    if (!mineHere.length) continue;
+    owedItems.push(...mineHere.map(x => ({ ...x, e })));
+    const overdue = mineHere.filter(x => x.overdue).length;
+    const at = mineHere.map(x => String(x.at)).sort()[0];
+    const route1 = route('settle', mineHere.length === 1
+      ? `Help me settle the owed ${mineHere[0].a.kind} "${mineHere[0].a.title}" in ${path}; I will confirm it is done.`
+      : `Help me settle the ${mineHere.length} owed checks in ${path}, one at a time; I will confirm each one that is done.`);
+    const a = mineHere[0].a;
+    const row = mineHere.length === 1
+      ? { signal: 'owed', key: `owed:${a.ref}`, title: a.title.replace(/^\s*\*\*[^*]+\*\*\s*:?\s*/, ''),
         reason: `${a.kind[0].toUpperCase()}${a.kind.slice(1)} owed for ${e.id}${a.assignee ? `, assigned to ${a.assignee.name}` : ''}${a.due ? `, due ${a.due}` : ''}${overdue ? ' (overdue)' : ''}.`,
-        target: { path, ref: a.ref }, request: route('settle', `Help me settle the owed ${a.kind} "${a.title}" in ${path}; I will confirm it is done.`) } });
-    }
+        target: { path, ref: a.ref }, request: route1, count: 1, short: e.name }
+      : { signal: 'owed', key: `owed:${path}`, title: e.name,
+        reason: `${plural(mineHere.length, 'check')} owed for ${e.id}${overdue ? `, ${overdue} overdue` : ''}: ${kindsOf(mineHere.map(x => x.a.kind))}.`,
+        target: { path }, request: route1, count: mineHere.length, short: e.name };
+    owedGroups.push({ overdue: overdue > 0, at, row });
   }
-  owedRows.sort((a, b) => Number(b.overdue) - Number(a.overdue) || String(a.at).localeCompare(String(b.at)));
-  all.push(...owedRows.map(x => x.row));
+  owedGroups.sort((a, b) => Number(b.overdue) - Number(a.overdue) || String(a.at).localeCompare(String(b.at)));
+  all.push(...owedGroups.map(x => x.row));
   for (const { e, pr, entry, blockers } of blocked) {
     const closeFirst = blockers.some(b => b.includes('effort'));
-    all.push({ signal: 'pr-blocked', key: `pr-blocked:${e.path}`, title: e.name, reason: `PR #${pr.number} on ${entry.ref.name}: ${blockers.join(', ')}.`,
+    all.push({ signal: 'pr-blocked', key: `pr-blocked:${e.path}`, title: e.name, reason: `PR #${pr.number} on ${entry.ref.name}: ${blockers.join(', ')}.`, short: `#${pr.number} (${blockers[0]})`,
       target: { path: e.path, ref: entry.ref.name, url: pr.url },
       request: route(closeFirst ? 'close' : 'review', closeFirst ? `Close ${e.path} on ${entry.ref.name} before PR #${pr.number} merges.` : `Unblock PR #${pr.number} for ${e.path}: ${blockers.join(', ')}.`) });
   }
   for (const e of positioned('landed-open')) {
-    all.push({ signal: 'landed-open', key: `landed-open:${e.path}`, title: e.name, reason: ctx.positions.get(e.path)?.reason ?? '',
+    all.push({ signal: 'landed-open', key: `landed-open:${e.path}`, title: e.name, reason: ctx.positions.get(e.path)?.reason ?? '', short: e.id,
       target: { path: e.path }, request: route('close', `${e.path} is on ${ctx.defaultBranch ?? 'the default branch'} but still ${statusOnDefault(e, ctx) || 'unset'}. Close it or tell me what remains.`) });
   }
   for (const e of positioned('on-branch').filter(e => ctx.positions.get(e.path)?.label.endsWith('quiet'))) {
     const entry = liveEntry(e, ctx);
-    all.push({ signal: 'quiet-branch', key: `quiet-branch:${e.path}`, title: e.name, reason: ctx.positions.get(e.path)?.reason ?? '',
+    all.push({ signal: 'quiet-branch', key: `quiet-branch:${e.path}`, title: e.name, reason: ctx.positions.get(e.path)?.reason ?? '', short: entry?.ref.name ?? e.id,
       target: { path: e.path, ref: entry?.ref.name ?? null }, request: route('status', `Report where ${e.path} on ${entry?.ref.name} stands and what it needs to finish or stop.`) });
   }
   const settle = ctx.portfolio.stories.filter(s => storyState(s, ctx).key === 'delivered');
   if (settle.length) {
     all.push({ signal: 'settle', key: 'settle', title: `${plural(settle.length, 'story', 'stories')} to settle`,
       reason: `Frozen into efforts that landed complete while still authored draft or ready.`,
-      target: { list: 'delivered' }, request: route('settle', `Run settle --dry-run for the ${settle.length} delivered stories and show me the flips before applying any.`) });
+      count: settle.length, target: { list: 'delivered' }, request: route('settle', `Run settle --dry-run for the ${settle.length} delivered stories and show me the flips before applying any.`) });
   }
-  const count = signal => all.filter(r => r.signal === signal).length;
+  const count = signal => (signal === 'owed' ? owedItems.length : all.filter(r => r.signal === signal).length);
   const ghRead = ctx.reads.gh;
   const checkedSignals = [
     { signal: 'merge-ready', label: 'Pull requests ready to merge', count: count('merge-ready'), read: ghRead, reason: ghRead ? null : 'PR state not read' },
@@ -601,7 +621,45 @@ export function needsYou(ctx, opts = {}) {
     { signal: 'quiet-branch', label: `Branches quiet for ${QUIET_BRANCH_DAYS} days`, count: count('quiet-branch'), read: ctx.reads.git, reason: ctx.reads.git ? null : ctx.reads.liveReason },
     { signal: 'settle', label: 'Stories to settle', count: settle.length, read: true, reason: null },
   ];
-  return { rows: all.slice(0, NEEDS_YOU_LIMIT), checkedSignals, hidden: Math.max(0, all.length - NEEDS_YOU_LIMIT) };
+  const rolled = rollUp(all, owedItems, ctx);
+  return { rows: rolled.slice(0, NEEDS_YOU_LIMIT).map(({ short, ...r }) => r), checkedSignals, hidden: Math.max(0, rolled.length - NEEDS_YOU_LIMIT) };
+}
+
+const listOf = shorts => (shorts.length > 3 ? `${shorts.slice(0, 3).join(', ')}, and ${shorts.length - 3} more` : shorts.join(', '));
+const kindsOf = kinds => {
+  const n = new Map();
+  for (const k of kinds) n.set(k.toLowerCase(), (n.get(k.toLowerCase()) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1]).map(([k, c]) => (c > 1 ? `${c} ${k === 'check' ? 'unlabelled' : k}` : `1 ${k === 'check' ? 'unlabelled' : k}`)).join(', ');
+};
+
+/** Rolls each signal with more than NEEDS_YOU_PER_SIGNAL rows into one row that opens its list, keeping signal order. */
+function rollUp(all, owedItems, ctx) {
+  const order = [...new Set(all.map(r => r.signal))];
+  const route = (r, text) => ({ route: r, text });
+  const ROLL = {
+    'merge-ready': rows => ({ title: `${rows.length} pull requests ready to merge`, reason: `${listOf(rows.map(r => r.short))}: checks pass, review is settled, and each effort is closed on its branch.`,
+      target: { list: 'in-review' }, request: route('review', `Confirm which of ${rows.map(r => r.short).join(', ')} are ready to merge, then report what is left for me.`) }),
+    decision: rows => ({ title: `${rows.length} decisions waiting on you`, reason: `Proposed and not yet decided: ${listOf(rows.map(r => r.short))}.`,
+      target: { list: 'decisions' }, request: route('decide', `Walk me through the ${rows.length} proposed decisions waiting on me, one at a time. Show the options; record only what I choose.`) }),
+    owed: rows => {
+      const overdue = owedItems.filter(x => x.overdue).length;
+      const human = owedItems.filter(x => humanOnly(x.a.kind)).length;
+      return { title: `${plural(owedItems.length, 'check')} owed on ${rows.length} landed efforts`,
+        reason: `${overdue ? `${overdue} overdue. ` : ''}${human ? `${human} only a person can do (click-throughs and decisions). ` : ''}Oldest first: ${listOf(rows.map(r => r.short))}.`,
+        target: { list: 'owed' }, request: route('settle', `Walk me through the ${owedItems.length} owed checks on landed efforts, oldest first. Run what an agent can and list what only I can do; I will confirm each one that is done.`) };
+    },
+    'pr-blocked': rows => ({ title: `${rows.length} pull requests not ready`, reason: `${listOf(rows.map(r => r.short))}.`,
+      target: { list: 'in-review' }, request: route('review', `Report what blocks each of ${rows.map(r => r.short.split(' ')[0]).join(', ')} and the next step for each.`) }),
+    'landed-open': rows => ({ title: `${rows.length} landed efforts still open`, reason: `On ${ctx.defaultBranch ?? 'the default branch'} with an authored status other than complete: ${listOf(rows.map(r => r.short))}.`,
+      target: { list: 'landed-open' }, request: route('close', `Close the ${rows.length} landed efforts that are still open, one at a time; show me what each still needs before changing it.`) }),
+    'quiet-branch': rows => ({ title: `${rows.length} branches quiet for ${QUIET_BRANCH_DAYS} days or more`, reason: `${listOf(rows.map(r => r.short))}.`,
+      target: { list: 'on-branch' }, request: route('status', `Report where each of the ${rows.length} quiet branches stands and what it needs to finish or stop.`) }),
+  };
+  return order.flatMap(signal => {
+    const rows = all.filter(r => r.signal === signal);
+    if (rows.length <= NEEDS_YOU_PER_SIGNAL || !ROLL[signal]) return rows;
+    return [{ signal, key: `${signal}:all`, count: signal === 'owed' ? owedItems.length : rows.length, ...ROLL[signal](rows) }];
+  });
 }
 
 // ---------- Owed checks ----------
@@ -811,7 +869,7 @@ export function upkeep(ctx) {
       gaps.push({ kind: 'no-frozen-scope', key: e.path, title: e.name, path: e.path, reason: 'No governing specs or frozen stories recorded.', fix: fix('effort', `Record the frozen scope ${e.path} delivered, labelled as retroactive.`) });
     }
     if (e.frozenRanges?.length) {
-      gaps.push({ kind: 'scope-range', key: `${e.path}#range`, title: e.name, path: e.path, reason: `Frozen scope names a story range, whose stories are not read: "${e.frozenRanges[0]}".`,
+      gaps.push({ kind: 'scope-range', key: `${e.path}#range`, title: e.name, path: e.path, reason: `Scope as written: ${e.frozenRanges[0].replace(/^\s*[-*]\s+/, '')}`,
         fix: fix('effort', `List each story in the frozen range in ${e.path} as its own link, labelled as retroactive.`) });
     }
     for (const a of ctx.owedByEffort.get(e.path) ?? []) {

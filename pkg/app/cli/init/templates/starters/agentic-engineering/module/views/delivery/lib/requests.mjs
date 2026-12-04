@@ -126,6 +126,21 @@ export const owedCheck = (
     write: true,
   });
 
+/** Work through one effort's owed checks together, one at a time. */
+export const owedChecksOn = (
+  /** @type {Locator} */ effort,
+  /** @type {string[]} */ texts,
+) =>
+  texts.length === 1
+    ? owedCheck(effort, texts[0], null)
+    : request({
+        route: "close",
+        ask: `Help me finish the ${texts.length} owed checks on this effort, one at a time: give me the exact steps for each, then check off the ones I confirm in the effort note.`,
+        records: [effort],
+        scope: texts.map((t) => `"${t}"`).join("; "),
+        write: true,
+      });
+
 /** Ask for a decision to be recorded in the human's words. */
 export const recordDecision = (
   /** @type {Locator} */ target,
@@ -176,6 +191,21 @@ export const fixRecord = (
     records: [record],
     write: true,
   });
+
+/** Fix several records that share one problem, one at a time. */
+export const fixRecords = (
+  /** @type {Locator[]} */ records,
+  /** @type {string} */ problem,
+  /** @type {string} */ route,
+) =>
+  records.length === 1
+    ? fixRecord(records[0], problem, route)
+    : request({
+        route,
+        ask: `Fix these ${records.length} records, one at a time: ${problem}`,
+        records,
+        write: true,
+      });
 
 /**
  * Hand a previewed write to an agent: the action, its input, and the edits the dry run listed.
