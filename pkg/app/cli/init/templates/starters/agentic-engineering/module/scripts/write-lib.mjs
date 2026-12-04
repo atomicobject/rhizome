@@ -34,7 +34,9 @@ export function list(value) {
 /** The action clock: the preview's, from a `<hash>.<seconds>` plan token; else AE_WRITE_NOW (ISO, for tests); else now. */
 export function now(input = {}) {
   const seconds = String(input.plan ?? '').match(/\.(\d+)$/)?.[1];
-  if (seconds) return new Date(Number(seconds) * 1000);
+  // An out-of-range token is ignored, so the apply refuses as a changed plan instead of throwing.
+  const fromPlan = seconds ? new Date(Number(seconds) * 1000) : null;
+  if (fromPlan && !Number.isNaN(fromPlan.getTime())) return fromPlan;
   return process.env.AE_WRITE_NOW ? new Date(process.env.AE_WRITE_NOW) : new Date();
 }
 export const utcSeconds = (date) => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -154,6 +156,7 @@ export class Plan {
   text(path) { return this.lines(path).join('\n'); }
 
   create(path, content, summary) {
+    if (!containedPath(this.root, path, Object.values(ROOTS))) { this.refused.push(`${path} is outside the record folders`); return; }
     if (this.exists(path)) { this.refused.push(`${path} already exists`); return; }
     this.files.set(path, { original: null, lines: splitLines(content) });
     this.edits.push({ path, summary, after: content });
@@ -247,6 +250,8 @@ export class Plan {
   write() {
     const pending = [...this.files].filter(([path]) => this.edits.some((e) => e.path === path))
       .map(([path, file]) => ({ path, file, target: join(this.root, path), temp: `${join(this.root, path)}.ae-${process.pid}` }));
+    const outside = pending.filter((p) => !containedPath(this.root, p.path, Object.values(ROOTS)));
+    if (outside.length) refuse(`${outside.map((p) => p.path).join(', ')} resolves outside the record folders; nothing was written`);
     const staged = [];
     const unstage = () => { for (const p of staged) rmSync(p.temp, { force: true }); };
     for (const p of pending) {
@@ -297,9 +302,13 @@ export function run(body) {
 // ---------------------------------------------------------------------------
 // Records
 
-/** Markdown files under a repo-relative folder, as repo-relative paths. */
+/**
+ * Markdown files under a repo-relative record folder, as repo-relative paths; none when the folder itself
+ * resolves outside the repository.
+ */
 export function markdownFiles(root, dir) {
   const out = [];
+  if (!recordDir(root, dir)) return out;
   const walk = (rel) => {
     let entries;
     try { entries = readdirSync(join(root, rel), { withFileTypes: true }); } catch { return; }
@@ -324,21 +333,35 @@ export function note(plan, path) {
 
 const normalizePath = (value) => value.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\[\[|\]\]$/g, '').split('|')[0].split('#')[0];
 
+/** A record folder's real path when it resolves inside the repository, else null. */
+function recordDir(root, dir) {
+  try {
+    const realRoot = realpathSync(root);
+    const realDir = realpathSync(join(root, dir));
+    return realDir.startsWith(realRoot + sep) ? realDir : null;
+  } catch { return null; }
+}
+
 /**
- * A repo-relative path inside one of `dirs`, or null for `..`, absolute paths, control characters,
- * other folders, and symbolic links that resolve outside the folder.
+ * The one containment check for every record a write action reads or creates: a repo-relative path inside
+ * one of `dirs` whose record folder and nearest existing parent folder resolve (real paths) inside the
+ * repository and that folder, and which is not itself a symbolic link. Null for `..`, absolute paths,
+ * control characters, other folders, and anything that resolves elsewhere.
  */
 export function containedPath(root, value, dirs) {
   if (!value || value.startsWith('/') || /^[A-Za-z]:/.test(value) || /[\0-\x1f]/.test(value)) return null;
   const path = posix.normalize(value);
   if (path.split('/').includes('..')) return null;
   const dir = dirs.find((d) => path.startsWith(`${d}/`));
-  if (!dir) return null;
+  const realDir = dir ? recordDir(root, dir) : null;
+  if (!realDir) return null;
   try {
-    const realRoot = realpathSync(root);
-    const realDir = realpathSync(join(root, dir));
-    if (!realDir.startsWith(realRoot + sep)) return null;
-    if (existsSync(join(root, path)) && (!realpathSync(join(root, path)).startsWith(realDir + sep) || lstatSync(join(root, path)).isSymbolicLink())) return null;
+    // A new file's parent folders may not exist yet; the nearest one that does decides.
+    let parent = dirname(join(root, path));
+    while (!existsSync(parent)) parent = dirname(parent);
+    const realParent = realpathSync(parent);
+    if (realParent !== realDir && !realParent.startsWith(realDir + sep)) return null;
+    if (lstatSync(join(root, path), { throwIfNoEntry: false })?.isSymbolicLink()) return null;
   } catch { return null; }
   return path;
 }
@@ -353,6 +376,7 @@ export function resolveNote(plan, value, dirs) {
   const want = raw.toLowerCase();
   for (const dir of dirs) {
     for (const path of markdownFiles(plan.root, dir)) {
+      if (!containedPath(plan.root, path, dirs)) continue;
       const record = note(plan, path);
       if ([record.id, ...record.aliases].some((v) => v && String(v).toLowerCase() === want)) return record;
     }
@@ -365,6 +389,7 @@ export function storyIndex(plan) {
   /** @type {Map<string, { id: string, spec: string, specId?: string, line: number, statusLine?: number, status?: string, summary?: string }>} */
   const stories = new Map();
   for (const path of markdownFiles(plan.root, ROOTS.specs)) {
+    if (!containedPath(plan.root, path, [ROOTS.specs])) continue;
     const lines = plan.lines(path);
     const specId = fmValue(lines, 'id');
     let fence = null;

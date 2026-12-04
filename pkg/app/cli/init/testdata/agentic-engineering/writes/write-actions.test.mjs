@@ -97,6 +97,8 @@ test('an apply reuses the preview\'s clock, so a later clock still matches the p
   ok(action(root, 'effort-close', { ...close, 'dry-run': false, plan: closePreview.plan }, LATER));
   assert.match(read(root, PLANNED), /^closed-at: "2026-12-04T15:30:00Z"$/m);
 
+  const huge = action(root, 'decision-record', { target: PLANNED, title: 'Board by row', status: 'proposed', 'dry-run': false, plan: `abc.${'9'.repeat(20)}` });
+  assert.deepEqual([huge.status, /files changed since the preview/.test(huge.stderr)], [2, true], 'a malformed plan refuses, not throws');
   const noPlan = action(root, 'decision-record', { target: PLANNED, title: 'Board by row', status: 'proposed', 'dry-run': false });
   assert.equal(noPlan.status, 2);
   assert.match(noPlan.stderr, /needs the plan from a preview/);
@@ -387,4 +389,49 @@ test('settle cites the delivering pull request, never one that only added a plan
   const unknown = ok(action(direct, 'settle', {}));
   assert.deepEqual(unknown.stories[0].efforts[0].prSource, 'unknown');
   assert.match(unknown.edits[0].summary, /\(pull request unknown\)/);
+});
+
+test('write actions refuse a record folder that is itself a link out of the repository', { skip: process.platform === 'win32' && 'symlinks need privileges' }, () => {
+  const root = repo();
+  const outside = mkdtempSync(join(tmpdir(), 'ae-outside-'));
+  roots.push(outside);
+  cpSync(join(root, 'docs'), join(outside, 'docs'), { recursive: true });
+  rmSync(join(root, 'docs/efforts'), { recursive: true });
+  rmSync(join(root, 'docs/specs'), { recursive: true });
+  symlinkSync(join(outside, 'docs/efforts'), join(root, 'docs/efforts'));
+  symlinkSync(join(outside, 'docs/specs'), join(root, 'docs/specs'));
+  const before = read(root, PLANNED);
+  assert.match(ok(action(root, 'effort-close', { effort: 'EFF-2026-11-09-10-01', 'carry-forward': 'deferred by the lead' })).refused[0], /no effort found/, 'id lookup');
+  assert.match(ok(action(root, 'decision-record', { target: 'SPEC-9001', title: 'Escape', status: 'proposed' })).refused[0], /no spec, effort, or decision log found/);
+  const created = ok(action(root, 'effort-new', { title: 'Escape', summary: 'Y', stories: ['SPEC-9001-US1'] }));
+  assert.deepEqual(created.edits, []);
+  assert.match(created.refused.join('; '), /no user story found for SPEC-9001-US1/, 'story index enumeration');
+  assert.equal(readFileSync(join(outside, PLANNED), 'utf8'), before);
+});
+
+test('effort-close needs a carry-forward that gives a reason, and an owed check\'s own assignee', () => {
+  const root = repo();
+  const base = read(root, PLANNED).replace('- [ ] Inspect the installed experience.', '- [ ] Inspect the installed experience.\nCarried forward:');
+  writeFileSync(join(root, PLANNED), base);
+  assert.ok(ok(action(root, 'effort-close', { effort: PLANNED })).refused.some((r) => /closure item\(s\) unchecked/.test(r)), 'a bare label waives nothing');
+  assert.match(ok(action(root, 'effort-close', { effort: PLANNED, 'carry-forward': 'n/a' })).refused.join(), /gives no reason/);
+
+  writeFileSync(join(root, PLANNED), base.replace('Carried forward:', 'Carried forward: deferred to release week by Pat Lee')
+    .replace('## Status', '## Owed Checks\n\n- [ ] Click through the booking flow #action-item\n  - [ ] Record the result #action-item\n    assignee:: [[Pat Lee]]\n\n## Status'));
+  const refused = ok(action(root, 'effort-close', { effort: PLANNED })).refused;
+  assert.deepEqual(refused.map((r) => r.replace(/\(line \d+\)/, '')), ['owed check without assignee:: : Click through the booking flow #action-item'], 'a nested item\'s assignee is its own');
+});
+
+test('accepting a proposal applies the decider\'s fields and shows what they replace', () => {
+  const root = repo();
+  writeFileSync(join(root, PLANNED), read(root, PLANNED).replace('## Status', '## Decisions\n\n- Board by row\n  status:: proposed\n  decided::\n  why:: Lower cost\n\n## Status'));
+  const accepted = apply(root, 'decision-record', { target: PLANNED, title: 'Board by row', status: 'accepted', by: '[[Pat Lee]]', why: 'Accessibility is required' });
+  assert.deepEqual(accepted.edits.map((e) => [e.before ?? null, e.after]), [
+    ['  status:: proposed', '  status:: accepted'],
+    ['  decided::', '  decided:: 2026-12-04'],
+    ['  why:: Lower cost', '  why:: Accessibility is required'],
+    [null, '  by:: [[Pat Lee]]'],
+  ]);
+  assert.match(read(root, PLANNED), /- Board by row\n {2}status:: accepted\n {2}decided:: 2026-12-04\n {2}why:: Accessibility is required\n {2}by:: \[\[Pat Lee\]\]/);
+  assert.match(ok(action(root, 'decision-record', { target: PLANNED, title: 'Pick a gate', status: 'proposed', by: 'Pat Lee' })).notes[0], /plain text, not a \[\[Person\]\] link/);
 });

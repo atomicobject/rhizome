@@ -4,7 +4,10 @@
 // than its README hub, typed by its path), creating the section at the end of
 // the note when it is absent. An accepted decision needs `by` and gets today's
 // `decided`. Recording `accepted` for an existing proposed decision with the
-// same title accepts that item in place; any other repeat is a no-op. A
+// same title accepts that item in place: the supplied by, question, why, and
+// supersedes replace the proposal's (each replacement is an edit with its
+// before text), unspecified fields stay, and decided becomes today. Any other
+// repeat is a no-op. A
 // `supersedes` title that names an accepted decision (one without a status
 // reads as accepted) in the same section flips that item to superseded.
 // Fields may be written `  key:: value` or `  - key:: value`.
@@ -33,6 +36,7 @@ run((input) => {
   else if (target && !TARGET_TYPES.has(String(typeOf(target)))) plan.refused.push(`${target.path} is ${target.type ?? 'untyped'}; decisions go in a spec, an EffortNote, or a DecisionLog`);
   if (plan.refused.length || !target) return plan.finish(input);
   const path = target.path;
+  if (status === 'proposed' && fields.by && !/^\[\[[^\]]+\]\]$/.test(fields.by)) plan.notes.push(`by "${fields.by}" is plain text, not a [[Person]] link, so Needs you cannot match it to a person`);
 
   const existing = decisionItems(plan.lines(path)).find((item) => sameTitle(item.title, title));
   const accepting = existing && statusOf(existing) === 'proposed' && status === 'accepted';
@@ -51,13 +55,16 @@ run((input) => {
   }
 
   if (accepting) {
-    // Accept the proposed item in place: its status, when and by whom, and any new context.
+    // Accept the proposed item in place: its status, when and by whom, and the decider's own context.
     const item = /** @type {DecisionItem} */ (decisionItems(plan.lines(path)).find((i) => sameTitle(i.title, title)));
     const statusField = /** @type {Field} */ (item.fields.status);
     plan.replaceLine(path, statusField.line, bare(plan.lines(path)[statusField.line]).replace(/(status::).*$/, '$1 accepted'), `"${plain(item.title)}": proposed → accepted`);
-    if (item.fields.by && item.fields.by.value !== fields.by) plan.replaceLine(path, item.fields.by.line, bare(plan.lines(path)[item.fields.by.line]).replace(/(by::).*$/, `$1 ${fields.by}`), `by: ${fields.by}`);
-    const added = [['decided', localDate(plan.at)], ['by', fields.by], ['question', fields.question], ['why', fields.why], ['supersedes', fields.supersedes]]
-      .filter(([key, value]) => value && !item.fields[key]).map(([key, value]) => `${item.prefix}${key}:: ${value}`);
+    const supplied = [['decided', localDate(plan.at)], ['by', fields.by], ['question', fields.question], ['why', fields.why], ['supersedes', fields.supersedes]].filter(([, value]) => value);
+    for (const [key, value] of supplied) {
+      const field = item.fields[key];
+      if (field && field.value !== value) plan.replaceLine(path, field.line, bare(plan.lines(path)[field.line]).replace(new RegExp(`(${key}::).*$`), `$1 ${value}`), `${key}: ${field.value || '(blank)'} → ${value}`);
+    }
+    const added = supplied.filter(([key]) => !item.fields[key]).map(([key, value]) => `${item.prefix}${key}:: ${value}`);
     if (added.length) plan.insert(path, item.last + 1, added, `Record when and by whom "${plain(item.title)}" was accepted`);
     return plan.finish(input, { target: path });
   }
