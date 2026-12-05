@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,6 +15,12 @@ import (
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
 	"github.com/atomicobject/rhizome/pkg/app/indexing"
+	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
+	"github.com/atomicobject/rhizome/pkg/noteformat"
+	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
+	"github.com/atomicobject/rhizome/pkg/noteformat/html"
+	"github.com/atomicobject/rhizome/pkg/noteformat/markdown"
+	"github.com/atomicobject/rhizome/pkg/noteformat/structured"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
@@ -361,4 +368,325 @@ func TestServeStyleBootCatchUpRunsSingleFullDiscoveryAndCatchesGapEdit(t *testin
 		time.Sleep(200 * time.Millisecond)
 		require.Zero(t, rt.liveWatcher.Load().fullDiscoveries.Load(), "watcher must not run a duplicate full discovery after boot catch-up converged the gap edit")
 	})
+}
+
+type gatedCountingProjector struct {
+	inner    noteformat.Projector
+	recorder *projectionRecorder
+	onEnter  func()
+	waitGate <-chan struct{}
+}
+
+func (p gatedCountingProjector) Descriptor() noteformat.Descriptor {
+	return p.inner.Descriptor()
+}
+
+func (p gatedCountingProjector) Project(source noteformat.AuthoredSource) (noteformat.Projection, error) {
+	if p.onEnter != nil {
+		p.onEnter()
+	}
+	if p.waitGate != nil {
+		<-p.waitGate
+	}
+	p.recorder.record(source.Path().String())
+	return p.inner.Project(source)
+}
+
+func installGatedCacheLiveNoteRuntime(t *testing.T, onCacheEnter func(), cacheGate <-chan struct{}) (*projectionRecorder, *projectionRecorder) {
+	t.Helper()
+	cacheRec := &projectionRecorder{}
+	metaRec := &projectionRecorder{}
+	prev := newLiveNoteRuntime
+	newLiveNoteRuntime = func() (noteformat.Runtime, notemeta.Indexer, error) {
+		build := func(rec *projectionRecorder, gated bool) (noteformat.Runtime, error) {
+			registry, err := builtin.NewRegistry()
+			if err != nil {
+				return noteformat.Runtime{}, err
+			}
+			wrap := func(p noteformat.Projector) noteformat.Projector {
+				if gated {
+					return gatedCountingProjector{inner: p, recorder: rec, onEnter: onCacheEnter, waitGate: cacheGate}
+				}
+				return countingProjector{inner: p, recorder: rec}
+			}
+			return noteformat.NewRuntime(
+				registry,
+				wrap(markdown.New()),
+				wrap(html.New()),
+				wrap(structured.NewYAML()),
+				wrap(structured.NewJSON()),
+			)
+		}
+		cacheFormats, err := build(cacheRec, true)
+		if err != nil {
+			return noteformat.Runtime{}, notemeta.Indexer{}, err
+		}
+		metaFormats, err := build(metaRec, false)
+		if err != nil {
+			return noteformat.Runtime{}, notemeta.Indexer{}, err
+		}
+		indexer, err := notemeta.NewIndexer(metaFormats)
+		if err != nil {
+			return noteformat.Runtime{}, notemeta.Indexer{}, err
+		}
+		return cacheFormats, indexer, nil
+	}
+	t.Cleanup(func() { newLiveNoteRuntime = prev })
+	return cacheRec, metaRec
+}
+
+func TestServeStyleSlowEnsureReadyRunsOneDiscoveryAndEmitsNoValidationInvalidated(t *testing.T) {
+	runCase := func(t *testing.T, triggerDirectBatchWhileWarming bool) {
+		root, _ := createIndexedRestartFixtureVault(t)
+		cacheEntered := make(chan struct{})
+		cacheGate := make(chan struct{})
+		var enterOnce sync.Once
+		var releaseOnce sync.Once
+		releaseCache := func() { releaseOnce.Do(func() { close(cacheGate) }) }
+		t.Cleanup(releaseCache)
+
+		_, metaProjections := installGatedCacheLiveNoteRuntime(t, func() {
+			enterOnce.Do(func() { close(cacheEntered) })
+		}, cacheGate)
+
+		var (
+			eventsMu            sync.Mutex
+			validationEvents    []any
+			indexInvalidated    int
+			bootCatchUpAttempts atomic.Int64
+		)
+		bootDone := make(chan struct{})
+		var rtPtr atomic.Pointer[LiveRuntime]
+		rt, err := NewLiveRuntime(t.Context(), LiveOptions{
+			VaultName:           root,
+			ForceFSNotify:       true,
+			DisableSessionStore: true,
+			watcherTickInterval: 40 * time.Millisecond,
+			GlobalEventSink: func(kind string, data any) {
+				eventsMu.Lock()
+				defer eventsMu.Unlock()
+				switch kind {
+				case appruntime.GlobalEventValidationInvalidated:
+					validationEvents = append(validationEvents, data)
+				case appruntime.GlobalEventIndexInvalidated:
+					indexInvalidated++
+				}
+			},
+			BackgroundIndexer: func(ctx context.Context, noteMeta notemeta.Indexer, vaultPath string, vaultDef obsidian.VaultDefinition, _ bool) error {
+				defer close(bootDone)
+				bootCatchUpAttempts.Add(1)
+				var runtime *LiveRuntime
+				for runtime == nil {
+					runtime = rtPtr.Load()
+					if runtime == nil {
+						time.Sleep(5 * time.Millisecond)
+					}
+				}
+				cfg := runtime.Configuration()
+				h, _, err := runtime.Lane().Submit(ctx, lane.Request{
+					Kind: lane.KindBootCatchUp,
+					Run: func(jobCtx context.Context, lease *indexlock.Lease, _ lane.Reporter) error {
+						return indexing.RunUnifiedCore(jobCtx, lease, indexing.UnifiedOptions{
+							VaultPath:             vaultPath,
+							VaultDef:              vaultDef,
+							Config:                &cfg,
+							NoteMetadata:          noteMeta,
+							SkipConfigPersistence: true,
+						})
+					},
+				})
+				if err != nil {
+					return err
+				}
+				<-h.Done()
+				return h.Err()
+			},
+		})
+		require.NoError(t, err)
+		rtPtr.Store(rt)
+		defer func() {
+			releaseCache()
+			require.NoError(t, rt.Close())
+		}()
+
+		select {
+		case <-cacheEntered:
+		case <-time.After(10 * time.Second):
+			t.Fatal("cache EnsureReady did not start")
+		}
+		select {
+		case <-bootDone:
+		case <-time.After(20 * time.Second):
+			t.Fatal("boot catch-up did not finish while EnsureReady was gated")
+		}
+		// Let several watcher ticks fire while cache EnsureReady is still blocked.
+		time.Sleep(200 * time.Millisecond)
+
+		w := rt.liveWatcher.Load()
+		require.NotNil(t, w)
+		var directHandle lane.Handle
+		if triggerDirectBatchWhileWarming {
+			directHandle = w.processOwnershipBatch()
+			require.NotNil(t, directHandle)
+			time.Sleep(50 * time.Millisecond)
+		}
+
+		releaseCache()
+		require.NoError(t, rt.Cache().EnsureReady(t.Context()))
+		if directHandle != nil {
+			watcherJobTerminal(t, directHandle)
+			require.NoError(t, directHandle.Err())
+		}
+		time.Sleep(200 * time.Millisecond)
+
+		require.Eventually(t, func() bool {
+			status := rt.Lane().Status()
+			return !w.hasPendingWork() && !status.Busy && status.Queued == 0
+		}, 10*time.Second, 20*time.Millisecond)
+
+		eventsMu.Lock()
+		gotValidation := append([]any(nil), validationEvents...)
+		gotIndexInvalidated := indexInvalidated
+		eventsMu.Unlock()
+
+		require.Equal(t, int64(1), bootCatchUpAttempts.Load(), "boot catch-up must run once")
+		require.Zero(t, w.fullDiscoveries.Load(), "slow EnsureReady must not trigger a second full discovery in the watcher")
+		require.Empty(t, gotValidation, "unchanged serve startup with slow EnsureReady must emit zero ValidationInvalidated events")
+		require.Zero(t, gotIndexInvalidated, "unchanged serve startup with slow EnsureReady must emit zero IndexInvalidated events")
+		require.Zero(t, metaProjections.count(), "unchanged serve startup must do zero metadata re-projections")
+
+		// Genuine overflow/stale resync after startup must still run full discovery
+		// and emit ValidationInvalidated with reason "resync".
+		w.cacheService.MarkStale()
+		w.retainInputs(nil, true, map[string]int64{"stale_overflow": 1})
+		require.Eventually(t, func() bool {
+			eventsMu.Lock()
+			n := len(validationEvents)
+			eventsMu.Unlock()
+			return n >= 1 && !w.hasPendingWork()
+		}, 10*time.Second, 20*time.Millisecond, "genuine overflow resync must emit ValidationInvalidated")
+
+		eventsMu.Lock()
+		overflowValidation := append([]any(nil), validationEvents...)
+		eventsMu.Unlock()
+		require.Equal(t, int64(1), w.fullDiscoveries.Load(), "genuine overflow resync must run one full discovery")
+		require.Len(t, overflowValidation, 1)
+		fields, ok := overflowValidation[0].(map[string]any)
+		require.True(t, ok)
+		require.Equal(t, "resync", fields["reason"])
+	}
+
+	t.Run("tick_outlasts_slow_ensure_ready", func(t *testing.T) {
+		runCase(t, false)
+	})
+	t.Run("batch_waiting_on_cold_ensure_ready", func(t *testing.T) {
+		runCase(t, true)
+	})
+}
+
+func TestNoteOnlyVaultWaitsForWatchRootInstallationBeforeBootCatchUp(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		".rhizome/config.yml": `notes:
+  includes:
+    - "notes/**/*.md"
+  links: both
+code:
+  enabled: false
+noteEmbeddings:
+  enabled: false
+codeEmbeddings:
+  enabled: false
+`,
+		"notes/sub/nested.md": "---\ntags: [Initial]\n---\n# Nested\nInitial body.\n",
+	}
+	for rel, content := range files {
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
+		require.NoError(t, os.WriteFile(abs, []byte(content), 0o600))
+	}
+	runUnifiedIndexOnFixture(t, root)
+
+	watchRootsEntered := make(chan struct{})
+	watchRootsGate := make(chan struct{})
+	var enterOnce sync.Once
+	var releaseOnce sync.Once
+	releaseWatchRoots := func() { releaseOnce.Do(func() { close(watchRootsGate) }) }
+	t.Cleanup(releaseWatchRoots)
+
+	var bootStarted atomic.Bool
+	bootDone := make(chan struct{})
+	var rtPtr atomic.Pointer[LiveRuntime]
+	rt, err := NewLiveRuntime(t.Context(), LiveOptions{
+		VaultName:           root,
+		ForceFSNotify:       true,
+		DisableSessionStore: true,
+		watcherTickInterval: 40 * time.Millisecond,
+		beforeAddWatchRoots: func() {
+			enterOnce.Do(func() { close(watchRootsEntered) })
+			<-watchRootsGate
+		},
+		BackgroundIndexer: func(ctx context.Context, noteMeta notemeta.Indexer, vaultPath string, vaultDef obsidian.VaultDefinition, _ bool) error {
+			bootStarted.Store(true)
+			defer close(bootDone)
+			var runtime *LiveRuntime
+			for runtime == nil {
+				runtime = rtPtr.Load()
+				if runtime == nil {
+					time.Sleep(5 * time.Millisecond)
+				}
+			}
+			cfg := runtime.Configuration()
+			h, _, err := runtime.Lane().Submit(ctx, lane.Request{
+				Kind: lane.KindBootCatchUp,
+				Run: func(jobCtx context.Context, lease *indexlock.Lease, _ lane.Reporter) error {
+					return indexing.RunUnifiedCore(jobCtx, lease, indexing.UnifiedOptions{
+						VaultPath:             vaultPath,
+						VaultDef:              vaultDef,
+						Config:                &cfg,
+						NoteMetadata:          noteMeta,
+						SkipConfigPersistence: true,
+					})
+				},
+			})
+			if err != nil {
+				return err
+			}
+			<-h.Done()
+			return h.Err()
+		},
+	})
+	require.NoError(t, err)
+	rtPtr.Store(rt)
+	defer func() {
+		releaseWatchRoots()
+		require.NoError(t, rt.Close())
+	}()
+
+	select {
+	case <-watchRootsEntered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Phase 1 watch-root installation did not start")
+	}
+
+	// Give leader startup ample time: on a note-only vault, subscriberReady
+	// must NOT close and boot catch-up must NOT start before watch-root
+	// installation finishes.
+	time.Sleep(250 * time.Millisecond)
+	require.False(t, bootStarted.Load(), "boot catch-up must wait for watch-root installation on note-only vaults")
+
+	releaseWatchRoots()
+	select {
+	case <-bootDone:
+	case <-time.After(20 * time.Second):
+		t.Fatal("boot catch-up did not finish after watch roots installed")
+	}
+
+	// Verify nested subdirectory watch is active after boot catch-up clears startup reconcile.
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes/sub/nested.md"), []byte("---\ntags: [PostBoot]\n---\n# Nested\nUpdated after boot.\n"), 0o600))
+	require.Eventually(t, func() bool {
+		var tag string
+		err := rt.IntelStore().DB().QueryRowContext(t.Context(), `SELECT t.tag_norm FROM note_tags t JOIN notes n ON n.id=t.note_id WHERE n.path='notes/sub/nested.md'`).Scan(&tag)
+		return err == nil && tag == "postboot"
+	}, 10*time.Second, 20*time.Millisecond, "nested edit must be observed by the installed watch after boot catch-up")
 }

@@ -15,10 +15,11 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/logging"
-	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/vault/assetroots"
 	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
+	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 )
 
 func (w *unifiedSemanticWatcher) run() {
@@ -75,11 +76,15 @@ func (w *unifiedSemanticWatcher) hasPendingWork() bool {
 		return true
 	}
 	w.pendingMu.Lock()
-	inputs := len(w.pendingByRel) > 0 || w.pendingResync || (w.pendingStartupReconcile && !w.bootCatchUpInFlight)
+	bootInFlight := w.bootCatchUpInFlight
+	inputs := len(w.pendingByRel) > 0 || w.pendingResync || (w.pendingStartupReconcile && !bootInFlight)
 	seen := w.seenRecrawls
 	w.pendingMu.Unlock()
 	if inputs || w.cacheService.HasPendingWork(seen) {
 		return true
+	}
+	if bootInFlight {
+		return false
 	}
 	if _, pending, err := w.intelStore.PendingOwnershipReconciliation(w.runCtx); err != nil || pending {
 		return true
@@ -157,7 +162,7 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 	indexingperf.AddCount(ctx, indexingperf.WatcherCacheDrainedPaths, int64(len(result.Drained)))
 	indexingperf.AddCount(ctx, indexingperf.WatcherCacheChangedPaths, int64(len(result.Changed)))
 	result.Resynced = result.Resynced || recrawled
-	coldInitialWarmup := result.Resynced && !recrawled && !pendingResync && startupReconcile
+	coldInitialWarmup := result.Resynced && !recrawled && !pendingResync && result.RecrawlInFlight == 0
 	dirty := cloneDirtyKinds(result.Drained)
 	for rel, kind := range pendingDirty {
 		dirty[rel] = kind
@@ -242,22 +247,39 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 	forceMetadata := false
 	forceOntology := false
 	selectionChanged := false
+	appliedIgnoreDigest := ""
 	processed := make(map[string]cache.DirtyKind, len(dirty))
 	affected := make(map[string]struct{}, len(dirty))
 	internal := make([]string, 0)
 	seenInternal := map[string]struct{}{}
+	appliedInternalFiles := map[string]internalFileState{}
+	var appliedRecipes map[string]string
+	var resyncInternalSnap *internalWatchSnapshot
+	if resynced {
+		resyncInternalSnap = captureInternalWatchSnapshot(w.vaultPath, w.vaultDef)
+	}
 	applyInternal := func(rel string, kind cache.DirtyKind, effect internalChangeEffect) error {
-		if _, dup := seenInternal[rel]; !dup {
-			seenInternal[rel] = struct{}{}
-			internal = append(internal, rel)
+		if _, dup := seenInternal[rel]; dup {
+			return nil
 		}
+		seenInternal[rel] = struct{}{}
+		internal = append(internal, rel)
 		processed[rel] = kind
+		if resyncInternalSnap == nil {
+			if isTrackedInternalFile(rel) {
+				appliedInternalFiles[rel] = hashInternalFile(w.vaultPath, rel)
+			} else if assetroots.IsAssetRootOrAncestor(rel, assetroots.Recipes) {
+				appliedRecipes = captureInternalAssetFiles(w.vaultPath, assetroots.Recipes, watchhub.IsRecipeFile)
+			}
+		}
 		forceMetadata = forceMetadata || effect.refreshMeta
 		forceOntology = forceOntology || effect.refreshOntology
 		if effect.reloadVaultDef || rel == ".rhizome/ignore" || rel == ".obsidianignore" {
-			if err := w.reloadOwnershipSelection(); err != nil {
+			digest, err := w.reloadOwnershipSelectionWithDigest()
+			if err != nil {
 				return err
 			}
+			appliedIgnoreDigest = digest
 			fullDiscovery = true
 			selectionChanged = true
 			indexingperf.AddCount(ctx, indexingperf.WatcherSelectionConfigReload, 1)
@@ -280,12 +302,13 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 		if err != nil || clean.String() != rel {
 			continue
 		}
+		if watchhub.ShouldDropVaultRelPath(clean.String()) {
+			continue
+		}
 		affected[clean.String()] = struct{}{}
 		processed[clean.String()] = kind
 	}
-	var resyncInternalSnap *internalWatchSnapshot
-	if resynced {
-		resyncInternalSnap = captureInternalWatchSnapshot(w.vaultPath, w.vaultDef)
+	if resyncInternalSnap != nil {
 		w.internalMu.Lock()
 		prevSnap := w.internalSnapshot
 		w.internalMu.Unlock()
@@ -298,13 +321,19 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 			}
 		}
 		if ignoreDigestChanged && !selectionChanged {
-			if err := w.reloadOwnershipSelection(); err != nil {
+			digest, err := w.reloadOwnershipSelectionWithDigest()
+			if err != nil {
 				return err
 			}
+			appliedIgnoreDigest = digest
 			fullDiscovery = true
 			selectionChanged = true
 			indexingperf.AddCount(ctx, indexingperf.WatcherSelectionConfigReload, 1)
 		}
+	}
+	var prePublishOntology map[string]string
+	if resyncInternalSnap == nil && (forceOntology || startupReconcile) {
+		prePublishOntology = captureInternalAssetFiles(w.vaultPath, assetroots.Ontology, isOntologySchemaPath)
 	}
 	sort.Strings(internal)
 	indexingperf.AddCount(ctx, indexingperf.WatcherInternalPaths, int64(len(internal)))
@@ -391,26 +420,27 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 		}
 	}
 	ontologySchemaChanged := result.Ontology != nil && (result.Ontology.Rebuilt || result.Ontology.PoliciesChanged || result.Ontology.SchemaChanged)
-	if resyncInternalSnap != nil || len(internal) > 0 || ontologySchemaChanged {
-		nextSnap := resyncInternalSnap
-		if nextSnap == nil || selectionChanged {
-			nextSnap = captureInternalWatchSnapshot(w.vaultPath, w.vaultDef)
+	var appliedOntology map[string]string
+	if resyncInternalSnap == nil && (forceOntology || ontologySchemaChanged) {
+		appliedOntology = prePublishOntology
+		if appliedOntology == nil {
+			appliedOntology = captureInternalAssetFiles(w.vaultPath, assetroots.Ontology, isOntologySchemaPath)
 		}
-		w.internalMu.Lock()
-		w.internalSnapshot = nextSnap
-		w.internalMu.Unlock()
 	}
-	validationOnlyPaths := collectValidationOnlyPaths(processed, seenInternal, result, w.noteRuntime)
-	w.publishProcessedEvents(resynced, result.Notes.ChangedPaths, result.Notes.DeletedPaths, result.Code.IndexedPaths, result.CodeRetirements, internal, validationOnlyPaths, forceMetadata, forceOntology || ontologySchemaChanged)
+	w.advanceInternalWatchSnapshot(resyncInternalSnap, appliedInternalFiles, appliedOntology, appliedRecipes, selectionChanged, appliedIgnoreDigest)
+	validationOnlyPaths := collectValidationOnlyPaths(processed, seenInternal, result)
+	w.publishProcessedEvents(resynced, result.Notes.ChangedPaths, result.Notes.DeletedPaths, result.Code.IndexedPaths, result.CodeRetirements, internal, validationOnlyPaths, forceMetadata, ontologySchemaChanged)
 	w.health.complete(epoch)
 	return nil
 }
 
+// collectValidationOnlyPaths implements the coarse live validation rule: any
+// non-excluded vault file event in processed that did not produce an index
+// delta emits one coalesced ValidationInvalidated for the batch.
 func collectValidationOnlyPaths(
 	processed map[string]cache.DirtyKind,
 	seenInternal map[string]struct{},
 	result indexcore.Result,
-	noteRuntime noteformat.Runtime,
 ) []string {
 	if len(processed) == 0 {
 		return nil
@@ -429,22 +459,14 @@ func collectValidationOnlyPaths(
 		indexed[p] = struct{}{}
 	}
 	var out []string
-	for rel, kind := range processed {
+	for rel := range processed {
 		if _, isInternal := seenInternal[rel]; isInternal {
 			continue
 		}
 		if _, isIndexed := indexed[rel]; isIndexed {
 			continue
 		}
-		if isWatchedValidationInputPath(rel) {
-			out = append(out, rel)
-			continue
-		}
-		if kind == cache.DirtyCreated || kind == cache.DirtyRemoved || kind == cache.DirtyRenamed || kind == cache.DirtyRecreated {
-			if _, isNote := noteRuntime.ProviderForPath(paths.RelPath(rel)); !isNote {
-				out = append(out, rel)
-			}
-		}
+		out = append(out, rel)
 	}
 	sort.Strings(out)
 	return out

@@ -58,6 +58,9 @@ func (rt *LiveRuntime) startLeaderWork() {
 
 		rt.startWorker(func() {
 			defer close(subscriberReady)
+			if !rt.waitForWatchRootsReady() {
+				return
+			}
 			if hub == nil {
 				rt.recordDiagnostic(slog.LevelWarn, "watch_roots.skipped", nil, slog.String("reason_code", "watch_hub_unavailable"))
 				return
@@ -133,11 +136,32 @@ func (rt *LiveRuntime) startLeaderWork() {
 			}
 		})
 	} else {
-		// No codeanchor subscriber needed; signal ready immediately.
-		close(subscriberReady)
+		// Wait for Phase 1 watch-root installation to finish before allowing
+		// boot catch-up to scan and clear startup reconcile on note-only vaults.
+		rt.startWorker(func() {
+			defer close(subscriberReady)
+			if !rt.waitForWatchRootsReady() {
+				return
+			}
+			if hub != nil {
+				hub.AddWatchRoots()
+			}
+		})
 	}
 
 	rt.startLeaderIndexing(vaultDef, codeCfg, cacheService, noteSvc, intelStore, hub, unifiedWatcherAvailable, subscriberReady)
+}
+
+func (rt *LiveRuntime) waitForWatchRootsReady() bool {
+	if rt == nil || rt.watchRootsReady == nil {
+		return true
+	}
+	select {
+	case <-rt.ctx.Done():
+		return false
+	case <-rt.watchRootsReady:
+		return true
+	}
 }
 
 func shouldStartLegacyCodeAnchorSubscriber(unifiedWatcherAvailable bool) bool {

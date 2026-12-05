@@ -44,12 +44,12 @@ func freshnessEventData(event freshnessEvent) any {
 // ValidationInvalidated (because untracked validation inputs may have changed
 // while events were dropped) and emits IndexInvalidated only when index state
 // actually changed.
-func (w *unifiedSemanticWatcher) publishProcessedEvents(cacheResynced bool, noteChanges, noteDeletes, codeChanges, codeDeletes, internalChanges, validationOnlyPaths []string, forceMetadataRefresh, forceOntologyRefresh bool) {
+func (w *unifiedSemanticWatcher) publishProcessedEvents(cacheResynced bool, noteChanges, noteDeletes, codeChanges, codeDeletes, internalChanges, validationOnlyPaths []string, forceMetadataRefresh, ontologySchemaChanged bool) {
 	if w == nil {
 		return
 	}
-	hasIndexChanges := len(noteChanges) > 0 || len(noteDeletes) > 0 || len(codeChanges) > 0 || len(codeDeletes) > 0 || len(internalChanges) > 0 || forceMetadataRefresh || forceOntologyRefresh
-	events := processedFreshnessEvents(noteChanges, noteDeletes, codeChanges, codeDeletes, internalChanges, validationOnlyPaths, forceMetadataRefresh, forceOntologyRefresh)
+	hasIndexChanges := len(noteChanges) > 0 || len(noteDeletes) > 0 || len(codeChanges) > 0 || len(codeDeletes) > 0 || len(internalChanges) > 0 || forceMetadataRefresh || ontologySchemaChanged
+	events := processedFreshnessEvents(noteChanges, noteDeletes, codeChanges, codeDeletes, internalChanges, validationOnlyPaths, forceMetadataRefresh, ontologySchemaChanged)
 	if cacheResynced {
 		resyncEvents := make([]freshnessEvent, 0, 2+len(events))
 		if hasIndexChanges {
@@ -81,7 +81,7 @@ func (w *unifiedSemanticWatcher) publishInvalidation(reason string) {
 	})
 }
 
-func processedFreshnessEvents(noteChanges, noteDeletes, codeChanges, codeDeletes, internalChanges, validationOnlyPaths []string, forceMetadataRefresh, forceOntologyRefresh bool) []freshnessEvent {
+func processedFreshnessEvents(noteChanges, noteDeletes, codeChanges, codeDeletes, internalChanges, validationOnlyPaths []string, forceMetadataRefresh, ontologySchemaChanged bool) []freshnessEvent {
 	var events []freshnessEvent
 	indexPaths := make([]string, 0, len(noteChanges)+len(noteDeletes)+len(codeChanges)+len(codeDeletes))
 	indexPaths = append(indexPaths, noteChanges...)
@@ -92,24 +92,41 @@ func processedFreshnessEvents(noteChanges, noteDeletes, codeChanges, codeDeletes
 	if len(indexPaths) > 0 {
 		events = append(events, freshnessEvent{Kind: appruntime.GlobalEventNodeChanged, Paths: indexPaths})
 	}
-	if len(indexPaths) > 0 || len(internalChanges) > 0 || len(validationOnlyPaths) > 0 || forceMetadataRefresh || forceOntologyRefresh {
+	if len(indexPaths) > 0 || len(internalChanges) > 0 || len(validationOnlyPaths) > 0 || forceMetadataRefresh || ontologySchemaChanged {
 		validationPaths := make([]string, 0, len(indexPaths)+len(validationOnlyPaths))
 		validationPaths = append(validationPaths, indexPaths...)
 		validationPaths = append(validationPaths, validationOnlyPaths...)
 		events = append(events, freshnessEvent{Kind: appruntime.GlobalEventValidationInvalidated, Paths: validationPaths})
 	}
-	if forceOntologyRefresh {
+	if ontologySchemaChanged {
 		events = append(events, freshnessEvent{Kind: appruntime.GlobalEventSchemaInvalidated, Paths: append([]string{}, internalChanges...)})
-		events = append(events, freshnessEvent{Kind: appruntime.GlobalEventCapabilitiesInvalidated, Paths: append([]string{}, internalChanges...)})
+	}
+	var capabilityPaths []string
+	capabilityTriggered := ontologySchemaChanged
+	seenCapability := make(map[string]struct{}, len(internalChanges))
+	if ontologySchemaChanged {
+		for _, rel := range internalChanges {
+			if _, dup := seenCapability[rel]; !dup {
+				seenCapability[rel] = struct{}{}
+				capabilityPaths = append(capabilityPaths, rel)
+			}
+		}
 	}
 	for _, rel := range internalChanges {
 		effect := classifyInternalChange(rel)
 		if effect.invalidateCapabilities {
-			events = append(events, freshnessEvent{Kind: appruntime.GlobalEventCapabilitiesInvalidated, Paths: []string{rel}})
+			capabilityTriggered = true
+			if _, dup := seenCapability[rel]; !dup {
+				seenCapability[rel] = struct{}{}
+				capabilityPaths = append(capabilityPaths, rel)
+			}
 		}
 		if effect.invalidateQueryRecipes {
 			events = append(events, freshnessEvent{Kind: appruntime.GlobalEventQueryRecipeInvalidated, Paths: []string{rel}})
 		}
+	}
+	if capabilityTriggered {
+		events = append(events, freshnessEvent{Kind: appruntime.GlobalEventCapabilitiesInvalidated, Paths: capabilityPaths})
 	}
 	return events
 }

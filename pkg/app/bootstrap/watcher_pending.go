@@ -14,7 +14,7 @@ func (w *unifiedSemanticWatcher) subscribeWatchHub() {
 	if w.watchHub == nil {
 		return
 	}
-	w.stopWatchHub = w.watchHub.Subscribe("semantic", watchhub.Filter{IncludeFiles: true, IncludeDirs: true, IncludeHidden: true}, w.retainHubEvents, func(_ context.Context, event watchhub.StaleEvent) {
+	w.stopWatchHub = w.watchHub.Subscribe("semantic", watchhub.Filter{IncludeFiles: true, IncludeDirs: true, IncludeHidden: true, IncludeIgnored: true}, w.retainHubEvents, func(_ context.Context, event watchhub.StaleEvent) {
 		// No wake: the hub may reach the cache's stale handler after this one,
 		// and the next tick's batch must see the cache's recrawl to defer to it.
 		w.retainInputs(nil, true, map[string]int64{"stale_" + watchStaleReason(event.Reason): 1, "source_" + watchSource(event.Source): 1})
@@ -36,7 +36,7 @@ func (w *unifiedSemanticWatcher) retainHubEvents(_ context.Context, events []wat
 				reasons["directory_create"]++
 			}
 			// A generic resync loses the schema, recipe, and capability invalidation reason.
-			if effect := classifyInternalChange(event.RelPath); effect.refreshOntology || effect.invalidateQueryRecipes || effect.invalidateValidation {
+			if effect := classifyInternalChange(event.RelPath); effect.refreshOntology || effect.invalidateQueryRecipes {
 				dirty[event.RelPath] = cache.DirtyModified
 			}
 			continue

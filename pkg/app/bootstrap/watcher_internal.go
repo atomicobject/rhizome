@@ -12,6 +12,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/assetroots"
 	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 )
 
 // internalWatchSnapshot records content hashes of watched internal inputs and
@@ -21,6 +22,11 @@ import (
 type internalWatchSnapshot struct {
 	files        map[string]string
 	ignoreDigest string
+}
+
+type internalFileState struct {
+	hash    string
+	present bool
 }
 
 func captureInternalWatchSnapshot(vaultPath string, vaultDef obsidian.VaultDefinition) *internalWatchSnapshot {
@@ -35,56 +41,159 @@ func captureInternalWatchSnapshot(vaultPath string, vaultDef obsidian.VaultDefin
 		".rhizome/config.yml",
 		".rhizome/ignore",
 		".obsidianignore",
-		".rhizome/workflows.yml",
 	} {
 		hashInternalFileInto(vaultPath, rel, snap.files)
 	}
-	walkAssetKind := func(kind assetroots.Kind, match func(string) bool) {
-		roots, err := assetroots.Roots(vaultPath, kind)
-		if err != nil {
-			return
-		}
-		for _, r := range roots {
-			absRoot := r.Abs(vaultPath)
-			_ = filepath.WalkDir(absRoot, func(p string, d fs.DirEntry, walkErr error) error {
-				if walkErr != nil {
-					return nil
-				}
-				if d.IsDir() {
-					if p != absRoot && strings.HasPrefix(d.Name(), ".") {
-						return filepath.SkipDir
-					}
-					return nil
-				}
-				rel, err := filepath.Rel(vaultPath, p)
-				if err != nil {
-					return nil
-				}
-				relSlash := filepath.ToSlash(rel)
-				if !match(relSlash) {
-					return nil
-				}
-				hashInternalFileInto(vaultPath, relSlash, snap.files)
-				return nil
-			})
-		}
+	for rel, hash := range captureInternalAssetFiles(vaultPath, assetroots.Ontology, isOntologySchemaPath) {
+		snap.files[rel] = hash
 	}
-	walkAssetKind(assetroots.Ontology, func(rel string) bool {
-		return filepath.Ext(rel) == ".graphql"
-	})
-	walkAssetKind(assetroots.Recipes, isYAMLPath)
-	walkAssetKind(assetroots.Tasks, isYAMLPath)
-	walkAssetKind(assetroots.Actions, isYAMLPath)
+	for rel, hash := range captureInternalAssetFiles(vaultPath, assetroots.Recipes, watchhub.IsRecipeFile) {
+		snap.files[rel] = hash
+	}
 	return snap
 }
 
-func hashInternalFileInto(vaultPath, rel string, out map[string]string) {
+func isOntologySchemaPath(rel string) bool {
+	return filepath.Ext(rel) == ".graphql"
+}
+
+func captureInternalAssetFiles(vaultPath string, kind assetroots.Kind, match func(string) bool) map[string]string {
+	out := map[string]string{}
+	if strings.TrimSpace(vaultPath) == "" {
+		return out
+	}
+	roots, err := assetroots.Roots(vaultPath, kind)
+	if err != nil {
+		return out
+	}
+	for _, r := range roots {
+		absRoot := r.Abs(vaultPath)
+		_ = filepath.WalkDir(absRoot, func(p string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return nil
+			}
+			if d.IsDir() {
+				if p != absRoot && strings.HasPrefix(d.Name(), ".") {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			rel, err := filepath.Rel(vaultPath, p)
+			if err != nil {
+				return nil
+			}
+			relSlash := filepath.ToSlash(rel)
+			if !match(relSlash) {
+				return nil
+			}
+			hashInternalFileInto(vaultPath, relSlash, out)
+			return nil
+		})
+	}
+	return out
+}
+
+func hashInternalFile(vaultPath, rel string) internalFileState {
+	if strings.TrimSpace(vaultPath) == "" {
+		return internalFileState{}
+	}
 	data, err := os.ReadFile(filepath.Join(vaultPath, filepath.FromSlash(rel)))
 	if err != nil {
-		return
+		return internalFileState{}
 	}
 	sum := sha256.Sum256(data)
-	out[rel] = hex.EncodeToString(sum[:])
+	return internalFileState{hash: hex.EncodeToString(sum[:]), present: true}
+}
+
+func hashInternalFileInto(vaultPath, rel string, out map[string]string) {
+	if st := hashInternalFile(vaultPath, rel); st.present {
+		out[rel] = st.hash
+	}
+}
+
+func cloneInternalWatchSnapshot(snap *internalWatchSnapshot) *internalWatchSnapshot {
+	if snap == nil {
+		return nil
+	}
+	files := make(map[string]string, len(snap.files))
+	for k, v := range snap.files {
+		files[k] = v
+	}
+	return &internalWatchSnapshot{
+		files:        files,
+		ignoreDigest: snap.ignoreDigest,
+	}
+}
+
+func replaceInternalAssetKind(files map[string]string, kind assetroots.Kind, updated map[string]string) {
+	for rel := range files {
+		if assetroots.IsAssetPath(rel, kind) {
+			delete(files, rel)
+		}
+	}
+	for rel, hash := range updated {
+		files[rel] = hash
+	}
+}
+
+func isTrackedInternalFile(rel string) bool {
+	rel = filepath.ToSlash(strings.TrimSpace(rel))
+	switch {
+	case rel == ".rhizome/config.yml", rel == ".rhizome/ignore", rel == ".obsidianignore":
+		return true
+	case assetroots.IsAssetPath(rel, assetroots.Ontology) && isOntologySchemaPath(rel):
+		return true
+	case assetroots.IsAssetPath(rel, assetroots.Recipes) && watchhub.IsRecipeFile(rel):
+		return true
+	default:
+		return false
+	}
+}
+
+func (w *unifiedSemanticWatcher) advanceInternalWatchSnapshot(
+	resyncSnap *internalWatchSnapshot,
+	appliedFiles map[string]internalFileState,
+	appliedOntology map[string]string,
+	appliedRecipes map[string]string,
+	selectionChanged bool,
+	appliedIgnoreDigest string,
+) {
+	if resyncSnap != nil {
+		next := cloneInternalWatchSnapshot(resyncSnap)
+		if selectionChanged && appliedIgnoreDigest != "" {
+			next.ignoreDigest = appliedIgnoreDigest
+		}
+		w.internalMu.Lock()
+		w.internalSnapshot = next
+		w.internalMu.Unlock()
+		return
+	}
+	if len(appliedFiles) == 0 && appliedOntology == nil && appliedRecipes == nil && !selectionChanged {
+		return
+	}
+	w.internalMu.Lock()
+	defer w.internalMu.Unlock()
+	if w.internalSnapshot == nil {
+		return
+	}
+	next := cloneInternalWatchSnapshot(w.internalSnapshot)
+	for rel, st := range appliedFiles {
+		if st.present {
+			next.files[rel] = st.hash
+		} else {
+			delete(next.files, rel)
+		}
+	}
+	if appliedOntology != nil {
+		replaceInternalAssetKind(next.files, assetroots.Ontology, appliedOntology)
+	}
+	if appliedRecipes != nil {
+		replaceInternalAssetKind(next.files, assetroots.Recipes, appliedRecipes)
+	}
+	if selectionChanged && appliedIgnoreDigest != "" {
+		next.ignoreDigest = appliedIgnoreDigest
+	}
+	w.internalSnapshot = next
 }
 
 func diffInternalWatchSnapshots(prev, curr *internalWatchSnapshot) (changed []string, ignoreDigestChanged bool) {

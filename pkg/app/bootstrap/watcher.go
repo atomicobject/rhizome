@@ -101,7 +101,6 @@ type internalChangeEffect struct {
 	refreshOntology        bool
 	invalidateQueryRecipes bool
 	invalidateCapabilities bool
-	invalidateValidation   bool
 }
 
 // WatcherDeps holds dependencies for starting the unified semantic watcher.

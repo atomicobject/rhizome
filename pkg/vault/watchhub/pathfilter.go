@@ -3,9 +3,18 @@ package watchhub
 import (
 	"path/filepath"
 	"strings"
-
-	"github.com/atomicobject/rhizome/pkg/vault/assetroots"
 )
+
+// IsRecipeFile reports whether path has a query-recipe file extension matching
+// pkg/ontology/queryrecipe's loader (.md, .markdown, .yaml, .yml).
+func IsRecipeFile(path string) bool {
+	switch strings.ToLower(filepath.Ext(filepath.ToSlash(strings.TrimSpace(path)))) {
+	case ".md", ".markdown", ".yaml", ".yml":
+		return true
+	default:
+		return false
+	}
+}
 
 // isNoisyInternalPath filters high-churn local build/cache paths that can flood
 // watcher buffers without contributing useful index updates.
@@ -46,10 +55,20 @@ func (h *Hub) dropsAtIngress(abs string) bool {
 		return true
 	}
 	rel, err := h.vault.RelStrict(filepath.Clean(abs))
-	return err == nil && shouldDropVaultRelPath(rel.String())
+	return err == nil && ShouldDropVaultRelPath(rel.String())
 }
 
 func shouldDropVaultRelPath(path string) bool {
+	return ShouldDropVaultRelPath(path)
+}
+
+// ShouldDropVaultRelPath reports whether a vault-relative path belongs to
+// excluded VCS/tooling internals or Rhizome-owned runtime/generated outputs
+// that must never trigger live watcher or validation churn. Authored vault
+// files and authored .rhizome assets (config, ignore, workflows, ownership,
+// ontology, query-recipes, tasks, views, modules, repair-journal) are admitted
+// regardless of extension.
+func ShouldDropVaultRelPath(path string) bool {
 	if strings.TrimSpace(path) == "" {
 		return false
 	}
@@ -64,26 +83,72 @@ func shouldDropVaultRelPath(path string) bool {
 	if !hasPathSegment(p, ".rhizome") {
 		return false
 	}
-	// Most .rhizome/ files are generated cache/index state and would cause
-	// self-triggering watcher churn. Config, ignore rules, workflows, and
-	// ontology/recipe/task/action assets (flat or in a module) are the
-	// intentional exceptions because they change how the vault is read or validated.
-	if p == ".rhizome/config.yml" || p == ".rhizome/ignore" || p == ".rhizome/workflows.yml" {
+	rest, ok := strings.CutPrefix(p, ".rhizome/")
+	if !ok || rest == "" {
+		return true
+	}
+	if isRhizomeOwnedOutput(rest) {
+		return true
+	}
+	// Admit authored top-level config/governance files and authored asset
+	// subtrees without filtering by file extension.
+	switch rest {
+	case "config.yml", "ignore", "workflows.yml", "source-ownership.yml":
 		return false
 	}
-	if assetroots.IsAssetPath(rel, assetroots.Ontology) && strings.HasSuffix(rel, ".graphql") {
-		return false
+	for _, prefix := range []string{
+		"ontology",
+		"query-recipes",
+		"tasks",
+		"views",
+		"modules",
+		"repair-journal",
+	} {
+		if rest == prefix || strings.HasPrefix(rest, prefix+"/") {
+			return false
+		}
 	}
-	isYAML := strings.HasSuffix(p, ".yaml") || strings.HasSuffix(p, ".yml")
-	if isYAML && (assetroots.IsAssetPath(rel, assetroots.Recipes) || assetroots.IsAssetPath(rel, assetroots.Tasks) || assetroots.IsAssetPath(rel, assetroots.Actions)) {
-		return false
+	return true
+}
+
+func isRhizomeOwnedOutput(rest string) bool {
+	parts := strings.Split(rest, "/")
+	for _, part := range parts {
+		if strings.HasPrefix(part, ".") {
+			return true
+		}
 	}
-	// Asset folders can appear after startup; non-recursive backends only watch
-	// them if their create events get through.
-	return !assetroots.IsAssetRootOrAncestor(rel, assetroots.Ontology) &&
-		!assetroots.IsAssetRootOrAncestor(rel, assetroots.Recipes) &&
-		!assetroots.IsAssetRootOrAncestor(rel, assetroots.Tasks) &&
-		!assetroots.IsAssetRootOrAncestor(rel, assetroots.Actions)
+	base := parts[len(parts)-1]
+	for _, suffix := range []string{
+		".tmp",
+		".lock",
+		".previous",
+		".sqlite",
+		".sqlite-wal",
+		".sqlite-shm",
+		".sqlite-journal",
+		".db-wal",
+		".db-shm",
+		".db-journal",
+	} {
+		if strings.HasSuffix(base, suffix) {
+			return true
+		}
+	}
+	head := parts[0]
+	switch {
+	case head == "diagnostics", head == "cache", head == "agent", head == "worktrees", head == "bin", head == "logs", head == "logs.d":
+		return true
+	case strings.HasPrefix(head, "db"), strings.HasPrefix(head, "runtime"), strings.HasPrefix(head, "index."):
+		return true
+	case head == "serve-dev.json", head == "live-epochs.jsonl", head == "generated-files.yml":
+		return true
+	}
+	// Module binding runtime receipts (modules/<module>/bindings/index-receipt.json).
+	if len(parts) == 4 && parts[0] == "modules" && parts[2] == "bindings" && parts[3] == "index-receipt.json" {
+		return true
+	}
+	return false
 }
 
 func hasPathSegment(path, segment string) bool {

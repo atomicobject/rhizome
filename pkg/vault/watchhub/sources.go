@@ -219,10 +219,16 @@ func (h *Hub) handleBackendEvent(ev BackendEvent) {
 	}
 
 	if h.shouldFilter(wev, isDir) {
-		if h.debug {
-			h.logger.Printf("watchhub: dropping ignored path: %s", relPath)
+		// Directories and built-in infrastructure noise stay dropped; user-ignored
+		// vault files are still tagged Ignored and delivered to subscribers that
+		// explicitly opt in (such as validation invalidation).
+		if isDir || (h.defaultIgnore != nil && h.defaultIgnore.IsIgnored(relPath, false)) {
+			if h.debug {
+				h.logger.Printf("watchhub: dropping ignored path: %s", relPath)
+			}
+			return
 		}
-		return
+		wev.Ignored = true
 	}
 
 	if isDir && !h.roots.IsRecursiveBackend() && wev.Op.Has(OpCreate) {

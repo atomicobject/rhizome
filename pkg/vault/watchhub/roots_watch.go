@@ -131,7 +131,14 @@ func (h *Hub) addRecursive(root string, opts RootOptions) error {
 			}
 			rel, relErr := h.vault.RelStrict(path)
 			if relErr == nil && rel.String() != "" {
-				if h.shouldFilter(WatchEvent{RelPath: paths.NormalizeRelPathAuto(rel.String())}, true) {
+				relNorm := paths.NormalizeRelPathAuto(rel.String())
+				if path != root && ShouldDropVaultRelPath(relNorm) {
+					if h.debug {
+						h.logger.Printf("watchhub: skipping dropped dir: %s", path)
+					}
+					return filepath.SkipDir
+				}
+				if h.shouldFilter(WatchEvent{RelPath: relNorm}, true) {
 					if path != root {
 						if h.debug {
 							h.logger.Printf("watchhub: skipping ignored dir: %s", path)

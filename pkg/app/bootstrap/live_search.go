@@ -18,6 +18,12 @@ import (
 // Phase 1: Basic search capability (cache + watchhub)
 func (rt *LiveRuntime) initPhase1Search() {
 	defer rt.observeCapabilityPhase("search")()
+	watchRootsScheduled := false
+	defer func() {
+		if !watchRootsScheduled {
+			rt.markWatchRootsReady()
+		}
+	}()
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("search init panic: %v", r)
@@ -114,7 +120,14 @@ func (rt *LiveRuntime) initPhase1Search() {
 			}
 			cache.SubscribeWatchHub(hub, cacheService)
 
-			rt.startWorker(hub.AddWatchRoots)
+			watchRootsScheduled = true
+			rt.startWorker(func() {
+				defer rt.markWatchRootsReady()
+				if rt.beforeAddWatchRoots != nil {
+					rt.beforeAddWatchRoots()
+				}
+				hub.AddWatchRoots()
+			})
 		}
 	}
 
@@ -132,4 +145,13 @@ func (rt *LiveRuntime) initPhase1Search() {
 
 	// Continue to phase 2
 	rt.startWorker(rt.initPhase2Semantic)
+}
+
+func (rt *LiveRuntime) markWatchRootsReady() {
+	if rt == nil || rt.watchRootsReady == nil {
+		return
+	}
+	rt.watchRootsReadyOnce.Do(func() {
+		close(rt.watchRootsReady)
+	})
 }

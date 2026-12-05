@@ -40,6 +40,7 @@ type WatchEvent struct {
 	AbsPath string
 	Op      Op
 	IsDir   bool
+	Ignored bool
 	Root    string
 	Source  Source
 }
@@ -88,47 +89,48 @@ type subscription struct {
 }
 
 type Hub struct {
-	vault        paths.VaultPaths
-	vaultRoot    string
-	ignoreMu     sync.RWMutex
-	ignore       *ignore.Matcher
-	hardIgnore   *ignore.Matcher
-	userExcludes []string
-	logger       *log.Logger
-	debug        bool
-	backend      Backend
-	backendMu    sync.RWMutex
-	backendCh    chan struct{}
-	fseventsMu   sync.Mutex
-	fseventsTry  int
-	fseventsWait bool
-	fsEnabled    bool
-	eventBuffer  int
-	pendingAdd   chan string
-	pendingStop  chan struct{}
-	readyMu      sync.RWMutex
-	readyAfter   time.Time
-	watchInstall int
-	pendingWork  int
-	roots        *RootRegistry
-	debounce     time.Duration
-	dedupe       bool
-	pendingMu    sync.Mutex
-	pending      map[string]WatchEvent
-	dispatchWake chan struct{}
-	subsMu       sync.RWMutex
-	subs         map[string]*subscription
-	staleMu      sync.Mutex
-	staleLast    map[StaleReason]time.Time
-	staleMin     time.Duration
-	now          func() time.Time
-	lifecycleMu  sync.Mutex
-	closed       bool
-	closeOnce    sync.Once
-	closeErr     error
-	work         sync.WaitGroup
-	ctx          context.Context
-	cancel       context.CancelFunc
+	vault         paths.VaultPaths
+	vaultRoot     string
+	ignoreMu      sync.RWMutex
+	ignore        *ignore.Matcher
+	hardIgnore    *ignore.Matcher
+	defaultIgnore *ignore.Matcher
+	userExcludes  []string
+	logger        *log.Logger
+	debug         bool
+	backend       Backend
+	backendMu     sync.RWMutex
+	backendCh     chan struct{}
+	fseventsMu    sync.Mutex
+	fseventsTry   int
+	fseventsWait  bool
+	fsEnabled     bool
+	eventBuffer   int
+	pendingAdd    chan string
+	pendingStop   chan struct{}
+	readyMu       sync.RWMutex
+	readyAfter    time.Time
+	watchInstall  int
+	pendingWork   int
+	roots         *RootRegistry
+	debounce      time.Duration
+	dedupe        bool
+	pendingMu     sync.Mutex
+	pending       map[string]WatchEvent
+	dispatchWake  chan struct{}
+	subsMu        sync.RWMutex
+	subs          map[string]*subscription
+	staleMu       sync.Mutex
+	staleLast     map[StaleReason]time.Time
+	staleMin      time.Duration
+	now           func() time.Time
+	lifecycleMu   sync.Mutex
+	closed        bool
+	closeOnce     sync.Once
+	closeErr      error
+	work          sync.WaitGroup
+	ctx           context.Context
+	cancel        context.CancelFunc
 }
 
 const defaultStaleMinInterval = 30 * time.Second
@@ -168,25 +170,26 @@ func NewHub(vaultPath string, opts Options) (*Hub, error) {
 	}
 
 	h := &Hub{
-		vault:        vault,
-		vaultRoot:    root,
-		userExcludes: opts.UserExcludes,
-		logger:       logger,
-		debug:        opts.Debug,
-		fsEnabled:    !opts.DisableFSNotify,
-		eventBuffer:  buf,
-		pendingAdd:   make(chan string, pendingBuf),
-		pendingStop:  make(chan struct{}),
-		roots:        NewRootRegistry(),
-		debounce:     debounce,
-		dedupe:       opts.Deduplicate,
-		pending:      make(map[string]WatchEvent),
-		dispatchWake: make(chan struct{}, 1),
-		subs:         make(map[string]*subscription),
-		backendCh:    make(chan struct{}, 1),
-		staleLast:    make(map[StaleReason]time.Time),
-		staleMin:     staleMin,
-		now:          now,
+		vault:         vault,
+		vaultRoot:     root,
+		defaultIgnore: ignore.NewMatcher(ignore.DefaultIgnorePatterns()),
+		userExcludes:  opts.UserExcludes,
+		logger:        logger,
+		debug:         opts.Debug,
+		fsEnabled:     !opts.DisableFSNotify,
+		eventBuffer:   buf,
+		pendingAdd:    make(chan string, pendingBuf),
+		pendingStop:   make(chan struct{}),
+		roots:         NewRootRegistry(),
+		debounce:      debounce,
+		dedupe:        opts.Deduplicate,
+		pending:       make(map[string]WatchEvent),
+		dispatchWake:  make(chan struct{}, 1),
+		subs:          make(map[string]*subscription),
+		backendCh:     make(chan struct{}, 1),
+		staleLast:     make(map[StaleReason]time.Time),
+		staleMin:      staleMin,
+		now:           now,
 	}
 	h.reloadIgnore(opts.UserExcludes)
 

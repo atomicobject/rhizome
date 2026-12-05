@@ -35,8 +35,11 @@ func TestClassifyInternalChange(t *testing.T) {
 	require.Equal(t, internalChangeEffect{refreshMeta: true, refreshOntology: true}, classifyInternalChange(".rhizome/ignore"))
 	require.Equal(t, internalChangeEffect{refreshOntology: true, invalidateCapabilities: true}, classifyInternalChange(".rhizome/ontology/schema.graphql"))
 	require.Equal(t, internalChangeEffect{invalidateQueryRecipes: true, invalidateCapabilities: true}, classifyInternalChange(".rhizome/query-recipes/spec-driven.yaml"))
+	require.Equal(t, internalChangeEffect{invalidateQueryRecipes: true, invalidateCapabilities: true}, classifyInternalChange(".rhizome/query-recipes/guide.md"))
 	require.Equal(t, internalChangeEffect{refreshOntology: true, invalidateCapabilities: true}, classifyInternalChange(".rhizome/modules/team/ontology/team.graphql"))
 	require.Equal(t, internalChangeEffect{invalidateQueryRecipes: true, invalidateCapabilities: true}, classifyInternalChange(".rhizome/modules/team/recipes/roster.yaml"))
+	require.Equal(t, internalChangeEffect{invalidateQueryRecipes: true, invalidateCapabilities: true}, classifyInternalChange(".rhizome/modules/team/recipes/guide.md"))
+	require.Equal(t, internalChangeEffect{invalidateQueryRecipes: true, invalidateCapabilities: true}, classifyInternalChange(".rhizome/modules/team/recipes/guide.markdown"))
 	require.Equal(t, internalChangeEffect{}, classifyInternalChange(".rhizome/modules/team/views/roster.yaml"))
 	require.Equal(t, internalChangeEffect{}, classifyInternalChange(".rhizome/db.sqlite"))
 }
@@ -92,16 +95,22 @@ func TestUnifiedWatcherResyncAndNoopInvalidationEvents(t *testing.T) {
 }
 
 func TestProcessedFreshnessEventsClassifiesInternalInvalidations(t *testing.T) {
-	events := processedFreshnessEvents(nil, nil, nil, nil, []string{".rhizome/ontology/schema.graphql", ".rhizome/config.yml", ".rhizome/query-recipes/spec-driven.yaml"}, nil, true, true)
+	internal := []string{".rhizome/ontology/schema.graphql", ".rhizome/config.yml", ".rhizome/query-recipes/spec-driven.yaml"}
+	events := processedFreshnessEvents(nil, nil, nil, nil, internal, nil, true, true)
 	kinds := make([]string, 0, len(events))
+	var capEvents []freshnessEvent
 	for _, event := range events {
 		kinds = append(kinds, event.Kind)
+		if event.Kind == appruntime.GlobalEventCapabilitiesInvalidated {
+			capEvents = append(capEvents, event)
+		}
 	}
 	require.NotContains(t, kinds, "node.changed", "schema/config paths are not committed node identities")
 	require.Contains(t, kinds, appruntime.GlobalEventValidationInvalidated)
 	require.Contains(t, kinds, appruntime.GlobalEventSchemaInvalidated)
-	require.Contains(t, kinds, appruntime.GlobalEventCapabilitiesInvalidated)
 	require.Contains(t, kinds, appruntime.GlobalEventQueryRecipeInvalidated)
+	require.Len(t, capEvents, 1, "capabilities.invalidated must be emitted once per batch")
+	require.ElementsMatch(t, internal, capEvents[0].Paths, "single capabilities.invalidated must carry combined paths")
 }
 
 func TestUnifiedWatcherNodeSyncFailureRetainsDurableRetryWithoutStructuralInvalidation(t *testing.T) {

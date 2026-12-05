@@ -292,25 +292,30 @@ func liveCodeRoots(vaultPath string, codeCfg codeanchor.Config) []paths.AbsPath 
 }
 
 func (w *unifiedSemanticWatcher) reloadOwnershipSelection() error {
+	_, err := w.reloadOwnershipSelectionWithDigest()
+	return err
+}
+
+func (w *unifiedSemanticWatcher) reloadOwnershipSelectionWithDigest() (string, error) {
 	resolved, err := repoconfig.Load(w.vaultPath)
 	if err != nil {
-		return fmt.Errorf("reload configuration: %w", err)
+		return "", fmt.Errorf("reload configuration: %w", err)
 	}
 	updated := definitionForConfiguration(w.vaultPath, w.vaultDef, resolved)
 	codeCfg := resolved.Code
 	policy, err := liveCacheSelectionPolicy(updated, w.noteRuntime, codeCfg)
 	if err != nil {
-		return fmt.Errorf("compile cache ownership selection: %w", err)
+		return "", fmt.Errorf("compile cache ownership selection: %w", err)
 	}
 	if w.configuration != nil {
 		if err := validateLiveResourceConfiguration(*w.configuration, resolved); err != nil {
-			return err
+			return "", err
 		}
 	}
 	if w.onConfigurationChanged != nil {
 		service, err := w.onConfigurationChanged(updated, resolved, policy)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if service != nil {
 			w.noteSvc = service
@@ -325,7 +330,7 @@ func (w *unifiedSemanticWatcher) reloadOwnershipSelection() error {
 	w.codeCfg = codeCfg
 	w.configuration = &resolved
 
-	return nil
+	return policy.IgnoreDigest, nil
 }
 
 func definitionForConfiguration(vaultPath string, current obsidian.VaultDefinition, resolved repoconfig.Resolved) obsidian.VaultDefinition {
