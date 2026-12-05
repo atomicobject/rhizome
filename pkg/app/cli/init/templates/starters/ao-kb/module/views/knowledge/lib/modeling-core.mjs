@@ -2613,6 +2613,191 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
   };
 }
 
+const SNAPSHOT_COLLECTIONS = Object.freeze([
+  "items",
+  "claims",
+  "rules",
+  "attributes",
+  "transitions",
+  "checks",
+  "concepts",
+  "assertions",
+  "conflicts",
+  "sources",
+  "artifacts",
+]);
+
+const RECORD_REFERENCE_FIELDS = Object.freeze([
+  "parentIds",
+  "parent",
+  "conceptIds",
+  "concept",
+  "concepts",
+  "handledByIds",
+  "handledBy",
+  "dependsOnIds",
+  "dependsOn",
+  "enforcesIds",
+  "enforces",
+  "governedByIds",
+  "governedBy",
+  "automatesIds",
+  "automates",
+  "carriesIds",
+  "carries",
+  "subjectIds",
+  "subjects",
+  "objectIds",
+  "objects",
+  "evidenceIds",
+  "evidence",
+  "appliesToIds",
+  "appliesTo",
+  "sourceSystemIds",
+  "sourceSystems",
+  "targetSystemIds",
+  "targetSystems",
+  "ownerIds",
+  "owner",
+  "referencesEntityIds",
+  "referencesEntity",
+  "behaviorIds",
+  "behavior",
+  "fromStateIds",
+  "fromState",
+  "eventIds",
+  "event",
+  "toStateIds",
+  "toState",
+  "emittedByIds",
+  "emittedBy",
+  "verifiesIds",
+  "verifies",
+  "claims",
+  "evidenceRefs",
+  "about",
+  "frontmatterSupports",
+  "frontmatterRefines",
+  "frontmatterContradicts",
+  "supportsRows",
+  "contradictsRows",
+  "_mdLinks",
+  "_mdSources",
+  "sources",
+]);
+
+function isRestrictedRefEntry(val, restrictedIds) {
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (!trimmed) return false;
+    if (restrictedIds.has(trimmed)) return true;
+    const stem = extractLegacyTargetStem(trimmed);
+    return stem.length > 0 && restrictedIds.has(stem);
+  }
+  if (val && typeof val === "object") {
+    const tid = idOf(val);
+    return tid.length > 0 && restrictedIds.has(tid);
+  }
+  return false;
+}
+
+function stripRestrictedReferences(record, restrictedIds) {
+  if (!record || typeof record !== "object" || restrictedIds.size === 0) return record;
+  let clone = null;
+  const ensureClone = () => {
+    if (!clone) clone = { ...record };
+    return clone;
+  };
+
+  for (const field of RECORD_REFERENCE_FIELDS) {
+    const raw = record[field];
+    if (raw == null) continue;
+    if (Array.isArray(raw)) {
+      const filtered = raw.filter((entry) => !isRestrictedRefEntry(entry, restrictedIds));
+      if (filtered.length !== raw.length) {
+        ensureClone()[field] = filtered;
+      }
+    } else if (isRestrictedRefEntry(raw, restrictedIds)) {
+      ensureClone()[field] = null;
+    }
+  }
+
+  for (const scalarField of ["provenanceSource", "source"]) {
+    if (typeof record[scalarField] === "string" && isRestrictedRefEntry(record[scalarField], restrictedIds)) {
+      ensureClone()[scalarField] = null;
+    }
+  }
+
+  if (
+    record.provenance &&
+    typeof record.provenance === "object" &&
+    typeof record.provenance.source === "string" &&
+    isRestrictedRefEntry(record.provenance.source, restrictedIds)
+  ) {
+    ensureClone().provenance = { ...record.provenance, source: null };
+  }
+
+  if (Array.isArray(record._mdConnections)) {
+    const filtered = record._mdConnections.filter(
+      (conn) => !(conn && typeof conn.target === "string" && isRestrictedRefEntry(conn.target, restrictedIds)),
+    );
+    if (filtered.length !== record._mdConnections.length) {
+      ensureClone()._mdConnections = filtered;
+    }
+  }
+
+  if (record.connections && typeof record.connections === "object" && !Array.isArray(record.connections)) {
+    let changed = false;
+    const nextConnections = {};
+    for (const [rel, targets] of Object.entries(record.connections)) {
+      if (Array.isArray(targets)) {
+        const filtered = targets.filter((t) => !isRestrictedRefEntry(t, restrictedIds));
+        if (filtered.length !== targets.length) changed = true;
+        nextConnections[rel] = filtered;
+      } else if (isRestrictedRefEntry(targets, restrictedIds)) {
+        changed = true;
+        nextConnections[rel] = null;
+      } else {
+        nextConnections[rel] = targets;
+      }
+    }
+    if (changed) ensureClone().connections = nextConnections;
+  }
+
+  if (record.connectionsSection && typeof record.connectionsSection === "object") {
+    let changed = false;
+    const nextSection = {};
+    for (const [rel, targets] of Object.entries(record.connectionsSection)) {
+      if (Array.isArray(targets)) {
+        const filtered = targets.filter((t) => !isRestrictedRefEntry(t, restrictedIds));
+        if (filtered.length !== targets.length) changed = true;
+        nextSection[rel] = filtered;
+      } else {
+        nextSection[rel] = targets;
+      }
+    }
+    if (changed) ensureClone().connectionsSection = nextSection;
+  }
+
+  if (Array.isArray(record.sourcesSection?.citations)) {
+    const filtered = record.sourcesSection.citations.filter((cit) => {
+      if (!cit || typeof cit !== "object") return true;
+      if (typeof cit.recordedLink === "string" && isRestrictedRefEntry(cit.recordedLink, restrictedIds)) {
+        return false;
+      }
+      if (Array.isArray(cit.sources) && cit.sources.some((s) => isRestrictedRefEntry(s, restrictedIds))) {
+        return false;
+      }
+      return true;
+    });
+    if (filtered.length !== record.sourcesSection.citations.length) {
+      ensureClone().sourcesSection = { ...record.sourcesSection, citations: filtered };
+    }
+  }
+
+  return clone ?? record;
+}
+
 /**
  * Builds a bounded, deterministic JSON `JudgePacket` for Stage 2 isolated Agent-as-Judge
  * evaluation, preserving SPEC-0135 R1 separation between authored truth, deterministic
@@ -2626,61 +2811,68 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
   const maxChecks = opts.maxChecks ?? 40;
   const audience = normLower(opts.audience) === "client" ? "client" : "internal";
 
-  const report = opts.thinIceReport ?? buildThinIceReport(snapshot, opts);
-  const selectedProduct = report.selectedProduct;
+  const requestedSelectedProduct =
+    opts.selectedProduct ?? snapshot.selectedProduct ?? opts.thinIceReport?.selectedProduct ?? null;
   const registeredProducts = opts.registeredProducts ?? snapshot.registeredProducts ?? [];
 
-  const scopeFilter = (arr) =>
-    selectedProduct && selectedProduct !== "*"
-      ? (arr ?? []).filter((r) => inSelectedProductScope(r, selectedProduct, registeredProducts))
+  const filterByProduct = (arr, product) =>
+    product && product !== "*"
+      ? (arr ?? []).filter((r) => inSelectedProductScope(r, product, registeredProducts))
       : (arr ?? []);
 
-  const scopedItemsAll = scopeFilter(snapshot.items);
-  const scopedClaimsAll = scopeFilter(snapshot.claims);
-  const scopedRulesAll = scopeFilter(snapshot.rules);
-  const scopedChecksAll = scopeFilter(snapshot.checks);
-  const scopedAttributesAll = scopeFilter(snapshot.attributes);
-  const scopedTransitionsAll = scopeFilter(snapshot.transitions);
-  const scopedSourcesAll = scopeFilter(snapshot.sources);
-  const scopedAssertionsAll = scopeFilter(snapshot.assertions);
-
   const restrictedIds = new Set();
+  let restrictedOmittedCount = 0;
+  let effectiveSnapshot = snapshot;
+  let report;
+
   if (audience === "client") {
-    for (const rec of [
-      ...scopedItemsAll,
-      ...scopedClaimsAll,
-      ...scopedRulesAll,
-      ...scopedChecksAll,
-      ...scopedAttributesAll,
-      ...scopedTransitionsAll,
-      ...scopedSourcesAll,
-      ...scopedAssertionsAll,
-    ]) {
-      if (isRestrictedSensitivity(rec?.sensitivity)) {
+    for (const key of SNAPSHOT_COLLECTIONS) {
+      const rawArr = Array.isArray(snapshot[key]) ? snapshot[key] : [];
+      for (const rec of rawArr) {
+        if (!isRestrictedSensitivity(rec?.sensitivity)) continue;
         const rid = idOf(rec);
         if (rid) restrictedIds.add(rid);
+        if (typeof rec.aoId === "string" && rec.aoId.trim()) restrictedIds.add(rec.aoId.trim());
+        if (typeof rec.id === "string" && rec.id.trim()) restrictedIds.add(rec.id.trim());
+      }
+      for (const rec of filterByProduct(rawArr, requestedSelectedProduct)) {
+        if (isRestrictedSensitivity(rec?.sensitivity)) {
+          restrictedOmittedCount++;
+        }
       }
     }
+
+    // Preserve raw read truncation disclosure even if restricted records are stripped before auditing.
+    const rawTruncatedRoots = extractTruncatedRoots(snapshot, opts);
+    const clientSnapshot = {
+      ...snapshot,
+      truncatedRoots: rawTruncatedRoots,
+    };
+    for (const key of SNAPSHOT_COLLECTIONS) {
+      const rawArr = Array.isArray(snapshot[key]) ? snapshot[key] : [];
+      clientSnapshot[key] = rawArr
+        .filter((rec) => !isRestrictedSensitivity(rec?.sensitivity))
+        .map((rec) => stripRestrictedReferences(rec, restrictedIds));
+    }
+
+    effectiveSnapshot = clientSnapshot;
+    // Never reuse an unfiltered opts.thinIceReport for client packets; always audit the filtered snapshot.
+    report = buildThinIceReport(effectiveSnapshot, {
+      ...opts,
+      selectedProduct: requestedSelectedProduct,
+      registeredProducts,
+    });
+  } else {
+    report = opts.thinIceReport ?? buildThinIceReport(snapshot, opts);
   }
 
-  const filterAudience = (arr) => {
-    if (audience !== "client") return { kept: arr, omitted: 0 };
-    const kept = [];
-    let omitted = 0;
-    for (const rec of arr) {
-      if (isRestrictedSensitivity(rec?.sensitivity)) {
-        omitted++;
-        continue;
-      }
-      kept.push(rec);
-    }
-    return { kept, omitted };
-  };
+  const selectedProduct = report.selectedProduct;
+  const scopeFilter = (arr) => filterByProduct(arr, selectedProduct);
 
-  const itemsFiltered = filterAudience(scopedItemsAll);
-  const claimsFiltered = filterAudience(scopedClaimsAll);
-  const rulesFiltered = filterAudience(scopedRulesAll);
-  const checksFiltered = filterAudience(scopedChecksAll);
+  const scopedItems = scopeFilter(effectiveSnapshot.items);
+  const scopedClaims = scopeFilter(effectiveSnapshot.claims);
+  const scopedRules = scopeFilter(effectiveSnapshot.rules);
+  const scopedChecks = scopeFilter(effectiveSnapshot.checks);
 
   const visibleFindings = [];
   let omittedFindingsCount = 0;
@@ -2698,12 +2890,6 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
       visibleFindings.push(f);
     }
   }
-
-  const restrictedOmittedCount =
-    itemsFiltered.omitted +
-    claimsFiltered.omitted +
-    rulesFiltered.omitted +
-    checksFiltered.omitted;
 
   // Prioritize IDs referenced in deterministic findings so bounded packets keep high-signal records.
   const priorityIds = new Set();
@@ -2737,7 +2923,7 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
     truncated: boundedFindings.length < visibleFindings.length,
   };
 
-  const itemsSlice = boundSlice(itemsFiltered.kept, maxItems, (i) => ({
+  const itemsSlice = boundSlice(scopedItems, maxItems, (i) => ({
     id: idOf(i),
     kind: i.kind ?? null,
     subkind: i.subkind ?? null,
@@ -2801,7 +2987,7 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
     return null;
   };
 
-  const claimsSlice = boundSlice(claimsFiltered.kept, maxClaims, (c) => ({
+  const claimsSlice = boundSlice(scopedClaims, maxClaims, (c) => ({
     id: idOf(c),
     kind: c.kind ?? null,
     subkind: c.subkind ?? null,
@@ -2822,7 +3008,7 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
     notePath: pathOf(c) || null,
   }));
 
-  const rulesSlice = boundSlice(rulesFiltered.kept, maxRules, (r) => ({
+  const rulesSlice = boundSlice(scopedRules, maxRules, (r) => ({
     id: idOf(r),
     ruleKind: r.ruleKind ?? null,
     title: labelOf(r),
@@ -2833,7 +3019,7 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
     notePath: pathOf(r) || null,
   }));
 
-  const checksSlice = boundSlice(checksFiltered.kept, maxChecks, (c) => ({
+  const checksSlice = boundSlice(scopedChecks, maxChecks, (c) => ({
     id: idOf(c),
     checkKind: c.checkKind ?? null,
     title: labelOf(c),

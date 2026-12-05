@@ -1325,5 +1325,263 @@ describe("buildThinIceReport and buildJudgePacket", () => {
       false,
     );
     assert.equal(clientPacket.authoredSummary.claims.some((c) => c.id === "cl-public-support"), true);
+    assert.equal(
+      clientPacket.coverageSummary.invariantRows.some((r) => r.ruleId === "rule-internal"),
+      false,
+      "client coverageSummary.invariantRows must exclude internal rules",
+    );
+  });
+
+  test("Greptile P1 security regression: client JudgePacket never leaks restricted rule IDs, titles, hypothesis groups, or audit counts even when unfiltered thinIceReport is passed", () => {
+    const snapshot = {
+      items: [
+        {
+          aoId: "comp-public-api",
+          kind: "component",
+          name: "Public Booking API",
+          surfaceKind: "api",
+          enforcesIds: ["rule-public-auth", "rule-team-only-margin"],
+        },
+        {
+          aoId: "ctr-public",
+          kind: "contract",
+          name: "Booking Webhook",
+          parentIds: ["comp-public-api", "comp-internal-pricing"],
+        },
+        {
+          aoId: "comp-internal-pricing",
+          kind: "component",
+          name: "Secret Margin Calculator",
+          surfaceKind: "api",
+          sensitivity: "team-only",
+        },
+        {
+          aoId: "opt-secret-vendor",
+          kind: "option",
+          name: "Confidential Vendor Renegotiation",
+          subkind: "secret-pricing-strategy",
+          sensitivity: "leadership",
+        },
+      ],
+      rules: [
+        {
+          aoId: "rule-public-auth",
+          ruleKind: "invariant",
+          title: "All public bookings require OAuth token",
+          severity: "high",
+          sensitivity: "client-ready",
+          appliesToSurfaceKinds: ["api"],
+        },
+        {
+          aoId: "rule-team-only-margin",
+          ruleKind: "invariant",
+          title: "Confidential 42% gross margin floor must never be disclosed",
+          severity: "critical",
+          sensitivity: "team-only",
+          appliesToSurfaceKinds: ["api", "mcp_server"],
+        },
+      ],
+      claims: [
+        {
+          aoId: "cl-public-ground-api",
+          kind: "assertion",
+          predicate: "supports",
+          headline: "Booking API enforces OAuth in gateway",
+          subjectIds: ["comp-public-api"],
+          provenanceSource: "src-public-spec",
+          passageLocator: "L1-L3",
+          provenanceQuoteHash: "sha256:public123",
+          sensitivity: "client-ready",
+        },
+        {
+          aoId: "cl-public-ground-ctr",
+          kind: "assertion",
+          predicate: "supports",
+          headline: "Booking webhook delivers confirmation payload",
+          subjectIds: ["ctr-public"],
+          provenanceSource: "src-public-webhook",
+          passageLocator: "L4-L6",
+          provenanceQuoteHash: "sha256:public456",
+          sensitivity: "client-ready",
+        },
+        {
+          aoId: "cl-secret-violation",
+          kind: "assertion",
+          predicate: "violates",
+          headline: "Secret discount code bypasses 42% margin floor",
+          subjectIds: ["comp-internal-pricing"],
+          objectIds: ["rule-team-only-margin"],
+          provenanceSource: "src-internal-audit",
+          sensitivity: "confidential",
+        },
+      ],
+      checks: [
+        {
+          aoId: "chk-public-auth",
+          checkKind: "integration_test",
+          title: "OAuth booking test",
+          evalStatus: "passing",
+          subjectIds: ["comp-public-api"],
+          verifiesIds: ["rule-public-auth", "rule-team-only-margin"],
+          sensitivity: "client-ready",
+        },
+        {
+          aoId: "chk-secret-margin",
+          checkKind: "eval",
+          title: "Confidential margin eval",
+          evalStatus: "failing",
+          subjectIds: ["comp-internal-pricing"],
+          verifiesIds: ["rule-team-only-margin"],
+          sensitivity: "internal",
+        },
+      ],
+      attributes: [
+        {
+          aoId: "attr-secret-cost",
+          name: "wholesale_cost_cents",
+          ownerIds: ["comp-internal-pricing"],
+          sensitivity: "confidential",
+        },
+      ],
+      transitions: [
+        {
+          aoId: "tr-secret-override",
+          name: "Executive margin override",
+          sensitivity: "leadership",
+        },
+      ],
+      concepts: [
+        {
+          aoId: "con-secret-tier",
+          title: "Internal Discount Tier",
+          sensitivity: "internal",
+        },
+      ],
+      assertions: [
+        {
+          aoId: "a-secret-note",
+          headline: "Secret vendor rebate note",
+          sensitivity: "private",
+        },
+      ],
+      conflicts: [
+        {
+          aoId: "cf-secret-exec",
+          title: "Confidential executive disagreement on margin floor",
+          status: "open",
+          severity: "critical",
+          blocking: true,
+          sensitivity: "leadership",
+        },
+      ],
+      sources: [
+        {
+          aoId: "src-public-spec",
+          title: "Public API Spec",
+          sensitivity: "client-ready",
+        },
+        {
+          aoId: "src-internal-audit",
+          title: "Internal Margin Audit Transcript",
+          sensitivity: "restricted",
+        },
+      ],
+      artifacts: [
+        {
+          aoId: "art-secret-deck",
+          title: "Internal Pricing Board Deck",
+          sensitivity: "team_only",
+        },
+      ],
+    };
+
+    const beforeSnapshot = JSON.stringify(snapshot);
+    const unfilteredReport = buildThinIceReport(snapshot);
+    assert.equal(unfilteredReport.status, "thin_ice");
+    assert.ok(
+      unfilteredReport.layers.invariantCoverage.rows.some((r) => r.ruleId === "rule-team-only-margin"),
+      "unfiltered internal report must still include the team-only rule",
+    );
+
+    assert.ok(
+      unfilteredReport.layers.hypothesisArena.groups.some((g) => g.optionGroup === "secret-pricing-strategy"),
+      "unfiltered internal report must still include the leadership-only hypothesis group",
+    );
+
+    // Passing the unfiltered thinIceReport with audience: "client" MUST NOT reuse it.
+    const clientPacket = buildJudgePacket(snapshot, {
+      thinIceReport: unfilteredReport,
+      audience: "client",
+      focus: "Client architecture sign-off",
+    });
+
+    // Input snapshot must never be mutated (SPEC-0135 R1).
+    assert.equal(JSON.stringify(snapshot), beforeSnapshot);
+
+    assert.equal(clientPacket.meta.audience, "client");
+    // 12 restricted records across all collections:
+    // comp-internal-pricing, opt-secret-vendor, rule-team-only-margin, cl-secret-violation,
+    // chk-secret-margin, attr-secret-cost, tr-secret-override, con-secret-tier,
+    // a-secret-note, cf-secret-exec, src-internal-audit, art-secret-deck = 12 records.
+    assert.equal(clientPacket.meta.restrictedOmittedCount, 12);
+
+    // Client-scoped audit status, counts, and coverage summary must reflect ONLY public records.
+    assert.equal(clientPacket.deterministicAudit.status, "sound");
+    assert.equal(clientPacket.deterministicAudit.counts.total, 0);
+    assert.deepEqual(clientPacket.deterministicAudit.findings, []);
+    assert.deepEqual(clientPacket.coverageSummary.invariants, {
+      total: 1,
+      covered: 1,
+      partial: 0,
+      uncovered: 0,
+      violated: 0,
+      unverifiedByChecksCount: 0,
+    });
+    assert.deepEqual(
+      clientPacket.coverageSummary.invariantRows.map((r) => r.ruleId),
+      ["rule-public-auth"],
+    );
+    assert.equal(
+      clientPacket.coverageSummary.hypothesisGroups.some((g) => g.optionGroup === "secret-pricing-strategy"),
+      false,
+      "client coverageSummary.hypothesisGroups must exclude restricted-only option groups",
+    );
+
+    // Public records must still be included, with references to restricted IDs scrubbed.
+    const publicApi = clientPacket.authoredSummary.items.find((i) => i.id === "comp-public-api");
+    assert.ok(publicApi);
+    assert.deepEqual(publicApi.enforcesIds, ["rule-public-auth"]);
+    const publicCtr = clientPacket.authoredSummary.items.find((i) => i.id === "ctr-public");
+    assert.ok(publicCtr);
+    assert.deepEqual(publicCtr.parentIds, ["comp-public-api"]);
+    const publicChk = clientPacket.authoredSummary.checks.find((c) => c.id === "chk-public-auth");
+    assert.ok(publicChk);
+    assert.deepEqual(publicChk.verifiesIds, ["rule-public-auth"]);
+
+    // Zero restricted IDs or confidential titles may appear anywhere in the serialized client packet.
+    const serialized = JSON.stringify(clientPacket);
+    for (const secretToken of [
+      "rule-team-only-margin",
+      "Confidential 42% gross margin floor",
+      "comp-internal-pricing",
+      "Secret Margin Calculator",
+      "opt-secret-vendor",
+      "secret-pricing-strategy",
+      "cl-secret-violation",
+      "chk-secret-margin",
+      "attr-secret-cost",
+      "tr-secret-override",
+      "con-secret-tier",
+      "a-secret-note",
+      "cf-secret-exec",
+      "src-internal-audit",
+      "art-secret-deck",
+    ]) {
+      assert.equal(
+        serialized.includes(secretToken),
+        false,
+        `serialized client JudgePacket must not contain restricted token "${secretToken}"`,
+      );
+    }
   });
 });

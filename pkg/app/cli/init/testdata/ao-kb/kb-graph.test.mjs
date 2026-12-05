@@ -998,7 +998,7 @@ test('S1: concurrent apply calls with same --expected-hash serialize via per-fil
       const payload = JSON.stringify({
         items: [{ id: itemId, kind: 'workflow', name }],
       });
-      execFile(
+      const child = execFile(
         process.execPath,
         [
           kbGraphScript,
@@ -1012,11 +1012,12 @@ test('S1: concurrent apply calls with same --expected-hash serialize via per-fil
           '--input',
           payload,
         ],
-        { encoding: 'utf8' },
+        { encoding: 'utf8', timeout: 30_000 },
         (err, stdout, stderr) => {
           resolvePromise({ err, stdout, stderr });
         },
       );
+      child.stdin?.end();
     });
 
   const [r1, r2] = await Promise.all([
@@ -1115,7 +1116,7 @@ test('S1 Round 3 regression: two concurrent apply processes racing on a dead-PID
       const payload = JSON.stringify({
         items: [{ id: itemId, kind: 'workflow', name }],
       });
-      execFile(
+      const child = execFile(
         process.execPath,
         [
           kbGraphScript,
@@ -1129,11 +1130,12 @@ test('S1 Round 3 regression: two concurrent apply processes racing on a dead-PID
           '--input',
           payload,
         ],
-        { encoding: 'utf8' },
+        { encoding: 'utf8', timeout: 30_000 },
         (err, stdout, stderr) => {
           resolvePromise({ err, stdout, stderr });
         },
       );
+      child.stdin?.end();
     });
 
   const [r1, r2] = await Promise.all([
@@ -2401,4 +2403,63 @@ test('Council v5 fixes: sensitivity round-trips on YAML RECORDs and audit surfac
   assert.equal(clientAudit.judgePacket.authoredSummary.claims.length, 0);
   assert.equal(clientAudit.judgePacket.authoredSummary.rules.length, 0);
   assert.equal(clientAudit.judgePacket.authoredSummary.checks.length, 0);
+  assert.equal(clientAudit.judgePacket.coverageSummary.invariants.total, 0);
+  assert.deepEqual(clientAudit.judgePacket.coverageSummary.invariantRows, []);
+  assert.deepEqual(clientAudit.judgePacket.coverageSummary.hypothesisGroups, []);
+  const serializedClientPacket = JSON.stringify(clientAudit.judgePacket);
+  for (const leaked of [
+    'rule-redaction',
+    'Exclude restricted records from client briefs',
+    'opt-internal',
+    'cl-internal-risk',
+    'chk-brief-filter',
+  ]) {
+    assert.equal(
+      serializedClientPacket.includes(leaked),
+      false,
+      `client JudgePacket must not leak restricted token "${leaked}"`,
+    );
+  }
+});
+
+test('Windows CI regression: CLI subcommands that do not read stdin exit promptly even when child.stdin stays open', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-open-stdin-');
+
+  // Deliberately leave child.stdin open (do NOT call child.stdin.end()) to mirror Windows execFile pipe behavior.
+  const runWithOpenStdin = (args) =>
+    new Promise((resolvePromise, rejectPromise) => {
+      execFile(process.execPath, [kbGraphScript, ...args], { encoding: 'utf8', timeout: 10_000 }, (err, stdout, stderr) => {
+        if (err) {
+          rejectPromise(new Error(`kb-graph ${args[0]} failed: ${err.message}\nstdout: ${stdout}\nstderr: ${stderr}`));
+          return;
+        }
+        resolvePromise(JSON.parse(stdout));
+      });
+    });
+
+  const payload = JSON.stringify({
+    items: [{ id: 'wf-open-pipe', kind: 'workflow', name: 'Open Stdin Workflow' }],
+  });
+  const applied = await runWithOpenStdin([
+    'apply',
+    '--root',
+    root,
+    '--file',
+    'model/open-stdin.yaml',
+    '--input',
+    payload,
+  ]);
+  assert.equal(applied.ok, true);
+  assert.equal(applied.inserted, 1);
+
+  const queried = await runWithOpenStdin(['query', '--root', root, '--text', 'Open Stdin']);
+  assert.equal(queried.ok, true);
+  assert.ok(queried.results.some((r) => r.id === 'wf-open-pipe'));
+
+  const traversed = await runWithOpenStdin(['traverse', '--root', root, '--id', 'wf-open-pipe', '--hops', '1']);
+  assert.equal(traversed.ok, true);
+  assert.ok(traversed.nodes.some((n) => n.id === 'wf-open-pipe'));
+
+  const audited = await runWithOpenStdin(['audit', '--root', root, '--packet-only']);
+  assert.ok(audited.authoredSummary.items.some((i) => i.id === 'wf-open-pipe'));
 });

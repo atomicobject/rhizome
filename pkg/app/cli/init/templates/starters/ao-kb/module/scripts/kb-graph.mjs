@@ -17,8 +17,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
   linkReference,
@@ -1777,6 +1777,48 @@ function isPidRunning(pid) {
   }
 }
 
+function isTransientWinFsError(err) {
+  return (
+    process.platform === 'win32' &&
+    (err?.code === 'EPERM' || err?.code === 'EACCES' || err?.code === 'EBUSY')
+  );
+}
+
+function isContendedLockError(err) {
+  return err?.code === 'EEXIST' || isTransientWinFsError(err);
+}
+
+async function unlinkRetry(filePath, attempts = 6) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      await unlink(filePath);
+      return;
+    } catch (err) {
+      if (err?.code === 'ENOENT') return;
+      if (isTransientWinFsError(err) && attempt + 1 < attempts) {
+        await new Promise((r) => setTimeout(r, 15 * (attempt + 1)));
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+async function renameRetry(src, dest, attempts = 6) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      await rename(src, dest);
+      return;
+    } catch (err) {
+      if (isTransientWinFsError(err) && attempt + 1 < attempts) {
+        await new Promise((r) => setTimeout(r, 20 * (attempt + 1)));
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
 async function withFileLock(absFile, fn, { timeoutMs = 10_000 } = {}) {
   await mkdir(dirname(absFile), { recursive: true });
   const lockPath = `${absFile}.lock`;
@@ -1795,7 +1837,7 @@ async function withFileLock(absFile, fn, { timeoutMs = 10_000 } = {}) {
         await link(candidate, lockPath);
         acquired = true;
       } catch (err) {
-        if (err.code !== 'EEXIST') throw err;
+        if (!isContendedLockError(err)) throw err;
 
         // Serialize stale-lock inspection + takeover behind an atomic `.recover` link mutex.
         // Ordinary writers NEVER delete another writer's `.recover` mutex, eliminating stale-recovery races.
@@ -1805,9 +1847,9 @@ async function withFileLock(absFile, fn, { timeoutMs = 10_000 } = {}) {
           await link(recoverCandidate, recoverPath);
           gotRecover = true;
         } catch (recErr) {
-          if (recErr.code !== 'EEXIST') throw recErr;
+          if (!isContendedLockError(recErr)) throw recErr;
         } finally {
-          await unlink(recoverCandidate).catch(() => {});
+          await unlinkRetry(recoverCandidate).catch(() => {});
         }
 
         if (gotRecover) {
@@ -1827,23 +1869,31 @@ async function withFileLock(absFile, fn, { timeoutMs = 10_000 } = {}) {
             }
 
             if (shouldRecover || lockMissing) {
+              let unlinkContended = false;
               if (shouldRecover) {
-                await unlink(lockPath).catch((unlinkErr) => {
-                  if (unlinkErr.code !== 'ENOENT') throw unlinkErr;
+                await unlinkRetry(lockPath).catch((unlinkErr) => {
+                  if (unlinkErr.code === 'ENOENT') return;
+                  if (isTransientWinFsError(unlinkErr)) {
+                    unlinkContended = true;
+                    return;
+                  }
+                  throw unlinkErr;
                 });
               }
-              try {
-                await link(candidate, lockPath);
-                acquired = true;
-              } catch (takeoverErr) {
-                if (takeoverErr.code !== 'EEXIST') throw takeoverErr;
+              if (!unlinkContended) {
+                try {
+                  await link(candidate, lockPath);
+                  acquired = true;
+                } catch (takeoverErr) {
+                  if (!isContendedLockError(takeoverErr)) throw takeoverErr;
+                }
               }
             }
           } finally {
             try {
               const recOwner = JSON.parse(await readFile(recoverPath, 'utf8'));
               if (recOwner?.token === token) {
-                await unlink(recoverPath).catch(() => {});
+                await unlinkRetry(recoverPath).catch(() => {});
               }
             } catch {
               // ignore if already gone
@@ -1870,7 +1920,7 @@ async function withFileLock(absFile, fn, { timeoutMs = 10_000 } = {}) {
       }
     }
   } finally {
-    await unlink(candidate).catch(() => {});
+    await unlinkRetry(candidate).catch(() => {});
   }
 
   try {
@@ -1879,7 +1929,7 @@ async function withFileLock(absFile, fn, { timeoutMs = 10_000 } = {}) {
     try {
       const owner = JSON.parse(await readFile(lockPath, 'utf8'));
       if (owner?.token === token) {
-        await unlink(lockPath).catch(() => {});
+        await unlinkRetry(lockPath).catch(() => {});
       }
     } catch {
       // ignore if already gone
@@ -2482,9 +2532,9 @@ async function applyModelBatchUnlocked(
   const tmpFile = `${absFile}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}`;
   try {
     await writeFile(tmpFile, bytesOut);
-    await rename(tmpFile, absFile);
+    await renameRetry(tmpFile, absFile);
   } catch (err) {
-    await unlink(tmpFile).catch(() => {});
+    await unlinkRetry(tmpFile).catch(() => {});
     throw err;
   }
 
@@ -3341,10 +3391,10 @@ export async function auditVaultGraph(
     }
     const relTarget = relative(vault.base, targetPath);
     const relPhysical = relative(vault.base, physicalTarget);
-    if (relTarget && !relTarget.startsWith('..') && !relTarget.startsWith('/')) {
+    if (relTarget && !relTarget.startsWith('..') && !isAbsolute(relTarget)) {
       assertWritableBySourceOwnership(vault.base, relTarget.split(sep).join('/'));
     }
-    if (relPhysical && !relPhysical.startsWith('..') && !relPhysical.startsWith('/')) {
+    if (relPhysical && !relPhysical.startsWith('..') && !isAbsolute(relPhysical)) {
       assertWritableBySourceOwnership(vault.base, relPhysical.split(sep).join('/'));
     }
     await mkdir(dirname(targetPath), { recursive: true });
@@ -3352,9 +3402,9 @@ export async function auditVaultGraph(
     const bytesOut = Buffer.from(`${JSON.stringify(judgePacket, null, 2)}\n`, 'utf8');
     try {
       await writeFile(tmpFile, bytesOut);
-      await rename(tmpFile, targetPath);
+      await renameRetry(tmpFile, targetPath);
     } catch (err) {
-      await unlink(tmpFile).catch(() => {});
+      await unlinkRetry(tmpFile).catch(() => {});
       throw err;
     }
     judgePacketPath = targetPath;
@@ -3436,7 +3486,7 @@ function readRawStdin() {
     if (process.stdin.isTTY) return '';
     return readFileSync(0, 'utf8');
   } catch (error) {
-    if (error.code === 'EAGAIN') return '';
+    if (error.code === 'EAGAIN' || error.code === 'EOF') return '';
     throw error;
   }
 }
@@ -3484,7 +3534,10 @@ async function main() {
   });
 
   const cliCommand = positionals[0] || flags.command || null;
-  const rawStdin = readRawStdin();
+  // Only read stdin when running as a Rhizome module action (!cliCommand) or `apply` without `--input`.
+  // Reading fd 0 unconditionally blocks indefinitely on Windows when spawned with an open pipe (e.g. execFile).
+  const needsStdin = !cliCommand || (cliCommand === 'apply' && !flags.input);
+  const rawStdin = needsStdin ? readRawStdin() : '';
 
   // If invoked as a Rhizome module action (no CLI subcommand, JSON object on stdin):
   let actionInput = {};
@@ -3627,7 +3680,20 @@ async function main() {
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+function isDirectMain() {
+  if (!process.argv[1]) return false;
+  try {
+    const selfUrl = pathToFileURL(realpathSync(fileURLToPath(import.meta.url))).href;
+    const argUrl = pathToFileURL(realpathSync(process.argv[1])).href;
+    return process.platform === 'win32'
+      ? selfUrl.toLowerCase() === argUrl.toLowerCase()
+      : selfUrl === argUrl;
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectMain()) {
   main().catch((error) => {
     const message = error instanceof Error ? error.message : String(error);
     const code = error?.code || message.split(':')[0] || 'kb_error';
