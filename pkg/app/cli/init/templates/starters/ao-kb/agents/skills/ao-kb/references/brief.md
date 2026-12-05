@@ -13,16 +13,16 @@ Use this reference to synthesize the YAML graph and Markdown evidence spine into
 ```graphql
 query BriefGrounding {
   items: kbItem(filters: [{ field: "aoId", op: in, values: ["wf-intake", "comp-order-mcp"] }], first: 50) {
-    aoId kind subkind name summary surfaceKind status actor codeRefs formalSpecRefs notePath
-    enforces { aoId title severity condition action }
+    aoId kind subkind name summary surfaceKind status actor sensitivity codeRefs formalSpecRefs notePath
+    enforces { aoId title severity sensitivity condition action }
   }
   claims: kbClaim(filters: [{ field: "subjectIds", op: in, values: ["wf-intake", "comp-order-mcp"] }], first: 100) {
-    aoId kind predicate headline statement status confidence severity
-    provenanceSource passageLocator provenanceQuoteHash provenanceSpeaker
+    aoId kind predicate headline statement status confidence severity sensitivity
+    provenanceSource passageLocator provenanceQuoteHash provenanceSpeaker provenanceSpeakerRole
     evidence { __typename ... on KbEndpoint { aoId } ... on Node { title ref { notePath } } }
   }
   checks: kbCheck(filters: [{ field: "subjectIds", op: in, values: ["wf-intake", "comp-order-mcp"] }], first: 50) {
-    aoId checkKind title evalStatus latestRun verifiedCommit formalSpecRef codeRefs
+    aoId checkKind title evalStatus latestRun verifiedCommit sensitivity formalSpecRef codeRefs
     verifies { __typename ... on KbEndpoint { aoId } ... on Node { title } }
   }
 }
@@ -58,4 +58,4 @@ Include these sections in order:
 
 ## 3. Audience & Sensitivity Check
 
-Before sharing outside the internal team (`sensitivity: client-ready`), inspect every cited `Source` note's `sensitivity` field and strip internal-only notes, team-only meeting prep, or unverified guesses. Do not drop uncertainty disclosures—rephrase them cleanly as open verification items.
+Before sharing outside the internal team (`sensitivity: client-ready`), inspect the `sensitivity` field on **both** cited Markdown `Source` notes **and** every YAML `RECORD` (`KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck`). Strip any record marked `internal`, `team-only`, `restricted`, `confidential`, or `leadership` (such as internal risk notes, team-only meeting prep, or unverified guesses). Do not drop uncertainty disclosures—rephrase them cleanly as open verification items.

@@ -1081,4 +1081,116 @@ describe("buildThinIceReport and buildJudgePacket", () => {
     assert.equal(byId.get("cl-mismatch").quoteStatus, "mismatch");
     assert.equal(byId.get("cl-no-locator").quoteStatus, null);
   });
+
+  test("emits SINGLE_SPEAKER_CONCENTRATION when multiple transcripts cite only one speaker", () => {
+    const arena = buildHypothesisArena({
+      items: [{ aoId: "opt-ext", kind: "option", name: "Chrome Extension", status: "proposed" }],
+      claims: [
+        {
+          aoId: "cl-tue",
+          kind: "hypothesis",
+          optionGroup: "intake-surface",
+          predicate: "supports",
+          subjectIds: ["opt-ext"],
+          provenanceSource: "s-tue-call",
+          provenanceSpeaker: "Sean",
+          provenanceSpeakerRole: "end-user",
+          headline: "Sean wants extension button in browser",
+        },
+        {
+          aoId: "cl-fri",
+          kind: "hypothesis",
+          optionGroup: "intake-surface",
+          predicate: "supports",
+          subjectIds: ["opt-ext"],
+          provenanceSource: "s-fri-call",
+          provenanceSpeaker: "sean",
+          provenanceSpeakerRole: "stakeholder",
+          headline: "Sean repeats extension preference",
+        },
+      ],
+    });
+    const opt = arena.groups[0].options[0];
+    assert.equal(opt.supportTally.distinctOriginCount, 2);
+    assert.equal(opt.supportTally.distinctSpeakerCount, 1);
+    assert.deepEqual(opt.supportTally.speakers, ["Sean"]);
+    assert.deepEqual(opt.supportTally.speakerRoles, { "end-user": 1, stakeholder: 1 });
+    const flag = arena.flags.find((f) => f.code === "SINGLE_SPEAKER_CONCENTRATION");
+    assert.ok(flag);
+    assert.equal(flag.subjectRef, "opt-ext");
+    assert.equal(flag.details.speaker, "Sean");
+
+    // Adding a second distinct speaker clears SINGLE_SPEAKER_CONCENTRATION.
+    const corroborated = buildHypothesisArena({
+      items: [{ aoId: "opt-ext", kind: "option", name: "Chrome Extension", status: "proposed" }],
+      claims: [
+        {
+          aoId: "cl-tue",
+          kind: "hypothesis",
+          optionGroup: "intake-surface",
+          predicate: "supports",
+          subjectIds: ["opt-ext"],
+          provenanceSource: "s-tue-call",
+          provenanceSpeaker: "Sean",
+        },
+        {
+          aoId: "cl-fri",
+          kind: "hypothesis",
+          optionGroup: "intake-surface",
+          predicate: "supports",
+          subjectIds: ["opt-ext"],
+          provenanceSource: "s-fri-call",
+          provenanceSpeaker: "Jordan",
+        },
+      ],
+    });
+    assert.equal(corroborated.groups[0].options[0].supportTally.distinctSpeakerCount, 2);
+    assert.equal(
+      corroborated.flags.some((f) => f.code === "SINGLE_SPEAKER_CONCENTRATION"),
+      false,
+    );
+  });
+
+  test("exempts exploratory option/to_be/proposed items from UNGROUNDED_DESIGN_NODE, honors legacy Markdown Assertions, and surfaces open blocking ConflictEntry records", () => {
+    const report = buildThinIceReport({
+      items: [
+        { aoId: "opt-proto", kind: "option", name: "Exploratory Prototype", status: "proposed" },
+        { aoId: "wf-future", kind: "workflow", name: "Future Intake", mode: "to_be" },
+        { aoId: "step-future", kind: "step", name: "Draft Lead", mode: "to_be", parentIds: ["wf-future"], actor: "Agent" },
+        { aoId: "comp-legacy-grounded", kind: "component", name: "CRM Sync", conceptIds: ["crm-lane"] },
+        { aoId: "comp-truly-ungrounded", kind: "component", name: "Mystery Service" },
+      ],
+      claims: [],
+      assertions: [
+        {
+          aoId: "a-crm-sync",
+          headline: "CRM sync updates hubspot deals",
+          status: "active",
+          provenanceSource: "s-call-1",
+          _mdLinks: ["crm-lane"],
+        },
+      ],
+      conflicts: [
+        {
+          aoId: "cf-003",
+          title: "Agents in MVP scope",
+          status: "open",
+          severity: "high",
+          blocking: true,
+          claims: ["a-crm-sync"],
+        },
+      ],
+    });
+
+    const ungroundedIds = report.findings
+      .filter((f) => f.code === "UNGROUNDED_DESIGN_NODE" || f.code === "UNGROUNDED_STEP")
+      .map((f) => f.subjectRef);
+    assert.deepEqual(ungroundedIds, ["comp-truly-ungrounded"]);
+
+    const conflictFlag = report.findings.find(
+      (f) => f.code === "UNRESOLVED_HIGH_TENSION" && f.subjectRef === "cf-003",
+    );
+    assert.ok(conflictFlag);
+    assert.equal(conflictFlag.severity, "high");
+  });
 });

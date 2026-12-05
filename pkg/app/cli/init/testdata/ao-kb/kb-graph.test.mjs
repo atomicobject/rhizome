@@ -2303,3 +2303,93 @@ test('Greptile P1: Markdown source notes with large integers or malformed frontm
   );
   assert.equal(auditIncomplete.judgePacket.deterministicAudit.counts.byCode.UNREADABLE_MODEL_FILE, 1);
 });
+
+test('Council v5 fixes: sensitivity round-trips on YAML RECORDs and audit surfaces open blocking .kb/curation/_conflicts.md entries', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-sensitivity-conflicts-');
+  mkdirSync(join(root, '.kb/curation'), { recursive: true });
+  writeFileSync(
+    join(root, '.kb/curation/_conflicts.md'),
+    [
+      '# Conflicts',
+      '',
+      '## Active',
+      '',
+      '### cf-003: Agents in MVP scope',
+      '- **State**: active',
+      '- **Impact**: blocking',
+      '- **Claims**: [[a-agents-mvp]] vs [[a-manual-first]]',
+      '',
+      '## Settled',
+      '',
+      '### cf-001: Settled item',
+      '- **State**: resolved',
+      '- **Impact**: blocking',
+      '',
+    ].join('\n'),
+  );
+
+  const res = await applyModelBatch(root, {
+    file: 'model/sensitive.yaml',
+    payload: {
+      items: [
+        {
+          id: 'opt-internal',
+          kind: 'option',
+          name: 'Internal Escalation Option',
+          status: 'proposed',
+          sensitivity: 'internal',
+        },
+      ],
+      claims: [
+        {
+          id: 'cl-internal-risk',
+          kind: 'tension',
+          headline: 'Sponsor budget ceiling is tighter than stated',
+          status: 'open',
+          severity: 'medium',
+          sensitivity: 'leadership',
+          subjects: ['opt-internal'],
+        },
+      ],
+      rules: [
+        {
+          id: 'rule-redaction',
+          ruleKind: 'guardrail',
+          title: 'Exclude restricted records from client briefs',
+          severity: 'high',
+          sensitivity: 'team-only',
+          appliesTo: ['opt-internal'],
+        },
+      ],
+      checks: [
+        {
+          id: 'chk-brief-filter',
+          checkKind: 'eval',
+          title: 'Client brief sensitivity filter check',
+          evalStatus: 'passing',
+          sensitivity: 'internal',
+          subjects: ['opt-internal'],
+        },
+      ],
+    },
+  });
+  assert.equal(res.ok, true);
+
+  const parsed = parseModelYaml(readFileSync(join(root, 'model/sensitive.yaml'), 'utf8'));
+  assert.equal(parsed.items[0].sensitivity, 'internal');
+  assert.equal(parsed.claims[0].sensitivity, 'leadership');
+  assert.equal(parsed.rules[0].sensitivity, 'team-only');
+  assert.equal(parsed.checks[0].sensitivity, 'internal');
+
+  const audit = await auditVaultGraph(root);
+  assert.equal(audit.ok, true);
+  assert.ok(
+    audit.report.findings.some((f) => f.code === 'UNRESOLVED_HIGH_TENSION' && f.subjectRef === 'cf-003'),
+    'open blocking cf-003 from _conflicts.md must surface as UNRESOLVED_HIGH_TENSION',
+  );
+  assert.equal(
+    audit.report.findings.some((f) => f.subjectRef === 'cf-001'),
+    false,
+    'settled cf-001 must not trigger UNRESOLVED_HIGH_TENSION',
+  );
+});

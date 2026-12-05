@@ -62,7 +62,7 @@ const FIELD_ORDER_BY_COLLECTION = Object.freeze({
     'id', 'kind', 'subkind', 'name', 'summary', 'surfaceKind', 'mode', 'order',
     'status', 'maturity', 'horizon', 'owner', 'actor', 'protocol', 'direction',
     'authScheme', 'autonomy', 'humanGate', 'canonicalKey', 'lifecycleStates',
-    'formalSpecRefs', 'guidanceRefs', 'codeRefs', 'tags', 'products',
+    'formalSpecRefs', 'guidanceRefs', 'codeRefs', 'tags', 'sensitivity', 'products',
     'parent', 'concept', 'handledBy', 'dependsOn', 'enforces', 'governedBy',
     'automates', 'carries',
   ],
@@ -70,12 +70,12 @@ const FIELD_ORDER_BY_COLLECTION = Object.freeze({
     'id', 'kind', 'subkind', 'headline', 'statement', 'predicate', 'status',
     'confidence', 'attestation', 'severity', 'priority', 'horizon', 'optionGroup',
     'decidedOn', 'deciders', 'reopeningCondition', 'observed', 'expected',
-    'codeRefs', 'products', 'provenance', 'subjects', 'objects', 'evidence',
+    'codeRefs', 'sensitivity', 'products', 'provenance', 'subjects', 'objects', 'evidence',
   ],
   rules: [
     'id', 'ruleKind', 'title', 'rulebook', 'category', 'severity', 'condition',
     'action', 'exception', 'confirmationStatus', 'appliesToSurfaceKinds',
-    'sourceField', 'targetField', 'codeRefs', 'products', 'appliesTo',
+    'sourceField', 'targetField', 'codeRefs', 'sensitivity', 'products', 'appliesTo',
     'sourceSystems', 'targetSystems',
   ],
   attributes: [
@@ -84,13 +84,13 @@ const FIELD_ORDER_BY_COLLECTION = Object.freeze({
     'referencesEntity',
   ],
   transitions: [
-    'id', 'transitionKind', 'name', 'guard', 'effect', 'products',
+    'id', 'transitionKind', 'name', 'guard', 'effect', 'sensitivity', 'products',
     'behavior', 'fromState', 'event', 'toState', 'emittedBy', 'handledBy', 'enforces',
   ],
   checks: [
     'id', 'checkKind', 'title', 'method', 'graderKind', 'metric', 'targetBar',
     'observed', 'score', 'evalStatus', 'latestRun', 'verifiedCommit',
-    'formalSpecRef', 'codeRefs', 'products', 'subjects', 'verifies', 'evidence',
+    'formalSpecRef', 'codeRefs', 'sensitivity', 'products', 'subjects', 'verifies', 'evidence',
   ],
 });
 
@@ -135,7 +135,7 @@ const FIELD_SCHEMAS_BY_COLLECTION = Object.freeze({
     string: [
       'id', 'kind', 'subkind', 'name', 'summary', 'surfaceKind', 'mode',
       'status', 'maturity', 'horizon', 'owner', 'actor', 'protocol', 'direction',
-      'authScheme', 'autonomy', 'humanGate', 'canonicalKey',
+      'authScheme', 'autonomy', 'humanGate', 'canonicalKey', 'sensitivity',
     ],
     stringArray: [
       'lifecycleStates', 'formalSpecRefs', 'guidanceRefs', 'codeRefs', 'tags', 'products',
@@ -159,7 +159,7 @@ const FIELD_SCHEMAS_BY_COLLECTION = Object.freeze({
     string: [
       'id', 'kind', 'subkind', 'headline', 'statement', 'predicate', 'status',
       'confidence', 'attestation', 'severity', 'priority', 'horizon', 'optionGroup',
-      'decidedOn', 'reopeningCondition', 'observed', 'expected',
+      'decidedOn', 'reopeningCondition', 'observed', 'expected', 'sensitivity',
     ],
     stringArray: ['deciders', 'codeRefs', 'products', 'subjects', 'objects', 'evidence'],
     strictRefs: {
@@ -173,7 +173,7 @@ const FIELD_SCHEMAS_BY_COLLECTION = Object.freeze({
     boolean: [],
     string: [
       'id', 'ruleKind', 'title', 'rulebook', 'category', 'severity', 'condition',
-      'action', 'exception', 'confirmationStatus', 'sourceField', 'targetField',
+      'action', 'exception', 'confirmationStatus', 'sourceField', 'targetField', 'sensitivity',
     ],
     stringArray: [
       'appliesToSurfaceKinds', 'codeRefs', 'products', 'appliesTo',
@@ -198,7 +198,7 @@ const FIELD_SCHEMAS_BY_COLLECTION = Object.freeze({
   transitions: {
     integer: [],
     boolean: [],
-    string: ['id', 'transitionKind', 'name', 'guard', 'effect'],
+    string: ['id', 'transitionKind', 'name', 'guard', 'effect', 'sensitivity'],
     stringArray: [
       'products', 'behavior', 'fromState', 'event', 'toState',
       'emittedBy', 'handledBy', 'enforces',
@@ -218,7 +218,7 @@ const FIELD_SCHEMAS_BY_COLLECTION = Object.freeze({
     boolean: [],
     string: [
       'id', 'checkKind', 'title', 'method', 'graderKind', 'metric', 'targetBar',
-      'observed', 'score', 'evalStatus', 'latestRun', 'verifiedCommit', 'formalSpecRef',
+      'observed', 'score', 'evalStatus', 'latestRun', 'verifiedCommit', 'formalSpecRef', 'sensitivity',
     ],
     stringArray: ['codeRefs', 'products', 'subjects', 'verifies', 'evidence'],
     strictRefs: {
@@ -1437,6 +1437,87 @@ export async function loadVaultGraph(root, opts = {}) {
     }
   }
 
+  // 3. Load legacy `.kb/curation/_conflicts.md` (and products/<slug>/.kb/curation/_conflicts.md) if present.
+  const conflicts = [];
+  const conflictPaths = [
+    '.kb/curation/_conflicts.md',
+    ...registeredProducts.map((prod) => `products/${prod}/.kb/curation/_conflicts.md`),
+  ];
+  for (const relPath of conflictPaths) {
+    let text;
+    try {
+      text = await readFile(resolve(base, relPath), 'utf8');
+    } catch (err) {
+      if (err && err.code === 'ENOENT') continue;
+      unreadableFiles.push({
+        path: relPath,
+        storage: 'markdown',
+        code: err?.code ?? 'kb_read_error',
+        error: err instanceof Error ? err.message : String(err),
+      });
+      continue;
+    }
+    let currentGroup = '';
+    let current = null;
+    const flush = () => {
+      if (!current) return;
+      const fields = current.fields;
+      const rawState = String(fields.state ?? fields.status ?? '').trim().toLowerCase();
+      const groupLower = currentGroup.toLowerCase();
+      const status =
+        rawState ||
+        (groupLower.includes('settled') || groupLower.includes('resolved') ? 'resolved' : 'open');
+      const impactText = String(fields['impact override'] ?? fields.impact ?? '').trim().toLowerCase();
+      const severity = String(fields.severity ?? '').trim().toLowerCase() || (impactText.includes('blocking') ? 'high' : 'medium');
+      const blocking = impactText.includes('blocking') && !impactText.includes('non-blocking');
+      conflicts.push({
+        id: current.id,
+        aoId: current.id,
+        title: current.title,
+        status,
+        severity,
+        blocking,
+        claims: current.claims,
+        notePath: relPath,
+        path: relPath,
+        _type: 'ConflictEntry',
+        _storage: 'markdown',
+      });
+      current = null;
+    };
+    for (const rawLine of text.replace(/\r\n?/g, '\n').split('\n')) {
+      const h2 = /^##\s+(.+?)\s*$/.exec(rawLine);
+      if (h2) {
+        flush();
+        currentGroup = h2[1].trim();
+        continue;
+      }
+      const h3 = /^###\s+(cf-[A-Za-z0-9_-]+)(?::\s*(.+?))?\s*$/.exec(rawLine);
+      if (h3) {
+        flush();
+        current = {
+          id: h3[1].trim(),
+          title: (h3[2] || h3[1]).trim(),
+          fields: {},
+          claims: [],
+        };
+        continue;
+      }
+      if (!current) continue;
+      const fld = /^\s*-\s+\*\*([^*]+)\*\*:\s*(.+?)\s*$/.exec(rawLine);
+      if (fld) {
+        const key = fld[1].trim().toLowerCase();
+        const val = fld[2].trim();
+        current.fields[key] = val;
+        for (const m of val.matchAll(/\[\[([^\]]+)\]\]/g)) {
+          const stem = linkReference(m[1]);
+          if (stem && !current.claims.includes(stem)) current.claims.push(stem);
+        }
+      }
+    }
+    flush();
+  }
+
   const allRecords = [
     ...items,
     ...claims,
@@ -1493,6 +1574,7 @@ export async function loadVaultGraph(root, opts = {}) {
     extraRecords,
     sources,
     assertions,
+    conflicts,
     concepts,
     artifacts,
     allRecords,
@@ -3114,6 +3196,7 @@ export async function auditVaultGraph(
     checks: vault.checks,
     concepts: vault.concepts,
     assertions: vault.assertions,
+    conflicts: vault.conflicts ?? [],
     sources: vault.sources,
     artifacts: vault.artifacts,
     truncated: incomplete,

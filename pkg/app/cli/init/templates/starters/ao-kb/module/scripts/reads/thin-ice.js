@@ -70,15 +70,15 @@ for (const { name } of graphTypeProbe.payload?.data?.__type?.possibleTypes ?? []
 const ROOT_QUERIES = [
   [
     'kbItem',
-    'aoId kind subkind name summary surfaceKind mode order status maturity horizon owner actor protocol direction authScheme autonomy humanGate canonicalKey lifecycleStates formalSpecRefs guidanceRefs codeRefs tags products notePath ref { ref notePath } parentIds conceptIds handledByIds dependsOnIds enforcesIds governedByIds automatesIds carriesIds',
+    'aoId kind subkind name summary surfaceKind mode order status maturity horizon owner actor protocol direction authScheme autonomy humanGate canonicalKey lifecycleStates formalSpecRefs guidanceRefs codeRefs tags sensitivity products notePath ref { ref notePath } parentIds conceptIds handledByIds dependsOnIds enforcesIds governedByIds automatesIds carriesIds',
   ],
   [
     'kbClaim',
-    'aoId kind subkind headline statement predicate status confidence attestation severity priority horizon optionGroup decidedOn deciders reopeningCondition observed expected codeRefs products notePath ref { ref notePath } provenanceSource passageLocator provenanceQuoteHash provenanceSpeaker provenanceSpeakerRole subjectIds objectIds evidenceIds',
+    'aoId kind subkind headline statement predicate status confidence attestation severity priority horizon optionGroup decidedOn deciders reopeningCondition observed expected codeRefs sensitivity products notePath ref { ref notePath } provenanceSource passageLocator provenanceQuoteHash provenanceSpeaker provenanceSpeakerRole subjectIds objectIds evidenceIds',
   ],
   [
     'kbRule',
-    'aoId ruleKind title rulebook category severity condition action exception confirmationStatus appliesToSurfaceKinds sourceField targetField codeRefs products notePath ref { ref notePath } appliesToIds sourceSystemIds targetSystemIds',
+    'aoId ruleKind title rulebook category severity condition action exception confirmationStatus appliesToSurfaceKinds sourceField targetField codeRefs sensitivity products notePath ref { ref notePath } appliesToIds sourceSystemIds targetSystemIds',
   ],
   [
     'kbAttribute',
@@ -86,11 +86,11 @@ const ROOT_QUERIES = [
   ],
   [
     'kbTransition',
-    'aoId transitionKind name guard effect products notePath ref { ref notePath } behaviorIds fromStateIds eventIds toStateIds emittedByIds handledByIds enforcesIds',
+    'aoId transitionKind name guard effect sensitivity products notePath ref { ref notePath } behaviorIds fromStateIds eventIds toStateIds emittedByIds handledByIds enforcesIds',
   ],
   [
     'kbCheck',
-    'aoId checkKind title method graderKind metric targetBar observed score evalStatus latestRun verifiedCommit formalSpecRef codeRefs products notePath ref { ref notePath } subjectIds verifiesIds evidenceIds',
+    'aoId checkKind title method graderKind metric targetBar observed score evalStatus latestRun verifiedCommit formalSpecRef codeRefs sensitivity products notePath ref { ref notePath } subjectIds verifiesIds evidenceIds',
   ],
   [
     'assertion',

@@ -61,21 +61,22 @@ claims:
     products: [core]
 
 checks:
-  - id: chk-falsify-unified-timeline
+  - id: chk-falsify-unified-dedup
     checkKind: falsifier
-    title: Dry-run backfill duration against production row volume
-    method: Staging migration dry-run timing
-    targetBar: "< 6 hours downtime window"
+    title: Residual duplicate and false-merge rate after unified identity resolution
+    method: Run unified matching rules on 500 sampled multi-system customer accounts and audit residual duplicates and false merges
+    targetBar: "< 1% residual duplicates and 0% false merges"
     evalStatus: pending
     subjects: [opt-unified-crm]
     verifies: [clm-hyp-unified-dedup]
     products: [core]
 ```
 
-## 2. Guard Against Two Classic Failure Modes
+## 2. Guard Against Three Classic Failure Modes
 
 1. **Duplicate-Origin Inflation (`DUPLICATE_ORIGIN_INFLATION`):** Multiple claims citing the same `provenanceSource` count as **one** independent origin. Before calling an option "strongly supported," inspect distinct `provenanceSource` values across supporting claims.
-2. **Premature Commitment (`PREMATURE_COMMITMENT`):** Never record `KbClaim(kind: "decision", predicate: "chooses")` while a `high` or `critical` `KbClaim(kind: "tension")` in the same `optionGroup` remains `open`, unless an accountable human explicitly accepts the risk and records a `reopeningCondition` + `deciders`.
+2. **Single-Speaker Concentration (`SINGLE_SPEAKER_CONCENTRATION`):** One speaker repeating the same preference across multiple meetings establishes persistence, not independent corroboration. Inspect `distinctSpeakerCount` and `provenanceSpeakerRole` so `N=1` founder or stakeholder repetition is never mistaken for broad consensus.
+3. **Premature Commitment (`PREMATURE_COMMITMENT`):** Never record `KbClaim(kind: "decision", predicate: "chooses")` while a `high` or `critical` `KbClaim(kind: "tension")` in the same `optionGroup` remains `open`, unless an accountable human explicitly accepts the risk and records a `reopeningCondition` + `deciders`.
 
 ## 3. Query the Option Arena
 

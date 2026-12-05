@@ -423,6 +423,65 @@ export function inSelectedProductScope(record, selectedProduct, registeredProduc
 // 2. Workflow Swimlanes
 // ---------------------------------------------------------------------------
 
+const EXPLORATORY_ITEM_STATUSES = new Set(["proposed", "exploratory", "draft", "hypothesis"]);
+
+function isExploratoryItem(item) {
+  if (!item || typeof item !== "object") return false;
+  const kind = normLower(item.kind);
+  const status = normLower(item.status);
+  const mode = normLower(item.mode);
+  return kind === "option" || mode === "to_be" || EXPLORATORY_ITEM_STATUSES.has(status);
+}
+
+function isGroundedLegacyAssertion(assertion) {
+  if (!assertion || typeof assertion !== "object") return false;
+  const status = normLower(assertion.status);
+  if (status === "superseded" || status === "withdrawn" || status === "retracted" || status === "archived") {
+    return false;
+  }
+  const hasProv = typeof assertion.provenanceSource === "string" && assertion.provenanceSource.trim().length > 0;
+  const hasSource = typeof assertion.source === "string" && assertion.source.trim().length > 0;
+  const hasMdSources = Array.isArray(assertion._mdSources) && assertion._mdSources.length > 0;
+  const hasSources = Array.isArray(assertion.sources) && assertion.sources.length > 0;
+  const hasEvidence = linkedIds(assertion, "evidenceIds", "evidence").length > 0;
+  return hasProv || hasSource || hasMdSources || hasSources || hasEvidence;
+}
+
+function extractLegacyTargetStem(raw) {
+  const cleaned = raw
+    .replace(/^\[\[|\]\]$/g, "")
+    .split("|")[0]
+    .split("#")[0]
+    .trim()
+    .replace(/\.md$/i, "");
+  if (!cleaned) return "";
+  const parts = cleaned.split("/");
+  return parts[parts.length - 1].trim();
+}
+
+function collectLegacyAssertionTargets(assertion) {
+  const out = new Set();
+  const add = (raw) => {
+    if (typeof raw !== "string") return;
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    out.add(trimmed);
+    const stem = extractLegacyTargetStem(trimmed);
+    if (stem) out.add(stem);
+  };
+  for (const id of linkedIds(assertion, "subjectIds", "subjects")) add(id);
+  for (const id of linkedIds(assertion, "objectIds", "objects")) add(id);
+  for (const id of linkedIds(assertion, "conceptIds", "concepts")) add(id);
+  for (const id of listOfStrings(assertion.about)) add(id);
+  for (const id of listOfStrings(assertion._mdLinks)) add(id);
+  if (Array.isArray(assertion._mdConnections)) {
+    for (const conn of assertion._mdConnections) {
+      if (conn && typeof conn.target === "string") add(conn.target);
+    }
+  }
+  return out;
+}
+
 /**
  * Groups `KbItem(kind: "workflow")` and child `KbItem(kind: "step")` into ordered
  * swimlanes, computes actor/component handoff edges, attaches claims and rules,
@@ -432,7 +491,7 @@ export function inSelectedProductScope(record, selectedProduct, registeredProduc
  * - `CONTESTED_STEP`
  * - `NON_MONOTONIC_ORDER`
  */
-export function buildWorkflowSwimlanes({ items = [], claims = [], rules = [] } = {}) {
+export function buildWorkflowSwimlanes({ items = [], claims = [], rules = [], assertions = [] } = {}) {
   const itemsById = indexById(items);
   const rulesById = indexById(rules);
   const workflowsList = items
@@ -457,6 +516,11 @@ export function buildWorkflowSwimlanes({ items = [], claims = [], rules = [] } =
   for (const claim of claims) {
     for (const sid of linkedIds(claim, "subjectIds", "subjects")) addClaimTarget(sid, claim);
     for (const oid of linkedIds(claim, "objectIds", "objects")) addClaimTarget(oid, claim);
+  }
+  const legacyGroundedTargets = new Set();
+  for (const assertion of assertions) {
+    if (!isGroundedLegacyAssertion(assertion)) continue;
+    for (const t of collectLegacyAssertionTargets(assertion)) legacyGroundedTargets.add(t);
   }
 
   // Index rules by appliesTo target ID.
@@ -523,8 +587,11 @@ export function buildWorkflowSwimlanes({ items = [], claims = [], rules = [] } =
     const supportingClaims = stepClaims.filter((c) => isSupportingClaim(c));
     const groundedSupportingClaims = supportingClaims.filter((c) => isClaimGrounded(c));
     const challengingClaims = stepClaims.filter((c) => isChallengingClaim(c));
+    const stepConcepts = linkedIds(step, "conceptIds", "concept");
+    const groundedByLegacyAssertion =
+      legacyGroundedTargets.has(stepId) || stepConcepts.some((cid) => legacyGroundedTargets.has(cid));
 
-    if (groundedSupportingClaims.length === 0) {
+    if (groundedSupportingClaims.length === 0 && !groundedByLegacyAssertion && !isExploratoryItem(step)) {
       flags.push(
         makeFlag({
           code: "UNGROUNDED_STEP",
@@ -533,7 +600,7 @@ export function buildWorkflowSwimlanes({ items = [], claims = [], rules = [] } =
           subjectRef: stepId,
           message:
             supportingClaims.length === 0
-              ? `Step "${labelOf(step)}" has no supporting KbClaim grounding it in evidence.`
+              ? `Step "${labelOf(step)}" has no supporting KbClaim or Markdown Assertion grounding it in evidence.`
               : `Step "${labelOf(step)}" has ${supportingClaims.length} supporting claim(s), none with recorded provenanceSource or evidence.`,
           evidenceRefs: supportingClaims.map((c) => idOf(c)),
         }),
@@ -1628,6 +1695,9 @@ export function buildHypothesisArena({ items = [], claims = [], checks = [] } = 
     const analyzeEvidenceSet = (optionId, optionName, list, polarity) => {
       const byOrigin = new Map();
       const distinctOrigins = new Set();
+      const bySpeaker = new Map();
+      const speakerRoles = {};
+      let attributedCount = 0;
       for (const c of list) {
         const prov = typeof c.provenanceSource === "string" && c.provenanceSource.trim()
           ? c.provenanceSource.trim()
@@ -1638,6 +1708,29 @@ export function buildHypothesisArena({ items = [], claims = [], checks = [] } = 
         if (prov) {
           if (!byOrigin.has(prov)) byOrigin.set(prov, []);
           byOrigin.get(prov).push(c);
+        }
+        const rawSpeaker =
+          typeof c.provenanceSpeaker === "string" && c.provenanceSpeaker.trim()
+            ? c.provenanceSpeaker.trim()
+            : typeof c.provenance?.speaker === "string" && c.provenance.speaker.trim()
+              ? c.provenance.speaker.trim()
+              : null;
+        if (rawSpeaker) {
+          attributedCount++;
+          const speakerKey = rawSpeaker.toLowerCase();
+          if (!bySpeaker.has(speakerKey)) {
+            bySpeaker.set(speakerKey, { label: rawSpeaker, claims: [] });
+          }
+          bySpeaker.get(speakerKey).claims.push(c);
+        }
+        const rawRole =
+          typeof c.provenanceSpeakerRole === "string" && c.provenanceSpeakerRole.trim()
+            ? c.provenanceSpeakerRole.trim().toLowerCase()
+            : typeof c.provenance?.speaker_role === "string" && c.provenance.speaker_role.trim()
+              ? c.provenance.speaker_role.trim().toLowerCase()
+              : null;
+        if (rawRole) {
+          speakerRoles[rawRole] = (speakerRoles[rawRole] ?? 0) + 1;
         }
       }
       for (const [origin, dupClaims] of [...byOrigin.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -1660,10 +1753,38 @@ export function buildHypothesisArena({ items = [], claims = [], checks = [] } = 
           );
         }
       }
+      if (bySpeaker.size === 1 && attributedCount === list.length && distinctOrigins.size >= 2) {
+        const [{ label: onlySpeaker, claims: speakerClaims }] = [...bySpeaker.values()];
+        flags.push(
+          makeFlag({
+            code: "SINGLE_SPEAKER_CONCENTRATION",
+            severity: "medium",
+            rule: "hypothesis.evidence.distinct_speaker_required",
+            subjectRef: optionId,
+            message: `Option "${optionName}" has ${speakerClaims.length} ${polarity} claims across ${distinctOrigins.size} sources, but all are attributed to a single speaker ("${onlySpeaker}"). Repetition by one speaker is persistence, not independent corroboration.`,
+            evidenceRefs: speakerClaims.map((c) => idOf(c)),
+            details: {
+              optionGroup: grpName,
+              polarity,
+              speaker: onlySpeaker,
+              distinctOriginCount: distinctOrigins.size,
+              distinctSpeakerCount: 1,
+              speakerRoles,
+              claimCount: speakerClaims.length,
+            },
+          }),
+        );
+      }
+      const speakers = [...bySpeaker.values()]
+        .map((entry) => entry.label)
+        .sort((a, b) => a.localeCompare(b));
       return {
         totalClaims: list.length,
         distinctOriginCount: distinctOrigins.size,
         origins: [...distinctOrigins].sort((a, b) => a.localeCompare(b)),
+        distinctSpeakerCount: speakers.length,
+        speakers,
+        speakerRoles,
       };
     };
 
@@ -2103,6 +2224,7 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
   const rawChecks = Array.isArray(snapshot.checks) ? snapshot.checks : [];
   const rawConcepts = Array.isArray(snapshot.concepts) ? snapshot.concepts : [];
   const rawAssertions = Array.isArray(snapshot.assertions) ? snapshot.assertions : [];
+  const rawConflicts = Array.isArray(snapshot.conflicts) ? snapshot.conflicts : [];
   const rawSources = Array.isArray(snapshot.sources) ? snapshot.sources : [];
   const rawArtifacts = Array.isArray(snapshot.artifacts) ? snapshot.artifacts : [];
 
@@ -2168,9 +2290,10 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
   const checks = scopeFilter(rawChecks);
   const concepts = scopeFilter(rawConcepts);
   const assertions = scopeFilter(rawAssertions);
+  const conflicts = scopeFilter(rawConflicts);
 
   // 2. Run all 6 layer builders.
-  const workflows = buildWorkflowSwimlanes({ items, claims, rules });
+  const workflows = buildWorkflowSwimlanes({ items, claims, rules, assertions });
   const behaviors = buildBehaviorGraph({ items, transitions, rules, checks });
   const systemMap = buildNativeSystemMap({ items, claims, rules, checks, attributes });
   const invariantCoverage = buildInvariantCoverageMatrix(
@@ -2189,25 +2312,35 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
     ...logicalDataModel.flags,
   );
 
-  // 3. UNGROUNDED_DESIGN_NODE: design KbItems with zero grounded supporting claims.
+  // 3. UNGROUNDED_DESIGN_NODE: non-exploratory design KbItems with zero grounded supporting claims or Markdown Assertions.
   const groundedItemIds = new Set();
   for (const claim of claims) {
     if (!isSupportingClaim(claim) || !isClaimGrounded(claim)) continue;
     for (const sid of linkedIds(claim, "subjectIds", "subjects")) groundedItemIds.add(sid);
     for (const oid of linkedIds(claim, "objectIds", "objects")) groundedItemIds.add(oid);
   }
+  const legacyGroundedTargets = new Set();
+  for (const assertion of assertions) {
+    if (!isGroundedLegacyAssertion(assertion)) continue;
+    for (const target of collectLegacyAssertionTargets(assertion)) {
+      groundedItemIds.add(target);
+      legacyGroundedTargets.add(target);
+    }
+  }
   for (const item of items) {
     const kind = normLower(item?.kind);
-    if (kind === "actor") continue;
+    if (kind === "actor" || isExploratoryItem(item)) continue;
     const itemId = idOf(item);
-    if (!groundedItemIds.has(itemId)) {
+    const itemConcepts = linkedIds(item, "conceptIds", "concept");
+    const groundedViaConcept = itemConcepts.some((cid) => legacyGroundedTargets.has(cid));
+    if (!groundedItemIds.has(itemId) && !groundedViaConcept) {
       flags.push(
         makeFlag({
           code: "UNGROUNDED_DESIGN_NODE",
           severity: "medium",
           rule: "grounding.design_node.requires_grounded_supporting_claim",
           subjectRef: itemId,
-          message: `Design node "${labelOf(item)}" (kind: ${item.kind || "unknown"}) has no grounded supporting KbClaim.`,
+          message: `Design node "${labelOf(item)}" (kind: ${item.kind || "unknown"}) has no grounded supporting KbClaim or Markdown Assertion.`,
           evidenceRefs: [],
           details: { kind: item.kind ?? null },
         }),
@@ -2254,7 +2387,7 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
   for (const claim of claims) checkQuoteRecord(claim, false);
   for (const assertion of assertions) checkQuoteRecord(assertion, true);
 
-  // 5. UNRESOLVED_HIGH_TENSION across KbClaims.
+  // 5. UNRESOLVED_HIGH_TENSION across KbClaims and legacy ConflictEntry records.
   for (const claim of claims) {
     if (normLower(claim?.kind) !== "tension") continue;
     if (!isOpenStatus(claim.status)) continue;
@@ -2273,6 +2406,28 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
             ...linkedIds(claim, "evidenceIds", "evidence"),
           ]),
           details: { optionGroup: claim.optionGroup ?? null, subkind: claim.subkind ?? null },
+        }),
+      );
+    }
+  }
+  for (const conflict of conflicts) {
+    if (!isOpenStatus(conflict?.status)) continue;
+    const sev = normLower(conflict?.severity);
+    const isBlocking = conflict?.blocking === true || normLower(conflict?.blocking) === "true";
+    if (isBlocking || sev === "high" || sev === "critical") {
+      const effectiveSev = sev === "critical" ? "critical" : "high";
+      flags.push(
+        makeFlag({
+          code: "UNRESOLVED_HIGH_TENSION",
+          severity: effectiveSev,
+          rule: "epistemic.tension.high_severity_unresolved",
+          subjectRef: idOf(conflict),
+          message: `Open legacy conflict "${labelOf(conflict)}" remains unresolved.`,
+          evidenceRefs: uniqueSorted([
+            ...listOfStrings(conflict.claims),
+            ...listOfStrings(conflict.evidenceRefs),
+          ]),
+          details: { source: "conflict_registry", blocking: isBlocking },
         }),
       );
     }
