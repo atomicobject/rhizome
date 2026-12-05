@@ -2,7 +2,7 @@
 
 Keep changes within the requested scope. Preserve existing behavior outside it. Run checks that exercise the change. Get authorization before publishing, deploying, or changing a live vault.
 
-Follow the [engineering policy](docs/engineering/README.md) and the affected [subsystem contract](docs/reference/subsystems/README.md). Use Rhizome's link-safe commands for note moves and linked heading renames. Keep local credential values out of agent context.
+Follow the [engineering policy](docs/engineering/README.md) and the affected [subsystem contract](docs/reference/subsystems/README.md). Use Rhizome's link-safe commands for note moves and linked heading renames. Keep local credential values out of agent context. When designing or editing Rhizome skills, recipes, or starters, reserve canned scripts for deterministic, repeatable operations (fixed audits, validated mutations, bounded packets, strict access filtering) and teach dynamic inline `rzm agent code execute <<'JS'` composition with tight output budgets for bespoke retrieval.
 
 <!-- BEGIN RZM INIT RHIZOME BLOCK -->
 # Rhizome integration

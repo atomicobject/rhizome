@@ -4,7 +4,7 @@ Deliverable: one effort note that freezes the exact specs and stories a slice de
 
 ## Select scope
 
-Load `query-recipe run --id story-acceptance-pack` for each candidate spec. Freeze stories whose locators report `requiresFix: false`; a planned block id is a proposed source edit, not a durable link, so freeze the nearest durable parent and record the precise target as a follow-up when repair is not authorized. Inbound `efforts` relations on a story show mentions only, never frozen selection. Requirements-only specs need no invented stories. Record exclusions and uncertainty in Scope.
+Load `query-recipe run --id story-acceptance-pack` for each candidate spec (batching multiple specs in one inline `rzm agent code execute <<'JS'` call through the `rhizome` skill's code-mode reference). Freeze stories whose locators report `requiresFix: false`; a planned block id is a proposed source edit, not a durable link, so freeze the nearest durable parent and record the precise target as a follow-up when repair is not authorized. Inbound `efforts` relations on a story show mentions only, never frozen selection. Requirements-only specs need no invented stories. Record exclusions and uncertainty in Scope.
 
 <!-- rzm:skill-slot id="scope.additional-context" mode="extension" -->
 <!-- /rzm:skill-slot -->

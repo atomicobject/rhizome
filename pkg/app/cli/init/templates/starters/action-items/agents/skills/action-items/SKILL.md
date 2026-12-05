@@ -31,11 +31,12 @@ description: Create, query, update, assign, or summarize `#action-item` commitme
 
 ## Finding Or Querying
 
-- Prefer bundled query recipes:
+- Prefer bundled query recipes for standard lookups:
   - `rzm agent query-recipe run --id all-action-items`
   - `rzm agent query-recipe run --id my-action-items --input assignee=<validated Person ref>`
   - `rzm agent query-recipe run --id assigned-action-items --input assignee=<Person title or ref>`
   - `rzm agent query-recipe run --id action-items-in-note --anchor <note path>`
+- For bespoke filters, grouping (for example overdue or folder-scoped commitments), or joining action items with their surrounding source-note bodies, compose `rzm.queryRecipe` or `rzm.ontologyQuery` (rooted at `actionItem`) with batched `rzm.files({ inputs, includeContent: true, budgetChars })` in one inline `rzm agent code execute <<'JS'` call (`rhizome` skill's code-mode reference), returning only the projected rows and coverage/truncation flags instead of dumping full lists and reading source notes one by one.
 - Keep queries rooted at `actionItem`, not at a containing conversation/meeting/spec/project root.
 - The installed Action Items view defaults to all open items. Use its `Mine` filter only after current-user validation succeeds; the filter binds from `ontology.currentUser.resolvedRef`.
 

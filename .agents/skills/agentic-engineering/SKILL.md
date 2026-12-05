@@ -60,7 +60,7 @@ A view request names its route, the record path, and any previewed edits. Treat 
 | `settle` | write | Delivered-not-settled stories with the effort and pull request behind each; flips them |
 | `decision-record` | write | A Decision item appended to a spec, effort, or decision log |
 
-Write actions default to `dry-run` and return `{ dryRun, plan, edits, refused? }`. Show the edits, then apply with `--dry-run false --plan <plan>`; a changed file refuses the apply. Actions read records and Git; they never run a team's tools. In the references, `query-recipe run --id <id>` means `rzm agent query-recipe run --id <id> --input <name>=<value>`.
+Write actions default to `dry-run` and return `{ dryRun, plan, edits, refused? }`. Show the edits, then apply with `--dry-run false --plan <plan>`; a changed file refuses the apply. Actions read records and Git; they never run a team's tools. In the references, `query-recipe run --id <id>` means `rzm agent query-recipe run --id <id> --input <name>=<value>`. Use the deterministic actions above for standard status, drift, and write operations; when a route needs several recipes, custom GraphQL filters, or selected note bodies together, compose them in one inline `rzm agent code execute <<'JS'` call (`rhizome` skill's code-mode reference) and project only needed fields instead of chaining separate CLI calls and `read_file` loops.
 
 ## Authority
 
