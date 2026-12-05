@@ -162,7 +162,11 @@ function useWidthVariable(
     const observer = new ResizeObserver(() => {
       const width = element.offsetWidth;
 
-      if (width) target.style.setProperty(name, `calc(${width}px + var(--sp-4) + var(--sp-3))`);
+      if (width)
+        target.style.setProperty(
+          name,
+          `calc(${width}px + var(--solo-actions-right, var(--sp-4)) + var(--sp-3))`,
+        );
       else target.style.removeProperty(name);
     });
 

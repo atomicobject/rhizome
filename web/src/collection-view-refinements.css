@@ -124,7 +124,7 @@
 }
 .notes-shell__frame--solo:has(.notes-shell__panel.is-active .configured-view):has(.notes-right-rail)
   .notes-shell__tabs-row {
-  right: calc(var(--pane-width) + var(--sp-4));
+  right: calc(var(--pane-width) + var(--solo-actions-right));
 }
 .configured-view .configured-view__table tr.configured-view__row--action td {
   height: 36px;

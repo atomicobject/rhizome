@@ -85,6 +85,81 @@ describe("picking an element", () => {
     expect(targetFor(alone, root)).toBeNull();
   });
 
+  it("picks card-shaped buttons built from stacked spans, even inside a master-detail nav", () => {
+    const root = page(`
+      <h1>Decisions</h1>
+      <nav aria-label="Tensions and conflicts">
+        <button type="button" id="tension" style="display: block">
+          <span id="title" style="display: block">Agentic restructure or the current pipeline</span>
+          <span style="display: block">the AI-built prototype beat the current system</span>
+          <span id="marks" style="display: flex"><span>documented trade off</span><span>cf-003</span></span>
+        </button>
+        <button type="button" id="plain">Next</button>
+      </nav>
+      <button type="button" id="column-card" style="display: flex; flex-direction: column">
+        <span id="meta">Assertion</span>
+        <span>Budget lines split records</span>
+      </button>
+      <button type="button" id="row-pill" style="display: inline-flex; flex-direction: row">
+        <span id="pill-label">Open</span>
+        <span>5</span>
+      </button>
+      <button type="button" id="hidden-child-btn" style="display: flex; flex-direction: column">
+        <span id="refresh-label">Refresh</span>
+        <span hidden>Loading</span>
+        <p style="display: none">Hidden details</p>
+      </button>
+      <aside class="workbench-sidebar">
+        <nav>
+          <button type="button" id="sidebar-card" style="display: block">
+            <span style="display: block">Sidebar item</span>
+            <span style="display: block">Never selectable</span>
+          </button>
+        </nav>
+      </aside>`);
+
+    const title = root.querySelector("#title");
+    const marks = root.querySelector("#marks");
+    const plain = root.querySelector("#plain");
+    const meta = root.querySelector("#meta");
+    const pillLabel = root.querySelector("#pill-label");
+    const refreshLabel = root.querySelector("#refresh-label");
+    const sidebarCard = root.querySelector("#sidebar-card");
+
+    if (!title || !marks || !plain || !meta || !pillLabel || !refreshLabel || !sidebarCard)
+      throw new Error("missing fixture elements");
+
+    const fromTitle = targetFor(title, root);
+    const fromMarks = targetFor(marks, root);
+    expect(fromTitle?.element.id).toBe("tension");
+    expect(fromMarks?.element.id).toBe("tension");
+    expect(fromTitle && elementContent(fromTitle, root, "view-declared")).toMatchObject({
+      kind: "element",
+      heading: "Decisions",
+    });
+    expect(fromTitle && elementContent(fromTitle, root, "view-declared").text).toContain(
+      "Agentic restructure or the current pipeline",
+    );
+    expect(targetFor(meta, root)?.element.id).toBe("column-card");
+    expect(targetFor(plain, root)).toBeNull();
+    expect(targetFor(pillLabel, root)).toBeNull();
+    expect(targetFor(refreshLabel, root)).toBeNull();
+    expect(targetFor(sidebarCard, root)).toBeNull();
+  });
+
+  it("picks an explicitly declared target inside a nav", () => {
+    const declared = citeTarget({ label: "Agentic restructure" });
+
+    const root = page(
+      `<nav aria-label="Tensions"><button id="declared" data-rhizome-cite='${declared["data-rhizome-cite"]}'><span id="inner">Agentic restructure</span></button></nav>`,
+    );
+
+    const inner = root.querySelector("#inner");
+
+    if (!inner) throw new Error("no inner");
+    expect(targetFor(inner, root)?.element.id).toBe("declared");
+  });
+
   it("falls back to the nearest readable box on HTML with no semantic blocks", () => {
     const root = page(`<div class="card"><div><span id="count">7</span> open issues</div></div>`);
     const count = root.querySelector("#count");

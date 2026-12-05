@@ -215,6 +215,49 @@ test.describe("booking only", () => {
     await f.getByRole("tab", { name: /^Decision log/ }).click();
     await expect(page).toHaveURL(/tab=log/);
   });
+
+  test("Select for chat picks tension cards on Decisions and clears the scrollbar gutter", async ({
+    page,
+  }) => {
+    await page.goto(area("decisions"));
+    const f = content(page);
+
+    const tension = f
+      .getByRole("navigation", { name: "Tensions and conflicts" })
+      .getByRole("button")
+      .first();
+
+    await expect(tension).toBeVisible();
+
+    const toggle = page.getByRole("button", { name: "Select for chat", exact: true });
+    const iframe = page.locator("iframe.experience-frame[data-shown]");
+
+    const scrollbarWidth = await iframe.evaluate((element) => {
+      if (!(element instanceof HTMLIFrameElement)) return 0;
+      const doc = element.contentDocument;
+
+      if (!doc) return 0;
+      doc.body.style.minHeight = "2000px";
+
+      return element.clientWidth - doc.documentElement.clientWidth;
+    });
+
+    const iframeBox = await iframe.boundingBox();
+    const toggleBox = await toggle.boundingBox();
+
+    expect(
+      iframeBox && toggleBox ? iframeBox.x + iframeBox.width - (toggleBox.x + toggleBox.width) : 0,
+    ).toBeGreaterThanOrEqual(Math.max(24, scrollbarWidth + 8));
+
+    await toggle.click();
+    await tension.hover();
+    await expect(page.locator(".cite-outline")).toBeVisible();
+    await tension.click();
+    const tray = page.getByRole("region", { name: "Select for chat" });
+    await expect(tray).toContainText("1 selected");
+    await tray.getByRole("button", { name: "Attach" }).click();
+    await expect(tray).toBeHidden();
+  });
 });
 
 test("System includes an untagged gating question under its single product", async ({ page }) => {

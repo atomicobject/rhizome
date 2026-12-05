@@ -86,11 +86,13 @@ const htmlViewerBridge = `(function(config) {
   const CITE_CONTEXT = 64;
   const CITE_DESCRIPTOR = 16384;
   const CITE_EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"]';
-  const CITE_CHROME = 'nav, [role="toolbar"], [role="menu"], [role="menubar"], [role="tablist"], [role="tree"], [role="dialog"], [data-cite-exclude], [hidden], [inert], [aria-hidden="true"]';
+  const CITE_CHROME = '[role="toolbar"], [role="menu"], [role="menubar"], [role="tablist"], [role="tree"], [role="dialog"], [data-cite-exclude], [hidden], [inert], [aria-hidden="true"]';
   const CITE_BLOCK = 'tr, [role="row"], li, [role="listitem"], figure, [role="figure"], blockquote, pre, p, h1, h2, h3, h4, h5, h6, dt, dd, img[alt], svg[aria-label], canvas[aria-label], [role="img"][aria-label], article, [role="article"]';
   const CITE_HEADING = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
   const CITE_CELL = 'th, td, [role="cell"], [role="gridcell"], [role="columnheader"], [role="rowheader"]';
   const CITE_CONTROL = 'button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], label';
+  const CITE_CARD_BUTTON = 'button:not([role]), button[role="button"], [role="button"]';
+  const CITE_CARD_BLOCK = 'h1, h2, h3, h4, h5, h6, p, dl, ul, ol, article, [data-record-key]';
   let citePicking = false;
   let citeOffered = false;
   let citeTimer = 0;
@@ -104,9 +106,43 @@ const htmlViewerBridge = `(function(config) {
   function citeSquash(value) { return String(value || "").replace(/\s+/g, " ").trim(); }
   function citeRead(element) { return citeSquash(element.innerText === undefined ? element.textContent : element.innerText); }
   function citeClip(value, max) { return value.length > max ? value.slice(0, max - 1) + "…" : value; }
+  function citeVisible(element) {
+    return !!element && !element.closest('[hidden], [inert], [aria-hidden="true"]') && (element.checkVisibility
+      ? element.checkVisibility({ visibilityProperty: true })
+      : getComputedStyle(element).display !== "none" && getComputedStyle(element).visibility !== "hidden" && !!element.getClientRects().length);
+  }
+  function citeCardControl(control) {
+    if (!control || !control.matches(CITE_CARD_BUTTON)) return false;
+    if (Array.prototype.some.call(control.querySelectorAll(CITE_CARD_BLOCK), function(child) {
+      return citeVisible(child) && (citeRead(child).length > 0 || child.hasAttribute("data-record-key"));
+    })) return true;
+    const children = Array.prototype.filter.call(control.children, function(child) {
+      return citeVisible(child) && citeRead(child).length > 0;
+    });
+    if (children.length < 2) return false;
+    const style = getComputedStyle(control);
+    if (style.display === "flex" || style.display === "inline-flex") return style.flexDirection.indexOf("column") === 0;
+    if (style.display === "grid" || style.display === "inline-grid") {
+      const rects = children.map(function(child) { return child.getBoundingClientRect(); }).filter(function(r) { return r.width > 0 || r.height > 0; });
+      return rects.length >= 2 && rects.slice(1).some(function(r) { return r.top >= rects[0].bottom - 1; });
+    }
+    return children.filter(function(child) {
+      const d = getComputedStyle(child).display;
+      return d.indexOf("inline") !== 0 && d !== "contents" && d !== "none";
+    }).length >= 2;
+  }
+  function citeExcludedByNav(element) {
+    const nav = element.closest("nav");
+    if (!nav) return false;
+    const declared = element.closest("[data-rhizome-cite]");
+    if (declared && nav.contains(declared)) return false;
+    const control = element.closest(CITE_CONTROL);
+    if (control && nav.contains(control) && citeCardControl(control)) return false;
+    return true;
+  }
   function citeExcluded(element) {
     return !element || !element.isConnected || !!element.closest(CITE_EDITABLE) ||
-      !!element.closest(CITE_CHROME) || (element.checkVisibility
+      !!element.closest(CITE_CHROME) || citeExcludedByNav(element) || (element.checkVisibility
         ? !element.checkVisibility({ visibilityProperty: true })
         : getComputedStyle(element).visibility === "hidden" || !element.getClientRects().length);
   }
@@ -158,8 +194,10 @@ const htmlViewerBridge = `(function(config) {
     const declared = element.closest("[data-rhizome-cite]");
     if (declared) return declared;
     const block = element.closest(CITE_BLOCK);
+    const control = element.closest(CITE_CONTROL);
+    if (control && citeCardControl(control) && (!block || control.contains(block))) return control;
     if (block && (citeRead(block) || citeName(block))) return block;
-    if (element.closest(CITE_CONTROL)) return null;
+    if (control) return null;
     for (let box = element; box && box !== document.documentElement; box = box.parentElement) {
       const display = getComputedStyle(box).display;
       const length = citeRead(box).length;
