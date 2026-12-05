@@ -14,6 +14,7 @@ import (
 
 	"github.com/atomicobject/rhizome/internal/testkit"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
+	"github.com/atomicobject/rhizome/pkg/noteformat/structured"
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	"github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/sourceownership"
@@ -302,4 +303,76 @@ console.log(JSON.stringify(res));
 	require.NoError(t, err, "migrated repo must load standalone kb ontology without duplicate-type collisions")
 	_, err = ontologyquery.BuildExecutableSchema(compiled)
 	require.NoError(t, err)
+}
+
+func TestKbApplyPreservesYamlScalarTypesForGoStructuredReader(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err == nil {
+		err = requireNode22(node)
+	}
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatalf("CI must provide Node 22 or later: %v", err)
+		}
+		t.Skipf("needs Node 22 or later: %v", err)
+	}
+
+	root := t.TempDir()
+	writeTestFile(t, root, "model/data.yaml", strings.Join([]string{
+		"items:",
+		"  - id: ent-order",
+		"    kind: entity",
+		"    name: Order",
+		"    order: 0x10",
+		"    externalLimit: 1.0e+20",
+		"    otherBigFloat: 1.5e+16",
+		"    tinyFloat: 1.0e-7",
+		"    fracFloat: .5",
+		"attributes:",
+		"  - id: attr-flag",
+		"    name: is_active",
+		"    owner: [ent-order]",
+		"    nullable: True",
+		"    summary: Null",
+		"",
+	}, "\n"))
+
+	scriptAbs, err := filepath.Abs(filepath.Join("templates", "starters", "kb", "module", "scripts", "kb-graph.mjs"))
+	require.NoError(t, err)
+	driver := fmt.Sprintf(`
+import { pathToFileURL } from 'node:url';
+const mod = await import(pathToFileURL(%q).href);
+await mod.applyModelBatch(%q, {
+  file: 'model/data.yaml',
+  payload: { items: [{ id: 'ent-line', kind: 'entity', name: 'Order Line' }] },
+});
+`, scriptAbs, root)
+	out, err := exec.Command(node, "--input-type=module", "-e", driver).CombinedOutput()
+	require.NoError(t, err, "kb-graph apply driver failed:\n%s", out)
+
+	saved, err := os.ReadFile(filepath.Join(root, "model/data.yaml"))
+	require.NoError(t, err)
+	doc, diags := structured.ParseYAML(saved)
+	require.Empty(t, diags, "saved YAML must parse cleanly in Go structured reader:\n%s", string(saved))
+	require.NotNil(t, doc)
+
+	items, ok := doc.Lookup("items")
+	require.True(t, ok)
+	order := items.Items()[0]
+	for _, numField := range []string{"order", "externalLimit", "otherBigFloat", "tinyFloat", "fracFloat"} {
+		val, found := order.Lookup(numField)
+		require.True(t, found, "missing field %s", numField)
+		require.Equal(t, structured.Number, val.Kind(), "field %s must remain structured.Number in Go reader (got %s = %q):\n%s", numField, val.Kind(), val.Text(), string(saved))
+	}
+
+	attrs, ok := doc.Lookup("attributes")
+	require.True(t, ok)
+	flag := attrs.Items()[0]
+	nullable, found := flag.Lookup("nullable")
+	require.True(t, found)
+	require.Equal(t, structured.Bool, nullable.Kind())
+	require.Equal(t, "true", nullable.Text())
+	summary, found := flag.Lookup("summary")
+	require.True(t, found)
+	require.Equal(t, structured.Null, summary.Kind())
 }

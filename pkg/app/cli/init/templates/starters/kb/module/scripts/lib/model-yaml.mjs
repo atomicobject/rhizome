@@ -313,7 +313,7 @@ function parseYamlValue(raw, opts = {}) {
     }
     return num;
   }
-  if (/^[+-]?(?:(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)$/.test(s)) {
+  if (/^[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]\d+)?$/.test(s)) {
     const num = Number(s);
     if (!Number.isFinite(num)) {
       if (opts.preserveUnsafeIntegersAsText) return s;

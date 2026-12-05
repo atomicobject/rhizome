@@ -259,15 +259,27 @@ function formatYamlKey(key) {
   return JSON.stringify(key);
 }
 
+function formatYamlExponential(num) {
+  const exp = num.toExponential();
+  const eIdx = exp.indexOf('e');
+  const mantissa = exp.slice(0, eIdx);
+  const suffix = exp.slice(eIdx);
+  return mantissa.includes('.') ? exp : `${mantissa}.0${suffix}`;
+}
+
 function formatYamlScalar(value) {
   if (value === null || value === undefined) return 'null';
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return 'null';
     if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
-      return value.toExponential();
+      return formatYamlExponential(value);
     }
-    return String(value);
+    const str = String(value);
+    if (str.includes('e') || str.includes('E')) {
+      return formatYamlExponential(value);
+    }
+    return str;
   }
   const str = String(value);
   if (

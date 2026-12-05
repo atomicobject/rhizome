@@ -4483,7 +4483,8 @@ test('Greptile P1: parseModelYaml and apply preserve YAML 1.2 Core Schema scalar
     '    altNull: NULL',
     '    hexLimit: 0x10',
     '    octLimit: 0o20',
-    '    sciLimit: 1e3',
+    '    sciLimit: 1.0e+3',
+    '    tinyLimit: 1.0e-7',
     '    fracLimit: .5',
     '',
   ].join('\n'));
@@ -4495,6 +4496,7 @@ test('Greptile P1: parseModelYaml and apply preserve YAML 1.2 Core Schema scalar
   assert.strictEqual(attr.hexLimit, 16);
   assert.strictEqual(attr.octLimit, 16);
   assert.strictEqual(attr.sciLimit, 1000);
+  assert.strictEqual(attr.tinyLimit, 1e-7);
   assert.strictEqual(attr.fracLimit, 0.5);
 
   assert.throws(
@@ -4519,8 +4521,9 @@ test('Greptile P1: parseModelYaml and apply preserve YAML 1.2 Core Schema scalar
       '    kind: entity',
       '    name: Order',
       '    order: 0x10',
-      '    externalLimit: 1e20',
-      '    otherBigFloat: 1.5e16',
+      '    externalLimit: 1.0e+20',
+      '    otherBigFloat: 1.5e+16',
+      '    tinyFloat: 1.0e-7',
       'attributes:',
       '  - id: attr-flag',
       '    name: is_active',
@@ -4555,8 +4558,10 @@ test('Greptile P1: parseModelYaml and apply preserve YAML 1.2 Core Schema scalar
   assert.strictEqual(order.order, 16);
   assert.strictEqual(order.externalLimit, 1e20);
   assert.strictEqual(order.otherBigFloat, 1.5e16);
-  assert.match(savedText, /externalLimit:\s*1e\+20/);
+  assert.strictEqual(order.tinyFloat, 1e-7);
+  assert.match(savedText, /externalLimit:\s*1\.0e\+20/);
   assert.match(savedText, /otherBigFloat:\s*1\.5e\+16/);
+  assert.match(savedText, /tinyFloat:\s*1\.0e-7/);
   assert.strictEqual(flag.nullable, true);
   assert.strictEqual(flag.summary, null);
 });
