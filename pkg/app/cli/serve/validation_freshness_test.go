@@ -226,7 +226,7 @@ func TestGlobalEventSinkQueuesCoalescedForcedRefresh(t *testing.T) {
 	c.validation = coord
 	c.mu.Unlock()
 
-	c.refreshValidation(ctx, live)
+	c.forceValidationRefresh(ctx, live)
 	require.Equal(t, int32(1), suiteRuns.Load())
 
 	sink := c.GlobalEventSink()
@@ -284,7 +284,7 @@ func TestGlobalEventSinkRecoversAfterReconcileFailedWithIdenticalInputs(t *testi
 	c.validation = coord
 	c.mu.Unlock()
 
-	c.refreshValidation(ctx, live)
+	c.forceValidationRefresh(ctx, live)
 	require.Equal(t, int32(1), suiteRuns.Load())
 
 	sink := c.GlobalEventSink()

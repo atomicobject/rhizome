@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
@@ -168,11 +169,12 @@ func hashNonNoteVaultFiles(
 	return starterTemplates, nil
 }
 
-// hashGitLinkEvidence hashes every Git input consumed by pkg/validate/link_history.go:
+// hashGitLinkEvidence hashes every Git input consumed by validation
+// (pkg/validate/link_history.go and pkg/validate/identifierreconcile/provenance_git.go):
 // repository discovery walking up to the repo root, relative worktree path,
 // resolved HEAD, shallow status (.git/shallow), staged/tracked index (.git/index),
-// and partial-clone configuration (extensions.partialClone).
-func hashGitLinkEvidence(h hashWriter, root string, buf []byte) {
+// and effective partial-clone configuration (extensions.partialClone).
+func hashGitLinkEvidence(ctx context.Context, h hashWriter, root string, buf []byte) {
 	gitDir, commonDir, relToWorktree := discoverGitRepo(root)
 	if gitDir == "" {
 		writeFingerprintField(h, "git", "none")
@@ -185,7 +187,7 @@ func hashGitLinkEvidence(h hashWriter, root string, buf []byte) {
 		hashGitAuxFile(h, "git-common-shallow", filepath.Join(commonDir, "shallow"), buf)
 	}
 	hashGitAuxFile(h, "git-index", filepath.Join(gitDir, "index"), buf)
-	writeFingerprintField(h, "git-partial-clone", readGitPartialCloneFlag(gitDir, commonDir))
+	writeFingerprintField(h, "git-partial-clone", readGitPartialCloneFlag(ctx, root))
 }
 
 func discoverGitRepo(root string) (gitDir, commonDir, relToWorktree string) {
@@ -313,48 +315,14 @@ func hashGitAuxFile(h hashWriter, key, abs string, buf []byte) {
 	writeFingerprintField(h, key, fmt.Sprintf("sha256:%x", sum.Sum(nil)))
 }
 
-func readGitPartialCloneFlag(gitDir, commonDir string) string {
-	bases := []string{gitDir}
-	if commonDir != "" && commonDir != gitDir {
-		bases = append(bases, commonDir)
+// readGitPartialCloneFlag evaluates effective Git config using the same command
+// and environment as pkg/validate/link_history.go so included configs agree.
+func readGitPartialCloneFlag(ctx context.Context, root string) string {
+	cmd := exec.CommandContext(ctx, "git", "-C", root, "-c", "core.quotepath=false", "config", "--get", "extensions.partialClone")
+	cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0")
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
 	}
-	for _, base := range bases {
-		raw, err := os.ReadFile(filepath.Join(base, "config"))
-		if err != nil {
-			continue
-		}
-		if val := parseGitPartialCloneConfig(raw); val != "" {
-			return val
-		}
-	}
-	return ""
-}
-
-func parseGitPartialCloneConfig(raw []byte) string {
-	inExtensions := false
-	for _, line := range strings.Split(string(raw), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, ";") {
-			continue
-		}
-		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
-			section := strings.ToLower(strings.TrimSpace(trimmed[1 : len(trimmed)-1]))
-			inExtensions = section == "extensions"
-			continue
-		}
-		if !inExtensions {
-			continue
-		}
-		k, v, ok := strings.Cut(trimmed, "=")
-		if !ok {
-			continue
-		}
-		if strings.EqualFold(strings.TrimSpace(k), "partialclone") {
-			if idx := strings.IndexAny(v, "#;"); idx >= 0 {
-				v = v[:idx]
-			}
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
+	return strings.TrimSpace(string(out))
 }

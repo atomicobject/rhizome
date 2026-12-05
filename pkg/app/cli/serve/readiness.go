@@ -19,6 +19,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/validationproduct"
 	"github.com/atomicobject/rhizome/pkg/app/web"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
+	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/validate"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -43,8 +44,7 @@ type conditionalValidationRefresher interface {
 }
 
 type validationRefreshRequest struct {
-	ctx   context.Context
-	force bool
+	ctx context.Context
 }
 
 // ReadinessCoordinator owns the serve startup gates across live-runtime,
@@ -269,14 +269,14 @@ func (c *ReadinessCoordinator) GlobalEventSink() bootstrap.GlobalEventSink {
 			}
 			c.validationAdmission = nil
 			c.cancelValidationAdmission = nil
-			if c.live != nil && c.live.IntelStore() != nil {
-				if _, err := c.live.IntelStore().MarkPublishedValidationStale(context.Background(), "validation inputs changed"); err != nil {
+			if store := writableIntelStore(c.live); store != nil {
+				if _, err := store.MarkPublishedValidationStale(context.Background(), "validation inputs changed"); err != nil {
 					recordServeDiagnostic(c.liveContext(context.Background()), slog.LevelWarn, "validation.invalidate_failed", err)
 				}
 			}
 			c.server.Load().NotifyGlobalEvent(kind, data)
 			if reason != appruntime.GlobalEventReasonReconcileFailed {
-				c.requestValidationRefreshLocked(true)
+				c.requestValidationRefreshLocked()
 			}
 			c.mu.Unlock()
 			return
@@ -391,19 +391,25 @@ func (c *ReadinessCoordinator) Bridge(ctx context.Context) {
 		webRuntime.SetWatchHub(live.Snapshot().WatchHub)
 	}
 	if codeErr := live.WaitForCodeIndex(ctx); codeErr == nil {
+		c.mu.Lock()
+		c.ensureValidationCoordinatorLocked(ctx, live)
+		c.mu.Unlock()
 		c.runStartupValidation(validationCtx, live)
 	}
+}
+
+func writableIntelStore(live *bootstrap.LiveRuntime) *semdb.Store {
+	if live == nil || live.IntelStore() == nil || !live.Snapshot().Code.Ready {
+		return nil
+	}
+	return live.IntelStore()
 }
 
 func (c *ReadinessCoordinator) ensureValidationCoordinatorLocked(ctx context.Context, live *bootstrap.LiveRuntime) validationRefresher {
 	if c.validation != nil {
 		return c.validation
 	}
-	if live == nil {
-		return nil
-	}
-	store := live.IntelStore()
-	if store == nil {
+	if writableIntelStore(live) == nil {
 		return nil
 	}
 	if c.repairReviews == nil {
@@ -411,7 +417,7 @@ func (c *ReadinessCoordinator) ensureValidationCoordinatorLocked(ctx context.Con
 	}
 	coordinator := validationproduct.NewRefreshCoordinator(validationproduct.RefreshCoordinatorOptions{
 		Context:       c.liveContext(ctx),
-		Store:         store,
+		StoreFunc:     func() *semdb.Store { return writableIntelStore(live) },
 		VaultDef:      live.Snapshot().VaultDefinition,
 		VaultDefFunc:  func() obsidian.VaultDefinition { return live.Snapshot().VaultDefinition },
 		NoteMetadata:  live.NoteMetadataIndexer(),

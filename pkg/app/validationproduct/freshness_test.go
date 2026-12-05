@@ -4,10 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/atomicobject/rhizome/pkg/app/validationrun"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -293,59 +291,6 @@ func TestIndexedSnapshotReusedByLiveRefreshCoordinator(t *testing.T) {
 	// Manual Refresh must ALWAYS run even when the snapshot is current.
 	require.NoError(t, coord.Refresh(ctx))
 	require.Equal(t, int32(1), runs.Load(), "manual Refresh must always run the suite")
-}
-
-func TestRefreshIfStaleCoalescesConcurrentStaleCalls(t *testing.T) {
-	ctx := t.Context()
-	_, vaultDef, store, _ := setupFreshnessFixture(t)
-	metadata := testProjectionNoteMetadata(t)
-
-	started := make(chan struct{})
-	release := make(chan struct{})
-	var runs atomic.Int32
-	coord := NewRefreshCoordinator(RefreshCoordinatorOptions{
-		Store:        store,
-		VaultDef:     vaultDef,
-		NoteMetadata: metadata,
-		MaxIssues:    100,
-		Run: func(ctx context.Context) (AuthoritativeRun, error) {
-			if runs.Add(1) == 1 {
-				close(started)
-				<-release
-			}
-			return RunLive(ctx, metadata, vaultDef, 100, nil)
-		},
-	})
-
-	var wg sync.WaitGroup
-	errs := make([]error, 2)
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		_, errs[0] = coord.RefreshIfStale(ctx)
-	}()
-	<-started
-	go func() {
-		defer wg.Done()
-		_, errs[1] = coord.RefreshIfStale(ctx)
-	}()
-	// Give the second caller time to join the in-flight run before releasing.
-	time.Sleep(40 * time.Millisecond)
-	close(release)
-	wg.Wait()
-
-	require.NoError(t, errs[0])
-	require.NoError(t, errs[1])
-	require.Equal(t, int32(1), runs.Load(), "two concurrent stale startup signals must coalesce into one suite run")
-
-	// Two more signals while current execute zero suite runs.
-	ranA, errA := coord.RefreshIfStale(ctx)
-	ranB, errB := coord.RefreshIfStale(ctx)
-	require.NoError(t, errA)
-	require.NoError(t, errB)
-	require.False(t, ranA)
-	require.False(t, ranB)
-	require.Equal(t, int32(1), runs.Load())
 }
 
 func TestRepairReviewWorksAfterRestartThatSkippedSuite(t *testing.T) {

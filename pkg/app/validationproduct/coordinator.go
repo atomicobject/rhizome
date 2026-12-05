@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/app/validationrun"
@@ -29,6 +28,7 @@ type RefreshRun func(context.Context) (AuthoritativeRun, error)
 type RefreshCoordinatorOptions struct {
 	Context       context.Context
 	Store         *semdb.Store
+	StoreFunc     func() *semdb.Store
 	VaultDef      obsidian.VaultDefinition
 	VaultDefFunc  func() obsidian.VaultDefinition
 	NoteMetadata  notemeta.Indexer
@@ -53,6 +53,7 @@ type validationAuthority struct {
 type RefreshCoordinator struct {
 	ctx           context.Context
 	store         *semdb.Store
+	storeFunc     func() *semdb.Store
 	vaultDef      obsidian.VaultDefinition
 	vaultDefFunc  func() obsidian.VaultDefinition
 	noteMetadata  notemeta.Indexer
@@ -64,9 +65,6 @@ type RefreshCoordinator struct {
 
 	startMu sync.Mutex
 	cancel  context.CancelFunc
-	// inflight tracks an active startup RefreshIfStale run so concurrent
-	// startup triggers for the same fingerprint coalesce into one run.
-	inflight atomic.Pointer[inflightRefresh]
 	// generationMu prevents a repair apply from passing its generation check
 	// while a refresh advances the durable current generation.
 	generationMu sync.Mutex
@@ -75,9 +73,10 @@ type RefreshCoordinator struct {
 	// generationMu is not held.
 	hydrateMu sync.Mutex
 
-	authorityMu  sync.RWMutex
-	authority    *validationAuthority
-	afterPublish func(int64)
+	authorityMu   sync.RWMutex
+	authority     *validationAuthority
+	afterPublish  func(int64)
+	onFingerprint func()
 }
 
 func NewRefreshCoordinator(opts RefreshCoordinatorOptions) *RefreshCoordinator {
@@ -92,6 +91,7 @@ func NewRefreshCoordinator(opts RefreshCoordinatorOptions) *RefreshCoordinator {
 	c := &RefreshCoordinator{
 		ctx:           ctx,
 		store:         opts.Store,
+		storeFunc:     opts.StoreFunc,
 		vaultDef:      opts.VaultDef,
 		vaultDefFunc:  opts.VaultDefFunc,
 		noteMetadata:  opts.NoteMetadata,
@@ -107,6 +107,18 @@ func NewRefreshCoordinator(opts RefreshCoordinatorOptions) *RefreshCoordinator {
 		}
 	}
 	return c
+}
+
+func (c *RefreshCoordinator) currentStore() *semdb.Store {
+	if c == nil {
+		return nil
+	}
+	if c.storeFunc != nil {
+		if store := c.storeFunc(); store != nil {
+			return store
+		}
+	}
+	return c.store
 }
 
 func (c *RefreshCoordinator) currentVaultDef() obsidian.VaultDefinition {
@@ -130,15 +142,19 @@ func (c *RefreshCoordinator) vaultIdentity() string {
 // CurrentFingerprint computes the canonical validation input fingerprint for
 // the coordinator's current vault and store state.
 func (c *RefreshCoordinator) CurrentFingerprint(ctx context.Context) (validationrun.InputFingerprint, error) {
-	if c == nil || c.store == nil {
+	store := c.currentStore()
+	if c == nil || store == nil {
 		return validationrun.InputFingerprint{}, fmt.Errorf("validation refresh coordinator is unavailable")
+	}
+	if c.onFingerprint != nil {
+		c.onFingerprint()
 	}
 	if ctx == nil {
 		ctx = c.ctx
 	}
 	return validationrun.ComputeInputFingerprint(ctx, validationrun.InputFingerprintOptions{
 		VaultDef:      c.currentVaultDef(),
-		Store:         c.store,
+		Store:         store,
 		NoteMetadata:  c.noteMetadata,
 		SkillOverlays: c.skillOverlays,
 		BuildVersion:  c.buildVersion,
@@ -150,7 +166,8 @@ func (c *RefreshCoordinator) CurrentFingerprint(ctx context.Context) (validation
 // Manual refresh triggers and live invalidations use this path. Only the
 // generation accepted by the durable store becomes repair authority.
 func (c *RefreshCoordinator) Refresh(ctx context.Context) error {
-	if c == nil || c.store == nil || c.run == nil {
+	store := c.currentStore()
+	if c == nil || store == nil || c.run == nil {
 		return fmt.Errorf("validation refresh coordinator is unavailable")
 	}
 	if ctx == nil {
@@ -162,11 +179,10 @@ func (c *RefreshCoordinator) Refresh(ctx context.Context) error {
 	c.generationMu.Lock()
 	c.startMu.Lock()
 	runCtx, cancel := context.WithCancel(ctx)
-	generation, err := c.store.SetValidationRunning(ctx)
+	generation, err := store.SetValidationRunning(ctx)
 	if err == nil {
 		// Advance the durable generation before cancellation lets the old run
 		// finish. Failed admission must leave that run in control.
-		c.inflight.Store(nil)
 		if c.cancel != nil {
 			c.cancel()
 		}
@@ -180,16 +196,15 @@ func (c *RefreshCoordinator) Refresh(ctx context.Context) error {
 	}
 	defer cancel()
 
-	return c.executeAndPublish(ctx, runCtx, generation, preFP, hasPreFP)
+	return c.executeAndPublish(ctx, runCtx, store, generation, preFP, hasPreFP)
 }
 
 // RefreshIfStale reuses a matching, complete, OK published snapshot at startup
-// when all validation inputs are unchanged, and coalesces concurrent startup
-// requests for the same input fingerprint so at most one suite run executes.
-// Callers must invoke this only after boot hash-first indexing has updated
-// note_metadata_state.
+// when all validation inputs are unchanged. Callers must invoke this only
+// after boot hash-first indexing has updated note_metadata_state.
 func (c *RefreshCoordinator) RefreshIfStale(ctx context.Context) (bool, error) {
-	if c == nil || c.store == nil || c.run == nil {
+	store := c.currentStore()
+	if c == nil || store == nil || c.run == nil {
 		return false, fmt.Errorf("validation refresh coordinator is unavailable")
 	}
 	if ctx == nil {
@@ -202,7 +217,7 @@ func (c *RefreshCoordinator) RefreshIfStale(ctx context.Context) (bool, error) {
 	preFP, preFPErr := c.CurrentFingerprint(ctx)
 	hasPreFP := preFPErr == nil
 	if hasPreFP {
-		read, readErr := c.store.GetValidationStateSnapshot(ctx)
+		read, readErr := store.GetValidationStateSnapshot(ctx)
 		if readErr == nil && validationrun.SnapshotReusable(read, preFP) {
 			return false, nil
 		}
@@ -210,65 +225,35 @@ func (c *RefreshCoordinator) RefreshIfStale(ctx context.Context) (bool, error) {
 
 	c.generationMu.Lock()
 	c.startMu.Lock()
-	read, readErr := c.store.GetValidationStateSnapshot(ctx)
+	read, readErr := store.GetValidationStateSnapshot(ctx)
 	if hasPreFP && readErr == nil && validationrun.SnapshotReusable(read, preFP) {
 		c.startMu.Unlock()
 		c.generationMu.Unlock()
 		return false, nil
 	}
-	if hasPreFP && readErr == nil {
-		if active := c.inflight.Load(); active != nil && active.matches(preFP) && read.State.Generation == active.generation {
-			if detach, ok := active.tryAttachWaiter(ctx); ok {
-				c.startMu.Unlock()
-				c.generationMu.Unlock()
-				defer detach()
-				select {
-				case <-active.done:
-					return false, active.err
-				case <-ctx.Done():
-					return false, ctx.Err()
-				}
-			}
-		}
-	}
-
-	generation, err := c.store.SetValidationRunning(ctx)
-	var inflight *inflightRefresh
-	var runCtx context.Context
-	var detach func()
+	runCtx, cancel := context.WithCancel(ctx)
+	generation, err := store.SetValidationRunning(ctx)
 	if err == nil {
-		baseCtx := c.ctx
-		if baseCtx == nil {
-			baseCtx = context.Background()
-		}
-		inflight, runCtx = newInflightRefresh(baseCtx, generation, preFP)
-		var attached bool
-		detach, attached = inflight.tryAttachWaiter(ctx)
-		if !attached {
-			detach = func() {}
-		}
-		c.inflight.Store(inflight)
 		if c.cancel != nil {
 			c.cancel()
 		}
-		c.cancel = inflight.cancel
+		c.cancel = cancel
 	}
 	c.startMu.Unlock()
 	c.generationMu.Unlock()
 	if err != nil {
+		cancel()
 		return false, err
 	}
-	defer detach()
+	defer cancel()
 
-	runErr := c.executeAndPublish(ctx, runCtx, generation, preFP, hasPreFP)
-	c.inflight.CompareAndSwap(inflight, nil)
-	inflight.finish(runErr)
-	return true, runErr
+	return true, c.executeAndPublish(ctx, runCtx, store, generation, preFP, hasPreFP)
 }
 
 func (c *RefreshCoordinator) executeAndPublish(
 	callerCtx context.Context,
 	runCtx context.Context,
+	store *semdb.Store,
 	generation int64,
 	preFP validationrun.InputFingerprint,
 	hasPreFP bool,
@@ -280,31 +265,31 @@ func (c *RefreshCoordinator) executeAndPublish(
 		runErr = runCtx.Err()
 	}
 	if runErr != nil {
-		return c.finishError(callerCtx, generation, duration, runErr)
+		return c.finishError(callerCtx, store, generation, duration, runErr)
 	}
 
 	publishCtx := context.WithoutCancel(callerCtx)
-	postFP, hasPostFP, drifted, verifyErr := c.verifyNoInputDrift(publishCtx, preFP, hasPreFP, run)
+	postFP, hasPostFP, drifted, verifyErr := c.verifyNoInputDrift(publishCtx, store, preFP, hasPreFP, run)
 	if verifyErr != nil {
-		return c.finishError(callerCtx, generation, duration, verifyErr)
+		return c.finishError(callerCtx, store, generation, duration, verifyErr)
 	}
 	if drifted {
 		c.generationMu.Lock()
-		state, stateErr := c.store.GetValidationState(publishCtx)
+		state, stateErr := store.GetValidationState(publishCtx)
 		if stateErr == nil && state.Generation == generation {
-			_, _ = c.store.MarkPublishedValidationStale(publishCtx, "validation inputs changed during run")
+			_, _ = store.MarkPublishedValidationStale(publishCtx, "validation inputs changed during run")
 		}
 		c.generationMu.Unlock()
 		return fmt.Errorf("%w: %w", ErrRefreshSuperseded, ErrValidationInputsChanged)
 	}
 
-	snapshot, err := c.buildSnapshot(publishCtx, generation, started, duration, run, postFP, hasPostFP)
+	snapshot, err := c.buildSnapshot(publishCtx, store, generation, started, duration, run, postFP, hasPostFP)
 	if err != nil {
-		return c.finishError(callerCtx, generation, duration, err)
+		return c.finishError(callerCtx, store, generation, duration, err)
 	}
-	published, err := c.store.PublishValidationSnapshot(publishCtx, snapshot)
+	published, err := store.PublishValidationSnapshot(publishCtx, snapshot)
 	if err != nil {
-		return c.finishError(callerCtx, generation, duration, err)
+		return c.finishError(callerCtx, store, generation, duration, err)
 	}
 	if !published {
 		return ErrRefreshSuperseded
@@ -319,7 +304,7 @@ func (c *RefreshCoordinator) executeAndPublish(
 	// newer in-memory authority.
 	c.generationMu.Lock()
 	defer c.generationMu.Unlock()
-	state, err := c.store.GetValidationState(publishCtx)
+	state, err := store.GetValidationState(publishCtx)
 	if err != nil {
 		return err
 	}
@@ -335,6 +320,7 @@ func (c *RefreshCoordinator) executeAndPublish(
 
 func (c *RefreshCoordinator) verifyNoInputDrift(
 	ctx context.Context,
+	store *semdb.Store,
 	preFP validationrun.InputFingerprint,
 	hasPreFP bool,
 	run AuthoritativeRun,
@@ -376,7 +362,7 @@ func (c *RefreshCoordinator) verifyNoInputDrift(
 	// note writes that raced between suite reads and publication before SQLite
 	// absorbed them.
 	if postFP.MetadataReady && c.noteMetadata.Validate() == nil {
-		matched, diskErr := validationrun.DiskNotesMatchStore(ctx, c.noteMetadata, vaultDef, run.RunContext.NoteReader, c.store)
+		matched, diskErr := validationrun.DiskNotesMatchStore(ctx, c.noteMetadata, vaultDef, run.RunContext.NoteReader, store)
 		if diskErr != nil {
 			return postFP, true, false, diskErr
 		}
@@ -387,8 +373,8 @@ func (c *RefreshCoordinator) verifyNoInputDrift(
 	return postFP, true, false, nil
 }
 
-func (c *RefreshCoordinator) finishError(ctx context.Context, generation, duration int64, runErr error) error {
-	updated, stateErr := c.store.SetValidationError(context.WithoutCancel(ctx), generation, runErr.Error(), duration)
+func (c *RefreshCoordinator) finishError(ctx context.Context, store *semdb.Store, generation, duration int64, runErr error) error {
+	updated, stateErr := store.SetValidationError(context.WithoutCancel(ctx), generation, runErr.Error(), duration)
 	if stateErr != nil {
 		return errors.Join(runErr, stateErr)
 	}
@@ -400,6 +386,7 @@ func (c *RefreshCoordinator) finishError(ctx context.Context, generation, durati
 
 func (c *RefreshCoordinator) buildSnapshot(
 	ctx context.Context,
+	store *semdb.Store,
 	generation int64,
 	started time.Time,
 	duration int64,
@@ -426,10 +413,10 @@ func (c *RefreshCoordinator) buildSnapshot(
 		configBytes, _ := json.Marshal(run.Result.EffectiveChecks)
 		configHash := sha256.Sum256(configBytes)
 		configIdentity = fmt.Sprintf("sha256:%x", configHash[:])
-		if state, err := c.store.GetOntologySchemaState(ctx); err == nil {
+		if state, err := store.GetOntologySchemaState(ctx); err == nil {
 			schemaIdentity = state.SchemaHash
 		}
-		if state, err := c.store.GetNoteMetadataState(ctx); err == nil {
+		if state, err := store.GetNoteMetadataState(ctx); err == nil {
 			inputRevision = state.NotesHash
 		}
 	}

@@ -16,14 +16,15 @@ import (
 // restart that skipped startup validation), it creates authority on demand by
 // running the suite under current generation, fingerprint, and source checks.
 func (c *RefreshCoordinator) CreateRepairReview(ctx context.Context, generation int64, planFingerprint string, actionIDs []string) (validate.RepairReview, error) {
-	if c == nil || c.store == nil || c.repairStore == nil {
+	store := c.currentStore()
+	if c == nil || store == nil || c.repairStore == nil {
 		return validate.RepairReview{}, &validate.RepairReviewError{Code: validate.RepairReviewErrorAuthorityUnavailable, Message: "repair authority is unavailable"}
 	}
 	if ctx == nil {
 		ctx = c.ctx
 	}
 	c.generationMu.Lock()
-	read, err := c.store.GetValidationStateSnapshot(ctx)
+	read, err := store.GetValidationStateSnapshot(ctx)
 	if err != nil {
 		c.generationMu.Unlock()
 		return validate.RepairReview{}, err
@@ -50,25 +51,21 @@ func (c *RefreshCoordinator) CreateRepairReview(ctx context.Context, generation 
 			c.generationMu.Unlock()
 			return validate.RepairReview{}, &validate.RepairReviewError{Code: validate.RepairReviewErrorAuthorityUnavailable, Message: "repair authority is unavailable"}
 		}
-		preFP, fpErr := c.CurrentFingerprint(ctx)
-		if fpErr != nil {
-			c.generationMu.Unlock()
-			return validate.RepairReview{}, &validate.RepairReviewError{Code: validate.RepairReviewErrorRevalidationRequired, Message: fpErr.Error()}
-		}
-		if !validationrun.SnapshotReusable(read, preFP) {
-			c.generationMu.Unlock()
-			return validate.RepairReview{}, &validate.RepairReviewError{Code: validate.RepairReviewErrorRevalidationRequired, Message: "validation inputs changed since this generation was published; revalidate before repairing"}
-		}
 		c.generationMu.Unlock()
 
 		var hydrateErr error
-		authority, hydrateErr = c.hydrateAuthorityOnDemand(ctx, generation, planFingerprint)
+		authority, hydrateErr = c.hydrateAuthorityOnDemand(ctx, generation, planFingerprint, read)
 		if hydrateErr != nil {
 			return validate.RepairReview{}, hydrateErr
 		}
 		c.generationMu.Lock()
 		// Re-check durable generation after hydration before staging the review.
-		afterRead, err := c.store.GetValidationStateSnapshot(ctx)
+		store = c.currentStore()
+		if store == nil {
+			c.generationMu.Unlock()
+			return validate.RepairReview{}, &validate.RepairReviewError{Code: validate.RepairReviewErrorAuthorityUnavailable, Message: "repair authority is unavailable"}
+		}
+		afterRead, err := store.GetValidationStateSnapshot(ctx)
 		if err != nil {
 			c.generationMu.Unlock()
 			return validate.RepairReview{}, err
@@ -112,7 +109,7 @@ func (c *RefreshCoordinator) CreateRepairReview(ctx context.Context, generation 
 	return c.repairStore.Create(ctx, request)
 }
 
-func (c *RefreshCoordinator) hydrateAuthorityOnDemand(ctx context.Context, generation int64, planFingerprint string) (*validationAuthority, error) {
+func (c *RefreshCoordinator) hydrateAuthorityOnDemand(ctx context.Context, generation int64, planFingerprint string, initialRead semdb.ValidationStateSnapshot) (*validationAuthority, error) {
 	c.hydrateMu.Lock()
 	defer c.hydrateMu.Unlock()
 
@@ -127,6 +124,9 @@ func (c *RefreshCoordinator) hydrateAuthorityOnDemand(ctx context.Context, gener
 	if fpErr != nil {
 		return nil, &validate.RepairReviewError{Code: validate.RepairReviewErrorRevalidationRequired, Message: fpErr.Error()}
 	}
+	if !validationrun.SnapshotReusable(initialRead, preFP) {
+		return nil, &validate.RepairReviewError{Code: validate.RepairReviewErrorRevalidationRequired, Message: "validation inputs changed since this generation was published; revalidate before repairing"}
+	}
 
 	run, runErr := c.run(ctx)
 	if runErr != nil {
@@ -135,7 +135,11 @@ func (c *RefreshCoordinator) hydrateAuthorityOnDemand(ctx context.Context, gener
 		}
 		return nil, &validate.RepairReviewError{Code: validate.RepairReviewErrorRevalidationRequired, Message: runErr.Error()}
 	}
-	postFP, hasPostFP, drifted, verifyErr := c.verifyNoInputDrift(ctx, preFP, true, run)
+	store := c.currentStore()
+	if store == nil {
+		return nil, &validate.RepairReviewError{Code: validate.RepairReviewErrorAuthorityUnavailable, Message: "repair authority is unavailable"}
+	}
+	postFP, hasPostFP, drifted, verifyErr := c.verifyNoInputDrift(ctx, store, preFP, true, run)
 	if verifyErr != nil {
 		return nil, &validate.RepairReviewError{Code: validate.RepairReviewErrorRevalidationRequired, Message: verifyErr.Error()}
 	}
@@ -145,7 +149,7 @@ func (c *RefreshCoordinator) hydrateAuthorityOnDemand(ctx context.Context, gener
 
 	c.generationMu.Lock()
 	defer c.generationMu.Unlock()
-	read, err := c.store.GetValidationStateSnapshot(ctx)
+	read, err := store.GetValidationStateSnapshot(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +244,8 @@ func (c *RefreshCoordinator) GetRepairReview(id string) (validate.RepairReview, 
 // a refresh cannot invalidate the review between its current-generation check
 // and canonical repair execution.
 func (c *RefreshCoordinator) ApplyRepairReview(ctx context.Context, id string, request validate.RepairReviewApplyRequest) (validate.Result, *validate.FixExecution, error) {
-	if c == nil || c.store == nil || c.repairStore == nil {
+	store := c.currentStore()
+	if c == nil || store == nil || c.repairStore == nil {
 		return validate.Result{}, nil, &validate.RepairReviewError{Code: validate.RepairReviewErrorAuthorityUnavailable, Message: "repair authority is unavailable"}
 	}
 	if c.applyOptions.PostApplyRefresher != nil {
@@ -271,7 +276,7 @@ func (c *RefreshCoordinator) ApplyRepairReview(ctx context.Context, id string, r
 	if review.State != validate.RepairReviewPending && review.State != validate.RepairReviewApplying {
 		return c.repairStore.Apply(ctx, id, request)
 	}
-	state, err := c.store.GetValidationState(ctx)
+	state, err := store.GetValidationState(ctx)
 	if err != nil {
 		return validate.Result{}, nil, err
 	}

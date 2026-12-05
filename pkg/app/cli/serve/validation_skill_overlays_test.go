@@ -18,7 +18,7 @@ func TestReadinessRefreshComposesBundledSkillOverlays(t *testing.T) {
 	}}))
 	coordinator := NewReadinessCoordinator(nil)
 	coordinator.indexAttemptDoneOnce.Do(func() { close(coordinator.indexAttemptDone) })
-	coordinator.refreshValidation(t.Context(), live)
+	coordinator.forceValidationRefresh(t.Context(), live)
 	state, err := live.IntelStore().GetValidationStateSnapshot(t.Context())
 	require.NoError(t, err)
 	require.True(t, state.HasSnapshot)

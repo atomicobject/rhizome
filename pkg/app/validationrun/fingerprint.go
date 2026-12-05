@@ -277,11 +277,11 @@ func SnapshotReusable(read semdb.ValidationStateSnapshot, current InputFingerpri
 }
 
 // DiskNotesMatchStore verifies with one streaming content-only pass via
-// notemeta.DiscoverDirtyPaths (no provider projection) that selected on-disk
-// note bytes still match the store's note_metadata_state.NotesHash and that no
-// persisted note was deleted from disk. Mtime-only touches pass because
-// DirtyPaths.NotesHash depends only on note paths, content bytes, and selected
-// providers.
+// notemeta.NotesMatchPublishedState (no provider projection and no retained
+// note bytes) that selected on-disk note bytes still match the store's
+// note_metadata_state.NotesHash and that no persisted note was deleted from
+// disk. Mtime-only touches pass because the published notes hash depends only
+// on note paths, content bytes, and selected providers.
 func DiskNotesMatchStore(
 	ctx context.Context,
 	noteMetadata notemeta.Indexer,
@@ -295,21 +295,10 @@ func DiskNotesMatchStore(
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	state, err := store.GetNoteMetadataState(ctx)
-	if err != nil {
-		return false, err
-	}
-	if !state.Ready {
-		return false, nil
-	}
 	if reader == nil {
 		reader = &obsidian.Note{}
 	}
-	dirty, err := noteMetadata.DiscoverDirtyPaths(ctx, vaultDef, reader, store)
-	if err != nil {
-		return false, err
-	}
-	return len(dirty.Deleted) == 0 && dirty.NotesHash == state.NotesHash, nil
+	return noteMetadata.NotesMatchPublishedState(ctx, vaultDef, reader, store)
 }
 
 func computeConfigDigest(opts InputFingerprintOptions, local *repoconfig.LocalConfig, selection validate.Selection, features validate.VaultFeatureFacts) (string, error) {

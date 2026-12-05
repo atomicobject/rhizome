@@ -53,17 +53,6 @@ func RunWithProjection(
 	return result, err
 }
 
-func runWithProjection(
-	ctx context.Context,
-	request validationrun.ValidationRunRequest,
-	projectionRequest ValidationProjectionRequest,
-	options validate.ScanOptions,
-	refresh projectionRefresh,
-) (validationrun.ValidationResult, error) {
-	result, _, err := runWithProjectionObserved(ctx, request, projectionRequest, options, refresh)
-	return result, err
-}
-
 func runWithProjectionObserved(
 	ctx context.Context,
 	request validationrun.ValidationRunRequest,

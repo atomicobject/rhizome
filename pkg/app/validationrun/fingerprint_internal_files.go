@@ -78,16 +78,15 @@ func computeInternalFilesDigest(
 	if hasCheck(validate.CheckCompanionDocs) {
 		hashCompanionDocTargets(h, root)
 	}
-	if hasCheck(validate.CheckBrokenLinks) || hasCheck(validate.CheckPlaceholderLinks) || hasCheck(validate.CheckFragileExternal) {
+	if hasCheck(validate.CheckBrokenLinks) || hasCheck(validate.CheckPlaceholderLinks) || hasCheck(validate.CheckFragileExternal) || hasCheck(validate.CheckLinkHygiene) {
 		starterTemplates, err := hashNonNoteVaultFiles(ctx, h, root, vaultDef, noteMetadata, buf)
 		if err != nil {
 			return "", err
 		}
 		hashStarterTemplateFiles(h, root, starterTemplates, buf)
 	}
-	if (hasCheck(validate.CheckBrokenLinks) || hasCheck(validate.CheckPlaceholderLinks)) &&
-		!strings.EqualFold(strings.TrimSpace(local.Validation.BrokenLinks.Placeholders), repoconfig.PlaceholderLinksStrict) {
-		hashGitLinkEvidence(h, root, buf)
+	if hasCheck(validate.CheckBrokenLinks) || hasCheck(validate.CheckPlaceholderLinks) || hasCheck(validate.CheckIdentifiers) {
+		hashGitLinkEvidence(ctx, h, root, buf)
 	}
 	if hasCheck(validate.CheckOntology) || hasCheck(validate.CheckOrphanBlockIDs) {
 		if err := hashCodeScanFiles(ctx, h, root, local, buf); err != nil {

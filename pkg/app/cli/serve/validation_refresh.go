@@ -23,7 +23,7 @@ func (c *ReadinessCoordinator) RequestValidationRefresh() {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.requestValidationRefreshLocked(true)
+	c.requestValidationRefreshLocked()
 }
 
 // ValidationRefreshPending reports queued or executing refresh work. It is
@@ -44,22 +44,18 @@ func (c *ReadinessCoordinator) validationAdmissionLocked() context.Context {
 	return c.validationAdmission
 }
 
-func (c *ReadinessCoordinator) requestValidationRefreshLocked(force bool) {
+func (c *ReadinessCoordinator) requestValidationRefreshLocked() {
 	ctx := c.validationAdmissionLocked()
 	if ctx.Err() != nil {
 		return
 	}
 	c.validationRefreshPending = true
-	// Replace a buffered request, preserving force=true within the same active
-	// admission period while discarding requests from invalidated periods.
+	// Replace any buffered request with the latest active admission period.
 	select {
-	case prev := <-c.validationRequests:
-		if prev.ctx != nil && prev.ctx.Err() == nil {
-			force = force || prev.force
-		}
+	case <-c.validationRequests:
 	default:
 	}
-	c.validationRequests <- validationRefreshRequest{ctx: ctx, force: force}
+	c.validationRequests <- validationRefreshRequest{ctx: ctx}
 }
 
 // Capture admission before startup waits or validation begins. Cancellation of
@@ -80,7 +76,7 @@ func (c *ReadinessCoordinator) runValidationRefresh(request validationRefreshReq
 	c.mu.Lock()
 	live := c.live
 	c.mu.Unlock()
-	c.refreshValidationWithMode(request.ctx, live, request.force)
+	c.forceValidationRefresh(request.ctx, live)
 }
 
 func (c *ReadinessCoordinator) runValidationRefreshRequests(ctx context.Context) {
@@ -105,9 +101,6 @@ func (c *ReadinessCoordinator) runValidationRefreshRequests(ctx context.Context)
 			case next := <-c.validationRequests:
 				if !timer.Stop() {
 					<-timer.Ticks()
-				}
-				if request.ctx != nil && request.ctx.Err() == nil {
-					next.force = next.force || request.force
 				}
 				request = next
 				timer.Reset(validationRefreshDebounce)
@@ -170,12 +163,7 @@ func (c *ReadinessCoordinator) runStartupValidation(ctx context.Context, live *b
 	c.executeValidationRefresh(ctx, live, refresher, !allowReuse)
 }
 
-// refreshValidation forces one validation run after boot indexing completes.
-func (c *ReadinessCoordinator) refreshValidation(ctx context.Context, live *bootstrap.LiveRuntime) {
-	c.refreshValidationWithMode(ctx, live, true)
-}
-
-func (c *ReadinessCoordinator) refreshValidationWithMode(ctx context.Context, live *bootstrap.LiveRuntime, force bool) {
+func (c *ReadinessCoordinator) forceValidationRefresh(ctx context.Context, live *bootstrap.LiveRuntime) {
 	if c == nil || live == nil || ctx.Err() != nil {
 		return
 	}
@@ -194,7 +182,7 @@ func (c *ReadinessCoordinator) refreshValidationWithMode(ctx context.Context, li
 		recordServeDiagnostic(ctx, slog.LevelInfo, "validation.refresh_skipped", errors.New("index store unavailable"))
 		return
 	}
-	c.executeValidationRefresh(ctx, live, refresher, force)
+	c.executeValidationRefresh(ctx, live, refresher, true)
 }
 
 func (c *ReadinessCoordinator) executeValidationRefresh(ctx context.Context, live *bootstrap.LiveRuntime, refresher validationRefresher, force bool) {

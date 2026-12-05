@@ -429,3 +429,53 @@ func TestDiskNotesMatchStore(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, matched)
 }
+
+func TestComputeInputFingerprintReadsIncludedGitPartialCloneConfig(t *testing.T) {
+	ctx := t.Context()
+	repoRoot := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repoRoot}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "git %v failed: %s", args, string(out))
+	}
+	runGit("init")
+	require.NoError(t, writeFixtureFiles(repoRoot, map[string]string{
+		".rhizome/config.yml": "notes:\n  includes: ['notes/*.md']\n",
+		"notes/a.md":          "# A\n\nSee [[Missing]].\n",
+	}))
+	runGit("add", ".rhizome/config.yml", "notes/a.md")
+	runGit("commit", "-m", "initial")
+
+	// Point .git/config to an included config file so extensions.partialClone is
+	// only visible through effective Git config evaluation (`git config --get`).
+	includedPath := filepath.Join(repoRoot, ".git", "included.cfg")
+	require.NoError(t, os.WriteFile(includedPath, []byte("# empty\n"), 0o644))
+	runGit("config", "--local", "include.path", "included.cfg")
+
+	store := openTestStore(t, repoRoot)
+	vaultDef := obsidian.VaultDefinition{Path: repoRoot, Links: obsidian.LinkTypeBoth}
+	meta := testNoteMetadata(t)
+	_, err := meta.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+
+	fp1, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+	require.NoError(t, err)
+
+	// Enable extensions.partialClone via the included config file without modifying .git/config.
+	require.NoError(t, os.WriteFile(includedPath, []byte("[extensions]\n\tpartialClone = origin\n"), 0o644))
+	fp2, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+	require.NoError(t, err)
+	require.NotEqual(t, fp1.InternalFilesDigest, fp2.InternalFilesDigest, "effective git config from [include] must change fingerprint")
+	require.NotEqual(t, fp1.Digest, fp2.Digest)
+
+	// Clearing the included config restores the original fingerprint.
+	require.NoError(t, os.WriteFile(includedPath, []byte("# empty\n"), 0o644))
+	fp3, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+	require.NoError(t, err)
+	require.Equal(t, fp1.Digest, fp3.Digest)
+}

@@ -41,7 +41,7 @@ func TestValidationAndRepairProjectionFollowReloadedSelection(t *testing.T) {
 	settle(2)
 	coordinator := NewReadinessCoordinator(nil)
 	coordinator.indexAttemptDoneOnce.Do(func() { close(coordinator.indexAttemptDone) })
-	coordinator.refreshValidation(ctx, live)
+	coordinator.forceValidationRefresh(ctx, live)
 	for _, excluded := range []bool{true, false} {
 		text, count := config, 2
 		if excluded {
@@ -51,7 +51,7 @@ func TestValidationAndRepairProjectionFollowReloadedSelection(t *testing.T) {
 		require.NoError(t, os.WriteFile(configPath, []byte(text), 0o600))
 		live.Cache().MarkDirty(".rhizome/config.yml", cache.DirtyModified)
 		settle(count)
-		coordinator.refreshValidation(ctx, live)
+		coordinator.forceValidationRefresh(ctx, live)
 		state, err := live.IntelStore().GetValidationState(ctx)
 		require.NoError(t, err)
 		require.Equal(t, semdb.ValidationStatusOK, state.Status, state.Error)

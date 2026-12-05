@@ -81,11 +81,37 @@ func (i Indexer) DiscoverDirtyPaths(ctx context.Context, vaultDef obsidian.Vault
 	if err != nil {
 		return nil, err
 	}
-	sources, err := i.loadAuthoredSources(ctx, vaultDef, noteMgr)
+	identities, err := i.loadAuthoredSourceIdentities(ctx, vaultDef, noteMgr, true)
 	if err != nil {
 		return nil, err
 	}
-	return discoverDirtyPaths(ctx, vaultDef, store, formats, sources)
+	return discoverDirtyPaths(ctx, vaultDef, store, formats, identities)
+}
+
+// NotesMatchPublishedState verifies in one streaming pass that selected note
+// bytes and providers still match the store's published note_metadata_state
+// and that no persisted note was deleted. It keeps only path, digest, and
+// provider info and never retains file bytes across notes.
+func (i Indexer) NotesMatchPublishedState(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store Store) (bool, error) {
+	if store == nil || noteMgr == nil {
+		return false, nil
+	}
+	formats, err := i.runtime()
+	if err != nil {
+		return false, err
+	}
+	state, err := store.GetNoteMetadataState(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !state.Ready {
+		return false, nil
+	}
+	identities, err := i.loadAuthoredSourceIdentities(ctx, vaultDef, noteMgr, false)
+	if err != nil {
+		return false, err
+	}
+	return notesMatchPublishedState(ctx, vaultDef, store, formats, state, identities)
 }
 
 // MetadataStateCurrent verifies source freshness, selected provider versions,
