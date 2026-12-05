@@ -27,14 +27,21 @@ export function bodyExcerpt(text, maxChars = 700) {
  * and unresolved full pages as truncated.
  */
 export async function paginateRoot(rzm, root, selection, { pageSize = 500, maxPages = 20, filterArg = '' } = {}) {
+  const rawPageSize = Number(pageSize);
+  const rawMaxPages = Number(maxPages);
+  const safePageSize = Number.isFinite(rawPageSize) ? Math.floor(rawPageSize) : 0;
+  const safeMaxPages = Number.isFinite(rawMaxPages) ? Math.floor(rawMaxPages) : 0;
+  if (safePageSize < 1 || safeMaxPages < 1) {
+    return { root, rows: [], status: 'error', truncated: true, error: 'invalid pagination limit' };
+  }
   const rows = [];
   let offset = 0;
   let status = 'complete';
   let truncated = false;
   let error = null;
 
-  for (let page = 0; page < maxPages; page++) {
-    const queryArgs = `first: ${pageSize}, offset: ${offset}${filterArg ? `, ${filterArg}` : ''}`;
+  for (let page = 0; page < safeMaxPages; page++) {
+    const queryArgs = `first: ${safePageSize}, offset: ${offset}${filterArg ? `, ${filterArg}` : ''}`;
     let r;
     try {
       r = await rzm.ontologyQuery({ query: `{ r: ${root}(${queryArgs}) { ${selection} } }` });
@@ -53,19 +60,19 @@ export async function paginateRoot(rzm, root, selection, { pageSize = 500, maxPa
     const batch = r.payload?.data?.r ?? [];
     rows.push(...batch);
     const meta = r.payload?.extensions?.typedRoots?.r;
-    status = meta?.status ?? (batch.length < pageSize ? 'complete' : 'unknown');
+    status = meta?.status ?? (batch.length < safePageSize ? 'complete' : 'unknown');
     if (meta?.status === 'unknown_candidate_bound' || meta?.status === 'truncated' || meta?.truncated === true) {
       truncated = true;
     }
     if (meta?.nextOffset != null && meta.nextOffset > offset) {
       offset = meta.nextOffset;
-      if (page === maxPages - 1) truncated = true;
+      if (page === safeMaxPages - 1) truncated = true;
       continue;
     }
     if (
       meta?.hasMore === true ||
       meta?.hasNextPage === true ||
-      (meta?.status && meta.status !== 'complete' && batch.length >= pageSize)
+      (meta?.status && meta.status !== 'complete' && batch.length >= safePageSize)
     ) {
       truncated = true;
     }
@@ -75,7 +82,8 @@ export async function paginateRoot(rzm, root, selection, { pageSize = 500, maxPa
   return { root, rows, status, truncated, error };
 }
 
-const SOURCE_ROOT_MISSING_RE = /(?:cannot query field\s+["']?source["']?|unknown\s+(?:root|field))/i;
+const SOURCE_ROOT_MISSING_RE =
+  /(?:cannot query field\s+["']?source["']?\s+on\s+type\s+["']?query["']?|unknown\s+(?:root|query\s+field)\s+["']?source["']?(?:\b|$))/i;
 
 /**
  * Classifies a paginated `source` root result for fail-closed client redaction.

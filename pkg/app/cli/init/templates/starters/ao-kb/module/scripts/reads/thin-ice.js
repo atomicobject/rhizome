@@ -18,8 +18,8 @@ const {
 } = scopeLib.resolveReadScope(scope, args);
 const productScope = selectedProducts ?? selectedProduct;
 
-const pageSize = Number.isFinite(Number(args.pageSize)) && Number(args.pageSize) > 0 ? Math.min(Number(args.pageSize), 5000) : 500;
-const maxPages = Number.isFinite(Number(args.maxPages)) && Number(args.maxPages) > 0 ? Math.min(Number(args.maxPages), 50) : 20;
+const pageSize = Number.isFinite(Number(args.pageSize)) && Number(args.pageSize) > 0 ? Math.min(Math.floor(Number(args.pageSize)), 5000) : 500;
+const maxPages = Number.isFinite(Number(args.maxPages)) && Number(args.maxPages) > 0 ? Math.min(Math.floor(Number(args.maxPages)), 50) : 20;
 const verbose = Boolean(args.verbose);
 const packetOnly = Boolean(args.packetOnly);
 const maxFindings = Number.isFinite(Number(args.maxFindings)) && Number(args.maxFindings) > 0 ? Math.floor(Number(args.maxFindings)) : 50;

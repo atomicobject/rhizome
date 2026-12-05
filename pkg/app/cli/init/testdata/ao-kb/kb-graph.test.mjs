@@ -3575,6 +3575,12 @@ test('Council Round 3 regressions: fail-closed client redaction on incomplete so
         if (sourceMode === 'throw') {
           throw new Error('source index timeout');
         }
+        if (sourceMode === 'nested_field_error') {
+          return {
+            ok: true,
+            payload: { errors: [{ message: 'unknown field "sourceKind" on type "Source"' }] },
+          };
+        }
         if (sourceMode === 'schema_missing') {
           return {
             ok: true,
@@ -3627,8 +3633,8 @@ test('Council Round 3 regressions: fail-closed client redaction on incomplete so
   const prevCwd = process.cwd();
   process.chdir(readsRoot);
   try {
-    // 1. Fail-closed client redaction across all 5 read scripts for all 3 incomplete source modes.
-    for (const sourceMode of ['unknown_candidate_bound', 'page_limit', 'throw']) {
+    // 1. Fail-closed client redaction across all 5 read scripts for all 4 incomplete/error source modes.
+    for (const sourceMode of ['unknown_candidate_bound', 'page_limit', 'throw', 'nested_field_error']) {
       const seenQueries = [];
       const filesCalls = [];
       const rzm = makeMockRzm(sourceMode, seenQueries, filesCalls);
@@ -3697,6 +3703,31 @@ test('Council Round 3 regressions: fail-closed client redaction on incomplete so
       assert.equal(inq.truncated, false);
       assert.equal(inq.clientRedactionIncomplete, undefined);
       assert.equal(inq.hits[0].record.provenanceSource, 'unread-secret-deck');
+    }
+
+    // 2b. Positive fractional pagination limits (e.g. 0.5) must fail closed rather than rounding to 0 and reporting complete.
+    {
+      const seenQueries = [];
+      const filesCalls = [];
+      const rzm = makeMockRzm('complete', seenQueries, filesCalls);
+
+      for (const badOpts of [{ sourceMaxPages: 0.5 }, { sourcePageSize: 0.5 }, { maxPages: 0.5 }]) {
+        const inq = await runReadWith(rzm, 'inquire.js', {
+          query: 'checkout',
+          audience: 'client',
+          roots: ['kbClaim'],
+          includeBody: true,
+          ...badOpts,
+        });
+        assert.equal(inq.truncated, true, `inquire.js (${JSON.stringify(badOpts)}): truncated must be true`);
+        assert.equal(inq.clientRedactionIncomplete, true, `inquire.js (${JSON.stringify(badOpts)}): must fail closed`);
+        assertZeroSourceRefsSurvive(inq, `inquire.js (${JSON.stringify(badOpts)})`);
+      }
+
+      const wfFrac = await runReadWith(rzm, 'workflow-audit.js', { audience: 'client', maxPages: 0.5 });
+      assert.equal(wfFrac.truncated, true);
+      assert.equal(wfFrac.clientRedactionIncomplete, true);
+      assertZeroSourceRefsSurvive(wfFrac, 'workflow-audit.js (maxPages: 0.5)');
     }
 
     // 3. Tier 2 `sensitivity: String!` uses `projectSensitivity: sensitivity` alias in ENDPOINT_HYDRATE,
