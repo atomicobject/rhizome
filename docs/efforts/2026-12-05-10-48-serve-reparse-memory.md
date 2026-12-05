@@ -97,6 +97,10 @@ Append timestamped UTC second-precision entries for decisions, surprises, learni
 
 Record differences from the frozen plan and scope, with their authority.
 
+- **B4 moves to the vault cache removal effort.** The cache warmup still projects every selected note once per start, so SPEC-0104-US9 AC1 ("zero projections") is met for indexing, validation and derived work, but not for the cache. Drew directed the vault cache cleanup as the next effort ("After merge, proceed to the vault cache cleanup"), and deleting the cache removes this pass rather than patching it. Authority: full-send instruction, 2026-12-05.
+- **B3 narrowed after review.** Validation snapshot reuse applies only to the startup decision, after a successful reconciliation. Live invalidations always rerun validation, coalesced. One final disk check stays on publishing runs; the duplicate drift layers are deleted. Reason: council round 1 and an independent review showed missing inputs and a live livelock in the broader design. Authority: full-send review-fix scope.
+- **Deferred:** `derived_work_sequence` keeps one row per historical path and kind (independent review S12). It lives in `pkg/store/derived_work.go`, which EFF-2026-12-05-10-15 owns. Follow-up: a monotonic generation per kind, or compaction of retired path sequences.
+
 ## Closure Checklist
 
 - [ ] Required quality gates pass.
