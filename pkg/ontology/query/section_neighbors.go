@@ -23,12 +23,20 @@ func (e *executor) resolveSectionNeighborField(ctx context.Context, node *sectio
 		if !ok {
 			return nil, false
 		}
-		records, err := e.edgeRecords(ctx, e.firstEdgeRows(rows, field.TypeName, first))
+		records, err := e.edgeRecordsWithNeeds(ctx, e.firstEdgeRows(rows, field.TypeName, first), set, field.TypeName)
 		if err != nil {
 			e.addError(path, err.Error())
 			return nil, false
 		}
 		return e.resolveNodeList(ctx, firstRecords(records, first), set, path), true
+	}
+	if field.Direction == ontoschema.NeighborDirectionOutbound && node.catalogNodeID != "" && !e.readOverlayTouchesPath(node.Note.Path) {
+		records, err := e.indexedSectionSubtreeOutboundRecords(ctx, node, field, set, first)
+		if err != nil {
+			e.addError(path, err.Error())
+			return nil, false
+		}
+		return e.resolveNodeList(ctx, records, set, path), true
 	}
 	records, err := e.subtreeNeighborRecords(ctx, node, field, first)
 	if err != nil {

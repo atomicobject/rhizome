@@ -98,6 +98,7 @@ func (s *Scope) initializeCaches() {
 	s.flagKnown = map[string]bool{}
 	s.recordByPath = map[string]NodeRecord{}
 	s.recordKnown = map[string]bool{}
+	s.noteStateByPath = map[string]*noteHydrateState{}
 	s.contentKnown = map[string]bool{}
 	s.recordByRef = map[NodeCacheKey]NodeRecord{}
 	s.refKnown = map[NodeCacheKey]bool{}

@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
+	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/vektah/gqlparser/v2/ast"
 )
@@ -28,28 +30,101 @@ func (e *executor) resolveSectionStructuralField(ctx context.Context, node *sect
 		e.addError(path, fmt.Sprintf("field %s.%s has multiple values but is declared as singular", node.TypeName, field.Name))
 		return nil, false
 	}
-	cache, err := e.notePathCacheForSections(ctx)
-	if err != nil {
-		e.addError(path, err.Error())
-		return nil, false
+	targetTypes := e.possibleConcreteTypes(field.TypeName)
+	targetNeeds := e.compileNoteSelectionNeeds(set, targetTypes, nil, nil)
+	if targetNeeds != nil {
+		targetNeeds.NeedTypes = true
 	}
-	// A value that is missing, untyped or another type is left out with a
-	// warning, as note-level links are; workspace links keep its outcome.
-	records := make([]*noteRecord, 0, len(values))
-	for _, raw := range values {
-		if field.List && first > 0 && len(records) == first {
-			break
+
+	// For catalog-backed sections, reuse indexed target resolution when present
+	// and batch-hydrate targets with selective needs, while still preserving
+	// exact link_target_missing and wrong_target_type warnings.
+	var indexedRows []readmodel.FieldValueRow
+	if node.indexedFieldsLoaded {
+		indexedRows = node.indexedFields[strings.ToLower(strings.TrimSpace(field.Name))]
+	}
+	resolvedPaths := make([]string, len(values))
+	seedTypes := make(map[string]semdb.OntologyNoteTypeRow)
+	needCache := false
+	for i, raw := range values {
+		targetPath := ""
+		if len(indexedRows) > 0 {
+			for _, row := range indexedRows {
+				if strings.TrimSpace(row.ValueText) == raw && strings.TrimSpace(row.TargetNotePath) != "" {
+					targetPath = strings.TrimSpace(row.TargetNotePath)
+					if dstType := strings.TrimSpace(row.TargetTypeName); dstType != "" {
+						seedTypes[targetPath] = semdb.OntologyNoteTypeRow{NotePath: targetPath, TypeName: dstType}
+					}
+					break
+				}
+			}
 		}
-		targetPath, ok := cache.ResolveNote(unwrapSectionLinkValue(raw))
-		if !ok {
-			e.addWarning(path, "link_target_missing", fmt.Sprintf("field %s.%s target %q does not resolve to a note", node.TypeName, field.Name, raw))
-			continue
+		resolvedPaths[i] = targetPath
+		if targetPath == "" {
+			needCache = true
 		}
-		record, err := e.rootNote(ctx, targetPath)
+	}
+	if needCache {
+		cache, err := e.notePathCacheForSections(ctx)
 		if err != nil {
 			e.addError(path, err.Error())
 			return nil, false
 		}
+		for i, raw := range values {
+			if resolvedPaths[i] != "" {
+				continue
+			}
+			if targetPath, ok := cache.ResolveNote(unwrapSectionLinkValue(raw)); ok {
+				resolvedPaths[i] = targetPath
+			}
+		}
+	}
+
+	// Batch-hydrate all candidate target paths with targetNeeds.
+	candidatePaths := make([]string, 0, len(resolvedPaths))
+	for _, targetPath := range resolvedPaths {
+		if targetPath != "" {
+			candidatePaths = append(candidatePaths, targetPath)
+		}
+	}
+	e.loaders.seedNoteTypes(seedTypes)
+	hydratedByPath := make(map[string]*noteRecord, len(candidatePaths))
+	if len(candidatePaths) > 0 {
+		if stored, err := e.loaders.scope.StoredNotePaths(ctx, candidatePaths); err == nil {
+			idx := 0
+			for i, targetPath := range resolvedPaths {
+				if targetPath != "" {
+					resolvedPaths[i] = stored[idx]
+					candidatePaths[idx] = stored[idx]
+					idx++
+				}
+			}
+		}
+		hydrated, err := e.loaders.recordsForPathsWithFields(ctx, candidatePaths, targetNeeds)
+		if err != nil {
+			e.addError(path, err.Error())
+			return nil, false
+		}
+		for _, rec := range hydrated {
+			if rec != nil {
+				hydratedByPath[rec.Path] = rec
+			}
+		}
+	}
+
+	// A value that is missing, untyped or another type is left out with a
+	// warning, as note-level links are; workspace links keep its outcome.
+	records := make([]*noteRecord, 0, len(values))
+	for i, raw := range values {
+		if field.List && first > 0 && len(records) == first {
+			break
+		}
+		targetPath := resolvedPaths[i]
+		if targetPath == "" {
+			e.addWarning(path, "link_target_missing", fmt.Sprintf("field %s.%s target %q does not resolve to a note", node.TypeName, field.Name, raw))
+			continue
+		}
+		record := hydratedByPath[targetPath]
 		resolvedType := ""
 		if record != nil {
 			resolvedType = strings.TrimSpace(record.TypeName)
@@ -222,20 +297,30 @@ func (e *executor) readOverlayTouchesPath(notePath string) bool {
 func (e *executor) resolveStructuralField(ctx context.Context, node *noteRecord, field *ontoschema.Field, set ast.SelectionSet, path []string, first int) (any, bool) {
 	// Docs: [[ontology-graphql-query-contract]] keeps
 	// @link fields on structural ontology edges instead of ambient note links.
-	grouped, err := e.loaders.structuralEdges(ctx, []string{node.Path}, field.Name)
-	if err != nil {
-		e.addError(path, err.Error())
-		return nil, false
+	var rawRows []semdb.OntologyEdgeRow
+	if prefetched, ok := e.structuralRelations[node.Path][relationCacheName(field.Name, first)]; ok {
+		rawRows = prefetched
+	} else {
+		grouped, err := e.loaders.structuralEdges(ctx, []string{node.Path}, field.Name)
+		if err != nil {
+			e.addError(path, err.Error())
+			return nil, false
+		}
+		rawRows = grouped[node.Path]
 	}
-	rows := e.firstEdgeRows(dedupeOntologyEdgeRows(grouped[node.Path]), field.TypeName, first)
-	records, err := e.edgeRecords(ctx, rows)
+	rows := e.firstEdgeRows(dedupeOntologyEdgeRows(rawRows), field.TypeName, first)
+	records, err := e.edgeRecordsWithNeeds(ctx, rows, set, field.TypeName)
 	if err != nil {
 		e.addError(path, err.Error())
 		return nil, false
 	}
 	records = e.filterRecordsByType(records, field.TypeName)
-	assessment := e.noteAssessment(ctx, node.Path)
-	relationAssessment, hasRelationAssessment := assessment.Relation(field.Name)
+	var relationAssessment ontology.RelationAssessment
+	var hasRelationAssessment bool
+	if field.Required && len(records) == 0 {
+		assessment := e.noteAssessment(ctx, node.Path)
+		relationAssessment, hasRelationAssessment = assessment.Relation(field.Name)
+	}
 	if field.List {
 		if field.Required && len(records) == 0 && relationAssessmentHasStrictIssue(hasRelationAssessment, relationAssessment) {
 			e.addError(path, relationAssessment.Issues[0].Message)

@@ -251,6 +251,7 @@ attention. status:: ready
     stories {
       stories {
         title
+        level
         ... on Story {
           summary
           status

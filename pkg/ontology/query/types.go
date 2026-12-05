@@ -530,8 +530,9 @@ type sectionRecord struct {
 	// SectionNode struct does not preserve the structural fingerprint, so
 	// without this field sectionNodeRef would rebuild a Structural-less ref and
 	// downstream identity matching (e.g. view hydrateRows) would miss.
-	catalogTitle string
-	catalogRef   ontology.NodeRef
+	catalogTitle  string
+	catalogRef    ontology.NodeRef
+	catalogNodeID string
 
 	// PropertyCase is the enclosing note type's case convention. Section types
 	// themselves have no propertyCase — their inline-key derivation is driven
@@ -543,9 +544,10 @@ type sectionRecord struct {
 	// this section's own content (descendant ranges subtracted). It is
 	// populated lazily on the first call to fieldValues because most queries
 	// don't read section scalar fields and parsing is cheap but not free.
-	inlineProps       map[string][]string
-	inlinePropsLoaded bool
-	indexedFields     map[string][]readmodel.FieldValueRow
+	inlineProps         map[string][]string
+	inlinePropsLoaded   bool
+	indexedFields       map[string][]readmodel.FieldValueRow
+	indexedFieldsLoaded bool
 }
 
 type codeRecord struct {
@@ -564,7 +566,7 @@ func (s *sectionRecord) fieldValues(field *ontoschema.Field, propertyCase ontosc
 	if s == nil || field == nil {
 		return nil
 	}
-	if len(s.indexedFields) > 0 {
+	if s.indexedFieldsLoaded || len(s.indexedFields) > 0 {
 		if rows := s.indexedFields[strings.ToLower(strings.TrimSpace(field.Name))]; len(rows) > 0 {
 			out := make([]string, 0, len(rows))
 			for _, row := range rows {
@@ -577,6 +579,9 @@ func (s *sectionRecord) fieldValues(field *ontoschema.Field, propertyCase ontosc
 				return out
 			}
 			return normalizeStrings(out)
+		}
+		if s.indexedFieldsLoaded {
+			return nil
 		}
 	}
 	if s.Projection != nil {
@@ -597,9 +602,12 @@ func (s *sectionRecord) hasFieldValue(field *ontoschema.Field, propertyCase onto
 	if s == nil || field == nil {
 		return false
 	}
-	if field.Record != nil {
-		if rows := s.indexedFields[strings.ToLower(field.Name)]; len(rows) > 0 {
+	if s.indexedFieldsLoaded || field.Record != nil {
+		if rows := s.indexedFields[strings.ToLower(strings.TrimSpace(field.Name))]; len(rows) > 0 {
 			return rows[0].SourcePresence != "missing"
+		}
+		if s.indexedFieldsLoaded {
+			return false
 		}
 	}
 	if s.Projection != nil {

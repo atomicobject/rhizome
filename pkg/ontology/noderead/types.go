@@ -16,9 +16,24 @@ const (
 	HydrateContent HydrateProfile = "content"
 )
 
+// NoteHydrateFields narrows note-root hydration to only the metadata,
+// properties, tags, types, issues, and catalog fields needed by the caller.
+// Leaving HydrateOptions.NoteFields nil preserves full legacy hydration.
+type NoteHydrateFields struct {
+	NeedMetadata   bool
+	AllProperties  bool
+	OnlyProperties []string
+	NeedTags       bool
+	NeedTypes      bool
+	NeedIssues     bool
+	CatalogFields  []string
+	NeedTitleRole  bool
+}
+
 // HydrateOptions selects the node materialization profile for Hydrate-like APIs.
 type HydrateOptions struct {
-	Profile HydrateProfile
+	Profile    HydrateProfile
+	NoteFields *NoteHydrateFields
 }
 
 // NodeRecord is the hydrated read-side representation of a note, section, or

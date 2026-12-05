@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"testing"
 
 	"github.com/atomicobject/rhizome/internal/testkit"
@@ -220,17 +221,22 @@ type countingStore struct {
 
 type countingNoteReader struct {
 	*obsidian.Note
+	mu       sync.Mutex
 	contents int
 	lists    int
 }
 
 func (r *countingNoteReader) GetContents(vaultDef obsidian.VaultDefinition, path string) (string, error) {
+	r.mu.Lock()
 	r.contents++
+	r.mu.Unlock()
 	return r.Note.GetContents(vaultDef, path)
 }
 
 func (r *countingNoteReader) GetNotesList(vaultDef obsidian.VaultDefinition) ([]string, error) {
+	r.mu.Lock()
 	r.lists++
+	r.mu.Unlock()
 	return r.Note.GetNotesList(vaultDef)
 }
 

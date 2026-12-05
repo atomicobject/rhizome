@@ -26,6 +26,20 @@ func (s *Scope) Neighborhood(ctx context.Context, req NeighborhoodRequest) (Neig
 	if len(sourceRefs) == 0 {
 		return emptyNeighborhood(nil), nil
 	}
+	if req.CanonicalSources && !s.hasOverlay() {
+		if req.boundSources == nil {
+			req.boundSources = make(map[string]ontology.NodeRef, len(sourceRefs))
+		} else {
+			cloned := make(map[string]ontology.NodeRef, len(req.boundSources)+len(sourceRefs))
+			for k, v := range req.boundSources {
+				cloned[k] = v
+			}
+			req.boundSources = cloned
+		}
+		for _, ref := range sourceRefs {
+			req.boundSources[RefIdentityKey(ref)] = ref
+		}
+	}
 	canonicalSources, err := s.canonicalizeRelationRefsLocked(ctx, sourceRefs, req.boundSources)
 	if err != nil {
 		return NeighborhoodResult{}, err

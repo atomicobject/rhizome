@@ -49,9 +49,10 @@ type Scope struct {
 	flagsByPath     map[string]semdb.OntologyAssessmentFlags
 	flagKnown       map[string]bool
 
-	recordByPath map[string]NodeRecord
-	recordKnown  map[string]bool
-	contentKnown map[string]bool
+	recordByPath    map[string]NodeRecord
+	recordKnown     map[string]bool
+	noteStateByPath map[string]*noteHydrateState
+	contentKnown    map[string]bool
 	recordByRef  map[NodeCacheKey]NodeRecord
 	refKnown     map[NodeCacheKey]bool
 

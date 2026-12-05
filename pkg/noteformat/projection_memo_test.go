@@ -1,0 +1,92 @@
+package noteformat
+
+import (
+	"fmt"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestProjectionMemoLRUEviction(t *testing.T) {
+	memo := newProjectionMemo(3)
+	memo.put("k1", Projection{ProviderVersion: "v1"})
+	memo.put("k2", Projection{ProviderVersion: "v2"})
+	memo.put("k3", Projection{ProviderVersion: "v3"})
+
+	// Refresh k1 so k2 becomes the least-recently-used entry.
+	got, ok := memo.get("k1")
+	require.True(t, ok)
+	require.Equal(t, "v1", got.ProviderVersion)
+
+	// Inserting k4 should evict only k2, preserving k1 and k3.
+	memo.put("k4", Projection{ProviderVersion: "v4"})
+	_, ok = memo.get("k2")
+	require.False(t, ok, "least-recently-used entry must be evicted")
+
+	for _, item := range []struct{ key, want string }{
+		{"k1", "v1"},
+		{"k3", "v3"},
+		{"k4", "v4"},
+	} {
+		got, ok := memo.get(item.key)
+		require.True(t, ok, "expected %s to remain cached", item.key)
+		require.Equal(t, item.want, got.ProviderVersion)
+	}
+
+	// Updating an existing key refreshes recency without evicting others.
+	memo.put("k3", Projection{ProviderVersion: "v3-updated"})
+	memo.put("k5", Projection{ProviderVersion: "v5"})
+	_, ok = memo.get("k1")
+	require.False(t, ok, "k1 was least-recently-used after k3 and k4")
+	got, ok = memo.get("k3")
+	require.True(t, ok)
+	require.Equal(t, "v3-updated", got.ProviderVersion)
+}
+
+func TestProjectionMemoDefaultCapacityExceeds1024WithoutWipe(t *testing.T) {
+	require.Equal(t, 4096, projectionMemoEntries)
+	memo := newProjectionMemo(projectionMemoEntries)
+	for i := range 1500 {
+		memo.put(fmt.Sprintf("k-%04d", i), Projection{ProviderVersion: fmt.Sprintf("v-%d", i)})
+	}
+	// None of the 1500 entries should be wiped since capacity is 4096.
+	for _, idx := range []int{0, 512, 1024, 1499} {
+		got, ok := memo.get(fmt.Sprintf("k-%04d", idx))
+		require.True(t, ok, "entry %d should stay cached below 4096", idx)
+		require.Equal(t, fmt.Sprintf("v-%d", idx), got.ProviderVersion)
+	}
+
+	// Fill past 4096 and verify only the LRU tail evicts, not a full clear.
+	for i := 1500; i < 4200; i++ {
+		memo.put(fmt.Sprintf("k-%04d", i), Projection{ProviderVersion: fmt.Sprintf("v-%d", i)})
+	}
+	require.Equal(t, 4096, len(memo.entries))
+	require.Equal(t, 4096, memo.order.Len())
+	// Recently touched entries and latest entries remain cached.
+	_, ok := memo.get("k-4199")
+	require.True(t, ok)
+	_, ok = memo.get("k-0000")
+	require.True(t, ok, "refreshed k-0000 should remain cached")
+	// Unrefreshed oldest entry k-0001 should be evicted.
+	_, ok = memo.get("k-0001")
+	require.False(t, ok)
+}
+
+func TestProjectionMemoConcurrentAccess(t *testing.T) {
+	memo := newProjectionMemo(64)
+	var wg sync.WaitGroup
+	for g := range 8 {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for i := range 200 {
+				key := fmt.Sprintf("w%d-k%d", worker, i%40)
+				memo.put(key, Projection{ProviderVersion: key})
+				_, _ = memo.get(key)
+			}
+		}(g)
+	}
+	wg.Wait()
+	require.LessOrEqual(t, len(memo.entries), 64)
+}

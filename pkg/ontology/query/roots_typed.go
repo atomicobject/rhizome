@@ -10,6 +10,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"github.com/atomicobject/rhizome/pkg/ontology/pushdown"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
+	"github.com/vektah/gqlparser/v2/ast"
 )
 
 func (e *executor) rootNotesWithMax(ctx context.Context, args map[string]any, maxFirst int) ([]*noteRecord, error) {
@@ -48,7 +49,7 @@ func (e *executor) rootNotesWithMax(ctx context.Context, args map[string]any, ma
 	}
 }
 
-func (e *executor) rootTypedNotes(ctx context.Context, typeName string, args map[string]any) (rootPage[*noteRecord], error) {
+func (e *executor) rootTypedNotes(ctx context.Context, typeName string, args map[string]any, set ast.SelectionSet) (rootPage[*noteRecord], error) {
 	e = e.withInterfaceLinkResolver(typeName)
 	if e.schema.Interfaces[typeName] != nil {
 		if err := e.validateInterfaceRootConstraints(ctx, typeName, args); err != nil {
@@ -88,7 +89,7 @@ func (e *executor) rootTypedNotes(ctx context.Context, typeName string, args map
 	case args["text"] != nil:
 		records, err = e.textTypedNotes(ctx, stringValue(args["text"]), typeName, first)
 	default:
-		return e.indexedRootTypedNotes(ctx, typeName, args)
+		return e.indexedRootTypedNotes(ctx, typeName, args, set)
 	}
 	if err != nil {
 		return rootPage[*noteRecord]{}, err
@@ -160,7 +161,7 @@ func (e *executor) rootFilterResolvers(typeName string) []pushdown.Resolver {
 	return resolvers
 }
 
-func (e *executor) indexedRootTypedNotes(ctx context.Context, typeName string, args map[string]any) (rootPage[*noteRecord], error) {
+func (e *executor) indexedRootTypedNotes(ctx context.Context, typeName string, args map[string]any, set ast.SelectionSet) (rootPage[*noteRecord], error) {
 	candidateBound := false
 	noteType := e.schema.Types[typeName]
 	if noteType == nil && len(noteInterfaceRootTypes(e.schema, typeName)) == 0 || noteType != nil && noteType.Role != ontoschema.TypeRoleNote {
@@ -174,6 +175,7 @@ func (e *executor) indexedRootTypedNotes(ctx context.Context, typeName string, a
 	} else if offset >= publicRootFirstMax {
 		return rootPage[*noteRecord]{}, fmt.Errorf("%s(...) offset must be < %d for residual filters or sort; narrow the query to continue", queryRootFieldName(typeName), publicRootFirstMax)
 	}
+	needs := e.compileNoteSelectionNeeds(set, e.possibleConcreteTypes(typeName), residualFilters, residualSort)
 	if e.deps.ReadOverlay != nil && !e.deps.ReadOverlay.Empty() {
 		overlaySort := plan.Sort
 		if noteType == nil && len(plan.Predicates) == 0 && len(overlaySort) == 0 {
@@ -198,7 +200,7 @@ func (e *executor) indexedRootTypedNotes(ctx context.Context, typeName string, a
 				pathsList = append(pathsList, item.NotePath)
 			}
 		}
-		records, err := e.loaders.recordsForPaths(ctx, pathsList)
+		records, err := e.loaders.recordsForPathsWithFields(ctx, pathsList, needs)
 		if err != nil {
 			return rootPage[*noteRecord]{}, err
 		}
@@ -217,7 +219,7 @@ func (e *executor) indexedRootTypedNotes(ctx context.Context, typeName string, a
 	if (residualFilters != nil || residualSort != nil) && len(rows) >= publicRootFirstMax {
 		candidateBound = true
 	}
-	records, err := e.noteRecordsFromCatalogRows(ctx, rows)
+	records, err := e.noteRecordsFromCatalogRows(ctx, rows, needs)
 	if err != nil {
 		return rootPage[*noteRecord]{}, err
 	}
