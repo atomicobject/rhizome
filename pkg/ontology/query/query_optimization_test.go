@@ -3,8 +3,10 @@ package query
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -859,4 +861,186 @@ type Doc @node(paths: ["docs/*.md"]) {
 	require.NotNil(t, row["intro"], "named H2 field must resolve even when sibling level-only H2 list exists")
 	require.Equal(t, "Intro", row["intro"].(map[string]any)["title"])
 	require.Len(t, row["allH2"].([]any), 2)
+}
+
+// Greptile P1: Cross-depth overlapping bindings of different section types
+// (e.g., Note.direct H3 "Details" and Note.group H2 "Group" -> Group.details H3 "Details")
+// cannot use the indexed path because indexNestedSectionTypes stores only one
+// type per heading in ontology_nodes.
+func TestCrossDepthOverlappingDifferentTypeSectionSelectorsFallbackToProjection(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+type DirectDetails implements Section {
+  note: String @field
+}
+
+type GroupDetails implements Section {
+  note: String @field
+}
+
+type GroupSection implements Section {
+  details: GroupDetails @contains(level: H3, heading: "Details")
+}
+
+type Doc @node(paths: ["docs/*.md"]) {
+  direct: DirectDetails @contains(level: H3, heading: "Details")
+  group: GroupSection @contains(level: H2, heading: "Group")
+}
+`, map[string]string{
+		"docs/d1.md": "---\ntype: Doc\n---\n# D1\n\n## Group\n\n### Details\n\nnote:: shared\n",
+	})
+
+	prepared, errs := Prepare(env.execSchema, `{ doc(first: 5) { path direct { title note } group { title details { title note } } } }`)
+	require.Empty(t, errs)
+	rootField := prepared.Operation.SelectionSet[0].(*ast.Field)
+	parentDef := env.execSchema.Schema.Types["Doc"]
+	for _, sel := range rootField.SelectionSet {
+		f, ok := sel.(*ast.Field)
+		if !ok || (f.Name != "direct" && f.Name != "group") {
+			continue
+		}
+		require.False(t, SectionSelectionReadsIndexOnly(env.schema, prepared.Document, parentDef, f),
+			"cross-depth overlapping section field %s must not be classified as index-only", f.Name)
+	}
+
+	// Direct SectionSelectionReadsIndexOnly call on GroupSection.details must also reject.
+	groupField := rootField.SelectionSet[2].(*ast.Field)
+	detailsField := groupField.SelectionSet[1].(*ast.Field)
+	require.False(t, SectionSelectionReadsIndexOnly(env.schema, prepared.Document, env.execSchema.Schema.Types["GroupSection"], detailsField))
+
+	res := Execute(context.Background(), env.deps(nil), env.schema, prepared)
+	require.Empty(t, res.Errors)
+	rows := res.Data["doc"].([]any)
+	require.Len(t, rows, 1)
+	row := rows[0].(map[string]any)
+	require.NotNil(t, row["direct"])
+	require.Equal(t, "shared", row["direct"].(map[string]any)["note"])
+	group := row["group"].(map[string]any)
+	require.NotNil(t, group["details"])
+	require.Equal(t, "shared", group["details"].(map[string]any)["note"])
+}
+
+func TestDisjointSiblingNestedSectionsStayIndexOnly(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+type ItemSection implements Section {
+  note: String @field
+}
+
+type GroupA implements Section {
+  items: [ItemSection!] @contains(level: H3)
+}
+
+type GroupB implements Section {
+  items: [ItemSection!] @contains(level: H3)
+}
+
+type Doc @node(paths: ["docs/*.md"]) {
+  a: GroupA @contains(level: H2, heading: "Section A")
+  b: GroupB @contains(level: H2, heading: "Section B")
+}
+`, map[string]string{
+		"docs/d1.md": "---\ntype: Doc\n---\n# D1\n\n## Section A\n\n### One\n\nnote:: from-a\n\n## Section B\n\n### Two\n\nnote:: from-b\n",
+	})
+
+	prepared, errs := Prepare(env.execSchema, `{ doc(first: 5) { path a { items { title note } } b { items { title note } } } }`)
+	require.Empty(t, errs)
+	rootField := prepared.Operation.SelectionSet[0].(*ast.Field)
+	parentDef := env.execSchema.Schema.Types["Doc"]
+	for _, sel := range rootField.SelectionSet {
+		f, ok := sel.(*ast.Field)
+		if !ok || (f.Name != "a" && f.Name != "b") {
+			continue
+		}
+		require.True(t, SectionSelectionReadsIndexOnly(env.schema, prepared.Document, parentDef, f),
+			"disjoint sibling H2 section %s should stay index-only", f.Name)
+	}
+
+	res := Execute(context.Background(), env.deps(nil), env.schema, prepared)
+	require.Empty(t, res.Errors)
+	row := res.Data["doc"].([]any)[0].(map[string]any)
+	itemsA := row["a"].(map[string]any)["items"].([]any)
+	itemsB := row["b"].(map[string]any)["items"].([]any)
+	require.Len(t, itemsA, 1)
+	require.Equal(t, "from-a", itemsA[0].(map[string]any)["note"])
+	require.Len(t, itemsB, 1)
+	require.Equal(t, "from-b", itemsB[0].(map[string]any)["note"])
+}
+
+// Greptile P2: Section @link lists with first must cap targets before hydrating
+// target note properties/tags in both indexed prefetch and projected fallback paths.
+func TestSectionLinkListFirstHydratesOnlyCappedTargets(t *testing.T) {
+	var docBuilder strings.Builder
+	docBuilder.WriteString("---\ntype: Doc\n---\n# D1\n\n## Refs\n\nrefs:: [[wrong/w1]]\n")
+	files := map[string]string{
+		"wrong/w1.md": "---\ntype: Other\nstatus: wrong\n---\n# Wrong\n",
+	}
+	for i := 1; i <= 6; i++ {
+		files[fmt.Sprintf("targets/t%d.md", i)] = fmt.Sprintf("---\ntype: Target\nstatus: s%d\n---\n# T%d\n", i, i)
+		fmt.Fprintf(&docBuilder, "refs:: [[targets/t%d]]\n", i)
+	}
+	files["docs/d1.md"] = docBuilder.String()
+	env := newCustomQueryTestEnv(t, `
+type Target @node(paths: ["targets/*.md"]) {
+  status: String
+}
+
+type Other @node(paths: ["wrong/*.md"]) {
+  status: String
+}
+
+type RefsSection implements Section @node(locator: EMBEDDED) {
+  refs: [Target!] @link(includeBodyLinks: false, includeBacklinks: false)
+}
+
+type Doc @node(paths: ["docs/*.md"]) {
+  refs: RefsSection @contains(level: H2, heading: "Refs")
+}
+`, files)
+
+	cases := []struct {
+		name  string
+		query string
+	}{
+		{
+			name:  "indexed section prefetch",
+			query: `{ doc(first: 5) { path refs { refs(first: 2) { path status } } } }`,
+		},
+		{
+			name:  "projected section fallback",
+			query: `{ doc(first: 5) { path refs { level refs(first: 2) { path status } } } }`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			spy := &queryHydrationSpyStore{Store: env.store}
+			prepared, errs := Prepare(env.execSchema, tc.query)
+			require.Empty(t, errs)
+
+			deps := env.deps(nil)
+			deps.Store = spy
+			res := Execute(context.Background(), deps, env.schema, prepared)
+			require.Empty(t, res.Errors)
+			require.NotEmpty(t, res.Extensions["warnings"], "leading wrong-type target should still emit wrong_target_type warning")
+
+			refs := res.Data["doc"].([]any)[0].(map[string]any)["refs"].(map[string]any)["refs"].([]any)
+			require.Len(t, refs, 2)
+			require.Equal(t, "targets/t1.md", refs[0].(map[string]any)["path"])
+			require.Equal(t, "s1", refs[0].(map[string]any)["status"])
+			require.Equal(t, "targets/t2.md", refs[1].(map[string]any)["path"])
+			require.Equal(t, "s2", refs[1].(map[string]any)["status"])
+
+			hydratedTargetPaths := map[string]struct{}{}
+			for _, batch := range spy.lastPropPaths {
+				for _, p := range batch {
+					if strings.HasPrefix(p, "targets/") || strings.HasPrefix(p, "wrong/") {
+						hydratedTargetPaths[p] = struct{}{}
+					}
+				}
+			}
+			require.Equal(t, map[string]struct{}{
+				"targets/t1.md": {},
+				"targets/t2.md": {},
+			}, hydratedTargetPaths, "only the first 2 valid link targets should have properties hydrated")
+		})
+	}
 }

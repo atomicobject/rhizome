@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -138,6 +139,8 @@ func (e *executor) prefetchSectionsForNoteList(ctx context.Context, records []*n
 				field     *ontoschema.Field
 				nodeIDs   []string
 				targetSet ast.SelectionSet
+				first     int
+				unbounded bool
 			}
 			var linkBatches []*linkBatch
 			linkBatchByKey := make(map[string]*linkBatch)
@@ -187,13 +190,25 @@ func (e *executor) prefetchSectionsForNoteList(ctx context.Context, records []*n
 							continue
 						}
 						lKey := item.sectionType.Name + "." + lf.schemaField.Name
+						selFirst := e.relationFirst(lf.gqlField)
 						batch, ok := linkBatchByKey[lKey]
 						if !ok {
-							batch = &linkBatch{field: lf.schemaField, targetSet: append(ast.SelectionSet(nil), lf.gqlField.SelectionSet...)}
+							batch = &linkBatch{
+								field:     lf.schemaField,
+								targetSet: append(ast.SelectionSet(nil), lf.gqlField.SelectionSet...),
+								first:     selFirst,
+								unbounded: !lf.schemaField.List || selFirst <= 0,
+							}
 							linkBatchByKey[lKey] = batch
 							linkBatches = append(linkBatches, batch)
 						} else {
 							batch.targetSet = append(batch.targetSet, lf.gqlField.SelectionSet...)
+							if !lf.schemaField.List || selFirst <= 0 {
+								batch.unbounded = true
+								batch.first = 0
+							} else if !batch.unbounded && selFirst > batch.first {
+								batch.first = selFirst
+							}
 						}
 						batch.nodeIDs = append(batch.nodeIDs, item.entry.row.NodeID)
 					}
@@ -242,9 +257,9 @@ func (e *executor) prefetchSectionsForNoteList(ctx context.Context, records []*n
 
 			for _, batch := range linkBatches {
 				fieldKey := strings.ToLower(strings.TrimSpace(batch.field.Name))
-				targetPaths := make([]string, 0)
-				seenTarget := make(map[string]struct{})
 				seedTypes := make(map[string]semdb.OntologyNoteTypeRow)
+				unknownTypePaths := make([]string, 0)
+				seenUnknown := make(map[string]struct{})
 				for _, nodeID := range batch.nodeIDs {
 					for _, row := range e.catalogFieldValuesByNode[nodeID][fieldKey] {
 						dst := strings.TrimSpace(row.TargetNotePath)
@@ -253,7 +268,47 @@ func (e *executor) prefetchSectionsForNoteList(ctx context.Context, records []*n
 						}
 						if dstType := strings.TrimSpace(row.TargetTypeName); dstType != "" {
 							seedTypes[dst] = semdb.OntologyNoteTypeRow{NotePath: dst, TypeName: dstType}
+						} else if _, dup := seenUnknown[dst]; !dup {
+							seenUnknown[dst] = struct{}{}
+							unknownTypePaths = append(unknownTypePaths, dst)
 						}
+					}
+				}
+				e.loaders.seedNoteTypes(seedTypes)
+				resolvedTypes := make(map[string]string, len(seedTypes)+len(unknownTypePaths))
+				for dst, row := range seedTypes {
+					resolvedTypes[dst] = row.TypeName
+				}
+				if len(unknownTypePaths) > 0 {
+					if typeRecs, err := e.loaders.recordsForPathsWithFields(ctx, unknownTypePaths, &noderead.NoteHydrateFields{NeedTypes: true}); err == nil {
+						for _, rec := range typeRecs {
+							if rec != nil {
+								resolvedTypes[rec.Path] = strings.TrimSpace(rec.TypeName)
+							}
+						}
+					}
+				}
+				targetPaths := make([]string, 0)
+				seenTarget := make(map[string]struct{})
+				capped := batch.field.List && !batch.unbounded && batch.first > 0
+				for _, nodeID := range batch.nodeIDs {
+					selectedForNode := 0
+					for _, row := range e.catalogFieldValuesByNode[nodeID][fieldKey] {
+						if capped && selectedForNode == batch.first {
+							break
+						}
+						dst := strings.TrimSpace(row.TargetNotePath)
+						if dst == "" {
+							continue
+						}
+						dstType := strings.TrimSpace(row.TargetTypeName)
+						if dstType == "" {
+							dstType = resolvedTypes[dst]
+						}
+						if dstType == "" || !sectionLinkTypeMatchesOrImplements(e.schema, dstType, batch.field.TypeName) {
+							continue
+						}
+						selectedForNode++
 						if _, dup := seenTarget[dst]; !dup {
 							seenTarget[dst] = struct{}{}
 							targetPaths = append(targetPaths, dst)
@@ -261,7 +316,6 @@ func (e *executor) prefetchSectionsForNoteList(ctx context.Context, records []*n
 					}
 				}
 				if len(targetPaths) > 0 {
-					e.loaders.seedNoteTypes(seedTypes)
 					possibleTargets := e.possibleConcreteTypes(batch.field.TypeName)
 					targetNeeds := e.compileNoteSelectionNeeds(batch.targetSet, possibleTargets, nil, nil)
 					if targetNeeds != nil {

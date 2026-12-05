@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -80,7 +81,9 @@ func (e *executor) resolveSectionStructuralField(ctx context.Context, node *sect
 		}
 	}
 
-	// Batch-hydrate all candidate target paths with targetNeeds.
+	// Resolve candidate identities and types first so capped link lists (first)
+	// and wrong-type targets never hydrate properties, tags, or catalog fields
+	// for targets that will be discarded.
 	candidatePaths := make([]string, 0, len(resolvedPaths))
 	for _, targetPath := range resolvedPaths {
 		if targetPath != "" {
@@ -88,7 +91,7 @@ func (e *executor) resolveSectionStructuralField(ctx context.Context, node *sect
 		}
 	}
 	e.loaders.seedNoteTypes(seedTypes)
-	hydratedByPath := make(map[string]*noteRecord, len(candidatePaths))
+	typeByPath := make(map[string]*noteRecord, len(candidatePaths))
 	if len(candidatePaths) > 0 {
 		if stored, err := e.loaders.scope.StoredNotePaths(ctx, candidatePaths); err == nil {
 			idx := 0
@@ -100,23 +103,23 @@ func (e *executor) resolveSectionStructuralField(ctx context.Context, node *sect
 				}
 			}
 		}
-		hydrated, err := e.loaders.recordsForPathsWithFields(ctx, candidatePaths, targetNeeds)
+		typeRecords, err := e.loaders.recordsForPathsWithFields(ctx, candidatePaths, &noderead.NoteHydrateFields{NeedTypes: true})
 		if err != nil {
 			e.addError(path, err.Error())
 			return nil, false
 		}
-		for _, rec := range hydrated {
+		for _, rec := range typeRecords {
 			if rec != nil {
-				hydratedByPath[rec.Path] = rec
+				typeByPath[rec.Path] = rec
 			}
 		}
 	}
 
 	// A value that is missing, untyped or another type is left out with a
 	// warning, as note-level links are; workspace links keep its outcome.
-	records := make([]*noteRecord, 0, len(values))
+	selectedPaths := make([]string, 0, len(values))
 	for i, raw := range values {
-		if field.List && first > 0 && len(records) == first {
+		if field.List && first > 0 && len(selectedPaths) == first {
 			break
 		}
 		targetPath := resolvedPaths[i]
@@ -124,7 +127,7 @@ func (e *executor) resolveSectionStructuralField(ctx context.Context, node *sect
 			e.addWarning(path, "link_target_missing", fmt.Sprintf("field %s.%s target %q does not resolve to a note", node.TypeName, field.Name, raw))
 			continue
 		}
-		record := hydratedByPath[targetPath]
+		record := typeByPath[targetPath]
 		resolvedType := ""
 		if record != nil {
 			resolvedType = strings.TrimSpace(record.TypeName)
@@ -136,7 +139,29 @@ func (e *executor) resolveSectionStructuralField(ctx context.Context, node *sect
 			e.addWarning(path, "wrong_target_type", fmt.Sprintf("field %s.%s expects %s but %q resolves to %s", node.TypeName, field.Name, field.TypeName, raw, resolvedType))
 			continue
 		}
-		records = append(records, record)
+		selectedPaths = append(selectedPaths, targetPath)
+	}
+
+	hydratedByPath := typeByPath
+	if len(selectedPaths) > 0 && noteHydrateFieldsNeedsMoreThanTypes(targetNeeds) {
+		hydrated, err := e.loaders.recordsForPathsWithFields(ctx, selectedPaths, targetNeeds)
+		if err != nil {
+			e.addError(path, err.Error())
+			return nil, false
+		}
+		hydratedByPath = make(map[string]*noteRecord, len(hydrated))
+		for _, rec := range hydrated {
+			if rec != nil {
+				hydratedByPath[rec.Path] = rec
+			}
+		}
+	}
+
+	records := make([]*noteRecord, 0, len(selectedPaths))
+	for _, targetPath := range selectedPaths {
+		if rec := hydratedByPath[targetPath]; rec != nil {
+			records = append(records, rec)
+		}
 	}
 	if field.List {
 		return e.resolveNodeList(ctx, records, set, path), true
@@ -149,6 +174,14 @@ func (e *executor) resolveSectionStructuralField(ctx context.Context, node *sect
 		return nil, true
 	}
 	return e.resolveNodeSelectionSet(ctx, records[0], set, path), true
+}
+
+func noteHydrateFieldsNeedsMoreThanTypes(f *noderead.NoteHydrateFields) bool {
+	if f == nil {
+		return true
+	}
+	return f.NeedMetadata || f.AllProperties || len(f.OnlyProperties) > 0 ||
+		f.NeedTags || f.NeedIssues || f.NeedTitleRole || len(f.CatalogFields) > 0
 }
 
 // resolveSectionScalarField reads an inline-property scalar/enum declared on a
