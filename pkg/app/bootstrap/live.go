@@ -63,17 +63,17 @@ type LiveRuntime struct {
 	configGeneration configGeneration
 
 	// Context and options
-	ctx                 context.Context
-	cancelCtx           context.CancelFunc
-	debug               bool
-	skipCacheWarmup     bool
-	disableWatchHub     bool
-	forceFSNotify       bool
-	disableLeaderWork   bool
-	requirements        RuntimeRequirements
-	readOnlyCodeIndex   bool
-	disableSessionStore bool
-	sessionOnlyExisting bool
+	ctx                    context.Context
+	cancelCtx              context.CancelFunc
+	debug                  bool
+	skipCacheWarmup        bool
+	disableWatchHub        bool
+	forceFSNotify          bool
+	disableLeaderWork      bool
+	requirements           RuntimeRequirements
+	readOnlyCodeIndex      bool
+	disableSessionStore    bool
+	sessionOnlyExisting    bool
 	queryProvidersOnly     bool
 	beforeWatcherSubscribe func(*LiveRuntime)
 	watcherTickInterval    time.Duration

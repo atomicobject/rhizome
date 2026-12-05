@@ -66,13 +66,13 @@ type Executor struct {
 	// replacement check through SetPreflight.
 	preflightFn func(kind Kind) error
 
-	mu       sync.Mutex
-	queue    []*jobHandle
-	running  *jobHandle
-	held     string
-	lastErr  error
-	closed   bool
-	seq      int
+	mu                 sync.Mutex
+	queue              []*jobHandle
+	running            *jobHandle
+	held               string
+	lastErr            error
+	closed             bool
+	seq                int
 	byID               map[string]*jobHandle
 	finished           []string
 	doneHookSeq        int

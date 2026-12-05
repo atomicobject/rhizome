@@ -155,7 +155,7 @@ func TestComputeInputFingerprintReactsToEveryInputClass(t *testing.T) {
 
 	t.Run("starter template.yaml", func(t *testing.T) {
 		files := map[string]string{
-			".rhizome/config.yml":           "notes:\n  includes: ['**/*.md']\nvalidation:\n  brokenLinks:\n    placeholders: strict\n",
+			".rhizome/config.yml":            "notes:\n  includes: ['**/*.md']\nvalidation:\n  brokenLinks:\n    placeholders: strict\n",
 			"starters/demo/agents/AGENTS.md": "See [[Recipient]].\n",
 		}
 		root, vaultDef, store, _ := setupIndexedFingerprintVault(t, files)
