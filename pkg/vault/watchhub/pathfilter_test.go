@@ -288,6 +288,13 @@ func TestWatchHubFSNotifyDropsVaultLocalIndexPathWrites(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Simulate Windows ReadDirectoryChangesW emitting OpWrite on the parent
+	// directory "indexes" when a dropped SQLite sidecar inside it is written.
+	hub.handleBackendEvent(BackendEvent{
+		Path:       filepath.Join(root, "indexes"),
+		Op:         OpWrite,
+		IsDirKnown: false,
+	})
 	// Control write to prove the watcher is live and receiving events.
 	if err := os.WriteFile(filepath.Join(root, "notes", "ok.md"), []byte("# OK\n"), 0o644); err != nil {
 		t.Fatal(err)

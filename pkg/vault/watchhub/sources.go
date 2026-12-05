@@ -273,6 +273,17 @@ func (h *Hub) handleBackendEvent(ev BackendEvent) {
 		return
 	}
 
+	if isDir && !wev.Op.Has(OpCreate) && !wev.Op.Has(OpRemove) && !wev.Op.Has(OpRename) {
+		// On Windows, ReadDirectoryChangesW emits OpWrite on parent directories
+		// whenever any child file changes (including dropped index DB sidecars
+		// and hidden swap files). Plain directory Write/Chmod carries no
+		// structural change and must not wake subscribers.
+		if h.debug {
+			h.logger.Printf("watchhub: dropping non-structural dir event: %s op=%v", relPath, wev.Op)
+		}
+		return
+	}
+
 	if isDir && !h.roots.IsRecursiveBackend() && wev.Op.Has(OpCreate) {
 		h.beginPendingAdd()
 		select {
