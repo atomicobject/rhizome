@@ -290,9 +290,9 @@ func (w *unifiedSemanticWatcher) refreshOntologySelection() error {
 	if slices.Equal(updated.Includes, w.vaultDef.Includes) {
 		return nil
 	}
-	policy, err := liveCacheSelectionPolicy(updated, w.noteRuntime, w.codeCfg)
+	policy, err := compileNoteSelectionPolicy(updated, w.noteRuntime, w.codeCfg)
 	if err != nil {
-		return fmt.Errorf("compile cache ownership selection: %w", err)
+		return fmt.Errorf("compile ownership selection: %w", err)
 	}
 	if w.onConfigurationChanged != nil && w.configuration != nil {
 		service, err := w.onConfigurationChanged(updated, resolved, policy)
@@ -302,8 +302,6 @@ func (w *unifiedSemanticWatcher) refreshOntologySelection() error {
 		if service != nil {
 			w.noteSvc = service
 		}
-	} else {
-		w.cacheService.ReplaceSelectionPolicy(policy)
 	}
 	w.vaultDef = updated
 	w.setWatcherPathPolicy(updated, &resolved)
