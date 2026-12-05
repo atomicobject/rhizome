@@ -110,6 +110,7 @@ query DataBehaviorChecks {
   - *Deterministic checks:* name the script or rule code (e.g., `UNCOVERED_INVARIANT`, `DUPLICATE_ORIGIN_INFLATION`).
   - *Missing / truncated scope:* if any query returned `first` rows (`claims.length === 25`, `neighborhood.truncated === true`), state that the read was bounded and do not claim exhaustive absence.
 - **Count distinct origins, not repeated claims.** Five `KbClaim`s extracted from one transcript count as **1** independent origin, not 5 corroborations.
+- **Lead with active decided approaches when planning work.** When a question asks "what should we build or do next?", read active `KbClaim(kind: "decision")` records first and load `references/steer.md` to weigh risks, opportunities, and the cheapest effective definition strategy.
 
 ## 4. Saving Durable Inquiry Narratives
 

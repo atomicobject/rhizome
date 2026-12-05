@@ -1193,4 +1193,137 @@ describe("buildThinIceReport and buildJudgePacket", () => {
     assert.ok(conflictFlag);
     assert.equal(conflictFlag.severity, "high");
   });
+
+  test("Phase 1a regressions: settled conflict states stay closed, contradicting Markdown Assertions do not ground nodes, predicate-less hypotheses do not ground, step.grounded reflects legacy grounding, and buildJudgePacket filters sensitivity for client audience", () => {
+    const snapshot = {
+      items: [
+        { aoId: "wf-main", kind: "workflow", name: "Main Flow" },
+        { aoId: "step-legacy", kind: "step", name: "Legacy Grounded Step", parentIds: ["wf-main"], actor: "Ops", conceptIds: ["c-ops"] },
+        { aoId: "comp-contradicted", kind: "component", name: "Contradicted Service" },
+        { aoId: "comp-hyp-only", kind: "component", name: "Hypothesis Only Service" },
+        { aoId: "comp-secret", kind: "component", name: "Internal Margin Engine", sensitivity: "team-only" },
+      ],
+      claims: [
+        {
+          aoId: "cl-hyp-bare",
+          kind: "hypothesis",
+          headline: "Maybe comp-hyp-only handles webhooks",
+          status: "open",
+          subjects: ["comp-hyp-only"],
+          provenanceSource: "s-call-1",
+        },
+        {
+          aoId: "cl-risk-open",
+          kind: "risk",
+          headline: "Launch slips 2 weeks because vendor sandbox access is unapproved",
+          status: "open",
+          severity: "high",
+          sensitivity: "team-only",
+          subjects: ["comp-secret"],
+        },
+        {
+          aoId: "cl-public-support",
+          kind: "assertion",
+          predicate: "supports",
+          headline: "Main flow starts with ops intake",
+          status: "active",
+          sensitivity: "client-ready",
+          subjects: ["wf-main"],
+          provenanceSource: "s-call-1",
+        },
+      ],
+      rules: [
+        {
+          aoId: "rule-internal",
+          ruleKind: "guardrail",
+          title: "Internal rate-limit policy",
+          severity: "high",
+          sensitivity: "internal",
+        },
+        {
+          aoId: "rule-public",
+          ruleKind: "business_rule",
+          title: "Invoice totals must match line sums",
+          severity: "high",
+          sensitivity: "client-ready",
+        },
+      ],
+      checks: [
+        {
+          aoId: "chk-internal",
+          checkKind: "eval",
+          title: "Internal margin check",
+          evalStatus: "passing",
+          sensitivity: "confidential",
+          subjects: ["comp-secret"],
+        },
+      ],
+      assertions: [
+        {
+          aoId: "a-contradicts-only",
+          headline: "Comp contradicted is actually retired",
+          status: "active",
+          provenanceSource: "s-call-1",
+          _mdConnections: [{ relation: "contradicts", target: "comp-contradicted" }],
+          _mdLinks: ["comp-contradicted"],
+        },
+        {
+          aoId: "a-supports-ops",
+          headline: "Ops runs legacy grounded step via GraphQL sourcesSection",
+          status: "active",
+          sourcesSection: { citations: [{ recordedLink: "[[s-call-1]]", sources: [{ aoId: "s-call-1" }] }] },
+          concepts: [{ aoId: "c-ops", name: "Ops" }],
+        },
+      ],
+      conflicts: [
+        { aoId: "cf-101", title: "Team resolved", status: "resolved-team", severity: "high", blocking: true },
+        { aoId: "cf-102", title: "Auto superseded", status: "auto-superseded", severity: "high", blocking: true },
+        { aoId: "cf-103", title: "Accepted tradeoff", status: "accepted-trade-off", severity: "high", blocking: true },
+        { aoId: "cf-104", title: "Closed edge removed", status: "closed-edge-removed", severity: "high", blocking: true },
+        { aoId: "cf-105", title: "Still open", status: "open-needs-owner", severity: "high", blocking: true },
+      ],
+    };
+
+    const report = buildThinIceReport(snapshot);
+
+    // 1. Settled AO conflict states do NOT emit UNRESOLVED_HIGH_TENSION; open-needs-owner and open risk DO.
+    const unresolvedRefs = report.findings
+      .filter((f) => f.code === "UNRESOLVED_HIGH_TENSION")
+      .map((f) => f.subjectRef);
+    assert.deepEqual(unresolvedRefs, ["cf-105", "cl-risk-open"]);
+
+    // 2. Contradicting assertion and predicate-less hypothesis do NOT clear UNGROUNDED_DESIGN_NODE.
+    const ungroundedRefs = report.findings
+      .filter((f) => f.code === "UNGROUNDED_DESIGN_NODE")
+      .map((f) => f.subjectRef);
+    assert.ok(ungroundedRefs.includes("comp-contradicted"), "contradicting assertion must not ground comp-contradicted");
+    assert.ok(ungroundedRefs.includes("comp-hyp-only"), "predicate-less hypothesis must not ground comp-hyp-only");
+    assert.ok(!ungroundedRefs.includes("step-legacy"), "sourcesSection + concept assertion must ground step-legacy");
+
+    // 3. Workflow step.grounded reflects legacy Markdown Assertion grounding too.
+    const stepLegacy = report.layers.workflows.workflows[0].steps.find((s) => s.id === "step-legacy");
+    assert.equal(stepLegacy.grounded, true);
+
+    // 4. buildJudgePacket projects sensitivity and strips restricted records when audience === "client".
+    const internalPacket = buildJudgePacket(snapshot, { thinIceReport: report });
+    assert.equal(internalPacket.meta.audience, "internal");
+    assert.equal(internalPacket.meta.restrictedOmittedCount, 0);
+    assert.equal(
+      internalPacket.authoredSummary.claims.find((c) => c.id === "cl-risk-open").sensitivity,
+      "team-only",
+    );
+
+    const clientPacket = buildJudgePacket(snapshot, { thinIceReport: report, audience: "client" });
+    assert.equal(clientPacket.meta.audience, "client");
+    assert.equal(clientPacket.meta.restrictedOmittedCount, 4); // comp-secret, cl-risk-open, rule-internal, chk-internal
+    assert.equal(clientPacket.authoredSummary.items.some((i) => i.id === "comp-secret"), false);
+    assert.equal(clientPacket.authoredSummary.claims.some((c) => c.id === "cl-risk-open"), false);
+    assert.equal(clientPacket.authoredSummary.rules.some((r) => r.id === "rule-internal"), false);
+    assert.equal(clientPacket.authoredSummary.checks.some((c) => c.id === "chk-internal"), false);
+    assert.equal(
+      clientPacket.deterministicAudit.findings.some((f) => f.subjectRef === "cl-risk-open" || f.subjectRef === "comp-secret"),
+      false,
+    );
+    assert.equal(clientPacket.authoredSummary.claims.some((c) => c.id === "cl-public-support"), true);
+  });
 });

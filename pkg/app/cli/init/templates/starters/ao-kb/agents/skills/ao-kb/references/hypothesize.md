@@ -1,6 +1,6 @@
 # Hypothesize, Compare Options, and Decide Without Premature Commitment
 
-Use this reference when architectural, migration, or product questions have multiple plausible answers and evidence is incomplete or contested.
+Use this reference when architectural, migration, or product questions have multiple plausible answers and evidence is incomplete or contested. For framing project/delivery risks, opportunities, or choosing a cheaper definition strategy (`Guided Increment`, `Ship and Refine`, `Show-and-React`, `Research-First Shaping`, `High-Precision Spec`), load `references/steer.md`.
 
 ## 1. Model Competing Options Explicitly
 

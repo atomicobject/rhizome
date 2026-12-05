@@ -59,29 +59,33 @@ const workflowFilter = targetWorkflowId
   ? `filters: [{ field: "aoId", op: eq, value: ${JSON.stringify(String(targetWorkflowId))} }]`
   : `filters: [{ field: "kind", op: eq, value: "workflow" }]`;
 
-const [workflowsRes, stepsRes, componentsRes, claimsRes, rulesRes] = await Promise.all([
+const [workflowsRes, stepsRes, componentsRes, claimsRes, rulesRes, assertionsRes] = await Promise.all([
   paginateRoot(
     'kbItem',
-    'aoId kind subkind name summary order status actor owner products notePath ref { ref notePath } enforcesIds',
+    'aoId kind subkind name summary mode order status actor owner sensitivity products notePath ref { ref notePath } conceptIds enforcesIds',
     workflowFilter,
   ),
   paginateRoot(
     'kbItem',
-    'aoId kind subkind name summary order status actor owner products notePath ref { ref notePath } parentIds handledByIds enforcesIds',
+    'aoId kind subkind name summary mode order status actor owner sensitivity products notePath ref { ref notePath } parentIds conceptIds handledByIds enforcesIds',
     'filters: [{ field: "kind", op: eq, value: "step" }]',
   ),
   paginateRoot(
     'kbItem',
-    'aoId kind subkind name surfaceKind status owner products notePath ref { ref notePath } enforcesIds',
+    'aoId kind subkind name surfaceKind mode status owner sensitivity products notePath ref { ref notePath } conceptIds enforcesIds',
     'filters: [{ field: "kind", op: eq, value: "component" }]',
   ),
   paginateRoot(
     'kbClaim',
-    'aoId kind subkind headline statement predicate status confidence attestation severity products notePath ref { ref notePath } provenanceSource passageLocator provenanceQuoteHash subjectIds objectIds evidenceIds',
+    'aoId kind subkind headline statement predicate status confidence attestation severity sensitivity products notePath ref { ref notePath } provenanceSource passageLocator provenanceQuoteHash subjectIds objectIds evidenceIds',
   ),
   paginateRoot(
     'kbRule',
-    'aoId ruleKind title rulebook severity confirmationStatus appliesToSurfaceKinds products notePath ref { ref notePath } appliesToIds',
+    'aoId ruleKind title rulebook severity sensitivity confirmationStatus appliesToSurfaceKinds products notePath ref { ref notePath } appliesToIds',
+  ),
+  paginateRoot(
+    'assertion',
+    'aoId headline abstract kind confidence attestation status sensitivity products path provenanceSource provenanceLocator provenanceQuoteHash supportsRows contradictsRows frontmatterSupports frontmatterRefines frontmatterContradicts concepts { aoId name path } sourcesSection { citations { recordedLink sources { aoId path } } } connectionsSection { supports { aoId path } refines { aoId path } grounds { aoId path } exemplifies { aoId path } implements { aoId path } contradicts { aoId path } } ref { ref notePath }',
   ),
 ]);
 
@@ -98,6 +102,7 @@ const result = modeling.buildWorkflowSwimlanes({
   items: [...itemById.values()],
   claims: scopeFilter(claimsRes.rows),
   rules: scopeFilter(rulesRes.rows),
+  assertions: scopeFilter(assertionsRes.rows),
 });
 
 const workflows = targetWorkflowId
@@ -113,6 +118,7 @@ const parts = [
   ['components', componentsRes],
   ['kbClaim', claimsRes],
   ['kbRule', rulesRes],
+  ['assertion', assertionsRes],
 ];
 const coverage = {};
 const truncatedRoots = [];

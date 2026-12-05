@@ -1,6 +1,6 @@
 ---
 name: ao-kb
-description: "Graph-first Knowledge Base workflow for inquiring across evidence and models, ingesting transcripts and raw sources, modeling workflows/invariants/logical data models/behaviors/components in YAML RECORDs, comparing competing hypotheses, extending the ontology and progressive-disclosure views, challenging claims with deterministic + Agent-as-Judge audits, curating tensions, and writing grounded briefs. Works Rhizome-first or standalone via kb-graph.mjs."
+description: "Graph-first Knowledge Base workflow for inquiring across evidence and models, ingesting transcripts and raw sources, modeling workflows/invariants/logical data models/behaviors/components in YAML RECORDs, comparing competing hypotheses, steering execution (risks, opportunities, definition strategies), extending the ontology and progressive-disclosure views, challenging claims with deterministic + Agent-as-Judge audits, curating tensions, and writing grounded briefs. Works Rhizome-first or standalone via kb-graph.mjs."
 ---
 
 # AO KB
@@ -35,6 +35,7 @@ Load only the reference for your current goal; add another only when it names it
 | Process raw transcripts, interviews, SQL/CSV exports, or docs into grounded records | `references/ingest.md` |
 | Author or update `KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck` | `references/model.md` |
 | Compare competing options, falsifiers, and open tensions before deciding | `references/hypothesize.md` |
+| Steer execution: capture/resolve risks, frame opportunities, pick a definition strategy, or draft human-curated escalations | `references/steer.md` |
 | Extend the ontology (Tier 1 zero-SDL / Tier 2 10-line SDL) or progressive-disclosure UX | `references/extend.md` |
 | Run deterministic audits + isolated Agent-as-Judge verification (`SOUND`/`THIN_ICE`/`CONTESTED`/`ABSTAIN_TRUNCATED`) | `references/challenge.md` |
 | Resolve tensions, supersede stale claims, refresh indexes, audit product scope | `references/curate.md` |

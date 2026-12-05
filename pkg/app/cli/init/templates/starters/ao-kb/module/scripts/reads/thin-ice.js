@@ -94,11 +94,15 @@ const ROOT_QUERIES = [
   ],
   [
     'assertion',
-    'aoId headline abstract kind confidence attestation status priority horizon products path provenanceSource provenanceLocator provenanceQuoteHash ref { ref notePath }',
+    'aoId headline abstract kind confidence attestation status priority horizon sensitivity products path provenanceSource provenanceLocator provenanceQuoteHash supportsRows contradictsRows frontmatterSupports frontmatterRefines frontmatterContradicts concepts { aoId name path } sourcesSection { citations { recordedLink sources { aoId path } } } connectionsSection { supports { aoId path } refines { aoId path } grounds { aoId path } exemplifies { aoId path } implements { aoId path } contradicts { aoId path } } ref { ref notePath }',
   ],
   [
     'concept',
     'aoId name headline abstract aliases tags products path ref { ref notePath }',
+  ],
+  [
+    'conflictRegistry',
+    'path ref { ref notePath } groups { title entries { title fields { label value } assertions { aoId path } } }',
   ],
   ...projectGraphRoots.map((root) => [root, '__typename aoId title ref { ref notePath }']),
 ];
@@ -131,6 +135,53 @@ for (const root of projectGraphRoots) {
   );
 }
 
+function flattenConflictRegistries(registries) {
+  const conflicts = [];
+  for (const reg of registries ?? []) {
+    const notePath = reg?.path ?? reg?.ref?.notePath ?? '.kb/curation/_conflicts.md';
+    for (const group of reg?.groups ?? []) {
+      const groupLower = String(group?.title ?? '').toLowerCase();
+      for (const entry of group?.entries ?? []) {
+        const fields = {};
+        for (const f of entry?.fields ?? []) {
+          if (!f || typeof f.label !== 'string') continue;
+          fields[f.label.trim().toLowerCase()] = String(f.value ?? '').trim();
+        }
+        const rawState = String(fields.state ?? fields.status ?? '').trim().toLowerCase();
+        const status =
+          rawState ||
+          (groupLower.includes('settled') || groupLower.includes('resolved') ? 'resolved' : 'open');
+        const impactText = String(fields['impact override'] ?? fields.impact ?? '').trim().toLowerCase();
+        const severity =
+          String(fields.severity ?? '').trim().toLowerCase() ||
+          (impactText.includes('blocking') ? 'high' : 'medium');
+        const blocking = impactText.includes('blocking') && !impactText.includes('non-blocking');
+        const title = String(entry?.title ?? '').trim();
+        const idMatch = /^(cf-[A-Za-z0-9_-]+)/.exec(title);
+        const id = idMatch ? idMatch[1] : title;
+        const claims = [];
+        for (const a of entry?.assertions ?? []) {
+          if (a?.aoId) claims.push(a.aoId);
+          else if (a?.path) claims.push(a.path);
+        }
+        conflicts.push({
+          id,
+          aoId: id,
+          title,
+          status,
+          severity,
+          blocking,
+          claims,
+          notePath,
+          path: notePath,
+          _type: 'ConflictEntry',
+        });
+      }
+    }
+  }
+  return conflicts;
+}
+
 const snapshot = {
   selectedProduct,
   registeredProducts,
@@ -142,6 +193,7 @@ const snapshot = {
   checks: byRoot.kbCheck?.rows ?? [],
   assertions: byRoot.assertion?.rows ?? [],
   concepts: byRoot.concept?.rows ?? [],
+  conflicts: flattenConflictRegistries(byRoot.conflictRegistry?.rows ?? []),
   truncated: truncatedRoots.length > 0,
   truncatedRoots,
 };
@@ -156,6 +208,7 @@ const judgePacket = modeling.buildJudgePacket(snapshot, {
   registeredProducts,
   thinIceReport: report,
   focus: args.focus ?? args.question ?? null,
+  audience: args.audience ?? null,
 });
 
 return {

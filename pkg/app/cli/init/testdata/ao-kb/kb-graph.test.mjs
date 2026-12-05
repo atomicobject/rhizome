@@ -2392,4 +2392,13 @@ test('Council v5 fixes: sensitivity round-trips on YAML RECORDs and audit surfac
     false,
     'settled cf-001 must not trigger UNRESOLVED_HIGH_TENSION',
   );
+
+  // Audience filtering via standalone audit --audience client strips restricted YAML records from JudgePacket.
+  const clientAudit = await auditVaultGraph(root, { packet: true, audience: 'client' });
+  assert.equal(clientAudit.judgePacket.meta.audience, 'client');
+  assert.equal(clientAudit.judgePacket.meta.restrictedOmittedCount, 4);
+  assert.equal(clientAudit.judgePacket.authoredSummary.items.length, 0);
+  assert.equal(clientAudit.judgePacket.authoredSummary.claims.length, 0);
+  assert.equal(clientAudit.judgePacket.authoredSummary.rules.length, 0);
+  assert.equal(clientAudit.judgePacket.authoredSummary.checks.length, 0);
 });

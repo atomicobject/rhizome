@@ -59,7 +59,7 @@ func TestAOKBSkillGraphQLValidates(t *testing.T) {
 	skill := filepath.Join("templates", "starters", "ao-kb", "agents", "skills", "ao-kb")
 	files, err := filepath.Glob(filepath.Join(skill, "references", "*.md"))
 	require.NoError(t, err)
-	require.Len(t, files, 10, "expected all 10 ao-kb skill reference files")
+	require.Len(t, files, 11, "expected all 11 ao-kb skill reference files")
 	allFiles := append(files, filepath.Join(skill, "SKILL.md"))
 
 	modes := []struct {

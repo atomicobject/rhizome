@@ -3122,6 +3122,7 @@ export async function auditVaultGraph(
     emitJudgePacket = null,
     verbose = false,
     focus = null,
+    audience = null,
   } = {},
 ) {
   const vault = await loadVaultGraph(root, { product });
@@ -3317,6 +3318,7 @@ export async function auditVaultGraph(
       thinIceReport: report,
       quoteResults: quoteVerification?.results ?? null,
       focus,
+      audience,
     });
     judgePacket.incomplete = incomplete;
     judgePacket.unreadableFiles = unreadableFiles;
@@ -3477,6 +3479,7 @@ async function main() {
       'emit-judge-packet': { type: 'string' },
       verbose: { type: 'boolean' },
       focus: { type: 'string' },
+      audience: { type: 'string' },
     },
   });
 
@@ -3611,6 +3614,7 @@ async function main() {
         emitJudgePacket: opts['emit-judge-packet'] ?? opts.emitJudgePacket ?? null,
         verbose: Boolean(opts.verbose),
         focus: opts.focus ?? null,
+        audience: opts.audience ?? null,
       });
       if (result.ok === false || result.incomplete === true) process.exitCode = 1;
       break;

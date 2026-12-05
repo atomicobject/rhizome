@@ -40,7 +40,7 @@ node .rhizome/modules/ao-kb/scripts/kb-graph.mjs audit --verify-quotes --emit-ju
 - **Logical Data Model:** `MISSING_PK`, `DATA_MODEL_COLLISION`
 - **Invariants & Surfaces:** `VIOLATED_INVARIANT`, `UNCOVERED_INVARIANT`, `UNCONSTRAINED_AGENT_OR_MCP`, `MISSING_CONTRACT_TARGET`, `FAILING_OR_UNRUN_CHECK`
 - **Behaviors & Proofs:** `MISSING_GUARD_ENFORCEMENT`, `ORPHAN_BEHAVIOR_NODE`, `STALE_PROOF`, `UNLINKED_INVARIANT`
-- **Hypotheses & Tensions:** `DUPLICATE_ORIGIN_INFLATION`, `PREMATURE_COMMITMENT`, `UNRESOLVED_HIGH_TENSION`
+- **Hypotheses & Tensions:** `DUPLICATE_ORIGIN_INFLATION`, `SINGLE_SPEAKER_CONCENTRATION`, `PREMATURE_COMMITMENT`, `UNRESOLVED_HIGH_TENSION`
 
 ## Stage 2: Isolated Read-Only Agent-as-Judge
 
@@ -49,10 +49,10 @@ Pass ONLY the bounded `JudgePacket` (plus specifically requested primary source 
 ### The 6 Judge Axes
 
 1. **Provenance & Quote Integrity:** Do load-bearing claims have valid `provenanceSource`, `passageLocator`, and verified `quote_hash`? Does the raw passage actually say what the claim asserts?
-2. **Distinct-Origin Independence & Duplicate-Origin Inflation:** Are multiple supporting claims genuinely independent sources, or one transcript cited N times (`DUPLICATE_ORIGIN_INFLATION`)?
+2. **Distinct-Origin Independence & Single-Speaker Concentration:** Are multiple supporting claims genuinely independent sources and speakers, or one transcript (`DUPLICATE_ORIGIN_INFLATION`) or one speaker repeated across meetings (`SINGLE_SPEAKER_CONCENTRATION`)?
 3. **Logical Data Model Coherence:** Are entities uniquely keyed (`MISSING_PK`), are foreign keys modeled explicitly via `referencesEntity` (not merely prose), and are N-way column/type collisions (`DATA_MODEL_COLLISION`) resolved?
 4. **Cross-Surface Invariant & Formal Proof Enforcement:** Does every hard `KbRule` cover all required `appliesToSurfaceKinds` (`web_ui`, `api`, `mcp_server`, `agent`, `migration`) with passing, non-stale `KbCheck`s (`tla_proof`, `reconciliation`, `eval`)?
-5. **Premature Commitment & Unresolved Tensions:** Did any `decision` (`chooses`) commit while `high`/`critical` tensions remain `open` (`PREMATURE_COMMITMENT`), or ignore active `falsifies`/`contradicts` claims?
+5. **Premature Commitment, Risk Framing & Strategy Fit:** Did any `decision` (`chooses`) commit while `high`/`critical` tensions or risks remain `open` (`PREMATURE_COMMITMENT`), ignore active `falsifies`/`contradicts` claims, or pick a definition strategy mismatched to target precision and reversibility (`references/steer.md`)?
 6. **Coverage & Truncation Honesty:** Did Stage 1 report `readTruncated: true`, `packetTruncated: true`, `TRUNCATED_READ`, or missing scope? If required evidence was cut off, the judge MUST abstain rather than guessing.
 
 ### Explicit Verdicts

@@ -102,10 +102,53 @@ const SUPPORTING_PREDICATES = new Set(["supports", "refines", "verifies"]);
 const CLOSED_STATUSES = new Set([
   "resolved",
   "closed",
+  "settled",
+  "accepted",
   "retracted",
+  "withdrawn",
   "superseded",
+  "auto-superseded",
   "dropped",
   "rejected",
+  "dismissed",
+]);
+const CLOSED_STATUS_PREFIXES = [
+  "resolved-",
+  "resolved_",
+  "closed-",
+  "closed_",
+  "settled-",
+  "settled_",
+  "accepted-",
+  "accepted_",
+  "auto-superseded",
+  "superseded-",
+  "superseded_",
+  "withdrawn-",
+  "retracted-",
+];
+const RESTRICTED_SENSITIVITIES = new Set([
+  "internal",
+  "team-only",
+  "team_only",
+  "restricted",
+  "confidential",
+  "leadership",
+  "private",
+]);
+const CHALLENGING_LEGACY_RELATIONS = new Set([
+  "contradicts",
+  "challenges",
+  "refutes",
+  "opposes",
+  "disputes",
+  "falsifies",
+  "violates",
+  "blocks",
+  "conflicts_with",
+  "conflicts-with",
+  "contradicted-by",
+  "contradicted_by",
 ]);
 const PASSING_EVAL_STATUSES = new Set(["passing", "pass", "passed", "verified", "ok", "green"]);
 const FAILING_EVAL_STATUSES = new Set(["failing", "fail", "failed", "error", "red"]);
@@ -222,7 +265,14 @@ function linkedIds(record, idsField, relField) {
 
 function isOpenStatus(status) {
   const s = normLower(status);
-  return !s || !CLOSED_STATUSES.has(s);
+  if (!s) return true;
+  if (CLOSED_STATUSES.has(s)) return false;
+  return !CLOSED_STATUS_PREFIXES.some((prefix) => s.startsWith(prefix));
+}
+
+function isRestrictedSensitivity(value) {
+  const s = normLower(value);
+  return s.length > 0 && RESTRICTED_SENSITIVITIES.has(s);
 }
 
 function isPassingCheck(check) {
@@ -252,7 +302,8 @@ function isChallengingClaim(claim) {
   if (!claim || typeof claim !== "object") return false;
   if (!isActiveClaim(claim)) return false;
   if (CHALLENGING_PREDICATES.has(normLower(claim.predicate))) return true;
-  if (normLower(claim.kind) === "tension" && isOpenStatus(claim.status)) return true;
+  const kind = normLower(claim.kind);
+  if ((kind === "tension" || kind === "risk") && isOpenStatus(claim.status)) return true;
   return false;
 }
 
@@ -261,10 +312,11 @@ function isSupportingClaim(claim) {
   if (!isActiveClaim(claim)) return false;
   const kind = normLower(claim.kind);
   const pred = normLower(claim.predicate);
-  if (kind === "tension" || kind === "falsifier") return false;
+  if (kind === "tension" || kind === "falsifier" || kind === "risk" || kind === "question") return false;
   if (CHALLENGING_PREDICATES.has(pred) || pred === "rejects") return false;
   if (SUPPORTING_PREDICATES.has(pred)) return true;
-  // Assertions or annotating claims without an adversarial predicate count as supporting context.
+  if (kind === "hypothesis") return false;
+  // Assertions, decisions, specimens, or annotating claims without an adversarial predicate count as supporting context.
   return !pred || pred === "annotates" || pred === "implements" || pred === "enforces" || kind === "assertion";
 }
 
@@ -439,12 +491,18 @@ function isGroundedLegacyAssertion(assertion) {
   if (status === "superseded" || status === "withdrawn" || status === "retracted" || status === "archived") {
     return false;
   }
+  const kind = normLower(assertion.kind);
+  if (kind === "question" || kind === "tension" || kind === "contradiction") {
+    return false;
+  }
   const hasProv = typeof assertion.provenanceSource === "string" && assertion.provenanceSource.trim().length > 0;
   const hasSource = typeof assertion.source === "string" && assertion.source.trim().length > 0;
   const hasMdSources = Array.isArray(assertion._mdSources) && assertion._mdSources.length > 0;
   const hasSources = Array.isArray(assertion.sources) && assertion.sources.length > 0;
+  const hasSourcesSection =
+    Array.isArray(assertion.sourcesSection?.citations) && assertion.sourcesSection.citations.length > 0;
   const hasEvidence = linkedIds(assertion, "evidenceIds", "evidence").length > 0;
-  return hasProv || hasSource || hasMdSources || hasSources || hasEvidence;
+  return hasProv || hasSource || hasMdSources || hasSources || hasSourcesSection || hasEvidence;
 }
 
 function extractLegacyTargetStem(raw) {
@@ -459,26 +517,86 @@ function extractLegacyTargetStem(raw) {
   return parts[parts.length - 1].trim();
 }
 
-function collectLegacyAssertionTargets(assertion) {
-  const out = new Set();
-  const add = (raw) => {
-    if (typeof raw !== "string") return;
+function addLegacyTarget(set, raw) {
+  if (typeof raw === "string") {
     const trimmed = raw.trim();
     if (!trimmed) return;
-    out.add(trimmed);
+    set.add(trimmed);
     const stem = extractLegacyTargetStem(trimmed);
-    if (stem) out.add(stem);
-  };
-  for (const id of linkedIds(assertion, "subjectIds", "subjects")) add(id);
-  for (const id of linkedIds(assertion, "objectIds", "objects")) add(id);
-  for (const id of linkedIds(assertion, "conceptIds", "concepts")) add(id);
-  for (const id of listOfStrings(assertion.about)) add(id);
-  for (const id of listOfStrings(assertion._mdLinks)) add(id);
+    if (stem) set.add(stem);
+    return;
+  }
+  if (raw && typeof raw === "object") {
+    const tid = idOf(raw);
+    if (tid) addLegacyTarget(set, tid);
+    const p = pathOf(raw);
+    if (p) addLegacyTarget(set, p);
+  }
+}
+
+function collectLegacyAssertionTargets(assertion) {
+  const opposed = new Set();
   if (Array.isArray(assertion._mdConnections)) {
     for (const conn of assertion._mdConnections) {
-      if (conn && typeof conn.target === "string") add(conn.target);
+      if (conn && typeof conn.target === "string" && CHALLENGING_LEGACY_RELATIONS.has(normLower(conn.relation))) {
+        addLegacyTarget(opposed, conn.target);
+      }
     }
   }
+  for (const raw of listOfStrings(assertion.frontmatterContradicts)) addLegacyTarget(opposed, raw);
+  for (const raw of listOfStrings(assertion.contradictsRows)) addLegacyTarget(opposed, raw);
+  if (Array.isArray(assertion.connectionsSection?.contradicts)) {
+    for (const entry of assertion.connectionsSection.contradicts) addLegacyTarget(opposed, entry);
+  }
+  if (assertion.connections && typeof assertion.connections === "object" && !Array.isArray(assertion.connections)) {
+    for (const [rel, targets] of Object.entries(assertion.connections)) {
+      if (!CHALLENGING_LEGACY_RELATIONS.has(normLower(rel))) continue;
+      for (const t of listOfStrings(targets)) addLegacyTarget(opposed, t);
+    }
+  }
+
+  const out = new Set();
+  const addPositive = (raw) => {
+    const tmp = new Set();
+    addLegacyTarget(tmp, raw);
+    for (const candidate of tmp) {
+      if (opposed.has(candidate)) return;
+    }
+    for (const candidate of tmp) out.add(candidate);
+  };
+
+  for (const id of linkedIds(assertion, "subjectIds", "subjects")) addPositive(id);
+  for (const id of linkedIds(assertion, "objectIds", "objects")) addPositive(id);
+  for (const id of linkedIds(assertion, "conceptIds", "concepts")) addPositive(id);
+  if (Array.isArray(assertion.concepts)) {
+    for (const c of assertion.concepts) addPositive(c);
+  }
+  for (const id of listOfStrings(assertion.about)) addPositive(id);
+  for (const id of listOfStrings(assertion.supportsRows)) addPositive(id);
+  for (const id of listOfStrings(assertion.frontmatterSupports)) addPositive(id);
+  for (const id of listOfStrings(assertion.frontmatterRefines)) addPositive(id);
+  if (assertion.connectionsSection && typeof assertion.connectionsSection === "object") {
+    for (const key of ["supports", "refines", "grounds", "exemplifies", "implements"]) {
+      const list = assertion.connectionsSection[key];
+      if (Array.isArray(list)) {
+        for (const entry of list) addPositive(entry);
+      }
+    }
+  }
+  if (assertion.connections && typeof assertion.connections === "object" && !Array.isArray(assertion.connections)) {
+    for (const [rel, targets] of Object.entries(assertion.connections)) {
+      if (CHALLENGING_LEGACY_RELATIONS.has(normLower(rel))) continue;
+      for (const t of listOfStrings(targets)) addPositive(t);
+    }
+  }
+  if (Array.isArray(assertion._mdConnections)) {
+    for (const conn of assertion._mdConnections) {
+      if (conn && typeof conn.target === "string" && !CHALLENGING_LEGACY_RELATIONS.has(normLower(conn.relation))) {
+        addPositive(conn.target);
+      }
+    }
+  }
+  for (const id of listOfStrings(assertion._mdLinks)) addPositive(id);
   return out;
 }
 
@@ -646,7 +764,7 @@ export function buildWorkflowSwimlanes({ items = [], claims = [], rules = [], as
       laneId,
       laneLabel,
       laneKind,
-      grounded: groundedSupportingClaims.length > 0,
+      grounded: groundedSupportingClaims.length > 0 || groundedByLegacyAssertion,
       contested: challengingClaims.length > 0,
       supportingClaims,
       challengingClaims,
@@ -1676,7 +1794,7 @@ export function buildHypothesisArena({ items = [], claims = [], checks = [] } = 
         });
       }
     }
-    if (kind === "tension") grp.tensions.push(claim);
+    if (kind === "tension" || kind === "risk") grp.tensions.push(claim);
     if (kind === "decision" || pred === "chooses" || pred === "rejects") grp.decisions.push(claim);
   }
 
@@ -2389,7 +2507,8 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
 
   // 5. UNRESOLVED_HIGH_TENSION across KbClaims and legacy ConflictEntry records.
   for (const claim of claims) {
-    if (normLower(claim?.kind) !== "tension") continue;
+    const kind = normLower(claim?.kind);
+    if (kind !== "tension" && kind !== "risk") continue;
     if (!isOpenStatus(claim.status)) continue;
     const sev = normLower(claim.severity);
     if (sev === "high" || sev === "critical") {
@@ -2399,7 +2518,7 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
           severity: sev,
           rule: "epistemic.tension.high_severity_unresolved",
           subjectRef: idOf(claim),
-          message: `Open ${sev}-severity tension "${labelOf(claim)}" remains unresolved.`,
+          message: `Open ${sev}-severity ${kind === "risk" || normLower(claim.subkind) === "risk" ? "risk" : "tension"} "${labelOf(claim)}" remains unresolved.`,
           evidenceRefs: uniqueSorted([
             ...linkedIds(claim, "subjectIds", "subjects"),
             ...linkedIds(claim, "objectIds", "objects"),
@@ -2411,7 +2530,8 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
     }
   }
   for (const conflict of conflicts) {
-    if (!isOpenStatus(conflict?.status)) continue;
+    if (conflict?.open === false) continue;
+    if (!isOpenStatus(conflict?.status ?? conflict?.state)) continue;
     const sev = normLower(conflict?.severity);
     const isBlocking = conflict?.blocking === true || normLower(conflict?.blocking) === "true";
     if (isBlocking || sev === "high" || sev === "critical") {
@@ -2504,6 +2624,7 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
   const maxClaims = opts.maxClaims ?? 60;
   const maxRules = opts.maxRules ?? 40;
   const maxChecks = opts.maxChecks ?? 40;
+  const audience = normLower(opts.audience) === "client" ? "client" : "internal";
 
   const report = opts.thinIceReport ?? buildThinIceReport(snapshot, opts);
   const selectedProduct = report.selectedProduct;
@@ -2514,9 +2635,79 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
       ? (arr ?? []).filter((r) => inSelectedProductScope(r, selectedProduct, registeredProducts))
       : (arr ?? []);
 
+  const scopedItemsAll = scopeFilter(snapshot.items);
+  const scopedClaimsAll = scopeFilter(snapshot.claims);
+  const scopedRulesAll = scopeFilter(snapshot.rules);
+  const scopedChecksAll = scopeFilter(snapshot.checks);
+  const scopedAttributesAll = scopeFilter(snapshot.attributes);
+  const scopedTransitionsAll = scopeFilter(snapshot.transitions);
+  const scopedSourcesAll = scopeFilter(snapshot.sources);
+  const scopedAssertionsAll = scopeFilter(snapshot.assertions);
+
+  const restrictedIds = new Set();
+  if (audience === "client") {
+    for (const rec of [
+      ...scopedItemsAll,
+      ...scopedClaimsAll,
+      ...scopedRulesAll,
+      ...scopedChecksAll,
+      ...scopedAttributesAll,
+      ...scopedTransitionsAll,
+      ...scopedSourcesAll,
+      ...scopedAssertionsAll,
+    ]) {
+      if (isRestrictedSensitivity(rec?.sensitivity)) {
+        const rid = idOf(rec);
+        if (rid) restrictedIds.add(rid);
+      }
+    }
+  }
+
+  const filterAudience = (arr) => {
+    if (audience !== "client") return { kept: arr, omitted: 0 };
+    const kept = [];
+    let omitted = 0;
+    for (const rec of arr) {
+      if (isRestrictedSensitivity(rec?.sensitivity)) {
+        omitted++;
+        continue;
+      }
+      kept.push(rec);
+    }
+    return { kept, omitted };
+  };
+
+  const itemsFiltered = filterAudience(scopedItemsAll);
+  const claimsFiltered = filterAudience(scopedClaimsAll);
+  const rulesFiltered = filterAudience(scopedRulesAll);
+  const checksFiltered = filterAudience(scopedChecksAll);
+
+  const visibleFindings = [];
+  let omittedFindingsCount = 0;
+  for (const f of report.findings) {
+    if (audience === "client" && f.subjectRef && restrictedIds.has(f.subjectRef)) {
+      omittedFindingsCount++;
+      continue;
+    }
+    if (audience === "client" && Array.isArray(f.evidenceRefs) && f.evidenceRefs.some((ref) => restrictedIds.has(ref))) {
+      visibleFindings.push({
+        ...f,
+        evidenceRefs: f.evidenceRefs.filter((ref) => !restrictedIds.has(ref)),
+      });
+    } else {
+      visibleFindings.push(f);
+    }
+  }
+
+  const restrictedOmittedCount =
+    itemsFiltered.omitted +
+    claimsFiltered.omitted +
+    rulesFiltered.omitted +
+    checksFiltered.omitted;
+
   // Prioritize IDs referenced in deterministic findings so bounded packets keep high-signal records.
   const priorityIds = new Set();
-  for (const f of report.findings.slice(0, maxFindings)) {
+  for (const f of visibleFindings.slice(0, maxFindings)) {
     if (f.subjectRef) priorityIds.add(f.subjectRef);
     for (const ref of f.evidenceRefs) priorityIds.add(ref);
   }
@@ -2539,20 +2730,21 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
     };
   };
 
-  const boundedFindings = report.findings.slice(0, Math.max(0, maxFindings));
+  const boundedFindings = visibleFindings.slice(0, Math.max(0, maxFindings));
   const findingsMeta = {
     included: boundedFindings.length,
-    total: report.findings.length,
-    truncated: boundedFindings.length < report.findings.length,
+    total: visibleFindings.length,
+    truncated: boundedFindings.length < visibleFindings.length,
   };
 
-  const itemsSlice = boundSlice(scopeFilter(snapshot.items), maxItems, (i) => ({
+  const itemsSlice = boundSlice(itemsFiltered.kept, maxItems, (i) => ({
     id: idOf(i),
     kind: i.kind ?? null,
     subkind: i.subkind ?? null,
     name: labelOf(i),
     surfaceKind: i.surfaceKind ?? null,
     status: i.status ?? null,
+    sensitivity: i.sensitivity ?? null,
     actor: i.actor ?? null,
     order: i.order ?? null,
     enforcesIds: linkedIds(i, "enforcesIds", "enforces"),
@@ -2609,7 +2801,7 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
     return null;
   };
 
-  const claimsSlice = boundSlice(scopeFilter(snapshot.claims), maxClaims, (c) => ({
+  const claimsSlice = boundSlice(claimsFiltered.kept, maxClaims, (c) => ({
     id: idOf(c),
     kind: c.kind ?? null,
     subkind: c.subkind ?? null,
@@ -2618,6 +2810,7 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
     predicate: c.predicate ?? null,
     status: c.status ?? null,
     severity: c.severity ?? null,
+    sensitivity: c.sensitivity ?? null,
     optionGroup: c.optionGroup ?? null,
     provenanceSource: c.provenanceSource ?? null,
     passageLocator: c.passageLocator ?? null,
@@ -2629,21 +2822,23 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
     notePath: pathOf(c) || null,
   }));
 
-  const rulesSlice = boundSlice(scopeFilter(snapshot.rules), maxRules, (r) => ({
+  const rulesSlice = boundSlice(rulesFiltered.kept, maxRules, (r) => ({
     id: idOf(r),
     ruleKind: r.ruleKind ?? null,
     title: labelOf(r),
     severity: r.severity ?? null,
+    sensitivity: r.sensitivity ?? null,
     appliesToSurfaceKinds: listOfStrings(r.appliesToSurfaceKinds),
     confirmationStatus: r.confirmationStatus ?? null,
     notePath: pathOf(r) || null,
   }));
 
-  const checksSlice = boundSlice(scopeFilter(snapshot.checks), maxChecks, (c) => ({
+  const checksSlice = boundSlice(checksFiltered.kept, maxChecks, (c) => ({
     id: idOf(c),
     checkKind: c.checkKind ?? null,
     title: labelOf(c),
     evalStatus: c.evalStatus ?? null,
+    sensitivity: c.sensitivity ?? null,
     latestRun: c.latestRun ?? null,
     verifiedCommit: c.verifiedCommit ?? null,
     formalSpecRef: c.formalSpecRef ?? null,
@@ -2667,6 +2862,9 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
     meta: {
       schemaVersion: 1,
       focus: opts.focus ?? opts.question ?? null,
+      audience,
+      restrictedOmittedCount,
+      restrictedOmittedFindingsCount: omittedFindingsCount,
       selectedProduct,
       readTruncated: report.truncated,
       truncatedRoots: report.truncatedRoots,

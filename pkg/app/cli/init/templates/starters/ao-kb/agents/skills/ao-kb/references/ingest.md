@@ -37,7 +37,7 @@ Each specialist reads the raw file (with exact line numbers) plus relevant exist
 | **2. Logical Data Model & Entities** | Domain entities, canonical keys, attributes, physical `sourceColumns`, explicit `referencesEntity` FKs, schema collisions | `Concept` proposals, `KbItem(kind: "entity")`, `KbAttribute`, `KbClaim(kind: "specimen")` |
 | **3. Workflows, Rules & Invariants** | As-is / to-be workflows, ordered steps (`order`, `actor`, `handledBy`), hard requirements, invariants, exceptions, target surfaces | `KbItem(kind: "workflow" \| "step")`, `KbRule`, `KbClaim(predicate: "violates" \| "enforces")` |
 | **4. Components, MCP, Agents & Behaviors** | Services, web/API/MCP surfaces, autonomous agents (`autonomy`, `humanGate`), state machines, events, transitions, checks/TLA+ refs | `KbItem(kind: "component" \| "behavior" \| "state" \| "event")`, `KbTransition`, `KbCheck` |
-| **5. Tensions & Hypotheses** | Contradictions against existing records, competing design options, falsifier probes, explicit open risks | `KbItem(kind: "option")`, `KbClaim(kind: "hypothesis" \| "tension" \| "falsifier")` |
+| **5. Tensions, Risks & Hypotheses** | Contradictions against existing records, competing design options, falsifier probes, explicit open risks (`impact because cause`), and opportunities (load `references/steer.md` for framing & `team-only` sensitivity rules) | `KbItem(kind: "option")`, `KbClaim(kind: "hypothesis" \| "tension" \| "falsifier")` |
 
 For small single-topic sources (<200 lines) or single-agent environments, run the same 5 extraction lenses sequentially in one pass (`references/orchestration.md`).
 
