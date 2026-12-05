@@ -9,6 +9,7 @@ plan-approved-by: Drew Colthorp
 summary: "Make the index the only thing that parses notes and only changed notes, and cut rzm serve startup allocation churn."
 governing-specs: ["[[docs/specs/technical/vault-runtime-coordination|SPEC-0104]]","[[docs/specs/technical/persistent-diagnostics|SPEC-0116]]","[[docs/specs/technical/engine-performance-and-quality|SPEC-0089]]"]
 closed-at: "2026-12-05T21:13:51Z"
+pull-requests: ["#213"]
 ---
 
 # Index-only reparse and serve memory
