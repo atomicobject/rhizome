@@ -14,16 +14,98 @@ import (
 )
 
 func (e *executor) rootEmbeddedNodes(ctx context.Context, typeName string, args map[string]any, set ast.SelectionSet) (rootPage[*sectionRecord], error) {
+	e = e.withInterfaceLinkResolver(typeName)
+	if e.schema.Interfaces[typeName] != nil {
+		if err := e.validateInterfaceRootConstraints(ctx, typeName, args); err != nil {
+			return rootPage[*sectionRecord]{}, err
+		}
+	}
 	if err := e.validateLinkRootFilters(ctx, typeName, args["filters"]); err != nil {
 		return rootPage[*sectionRecord]{}, err
 	}
-	return e.indexedRootEmbeddedNodes(ctx, typeName, args, set)
+	semanticArgs := semanticArgList(args["semantic"])
+	first := rootFirst(args, len(semanticArgs) > 0)
+	var records []*sectionRecord
+	var err error
+	switch {
+	case len(semanticArgs) > 0:
+		records, err = e.semanticEmbeddedNodes(ctx, semanticArgs, typeName, first)
+	case args["text"] != nil:
+		records, err = e.textEmbeddedNodes(ctx, stringValue(args["text"]), typeName, first)
+	default:
+		return e.indexedRootEmbeddedNodes(ctx, typeName, args, set)
+	}
+	if err != nil {
+		return rootPage[*sectionRecord]{}, err
+	}
+	limited, _ := args["__selectorCandidateLimit"].(bool)
+	candidateBound := limited && len(records) >= publicRootFirstMax
+	records, err = e.applyEmbeddedRootConstraints(ctx, records, args)
+	return rootPage[*sectionRecord]{records: records, candidateBound: candidateBound}, err
+}
+
+func (e *executor) applyEmbeddedRootConstraints(ctx context.Context, records []*sectionRecord, args map[string]any) ([]*sectionRecord, error) {
+	if args == nil {
+		return records, nil
+	}
+	if rawFilters := args["filters"]; rawFilters != nil {
+		filtered := records[:0]
+		for _, record := range records {
+			matches, err := e.sectionMatchesRootFilters(record, rawFilters)
+			if err != nil {
+				return nil, err
+			}
+			if matches {
+				filtered = append(filtered, record)
+			}
+		}
+		records = filtered
+	}
+	if rawSort := args["sort"]; rawSort != nil {
+		e.sortEmbeddedRootSections(ctx, records, rawSort)
+	}
+	if offset := intValue(args["offset"], 0); offset > 0 {
+		records = dropRootOffset(records, offset)
+	}
+	first := rootFirst(args, false)
+	if first > 0 && len(records) > first {
+		records = records[:first]
+	}
+	return records, nil
+}
+
+func (e *executor) projectEmbeddedRootRecordsIfNeeded(ctx context.Context, records []*sectionRecord, set ast.SelectionSet) error {
+	if len(records) == 0 {
+		return nil
+	}
+	needsProjection := make(map[string]bool)
+	for i, record := range records {
+		if record == nil {
+			continue
+		}
+		needed, checked := needsProjection[record.TypeName]
+		if !checked {
+			needed = e.ontologyNodeRootSelectionNeedsProjection(record.TypeName, set)
+			needsProjection[record.TypeName] = needed
+		}
+		if !needed {
+			continue
+		}
+		projection, err := e.projectSectionRecord(ctx, record)
+		if err != nil {
+			return err
+		}
+		if projection != nil {
+			records[i] = e.sectionRecordFromProjection(record.Note, projection)
+		}
+	}
+	return nil
 }
 
 func (e *executor) indexedRootEmbeddedNodes(ctx context.Context, typeName string, args map[string]any, set ast.SelectionSet) (rootPage[*sectionRecord], error) {
 	candidateBound := false
 	noteType := e.schema.Types[typeName]
-	if noteType == nil || noteType.Role != ontoschema.TypeRoleEmbeddedNode {
+	if noteType == nil && len(embeddedInterfaceRootTypes(e.schema, typeName)) == 0 || noteType != nil && noteType.Role != ontoschema.TypeRoleEmbeddedNode {
 		return rootPage[*sectionRecord]{}, nil
 	}
 	rootPlan := e.indexedOntologyNodeRootPlan(ctx, typeName, args)
@@ -72,16 +154,8 @@ func (e *executor) indexedRootEmbeddedNodes(ctx context.Context, typeName string
 		if first > 0 && len(records) > first {
 			records = records[:first]
 		}
-		if e.ontologyNodeRootSelectionNeedsProjection(typeName, set) {
-			for i, record := range records {
-				projection, err := e.projectSectionRecord(ctx, record)
-				if err != nil {
-					return rootPage[*sectionRecord]{}, err
-				}
-				if projection != nil {
-					records[i] = e.sectionRecordFromProjection(record.Note, projection)
-				}
-			}
+		if err := e.projectEmbeddedRootRecordsIfNeeded(ctx, records, set); err != nil {
+			return rootPage[*sectionRecord]{}, err
 		}
 		return rootPage[*sectionRecord]{records: records, candidateBound: candidateBound}, nil
 	}
@@ -119,16 +193,8 @@ func (e *executor) indexedRootEmbeddedNodes(ctx context.Context, typeName string
 	if first > 0 && len(records) > first {
 		records = records[:first]
 	}
-	if e.ontologyNodeRootSelectionNeedsProjection(typeName, set) {
-		for i, record := range records {
-			projection, err := e.projectSectionRecord(ctx, record)
-			if err != nil {
-				return rootPage[*sectionRecord]{}, err
-			}
-			if projection != nil {
-				records[i] = e.sectionRecordFromProjection(record.Note, projection)
-			}
-		}
+	if err := e.projectEmbeddedRootRecordsIfNeeded(ctx, records, set); err != nil {
+		return rootPage[*sectionRecord]{}, err
 	}
 	return rootPage[*sectionRecord]{records: records, candidateBound: candidateBound}, nil
 }

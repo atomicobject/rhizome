@@ -1,0 +1,4 @@
+description: Assess standalone Knowledge Base readiness and report any blockers or migration warnings
+run:
+  command: [node, "{module}/scripts/readiness.mjs"]
+timeout: 3m

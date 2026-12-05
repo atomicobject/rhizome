@@ -16,6 +16,7 @@
     "test:e2e": "playwright test",
     "test:e2e:agentic-engineering": "playwright test -c playwright.agentic-engineering.config.ts",
     "test:e2e:ao-kb": "playwright test -c playwright.ao-kb.config.ts",
+    "test:e2e:kb": "playwright test -c playwright.kb.config.ts",
     "generate:api": "openapi-typescript ../pkg/app/web/openapi.yaml -o src/api/generated.ts && oxfmt src/api/generated.ts"
   },
   "dependencies": {

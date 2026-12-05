@@ -489,13 +489,21 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 			} else {
 				args["first"] = fetchFirst
 			}
-			if noteType := e.schema.Types[typeName]; noteType != nil && noteType.Role == ontoschema.TypeRoleEmbeddedNode {
+			noteType := e.schema.Types[typeName]
+			isEmbeddedRoot := (noteType != nil && noteType.Role == ontoschema.TypeRoleEmbeddedNode) || (noteType == nil && len(embeddedInterfaceRootTypes(e.schema, typeName)) > 0)
+			if isEmbeddedRoot {
 				page, err := e.rootEmbeddedNodes(ctx, typeName, args, field.SelectionSet)
 				if err != nil {
 					e.addError(path, err.Error())
 					return nil, false
 				}
-				records, hasMore := pageTypedRootRecords(page.records, first, offset, false)
+				records, hasMore := pageTypedRootRecords(page.records, first, offset, selector)
+				if selector {
+					if err := e.projectEmbeddedRootRecordsIfNeeded(ctx, records, field.SelectionSet); err != nil {
+						e.addError(path, err.Error())
+						return nil, false
+					}
+				}
 				e.typedRootCoverage[path[len(path)-1]] = newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound)
 				return e.resolveSectionList(ctx, records, field.SelectionSet, path), true
 			}

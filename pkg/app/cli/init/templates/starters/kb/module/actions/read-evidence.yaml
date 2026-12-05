@@ -1,0 +1,7 @@
+description: Read archived KB raw evidence text without indexing it
+inputs:
+  path: { kind: string, required: true }
+  product: { kind: string }
+run:
+  command: [node, "{module}/scripts/read-evidence.mjs"]
+timeout: 10s

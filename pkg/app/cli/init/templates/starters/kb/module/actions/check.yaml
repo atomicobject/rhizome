@@ -1,0 +1,4 @@
+description: Check standalone Knowledge Base health, ontology collisions, model YAML parseability, and unmigrated ao-kb setup without changing files
+run:
+  command: [node, "{module}/scripts/check.mjs"]
+timeout: 3m

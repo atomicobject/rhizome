@@ -1,0 +1,220 @@
+apiVersion: rhizome.query-recipe.v1
+id: kb-claim-to-source
+name: Claim to source
+problem: Read ordered authored citations, recorded origin and locator, with corroboration separate.
+inputSpec:
+  mode: required_anchor
+  primaryInput: path
+  inputs:
+    - name: path
+      required: true
+      kind: string
+      description: Vault-relative KB record path in the selected product.
+query:
+  graphQL: |
+    query KBClaimToSource($path: String!) {
+      assertion(first: 1, path: $path) { kbId path provenanceSource provenanceLocator
+        sourcesSection { citations { recordedLink sources(first: 20) { kbId path sourcePaths locatorScheme } } }
+        connectionsSection { corroboratedBy { kbId path } } }
+    }
+outputContract:
+  expectedPaths:
+    - assertion.path
+  empty: No matching records; confirm the selected product, record path and index readiness.
+  partial: Lists are bounded; preserve unresolved references and disclose missing or ambiguous bindings. Narrow full pages before widening.
+  highVolume: Narrow the selected product and path; never silently treat a full page as complete.
+adaptationGuidance:
+  summary: Native @link lists follow authored record size and cannot be paged with first or count arguments. Preserve authored relationships, origin precedence, ordered citations and explicit query bounds.
+  rules:
+    - Use provenanceSource as origin when recorded, otherwise the first citation. Resolve logical IDs by exact kbId filters, never node(ref:).
+    - Preserve citation order and repeats. Empty sources may mean repeated unanchored occurrence ambiguity; resolve recordedLink target before calling it missing.
+    - Keep corroboration separate from origin and extraction. A missing locator means document-only evidence.
+tags:
+  - kb
+  - evidence
+---
+apiVersion: rhizome.query-recipe.v1
+id: kb-reverse-impact
+name: Reverse impact
+problem: Navigate incoming authored claims and a bounded artifact neighborhood; these links are navigation, not new evidence.
+inputSpec:
+  mode: required_anchor
+  primaryInput: path
+  inputs:
+    - name: path
+      required: true
+      kind: string
+      description: Vault-relative KB record path in the selected product.
+query:
+  graphQL: |
+    query KBReverseImpact($path: String!) {
+      assertion(first: 1, path: $path) {
+        kbId path
+        supportedBy(first: 50) { notePath } supportedByCount
+        dependedOnBy(first: 50) { notePath } dependedOnByCount
+        refinedBy(first: 50) { notePath } refinedByCount
+        supersededBy(first: 50) { notePath } supersededByCount
+        resolvedBy(first: 50) { notePath } resolvedByCount
+      }
+      node(ref: $path) {
+        neighborhood(direction: INBOUND, type: "Artifact", first: 100) {
+          truncated
+          edges { source { notePath } target { notePath } relation direction }
+          nodes { ... on Artifact { path supportedBy { path } } }
+        }
+        modelEvidence: neighborhood(direction: INBOUND, relation: "evidenced-by", first: 100) {
+          truncated
+          edges { relation target { notePath kind fragment nodeId typeName } }
+        }
+      }
+    }
+outputContract:
+  expectedPaths:
+    - node.neighborhood.truncated
+  empty: No matching records; confirm the selected product, record path and index readiness.
+  partial: Lists are bounded; preserve unresolved references and disclose missing or ambiguous bindings. Narrow full pages before widening.
+  highVolume: Narrow the selected product and path; never silently treat a full page as complete.
+adaptationGuidance:
+  summary: Native @link lists follow authored record size and cannot be paged with first or count arguments. Preserve authored relationships, origin precedence, ordered citations and explicit query bounds.
+  rules:
+    - Read incoming artifact edges using relation and direction; native INBOUND edges put the focus in source and the citing artifact in target. supportedBy distinguishes listed support from body references.
+    - modelEvidence lists product-model records whose declared evidence names the claim. Each target is one record, not its file; read it with kb-model-to-evidence. It is empty until model bindings are ready.
+    - Assertion reverse fields return declaring Connections sections; notePath identifies the claim. Label each relation separately.
+    - Inverse aliases and frontmatter declarations are not included by native reverse fields. This is partial navigation; use the shared relation adapter for complete normalized impact.
+    - Disclose neighborhood.truncated or any relation count above its first limit; narrow the query before claiming coverage.
+tags:
+  - kb
+  - evidence
+---
+apiVersion: rhizome.query-recipe.v1
+id: kb-concept-evidence
+name: Concept evidence
+problem: Read claims linking a concept and their ordered origin citations.
+inputSpec:
+  mode: required_anchor
+  primaryInput: path
+  inputs:
+    - name: path
+      required: true
+      kind: string
+      description: Vault-relative KB record path in the selected product.
+query:
+  graphQL: |
+    query KBConceptEvidence($path: String!) {
+      concept(first: 1, path: $path) {
+        kbId path
+        neighborhood(direction: INBOUND, type: "Assertion", first: 100) {
+          truncated
+          nodes { ... on Assertion {
+            kbId path provenanceSource provenanceLocator
+            sourcesSection { citations { recordedLink sources(first: 20) { kbId path sourcePaths locatorScheme } } }
+            connectionsSection { corroboratedBy { kbId path } }
+          } }
+        }
+      }
+    }
+outputContract:
+  expectedPaths:
+    - concept.path
+  empty: No matching records; confirm the selected product, record path and index readiness.
+  partial: Lists are bounded; preserve unresolved references and disclose missing or ambiguous bindings. Narrow full pages before widening.
+  highVolume: Narrow the selected product and path; never silently treat a full page as complete.
+adaptationGuidance:
+  summary: Native @link lists follow authored record size and cannot be paged with first or count arguments. Preserve authored relationships, origin precedence, ordered citations and explicit query bounds.
+  rules:
+    - Read the bounded incoming Assertion neighborhood; disclose truncated before claiming complete concept coverage.
+    - Concept membership includes every outgoing concept link; it is navigation, not evidential support.
+    - Use recorded provenanceSource before first-citation origin fallback and resolve IDs by exact kbId filters.
+    - Preserve repeated citations and resolve recordedLink when occurrence targets are empty.
+tags:
+  - kb
+  - evidence
+---
+apiVersion: rhizome.query-recipe.v1
+id: kb-artifact-evidence
+name: Artifact evidence
+problem: Read supporting and additional referenced claims with their ordered sources.
+inputSpec:
+  mode: required_anchor
+  primaryInput: path
+  inputs:
+    - name: path
+      required: true
+      kind: string
+      description: Vault-relative KB record path in the selected product.
+query:
+  graphQL: |
+    query KBArtifactEvidence($path: String!) {
+      artifact(first: 1, path: $path) {
+        path supportValues supportedBy { kbId path provenanceSource provenanceLocator
+        sourcesSection { citations { recordedLink sources(first: 20) { kbId path sourcePaths locatorScheme } } }
+        connectionsSection { corroboratedBy { kbId path } } }
+        additionalAssertionReferences(first: 50) { kbId path provenanceSource provenanceLocator
+        sourcesSection { citations { recordedLink sources(first: 20) { kbId path sourcePaths locatorScheme } } }
+        connectionsSection { corroboratedBy { kbId path } } } additionalAssertionReferencesCount
+      }
+    }
+outputContract:
+  expectedPaths:
+    - artifact.path
+  empty: No matching records; confirm the selected product, record path and index readiness.
+  partial: Lists are bounded; preserve unresolved references and disclose missing or ambiguous bindings. Narrow full pages before widening.
+  highVolume: Narrow the selected product and path; never silently treat a full page as complete.
+adaptationGuidance:
+  summary: Native @link lists follow authored record size and cannot be paged with first or count arguments. Preserve authored relationships, origin precedence, ordered citations and explicit query bounds.
+  rules:
+    - Combine supportedBy and additionalAssertionReferences for navigation, deduplicating by path while keeping the authored relation labels.
+    - supportValues holds the authored supported_by values in order; a value with no matching supportedBy claim is recorded but not resolved. Show its raw text rather than dropping it.
+    - References are navigation, never newly inferred evidence. Apply recorded-origin precedence and preserve citation order and repeats.
+    - For product-model records that rest on these claims, run kb-model-to-evidence on each claim; artifacts and model records are separate citers.
+tags:
+  - kb
+  - evidence
+---
+apiVersion: rhizome.query-recipe.v1
+id: kb-model-to-evidence
+name: Model to evidence
+problem: Read a product-model record's declared evidence with each claim's origin citation, or the model records that rest on a claim.
+inputSpec:
+  mode: required_anchor
+  primaryInput: path
+  inputs:
+    - name: path
+      required: true
+      kind: string
+      description: A model record locator (`<file>#record:v1:<digest>`) or a vault-relative assertion path in the selected product.
+query:
+  graphQL: |
+    query KBModelToEvidence($path: String!) {
+      node(ref: $path) {
+        __typename title path
+        workspace { fields { name values links { value resolved ref { notePath fragment } } } }
+        evidence: neighborhood(direction: OUTBOUND, relation: "evidenced-by", first: 50) {
+          truncated
+          nodes { ... on Assertion { kbId path updatedAt provenanceSource provenanceLocator
+            sourcesSection { citations { recordedLink sources(first: 20) { kbId path sourcePaths locatorScheme } } } } }
+        }
+        citedBy: neighborhood(direction: INBOUND, relation: "evidenced-by", first: 100) {
+          truncated
+          edges { target { notePath kind fragment nodeId typeName } }
+        }
+      }
+    }
+outputContract:
+  expectedPaths:
+    - node.evidence.truncated
+    - node.citedBy.truncated
+  empty: No matching record; confirm the locator, the selected product, ready model bindings and index readiness.
+  partial: Lists are bounded; preserve unresolved references and disclose missing or ambiguous bindings. Narrow full pages before widening.
+  highVolume: Narrow to one record or claim; never silently treat a full page as complete.
+adaptationGuidance:
+  summary: Model evidence is a native evidenced-by edge from the record to each claim, resolved by the claim's file stem, then its kbId, in the selected product. Authored order and repeats live in the record's declared evidence field links, not in the edge list.
+  rules:
+    - For a model record, read the declared order from the links of workspace field v_supported_5f_by (or v_rests_5f_on). Each link carries the authored value, whether it resolved, and the claim it resolved to (file stem first, then kbId). An unresolved value is missing, ambiguous, or in another product; never substitute another claim.
+    - Plain fields such as v_decision carry values but no links; a record citing a decision and no claim is decision-backed, not unsupported.
+    - Use provenanceSource as each claim's origin when recorded, otherwise the first citation. Preserve citation order and repeats; a missing locator means document-only evidence.
+    - For a claim, citedBy targets are the model records resting on it. Open each by notePath plus fragment. Until the platform returns fragments for incoming record endpoints, a nodeId record-v1-<digest> names fragment record:v1:<digest>; a record-pos-v1 target has no durable locator, so open its file instead.
+    - Compare each claim's updatedAt with the record file's synced date (AOKBModelFile) only to say knowledge was updated since sync; missing or incomparable dates are unknown.
+tags:
+  - kb
+  - evidence

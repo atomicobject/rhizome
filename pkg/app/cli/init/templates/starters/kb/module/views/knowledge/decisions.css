@@ -1,0 +1,198 @@
+/* Decisions: the tension list and its brief, claim sides, option lists, the question and decision
+   tables, and copied requests. Flat: hairlines and space, no cards. Red only for risk. */
+.ak-d-risk { color: var(--accent-ink); }
+.ak-d-muted { color: var(--text-muted); }
+.ak-d-b { font-weight: 600; }
+.ak-d-cnt { font: 12px var(--font-mono); color: var(--text-faint); font-weight: 400; }
+.ak-d-sub {
+  display: block;
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.ak-d-clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ak-d-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ak-d-linkbtn {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--link);
+  text-align: left;
+  cursor: pointer;
+}
+.ak-d-linkbtn:hover { text-decoration: underline; text-underline-offset: 2px; }
+.ak-d-req {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--bg-tint);
+  color: var(--text-muted);
+  font: 12px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ak-d-note {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: var(--bg-tint);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.ak-d-kv {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+.ak-d-kv dt { color: var(--text-muted); }
+.ak-d-kv dd { margin: 0; min-width: 0; }
+.ak-d-kv-narrow { grid-template-columns: 70px minmax(0, 1fr); margin: 0; }
+.ak-d-list { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; }
+
+/* Tensions & conflicts: list at the left, brief at the right. */
+.ak-d-md {
+  display: grid;
+  grid-template-columns: 276px minmax(0, 1fr);
+  gap: 0 28px;
+  align-items: start;
+}
+.ak-d-item {
+  appearance: none;
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--border-faint);
+  border-radius: 5px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ak-d-item:hover { background: var(--bg-tint); }
+.ak-d-item[aria-current="true"] { background: var(--surface-strong); }
+.ak-d-item-title { display: block; font-size: 14px; font-weight: 600; }
+.ak-d-item-marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.ak-d-fold { margin-top: 8px; }
+.ak-d-fold > summary { cursor: pointer; padding: 6px 0; font-size: 13px; color: var(--text-muted); }
+.ak-d-brief > * + * { margin-top: 16px; }
+.ak-d-brief-btns { margin-top: 10px; }
+.ak-d-brief > header h2 { margin: 0; font: 600 16px/1.3 var(--font-sans); color: var(--text); }
+.ak-d-sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 24px;
+}
+.ak-d-sides + .ak-d-sides { margin-top: 12px; }
+.ak-d-side { border-top: 2px solid var(--border-strong); padding-top: 4px; }
+.ak-d-claim { padding: 8px 0; border-bottom: 1px solid var(--border-faint); font-size: 14px; }
+.ak-d-claim:last-child { border-bottom: 0; }
+.ak-d-claim-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.ak-d-src { display: block; margin-top: 2px; font-size: 13px; color: var(--text-muted); }
+.ak-d-h3 { margin: 0 0 2px; font: 500 13px/1.3 var(--font-sans); color: var(--text-muted); }
+
+/* Options of a scope call, numbered; a tag marks the one the model suggests. */
+.ak-d-opts { margin: 0; padding: 0 0 0 20px; list-style: decimal outside; }
+.ak-d-opts li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-faint);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.ak-d-opts li::marker { color: var(--text-faint); font: 12px var(--font-mono); }
+.ak-d-opts li:last-child { border-bottom: 0; }
+.ak-d-opts li > .ak-tag { margin-left: 8px; }
+
+/* Rows: scope calls, what rests on a tension, answered questions, logged entries. */
+.ak-d-rows { list-style: none; margin: 0; padding: 0; }
+.ak-d-rows > li { padding: 8px 0; border-bottom: 1px solid var(--border-faint); font-size: 13px; }
+.ak-d-rows > li:last-child { border-bottom: 0; }
+.ak-d-rh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 14px; }
+.ak-d-rh > :last-child:not(:first-child) { margin-left: auto; }
+.ak-d-call {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 8px 28px;
+  margin: 6px 0 8px;
+}
+
+/* Tables: questions by who can answer, decision claims by date. */
+.ak-d-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+.ak-d-table thead th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 500;
+  color: var(--text-muted);
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+.ak-d-table td { padding: 7px 8px; border-bottom: 1px solid var(--border-faint); vertical-align: top; }
+.ak-d-table :is(th, td):first-child { padding-left: 0; }
+.ak-d-table :is(th, td):last-child { padding-right: 0; }
+.ak-d-table tbody tr:not(.ak-d-grp, .ak-d-draftrow):hover { background: var(--bg-tint); }
+/* Row titles open their record: ink, with the shared teal hover. */
+.ak-page .ak-d-table .link-title { font-size: 14px; }
+.ak-d-table input[type="checkbox"] { margin: 3px 0 0; }
+.ak-d-grp th { padding: 14px 0 6px; border-bottom: 1px solid var(--border); font-weight: 400; }
+.ak-d-grp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 13px; }
+.ak-d-grp-head b { font-weight: 600; color: var(--text); }
+.ak-d-grp-head > .ak-d-linkbtn { margin-left: auto; }
+.ak-d-nowrap { white-space: nowrap; }
+.ak-d-right { text-align: right; }
+.ak-d-agenda {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.ak-d-gates { display: grid; gap: 2px; }
+
+/* A drafted decision log entry, in the log's own format. */
+.ak-d-drawer { padding: 4px 0 10px; max-width: 860px; }
+.ak-d-draft {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 4px;
+  background: var(--bg-tint);
+  color: var(--text);
+  font: 12px/1.6 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@container knowledge (max-width: 860px) {
+  .ak-d-md,
+  .ak-d-sides,
+  .ak-d-call { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+}

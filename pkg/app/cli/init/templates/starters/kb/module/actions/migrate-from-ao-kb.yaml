@@ -1,0 +1,8 @@
+description: Detect and migrate an existing ao-kb setup in this repository to the standalone kb starter while preserving all authored vault content
+inputs:
+  apply: { kind: bool }
+  dry-run: { kind: bool }
+  json: { kind: bool }
+run:
+  command: [node, "{module}/scripts/migrate-from-ao-kb.mjs"]
+timeout: 2m

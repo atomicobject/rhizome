@@ -2,6 +2,7 @@ package noderead
 
 import (
 	"context"
+	"fmt"
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
@@ -211,6 +212,77 @@ func TestScopeGraphEmbeddedSourceIsEndpointScoped(t *testing.T) {
 	require.NotContains(t, pairs, "note:docs/spec.md|note:docs/parent-link.md|wikilink")
 }
 
+func TestScopeGraphStructuredRecordEndpointsHydrateRemoteTargets(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	root := t.TempDir()
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+
+	svcARef := ontology.NodeRef{NotePath: "model/services.yaml", Kind: ontology.NodeKindEmbedded, TypeName: "Service", NodeID: "record-v1-svca", Fragment: "record:v1:svca", Structural: "svca"}
+	svcBRef := ontology.NodeRef{NotePath: "model/services.yaml", Kind: ontology.NodeKindEmbedded, TypeName: "Service", NodeID: "record-v1-svcb", Fragment: "record:v1:svcb", Structural: "svcb"}
+	colRef := ontology.NodeRef{NotePath: "model/collections.yaml", Kind: ontology.NodeKindEmbedded, TypeName: "Collection", NodeID: "record-v1-col1", Fragment: "record:v1:col1", Structural: "col1"}
+	svcAID := ontology.OntologyNodeID(svcARef)
+	svcBID := ontology.OntologyNodeID(svcBRef)
+	colID := ontology.OntologyNodeID(colRef)
+
+	require.NoError(t, store.ReplaceOntologySnapshot(ctx, semdb.OntologySnapshot{
+		Edges: []semdb.OntologyEdgeRow{
+			{SrcPath: "model/services.yaml", SrcNodeID: svcARef.NodeID, RelationName: "calls", DstPath: "model/services.yaml", DstNodeID: svcBRef.NodeID, DstType: "Service", Provenance: "field", Structural: true},
+			{SrcPath: "model/services.yaml", SrcNodeID: svcARef.NodeID, RelationName: "owns", DstPath: "model/collections.yaml", DstNodeID: colRef.NodeID, DstType: "Collection", Provenance: "field", Structural: true},
+			{SrcPath: "model/services.yaml", SrcNodeID: svcARef.NodeID, RelationName: "evidence", DstPath: "docs/evidence.md", DstType: "Evidence", Provenance: "field", Structural: true},
+			{SrcPath: "model/services.yaml", SrcNodeID: svcBRef.NodeID, RelationName: "unrelated", DstPath: "docs/other.md", DstType: "Evidence", Provenance: "field", Structural: true},
+		},
+		SchemaState: semdb.OntologySchemaState{SchemaHash: "schema", NotesHash: "n1", LoadedAt: 1, Ready: true},
+	}))
+	require.NoError(t, store.ReplaceOntologyNodes(ctx, []string{"model/services.yaml", "model/collections.yaml"}, []readmodel.NodeRow{
+		{NodeID: svcAID, NotePath: "model/services.yaml", NodeRefJSON: mustNodeRefJSON(t, svcARef), NodeKind: string(ontology.NodeKindEmbedded), TypeName: "Service", Title: "Service A", DisplayLabel: "Service A", SourceLocator: "model/services.yaml#record:v1:svca", Fragment: "record:v1:svca", StructuralFingerprint: "svca", LocatorStatus: string(ontology.NodeLocatorLinkable), UpdatedAt: 1},
+		{NodeID: svcBID, NotePath: "model/services.yaml", NodeRefJSON: mustNodeRefJSON(t, svcBRef), NodeKind: string(ontology.NodeKindEmbedded), TypeName: "Service", Title: "Service B", DisplayLabel: "Service B", SourceLocator: "model/services.yaml#record:v1:svcb", Fragment: "record:v1:svcb", StructuralFingerprint: "svcb", LocatorStatus: string(ontology.NodeLocatorLinkable), UpdatedAt: 1},
+		{NodeID: colID, NotePath: "model/collections.yaml", NodeRefJSON: mustNodeRefJSON(t, colRef), NodeKind: string(ontology.NodeKindEmbedded), TypeName: "Collection", Title: "Orders", DisplayLabel: "Orders", SourceLocator: "model/collections.yaml#record:v1:col1", Fragment: "record:v1:col1", StructuralFingerprint: "col1", LocatorStatus: string(ontology.NodeLocatorLinkable), UpdatedAt: 1},
+	}))
+	require.NoError(t, store.ReplaceGraphDocEdgesForPath(ctx, "model/services.yaml", semdb.GraphDocEdgeKindWikilink, []string{"docs/host-noise.md"}))
+
+	for _, tc := range []struct {
+		name   string
+		source ontology.NodeRef
+	}{
+		{name: "full record ref with structural fingerprint", source: svcARef},
+		{name: "fragment-only record ref", source: ontology.NodeRef{NotePath: "model/services.yaml", Kind: ontology.NodeKindEmbedded, Fragment: "record:v1:svca"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scope := NewService(obsidian.VaultDefinition{Path: root}, nil, store, nil).NewScope(ScopeOptions{})
+			graph, err := scope.Graph(ctx, GraphRequest{
+				Sources: []ontology.NodeRef{tc.source},
+				Profile: GraphProfileOntologyNative,
+			})
+			require.NoError(t, err)
+
+			aEp := "embedded:" + svcAID
+			bEp := "embedded:" + svcBID
+			cEp := "embedded:" + colID
+			pairs := graphEdgePairKinds(graph.Edges)
+			require.Contains(t, pairs, aEp+"|"+bEp+"|ontology")
+			require.Contains(t, pairs, aEp+"|"+cEp+"|ontology")
+			require.Contains(t, pairs, aEp+"|note:docs/evidence.md|ontology")
+			require.Contains(t, pairs, "note:model/services.yaml|"+aEp+"|embeds")
+			require.NotContains(t, pairs, bEp+"|note:docs/other.md|ontology")
+			require.NotContains(t, pairs, "note:model/services.yaml|note:docs/host-noise.md|wikilink")
+
+			colNode := graphEndpointByID(graph.Nodes, cEp)
+			require.Equal(t, GraphEndpointEmbedded, colNode.Kind)
+			require.Equal(t, "Collection", colNode.TypeName)
+			require.Equal(t, "model/collections.yaml", colNode.NotePath)
+			require.Equal(t, "model/collections.yaml#record:v1:col1", colNode.SourceLocator)
+
+			bNode := graphEndpointByID(graph.Nodes, bEp)
+			require.Equal(t, GraphEndpointEmbedded, bNode.Kind)
+			require.Equal(t, "Service", bNode.TypeName)
+		})
+	}
+}
+
 func TestScopeGraphUnresolvedEndpointSourceDoesNotWidenScope(t *testing.T) {
 	t.Parallel()
 
@@ -359,4 +431,126 @@ func TestScopeGraphFactsIncludesCodeCodeEdgesOnlyWhenCallsIncluded(t *testing.T)
 	})
 	require.NoError(t, err)
 	require.Contains(t, graphFactPairKinds(withCalls.Edges), "code:pkg/b.go|code:pkg/a.go|calls")
+}
+
+type batchRecordingGraphStore struct {
+	ReadStore
+	selectorBatchSizes []int
+}
+
+func (s *batchRecordingGraphStore) GraphOntologyNodes(ctx context.Context, query readmodel.GraphNodeQuery) ([]readmodel.GraphNodeRow, error) {
+	if len(query.EndpointSelectors) > 0 {
+		s.selectorBatchSizes = append(s.selectorBatchSizes, len(query.EndpointSelectors))
+	}
+	return s.ReadStore.GraphOntologyNodes(ctx, query)
+}
+
+func TestScopeGraphHydratesLargeReferencedEndpointBatchesWithoutSQLiteErrors(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	root := t.TempDir()
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+
+	const remoteCount = 1050
+	srcRef := ontology.NodeRef{
+		NotePath:   "model/hub.yaml",
+		Kind:       ontology.NodeKindEmbedded,
+		TypeName:   "Service",
+		NodeID:     "record-v1-hub",
+		Fragment:   "record:v1:hub",
+		Structural: "hub",
+	}
+	srcID := ontology.OntologyNodeID(srcRef)
+
+	edges := make([]semdb.OntologyEdgeRow, 0, remoteCount)
+	remoteNodes := make([]readmodel.NodeRow, 0, remoteCount)
+	expectedTargets := make([]string, 0, remoteCount)
+	for i := 0; i < remoteCount; i++ {
+		rawID := fmt.Sprintf("record-v1-target-%04d", i)
+		frag := fmt.Sprintf("record:v1:target-%04d", i)
+		structural := fmt.Sprintf("target-%04d", i)
+		dstRef := ontology.NodeRef{
+			NotePath:   "model/targets.yaml",
+			Kind:       ontology.NodeKindEmbedded,
+			TypeName:   "Collection",
+			NodeID:     rawID,
+			Fragment:   frag,
+			Structural: structural,
+		}
+		dstID := ontology.OntologyNodeID(dstRef)
+		expectedTargets = append(expectedTargets, "embedded:"+dstID)
+		edges = append(edges, semdb.OntologyEdgeRow{
+			SrcPath:      "model/hub.yaml",
+			SrcNodeID:    srcRef.NodeID,
+			RelationName: "owns",
+			DstPath:      "model/targets.yaml",
+			DstNodeID:    dstRef.NodeID,
+			DstType:      "Collection",
+			Provenance:   "field",
+			Structural:   true,
+		})
+		remoteNodes = append(remoteNodes, readmodel.NodeRow{
+			NodeID:                dstID,
+			NotePath:              "model/targets.yaml",
+			NodeRefJSON:           mustNodeRefJSON(t, dstRef),
+			NodeKind:              string(ontology.NodeKindEmbedded),
+			TypeName:              "Collection",
+			Title:                 fmt.Sprintf("Target %04d", i),
+			DisplayLabel:          fmt.Sprintf("Target %04d", i),
+			SourceLocator:         "model/targets.yaml#" + frag,
+			Fragment:              frag,
+			StructuralFingerprint: structural,
+			LocatorStatus:         string(ontology.NodeLocatorLinkable),
+			UpdatedAt:             1,
+		})
+	}
+
+	require.NoError(t, store.ReplaceOntologySnapshot(ctx, semdb.OntologySnapshot{
+		Edges:       edges,
+		SchemaState: semdb.OntologySchemaState{SchemaHash: "schema", NotesHash: "n1", LoadedAt: 1, Ready: true},
+	}))
+	require.NoError(t, store.ReplaceOntologyNodes(ctx, []string{"model/hub.yaml"}, []readmodel.NodeRow{
+		{
+			NodeID:                srcID,
+			NotePath:              "model/hub.yaml",
+			NodeRefJSON:           mustNodeRefJSON(t, srcRef),
+			NodeKind:              string(ontology.NodeKindEmbedded),
+			TypeName:              "Service",
+			Title:                 "Hub",
+			DisplayLabel:          "Hub",
+			SourceLocator:         "model/hub.yaml#record:v1:hub",
+			Fragment:              "record:v1:hub",
+			StructuralFingerprint: "hub",
+			LocatorStatus:         string(ontology.NodeLocatorLinkable),
+			UpdatedAt:             1,
+		},
+	}))
+	require.NoError(t, store.ReplaceOntologyNodes(ctx, []string{"model/targets.yaml"}, remoteNodes))
+
+	recordingStore := &batchRecordingGraphStore{ReadStore: store}
+	scope := NewService(obsidian.VaultDefinition{Path: root}, nil, recordingStore, nil).NewScope(ScopeOptions{})
+	graph, err := scope.Graph(ctx, GraphRequest{
+		Sources: []ontology.NodeRef{srcRef},
+		Profile: GraphProfileOntologyNative,
+		Limit:   remoteCount + 10,
+	})
+	require.NoError(t, err)
+
+	// First call loads the single source endpoint; remote hydration chunks 1050 targets into batches of at most 200.
+	require.Equal(t, []int{1, 200, 200, 200, 200, 200, 50}, recordingStore.selectorBatchSizes)
+
+	nodesByID := make(map[string]GraphEndpoint, len(graph.Nodes))
+	for _, node := range graph.Nodes {
+		nodesByID[node.ID] = node
+	}
+	for _, targetID := range expectedTargets {
+		target, ok := nodesByID[targetID]
+		require.True(t, ok, "missing hydrated remote endpoint %s", targetID)
+		require.Equal(t, GraphEndpointEmbedded, target.Kind)
+		require.Equal(t, "Collection", target.TypeName)
+		require.Equal(t, "model/targets.yaml", target.NotePath)
+	}
 }

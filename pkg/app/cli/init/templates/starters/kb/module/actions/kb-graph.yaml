@@ -1,0 +1,40 @@
+description: Maintain, query, traverse, cite, and audit the KB YAML modeling graph atomically without requiring Rhizome indexing
+inputs:
+  command: {kind: string}
+  file: {kind: string}
+  input: {kind: string}
+  batch: {kind: bool}
+  expected-hash: {kind: string}
+  recompute-hashes: {kind: bool}
+  id: {kind: string}
+  from: {kind: string}
+  predicate: {kind: string}
+  to: {kind: string}
+  kind: {kind: string}
+  headline: {kind: string}
+  statement: {kind: string}
+  confidence: {kind: string}
+  old: {kind: string}
+  new: {kind: string}
+  reason: {kind: string}
+  text: {kind: string}
+  type: {kind: string}
+  status: {kind: string}
+  hops: {kind: int}
+  depth: {kind: int}
+  direction: {kind: string}
+  product: {kind: string}
+  source: {kind: string}
+  locator: {kind: string}
+  verify-quotes: {kind: bool}
+  model-only: {kind: bool}
+  packet: {kind: bool}
+  packet-only: {kind: bool}
+  emit-judge-packet: {kind: string}
+  verbose: {kind: bool}
+  limit: {kind: int}
+  focus: {kind: string}
+  audience: {kind: string}
+run:
+  command: [node, "{module}/scripts/kb-graph.mjs"]
+timeout: 3m

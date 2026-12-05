@@ -26,7 +26,7 @@ func (e *executor) ontologyQueryPlan(ctx context.Context, args map[string]any) O
 		First:      first,
 	}
 	noteType := e.schema.Types[typeName]
-	interfaceTypes := noteInterfaceRootTypes(e.schema, typeName)
+	interfaceTypes := interfaceRootTypes(e.schema, typeName)
 	if noteType == nil && len(interfaceTypes) == 0 {
 		plan.Warnings = append(plan.Warnings, diag.Warning{Code: "unknown_type", Message: fmt.Sprintf("ontology type %q is not defined", typeName)})
 		return plan

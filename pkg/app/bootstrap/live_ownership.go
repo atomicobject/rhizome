@@ -294,6 +294,10 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 			fullDiscovery = true
 			selectionChanged = true
 			indexingperf.AddCount(ctx, indexingperf.WatcherSelectionConfigReload, 1)
+		} else if effect.refreshOntology {
+			if err := w.refreshOntologySelection(); err != nil {
+				return err
+			}
 		}
 		return nil
 	}

@@ -280,7 +280,7 @@ func TestCoreSkillCreatorStaysTokenDense(t *testing.T) {
 
 func TestSkillTemplateReferencesAndRecipesAreReachable(t *testing.T) {
 	recipes := map[string]bool{}
-	for _, template := range []string{templateCore, templateActionItems, templateAgenticEngineering, templateComplexDomain, "ao-kb", "legacy-assessment"} {
+	for _, template := range []string{templateCore, templateActionItems, templateAgenticEngineering, templateComplexDomain, "ao-kb", "kb", "legacy-assessment"} {
 		for id := range starterQueryRecipeIDs(t, template) {
 			recipes[id] = true
 		}
@@ -293,7 +293,7 @@ func TestSkillTemplateReferencesAndRecipesAreReachable(t *testing.T) {
 	require.NotEmpty(t, strings.TrimSpace(string(evidence.Content)))
 	requireReachableSkillBundle(t, coreSkills, recipes)
 
-	for _, template := range []string{templateActionItems, templateAgenticEngineering, templateComplexDomain, "ao-kb", "legacy-assessment"} {
+	for _, template := range []string{templateActionItems, templateAgenticEngineering, templateComplexDomain, "ao-kb", "kb", "legacy-assessment"} {
 		skills, err := loadStarterSkillTemplates(template)
 		require.NoError(t, err)
 		requireReachableSkillBundle(t, skills, recipes)
@@ -465,6 +465,7 @@ func TestStarterTemplateScaffoldsHaveNoCrossTemplateConflicts(t *testing.T) {
 	type plannedFile struct {
 		template string
 		content  []byte
+		legacy   bool
 	}
 	plans := make(map[string][]plannedFile)
 
@@ -481,10 +482,11 @@ func TestStarterTemplateScaffoldsHaveNoCrossTemplateConflicts(t *testing.T) {
 		for _, file := range moduleFiles {
 			// The flat path is where migration finds the copy init installed
 			// before modules, so it must name one starter's file too.
-			for _, target := range []string{file.target, file.legacy} {
-				if target != "" {
-					plans[target] = append(plans[target], plannedFile{template: template, content: file.content})
-				}
+			if file.target != "" {
+				plans[file.target] = append(plans[file.target], plannedFile{template: template, content: file.content})
+			}
+			if file.legacy != "" {
+				plans[file.legacy] = append(plans[file.legacy], plannedFile{template: template, content: file.content, legacy: true})
 			}
 		}
 
@@ -501,12 +503,21 @@ func TestStarterTemplateScaffoldsHaveNoCrossTemplateConflicts(t *testing.T) {
 		if len(planned) < 2 {
 			continue
 		}
-		baseline := planned[0].content
-		for _, other := range planned[1:] {
-			if !bytes.Equal(baseline, other.content) {
+		for i := 0; i < len(planned); i++ {
+			for j := i + 1; j < len(planned); j++ {
+				a, b := planned[i], planned[j]
+				if bytes.Equal(a.content, b.content) {
+					continue
+				}
+				// `kb` is a post-modules standalone replacement for `ao-kb` and never
+				// coexists with it or ships pre-module flat copies, so their shared
+				// flat-layout migration paths are not a cross-template conflict.
+				if a.legacy && b.legacy && ((a.template == "ao-kb" && b.template == "kb") || (a.template == "kb" && b.template == "ao-kb")) {
+					continue
+				}
 				conflicts = append(conflicts, fmt.Sprintf(
 					"%s: templates %s and %s write different content",
-					target, planned[0].template, other.template,
+					target, a.template, b.template,
 				))
 				break
 			}
@@ -632,6 +643,7 @@ func TestCoreRhizomeSkillNamesNoBundledStarter(t *testing.T) {
 	}
 	sort.Strings(terms)
 
+	kbStarterPattern := regexp.MustCompile(`\bkb\b`)
 	skills, err := loadSkillTemplates()
 	require.NoError(t, err)
 	checked := 0
@@ -643,8 +655,14 @@ func TestCoreRhizomeSkillNamesNoBundledStarter(t *testing.T) {
 			if strings.HasPrefix(file.Path, "references/custom-views/") {
 				continue
 			}
-			content := strings.ToLower(string(file.Content))
+			raw := string(file.Content)
+			content := strings.ToLower(raw)
 			for _, term := range terms {
+				if term == "kb" {
+					// Match lowercase standalone word `kb` so kilobyte units ("10 KB") and substrings ("checkbox") do not false-positive.
+					require.Falsef(t, kbStarterPattern.MatchString(raw), "core skill file %s names bundled starter %q", file.Path, term)
+					continue
+				}
 				require.Falsef(t, strings.Contains(content, term), "core skill file %s names bundled starter %q", file.Path, term)
 			}
 			checked++

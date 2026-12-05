@@ -113,11 +113,11 @@ func graphEndpointSelectorEdgeCondition(selector readmodel.GraphEndpointSelector
 		return "", nil
 	}
 	if srcCondition != "" {
-		conditions = append(conditions, fmt.Sprintf("EXISTS (SELECT 1 FROM ontology_nodes src_node WHERE src_node.node_id = ontology_edges.src_node_id AND %s)", srcCondition))
+		conditions = append(conditions, fmt.Sprintf("EXISTS (SELECT 1 FROM ontology_nodes src_node WHERE ontology_edges.src_node_id <> '' AND (src_node.node_id = ontology_edges.src_node_id OR (src_node.note_path = ontology_edges.src_path AND json_extract(src_node.node_ref_json, '$.nodeId') = ontology_edges.src_node_id)) AND %s)", srcCondition))
 		args = append(args, srcArgs...)
 	}
 	if dstCondition != "" {
-		conditions = append(conditions, fmt.Sprintf("EXISTS (SELECT 1 FROM ontology_nodes dst_node WHERE dst_node.node_id = ontology_edges.dst_node_id AND %s)", dstCondition))
+		conditions = append(conditions, fmt.Sprintf("EXISTS (SELECT 1 FROM ontology_nodes dst_node WHERE ontology_edges.dst_node_id <> '' AND (dst_node.node_id = ontology_edges.dst_node_id OR (dst_node.note_path = ontology_edges.dst_path AND json_extract(dst_node.node_ref_json, '$.nodeId') = ontology_edges.dst_node_id)) AND %s)", dstCondition))
 		args = append(args, dstArgs...)
 	}
 	return strings.Join(conditions, " OR "), args

@@ -1,0 +1,14 @@
+apiVersion: rhizome.view.v1
+id: kb.decisions
+name: Decisions
+source:
+  kind: custom
+  entry: decisions.tsx
+mount:
+  kind: standalone
+  group: Knowledge Base
+  order: 15
+params:
+  - { name: tab, kind: string, default: tensions }
+  - { name: item, kind: string }
+  - { name: product, kind: string }

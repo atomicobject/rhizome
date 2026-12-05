@@ -1,0 +1,4 @@
+description: Index the Knowledge Base markdown spine and YAML model graph through Rhizome
+run:
+  command: [node, "{module}/scripts/index.mjs"]
+timeout: 5m
