@@ -65,6 +65,14 @@ Following a 3-round Technical Plan Council and a dedicated Graph-First + AI-Main
 - Rewriting the `agentic-engineering` starter to depend on `ao-kb` in this effort (we design `codeRefs`/`KbCheck` cleanly for that future horizon and capture it as a follow-up).
 - Shipping unreviewed live TSX UX views without **Claude Opus 5.5 (High)** UX approval.
 
+## Requirements
+
+- **Strictly-general Go engine upgrades:** `localGraph` MUST preserve `RECORD` endpoints and hydrate referenced targets in bounded SQLite batches; `text:` (BM25 over `ontology_record` FTS5) and `semantic:` (vector survey over `ontology_node`) MUST be exposed on `RECORD` roots and homogeneous `RECORD` interfaces without leaking `ao-kb`-specific logic into Go or exposing `text:`/`semantic:` on Markdown `SECTION` roots.
+- **Hybrid ontology & toolkit compatibility:** Existing `Source`, `Assertion`, `Concept`, and `Artifact` Markdown spine contracts MUST remain untouched and 100% backward-compatible with `atomic-ai-prompt-toolkit` vaults while adding the 6 YAML `RECORD` types (`KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck`), 3 interfaces (`KbEndpoint`, `KbEvidence`, `KbGraphRecord`), 10-line Tier 2 project-local `RECORD` extension path, and zero collisions across all 6 Rhizome starters.
+- **Native setup & product isolation:** `rzm ao-kb refresh-bindings --native true` MUST initialize standalone vaults without `.kb/config/vault.md` or `uv`, automatically register `model/**/*.yaml` (and `products/<slug>/model/**/*.yaml` in product mode) in `notes.includes`, expand citable raw evidence extensions with exact AO SHA-256 `quote_hash` parity, and enforce selected-product isolation across reads and writes.
+- **Deterministic AI maintenance & standalone fallback:** `kb-graph.mjs` MUST enforce per-file atomic locking across revision check and rename, reject unsupported YAML constructs before rewriting, validate STRICT targets (`$fileStem` before `aoId`), support zero-Rhizome `query`/`traverse`/`audit`, and emit bounded `JudgePacket` payloads alongside `verify-quotes.mjs`, 6 modeling recipes, 5 code-mode reads, and the outcome-driven `ao-kb` skill.
+- **Epistemic honesty & UX governance:** Every view, read script, and report MUST preserve `SPEC-0135 R1` (authored truth vs deterministic computed checks vs Agent-as-Judge findings; explicit missing/truncated read reporting), ship live TSX UI additions only after **Claude Opus 5.5 (High)** approval, and document proof in a multi-page HTML Executive Review Report.
+
 ---
 
 ## User Stories

@@ -76,7 +76,7 @@ Always run verification immediately after the Reduce batch:
 3. **Rhizome index & strict ontology validation (when `rzm` is available):**
    ```bash
    node .rhizome/modules/ao-kb/bindings/cli.mjs index
-   rzm validate --check ontology
+   rzm validate ontology
    ```
 
 ## 4. Exact Resume / Replay Protocol (Interrupted Workers)

@@ -59,7 +59,7 @@ It immediately plugs into `KbClaim.subjects`/`objects`/`evidence`, `KbCheck.subj
 Verify after editing `.rhizome/ontology/project.graphql`:
 
 ```bash
-rzm validate --check ontology
+rzm validate ontology
 node .rhizome/modules/ao-kb/bindings/cli.mjs index
 ```
 

@@ -14,15 +14,15 @@ import (
 )
 
 type BuildResult struct {
-	Schema           *ontoschema.Schema
-	NotesHash        string
-	Assessments      []NoteAssessment
-	AssessmentRows   []semdb.OntologyNoteAssessmentRow
-	NoteStates       []semdb.OntologyNoteStateRow
-	NoteTypes        []semdb.OntologyNoteTypeRow
-	Edges            []semdb.OntologyEdgeRow
-	TypePolicies     []semdb.OntologyTypePolicyRow
-	ValidationIssues []ValidationIssue
+	Schema            *ontoschema.Schema
+	NotesHash         string
+	Assessments       []NoteAssessment
+	AssessmentRows    []semdb.OntologyNoteAssessmentRow
+	NoteStates        []semdb.OntologyNoteStateRow
+	NoteTypes         []semdb.OntologyNoteTypeRow
+	Edges             []semdb.OntologyEdgeRow
+	TypePolicies      []semdb.OntologyTypePolicyRow
+	ValidationIssues  []ValidationIssue
 	NodePaths         []string
 	Nodes             []readmodel.NodeRow
 	NodeFieldValues   []readmodel.FieldValueRow

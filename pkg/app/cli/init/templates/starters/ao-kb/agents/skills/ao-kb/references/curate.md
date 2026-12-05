@@ -72,6 +72,6 @@ After any curation batch:
 3. When `rzm` is available, reindex and validate strict ontology references:
    ```bash
    node .rhizome/modules/ao-kb/bindings/cli.mjs index
-   rzm validate --check ontology
+   rzm validate ontology
    ```
    Confirm `rzm ao-kb check` reports `bindingsReady: true` and `indexReady: true`.
