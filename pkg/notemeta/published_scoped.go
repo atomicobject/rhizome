@@ -37,6 +37,56 @@ func (b PublishedBaseline) Row(path string) (semdb.NoteMetadataRow, bool) {
 	return row, ok
 }
 
+// Aliases returns a copy of the pre-transition aliases captured in baseline.
+func (b PublishedBaseline) Aliases() map[string][]string {
+	if len(b.aliases) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(b.aliases))
+	for notePath, vals := range b.aliases {
+		out[notePath] = append([]string(nil), vals...)
+	}
+	return out
+}
+
+// LinkTopologyChanges compares the pre-transition baseline paths and aliases
+// against the post-commit note paths and aliases. When the baseline was
+// ineligible (cold start, recovery, or invalidated metadata), fullRebuild is
+// true. Otherwise affectedKeys lists only the normalized lookup keys for
+// created, deleted, or alias-modified notes.
+func (b PublishedBaseline) LinkTopologyChanges(currentPaths []string, currentAliases map[string][]string) (affectedKeys []string, fullRebuild bool) {
+	if !b.eligible {
+		return nil, true
+	}
+	oldSet := make(map[string]struct{}, len(b.paths))
+	for _, p := range b.paths {
+		oldSet[p] = struct{}{}
+	}
+	newSet := make(map[string]struct{}, len(currentPaths))
+	for _, p := range currentPaths {
+		newSet[p] = struct{}{}
+	}
+	var changedPaths []string
+	for p := range newSet {
+		if _, existed := oldSet[p]; !existed {
+			changedPaths = append(changedPaths, p)
+			continue
+		}
+		if !equalStringSets(b.aliases[p], currentAliases[p]) {
+			changedPaths = append(changedPaths, p)
+		}
+	}
+	for p := range oldSet {
+		if _, exists := newSet[p]; !exists {
+			changedPaths = append(changedPaths, p)
+		}
+	}
+	if len(changedPaths) == 0 {
+		return nil, false
+	}
+	return topologyLookupKeys(changedPaths, b.aliases, currentAliases), false
+}
+
 func (i Indexer) CapturePublishedBaseline(ctx context.Context, vaultDef obsidian.VaultDefinition, store Store) (PublishedBaseline, error) {
 	if store == nil {
 		return PublishedBaseline{}, fmt.Errorf("note metadata store is required")

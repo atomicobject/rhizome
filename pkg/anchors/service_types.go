@@ -171,6 +171,13 @@ func WithCodeDocLinker(linker CodeDocLinker) ServiceOption {
 	}
 }
 
+// CodeDocLinkInputsLinker is an optional extension of CodeDocLinker that
+// extracts both resolved code-to-note DocLinks and normalized candidate lookup
+// keys in a single scan of a code file.
+type CodeDocLinkInputsLinker interface {
+	LinksAndInputsForCode(path string, content []byte, fc FileContext) ([]DocLink, []string)
+}
+
 // WithWriteAccess enables index updates (RecomputeAnchorScopes, RebuildAllCallEdges,
 // background warming). By default, services are read-only; use this for indexing
 // commands and the live watcher runtime that need to modify the index.
@@ -299,4 +306,52 @@ func (s *indexSignals) AddPair(pkg, name string) {
 		s.symPairs = make(map[string]struct{})
 	}
 	s.symPairs[pkg+"\x00"+name] = struct{}{}
+}
+
+type fileSummaryBatchStore interface {
+	ReplaceFileSummariesBatch(ctx context.Context, summaries []FileSummary) error
+}
+
+type intelCodeBatchStore interface {
+	ReplaceIntelCodeFilesBatch(ctx context.Context, reps []IntelCodeFileReplace) error
+}
+
+type intelDocBatchStore interface {
+	ReplaceIntelDocSectionsBatch(ctx context.Context, reps []IntelDocReplace) error
+}
+
+type docLinksBatchStore interface {
+	ReplaceDocLinksForPathsBatch(ctx context.Context, batches []DocLinksBatch) error
+}
+
+type docLinksWithInputsStore interface {
+	ReplaceDocLinksWithInputsForPath(ctx context.Context, srcPath string, links []DocLink, inputKeys []string) error
+}
+
+type rationaleStore interface {
+	ReplaceRationaleForPath(ctx context.Context, path string, rationales []Rationale) error
+}
+
+type RationaleBatch struct {
+	Path       string
+	Rationales []Rationale
+}
+
+type CodePersistenceBatch struct {
+	Summaries               []FileSummary
+	Metas                   []FileMeta
+	SymbolRefBatches        map[string][]SymbolRefRow
+	ImportRefBatches        map[string][]ImportRefRow
+	ModuleDefBatches        map[string][]ModuleDefRow
+	ExternalEvidenceBatches map[string]ExternalEvidenceBatch
+	IntelReps               []IntelCodeFileReplace
+	RationaleBatches        []RationaleBatch
+}
+
+type codeIndexPersistenceBatchStore interface {
+	ApplyCodePersistenceBatch(ctx context.Context, batch CodePersistenceBatch) error
+}
+
+type externalEvidenceBatchStore interface {
+	ReplaceExternalEvidenceForPathsBatch(ctx context.Context, batches map[string]ExternalEvidenceBatch) error
 }

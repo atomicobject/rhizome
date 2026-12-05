@@ -15,8 +15,10 @@ import (
 )
 
 type EnsureResult struct {
-	NotesHash string
-	Dirty     bool
+	NotesHash        string
+	Dirty            bool
+	AffectedLinkKeys []string
+	FullLinkRebuild  bool
 }
 
 const noteMetadataIndexerVersion = "16"

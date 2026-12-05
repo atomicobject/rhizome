@@ -128,6 +128,7 @@ func mergeLocalCodeToAnchorConfig(base codeanchor.Config, local LocalCodeConfig)
 	}
 
 	applyAutomaticCodeScope(&result, local)
+	result.CodeRefIncludes, result.CodeRefExcludes = NormalizeCodeRefPatterns(LocalConfig{Code: local})
 	return result
 }
 

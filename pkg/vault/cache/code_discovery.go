@@ -3,9 +3,9 @@ package cache
 import (
 	"io/fs"
 	"os"
-	"path"
 	"strings"
 
+	"github.com/atomicobject/rhizome/pkg/vault/coderefs"
 	"github.com/bmatcuk/doublestar/v4"
 )
 
@@ -19,7 +19,7 @@ func (s *Service) discoverCodeFiles() ([]string, error) {
 }
 
 func (s *Service) discoverCodeFilesIn(fsys fs.FS) ([]string, error) {
-	fsys = codeDiscoveryFS{FS: fsys, skipDirectory: s.skipCodeDiscoveryDirectory}
+	fsys = coderefs.NewDiscoveryFSWithSkip(fsys, s.skipCodeDiscoveryDirectory)
 	var codeFiles []string
 	seen := make(map[string]struct{})
 
@@ -68,35 +68,6 @@ func (s *Service) discoverCodeFilesIn(fsys fs.FS) ([]string, error) {
 	}
 
 	return codeFiles, nil
-}
-
-// Keep glob and symlink behavior, but prune excluded trees before Glob reads
-// them. Filtering the final matches makes every extension walk build caches
-// and dependencies before the first note workspace can use the vault cache.
-type codeDiscoveryFS struct {
-	fs.FS
-	skipDirectory func(string) bool
-}
-
-func (f codeDiscoveryFS) Stat(name string) (fs.FileInfo, error) {
-	return fs.Stat(f.FS, name)
-}
-
-func (f codeDiscoveryFS) ReadDir(name string) ([]fs.DirEntry, error) {
-	if f.skipDirectory(name) {
-		return nil, nil
-	}
-	entries, err := fs.ReadDir(f.FS, name)
-	if err != nil {
-		return nil, err
-	}
-	kept := make([]fs.DirEntry, 0, len(entries))
-	for _, entry := range entries {
-		if !entry.IsDir() || !f.skipDirectory(path.Join(name, entry.Name())) {
-			kept = append(kept, entry)
-		}
-	}
-	return kept, nil
 }
 
 func (s *Service) skipCodeDiscoveryDirectory(name string) bool {

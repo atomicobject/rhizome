@@ -17,6 +17,14 @@ type DocLink struct {
 	UpdatedAt int64
 }
 
+// DocLinksBatch groups doc links and optional candidate target lookup keys by
+// source path for batch operations.
+type DocLinksBatch struct {
+	SrcPath   string
+	Links     []DocLink
+	InputKeys []string
+}
+
 // CodeDocLinker produces doc links during ingest.
 type CodeDocLinker interface {
 	LinksForCode(path string, content []byte, fc FileContext) []DocLink

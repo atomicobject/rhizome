@@ -6,38 +6,58 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/atomicobject/rhizome/pkg/anchors"
+	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
+	"github.com/atomicobject/rhizome/pkg/paths"
 )
 
-// ReplaceDocLinksForPath replaces doc_links rows for a given source path.
-func (s *Store) ReplaceDocLinksForPath(ctx context.Context, srcPath string, links []codeanchor.DocLink) error {
-	ctx = indexingperf.WithOp(ctx, "intel.replace_doc_links")
-	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM doc_links WHERE src_path = ?`, srcPath); err != nil {
-			return err
-		}
-		if len(links) == 0 {
-			return nil
-		}
-		stmt, err := tx.PrepareContext(ctx, `
-			INSERT OR REPLACE INTO doc_links (src_type, src_path, src_id, dst_kind, dst_id, dst_path, lang, label, snippet, meta_json, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`)
-		if err != nil {
-			return err
-		}
-		defer stmt.Close()
-		for _, l := range links {
-			if _, err := stmt.ExecContext(ctx, l.SrcType, l.SrcPath, l.SrcID, l.DstKind, l.DstID, l.DstPath, l.Lang, l.Label, l.Snippet, l.MetaJSON, l.UpdatedAt); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+func deleteDocLinksAndInputsBySrcPathTx(ctx context.Context, tx *sql.Tx, srcPath string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM doc_links WHERE src_path = ?`, srcPath); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM code_link_inputs WHERE src_path = ?`, srcPath); err != nil {
+		return err
+	}
+	return nil
 }
 
-// ReplaceDocLinksForPathsBatch replaces doc_links rows for multiple source paths in a single transaction.
+func insertCodeLinkInputsTx(ctx context.Context, tx *sql.Tx, srcPath string, keys []string) error {
+	if srcPath == "" || len(keys) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(keys))
+	values := make([][]any, 0, len(keys))
+	for _, raw := range keys {
+		key := paths.LinkKey(strings.TrimSpace(raw))
+		if key == "" {
+			continue
+		}
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		values = append(values, []any{srcPath, key})
+	}
+	return execValuesBatch(ctx, tx, `INSERT OR IGNORE INTO code_link_inputs(src_path, lookup_key) VALUES`, values, 2, "")
+}
+
+// ReplaceDocLinksForPath replaces doc_links rows (and clears code_link_inputs) for a given source path.
+func (s *Store) ReplaceDocLinksForPath(ctx context.Context, srcPath string, links []codeanchor.DocLink) error {
+	return s.ReplaceDocLinksWithInputsForPath(ctx, srcPath, links, nil)
+}
+
+// ReplaceDocLinksWithInputsForPath atomically replaces doc_links and
+// code_link_inputs rows for a single source path.
+func (s *Store) ReplaceDocLinksWithInputsForPath(ctx context.Context, srcPath string, links []codeanchor.DocLink, inputKeys []string) error {
+	return s.ReplaceDocLinksForPathsBatch(ctx, []codeanchor.DocLinksBatch{{
+		SrcPath:   srcPath,
+		Links:     links,
+		InputKeys: inputKeys,
+	}})
+}
+
+// ReplaceDocLinksForPathsBatch replaces doc_links and code_link_inputs rows for
+// multiple source paths in a single transaction.
 func (s *Store) ReplaceDocLinksForPathsBatch(ctx context.Context, batches []codeanchor.DocLinksBatch) error {
 	if len(batches) == 0 {
 		return nil
@@ -54,13 +74,16 @@ func (s *Store) ReplaceDocLinksForPathsBatch(ctx context.Context, batches []code
 		defer stmt.Close()
 
 		for _, batch := range batches {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM doc_links WHERE src_path = ?`, batch.SrcPath); err != nil {
+			if err := deleteDocLinksAndInputsBySrcPathTx(ctx, tx, batch.SrcPath); err != nil {
 				return err
 			}
 			for _, l := range batch.Links {
 				if _, err := stmt.ExecContext(ctx, l.SrcType, l.SrcPath, l.SrcID, l.DstKind, l.DstID, l.DstPath, l.Lang, l.Label, l.Snippet, l.MetaJSON, l.UpdatedAt); err != nil {
 					return err
 				}
+			}
+			if err := insertCodeLinkInputsTx(ctx, tx, batch.SrcPath, batch.InputKeys); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -250,15 +273,47 @@ func (s *Store) DocLinksForAnchors(ctx context.Context, anchorIDs []string, limi
 	return out, nil
 }
 
-// DeleteDocLinksByPath deletes links for a source path.
+// DeleteDocLinksByPath deletes links and code link inputs for a source path.
 func (s *Store) DeleteDocLinksByPath(ctx context.Context, srcPath string) error {
 	// The caller owns source classification. This neutral delete must not infer
 	// note ownership from a filename extension.
 	srcPath = normalizeLookupPath(srcPath)
 	ctx = indexingperf.WithOp(ctx, "intel.delete_doc_links")
-	return s.withWrite(ctx, func(ctx context.Context, db *sql.DB) error {
-		_, err := db.ExecContext(ctx, `DELETE FROM doc_links WHERE src_path = ?`, srcPath)
-		return err
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		return deleteDocLinksAndInputsBySrcPathTx(ctx, tx, srcPath)
+	})
+}
+
+// DeleteCodeDocLinksByNotePaths defensively deletes code-to-note doc_links rows
+// pointing to any of notePaths, leaving code_link_inputs intact so recreating a
+// deleted note restores the link.
+func (s *Store) DeleteCodeDocLinksByNotePaths(ctx context.Context, notePaths []string) error {
+	seen := make(map[string]struct{}, len(notePaths))
+	normalized := make([]string, 0, len(notePaths))
+	for _, p := range notePaths {
+		p = normalizeNoteLookupPath(p)
+		if p == "" {
+			continue
+		}
+		if _, dup := seen[p]; dup {
+			continue
+		}
+		seen[p] = struct{}{}
+		normalized = append(normalized, p)
+	}
+	if len(normalized) == 0 {
+		return nil
+	}
+	ctx = indexingperf.WithOp(ctx, "intel.delete_doc_links")
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		for batch := range slices.Chunk(normalized, 400) {
+			holders, args := placeholders(batch)
+			query := `DELETE FROM doc_links WHERE src_type = 'code' AND dst_kind = 'note' AND dst_path IN (` + holders + `)`
+			if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

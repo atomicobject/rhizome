@@ -60,21 +60,22 @@ type PublishOptions struct {
 }
 
 type Discovery struct {
-	Snapshot         noteownership.Snapshot
-	Reconciliation   *noteownership.ReconciliationTracker
-	CodeRoots        []paths.AbsPath
-	FullDiscovery    bool
-	Recovery         bool
-	GraphRecovery    bool
-	CodeRecovery     bool
-	NotesRecovery    bool
-	OntologyRecovery bool
-	input            noteownership.DiscoveryInput
-	baseline         notemeta.PublishedBaseline
-	affected         map[string]struct{}
-	persistedNotes   []paths.NotePath
-	hasPersistedCode bool
-	noop             bool
+	Snapshot          noteownership.Snapshot
+	Reconciliation    *noteownership.ReconciliationTracker
+	CodeRoots         []paths.AbsPath
+	FullDiscovery     bool
+	Recovery          bool
+	GraphRecovery     bool
+	CodeRecovery      bool
+	NotesRecovery     bool
+	OntologyRecovery  bool
+	input             noteownership.DiscoveryInput
+	baseline          notemeta.PublishedBaseline
+	affected          map[string]struct{}
+	codeDocLinkRescan map[string]struct{}
+	persistedNotes    []paths.NotePath
+	hasPersistedCode  bool
+	noop              bool
 }
 
 type Result struct {

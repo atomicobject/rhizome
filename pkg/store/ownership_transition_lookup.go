@@ -92,7 +92,7 @@ func ownershipCurrentStatesSQL(n int) string {
 	return fmt.Sprintf(`
 			WITH requested(path, code_path) AS (VALUES %s)
 			SELECT requested.path,
-				EXISTS(SELECT 1 FROM files WHERE files.path = requested.code_path),
+				EXISTS(SELECT 1 FROM files WHERE files.path = requested.code_path) OR EXISTS(SELECT 1 FROM code_ref_files WHERE code_ref_files.path = requested.code_path),
 				n.id IS NOT NULL,
 				COALESCE(n.id, 0), requested.path, COALESCE(n.title, ''), COALESCE(n.content_hash, ''), COALESCE(n.indexer_version, ''),
 				COALESCE(n.mtime, 0), COALESCE(n.size, 0), COALESCE(n.indexed_at, 0), COALESCE(n.format_id, 'markdown'),

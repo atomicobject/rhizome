@@ -300,13 +300,10 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	indexingperf.AddCount(ctx, indexingperf.StructuralNoteCandidates, int64(len(noteCandidates)))
 	codeService := service
 	if len(codeCandidates) > 0 {
-		linker, err := codeintel.NewDocLinkerFromNotePaths(d.MarkdownPaths(), store)
+		codeService, err = buildBatchCodeService(ctx, vp, request, d, runtime, store, service, metadata)
 		if err != nil {
-			return result, fmt.Errorf("build code-to-note linker: %w", err)
+			return result, err
 		}
-		codeService, _ = codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{
-			VaultPath: vp.Root(), CodeCfg: request.CodeConfig, Store: store, Linker: linker, TailIndex: service.TailIndex(), IncludeIndexers: true,
-		})
 	}
 	var progressCallbacks = options.BeforeIngest
 	var progress *codeintel.ProgressCallbacks
@@ -352,6 +349,13 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		}); err != nil {
 			return result, err
 		}
+	}
+	if err := syncCodeNoteRefsAfterMetadata(ctx, codeRefSyncInput{
+		vp: vp, request: request, discovery: d, runtime: runtime, store: store, writer: writer,
+		metadata: metadata, freshCodePaths: result.Code.IndexedPaths, retiredCode: retiredCode,
+		deletedNotes: mergePaths(deletedNotes, metadataDeletes), tickets: tickets, forceRescan: anchors.IsForceReindex(ctx),
+	}); err != nil {
+		return result, err
 	}
 	if stampPaths := publishedNoteStampPaths(d, fullMetadata); len(stampPaths) > 0 {
 		if err := writer.SubmitMaintenance(ctx, func(ctx context.Context) error {
@@ -459,14 +463,7 @@ func (d *Discovery) observe(result sqlite.OwnershipTransitionResult) (bool, erro
 	if err := d.Reconciliation.Observe(result); err != nil {
 		return false, err
 	}
-	expanded := false
-	for _, p := range append(result.TransitionedPaths, d.Reconciliation.AffectedSourcePaths()...) {
-		if _, ok := d.affected[p]; !ok {
-			d.affected[p] = struct{}{}
-			expanded = true
-		}
-	}
-	return expanded, nil
+	return d.mergeObservedPaths(result.TransitionedPaths, d.Reconciliation.AffectedSourcePaths()), nil
 }
 func sealedSources(snapshot noteownership.Snapshot, plan noteownership.TransitionPlan) map[paths.NotePath]noteformat.AuthoredSource {
 	sources := map[paths.NotePath]noteformat.AuthoredSource{}

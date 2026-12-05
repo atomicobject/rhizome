@@ -114,7 +114,11 @@ func (i Indexer) BuildPublishedMetadataDeltaFromPreparation(
 	if err != nil {
 		return nil, err
 	}
-	return i.buildDelta(vaultDef, cache, entries, nil, loadedAt, rawNotesHash, preparation.canonicalPaths)
+	delta, err := i.buildDelta(vaultDef, cache, entries, nil, loadedAt, rawNotesHash, preparation.canonicalPaths)
+	if delta != nil {
+		delta.FullLinkRebuild = true
+	}
+	return delta, err
 }
 
 // publishedCurrentStateDelta supplements the raw source hash, which tracks

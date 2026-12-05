@@ -27,7 +27,7 @@ func Discover(ctx context.Context, request Request, store *sqlite.Store) (result
 	if store == nil {
 		return Discovery{}, fmt.Errorf("structural store is required")
 	}
-	d := Discovery{FullDiscovery: request.Paths == nil, affected: map[string]struct{}{}}
+	d := Discovery{FullDiscovery: request.Paths == nil, affected: map[string]struct{}{}, codeDocLinkRescan: map[string]struct{}{}}
 	if request.Paths != nil && len(request.Paths) == 0 {
 		d.noop = true
 		return d, nil

@@ -93,11 +93,18 @@ func publishHashFirstNoop(
 	if options.BeforeIngest != nil {
 		_ = options.BeforeIngest(0, 0)
 	}
+	nonAnchorWork, err := syncNonAnchorCodeRefsNoop(ctx, request, d, store, writer)
+	if err != nil {
+		return result, err
+	}
+	if len(nonAnchorWork) > 0 {
+		result.DerivedWork = append(result.DerivedWork, nonAnchorWork...)
+	}
 	if hasReadyDerivedDebt {
 		// Return pre-existing ready tickets read-only so batch callers
 		// (RunUnifiedCore) can acknowledge them after completing derived work
 		// without replacing path tickets or resetting attempt/retry_at.
-		readyWork, err := loadReadyDerivedWork(ctx, store, request.DueDerivedWorkOnly, time.Now())
+		readyWork, err := mergeReadyDerivedWork(ctx, store, result.DerivedWork, request.DueDerivedWorkOnly, time.Now())
 		if err != nil {
 			return result, err
 		}
