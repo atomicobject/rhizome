@@ -484,6 +484,14 @@ func TestWatcherRound4HiddenSwapRenameDoesNotDirtyParentOrAdvanceGraph(t *testin
 	hub.AddWatchRoots()
 	t.Cleanup(cache.SubscribeWatchHub(hub, cacheSvc))
 
+	swpEvents := make(chan watchhub.WatchEvent, 32)
+	unsubProbe := hub.Subscribe("probe-swp", watchhub.Filter{IncludeFiles: true, IncludeDirs: true, IncludeHidden: true, IncludeIgnored: true}, func(_ context.Context, batch []watchhub.WatchEvent) {
+		for _, ev := range batch {
+			swpEvents <- ev
+		}
+	}, nil)
+	t.Cleanup(unsubProbe)
+
 	w.watchHub = hub
 	w.subscribeWatchHub()
 	t.Cleanup(w.stopWatchHub)
@@ -492,15 +500,39 @@ func TestWatcherRound4HiddenSwapRenameDoesNotDirtyParentOrAdvanceGraph(t *testin
 	swpAbs := filepath.Join(root, "notes", ".main.md.swp")
 	swoAbs := filepath.Join(root, "notes", ".main.md.swo")
 	require.NoError(t, os.WriteFile(swpAbs, []byte("swap"), 0o644))
-	time.Sleep(40 * time.Millisecond)
+	require.Eventually(t, func() bool {
+		for {
+			select {
+			case ev := <-swpEvents:
+				if ev.RelPath == "notes/.main.md.swp" {
+					return true
+				}
+			default:
+				return false
+			}
+		}
+	}, 5*time.Second, 10*time.Millisecond, "expected swap create event")
 	runWatcherBatch(t, w)
 	drainPublishedEvents(published)
 
 	beforeFull := w.fullDiscoveries.Load()
 	beforeGraphGen := queryGraphGeneration(t, w.intelStore)
+	var beforeHash string
+	require.NoError(t, w.intelStore.DB().QueryRowContext(t.Context(), `SELECT content_hash FROM notes WHERE path = 'notes/main.md'`).Scan(&beforeHash))
 
 	require.NoError(t, os.Rename(swpAbs, swoAbs))
-	time.Sleep(60 * time.Millisecond)
+	require.Eventually(t, func() bool {
+		for {
+			select {
+			case ev := <-swpEvents:
+				if ev.RelPath == "notes/.main.md.swp" && ev.Op.Has(watchhub.OpRename) {
+					return true
+				}
+			default:
+				return false
+			}
+		}
+	}, 5*time.Second, 10*time.Millisecond, "expected swap rename event")
 	runWatcherBatch(t, w)
 
 	require.Equal(t, beforeFull, w.fullDiscoveries.Load(), "hidden swap rename must not trigger full discovery")
@@ -519,8 +551,13 @@ func TestWatcherRound4HiddenSwapRenameDoesNotDirtyParentOrAdvanceGraph(t *testin
 	require.Eventually(t, func() bool {
 		runWatcherBatch(t, w)
 		entry, ok := cacheSvc.Entry("notes/main.md")
-		return ok && strings.Contains(entry.Content, "Updated via atomic save.")
-	}, 5*time.Second, 20*time.Millisecond, "atomic save must still refresh notes/main.md")
+		if !ok || !strings.Contains(entry.Content, "Updated via atomic save.") {
+			return false
+		}
+		var afterHash string
+		err := w.intelStore.DB().QueryRowContext(t.Context(), `SELECT content_hash FROM notes WHERE path = 'notes/main.md'`).Scan(&afterHash)
+		return err == nil && afterHash != "" && afterHash != beforeHash
+	}, 5*time.Second, 20*time.Millisecond, "atomic save must still refresh and index notes/main.md")
 }
 
 // TestWatcherRound4InvalidRhizomeModuleDirEmitsValidationOnly verifies that
