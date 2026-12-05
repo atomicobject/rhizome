@@ -79,6 +79,7 @@ Planned by a council (GPT Astra, Gemini Neon, Claude Opus at xhigh) that converg
 ## Plan Approval
 
 - plan-approved-by:: Drew Colthorp, 2026-12-05, in chat: "/council with astra, neon, and opus xhigh to plan a comprehensive set of changes ranging from the optimization issues throughout the system and the core design flaws and execute when we have a good plan. Use neon workers for dev. /full-stop". Approved scope: the council's merged plan above (B1–B5), delivered in one pull request left unmerged for Drew under the `full stop` authorization mode.
+- Drew Colthorp, 2026-12-05, in chat, upgrading the mode: "/full-send this. After merge, proceed to the vault cache cleanup and whatever is necessary to do that well, and have things end up clean and fast. I'm hoping this simplifies and improves the code and architecture, in addition to perf wins. Council as needed". This pull request is now squash-merged under `full send` once the merge gate passes; the vault cache removal follows as a separate effort.
 
 ## Original Intended Delivery
 
