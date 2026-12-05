@@ -5,11 +5,24 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/atomicobject/rhizome/pkg/noteformat"
+	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
 	"github.com/stretchr/testify/require"
 )
 
+type stubNoteFormatProvider struct {
+	descriptor noteformat.Descriptor
+}
+
+func (p stubNoteFormatProvider) Descriptor() noteformat.Descriptor {
+	return p.descriptor
+}
+
 func TestAutomaticRecordIncludesFiltersPatterns(t *testing.T) {
 	t.Parallel()
+
+	registry, err := builtin.NewRegistry()
+	require.NoError(t, err)
 
 	s := &Schema{
 		Types: map[string]*NoteType{
@@ -36,6 +49,7 @@ func TestAutomaticRecordIncludesFiltersPatterns(t *testing.T) {
 					"model/*.{yaml,md}",
 					"notes/**/*.md",
 					"pages/*.html",
+					"model/*.toml",
 					"../outside/*.yaml",
 					"/abs/model.yaml",
 					"model/[bad.yaml",
@@ -59,15 +73,66 @@ func TestAutomaticRecordIncludesFiltersPatterns(t *testing.T) {
 		"model/**/*.yaml",
 		"model/*.{yaml,yml}",
 		"products/*/model/**/*.yaml",
-	}, s.AutomaticRecordIncludes())
+	}, s.AutomaticRecordIncludes(registry))
+
+	require.Empty(t, s.AutomaticRecordIncludes(noteformat.Registry{}))
+}
+
+func TestAutomaticRecordIncludesUsesRegistryDescriptors(t *testing.T) {
+	t.Parallel()
+
+	registry, err := noteformat.NewRegistry(
+		stubNoteFormatProvider{descriptor: noteformat.Descriptor{
+			ID:                "custom",
+			Extensions:        []string{".cst", ".custom"},
+			ProviderVersion:   "v1",
+			ProjectionVersion: "v1",
+			OwnershipPolicy:   noteformat.OwnershipExplicitInclude,
+			Capabilities:      noteformat.MustCapabilities(noteformat.CapabilitySourceReading),
+		}},
+		stubNoteFormatProvider{descriptor: noteformat.Descriptor{
+			ID:                "defaultfmt",
+			Extensions:        []string{".def"},
+			ProviderVersion:   "v1",
+			ProjectionVersion: "v1",
+			OwnershipPolicy:   noteformat.OwnershipDefault,
+			Capabilities:      noteformat.MustCapabilities(noteformat.CapabilitySourceReading),
+		}},
+	)
+	require.NoError(t, err)
+
+	s := &Schema{
+		Types: map[string]*NoteType{
+			"Custom": {
+				Name:        "Custom",
+				Record:      &RecordSourceBinding{},
+				SourceShape: EmbeddedSourceShapeRecord,
+				SourcePaths: []string{
+					"records/*.cst",
+					"records/*.{cst,custom}",
+					"records/*.{cst,def}",
+					"records/*.def",
+					"records/*.yaml",
+				},
+			},
+		},
+	}
+
+	require.Equal(t, []string{
+		"records/*.cst",
+		"records/*.{cst,custom}",
+	}, s.AutomaticRecordIncludes(registry))
 }
 
 func TestLoadAutomaticRecordIncludes(t *testing.T) {
 	t.Parallel()
 
+	registry, err := builtin.NewRegistry()
+	require.NoError(t, err)
+
 	t.Run("missing ontology returns nil", func(t *testing.T) {
-		require.Nil(t, LoadAutomaticRecordIncludes(t.TempDir()))
-		require.Nil(t, LoadAutomaticRecordIncludes(""))
+		require.Nil(t, LoadAutomaticRecordIncludes(t.TempDir(), registry))
+		require.Nil(t, LoadAutomaticRecordIncludes("", registry))
 	})
 
 	t.Run("loads non-hidden RECORD paths from module ontology", func(t *testing.T) {
@@ -93,7 +158,7 @@ type DemoItem @node(locator: EMBEDDED) @source(
 		require.Equal(t, []string{
 			"model/**/*.yaml",
 			"products/*/model/**/*.yaml",
-		}, LoadAutomaticRecordIncludes(root))
+		}, LoadAutomaticRecordIncludes(root, registry))
 	})
 
 	t.Run("invalid SDL fails soft with nil", func(t *testing.T) {
@@ -102,6 +167,6 @@ type DemoItem @node(locator: EMBEDDED) @source(
 		require.NoError(t, os.MkdirAll(dir, 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "broken.graphql"), []byte("type Broken { "), 0o644))
 
-		require.Nil(t, LoadAutomaticRecordIncludes(root))
+		require.Nil(t, LoadAutomaticRecordIncludes(root, registry))
 	})
 }

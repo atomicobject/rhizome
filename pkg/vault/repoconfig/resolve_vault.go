@@ -112,7 +112,7 @@ func configuredDefinition(definition obsidian.VaultDefinition, resolved Resolved
 		if len(includes) == 0 {
 			includes = []string{"**/*.md"}
 		}
-		definition.Includes = appendUniquePatterns(includes, ontoschema.LoadAutomaticRecordIncludes(resolved.VaultPath))
+		definition.Includes = appendUniquePatterns(includes, ontoschema.LoadAutomaticRecordIncludes(resolved.VaultPath, defaultNoteFormatRegistry()))
 	} else {
 		definition.Path = resolved.VaultPath
 	}

@@ -2,21 +2,36 @@ package repoconfig
 
 import (
 	"bytes"
-
 	"errors"
 	"fmt"
-
 	"os"
 	"path/filepath"
-
 	"strings"
+	"sync"
 
 	"github.com/atomicobject/rhizome/pkg/fileio"
+	"github.com/atomicobject/rhizome/pkg/noteformat"
+	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"gopkg.in/yaml.v3"
 )
+
+var (
+	builtinNoteFormatsOnce sync.Once
+	builtinNoteFormats     noteformat.Registry
+)
+
+func defaultNoteFormatRegistry() noteformat.Registry {
+	builtinNoteFormatsOnce.Do(func() {
+		registry, err := builtin.NewRegistry()
+		if err == nil {
+			builtinNoteFormats = registry
+		}
+	})
+	return builtinNoteFormats
+}
 
 // FindLocalConfig searches for a .rhizome/config.yml file starting from dir
 // and walking up to parent directories. Returns the directory containing
@@ -126,7 +141,7 @@ func LocalConfigToDefinition(configDir string, cfg *LocalConfig) obsidian.VaultD
 	if len(includes) == 0 {
 		includes = []string{"**/*.md"}
 	}
-	includes = appendUniquePatterns(includes, ontoschema.LoadAutomaticRecordIncludes(configDir))
+	includes = appendUniquePatterns(includes, ontoschema.LoadAutomaticRecordIncludes(configDir, defaultNoteFormatRegistry()))
 
 	return obsidian.VaultDefinition{
 		Root:     configDir,

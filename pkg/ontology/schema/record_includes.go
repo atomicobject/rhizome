@@ -5,16 +5,17 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/bmatcuk/doublestar/v4"
 )
 
 // AutomaticRecordIncludes returns sorted, deduplicated, non-hidden doublestar
 // patterns from compiled RECORD @source(paths: [...]) declarations that
-// explicitly authorize a single structured-record format family (.yaml/.yml or
-// .json). Hidden path segments remain opt-in through explicit notes.includes,
-// and broad globs or default-format extensions (.md, .html) are never added.
-func (s *Schema) AutomaticRecordIncludes() []string {
+// explicitly authorize a single registered explicit-include note format
+// provider. Hidden path segments remain opt-in through explicit notes.includes,
+// and broad globs or default-ownership formats are never added.
+func (s *Schema) AutomaticRecordIncludes(registry noteformat.Registry) []string {
 	if s == nil || len(s.Types) == 0 {
 		return nil
 	}
@@ -25,7 +26,7 @@ func (s *Schema) AutomaticRecordIncludes() []string {
 			continue
 		}
 		for _, raw := range noteType.SourcePaths {
-			pattern, ok := normalizeAutomaticRecordInclude(raw)
+			pattern, ok := normalizeAutomaticRecordInclude(raw, registry)
 			if !ok {
 				continue
 			}
@@ -42,10 +43,10 @@ func (s *Schema) AutomaticRecordIncludes() []string {
 
 // LoadAutomaticRecordIncludes loads the vault's compiled ontology schema (from
 // cache when unchanged) and returns its automatic RECORD source include
-// patterns. Missing or invalid ontology files return nil so configuration
-// loading stays fail-soft; invalid SDL is surfaced by ontology and validation
-// callers.
-func LoadAutomaticRecordIncludes(vaultPath string) []string {
+// patterns for registered explicit-include note format providers. Missing or
+// invalid ontology files return nil so configuration loading stays fail-soft;
+// invalid SDL is surfaced by ontology and validation callers.
+func LoadAutomaticRecordIncludes(vaultPath string, registry noteformat.Registry) []string {
 	if strings.TrimSpace(vaultPath) == "" {
 		return nil
 	}
@@ -53,10 +54,10 @@ func LoadAutomaticRecordIncludes(vaultPath string) []string {
 	if err != nil {
 		return nil
 	}
-	return compiled.AutomaticRecordIncludes()
+	return compiled.AutomaticRecordIncludes(registry)
 }
 
-func normalizeAutomaticRecordInclude(raw string) (string, bool) {
+func normalizeAutomaticRecordInclude(raw string, registry noteformat.Registry) (string, bool) {
 	pattern := filepath.ToSlash(strings.TrimSpace(raw))
 	if pattern == "" || filepath.IsAbs(pattern) || strings.HasPrefix(pattern, "/") || strings.Contains(pattern, `\`) {
 		return "", false
@@ -70,27 +71,31 @@ func normalizeAutomaticRecordInclude(raw string) (string, bool) {
 		}
 	}
 	extensions, ok := paths.ExplicitTerminalExtensions(pattern)
-	if !ok || !isSingleStructuredRecordFamily(extensions) {
+	if !ok || !isSingleExplicitIncludeProvider(extensions, registry) {
 		return "", false
 	}
 	return pattern, true
 }
 
-func isSingleStructuredRecordFamily(extensions []string) bool {
+func isSingleExplicitIncludeProvider(extensions []string, registry noteformat.Registry) bool {
 	if len(extensions) == 0 {
 		return false
 	}
-	allYAML := true
-	allJSON := true
+	var providerID noteformat.FormatID
 	for _, ext := range extensions {
-		switch ext {
-		case ".yaml", ".yml":
-			allJSON = false
-		case ".json":
-			allYAML = false
-		default:
+		provider, ok := registry.ProviderForPath(paths.RelPath("record" + ext))
+		if !ok {
+			return false
+		}
+		desc := provider.Descriptor()
+		if desc.OwnershipPolicy != noteformat.OwnershipExplicitInclude {
+			return false
+		}
+		if providerID == "" {
+			providerID = desc.ID
+		} else if desc.ID != providerID {
 			return false
 		}
 	}
-	return allYAML || allJSON
+	return providerID != ""
 }
