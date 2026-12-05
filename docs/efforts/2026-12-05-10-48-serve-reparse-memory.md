@@ -1,0 +1,112 @@
+---
+type: EffortNote
+id: "EFF-2026-12-05-10-48"
+aliases: ["EFF-2026-12-05-10-48"]
+name: "Index-only reparse and serve memory"
+created-at: "2026-12-05T15:48:38Z"
+status: planned
+plan-approved-by: Drew Colthorp
+summary: "Make the index the only thing that parses notes and only changed notes, and cut rzm serve startup allocation churn."
+governing-specs: ["[[docs/specs/technical/vault-runtime-coordination|SPEC-0104]]","[[docs/specs/technical/persistent-diagnostics|SPEC-0116]]","[[docs/specs/technical/engine-performance-and-quality|SPEC-0089]]"]
+---
+
+# Index-only reparse and serve memory
+
+## Scope
+
+`rzm serve` allocated about 26 GB in its first ~30 seconds on an unchanged 4,244-note vault (APFS clone of drews-vault), while its live Go heap was about 50 MB. The footprint (514–614 MB steady, 1.1–1.5 GB peak) is churn left behind, not retained caches. SQLite settings are not a cause. The indexer already parses only changed notes; the waste comes from work around it that re-reads and re-parses the whole vault on every trigger:
+
+- Startup marks the vault cache stale unconditionally (`pkg/app/bootstrap/live_indexing.go:103`, plus `ReplaceSelectionPolicy` with an unchanged policy), forcing a full recrawl whose completion is reported as a resync. The resync drives a full discovery, full-scope derived tickets for every domain (`indexcore.Publish` marks scopes before planning), a full metadata projection, and a `ValidationInvalidated "resync"` event.
+- Validation runs the whole suite up to four times per startup (boot catch-up publication, `readiness.go:135`, `readiness.go:371`, and the resync event), never comparing the published snapshot's inputs, and every run re-projects every note from disk.
+- `ProjectBoundNodeFromSnapshot` prepares the whole document again per section; the identifier block-id check alone was 11.2 GB (43%).
+- `structuredLinkSeal` hashes and JSON-encodes the whole note once per link.
+- The vault cache is a second index that projects every note just to hold frontmatter, tags, and aliases SQLite already stores.
+- `metadataStateHash` includes the vault's absolute base path, so a copied index (`rzm new-worktree`) forces a full metadata and ontology rebuild.
+
+Outcome: the index is the only thing that parses notes, and only changed ones; an unchanged restart re-parses nothing and runs no validation suite; memory evidence is recorded so regressions show up in reports.
+
+Exclusions (follow-ups): deleting the vault cache outright (needs occurrence-level code-reference parity in `doc_links` and the watcher decoupled from cache recrawls); persisting provider projections so validation and ontology read them from SQLite; cutting defensive `ProjectionFacts` copies; SQLite `cache_size`; a default Go memory limit; SQLite mmap and the graph response cache stay as they are. Files owned by EFF-2026-12-05-10-15 are not edited: `pkg/noteformat/projection_memo.go`, `pkg/ontology/noderead/*`, `pkg/ontology/query/*`, `pkg/store/{derived_work,validation_state,validation_snapshot_store,chunks,session_items,store,write_count}.go`, `pkg/app/bootstrap/derived_members.go`, `pkg/app/web/{global_events,graphql_public,graphql_read_cache,index_generation}.go`, `web/kit`, `web/src`.
+
+## Spec Set (Frozen)
+
+- [[docs/specs/technical/vault-runtime-coordination|SPEC-0104]] (last updated 2026-11-22)
+- [[docs/specs/technical/persistent-diagnostics|SPEC-0116]] (last updated 2026-11-09)
+- [[docs/specs/technical/engine-performance-and-quality|SPEC-0089]] (last updated 2026-09-05)
+
+## Stories In Scope (Frozen)
+
+- [[docs/specs/technical/vault-runtime-coordination#^SPEC-0104-US9|SPEC-0104-US9]]: Starting the runtime on a vault whose notes, code, schema, and configuration are unchanged since the last index reads and hashes sources but re-parses nothing, schedules no full derived work, and runs no validation suite; a one-note save parses only that note.
+
+## Spec Coverage Checklist
+
+- SPEC-0104-US9 AC1 (unchanged startup does no re-parse, recrawl, full derived work, or suite run) → B2, B3; integration restart test.
+- SPEC-0104-US9 AC2 (no-change resync publishes nothing) → B2; publish scope tests, derived-work TLA+ checks.
+- SPEC-0104-US9 AC3 (validation reruns only on input change; manual refresh always runs) → B3; per-input-class tests.
+- SPEC-0104-US9 AC4 (one prepare per document and schema; one digest per link scan) → B1; counting tests and benchmarks.
+- SPEC-0104-US9 AC5 (copied index does not rebuild) → B2; path-copy parity test.
+- SPEC-0116 runtime memory evidence requirement → B1; job report and event tests.
+- SPEC-0089 measured before/after, behavior preserved → B5 measurement on the clone; full CI.
+
+## Plan
+
+Planned by a council (GPT Astra, Gemini Neon, Claude Opus at xhigh) that converged on the same root causes; this plan merges their proposals. Neon workers implement each batch in its own worktree; the lead integrates on `t3/serve-reparse-memory`. B1 and B2 run in parallel (disjoint files), then B3 and B4.
+
+### B1 — Hot paths and memory evidence
+- Memoise the prepared document on `ontology.DocumentSnapshot` per schema (next to the existing root memo in `pkg/ontology/prepared_document.go`), so `ProjectBoundNodeFromSnapshot` and every caller prepare once. Make the identifier block-id check prepare each note once.
+- `pkg/markdownsyntax/link_spans.go`: hash the source once per scan and write seal fields straight into the hasher instead of `json.Marshal`; same for `StructuredLinkSourceFingerprint` copies. Confirm seals are never persisted; tamper rejection must still hold.
+- Memory evidence (SPEC-0116): `runtime/metrics` allocated bytes during each lane job, live heap and heap released at its end, in job reports; a bounded `runtime.memory` event only on material change. The loopback pprof hook (`RHIZOME_PPROF_ADDR`) is already committed with tests.
+- Exit: tests show one preparation per note for 1/10/100 sections and one digest per scan for 1/10/100 links; seal tamper tests pass; markdown projection benchmark allocations drop; `go test -race ./pkg/ontology/... ./pkg/validate/... ./pkg/markdownsyntax/...` passes.
+
+### B2 — Stop the no-op startup and resync cascade
+- Replace the unconditional startup `MarkStale` with a watcher-owned startup reconcile (one stat/hash discovery, no cache recrawl); do not mark the cache stale when `ReplaceSelectionPolicy` receives an unchanged policy.
+- A resync or full discovery that finds no change publishes no `ValidationInvalidated` and activates no derived tickets; `indexcore.Publish` hashes bytes first and projects only notes whose content hash, format, or projection version changed. Pending recovery, selection or configuration changes, and forced rebuilds keep full scope.
+- Remove the absolute base path from `metadataStateHash` (with an indexer version bump) only if a path-copy test shows rebuilt rows are identical; otherwise keep it and record why.
+- Invariants: vault-runtime contract (watcher input retention, lane ownership, SPEC-0104-US3), notemeta read-and-hash rule B09 (never an mtime-only skip), no state-only publications.
+- Exit: restart test on an unchanged fixture vault asserts zero recrawls, zero projections after discovery, zero full-scope tickets, zero invalidations; offline edits, same-size timestamp-preserving rewrites, renames, and recovery still converge; derived-work TLA+ checks pass.
+
+### B3 — Validation freshness decision
+- One input fingerprint (build version, effective checks, schema, note content state, code-index revision, internal files validation reads) stored with the published snapshot. Boot catch-up, both readiness call sites, and resync events reuse a matching complete snapshot instead of running the suite; startup requests coalesce into at most one run. Manual refresh always runs. Repair authority is created on demand under current generation checks.
+- Exit: each input class forces a rerun; two startup signals cause zero suite runs when current and one when stale; manual refresh and repair after restart work; publication races with an external write are fenced.
+
+### B4 — The vault cache stops parsing
+- Cache entries keep content and stat only; alias readers use `Store.CurrentNoteAliases`, property readers use `note_property_values`; delete the cache's dead surface (`Version`, tag index, `NoteAdapter.Frontmatter`, unused methods). Code references stay on the cache until a follow-up adds occurrence parity. `noderead/resolve_paths.go` is left for after EFF-2026-12-05-10-15.
+- Exit: initial crawl performs zero projections; CLI/MCP/web alias, property, and health results match before and after on fixtures.
+
+### B5 — Measure, review, close
+- Re-run the profiled clone twice with identical provider availability (the first run absorbs relocation unless B2 removes it). Targets for the unchanged restart: allocations in the first 60 s ≤ 1.5 GB (from ~26 GB), peak footprint ≤ 300 MB (from 1.1–1.5 GB), steady footprint ≤ 200 MB (from 514–614 MB). Record actuals in Actual Delivered.
+- Sol loop, council code review rounds, CI, close on the branch, pull request left for Drew to merge.
+
+## Plan Approval
+
+- plan-approved-by:: Drew Colthorp, 2026-12-05, in chat: "/council with astra, neon, and opus xhigh to plan a comprehensive set of changes ranging from the optimization issues throughout the system and the core design flaws and execute when we have a good plan. Use neon workers for dev. /full-stop". Approved scope: the council's merged plan above (B1–B5), delivered in one pull request left unmerged for Drew under the `full stop` authorization mode.
+
+## Original Intended Delivery
+
+An unchanged `rzm serve` restart re-parses nothing and runs no validation suite; startup allocation churn drops by an order of magnitude; memory evidence appears in job reports.
+
+## Actual Delivered
+
+Record verified delivery, including partial outcomes.
+
+## Execution Notes
+
+Append timestamped UTC second-precision entries for decisions, surprises, learnings, validation, blockers, handoffs, and resumes.
+
+## Deviations
+
+Record differences from the frozen plan and scope, with their authority.
+
+## Closure Checklist
+
+- [ ] Required quality gates pass.
+- [ ] Alignment and actual outcomes are verified.
+- [ ] Specs and documentation are reconciled.
+- [ ] Follow-ups are triaged.
+
+## Compounding Follow-ups
+
+Record recurring friction and the smallest durable improvement.
+
+## Status
+
+Explain the current state, next unfinished task, and any blocker.
