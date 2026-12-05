@@ -15,34 +15,39 @@ import (
 // burst but never stored: a recipe file edit moves no generation component.
 // Executions whose answer depends on the clock or on the caller (a filter
 // bound to the current user) are never stored either.
-func (s *Server) cachedViewExecution(ctx context.Context, generation string, cacheable bool, viewID string, req appviews.ExecuteRequest) ([]byte, error) {
+func (s *Server) cachedViewExecution(ctx context.Context, generation string, cacheable bool, viewID string, req appviews.ExecuteRequest) ([]byte, string, error) {
 	req.EditSession = nil
 	encoded, err := json.Marshal(req)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	queryHash := readQueryHash("view", viewID)
-	run := func(ctx context.Context) ([]byte, bool, error) {
+	run := func(ctx context.Context) ([]byte, string, bool, error) {
+		valGen, _ := s.validationGenerationToken(ctx)
 		service, err := s.configuredViewsService(ctx, nil)
 		if err != nil {
-			return nil, false, err
+			return nil, "", false, err
 		}
 		resp, err := service.Execute(ctx, viewID, req)
 		if err != nil {
-			return nil, false, err
+			return nil, "", false, err
 		}
 		body, err := encodeJSONBody(resp)
 		if err != nil {
-			return nil, false, err
+			return nil, "", false, err
 		}
-		storable := resp.View.Source.Kind != viewconfig.SourceKindQueryRecipe && !resp.ClockDependent && !resp.CallerDependent && s.readStillCurrent(ctx, generation)
-		return body, storable, nil
+		respValGen := ""
+		if resp.ValidationDependent {
+			respValGen = valGen
+		}
+		storable := resp.View.Source.Kind != viewconfig.SourceKindQueryRecipe && !resp.ClockDependent && !resp.CallerDependent && !resp.ValidationDependent && s.readStillCurrent(ctx, generation)
+		return body, respValGen, storable, nil
 	}
 	if !cacheable {
 		s.reads.bypass(queryHash)
-		body, _, err := run(ctx)
-		return body, err
+		body, valGen, _, err := run(ctx)
+		return body, valGen, err
 	}
 	key := readCacheKey(generation, "view", viewID, string(encoded), strconv.FormatBool(req.PageSet))
-	return s.reads.do(ctx, key, queryHash, run)
+	return s.reads.doWithMeta(ctx, key, queryHash, run)
 }

@@ -447,21 +447,25 @@ func (e *executor) prefetchSectionSubtreeOutboundEdges(ctx context.Context, sect
 	return nil
 }
 
-func (e *executor) indexedSectionSubtreeOutboundRecords(ctx context.Context, node *sectionRecord, field *ontoschema.Field, set ast.SelectionSet, first int) ([]*noteRecord, error) {
+func (e *executor) indexedSectionSubtreeOutboundRecords(ctx context.Context, node *sectionRecord, field *ontoschema.Field, set ast.SelectionSet, first int) ([]*noteRecord, bool, error) {
 	ref := e.sectionNodeRef(node)
 	key := sectionSubtreeEdgeKey(ref, field.Name)
 	if !e.sectionSubtreeKnown[key] {
 		if err := e.prefetchSectionSubtreeOutboundEdges(ctx, []ontology.NodeRef{ref}, field, set); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
-	rows := e.firstEdgeRows(e.sectionSubtreeEdges[key], field.TypeName, first)
+	ordered, ok := orderSectionNeighborRows(e.sectionSubtreeEdges[key])
+	if !ok {
+		return nil, false, nil
+	}
+	rows := e.firstEdgeRows(ordered, field.TypeName, first)
 	if len(rows) == 0 {
-		return []*noteRecord{}, nil
+		return []*noteRecord{}, true, nil
 	}
 	records, err := e.edgeRecordsWithNeeds(ctx, rows, set, field.TypeName)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return firstRecords(e.filterRecordsByType(records, field.TypeName), first), nil
+	return firstRecords(e.filterRecordsByType(records, field.TypeName), first), true, nil
 }

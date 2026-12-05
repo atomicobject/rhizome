@@ -15,7 +15,7 @@
 import type { Query, QueryClient } from "@tanstack/react-query";
 
 import { isValidationSnapshotQuery } from "../src/api/queryKeys";
-import { responseGeneration, responseValidationGeneration } from "./coverage";
+import { inspectResponseGeneration, inspectResponseValidationGeneration } from "./coverage";
 
 /**
  * A burst refreshes once this long after its last change. A refresh cancels
@@ -67,11 +67,13 @@ export function createFrameGeneration(): FrameGeneration {
   let racing = new WeakSet<Query>();
 
   const behindContent = (query: Query) => {
+    const contentState = inspectResponseGeneration(query.state.data);
+
+    if (contentState.conflict) return true;
+
     if (current === undefined) return false;
 
-    const answered = responseGeneration(query.state.data);
-
-    if (answered !== undefined) return answered !== current;
+    if (contentState.value !== undefined) return contentState.value !== current;
 
     return (
       racing.has(query) || Math.max(query.state.dataUpdatedAt, query.state.errorUpdatedAt) < movedAt
@@ -79,11 +81,13 @@ export function createFrameGeneration(): FrameGeneration {
   };
 
   const behindValidation = (query: Query) => {
+    const validationState = inspectResponseValidationGeneration(query.state.data);
+
+    if (validationState.conflict) return true;
+
     if (currentValidation === undefined) return false;
 
-    const answered = responseValidationGeneration(query.state.data);
-
-    return answered !== undefined && answered !== currentValidation;
+    return validationState.value !== undefined && validationState.value !== currentValidation;
   };
 
   const behind = (query: Query) => {
@@ -93,13 +97,14 @@ export function createFrameGeneration(): FrameGeneration {
   };
 
   // A racing query without a generation is judged once it settles; stamped
-  // queries that settled behind the current content or validation generation
-  // schedule a check to converge.
-  const settled = (query: Query) => {
-    const answered = responseGeneration(query.state.data);
+  // queries that settled successfully behind or with conflicting content or
+  // validation generations schedule a check to converge. Failed settlements
+  // retain the previous stamped data and must not trigger an infinite retry loop.
+  const settled = (query: Query, succeeded: boolean) => {
+    const contentState = inspectResponseGeneration(query.state.data);
 
     if (racing.has(query)) {
-      if (answered === undefined) {
+      if (contentState.value === undefined) {
         schedule();
 
         return;
@@ -108,9 +113,14 @@ export function createFrameGeneration(): FrameGeneration {
       racing.delete(query);
     }
 
+    if (!succeeded) return;
+
     if (
       !isValidationSnapshotQuery(query) &&
-      ((current !== undefined && answered !== undefined && answered !== current) ||
+      (contentState.conflict ||
+        (current !== undefined &&
+          contentState.value !== undefined &&
+          contentState.value !== current) ||
         behindValidation(query))
     ) {
       schedule();
@@ -253,7 +263,7 @@ export function createFrameGeneration(): FrameGeneration {
 
       const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
         if (event.type === "updated" && ["success", "error"].includes(event.action.type))
-          settled(event.query);
+          settled(event.query, event.action.type === "success");
       });
 
       return () => {

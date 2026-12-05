@@ -27,6 +27,8 @@ const readCacheEntryOverhead = 128
 // generation since the key's generation was read, and a ready index.
 type readRun func(ctx context.Context) (body []byte, storable bool, err error)
 
+type readRunWithMeta func(ctx context.Context) (body []byte, meta string, storable bool, err error)
+
 // readCache is the byte-bounded LRU shared by public GraphQL and view
 // execution. Keys start with the generation read before execution, so a
 // changed generation simply misses; nothing is invalidated in place.
@@ -57,6 +59,7 @@ type readCacheEntry struct {
 type readFlight struct {
 	done chan struct{}
 	body []byte
+	meta string
 	err  error
 }
 
@@ -98,6 +101,14 @@ func (c *readCache) flush(force bool) {
 // execution. A caller that started the execution receives its error; callers
 // that joined it run on their own instead, so one failure fails one caller.
 func (c *readCache) do(ctx context.Context, key, queryHash string, run readRun) ([]byte, error) {
+	body, _, err := c.doWithMeta(ctx, key, queryHash, func(ctx context.Context) ([]byte, string, bool, error) {
+		body, storable, err := run(ctx)
+		return body, "", storable, err
+	})
+	return body, err
+}
+
+func (c *readCache) doWithMeta(ctx context.Context, key, queryHash string, run readRunWithMeta) ([]byte, string, error) {
 	c.flush(false)
 	c.mu.Lock()
 	if element, ok := c.entries[key]; ok {
@@ -110,16 +121,19 @@ func (c *readCache) do(ctx context.Context, key, queryHash string, run readRun) 
 		}
 		c.mu.Unlock()
 		if verify {
-			go c.verify(ctx, queryHash, body, run)
+			go c.verify(ctx, queryHash, body, func(ctx context.Context) ([]byte, bool, error) {
+				b, _, storable, err := run(ctx)
+				return b, storable, err
+			})
 		}
-		return body, nil
+		return body, "", nil
 	}
 	flight, joined := c.flights[key]
 	if !joined {
 		if c.closed {
 			c.mu.Unlock()
-			body, _, err := run(ctx)
-			return body, err
+			body, meta, _, err := run(ctx)
+			return body, meta, err
 		}
 		flight = &readFlight{done: make(chan struct{})}
 		c.flights[key] = flight
@@ -133,13 +147,13 @@ func (c *readCache) do(ctx context.Context, key, queryHash string, run readRun) 
 	select {
 	case <-flight.done:
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, "", ctx.Err()
 	}
 	if flight.err != nil && joined {
-		body, _, err := run(ctx)
-		return body, err
+		body, meta, _, err := run(ctx)
+		return body, meta, err
 	}
-	return flight.body, flight.err
+	return flight.body, flight.meta, flight.err
 }
 
 // detach keeps the caller's values (vault environment, diagnostics identity)
@@ -153,10 +167,10 @@ func (c *readCache) detach(ctx context.Context) (context.Context, func()) {
 	}
 }
 
-func (c *readCache) execute(ctx context.Context, release func(), key, queryHash string, flight *readFlight, run readRun) {
+func (c *readCache) execute(ctx context.Context, release func(), key, queryHash string, flight *readFlight, run readRunWithMeta) {
 	defer c.work.Done()
 	start := time.Now()
-	body, storable, err := run(ctx)
+	body, meta, storable, err := run(ctx)
 	elapsed := time.Since(start)
 	release()
 	c.mu.Lock()
@@ -165,7 +179,7 @@ func (c *readCache) execute(ctx context.Context, release func(), key, queryHash 
 	if err == nil && storable {
 		c.storeLocked(key, queryHash, body)
 	}
-	flight.body, flight.err = body, err
+	flight.body, flight.meta, flight.err = body, meta, err
 	delete(c.flights, key)
 	close(flight.done)
 }

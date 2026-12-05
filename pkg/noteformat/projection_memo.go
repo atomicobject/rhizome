@@ -56,8 +56,12 @@ func estimateProjectionBytes(key string, projection Projection) int {
 			o := &facts.Structure.Owners[i]
 			size += 256 + len(o.Collection) + len(o.Address)
 			size += len(o.OwnRanges) * 16
-			size += len(o.Properties) * 128
-			size += len(o.Locators) * 64
+			for j := range o.Properties {
+				size += 128 + len(o.Properties[j].Key) + len(o.Properties[j].Source)
+			}
+			for j := range o.Locators {
+				size += 64 + len(o.Locators[j].Value)
+			}
 			if o.Title != nil {
 				size += 64 + len(o.Title.Value)
 			}
@@ -65,31 +69,58 @@ func estimateProjectionBytes(key string, projection Projection) int {
 				size += 64 + len(o.DisplayTitle.Value)
 			}
 			if o.Markdown != nil {
-				size += 192 + len(o.Markdown.SourceID) + len(o.Markdown.Markers)*64
+				size += 192 + len(o.Markdown.SourceID) + len(o.Markdown.MalformedBlockID)
+				for j := range o.Markdown.Markers {
+					size += 64 + len(o.Markdown.Markers[j].Value)
+				}
 			}
 		}
 		for i := range facts.Structure.Values {
 			v := &facts.Structure.Values[i]
-			size += 128 + len(v.Items)*8 + len(v.Entries)*64
+			size += 128 + len(v.Items)*8
+			for j := range v.Entries {
+				size += 64 + estimateMetadataValueBytes(v.Entries[j].Key)
+			}
 			if v.Scalar != nil {
-				size += 64 + len(v.Scalar.stringVal) + len(v.Scalar.number)
+				size += 64 + estimateMetadataValueBytes(*v.Scalar)
 			}
 		}
 	}
-	size += len(facts.RootMetadata) * 160
+	for i := range facts.RootMetadata {
+		size += 160 + len(facts.RootMetadata[i].Key) + estimateMetadataValueBytes(facts.RootMetadata[i].Value)
+	}
 	for i := range facts.InlineProperties {
 		size += 96 + len(facts.InlineProperties[i].Key) + len(facts.InlineProperties[i].Value)
 	}
-	size += len(facts.Tags) * 64
-	size += len(facts.Aliases) * 64
+	for i := range facts.Tags {
+		size += 64 + len(facts.Tags[i].Value)
+	}
+	for i := range facts.Aliases {
+		size += 64 + len(facts.Aliases[i].Value)
+	}
 	for i := range facts.Links {
 		link := &facts.Links[i]
 		size += 192 + len(link.ResolverInput) + len(link.Target) + len(link.Path) + len(link.Fragment) + len(link.Display)
 	}
-	size += len(facts.RelativeLinkDefinitions) * 64
-	size += len(facts.FragmentTargets) * 96
+	for i := range facts.RelativeLinkDefinitions {
+		size += 64 + len(facts.RelativeLinkDefinitions[i])
+	}
+	for i := range facts.FragmentTargets {
+		size += 96 + len(facts.FragmentTargets[i].Text) + len(facts.FragmentTargets[i].NormalizedText)
+	}
 	for i := range facts.SearchRegions {
 		size += 128 + len(facts.SearchRegions[i].Text)
+	}
+	return size
+}
+
+func estimateMetadataValueBytes(v MetadataValue) int {
+	size := len(v.stringVal) + len(v.number)
+	for i := range v.array {
+		size += 48 + estimateMetadataValueBytes(v.array[i])
+	}
+	for i := range v.object {
+		size += 64 + len(v.object[i].Key) + estimateMetadataValueBytes(v.object[i].Value)
 	}
 	return size
 }

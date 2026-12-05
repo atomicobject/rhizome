@@ -108,6 +108,9 @@ type AmbiguousSection implements Section {
 type Claim @node(paths: ["claims/*.md"]) {
   sourcesSection: SourcesSection @contains(level: H2, heading: "Sources")
   storiesSection: StoriesSection @contains(level: H2, heading: "Stories")
+}
+
+type AmbigClaim @node(paths: ["ambig/*.md"]) {
   ambigOne: AmbiguousSection @contains(level: H2, heading: "Alpha")
   ambigTwo: [AmbiguousSection!] @contains(level: H2)
 }
@@ -115,12 +118,12 @@ type Claim @node(paths: ["claims/*.md"]) {
 		"claims/c1.md": "---\ntype: Claim\n---\n# C1\n\n## Sources\n\nconfidence:: high\n",
 	})
 
-	classify := func(t *testing.T, query string, sectionFieldName string) bool {
+	classifyOn := func(t *testing.T, typeName, query, sectionFieldName string) bool {
 		t.Helper()
 		prepared, errs := Prepare(env.execSchema, query)
 		require.Empty(t, errs)
 		rootField := prepared.Operation.SelectionSet[0].(*ast.Field)
-		parentDef := env.execSchema.Schema.Types["Claim"]
+		parentDef := env.execSchema.Schema.Types[typeName]
 		for _, sel := range rootField.SelectionSet {
 			if f, ok := sel.(*ast.Field); ok && f.Name == sectionFieldName {
 				return SectionSelectionReadsIndexOnly(env.schema, prepared.Document, parentDef, f)
@@ -128,6 +131,9 @@ type Claim @node(paths: ["claims/*.md"]) {
 		}
 		t.Fatalf("section field %s not found in query", sectionFieldName)
 		return false
+	}
+	classify := func(t *testing.T, query string, sectionFieldName string) bool {
+		return classifyOn(t, "Claim", query, sectionFieldName)
 	}
 
 	require.True(t, classify(t, `{ claim(first: 5) { sourcesSection { __typename id nodeId nodeKind notePath path ref { ref kind notePath fragment nodeId structural typeName } resolvedType title updatedAt issueCount confidence grade reviewer { path } sources { path title } } } }`, "sourcesSection"))
@@ -144,8 +150,8 @@ type Claim @node(paths: ["claims/*.md"]) {
 	require.False(t, classify(t, `{ claim(first: 5) { sourcesSection { bothDir { path } } } }`, "sourcesSection"))
 	require.False(t, classify(t, `{ claim(first: 5) { storiesSection { stories { title content } } } }`, "storiesSection"))
 	// Ambiguous sibling sections sharing AmbiguousSection without distinct headings must return false.
-	require.False(t, classify(t, `{ claim(first: 5) { ambigOne { title } } }`, "ambigOne"))
-	require.False(t, classify(t, `{ claim(first: 5) { ambigTwo { title } } }`, "ambigTwo"))
+	require.False(t, classifyOn(t, "AmbigClaim", `{ ambigClaim(first: 5) { ambigOne { title } } }`, "ambigOne"))
+	require.False(t, classifyOn(t, "AmbigClaim", `{ ambigClaim(first: 5) { ambigTwo { title } } }`, "ambigTwo"))
 }
 
 func TestIndexBackedMarkdownSectionsEquivalenceErrorsWarningsAndZeroDiskOpens(t *testing.T) {
@@ -601,4 +607,155 @@ type NoteItem @node(paths: ["items/*.md"]) {
 	require.Nil(t, brokenRow["status"], "invalid optional enum must resolve to null")
 	require.Nil(t, brokenRow["count"], "invalid optional Int must resolve to null")
 	require.Equal(t, 1, spyBroken.assessmentCalls, "issue-bearing note must decode its assessment")
+}
+
+// S1: Concurrent roots sharing one named fragment must not race on shared
+// selection slices during section prefetch batching.
+func TestConcurrentMultiRootSharedFragmentSectionPrefetchRaceFree(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+type SourceDoc @node(paths: ["sources/*.md"]) {
+  summary: String
+}
+
+type Reviewer @node(paths: ["reviewers/*.md"]) {
+  name: String
+}
+
+type SourcesSection implements Section @node(locator: EMBEDDED) {
+  sources: [SourceDoc!] @neighbors(direction: OUTBOUND, type: "SourceDoc", scope: SUBTREE)
+  reviewer: Reviewer @link(includeBodyLinks: false, includeBacklinks: false)
+}
+
+type Claim @node(paths: ["claims/*.md"]) {
+  sourcesSection: SourcesSection @contains(level: H2, heading: "Sources")
+}
+`, map[string]string{
+		"sources/s1.md":   "---\ntype: SourceDoc\nsummary: S1\n---\n# S1\n",
+		"reviewers/r1.md": "---\ntype: Reviewer\nname: Alice\n---\n# Alice\n",
+		"claims/c1.md":    "---\ntype: Claim\n---\n# C1\n\n## Sources\n\nreviewer:: [[r1]]\nSee [[s1]].\n",
+		"claims/c2.md":    "---\ntype: Claim\n---\n# C2\n\n## Sources\n\nreviewer:: [[r1]]\nSee [[s1]].\n",
+	})
+
+	prepared, errs := Prepare(env.execSchema, `
+		fragment ClaimWithSources on Claim {
+			path
+			sourcesSection {
+				sources { path summary }
+				reviewer { path name }
+			}
+		}
+		query {
+			a: claim(first: 10) { ...ClaimWithSources }
+			b: claim(first: 10) { ...ClaimWithSources }
+			c: claim(first: 10) { ...ClaimWithSources }
+		}
+	`)
+	require.Empty(t, errs)
+
+	for range 5 {
+		res := Execute(context.Background(), env.deps(nil), env.schema, prepared)
+		require.Empty(t, res.Errors)
+		require.Len(t, res.Data["a"].([]any), 2)
+		require.Len(t, res.Data["b"].([]any), 2)
+		require.Len(t, res.Data["c"].([]any), 2)
+	}
+}
+
+// S2: Indexed outbound SUBTREE neighbors preserve authored source order for
+// first: N, matching projected execution and falling back cleanly when
+// occurrences_json is missing on older rows.
+func TestIndexedSectionSubtreeOutboundPreservesAuthoredOrder(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+type SourceDoc @node(paths: ["sources/*.md"]) {
+  summary: String
+}
+
+type SourcesSection implements Section @node(locator: EMBEDDED) {
+  sources: [SourceDoc!] @neighbors(direction: OUTBOUND, type: "SourceDoc", scope: SUBTREE)
+}
+
+type Claim @node(paths: ["claims/*.md"]) {
+  sourcesSection: SourcesSection @contains(level: H2, heading: "Sources")
+}
+`, map[string]string{
+		"sources/z.md": "---\ntype: SourceDoc\nsummary: Zulu\n---\n# Zulu\n",
+		"sources/a.md": "---\ntype: SourceDoc\nsummary: Alpha\n---\n# Alpha\n",
+		"claims/c1.md": "---\ntype: Claim\n---\n# C1\n\n## Sources\n\nFirst [[z]], then [[a]].\n",
+	})
+
+	indexedQ, errs := Prepare(env.execSchema, `{ claim(first: 5) { path sourcesSection { sources(first: 1) { path } } } }`)
+	require.Empty(t, errs)
+	projectedQ, errs := Prepare(env.execSchema, `{ claim(first: 5) { path sourcesSection { level sources(first: 1) { path } } } }`)
+	require.Empty(t, errs)
+
+	firstSourcePath := func(res Result) string {
+		rows := res.Data["claim"].([]any)
+		require.Len(t, rows, 1)
+		sec := rows[0].(map[string]any)["sourcesSection"].(map[string]any)
+		srcs := sec["sources"].([]any)
+		require.Len(t, srcs, 1)
+		return srcs[0].(map[string]any)["path"].(string)
+	}
+
+	counter := &atomicCountingNoteReader{Note: &obsidian.Note{}}
+	deps := env.deps(nil)
+	deps.NoteReader = counter
+	indexedRes := Execute(context.Background(), deps, env.schema, indexedQ)
+	require.Empty(t, indexedRes.Errors)
+	require.Equal(t, "sources/z.md", firstSourcePath(indexedRes))
+	require.Equal(t, int64(0), counter.contents.Load(), "indexed section subtree read must not open disk")
+
+	projectedRes := Execute(context.Background(), env.deps(nil), env.schema, projectedQ)
+	require.Empty(t, projectedRes.Errors)
+	require.Equal(t, "sources/z.md", firstSourcePath(projectedRes))
+
+	// Clear occurrences_json (simulating a pre-v31 index) and verify fallback preserves authored order.
+	_, err := env.store.DB().ExecContext(context.Background(), `UPDATE ontology_edges SET occurrences_json = '' WHERE provenance = 'section_neighbor'`)
+	require.NoError(t, err)
+	fallbackRes := Execute(context.Background(), env.deps(nil), env.schema, indexedQ)
+	require.Empty(t, fallbackRes.Errors)
+	require.Equal(t, "sources/z.md", firstSourcePath(fallbackRes), "fallback must preserve authored order when occurrences_json is absent")
+}
+
+// S3: Overlapping heading selectors of different section types on the same
+// parent cannot use the indexed path because ontology_nodes stores one binding.
+func TestOverlappingDifferentTypeSectionSelectorsFallbackToProjection(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+type IntroSection implements Section {
+  note: String @field
+}
+
+type GenericSection implements Section {
+  note: String @field
+}
+
+type Doc @node(paths: ["docs/*.md"]) {
+  intro: IntroSection @contains(level: H2, heading: "Intro")
+  allH2: [GenericSection!] @contains(level: H2)
+}
+`, map[string]string{
+		"docs/d1.md": "---\ntype: Doc\n---\n# D1\n\n## Intro\n\nnote:: hello\n\n## Details\n\nnote:: world\n",
+	})
+
+	prepared, errs := Prepare(env.execSchema, `{ doc(first: 5) { path intro { title note } allH2 { title note } } }`)
+	require.Empty(t, errs)
+	rootField := prepared.Operation.SelectionSet[0].(*ast.Field)
+	parentDef := env.execSchema.Schema.Types["Doc"]
+	for _, sel := range rootField.SelectionSet {
+		f, ok := sel.(*ast.Field)
+		if !ok || (f.Name != "intro" && f.Name != "allH2") {
+			continue
+		}
+		require.False(t, SectionSelectionReadsIndexOnly(env.schema, prepared.Document, parentDef, f),
+			"overlapping section field %s must not be classified as index-only", f.Name)
+	}
+
+	res := Execute(context.Background(), env.deps(nil), env.schema, prepared)
+	require.Empty(t, res.Errors)
+	rows := res.Data["doc"].([]any)
+	require.Len(t, rows, 1)
+	row := rows[0].(map[string]any)
+	require.NotNil(t, row["intro"], "named H2 field must resolve even when sibling level-only H2 list exists")
+	require.Equal(t, "Intro", row["intro"].(map[string]any)["title"])
+	require.Len(t, row["allH2"].([]any), 2)
 }

@@ -1,9 +1,12 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -379,4 +382,92 @@ func openFixtureDB(t *testing.T, fixture fixtureVault, txLock string) *sql.DB {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	return db
+}
+
+// S7: Edit-session GraphQL reads that select validation or issueCount must
+// still stamp extensions.validationGeneration and Rhizome-Validation-Generation.
+func TestEditSessionGraphQLValidationReadCarriesValidationGeneration(t *testing.T) {
+	srv, _ := newGraphQLReadCacheServer(t)
+	req := newApplicationRequest(http.MethodPost, "/api/v1/edit-sessions", bytes.NewReader([]byte(`{"baseNotes":{}}`)))
+	req.Header.Set("Content-Type", "application/json")
+	created := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(created, req)
+	require.Equal(t, http.StatusOK, created.Code, created.Body.String())
+	var session map[string]any
+	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &session))
+	sessionID, _ := session["sessionId"].(string)
+	require.NotEmpty(t, sessionID)
+
+	reply := postGraphQL(t, srv, map[string]any{
+		"query":       `{ plan(first: 5) { path issueCount } }`,
+		"editSession": map[string]any{"sessionId": sessionID},
+	})
+	require.Equal(t, http.StatusOK, reply.status, string(reply.body))
+	require.NotEmpty(t, reply.validationGeneration, "edit-session validation read must set Rhizome-Validation-Generation header")
+
+	extensions, _ := reply.decoded["extensions"].(map[string]any)
+	require.Equal(t, reply.validationGeneration, extensions["validationGeneration"], "extensions.validationGeneration must match header")
+}
+
+// S8: A configured view backed by a query recipe that selects issueCount must
+// set Rhizome-Validation-Generation, while non-validation views omit it.
+func TestQueryRecipeViewWithIssueCountCarriesValidationGenerationHeader(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	recipeDir := filepath.Join(fixture.root, ".rhizome", "query-recipes")
+	viewsDir := filepath.Join(fixture.root, ".rhizome", "views")
+	require.NoError(t, os.MkdirAll(recipeDir, 0o755))
+	require.NoError(t, os.MkdirAll(viewsDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(recipeDir, "plans-issues.yml"), []byte(`apiVersion: rhizome.query-recipe.v1
+id: plans-issues
+name: Plans with issues
+problem: List plans with validation issue counts.
+inputSpec:
+  mode: none
+query:
+  graphQL: |
+    query {
+      plan(first: 10) {
+        path
+        title
+        issueCount
+      }
+    }
+outputContract:
+  rowPath: plan
+  empty: No plans.
+adaptationGuidance:
+  summary: Inspect plan issue counts.
+`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(viewsDir, "plans-issues.yml"), []byte(`apiVersion: rhizome.view.v1
+id: plans-issues-view
+name: Plans With Issues
+source:
+  kind: query_recipe
+  queryRecipe: plans-issues
+mount:
+  kind: standalone
+variants:
+  table:
+    columns:
+      - field: title
+`), 0o644))
+
+	postView := func(viewID string) *httptest.ResponseRecorder {
+		r := newApplicationRequest(http.MethodPost, "/api/v1/views/"+viewID+"/execute", bytes.NewReader([]byte(`{}`)))
+		r.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, r)
+		return rec
+	}
+
+	rec := postView("plans-issues-view")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.NotEmpty(t, rec.Header().Get(ValidationGenerationHeader),
+		"query-recipe view selecting issueCount must set Rhizome-Validation-Generation header")
+
+	// Non-validation generated ontology view must omit Rhizome-Validation-Generation.
+	plainRec := postView("generated.type.Plan.table")
+	require.Equal(t, http.StatusOK, plainRec.Code, plainRec.Body.String())
+	require.Empty(t, plainRec.Header().Get(ValidationGenerationHeader),
+		"non-validation ontology view must not set Rhizome-Validation-Generation header")
 }

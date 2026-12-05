@@ -108,19 +108,26 @@ func sectionSchemaFieldIndexEligible(schema *ontoschema.Schema, parentType *onto
 	if sectionType == nil || sectionType.Record != nil {
 		return false
 	}
-	// Check sibling ambiguity: two FieldKindSection fields on the same parent type
-	// sharing TypeName without distinct non-empty headings cannot be separated in
-	// ontology_nodes alone.
+	// Check sibling ambiguity:
+	// 1. Two FieldKindSection fields on the same parent sharing TypeName without
+	//    distinct non-empty headings cannot be separated in ontology_nodes alone.
+	// 2. Two FieldKindSection fields on the same parent whose level/heading
+	//    selectors overlap can bind the same heading to different types, while
+	//    ontology_nodes stores only one binding per heading.
 	fieldHeading := strings.TrimSpace(field.SectionHeading)
 	for _, sibling := range parentType.Fields {
 		if sibling == nil || sibling == field || sibling.Kind != ontoschema.FieldKindSection {
 			continue
 		}
-		if sibling.TypeName != field.TypeName {
+		sibHeading := strings.TrimSpace(sibling.SectionHeading)
+		if sibling.TypeName == field.TypeName {
+			if fieldHeading == "" || sibHeading == "" || strings.EqualFold(fieldHeading, sibHeading) {
+				return false
+			}
 			continue
 		}
-		sibHeading := strings.TrimSpace(sibling.SectionHeading)
-		if fieldHeading == "" || sibHeading == "" || fieldHeading == sibHeading {
+		if (field.SectionLevel == "" || sibling.SectionLevel == "" || field.SectionLevel == sibling.SectionLevel) &&
+			(fieldHeading == "" || sibHeading == "" || strings.EqualFold(fieldHeading, sibHeading)) {
 			return false
 		}
 	}
@@ -247,4 +254,50 @@ func sectionChildFieldReadsIndexOnly(schema *ontoschema.Schema, fragments ast.Fr
 	default:
 		return false
 	}
+}
+
+// OperationUsesValidation reports whether a prepared GraphQL query selects the
+// validation root or any issueCount field (which read the published validation
+// snapshot rather than the content/graph index alone).
+func OperationUsesValidation(prepared *PreparedQuery) bool {
+	if prepared == nil || prepared.Introspection || prepared.Operation == nil {
+		return false
+	}
+	uses := false
+	var walk func(set ast.SelectionSet, root bool, seen map[string]bool)
+	walk = func(set ast.SelectionSet, root bool, seen map[string]bool) {
+		for _, sel := range set {
+			if uses {
+				return
+			}
+			switch current := sel.(type) {
+			case *ast.Field:
+				if (root && current.Name == "validation") || current.Name == recordFieldIssueCount {
+					uses = true
+					return
+				}
+				if len(current.SelectionSet) > 0 {
+					walk(current.SelectionSet, false, seen)
+				}
+			case *ast.InlineFragment:
+				walk(current.SelectionSet, root, seen)
+			case *ast.FragmentSpread:
+				if seen[current.Name] {
+					continue
+				}
+				if prepared.Document == nil {
+					continue
+				}
+				frag := prepared.Document.Fragments.ForName(current.Name)
+				if frag == nil {
+					continue
+				}
+				seen[current.Name] = true
+				walk(frag.SelectionSet, root, seen)
+				delete(seen, current.Name)
+			}
+		}
+	}
+	walk(prepared.Operation.SelectionSet, true, map[string]bool{})
+	return uses
 }

@@ -581,4 +581,96 @@ describe("the frame generation rule", () => {
     expect(responseValidationGeneration(issues.getCurrentResult().data)).toBe("V2");
     expect(pending()).toHaveLength(0);
   });
+
+  it("refetches a composite query that settled with conflicting validation generations", async () => {
+    // S5: Composite reads answered at V1 and V2 must not stay mounted with mixed data.
+    const composite = new QueryObserver(client, {
+      queryKey: ["composite-mixed-v"],
+      queryFn: async ({ signal }) => {
+        const [a, b] = await Promise.all([
+          frame.read(() => serverRead("mix-a"), signal),
+          frame.read(() => serverRead("mix-b"), signal),
+        ]);
+
+        return { a, b };
+      },
+    });
+
+    stops.push(composite.subscribe(() => undefined));
+    await vi.advanceTimersByTimeAsync(0);
+
+    // First read settles at V1; second read observes V2 while currentValidation is V1,
+    // drops once, then returns V2 so the composite settles with mixed { V1, V2 }.
+    await answer("mix-a", "G1", "V1");
+    await answer("mix-b", "G1", "V2");
+    await settle();
+    expect(pending().map(({ key }) => key)).toEqual(["mix-b"]);
+
+    await answer("mix-b", "G1", "V2");
+    // Now composite settled with mixed { a: V1, b: V2 }; must schedule a converging refetch
+    // even before any external validate.changed event arrives.
+    await settle();
+
+    expect(
+      pending()
+        .map(({ key }) => key)
+        .sort(),
+    ).toEqual(["mix-a", "mix-b"]);
+
+    await answer("mix-a", "G1", "V2");
+    await answer("mix-b", "G1", "V2");
+    await settle();
+
+    expect(responseValidationGeneration(composite.getCurrentResult().data)).toBe("V2");
+    expect(pending()).toHaveLength(0);
+  });
+
+  it("does not loop indefinitely when a validation-triggered refresh fails", async () => {
+    // S6: A failed refresh retains stale stamped data and must not reschedule itself.
+    let attempts = 0;
+
+    const observer = new QueryObserver(client, {
+      queryKey: ["failing-refresh"],
+      queryFn: async ({ signal }) => {
+        attempts += 1;
+
+        if (attempts > 1) throw new Error("server unavailable");
+
+        return frame.read(() => serverRead("fail-v"), signal);
+      },
+    });
+
+    stops.push(observer.subscribe(() => undefined));
+    await vi.advanceTimersByTimeAsync(0);
+
+    await answer("fail-v", "G1", "V1");
+    await settle();
+    expect(attempts).toBe(1);
+    expect(responseValidationGeneration(observer.getCurrentResult().data)).toBe("V1");
+
+    frame.setValidation("V2");
+    await settle();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(attempts).toBe(2);
+    expect(observer.getCurrentResult().isError).toBe(true);
+  });
+
+  it("withholds inherited generation when an array exceeds the inspection limit", () => {
+    // S9: 32 G1 items followed by a 33rd G2 item must not inherit G1.
+    const items: Array<{ idx: number }> = [];
+
+    for (let i = 0; i < 32; i += 1) {
+      const item = { idx: i };
+      recordResponse(item, { generation: "G1", validationGeneration: "V1" });
+      items.push(item);
+    }
+
+    const tail = { idx: 32 };
+    recordResponse(tail, { generation: "G2", validationGeneration: "V2" });
+    items.push(tail);
+
+    expect(responseGeneration(items)).toBeUndefined();
+    expect(responseValidationGeneration(items)).toBeUndefined();
+  });
 });

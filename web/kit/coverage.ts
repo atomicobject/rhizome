@@ -22,14 +22,23 @@ type ResponseFacts = {
   coverage?: Coverage;
   truncated?: readonly Truncation[];
   generation?: string;
+  generationConflict?: boolean;
   validationGeneration?: string;
+  validationGenerationConflict?: boolean;
 };
 
 type GenerationField = "generation" | "validationGeneration";
 
+export type GenerationInspection = {
+  value?: string;
+  conflict: boolean;
+};
+
 type GenerationStamp = {
   generation?: string;
+  generationConflict?: boolean;
   validationGeneration?: string;
+  validationGenerationConflict?: boolean;
 };
 
 const MAX_INSPECT_DEPTH = 2;
@@ -45,16 +54,25 @@ function isData<T>(value: T): value is T & WeakKey {
 
 const factsOf = <TData>(data: TData) => (isData(data) ? factsByData.get(data) : undefined);
 
-function readGenerationField<TData>(data: TData, field: GenerationField): string | undefined {
-  if (!isData(data)) return undefined;
+function inspectGenerationField<TData>(data: TData, field: GenerationField): GenerationInspection {
+  if (!isData(data)) return { conflict: false };
+
+  const conflictField =
+    field === "generation" ? "generationConflict" : "validationGenerationConflict";
 
   const direct = factsByData.get(data);
 
-  if (direct !== undefined) return direct[field];
+  if (direct !== undefined) {
+    return {
+      value: direct[conflictField] ? undefined : direct[field],
+      conflict: direct[conflictField] === true,
+    };
+  }
 
   const visited = new Set<WeakKey>([data]);
   let found: string | undefined;
   let conflict = false;
+  let truncated = false;
 
   const inspect = (container: WeakKey, depth: number) => {
     if (conflict || depth > MAX_INSPECT_DEPTH) return;
@@ -66,6 +84,12 @@ function readGenerationField<TData>(data: TData, field: GenerationField): string
       const childFacts = factsByData.get(child);
 
       if (childFacts !== undefined) {
+        if (childFacts[conflictField] === true) {
+          conflict = true;
+
+          return;
+        }
+
         const value = childFacts[field];
 
         if (value !== undefined) {
@@ -80,6 +104,8 @@ function readGenerationField<TData>(data: TData, field: GenerationField): string
     };
 
     if (Array.isArray(container)) {
+      if (container.length > MAX_INSPECT_CHILDREN) truncated = true;
+
       const limit = Math.min(container.length, MAX_INSPECT_CHILDREN);
 
       for (let index = 0; index < limit && !conflict; index += 1) {
@@ -98,7 +124,13 @@ function readGenerationField<TData>(data: TData, field: GenerationField): string
     for (const key in container) {
       if (!Object.hasOwn(container, key)) continue;
 
-      if (seen >= MAX_INSPECT_CHILDREN || conflict) break;
+      if (conflict) break;
+
+      if (seen >= MAX_INSPECT_CHILDREN) {
+        truncated = true;
+        break;
+      }
+
       seen += 1;
       const child = container[key];
 
@@ -108,7 +140,11 @@ function readGenerationField<TData>(data: TData, field: GenerationField): string
 
   inspect(data, 1);
 
-  return conflict ? undefined : found;
+  if (conflict) return { conflict: true };
+
+  if (truncated) return { conflict: false };
+
+  return { value: found, conflict: false };
 }
 
 function generationFromSource<TSource>(source: TSource): GenerationStamp {
@@ -121,7 +157,9 @@ function generationFromSource<TSource>(source: TSource): GenerationStamp {
   if (direct !== undefined) {
     return {
       generation: direct.generation,
+      generationConflict: direct.generationConflict,
       validationGeneration: direct.validationGeneration,
+      validationGenerationConflict: direct.validationGenerationConflict,
     };
   }
 
@@ -137,9 +175,14 @@ function generationFromSource<TSource>(source: TSource): GenerationStamp {
     };
   }
 
+  const gen = inspectGenerationField(source, "generation");
+  const valGen = inspectGenerationField(source, "validationGeneration");
+
   return {
-    generation: readGenerationField(source, "generation"),
-    validationGeneration: readGenerationField(source, "validationGeneration"),
+    generation: gen.value,
+    generationConflict: gen.conflict || undefined,
+    validationGeneration: valGen.value,
+    validationGenerationConflict: valGen.conflict || undefined,
   };
 }
 
@@ -169,8 +212,16 @@ export function truncation<TData>(data: TData): readonly Truncation[] {
  * The index generation a kit read was answered at, when the server sent one.
  * Plain objects and arrays wrapping kit reads inherit their unanimous generation.
  */
+export function inspectResponseGeneration<TData>(data: TData): GenerationInspection {
+  return inspectGenerationField(data, "generation");
+}
+
+export function inspectResponseValidationGeneration<TData>(data: TData): GenerationInspection {
+  return inspectGenerationField(data, "validationGeneration");
+}
+
 export function responseGeneration<TData>(data: TData): string | undefined {
-  return readGenerationField(data, "generation");
+  return inspectGenerationField(data, "generation").value;
 }
 
 /**
@@ -179,7 +230,7 @@ export function responseGeneration<TData>(data: TData): string | undefined {
  * their unanimous validation generation.
  */
 export function responseValidationGeneration<TData>(data: TData): string | undefined {
-  return readGenerationField(data, "validationGeneration");
+  return inspectGenerationField(data, "validationGeneration").value;
 }
 
 /**
@@ -191,16 +242,35 @@ export function responseValidationGeneration<TData>(data: TData): string | undef
 export function stampGeneration<TData, TSource = unknown>(data: TData, source: TSource): TData {
   if (!isData(data)) return data;
 
-  const { generation, validationGeneration } = generationFromSource(source);
+  const { generation, generationConflict, validationGeneration, validationGenerationConflict } =
+    generationFromSource(source);
 
-  if (generation === undefined && validationGeneration === undefined) return data;
+  if (
+    generation === undefined &&
+    !generationConflict &&
+    validationGeneration === undefined &&
+    !validationGenerationConflict
+  )
+    return data;
 
   const existing = factsByData.get(data);
   const facts: ResponseFacts = existing ? { ...existing } : {};
 
-  if (generation !== undefined) facts.generation = generation;
+  if (generationConflict) {
+    facts.generation = undefined;
+    facts.generationConflict = true;
+  } else if (generation !== undefined) {
+    facts.generation = generation;
+    facts.generationConflict = undefined;
+  }
 
-  if (validationGeneration !== undefined) facts.validationGeneration = validationGeneration;
+  if (validationGenerationConflict) {
+    facts.validationGeneration = undefined;
+    facts.validationGenerationConflict = true;
+  } else if (validationGeneration !== undefined) {
+    facts.validationGeneration = validationGeneration;
+    facts.validationGenerationConflict = undefined;
+  }
 
   factsByData.set(data, facts);
 

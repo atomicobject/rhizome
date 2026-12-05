@@ -2,10 +2,12 @@ package query
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/vektah/gqlparser/v2/ast"
@@ -159,7 +161,7 @@ func (e *executor) prefetchSectionsForNoteList(ctx context.Context, records []*n
 							if !ok {
 								batch = &subtreeBatch{
 									field:     sub.schemaField,
-									targetSet: sub.gqlField.SelectionSet,
+									targetSet: append(ast.SelectionSet(nil), sub.gqlField.SelectionSet...),
 								}
 								subtreeBatches[bKey] = batch
 								subtreeBatchOrder = append(subtreeBatchOrder, bKey)
@@ -176,7 +178,7 @@ func (e *executor) prefetchSectionsForNoteList(ctx context.Context, records []*n
 						lKey := item.sectionType.Name + "." + lf.schemaField.Name
 						batch, ok := linkBatchByKey[lKey]
 						if !ok {
-							batch = &linkBatch{field: lf.schemaField, targetSet: lf.gqlField.SelectionSet}
+							batch = &linkBatch{field: lf.schemaField, targetSet: append(ast.SelectionSet(nil), lf.gqlField.SelectionSet...)}
 							linkBatchByKey[lKey] = batch
 							linkBatches = append(linkBatches, batch)
 						} else {
@@ -310,4 +312,51 @@ func (e *executor) collectNoteSectionFieldSelections(noteTypeName string, set as
 	}
 	visit(set, map[string]bool{})
 	return out
+}
+
+func orderSectionNeighborRows(rows []semdb.OntologyEdgeRow) ([]semdb.OntologyEdgeRow, bool) {
+	if len(rows) <= 1 {
+		return rows, true
+	}
+	type rankedRow struct {
+		row     semdb.OntologyEdgeRow
+		ordinal int
+		index   int
+	}
+	ranked := make([]rankedRow, len(rows))
+	for i, row := range rows {
+		ordinal, ok := minSectionNeighborOrdinal(row.OccurrencesJSON)
+		if !ok {
+			return nil, false
+		}
+		ranked[i] = rankedRow{row: row, ordinal: ordinal, index: i}
+	}
+	sort.Slice(ranked, func(i, j int) bool {
+		if ranked[i].ordinal != ranked[j].ordinal {
+			return ranked[i].ordinal < ranked[j].ordinal
+		}
+		return ranked[i].index < ranked[j].index
+	})
+	out := make([]semdb.OntologyEdgeRow, len(rows))
+	for i, item := range ranked {
+		out[i] = item.row
+	}
+	return out, true
+}
+
+func minSectionNeighborOrdinal(raw string) (int, bool) {
+	if strings.TrimSpace(raw) == "" {
+		return 0, false
+	}
+	var occurrences []readmodel.RelationOccurrence
+	if err := json.Unmarshal([]byte(raw), &occurrences); err != nil || len(occurrences) == 0 {
+		return 0, false
+	}
+	best := occurrences[0].Ordinal
+	for _, occ := range occurrences[1:] {
+		if occ.Ordinal < best {
+			best = occ.Ordinal
+		}
+	}
+	return best, true
 }

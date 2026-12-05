@@ -124,4 +124,22 @@ func TestProjectionMemoByteBudgetEvictionAndOversizedSkip(t *testing.T) {
 	require.True(t, ok)
 	_, ok = memo.get("k3")
 	require.True(t, ok)
+
+	// S4: Oversized RootMetadata values (including nested strings/collections)
+	// must count toward the byte budget and be rejected without evicting others.
+	hugeMetaVal, err := NewMetadataValue(map[string]any{
+		"blob": strings.Repeat("z", 8192),
+	})
+	require.NoError(t, err)
+	memo.put("huge-meta", Projection{
+		Facts: ProjectionFacts{
+			RootMetadata: []RootMetadataFact{{Key: "payload", Value: hugeMetaVal}},
+		},
+	})
+	_, ok = memo.get("huge-meta")
+	require.False(t, ok, "entry with oversized RootMetadata must not bypass byte budget")
+	_, ok = memo.get("k1")
+	require.True(t, ok)
+	_, ok = memo.get("k3")
+	require.True(t, ok)
 }

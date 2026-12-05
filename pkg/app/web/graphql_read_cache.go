@@ -48,6 +48,15 @@ func (s *Server) publicGraphQLBody(ctx context.Context, generation string, cache
 	queryHash := readQueryHash("graphql", req.Query, strings.TrimSpace(req.OperationName))
 	if req.EditSession != nil {
 		s.reads.bypass(queryHash)
+		var valGen string
+		if defs, defErr := s.ontologyDefinitions(); defErr == nil && defs != nil && defs.exec != nil {
+			if prepared, errs := ontologyquery.PrepareWithOptions(defs.exec, req.Query, ontologyquery.PrepareOptions{
+				Variables:     req.Variables,
+				OperationName: strings.TrimSpace(req.OperationName),
+			}); len(errs) == 0 && graphQLUsesValidation(prepared) {
+				valGen, _ = s.validationGenerationToken(ctx)
+			}
+		}
 		overlay, err := s.readOverlayForEditSession(ctx, req.EditSession)
 		if err != nil {
 			return nil, "", fmt.Errorf("%w: %v", errInvalidEditSessionRead, err)
@@ -56,8 +65,8 @@ func (s *Server) publicGraphQLBody(ctx context.Context, generation string, cache
 		if err != nil {
 			return nil, "", err
 		}
-		body, err := graphQLResponseBody(resp, generation, "")
-		return body, "", err
+		body, err := graphQLResponseBody(resp, generation, valGen)
+		return body, valGen, err
 	}
 
 	defs, err := s.ontologyDefinitions()
@@ -168,27 +177,7 @@ func (s *Server) validationReadStillCurrent(ctx context.Context, validationGener
 // state: either the top-level validation root or an issueCount field at any
 // depth (SPEC-0136 R4).
 func graphQLUsesValidation(prepared *ontologyquery.PreparedQuery) bool {
-	if prepared == nil || prepared.Introspection || prepared.Operation == nil {
-		return false
-	}
-	uses := false
-	var walk func(set ast.SelectionSet, root bool)
-	walk = func(set ast.SelectionSet, root bool) {
-		visitGraphQLFields(prepared.Document, set, func(field *ast.Field) {
-			if uses {
-				return
-			}
-			if (root && field.Name == "validation") || field.Name == "issueCount" {
-				uses = true
-				return
-			}
-			if len(field.SelectionSet) > 0 {
-				walk(field.SelectionSet, false)
-			}
-		})
-	}
-	walk(prepared.Operation.SelectionSet, true)
-	return uses
+	return ontologyquery.OperationUsesValidation(prepared)
 }
 
 func graphQLResponseBody(resp ontologyquery.Result, generation, validationGeneration string) ([]byte, error) {

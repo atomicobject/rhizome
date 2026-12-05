@@ -102,6 +102,7 @@ func nodeScopedNeighborEdges(schema *ontoschema.Schema, cache *obsidian.NotePath
 		if field.Direction == ontoschema.NeighborDirectionInbound {
 			continue
 		}
+		ordinal := 0
 		for _, scanned := range ScanMarkdownBodyLinks(content, markdownsyntax.DefaultWikilinkOptions, markdownsyntax.DefaultMdLinkOptions) {
 			target := scanned.Detail
 			candidates := BodyLinkCandidates(cache, target.LinkType, target.Target, projection.Ref.NotePath)
@@ -115,16 +116,23 @@ func nodeScopedNeighborEdges(schema *ontoschema.Schema, cache *obsidian.NotePath
 				continue
 			}
 			seen[key] = struct{}{}
+			occJSON, _ := json.Marshal([]readmodel.RelationOccurrence{{
+				Ordinal: ordinal,
+				Node:    projection.Ref.NodeID,
+				Field:   field.Name,
+			}})
+			ordinal++
 			out = append(out, semdb.OntologyEdgeRow{
-				SrcPath:      projection.Ref.NotePath,
-				SrcNodeID:    projection.Ref.NodeID,
-				RelationName: field.Name,
-				DstPath:      targetPath,
-				DstType:      firstNonEmpty(dstType, field.TypeName),
-				Provenance:   "section_neighbor",
-				Structural:   true,
-				SchemaHash:   schema.Hash,
-				UpdatedAt:    updatedAt,
+				SrcPath:         projection.Ref.NotePath,
+				SrcNodeID:       projection.Ref.NodeID,
+				RelationName:    field.Name,
+				DstPath:         targetPath,
+				DstType:         firstNonEmpty(dstType, field.TypeName),
+				Provenance:      "section_neighbor",
+				Structural:      true,
+				SchemaHash:      schema.Hash,
+				UpdatedAt:       updatedAt,
+				OccurrencesJSON: string(occJSON),
 			})
 		}
 	}
