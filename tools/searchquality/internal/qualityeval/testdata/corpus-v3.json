@@ -884,17 +884,6 @@
           "supportedFacets": [],
           "method": "agent_source_inspection_rank_blind_heldout_2026-09-14"
         },
-        "pkg/vault/cache/service.go": {
-          "grade": 2,
-          "rationale": "The cache service that performs incremental code-reference scanning, with its module header naming the coderef scanning contract note.",
-          "locator": "pkg/vault/cache/service.go#L1",
-          "supportedRoles": [
-            "implementation"
-          ],
-          "supportedRelationships": [],
-          "supportedFacets": [],
-          "method": "agent_source_inspection_rank_blind_heldout_2026-09-14"
-        },
         "docs/hubs/Coderefs (Hub).md": {
           "grade": 2,
           "rationale": "The coderef subsystem hub covering comment scanning, resolution, doc-link edges, and safe rewrite, naming the normative contract.",
@@ -967,6 +956,17 @@
           "locator": "docs/specs/process/agent-workflow.md#L73",
           "supportedRoles": [
             "documentation"
+          ],
+          "supportedRelationships": [],
+          "supportedFacets": [],
+          "method": "agent_source_inspection_rank_blind_heldout_2026-09-14"
+        },
+        "pkg/app/indexcore/coderefs_sync.go": {
+          "grade": 2,
+          "rationale": "The cache service that performs incremental code-reference scanning, with its module header naming the coderef scanning contract note.",
+          "locator": "pkg/app/indexcore/coderefs_sync.go#L1",
+          "supportedRoles": [
+            "implementation"
           ],
           "supportedRelationships": [],
           "supportedFacets": [],
@@ -1094,17 +1094,6 @@
             "where does the ignore matcher decide whether a path is excluded"
           ]
         },
-        "pkg/vault/cache/code_discovery_test.go": {
-          "grade": 3,
-          "rationale": "The test includes an otherwise ignored subtree, adds a nested .gitignore inside it, and verifies that the nested ignored file remains excluded while a kept file is discovered.",
-          "locator": "pkg/vault/cache/code_discovery_test.go#L49",
-          "supportedRoles": [
-            "test"
-          ],
-          "supportedFacets": [
-            "which test proves an included subtree still honors its nested gitignore"
-          ]
-        },
         "pkg/vault/notediscovery/plan_test.go": {
           "grade": 1,
           "rationale": "The test verifies precomputed ignore decisions are applied before provider selection, but does not exercise the code ignore matcher or nested gitignore behavior in an included subtree.",
@@ -1153,6 +1142,17 @@
             "where does the ignore matcher decide whether a path is excluded"
           ],
           "method": "agent_source_inspection_rank_blind_heldout_2026-09-14"
+        },
+        "pkg/vault/coderefs/discovery_fs_test.go": {
+          "grade": 3,
+          "rationale": "The test includes an otherwise ignored subtree, adds a nested .gitignore inside it, and verifies that the nested ignored file remains excluded while a kept file is discovered.",
+          "locator": "pkg/vault/coderefs/discovery_fs_test.go#L15",
+          "supportedRoles": [
+            "test"
+          ],
+          "supportedFacets": [
+            "which test proves an included subtree still honors its nested gitignore"
+          ]
         }
       },
       "judgmentMethod": "agent_source_inspection_before_candidate_run",
@@ -1285,11 +1285,6 @@
         "which service rotates warehouse access badges"
       ],
       "judgments": {
-        "pkg/vault/cache/service.go": {
-          "grade": 0,
-          "rationale": "Refreshes cached code references; no warehouse badge rotation.",
-          "locator": "pkg/vault/cache/service.go#L1691"
-        },
         "docs/specs/experience/trusted-html-note-viewer.md": {
           "grade": 0,
           "rationale": "The trusted HTML viewer contract contains no warehouse badge rotation service.",
@@ -1329,15 +1324,6 @@
           "grade": 0,
           "rationale": "The product overview contains no warehouse badge rotation service.",
           "locator": "PRODUCT.md#L1"
-        },
-        "pkg/vault/cache/selection_policy.go": {
-          "grade": 0,
-          "rationale": "SelectionPolicy defines note admission and file discovery for the vault syntax cache; it has no warehouse badge rotation service.",
-          "locator": "pkg/vault/cache/selection_policy.go#L12",
-          "supportedRoles": [],
-          "supportedRelationships": [],
-          "supportedFacets": [],
-          "method": "agent_source_inspection_rank_blind_2026-09-14"
         },
         "docs/specs/technical/readiness-engine.md": {
           "grade": 0,
@@ -1387,6 +1373,20 @@
           "supportedRelationships": [],
           "supportedFacets": [],
           "method": "agent_source_inspection_rank_blind_heldout_2026-09-14"
+        },
+        "pkg/app/indexcore/coderefs_sync.go": {
+          "grade": 0,
+          "rationale": "Refreshes cached code references; no warehouse badge rotation.",
+          "locator": "pkg/app/indexcore/coderefs_sync.go#L1"
+        },
+        "pkg/app/bootstrap/live_ownership_policy.go": {
+          "grade": 0,
+          "rationale": "SelectionPolicy defines note admission and file discovery for the vault syntax cache; it has no warehouse badge rotation service.",
+          "locator": "pkg/app/bootstrap/live_ownership_policy.go#L22",
+          "supportedRoles": [],
+          "supportedRelationships": [],
+          "supportedFacets": [],
+          "method": "agent_source_inspection_rank_blind_2026-09-14"
         }
       },
       "judgmentMethod": "agent_source_inspection_before_candidate_run",
@@ -1487,8 +1487,8 @@
         },
         "pkg/app/bootstrap/live_ownership_policy.go": {
           "grade": 0,
-          "rationale": "This source builds live note ownership and cache selection policy. It has no refrigerated shipping temperature policy.",
-          "locator": "pkg/app/bootstrap/live_ownership_policy.go#L174"
+          "rationale": "This cache SelectionPolicy defines note admission and ignore matching. It has no refrigerated shipping temperature policy.",
+          "locator": "pkg/app/bootstrap/live_ownership_policy.go#L22"
         },
         "pkg/app/agentchat/settings.go": {
           "grade": 0,
@@ -1509,11 +1509,6 @@
           "grade": 0,
           "rationale": "This MCP configuration test contains no refrigerated shipping temperature policy.",
           "locator": "pkg/app/mcp/config_runtime_test.go#L1"
-        },
-        "pkg/vault/cache/selection_policy.go": {
-          "grade": 0,
-          "rationale": "This cache SelectionPolicy defines note admission and ignore matching. It has no refrigerated shipping temperature policy.",
-          "locator": "pkg/vault/cache/selection_policy.go#L12"
         },
         "pkg/app/mcp/semantic_query_types.go": {
           "grade": 0,
@@ -1857,17 +1852,6 @@
           "supportedFacets": [],
           "method": "agent_source_inspection_rank_blind_heldout_2026-09-14"
         },
-        "pkg/vault/cache/selection_policy.go": {
-          "grade": 2,
-          "rationale": "Defines the cache selection policy with its discovery narrowing and admission authorization boundary, one genuine shared-policy implementation among several.",
-          "locator": "pkg/vault/cache/selection_policy.go#L12",
-          "supportedRoles": [
-            "implementation"
-          ],
-          "supportedRelationships": [],
-          "supportedFacets": [],
-          "method": "agent_source_inspection_rank_blind_heldout_2026-09-14"
-        },
         "pkg/embedindex/synthesis_policy_default_test.go": {
           "grade": 1,
           "rationale": "Tests default synthesis policy outcomes; it exercises a policy but is not itself the shared policy implementation.",
@@ -1892,7 +1876,7 @@
         },
         "pkg/app/bootstrap/live_ownership_policy.go": {
           "grade": 2,
-          "rationale": "Implements live runtime note-selection and ownership policy state, a genuine shared-policy implementation among several candidates.",
+          "rationale": "Defines the cache selection policy with its discovery narrowing and admission authorization boundary, one genuine shared-policy implementation among several.",
           "locator": "pkg/app/bootstrap/live_ownership_policy.go#L22",
           "supportedRoles": [
             "implementation"
@@ -2136,20 +2120,9 @@
           "supportedFacets": [],
           "method": "agent_source_inspection_rank_blind_heldout_2026-09-14"
         },
-        "pkg/vault/cache/selection_policy.go": {
-          "grade": 2,
-          "rationale": "Defines the cache selection policy with its discovery narrowing and admission authorization boundary, one genuine shared-policy implementation among several.",
-          "locator": "pkg/vault/cache/selection_policy.go#L12",
-          "supportedRoles": [
-            "implementation"
-          ],
-          "supportedRelationships": [],
-          "supportedFacets": [],
-          "method": "agent_source_inspection_rank_blind_heldout_2026-09-14"
-        },
         "pkg/app/bootstrap/live_ownership_policy.go": {
           "grade": 2,
-          "rationale": "Implements live runtime note-selection and ownership policy state, a genuine shared-policy implementation among several candidates.",
+          "rationale": "Defines the cache selection policy with its discovery narrowing and admission authorization boundary, one genuine shared-policy implementation among several.",
           "locator": "pkg/app/bootstrap/live_ownership_policy.go#L22",
           "supportedRoles": [
             "implementation"
@@ -9888,7 +9861,7 @@
         },
         "testdata/search-quality/prose-vault/delivery/cold-chain.md": {
           "grade": 1,
-          "rationale": "The source states the 1–5 °C cold-chain range and quarantine after a reading above 5 °C for more than 20 minutes. That is adjacent context, but it does not establish the required response to a damaged allergen label.",
+          "rationale": "The source states the 1\u20135 \u00b0C cold-chain range and quarantine after a reading above 5 \u00b0C for more than 20 minutes. That is adjacent context, but it does not establish the required response to a damaged allergen label.",
           "locator": "testdata/search-quality/prose-vault/delivery/cold-chain.md#L3"
         },
         "testdata/search-quality/prose-vault/finance/producer-payments.md": {
@@ -10370,7 +10343,7 @@
         },
         "testdata/search-quality/prose-vault/delivery/cold-chain.md": {
           "grade": 0,
-          "rationale": "The source states the 1–5 °C cold-chain range and quarantine after a reading above 5 °C for more than 20 minutes. It provides no evidence about the prerequisite for guest grocery pickup.",
+          "rationale": "The source states the 1\u20135 \u00b0C cold-chain range and quarantine after a reading above 5 \u00b0C for more than 20 minutes. It provides no evidence about the prerequisite for guest grocery pickup.",
           "locator": "testdata/search-quality/prose-vault/delivery/cold-chain.md#L3"
         }
       }
@@ -10534,7 +10507,7 @@
         },
         "testdata/search-quality/prose-vault/delivery/cold-chain.md": {
           "grade": 0,
-          "rationale": "The source states the 1–5 °C cold-chain range and quarantine after a reading above 5 °C for more than 20 minutes. It provides no evidence about the deadline for challenging a suspension.",
+          "rationale": "The source states the 1\u20135 \u00b0C cold-chain range and quarantine after a reading above 5 \u00b0C for more than 20 minutes. It provides no evidence about the deadline for challenging a suspension.",
           "locator": "testdata/search-quality/prose-vault/delivery/cold-chain.md#L3"
         },
         "testdata/search-quality/prose-vault/operations/order-corrections.md": {
@@ -10763,7 +10736,7 @@
         },
         "testdata/search-quality/prose-vault/delivery/missed-window.md": {
           "grade": 0,
-          "rationale": "The source states a ten-minute wait, phone and text attempts, return/quarantine handling, and payment responsibility for a second delivery window. It provides no evidence about the deadline for the member council’s reasoned appeal decision.",
+          "rationale": "The source states a ten-minute wait, phone and text attempts, return/quarantine handling, and payment responsibility for a second delivery window. It provides no evidence about the deadline for the member council\u2019s reasoned appeal decision.",
           "locator": "testdata/search-quality/prose-vault/delivery/missed-window.md#L3"
         }
       }
@@ -11272,7 +11245,7 @@
         },
         "testdata/search-quality/prose-vault/delivery/cold-chain.md": {
           "grade": 1,
-          "rationale": "The source states the 1–5 °C cold-chain range and quarantine after a reading above 5 °C for more than 20 minutes. That is adjacent context, but it does not establish the initial supplier food-recall actions.",
+          "rationale": "The source states the 1\u20135 \u00b0C cold-chain range and quarantine after a reading above 5 \u00b0C for more than 20 minutes. That is adjacent context, but it does not establish the initial supplier food-recall actions.",
           "locator": "testdata/search-quality/prose-vault/delivery/cold-chain.md#L3"
         },
         "testdata/search-quality/prose-vault/operations/allergen-separation.md": {
@@ -11459,7 +11432,7 @@
         },
         "testdata/search-quality/prose-vault/delivery/cold-chain.md": {
           "grade": 0,
-          "rationale": "The source states the 1–5 °C cold-chain range and quarantine after a reading above 5 °C for more than 20 minutes. It provides no evidence about the permitted replacement package-size difference.",
+          "rationale": "The source states the 1\u20135 \u00b0C cold-chain range and quarantine after a reading above 5 \u00b0C for more than 20 minutes. It provides no evidence about the permitted replacement package-size difference.",
           "locator": "testdata/search-quality/prose-vault/delivery/cold-chain.md#L3"
         },
         "testdata/search-quality/prose-vault/operations/allergen-separation.md": {
@@ -11770,7 +11743,7 @@
         },
         "testdata/search-quality/prose-vault/delivery/cold-chain.md": {
           "grade": 0,
-          "rationale": "The source states the 1–5 °C cold-chain range and quarantine after a reading above 5 °C for more than 20 minutes. It provides no evidence about current unused-credit expiration and notice timing.",
+          "rationale": "The source states the 1\u20135 \u00b0C cold-chain range and quarantine after a reading above 5 \u00b0C for more than 20 minutes. It provides no evidence about current unused-credit expiration and notice timing.",
           "locator": "testdata/search-quality/prose-vault/delivery/cold-chain.md#L3"
         }
       }
@@ -11998,7 +11971,7 @@
         },
         "testdata/search-quality/prose-vault/delivery/cold-chain.md": {
           "grade": 1,
-          "rationale": "The source states the 1–5 °C cold-chain range and quarantine after a reading above 5 °C for more than 20 minutes. That is adjacent context, but it does not establish supplier recall tracing or the current process for returning approved credit to a card.",
+          "rationale": "The source states the 1\u20135 \u00b0C cold-chain range and quarantine after a reading above 5 \u00b0C for more than 20 minutes. That is adjacent context, but it does not establish supplier recall tracing or the current process for returning approved credit to a card.",
           "locator": "testdata/search-quality/prose-vault/delivery/cold-chain.md#L3"
         },
         "testdata/search-quality/prose-vault/membership/suspension-appeals.md": {
@@ -12214,7 +12187,7 @@
         },
         "testdata/search-quality/prose-vault/delivery/cold-chain.md": {
           "grade": 0,
-          "rationale": "The source states the 1–5 °C cold-chain range and quarantine after a reading above 5 °C for more than 20 minutes. It provides no evidence about guest pickup authorization or household voting power.",
+          "rationale": "The source states the 1\u20135 \u00b0C cold-chain range and quarantine after a reading above 5 \u00b0C for more than 20 minutes. It provides no evidence about guest pickup authorization or household voting power.",
           "locator": "testdata/search-quality/prose-vault/delivery/cold-chain.md#L3"
         }
       }
@@ -12336,7 +12309,7 @@
         },
         "testdata/search-quality/prose-vault/delivery/cold-chain.md": {
           "grade": 0,
-          "rationale": "The source states the 1–5 °C cold-chain range and quarantine after a reading above 5 °C for more than 20 minutes. It provides no evidence about the substitution limit or damaged-allergen-label handling.",
+          "rationale": "The source states the 1\u20135 \u00b0C cold-chain range and quarantine after a reading above 5 \u00b0C for more than 20 minutes. It provides no evidence about the substitution limit or damaged-allergen-label handling.",
           "locator": "testdata/search-quality/prose-vault/delivery/cold-chain.md#L3"
         },
         "testdata/search-quality/prose-vault/operations/volunteer-shifts.md": {
@@ -15132,7 +15105,7 @@
         },
         "testdata/search-quality/typed-note-vault/internal/dispatch/queue_test.go": {
           "grade": 2,
-          "rationale": "The queue test proves one reliability mechanism: a terminally failed operation is quarantined and the later valid operation still uploads. It does not state the client’s outage or reconnect timing promise.",
+          "rationale": "The queue test proves one reliability mechanism: a terminally failed operation is quarantined and the later valid operation still uploads. It does not state the client\u2019s outage or reconnect timing promise.",
           "locator": "testdata/search-quality/typed-note-vault/internal/dispatch/queue_test.go#L8-L21"
         }
       },
@@ -15355,7 +15328,7 @@
         },
         "testdata/search-quality/typed-note-vault/projects/mobile-dispatch.md": {
           "grade": 1,
-          "rationale": "The source establishes Maya’s project ownership plus sequential reconnect upload and explicit 30-minute and five-minute reliability targets. That is adjacent context, but it does not establish the event identity evidence separating a legitimate repeat from a retry.",
+          "rationale": "The source establishes Maya\u2019s project ownership plus sequential reconnect upload and explicit 30-minute and five-minute reliability targets. That is adjacent context, but it does not establish the event identity evidence separating a legitimate repeat from a retry.",
           "locator": "testdata/search-quality/typed-note-vault/projects/mobile-dispatch.md#L3-L16"
         },
         "testdata/search-quality/typed-note-vault/runbooks/audit-duplicate-completions.md": {
@@ -15651,12 +15624,12 @@
         },
         "testdata/search-quality/typed-note-vault/internal/dispatch/queue_test.go": {
           "grade": 0,
-          "rationale": "The source establishes tests for terminal-failure quarantine/continuation and stale-assignment review. It provides no evidence about the reliability review’s operation-identity decision.",
+          "rationale": "The source establishes tests for terminal-failure quarantine/continuation and stale-assignment review. It provides no evidence about the reliability review\u2019s operation-identity decision.",
           "locator": "testdata/search-quality/typed-note-vault/internal/dispatch/queue_test.go#L8-L27"
         },
         "testdata/search-quality/typed-note-vault/internal/dispatch/conflict.go": {
           "grade": 0,
-          "rationale": "The source establishes ResolveAssignmentConflict returning review when observed and current assignment versions differ. It provides no evidence about the reliability review’s operation-identity decision.",
+          "rationale": "The source establishes ResolveAssignmentConflict returning review when observed and current assignment versions differ. It provides no evidence about the reliability review\u2019s operation-identity decision.",
           "locator": "testdata/search-quality/typed-note-vault/internal/dispatch/conflict.go#L10-L14"
         }
       },
@@ -16067,32 +16040,32 @@
         },
         "testdata/search-quality/typed-note-vault/decisions/route-ownership.md": {
           "grade": 1,
-          "rationale": "The source establishes the accepted separation between dispatch ordering and technician completion authority, which prevents retries from changing a planned route. That is adjacent context, but it does not establish the mobile client’s accountable owner or its outage-duration target.",
+          "rationale": "The source establishes the accepted separation between dispatch ordering and technician completion authority, which prevents retries from changing a planned route. That is adjacent context, but it does not establish the mobile client\u2019s accountable owner or its outage-duration target.",
           "locator": "testdata/search-quality/typed-note-vault/decisions/route-ownership.md#L6-L10"
         },
         "testdata/search-quality/typed-note-vault/internal/dispatch/conflict.go": {
           "grade": 0,
-          "rationale": "The source establishes ResolveAssignmentConflict returning review when observed and current assignment versions differ. It provides no evidence about the mobile client’s accountable owner or its outage-duration target.",
+          "rationale": "The source establishes ResolveAssignmentConflict returning review when observed and current assignment versions differ. It provides no evidence about the mobile client\u2019s accountable owner or its outage-duration target.",
           "locator": "testdata/search-quality/typed-note-vault/internal/dispatch/conflict.go#L10-L14"
         },
         "testdata/search-quality/typed-note-vault/internal/dispatch/queue.go": {
           "grade": 1,
-          "rationale": "The source establishes Queue.Drain quarantining terminal failures, advancing the queue, and uploading the remaining operations. That is adjacent context, but it does not establish the mobile client’s accountable owner or its outage-duration target.",
+          "rationale": "The source establishes Queue.Drain quarantining terminal failures, advancing the queue, and uploading the remaining operations. That is adjacent context, but it does not establish the mobile client\u2019s accountable owner or its outage-duration target.",
           "locator": "testdata/search-quality/typed-note-vault/internal/dispatch/queue.go#L20-L37"
         },
         "testdata/search-quality/typed-note-vault/internal/dispatch/store.go": {
           "grade": 0,
-          "rationale": "The source establishes an operation store keyed by operation ID. It provides no evidence about the mobile client’s accountable owner or its outage-duration target.",
+          "rationale": "The source establishes an operation store keyed by operation ID. It provides no evidence about the mobile client\u2019s accountable owner or its outage-duration target.",
           "locator": "testdata/search-quality/typed-note-vault/internal/dispatch/store.go#L3-L16"
         },
         "testdata/search-quality/typed-note-vault/archive/offline-sync.md": {
           "grade": 0,
-          "rationale": "The source establishes archived prototype questions that are explicitly not the current offline conflict policy. It provides no evidence about the mobile client’s accountable owner or its outage-duration target.",
+          "rationale": "The source establishes archived prototype questions that are explicitly not the current offline conflict policy. It provides no evidence about the mobile client\u2019s accountable owner or its outage-duration target.",
           "locator": "testdata/search-quality/typed-note-vault/archive/offline-sync.md#L4-L6"
         },
         "testdata/search-quality/typed-note-vault/incidents/queue-starvation.md": {
           "grade": 1,
-          "rationale": "The source establishes a terminally invalid head operation that blocked later uploads and the quarantine-and-continue fix. That is adjacent context, but it does not establish the mobile client’s accountable owner or its outage-duration target.",
+          "rationale": "The source establishes a terminally invalid head operation that blocked later uploads and the quarantine-and-continue fix. That is adjacent context, but it does not establish the mobile client\u2019s accountable owner or its outage-duration target.",
           "locator": "testdata/search-quality/typed-note-vault/incidents/queue-starvation.md#L5-L10"
         }
       },
@@ -16415,7 +16388,7 @@
         },
         "testdata/search-quality/typed-note-vault/people/leo.md": {
           "grade": 1,
-          "rationale": "The source establishes Leo Grant’s ownership of scanner ingestion and inventory count reconciliation. That is adjacent context, but it does not establish the duplicate-completion failure or its audit response.",
+          "rationale": "The source establishes Leo Grant\u2019s ownership of scanner ingestion and inventory count reconciliation. That is adjacent context, but it does not establish the duplicate-completion failure or its audit response.",
           "locator": "testdata/search-quality/typed-note-vault/people/leo.md#L3-L9"
         },
         "testdata/search-quality/typed-note-vault/projects/inventory-reconciliation.md": {
@@ -16690,7 +16663,7 @@
         },
         "testdata/search-quality/typed-note-vault/meetings/reliability-review.md": {
           "grade": 3,
-          "rationale": "The meeting contains Maya’s action.",
+          "rationale": "The meeting contains Maya\u2019s action.",
           "locator": "testdata/search-quality/typed-note-vault/meetings/reliability-review.md#L9",
           "supportedRoles": [
             "documentation"
@@ -17552,11 +17525,6 @@
           "rationale": "This code defines code-indexing Service methods, not pkg.Service.Run.",
           "locator": "pkg/anchors/service_indexing.go#L19"
         },
-        "pkg/vault/cache/service.go": {
-          "grade": 0,
-          "rationale": "This is the vault cache Service, with no pkg.Service.Run method.",
-          "locator": "pkg/vault/cache/service.go#L45"
-        },
         "pkg/anchors/service_intel.go": {
           "grade": 0,
           "rationale": "This file defines code-anchor Service intel methods such as updateIntelForCodeFile and RebuildAllCallEdges; it has no Run method and no pkg.Service.Run symbol.",
@@ -17570,15 +17538,6 @@
           "grade": 0,
           "rationale": "The ontology Service declares ResolvedType, Assessment, TypeDocs and TypeDoc; there is no Run method and no pkg.Service.Run symbol.",
           "locator": "pkg/ontology/service.go#L43",
-          "supportedRoles": [],
-          "supportedRelationships": [],
-          "supportedFacets": [],
-          "method": "agent_source_inspection_rank_blind_2026-09-14"
-        },
-        "pkg/vault/cache/service_test.go": {
-          "grade": 0,
-          "rationale": "These vault cache tests exercise crawl, refresh, and dirty-drain behavior; they neither define nor call a pkg.Service.Run symbol.",
-          "locator": "pkg/vault/cache/service_test.go#L26",
           "supportedRoles": [],
           "supportedRelationships": [],
           "supportedFacets": [],
@@ -17716,6 +17675,20 @@
           "supportedRelationships": [],
           "supportedFacets": [],
           "method": "agent_source_inspection_rank_blind_heldout_2026-09-14"
+        },
+        "pkg/app/indexcore/coderefs_sync.go": {
+          "grade": 0,
+          "rationale": "This is the vault cache Service, with no pkg.Service.Run method.",
+          "locator": "pkg/app/indexcore/coderefs_sync.go#L1"
+        },
+        "pkg/app/indexcore/coderefs_sync_test.go": {
+          "grade": 0,
+          "rationale": "These vault cache tests exercise crawl, refresh, and dirty-drain behavior; they neither define nor call a pkg.Service.Run symbol.",
+          "locator": "pkg/app/indexcore/coderefs_sync_test.go#L1",
+          "supportedRoles": [],
+          "supportedRelationships": [],
+          "supportedFacets": [],
+          "method": "agent_source_inspection_rank_blind_2026-09-14"
         }
       },
       "judgmentMethod": "canonical_spec_or_audit_source_inspection",

@@ -227,6 +227,42 @@
         "declarations": "/tmp/ontology-declaration-audit.json",
         "result": "398 declarations, 3019 literals, 179 comments, and 570 returns audited with zero errors; rendered DTO/format before-after probe byte-identical"
       }
+    },
+    {
+      "from": "pkg/vault/cache/code_discovery_test.go",
+      "to": "pkg/vault/coderefs/discovery_fs_test.go",
+      "beforeSymbol": "TestCodeDiscovery_IncludedSubtreeHonorsNestedGitignore",
+      "afterSymbol": "TestDiscoveryFS_IncludedSubtreeHonorsNestedGitignore",
+      "locator": "pkg/vault/coderefs/discovery_fs_test.go#L15",
+      "evidence": "Relocated code discovery test to pkg/vault/coderefs when pkg/vault/cache was removed (EFF-2026-12-05-17-15).",
+      "targetSHA256": "d98e12bcc1b42b1529856ee6a868608eb44a1713689f97121a4eee93791aada0"
+    },
+    {
+      "from": "pkg/vault/cache/selection_policy.go",
+      "to": "pkg/app/bootstrap/live_ownership_policy.go",
+      "beforeSymbol": "SelectionPolicy",
+      "afterSymbol": "noteSelectionPolicy",
+      "locator": "pkg/app/bootstrap/live_ownership_policy.go#L22",
+      "evidence": "Note selection policy moved into pkg/app/bootstrap when pkg/vault/cache was removed (EFF-2026-12-05-17-15).",
+      "targetSHA256": "b95f98dc1c632ef55e7d6dd70b1a56d825a83c35255bbf83616d9cf3d212f2a2"
+    },
+    {
+      "from": "pkg/vault/cache/service.go",
+      "to": "pkg/app/indexcore/coderefs_sync.go",
+      "beforeSymbol": "Service",
+      "afterSymbol": "syncCodeNoteRefs",
+      "locator": "pkg/app/indexcore/coderefs_sync.go#L1",
+      "evidence": "Incremental code-reference scanning moved from pkg/vault/cache into SQLite indexcore sync (EFF-2026-12-05-17-15).",
+      "targetSHA256": "668886c009c3a0d7e5f786fd74981751e667ce243ae05c045936bccfce139673"
+    },
+    {
+      "from": "pkg/vault/cache/service_test.go",
+      "to": "pkg/app/indexcore/coderefs_sync_test.go",
+      "beforeSymbol": "TestServiceRefreshUpdatesModifiedFile",
+      "afterSymbol": "TestPublishCodeNoteRefs",
+      "locator": "pkg/app/indexcore/coderefs_sync_test.go#L1",
+      "evidence": "Incremental code-reference sync tests replaced pkg/vault/cache service tests when cache was removed (EFF-2026-12-05-17-15).",
+      "targetSHA256": "1c719416a80ccf8620d9b2620f8b353b83264ffd7b02fed815dbd4b138e2984d"
     }
   ],
   "retiredCases": [
