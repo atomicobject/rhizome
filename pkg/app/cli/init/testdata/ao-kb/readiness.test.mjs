@@ -87,3 +87,28 @@ test('readiness delegates source admission without rejecting a valid brace inclu
   assert.equal(result.next, 'ready');
   assert.deepEqual(result.includes, [source]);
 });
+
+test('standalone native vault without selection.json or vault.md is ready unless static prerequisites fail', async t => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'ao-ready-native-')));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  await cp(new URL('../../templates/starters/ao-kb/module', import.meta.url), path.join(root, '.rhizome/modules/ao-kb'), {recursive: true});
+  await writeFile(path.join(root, '.rhizome/config.yml'), 'notes:\n  links: wikilinks\n');
+
+  const ready = await assess(root);
+  assert.equal(ready.next, 'ready', JSON.stringify(ready));
+  assert.deepEqual(ready.includes, []);
+
+  // A colliding local ontology type still blocks readiness with review paths (not toolkit repair).
+  await mkdir(path.join(root, '.rhizome/ontology'), {recursive: true});
+  await writeFile(path.join(root, '.rhizome/ontology/custom.graphql'), 'type Assertion @node { title: String }\n');
+  const collided = await assess(root);
+  assert.equal(collided.next, 'blocked');
+  assert.equal(collided.recovery[0].kind, 'review');
+  await rm(path.join(root, '.rhizome/ontology/custom.graphql'));
+
+  // A persisted toolkit selection without .kb/config/vault.md still blocks.
+  await writeFile(path.join(root, '.rhizome/modules/ao-kb/bindings/selection.json'), '{"formatVersion":1,"product":null}');
+  const missingVault = await assess(root);
+  assert.equal(missingVault.next, 'blocked');
+  assert.match(missingVault.reason, /\.kb\/config\/vault\.md/);
+});

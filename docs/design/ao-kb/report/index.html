@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en" data-appearance="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SPEC-0144 v5 Executive Review — AO KB Graph-First Hybrid Knowledge Engine</title>
+<script>
+try {
+  var t = localStorage.getItem("rhizome-spec0144-report-appearance");
+  if (t === "dark" || t === "light") document.documentElement.setAttribute("data-appearance", t);
+} catch (e) {}
+</script>
+<link rel="stylesheet" href="report.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-group">
+      <a class="brand-link" href="index.html">
+        <span class="brand-diamond" aria-hidden="true"></span>
+        <span>rhizome</span>
+      </a>
+      <span class="brand-badge">SPEC-0144 v5 · Executive Review</span>
+    </div>
+    <nav class="nav-links" aria-label="Report pages">
+      <a class="nav-link is-active" href="index.html" aria-current="page">Executive Summary</a>
+      <a class="nav-link" href="architecture.html">Architecture &amp; Schema</a>
+      <a class="nav-link" href="evals-and-benchmarks.html">Evals &amp; Benchmarks</a>
+      <a class="nav-link" href="ux-walkthrough.html">UX &amp; Screenshots</a>
+    </nav>
+    <div class="topbar-actions">
+      <a class="chrome-btn" href="../native-modeling-comps.html">Interactive Comps &#8599;</a>
+      <button type="button" class="chrome-btn" id="themeToggleBtn" aria-pressed="false">&#9790; Dark</button>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+  <!-- Hero -->
+  <section class="hero">
+    <div class="hero-eyebrow">
+      <span class="pill pill-ok">Ready for Merge Gate · full-stop</span>
+      <span class="pill pill-mono">EFF-2026-12-04-21-50</span>
+      <span class="pill pill-link">SPEC-0144 v5 · Hybrid Graph-First YAML RECORDs</span>
+      <span class="pill-epistemic">Zero Legacy Toolkit Regression</span>
+    </div>
+    <h1>AO KB Graph-First Hybrid Knowledge Engine</h1>
+    <p class="hero-lead">
+      Evolves the <code>ao-kb</code> starter in place from a read-only toolkit companion (<code>SPEC-0133</code> / <code>SPEC-0135</code>) into an
+      <strong>AI-maintained, graph-first hybrid knowledge engine</strong>: preserving the 4-type Markdown spine untouched for human-read prose and
+      100% toolkit compatibility while adding <strong>6 orthogonal YAML <code>RECORD</code> types</strong> anchored by generalized cross-layer
+      <code>KbClaim</code>, <strong>3 strictly-general Rhizome Go engine upgrades</strong>, deterministic atomic maintenance tooling (with zero-Rhizome
+      standalone fallback), an outcome-driven multi-agent <code>ao-kb</code> router skill proven across <strong>22/22 live Neon + Sol evals</strong>, and
+      an Opus-approved live <strong>Invariant coverage</strong> tab in Curation.
+    </p>
+  </section>
+
+  <!-- KPI Strip -->
+  <section aria-label="Key delivery metrics">
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">YAML RECORD Types</span>
+        <span class="kpi-value is-link">6</span>
+        <span class="kpi-note">Down from 26 MD/Section types (-77%) + 4 untouched MD spine types</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Go Engine Unlocks</span>
+        <span class="kpi-value is-ok">3 · 1,513</span>
+        <span class="kpi-note">Strictly general upgrades; 1,513/1,513 store &amp; ontology tests pass</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Node Starter Suite</span>
+        <span class="kpi-value is-ok">288 / 288</span>
+        <span class="kpi-note">kb-graph, modeling-core, verify-quotes (16/16 golden parity)</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Playwright e2e-ao-kb</span>
+        <span class="kpi-value is-ok">150 / 150</span>
+        <span class="kpi-note">5 projects green: booking, product, legacy, legacy-webkit, native</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Live Behavioral Evals</span>
+        <span class="kpi-value is-ok">22 / 22</span>
+        <span class="kpi-note">11/11 Neon High + 11/11 Sol High + 7/7 blinded Stage 2 Judge</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Token Efficiency</span>
+        <span class="kpi-value is-link">-35.4%</span>
+        <span class="kpi-note">3,829 tokens (1 YAML file) vs 5,927 tokens (50 v4 MD files)</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Audit Stdout Cut</span>
+        <span class="kpi-value is-link">12.2&times;–51&times;</span>
+        <span class="kpi-note">3.02 MB &rarr; 198.2 KB compact / 58.6 KB JudgePacket at 500 records</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Evolution Pipeline Visual -->
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <h2 class="section-title">Evolution: Toolkit Companion &rarr; Graph-First Hybrid Knowledge Engine</h2>
+        <p class="section-sub">How SPEC-0144 v5 bridges legacy toolkit vaults, standalone Rhizome-native modeling, and future code-linked engineering.</p>
+      </div>
+    </div>
+    <div class="svg-frame">
+      <svg viewBox="0 0 1180 185" role="img" aria-label="Evolution from SPEC-0133 read-only companion through SPEC-0144 v4 to SPEC-0144 v5 hybrid YAML graph">
+        <defs>
+          <marker id="evoArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--link)"/>
+          </marker>
+        </defs>
+        <!-- Stage 1 -->
+        <rect x="10" y="16" width="340" height="152" rx="8" fill="var(--surface-sunk)" stroke="var(--border-strong)" stroke-width="1.2"/>
+        <text x="26" y="40" font-family="var(--font-mono)" font-size="11.5" font-weight="600" fill="var(--text-faint)">PRIOR BASELINE · SPEC-0133 / 0135</text>
+        <text x="26" y="64" font-family="var(--font-sans)" font-size="15" font-weight="700" fill="var(--text)">Read-Only Toolkit Companion</text>
+        <text x="26" y="88" font-family="var(--font-sans)" font-size="12.5" fill="var(--text-muted)">&bull; 4 Markdown types + 73-kind external _model/</text>
+        <text x="26" y="109" font-family="var(--font-sans)" font-size="12.5" fill="var(--text-muted)">&bull; Requires .kb/config/vault.md + uv + kb-site</text>
+        <text x="26" y="130" font-family="var(--font-sans)" font-size="12.5" fill="var(--text-muted)">&bull; Checklist-driven read-only skill ceremony</text>
+        <text x="26" y="151" font-family="var(--font-sans)" font-size="12.5" fill="var(--text-muted)">&bull; Assertion trapped in Layer 2 prose</text>
+
+        <line x1="350" y1="92" x2="404" y2="92" stroke="var(--link)" stroke-width="2" marker-end="url(#evoArrow)"/>
+
+        <!-- Stage 2 -->
+        <rect x="412" y="16" width="330" height="152" rx="8" fill="var(--warning-soft)" stroke="var(--warning-line)" stroke-width="1.2"/>
+        <text x="428" y="40" font-family="var(--font-mono)" font-size="11.5" font-weight="600" fill="var(--warning-ink)">REJECTED DRAFT · SPEC-0144 v4</text>
+        <text x="428" y="64" font-family="var(--font-sans)" font-size="15" font-weight="700" fill="var(--text)">26 Markdown / Section Types</text>
+        <text x="428" y="88" font-family="var(--font-sans)" font-size="12.5" fill="var(--text-muted)">&bull; 26 narrow note/section types (high churn)</text>
+        <text x="428" y="109" font-family="var(--font-sans)" font-size="12.5" fill="var(--text-muted)">&bull; AI writes verbose inline key:: value Markdown</text>
+        <text x="428" y="130" font-family="var(--font-sans)" font-size="12.5" fill="var(--text-muted)">&bull; 50+ files &amp; +55% tokens per 50 records</text>
+        <text x="428" y="151" font-family="var(--font-sans)" font-size="12.5" fill="var(--text-muted)">&bull; Weak cross-file STRICT reference checks</text>
+
+        <line x1="742" y1="92" x2="796" y2="92" stroke="var(--link)" stroke-width="2" marker-end="url(#evoArrow)"/>
+
+        <!-- Stage 3 -->
+        <rect x="804" y="12" width="366" height="160" rx="8" fill="var(--link-soft)" stroke="var(--link)" stroke-width="2"/>
+        <text x="822" y="37" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--link)">SHIPPED · SPEC-0144 v5 (HYBRID GRAPH)</text>
+        <text x="822" y="62" font-family="var(--font-sans)" font-size="15.5" font-weight="700" fill="var(--text)">4 MD Spine + 6 YAML RECORD Types</text>
+        <text x="822" y="87" font-family="var(--font-sans)" font-size="12.5" fill="var(--text)">&bull; Generalized cross-layer KbClaim (reified edges)</text>
+        <text x="822" y="108" font-family="var(--font-sans)" font-size="12.5" fill="var(--text)">&bull; 3 general Go engine upgrades (localGraph, FTS, vec)</text>
+        <text x="822" y="129" font-family="var(--font-sans)" font-size="12.5" fill="var(--text)">&bull; Atomic kb-graph.mjs + standalone fallback</text>
+        <text x="822" y="150" font-family="var(--font-sans)" font-size="12.5" fill="var(--text)">&bull; --native true mode + Opus live Coverage tab</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- Interactive Comparison: Why v5 Beat v4 -->
+  <section class="section">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Why v5 Hybrid Graph-First YAML Beat v4 Markdown-Only</h2>
+          <p class="section-sub">Synthesized from the Astra + Neon Architecture Council (empirically tested against a live compiled <code>rzm</code> binary).</p>
+        </div>
+        <div class="seg-bar" role="tablist" aria-label="Comparison view mode">
+          <button type="button" class="seg-btn is-active" data-cmp-mode="both" role="tab" aria-selected="true">Side-by-Side</button>
+          <button type="button" class="seg-btn" data-cmp-mode="v5" role="tab" aria-selected="false">v5 Hybrid YAML</button>
+          <button type="button" class="seg-btn" data-cmp-mode="v4" role="tab" aria-selected="false">v4 Markdown-Only</button>
+        </div>
+      </div>
+
+      <div id="cmpContainer"></div>
+    </div>
+  </section>
+
+  <!-- Full Council & Review Audit Table -->
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <h2 class="section-title">Council &amp; Independent Review Audit Ledger</h2>
+        <p class="section-sub">Every major architectural, UX, behavioral, and security/concurrency decision was adversarially vetted across multiple frontier models.</p>
+      </div>
+      <span class="pill pill-mono">6 Independent Review Gates</span>
+    </div>
+
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Stage</th>
+            <th>Reviewer / Models</th>
+            <th>Verdict / Score</th>
+            <th>Concrete Outcomes &amp; Steering</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>1. Architecture Exploration</strong></td>
+            <td>3-Model Council<br><span class="mono" style="font-size:11.5px;color:var(--text-muted)">Gemini 4 Neon (High) · Claude Fable 5.2 · GPT-6.2 Astra (High)</span></td>
+            <td><span class="pill pill-info">Synthesized v1</span></td>
+            <td>Established 3-layer epistemic ontology, 2-tier project self-extension, Map&rarr;Reduce parallel ingest, and 2-stage deterministic + isolated Judge verification.</td>
+          </tr>
+          <tr>
+            <td><strong>2. Technical Plan Council R1–R4</strong></td>
+            <td>Technical Council<br><span class="mono" style="font-size:11.5px;color:var(--text-muted)">GPT-6.2 Astra (9.3) · Gemini 4 Neon (9.5) · Gemini 4 Carbon (9.8)</span></td>
+            <td><span class="pill pill-ok">9.3 – 9.8 / 10</span></td>
+            <td>Verified starter plumbing, explicit <code>--native</code> mode, multi-product isolation, expanded raw-evidence locators, and <code>DisplayTree</code> interface hierarchy rules.</td>
+          </tr>
+          <tr>
+            <td><strong>3. Graph-First + YAML Council</strong></td>
+            <td>Architecture Council<br><span class="mono" style="font-size:11.5px;color:var(--text-muted)">GPT-6.2 Astra (High, live <code>rzm</code> build) · Gemini 4 Neon (High, Go audit)</span></td>
+            <td><span class="pill pill-link">Pivoted to v5</span></td>
+            <td>Empirically proved polymorphic <code>@references(to: ["KbEndpoint"])</code> across YAML + Markdown, caught <code>Node.locator</code> collision (<code>passageLocator</code>), identified 3 strictly-general Go engine unlocks, collapsed 26 Markdown types into 6 YAML <code>RECORD</code> types + <code>kb-graph.mjs</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>4. UX Council</strong></td>
+            <td>UX Council<br><span class="mono" style="font-size:11.5px;color:var(--text-muted)">Claude Opus 5.5 (High, headless Chromium 1440px + 390px)</span></td>
+            <td><span class="pill pill-ok">APPROVED_WITH_ADJUSTMENTS</span></td>
+            <td>Approved shipping data-gated <strong>Invariant coverage</strong> tab live in <code>curation.tsx</code> + <code>coverage.tsx</code> + <code>lib/modeling.ts</code>; deferred 4 other perspectives to polished <code>native-modeling-comps.html</code> with 8 concrete R1/visual/mobile fixes (all 8 applied).</td>
+          </tr>
+          <tr>
+            <td><strong>5. Live Behavioral Evals + Benchmarks</strong></td>
+            <td>Cross-Model Eval<br><span class="mono" style="font-size:11.5px;color:var(--text-muted)">Gemini 4 Neon (High) + GPT-6.2 Sol (High, blinded Stage 2 Judge)</span></td>
+            <td><span class="pill pill-ok">22 / 22 PASS</span></td>
+            <td>11/11 Neon + 11/11 Sol + 7/7 blinded Judge. Measured 35.4% token savings and 3–6 ms 500-record in-proc queries. Caught &amp; fixed skill CLI flag drift, 12.2&times;–51&times; <code>audit</code> stdout bloat, <code>PREMATURE_COMMITMENT</code> scoping, and <code>verifiedCommit</code>/<code>quoteStatus</code> in <code>JudgePacket</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>6. Pre-PR Code Review (<code>sol-loop</code>)</strong></td>
+            <td>Independent Diff Review<br><span class="mono" style="font-size:11.5px;color:var(--text-muted)">GPT-6.2 Sol (High, 5 rounds)</span></td>
+            <td><span class="pill pill-ok">5 Rounds Hardened</span></td>
+            <td>9/13 findings verified resolved by Sol; final 4 Round-5 micro-edge-cases fixed &amp; regression-tested post-R5: atomic <code>link()</code> per-file lock + <code>.recover</code> dead-PID mutex, YAML tag/anchor/flow-depth safety, <code>$fileStem</code>-before-<code>aoId</code> STRICT refs, persisted product scope, 1,050-target batched SQLite hydration, and <code>RECORD</code>-only search args.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- User Stories Coverage -->
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <h2 class="section-title">User Story Delivery Gate (US1 – US5)</h2>
+        <p class="section-sub">All 5 SPEC-0144 v5 user stories implemented, regression-tested, and linked to supporting evidence in this report.</p>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="callout is-ok">
+        <h3>&#10003; US1 — 3 Strictly-General Go Engine Upgrades</h3>
+        <p><code>localGraph</code> preserving <code>RECORD</code> endpoints &amp; 200-item batched SQLite hydration (tested at 1,050 refs), <code>text:</code> BM25 + <code>semantic:</code> vector selectors on <code>RECORD</code> roots, and homogeneous <code>kbGraphRecord(...)</code> interface roots. <strong>1,513/1,513</strong> Go tests green. <a href="architecture.html#engine-upgrades">Inspect engine upgrades &rarr;</a></p>
+      </div>
+      <div class="callout is-ok">
+        <h3>&#10003; US2 — 6-Type YAML Ontology + 4-Type MD Spine</h3>
+        <p><code>KbItem</code>, <code>KbClaim</code>, <code>KbRule</code>, <code>KbAttribute</code>, <code>KbTransition</code>, <code>KbCheck</code> under <code>model/**/*.yaml</code> + 3-layer <code>DisplayTree</code> + 10-line Tier 2 <code>MigrationTable</code> + zero collisions across all 6 Rhizome starters. <a href="architecture.html#schema-explorer">Open Schema Explorer &rarr;</a></p>
+      </div>
+      <div class="callout is-ok">
+        <h3>&#10003; US3 — Native Mode, Discovery &amp; Expanded Locators</h3>
+        <p><code>rzm ao-kb refresh-bindings --native true</code> with zero <code>vault.md</code>/<code>uv</code> requirement, auto <code>model/**/*.yaml</code> includes, 14-root <code>KNOWLEDGE_ROOTS</code>, 12 raw-evidence extensions, and product-scoped <code>read-evidence.mjs</code>.</p>
+      </div>
+      <div class="callout is-ok">
+        <h3>&#10003; US4 — <code>kb-graph.mjs</code>, Verifier, Recipes, Reads &amp; Skill</h3>
+        <p>Atomic <code>apply</code>/<code>link</code>/<code>cite</code>/<code>supersede</code> + standalone <code>query</code>/<code>traverse</code>/<code>audit</code>, 16/16 golden <code>quote_hash</code> parity, 6 recipes, 5 code-mode scripts, <code>ao-kb</code> router + 10 references, 22/22 Neon + Sol evals. <a href="evals-and-benchmarks.html">View Evals &amp; Benchmarks &rarr;</a></p>
+      </div>
+    </div>
+    <div class="callout is-ok" style="margin-top:14px;">
+      <h3>&#10003; US5 — Opus-Approved Live UX Slice, Polished Comps &amp; Executive Report</h3>
+      <p>Data-gated <strong>Invariant coverage</strong> tab live in <code>curation.tsx</code> + <code>coverage.tsx</code> + <code>lib/modeling.ts</code> (150/150 Playwright <code>e2e-ao-kb</code> green across 5 projects), all 8 Opus UX critique items applied to <code>native-modeling-comps.html</code>, and this 4-page offline HTML report with 7 real Chromium screenshots. <a href="ux-walkthrough.html">Inspect UX &amp; Screenshots &rarr;</a></p>
+    </div>
+  </section>
+
+  <!-- Deferred / Future Horizon -->
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <h2 class="section-title">Explicitly Deferred &amp; Future Horizons</h2>
+        <p class="section-sub">Clean architectural boundaries preserved intentionally for follow-up efforts.</p>
+      </div>
+    </div>
+    <div class="grid-3">
+      <div class="callout is-warn">
+        <h4>4 UX Perspectives Deferred per Opus Council</h4>
+        <p><strong>Workflow Swimlanes</strong>, <strong>Behavior &amp; TLA+</strong>, <strong>Hypothesis Arena</strong>, and <strong>System &amp; Data ER</strong> remain in polished <a href="../native-modeling-comps.html"><code>native-modeling-comps.html</code></a> pending human iteration and unifying <code>decisions.tsx</code> / <code>system.tsx</code> across native YAML and legacy toolkit records.</p>
+      </div>
+      <div class="callout is-accent">
+        <h4>Future Horizon: <code>agentic-engineering</code> on KB Substrate</h4>
+        <p>Drew's strategic follow-up: evolve <code>agentic-engineering</code> so primary-source-backed KB models, invariants, and decisions become the authoritative engineering substrate—driving feature code, unit/integration/property tests, and TLA+ formal verification via <code>codeRefs</code> and code anchors.</p>
+      </div>
+      <div class="callout">
+        <h4>Bespoke Progressive-Disclosure Experiences</h4>
+        <p><code>ao-kb/references/extend.md</code> already bridges agents to Rhizome's <code>experiences</code> custom-view guide so engagements with unique latent structure (Migration Reconciliation Boards, Clinical Intake Studios) can author tailored read-only views reusing <code>modeling-core.mjs</code>.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer class="page-footer">
+    <span class="footer-meta">SPEC-0144 v5 · EFF-2026-12-04-21-50 · Offline Self-Contained Review Report</span>
+    <a class="footer-nav-btn" href="architecture.html">Next: Architecture &amp; Schema Explorer &rarr;</a>
+  </footer>
+</main>
+
+<script src="report.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  const DIMENSIONS = [
+    {
+      dim: "Type Surface & Maintenance",
+      v4: "26 narrow Markdown & Section types (Workflow, Step, Option, Hypothesis, Tension, Decision, Check, Entity, Attribute, State, Event, Transition...). Heavy cognitive and template overhead for both humans and AI.",
+      v5: "6 orthogonal YAML RECORD types (KbItem, KbClaim, KbRule, KbAttribute, KbTransition, KbCheck) + 4 untouched Markdown spine types. 77% smaller schema surface with open kind/subkind profiles."
+    },
+    {
+      dim: "Cross-Layer Relationships",
+      v4: "Assertion trapped in Layer 2 Markdown; relationships split between frontmatter arrays, ## Connections bullets, and ad-hoc wikilinks with weak cross-type enforcement.",
+      v5: "Generalized KbClaim implements KbEndpoint: annotates any node or reifies attributed relationships (subjects --[predicate]--> objects + evidence) across BOTH YAML and Markdown—including claims disputing other claims."
+    },
+    {
+      dim: "Reference Integrity & Validation",
+      v4: "Wikilinks and raw ID strings drift silently unless custom parsers run; cross-product leaks require bespoke scans across dozens of Markdown files.",
+      v5: "Native Rhizome @references(to: [\"KbEndpoint\"], targetKey: [\"$fileStem\", \"aoId\"], mode: STRICT) paired with kb-graph.mjs pre-write STRICT & cross-product validation."
+    },
+    {
+      dim: "Token & File I/O Footprint (50 records)",
+      v4: "~5,927 tokens scattered across 50 separate Markdown files with repeated YAML frontmatter boilerplate and inline key:: value syntax.",
+      v5: "~3,829 tokens in 1 cohesive topic YAML file (-35.4% tokens, 98% fewer files), atomically upserted by ID via kb-graph.mjs apply with optimistic --expected-hash concurrency."
+    },
+    {
+      dim: "Human Experience & Toolkit Compat",
+      v4: "Mixed AI-dense graph metadata into human-edited Markdown notes, risking formatting drift against atomic-ai-prompt-toolkit conventions.",
+      v5: "Clean two-tier separation: humans read prose/sources/concepts/briefs in untouched Markdown (100% toolkit schemaVersion 4–8 compat) + rendered Rhizome views; AI maintains dense relational graphs in model/**/*.yaml."
+    },
+    {
+      dim: "Zero-Rhizome Portability",
+      v4: "Relied heavily on Rhizome's Markdown/Section parser to traverse connections reliably.",
+      v5: "kb-graph.mjs ships full zero-dependency Node 22 standalone query, BFS traverse, audit, and quote verification (3–6 ms on 500 records) when rzm is unavailable or offline."
+    }
+  ];
+
+  const container = document.getElementById("cmpContainer");
+  const btns = document.querySelectorAll("[data-cmp-mode]");
+
+  function render(mode) {
+    if (mode === "both") {
+      container.innerHTML = [
+        '<div class="table-wrap"><table class="data-table"><thead><tr>',
+        '<th style="width:20%">Dimension</th>',
+        '<th style="width:38%">v4 Markdown-Only (Rejected Draft)</th>',
+        '<th style="width:42%">v5 Hybrid Graph-First YAML (Shipped)</th>',
+        '</tr></thead><tbody>',
+        DIMENSIONS.map(function (d) {
+          return '<tr><td><strong>' + d.dim + '</strong></td>' +
+            '<td style="color:var(--text-muted)">' + d.v4 + '</td>' +
+            '<td><span class="pill pill-ok" style="margin-bottom:5px;">Winner</span><br>' + d.v5 + '</td></tr>';
+        }).join(""),
+        '</tbody></table></div>'
+      ].join("");
+      return;
+    }
+
+    const isV5 = mode === "v5";
+    container.innerHTML = '<div class="grid-2">' + DIMENSIONS.map(function (d) {
+      return '<div class="callout ' + (isV5 ? 'is-ok' : 'is-warn') + '">' +
+        '<h4>' + d.dim + ' <span class="pill ' + (isV5 ? 'pill-ok' : 'pill-warn') + '" style="margin-left:6px;">' + (isV5 ? 'v5 Shipped' : 'v4 Rejected') + '</span></h4>' +
+        '<p>' + (isV5 ? d.v5 : d.v4) + '</p></div>';
+    }).join("") + '</div>';
+  }
+
+  btns.forEach(function (b) {
+    b.addEventListener("click", function () {
+      btns.forEach(function (x) {
+        x.classList.remove("is-active");
+        x.setAttribute("aria-selected", "false");
+      });
+      b.classList.add("is-active");
+      b.setAttribute("aria-selected", "true");
+      render(b.getAttribute("data-cmp-mode"));
+    });
+  });
+
+  render("both");
+})();
+</script>
+</body>
+</html>

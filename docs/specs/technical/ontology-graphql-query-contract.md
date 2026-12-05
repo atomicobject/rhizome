@@ -46,7 +46,7 @@ Related governing specs:
 
 - Adding mutations, subscriptions, named fragments, query directives, or arbitrary graph traversal.
 - Replacing `noderead.Scope`, ontology indexing, semantic search ranking, or node workspace projection.
-- Generating roots for runtime interfaces, empty interfaces, or interfaces with section or embedded-node implementors.
+- Generating roots for runtime interfaces, empty interfaces, Markdown `SECTION` interfaces, or mixed-role/mixed-shape interfaces (only all-note interfaces and homogeneous `RECORD`-only embedded interfaces generate collection roots).
 - Treating every markdown heading as a graph-worthy node.
 - Guaranteeing semantic search availability in vaults that do not configure a semantic searcher; the `search` root degrades to lexical lanes there.
 
@@ -66,7 +66,7 @@ Related governing specs:
 - `note(path: String!): NoteNode` MUST require a path and return either one resolved typed note object or `null`.
 - `notes(type:, find:, property:, semantic:, first:)` MUST require at least one of `type`, `find`, `property`, or `semantic`.
 - Generated note and eligible note-interface roots MUST allow an omitted selector with bounded `first`; when supplied, `path`, `find`, `property`, `semantic`, and `text` MUST be mutually exclusive.
-- Embedded-node typed roots with a schema-level `@source(...)` MAY accept `filters` and `sort` arguments. Supported predicates and sort keys MUST push into the indexed ontology field-value read model before root pagination.
+- Embedded-node typed roots with a schema-level `@source(...)` MAY accept `filters` and `sort` arguments. Supported predicates and sort keys MUST push into the indexed ontology field-value read model before root pagination. `RECORD`-backed embedded roots and homogeneous `RECORD`-interface roots MUST additionally accept mutually exclusive `text: String` and `semantic: [String!]` selectors; Markdown `SECTION`-backed embedded roots MUST reject both.
 - `FieldFilterInput.op` and `SortInput.direction` MUST use explicit GraphQL enums (`FieldFilterOperator` and `SortDirection`) so clients can introspect the supported operator vocabulary; recipe text should use enum literals such as `op: eq` and `direction: asc`.
 - `notes(...)` MUST accept at most one retrieval mode among `find`, `property`, and `semantic`; `type` is a filter, not a retrieval mode.
 - Typed roots MUST accept at most one retrieval mode among `path`, `find`, `property`, `semantic`, and `text`.
@@ -241,7 +241,7 @@ Selections that only require catalog identity, locator metadata, titles, note pa
 
 ### Text Root Selection
 
-- Generated note and eligible note-interface roots MUST accept `text: String`. Embedded-node roots and `notes(...)` do not accept it.
+- Generated note roots, eligible note-interface roots, `RECORD`-backed embedded roots, and homogeneous `RECORD`-interface roots MUST accept `text: String`. Markdown `SECTION`-backed embedded roots and `notes(...)` do not accept it. On `RECORD` roots, `text` MUST match indexed `ontology_record` FTS rows narrowed to the root's concrete `RECORD` implementors via `Store.SearchRecordNodeIDsByText`, and MUST be mutually exclusive with `semantic: [String!]`.
 - `text` MUST match notes whose indexed lexical text (the title or body of one doc section, provider-owned region, or embedded record of the note) contains every word of the input, with the index's stemming. Whitespace separates words, and every word counts, including one-character words and stopwords. The index tokenizer splits each word, and its parts MUST appear together in order (`soc_2` matches the phrase "soc 2"; `H₂O` is one token). Index metadata such as item kinds, ids, and paths never matches. A section's title is its heading; a Markdown note without headings is one section titled by its file name, which is that note's title, so it matches like any title. It MUST NOT accept FTS query syntax; quotes and operators in the input are literal.
 - Prepare-time validation MUST reject a blank `text` string. Input with no indexable words MUST return no records rather than widening to the type's collection.
 - Type and interface narrowing MUST run inside the index query, before the candidate cap, using the root's concrete implementors.

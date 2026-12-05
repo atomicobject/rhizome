@@ -159,7 +159,19 @@ export function includes(text) {
  * Markdown (the account's, and the selected product's) needs `<base>/.kb/curation/*.md`, or only
  * `_conflicts.md` while that is all it holds. A structured model source needs an include naming
  * its extension; broad globs do not activate it. */
-export function missingIncludes(root, patterns, product, sources) {
+function hasYamlFiles(dir) {
+  if (!existsSync(dir)) return false;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (hasYamlFiles(join(dir, entry.name))) return true;
+    } else if (entry.isFile() && entry.name.endsWith('.yaml')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function missingIncludes(root, patterns, product, sources, { native = false } = {}) {
   const curation = ['.kb', ...(product ? [`products/${product}/.kb`] : [])].flatMap(base => {
     const dir = `${base}/curation`;
     const files = existsSync(join(root, dir)) ? readdirSync(join(root, dir), { withFileTypes: true })
@@ -168,7 +180,17 @@ export function missingIncludes(root, patterns, product, sources) {
     return [files.some(path => !path.endsWith('/_conflicts.md')) ? `${dir}/*.md` : `${dir}/_conflicts.md`];
   });
   const model = [...new Set(sources)].filter(path => !patterns?.some(p => p === path
-    || (globMatch(p, path) && p.endsWith(path.slice(path.lastIndexOf('.')))))).sort();
+    || (globMatch(p, path) && p.endsWith(path.slice(path.lastIndexOf('.'))))));
+  const yamlGlobs = [];
+  if (native || hasYamlFiles(join(root, 'model'))) yamlGlobs.push('model/**/*.yaml');
+  if (product && hasYamlFiles(join(root, 'products', product, 'model'))) yamlGlobs.push(`products/${product}/model/**/*.yaml`);
+  for (const glob of yamlGlobs) {
+    const prefix = glob.slice(0, -'**/*.yaml'.length);
+    const covered = patterns?.some(p => p === glob
+      || (p.endsWith('.yaml') && globMatch(p, `${prefix}x.yaml`) && globMatch(p, `${prefix}a/x.yaml`)));
+    if (!covered && !model.includes(glob)) model.push(glob);
+  }
+  model.sort();
   return { curation, model };
 }
 
@@ -181,9 +203,11 @@ const readJSON = path => existsSync(path) ? JSON.parse(readFileSync(path, 'utf8'
 export function ensureIncludes(root, runRzm = run) {
   const file = join(root, CONFIG);
   if (!existsSync(file)) return [];
-  const product = readJSON(join(root, MODULE, 'bindings/selection.json'))?.product;
+  const selection = readJSON(join(root, MODULE, 'bindings/selection.json'));
+  const product = selection?.product;
+  const native = selection?.mode === 'native';
   const sources = (readJSON(join(root, MODULE, 'bindings/manifest.json'))?.sources ?? []).map(s => s.path);
-  const missing = missingIncludes(root, includes(readFileSync(file, 'utf8')), product, sources);
+  const missing = missingIncludes(root, includes(readFileSync(file, 'utf8')), product, sources, { native });
   const wanted = [...missing.curation, ...missing.model];
   if (!wanted.length) return [];
   try {
@@ -194,7 +218,7 @@ export function ensureIncludes(root, runRzm = run) {
   }
 }
 
-const SELECT = "Select a product with `rzm ao-kb refresh-bindings --product <slug>`, or `--single true` for a single-product KB.";
+const SELECT = "Select a product with `rzm ao-kb refresh-bindings --product <slug>`, `--single true` for a single-product KB, or `--native true` for a standalone Rhizome KB.";
 
 export function bindingRows(root, report) {
   const rows = [];

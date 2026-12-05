@@ -144,17 +144,37 @@ func (s *Scope) Graph(ctx context.Context, req GraphRequest) (GraphResult, error
 			diagnostics.edge(edge, "nearest visible parent embeds child")
 		}
 	}
+	resolveEmbedded := options.includeEmbedded || endpointScoped
+	referencedOntologyNodes := map[string]readmodel.GraphNodeRow{}
+	if resolveEmbedded && len(ontologyEdges) > 0 {
+		referencedOntologyNodes, err = hydrateReferencedOntologyEdgeNodes(ctx, graphStore, ontologyEdges, visibleOntologyNodes, ontologyNodesByID)
+		if err != nil {
+			return GraphResult{}, err
+		}
+	}
 	for _, row := range ontologyEdges {
 		sourceID := graphEndpointID(GraphEndpointNote, row.SrcPath)
-		if options.includeEmbedded && row.SrcNodeID != "" {
-			if sourceNode, ok := visibleOntologyNodes[row.SrcNodeID]; ok {
+		var sourceRow readmodel.GraphNodeRow
+		hasSourceRow := false
+		if resolveEmbedded && row.SrcNodeID != "" {
+			if sourceNode, ok := lookupGraphNodeRow(visibleOntologyNodes, row.SrcPath, row.SrcNodeID); ok {
 				sourceID = graphEndpointID(graphEndpointKindForOntologyNodeKind(sourceNode.NodeKind), sourceNode.NodeID)
+				sourceRow, hasSourceRow = sourceNode, true
+			} else if sourceNode, ok := lookupGraphNodeRow(referencedOntologyNodes, row.SrcPath, row.SrcNodeID); ok {
+				sourceID = graphEndpointID(graphEndpointKindForOntologyNodeKind(sourceNode.NodeKind), sourceNode.NodeID)
+				sourceRow, hasSourceRow = sourceNode, true
 			}
 		}
 		targetID := graphEndpointID(GraphEndpointNote, row.DstPath)
-		if options.includeEmbedded && row.DstNodeID != "" {
-			if targetNode, ok := visibleOntologyNodes[row.DstNodeID]; ok {
+		var targetRow readmodel.GraphNodeRow
+		hasTargetRow := false
+		if resolveEmbedded && row.DstNodeID != "" {
+			if targetNode, ok := lookupGraphNodeRow(visibleOntologyNodes, row.DstPath, row.DstNodeID); ok {
 				targetID = graphEndpointID(graphEndpointKindForOntologyNodeKind(targetNode.NodeKind), targetNode.NodeID)
+				targetRow, hasTargetRow = targetNode, true
+			} else if targetNode, ok := lookupGraphNodeRow(referencedOntologyNodes, row.DstPath, row.DstNodeID); ok {
+				targetID = graphEndpointID(graphEndpointKindForOntologyNodeKind(targetNode.NodeKind), targetNode.NodeID)
+				targetRow, hasTargetRow = targetNode, true
 			}
 		}
 		if endpointScoped && !graphEndpointInScope(sourceEndpointIDs, sourceID, targetID, endpointScoped) {
@@ -166,14 +186,26 @@ func (s *Scope) Graph(ctx context.Context, req GraphRequest) (GraphResult, error
 			continue
 		}
 		if _, ok := nodes[sourceID]; !ok {
-			sourceNode := graphEndpointFromNote(row.SrcPath, "", readmodel.GraphNodeRow{})
-			addGraphEndpoint(nodes, sourceNode)
-			diagnostics.node(sourceNode, "ontology_edge", "implicit source endpoint")
+			if hasSourceRow {
+				sourceNode := graphEndpointFromCatalogRow(sourceRow)
+				addGraphEndpoint(nodes, sourceNode)
+				diagnostics.node(sourceNode, "ontology_edge", "referenced embedded source endpoint")
+			} else {
+				sourceNode := graphEndpointFromNote(row.SrcPath, "", readmodel.GraphNodeRow{})
+				addGraphEndpoint(nodes, sourceNode)
+				diagnostics.node(sourceNode, "ontology_edge", "implicit source endpoint")
+			}
 		}
 		if _, ok := nodes[targetID]; !ok {
-			targetNode := graphEndpointFromNote(row.DstPath, row.DstType, readmodel.GraphNodeRow{})
-			addGraphEndpoint(nodes, targetNode)
-			diagnostics.node(targetNode, "ontology_edge", "implicit target endpoint")
+			if hasTargetRow {
+				targetNode := graphEndpointFromCatalogRow(targetRow)
+				addGraphEndpoint(nodes, targetNode)
+				diagnostics.node(targetNode, "ontology_edge", "referenced embedded target endpoint")
+			} else {
+				targetNode := graphEndpointFromNote(row.DstPath, row.DstType, readmodel.GraphNodeRow{})
+				addGraphEndpoint(nodes, targetNode)
+				diagnostics.node(targetNode, "ontology_edge", "implicit target endpoint")
+			}
 		}
 		edge := GraphReadEdge{
 			OccurrencesJSON: row.OccurrencesJSON,

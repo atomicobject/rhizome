@@ -28,12 +28,16 @@ export function check(root, { runCompiler = runCompilerCheck } = {}) {
     try { fn(); } catch (error) { add(name, 'error', `Cannot read prerequisite: ${error.message}`, path); }
   }
   const module = '.rhizome/modules/ao-kb';
+  let selection = null;
+  try { selection = json(root, `${module}/bindings/selection.json`); } catch {}
+  const native = selection?.mode === 'native';
   add('starter installed', existsSync(join(root, module, 'actions/check.yaml')) ? 'ok' : 'error',
     'Static starter action installation; use init --check to verify all managed files.', `${module}/actions/check.yaml`);
   const vaultPath = '.kb/config/vault.md';
   const vault = read(root, vaultPath);
-  add('AO KB root', vault === null ? 'error' : 'ok', vault === null
-    ? 'AO KB must be at the vault root; missing .kb/config/vault.md.' : 'AO KB configuration found at the vault root.', vaultPath);
+  add('AO KB root', native || vault !== null ? 'ok' : 'error', native
+    ? 'Native Rhizome KB mode active; `.kb/config/vault.md` is optional.'
+    : vault === null ? 'AO KB must be at the vault root; missing .kb/config/vault.md.' : 'AO KB configuration found at the vault root.', vaultPath);
   const frontmatter = vault?.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] ?? '';
   // AO's own reading (metamodel.vault_schema_version): a vault.md that records no schemaVersion is current.
   const schema = vault?.match(/^schemaVersion:[ \t]*['"]?(\d+)/m)?.[1];
@@ -42,7 +46,9 @@ export function check(root, { runCompiler = runCompilerCheck } = {}) {
   // Schema 4 to 7 reads knowledge through AO's documented legacy spellings; the model needs 8.
   const legacy = version >= 4 && version < 8;
   const singleProduct = !mode || mode === 'single';
-  add('schemaVersion', version === 8 || (legacy && singleProduct) ? 'ok' : 'unsupported', schema === undefined
+  add('schemaVersion', native || version === 8 || (legacy && singleProduct) ? 'ok' : 'unsupported', native
+    ? 'Native Rhizome KB mode; AO toolkit schemaVersion is not required.'
+    : schema === undefined
     ? 'No schemaVersion recorded; AO reads such a vault as current, so the schemaVersion 8 baseline applies.'
     : version === 8 ? 'Inspected schemaVersion 8 baseline.'
     : legacy && singleProduct ? `schemaVersion ${schema}: knowledge is supported through a read-only legacy spelling adapter, and product-model bindings are not applicable below schemaVersion 8. Upgrade the KB with AO's own migration to enable the model.`
@@ -50,11 +56,16 @@ export function check(root, { runCompiler = runCompilerCheck } = {}) {
     : `Unsupported schemaVersion ${schema}; ${version < 4 ? "upgrade AO KB first with AO's own migration" : 'requires a compatible knowledge adapter'}.`, vaultPath);
   const bindings = runCompiler(root);
   const shared = bindings.sharedMultiFlat;
-  add('product mode', singleProduct || shared ? 'ok' : 'warning', singleProduct
-    ? 'Single product supported.' : shared ? 'This multi-flat account has one shared Knowledge view.'
+  add('product mode', native || singleProduct || shared ? 'ok' : 'warning', native
+    ? 'Native Rhizome single-vault mode.'
+    : singleProduct ? 'Single product supported.' : shared ? 'This multi-flat account has one shared Knowledge view.'
     : `Product mode ${mode}: marked product roots use separate knowledge admission and model bindings.`, vaultPath);
   const stampPath = '.kb/config/manifest.json';
   inspect('toolkit stamp', stampPath, () => {
+    if (native) {
+      add('toolkit stamp', 'not applicable', 'Native Rhizome KB mode; AO toolkit stamp not required.', stampPath);
+      return;
+    }
     const stamp = json(root, stampPath)?.toolkit;
     add('toolkit stamp', stamp?.version ? 'ok' : 'warning', stamp?.version
       ? `Last scaffold/sync: ao-kb ${stamp.version}${stamp.commit ? ` (${stamp.commit})` : ''}. Does not certify every file or current toolkit compatibility.`
@@ -67,7 +78,7 @@ export function check(root, { runCompiler = runCompilerCheck } = {}) {
     const knowledge = patterns && paths.every(path => patterns.some(p => ['**/*.md', '**', `${path}/**`, `${path}/**/*.md`].includes(p)));
     // Refresh and the index wrapper append these through rzm, which edits the file under its configuration lock.
     const { curation: missingCuration, model: unincluded } = missingIncludes(root, patterns,
-      json(root, `${module}/bindings/selection.json`)?.product, (json(root, `${module}/bindings/manifest.json`)?.sources ?? []).map(s => s.path));
+      selection?.product, (json(root, `${module}/bindings/manifest.json`)?.sources ?? []).map(s => s.path), { native });
     const registry = missingCuration.length === 0;
     // A first includes list replaces the default, so it must restate it.
     const first = patterns === DEFAULT_INCLUDES ? ' notes.includes is absent, so discovery covers every Markdown file; start the new list with **/*.md so the rest of the repository stays indexed.' : '';
@@ -159,6 +170,10 @@ export function check(root, { runCompiler = runCompilerCheck } = {}) {
   });
   const weightsPath = '.kb/index/kb-weights.json';
   inspect('saved analysis', weightsPath, () => {
+    if (native) {
+      add('saved analysis', 'not applicable', 'Native Rhizome KB mode; saved AO analysis not required.', weightsPath);
+      return;
+    }
     const weights = json(root, weightsPath);
     add('saved analysis', weights?.meta?.asOf ? 'ok' : 'warning', weights?.meta?.asOf
       ? `Saved AO analysis present, meta.asOf ${weights.meta.asOf}; freshness and judgments are not recomputed.`

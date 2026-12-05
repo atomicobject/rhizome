@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -262,6 +263,45 @@ func (w *unifiedSemanticWatcher) reloadOwnershipSelection() error {
 	w.codeCfg = codeCfg
 	w.configuration = &resolved
 
+	return nil
+}
+
+func (w *unifiedSemanticWatcher) refreshOntologySelection() error {
+	if !w.vaultDef.IsCollection() {
+		return nil
+	}
+	var updated obsidian.VaultDefinition
+	var resolved repoconfig.Resolved
+	if w.configuration != nil && w.configuration.Local != nil {
+		resolved = *w.configuration
+		updated = definitionForConfiguration(w.vaultPath, w.vaultDef, resolved)
+	} else {
+		loaded, err := repoconfig.Load(w.vaultPath)
+		if err != nil {
+			return nil
+		}
+		resolved = loaded
+		updated = definitionForConfiguration(w.vaultPath, w.vaultDef, resolved)
+	}
+	if slices.Equal(updated.Includes, w.vaultDef.Includes) {
+		return nil
+	}
+	policy, err := liveCacheSelectionPolicy(updated, w.noteRuntime, w.codeCfg)
+	if err != nil {
+		return fmt.Errorf("compile cache ownership selection: %w", err)
+	}
+	if w.onConfigurationChanged != nil && w.configuration != nil {
+		service, err := w.onConfigurationChanged(updated, resolved, policy)
+		if err != nil {
+			return err
+		}
+		if service != nil {
+			w.noteSvc = service
+		}
+	} else {
+		w.cacheService.ReplaceSelectionPolicy(policy)
+	}
+	w.vaultDef = updated
 	return nil
 }
 

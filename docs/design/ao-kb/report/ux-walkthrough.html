@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en" data-appearance="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live UX Screenshots, Opus UX Council &amp; Comp Gallery — SPEC-0144 v5</title>
+<script>
+try {
+  var t = localStorage.getItem("rhizome-spec0144-report-appearance");
+  if (t === "dark" || t === "light") document.documentElement.setAttribute("data-appearance", t);
+} catch (e) {}
+</script>
+<link rel="stylesheet" href="report.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-group">
+      <a class="brand-link" href="index.html">
+        <span class="brand-diamond" aria-hidden="true"></span>
+        <span>rhizome</span>
+      </a>
+      <span class="brand-badge">SPEC-0144 v5 · Executive Review</span>
+    </div>
+    <nav class="nav-links" aria-label="Report pages">
+      <a class="nav-link" href="index.html">Executive Summary</a>
+      <a class="nav-link" href="architecture.html">Architecture &amp; Schema</a>
+      <a class="nav-link" href="evals-and-benchmarks.html">Evals &amp; Benchmarks</a>
+      <a class="nav-link is-active" href="ux-walkthrough.html" aria-current="page">UX &amp; Screenshots</a>
+    </nav>
+    <div class="topbar-actions">
+      <a class="chrome-btn is-primary" href="../native-modeling-comps.html">Open Interactive Comps &#8599;</a>
+      <button type="button" class="chrome-btn" id="themeToggleBtn" aria-pressed="false">&#9790; Dark</button>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+  <section class="hero">
+    <div class="hero-eyebrow">
+      <span class="pill pill-ok">Claude Opus 5.5 UX Council: APPROVED_WITH_ADJUSTMENTS</span>
+      <span class="pill pill-mono">150 / 150 Playwright e2e-ao-kb Green</span>
+      <span class="pill pill-link">7 Live Chromium Screenshots · Click Any Image to Zoom</span>
+    </div>
+    <h1>Live UX Walkthrough, Opus Council &amp; Interactive Comp Gallery</h1>
+    <p class="hero-lead">
+      Real Chromium captures from both the <strong>shipped live Rhizome Curation &rarr; Invariant coverage tab</strong>
+      (running against the native AO KB fixture at <code>1440&times;900</code>) and all 5 polished progressive-disclosure UX perspectives
+      plus responsive <code>390&times;844</code> mobile layout in <code>native-modeling-comps.html</code>.
+    </p>
+  </section>
+
+  <!-- Featured Hero Screenshot: REAL Shipped Live View -->
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <h2 class="section-title">Featured Live Shipped View: Curation &rarr; Invariant Coverage Tab</h2>
+        <p class="section-sub">Captured directly from live <code>rzm serve</code> (<code>coverage.tsx</code> + <code>curation.tsx</code> + <code>lib/modeling.ts</code>) at <code>1440&times;900</code> with 0 console errors.</p>
+      </div>
+      <span class="pill pill-ok">Live in PR · Verified by coverage.spec.ts</span>
+    </div>
+
+    <div class="shot-card">
+      <div class="shot-img-wrap"
+           data-lightbox-src="screenshots/live-invariant-coverage.png"
+           data-lightbox-caption="Live Rhizome Curation → Invariant coverage tab (1440×900, native fixture, 0 console errors)">
+        <img src="screenshots/live-invariant-coverage.png" alt="Live screenshot of Rhizome Curation Invariant coverage tab showing dynamic surface columns, clickable NodeLinks, Uncovered risk label, Violated row-header badge, Surfaces not declared note, and Send to Rhizome chat request buttons" width="1440" height="900">
+        <span class="shot-zoom-badge">Click to zoom · 1440&times;900</span>
+      </div>
+      <div class="shot-body">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <h3>Opus 5.5 UX Rules Verified Live in Chromium</h3>
+          <span class="pill-epistemic">Computed from authored rules, components, transitions and checks.</span>
+        </div>
+        <div class="callout-list">
+          <div class="callout-item">
+            <span class="callout-num">1</span>
+            <div><strong>Data-Gated Tab (<code>Invariant coverage 2</code>):</strong> Hidden completely on vaults with zero <code>KbRule</code> records—preserving 100% of legacy toolkit Playwright tests.</div>
+          </div>
+          <div class="callout-item">
+            <span class="callout-num">2</span>
+            <div><strong>Dynamic Surface Columns:</strong> <code>MCP server</code>, <code>Web UI</code>, and <code>Behavior (transitions)</code> derive directly from active components, rules, and transitions.</div>
+          </div>
+          <div class="callout-item">
+            <span class="callout-num">3</span>
+            <div><strong>Navigable <code>NodeLink</code> Covered Cells:</strong> Clicking <code>Order MCP Server</code>, <code>Intake Web App</code>, or <code>Submit validated intake</code> opens the YAML <code>RECORD</code> directly.</div>
+          </div>
+          <div class="callout-item">
+            <span class="callout-num">4</span>
+            <div><strong>Risk-Toned <code>Uncovered</code> Gap:</strong> <code>Validate schema before persistence</code> highlights missing <code>Web UI</code> enforcement in semantic risk red (<code>.ak-risk</code>).</div>
+          </div>
+          <div class="callout-item">
+            <span class="callout-num">5</span>
+            <div><strong>Quiet Unboxed N/A (<code>—</code> + <code>sr-only</code>):</strong> Non-applicable surfaces render a calm unboxed em-dash with <code>&lt;span class="sr-only"&gt;Not applicable&lt;/span&gt;</code> and zero button clutter.</div>
+          </div>
+          <div class="callout-item">
+            <span class="callout-num">6</span>
+            <div><strong>Row-Header <code>Violated</code> &amp; Undeclared Disclosures:</strong> <code>Violated</code> badge + <code>Violated by: Retry path drops malformed payloads</code> stay in <code>&lt;th scope="row"&gt;</code>; rules omitting <code>appliesToSurfaceKinds</code> disclose <em>"Surfaces not declared — all assumed."</em></div>
+          </div>
+          <div class="callout-item">
+            <span class="callout-num">7</span>
+            <div><strong>Read-Only <code>&lt;Request&gt;</code> Remediation:</strong> Gap rows offer <code>Request coverage</code> &rarr; <code>Send to Rhizome chat</code> (<code>request.tsx</code>), handing edits to an agent without silently mutating YAML.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Claude Opus 5.5 UX Council Verdict & All 8 Applied Adjustments -->
+  <section class="section">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Claude Opus 5.5 (High) UX Council Verdict &amp; All 8 Applied Fixes</h2>
+          <p class="section-sub">Reviewed against live headless Chromium renders at desktop (<code>1440&times;900</code>) and mobile (<code>390&times;844</code>).</p>
+        </div>
+        <span class="pill pill-ok">Verdict: APPROVED_WITH_ADJUSTMENTS (8 / 8 Applied)</span>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:14px;">
+        <div class="callout is-ok">
+          <h4>Approved to Ship Live Now</h4>
+          <p>Data-gated <strong>Invariant coverage</strong> tab in <code>curation.tsx</code> + <code>coverage.tsx</code> + <code>lib/modeling.ts</code> (scoped to persisted <code>selection.json</code> product), verified across all 5 Playwright <code>e2e-ao-kb</code> projects (<strong>150/150</strong> green).</p>
+        </div>
+        <div class="callout is-warn">
+          <h4>Deferred to Interactive Comps for Iteration</h4>
+          <p><strong>Workflow Swimlanes</strong>, <strong>Behavior &amp; TLA+</strong>, <strong>Hypothesis Arena</strong>, and <strong>System &amp; Data ER</strong> kept in polished <a href="../native-modeling-comps.html"><code>native-modeling-comps.html</code></a> pending human review &amp; unifying <code>decisions.tsx</code> / <code>system.tsx</code>.</p>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width:42px">#</th>
+              <th>Opus 5.5 Critique / Rule</th>
+              <th>Fix Applied (Live View &amp; Interactive Comps)</th>
+              <th style="width:110px">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono">01</td>
+              <td><strong>Separate R1 epistemic chips from severity color</strong></td>
+              <td>Styled <code>Authored</code>, <code>Computed</code>, and dashed <code>Judge</code> chips in neutral monochrome; reserved green/amber/red strictly for status/severity.</td>
+              <td><span class="pill pill-ok">Applied</span></td>
+            </tr>
+            <tr>
+              <td class="mono">02</td>
+              <td><strong>Keep rule-level violations in row header</strong></td>
+              <td>Moved <code>Violated</code> badge, violating <code>KbClaim</code> <code>NodeLink</code>, and <code>No passing check</code> into <code>&lt;th scope="row"&gt;</code> instead of fabricating per-surface violation cells.</td>
+              <td><span class="pill pill-ok">Applied</span></td>
+            </tr>
+            <tr>
+              <td class="mono">03</td>
+              <td><strong>De-noise non-applicable matrix cells</strong></td>
+              <td>Replaced boxed N/A badges with quiet unboxed <code>—</code> + <code>sr-only</code> <em>"Not applicable"</em> text and zero interactive buttons.</td>
+              <td><span class="pill pill-ok">Applied</span></td>
+            </tr>
+            <tr>
+              <td class="mono">04</td>
+              <td><strong>Disclose undeclared rule surfaces honestly</strong></td>
+              <td>Rendered explicit <em>"Surfaces not declared — all assumed."</em> note whenever a <code>KbRule</code> omits <code>appliesToSurfaceKinds</code>.</td>
+              <td><span class="pill pill-ok">Applied</span></td>
+            </tr>
+            <tr>
+              <td class="mono">05</td>
+              <td><strong>Separate typed FKs from reified <code>KbClaim</code> edges</strong></td>
+              <td>ER view renders typed <code>KbAttribute.referencesEntity</code> FKs as <strong>solid teal</strong> arrows and reified <code>KbClaim</code> annotations as <strong>dashed slate</strong>—never conflating claims with collision red.</td>
+              <td><span class="pill pill-ok">Applied</span></td>
+            </tr>
+            <tr>
+              <td class="mono">06</td>
+              <td><strong>Label preview-only controls honestly</strong></td>
+              <td>Marked future-core controls (As-Is/Target diff toggle, per-cell <code>STALE</code> badge) with explicit <em>"Comp preview — requires future core support"</em> labels.</td>
+              <td><span class="pill pill-ok">Applied</span></td>
+            </tr>
+            <tr>
+              <td class="mono">07</td>
+              <td><strong>Read-only views; agent handoff via <code>request.tsx</code></strong></td>
+              <td>Replaced direct mutation actions with read-only <code>Check readiness</code> diagnostics and <code>Send to Chat</code> request previews.</td>
+              <td><span class="pill pill-ok">Applied</span></td>
+            </tr>
+            <tr>
+              <td class="mono">08</td>
+              <td><strong>Mobile <code>390&times;844</code> usability &amp; drawer ergonomics</strong></td>
+              <td>Made the Provenance Drawer dismissible on desktop and closed by default as a clean bottom sheet on narrow viewports with zero sideways overflow.</td>
+              <td><span class="pill pill-ok">Applied</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Interactive Comp Gallery (5 Desktop Views + Phone 390px) -->
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <h2 class="section-title">Polished Interactive UX Comp Gallery (Click Any Screenshot to Zoom)</h2>
+        <p class="section-sub">All 5 progressive-disclosure perspectives from <code>docs/design/ao-kb/native-modeling-comps.html</code> captured in headless Chromium.</p>
+      </div>
+      <a class="chrome-btn is-primary" href="../native-modeling-comps.html" style="border-radius:6px;padding:9px 14px;">Launch Live Interactive Comp Studio &#8599;</a>
+    </div>
+
+    <div class="grid-2">
+      <!-- 1. Workflows -->
+      <article class="shot-card">
+        <div class="shot-img-wrap"
+             data-lightbox-src="screenshots/comp-workflows.png"
+             data-lightbox-caption="Perspective 1: Workflow Swimlane Studio + Inspection & Provenance Drawer (1440×900)">
+          <img src="screenshots/comp-workflows.png" alt="Workflow Swimlane Studio showing actor swimlanes, Thin-Ice warning banner, and Provenance Drawer inspecting claim-on-claim dispute clm-css-05b with verified quote_hash" width="1440" height="900">
+          <span class="shot-zoom-badge">Zoom · 1440&times;900</span>
+        </div>
+        <div class="shot-body">
+          <div class="hero-eyebrow" style="margin-bottom:2px;">
+            <span class="pill pill-mono">Perspective 1</span>
+            <span class="pill pill-link">KbItem(workflow|step) + KbClaim</span>
+          </div>
+          <h3>Workflow Swimlane Studio + Provenance Drawer</h3>
+          <p>Ordered actor/system swimlanes with inline handoffs, deterministic Thin-Ice banner, and the right-side Provenance Drawer showing a live <strong>claim-on-claim dispute</strong> (<code>clm-css-05b</code>) with verified SHA-256 <code>quote_hash</code> and dashed <code>Judge</code> advisory note.</p>
+        </div>
+      </article>
+
+      <!-- 2. Invariant Matrix Comp -->
+      <article class="shot-card">
+        <div class="shot-img-wrap"
+             data-lightbox-src="screenshots/comp-invariants.png"
+             data-lightbox-caption="Perspective 2: Cross-Surface Invariant Coverage Matrix Comp (1440×900)">
+          <img src="screenshots/comp-invariants.png" alt="Cross-Surface Invariant Coverage Matrix comp across all 6 dynamic columns including UI, API, MCP Server, Autonomous Agent, Migration Pipeline, and Behavior transitions" width="1440" height="900">
+          <span class="shot-zoom-badge">Zoom · 1440&times;900</span>
+        </div>
+        <div class="shot-body">
+          <div class="hero-eyebrow" style="margin-bottom:2px;">
+            <span class="pill pill-mono">Perspective 2</span>
+            <span class="pill pill-ok">Shipped Live in Curation</span>
+          </div>
+          <h3>Cross-Surface Invariant Coverage Matrix</h3>
+          <p>Full 4-archetype expansion of <code>buildInvariantCoverageMatrix</code> across all 6 dynamic surface columns (UI, API/Service, MCP Server, Autonomous Agent, Migration Pipeline, Behavior transitions) with row-header checks and quiet unboxed N/A dashes.</p>
+        </div>
+      </article>
+
+      <!-- 3. Behaviors & TLA+ -->
+      <article class="shot-card">
+        <div class="shot-img-wrap"
+             data-lightbox-src="screenshots/comp-behaviors.png"
+             data-lightbox-caption="Perspective 3: Behavior & TLA+ Verification Canvas with STALE_PROOF and ORPHAN_BEHAVIOR_NODE (1440×900)">
+          <img src="screenshots/comp-behaviors.png" alt="Behavior and TLA+ Verification Canvas showing Tool Approval Protocol statechart, STALE_PROOF banner, and red dashed ORPHAN_BEHAVIOR_NODE box" width="1440" height="900">
+          <span class="shot-zoom-badge">Zoom · 1440&times;900</span>
+        </div>
+        <div class="shot-body">
+          <div class="hero-eyebrow" style="margin-bottom:2px;">
+            <span class="pill pill-mono">Perspective 3</span>
+            <span class="pill pill-warn">STALE_PROOF + ORPHAN_BEHAVIOR_NODE</span>
+          </div>
+          <h3>Behavior &amp; TLA+ Verification Canvas</h3>
+          <p>Causal statechart (<code>Idle &rarr; PendingApproval &rarr; Authorized &rarr; Executing &rarr; Committed / RolledBack</code>) with transition guard expressions, deterministic <strong><code>STALE_PROOF</code></strong> commit-lag banner, unreachable <strong><code>ORPHAN_BEHAVIOR_NODE</code></strong>, and constrained component badges.</p>
+        </div>
+      </article>
+
+      <!-- 4. Hypotheses Option Arena -->
+      <article class="shot-card">
+        <div class="shot-img-wrap"
+             data-lightbox-src="screenshots/comp-hypotheses.png"
+             data-lightbox-caption="Perspective 4: Hypothesis Option Arena with DUPLICATE_ORIGIN_INFLATION and Check readiness guard (1440×900)">
+          <img src="screenshots/comp-hypotheses.png" alt="Hypothesis Option Arena comparing Unified vs Federated options with DUPLICATE_ORIGIN_INFLATION badge and Check readiness PREMATURE_COMMITMENT guard panel" width="1440" height="900">
+          <span class="shot-zoom-badge">Zoom · 1440&times;900</span>
+        </div>
+        <div class="shot-body">
+          <div class="hero-eyebrow" style="margin-bottom:2px;">
+            <span class="pill pill-mono">Perspective 4</span>
+            <span class="pill pill-risk">DUPLICATE_ORIGIN_INFLATION + Check readiness</span>
+          </div>
+          <h3>Hypothesis Option Arena</h3>
+          <p>Compares competing options by <strong>distinct source origins</strong> instead of raw claim volume. Clicking <code>Check readiness</code> exposes the <code>PREMATURE_COMMITMENT</code> guard (3 claims collapsing to 1 source + open EU residency blocker) alongside a read-only <code>Send to Chat</code> handoff.</p>
+        </div>
+      </article>
+
+      <!-- 5. Logical Data Model ER -->
+      <article class="shot-card" style="grid-column: 1 / -1;">
+        <div class="shot-img-wrap"
+             data-lightbox-src="screenshots/comp-er-components.png"
+             data-lightbox-caption="Perspective 5: Logical Data Model ER View — solid teal referencesEntity FKs vs dashed slate KbClaim edges + Tier 2 MigrationTable (1440×900)">
+          <img src="screenshots/comp-er-components.png" alt="Logical Data Model ER view showing Customer, Policy, Claim, ReserveLedgerEntry, and Tier 2 MigrationTable connected by solid teal FK arrows and dashed slate KbClaim annotations" width="1440" height="900">
+          <span class="shot-zoom-badge">Zoom · 1440&times;900</span>
+        </div>
+        <div class="shot-body">
+          <div class="hero-eyebrow" style="margin-bottom:2px;">
+            <span class="pill pill-mono">Perspective 5</span>
+            <span class="pill pill-link">Solid Teal FKs vs Dashed Slate KbClaim Edges</span>
+            <span class="pill pill-warn">Tier 2 MigrationTable</span>
+          </div>
+          <h3>System &amp; Logical Data Model ER Explorer</h3>
+          <p>Visualizes Markdown <code>Concept</code> entities (<code>Customer</code>, <code>Policy</code>, <code>Claim</code>), YAML <code>KbItem(entity)</code> (<code>ReserveLedgerEntry</code>), and 10-line Tier 2 <code>MigrationTable</code> (<code>LEGACY_ERP.CUST_MST</code>). Strict visual separation: <strong>solid teal</strong> for typed <code>KbAttribute.referencesEntity</code> FKs, <strong>dashed slate</strong> for reified <code>KbClaim</code> annotations, and <strong>red</strong> strictly reserved for <code>COLLISION</code> / rule violations.</p>
+        </div>
+      </article>
+    </div>
+
+    <!-- 6. Responsive Phone 390x844 Showcase -->
+    <div class="card" style="margin-top:18px;">
+      <div class="phone-showcase">
+        <div class="phone-frame"
+             data-lightbox-src="screenshots/comp-phone-390.png"
+             data-lightbox-caption="Responsive Phone Viewport (390×844) — Dismissible Provenance Drawer closed by default">
+          <img src="screenshots/comp-phone-390.png" alt="Mobile 390x844 screenshot of AO KB Native Modeling comp showing compact chrome, 3-layer DisplayTree, R1 epistemic legend, and Provenance Drawer closed by default" width="390" height="844">
+        </div>
+        <div>
+          <div class="hero-eyebrow" style="margin-bottom:8px;">
+            <span class="pill pill-ok">Responsive Mobile Verified</span>
+            <span class="pill pill-mono">390 &times; 844 Viewport</span>
+          </div>
+          <h3 style="margin:0 0 8px;font:700 19px/1.3 var(--font-display);">Mobile Layout &amp; Dismissible Drawer Ergonomics</h3>
+          <p style="margin:0 0 12px;font-size:14px;color:var(--text-muted);">
+            Addressing Opus 5.5's mobile critique: on narrow phone viewports (<code>390&times;844</code>), the Inspection &amp; Provenance Drawer stays
+            <strong>closed by default</strong> and opens on demand as a dismissible bottom sheet via the topbar <code>Provenance Drawer</code> toggle
+            or tapping any node—keeping the full vertical hierarchy cleanly readable with zero horizontal page overflow.
+          </p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <a class="chrome-btn is-primary" href="../native-modeling-comps.html" style="padding:9px 14px;">Play with Interactive Comps Live &#8599;</a>
+            <button type="button" class="footer-nav-btn" data-lightbox-src="screenshots/comp-phone-390.png" data-lightbox-caption="Responsive Phone Viewport (390×844)">Zoom 390&times;844 Capture</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="page-footer">
+    <a class="footer-nav-btn" href="evals-and-benchmarks.html">&larr; Prev: Evals &amp; Benchmarks</a>
+    <a class="footer-nav-btn" href="index.html">Back to Executive Summary &uarr;</a>
+  </footer>
+</main>
+
+<script src="report.js"></script>
+</body>
+</html>

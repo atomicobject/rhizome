@@ -410,3 +410,56 @@ test('a configuration the include reader cannot see through hands rzm every entr
   rmSync(join(root, '.rhizome/config.yml'));
   assert.deepEqual(ensureIncludes(root, rzm.run), [], 'no configuration file is not created');
 });
+
+test('native mode check preserves 15 rows and ensures model/**/*.yaml note includes', t => {
+  const nativeCompiler = () => ({
+    starterInstalled: true, bindingsReady: true, knowledgeReady: true, modelReady: false, indexReady: true, status: 'ready', dependencies: {},
+    bindings: {
+      knowledge: { ready: true, status: 'ready' },
+      model: { ready: false, status: 'not applicable', reason: 'Native Rhizome KB mode; AO toolkit YAML product-model bindings are not applicable.' },
+    },
+    diagnostics: [],
+  });
+  const root = fixture(t, {
+    '.kb/config/vault.md': null,
+    '.rhizome/modules/ao-kb/bindings/selection.json': JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null, toolkit: null }),
+  });
+  const result = check(root, { runCompiler: nativeCompiler });
+  assert.equal(result.checks.length, 15);
+  const byName = Object.fromEntries(result.checks.map(c => [c.name, c]));
+  assert.equal(byName['AO KB root'].status, 'ok');
+  assert.equal(byName.schemaVersion.status, 'ok');
+  assert.equal(byName['product mode'].status, 'ok');
+  assert.equal(byName['toolkit stamp'].status, 'not applicable');
+  assert.equal(byName['saved analysis'].status, 'not applicable');
+  assert.equal(byName['model compiler dependencies'].status, 'not applicable');
+  assert.equal(byName['model bindings'].status, 'not applicable');
+  assert.equal(byName['note includes'].status, 'warning');
+  assert.match(byName['note includes'].message, /model\/\*\*\/\*\.yaml/);
+
+  const rzm = fakeRzm();
+  const [added] = ensureIncludes(root, rzm.run);
+  assert.equal(added.code, 'ao_note_includes_added');
+  assert.deepEqual(rzm.calls[0].args, ['config', 'add-note-includes', 'model/**/*.yaml']);
+
+  writeFileSync(join(root, '.rhizome/config.yml'), 'notes:\n  includes: ["**/*.md", "model/**/*.yaml"]\n');
+  assert.equal(named(root, 'note includes', nativeCompiler).status, 'ok');
+  assert.deepEqual(ensureIncludes(root, rzm.run), []);
+});
+
+test('non-native vaults include model YAML globs only when YAML model files exist', t => {
+  const withoutModel = fixture(t, {
+    '.rhizome/modules/ao-kb/bindings/selection.json': JSON.stringify({ formatVersion: 1, product: 'alpha' }),
+  });
+  assert.deepEqual(ensureIncludes(withoutModel, fakeRzm().run), []);
+
+  const withModel = fixture(t, {
+    '.rhizome/modules/ao-kb/bindings/selection.json': JSON.stringify({ formatVersion: 1, product: 'alpha' }),
+    'model/intake.yaml': 'items: []\n',
+    'products/alpha/model/flow.yaml': 'items: []\n',
+    'products/beta/model/flow.yaml': 'items: []\n',
+  });
+  const rzm = fakeRzm();
+  ensureIncludes(withModel, rzm.run);
+  assert.deepEqual(rzm.calls[0].args, ['config', 'add-note-includes', 'model/**/*.yaml', 'products/alpha/model/**/*.yaml']);
+});

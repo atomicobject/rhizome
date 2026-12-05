@@ -13,7 +13,7 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 )
 
-// shortcut: roots cover note-only interfaces; mixed node kinds need shared hydration before exposing a root.
+// shortcut: roots cover homogeneous note-only or RECORD-only interfaces; mixed node kinds need shared hydration before exposing a root.
 func noteInterfaceRootTypes(schema *ontoschema.Schema, name string) []string {
 	if schema.Interfaces[name] == nil {
 		return nil
@@ -35,6 +35,37 @@ func noteInterfaceRootTypes(schema *ontoschema.Schema, name string) []string {
 	return names
 }
 
+// embeddedInterfaceRootTypes returns concrete implementors when an interface is
+// implemented exclusively by structured RECORD embedded types. Mixed note/embedded
+// interfaces and non-RECORD embedded interfaces remain without a collection root.
+func embeddedInterfaceRootTypes(schema *ontoschema.Schema, name string) []string {
+	if schema.Interfaces[name] == nil {
+		return nil
+	}
+	if _, builtin := runtimeTypeNames()[name]; builtin {
+		return nil
+	}
+	var names []string
+	for typeName, noteType := range schema.Types {
+		if !ontoschema.TypeMatchesOrImplements(schema, typeName, name) {
+			continue
+		}
+		if noteType == nil || noteType.Role != ontoschema.TypeRoleEmbeddedNode || noteType.Record == nil {
+			return nil
+		}
+		names = append(names, typeName)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func interfaceRootTypes(schema *ontoschema.Schema, name string) []string {
+	if names := noteInterfaceRootTypes(schema, name); len(names) > 0 {
+		return names
+	}
+	return embeddedInterfaceRootTypes(schema, name)
+}
+
 func (e *executor) validateInterfaceRootConstraints(ctx context.Context, typeName string, args map[string]any) error {
 	iface := e.schema.Interfaces[typeName]
 	check := func(name string, sorting bool) error {
@@ -42,7 +73,7 @@ func (e *executor) validateInterfaceRootConstraints(ctx context.Context, typeNam
 		if iface.ByName[name] != nil || pushdown.IsBuiltinFieldKey(name) || name == "title" || name == "ref" {
 			return nil
 		}
-		if sorting && name == recordFieldUpdatedAt && interfaceRecordFactFree(e.schema, typeName, interfaceImplementors(e.schema, noteInterfaceRootTypes(e.schema, typeName), typeName), name) {
+		if sorting && name == recordFieldUpdatedAt && interfaceRecordFactFree(e.schema, typeName, interfaceImplementors(e.schema, interfaceRootTypes(e.schema, typeName), typeName), name) {
 			return nil
 		}
 		return fmt.Errorf("%s root field %q is not a shared interface field or supported runtime key", typeName, name)
@@ -61,7 +92,7 @@ func (e *executor) validateInterfaceRootConstraints(ctx context.Context, typeNam
 }
 
 func (e *executor) indexedInterfaceRootPlan(ctx context.Context, typeName string, args map[string]any) typedRootPlan {
-	typeNames := noteInterfaceRootTypes(e.schema, typeName)
+	typeNames := interfaceRootTypes(e.schema, typeName)
 	if len(typeNames) == 0 {
 		return typedRootPlan{indexed: readmodel.NodeQueryPlan{Limit: rootFirst(args, false)}}
 	}

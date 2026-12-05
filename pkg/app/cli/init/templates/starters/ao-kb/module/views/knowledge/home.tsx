@@ -40,6 +40,14 @@ import {
   phaseLabel,
   unloggedOf,
 } from "./home-parts.tsx";
+import {
+  agentPrompt,
+  isClaimOpenStatus,
+  isNativeDecisionClaim,
+  isNativeTensionOrOpportunity,
+  useNativeModelSnapshot,
+} from "./lib/modeling.ts";
+import type { NativeModelSnapshotResult } from "./lib/modeling.ts";
 import "./knowledge.css";
 import "./areas.css";
 import "./home.css";
@@ -65,9 +73,52 @@ function useHomeFiles() {
   });
 }
 
-function Standing({ fields, model }: { fields: Record<string, string>; model?: ModelRow[] }) {
+function Standing({
+  fields,
+  model,
+  native,
+}: {
+  fields: Record<string, string>;
+  model?: ModelRow[];
+  native?: NativeModelSnapshotResult;
+}) {
   const f = fields;
-  const records = model?.filter((r) => !isFollowUp(r)).length;
+  const legacyRecords = model?.filter((r) => !isFollowUp(r)).length ?? 0;
+  const nativeRecords = native
+    ? native.items.length +
+      native.rules.length +
+      native.attributes.length +
+      native.transitions.length +
+      native.checks.length
+    : 0;
+  if (native?.isNative && legacyRecords === 0 && native.hasNativeRecords) {
+    const openTensions = native.claims.filter(
+      (c) => isNativeTensionOrOpportunity(c) && isClaimOpenStatus(c.status),
+    ).length;
+    const decisions = native.claims.filter(isNativeDecisionClaim).length;
+    const invariantGaps =
+      native.thinIce?.layers.invariantCoverage.rows.filter((r) => r.coverageStatus !== "covered")
+        .length ?? 0;
+    const nativeCells: [string, ReactNode][] = [
+      ["Mode", "Native graph"],
+      ["Model records", plural(nativeRecords, "record")],
+      ["Claims", plural(native.claims.length, "claim")],
+      ["Open tensions & risks", String(openTensions)],
+      ["Decided approaches", String(decisions)],
+      ["Invariant gaps", String(invariantGaps)],
+    ];
+    return (
+      <dl className="ak-standing ak-standing-strip">
+        {nativeCells.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
+  const records = model ? legacyRecords : undefined;
   const cells: [string, ReactNode][] = [
     [
       "Center of mass",
@@ -137,6 +188,7 @@ type Made = Awaited<ReturnType<typeof readDeliverableInputs>>;
 function Pulse({
   site,
   d,
+  native,
   model,
   kinds,
   made,
@@ -145,6 +197,7 @@ function Pulse({
 }: {
   site: Site;
   d: Data;
+  native: NativeModelSnapshotResult;
   model: ModelRow[];
   /** The model kinds this KB declares; undefined while they load. */
   kinds?: Set<string>;
@@ -154,6 +207,20 @@ function Pulse({
 }) {
   const unlinked = site.assertions.filter((a) => !site.conceptsOf.get(a.path)?.length).length;
   const open = d.conflicts.filter((c) => c.open).length;
+  const nativeOpenTensions = native.claims.filter(
+    (c) => isNativeTensionOrOpportunity(c) && isClaimOpenStatus(c.status),
+  ).length;
+  const nativeDecisions = native.claims.filter(isNativeDecisionClaim).length;
+  const nativeModelCount =
+    native.items.length +
+    native.rules.length +
+    native.attributes.length +
+    native.transitions.length +
+    native.checks.length;
+  const nativeFindings = native.thinIce?.counts.total ?? 0;
+  const nativeInvariantGaps =
+    native.thinIce?.layers.invariantCoverage.rows.filter((r) => r.coverageStatus !== "covered")
+      .length ?? 0;
   const system = model.filter(inSystem);
   const scope = model.filter(isScope).length;
   const bare = system.filter(unsupported).length;
@@ -185,33 +252,49 @@ function Pulse({
     [
       "Decisions",
       "ao-kb.decisions",
-      <>
-        {plural(open, "open conflict")} ·{" "}
-        <ListLink view="ao-kb.decisions" params={{ tab: "log" }}>
-          {plural(unloggedOf(d).length, "decision claim")} not in the log
-        </ListLink>
-      </>,
+      native.isNative && native.hasNativeRecords ? (
+        <>
+          {plural(open + nativeOpenTensions, "open tension")} ·{" "}
+          <ListLink view="ao-kb.decisions" params={{ tab: "log" }}>
+            {plural(nativeDecisions + (d.log?.length ?? 0), "decided approach", "decided approaches")}
+          </ListLink>
+        </>
+      ) : (
+        <>
+          {plural(open, "open conflict")} ·{" "}
+          <ListLink view="ao-kb.decisions" params={{ tab: "log" }}>
+            {plural(unloggedOf(d).length, "decision claim")} not in the log
+          </ListLink>
+        </>
+      ),
     ],
     [
       "System",
       "ao-kb.system",
-      <>
-        {plural(system.length, "record")} in its perspectives
-        {bare ? (
-          <>
-            {" "}
-            · <span className="ak-risk">{bare} cite no claims</span>
-          </>
-        ) : null}
-        {scope ? (
-          <>
-            {" · "}
-            <ListLink view="ao-kb.delivery">
-              {plural(scope, "scope record")} in Definition & delivery
-            </ListLink>
-          </>
-        ) : null}
-      </>,
+      system.length === 0 && native.hasNativeRecords ? (
+        <>
+          {plural(nativeModelCount, "graph record")} in model/
+          {native.rules.length ? ` · ${plural(native.rules.length, "rule")}` : ""}
+        </>
+      ) : (
+        <>
+          {plural(system.length, "record")} in its perspectives
+          {bare ? (
+            <>
+              {" "}
+              · <span className="ak-risk">{bare} cite no claims</span>
+            </>
+          ) : null}
+          {scope ? (
+            <>
+              {" · "}
+              <ListLink view="ao-kb.delivery">
+                {plural(scope, "scope record")} in Definition & delivery
+              </ListLink>
+            </>
+          ) : null}
+        </>
+      ),
     ],
     [
       "Definition & delivery",
@@ -246,14 +329,30 @@ function Pulse({
           {inboxTruncated ? "Inbox list incomplete" : inbox ? `${plural(inbox, "file")} in the inbox` : "inbox empty"}
         </ListLink>
         {" · "}
-        <ListLink view="ao-kb.review" params={{ tab: "gaps" }}>
-          {gaps.length
-            ? `${plural(gaps.length, "gap")} holding ${plural(
-                gaps.reduce((a, b) => a + b, 0),
-                "record",
-              )}`
-            : "no gaps"}
-        </ListLink>
+        {native.isNative && native.hasNativeRecords ? (
+          <>
+            <ListLink view="ao-kb.review" params={{ tab: "gaps" }}>
+              {nativeFindings ? plural(nativeFindings, "computed check") : "no computed findings"}
+            </ListLink>
+            {nativeInvariantGaps > 0 && (
+              <>
+                {" · "}
+                <ListLink view="ao-kb.review" params={{ tab: "coverage" }}>
+                  <span className="ak-risk">{plural(nativeInvariantGaps, "invariant gap")}</span>
+                </ListLink>
+              </>
+            )}
+          </>
+        ) : (
+          <ListLink view="ao-kb.review" params={{ tab: "gaps" }}>
+            {gaps.length
+              ? `${plural(gaps.length, "gap")} holding ${plural(
+                  gaps.reduce((a, b) => a + b, 0),
+                  "record",
+                )}`
+              : "no gaps"}
+          </ListLink>
+        )}
       </>,
     ],
   ];
@@ -330,6 +429,7 @@ function SinceIngestion({ site, fields }: { site: Site; fields: Record<string, s
 function HomeBody({ site, vault }: { site: Site; vault: string }) {
   const files = useHomeFiles(),
     decisions = useDecisions(),
+    native = useNativeModelSnapshot(),
     made = useQuery({ queryKey: ["ao-kb", "deliverable-inputs"], queryFn: () => readDeliverableInputs() }),
     model = useModel();
   const rows = model.data?.rows ?? [];
@@ -345,14 +445,23 @@ function HomeBody({ site, vault }: { site: Site; vault: string }) {
       <Incomplete site={site} />
       {model.data && <Incomplete site={model.data} />}
       {decisions.data && <Incomplete site={decisions.data} />}
+      {native.truncated && <Incomplete site={{ incomplete: native.incomplete }} />}
       {made.data && <Incomplete site={made.data} />}
       {inboxTruncated && <p role="alert" className="ak-incomplete">{inboxNotice(files.data?.inbox.omitted ?? 0)}</p>}
-      <ModelFreshness className="ak-incomplete" />
-      <Standing fields={fields} model={model.data?.rows} />
-      <SectionBody status={sectionStatus(files, decisions, model)} what="the KB's signals">
+      {!native.isNative && <ModelFreshness className="ak-incomplete" />}
+      <Standing fields={fields} model={model.data?.rows} native={native} />
+      <SectionBody status={sectionStatus(files, decisions, native.query, model)} what="the KB's signals">
         {() => {
           const d = decisions.data!;
           const blocking = d.conflicts.filter((c) => c.open && c.blocking);
+          const nativeHighTensions = native.claims.filter((c) => {
+            if (!isNativeTensionOrOpportunity(c) || !isClaimOpenStatus(c.status)) return false;
+            const sev = (c.severity ?? "").trim().toLowerCase();
+            return sev === "critical" || sev === "high";
+          });
+          const nativeInvariantGaps = (
+            native.thinIce?.layers.invariantCoverage.rows ?? []
+          ).filter((r) => r.coverageStatus !== "covered");
           const overdue = rows
             .filter((r) => isFollowUp(r) && isOpen(r) && isOverdue(r))
             .sort((a, b) =>
@@ -374,7 +483,51 @@ function HomeBody({ site, vault }: { site: Site; vault: string }) {
                 </>
               ),
               open: <ListLink view="ao-kb.decisions">Open the tensions</ListLink>,
-              request: `/ao-kb:curate Prepare a decision brief for ${blocking.map((c) => c.id).join(", ")}: both sides with who said each and when, what rests on each, and who can decide.`,
+              request: agentPrompt(
+                native.isNative,
+                `/ao-kb:curate Prepare a decision brief for ${blocking.map((c) => c.id).join(", ")}: both sides with who said each and when, what rests on each, and who can decide.`,
+                `Using the ao-kb skill (references/steer.md), prepare a decision brief for ${blocking.map((c) => c.id).join(", ")}: evidence on each side, who decides, and a concrete approach.`,
+              ),
+            });
+          if (nativeHighTensions.length) {
+            const ids = nativeHighTensions.map((c) => String(c.aoId ?? c.id ?? "")).filter(Boolean);
+            moves.push({
+              title: `Resolve ${plural(nativeHighTensions.length, "high-severity risk or tension")}: ${ids.join(", ")}`,
+              why: <>Highest priority: “{nativeHighTensions[0].headline || nativeHighTensions[0].title}”.</>,
+              open: (
+                <ListLink view="ao-kb.decisions" params={{ item: ids[0] }}>
+                  Open in Decisions
+                </ListLink>
+              ),
+              request: agentPrompt(
+                native.isNative,
+                `/ao-kb:curate Propose a resolution plan for ${ids.join(", ")}.`,
+                `Using the ao-kb skill (references/steer.md), help decide a concrete approach for ${ids.join(", ")} and recommend the cheapest effective definition strategy. Write nothing until I confirm.`,
+              ),
+            });
+          }
+          if (nativeInvariantGaps.length)
+            moves.push({
+              title: `Close ${plural(nativeInvariantGaps.length, "invariant coverage gap")}`,
+              why: (
+                <>
+                  {nativeInvariantGaps
+                    .slice(0, 2)
+                    .map((r) => r.title || r.ruleId)
+                    .join("; ")}
+                  {nativeInvariantGaps.length > 2 ? ", …" : ""}
+                </>
+              ),
+              open: (
+                <ListLink view="ao-kb.review" params={{ tab: "coverage" }}>
+                  Open invariant coverage
+                </ListLink>
+              ),
+              request: agentPrompt(
+                native.isNative,
+                `/ao-kb:curate Review invariant coverage gaps (${nativeInvariantGaps.map((r) => r.ruleId).join(", ")}).`,
+                `Using the ao-kb skill (references/challenge.md), review invariant coverage gaps (${nativeInvariantGaps.map((r) => r.ruleId).join(", ")}) and propose missing surface enforcement or passing checks. Write nothing until I confirm.`,
+              ),
             });
           if (overdue.length)
             moves.push({
@@ -400,8 +553,11 @@ function HomeBody({ site, vault }: { site: Site; vault: string }) {
                   Open the decision log
                 </ListLink>
               ),
-              request:
+              request: agentPrompt(
+                native.isNative,
                 "/ao-kb:process Draft decision-log entries for the decision claims not yet in decisions.md, newest first, each with why, rejected options, revisit-if and who must confirm. Append nothing until I confirm.",
+                "Using the ao-kb skill (references/curate.md), draft structured decision records for any unlogged Markdown decision claims, each with decided approach, reopeningCondition, and deciders. Write nothing until I confirm.",
+              ),
             });
           if (inbox.length || inboxTruncated)
             moves.push({
@@ -416,17 +572,26 @@ function HomeBody({ site, vault }: { site: Site; vault: string }) {
                 </>
               ),
               request: inboxTruncated
-                ? "/ao-kb:process process inbox. List the full inbox on disk first. The view only read part of it."
-                : "/ao-kb:process process inbox",
+                ? agentPrompt(
+                    native.isNative,
+                    "/ao-kb:process process inbox. List the full inbox on disk first. The view only read part of it.",
+                    "Using the ao-kb skill (references/ingest.md), list _inbox/ on disk and ingest waiting files into sources/ and model/ with verified quote hashes.",
+                  )
+                : agentPrompt(
+                    native.isNative,
+                    "/ao-kb:process process inbox",
+                    "Using the ao-kb skill (references/ingest.md), ingest waiting files in _inbox/ into sources/ and model/ with verified quote hashes.",
+                  ),
             });
           return (
             <>
               <NextUp moves={moves.slice(0, 3)} />
-              <Tensions site={site} d={d} />
+              <Tensions site={site} d={d} native={native} />
               <Products d={d} model={rows} />
               <Pulse
                 site={site}
                 d={d}
+                native={native}
                 model={rows}
                 kinds={model.data?.kinds}
                 made={made.data}

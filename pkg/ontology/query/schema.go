@@ -157,7 +157,7 @@ func writeQueryRootsSDL(b *strings.Builder, schema *ontoschema.Schema) ([]string
 	}
 	rootNames := append([]string(nil), typeNames...)
 	for name := range schema.Interfaces {
-		if len(noteInterfaceRootTypes(schema, name)) > 0 {
+		if len(noteInterfaceRootTypes(schema, name)) > 0 || len(embeddedInterfaceRootTypes(schema, name)) > 0 {
 			rootNames = append(rootNames, name)
 		}
 	}
@@ -173,7 +173,13 @@ func writeQueryRootsSDL(b *strings.Builder, schema *ontoschema.Schema) ([]string
 		}
 		usedRoots[rootName] = name
 		rootTypes[rootName] = name
-		if noteType != nil && noteType.Role == ontoschema.TypeRoleEmbeddedNode {
+		isEmbeddedRoot := (noteType != nil && noteType.Role == ontoschema.TypeRoleEmbeddedNode) || (noteType == nil && len(embeddedInterfaceRootTypes(schema, name)) > 0)
+		if isEmbeddedRoot {
+			isRecordRoot := (noteType != nil && noteType.Role == ontoschema.TypeRoleEmbeddedNode && noteType.Record != nil) || (noteType == nil && len(embeddedInterfaceRootTypes(schema, name)) > 0)
+			if isRecordRoot {
+				b.WriteString(fmt.Sprintf("  %s(semantic: [String!], \"Records whose title or body contains every whitespace-separated word, ranked by relevance; filters and sort apply to at most 5000 matches.\" text: String, first: Int = 20, offset: Int = 0, filters: [FieldFilterInput!], sort: [SortInput!]): [%s!]!\n", rootName, name))
+				continue
+			}
 			b.WriteString(fmt.Sprintf("  %s(first: Int = 20, offset: Int = 0, filters: [FieldFilterInput!], sort: [SortInput!]): [%s!]!\n", rootName, name))
 			continue
 		}

@@ -1,0 +1,262 @@
+# Graph-first AI-maintained YAML RECORD ontology for AO KB (SPEC-0144 v5).
+# Works alongside the 4 untouched Markdown spine types (Source, Assertion, Concept, Artifact).
+
+"""Universal polymorphic endpoint implemented by the 4 Markdown spine types, the 6 built-in YAML RECORD types, and Tier 2 project-local RECORD types."""
+interface KbEndpoint @display(group: "Knowledge Base", singular: "KB endpoint", plural: "Knowledge graph") {
+  aoId: String
+}
+
+"""Markdown-only evidence spine interface (Source, Assertion, Concept). Kept TypeRoleNote-only so Query.kbEvidence(...) remains available."""
+interface KbEvidence implements KbEndpoint @display(group: "Knowledge Base", singular: "Evidence", plural: "Evidence records", parent: "KbEndpoint") {
+  aoId: String
+  headline: String
+  products: [String!]
+}
+
+"""Top-level AI-maintained YAML RECORD interface. Tier 2 project-local RECORD types implement KbGraphRecord & KbEndpoint."""
+interface KbGraphRecord implements KbEndpoint @display(group: "Knowledge Base", singular: "Model record", plural: "Graph records", parent: "KbEndpoint") {
+  aoId: String
+}
+
+"""Open-kind identifiable graph node: workflows, ordered steps, system components, MCP servers, autonomous agents, contracts, entities, behaviors, states, events, options, actors."""
+type KbItem implements KbGraphRecord & KbEndpoint
+  @node(locator: EMBEDDED)
+  @source(
+    shape: RECORD
+    paths: ["model/**/*.yaml", "products/*/model/**/*.yaml"]
+    select: "items[]"
+    key: {field: "id"}
+    title: ["name", "title", "id"]
+    space: "ao-kb"
+    logicalKind: "kb_item"
+  )
+  @display(group: "Knowledge Base", singular: "Model item", plural: "Model items", parent: "KbGraphRecord") {
+  aoId: String @field(path: "id")
+  kind: String @field(path: "kind")
+  subkind: String @field(path: "subkind")
+  name: String @field(path: "name")
+  summary: String @field(path: "summary")
+  surfaceKind: String @field(path: "surfaceKind")
+  mode: String @field(path: "mode")
+  order: Int @field(path: "order")
+  status: String @field(path: "status")
+  maturity: String @field(path: "maturity")
+  horizon: String @field(path: "horizon")
+  owner: String @field(path: "owner")
+  actor: String @field(path: "actor")
+  protocol: String @field(path: "protocol")
+  direction: String @field(path: "direction")
+  authScheme: String @field(path: "authScheme")
+  autonomy: String @field(path: "autonomy")
+  humanGate: String @field(path: "humanGate")
+  canonicalKey: String @field(path: "canonicalKey")
+  lifecycleStates: [String!] @field(path: "lifecycleStates")
+  formalSpecRefs: [String!] @field(path: "formalSpecRefs")
+  guidanceRefs: [String!] @field(path: "guidanceRefs")
+  codeRefs: [String!] @field(path: "codeRefs")
+  tags: [String!] @field(path: "tags")
+  sensitivity: String @field(path: "sensitivity")
+  products: [String!] @field(path: "products")
+  parentIds: [String!] @field(path: "parent")
+  parent: [KbItem!] @field(path: "parent") @references(to: ["KbItem"], mode: STRICT, values: ELEMENTS, edge: {name: "parent", direction: OUTBOUND})
+  conceptIds: [String!] @field(path: "concept")
+  concept: [Concept!] @field(path: "concept") @references(to: ["Concept"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "concept", direction: OUTBOUND})
+  handledByIds: [String!] @field(path: "handledBy")
+  handledBy: [KbItem!] @field(path: "handledBy") @references(to: ["KbItem"], mode: STRICT, values: ELEMENTS, edge: {name: "handledBy", direction: OUTBOUND})
+  dependsOnIds: [String!] @field(path: "dependsOn")
+  dependsOn: [KbEndpoint!] @field(path: "dependsOn") @references(to: ["KbEndpoint"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "dependsOn", direction: OUTBOUND})
+  enforcesIds: [String!] @field(path: "enforces")
+  enforces: [KbRule!] @field(path: "enforces") @references(to: ["KbRule"], mode: STRICT, values: ELEMENTS, edge: {name: "enforces", direction: OUTBOUND})
+  governedByIds: [String!] @field(path: "governedBy")
+  governedBy: [KbItem!] @field(path: "governedBy") @references(to: ["KbItem"], mode: STRICT, values: ELEMENTS, edge: {name: "governedBy", direction: OUTBOUND})
+  automatesIds: [String!] @field(path: "automates")
+  automates: [KbItem!] @field(path: "automates") @references(to: ["KbItem"], mode: STRICT, values: ELEMENTS, edge: {name: "automates", direction: OUTBOUND})
+  carriesIds: [String!] @field(path: "carries")
+  carries: [KbEndpoint!] @field(path: "carries") @references(to: ["KbEndpoint"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "carries", direction: OUTBOUND})
+}
+
+"""Generalized cross-layer assertion and reified edge. Annotates any KbEndpoint node or reifies an attributed relationship (subjects --[predicate]--> objects), including claims about other claims."""
+type KbClaim implements KbGraphRecord & KbEndpoint
+  @node(locator: EMBEDDED)
+  @source(
+    shape: RECORD
+    paths: ["model/**/*.yaml", "products/*/model/**/*.yaml"]
+    select: "claims[]"
+    key: {field: "id"}
+    title: ["headline", "statement", "id"]
+    space: "ao-kb"
+    logicalKind: "kb_claim"
+  )
+  @display(group: "Knowledge Base", singular: "Claim", plural: "Claims", parent: "KbGraphRecord") {
+  aoId: String @field(path: "id")
+  kind: String @field(path: "kind")
+  subkind: String @field(path: "subkind")
+  headline: String @field(path: "headline")
+  statement: String @field(path: "statement")
+  predicate: String @field(path: "predicate")
+  status: String @field(path: "status")
+  confidence: String @field(path: "confidence")
+  attestation: String @field(path: "attestation")
+  severity: String @field(path: "severity")
+  priority: String @field(path: "priority")
+  horizon: String @field(path: "horizon")
+  optionGroup: String @field(path: "optionGroup")
+  decidedOn: String @field(path: "decidedOn")
+  deciders: [String!] @field(path: "deciders")
+  reopeningCondition: String @field(path: "reopeningCondition")
+  observed: String @field(path: "observed")
+  expected: String @field(path: "expected")
+  codeRefs: [String!] @field(path: "codeRefs")
+  sensitivity: String @field(path: "sensitivity")
+  products: [String!] @field(path: "products")
+  provenanceSource: String @field(path: "provenance.source")
+  passageLocator: String @field(path: "provenance.locator")
+  provenanceQuoteHash: String @field(path: "provenance.quote_hash")
+  provenanceSpeaker: String @field(path: "provenance.speaker")
+  provenanceSpeakerRole: String @field(path: "provenance.speaker_role")
+  provenanceExtractedBy: String @field(path: "provenance.extracted_by")
+  subjectIds: [String!] @field(path: "subjects")
+  subjects: [KbEndpoint!] @field(path: "subjects") @references(to: ["KbEndpoint"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "subjects", direction: OUTBOUND})
+  objectIds: [String!] @field(path: "objects")
+  objects: [KbEndpoint!] @field(path: "objects") @references(to: ["KbEndpoint"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "objects", direction: OUTBOUND})
+  evidenceIds: [String!] @field(path: "evidence")
+  evidence: [KbEndpoint!] @field(path: "evidence") @references(to: ["KbEndpoint"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "evidence", direction: OUTBOUND})
+}
+
+"""Cross-surface invariant, hard requirement, business/review/migration rule, guardrail, UX constraint, or project modeling convention."""
+type KbRule implements KbGraphRecord & KbEndpoint
+  @node(locator: EMBEDDED)
+  @source(
+    shape: RECORD
+    paths: ["model/**/*.yaml", "products/*/model/**/*.yaml"]
+    select: "rules[]"
+    key: {field: "id"}
+    title: ["title", "id"]
+    space: "ao-kb"
+    logicalKind: "kb_rule"
+  )
+  @display(group: "Knowledge Base", singular: "Rule", plural: "Rules", parent: "KbGraphRecord") {
+  aoId: String @field(path: "id")
+  ruleKind: String @field(path: "ruleKind")
+  rulebook: String @field(path: "rulebook")
+  category: String @field(path: "category")
+  severity: String @field(path: "severity")
+  condition: String @field(path: "condition")
+  action: String @field(path: "action")
+  exception: String @field(path: "exception")
+  confirmationStatus: String @field(path: "confirmationStatus")
+  appliesToSurfaceKinds: [String!] @field(path: "appliesToSurfaceKinds")
+  sourceField: String @field(path: "sourceField")
+  targetField: String @field(path: "targetField")
+  codeRefs: [String!] @field(path: "codeRefs")
+  sensitivity: String @field(path: "sensitivity")
+  products: [String!] @field(path: "products")
+  appliesToIds: [String!] @field(path: "appliesTo")
+  appliesTo: [KbEndpoint!] @field(path: "appliesTo") @references(to: ["KbEndpoint"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "appliesTo", direction: OUTBOUND})
+  sourceSystemIds: [String!] @field(path: "sourceSystems")
+  sourceSystems: [KbItem!] @field(path: "sourceSystems") @references(to: ["KbItem"], mode: STRICT, values: ELEMENTS, edge: {name: "sourceSystems", direction: OUTBOUND})
+  targetSystemIds: [String!] @field(path: "targetSystems")
+  targetSystems: [KbItem!] @field(path: "targetSystems") @references(to: ["KbItem"], mode: STRICT, values: ELEMENTS, edge: {name: "targetSystems", direction: OUTBOUND})
+}
+
+"""Logical Data Model attribute owned by a Concept or entity KbItem, with explicit typed foreign-key links and physical source column mappings."""
+type KbAttribute implements KbGraphRecord & KbEndpoint
+  @node(locator: EMBEDDED)
+  @source(
+    shape: RECORD
+    paths: ["model/**/*.yaml", "products/*/model/**/*.yaml"]
+    select: "attributes[]"
+    key: {field: "id"}
+    title: ["name", "id"]
+    space: "ao-kb"
+    logicalKind: "kb_attribute"
+  )
+  @display(group: "Knowledge Base", singular: "Data attribute", plural: "Data attributes", parent: "KbGraphRecord") {
+  aoId: String @field(path: "id")
+  name: String @field(path: "name")
+  summary: String @field(path: "summary")
+  dataType: String @field(path: "dataType")
+  cardinality: String @field(path: "cardinality")
+  keyRole: String @field(path: "keyRole")
+  nullable: Boolean @field(path: "nullable")
+  sensitivity: String @field(path: "sensitivity")
+  sourceSystems: [String!] @field(path: "sourceSystems")
+  sourceColumns: [String!] @field(path: "sourceColumns")
+  products: [String!] @field(path: "products")
+  ownerIds: [String!] @field(path: "owner")
+  owner: [KbEndpoint!] @field(path: "owner") @references(to: ["KbEndpoint"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "owner", direction: OUTBOUND})
+  referencesEntityIds: [String!] @field(path: "referencesEntity")
+  referencesEntity: [KbEndpoint!] @field(path: "referencesEntity") @references(to: ["KbEndpoint"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "referencesEntity", direction: OUTBOUND})
+}
+
+"""Behavioral transition, event-storm policy, or formal protocol causal link tying states, events, components, and enforced rules."""
+type KbTransition implements KbGraphRecord & KbEndpoint
+  @node(locator: EMBEDDED)
+  @source(
+    shape: RECORD
+    paths: ["model/**/*.yaml", "products/*/model/**/*.yaml"]
+    select: "transitions[]"
+    key: {field: "id"}
+    title: ["name", "id"]
+    space: "ao-kb"
+    logicalKind: "kb_transition"
+  )
+  @display(group: "Knowledge Base", singular: "Transition", plural: "Transitions", parent: "KbGraphRecord") {
+  aoId: String @field(path: "id")
+  transitionKind: String @field(path: "transitionKind")
+  name: String @field(path: "name")
+  guard: String @field(path: "guard")
+  effect: String @field(path: "effect")
+  sensitivity: String @field(path: "sensitivity")
+  products: [String!] @field(path: "products")
+  behaviorIds: [String!] @field(path: "behavior")
+  behavior: [KbItem!] @field(path: "behavior") @references(to: ["KbItem"], mode: STRICT, values: ELEMENTS, edge: {name: "behavior", direction: OUTBOUND})
+  fromStateIds: [String!] @field(path: "fromState")
+  fromState: [KbEndpoint!] @field(path: "fromState") @references(to: ["KbEndpoint"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "fromState", direction: OUTBOUND})
+  eventIds: [String!] @field(path: "event")
+  event: [KbEndpoint!] @field(path: "event") @references(to: ["KbEndpoint"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "event", direction: OUTBOUND})
+  toStateIds: [String!] @field(path: "toState")
+  toState: [KbEndpoint!] @field(path: "toState") @references(to: ["KbEndpoint"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "toState", direction: OUTBOUND})
+  emittedByIds: [String!] @field(path: "emittedBy")
+  emittedBy: [KbEndpoint!] @field(path: "emittedBy") @references(to: ["KbEndpoint"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "emittedBy", direction: OUTBOUND})
+  handledByIds: [String!] @field(path: "handledBy")
+  handledBy: [KbEndpoint!] @field(path: "handledBy") @references(to: ["KbEndpoint"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "handledBy", direction: OUTBOUND})
+  enforcesIds: [String!] @field(path: "enforces")
+  enforces: [KbRule!] @field(path: "enforces") @references(to: ["KbRule"], mode: STRICT, values: ELEMENTS, edge: {name: "enforces", direction: OUTBOUND})
+}
+
+"""First-class verification record: AI/MCP evals, falsifier probes, data reconciliations, unit/integration/property tests, and TLA+ formal proofs."""
+type KbCheck implements KbGraphRecord & KbEndpoint
+  @node(locator: EMBEDDED)
+  @source(
+    shape: RECORD
+    paths: ["model/**/*.yaml", "products/*/model/**/*.yaml"]
+    select: "checks[]"
+    key: {field: "id"}
+    title: ["title", "id"]
+    space: "ao-kb"
+    logicalKind: "kb_check"
+  )
+  @display(group: "Knowledge Base", singular: "Verification check", plural: "Verification checks", parent: "KbGraphRecord") {
+  aoId: String @field(path: "id")
+  checkKind: String @field(path: "checkKind")
+  method: String @field(path: "method")
+  graderKind: String @field(path: "graderKind")
+  metric: String @field(path: "metric")
+  targetBar: String @field(path: "targetBar")
+  observed: String @field(path: "observed")
+  score: String @field(path: "score")
+  evalStatus: String @field(path: "evalStatus")
+  latestRun: String @field(path: "latestRun")
+  verifiedCommit: String @field(path: "verifiedCommit")
+  formalSpecRef: String @field(path: "formalSpecRef")
+  codeRefs: [String!] @field(path: "codeRefs")
+  sensitivity: String @field(path: "sensitivity")
+  products: [String!] @field(path: "products")
+  subjectIds: [String!] @field(path: "subjects")
+  subjects: [KbEndpoint!] @field(path: "subjects") @references(to: ["KbEndpoint"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "subjects", direction: OUTBOUND})
+  verifiesIds: [String!] @field(path: "verifies")
+  verifies: [KbEndpoint!] @field(path: "verifies") @references(to: ["KbEndpoint"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "verifies", direction: OUTBOUND})
+  evidenceIds: [String!] @field(path: "evidence")
+  evidence: [KbEndpoint!] @field(path: "evidence") @references(to: ["KbEndpoint"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS, edge: {name: "evidence", direction: OUTBOUND})
+}

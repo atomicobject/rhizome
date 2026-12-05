@@ -1,0 +1,87 @@
+package store
+
+import (
+	"context"
+	"testing"
+
+	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
+	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
+	"github.com/stretchr/testify/require"
+)
+
+func TestSearchRecordNodeIDsByText(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(currentSchemaTestDBPath(t, "record-text-search.db"))
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+
+	require.NoError(t, store.ReplaceOntologyNodeReadModel(ctx, readmodel.NodeReadModel{
+		NotePaths: []string{"model/services.yaml", "model/collections.yaml"},
+		Nodes: []readmodel.NodeRow{
+			{NodeID: "svc-high", NotePath: "model/services.yaml", NodeRefJSON: `{"notePath":"model/services.yaml","kind":"embedded","nodeId":"record-v1-high","typeName":"Service"}`, NodeKind: "embedded", TypeName: "Service", Title: "Checkout Service", SourceLocator: "model/services.yaml#record:v1:high", UpdatedAt: 1},
+			{NodeID: "svc-low", NotePath: "model/services.yaml", NodeRefJSON: `{"notePath":"model/services.yaml","kind":"embedded","nodeId":"record-v1-low","typeName":"Service"}`, NodeKind: "embedded", TypeName: "Service", Title: "Billing Helper", SourceLocator: "model/services.yaml#record:v1:low", UpdatedAt: 1},
+			{NodeID: "svc-partial", NotePath: "model/services.yaml", NodeRefJSON: `{"notePath":"model/services.yaml","kind":"embedded","nodeId":"record-v1-partial","typeName":"Service"}`, NodeKind: "embedded", TypeName: "Service", Title: "Auth Gateway", SourceLocator: "model/services.yaml#record:v1:partial", UpdatedAt: 1},
+			{NodeID: "col-match", NotePath: "model/collections.yaml", NodeRefJSON: `{"notePath":"model/collections.yaml","kind":"embedded","nodeId":"record-v1-col","typeName":"Collection"}`, NodeKind: "embedded", TypeName: "Collection", Title: "Ledger Store", SourceLocator: "model/collections.yaml#record:v1:col", UpdatedAt: 1},
+		},
+		RecordSearchTexts: []readmodel.RecordSearchText{
+			{NodeID: "svc-high", NotePath: "model/services.yaml", Title: "Checkout Service", Body: "idempotent ledger settlement with idempotent ledger retry"},
+			{NodeID: "svc-low", NotePath: "model/services.yaml", Title: "Billing Helper", Body: "records one idempotent ledger entry per invoice"},
+			{NodeID: "svc-partial", NotePath: "model/services.yaml", Title: "Auth Gateway", Body: "handles idempotent tokens only"},
+			{NodeID: "col-match", NotePath: "model/collections.yaml", Title: "Ledger Store", Body: "stores idempotent ledger snapshots"},
+		},
+	}))
+	// Add a doc_section row with the same terms to verify it never leaks into record search.
+	require.NoError(t, store.ReplaceIntelDocSections(ctx, "notes/design.md", nil, nil, []codeanchor.IntelFTSRow{{
+		ItemType: "doc_section", ItemID: "notes/design.md#root", Path: "notes/design.md", Title: "Design", Body: "idempotent ledger note",
+	}}))
+
+	t.Run("exact term match and BM25 ranking within type", func(t *testing.T) {
+		hits, err := store.SearchRecordNodeIDsByText(ctx, "idempotent ledger", []string{"Service"}, 10)
+		require.NoError(t, err)
+		require.Len(t, hits, 2)
+		require.Equal(t, "svc-high", hits[0].NodeID, "higher term frequency ranks first")
+		require.Equal(t, "model/services.yaml", hits[0].NotePath)
+		require.Equal(t, "svc-low", hits[1].NodeID)
+		require.Greater(t, hits[0].Score, 0.0)
+		require.Greater(t, hits[1].Score, 0.0)
+		require.GreaterOrEqual(t, hits[0].Score, hits[1].Score)
+	})
+
+	t.Run("multi-word AND excludes partial match", func(t *testing.T) {
+		hits, err := store.SearchRecordNodeIDsByText(ctx, "idempotent tokens", []string{"Service"}, 10)
+		require.NoError(t, err)
+		require.Len(t, hits, 1)
+		require.Equal(t, "svc-partial", hits[0].NodeID)
+	})
+
+	t.Run("type filtering spans requested types only", func(t *testing.T) {
+		colHits, err := store.SearchRecordNodeIDsByText(ctx, "idempotent ledger", []string{"Collection"}, 10)
+		require.NoError(t, err)
+		require.Len(t, colHits, 1)
+		require.Equal(t, "col-match", colHits[0].NodeID)
+		require.Equal(t, "model/collections.yaml", colHits[0].NotePath)
+
+		bothHits, err := store.SearchRecordNodeIDsByText(ctx, "idempotent ledger", []string{"Service", "Collection"}, 10)
+		require.NoError(t, err)
+		require.Len(t, bothHits, 3)
+
+		limited, err := store.SearchRecordNodeIDsByText(ctx, "idempotent ledger", []string{"Service", "Collection"}, 1)
+		require.NoError(t, err)
+		require.Len(t, limited, 1)
+	})
+
+	t.Run("empty punctuation metadata and zero limit never widen", func(t *testing.T) {
+		for _, q := range []string{"", "   ", "-- !!", "ontology_record", "services yaml"} {
+			hits, err := store.SearchRecordNodeIDsByText(ctx, q, []string{"Service", "Collection"}, 10)
+			require.NoError(t, err, q)
+			require.Empty(t, hits, q)
+		}
+		hits, err := store.SearchRecordNodeIDsByText(ctx, "idempotent", nil, 10)
+		require.NoError(t, err)
+		require.Empty(t, hits)
+
+		hits, err = store.SearchRecordNodeIDsByText(ctx, "idempotent", []string{"Service"}, 0)
+		require.NoError(t, err)
+		require.Empty(t, hits)
+	})
+}
