@@ -21,10 +21,10 @@ written:
   .agents/skills/agentic-engineering/references/status.md: a8112e18cf955802
   .agents/skills/compounding/SKILL.md: ee2e0c13d9ccf503
   .agents/skills/compounding/references/models.md: ba80e96ccd08f5db
-  .agents/skills/rhizome/SKILL.md: 6e5f2828a0a4e17b
+  .agents/skills/rhizome/SKILL.md: e0686f9ed6a4754f
   .agents/skills/rhizome/references/automation.md: 8ce1ac209bf3e15a
   .agents/skills/rhizome/references/code-mode.md: 29ab1b0c184bb146
-  .agents/skills/rhizome/references/companion-skills.md: 898019dadc965729
+  .agents/skills/rhizome/references/companion-skills.md: 4de0d8f718ab47b7
   .agents/skills/rhizome/references/configuration.md: c44f590db061d480
   .agents/skills/rhizome/references/custom-views.md: f75014cd659d0a1c
   .agents/skills/rhizome/references/custom-views/example.md: 6c1e54b739c646b9
@@ -49,7 +49,7 @@ written:
   .agents/skills/rhizome/references/search-and-code-evidence.md: bc08f1fad49adf39
   .agents/skills/rhizome/references/sessions.md: 1140014aef639ece
   .agents/skills/rhizome/references/setup-and-starters.md: 7594380e6d0324d0
-  .agents/skills/rhizome/references/skill-authoring.md: 45771259e50d478a
+  .agents/skills/rhizome/references/skill-authoring.md: 52e001b78b35f98f
   .agents/skills/rhizome/references/skill-scripts.md: 4ce5155cb803675a
   .agents/skills/rhizome/references/structured-markdown.md: 854c3c460c33f429
   .agents/skills/rhizome/references/usage.md: 87ab6c5862ca4938
@@ -75,10 +75,10 @@ written:
   .claude/skills/agentic-engineering/references/status.md: a8112e18cf955802
   .claude/skills/compounding/SKILL.md: ee2e0c13d9ccf503
   .claude/skills/compounding/references/models.md: ba80e96ccd08f5db
-  .claude/skills/rhizome/SKILL.md: 6e5f2828a0a4e17b
+  .claude/skills/rhizome/SKILL.md: e0686f9ed6a4754f
   .claude/skills/rhizome/references/automation.md: 8ce1ac209bf3e15a
   .claude/skills/rhizome/references/code-mode.md: 29ab1b0c184bb146
-  .claude/skills/rhizome/references/companion-skills.md: 898019dadc965729
+  .claude/skills/rhizome/references/companion-skills.md: 4de0d8f718ab47b7
   .claude/skills/rhizome/references/configuration.md: c44f590db061d480
   .claude/skills/rhizome/references/custom-views.md: f75014cd659d0a1c
   .claude/skills/rhizome/references/custom-views/example.md: 6c1e54b739c646b9
@@ -103,7 +103,7 @@ written:
   .claude/skills/rhizome/references/search-and-code-evidence.md: bc08f1fad49adf39
   .claude/skills/rhizome/references/sessions.md: 1140014aef639ece
   .claude/skills/rhizome/references/setup-and-starters.md: 7594380e6d0324d0
-  .claude/skills/rhizome/references/skill-authoring.md: 45771259e50d478a
+  .claude/skills/rhizome/references/skill-authoring.md: 52e001b78b35f98f
   .claude/skills/rhizome/references/skill-scripts.md: 4ce5155cb803675a
   .claude/skills/rhizome/references/structured-markdown.md: 854c3c460c33f429
   .claude/skills/rhizome/references/usage.md: 87ab6c5862ca4938
