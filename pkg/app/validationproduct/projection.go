@@ -296,8 +296,14 @@ func (a *projectionAdapter) runSuite(ctx context.Context, options validate.ScanO
 	if err != nil {
 		return validate.Result{}, err
 	}
+	if a.request.beforeSuite != nil {
+		a.request.beforeSuite(ctx, result)
+	}
 	options.Checks = append([]string(nil), checks...)
 	suite, _, err := validate.RunSuiteOncePrepared(ctx, options, result.Runtime, nil)
+	if err == nil && a.request.afterSuite != nil {
+		a.request.afterSuite(ctx, result)
+	}
 	return suite, err
 }
 

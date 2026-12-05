@@ -58,6 +58,11 @@ type ValidationProjectionRequest struct {
 	// untouched.
 	refreshNoteAnchors     bool
 	noteAnchorChangedPaths []paths.NotePath
+	// beforeSuite and afterSuite run immediately around RunSuiteOncePrepared while
+	// the projection's prepared runtime and store are still open, so callers can
+	// detect input drift against the exact store the suite read.
+	beforeSuite func(context.Context, *ValidationProjectionResult)
+	afterSuite  func(context.Context, *ValidationProjectionResult)
 }
 
 type ProjectionDomain string
