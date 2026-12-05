@@ -12,7 +12,7 @@ import (
 // ontology schema state row.
 func (s *Store) SetBrokenLinksJSON(ctx context.Context, jsonStr string) error {
 	ctx = indexingperf.WithOp(ctx, "intel.set_broken_links_json")
-	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	return s.withValidationWriteTx(ctx, func(tx *sql.Tx) error {
 		// ontology_schema_state may be empty in vaults with no ontology schema.
 		// Seed a placeholder state row so cached validate data still has a home.
 		var schemaHash, notesHash string
@@ -51,6 +51,18 @@ func (s *Store) ValidationGeneration(ctx context.Context) (int64, error) {
 	return generation, err
 }
 
+// ValidationGenerations reads both the validation run counter and published
+// generation in one row scan so cross-process PublishValidationSnapshot (which
+// updates published_generation without incrementing generation) is witnessed
+// alongside run starts and invalidations.
+func (s *Store) ValidationGenerations(ctx context.Context) (runGen, publishedGen int64, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT generation, published_generation FROM validation_state WHERE id = 1`).Scan(&runGen, &publishedGen)
+	if err == sql.ErrNoRows {
+		return 0, 0, nil
+	}
+	return runGen, publishedGen, err
+}
+
 func (s *Store) GetValidationState(ctx context.Context) (ValidationState, error) {
 	row := s.db.QueryRowContext(ctx, `
 		SELECT status, result_json, error, generation, published_generation,
@@ -75,7 +87,7 @@ func (s *Store) SetValidationRunning(ctx context.Context) (int64, error) {
 	ctx = indexingperf.WithOp(ctx, "intel.validation_running")
 	now := time.Now().Unix()
 	var generation int64
-	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.withValidationWriteTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO validation_state (id, status, generation, started_at, duration_ms)
 			VALUES (1, ?, 0, ?, 0)
@@ -112,7 +124,7 @@ func (s *Store) setValidationFinished(ctx context.Context, generation int64, sta
 	}
 	now := time.Now().Unix()
 	var updated bool
-	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.withValidationWriteTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
 			UPDATE validation_state
 			SET status = ?, result_json = ?, error = ?, finished_at = ?, duration_ms = ?

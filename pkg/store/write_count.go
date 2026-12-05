@@ -39,6 +39,31 @@ func WritesOpen(sequence uint64) bool {
 	return sequence&writesOpenMask != 0
 }
 
+// validationWriteSequence is a sequence lock over every withValidationWriteTx
+// in this process (SPEC-0136 R4). Its layout matches writeSequence: low 32 bits
+// count open validation writes and high 32 bits count completed ones.
+// Validation writes advance validation_state inside their SQL transactions and
+// leave writeSequence and write_generation alone so validation runs never
+// invalidate unrelated content reads.
+var validationWriteSequence atomic.Uint64
+
+func beginValidationWrite() { validationWriteSequence.Add(1) }
+
+func endValidationWrite() { validationWriteSequence.Add(writesOpenMask) }
+
+// ValidationWriteSequence reports the validation write sequence. Callers
+// compare values for equality only, and must not trust a read made while
+// ValidationWritesOpen.
+func ValidationWriteSequence() uint64 {
+	return validationWriteSequence.Load()
+}
+
+// ValidationWritesOpen reports whether a validation write transaction was open
+// when sequence was read.
+func ValidationWritesOpen(sequence uint64) bool {
+	return sequence&writesOpenMask != 0
+}
+
 // bumpWriteGeneration advances the write counter. Writes that run before
 // the counter's migration (baseline bootstrap, embedding cache repair) find
 // no table; with no counter to read, readers already treat the generation as

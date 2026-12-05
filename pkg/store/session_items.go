@@ -41,7 +41,7 @@ func (s *Store) reserveSessionItemsAt(ctx context.Context, sessionID, reservatio
 	reserved := make([]SessionItem, 0, len(items))
 	ctx = indexingperf.WithOp(ctx, "intel.reserve_session_items")
 	finish := indexingperf.StartSpan(ctx, indexingperf.AgentStartPhaseSessionReserve)
-	err = s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err = s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 		if _, txErr := tx.ExecContext(ctx, `
 			INSERT INTO mcp_sessions (session_id, created_at, last_seen_at)
 			VALUES (?, ?, ?)
@@ -133,7 +133,7 @@ func (s *Store) CommitSessionItems(ctx context.Context, sessionID, reservationID
 	now := time.Now().Unix()
 	ctx = indexingperf.WithOp(ctx, "intel.commit_session_items")
 	finish := indexingperf.StartSpan(ctx, indexingperf.AgentStartPhaseSessionCommit)
-	err = s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err = s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 		for start := 0; start < len(emitted); start += sessionItemSQLChunkSize {
 			end := min(start+sessionItemSQLChunkSize, len(emitted))
 			cte, inputArgs := sessionItemsValuesCTE(emitted[start:end])
@@ -180,7 +180,7 @@ func (s *Store) ReleaseSessionReservations(ctx context.Context, sessionID, reser
 		return errors.New("session id and reservation id are required")
 	}
 	ctx = indexingperf.WithOp(ctx, "intel.release_session_items")
-	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			DELETE FROM mcp_session_item_reservations
 			WHERE session_id = ? AND reservation_id = ?
@@ -253,7 +253,7 @@ func (s *Store) ClaimSessionCleanup(ctx context.Context, now, nextDue time.Time)
 	var claimed bool
 	ctx = indexingperf.WithOp(ctx, "intel.claim_session_cleanup")
 	finish := indexingperf.StartSpan(ctx, indexingperf.AgentStartPhaseSessionCleanup)
-	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 		res, txErr := tx.ExecContext(ctx, `
 			UPDATE mcp_session_maintenance SET next_due_at = ?
 			WHERE maintenance_key = 'cleanup' AND next_due_at <= ?
@@ -288,7 +288,7 @@ func (s *Store) RelinquishSessionCleanup(ctx context.Context, claimedUntil, retr
 	var relinquished bool
 	ctx = indexingperf.WithOp(ctx, "intel.relinquish_session_cleanup")
 	finish := indexingperf.StartSpan(ctx, indexingperf.AgentStartPhaseSessionCleanup)
-	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 		res, txErr := tx.ExecContext(ctx, `
 			UPDATE mcp_session_maintenance SET next_due_at = ?
 			WHERE maintenance_key = 'cleanup' AND next_due_at = ?
@@ -318,7 +318,7 @@ func (s *Store) EnsureSession(ctx context.Context, sessionID string) error {
 	now := time.Now().Unix()
 	ctx = indexingperf.WithOp(ctx, "intel.ensure_session")
 	finish := indexingperf.StartSpan(ctx, indexingperf.AgentStartPhaseSessionReserve)
-	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO mcp_sessions (session_id, created_at, last_seen_at)
 			VALUES (?, ?, ?)
@@ -370,7 +370,7 @@ func (s *Store) MarkSessionItem(ctx context.Context, sessionID, itemKey, fingerp
 	now := time.Now().Unix()
 	ctx = indexingperf.WithOp(ctx, "intel.mark_session_item")
 	finish := indexingperf.StartSpan(ctx, indexingperf.AgentStartPhaseSessionCommit)
-	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO mcp_session_items (session_id, item_key, fingerprint, sent_at)
 			VALUES (?, ?, ?, ?)
@@ -401,7 +401,7 @@ func (s *Store) AllowSessionItem(ctx context.Context, sessionID, itemKey, finger
 	var allowed bool
 	ctx = indexingperf.WithOp(ctx, "intel.allow_session_item")
 	finish := indexingperf.StartSpan(ctx, indexingperf.AgentStartPhaseSessionReserve)
-	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
 			INSERT INTO mcp_session_items (session_id, item_key, fingerprint, sent_at)
 			VALUES (?, ?, ?, ?)
@@ -437,7 +437,7 @@ func (s *Store) CleanupSessions(ctx context.Context, olderThan time.Time) (int64
 	var removed int64
 	ctx = indexingperf.WithOp(ctx, "intel.cleanup_sessions")
 	finish := indexingperf.StartSpan(ctx, indexingperf.AgentStartPhaseSessionCleanup)
-	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
 			DELETE FROM mcp_session_item_reservations
 			WHERE session_id IN (
