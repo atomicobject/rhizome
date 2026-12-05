@@ -163,3 +163,23 @@ func TestPlanDigestReleaseIgnoresBuildIDWhileDevDistinguishesIt(t *testing.T) {
 	devB := version.BuildIdentity{Version: "v0.56.0", Channel: "dev", Commit: "abc1234", BuildID: "dev-mtime-2"}
 	require.NotEqual(t, computePlanDigest(plan, devA), computePlanDigest(plan, devB))
 }
+
+func TestPlanDigestRejectsApplyWhenConfigRemovedAfterPreview(t *testing.T) {
+	setTestChannel(t, "dev")
+	env := testkit.Env(t)
+	env.LookupEnv = os.LookupEnv
+	root := machineRunRepo(t)
+
+	_, err := Apply(RunOptions{Env: env, Dir: root, Workflow: "agentic-engineering", Addons: "none", Search: "off"})
+	require.NoError(t, err)
+	preview, err := Plan(RunOptions{Env: env, Dir: root})
+	require.NoError(t, err)
+	require.NotEmpty(t, preview.Writes.PlanDigest)
+
+	// Remove .rhizome/config.yml after preview; Apply must fail with ErrPlanStale and not re-create it.
+	cfgPath := filepath.Join(root, ".rhizome", "config.yml")
+	require.NoError(t, os.Remove(cfgPath))
+	_, err = Apply(RunOptions{Env: env, Dir: root, PlanDigest: preview.Writes.PlanDigest})
+	require.ErrorIs(t, err, ErrPlanStale)
+	require.NoFileExists(t, cfgPath)
+}

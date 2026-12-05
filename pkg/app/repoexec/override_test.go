@@ -185,3 +185,29 @@ func TestSelectWithEnvReturnsErrorForCorruptOverrideRecord(t *testing.T) {
 	_, err = Select(repo, globalExe)
 	require.Error(t, err, "corrupt override record must fail loudly instead of silently falling back to the release pin")
 }
+
+func TestSetExecutableOverrideRejectsNonExecutableFileWithoutOverwritingExisting(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX execute bit check")
+	}
+	store := OverrideStore{Dir: t.TempDir()}
+	cleanup := SetOverrideStoreForTesting(store)
+	defer cleanup()
+
+	repo := t.TempDir()
+	good := writeExecutable(t, filepath.Join(t.TempDir(), "good-rzm"))
+	bad := filepath.Join(t.TempDir(), "not-exec-rzm")
+	require.NoError(t, os.WriteFile(bad, []byte("#!/bin/sh\necho hi\n"), 0o644))
+
+	_, err := SetExecutableOverride(t.Context(), repo, repo, good, false)
+	require.NoError(t, err)
+
+	_, err = SetExecutableOverride(t.Context(), repo, repo, bad, false)
+	require.ErrorContains(t, err, "not an executable")
+
+	// Existing working override remains intact.
+	saved, err := store.Get(repo)
+	require.NoError(t, err)
+	require.NotNil(t, saved)
+	require.True(t, SameExecutablePath(good, saved.Executable))
+}

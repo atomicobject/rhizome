@@ -162,6 +162,9 @@ func SetExecutableOverride(ctx context.Context, checkout, cwd, rawPath string, p
 	if info.IsDir() {
 		return OverrideSetOutcome{}, fmt.Errorf("%s is a directory, not an executable", target)
 	}
+	if !executableFile(target) {
+		return OverrideSetOutcome{}, fmt.Errorf("%s is not an executable file", target)
+	}
 	saved, err := store.Set(checkout, LocalOverride{
 		Mode:       OverrideModeExecutable,
 		Executable: filepath.Clean(target),
