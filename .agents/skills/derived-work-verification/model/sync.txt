@@ -1,5 +1,5 @@
 # Covered code as last confirmed against the model. Rewritten by `check --resync`; see SKILL.md.
-commit e48fb5d368f0d2b6f0c133f13e72e3fd8c1a9923
+commit e4ffaa9521d073f63f8292aff70e1518936f3adf
 ac01e2becc957aaec8aa1900c099df2b9f6f3e85 modelled pkg/store/derived_work.go
 61efdeb102c60626d6053b43f68fe155ca07e2da modelled pkg/store/derived_witness.go
 8954ba7616cf9fac282868f396308d503a3ab6c2 modelled pkg/app/bootstrap/derived_scheduler.go
@@ -7,10 +7,10 @@ ac01e2becc957aaec8aa1900c099df2b9f6f3e85 modelled pkg/store/derived_work.go
 d1869853fbdde4b848f183da41340b53e2fe8911 modelled pkg/app/bootstrap/derived_execute.go
 66d1c24bd153c322c05e94acfc26514278c1a515 modelled pkg/app/bootstrap/derived_publication.go
 3435ce298f9b5f693d68f059582b2031db3eae8a modelled pkg/app/bootstrap/derived_sources.go
-3c836dadf3be1dca43b416d5312a1dde62b72a3c modelled pkg/app/indexcore/publish.go
+fd15c64a8381d6a166104e53aa1e300d1e6ab89b modelled pkg/app/indexcore/publish.go
 cbba6696bdbe5b546f8817311672ac0bbac3116b modelled pkg/app/indexcore/candidates.go
-9c350030e98c11d4dd2c02de76651043a149b949 modelled pkg/app/indexing/unified.go
-07994bc245c507d03fc39870a49f40838b0146ac assumed pkg/app/bootstrap/live_ownership.go
+90373edfa28b969d2f040842380f235c8b4c88ab modelled pkg/app/indexing/unified.go
+3094a65569a593b75484f15018a6c961156e2c21 assumed pkg/app/bootstrap/live_ownership.go
 18df7a8e6ed1364496d7b0c0de2b79c05802b8bd assumed pkg/app/indexcore/discover.go
 35ec9e4081783768fdee41fcd351c087608c8b6b assumed pkg/app/bootstrap/lane/executor.go
 1886d1db9343f9aaaa8a23b97a3601e05c96459f assumed pkg/ontology/sync_record_plan.go
