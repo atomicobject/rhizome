@@ -37,7 +37,6 @@ const EDITABLE = [
 
 // App controls and chrome: never page content, even when they hold text.
 const CHROME = [
-  "nav",
   '[role="toolbar"]',
   '[role="menu"]',
   '[role="menubar"]',
@@ -55,6 +54,10 @@ const CHROME = [
 
 // A control the pointer may be over inside a row; alone it is never a target.
 const CONTROL = 'button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], label';
+
+const CARD_BUTTON = 'button:not([role]), button[role="button"], [role="button"]';
+
+const CARD_BLOCK = "h1, h2, h3, h4, h5, h6, p, dl, ul, ol, article, [data-record-key]";
 
 // The readable blocks picked on unmarked HTML, nearest first. A cell is not one
 // of them, so a click anywhere in a row picks the row.
@@ -129,6 +132,87 @@ export function shown(element: Element): boolean {
   return element.checkVisibility({ visibilityProperty: true });
 }
 
+function isBlockBox(element: Element, view: Window): boolean {
+  const display = view.getComputedStyle(element).display;
+
+  return !display.startsWith("inline") && display !== "contents" && display !== "none";
+}
+
+function stackedVertically(children: Element[]): boolean {
+  let firstBottom: number | null = null;
+
+  for (const child of children) {
+    const rect = child.getBoundingClientRect();
+
+    if (rect.width === 0 && rect.height === 0) continue;
+
+    if (firstBottom === null) firstBottom = rect.bottom;
+    else if (rect.top >= firstBottom - 1) return true;
+  }
+
+  return false;
+}
+
+function isVisibleContent(element: Element, view: Window): boolean {
+  return shown(element) && view.getComputedStyle(element).display !== "none";
+}
+
+/**
+ * True for a button that holds a structured item or card (such as a master-detail
+ * list item built from stacked spans, since HTML forbids block elements inside
+ * `<button>`), as opposed to an action button like Refresh or Edit.
+ */
+function isCardControl(control: Element): boolean {
+  if (!control.matches(CARD_BUTTON)) return false;
+  const view = control.ownerDocument.defaultView;
+
+  if (!view) return false;
+
+  if (
+    [...control.querySelectorAll(CARD_BLOCK)].some(
+      (child) =>
+        isVisibleContent(child, view) &&
+        (readable(child).length > 0 || child.hasAttribute("data-record-key")),
+    )
+  )
+    return true;
+
+  const children = [...control.children].filter(
+    (child) => isVisibleContent(child, view) && readable(child).length > 0,
+  );
+
+  if (children.length < 2) return false;
+  const style = view.getComputedStyle(control);
+
+  if (style.display === "flex" || style.display === "inline-flex")
+    return style.flexDirection.startsWith("column");
+
+  if (style.display === "grid" || style.display === "inline-grid")
+    return stackedVertically(children);
+
+  return children.filter((child) => isBlockBox(child, view)).length >= 2;
+}
+
+/**
+ * Navigation landmarks are chrome when they hold plain links or buttons, but
+ * master-detail views also place declared targets and card lists inside `<nav>`.
+ */
+function excludedByNav(element: Element): boolean {
+  const nav = element.closest("nav");
+
+  if (!nav) return false;
+
+  const declared = element.closest(`[${CITE_DESCRIPTOR_ATTRIBUTE}]`);
+
+  if (declared && nav.contains(declared)) return false;
+
+  const control = element.closest(CONTROL);
+
+  if (control && nav.contains(control) && isCardControl(control)) return false;
+
+  return true;
+}
+
 /** True where page capture never applies: fields, editors, app chrome, and hidden panes. */
 export function excluded(node: Node): boolean {
   const element = elementOf(node);
@@ -139,7 +223,10 @@ export function excluded(node: Node): boolean {
 
   if (readonlyLine && !element.closest("[data-cite-editor]")) return !shown(element);
 
-  return Boolean(element.closest(EDITABLE) || element.closest(CHROME)) || !shown(element);
+  return (
+    Boolean(element.closest(EDITABLE) || element.closest(CHROME) || excludedByNav(element)) ||
+    !shown(element)
+  );
 }
 
 /** The nearest heading before `element` inside `root`, by document order. */
@@ -290,22 +377,20 @@ export function targetFor(node: Node, root: Element): Target | null {
     return { element: declared, descriptor: declared.getAttribute(CITE_DESCRIPTOR_ATTRIBUTE) };
 
   const block = element.closest(BLOCK);
+  const control = element.closest(CONTROL);
+
+  if (
+    control &&
+    root.contains(control) &&
+    isCardControl(control) &&
+    (!block || control.contains(block))
+  )
+    return { element: control, descriptor: null };
 
   if (block && root.contains(block) && readable(block) + accessibleName(block))
     return { element: block, descriptor: null };
 
-  const control = element.closest(CONTROL);
-
-  if (control) {
-    if (
-      root.contains(control) &&
-      control.matches("button, [role=button]") &&
-      control.querySelector("h1, h2, h3, h4, p, [data-record-key]")
-    )
-      return { element: control, descriptor: null };
-
-    return null;
-  }
+  if (control) return null;
 
   // Unmarked HTML, such as a card built of divs: the nearest box with a
   // readable amount of text.

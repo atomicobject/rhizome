@@ -496,4 +496,59 @@ describe("Open source", () => {
     openSource("Citation 5: Pilot");
     await waitFor(() => expect(screen.getByRole("row", { name: "Pilot Friday" })).toHaveFocus());
   });
+
+  it("reopens a picked tension card button as the whole card", async () => {
+    const card: ChatCitation = {
+      id: "cit-6",
+      number: 6,
+      kind: "element",
+      label: "Agentic restructure or the current pipeline",
+      text: "Agentic restructure or the current pipeline documented trade off cf-003",
+      source: { kind: "view", title: "Decisions", route: "/notes/decisions" },
+      capturedAt: captured,
+    };
+
+    render(
+      <Page citations={[card]}>
+        <nav aria-label="Tensions and conflicts">
+          <button type="button">
+            <span>Agentic restructure or the current pipeline</span>
+            <span>documented trade off cf-003</span>
+          </button>
+        </nav>
+      </Page>,
+    );
+    openSource("Citation 6: Agentic restructure or the current pipeline");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("navigation", { name: "Tensions and conflicts" }).querySelector("button"),
+      ).toHaveAttribute("data-cited-source", ""),
+    );
+  });
+
+  it("reopens a multi-block role=button card as the whole card rather than only its heading", async () => {
+    const card: ChatCitation = {
+      id: "cit-7",
+      number: 7,
+      kind: "element",
+      label: "Program, opportunity or subprogram",
+      text: "Program, opportunity or subprogram Sean proposes budget line items as the rule.",
+      source: { kind: "view", title: "Decisions", route: "/notes/decisions" },
+      capturedAt: captured,
+    };
+
+    render(
+      <Page citations={[card]}>
+        <div role="button" data-testid="card">
+          <h3>Program, opportunity or subprogram</h3>
+          <p>Sean proposes budget line items as the rule.</p>
+        </div>
+      </Page>,
+    );
+    openSource("Citation 7: Program, opportunity or subprogram");
+    await waitFor(() =>
+      expect(screen.getByTestId("card")).toHaveAttribute("data-cited-source", ""),
+    );
+    expect(screen.getByRole("heading", { level: 3 })).not.toHaveAttribute("data-cited-source");
+  });
 });

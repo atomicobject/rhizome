@@ -146,7 +146,23 @@ function findText(root: Element, citation: ChatCitation, skip = UNREADABLE): Fou
   range.setEnd(...point(match.end, true));
   const parent = range.startContainer.parentElement ?? root;
   const block = parent.closest(BLOCK);
-  const element = block && root.contains(block) ? block : parent;
+  const ancestor = range.commonAncestorContainer;
+
+  const common =
+    ancestor.nodeType === 1 &&
+    ancestor instanceof (root.ownerDocument.defaultView?.Element ?? Element)
+      ? ancestor
+      : (ancestor.parentElement ?? root);
+
+  const element =
+    citation.kind === "element" &&
+    common !== root &&
+    root.contains(common) &&
+    (!block || !block.contains(range.endContainer))
+      ? common
+      : block && root.contains(block)
+        ? block
+        : parent;
 
   const view = element.ownerDocument.defaultView;
 
