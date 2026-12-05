@@ -39,7 +39,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/paths"
 
 	"github.com/atomicobject/rhizome/pkg/validate"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/ignore"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 
@@ -52,7 +51,7 @@ type Config struct {
 	VaultDef  obsidian.VaultDefinition
 	VaultPath string
 	Debug     bool
-	Cache     *cache.Service
+	Cache     any // TODO(B4): remove once callers drop assignment
 	Runtime   *Runtime
 	// NoteMetadata is the explicit provider-aware raw-note metadata indexer
 	// shared with ontology convergence for this server.
@@ -195,9 +194,6 @@ func NewServer(ctx context.Context, cfg Config, assets fs.FS) (*Server, error) {
 	}()
 
 	noteReader := obsidian.NoteReader(&obsidian.Note{})
-	if cfg.Cache != nil {
-		noteReader = cache.NewNoteAdapter(cfg.Cache, &obsidian.Note{})
-	}
 
 	catalog, err := NewFileCatalog(cfg.VaultDef, runtime.IgnoreMatcher(), cfg.NoteMetadata)
 	if err != nil {

@@ -18,7 +18,7 @@ func (i Indexer) EnsureIndexed(ctx context.Context, vaultDef obsidian.VaultDefin
 	if store == nil || noteMgr == nil {
 		return &EnsureResult{}, nil
 	}
-	contents, capturedMtimes, err := captureNoteContents(ctx, vaultDef, noteMgr)
+	contents, err := captureNoteContents(ctx, vaultDef, noteMgr)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +48,7 @@ func (i Indexer) EnsureIndexed(ctx context.Context, vaultDef obsidian.VaultDefin
 			return &EnsureResult{NotesHash: stateHash}, nil
 		}
 	}
-	entries, err := i.projectCapturedContents(ctx, vaultDef, noteMgr, contents, capturedMtimes)
+	entries, err := i.projectCapturedContents(ctx, vaultDef, noteMgr, contents)
 	if err != nil {
 		return nil, err
 	}

@@ -412,11 +412,7 @@ func (s *Server) indexedNotePathCache(ctx context.Context) (*obsidian.NotePathCa
 	return obsidian.BuildNotePathCacheWithAliases(pathsList, aliasesByPath), true
 }
 
-func (s *Server) listNotePaths(ctx context.Context) ([]string, error) {
-	if s.cfg.Cache != nil {
-		_ = s.cfg.Cache.Refresh(ctx)
-		return s.cfg.Cache.Paths(), nil
-	}
+func (s *Server) listNotePaths(_ context.Context) ([]string, error) {
 	// Runs under noteMu; see markdownAliasesForNotePathCompat.
 	return obsidian.DiscoverFiles(s.cfg.VaultDef)
 }

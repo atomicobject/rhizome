@@ -9,7 +9,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -607,10 +606,10 @@ func TestListFilesBooleanExpression(t *testing.T) {
 			require.ElementsMatch(t, tc.want, files)
 		})
 	}
-	t.Run("projected facts without content snapshot", func(t *testing.T) {
+	t.Run("projected facts without content reads", func(t *testing.T) {
 		vault := &mocks.VaultManager{}
 		vault.On("Definition").Return(obsidian.VaultDefinition{Name: "test", Path: t.TempDir()}, nil)
-		reader := &listFactsOnlyReader{metadataSnapshotNote: metadataSnapshotNote{entries: []cache.Entry{
+		reader := &listFactsOnlyReader{metadataSnapshotNote: metadataSnapshotNote{entries: []testNoteEntry{
 			{Path: "active.md", Tags: []string{"work"}, Frontmatter: map[string]any{"status": "active"}},
 			{Path: "inactive.md", Tags: []string{"work"}, Frontmatter: map[string]any{"status": "inactive"}},
 		}}}
@@ -619,7 +618,7 @@ func TestListFilesBooleanExpression(t *testing.T) {
 		files, err := ListFiles(vault, reader, ListParams{Expression: expr})
 		require.NoError(t, err)
 		require.Equal(t, []string{"active.md"}, files)
-		require.Zero(t, reader.snapshotReads)
+		require.Zero(t, reader.contentReads)
 	})
 }
 
@@ -1080,18 +1079,28 @@ func TestListFilesBacklinksRespectSuppressedTags(t *testing.T) {
 	}
 }
 
+type testNoteEntry struct {
+	Path        string
+	Content     string
+	Frontmatter map[string]any
+	InlineProps map[string][]string
+	Tags        []string
+	ModTime     time.Time
+	Size        int64
+}
+
 type metadataSnapshotNote struct {
-	entries []cache.Entry
+	entries []testNoteEntry
 }
 
 type listFactsOnlyReader struct {
 	metadataSnapshotNote
-	snapshotReads int
+	contentReads int
 }
 
-func (r *listFactsOnlyReader) EntriesSnapshot(context.Context) ([]cache.Entry, error) {
-	r.snapshotReads++
-	return nil, errors.New("unused content snapshot requested")
+func (r *listFactsOnlyReader) GetContents(obsidian.VaultDefinition, string) (string, error) {
+	r.contentReads++
+	return "", errors.New("unused content read requested")
 }
 
 func (n *metadataSnapshotNote) NoteFacts() NoteFacts {
@@ -1106,10 +1115,6 @@ func (n *metadataSnapshotNote) NoteFacts() NoteFacts {
 		})
 	}
 	return NewNoteFacts(sources)
-}
-
-func (n *metadataSnapshotNote) EntriesSnapshot(context.Context) ([]cache.Entry, error) {
-	return append([]cache.Entry(nil), n.entries...), nil
 }
 
 func (n *metadataSnapshotNote) GetContents(_ obsidian.VaultDefinition, path string) (string, error) {
@@ -1183,7 +1188,7 @@ func TestListFilesFindResolvesFrontmatterAlias(t *testing.T) {
 	defer func() { _ = store.Close() }()
 
 	note := &metadataSnapshotNote{
-		entries: []cache.Entry{
+		entries: []testNoteEntry{
 			{
 				Path:    "specs/indexed-search.md",
 				Content: "---\nspecId: SPEC-001\naliases:\n  - SPEC-001\n---\n# Indexed Search\n",
@@ -1227,7 +1232,7 @@ func TestListFilesBooleanExpressionUsesStoreWithoutListingNotes(t *testing.T) {
 	defer func() { _ = store.Close() }()
 
 	note := &metadataSnapshotNote{
-		entries: []cache.Entry{
+		entries: []testNoteEntry{
 			{
 				Path:        "notes/Roadmap.md",
 				Content:     "---\nstatus: active\n---\n",
@@ -1281,7 +1286,7 @@ func TestListFilesBooleanExpressionNarrowsFallbackFindBySelectiveStoreLeaf(t *te
 	defer func() { _ = store.Close() }()
 
 	note := &metadataSnapshotNote{
-		entries: []cache.Entry{
+		entries: []testNoteEntry{
 			{
 				Path:        "notes/Roadmap.md",
 				Content:     "---\nstatus: active\n---\n",
@@ -1340,7 +1345,7 @@ func TestListFilesTrustsReadyMetadataWithoutRehashingVault(t *testing.T) {
 		name: "TestVault",
 	}
 	initial := &metadataSnapshotNote{
-		entries: []cache.Entry{
+		entries: []testNoteEntry{
 			{
 				Path:        "notes/roadmap.md",
 				Content:     "---\nstatus: old\n---\n",
@@ -1354,7 +1359,7 @@ func TestListFilesTrustsReadyMetadataWithoutRehashingVault(t *testing.T) {
 	require.NoError(t, err)
 
 	staleOnDisk := &noListMetadataNote{metadataSnapshotNote{
-		entries: []cache.Entry{
+		entries: []testNoteEntry{
 			{
 				Path:        "notes/roadmap.md",
 				Content:     "---\nstatus: new\n---\n",
@@ -1398,7 +1403,7 @@ func TestListFilesRespectsExplicitEmptyCandidateScope(t *testing.T) {
 	defer func() { _ = store.Close() }()
 
 	note := &metadataSnapshotNote{
-		entries: []cache.Entry{
+		entries: []testNoteEntry{
 			{
 				Path:        "notes/Roadmap.md",
 				Content:     "---\nstatus: active\n---\n",
@@ -1433,10 +1438,10 @@ func TestListFilesUsesLivePathsForExplicitFileInputs(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 	vault := &fixedVault{def: obsidian.VaultDefinition{Name: "test", Path: root}, name: "test"}
-	indexed := &metadataSnapshotNote{entries: []cache.Entry{{Path: "notes/old.md", Content: "# Old", ModTime: time.Unix(10, 0)}}}
+	indexed := &metadataSnapshotNote{entries: []testNoteEntry{{Path: "notes/old.md", Content: "# Old", ModTime: time.Unix(10, 0)}}}
 	_, err = testkit.NoteMetadataIndexer(t).EnsureIndexed(ctx, vault.def, indexed, store)
 	require.NoError(t, err)
-	live := &metadataSnapshotNote{entries: []cache.Entry{{Path: "notes/renamed.md", Content: "# Renamed", ModTime: time.Unix(20, 0)}}}
+	live := &metadataSnapshotNote{entries: []testNoteEntry{{Path: "notes/renamed.md", Content: "# Renamed", ModTime: time.Unix(20, 0)}}}
 	for _, tc := range []struct {
 		name  string
 		query []string
@@ -1454,4 +1459,29 @@ func TestListFilesUsesLivePathsForExplicitFileInputs(t *testing.T) {
 			require.ElementsMatch(t, tc.want, got)
 		})
 	}
+}
+
+func TestListFilesFollowsAliasWikilinksViaStoreWithoutListingDisk(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+
+	vault := &fixedVault{def: obsidian.VaultDefinition{Name: "test", Path: root}, name: "test"}
+	seedNote := &metadataSnapshotNote{entries: []testNoteEntry{
+		{Path: "notes/source.md", Content: "See [[SPEC-001]].\n", ModTime: time.Unix(10, 0)},
+		{Path: "specs/indexed-search.md", Content: "---\naliases:\n  - SPEC-001\n---\n# Indexed Search\n", ModTime: time.Unix(10, 0)},
+	}}
+	_, err = testkit.NoteMetadataIndexer(t).EnsureIndexed(ctx, vault.def, seedNote, store)
+	require.NoError(t, err)
+
+	storeOnly := &noListMetadataNote{metadataSnapshotNote: *seedNote}
+	matches, err := ListFiles(vault, storeOnly, ListParams{
+		Inputs:       []ListInput{{Type: InputTypeFind, Value: "source"}},
+		MaxDepth:     1,
+		SessionStore: store,
+	})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"notes/source.md", "specs/indexed-search.md"}, matches)
 }

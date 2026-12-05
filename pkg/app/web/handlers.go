@@ -389,7 +389,7 @@ func (s *Server) semanticConfig() agentapi.Config {
 		}
 	}
 	return agentservices.Compose(snapshot, agentservices.Options{
-		Vault: s.cfg.Vault, NoteMetadata: s.noteMetadata, Cache: s.cfg.Cache, Runtime: view,
+		Vault: s.cfg.Vault, NoteMetadata: s.noteMetadata, Runtime: view,
 	})
 }
 

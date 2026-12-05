@@ -23,7 +23,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/validate"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/identity"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"log"
@@ -169,22 +168,7 @@ func (s *Server) exactNotePathOwned(path string, links *paths.SymlinkCache) bool
 	return s.ontologyQueryPathOwner(path) == ontologyquery.PathOwnerNote
 }
 
-// noteCacheRefresher is a note reader backed by a watcher-fed cache, which a
-// write must mark and refresh before later reads can see it.
-type noteCacheRefresher interface {
-	MarkDirty(relPath string, kind cache.DirtyKind)
-	Refresh(ctx context.Context) error
-}
-
-// defaultOntologyNoteReader prefers the runtime's live note cache. `rzm serve`
-// builds the server before the runtime publishes that cache, so Config.Cache
-// can be nil while reads already go through it.
 func (s *Server) defaultOntologyNoteReader() obsidian.NoteReader {
-	if s.runtime != nil && s.runtime.Live != nil {
-		if reader := s.runtime.Live.Snapshot().NoteReader; reader != nil {
-			return reader
-		}
-	}
 	if s.noteReader != nil {
 		return s.noteReader
 	}
@@ -1352,33 +1336,12 @@ func (s *Server) commitTransientOntologyEditSession(ctx context.Context, session
 }
 
 func (s *Server) refreshCommittedOntologyEdit(ctx context.Context, resp OntologyEditSessionResponse, projection *validate.PostApplyRefreshResult) OntologyEditSessionResponse {
-	// Semantic work has its own watcher input, independent of cache readers.
 	if hub := s.runtime.WatchHubRef(); hub != nil {
 		defer hub.EmitHintPaths(resp.TouchedPaths)
 	}
 	s.invalidateNodeProjectionCacheForPaths(resp.TouchedPaths)
 	s.invalidateNoteCaches()
-	var cacheRefreshErr error
-	// Bring the cache that serves reads current before returning. Waiting for
-	// the file watcher would let the next read return the pre-save source, and
-	// an edit started from it would conflict with the saved file.
-	noteCache, ok := s.defaultOntologyNoteReader().(noteCacheRefresher)
-	if !ok && s.cfg.Cache != nil {
-		noteCache, ok = s.cfg.Cache, true
-	}
-	if ok {
-		for _, notePath := range resp.TouchedPaths {
-			noteCache.MarkDirty(notePath, cache.DirtyModified)
-		}
-		cacheRefreshErr = noteCache.Refresh(ctx)
-		if cacheRefreshErr != nil {
-			resp.Warnings = append(resp.Warnings, fmt.Sprintf("refresh committed note cache: %v", cacheRefreshErr))
-		}
-	}
 	s.runtime.RequestValidationRefresh()
-	if cacheRefreshErr != nil {
-		return resp
-	}
 	workspaces, err := s.refreshTouchedWorkspaces(ctx, resp.TouchedNodeRefs)
 	if err != nil {
 		resp.Warnings = append(resp.Warnings, fmt.Sprintf("refresh touched workspaces: %v", err))

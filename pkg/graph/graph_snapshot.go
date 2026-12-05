@@ -1,7 +1,6 @@
 package graph
 
 import (
-	"context"
 	"os"
 	"sort"
 	"strings"
@@ -173,11 +172,6 @@ func mergeGraphDocEntries(entries, docEntries []obsidian.NoteEntry) []obsidian.N
 }
 
 func graphNoteEntries(vaultDef obsidian.VaultDefinition, note obsidian.NoteReader) ([]obsidian.NoteEntry, error) {
-	if provider, ok := note.(obsidian.NoteEntriesProvider); ok {
-		if entries, err := provider.NoteEntriesSnapshot(context.Background()); err == nil && len(entries) > 0 {
-			return entries, nil
-		}
-	}
 	allNotes, err := note.GetNotesList(vaultDef)
 	if err != nil {
 		return nil, err

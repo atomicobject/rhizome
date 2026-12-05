@@ -1,8 +1,6 @@
 package graph
 
 import (
-	"context"
-	"errors"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"path/filepath"
 	"strings"
@@ -37,39 +35,6 @@ func (m *MockNoteReader) GetModTime(def obsidian.VaultDefinition, notePath strin
 func (m *MockNoteReader) Title(path string) (string, bool) {
 	base := filepath.Base(path)
 	return strings.TrimSuffix(base, filepath.Ext(base)), true
-}
-
-type snapshotNoteReader struct {
-	entries []obsidian.NoteEntry
-}
-
-func (n *snapshotNoteReader) GetContents(obsidian.VaultDefinition, string) (string, error) {
-	return "", errors.New("unexpected content read")
-}
-
-func (n *snapshotNoteReader) GetNotesList(obsidian.VaultDefinition) ([]string, error) {
-	out := make([]string, 0, len(n.entries))
-	for _, entry := range n.entries {
-		out = append(out, entry.Path)
-	}
-	return out, nil
-}
-
-func (n *snapshotNoteReader) GetModTime(obsidian.VaultDefinition, string) (time.Time, error) {
-	return time.Time{}, nil
-}
-
-func (n *snapshotNoteReader) Title(path string) (string, bool) {
-	base := filepath.Base(path)
-	return strings.TrimSuffix(base, filepath.Ext(base)), true
-}
-
-func (n *snapshotNoteReader) NoteEntriesSnapshot(context.Context) ([]obsidian.NoteEntry, error) {
-	out := make([]obsidian.NoteEntry, 0, len(n.entries))
-	for _, entry := range n.entries {
-		out = append(out, entry)
-	}
-	return out, nil
 }
 
 func TestCollectBacklinksHonorsSkipOptions(t *testing.T) {
@@ -187,18 +152,16 @@ func TestCollectBacklinksMarkdownOnly(t *testing.T) {
 	assert.Equal(t, "ref-md.md", backlinks["target.md"][0].Referrer)
 }
 
-func TestCollectBacklinksUsesSnapshotEntriesAndSuppressedTags(t *testing.T) {
+func TestCollectBacklinksHonorsSuppressedTags(t *testing.T) {
+	mockNote := &MockNoteReader{}
 	vaultDef := obsidian.VaultDefinition{Name: "test", Path: "/test/vault", Links: obsidian.LinkTypeBoth}
-	note := &snapshotNoteReader{
-		entries: []obsidian.NoteEntry{
-			{Path: "target.md", Content: "Target"},
-			{Path: "ref-wiki.md", Content: "Links via [[target|alias]]"},
-			{Path: "ref-md.md", Content: "Links via [target](target.md#heading)"},
-			{Path: "ref-hidden.md", Content: "Links via ![](target.md)", Tags: []string{"no-prompt"}},
-		},
-	}
+	mockNote.On("GetNotesList", mock.Anything).Return([]string{"target.md", "ref-wiki.md", "ref-md.md", "ref-hidden.md"}, nil)
+	mockNote.On("GetContents", mock.Anything, "target.md").Return("Target", nil)
+	mockNote.On("GetContents", mock.Anything, "ref-wiki.md").Return("Links via [[target|alias]]", nil)
+	mockNote.On("GetContents", mock.Anything, "ref-md.md").Return("Links via [target](target.md#heading)", nil)
+	mockNote.On("GetContents", mock.Anything, "ref-hidden.md").Return("#no-prompt\nLinks via ![](target.md)", nil)
 
-	backlinks, err := CollectBacklinks(vaultDef, note, []string{"target.md"}, markdownsyntax.WikilinkOptions{}, []string{"no-prompt"})
+	backlinks, err := CollectBacklinks(vaultDef, mockNote, []string{"target.md"}, markdownsyntax.WikilinkOptions{}, []string{"no-prompt"})
 	assert.NoError(t, err)
 	assert.Contains(t, backlinks, "target.md")
 	assert.Len(t, backlinks["target.md"], 2)

@@ -240,9 +240,7 @@ func (r *GraphRetriever) graph(ctx context.Context) (*vaultgraph.GraphAnalysis, 
 		return analysis, nil
 	}
 	started := time.Now()
-	if _, snapshotBacked := r.NoteReader.(obsidian.NoteEntriesProvider); !snapshotBacked {
-		indexingperf.AddCount(ctx, indexingperf.AgentStartOpRepoWalks, 1)
-	}
+	indexingperf.AddCount(ctx, indexingperf.AgentStartOpRepoWalks, 1)
 	a, err := vaultgraph.ComputeGraphAnalysis(r.VaultDef, r.NoteReader, opts)
 	search.RecordTiming(ctx, search.TimingEvent{
 		Name: "graph.filesystem", Kind: "graph", Started: started,

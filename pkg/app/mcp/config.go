@@ -18,7 +18,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
@@ -67,8 +66,8 @@ type Config struct {
 	// Its owner must update the same canonical live vault/store as file_context.
 	ApplyLinkTargets          func(context.Context, string, ontology.LinkTargetRequest) (ontology.LinkTargetResult, error)
 	ToolInventory             ToolInventory
-	Cache                     *cache.Service
-	NoteReader                obsidian.NoteReader // Immutable per-command cache snapshot when available.
+	Cache                     any // TODO(B4): remove once callers drop assignment
+	NoteReader                obsidian.NoteReader
 	OntologyRuntimeProvider   actions.OntologyRuntimeProvider
 	IndexedContextUnavailable *actions.IndexedContextFreshness
 	// IndexedReadOnlyFileContext selects bounded persisted-index reads for the

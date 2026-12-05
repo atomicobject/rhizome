@@ -13,7 +13,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/coderefs"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 
 	// ErrManagedGraphSnapshotUnavailable means a caller-owned read-only graph
@@ -245,27 +244,27 @@ func expandPatterns(patterns []string) []string {
 	return out
 }
 
-// ApplyCodeRefAuthorityBoost modifies the authority scores of graph nodes based on code references.
-// Nodes referenced from code get a soft logarithmic boost.
-// Returns the number of nodes that were boosted.
-func ApplyCodeRefAuthorityBoost(analysis *vaultgraph.GraphAnalysis, codeRefsByNote map[string][]coderefs.CodeRef) int {
-	if analysis == nil || len(codeRefsByNote) == 0 {
+// ApplyCodeRefAuthorityBoost modifies the authority scores of graph nodes based
+// on occurrence counts of code-to-note references. Nodes referenced from code
+// get a soft logarithmic boost. Returns the number of nodes that were boosted.
+func ApplyCodeRefAuthorityBoost(analysis *vaultgraph.GraphAnalysis, codeRefCounts map[string]int) int {
+	if analysis == nil || len(codeRefCounts) == 0 {
 		return 0
 	}
 
 	boosted := 0
-	for notePath, refs := range codeRefsByNote {
+	for notePath, refCount := range codeRefCounts {
+		if refCount <= 0 {
+			continue
+		}
 		if node, ok := analysis.Nodes[notePath]; ok {
-			refCount := len(refs)
-			if refCount > 0 {
-				// Soft logarithmic boost: 1 + 0.1 * ln(1 + refCount)
-				// This gives diminishing returns for many refs
-				boost := 1.0 + 0.1*math.Log1p(float64(refCount))
-				node.Authority *= boost
-				node.ExternalRefCount = refCount
-				analysis.Nodes[notePath] = node
-				boosted++
-			}
+			// Soft logarithmic boost: 1 + 0.1 * ln(1 + refCount)
+			// This gives diminishing returns for many refs
+			boost := 1.0 + 0.1*math.Log1p(float64(refCount))
+			node.Authority *= boost
+			node.ExternalRefCount = refCount
+			analysis.Nodes[notePath] = node
+			boosted++
 		}
 	}
 	return boosted

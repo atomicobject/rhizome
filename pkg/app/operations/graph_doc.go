@@ -346,10 +346,8 @@ func loadNoteEntries(ctx context.Context, vaultDef obsidian.VaultDefinition, not
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if provider, ok := note.(obsidian.NoteEntriesProvider); ok {
-		if entries, err := provider.NoteEntriesSnapshot(ctx); err == nil {
-			return entries, nil
-		}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	allNotes, err := note.GetNotesList(vaultDef)

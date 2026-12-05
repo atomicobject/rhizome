@@ -235,7 +235,7 @@ func (c *FileCatalog) projectNote(rel string, content []byte, mtime int64) (note
 	if err != nil {
 		return noteformat.Projection{}, true, err
 	}
-	projection, err := c.formats.Project(source)
+	projection, err := c.formats.ProjectCached(source)
 	return projection, true, err
 }
 

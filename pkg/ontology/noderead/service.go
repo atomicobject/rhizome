@@ -13,6 +13,7 @@ import (
 // ReadStore is the complete indexed read contract. Required capabilities are
 // checked at composition rather than silently changing request behavior.
 type ReadStore interface {
+	CurrentNoteMetadataPaths(context.Context) ([]string, error)
 	CurrentNoteMetadataRows(context.Context) ([]semdb.NoteMetadataRow, error)
 	CurrentNoteMetadataRowsByPaths(context.Context, []string) (map[string]semdb.NoteMetadataRow, error)
 	CurrentNotePropertyValues(context.Context, []string, []string, semdb.NotePropertySource) ([]semdb.NotePropertyValueRow, error)
@@ -91,6 +92,7 @@ func (s *Scope) initializeCaches() {
 	s.relationEntries = nil
 	s.relationEntriesErr = nil
 	s.relationEntriesRead = false
+	s.relationContentByPath = map[string]string{}
 	s.noteRowByPath = map[string]semdb.NoteMetadataRow{}
 	s.noteRowKnown = map[string]bool{}
 	s.issueByPath = map[string]bool{}

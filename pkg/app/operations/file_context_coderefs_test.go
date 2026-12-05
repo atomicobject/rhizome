@@ -30,10 +30,9 @@ code:
 		require.NoError(t, os.WriteFile(filepath.Join(root, filepath.FromSlash(path)), []byte(content), 0o644))
 	}
 
-	reader := &configuredCodeRefTestReader{entries: []obsidian.NoteEntry{{
-		Path:        "docs/spec.md",
-		Frontmatter: map[string]interface{}{"aliases": []interface{}{"SPEC-42"}},
-	}}}
+	reader := &configuredCodeRefTestReader{notes: map[string]string{
+		"docs/spec.md": "---\naliases:\n  - SPEC-42\n---\n# Spec\n",
+	}}
 	refs, err := ScanConfiguredCodeRefsForInputs(context.Background(), obsidian.VaultDefinition{Path: root}, reader, []string{
 		"src/main.py",
 		"src/generated/skip.py",
@@ -66,17 +65,17 @@ code:
 }
 
 type configuredCodeRefTestReader struct {
-	entries []obsidian.NoteEntry
+	notes map[string]string
 }
 
-func (r *configuredCodeRefTestReader) GetContents(obsidian.VaultDefinition, string) (string, error) {
-	return "", nil
+func (r *configuredCodeRefTestReader) GetContents(_ obsidian.VaultDefinition, path string) (string, error) {
+	return r.notes[path], nil
 }
 
 func (r *configuredCodeRefTestReader) GetNotesList(obsidian.VaultDefinition) ([]string, error) {
-	paths := make([]string, 0, len(r.entries))
-	for _, entry := range r.entries {
-		paths = append(paths, entry.Path)
+	paths := make([]string, 0, len(r.notes))
+	for path := range r.notes {
+		paths = append(paths, path)
 	}
 	return paths, nil
 }
@@ -87,10 +86,6 @@ func (r *configuredCodeRefTestReader) GetModTime(obsidian.VaultDefinition, strin
 
 func (r *configuredCodeRefTestReader) Title(string) (string, bool) {
 	return "", false
-}
-
-func (r *configuredCodeRefTestReader) NoteEntriesSnapshot(context.Context) ([]obsidian.NoteEntry, error) {
-	return append([]obsidian.NoteEntry(nil), r.entries...), nil
 }
 
 func mapKeys[V any](values map[string]V) []string {

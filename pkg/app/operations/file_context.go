@@ -273,15 +273,9 @@ func BuildFileContext(target string, params FileContextParams) (FileContext, err
 	indexedCoderefBranch := !isDir && params.IndexedReadOnly
 	indexedNoteCacheBranch := params.IndexedReadOnly
 	noteCache := params.NotePathCache
-	if noteCache == nil && params.NoteReader != nil && !params.IndexedReadOnly {
-		if notes, err := params.NoteReader.GetNotesList(params.VaultDef); err == nil {
-			var aliasesByPath map[string][]string
-			if provider, ok := params.NoteReader.(obsidian.NoteEntriesProvider); ok {
-				if entries, snapErr := provider.NoteEntriesSnapshot(ctx); snapErr == nil {
-					aliasesByPath = obsidian.AliasesFromNoteEntries(entries)
-				}
-			}
-			noteCache = obsidian.BuildNotePathCacheWithAliases(notes, aliasesByPath)
+	if noteCache == nil && (params.NoteReader != nil || params.SessionStore != nil) && !params.IndexedReadOnly {
+		if built, err := buildNotePathCacheWithStore(ctx, params.VaultDef, params.NoteReader, params.SessionStore); err == nil {
+			noteCache = built
 		}
 	}
 

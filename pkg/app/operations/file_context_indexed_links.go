@@ -2,55 +2,93 @@ package operations
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/coderefs"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"os"
 )
 
 const indexedFileContextCoderefLimit = 100
 const indexedFileContextLinkTargetLimit = 25
 
-// indexedCoderefsForRequestedFile uses the durable code-to-note edges as an
-// exact target whitelist, then rescans only the explicitly requested source
-// file. The rescan restores occurrence details that are intentionally absent
-// from the compact index row without reopening the vault-wide note inventory.
+// CodeRefFromIndexed converts one occurrence-level persisted code-to-note
+// reference into the shared coderefs.CodeRef shape.
+func CodeRefFromIndexed(ref codeanchor.IndexedCodeNoteRef) coderefs.CodeRef {
+	return coderefs.CodeRef{
+		SourceFile: ref.CodePath,
+		Language:   ref.Lang,
+		Target:     ref.NotePath,
+		Fragment:   ref.Fragment,
+		RawTarget:  ref.RawTarget,
+		Kind:       coderefs.RefKind(ref.Kind),
+		Line:       ref.Line,
+		Snippet:    ref.Snippet,
+	}
+}
+
+// CodeRefsFromIndexed converts a slice of persisted code-to-note references.
+func CodeRefsFromIndexed(refs []codeanchor.IndexedCodeNoteRef) []coderefs.CodeRef {
+	if len(refs) == 0 {
+		return nil
+	}
+	out := make([]coderefs.CodeRef, 0, len(refs))
+	for _, ref := range refs {
+		out = append(out, CodeRefFromIndexed(ref))
+	}
+	return out
+}
+
+// indexedCoderefsForRequestedFile reads occurrence-level persisted code-to-note
+// references for a single requested code file directly from SQLite. Legacy rows
+// that predate meta_json occurrence storage fall back to rescanning only that
+// requested file against the indexed note whitelist.
 func indexedCoderefsForRequestedFile(ctx context.Context, store *semdb.Store, codePath, absPath string) ([]coderefs.CodeRef, *obsidian.NotePathCache, bool, error) {
-	if store == nil || strings.TrimSpace(codePath) == "" || strings.TrimSpace(absPath) == "" {
+	if store == nil || strings.TrimSpace(codePath) == "" {
 		return nil, nil, false, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, nil, false, err
 	}
-	links, err := store.IndexedCodeNoteLinksForFile(ctx, codePath, indexedFileContextCoderefLimit)
+	byFile, err := store.IndexedCodeNoteRefsForFiles(ctx, []string{codePath})
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, nil, false, ctxErr
 		}
 		return nil, nil, false, nil
 	}
-	truncated := len(links) >= indexedFileContextCoderefLimit
-	if len(links) == 0 {
+	var indexedRefs []codeanchor.IndexedCodeNoteRef
+	for _, list := range byFile {
+		indexedRefs = append(indexedRefs, list...)
+	}
+	truncated := len(indexedRefs) >= indexedFileContextCoderefLimit
+	if len(indexedRefs) > indexedFileContextCoderefLimit {
+		indexedRefs = indexedRefs[:indexedFileContextCoderefLimit]
+	}
+	if len(indexedRefs) == 0 {
 		return nil, nil, truncated, nil
 	}
 
-	notePaths := make([]string, 0, len(links))
-	allowed := make(map[string]struct{}, len(links))
-	for _, link := range links {
-		notePath := string(paths.EnsureNoteExtension(link.NotePath, ".md"))
+	notePaths := make([]string, 0, len(indexedRefs))
+	allowed := make(map[string]struct{}, len(indexedRefs))
+	legacyTargets := make(map[string]struct{})
+	for _, ref := range indexedRefs {
+		notePath := string(paths.EnsureNoteExtension(ref.NotePath, ".md"))
 		if notePath == "" {
 			continue
 		}
-		if _, exists := allowed[notePath]; exists {
-			continue
+		if _, exists := allowed[notePath]; !exists {
+			allowed[notePath] = struct{}{}
+			notePaths = append(notePaths, notePath)
 		}
-		allowed[notePath] = struct{}{}
-		notePaths = append(notePaths, notePath)
+		if ref.Kind == "" && ref.Line == 0 {
+			legacyTargets[notePath] = struct{}{}
+		}
 	}
 	if len(notePaths) == 0 {
 		return nil, nil, truncated, nil
@@ -71,27 +109,49 @@ func indexedCoderefsForRequestedFile(ctx context.Context, store *semdb.Store, co
 	if err := ctx.Err(); err != nil {
 		return nil, scopedCache, truncated, err
 	}
-	content, err := os.ReadFile(absPath)
-	if err != nil {
-		return nil, scopedCache, truncated, nil
+
+	if len(legacyTargets) == 0 || strings.TrimSpace(absPath) == "" {
+		return CodeRefsFromIndexed(indexedRefs), scopedCache, truncated, nil
+	}
+
+	content, readErr := os.ReadFile(absPath)
+	if readErr != nil {
+		return CodeRefsFromIndexed(indexedRefs), scopedCache, truncated, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, scopedCache, truncated, err
 	}
-	refs, err := coderefs.ScanFile(codePath, content, scopedCache)
-	if err != nil {
-		return nil, scopedCache, truncated, nil
+	scanned, scanErr := coderefs.ScanFile(codePath, content, scopedCache)
+	if scanErr != nil {
+		return CodeRefsFromIndexed(indexedRefs), scopedCache, truncated, nil
 	}
-	filtered := refs[:0]
-	for _, ref := range refs {
-		if _, ok := allowed[string(paths.EnsureNoteExtension(ref.Target, ".md"))]; ok {
-			filtered = append(filtered, ref)
+	rescannedByNote := make(map[string][]coderefs.CodeRef, len(legacyTargets))
+	for _, ref := range scanned {
+		notePath := string(paths.EnsureNoteExtension(ref.Target, ".md"))
+		if _, ok := legacyTargets[notePath]; ok {
+			rescannedByNote[notePath] = append(rescannedByNote[notePath], ref)
 		}
 	}
+	out := make([]coderefs.CodeRef, 0, len(indexedRefs))
+	emittedLegacy := make(map[string]struct{}, len(legacyTargets))
+	for _, ref := range indexedRefs {
+		notePath := string(paths.EnsureNoteExtension(ref.NotePath, ".md"))
+		if ref.Kind == "" && ref.Line == 0 {
+			if _, done := emittedLegacy[notePath]; done {
+				continue
+			}
+			emittedLegacy[notePath] = struct{}{}
+			if replaced := rescannedByNote[notePath]; len(replaced) > 0 {
+				out = append(out, replaced...)
+				continue
+			}
+		}
+		out = append(out, CodeRefFromIndexed(ref))
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, scopedCache, truncated, err
 	}
-	return filtered, scopedCache, truncated, nil
+	return out, scopedCache, truncated, nil
 }
 
 // extendIndexedNotePathCache resolves only wikilinks extracted from the small

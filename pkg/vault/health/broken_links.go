@@ -38,22 +38,12 @@ func FindBrokenLinksContext(ctx context.Context, vaultDef obsidian.VaultDefiniti
 		return nil, err
 	}
 
-	var aliasesByPath map[string][]string
-	if provider, ok := note.(obsidian.NoteEntriesProvider); ok {
-		if entries, snapErr := provider.NoteEntriesSnapshot(ctx); snapErr == nil {
-			aliasesByPath = obsidian.AliasesFromNoteEntries(entries)
-		} else if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-	}
 	contentByPath, readErrByPath, loadErr := loadNoteContents(ctx, vaultDef, note, allNotes)
 	if loadErr != nil {
 		return nil, loadErr
 	}
 	getContent := func(p string) string { return contentByPath[p] }
-	if aliasesByPath == nil {
-		aliasesByPath = aliasesFromNotePaths(allNotes, getContent)
-	}
+	aliasesByPath := aliasesFromNotePaths(allNotes, getContent)
 	cache := obsidian.BuildNotePathCacheWithAliases(allNotes, aliasesByPath)
 	fragmentByPath := make(map[string]fragmentIndex, len(allNotes))
 	for _, notePath := range allNotes {

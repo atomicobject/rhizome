@@ -93,7 +93,7 @@ summary:: Ship precise context
 	require.Equal(t, "^story-a", identity.Resolved[0].Ref.Fragment)
 	_, err = identityScope.Resolve(context.Background(), ResolveRequest{Targets: []NodeTarget{{Input: "[[product#^story-a]]"}}, Hydrate: HydrateOptions{Profile: HydrateSummary}})
 	require.NoError(t, err)
-	require.Equal(t, 1, reader.lists)
+	require.Zero(t, reader.lists, "store-backed path resolution must not walk disk via GetNotesList")
 }
 
 func TestScopeResolveReportsAmbiguousAliasCandidates(t *testing.T) {

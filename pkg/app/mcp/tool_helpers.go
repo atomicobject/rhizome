@@ -10,7 +10,6 @@ import (
 	actions "github.com/atomicobject/rhizome/pkg/app/operations"
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/paths"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/coderefs"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -104,9 +103,6 @@ func resolveNoteReader(config Config) obsidian.NoteReader {
 	if config.NoteReader != nil {
 		return config.NoteReader
 	}
-	if config.Cache != nil {
-		return cache.NewNoteAdapter(config.Cache, &obsidian.Note{})
-	}
 	return &obsidian.Note{}
 }
 
@@ -176,24 +172,79 @@ func respondContextTextResult(sessionID string, tracker *sessionTracker, result 
 	return respondJSON(payload, "marshal failed")
 }
 
-func codeRefsByFile(config Config) map[string][]coderefs.CodeRef {
-	if config.Cache == nil {
-		return map[string][]coderefs.CodeRef{}
+func codeRefsForFiles(ctx context.Context, config Config, rawFiles []string) map[string][]coderefs.CodeRef {
+	store := config.GetIntelStore()
+	if store == nil || len(rawFiles) == 0 {
+		return nil
 	}
-	if refs := config.Cache.CodeRefsByFile(); len(refs) > 0 {
-		return refs
+	vaultRoot := config.VaultPath
+	if vaultRoot == "" {
+		vaultRoot = config.VaultDef.BasePath()
 	}
-	return map[string][]coderefs.CodeRef{}
+	codePaths := normalizeReportPaths(vaultRoot, rawFiles)
+	if len(codePaths) == 0 {
+		return nil
+	}
+	byFile, err := store.IndexedCodeNoteRefsForFiles(ctx, codePaths)
+	if err != nil || len(byFile) == 0 {
+		return nil
+	}
+	out := make(map[string][]coderefs.CodeRef, len(byFile))
+	for codePath, refs := range byFile {
+		if len(refs) == 0 {
+			continue
+		}
+		out[codePath] = actions.CodeRefsFromIndexed(refs)
+	}
+	return out
 }
 
-func codeRefsByNote(config Config) map[string][]coderefs.CodeRef {
-	if config.Cache == nil {
-		return map[string][]coderefs.CodeRef{}
+func codeRefCountsByNote(ctx context.Context, config Config) map[string]int {
+	store := config.GetIntelStore()
+	if store == nil {
+		return nil
 	}
-	if refs := config.Cache.CodeRefsByNote(); len(refs) > 0 {
-		return refs
+	counts, err := store.IndexedCodeNoteRefCounts(ctx)
+	if err != nil || len(counts) == 0 {
+		return nil
 	}
-	return map[string][]coderefs.CodeRef{}
+	return counts
+}
+
+func codeRefsForPageNotes(ctx context.Context, config Config, includeBacklinks bool, pageOrder []string, fileTypes map[string]string, primarySet map[string]struct{}) map[string][]coderefs.CodeRef {
+	if !includeBacklinks {
+		return nil
+	}
+	store := config.GetIntelStore()
+	if store == nil || len(pageOrder) == 0 || len(primarySet) == 0 {
+		return nil
+	}
+	notePaths := make([]string, 0, len(pageOrder))
+	for _, file := range pageOrder {
+		if fileTypes[file] != fileTypeNote {
+			continue
+		}
+		key := string(paths.NormalizeNotePath(file))
+		if _, ok := primarySet[key]; ok {
+			notePaths = append(notePaths, key)
+		}
+	}
+	if len(notePaths) == 0 {
+		return nil
+	}
+	byNote, err := store.IndexedCodeNoteRefsForNotes(ctx, notePaths)
+	if err != nil || len(byNote) == 0 {
+		return nil
+	}
+	out := make(map[string][]coderefs.CodeRef, len(byNote))
+	for notePath, refs := range byNote {
+		key := string(paths.NormalizeNotePath(notePath))
+		if key == "" || len(refs) == 0 {
+			continue
+		}
+		out[key] = append(out[key], actions.CodeRefsFromIndexed(refs)...)
+	}
+	return out
 }
 
 // parseStringArray ensures a JSON array of strings, returning the slice or an error message.

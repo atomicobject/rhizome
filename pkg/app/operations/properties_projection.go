@@ -5,10 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
-	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
 func propertiesFromStore(ctx context.Context, store *semdb.Store, opts PropertiesOptions, allowProperty func(string) bool, valueLimit int, maxValues int, filter map[string]struct{}) ([]PropertySummary, error) {
@@ -116,114 +113,6 @@ func propertiesFromStore(ctx context.Context, store *semdb.Store, opts Propertie
 	}
 
 	return summarizePropertyCounts(merged, opts, valueLimit), nil
-}
-
-func propertiesFromEntries(entries []cache.Entry, opts PropertiesOptions, allowProperty func(string) bool, valueLimit int, maxValues int, filter map[string]struct{}) []PropertySummary {
-	merged := make(map[string]*propertyCounts)
-
-	for _, entry := range entries {
-		if filter != nil {
-			if _, ok := filter[string(paths.NormalizeNotePath(entry.Path))]; !ok {
-				continue
-			}
-		}
-
-		perNote := make(map[string]*propertyCounts)
-
-		addPerNote := func(key string, info obsidian.PropertyValueInfo) {
-			if key == "tags" && opts.ExcludeTags {
-				return
-			}
-			if !allowProperty(key) {
-				return
-			}
-			np, ok := perNote[key]
-			if !ok {
-				np = &propertyCounts{
-					shapes:      make(map[string]int),
-					types:       make(map[string]int),
-					values:      make(map[string]struct{}),
-					valueCounts: make(map[string]int),
-				}
-				perNote[key] = np
-			}
-			np.shapes[info.Shape]++
-			np.types[info.ValueType]++
-			for _, v := range info.Values {
-				v = strings.TrimSpace(v)
-				if v == "" {
-					continue
-				}
-				if _, seen := np.values[v]; seen {
-					continue
-				}
-				np.values[v] = struct{}{}
-				np.valueCounts[v]++
-			}
-		}
-
-		if opts.Source != PropertySourceInline {
-			for key, raw := range entry.Frontmatter {
-				if !allowProperty(key) {
-					continue
-				}
-				info := obsidian.AnalyzePropertyValue(raw)
-				addPerNote(key, info)
-			}
-		}
-
-		if opts.Source != PropertySourceFrontmatter {
-			for key, values := range entry.InlineProps {
-				if !allowProperty(key) {
-					continue
-				}
-				info := obsidian.AnalyzePropertyValue(values)
-				info.Shape = "scalar"
-				addPerNote(key, info)
-			}
-		}
-
-		for key, noteCounts := range perNote {
-			target, ok := merged[key]
-			if !ok {
-				target = &propertyCounts{
-					shapes:      make(map[string]int),
-					types:       make(map[string]int),
-					values:      make(map[string]struct{}),
-					valueCounts: make(map[string]int),
-				}
-				merged[key] = target
-			}
-
-			target.noteCount++
-			for s, c := range noteCounts.shapes {
-				target.shapes[s] += c
-			}
-			for t, c := range noteCounts.types {
-				target.types[t] += c
-			}
-			for v := range noteCounts.values {
-				if key == "tags" {
-					target.values[v] = struct{}{}
-					continue
-				}
-				if len(target.values) < maxValues {
-					target.values[v] = struct{}{}
-				} else {
-					target.overflow = true
-					continue
-				}
-			}
-			if noteCounts.overflow && key != "tags" {
-				target.overflow = true
-			}
-			for v, c := range noteCounts.valueCounts {
-				target.valueCounts[v] += c
-			}
-		}
-	}
-
-	return summarizePropertyCounts(merged, opts, valueLimit)
 }
 
 func pickOrMixed(counts map[string]int) string {

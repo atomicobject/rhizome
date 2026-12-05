@@ -143,9 +143,9 @@ func ListFiles(vault repoconfig.VaultManager, note obsidian.NoteReader, params L
 	}
 
 	var matches []string
+	store := params.SessionStore
+	var cleanup func()
 	if expr != nil {
-		store := params.SessionStore
-		var cleanup func()
 		if store == nil && params.MetadataStoreFallback.allowsStoreOpen() {
 			store, cleanup, err = openMetadataStore(vaultDef)
 			if cleanup != nil {
@@ -184,7 +184,7 @@ func ListFiles(vault repoconfig.VaultManager, note obsidian.NoteReader, params L
 
 	// If following links, get all connected files
 	if params.MaxDepth > 0 {
-		linkedFiles := followMatchedFiles(matches, vaultDef, note, params)
+		linkedFiles := followMatchedFiles(matches, vaultDef, note, store, params)
 		params.debugf("Found %d total files after following links\n", len(linkedFiles))
 
 		// Apply suppression filter to linked files as well
@@ -238,25 +238,12 @@ func notifyMatches(files []string, onMatch func(string)) {
 }
 
 // followMatchedFiles follows wikilinks for matched files
-func followMatchedFiles(matches []string, vaultDef obsidian.VaultDefinition, note obsidian.NoteReader, params ListParams) []string {
-	// Get all notes first
-	allNotes, err := note.GetNotesList(vaultDef)
+func followMatchedFiles(matches []string, vaultDef obsidian.VaultDefinition, note obsidian.NoteReader, store *semdb.Store, params ListParams) []string {
+	cache, err := buildNotePathCacheWithStore(context.Background(), vaultDef, note, store)
 	if err != nil {
 		params.debugf("Error getting notes list: %v\n", err)
 		return matches
 	}
-
-	params.debugf("Found %d total notes in vault\n", len(allNotes))
-
-	// Build the note path cache, including frontmatter aliases when
-	// the reader exposes them so wikilinks like [[SPEC-001]] resolve.
-	var aliasesByPath map[string][]string
-	if provider, ok := note.(obsidian.NoteEntriesProvider); ok {
-		if entries, snapErr := provider.NoteEntriesSnapshot(context.Background()); snapErr == nil {
-			aliasesByPath = obsidian.AliasesFromNoteEntries(entries)
-		}
-	}
-	cache := obsidian.BuildNotePathCacheWithAliases(allNotes, aliasesByPath)
 	params.debugf("Built cache with %d entries\n", len(cache.Paths))
 
 	visited := make(map[string]bool)
@@ -322,6 +309,33 @@ func buildOrExpression(inputs []ListInput) *InputExpression {
 		}
 	}
 	return expr
+}
+
+func buildNotePathCacheWithStore(ctx context.Context, vaultDef obsidian.VaultDefinition, note obsidian.NoteReader, store *semdb.Store) (*obsidian.NotePathCache, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var notes []string
+	var err error
+	if store != nil {
+		notes, err = store.CurrentNoteMetadataPaths(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(notes) == 0 && note != nil {
+		notes, err = note.GetNotesList(vaultDef)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var aliasesByPath map[string][]string
+	if store != nil {
+		if aliases, aliasErr := store.CurrentNoteAliases(ctx); aliasErr == nil {
+			aliasesByPath = aliases
+		}
+	}
+	return obsidian.BuildNotePathCacheWithAliases(notes, aliasesByPath), nil
 }
 
 func determineWorkerCount(noteCount int) int {
