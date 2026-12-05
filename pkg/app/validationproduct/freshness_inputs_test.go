@@ -134,7 +134,7 @@ func TestRefreshIfStaleOfflineFlipStarterTemplateYAML(t *testing.T) {
 	ctx := t.Context()
 	root := t.TempDir()
 	vaultDef, store := openFreshnessVault(t, root, map[string]string{
-		".rhizome/config.yml":           "notes:\n  includes: ['**/*.md']\n  links: both\nvalidation:\n  brokenLinks:\n    placeholders: strict\n",
+		".rhizome/config.yml":            "notes:\n  includes: ['**/*.md']\n  links: both\nvalidation:\n  brokenLinks:\n    placeholders: strict\n",
 		"starters/demo/agents/AGENTS.md": "See [[Recipient]].\n",
 	})
 	metadata := testProjectionNoteMetadata(t)
