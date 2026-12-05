@@ -45,36 +45,82 @@ func deleteStaleOntologyNodesForPathsTx(ctx context.Context, tx *sql.Tx, notePat
 			return err
 		}
 		rows.Close()
-		if len(staleIDs) == 0 {
+		for idBatch := range slices.Chunk(staleIDs, 400) {
+			idHolders, idArgs := placeholders(idBatch)
+			if !preserveSemantic {
+				if _, err := tx.ExecContext(ctx, fmt.Sprintf(
+					`DELETE FROM ontology_node_embedding_state
+					 WHERE node_id IN (%s)`,
+					idHolders,
+				), idArgs...); err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, fmt.Sprintf(
+					`DELETE FROM intel_chunks
+					 WHERE owner_type = 'ontology_node'
+					   AND owner_id IN (%s)`,
+					idHolders,
+				), idArgs...); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.ExecContext(ctx, fmt.Sprintf(
+				`DELETE FROM ontology_nodes WHERE node_id IN (%s)`,
+				idHolders,
+			), idArgs...); err != nil {
+				return err
+			}
+		}
+		if preserveSemantic {
 			continue
 		}
-		idHolders := make([]string, len(staleIDs))
-		idArgs := make([]any, len(staleIDs))
-		for i, id := range staleIDs {
-			idHolders[i] = "?"
-			idArgs[i] = id
+		// Semantic-preserving direct saves (e.g. validation projection) delete
+		// ontology_nodes while keeping ontology_node_embedding_state and
+		// intel_chunks. Retire any remaining orphaned semantic rows for these
+		// note paths directly by chunk_id so they cannot survive node deletion.
+		if err := deleteOrphanOntologyEmbeddingStatesForPathsTx(ctx, tx, holders, args, keep); err != nil {
+			return err
 		}
-		if !preserveSemantic {
-			if _, err := tx.ExecContext(ctx, fmt.Sprintf(
-				`DELETE FROM ontology_node_embedding_state
-				 WHERE node_id IN (%s)`,
-				strings.Join(idHolders, ","),
-			), idArgs...); err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, fmt.Sprintf(
-				`DELETE FROM intel_chunks
-				 WHERE owner_type = 'ontology_node'
-				   AND owner_id IN (%s)`,
-				strings.Join(idHolders, ","),
-			), idArgs...); err != nil {
-				return err
-			}
+	}
+	return nil
+}
+
+func deleteOrphanOntologyEmbeddingStatesForPathsTx(ctx context.Context, tx *sql.Tx, holders string, args []any, keep map[string]struct{}) error {
+	rows, err := tx.QueryContext(ctx, fmt.Sprintf(
+		`SELECT chunk_id, node_id FROM ontology_node_embedding_state WHERE note_path IN (%s)`,
+		holders,
+	), args...)
+	if err != nil {
+		return err
+	}
+	var staleChunkIDs []string
+	for rows.Next() {
+		var chunkID, nodeID string
+		if err := rows.Scan(&chunkID, &nodeID); err != nil {
+			rows.Close()
+			return err
+		}
+		if _, ok := keep[nodeID]; !ok {
+			staleChunkIDs = append(staleChunkIDs, chunkID)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for chunkBatch := range slices.Chunk(staleChunkIDs, 400) {
+		chunkHolders, chunkArgs := placeholders(chunkBatch)
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf(
+			`DELETE FROM ontology_node_embedding_state WHERE chunk_id IN (%s)`,
+			chunkHolders,
+		), chunkArgs...); err != nil {
+			return err
 		}
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(
-			`DELETE FROM ontology_nodes WHERE node_id IN (%s)`,
-			strings.Join(idHolders, ","),
-		), idArgs...); err != nil {
+			`DELETE FROM intel_chunks WHERE owner_type = 'ontology_node' AND chunk_id IN (%s)`,
+			chunkHolders,
+		), chunkArgs...); err != nil {
 			return err
 		}
 	}

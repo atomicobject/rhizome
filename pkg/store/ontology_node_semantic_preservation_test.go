@@ -110,6 +110,94 @@ func TestReplaceOntologyNodeReadModelPreservingSemantic_ReboundRowIDKeepsCanonic
 	require.Equal(t, target.NotePath, results[0].Path, "semantic binding must follow canonical node_id, not a recycled integer row id")
 }
 
+func TestOwnershipTransitionAndReadModelRetireOrphanedSemanticRowsAfterPreservingDelete(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(currentSchemaTestDBPath(t, "ontology-node-orphan-retire.db"))
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+
+	// Seed a removed note and a kept note, each with ontology nodes + chunks + embeddings + embedding state.
+	removed := seedOntologyNodeSemanticRows(t, store)
+	kept := readmodel.NodeRow{
+		NodeID:                "node:kept",
+		NotePath:              "docs/kept.md",
+		NodeRefJSON:           `{"notePath":"docs/kept.md","nodeId":"kept","typeName":"Decision","kind":"NOTE"}`,
+		NodeKind:              "NOTE",
+		TypeName:              "Decision",
+		Title:                 "Kept",
+		StructuralFingerprint: "kept-structure",
+		SchemaHash:            "schema-hash",
+		UpdatedAt:             10,
+	}
+	require.NoError(t, store.ReplaceOntologyNodeReadModel(ctx, readmodel.NodeReadModel{
+		NotePaths: []string{kept.NotePath},
+		Nodes:     []readmodel.NodeRow{kept},
+	}))
+	require.NoError(t, store.ReplaceIntelChunks(ctx, []string{kept.NodeID}, []codeanchor.IntelChunk{{
+		ChunkID:     "kept-chunk",
+		OwnerID:     kept.NodeID,
+		OwnerType:   "ontology_node",
+		Ord:         0,
+		Granularity: "node_body",
+		ContentHash: "kept-hash",
+		StartByte:   0,
+		EndByte:     8,
+		UpdatedAt:   11,
+	}}))
+	require.NoError(t, store.UpsertEmbeddings(ctx, map[string]embeddings.Embedding{
+		"kept-chunk": {0, 1, 0},
+	}))
+	require.NoError(t, store.UpsertOntologyNodeEmbeddingStates(ctx, []codeanchor.IntelOntologyNodeEmbeddingState{{
+		ChunkID:                  "kept-chunk",
+		NodeID:                   kept.NodeID,
+		NotePath:                 kept.NotePath,
+		TypeName:                 kept.TypeName,
+		NodeKind:                 kept.NodeKind,
+		EmbeddingSchemaSignature: "schema-signature",
+		NodeStructureFingerprint: kept.StructuralFingerprint,
+		SourceContentHash:        "kept-source-hash",
+		ChunkTextHash:            "kept-hash",
+		ChunkGranularity:         "node_body",
+		Provider:                 "test",
+		Model:                    "deterministic",
+		UpdatedAt:                12,
+	}}))
+
+	// Simulate a semantic-preserving direct save deleting removed's ontology_nodes
+	// while leaving ontology_node_embedding_state, intel_chunks, and intel_embeddings behind.
+	require.NoError(t, store.ReplaceOntologyNodeReadModelPreservingSemantic(ctx, readmodel.NodeReadModel{
+		NotePaths: []string{removed.NotePath},
+	}))
+	nodes, err := store.OntologyNodesByPaths(ctx, []string{removed.NotePath})
+	require.NoError(t, err)
+	require.Empty(t, nodes)
+	require.Equal(t, [3]int{2, 2, 2}, ontologyNodeSemanticRowCounts(t, store))
+
+	// Retiring the note via OwnershipTargetUnowned must delete the orphaned
+	// embedding state, chunks, and embeddings even though ontology_nodes is already gone.
+	_, err = store.ApplyOwnershipTransitions(ctx, []OwnershipTransition{{
+		Path:   removed.NotePath,
+		Target: OwnershipTargetUnowned,
+	}})
+	require.NoError(t, err)
+	require.Equal(t, [3]int{1, 1, 1}, ontologyNodeSemanticRowCounts(t, store), "ownership retirement must remove orphaned semantic rows without touching kept notes")
+
+	var removedStates int
+	require.NoError(t, store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM ontology_node_embedding_state WHERE note_path = ?`, removed.NotePath).Scan(&removedStates))
+	require.Zero(t, removedStates)
+
+	// Incremental non-preserving ReplaceOntologyNodeReadModel must also clean up
+	// an orphaned semantic row for a path whose node_id was removed earlier by a preserving write.
+	require.NoError(t, store.ReplaceOntologyNodeReadModelPreservingSemantic(ctx, readmodel.NodeReadModel{
+		NotePaths: []string{kept.NotePath},
+	}))
+	require.Equal(t, [3]int{1, 1, 1}, ontologyNodeSemanticRowCounts(t, store))
+	require.NoError(t, store.ReplaceOntologyNodeReadModel(ctx, readmodel.NodeReadModel{
+		NotePaths: []string{kept.NotePath},
+	}))
+	require.Equal(t, [3]int{0, 0, 0}, ontologyNodeSemanticRowCounts(t, store))
+}
+
 func seedOntologyNodeSemanticRows(t *testing.T, store *Store) readmodel.NodeRow {
 	t.Helper()
 	ctx := context.Background()

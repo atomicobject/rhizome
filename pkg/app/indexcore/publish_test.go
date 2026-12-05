@@ -878,3 +878,87 @@ func TestWrapDirectSaveHandlersNoteScopesAndActivationOnErrorOrCancel(t *testing
 		require.ErrorContains(t, err, "activate direct-save derived debt")
 	})
 }
+
+func TestDirectSaveSemanticPreservingDeleteRetiresOrphanedEmbeddingStateAndNextFullDiscoveryProjectsZero(t *testing.T) {
+	ctx := context.Background()
+	f, calls := newCountingFixture(t)
+
+	initial := f.publish(t, f.request)
+	require.NoError(t, f.writer.FlushAndWait(ctx))
+	for _, ticket := range initial.DerivedWork {
+		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
+	}
+
+	// Seed an ontology embedding state + chunk for notes/untouched.md.
+	nodes, err := f.store.OntologyNodesByPaths(ctx, []string{"notes/untouched.md"})
+	require.NoError(t, err)
+	require.NotEmpty(t, nodes)
+	node := nodes[0]
+	require.NoError(t, f.store.ReplaceIntelChunks(ctx, []string{node.NodeID}, []anchors.IntelChunk{{
+		ChunkID:     "chunk-untouched",
+		OwnerID:     node.NodeID,
+		OwnerType:   "ontology_node",
+		Ord:         0,
+		Granularity: "node_body",
+		ContentHash: "hash-untouched",
+		StartByte:   0,
+		EndByte:     8,
+		UpdatedAt:   10,
+	}}))
+	require.NoError(t, f.store.UpsertOntologyNodeEmbeddingStates(ctx, []anchors.IntelOntologyNodeEmbeddingState{{
+		ChunkID:                  "chunk-untouched",
+		NodeID:                   node.NodeID,
+		NotePath:                 "notes/untouched.md",
+		TypeName:                 node.TypeName,
+		NodeKind:                 node.NodeKind,
+		EmbeddingSchemaSignature: "sig",
+		NodeStructureFingerprint: node.StructuralFingerprint,
+		SourceContentHash:        "src-hash",
+		ChunkTextHash:            "hash-untouched",
+		ChunkGranularity:         "node_body",
+		Provider:                 "test",
+		Model:                    "test",
+		UpdatedAt:                10,
+	}}))
+
+	// Delete notes/untouched.md on disk and apply a semantic-preserving direct save
+	// (like validation projection): notes and ontology_nodes are deleted while
+	// ontology_node_embedding_state and intel_chunks remain orphaned.
+	require.NoError(t, os.Remove(filepath.Join(f.root, "notes", "untouched.md")))
+	delta, err := f.request.NoteMetadata.BuildPathDelta(ctx, f.request.VaultDefinition, &obsidian.Note{}, f.store, nil, []string{"notes/untouched.md"})
+	require.NoError(t, err)
+	require.NotNil(t, delta)
+	require.NoError(t, f.store.ApplyNoteMetadataDelta(ctx, *delta))
+	preservingWriter := indexwriter.New(ctx, indexwriter.Handlers{ApplyOntologyDelta: f.store.ApplyOntologyDeltaPreservingSemantic})
+	t.Cleanup(func() { _ = preservingWriter.Close() })
+	_, err = ontology.SyncPublishedPaths(ctx, f.request.NoteMetadata, f.request.VaultDefinition, &obsidian.Note{}, f.store, preservingWriter, nil, []string{"notes/untouched.md"})
+	require.NoError(t, err)
+	require.NoError(t, preservingWriter.FlushAndWait(ctx))
+
+	var orphanStates, orphanChunks int
+	require.NoError(t, f.store.DB().QueryRowContext(ctx, `SELECT count(*) FROM ontology_node_embedding_state WHERE note_path = 'notes/untouched.md'`).Scan(&orphanStates))
+	require.NoError(t, f.store.DB().QueryRowContext(ctx, `SELECT count(*) FROM intel_chunks WHERE chunk_id = 'chunk-untouched'`).Scan(&orphanChunks))
+	require.Equal(t, 1, orphanStates)
+	require.Equal(t, 1, orphanChunks)
+
+	// First full discovery retires the orphaned semantic rows cleanly and leaves ready=1 tickets pending.
+	reconciled := f.publish(t, f.request)
+	require.NoError(t, f.writer.FlushAndWait(ctx))
+	require.Contains(t, reconciled.Notes.DeletedPaths, "notes/untouched.md")
+	require.NoError(t, f.store.DB().QueryRowContext(ctx, `SELECT count(*) FROM ontology_node_embedding_state WHERE note_path = 'notes/untouched.md'`).Scan(&orphanStates))
+	require.NoError(t, f.store.DB().QueryRowContext(ctx, `SELECT count(*) FROM intel_chunks WHERE chunk_id = 'chunk-untouched'`).Scan(&orphanChunks))
+	require.Zero(t, orphanStates, "full discovery must retire orphaned ontology_node_embedding_state rows")
+	require.Zero(t, orphanChunks, "full discovery must retire orphaned ontology intel_chunks rows")
+
+	// Second unchanged full discovery — even with the ready=1 derived tickets still
+	// pending — must take the hash-first no-op path and project zero notes.
+	calls.Store(0)
+	noop := f.publish(t, f.request)
+	require.NoError(t, f.writer.FlushAndWait(ctx))
+	require.Zero(t, calls.Load(), "second unchanged full discovery after orphan cleanup must project zero notes")
+	require.Empty(t, noop.Notes.ChangedPaths)
+	require.Empty(t, noop.Notes.DeletedPaths)
+	require.NotNil(t, noop.Ontology)
+	require.False(t, noop.Ontology.Dirty)
+	require.False(t, noop.Ontology.Rebuilt)
+}
