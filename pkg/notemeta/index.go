@@ -19,7 +19,7 @@ type EnsureResult struct {
 	Dirty     bool
 }
 
-const noteMetadataIndexerVersion = "15"
+const noteMetadataIndexerVersion = "16"
 
 type noteEntry struct {
 	Title       string
@@ -202,8 +202,6 @@ func metadataStateHash(vaultDef obsidian.VaultDefinition, notesHash string) stri
 	_, _ = sum.Write([]byte(notesHash))
 	_, _ = sum.Write([]byte{0})
 	_, _ = sum.Write([]byte(vaultDef.Links))
-	_, _ = sum.Write([]byte{0})
-	_, _ = sum.Write([]byte(vaultDef.BasePath()))
 	_, _ = sum.Write([]byte{0})
 	includes := append([]string(nil), vaultDef.Includes...)
 	excludes := append([]string(nil), vaultDef.Excludes...)
