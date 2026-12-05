@@ -222,15 +222,11 @@ func supplementalRegions(root *node, source []byte, diagnostics *[]noteformat.Di
 					if limit < 0 {
 						limit = 0
 					}
-					prefixEnd := child.start + limit
-					if prefixEnd > child.end {
-						prefixEnd = child.end
-					}
-					text := strings.Clone(validUTF8Prefix(string(source[child.start:prefixEnd]), limit))
+					text := validUTF8PrefixBytes(source[child.start:child.end], limit)
 					if len(text) > 0 {
 						mediaType := "text/javascript"
 						if hasType && strings.TrimSpace(typeAttr.value) != "" {
-							mediaType = strings.TrimSpace(typeAttr.value)
+							mediaType = strings.Clone(strings.TrimSpace(typeAttr.value))
 						}
 						if _, _, err := mime.ParseMediaType(mediaType); err != nil {
 							mediaType = "text/plain"
@@ -262,15 +258,17 @@ func supplementalRegions(root *node, source []byte, diagnostics *[]noteformat.Di
 	return regions
 }
 
-func validUTF8Prefix(text string, limit int) string {
-	if len(text) <= limit {
-		return text
+func validUTF8PrefixBytes(raw []byte, limit int) string {
+	if limit <= 0 || len(raw) == 0 {
+		return ""
 	}
-	text = text[:limit]
-	for len(text) > 0 && !utf8.ValidString(text) {
-		text = text[:len(text)-1]
+	if len(raw) > limit {
+		raw = raw[:limit]
+		for len(raw) > 0 && !utf8.Valid(raw) {
+			raw = raw[:len(raw)-1]
+		}
 	}
-	return text
+	return string(raw)
 }
 
 func exactRange(start, end int) noteformat.OptionalSourceRange {

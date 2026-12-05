@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/noteformat/html"
@@ -266,4 +267,25 @@ func project(t *testing.T, path string, content []byte) noteformat.Projection {
 		t.Fatal(err)
 	}
 	return projection
+}
+
+func TestSupplementalScriptTruncationPreservesUTF8Boundary(t *testing.T) {
+	// Place a 3-byte UTF-8 rune ("é" is 2 bytes, "€" is 3 bytes) straddling the 64 KiB boundary.
+	prefix := strings.Repeat("a", (64<<10)-1)
+	scriptBody := prefix + "€tail"
+	doc := []byte(`<!doctype html><html><body><script type="   text/javascript   ">` + scriptBody + `</script></body></html>`)
+	proj := project(t, "notes/utf8-script.html", doc)
+	var found *noteformat.SearchRegionFact
+	for i := range proj.Facts.SearchRegions {
+		if proj.Facts.SearchRegions[i].Kind == noteformat.SearchRegionSupplemental {
+			found = &proj.Facts.SearchRegions[i]
+			break
+		}
+	}
+	require.NotNil(t, found)
+	require.True(t, utf8.ValidString(found.Text), "truncated supplemental script text must end on a valid UTF-8 boundary")
+	require.Equal(t, (64<<10)-1, len(found.Text), "must back up before the split 3-byte rune")
+	require.Equal(t, "text/javascript", found.MediaType)
+	require.True(t, found.Range.Present)
+	require.Equal(t, found.Text, string(doc[found.Range.Range.StartByte:found.Range.Range.EndByte]))
 }
