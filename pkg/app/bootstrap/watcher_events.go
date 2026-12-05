@@ -40,11 +40,14 @@ func freshnessEventData(event freshnessEvent) any {
 }
 
 // publishProcessedEvents announces what this reconciliation absorbed.
+// A resync that finds no source, metadata, or ontology change emits neither
+// IndexInvalidated nor ValidationInvalidated.
 func (w *unifiedSemanticWatcher) publishProcessedEvents(cacheResynced bool, noteChanges, noteDeletes, codeChanges, codeDeletes, internalChanges []string, forceMetadataRefresh, forceOntologyRefresh bool) {
 	if w == nil {
 		return
 	}
-	if cacheResynced {
+	hasChanges := len(noteChanges) > 0 || len(noteDeletes) > 0 || len(codeChanges) > 0 || len(codeDeletes) > 0 || len(internalChanges) > 0 || forceMetadataRefresh || forceOntologyRefresh
+	if cacheResynced && hasChanges {
 		w.publishFreshnessEvents([]freshnessEvent{
 			{Kind: appruntime.GlobalEventIndexInvalidated, Reason: "resync"},
 			{Kind: appruntime.GlobalEventValidationInvalidated, Reason: "resync"},

@@ -24,6 +24,19 @@ type PublishedBaseline struct {
 	eligible bool
 }
 
+// Eligible reports whether the captured baseline satisfies all readiness,
+// derivation-hash, and provider-freshness invariants for incremental updates.
+func (b PublishedBaseline) Eligible() bool { return b.eligible }
+
+// State returns the captured note_metadata_state row.
+func (b PublishedBaseline) State() semdb.NoteMetadataState { return b.state }
+
+// Row returns the captured durable metadata row for a canonical note path.
+func (b PublishedBaseline) Row(path string) (semdb.NoteMetadataRow, bool) {
+	row, ok := b.rows[path]
+	return row, ok
+}
+
 func (i Indexer) CapturePublishedBaseline(ctx context.Context, vaultDef obsidian.VaultDefinition, store Store) (PublishedBaseline, error) {
 	if store == nil {
 		return PublishedBaseline{}, fmt.Errorf("note metadata store is required")

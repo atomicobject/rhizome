@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -197,4 +198,152 @@ func TestPublicationExpandsRetiredTargetDependenciesBeforeAcknowledgement(t *tes
 	_, pending, err := f.store.PendingOwnershipReconciliation(ctx)
 	require.NoError(t, err)
 	require.False(t, pending)
+}
+
+type countingIndexCoreProjector struct {
+	inner noteformat.Projector
+	calls *atomic.Int64
+}
+
+func (p countingIndexCoreProjector) Descriptor() noteformat.Descriptor {
+	return p.inner.Descriptor()
+}
+
+func (p countingIndexCoreProjector) Project(source noteformat.AuthoredSource) (noteformat.Projection, error) {
+	p.calls.Add(1)
+	return p.inner.Project(source)
+}
+
+func newCountingFixture(t *testing.T) (*fixture, *atomic.Int64) {
+	t.Helper()
+	f := newFixture(t)
+	calls := &atomic.Int64{}
+	registry, err := noteformat.NewRegistry(markdown.New(), html.New())
+	require.NoError(t, err)
+	rt, err := noteformat.NewRuntime(registry, countingIndexCoreProjector{inner: markdown.New(), calls: calls})
+	require.NoError(t, err)
+	indexer, err := notemeta.NewIndexer(rt)
+	require.NoError(t, err)
+	f.request.NoteMetadata = indexer
+	return f, calls
+}
+
+func TestFullDiscoveryHashFirstSkipsUnchangedAndProjectsOnlyChanged(t *testing.T) {
+	f, projections := newCountingFixture(t)
+	ctx := context.Background()
+
+	initial := f.publish(t, f.request)
+	require.Equal(t, int64(3), projections.Load())
+	require.NotEmpty(t, initial.DerivedWork)
+	for _, ticket := range initial.DerivedWork {
+		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
+	}
+
+	var seqBefore int64
+	require.NoError(t, f.store.DB().QueryRowContext(ctx, `SELECT COALESCE(SUM(generation), 0) FROM derived_work_sequence`).Scan(&seqBefore))
+	stateBefore, err := f.store.GetNoteMetadataState(ctx)
+	require.NoError(t, err)
+
+	// 1. Unchanged full discovery: zero projections, zero derived tickets.
+	projections.Store(0)
+	noop := f.publish(t, f.request)
+	require.Zero(t, projections.Load(), "unchanged full discovery must project zero notes")
+	require.Empty(t, noop.DerivedWork, "unchanged full discovery must activate zero derived tickets")
+	require.Equal(t, 3, noop.Notes.Unchanged)
+	var seqAfterNoop int64
+	require.NoError(t, f.store.DB().QueryRowContext(ctx, `SELECT COALESCE(SUM(generation), 0) FROM derived_work_sequence`).Scan(&seqAfterNoop))
+	require.Equal(t, seqBefore, seqAfterNoop)
+
+	// 2. Mtime-only change: zero projections, zero derived tickets, mtime refreshed, LoadedAt preserved.
+	untouchedPath := filepath.Join(f.root, "notes", "untouched.md")
+	newMtime := time.Now().Add(2 * time.Minute).Truncate(time.Second)
+	require.NoError(t, os.Chtimes(untouchedPath, newMtime, newMtime))
+	touched := f.publish(t, f.request)
+	require.Zero(t, projections.Load(), "mtime-only change must not re-project note")
+	require.Empty(t, touched.DerivedWork, "mtime-only change must not activate derived tickets")
+	rows, err := f.store.CurrentNoteMetadataRowsByPaths(ctx, []string{"notes/untouched.md"})
+	require.NoError(t, err)
+	require.Equal(t, newMtime.Unix(), rows["notes/untouched.md"].Mtime)
+	stateAfterTouch, err := f.store.GetNoteMetadataState(ctx)
+	require.NoError(t, err)
+	require.Equal(t, stateBefore.LoadedAt, stateAfterTouch.LoadedAt, "mtime-only refresh must preserve metadata LoadedAt")
+
+	// 3. Same-size rewrite with preserved mtime (B09): detected by hash, projects ONLY that 1 note, path-scoped derived tickets.
+	sameSizeContent := []byte("# Untouchez\n")
+	require.Len(t, sameSizeContent, len("# Untouched\n"))
+	require.NoError(t, os.WriteFile(untouchedPath, sameSizeContent, 0o600))
+	require.NoError(t, os.Chtimes(untouchedPath, newMtime, newMtime))
+	edited := f.publish(t, f.request)
+	require.Equal(t, int64(1), projections.Load(), "same-size preserved-mtime edit must project only the changed note")
+	require.Equal(t, []string{"notes/untouched.md"}, edited.Notes.ChangedPaths)
+	require.NotEmpty(t, edited.DerivedWork)
+	for _, w := range edited.DerivedWork {
+		if w.Kind == anchors.DerivedNotes || w.Kind == anchors.DerivedOntology {
+			require.Equal(t, "notes/untouched.md", w.Path, "1-note edit must mark path-scoped derived work, not global")
+		}
+		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{w}))
+	}
+
+	// 4. ForceFullScope and ForceOntology keep global scope even when bytes are unchanged.
+	projections.Store(0)
+	forcedReq := f.request
+	forcedReq.ForceFullScope = true
+	forced := f.publish(t, forcedReq)
+	require.Equal(t, int64(3), projections.Load())
+	var sawGlobalNotes bool
+	for _, w := range forced.DerivedWork {
+		if w.Kind == anchors.DerivedNotes && w.Path == "" {
+			sawGlobalNotes = true
+		}
+		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{w}))
+	}
+	require.True(t, sawGlobalNotes, "ForceFullScope must activate global derived tickets")
+
+	// 5. Offline ontology schema edit forces full ontology sync and global derived tickets.
+	projections.Store(0)
+	require.NoError(t, os.WriteFile(filepath.Join(f.root, ".rhizome", "ontology", "schema.graphql"), []byte("type Record @node(paths: [\"notes/*.md\"]) { title: String\n status: String }\n"), 0o600))
+	schemaUpdated := f.publish(t, f.request)
+	require.NotNil(t, schemaUpdated.Ontology)
+	require.True(t, schemaUpdated.Ontology.Rebuilt)
+	var sawGlobalOntology bool
+	for _, w := range schemaUpdated.DerivedWork {
+		if w.Kind == anchors.DerivedOntology && w.Path == "" {
+			sawGlobalOntology = true
+		}
+	}
+	require.True(t, sawGlobalOntology, "offline ontology schema edit must activate global ontology derived ticket")
+}
+
+func TestDirectMetadataUpdateInvalidatesMarkdownIndexerVersionForHashFirstDiscovery(t *testing.T) {
+	f, projections := newCountingFixture(t)
+	ctx := context.Background()
+
+	initial := f.publish(t, f.request)
+	for _, ticket := range initial.DerivedWork {
+		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
+	}
+
+	// Simulate a direct metadata save (e.g. validation projection) updating
+	// notes/untouched.md on disk and in note metadata without running note ingestion.
+	untouchedPath := filepath.Join(f.root, "notes", "untouched.md")
+	require.NoError(t, os.WriteFile(untouchedPath, []byte("# Untouched\n\nSaved directly.\n"), 0o600))
+	delta, err := f.request.NoteMetadata.BuildPathDelta(ctx, f.request.VaultDefinition, &obsidian.Note{}, f.store, []string{"notes/untouched.md"}, nil)
+	require.NoError(t, err)
+	require.NotNil(t, delta)
+	require.NoError(t, f.store.ApplyNoteMetadataDelta(ctx, *delta))
+
+	rows, err := f.store.CurrentNoteMetadataRowsByPaths(ctx, []string{"notes/untouched.md", "notes/source.md"})
+	require.NoError(t, err)
+	require.Empty(t, rows["notes/untouched.md"].IndexerVersion, "content_hash change via ApplyNoteMetadataDelta must clear stale indexer_version")
+	require.Equal(t, anchors.NoteIndexerVersion, rows["notes/source.md"].IndexerVersion, "untouched note must retain indexer_version")
+
+	projections.Store(0)
+	reconciled := f.publish(t, f.request)
+	require.Equal(t, int64(1), projections.Load(), "hash-first full discovery must catch only the direct-saved note")
+	require.Equal(t, []string{"notes/untouched.md"}, reconciled.Notes.ChangedPaths)
+	require.NotEmpty(t, reconciled.DerivedWork)
+
+	rowsAfter, err := f.store.CurrentNoteMetadataRowsByPaths(ctx, []string{"notes/untouched.md"})
+	require.NoError(t, err)
+	require.Equal(t, anchors.NoteIndexerVersion, rowsAfter["notes/untouched.md"].IndexerVersion)
 }

@@ -101,7 +101,7 @@ func Discover(ctx context.Context, request Request, store *sqlite.Store) (result
 			indexingperf.AddCount(ctx, indexingperf.DerivedRecovery.Select(kind), 1)
 		}
 	}
-	d.FullDiscovery = d.FullDiscovery || d.Recovery || request.ForceMetadata
+	d.FullDiscovery = d.FullDiscovery || d.Recovery || request.ForceMetadata || request.ForceFullScope
 	d.input = noteownership.DiscoveryInput{VaultDefinition: request.VaultDefinition, Registry: runtime.Registry(), CodeRoots: d.CodeRoots, CodeLanguage: func(ref paths.CodePathRef) anchors.Lang {
 		lang, _ := anchors.LangForPath(ref.Abs.String())
 		if request.CodeConfig.AutomaticScope && request.CodeConfig.LanguageDisabled(lang) {

@@ -69,15 +69,19 @@ func TestUnifiedWatcherPublishesProcessedPathEvents(t *testing.T) {
 	require.Empty(t, published)
 }
 
-func TestUnifiedWatcherPublishesResyncInvalidationWithoutPathChange(t *testing.T) {
-	published := make(chan publishedEvent, 4)
+func TestUnifiedWatcherSuppressesResyncInvalidationWithoutChanges(t *testing.T) {
+	published := make(chan publishedEvent, 8)
 	w := recordingWatcher(t, published)
 
 	w.publishProcessedEvents(true, nil, nil, nil, nil, nil, false, false)
+	require.Empty(t, published, "a no-op resync must not emit IndexInvalidated or ValidationInvalidated")
 
+	w.publishProcessedEvents(true, []string{"notes/a.md"}, nil, nil, nil, nil, false, false)
 	index := <-published
 	require.Equal(t, appruntime.GlobalEventIndexInvalidated, index.Kind)
 	require.Equal(t, map[string]any{"reason": "resync", "source": "vault-runtime"}, index.Data)
+	require.Equal(t, appruntime.GlobalEventValidationInvalidated, (<-published).Kind)
+	require.Equal(t, appruntime.GlobalEventNodeChanged, (<-published).Kind)
 	require.Equal(t, appruntime.GlobalEventValidationInvalidated, (<-published).Kind)
 	require.Empty(t, published)
 }

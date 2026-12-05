@@ -27,9 +27,10 @@ type Request struct {
 	ScopeConfigHash  string
 	NoteMetadata     notemeta.Indexer
 	// Nil discovers the complete vault. A nonnil empty slice is a no-op.
-	Paths         []paths.RelPath
-	ForceMetadata bool
-	ForceOntology bool
+	Paths          []paths.RelPath
+	ForceMetadata  bool
+	ForceOntology  bool
+	ForceFullScope bool
 }
 
 type Writer interface {

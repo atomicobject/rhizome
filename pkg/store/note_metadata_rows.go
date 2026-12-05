@@ -35,6 +35,7 @@ func upsertMetadataNotes(ctx context.Context, tx *sql.Tx, notes []NoteMetadataRo
 		ON CONFLICT(path) DO UPDATE SET
 			title = excluded.title,
 			content_hash = excluded.content_hash,
+			indexer_version = CASE WHEN notes.content_hash = excluded.content_hash THEN notes.indexer_version ELSE '' END,
 			mtime = excluded.mtime,
 			size = excluded.size,
 			indexed_at = excluded.indexed_at,
