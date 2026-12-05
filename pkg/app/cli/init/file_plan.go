@@ -228,45 +228,6 @@ func applyFilePlan(projectRoot string, plan *filePlan, record *generatedFiles, u
 	return prepared.apply(ui)
 }
 
-// removalWaitsOn returns the change for the file a removal of rel requires
-// when this run would leave that file at another version, such as an edited
-// skill router that still links rel or an edited retired SKILL.md that was
-// kept; applyRemovals skips such removals. It returns nil when the removal can
-// go ahead.
-func (p *preparedFiles) removalWaitsOn(rel string, byKey map[string]*change) *change {
-	for _, removal := range p.plan.removals {
-		if removal.rel != rel {
-			continue
-		}
-		if removal.requiresRemoval != "" {
-			if dep := byKey[removal.requiresRemoval]; dep == nil {
-				if _, err := os.Stat(filepath.Join(p.root, filepath.FromSlash(removal.requiresRemoval))); err == nil {
-					return &change{key: removal.requiresRemoval, rel: removal.requiresRemoval}
-				}
-			} else if !dep.take {
-				return dep
-			}
-		}
-		if removal.requires == "" {
-			continue
-		}
-		router := byKey[removal.requires]
-		if router != nil && router.take {
-			return nil
-		}
-		for _, file := range p.plan.files {
-			if file.rel == removal.requires && fileMatches(p.root, file.rel, file.content) {
-				return nil
-			}
-		}
-		if router == nil {
-			router = &change{key: removal.requires, rel: removal.requires}
-		}
-		return router
-	}
-	return nil
-}
-
 // pendingFiles groups what applying the plan would change, for the rerun
 // change list and --check.
 type pendingFiles struct {
@@ -404,24 +365,6 @@ func (p *preparedFiles) pending() pendingFiles {
 		}
 	}
 	return out
-}
-
-// ownsAfterApply reports whether the record will own a file under dir once
-// the run applies, or whether a retired skill's SKILL.md in dir is being
-// removed so its legacy markers should be cleaned up.
-func (p *preparedFiles) ownsAfterApply(dir string, byKey map[string]*change) bool {
-	if p.record.ownsUnder(dir) {
-		return true
-	}
-	for _, c := range p.changes {
-		if !c.removal && strings.HasPrefix(c.key, dir+"/") && (c.take || c.state == stateCurrent) {
-			return true
-		}
-		if c.removal && c.key == dir+"/SKILL.md" && c.take && p.removalWaitsOn(c.rel, byKey) == nil {
-			return true
-		}
-	}
-	return false
 }
 
 // recordStale reports whether applying would rewrite generated-files.yml
