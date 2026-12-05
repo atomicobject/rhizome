@@ -62,17 +62,22 @@ func (w *unifiedSemanticWatcher) retainHubEvents(_ context.Context, events []wat
 			continue
 		}
 		if event.IsDir {
-			resync = true
-			reasons["directory_event"]++
-			if event.Op.Has(watchhub.OpRename) {
-				reasons["directory_rename"]++
-			}
-			if event.Op.Has(watchhub.OpCreate) {
-				reasons["directory_create"]++
-			}
-			// A generic resync loses the schema, recipe, and capability invalidation reason.
-			if effect.refreshOntology || effect.invalidateQueryRecipes {
-				dirty[rel] = cache.DirtyModified
+			// On Windows, ReadDirectoryChangesW emits OpWrite on parent directories
+			// when child files change; only structural directory mutations
+			// (create/remove/rename) require a resync.
+			if event.Op.Has(watchhub.OpCreate) || event.Op.Has(watchhub.OpRemove) || event.Op.Has(watchhub.OpRename) {
+				resync = true
+				reasons["directory_event"]++
+				if event.Op.Has(watchhub.OpRename) {
+					reasons["directory_rename"]++
+				}
+				if event.Op.Has(watchhub.OpCreate) {
+					reasons["directory_create"]++
+				}
+				// A generic resync loses the schema, recipe, and capability invalidation reason.
+				if effect.refreshOntology || effect.invalidateQueryRecipes {
+					dirty[rel] = cache.DirtyModified
+				}
 			}
 			continue
 		}

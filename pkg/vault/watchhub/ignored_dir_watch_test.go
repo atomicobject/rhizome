@@ -146,3 +146,62 @@ func waitForIgnoredEvent(t *testing.T, ch <-chan WatchEvent, wantRel string, tim
 		}
 	}
 }
+
+// TestFSNotifyDuplicateIgnoredDirRenameStaysIgnored simulates Linux inotify
+// delivering both IN_MOVED_FROM and IN_MOVE_SELF for a watched user-ignored
+// directory moved out of the vault. After the first event untracks the watch,
+// the second event (with IsDirKnown=false and ENOENT from os.Stat) must still
+// classify the path as an ignored directory so dispatch coalescing does not
+// clear Ignored=true or leak it to ordinary subscribers.
+func TestFSNotifyDuplicateIgnoredDirRenameStaysIgnored(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes", "archive"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "ignore"), []byte("notes/archive/\n"), 0o644))
+
+	hub, err := NewHub(root, Options{DisableFSNotify: true, Debounce: 5 * time.Millisecond})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, hub.Close()) })
+	hub.Start(t.Context())
+	require.NoError(t, hub.AddRoot(root, RootOptions{Kind: RootNotes, WatchForIgnore: true}))
+
+	ordinaryEvents := make(chan WatchEvent, 16)
+	t.Cleanup(hub.Subscribe("ordinary", Filter{IncludeFiles: true, IncludeDirs: true, IncludeHidden: true}, func(_ context.Context, batch []WatchEvent) {
+		for _, ev := range batch {
+			ordinaryEvents <- ev
+		}
+	}, nil))
+
+	ignoredEvents := make(chan WatchEvent, 16)
+	t.Cleanup(hub.Subscribe("ignored", Filter{IncludeFiles: true, IncludeDirs: true, IncludeHidden: true, IncludeIgnored: true}, func(_ context.Context, batch []WatchEvent) {
+		for _, ev := range batch {
+			ignoredEvents <- ev
+		}
+	}, nil))
+
+	archiveAbs := filepath.Join(root, "notes", "archive")
+	hub.roots.TrackWatch(archiveAbs)
+	require.NoError(t, os.Rename(archiveAbs, filepath.Join(t.TempDir(), "archive-moved")))
+
+	// First event untracks notes/archive; second event arrives immediately after
+	// while notes/archive no longer exists on disk and is no longer in watchedDirs.
+	hub.handleBackendEvent(BackendEvent{Path: archiveAbs, Op: OpRename, IsDirKnown: false})
+	hub.handleBackendEvent(BackendEvent{Path: archiveAbs, Op: OpRename, IsDirKnown: false})
+
+	select {
+	case ev := <-ignoredEvents:
+		require.Equal(t, "notes/archive", ev.RelPath)
+		require.True(t, ev.IsDir, "moved ignored directory event must have IsDir=true")
+		require.True(t, ev.Ignored, "duplicate rename event must preserve Ignored=true")
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for ignored directory rename event")
+	}
+
+	select {
+	case ev := <-ordinaryEvents:
+		t.Fatalf("ordinary subscriber must not receive moved ignored directory event: %+v", ev)
+	case <-time.After(50 * time.Millisecond):
+	}
+}

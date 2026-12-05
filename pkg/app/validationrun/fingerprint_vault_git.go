@@ -21,6 +21,8 @@ import (
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/vault/notediscovery"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
+	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 )
 
 // hashNonNoteVaultFiles hashes the non-note files that Obsidian link resolution
@@ -43,9 +45,17 @@ func hashNonNoteVaultFiles(
 	h hashWriter,
 	root string,
 	vaultDef obsidian.VaultDefinition,
+	local *repoconfig.LocalConfig,
 	noteMetadata notemeta.Indexer,
 	buf []byte,
 ) ([]string, error) {
+	var excludedIndexPaths map[string]struct{}
+	if local != nil {
+		if vp, vpErr := paths.NewVaultPaths(root); vpErr == nil {
+			indexPath := repoconfig.UnifiedIndexPath(root, local.IndexPath)
+			excludedIndexPaths = watchhub.BuildIndexPathExclusions(vp, []string{indexPath})
+		}
+	}
 	var registry noteformat.Registry
 	var selector noteownership.Selector
 	hasRegistry := false
@@ -124,6 +134,9 @@ func hashNonNoteVaultFiles(
 			return nil
 		}
 		rel = filepath.ToSlash(rel)
+		if watchhub.MatchesExcludedRelPath(excludedIndexPaths, rel) {
+			return nil
+		}
 		if hasSelector {
 			if decision, selErr := selector.SelectCached(paths.RelPath(rel), links); selErr == nil && decision.Owner == notediscovery.Note {
 				recordStarterTemplate(rel)

@@ -79,7 +79,7 @@ func computeInternalFilesDigest(
 		hashCompanionDocTargets(h, root)
 	}
 	if hasCheck(validate.CheckBrokenLinks) || hasCheck(validate.CheckPlaceholderLinks) || hasCheck(validate.CheckFragileExternal) || hasCheck(validate.CheckLinkHygiene) {
-		starterTemplates, err := hashNonNoteVaultFiles(ctx, h, root, vaultDef, noteMetadata, buf)
+		starterTemplates, err := hashNonNoteVaultFiles(ctx, h, root, vaultDef, local, noteMetadata, buf)
 		if err != nil {
 			return "", err
 		}

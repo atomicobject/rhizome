@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -440,12 +441,21 @@ codeEmbeddings:
 		require.NoError(t, os.WriteFile(deepAbs, []byte("# Deep\n\n## Section\n"), 0o644))
 	})
 
-	// 3. Moving the watched user-ignored directory out of the vault emits an Ignored
-	// directory event to IncludeIgnored subscribers and triggers ValidationInvalidated.
-	outsideDir := filepath.Join(t.TempDir(), "archive-moved")
-	waitForIgnoredAndVerify(t, "notes/archive", func() {
-		require.NoError(t, os.Rename(filepath.Join(root, "notes", "archive"), outsideDir))
-	})
+	// 3. On Unix, moving the watched user-ignored directory out of the vault emits
+	// an Ignored directory event to IncludeIgnored subscribers and triggers
+	// ValidationInvalidated. On Windows, ReadDirectoryChangesW holds open handles
+	// on watched directories (so renaming them returns Access is denied); verify
+	// removing ignored files inside the directory instead.
+	if runtime.GOOS == "windows" {
+		waitForIgnoredAndVerify(t, "notes/archive/sub/deep.md", func() {
+			require.NoError(t, os.Remove(deepAbs))
+		})
+	} else {
+		outsideDir := filepath.Join(t.TempDir(), "archive-moved")
+		waitForIgnoredAndVerify(t, "notes/archive", func() {
+			require.NoError(t, os.Rename(filepath.Join(root, "notes", "archive"), outsideDir))
+		})
+	}
 
 	// Ordinary subscriber must have received zero events from notes/archive/.
 	select {

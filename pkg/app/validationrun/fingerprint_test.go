@@ -479,3 +479,45 @@ func TestComputeInputFingerprintReadsIncludedGitPartialCloneConfig(t *testing.T)
 	require.NoError(t, err)
 	require.Equal(t, fp1.Digest, fp3.Digest)
 }
+
+func TestComputeInputFingerprintExcludesCustomVaultLocalIndexPath(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	require.NoError(t, writeFixtureFiles(root, map[string]string{
+		".rhizome/config.yml":       "indexPath: indexes/shared.sqlite\nnotes:\n  includes: ['notes/*.md']\n",
+		"notes/a.md":                "# A\n\nBody.\n",
+		"indexes/shared.sqlite":     "db-v1",
+		"indexes/shared.sqlite-wal": "wal-v1",
+	}))
+
+	store := openTestStore(t, root)
+	vaultDef := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
+	meta := testNoteMetadata(t)
+	_, err := meta.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+
+	fp1, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+	require.NoError(t, err)
+
+	// Growing the custom SQLite DB and its WAL/SHM/journal sidecars must not
+	// change the validation input fingerprint (otherwise validation rejects its
+	// own writes and defeats unchanged-startup reuse).
+	require.NoError(t, writeFixtureFiles(root, map[string]string{
+		"indexes/shared.sqlite":         "db-v2-grown-substantially",
+		"indexes/shared.sqlite-wal":     "wal-v2-grown-substantially",
+		"indexes/shared.sqlite-shm":     "shm-v1",
+		"indexes/shared.sqlite-journal": "journal-v1",
+	}))
+	fp2, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+	require.NoError(t, err)
+	require.Equal(t, fp1.InternalFilesDigest, fp2.InternalFilesDigest)
+	require.Equal(t, fp1.Digest, fp2.Digest)
+
+	// Positive control: adding a sibling non-DB attachment in indexes/ still changes the fingerprint.
+	require.NoError(t, writeFixtureFiles(root, map[string]string{
+		"indexes/map.png": "png-bytes",
+	}))
+	fp3, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+	require.NoError(t, err)
+	require.NotEqual(t, fp1.InternalFilesDigest, fp3.InternalFilesDigest)
+}

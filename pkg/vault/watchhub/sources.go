@@ -207,7 +207,7 @@ func (h *Hub) handleBackendEvent(ev BackendEvent) {
 	if !ev.IsDirKnown {
 		if info, err := os.Stat(abs); err == nil {
 			isDir = info.IsDir()
-		} else if (ev.Op.Has(OpRemove) || ev.Op.Has(OpRename)) && h.roots.IsWatchedDir(abs) {
+		} else if (ev.Op.Has(OpRemove) || ev.Op.Has(OpRename)) && h.roots.IsWatchedOrRecentlyRemovedDir(abs) {
 			isDir = true
 		}
 	}
@@ -235,6 +235,7 @@ func (h *Hub) handleBackendEvent(ev BackendEvent) {
 				case h.pendingAdd <- abs:
 				default:
 					h.finishPendingAdd()
+					h.markStale(StaleEvent{Reason: StaleOverflow, Source: SourceFSNotify, Path: abs})
 				}
 			}
 			// Removing or renaming a validation-relevant user-ignored directory
