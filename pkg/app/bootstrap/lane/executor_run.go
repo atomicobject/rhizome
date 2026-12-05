@@ -200,7 +200,7 @@ func (e *Executor) runLocked(ctx context.Context, h *jobHandle) error {
 		stopHeartbeat = lease.StartYieldingHeartbeat(ctx, e.opts.PriorityPoll, func() {
 			e.debugf("%s yields to an external priority request", h.kind)
 			e.setHeld(HeldExternalPriority)
-			h.setReason("external_priority")
+			h.markExternalPriority()
 			h.diagnosticEvent(slog.LevelInfo, "job.yielded", slog.String("reason_code", "external_priority"))
 			h.Cancel()
 		})

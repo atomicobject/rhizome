@@ -25,6 +25,7 @@ func (s *Store) ValidationCodeIndexRevision(ctx context.Context) (string, error)
 	var (
 		indexerVersion    sql.NullString
 		scopeConfigHash   sql.NullString
+		indexedAtPresent  int
 		codeAnchorCount   int
 		symbolRefCount    int
 		symbolCount       int
@@ -36,6 +37,7 @@ func (s *Store) ValidationCodeIndexRevision(ctx context.Context) (string, error)
 		SELECT
 			(SELECT value FROM index_metadata WHERE key = ?),
 			(SELECT value FROM index_metadata WHERE key = ?),
+			CASE WHEN EXISTS (SELECT 1 FROM files WHERE mtime > 0) THEN 1 ELSE 0 END,
 			(SELECT COUNT(*) FROM intel_code_anchors),
 			(SELECT COUNT(*) FROM intel_symbol_refs),
 			(SELECT COUNT(*) FROM symbols),
@@ -45,6 +47,7 @@ func (s *Store) ValidationCodeIndexRevision(ctx context.Context) (string, error)
 	`, MetaKeyIndexerVersion, MetaKeyScopeConfigHash).Scan(
 		&indexerVersion,
 		&scopeConfigHash,
+		&indexedAtPresent,
 		&codeAnchorCount,
 		&symbolRefCount,
 		&symbolCount,
@@ -60,6 +63,7 @@ func (s *Store) ValidationCodeIndexRevision(ctx context.Context) (string, error)
 	header, err := json.Marshal([]any{
 		indexerVersion.Valid, indexerVersion.String,
 		scopeConfigHash.Valid, scopeConfigHash.String,
+		indexedAtPresent != 0,
 		codeAnchorCount, symbolRefCount,
 		symbolCount, symbolMinFQN, symbolMaxFQN, symbolFQNLenTotal,
 	})

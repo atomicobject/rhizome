@@ -42,6 +42,8 @@ func populateValidationProjectionEvidence(ctx context.Context, vaultDef obsidian
 	if err != nil {
 		return err
 	}
+	result.notesHash = metadataState.NotesHash
+	result.rawNotesHash = metadataState.RawNotesHash
 	if metadataState.Ready {
 		evidence := ProjectionFreshness{State: ProjectionFresh, Hash: metadataState.NotesHash, Generation: metadataState.LoadedAt}
 		result.Freshness[ProjectionDomainMetadata] = evidence
@@ -49,6 +51,10 @@ func populateValidationProjectionEvidence(ctx context.Context, vaultDef obsidian
 	ontologyState, err := store.GetOntologySchemaState(ctx)
 	if err != nil {
 		return err
+	}
+	result.schemaHash = ontologyState.SchemaHash
+	if result.schemaHash == "" && result.Runtime != nil && result.Runtime.Schema != nil {
+		result.schemaHash = result.Runtime.Schema.Hash
 	}
 	if ontologyState.Ready && ontologyState.MaterializationVersion == ontology.OntologyMaterializationVersion {
 		result.Freshness[ProjectionDomainOntology] = ProjectionFreshness{

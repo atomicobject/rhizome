@@ -17,10 +17,8 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/indexing"
 	"github.com/atomicobject/rhizome/pkg/app/runtimeview"
 	"github.com/atomicobject/rhizome/pkg/app/validationproduct"
-	"github.com/atomicobject/rhizome/pkg/app/validationrun"
 	"github.com/atomicobject/rhizome/pkg/app/web"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
-	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/validate"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -66,6 +64,8 @@ type ReadinessCoordinator struct {
 	livePublishedOnce         sync.Once
 	indexAttemptDone          chan struct{}
 	indexAttemptDoneOnce      sync.Once
+	bootReconciled            bool
+	startupValidationClaimed  bool
 	server                    atomic.Pointer[web.Server]
 	validation                validationRefresher
 	validationRequests        chan validationRefreshRequest
@@ -126,8 +126,10 @@ func (c *ReadinessCoordinator) BackgroundIndexer(ctx context.Context, noteMetada
 	}
 
 	var indexErr error
+	reconciled := false
 	if c.runIndex != nil {
 		indexErr = c.runIndexOnLane(ctx, live, noteMetadata, vaultPath, debug)
+		reconciled = indexErr == nil
 	}
 	// A failed startup index (one this build cannot read, for example) would
 	// otherwise leave "Preparing index…" up forever; record it before the
@@ -137,13 +139,17 @@ func (c *ReadinessCoordinator) BackgroundIndexer(ctx context.Context, noteMetada
 		c.markIndexFailed(indexErr)
 	}
 	// Validation may refresh metadata and ontology. Admit it only after the
-	// boot writer (or the explicit index that displaced it) has completed.
+	// boot writer (or the explicit index that displaced it) has completed, and
+	// record whether that reconciliation succeeded before unblocking waiters.
+	c.mu.Lock()
+	c.bootReconciled = reconciled
+	c.mu.Unlock()
 	c.indexAttemptDoneOnce.Do(func() { close(c.indexAttemptDone) })
 	if c.server.Load() != nil {
 		live.PublishGlobalEvent(appruntime.GlobalEventIndexChanged, map[string]string{"source": "background"})
 	}
 	if indexErr == nil {
-		c.refreshValidation(validationCtx, live)
+		c.runStartupValidation(validationCtx, live)
 	}
 	if indexErr == nil {
 		c.markIndexReady()
@@ -202,7 +208,7 @@ func (c *ReadinessCoordinator) runIndexOnLane(ctx context.Context, live *bootstr
 			// Report the displacing index's failure if no attempt remains.
 			continue
 		}
-		if err == nil || !errors.Is(err, context.Canceled) {
+		if err == nil || !(errors.Is(err, lane.ErrPreempted) || errors.Is(err, lane.ErrExternalPriority)) {
 			return err
 		}
 	}
@@ -247,7 +253,9 @@ func (c *ReadinessCoordinator) BindLive(ctx context.Context, live *bootstrap.Liv
 }
 
 // GlobalEventSink invalidates retained validation and earlier requests before
-// notifying the browser. Failed reconciliation admits no replacement request.
+// notifying the browser. Failed reconciliation admits no replacement request;
+// every non-failure live invalidation queues a coalesced forced refresh without
+// running fingerprint or file hashing inside the watcher callback.
 func (c *ReadinessCoordinator) GlobalEventSink() bootstrap.GlobalEventSink {
 	if c == nil {
 		return nil
@@ -256,10 +264,6 @@ func (c *ReadinessCoordinator) GlobalEventSink() bootstrap.GlobalEventSink {
 		if kind == appruntime.GlobalEventValidationInvalidated {
 			c.mu.Lock()
 			reason := web.GlobalEventReason(data)
-			if reason != appruntime.GlobalEventReasonReconcileFailed && c.validationSnapshotStillCurrentLocked(data) {
-				c.mu.Unlock()
-				return
-			}
 			if c.cancelValidationAdmission != nil {
 				c.cancelValidationAdmission()
 			}
@@ -272,7 +276,7 @@ func (c *ReadinessCoordinator) GlobalEventSink() bootstrap.GlobalEventSink {
 			}
 			c.server.Load().NotifyGlobalEvent(kind, data)
 			if reason != appruntime.GlobalEventReasonReconcileFailed {
-				c.requestValidationRefreshLocked(false)
+				c.requestValidationRefreshLocked(true)
 			}
 			c.mu.Unlock()
 			return
@@ -387,58 +391,7 @@ func (c *ReadinessCoordinator) Bridge(ctx context.Context) {
 		webRuntime.SetWatchHub(live.Snapshot().WatchHub)
 	}
 	if codeErr := live.WaitForCodeIndex(ctx); codeErr == nil {
-		c.refreshValidation(validationCtx, live)
-	}
-}
-
-// refreshValidation installs the production authority lazily, after the live
-// intel store is available, then reuses a matching complete snapshot or runs
-// validation when inputs changed.
-func (c *ReadinessCoordinator) refreshValidation(ctx context.Context, live *bootstrap.LiveRuntime) {
-	c.refreshValidationWithMode(ctx, live, false)
-}
-
-func (c *ReadinessCoordinator) refreshValidationWithMode(ctx context.Context, live *bootstrap.LiveRuntime, force bool) {
-	if c == nil || live == nil || ctx.Err() != nil {
-		return
-	}
-	select {
-	case <-ctx.Done():
-		return
-	case <-c.indexAttemptDone:
-	}
-	if ctx.Err() != nil {
-		return
-	}
-	c.mu.Lock()
-	refresher := c.ensureValidationCoordinatorLocked(ctx, live)
-	c.mu.Unlock()
-	if refresher == nil {
-		recordServeDiagnostic(ctx, slog.LevelInfo, "validation.refresh_skipped", errors.New("index store unavailable"))
-		return
-	}
-	var err error
-	ran := true
-	if !force {
-		if cond, ok := refresher.(conditionalValidationRefresher); ok {
-			ran, err = cond.RefreshIfStale(ctx)
-		} else {
-			err = refresher.Refresh(ctx)
-		}
-	} else {
-		err = refresher.Refresh(ctx)
-	}
-	if err != nil {
-		if !errors.Is(err, validationproduct.ErrRefreshSuperseded) && !errors.Is(err, context.Canceled) {
-			recordServeDiagnostic(ctx, slog.LevelWarn, "validation.refresh_failed", err)
-		}
-		// Errors also change the cached validation envelope. Publish them so
-		// browsers stop showing the invalidated result or a running spinner.
-		live.PublishGlobalEvent(appruntime.GlobalEventValidateChanged, nil)
-		return
-	}
-	if ran {
-		live.PublishGlobalEvent(appruntime.GlobalEventValidateChanged, nil)
+		c.runStartupValidation(validationCtx, live)
 	}
 }
 
@@ -475,79 +428,6 @@ func (c *ReadinessCoordinator) ensureValidationCoordinatorLocked(ctx context.Con
 		c.webRuntime.SetValidationRepairAuthority(coordinator)
 	}
 	return coordinator
-}
-
-// validationSnapshotStillCurrentLocked checks whether a non-failure
-// GlobalEventValidationInvalidated (such as a no-op resync or an invalidation
-// carrying only non-validation paths) leaves the current validation snapshot
-// (or an active in-flight run) completely valid without rerunning.
-func (c *ReadinessCoordinator) validationSnapshotStillCurrentLocked(data any) bool {
-	if c.live == nil {
-		return false
-	}
-	store := c.live.IntelStore()
-	if store == nil {
-		return false
-	}
-	ctx := c.liveContext(context.Background())
-	read, err := store.GetValidationStateSnapshot(ctx)
-	if err != nil {
-		return false
-	}
-	var fp validationrun.InputFingerprint
-	var fpErr error
-	coord, hasCoord := c.validation.(*validationproduct.RefreshCoordinator)
-	if hasCoord && coord != nil {
-		fp, fpErr = coord.CurrentFingerprint(ctx)
-	} else {
-		fp, fpErr = validationrun.ComputeInputFingerprint(ctx, validationrun.InputFingerprintOptions{
-			VaultDef:      c.live.Snapshot().VaultDefinition,
-			Store:         store,
-			SkillOverlays: initactions.ValidateBundledSkillOverlays,
-		})
-	}
-	if fpErr != nil {
-		return false
-	}
-	reusable := validationrun.SnapshotReusable(read, fp)
-	matchesRunning := !reusable && hasCoord && coord != nil &&
-		read.State.Status == semdb.ValidationStatusRunning &&
-		coord.MatchesInflight(fp, read.State.Generation)
-	if !reusable && !matchesRunning {
-		return false
-	}
-	if carried := globalEventPaths(data); len(carried) > 0 {
-		ok, verifyErr := validationrun.VerifyCarriedPathsCurrent(ctx, c.live.NoteMetadataIndexer(), c.live.Snapshot().VaultDefinition, store, carried)
-		if verifyErr != nil || !ok {
-			return false
-		}
-	}
-	return true
-}
-
-func globalEventPaths(data any) []string {
-	fields, ok := data.(map[string]any)
-	if !ok {
-		return nil
-	}
-	raw, exists := fields["paths"]
-	if !exists || raw == nil {
-		return nil
-	}
-	switch typed := raw.(type) {
-	case []string:
-		return typed
-	case []any:
-		out := make([]string, 0, len(typed))
-		for _, item := range typed {
-			if s, ok := item.(string); ok {
-				out = append(out, s)
-			}
-		}
-		return out
-	default:
-		return nil
-	}
 }
 
 func (c *ReadinessCoordinator) liveContext(fallback context.Context) context.Context {

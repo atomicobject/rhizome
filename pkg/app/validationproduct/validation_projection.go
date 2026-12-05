@@ -58,11 +58,6 @@ type ValidationProjectionRequest struct {
 	// untouched.
 	refreshNoteAnchors     bool
 	noteAnchorChangedPaths []paths.NotePath
-	// beforeSuite and afterSuite run immediately around RunSuiteOncePrepared while
-	// the projection's prepared runtime and store are still open, so callers can
-	// detect input drift against the exact store the suite read.
-	beforeSuite func(context.Context, *ValidationProjectionResult)
-	afterSuite  func(context.Context, *ValidationProjectionResult)
 }
 
 type ProjectionDomain string
@@ -109,6 +104,10 @@ type ValidationProjectionResult struct {
 	Freshness    map[ProjectionDomain]ProjectionFreshness `json:"freshness"`
 	Counters     ValidationProjectionCounters             `json:"counters"`
 	Timings      map[string]time.Duration                 `json:"timings"`
+
+	notesHash    string
+	rawNotesHash string
+	schemaHash   string
 
 	closeOnce sync.Once
 	closeFn   func() error
@@ -434,6 +433,13 @@ func closeValidationProjectionAfterError(queue *indexwriter.Writer, result *Vali
 	// Stop and await the writer before closing SQLite. A later producer error can
 	// leave earlier ontology work queued even though the coordinator is failing.
 	queueErr := queue.StopAndWait()
+	if errors.Is(queueErr, context.Canceled) && !errors.Is(cause, context.Canceled) {
+		// StopAndWait cancels the writer's internal context, so an otherwise
+		// clean writer reports context.Canceled. Dropping that synthetic error
+		// preserves cause's error class and prevents lane callers from
+		// misclassifying non-cancellation failures as displacement.
+		queueErr = nil
+	}
 	resultErr := result.Close()
 	return errors.Join(cause, queueErr, resultErr)
 }

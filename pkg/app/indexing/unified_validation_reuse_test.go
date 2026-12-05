@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/atomicobject/rhizome/internal/testkit"
+	"github.com/atomicobject/rhizome/pkg/app/validationrun"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/indexstore"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -81,4 +82,60 @@ func TestRunUnifiedCoreReusesMatchingValidationSnapshot(t *testing.T) {
 	require.Equal(t, int64(1), run())
 	afterConfig := readState()
 	require.Equal(t, int64(3), afterConfig.State.PublishedGeneration)
+}
+
+func TestRunUnifiedCoreInvalidSchemaAgreesWithLiveFingerprint(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	root := t.TempDir()
+	write := func(rel, content string) {
+		t.Helper()
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
+		require.NoError(t, os.WriteFile(abs, []byte(content), 0o600))
+	}
+	write(".rhizome/config.yml", "notes:\n  includes: ['notes/*.md']\ncode: {enabled: true}\nnoteEmbeddings: {enabled: false}\ncodeEmbeddings: {enabled: false}\nvalidation:\n  brokenLinks:\n    placeholders: strict\n")
+	write(".rhizome/ontology/schema.graphql", "type Broken { missing_brace\n")
+	write("notes/one.md", "# One\n")
+
+	def, err := repoconfig.LoadDefinitionFromPath(root)
+	require.NoError(t, err)
+	meta := testkit.NoteMetadataIndexer(t)
+
+	run := func() int64 {
+		t.Helper()
+		collector := indexingperf.New()
+		require.NoError(t, runUnifiedCoreForTest(t, indexingperf.WithCollector(ctx, collector), UnifiedOptions{
+			VaultPath: root, VaultDef: def, NoteMetadata: meta, SkipConfigPersistence: true,
+		}))
+		var spans int64
+		for _, span := range collector.Snapshot().Spans {
+			if span.Name == "validation_snapshot" {
+				spans += span.Count
+			}
+		}
+		return spans
+	}
+
+	require.Equal(t, int64(1), run())
+
+	// Store-only fingerprint (RefreshCoordinator path) must compute the exact same
+	// ConfigIdentity, SchemaIdentity, and InputRevision as RunUnifiedCore even with
+	// an invalid ontology schema (ErrorCount > 0 still prevents reuse as expected).
+	store, closeStore, err := indexstore.Open(root, indexstore.Options{Access: indexstore.ReadOnly, RequireEnabled: false})
+	require.NoError(t, err)
+	defer closeStore()
+	read, err := store.GetValidationStateSnapshot(ctx)
+	require.NoError(t, err)
+	require.True(t, read.HasSnapshot)
+	liveFP, err := validationrun.ComputeInputFingerprint(ctx, validationrun.InputFingerprintOptions{
+		VaultDef:     def,
+		Store:        store,
+		NoteMetadata: meta,
+	})
+	require.NoError(t, err)
+	require.Equal(t, read.Snapshot.ConfigIdentity, liveFP.Digest,
+		"RunUnifiedCore and RefreshCoordinator must compute the same digest even with an invalid ontology schema")
+	require.Equal(t, read.Snapshot.SchemaIdentity, liveFP.SchemaIdentity)
+	require.Equal(t, read.Snapshot.InputRevision, liveFP.InputRevision)
 }

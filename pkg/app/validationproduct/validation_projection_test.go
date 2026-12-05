@@ -655,12 +655,13 @@ func TestRefreshValidationProjectionHeldLockCoreDoesNotReacquireOrRelease(t *tes
 func TestValidationProjectionFailureWaitsForQueuedWritesBeforeStoreCleanup(t *testing.T) {
 	writeErr := errors.New("ontology write failed")
 	for _, tc := range []struct {
-		name     string
-		writeErr error
-		queueErr error
+		name               string
+		writeErr           error
+		flushErr           error
+		expectCleanupQueue error
 	}{
-		{"completed write", nil, context.Canceled},
-		{"failed write", writeErr, writeErr},
+		{"completed write", nil, context.Canceled, nil},
+		{"failed write", writeErr, writeErr, writeErr},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeStarted := make(chan struct{})
@@ -711,10 +712,14 @@ func TestValidationProjectionFailureWaitsForQueuedWritesBeforeStoreCleanup(t *te
 			default:
 			}
 			close(releaseWrite)
-			require.ErrorIs(t, <-flushDone, tc.queueErr)
+			require.ErrorIs(t, <-flushDone, tc.flushErr)
 			cleanupErr := <-cleanupDone
 			require.ErrorIs(t, cleanupErr, projectionErr)
-			require.ErrorIs(t, cleanupErr, tc.queueErr)
+			if tc.expectCleanupQueue != nil {
+				require.ErrorIs(t, cleanupErr, tc.expectCleanupQueue)
+			} else {
+				require.NotErrorIs(t, cleanupErr, context.Canceled)
+			}
 			require.ErrorIs(t, cleanupErr, storeErr)
 			require.NotErrorIs(t, cleanupErr, closedEarlyErr)
 			select {

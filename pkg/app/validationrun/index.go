@@ -34,19 +34,14 @@ func IndexValidationSnapshot(ctx context.Context, noteMetadata notemeta.Indexer,
 		VaultDef:      prepared.RunContext.VaultDef,
 		Store:         store,
 		Runtime:       runtime,
-		RuntimeErr:    runtimeErr,
+		NoteMetadata:  noteMetadata,
 		SkillOverlays: skillOverlays,
 	}
-	preFP, err := ComputeInputFingerprint(ctx, fpOpts)
+	preOpts := fpOpts
+	preOpts.Prepared = &prepared
+	preFP, err := ComputeInputFingerprint(ctx, preOpts)
 	if err != nil {
 		return semdb.ValidationSnapshot{}, time.Since(started).Milliseconds(), err
-	}
-	var preDiskDigest string
-	if store == nil || !preFP.MetadataReady {
-		preDiskDigest, err = DiskNotesDigest(ctx, prepared.RunContext.VaultDef, prepared.RunContext.NoteReader)
-		if err != nil {
-			return semdb.ValidationSnapshot{}, time.Since(started).Milliseconds(), err
-		}
 	}
 
 	result, err := RunPrepared(ctx, prepared, validate.ScanOptions{MaxIssues: maxIssues}, runtime, runtimeErr)
@@ -59,23 +54,15 @@ func IndexValidationSnapshot(ctx context.Context, noteMetadata notemeta.Indexer,
 	if err != nil {
 		return semdb.ValidationSnapshot{}, durationMs, err
 	}
-	if postFP.Digest != preFP.Digest || postFP.SchemaIdentity != preFP.SchemaIdentity || postFP.InputRevision != preFP.InputRevision {
+	if postFP.Digest != preFP.Digest || postFP.SchemaIdentity != preFP.SchemaIdentity || postFP.InputRevision != preFP.InputRevision || !postFP.Applicability.Equal(preFP.Applicability) {
 		return semdb.ValidationSnapshot{}, durationMs, ErrValidationInputsChanged
 	}
-	if store != nil && preFP.MetadataReady {
-		match, verifyErr := VerifyDiskNotesMatchStore(ctx, noteMetadata, prepared.RunContext.VaultDef, prepared.RunContext.NoteReader, store)
-		if verifyErr != nil {
-			return semdb.ValidationSnapshot{}, durationMs, verifyErr
+	if postFP.MetadataReady && store != nil && noteMetadata.Validate() == nil {
+		matched, diskErr := DiskNotesMatchStore(ctx, noteMetadata, prepared.RunContext.VaultDef, prepared.RunContext.NoteReader, store)
+		if diskErr != nil {
+			return semdb.ValidationSnapshot{}, durationMs, diskErr
 		}
-		if !match {
-			return semdb.ValidationSnapshot{}, durationMs, ErrValidationInputsChanged
-		}
-	} else {
-		postDiskDigest, verifyErr := DiskNotesDigest(ctx, prepared.RunContext.VaultDef, prepared.RunContext.NoteReader)
-		if verifyErr != nil {
-			return semdb.ValidationSnapshot{}, durationMs, verifyErr
-		}
-		if postDiskDigest != preDiskDigest {
+		if !matched {
 			return semdb.ValidationSnapshot{}, durationMs, ErrValidationInputsChanged
 		}
 	}

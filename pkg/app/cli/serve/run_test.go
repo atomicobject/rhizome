@@ -255,8 +255,11 @@ func TestRunHealthAnswersTheManifestIdentity(t *testing.T) {
 	require.Equal(t, ProcessBuildID(), health.BuildID)
 	require.Equal(t, vault.path, health.VaultPath)
 	if health.Lane.Busy {
-		require.Equal(t, string(lane.KindValidationRefresh), health.Lane.JobKind,
-			"startup validation can use the lane without an installed explicit-index hook")
+		kind := lane.Kind(health.Lane.JobKind)
+		require.True(t, kind.Background(),
+			"startup without an explicit index may run only background lane work, got %q", health.Lane.JobKind)
+		require.NotEqual(t, lane.KindBootCatchUp, kind,
+			"startup without BackgroundIndexer must not run boot-catch-up")
 	}
 
 	_ = handle.stop(t)

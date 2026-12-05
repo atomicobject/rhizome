@@ -158,7 +158,7 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 	if localCfg != nil {
 		currentScopeHash = localCfg.ScopeConfigHash()
 	}
-	structuralRequest := indexcore.Request{VaultDefinition: opts.VaultDef, CodeConfig: codeCfg, ParserConfigHash: codeCfg.ParserConfigHash(), NoteMetadata: opts.NoteMetadata}
+	structuralRequest := indexcore.Request{VaultDefinition: opts.VaultDef, CodeConfig: codeCfg, ParserConfigHash: codeCfg.ParserConfigHash(), ScopeConfigHash: currentScopeHash, NoteMetadata: opts.NoteMetadata}
 	var ownershipDiscovery indexcore.Discovery
 	ownershipDiscovery, err = indexcore.Discover(ctx, structuralRequest, intelStore)
 	if err != nil {
@@ -454,7 +454,7 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		VaultDef:      opts.VaultDef,
 		Store:         intelStore,
 		Runtime:       runtime,
-		RuntimeErr:    runtimeErr,
+		NoteMetadata:  opts.NoteMetadata,
 		SkillOverlays: opts.SkillOverlays,
 	}); fpErr == nil {
 		if existingValidation, stateErr := intelStore.GetValidationStateSnapshot(ctx); stateErr == nil && validationrun.SnapshotReusable(existingValidation, currentFP) {

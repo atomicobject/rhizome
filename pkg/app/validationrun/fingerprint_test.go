@@ -1,8 +1,8 @@
 package validationrun
 
 import (
-	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -126,20 +126,151 @@ func TestComputeInputFingerprintReactsToEveryInputClass(t *testing.T) {
 		require.NotEqual(t, fp2.Digest, fp3.Digest)
 	})
 
-	t.Run("unrelated files and mtime-only touches keep fingerprint unchanged", func(t *testing.T) {
-		root, vaultDef, store, _ := setupIndexedFingerprintVault(t, baseFiles)
-		fp1, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store})
+	t.Run("non-note attachments and ignored note content", func(t *testing.T) {
+		files := map[string]string{
+			".rhizome/config.yml": "notes:\n  includes: ['notes/*.md']\nvalidation:\n  brokenLinks:\n    placeholders: strict\n",
+			".rhizome/ignore":     "ignored/\n",
+			"notes/a.md":          "# A\n\nSee [[diagram.png]] and [[ref#Old]].\n",
+			"ignored/ref.md":      "# Old\n",
+		}
+		root, vaultDef, store, _ := setupIndexedFingerprintVault(t, files)
+		meta := testNoteMetadata(t)
+		fp1, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+		require.NoError(t, err)
+
+		// Adding a non-note attachment changes InternalFilesDigest.
+		require.NoError(t, writeFixtureFiles(root, map[string]string{"assets/diagram.png": "pngdata"}))
+		fp2, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+		require.NoError(t, err)
+		require.NotEqual(t, fp1.InternalFilesDigest, fp2.InternalFilesDigest)
+		require.NotEqual(t, fp1.Digest, fp2.Digest)
+
+		// Same-size edit to an ignored note changes InternalFilesDigest.
+		require.NoError(t, writeFixtureFiles(root, map[string]string{"ignored/ref.md": "# New\n"}))
+		fp3, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+		require.NoError(t, err)
+		require.NotEqual(t, fp2.InternalFilesDigest, fp3.InternalFilesDigest)
+		require.NotEqual(t, fp2.Digest, fp3.Digest)
+	})
+
+	t.Run("starter template.yaml", func(t *testing.T) {
+		files := map[string]string{
+			".rhizome/config.yml":           "notes:\n  includes: ['**/*.md']\nvalidation:\n  brokenLinks:\n    placeholders: strict\n",
+			"starters/demo/agents/AGENTS.md": "See [[Recipient]].\n",
+		}
+		root, vaultDef, store, _ := setupIndexedFingerprintVault(t, files)
+		meta := testNoteMetadata(t)
+		fp1, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+		require.NoError(t, err)
+
+		require.NoError(t, writeFixtureFiles(root, map[string]string{"starters/demo/template.yaml": "id: demo\n"}))
+		fp2, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+		require.NoError(t, err)
+		require.NotEqual(t, fp1.InternalFilesDigest, fp2.InternalFilesDigest)
+
+		// Same-size content edit flips template digest.
+		require.NoError(t, writeFixtureFiles(root, map[string]string{"starters/demo/template.yaml": "id: next\n"}))
+		fp3, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+		require.NoError(t, err)
+		require.NotEqual(t, fp2.InternalFilesDigest, fp3.InternalFilesDigest)
+	})
+
+	t.Run("git evidence for nested repo, index, and shallow status", func(t *testing.T) {
+		repoRoot := t.TempDir()
+		runGit := func(args ...string) {
+			t.Helper()
+			cmd := exec.Command("git", append([]string{"-C", repoRoot}, args...)...)
+			cmd.Env = append(os.Environ(),
+				"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
+				"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com",
+			)
+			out, err := cmd.CombinedOutput()
+			require.NoError(t, err, "git %v failed: %s", args, string(out))
+		}
+		runGit("init")
+		vaultRoot := filepath.Join(repoRoot, "docs", "vault")
+		require.NoError(t, writeFixtureFiles(vaultRoot, map[string]string{
+			".rhizome/config.yml": "notes:\n  includes: ['notes/*.md']\n",
+			"notes/a.md":          "# A\n\nSee [[Missing]].\n",
+		}))
+		runGit("add", "docs/vault/notes/a.md", "docs/vault/.rhizome/config.yml")
+		runGit("commit", "-m", "initial")
+
+		store := openTestStore(t, vaultRoot)
+		vaultDef := obsidian.VaultDefinition{Path: vaultRoot, Links: obsidian.LinkTypeBoth}
+		meta := testNoteMetadata(t)
+		_, err := meta.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
+		require.NoError(t, err)
+
+		fp1, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+		require.NoError(t, err)
+
+		// Staging a file changes .git/index without changing HEAD.
+		require.NoError(t, writeFixtureFiles(repoRoot, map[string]string{"staged.txt": "hello\n"}))
+		runGit("add", "staged.txt")
+		fp2, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+		require.NoError(t, err)
+		require.NotEqual(t, fp1.InternalFilesDigest, fp2.InternalFilesDigest)
+		require.NotEqual(t, fp1.Digest, fp2.Digest)
+
+		// Flipping shallow status via .git/shallow changes digest without changing HEAD.
+		require.NoError(t, os.WriteFile(filepath.Join(repoRoot, ".git", "shallow"), []byte("0000000000000000000000000000000000000000\n"), 0o644))
+		fp3, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+		require.NoError(t, err)
+		require.NotEqual(t, fp2.InternalFilesDigest, fp3.InternalFilesDigest)
+		require.NotEqual(t, fp2.Digest, fp3.Digest)
+	})
+
+	t.Run("code.scan files when code indexing is disabled", func(t *testing.T) {
+		files := map[string]string{
+			".rhizome/config.yml":              "notes:\n  includes: ['notes/*.md']\ncode:\n  enabled: false\n  scan: ['scripts/*.sh']\nvalidation:\n  brokenLinks:\n    placeholders: strict\n",
+			".rhizome/ontology/schema.graphql": "type Doc @node(paths: [\"notes/*.md\"]) { title: String }\n",
+			"notes/a.md":                       "# A\n",
+			"scripts/check.sh":                 "#!/bin/sh\necho one\n",
+		}
+		root, vaultDef, store, _ := setupIndexedFingerprintVault(t, files)
+		meta := testNoteMetadata(t)
+		fp1, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
 		require.NoError(t, err)
 
 		require.NoError(t, writeFixtureFiles(root, map[string]string{
-			"README.txt":            "unrelated file\n",
+			"scripts/check.sh": "#!/bin/sh\n# [[notes/a#^blk1]]\n",
+		}))
+		fp2, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+		require.NoError(t, err)
+		require.NotEqual(t, fp1.InternalFilesDigest, fp2.InternalFilesDigest)
+		require.NotEqual(t, fp1.Digest, fp2.Digest)
+	})
+
+	t.Run("ontology_readiness invalidation", func(t *testing.T) {
+		_, vaultDef, store, _ := setupIndexedFingerprintVault(t, baseFiles)
+		meta := testNoteMetadata(t)
+		fp1, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+		require.NoError(t, err)
+
+		_, err = store.DB().ExecContext(ctx, `DELETE FROM ontology_readiness`)
+		require.NoError(t, err)
+		fp2, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+		require.NoError(t, err)
+		require.NotEqual(t, fp1.SchemaDigest, fp2.SchemaDigest)
+		require.NotEqual(t, fp1.Digest, fp2.Digest)
+	})
+
+	t.Run("unrelated dotfiles and mtime-only touches keep fingerprint unchanged", func(t *testing.T) {
+		root, vaultDef, store, _ := setupIndexedFingerprintVault(t, baseFiles)
+		meta := testNoteMetadata(t)
+		fp1, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
+		require.NoError(t, err)
+
+		require.NoError(t, writeFixtureFiles(root, map[string]string{
+			".DS_Store":             "finder metadata\n",
 			".rhizome/runtime.json": `{"pid":123}`,
 		}))
 		notePath := filepath.Join(root, "notes", "a.md")
 		future := time.Now().Add(5 * time.Second)
 		require.NoError(t, os.Chtimes(notePath, future, future))
 
-		fp2, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store})
+		fp2, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: vaultDef, Store: store, NoteMetadata: meta})
 		require.NoError(t, err)
 		require.Equal(t, fp1, fp2)
 	})
@@ -156,20 +287,46 @@ func TestComputeInputFingerprintMatchesAcrossDistinctRootsAndRuntimeModes(t *tes
 	_, defB, storeB, _ := setupIndexedFingerprintVault(t, files)
 
 	// Runtime-populated (indexing path) vs store-only (RefreshCoordinator path) must agree.
-	runtimeA, err := ontologytest.Publish(ctx, testNoteMetadata(t), defA, &obsidian.Note{}, storeA)
+	meta := testNoteMetadata(t)
+	runtimeA, err := ontologytest.Publish(ctx, meta, defA, &obsidian.Note{}, storeA)
 	require.NoError(t, err)
-	fpWithRuntime, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: defA, Store: storeA, Runtime: runtimeA})
+	fpWithRuntime, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: defA, Store: storeA, Runtime: runtimeA, NoteMetadata: meta})
 	require.NoError(t, err)
-	fpStoreOnly, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: defA, Store: storeA})
+	fpStoreOnly, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: defA, Store: storeA, NoteMetadata: meta})
 	require.NoError(t, err)
 	require.Equal(t, fpWithRuntime, fpStoreOnly, "indexing and live refresh must produce identical fingerprints")
 
 	// Identical content in a different vault root must produce the same ConfigIdentity and SchemaIdentity.
-	fpOtherRoot, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: defB, Store: storeB})
+	fpOtherRoot, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{VaultDef: defB, Store: storeB, NoteMetadata: meta})
 	require.NoError(t, err)
 	require.Equal(t, fpStoreOnly.Digest, fpOtherRoot.Digest, "ConfigIdentity must not depend on absolute root %s", rootA)
 	require.Equal(t, fpStoreOnly.SchemaIdentity, fpOtherRoot.SchemaIdentity)
 	require.Equal(t, fpStoreOnly.SelectedChecks, fpOtherRoot.SelectedChecks)
+}
+
+func TestComputeInputFingerprintAgreesWithInvalidSchema(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	require.NoError(t, writeFixtureFiles(root, map[string]string{
+		".rhizome/config.yml":              "notes:\n  includes: ['notes/*.md']\nvalidation:\n  brokenLinks:\n    placeholders: strict\n",
+		".rhizome/ontology/schema.graphql": "type Broken { missing_brace\n",
+		"notes/a.md":                       "# A\n",
+	}))
+	store := openTestStore(t, root)
+	vaultDef := obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth}
+	meta := testNoteMetadata(t)
+	_, err := meta.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+
+	fpIndexing, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{
+		VaultDef: vaultDef, Store: store, NoteMetadata: meta,
+	})
+	require.NoError(t, err)
+	fpLive, err := ComputeInputFingerprint(ctx, InputFingerprintOptions{
+		VaultDef: vaultDef, Store: store, NoteMetadata: meta,
+	})
+	require.NoError(t, err)
+	require.Equal(t, fpIndexing, fpLive)
 }
 
 func TestSnapshotReusableRules(t *testing.T) {
@@ -234,32 +391,41 @@ func TestSnapshotReusableRules(t *testing.T) {
 	}
 }
 
-func TestVerifyCarriedPathsCurrent(t *testing.T) {
-	ctx := context.Background()
+func TestDiskNotesMatchStore(t *testing.T) {
+	ctx := t.Context()
 	root, vaultDef, store, _ := setupIndexedFingerprintVault(t, map[string]string{
-		".rhizome/config.yml": "notes:\n  includes: ['notes/*.md']\n",
-		"notes/a.md":          "# A\n",
+		".rhizome/config.yml": "notes:\n  includes: ['notes/*.md']\nvalidation:\n  brokenLinks:\n    placeholders: strict\n",
+		"notes/a.md":          "# A\n\nBody.\n",
 	})
 	meta := testNoteMetadata(t)
 
-	// Unrelated non-note path and unchanged persisted note stay current.
-	require.NoError(t, writeFixtureFiles(root, map[string]string{"README.txt": "hello\n"}))
-	ok, err := VerifyCarriedPathsCurrent(ctx, meta, vaultDef, store, []string{"README.txt", "notes/a.md"})
+	matched, err := DiskNotesMatchStore(ctx, meta, vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
-	require.True(t, ok)
+	require.True(t, matched)
 
-	// Modifying a persisted note on disk without re-indexing returns false.
-	require.NoError(t, writeFixtureFiles(root, map[string]string{"notes/a.md": "# A changed\n"}))
-	ok, err = VerifyCarriedPathsCurrent(ctx, meta, vaultDef, store, []string{"notes/a.md"})
+	// Mtime-only touch with identical bytes must still match.
+	notePath := filepath.Join(root, "notes", "a.md")
+	future := time.Now().Add(5 * time.Second)
+	require.NoError(t, os.Chtimes(notePath, future, future))
+	matched, err = DiskNotesMatchStore(ctx, meta, vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
-	require.False(t, ok)
+	require.True(t, matched)
 
-	// Restore notes/a.md; creating a new note matching VaultDef returns false.
-	require.NoError(t, writeFixtureFiles(root, map[string]string{
-		"notes/a.md": "# A\n",
-		"notes/b.md": "# B\n",
-	}))
-	ok, err = VerifyCarriedPathsCurrent(ctx, meta, vaultDef, store, []string{"notes/b.md"})
+	// Content mutation before SQLite reindex must fail the disk match.
+	require.NoError(t, os.WriteFile(notePath, []byte("# A\n\nSee [[Missing]].\n"), 0o644))
+	matched, err = DiskNotesMatchStore(ctx, meta, vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
-	require.False(t, ok)
+	require.False(t, matched)
+
+	// Restoring original content matches again; adding or deleting a note mismatches.
+	require.NoError(t, os.WriteFile(notePath, []byte("# A\n\nBody.\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "b.md"), []byte("# B\n"), 0o644))
+	matched, err = DiskNotesMatchStore(ctx, meta, vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+	require.False(t, matched)
+	require.NoError(t, os.Remove(filepath.Join(root, "notes", "b.md")))
+	require.NoError(t, os.Remove(notePath))
+	matched, err = DiskNotesMatchStore(ctx, meta, vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+	require.False(t, matched)
 }
