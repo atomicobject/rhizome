@@ -324,10 +324,12 @@ func (s *Service) loadIgnorePatterns() {
 	s.mu.RUnlock()
 	matcher := ignore.LoadUnifiedMatcher(s.vaultPath, excludes)
 	hardMatcher := ignore.LoadUnifiedMatcher(s.vaultPath, nil)
+	ignoreDigest := selectionIgnoreFilesDigest(s.vaultPath)
 	s.mu.Lock()
 	if s.selectionVersion == selectionVersion {
 		s.ignoreMatcher = matcher
 		s.hardIgnoreMatcher = hardMatcher
+		s.selectionIgnoreDigest = ignoreDigest
 	}
 	s.mu.Unlock()
 }

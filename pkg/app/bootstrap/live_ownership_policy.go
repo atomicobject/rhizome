@@ -2,10 +2,14 @@ package bootstrap
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
@@ -191,11 +195,78 @@ func liveCacheSelectionPolicy(vaultDef obsidian.VaultDefinition, runtime notefor
 		UserExcludes: vaultDef.Excludes,
 		Admit:        func(path paths.NotePath) bool { return admit(path, nil) },
 		AdmitForRead: admit,
+		Key:          liveCacheSelectionPolicyKey(vaultDef, runtime, codeCfg, roots),
 	}
 	if vaultDef.IsCollection() {
 		policy.DiscoverFiles = func() ([]string, error) { return obsidian.DiscoverFiles(vaultDef) }
 	}
 	return policy, nil
+}
+
+func liveCacheSelectionPolicyKey(vaultDef obsidian.VaultDefinition, runtime noteformat.Runtime, codeCfg codeanchor.Config, roots []paths.AbsPath) string {
+	sum := sha256.New()
+	writePart := func(s string) {
+		_, _ = sum.Write([]byte(strconv.Itoa(len(s))))
+		_, _ = sum.Write([]byte{':'})
+		_, _ = sum.Write([]byte(s))
+		_, _ = sum.Write([]byte{0})
+	}
+	basePath := filepath.Clean(vaultDef.BasePath())
+	writePart("v1")
+	writePart(basePath)
+	writePart(strconv.FormatBool(vaultDef.IsCollection()))
+	writePart(strconv.Itoa(len(vaultDef.Includes)))
+	for _, pattern := range vaultDef.Includes {
+		writePart(pattern)
+	}
+	writePart(strconv.Itoa(len(vaultDef.Excludes)))
+	for _, pattern := range vaultDef.Excludes {
+		writePart(pattern)
+	}
+	writePart(strconv.Itoa(len(roots)))
+	for _, root := range roots {
+		writePart(root.String())
+	}
+	writePart(strconv.FormatBool(codeCfg.AutomaticScope))
+	disabled := make([]string, 0, len(codeCfg.DisabledLanguages))
+	for _, lang := range codeCfg.DisabledLanguages {
+		disabled = append(disabled, string(lang))
+	}
+	sort.Strings(disabled)
+	writePart(strconv.Itoa(len(disabled)))
+	for _, lang := range disabled {
+		writePart(lang)
+	}
+	registry := runtime.Registry()
+	ids := registry.IDs()
+	writePart(strconv.Itoa(len(ids)))
+	for _, id := range ids {
+		provider, ok := registry.Provider(id)
+		if !ok {
+			continue
+		}
+		desc := provider.Descriptor()
+		writePart(string(desc.ID))
+		writePart(desc.ProviderVersion)
+		writePart(desc.ProjectionVersion)
+		writePart(string(desc.OwnershipPolicy))
+		writePart(strconv.FormatBool(runtime.CanProject(desc.ID)))
+		writePart(strconv.Itoa(len(desc.Extensions)))
+		for _, ext := range desc.Extensions {
+			writePart(ext)
+		}
+	}
+	for _, rel := range []string{filepath.Join(".rhizome", "ignore"), ".obsidianignore", ".gitignore"} {
+		data, err := os.ReadFile(filepath.Join(basePath, rel))
+		writePart(rel)
+		if err != nil {
+			writePart("missing")
+			continue
+		}
+		writePart("present")
+		writePart(string(data))
+	}
+	return hex.EncodeToString(sum.Sum(nil))
 }
 
 func liveCodeRoots(vaultPath string, codeCfg codeanchor.Config) []paths.AbsPath {

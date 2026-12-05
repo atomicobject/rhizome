@@ -394,3 +394,59 @@ func TestRefreshCancellationRequeuesDrainedEventsBeneathNewerEvents(t *testing.T
 	require.True(t, ok, "a.md exists on disk and must stay cached")
 	require.Equal(t, "# a recreated", entry.Content)
 }
+
+func TestReplaceSelectionPolicyUnchangedPreservesFreshness(t *testing.T) {
+	root := t.TempDir()
+	writeCacheFile(t, root, "note.md", "# Note")
+
+	policy := SelectionPolicy{
+		DiscoverFiles: func() ([]string, error) { return []string{"note.md"}, nil },
+		Admit:         func(path paths.NotePath) bool { return path.String() == "note.md" },
+		UserExcludes:  []string{"private/**"},
+		Key:           "policy-v1",
+	}
+	svc, err := NewService(root, Options{
+		DiscoverFiles: policy.DiscoverFiles,
+		AdmitNote:     policy.Admit,
+		UserExcludes:  policy.UserExcludes,
+		SelectionKey:  policy.Key,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = svc.Close() })
+	require.NoError(t, svc.EnsureReady(context.Background()))
+
+	// Equal policy (same key, user excludes, and ignore files) must not flip stale.
+	svc.ReplaceSelectionPolicy(SelectionPolicy{
+		DiscoverFiles: func() ([]string, error) { return []string{"note.md"}, nil },
+		Admit:         func(path paths.NotePath) bool { return path.String() == "note.md" },
+		UserExcludes:  []string{"private/**"},
+		Key:           "policy-v1",
+	})
+	require.False(t, svc.HasPendingWork(0))
+	require.Zero(t, svc.Metrics().StaleCount)
+	require.Zero(t, svc.Metrics().ResyncCount)
+
+	// Changing key flips stale and triggers resync.
+	svc.ReplaceSelectionPolicy(SelectionPolicy{
+		DiscoverFiles: func() ([]string, error) { return []string{"note.md"}, nil },
+		Admit:         func(path paths.NotePath) bool { return path.String() == "note.md" },
+		UserExcludes:  []string{"private/**"},
+		Key:           "policy-v2",
+	})
+	require.True(t, svc.HasPendingWork(0))
+	require.Equal(t, uint64(1), svc.Metrics().StaleCount)
+	waitResynced(t, svc)
+	require.Equal(t, uint64(1), svc.Metrics().ResyncCount)
+
+	// Changing .rhizome/ignore flips stale even when Key and UserExcludes match.
+	writeCacheFile(t, root, ".rhizome/ignore", "ignored/**\n")
+	svc.ReplaceSelectionPolicy(SelectionPolicy{
+		DiscoverFiles: func() ([]string, error) { return []string{"note.md"}, nil },
+		Admit:         func(path paths.NotePath) bool { return path.String() == "note.md" },
+		UserExcludes:  []string{"private/**"},
+		Key:           "policy-v2",
+	})
+	require.Equal(t, uint64(2), svc.Metrics().StaleCount)
+	waitResynced(t, svc)
+	require.Equal(t, uint64(2), svc.Metrics().ResyncCount)
+}
