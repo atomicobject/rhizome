@@ -1085,3 +1085,30 @@ func TestResyncCoveredByRecrawlAnotherReaderCompleted(t *testing.T) {
 	waitResynced(t, svc)
 	require.True(t, svc.ResyncCovered(next))
 }
+
+func TestDirtyRefreshRereadsSameSizePreservedMtimeRewrite(t *testing.T) {
+	tmp := t.TempDir()
+	notePath := filepath.Join(tmp, "Note.md")
+	require.NoError(t, os.WriteFile(notePath, []byte("#old\n"), 0o644))
+	svc, err := NewService(tmp, Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = svc.Close() })
+	require.NoError(t, svc.EnsureReady(context.Background()))
+	entry, ok := svc.Entry("Note.md")
+	require.True(t, ok)
+	require.Equal(t, "#old\n", entry.Content)
+
+	// Rewrite after warmup with identical byte length and preserved mtime.
+	require.NoError(t, os.WriteFile(notePath, []byte("#new\n"), 0o644))
+	require.NoError(t, os.Chtimes(notePath, entry.ModTime, entry.ModTime))
+
+	svc.MarkDirty("Note.md", DirtyModified)
+	result, err := svc.RefreshWithResult(context.Background())
+	require.NoError(t, err)
+	require.Contains(t, result.Changed, "Note.md")
+
+	updated, ok := svc.Entry("Note.md")
+	require.True(t, ok)
+	require.Equal(t, "#new\n", updated.Content)
+	require.Equal(t, []string{"new"}, updated.Tags)
+}

@@ -3,9 +3,12 @@ package cache
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -28,9 +31,13 @@ type SelectionPolicy struct {
 	UserExcludes []string
 	// Key uniquely summarizes the inputs that produced DiscoverFiles and Admit.
 	// When both the active and replacement policies supply equal non-empty Keys
-	// (and UserExcludes and root ignore files are unchanged),
+	// (and UserExcludes and effective ignore files are unchanged),
 	// ReplaceSelectionPolicy leaves cache freshness untouched.
 	Key string
+	// IgnoreDigest optionally supplies a precomputed SelectionIgnoreDigest for
+	// this policy so callers that already folded ignore files into Key do not
+	// walk the tree twice.
+	IgnoreDigest string
 
 	defaultAdmit bool
 }
@@ -60,23 +67,75 @@ func selectionPolicyEqual(current, next SelectionPolicy) bool {
 		current.defaultAdmit && next.defaultAdmit
 }
 
-func selectionIgnoreFilesDigest(vaultPath string) string {
+// SelectionIgnoreDigest hashes the effective ignore inputs loaded by the
+// unified ignore matcher: .rhizome/ignore, .obsidianignore, and every root or
+// nested .gitignore in non-ignored directories (including include-boundary
+// subtrees). Both cache policy checks and live ownership selection share it.
+func SelectionIgnoreDigest(vaultPath string, userExcludes []string) string {
+	root := filepath.Clean(vaultPath)
+	if vp, err := paths.NewVaultPaths(root); err == nil && vp.Root() != "" {
+		root = vp.Root()
+	}
 	sum := sha256.New()
-	for _, rel := range []string{
-		filepath.Join(".rhizome", "ignore"),
-		".obsidianignore",
-		".gitignore",
-	} {
-		data, err := os.ReadFile(filepath.Join(vaultPath, rel))
-		_, _ = sum.Write([]byte(rel))
+	writePart := func(s string) {
+		_, _ = sum.Write([]byte(strconv.Itoa(len(s))))
+		_, _ = sum.Write([]byte{':'})
+		_, _ = sum.Write([]byte(s))
 		_, _ = sum.Write([]byte{0})
+	}
+	writeFile := func(rel string, abs string) {
+		writePart(rel)
+		data, err := os.ReadFile(abs)
 		if err != nil {
-			_, _ = sum.Write([]byte{0})
-			continue
+			writePart("missing")
+			return
 		}
-		_, _ = sum.Write([]byte{1})
-		_, _ = sum.Write(data)
-		_, _ = sum.Write([]byte{0})
+		writePart("present")
+		writePart(string(data))
+	}
+	writePart("ignore-v2")
+	writeFile(".rhizome/ignore", filepath.Join(root, ".rhizome", "ignore"))
+	writeFile(".obsidianignore", filepath.Join(root, ".obsidianignore"))
+
+	matcher := ignore.LoadUnifiedMatcher(root, userExcludes)
+	var gitignores []string
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			if d != nil && d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if path == root {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		relSlash := filepath.ToSlash(rel)
+		if d.IsDir() {
+			name := d.Name()
+			if name == ".git" || name == ".rhizome" {
+				return filepath.SkipDir
+			}
+			if matcher != nil && matcher.IsIgnoredShallow(relSlash, true) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Name() == ".gitignore" {
+			gitignores = append(gitignores, relSlash)
+		}
+		return nil
+	})
+	sort.Strings(gitignores)
+	writePart(strconv.Itoa(len(gitignores)))
+	for _, rel := range gitignores {
+		writeFile(rel, filepath.Join(root, filepath.FromSlash(rel)))
 	}
 	return hex.EncodeToString(sum.Sum(nil))
 }
@@ -118,7 +177,10 @@ func (s *Service) discoveryFunc() FileDiscoveryFunc {
 // the new policy rejects and discovering newly selected paths.
 func (s *Service) ReplaceSelectionPolicy(policy SelectionPolicy) {
 	policy = normalizeSelectionPolicy(policy)
-	ignoreDigest := selectionIgnoreFilesDigest(s.vaultPath)
+	ignoreDigest := policy.IgnoreDigest
+	if ignoreDigest == "" {
+		ignoreDigest = SelectionIgnoreDigest(s.vaultPath, policy.UserExcludes)
+	}
 	s.mu.RLock()
 	unchanged := selectionPolicyEqual(s.selection, policy) && s.selectionIgnoreDigest == ignoreDigest
 	s.mu.RUnlock()

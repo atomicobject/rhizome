@@ -35,14 +35,14 @@ type fullDiscoveryStamps struct {
 	stampCodeVersions   bool
 }
 
-func inspectFullDiscoveryStamps(ctx context.Context, request Request, store *sqlite.Store) (fullDiscoveryStamps, error) {
+func inspectFullDiscoveryStamps(ctx context.Context, request Request, store *sqlite.Store, hasPersistedCode bool) (fullDiscoveryStamps, error) {
 	var stamps fullDiscoveryStamps
 	if request.ParserConfigHash != "" {
 		stored, present, err := store.GetMetadata(ctx, sqlite.MetaKeyParserConfigHash)
 		if err != nil {
 			return stamps, fmt.Errorf("read parser configuration hash: %w", err)
 		}
-		stamps.parserConfigChanged = present && stored != request.ParserConfigHash
+		stamps.parserConfigChanged = (!present && hasPersistedCode) || (present && stored != request.ParserConfigHash)
 		stamps.stampParserConfig = !present || stored != request.ParserConfigHash
 	}
 	if request.ScopeConfigHash != "" {
@@ -135,9 +135,9 @@ func ontologyProviderHashChanged(ctx context.Context, store *sqlite.Store, provi
 
 type hashFirstScan struct {
 	changedPaths      []string
+	directSavedPaths  []string
 	sourceTouches     []sqlite.NoteSourceTouch
 	unchangedCode     int
-	seenCodePaths     []string
 	unchangedMarkdown int
 }
 
@@ -181,10 +181,15 @@ func detectChangedPaths(
 			return hashFirstScan{}, fmt.Errorf("load persisted code file states: %w", err)
 		}
 	}
+	staleEmbeddings, err := staleOntologyEmbeddingPaths(ctx, store)
+	if err != nil {
+		return hashFirstScan{}, fmt.Errorf("load stale ontology embedding paths: %w", err)
+	}
 
 	type checkOutcome struct {
 		path          string
 		changed       bool
+		directSaved   bool
 		touch         *sqlite.NoteSourceTouch
 		unchangedCode bool
 		unchangedMD   bool
@@ -212,10 +217,11 @@ func detectChangedPaths(
 				c := toCheck[idx]
 				path := c.Path.String()
 				if c.Owner == notediscovery.Note {
-					changed, touch := checkNoteCandidateChanged(c, baseline, formats)
+					changed, directSaved, touch := checkNoteCandidateChanged(c, baseline, formats, staleEmbeddings)
 					outcomes[idx] = checkOutcome{
 						path:        path,
 						changed:     changed,
+						directSaved: directSaved,
 						touch:       touch,
 						unchangedMD: !changed && c.Provider == noteownership.MarkdownFormatID,
 					}
@@ -239,6 +245,9 @@ func detectChangedPaths(
 	for _, out := range outcomes {
 		if out.changed {
 			scan.changedPaths = append(scan.changedPaths, out.path)
+			if out.directSaved {
+				scan.directSavedPaths = append(scan.directSavedPaths, out.path)
+			}
 			continue
 		}
 		if out.touch != nil {
@@ -246,14 +255,13 @@ func detectChangedPaths(
 		}
 		if out.unchangedCode {
 			scan.unchangedCode++
-			scan.seenCodePaths = append(scan.seenCodePaths, out.path)
 		}
 		if out.unchangedMD {
 			scan.unchangedMarkdown++
 		}
 	}
 	sort.Strings(scan.changedPaths)
-	sort.Strings(scan.seenCodePaths)
+	sort.Strings(scan.directSavedPaths)
 	sort.Slice(scan.sourceTouches, func(i, j int) bool {
 		return scan.sourceTouches[i].Path < scan.sourceTouches[j].Path
 	})
@@ -271,55 +279,58 @@ func checkNoteCandidateChanged(
 	c noteownership.Candidate,
 	baseline notemeta.PublishedBaseline,
 	formats noteformat.Runtime,
-) (bool, *sqlite.NoteSourceTouch) {
+	staleEmbeddings map[string]struct{},
+) (changed bool, directSaved bool, touch *sqlite.NoteSourceTouch) {
 	path := c.Path.String()
 	row, ok := baseline.Row(path)
 	if !ok {
-		return true, nil
+		return true, false, nil
 	}
 	provider, ok := formats.ProviderForPath(c.Path)
 	if !ok {
-		return true, nil
+		return true, false, nil
 	}
 	desc := provider.Descriptor()
 	if !strings.EqualFold(row.FormatID, string(desc.ID)) ||
 		row.Projection.ProviderVersion != desc.ProviderVersion ||
 		row.Projection.ProjectionVersion != desc.ProjectionVersion ||
 		!noteProjectionStatusCurrent(formats, desc.ID, row.Projection.Status) {
-		return true, nil
-	}
-	if c.Provider == noteownership.MarkdownFormatID &&
-		row.Projection.Status == sqlite.NoteProjectionStatusCurrent &&
-		row.IndexerVersion != anchors.NoteIndexerVersion {
-		return true, nil
+		return true, false, nil
 	}
 	// B09: Always read and SHA-256 hash every note candidate; never skip on mtime/size alone.
 	before, err := os.Stat(c.AbsPath.String())
 	if err != nil || !before.Mode().IsRegular() {
-		return true, nil
+		return true, false, nil
 	}
 	data, err := os.ReadFile(c.AbsPath.String())
 	if err != nil {
-		return true, nil
+		return true, false, nil
 	}
 	after, err := os.Stat(c.AbsPath.String())
 	if err != nil || !after.Mode().IsRegular() ||
 		before.Size() != after.Size() ||
 		!before.ModTime().Equal(after.ModTime()) ||
 		int64(len(data)) != after.Size() {
-		return true, nil
+		return true, false, nil
 	}
 	sum := sha256.Sum256(data)
 	hash := hex.EncodeToString(sum[:])
 	if row.ContentHash != hash || row.Projection.SourceContentHash != hash {
-		return true, nil
+		return true, false, nil
+	}
+	// Direct saves (e.g. validation projection) write notes + ontology rows
+	// without running structural ingestion or scheduling derived work, leaving
+	// notes.indexer_version cleared (or embedding source_content_hash stale).
+	_, embeddingStale := staleEmbeddings[path]
+	if row.IndexerVersion != anchors.NoteIndexerVersion || embeddingStale {
+		return true, true, nil
 	}
 	mtime := after.ModTime().Unix()
 	size := after.Size()
 	if row.Mtime != mtime || row.Size != size {
-		return false, &sqlite.NoteSourceTouch{Path: path, Mtime: mtime, Size: size}
+		return false, false, &sqlite.NoteSourceTouch{Path: path, Mtime: mtime, Size: size}
 	}
-	return false, nil
+	return false, false, nil
 }
 
 func checkCodeCandidateChanged(c noteownership.Candidate, states map[string]sqlite.FileHashState) bool {

@@ -19,7 +19,6 @@ type ingestCandidateSet struct {
 	sources        map[paths.NotePath]noteformat.AuthoredSource
 	unchangedCode  int
 	unchangedNotes int
-	seenCodePaths  []string
 }
 
 func ingestCandidates(snapshot noteownership.Snapshot, plan noteownership.TransitionPlan, affected, fatal map[string]struct{}, onlyAffected bool) ingestCandidateSet {
@@ -32,7 +31,6 @@ func ingestCandidates(snapshot noteownership.Snapshot, plan noteownership.Transi
 		if c.Owner == notediscovery.Code {
 			if onlyAffected && !force {
 				set.unchangedCode++
-				set.seenCodePaths = append(set.seenCodePaths, c.Path.String())
 				continue
 			}
 			set.code = append(set.code, codeintel.FileCandidate{

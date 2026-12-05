@@ -35,7 +35,7 @@ func upsertMetadataNotes(ctx context.Context, tx *sql.Tx, notes []NoteMetadataRo
 		ON CONFLICT(path) DO UPDATE SET
 			title = excluded.title,
 			content_hash = excluded.content_hash,
-			indexer_version = CASE WHEN notes.content_hash = excluded.content_hash THEN notes.indexer_version ELSE '' END,
+			indexer_version = CASE WHEN notes.content_hash = excluded.content_hash AND notes.format_id = excluded.format_id THEN notes.indexer_version ELSE '' END,
 			mtime = excluded.mtime,
 			size = excluded.size,
 			indexed_at = excluded.indexed_at,
@@ -144,4 +144,36 @@ func normalizeNoteProjectionState(state NoteProjectionState, contentHash string,
 		return NoteProjectionState{}, fmt.Errorf("updated_at must not be negative")
 	}
 	return state, nil
+}
+
+// StampNoteIndexerVersion records version on every listed note path that does
+// not already carry it. Structural publication invokes this before ontology
+// readiness certification so non-Markdown and fatal notes carry the same
+// publication marker as ingested Markdown notes.
+func (s *Store) StampNoteIndexerVersion(ctx context.Context, paths []string, version string) error {
+	paths = normalizeNonEmptyStrings(paths)
+	if len(paths) == 0 || strings.TrimSpace(version) == "" {
+		return nil
+	}
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		const batchSize = 400
+		for start := 0; start < len(paths); start += batchSize {
+			end := min(start+batchSize, len(paths))
+			batch := paths[start:end]
+			holders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
+			args := make([]any, 0, len(batch)+2)
+			args = append(args, version)
+			for _, p := range batch {
+				args = append(args, p)
+			}
+			args = append(args, version)
+			if _, err := tx.ExecContext(ctx, fmt.Sprintf(
+				`UPDATE notes SET indexer_version = ? WHERE path IN (%s) AND indexer_version <> ?`,
+				holders,
+			), args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

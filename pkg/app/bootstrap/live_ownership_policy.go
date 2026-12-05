@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -191,11 +190,13 @@ func liveCacheSelectionPolicy(vaultDef obsidian.VaultDefinition, runtime notefor
 		selection, err := selector.SelectCached(paths.RelPath(path), links)
 		return err == nil && selection.Owner == notediscovery.Note && runtime.CanProject(selection.Provider)
 	}
+	ignoreDigest := cache.SelectionIgnoreDigest(vaultDef.BasePath(), vaultDef.Excludes)
 	policy := cache.SelectionPolicy{
 		UserExcludes: vaultDef.Excludes,
 		Admit:        func(path paths.NotePath) bool { return admit(path, nil) },
 		AdmitForRead: admit,
-		Key:          liveCacheSelectionPolicyKey(vaultDef, runtime, codeCfg, roots),
+		Key:          liveCacheSelectionPolicyKey(vaultDef, runtime, codeCfg, roots, ignoreDigest),
+		IgnoreDigest: ignoreDigest,
 	}
 	if vaultDef.IsCollection() {
 		policy.DiscoverFiles = func() ([]string, error) { return obsidian.DiscoverFiles(vaultDef) }
@@ -203,7 +204,7 @@ func liveCacheSelectionPolicy(vaultDef obsidian.VaultDefinition, runtime notefor
 	return policy, nil
 }
 
-func liveCacheSelectionPolicyKey(vaultDef obsidian.VaultDefinition, runtime noteformat.Runtime, codeCfg codeanchor.Config, roots []paths.AbsPath) string {
+func liveCacheSelectionPolicyKey(vaultDef obsidian.VaultDefinition, runtime noteformat.Runtime, codeCfg codeanchor.Config, roots []paths.AbsPath, ignoreDigest string) string {
 	sum := sha256.New()
 	writePart := func(s string) {
 		_, _ = sum.Write([]byte(strconv.Itoa(len(s))))
@@ -256,16 +257,7 @@ func liveCacheSelectionPolicyKey(vaultDef obsidian.VaultDefinition, runtime note
 			writePart(ext)
 		}
 	}
-	for _, rel := range []string{filepath.Join(".rhizome", "ignore"), ".obsidianignore", ".gitignore"} {
-		data, err := os.ReadFile(filepath.Join(basePath, rel))
-		writePart(rel)
-		if err != nil {
-			writePart("missing")
-			continue
-		}
-		writePart("present")
-		writePart(string(data))
-	}
+	writePart(ignoreDigest)
 	return hex.EncodeToString(sum.Sum(nil))
 }
 

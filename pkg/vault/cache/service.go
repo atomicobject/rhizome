@@ -103,7 +103,8 @@ type Options struct {
 	DiscoverFiles FileDiscoveryFunc   // optional custom file discovery (for glob-based vaults)
 	AdmitNote     NoteAdmissionFunc   // optional provider-authorized note admission predicate
 	UserExcludes  []string            // user-specified exclude patterns (will be merged with .obsidianignore)
-	SelectionKey  string              // optional deterministic key for SelectionPolicy equality checks
+	SelectionKey          string              // optional deterministic key for SelectionPolicy equality checks
+	SelectionIgnoreDigest string              // optional precomputed SelectionIgnoreDigest matching SelectionKey
 	CodeRefConfig *coderefs.Config    // optional code reference scanning config (nil = disabled)
 	NoteRuntime   *noteformat.Runtime // optional provider projection runtime
 }
@@ -137,6 +138,10 @@ func NewService(vaultPath string, opts Options) (*Service, error) {
 		}
 	}
 
+	ignoreDigest := opts.SelectionIgnoreDigest
+	if ignoreDigest == "" {
+		ignoreDigest = SelectionIgnoreDigest(vaultPath, opts.UserExcludes)
+	}
 	lifetime, cancel := context.WithCancel(context.Background())
 	svc := &Service{
 		lifetime:  lifetime,
@@ -151,8 +156,9 @@ func NewService(vaultPath string, opts Options) (*Service, error) {
 			Admit:         opts.AdmitNote,
 			UserExcludes:  opts.UserExcludes,
 			Key:           opts.SelectionKey,
+			IgnoreDigest:  ignoreDigest,
 		}),
-		selectionIgnoreDigest: selectionIgnoreFilesDigest(vaultPath),
+		selectionIgnoreDigest: ignoreDigest,
 		noteRuntime:           opts.NoteRuntime,
 	}
 

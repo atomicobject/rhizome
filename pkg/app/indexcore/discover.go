@@ -48,6 +48,15 @@ func Discover(ctx context.Context, request Request, store *sqlite.Store) (result
 	if err != nil {
 		return d, err
 	}
+	if d.FullDiscovery {
+		orphans, err := orphanedDirectSaveNotePaths(ctx, store)
+		if err != nil {
+			return d, err
+		}
+		if len(orphans) > 0 {
+			rawNotes = mergePaths(rawNotes, orphans)
+		}
+	}
 	d.persistedNotes, err = cleanNotePaths(rawNotes)
 	if err != nil {
 		return d, err
@@ -60,6 +69,7 @@ func Discover(ctx context.Context, request Request, store *sqlite.Store) (result
 	if err != nil {
 		return d, err
 	}
+	d.hasPersistedCode = len(codePaths) > 0
 	generation, pending, err := store.PendingOwnershipReconciliation(ctx)
 	if err != nil {
 		return d, err

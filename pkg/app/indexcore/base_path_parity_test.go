@@ -148,7 +148,10 @@ broken: [unterminated
 		return store, cleanup, result
 	}
 
-	storeA, cleanupA, _ := publishVault(t, rootA, false)
+	storeA, cleanupA, initialA := publishVault(t, rootA, false)
+	for _, ticket := range initialA.DerivedWork {
+		require.NoError(t, storeA.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
+	}
 	rowsA := dumpPersistedNoteAndOntologyRows(t, ctx, storeA.DB())
 	stateA, err := storeA.GetNoteMetadataState(ctx)
 	require.NoError(t, err)
@@ -181,10 +184,13 @@ broken: [unterminated
 		require.NotEmpty(t, rowsA[table], "fixture should populate %s", table)
 	}
 
-	// 1. Copy vault + .rhizome/db.sqlite from A to B1 and force a full rebuild;
-	// every persisted note metadata and ontology table must be identical.
-	copyVaultTree(t, rootA, rootBRebuild)
-	storeBRebuild, cleanupBRebuild, _ := publishVault(t, rootBRebuild, true)
+	// 1. Copy vault source files ONLY (no .rhizome/db.sqlite) from A to B1 and
+	// build the index from empty at path B1; every persisted note metadata and
+	// ontology table must be identical to path A.
+	copyVaultTree(t, rootA, rootBRebuild, false)
+	_, dbStatErr := os.Stat(filepath.Join(rootBRebuild, ".rhizome", "db.sqlite"))
+	require.ErrorIs(t, dbStatErr, os.ErrNotExist, "fresh rebuild comparison destination must start from an empty database")
+	storeBRebuild, cleanupBRebuild, _ := publishVault(t, rootBRebuild, false)
 	rowsB := dumpPersistedNoteAndOntologyRows(t, ctx, storeBRebuild.DB())
 	stateBRebuild, err := storeBRebuild.GetNoteMetadataState(ctx)
 	require.NoError(t, err)
@@ -196,9 +202,15 @@ broken: [unterminated
 	require.Equal(t, stateA.NotesHash, stateBRebuild.NotesHash, "note metadata state hash must match across vault base paths")
 
 	// 2. Copy vault + .rhizome/db.sqlite from A to B2 without forcing a rebuild;
-	// copied index must have zero dirty paths, no EnsureIndexed rebuild, and no
-	// bootstrap delta when a single note is edited.
-	copyVaultTree(t, rootA, rootBCopied)
+	// copied index must have zero dirty paths, no EnsureIndexed rebuild, zero
+	// projections on hash-first full publish, and no bootstrap delta when a
+	// single note is edited.
+	copyVaultTree(t, rootA, rootBCopied, true)
+	_, cleanupBCopiedPublish, copiedResult := publishVault(t, rootBCopied, false)
+	require.Empty(t, copiedResult.Notes.ChangedPaths, "copied index at new base path must not rebuild notes on full publish")
+	require.Empty(t, copiedResult.DerivedWork, "copied index at new base path must schedule zero derived tickets")
+	cleanupBCopiedPublish()
+
 	cfgB := anchors.DefaultConfig(rootBCopied)
 	storeBCopied, cleanupBCopied, err := indexstore.Open(rootBCopied, indexstore.Options{Access: indexstore.ReadWrite, Config: &cfgB})
 	require.NoError(t, err)
@@ -227,7 +239,7 @@ broken: [unterminated
 	require.Empty(t, delta.DeletedPaths)
 }
 
-func copyVaultTree(t *testing.T, srcRoot, dstRoot string) {
+func copyVaultTree(t *testing.T, srcRoot, dstRoot string, copyDB bool) {
 	t.Helper()
 	require.NoError(t, filepath.WalkDir(srcRoot, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -242,6 +254,9 @@ func copyVaultTree(t *testing.T, srcRoot, dstRoot string) {
 		}
 		base := filepath.Base(rel)
 		if filepath.Ext(base) == ".lock" || filepath.Ext(base) == ".sqlite-wal" || filepath.Ext(base) == ".sqlite-shm" {
+			return nil
+		}
+		if !copyDB && filepath.Ext(base) == ".sqlite" {
 			return nil
 		}
 		dst := filepath.Join(dstRoot, rel)

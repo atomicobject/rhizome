@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,7 +19,9 @@ import (
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/noteformat/html"
 	"github.com/atomicobject/rhizome/pkg/noteformat/markdown"
+	"github.com/atomicobject/rhizome/pkg/noteformat/structured"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
+	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	sqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
@@ -201,8 +204,9 @@ func TestPublicationExpandsRetiredTargetDependenciesBeforeAcknowledgement(t *tes
 }
 
 type countingIndexCoreProjector struct {
-	inner noteformat.Projector
-	calls *atomic.Int64
+	inner       noteformat.Projector
+	calls       *atomic.Int64
+	fatalMarker string
 }
 
 func (p countingIndexCoreProjector) Descriptor() noteformat.Descriptor {
@@ -211,6 +215,23 @@ func (p countingIndexCoreProjector) Descriptor() noteformat.Descriptor {
 
 func (p countingIndexCoreProjector) Project(source noteformat.AuthoredSource) (noteformat.Projection, error) {
 	p.calls.Add(1)
+	if p.fatalMarker != "" && strings.Contains(string(source.Bytes()), p.fatalMarker) {
+		desc := p.inner.Descriptor()
+		return noteformat.NewProjectionWithFacts(
+			desc.ProviderVersion,
+			desc.ProjectionVersion,
+			noteformat.ProjectionStatusFatal,
+			[]noteformat.Diagnostic{{
+				Code:              "test_fatal",
+				Category:          noteformat.DiagnosticCategorySource,
+				Message:           "simulated fatal projection",
+				Blocking:          true,
+				AffectedOperation: noteformat.DiagnosticOperationProjection,
+			}},
+			desc.Capabilities,
+			noteformat.ProjectionFacts{},
+		)
+	}
 	return p.inner.Project(source)
 }
 
@@ -346,4 +367,253 @@ func TestDirectMetadataUpdateInvalidatesMarkdownIndexerVersionForHashFirstDiscov
 	rowsAfter, err := f.store.CurrentNoteMetadataRowsByPaths(ctx, []string{"notes/untouched.md"})
 	require.NoError(t, err)
 	require.Equal(t, anchors.NoteIndexerVersion, rowsAfter["notes/untouched.md"].IndexerVersion)
+}
+
+func TestFullDiscoveryWithReadyDerivedWorkDoesZeroReprojectionAndPreservesBackoff(t *testing.T) {
+	f, projections := newCountingFixture(t)
+	ctx := context.Background()
+
+	initial := f.publish(t, f.request)
+	for _, ticket := range initial.DerivedWork {
+		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
+	}
+
+	// Simulate an active ready=1 path ticket with retry backoff from a failed
+	// embedding provider. Structural reconciliation is already complete.
+	marked, err := f.store.MarkDerivedDirty(ctx, []anchors.DerivedScope{{Kind: anchors.DerivedNotes, Path: "notes/source.md"}})
+	require.NoError(t, err)
+	require.Len(t, marked, 1)
+	require.NoError(t, f.store.ActivateDerivedWork(ctx, marked))
+	retryAt := time.Now().Add(time.Hour).Truncate(time.Millisecond)
+	require.NoError(t, f.store.RetryDerivedWork(ctx, marked[0], retryAt, true))
+	require.NoError(t, f.store.RetryDerivedWork(ctx, marked[0], retryAt, true))
+
+	var seqBefore int64
+	require.NoError(t, f.store.DB().QueryRowContext(ctx, `SELECT COALESCE(SUM(generation), 0) FROM derived_work_sequence`).Scan(&seqBefore))
+
+	projections.Store(0)
+	_ = f.publish(t, f.request)
+	require.Zero(t, projections.Load(), "ready=1 derived ticket must not force full-scope note re-projection")
+
+	var seqAfter int64
+	require.NoError(t, f.store.DB().QueryRowContext(ctx, `SELECT COALESCE(SUM(generation), 0) FROM derived_work_sequence`).Scan(&seqAfter))
+	require.Equal(t, seqBefore, seqAfter, "ready=1 derived ticket must not be replaced by a new global ticket")
+
+	var gotPath string
+	var gotGen, gotAttempt, gotRetryAt, gotReady int64
+	require.NoError(t, f.store.DB().QueryRowContext(ctx,
+		`SELECT path, generation, attempt, retry_at, ready FROM derived_work WHERE kind = ?`,
+		anchors.DerivedNotes,
+	).Scan(&gotPath, &gotGen, &gotAttempt, &gotRetryAt, &gotReady))
+	require.Equal(t, "notes/source.md", gotPath, "path-scoped ready ticket must not be replaced with global scope")
+	require.Equal(t, marked[0].Generation, gotGen)
+	require.Equal(t, int64(2), gotAttempt, "ticket attempt count must be preserved")
+	require.Equal(t, retryAt.UnixMilli(), gotRetryAt, "ticket retry_at deadline must be preserved")
+	require.Equal(t, int64(1), gotReady)
+}
+
+func TestDirectSaveNonMarkdownFatalAndDeletionConvergeOnHashFirstDiscovery(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	lease, acquired, err := indexlock.TryAcquireLease(root, indexlock.AcquireOptions{Role: "test/direct-save-multi"})
+	require.NoError(t, err)
+	require.True(t, acquired)
+	t.Cleanup(func() { require.NoError(t, lease.Release()) })
+
+	writeFile := func(rel, content string) {
+		t.Helper()
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
+		require.NoError(t, os.WriteFile(abs, []byte(content), 0o600))
+	}
+	writeFile(".rhizome/ontology/schema.graphql", `
+type Service @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["model/services.yaml"], select: "services", key: {field: "id"}, title: ["name", "$key"], space: "selected", logicalKind: "service") {
+  id: ID @field(path: "id")
+  name: String @field(path: "name")
+}
+type Page @node(paths: ["docs/*.html"]) {
+  title: String
+}
+type NoteDoc @node(paths: ["notes/*.md"]) {
+  title: String
+}
+`)
+	writeFile("notes/to-break.md", "---\ntitle: Valid\n---\n# Valid\n\n## Section\nBody text.\n")
+	writeFile("notes/to-delete.md", "# To Delete\n\n## Section\nWill be deleted directly.\n")
+	writeFile("docs/existing.html", "<!doctype html><title>Existing</title><p>Initial HTML</p>")
+	writeFile("model/services.yaml", "services:\n  - id: A\n    name: Alpha\n")
+
+	calls := &atomic.Int64{}
+	registry, err := noteformat.NewRegistry(markdown.New(), html.New(), structured.NewYAML(), structured.NewJSON())
+	require.NoError(t, err)
+	rt, err := noteformat.NewRuntime(
+		registry,
+		countingIndexCoreProjector{inner: markdown.New(), calls: calls, fatalMarker: "FATAL_PROJECTION"},
+		countingIndexCoreProjector{inner: html.New(), calls: calls},
+		countingIndexCoreProjector{inner: structured.NewYAML(), calls: calls},
+		countingIndexCoreProjector{inner: structured.NewJSON(), calls: calls},
+	)
+	require.NoError(t, err)
+	indexer, err := notemeta.NewIndexer(rt)
+	require.NoError(t, err)
+
+	cfg := anchors.DefaultConfig(root)
+	store, cleanup, err := indexstore.Open(root, indexstore.Options{Access: indexstore.ReadWrite, Config: &cfg, Create: true})
+	require.NoError(t, err)
+	t.Cleanup(cleanup)
+	service, _ := codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{
+		VaultPath: root, CodeCfg: cfg, Store: store, IncludeIndexers: true, WriteAccess: true,
+	})
+	writer := indexwriter.New(ctx, indexcore.BindWriterHandlers(indexwriter.Handlers{}, service, store))
+	t.Cleanup(func() { _ = writer.Close() })
+
+	req := indexcore.Request{
+		VaultDefinition: obsidian.VaultDefinition{
+			Root:     root,
+			Includes: []string{"notes/*.md", "docs/*.html", "model/*.yaml"},
+			Links:    obsidian.LinkTypeBoth,
+		},
+		CodeConfig:   cfg,
+		NoteMetadata: indexer,
+	}
+	publishAndAck := func() indexcore.Result {
+		t.Helper()
+		discovery, err := indexcore.Discover(ctx, req, store)
+		require.NoError(t, err)
+		res, err := indexcore.Publish(ctx, lease, req, discovery, service, store, writer, indexcore.PublishOptions{})
+		require.NoError(t, err)
+		require.NoError(t, writer.FlushAndWait(ctx))
+		for _, w := range res.DerivedWork {
+			require.NoError(t, store.AckDerivedWork(ctx, []anchors.DerivedWork{w}))
+		}
+		return res
+	}
+	directSave := func(changed, deleted []string) {
+		t.Helper()
+		delta, err := indexer.BuildPathDelta(ctx, req.VaultDefinition, &obsidian.Note{}, store, changed, deleted)
+		require.NoError(t, err)
+		require.NotNil(t, delta)
+		require.NoError(t, store.ApplyNoteMetadataDelta(ctx, *delta))
+		_, err = ontology.SyncPublishedPaths(ctx, indexer, req.VaultDefinition, &obsidian.Note{}, store, writer, changed, deleted)
+		require.NoError(t, err)
+		require.NoError(t, writer.FlushAndWait(ctx))
+	}
+
+	publishAndAck()
+	// Seed graph scores for to-break.md and to-delete.md so retirement is observable.
+	_, err = store.DB().ExecContext(ctx, `INSERT OR REPLACE INTO graph_doc_scores(doc_path, doc_type, hub, authority, community, inbound, outbound, updated_at) VALUES ('notes/to-break.md', 'note', 1, 1, 'c', 0, 0, 1), ('notes/to-delete.md', 'note', 1, 1, 'c', 0, 0, 1)`)
+	require.NoError(t, err)
+
+	// 1. Direct save adds a new HTML note before watcher processes it.
+	writeFile("docs/added.html", "<!doctype html><title>Added</title><p>Brand new HTML</p>")
+	directSave([]string{"docs/added.html"}, nil)
+	calls.Store(0)
+	htmlRes := publishAndAck()
+	require.Contains(t, htmlRes.Notes.ChangedPaths, "docs/added.html")
+	require.NotEmpty(t, htmlRes.DerivedWork, "newly direct-saved HTML note must schedule derived work")
+	var sawHTMLOntology, sawGraph bool
+	for _, w := range htmlRes.DerivedWork {
+		if w.Kind == anchors.DerivedOntology && w.Path == "docs/added.html" {
+			sawHTMLOntology = true
+		}
+		if w.Kind == anchors.DerivedGraph && w.Path == "" {
+			sawGraph = true
+		}
+	}
+	require.True(t, sawHTMLOntology, "new HTML note must schedule ontology derived ticket")
+	require.True(t, sawGraph, "new HTML note must schedule graph derived ticket")
+
+	// 2. Direct save edits a keyed YAML record field (same key id: A, unchanged structural_fingerprint).
+	writeFile("model/services.yaml", "services:\n  - id: A\n    name: Alpha Updated\n")
+	directSave([]string{"model/services.yaml"}, nil)
+	calls.Store(0)
+	yamlRes := publishAndAck()
+	require.Contains(t, yamlRes.Notes.ChangedPaths, "model/services.yaml")
+	var sawYAMLOntology, sawYAMLGraph bool
+	for _, w := range yamlRes.DerivedWork {
+		if w.Kind == anchors.DerivedOntology && w.Path == "model/services.yaml" {
+			sawYAMLOntology = true
+		}
+		if w.Kind == anchors.DerivedGraph && w.Path == "" {
+			sawYAMLGraph = true
+		}
+	}
+	require.True(t, sawYAMLOntology, "edited YAML record host must schedule ontology derived ticket")
+	require.True(t, sawYAMLGraph, "edited YAML record host must schedule graph derived ticket")
+
+	// 3. Direct save transitions Markdown current -> fatal; stale doc_sections and graph scores must retire.
+	writeFile("notes/to-break.md", "# Broken\n\nFATAL_PROJECTION\n")
+	directSave([]string{"notes/to-break.md"}, nil)
+	rowsAfterDirectFatal, err := store.CurrentNoteMetadataRowsByPaths(ctx, []string{"notes/to-break.md"})
+	require.NoError(t, err)
+	require.Equal(t, sqlite.NoteProjectionStatusFatal, rowsAfterDirectFatal["notes/to-break.md"].Projection.Status)
+	require.Empty(t, rowsAfterDirectFatal["notes/to-break.md"].IndexerVersion)
+	var sectionsBefore int
+	require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT count(*) FROM intel_doc_sections WHERE path = 'notes/to-break.md'`).Scan(&sectionsBefore))
+	require.Positive(t, sectionsBefore)
+	fatalRes := publishAndAck()
+	require.Contains(t, fatalRes.Notes.DeletedPaths, "notes/to-break.md")
+	require.NotEmpty(t, fatalRes.DerivedWork)
+	var sectionsAfterFatal, graphAfterFatal int
+	require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT count(*) FROM intel_doc_sections WHERE path = 'notes/to-break.md'`).Scan(&sectionsAfterFatal))
+	require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT count(*) FROM graph_doc_scores WHERE doc_path = 'notes/to-break.md'`).Scan(&graphAfterFatal))
+	require.Zero(t, sectionsAfterFatal, "current->fatal direct save must retire stale doc_sections")
+	require.Zero(t, graphAfterFatal, "current->fatal direct save must retire stale graph_doc_scores")
+	rowsAfterReconciledFatal, err := store.CurrentNoteMetadataRowsByPaths(ctx, []string{"notes/to-break.md"})
+	require.NoError(t, err)
+	require.Equal(t, sqlite.NoteProjectionStatusFatal, rowsAfterReconciledFatal["notes/to-break.md"].Projection.Status)
+	require.Equal(t, anchors.NoteIndexerVersion, rowsAfterReconciledFatal["notes/to-break.md"].IndexerVersion)
+
+	// 4. Direct save deletes a note; orphaned doc_sections and graph scores must retire.
+	require.NoError(t, os.Remove(filepath.Join(root, "notes", "to-delete.md")))
+	directSave(nil, []string{"notes/to-delete.md"})
+	var orphanSections int
+	require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT count(*) FROM intel_doc_sections WHERE path = 'notes/to-delete.md'`).Scan(&orphanSections))
+	require.Positive(t, orphanSections)
+	delRes := publishAndAck()
+	require.Contains(t, delRes.Notes.DeletedPaths, "notes/to-delete.md")
+	require.NotEmpty(t, delRes.DerivedWork)
+	var sectionsAfterDelete, graphAfterDelete int
+	require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT count(*) FROM intel_doc_sections WHERE path = 'notes/to-delete.md'`).Scan(&sectionsAfterDelete))
+	require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT count(*) FROM graph_doc_scores WHERE doc_path = 'notes/to-delete.md'`).Scan(&graphAfterDelete))
+	require.Zero(t, sectionsAfterDelete, "direct-save deletion must retire orphaned doc_sections")
+	require.Zero(t, graphAfterDelete, "direct-save deletion must retire orphaned graph_doc_scores")
+
+	// 5. Subsequent unchanged full discovery does zero projections and zero tickets.
+	calls.Store(0)
+	quiet := publishAndAck()
+	require.Zero(t, calls.Load(), "settled vault after direct-save reconciliation must do zero projections")
+	require.Empty(t, quiet.DerivedWork, "settled vault must schedule zero derived tickets")
+}
+
+func TestRecordDirectSaveDerivedDebtMarksAndActivatesPathScopedTickets(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+
+	work, err := indexcore.RecordDirectSaveDerivedDebt(ctx, f.lease, f.root, f.store, []string{"notes/source.md"}, []string{"notes/removed.md"})
+	require.NoError(t, err)
+	require.NotEmpty(t, work)
+
+	unready, err := f.store.HasUnreadyDerivedWork(ctx)
+	require.NoError(t, err)
+	require.False(t, unready, "recorded direct-save debt must be activated ready=1")
+
+	pending, err := f.store.PendingDerivedWork(ctx, time.Now().Add(time.Minute), 32)
+	require.NoError(t, err)
+	scopes := make([]anchors.DerivedScope, 0, len(pending))
+	for _, w := range pending {
+		scopes = append(scopes, w.DerivedScope)
+	}
+	require.ElementsMatch(t, []anchors.DerivedScope{
+		{Kind: anchors.DerivedGraph},
+		{Kind: anchors.DerivedCode},
+		{Kind: anchors.DerivedNotes, Path: "notes/source.md"},
+		{Kind: anchors.DerivedNotes, Path: "notes/removed.md"},
+		{Kind: anchors.DerivedOntology, Path: "notes/source.md"},
+		{Kind: anchors.DerivedOntology, Path: "notes/removed.md"},
+	}, scopes)
+
+	empty, err := indexcore.RecordDirectSaveDerivedDebt(ctx, f.lease, f.root, f.store, nil, nil)
+	require.NoError(t, err)
+	require.Empty(t, empty)
 }

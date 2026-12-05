@@ -67,7 +67,7 @@ func (i Indexer) CapturePublishedBaseline(ctx context.Context, vaultDef obsidian
 		return PublishedBaseline{}, err
 	}
 	for _, row := range rows {
-		if !i.projectionCurrentForRow(row) && !publishedFatalProjection(formats, row) && !descriptorOnlyStaleProjection(formats, row) {
+		if !i.projectionCurrentForRow(row) && !settledFatalProjection(formats, row) && !descriptorOnlyStaleProjection(formats, row) {
 			eligible = false
 		}
 	}

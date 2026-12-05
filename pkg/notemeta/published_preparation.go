@@ -219,13 +219,16 @@ func publishedDurableFatalRows(ctx context.Context, store Store, formats notefor
 }
 
 func publishedFatalProjection(formats noteformat.Runtime, row semdb.NoteMetadataRow) bool {
+	return settledFatalProjection(formats, row) && row.ContentHash == ""
+}
+
+func settledFatalProjection(formats noteformat.Runtime, row semdb.NoteMetadataRow) bool {
 	descriptor, selected := selectedProviderDescriptorForRow(formats, row)
 	if !selected || !formats.CanProject(descriptor.ID) {
 		return false
 	}
 	return row.Projection.Status == semdb.NoteProjectionStatusFatal &&
-		row.ContentHash == "" &&
-		row.Projection.SourceContentHash == "" &&
+		row.Projection.SourceContentHash == row.ContentHash &&
 		row.Projection.ProviderVersion == descriptor.ProviderVersion &&
 		row.Projection.ProjectionVersion == descriptor.ProjectionVersion &&
 		row.Projection.DiagnosticCode != "" &&

@@ -217,16 +217,17 @@ func (s *Service) refreshPath(absPath string, force bool) (bool, error) {
 		return s.removePath(rel), nil
 	}
 
-	if !force {
-		if prev != nil && prev.Size == info.Size() && prev.ModTime.Equal(info.ModTime()) {
-			return false, nil
-		}
-	}
-
-	// Single disk read; reuse content for all extractors.
+	// Single disk read; reuse content for all extractors. Compare content bytes
+	// rather than skipping on size+mtime alone so same-size, preserved-mtime
+	// rewrites never leave stale bytes in the cache (invariant B09).
 	content, err := os.ReadFile(absPath)
 	if err != nil {
 		return false, err
+	}
+	if !force {
+		if prev != nil && prev.Size == int64(len(content)) && prev.ModTime.Equal(info.ModTime()) && prev.Content == string(content) {
+			return false, nil
+		}
 	}
 
 	entry, current, err := s.projectEntry(notePath, content, info.ModTime())
@@ -324,7 +325,7 @@ func (s *Service) loadIgnorePatterns() {
 	s.mu.RUnlock()
 	matcher := ignore.LoadUnifiedMatcher(s.vaultPath, excludes)
 	hardMatcher := ignore.LoadUnifiedMatcher(s.vaultPath, nil)
-	ignoreDigest := selectionIgnoreFilesDigest(s.vaultPath)
+	ignoreDigest := SelectionIgnoreDigest(s.vaultPath, excludes)
 	s.mu.Lock()
 	if s.selectionVersion == selectionVersion {
 		s.ignoreMatcher = matcher

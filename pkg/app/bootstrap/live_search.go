@@ -51,11 +51,12 @@ func (rt *LiveRuntime) initPhase1Search() {
 	rt.setNoteSelectionPolicy(selectionPolicy)
 	rt.publishWarmIntelStoreForRead(cacheCodeCfg)
 	cacheOpts := cache.Options{
-		DiscoverFiles: selectionPolicy.DiscoverFiles,
-		AdmitNote:     selectionPolicy.Admit,
-		UserExcludes:  selectionPolicy.UserExcludes,
-		SelectionKey:  selectionPolicy.Key,
-		NoteRuntime:   &rt.noteFormats,
+		DiscoverFiles:         selectionPolicy.DiscoverFiles,
+		AdmitNote:             selectionPolicy.Admit,
+		UserExcludes:          selectionPolicy.UserExcludes,
+		SelectionKey:          selectionPolicy.Key,
+		SelectionIgnoreDigest: selectionPolicy.IgnoreDigest,
+		NoteRuntime:           &rt.noteFormats,
 	}
 	var watchRoots []string
 	if rt.VaultDef.IsCollection() {

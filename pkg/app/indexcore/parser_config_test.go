@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestParserConfigurationStampUpgradesWithoutReparseAndSurvivesFailure(t *testing.T) {
+func TestParserConfigurationMissingStampReparsesExistingCodeOnceAndSurvivesFailure(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	require.NoError(t, os.MkdirAll(filepath.Join(f.root, "src/pkg"), 0755))
@@ -31,14 +31,27 @@ func TestParserConfigurationStampUpgradesWithoutReparseAndSurvivesFailure(t *tes
 	configure([]string{"src"})
 	// Simulate an index written before parser hashes were recorded.
 	f.publish(t, f.request)
+	var fqn string
+	require.NoError(t, f.store.DB().QueryRow(`SELECT fqn FROM symbols WHERE file='src/pkg/util.py' AND kind='func'`).Scan(&fqn))
+	require.Equal(t, "pkg.util.answer", fqn)
+
+	// Change Python root on an unstamped index: missing stamp cannot prove the
+	// existing symbols match, so existing code must reparse once.
+	configure([]string{"src/pkg"})
 	f.request.ParserConfigHash = f.request.CodeConfig.ParserConfigHash()
 	upgraded := f.publish(t, f.request)
-	require.Zero(t, upgraded.Code.Indexed, "an absent parser stamp must not force a reparse")
+	require.Equal(t, 1, upgraded.Code.Indexed, "an absent parser stamp with existing code must reparse once")
+	require.NoError(t, f.store.DB().QueryRow(`SELECT fqn FROM symbols WHERE file='src/pkg/util.py' AND kind='func'`).Scan(&fqn))
+	require.Equal(t, "util.answer", fqn)
 	stored, present, err := f.store.GetMetadata(ctx, sqlite.MetaKeyParserConfigHash)
 	require.NoError(t, err)
 	require.True(t, present)
 	require.Equal(t, f.request.ParserConfigHash, stored)
-	configure([]string{"src/pkg"})
+	second := f.publish(t, f.request)
+	require.Zero(t, second.Code.Indexed, "once stamped, unchanged restart must not reparse")
+
+	// Subsequent root change that fails mid-convergence keeps the old stamp.
+	configure([]string{"src"})
 	f.request.ParserConfigHash = f.request.CodeConfig.ParserConfigHash()
 	discovery, err := indexcore.Discover(ctx, f.request, f.store)
 	require.NoError(t, err)
@@ -54,9 +67,8 @@ func TestParserConfigurationStampUpgradesWithoutReparseAndSurvivesFailure(t *tes
 	require.NoError(t, err)
 	require.True(t, present)
 	require.Equal(t, f.request.ParserConfigHash, stored)
-	var fqn string
 	require.NoError(t, f.store.DB().QueryRow(`SELECT fqn FROM symbols WHERE file='src/pkg/util.py' AND kind='func'`).Scan(&fqn))
-	require.Equal(t, "util.answer", fqn)
+	require.Equal(t, "pkg.util.answer", fqn)
 	unchanged := f.publish(t, f.request)
 	require.Zero(t, unchanged.Code.Indexed, "a successful convergence must not repeat the forced parse")
 }

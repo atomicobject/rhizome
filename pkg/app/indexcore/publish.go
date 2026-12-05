@@ -42,7 +42,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	)
 	if d.FullDiscovery {
 		var err error
-		stamps, err = inspectFullDiscoveryStamps(ctx, request, store)
+		stamps, err = inspectFullDiscoveryStamps(ctx, request, store, d.hasPersistedCode)
 		if err != nil {
 			return result, err
 		}
@@ -58,10 +58,12 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		return result, err
 	}
 
-	hasRecoveryDebt := d.Recovery || (d.FullDiscovery && (d.GraphRecovery || d.CodeRecovery || d.NotesRecovery || d.OntologyRecovery))
+	hasRecoveryDebt := d.Recovery
+	hasReadyDerivedDebt := d.FullDiscovery && (d.GraphRecovery || d.CodeRecovery || d.NotesRecovery || d.OntologyRecovery)
 	forceFullScope := hasRecoveryDebt || request.ForceFullScope || request.ForceMetadata || request.ForceOntology || reparseCode || stamps.scopeConfigChanged
 	ontologyCurrent := false
 	var extraTouches []sqlite.NoteSourceTouch
+	var directSavedPaths []string
 	if d.FullDiscovery && !forceFullScope {
 		baselineEligible := d.baseline.Eligible() && d.baseline.State().LoadedAt > 0
 		if !baselineEligible {
@@ -86,86 +88,10 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		for _, p := range scan.changedPaths {
 			d.affected[p] = struct{}{}
 		}
+		directSavedPaths = scan.directSavedPaths
 		extraTouches = scan.sourceTouches
 		if len(d.affected) == 0 && ontologyCurrent {
-			if len(extraTouches) > 0 {
-				if err := indexingperf.RunPhase(ctx, "sync_note_metadata", func(ctx context.Context) error {
-					if err := writer.SubmitNoteMetadataDelta(ctx, sqlite.NoteMetadataDelta{
-						State:         d.baseline.State(),
-						SourceTouches: extraTouches,
-					}); err != nil {
-						return err
-					}
-					return writer.FlushAndWait(ctx)
-				}); err != nil {
-					return result, err
-				}
-				// Updating notes.mtime/size fires the SQLite trigger that clears
-				// ontology_readiness; re-certify the proof without re-projecting notes.
-				if currentOntologyResult != nil && currentOntologyResult.Schema != nil {
-					if err := indexingperf.RunPhase(ctx, "sync_ontology", func(ctx context.Context) error {
-						var err error
-						currentOntologyResult, err = ontology.SyncPublishedPaths(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, nil, nil)
-						if err != nil {
-							return err
-						}
-						return writer.FlushAndWait(ctx)
-					}); err != nil {
-						return result, fmt.Errorf("certify structural ontology readiness: %w", err)
-					}
-				}
-			}
-			if stamps.stampParserConfig || stamps.stampScopeConfig || stamps.stampCodeVersions {
-				if err := writer.SubmitMaintenance(ctx, func(ctx context.Context) error {
-					if stamps.stampParserConfig {
-						if err := store.SetMetadata(ctx, sqlite.MetaKeyParserConfigHash, request.ParserConfigHash); err != nil {
-							return err
-						}
-					}
-					if stamps.stampScopeConfig {
-						if err := store.SetScopeConfigHash(ctx, request.ScopeConfigHash); err != nil {
-							return err
-						}
-					}
-					if stamps.stampCodeVersions {
-						if err := store.SetIndexerVersion(ctx, anchors.IndexerVersion); err != nil {
-							return err
-						}
-						if err := store.SetReverseIndexVersion(ctx, anchors.ReverseIndexVersion); err != nil {
-							return err
-						}
-						if err := store.SetReverseIndexBackfillComplete(ctx, true); err != nil {
-							return err
-						}
-					}
-					return nil
-				}); err != nil {
-					return result, fmt.Errorf("stamp structural configuration hashes: %w", err)
-				}
-				if err := writer.FlushAndWait(ctx); err != nil {
-					return result, err
-				}
-			}
-			if options.AfterPreparedOwnershipCommit != nil {
-				if err := options.AfterPreparedOwnershipCommit(ctx); err != nil {
-					return result, err
-				}
-			}
-			if options.BeforeIngest != nil {
-				_ = options.BeforeIngest(0, 0)
-			}
-			result.Snapshot = d.Snapshot
-			result.Reconciliation = d.Reconciliation
-			result.Code = codeintel.IndexResult{
-				Unchanged: scan.unchangedCode,
-				SeenPaths: scan.seenCodePaths,
-			}
-			result.Notes = codeintel.NoteIngestResult{
-				Unchanged: scan.unchangedMarkdown,
-			}
-			result.Ontology = currentOntologyResult
-			result.StructuralGeneration = d.Reconciliation.AcknowledgementGeneration()
-			return result, nil
+			return publishHashFirstNoop(ctx, request, d, store, writer, options, stamps, scan, currentOntologyResult, hasReadyDerivedDebt)
 		}
 	}
 	var plan noteownership.TransitionPlan
@@ -299,7 +225,11 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	}
 	deletedNotes, retiredCode := retiredPaths(d.Snapshot)
 	fatal := fatalPaths(plan, preparation)
-	fullMetadata := forceFullScope || request.ForceMetadata
+	retiredFatal, err := retireDirectSavedFatalArtifacts(ctx, &d, writer, fatal)
+	if err != nil {
+		return result, err
+	}
+	fullMetadata := forceFullScope || request.ForceMetadata || retiredFatal
 	for path := range fatal {
 		if _, ok := plan.Source(paths.NotePath(path)); !ok {
 			fullMetadata = true
@@ -377,7 +307,6 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		return result, err
 	}
 	result.Code.Unchanged += candidateSet.unchangedCode
-	result.Code.SeenPaths = append(result.Code.SeenPaths, candidateSet.seenCodePaths...)
 	err = indexingperf.RunPhase(ctx, "ingest_notes", func(ctx context.Context) error {
 		var err error
 		result.Notes, err = codeintel.IngestMarkdownCandidatesWithSources(ctx, service, writer, request.NoteMetadata, vp.Root(), noteCandidates, sources, progress)
@@ -409,7 +338,23 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			return result, err
 		}
 	}
-	result.Notes.ChangedPaths = mergePaths(result.Notes.ChangedPaths, metadataChanges)
+	if stampPaths := publishedNoteStampPaths(d, fullMetadata); len(stampPaths) > 0 {
+		if err := writer.SubmitMaintenance(ctx, func(ctx context.Context) error {
+			return store.StampNoteIndexerVersion(ctx, stampPaths, anchors.NoteIndexerVersion)
+		}); err != nil {
+			return result, fmt.Errorf("stamp note indexer version: %w", err)
+		}
+		if err := writer.FlushAndWait(ctx); err != nil {
+			return result, err
+		}
+	}
+	var directSavedPresent []string
+	for _, p := range directSavedPaths {
+		if _, isFatal := fatal[p]; !isFatal {
+			directSavedPresent = append(directSavedPresent, p)
+		}
+	}
+	result.Notes.ChangedPaths = mergePaths(result.Notes.ChangedPaths, metadataChanges, directSavedPresent)
 	result.Notes.DeletedPaths = mergePaths(result.Notes.DeletedPaths, metadataDeletes, deletedNotes, sortedSet(fatal))
 	result.Notes.Deleted = len(result.Notes.DeletedPaths)
 	ontologyChanged := result.Notes.ChangedPaths
@@ -454,6 +399,15 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	sortDerived(result.DerivedWork)
 	if err := writer.SubmitActivateDerived(ctx, result.DerivedWork); err != nil {
 		return result, err
+	}
+	if hasReadyDerivedDebt {
+		if err := writer.FlushAndWait(ctx); err != nil {
+			return result, err
+		}
+		result.DerivedWork, err = mergeReadyDerivedWork(ctx, store, result.DerivedWork)
+		if err != nil {
+			return result, err
+		}
 	}
 	result.Snapshot = d.Snapshot
 	result.Reconciliation = d.Reconciliation

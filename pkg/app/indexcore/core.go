@@ -68,6 +68,7 @@ type Discovery struct {
 	baseline         notemeta.PublishedBaseline
 	affected         map[string]struct{}
 	persistedNotes   []paths.NotePath
+	hasPersistedCode bool
 	noop             bool
 }
 

@@ -450,3 +450,32 @@ func TestReplaceSelectionPolicyUnchangedPreservesFreshness(t *testing.T) {
 	waitResynced(t, svc)
 	require.Equal(t, uint64(2), svc.Metrics().ResyncCount)
 }
+
+func TestReplaceSelectionPolicyDetectsNestedGitignoreChange(t *testing.T) {
+	root := t.TempDir()
+	writeCacheFile(t, root, "sub/keep.md", "# Keep")
+	writeCacheFile(t, root, "sub/secret.md", "# Secret")
+	writeCacheFile(t, root, "sub/.gitignore", "")
+
+	policy := SelectionPolicy{
+		Key: "nested-policy-v1",
+	}
+	svc, err := NewService(root, Options{SelectionKey: policy.Key})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = svc.Close() })
+	require.NoError(t, svc.EnsureReady(context.Background()))
+	require.True(t, hasCacheEntry(svc, "sub/keep.md"))
+	require.True(t, hasCacheEntry(svc, "sub/secret.md"))
+
+	// Editing a nested .gitignore must invalidate the matcher even when Key matches.
+	writeCacheFile(t, root, "sub/.gitignore", "secret.md\n")
+	svc.ReplaceSelectionPolicy(SelectionPolicy{Key: policy.Key})
+	require.Equal(t, uint64(1), svc.Metrics().StaleCount, "nested .gitignore edit must flip stale")
+	waitResynced(t, svc)
+	require.True(t, hasCacheEntry(svc, "sub/keep.md"))
+	require.False(t, hasCacheEntry(svc, "sub/secret.md"), "reloaded matcher must apply updated nested .gitignore")
+
+	// A repeat call with unchanged nested .gitignore must remain fresh.
+	svc.ReplaceSelectionPolicy(SelectionPolicy{Key: policy.Key})
+	require.Equal(t, uint64(1), svc.Metrics().StaleCount)
+}
