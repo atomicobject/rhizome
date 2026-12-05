@@ -1,0 +1,24 @@
+# Read-only KB navigation and maintenance documents (SPEC-0135 R2). Each type selects the
+# account root and every products/*/ root.
+
+"""A KB map of content: `_moc.md` or a note under `MOCs/`."""
+type MapOfContent @node(paths: ["_moc.md", "MOCs/**/*.md", "products/*/_moc.md", "products/*/MOCs/**/*.md"], propertyCase: AS_DEFINED) @display(group: "Knowledge Base") {
+  """KB authored id; absent and unknown values are preserved without inferred defaults."""
+  kbId: String @field(source: "id")
+  """KB authored abstract; absent and unknown values are preserved without inferred defaults."""
+  abstract: String @field(source: "abstract")
+}
+
+"""A KB submission or finding: Markdown under `_improvements/` that records a `status`, outside `_archive/` and `_pending-attachments/`. Covers nested `<slug>/<slug>.md` submissions, flat `fnd-*.md` findings, and flat submissions."""
+type Submission @node(paths: ["products/*/_improvements/**/*.md"], matches: ["_improvements AND has:status AND NOT _improvements/_archive AND NOT _improvements/_pending-attachments"], propertyCase: AS_DEFINED) @display(group: "Knowledge Base") {
+  """KB authored status, verbatim; an undocumented value is never mapped."""
+  status: String @field(source: "status")
+  """KB authored `type`, verbatim; `finding` marks a finding."""
+  recordType: String @field(source: "type")
+}
+
+"""A KB curation registry, log, or report directly under `.kb/curation/`. The conflict registry keeps its own type; Review lists both as one inventory. Discovery requires an explicit include for the hidden folder."""
+type CurationDocument @node(paths: [".kb/curation/*.md", "products/*/.kb/curation/*.md"], propertyCase: AS_DEFINED) @display(group: "Knowledge Base") {
+  """The authored `updatedAt`. The generated updatedAt record fact is a file modification time, not a curation date."""
+  recordedUpdatedAt: String @field(source: "updatedAt")
+}

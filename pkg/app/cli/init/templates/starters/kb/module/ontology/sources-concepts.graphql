@@ -1,0 +1,79 @@
+"""A KB Markdown source record. Archived files under sources/_raw hold the original evidence."""
+type Source implements KbEvidence & KbEndpoint @node(matches: ["sources/**/*.md AND NOT sources/_raw"], propertyCase: AS_DEFINED) @display(group: "Knowledge Base") {
+  """KB logical source identity; native nodeId and path retain physical identity."""
+  kbId: String @field(source: "id")
+  """KB authored name; absent and unknown values are preserved without inferred defaults."""
+  name: String @field(source: "name")
+  """KB authored headline; absent and unknown values are preserved without inferred defaults."""
+  headline: String @field(source: "headline")
+  """KB authored abstract; absent and unknown values are preserved without inferred defaults."""
+  abstract: String @field(source: "abstract")
+  """KB authored source kind, read from the legacy `format` key when `kind` is absent."""
+  kind: String @field(sources: ["kind", "format"])
+  """The source's recorded date as authored (`sourceDate`, then `meetingDate`, then `date`). Readers treat only an ISO calendar date, optionally with a time, as a date; any other value is an unreadable recorded date. Never a file-name, ingestion, or modification date."""
+  recordedDate: String @field(sources: ["sourceDate", "meetingDate", "date"])
+  """KB authored sourceKind; absent and unknown values are preserved without inferred defaults."""
+  sourceKind: String @field(source: "sourceKind")
+  """KB authored status; absent and unknown values are preserved without inferred defaults."""
+  status: String @field(source: "status")
+  """KB authored ingestedAt; absent and unknown values are preserved without inferred defaults."""
+  ingestedAt: String @field(source: "ingestedAt")
+  """KB authored convertedFrom; absent and unknown values are preserved without inferred defaults."""
+  convertedFrom: String @field(source: "convertedFrom")
+  """KB authored hash; absent and unknown values are preserved without inferred defaults."""
+  hash: String @field(source: "hash")
+  """KB authored sensitivity; absent and unknown values are preserved without inferred defaults."""
+  sensitivity: String @field(source: "sensitivity")
+  """KB authored topics; absent and unknown values are preserved without inferred defaults."""
+  topics: [String!] @field(source: "topics")
+  """KB authored products; absent and unknown values are preserved without inferred defaults."""
+  products: [String!] @field(source: "products")
+  """Logical ids of the claims extracted from this source, in authored order. Extraction history, never evidential support or corroboration. Resolve each id by an exact kbId filter; reference bindings that resolve logical ids natively arrive with the structured-data batch."""
+  extractedAssertionIds: [String!] @field(source: "extractedAssertionIds")
+  """Ordered source path entries; a scalar becomes a one-item list. Native path is the source note address, so the authored path cannot use that reserved GraphQL field name. Blank slots are retained only in frontmatter JSON."""
+  sourcePaths: [String!] @field(source: "path")
+  """KB authored locator_scheme; absent and unknown values are preserved without inferred defaults."""
+  locatorScheme: String @field(source: "locator_scheme")
+  """KB authored speaker_role; absent and unknown values are preserved without inferred defaults."""
+  speakerRole: String @field(source: "speaker_role")
+  """KB authored extracted_by; absent and unknown values are preserved without inferred defaults."""
+  extractedBy: String @field(source: "extracted_by")
+  """Assertions whose notes link this source, anywhere in the note. Candidates for citations; the Sources section decides. Declared, so an omitted `first` returns every row."""
+  linkingAssertions: [Assertion!] @neighbors(direction: INBOUND, type: "Assertion")
+}
+
+"""KB concept membership comes from authored links, never an inferred primary-concept assignment."""
+type Concept implements KbEvidence & KbEndpoint @node(paths: ["concepts/**/*.md"], propertyCase: AS_DEFINED) @display(group: "Knowledge Base") {
+  """KB authored id; absent and unknown values are preserved without inferred defaults."""
+  kbId: String @field(source: "id")
+  """KB authored name; absent and unknown values are preserved without inferred defaults."""
+  name: String @field(source: "name")
+  """KB authored headline; absent and unknown values are preserved without inferred defaults."""
+  headline: String @field(source: "headline")
+  """KB authored abstract; absent and unknown values are preserved without inferred defaults."""
+  abstract: String @field(source: "abstract")
+  """KB authored createdAt; absent and unknown values are preserved without inferred defaults."""
+  createdAt: String @field(source: "createdAt")
+  """KB authored updatedAt; absent and unknown values are preserved without inferred defaults."""
+  updatedAt: String @field(source: "updatedAt")
+  """KB authored aliases; absent and unknown values are preserved without inferred defaults."""
+  aliases: [String!] @field(source: "aliases")
+  """KB authored layers; absent and unknown values are preserved without inferred defaults."""
+  layers: [String!] @field(sources: ["layers", "phases"])
+  """KB authored tags; absent and unknown values are preserved without inferred defaults."""
+  tags: [String!] @field(source: "tags")
+  """KB authored products; absent and unknown values are preserved without inferred defaults."""
+  products: [String!] @field(source: "products")
+  """Only ## Related Concepts; the section's relatedConcepts field excludes incidental links in other sections."""
+  relatedConceptsSection: RelatedConcepts @contains(level: H2, heading: "Related Concepts")
+  """Assertions this concept's note links. Membership is the union with linkingAssertions (SPEC-0135 D1)."""
+  linkedAssertions: [Assertion!] @neighbors(direction: OUTBOUND, type: "Assertion")
+  """Assertions whose notes link this concept."""
+  linkingAssertions: [Assertion!] @neighbors(direction: INBOUND, type: "Assertion")
+}
+
+"""A concept's explicit ## Related Concepts section; these links are relatedness, not support."""
+type RelatedConcepts implements Section @node(locator: EMBEDDED) @display(group: "Knowledge Base") {
+  """Resolved concept links in this section only. Graph membership deduplicates repeated targets."""
+  relatedConcepts: [Concept!] @neighbors(direction: OUTBOUND, type: "Concept", scope: SUBTREE)
+}

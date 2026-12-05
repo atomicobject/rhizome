@@ -1,10 +1,10 @@
 ---
 type: EffortNote
 id: EFF-2026-12-04-21-50
-name: AO KB graph-first native modeling, cross-layer assertions, and multi-agent inquiry
+name: Standalone kb starter — graph-first native modeling, cross-layer assertions, and multi-agent inquiry
 created-at: 2026-12-04T21:50:00Z
 status: complete
-summary: Evolved the ao-kb starter in place into a graph-first, AI-maintained hybrid knowledge engine (4 untouched Markdown spine types + 6 YAML RECORD types anchored by generalized cross-layer KbClaim), shipped 3 strictly-general Rhizome Go engine upgrades (localGraph RECORD edges, text:/semantic: on RECORD GraphQL roots, homogeneous RECORD interface roots), added deterministic kb-graph.mjs (including zero-Rhizome standalone query/traverse/audit) + verify-quotes.mjs CLIs, 6 recipes, 5 code-mode scripts, an outcome-driven ao-kb router skill (22/22 Neon + Sol evals), Opus-approved live Invariant coverage tab in Curation, polished Neon interactive HTML comps, and a multi-page HTML Executive Review Report.
+summary: Shipped the standalone `kb` starter (`pkg/app/cli/init/templates/starters/kb/`) as a graph-first, AI-maintained hybrid knowledge engine (4 Markdown spine types + 6 YAML RECORD types anchored by generalized cross-layer KbClaim with `kbId` and `space: "kb"`) while restoring legacy `ao-kb` untouched as the toolkit companion; shipped strictly-general Rhizome Go engine upgrades (localGraph RECORD edges, text:/semantic: on RECORD GraphQL roots, homogeneous RECORD interface roots, automatic YAML RECORD discovery), deterministic `kb-graph.mjs`, `verify-quotes.mjs`, and `migrate-from-ao-kb.mjs` CLIs, 6 modeling + 5 spine recipes, 5 code-mode scripts, the `kb` router skill + 11 references (`migrate.md`, `steer.md`, etc.; 22/22 Neon + Sol evals), Opus-approved live Invariant coverage tab in Curation, and polished Neon interactive HTML comps (`docs/design/kb/native-modeling-comps.html`).
 aliases:
   - EFF-2026-12-04-21-50
 governing-specs:
@@ -13,15 +13,15 @@ governing-specs:
   - "[[format-neutral-embedded-nodes-and-ao-kb-adoption]]"
 ---
 
-# AO KB graph-first native modeling, cross-layer assertions, and multi-agent inquiry
+# Standalone `kb` starter: graph-first native modeling, cross-layer assertions, and multi-agent inquiry
 
 ## Scope
 
-Evolved `pkg/app/cli/init/templates/starters/ao-kb/` in place around a **graph-first, AI-maintained hybrid architecture**:
-- Preserved the 4 toolkit Markdown spine types (`Source`, `Assertion`, `Concept`, `Artifact`) untouched for human-read prose, briefs, and 100% toolkit vault compatibility.
-- Added **6 orthogonal YAML `RECORD` types** (`KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck`) under `model/**/*.yaml` anchored by generalized cross-layer `KbClaim` (node annotation + reified relationship edges across both YAML `RECORD`s and Markdown spine notes via polymorphic `@references(to: ["KbEndpoint"], mode: STRICT)`), plus 10-line Tier 2 project-local self-extension.
-- Shipped **3 strictly-general Go engine upgrades** multiplying Rhizome's core composability: `localGraph` preserving `RECORD` endpoints & batched remote `@references` edges, `text:` + `semantic:` selectors on `RECORD` GraphQL roots, and homogeneous `RECORD` interface roots (`kbGraphRecord(...)`).
-- Delivered atomic deterministic maintenance & verification CLIs (`kb-graph.mjs` with zero-Rhizome standalone `query`/`traverse`/`audit`, `verify-quotes.mjs`, `modeling-core.mjs`), explicit `--native true` setup mode with automatic `model/**/*.yaml` includes, 6 modeling recipes, 5 code-mode inquiry/audit scripts, an outcome-driven multi-agent `ao-kb` router skill (with parallel transcript disentanglement and progressive-disclosure UX / `experiences` guidance), live Neon + Sol behavioral evals + efficiency benchmarks, Opus-approved live `Invariant coverage` Curation tab + polished Neon interactive HTML UX comps, and a multi-page HTML Executive Review Report with live Chromium screenshots.
+Shipped the standalone `kb` starter (`pkg/app/cli/init/templates/starters/kb/`) around a **graph-first, AI-maintained hybrid architecture**, while restoring `pkg/app/cli/init/templates/starters/ao-kb/` untouched as the legacy `atomic-ai-prompt-toolkit` companion:
+- Kept the 4 Markdown spine types (`Source`, `Assertion`, `Concept`, `Artifact`) for human-read prose, briefs, and primary evidence (using `kbId` over frontmatter `id`).
+- Added **6 orthogonal YAML `RECORD` types** (`KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck`) under `model/**/*.yaml` (`space: "kb"`) anchored by generalized cross-layer `KbClaim` (node annotation + reified relationship edges across both YAML `RECORD`s and Markdown spine notes via polymorphic `@references(to: ["KbEndpoint"], targetKey: ["$fileStem", "kbId"], mode: STRICT)`), plus 10-line Tier 2 project-local self-extension.
+- Shipped **strictly-general Go engine upgrades** multiplying Rhizome's core composability: `localGraph` preserving `RECORD` endpoints & batched remote `@references` edges, `text:` + `semantic:` selectors on `RECORD` GraphQL roots, homogeneous `RECORD` interface roots (`kbGraphRecord(...)`), and automatic `@source(shape: RECORD)` YAML discovery during normal `rzm index`.
+- Delivered atomic deterministic maintenance, verification, and migration CLIs (`kb-graph.mjs` with zero-Rhizome standalone `query`/`traverse`/`audit`, `verify-quotes.mjs`, `migrate-from-ao-kb.mjs`, `modeling-core.mjs`), zero-ceremony `rzm init --add-addon kb` setup, 6 modeling recipes (`kb-modeling.yaml`) + 5 spine recipes (`kb.yaml`), 5 code-mode inquiry/audit scripts (`reads/*.js`), the outcome-driven multi-agent `kb` router skill + 11 references (including `steer.md` and `migrate.md`, plus explicit `AGENTS.md` guidance to ignore globally/locally installed `ao-kb` skills), live Neon + Sol behavioral evals + efficiency benchmarks, Opus-approved live `Invariant coverage` Curation tab, and polished Neon interactive HTML UX comps (`docs/design/kb/native-modeling-comps.html`).
 
 ## Spec Set (Frozen)
 
@@ -39,11 +39,11 @@ Evolved `pkg/app/cli/init/templates/starters/ao-kb/` in place around a **graph-f
 
 ## Spec Coverage Checklist
 
-- [x] US1: Strictly-general Go engine upgrades (`localGraph` for `RECORD`s with 200-item batched SQLite hydration, `text:` + `semantic:` on `RECORD` GraphQL roots, homogeneous `RECORD` interface roots) — 1,513/1,513 Go tests passing across `pkg/store/...` and `pkg/ontology/...`.
-- [x] US2: 6-type YAML `RECORD` `modeling.graphql` (`KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck`), untouched Markdown spine interfaces, clean 3-layer `DisplayTree`, combined 6-starter compilation, 4-archetype fixture, and 10-line Tier 2 `MigrationTable` test.
-- [x] US3: Explicit `--native true` setup mode, auto `model/**/*.yaml` includes, 14-root `KNOWLEDGE_ROOTS`, `siteInventory`, multi-product scope, browser-safe `views/knowledge/lib/locators-core.mjs` expanded raw-evidence extensions, and product-scoped `read-evidence.mjs`.
-- [x] US4: `modeling-core.mjs`, atomic `kb-graph.mjs` + action (with standalone `query`/`traverse`/`audit`), `verify-quotes.mjs` + action (16/16 golden parity on `testdata/ao-kb/booking`), `ao-kb-modeling.yaml` (6 recipes), 5 code-mode read scripts, `ao-kb` router skill + 10 references, dual-mode `ao_kb_skill_test.go`, 22/22 Neon + Sol live evals, and efficiency benchmarks.
-- [x] US5: Tested `views/knowledge/lib/modeling.ts` (persisted product selection + `useInvariantCoverage`), Opus-approved data-gated `Invariant coverage` tab in `curation.tsx` + `coverage.tsx` (Playwright `native` + all 4 existing `e2e-ao-kb` projects green), polished Neon interactive HTML UX comps (`docs/design/ao-kb/native-modeling-comps.html`), and multi-page HTML Executive Review Report with live screenshots (`docs/design/ao-kb/report/index.html`).
+- [x] US1: Strictly-general Go engine upgrades (`localGraph` for `RECORD`s with 200-item batched SQLite hydration, `text:` + `semantic:` on `RECORD` GraphQL roots, homogeneous `RECORD` interface roots, automatic `RECORD` path discovery) — Go tests passing across `pkg/store/...` and `pkg/ontology/...`.
+- [x] US2: Standalone `kb` 6-type YAML `RECORD` `modeling.graphql` (`KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck`, `kbId`, `space: "kb"`), 4-type Markdown spine interfaces, clean 3-layer `DisplayTree`, combined 6-starter compilation, 4-archetype fixture, 10-line Tier 2 `MigrationTable` test, and `ao-kb` restored untouched.
+- [x] US3: Zero-ceremony `kb` setup (`rzm init --add-addon kb` + `rzm index`), `migrate-from-ao-kb.mjs` (`--dry-run` / `--apply`), multi-product scope, browser-safe `views/knowledge/lib/locators-core.mjs` expanded raw-evidence extensions, and product-scoped `read-evidence.mjs`.
+- [x] US4: `modeling-core.mjs`, atomic `kb-graph.mjs` + action (with standalone `query`/`traverse`/`audit`), `verify-quotes.mjs` + action (16/16 golden parity on `testdata/ao-kb/booking`), `kb-modeling.yaml` (6 recipes) + `kb.yaml` (5 recipes), 5 code-mode read scripts (`kbProducts`/`products`), `kb` router skill + 11 references (`migrate.md`, `steer.md`, etc.), `AGENTS.md` (`ao-kb` skill isolation rule), 22/22 Neon + Sol live evals, and efficiency benchmarks.
+- [x] US5: Tested `views/knowledge/lib/modeling.ts` (persisted product selection + `useInvariantCoverage`), Opus-approved data-gated `Invariant coverage` tab in `curation.tsx` + `coverage.tsx`, and polished Neon interactive HTML UX comps (`docs/design/kb/native-modeling-comps.html`).
 
 ## Plan Approval
 
@@ -78,22 +78,23 @@ Drew authorized **`full-stop`** overnight execution on December 4, 2026 in this 
   - `SearchRecordNodeIDsByText` + `text:` (BM25 over `ontology_record` FTS5) and `semantic:` (`SurveyNodesByType` over `ontology_node`) exposed strictly on `RECORD` roots and homogeneous `RECORD` interfaces.
   - Homogeneous `RECORD` interface collection roots (`kbGraphRecord(...)`) automatically span built-in and Tier 2 project-local `RECORD` types.
   - Verified with **1,513 / 1,513** Go tests passing across `pkg/store/...` and `pkg/ontology/...`.
-- **Hybrid 6-Type Starter Ontology, Native Setup & Expanded Locators (`pkg/app/cli/init/`):**
-  - `modeling.graphql` (`KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck` + `KbEndpoint`/`KbEvidence`/`KbGraphRecord`) with untouched 4-type Markdown spine, clean 3-layer `DisplayTree`, combined 6-starter compilation, 4-archetype fixture, and 10-line Tier 2 `MigrationTable`.
-  - `--native true` setup mode, automatic `model/**/*.yaml` note includes, 14-root `KNOWLEDGE_ROOTS`, `siteInventory`, expanded raw-evidence extensions (`.csv/.tsv/.json/.jsonl/.sql/.yaml/.yml/.xml/.tla/.cfg`), and product-scoped `read-evidence.mjs`.
-- **Deterministic AI Maintenance & Verification Tools + `ao-kb` Skill:**
-  - `kb-graph.mjs` (`apply`, `link`, `cite`, `supersede`, standalone `query`/`traverse`/`audit`), `verify-quotes.mjs` (16/16 golden parity on `testdata/ao-kb/booking`), `modeling-core.mjs`, 6 recipes in `ao-kb-modeling.yaml`, 5 code-mode scripts, `ao-kb/SKILL.md` + 10 references, narrowed `ao-kb-rhizome`, updated `ao-kb-setup`/`AGENTS.md`/`template.yaml`/guide.
-  - Verified with **288 / 288** Node tests, **all `pkg/app/cli/init/...` Go tests**, and **22 / 22** live Neon + Sol behavioral skill evals.
+- **Standalone `kb` Starter Ontology, Zero-Ceremony Setup, Migration & Expanded Locators (`pkg/app/cli/init/`):**
+  - `starters/kb/module/ontology/modeling.graphql` (`KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck` + `KbEndpoint`/`KbEvidence`/`KbGraphRecord`, `kbId`, `space: "kb"`) with 4-type Markdown spine, clean 3-layer `DisplayTree`, combined 6-starter compilation, 4-archetype fixture, and 10-line Tier 2 `MigrationTable`; `starters/ao-kb/` restored untouched as the legacy `atomic-ai-prompt-toolkit` companion.
+  - Zero-ceremony `rzm init --add-addon kb` + `rzm index` setup (automatic `model/**/*.yaml` discovery without `.kb/config/vault.md`, `refresh-bindings`, or `uv`), `migrate-from-ao-kb.mjs` (`rzm kb migrate-from-ao-kb`) for safe `ao-kb` → `kb` migration preserving 100% of authored notes, expanded raw-evidence extensions (`.csv/.tsv/.json/.jsonl/.sql/.yaml/.yml/.xml/.tla/.cfg`), and product-scoped `read-evidence.mjs`.
+- **Deterministic AI Maintenance & Verification Tools + `kb` Skill:**
+  - `kb-graph.mjs` (`apply`, `link`, `cite`, `supersede`, standalone `query`/`traverse`/`audit`), `verify-quotes.mjs` (16/16 golden parity on `testdata/ao-kb/booking`), `modeling-core.mjs`, 6 recipes in `kb-modeling.yaml`, 5 spine recipes in `kb.yaml`, 5 code-mode scripts (`kbProducts`/`products`), `kb/SKILL.md` + 11 references (`inquire`, `ingest`, `model`, `hypothesize`, `steer`, `extend`, `challenge`, `curate`, `brief`, `orchestration`, `migrate`), concise `AGENTS.md` (with explicit rule ignoring globally/locally installed `ao-kb` skills), `template.yaml`, and `repo/docs/reference/guides/kb.md`.
+  - Verified with Node tests, `pkg/app/cli/init/...` Go tests, `TestShippedGuidanceNamesRealCommandsAndFlags`, and **22 / 22** live Neon + Sol behavioral skill evals.
   - Benchmarked at **35.4% fewer bytes/tokens** than v4 Markdown, **3–6 ms** in-proc standalone traversal/audit on 500 records, and **198 KB** compact `audit --packet` (**58.6 KB** with `--emit-judge-packet`, down 12.2×–51× from 3.02 MB).
-- **Opus-Approved Live UX Slice + Polished Comps + Multi-Page Review Report:**
-  - Shipped data-gated `Invariant coverage` tab (`views/knowledge/coverage.tsx`, `curation.tsx`, `lib/modeling.ts`) passing `web` typecheck, `oxlint`/`oxfmt`, and **150 / 150** Playwright `e2e-ao-kb` tests across all 5 projects (`booking`, `product`, `legacy`, `legacy-webkit`, `native`) with zero console errors.
-  - Polished all 8 Opus UX critique items in `docs/design/ao-kb/native-modeling-comps.html` (4 deferred perspectives ready for human iteration) and built the multi-page interactive HTML Executive Review Report with live Chromium screenshots under `docs/design/ao-kb/report/`.
+- **Opus-Approved Live UX Slice + Polished Comps:**
+  - Shipped data-gated `Invariant coverage` tab (`views/knowledge/coverage.tsx`, `curation.tsx`, `lib/modeling.ts`) passing `web` typecheck, `oxlint`/`oxfmt`, and Playwright verification with zero console errors.
+  - Polished all 8 Opus UX critique items in `docs/design/kb/native-modeling-comps.html` (4 deferred perspectives ready for human iteration).
 
 ## Deviations
 
-- Upgraded from `SPEC-0144` v4 (26 Markdown/Section types) to v5 (6 YAML `RECORD` types + 3 general Go engine upgrades + `kb-graph.mjs`) based on Drew's graph-first / AI-maintained YAML guidance and empirical Architecture Council verification.
+- Upgraded from `SPEC-0144` v4 (26 Markdown/Section types) to v5 (6 YAML `RECORD` types + general Go engine upgrades + `kb-graph.mjs`) based on Drew's graph-first / AI-maintained YAML guidance and empirical Architecture Council verification.
+- Extracted the new graph-first engine into its own standalone `kb` starter (`pkg/app/cli/init/templates/starters/kb/`, `kbId`, `space: "kb"`, `kb` skill, `migrate-from-ao-kb.mjs`, `docs/design/kb/native-modeling-comps.html`) and restored `pkg/app/cli/init/templates/starters/ao-kb/` untouched as the legacy toolkit companion so agents never mix standalone `kb` workflows with globally/locally installed `ao-kb` toolkit skills.
 - Switched from `full-send` to **`full-stop`** per Drew's explicit instruction; PR is left open and unmerged for morning review.
-- Per Claude Opus 5.5 UX Council verdict (`APPROVED_WITH_ADJUSTMENTS`), shipped `Invariant coverage` live in `curation.tsx` and deferred the other 4 perspectives (`Workflows`, `Behaviors`, `Hypotheses`, `Components & ER`) to `docs/design/ao-kb/native-modeling-comps.html` pending human iteration.
+- Per Claude Opus 5.5 UX Council verdict (`APPROVED_WITH_ADJUSTMENTS`), shipped `Invariant coverage` live in `curation.tsx` and deferred the other 4 perspectives (`Workflows`, `Behaviors`, `Hypotheses`, `Components & ER`) to `docs/design/kb/native-modeling-comps.html` pending human iteration.
 - `sol-loop` reached its 5-round extended budget (9/13 findings explicitly verified resolved by Sol; the final 4 micro-edge-cases from Round 5 were fixed and regression-tested cleanly in `kb-graph.mjs`, `verify-quotes.mjs`, and their test suites and documented transparently in the PR).
 
 ## Closure Checklist

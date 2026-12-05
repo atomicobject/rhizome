@@ -66,7 +66,7 @@ func TestPlanReportsTheRecommendedSetupWithoutWriting(t *testing.T) {
 	require.Equal(t, []string{"agentic-engineering", "domain"}, actionItems.DefaultFor)
 	require.True(t, actionItems.Enabled)
 	require.False(t, actionItems.Optional)
-	for _, id := range []string{"ao-kb", templateCompounding} {
+	for _, id := range []string{"ao-kb", "kb", templateCompounding} {
 		optional := addon(t, plan, id)
 		require.True(t, optional.Optional, id)
 		require.False(t, optional.Enabled, "%s is off until someone chooses it", id)
@@ -110,7 +110,7 @@ func TestPlansDescribeEachChoiceForAnAgent(t *testing.T) {
 				require.Contains(t, entry["cautions"], "TypeSafe", name)
 			}
 		}
-		require.Equal(t, map[string]any{templateActionItems: nil, "ao-kb": true, templateCompounding: true, "legacy-assessment": true}, optional, name)
+		require.Equal(t, map[string]any{templateActionItems: nil, "ao-kb": true, templateCompounding: true, "kb": true, "legacy-assessment": true}, optional, name)
 
 		require.Subset(t, addon(t, plan, templateCompounding).Types, []string{"AgentFinding", "ContextShard", "ContextShardKind", "Person"}, name)
 		workflows := map[string][]string{}

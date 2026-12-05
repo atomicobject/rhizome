@@ -197,26 +197,15 @@ func TestAOKBStarterGroupsAllTypesUnderKnowledgeBase(t *testing.T) {
 		}
 		require.Equal(t, "Knowledge Base", nt.DisplayGroup, "type %s should belong to Knowledge Base", name)
 	}
-	for _, iface := range []string{"AOKBModelRecord", "KbEndpoint", "KbEvidence", "KbGraphRecord"} {
-		require.Contains(t, compiled.Interfaces, iface)
-		require.Equal(t, "Knowledge Base", compiled.Interfaces[iface].DisplayGroup, "interface %s should belong to Knowledge Base", iface)
-	}
+	require.Equal(t, "Knowledge Base", compiled.Interfaces["AOKBModelRecord"].DisplayGroup)
 
 	tree := viewconfig.DisplayTree(compiled)
 	require.Contains(t, tree.Roots, "Knowledge Base")
 	require.NotContains(t, tree.Roots, "Knowledge")
 	require.Contains(t, tree.Roots["Knowledge Base"], "DecisionLog")
-	require.Contains(t, tree.Roots["Knowledge Base"], "KbEndpoint")
+	require.Contains(t, tree.Roots["Knowledge Base"], "Assertion")
+	require.Contains(t, tree.Roots["Knowledge Base"], "Artifact")
 	require.Contains(t, tree.Roots["Knowledge Base"], "AOKBModelRecord")
-	require.Equal(t, []string{"Artifact", "KbEvidence", "KbGraphRecord"}, tree.Children("KbEndpoint"))
-	require.Equal(t, []string{"Assertion", "Concept", "Source"}, tree.Children("KbEvidence"))
-	require.Equal(t, []string{"KbAttribute", "KbCheck", "KbClaim", "KbItem", "KbRule", "KbTransition"}, tree.Children("KbGraphRecord"))
-	listed := tree.Listed()
-	for name := range compiled.Interfaces {
-		if listed[name] {
-			require.NotEmpty(t, tree.Children(name), "interface %s should not render as an empty folder", name)
-		}
-	}
 
 	result := validate.RunViews(context.Background(), validate.RunContext{
 		VaultDef: obsidian.VaultDefinition{Path: root}, VaultPath: root, NoteReader: &obsidian.Note{}, MaxIssues: 100,

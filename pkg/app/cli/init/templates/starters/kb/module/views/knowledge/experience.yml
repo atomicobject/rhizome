@@ -1,0 +1,5 @@
+title: Knowledge Base
+group: Knowledge Base
+types: [Assertion, Concept, Source, Artifact, MapOfContent, Submission, CurationDocument, ConflictRegistry]
+panel: kb.panel
+tailwind: false

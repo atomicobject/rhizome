@@ -14,30 +14,26 @@ import {ensureIncludes} from '../scripts/lib/bindings-check.mjs';
 const directory = path.dirname(fileURLToPath(import.meta.url));
 try {
   const {values: flags, positionals} = parseArgs({allowPositionals: true, options: {
-    root: {type: 'string'}, product: {type: 'string'}, toolkit: {type: 'string'}, single: {type: 'boolean'}, native: {type: 'boolean'}, 'knowledge-only': {type: 'boolean'}}});
+    root: {type: 'string'}, product: {type: 'string'}, toolkit: {type: 'string'}, single: {type: 'boolean'}, 'knowledge-only': {type: 'boolean'}}});
   let input = {};
   // Actions write their input to a blocking pipe; a non-blocking empty stdin (agent shells) is direct CLI use.
   try { if (!process.stdin.isTTY) input = JSON.parse(readFileSync(0, 'utf8').trim() || '{}'); }
   catch (error) { if (error.code !== 'EAGAIN') throw error; }
   if (!input || Array.isArray(input) || typeof input !== 'object') throw new Error('ao_action_input: expected a JSON object');
   for (const [key, value] of Object.entries(input)) {
-    if (!['root', 'product', 'toolkit', 'single', 'native', 'knowledge-only'].includes(key) || typeof value !== (['single', 'knowledge-only', 'native'].includes(key) ? 'boolean' : 'string')) throw new Error(`ao_action_input: invalid ${key}`);
+    if (!['root', 'product', 'toolkit', 'single', 'knowledge-only'].includes(key) || typeof value !== (['single', 'knowledge-only'].includes(key) ? 'boolean' : 'string')) throw new Error(`ao_action_input: invalid ${key}`);
   }
   const values = {...input, ...flags};
   const root = await realpath(values.root || path.resolve(directory, '../../../..'));
   const command = positionals[0];
-  if (positionals.length !== 1 || !['check', 'refresh-bindings', 'index'].includes(command)) throw new Error('usage: cli.mjs check|refresh-bindings|index [--root account] [--product slug|--single|--native] [--toolkit package-dir]');
+  if (positionals.length !== 1 || !['check', 'refresh-bindings', 'index'].includes(command)) throw new Error('usage: cli.mjs check|refresh-bindings|index [--root account] [--product slug|--single] [--toolkit package-dir]');
   if (values.product && values.single) throw new Error('choose --product or --single');
-  if (values.native && (values.product || values.single || values.toolkit)) throw new Error('ao_selection_invalid: --native cannot be combined with --product, --single, or --toolkit');
   const knowledgeOnly = values['knowledge-only'];
-  if (command !== 'refresh-bindings' && (values.product || values.single || values.native || values.toolkit || knowledgeOnly)) throw new Error('selection options belong to refresh-bindings; check and index use the persisted selection');
+  if (command !== 'refresh-bindings' && (values.product || values.single || values.toolkit || knowledgeOnly)) throw new Error('selection options belong to refresh-bindings; check and index use the persisted selection');
   if (command === 'refresh-bindings') {
     const previous = await readJSON(path.join(directory, 'selection.json'));
-    const keepNative = values.native !== false && !values.single && !values.product && !values.toolkit && previous?.mode === 'native';
-    const selection = values.native || keepNative
-      ? {formatVersion: 1, mode: 'native', accountRoot: '.', product: null, toolkit: null}
-      : {formatVersion: 1, accountRoot: '.', product: values.single ? null : values.product ?? previous?.product ?? null,
-          toolkit: values.toolkit ? await realpath(values.toolkit) : previous?.toolkit ?? null};
+    const selection = {formatVersion: 1, accountRoot: '.', product: values.single ? null : values.product ?? previous?.product ?? null,
+      toolkit: values.toolkit ? await realpath(values.toolkit) : previous?.toolkit ?? null};
     const manifest = await refresh({root, directory, selection, knowledgeOnly});
     // Indexing reads only included sources: compiled model sources and hidden curation documents need their own includes.
     const includes = ensureIncludes(root);

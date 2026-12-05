@@ -38,11 +38,6 @@ export async function verifyIndex(root, ir, query = text => JSON.parse(run(proce
   }
 }
 
-export const KNOWLEDGE_ROOTS = [
-  'assertion', 'source', 'concept', 'artifact', 'mapOfContent', 'submission', 'curationDocument', 'conflictRegistry',
-  'kbItem', 'kbClaim', 'kbRule', 'kbAttribute', 'kbTransition', 'kbCheck',
-];
-
 // A complete empty result is valid. Missing roots or pending coverage are not.
 export async function verifyKnowledgeIndex(root, query = text => JSON.parse(run(process.env.RZM || 'rzm', ['ontology', 'query', '--query', text], {cwd: root}))) {
   const selection = await readJSON(path.join(root, '.rhizome/modules/ao-kb/bindings/selection.json'));
@@ -59,7 +54,7 @@ export async function verifyKnowledgeIndex(root, query = text => JSON.parse(run(
     const missing = batch.filter(file => !found.has(file));
     if (missing.length) throw new Error(`ao_index_projection_incomplete: ${missing.join(', ')}. Check note includes and ignore rules.`);
   }
-  let pending = KNOWLEDGE_ROOTS.map(name => ({name, offset: 0}));
+  let pending = ['assertion', 'source', 'concept', 'artifact', 'mapOfContent', 'submission', 'curationDocument', 'conflictRegistry'].map(name => ({name, offset: 0}));
   while (pending.length) {
     const response = await query(`{${pending.map(p => `${p.name}(first: 5000, offset: ${p.offset}) { nodeId }`).join('\n')}}`);
     if (response.errors?.length) throw new Error(`ao_index_query_failed: ${response.errors[0].message}`);

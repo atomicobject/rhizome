@@ -1,0 +1,18 @@
+id: kb
+name: Knowledge Base
+description: "Run a standalone Rhizome-native Knowledge Base combining a Markdown evidence spine with an AI-maintained YAML modeling graph"
+fit: "A repository maintaining workflows, invariants, logical data models, system/agent/MCP behaviors, hypotheses, assertions, sources, concepts, and grounded synthesis briefs under `model/**/*.yaml` (or `products/*/model/**/*.yaml`) beside `assertions/`, `sources/`, `concepts/`, and `artifacts/`."
+cautions: "Standalone Knowledge Base indexes `model/**/*.yaml` and `products/*/model/**/*.yaml` automatically through normal Rhizome indexing with no external toolchain or binding compiler. Both `kb` and `ao-kb` define overlapping knowledge-base ontology types and should not remain enabled together—run `migrate-from-ao-kb.mjs` to migrate an existing `ao-kb` repository to `kb`. Resolve conflicting local ontology types before indexing."
+requires:
+  - core
+optionalAddon: true
+# The starter declares no source ownership; a repository's own
+# .rhizome/source-ownership.yml is left to it.
+installedAssetTypes:
+  - ontology
+  - query-recipes
+  - views
+  - actions
+  - scripts
+  - skills
+  - managed-docs

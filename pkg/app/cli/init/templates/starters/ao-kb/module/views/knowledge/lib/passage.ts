@@ -3,19 +3,13 @@
  * come from noteBody(raw source note), not unprocessed GraphQL content (which may include frontmatter).
  * No raw evidence is indexed. No kit dependency; readText can be injected in tests.
  */
-import {
-  resolvePassage,
-  safeLocalPath,
-  selectLocator,
-  HASH_STATUS,
-  RAW_EVIDENCE_PATH,
-  TEXT_FILE_EXT,
-} from "./locators.ts";
+import { resolvePassage, safeLocalPath, selectLocator, HASH_STATUS } from "./locators.ts";
 import type { SourceText, PassageResult } from "./locators.ts";
 export type ReadText = (path: string) => Promise<string | undefined>;
 /** A KB may hide `.kb/index/` from the files API, and raw evidence is never indexed; the
  * read-evidence action reads either when the files API cannot. */
 const SAVED = /^\.kb\/index\//i;
+const RAW = /^sources\/_raw\/.+\.(md|txt)$/i;
 /** Missing files return undefined; refusals and read failures throw, never enable fallback. */
 export async function readVaultText(spelled: string): Promise<string | undefined> {
   if (!safeLocalPath(spelled.trim())) return undefined;
@@ -38,7 +32,7 @@ export async function readVaultText(spelled: string): Promise<string | undefined
   ) {
     // The files API follows an in-vault symlink and names its target; the read-evidence action
     // refuses one, so evidence refuses it on this route too.
-    if ((SAVED.test(path) || RAW_EVIDENCE_PATH.test(path)) && "resolvedPath" in data && data.resolvedPath)
+    if ((SAVED.test(path) || RAW.test(path)) && "resolvedPath" in data && data.resolvedPath)
       throw new Error("Evidence symlinks are not supported");
     return data.content;
   }
@@ -51,7 +45,7 @@ export async function readVaultText(spelled: string): Promise<string | undefined
     /no such file or directory/i.test(data.error)
   )
     return undefined;
-  if (!SAVED.test(path) && !RAW_EVIDENCE_PATH.test(path)) throw new Error("Source text could not be read");
+  if (!SAVED.test(path) && !RAW.test(path)) throw new Error("Source text could not be read");
   const action = await fetch("/api/v1/actions/ao-kb/read-evidence", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -90,7 +84,7 @@ export async function readPassage(
     if (selection.status !== "selected") return resolvePassage(source, locator, files, sourceRef);
     const candidates = selection.entry === undefined ? source.paths : [selection.entry];
     for (const path of candidates) {
-      if (!safeLocalPath(path) || !TEXT_FILE_EXT.test(path)) continue;
+      if (!safeLocalPath(path) || !/\.(md|txt)$/i.test(path)) continue;
       try {
         const text = await readText(path);
         if (text !== undefined) {

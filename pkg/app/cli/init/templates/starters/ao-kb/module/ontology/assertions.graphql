@@ -5,7 +5,7 @@
 # adaptation are unavailable. The explicit section nodes below preserve authored data.
 
 """An atomic AO KB claim. The note body is the claim, not an evidence quotation. Structured sections remain separately addressable."""
-type Assertion implements KbEvidence & KbEndpoint @node(paths: ["assertions/**/*.md"], propertyCase: KEBAB) @display(group: "Knowledge Base") {
+type Assertion @node(paths: ["assertions/**/*.md"], propertyCase: KEBAB) @display(group: "Knowledge Base") {
   """AO logical identity (frontmatter id), distinct from the native nodeId and physical note path. Not a Rhizome identifier: AO notes carry no aliases, so look records up by an exact aoId filter."""
   aoId: String @field(source: "id")
   """AO KB authored headline; absent and unknown values are preserved without inferred defaults."""

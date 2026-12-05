@@ -21,29 +21,18 @@ import type { Reader } from "./traverse.ts";
 
 const REF = "ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }";
 const SUMMARY = `__typename path title aoId ${REF} headline`;
-const NATIVE_SUMMARY = `__typename path title aoId ${REF}`;
 const DIRECTORY_CAP = 200;
 export const DIRECTORY_QUERY = `{ assertion(first: 201) { ${SUMMARY} } source(first: 201) { ${SUMMARY} name } concept(first: 201) { ${SUMMARY} name } artifact(first: 201) { ${SUMMARY} name } }`;
-export const NATIVE_DIRECTORY_QUERY = `{ kbItem(first: 201) { ${NATIVE_SUMMARY} name } kbClaim(first: 201) { ${NATIVE_SUMMARY} headline } kbRule(first: 201) { ${NATIVE_SUMMARY} } kbCheck(first: 201) { ${NATIVE_SUMMARY} } kbTransition(first: 201) { ${NATIVE_SUMMARY} name } kbAttribute(first: 201) { ${NATIVE_SUMMARY} name } }`;
 export type DirectoryData = {
   assertion: KnowledgeRecord[];
   source: KnowledgeRecord[];
   concept: KnowledgeRecord[];
   artifact: KnowledgeRecord[];
 };
-export type NativeDirectoryData = {
-  kbItem: KnowledgeRecord[];
-  kbClaim: KnowledgeRecord[];
-  kbRule: KnowledgeRecord[];
-  kbCheck: KnowledgeRecord[];
-  kbTransition: KnowledgeRecord[];
-  kbAttribute: KnowledgeRecord[];
-};
-export function directory(data: DirectoryData, native?: NativeDirectoryData) {
-  const all = native ? [...Object.values(data), ...Object.values(native)] : Object.values(data);
+export function directory(data: DirectoryData) {
   return {
-    records: all.flatMap((rows) => rows.slice(0, DIRECTORY_CAP)),
-    capped: all.some((rows) => rows.length > DIRECTORY_CAP),
+    records: Object.values(data).flatMap((rows) => rows.slice(0, DIRECTORY_CAP)),
+    capped: Object.values(data).some((rows) => rows.length > DIRECTORY_CAP),
   };
 }
 const FM = [
@@ -118,10 +107,9 @@ type Artifact = KnowledgeRecord & {
   artifactReferencesCount: number;
 };
 type Model = Omit<KnowledgeRecord, "__typename"> & {
-  __typename: `AOKBModel_${string}` | `Kb${string}`;
-  aoValue?: string | null;
-  aoId?: string | null;
-  workspace?: { source: { value?: SourceValue } | null } | null;
+  __typename: `AOKBModel_${string}`;
+  aoValue: string | null;
+  workspace: { source: { value?: SourceValue } | null } | null;
   modelOut: Neighborhood;
   modelIn: Neighborhood;
 };
@@ -134,12 +122,10 @@ const edgesOf = (cap: number, direction: string) =>
 const neighborhood = (cap: number, direction = "OUTBOUND") =>
   `neighborhood${edgesOf(cap, direction)}`;
 const section = (cap: number) => `{ ${REF} ${neighborhood(cap)} }`;
-/** A product-model or native YAML RECORD: its authored value and its edges in both stored directions. */
+/** A product-model record: its authored value and its edges in both stored directions. */
 const modelSelection = (
   cap: number,
-  includeLegacyModel: boolean,
-  includeNativeGraph: boolean,
-) => `__typename path title ${REF} ${includeLegacyModel ? "... on AOKBModelRecord { aoValue }" : ""} ${includeNativeGraph ? "... on KbEndpoint { aoId }" : ""}
+) => `__typename path title ${REF} ... on AOKBModelRecord { aoValue }
   workspace { source } modelOut: neighborhood${edgesOf(cap, "OUTBOUND")} modelIn: neighborhood${edgesOf(cap, "INBOUND")}`;
 const isModelKey = (key: string) => /#record(-pos)?:/.test(key);
 const selection = (cap: number) => `__typename path title ${REF}
@@ -165,7 +151,6 @@ export function createReader(
   records: KnowledgeRecord[],
   budget: number,
   model = false,
-  nativeGraph = false,
 ) {
   const byPath = new Map(records.map((r) => [r.path, r]));
   const resolverFor = (type: string) =>
@@ -343,7 +328,7 @@ export function createReader(
     return {
       key,
       record: d,
-      aoValue: model ? (model.aoValue ?? model.aoId ?? null) : d?.aoId,
+      aoValue: model ? model.aoValue : d?.aoId,
       value: model?.workspace?.source?.value,
     };
   };
@@ -380,14 +365,14 @@ export function createReader(
     const selected = missing.slice(0, Math.max(0, budget - cache.size));
     if (selected.length) {
       const response = await query<{ [key: string]: Detail | null }>(
-        `{ ${selected.map((path, i) => `n${i}: node(ref: ${JSON.stringify(path)}) { ${(model || nativeGraph) && isModelKey(path) ? modelSelection(cap, model, nativeGraph) : selection(cap)} }`).join("\n")} }`,
+        `{ ${selected.map((path, i) => `n${i}: node(ref: ${JSON.stringify(path)}) { ${model && isModelKey(path) ? modelSelection(cap) : selection(cap)} }`).join("\n")} }`,
       );
       selected.forEach((path, i) => {
         const record = response[`n${i}`];
         if (!record) return;
         cache.set(path, record);
         if (!("modelOut" in record)) return ingest(record);
-        byPath.set(path, { ...record, aoId: record.aoValue ?? record.aoId ?? null });
+        byPath.set(path, { ...record, aoId: record.aoValue });
         if (record.modelOut.truncated || record.modelIn.truncated) limited.add(path);
         for (const edge of neighbors(record))
           if (isRecord(edge.target)) reachable.add(ownerKey(edge.target));
@@ -436,7 +421,7 @@ export function createReader(
       } else if (value) {
         for (const edge of value.neighborhood.edges) {
           const other = ownerKey(edge.target);
-          if (isRecord(edge.target) && (model || nativeGraph)) reachable.add(other);
+          if (isRecord(edge.target) && model) reachable.add(other);
           candidates.add(other);
         }
         capped ||= value.neighborhood.truncated;

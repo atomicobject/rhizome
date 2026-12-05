@@ -1,5 +1,5 @@
 """An AO-authored synthesis artifact; references are navigation and do not manufacture evidence claims."""
-type Artifact implements KbEndpoint @node(paths: ["artifacts/**/*.md"], propertyCase: AS_DEFINED) @display(group: "Knowledge Base") {
+type Artifact @node(paths: ["artifacts/**/*.md"], propertyCase: AS_DEFINED) @display(group: "Knowledge Base") {
   """AO KB authored id; absent and unknown values are preserved without inferred defaults."""
   aoId: String @field(source: "id")
   """AO KB authored name; absent and unknown values are preserved without inferred defaults."""

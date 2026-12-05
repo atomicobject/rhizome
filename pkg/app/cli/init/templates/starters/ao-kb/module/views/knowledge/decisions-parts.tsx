@@ -5,7 +5,6 @@ import { StatusMark } from "@rhizome/kit";
 import type { Site } from "./lib/site.ts";
 import type { ModelRow } from "./lib/lenses.ts";
 import type { Claim, Conflict, ScopeCall } from "./lib/decisions.ts";
-import type { NativeModelSnapshotResult } from "./lib/modeling.ts";
 import { RecordTitle } from "./site/data.tsx";
 import { ModelRef } from "./delivery-parts.tsx";
 import type { Data } from "./decisions.tsx";
@@ -24,7 +23,6 @@ export type Shared = {
   pathOf: (target: string) => string | undefined;
   expand: (name: string) => string;
   open: (tab: string, item?: string) => void;
-  native?: NativeModelSnapshotResult;
 };
 
 // ---- Small pieces

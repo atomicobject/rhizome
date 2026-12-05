@@ -1,0 +1,214 @@
+package init
+
+import (
+	"context"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/atomicobject/rhizome/internal/testkit"
+	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
+	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
+	"github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"github.com/atomicobject/rhizome/pkg/sourceownership"
+	"github.com/atomicobject/rhizome/pkg/validate"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
+	"github.com/stretchr/testify/require"
+)
+
+var graphQLSDLFence = regexp.MustCompile("(?s)```graphql-sdl\n(.*?)```")
+
+func TestKbStarterLifecycle(t *testing.T) {
+	for _, mode := range []string{"remove", "eject"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			writeProjectConfig(t, root, "notes:\n  includes: [\"**/*.md\"]\n", repoconfig.LocalWorkflowConfig{})
+			authored := map[string]string{
+				"assertions/claim.md":   "---\nid: CLM-01\n---\nAn illustrative claim.\n",
+				"sources/_raw/input.md": "Synthetic source.\n",
+				"model/intake.yaml":     "items:\n  - id: wf-intake\n    kind: workflow\n    name: Intake\n",
+			}
+			for rel, data := range authored {
+				writeTestFile(t, root, rel, data)
+			}
+			writeTestFile(t, root, "AGENTS.md", "# Existing team guidance\nKeep this prose.\n")
+			writeTestFile(t, root, "CLAUDE.md", "# Existing Claude guidance\n")
+
+			_, err := runInit(t, RunOptions{Dir: root, AddAddon: "kb"})
+			require.NoError(t, err)
+
+			for _, rel := range []string{
+				".rhizome/modules/kb/actions/kb-graph.yaml",
+				".rhizome/modules/kb/actions/verify-quotes.yaml",
+				".rhizome/modules/kb/actions/migrate-from-ao-kb.yaml",
+				".rhizome/modules/kb/actions/check.yaml",
+				".rhizome/modules/kb/actions/readiness.yaml",
+				".rhizome/modules/kb/actions/index.yaml",
+				".rhizome/modules/kb/actions/read-evidence.yaml",
+				".rhizome/modules/kb/scripts/migrate-from-ao-kb.mjs",
+				".agents/skills/kb/SKILL.md",
+				".claude/skills/kb/SKILL.md",
+				"docs/reference/guides/kb.md",
+			} {
+				require.FileExists(t, filepath.Join(root, rel))
+			}
+
+			// Standalone kb has no binding compiler or bindings/ directory.
+			require.NoDirExists(t, filepath.Join(root, ".rhizome/modules/kb/bindings"))
+
+			// Standalone kb declares no source ownership of its own.
+			require.NoFileExists(t, filepath.Join(root, sourceownership.DeclarationPath))
+			require.NoError(t, sourceownership.Check(root, []string{"assertions/claim.md", "model/intake.yaml", "notes/team.md"}))
+
+			// Fresh static install validates views with no binding refresh step.
+			viewResult := validate.RunViews(context.Background(), validate.RunContext{
+				VaultDef: obsidian.VaultDefinition{Path: root}, VaultPath: root, NoteReader: &obsidian.Note{}, MaxIssues: 100,
+			})
+			require.True(t, viewResult.OK, "%+v", viewResult.Issues)
+
+			before := aoKBFiles(t, root)
+			requireUpToDate(t, root)
+			require.Equal(t, before, aoKBFiles(t, root), "re-init and --check change no bytes")
+
+			edited := ".rhizome/modules/kb/scripts/check.mjs"
+			writeTestFile(t, root, edited, before[edited]+"\n// Local edit.\n")
+			_, err = runInit(t, RunOptions{Dir: root})
+			require.NoError(t, err)
+			require.Equal(t, before[edited]+"\n// Local edit.\n", aoKBFiles(t, root)[edited])
+
+			if mode == "remove" {
+				_, err = runInit(t, RunOptions{Dir: root, RemoveAddon: "kb"})
+				require.NoError(t, err)
+				require.NoFileExists(t, filepath.Join(root, ".agents/skills/kb/SKILL.md"))
+				require.NoFileExists(t, filepath.Join(root, ".claude/skills/kb/SKILL.md"))
+				require.NoFileExists(t, filepath.Join(root, ".rhizome/modules/kb/actions/check.yaml"))
+			} else {
+				_, err = runInit(t, RunOptions{Dir: root, Eject: "kb"})
+				require.NoError(t, err)
+				require.Contains(t, loadConfigForTest(t, root).WorkflowTemplateManagement.Ejected, "kb")
+				require.FileExists(t, filepath.Join(root, ".agents/skills/kb/SKILL.md"))
+
+				_, err = runInit(t, RunOptions{Dir: root, AddAddon: "kb"})
+				require.ErrorContains(t, err, "use --restore kb")
+
+				_, err = runInit(t, RunOptions{Dir: root, Restore: "kb"})
+				require.NoError(t, err)
+				require.NotContains(t, loadConfigForTest(t, root).WorkflowTemplateManagement.Ejected, "kb")
+				require.FileExists(t, filepath.Join(root, ".agents/skills/kb/SKILL.md"))
+			}
+
+			after := aoKBFiles(t, root)
+			require.Equal(t, before[edited]+"\n// Local edit.\n", after[edited], "edited assets survive removal/ejection/restore")
+			for rel, data := range authored {
+				require.Equal(t, data, after[rel], rel)
+			}
+			require.Contains(t, after["AGENTS.md"], "# Existing team guidance\nKeep this prose.\n")
+		})
+	}
+}
+
+func TestKbSkillAgentsDocAndFencedGraphQL(t *testing.T) {
+	// 1. Check AGENTS.md managed doc constraints.
+	agentsDocBytes, err := os.ReadFile(filepath.Join("templates", "starters", "kb", "agents", "AGENTS.md"))
+	require.NoError(t, err)
+	agentsDoc := normalizeTemplateNewlines(string(agentsDocBytes))
+	nonEmpty := 0
+	for _, line := range strings.Split(agentsDoc, "\n") {
+		if strings.TrimSpace(line) != "" {
+			nonEmpty++
+		}
+	}
+	require.LessOrEqual(t, nonEmpty, 8, "kb AGENTS.md should have <= 8 non-empty lines")
+	require.Contains(t, agentsDoc, "`kb`")
+	require.Contains(t, strings.ToLower(agentsDoc), "ignore")
+	require.Contains(t, agentsDoc, "ao-kb")
+	require.Contains(t, strings.ToLower(agentsDoc), "migrat")
+
+	// 2. Check references/ has 11 reference files including migrate.md.
+	skillDir := filepath.Join("templates", "starters", "kb", "agents", "skills", "kb")
+	refFiles, err := filepath.Glob(filepath.Join(skillDir, "references", "*.md"))
+	require.NoError(t, err)
+	require.Len(t, refFiles, 11, "expected 11 kb skill reference files, got %v", refFiles)
+	refNames := make([]string, 0, len(refFiles))
+	for _, rf := range refFiles {
+		refNames = append(refNames, filepath.Base(rf))
+	}
+	require.Contains(t, refNames, "migrate.md")
+
+	// 3. Compile every fenced ```graphql block against kb's live ontology schema.
+	root := installStandaloneKbVault(t)
+	vault := obsidian.VaultDefinition{Name: "kb-skill-graphql", Root: root, Path: root, Includes: []string{"**/*.md", "model/**/*.yaml"}, Links: obsidian.LinkTypeBoth}
+	runtime, cleanup, err := ontologytest.Open(context.Background(), testkit.NoteMetadataIndexer(t), vault, &obsidian.Note{})
+	require.NoError(t, err)
+	defer cleanup()
+	execSchema, err := ontologyquery.BuildExecutableSchema(runtime.Schema)
+	require.NoError(t, err)
+
+	allFiles := append([]string{filepath.Join(skillDir, "SKILL.md")}, refFiles...)
+	queryBlocks := 0
+	sdlBlocks := 0
+	for _, file := range allFiles {
+		bodyBytes, err := os.ReadFile(file)
+		require.NoError(t, err)
+		body := normalizeTemplateNewlines(string(bodyBytes))
+
+		for _, match := range graphQLFence.FindAllStringSubmatch(body, -1) {
+			queryBlocks++
+			_, errs := ontologyquery.Prepare(execSchema, match[1])
+			require.Emptyf(t, errs, "%s:\n%s", file, match[1])
+		}
+
+		// 4. Compile every fenced ```graphql-sdl block as an extension against kb's ontology schema.
+		for idx, match := range graphQLSDLFence.FindAllStringSubmatch(body, -1) {
+			sdlBlocks++
+			extRoot := installStandaloneKbVault(t)
+			extPath := fmt.Sprintf(".rhizome/ontology/skill-example-%d.graphql", idx)
+			writeTestFile(t, extRoot, extPath, match[1])
+			compiled, err := schema.LoadSchema(extRoot)
+			require.NoErrorf(t, err, "%s graphql-sdl block %d failed to compile:\n%s", file, idx, match[1])
+			_, err = ontologyquery.BuildExecutableSchema(compiled)
+			require.NoErrorf(t, err, "%s graphql-sdl block %d failed to build executable schema:\n%s", file, idx, match[1])
+		}
+	}
+	require.NotZero(t, queryBlocks, "the kb skill should ship GraphQL query examples")
+	require.NotZero(t, sdlBlocks, "the kb skill should ship GraphQL SDL extension examples")
+}
+
+// TestKbScripts runs the standalone kb module's Node script tests.
+// CI must provide Node 22 or later, so there a missing Node fails the test.
+func TestKbScripts(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err == nil {
+		err = requireNode22(node)
+	}
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatalf("CI must provide Node 22 or later for the kb script tests: %v", err)
+		}
+		t.Skipf("kb script tests need Node 22 or later: %v", err)
+	}
+
+	// Go caches test results by the files a test reads; Node reads these, so
+	// read them here too or an edited script would reuse a cached pass.
+	for _, dir := range []string{"testdata/kb", "testdata/ao-kb/locator-parity", "templates/starters/kb"} {
+		require.NoError(t, filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			_, err = os.ReadFile(path)
+			return err
+		}))
+	}
+
+	tests, err := filepath.Glob(filepath.Join("testdata", "kb", "*.test.mjs"))
+	require.NoError(t, err)
+	require.NotEmpty(t, tests)
+	out, err := exec.Command(node, append([]string{"--experimental-strip-types", "--test"}, tests...)...).CombinedOutput()
+	require.NoError(t, err, "node --test failed:\n%s", out)
+}

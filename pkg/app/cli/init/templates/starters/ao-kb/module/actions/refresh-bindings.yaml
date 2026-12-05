@@ -2,7 +2,6 @@ description: Refresh knowledge admission and read-only model bindings for the ac
 inputs:
   product: {kind: string}
   single: {kind: bool}
-  native: {kind: bool}
   knowledge-only: {kind: bool}
   toolkit: {kind: string}
 run:

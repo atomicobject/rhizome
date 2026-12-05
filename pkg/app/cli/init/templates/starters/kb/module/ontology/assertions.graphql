@@ -1,0 +1,189 @@
+# Knowledge Base Markdown assertion spine ontology.
+# Nested provenance and map-shaped frontmatter connections use owner-local paths.
+# Logical-id references (a-..., s-...) stay raw strings until reference bindings land.
+# Deficiencies: flat section-scoped/ordered links and frontmatter connection-shape
+# adaptation are unavailable. The explicit section nodes below preserve authored data.
+
+"""An atomic KB claim. The note body is the claim, not an evidence quotation. Structured sections remain separately addressable."""
+type Assertion implements KbEvidence & KbEndpoint @node(paths: ["assertions/**/*.md"], propertyCase: KEBAB) @display(group: "Knowledge Base") {
+  """KB logical identity (frontmatter id), distinct from the native nodeId and physical note path. Not a Rhizome identifier: assertion notes carry no aliases, so look records up by an exact kbId filter."""
+  kbId: String @field(source: "id")
+  """KB authored headline; absent and unknown values are preserved without inferred defaults."""
+  headline: String @field(source: "headline") @display(role: TITLE)
+  """KB authored abstract; absent and unknown values are preserved without inferred defaults."""
+  abstract: String @field(source: "abstract")
+  """KB authored kind, read from the legacy `assertionKind` key when `kind` is absent (SPEC-0135 R2). The raw value is preserved."""
+  kind: String @field(sources: ["kind", "assertionKind"])
+  """The legacy `assertionKind` key alone, so a reader can report a record whose two kind keys disagree."""
+  legacyKind: String @field(source: "assertionKind")
+  """KB authored confidence; absent and unknown values are preserved without inferred defaults."""
+  confidence: String @field(source: "confidence")
+  """KB authored attestation; absent and unknown values are preserved without inferred defaults."""
+  attestation: String @field(source: "attestation")
+  """KB authored status; absent and unknown values are preserved without inferred defaults."""
+  status: String @field(source: "status")
+  """KB authored horizon; absent and unknown values are preserved without inferred defaults."""
+  horizon: String @field(source: "horizon")
+  """KB authored priority; absent and unknown values are preserved without inferred defaults."""
+  priority: String @field(source: "priority")
+  """KB authored sensitivity; absent and unknown values are preserved without inferred defaults."""
+  sensitivity: String @field(source: "sensitivity")
+  """KB authored layer; absent and unknown values are preserved without inferred defaults."""
+  layer: String @field(sources: ["layer", "phase"])
+  """KB authored phase; absent and unknown values are preserved without inferred defaults."""
+  phase: String @field(source: "phase")
+  """KB authored validFrom; absent and unknown values are preserved without inferred defaults."""
+  validFrom: String @field(source: "validFrom")
+  """KB authored validUntil; absent and unknown values are preserved without inferred defaults."""
+  validUntil: String @field(source: "validUntil")
+  """KB authored reviewedBy; absent and unknown values are preserved without inferred defaults."""
+  reviewedBy: String @field(source: "reviewedBy")
+  """KB authored reviewedAt; absent and unknown values are preserved without inferred defaults."""
+  reviewedAt: String @field(source: "reviewedAt")
+  """KB authored withdrawnAt; absent and unknown values are preserved without inferred defaults."""
+  withdrawnAt: String @field(source: "withdrawnAt")
+  """KB authored withdrawnReason; absent and unknown values are preserved without inferred defaults."""
+  withdrawnReason: String @field(source: "withdrawnReason")
+  """KB authored createdAt; absent and unknown values are preserved without inferred defaults."""
+  createdAt: String @field(source: "createdAt")
+  """KB authored update timestamp, independent of the index or filesystem timestamp."""
+  updatedAt: String @field(source: "updatedAt")
+  """KB authored createdVia; absent and unknown values are preserved without inferred defaults."""
+  createdVia: String @field(source: "createdVia")
+  """KB authored lenses; absent and unknown values are preserved without inferred defaults."""
+  lenses: [String!] @field(source: "lenses")
+  """KB authored products; absent and unknown values are preserved without inferred defaults."""
+  products: [String!] @field(source: "products")
+  """KB authored extracted_by; absent and unknown values are preserved without inferred defaults."""
+  extractedBy: String @field(source: "extracted_by")
+  """KB authored speaker, read from the legacy `attestedBy` key when `speaker` is absent. The legacy `origin` key is not a role and is not read."""
+  speaker: String @field(sources: ["speaker", "attestedBy"])
+  """KB authored speaker_role; absent and unknown values are preserved without inferred defaults."""
+  speakerRole: String @field(source: "speaker_role")
+  """Raw demo-feedback kind:id references; these are not claim-to-claim edges."""
+  contradictsRows: [String!] @field(source: "contradicts_rows")
+  """Raw demo-feedback kind:id references; these are not claim-to-claim edges."""
+  supportsRows: [String!] @field(source: "supports_rows")
+  """Recorded origin source from provenance.source, exactly as authored (a logical id such as s-... or a slug). When absent, origin falls back to the first ## Sources link. Raw text: logical ids resolve through exact kbId filters until reference bindings land."""
+  provenanceSource: String @field(path: "provenance.source")
+  """Recorded passage locator from provenance.locator, [<file>::]<span> under the source's locator scheme. Absent means no passage was recorded."""
+  provenanceLocator: String @field(path: "provenance.locator")
+  """Recorded speaker from provenance.speaker. Wins over the legacy top-level speaker."""
+  provenanceSpeaker: String @field(path: "provenance.speaker")
+  """Recorded speaker role from provenance.speaker_role. Wins over the legacy top-level speaker_role; never inferred from a name or source."""
+  provenanceSpeakerRole: String @field(path: "provenance.speaker_role")
+  """Recorded quote hash from provenance.quote_hash. Rhizome does not verify it."""
+  provenanceQuoteHash: String @field(path: "provenance.quote_hash")
+  """Extraction metadata from provenance.extracted_by. Wins over the legacy top-level extracted_by."""
+  provenanceExtractedBy: String @field(path: "provenance.extracted_by")
+  """Frontmatter connections declared as a map, by relation key, exactly as authored (logical ids or slugs). The views merge them with the ## Connections bullets and inverse aliases. Sequence-shaped connections ([{type, target}] or a bare id list) are not projected yet and are reported by the check action."""
+  frontmatterSupports: [String!] @field(path: "connections.supports")
+  frontmatterRefines: [String!] @field(path: "connections.refines")
+  frontmatterDependsOn: [String!] @field(path: "connections.depends-on")
+  frontmatterContradicts: [String!] @field(path: "connections.contradicts")
+  frontmatterSupersedes: [String!] @field(path: "connections.supersedes")
+  frontmatterResolves: [String!] @field(path: "connections.resolves")
+  frontmatterRelatesTo: [String!] @field(path: "connections.relates-to")
+  frontmatterCorroboratedBy: [String!] @field(path: "connections.corroborated-by")
+  frontmatterSupportedBy: [String!] @field(path: "connections.supported-by")
+  frontmatterSupersededBy: [String!] @field(path: "connections.superseded-by")
+  frontmatterResolvedBy: [String!] @field(path: "connections.resolved-by")
+  """Ordered citation rows from ## Sources only. Repeated links remain separate rows; incidental links elsewhere are excluded. TODO: flat sources: [Source!] needs ordered section-link support."""
+  sourcesSection: AssertionSources @contains(level: H2, heading: "Sources")
+  """Typed bullets in ## Connections. Read content for unknown declarations; frontmatter connections remain inspectable in the full source content."""
+  connectionsSection: AssertionConnections @contains(level: H2, heading: "Connections")
+  """Every outgoing assertion link to a concept, without inventing a primary concept."""
+  concepts: [Concept!] @neighbors(direction: OUTBOUND, type: "Concept")
+  """Incoming authored supports declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
+  supportedBy: [AssertionConnections!] @reverse(field: "supports")
+  """Incoming authored refines declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
+  refinedBy: [AssertionConnections!] @reverse(field: "refines")
+  """Incoming authored depends-on declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
+  dependedOnBy: [AssertionConnections!] @reverse(field: "dependsOn")
+  """Incoming authored contradicts declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
+  contradictedBy: [AssertionConnections!] @reverse(field: "contradicts")
+  """Incoming authored supersedes declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
+  supersededBy: [AssertionConnections!] @reverse(field: "supersedes")
+  """Incoming authored resolves declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
+  resolvedBy: [AssertionConnections!] @reverse(field: "resolves")
+  """Incoming authored duplicate declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
+  duplicatedBy: [AssertionConnections!] @reverse(field: "duplicate")
+  """Incoming authored relates-to declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
+  relatedFrom: [AssertionConnections!] @reverse(field: "relatesTo")
+  """Incoming authored traces-to declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
+  tracedFrom: [AssertionConnections!] @reverse(field: "tracesTo")
+  """Incoming authored grounds declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
+  groundedBy: [AssertionConnections!] @reverse(field: "grounds")
+  """Incoming authored exemplifies declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
+  exemplifiedBy: [AssertionConnections!] @reverse(field: "exemplifies")
+  """Incoming authored implements declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
+  implementedBy: [AssertionConnections!] @reverse(field: "implements")
+  """Incoming authored actor-of declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
+  hasActor: [AssertionConnections!] @reverse(field: "actorOf")
+  """Incoming authored element-depends-on declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
+  elementDependedOnBy: [AssertionConnections!] @reverse(field: "elementDependsOn")
+}
+
+"""Only an assertion's ## Sources section. Citations retain list order and multiplicity."""
+type AssertionSources implements Section @node(locator: EMBEDDED) @display(group: "Knowledge Base") {
+  """Each authored Sources bullet, including unresolved and repeated citations. Inspect content for its exact authored reference."""
+  citations: [SourceCitation!] @contains(shape: LIST_ITEM)
+}
+
+"""One citation bullet; this native embedded row preserves an authored citation occurrence, not a deduplicated evidence set."""
+type SourceCitation implements Section @node(locator: EMBEDDED) @display(group: "Knowledge Base") {
+  """Exact authored bullet text without the list marker. Preserves repeated or unresolved link spellings independently of target resolution."""
+  recordedLink: String @field(sourceKind: ITEM_SUMMARY)
+  """Source nodes resolved from this bullet. Empty for a missing or ambiguous Source target; recordedLink preserves the authored target. Repeated citation bullets resolve independently."""
+  sources: [Source!] @neighbors(direction: OUTBOUND, type: "Source", scope: SUBTREE)
+}
+
+"""The ## Connections section. Canonical fields point from the declaring assertion's section to the target. Declared inverse fields point the other way semantically; consumers must reverse them. Frontmatter connections require an adapter and are not silently treated as bound."""
+type AssertionConnections implements Section @node(locator: EMBEDDED, propertyCase: KEBAB) @display(group: "Knowledge Base") {
+  """Authored supports target from typed Connections bullets. Duplicate field targets form one graph edge."""
+  supports: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Authored refines target from typed Connections bullets. Duplicate field targets form one graph edge."""
+  refines: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Authored depends-on target from typed Connections bullets. Duplicate field targets form one graph edge."""
+  dependsOn: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Authored contradicts target from typed Connections bullets. Duplicate field targets form one graph edge."""
+  contradicts: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Authored supersedes target from typed Connections bullets. Duplicate field targets form one graph edge."""
+  supersedes: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Authored resolves target from typed Connections bullets. Duplicate field targets form one graph edge."""
+  resolves: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Authored duplicate target from typed Connections bullets. Duplicate field targets form one graph edge."""
+  duplicate: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Authored relates-to target from typed Connections bullets. Duplicate field targets form one graph edge."""
+  relatesTo: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Authored traces-to target from typed Connections bullets. Duplicate field targets form one graph edge."""
+  tracesTo: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Authored grounds target from typed Connections bullets. Duplicate field targets form one graph edge."""
+  grounds: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Authored exemplifies target from typed Connections bullets. Duplicate field targets form one graph edge."""
+  exemplifies: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Authored implements target from typed Connections bullets. Duplicate field targets form one graph edge."""
+  implements: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Authored actor-of target from typed Connections bullets. Duplicate field targets form one graph edge."""
+  actorOf: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Authored element-depends-on target from typed Connections bullets. Duplicate field targets form one graph edge."""
+  elementDependsOn: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Declared inverse supported-by: the target assertion is the source of the canonical supports edge. Reverse this declaration when interpreting direction."""
+  supportedBy: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Declared inverse refined-by: the target assertion is the source of the canonical refines edge. Reverse this declaration when interpreting direction."""
+  refinedBy: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Declared inverse contradicted-by: the target assertion is the source of the canonical contradicts edge. Reverse this declaration when interpreting direction."""
+  contradictedBy: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Declared inverse superseded-by: the target assertion is the source of the canonical supersedes edge. Reverse this declaration when interpreting direction."""
+  supersededBy: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Declared inverse resolved-by: the target assertion is the source of the canonical resolves edge. Reverse this declaration when interpreting direction."""
+  resolvedBy: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Declared inverse addressed-by: the target assertion is the source of the canonical resolves edge. Reverse this declaration when interpreting direction."""
+  addressedBy: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Declared inverse blocks: the target assertion is the source of the canonical depends-on edge. Reverse this declaration when interpreting direction."""
+  blocks: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """Declared inverse grounded-by: the target assertion is the source of the canonical grounds edge. Reverse this declaration when interpreting direction."""
+  groundedBy: [Assertion!] @link(includeBodyLinks: false, includeBacklinks: false)
+  """External or generated corroborating sources. This is distinct from origin, Sources citations, and extraction history."""
+  corroboratedBy: [Source!] @link(includeBodyLinks: false, includeBacklinks: false)
+}

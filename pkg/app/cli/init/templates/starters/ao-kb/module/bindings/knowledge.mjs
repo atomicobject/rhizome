@@ -31,38 +31,11 @@ export const schemaVersion = config => Number(config?.match(/^schemaVersion:[ \t
 export const MODEL_SCHEMA = 8;
 export const notApplicable = version => `Product-model bindings need AO schemaVersion ${MODEL_SCHEMA}; this KB records schemaVersion ${version}, so the model stage is not applicable. Knowledge reads through the legacy spelling adapter. Upgrade the KB with AO's own migration to enable the model.`;
 const DIRS = ['assertions', 'sources', 'concepts', 'artifacts'];
-const COMPILER_FILES = ['knowledge.mjs', 'runtime.mjs', 'engine.mjs', 'generation.mjs', 'toolkit-pin.json', '../scripts/lib/bindings-check.mjs'];
 async function text(root, name) {
   try { return await readFile(path.join(root, name), 'utf8'); }
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
-async function collectCommonInputs(root, directory, inputs) {
-  // The declaration stays a fingerprint input: lifting or editing it asks for a refresh.
-  for (const name of ['.rhizome/source-ownership.yml']) {
-    const bytes = await text(root, name);
-    inputs.push({path: name, hash: bytes === null ? null : hash(bytes)});
-  }
-  for (const file of await schemaFiles(root)) inputs.push({path: path.relative(root, file), hash: hash(await readFile(file))});
-  const compiler = {};
-  for (const file of COMPILER_FILES) compiler[file] = hash(await readFile(path.join(directory, file)));
-  return compiler;
-}
 export async function knowledge(root, directory, selection) {
-  if (selection?.mode === 'native') {
-    const inputs = [];
-    const compiler = await collectCommonInputs(root, directory, inputs);
-    const sdl = '# Generated AO KB knowledge admission (native Rhizome mode). Static Markdown spine and YAML RECORD modeling types remain installed.\n';
-    return {
-      sdl,
-      artifactPhases: [],
-      schemaVersion: null,
-      sharedMultiFlat: false,
-      notes: [],
-      context: {accountRoot: '.', mode: 'native', product: null, productRoot: '.'},
-      fingerprint: hash(json({inputs, compiler, selection, phases: [], root})),
-      inputs,
-    };
-  }
   const config = await text(root, '.kb/config/vault.md');
   if (config === null) throw new Error('ao_root_missing: expected .kb/config/vault.md at the AO account root');
   const fm = config.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] || '';
@@ -118,7 +91,14 @@ export async function knowledge(root, directory, selection) {
     lines.push(`extend type ${type} @admit(matches: ${JSON.stringify([...account, ...scoped])})`);
   }
   const sdl = lines.join('\n\n') + '\n';
-  const compiler = await collectCommonInputs(root, directory, inputs);
+  // The declaration stays a fingerprint input: lifting or editing it asks for a refresh.
+  for (const name of ['.rhizome/source-ownership.yml']) {
+    const bytes = await text(root, name);
+    inputs.push({path: name, hash: bytes === null ? null : hash(bytes)});
+  }
+  for (const file of await schemaFiles(root)) inputs.push({path: path.relative(root, file), hash: hash(await readFile(file))});
+  const compiler = {};
+  for (const file of ['knowledge.mjs', 'runtime.mjs', 'engine.mjs', 'generation.mjs', 'toolkit-pin.json', '../scripts/lib/bindings-check.mjs']) compiler[file] = hash(await readFile(path.join(directory, file)));
   // The profile is only displayed, so a value the scalar reader refuses is omitted with a note.
   const notes = [];
   let profile;
@@ -135,19 +115,18 @@ export async function knowledge(root, directory, selection) {
  * `products:`) are not reproduced, so this is a deliberate superset. */
 export async function siteInventory(root, product = null) {
   const files = [];
-  async function walk(dir, keep = () => true, depth = Infinity, ext = '.md') {
+  async function walk(dir, keep = () => true, depth = Infinity) {
     let entries;
     try { entries = await readdir(path.join(root, dir), {withFileTypes: true}); }
     catch (error) { if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return; throw error; }
     for (const entry of entries) {
       const name = `${dir}/${entry.name}`;
-      if (entry.isDirectory() && depth > 0 && keep(name)) await walk(name, keep, depth - 1, ext);
-      else if (entry.isFile() && entry.name.endsWith(ext) && keep(name)) files.push(name);
+      if (entry.isDirectory() && depth > 0 && keep(name)) await walk(name, keep, depth - 1);
+      else if (entry.isFile() && entry.name.endsWith('.md') && keep(name)) files.push(name);
     }
   }
   for (const base of ['', ...(product ? [`products/${product}/`] : [])]) {
     for (const dir of DIRS) await walk(`${base}${dir}`, name => name !== `${base}sources/_raw`);
-    await walk(`${base}model`, undefined, Infinity, '.yaml');
     await walk(`${base}MOCs`);
     await walk(`${base}_improvements`, name => ![`${base}_improvements/_archive`, `${base}_improvements/_pending-attachments`].includes(name));
     await walk(`${base}.kb/curation`, undefined, 0);

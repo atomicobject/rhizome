@@ -1,0 +1,33 @@
+title: Knowledge Base
+observe: readiness
+setup: check
+index: index
+verify: readiness
+repairPrompt: |
+  Help me diagnose and repair the Knowledge Base setup in this worktree.
+  Treat the readiness output below as diagnostic evidence. Start with the reported checks and paths.
+  Preserve authored notes, model YAML files, and product tags.
+  If an unmigrated ao-kb setup is reported, run `node .rhizome/modules/kb/scripts/migrate-from-ao-kb.mjs --dry-run` first to review the migration plan before applying.
+  Finish by running `rzm index` and verifying Knowledge Base readiness. Report any remaining blocker.
+inputs:
+  - .rhizome/modules
+  - .rhizome/ontology
+  - .rhizome/config.yml
+  - AGENTS.md
+  - CLAUDE.md
+  - .rhizome/ignore
+  - .obsidianignore
+  - .gitignore
+  - .rhizome/source-ownership.yml
+  - assertions
+  - sources
+  - concepts
+  - artifacts
+  - model
+  - products
+  - MOCs
+  - _moc.md
+  - _improvements
+excludes:
+  - sources/_raw
+  - products/*/sources/_raw

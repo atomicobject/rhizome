@@ -1,0 +1,15 @@
+apiVersion: rhizome.view.v1
+id: kb.concepts
+name: Concepts
+source:
+  kind: custom
+  entry: concepts.tsx
+mount:
+  kind: type
+  type: Concept
+  default: true
+params:
+  - { name: find, kind: string }
+  - { name: concept, kind: string }
+  - { name: sort, kind: string, default: title-asc }
+  - { name: gap, kind: string }

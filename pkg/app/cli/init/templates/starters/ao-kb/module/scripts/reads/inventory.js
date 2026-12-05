@@ -23,15 +23,13 @@ if (covered.status === 'not covered') {
 }
 
 // Check the requested fields exist before querying, so a typo names the real fields.
-const shape = await rzm.ontologyQuery({ query: `{ __type(name: ${JSON.stringify(type)}) { kind possibleTypes { name interfaces { name } } fields { name type { kind ofType { kind } } } } }` });
-const typeMeta = shape.payload?.data?.__type;
-const fields = typeMeta?.fields;
+const shape = await rzm.ontologyQuery({ query: `{ __type(name: ${JSON.stringify(type)}) { kind possibleTypes { name } fields { name type { kind ofType { kind } } } } }` });
+const fields = shape.payload?.data?.__type?.fields;
 if (!fields) return { error: `No type named ${type}. Run orient.js or rzm.ontologyQuerySchema to find it.` };
-const isInterface = typeMeta.kind === 'INTERFACE';
 // This counter takes one concrete type. Model kinds' interfaces have no root, so name the
 // concrete types instead of querying a root that does not exist.
-if (isInterface && (type === 'AOKBModelRecord' || type.startsWith('AOKBModel_'))) {
-  const types = (typeMeta.possibleTypes ?? []).map(t => t.name).sort();
+if (shape.payload.data.__type.kind === 'INTERFACE' && (type === 'AOKBModelRecord' || type.startsWith('AOKBModel_'))) {
+  const types = (shape.payload.data.__type.possibleTypes ?? []).map(t => t.name).sort();
   return { error: `${type} is an interface with no query root; count one of its types: ${types.join(', ') || '(none)'}.`, types };
 }
 const names = new Set(fields.map(f => f.name));
@@ -44,17 +42,7 @@ const root = type[0].toLowerCase() + type.slice(1);
 const needsTags = isModel && scope.kind === 'shared' && aoProducts !== null;
 const REF = 'ref { notePath fragment }';
 const PARENT = 'parentRef { notePath fragment typeName }';
-const possibleTypes = typeMeta.possibleTypes ?? [];
-const isNoteInterface = isInterface && (
-  (possibleTypes.length > 0 && possibleTypes.every(t => t.interfaces?.some(i => i.name === 'NoteNode'))) ||
-  type === 'KbEvidence'
-);
-const pathSelect = names.has('path')
-  ? 'path'
-  : isInterface
-    ? (isNoteInterface ? '... on NoteNode { path }' : '... on Node { ref { notePath } }')
-    : (needsTags ? null : 'ref { notePath }');
-const select = [...new Set([pathSelect, ...groupBy, productField, ...(needsTags ? [REF, `workspace { ${PARENT} }`] : [])].filter(Boolean))].join(' ');
+const select = [...new Set(['path', ...groupBy, productField, ...(needsTags ? [REF, `workspace { ${PARENT} }`] : [])].filter(Boolean))].join(' ');
 const filterArg = filters.length ? `, filters: ${JSON.stringify(filters).replace(/"(field|op|value|values)":/g, '$1:').replace(/op:"(\w+)"/g, 'op:$1')}` : '';
 
 const rows = [];
@@ -108,16 +96,14 @@ const status = path => {
 const groups = new Map();
 const missing = Object.fromEntries(groupBy.map(f => [f, 0]));
 let archived = 0, outOfScope = 0, counted = 0, membershipUnknown = 0;
-const scopeProducts = scope.registeredProducts?.length ? scope.registeredProducts : scope.products;
 for (const row of rows) {
-  const rowPath = row.path ?? row.ref?.notePath ?? row.notePath ?? '';
   const value = needsTags ? lib.modelProductTags(row, containers) : productField ? row[productField] : undefined;
   if (needsTags && value === undefined) { membershipUnknown++; continue; }
   const reaches = isModel
     ? lib.modelReaches(value, scope, aoProducts)
-    : lib.reaches(lib.knowledgeProductTags(rowPath, value, scopeProducts), aoProducts, { missingIsShared: true });
+    : lib.reaches(lib.knowledgeProductTags(row.path, value, scope.products), aoProducts, { missingIsShared: true });
   if (!reaches) { outOfScope++; continue; }
-  if (!includeArchived && /(^|\/)_archived\//.test(rowPath)) { archived++; continue; }
+  if (!includeArchived && /(^|\/)_archived\//.test(row.path ?? '')) { archived++; continue; }
   counted++;
   // A list field counts the record once under each value; a missing value is its own group.
   let keys = [{}];
@@ -127,7 +113,7 @@ for (const row of rows) {
     if (values[0] === null) missing[f]++;
     keys = keys.flatMap(k => values.map(x => ({ ...k, [f]: x })));
   }
-  const s = status(rowPath);
+  const s = status(row.path);
   for (const k of keys) {
     const id = JSON.stringify(k);
     const g = groups.get(id) ?? { key: k, count: 0, ...(aoCurrent ? { current: 0, history: 0, unknown: 0, notInAoRows: 0 } : {}) };

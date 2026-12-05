@@ -6,14 +6,6 @@ import type { ViewNodeRef } from "@rhizome/kit";
 import { REQUESTS } from "./lib/decision-requests.ts";
 import { answerers, callsFor, sidesOf } from "./lib/decisions.ts";
 import type { Conflict, Tagged, Tension } from "./lib/decisions.ts";
-import {
-  agentPrompt,
-  claimAltitude,
-  isClaimOpenStatus,
-  isNativeTensionOrOpportunity,
-  isRestrictedSensitivityValue,
-} from "./lib/modeling.ts";
-import type { KbClaimRow, NativeModelSnapshotResult } from "./lib/modeling.ts";
 import { Request } from "./request.tsx";
 import type { Data } from "./decisions.tsx";
 import {
@@ -37,19 +29,12 @@ export type Item = {
   title: string;
   sub: string;
   tension?: Tension;
-  nativeClaim?: KbClaimRow;
-  nativeOpen?: boolean;
-  nativeHighRisk?: boolean;
-  altitude?: "Project" | "Local";
   conflicts: Conflict[];
   slugs: string[];
   products: string[];
 };
 
-export function tensionItems(
-  d: Data,
-  native?: NativeModelSnapshotResult,
-): { open: Item[]; settled: Item[] } {
+export function tensionItems(d: Data): { open: Item[]; settled: Item[] } {
   const headline = (slug: string) => d.claimOf(slug)?.headline ?? slug;
   const productsOf = (slugs: string[]) =>
     uniq(slugs.flatMap((s) => d.claimOf(s)?.products ?? []));
@@ -80,47 +65,16 @@ export function tensionItems(
       slugs: c.claims,
       products: productsOf(c.claims),
     }));
-  const fromNative = (native?.claims ?? [])
-    .filter(isNativeTensionOrOpportunity)
-    .map((claim): Item => {
-      const id = String(claim.aoId ?? claim.id ?? claim.notePath ?? "");
-      const open = isClaimOpenStatus(claim.status);
-      const sev = (claim.severity ?? "").trim().toLowerCase();
-      const highRisk = open && (sev === "critical" || sev === "high");
-      return {
-        key: id,
-        title: claim.headline || claim.title || id,
-        sub: claim.statement ?? "",
-        nativeClaim: claim,
-        nativeOpen: open,
-        nativeHighRisk: highRisk,
-        altitude: claimAltitude(claim),
-        conflicts: [],
-        slugs: [],
-        products: (claim.products ?? []).filter(Boolean),
-      };
-    });
-  // Blocking conflicts & high-severity native risks/tensions first, then other open items.
+  // Blocking conflicts first, then other open conflicts, then tensions with no conflict pair.
   const rank = (i: Item) =>
-    i.conflicts.some((c) => c.open && c.blocking) || i.nativeHighRisk
-      ? 0
-      : i.conflicts.some((c) => c.open) || i.nativeOpen
-        ? 1
-        : 2;
-  const open = [
-    ...fromTension,
-    ...fromConflict.filter((i) => i.conflicts[0].open),
-    ...fromNative.filter((i) => i.nativeOpen),
-  ];
+    i.conflicts.some((c) => c.open && c.blocking) ? 0 : i.conflicts.some((c) => c.open) ? 1 : 2;
+  const open = [...fromTension, ...fromConflict.filter((i) => i.conflicts[0].open)];
   return {
     open: open
       .map((item, at) => ({ item, at }))
       .sort((a, b) => rank(a.item) - rank(b.item) || a.at - b.at)
       .map((x) => x.item),
-    settled: [
-      ...fromConflict.filter((i) => !i.conflicts[0].open),
-      ...fromNative.filter((i) => !i.nativeOpen),
-    ],
+    settled: fromConflict.filter((i) => !i.conflicts[0].open),
   };
 }
 
@@ -163,162 +117,7 @@ function Sides({ k, conflicts }: { k: Shared; conflicts: Conflict[] }) {
   );
 }
 
-function NativeBrief({ k, item }: { k: Shared; item: Item }) {
-  const claim = item.nativeClaim!;
-  const isNative = k.native?.isNative ?? true;
-  const id = String(claim.aoId ?? claim.id ?? item.key);
-  const open = item.nativeOpen !== false;
-  const subkind = (claim.subkind ?? "").trim().toLowerCase();
-  const typeLabel =
-    subkind === "risk" || claim.kind === "risk"
-      ? "Risk"
-      : subkind === "opportunity"
-        ? "Opportunity"
-        : "Tension";
-  const subjects = claim.subjectIds ?? [];
-  const objects = claim.objectIds ?? [];
-  const evidence = claim.evidenceIds ?? [];
-  const options = claim.optionGroup
-    ? (k.native?.items ?? []).filter(
-        (it) =>
-          (it.kind ?? "").toLowerCase() === "option" &&
-          (it.subkind === claim.optionGroup ||
-            (k.native?.hypothesisArena?.groups ?? []).some(
-              (g) =>
-                g.optionGroup === claim.optionGroup &&
-                g.options.some((o) => o.id === (it.aoId ?? it.id)),
-            )),
-      )
-    : [];
-
-  const renderTarget = (tid: string) => {
-    const rec = k.native?.byId.get(tid);
-    if (rec?.ref?.notePath && rec.ref.kind) {
-      return (
-        <NodeLink key={tid} node={rec.ref as ViewNodeRef} className="ak-prose-link">
-          {rec.name || rec.title || rec.headline || tid}
-        </NodeLink>
-      );
-    }
-    const mdPath = k.pathOf(tid);
-    if (mdPath) {
-      return <ClaimLink key={tid} k={k} slug={mdPath} className="ak-prose-link" />;
-    }
-    return (
-      <span key={tid} className="ak-mrow-id">
-        {tid}
-      </span>
-    );
-  };
-
-  return (
-    <div className="ak-d-brief">
-      <header>
-        <h2>
-          {claim.ref?.notePath && claim.ref.kind ? (
-            <NodeLink node={claim.ref as ViewNodeRef} className="link-title">
-              {item.title}
-            </NodeLink>
-          ) : (
-            item.title
-          )}
-        </h2>
-        {claim.statement && <p className="ak-d-sub">{claim.statement}</p>}
-        <dl className="ak-d-kv">
-          <dt>Record</dt>
-          <dd className="ak-d-list">
-            <span className="ak-mrow-id">{id}</span>
-            <Mark
-              tone={open ? (item.nativeHighRisk ? "risk" : "warning") : "success"}
-              label={`${typeLabel} · ${claim.status || (open ? "open" : "resolved")}`}
-            />
-            {claim.severity && (
-              <span className={item.nativeHighRisk ? "ak-tag ak-tag-risk" : "ak-tag"}>
-                {claim.severity}
-              </span>
-            )}
-            {item.altitude && <span className="ak-tag">{item.altitude}</span>}
-            {isRestrictedSensitivityValue(claim.sensitivity) && (
-              <span className="ak-tag ak-tag-risk">{claim.sensitivity}</span>
-            )}
-          </dd>
-          {claim.provenanceSpeaker && (
-            <>
-              <dt>Raised by</dt>
-              <dd>
-                {claim.provenanceSpeaker}
-                {claim.provenanceSpeakerRole && (
-                  <span className="ak-d-muted"> · {claim.provenanceSpeakerRole}</span>
-                )}
-              </dd>
-            </>
-          )}
-          {claim.reopeningCondition && (
-            <>
-              <dt>Revisit / trigger</dt>
-              <dd>{claim.reopeningCondition}</dd>
-            </>
-          )}
-          {subjects.length > 0 && (
-            <>
-              <dt>Affects</dt>
-              <dd className="ak-d-list">{subjects.map(renderTarget)}</dd>
-            </>
-          )}
-          {objects.length > 0 && (
-            <>
-              <dt>Related to</dt>
-              <dd className="ak-d-list">{objects.map(renderTarget)}</dd>
-            </>
-          )}
-          {evidence.length > 0 && (
-            <>
-              <dt>Evidence</dt>
-              <dd className="ak-d-list">{evidence.map(renderTarget)}</dd>
-            </>
-          )}
-        </dl>
-        {open && (
-          <div className="ak-d-btns ak-d-brief-btns">
-            <Request
-              label="Plan the approach"
-              text={agentPrompt(
-                isNative,
-                `/ao-kb:curate Prepare options and a resolution plan for ${id} ("${item.title}").`,
-                `Using the ao-kb skill (references/steer.md), help decide a concrete approach for ${id} ("${item.title}") and recommend the cheapest effective definition strategy. Write nothing until I confirm.`,
-              )}
-            />
-            <Request
-              label="Record decided approach"
-              text={agentPrompt(
-                isNative,
-                `/ao-kb:curate Record the resolution of ${id} once I confirm the decided approach.`,
-                `Using the ao-kb skill (references/steer.md), once I confirm what we decided for ${id} ("${item.title}"), record a KbClaim(kind: "decision", predicate: "resolves", objects: ["${id}"]) with deciders and reopeningCondition and mark ${id} resolved. Write nothing until I confirm.`,
-              )}
-            />
-          </div>
-        )}
-      </header>
-      {options.length > 0 && (
-        <Section title="Competing options" count={options.length}>
-          {() => (
-            <ul className="ak-d-rows">
-              {options.map((opt) => (
-                <li key={String(opt.aoId ?? opt.id)}>
-                  {renderTarget(String(opt.aoId ?? opt.id))}
-                  {opt.status && <span className="ak-d-muted"> · {opt.status}</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Section>
-      )}
-    </div>
-  );
-}
-
 function Brief({ k, item }: { k: Shared; item: Item }) {
-  if (item.nativeClaim) return <NativeBrief k={k} item={item} />;
   const { d } = k;
   const claimOf = d.claimOf;
   const { questions, asked, modelQuestions, who } = briefParts(d, item, k.expand);
@@ -534,24 +333,7 @@ export function TensionsTab({ k, items }: { k: Shared; items: { open: Item[]; se
       <span className="ak-d-item-title">{i.title}</span>
       {i.tension && i.sub && <span className="ak-d-sub ak-d-clamp">{i.sub}</span>}
       <span className="ak-d-item-marks">
-        {i.nativeClaim ? (
-          <>
-            <Mark
-              tone={i.nativeOpen ? (i.nativeHighRisk ? "risk" : "warning") : "success"}
-              label={
-                i.nativeClaim.subkind === "risk" || i.nativeClaim.kind === "risk"
-                  ? `risk · ${i.nativeClaim.severity || (i.nativeOpen ? "open" : "resolved")}`
-                  : i.nativeClaim.subkind === "opportunity"
-                    ? `opportunity · ${i.nativeClaim.status || "open"}`
-                    : `${i.nativeClaim.severity || "tension"} · ${i.nativeClaim.status || "open"}`
-              }
-            />
-            {i.altitude && <span className="ak-tag">{i.altitude}</span>}
-            {isRestrictedSensitivityValue(i.nativeClaim.sensitivity) && (
-              <span className="ak-tag ak-tag-risk">{i.nativeClaim.sensitivity}</span>
-            )}
-          </>
-        ) : i.conflicts.length ? (
+        {i.conflicts.length ? (
           i.conflicts.map((c) => (
             <span key={c.id} className="ak-d-list">
               <ConflictMark c={c} />

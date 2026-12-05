@@ -3,16 +3,10 @@ import assert from 'node:assert/strict';
 import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {KNOWLEDGE_ROOTS, verifyKnowledgeIndex} from '../../templates/starters/ao-kb/module/bindings/verify-index.mjs';
+import {verifyKnowledgeIndex} from '../../templates/starters/ao-kb/module/bindings/verify-index.mjs';
 
-const complete = {data: Object.fromEntries(KNOWLEDGE_ROOTS.map(name => [name, []])), extensions: {typedRoots: Object.fromEntries(KNOWLEDGE_ROOTS.map(name => [name, {status: 'complete'}]))}};
-
-test('KNOWLEDGE_ROOTS covers all 8 Markdown spine roots and all 6 YAML RECORD roots', () => {
-  assert.equal(KNOWLEDGE_ROOTS.length, 14);
-  for (const name of ['assertion', 'source', 'concept', 'artifact', 'mapOfContent', 'submission', 'curationDocument', 'conflictRegistry', 'kbItem', 'kbClaim', 'kbRule', 'kbAttribute', 'kbTransition', 'kbCheck']) {
-    assert.ok(KNOWLEDGE_ROOTS.includes(name), name);
-  }
-});
+const roots = ['assertion', 'source', 'concept', 'artifact', 'mapOfContent', 'submission', 'curationDocument', 'conflictRegistry'];
+const complete = {data: Object.fromEntries(roots.map(name => [name, []])), extensions: {typedRoots: Object.fromEntries(roots.map(name => [name, {status: 'complete'}]))}};
 async function fixture(t, count) {
   const root = await mkdtemp(path.join(tmpdir(), 'ao-knowledge-index-'));
   t.after(() => rm(root, {recursive: true, force: true}));

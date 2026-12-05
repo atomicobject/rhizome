@@ -17,14 +17,7 @@ import {
 } from "@rhizome/kit";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import {
-  DIRECTORY_QUERY,
-  NATIVE_DIRECTORY_QUERY,
-  createReader,
-  directory,
-  type DirectoryData,
-  type NativeDirectoryData,
-} from "./trace/data.ts";
+import { DIRECTORY_QUERY, createReader, directory, type DirectoryData } from "./trace/data.ts";
 import { Graph, Legend } from "./trace/graph.tsx";
 import { readTypeSpecs, useBindingFreshness, useModelBindings } from "./data.tsx";
 import { ModelFreshness } from "./parts.tsx";
@@ -40,14 +33,6 @@ const HOPS = [1, 2, 3].map((n) => ({
   description: `${n} ${n === 1 ? "hop" : "hops"}`,
 }));
 const KNOWLEDGE = ["Assertion", "Source", "Concept", "Artifact"];
-const NATIVE_GRAPH = new Set([
-  "KbItem",
-  "KbClaim",
-  "KbRule",
-  "KbAttribute",
-  "KbTransition",
-  "KbCheck",
-]);
 const focusQuery = (model: boolean) => `query TraceFocus($ref: String!) {
   node(ref: $ref) {
     __typename path title ref { notePath kind fragment nodeId typeName structuralFingerprint: structural }
@@ -55,12 +40,6 @@ const focusQuery = (model: boolean) => `query TraceFocus($ref: String!) {
     ... on Source { aoId headline name }
     ... on Concept { aoId headline name }
     ... on Artifact { aoId headline name }
-    ... on KbItem { aoId name }
-    ... on KbClaim { aoId headline }
-    ... on KbRule { aoId }
-    ... on KbAttribute { aoId name }
-    ... on KbTransition { aoId name }
-    ... on KbCheck { aoId }
     ${model ? "... on AOKBModelRecord { aoValue }" : ""}
   }
 }`;
@@ -69,22 +48,18 @@ function TraceBody({
   capped,
   configuration,
   model,
-  nativeGraph,
 }: {
   records: KnowledgeRecord[];
   capped: boolean;
   configuration: ViewModuleProps["configuration"];
   model: boolean;
-  nativeGraph: boolean;
 }) {
   const params = useViewParams();
-  const freshness = useBindingFreshness().data;
-  const notApplicableNotice = freshness?.state === "not applicable" ? freshness.notice : null;
+  const notApplicable = useBindingFreshness().data?.state === "not applicable";
   const focusPath =
     typeof params.focus === "string"
       ? params.focus
-      : (listedRecords.find((r) => r.__typename === "Assertion")?.path ??
-        listedRecords.find((r) => NATIVE_GRAPH.has(r.__typename))?.path);
+      : listedRecords.find((r) => r.__typename === "Assertion")?.path;
   const listedFocus = listedRecords.find((r) => r.path === focusPath);
   const lookup = useGraphQL<{
     node:
@@ -95,9 +70,7 @@ function TraceBody({
   const extra: KnowledgeRecord | undefined =
     found &&
     found.path === focusPath &&
-    (KNOWLEDGE.includes(found.__typename) ||
-      NATIVE_GRAPH.has(found.__typename) ||
-      found.aoValue !== undefined)
+    (KNOWLEDGE.includes(found.__typename) || found.aoValue !== undefined)
       ? { ...found, aoId: found.aoId ?? found.aoValue ?? null }
       : undefined;
   const records = extra && !listedFocus ? [...listedRecords, extra] : listedRecords;
@@ -113,11 +86,11 @@ function TraceBody({
   const budget = queryBudget(configuration?.queryBudget);
   const [active, setActive] = useState<string | null>(null);
   const result = useQuery({
-    queryKey: ["ao-kb-trace", records, focusPath, up, down, mentions, budget, model, nativeGraph],
+    queryKey: ["ao-kb-trace", records, focusPath, up, down, mentions, budget, model],
     enabled: !!focus,
     queryFn: async () => {
       if (!focus) throw new Error("Choose a record to trace.");
-      const reader = createReader(graphql, records, budget, model, nativeGraph);
+      const reader = createReader(graphql, records, budget, model);
       const trace = await traverse(focus, { up, down, mentions, budget }, reader.read);
       if (capped)
         trace.stop ??= {
@@ -130,11 +103,7 @@ function TraceBody({
       const reached = [...trace.nodes.values()].map((n) => n.record);
       const [specs, history] = await Promise.all([
         readTypeSpecs(
-          reached.flatMap((r) =>
-            KNOWLEDGE.includes(r.__typename) || NATIVE_GRAPH.has(r.__typename)
-              ? []
-              : [r.__typename],
-          ),
+          reached.flatMap((r) => (KNOWLEDGE.includes(r.__typename) ? [] : [r.__typename])),
         ),
         reader.extraction(focus.path),
       ]);
@@ -182,13 +151,11 @@ function TraceBody({
             onChange={(event) => refocus(event.target.value)}
           >
             {!focus && <option value={focusPath ?? ""}>{focusPath || "Choose a record"}</option>}
-            {[...KNOWLEDGE, "Graph model", "Product model"].map((type) => {
+            {[...KNOWLEDGE, "Product model"].map((type) => {
               const group = records.filter((r) =>
-                type === "Graph model"
-                  ? NATIVE_GRAPH.has(r.__typename)
-                  : type === "Product model"
-                    ? !KNOWLEDGE.includes(r.__typename) && !NATIVE_GRAPH.has(r.__typename)
-                    : r.__typename === type,
+                type === "Product model"
+                  ? !KNOWLEDGE.includes(r.__typename)
+                  : r.__typename === type,
               );
               return (
                 group.length > 0 && (
@@ -265,12 +232,10 @@ function TraceBody({
                     ? ` · ${trace.nodes.size - visible} ${trace.nodes.size - visible === 1 ? "record" : "records"} behind Show more`
                     : ""}
                 </p>
-                {!model && !nativeGraph && (
+                {!model && (
                   <p className="ao-trace-model">
-                    {notApplicableNotice !== null
-                      ? /schemaVersion/i.test(notApplicableNotice)
-                        ? "Product model bindings are not applicable below schemaVersion 8, so model records are not traced."
-                        : notApplicableNotice
+                    {notApplicable
+                      ? "Product model bindings are not applicable below schemaVersion 8, so model records are not traced."
                       : "Product model bindings are not ready, so model records are not traced."}
                   </p>
                 )}
@@ -359,20 +324,14 @@ function TraceBody({
 }
 export default function TracePage({ configuration }: ViewModuleProps) {
   const query = useGraphQL<DirectoryData>(DIRECTORY_QUERY);
-  const nativeQuery = useGraphQL<NativeDirectoryData>(NATIVE_DIRECTORY_QUERY);
   const bindings = useModelBindings();
-  const hasNative = Boolean(
-    nativeQuery.data &&
-      Object.values(nativeQuery.data).some((rows) => Array.isArray(rows) && rows.length > 0),
-  );
   return (
     <main className="ao-trace">
-      {query.data && !query.error && bindings.data && !nativeQuery.isPending ? (
+      {query.data && !query.error && bindings.data ? (
         <TraceBody
-          {...directory(query.data, nativeQuery.data)}
+          {...directory(query.data)}
           configuration={configuration}
           model={bindings.data.ready}
-          nativeGraph={hasNative}
         />
       ) : (
         <Section

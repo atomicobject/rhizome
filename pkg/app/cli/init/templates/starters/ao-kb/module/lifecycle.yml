@@ -27,7 +27,6 @@ inputs:
   - sources
   - concepts
   - artifacts
-  - model
   - products
   - MOCs
   - _moc.md

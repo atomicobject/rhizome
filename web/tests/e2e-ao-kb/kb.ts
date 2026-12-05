@@ -31,7 +31,7 @@ export const content = (page: Page) => page.frameLocator("main iframe:not(.panel
 // A KB need not hold these optional AO files; the pages read them, the server answers 400 for a
 // missing one, and the browser logs that response.
 const OPTIONAL =
-  /\/api\/v1\/files\/(view|tree)\?path=(\.kb%2Fconfig%2F(vault\.md|phase-state\.md|phases\.md|phase-detail\.md|expected-artifacts\.yaml|products\.md)|\.kb%2Findex%2Fkb-weights\.json|\.rhizome%2Fmodules%2Fao-kb%2F(bindings%2F(selection|manifest|knowledge-manifest)\.json|ontology%2Fao-model\.generated\.graphql)|decisions\.md|_inbox)$/;
+  /\/api\/v1\/files\/(view|tree)\?path=(\.kb%2Fconfig%2F(phase-state\.md|phases\.md|phase-detail\.md|expected-artifacts\.yaml|products\.md)|\.kb%2Findex%2Fkb-weights\.json|decisions\.md|_inbox)$/;
 
 /** Page errors and console errors, apart from the optional AO files a KB may lack. */
 export function consoleErrors(page: Page) {

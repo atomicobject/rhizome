@@ -9,7 +9,6 @@ import {acquire} from './lock.mjs';
 export {atomic} from './generation.mjs';
 
 const OWNERSHIP = '.rhizome/source-ownership.yml';
-const NATIVE_MODEL_REASON = 'Native Rhizome KB mode; AO toolkit YAML product-model bindings are not applicable.';
 /** Lifts the starter's former read-only declaration from an installation that still carries
  * it, keeping every other owner's entry, and names the paths it covered. Converges: a second
  * run finds nothing left to lift. */
@@ -50,20 +49,15 @@ export async function refresh({root, directory, selection, knowledgeOnly = false
     const scoped = await knowledge(root, directory, selection);
     if (knowledgeOnly && (!scoped.sharedMultiFlat || switching)) throw new Error('ao_knowledge_only_unavailable: complete model refresh to change the current product scope');
     if (lifted.length) scoped.notes.push({code: 'ao_ownership_lifted', severity: 'note', message: `ao_ownership_lifted: the starter's former read-only declaration no longer covers ${lifted.join(', ')}; Rhizome edits these AO KB files natively, and other owners' entries were kept`});
-    await validate(root, selection.mode === 'native' ? '' : await readSDL(directory, 'model'), undefined, scoped.sdl);
+    await validate(root, await readSDL(directory, 'model'), undefined, scoped.sdl);
     const verify = await knowledge(root, directory, selection);
     if (verify.fingerprint !== scoped.fingerprint) throw new Error('ao_input_changed: knowledge configuration changed during compilation');
     const savedKnowledge = await publishSet(directory, 'knowledge', {'../ontology/ao-knowledge.generated.graphql': scoped.sdl, 'selection.json': json(selection)},
       {formatVersion: 1, status: 'ready', context: scoped.context, artifactPhases: scoped.artifactPhases, fingerprint: scoped.fingerprint, inputs: scoped.inputs, sdlHash: hash(scoped.sdl), diagnostics: scoped.notes}, lock.directory, {renameFile});
     if (knowledgeOnly) return savedKnowledge;
     stage = 'model';
-    if (selection.mode === 'native') {
-      return await publishSet(directory, 'model', {},
-        {formatVersion: 1, compilerVersion: '1', status: 'not applicable', reason: NATIVE_MODEL_REASON, context: scoped.context, diagnostics: []},
-        lock.directory, {renameFile, baselines: viewBaselines({}, previousModel, generated)});
-    }
     // Below schemaVersion 8 the model exporter never runs; any previous model generation is withdrawn.
-    if (scoped.schemaVersion !== null && scoped.schemaVersion < MODEL_SCHEMA) {
+    if (scoped.schemaVersion < MODEL_SCHEMA) {
       return await publishSet(directory, 'model', {},
         {formatVersion: 1, compilerVersion: '1', status: 'not applicable', reason: notApplicable(scoped.schemaVersion), context: scoped.context, diagnostics: []},
         lock.directory, {renameFile, baselines: viewBaselines({}, previousModel, generated)});
@@ -111,15 +105,14 @@ async function vaultSchema(root) {
   catch (error) { if (error.code === 'ENOENT') return MODEL_SCHEMA; throw error; }
 }
 export async function check({root, directory, exportModel = adapter, checkDependencies = dependencies, capture = null}) {
-  const selection = await readJSON(path.join(directory, 'selection.json'));
-  const native = selection?.mode === 'native';
-  const version = native ? null : await vaultSchema(root);
-  // In native mode or below schemaVersion 8 the model is not applicable: no model dependency is required or looked up.
-  const legacy = !native && version < MODEL_SCHEMA;
-  const prerequisites = native || legacy ? {} : await checkDependencies();
+  const version = await vaultSchema(root);
+  // Below schemaVersion 8 the model is not applicable: no model dependency is required or looked up.
+  const legacy = version < MODEL_SCHEMA;
+  const prerequisites = legacy ? {} : await checkDependencies();
   const result = {starterInstalled: true, bindingsReady: false, knowledgeReady: false, modelReady: false, indexReady: false, knowledgeIndexReady: false, sharedMultiFlat: false,
     bindings: {knowledge: {ready: false, status: 'missing'}, model: {ready: false, status: 'missing'}}, dependencies: prerequisites, diagnostics: [],
-    next: 'rzm ao-kb refresh-bindings --product <slug> (or --single true, or --native true); node .rhizome/modules/ao-kb/bindings/cli.mjs index'};
+    next: 'rzm ao-kb refresh-bindings --product <slug> (or --single true); node .rhizome/modules/ao-kb/bindings/cli.mjs index'};
+  const selection = await readJSON(path.join(directory, 'selection.json'));
   const manifest = await readJSON(manifestPath(directory, 'model'));
   const knowledgeManifest = await readJSON(manifestPath(directory, 'knowledge'));
   const receipt = await readJSON(path.join(directory, 'index-receipt.json'));
@@ -135,11 +128,11 @@ export async function check({root, directory, exportModel = adapter, checkDepend
     result.bindings.knowledge.status = 'incomplete';
     result.diagnostics.push(...(error.diagnostics || [{code: error.message.split(':')[0], severity: 'error', message: error.message}]));
   }
-  if (native || legacy) {
-    result.bindings.model = {ready: false, status: 'not applicable', reason: native ? NATIVE_MODEL_REASON : notApplicable(version)};
+  if (legacy) {
+    result.bindings.model = {ready: false, status: 'not applicable', reason: notApplicable(version)};
     // Hash the vault only when the cheaper receipt checks already pass.
     const receiptMatches = result.knowledgeReady && receipt?.knowledgeFingerprint === knowledgeManifest?.fingerprint;
-    const sig = receiptMatches ? await indexSignature(root, null, native ? null : selection?.product) : null;
+    const sig = receiptMatches ? await indexSignature(root, null, selection?.product) : null;
     if (capture) capture.sourceSignature = sig;
     result.indexReady = receiptMatches && receipt?.sourceSignature === sig;
   } else try {

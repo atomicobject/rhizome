@@ -19,10 +19,8 @@ import {
 import type { Connection, MapFilter } from "./lib/architecture.ts";
 import { SystemMap } from "./system-map.tsx";
 import { OverviewTab } from "./system-overview.tsx";
-import { NativeSystemBody } from "./system-native.tsx";
 import { LensTab } from "./model-rows.tsx";
 import { AreaHeader, AreaTabs, ProductFilter, useProductLabels } from "./area-tabs.tsx";
-import { useNativeModelSnapshot } from "./lib/modeling.ts";
 import "./knowledge.css";
 import "./areas.css";
 
@@ -362,74 +360,27 @@ function SystemBody({
 
 export default function System() {
   const model = useModel(),
-    native = useNativeModelSnapshot(),
     facts = useKbFacts(),
     { product } = useViewParams(),
     markReady = useMarkReady();
-  const [preferNative, setPreferNative] = useState(false);
-  const hasLegacyRows = Boolean(model.data?.rows.length);
-  const hasLegacySystemRows = Boolean(model.data?.rows.some((r) => HERE(r.kind)));
-  const waitForNative = native.isNative || !hasLegacySystemRows;
-  const skipNativeGate = !waitForNative;
-  const ready = Boolean(
-    model.data && (skipNativeGate || !native.loading) && (!product || !facts.isPending),
-  );
   useEffect(() => {
-    if (ready) markReady();
-  }, [ready, markReady]);
-  const status = skipNativeGate
-    ? product
-      ? sectionStatus(model, facts)
-      : sectionStatus(model)
-    : product
-      ? sectionStatus(model, native.query, facts)
-      : sectionStatus(model, native.query);
-  const showNative =
-    native.hasNativeRecords && (native.isNative || !hasLegacySystemRows || preferNative);
-  const hasBothModels = hasLegacySystemRows && native.hasNativeRecords && !native.isNative;
-  const nativeRecordCount =
-    native.items.length +
-    native.rules.length +
-    native.attributes.length +
-    native.transitions.length +
-    native.checks.length;
+    if (model.data && (!product || !facts.isPending)) markReady();
+  }, [model.data, product, facts.isPending, markReady]);
   return (
     <main className="ak-page ak-site">
       {model.data && <Incomplete site={model.data} />}
-      <SectionBody status={status} what="the product model">
+      <SectionBody status={product ? sectionStatus(model, facts) : sectionStatus(model)} what="the product model">
         {() =>
-          model.data && (
-            <>
-              {hasBothModels && (
-                <div className="ak-filters">
-                  <Segmented
-                    label="Model source"
-                    showLabel
-                    value={showNative ? "native" : "legacy"}
-                    onChange={(v: string) => setPreferNative(v === "native")}
-                    options={[
-                      { value: "legacy", label: "Legacy _model/" },
-                      { value: "native", label: `Graph model/ (${nativeRecordCount})` },
-                    ]}
-                  />
-                </div>
-              )}
-              {showNative ? (
-                <NativeSystemBody native={native} />
-              ) : hasLegacyRows ? (
-                <SystemBody
-                  rows={model.data.rows}
-                  includeUntagged={facts.data?.includeUntagged === true}
-                />
-              ) : (
-                <p className="ak-empty">
-                  {model.data.ready || native.isNative
-                    ? "The model has no records yet. Ask an agent to model a workflow, component, or rule in model/."
-                    : "Product model bindings are not ready, so no model records can be read."}
-                </p>
-              )}
-            </>
-          )
+          model.data &&
+          (model.data.rows.length ? (
+            <SystemBody rows={model.data.rows} includeUntagged={facts.data?.includeUntagged === true} />
+          ) : (
+            <p className="ak-empty">
+              {model.data.ready
+                ? "The product model has no records yet. Ask for “start a product model” to begin one."
+                : "Product model bindings are not ready, so no model records can be read."}
+            </p>
+          ))
         }
       </SectionBody>
     </main>

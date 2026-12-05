@@ -1,0 +1,12 @@
+apiVersion: rhizome.view.v1
+id: kb.review
+name: Curation
+source:
+  kind: custom
+  entry: curation.tsx
+mount:
+  kind: standalone
+  group: Knowledge Base
+  order: 30
+params:
+  - { name: tab, kind: string, default: gaps }

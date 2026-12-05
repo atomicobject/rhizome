@@ -1,0 +1,8 @@
+apiVersion: rhizome.view.v1
+id: kb.panel
+name: Knowledge Base
+source:
+  kind: custom
+  entry: panel.tsx
+mount:
+  kind: panel

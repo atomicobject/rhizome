@@ -1,0 +1,67 @@
+"""A KB-authored synthesis artifact; references are navigation and do not manufacture evidence claims."""
+type Artifact implements KbEndpoint @node(paths: ["artifacts/**/*.md"], propertyCase: AS_DEFINED) @display(group: "Knowledge Base") {
+  """KB authored id; absent and unknown values are preserved without inferred defaults."""
+  kbId: String @field(source: "id")
+  """KB authored name; absent and unknown values are preserved without inferred defaults."""
+  name: String @field(source: "name")
+  """KB authored headline; absent and unknown values are preserved without inferred defaults."""
+  headline: String @field(source: "headline")
+  """KB authored abstract; absent and unknown values are preserved without inferred defaults."""
+  abstract: String @field(source: "abstract")
+  """KB authored status; absent and unknown values are preserved without inferred defaults."""
+  status: String @field(source: "status")
+  """KB authored layer; absent and unknown values are preserved without inferred defaults."""
+  layer: String @field(sources: ["layer", "phase"])
+  """KB authored artifactType; absent and unknown values are preserved without inferred defaults."""
+  artifactType: String @field(source: "artifactType")
+  """KB authored graphSyncedAt; absent and unknown values are preserved without inferred defaults."""
+  graphSyncedAt: String @field(source: "graphSyncedAt")
+  """KB authored sensitivity; absent and unknown values are preserved without inferred defaults."""
+  sensitivity: String @field(source: "sensitivity")
+  """KB authored last-reviewed; absent and unknown values are preserved without inferred defaults."""
+  lastReviewed: String @field(source: "last-reviewed")
+  """KB authored products; absent and unknown values are preserved without inferred defaults."""
+  products: [String!] @field(source: "products")
+  """Assertions named in supported_by. Slug references bind; logical IDs need the same indexer resolution fix as extraction."""
+  supportedBy: [Assertion!] @link(source: "supported_by", includeBodyLinks: false, includeBacklinks: false)
+  """Raw recorded support values (`supported_by`, else the legacy `supportingAssertions`); an explicitly empty `supported_by` counts as recorded. Readers resolve them by KB ID, then unique file name, and keep the rest unresolved."""
+  supportValues: [String!] @field(sources: ["supported_by", "supportingAssertions"])
+  """Additional outgoing assertion references not already represented by supportedBy. Combine both fields for all referenced assertions; ambient edges exclude structural pairs."""
+  additionalAssertionReferences: [Assertion!] @neighbors(direction: OUTBOUND, type: "Assertion")
+  """Outgoing artifact body references to Concept records, with their authored direction."""
+  conceptReferences: [Concept!] @neighbors(direction: OUTBOUND, type: "Concept")
+  """Outgoing artifact body references to Source records, with their authored direction."""
+  sourceReferences: [Source!] @neighbors(direction: OUTBOUND, type: "Source")
+  """Outgoing artifact body references to Artifact records, with their authored direction."""
+  artifactReferences: [Artifact!] @neighbors(direction: OUTBOUND, type: "Artifact")
+}
+
+"""Durable KB conflict registry, including generated findings and human decisions. Discovery requires an explicit hidden-file include."""
+type ConflictRegistry @node(paths: [".kb/curation/_conflicts.md"], propertyCase: AS_DEFINED) @display(group: "Knowledge Base") {
+  """Registry sections preserve authored grouping (for example Active and Settled)."""
+  groups: [ConflictGroup!] @contains(level: H2)
+  """The authored `updatedAt`. The generated updatedAt record fact is a file modification time, not a curation date."""
+  recordedUpdatedAt: String @field(source: "updatedAt")
+}
+
+"""An authored conflict registry group."""
+type ConflictGroup implements Section @node(locator: EMBEDDED) @display(group: "Knowledge Base") {
+  """One entry per ### cf-NNN: title heading, in authored order."""
+  entries: [ConflictEntry!] @contains(level: H3)
+}
+
+"""A durable conflict entry openable at its native source section. content retains every field; fields preserves unknown labels and authored order. State, Winner, Rule and impact are authored results, never recalculated here."""
+type ConflictEntry implements Section @node(locator: EMBEDDED) @display(group: "Knowledge Base") {
+  """The linked assertion pair recorded in the entry. Only assertion links in this entry are included."""
+  assertions: [Assertion!] @neighbors(direction: OUTBOUND, type: "Assertion", scope: SUBTREE)
+  """Every - **Field**: value line as an ordered native row, including unknown fields. Read label and value without inventing defaults."""
+  fields: [ConflictField!] @contains(shape: LIST_ITEM)
+}
+
+"""One authored conflict field. The label/value parser preserves bold-label list syntax; no fixed enum drops future labels."""
+type ConflictField implements Section @node(locator: EMBEDDED) @display(group: "Knowledge Base") {
+  """The exact bold field label, for example State or Impact override."""
+  label: String @field(sourceKind: ITEM_TITLE)
+  """The authored value after the bold label and colon, including links and unknown text."""
+  value: String @field(sourceKind: ITEM_SUMMARY)
+}

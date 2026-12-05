@@ -16,49 +16,9 @@ export async function assess(root, {check = compilerCheck, preflight = prerequis
   if (report.modelReady) await verifyIndex(root, ir ?? await adapter(root, directory, selection, {offline: true}));
 }} = {}) {
   const directory = path.join(root, '.rhizome/modules/ao-kb/bindings');
+  try { await readFile(path.join(root, '.kb/config/vault.md'), 'utf8'); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; return blocked('AO KB needs .kb/config/vault.md at this repository root. Install or open the AO knowledge base first.', [{kind: 'install', label: 'Open repository Settings'}, retry]); }
   let selection = await readJSON(path.join(directory, 'selection.json'));
-  let hasVaultConfig = false;
-  try {
-    await readFile(path.join(root, '.kb/config/vault.md'), 'utf8');
-    hasVaultConfig = true;
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  if (!selection && !hasVaultConfig) {
-    // Standalone Rhizome-native vault: static schema (including modeling.graphql) is active
-    // and Rhizome discovers model/**/*.yaml automatically without refresh-bindings.
-    const rows = preflight(root, {
-      runCompiler: () => ({
-        bindingsReady: true,
-        knowledgeReady: true,
-        indexReady: true,
-        bindings: {model: {status: 'not applicable', reason: 'Standalone Rhizome-native KB mode.'}},
-      }),
-    }).checks;
-    const fatal = rows.filter(
-      c =>
-        ['starter installed', 'source ownership', 'knowledge bindings'].includes(c.name) &&
-        ['error', 'unsupported'].includes(c.status),
-    );
-    if (fatal.length) {
-      return blocked(fatal.map(c => c.message).join('\n'), [
-        {kind: 'review', label: 'Review prerequisite files', paths: fatal.map(c => c.path)},
-        retry,
-      ]);
-    }
-    return {
-      next: 'ready',
-      reason:
-        'Standalone Rhizome-native Knowledge Base is ready (static schema active; model/**/*.yaml discovered automatically).',
-      includes: [],
-    };
-  }
-  if (selection?.mode !== 'native' && !hasVaultConfig) {
-    return blocked(
-      'AO KB needs .kb/config/vault.md at this repository root. Install or open the AO knowledge base first.',
-      [{kind: 'install', label: 'Open repository Settings'}, retry],
-    );
-  }
   if (!selection) {
     const candidates = [];
     const rejected = [];
