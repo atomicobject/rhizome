@@ -1,9 +1,9 @@
 # Covered code as last confirmed against the model. Rewritten by `check --resync`; see SKILL.md.
-commit 0828f671a735359d8307118c3bf746404f77dd77
-ac01e2becc957aaec8aa1900c099df2b9f6f3e85 modelled pkg/store/derived_work.go
+commit 0d2401d635a65f63437a6c1cbfe12143955c9d31
+ac917cb72288f5bf38a0284855a56f0828c9d043 modelled pkg/store/derived_work.go
 61efdeb102c60626d6053b43f68fe155ca07e2da modelled pkg/store/derived_witness.go
 8954ba7616cf9fac282868f396308d503a3ab6c2 modelled pkg/app/bootstrap/derived_scheduler.go
-2905029cfcb8e4af70129b18e28107a02b50a716 modelled pkg/app/bootstrap/derived_members.go
+3500ebcb24c838bfac25eb496660d0f13b6a57d7 modelled pkg/app/bootstrap/derived_members.go
 d1869853fbdde4b848f183da41340b53e2fe8911 modelled pkg/app/bootstrap/derived_execute.go
 66d1c24bd153c322c05e94acfc26514278c1a515 modelled pkg/app/bootstrap/derived_publication.go
 3435ce298f9b5f693d68f059582b2031db3eae8a modelled pkg/app/bootstrap/derived_sources.go

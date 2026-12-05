@@ -4,10 +4,11 @@ id: "EFF-2026-12-05-10-48"
 aliases: ["EFF-2026-12-05-10-48"]
 name: "Index-only reparse and serve memory"
 created-at: "2026-12-05T15:48:38Z"
-status: planned
+status: complete
 plan-approved-by: Drew Colthorp
 summary: "Make the index the only thing that parses notes and only changed notes, and cut rzm serve startup allocation churn."
 governing-specs: ["[[docs/specs/technical/vault-runtime-coordination|SPEC-0104]]","[[docs/specs/technical/persistent-diagnostics|SPEC-0116]]","[[docs/specs/technical/engine-performance-and-quality|SPEC-0089]]"]
+closed-at: "2026-12-05T21:13:51Z"
 ---
 
 # Index-only reparse and serve memory
@@ -87,31 +88,58 @@ An unchanged `rzm serve` restart re-parses nothing and runs no validation suite;
 
 ## Actual Delivered
 
-Record verified delivery, including partial outcomes.
+Delivered batches B1, B2, B3, and B5 (with B4 moved to the follow-up vault-cache removal effort per recorded deviation):
+
+- **B1 (Hot paths & memory evidence):**
+  - Single-slot memoized `PreparedDocument` with immutable shared core and copy-on-bind mutable fields on `ontology.DocumentSnapshot`; identifier migration benchmark dropped from **17.9 MB → ~1.07 MB** per run (100 sections).
+  - Single-pass source digest in `pkg/markdownsyntax/link_spans.go` replacing per-link JSON marshal; link-scan benchmark dropped from **3.06 MB → ~131 KB** per run (100 links).
+  - `runtime/metrics` job allocation and heap metrics in lane job reports, bounded `runtime.memory` event on material `HeapLive`/`HeapReleased` changes, and loopback `RHIZOME_PPROF_ADDR` profiling hook.
+- **B2 (Stop no-op startup & resync cascade):**
+  - Single startup full discovery (`AutomaticBootCatchUp`) with watcher subscription and watch-root installation synchronized before boot scan; cold vault-cache warmup no longer triggers a second full read or resync; `ReplaceSelectionPolicy` with an unchanged policy no longer marks cache stale.
+  - `indexcore.Publish` hashes bytes first, projects only changed notes, skips maintenance on proven no-op boot catch-up, retires orphaned `ontology_node_embedding_state` and `intel_chunks` rows by `note_path`/`chunk_id`, preserves `notes.indexer_version` across `ReplaceNoteMetadataSnapshot`, scopes `DerivedCode` tickets to actual code-embedding inputs (`doc_links(dst_kind='anchor')`, `DefDeltas`, retired code), and keeps `notes` and `ontology` retry paths separate while marking `DerivedNotes` on offline ontology schema transitions.
+  - Unavailable embedding providers no longer block structural boot catch-up; `derivedScheduler` parks pending `ready=1` tickets (`CodeEmbeddingsFor` aligned across live runtime and boot indexing) and wakes on events instead of 250 ms polling.
+  - Watcher ingress drops vault-local custom `indexPath` DBs and SQLite sidecars, routes `Ignored` and admitted hidden paths strictly to validation-only (never `affected`/`resync` or global graph), filters parent directory rescan entries from `cache.RefreshResult.Drained` on hidden swap renames, and installs `fsnotify` watches on non-hidden user-ignored directories for `IncludeIgnored` subscribers.
+  - Removed absolute vault path from `metadataStateHash` (verified with path-copy parity test).
+  - Updated derived-work TLA+ model (`check --deep` 29/29 and `check --resync` 25/25 passing).
+- **B3 (Validation freshness decision, narrowed per deviation):**
+  - Single startup validation owner: serve's readiness coordinator decides reuse from the stored input fingerprint after successful boot catch-up (boot catch-up skips validation when `AutomaticBootCatchUp` is set). Always binds writes to the writable index store.
+  - Streaming final disk check (`NotesMatchPublishedState`, ~1.7 MB vs. ~65.7 MB benchmark), bounded preemption/external-priority retries, and writer-drain cancellation no longer joined onto projection errors (eliminating the corrupt-index livelock).
+  - Coarse live validation invalidation rule: any validation-relevant non-indexed vault change emits one coalesced `ValidationInvalidated` per batch.
+- **B5 (Measured before/after on 4,244-note APFS vault clone, embeddings enabled, no API key):**
+  - Unchanged restart: **>300 s → 5 s** to idle; **27,701 MB → 1,545–1,547 MB** total allocated (~1,181 MB is the recorded vault-cache warmup deviation; `boot-catch-up` job **465.8 MB / 0.48 s**, `ontology.SyncPublishedPaths` **0 B / 0 calls**, non-cache `Provider.Project` **0 B**); peak footprint **959 MB → 116–121 MB**; steady footprint **268 MB → 116–121 MB**; peak RSS **1,176 MB → 154–156 MB**; live heap **41 MB**; validation-refresh jobs **0**.
 
 ## Execution Notes
 
-Append timestamped UTC second-precision entries for decisions, surprises, learnings, validation, blockers, handoffs, and resumes.
+- 2026-12-05T15:48:38Z: Effort opened on `t3/serve-reparse-memory` from `d14ace5de` after council planning (Astra, Opus, Neon at xhigh).
+- 2026-12-05T18:20:00Z: Completed initial B1–B3 implementation batches; Round 1 council (Astra 5, Opus 6, Neon 6) + Sol (5) + independent Astra xhigh review (4) identified validation livelock on corrupt index, startup race, and derived-work gaps.
+- 2026-12-05T19:15:00Z: Merged Fix A/B/C and ran Round 2 reviews (Sol 7, Astra 6, Opus 6, Neon 5); unified live validation invalidation to one coarse rule and dispatched R2-A, R2-B1, R2-B2.
+- 2026-12-05T19:57:00Z: Profiled unchanged restart on merged R2 branch; Fix R3 resolved orphaned `ontology_node_embedding_state` rebuild loop (dropping `boot-catch-up` from 8.19 GB / 14.4 s to 465.8 MB / 0.48 s) and `ReplaceNoteMetadataSnapshot` `indexer_version` preservation.
+- 2026-12-05T20:06:58Z: Live APFS clone measurement confirmed unchanged restart settles in 5 s at 1,545–1,547 MB total alloc and 116–121 MB peak/steady footprint (0 validation refreshes, 0 non-cache projections).
+- 2026-12-05T20:18:00Z: Round 3 reviews (Neon 9 APPROVE, Astra 7, Opus 7, Sol 7); dispatched R4-Watcher and R4-Indexing for custom `indexPath` loop, `CodeEmbeddingsFor`, ignored/hidden event isolation, `fsnotify` user-ignored dirs, notes/ontology retry separation, and `DerivedCode` scoping.
+- 2026-12-05T21:00:00Z: Round 4 reviews (Opus 9 APPROVE, Astra 8, Neon 8, Sol 8 — zero blockers); applied remaining 3 small fixes directly (watched ignored-dir move/remove event, filtering existing non-internal dirs from `cache.RefreshResult.Drained` on swap renames, marking `DerivedNotes` on `needOntologyGlobal`, plus admitted `.rhizome` dir events).
+- 2026-12-05T21:11:43Z: Final verification passed — Sol R5 **9/10 APPROVE**, Neon R5 **10/10 APPROVE** (alongside Opus R4 **9/10 APPROVE**). Rebased cleanly onto `origin/main` (`c29f4fed1`, zero file overlap with #212).
 
 ## Deviations
 
 Record differences from the frozen plan and scope, with their authority.
 
-- **B4 moves to the vault cache removal effort.** The cache warmup still projects every selected note once per start, so SPEC-0104-US9 AC1 ("zero projections") is met for indexing, validation and derived work, but not for the cache. Drew directed the vault cache cleanup as the next effort ("After merge, proceed to the vault cache cleanup"), and deleting the cache removes this pass rather than patching it. Authority: full-send instruction, 2026-12-05.
+- **B4 moves to the vault cache removal effort.** The cache warmup still projects every selected note once per start, so SPEC-0104-US9 AC1 ("zero projections") is met for indexing, validation and derived work, but not for the cache. Drew directed the vault cache cleanup as the next effort ("After merge, proceed to the vault cache cleanup"), and deleting the cache removes this pass rather than patching it. Because AC1 is partial until that effort lands, `SPEC-0104-US9` stays `draft` rather than `satisfied`. Authority: full-send instruction, 2026-12-05.
 - **B3 narrowed after review.** Validation snapshot reuse applies only to the startup decision, after a successful reconciliation. Live invalidations always rerun validation, coalesced. One final disk check stays on publishing runs; the duplicate drift layers are deleted. Reason: council round 1 and an independent review showed missing inputs and a live livelock in the broader design. Authority: full-send review-fix scope.
-- **Deferred:** `derived_work_sequence` keeps one row per historical path and kind (independent review S12). It lives in `pkg/store/derived_work.go`, which EFF-2026-12-05-10-15 owns. Follow-up: a monotonic generation per kind, or compaction of retired path sequences.
+- **Deferred:** `derived_work_sequence` keeps one row per historical path and kind (independent review S12). It lives in `pkg/store/derived_work.go`, which EFF-2026-12-05-10-15 owned. Follow-up: a monotonic generation per kind, or compaction of retired path sequences.
 
 ## Closure Checklist
 
-- [ ] Required quality gates pass.
-- [ ] Alignment and actual outcomes are verified.
-- [ ] Specs and documentation are reconciled.
-- [ ] Follow-ups are triaged.
+- [x] Required quality gates pass.
+- [x] Alignment and actual outcomes are verified.
+- [x] Specs and documentation are reconciled.
+- [x] Follow-ups are triaged.
 
 ## Compounding Follow-ups
 
-Record recurring friction and the smallest durable improvement.
+- Remove the vault cache altogether in the follow-up effort so the remaining ~1.18 GB startup warmup projection disappears and `SPEC-0104-US9` AC1 can be marked `satisfied`.
+- Compact or switch `derived_work_sequence` to a per-kind monotonic generation in `pkg/store/derived_work.go`.
+- Order `DocLinksForAnchors` by a stable key (e.g. `src_path`) instead of `updated_at DESC` so top-5 related doc labels in code embeddings do not depend on edit history.
 
 ## Status
 
-Explain the current state, next unfinished task, and any blocker.
+Closed on `t3/serve-reparse-memory` after rebase onto `origin/main`, TLA+ verification resync, full `make check`, and Sol/Council approval. Ready to open and merge PR under `full-send`, then proceed to the vault cache removal effort.
