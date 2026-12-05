@@ -6,7 +6,7 @@ import { NodeLink, Section, sectionStatus, useMarkReady } from "@rhizome/kit";
 import type { ViewNodeRef } from "@rhizome/kit";
 import { Incomplete } from "./site/data.tsx";
 import { Request } from "./request.tsx";
-import { useInvariantCoverage } from "./lib/modeling.ts";
+import { agentPrompt, useInvariantCoverage } from "./lib/modeling.ts";
 import type {
   InvariantCoverageData,
   InvariantCoverageRow,
@@ -68,7 +68,7 @@ function RecordLink({
   return <span className="ak-key">{text}</span>;
 }
 
-function coverageRequest(row: InvariantCoverageRow): string {
+function coverageRequest(row: InvariantCoverageRow, isNative: boolean): string {
   const ruleLabel = row.title && row.title !== row.ruleId ? `${row.ruleId} (${row.title})` : row.ruleId;
   const asks: string[] = [];
   if (row.violatingClaims.length > 0) {
@@ -84,7 +84,11 @@ function coverageRequest(row: InvariantCoverageRow): string {
     asks.push("add a passing verification check");
   }
   const summary = asks.length > 0 ? asks.join(" and ") : "close the coverage gap";
-  return `/ao-kb:curate Invariant coverage gap for rule ${ruleLabel}: please propose how to ${summary}. Write nothing until I confirm.`;
+  return agentPrompt(
+    isNative,
+    `/ao-kb:curate Invariant coverage gap for rule ${ruleLabel}: please propose how to ${summary}. Write nothing until I confirm.`,
+    `Using the ao-kb skill, resolve the invariant coverage gap for rule ${ruleLabel}: propose how to ${summary}, citing the exact model/ records. Write nothing until I confirm.`,
+  );
 }
 
 function CoverageCell({
@@ -164,7 +168,7 @@ function CoverageCell({
   );
 }
 
-function CoverageTable({ matrix }: { matrix: InvariantCoverageData }) {
+function CoverageTable({ matrix, isNative }: { matrix: InvariantCoverageData; isNative: boolean }) {
   const showActions = matrix.rows.some((row) => row.coverageStatus !== "covered");
   return (
     <div className="sm-table-scroll">
@@ -235,7 +239,7 @@ function CoverageTable({ matrix }: { matrix: InvariantCoverageData }) {
                 {showActions && (
                   <td>
                     {row.coverageStatus !== "covered" && (
-                      <Request label="Request coverage" text={coverageRequest(row)} />
+                      <Request label="Request coverage" text={coverageRequest(row, isNative)} />
                     )}
                   </td>
                 )}
@@ -270,7 +274,7 @@ export function CoverageTab() {
             : undefined
         }
       >
-        {() => coverage.data && <CoverageTable matrix={coverage.data} />}
+        {() => coverage.data && <CoverageTable matrix={coverage.data} isNative={coverage.isNative} />}
       </Section>
     </main>
   );

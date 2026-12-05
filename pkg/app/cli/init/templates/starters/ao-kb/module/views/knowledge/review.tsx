@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Count,
+  NodeLink,
   NoteLink,
   Section,
   SectionBody,
@@ -13,12 +14,15 @@ import {
   useGraphQL,
   useMarkReady,
 } from "@rhizome/kit";
+import type { ViewNodeRef } from "@rhizome/kit";
 import { Request } from "./request.tsx";
 import { GAPS, gap } from "./lib/site.ts";
 import type { Root, Site } from "./lib/site.ts";
 import { STORED_CONFIDENCE, cmp } from "./lib/kinds.ts";
 import { inboxNotice, readInbox } from "./lib/inbox.ts";
 import { REVIEW_DOCUMENTS_QUERY } from "./lib/queries.ts";
+import { agentPrompt, useNativeModelSnapshot } from "./lib/modeling.ts";
+import type { DeterministicFlag, NativeModelSnapshotResult } from "./lib/modeling.ts";
 import { Incomplete, ListLink, RecordTitle, RefLink, useResolve, useSite } from "./site/data.tsx";
 import { DateValue } from "./parts.tsx";
 import { Drift, SavedBands } from "./attention.tsx";
@@ -50,8 +54,20 @@ export function useInbox() {
 
 export function InboxTab() {
   const inbox = useInbox();
+  const native = useNativeModelSnapshot();
   const files = inbox.data ?? [];
   useReady(!!inbox.data);
+  const processText = inbox.truncated
+    ? agentPrompt(
+        native.isNative,
+        "/ao-kb:process process inbox. List the full inbox on disk first. The view only read part of it.",
+        "Using the ao-kb skill (references/ingest.md), inspect _inbox/ on disk and ingest waiting files into sources/ and model/ with verified quote hashes. The view only read part of _inbox/.",
+      )
+    : agentPrompt(
+        native.isNative,
+        `/ao-kb:process process inbox. Files waiting in _inbox/:\n${list(files.map((f) => f.path))}`,
+        `Using the ao-kb skill (references/ingest.md), ingest these files from _inbox/ into sources/ and model/ with verified quote hashes:\n${list(files.map((f) => f.path))}`,
+      );
   return (
     <main className="ak-page ak-site akc-tab">
       {inbox.truncated && <p role="alert" className="ak-incomplete">{inboxNotice(inbox.omitted)}</p>}
@@ -61,12 +77,7 @@ export function InboxTab() {
         caption="Files one folder deep, README files aside. Processing the inbox routes each file into sources, claims and concepts."
         controls={
           (files.length > 0 || inbox.truncated) && (
-            <Request
-              label="Process inbox"
-              text={inbox.truncated
-                ? "/ao-kb:process process inbox. List the full inbox on disk first. The view only read part of it."
-                : `/ao-kb:process process inbox. Files waiting in _inbox/:\n${list(files.map((f) => f.path))}`}
-            />
+            <Request label="Process inbox" text={processText} />
           )
         }
         status={sectionStatus(inbox)}
@@ -319,10 +330,18 @@ const GAP_ASK: Record<string, string> = {
     "Set the stored confidence on each of these assertions to validated, hypothesis, or guess",
   "kind-conflict": "Make kind and assertionKind agree on each of these assertions",
 };
-const gapRequest = (def: NonNullable<ReturnType<typeof gap>>, items: string[]) =>
-  `${def.command ? `${def.command} ` : ""}${GAP_ASK[def.id] ?? `Close the gap "${def.label}"`} (gap: ${def.label}; rule: ${def.rule})\n${list(items)}`;
+const gapRequest = (
+  def: NonNullable<ReturnType<typeof gap>>,
+  items: string[],
+  isNative: boolean,
+) =>
+  agentPrompt(
+    isNative,
+    `${def.command ? `${def.command} ` : ""}${GAP_ASK[def.id] ?? `Close the gap "${def.label}"`} (gap: ${def.label}; rule: ${def.rule})\n${list(items)}`,
+    `Using the ao-kb skill (references/curate.md), ${GAP_ASK[def.id] ?? `close the gap "${def.label}"`} (gap: ${def.label}; rule: ${def.rule}):\n${list(items)}`,
+  );
 
-function Gaps({ site }: { site: Site }) {
+function Gaps({ site, isNative }: { site: Site; isNative: boolean }) {
   const rows = GAPS.map((def) => gap(site, def.id)!).filter((g) => g.count > 0);
   return (
     <Section
@@ -350,7 +369,7 @@ function Gaps({ site }: { site: Site }) {
                 </span>
               )}
             </div>
-            {!g.sub && <Request label="Request a fix" text={gapRequest(g, g.items)} />}
+            {!g.sub && <Request label="Request a fix" text={gapRequest(g, g.items, isNative)} />}
           </div>
         ))}
       </div>
@@ -358,17 +377,69 @@ function Gaps({ site }: { site: Site }) {
   );
 }
 
+function ComputedChecksSection({ native }: { native: NativeModelSnapshotResult }) {
+  const report = native.thinIce;
+  if (!report) return null;
+  const findings = report.findings;
+  const checkRequest = (f: DeterministicFlag) =>
+    agentPrompt(
+      native.isNative,
+      `/ao-kb:curate Investigate computed check ${f.code} on ${f.subjectRef}: ${f.message}`,
+      `Using the ao-kb skill (references/challenge.md), investigate deterministic finding ${f.code} on ${f.subjectRef}: ${f.message}. Propose a fix and write nothing until I confirm.`,
+    );
+  return (
+    <Section
+      title="Computed checks"
+      count={findings.length}
+      caption="Deterministic rule-based checks over model/ records (distinct from authored truth and Agent-as-Judge verdicts)."
+      empty={findings.length ? undefined : "No deterministic thin-ice findings in the current model/ graph."}
+    >
+      {() => (
+        <ul className="ak-list">
+          {findings.map((f, index) => {
+            const subject = native.byId.get(f.subjectRef);
+            const subjectRef = subject?.ref;
+            const highRisk = f.severity === "critical" || f.severity === "high";
+            return (
+              <li key={`${f.code}:${f.subjectRef}:${index}`} className="ak-gap">
+                <span className={highRisk ? "ak-tag ak-tag-risk" : "ak-tag"}>{f.severity}</span>
+                <div>
+                  <div className="ak-mrow-head">
+                    <span className="ak-key">{f.code}</span>
+                    {subjectRef?.notePath && subjectRef.kind ? (
+                      <NodeLink node={subjectRef as ViewNodeRef} className="link-title">
+                        {subject.name || subject.title || subject.headline || f.subjectRef}
+                      </NodeLink>
+                    ) : (
+                      <span className="ak-path">{f.subjectRef}</span>
+                    )}
+                  </div>
+                  <span className="ak-rule">{f.message}</span>
+                </div>
+                <Request label="Investigate" text={checkRequest(f)} />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
 export function GapsTab() {
   const { query, site } = useSite();
-  useReady(!!site);
+  const native = useNativeModelSnapshot();
+  useReady(!!site && !native.loading);
   return (
     <main className="ak-page ak-site akc-tab">
+      {native.truncated && <Incomplete site={{ incomplete: native.incomplete }} />}
       <SectionBody status={sectionStatus(query)} what="the KB's gaps">
         {() =>
           site && (
             <>
               <Incomplete site={site} />
-              <Gaps site={site} />
+              {native.hasNativeRecords && <ComputedChecksSection native={native} />}
+              <Gaps site={site} isNative={native.isNative} />
             </>
           )
         }

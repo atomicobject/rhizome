@@ -13,6 +13,13 @@ import { briefParts, tensionItems } from "./decisions-tensions.tsx";
 import type { Data } from "./decisions.tsx";
 import { Mark } from "./delivery-parts.tsx";
 import { useProductLabels } from "./area-tabs.tsx";
+import {
+  claimAltitude,
+  isClaimOpenStatus,
+  isNativeTensionOrOpportunity,
+  isRestrictedSensitivityValue,
+} from "./lib/modeling.ts";
+import type { NativeModelSnapshotResult } from "./lib/modeling.ts";
 
 export const phaseLabel = (phase?: string) => phase?.replace(/^\d+_/, "").replace(/-/g, " ") || "—";
 export const dateOf = (value?: string) => value?.split(" — ")[0] || "—";
@@ -45,19 +52,35 @@ const ConflictState = ({ c }: { c: Conflict }) =>
     <Mark tone="success" label={SETTLED[c.state] ?? c.state.replace(/-/g, " ")} />
   );
 
-export function Tensions({ site, d }: { site: Site; d: Data }) {
+export function Tensions({
+  site,
+  d,
+  native,
+}: {
+  site: Site;
+  d: Data;
+  native?: NativeModelSnapshotResult;
+}) {
   const expand = useMemo(() => fullNames(d.claims), [d]);
   const items = useMemo(() => {
-    const all = tensionItems(d);
+    const all = tensionItems(d, native);
     return new Map([...all.open, ...all.settled].map((i) => [i.key, i]));
-  }, [d]);
+  }, [d, native]);
   const conflictOf = new Map(d.conflicts.map((c) => [c.id, c]));
+  const nativeOpen = (native?.claims ?? []).filter(
+    (c) => isNativeTensionOrOpportunity(c) && isClaimOpenStatus(c.status),
+  );
+  const totalCount = d.tensions.length + nativeOpen.length;
   return (
     <Section
       title="Open tensions"
-      count={d.tensions.length}
-      caption="The ones that most need a decision, from phase-state.md. Each opens its brief in Decisions."
-      empty={d.tensions.length ? undefined : "No open tensions recorded."}
+      count={totalCount}
+      caption={
+        nativeOpen.length > 0 && d.tensions.length === 0
+          ? "Open risks, tensions, and opportunities from model/. Each opens its brief in Decisions."
+          : "The ones that most need a decision, from phase-state.md. Each opens its brief in Decisions."
+      }
+      empty={totalCount ? undefined : "No open tensions recorded."}
     >
       {() => (
         <table className="ak-htable ak-htable-fixed ak-tensions-table">
@@ -72,7 +95,7 @@ export function Tensions({ site, d }: { site: Site; d: Data }) {
               <th>Tension</th>
               <th>The sides</th>
               <th>Decides</th>
-              <th>Conflicts</th>
+              <th>{nativeOpen.length > 0 && d.tensions.length === 0 ? "State" : "Conflicts"}</th>
             </tr>
           </thead>
           <tbody>
@@ -139,6 +162,52 @@ export function Tensions({ site, d }: { site: Site; d: Data }) {
                     ) : (
                       <span className="ak-mrow-label">none recorded</span>
                     )}
+                  </td>
+                </tr>
+              );
+            })}
+            {nativeOpen.map((c) => {
+              const id = String(c.aoId ?? c.id ?? c.notePath ?? "");
+              const sev = (c.severity ?? "").trim().toLowerCase();
+              const highRisk = sev === "critical" || sev === "high";
+              const altitude = claimAltitude(c);
+              return (
+                <tr key={`native:${id}`}>
+                  <td className="ak-tension-name">
+                    <ListLink
+                      view="ao-kb.decisions"
+                      params={{ item: id }}
+                      className="link-title"
+                    >
+                      {c.headline || c.title || id}
+                    </ListLink>
+                  </td>
+                  <td>{c.statement || <span className="ak-mrow-label">{id}</span>}</td>
+                  <td>
+                    {c.deciders?.length ? (
+                      c.deciders.join(", ")
+                    ) : c.provenanceSpeaker ? (
+                      <>
+                        {c.provenanceSpeaker} <span className="ak-mrow-label">(raised by)</span>
+                      </>
+                    ) : (
+                      <span className="ak-mrow-label">Not stated</span>
+                    )}
+                  </td>
+                  <td>
+                    <div className="ak-tension-cf">
+                      <Mark
+                        tone={highRisk ? "risk" : "warning"}
+                        label={`${c.subkind || c.kind || "tension"} · ${c.severity || "open"}`}
+                      />{" "}
+                      <span className="ak-tag">{altitude}</span>
+                      {isRestrictedSensitivityValue(c.sensitivity) && (
+                        <>
+                          {" "}
+                          <span className="ak-tag ak-tag-risk">{c.sensitivity}</span>
+                        </>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );

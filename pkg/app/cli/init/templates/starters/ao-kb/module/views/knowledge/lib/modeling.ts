@@ -128,6 +128,7 @@ export interface KbItemRow extends KbRecordBase {
   guidanceRefs?: string[] | null;
   codeRefs?: string[] | null;
   tags?: string[] | null;
+  sensitivity?: string | null;
   parentIds?: string[] | null;
   parent?: Array<string | KbEndpointRef> | null;
   conceptIds?: string[] | null;
@@ -165,6 +166,7 @@ export interface KbClaimRow extends KbRecordBase {
   observed?: string | null;
   expected?: string | null;
   codeRefs?: string[] | null;
+  sensitivity?: string | null;
   provenanceSource?: string | null;
   passageLocator?: string | null;
   provenanceQuoteHash?: string | null;
@@ -195,6 +197,7 @@ export interface KbRuleRow extends KbRecordBase {
   sourceField?: string | null;
   targetField?: string | null;
   codeRefs?: string[] | null;
+  sensitivity?: string | null;
   appliesToIds?: string[] | null;
   appliesTo?: Array<string | KbEndpointRef> | null;
   sourceSystemIds?: string[] | null;
@@ -224,6 +227,7 @@ export interface KbTransitionRow extends KbRecordBase {
   name?: string | null;
   guard?: string | null;
   effect?: string | null;
+  sensitivity?: string | null;
   behaviorIds?: string[] | null;
   behavior?: Array<string | KbEndpointRef> | null;
   fromStateIds?: string[] | null;
@@ -254,6 +258,7 @@ export interface KbCheckRow extends KbRecordBase {
   verifiedCommit?: string | null;
   formalSpecRef?: string | null;
   codeRefs?: string[] | null;
+  sensitivity?: string | null;
   subjectIds?: string[] | null;
   subjects?: Array<string | KbEndpointRef> | null;
   verifiesIds?: string[] | null;
@@ -269,6 +274,7 @@ export interface KbAssertionRow extends KbRecordBase {
   confidence?: string | null;
   attestation?: string | null;
   status?: string | null;
+  sensitivity?: string | null;
   provenanceSource?: string | null;
   provenanceLocator?: string | null;
   provenanceQuoteHash?: string | null;
@@ -282,6 +288,17 @@ export interface KbConceptRow extends KbRecordBase {
   abstract?: string | null;
   aliases?: string[] | null;
   tags?: string[] | null;
+}
+
+export interface KbConflictRow extends KbRecordBase {
+  title?: string | null;
+  status?: string | null;
+  state?: string | null;
+  severity?: string | null;
+  open?: boolean;
+  blocking?: boolean | string | null;
+  claims?: string[] | null;
+  evidenceRefs?: string[] | null;
 }
 
 export interface ProductScopeResolution {
@@ -498,6 +515,9 @@ export interface EvidenceTally {
   totalClaims: number;
   distinctOriginCount: number;
   origins: string[];
+  distinctSpeakerCount: number;
+  speakers: string[];
+  speakerRoles: Record<string, number>;
 }
 
 export interface HypothesisOptionSummary {
@@ -604,6 +624,7 @@ export interface ThinIceSnapshot {
   checks?: KbCheckRow[];
   concepts?: KbConceptRow[];
   assertions?: KbAssertionRow[];
+  conflicts?: KbConflictRow[];
   sources?: KbRecordBase[];
   artifacts?: KbRecordBase[];
   truncated?: boolean | Record<string, boolean>;
@@ -652,6 +673,7 @@ export interface BoundedSliceMeta {
 export interface JudgePacketOptions extends ThinIceOptions {
   focus?: string | null;
   question?: string | null;
+  audience?: "internal" | "client" | null;
   thinIceReport?: ThinIceReport;
   maxFindings?: number;
   maxItems?: number;
@@ -664,6 +686,9 @@ export interface JudgePacket {
   meta: {
     schemaVersion: number;
     focus: string | null;
+    audience: "internal" | "client";
+    restrictedOmittedCount: number;
+    restrictedOmittedFindingsCount: number;
     selectedProduct: string | null;
     readTruncated: boolean;
     truncatedRoots: string[];
@@ -755,10 +780,12 @@ export const buildWorkflowSwimlanes: (input?: {
   items?: KbItemRow[];
   claims?: KbClaimRow[];
   rules?: KbRuleRow[];
+  assertions?: KbAssertionRow[];
 }) => WorkflowSwimlanesResult = core.buildWorkflowSwimlanes as (input?: {
   items?: KbItemRow[];
   claims?: KbClaimRow[];
   rules?: KbRuleRow[];
+  assertions?: KbAssertionRow[];
 }) => WorkflowSwimlanesResult;
 
 export const buildBehaviorGraph: (input?: {
@@ -937,6 +964,7 @@ export interface InvariantCoverageHookOptions {
 
 export interface InvariantCoverageResult {
   data: InvariantCoverageData | undefined;
+  isNative: boolean;
   loading: boolean;
   error: Error | null;
   truncated: boolean;
@@ -956,6 +984,7 @@ export const PERSISTED_KNOWLEDGE_MANIFEST_PATH =
 export const VAULT_CONFIG_PATH = ".kb/config/vault.md";
 
 export interface PersistedProductContext {
+  mode: "native" | "toolkit";
   selectedProduct: string | null;
   registeredProducts: string[];
 }
@@ -1015,7 +1044,7 @@ export async function readPersistedProductContext(
   }
 
   if (selection?.mode === "native") {
-    return { selectedProduct: null, registeredProducts: [] };
+    return { mode: "native", selectedProduct: null, registeredProducts: [] };
   }
 
   const selectionProduct = validProductSlug(selection?.product);
@@ -1057,6 +1086,7 @@ export async function readPersistedProductContext(
   if (selectionProduct) registered.add(selectionProduct);
 
   return {
+    mode: "toolkit",
     selectedProduct,
     registeredProducts: [...registered].sort((a, b) => a.localeCompare(b)),
   };
@@ -1238,15 +1268,394 @@ export function useInvariantCoverage(
   }
 
   const loading = query.isPending || waitingForContext;
+  const isNative = contextQuery.data?.mode === "native";
 
   return {
     data,
+    isNative,
     loading,
     error: query.error ?? null,
     truncated: incomplete.length > 0,
     incomplete,
     hasRules,
     gapCount,
+    query: {
+      isPending: loading,
+      error: query.error ?? null,
+      refetch: () => {
+        void query.refetch();
+      },
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Unified native YAML RECORD snapshot & mode helpers (SPEC-0144 v5 Phase 1b)
+// ---------------------------------------------------------------------------
+
+export const NATIVE_SNAPSHOT_LIMIT = 200;
+
+export const NATIVE_MODEL_SNAPSHOT_QUERY = `{
+  kbItem(first: ${NATIVE_SNAPSHOT_LIMIT}) {
+    ${COVERAGE_REF}
+    aoId
+    title
+    kind
+    subkind
+    name
+    summary
+    surfaceKind
+    mode
+    order
+    status
+    owner
+    actor
+    protocol
+    direction
+    authScheme
+    autonomy
+    humanGate
+    sensitivity
+    products
+    notePath
+    parentIds
+    conceptIds
+    handledByIds
+    dependsOnIds
+    enforcesIds
+    governedByIds
+  }
+  kbClaim(first: ${NATIVE_SNAPSHOT_LIMIT}) {
+    ${COVERAGE_REF}
+    aoId
+    title
+    kind
+    subkind
+    headline
+    statement
+    predicate
+    status
+    confidence
+    attestation
+    severity
+    optionGroup
+    decidedOn
+    deciders
+    reopeningCondition
+    sensitivity
+    products
+    notePath
+    provenanceSource
+    passageLocator
+    provenanceQuoteHash
+    provenanceSpeaker
+    provenanceSpeakerRole
+    subjectIds
+    objectIds
+    evidenceIds
+  }
+  kbRule(first: ${NATIVE_SNAPSHOT_LIMIT}) {
+    ${COVERAGE_REF}
+    aoId
+    title
+    ruleKind
+    rulebook
+    severity
+    condition
+    action
+    confirmationStatus
+    appliesToSurfaceKinds
+    sensitivity
+    products
+    notePath
+    appliesToIds
+  }
+  kbAttribute(first: ${NATIVE_SNAPSHOT_LIMIT}) {
+    ${COVERAGE_REF}
+    aoId
+    title
+    name
+    summary
+    dataType
+    cardinality
+    keyRole
+    nullable
+    sensitivity
+    sourceSystems
+    sourceColumns
+    products
+    notePath
+    ownerIds
+    referencesEntityIds
+  }
+  kbTransition(first: ${NATIVE_SNAPSHOT_LIMIT}) {
+    ${COVERAGE_REF}
+    aoId
+    title
+    transitionKind
+    name
+    guard
+    effect
+    sensitivity
+    products
+    notePath
+    behaviorIds
+    fromStateIds
+    eventIds
+    toStateIds
+    emittedByIds
+    handledByIds
+    enforcesIds
+  }
+  kbCheck(first: ${NATIVE_SNAPSHOT_LIMIT}) {
+    ${COVERAGE_REF}
+    aoId
+    title
+    checkKind
+    method
+    targetBar
+    observed
+    evalStatus
+    latestRun
+    verifiedCommit
+    formalSpecRef
+    sensitivity
+    products
+    notePath
+    subjectIds
+    verifiesIds
+    evidenceIds
+  }
+}`;
+
+export interface NativeModelSnapshotQueryResponse {
+  kbItem: KbItemRow[];
+  kbClaim: KbClaimRow[];
+  kbRule: KbRuleRow[];
+  kbAttribute: KbAttributeRow[];
+  kbTransition: KbTransitionRow[];
+  kbCheck: KbCheckRow[];
+}
+
+export interface NativeModelSnapshotResult {
+  isNative: boolean;
+  hasNativeRecords: boolean;
+  selectedProduct: string | null;
+  registeredProducts: string[];
+  items: KbItemRow[];
+  claims: KbClaimRow[];
+  rules: KbRuleRow[];
+  attributes: KbAttributeRow[];
+  transitions: KbTransitionRow[];
+  checks: KbCheckRow[];
+  byId: Map<string, KbRecordBase & { name?: string | null; title?: string | null; headline?: string | null }>;
+  thinIce: ThinIceReport | undefined;
+  systemMap: NativeSystemMap | undefined;
+  hypothesisArena: HypothesisArena | undefined;
+  workflows: WorkflowSwimlanesResult | undefined;
+  incomplete: CoverageIncompleteRoot[];
+  truncated: boolean;
+  loading: boolean;
+  error: Error | null;
+  query: {
+    isPending: boolean;
+    error: Error | null;
+    refetch: () => void;
+  };
+}
+
+const RESTRICTED_SENSITIVITIES = new Set([
+  "internal",
+  "team-only",
+  "team_only",
+  "restricted",
+  "confidential",
+  "leadership",
+  "private",
+]);
+
+const CLOSED_CLAIM_STATUSES = new Set([
+  "resolved",
+  "closed",
+  "settled",
+  "accepted",
+  "retracted",
+  "withdrawn",
+  "superseded",
+  "auto-superseded",
+  "dropped",
+  "rejected",
+  "dismissed",
+]);
+
+/** Chooses clean ao-kb skill intent in native mode while preserving toolkit slash commands otherwise. */
+export function agentPrompt(isNative: boolean, toolkitPrompt: string, nativePrompt: string): string {
+  return isNative ? nativePrompt : toolkitPrompt;
+}
+
+/** Derives structural altitude from `subjects`: empty subjects = Project, targeted subjects = Local. */
+export function claimAltitude(claim: KbClaimRow): "Project" | "Local" {
+  const subjects = claim.subjectIds ?? claim.subjects ?? [];
+  return Array.isArray(subjects) && subjects.length > 0 ? "Local" : "Project";
+}
+
+export function isRestrictedSensitivityValue(sensitivity: string | null | undefined): boolean {
+  const s = (sensitivity ?? "").trim().toLowerCase();
+  return s.length > 0 && RESTRICTED_SENSITIVITIES.has(s);
+}
+
+export function isClaimOpenStatus(status: string | null | undefined): boolean {
+  const s = (status ?? "").trim().toLowerCase();
+  if (!s) return true;
+  if (CLOSED_CLAIM_STATUSES.has(s)) return false;
+  return ![
+    "resolved-",
+    "resolved_",
+    "closed-",
+    "closed_",
+    "settled-",
+    "settled_",
+    "accepted-",
+    "accepted_",
+    "auto-superseded",
+    "superseded-",
+    "superseded_",
+  ].some((p) => s.startsWith(p));
+}
+
+export function isNativeTensionOrOpportunity(claim: KbClaimRow): boolean {
+  const kind = (claim.kind ?? "").trim().toLowerCase();
+  const subkind = (claim.subkind ?? "").trim().toLowerCase();
+  return kind === "tension" || kind === "risk" || (kind === "hypothesis" && subkind === "opportunity");
+}
+
+export function isNativeDecisionClaim(claim: KbClaimRow): boolean {
+  return (claim.kind ?? "").trim().toLowerCase() === "decision";
+}
+
+const SNAPSHOT_ROOTS = [
+  "kbItem",
+  "kbClaim",
+  "kbRule",
+  "kbAttribute",
+  "kbTransition",
+  "kbCheck",
+] as const;
+
+export function useNativeModelSnapshot(
+  options: InvariantCoverageHookOptions = {},
+): NativeModelSnapshotResult {
+  if (!kitBridge) {
+    throw new Error("useNativeModelSnapshot requires the @rhizome/kit browser runtime.");
+  }
+  const query = kitBridge.useGraphQL<NativeModelSnapshotQueryResponse>(NATIVE_MODEL_SNAPSHOT_QUERY);
+  const contextQuery = queryBridge
+    ? queryBridge.useQuery<PersistedProductContext>({
+        queryKey: ["ao-kb", "invariant-coverage-product-context"],
+        queryFn: () => readPersistedProductContext(),
+        staleTime: 30_000,
+      })
+    : { data: undefined, isPending: false, error: null };
+
+  const waitingForContext = Boolean(queryBridge) && contextQuery.isPending;
+  const isNative = contextQuery.data?.mode === "native";
+  const selectedProduct =
+    options.selectedProduct !== undefined
+      ? options.selectedProduct
+      : (contextQuery.data?.selectedProduct ?? null);
+  const registeredProducts =
+    options.registeredProducts !== undefined
+      ? options.registeredProducts
+      : (contextQuery.data?.registeredProducts ?? []);
+
+  const raw = query.data;
+  const rootCoverage = raw ? kitBridge.typedRootCoverage(raw) : undefined;
+  const incomplete: CoverageIncompleteRoot[] = raw
+    ? SNAPSHOT_ROOTS.flatMap((root) => {
+        const rows = raw[root] ?? [];
+        const cov = rootCoverage?.[root];
+        if (cov && cov.status && cov.status !== "complete") {
+          return [{ root, status: cov.status, returned: cov.returnedCount ?? rows.length }];
+        }
+        if (rows.length >= NATIVE_SNAPSHOT_LIMIT) {
+          return [{ root, status: "capped", returned: rows.length }];
+        }
+        return [];
+      })
+    : [];
+
+  const inScope = <T extends KbRecordBase>(rows: T[] | undefined): T[] =>
+    (rows ?? []).filter((rec) =>
+      inSelectedProductScope(rec, selectedProduct, registeredProducts),
+    );
+
+  const ready = Boolean(raw && !waitingForContext);
+  const items = ready ? inScope(raw?.kbItem) : [];
+  const claims = ready ? inScope(raw?.kbClaim) : [];
+  const rules = ready ? inScope(raw?.kbRule) : [];
+  const attributes = ready ? inScope(raw?.kbAttribute) : [];
+  const transitions = ready ? inScope(raw?.kbTransition) : [];
+  const checks = ready ? inScope(raw?.kbCheck) : [];
+
+  const hasNativeRecords =
+    items.length + claims.length + rules.length + attributes.length + transitions.length + checks.length > 0;
+
+  const byId = new Map<
+    string,
+    KbRecordBase & { name?: string | null; title?: string | null; headline?: string | null }
+  >();
+  for (const rec of [...items, ...claims, ...rules, ...attributes, ...transitions, ...checks]) {
+    const id = String(rec.aoId ?? rec.id ?? "").trim();
+    if (id) byId.set(id, rec);
+  }
+
+  let thinIce: ThinIceReport | undefined;
+  let systemMap: NativeSystemMap | undefined;
+  let hypothesisArena: HypothesisArena | undefined;
+  let workflows: WorkflowSwimlanesResult | undefined;
+
+  if (ready && hasNativeRecords) {
+    thinIce = buildThinIceReport(
+      {
+        selectedProduct,
+        registeredProducts,
+        items,
+        claims,
+        rules,
+        attributes,
+        transitions,
+        checks,
+        truncated: incomplete.length > 0,
+        truncatedRoots: incomplete.map((r) => r.root),
+      },
+      { selectedProduct, registeredProducts },
+    );
+    systemMap = thinIce.layers.systemMap;
+    hypothesisArena = thinIce.layers.hypothesisArena;
+    workflows = thinIce.layers.workflows;
+  }
+
+  const loading = query.isPending || waitingForContext;
+  return {
+    isNative,
+    hasNativeRecords,
+    selectedProduct,
+    registeredProducts,
+    items,
+    claims,
+    rules,
+    attributes,
+    transitions,
+    checks,
+    byId,
+    thinIce,
+    systemMap,
+    hypothesisArena,
+    workflows,
+    incomplete,
+    truncated: incomplete.length > 0,
+    loading,
+    error: query.error ?? null,
     query: {
       isPending: loading,
       error: query.error ?? null,

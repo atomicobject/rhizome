@@ -57,7 +57,7 @@ export default defineConfig({
   projects: [
     {
       name: "booking",
-      testIgnore: /(site|panel|coverage)\.spec\.ts/,
+      testIgnore: /(site|panel|coverage|native-anchors)\.spec\.ts/,
       use: { ...use, baseURL: `http://127.0.0.1:${port}` },
     },
     {
@@ -83,7 +83,7 @@ export default defineConfig({
     },
     {
       name: "native",
-      testMatch: /coverage\.spec\.ts/,
+      testMatch: /(coverage|native-anchors)\.spec\.ts/,
       use: { ...use, baseURL: `http://127.0.0.1:${nativePort}` },
     },
   ],

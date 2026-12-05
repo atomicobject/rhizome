@@ -157,12 +157,14 @@ const TRAVERSAL: Record<string, Traversal> = {
   'related-concepts': 'lateral',
   extracted: 'extraction',
   'evidenced-by': 'reference',
+  evidence: 'reference',
 };
 
 /** AO's model edge vocabulary at the pinned toolkit (`referenceVocabulary.reverse`): the
  * authored wording and its inverse. Every model edge except evidence is structure. */
 export const MODEL_WORDS: Record<string, [string, string]> = {
   'evidenced-by': ['Evidenced by', 'Evidence for'],
+  evidence: ['Evidenced by', 'Evidence for'],
   serves: ['Serves', 'Served by'],
   'made-of': ['Made of', 'Part of'],
   governs: ['Governs', 'Governed by'],
@@ -172,6 +174,27 @@ export const MODEL_WORDS: Record<string, [string, string]> = {
   'gated-by': ['Gated by', 'Gates'],
   reads: ['Reads', 'Read by'],
   writes: ['Writes', 'Written by'],
+  subjects: ['About', 'Referenced by'],
+  objects: ['Targets', 'Targeted by'],
+  enforces: ['Enforces', 'Enforced by'],
+  verifies: ['Verifies', 'Verified by'],
+  appliesTo: ['Applies to', 'Governed by'],
+  handledBy: ['Handled by', 'Handles'],
+  emittedBy: ['Emitted by', 'Emits'],
+  behavior: ['In behavior', 'Has transition'],
+  parent: ['Part of', 'Contains'],
+  concept: ['Concept', 'Instantiated by'],
+  dependsOn: ['Depends on', 'Depended on by'],
+  governedBy: ['Governed by', 'Governs'],
+  automates: ['Automates', 'Automated by'],
+  carries: ['Carries', 'Carried by'],
+  owner: ['Owned by', 'Owns attribute'],
+  referencesEntity: ['References', 'Referenced by'],
+  fromState: ['From state', 'Leaves via'],
+  toState: ['To state', 'Entered via'],
+  event: ['On event', 'Triggers'],
+  sourceSystems: ['From system', 'Feeds rule'],
+  targetSystems: ['To system', 'Targeted by rule'],
 };
 for (const rel of Object.keys(MODEL_WORDS)) TRAVERSAL[rel] ??= 'structure';
 

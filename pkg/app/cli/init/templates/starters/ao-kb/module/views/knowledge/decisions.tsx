@@ -50,6 +50,8 @@ import { QuestionsTab, ScopeTab } from "./decisions-tabs.tsx";
 import { LogTab } from "./decisions-log-tab.tsx";
 import { TensionsTab, tensionItems } from "./decisions-tensions.tsx";
 import type { Item } from "./decisions-tensions.tsx";
+import { isNativeDecisionClaim, useNativeModelSnapshot } from "./lib/modeling.ts";
+import type { NativeModelSnapshotResult } from "./lib/modeling.ts";
 import "./knowledge.css";
 import "./areas.css";
 import "./decisions.css";
@@ -220,11 +222,13 @@ export function useDecisions() {
 function Body({
   site,
   d,
+  native,
   model,
   includeUntagged,
 }: {
   site: Site;
   d: Data;
+  native: NativeModelSnapshotResult;
   model?: ModelRow[];
   includeUntagged: boolean;
 }) {
@@ -233,10 +237,14 @@ function Body({
   const product = typeof params.product === "string" ? params.product : "";
   const products = useMemo(
     () =>
-      uniq([...d.declaredProducts, ...d.claims.flatMap((c) => c.products)])
-        .filter((p) => p !== "*")
+      uniq([
+        ...d.declaredProducts,
+        ...d.claims.flatMap((c) => c.products),
+        ...native.claims.flatMap((c) => c.products ?? []),
+      ])
+        .filter((p) => p && p !== "*")
         .sort(),
-    [d],
+    [d, native.claims],
   );
   const resolve = useResolve(site);
   const rowOf = useMemo(() => modelRows(model), [model]);
@@ -244,6 +252,7 @@ function Body({
   const k: Shared = {
     site,
     d,
+    native,
     product,
     rowOf,
     pathOf: (target) => {
@@ -256,35 +265,43 @@ function Body({
       setViewParams({ tab: tab === "tensions" ? null : tab, item: item ?? null }),
   };
   const shown = useMemo(() => {
-    const all = tensionItems(d);
+    const all = tensionItems(d, native);
     const keep = (i: Item) => !i.products.length || inProduct(i.products, product);
     const claims = d.claims.filter((c) => inProduct(c.products, product));
     const calls = d.calls.filter((s) => inProduct(s.products, product, includeUntagged));
+    const nativeDecisions = native.claims.filter(
+      (c) => isNativeDecisionClaim(c) && (!product || !c.products?.length || inProduct(c.products, product)),
+    );
     return {
       items: { open: all.open.filter(keep), settled: all.settled.filter(keep) },
       questions: questionRows(claims, d.questions, calls, expand),
       calls,
       decisions: claims.filter((c) => c.kind === "decision"),
+      nativeDecisions,
     };
-  }, [d, product, expand, includeUntagged]);
+  }, [d, native, product, expand, includeUntagged]);
   const logs = d.logs.filter((log) => !product || !log.product || log.product === product);
+  const openQuestionCount = shown.questions.filter((r) => openQuestion(r.claim)).length;
+  const showQuestionsTab = !native.isNative || shown.questions.length > 0 || d.modelQuestions;
+  const loggedCount =
+    logs.reduce((sum, log) => sum + log.entries.length, 0) + shown.nativeDecisions.length;
   const TABS = [
     { value: "tensions", label: "Tensions & conflicts", count: shown.items.open.length },
-    {
-      value: "questions",
-      label: "Open questions",
-      count: shown.questions.filter((r) => openQuestion(r.claim)).length,
-    },
+    ...(showQuestionsTab
+      ? [{ value: "questions", label: "Open questions", count: openQuestionCount }]
+      : []),
     ...(d.scopeCalls ? [{ value: "scope", label: "Scope calls", count: shown.calls.length }] : []),
-    { value: "log", label: "Decision log", count: logs.reduce((sum, log) => sum + log.entries.length, 0) },
+    { value: "log", label: "Decision log", count: loggedCount },
   ];
   const tab = TABS.some((t) => t.value === params.tab) ? (params.tab as string) : "tensions";
-  const blocking = uniq(
-    shown.items.open.flatMap((i) =>
-      i.conflicts.filter((c) => c.open && c.blocking).map((c) => c.id),
-    ),
-  ).length;
+  const blocking =
+    uniq(
+      shown.items.open.flatMap((i) =>
+        i.conflicts.filter((c) => c.open && c.blocking).map((c) => c.id),
+      ),
+    ).length + shown.items.open.filter((i) => i.nativeHighRisk).length;
   const logged = loggedClaimPaths(logs.flatMap((log) => log.entries), d.claimOf);
+  const unloggedLegacyCount = shown.decisions.filter((c) => !logged.has(c.path)).length;
   return (
     <>
       <AreaHeader title="Decisions">
@@ -292,12 +309,13 @@ function Body({
       </AreaHeader>
       <Incomplete site={site} />
       <Incomplete site={d} />
+      {native.truncated && <Incomplete site={{ incomplete: native.incomplete }} />}
       <ModelFreshness className="ak-incomplete" />
       <Facts>
         <Fact value={blocking} tone={blocking ? "risk" : undefined}>
-          blocking conflicts
+          {native.isNative ? "high-risk tensions & conflicts" : "blocking conflicts"}
         </Fact>
-        <Fact value={TABS[1].count}>open questions</Fact>
+        {showQuestionsTab && <Fact value={openQuestionCount}>open questions</Fact>}
         {d.modelQuestions && (
           <Fact
             value={shown.questions.filter((r) => openQuestion(r.claim) && r.gates.length).length}
@@ -306,9 +324,11 @@ function Body({
           </Fact>
         )}
         {d.scopeCalls && <Fact value={shown.calls.length}>scope calls</Fact>}
-        <Fact value={shown.decisions.filter((c) => !logged.has(c.path)).length}>
-          decisions not logged
-        </Fact>
+        {native.isNative && unloggedLegacyCount === 0 ? (
+          <Fact value={loggedCount}>decided approaches</Fact>
+        ) : (
+          <Fact value={unloggedLegacyCount}>decisions not logged</Fact>
+        )}
       </Facts>
       <AreaTabs
         label="Decisions perspective"
@@ -328,7 +348,13 @@ function Body({
       ) : tab === "scope" ? (
         <ScopeTab k={k} calls={shown.calls} />
       ) : (
-        <LogTab k={k} decisions={shown.decisions} logs={logs} logged={logged} />
+        <LogTab
+          k={k}
+          decisions={shown.decisions}
+          nativeDecisions={shown.nativeDecisions}
+          logs={logs}
+          logged={logged}
+        />
       )}
     </>
   );
@@ -337,25 +363,32 @@ function Body({
 export default function Decisions() {
   const { query, site } = useSite(),
     decisions = useDecisions(),
+    native = useNativeModelSnapshot(),
     model = useModel(),
     facts = useKbFacts(),
     { product } = useViewParams(),
     markReady = useMarkReady();
   useEffect(() => {
-    if (site && decisions.data && (!product || !facts.isPending)) markReady();
-  }, [site, decisions.data, product, facts.isPending, markReady]);
+    if (site && decisions.data && !native.loading && (!product || !facts.isPending)) markReady();
+  }, [site, decisions.data, native.loading, product, facts.isPending, markReady]);
   return (
     <main className="ak-page ak-site">
       {model.data && <Incomplete site={model.data} />}
       <SectionBody
-        status={product ? sectionStatus(query, decisions, facts) : sectionStatus(query, decisions)}
+        status={
+          product
+            ? sectionStatus(query, decisions, native.query, facts)
+            : sectionStatus(query, decisions, native.query)
+        }
         what="decisions"
       >
         {() =>
-          site && decisions.data && (
+          site &&
+          decisions.data && (
             <Body
               site={site}
               d={decisions.data}
+              native={native}
               model={model.data?.rows}
               includeUntagged={facts.data?.includeUntagged === true}
             />

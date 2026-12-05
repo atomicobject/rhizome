@@ -260,6 +260,44 @@ claims:
 `,
   );
 
+  fs.writeFileSync(
+    path.join(vault, "model/steering.yaml"),
+    `claims:
+  - id: clm-risk-erp-ids
+    kind: tension
+    subkind: risk
+    headline: Q3 cutover slips 3 weeks because ERP exports lack stable customer IDs
+    statement: If legacy ERP exports omit deterministic customer IDs, duplicate accounts will block UAT sign-off.
+    severity: high
+    status: open
+    attestation: human-stated
+    sensitivity: team-only
+    provenance:
+      speaker: Drew Colthorp
+      speaker_role: engineering-lead
+  - id: clm-tension-retry-queue
+    kind: tension
+    headline: Dead-letter queue ownership is split between MCP server and ops dashboard
+    statement: Ops wants visibility into malformed payloads before retrying, while MCP server currently drops them silently.
+    severity: medium
+    status: open
+    subjects: [comp-mcp]
+    evidence: [audit-notes]
+  - id: clm-dec-guided-intake
+    kind: decision
+    predicate: chooses
+    headline: Ship a Guided Increment intake form for ops review before automating retries
+    statement: Use Guided Increment with ops staff reacting to a structured dead-letter queue UI before building automated retry heuristics.
+    status: active
+    decidedOn: "2026-12-05"
+    deciders: [Drew Colthorp, Ops Lead]
+    reopeningCondition: Manual review volume exceeds 20 failed intakes per week.
+    subjects: [comp-web]
+    objects: [clm-tension-retry-queue]
+    evidence: [audit-notes]
+`,
+  );
+
   process.env.RZM = rzm;
 
   const nativeRefresh = spawnSync(
