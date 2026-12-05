@@ -965,6 +965,59 @@ type Doc @node(paths: ["docs/*.md"]) {
 	require.Equal(t, "from-b", itemsB[0].(map[string]any)["note"])
 }
 
+// Greptile R2 P1: When Doc.a selects H2 "A" as Item at root scope (whole-note
+// catalog scan) and sibling Doc.b selects H2 "B" containing H3 [Item!], a note
+// with `## A` and `### A` under `## B` must not fail Doc.a with a duplicate-
+// heading error; Doc.a must fall back to projection.
+func TestTopLevelSectionSharingTypeWithNestedSiblingSectionFallsBackToProjection(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+type Item implements Section {
+  note: String @field
+}
+
+type GroupB implements Section {
+  items: [Item!] @contains(level: H3)
+}
+
+type Doc @node(paths: ["docs/*.md"]) {
+  a: Item @contains(level: H2, heading: "A")
+  b: GroupB @contains(level: H2, heading: "B")
+}
+`, map[string]string{
+		"docs/d1.md": "---\ntype: Doc\n---\n# D1\n\n## A\n\nnote:: top-a\n\n## B\n\n### A\n\nnote:: nested-a\n",
+	})
+
+	prepared, errs := Prepare(env.execSchema, `{ doc(first: 5) { path a { title note } b { items { title note } } } }`)
+	require.Empty(t, errs)
+	rootField := prepared.Operation.SelectionSet[0].(*ast.Field)
+	parentDef := env.execSchema.Schema.Types["Doc"]
+	var aField, bField *ast.Field
+	for _, sel := range rootField.SelectionSet {
+		if f, ok := sel.(*ast.Field); ok {
+			switch f.Name {
+			case "a":
+				aField = f
+			case "b":
+				bField = f
+			}
+		}
+	}
+	require.NotNil(t, aField)
+	require.NotNil(t, bField)
+	require.False(t, SectionSelectionReadsIndexOnly(env.schema, prepared.Document, parentDef, aField),
+		"Doc.a shares Item with nested Doc.b.items across a whole-note catalog scan and must use projection")
+	require.True(t, SectionSelectionReadsIndexOnly(env.schema, prepared.Document, parentDef, bField),
+		"Doc.b.items is bounded to ## B's byte range and can remain index-only")
+
+	res := Execute(context.Background(), env.deps(nil), env.schema, prepared)
+	require.Empty(t, res.Errors)
+	row := res.Data["doc"].([]any)[0].(map[string]any)
+	require.Equal(t, "top-a", row["a"].(map[string]any)["note"])
+	itemsB := row["b"].(map[string]any)["items"].([]any)
+	require.Len(t, itemsB, 1)
+	require.Equal(t, "nested-a", itemsB[0].(map[string]any)["note"])
+}
+
 // Greptile P2: Section @link lists with first must cap targets before hydrating
 // target note properties/tags in both indexed prefetch and projected fallback paths.
 func TestSectionLinkListFirstHydratesOnlyCappedTargets(t *testing.T) {

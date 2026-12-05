@@ -209,7 +209,7 @@ func sectionFieldHasAmbiguousBindingUnderRoot(schema *ontoschema.Schema, root *o
 			if i == j {
 				continue
 			}
-			if sectionBindingsMayCollide(a, b) {
+			if sectionBindingCollidesWithOther(a, b) {
 				return true
 			}
 		}
@@ -217,26 +217,38 @@ func sectionFieldHasAmbiguousBindingUnderRoot(schema *ontoschema.Schema, root *o
 	return false
 }
 
-func sectionBindingsMayCollide(a, b sectionBindingEntry) bool {
+func sectionBindingCollidesWithOther(target, other sectionBindingEntry) bool {
 	// Find the first point where the two binding paths diverge from the root.
-	minLen := len(a.path)
-	if len(b.path) < minLen {
-		minLen = len(b.path)
+	minLen := len(target.path)
+	if len(other.path) < minLen {
+		minLen = len(other.path)
 	}
+	disjointContainers := false
 	for k := 0; k < minLen; k++ {
-		if a.path[k] != b.path[k] {
-			if sectionContainersDisjoint(a.path[k], b.path[k]) {
-				return false
+		if target.path[k] != other.path[k] {
+			if sectionContainersDisjoint(target.path[k], other.path[k]) {
+				disjointContainers = true
+				// When target is strictly nested inside target.path[k], target's
+				// catalog scan is bounded to target.path[k]'s byte range and
+				// cannot see rows inside other.path[k], nor can their headings
+				// collide at index time.
+				if k < len(target.path)-1 {
+					return false
+				}
 			}
 			break
 		}
 	}
-	if sectionSelectorsOverlap(a.field, b.field) {
+	// When target itself is the divergent container (k == len(target.path)-1),
+	// headings inside other.path[k] cannot collide with target at index time,
+	// so only a same-TypeName heading match can leak into target's wider
+	// parent-scoped catalog scan.
+	if !disjointContainers && sectionSelectorsOverlap(target.field, other.field) {
 		return true
 	}
-	if a.field.TypeName == b.field.TypeName {
-		ha := strings.TrimSpace(a.field.SectionHeading)
-		hb := strings.TrimSpace(b.field.SectionHeading)
+	if target.field.TypeName == other.field.TypeName {
+		ha := strings.TrimSpace(target.field.SectionHeading)
+		hb := strings.TrimSpace(other.field.SectionHeading)
 		if ha == "" || hb == "" || strings.EqualFold(ha, hb) {
 			return true
 		}
