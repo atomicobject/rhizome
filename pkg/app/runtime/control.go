@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/app/provideraccess"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
 
 // Control API routes served by the runtime on its loopback listener. Health is
@@ -54,6 +55,7 @@ type Health struct {
 	Mode           Mode                           `json:"mode"`
 	Version        string                         `json:"version"`
 	BuildID        string                         `json:"buildId"`
+	Build          *version.BuildIdentity         `json:"build,omitempty"`
 	Ready          bool                           `json:"ready"`
 	Lane           LaneState                      `json:"lane"`
 	IdleSeconds    float64                        `json:"idleSeconds"`

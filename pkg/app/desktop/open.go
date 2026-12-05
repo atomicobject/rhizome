@@ -19,14 +19,15 @@ import (
 )
 
 type OpenResult struct {
-	URL        string `json:"url"`
-	Version    string `json:"version"`
-	PID        int    `json:"pid"`
-	Mode       string `json:"mode"`
-	Spawned    bool   `json:"spawned"`
-	BuildID    string `json:"buildId,omitempty"`
-	RunID      string `json:"runId,omitempty"`
-	Executable string `json:"executable,omitempty"`
+	URL        string                 `json:"url"`
+	Version    string                 `json:"version"`
+	PID        int                    `json:"pid"`
+	Mode       string                 `json:"mode"`
+	Spawned    bool                   `json:"spawned"`
+	BuildID    string                 `json:"buildId,omitempty"`
+	Build      *version.BuildIdentity `json:"build,omitempty"`
+	RunID      string                 `json:"runId,omitempty"`
+	Executable string                 `json:"executable,omitempty"`
 }
 
 func (s *Service) Open(ctx context.Context, req Request) (OpenResult, error) {
@@ -100,6 +101,9 @@ func (s *Service) Open(ctx context.Context, req Request) (OpenResult, error) {
 // own, and a managed pin is installed first.
 func (s *Service) prepare(ctx context.Context, info FolderInfo, plan repoexec.Plan, req Request) (repoexec.Execution, error) {
 	ex := repoexec.Resolve(plan, repoexec.Caller{Chosen: req.Executable})
+	if ex.MissingOverride {
+		return ex, problem("override_missing", ex.OverrideErr.Error())
+	}
 	if ex.FromCaller {
 		global, err := s.globalExecutable(req.GlobalExecutable)
 		if err != nil {
@@ -131,11 +135,14 @@ func (s *Service) prepare(ctx context.Context, info FolderInfo, plan repoexec.Pl
 	return ex, nil
 }
 
-// bundledMatch returns this app's bundled executable when it carries the exact
-// version a managed pin requests and no current repo-local binary is already
-// installed, so the app opens without downloading a release it already
-// contains while still attaching to an already-installed repo binary.
+// bundledMatch returns this app's bundled executable when it is a release build
+// carrying the exact version a managed pin requests and no current repo-local
+// binary is already installed. Development builds never silently substitute for
+// a release pin; developers opt in explicitly via a local override.
 func (s *Service) bundledMatch(plan repoexec.Plan) string {
+	if version.Development() {
+		return ""
+	}
 	own, err := desktopExecutable()
 	if err != nil {
 		return ""
@@ -218,6 +225,6 @@ func openResult(folder string, result appruntime.EnsureResult) (OpenResult, erro
 	}
 	return OpenResult{
 		URL: origin, Version: health.Version, PID: health.PID, Mode: string(health.Mode), Spawned: result.Spawned,
-		BuildID: health.BuildID, RunID: health.RunID, Executable: result.Client.Manifest.Executable,
+		BuildID: health.BuildID, Build: health.Build, RunID: health.RunID, Executable: result.Client.Manifest.Executable,
 	}, nil
 }

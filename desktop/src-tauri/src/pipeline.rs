@@ -246,9 +246,31 @@ pub async fn restart(
     worktree: String,
     force: bool,
 ) -> Result<(), Failure> {
+    restart_with(app, id, worktree, force, !force).await
+}
+
+/// Restarts a worktree's runtime only while it is still running headless,
+/// optionally forcing replacement even when the new executable differs from
+/// the running process's recorded executable (e.g. switching to a custom rzm).
+pub async fn restart_running(
+    app: AppHandle,
+    id: String,
+    worktree: String,
+    replace: bool,
+) -> Result<(), Failure> {
+    restart_with(app, id, worktree, replace, true).await
+}
+
+async fn restart_with(
+    app: AppHandle,
+    id: String,
+    worktree: String,
+    replace: bool,
+    only_running: bool,
+) -> Result<(), Failure> {
     // A build change seen before the user stopped this runtime must not start
     // it again, so an automatic restart replaces only a running runtime.
-    let Some(opened) = open_runtime(&app, &id, &worktree, force, !force).await? else {
+    let Some(opened) = open_runtime(&app, &id, &worktree, replace, only_running).await? else {
         return Ok(());
     };
     app.state::<Presence>().refresh();

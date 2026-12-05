@@ -111,5 +111,5 @@ func repositoryCheckout(cwd string) (string, error) {
 }
 
 func (commandOptions *vaultCommandOptions) registerRepositoryTrustCommands(rootCmd *cobra.Command) {
-	rootCmd.AddCommand(newRepositoryTrustCmd(), newRepositoryUntrustCmd())
+	rootCmd.AddCommand(newRepositoryTrustCmd(), newRepositoryUntrustCmd(), newRepositoryUseCmd())
 }

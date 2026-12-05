@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	initactions "github.com/atomicobject/rhizome/pkg/app/cli/init"
 	"github.com/atomicobject/rhizome/pkg/app/repoexec"
 	appupdate "github.com/atomicobject/rhizome/pkg/app/update"
 	"github.com/atomicobject/rhizome/pkg/shellquote"
@@ -66,6 +67,10 @@ init to refresh generated agent files. With --yes, edited files are kept.`,
 }
 
 func refreshUpdatedRepository(cmd *cobra.Command, selection repoexec.Plan, result appupdate.Result, yes bool) error {
+	if selection.Authority == "local-override" {
+		fmt.Fprintln(cmd.OutOrStdout(), "Note: this worktree has a local Rhizome override; skipping release-file refresh. Run `rzm use default` to follow the repository pin again.")
+		return nil
+	}
 	root := filepath.FromSlash(selection.ConfigDir)
 	retryError := func(err error) error {
 		return fmt.Errorf("Rhizome was updated, but refreshing repository files failed: %w\nRetry with: cd %s && rzm init", err, shellquote.Quote(root))
@@ -76,6 +81,15 @@ func refreshUpdatedRepository(cmd *cobra.Command, selection repoexec.Plan, resul
 	}
 	if executable == "" {
 		return nil
+	}
+	// Enforce downgrade protection before launching an older binary (such as
+	// v0.56.0) whose init does not read generated-files.yml writtenBy.
+	if writtenBy, ok := initactions.ReadGeneratedFilesWriter(root); ok {
+		if targetID, probeErr := repoexec.ProbeIdentity(cmd.Context(), executable, root); probeErr == nil {
+			if err := initactions.CheckDowngrade(writtenBy, targetID); err != nil {
+				return retryError(err)
+			}
+		}
 	}
 	child := exec.CommandContext(cmd.Context(), executable, "init", "--path", root)
 	child.Dir = root

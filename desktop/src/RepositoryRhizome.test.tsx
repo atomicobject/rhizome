@@ -240,4 +240,73 @@ describe("repository Rhizome version", () => {
     expect(await screen.findByText("Cannot restart an attached runtime.")).toBeVisible();
     await waitFor(() => expect(onReload).toHaveBeenCalledOnce());
   });
+
+  it("shows interactive radio controls for devBinaryDir repositories and keeps source checkouts read-only", () => {
+    const devApp = {
+      path: "/Applications/Rhizome Dev.app/Contents/MacOS/rzm",
+      version: "v0.56.0",
+      bundled: true,
+      channel: "dev" as const,
+      isDevApp: true,
+      build: { version: "v0.56.0", channel: "dev" as const, commit: "abc1234", branch: "feat/dev" },
+    };
+    const devDirProps = props({
+      app: devApp,
+      worktree: {
+        ...props().worktree,
+        authority: "development",
+        repoAuthority: "development",
+        configuredDevelopment: true,
+        sourceCheckout: false,
+        pinnedVersion: undefined,
+        executable: "/work/rhizome/bin/darwin/rzm",
+      },
+    });
+    const { unmount } = show(devDirProps, false);
+    expect(screen.getByRole("radiogroup", { name: "Rhizome executable" })).toBeVisible();
+    expect(
+      screen.getByRole("radio", { name: /Configured dev binary \(devBinaryDir\)/ }),
+    ).toBeChecked();
+    expect(screen.getByRole("radio", { name: /Rhizome Dev \(this app\)/ })).not.toBeChecked();
+    unmount();
+
+    const sourceProps = props({
+      app: devApp,
+      worktree: {
+        ...props().worktree,
+        authority: "development",
+        repoAuthority: "development",
+        sourceCheckout: true,
+        pinnedVersion: undefined,
+      },
+    });
+    show(sourceProps, false);
+    expect(screen.queryByRole("radiogroup", { name: "Rhizome executable" })).toBeNull();
+    expect(screen.getByText("Development source checkout")).toBeVisible();
+  });
+
+  it("shows attached runtime guidance and inline headless restart action when runtime differs", async () => {
+    const onRestart = vi.fn().mockResolvedValue(undefined);
+    const { unmount } = show(
+      props({
+        worktree: { ...props().worktree, executable: "/new/rzm" },
+        runtime: { state: "running", mode: "headless", executable: "/old/rzm" },
+        onRestart,
+      }),
+      false,
+    );
+    const restart = screen.getByRole("button", { name: "Restart runtime" });
+    fireEvent.click(restart);
+    await waitFor(() => expect(onRestart).toHaveBeenCalledOnce());
+    unmount();
+
+    show(
+      props({
+        worktree: { ...props().worktree, executable: "/new/rzm" },
+        runtime: { state: "running", mode: "attached", executable: "/old/rzm" },
+      }),
+      false,
+    );
+    expect(screen.getByText(/terminal runtime/i)).toBeVisible();
+  });
 });

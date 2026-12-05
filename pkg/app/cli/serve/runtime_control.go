@@ -10,6 +10,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/web"
 	"github.com/atomicobject/rhizome/pkg/diagnostics"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
 
 // ControlDeps are the runtime-owned pieces of the control API. The lane-owned
@@ -37,6 +38,8 @@ func BuildRuntimeControl(deps ControlDeps) *web.RuntimeControl {
 		Token: manifest.ControlToken,
 		Health: func() appruntime.Health {
 			current := deps.Manifest()
+			build := version.Current()
+			build.BuildID = current.BuildID
 			return appruntime.Health{
 				ProviderAccess: providerReports(),
 				InstanceID:     current.InstanceID,
@@ -46,6 +49,7 @@ func BuildRuntimeControl(deps ControlDeps) *web.RuntimeControl {
 				Mode:           current.Mode,
 				Version:        current.Version,
 				BuildID:        current.BuildID,
+				Build:          &build,
 				Ready:          current.Ready,
 				Lane:           laneStateOf(deps.Live),
 				IdleSeconds:    deps.Idle.IdleFor().Seconds(),

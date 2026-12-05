@@ -271,3 +271,22 @@ it("has no menu bar settings off macOS", () => {
   expect(screen.queryByRole("heading", { name: "Menu bar" })).toBeNull();
   expect(call).not.toHaveBeenCalledWith("menu-bar-settings", {});
 });
+
+it("displays Rhizome Dev build identity and branch in the header", () => {
+  render(
+    <Settings
+      {...props()}
+      info={{
+        path: "/Applications/Rhizome Dev.app/Contents/MacOS/rzm",
+        version: "v0.56.0",
+        bundled: true,
+        channel: "dev",
+        isDevApp: true,
+        commit: "abc1234",
+        branch: "feat/dev-pinning",
+      }}
+    />,
+  );
+  expect(screen.getByText(/Rhizome Dev v0\.56\.0 \(abc1234\)/)).toBeVisible();
+  expect(screen.getByText(/feat\/dev-pinning/)).toBeVisible();
+});

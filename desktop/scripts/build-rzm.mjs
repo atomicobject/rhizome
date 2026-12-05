@@ -25,14 +25,27 @@ if (prebuilt) {
 } else {
   // The Makefile reads $(PWD), which cwd alone does not update.
   const origin = desktopTeamAPIOrigin();
+  const git = (args) => {
+    try {
+      return execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+    } catch {
+      return "";
+    }
+  };
+  const branch = git(["branch", "--show-current"]);
+  const commit = git(["rev-parse", "--short=9", "HEAD"]);
+  const dirty = git(["status", "--porcelain"]) ? "true" : "false";
+  const ldflags = [
+    `-X github.com/atomicobject/rhizome/pkg/teamapi/session.DefaultOrigin=${origin}`,
+    commit && `-X github.com/atomicobject/rhizome/pkg/vault/version.Commit=${commit}`,
+    `-X github.com/atomicobject/rhizome/pkg/vault/version.Dirty=${dirty}`,
+    branch && `-X github.com/atomicobject/rhizome/pkg/vault/version.Branch=${branch}`,
+  ]
+    .filter(Boolean)
+    .join(" ");
   execFileSync(
     "make",
-    [
-      "build",
-      "BINARY_NAME=rzm-desktop",
-      "NO_WEB=",
-      `BUILD_LDFLAGS=-X github.com/atomicobject/rhizome/pkg/teamapi/session.DefaultOrigin=${origin}`,
-    ],
+    ["build", "BINARY_NAME=rzm-desktop", "NO_WEB=", `BUILD_LDFLAGS=${ldflags}`],
     {
       cwd: root,
       stdio: "inherit",

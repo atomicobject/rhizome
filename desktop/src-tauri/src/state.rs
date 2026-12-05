@@ -70,6 +70,10 @@ pub struct Library {
     /// picked later is never silently rewritten on load.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bundled_executables_tracked: bool,
+    /// True once legacy per-worktree `executables` were migrated into the
+    /// shared `~/.config/rhizome/local-overrides/` store.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local_overrides_migrated: bool,
 }
 
 impl Default for Library {
@@ -79,6 +83,7 @@ impl Default for Library {
             repositories: vec![],
             global_executable: None,
             bundled_executables_tracked: false,
+            local_overrides_migrated: false,
         }
     }
 }

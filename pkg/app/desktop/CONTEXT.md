@@ -121,10 +121,20 @@ links, and repository pin advances. `protocol.go` bounds input and returns proto
   initialization after four, and scope after one.
 - A managed pin whose exact version matches this app's bundled executable runs
   the bundled executable directly when `prepare` resolves the worktree's
-  executable (Open, Seed, Scope, and Settings) without a release download,
-  unless a current repo-local binary is already installed so desktop and CLI
-  share one runtime build identity. Trust, shared pin, and explicit
-  per-worktree executable overrides stay unchanged.
+  executable (Open, Seed, Scope, and Settings) without a release download—only
+  in release builds (`!version.Development()`) and unless a current repo-local
+  binary is already installed so desktop and CLI share one runtime build
+  identity. Development builds never silently substitute for a release pin,
+  never offer release pin advances, and never auto-pin `rhizome.version` or
+  download a release binary during `rzm init`.
+- Per-worktree executable overrides (`local-override-set`, `local-override-migrate`)
+  write to the shared `~/.config/rhizome/local-overrides/` store so Desktop and
+  terminal `rzm` stay aligned without dirtying `.rhizome/config.yml`.
+  `Settings` checks `.rhizome/generated-files.yml`'s `writtenBy` provenance
+  before launching any selected writer (preventing older release binaries such
+  as `v0.56.0` from silently downgrading dev-written files, returning
+  `downgrade_blocked`) and verifies `expectedBuildId` plus `--plan-digest`
+  (returning `plan_stale` if the build or computed file plan changed since review).
 - A managed pin whose release the server reports missing fails Open with
   `pinned_version_unavailable`, distinct from a retryable `install_error`, so
   the shell offers the existing pin advance (when available) and an explicit

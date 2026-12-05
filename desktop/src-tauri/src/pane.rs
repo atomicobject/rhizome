@@ -997,6 +997,7 @@ mod tests {
             url: Some(origin.into()),
             version: None,
             build_id: None,
+            build: None,
             provider_access: None,
             executable: None,
         }

@@ -181,6 +181,8 @@ type initInvocationOptions struct {
 	initSkip             []string
 	initKeepIndexed      []string
 	initDecisionSnapshot string
+	initPlanDigest       string
+	initAllowDowngrade   bool
 	initTake             []string
 	initKeep             []string
 	initSearchKeyStdin   bool

@@ -16,6 +16,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/harness"
 	"github.com/atomicobject/rhizome/pkg/repositorytrust"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
 
 type FolderInfo struct {
@@ -26,10 +27,17 @@ type FolderInfo struct {
 	Trusted       bool   `json:"trusted"`
 	TrustRequired bool   `json:"trustRequired"`
 	Authority     string `json:"authority"`
-	PinnedVersion string `json:"pinnedVersion"`
-	// Executable is the development build a developer override selects.
-	Executable string    `json:"executable,omitempty"`
-	PinOffer   *PinOffer `json:"pinOffer,omitempty"`
+	// RepoAuthority records what .rhizome/config.yml or the source checkout
+	// selects underneath any user-local override.
+	RepoAuthority         string `json:"repoAuthority,omitempty"`
+	SourceCheckout        bool   `json:"sourceCheckout,omitempty"`
+	ConfiguredDevelopment bool   `json:"configuredDevelopment,omitempty"`
+	PinnedVersion         string `json:"pinnedVersion"`
+	// Executable is the development or locally overridden executable path.
+	Executable    string                 `json:"executable,omitempty"`
+	Override      *LocalOverrideInfo     `json:"override,omitempty"`
+	SelectedBuild *version.BuildIdentity `json:"selectedBuild,omitempty"`
+	PinOffer      *PinOffer              `json:"pinOffer,omitempty"`
 }
 
 type Service struct {
@@ -93,9 +101,29 @@ func (s *Service) inspect(path string) (FolderInfo, repoexec.Plan, error) {
 		}
 	}
 	digest := sha256.Sum256([]byte(canonical))
-	info = FolderInfo{ID: hex.EncodeToString(digest[:]), Path: canonical, Name: filepath.Base(canonical), Configured: plan.Config != nil, Authority: plan.Authority, PinnedVersion: plan.PinnedVersion}
-	if plan.Authority == "development" {
+	info = FolderInfo{
+		ID:                    hex.EncodeToString(digest[:]),
+		Path:                  canonical,
+		Name:                  filepath.Base(canonical),
+		Configured:            plan.Config != nil,
+		Authority:             plan.Authority,
+		RepoAuthority:         plan.RepoAuthority,
+		SourceCheckout:        plan.PreferDevelopment,
+		ConfiguredDevelopment: plan.ConfiguredDevelopment,
+		PinnedVersion:         plan.PinnedVersion,
+		Override:              localOverrideInfoFromPlan(plan),
+	}
+	if plan.Authority == "development" || (plan.Authority == "local-override" && !plan.OverrideMissing) {
 		info.Executable = plan.Target
+	}
+	if info.Executable != "" && (plan.DevApp || (plan.Authority == "local-override" && plan.OverrideAppOwned)) {
+		if own, ownErr := desktopExecutable(); ownErr == nil {
+			if bundled, bErr := bundledExecutable(own); bErr == nil && bundled != "" && repoexec.SameExecutablePath(info.Executable, bundled) {
+				b := version.Current()
+				b.BuildID = appruntime.BuildID(b.Version, bundled)
+				info.SelectedBuild = &b
+			}
+		}
 	}
 	root = trustRoot
 	if root == "" {

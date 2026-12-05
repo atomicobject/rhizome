@@ -597,6 +597,7 @@ func TestRun_ExistingWorkflowCanOptIntoDefaultAddon(t *testing.T) {
 }
 
 func TestRun_InstallsPinnedBinaryWhenMissing(t *testing.T) {
+	setTestChannel(t, "release")
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -866,6 +867,7 @@ func TestRun_BinaryManagerRejectsUnknownValue(t *testing.T) {
 }
 
 func TestEnsurePinnedBinaryInstallsOnWrongMarker(t *testing.T) {
+	setTestChannel(t, "release")
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -958,6 +960,7 @@ func TestRun_NonInteractiveFirstRunUsesTheRecommendedSetup(t *testing.T) {
 }
 
 func TestRun_NewRepoDefaultsSharedAgentSkillsOn(t *testing.T) {
+	setTestChannel(t, "release")
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -2505,6 +2508,7 @@ func TestRun_FirstRunCanAcceptIgnoredSubtreeCandidate(t *testing.T) {
 }
 
 func TestRun_NewInitPrunesDefaults(t *testing.T) {
+	setTestChannel(t, "release")
 	env := initTestEnv(t)
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "docs"), 0o755))

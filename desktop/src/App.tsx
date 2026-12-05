@@ -84,6 +84,8 @@ export function App() {
   } | null>(null);
   const [filePlans, setFilePlans] = useState<Record<string, SetupPlan | undefined>>({});
   const fileChecks = useRef(new Map<string, Promise<void>>());
+  const fileCheckTickets = useRef(new Map<string, number>());
+  const pendingFileChecks = useRef(new Map<string, { id: string; key: string }>());
   const checkedFiles = useRef(new Map<string, string>());
   const [busy, setBusy] = useState("");
   const [alert, setAlert] = useState<Alert | null>(null);
@@ -250,6 +252,9 @@ export function App() {
       void request("cli-link-status", {})
         .then(setLink)
         .catch(() => {});
+      void request("global-status", {})
+        .then(setGlobal)
+        .catch(() => {});
       return load();
     });
     // The shell attaches once; later messages use the current handler.
@@ -314,16 +319,37 @@ export function App() {
   const worktree = selectedFound?.info?.worktrees.find((w) => w.path === selection.worktree);
   const sleeping = open?.step === "sleeping" ? open.repository : undefined;
 
-  const checkFiles = useCallback((id: string, path: string) => {
-    const pending = fileChecks.current.get(path);
-    if (pending) return pending;
+  const checkFiles = useCallback((id: string, path: string, key?: string) => {
+    const ticket = (fileCheckTickets.current.get(path) ?? 0) + 1;
+    fileCheckTickets.current.set(path, ticket);
     setFilePlans((plans) => ({ ...plans, [path]: undefined }));
-    const check = request("settings-report", { id, worktree: path })
-      .then((plan) => setFilePlans((plans) => ({ ...plans, [path]: plan })))
-      .catch(() => {})
-      .finally(() => fileChecks.current.delete(path));
-    fileChecks.current.set(path, check);
-    return check;
+    if (fileChecks.current.has(path)) {
+      pendingFileChecks.current.set(path, { id, key: key ?? "" });
+      return fileChecks.current.get(path)!;
+    }
+    const run = (repoId: string, activeTicket: number): Promise<void> => {
+      const check = request("settings-report", { id: repoId, worktree: path })
+        .then((plan) => {
+          if (fileCheckTickets.current.get(path) !== activeTicket) return;
+          setFilePlans((plans) => ({ ...plans, [path]: plan }));
+        })
+        .catch(() => {
+          if (fileCheckTickets.current.get(path) !== activeTicket) return;
+          checkedFiles.current.delete(path);
+        })
+        .finally(() => {
+          fileChecks.current.delete(path);
+          const pending = pendingFileChecks.current.get(path);
+          if (pending) {
+            pendingFileChecks.current.delete(path);
+            const nextTicket = fileCheckTickets.current.get(path) ?? activeTicket + 1;
+            void run(pending.id, nextTicket);
+          }
+        });
+      fileChecks.current.set(path, check);
+      return check;
+    };
+    return run(id, ticket);
   }, []);
 
   useEffect(() => {
@@ -333,6 +359,7 @@ export function App() {
       !worktree.trusted ||
       worktree.trustRequired ||
       worktree.error ||
+      worktree.override?.missing ||
       worktree.pinOffer?.state === "advance" ||
       open?.step !== "ready" ||
       open.worktree !== worktree.path
@@ -343,15 +370,26 @@ export function App() {
       worktree.path,
       open.generation,
       worktree.pinnedVersion,
+      worktree.authority,
+      worktree.executable,
+      worktree.override?.mode,
+      runtimes[worktree.path]?.buildId,
+      global?.bundledBuildId,
       selected.executables?.[worktree.path],
       library?.globalExecutable,
     ]);
     if (checkedFiles.current.get(worktree.path) === key) return;
     checkedFiles.current.set(worktree.path, key);
-    const pending = fileChecks.current.get(worktree.path);
-    if (pending) void pending.then(() => checkFiles(selected.id, worktree.path));
-    else void checkFiles(selected.id, worktree.path);
-  }, [selected, worktree, open, library?.globalExecutable, checkFiles]);
+    void checkFiles(selected.id, worktree.path, key);
+  }, [
+    selected,
+    worktree,
+    open,
+    runtimes,
+    global?.bundledBuildId,
+    library?.globalExecutable,
+    checkFiles,
+  ]);
 
   const finder = useFinder(
     appSettings.theme,
@@ -433,26 +471,55 @@ export function App() {
     });
   }
 
+  const isDevApp = !!(global?.isDevApp || global?.channel === "dev");
+
+  async function setWorktreeOverride(
+    repository: Repository,
+    path: string,
+    mode: "dev-app" | "app" | "executable" | "default",
+    executable?: string | null,
+    reopenAfter = true,
+  ) {
+    const result = await request("set-local-override", {
+      id: repository.id,
+      worktree: path,
+      mode,
+      executable: executable ?? null,
+    });
+    checkedFiles.current.delete(path);
+    await discover(repository);
+    const rt = runtimes[path];
+    if (rt?.state === "running" && rt.mode === "attached") {
+      setNotice("Saved locally. Stop the terminal runtime (rzm stop) to switch.");
+    } else if (rt?.state === "running" || rt?.state === "starting") {
+      await request("restart", { id: repository.id, worktree: path });
+    }
+    if (reopenAfter && target.current.worktree === path && open?.step !== "sleeping") {
+      await openWorktree(repository.id, path, false, undefined, settings);
+    }
+    if (result.revertNotice) setNotice(result.revertNotice);
+    return result;
+  }
+
   async function setWorktreeExecutable(
     repository: Repository,
     path: string,
     executable: string | null,
     bundled = false,
   ) {
-    setLibrary(
-      await request("set-executable", { id: repository.id, worktree: path, executable, bundled }),
-    );
-    if (runtimes[path]?.state === "running" || runtimes[path]?.state === "starting") {
-      await request("restart", { id: repository.id, worktree: path });
+    if (executable === null) {
+      return setWorktreeOverride(repository, path, "default", null);
     }
-    if (target.current.worktree === path)
-      await openWorktree(repository.id, path, false, undefined, settings);
+    if (bundled) {
+      return setWorktreeOverride(repository, path, isDevApp ? "dev-app" : "app", null);
+    }
+    return setWorktreeOverride(repository, path, "executable", executable);
   }
 
   async function chooseExecutable(repository: Repository, path: string) {
     const executable = await pickPath(false);
     if (!executable) return false;
-    await setWorktreeExecutable(repository, path, executable);
+    await setWorktreeOverride(repository, path, "executable", executable);
     return true;
   }
 
@@ -463,9 +530,14 @@ export function App() {
   }
 
   function useAppExecutable(repository: Repository, path: string) {
-    void perform("Using the app’s Rhizome…", async () => {
-      const executable = await request("app-executable", {});
-      await setWorktreeExecutable(repository, path, executable, true);
+    void perform(isDevApp ? "Switching to Rhizome Dev…" : "Using the app’s Rhizome…", async () => {
+      await setWorktreeOverride(repository, path, isDevApp ? "dev-app" : "app", null);
+    });
+  }
+
+  function restoreDefaultExecutable(repository: Repository, path: string) {
+    void perform("Restoring repository default…", async () => {
+      await setWorktreeOverride(repository, path, "default", null);
     });
   }
 
@@ -511,10 +583,15 @@ export function App() {
   }
 
   async function prepareUpgrade(repository: Repository, path: string) {
-    if (repository.executables?.[path])
-      setLibrary(
-        await request("set-executable", { id: repository.id, worktree: path, executable: null }),
-      );
+    const wt = found[repository.id]?.info?.worktrees.find((w) => w.path === path);
+    if (wt?.authority === "local-override" || repository.executables?.[path]) {
+      await request("set-local-override", {
+        id: repository.id,
+        worktree: path,
+        mode: "default",
+        executable: null,
+      });
+    }
     await discover(repository);
   }
 
@@ -556,7 +633,89 @@ export function App() {
           ? []
           : [{ label: "which can differ from the rzm your terminal runs.", disabled: true }]),
         { separator: true },
+        ...(isDevApp
+          ? [
+              {
+                label: "Test with Rhizome Dev",
+                run: () => useAppExecutable(repository, path),
+              },
+            ]
+          : []),
         { label: "Choose Executable…", run: () => pickExecutable(repository, path) },
+      ],
+      anchor,
+    );
+  }
+
+  /** Offers explicit opt-in from a release-pinned repo opened in Rhizome Dev.app. */
+  function devPinnedMenu(anchor: HTMLElement) {
+    if (!selected || !worktree) return;
+    const repository = selected;
+    const path = worktree.path;
+    const devLabel = global?.commit
+      ? `Rhizome Dev (${global.commit}${global.dirty ? "+dirty" : ""})`
+      : "Rhizome Dev";
+    popup(
+      [
+        {
+          label: `Running pinned release ${worktree.pinnedVersion}, not ${devLabel}.`,
+          disabled: true,
+        },
+        {
+          label: "Test with Rhizome Dev",
+          run: () => useAppExecutable(repository, path),
+        },
+        { separator: true },
+        {
+          label: "Local override on this Mac only; .rhizome/config.yml stays pinned.",
+          disabled: true,
+        },
+        {
+          label: "Repository Settings…",
+          run: () => showSettings("repository", { repository: repository.id, worktree: path }),
+        },
+      ],
+      anchor,
+    );
+  }
+
+  /** Shows active local override details and one-click revert back to the repo default. */
+  function overrideMenu(anchor: HTMLElement) {
+    if (!selected || !worktree?.override) return;
+    const repository = selected;
+    const path = worktree.path;
+    const ov = worktree.override;
+    const revertLabel =
+      worktree.repoAuthority === "managed" && worktree.pinnedVersion
+        ? `Switch back to pinned ${worktree.pinnedVersion}`
+        : worktree.repoAuthority === "external"
+          ? "Switch back to external rzm"
+          : "Restore repository default";
+    const activeDetail =
+      ov.mode === "dev-app"
+        ? `Running Rhizome Dev${worktree.selectedBuild?.commit ? ` (${worktree.selectedBuild.commit}${worktree.selectedBuild.dirty ? "+dirty" : ""})` : ""}`
+        : ov.mode === "app"
+          ? "Running the Rhizome app's bundled executable"
+          : `Running ${ov.executable || ov.target || "custom executable"}`;
+    const pinDetail =
+      worktree.repoAuthority === "managed" && worktree.pinnedVersion
+        ? `.rhizome/config.yml stays pinned to ${worktree.pinnedVersion}.`
+        : worktree.repoAuthority === "external"
+          ? "Overrides external binary manager on this Mac only."
+          : "Local override on this Mac only.";
+    popup(
+      [
+        { label: activeDetail, disabled: true },
+        { label: pinDetail, disabled: true },
+        { separator: true },
+        {
+          label: revertLabel,
+          run: () => restoreDefaultExecutable(repository, path),
+        },
+        {
+          label: "Repository Settings…",
+          run: () => showSettings("repository", { repository: repository.id, worktree: path }),
+        },
       ],
       anchor,
     );
@@ -698,15 +857,22 @@ export function App() {
           label: `Rhizome executable for ${subject ? worktreeName(subject) : "this worktree"}`,
           disabled: !path,
           items: [
+            ...(isDevApp
+              ? [
+                  {
+                    label: "Use Rhizome Dev",
+                    checked: subject?.override?.mode === "dev-app",
+                    run: () => path && useAppExecutable(repository, path),
+                  },
+                ]
+              : []),
             { label: "Choose executable…", run: () => path && pickExecutable(repository, path) },
             {
               label: "Use configured selection",
-              disabled: !path || !repository.executables?.[path],
-              run: () =>
-                path &&
-                void perform("Saving executable…", async () => {
-                  await setWorktreeExecutable(repository, path, null);
-                }),
+              disabled:
+                !path ||
+                (subject?.authority !== "local-override" && !repository.executables?.[path]),
+              run: () => path && restoreDefaultExecutable(repository, path),
             },
           ],
         },
@@ -831,6 +997,9 @@ export function App() {
             onSelect: (executable, bundled) =>
               setWorktreeExecutable(repository, target.worktree, executable, bundled),
             onChoose: () => chooseExecutable(repository, target.worktree),
+            onRestart: async () => {
+              await request("restart", { id: repository.id, worktree: target.worktree });
+            },
             onAdvance: async () => {
               if (worktree.pinOffer)
                 advancePin(repository, target.worktree, worktree.pinOffer.available);
@@ -861,13 +1030,28 @@ export function App() {
   }
 
   function content() {
-    if (upgrade)
+    if (upgrade) {
+      const upgradeWorktree = found[upgrade.repository.id]?.info?.worktrees.find(
+        (w) => w.path === upgrade.worktree,
+      );
+      const canBindDevOverride =
+        upgrade.mode.kind === "refresh" &&
+        isDevApp &&
+        !!global?.bundled &&
+        upgradeWorktree?.authority === "global" &&
+        !upgradeWorktree.pinnedVersion;
       return (
         <UpgradeSheet
           repository={upgrade.repository.id}
           worktree={upgrade.worktree}
           name={upgrade.repository.name}
           mode={upgrade.mode}
+          pinnedVersion={upgradeWorktree?.pinnedVersion}
+          canBindDevOverride={canBindDevOverride}
+          devAppBuildId={global?.bundled ? global.bundledBuildId : undefined}
+          onBindDevOverride={async () => {
+            await setWorktreeOverride(upgrade.repository, upgrade.worktree, "dev-app", null, false);
+          }}
           onPinned={() => prepareUpgrade(upgrade.repository, upgrade.worktree)}
           pinSaved={async () => {
             if (upgrade.mode.kind !== "advance") return false;
@@ -888,6 +1072,7 @@ export function App() {
           onClose={() => setUpgrade(null)}
         />
       );
+    }
     if (settings) {
       const page = (
         <Settings
@@ -1051,6 +1236,16 @@ export function App() {
         }
         canCheckForUpdates={update?.state !== "disabled"}
         onChooseExecutable={() => selected && pickExecutable(selected, open.worktree)}
+        onRestoreDefault={
+          selected && worktree?.path === open.worktree && worktree.authority === "local-override"
+            ? () => restoreDefaultExecutable(selected, open.worktree)
+            : undefined
+        }
+        restoreDefaultLabel={
+          worktree?.repoAuthority === "managed" && worktree.pinnedVersion
+            ? `Switch back to pinned ${worktree.pinnedVersion}`
+            : "Restore repository default"
+        }
         onManageInstallation={openSettings}
         upgrade={
           worktree?.path === open.worktree && worktree.pinOffer?.state === "advance"
@@ -1152,6 +1347,38 @@ export function App() {
                   Update Rhizome files
                 </button>
               )}
+            {worktree?.authority === "local-override" && worktree.override && (
+              <button
+                className="toolbar-pill"
+                aria-haspopup="menu"
+                title={
+                  worktree.override.mode === "dev-app"
+                    ? "This worktree uses Rhizome Dev via a local override on this machine."
+                    : worktree.override.mode === "app"
+                      ? "This worktree uses the Rhizome app's executable via a local override."
+                      : `This worktree uses ${worktree.override.executable || worktree.override.target} via a local override.`
+                }
+                onClick={(e) => overrideMenu(e.currentTarget)}
+              >
+                {worktree.override.mode === "dev-app"
+                  ? isDevApp
+                    ? `Dev${worktree.selectedBuild?.commit ? ` · ${worktree.selectedBuild.commit.slice(0, 7)}` : ""}`
+                    : "Using Rhizome Dev"
+                  : worktree.override.mode === "app"
+                    ? "App rzm"
+                    : "Custom rzm"}
+              </button>
+            )}
+            {isDevApp && worktree?.authority === "managed" && worktree.pinnedVersion && (
+              <button
+                className="toolbar-pill"
+                aria-haspopup="menu"
+                title={`This worktree is running its pinned release (${worktree.pinnedVersion}), not Rhizome Dev. Click to test with Rhizome Dev.`}
+                onClick={(e) => devPinnedMenu(e.currentTarget)}
+              >
+                Pinned {worktree.pinnedVersion}
+              </button>
+            )}
             {worktree?.pinOffer && selected?.pinOfferDismissed !== worktree.pinOffer.available && (
               <button
                 className="toolbar-pill"
