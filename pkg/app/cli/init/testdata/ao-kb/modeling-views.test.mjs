@@ -30,8 +30,11 @@ test("readPersistedProductContext and resolveIsNativeMode infer native mode from
   assert.equal(resolveIsNativeMode(zeroCeremony, false), true);
   assert.equal(resolveIsNativeMode(zeroCeremony, true), true);
 
-  // 2. Explicit selection.json mode === "native": native even when legacy .kb/config/vault.md still exists.
+  // 2. Explicit selection.json mode === "native": native even when legacy .kb/config/vault.md still exists,
+  // and never reads large legacy model bindings (manifest.json / ao-model.generated.graphql).
+  const explicitNativeReads = [];
   const explicitNative = await readPersistedProductContext(async (p) => {
+    explicitNativeReads.push(p);
     if (p === PERSISTED_SELECTION_PATH) return JSON.stringify({ formatVersion: 1, mode: "native", product: null });
     if (p === VAULT_CONFIG_PATH) return "---\nschemaVersion: 8\n---\n";
     return undefined;
@@ -40,9 +43,14 @@ test("readPersistedProductContext and resolveIsNativeMode infer native mode from
   assert.equal(explicitNative.hasLegacyModelBindings, false);
   assert.equal(resolveIsNativeMode(explicitNative, false), true);
   assert.equal(resolveIsNativeMode(explicitNative, true), true);
+  assert.equal(explicitNativeReads.includes(PERSISTED_MODEL_MANIFEST_PATH), false);
+  assert.equal(explicitNativeReads.includes(PERSISTED_MODEL_SDL_PATH), false);
 
-  // 3. Hybrid toolkit vault: vault.md + active manifest.json / ao-model.generated.graphql + native records -> stays toolkit.
-  const hybridByManifest = await readPersistedProductContext(async (p) => {
+  // 3. Hybrid toolkit vault with vault.md: vault.md already proves toolkit mode, so large
+  // manifest.json / ao-model.generated.graphql files are skipped on load.
+  const hybridVaultReads = [];
+  const hybridByVaultConfig = await readPersistedProductContext(async (p) => {
+    hybridVaultReads.push(p);
     if (p === PERSISTED_SELECTION_PATH) return JSON.stringify({ formatVersion: 1, product: null });
     if (p === VAULT_CONFIG_PATH) return "---\nschemaVersion: 8\n---\n";
     if (p === PERSISTED_MODEL_MANIFEST_PATH) {
@@ -50,7 +58,21 @@ test("readPersistedProductContext and resolveIsNativeMode infer native mode from
     }
     return undefined;
   });
-  assert.equal(hybridByManifest.hasVaultConfig, true);
+  assert.equal(hybridByVaultConfig.hasVaultConfig, true);
+  assert.equal(resolveIsNativeMode(hybridByVaultConfig, true), false);
+  assert.equal(resolveIsNativeMode(hybridByVaultConfig, false), false);
+  assert.equal(hybridVaultReads.includes(PERSISTED_MODEL_MANIFEST_PATH), false);
+  assert.equal(hybridVaultReads.includes(PERSISTED_MODEL_SDL_PATH), false);
+
+  // 3b. Vault without vault.md but with active manifest.json or ao-model.generated.graphql -> stays toolkit.
+  const hybridByManifest = await readPersistedProductContext(async (p) => {
+    if (p === PERSISTED_SELECTION_PATH) return JSON.stringify({ formatVersion: 1, product: null });
+    if (p === PERSISTED_MODEL_MANIFEST_PATH) {
+      return JSON.stringify({ status: "ready", sdlHash: "abc123", sources: [{ path: "artifacts/_assets/_model/features.yaml" }] });
+    }
+    return undefined;
+  });
+  assert.equal(hybridByManifest.hasVaultConfig, false);
   assert.equal(hybridByManifest.hasLegacyModelBindings, true);
   assert.equal(resolveIsNativeMode(hybridByManifest, true), false);
   assert.equal(resolveIsNativeMode(hybridByManifest, false), false);
@@ -74,6 +96,38 @@ test("readPersistedProductContext and resolveIsNativeMode infer native mode from
 
   // 5. While context is still loading (undefined), do not prematurely flicker to native.
   assert.equal(resolveIsNativeMode(undefined, true), false);
+});
+
+test("readPersistedProductContext fires selection, knowledge-manifest, and vault config reads in parallel", async () => {
+  const started = [];
+  const resolvers = new Map();
+  const pending = readPersistedProductContext(
+    (p) =>
+      new Promise((resolve) => {
+        started.push(p);
+        resolvers.set(p, resolve);
+      }),
+  );
+
+  // All three lightweight context reads must be in flight concurrently before any resolves.
+  assert.deepEqual(started, [
+    PERSISTED_SELECTION_PATH,
+    PERSISTED_KNOWLEDGE_MANIFEST_PATH,
+    VAULT_CONFIG_PATH,
+  ]);
+
+  resolvers.get(PERSISTED_SELECTION_PATH)(JSON.stringify({ formatVersion: 1, product: "alpha" }));
+  resolvers.get(PERSISTED_KNOWLEDGE_MANIFEST_PATH)(
+    JSON.stringify({ status: "ready", context: { product: "alpha", products: ["alpha", "beta"] } }),
+  );
+  resolvers.get(VAULT_CONFIG_PATH)("---\nproducts: [alpha, beta]\n---\n");
+
+  const ctx = await pending;
+  assert.equal(ctx.mode, "toolkit");
+  assert.equal(ctx.hasVaultConfig, true);
+  assert.equal(ctx.selectedProduct, "alpha");
+  assert.deepEqual(ctx.registeredProducts, ["alpha", "beta"]);
+  assert.equal(started.length, 3, "must not read manifest.json or ao-model.generated.graphql when vault.md is present");
 });
 
 test("isNativeDecisionClaim excludes superseded/retracted/withdrawn/rejected/dropped decisions while tracking inactive lineage", () => {
@@ -104,14 +158,38 @@ test("isNativeDecisionClaim excludes superseded/retracted/withdrawn/rejected/dro
   assert.equal(isInactiveNativeDecisionClaim({ aoId: "clm-tension", kind: "tension", status: "superseded" }), false);
 });
 
-test("NATIVE_MODEL_SNAPSHOT_QUERY fetches Markdown assertions at NATIVE_ASSERTION_LIMIT and grounds YAML components in buildThinIceReport", () => {
+test("NATIVE_MODEL_SNAPSHOT_QUERY fetches index-only Markdown assertions at NATIVE_ASSERTION_LIMIT without disk-projected sections", () => {
   assert.equal(NATIVE_SNAPSHOT_LIMIT, 1000);
   assert.equal(NATIVE_ASSERTION_LIMIT, 5000);
   assert.match(NATIVE_MODEL_SNAPSHOT_QUERY, new RegExp(`\\bassertion\\(first:\\s*${NATIVE_ASSERTION_LIMIT}\\)`));
   assert.match(NATIVE_MODEL_SNAPSHOT_QUERY, new RegExp(`\\bkbItem\\(first:\\s*${NATIVE_SNAPSHOT_LIMIT}\\)`));
-  assert.match(NATIVE_MODEL_SNAPSHOT_QUERY, /\bprovenanceQuoteHash\b/);
+  for (const field of [
+    "title",
+    "confidence",
+    "provenanceSource",
+    "provenanceLocator",
+    "provenanceQuoteHash",
+    "supportsRows",
+    "contradictsRows",
+    "frontmatterSupports",
+    "frontmatterRefines",
+    "frontmatterContradicts",
+    "frontmatterResolves",
+    "frontmatterSupersedes",
+  ]) {
+    assert.match(NATIVE_MODEL_SNAPSHOT_QUERY, new RegExp(`\\b${field}\\b`), `expected index-backed field ${field}`);
+  }
   assert.match(NATIVE_MODEL_SNAPSHOT_QUERY, /\bconcepts\s*\{\s*aoId name path\s*\}/);
-  assert.match(NATIVE_MODEL_SNAPSHOT_QUERY, /\bconnectionsSection\s*\{/);
+  assert.doesNotMatch(
+    NATIVE_MODEL_SNAPSHOT_QUERY,
+    /\bsourcesSection\b/,
+    "sourcesSection forces per-file Markdown disk reads and bypasses the server read cache",
+  );
+  assert.doesNotMatch(
+    NATIVE_MODEL_SNAPSHOT_QUERY,
+    /\bconnectionsSection\b/,
+    "connectionsSection forces per-file Markdown disk reads and bypasses the server read cache",
+  );
 
   const ungrounded = buildThinIceReport({
     items: [
@@ -195,4 +273,10 @@ test("INVARIANT_COVERAGE_QUERY fetches component status/mode and buildScopedInva
   assert.deepEqual(scoped.data.rows[0].missingSurfaces, ["agent"]);
   assert.deepEqual(scoped.data.rows[0].activeEnforcers, []);
   assert.deepEqual(scoped.data.rows[0].plannedEnforcers.map((c) => c.aoId), ["comp-agent-future"]);
+});
+
+test("NATIVE_MODEL_SNAPSHOT_QUERY fetches entity/behavior fields needed by System native visualizers", () => {
+  for (const field of ["canonicalKey", "lifecycleStates", "formalSpecRefs"]) {
+    assert.match(NATIVE_MODEL_SNAPSHOT_QUERY, new RegExp(`\\b${field}\\b`), `expected kbItem field ${field}`);
+  }
 });

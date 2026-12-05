@@ -199,12 +199,92 @@ Observed retry path dropping malformed intake payloads on MCP server.
   - id: beh-intake
     kind: behavior
     name: Intake State Machine
+    lifecycleStates: [draft, submitted]
+  - id: st-draft
+    kind: state
+    name: Draft
+    parent: [beh-intake]
+  - id: st-submitted
+    kind: state
+    name: Submitted
+    parent: [beh-intake]
+  - id: st-archived
+    kind: state
+    name: Archived
+    parent: [beh-intake]
+  - id: evt-intake-submitted
+    kind: event
+    name: IntakeSubmitted
+    parent: [beh-intake]
+  - id: wf-order-intake
+    kind: workflow
+    name: Order Intake Flow
+    mode: as_is
+    summary: End-to-end order submission from ops form into MCP persistence.
+  - id: step-enter-intake
+    kind: step
+    name: Capture order intake
+    order: 1
+    mode: as_is
+    actor: Ops Specialist
+    parent: [wf-order-intake]
+    handledBy: [comp-web]
+    enforces: [INV-COVERED]
+  - id: step-validate-mcp
+    kind: step
+    name: Validate and persist order
+    order: 2
+    mode: to_be
+    actor: Intake Pipeline
+    parent: [wf-order-intake]
+    handledBy: [comp-mcp]
+    enforces: [INV-PARTIAL]
+  - id: ent-customer
+    kind: entity
+    name: Customer
+    canonicalKey: customer_id
+  - id: ent-order
+    kind: entity
+    name: Order
+    canonicalKey: order_id
+
+attributes:
+  - id: attr-customer-id
+    name: customer_id
+    dataType: uuid
+    keyRole: pk
+    nullable: false
+    owner: [ent-customer]
+  - id: attr-order-id
+    name: order_id
+    dataType: uuid
+    keyRole: pk
+    nullable: false
+    owner: [ent-order]
+  - id: attr-order-customer-id
+    name: customer_id
+    dataType: uuid
+    keyRole: fk
+    cardinality: many_to_one
+    nullable: false
+    owner: [ent-order]
+    referencesEntity: [ent-customer]
+  - id: attr-order-status
+    name: status
+    dataType: string
+    nullable: false
+    owner: [ent-order]
 
 transitions:
   - id: tr-submit-order
     transitionKind: state_transition
     name: Submit validated intake
     behavior: [beh-intake]
+    fromState: [st-draft]
+    event: [evt-intake-submitted]
+    toState: [st-submitted]
+    guard: idempotencyKey != null
+    effect: Persists intake order with audit timestamp
     handledBy: [comp-mcp]
     enforces: [INV-COVERED]
 
@@ -256,6 +336,14 @@ claims:
     severity: critical
     subjects: [comp-mcp]
     objects: [INV-VIOLATED]
+    evidence: [audit-notes]
+  - id: clm-step-capture-grounded
+    kind: assertion
+    headline: Ops specialists capture intake orders via web UI
+    statement: Ops specialists submit order payloads in Intake Web App before MCP persistence.
+    predicate: supports
+    status: active
+    subjects: [step-enter-intake]
     evidence: [audit-notes]
 `,
   );

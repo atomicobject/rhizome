@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
+	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
@@ -184,4 +188,83 @@ func TestGraphQLReadCacheClassifiesEveryQueryRoot(t *testing.T) {
 		require.True(t, graphQLCoveredOntologyFields[field.Name] != graphQLCallerDependentFields[field.Name],
 			"ontology field %q must be either covered or caller-dependent", field.Name)
 	}
+}
+
+// RECORD-backed EmbeddedNode types implement Node (not Section) in the GraphQL
+// schema. Selecting their index-backed built-in fields must hit the read cache,
+// while selecting file-reading fields (like content or workspace) must bypass.
+func TestGraphQLReadCacheCachesEmbeddedRecordIndexFieldsAndBypassesFileReads(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	schemaFile := filepath.Join(fixture.root, ".rhizome", "ontology", "schema.graphql")
+	existing, err := os.ReadFile(schemaFile)
+	require.NoError(t, err)
+	recordSDL := `
+type KbItem
+  @node(locator: EMBEDDED)
+  @source(shape: RECORD, paths: ["model/*.yaml"], select: "items", key: {field: "id"}, title: ["name", "$key"], space: "ao-kb", logicalKind: "item") {
+  aoId: String @field(path: "id")
+  name: String @field(path: "name")
+}
+`
+	require.NoError(t, os.WriteFile(schemaFile, append(existing, []byte(recordSDL)...), 0o644))
+	require.NoError(t, os.MkdirAll(filepath.Join(fixture.root, "model"), 0o755))
+	itemsFile := filepath.Join(fixture.root, "model", "items.yaml")
+	require.NoError(t, os.WriteFile(itemsFile, []byte("items:\n  - id: comp-1\n    name: Billing API\n"), 0o644))
+
+	require.NoError(t, os.WriteFile(filepath.Join(fixture.root, ".rhizome", "config.yml"), []byte("notes:\n  includes: [\"**/*.md\", \"model/*.yaml\"]\n"), 0o644))
+	fixture.vaultDef.Root = fixture.root
+	fixture.vaultDef.Path = ""
+	fixture.vaultDef.Includes = []string{"**/*.md", "model/*.yaml"}
+	srv.cfg.VaultDef = fixture.vaultDef
+	_, err = ontologytest.Publish(t.Context(), testkit.NoteMetadataIndexer(t), fixture.vaultDef, &obsidian.Note{}, fixture.intelStore)
+	require.NoError(t, err)
+
+	// File-reading fields on RECORD types must bypass the read cache.
+	for _, bypassQuery := range []string{
+		`query { kbItem(first: 10) { aoId content } }`,
+		`query { kbItem(first: 10) { aoId workspace { version } } }`,
+	} {
+		for range 2 {
+			replyData(t, postGraphQL(t, srv, map[string]any{"query": bypassQuery}))
+		}
+		stats := srv.reads.Metrics().Queries[readQueryHash("graphql", bypassQuery, "")]
+		require.EqualValues(t, 2, stats.Bypasses, bypassQuery)
+		require.Zero(t, stats.Hits, bypassQuery)
+	}
+
+	// Index-backed built-in + authored fields on RECORD types must be cached and
+	// stay identical to a fresh re-execution even if the YAML file changes on disk.
+	srv.reads.verifyRate = 1
+	indexQuery := `query { kbItem(first: 10) { aoId title notePath path id nodeId nodeKind resolvedType updatedAt issueCount ref { ref notePath } } }`
+	hash := readQueryHash("graphql", indexQuery, "")
+	payload := map[string]any{"query": indexQuery}
+
+	first := postGraphQL(t, srv, payload)
+	data := replyData(t, first)
+	items, _ := data["kbItem"].([]any)
+	require.Len(t, items, 1, string(first.body))
+	item := items[0].(map[string]any)
+	require.Equal(t, "comp-1", item["aoId"])
+	require.Equal(t, "Billing API", item["title"])
+	require.Equal(t, "model/items.yaml", item["notePath"])
+
+	// Modify the YAML file on disk without re-indexing; cached read must match fresh index read.
+	require.NoError(t, os.WriteFile(itemsFile, []byte("items:\n  - id: comp-1\n    name: Renamed On Disk\n"), 0o644))
+	second := postGraphQL(t, srv, payload)
+	require.Equal(t, first.body, second.body)
+
+	// Confirm the bypassed content query reads the fresh YAML from disk.
+	freshContent := replyData(t, postGraphQL(t, srv, map[string]any{"query": `query { kbItem(first: 10) { aoId content } }`}))
+	freshItems := freshContent["kbItem"].([]any)
+	require.Len(t, freshItems, 1)
+	require.Contains(t, freshItems[0].(map[string]any)["content"], "Renamed On Disk")
+
+	var flushed ReadCacheMetrics
+	srv.reads.record = func(metrics ReadCacheMetrics) { flushed = metrics }
+	srv.reads.Close()
+	stats := flushed.Queries[hash]
+	require.EqualValues(t, 1, stats.Executions, "%+v", stats)
+	require.EqualValues(t, 1, stats.Hits, "%+v", stats)
+	require.Zero(t, stats.Bypasses, "%+v", stats)
+	require.Zero(t, stats.Mismatches, "an index field on EmbeddedNode read the changed YAML file")
 }

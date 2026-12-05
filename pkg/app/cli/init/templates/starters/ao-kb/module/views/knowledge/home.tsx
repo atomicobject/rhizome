@@ -84,6 +84,7 @@ function Standing({
 }) {
   const f = fields;
   const legacyRecords = model?.filter((r) => !isFollowUp(r)).length ?? 0;
+  const legacySystemRows = model?.filter(inSystem).length ?? 0;
   const nativeRecords = native
     ? native.items.length +
       native.rules.length +
@@ -91,7 +92,10 @@ function Standing({
       native.transitions.length +
       native.checks.length
     : 0;
-  if (native?.isNative && legacyRecords === 0 && native.hasNativeRecords) {
+  const hasPhaseState = Boolean(
+    f.phase || f.iterations_completed || f.last_ingestion || f.last_curation,
+  );
+  if (native?.hasNativeRecords && legacySystemRows === 0 && (native.isNative || !hasPhaseState)) {
     const openTensions = native.claims.filter(
       (c) => isNativeTensionOrOpportunity(c) && isClaimOpenStatus(c.status),
     ).length;
@@ -100,7 +104,7 @@ function Standing({
       native.thinIce?.layers.invariantCoverage.rows.filter((r) => r.coverageStatus !== "covered")
         .length ?? 0;
     const nativeCells: [string, ReactNode][] = [
-      ["Mode", "Native graph"],
+      ["Mode", native.isNative ? "Native graph" : "Hybrid graph"],
       ["Model records", plural(nativeRecords, "record")],
       ["Claims", plural(native.claims.length, "claim")],
       ["Open tensions & risks", String(openTensions)],
@@ -119,6 +123,21 @@ function Standing({
     );
   }
   const records = model ? legacyRecords : undefined;
+  const productModelCell: ReactNode =
+    legacySystemRows === 0 && native?.hasNativeRecords ? (
+      <>
+        {plural(nativeRecords, "record")} <span className="ak-standing-sub">in model/</span>
+      </>
+    ) : legacyRecords > 0 && native?.hasNativeRecords ? (
+      <>
+        {plural(legacyRecords, "record")}{" "}
+        <span className="ak-standing-sub">+ {nativeRecords} in model/</span>
+      </>
+    ) : records === undefined ? (
+      "—"
+    ) : (
+      plural(records, "record")
+    );
   const cells: [string, ReactNode][] = [
     [
       "Center of mass",
@@ -129,7 +148,7 @@ function Standing({
     ["Iterations", f.iterations_completed || "0"],
     ["Last ingestion", dateOf(f.last_ingestion)],
     ["Last curation", dateOf(f.last_curation)],
-    ["Product model", records === undefined ? "—" : plural(records, "record")],
+    ["Product model", productModelCell],
     [
       "Last briefing",
       f.last_briefing && f.last_briefing !== "none" ? dateOf(f.last_briefing) : "None yet",
@@ -217,6 +236,8 @@ function Pulse({
     native.attributes.length +
     native.transitions.length +
     native.checks.length;
+  const nativeWorkflowCount = native.workflows?.workflows.length ?? 0;
+  const nativeComponentCount = native.systemMap?.components.length ?? 0;
   const nativeFindings = native.thinIce?.counts.total ?? 0;
   const nativeInvariantGaps =
     native.thinIce?.layers.invariantCoverage.rows.filter((r) => r.coverageStatus !== "covered")
@@ -259,6 +280,23 @@ function Pulse({
             {plural(nativeDecisions + (d.log?.length ?? 0), "decided approach", "decided approaches")}
           </ListLink>
         </>
+      ) : native.hasNativeRecords && (nativeOpenTensions > 0 || nativeDecisions > 0) ? (
+        <>
+          {plural(open, "open conflict")}
+          {nativeOpenTensions > 0 ? ` · ${plural(nativeOpenTensions, "open tension")} in model/` : ""}
+          {" · "}
+          <ListLink view="ao-kb.decisions" params={{ tab: "log" }}>
+            {plural(unloggedOf(d).length, "decision claim")} not in the log
+          </ListLink>
+          {nativeDecisions > 0 && (
+            <>
+              {" · "}
+              <ListLink view="ao-kb.decisions" params={{ tab: "log" }}>
+                {plural(nativeDecisions, "decided approach", "decided approaches")}
+              </ListLink>
+            </>
+          )}
+        </>
       ) : (
         <>
           {plural(open, "open conflict")} ·{" "}
@@ -274,7 +312,18 @@ function Pulse({
       system.length === 0 && native.hasNativeRecords ? (
         <>
           {plural(nativeModelCount, "graph record")} in model/
+          {nativeWorkflowCount ? ` · ${plural(nativeWorkflowCount, "workflow")}` : ""}
+          {nativeComponentCount ? ` · ${plural(nativeComponentCount, "component")}` : ""}
           {native.rules.length ? ` · ${plural(native.rules.length, "rule")}` : ""}
+          {native.checks.length ? ` · ${plural(native.checks.length, "check")}` : ""}
+          {scope ? (
+            <>
+              {" · "}
+              <ListLink view="ao-kb.delivery">
+                {plural(scope, "scope record")} in Definition & delivery
+              </ListLink>
+            </>
+          ) : null}
         </>
       ) : (
         <>
@@ -285,6 +334,9 @@ function Pulse({
               · <span className="ak-risk">{bare} cite no claims</span>
             </>
           ) : null}
+          {native.hasNativeRecords
+            ? ` · ${plural(nativeModelCount, "graph record")} in model/`
+            : null}
           {scope ? (
             <>
               {" · "}
@@ -344,14 +396,32 @@ function Pulse({
             )}
           </>
         ) : (
-          <ListLink view="ao-kb.review" params={{ tab: "gaps" }}>
-            {gaps.length
-              ? `${plural(gaps.length, "gap")} holding ${plural(
-                  gaps.reduce((a, b) => a + b, 0),
-                  "record",
-                )}`
-              : "no gaps"}
-          </ListLink>
+          <>
+            <ListLink view="ao-kb.review" params={{ tab: "gaps" }}>
+              {gaps.length
+                ? `${plural(gaps.length, "gap")} holding ${plural(
+                    gaps.reduce((a, b) => a + b, 0),
+                    "record",
+                  )}`
+                : "no gaps"}
+            </ListLink>
+            {native.hasNativeRecords && nativeFindings > 0 && (
+              <>
+                {" · "}
+                <ListLink view="ao-kb.review" params={{ tab: "gaps" }}>
+                  {plural(nativeFindings, "computed check")}
+                </ListLink>
+              </>
+            )}
+            {native.hasNativeRecords && nativeInvariantGaps > 0 && (
+              <>
+                {" · "}
+                <ListLink view="ao-kb.review" params={{ tab: "coverage" }}>
+                  <span className="ak-risk">{plural(nativeInvariantGaps, "invariant gap")}</span>
+                </ListLink>
+              </>
+            )}
+          </>
         )}
       </>,
     ],
@@ -426,12 +496,24 @@ function SinceIngestion({ site, fields }: { site: Site; fields: Record<string, s
   );
 }
 
-function HomeBody({ site, vault }: { site: Site; vault: string }) {
-  const files = useHomeFiles(),
-    decisions = useDecisions(),
-    native = useNativeModelSnapshot(),
-    made = useQuery({ queryKey: ["ao-kb", "deliverable-inputs"], queryFn: () => readDeliverableInputs() }),
-    model = useModel();
+function useDeliverableInputs() {
+  return useQuery({
+    queryKey: ["ao-kb", "deliverable-inputs"],
+    queryFn: () => readDeliverableInputs(),
+  });
+}
+
+type HomeBodyProps = {
+  site: Site;
+  vault: string;
+  files: ReturnType<typeof useHomeFiles>;
+  decisions: ReturnType<typeof useDecisions>;
+  native: NativeModelSnapshotResult;
+  made: ReturnType<typeof useDeliverableInputs>;
+  model: ReturnType<typeof useModel>;
+};
+
+function HomeBody({ site, vault, files, decisions, native, made, model }: HomeBodyProps) {
   const rows = model.data?.rows ?? [];
   const fields = files.data?.fields ?? {};
   const inbox = files.data?.inbox.files ?? [];
@@ -610,6 +692,11 @@ function HomeBody({ site, vault }: { site: Site; vault: string }) {
 export default function Home() {
   const { query, site } = useSite(),
     facts = useKbFacts(),
+    files = useHomeFiles(),
+    decisions = useDecisions(),
+    native = useNativeModelSnapshot(),
+    made = useDeliverableInputs(),
+    model = useModel(),
     markReady = useMarkReady();
   useEffect(() => {
     if (site && facts.data) markReady();
@@ -617,7 +704,19 @@ export default function Home() {
   return (
     <main className="ak-page ak-site">
       <SectionBody status={sectionStatus(query)} what="the KB home">
-        {() => site && <HomeBody site={site} vault={facts.data?.vault ?? ""} />}
+        {() =>
+          site && (
+            <HomeBody
+              site={site}
+              vault={facts.data?.vault ?? ""}
+              files={files}
+              decisions={decisions}
+              native={native}
+              made={made}
+              model={model}
+            />
+          )
+        }
       </SectionBody>
     </main>
   );

@@ -19,15 +19,10 @@ import {
 import type { Connection, MapFilter } from "./lib/architecture.ts";
 import { SystemMap } from "./system-map.tsx";
 import { OverviewTab } from "./system-overview.tsx";
+import { NativeSystemBody } from "./system-native.tsx";
 import { LensTab } from "./model-rows.tsx";
 import { AreaHeader, AreaTabs, ProductFilter, useProductLabels } from "./area-tabs.tsx";
-import type { ViewNodeRef } from "@rhizome/kit";
-import {
-  agentPrompt,
-  isRestrictedSensitivityValue,
-  useNativeModelSnapshot,
-} from "./lib/modeling.ts";
-import type { KbRecordBase, NativeModelSnapshotResult } from "./lib/modeling.ts";
+import { useNativeModelSnapshot } from "./lib/modeling.ts";
 import "./knowledge.css";
 import "./areas.css";
 
@@ -365,343 +360,76 @@ function SystemBody({
   );
 }
 
-const NATIVE_SURFACE_LABELS: Record<string, string> = {
-  web_ui: "Web UI",
-  mcp_server: "MCP server",
-  mcp_tool: "MCP tool",
-  api: "API",
-  cli: "CLI",
-  sdk: "SDK",
-  agent: "Agent",
-  unassigned: "Other components",
-};
-
-function nativeSurfaceLabel(surface: string): string {
-  if (NATIVE_SURFACE_LABELS[surface]) return NATIVE_SURFACE_LABELS[surface];
-  const words = surface.replace(/[_-]+/g, " ").trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : surface;
-}
-
-function NativeNodeLink({
-  record,
-  fallback,
-}: {
-  record?: KbRecordBase & { name?: string | null; title?: string | null; headline?: string | null };
-  fallback: string;
-}) {
-  const text = record?.name || record?.title || record?.headline || fallback;
-  if (record?.ref?.notePath && record.ref.kind) {
-    return (
-      <NodeLink node={record.ref as ViewNodeRef} className="link-title">
-        {text}
-      </NodeLink>
-    );
-  }
-  return <span className="ak-key">{text}</span>;
-}
-
-const NATIVE_CATALOG_KINDS = [
-  { value: "", label: "All" },
-  { value: "component", label: "Components" },
-  { value: "workflow", label: "Workflows" },
-  { value: "behavior", label: "Behaviors" },
-  { value: "entity", label: "Entities" },
-  { value: "rule", label: "Rules" },
-  { value: "check", label: "Checks" },
-];
-
-function NativeSystemBody({ native }: { native: NativeModelSnapshotResult }) {
-  const params = useViewParams(),
-    { setViewParams } = usePageNavigation();
-  const [kindFilter, setKindFilter] = useState("");
-  const tab = params.tab === "overview" ? "overview" : "map";
-  const open = (t: string) => setViewParams({ tab: t === "map" ? null : t });
-
-  const systemMap = native.systemMap;
-  const workflows = native.workflows?.workflows ?? [];
-  const surfaceEntries = Object.entries(systemMap?.surfaceGroups ?? {}).sort(([a], [b]) =>
-    a.localeCompare(b),
-  );
-  const totalRecords =
-    native.items.length +
-    native.rules.length +
-    native.attributes.length +
-    native.transitions.length +
-    native.checks.length;
-  const ungrounded = (native.thinIce?.findings ?? []).filter(
-    (f) => f.code === "UNGROUNDED_DESIGN_NODE" || f.code === "UNGROUNDED_STEP",
-  ).length;
-
-  const catalogRows = useMemo(() => {
-    const out: Array<{
-      id: string;
-      category: string;
-      kindLabel: string;
-      status: string | null;
-      sensitivity: string | null;
-      summary: string | null;
-      record: KbRecordBase & { name?: string | null; title?: string | null; headline?: string | null };
-    }> = [];
-    for (const item of native.items) {
-      const k = (item.kind ?? "item").toLowerCase();
-      const cat =
-        k === "step"
-          ? "workflow"
-          : k === "state" || k === "event" || k === "command" || k === "policy"
-            ? "behavior"
-            : k === "contract"
-              ? "component"
-              : k;
-      out.push({
-        id: String(item.aoId ?? item.id ?? ""),
-        category: cat,
-        kindLabel: item.surfaceKind ? `${k} · ${nativeSurfaceLabel(item.surfaceKind)}` : k,
-        status: item.status ?? null,
-        sensitivity: item.sensitivity ?? null,
-        summary: item.summary ?? null,
-        record: item,
-      });
-    }
-    for (const rule of native.rules) {
-      out.push({
-        id: String(rule.aoId ?? rule.id ?? ""),
-        category: "rule",
-        kindLabel: rule.ruleKind ?? "rule",
-        status: rule.severity ?? rule.confirmationStatus ?? null,
-        sensitivity: rule.sensitivity ?? null,
-        summary: rule.condition ?? rule.action ?? null,
-        record: rule,
-      });
-    }
-    for (const check of native.checks) {
-      out.push({
-        id: String(check.aoId ?? check.id ?? ""),
-        category: "check",
-        kindLabel: check.checkKind ?? "check",
-        status: check.evalStatus ?? null,
-        sensitivity: check.sensitivity ?? null,
-        summary: check.method ?? check.targetBar ?? null,
-        record: check,
-      });
-    }
-    return out.sort((a, b) => a.category.localeCompare(b.category) || a.id.localeCompare(b.id));
-  }, [native.items, native.rules, native.checks]);
-
-  const filteredCatalog = kindFilter
-    ? catalogRows.filter((r) => r.category === kindFilter)
-    : catalogRows;
-
-  return (
-    <>
-      <AreaHeader title="System">
-        The graph model: components, surfaces, workflows, behaviors, rules, and checks from model/.
-      </AreaHeader>
-      {native.truncated && <Incomplete site={{ incomplete: native.incomplete }} />}
-      <Facts>
-        <Fact value={totalRecords}>model records</Fact>
-        <Fact value={systemMap?.components.length ?? 0}>components</Fact>
-        <Fact value={native.rules.length}>rules</Fact>
-        <Fact value={native.checks.length}>checks</Fact>
-        <Fact value={ungrounded} tone={ungrounded ? "risk" : undefined}>
-          ungrounded nodes
-        </Fact>
-      </Facts>
-      <AreaTabs
-        label="System perspective"
-        value={tab}
-        onChange={open}
-        options={[
-          { value: "map", label: "Map" },
-          { value: "overview", label: "Overview", count: catalogRows.length },
-        ]}
-      />
-      {tab === "map" ? (
-        <>
-          <Section
-            title="Components by surface"
-            count={systemMap?.components.length ?? 0}
-            caption="Grouped by surfaceKind from model/ records. Select any record to open it."
-            controls={
-              <Request
-                label="Model a component"
-                text={agentPrompt(
-                  native.isNative,
-                  "/ao-kb:system-model add a component to the product model.",
-                  "Using the ao-kb skill (references/model.md), propose a new KbItem component, its enforced KbRules, and verifying KbChecks in model/. Write nothing until I confirm.",
-                )}
-              />
-            }
-            empty={
-              surfaceEntries.length
-                ? undefined
-                : "No components recorded under model/ yet."
-            }
-          >
-            {() => (
-              <div className="sm-table-scroll">
-                <table className="sm-table">
-                  <thead>
-                    <tr>
-                      <th>Surface</th>
-                      <th>Component</th>
-                      <th>Enforces</th>
-                      <th>Checks</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {surfaceEntries.flatMap(([surface, comps]) =>
-                      comps.map((comp) => (
-                        <tr key={comp.id}>
-                          <td>{nativeSurfaceLabel(surface)}</td>
-                          <td>
-                            <NativeNodeLink record={comp.item} fallback={comp.name} />
-                            {isRestrictedSensitivityValue(comp.item.sensitivity) && (
-                              <>
-                                {" "}
-                                <span className="ak-tag ak-tag-risk">{comp.item.sensitivity}</span>
-                              </>
-                            )}
-                          </td>
-                          <td>
-                            {comp.enforcedRules.length ? (
-                              comp.enforcedRules.map((r, i) => {
-                                const rec = "missing" in r ? undefined : r;
-                                return (
-                                  <span key={r.aoId ?? i}>
-                                    {i > 0 && ", "}
-                                    <NativeNodeLink record={rec} fallback={r.aoId ?? ""} />
-                                  </span>
-                                );
-                              })
-                            ) : (
-                              <Dash />
-                            )}
-                          </td>
-                          <td>
-                            {comp.checks.length
-                              ? `${comp.passingCheckCount} / ${comp.checks.length} passing`
-                              : <Dash />}
-                          </td>
-                          <td>{comp.status ?? <Dash />}</td>
-                        </tr>
-                      )),
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Section>
-          {workflows.length > 0 && (
-            <Section
-              title="Workflows"
-              count={workflows.length}
-              caption="Ordered workflow swimlanes and handoffs authored in model/."
-            >
-              {() => (
-                <ul className="ak-list">
-                  {workflows.map((wf) => (
-                    <li key={wf.id}>
-                      <NativeNodeLink record={wf.item} fallback={wf.name} />{" "}
-                      <span className="ak-meta">
-                        {plural(wf.steps.length, "step")} · {plural(wf.handoffs.length, "handoff")}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Section>
-          )}
-        </>
-      ) : (
-        <Section
-          title="Model catalog"
-          count={filteredCatalog.length}
-          caption="All graph records in model/, filterable by kind."
-          controls={
-            <Segmented
-              label="Record kind"
-              value={kindFilter}
-              onChange={setKindFilter}
-              options={NATIVE_CATALOG_KINDS}
-            />
-          }
-          empty={filteredCatalog.length ? undefined : "No records match this kind filter."}
-        >
-          {() => (
-            <div className="sm-table-scroll">
-              <table className="sm-table">
-                <thead>
-                  <tr>
-                    <th>Record</th>
-                    <th>Kind</th>
-                    <th>Status</th>
-                    <th>Summary</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredCatalog.map((row) => (
-                    <tr key={`${row.category}:${row.id}`}>
-                      <td>
-                        <NativeNodeLink record={row.record} fallback={row.id} />
-                        {isRestrictedSensitivityValue(row.sensitivity) && (
-                          <>
-                            {" "}
-                            <span className="ak-tag ak-tag-risk">{row.sensitivity}</span>
-                          </>
-                        )}
-                      </td>
-                      <td>
-                        <span className="ak-tag">{row.kindLabel}</span>
-                      </td>
-                      <td>{row.status ?? <Dash />}</td>
-                      <td>{row.summary ?? <Dash />}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Section>
-      )}
-    </>
-  );
-}
-
 export default function System() {
   const model = useModel(),
     native = useNativeModelSnapshot(),
     facts = useKbFacts(),
     { product } = useViewParams(),
     markReady = useMarkReady();
-  const ready = Boolean(model.data && !native.loading && (!product || !facts.isPending));
+  const [preferNative, setPreferNative] = useState(false);
+  const hasLegacyRows = Boolean(model.data?.rows.length);
+  const hasLegacySystemRows = Boolean(model.data?.rows.some((r) => HERE(r.kind)));
+  const waitForNative = native.isNative || !hasLegacySystemRows;
+  const skipNativeGate = !waitForNative;
+  const ready = Boolean(
+    model.data && (skipNativeGate || !native.loading) && (!product || !facts.isPending),
+  );
   useEffect(() => {
     if (ready) markReady();
   }, [ready, markReady]);
+  const status = skipNativeGate
+    ? product
+      ? sectionStatus(model, facts)
+      : sectionStatus(model)
+    : product
+      ? sectionStatus(model, native.query, facts)
+      : sectionStatus(model, native.query);
+  const showNative =
+    native.hasNativeRecords && (native.isNative || !hasLegacySystemRows || preferNative);
+  const hasBothModels = hasLegacySystemRows && native.hasNativeRecords && !native.isNative;
+  const nativeRecordCount =
+    native.items.length +
+    native.rules.length +
+    native.attributes.length +
+    native.transitions.length +
+    native.checks.length;
   return (
     <main className="ak-page ak-site">
       {model.data && <Incomplete site={model.data} />}
-      <SectionBody
-        status={
-          product
-            ? sectionStatus(model, native.query, facts)
-            : sectionStatus(model, native.query)
-        }
-        what="the product model"
-      >
+      <SectionBody status={status} what="the product model">
         {() =>
-          model.data &&
-          (model.data.rows.length ? (
-            <SystemBody rows={model.data.rows} includeUntagged={facts.data?.includeUntagged === true} />
-          ) : native.hasNativeRecords ? (
-            <NativeSystemBody native={native} />
-          ) : (
-            <p className="ak-empty">
-              {model.data.ready || native.isNative
-                ? "The model has no records yet. Ask an agent to model a workflow, component, or rule in model/."
-                : "Product model bindings are not ready, so no model records can be read."}
-            </p>
-          ))
+          model.data && (
+            <>
+              {hasBothModels && (
+                <div className="ak-filters">
+                  <Segmented
+                    label="Model source"
+                    showLabel
+                    value={showNative ? "native" : "legacy"}
+                    onChange={(v: string) => setPreferNative(v === "native")}
+                    options={[
+                      { value: "legacy", label: "Legacy _model/" },
+                      { value: "native", label: `Graph model/ (${nativeRecordCount})` },
+                    ]}
+                  />
+                </div>
+              )}
+              {showNative ? (
+                <NativeSystemBody native={native} />
+              ) : hasLegacyRows ? (
+                <SystemBody
+                  rows={model.data.rows}
+                  includeUntagged={facts.data?.includeUntagged === true}
+                />
+              ) : (
+                <p className="ak-empty">
+                  {model.data.ready || native.isNative
+                    ? "The model has no records yet. Ask an agent to model a workflow, component, or rule in model/."
+                    : "Product model bindings are not ready, so no model records can be read."}
+                </p>
+              )}
+            </>
+          )
         }
       </SectionBody>
     </main>

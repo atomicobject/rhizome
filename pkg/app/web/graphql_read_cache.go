@@ -255,9 +255,10 @@ func graphQLFieldKeys(fields map[string][]string) map[string]bool {
 	return keys
 }
 
-// graphQLFieldKey keys a built-in field by its parent type, or, on a type that
-// implements NoteNode or Section (every authored type does), by that
-// interface, since authored type names come from each vault's schema.
+// graphQLFieldKey keys a built-in field by its parent type, or, on an authored
+// type that implements NoteNode, Section, or (for RECORD-backed embedded nodes)
+// Node, by its built-in interface, since authored type names come from each
+// vault's schema.
 func graphQLFieldKey(parent *ast.Definition, name string) string {
 	if parent == nil {
 		return ""
@@ -268,6 +269,13 @@ func graphQLFieldKey(parent *ast.Definition, name string) string {
 			owner = iface
 			break
 		}
+	}
+	if owner == parent.Name && parent.Kind == ast.Object &&
+		parent.Name != "CodeFile" && parent.Name != "CodeSymbol" &&
+		slices.Contains(parent.Interfaces, "Node") {
+		// RECORD-backed embedded nodes implement Node (not Section) and expose
+		// the Section built-in fields (minus level) plus updatedAt/issueCount.
+		owner = "Section"
 	}
 	return owner + "." + name
 }
