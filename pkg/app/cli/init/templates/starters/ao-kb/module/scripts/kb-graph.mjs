@@ -390,7 +390,49 @@ function findFlowMappingColon(str) {
   return -1;
 }
 
-function parseYamlValue(raw) {
+function assertSafeJsonNumbers(rawText) {
+  const s = String(rawText ?? '');
+  let inString = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inString) {
+      if (ch === '\\') {
+        i++;
+        continue;
+      }
+      if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '-' || (ch >= '0' && ch <= '9')) {
+      const m = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(s.slice(i));
+      if (m) {
+        const tok = m[0];
+        const num = Number(tok);
+        if (!tok.includes('.') && !/[eE]/.test(tok)) {
+          if (!Number.isSafeInteger(num)) {
+            throw kbYamlUnsupported(
+              `integer outside JavaScript safe range (${tok}); quote as a string to preserve exact digits`,
+            );
+          }
+        } else if (!Number.isFinite(num)) {
+          throw kbYamlUnsupported(`non-finite number (${tok})`);
+        }
+        i += tok.length - 1;
+      }
+    }
+  }
+}
+
+function parseJsonStrictNumbers(rawText) {
+  assertSafeJsonNumbers(rawText);
+  return JSON.parse(rawText);
+}
+
+function parseYamlValue(raw, opts = {}) {
   const s = stripInlineComment(raw).trim();
   if (s === '' || s === 'null' || s === '~') return null;
   if (s === 'true') return true;
@@ -430,7 +472,7 @@ function parseYamlValue(raw) {
     }
     const inner = s.slice(1, -1).trim();
     if (!inner) return [];
-    return splitFlowItems(inner).map(parseYamlValue);
+    return splitFlowItems(inner).map((item) => parseYamlValue(item, opts));
   }
   if (s.startsWith('{')) {
     if (!s.endsWith('}')) {
@@ -459,8 +501,8 @@ function parseYamlValue(raw) {
       ) {
         throw kbYamlUnsupported(`malformed value in YAML flow mapping: ${part}`);
       }
-      const k = String(parseYamlValue(rawKey));
-      const v = parseYamlValue(rawVal);
+      const k = String(parseYamlValue(rawKey, opts));
+      const v = parseYamlValue(rawVal, opts);
       obj[k] = v;
     }
     return obj;
@@ -468,6 +510,7 @@ function parseYamlValue(raw) {
   if (/^[+-]?(?:0|[1-9]\d*)$/.test(s)) {
     const num = Number(s);
     if (!Number.isSafeInteger(num)) {
+      if (opts.preserveUnsafeIntegersAsText) return s;
       throw kbYamlUnsupported(
         `integer outside JavaScript safe range (${s}); quote as a string to preserve exact digits`,
       );
@@ -477,6 +520,7 @@ function parseYamlValue(raw) {
   if (/^[+-]?(?:0|[1-9]\d*)\.\d+$/.test(s)) {
     const num = Number(s);
     if (!Number.isFinite(num)) {
+      if (opts.preserveUnsafeIntegersAsText) return s;
       throw kbYamlUnsupported(`non-finite number (${s})`);
     }
     return num;
@@ -651,7 +695,7 @@ function assertSupportedYamlSyntax(text) {
  * Parses a YAML topic file (supporting block sequences, nested maps, flow arrays/objects,
  * quoted strings, and multiline block scalars `|`/`>`).
  */
-export function parseModelYaml(text) {
+export function parseModelYaml(text, opts = {}) {
   assertSupportedYamlSyntax(text);
   const rawLines = String(text ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
   const lines = [];
@@ -732,7 +776,7 @@ export function parseModelYaml(text) {
           !strippedRest.startsWith("'")
         ) {
           const obj = {};
-          const key = String(parseYamlValue(rest.slice(0, colonIdx)));
+          const key = String(parseYamlValue(rest.slice(0, colonIdx), opts));
           const valRaw = rest.slice(colonIdx + 1).trim();
           const itemPropIndent = baseIndent + 2;
           const valNoComment = stripInlineComment(valRaw).trim();
@@ -759,7 +803,7 @@ export function parseModelYaml(text) {
               i++;
             }
           } else {
-            obj[key] = parseYamlValue(valRaw);
+            obj[key] = parseYamlValue(valRaw, opts);
             i++;
           }
           while (i < lines.length && lines[i].indent === itemPropIndent) {
@@ -768,7 +812,7 @@ export function parseModelYaml(text) {
             if (cIdx === -1) {
               throw kbYamlUnsupported(`expected mapping key: value at line ${lines[i].lineNo + 1}`);
             }
-            const k2 = String(parseYamlValue(lines[i].text.slice(0, cIdx)));
+            const k2 = String(parseYamlValue(lines[i].text.slice(0, cIdx), opts));
             const v2Raw = lines[i].text.slice(cIdx + 1).trim();
             const v2NoComment = stripInlineComment(v2Raw).trim();
             if (/^[|>][+-]?$/.test(v2NoComment)) {
@@ -794,7 +838,7 @@ export function parseModelYaml(text) {
                 i++;
               }
             } else {
-              obj[k2] = parseYamlValue(v2Raw);
+              obj[k2] = parseYamlValue(v2Raw, opts);
               i++;
             }
           }
@@ -805,7 +849,7 @@ export function parseModelYaml(text) {
           i++;
           while (i < lines.length && lines[i].lineNo < blk.nextRawIdx) i++;
         } else {
-          arr.push(parseYamlValue(rest));
+          arr.push(parseYamlValue(rest, opts));
           i++;
         }
       }
@@ -821,7 +865,7 @@ export function parseModelYaml(text) {
       if (cIdx === -1) {
         throw kbYamlUnsupported(`expected mapping key: value at line ${line.lineNo + 1}`);
       }
-      const key = String(parseYamlValue(line.text.slice(0, cIdx)));
+      const key = String(parseYamlValue(line.text.slice(0, cIdx), opts));
       const valRaw = line.text.slice(cIdx + 1).trim();
       const valNoComment = stripInlineComment(valRaw).trim();
       if (/^[|>][+-]?$/.test(valNoComment)) {
@@ -844,7 +888,7 @@ export function parseModelYaml(text) {
         obj[key] = null;
         i++;
       } else {
-        obj[key] = parseYamlValue(valRaw);
+        obj[key] = parseYamlValue(valRaw, opts);
         i++;
       }
     }
@@ -856,13 +900,16 @@ export function parseModelYaml(text) {
   if (trimmedAll.startsWith('{')) {
     if (trimmedAll.endsWith('}')) {
       try {
-        const parsedJson = JSON.parse(trimmedAll);
+        const parsedJson = opts.preserveUnsafeIntegersAsText
+          ? JSON.parse(trimmedAll)
+          : parseJsonStrictNumbers(trimmedAll);
         if (parsedJson && typeof parsedJson === 'object' && !Array.isArray(parsedJson)) {
           return parsedJson;
         }
-      } catch {
+      } catch (err) {
+        if (err?.code === 'kb_yaml_unsupported') throw err;
         if (lines.length === 1 && lines[0].text.startsWith('{') && lines[0].text.endsWith('}')) {
-          const parsedFlow = parseYamlValue(lines[0].text);
+          const parsedFlow = parseYamlValue(lines[0].text, opts);
           if (parsedFlow && typeof parsedFlow === 'object' && !Array.isArray(parsedFlow)) {
             return parsedFlow;
           }
@@ -1070,7 +1117,7 @@ function parseFrontmatter(markdown) {
   const clean = String(markdown ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   const m = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(clean);
   if (!m) return {};
-  return parseModelYaml(m[1]);
+  return parseModelYaml(m[1], { preserveUnsafeIntegersAsText: true });
 }
 
 async function readSelection(base) {
@@ -1345,7 +1392,18 @@ export async function loadVaultGraph(root, opts = {}) {
         });
         continue;
       }
-      const fm = parseFrontmatter(text);
+      let fm;
+      try {
+        fm = parseFrontmatter(text);
+      } catch (err) {
+        unreadableFiles.push({
+          path: relPath,
+          storage: 'markdown',
+          code: err?.code ?? 'kb_frontmatter_parse_error',
+          error: err instanceof Error ? err.message : String(err),
+        });
+        continue;
+      }
       const body = noteBody(text);
       const stem = basename(relPath, '.md');
       const prov = fm.provenance && typeof fm.provenance === 'object' ? fm.provenance : {};
@@ -1503,6 +1561,32 @@ function readSourceOwnership(root) {
  * the vault-relative path and its realpath-resolved physical location.
  */
 function assertWritableBySourceOwnership(base, relFile) {
+  const normalizedRel = relFile.split(sep).join('/');
+  const caseInsensitive = process.platform === 'darwin' || process.platform === 'win32';
+  const eqPath = (a, b) => (caseInsensitive ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const realRoot = realpathSync(base);
+  const fullPath = join(base, relFile);
+  let physicalAbs;
+  if (existsSync(fullPath)) {
+    physicalAbs = realpathSync(fullPath);
+  } else {
+    let parent = dirname(fullPath);
+    while (!existsSync(parent)) {
+      const nextParent = dirname(parent);
+      if (nextParent === parent) break;
+      parent = nextParent;
+    }
+    physicalAbs = join(realpathSync(parent), relative(parent, fullPath));
+  }
+  const physical = relative(realRoot, physicalAbs).split(sep).join('/');
+  if (eqPath(normalizedRel, SOURCE_OWNERSHIP_PATH) || eqPath(physical, SOURCE_OWNERSHIP_PATH)) {
+    const err = new Error(
+      `kb_source_owned: ${normalizedRel} is read-only (source ownership configuration): Change source ownership explicitly in repository configuration.`,
+    );
+    err.code = 'kb_source_owned';
+    throw err;
+  }
+
   let sources;
   try {
     sources = readSourceOwnership(base);
@@ -1522,20 +1606,11 @@ function assertWritableBySourceOwnership(base, relFile) {
     err.code = 'kb_source_ownership_unsupported';
     throw err;
   }
-  const realRoot = realpathSync(base);
-  const fullPath = join(base, relFile);
-  let parent = dirname(fullPath);
-  while (!existsSync(parent)) {
-    const nextParent = dirname(parent);
-    if (nextParent === parent) break;
-    parent = nextParent;
-  }
-  const physical = relative(realRoot, join(realpathSync(parent), relative(parent, fullPath)))
-    .split(sep)
-    .join('/');
-  const normalizedRel = relFile.split(sep).join('/');
+  const matchesPattern = (candidate, pattern) =>
+    matchesGlob(candidate, pattern) ||
+    (caseInsensitive && matchesGlob(candidate.toLowerCase(), pattern.toLowerCase()));
   const owner = sources.find((s) =>
-    s.paths.some((pattern) => matchesGlob(normalizedRel, pattern) || matchesGlob(physical, pattern)),
+    s.paths.some((pattern) => matchesPattern(normalizedRel, pattern) || matchesPattern(physical, pattern)),
   );
   if (owner) {
     const err = new Error(
@@ -1956,14 +2031,15 @@ function parseBatchJsonl(rawText) {
   if (!trimmedWhole) return {};
   // Support whole-file JSON object or JSON array as well as line-delimited JSONL.
   try {
-    const whole = JSON.parse(trimmedWhole);
+    const whole = parseJsonStrictNumbers(trimmedWhole);
     if (Array.isArray(whole)) return parseBatchArray(whole);
     if (whole && typeof whole === 'object') {
       const merged = {};
       mergeBatchObject(merged, whole);
       return merged;
     }
-  } catch {
+  } catch (err) {
+    if (err?.code === 'kb_yaml_unsupported') throw err;
     // Fall through to line-by-line JSONL parsing.
   }
 
@@ -1971,7 +2047,7 @@ function parseBatchJsonl(rawText) {
   for (const line of String(rawText ?? '').split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed) continue;
-    const obj = JSON.parse(trimmed);
+    const obj = parseJsonStrictNumbers(trimmed);
     mergeBatchObject(merged, obj);
   }
   return merged;
@@ -1979,7 +2055,7 @@ function parseBatchJsonl(rawText) {
 
 function parseApplyPayload(rawText, isBatch) {
   if (isBatch) return parseBatchJsonl(rawText);
-  const parsed = JSON.parse(rawText);
+  const parsed = parseJsonStrictNumbers(rawText);
   if (Array.isArray(parsed)) return parseBatchArray(parsed);
   return parsed;
 }
@@ -3064,19 +3140,37 @@ export async function auditVaultGraph(
   if (incomplete) {
     const unreadableFindings = unreadableFiles.map((u) => ({
       code: 'UNREADABLE_MODEL_FILE',
-      severity: 'error',
-      layer: 'io',
+      severity: 'high',
+      rule: 'read.completeness.unreadable_file',
+      subjectRef: u.path,
+      message: `Failed to read/parse ${u.storage} file ${u.path}: ${u.error}`,
       ids: [u.path],
       subjectIds: [u.path],
-      evidenceRefs: [],
-      detail: `Failed to read/parse ${u.storage} file ${u.path}: ${u.error}`,
+      evidenceRefs: [u.path],
+      details: { path: u.path, storage: u.storage, code: u.code, error: u.error },
     }));
     report.findings = [...unreadableFindings, ...(report.findings ?? [])];
+    const rebuiltCounts = {
+      total: report.findings.length,
+      critical: 0,
+      high: 0,
+      medium: 0,
+      low: 0,
+      byCode: {},
+    };
+    for (const f of report.findings) {
+      rebuiltCounts[f.severity] = (rebuiltCounts[f.severity] ?? 0) + 1;
+      rebuiltCounts.byCode[f.code] = (rebuiltCounts.byCode[f.code] ?? 0) + 1;
+    }
+    report.counts = rebuiltCounts;
+    report.status =
+      rebuiltCounts.critical > 0 || rebuiltCounts.high > 0
+        ? 'thin_ice'
+        : rebuiltCounts.total > 0
+          ? 'caution'
+          : 'sound';
     report.incomplete = true;
     report.unreadableFiles = unreadableFiles;
-    if (report.status === 'SOUND') {
-      report.status = 'INCOMPLETE';
-    }
   } else {
     report.incomplete = false;
     report.unreadableFiles = [];
@@ -3146,10 +3240,26 @@ export async function auditVaultGraph(
 
   let judgePacketPath = null;
   if (emitJudgePacket) {
-    const targetPath = resolve(root, String(emitJudgePacket));
+    const targetPath = resolve(vault.base, String(emitJudgePacket));
+    let physicalTarget;
+    if (existsSync(targetPath)) {
+      physicalTarget = realpathSync(targetPath);
+    } else {
+      let parent = dirname(targetPath);
+      while (!existsSync(parent)) {
+        const nextParent = dirname(parent);
+        if (nextParent === parent) break;
+        parent = nextParent;
+      }
+      physicalTarget = join(realpathSync(parent), relative(parent, targetPath));
+    }
     const relTarget = relative(vault.base, targetPath);
+    const relPhysical = relative(vault.base, physicalTarget);
     if (relTarget && !relTarget.startsWith('..') && !relTarget.startsWith('/')) {
       assertWritableBySourceOwnership(vault.base, relTarget.split(sep).join('/'));
+    }
+    if (relPhysical && !relPhysical.startsWith('..') && !relPhysical.startsWith('/')) {
+      assertWritableBySourceOwnership(vault.base, relPhysical.split(sep).join('/'));
     }
     await mkdir(dirname(targetPath), { recursive: true });
     const tmpFile = `${targetPath}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}`;
@@ -3292,7 +3402,7 @@ async function main() {
   // If invoked as a Rhizome module action (no CLI subcommand, JSON object on stdin):
   let actionInput = {};
   if (!cliCommand && rawStdin.trim()) {
-    const parsed = JSON.parse(rawStdin.trim());
+    const parsed = parseJsonStrictNumbers(rawStdin.trim());
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new Error('kb_action_input: expected a JSON object on stdin');
     }

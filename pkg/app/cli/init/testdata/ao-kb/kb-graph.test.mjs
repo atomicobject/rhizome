@@ -2119,9 +2119,16 @@ test('Greptile P1: audit, query, and traverse surface unreadable/corrupt YAML fi
   assert.equal(audit.report.truncated, true);
   assert.ok(audit.report.truncatedRoots.includes('model/broken.yaml'));
   assert.ok(audit.report.findings.some((f) => f.code === 'UNREADABLE_MODEL_FILE'));
+  assert.equal(audit.report.counts.total, audit.report.findings.length);
+  assert.equal(audit.report.counts.byCode.UNREADABLE_MODEL_FILE, 1);
   assert.equal(audit.judgePacket.incomplete, true);
   assert.equal(audit.judgePacket.unreadableFiles.length, 1);
   assert.equal(audit.judgePacket.unreadableFiles[0].path, 'model/broken.yaml');
+  assert.equal(
+    audit.judgePacket.deterministicAudit.counts.total,
+    audit.judgePacket.deterministicAudit.findings.length,
+  );
+  assert.equal(audit.judgePacket.deterministicAudit.counts.byCode.UNREADABLE_MODEL_FILE, 1);
 
   const query = await queryVaultGraph(root, { text: 'Healthy' });
   assert.equal(query.incomplete, true);
@@ -2187,4 +2194,102 @@ test('Greptile P1: parseModelYaml and apply refuse unsafe large YAML integers be
   assert.equal(parsedSafe.items[0].externalId, '9007199254740993');
   assert.equal(parsedSafe.items[0].maxSafe, 9007199254740991);
   assert.equal(parsedSafe.items[0].minSafe, -9007199254740991);
+
+  // JSON-form YAML and JSON CLI --input with unsafe integers must also be refused before rewriting.
+  const jsonFormYaml = '{"items":[{"id":"wf-json","kind":"workflow","name":"JSON","externalId":9007199254740993}]}\n';
+  assert.throws(() => parseModelYaml(jsonFormYaml), /kb_yaml_unsupported/);
+  writeFileSync(join(root, 'model/json-form.yaml'), jsonFormYaml);
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/json-form.yaml',
+        payload: { items: [{ id: 'wf-other-2', kind: 'workflow', name: 'Other' }] },
+      }),
+    (err) => err.code === 'kb_yaml_unsupported',
+  );
+  assert.equal(readFileSync(join(root, 'model/json-form.yaml'), 'utf8'), jsonFormYaml);
+
+  const cliUnsafe = spawnSync(
+    process.execPath,
+    [
+      kbGraphScript,
+      'apply',
+      '--root',
+      root,
+      '--file',
+      'model/cli-unsafe.yaml',
+      '--input',
+      '{"items":[{"id":"wf-cli","kind":"workflow","name":"CLI","externalId":9007199254740993}]}',
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.notEqual(cliUnsafe.status, 0);
+  assert.match(cliUnsafe.stdout + cliUnsafe.stderr, /kb_yaml_unsupported/);
+  assert.equal(existsSync(join(root, 'model/cli-unsafe.yaml')), false);
+});
+
+test('Greptile P1: Markdown source notes with large integers or malformed frontmatter never crash unrelated graph commands', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-md-frontmatter-');
+  mkdirSync(join(root, 'sources'), { recursive: true });
+  writeFileSync(
+    join(root, 'sources/ext-ticket.md'),
+    '---\nid: src-ext-ticket\nheadline: External Ticket\nexternalId: 9007199254740993\n---\n# External Ticket\nBody text.\n',
+  );
+
+  // Source note with large integer frontmatter must NOT fail apply, query, or audit.
+  const applied = await applyModelBatch(root, {
+    file: 'model/work.yaml',
+    payload: {
+      items: [{ id: 'wf-ext', kind: 'workflow', name: 'External Sync' }],
+      claims: [
+        {
+          id: 'cl-ext',
+          kind: 'assertion',
+          headline: 'Cites external ticket',
+          subjects: ['wf-ext'],
+          evidence: ['ext-ticket'],
+        },
+      ],
+    },
+  });
+  assert.equal(applied.ok, true);
+
+  const queried = await queryVaultGraph(root, { text: 'External Ticket' });
+  assert.equal(queried.ok, true);
+  assert.equal(queried.incomplete, false);
+  assert.ok(queried.results.some((r) => r.id === 'src-ext-ticket'));
+
+  const auditedOk = await auditVaultGraph(root, { packet: true });
+  assert.equal(auditedOk.ok, true);
+  assert.equal(auditedOk.incomplete, false);
+
+  // Now add a genuinely broken Markdown frontmatter (unsupported YAML anchor) -> must NOT crash
+  // unrelated apply/query/audit; instead surfaces as unreadableFiles + incomplete audit!
+  writeFileSync(
+    join(root, 'sources/broken-fm.md'),
+    '---\nid: &a broken\n---\n# Broken Frontmatter\n',
+  );
+  const applyStillWorks = await applyModelBatch(root, {
+    file: 'model/work.yaml',
+    payload: { items: [{ id: 'wf-ext-2', kind: 'workflow', name: 'Second Flow' }] },
+  });
+  assert.equal(applyStillWorks.ok, true);
+
+  const queryIncomplete = await queryVaultGraph(root, { text: 'Second Flow' });
+  assert.equal(queryIncomplete.ok, true);
+  assert.equal(queryIncomplete.incomplete, true);
+  assert.equal(queryIncomplete.unreadableFiles.length, 1);
+  assert.equal(queryIncomplete.unreadableFiles[0].path, 'sources/broken-fm.md');
+
+  const auditIncomplete = await auditVaultGraph(root, { packet: true });
+  assert.equal(auditIncomplete.ok, false);
+  assert.equal(auditIncomplete.incomplete, true);
+  assert.equal(auditIncomplete.unreadableFiles[0].path, 'sources/broken-fm.md');
+  assert.equal(auditIncomplete.report.counts.total, auditIncomplete.report.findings.length);
+  assert.equal(auditIncomplete.report.counts.byCode.UNREADABLE_MODEL_FILE, 1);
+  assert.equal(
+    auditIncomplete.judgePacket.deterministicAudit.counts.total,
+    auditIncomplete.judgePacket.deterministicAudit.findings.length,
+  );
+  assert.equal(auditIncomplete.judgePacket.deterministicAudit.counts.byCode.UNREADABLE_MODEL_FILE, 1);
 });
