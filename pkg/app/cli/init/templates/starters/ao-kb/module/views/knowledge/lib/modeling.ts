@@ -306,6 +306,7 @@ export interface KbAssertionRow extends KbRecordBase {
 }
 
 export interface KbConceptRow extends KbRecordBase {
+  title?: string | null;
   name?: string | null;
   headline?: string | null;
   abstract?: string | null;
@@ -1574,6 +1575,15 @@ export const NATIVE_MODEL_SNAPSHOT_QUERY = `{
     verifiesIds
     evidenceIds
   }
+  concept(first: ${NATIVE_ASSERTION_LIMIT}) {
+    ${COVERAGE_REF}
+    aoId
+    title
+    name
+    headline
+    path
+    products
+  }
   assertion(first: ${NATIVE_ASSERTION_LIMIT}) {
     ${COVERAGE_REF}
     aoId
@@ -1606,6 +1616,7 @@ export interface NativeModelSnapshotQueryResponse {
   kbAttribute: KbAttributeRow[];
   kbTransition: KbTransitionRow[];
   kbCheck: KbCheckRow[];
+  concept?: KbConceptRow[];
   assertion: KbAssertionRow[];
 }
 
@@ -1620,6 +1631,7 @@ export interface NativeModelSnapshotResult {
   attributes: KbAttributeRow[];
   transitions: KbTransitionRow[];
   checks: KbCheckRow[];
+  concepts: KbConceptRow[];
   assertions: KbAssertionRow[];
   byId: Map<string, KbRecordBase & { name?: string | null; title?: string | null; headline?: string | null }>;
   thinIce: ThinIceReport | undefined;
@@ -1753,10 +1765,48 @@ const SNAPSHOT_ROOTS = [
   "kbAttribute",
   "kbTransition",
   "kbCheck",
+  "concept",
   "assertion",
 ] as const;
 
 const EMPTY_REGISTERED_PRODUCTS: string[] = [];
+
+export function indexNativeRecordsById({
+  items = [],
+  claims = [],
+  rules = [],
+  attributes = [],
+  transitions = [],
+  checks = [],
+  concepts = [],
+}: {
+  items?: KbItemRow[];
+  claims?: KbClaimRow[];
+  rules?: KbRuleRow[];
+  attributes?: KbAttributeRow[];
+  transitions?: KbTransitionRow[];
+  checks?: KbCheckRow[];
+  concepts?: KbConceptRow[];
+}): Map<
+  string,
+  KbRecordBase & { name?: string | null; title?: string | null; headline?: string | null }
+> {
+  const byId = new Map<
+    string,
+    KbRecordBase & { name?: string | null; title?: string | null; headline?: string | null }
+  >();
+  for (const rec of [...items, ...claims, ...rules, ...attributes, ...transitions, ...checks]) {
+    const id = String(rec.aoId ?? rec.id ?? "").trim();
+    if (id && !byId.has(id)) byId.set(id, rec);
+  }
+  for (const concept of concepts) {
+    for (const key of [concept.aoId, concept.id, concept.path, concept.ref?.notePath]) {
+      const k = String(key ?? "").trim();
+      if (k && !byId.has(k)) byId.set(k, concept);
+    }
+  }
+  return byId;
+}
 
 export function useNativeModelSnapshot(
   options: InvariantCoverageHookOptions = {},
@@ -1805,6 +1855,7 @@ export function useNativeModelSnapshot(
     const attributes = ready ? inScope(raw?.kbAttribute) : [];
     const transitions = ready ? inScope(raw?.kbTransition) : [];
     const checks = ready ? inScope(raw?.kbCheck) : [];
+    const concepts = ready ? inScope(raw?.concept) : [];
     const assertions = ready ? inScope(raw?.assertion) : [];
 
     const hasNativeRecords =
@@ -1819,9 +1870,12 @@ export function useNativeModelSnapshot(
     const rootCoverage = raw ? activeKitBridge.typedRootCoverage(raw) : undefined;
     const incomplete: CoverageIncompleteRoot[] = raw
       ? SNAPSHOT_ROOTS.flatMap((root) => {
-          if (root === "assertion" && !hasNativeRecords) return [];
+          if ((root === "assertion" || root === "concept") && !hasNativeRecords) return [];
           const rows = raw[root] ?? [];
-          const limit = root === "assertion" ? NATIVE_ASSERTION_LIMIT : NATIVE_SNAPSHOT_LIMIT;
+          const limit =
+            root === "assertion" || root === "concept"
+              ? NATIVE_ASSERTION_LIMIT
+              : NATIVE_SNAPSHOT_LIMIT;
           const cov = rootCoverage?.[root];
           if (cov && cov.status && cov.status !== "complete") {
             return [{ root, status: cov.status, returned: cov.returnedCount ?? rows.length }];
@@ -1833,14 +1887,15 @@ export function useNativeModelSnapshot(
         })
       : [];
 
-    const byId = new Map<
-      string,
-      KbRecordBase & { name?: string | null; title?: string | null; headline?: string | null }
-    >();
-    for (const rec of [...items, ...claims, ...rules, ...attributes, ...transitions, ...checks]) {
-      const id = String(rec.aoId ?? rec.id ?? "").trim();
-      if (id) byId.set(id, rec);
-    }
+    const byId = indexNativeRecordsById({
+      items,
+      claims,
+      rules,
+      attributes,
+      transitions,
+      checks,
+      concepts,
+    });
 
     let thinIce: ThinIceReport | undefined;
     let systemMap: NativeSystemMap | undefined;
@@ -1860,6 +1915,7 @@ export function useNativeModelSnapshot(
           attributes,
           transitions,
           checks,
+          concepts,
           assertions,
           truncated: incomplete.length > 0,
           truncatedRoots: incomplete.map((r) => r.root),
@@ -1880,6 +1936,7 @@ export function useNativeModelSnapshot(
       attributes,
       transitions,
       checks,
+      concepts,
       assertions,
       hasNativeRecords,
       incomplete,
@@ -1916,6 +1973,7 @@ export function useNativeModelSnapshot(
     attributes: derived.attributes,
     transitions: derived.transitions,
     checks: derived.checks,
+    concepts: derived.concepts,
     assertions: derived.assertions,
     byId: derived.byId,
     thinIce: derived.thinIce,

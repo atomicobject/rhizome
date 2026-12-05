@@ -5,7 +5,7 @@ Use this reference to answer questions spanning primary evidence (`Source`, `Ass
 ## 1. Compose Your Own Query (Inline Code Mode First)
 
 > **Runtime Quick-Facts**
-> 1. **No session required for 1–2 reads:** Run `rzm agent code execute <<'JS'` directly without `--session-id`. Only start a session for multi-turn workflows, using the exact command `rzm agent start --intent "<task>"` (there is no `rzm agent session` subcommand).
+> 1. **No session required for 1–2 reads:** Run `rzm agent code execute <<'JS'` directly without `--session-id`. Only start a session for multi-turn workflows using the exact command `rzm agent start --intent "<task>"`.
 > 2. **Skip `rhizome/SKILL.md` and `code-mode.md` for standard inquiries** — everything needed for read-only Q&A is on this page.
 > 3. **Strict ESM runtime:** `require()` is undefined inside `rzm agent code execute`; use the injected `rzm.*` methods (never `require('fs')`).
 > 4. **Keep returned JSON under ~10–12 KB** (harness stdout truncation ceiling, well below the 1 MiB transport ceiling): project compact fields (`aoId`, `headline`/`name`, `path`, `provenanceSource`, bounded excerpts) so stdout never truncates.
@@ -65,14 +65,26 @@ JS
 
 ### Call 2 (optional): Targeted raw-passage slice for verbatim quotes or long transcripts
 
-Only run a second call when you need verbatim wording from `sources/_raw/...` referenced by Call 1; slice just the exact line window so stdout stays small:
+Only run a second call when you need verbatim wording from `sources/_raw/...` referenced by Call 1; request a budget large enough to cover the target line window, slice just the exact lines so stdout stays small, and check `contentTruncated` / `contentOmittedReason` / `lines.length < end` before treating the excerpt as complete (fall back to `kb-graph.mjs cite` for oversized raw files):
 
 ```bash
 rzm agent code execute <<'JS'
 const path = "sources/_raw/2026-03-10-intake-review.txt";
-const files = await rzm.files({ inputs: [path], includeContent: true, dedupe: false, budgetChars: 12000 });
-const lines = (files?.payload?.files?.[0]?.content ?? "").split(/\r?\n/);
-return { path, lines: lines.slice(114, 145).map((text, i) => `${115 + i}: ${text}`) };
+const start = 115, end = 145;
+const files = await rzm.files({ inputs: [path], includeContent: true, dedupe: false, budgetChars: 120000 });
+const f = files?.payload?.files?.[0];
+const lines = (f?.content ?? "").split(/\r?\n/);
+const contentTruncated = Boolean(f?.contentTruncated);
+const contentOmittedReason = f?.contentOmittedReason ?? null;
+const incomplete = !f || contentTruncated || Boolean(contentOmittedReason) || lines.length < end;
+return {
+  path,
+  lines: lines.slice(start - 1, end).map((text, i) => `${start + i}: ${text}`),
+  totalLinesRead: lines.length,
+  incomplete,
+  contentTruncated,
+  contentOmittedReason,
+};
 JS
 ```
 

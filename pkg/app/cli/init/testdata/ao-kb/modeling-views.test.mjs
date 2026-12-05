@@ -12,6 +12,7 @@ import {
   VAULT_CONFIG_PATH,
   buildScopedInvariantCoverage,
   buildThinIceReport,
+  indexNativeRecordsById,
   isActiveDecisionStatus,
   isInactiveNativeDecisionClaim,
   isNativeDecisionClaim,
@@ -279,4 +280,63 @@ test("NATIVE_MODEL_SNAPSHOT_QUERY fetches entity/behavior fields needed by Syste
   for (const field of ["canonicalKey", "lifecycleStates", "formalSpecRefs"]) {
     assert.match(NATIVE_MODEL_SNAPSHOT_QUERY, new RegExp(`\\b${field}\\b`), `expected kbItem field ${field}`);
   }
+});
+
+test("NATIVE_MODEL_SNAPSHOT_QUERY fetches index-only Concepts and resolves Concept owners and FK targets", () => {
+  assert.match(NATIVE_MODEL_SNAPSHOT_QUERY, new RegExp(`\\bconcept\\(first:\\s*${NATIVE_ASSERTION_LIMIT}\\)`));
+  assert.doesNotMatch(
+    NATIVE_MODEL_SNAPSHOT_QUERY,
+    /\brelatedConceptsSection\b/,
+    "relatedConceptsSection reads Markdown files on disk and must stay out of the snapshot query",
+  );
+
+  const opportunity = {
+    aoId: "c-opportunity",
+    title: "Opportunity",
+    name: "Opportunity",
+    path: "concepts/opportunity.md",
+    ref: { notePath: "concepts/opportunity.md", kind: "NOTE", nodeId: "note:concepts/opportunity.md" },
+  };
+  const agency = {
+    aoId: "c-agency",
+    title: "Federal Agency",
+    name: "Federal Agency",
+    path: "concepts/agency.md",
+    ref: { notePath: "concepts/agency.md", kind: "NOTE", nodeId: "note:concepts/agency.md" },
+  };
+  const attrs = [
+    {
+      aoId: "attr-opp-id",
+      name: "opportunity_id",
+      keyRole: "pk",
+      dataType: "uuid",
+      ownerIds: ["c-opportunity"],
+    },
+    {
+      aoId: "attr-opp-agency",
+      name: "agency_id",
+      keyRole: "fk",
+      dataType: "uuid",
+      ownerIds: ["c-opportunity"],
+      referencesEntityIds: ["c-agency"],
+    },
+  ];
+
+  const byId = indexNativeRecordsById({ attributes: attrs, concepts: [opportunity, agency] });
+  assert.equal(byId.get("c-opportunity")?.ref?.notePath, "concepts/opportunity.md");
+  assert.equal(byId.get("concepts/agency.md")?.name, "Federal Agency");
+  assert.equal(byId.get("c-agency")?.ref?.notePath, "concepts/agency.md");
+
+  const report = buildThinIceReport({
+    concepts: [opportunity, agency],
+    attributes: attrs,
+  });
+  const entitiesById = new Map(report.layers.logicalDataModel.entities.map((e) => [e.id, e]));
+  assert.equal(entitiesById.get("c-opportunity")?.entityKind, "concept");
+  assert.equal(entitiesById.get("c-opportunity")?.name, "Opportunity");
+  assert.equal(entitiesById.get("c-opportunity")?.record?.ref?.notePath, "concepts/opportunity.md");
+  assert.equal(entitiesById.get("c-agency")?.entityKind, "concept");
+  assert.equal(entitiesById.get("c-agency")?.name, "Federal Agency");
+  assert.equal(entitiesById.get("c-agency")?.record?.ref?.notePath, "concepts/agency.md");
+  assert.equal(report.layers.logicalDataModel.foreignKeys[0]?.resolved, true);
 });
