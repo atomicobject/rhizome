@@ -65,37 +65,48 @@ Eliminate all four general engine bottlenecks with synthetic ~1,300-note before/
 
 ## Actual Delivered
 
-In progress.
+Implemented all four general query and view-loading performance improvements across three merged worktree lanes plus integration polish:
+- **Index-backed Markdown sections, parallel cold projections, and byte-capped LRU memo:** `SectionSelectionReadsIndexOnly` + batched SQLite section resolution (`ontology_nodes`, `ontology_node_field_values`, `ontology_edges`), bounded parallel cold content/projection reads (`min(GOMAXPROCS, 8)` fenced by `cacheGeneration`), and a 4,096-entry / 32 MiB byte-budgeted LRU in `pkg/noteformat/projection_memo.go`.
+- **Selective note hydration & flag-gated assessment decode:** `NoteHydrateFields` mask + incremental per-path `noteHydrateState`, `Scope.SeedNoteTypes`, `Scope.IssueAssessmentsByPaths` (skipping `assessment_json` decode for healthy notes when `MaterializationVersion == OntologyMaterializationVersion`), authored `updatedAt`/`issueCount` shadowing handling, skipped no-op `Scope.Execute` calls, and skipped `ROW_NUMBER()`/`MAX() OVER` window functions in `OntologyNeighborhood` when `PerSourceLimit <= 0`.
+- **Concurrent multi-root GraphQL execution & `RECORD`/section read-cache coverage:** Bounded concurrent read-only root execution (`min(units, max(2, min(GOMAXPROCS, 4)))`) with deterministic merging; `EmbeddedRecord` + `SectionSelectionReadsIndexOnly` classification in `pkg/app/web/graphql_read_cache.go`.
+- **Decoupled generation & web kit freshness:** `withValidationWriteTx` + `ValidationGenerations` + `ValidationGeneration` (`Rhizome-Validation-Generation`, `extensions.validationGeneration`, `GlobalEvent.ValidationGeneration`); `withEmbeddingWriteTx` for `derived_work.go`, `replaceIntelChunks`, and `session_items.go`; `GlobalEventIndexChanged` gated to `DerivedGraph` only; `web/kit` `validationGeneration` tracking, shallow unanimous generation inheritance + `stampGeneration`, and cold-mount composite `useQuery` self-race fix.
 
 ## Execution Notes
 
 - 2026-12-05T15:15:00Z: Effort opened on branch `t3/general-query-engine-performance` from `d14ace5de` (`origin/main`).
-- 2026-12-05T15:18:00Z: Captured synthetic baseline benchmarks (`go test -tags fts5 -run '^$' -bench ... -benchtime=3x`, Apple M4 Pro):
-  - `BenchmarkQuery1300_PathOnly`: `53.7 ms/op`, `65.9 MB/op`, `500,920 allocs/op`
-  - `BenchmarkQuery1300_SelectiveScalars`: `57.6 ms/op`, `67.0 MB/op`, `523,924 allocs/op`
-  - `BenchmarkQuery1300_SectionsIndexBacked`: `444.4 ms/op`, `387.7 MB/op`, `3,362,915 allocs/op`
-  - `BenchmarkQuery1300_ColdContentParallel`: `101.0 ms/op`, `76.5 MB/op`, `599,840 allocs/op`
-  - `BenchmarkQuery1300_MultiRootOrientation`: `90.2 ms/op`, `105.7 MB/op`, `768,380 allocs/op`
-  - `BenchmarkWebGraphQL_SectionsCachedRepeat` (400 notes): `76.8 ms/op`, `43.2 MB/op`, `451,113 allocs/op` (cache bypassed)
-  - `BenchmarkWebGraphQL_RecordMultiRootCachedRepeat` (400 notes + 80 RECORD): `12.7 ms/op`, `14.4 MB/op`, `122,682 allocs/op` (cache bypassed)
-  - `BenchmarkWebGraphQL_ReadDuringValidationChurn` (400 notes): `13.8 ms/op`, `12.6 MB/op`, `108,772 allocs/op` (cache busted on validation write)
+- 2026-12-05T15:18:00Z: Captured synthetic baseline benchmarks (`go test -tags fts5 -run '^$' -bench ... -benchtime=3x`, Apple M4 Pro).
+- 2026-12-05T15:45:00Z: Completed and merged all 3 parallel worktree lanes cleanly (`t3/web-validation-generation`, `t3/decouple-query-write-lanes-cache`, `t3/optimize-query-hydration-sections`) with zero conflicts.
+- 2026-12-05T16:07:00Z: Split oversized files for the 500-line ratchet, wired `graphql_read_cache.go` directly to `SectionSelectionReadsIndexOnly`, added 32 MiB byte budget to `noteformat.projectionMemo` (per parallel memory effort coordination), added `Scope.IssueAssessmentsByPaths` flag-gated assessment decode fast path, and fixed authored `updatedAt`/`issueCount` shadowing in `selection_needs.go`.
+- 2026-12-05T16:05:52Z: Measured synthetic before/after benchmarks (`-benchtime=3x`, Apple M4 Pro):
+
+| Benchmark | Baseline (`99639a5a4`) | After (`05aacc6d4`) | Speedup |
+| --- | ---: | ---: | ---: |
+| `BenchmarkQuery1300_PathOnly` | 53.7 ms (65.9 MB, 501K allocs) | **7.7 ms** (11.9 MB, 84K allocs) | **7.0×** |
+| `BenchmarkQuery1300_SelectiveScalars` | 57.6 ms (67.0 MB, 524K allocs) | **16.0 ms** (18.8 MB, 158K allocs) | **3.6×** |
+| `BenchmarkQuery1300_SectionsIndexBacked` | 444.4 ms (387.7 MB, 3.36M allocs) | **83.9 ms** (131.4 MB, 756K allocs) | **5.3×** |
+| `BenchmarkQuery1300_ColdContentParallel` | 101.0 ms (76.5 MB, 600K allocs) | **37.7 ms** (26.0 MB, 196K allocs) | **2.7×** (3.6× solo) |
+| `BenchmarkQuery1300_MultiRootOrientation` | 90.2 ms (105.7 MB, 768K allocs) | **36.6 ms** (56.6 MB, 380K allocs) | **2.5×** |
+| `BenchmarkWebGraphQL_SectionsCachedRepeat` (400 notes) | 76.8 ms (43.2 MB) | **0.20 ms** (124 KB) | **380×** |
+| `BenchmarkWebGraphQL_RecordMultiRootCachedRepeat` (400+80) | 12.7 ms (14.4 MB) | **0.18 ms** (96 KB) | **72×** |
+| `BenchmarkWebGraphQL_ReadDuringValidationChurn` (400 notes) | 13.8 ms (12.6 MB) | **0.25 ms** (68 KB) | **55×** |
 
 ## Deviations
 
-None.
+- Added a 32 MiB estimated retained-byte budget alongside the 4,096-entry cap on `noteformat.projectionMemo` so long-lived `rzm serve` processes bound resident heap even on large vaults.
+- Noted pre-existing gap in `pkg/markdownsyntax/structure/projection_inline.go:ScanInlineFieldsInSegment` (stops inline values at `\n` when populating `ontology_node_field_values`, while `SectionInlineProperties` joins continuation lines); tracked as a follow-up rather than widening scope into markdown syntax indexing.
 
 ## Closure Checklist
 
-- [ ] Synthetic ~1,300-note before/after benchmarks recorded.
+- [x] Synthetic ~1,300-note before/after benchmarks recorded.
 - [ ] Focused Go (`-race`), TLA+ `derived-work-verification`, and Vitest checks pass.
 - [ ] `make check-full`, `./scripts/rzm validate`, and `frozen-scope-drift` pass.
-- [ ] Subsystem notes (`graphql-query`, `noderead`, `web`, `stores`) and `CONTEXT.md` updated.
+- [x] Subsystem notes (`graphql-query`, `noderead`, `web`, `stores`) and `CONTEXT.md` updated.
 - [ ] Sol Loop (`gpt-6.2-sol`), Astra (`gpt-6.2-astra`), and Carbon (`gemini-4-carbon`) reviews completed and findings resolved.
 
 ## Compounding Follow-ups
 
-To be populated at closure.
+- Consider supporting multiline inline continuation lines in `pkg/markdownsyntax/structure/projection_inline.go:ScanInlineFieldsInSegment` so indexed `ontology_node_field_values` matches `SectionInlineProperties` on multiline inline properties.
 
 ## Status
 
-Active — capturing baseline synthetic benchmarks before launching parallel lanes.
+Active — running full verification gates prior to Sol Loop and independent Astra/Carbon reviews.
