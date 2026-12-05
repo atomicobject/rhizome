@@ -11,7 +11,7 @@ Missing optional information is context, not an obligation. An opportunity descr
 ## Before editing
 
 1. Start/reuse a session and inspect `ontology-reference`, `ontology-query-schema`, and representative notes.
-2. Identify affected types, interfaces, relations, directives, recipes, views, validations, and generated/installed template copies.
+2. Identify affected types, interfaces, relations, directives, recipes, views, validations, and generated/installed template copies. When the types belong to an experience, also update its scripts, companion skill, and fixtures in the same change; see "Change an experience as one unit" in `custom-views/experiences.md`.
 3. Decide whether existing content needs a migration or compatibility is intentionally being removed.
 4. Preserve human intent in docstrings and companion docs at the appropriate layer; do not turn the base skill into a shadow ontology.
 

@@ -112,6 +112,23 @@ Design the panel to stay compact and contextual:
 - Render contextual widgets (such as a record locator) only when the active subject has data for them, and omit empty sections and empty-state prose completely.
 - Show Recent only after items have been visited, using readable titles with type labels (never slugs or file names), and fold secondary browse links into one closed disclosure.
 
+## Change an experience as one unit
+
+An experience's schema, views, panel, recipes, scripts, actions, companion skill, fixtures, and tests describe one domain model. Change them together:
+
+- **Sweep every consumer in the same change.** When a type, field, record path, or read changes, search the module and the companion skill for each name it touches. Update every view, panel, recipe, script, skill example, fixture, and test that uses it, and delete what only the old shape needed.
+- **One read per question.** Views and the companion skill call the same recipe or module script. Delete a second reader, such as a standalone script or a fallback file parser, rather than keeping it in parity.
+- **Read the index, not the files.** Query indexed records through GraphQL or a recipe instead of parsing Markdown or YAML in a script. When records are missing, check index scope first (`rzm index --explain <path>`, `references/index-scope.md`). When the index cannot express what the experience needs, such as a relationship it cannot traverse, that is a Rhizome gap. Fix or report it there instead of building a parser or compiler beside it.
+- **Retire before adding.** When a new page answers an old page's question, remove the old page in the same change. Each area tab answers a question no other tab answers.
+
+## Keep upkeep invisible
+
+People use an experience from the Rhizome app and their chat agent, often without a terminal. Nothing a person or agent must remember to run may stand between a file change and a correct page:
+
+- `rzm init` and the app's setup install and update the experience, and the file watcher keeps its indexed records current. When a module needs setup or derived work before its pages are correct, declare it in the module's `lifecycle.yml` (`title`, module action names for `observe`, `setup`, `index`, and `verify`, and the `inputs` paths to watch) so the runtime runs it when those inputs change. Never make it a step a person or agent must remember to run.
+- Derive what a page shows from the in-scope records the person may see, not from a mode or selection file someone must write.
+- A companion skill guides domain work, not Rhizome upkeep. If the skill has to walk someone through commands to make the experience work, the experience is missing automation.
+
 ## Verify across pages
 
 Single-page checks miss shared-frame bugs. Before finishing an experience, verify it in a browser through:
