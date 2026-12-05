@@ -345,7 +345,12 @@ func selectionReadsNoteFiles(schema *ontoschema.Schema, doc *ast.QueryDocument, 
 			return
 		}
 		if authored := authoredGraphQLField(schema, field); authored != nil {
-			if !authoredFieldIndexed(schema, field.ObjectDefinition, authored) {
+			if authored.Kind == ontoschema.FieldKindSection {
+				if !ontologyquery.SectionSelectionReadsIndexOnly(schema, doc, field.ObjectDefinition, field) {
+					reads = true
+					return
+				}
+			} else if !authoredFieldIndexed(schema, field.ObjectDefinition, authored) {
 				reads = true
 				return
 			}

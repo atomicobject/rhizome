@@ -2,6 +2,7 @@ package noteformat
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -89,4 +90,38 @@ func TestProjectionMemoConcurrentAccess(t *testing.T) {
 	}
 	wg.Wait()
 	require.LessOrEqual(t, len(memo.entries), 64)
+}
+
+func TestProjectionMemoByteBudgetEvictionAndOversizedSkip(t *testing.T) {
+	// Each entry with a 1 KiB ProviderVersion estimates around ~1.5 KiB.
+	// A 4 KiB budget fits 2 entries, evicts LRU on the 3rd, and skips a single
+	// 8 KiB entry without clearing cached entries.
+	memo := newProjectionMemoWithByteBudget(100, 4096)
+	payload := strings.Repeat("x", 1024)
+	memo.put("k1", Projection{ProviderVersion: payload})
+	memo.put("k2", Projection{ProviderVersion: payload})
+	require.Equal(t, 2, memo.order.Len())
+	require.LessOrEqual(t, memo.bytes, 4096)
+
+	// Refresh k1 so k2 is LRU.
+	_, ok := memo.get("k1")
+	require.True(t, ok)
+
+	memo.put("k3", Projection{ProviderVersion: payload})
+	require.LessOrEqual(t, memo.bytes, 4096)
+	_, ok = memo.get("k2")
+	require.False(t, ok, "LRU entry should be evicted when byte budget is exceeded")
+	_, ok = memo.get("k1")
+	require.True(t, ok)
+	_, ok = memo.get("k3")
+	require.True(t, ok)
+
+	// Oversized entry (> maxBytes) is not cached and does not evict existing entries.
+	memo.put("huge", Projection{ProviderVersion: strings.Repeat("y", 8192)})
+	_, ok = memo.get("huge")
+	require.False(t, ok)
+	_, ok = memo.get("k1")
+	require.True(t, ok)
+	_, ok = memo.get("k3")
+	require.True(t, ok)
 }

@@ -183,14 +183,26 @@ func (e *executor) noteAssessment(ctx context.Context, notePath string) *ontolog
 	return assessments[notePath]
 }
 
-func (e *executor) prefetchAssessments(ctx context.Context, records []*noteRecord) {
+func (e *executor) noteIssueAssessment(ctx context.Context, notePath string) *ontology.NoteAssessment {
+	assessments, err := e.loaders.issueAssessmentsByPaths(ctx, []string{notePath})
+	if err != nil {
+		return nil
+	}
+	return assessments[notePath]
+}
+
+func (e *executor) prefetchAssessments(ctx context.Context, records []*noteRecord, full bool) {
 	pathsList := make([]string, 0, len(records))
 	for _, record := range records {
 		if record != nil && record.Path != "" {
 			pathsList = append(pathsList, record.Path)
 		}
 	}
-	_, _ = e.loaders.assessmentsByPaths(ctx, pathsList)
+	if full {
+		_, _ = e.loaders.assessmentsByPaths(ctx, pathsList)
+		return
+	}
+	_, _ = e.loaders.issueAssessmentsByPaths(ctx, pathsList)
 }
 
 func dedupeOntologyEdgeRows(rows []semdb.OntologyEdgeRow) []semdb.OntologyEdgeRow {

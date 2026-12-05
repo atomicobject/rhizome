@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -538,4 +539,66 @@ type Doc @node(paths: ["docs/*.md"]) {
 			require.Equal(t, string(baselineJSON), string(encoded), "multi-root concurrent execution must produce byte-identical deterministic JSON")
 		}
 	}
+}
+
+func TestFlagGatedAssessmentFastPath(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+enum Status { active draft }
+
+type NoteItem @node(paths: ["items/*.md"]) {
+  status: Status
+  count: Int
+  requiredLabel: String!
+}
+`, map[string]string{
+		"items/healthy.md": "---\ntype: NoteItem\nstatus: active\ncount: 42\nrequired-label: ok\n---\n# Healthy\n",
+		"items/broken.md":  "---\ntype: NoteItem\nstatus: invalid_enum\ncount: not_an_int\n---\n# Broken\n",
+	})
+
+	// 0. When MaterializationVersion is stale (0), issue-gated reads safely fall back to decoding assessments.
+	spyStale := &queryHydrationSpyStore{Store: env.store}
+	depsStale := env.deps(nil)
+	depsStale.Store = spyStale
+	prepared, errs := Prepare(env.execSchema, `{ noteItem(path: "items/healthy.md") { path status count requiredLabel } }`)
+	require.Empty(t, errs)
+	resStale := Execute(context.Background(), depsStale, env.schema, prepared)
+	require.Empty(t, resStale.Errors)
+	require.Equal(t, 1, spyStale.assessmentCalls, "stale materialization must fall back to full assessment decode")
+	require.Equal(t, 0, spyStale.issueFlagCalls)
+
+	// Mark persisted schema state at current materialization version (as production indexing does).
+	state, err := env.store.GetOntologySchemaState(context.Background())
+	require.NoError(t, err)
+	state.MaterializationVersion = ontology.OntologyMaterializationVersion
+	require.NoError(t, env.store.UpsertOntologySchemaState(context.Background(), state))
+
+	// 1. Healthy note skips decoding assessment_json when materialized flags are current.
+	spy := &queryHydrationSpyStore{Store: env.store}
+	deps := env.deps(nil)
+	deps.Store = spy
+	res := Execute(context.Background(), deps, env.schema, prepared)
+	require.Empty(t, res.Errors)
+	rows := res.Data["noteItem"].([]any)
+	require.Len(t, rows, 1)
+	row := rows[0].(map[string]any)
+	require.Equal(t, "active", row["status"])
+	require.Equal(t, int64(42), row["count"])
+	require.Equal(t, "ok", row["requiredLabel"])
+	require.Equal(t, 0, spy.assessmentCalls, "healthy notes must not decode assessment_json when materialized flags are current")
+	require.GreaterOrEqual(t, spy.issueFlagCalls, 1)
+
+	// 2. Broken note has has_issues=1, so it loads its assessment and enforces optional-null + required-error semantics.
+	spyBroken := &queryHydrationSpyStore{Store: env.store}
+	depsBroken := env.deps(nil)
+	depsBroken.Store = spyBroken
+	preparedBroken, errs := Prepare(env.execSchema, `{ noteItem(path: "items/broken.md") { path status count requiredLabel } }`)
+	require.Empty(t, errs)
+	resBroken := Execute(context.Background(), depsBroken, env.schema, preparedBroken)
+	require.NotEmpty(t, resBroken.Errors, "missing requiredLabel must report a field error")
+	brokenRows := resBroken.Data["noteItem"].([]any)
+	require.Len(t, brokenRows, 1)
+	brokenRow := brokenRows[0].(map[string]any)
+	require.Nil(t, brokenRow["status"], "invalid optional enum must resolve to null")
+	require.Nil(t, brokenRow["count"], "invalid optional Int must resolve to null")
+	require.Equal(t, 1, spyBroken.assessmentCalls, "issue-bearing note must decode its assessment")
 }

@@ -29,11 +29,17 @@ func (s *Scope) ensureIssueFlagsLocked(ctx context.Context, paths []string) erro
 	if len(missing) == 0 {
 		return nil
 	}
-	state, err := s.service.Store.GetOntologySchemaState(ctx)
-	if err != nil {
-		return err
+	if !s.schemaStateLoaded {
+		state, err := s.service.Store.GetOntologySchemaState(ctx)
+		if err != nil {
+			return err
+		}
+		s.schemaState = state
+		s.schemaStateLoaded = true
 	}
+	state := s.schemaState
 	var flags map[string]semdb.OntologyAssessmentFlags
+	var err error
 	if state.Ready && state.MaterializationVersion == ontology.OntologyMaterializationVersion {
 		flags, err = s.service.Store.OntologyAssessmentFlagsByPaths(ctx, missing)
 		s.diagnostics.AssessmentFlagLoads++

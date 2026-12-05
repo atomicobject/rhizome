@@ -398,6 +398,10 @@ func (l *loaders) assessmentsByPaths(ctx context.Context, pathsList []string) (m
 	return l.scope.AssessmentsByPaths(ctx, pathsList)
 }
 
+func (l *loaders) issueAssessmentsByPaths(ctx context.Context, pathsList []string) (map[string]*ontology.NoteAssessment, error) {
+	return l.scope.IssueAssessmentsByPaths(ctx, pathsList)
+}
+
 func (l *loaders) structuralEdges(ctx context.Context, sources []string, relation string) (map[string][]semdb.OntologyEdgeRow, error) {
 	result, err := l.scope.Edges(ctx, noderead.NeighborhoodRequest{
 		Sources: noteRefsForPaths(sources), Direction: noderead.TraversalDirectionOutbound,

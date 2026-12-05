@@ -96,6 +96,8 @@ func (s *Scope) initializeCaches() {
 	s.issueByPath = map[string]bool{}
 	s.flagsByPath = map[string]semdb.OntologyAssessmentFlags{}
 	s.flagKnown = map[string]bool{}
+	s.schemaStateLoaded = false
+	s.schemaState = semdb.OntologySchemaState{}
 	s.recordByPath = map[string]NodeRecord{}
 	s.recordKnown = map[string]bool{}
 	s.noteStateByPath = map[string]*noteHydrateState{}

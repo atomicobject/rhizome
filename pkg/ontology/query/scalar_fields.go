@@ -251,7 +251,7 @@ func (e *executor) resolveScalarField(ctx context.Context, node *noteRecord, fie
 		}
 		hasFieldAssessment = true
 	} else {
-		assessment := e.noteAssessment(ctx, node.Path)
+		assessment := e.noteIssueAssessment(ctx, node.Path)
 		fieldAssessment, hasFieldAssessment = assessment.Field(field.Name)
 	}
 	if hasFieldAssessment && len(fieldAssessment.ValidValues) > 0 {
@@ -318,7 +318,7 @@ func (e *executor) resolveStructuralField(ctx context.Context, node *noteRecord,
 	var relationAssessment ontology.RelationAssessment
 	var hasRelationAssessment bool
 	if field.Required && len(records) == 0 {
-		assessment := e.noteAssessment(ctx, node.Path)
+		assessment := e.noteIssueAssessment(ctx, node.Path)
 		relationAssessment, hasRelationAssessment = assessment.Relation(field.Name)
 	}
 	if field.List {

@@ -45,9 +45,11 @@ type Scope struct {
 	noteRowByPath   map[string]semdb.NoteMetadataRow
 	noteRowKnown    map[string]bool
 	allNotePaths    []string
-	issueByPath     map[string]bool
-	flagsByPath     map[string]semdb.OntologyAssessmentFlags
-	flagKnown       map[string]bool
+	issueByPath       map[string]bool
+	flagsByPath       map[string]semdb.OntologyAssessmentFlags
+	flagKnown         map[string]bool
+	schemaStateLoaded bool
+	schemaState       semdb.OntologySchemaState
 
 	recordByPath    map[string]NodeRecord
 	recordKnown     map[string]bool

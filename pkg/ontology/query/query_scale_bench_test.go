@@ -182,10 +182,11 @@ Anchored in [[%s]].
 		NoteTypes:   result.NoteTypes,
 		Edges:       result.Edges,
 		SchemaState: codeanchorsqlite.OntologySchemaState{
-			SchemaHash: schema.Hash,
-			NotesHash:  result.NotesHash,
-			LoadedAt:   1,
-			Ready:      true,
+			SchemaHash:             schema.Hash,
+			NotesHash:              result.NotesHash,
+			LoadedAt:               1,
+			Ready:                  true,
+			MaterializationVersion: ontology.OntologyMaterializationVersion,
 		},
 	}))
 	require.NoError(tb, store.ReplaceOntologyNodeReadModel(context.Background(), readmodel.NodeReadModel{

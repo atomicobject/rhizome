@@ -289,8 +289,8 @@ func newTypedRootCoverage(first, offset, returned int, hasMore, noLookahead, can
 
 func (e *executor) resolveNodeList(ctx context.Context, records []*noteRecord, set ast.SelectionSet, path []string) []any {
 	sourceTypes := possibleTypesForRecords(records)
-	if e.selectionNeedsNoteAssessments(set, sourceTypes) {
-		e.prefetchAssessments(ctx, records)
+	if need := e.selectionNoteAssessmentNeed(set, sourceTypes); need != noteAssessmentNone {
+		e.prefetchAssessments(ctx, records, need == noteAssessmentFull)
 	}
 	e.executeNodeReadPlan(ctx, records, set)
 	records = e.loaders.refreshRecords(records)

@@ -108,11 +108,14 @@ func ontologyNeighborhoodSQL(batch []readmodel.EdgeEndpoint, q readmodel.Neighbo
 	default:
 		joined, embeddedTarget = branch("src"), "dst_node_id<>''"
 	}
-	query := fmt.Sprintf("WITH requested(path,node_id) AS MATERIALIZED (VALUES %s), joined AS (%s), matches AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY r_path,r_node_id ORDER BY structural DESC,provenance,relation_name,dst_path,dst_node_id,src_path,src_node_id) AS ordinal, MAX(CASE WHEN %s THEN 1 ELSE 0 END) OVER (PARTITION BY r_path,r_node_id) AS has_embedded_target FROM joined) SELECT DISTINCT src_path,src_node_id,relation_name,dst_path,dst_node_id,dst_type,provenance,structural,schema_hash,updated_at,occurrences_json FROM matches", strings.TrimSuffix(strings.Repeat("(?,?),", len(batch)), ","), joined, embeddedTarget)
+	var query string
+	values := strings.TrimSuffix(strings.Repeat("(?,?),", len(batch)), ",")
 	if q.PerSourceLimit > 0 {
 		// Embedded refs need catalog canonicalization before their final ordering.
-		query += " WHERE has_embedded_target=1 OR ordinal<=?"
+		query = fmt.Sprintf("WITH requested(path,node_id) AS MATERIALIZED (VALUES %s), joined AS (%s), matches AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY r_path,r_node_id ORDER BY structural DESC,provenance,relation_name,dst_path,dst_node_id,src_path,src_node_id) AS ordinal, MAX(CASE WHEN %s THEN 1 ELSE 0 END) OVER (PARTITION BY r_path,r_node_id) AS has_embedded_target FROM joined) SELECT DISTINCT src_path,src_node_id,relation_name,dst_path,dst_node_id,dst_type,provenance,structural,schema_hash,updated_at,occurrences_json FROM matches WHERE has_embedded_target=1 OR ordinal<=?", values, joined, embeddedTarget)
 		args = append(args, q.PerSourceLimit)
+	} else {
+		query = fmt.Sprintf("WITH requested(path,node_id) AS MATERIALIZED (VALUES %s), joined AS (%s) SELECT DISTINCT src_path,src_node_id,relation_name,dst_path,dst_node_id,dst_type,provenance,structural,schema_hash,updated_at,occurrences_json FROM joined", values, joined)
 	}
 	query += " ORDER BY structural DESC,provenance,relation_name,src_path,src_node_id,dst_path,dst_node_id"
 	return query, args
