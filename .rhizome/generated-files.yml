@@ -21,12 +21,12 @@ written:
   .agents/skills/agentic-engineering/references/status.md: a8112e18cf955802
   .agents/skills/compounding/SKILL.md: ee2e0c13d9ccf503
   .agents/skills/compounding/references/models.md: ba80e96ccd08f5db
-  .agents/skills/rhizome/SKILL.md: 323136c329249802
+  .agents/skills/rhizome/SKILL.md: d7f1f3dd2951d6fe
   .agents/skills/rhizome/references/automation.md: f90fbdcc682a18c2
   .agents/skills/rhizome/references/code-mode.md: af05bdf5a13aee69
   .agents/skills/rhizome/references/companion-skills.md: a734631e8baee7e0
   .agents/skills/rhizome/references/configuration.md: c44f590db061d480
-  .agents/skills/rhizome/references/custom-views.md: d0d6791333e8de31
+  .agents/skills/rhizome/references/custom-views.md: bc8053d479af29fc
   .agents/skills/rhizome/references/custom-views/example.md: 6c1e54b739c646b9
   .agents/skills/rhizome/references/custom-views/experience-design.md: 3c7b25feb7ae6161
   .agents/skills/rhizome/references/custom-views/experiences.md: c575c024fa93364b
@@ -75,12 +75,12 @@ written:
   .claude/skills/agentic-engineering/references/status.md: a8112e18cf955802
   .claude/skills/compounding/SKILL.md: ee2e0c13d9ccf503
   .claude/skills/compounding/references/models.md: ba80e96ccd08f5db
-  .claude/skills/rhizome/SKILL.md: 323136c329249802
+  .claude/skills/rhizome/SKILL.md: d7f1f3dd2951d6fe
   .claude/skills/rhizome/references/automation.md: f90fbdcc682a18c2
   .claude/skills/rhizome/references/code-mode.md: af05bdf5a13aee69
   .claude/skills/rhizome/references/companion-skills.md: a734631e8baee7e0
   .claude/skills/rhizome/references/configuration.md: c44f590db061d480
-  .claude/skills/rhizome/references/custom-views.md: d0d6791333e8de31
+  .claude/skills/rhizome/references/custom-views.md: bc8053d479af29fc
   .claude/skills/rhizome/references/custom-views/example.md: 6c1e54b739c646b9
   .claude/skills/rhizome/references/custom-views/experience-design.md: 3c7b25feb7ae6161
   .claude/skills/rhizome/references/custom-views/experiences.md: c575c024fa93364b
@@ -243,10 +243,10 @@ written:
   .rhizome/modules/core/ontology/core.graphql: f428b3096d62bde1
   .rhizome/modules/core/recipes/core.yaml: b827188339002edb
   AGENTS.md#action-items: 48827128273b85d2
-  AGENTS.md#agentic-engineering: 164afbbb61f01a8a
+  AGENTS.md#agentic-engineering: fe56f9ef314c97d7
   AGENTS.md#compounding: c41148c9d436ae99
   AGENTS.md#core: 9e89a025a22fd7cc
-  AGENTS.md#rhizome: 8cbb54317b07d775
+  AGENTS.md#rhizome: a962fa3651b45410
   CLAUDE.md#rhizome: 73f661b1e661ce44
   docs/decisions/README.md: a0a9cb04a1fcf238
   docs/efforts/templates/effort.md.template: 7a7be3d1d7d77fc7

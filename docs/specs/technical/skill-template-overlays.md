@@ -159,11 +159,11 @@ fragments:
 - `complex-domain` SHOULD overlay the `agentic-engineering` specify reference (`references/specify.md`) to require domain/requirement context packs before creating or changing specs.
 - `complex-domain` SHOULD overlay the `agentic-engineering` effort reference (`references/effort.md`) to preserve material upstream requirement/domain context alongside frozen spec and story scope.
 - `complex-domain` SHOULD overlay the `agentic-engineering` plan reference (`references/plan.md`) to require requirement trace packs before architecture, phase, test, or foundation decisions.
-- `complex-domain` SHOULD overlay the `agentic-engineering` implement reference (`references/implement.md`) to check linked requirements before coding, investigation, or tests and to record domain mismatches for `domain-backport`.
+- `complex-domain` SHOULD overlay the `agentic-engineering` implement reference (`references/implement.md`) to check linked requirements before coding, investigation, or tests and to record domain mismatches for `complex-domain domain-backport`.
 - `complex-domain` SHOULD overlay the `routing.additional-compounding` slot in the `agentic-engineering` close reference (`references/close.md`) to capture repeated domain/traceability friction as durable future-capacity work.
-- `complex-domain` MAY overlay `ingest-transcript` to route domain-heavy source material into requirement-source extraction.
+- `complex-domain` MAY overlay `agentic-engineering`'s `references/ingest-transcript.md` to route domain-heavy source material into requirement-source extraction.
 - `agentic-engineering` exposes the extension slots `alignment.additional-context` (after classification of findings) and `reconciliation.additional-targets` (after selection of the smallest durable home) in `references/close.md`. `complex-domain` may consume these hooks for affected domain evidence and reconciliation targets, reusing current context and preserving authority boundaries. Empty hooks add no behavior to Agentic Engineering alone.
-- `domain-backport` owns delivery-to-domain reconciliation for requirements, domain types, processes, workflows, sources, and related action items. It is a complex-domain skill, not an Agentic Engineering overlay target.
+- `complex-domain domain-backport` owns delivery-to-domain reconciliation for requirements, domain types, processes, workflows, sources, and related action items. It is a `complex-domain` route, not an Agentic Engineering overlay target.
 - These overlays MUST read as native workflow instructions in the final skill. They MUST NOT mention installation conditionals.
 
 ### Debug Output And Manifest

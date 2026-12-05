@@ -148,10 +148,10 @@ Two limits keep the choice contained: custom view code runs only when a user or 
 
 #### Acceptance Criteria
 
-- `rzm init` installs a `custom-views` skill that teaches the loop: read the schema, prove the query from the CLI, write the definition and entry, run `rzm validate views`, open `/views/<id>`.
+- `rzm init` ships custom-view authoring in the `rhizome` skill's `references/custom-views.md` route, teaching the loop: read the schema, prove the query from the CLI, write the definition and entry, run `rzm validate views`, open `/views/<id>`.
   verification:: init package tests; after `rzm init`, `rzm init --check` reports no changes.
-- The skill documents the kit's exports and carries one complete working example.
-  verification:: skill references `kit-api.md` and `example.md`.
+- The reference documents the kit's exports and carries one complete working example.
+  verification:: `rhizome`'s `references/custom-views.md` references `custom-views/kit-api.md` and `custom-views/example.md`.
 - The `views` validation check transforms every script in each custom view's folder and reports transform errors with file and line, once per folder. [[group-views-and-view-platform|SPEC-0111]] adds unresolved-import, unmapped-import, and literal GraphQL checks.
   verification:: validation unit test with two views sharing a broken component.
 
@@ -176,6 +176,8 @@ Two limits keep the choice contained: custom view code runs only when a user or 
 - The skill template is the agent-facing documentation.
 
 ## Change record
+
+2026-12-04: US5 moves custom-view authoring from a standalone `custom-views` skill into `rhizome/references/custom-views.md` (and `custom-views/*.md`) to trim always-listed ambient skill metadata while preserving the full authoring loop, kit reference, and examples.
 
 2026-12-01: US3 gains `sendToChat` and `SendToChatButton`, so a view can hand a prompt to Rhizome's chat, additive within `/kit/v1/`. The bundled starters' views use the button in place of their copy buttons.
 

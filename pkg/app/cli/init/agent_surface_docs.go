@@ -1,40 +1,19 @@
 package init
 
 import (
-	"fmt"
 	"os"
 	"strings"
-
-	"github.com/atomicobject/rhizome/pkg/skilloverlay"
 )
 
+// Docs:
+// - [[init-starter-workflow#^spec-0038-us2-ac2]]
+// - [[init-template-architecture#^spec-0039-us1-ac1]]
 func renderStarterManagedAgentDoc(template string) (managedDocBlock, error) {
 	body, err := loadStarterManagedDocTemplate(template, "AGENTS.md")
 	if err != nil || strings.TrimSpace(body) == "" {
 		return managedDocBlock{}, err
 	}
-	skills, err := loadStarterSkillTemplates(template)
-	if err != nil {
-		return managedDocBlock{}, err
-	}
-	rendered := applyPlaceholders(body, map[string]string{
-		"{{TEAM_SKILLS}}": renderTeamSkillLinks(skills),
-	})
-	return managedDocBlock{key: template, content: rendered}, nil
-}
-
-// Docs:
-// - [[init-starter-workflow#^spec-0038-us2-ac2]]
-// - [[init-template-architecture#^spec-0039-us1-ac1]]
-func renderTeamSkillLinks(skills []skilloverlay.Skill) string {
-	if len(skills) == 0 {
-		return "- None bundled.\n"
-	}
-	lines := make([]string, 0, len(skills))
-	for _, skill := range skills {
-		lines = append(lines, fmt.Sprintf("- `%s`: `.agents/skills/%s/SKILL.md`", skill.Name, skill.Name))
-	}
-	return strings.Join(lines, "\n")
+	return managedDocBlock{key: template, content: body}, nil
 }
 
 // claudeAgentsMdPointer replaces the full managed block in CLAUDE.md when that

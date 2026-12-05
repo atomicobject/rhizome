@@ -105,7 +105,7 @@ The starter is the Rhizome repository harness for Agentic Engineering. It should
   - Core skills install independently of workflow starter choice.
   - Starter skills are loaded only from the selected starter's `skills/` tree.
   - Any starter skill name that collides with a core or already selected starter skill fails the run before the colliding skill is installed.
-  - A lean `agentic-engineering` router owns shared workflow resources and takes the phase as its argument; only distinct workflows (`foundation-review`, `ingest-transcript`) remain separate skills, and no skill imports sibling files.
+  - A lean `agentic-engineering` router owns shared workflow resources and takes the phase or distinct workflow (`foundation-review`, `ingest-transcript`) as its argument, and no skill imports sibling files.
   - Development, review, debugging, and closure guidance loads only for the current phase; the closure path does not preload every shared resource.
 
 

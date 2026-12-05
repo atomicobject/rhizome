@@ -403,6 +403,11 @@ func applyRemovals(projectRoot string, plan *filePlan, byKey map[string]*change,
 		if removal.requires != "" && !fileMatches(projectRoot, removal.requires, desired[removal.requires]) {
 			continue
 		}
+		if removal.requiresRemoval != "" {
+			if dep := byKey[removal.requiresRemoval]; dep == nil || !dep.take {
+				continue
+			}
+		}
 		if err := os.Remove(filepath.Join(projectRoot, filepath.FromSlash(removal.rel))); err != nil && !os.IsNotExist(err) {
 			return err
 		}

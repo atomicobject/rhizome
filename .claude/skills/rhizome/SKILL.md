@@ -1,6 +1,6 @@
 ---
 name: rhizome
-description: Use for explicit Rhizome operations (search, ontology/GraphQL, code mode, validation, sessions, setup/starters, views, schema, automation), link-safe Markdown note moves or linked heading renames, or cross-note rationale that source and tests do not answer. Skip for ordinary local code edits and bug fixes.
+description: Use for explicit Rhizome operations (search, ontology/GraphQL, code mode, validation, sessions, setup/starters, views and custom HTML/TSX experiences, schema, automation), link-safe Markdown note moves or linked heading renames, or cross-note rationale that source and tests do not answer. Skip for ordinary local code edits and bug fixes.
 ---
 
 # Rhizome

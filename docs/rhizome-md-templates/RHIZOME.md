@@ -11,7 +11,7 @@ Managed by `rzm init`—keep repo-specific guidance outside these fences.
 ## Integration failures
 
 - If `rzm` is missing, unbuilt, or broken, proceed with ordinary coding work using normal codebase tools and note the gap only if it affects the result.
-- Stop only for explicit Rhizome operations or link-sensitive Markdown moves/renames; name the failed layer and never imply Rhizome was used. See `rhizome` (`references/installation-and-integration.md`) for repair steps.
+- Stop only for explicit Rhizome operations, structured-note mutations, or link-sensitive Markdown moves/renames; name the failed layer and never imply Rhizome was used. Repair with `rzm init --agents <agents>` (or see `rhizome`'s `references/installation-and-integration.md`).
 
 ### Repo configuration
 

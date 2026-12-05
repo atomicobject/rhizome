@@ -363,6 +363,7 @@ func planStaleSkills(projectRoot string, surface skillSurface, keep map[string]b
 				requires = surface.rel + "/" + templateAgenticEngineering + "/SKILL.md"
 			}
 		}
+		skillRel := dir + "/SKILL.md"
 		err := filepath.WalkDir(absDir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
 				return err
@@ -375,15 +376,26 @@ func planStaleSkills(projectRoot string, surface skillSurface, keep map[string]b
 				return err
 			}
 			rel = filepath.ToSlash(rel)
-			if _, recorded := record.Written[rel]; recordedOnly && !recorded {
+			_, recorded := record.Written[rel]
+			if recordedOnly && !recorded {
 				return nil
 			}
+			// In pre-record folders (legacy markers or retired rhizome-* names),
+			// only SKILL.md and files proved by the record/manifest retire
+			// without asking; unknown files in the folder go through the
+			// unknown-files decision instead of being silently deleted.
+			autoRetire := retired && (recorded || rel == skillRel)
+			requiresRemoval := ""
+			if skillFileErr == nil && rel != skillRel {
+				requiresRemoval = skillRel
+			}
 			plan.removals = append(plan.removals, generatedRemoval{
-				rel:      rel,
-				group:    "skill:" + name + "/" + strings.TrimPrefix(rel, dir+"/"),
-				requires: requires,
-				pruneDir: dir,
-				retired:  retired,
+				rel:             rel,
+				group:           "skill:" + name + "/" + strings.TrimPrefix(rel, dir+"/"),
+				requires:        requires,
+				requiresRemoval: requiresRemoval,
+				pruneDir:        dir,
+				retired:         autoRetire,
 			})
 			return nil
 		})

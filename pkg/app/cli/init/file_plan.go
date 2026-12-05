@@ -54,6 +54,10 @@ type generatedRemoval struct {
 	// writes, for example a SKILL.md that must stop linking a reference before
 	// the reference is removed.
 	requires string
+	// requiresRemoval names a planned removal that must also be taken before
+	// this removal runs, for example a retired skill's SKILL.md whose
+	// references must stay when someone keeps an edited SKILL.md.
+	requiresRemoval string
 	// pruneDir is removed afterwards when nothing but legacy marker files
 	// remain in it.
 	pruneDir string
@@ -226,11 +230,22 @@ func applyFilePlan(projectRoot string, plan *filePlan, record *generatedFiles, u
 
 // removalWaitsOn returns the change for the file a removal of rel requires
 // when this run would leave that file at another version, such as an edited
-// skill router that still links rel; applyRemovals skips such removals. It
-// returns nil when the removal can go ahead.
+// skill router that still links rel or an edited retired SKILL.md that was
+// kept; applyRemovals skips such removals. It returns nil when the removal can
+// go ahead.
 func (p *preparedFiles) removalWaitsOn(rel string, byKey map[string]*change) *change {
 	for _, removal := range p.plan.removals {
-		if removal.rel != rel || removal.requires == "" {
+		if removal.rel != rel {
+			continue
+		}
+		if removal.requiresRemoval != "" {
+			if dep := byKey[removal.requiresRemoval]; dep == nil {
+				return &change{key: removal.requiresRemoval, rel: removal.requiresRemoval}
+			} else if !dep.take {
+				return dep
+			}
+		}
+		if removal.requires == "" {
 			continue
 		}
 		router := byKey[removal.requires]

@@ -611,3 +611,80 @@ func TestSyncEjectPreservesFormerStandaloneStarterSkills(t *testing.T) {
 	require.FileExists(t, filepath.Join(root, ".agents", "skills", "foundation-review", "SKILL.md"))
 	require.FileExists(t, filepath.Join(root, ".agents", "skills", "ingest-transcript", "SKILL.md"))
 }
+
+func TestSyncMarkerBasedRetiredSkillPreservesTeamFiles(t *testing.T) {
+	root := t.TempDir()
+	refBytes := []byte("shipped kit api\n")
+	sum := sha256.Sum256(refBytes)
+	writeTestFile(t, root, ".agents/skills/custom-views/.rhizome-managed", "managed-by: rzm init\n")
+	writeTestFile(t, root, ".agents/skills/custom-views/.rhizome-managed-files", "references/kit-api.md "+hex.EncodeToString(sum[:])+"\n")
+	writeTestFile(t, root, ".agents/skills/custom-views/SKILL.md", "old custom views skill\n")
+	writeTestFile(t, root, ".agents/skills/custom-views/references/kit-api.md", string(refBytes))
+	writeTestFile(t, root, ".agents/skills/custom-views/LOCAL.md", "team-authored notes\n")
+
+	// Batch mode retires SKILL.md and the manifest-verified reference, but
+	// must never silently delete the unrecorded LOCAL.md.
+	report := syncForTest(t, root, nil, nil)
+	require.NoFileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", "SKILL.md"))
+	require.NoFileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", "references", "kit-api.md"))
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", "LOCAL.md"))
+	require.Contains(t, report.Kept, ".agents/skills/custom-views/LOCAL.md")
+
+	// A second batch run must still keep LOCAL.md.
+	second := syncForTest(t, root, nil, nil)
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", "LOCAL.md"))
+	require.NotContains(t, second.Removed, ".agents/skills/custom-views/LOCAL.md")
+
+	// Interactive mode offers LOCAL.md as an explicit unknown removal and
+	// remembers keeping it.
+	ui := &scriptedUI{unknown: "keep"}
+	syncForTest(t, root, nil, ui)
+	require.Equal(t, []string{"unknown:.agents/skills/custom-views/LOCAL.md"}, ui.asked)
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", "LOCAL.md"))
+
+	syncForTest(t, root, nil, failUI{t})
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", "LOCAL.md"))
+}
+
+func TestSyncKeepingEditedRetiredSkillKeepsItsReferences(t *testing.T) {
+	root := t.TempDir()
+	syncForTest(t, root, nil, failUI{t})
+
+	skillRel := ".agents/skills/custom-views/SKILL.md"
+	refRel := ".agents/skills/custom-views/references/kit-api.md"
+	writeTestFile(t, root, skillRel, "team-edited custom views skill\n")
+	writeTestFile(t, root, refRel, "shipped kit api\n")
+	record, ok := loadGeneratedFiles(root)
+	require.True(t, ok)
+	record.recordWritten(skillRel, contentFingerprint([]byte("original custom views skill\n")))
+	record.recordWritten(refRel, contentFingerprint([]byte("shipped kit api\n")))
+	require.NoError(t, record.save(root))
+
+	// Keeping the edited SKILL.md must also keep its unedited companion
+	// references so the kept skill is not left broken.
+	ui := &scriptedUI{take: false}
+	report := syncForTest(t, root, nil, ui)
+	require.Equal(t, []string{"edited:" + skillRel}, ui.asked)
+	require.FileExists(t, filepath.Join(root, filepath.FromSlash(skillRel)))
+	require.FileExists(t, filepath.Join(root, filepath.FromSlash(refRel)))
+	require.NotContains(t, report.Removed, refRel)
+
+	// After declining removal, --check / pending sees no pending removals.
+	prepared, err := prepareGeneratedFiles(root, generatedInputs{
+		harnesses: AgentHarnesses{HasAgents: true, HasAgentSkills: true, HasClaude: true},
+		section:   "test guidance",
+	})
+	require.NoError(t, err)
+	require.Empty(t, prepared.pending().Remove)
+	require.Empty(t, prepared.pending().RemoveWithUpdate)
+
+	// Once the user later accepts removing SKILL.md, both SKILL.md and its
+	// reference are removed and the empty skill folder is pruned.
+	record, ok = loadGeneratedFiles(root)
+	require.True(t, ok)
+	delete(record.Declined, skillRel)
+	require.NoError(t, record.save(root))
+	takeUI := &scriptedUI{take: true}
+	syncForTest(t, root, nil, takeUI)
+	require.NoDirExists(t, filepath.Join(root, ".agents", "skills", "custom-views"))
+}

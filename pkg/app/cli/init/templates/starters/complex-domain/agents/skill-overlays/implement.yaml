@@ -13,4 +13,4 @@ fragments:
     op: append
     order: 10
     content: |
-      Link tests, docs, and code rationale to the smallest durable requirement, process, workflow, feature area, or source that actually supports the claim. Record partial delivery and source/code disagreement for `traceability-review` and `domain-backport`; do not infer full satisfaction, requirement lifecycle changes, or source obsolescence from implementation alone.
+      Link tests, docs, and code rationale to the smallest durable requirement, process, workflow, feature area, or source that actually supports the claim. Record partial delivery and source/code disagreement for `complex-domain traceability-review` and `complex-domain domain-backport`; do not infer full satisfaction, requirement lifecycle changes, or source obsolescence from implementation alone.
