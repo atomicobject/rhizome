@@ -87,8 +87,13 @@ func graphSourceRefMatchesRow(ref ontology.NodeRef, row readmodel.GraphNodeRow) 
 			return false
 		}
 	}
-	if strings.TrimSpace(ref.Structural) != "" && strings.TrimSpace(ref.Structural) != strings.TrimSpace(row.Fragment) && strings.TrimSpace(ref.Structural) != strings.TrimSpace(row.BlockID) {
-		return false
+	if strings.TrimSpace(ref.Structural) != "" {
+		rowRef := nodeRefFromGraphNodeRow(row)
+		if strings.TrimSpace(ref.Structural) != strings.TrimSpace(rowRef.Structural) &&
+			strings.TrimSpace(ref.Structural) != strings.TrimSpace(row.Fragment) &&
+			strings.TrimSpace(ref.Structural) != strings.TrimSpace(row.BlockID) {
+			return false
+		}
 	}
 	return true
 }
@@ -130,4 +135,95 @@ func graphDocEdges(ctx context.Context, store ReadStore, paths []string, prefixe
 		IncludeCodeEdges: includeCodeEdges,
 		Limit:            limit,
 	})
+}
+
+const graphEndpointSelectorHydrationBatchSize = 200
+
+func hydrateReferencedOntologyEdgeNodes(
+	ctx context.Context,
+	store ReadStore,
+	edges []readmodel.GraphTypedEdgeRow,
+	visible map[string]readmodel.GraphNodeRow,
+	known map[string]readmodel.GraphNodeRow,
+) (map[string]readmodel.GraphNodeRow, error) {
+	seen := make(map[string]struct{})
+	selectors := make([]readmodel.GraphEndpointSelector, 0)
+	collect := func(path, nodeID string) {
+		path = strings.TrimSpace(path)
+		nodeID = strings.TrimSpace(nodeID)
+		if nodeID == "" {
+			return
+		}
+		if _, ok := lookupGraphNodeRow(visible, path, nodeID); ok {
+			return
+		}
+		if _, ok := lookupGraphNodeRow(known, path, nodeID); ok {
+			return
+		}
+		key := path + "\x00" + nodeID
+		if _, ok := seen[key]; ok {
+			return
+		}
+		seen[key] = struct{}{}
+		selectors = append(selectors, readmodel.GraphEndpointSelector{
+			Path:   path,
+			NodeID: nodeID,
+		})
+	}
+	for _, row := range edges {
+		collect(row.SrcPath, row.SrcNodeID)
+		collect(row.DstPath, row.DstNodeID)
+	}
+	if len(selectors) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]readmodel.GraphNodeRow, len(selectors)*2)
+	for start := 0; start < len(selectors); start += graphEndpointSelectorHydrationBatchSize {
+		end := start + graphEndpointSelectorHydrationBatchSize
+		if end > len(selectors) {
+			end = len(selectors)
+		}
+		rows, err := store.GraphOntologyNodes(ctx, readmodel.GraphNodeQuery{
+			EndpointSelectors: selectors[start:end],
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			if strings.TrimSpace(row.NotePath) == "" || row.NodeKind == string(ontology.NodeKindNote) {
+				continue
+			}
+			if id := strings.TrimSpace(row.NodeID); id != "" {
+				out[id] = row
+				out[row.NotePath+"\x00"+id] = row
+			}
+			if ref := nodeRefFromGraphNodeRow(row); strings.TrimSpace(ref.NodeID) != "" {
+				id := strings.TrimSpace(ref.NodeID)
+				out[id] = row
+				out[row.NotePath+"\x00"+id] = row
+			}
+			if blockID := strings.TrimSpace(row.BlockID); blockID != "" {
+				out[row.NotePath+"\x00"+blockID] = row
+			}
+		}
+	}
+	return out, nil
+}
+
+func lookupGraphNodeRow(rows map[string]readmodel.GraphNodeRow, path, nodeID string) (readmodel.GraphNodeRow, bool) {
+	if len(rows) == 0 {
+		return readmodel.GraphNodeRow{}, false
+	}
+	path = strings.TrimSpace(path)
+	nodeID = strings.TrimSpace(nodeID)
+	if nodeID == "" {
+		return readmodel.GraphNodeRow{}, false
+	}
+	if path != "" {
+		if row, ok := rows[path+"\x00"+nodeID]; ok {
+			return row, true
+		}
+	}
+	row, ok := rows[nodeID]
+	return row, ok
 }

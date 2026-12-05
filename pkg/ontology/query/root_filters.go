@@ -213,6 +213,9 @@ func (e *executor) sectionRootFieldValues(section *sectionRecord, fieldName stri
 		if section.Node != nil {
 			return []string{section.Node.Title}
 		}
+		if section.catalogTitle != "" {
+			return []string{section.catalogTitle}
+		}
 	case "notePath", "path":
 		if section.Note != nil {
 			return []string{section.Note.Path}

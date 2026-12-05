@@ -23,10 +23,11 @@ type BuildResult struct {
 	Edges            []semdb.OntologyEdgeRow
 	TypePolicies     []semdb.OntologyTypePolicyRow
 	ValidationIssues []ValidationIssue
-	NodePaths        []string
-	Nodes            []readmodel.NodeRow
-	NodeFieldValues  []readmodel.FieldValueRow
-	NodeLinkDeps     []readmodel.LinkDependencyRow
+	NodePaths         []string
+	Nodes             []readmodel.NodeRow
+	NodeFieldValues   []readmodel.FieldValueRow
+	NodeLinkDeps      []readmodel.LinkDependencyRow
+	RecordSearchTexts []readmodel.RecordSearchText
 }
 
 // BuildIndexFromNoteSources builds an in-memory ontology read model from the
@@ -153,6 +154,7 @@ func buildIndexFromDocs(ctx context.Context, store *semdb.Store, schema *ontosch
 		TypePolicies: delta.TypePolicies, ValidationIssues: issues,
 		NodePaths: readModel.NotePaths, Nodes: readModel.Nodes,
 		NodeFieldValues: readModel.FieldValues, NodeLinkDeps: readModel.LinkDependencies,
+		RecordSearchTexts: readModel.RecordSearchTexts,
 	}
 	for _, row := range delta.Assessments {
 		assessment, err := AssessmentFromJSON(row.AssessmentJSON)

@@ -152,9 +152,10 @@ func newConfiguredQueryTestEnv(t *testing.T, schemaBody string, notes map[string
 		},
 	}))
 	require.NoError(t, store.ReplaceOntologyNodeReadModel(context.Background(), readmodel.NodeReadModel{
-		NotePaths:   result.NodePaths,
-		Nodes:       result.Nodes,
-		FieldValues: result.NodeFieldValues,
+		NotePaths:         result.NodePaths,
+		Nodes:             result.Nodes,
+		FieldValues:       result.NodeFieldValues,
+		RecordSearchTexts: result.RecordSearchTexts,
 	}))
 
 	return &queryTestEnv{
