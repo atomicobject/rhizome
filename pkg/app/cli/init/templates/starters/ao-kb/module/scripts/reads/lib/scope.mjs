@@ -11,6 +11,19 @@ const readJSON = async path => {
 const frontmatterValue = (text, key) =>
   text.match(new RegExp(`^${key}:[ \\t]*['"]?([\\w.-]+)`, 'm'))?.[1];
 
+function parseProducts(vault) {
+  const fm = vault.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
+  if (!fm) return [];
+  const strip = s => s.replace(/\s+#.*$/, '').trim().replace(/^(['"])(.*)\1$/, '$2');
+  const inline = fm.match(/^products:[ \t]*([^\r\n]*)/m)?.[1]?.trim();
+  if (inline) {
+    if (!inline.startsWith('[') || !inline.endsWith(']')) return [];
+    return inline.slice(1, -1).split(',').map(strip).filter(Boolean);
+  }
+  const block = fm.match(/^products:[ \t]*\r?\n((?:[ \t]*-[^\r\n]*(?:\r?\n|$))*)/m)?.[1] ?? '';
+  return block.split(/\r?\n/).filter(s => s.trim()).map(s => strip(s.replace(/^\s*-\s*/, ''))).filter(Boolean);
+}
+
 /** Rhizome's projection: single, shared multi-flat, or one marked product. */
 export async function projectionScope(root = process.cwd()) {
   const bindings = join(root, '.rhizome/modules/ao-kb/bindings');
@@ -19,18 +32,24 @@ export async function projectionScope(root = process.cwd()) {
     readJSON(join(bindings, 'knowledge-manifest.json')),
   ]);
   const vault = await readFile(join(root, '.kb/config/vault.md'), 'utf8').catch(() => '');
-  const mode = frontmatterValue(vault, 'productMode') ?? 'single';
-  const schemaVersion = Number(frontmatterValue(vault, 'schemaVersion') ?? 8);
+  const native = selection?.mode === 'native';
+  const mode = selection?.mode ?? (vault ? 'toolkit' : 'unconfigured');
+  const productMode = native ? 'single' : (frontmatterValue(vault, 'productMode') ?? 'single');
+  const schemaVersion = native ? null : Number(frontmatterValue(vault, 'schemaVersion') ?? 8);
   const markedRoots = await readdir(join(root, 'products'), { withFileTypes: true })
     .then(entries => entries.filter(e => e.isDirectory()).map(e => e.name))
     .catch(() => []);
-  const selected = selection?.product ?? null;
-  const kind = selected ? 'marked-product' : mode === 'single' ? 'single' : 'shared';
+  const selected = native ? null : (selection?.product ?? null);
+  const kind = selected ? 'marked-product' : productMode === 'single' ? 'single' : 'shared';
+  const vaultProducts = native ? [] : parseProducts(vault);
+  const registeredProducts = vaultProducts.length ? vaultProducts : (knowledge?.context?.products ?? []);
   return {
     kind,
-    productMode: mode,
+    mode,
+    productMode,
     schemaVersion,
     products: selected ? [selected] : (knowledge?.context?.products ?? []),
+    registeredProducts,
     markedProductRoots: markedRoots,
     knowledgeManifestStatus: knowledge?.status ?? 'missing',
   };
@@ -65,8 +84,9 @@ export function reaches(products, aoProducts, { missingIsShared }) {
 }
 
 // Match the knowledge compiler's owned folders before reading shared-note tags.
-export function knowledgeProductTags(path, tagged, products) {
+export function knowledgeProductTags(path, tagged, products = []) {
   const [root, folder, child, ...rest] = (path ?? '').split('/');
+  if (root === 'products' && folder && child) return [folder];
   if (!folder || !child || !['assertions', 'sources', 'concepts', 'artifacts'].includes(root)) return tagged;
   if (products.includes(folder)) return [folder];
   if (root === 'artifacts' && rest.length && !folder.startsWith('_') && products.includes(child)) return [child];

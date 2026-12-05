@@ -9,7 +9,12 @@ import { fileURLToPath } from 'node:url';
 import { knowledge, indexSignature, siteInventory } from '../../templates/starters/ao-kb/module/bindings/knowledge.mjs';
 import { refresh, check } from '../../templates/starters/ao-kb/module/bindings/publish.mjs';
 import { hash, readJSON } from '../../templates/starters/ao-kb/module/bindings/runtime.mjs';
+import { KNOWLEDGE_ROOTS } from '../../templates/starters/ao-kb/module/bindings/verify-index.mjs';
 import { assess } from '../../templates/starters/ao-kb/module/scripts/readiness.mjs';
+import { readEvidence } from '../../templates/starters/ao-kb/module/scripts/read-evidence.mjs';
+import { projectionScope, knowledgeProductTags } from '../../templates/starters/ao-kb/module/scripts/reads/lib/scope.mjs';
+import { resolvePassage, normalizePassageText, TEXT_FILE_EXT, RAW_EVIDENCE_PATH } from '../../templates/starters/ao-kb/module/views/knowledge/lib/locators.ts';
+import { BINDING_MANIFESTS, readBindingFreshness } from '../../templates/starters/ao-kb/module/views/knowledge/lib/model.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../../../../..');
@@ -33,7 +38,8 @@ async function bin(root) {
   await mkdir(dir);
   await symlink(process.execPath, path.join(dir, 'node'));
   const rzm = path.join(dir, 'rzm');
-  await writeFile(rzm, `#!/bin/sh\necho "$*" >> "${dir}/rzm.log"\n[ "$1" = "--version" ] && echo "rzm 0.0.0-test"\nif [ "$1 $2" = "ontology query" ]; then\nnode -e 'const names=["assertion","source","concept","artifact","mapOfContent","submission","curationDocument","conflictRegistry"]; const text=process.argv[1]||"";const nodes=text.includes("nodes(refs:")?JSON.parse(text.slice(text.indexOf("["),text.indexOf("]")+1)).map(notePath=>({requestedRef:notePath,ref:{notePath},node:{__typename:"Note"}})):[];console.log(JSON.stringify({data:{...Object.fromEntries(names.map(n=>[n,[]])),nodes:{items:nodes,pageInfo:{truncated:false}}},extensions:{typedRoots:Object.fromEntries(names.map(n=>[n,{status:"complete"}]))}}));' "$4"\nfi\nexit 0\n`);
+  const rootsJson = JSON.stringify(KNOWLEDGE_ROOTS);
+  await writeFile(rzm, `#!/bin/sh\necho "$*" >> "${dir}/rzm.log"\n[ "$1" = "--version" ] && echo "rzm 0.0.0-test"\nif [ "$1 $2" = "config add-note-includes" ]; then\nshift 2\nnode -e 'console.log(JSON.stringify({added:process.argv.slice(1)}))' "$@"\nexit 0\nfi\nif [ "$1 $2" = "ontology query" ]; then\nnode -e 'const names=${rootsJson}; const text=process.argv[1]||"";const nodes=text.includes("nodes(refs:")?JSON.parse(text.slice(text.indexOf("["),text.indexOf("]")+1)).map(notePath=>({requestedRef:notePath,ref:{notePath},node:{__typename:"Note"}})):[];console.log(JSON.stringify({data:{...Object.fromEntries(names.map(n=>[n,[]])),nodes:{items:nodes,pageInfo:{truncated:false}}},extensions:{typedRoots:Object.fromEntries(names.map(n=>[n,{status:"complete"}]))}}));' "$4"\nfi\nexit 0\n`);
   await chmod(rzm, 0o755);
   return { env: { PATH: dir, HOME: root }, log: () => readFile(path.join(dir, 'rzm.log'), 'utf8').catch(() => '') };
 }
@@ -280,4 +286,284 @@ test('a profile the scalar reader refuses is omitted with a note and never fails
   const manifest = await refresh({ root, directory, selection: { formatVersion: 1, product: null, toolkit: null }, validate: async () => {} });
   assert.equal(manifest.status, 'not applicable');
   assert.equal((await readJSON(path.join(directory, 'knowledge-manifest.json'))).diagnostics[0].code, 'ao_profile_unreadable');
+});
+
+async function installEmpty(t) {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'ao-kb-native-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const dir of ['bindings', 'scripts', 'ontology']) await cp(path.join(starter, dir), path.join(root, '.rhizome/modules/ao-kb', dir), { recursive: true });
+  await mkdir(path.join(root, '.rhizome/modules/ao-kb/actions'), { recursive: true });
+  await writeFile(path.join(root, '.rhizome/modules/ao-kb/actions/check.yaml'), 'run: {}\n');
+  await writeFile(path.join(root, '.rhizome/config.yml'), 'notes:\n  includes:\n    - "**/*.md"\n');
+  return { root, directory: path.join(root, '.rhizome/modules/ao-kb/bindings') };
+}
+
+test('native mode initializes, indexes, preserves bare refresh, and stales on model YAML edits without vault.md or uv', unix, async t => {
+  const { root, directory } = await installEmpty(t);
+  const { env, log } = await bin(root);
+
+  // Unconfigured directory without .kb/config/vault.md MUST stay blocked and report AO KB root: error.
+  assert.equal((await assess(root)).next, 'blocked');
+  assert.equal(rows(node(root, env, '.rhizome/modules/ao-kb/scripts/check.mjs'))['AO KB root'].status, 'error');
+
+  // Mutual exclusivity and non-refresh-bindings rejections.
+  for (const args of [
+    ['refresh-bindings', '--native', '--single'],
+    ['refresh-bindings', '--native', '--product', 'alpha'],
+    ['refresh-bindings', '--native', '--toolkit', root],
+    ['check', '--native'],
+    ['index', '--native'],
+  ]) {
+    const rejected = cli(root, env, ...args);
+    assert.equal(rejected.exit, 1, args.join(' '));
+  }
+
+  // Native refresh via action JSON stdin ({native: true}) without .kb/config/vault.md or uv.
+  const jsonRefresh = spawnSync(process.execPath, [path.join(directory, 'cli.mjs'), 'refresh-bindings'], {
+    cwd: root, env, input: JSON.stringify({ native: true }), encoding: 'utf8',
+  });
+  assert.equal(jsonRefresh.status, 0, jsonRefresh.stdout + jsonRefresh.stderr);
+  const refreshed = JSON.parse(jsonRefresh.stdout);
+  assert.equal(refreshed.bindingsReady, true);
+  assert.equal(refreshed.knowledgeReady, true);
+  assert.equal(refreshed.modelReady, false);
+  assert.equal(refreshed.bindings.model.status, 'not applicable');
+  assert.deepEqual(refreshed.dependencies, {});
+  assert.deepEqual(await readJSON(path.join(directory, 'selection.json')), {
+    formatVersion: 1, mode: 'native', accountRoot: '.', product: null, toolkit: null,
+  });
+  const modelManifest = await readJSON(path.join(directory, 'manifest.json'));
+  assert.equal(modelManifest.status, 'not applicable');
+  assert.match(modelManifest.reason, /Native Rhizome KB mode/);
+  assert.match(await log(), /config add-note-includes model\/\*\*\/\*\.yaml/);
+  assert.doesNotMatch(await log(), /\buv\b/);
+
+  // Simulate rzm config add-note-includes having updated config.yml.
+  await writeFile(path.join(root, '.rhizome/config.yml'), 'notes:\n  includes:\n    - "**/*.md"\n    - "model/**/*.yaml"\n');
+  const checked = node(root, env, '.rhizome/modules/ao-kb/scripts/check.mjs');
+  assert.equal(checked.checks.length, 15);
+  const named = rows(checked);
+  assert.equal(named['AO KB root'].status, 'ok');
+  assert.equal(named.schemaVersion.status, 'ok');
+  assert.equal(named['product mode'].status, 'ok');
+  assert.equal(named['toolkit stamp'].status, 'not applicable');
+  assert.equal(named['saved analysis'].status, 'not applicable');
+  assert.equal(named['note includes'].status, 'ok');
+
+  // Bare refresh {} preserves mode: 'native'.
+  const bare = cli(root, env, 'refresh-bindings');
+  assert.equal(bare.exit, 0, JSON.stringify(bare));
+  assert.equal((await readJSON(path.join(directory, 'selection.json'))).mode, 'native');
+
+  // Readiness transitions: index -> ready.
+  assert.equal((await assess(root)).next, 'index');
+  await mkdir(path.join(root, 'model'), { recursive: true });
+  await writeFile(path.join(root, 'model/intake.yaml'), 'items:\n  - id: ITEM-1\n    kind: workflow\n    name: Intake\n');
+  const indexed = cli(root, env, 'index');
+  assert.equal(indexed.exit, 0, JSON.stringify(indexed));
+  assert.equal(indexed.indexReady, true);
+  assert.equal((await assess(root, { verify: async () => {} })).next, 'ready');
+
+  // Editing model/intake.yaml expires the index receipt cleanly.
+  await writeFile(path.join(root, 'model/intake.yaml'), 'items:\n  - id: ITEM-1\n    kind: workflow\n    name: Intake v2\n');
+  assert.equal(node(root, env, '.rhizome/modules/ao-kb/scripts/check.mjs').indexReady, false);
+  assert.equal(cli(root, env, 'index').indexReady, true);
+  assert.equal(node(root, env, '.rhizome/modules/ao-kb/scripts/check.mjs').indexReady, true);
+
+  // readBindingFreshness exposes native reason directly.
+  const freshness = await readBindingFreshness(async p => {
+    if (p === BINDING_MANIFESTS.model) return await readFile(path.join(directory, 'manifest.json'), 'utf8');
+    if (p === BINDING_MANIFESTS.knowledge) return await readFile(path.join(directory, 'knowledge-manifest.json'), 'utf8');
+    return undefined;
+  });
+  assert.equal(freshness.state, 'not applicable');
+  assert.match(freshness.notice, /Native Rhizome KB mode/);
+});
+
+test('switching from toolkit to native withdraws stale model SDL and generated views, and switching back clears native mode', unix, async t => {
+  const model = path.join(repo, 'testdata/ao-kb-model');
+  const { root, directory } = await install(t, path.join(model, 'account'));
+  const recorded = JSON.parse(await readFile(path.join(model, 'intermediate.json'), 'utf8'));
+  const exportModel = async () => {
+    const ir = structuredClone(recorded);
+    for (const input of ir.inputs) {
+      try { input.hash = hash(await readFile(path.join(root, input.path))); }
+      catch (error) { if (error.code === 'ENOENT') input.hash = null; else throw error; }
+    }
+    return ir;
+  };
+  await refresh({ root, directory, selection: { formatVersion: 1, product: 'alpha', toolkit: null }, exportModel, validate: async () => {} });
+  const modelSdl = path.join(directory, '../ontology/ao-model.generated.graphql');
+  const generatedView = path.join(directory, '../views/knowledge/AOKBModel_group_product.yaml');
+  assert.ok(await readFile(modelSdl, 'utf8'));
+  assert.ok(await readFile(generatedView, 'utf8'));
+
+  // Switch toolkit -> native: withdraws ao-model.generated.graphql and generated views.
+  const { env } = await bin(root);
+  const toNative = cli(root, env, 'refresh-bindings', '--native');
+  assert.equal(toNative.exit, 0, JSON.stringify(toNative));
+  await assert.rejects(readFile(modelSdl), { code: 'ENOENT' });
+  await assert.rejects(readFile(generatedView), { code: 'ENOENT' });
+  assert.equal((await readJSON(path.join(directory, 'selection.json'))).mode, 'native');
+
+  // Switch native -> toolkit (--single on legacy vault): clears mode: 'native'.
+  await writeFile(path.join(root, '.kb/config/vault.md'), '---\nschemaVersion: 5\nproductMode: single\n---\n');
+  await rm(path.join(root, 'products'), { recursive: true, force: true });
+  const toSingle = cli(root, env, 'refresh-bindings', '--single');
+  assert.equal(toSingle.exit, 0, JSON.stringify(toSingle));
+  const afterSelection = await readJSON(path.join(directory, 'selection.json'));
+  assert.equal(afterSelection.mode, undefined);
+  assert.equal(afterSelection.product, null);
+});
+
+test('siteInventory walks model/**/*.yaml and selected product model YAML while ignoring unselected products', async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'ao-kb-model-inv-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const name of ['model/intake.yaml', 'model/nested/rules.yaml', 'products/alpha/model/flow.yaml', 'products/beta/model/flow.yaml']) {
+    await mkdir(path.dirname(path.join(root, name)), { recursive: true });
+    await writeFile(path.join(root, name), 'items: []\n');
+  }
+  const single = await siteInventory(root, null);
+  assert.deepEqual(single, ['model/intake.yaml', 'model/nested/rules.yaml']);
+  const alpha = await siteInventory(root, 'alpha');
+  assert.deepEqual(alpha, ['model/intake.yaml', 'model/nested/rules.yaml', 'products/alpha/model/flow.yaml']);
+});
+
+test('read-evidence accepts expanded structured text extensions and enforces selected-product raw evidence scope', async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'ao-kb-evidence-scope-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, 'sources/_raw'), { recursive: true });
+  await mkdir(path.join(root, 'products/alpha/sources/_raw'), { recursive: true });
+  await mkdir(path.join(root, 'products/beta/sources/_raw'), { recursive: true });
+  await mkdir(path.join(root, '.rhizome/modules/ao-kb/bindings'), { recursive: true });
+
+  for (const [file, content] of [
+    ['sources/_raw/data.csv', 'id,name\n1,Alice\n'],
+    ['sources/_raw/schema.sql', 'CREATE TABLE orders (id INT);\n'],
+    ['sources/_raw/protocol.tla', '---- MODULE Protocol ----\n====\n'],
+    ['sources/_raw/payload.json', '{"ok":true}\n'],
+    ['products/alpha/sources/_raw/spec.tla', '---- MODULE Alpha ----\n====\n'],
+    ['products/beta/sources/_raw/spec.tla', '---- MODULE Beta ----\n====\n'],
+  ]) {
+    await writeFile(path.join(root, file), content);
+    if (!file.startsWith('products/')) assert.deepEqual(await readEvidence(root, file), { content });
+  }
+
+  // Without selection.json, product-scoped raw evidence is refused.
+  await assert.rejects(readEvidence(root, 'products/alpha/sources/_raw/spec.tla'), /outside selected product AO evidence/);
+
+  // With selection.product === 'alpha', alpha is allowed and beta is refused.
+  await writeFile(path.join(root, '.rhizome/modules/ao-kb/bindings/selection.json'), JSON.stringify({ formatVersion: 1, product: 'alpha' }));
+  assert.deepEqual(await readEvidence(root, 'products/alpha/sources/_raw/spec.tla'), { content: '---- MODULE Alpha ----\n====\n' });
+  await assert.rejects(readEvidence(root, 'products/beta/sources/_raw/spec.tla'), /outside selected product AO evidence/);
+
+  // Symlink inside selected product raw evidence is still refused.
+  await symlink(path.join(root, 'sources/_raw/data.csv'), path.join(root, 'products/alpha/sources/_raw/alias.csv'));
+  await assert.rejects(readEvidence(root, 'products/alpha/sources/_raw/alias.csv'), /symlink/);
+
+  // Expanded locators-core helpers resolve structured text extensions and normalize whitespace.
+  assert.equal(TEXT_FILE_EXT.test('sources/_raw/protocol.tla'), true);
+  assert.equal(RAW_EVIDENCE_PATH.test('products/alpha/sources/_raw/data.csv'), true);
+  assert.equal(normalizePassageText('  line one \r\n\t line   two  '), 'line one line two');
+  const passage = resolvePassage(
+    { path: 'sources/s.md', paths: ['sources/_raw/data.csv'], body: '' },
+    'L2',
+    new Map([['sources/_raw/data.csv', 'id,name\n1,Alice\n']]),
+  );
+  assert.equal(passage.status, 'resolved');
+  assert.deepEqual(passage.lines, ['1,Alice']);
+});
+
+test('scope, orient, and inventory support native mode, YAML RECORD ref.notePath, Tier 2 KbGraphRecord, and INTERFACE roots', async t => {
+  const reads = path.join(starter, 'scripts/reads');
+  const AsyncFunction = (async () => {}).constructor;
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'ao-kb-reads-native-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await cp(path.join(reads, 'lib'), path.join(root, '.rhizome/modules/ao-kb/scripts/reads/lib'), { recursive: true });
+  await mkdir(path.join(root, '.rhizome/modules/ao-kb/bindings'), { recursive: true });
+  await writeFile(path.join(root, '.rhizome/modules/ao-kb/bindings/selection.json'), JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null, toolkit: null }));
+
+  const nativeScope = await projectionScope(root);
+  assert.equal(nativeScope.mode, 'native');
+  assert.equal(nativeScope.schemaVersion, null);
+  assert.deepEqual(knowledgeProductTags('products/beta/model/intake.yaml', [], []), ['beta']);
+
+  const orientRzm = {
+    async ontologyQuery({ query }) {
+      if (query.includes('__type(name: "AOKBModelRecord")')) return { ok: true, payload: { data: { __type: null } } };
+      if (query.includes('__type(name: "KbGraphRecord")')) return { ok: true, payload: { data: { __type: { possibleTypes: [{ name: 'KbItem' }, { name: 'MigrationTable' }] } } } };
+      if (query.includes('semantic:')) return { ok: true, payload: { data: { assertion: [] } } };
+      return { ok: true, payload: { data: { assertion: [], r: [] }, extensions: { typedRoots: { r: { status: 'complete' } } } } };
+    },
+  };
+  const cwd = process.cwd();
+  process.chdir(root);
+  try {
+    const oriented = await new AsyncFunction('input', 'rzm', await readFile(path.join(reads, 'orient.js'), 'utf8'))({ aoProducts: null, counts: true }, orientRzm);
+    assert.deepEqual(oriented.projectGraphTypes, ['MigrationTable']);
+    assert.ok('kbItem' in oriented.totals && 'kbCheck' in oriented.totals && 'migrationTable' in oriented.totals);
+    assert.ok(!oriented.next.some(msg => msg.includes('schemaVersion')), 'native mode must not emit schemaVersion < 8 warning');
+
+    // YAML RECORD inventory uses ref { notePath } and filters products/<slug>/model/...
+    let capturedRecordQuery = '';
+    const recordRzm = {
+      async ontologyQuery({ query }) {
+        if (query.includes('__type(name: "KbItem")')) {
+          return { ok: true, payload: { data: { __type: { kind: 'OBJECT', possibleTypes: null, fields: ['aoId', 'kind', 'products'].map(name => ({ name, type: {} })) } } } };
+        }
+        capturedRecordQuery = query;
+        return {
+          ok: true,
+          payload: {
+            data: {
+              r: [
+                { ref: { notePath: 'model/intake.yaml' }, kind: 'workflow', products: ['alpha'] },
+                { ref: { notePath: 'products/beta/model/intake.yaml' }, kind: 'workflow', products: [] },
+              ],
+            },
+            extensions: { typedRoots: { r: { status: 'complete' } } },
+          },
+        };
+      },
+    };
+    const inv = await new AsyncFunction('input', 'rzm', await readFile(path.join(reads, 'inventory.js'), 'utf8'))({ type: 'KbItem', groupBy: ['kind'], aoProducts: ['alpha'] }, recordRzm);
+    assert.match(capturedRecordQuery, /ref \{ notePath \}/);
+    assert.doesNotMatch(capturedRecordQuery, /\bpath\b/);
+    assert.equal(inv.counted, 1);
+    assert.equal(inv.outOfScope, 1);
+
+    // INTERFACE root KbEvidence selects ... on NoteNode { path }.
+    let capturedIfaceQuery = '';
+    const ifaceRzm = {
+      async ontologyQuery({ query }) {
+        if (query.includes('__type(name: "KbEvidence")')) {
+          return {
+            ok: true,
+            payload: {
+              data: {
+                __type: {
+                  kind: 'INTERFACE',
+                  possibleTypes: [{ name: 'Assertion', interfaces: [{ name: 'NoteNode' }] }],
+                  fields: ['aoId', 'headline', 'products'].map(name => ({ name, type: {} })),
+                },
+              },
+            },
+          };
+        }
+        capturedIfaceQuery = query;
+        return {
+          ok: true,
+          payload: {
+            data: { r: [{ path: 'assertions/a1.md', aoId: 'a1', products: [] }] },
+            extensions: { typedRoots: { r: { status: 'complete' } } },
+          },
+        };
+      },
+    };
+    const ev = await new AsyncFunction('input', 'rzm', await readFile(path.join(reads, 'inventory.js'), 'utf8'))({ type: 'KbEvidence', groupBy: [], aoProducts: null }, ifaceRzm);
+    assert.match(capturedIfaceQuery, /\.\.\. on NoteNode \{ path \}/);
+    assert.equal(ev.counted, 1);
+  } finally {
+    process.chdir(cwd);
+  }
 });

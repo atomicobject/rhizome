@@ -1,0 +1,1980 @@
+import assert from 'node:assert/strict';
+import { execFile, execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  applyModelBatch,
+  auditVaultGraph,
+  citePassage,
+  linkModelNodes,
+  parseModelYaml,
+  queryVaultGraph,
+  serializeModelYaml,
+  supersedeClaim,
+  traverseVaultGraph,
+} from '../../templates/starters/ao-kb/module/scripts/kb-graph.mjs';
+import { computeQuoteHash } from '../../templates/starters/ao-kb/module/scripts/verify-quotes.mjs';
+import * as modelingTs from '../../templates/starters/ao-kb/module/views/knowledge/lib/modeling.ts';
+
+const kbGraphScript = fileURLToPath(
+  new URL('../../templates/starters/ao-kb/module/scripts/kb-graph.mjs', import.meta.url),
+);
+const readsDir = new URL('../../templates/starters/ao-kb/module/scripts/reads/', import.meta.url);
+const scriptLibDir = new URL('../../templates/starters/ao-kb/module/scripts/lib/', import.meta.url);
+const viewsLibDir = new URL('../../templates/starters/ao-kb/module/views/knowledge/lib/', import.meta.url);
+const AsyncFunction = (async () => {}).constructor;
+
+function makeTempVault(t, prefix = 'ao-kb-graph-') {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('YAML serializer & parser round-trip all 6 record types, nested provenance, multiline strings, and Tier 2 collections', () => {
+  const doc = {
+    items: [
+      {
+        id: 'wf-checkout',
+        kind: 'workflow',
+        name: 'Checkout: Primary Flow',
+        summary: 'Handles cart -> payment\nacross two services',
+        order: 1,
+        tags: ['payments', 'v2'],
+        products: ['shop'],
+      },
+    ],
+    claims: [
+      {
+        id: 'cl-001',
+        kind: 'relation',
+        headline: 'Step "1" enforces #non-negative rule',
+        predicate: 'enforces',
+        status: 'active',
+        provenance: {
+          source: 's-001',
+          locator: 'L1-L4',
+          quote_hash: 'sha256:abcdef0123456789',
+          speaker: 'Alex, VP Eng',
+          speaker_role: 'stakeholder',
+          extracted_by: 'agent@test',
+        },
+        subjects: ['step-1'],
+        objects: ['rule-1'],
+      },
+    ],
+    rules: [
+      {
+        id: 'rule-1',
+        ruleKind: 'invariant',
+        title: 'No negative balance',
+        severity: 'critical',
+        appliesToSurfaceKinds: ['api', 'mcp_server'],
+      },
+    ],
+    attributes: [
+      {
+        id: 'attr-total',
+        name: 'total_cents',
+        dataType: 'bigint',
+        nullable: false,
+        keyRole: 'attr',
+        sourceColumns: ['erp.orders.total', 'stripe.charges.amount'],
+        owner: ['ent-order'],
+        referencesEntity: ['ent-currency'],
+      },
+    ],
+    transitions: [
+      {
+        id: 'tr-pay',
+        transitionKind: 'state_transition',
+        name: 'Authorize Payment',
+        guard: 'amount > 0',
+        behavior: ['beh-order'],
+        fromState: ['st-draft'],
+        event: ['ev-submit'],
+        toState: ['st-authorized'],
+        enforces: ['rule-1'],
+      },
+    ],
+    checks: [
+      {
+        id: 'chk-tla',
+        checkKind: 'tla_proof',
+        title: 'Checkout TLA+ Safety',
+        evalStatus: 'passing',
+        subjects: ['beh-order'],
+        verifies: ['rule-1'],
+      },
+    ],
+    migrationTables: [
+      {
+        id: 'tbl-legacy-orders',
+        rowCount: 42000,
+        active: true,
+        notes: null,
+      },
+    ],
+  };
+
+  const yaml = serializeModelYaml(doc);
+  const parsed = parseModelYaml(yaml);
+  assert.deepEqual(parsed, doc);
+
+  // Also test parsing block scalars (`|` and `>`) and flow maps/arrays
+  const handAuthored = [
+    '# Comment line',
+    'claims:',
+    '  - id: cl-block',
+    '    headline: |-',
+    '      Line one',
+    '      Line two',
+    '    provenance: { source: "s-1", locator: "L2-L3" }',
+    '    subjects:',
+    '      - item-a',
+    '      - item-b',
+  ].join('\n');
+  const parsedHand = parseModelYaml(handAuthored);
+  assert.equal(parsedHand.claims[0].headline, 'Line one\nLine two');
+  assert.deepEqual(parsedHand.claims[0].provenance, { source: 's-1', locator: 'L2-L3' });
+  assert.deepEqual(parsedHand.claims[0].subjects, ['item-a', 'item-b']);
+});
+
+test('apply enforces idempotent upsert, duplicate-ID refusal, canonical predicates + modeling_convention, kind profiles, optimistic hash, and auto quote_hash', async (t) => {
+  const root = makeTempVault(t);
+  mkdirSync(join(root, 'sources/_raw/meetings'), { recursive: true });
+  mkdirSync(join(root, 'sources'), { recursive: true });
+
+  writeFileSync(
+    join(root, 'sources/_raw/meetings/sync.txt'),
+    'Line 1: Intro\nLine 2: Checkout must never debit a negative amount.\nLine 3: End\n',
+  );
+  writeFileSync(
+    join(root, 'sources/sync.md'),
+    '---\nid: "s-sync"\npath: "sources/_raw/meetings/sync.txt"\nlocator_scheme: "line"\n---\n# Sync\n',
+  );
+
+  // 1. Initial apply with expectedHash: "empty" + auto quote_hash + step missing parent warning + decision warning
+  const first = await applyModelBatch(root, {
+    file: 'model/checkout.yaml',
+    expectedHash: 'empty',
+    payload: {
+      items: [
+        { id: 'wf-checkout', kind: 'workflow', name: 'Checkout Flow' },
+        { id: 'step-orphan', kind: 'step', name: 'Loose Step', order: 1 },
+      ],
+      claims: [
+        {
+          id: 'cl-rule-ground',
+          kind: 'assertion',
+          headline: 'Checkout forbids negative debits',
+          predicate: 'supports',
+          subjects: ['wf-checkout'],
+          provenance: { source: 's-sync', locator: 'L2-L2' },
+        },
+        {
+          id: 'cl-decision-incomplete',
+          kind: 'decision',
+          headline: 'Use Stripe',
+          subjects: ['wf-checkout'],
+        },
+      ],
+    },
+  });
+
+  assert.equal(first.ok, true);
+  assert.equal(first.inserted, 4);
+  assert.equal(first.updated, 0);
+  assert.equal(first.totalRecords, 4);
+  assert.match(first.revisionHash, /^sha256:[0-9a-f]{64}$/);
+  assert.ok(first.warnings.some((w) => w.code === 'STEP_MISSING_PARENT'));
+  assert.ok(first.warnings.some((w) => w.code === 'DECISION_PROFILE_INCOMPLETE'));
+
+  // Verify automatic quote_hash was computed and persisted!
+  const written = parseModelYaml(readFileSync(join(root, 'model/checkout.yaml'), 'utf8'));
+  const expectedHash = computeQuoteHash('Line 2: Checkout must never debit a negative amount.');
+  assert.equal(written.claims[0].provenance.quote_hash, expectedHash);
+
+  // 2. Stale optimistic concurrency hash MUST fail with kb_conflict_stale_revision
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/checkout.yaml',
+        expectedHash: 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
+        payload: { items: [{ id: 'wf-checkout', kind: 'workflow', name: 'Updated' }] },
+      }),
+    (err) => err.code === 'kb_conflict_stale_revision' && /kb_conflict_stale_revision/.test(err.message),
+  );
+
+  // 3. Idempotent upsert with matching expectedHash updates in place
+  const second = await applyModelBatch(root, {
+    file: 'model/checkout.yaml',
+    expectedHash: first.revisionHash,
+    payload: {
+      items: [{ id: 'step-orphan', kind: 'step', name: 'Attached Step', order: 1, parent: ['wf-checkout'] }],
+    },
+  });
+  assert.equal(second.inserted, 0);
+  assert.equal(second.updated, 1);
+  assert.equal(second.totalRecords, 4);
+  assert.equal(second.warnings.length, 0);
+
+  // 4. Duplicate ID within batch is refused
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/checkout.yaml',
+        payload: {
+          items: [
+            { id: 'dup-1', kind: 'component', name: 'A' },
+            { id: 'dup-1', kind: 'component', name: 'B' },
+          ],
+        },
+      }),
+    /kb_duplicate_id/,
+  );
+
+  // 5. Inserting existing ID into wrong collection is refused
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/checkout.yaml',
+        payload: {
+          rules: [{ id: 'wf-checkout', ruleKind: 'invariant', title: 'Wrong collection' }],
+        },
+      }),
+    /kb_collection_conflict/,
+  );
+
+  // 6. Specimen claim without observed or expected is refused
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/checkout.yaml',
+        payload: {
+          claims: [{ id: 'cl-spec-bad', kind: 'specimen', headline: 'Missing both' }],
+        },
+      }),
+    /kb_invalid_specimen/,
+  );
+
+  // 7. Unknown predicate is refused until declared by a KbRule(ruleKind: "modeling_convention")
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/checkout.yaml',
+        payload: {
+          claims: [
+            {
+              id: 'cl-custom-pred',
+              kind: 'relation',
+              predicate: 'escalates_to',
+              subjects: ['step-orphan'],
+              objects: ['wf-checkout'],
+            },
+          ],
+        },
+      }),
+    /kb_invalid_predicate/,
+  );
+
+  const withConvention = await applyModelBatch(root, {
+    file: 'model/checkout.yaml',
+    payload: {
+      rules: [
+        {
+          id: 'rule-conv-1',
+          ruleKind: 'modeling_convention',
+          title: 'Allow escalates_to predicate',
+          action: 'Allow custom predicate `escalates_to` for escalation routing.',
+        },
+      ],
+      claims: [
+        {
+          id: 'cl-custom-pred',
+          kind: 'relation',
+          predicate: 'escalates_to',
+          subjects: ['step-orphan'],
+          objects: ['wf-checkout'],
+        },
+      ],
+    },
+  });
+  assert.equal(withConvention.ok, true);
+  assert.equal(withConvention.inserted, 2);
+
+  // 8. CLI --batch JSONL stdin mode
+  const jsonl = [
+    JSON.stringify({ collection: 'items', id: 'comp-api', kind: 'component', surfaceKind: 'api', name: 'API' }),
+    JSON.stringify({ collection: 'rules', id: 'rule-nonneg', ruleKind: 'invariant', title: 'Non-negative', severity: 'critical' }),
+  ].join('\n');
+  const cliBatchOut = execFileSync(
+    process.execPath,
+    [kbGraphScript, 'apply', '--root', root, '--file', 'model/checkout.yaml', '--batch'],
+    { input: jsonl, encoding: 'utf8' },
+  );
+  const batchRes = JSON.parse(cliBatchOut);
+  assert.equal(batchRes.ok, true);
+  assert.equal(batchRes.inserted, 2);
+});
+
+test('apply refuses cross-product references from products/alpha/model to products/beta/model', async (t) => {
+  const root = makeTempVault(t);
+  await applyModelBatch(root, {
+    file: 'products/beta/model/core.yaml',
+    payload: {
+      items: [{ id: 'beta-svc', kind: 'component', name: 'Beta Service' }],
+    },
+  });
+
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'products/alpha/model/core.yaml',
+        payload: {
+          items: [
+            {
+              id: 'alpha-svc',
+              kind: 'component',
+              name: 'Alpha Service',
+              dependsOn: ['beta-svc'],
+            },
+          ],
+        },
+      }),
+    /kb_cross_product_ref/,
+  );
+
+  // Referencing a shared root item is allowed
+  await applyModelBatch(root, {
+    file: 'model/shared.yaml',
+    payload: {
+      items: [{ id: 'shared-auth', kind: 'component', name: 'Shared Auth', products: ['*'] }],
+    },
+  });
+  const okAlpha = await applyModelBatch(root, {
+    file: 'products/alpha/model/core.yaml',
+    payload: {
+      items: [
+        {
+          id: 'alpha-svc',
+          kind: 'component',
+          name: 'Alpha Service',
+          dependsOn: ['shared-auth'],
+        },
+      ],
+    },
+  });
+  assert.equal(okAlpha.ok, true);
+});
+
+test('link, cite, supersede, standalone query, standalone traverse, and standalone audit + JudgePacket', async (t) => {
+  const root = makeTempVault(t);
+  mkdirSync(join(root, 'sources/_raw/notes'), { recursive: true });
+  mkdirSync(join(root, 'sources'), { recursive: true });
+  mkdirSync(join(root, 'assertions'), { recursive: true });
+  mkdirSync(join(root, 'concepts'), { recursive: true });
+
+  writeFileSync(
+    join(root, 'sources/_raw/notes/interview.txt'),
+    'Speaker: Payments require idempotency keys.\nSpeaker: Retries must not double-charge.\n',
+  );
+  writeFileSync(
+    join(root, 'sources/interview.md'),
+    '---\nid: "s-interview"\npath: "sources/_raw/notes/interview.txt"\nlocator_scheme: "line"\n---\n# Interview\n',
+  );
+  writeFileSync(
+    join(root, 'concepts/idempotency.md'),
+    '---\nid: "c-idempotency"\nname: "Idempotency"\n---\n# Idempotency\n',
+  );
+  const line1Hash = computeQuoteHash('Speaker: Payments require idempotency keys.');
+  writeFileSync(
+    join(root, 'assertions/idempotency-required.md'),
+    [
+      '---',
+      'id: "a-idem-1"',
+      'headline: "Payments require idempotency keys"',
+      'provenance:',
+      '  source: "s-interview"',
+      '  locator: "L1-L1"',
+      `  quote_hash: "${line1Hash}"`,
+      '---',
+      'Payments require idempotency keys. See [[idempotency]].',
+      '',
+      '## Sources',
+      '- [[interview]]',
+      '',
+    ].join('\n'),
+  );
+
+  // Build graph via apply + link + supersede
+  await applyModelBatch(root, {
+    file: 'model/payments.yaml',
+    payload: {
+      items: [
+        { id: 'wf-pay', kind: 'workflow', name: 'Payment Flow' },
+        { id: 'step-charge', kind: 'step', name: 'Charge Card', order: 1, actor: 'Billing', parent: ['wf-pay'], handledBy: ['comp-mcp'] },
+        { id: 'comp-mcp', kind: 'component', name: 'Billing MCP Server', surfaceKind: 'mcp_server', autonomy: 'tool_assisted', enforces: ['rule-idem'] },
+        { id: 'comp-api', kind: 'component', name: 'Billing API', surfaceKind: 'api' },
+        { id: 'beh-charge', kind: 'behavior', name: 'Charge State Machine', formalSpecRefs: ['specs/charge.tla'] },
+        { id: 'st-pending', kind: 'state', name: 'Pending' },
+        { id: 'st-charged', kind: 'state', name: 'Charged' },
+        { id: 'st-orphan', kind: 'state', name: 'Orphan State' },
+      ],
+      rules: [
+        {
+          id: 'rule-idem',
+          ruleKind: 'invariant',
+          title: 'Idempotent charge execution',
+          severity: 'critical',
+          appliesToSurfaceKinds: ['api', 'mcp_server'],
+          appliesTo: ['comp-mcp', 'comp-api'],
+        },
+      ],
+      transitions: [
+        {
+          id: 'tr-charge',
+          transitionKind: 'state_transition',
+          name: 'Execute Charge',
+          guard: 'idempotency_key_unused',
+          behavior: ['beh-charge'],
+          fromState: ['st-pending'],
+          toState: ['st-charged'],
+          handledBy: ['comp-mcp'],
+          enforces: ['rule-idem'],
+        },
+      ],
+      checks: [
+        {
+          id: 'chk-tla-charge',
+          checkKind: 'tla_proof',
+          title: 'Charge TLA+ Proof',
+          evalStatus: 'stale',
+          formalSpecRef: 'specs/charge.tla',
+          subjects: ['beh-charge'],
+          verifies: ['rule-idem'],
+        },
+      ],
+      claims: [
+        {
+          id: 'cl-old-charge',
+          kind: 'assertion',
+          headline: 'Old charge assumption',
+          status: 'active',
+          subjects: ['step-charge'],
+          evidence: ['a-idem-1'],
+        },
+      ],
+    },
+  });
+
+  // 1. `link` creates reified edge with automatic quote_hash
+  const linkRes = await linkModelNodes(root, {
+    file: 'model/payments.yaml',
+    id: 'cl-new-charge',
+    from: 'step-charge',
+    predicate: 'supports',
+    to: 'rule-idem',
+    headline: 'Charge step enforces idempotency',
+    source: 's-interview',
+    locator: 'L2-L2',
+    confidence: 'high',
+  });
+  assert.equal(linkRes.ok, true);
+
+  // 2. `cite` computes, verifies, and detects mismatches
+  const citeComputed = await citePassage(root, { source: 's-interview', locator: 'L2-L2' });
+  assert.equal(citeComputed.status, 'computed');
+  assert.equal(citeComputed.excerpt, 'Speaker: Retries must not double-charge.');
+
+  const citeVerified = await citePassage(root, {
+    source: 's-interview',
+    locator: 'L2-L2',
+    expectedHash: citeComputed.quote_hash,
+  });
+  assert.equal(citeVerified.status, 'verified');
+
+  const citeMismatch = await citePassage(root, {
+    source: 's-interview',
+    locator: 'L2-L2',
+    expectedHash: 'sha256:badhash',
+  });
+  assert.equal(citeMismatch.status, 'mismatch');
+  assert.equal(citeMismatch.ok, false);
+
+  // 3. `supersede` adds supersedes claim and marks old claim superseded
+  const supRes = await supersedeClaim(root, {
+    file: 'model/payments.yaml',
+    oldId: 'cl-old-charge',
+    newId: 'cl-new-charge',
+    reason: 'Direct transcript quote replaces assumption.',
+  });
+  assert.equal(supRes.ok, true);
+  assert.equal(supRes.oldClaimMarkedSuperseded, true);
+  const reloaded = parseModelYaml(readFileSync(join(root, 'model/payments.yaml'), 'utf8'));
+  assert.equal(reloaded.claims.find((c) => c.id === 'cl-old-charge').status, 'superseded');
+  assert.equal(reloaded.claims.find((c) => c.id === supRes.supersedesClaimId).predicate, 'supersedes');
+
+  // 4. Standalone zero-Rhizome `query` across YAML + Markdown spine
+  const qRes = await queryVaultGraph(root, { text: 'idempotency' });
+  assert.equal(qRes.mode, 'standalone-fs');
+  assert.ok(qRes.results.some((r) => r.id === 'a-idem-1' && r.storage === 'markdown'));
+  assert.ok(qRes.results.some((r) => r.id === 'c-idempotency' && r.storage === 'markdown'));
+  assert.ok(qRes.results.some((r) => r.id === 'cl-new-charge' && r.storage === 'yaml'));
+
+  const qTyped = await queryVaultGraph(root, { type: 'claim', predicate: 'supersedes' });
+  assert.equal(qTyped.total, 1);
+  assert.equal(qTyped.results[0].id, supRes.supersedesClaimId);
+
+  // 5. Standalone zero-Rhizome `traverse` (multi-hop BFS across YAML RECORDs + Markdown spine)
+  const trav = await traverseVaultGraph(root, { id: 'wf-pay', hops: 3, direction: 'both' });
+  assert.equal(trav.mode, 'standalone-fs');
+  assert.equal(trav.found, true);
+  const nodeIds = new Set(trav.nodes.map((n) => n.id));
+  assert.ok(nodeIds.has('wf-pay'));
+  assert.ok(nodeIds.has('step-charge'));
+  assert.ok(nodeIds.has('comp-mcp'));
+  assert.ok(nodeIds.has('rule-idem'));
+  assert.ok(nodeIds.has('cl-new-charge'));
+
+  // Directed predicate-filtered traversal (using reified KbClaim edge step-charge --supports--> rule-idem)
+  const travPred = await traverseVaultGraph(root, {
+    id: 'step-charge',
+    hops: 1,
+    direction: 'out',
+    predicate: 'supports',
+  });
+  assert.ok(travPred.nodes.some((n) => n.id === 'rule-idem'));
+  assert.ok(travPred.edges.some((e) => e.from === 'step-charge' && e.to === 'rule-idem' && e.viaClaimId === 'cl-new-charge'));
+
+  // 6. Standalone zero-Rhizome `audit` with --verify-quotes and --packet
+  const auditRes = await auditVaultGraph(root, {
+    verifyQuotes: true,
+    packet: true,
+    focus: 'payment idempotency',
+  });
+  assert.equal(auditRes.mode, 'standalone-fs');
+  assert.equal(auditRes.quoteVerification.verified, 2);
+  assert.equal(auditRes.quoteVerification.mismatched, 0);
+  assert.equal(auditRes.report.status, 'thin_ice');
+  const flagCodes = new Set(auditRes.report.findings.map((f) => f.code));
+  assert.ok(flagCodes.has('UNCOVERED_INVARIANT'), 'api surface is missing rule-idem enforcement');
+  assert.ok(flagCodes.has('STALE_PROOF'), 'chk-tla-charge is stale');
+  assert.ok(flagCodes.has('ORPHAN_BEHAVIOR_NODE'), 'st-orphan is disconnected');
+  assert.equal(auditRes.judgePacket.meta.focus, 'payment idempotency');
+  assert.equal(auditRes.judgePacket.epistemicContract.authoredTruthSeparateFromComputedFlags, true);
+
+  // 7. Rhizome module action stdin JSON mode on CLI
+  const actionOut = execFileSync(process.execPath, [kbGraphScript, '--root', root], {
+    input: JSON.stringify({ command: 'query', text: 'idempotency', type: 'claim' }),
+    encoding: 'utf8',
+  });
+  const actionParsed = JSON.parse(actionOut);
+  assert.equal(actionParsed.ok, true);
+  assert.ok(actionParsed.results.some((r) => r.id === 'cl-new-charge'));
+});
+
+test('5 code-mode read scripts (inquire, thin-ice, workflow-audit, behavior-audit, invariant-coverage) paginate, scope, and report coverage honestly', async (t) => {
+  const root = makeTempVault(t, 'ao-reads-modeling-');
+  cpSync(new URL('lib/', readsDir), join(root, '.rhizome/modules/ao-kb/scripts/reads/lib'), {
+    recursive: true,
+  });
+  cpSync(scriptLibDir, join(root, '.rhizome/modules/ao-kb/scripts/lib'), { recursive: true });
+  cpSync(viewsLibDir, join(root, '.rhizome/modules/ao-kb/views/knowledge/lib'), { recursive: true });
+  mkdirSync(join(root, '.rhizome/modules/ao-kb/bindings'), { recursive: true });
+  writeFileSync(
+    join(root, '.rhizome/modules/ao-kb/bindings/selection.json'),
+    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
+  );
+
+  const mockData = {
+    kbItem: [
+      { aoId: 'wf-1', kind: 'workflow', name: 'Order Intake', notePath: 'model/orders.yaml', products: [] },
+      { aoId: 'st-1', kind: 'step', name: 'Validate Order', order: 1, actor: 'Ops', parentIds: ['wf-1'], handledByIds: ['comp-api'], notePath: 'model/orders.yaml', products: [] },
+      { aoId: 'comp-api', kind: 'component', name: 'Order API', surfaceKind: 'api', enforcesIds: ['rule-1'], notePath: 'model/orders.yaml', products: [] },
+      { aoId: 'comp-mcp', kind: 'component', name: 'Order MCP', surfaceKind: 'mcp_server', autonomy: 'tool_assisted', enforcesIds: [], notePath: 'model/orders.yaml', products: [] },
+      { aoId: 'beh-1', kind: 'behavior', name: 'Order Lifecycle', formalSpecRefs: ['specs/order.tla'], notePath: 'model/orders.yaml', products: [] },
+      { aoId: 'state-open', kind: 'state', name: 'Open', notePath: 'model/orders.yaml', products: [] },
+      { aoId: 'state-closed', kind: 'state', name: 'Closed', notePath: 'model/orders.yaml', products: [] },
+      { aoId: 'state-orphan', kind: 'state', name: 'Orphan', notePath: 'model/orders.yaml', products: [] },
+    ],
+    kbClaim: [
+      { aoId: 'cl-1', kind: 'assertion', headline: 'Intake validated', predicate: 'supports', status: 'active', provenanceSource: 's-1', passageLocator: 'L1-L2', provenanceQuoteHash: 'sha256:abc', subjectIds: ['st-1'], objectIds: [], evidenceIds: [], notePath: 'model/orders.yaml', products: [] },
+    ],
+    kbRule: [
+      { aoId: 'rule-1', ruleKind: 'invariant', title: 'Positive quantity', severity: 'critical', appliesToSurfaceKinds: ['api', 'mcp_server'], appliesToIds: ['comp-api', 'comp-mcp'], notePath: 'model/orders.yaml', products: [] },
+    ],
+    kbAttribute: [],
+    kbTransition: [
+      { aoId: 'tr-1', transitionKind: 'state_transition', name: 'Close Order', guard: 'qty > 0', behaviorIds: ['beh-1'], fromStateIds: ['state-open'], eventIds: [], toStateIds: ['state-closed'], emittedByIds: [], handledByIds: ['comp-api'], enforcesIds: ['rule-1'], notePath: 'model/orders.yaml', products: [] },
+    ],
+    kbCheck: [
+      { aoId: 'chk-1', checkKind: 'tla_proof', title: 'Order TLA+', evalStatus: 'stale', formalSpecRef: 'specs/order.tla', subjectIds: ['beh-1'], verifiesIds: ['rule-1'], notePath: 'model/orders.yaml', products: [] },
+    ],
+    assertion: [],
+    concept: [],
+    source: [],
+    artifact: [],
+    migrationTable: [
+      { __typename: 'MigrationTable', aoId: 'mig-orders', title: 'Legacy Orders Table', ref: { ref: 'model/mig.yaml#mig-orders', notePath: 'model/mig.yaml' } },
+    ],
+  };
+
+  const rzm = {
+    async ontologyQuery({ query }) {
+      if (query.includes('__type(name: "KbGraphRecord")')) {
+        return {
+          ok: true,
+          payload: {
+            data: {
+              __type: {
+                possibleTypes: [
+                  { name: 'KbItem' },
+                  { name: 'KbClaim' },
+                  { name: 'KbRule' },
+                  { name: 'KbAttribute' },
+                  { name: 'KbTransition' },
+                  { name: 'KbCheck' },
+                  { name: 'MigrationTable' },
+                ],
+              },
+            },
+          },
+        };
+      }
+      // Simulate semantic unavailable so inquire.js must honestly fall back to lexical text:
+      if (query.includes('semantic:')) {
+        return { ok: true, payload: { errors: [{ message: 'semantic embeddings not configured' }] } };
+      }
+      const rootMatch = /\br:\s*(\w+)\(([^)]*)\)/.exec(query);
+      if (!rootMatch) return { ok: true, payload: { data: {} } };
+      const rootName = rootMatch[1];
+      const argsStr = rootMatch[2];
+      let rows = [...(mockData[rootName] ?? [])];
+      // Verify lowercase op: eq filter syntax
+      assert.doesNotMatch(argsStr, /op:\s*EQ\b/, 'GraphQL filters must use lowercase op: eq');
+      const kindFilter = /field:\s*"kind",\s*op:\s*eq,\s*value:\s*"([^"]+)"/.exec(argsStr);
+      if (kindFilter) rows = rows.filter((r) => r.kind === kindFilter[1]);
+      const textMatch = /text:\s*"([^"]+)"/.exec(argsStr);
+      if (textMatch) {
+        const needle = textMatch[1].toLowerCase();
+        rows = rows.filter((r) => JSON.stringify(r).toLowerCase().includes(needle));
+      }
+      const offset = Number(/offset:\s*(\d+)/.exec(argsStr)?.[1] ?? 0);
+      const pageSize = 3; // Force multi-page nextOffset pagination!
+      const page = rows.slice(offset, offset + pageSize);
+      const more = offset + pageSize < rows.length;
+      return {
+        ok: true,
+        payload: {
+          data: { r: page },
+          extensions: {
+            typedRoots: {
+              r: more
+                ? { status: 'unknown_page_bound', nextOffset: offset + pageSize }
+                : { status: 'complete', hasMore: false },
+            },
+          },
+        },
+      };
+    },
+  };
+
+  const runRead = async (scriptName, inputObj) => {
+    const code = readFileSync(new URL(scriptName, readsDir), 'utf8');
+    return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
+  };
+
+  const prevCwd = process.cwd();
+  process.chdir(root);
+  try {
+    const inquire = await runRead('inquire.js', { query: 'order', semantic: true });
+    assert.equal(inquire.recallMode, 'lexical', 'must fall back honestly to lexical when semantic fails');
+    assert.ok(inquire.semanticFallbackReason);
+    assert.deepEqual(inquire.projectGraphTypes, ['MigrationTable']);
+    assert.ok(inquire.byRoot.migrationTable.some((r) => r.aoId === 'mig-orders'));
+
+    const thinIce = await runRead('thin-ice.js', { focus: 'order invariants' });
+    assert.equal(thinIce.truncated, false);
+    assert.equal(thinIce.report.status, 'thin_ice');
+    assert.deepEqual(thinIce.projectGraphTypes, ['MigrationTable']);
+    assert.equal(thinIce.judgePacket.meta.focus, 'order invariants');
+
+    const wfAudit = await runRead('workflow-audit.js', {});
+    assert.equal(wfAudit.workflows.length, 1);
+    assert.equal(wfAudit.workflows[0].steps.length, 1);
+    assert.equal(wfAudit.truncated, false);
+
+    const behAudit = await runRead('behavior-audit.js', {});
+    assert.equal(behAudit.behaviors.length, 1);
+    assert.equal(behAudit.orphanNodes.length, 1);
+    assert.equal(behAudit.orphanNodes[0].id, 'state-orphan');
+    assert.ok(behAudit.staleProofs.length >= 1);
+
+    const invAudit = await runRead('invariant-coverage.js', {});
+    assert.equal(invAudit.rows.length, 1);
+    assert.equal(invAudit.rows[0].coverageStatus, 'partial');
+    assert.deepEqual(invAudit.missingSurfaces[0].missingSurfaces, ['mcp_server']);
+  } finally {
+    process.chdir(prevCwd);
+  }
+});
+
+test('views/knowledge/lib/modeling.ts re-exports all runtime builders and constants cleanly', () => {
+  assert.ok(modelingTs.CANONICAL_PREDICATES.includes('supports'));
+  assert.ok(modelingTs.ITEM_KINDS.includes('workflow'));
+  assert.ok(modelingTs.CLAIM_KINDS.includes('hypothesis'));
+  assert.ok(modelingTs.RULE_KINDS.includes('invariant'));
+  assert.ok(modelingTs.CHECK_KINDS.includes('tla_proof'));
+  assert.equal(typeof modelingTs.buildWorkflowSwimlanes, 'function');
+  assert.equal(typeof modelingTs.buildBehaviorGraph, 'function');
+  assert.equal(typeof modelingTs.buildNativeSystemMap, 'function');
+  assert.equal(typeof modelingTs.buildInvariantCoverageMatrix, 'function');
+  assert.equal(typeof modelingTs.buildHypothesisArena, 'function');
+  assert.equal(typeof modelingTs.buildLogicalDataModel, 'function');
+  assert.equal(typeof modelingTs.buildThinIceReport, 'function');
+  assert.equal(typeof modelingTs.buildJudgePacket, 'function');
+  assert.equal(typeof modelingTs.inSelectedProductScope, 'function');
+
+  const emptyReport = modelingTs.buildThinIceReport({});
+  assert.equal(emptyReport.status, 'sound');
+});
+
+test('CLI ergonomic aliases (inline JSON --input, traverse --depth), audit --emit-judge-packet, --packet-only, and compact stdout', (t) => {
+  const root = makeTempVault(t, 'ao-kb-cli-polish-');
+  mkdirSync(join(root, 'sources/_raw/notes'), { recursive: true });
+  mkdirSync(join(root, 'sources'), { recursive: true });
+  writeFileSync(
+    join(root, 'sources/_raw/notes/spec.txt'),
+    'Line 1: Every intake failure must be dead-lettered.\nLine 2: Retry alerts fire within 60s.\n',
+  );
+  writeFileSync(
+    join(root, 'sources/spec.md'),
+    '---\nid: "s-spec"\npath: "sources/_raw/notes/spec.txt"\nlocator_scheme: "line"\n---\n# Spec\n',
+  );
+
+  // 1. apply --input '<inline JSON object>' directly without creating a temp file
+  const inlineObj = JSON.stringify({
+    items: [
+      { id: 'wf-intake', kind: 'workflow', name: 'Intake Flow' },
+      { id: 'step-route', kind: 'step', name: 'Route Failure', order: 1, actor: 'Worker', parent: ['wf-intake'] },
+      { id: 'beh-dlq', kind: 'behavior', name: 'DLQ State Machine', formalSpecRefs: ['specs/DLQ.tla'] },
+    ],
+    claims: [
+      {
+        id: 'cl-dlq-ground',
+        kind: 'assertion',
+        headline: 'Intake failures dead-lettered',
+        predicate: 'supports',
+        subjects: ['step-route'],
+        provenance: { source: 's-spec', locator: 'L1-L1' },
+      },
+    ],
+    checks: [
+      {
+        id: 'chk-dlq-tla',
+        checkKind: 'tla_proof',
+        title: 'DLQ TLA+ Proof',
+        evalStatus: 'stale',
+        verifiedCommit: 'deadbeef',
+        formalSpecRef: 'specs/DLQ.tla#InvNoDrop',
+        codeRefs: ['specs/DLQ.tla', 'specs/DLQ.cfg'],
+        subjects: ['beh-dlq'],
+      },
+    ],
+  });
+  const applyInlineOut = execFileSync(
+    process.execPath,
+    [kbGraphScript, 'apply', '--root', root, '--file', 'model/intake.yaml', '--input', inlineObj],
+    { encoding: 'utf8' },
+  );
+  const applyInlineRes = JSON.parse(applyInlineOut);
+  assert.equal(applyInlineRes.ok, true);
+  assert.equal(applyInlineRes.inserted, 5);
+
+  // 2. apply --input '<inline JSON array>' directly
+  const inlineArr = JSON.stringify([
+    { collection: 'rules', id: 'rule-dlq', ruleKind: 'invariant', title: 'No silent drop', severity: 'critical' },
+  ]);
+  const applyArrRes = JSON.parse(
+    execFileSync(
+      process.execPath,
+      [kbGraphScript, 'apply', '--root', root, '--file', 'model/intake.yaml', '--input', inlineArr],
+      { encoding: 'utf8' },
+    ),
+  );
+  assert.equal(applyArrRes.ok, true);
+  assert.equal(applyArrRes.inserted, 1);
+
+  // 3. apply --batch --input <pretty-printed JSON file>
+  const batchFile = join(root, 'batch.json');
+  writeFileSync(
+    batchFile,
+    JSON.stringify(
+      {
+        items: [{ id: 'comp-dlq', kind: 'component', name: 'DLQ Service', surfaceKind: 'api', enforces: ['rule-dlq'] }],
+      },
+      null,
+      2,
+    ),
+  );
+  const batchJsonRes = JSON.parse(
+    execFileSync(
+      process.execPath,
+      [kbGraphScript, 'apply', '--root', root, '--file', 'model/intake.yaml', '--batch', '--input', batchFile],
+      { encoding: 'utf8' },
+    ),
+  );
+  assert.equal(batchJsonRes.ok, true);
+  assert.equal(batchJsonRes.inserted, 1);
+
+  // 4. traverse --depth 2 works as alias for --hops 2
+  const travDepthRes = JSON.parse(
+    execFileSync(
+      process.execPath,
+      [kbGraphScript, 'traverse', '--root', root, '--id', 'wf-intake', '--depth', '2', '--direction', 'both'],
+      { encoding: 'utf8' },
+    ),
+  );
+  assert.equal(travDepthRes.ok, true);
+  assert.equal(travDepthRes.hops, 2);
+  assert.ok(travDepthRes.nodes.some((n) => n.id === 'step-route'));
+  assert.ok(travDepthRes.nodes.some((n) => n.id === 'cl-dlq-ground'));
+
+  // 5. audit --verify-quotes --emit-judge-packet <path> writes packet atomically & omits raw layers
+  const packetPath = join(root, 'out', 'judge-packet.json');
+  const auditEmitOut = execFileSync(
+    process.execPath,
+    [
+      kbGraphScript,
+      'audit',
+      '--root',
+      root,
+      '--verify-quotes',
+      '--emit-judge-packet',
+      packetPath,
+      '--focus',
+      'dlq-readiness',
+    ],
+    { encoding: 'utf8' },
+  );
+  const auditEmitRes = JSON.parse(auditEmitOut);
+  assert.equal(auditEmitRes.ok, true);
+  assert.equal(auditEmitRes.judgePacketPath, packetPath);
+  assert.equal(auditEmitRes.layers, undefined, 'default compact audit must omit raw layers');
+  assert.equal(auditEmitRes.report.layers, undefined, 'default compact audit report must omit raw layers');
+  assert.ok(auditEmitRes.layerSummary);
+  assert.equal(auditEmitRes.judgePacket, undefined, '--emit-judge-packet without --packet keeps stdout compact');
+
+  const writtenPacket = JSON.parse(readFileSync(packetPath, 'utf8'));
+  assert.equal(writtenPacket.meta.focus, 'dlq-readiness');
+  const chkSummary = writtenPacket.authoredSummary.checks.find((c) => c.id === 'chk-dlq-tla');
+  assert.equal(chkSummary.verifiedCommit, 'deadbeef');
+  assert.equal(chkSummary.formalSpecRef, 'specs/DLQ.tla#InvNoDrop');
+  assert.deepEqual(chkSummary.codeRefs, ['specs/DLQ.tla', 'specs/DLQ.cfg']);
+  const clmSummary = writtenPacket.authoredSummary.claims.find((c) => c.id === 'cl-dlq-ground');
+  assert.equal(clmSummary.quoteStatus, 'verified');
+
+  // 6. audit --verify-quotes --packet-only prints ONLY the JudgePacket JSON
+  const packetOnlyOut = execFileSync(
+    process.execPath,
+    [kbGraphScript, 'audit', '--root', root, '--verify-quotes', '--packet-only', '--focus', 'packet-only-check'],
+    { encoding: 'utf8' },
+  );
+  const packetOnly = JSON.parse(packetOnlyOut);
+  assert.equal(packetOnly.meta.focus, 'packet-only-check');
+  assert.equal(packetOnly.ok, undefined, '--packet-only must print only judgePacket, not audit wrapper');
+  assert.ok(packetOnly.deterministicAudit);
+  assert.ok(packetOnly.authoredSummary);
+  assert.equal(
+    packetOnly.authoredSummary.claims.find((c) => c.id === 'cl-dlq-ground').quoteStatus,
+    'verified',
+  );
+
+  // 7. Compact stdout size check at 500 records: audit --packet stays well below 300 KB (vs 3.02 MB previously)
+  const scaleRoot = makeTempVault(t, 'ao-kb-500-scale-');
+  const scaleItems = [];
+  const scaleClaims = [];
+  const scaleRules = [];
+  const scaleChecks = [];
+  for (let i = 0; i < 150; i++) {
+    scaleItems.push({
+      id: `comp-${String(i).padStart(3, '0')}`,
+      kind: 'component',
+      name: `Service Component ${i}`,
+      surfaceKind: i % 3 === 0 ? 'api' : i % 3 === 1 ? 'web_ui' : 'mcp_server',
+      enforces: [`rule-${String(i % 50).padStart(3, '0')}`],
+    });
+  }
+  for (let i = 0; i < 50; i++) {
+    scaleRules.push({
+      id: `rule-${String(i).padStart(3, '0')}`,
+      ruleKind: 'invariant',
+      title: `Invariant Rule ${i}`,
+      severity: i % 5 === 0 ? 'critical' : 'high',
+      appliesToSurfaceKinds: ['api', 'web_ui', 'mcp_server'],
+    });
+  }
+  for (let i = 0; i < 250; i++) {
+    scaleClaims.push({
+      id: `cl-${String(i).padStart(3, '0')}`,
+      kind: 'assertion',
+      headline: `Grounded claim ${i} supporting component`,
+      predicate: 'supports',
+      status: 'active',
+      subjects: [`comp-${String(i % 150).padStart(3, '0')}`],
+      provenance: { source: `s-src-${i % 10}` },
+    });
+  }
+  for (let i = 0; i < 50; i++) {
+    scaleChecks.push({
+      id: `chk-${String(i).padStart(3, '0')}`,
+      checkKind: 'integration_test',
+      title: `Verification Check ${i}`,
+      evalStatus: 'passing',
+      verifiedCommit: 'abcdef0',
+      subjects: [`comp-${String(i).padStart(3, '0')}`],
+      verifies: [`rule-${String(i).padStart(3, '0')}`],
+    });
+  }
+  const scaleFile = join(scaleRoot, 'scale-batch.json');
+  writeFileSync(
+    scaleFile,
+    JSON.stringify({
+      items: scaleItems,
+      claims: scaleClaims,
+      rules: scaleRules,
+      checks: scaleChecks,
+    }),
+  );
+  execFileSync(
+    process.execPath,
+    [kbGraphScript, 'apply', '--root', scaleRoot, '--file', 'model/scale.yaml', '--input', scaleFile],
+    { encoding: 'utf8' },
+  );
+
+  const scaleAuditOut = execFileSync(
+    process.execPath,
+    [kbGraphScript, 'audit', '--root', scaleRoot, '--packet'],
+    { encoding: 'utf8' },
+  );
+  const byteLen = Buffer.byteLength(scaleAuditOut, 'utf8');
+  assert.ok(
+    byteLen < 300 * 1024,
+    `expected 500-record audit --packet stdout to be < 300 KB, got ${byteLen} bytes`,
+  );
+  const scaleAuditParsed = JSON.parse(scaleAuditOut);
+  assert.equal(scaleAuditParsed.counts.items + scaleAuditParsed.counts.claims + scaleAuditParsed.counts.rules + scaleAuditParsed.counts.checks, 500);
+  assert.equal(scaleAuditParsed.layers, undefined);
+  assert.ok(scaleAuditParsed.judgePacket);
+});
+
+test('S1: concurrent apply calls with same --expected-hash serialize via per-file lock with zero lost updates', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-s1-lock-');
+  const seed = await applyModelBatch(root, {
+    file: 'model/race.yaml',
+    expectedHash: 'empty',
+    payload: {
+      items: [{ id: 'wf-race', kind: 'workflow', name: 'Initial Workflow' }],
+    },
+  });
+  assert.equal(seed.ok, true);
+
+  const runChildApply = (itemId, name) =>
+    new Promise((resolvePromise) => {
+      const payload = JSON.stringify({
+        items: [{ id: itemId, kind: 'workflow', name }],
+      });
+      execFile(
+        process.execPath,
+        [
+          kbGraphScript,
+          'apply',
+          '--root',
+          root,
+          '--file',
+          'model/race.yaml',
+          '--expected-hash',
+          seed.revisionHash,
+          '--input',
+          payload,
+        ],
+        { encoding: 'utf8' },
+        (err, stdout, stderr) => {
+          resolvePromise({ err, stdout, stderr });
+        },
+      );
+    });
+
+  const [r1, r2] = await Promise.all([
+    runChildApply('wf-winner-a', 'Writer A'),
+    runChildApply('wf-winner-b', 'Writer B'),
+  ]);
+
+  const outcomes = [r1, r2];
+  const successes = outcomes.filter((o) => !o.err);
+  const failures = outcomes.filter((o) => o.err);
+
+  assert.equal(successes.length, 1, `expected exactly 1 concurrent winner, got ${successes.length}`);
+  assert.equal(failures.length, 1, `expected exactly 1 stale conflict failure, got ${failures.length}`);
+  const failPayload = JSON.parse(failures[0].stdout);
+  assert.equal(failPayload.ok, false);
+  assert.equal(failPayload.code, 'kb_conflict_stale_revision');
+
+  // Lock directory must be cleaned up and final file must contain initial + winner only.
+  assert.equal(existsSync(join(root, 'model/race.yaml.lock')), false, 'lock directory must be cleaned up');
+  const finalDoc = parseModelYaml(readFileSync(join(root, 'model/race.yaml'), 'utf8'));
+  assert.equal(finalDoc.items.length, 2);
+});
+
+test('S1 regression: never evicts a >61s-old lock owned by a live PID, and atomically recovers dead-PID locks', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-s1-live-vs-dead-');
+  mkdirSync(join(root, 'model'), { recursive: true });
+  const targetFile = join(root, 'model/locked.yaml');
+  const lockPath = `${targetFile}.lock`;
+
+  // 1. Simulate a 120s-old (>61s) lock owned by a LIVE process (process.pid).
+  const oldTime = new Date(Date.now() - 120_000);
+  writeFileSync(lockPath, JSON.stringify({ pid: process.pid, token: 'live-token', acquiredAt: oldTime.getTime() }));
+  utimesSync(lockPath, oldTime, oldTime);
+
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/locked.yaml',
+        lockTimeoutMs: 120,
+        payload: { items: [{ id: 'wf-should-not-steal', kind: 'workflow', name: 'Blocked' }] },
+      }),
+    (err) => err.code === 'kb_file_locked' && /kb_file_locked/.test(err.message),
+    'second writer must refuse to steal a live-PID lock regardless of age',
+  );
+
+  // Live lock must remain intact and target file must not have been written.
+  assert.equal(existsSync(lockPath), true, 'live lock file must remain untouched');
+  assert.equal(existsSync(targetFile), false, 'target file must not be written while live lock held');
+
+  // 2. Replace lock file with a guaranteed dead PID (exited child process) -> recovers cleanly.
+  const deadPidStr = execFileSync(
+    process.execPath,
+    ['-e', 'process.stdout.write(String(process.pid))'],
+    { encoding: 'utf8' },
+  );
+  const deadPid = Number(deadPidStr.trim());
+  assert.ok(Number.isInteger(deadPid) && deadPid > 0);
+  writeFileSync(lockPath, JSON.stringify({ pid: deadPid, token: 'dead-token', acquiredAt: Date.now() }));
+
+  const recovered = await applyModelBatch(root, {
+    file: 'model/locked.yaml',
+    lockTimeoutMs: 2_000,
+    payload: { items: [{ id: 'wf-recovered', kind: 'workflow', name: 'Recovered After Crash' }] },
+  });
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.inserted, 1);
+  assert.equal(existsSync(lockPath), false, 'lock file must be cleaned up after recovery');
+  const leftover = readdirSync(join(root, 'model')).filter((name) => name.includes('.lock'));
+  assert.deepEqual(leftover, [], 'no stale lock files may remain');
+});
+
+test('S1 Round 3 regression: two concurrent apply processes racing on a dead-PID lock serialize atomically via .recover mutex with zero lost updates', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-s1-stale-race-');
+  const seed = await applyModelBatch(root, {
+    file: 'model/stale-race.yaml',
+    expectedHash: 'empty',
+    payload: {
+      items: [{ id: 'wf-base', kind: 'workflow', name: 'Initial Workflow' }],
+    },
+  });
+  assert.equal(seed.ok, true);
+
+  // Obtain a guaranteed-dead PID from a short-lived exited child process.
+  const deadPid = Number(
+    execFileSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], {
+      encoding: 'utf8',
+    }).trim(),
+  );
+  assert.ok(Number.isInteger(deadPid) && deadPid > 0);
+
+  const lockPath = join(root, 'model/stale-race.yaml.lock');
+  writeFileSync(lockPath, JSON.stringify({ pid: deadPid, token: 'dead-race-token', acquiredAt: Date.now() - 10_000 }));
+
+  const runChildApply = (itemId, name) =>
+    new Promise((resolvePromise) => {
+      const payload = JSON.stringify({
+        items: [{ id: itemId, kind: 'workflow', name }],
+      });
+      execFile(
+        process.execPath,
+        [
+          kbGraphScript,
+          'apply',
+          '--root',
+          root,
+          '--file',
+          'model/stale-race.yaml',
+          '--expected-hash',
+          seed.revisionHash,
+          '--input',
+          payload,
+        ],
+        { encoding: 'utf8' },
+        (err, stdout, stderr) => {
+          resolvePromise({ err, stdout, stderr });
+        },
+      );
+    });
+
+  const [r1, r2] = await Promise.all([
+    runChildApply('wf-takeover-a', 'Writer A'),
+    runChildApply('wf-takeover-b', 'Writer B'),
+  ]);
+
+  const outcomes = [r1, r2];
+  const successes = outcomes.filter((o) => !o.err);
+  const failures = outcomes.filter((o) => o.err);
+
+  assert.equal(successes.length, 1, `expected exactly 1 winner after dead-PID recovery, got ${successes.length}`);
+  assert.equal(failures.length, 1, `expected exactly 1 stale-revision loser, got ${failures.length}`);
+  const failPayload = JSON.parse(failures[0].stdout);
+  assert.equal(failPayload.ok, false);
+  assert.equal(failPayload.code, 'kb_conflict_stale_revision');
+
+  const leftover = readdirSync(join(root, 'model')).filter((name) => name.includes('.lock'));
+  assert.deepEqual(leftover, [], 'both .lock and .lock.recover directories must be cleaned up');
+  const finalDoc = parseModelYaml(readFileSync(join(root, 'model/stale-race.yaml'), 'utf8'));
+  assert.equal(finalDoc.items.length, 2, 'must preserve initial item + single winner with zero lost updates');
+});
+
+test('S2: apply refuses unsupported YAML anchors, aliases, merge keys, and explicit tags without mutating original bytes', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-s2-yaml-');
+  mkdirSync(join(root, 'model'), { recursive: true });
+
+  const cases = [
+    {
+      name: 'anchor-and-alias',
+      file: 'model/anchored.yaml',
+      content: [
+        'defaults: &defaults',
+        '  products: [alpha]',
+        'items:',
+        '  - id: wf-1',
+        '    <<: *defaults',
+        '    kind: workflow',
+        '    name: Anchored',
+        '',
+      ].join('\n'),
+    },
+    {
+      name: 'alias-only',
+      file: 'model/aliased.yaml',
+      content: 'items:\n  - *shared_item\n',
+    },
+    {
+      name: 'explicit-tag',
+      file: 'model/tagged.yaml',
+      content: 'items:\n  - id: wf-tag\n    order: !!str 1\n',
+    },
+    {
+      name: 'flow-mapping-explicit-tag-top-level',
+      file: 'model/flow-tag-top.yaml',
+      content: '{"id": "item-1", "name": !!str "Quoted"}\n',
+    },
+    {
+      name: 'flow-mapping-explicit-tag-record',
+      file: 'model/flow-tag-rec.yaml',
+      content: 'items:\n  - {"id": "item-1", "name": !!str "Quoted"}\n',
+    },
+    {
+      name: 'flow-mapping-explicit-tag-no-space',
+      file: 'model/flow-tag-nospace.yaml',
+      content: 'items:\n  - {"id": "item-1", "name":!!str "Quoted"}\n',
+    },
+    {
+      name: 'flow-mapping-verbatim-tag',
+      file: 'model/flow-verbatim-tag.yaml',
+      content: 'items:\n  - {"id": "item-1", "name": !<tag:yaml.org,2002:str> "Quoted"}\n',
+    },
+    {
+      name: 'flow-mapping-local-tag',
+      file: 'model/flow-local-tag.yaml',
+      content: 'items:\n  - {"id": "item-1", "name": !custom "Quoted"}\n',
+    },
+    {
+      name: 'flow-mapping-anchor',
+      file: 'model/flow-anchor.yaml',
+      content: 'items:\n  - {"id": "item-1", "name": &anc "Anchored"}\n',
+    },
+    {
+      name: 'flow-mapping-alias',
+      file: 'model/flow-alias.yaml',
+      content: 'items:\n  - {"id": "item-1", "name": *anc}\n',
+    },
+    {
+      name: 'flow-mapping-merge-key',
+      file: 'model/flow-merge.yaml',
+      content: 'items:\n  - {"id": "item-1", <<: *defaults}\n',
+    },
+    {
+      name: 'flow-mapping-malformed-entry',
+      file: 'model/flow-malformed.yaml',
+      content: 'items:\n  - {"id": "item-1", missing_colon_token}\n',
+    },
+    {
+      name: 'flow-mapping-multiline',
+      file: 'model/flow-multiline.yaml',
+      content: 'items:\n  - {"id": "item-1",\n    "name": "Multiline"}\n',
+    },
+    {
+      name: 'standalone-non-specific-tag-mapping',
+      file: 'model/non-specific-tag-map.yaml',
+      content: 'items:\n  - id: wf-bang\n    name: ! 123\n',
+    },
+    {
+      name: 'standalone-non-specific-tag-sequence',
+      file: 'model/non-specific-tag-seq.yaml',
+      content: 'items:\n  - ! 123\n',
+    },
+    {
+      name: 'standalone-non-specific-tag-flow-seq',
+      file: 'model/non-specific-tag-flow-seq.yaml',
+      content: 'items:\n  - id: wf-bang-arr\n    tags: [! 123]\n',
+    },
+    {
+      name: 'standalone-non-specific-tag-flow-map',
+      file: 'model/non-specific-tag-flow-map.yaml',
+      content: 'items:\n  - {"id": "wf-bang-map", "name": ! 123}\n',
+    },
+    {
+      name: 'standalone-non-specific-tag-flow-map-spaced-colon',
+      file: 'model/non-specific-tag-flow-spaced.yaml',
+      content: 'items:\n  - {"id": "wf-bang-spaced", "name" :! 123}\n',
+    },
+    {
+      name: 'dotted-local-tag-flow-map',
+      file: 'model/dotted-tag-flow.yaml',
+      content: 'items:\n  - {"id": "wf-dotted-tag", "name": !team.name 123}\n',
+    },
+  ];
+
+  for (const tc of cases) {
+    writeFileSync(join(root, tc.file), tc.content, 'utf8');
+    await assert.rejects(
+      () =>
+        applyModelBatch(root, {
+          file: tc.file,
+          payload: { items: [{ id: 'wf-new', kind: 'workflow', name: 'New' }] },
+        }),
+      (err) => err.code === 'kb_yaml_unsupported' && /kb_yaml_unsupported/.test(err.message),
+      `${tc.name} must be refused with kb_yaml_unsupported`,
+    );
+    assert.equal(
+      readFileSync(join(root, tc.file), 'utf8'),
+      tc.content,
+      `${tc.name} original bytes must remain completely untouched`,
+    );
+  }
+
+  // S13 regression: unquoted plain scalars with mid-scalar `&Development`, `Research, &Development`, `Research [Planning, &Development]`, and `*factor` parse and round-trip cleanly!
+  const midScalarFile = 'model/mid-scalar.yaml';
+  const midScalarYaml = [
+    'items:',
+    '  - id: wf-rnd',
+    '    kind: workflow',
+    '    name: Research [Planning, &Development]',
+    '    summary: Research, &Development *multiplier & !optionalFlag',
+    '',
+  ].join('\n');
+  writeFileSync(join(root, midScalarFile), midScalarYaml, 'utf8');
+  const parsedMidScalar = parseModelYaml(midScalarYaml);
+  assert.equal(parsedMidScalar.items[0].name, 'Research [Planning, &Development]');
+  assert.equal(parsedMidScalar.items[0].summary, 'Research, &Development *multiplier & !optionalFlag');
+  const roundTripMid = await applyModelBatch(root, {
+    file: midScalarFile,
+    payload: {
+      items: [{ id: 'wf-rnd-2', kind: 'workflow', name: 'Follow-up' }],
+    },
+  });
+  assert.equal(roundTripMid.ok, true);
+  const reloadedMid = parseModelYaml(readFileSync(join(root, midScalarFile), 'utf8'));
+  assert.equal(reloadedMid.items.find((i) => i.id === 'wf-rnd').name, 'Research [Planning, &Development]');
+  assert.equal(reloadedMid.items.find((i) => i.id === 'wf-rnd').summary, 'Research, &Development *multiplier & !optionalFlag');
+
+  // Quoted strings containing &, *, <<:, !! and logical && expressions remain valid.
+  const ok = await applyModelBatch(root, {
+    file: 'model/safe-chars.yaml',
+    payload: {
+      items: [
+        {
+          id: 'wf-safe',
+          kind: 'workflow',
+          name: 'R&D & *alias <<: !!str check',
+          summary: 'order.status == Pending && !intakeFailed',
+        },
+      ],
+    },
+  });
+  assert.equal(ok.ok, true);
+});
+
+test('S3: apply validates field types and STRICT reference targets against proposed graph before writing', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-s3-validation-');
+  mkdirSync(join(root, 'concepts'), { recursive: true });
+  writeFileSync(join(root, 'concepts/customer.md'), '---\nid: c-customer\nname: Customer\n---\n# Customer\n');
+
+  // Seed valid item
+  await applyModelBatch(root, {
+    file: 'model/domain.yaml',
+    payload: {
+      items: [{ id: 'wf-base', kind: 'workflow', name: 'Base Workflow' }],
+    },
+  });
+  const beforeBytes = readFileSync(join(root, 'model/domain.yaml'), 'utf8');
+
+  // Field type violations
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/domain.yaml',
+        payload: { items: [{ id: 'step-bad-order', kind: 'step', order: '1' }] },
+      }),
+    /kb_invalid_field_type.*order/,
+  );
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/domain.yaml',
+        payload: { items: [{ id: true, kind: 'workflow' }] },
+      }),
+    /kb_invalid_field_type.*id/,
+  );
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/domain.yaml',
+        payload: { attributes: [{ id: 'attr-1', name: 'email', nullable: 'false' }] },
+      }),
+    /kb_invalid_field_type.*nullable/,
+  );
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/domain.yaml',
+        payload: { items: [{ id: 'wf-bad-tags', kind: 'workflow', tags: 'not-an-array' }] },
+      }),
+    /kb_invalid_field_type.*tags/,
+  );
+
+  // Dangling STRICT reference fails with kb_ref_unresolved naming record ID, field, and missing target
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/domain.yaml',
+        payload: {
+          claims: [
+            {
+              id: 'cl-dangling',
+              kind: 'relation',
+              predicate: 'supports',
+              subjects: ['wf-base'],
+              objects: ['missing-target-999'],
+            },
+          ],
+        },
+      }),
+    (err) =>
+      err.code === 'kb_ref_unresolved' &&
+      /cl-dangling/.test(err.message) &&
+      /objects/.test(err.message) &&
+      /missing-target-999/.test(err.message),
+  );
+
+  // File must remain untouched after failed validations
+  assert.equal(readFileSync(join(root, 'model/domain.yaml'), 'utf8'), beforeBytes);
+
+  // Valid Markdown $fileStem reference + intra-batch target succeeds
+  const valid = await applyModelBatch(root, {
+    file: 'model/domain.yaml',
+    payload: {
+      items: [{ id: 'step-valid', kind: 'step', name: 'Valid Step', order: 1, parent: ['wf-base'], concept: ['customer'] }],
+      attributes: [{ id: 'attr-cust-id', name: 'customer_id', nullable: false, owner: ['customer'] }],
+      claims: [{ id: 'cl-ok', kind: 'assertion', headline: 'Grounded', subjects: ['step-valid'], evidence: ['c-customer'] }],
+    },
+  });
+  assert.equal(valid.ok, true);
+  assert.equal(valid.inserted, 3);
+});
+
+test('S3 regression: STRICT refs enforce exact keys (no path stripping), target types, and Markdown ambiguity', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-s3-strict-');
+  mkdirSync(join(root, 'sources'), { recursive: true });
+  mkdirSync(join(root, 'artifacts'), { recursive: true });
+
+  writeFileSync(join(root, 'sources/evidence.md'), '---\nid: s-evidence\n---\n# Evidence\n');
+  writeFileSync(join(root, 'sources/dup-stem.md'), '---\nid: s-dup-1\n---\n# Dup 1\n');
+  writeFileSync(join(root, 'artifacts/dup-stem.md'), '---\nid: art-dup-2\n---\n# Dup 2\n');
+
+  await applyModelBatch(root, {
+    file: 'model/strict.yaml',
+    payload: {
+      items: [
+        { id: 'beh-1', kind: 'behavior', name: 'Checkout Behavior' },
+        { id: 'st-open', kind: 'state', name: 'Open' },
+        { id: 'st-done', kind: 'state', name: 'Done' },
+      ],
+      rules: [{ id: 'rule-1', ruleKind: 'invariant', title: 'No negative total' }],
+    },
+  });
+  const beforeBytes = readFileSync(join(root, 'model/strict.yaml'), 'utf8');
+
+  // (a) File path `sources/evidence.md` must NOT be stripped to `evidence` — rejected with kb_ref_unresolved.
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/strict.yaml',
+        payload: {
+          claims: [
+            {
+              id: 'cl-path-ref',
+              kind: 'assertion',
+              headline: 'Path instead of key',
+              subjects: ['beh-1'],
+              evidence: ['sources/evidence.md'],
+            },
+          ],
+        },
+      }),
+    (err) => err.code === 'kb_ref_unresolved' && /sources\/evidence\.md/.test(err.message),
+  );
+
+  // (b) Pointing `behavior` (KbItem-only) at a KbRule ID must be rejected with kb_ref_unresolved.
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/strict.yaml',
+        payload: {
+          transitions: [
+            {
+              id: 'tr-wrong-type',
+              transitionKind: 'state_transition',
+              name: 'Bad Behavior Target',
+              behavior: ['rule-1'],
+              fromState: ['st-open'],
+              toState: ['st-done'],
+            },
+          ],
+        },
+      }),
+    (err) => err.code === 'kb_ref_unresolved' && /behavior/.test(err.message) && /KbItem/.test(err.message),
+  );
+
+  // (c) Ambiguous Markdown `$fileStem` across two spine files must be rejected with kb_ref_ambiguous.
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/strict.yaml',
+        payload: {
+          claims: [
+            {
+              id: 'cl-ambig-stem',
+              kind: 'assertion',
+              headline: 'Ambiguous stem target',
+              subjects: ['beh-1'],
+              evidence: ['dup-stem'],
+            },
+          ],
+        },
+      }),
+    (err) => err.code === 'kb_ref_ambiguous' && /dup-stem/.test(err.message),
+  );
+
+  // File must remain completely untouched after all rejections.
+  assert.equal(readFileSync(join(root, 'model/strict.yaml'), 'utf8'), beforeBytes);
+
+  // Exact unique $fileStem (`evidence`) and unique frontmatter `id` (`s-dup-1`) both succeed.
+  const ok = await applyModelBatch(root, {
+    file: 'model/strict.yaml',
+    payload: {
+      claims: [
+        {
+          id: 'cl-exact-stem',
+          kind: 'assertion',
+          headline: 'Exact stem target',
+          subjects: ['beh-1'],
+          evidence: ['evidence', 's-dup-1'],
+        },
+      ],
+    },
+  });
+  assert.equal(ok.ok, true);
+});
+
+test('S3 Round 3 regression: strict Markdown resolution checks $fileStem before frontmatter id/aoId (matching Rhizome)', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-s3-precedence-');
+  mkdirSync(join(root, 'sources'), { recursive: true });
+  mkdirSync(join(root, 'concepts'), { recursive: true });
+
+  // Note A has file stem `shared-key`; Note B has frontmatter `id: shared-key` (and belongs to beta!).
+  writeFileSync(
+    join(root, 'sources/shared-key.md'),
+    '---\nid: s-stem-winner\nproducts: [alpha]\n---\n# Shared Key Stem\n',
+  );
+  writeFileSync(
+    join(root, 'sources/other-note.md'),
+    '---\nid: shared-key\nproducts: [beta]\n---\n# Other Note With Same Frontmatter ID\n',
+  );
+
+  // Concept-only precedence: Concept A has stem `billing`, Concept B has id `billing`.
+  writeFileSync(
+    join(root, 'concepts/billing.md'),
+    '---\nid: c-billing-stem\nproducts: [alpha]\n---\n# Billing Stem\n',
+  );
+  writeFileSync(
+    join(root, 'concepts/other-billing.md'),
+    '---\nid: billing\nproducts: [beta]\n---\n# Other Billing\n',
+  );
+
+  // True $fileStem collision across two spine notes (`sources/dup.md` and `concepts/dup.md`).
+  writeFileSync(join(root, 'sources/dup.md'), '---\nid: s-dup-src\n---\n# Dup Source\n');
+  writeFileSync(join(root, 'concepts/dup.md'), '---\nid: c-dup-concept\n---\n# Dup Concept\n');
+
+  // Referencing `shared-key` (KbEndpoint) and `billing` (Concept-only) from Alpha must resolve
+  // the Alpha $fileStem notes first — NOT fail with kb_ref_ambiguous and NOT pick the Beta aoId notes!
+  const ok = await applyModelBatch(root, {
+    file: 'products/alpha/model/precedence.yaml',
+    payload: {
+      items: [
+        {
+          id: 'wf-billing',
+          kind: 'workflow',
+          name: 'Billing Flow',
+          concept: ['billing'],
+        },
+      ],
+      claims: [
+        {
+          id: 'cl-stem-first',
+          kind: 'assertion',
+          headline: 'Resolves $fileStem before frontmatter aoId',
+          subjects: ['wf-billing'],
+          evidence: ['shared-key'],
+        },
+      ],
+    },
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.inserted, 2);
+
+  // Two notes sharing the same `$fileStem` (`sources/dup.md` + `concepts/dup.md`) still fail with kb_ref_ambiguous!
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'products/alpha/model/precedence.yaml',
+        payload: {
+          claims: [
+            {
+              id: 'cl-dup-stem',
+              kind: 'assertion',
+              headline: 'Ambiguous fileStem',
+              subjects: ['wf-billing'],
+              evidence: ['dup'],
+            },
+          ],
+        },
+      }),
+    (err) => err.code === 'kb_ref_ambiguous' && /dup/.test(err.message),
+  );
+});
+
+test('S5: apply rejects cross-product references from account-level tagged claims to disjoint product records', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-s5-scope-');
+  await applyModelBatch(root, {
+    file: 'products/beta/model/core.yaml',
+    payload: {
+      items: [{ id: 'beta-only-svc', kind: 'component', name: 'Beta Only' }],
+    },
+  });
+  await applyModelBatch(root, {
+    file: 'model/items.yaml',
+    payload: {
+      items: [
+        { id: 'acct-beta-svc', kind: 'component', name: 'Account Beta Component', products: ['beta'] },
+        { id: 'acct-shared-svc', kind: 'component', name: 'Shared Component', products: ['*'] },
+      ],
+    },
+  });
+
+  // Alpha-tagged claim in account-level model/claims.yaml referencing products/beta/model record -> REJECTED
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/claims.yaml',
+        payload: {
+          claims: [
+            {
+              id: 'cl-alpha-bad-1',
+              kind: 'assertion',
+              headline: 'Alpha claim leaking into Beta path record',
+              products: ['alpha'],
+              subjects: ['beta-only-svc'],
+            },
+          ],
+        },
+      }),
+    /kb_cross_product_ref/,
+  );
+
+  // Alpha-tagged claim in account-level model/claims.yaml referencing Beta-tagged account record -> REJECTED
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/claims.yaml',
+        payload: {
+          claims: [
+            {
+              id: 'cl-alpha-bad-2',
+              kind: 'assertion',
+              headline: 'Alpha claim leaking into Beta tagged record',
+              products: ['alpha'],
+              subjects: ['acct-beta-svc'],
+            },
+          ],
+        },
+      }),
+    /kb_cross_product_ref/,
+  );
+
+  // Alpha-tagged claim referencing shared record -> ALLOWED
+  const okShared = await applyModelBatch(root, {
+    file: 'model/claims.yaml',
+    payload: {
+      claims: [
+        {
+          id: 'cl-alpha-good',
+          kind: 'assertion',
+          headline: 'Alpha claim on shared component',
+          products: ['alpha'],
+          subjects: ['acct-shared-svc'],
+        },
+      ],
+    },
+  });
+  assert.equal(okShared.ok, true);
+
+  // S5 regression: persisted selection.json (`product: "alpha"`) scopes untagged account-level writes even when --product is omitted.
+  mkdirSync(join(root, '.rhizome/modules/ao-kb/bindings'), { recursive: true });
+  writeFileSync(
+    join(root, '.rhizome/modules/ao-kb/bindings/selection.json'),
+    JSON.stringify({ formatVersion: 1, product: 'alpha' }),
+  );
+
+  // Untagged claim in model/claims.yaml referencing Beta path record -> REJECTED without passing `product`.
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/claims.yaml',
+        payload: {
+          claims: [
+            {
+              id: 'cl-untagged-beta-path',
+              kind: 'assertion',
+              headline: 'Untagged claim leaking into Beta path record under persisted Alpha selection',
+              subjects: ['beta-only-svc'],
+            },
+          ],
+        },
+      }),
+    (err) => err.code === 'kb_cross_product_ref' && /kb_cross_product_ref/.test(err.message),
+  );
+
+  // Untagged claim in model/claims.yaml referencing Beta-tagged account record -> REJECTED without passing `product`.
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/claims.yaml',
+        payload: {
+          claims: [
+            {
+              id: 'cl-untagged-beta-tag',
+              kind: 'assertion',
+              headline: 'Untagged claim leaking into Beta tagged record under persisted Alpha selection',
+              subjects: ['acct-beta-svc'],
+            },
+          ],
+        },
+      }),
+    (err) => err.code === 'kb_cross_product_ref' && /kb_cross_product_ref/.test(err.message),
+  );
+
+  // Untagged claim referencing shared record under persisted Alpha selection -> ALLOWED.
+  const okUntaggedShared = await applyModelBatch(root, {
+    file: 'model/claims.yaml',
+    payload: {
+      claims: [
+        {
+          id: 'cl-untagged-shared-ok',
+          kind: 'assertion',
+          headline: 'Untagged claim on shared component under persisted Alpha selection',
+          subjects: ['acct-shared-svc'],
+        },
+      ],
+    },
+  });
+  assert.equal(okUntaggedShared.ok, true);
+});
+
+test('S7: modeling.ts readPersistedProductContext and buildScopedInvariantCoverage scope rules by persisted selection.json', async () => {
+  const alphaFiles = {
+    [modelingTs.PERSISTED_SELECTION_PATH]: JSON.stringify({ formatVersion: 1, product: 'alpha' }),
+    [modelingTs.PERSISTED_KNOWLEDGE_MANIFEST_PATH]: JSON.stringify({
+      status: 'ready',
+      context: { product: 'alpha', products: ['alpha', 'beta'] },
+    }),
+    [modelingTs.VAULT_CONFIG_PATH]: '---\nproducts: [alpha, beta]\n---\n',
+  };
+  const alphaCtx = await modelingTs.readPersistedProductContext(async (p) => alphaFiles[p]);
+  assert.equal(alphaCtx.selectedProduct, 'alpha');
+  assert.deepEqual(alphaCtx.registeredProducts, ['alpha', 'beta']);
+
+  const scoped = modelingTs.buildScopedInvariantCoverage(
+    {
+      kbRule: [
+        { aoId: 'rule-alpha', ruleKind: 'invariant', title: 'Alpha rule', notePath: 'products/alpha/model/rules.yaml', appliesToSurfaceKinds: ['api'] },
+        { aoId: 'rule-beta', ruleKind: 'invariant', title: 'Beta secret rule', notePath: 'products/beta/model/rules.yaml', appliesToSurfaceKinds: ['api'] },
+        { aoId: 'rule-beta-tag', ruleKind: 'invariant', title: 'Beta tagged rule', notePath: 'model/rules.yaml', products: ['beta'], appliesToSurfaceKinds: ['api'] },
+      ],
+      components: [
+        { aoId: 'comp-alpha', kind: 'component', name: 'Alpha API', surfaceKind: 'api', enforcesIds: ['rule-alpha'], notePath: 'products/alpha/model/items.yaml' },
+        { aoId: 'comp-beta', kind: 'component', name: 'Beta API', surfaceKind: 'api', enforcesIds: ['rule-beta'], notePath: 'products/beta/model/items.yaml' },
+      ],
+      kbTransition: [],
+      kbCheck: [],
+      kbClaim: [],
+    },
+    alphaCtx,
+  );
+  assert.equal(scoped.hasRules, true);
+  assert.deepEqual(scoped.data.rows.map((r) => r.ruleId), ['rule-alpha']);
+
+  // Native mode or absent selection.json -> selectedProduct is null (admits all)
+  const nativeCtx = await modelingTs.readPersistedProductContext(async (p) =>
+    p === modelingTs.PERSISTED_SELECTION_PATH ? JSON.stringify({ mode: 'native', product: null }) : undefined,
+  );
+  assert.equal(nativeCtx.selectedProduct, null);
+  assert.deepEqual(nativeCtx.registeredProducts, []);
+
+  const missingCtx = await modelingTs.readPersistedProductContext(async () => undefined);
+  assert.equal(missingCtx.selectedProduct, null);
+  assert.deepEqual(missingCtx.registeredProducts, []);
+});
+
+test('S8: supersede fails cleanly when --old is not in --file or --new is missing, leaving files untouched', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-s8-supersede-');
+  await applyModelBatch(root, {
+    file: 'model/file-a.yaml',
+    payload: {
+      items: [{ id: 'wf-1', kind: 'workflow', name: 'Flow' }],
+      claims: [{ id: 'cl-in-a', kind: 'assertion', headline: 'Claim A', status: 'active', subjects: ['wf-1'] }],
+    },
+  });
+  await applyModelBatch(root, {
+    file: 'model/file-b.yaml',
+    payload: {
+      claims: [{ id: 'cl-in-b', kind: 'assertion', headline: 'Claim B', status: 'active', subjects: ['wf-1'] }],
+    },
+  });
+
+  const beforeA = readFileSync(join(root, 'model/file-a.yaml'), 'utf8');
+  const beforeB = readFileSync(join(root, 'model/file-b.yaml'), 'utf8');
+
+  // --old lives in file-a, not file-b -> must fail with kb_supersede_missing_old
+  await assert.rejects(
+    () =>
+      supersedeClaim(root, {
+        file: 'model/file-b.yaml',
+        oldId: 'cl-in-a',
+        newId: 'cl-in-b',
+      }),
+    (err) => err.code === 'kb_supersede_missing_old' && /kb_supersede_missing_old/.test(err.message),
+  );
+
+  // --new does not exist in vault graph -> must fail with kb_supersede_missing_new
+  await assert.rejects(
+    () =>
+      supersedeClaim(root, {
+        file: 'model/file-a.yaml',
+        oldId: 'cl-in-a',
+        newId: 'cl-nonexistent',
+      }),
+    (err) => err.code === 'kb_supersede_missing_new' && /kb_supersede_missing_new/.test(err.message),
+  );
+
+  // Self-superseding (--old === --new) -> must fail immediately with kb_supersede_same_id
+  await assert.rejects(
+    () =>
+      supersedeClaim(root, {
+        file: 'model/file-a.yaml',
+        oldId: 'cl-in-a',
+        newId: 'cl-in-a',
+      }),
+    (err) => err.code === 'kb_supersede_same_id' && /kb_supersede_same_id/.test(err.message),
+  );
+
+  // Also verify via CLI invocation with --old clm-1 --new clm-1
+  assert.throws(
+    () =>
+      execFileSync(
+        process.execPath,
+        [kbGraphScript, 'supersede', '--root', root, '--file', 'model/file-a.yaml', '--old', 'clm-1', '--new', 'clm-1'],
+        { encoding: 'utf8', stdio: 'pipe' },
+      ),
+    (err) => err.status === 1 && JSON.parse(err.stdout).code === 'kb_supersede_same_id',
+  );
+
+  assert.equal(readFileSync(join(root, 'model/file-a.yaml'), 'utf8'), beforeA);
+  assert.equal(readFileSync(join(root, 'model/file-b.yaml'), 'utf8'), beforeB);
+});
+
+test('S9: semantic-only inquire.js falls back to lexical text query with supplied terms and never returns unrelated browse rows', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-s9-inquire-');
+  cpSync(new URL('lib/', readsDir), join(root, '.rhizome/modules/ao-kb/scripts/reads/lib'), {
+    recursive: true,
+  });
+  cpSync(scriptLibDir, join(root, '.rhizome/modules/ao-kb/scripts/lib'), { recursive: true });
+  cpSync(viewsLibDir, join(root, '.rhizome/modules/ao-kb/views/knowledge/lib'), { recursive: true });
+  mkdirSync(join(root, '.rhizome/modules/ao-kb/bindings'), { recursive: true });
+  writeFileSync(
+    join(root, '.rhizome/modules/ao-kb/bindings/selection.json'),
+    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
+  );
+
+  const seenQueries = [];
+  const mockData = {
+    kbItem: [
+      { aoId: 'wf-idempotency', kind: 'workflow', name: 'Idempotency Retry Flow', notePath: 'model/pay.yaml', products: [] },
+      { aoId: 'wf-unrelated', kind: 'workflow', name: 'Office Lunch Menu', notePath: 'model/misc.yaml', products: [] },
+    ],
+    kbClaim: [],
+    kbRule: [],
+    kbAttribute: [],
+    kbTransition: [],
+    kbCheck: [],
+    assertion: [],
+    concept: [],
+    source: [],
+    artifact: [],
+  };
+
+  const rzm = {
+    async ontologyQuery({ query }) {
+      seenQueries.push(query);
+      if (query.includes('__type(name: "KbGraphRecord")')) {
+        return { ok: true, payload: { data: { __type: { possibleTypes: [] } } } };
+      }
+      if (query.includes('semantic:')) {
+        return { ok: true, payload: { errors: [{ message: 'semantic embeddings unavailable' }] } };
+      }
+      const rootMatch = /\br:\s*(\w+)\(([^)]*)\)/.exec(query);
+      if (!rootMatch) return { ok: true, payload: { data: {} } };
+      const rootName = rootMatch[1];
+      const argsStr = rootMatch[2];
+      let rows = [...(mockData[rootName] ?? [])];
+      const textMatch = /text:\s*"([^"]+)"/.exec(argsStr);
+      if (textMatch) {
+        const needle = textMatch[1].toLowerCase();
+        rows = rows.filter((r) => JSON.stringify(r).toLowerCase().includes(needle));
+      }
+      return {
+        ok: true,
+        payload: {
+          data: { r: rows },
+          extensions: { typedRoots: { r: { status: 'complete', hasMore: false } } },
+        },
+      };
+    },
+  };
+
+  const runRead = async (inputObj) => {
+    const code = readFileSync(new URL('inquire.js', readsDir), 'utf8');
+    return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
+  };
+
+  const prevCwd = process.cwd();
+  process.chdir(root);
+  try {
+    // 1. Semantic-only string/array -> lexical-fallback with supplied terms (NO unrelated browse rows!)
+    const fallbackRes = await runRead({ semantic: ['idempotency', 'retry'], roots: ['kbItem'] });
+    assert.equal(fallbackRes.recallMode, 'lexical-fallback');
+    assert.ok(fallbackRes.semanticFallbackReason);
+    assert.deepEqual(fallbackRes.byRoot.kbItem.map((r) => r.aoId), ['wf-idempotency']);
+    assert.ok(
+      seenQueries.some((q) => q.includes('kbItem(first: 25, text: "idempotency retry")')),
+      'must query text: with joined semantic terms',
+    );
+
+    // 2. Semantic: true with no terms and no text -> unavailable, zero browse rows
+    seenQueries.length = 0;
+    const emptySemanticRes = await runRead({ semantic: true, roots: ['kbItem'] });
+    assert.equal(emptySemanticRes.recallMode, 'unavailable');
+    assert.equal(emptySemanticRes.totalHits, 0);
+    assert.deepEqual(emptySemanticRes.byRoot.kbItem, []);
+    assert.equal(
+      seenQueries.some((q) => q.includes('kbItem(')),
+      false,
+      'must not run unfiltered browse query when semantic terms are empty',
+    );
+  } finally {
+    process.chdir(prevCwd);
+  }
+});
+
+test('S10: apply, link, and supersede reject paths outside model/ and .yml files with kb_invalid_model_path', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-s10-path-');
+
+  for (const badFile of ['notes/foo.yaml', 'model/foo.yml', 'products/alpha/notes/foo.yaml', 'products/alpha/model/foo.yml']) {
+    await assert.rejects(
+      () =>
+        applyModelBatch(root, {
+          file: badFile,
+          payload: { items: [{ id: 'wf-1', kind: 'workflow', name: 'Bad' }] },
+        }),
+      (err) => err.code === 'kb_invalid_model_path' && /kb_invalid_model_path/.test(err.message),
+      `apply must reject ${badFile}`,
+    );
+
+    await assert.rejects(
+      () =>
+        linkModelNodes(root, {
+          file: badFile,
+          id: 'cl-1',
+          from: 'a',
+          predicate: 'supports',
+          to: 'b',
+        }),
+      /kb_invalid_model_path/,
+      `link must reject ${badFile}`,
+    );
+
+    await assert.rejects(
+      () =>
+        supersedeClaim(root, {
+          file: badFile,
+          oldId: 'cl-old',
+          newId: 'cl-new',
+        }),
+      /kb_invalid_model_path/,
+      `supersede must reject ${badFile}`,
+    );
+  }
+});

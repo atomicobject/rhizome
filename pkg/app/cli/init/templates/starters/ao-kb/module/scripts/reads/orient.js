@@ -21,10 +21,11 @@ const query = async text => {
 };
 
 // Knowledge roots answer, and the probe says whether semantic recall is available.
-const [probe, semantic, kinds] = await Promise.all([
+const [probe, semantic, kinds, graphTypes] = await Promise.all([
   query('{ assertion(first: 1) { path } }'),
   query('{ assertion(first: 1, semantic: ["orientation probe"]) { path } }'),
   query('{ __type(name: "AOKBModelRecord") { possibleTypes { name } } }'),
+  query('{ __type(name: "KbGraphRecord") { possibleTypes { name } } }'),
 ]);
 
 // Generated names escape punctuation as _<hex>_ (_2d_ is "-", _5f_ is "_").
@@ -40,7 +41,21 @@ for (const { name } of kinds.data?.__type?.possibleTypes ?? []) {
   modelRoots.push(name[0].toLowerCase() + name.slice(1));
 }
 
-const knowledgeRoots = ['assertion', 'source', 'concept', 'artifact', 'mapOfContent', 'submission', 'curationDocument', 'conflictRegistry', 'conflictEntry'];
+const knowledgeRoots = [
+  'assertion', 'source', 'concept', 'artifact', 'mapOfContent', 'submission', 'curationDocument', 'conflictRegistry', 'conflictEntry',
+  'kbItem', 'kbClaim', 'kbRule', 'kbAttribute', 'kbTransition', 'kbCheck',
+];
+const knownRoots = new Set(knowledgeRoots);
+const projectGraphTypes = [];
+const projectGraphRoots = [];
+for (const { name } of graphTypes.data?.__type?.possibleTypes ?? []) {
+  const rootName = name[0].toLowerCase() + name.slice(1);
+  if (knownRoots.has(rootName)) continue;
+  knownRoots.add(rootName);
+  projectGraphTypes.push(name);
+  projectGraphRoots.push(rootName);
+}
+
 let totals;
 if (args.counts) {
   const count = async root => {
@@ -57,7 +72,7 @@ if (args.counts) {
     }
     return { total: n, coverage: status ?? 'unknown' };
   };
-  const roots = [...knowledgeRoots, ...modelRoots];
+  const roots = [...knowledgeRoots, ...projectGraphRoots, ...modelRoots];
   // The code-mode client queues a bounded number of calls; count a few roots at a time.
   const results = [];
   for (let i = 0; i < roots.length; i += 6) results.push(...await Promise.all(roots.slice(i, i + 6).map(count)));
@@ -68,13 +83,14 @@ const next = [];
 if (!probe.ok) next.push('Knowledge roots did not answer: run check.mjs and follow references/failures-and-freshness.md.');
 if (covered.status !== 'covered') next.push(`Answer ${covered.uncovered.join(', ')} through AO's own reads; Rhizome covers only ${scope.kind === 'marked-product' ? scope.products[0] : 'its admitted products'}.`);
 if (!semantic.ok) next.push('Semantic recall is unavailable: use text: on the same root (every word, ranked by score, combines with filters) and label recall lexical.');
-if (scope.schemaVersion < 8) next.push("AO's kb_query.py refuses this schemaVersion, so claim status is unknown; AO's migration is the way forward.");
+if (scope.mode !== 'native' && scope.schemaVersion !== null && scope.schemaVersion < 8) next.push("AO's kb_query.py refuses this schemaVersion, so claim status is unknown; AO's migration is the way forward.");
 
 return {
   scope: { ...scope, aoProducts, coverage: covered, aoEnvironmentHints: hints },
   knowledgeRootsAnswer: probe.ok,
   semanticSearch: semantic.ok ? 'available' : { unavailable: semantic.errors?.[0]?.message ?? semantic.stderr },
   modelKinds,
+  projectGraphTypes,
   modelRootRule: 'aOKBModel_<kind, every character outside [A-Za-z0-9] as _<hex>_>_<origin>',
   totals,
   next,

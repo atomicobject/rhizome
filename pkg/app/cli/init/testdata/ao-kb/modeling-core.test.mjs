@@ -1,0 +1,1084 @@
+import { test, describe } from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
+
+import {
+  CANONICAL_PREDICATES,
+  ITEM_KINDS,
+  CLAIM_KINDS,
+  RULE_KINDS,
+  CHECK_KINDS,
+  SEVERITY_RANK,
+  resolveRecordProductScope,
+  inSelectedProductScope,
+  buildWorkflowSwimlanes,
+  buildBehaviorGraph,
+  buildNativeSystemMap,
+  buildInvariantCoverageMatrix,
+  buildHypothesisArena,
+  buildLogicalDataModel,
+  buildThinIceReport,
+  buildJudgePacket,
+} from "../../templates/starters/ao-kb/module/scripts/lib/modeling-core.mjs";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const CORE_PATH = resolve(
+  __dirname,
+  "../../templates/starters/ao-kb/module/scripts/lib/modeling-core.mjs",
+);
+
+describe("modeling-core vocabulary and browser safety", () => {
+  test("exports the exact 20 canonical active-voice predicates and schema kind vocabularies", () => {
+    assert.deepEqual(CANONICAL_PREDICATES, [
+      "supports",
+      "challenges",
+      "contradicts",
+      "supersedes",
+      "refines",
+      "falsifies",
+      "annotates",
+      "blocks",
+      "resolves",
+      "chooses",
+      "rejects",
+      "competes_with",
+      "enforces",
+      "violates",
+      "depends_on",
+      "maps_to",
+      "owns",
+      "triggers",
+      "implements",
+      "verifies",
+    ]);
+    assert.equal(CANONICAL_PREDICATES.length, 20);
+    assert.ok(ITEM_KINDS.includes("workflow"));
+    assert.ok(ITEM_KINDS.includes("step"));
+    assert.ok(ITEM_KINDS.includes("component"));
+    assert.ok(CLAIM_KINDS.includes("tension"));
+    assert.ok(CLAIM_KINDS.includes("decision"));
+    assert.ok(RULE_KINDS.includes("invariant"));
+    assert.ok(CHECK_KINDS.includes("tla_proof"));
+    assert.ok(SEVERITY_RANK.critical > SEVERITY_RANK.high);
+    assert.ok(SEVERITY_RANK.high > SEVERITY_RANK.medium);
+    assert.ok(SEVERITY_RANK.medium > SEVERITY_RANK.low);
+  });
+
+  test("contains zero node:* imports so it remains browser-safe", async () => {
+    const source = await readFile(CORE_PATH, "utf8");
+    assert.equal(/from\s+["']node:/.test(source), false);
+    assert.equal(/require\s*\(\s*["']node:/.test(source), false);
+  });
+});
+
+describe("inSelectedProductScope", () => {
+  const registered = ["alpha", "beta"];
+
+  test("isolates products/<slug>/model/... paths from sibling products while admitting shared model/...", () => {
+    const alphaYaml = { aoId: "wf-a", notePath: "products/alpha/model/workflows.yaml" };
+    const betaYaml = { aoId: "wf-b", ref: { notePath: "products/beta/model/workflows.yaml" } };
+    const sharedYaml = { aoId: "wf-shared", notePath: "model/workflows.yaml" };
+
+    assert.equal(inSelectedProductScope(alphaYaml, "alpha", registered), true);
+    assert.equal(inSelectedProductScope(alphaYaml, "beta", registered), false);
+    assert.equal(inSelectedProductScope(betaYaml, "alpha", registered), false);
+    assert.equal(inSelectedProductScope(betaYaml, "beta", registered), true);
+    assert.equal(inSelectedProductScope(sharedYaml, "alpha", registered), true);
+    assert.equal(inSelectedProductScope(sharedYaml, "beta", registered), true);
+  });
+
+  test("recognizes <dir>/<slug>/... spine notes and products[] tags", () => {
+    const flatAlpha = { path: "assertions/alpha/a-1.md" };
+    const flatBeta = { path: "assertions/beta/a-2.md" };
+    const nestedArtifactBeta = { path: "artifacts/briefs/beta/launch.md" };
+    const taggedAlpha = { notePath: "model/rules.yaml", products: ["alpha"] };
+    const wildcardShared = { notePath: "model/rules.yaml", products: ["*"] };
+    const emptyTagsShared = { notePath: "model/rules.yaml", products: [] };
+
+    assert.equal(inSelectedProductScope(flatAlpha, "alpha", registered), true);
+    assert.equal(inSelectedProductScope(flatAlpha, "beta", registered), false);
+    assert.equal(inSelectedProductScope(flatBeta, "alpha", registered), false);
+    assert.equal(inSelectedProductScope(nestedArtifactBeta, "alpha", registered), false);
+    assert.equal(inSelectedProductScope(nestedArtifactBeta, "beta", registered), true);
+
+    assert.equal(inSelectedProductScope(taggedAlpha, "alpha", registered), true);
+    assert.equal(inSelectedProductScope(taggedAlpha, "beta", registered), false);
+    assert.equal(inSelectedProductScope(wildcardShared, "beta", registered), true);
+    assert.equal(inSelectedProductScope(emptyTagsShared, "beta", registered), true);
+
+    // Account-wide / unselected scope admits all records.
+    assert.equal(inSelectedProductScope(flatBeta, null, registered), true);
+    assert.equal(inSelectedProductScope(taggedAlpha, "*", registered), true);
+
+    assert.deepEqual(resolveRecordProductScope(flatAlpha, registered), {
+      kind: "product",
+      products: ["alpha"],
+      source: "path",
+    });
+  });
+});
+
+describe("buildWorkflowSwimlanes", () => {
+  test("groups steps, sorts by order then aoId, computes handoffs, and emits deterministic flags", () => {
+    const items = [
+      { aoId: "wf-intake", kind: "workflow", name: "Patient Intake", status: "active" },
+      { aoId: "comp-portal", kind: "component", name: "Patient Portal", surfaceKind: "ui" },
+      { aoId: "comp-ehr", kind: "component", name: "EHR Sync", surfaceKind: "api" },
+      // Authored out of order (order 3 before order 1) + duplicate order 2 to test NON_MONOTONIC_ORDER.
+      {
+        aoId: "step-3",
+        kind: "step",
+        name: "Sync chart",
+        order: 3,
+        parentIds: ["wf-intake"],
+        handledByIds: ["comp-ehr"],
+        enforcesIds: ["rule-hipaa"],
+      },
+      {
+        aoId: "step-1",
+        kind: "step",
+        name: "Submit form",
+        order: 1,
+        actor: "Patient",
+        parentIds: ["wf-intake"],
+        handledByIds: ["comp-portal"],
+      },
+      {
+        aoId: "step-2b",
+        kind: "step",
+        name: "Verify coverage",
+        order: 2,
+        parentIds: ["wf-intake"],
+        // Missing both actor and handledBy -> MISSING_ACTOR
+      },
+      {
+        aoId: "step-2a",
+        kind: "step",
+        name: "Triage intake",
+        order: 2,
+        actor: "Nurse",
+        parentIds: ["wf-intake"],
+        handledByIds: ["comp-ehr"],
+      },
+    ];
+
+    const claims = [
+      {
+        aoId: "cl-1",
+        kind: "assertion",
+        predicate: "supports",
+        subjectIds: ["step-1"],
+        provenanceSource: "s-interview-1",
+      },
+      {
+        aoId: "cl-2",
+        kind: "assertion",
+        predicate: "supports",
+        subjectIds: ["step-2a"],
+        evidenceIds: ["a-100"],
+      },
+      {
+        aoId: "cl-challenge",
+        kind: "tension",
+        predicate: "challenges",
+        severity: "high",
+        status: "open",
+        subjectIds: ["step-2a"],
+        headline: "Triage SLA disputed",
+      },
+    ];
+
+    const rules = [
+      { aoId: "rule-hipaa", ruleKind: "invariant", title: "PHI encrypted in transit", severity: "critical" },
+    ];
+
+    const result = buildWorkflowSwimlanes({ items, claims, rules });
+    assert.equal(result.workflows.length, 1);
+
+    const wf = result.workflows[0];
+    assert.deepEqual(
+      wf.steps.map((s) => s.id),
+      ["step-1", "step-2a", "step-2b", "step-3"],
+      "steps must be sorted deterministically by numeric order then aoId",
+    );
+
+    // Step 1 -> Step 2a crosses Patient -> Nurse and comp-portal -> comp-ehr.
+    const firstHandoff = wf.handoffs.find((h) => h.fromStepId === "step-1" && h.toStepId === "step-2a");
+    assert.ok(firstHandoff);
+    assert.equal(firstHandoff.crossActor, true);
+    assert.equal(firstHandoff.crossComponent, true);
+
+    // Step 3 attaches enforced rule.
+    const step3 = wf.steps.find((s) => s.id === "step-3");
+    assert.equal(step3.rules.length, 1);
+    assert.equal(step3.rules[0].aoId, "rule-hipaa");
+
+    // Flags emitted deterministically with rules cited.
+    const codes = new Set(result.flags.map((f) => f.code));
+    assert.ok(codes.has("UNGROUNDED_STEP"));
+    assert.ok(codes.has("MISSING_ACTOR"));
+    assert.ok(codes.has("CONTESTED_STEP"));
+    assert.ok(codes.has("NON_MONOTONIC_ORDER"));
+
+    const ungroundedSubjects = result.flags
+      .filter((f) => f.code === "UNGROUNDED_STEP")
+      .map((f) => f.subjectRef);
+    assert.deepEqual(ungroundedSubjects.sort(), ["step-2b", "step-3"]);
+
+    const missingActor = result.flags.find((f) => f.code === "MISSING_ACTOR");
+    assert.equal(missingActor.subjectRef, "step-2b");
+    assert.ok(missingActor.rule);
+
+    const contested = result.flags.find((f) => f.code === "CONTESTED_STEP");
+    assert.equal(contested.subjectRef, "step-2a");
+    assert.equal(contested.severity, "high");
+  });
+});
+
+describe("buildBehaviorGraph", () => {
+  test("detects orphan behavior nodes, unlinked invariants, stale/missing TLA+ proofs, and unguarded transitions", () => {
+    const items = [
+      {
+        aoId: "beh-lock",
+        kind: "behavior",
+        name: "Lease Lock Protocol",
+        formalSpecRefs: ["specs/LeaseLock.tla"],
+      },
+      { aoId: "st-free", kind: "state", name: "Free" },
+      { aoId: "st-held", kind: "state", name: "Held" },
+      { aoId: "ev-acquire", kind: "event", name: "AcquireRequested" },
+      { aoId: "st-orphan", kind: "state", name: "AbandonedState" },
+      {
+        aoId: "beh-clean",
+        kind: "behavior",
+        name: "Clean Verified Protocol",
+        formalSpecRefs: ["specs/Clean.tla"],
+      },
+      { aoId: "st-c1", kind: "state", name: "Idle" },
+      { aoId: "st-c2", kind: "state", name: "Done" },
+    ];
+
+    const transitions = [
+      {
+        aoId: "tr-acquire",
+        name: "Acquire lease",
+        behaviorIds: ["beh-lock"],
+        fromStateIds: ["st-free"],
+        eventIds: ["ev-acquire"],
+        toStateIds: ["st-held"],
+        guard: "holder == NONE", // Guard present without enforcesIds -> MISSING_GUARD_ENFORCEMENT
+      },
+      {
+        aoId: "tr-clean",
+        name: "Complete clean",
+        behaviorIds: ["beh-clean"],
+        fromStateIds: ["st-c1"],
+        toStateIds: ["st-c2"],
+        guard: "tokenValid",
+        enforcesIds: ["rule-enforced"],
+      },
+    ];
+
+    const rules = [
+      { aoId: "rule-enforced", ruleKind: "invariant", title: "Token valid", severity: "high" },
+      { aoId: "rule-unlinked", ruleKind: "invariant", title: "Mutual exclusion", severity: "critical" },
+    ];
+
+    const checks = [
+      {
+        aoId: "chk-tla-stale",
+        checkKind: "tla_proof",
+        title: "TLC LeaseLock",
+        evalStatus: "stale",
+        formalSpecRef: "specs/LeaseLock.tla",
+        subjectIds: ["beh-lock"],
+      },
+      {
+        aoId: "chk-tla-pass",
+        checkKind: "tla_proof",
+        title: "TLC Clean",
+        evalStatus: "passing",
+        formalSpecRef: "specs/Clean.tla",
+        subjectIds: ["beh-clean"],
+        verifiesIds: ["rule-enforced"],
+      },
+    ];
+
+    const graph = buildBehaviorGraph({ items, transitions, rules, checks });
+    assert.equal(graph.behaviors.length, 2);
+    assert.equal(graph.edges.length, 2);
+
+    const byCode = (code) => graph.flags.filter((f) => f.code === code);
+    assert.deepEqual(
+      byCode("ORPHAN_BEHAVIOR_NODE").map((f) => f.subjectRef),
+      ["st-orphan"],
+    );
+    assert.deepEqual(
+      byCode("UNLINKED_INVARIANT").map((f) => f.subjectRef),
+      ["rule-unlinked"],
+    );
+    assert.deepEqual(
+      byCode("MISSING_GUARD_ENFORCEMENT").map((f) => f.subjectRef),
+      ["tr-acquire"],
+    );
+
+    const staleSubjects = byCode("STALE_PROOF").map((f) => f.subjectRef).sort();
+    assert.deepEqual(staleSubjects, ["beh-lock", "chk-tla-stale"]);
+  });
+});
+
+describe("buildNativeSystemMap", () => {
+  test("groups components by surfaceKind and flags unconstrained MCP/agent, failing/unrun checks, and missing contract targets", () => {
+    const items = [
+      {
+        aoId: "comp-mcp-rogue",
+        kind: "component",
+        name: "Unconstrained MCP Server",
+        surfaceKind: "mcp_server",
+      },
+      {
+        aoId: "comp-agent-safe",
+        kind: "component",
+        name: "Guarded Triage Agent",
+        surfaceKind: "agent",
+        autonomy: "supervised",
+        enforcesIds: ["rule-1"],
+      },
+      {
+        aoId: "comp-api",
+        kind: "component",
+        name: "Booking API",
+        surfaceKind: "api",
+      },
+      {
+        aoId: "ctr-api-v1",
+        kind: "contract",
+        name: "POST /bookings",
+        parentIds: ["comp-api"],
+      },
+      {
+        aoId: "ctr-dangling",
+        kind: "contract",
+        name: "Orphan Webhook",
+        parentIds: ["comp-missing"],
+      },
+    ];
+
+    const rules = [{ aoId: "rule-1", ruleKind: "guardrail", title: "Human approval required", severity: "high" }];
+    const checks = [
+      {
+        aoId: "chk-pass",
+        checkKind: "eval",
+        title: "Agent guardrail eval",
+        evalStatus: "passing",
+        subjectIds: ["comp-agent-safe"],
+      },
+      {
+        aoId: "chk-fail",
+        checkKind: "integration_test",
+        title: "Booking API contract test",
+        evalStatus: "failing",
+        subjectIds: ["comp-api"],
+      },
+    ];
+    const claims = [
+      {
+        aoId: "spec-1",
+        kind: "specimen",
+        headline: "Sample JSON payload",
+        subjectIds: ["comp-api"],
+      },
+    ];
+    const attributes = [
+      { aoId: "attr-1", name: "booking_id", ownerIds: ["comp-api"] },
+    ];
+
+    const map = buildNativeSystemMap({ items, claims, rules, checks, attributes });
+    assert.deepEqual(Object.keys(map.surfaceGroups).sort(), ["agent", "api", "mcp_server"]);
+
+    const apiComp = map.components.find((c) => c.id === "comp-api");
+    assert.equal(apiComp.contracts.length, 1);
+    assert.equal(apiComp.specimens.length, 1);
+    assert.equal(apiComp.attributes.length, 1);
+
+    const byCode = (code) => map.flags.filter((f) => f.code === code);
+    assert.deepEqual(
+      byCode("UNCONSTRAINED_AGENT_OR_MCP").map((f) => f.subjectRef),
+      ["comp-mcp-rogue"],
+    );
+    assert.deepEqual(
+      byCode("FAILING_OR_UNRUN_CHECK").map((f) => f.subjectRef),
+      ["chk-fail"],
+    );
+    assert.deepEqual(
+      byCode("MISSING_CONTRACT_TARGET").map((f) => f.subjectRef),
+      ["ctr-dangling"],
+    );
+  });
+});
+
+describe("buildInvariantCoverageMatrix", () => {
+  test("classifies rules as covered, partial, uncovered, and violated across surfaces and supports filtering", () => {
+    const items = [
+      { aoId: "c-ui", kind: "component", name: "Web UI", surfaceKind: "ui", enforcesIds: ["r-covered", "r-partial", "r-violated"] },
+      { aoId: "c-api", kind: "component", name: "REST API", surfaceKind: "api", enforcesIds: ["r-covered"] },
+      { aoId: "c-mcp", kind: "component", name: "MCP Server", surfaceKind: "mcp_server" },
+    ];
+    const transitions = [
+      { aoId: "tr-1", name: "Check policy", handledByIds: ["c-mcp"], enforcesIds: ["r-covered"] },
+    ];
+    const rules = [
+      {
+        aoId: "r-covered",
+        ruleKind: "invariant",
+        title: "Tenant isolation",
+        severity: "critical",
+        appliesToSurfaceKinds: ["ui", "api", "mcp_server"],
+      },
+      {
+        aoId: "r-partial",
+        ruleKind: "invariant",
+        title: "Rate limit",
+        severity: "high",
+        appliesToSurfaceKinds: ["ui", "api"],
+      },
+      {
+        aoId: "r-uncovered",
+        ruleKind: "hard_requirement",
+        title: "Audit log immutable",
+        severity: "high",
+        appliesToSurfaceKinds: ["api", "mcp_server"],
+      },
+      {
+        aoId: "r-violated",
+        ruleKind: "invariant",
+        title: "No PII in URL",
+        severity: "critical",
+        appliesToSurfaceKinds: ["ui"],
+      },
+    ];
+    const checks = [
+      { aoId: "chk-tenant", checkKind: "integration_test", evalStatus: "passing", verifiesIds: ["r-covered"] },
+    ];
+    const claims = [
+      {
+        aoId: "cl-viol",
+        kind: "assertion",
+        predicate: "violates",
+        subjectIds: ["c-ui"],
+        objectIds: ["r-violated"],
+        headline: "SSN passed in query string",
+      },
+    ];
+
+    const matrix = buildInvariantCoverageMatrix({ rules, items, transitions, checks, claims });
+    assert.deepEqual(matrix.summary, {
+      total: 4,
+      covered: 1,
+      partial: 1,
+      uncovered: 1,
+      violated: 1,
+      unverifiedByChecksCount: 3,
+    });
+
+    const row = (id) => matrix.rows.find((r) => r.ruleId === id);
+    assert.equal(row("r-covered").coverageStatus, "covered");
+    assert.deepEqual(row("r-covered").missingSurfaces, []);
+    assert.equal(row("r-covered").unverifiedByChecks, false);
+
+    assert.equal(row("r-partial").coverageStatus, "partial");
+    assert.deepEqual(row("r-partial").missingSurfaces, ["api"]);
+    assert.equal(row("r-partial").unverifiedByChecks, true);
+
+    assert.equal(row("r-uncovered").coverageStatus, "uncovered");
+    assert.deepEqual(row("r-uncovered").missingSurfaces, ["api", "mcp_server"]);
+
+    assert.equal(row("r-violated").coverageStatus, "violated");
+    assert.equal(row("r-violated").violatingClaims.length, 1);
+
+    // Filter by ruleKind and severity.
+    const criticalOnly = buildInvariantCoverageMatrix(
+      { rules, items, transitions, checks, claims },
+      { severity: "critical", ruleKind: "invariant" },
+    );
+    assert.deepEqual(
+      criticalOnly.rows.map((r) => r.ruleId),
+      ["r-covered", "r-violated"],
+    );
+  });
+});
+
+describe("buildHypothesisArena", () => {
+  test("detects duplicate-origin inflation and premature commitment on open high-severity tension", () => {
+    const items = [
+      { aoId: "opt-a", kind: "option", name: "Event Sourcing", subkind: "storage-arch" },
+      { aoId: "opt-b", kind: "option", name: "CRUD + Audit Table", subkind: "storage-arch" },
+    ];
+    const claims = [
+      {
+        aoId: "c-sup-1",
+        kind: "hypothesis",
+        optionGroup: "storage-arch",
+        predicate: "supports",
+        subjectIds: ["opt-a"],
+        provenanceSource: "s-workshop-1",
+        headline: "Replayability helps debugging",
+      },
+      {
+        aoId: "c-sup-2",
+        kind: "hypothesis",
+        optionGroup: "storage-arch",
+        predicate: "supports",
+        subjectIds: ["opt-a"],
+        provenanceSource: "s-workshop-1", // Same origin -> DUPLICATE_ORIGIN_INFLATION
+        headline: "Full audit trail out of box",
+      },
+      {
+        aoId: "c-sup-3",
+        kind: "hypothesis",
+        optionGroup: "storage-arch",
+        predicate: "supports",
+        subjectIds: ["opt-a"],
+        provenanceSource: "s-bench-2",
+        headline: "Write throughput benchmark passes",
+      },
+      {
+        aoId: "c-tens-1",
+        kind: "tension",
+        optionGroup: "storage-arch",
+        severity: "high",
+        status: "open",
+        subjectIds: ["opt-a"],
+        headline: "Projection lag breaks read-your-writes",
+      },
+      {
+        aoId: "c-dec-1",
+        kind: "decision",
+        optionGroup: "storage-arch",
+        predicate: "chooses",
+        objectIds: ["opt-a"],
+        headline: "Adopt Event Sourcing",
+      },
+    ];
+
+    const arena = buildHypothesisArena({ items, claims });
+    assert.equal(arena.groups.length, 1);
+
+    const grp = arena.groups[0];
+    assert.equal(grp.optionGroup, "storage-arch");
+    const optA = grp.options.find((o) => o.id === "opt-a");
+    assert.equal(optA.supportTally.totalClaims, 3);
+    assert.equal(optA.supportTally.distinctOriginCount, 2);
+
+    const dupFlag = arena.flags.find((f) => f.code === "DUPLICATE_ORIGIN_INFLATION");
+    assert.ok(dupFlag);
+    assert.equal(dupFlag.subjectRef, "opt-a");
+    assert.deepEqual(dupFlag.evidenceRefs.sort(), ["c-sup-1", "c-sup-2"]);
+
+    const prematureFlag = arena.flags.find((f) => f.code === "PREMATURE_COMMITMENT");
+    assert.ok(prematureFlag);
+    assert.equal(prematureFlag.subjectRef, "c-dec-1");
+    assert.ok(prematureFlag.evidenceRefs.includes("c-tens-1"));
+
+    // Once tension is resolved, PREMATURE_COMMITMENT disappears.
+    const resolvedClaims = claims.map((c) =>
+      c.aoId === "c-tens-1" ? { ...c, status: "resolved" } : c,
+    );
+    const resolvedArena = buildHypothesisArena({ items, claims: resolvedClaims });
+    assert.equal(
+      resolvedArena.flags.some((f) => f.code === "PREMATURE_COMMITMENT"),
+      false,
+    );
+  });
+
+  test("PREMATURE_COMMITMENT fires ONLY on chosen subjects (opt-unified) and NOT on rejected objects (opt-federated)", () => {
+    const items = [
+      { aoId: "opt-unified", kind: "option", name: "Unified CRM", subkind: "crm-arch" },
+      { aoId: "opt-federated", kind: "option", name: "Federated CRM", subkind: "crm-arch" },
+    ];
+    const claims = [
+      {
+        aoId: "cl-tens-shared",
+        kind: "tension",
+        optionGroup: "crm-arch",
+        severity: "high",
+        status: "open",
+        subjectIds: ["opt-unified"],
+        objectIds: ["opt-federated"],
+        headline: "Unified migration conflicts with Q3 cutoff",
+      },
+      {
+        aoId: "cl-dec-unified",
+        kind: "decision",
+        optionGroup: "crm-arch",
+        predicate: "chooses",
+        subjectIds: ["opt-unified"],
+        objectIds: ["opt-federated"],
+        headline: "Choose Unified CRM over Federated CRM",
+      },
+    ];
+
+    const arena = buildHypothesisArena({ items, claims });
+    const premature = arena.flags.filter((f) => f.code === "PREMATURE_COMMITMENT");
+    assert.equal(premature.length, 1, "must emit exactly one PREMATURE_COMMITMENT, not a duplicate on rejected objects");
+    assert.equal(premature[0].subjectRef, "cl-dec-unified");
+    assert.equal(premature[0].details.chosenOptionId, "opt-unified");
+
+    const grp = arena.groups[0];
+    const optUnified = grp.options.find((o) => o.id === "opt-unified");
+    const optFederated = grp.options.find((o) => o.id === "opt-federated");
+    assert.deepEqual(optUnified.chosenBy, ["cl-dec-unified"]);
+    assert.deepEqual(optFederated.chosenBy, []);
+  });
+});
+
+describe("buildLogicalDataModel", () => {
+  test("separates explicit referencesEntityIds FKs from ambient claim links and flags collisions & missing PKs", () => {
+    const concepts = [
+      { aoId: "con-customer", title: "Customer", path: "concepts/customer.md" },
+    ];
+    const items = [
+      { aoId: "ent-order", kind: "entity", name: "Order" },
+      { aoId: "ent-invoice", kind: "entity", name: "Invoice" },
+    ];
+    const attributes = [
+      {
+        aoId: "attr-cust-id",
+        name: "customer_id",
+        dataType: "uuid",
+        keyRole: "pk",
+        ownerIds: ["con-customer"],
+        sourceSystems: ["legacy-crm", "erp"],
+        sourceColumns: ["crm.customers.id", "erp.party.party_id"],
+      },
+      {
+        aoId: "attr-order-id",
+        name: "order_id",
+        dataType: "uuid",
+        keyRole: "pk",
+        ownerIds: ["ent-order"],
+      },
+      {
+        aoId: "attr-order-cust-fk",
+        name: "customer_id",
+        dataType: "uuid",
+        keyRole: "fk",
+        cardinality: "many-to-one",
+        ownerIds: ["ent-order"],
+        referencesEntityIds: ["con-customer"],
+      },
+      // Invoice has attributes but NO pk -> MISSING_PK, plus conflicting status dataType -> DATA_MODEL_COLLISION
+      {
+        aoId: "attr-inv-status-1",
+        name: "status",
+        dataType: "enum",
+        ownerIds: ["ent-invoice"],
+        sourceColumns: ["billing.invoices.status"],
+      },
+      {
+        aoId: "attr-inv-status-2",
+        name: "status",
+        dataType: "int",
+        ownerIds: ["ent-invoice"],
+        sourceColumns: ["erp.ar_docs.stat_cd"],
+      },
+    ];
+    const claims = [
+      // Ambient prose/claim link between Order and Invoice must NOT appear in foreignKeys!
+      {
+        aoId: "cl-ambient",
+        kind: "relation",
+        predicate: "depends_on",
+        subjectIds: ["ent-invoice"],
+        objectIds: ["ent-order"],
+        headline: "Invoices reference orders in billing narrative",
+      },
+      // Explicit data_collision tension
+      {
+        aoId: "cl-collision",
+        kind: "tension",
+        subkind: "data_collision",
+        severity: "high",
+        status: "open",
+        subjectIds: ["con-customer"],
+        headline: "CRM customer_id vs ERP party_id key mismatch",
+      },
+    ];
+
+    const er = buildLogicalDataModel({ concepts, items, attributes, claims });
+    assert.equal(er.entities.length, 3);
+
+    // Only explicit referencesEntityIds produces an ER foreign key.
+    assert.equal(er.foreignKeys.length, 1);
+    assert.equal(er.foreignKeys[0].fromEntityId, "ent-order");
+    assert.equal(er.foreignKeys[0].toEntityId, "con-customer");
+    assert.equal(er.foreignKeys[0].resolved, true);
+
+    // Ambient link stays strictly separate.
+    assert.equal(er.ambientLinks.length, 1);
+    assert.equal(er.ambientLinks[0].fromEntityId, "ent-invoice");
+    assert.equal(er.ambientLinks[0].toEntityId, "ent-order");
+
+    // Multi-system mapping surfaced.
+    assert.equal(er.multiSystemMappings.length, 1);
+    assert.equal(er.multiSystemMappings[0].attributeId, "attr-cust-id");
+
+    // Flags: MISSING_PK on ent-invoice, DATA_MODEL_COLLISION on both ent-invoice and con-customer.
+    const missingPk = er.flags.filter((f) => f.code === "MISSING_PK");
+    assert.deepEqual(
+      missingPk.map((f) => f.subjectRef),
+      ["ent-invoice"],
+    );
+
+    const collisions = er.flags.filter((f) => f.code === "DATA_MODEL_COLLISION");
+    assert.deepEqual(
+      collisions.map((f) => f.subjectRef).sort(),
+      ["con-customer", "ent-invoice"],
+    );
+  });
+});
+
+describe("buildThinIceReport and buildJudgePacket", () => {
+  test("aggregates all thin-ice codes deterministically, sorts critical > high > medium > low, handles truncation, and bounds JudgePacket", () => {
+    const snapshot = {
+      selectedProduct: "alpha",
+      registeredProducts: ["alpha", "beta"],
+      truncated: { kbClaim: true },
+      items: [
+        // Cross-product leak: alpha item depends on beta item
+        {
+          aoId: "comp-alpha-mcp",
+          kind: "component",
+          name: "Alpha MCP",
+          surfaceKind: "mcp_server",
+          notePath: "products/alpha/model/system.yaml",
+          dependsOnIds: ["comp-beta-secret"],
+        },
+        {
+          aoId: "comp-beta-secret",
+          kind: "component",
+          name: "Beta Secret Service",
+          surfaceKind: "api",
+          notePath: "products/beta/model/system.yaml",
+        },
+        {
+          aoId: "beh-1",
+          kind: "behavior",
+          name: "Sync State Machine",
+          formalSpecRefs: ["specs/Sync.tla"],
+          notePath: "products/alpha/model/behavior.yaml",
+        },
+        {
+          aoId: "opt-1",
+          kind: "option",
+          name: "Option One",
+          subkind: "grp-1",
+          notePath: "products/alpha/model/options.yaml",
+        },
+        {
+          aoId: "ent-1",
+          kind: "entity",
+          name: "Account",
+          notePath: "products/alpha/model/data.yaml",
+        },
+      ],
+      claims: [
+        {
+          aoId: "cl-unverified",
+          kind: "assertion",
+          predicate: "supports",
+          subjectIds: ["ent-1"],
+          provenanceSource: "s-1",
+          passageLocator: "L10-L15",
+          // Missing provenanceQuoteHash -> UNVERIFIED_QUOTE
+          notePath: "products/alpha/model/claims.yaml",
+        },
+        {
+          aoId: "cl-viol",
+          kind: "assertion",
+          predicate: "violates",
+          objectIds: ["rule-crit"],
+          subjectIds: ["comp-alpha-mcp"],
+          notePath: "products/alpha/model/claims.yaml",
+        },
+        {
+          aoId: "cl-tens-high",
+          kind: "tension",
+          subkind: "data_collision",
+          optionGroup: "grp-1",
+          severity: "high",
+          status: "open",
+          subjectIds: ["opt-1", "ent-1"],
+          headline: "High tension & data collision",
+          notePath: "products/alpha/model/claims.yaml",
+        },
+        {
+          aoId: "cl-dec",
+          kind: "decision",
+          optionGroup: "grp-1",
+          predicate: "chooses",
+          objectIds: ["opt-1"],
+          headline: "Pick Option One prematurely",
+          notePath: "products/alpha/model/claims.yaml",
+        },
+        {
+          aoId: "cl-dup-1",
+          kind: "hypothesis",
+          optionGroup: "grp-1",
+          predicate: "supports",
+          subjectIds: ["opt-1"],
+          provenanceSource: "s-dup",
+          notePath: "products/alpha/model/claims.yaml",
+        },
+        {
+          aoId: "cl-dup-2",
+          kind: "hypothesis",
+          optionGroup: "grp-1",
+          predicate: "supports",
+          subjectIds: ["opt-1"],
+          provenanceSource: "s-dup",
+          notePath: "products/alpha/model/claims.yaml",
+        },
+      ],
+      rules: [
+        {
+          aoId: "rule-crit",
+          ruleKind: "invariant",
+          title: "Never expose cross-tenant data",
+          severity: "critical",
+          appliesToSurfaceKinds: ["mcp_server"],
+          notePath: "products/alpha/model/rules.yaml",
+        },
+        {
+          aoId: "rule-uncov",
+          ruleKind: "invariant",
+          title: "Idempotent writes",
+          severity: "high",
+          appliesToSurfaceKinds: ["mcp_server"],
+          notePath: "products/alpha/model/rules.yaml",
+        },
+      ],
+      transitions: [],
+      checks: [
+        {
+          aoId: "chk-tla",
+          checkKind: "tla_proof",
+          title: "Sync proof",
+          evalStatus: "stale",
+          formalSpecRef: "specs/Sync.tla",
+          subjectIds: ["beh-1"],
+          notePath: "products/alpha/model/checks.yaml",
+        },
+      ],
+      attributes: [],
+      concepts: [],
+    };
+
+    const report = buildThinIceReport(snapshot);
+    assert.equal(report.status, "thin_ice");
+    assert.equal(report.truncated, true);
+    assert.deepEqual(report.truncatedRoots, ["kbClaim"]);
+
+    const codes = new Set(report.findings.map((f) => f.code));
+    for (const expectedCode of [
+      "UNGROUNDED_DESIGN_NODE",
+      "UNVERIFIED_QUOTE",
+      "UNCOVERED_INVARIANT",
+      "VIOLATED_INVARIANT",
+      "STALE_PROOF",
+      "UNRESOLVED_HIGH_TENSION",
+      "PREMATURE_COMMITMENT",
+      "DUPLICATE_ORIGIN_INFLATION",
+      "ORPHAN_BEHAVIOR_NODE",
+      "UNCONSTRAINED_AGENT_OR_MCP",
+      "DATA_MODEL_COLLISION",
+      "CROSS_PRODUCT_LEAK",
+      "TRUNCATED_READ",
+    ]) {
+      assert.ok(codes.has(expectedCode), `expected thin-ice report to emit ${expectedCode}`);
+    }
+
+    // Verify monotonic descending severity sort (critical > high > medium > low).
+    for (let i = 1; i < report.findings.length; i++) {
+      const prevRank = SEVERITY_RANK[report.findings[i - 1].severity];
+      const curRank = SEVERITY_RANK[report.findings[i].severity];
+      assert.ok(prevRank >= curRank, `findings must be sorted by severity descending at index ${i}`);
+    }
+
+    // Verify bounded JudgePacket preserves truncation metadata and epistemic contract.
+    const packet = buildJudgePacket(snapshot, {
+      focus: "Verify release readiness",
+      maxFindings: 5,
+      maxItems: 2,
+      maxClaims: 3,
+    });
+    assert.equal(packet.meta.readTruncated, true);
+    assert.equal(packet.meta.packetTruncated, true);
+    assert.equal(packet.deterministicAudit.findings.length, 5);
+    assert.equal(packet.meta.bounds.findings.truncated, true);
+    assert.equal(packet.authoredSummary.items.length, 2);
+    assert.equal(packet.authoredSummary.claims.length, 3);
+    assert.equal(packet.epistemicContract.discloseTruncation, true);
+    assert.equal(packet.epistemicContract.authoredTruthSeparateFromComputedFlags, true);
+
+    // Must be cleanly JSON-serializable.
+    const roundTripped = JSON.parse(JSON.stringify(packet));
+    assert.equal(roundTripped.meta.focus, "Verify release readiness");
+  });
+
+  test("returns sound status with zero findings on a clean grounded snapshot", () => {
+    const cleanSnapshot = {
+      items: [
+        {
+          aoId: "comp-api",
+          kind: "component",
+          name: "Booking API",
+          surfaceKind: "api",
+          enforcesIds: ["r-1"],
+        },
+      ],
+      rules: [
+        {
+          aoId: "r-1",
+          ruleKind: "hard_requirement",
+          title: "Auth required",
+          severity: "high",
+          appliesToSurfaceKinds: ["api"],
+        },
+      ],
+      checks: [
+        {
+          aoId: "chk-1",
+          checkKind: "integration_test",
+          title: "Auth test",
+          evalStatus: "passing",
+          subjectIds: ["comp-api"],
+          verifiesIds: ["r-1"],
+        },
+      ],
+      claims: [
+        {
+          aoId: "cl-1",
+          kind: "assertion",
+          predicate: "supports",
+          subjectIds: ["comp-api"],
+          provenanceSource: "s-1",
+          passageLocator: "L1-L5",
+          provenanceQuoteHash: "sha256:abc123",
+        },
+      ],
+      transitions: [],
+      attributes: [],
+      concepts: [],
+    };
+
+    const report = buildThinIceReport(cleanSnapshot);
+    assert.equal(report.status, "sound");
+    assert.equal(report.truncated, false);
+    assert.deepEqual(report.findings, []);
+  });
+
+  test("JudgePacket includes verifiedCommit/formalSpecRef/codeRefs in authoredSummary.checks & STALE_PROOF.details and quoteStatus in authoredSummary.claims", () => {
+    const snapshot = {
+      items: [
+        {
+          aoId: "beh-sync",
+          kind: "behavior",
+          name: "Sync State Machine",
+          formalSpecRefs: ["specs/Sync.tla"],
+          codeRefs: ["pkg/sync/machine.go"],
+          notePath: "model/sync.yaml",
+        },
+      ],
+      claims: [
+        {
+          aoId: "cl-verified",
+          kind: "assertion",
+          predicate: "supports",
+          subjectIds: ["beh-sync"],
+          provenanceSource: "s-spec",
+          passageLocator: "L1-L2",
+          provenanceQuoteHash: "sha256:aaa",
+          notePath: "model/sync.yaml",
+        },
+        {
+          aoId: "cl-mismatch",
+          kind: "assertion",
+          predicate: "supports",
+          subjectIds: ["beh-sync"],
+          provenanceSource: "s-spec",
+          passageLocator: "L3-L4",
+          provenanceQuoteHash: "sha256:bbb",
+          notePath: "model/sync.yaml",
+        },
+        {
+          aoId: "cl-no-locator",
+          kind: "assertion",
+          predicate: "annotates",
+          subjectIds: ["beh-sync"],
+          notePath: "model/sync.yaml",
+        },
+      ],
+      checks: [
+        {
+          aoId: "chk-tla-sync",
+          checkKind: "tla_proof",
+          title: "TLC Sync Proof",
+          evalStatus: "stale",
+          verifiedCommit: "abc1234",
+          formalSpecRef: "specs/Sync.tla#InvSafe",
+          codeRefs: ["specs/Sync.tla", "specs/Sync.cfg"],
+          subjectIds: ["beh-sync"],
+          notePath: "model/sync.yaml",
+        },
+      ],
+      rules: [],
+      transitions: [],
+      attributes: [],
+      concepts: [],
+    };
+
+    const quoteResults = [
+      { id: "cl-verified", file: "model/sync.yaml", status: "verified" },
+      { id: "cl-mismatch", file: "model/sync.yaml", status: "mismatch" },
+    ];
+
+    const packet = buildJudgePacket(snapshot, { quoteResults });
+
+    // Check STALE_PROOF details carry verifiedCommit, formalSpecRef, and codeRefs.
+    const staleCheckFlag = packet.deterministicAudit.findings.find(
+      (f) => f.code === "STALE_PROOF" && f.subjectRef === "chk-tla-sync",
+    );
+    assert.ok(staleCheckFlag);
+    assert.equal(staleCheckFlag.details.verifiedCommit, "abc1234");
+    assert.equal(staleCheckFlag.details.formalSpecRef, "specs/Sync.tla#InvSafe");
+    assert.deepEqual(staleCheckFlag.details.codeRefs, ["specs/Sync.tla", "specs/Sync.cfg"]);
+
+    const staleNodeFlag = packet.deterministicAudit.findings.find(
+      (f) => f.code === "STALE_PROOF" && f.subjectRef === "beh-sync",
+    );
+    assert.ok(staleNodeFlag);
+    assert.equal(staleNodeFlag.details.verifiedCommit, "abc1234");
+    assert.equal(staleNodeFlag.details.formalSpecRef, "specs/Sync.tla#InvSafe");
+    assert.deepEqual(staleNodeFlag.details.codeRefs, [
+      "pkg/sync/machine.go",
+      "specs/Sync.cfg",
+      "specs/Sync.tla",
+    ]);
+
+    // Check authoredSummary.checks carries verifiedCommit, formalSpecRef, and codeRefs.
+    const chkSummary = packet.authoredSummary.checks.find((c) => c.id === "chk-tla-sync");
+    assert.ok(chkSummary);
+    assert.equal(chkSummary.verifiedCommit, "abc1234");
+    assert.equal(chkSummary.formalSpecRef, "specs/Sync.tla#InvSafe");
+    assert.deepEqual(chkSummary.codeRefs, ["specs/Sync.tla", "specs/Sync.cfg"]);
+
+    // Check authoredSummary.claims carries per-claim quoteStatus from quoteResults.
+    const byId = new Map(packet.authoredSummary.claims.map((c) => [c.id, c]));
+    assert.equal(byId.get("cl-verified").quoteStatus, "verified");
+    assert.equal(byId.get("cl-mismatch").quoteStatus, "mismatch");
+    assert.equal(byId.get("cl-no-locator").quoteStatus, null);
+  });
+});

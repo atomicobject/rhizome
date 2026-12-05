@@ -29,9 +29,11 @@ const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "rhizome-ao-kb-e2e-"));
 
 const fixture = process.argv[2] || "testdata/ao-kb/booking";
 
+const isNative = fixture === "native";
+
 const legacy = path.basename(fixture) === "ao-kb-legacy";
 
-const vault = path.join(scratch, path.basename(fixture));
+const vault = path.join(scratch, isNative ? "ao-kb-native" : path.basename(fixture));
 
 const rzm = path.join(scratch, "rzm");
 
@@ -46,7 +48,11 @@ process.on("exit", () => {
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 
-fs.cpSync(path.join(repoRoot, fixture), vault, { recursive: true });
+if (isNative) {
+  fs.mkdirSync(vault, { recursive: true });
+} else {
+  fs.cpSync(path.join(repoRoot, fixture), vault, { recursive: true });
+}
 
 if (fixture === "testdata/ao-kb/booking") {
   const features = path.join(vault, "artifacts/_assets/_model/features.yaml");
@@ -160,53 +166,162 @@ run(
 // Discovery skips hidden directories unless an include names the path (the setup skill's step).
 const config = path.join(vault, ".rhizome", "config.yml");
 
-// Each schema-8 fixture's checked AO intermediate, captured by the starter's adapter.
-const INTERMEDIATES = {
-  "testdata/ao-kb/booking": "testdata/ao-kb/model-intermediate.json",
-  "testdata/ao-kb-product/account": "testdata/ao-kb-product/intermediate.json",
-};
+if (isNative) {
+  fs.mkdirSync(path.join(vault, "sources"), { recursive: true });
+  fs.mkdirSync(path.join(vault, "model"), { recursive: true });
 
-const intermediate = legacy
-  ? undefined
-  : JSON.parse(fs.readFileSync(path.join(repoRoot, INTERMEDIATES[fixture]), "utf8"));
+  fs.writeFileSync(
+    path.join(vault, "sources/audit-notes.md"),
+    `---
+id: src-audit-01
+name: Audit Notes
+headline: Cross-surface invariant audit notes
+---
+# Audit Notes
 
-const product = intermediate?.context.product ?? null;
+Observed retry path dropping malformed intake payloads on MCP server.
+`,
+  );
 
-// Hidden curation documents need their own include (SPEC-0135 R2).
-const includes = [
-  "**/*.md",
-  ".kb/curation/*.md",
-  ...new Set(intermediate?.sources.map((source) => source.path)),
-];
+  fs.writeFileSync(
+    path.join(vault, "model/coverage.yaml"),
+    `items:
+  - id: comp-web
+    kind: component
+    name: Intake Web App
+    surfaceKind: web_ui
+    enforces: [INV-COVERED, INV-ASSUMED]
+  - id: comp-mcp
+    kind: component
+    name: Order MCP Server
+    surfaceKind: mcp_server
+    enforces: [INV-COVERED, INV-PARTIAL, INV-MCP-ONLY, INV-VIOLATED, INV-ASSUMED]
+  - id: beh-intake
+    kind: behavior
+    name: Intake State Machine
 
-fs.appendFileSync(config, `\nnotes:\n  includes: ${JSON.stringify(includes)}\n`);
+transitions:
+  - id: tr-submit-order
+    transitionKind: state_transition
+    name: Submit validated intake
+    behavior: [beh-intake]
+    handledBy: [comp-mcp]
+    enforces: [INV-COVERED]
 
-process.env.RZM = rzm;
+rules:
+  - id: INV-COVERED
+    ruleKind: invariant
+    title: Require idempotency key on submission
+    severity: high
+    appliesToSurfaceKinds: [web_ui, mcp_server]
+  - id: INV-PARTIAL
+    ruleKind: invariant
+    title: Validate schema before persistence
+    severity: critical
+    appliesToSurfaceKinds: [web_ui, mcp_server]
+  - id: INV-MCP-ONLY
+    ruleKind: guardrail
+    title: Bound MCP tool payload size
+    severity: medium
+    appliesToSurfaceKinds: [mcp_server]
+  - id: INV-VIOLATED
+    ruleKind: invariant
+    title: No silent drop of failed intakes
+    severity: critical
+    appliesToSurfaceKinds: [mcp_server]
+  - id: INV-ASSUMED
+    ruleKind: business_rule
+    title: Record audit timestamp on mutation
+    severity: low
 
-const refreshOptions = {
-  root: fs.realpathSync(vault),
-  directory: path.join(vault, ".rhizome/modules/ao-kb/bindings"),
-  selection: { formatVersion: 1, accountRoot: ".", product, toolkit: null },
-};
+checks:
+  - id: chk-idempotency
+    checkKind: integration_test
+    title: Idempotency key integration test
+    evalStatus: passing
+    verifies: [INV-COVERED]
+  - id: chk-mcp-size
+    checkKind: unit_test
+    title: MCP payload limit unit test
+    evalStatus: passing
+    verifies: [INV-MCP-ONLY]
 
-const OWNERSHIP = ".rhizome/source-ownership.yml";
+claims:
+  - id: clm-silent-drop
+    kind: relation
+    headline: Retry path drops malformed payloads
+    statement: Failed MCP intake retries drop malformed payloads without dead-lettering.
+    predicate: violates
+    status: active
+    severity: critical
+    subjects: [comp-mcp]
+    objects: [INV-VIOLATED]
+    evidence: [audit-notes]
+`,
+  );
 
-// CI uses the checked AO intermediate, with the production renderer and publisher. Refresh lifts
-// the starter's ownership declaration before it exports; the live adapter would hash the file as
-// it is then, but the product capture predates the lift, so the stand-in hashes it the same way.
-if (intermediate)
-  refreshOptions.exportModel = async (root) => {
-    const ir = structuredClone(intermediate);
-    const file = path.join(root, OWNERSHIP);
+  process.env.RZM = rzm;
 
-    for (const input of ir.inputs)
-      if (input.path === OWNERSHIP)
-        input.hash = fs.existsSync(file) ? hash(fs.readFileSync(file)) : null;
+  const nativeRefresh = spawnSync(
+    process.execPath,
+    [path.join(vault, ".rhizome/modules/ao-kb/bindings/cli.mjs"), "refresh-bindings", "--native"],
+    {
+      cwd: vault,
+      env: { ...process.env, ...goEnv, RZM: rzm },
+      stdio: "inherit",
+    },
+  );
 
-    return ir;
+  if (nativeRefresh.status !== 0) process.exit(nativeRefresh.status ?? 1);
+} else {
+  // Each schema-8 fixture's checked AO intermediate, captured by the starter's adapter.
+  const INTERMEDIATES = {
+    "testdata/ao-kb/booking": "testdata/ao-kb/model-intermediate.json",
+    "testdata/ao-kb-product/account": "testdata/ao-kb-product/intermediate.json",
   };
 
-await refresh(refreshOptions);
+  const intermediate = legacy
+    ? undefined
+    : JSON.parse(fs.readFileSync(path.join(repoRoot, INTERMEDIATES[fixture]), "utf8"));
+
+  const product = intermediate?.context.product ?? null;
+
+  // Hidden curation documents need their own include (SPEC-0135 R2).
+  const includes = [
+    "**/*.md",
+    ".kb/curation/*.md",
+    ...new Set(intermediate?.sources.map((source) => source.path)),
+  ];
+
+  fs.appendFileSync(config, `\nnotes:\n  includes: ${JSON.stringify(includes)}\n`);
+
+  process.env.RZM = rzm;
+
+  const refreshOptions = {
+    root: fs.realpathSync(vault),
+    directory: path.join(vault, ".rhizome/modules/ao-kb/bindings"),
+    selection: { formatVersion: 1, accountRoot: ".", product, toolkit: null },
+  };
+
+  const OWNERSHIP = ".rhizome/source-ownership.yml";
+
+  // CI uses the checked AO intermediate, with the production renderer and publisher. Refresh lifts
+  // the starter's ownership declaration before it exports; the live adapter would hash the file as
+  // it is then, but the product capture predates the lift, so the stand-in hashes it the same way.
+  if (intermediate)
+    refreshOptions.exportModel = async (root) => {
+      const ir = structuredClone(intermediate);
+      const file = path.join(root, OWNERSHIP);
+
+      for (const input of ir.inputs)
+        if (input.path === OWNERSHIP)
+          input.hash = fs.existsSync(file) ? hash(fs.readFileSync(file)) : null;
+
+      return ir;
+    };
+
+  await refresh(refreshOptions);
+}
 
 run(rzm, ["index", "--vault", vault]);
 

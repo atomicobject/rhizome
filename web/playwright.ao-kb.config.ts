@@ -22,6 +22,8 @@ const sitePort = port + 1;
 
 const productPort = port + 2;
 
+const nativePort = port + 3;
+
 const use = {
   trace: process.env.CI ? ("retain-on-failure" as const) : ("off" as const),
   launchOptions: {
@@ -55,7 +57,7 @@ export default defineConfig({
   projects: [
     {
       name: "booking",
-      testIgnore: /(site|panel)\.spec\.ts/,
+      testIgnore: /(site|panel|coverage)\.spec\.ts/,
       use: { ...use, baseURL: `http://127.0.0.1:${port}` },
     },
     {
@@ -79,10 +81,16 @@ export default defineConfig({
         launchOptions: { args: [] },
       },
     },
+    {
+      name: "native",
+      testMatch: /coverage\.spec\.ts/,
+      use: { ...use, baseURL: `http://127.0.0.1:${nativePort}` },
+    },
   ],
   webServer: [
     server(port, "testdata/ao-kb/booking"),
     server(sitePort, "testdata/ao-kb-legacy", true),
     server(productPort, "testdata/ao-kb-product/account", true),
+    server(nativePort, "native", true),
   ],
 });

@@ -1,0 +1,10 @@
+description: Verify or compute AO SHA-256 passage quote hashes across Markdown assertions and YAML KbClaims
+inputs:
+  product: {kind: string}
+  source: {kind: string}
+  locator: {kind: string}
+  compute: {kind: bool}
+  strict: {kind: bool}
+run:
+  command: [node, "{module}/scripts/verify-quotes.mjs"]
+timeout: 2m

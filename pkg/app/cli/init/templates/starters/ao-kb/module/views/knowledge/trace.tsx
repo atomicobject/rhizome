@@ -55,7 +55,8 @@ function TraceBody({
   model: boolean;
 }) {
   const params = useViewParams();
-  const notApplicable = useBindingFreshness().data?.state === "not applicable";
+  const freshness = useBindingFreshness().data;
+  const notApplicableNotice = freshness?.state === "not applicable" ? freshness.notice : null;
   const focusPath =
     typeof params.focus === "string"
       ? params.focus
@@ -234,8 +235,10 @@ function TraceBody({
                 </p>
                 {!model && (
                   <p className="ao-trace-model">
-                    {notApplicable
-                      ? "Product model bindings are not applicable below schemaVersion 8, so model records are not traced."
+                    {notApplicableNotice !== null
+                      ? /schemaVersion/i.test(notApplicableNotice)
+                        ? "Product model bindings are not applicable below schemaVersion 8, so model records are not traced."
+                        : notApplicableNotice
                       : "Product model bindings are not ready, so model records are not traced."}
                   </p>
                 )}

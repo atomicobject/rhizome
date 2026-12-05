@@ -94,22 +94,27 @@ export async function readBindingFreshness(
   readText: ReadText = readVaultText,
 ): Promise<BindingFreshness> {
   let model: unknown;
+  let modelReason: string | undefined;
   for (const path of [BINDING_MANIFESTS.model, BINDING_MANIFESTS.knowledge]) {
-    let status: unknown;
+    let parsed: { status?: unknown; reason?: unknown } | null = null;
     try {
-      status = JSON.parse((await readText(path)) ?? "null")?.status;
+      parsed = JSON.parse((await readText(path)) ?? "null");
     } catch {
-      status = undefined;
+      parsed = null;
     }
-    if (path === BINDING_MANIFESTS.model) model = status;
-    // Below schemaVersion 8 refresh records the model stage as not applicable (SPEC-0135 R2b).
+    const status = parsed?.status;
+    if (path === BINDING_MANIFESTS.model) {
+      model = status;
+      if (typeof parsed?.reason === "string" && parsed.reason.trim()) modelReason = parsed.reason;
+    }
+    // Below schemaVersion 8 or in native mode, refresh records the model stage as not applicable (SPEC-0135 R2b, SPEC-0144 US3).
     if (status === "ready" || (status === "not applicable" && path === BINDING_MANIFESTS.model))
       continue;
     const state = status === "stale" || status === "error" ? status : "unknown";
     return { state, notice: NOTICES[state] };
   }
   return model === "not applicable"
-    ? { state: "not applicable", notice: NOTICES["not applicable"] }
+    ? { state: "not applicable", notice: modelReason ?? NOTICES["not applicable"] }
     : { state: "ready" };
 }
 

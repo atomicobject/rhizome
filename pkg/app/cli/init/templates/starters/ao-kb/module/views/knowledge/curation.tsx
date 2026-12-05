@@ -12,6 +12,8 @@ import {
   useInbox,
   useReviewDocuments,
 } from "./review.tsx";
+import { CoverageTab } from "./coverage.tsx";
+import { useInvariantCoverage } from "./lib/modeling.ts";
 import "./areas.css";
 
 const DEFAULT = "gaps";
@@ -22,6 +24,7 @@ const BODIES: Record<string, () => JSX.Element> = {
   "check-first": CheckFirstTab,
   gaps: GapsTab,
   suggestions: SuggestionsTab,
+  coverage: CoverageTab,
 };
 const positive = (n?: number) => (n ? n : undefined);
 
@@ -33,6 +36,8 @@ export default function Curation() {
   const inbox = useInbox();
   const check = useCheckFirst().parsed?.items.length;
   const pending = useReviewDocuments().pending.length;
+  const coverage = useInvariantCoverage();
+  const showCoverage = (!coverage.loading && coverage.hasRules) || Boolean(coverage.error);
   const Body = BODIES[tab];
   return (
     <>
@@ -49,6 +54,9 @@ export default function Curation() {
             { value: "check-first", label: "Check first", count: positive(check) },
             { value: "gaps", label: "Gaps & drift" },
             { value: "suggestions", label: "Suggestions & findings", count: positive(pending) },
+            ...(showCoverage
+              ? [{ value: "coverage", label: "Invariant coverage", count: positive(coverage.gapCount) }]
+              : []),
           ]}
         />
       </div>

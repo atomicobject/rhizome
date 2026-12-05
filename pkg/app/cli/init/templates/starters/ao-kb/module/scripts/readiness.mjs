@@ -16,9 +16,11 @@ export async function assess(root, {check = compilerCheck, preflight = prerequis
   if (report.modelReady) await verifyIndex(root, ir ?? await adapter(root, directory, selection, {offline: true}));
 }} = {}) {
   const directory = path.join(root, '.rhizome/modules/ao-kb/bindings');
-  try { await readFile(path.join(root, '.kb/config/vault.md'), 'utf8'); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; return blocked('AO KB needs .kb/config/vault.md at this repository root. Install or open the AO knowledge base first.', [{kind: 'install', label: 'Open repository Settings'}, retry]); }
   let selection = await readJSON(path.join(directory, 'selection.json'));
+  if (selection?.mode !== 'native') {
+    try { await readFile(path.join(root, '.kb/config/vault.md'), 'utf8'); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; return blocked('AO KB needs .kb/config/vault.md at this repository root. Install or open the AO knowledge base first.', [{kind: 'install', label: 'Open repository Settings'}, retry]); }
+  }
   if (!selection) {
     const candidates = [];
     const rejected = [];
