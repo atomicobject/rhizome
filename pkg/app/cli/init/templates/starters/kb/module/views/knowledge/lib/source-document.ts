@@ -2,7 +2,7 @@ import { readPassage, readVaultText } from "./passage.ts";
 import type { ReadText } from "./passage.ts";
 import { citations, sourceText } from "./knowledge.ts";
 import type { Knowledge, Source } from "./knowledge.ts";
-import { safeLocalPath } from "./locators.ts";
+import { safeLocalPath, TEXT_FILE_EXT } from "./locators.ts";
 
 export async function loadSourceDocument(
   source: Source,
@@ -12,7 +12,7 @@ export async function loadSourceDocument(
   const text = sourceText(source);
   const slots = await Promise.all(
     text.paths.map(async (path, index) => {
-      if (!safeLocalPath(path) || !/\.(md|txt)$/i.test(path))
+      if (!safeLocalPath(path) || !TEXT_FILE_EXT.test(path))
         return { slot: index + 1, path, status: "Not an eligible local text file" };
       try {
         const content = await readText(path);

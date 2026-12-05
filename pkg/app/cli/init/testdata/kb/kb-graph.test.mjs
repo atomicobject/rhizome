@@ -4471,3 +4471,86 @@ test('Greptile P1 #1: malformed sensitivity: internal YAML audited for client au
   assert.equal(internalAudit.unreadableFiles[0].path, malformedPath);
   assert.equal(internalAudit.quoteVerification.parseErrors.length, 1);
 });
+
+test('Greptile P1: parseModelYaml and apply preserve YAML 1.2 Core Schema scalar types (True, False, Null, 0x10, 0o10, 1e5)', async (t) => {
+  const parsed = parseModelYaml([
+    'attributes:',
+    '  - id: attr-typed',
+    '    name: typed_field',
+    '    nullable: True',
+    '    deprecated: FALSE',
+    '    default: Null',
+    '    altNull: NULL',
+    '    hexLimit: 0x10',
+    '    octLimit: 0o20',
+    '    sciLimit: 1e3',
+    '    fracLimit: .5',
+    '',
+  ].join('\n'));
+  const attr = parsed.attributes[0];
+  assert.strictEqual(attr.nullable, true);
+  assert.strictEqual(attr.deprecated, false);
+  assert.strictEqual(attr.default, null);
+  assert.strictEqual(attr.altNull, null);
+  assert.strictEqual(attr.hexLimit, 16);
+  assert.strictEqual(attr.octLimit, 16);
+  assert.strictEqual(attr.sciLimit, 1000);
+  assert.strictEqual(attr.fracLimit, 0.5);
+
+  assert.throws(
+    () => parseModelYaml('items:\n  - id: bad-inf\n    order: .inf\n'),
+    /kb_yaml_unsupported/,
+  );
+  assert.throws(
+    () => parseModelYaml('items:\n  - id: bad-nan\n    order: .NaN\n'),
+    /kb_yaml_unsupported/,
+  );
+
+  // Round-trip via apply on another record in the same file must preserve original types (never quote them as strings).
+  const root = mkdtempSync(join(tmpdir(), 'kb-yaml-types-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'model'), { recursive: true });
+  const modelPath = join(root, 'model/data.yaml');
+  writeFileSync(
+    modelPath,
+    [
+      'items:',
+      '  - id: ent-order',
+      '    kind: entity',
+      '    name: Order',
+      '    order: 0x10',
+      'attributes:',
+      '  - id: attr-flag',
+      '    name: is_active',
+      '    owner: [ent-order]',
+      '    nullable: True',
+      '    summary: Null',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+
+  await applyModelBatch(root, {
+    file: 'model/data.yaml',
+    payload: {
+      items: [
+        {
+          id: 'ent-line',
+          kind: 'entity',
+          name: 'Order Line',
+        },
+      ],
+    },
+  });
+
+  const savedText = readFileSync(modelPath, 'utf8');
+  assert.doesNotMatch(savedText, /nullable:\s*"True"/);
+  assert.doesNotMatch(savedText, /summary:\s*"Null"/);
+  assert.doesNotMatch(savedText, /order:\s*"0x10"/);
+  const reloaded = parseModelYaml(savedText);
+  const order = reloaded.items.find((i) => i.id === 'ent-order');
+  const flag = reloaded.attributes.find((a) => a.id === 'attr-flag');
+  assert.strictEqual(order.order, 16);
+  assert.strictEqual(flag.nullable, true);
+  assert.strictEqual(flag.summary, null);
+});

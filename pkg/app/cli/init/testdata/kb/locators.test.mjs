@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolvePassage, splitLines, noteBody, sourceReference, safeLocalPath, HASH_STATUS } from '../../templates/starters/kb/module/views/knowledge/lib/locators.ts';
+import { loadSourceDocument } from '../../templates/starters/kb/module/views/knowledge/lib/source-document.ts';
 const cases=JSON.parse(readFileSync(new URL('../ao-kb/locator-parity/cases.json',import.meta.url)));
 const golden=JSON.parse(readFileSync(new URL('../ao-kb/locator-parity/golden.json',import.meta.url)));
 assert.equal(golden.toolkitCommit,'e9dce951ab4cd6aa9ccc734df96590bde25ccde9');
@@ -48,4 +49,62 @@ test('line-span override resolves explicit L<start>-L<end> on timestamp sources 
  const nonLine = resolvePassage(source, 'Introduction', files);
  assert.equal(nonLine.status, 'unsupported');
  assert.equal(nonLine.scheme, 'timestamp');
+});
+
+test('loadSourceDocument opens structured evidence extensions (csv, json, sql, yaml, xml, tla, cfg) via TEXT_FILE_EXT', async () => {
+ const rawContents = {
+  'sources/_raw/schema.sql': 'CREATE TABLE orders (\n  id UUID PRIMARY KEY\n);\n',
+  'sources/_raw/spec.tla': '---- MODULE Orders ----\nINVARIANT PositiveTotal\n====\n',
+  'sources/_raw/export.csv': 'id,total\nord-1,42\n',
+ };
+ const source = {
+  path: 'sources/db-evidence.md',
+  kbId: 'src-db',
+  title: 'DB Evidence',
+  content: '---\npath:\n  - sources/_raw/schema.sql\n  - sources/_raw/spec.tla\n  - sources/_raw/export.csv\n  - sources/_raw/diagram.png\n---\n',
+  sourcePaths: [
+   'sources/_raw/schema.sql',
+   'sources/_raw/spec.tla',
+   'sources/_raw/export.csv',
+   'sources/_raw/diagram.png',
+  ],
+ };
+ const data = {
+  source: [source],
+  assertion: [
+   {
+    path: 'assertions/order-pk.md',
+    kbId: 'a-pk',
+    title: 'Order PK',
+    provenanceSource: 'sources/db-evidence.md',
+    provenanceLocator: 'schema.sql::L1-L2',
+    sourcesSection: {
+     citations: [
+      {
+       recordedLink: '[[sources/db-evidence.md]]',
+       sources: [{ path: 'sources/db-evidence.md' }],
+      },
+     ],
+    },
+   },
+  ],
+  concept: [],
+  artifact: [],
+  conflictRegistry: [],
+ };
+ const doc = await loadSourceDocument(source, data, async (p) => rawContents[p]);
+ assert.deepEqual(
+  doc.slots.map((s) => [s.path, s.status]),
+  [
+   ['sources/_raw/schema.sql', 'Available'],
+   ['sources/_raw/spec.tla', 'Available'],
+   ['sources/_raw/export.csv', 'Available'],
+   ['sources/_raw/diagram.png', 'Not an eligible local text file'],
+  ],
+ );
+ assert.equal(doc.files.length, 3);
+ assert.equal(doc.citers.length, 1);
+ assert.equal(doc.citers[0].passage.status, 'resolved');
+ assert.equal(doc.citers[0].passage.path, 'sources/_raw/schema.sql');
+ assert.deepEqual(doc.citers[0].passage.lines, ['CREATE TABLE orders (', '  id UUID PRIMARY KEY']);
 });

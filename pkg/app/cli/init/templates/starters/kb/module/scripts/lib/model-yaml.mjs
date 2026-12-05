@@ -202,9 +202,9 @@ export function parseJsonStrictNumbers(rawText) {
 
 function parseYamlValue(raw, opts = {}) {
   const s = stripInlineComment(raw).trim();
-  if (s === '' || s === 'null' || s === '~') return null;
-  if (s === 'true') return true;
-  if (s === 'false') return false;
+  if (s === '' || s === '~' || s === 'null' || s === 'Null' || s === 'NULL') return null;
+  if (s === 'true' || s === 'True' || s === 'TRUE') return true;
+  if (s === 'false' || s === 'False' || s === 'FALSE') return false;
   if (s.startsWith('"')) {
     let closeIdx = -1;
     for (let i = 1; i < s.length; i++) {
@@ -275,6 +275,34 @@ function parseYamlValue(raw, opts = {}) {
     }
     return obj;
   }
+  if (/^[+-]?\.(?:inf|Inf|INF)$/.test(s) || /^\.(?:nan|NaN|NAN)$/.test(s)) {
+    if (opts.preserveUnsafeIntegersAsText) return s;
+    throw kbYamlUnsupported(`non-finite YAML float scalar (${s}); quote as a string if literal text is intended`);
+  }
+  if (/^[+-]?0x[0-9a-fA-F]+$/i.test(s)) {
+    const sign = s.startsWith('-') ? -1 : 1;
+    const digits = s.replace(/^[+-]?0x/i, '');
+    const big = BigInt(`0x${digits}`) * BigInt(sign);
+    if (big > BigInt(Number.MAX_SAFE_INTEGER) || big < BigInt(Number.MIN_SAFE_INTEGER)) {
+      if (opts.preserveUnsafeIntegersAsText) return s;
+      throw kbYamlUnsupported(
+        `integer outside JavaScript safe range (${s}); quote as a string to preserve exact digits`,
+      );
+    }
+    return Number(big);
+  }
+  if (/^[+-]?0o[0-7]+$/i.test(s) || /^[+-]?0[0-7]+$/.test(s)) {
+    const sign = s.startsWith('-') ? -1 : 1;
+    const digits = s.replace(/^[+-]?0o?/i, '');
+    const big = BigInt(`0o${digits}`) * BigInt(sign);
+    if (big > BigInt(Number.MAX_SAFE_INTEGER) || big < BigInt(Number.MIN_SAFE_INTEGER)) {
+      if (opts.preserveUnsafeIntegersAsText) return s;
+      throw kbYamlUnsupported(
+        `integer outside JavaScript safe range (${s}); quote as a string to preserve exact digits`,
+      );
+    }
+    return Number(big);
+  }
   if (/^[+-]?(?:0|[1-9]\d*)$/.test(s)) {
     const num = Number(s);
     if (!Number.isSafeInteger(num)) {
@@ -285,7 +313,7 @@ function parseYamlValue(raw, opts = {}) {
     }
     return num;
   }
-  if (/^[+-]?(?:0|[1-9]\d*)\.\d+$/.test(s)) {
+  if (/^[+-]?(?:(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)$/.test(s)) {
     const num = Number(s);
     if (!Number.isFinite(num)) {
       if (opts.preserveUnsafeIntegersAsText) return s;
