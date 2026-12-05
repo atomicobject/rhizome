@@ -1,6 +1,7 @@
 package noteformat
 
 import (
+	"container/list"
 	"strconv"
 	"sync"
 )
@@ -8,16 +9,26 @@ import (
 // A projection is a pure function of the authored source, so reads that
 // re-project unchanged files reuse one validated result. Callers always get a
 // Copy, so no caller can mutate the shared entry.
-const projectionMemoEntries = 1024
+const projectionMemoEntries = 4096
+
+type projectionMemoEntry struct {
+	key        string
+	projection Projection
+}
 
 type projectionMemo struct {
 	mu      sync.Mutex
 	max     int
-	entries map[string]Projection
+	order   *list.List
+	entries map[string]*list.Element
 }
 
 func newProjectionMemo(max int) *projectionMemo {
-	return &projectionMemo{max: max, entries: make(map[string]Projection)}
+	return &projectionMemo{
+		max:     max,
+		order:   list.New(),
+		entries: make(map[string]*list.Element),
+	}
 }
 
 func projectionMemoKey(format FormatID, source AuthoredSource) string {
@@ -30,21 +41,36 @@ func (m *projectionMemo) get(key string) (Projection, bool) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	projection, ok := m.entries[key]
-	return projection, ok
+	elem, ok := m.entries[key]
+	if !ok {
+		return Projection{}, false
+	}
+	m.order.MoveToFront(elem)
+	return elem.Value.(projectionMemoEntry).projection, true
 }
 
 func (m *projectionMemo) put(key string, projection Projection) {
-	if m == nil {
+	if m == nil || m.max <= 0 {
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	// ponytail: drops everything when full; an LRU only matters if a working set larger than max thrashes it.
-	if len(m.entries) >= m.max {
-		clear(m.entries)
+	if elem, ok := m.entries[key]; ok {
+		elem.Value = projectionMemoEntry{key: key, projection: projection}
+		m.order.MoveToFront(elem)
+		return
 	}
-	m.entries[key] = projection
+	elem := m.order.PushFront(projectionMemoEntry{key: key, projection: projection})
+	m.entries[key] = elem
+	for m.order.Len() > m.max {
+		back := m.order.Back()
+		if back == nil {
+			break
+		}
+		evicted := back.Value.(projectionMemoEntry)
+		delete(m.entries, evicted.key)
+		m.order.Remove(back)
+	}
 }
 
 // ProjectCached is Project for read paths that re-project unchanged files on

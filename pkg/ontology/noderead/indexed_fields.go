@@ -64,7 +64,7 @@ func (s *Scope) IndexedFieldValues(ctx context.Context, projections []*ontology.
 			keysByNodeID[node.NodeID] = append(keysByNodeID[node.NodeID], RefIdentityKey(projection.Ref))
 		}
 	}
-	return s.indexedFieldValuesByNodeID(ctx, keysByNodeID)
+	return s.indexedFieldValuesByNodeID(ctx, keysByNodeID, nil)
 }
 
 // IndexedRecordFieldValues is IndexedFieldValues for hydrated records, such
@@ -72,6 +72,10 @@ func (s *Scope) IndexedFieldValues(ctx context.Context, projections []*ontology.
 // their catalog nodes by source locator, so a view reads every row's field
 // values in two batched reads however many rows it has.
 func (s *Scope) IndexedRecordFieldValues(ctx context.Context, records []NodeRecord) (map[string][]readmodel.FieldValueRow, error) {
+	return s.indexedRecordFieldValues(ctx, records, nil)
+}
+
+func (s *Scope) indexedRecordFieldValues(ctx context.Context, records []NodeRecord, fieldNames []string) (map[string][]readmodel.FieldValueRow, error) {
 	if s == nil || s.service == nil {
 		return nil, nil
 	}
@@ -102,7 +106,7 @@ func (s *Scope) IndexedRecordFieldValues(ctx context.Context, records []NodeReco
 			keysByNodeID[node.NodeID] = append(keysByNodeID[node.NodeID], keysByLocator[locator]...)
 		}
 	}
-	return s.indexedFieldValuesByNodeID(ctx, keysByNodeID)
+	return s.indexedFieldValuesByNodeID(ctx, keysByNodeID, fieldNames)
 }
 
 // IndexedLinkRow finds the indexed row for one authored link value of a
@@ -131,7 +135,7 @@ func IndexedLinkTargetRef(row readmodel.FieldValueRow) (ontology.NodeRef, bool) 
 	return ref, true
 }
 
-func (s *Scope) indexedFieldValuesByNodeID(ctx context.Context, keysByNodeID map[string][]string) (map[string][]readmodel.FieldValueRow, error) {
+func (s *Scope) indexedFieldValuesByNodeID(ctx context.Context, keysByNodeID map[string][]string, fieldNames []string) (map[string][]readmodel.FieldValueRow, error) {
 	catalogStore := s.service.Store
 	if catalogStore == nil || len(keysByNodeID) == 0 {
 		return nil, nil
@@ -141,7 +145,7 @@ func (s *Scope) indexedFieldValuesByNodeID(ctx context.Context, keysByNodeID map
 		nodeIDs = append(nodeIDs, nodeID)
 	}
 	sort.Strings(nodeIDs)
-	rows, err := catalogStore.OntologyNodeFieldValuesByNodeIDs(ctx, nodeIDs, nil)
+	rows, err := catalogStore.OntologyNodeFieldValuesByNodeIDs(ctx, nodeIDs, fieldNames)
 	if err != nil {
 		return nil, err
 	}

@@ -3,8 +3,29 @@ package noderead
 import (
 	"context"
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"strings"
 )
+
+// SeedNoteTypes populates the scope's note-type cache from already-loaded
+// catalog rows so subsequent hydration and type lookups avoid redundant SQL.
+func (s *Scope) SeedNoteTypes(types map[string]semdb.OntologyNoteTypeRow) {
+	if s == nil || len(types) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for path, row := range types {
+		path = strings.TrimSpace(path)
+		if path == "" || s.overlayHasPath(path) {
+			continue
+		}
+		if !s.typeRowsKnown[path] {
+			s.typeRowsByPath[path] = row
+			s.typeRowsKnown[path] = true
+		}
+	}
+}
 
 // Hydrate returns node records for note-root, embedded, or section refs using
 // the scope cache before falling back to catalog rows or projection.
@@ -50,7 +71,7 @@ func (s *Scope) hydrateLocked(ctx context.Context, refs []ontology.NodeRef, opts
 		}
 		missingRefs = append(missingRefs, ref)
 	}
-	noteRecords, err := s.recordsForPaths(ctx, notePaths, opts.Profile)
+	noteRecords, err := s.recordsForPathsWithFields(ctx, notePaths, opts.Profile, opts.NoteFields)
 	if err != nil {
 		return nil, err
 	}

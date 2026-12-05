@@ -22,6 +22,7 @@ const (
 // records in the same request-scoped cache.
 type NeighborhoodRequest struct {
 	boundSources      map[string]ontology.NodeRef
+	CanonicalSources  bool
 	Sources           []ontology.NodeRef
 	Direction         TraversalDirection
 	RelationNames     []string

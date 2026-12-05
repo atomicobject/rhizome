@@ -7,6 +7,7 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -88,11 +89,14 @@ func (s *boundedHydrationStore) OntologyNeighborhood(context.Context, readmodel.
 
 type boundedHydrationReader struct {
 	obsidian.NoteReader
+	mu       sync.Mutex
 	contents int
 }
 
 func (r *boundedHydrationReader) GetContents(obsidian.VaultDefinition, string) (string, error) {
+	r.mu.Lock()
 	r.contents++
+	r.mu.Unlock()
 	return "# Target\n^story\n\nTarget body.\n", nil
 }
 

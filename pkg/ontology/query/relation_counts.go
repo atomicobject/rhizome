@@ -24,10 +24,25 @@ func (e *executor) relationCount(ref ontology.NodeRef, typeName, countName strin
 
 // Defer counts until every nested selection is known, as with record facts.
 func (e *executor) fillRelationCounts(ctx context.Context, data map[string]any) {
+	e.fillRelationCountsFiltered(ctx, data, false)
+}
+
+// fillProjectedRelationCounts resolves only counts bound to projections owned
+// by this child executor's Scope before merging its response into the parent.
+func (e *executor) fillProjectedRelationCounts(ctx context.Context, value any) any {
+	wrapper := map[string]any{"v": value}
+	e.fillRelationCountsFiltered(ctx, wrapper, true)
+	return wrapper["v"]
+}
+
+func (e *executor) fillRelationCountsFiltered(ctx context.Context, data map[string]any, projectedOnly bool) {
 	refsByField := map[string]map[string]ontology.NodeRef{}
 	projectionsByField := map[string][]*ontology.NodeProjection{}
 	walkResponseValues(data, func(value any) any {
 		if count, ok := value.(pendingRelationCount); ok {
+			if projectedOnly && count.projection == nil {
+				return value
+			}
 			if refsByField[count.field] == nil {
 				refsByField[count.field] = map[string]ontology.NodeRef{}
 			}
@@ -38,6 +53,9 @@ func (e *executor) fillRelationCounts(ctx context.Context, data map[string]any) 
 		}
 		return value
 	})
+	if len(refsByField) == 0 {
+		return
+	}
 	counts := map[string]map[string]int{}
 	fields := make([]string, 0, len(refsByField))
 	for name := range refsByField {
@@ -62,6 +80,9 @@ func (e *executor) fillRelationCounts(ctx context.Context, data map[string]any) 
 	}
 	walkResponseValues(data, func(value any) any {
 		if count, ok := value.(pendingRelationCount); ok {
+			if projectedOnly && count.projection == nil {
+				return value
+			}
 			return counts[count.field][noderead.RefIdentityKey(count.ref)]
 		}
 		return value

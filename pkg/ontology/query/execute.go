@@ -3,15 +3,20 @@ package query
 import (
 	"context"
 	"fmt"
-	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
-	"github.com/atomicobject/rhizome/pkg/sourceownership"
 	"maps"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/atomicobject/rhizome/pkg/diag"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/pushdown"
+	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
+	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/sourceownership"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/vektah/gqlparser/v2/ast"
@@ -126,7 +131,16 @@ type executor struct {
 
 	inboundSectionNeighbors map[string]map[string][]string
 
-	reverseRelations   map[string]map[string][]ontology.NodeRef
+	catalogNodesByPath       map[string][]catalogNodeEntry
+	catalogNodesKnown        map[string]bool
+	catalogHasNoteRoot       map[string]bool
+	catalogFieldValuesByNode map[string]map[string][]readmodel.FieldValueRow
+	catalogFieldValuesLoaded map[string]map[string]bool
+	sectionSubtreeEdges      map[string][]semdb.OntologyEdgeRow
+	sectionSubtreeKnown      map[string]bool
+
+	structuralRelations map[string]map[string][]semdb.OntologyEdgeRow
+	reverseRelations    map[string]map[string][]ontology.NodeRef
 	typedRootCoverage  map[string]typedRootCoverage
 	linkTargetResolver pushdown.LinkResolver
 
@@ -164,12 +178,193 @@ type scoredMatch struct {
 
 func (m scoredMatch) getPath() string { return m.path }
 
+func (e *executor) rootFieldUsesMetadataInventory(field *ast.Field) bool {
+	if e == nil || field == nil {
+		return false
+	}
+	name := strings.TrimSpace(field.Name)
+	if field.Definition != nil && strings.TrimSpace(field.Definition.Name) != "" {
+		name = strings.TrimSpace(field.Definition.Name)
+	}
+	switch name {
+	case "notes":
+		args := e.fieldArgs(field)
+		if strings.TrimSpace(stringValue(args["find"])) != "" {
+			return true
+		}
+		if args["property"] == nil && len(semanticArgList(args["semantic"])) == 0 {
+			typeFilter := strings.TrimSpace(stringValue(args["type"]))
+			if _, ok := e.schema.Interfaces[typeFilter]; ok {
+				return true
+			}
+		}
+		return false
+	default:
+		if typeName := e.rootTypes[name]; typeName != "" {
+			args := e.fieldArgs(field)
+			return strings.TrimSpace(stringValue(args["find"])) != ""
+		}
+		return false
+	}
+}
+
+func (e *executor) newChildExecutor(baseOwnership *sourceownership.Policy) *executor {
+	return &executor{
+		ownership:          baseOwnership.ForReads(paths.NewSymlinkCache()),
+		rootTypes:          e.rootTypes,
+		schema:             e.schema,
+		deps:               e.deps,
+		loaders:            newLoadersWithVaultPaths(e.deps, e.schema, e.loaders.vaultPaths),
+		variables:          e.variables,
+		fragments:          e.fragments,
+		sectionsByPath:     make(map[string][]*ontology.SectionNode),
+		typedRootCoverage:  make(map[string]typedRootCoverage),
+		linkTargetResolver: pushdown.NewCatalogLinkResolver(e.schema, e.deps.Store),
+		recordFactPaths:    make(map[string]struct{}),
+		recordFactScopes:   make(map[semdb.ValidationScope]struct{}),
+	}
+}
+
 func (e *executor) resolveQuerySelectionSet(ctx context.Context, set ast.SelectionSet, path []string) map[string]any {
-	return e.resolveSelections(set, path, "unsupported root selection", func(condition string) bool {
+	items := e.collectSelectionItems(set, path, "unsupported root selection", func(condition string) bool {
 		return condition == "" || condition == "Query"
-	}, func(field *ast.Field, fieldPath []string) (any, bool) {
-		return e.resolveRootField(ctx, field, fieldPath)
 	})
+	fieldIndices := make([]int, 0, len(items))
+	var parallelSlots []int
+	var inventorySlots []int
+	for i, item := range items {
+		if item.field == nil {
+			continue
+		}
+		slot := len(fieldIndices)
+		fieldIndices = append(fieldIndices, i)
+		if e.rootFieldUsesMetadataInventory(item.field) {
+			inventorySlots = append(inventorySlots, slot)
+		} else {
+			parallelSlots = append(parallelSlots, slot)
+		}
+	}
+	out := make(map[string]any, len(fieldIndices))
+	// Run inline with zero goroutine overhead when there is at most one root
+	// field or when all roots share the whole-vault metadata inventory (which
+	// reuses a single inventory load and preserves sequential retry semantics).
+	if len(fieldIndices) <= 1 || len(parallelSlots) == 0 {
+		for _, item := range items {
+			if item.err != nil {
+				e.errors = append(e.errors, *item.err)
+				continue
+			}
+			key := responseKey(item.field)
+			if value, ok := e.resolveRootField(ctx, item.field, append(cloneStrings(path), key)); ok {
+				out[key] = value
+			}
+		}
+		return out
+	}
+
+	type rootFieldResult struct {
+		key               string
+		value             any
+		ok                bool
+		errors            []Error
+		warnings          []Warning
+		truncated         []truncatedRead
+		typedRootCoverage map[string]typedRootCoverage
+		recordFactPaths   map[string]struct{}
+		recordFactScopes  map[semdb.ValidationScope]struct{}
+	}
+	results := make([]rootFieldResult, len(fieldIndices))
+	baseOwnership := e.ownership
+	if baseOwnership == nil {
+		baseOwnership = sourceownership.Load(e.deps.VaultDef.BasePath())
+	}
+
+	// Build independent work units: each non-inventory root is one unit, while
+	// any inventory-sharing roots run sequentially on one shared unit.
+	workUnits := make([][]int, 0, len(parallelSlots)+1)
+	for _, slot := range parallelSlots {
+		workUnits = append(workUnits, []int{slot})
+	}
+	if len(inventorySlots) > 0 {
+		workUnits = append(workUnits, inventorySlots)
+	}
+
+	workers := min(len(workUnits), max(2, min(runtime.GOMAXPROCS(0), 4)))
+	var nextUnit atomic.Int64
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for {
+				unitIdx := int(nextUnit.Add(1) - 1)
+				if unitIdx >= len(workUnits) {
+					return
+				}
+				child := e.newChildExecutor(baseOwnership)
+				for _, slot := range workUnits[unitIdx] {
+					field := items[fieldIndices[slot]].field
+					key := responseKey(field)
+					errStart := len(child.errors)
+					warnStart := len(child.warnings)
+					truncStart := len(child.truncated)
+					value, ok := child.resolveRootField(ctx, field, append(cloneStrings(path), key))
+					if ok {
+						value = child.fillProjectedRelationCounts(ctx, value)
+					}
+					cov := make(map[string]typedRootCoverage, len(child.typedRootCoverage))
+					maps.Copy(cov, child.typedRootCoverage)
+					clear(child.typedRootCoverage)
+					factPaths := make(map[string]struct{}, len(child.recordFactPaths))
+					maps.Copy(factPaths, child.recordFactPaths)
+					clear(child.recordFactPaths)
+					factScopes := make(map[semdb.ValidationScope]struct{}, len(child.recordFactScopes))
+					maps.Copy(factScopes, child.recordFactScopes)
+					clear(child.recordFactScopes)
+					results[slot] = rootFieldResult{
+						key:               key,
+						value:             value,
+						ok:                ok,
+						errors:            append([]Error(nil), child.errors[errStart:]...),
+						warnings:          append([]Warning(nil), child.warnings[warnStart:]...),
+						truncated:         append([]truncatedRead(nil), child.truncated[truncStart:]...),
+						typedRootCoverage: cov,
+						recordFactPaths:   factPaths,
+						recordFactScopes:  factScopes,
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	slot := 0
+	for _, item := range items {
+		if item.err != nil {
+			e.errors = append(e.errors, *item.err)
+			continue
+		}
+		res := results[slot]
+		slot++
+		if res.ok {
+			out[res.key] = res.value
+		}
+		e.errors = append(e.errors, res.errors...)
+		e.warnings = append(e.warnings, res.warnings...)
+		for _, tr := range res.truncated {
+			e.addTruncation(tr.Path, tr.Returned, tr.Limit)
+		}
+		for k, v := range res.typedRootCoverage {
+			e.typedRootCoverage[k] = v
+		}
+		for p := range res.recordFactPaths {
+			e.recordFactPaths[p] = struct{}{}
+		}
+		for sc := range res.recordFactScopes {
+			e.recordFactScopes[sc] = struct{}{}
+		}
+	}
+	return out
 }
 
 func (e *executor) fieldArgs(field *ast.Field) map[string]any {
@@ -304,7 +499,7 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 				e.typedRootCoverage[path[len(path)-1]] = newTypedRootCoverage(first, offset, len(records), hasMore, fetchFirst <= first, page.candidateBound)
 				return e.resolveSectionList(ctx, records, field.SelectionSet, path), true
 			}
-			page, err := e.rootTypedNotes(ctx, typeName, args)
+			page, err := e.rootTypedNotes(ctx, typeName, args, field.SelectionSet)
 			if err != nil {
 				e.addError(path, err.Error())
 				return nil, false
