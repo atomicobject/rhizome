@@ -223,8 +223,9 @@ func (h *Hub) handleBackendEvent(ev BackendEvent) {
 
 	if h.shouldFilter(wev, isDir) {
 		if wev.Op.Has(OpRemove) || wev.Op.Has(OpRename) {
-			if wasDir := h.removeWatch(abs); wasDir {
-				return
+			if wasDir := h.removeWatch(abs); wasDir && !wev.IsDir {
+				wev.IsDir = true
+				isDir = true
 			}
 		}
 		if isDir {
@@ -235,6 +236,19 @@ func (h *Hub) handleBackendEvent(ev BackendEvent) {
 				default:
 					h.finishPendingAdd()
 				}
+			}
+			// Removing or renaming a validation-relevant user-ignored directory
+			// (such as moving notes/archive/ out of the vault) can break links
+			// pointing into that subtree; notify IncludeIgnored subscribers once.
+			if (wev.Op.Has(OpRemove) || wev.Op.Has(OpRename)) &&
+				(h.defaultIgnore == nil || !h.defaultIgnore.IsIgnored(relPath, true)) &&
+				isValidationRelevantIgnoredPath(relPath) {
+				wev.Ignored = true
+				if h.debug {
+					h.logger.Printf("watchhub: ignored dir event: %s op=%v", relPath, wev.Op)
+				}
+				h.enqueue(wev)
+				return
 			}
 			if h.debug {
 				h.logger.Printf("watchhub: dropping ignored dir event: %s", relPath)

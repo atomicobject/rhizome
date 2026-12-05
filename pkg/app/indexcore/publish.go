@@ -148,14 +148,12 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 				}
 			}
 			if needOntologyGlobal {
+				markedNoteGlobal = true
 				markedOntologyGlobal = true
-				scopes = append(scopes,
-					anchors.DerivedScope{Kind: anchors.DerivedGraph},
-					anchors.DerivedScope{Kind: anchors.DerivedOntology},
-				)
+				scopes = append(scopes, dirtyNoteGlobalScopes()...)
 			}
 			if len(matchedPaths) > 0 {
-				scopes = append(scopes, dirtyScopesForMatched(matchedPaths, matchedCandidates, markedOntologyGlobal)...)
+				scopes = append(scopes, dirtyScopesForMatched(matchedPaths, matchedCandidates, markedNoteGlobal, markedOntologyGlobal)...)
 			}
 		}
 		if len(scopes) == 0 {

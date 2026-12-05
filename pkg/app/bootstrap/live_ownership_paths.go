@@ -3,6 +3,7 @@ package bootstrap
 // Path and snapshot helpers shared by the ownership reconciliation batch.
 
 import (
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -16,12 +17,25 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 )
 
-func cloneDirtyKinds(input map[string]cache.DirtyKind) map[string]cache.DirtyKind {
-	if len(input) == 0 {
+// filterCacheDrainedPaths drops existing non-internal directory paths from
+// cache RefreshResult.Drained. cache/watchhub marks a renamed file's parent
+// directory dirty solely so Refresh rescans it for atomic saves and reports
+// any actually changed children in result.Changed; forwarding the parent
+// directory itself into structural indexing turns hidden swap renames
+// (e.g. notes/.main.md.swp -> notes/.main.md.swo) into directory-wide graph
+// advances and spurious validation invalidations.
+func filterCacheDrainedPaths(vaultPath string, drained map[string]cache.DirtyKind) map[string]cache.DirtyKind {
+	if len(drained) == 0 {
 		return make(map[string]cache.DirtyKind)
 	}
-	result := make(map[string]cache.DirtyKind, len(input))
-	for path, kind := range input {
+	result := make(map[string]cache.DirtyKind, len(drained))
+	for path, kind := range drained {
+		rel := filepath.ToSlash(strings.TrimSpace(path))
+		if rel != "" && !classifyInternalChange(rel).any() && vaultPath != "" {
+			if info, err := os.Stat(filepath.Join(vaultPath, filepath.FromSlash(rel))); err == nil && info.IsDir() {
+				continue
+			}
+		}
 		result[path] = kind
 	}
 	return result

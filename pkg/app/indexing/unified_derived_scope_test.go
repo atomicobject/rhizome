@@ -2,6 +2,7 @@ package indexing
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -615,4 +616,77 @@ codeEmbeddings:
 			require.Zero(t, span.Count, "body-only note edit must not trigger code context refresh")
 		}
 	}
+}
+
+func TestOfflineOntologySchemaRemovalConvergesRawNoteEmbeddingsAfterProviderRecovery(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
+	schemaPath := filepath.Join(root, ".rhizome", "ontology", "schema.graphql")
+	require.NoError(t, os.WriteFile(schemaPath, []byte("type Guide @node(paths: [\"notes/*.md\"]) { title: String }\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "a.md"), []byte("# Guide A\n\nBody A.\n"), 0o600))
+
+	writeConfig := func(provider, model string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte(fmt.Sprintf(`notes:
+  includes: ["notes/*.md"]
+noteEmbeddings:
+  enabled: true
+  provider: %s
+  model: %s
+  dimensions: 8
+`, provider, model)), 0o600))
+	}
+	writeConfig("test", "test")
+
+	definition, err := repoconfig.LoadDefinitionFromPath(root)
+	require.NoError(t, err)
+	opts := UnifiedOptions{
+		VaultPath:             root,
+		VaultDef:              definition,
+		NoteMetadata:          testkit.NoteMetadataIndexer(t),
+		SkipConfigPersistence: true,
+	}
+	require.NoError(t, runUnifiedCoreForTest(t, ctx, opts))
+
+	// While ontology schema is active, raw note embeddings (doc_section) are kept empty.
+	store := openTouchParityStore(t, root)
+	var rawCount int
+	require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT count(*) FROM intel_embeddings e JOIN intel_chunks c ON c.chunk_id = e.chunk_id WHERE c.owner_type = 'doc_section'`).Scan(&rawCount))
+	require.Zero(t, rawCount)
+
+	// Remove the ontology schema offline and run automatic boot catch-up while
+	// the embedding provider is unavailable. Both DerivedOntology and DerivedNotes
+	// must be marked global so raw note embeddings converge once the provider returns.
+	require.NoError(t, os.Remove(schemaPath))
+	writeConfig("openai", "text-embedding-3-small")
+	isolatedEnv := vaultconfig.Env{
+		HomeDir:   t.TempDir(),
+		ConfigDir: t.TempDir(),
+		LookupEnv: func(string) (string, bool) { return "", false },
+	}
+	unavailCtx := vaultconfig.WithEnv(ctx, isolatedEnv)
+	bootOpts := opts
+	bootOpts.AutomaticBootCatchUp = true
+	require.NoError(t, runUnifiedCoreForTest(t, unavailCtx, bootOpts))
+
+	hasNotes, err := store.HasDerivedWork(ctx, anchors.DerivedNotes)
+	require.NoError(t, err)
+	require.True(t, hasNotes, "offline schema removal must leave a pending DerivedNotes ticket when provider is unavailable")
+
+	// Provider returns: an unchanged boot catch-up must converge raw note embeddings.
+	writeConfig("test", "test")
+	require.NoError(t, runUnifiedCoreForTest(t, ctx, bootOpts))
+
+	hasNotes, err = store.HasDerivedWork(ctx, anchors.DerivedNotes)
+	require.NoError(t, err)
+	require.False(t, hasNotes)
+	hasOnto, err := store.HasDerivedWork(ctx, anchors.DerivedOntology)
+	require.NoError(t, err)
+	require.False(t, hasOnto)
+	require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT count(*) FROM intel_embeddings e JOIN intel_chunks c ON c.chunk_id = e.chunk_id WHERE c.owner_type = 'doc_section'`).Scan(&rawCount))
+	require.Positive(t, rawCount, "raw note embeddings must converge after offline ontology schema removal")
 }

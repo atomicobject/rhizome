@@ -163,7 +163,7 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 	indexingperf.AddCount(ctx, indexingperf.WatcherCacheChangedPaths, int64(len(result.Changed)))
 	result.Resynced = result.Resynced || recrawled
 	coldInitialWarmup := result.Resynced && !recrawled && !pendingResync && result.RecrawlInFlight == 0
-	dirty := cloneDirtyKinds(result.Drained)
+	dirty := filterCacheDrainedPaths(w.vaultPath, result.Drained)
 	for rel, kind := range pendingDirty {
 		dirty[rel] = kind
 	}

@@ -62,7 +62,7 @@ func matchedSnapshotCandidates(snapshot noteownership.Snapshot, affectedPaths []
 // matched candidate's current and previous ownership so ordinary note edits do
 // not mark bogus DerivedCode path tickets and code-only edits do not mark bogus
 // note/ontology tickets.
-func dirtyScopesForMatched(matchedPaths []string, matched map[string]noteownership.Candidate, skipOntologyPath bool) []anchors.DerivedScope {
+func dirtyScopesForMatched(matchedPaths []string, matched map[string]noteownership.Candidate, skipNotesPath, skipOntologyPath bool) []anchors.DerivedScope {
 	if len(matchedPaths) == 0 {
 		return nil
 	}
@@ -72,7 +72,9 @@ func dirtyScopesForMatched(matchedPaths []string, matched map[string]noteownersh
 		isNote := c.Owner == notediscovery.Note || c.PreviousOwner == notediscovery.Note
 		isCode := c.Owner == notediscovery.Code || c.PreviousOwner == notediscovery.Code
 		if isNote {
-			scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedNotes, Path: p})
+			if !skipNotesPath {
+				scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedNotes, Path: p})
+			}
 			if !skipOntologyPath {
 				scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedOntology, Path: p})
 			}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -439,10 +440,123 @@ codeEmbeddings:
 		require.NoError(t, os.WriteFile(deepAbs, []byte("# Deep\n\n## Section\n"), 0o644))
 	})
 
+	// 3. Moving the watched user-ignored directory out of the vault emits an Ignored
+	// directory event to IncludeIgnored subscribers and triggers ValidationInvalidated.
+	outsideDir := filepath.Join(t.TempDir(), "archive-moved")
+	waitForIgnoredAndVerify(t, "notes/archive", func() {
+		require.NoError(t, os.Rename(filepath.Join(root, "notes", "archive"), outsideDir))
+	})
+
 	// Ordinary subscriber must have received zero events from notes/archive/.
 	select {
 	case ev := <-ordinaryEvents:
 		t.Fatalf("ordinary subscriber must not receive events from notes/archive/: %+v", ev)
 	case <-time.After(100 * time.Millisecond):
 	}
+}
+
+// TestWatcherRound4HiddenSwapRenameDoesNotDirtyParentOrAdvanceGraph verifies that
+// renaming a hidden swap file inside an indexed directory (which causes cache's
+// watchhub subscriber to mark the parent directory dirty for atomic-save rescan)
+// does not forward the parent directory into structural indexing or validation,
+// while an actual atomic save into a tracked note still indexes normally.
+func TestWatcherRound4HiddenSwapRenameDoesNotDirtyParentOrAdvanceGraph(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes:\n    - \"notes/**\"\n"), 0o644))
+	mainAbs := filepath.Join(root, "notes", "main.md")
+	require.NoError(t, os.WriteFile(mainAbs, []byte("# Main\n\nOriginal.\n"), 0o644))
+
+	w, cacheSvc, published := newResyncEventWatcherFixture(t, root)
+	w.requestStartupReconcile()
+	runWatcherBatch(t, w)
+	waitForDerivedQueueDrain(t, w.intelStore)
+	drainPublishedEvents(published)
+
+	hub, err := watchhub.NewHub(root, watchhub.Options{ForceFSNotify: true, Debounce: 5 * time.Millisecond})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, hub.Close()) })
+	hub.Start(t.Context())
+	require.NoError(t, hub.AddRoot(root, watchhub.RootOptions{Kind: watchhub.RootNotes, WatchForIgnore: true}))
+	hub.AddWatchRoots()
+	t.Cleanup(cache.SubscribeWatchHub(hub, cacheSvc))
+
+	w.watchHub = hub
+	w.subscribeWatchHub()
+	t.Cleanup(w.stopWatchHub)
+	require.NoError(t, hub.WaitForReady(t.Context(), 5*time.Second))
+
+	swpAbs := filepath.Join(root, "notes", ".main.md.swp")
+	swoAbs := filepath.Join(root, "notes", ".main.md.swo")
+	require.NoError(t, os.WriteFile(swpAbs, []byte("swap"), 0o644))
+	time.Sleep(40 * time.Millisecond)
+	runWatcherBatch(t, w)
+	drainPublishedEvents(published)
+
+	beforeFull := w.fullDiscoveries.Load()
+	beforeGraphGen := queryGraphGeneration(t, w.intelStore)
+
+	require.NoError(t, os.Rename(swpAbs, swoAbs))
+	time.Sleep(60 * time.Millisecond)
+	runWatcherBatch(t, w)
+
+	require.Equal(t, beforeFull, w.fullDiscoveries.Load(), "hidden swap rename must not trigger full discovery")
+	require.Equal(t, beforeGraphGen, queryGraphGeneration(t, w.intelStore), "hidden swap rename must not advance global graph generation")
+	require.Zero(t, queryDerivedWorkCount(t, w.intelStore), "hidden swap rename must create zero derived tickets")
+	for _, ev := range drainPublishedEvents(published) {
+		require.NotEqual(t, appruntime.GlobalEventValidationInvalidated, ev.Kind, "hidden swap rename must not emit validation.invalidated: %+v", ev)
+		require.NotEqual(t, appruntime.GlobalEventNodeChanged, ev.Kind, "hidden swap rename must not emit node.changed: %+v", ev)
+	}
+
+	// Control: an atomic save (hidden temp file renamed over notes/main.md) must
+	// still rescan the parent directory and index notes/main.md.
+	tmpAbs := filepath.Join(root, "notes", ".main.md.tmp")
+	require.NoError(t, os.WriteFile(tmpAbs, []byte("# Main\n\nUpdated via atomic save.\n"), 0o644))
+	require.NoError(t, os.Rename(tmpAbs, mainAbs))
+	require.Eventually(t, func() bool {
+		runWatcherBatch(t, w)
+		entry, ok := cacheSvc.Entry("notes/main.md")
+		return ok && strings.Contains(entry.Content, "Updated via atomic save.")
+	}, 5*time.Second, 20*time.Millisecond, "atomic save must still refresh notes/main.md")
+}
+
+// TestWatcherRound4InvalidRhizomeModuleDirEmitsValidationOnly verifies that
+// creating an invalid module directory under .rhizome/modules/ (with IsDir:true
+// on recursive backends like FSEvents) emits ValidationInvalidated without resync.
+func TestWatcherRound4InvalidRhizomeModuleDirEmitsValidationOnly(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "a.md"), []byte("# A\n"), 0o644))
+
+	w, _, published := newResyncEventWatcherFixture(t, root)
+	w.requestStartupReconcile()
+	runWatcherBatch(t, w)
+	waitForDerivedQueueDrain(t, w.intelStore)
+	drainPublishedEvents(published)
+
+	beforeFull := w.fullDiscoveries.Load()
+	beforeGraphGen := queryGraphGeneration(t, w.intelStore)
+
+	w.retainHubEvents(t.Context(), []watchhub.WatchEvent{{
+		RelPath: ".rhizome/modules/Bad_Name",
+		Op:      watchhub.OpCreate,
+		IsDir:   true,
+	}})
+	runWatcherBatch(t, w)
+
+	var gotValidation bool
+	for _, ev := range drainPublishedEvents(published) {
+		if ev.Kind == appruntime.GlobalEventValidationInvalidated {
+			gotValidation = true
+		}
+	}
+	require.True(t, gotValidation, "creating .rhizome/modules/Bad_Name must emit ValidationInvalidated")
+	require.Equal(t, beforeFull, w.fullDiscoveries.Load(), "invalid module dir must not trigger full discovery")
+	require.Equal(t, beforeGraphGen, queryGraphGeneration(t, w.intelStore), "invalid module dir must not advance global graph generation")
 }

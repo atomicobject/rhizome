@@ -38,9 +38,10 @@ func (w *unifiedSemanticWatcher) retainHubEvents(_ context.Context, events []wat
 		}
 		if event.Ignored {
 			// Ignored events never enter structural indexing and never trigger
-			// resync (even on rename or directory events). Only validation-relevant
-			// files enter the validation-only invalidation set.
-			if !event.IsDir && w.isValidationOnlyEligiblePath(rel) {
+			// resync (even on rename or directory events). Validation-relevant
+			// files and removed/renamed ignored directories enter the
+			// validation-only invalidation set.
+			if w.isValidationOnlyEligiblePath(rel) {
 				if validationOnly == nil {
 					validationOnly = make(map[string]struct{})
 				}
@@ -51,7 +52,7 @@ func (w *unifiedSemanticWatcher) retainHubEvents(_ context.Context, events []wat
 		}
 		effect := classifyInternalChange(rel)
 		if !effect.any() && watchhub.HasHiddenSegment(rel) && !w.hiddenPathExplicitlyIncluded(rel, event.IsDir) {
-			if !event.IsDir && w.isValidationOnlyEligiblePath(rel) {
+			if w.isValidationOnlyEligiblePath(rel) {
 				if validationOnly == nil {
 					validationOnly = make(map[string]struct{})
 				}
