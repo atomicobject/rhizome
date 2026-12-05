@@ -37,6 +37,8 @@ export type PublicGraphQLExtensions = {
   truncated?: PublicTruncation[];
   /** The opaque index generation read before execution; compare for equality only. */
   generation?: string;
+  /** The opaque validation generation, present when the query selected validation or issueCount. */
+  validationGeneration?: string;
 } & JsonObject;
 
 export type PublicGraphQLResult<TData> = {

@@ -260,10 +260,12 @@ export type HostMessage =
       data?: string;
       /** The event's index generation, when the host parsed it; else the kit reads `generation` from `data`. */
       generation?: string;
+      /** The event's validation generation, when the host parsed it; else the kit reads `validationGeneration` from `data`. */
+      validationGeneration?: string;
     }
   | { type: typeof VIEW_PARAMS_MESSAGE; params: ViewParams }
   | ({ type: typeof LOCATION_MESSAGE } & ExperienceLocation)
   | { type: typeof SUSPEND_MESSAGE }
-  | { type: typeof RESUME_MESSAGE; generation?: string }
+  | { type: typeof RESUME_MESSAGE; generation?: string; validationGeneration?: string }
   | { type: typeof CLOSE_PAGE_MESSAGE; tabId: string }
   | { type: typeof GENERATION_MESSAGE; generation: string };

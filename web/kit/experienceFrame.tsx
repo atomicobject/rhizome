@@ -352,6 +352,8 @@ export function createExperienceFrame(options: FrameOptions) {
 
     if (data.type === RESUME_MESSAGE && state.suspended) {
       if (isString(data.generation)) generation.set(data.generation);
+
+      if (isString(data.validationGeneration)) generation.setValidation(data.validationGeneration);
       publish({ ...state, suspended: false });
       generation.schedule();
     }

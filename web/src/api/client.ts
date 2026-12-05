@@ -660,12 +660,18 @@ export async function executePublicView(
   return (await executePublicViewWithGeneration(id, body, options)).data;
 }
 
+type ViewExecutionWithGeneration = {
+  data: ViewExecuteResponse;
+  generation?: string;
+  validationGeneration?: string;
+};
+
 /** A view execution and the index generation it was read at, from the Rhizome-Generation header (SPEC-0136 R4). */
 export async function executePublicViewWithGeneration(
   id: string,
   body: ViewExecuteRequest = {},
   options?: PublicReadOptions,
-): Promise<{ data: ViewExecuteResponse; generation?: string }> {
+): Promise<ViewExecutionWithGeneration> {
   const url = `/api/v1/views/${encodeURIComponent(id)}/execute`;
   const request: ViewExecuteReadRequest = withEditSessionSnapshot(body, options);
   const init = postInit(request, options);
@@ -674,9 +680,15 @@ export async function executePublicViewWithGeneration(
   if (!res.ok) throw await apiErrorFromResponse(res, url, init.signal);
 
   const generation = res.headers?.get?.("Rhizome-Generation") ?? undefined;
+  const validationGeneration = res.headers?.get?.("Rhizome-Validation-Generation") ?? undefined;
   const data = await parseJSONResponse<ViewExecuteResponse>(res, url, init.signal);
+  const result: ViewExecutionWithGeneration = { data };
 
-  return generation ? { data, generation } : { data };
+  if (generation) result.generation = generation;
+
+  if (validationGeneration) result.validationGeneration = validationGeneration;
+
+  return result;
 }
 
 /**

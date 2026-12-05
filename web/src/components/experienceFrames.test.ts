@@ -377,6 +377,17 @@ describe("ExperienceFrames", () => {
 
     frames.vaultEvent({ event: "index.changed" });
     expect(sent.at(-1)).toMatchObject({ type: VAULT_EVENT_MESSAGE, event: "index.changed" });
+
+    frames.vaultEvent({
+      event: "validate.changed",
+      data: JSON.stringify({ generation: "g2", validationGeneration: "v5" }),
+    });
+    expect(sent.at(-1)).toMatchObject({
+      type: VAULT_EVENT_MESSAGE,
+      event: "validate.changed",
+      generation: "g2",
+      validationGeneration: "v5",
+    });
   });
 
   it(`keeps at most ${RETAINED_FRAMES} suspended frames, evicting the least recently shown`, async () => {

@@ -117,7 +117,7 @@ type FreshnessOptions = {
   generation?: FrameGeneration;
 };
 
-type FreshnessEvent = VaultEvent & { generation?: string };
+type FreshnessEvent = VaultEvent & { generation?: string; validationGeneration?: string };
 
 const normalizeFolder = (folder: string) => folder.replace(/^\.?\/+|\/+$/g, "").replace(/^\.$/, "");
 
@@ -148,6 +148,17 @@ function eventGeneration({ data, generation }: FreshnessEvent) {
 
   return isJsonObject(payload?.data) && isString(payload.data.generation)
     ? payload.data.generation
+    : undefined;
+}
+
+function eventValidationGeneration({ data, validationGeneration }: FreshnessEvent) {
+  if (validationGeneration !== undefined) return validationGeneration;
+  const payload = parsePayload(data);
+
+  if (isString(payload?.validationGeneration)) return payload.validationGeneration;
+
+  return isJsonObject(payload?.data) && isString(payload.data.validationGeneration)
+    ? payload.data.validationGeneration
     : undefined;
 }
 
@@ -197,7 +208,27 @@ export function connectFreshness(queryClient: QueryClient, options: FreshnessOpt
 
     if (event === STREAM_RECONNECTED_EVENT) options.onReconnect?.();
 
+    const kind = eventClass(event);
     const named = event === STREAM_RECONNECTED_EVENT ? undefined : eventGeneration(message);
+
+    if (kind === "validation") {
+      if (
+        named !== undefined &&
+        generation.current() !== undefined &&
+        named !== generation.current()
+      )
+        generation.set(named);
+
+      const namedValidation = eventValidationGeneration(message);
+
+      if (namedValidation !== undefined && namedValidation !== generation.currentValidation())
+        generation.setValidation(namedValidation);
+
+      pending.add(kind);
+      schedule();
+
+      return;
+    }
 
     // An event at the current generation, such as a page's own edit announced
     // before the watcher's write, still refreshes its class; the reads it
@@ -207,8 +238,6 @@ export function connectFreshness(queryClient: QueryClient, options: FreshnessOpt
 
       return;
     }
-
-    const kind = eventClass(event);
 
     if (!kind) return;
     pending.add(kind);
@@ -247,6 +276,8 @@ function listenToHost(
     if (isString(data.data)) event.data = data.data;
 
     if (isString(data.generation)) event.generation = data.generation;
+
+    if (isString(data.validationGeneration)) event.validationGeneration = data.validationGeneration;
     handle(event);
   };
 
