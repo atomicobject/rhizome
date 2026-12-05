@@ -490,11 +490,12 @@ describe("AppShell", () => {
 
     afterEach(() => {
       delete window.__RHIZOME_DESKTOP__;
+      delete window.__RHIZOME_DESKTOP_TASK_ACK__;
       delete window.__RHIZOME_DESKTOP_VIEW_STATE_HOST__;
       delete window.__RHIZOME_DESKTOP_VIEW_STATE__;
     });
 
-    it("hides the header and reports the section, search, and issues in the title", async () => {
+    it("hides the header and reports the section, search, and issues for an older Desktop host", async () => {
       http.json("GET", "/api/v2/validate", {
         status: "ok",
         generation: 1,
@@ -528,17 +529,19 @@ describe("AppShell", () => {
     });
 
     it("reports window state after navigation and after a storage write at the same location", async () => {
+      window.__RHIZOME_DESKTOP_TASK_ACK__ = true;
       noteReplies();
       http.json("GET", "/api/v1/views/planning.backlog", {}, 404);
       http.json("GET", "/api/agent/sessions", { sessions: [] });
       window.history.replaceState({}, "", "/ontology");
       const viewKey = 'rhizome:view:transient:v3:["/tmp/x","planning.backlog"]';
+      const viewState = (search: string) => JSON.stringify({ filter: "x".repeat(1100), search });
 
       const state = {
         [tabsKey]: JSON.stringify({ v: 3, tabs: [{ kind: "note", path: "docs/a.md" }] }),
         [homeKey]: "/notes/spec",
         [railKey]: "outline",
-        [viewKey]: '{"search":"draft"}',
+        [viewKey]: viewState("draft"),
       };
 
       for (const [key, value] of Object.entries(state)) sessionStorage.setItem(key, value);
@@ -548,16 +551,20 @@ describe("AppShell", () => {
         expect(report()).toMatchObject({ location: "/ontology", viewState: state }),
       );
 
+      // WebKit only sends the first 1,000 code units to the desktop host.
+      const nativeTitle = document.title.slice(0, 1000);
+      expect(document.title.length).toBeGreaterThan(nativeTitle.length);
       await act(async () => {
-        sessionStorage.setItem(viewKey, '{"search":"review"}');
+        sessionStorage.setItem(viewKey, viewState("review"));
         notifyDesktopViewState(viewKey);
       });
       expect(report()).toMatchObject({
         location: "/ontology",
-        viewState: { ...state, [viewKey]: '{"search":"review"}' },
+        viewState: { ...state, [viewKey]: viewState("review") },
       });
+      expect(document.title.slice(0, 1000)).not.toBe(nativeTitle);
 
-      sessionStorage.setItem(viewKey, '{"search":"ready"}');
+      sessionStorage.setItem(viewKey, viewState("ready"));
       act(() => {
         window.history.pushState({}, "", "/explorer");
         notifyLocationChange();
@@ -565,7 +572,7 @@ describe("AppShell", () => {
       await waitFor(() =>
         expect(report()).toMatchObject({
           location: "/explorer",
-          viewState: { ...state, [viewKey]: '{"search":"ready"}' },
+          viewState: { ...state, [viewKey]: viewState("ready") },
         }),
       );
 
@@ -586,6 +593,53 @@ describe("AppShell", () => {
         });
         await waitFor(() => expect(report()).toMatchObject({ section, location }));
       }
+    });
+
+    it("keeps task identities in replacement reports until Desktop acknowledges them", async () => {
+      window.__RHIZOME_DESKTOP_TASK_ACK__ = true;
+      window.history.replaceState({}, "", "/ontology");
+
+      const items = Array.from({ length: 40 }, (_, index) => ({
+        id: `task-${index}-${"a".repeat(150)}`,
+        task: "daily",
+        state: "due",
+      }));
+
+      http.json("GET", "/api/tasks", reportFixture());
+      http.json("GET", "/api/tasks/state", { ...stateFixture(), items });
+      render(<AppShell />);
+      await waitFor(() => expect(report().tasks?.needs).toBe(items.length));
+
+      const initial = report();
+
+      expect(document.title.length).toBeGreaterThan(1000);
+      expect(initial.tasks.items[0]?.id).toBe(items[0].id);
+      expect(initial.tasks.items.length).toBeLessThan(items.length);
+
+      await act(async () => {
+        window.history.pushState({}, "", "/explorer");
+        notifyLocationChange();
+      });
+      const replacement = report();
+
+      expect(replacement.location).toBe("/explorer");
+      expect(replacement.revision).toBeGreaterThan(initial.revision);
+      expect(replacement.tasks.items[0]?.id).toBe(items[0].id);
+
+      const acknowledge = (revision: number) =>
+        act(() => {
+          window.dispatchEvent(
+            new CustomEvent("rhizome:desktop", {
+              detail: { command: "task-batch-received", revision },
+            }),
+          );
+        });
+
+      acknowledge(initial.revision);
+      expect(report()).toEqual(replacement);
+
+      acknowledge(replacement.revision);
+      expect(report().tasks.items[0]?.id).toBe(items[replacement.tasks.items.length].id);
     });
 
     it("restores open note tabs, their Home location, and the rail before Notes mounts", async () => {

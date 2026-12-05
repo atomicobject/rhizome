@@ -6,6 +6,7 @@ declare global {
   interface Window {
     /** Set by Rhizome Desktop's content view initialization script. */
     __RHIZOME_DESKTOP__?: boolean;
+    __RHIZOME_DESKTOP_TASK_ACK__?: boolean;
     /** Set by Rhizome Desktop when it serves live view state on demand. */
     __RHIZOME_DESKTOP_VIEW_STATE_HOST__?: boolean;
     /** The chrome theme current when Rhizome Desktop opened the window. */

@@ -10,8 +10,9 @@ use std::collections::BTreeMap;
 use tauri::{AppHandle, Manager, Runtime, Window};
 use url::Url;
 
-/// Marks the content view so the web UI hides its header and reports state.
-pub const MARKER: &str = "window.__RHIZOME_DESKTOP__ = true;";
+/// Marks the content view and its support for acknowledging task batches.
+pub const MARKER: &str =
+    "window.__RHIZOME_DESKTOP__ = true; window.__RHIZOME_DESKTOP_TASK_ACK__ = true;";
 
 /// Tells the content view that this host delivers live saved view state on demand.
 pub const VIEW_STATE_HOST: &str = "window.__RHIZOME_DESKTOP_VIEW_STATE_HOST__ = true;";
@@ -70,6 +71,27 @@ const ACTIVITY_DETAIL_LIMIT: usize = 240;
 /// Bounds a title before it is parsed; real reports stay far below it.
 const TITLE_LIMIT: usize = 64 * 1024;
 const VIEW_STATE_BYTES_LIMIT: usize = 32 * 1024;
+
+pub fn needs_full_title(title: &str) -> bool {
+    // Conversion from WebKit's native title can be empty when truncation splits a surrogate pair.
+    title.is_empty()
+        || title.strip_prefix(PREFIX).is_some_and(|payload| {
+            payload.starts_with('{')
+                && serde_json::from_str::<serde::de::IgnoredAny>(payload).is_err()
+        })
+}
+
+pub fn full_title_script(pane: &Pane) -> Option<String> {
+    if !on_runtime_document(pane) {
+        return None;
+    }
+    let origin = pane.document.as_ref()?.origin().ascii_serialization();
+    Some(format!(
+        "location.origin === {} ? document.title.slice(0, {}) : null",
+        json!(origin),
+        TITLE_LIMIT + 1
+    ))
+}
 
 fn view_state_key(key: &str) -> bool {
     matches!(
@@ -170,6 +192,8 @@ pub enum Health {
 pub struct Report {
     #[serde(skip_serializing)]
     v: u8,
+    #[serde(default, skip_serializing)]
+    revision: Option<u64>,
     section: Section,
     search: String,
     #[serde(default, skip_serializing)]
@@ -285,34 +309,39 @@ pub fn loading(pane: &mut Pane, url: &Url) {
 /// earlier app command must not undo a newer choice.
 pub fn titled(pane: &mut Pane, title: &str) -> (bool, Option<bool>, Option<ViewReport>) {
     let runtime = pane.expected.read().unwrap().clone();
-    let report = pane
+    let Some(report) = pane
         .document
         .as_ref()
-        .and_then(|document| decode(title, document, runtime.as_ref()));
-    let first = !pane.reported && report.is_some();
-    pane.reported = report.is_some();
-    pane.section = report.as_ref().map(|r| r.section);
+        .and_then(|document| decode(title, document, runtime.as_ref()))
+    else {
+        return (false, None, None);
+    };
+    let first = !pane.reported;
+    pane.reported = true;
+    pane.section = Some(report.section);
     let previous_toggles = pane.sidebar_toggles;
-    pane.sidebar = report.as_ref().and_then(|r| r.sidebar_collapsed);
-    pane.sidebar_toggles = report.as_ref().and_then(|r| r.sidebar_toggles);
-    pane.right_pane_collapsed = report.as_ref().and_then(|r| r.pane_collapsed);
-    pane.graphql = report
-        .as_ref()
-        .is_some_and(|r| r.section == Section::Graphql);
-    if let Some(report) = &report {
-        asked(pane, report.request.as_ref());
-    }
-    pane.tasks = report.as_ref().and_then(|r| r.tasks.clone());
+    pane.sidebar = report.sidebar_collapsed;
+    pane.sidebar_toggles = report.sidebar_toggles;
+    pane.right_pane_collapsed = report.pane_collapsed;
+    pane.graphql = report.section == Section::Graphql;
+    asked(pane, report.request.as_ref());
+    pane.tasks = report.tasks.clone();
     let toggled = match (previous_toggles, pane.sidebar_toggles) {
         (Some(before), Some(now)) if now > before => pane.sidebar,
         _ => None,
     };
     pane.send(json!({"type": "page", "state": report}));
-    let view = report.map(|report| ViewReport {
+    let view = Some(ViewReport {
         // Explicit `viewState: {}` clears stored entries; omitting `viewState`
         // (older runtimes or a full title budget) keeps the last snapshot.
         view_state: report.view_state,
         location: report.location,
+        task_revision: report.revision.filter(|_| {
+            report
+                .tasks
+                .as_ref()
+                .is_some_and(|tasks| !tasks.items.is_empty())
+        }),
     });
     (first, toggled, view)
 }
@@ -320,6 +349,7 @@ pub fn titled(pane: &mut Pane, title: &str) -> (bool, Option<bool>, Option<ViewR
 pub struct ViewReport {
     pub location: Option<String>,
     pub view_state: Option<BTreeMap<String, String>>,
+    pub task_revision: Option<u64>,
 }
 
 /// Whether a verified runtime document is requesting the window's latest saved view state.
@@ -480,6 +510,11 @@ pub enum Command {
     #[serde(skip_deserializing)]
     Task {
         task: String,
+    },
+    /// Acknowledges the task items accepted from this document title.
+    #[serde(skip_deserializing, rename = "task-batch-received")]
+    TaskBatchReceived {
+        revision: u64,
     },
     /// Tells the page that Settings changed the chat agent, so it reads the
     /// chat settings again. Only the app sends it.
@@ -804,7 +839,8 @@ mod tests {
 
         loading(&mut pane, &viewer);
         titled(&mut pane, report);
-        assert_eq!(page_states(), vec![json!(null), json!(null)]);
+        assert_eq!(page_states(), vec![json!(null)]);
+        assert!(full_title_script(&pane).is_none());
         assert!(!on_runtime(&pane));
         assert!(!pane.reported);
 
@@ -824,7 +860,6 @@ mod tests {
             page_states(),
             vec![
                 json!(null),
-                json!(null),
                 json!({"section": "agent", "search": ""}),
                 json!({"section": "agent", "search": ""})
             ]
@@ -838,6 +873,53 @@ mod tests {
         );
         loading(&mut pane, &viewer);
         assert!(!on_runtime_document(&pane));
+    }
+
+    #[test]
+    fn a_truncated_title_keeps_the_selector_and_shortcuts_until_the_full_report_arrives() {
+        let (mut pane, received) = shown_pane();
+        loading(&mut pane, &page("/notes"));
+        let initial = r#"rhizome-desktop:{"v":1,"section":"notes","search":""}"#;
+        titled(&mut pane, initial);
+        assert!(switches_section(&mut pane));
+        assert!(selects_note_tab(&mut pane));
+        let _ = received.try_iter().last();
+
+        let location = format!("/notes?note=reports/{}.html", "long-".repeat(220));
+        let full = format!(
+            r#"rhizome-desktop:{{"v":1,"section":"notes","search":"","location":"{location}"}}"#,
+        );
+        let clipped = &full[..1000];
+        assert!(needs_full_title(clipped));
+        assert!(!needs_full_title(&full));
+        assert!(!needs_full_title(VIEW_STATE_REQUEST));
+        assert!(full_title_script(&pane).is_some());
+        assert!(titled(&mut pane, clipped).2.is_none());
+        assert!(received.try_recv().is_err());
+        assert!(switches_section(&mut pane));
+        assert!(selects_note_tab(&mut pane));
+
+        let restored = titled(&mut pane, &full).2.unwrap();
+        assert_eq!(restored.location.as_deref(), Some(location.as_str()));
+        assert_eq!(
+            received.try_recv().unwrap()["state"],
+            json!({"section": "notes", "search": ""}),
+        );
+    }
+
+    #[test]
+    fn an_empty_native_title_can_recover_the_first_report() {
+        let (mut pane, _received) = shown_pane();
+        loading(&mut pane, &page("/notes"));
+
+        assert!(needs_full_title(""));
+        assert!(full_title_script(&pane).is_some());
+        assert!(!switches_section(&mut pane));
+
+        let full = r#"rhizome-desktop:{"v":1,"section":"notes","search":"","location":"/notes"}"#;
+        assert!(titled(&mut pane, full).0);
+        assert!(switches_section(&mut pane));
+        assert!(selects_note_tab(&mut pane));
     }
 
     #[test]
@@ -941,9 +1023,10 @@ mod tests {
     #[test]
     fn keeps_the_documents_task_items_and_relays_only_their_count() {
         let (mut pane, received) = shown_pane();
-        let title = r#"rhizome-desktop:{"v":1,"section":"notes","search":"","tasks":{"needs":2,"items":[{"id":"8","task":"flaky","state":"ready","text":"x"}]}}"#;
+        let title = r#"rhizome-desktop:{"v":1,"revision":11,"section":"notes","search":"","tasks":{"needs":2,"items":[{"id":"8","task":"flaky","state":"ready","text":"x"}]}}"#;
         loading(&mut pane, &page("/notes"));
-        titled(&mut pane, title);
+        let (_, _, report) = titled(&mut pane, title);
+        assert_eq!(report.unwrap().task_revision, Some(11));
         assert_eq!(pane.tasks.as_ref().map(|t| t.needs), Some(2));
         assert_eq!(
             received.try_iter().last().unwrap()["state"],

@@ -46,6 +46,7 @@ type DesktopWireTasks = { needs: number; items: DesktopWireTaskItem[]; initial?:
 
 type DesktopTitlePayload = Omit<DesktopReport, "location" | "viewState" | "tasks"> & {
   v: 1;
+  revision?: number;
   location?: string;
   viewState?: Record<string, string>;
   tasks?: DesktopWireTasks;
@@ -367,7 +368,8 @@ function fitCorePayload(
   coreToolbar: Omit<DesktopReport, "location" | "viewState" | "tasks" | "activity">,
 ): DesktopTitlePayload {
   const search = boundedSearch(coreToolbar.search);
-  const candidate: DesktopTitlePayload = { v: 1, ...coreToolbar, search };
+  // Keep the revision near the start for WebKit. JSON omits it while fitting saved state.
+  const candidate: DesktopTitlePayload = { v: 1, revision: undefined, ...coreToolbar, search };
 
   if (fitsViewStateBudget(encodeDesktopTitle(candidate))) return candidate;
 
@@ -390,7 +392,7 @@ function fitCorePayload(
 export function desktopTitleWithMeta(
   report: DesktopReport,
   seenTaskKeys?: ReadonlySet<string>,
-  options?: { initialTasks?: boolean },
+  options?: { initialTasks?: boolean; revision?: number },
 ): DesktopTitleResult {
   const { location, viewState, tasks, activity, ...coreToolbar } = report;
   let payload = fitCorePayload(coreToolbar);
@@ -412,6 +414,11 @@ export function desktopTitleWithMeta(
 
     if (fittedViewState !== undefined) payload = { ...payload, viewState: fittedViewState };
   }
+
+  const revision = options?.revision;
+
+  // Allow for the largest revision in the full title budget.
+  payload.revision = revision === undefined ? undefined : Number.MAX_SAFE_INTEGER;
 
   // Reserve lightweight count summaries for both activity and tasks before filling detail items.
   let hasActivity = false;
@@ -460,7 +467,7 @@ export function desktopTitleWithMeta(
   }
 
   return {
-    title: encodeDesktopTitle(payload),
+    title: encodeDesktopTitle({ ...payload, revision }),
     deliveredTaskKeys,
     hasRemainingUnseenTasks,
   };

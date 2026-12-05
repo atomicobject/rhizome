@@ -20,6 +20,7 @@ import {
   useDesktopRequest,
   useDesktopViewState,
   useDesktopViewStateReady,
+  whenDesktopReceivesTaskBatch,
 } from "./desktopHost";
 import { useDesktopTasks } from "./desktopTasks";
 import { sectionFromShortcut, SectionSwitcher } from "./SectionSwitcher";
@@ -286,6 +287,7 @@ function DesktopReporter({ route }: { route: Route }) {
   // The Agent page is the full chat, so it has no right pane.
   const pane = useShellPanes();
   const paneCollapsed = route === "agent" ? undefined : pane.paneCollapsed;
+  const titleRevisionRef = useRef(0);
   const reportedTaskKeysRef = useRef<Set<string>>(new Set());
   const initialTasksPendingRef = useRef(true);
   const initialTasksBatchingRef = useRef(false);
@@ -293,9 +295,10 @@ function DesktopReporter({ route }: { route: Route }) {
 
   useEffect(() => {
     const activeKeys = new Set((tasks?.items ?? []).map(desktopTaskKey));
+    const reportedTaskKeys = reportedTaskKeysRef.current;
 
-    for (const key of reportedTaskKeysRef.current) {
-      if (!activeKeys.has(key)) reportedTaskKeysRef.current.delete(key);
+    for (const key of reportedTaskKeys) {
+      if (!activeKeys.has(key)) reportedTaskKeys.delete(key);
     }
 
     const report = {
@@ -313,8 +316,12 @@ function DesktopReporter({ route }: { route: Route }) {
       activity,
     };
 
-    let result = desktopTitleWithMeta(report, reportedTaskKeysRef.current, {
+    const revision =
+      window.__RHIZOME_DESKTOP_TASK_ACK__ === true ? ++titleRevisionRef.current : undefined;
+
+    let result = desktopTitleWithMeta(report, reportedTaskKeys, {
       initialTasks: initialTasksBatchingRef.current,
+      revision,
     });
 
     // If the first task list must be split across batches, mark every startup batch as initial
@@ -326,26 +333,39 @@ function DesktopReporter({ route }: { route: Route }) {
       result.hasRemainingUnseenTasks
     ) {
       initialTasksBatchingRef.current = true;
-      result = desktopTitleWithMeta(report, reportedTaskKeysRef.current, { initialTasks: true });
+      result = desktopTitleWithMeta(report, reportedTaskKeys, {
+        initialTasks: true,
+        revision,
+      });
     }
+
+    const finishTaskBatch = () => {
+      const previousCount = reportedTaskKeys.size;
+
+      for (const key of result.deliveredTaskKeys) reportedTaskKeys.add(key);
+
+      const deliveredNewTask = reportedTaskKeys.size > previousCount;
+
+      if (tasks !== undefined && (!result.hasRemainingUnseenTasks || !deliveredNewTask)) {
+        initialTasksPendingRef.current = false;
+        initialTasksBatchingRef.current = false;
+      }
+
+      return deliveredNewTask && result.hasRemainingUnseenTasks;
+    };
+
+    const stopWaiting =
+      revision !== undefined && result.deliveredTaskKeys.some((key) => !reportedTaskKeys.has(key))
+        ? whenDesktopReceivesTaskBatch(revision, () => {
+            if (finishTaskBatch()) setTaskBatch((n) => n + 1);
+          })
+        : undefined;
 
     document.title = result.title;
 
-    let deliveredNewTask = false;
+    if (stopWaiting) return stopWaiting;
 
-    for (const key of result.deliveredTaskKeys) {
-      if (!reportedTaskKeysRef.current.has(key)) {
-        reportedTaskKeysRef.current.add(key);
-        deliveredNewTask = true;
-      }
-    }
-
-    if (tasks !== undefined && (!result.hasRemainingUnseenTasks || !deliveredNewTask)) {
-      initialTasksPendingRef.current = false;
-      initialTasksBatchingRef.current = false;
-    }
-
-    if (!result.hasRemainingUnseenTasks || !deliveredNewTask) return;
+    if (!finishTaskBatch()) return;
 
     const timer = window.setTimeout(() => setTaskBatch((n) => n + 1), 0);
 
