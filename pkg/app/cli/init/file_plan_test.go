@@ -622,28 +622,38 @@ func TestSyncMarkerBasedRetiredSkillPreservesTeamFiles(t *testing.T) {
 	writeTestFile(t, root, ".agents/skills/custom-views/references/kit-api.md", string(refBytes))
 	writeTestFile(t, root, ".agents/skills/custom-views/LOCAL.md", "team-authored notes\n")
 
-	// Batch mode retires SKILL.md and the manifest-verified reference, but
-	// must never silently delete the unrecorded LOCAL.md.
+	// Batch mode retires SKILL.md, the manifest-verified reference, and the
+	// legacy markers, while preserving the unrecorded LOCAL.md.
 	report := syncForTest(t, root, nil, nil)
 	require.NoFileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", "SKILL.md"))
 	require.NoFileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", "references", "kit-api.md"))
+	require.NoFileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", ".rhizome-managed"))
+	require.NoFileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", ".rhizome-managed-files"))
 	require.FileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", "LOCAL.md"))
 	require.Contains(t, report.Kept, ".agents/skills/custom-views/LOCAL.md")
 
-	// A second batch run must still keep LOCAL.md.
+	// Writing a new team-authored SKILL.md later must not be claimed or
+	// deleted because the legacy markers were cleaned up on retirement.
+	writeTestFile(t, root, ".agents/skills/custom-views/SKILL.md", "new team custom views skill referencing LOCAL.md\n")
 	second := syncForTest(t, root, nil, nil)
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", "SKILL.md"))
 	require.FileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", "LOCAL.md"))
-	require.NotContains(t, second.Removed, ".agents/skills/custom-views/LOCAL.md")
+	require.Empty(t, second.Removed)
 
-	// Interactive mode offers LOCAL.md as an explicit unknown removal and
-	// remembers keeping it.
+	// Interactive mode on a fresh legacy marker folder offers LOCAL.md as an
+	// explicit unknown removal, cleans up markers, and remembers keeping it.
+	interactiveRoot := t.TempDir()
+	writeTestFile(t, interactiveRoot, ".agents/skills/custom-views/.rhizome-managed", "managed-by: rzm init\n")
+	writeTestFile(t, interactiveRoot, ".agents/skills/custom-views/SKILL.md", "old custom views skill\n")
+	writeTestFile(t, interactiveRoot, ".agents/skills/custom-views/LOCAL.md", "team-authored notes\n")
 	ui := &scriptedUI{unknown: "keep"}
-	syncForTest(t, root, nil, ui)
+	syncForTest(t, interactiveRoot, nil, ui)
 	require.Equal(t, []string{"unknown:.agents/skills/custom-views/LOCAL.md"}, ui.asked)
-	require.FileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", "LOCAL.md"))
+	require.NoFileExists(t, filepath.Join(interactiveRoot, ".agents", "skills", "custom-views", ".rhizome-managed"))
+	require.FileExists(t, filepath.Join(interactiveRoot, ".agents", "skills", "custom-views", "LOCAL.md"))
 
-	syncForTest(t, root, nil, failUI{t})
-	require.FileExists(t, filepath.Join(root, ".agents", "skills", "custom-views", "LOCAL.md"))
+	syncForTest(t, interactiveRoot, nil, failUI{t})
+	require.FileExists(t, filepath.Join(interactiveRoot, ".agents", "skills", "custom-views", "LOCAL.md"))
 }
 
 func TestSyncKeepingEditedRetiredSkillKeepsItsReferences(t *testing.T) {
@@ -687,4 +697,52 @@ func TestSyncKeepingEditedRetiredSkillKeepsItsReferences(t *testing.T) {
 	takeUI := &scriptedUI{take: true}
 	syncForTest(t, root, nil, takeUI)
 	require.NoDirExists(t, filepath.Join(root, ".agents", "skills", "custom-views"))
+}
+
+func TestSyncKeepingEditedRetiredSkillSuppressesEditedReferenceDecision(t *testing.T) {
+	root := t.TempDir()
+	syncForTest(t, root, nil, failUI{t})
+
+	skillRel := ".agents/skills/custom-views/SKILL.md"
+	refRel := ".agents/skills/custom-views/references/kit-api.md"
+	writeTestFile(t, root, skillRel, "team-edited custom views skill\n")
+	writeTestFile(t, root, refRel, "team-edited kit api\n")
+	record, ok := loadGeneratedFiles(root)
+	require.True(t, ok)
+	record.recordWritten(skillRel, contentFingerprint([]byte("original custom views skill\n")))
+	record.recordWritten(refRel, contentFingerprint([]byte("original kit api\n")))
+	require.NoError(t, record.save(root))
+
+	inputs := generatedInputs{
+		harnesses: AgentHarnesses{HasAgents: true, HasAgentSkills: true, HasClaude: true},
+		section:   "test guidance",
+	}
+	prepared, err := prepareGeneratedFiles(root, inputs)
+	require.NoError(t, err)
+	require.NoError(t, prepared.setChoices([]string{refRel}, []string{skillRel}))
+	_, err = prepared.apply(nil)
+	require.NoError(t, err)
+
+	// Both files survive, and subsequent checks must not leave the edited
+	// reference stuck on the decision list.
+	require.FileExists(t, filepath.Join(root, filepath.FromSlash(skillRel)))
+	require.FileExists(t, filepath.Join(root, filepath.FromSlash(refRel)))
+
+	next, err := prepareGeneratedFiles(root, inputs)
+	require.NoError(t, err)
+	require.Empty(t, next.decisions())
+	require.Empty(t, next.pending().Edited)
+	require.Empty(t, next.pending().Remove)
+	require.Empty(t, next.pending().RemoveWithUpdate)
+}
+
+func TestRerunNextStepsLegacyAssessmentHint(t *testing.T) {
+	report := syncReport{
+		Removed: []string{".agents/skills/legacy-codebase-assessor/SKILL.md"},
+	}
+	upgradeSteps := rerunNextSteps(rerunPlan{}, report, "")
+	require.Contains(t, upgradeSteps, [2]string{"rzm init --add-addon legacy-assessment", "re-enable the legacy-assessment skills if you use them"})
+
+	deliberateRemoveSteps := rerunNextSteps(rerunPlan{}, report, "legacy-assessment")
+	require.NotContains(t, deliberateRemoveSteps, [2]string{"rzm init --add-addon legacy-assessment", "re-enable the legacy-assessment skills if you use them"})
 }

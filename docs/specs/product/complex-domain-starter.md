@@ -272,7 +272,7 @@ Complex-domain support should turn repeated friction into durable leverage rathe
 
 ### Skills And Workflows
 
-Retain the eight domain entrypoints and compose with base Rhizome for sessions, readiness, authoring, identifiers, locators, safe mutations, and proportional validation. AE owns delivery authority and phase transitions. Its alignment and reconciliation references hand domain findings and authorized durable updates to `traceability-review` and `domain-backport`. Known-source refresh preserves prior evidence and candidate uncertainty; code differences alone do not establish source obsolescence.
+Expose the `complex-domain` router and its seven workflow routes, composing with base Rhizome for sessions, readiness, authoring, identifiers, locators, safe mutations, and proportional validation. AE owns delivery authority and phase transitions. Its alignment and reconciliation references hand domain findings and authorized durable updates to `complex-domain traceability-review` and `complex-domain domain-backport`. Known-source refresh preserves prior evidence and candidate uncertainty; code differences alone do not establish source obsolescence.
 
 - The starter MUST include a router skill named `complex-domain` that explains when to use complex-domain workflows and when to stay in ordinary Agentic Engineering work.
 - Starter skill descriptions MUST be short routing contracts; detailed procedure belongs in the skill body.

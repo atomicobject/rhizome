@@ -319,8 +319,14 @@ func (p *preparedFiles) pending() pendingFiles {
 				add(&out.Remove, c.from)
 			}
 		case c.state == stateEdited:
+			if c.removal && p.removalBlockedByKeptParent(c.rel, byKey) {
+				continue
+			}
 			add(&out.Edited, c.key)
 		case c.state == stateUnknown:
+			if c.removal && p.removalBlockedByKeptParent(c.rel, byKey) {
+				continue
+			}
 			add(&out.Unknown, c.key)
 		}
 	}
@@ -374,9 +380,11 @@ func (p *preparedFiles) pending() pendingFiles {
 	if p.removeRhizome {
 		add(&out.Remove, "RHIZOME.md")
 	}
-	// Old marker files go once the record owns files in their folder.
+	// Old marker files go once the record owns files in their folder, or once
+	// a retired skill's SKILL.md is removed so stale markers cannot claim a
+	// future team-authored SKILL.md.
 	for _, dir := range p.plan.legacyDirs {
-		if !p.ownsAfterApply(dir) {
+		if !p.ownsAfterApply(dir, byKey) {
 			continue
 		}
 		for _, name := range legacyManagedSkillFiles {
@@ -397,13 +405,17 @@ func (p *preparedFiles) pending() pendingFiles {
 }
 
 // ownsAfterApply reports whether the record will own a file under dir once
-// the run applies.
-func (p *preparedFiles) ownsAfterApply(dir string) bool {
+// the run applies, or whether a retired skill's SKILL.md in dir is being
+// removed so its legacy markers should be cleaned up.
+func (p *preparedFiles) ownsAfterApply(dir string, byKey map[string]*change) bool {
 	if p.record.ownsUnder(dir) {
 		return true
 	}
 	for _, c := range p.changes {
 		if !c.removal && strings.HasPrefix(c.key, dir+"/") && (c.take || c.state == stateCurrent) {
+			return true
+		}
+		if c.removal && c.key == dir+"/SKILL.md" && c.take && p.removalWaitsOn(c.rel, byKey) == nil {
 			return true
 		}
 	}
@@ -475,9 +487,12 @@ func (p *preparedFiles) apply(ui ownershipUI) (syncReport, error) {
 		return report, err
 	}
 
+	removedSet := stringSet(report.Removed)
 	for _, dir := range plan.legacyDirs {
-		// Markers are the only ownership evidence until the record has some.
-		if !record.ownsUnder(dir) {
+		// Markers are the only ownership evidence until the record has some,
+		// except once a retired skill's SKILL.md was removed so stale markers
+		// cannot later claim a new team-authored SKILL.md.
+		if !record.ownsUnder(dir) && !removedSet[dir+"/SKILL.md"] {
 			continue
 		}
 		for _, name := range legacyManagedSkillFiles {

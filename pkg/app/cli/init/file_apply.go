@@ -161,6 +161,8 @@ func classifyPlan(projectRoot string, plan *filePlan, record *generatedFiles) ([
 		switch {
 		case record.Declined[removal.rel] == declinedRemoval:
 			c.state = stateDeclined
+		case removal.requiresRemoval != "" && record.Declined[removal.requiresRemoval] == declinedRemoval:
+			c.state = stateDeclined
 		case !recorded && removal.retired:
 			c.state = stateUnedited
 		case !recorded:

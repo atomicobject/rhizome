@@ -60,7 +60,7 @@ This spec adds the **experience**: a folder of views inside any views root, decl
 - An `experience.yml` in a views folder makes that folder's views one experience, with no change to how each view is written beyond exporting its component as the module default.
 - The same experience behaves identically from a bundled starter's module, a team module, the flat `.rhizome/views` folder, and an ejected starter's module.
 - Validation names every problem in an `experience.yml` with its file and field, and an invalid experience leaves its views working as ordinary views.
-- The custom-views skill and a reference guide show how to start an experience, add a page and a panel, use the record-page shell, and eject a starter to extend it.
+- The `rhizome` skill's custom-views reference and a reference guide show how to start an experience, add a page and a panel, use the record-page shell, and eject a starter to extend it.
 
 ### US2 - Move around an experience without reloading
 

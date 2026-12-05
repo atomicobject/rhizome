@@ -41,11 +41,34 @@ func splitDecisionGroups(changes []*change) {
 	}
 }
 
+func (p *preparedFiles) removalBlockedByKeptParent(rel string, byKey map[string]*change) bool {
+	for _, removal := range p.plan.removals {
+		if removal.rel != rel || removal.requiresRemoval == "" {
+			continue
+		}
+		dep := byKey[removal.requiresRemoval]
+		if dep == nil || dep.state == stateDeclined {
+			return true
+		}
+		if take, chosen := p.choices[dep.group]; chosen && !take {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *preparedFiles) decisions() []SetupDecision {
 	out := []SetupDecision{}
 	groups := map[string]int{}
+	byKey := map[string]*change{}
+	for _, c := range p.changes {
+		byKey[c.key] = c
+	}
 	for _, c := range p.changes {
 		if !needsDecision(c) {
+			continue
+		}
+		if c.removal && p.removalBlockedByKeptParent(c.rel, byKey) {
 			continue
 		}
 		if _, chosen := p.choices[c.group]; chosen {
