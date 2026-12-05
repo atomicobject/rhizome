@@ -12,13 +12,42 @@ import (
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 
 	"github.com/atomicobject/rhizome/pkg/embedindex"
 )
+
+// watchDirtyKind classifies why a path entered a live watcher batch. Its
+// string values are serialized into LiveEpoch JSON.
+type watchDirtyKind string
+
+const (
+	watchDirtyUnknown   watchDirtyKind = "unknown"
+	watchDirtyCreated   watchDirtyKind = "created"
+	watchDirtyModified  watchDirtyKind = "modified"
+	watchDirtyRemoved   watchDirtyKind = "removed"
+	watchDirtyRenamed   watchDirtyKind = "renamed"
+	watchDirtyRecreated watchDirtyKind = "recreated"
+)
+
+func watchDirtyKindFromString(raw string) watchDirtyKind {
+	switch raw {
+	case string(watchDirtyCreated):
+		return watchDirtyCreated
+	case string(watchDirtyRemoved):
+		return watchDirtyRemoved
+	case string(watchDirtyRenamed):
+		return watchDirtyRenamed
+	case string(watchDirtyRecreated):
+		return watchDirtyRecreated
+	case string(watchDirtyUnknown):
+		return watchDirtyUnknown
+	default:
+		return watchDirtyModified
+	}
+}
 
 const (
 	defaultWatcherTickInterval  = 3 * time.Second
@@ -39,7 +68,6 @@ type unifiedSemanticWatcher struct {
 	noteRuntime         noteformat.Runtime
 	codeCfg             codeanchor.Config
 	noteMetadataIndexer notemeta.Indexer
-	cacheService        *cache.Service
 	watchHub            *watchhub.Hub
 	noteSvc             *codeanchor.Service
 	intelStore          *semdb.Store
@@ -55,9 +83,10 @@ type unifiedSemanticWatcher struct {
 	noteSemanticStore bool
 	codeSemanticStore bool
 
-	pendingMu             sync.Mutex
-	pendingByRel          map[string]cache.DirtyKind
-	pendingValidationOnly map[string]struct{}
+	pendingMu               sync.Mutex
+	pendingByRel            map[string]watchDirtyKind
+	pendingValidationOnly   map[string]struct{}
+	pendingAtomicParentDirs map[string]struct{}
 	// eventCount numbers filesystem events per path, so a verified source
 	// stat stays trusted only until the next event for it (live_sync.go).
 	eventCount              map[string]uint64
@@ -71,33 +100,25 @@ type unifiedSemanticWatcher struct {
 	// retainHubEvents (called on the watchhub dispatch goroutine).
 	indexPathExclusions atomic.Pointer[map[string]struct{}]
 	noteIncludes        atomic.Pointer[[]string]
-	// seenRecrawls is the cache recrawl count the watcher last acted on, and
-	// awaitedRecrawl the in-flight recrawl a pending resync waits for (0: none).
-	seenRecrawls   uint64
-	awaitedRecrawl uint64
-	// syncWaiters counts SyncWatcher calls waiting on a batch; while any wait,
-	// no batch defers a resync to a recrawl.
-	syncWaiters      atomic.Int32
-	batchesCompleted atomic.Int64
-	fullDiscoveries  atomic.Int64
-	ownershipWake    chan struct{}
-	watcherDone      chan struct{}
-	derived          *derivedScheduler
-	stopWatchHub     func()
+	batchesCompleted    atomic.Int64
+	fullDiscoveries     atomic.Int64
+	ownershipWake       chan struct{}
+	watcherDone         chan struct{}
+	derived             *derivedScheduler
+	stopWatchHub        func()
 
 	validationMu       sync.Mutex
 	validationTimer    *time.Timer
 	validationDeadline time.Time
 
-	onConfigurationChanged func(obsidian.VaultDefinition, repoconfig.Resolved, cache.SelectionPolicy) (*codeanchor.Service, error)
+	onConfigurationChanged func(obsidian.VaultDefinition, repoconfig.Resolved, noteSelectionPolicy) (*codeanchor.Service, error)
 	configuration          *repoconfig.Resolved
 	internalMu             sync.Mutex
 	internalSnapshot       *internalWatchSnapshot
 	onProcessedPath        func(rel string)
 	publishEvent           func(kind string, data any)
-	// Test-only failure seam: production leaves this nil. It runs after an
-	// effective prepared-projection ownership transition commits, before
-	// destinations rebuild.
+	// Test-only seams: production leaves these nil.
+	beforeReconcile              func(context.Context) error
 	afterPreparedOwnershipCommit func(context.Context) error
 }
 
@@ -115,7 +136,6 @@ type WatcherDeps struct {
 	NoteRuntime         noteformat.Runtime
 	CodeConfig          codeanchor.Config
 	NoteMetadataIndexer notemeta.Indexer
-	CacheService        *cache.Service
 	WatchHub            *watchhub.Hub
 	NoteSvc             *codeanchor.Service
 	IntelStore          *semdb.Store
@@ -133,7 +153,7 @@ type WatcherDeps struct {
 	Options      *UnifiedSemanticWatcherOptions
 	PublishEvent func(kind string, data any)
 	// OnConfigurationChanged publishes one validated ownership/configuration replacement.
-	OnConfigurationChanged func(obsidian.VaultDefinition, repoconfig.Resolved, cache.SelectionPolicy) (*codeanchor.Service, error)
+	OnConfigurationChanged func(obsidian.VaultDefinition, repoconfig.Resolved, noteSelectionPolicy) (*codeanchor.Service, error)
 	Configuration          *repoconfig.Resolved
 }
 
@@ -172,7 +192,6 @@ func StartUnifiedSemanticWatcher(ctx context.Context, vaultPath string, deps Wat
 		noteRuntime:            deps.NoteRuntime,
 		codeCfg:                deps.CodeConfig,
 		noteMetadataIndexer:    deps.NoteMetadataIndexer,
-		cacheService:           deps.CacheService,
 		watchHub:               deps.WatchHub,
 		noteSvc:                deps.NoteSvc,
 		intelStore:             deps.IntelStore,
@@ -254,6 +273,15 @@ func (w *unifiedSemanticWatcher) derivedSyncers() (*embedindex.NoteSyncer, *embe
 	w.syncerMu.RLock()
 	defer w.syncerMu.RUnlock()
 	return w.noteSyncer, w.nodeSyncer, w.codeSyncer, w.noteSemanticStore, w.codeSemanticStore
+}
+
+func (w *unifiedSemanticWatcher) pendingDirtyCount() int {
+	if w == nil {
+		return 0
+	}
+	w.pendingMu.Lock()
+	defer w.pendingMu.Unlock()
+	return len(w.pendingByRel) + len(w.pendingAtomicParentDirs)
 }
 
 func epochID(epoch *LiveEpoch) int64 {

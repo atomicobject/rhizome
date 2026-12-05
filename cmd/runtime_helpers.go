@@ -179,7 +179,6 @@ func (commandOptions *vaultCommandOptions) buildAgentConfigWithOperationRequirem
 	liveOpts := bootstrap.LiveOptions{
 		VaultName:         commandOptions.vaultName,
 		Debug:             commandOptions.debug,
-		SkipCacheWarmup:   true,
 		DisableWatchHub:   true,
 		DisableLeaderWork: true,
 		// Latency-sensitive read-only agent tools do not own full-store
@@ -209,17 +208,16 @@ func (commandOptions *vaultCommandOptions) buildAgentConfigWithOperationRequirem
 		// absent or fail to open; preserve output and let the tracker degrade.
 		_ = rt.WaitForSession(ctx)
 	}
-	needsWarmCache := planHasReadinessValue(plan, oneshotruntime.ReadinessSearch) ||
-		planHasReadinessValue(plan, oneshotruntime.ReadinessNoteCache) ||
+	needsSearch := planHasReadinessValue(plan, oneshotruntime.ReadinessSearch) ||
 		(plan == nil && requirements.Includes(bootstrap.RuntimeCapabilitySearch))
 	usesMetadataIndex := planHasReadinessValue(plan, oneshotruntime.ReadinessCodeIndex) ||
 		(plan == nil && requirements.Includes(bootstrap.RuntimeCapabilityCodeIndex))
 	// Unlike the long-lived serve process, `rzm agent` is a one-shot local command.
 	// It pays the readiness cost up front for tools whose output depends on
-	// fresh cache/search state, then leaves semantic/code capabilities to the
+	// search state, then leaves semantic/code capabilities to the
 	// LiveRuntime view below so handlers can still produce targeted
 	// unavailable errors when optional indexes are missing.
-	if needsWarmCache {
+	if needsSearch {
 		phase := agentRuntimeTimingPhase(toolName, indexingperf.AgentStartPhaseRuntimeSearch, indexingperf.SemanticQueryPhaseRuntimeSearch)
 		phaseCtx := indexingperf.WithPhase(ctx, phase)
 		done := indexingperf.StartSpan(phaseCtx, phase)
@@ -272,17 +270,6 @@ func (commandOptions *vaultCommandOptions) buildAgentConfigWithOperationRequirem
 			log.Printf("agent metadata index unavailable for %s: %v", toolName, err)
 		}
 	}
-	if cacheSvc := rt.Cache(); cacheSvc != nil && needsWarmCache {
-		phase := agentRuntimeTimingPhase(toolName, indexingperf.AgentStartPhaseNoteCrawl, indexingperf.SemanticQueryPhaseNoteCache)
-		phaseCtx := indexingperf.WithPhase(ctx, phase)
-		done := indexingperf.StartSpan(phaseCtx, phase)
-		err := cacheSvc.EnsureReady(phaseCtx)
-		done(err)
-		if err != nil {
-			rt.Close()
-			return agentapi.Config{}, nil, err
-		}
-	}
 
 	snapshot := rt.Snapshot()
 	cfg := agentservices.Compose(snapshot, agentservices.Options{
@@ -290,7 +277,6 @@ func (commandOptions *vaultCommandOptions) buildAgentConfigWithOperationRequirem
 		BudgetChars:                  effectiveAgentBudget(snapshot.Configuration.BudgetChars, budgetOverride),
 		Debug:                        commandOptions.debug,
 		SuppressedTags:               commandOptions.buildSuppressTags(),
-		Cache:                        rt.Cache(),
 		Runtime:                      rt,
 		NoteMetadata:                 rt.NoteMetadataIndexer(),
 		IndexedContextUnavailable:    indexedUnavailable,
@@ -360,7 +346,7 @@ func agentOperationIntelStorePolicyForPlan(operationID oneshotruntime.OperationI
 	if plan != nil && plan.StoreAccess == oneshotruntime.StoreExistingReadOnly {
 		return mcp.IntelStoreManagedReadOnly
 	}
-	if plan != nil && plan.NoteState == oneshotruntime.NoteStateLive {
+	if plan != nil && plan.StoreAccess == oneshotruntime.StoreNone && plan.NoteState == oneshotruntime.NoteStateLive {
 		return mcp.IntelStoreNoFallback
 	}
 	return mcp.IntelStoreFallbackAllowed

@@ -18,7 +18,6 @@ const (
 	ReadinessSearch    Readiness = "search"
 	ReadinessSemantic  Readiness = "semantic"
 	ReadinessCodeIndex Readiness = "code_index"
-	ReadinessNoteCache Readiness = "note_cache"
 	ReadinessSession   Readiness = "session"
 )
 
@@ -42,7 +41,6 @@ type NoteState string
 const (
 	NoteStateNone          NoteState = ""
 	NoteStateSelectedFiles NoteState = "selected_files"
-	NoteStateCacheSnapshot NoteState = "cache_snapshot"
 	NoteStateLive          NoteState = "live"
 )
 
@@ -192,17 +190,6 @@ func (p Plan) ValidateForAuthority(authority Authority) error {
 	if p.Session == SessionLiveWrite && p.StoreAccess != StoreLiveReadWrite {
 		return fmt.Errorf("live session writes require live read-write store access")
 	}
-	if p.NoteState == NoteStateCacheSnapshot {
-		if _, ok := capabilities[bootstrap.RuntimeCapabilitySearch]; !ok {
-			return fmt.Errorf("cache snapshot requires search capability")
-		}
-		if _, ok := readiness[ReadinessSearch]; !ok {
-			return fmt.Errorf("cache snapshot requires search readiness")
-		}
-		if _, ok := readiness[ReadinessNoteCache]; !ok {
-			return fmt.Errorf("cache snapshot requires note-cache readiness")
-		}
-	}
 	if p.OntologyState == OntologyStatePersisted && p.StoreAccess == StoreNone {
 		return fmt.Errorf("persisted ontology requires store access")
 	}
@@ -219,7 +206,6 @@ type Runtime interface {
 	WaitForSearch(context.Context) error
 	WaitForSemantic(context.Context) error
 	WaitForCodeIndex(context.Context) error
-	WaitForNoteCache(context.Context) error
 	WaitForSession(context.Context) error
 	Close()
 }
@@ -298,8 +284,6 @@ func Await(ctx context.Context, runtime Runtime, plan Plan) error {
 			err = runtime.WaitForSemantic(ctx)
 		case ReadinessCodeIndex:
 			err = runtime.WaitForCodeIndex(ctx)
-		case ReadinessNoteCache:
-			err = runtime.WaitForNoteCache(ctx)
 		case ReadinessSession:
 			err = runtime.WaitForSession(ctx)
 		}
@@ -317,8 +301,7 @@ func knownCapability(capability bootstrap.RuntimeCapability) bool {
 		bootstrap.RuntimeCapabilityCodeIndex,
 		bootstrap.RuntimeCapabilityCodeAnchorWarmup,
 		bootstrap.RuntimeCapabilityCodeEmbeddings,
-		bootstrap.RuntimeCapabilityLeaderSyncers,
-		bootstrap.RuntimeCapabilityCodeRefDiscovery:
+		bootstrap.RuntimeCapabilityLeaderSyncers:
 		return true
 	default:
 		return false
@@ -327,7 +310,7 @@ func knownCapability(capability bootstrap.RuntimeCapability) bool {
 
 func knownReadiness(readiness Readiness) bool {
 	switch readiness {
-	case ReadinessSearch, ReadinessSemantic, ReadinessCodeIndex, ReadinessNoteCache, ReadinessSession:
+	case ReadinessSearch, ReadinessSemantic, ReadinessCodeIndex, ReadinessSession:
 		return true
 	default:
 		return false
@@ -336,7 +319,7 @@ func knownReadiness(readiness Readiness) bool {
 
 func readinessCapability(readiness Readiness) (bootstrap.RuntimeCapability, bool) {
 	switch readiness {
-	case ReadinessSearch, ReadinessNoteCache:
+	case ReadinessSearch:
 		return bootstrap.RuntimeCapabilitySearch, true
 	case ReadinessSemantic:
 		return bootstrap.RuntimeCapabilitySemantic, true
@@ -352,7 +335,7 @@ func knownStoreAccess(value StoreAccess) bool {
 }
 
 func knownNoteState(value NoteState) bool {
-	return value == NoteStateNone || value == NoteStateSelectedFiles || value == NoteStateCacheSnapshot || value == NoteStateLive
+	return value == NoteStateNone || value == NoteStateSelectedFiles || value == NoteStateLive
 }
 
 func knownOntologyState(value OntologyState) bool {

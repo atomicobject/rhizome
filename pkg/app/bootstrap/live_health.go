@@ -5,8 +5,6 @@ import (
 	"sort"
 	"sync"
 	"time"
-
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 )
 
 // LiveDirtyPath records one path participating in a live watcher epoch.
@@ -63,7 +61,7 @@ func newLiveHealthTracker(_ string) *liveHealthTracker {
 	return &liveHealthTracker{}
 }
 
-func (t *liveHealthTracker) begin(dirty map[string]cache.DirtyKind, resync bool) *LiveEpoch {
+func (t *liveHealthTracker) begin(dirty map[string]watchDirtyKind, resync bool) *LiveEpoch {
 	if t == nil {
 		return nil
 	}
@@ -74,12 +72,12 @@ func (t *liveHealthTracker) begin(dirty map[string]cache.DirtyKind, resync bool)
 		ID:         t.nextID,
 		Status:     "started",
 		StartedAt:  time.Now().UTC(),
-		Phase:      "cache",
+		Phase:      "ownership",
 		DirtyPaths: liveDirtyPaths(dirty, resync),
 	}
 	for _, p := range epoch.DirtyPaths {
 		switch p.Kind {
-		case string(cache.DirtyRemoved), string(cache.DirtyRenamed):
+		case string(watchDirtyRemoved), string(watchDirtyRenamed):
 			epoch.DeletedPaths = append(epoch.DeletedPaths, p.Path)
 		}
 	}
@@ -149,7 +147,7 @@ func (t *liveHealthTracker) update(id int64, mutate func(*LiveEpoch)) {
 	}
 }
 
-func liveDirtyPaths(dirty map[string]cache.DirtyKind, resync bool) []LiveDirtyPath {
+func liveDirtyPaths(dirty map[string]watchDirtyKind, resync bool) []LiveDirtyPath {
 	out := make([]LiveDirtyPath, 0, len(dirty))
 	for path, kind := range dirty {
 		out = append(out, LiveDirtyPath{Path: filepath.ToSlash(path), Kind: string(kind)})

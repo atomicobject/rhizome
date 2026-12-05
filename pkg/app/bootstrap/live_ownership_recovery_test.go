@@ -12,7 +12,6 @@ import (
 	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 
 	anchorsqlite "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 
@@ -25,10 +24,9 @@ func TestLiveOwnership_QuietPendingDeletionPrunesDurableDerivedDebt(t *testing.T
 	currentPath := "current.md"
 	deletedPath := "deleted.md"
 	require.NoError(t, os.WriteFile(filepath.Join(root, currentPath), []byte("# Current\n"), 0o644))
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
 	defer store.Close()
-	defer cacheService.Close()
-	cacheService.MarkDirty(currentPath, cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{currentPath: watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	sections, err := store.IntelDocSections(ctx)
 	require.NoError(t, err)

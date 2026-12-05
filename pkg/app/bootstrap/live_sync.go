@@ -13,7 +13,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
@@ -45,8 +44,6 @@ func (rt *LiveRuntime) SyncWatcher(ctx context.Context) error {
 		return err
 	}
 	w.prepareSync(changed)
-	w.syncWaiters.Add(1)
-	defer w.syncWaiters.Add(-1)
 	handle := w.processOwnershipBatch()
 	if handle == nil {
 		return ErrWatcherPending
@@ -77,7 +74,7 @@ func (rt *LiveRuntime) SyncWatcher(ctx context.Context) error {
 // batch can settle: a pending resync or configuration, ignore, or schema
 // change, and a stored note that discovery no longer returns while its file
 // remains.
-func (rt *LiveRuntime) sourceChanges(ctx context.Context, w *unifiedSemanticWatcher) (map[string]cache.DirtyKind, bool, error) {
+func (rt *LiveRuntime) sourceChanges(ctx context.Context, w *unifiedSemanticWatcher) (map[string]watchDirtyKind, bool, error) {
 	store := rt.IntelStore()
 	if store == nil {
 		return nil, false, ErrWatcherPending
@@ -100,7 +97,7 @@ func (rt *LiveRuntime) sourceChanges(ctx context.Context, w *unifiedSemanticWatc
 		stored[row.Path] = row
 	}
 	abs := func(rel string) string { return filepath.Join(vaultDef.BasePath(), filepath.FromSlash(rel)) }
-	changed := map[string]cache.DirtyKind{}
+	changed := map[string]watchDirtyKind{}
 	pending, resync := w.waitingInput()
 	unseen := make(map[string]struct{}, len(rows))
 	selected := make(map[string]struct{}, len(discovered))
@@ -119,7 +116,7 @@ func (rt *LiveRuntime) sourceChanges(ctx context.Context, w *unifiedSemanticWatc
 		row, known := stored[rel]
 		// Stored notes were admitted when indexed; only a new path needs the
 		// ownership selector.
-		if !known && policy.Admit != nil && !policy.Admit(notePath) {
+		if !known && policy.admit != nil && !policy.admit(notePath) {
 			continue
 		}
 		delete(unseen, rel)
@@ -128,14 +125,14 @@ func (rt *LiveRuntime) sourceChanges(ctx context.Context, w *unifiedSemanticWatc
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			if known {
-				changed[rel] = cache.DirtyRemoved
+				changed[rel] = watchDirtyRemoved
 			}
 		case err != nil:
 			return nil, false, err
 		case !known:
-			changed[rel] = cache.DirtyCreated
+			changed[rel] = watchDirtyCreated
 		case info.Size() != row.Size || info.ModTime().Unix() != row.Mtime:
-			changed[rel] = cache.DirtyModified
+			changed[rel] = watchDirtyModified
 		// A new event for the note voids its remembered stat, so a rewrite
 		// that kept its size and exact timestamp, such as a restore, is
 		// hashed once more.
@@ -159,7 +156,7 @@ func (rt *LiveRuntime) sourceChanges(ctx context.Context, w *unifiedSemanticWatc
 	waiting := false
 	for rel := range unseen {
 		if _, err := os.Stat(abs(rel)); errors.Is(err, fs.ErrNotExist) {
-			changed[rel] = cache.DirtyRemoved
+			changed[rel] = watchDirtyRemoved
 		} else {
 			waiting = true
 		}
@@ -208,17 +205,17 @@ func (rt *LiveRuntime) rememberSource(rel string, info fs.FileInfo, hash string,
 }
 
 // contentChange compares a stored note's file with the hash its row recorded.
-func contentChange(abs string, row semdb.NoteMetadataRow) (cache.DirtyKind, error) {
+func contentChange(abs string, row semdb.NoteMetadataRow) (watchDirtyKind, error) {
 	content, err := os.ReadFile(abs)
 	if errors.Is(err, fs.ErrNotExist) {
-		return cache.DirtyRemoved, nil
+		return watchDirtyRemoved, nil
 	}
 	if err != nil {
 		return "", err
 	}
 	sum := sha256.Sum256(content)
 	if hex.EncodeToString(sum[:]) != row.ContentHash {
-		return cache.DirtyModified, nil
+		return watchDirtyModified, nil
 	}
 	return "", nil
 }
@@ -236,14 +233,11 @@ func (w *unifiedSemanticWatcher) waitingInput() ([]string, bool) {
 
 // prepareSync hands disk changes to the next batch as watcher input, preserving
 // any newer events already received for the same paths.
-func (w *unifiedSemanticWatcher) prepareSync(changed map[string]cache.DirtyKind) {
-	for rel, kind := range changed {
-		w.cacheService.MarkDirty(rel, kind)
-	}
+func (w *unifiedSemanticWatcher) prepareSync(changed map[string]watchDirtyKind) {
 	w.pendingMu.Lock()
 	defer w.pendingMu.Unlock()
 	if w.pendingByRel == nil {
-		w.pendingByRel = make(map[string]cache.DirtyKind, len(changed))
+		w.pendingByRel = make(map[string]watchDirtyKind, len(changed))
 	}
 	for rel, kind := range changed {
 		if _, newer := w.pendingByRel[rel]; !newer {

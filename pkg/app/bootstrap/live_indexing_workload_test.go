@@ -15,7 +15,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 
 	"github.com/atomicobject/rhizome/pkg/testutil/indexingworkload"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/assert"
@@ -84,29 +83,19 @@ func liveWorkloadWatcher(t *testing.T) (*LiveRuntime, *unifiedSemanticWatcher, *
 	w := StartUnifiedSemanticWatcher(ctx, root, WatcherDeps{
 		VaultDef: rt.VaultDef, NoteRuntime: rt.noteFormats,
 		CodeConfig: *rt.codeCfg.Load(), NoteMetadataIndexer: rt.noteMetadataIndexer,
-		CacheService: rt.Cache(), NoteSvc: rt.CodeAnchorService(), IntelStore: rt.IntelStore(),
+		NoteSvc: rt.CodeAnchorService(), IntelStore: rt.IntelStore(),
 		NodeSyncer: &embedindex.OntologyNodeSyncer{Store: rt.IntelStore(), Provider: provider,
 			ProviderInfo: embeddings.ProviderConfig{Provider: "test", Model: "test", Dimensions: 8}},
 		Lane: indexLane, Health: rt.liveHealth,
 		Options: &UnifiedSemanticWatcherOptions{Tick: make(chan time.Time)},
 	}, false)
 	t.Cleanup(func() { cancel(); indexLane.Close(); w.stopValidationTimer(); w.stopWatchHub(); w.closeDerived() })
-	require.NoError(t, rt.Cache().EnsureReady(ctx))
-	// Read-side cache warmup can consume the initial discovery diff before the
-	// watcher runs. Leader boot work and polling are disabled in this fixture,
-	// so explicitly request the first structural publication from a warm cache.
-	// A recrawl still running from boot defers the resync to the next tick,
-	// and this fixture's tick never fires, so drive batches until the
-	// structural publication lands.
+	// Leader boot work and polling are disabled in this fixture, so explicitly
+	// request the first structural publication.
 	w.retainWatchEvents(nil, true)
-	require.Eventually(t, func() bool {
-		handle := w.processOwnershipBatch()
-		watcherJobTerminal(t, handle)
-		require.NoError(t, handle.Err())
-		var nodes int
-		require.NoError(t, rt.IntelStore().DB().QueryRowContext(t.Context(), `SELECT count(*) FROM ontology_nodes`).Scan(&nodes))
-		return nodes > 0
-	}, 30*time.Second, 25*time.Millisecond, "initial structural publication")
+	handle := w.processOwnershipBatch()
+	watcherJobTerminal(t, handle)
+	require.NoError(t, handle.Err())
 	ready := assert.EventuallyWithT(t, func(collect *assert.CollectT) {
 		var currentPaths int
 		err := rt.IntelStore().DB().QueryRowContext(t.Context(), `SELECT count(DISTINCT s.note_path) FROM ontology_node_embedding_state s JOIN ontology_nodes n ON n.node_id=s.node_id JOIN intel_embeddings e ON e.chunk_id=s.chunk_id JOIN intel_chunks c ON c.chunk_id=e.chunk_id JOIN intel_embeddings_vec_d8 v ON v.chunk_id=c.id WHERE s.node_structure_fingerprint=n.structural_fingerprint`).Scan(&currentPaths)
@@ -134,14 +123,10 @@ func liveWorkloadWatcher(t *testing.T) (*LiveRuntime, *unifiedSemanticWatcher, *
 }
 
 func TestLiveWorkloadBlockedProviderMeasurements(t *testing.T) {
-	runLiveBlockedWorkload(t, false)
+	runLiveBlockedWorkload(t)
 }
 
-func TestLiveWorkloadSecondEditVisibleWhileProviderBlocked(t *testing.T) {
-	runLiveBlockedWorkload(t, true)
-}
-
-func runLiveBlockedWorkload(t *testing.T, refreshBeforeBatch bool) {
+func runLiveBlockedWorkload(t *testing.T) {
 	t.Helper()
 	rt, w, provider := liveWorkloadWatcher(t)
 	provider.block.Store(true)
@@ -149,11 +134,7 @@ func runLiveBlockedWorkload(t *testing.T, refreshBeforeBatch bool) {
 	path := "notes/project-0000.md"
 	firstContent := []byte(indexingworkload.Note(0, 16, "Changed"))
 	require.NoError(t, os.WriteFile(filepath.Join(rt.VaultPath, path), firstContent, 0o600))
-	w.prepareSync(map[string]cache.DirtyKind{path: cache.DirtyModified})
-	if refreshBeforeBatch {
-		// A cache reader can consume the dirty marker before the watcher runs.
-		require.NoError(t, rt.Cache().Refresh(t.Context()))
-	}
+	w.prepareSync(map[string]watchDirtyKind{path: watchDirtyModified})
 	start := time.Now()
 	first := w.processOwnershipBatch()
 	watcherJobTerminal(t, first)
@@ -179,7 +160,7 @@ func runLiveBlockedWorkload(t *testing.T, refreshBeforeBatch bool) {
 	secondContent := []byte(indexingworkload.Note(1, 16, "Changed"))
 	require.NoError(t, os.WriteFile(filepath.Join(rt.VaultPath, secondPath), secondContent, 0o600))
 	secondStart := time.Now()
-	w.prepareSync(map[string]cache.DirtyKind{secondPath: cache.DirtyModified})
+	w.prepareSync(map[string]watchDirtyKind{secondPath: watchDirtyModified})
 	second := w.processOwnershipBatch()
 	watcherJobTerminal(t, second)
 	require.NoError(t, second.Err())
@@ -197,7 +178,7 @@ func TestLiveWorkloadQuietTickRetriesFailedEmbedding(t *testing.T) {
 	var oldSourceHash string
 	require.NoError(t, rt.IntelStore().DB().QueryRowContext(t.Context(), `SELECT chunk_text_hash FROM ontology_node_embedding_state WHERE note_path=? LIMIT 1`, path).Scan(&oldSourceHash))
 	require.NoError(t, os.WriteFile(filepath.Join(rt.VaultPath, path), []byte(indexingworkload.Note(0, 16, "Changed")), 0o600))
-	rt.Cache().MarkDirty(path, cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{path: watchDirtyModified}, false, nil)
 	failed := w.processOwnershipBatch()
 	watcherJobTerminal(t, failed)
 	require.NoError(t, failed.Err(), "optional provider failure must preserve structural success")

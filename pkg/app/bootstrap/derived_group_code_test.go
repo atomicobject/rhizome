@@ -11,7 +11,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/atomicobject/rhizome/pkg/embedindex"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
@@ -24,8 +23,7 @@ func TestDerivedGroupCodeDropsOnlyChangedPathAndCachesIt(t *testing.T) {
 	for i := range 3 {
 		write(i, 1)
 	}
-	w, c, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
-	defer c.Close()
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
 	defer store.Close()
 	w.codeCfg.Enabled = true
 	w.codeCfg.GoRoots = []string{root}
@@ -50,10 +48,12 @@ func TestDerivedGroupCodeDropsOnlyChangedPathAndCachesIt(t *testing.T) {
 	for _, ticket := range work {
 		require.NoError(t, d.execute(ticket))
 	}
+	dirty := make(map[string]watchDirtyKind, 3)
 	for i := range 3 {
 		write(i, 10)
-		c.MarkDirty(fmt.Sprintf("file%d.go", i), cache.DirtyModified)
+		dirty[fmt.Sprintf("file%d.go", i)] = watchDirtyModified
 	}
+	w.retainWatchEvents(dirty, false)
 	h := w.processOwnershipBatch()
 	watcherJobTerminal(t, h)
 	require.NoError(t, h.Err())

@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/vault/assetroots"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
+	"github.com/atomicobject/rhizome/pkg/vault/ignore"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 )
@@ -36,7 +36,7 @@ func captureInternalWatchSnapshot(vaultPath string, vaultDef obsidian.VaultDefin
 	if strings.TrimSpace(vaultPath) == "" {
 		return snap
 	}
-	snap.ignoreDigest = cache.SelectionIgnoreDigest(vaultPath, vaultDef.Excludes)
+	snap.ignoreDigest = ignore.SelectionIgnoreDigest(vaultPath, vaultDef.Excludes)
 	for _, rel := range []string{
 		".rhizome/config.yml",
 		".rhizome/ignore",

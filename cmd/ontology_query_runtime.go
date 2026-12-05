@@ -208,7 +208,6 @@ func (commandOptions *vaultCommandOptions) ontologyQueryLiveOptions(requirements
 	return bootstrap.LiveOptions{
 		VaultName:           commandOptions.vaultName,
 		Debug:               commandOptions.debug,
-		SkipCacheWarmup:     true,
 		DisableWatchHub:     true,
 		DisableLeaderWork:   true,
 		DisableSessionStore: true,

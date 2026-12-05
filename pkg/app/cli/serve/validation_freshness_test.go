@@ -34,7 +34,7 @@ func validationFreshnessRuntime(t *testing.T, files map[string]string) *bootstra
 		require.NoError(t, os.WriteFile(abs, []byte(content), 0o644))
 	}
 	live, err := bootstrap.NewLiveRuntime(t.Context(), bootstrap.LiveOptions{
-		VaultName: root, DisableLeaderWork: true, DisableWatchHub: true, SkipCacheWarmup: true, DisableSessionStore: true,
+		VaultName: root, DisableLeaderWork: true, DisableWatchHub: true, DisableSessionStore: true,
 		Requirements: bootstrap.RequireRuntimeCapabilities(bootstrap.RuntimeCapabilityCodeIndex),
 	})
 	require.NoError(t, err)

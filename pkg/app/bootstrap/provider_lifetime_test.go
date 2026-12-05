@@ -67,7 +67,7 @@ func TestLiveRuntimeClosesCachedProviders(t *testing.T) {
 			prepareCachedProviderIndex(t, cfg)
 			require.Eventually(t, func() bool { return providerDatabaseOwners() == before }, 3*time.Second, 10*time.Millisecond)
 			for range 3 {
-				rt, err := NewLiveRuntime(t.Context(), LiveOptions{VaultName: root, DisableLeaderWork: true, DisableWatchHub: true, SkipCacheWarmup: true, DisableSessionStore: true, QueryProvidersOnly: queryOnly, ReadOnlyCodeIndex: queryOnly, Requirements: RequireRuntimeCapabilities(RuntimeCapabilitySemantic, RuntimeCapabilityCodeIndex, RuntimeCapabilityCodeEmbeddings)})
+				rt, err := NewLiveRuntime(t.Context(), LiveOptions{VaultName: root, DisableLeaderWork: true, DisableWatchHub: true, DisableSessionStore: true, QueryProvidersOnly: queryOnly, ReadOnlyCodeIndex: queryOnly, Requirements: RequireRuntimeCapabilities(RuntimeCapabilitySemantic, RuntimeCapabilityCodeIndex, RuntimeCapabilityCodeEmbeddings)})
 				require.NoError(t, err)
 				t.Cleanup(func() { require.NoError(t, rt.Close()) })
 				require.NoError(t, rt.WaitForSemantic(t.Context()))
@@ -93,7 +93,7 @@ func TestBootstrapCachedProvidersCloseAfterIndexFailure(t *testing.T) {
 	require.NoError(t, os.Mkdir(cfg.IndexPath, 0o755))
 	before := providerDatabaseOwners()
 	for range 3 {
-		rt, err := NewLiveRuntime(t.Context(), LiveOptions{VaultName: root, DisableLeaderWork: true, DisableWatchHub: true, SkipCacheWarmup: true, DisableSessionStore: true, Requirements: RequireRuntimeCapabilities(RuntimeCapabilitySemantic)})
+		rt, err := NewLiveRuntime(t.Context(), LiveOptions{VaultName: root, DisableLeaderWork: true, DisableWatchHub: true, DisableSessionStore: true, Requirements: RequireRuntimeCapabilities(RuntimeCapabilitySemantic)})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, rt.Close()) })
 		require.Error(t, rt.WaitForSemantic(t.Context()))

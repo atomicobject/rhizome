@@ -8,7 +8,6 @@ import (
 	"time"
 
 	anchorsqlite "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
@@ -26,13 +25,15 @@ func TestLiveOwnershipDeletionClearsIncidentGraphEdges(t *testing.T) {
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(root, "notes", path), []byte(content), 0o644))
 	}
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth})
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth})
 	now := time.Unix(0, 0)
 	w.opts.Now = func() time.Time { return now }
-	t.Cleanup(func() { require.NoError(t, store.Close()); require.NoError(t, cacheService.Close()) })
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	dirty := map[string]watchDirtyKind{}
 	for _, path := range []string{"notes/deleted.md", "notes/source.md", "notes/target.md", "notes/kept.md"} {
-		cacheService.MarkDirty(path, cache.DirtyModified)
+		dirty[path] = watchDirtyModified
 	}
+	w.retainInputs(dirty, false, nil)
 	runOwnershipBatch(t, w)
 	requireLiveOwnershipCompleted(t, w)
 	wikiEdges, err := store.GraphDocEdgesByKind(ctx, anchorsqlite.GraphDocEdgeKindWikilink)
@@ -41,7 +42,7 @@ func TestLiveOwnershipDeletionClearsIncidentGraphEdges(t *testing.T) {
 
 	now = now.Add(time.Nanosecond)
 	require.NoError(t, os.Remove(filepath.Join(root, "notes", "deleted.md")))
-	cacheService.MarkDirty("notes/deleted.md", cache.DirtyRemoved)
+	w.retainInputs(map[string]watchDirtyKind{"notes/deleted.md": watchDirtyRemoved}, false, nil)
 	runOwnershipBatch(t, w)
 	requireLiveOwnershipCompleted(t, w)
 	wikiEdges, err = store.GraphDocEdgesByKind(ctx, anchorsqlite.GraphDocEdgeKindWikilink)
@@ -66,10 +67,9 @@ func TestLiveOwnershipConfigReloadRefreshesMetadata(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "source.md"), []byte("---\ntype: Project\nname: Source\n---\nSee [[target]] and [target](target.md).\n"), 0o644))
 	definition, err := repoconfig.LoadDefinitionFromPath(root)
 	require.NoError(t, err)
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, definition)
-	t.Cleanup(func() { require.NoError(t, store.Close()); require.NoError(t, cacheService.Close()) })
-	cacheService.MarkDirty("notes/source.md", cache.DirtyModified)
-	cacheService.MarkDirty("notes/target.md", cache.DirtyModified)
+	w, store := newLiveOwnershipTestWatcher(t, root, definition)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	w.retainInputs(map[string]watchDirtyKind{"notes/source.md": watchDirtyModified, "notes/target.md": watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	requireLiveOwnershipCompleted(t, w)
 	wikiEdges, err := store.GraphDocEdgesByKind(context.Background(), anchorsqlite.GraphDocEdgeKindWikilink)
@@ -77,7 +77,7 @@ func TestLiveOwnershipConfigReloadRefreshesMetadata(t *testing.T) {
 	require.Len(t, wikiEdges, 1)
 
 	writeWatcherConfig(t, root, "markdown")
-	cacheService.MarkDirty(".rhizome/config.yml", cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{".rhizome/config.yml": watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	requireLiveOwnershipCompleted(t, w)
 	wikiEdges, err = store.GraphDocEdgesByKind(context.Background(), anchorsqlite.GraphDocEdgeKindWikilink)
@@ -115,9 +115,9 @@ func TestLiveOwnershipSchemaChangeRefreshesOntology(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "project.md"), []byte("---\ntype: Project\nname: Roadmap\n---\n"), 0o644))
 	definition, err := repoconfig.LoadDefinitionFromPath(root)
 	require.NoError(t, err)
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, definition)
-	t.Cleanup(func() { require.NoError(t, store.Close()); require.NoError(t, cacheService.Close()) })
-	cacheService.MarkDirty("notes/project.md", cache.DirtyModified)
+	w, store := newLiveOwnershipTestWatcher(t, root, definition)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	w.retainInputs(map[string]watchDirtyKind{"notes/project.md": watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	requireLiveOwnershipCompleted(t, w)
 	typ, ok, err := store.GetOntologyTypeByPath(context.Background(), "notes/project.md")
@@ -126,7 +126,7 @@ func TestLiveOwnershipSchemaChangeRefreshesOntology(t *testing.T) {
 	require.Equal(t, "Project", typ.TypeName)
 
 	writeWatcherSchema(t, root, `type Project @node(paths: ["notes/*.md"]) { title: String! }`)
-	cacheService.MarkDirty(".rhizome/ontology/schema.graphql", cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{".rhizome/ontology/schema.graphql": watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	requireLiveOwnershipCompleted(t, w)
 	typ, ok, err = store.GetOntologyTypeByPath(context.Background(), "notes/project.md")

@@ -12,7 +12,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"github.com/atomicobject/rhizome/pkg/embedindex"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
@@ -63,8 +62,8 @@ func TestDerivedRetryCountsFailuresButNotPrepareOrPublicationInterruptions(t *te
 
 func TestDerivedOntologyWithoutSchemaDrains(t *testing.T) {
 	root := t.TempDir()
-	w, c, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
-	t.Cleanup(func() { c.Close(); store.Close() })
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+	t.Cleanup(func() { store.Close() })
 	provider := &recordingEmbeddingProvider{}
 	w.nodeSyncer = &embedindex.OntologyNodeSyncer{Store: store, Provider: provider}
 	for _, path := range []string{"", "note.md"} {
@@ -85,11 +84,11 @@ func TestDerivedSchedulerDelaysUnseenEditWithoutFailedAttempt(t *testing.T) {
 	writeWatcherSchema(t, root, "type Project @node(default: true) { name: String }\n")
 	path := "note.md"
 	require.NoError(t, os.WriteFile(filepath.Join(root, path), []byte("# Project\nname:: First\n"), 0o600))
-	w, c, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
-	t.Cleanup(func() { c.Close(); store.Close() })
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+	t.Cleanup(func() { store.Close() })
 	provider := &recordingEmbeddingProvider{}
 	w.nodeSyncer = &embedindex.OntologyNodeSyncer{Store: store, Provider: provider, ProviderInfo: embeddings.ProviderConfig{Provider: "test", Model: "recording"}}
-	c.MarkDirty(path, cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{path: watchDirtyModified}, false)
 	batch := w.processOwnershipBatch()
 	watcherJobTerminal(t, batch)
 	require.NoError(t, batch.Err())
@@ -127,7 +126,7 @@ func TestDerivedSchedulerDelaysUnseenEditWithoutFailedAttempt(t *testing.T) {
 	require.Empty(t, provider.texts)
 	d.close()
 	// Publication of the next source makes the ticket immediately runnable.
-	c.MarkDirty(path, cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{path: watchDirtyModified}, false)
 	batch = w.processOwnershipBatch()
 	watcherJobTerminal(t, batch)
 	require.NoError(t, batch.Err())

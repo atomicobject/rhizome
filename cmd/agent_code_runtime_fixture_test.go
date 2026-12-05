@@ -49,7 +49,7 @@ func TestNodeScriptCallsRunInOneVaultRuntime(t *testing.T) {
 	ctx, cancel := context.WithCancel(vaultconfig.WithEnv(context.Background(), vault.env))
 	defer cancel()
 	rt, err := bootstrap.NewLiveRuntime(vaultconfig.WithEnv(ctx, vault.env), bootstrap.LiveOptions{
-		VaultName: vault.name, DisableLeaderWork: true, DisableWatchHub: true, SkipCacheWarmup: true,
+		VaultName: vault.name, DisableLeaderWork: true, DisableWatchHub: true,
 	})
 	require.NoError(t, err)
 	defer rt.Close()

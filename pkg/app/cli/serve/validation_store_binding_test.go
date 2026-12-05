@@ -51,7 +51,7 @@ func TestBindLiveDuringWarmReadOnlyStoreWindowUsesWritableStoreForValidation(t *
 	defer releaseLock()
 
 	live, err := bootstrap.NewLiveRuntime(ctx, bootstrap.LiveOptions{
-		VaultName: root, DisableLeaderWork: true, DisableWatchHub: true, SkipCacheWarmup: true, DisableSessionStore: true,
+		VaultName: root, DisableLeaderWork: true, DisableWatchHub: true, DisableSessionStore: true,
 		Requirements: bootstrap.RequireRuntimeCapabilities(bootstrap.RuntimeCapabilitySearch, bootstrap.RuntimeCapabilityCodeIndex),
 	})
 	require.NoError(t, err)

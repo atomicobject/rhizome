@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,7 +13,6 @@ import (
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 	"github.com/stretchr/testify/require"
 )
@@ -90,7 +88,6 @@ func TestCustomVaultLocalIndexPathProducesZeroWatcherChurn(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, rt.Close()) })
 
 			require.NoError(t, rt.WaitForSearch(t.Context()))
-			require.NoError(t, rt.Cache().EnsureReady(t.Context()))
 			require.NoError(t, rt.WaitForCodeIndex(t.Context()))
 			require.Eventually(t, func() bool {
 				return rt.liveWatcher.Load() != nil
@@ -198,7 +195,7 @@ codeEmbeddings:
 	skillRecipeAbs := writeFile(".agents/skills/demo/recipes.yaml", "apiVersion: rhizome.query-recipe.v1\nid: demo\n")
 	kbConflictAbs := writeFile(".kb/curation/_conflicts.md", "# Conflicts\nInitial.\n")
 
-	w, _, published := newResyncEventWatcherFixture(t, root)
+	w, published := newResyncEventWatcherFixture(t, root)
 	w.requestStartupReconcile()
 	runWatcherBatch(t, w)
 	waitForDerivedQueueDrain(t, w.intelStore)
@@ -218,10 +215,16 @@ codeEmbeddings:
 			{RelPath: ".obsidian/plugins/foo/data.json", Op: watchhub.OpWrite, Ignored: false},
 			{RelPath: ".obsidian/plugins/foo/data.json", Op: watchhub.OpRename, Ignored: false},
 			{RelPath: ".obsidian/plugins/foo", Op: watchhub.OpRename, IsDir: true, Ignored: false},
-			{RelPath: "notes/.main.md.swp", Op: watchhub.OpCreate | watchhub.OpRename, Ignored: false},
+			{RelPath: "notes/.main.md.swp", Op: watchhub.OpCreate | watchhub.OpWrite, Ignored: false},
 		})
 		require.False(t, w.hasPendingWork(), "hidden tool file events must not enqueue pending watcher work")
+		// A hidden swap rename inside a visible dir checks visible children non-recursively
+		// for macOS kqueue atomic saves, but must produce zero churn when no visible child changed.
+		w.retainHubEvents(t.Context(), []watchhub.WatchEvent{
+			{RelPath: "notes/.main.md.swp", Op: watchhub.OpRename, Ignored: false},
+		})
 		runWatcherBatch(t, w)
+		require.False(t, w.hasPendingWork())
 
 		events := drainPublishedEvents(published)
 		require.Empty(t, events, "hidden tool file events must emit zero freshness or validation events")
@@ -352,7 +355,7 @@ codeEmbeddings:
 	writeFile("notes/main.md", "# Main\nSee [[notes/archive/ignored#Restored]].\n")
 	archivedAbs := writeFile("notes/archive/ignored.md", "# Ignored\n")
 
-	w, cacheSvc, published := newResyncEventWatcherFixture(t, root)
+	w, published := newResyncEventWatcherFixture(t, root)
 	w.requestStartupReconcile()
 	runWatcherBatch(t, w)
 	waitForDerivedQueueDrain(t, w.intelStore)
@@ -365,7 +368,6 @@ codeEmbeddings:
 	require.NoError(t, hub.AddRoot(root, watchhub.RootOptions{Kind: watchhub.RootNotes, WatchForIgnore: true}))
 	require.NoError(t, hub.AddRoot(filepath.Join(root, ".rhizome"), watchhub.RootOptions{Kind: watchhub.RootNotes, IncludeHidden: true}))
 	hub.AddWatchRoots()
-	t.Cleanup(cache.SubscribeWatchHub(hub, cacheSvc))
 
 	ordinaryEvents := make(chan watchhub.WatchEvent, 64)
 	unsubOrdinary := hub.Subscribe("ordinary", watchhub.Filter{IncludeFiles: true, IncludeDirs: true, IncludeHidden: true}, func(_ context.Context, batch []watchhub.WatchEvent) {
@@ -480,7 +482,7 @@ func TestWatcherRound4HiddenSwapRenameDoesNotDirtyParentOrAdvanceGraph(t *testin
 	mainAbs := filepath.Join(root, "notes", "main.md")
 	require.NoError(t, os.WriteFile(mainAbs, []byte("# Main\n\nOriginal.\n"), 0o644))
 
-	w, cacheSvc, published := newResyncEventWatcherFixture(t, root)
+	w, published := newResyncEventWatcherFixture(t, root)
 	w.requestStartupReconcile()
 	runWatcherBatch(t, w)
 	waitForDerivedQueueDrain(t, w.intelStore)
@@ -492,7 +494,6 @@ func TestWatcherRound4HiddenSwapRenameDoesNotDirtyParentOrAdvanceGraph(t *testin
 	hub.Start(t.Context())
 	require.NoError(t, hub.AddRoot(root, watchhub.RootOptions{Kind: watchhub.RootNotes, WatchForIgnore: true}))
 	hub.AddWatchRoots()
-	t.Cleanup(cache.SubscribeWatchHub(hub, cacheSvc))
 
 	swpEvents := make(chan watchhub.WatchEvent, 32)
 	unsubProbe := hub.Subscribe("probe-swp", watchhub.Filter{IncludeFiles: true, IncludeDirs: true, IncludeHidden: true, IncludeIgnored: true}, func(_ context.Context, batch []watchhub.WatchEvent) {
@@ -560,10 +561,6 @@ func TestWatcherRound4HiddenSwapRenameDoesNotDirtyParentOrAdvanceGraph(t *testin
 	require.NoError(t, os.Rename(tmpAbs, mainAbs))
 	require.Eventually(t, func() bool {
 		runWatcherBatch(t, w)
-		entry, ok := cacheSvc.Entry("notes/main.md")
-		if !ok || !strings.Contains(entry.Content, "Updated via atomic save.") {
-			return false
-		}
 		var afterHash string
 		err := w.intelStore.DB().QueryRowContext(t.Context(), `SELECT content_hash FROM notes WHERE path = 'notes/main.md'`).Scan(&afterHash)
 		return err == nil && afterHash != "" && afterHash != beforeHash
@@ -581,7 +578,7 @@ func TestWatcherRound4InvalidRhizomeModuleDirEmitsValidationOnly(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "a.md"), []byte("# A\n"), 0o644))
 
-	w, _, published := newResyncEventWatcherFixture(t, root)
+	w, published := newResyncEventWatcherFixture(t, root)
 	w.requestStartupReconcile()
 	runWatcherBatch(t, w)
 	waitForDerivedQueueDrain(t, w.intelStore)

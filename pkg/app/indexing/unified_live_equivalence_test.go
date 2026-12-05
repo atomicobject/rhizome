@@ -6,8 +6,8 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap"
 	"github.com/atomicobject/rhizome/pkg/indexstore"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
+	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"
@@ -50,7 +50,7 @@ func TestLiveWorkloadMatchesFreshBatchAfterRenameDeleteSchemaAndIgnore(t *testin
 	})
 	require.NoError(t, warmErr)
 	require.True(t, warm, "initial live publication and derived work did not finish; durable debt=%d", warmDebt)
-	compare := func(stage string, expectedNotes, expectedCode int, mutate func(string), dirty map[string]cache.DirtyKind) {
+	compare := func(stage string, expectedNotes, expectedCode int, mutate func(string), hints []watchhub.HintPath) {
 		t.Helper()
 		mutate(liveRoot)
 		mutate(freshRoot)
@@ -73,9 +73,7 @@ func TestLiveWorkloadMatchesFreshBatchAfterRenameDeleteSchemaAndIgnore(t *testin
 			require.NotEmpty(t, want["go-relationships"])
 		}
 		require.Contains(t, strings.Join(want["fields"], "\n"), "Project 0002 Changed")
-		for path, kind := range dirty {
-			rt.Cache().MarkDirty(path, kind)
-		}
+		rt.NotifyWatchPaths(hints...)
 		var got map[string][]string
 		var snapshotErr error
 		var debt int
@@ -116,19 +114,21 @@ func TestLiveWorkloadMatchesFreshBatchAfterRenameDeleteSchemaAndIgnore(t *testin
 	}
 	compare("scoped content edit", 4, 2, func(root string) {
 		require.NoError(t, os.WriteFile(filepath.Join(root, "notes/project-0002.md"), []byte(indexingParityNote(2, 4, "Changed")), 0o600))
-	}, map[string]cache.DirtyKind{"notes/project-0002.md": cache.DirtyModified})
+	}, []watchhub.HintPath{{Path: "notes/project-0002.md", Kind: "modified"}})
 	compare("rename and delete topology", 3, 2, func(root string) {
 		require.NoError(t, os.Rename(filepath.Join(root, "notes/project-0000.md"), filepath.Join(root, "notes/renamed.md")))
 		require.NoError(t, os.Rename(filepath.Join(root, "notes/project-0001.md"), filepath.Join(root, "deleted.fixture")))
-	}, map[string]cache.DirtyKind{
-		"notes/project-0000.md": cache.DirtyRemoved, "notes/renamed.md": cache.DirtyCreated,
-		"notes/project-0001.md": cache.DirtyRemoved,
+	}, []watchhub.HintPath{
+		{Path: "notes/project-0000.md", Kind: "removed"},
+		{Path: "notes/renamed.md", Kind: "created"},
+		{Path: "notes/project-0001.md", Kind: "removed"},
 	})
 	compare("schema and ownership retirement", 3, 1, func(root string) {
 		require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome/ontology/schema.graphql"), []byte(indexingParitySchema("status: String")), 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome/ignore"), []byte("src/unit_0000.go\n"), 0o600))
-	}, map[string]cache.DirtyKind{
-		".rhizome/ontology/schema.graphql": cache.DirtyModified, ".rhizome/ignore": cache.DirtyModified,
+	}, []watchhub.HintPath{
+		{Path: ".rhizome/ontology/schema.graphql", Kind: "modified"},
+		{Path: ".rhizome/ignore", Kind: "modified"},
 	})
 }
 

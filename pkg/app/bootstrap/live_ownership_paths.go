@@ -3,43 +3,19 @@ package bootstrap
 // Path and snapshot helpers shared by the ownership reconciliation batch.
 
 import (
-	"os"
+	"context"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/paths"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
+	"github.com/atomicobject/rhizome/pkg/vault/coderefs"
 	"github.com/atomicobject/rhizome/pkg/vault/notediscovery"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 )
-
-// filterCacheDrainedPaths drops existing non-internal directory paths from
-// cache RefreshResult.Drained. cache/watchhub marks a renamed file's parent
-// directory dirty solely so Refresh rescans it for atomic saves and reports
-// any actually changed children in result.Changed; forwarding the parent
-// directory itself into structural indexing turns hidden swap renames
-// (e.g. notes/.main.md.swp -> notes/.main.md.swo) into directory-wide graph
-// advances and spurious validation invalidations.
-func filterCacheDrainedPaths(vaultPath string, drained map[string]cache.DirtyKind) map[string]cache.DirtyKind {
-	if len(drained) == 0 {
-		return make(map[string]cache.DirtyKind)
-	}
-	result := make(map[string]cache.DirtyKind, len(drained))
-	for path, kind := range drained {
-		rel := filepath.ToSlash(strings.TrimSpace(path))
-		if rel != "" && !classifyInternalChange(rel).any() && vaultPath != "" {
-			if info, err := os.Stat(filepath.Join(vaultPath, filepath.FromSlash(rel))); err == nil && info.IsDir() {
-				continue
-			}
-		}
-		result[path] = kind
-	}
-	return result
-}
 
 // liveIndexPaths collects all resolved SQLite index database paths configured
 // for the runtime so vault-local databases and their sidecars are dropped at
@@ -162,18 +138,59 @@ func (w *unifiedSemanticWatcher) setWatcherPathPolicy(vaultDef obsidian.VaultDef
 }
 
 // scopedOwnedPaths returns the canonical paths from a scoped discovery that
-// have either a current or a previous note/code index owner. Paths with neither
-// are validation-only and must not enter indexcore.Publish.
-func scopedOwnedPaths(d indexcore.Discovery) []paths.RelPath {
-	candidates := d.Snapshot.Candidates()
-	var owned []paths.RelPath
-	for _, c := range candidates {
+// have either a current or a previous note/code index owner, plus non-anchor
+// code_ref_files paths when code indexing is enabled. Paths with none of these
+// owners are validation-only and must not enter indexcore.Publish.
+func (w *unifiedSemanticWatcher) scopedOwnedPaths(ctx context.Context, requested []paths.RelPath, d indexcore.Discovery) ([]paths.RelPath, error) {
+	ownedSet := make(map[paths.RelPath]struct{}, len(requested))
+	for _, c := range d.Snapshot.Candidates() {
 		if c.Owner == notediscovery.Note || c.Owner == notediscovery.Code ||
 			c.PreviousOwner == notediscovery.Note || c.PreviousOwner == notediscovery.Code {
-			owned = append(owned, c.Path)
+			ownedSet[c.Path] = struct{}{}
 		}
 	}
-	return owned
+	if w != nil && w.codeCfg.Enabled && len(ownedSet) < len(requested) {
+		codeRefCfg := coderefs.NewConfig(true, w.codeCfg.CodeRefIncludes, w.codeCfg.CodeRefExcludes)
+		matcher := obsidian.LoadVaultIgnoreMatcher(w.vaultPath, w.vaultDef.Excludes)
+		var (
+			trackedLoaded bool
+			tracked       map[string]struct{}
+		)
+		for _, rel := range requested {
+			if _, already := ownedSet[rel]; already {
+				continue
+			}
+			if coderefs.MatchesConfig(rel.String(), codeRefCfg, matcher) {
+				ownedSet[rel] = struct{}{}
+				continue
+			}
+			if w.intelStore != nil {
+				if !trackedLoaded {
+					rows, err := w.intelStore.LoadCodeRefFiles(ctx)
+					if err != nil {
+						return nil, err
+					}
+					tracked = make(map[string]struct{}, len(rows))
+					for p := range rows {
+						tracked[p] = struct{}{}
+					}
+					trackedLoaded = true
+				}
+				if _, ok := tracked[string(paths.NormalizeCode(rel.String()))]; ok {
+					ownedSet[rel] = struct{}{}
+				}
+			}
+		}
+	}
+	if len(ownedSet) == 0 {
+		return nil, nil
+	}
+	owned := make([]paths.RelPath, 0, len(ownedSet))
+	for p := range ownedSet {
+		owned = append(owned, p)
+	}
+	sort.Slice(owned, func(i, j int) bool { return owned[i] < owned[j] })
+	return owned, nil
 }
 
 // collectValidationOnlyPaths implements the coarse live validation rule: any
@@ -181,7 +198,7 @@ func scopedOwnedPaths(d indexcore.Discovery) []paths.RelPath {
 // not produce an index delta emits one coalesced ValidationInvalidated for the
 // batch. Hidden tool files outside admitted validation roots are excluded.
 func (w *unifiedSemanticWatcher) collectValidationOnlyPaths(
-	processed map[string]cache.DirtyKind,
+	processed map[string]watchDirtyKind,
 	validationOnly map[string]struct{},
 	seenInternal map[string]struct{},
 	result indexcore.Result,

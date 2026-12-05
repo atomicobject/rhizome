@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 	"github.com/stretchr/testify/require"
@@ -58,8 +57,8 @@ func TestLiveOwnershipOntologyFolderEventsRefreshUnchangedNotes(t *testing.T) {
 				}
 				definition, err := repoconfig.LoadDefinitionFromPath(root)
 				require.NoError(t, err)
-				w, cacheService, store := newLiveOwnershipTestWatcher(t, root, definition)
-				t.Cleanup(func() { require.NoError(t, store.Close()); require.NoError(t, cacheService.Close()) })
+				w, store := newLiveOwnershipTestWatcher(t, root, definition)
+				t.Cleanup(func() { require.NoError(t, store.Close()) })
 				assertType := func(want string) {
 					typ, ok, err := store.GetOntologyTypeByPath(t.Context(), "notes/project.md")
 					require.NoError(t, err)
@@ -68,7 +67,7 @@ func TestLiveOwnershipOntologyFolderEventsRefreshUnchangedNotes(t *testing.T) {
 						require.Equal(t, want, typ.TypeName)
 					}
 				}
-				cacheService.MarkDirty("notes/project.md", cache.DirtyModified)
+				w.retainInputs(map[string]watchDirtyKind{"notes/project.md": watchDirtyModified}, false, nil)
 				runOwnershipBatch(t, w)
 				requireLiveOwnershipCompleted(t, w)
 				assertType(before)

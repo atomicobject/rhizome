@@ -29,14 +29,13 @@ func (rt *LiveRuntime) initPhase4Leader() {
 }
 
 func (rt *LiveRuntime) startLeaderWork() {
-	cacheService := rt.cache.Load()
 	noteSvc := rt.codeAnchorSvc.Load()
 	intelStore := rt.intelStore.Load()
 	hub := rt.hub.Load()
 	configurationView := rt.Snapshot()
 	vaultDef, leaderCodeCfg := configurationView.VaultDefinition, configurationView.Configuration.Code
 	codeCfg := &leaderCodeCfg
-	unifiedWatcherAvailable := cacheService != nil && noteSvc != nil && intelStore != nil
+	unifiedWatcherAvailable := noteSvc != nil && intelStore != nil
 
 	// subscriberReady is closed after WatchHub roots are registered and any
 	// fallback codeanchor subscriber is installed, allowing us to safely enable
@@ -149,7 +148,7 @@ func (rt *LiveRuntime) startLeaderWork() {
 		})
 	}
 
-	rt.startLeaderIndexing(vaultDef, codeCfg, cacheService, noteSvc, intelStore, hub, unifiedWatcherAvailable, subscriberReady)
+	rt.startLeaderIndexing(vaultDef, codeCfg, noteSvc, intelStore, hub, unifiedWatcherAvailable, subscriberReady)
 }
 
 func (rt *LiveRuntime) waitForWatchRootsReady() bool {

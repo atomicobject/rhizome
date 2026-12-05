@@ -13,7 +13,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
 	"github.com/atomicobject/rhizome/pkg/app/indexing"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
@@ -76,12 +75,11 @@ func TestWatcherFullDiscoveryReparsesOldIndexerBeforeBootCatchUp(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	w := StartUnifiedSemanticWatcher(ctx, root, WatcherDeps{
 		VaultDef: definition, NoteRuntime: rt.noteFormats, CodeConfig: configuration.Code,
-		NoteMetadataIndexer: rt.NoteMetadataIndexer(), CacheService: rt.Cache(),
-		NoteSvc: rt.CodeAnchorService(), IntelStore: store, Lane: indexLane,
+		NoteMetadataIndexer: rt.NoteMetadataIndexer(),
+		NoteSvc:             rt.CodeAnchorService(), IntelStore: store, Lane: indexLane,
 		Options: &UnifiedSemanticWatcherOptions{Tick: make(chan time.Time)},
 	}, false)
 	defer func() { cancel(); indexLane.Close(); w.stopValidationTimer(); w.stopWatchHub(); w.closeDerived() }()
-	require.NoError(t, rt.Cache().EnsureReady(t.Context()))
 	interrupted := errors.New("stop before parsing")
 	inspected := false
 	w.afterPreparedOwnershipCommit = func(ctx context.Context) error {
@@ -94,23 +92,16 @@ func TestWatcherFullDiscoveryReparsesOldIndexerBeforeBootCatchUp(t *testing.T) {
 		inspected = true
 		return interrupted
 	}
-	// A resync waits for a cache recrawl still running from startup, so a
-	// batch can finish without discovery; drive batches until the full
-	// discovery reaches the hook. retainInputs does not wake the watcher loop,
-	// so only this test submits batches and the hook's handle is first.
 	w.retainInputs(nil, true, nil)
-	var first lane.Handle
-	require.Eventually(t, func() bool {
-		first = w.processOwnershipBatch()
-		watcherJobTerminal(t, first)
-		return inspected
-	}, 30*time.Second, 25*time.Millisecond, "full discovery after resync")
+	first := w.processOwnershipBatch()
+	watcherJobTerminal(t, first)
+	require.True(t, inspected)
 	require.ErrorIs(t, first.Err(), interrupted)
 	version, _, err := store.IndexerVersion(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, "old-indexer", version, "an interrupted full discovery must not certify old rows")
 	w.afterPreparedOwnershipCommit = nil
-	rt.Cache().MarkDirty("src/value.go", cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{"src/value.go": watchDirtyModified}, false, nil)
 	second := w.processOwnershipBatch()
 	watcherJobTerminal(t, second)
 	require.NoError(t, second.Err())

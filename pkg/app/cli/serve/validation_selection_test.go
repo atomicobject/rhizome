@@ -10,8 +10,8 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap"
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
+	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 	"github.com/stretchr/testify/require"
 )
 
@@ -49,7 +49,7 @@ func TestValidationAndRepairProjectionFollowReloadedSelection(t *testing.T) {
 			count = 1
 		}
 		require.NoError(t, os.WriteFile(configPath, []byte(text), 0o600))
-		live.Cache().MarkDirty(".rhizome/config.yml", cache.DirtyModified)
+		live.NotifyWatchPaths(watchhub.HintPath{Path: ".rhizome/config.yml", Kind: "modified"})
 		settle(count)
 		coordinator.forceValidationRefresh(ctx, live)
 		state, err := live.IntelStore().GetValidationState(ctx)

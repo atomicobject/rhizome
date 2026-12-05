@@ -11,7 +11,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 )
 
 func TestOpenIntelStoreForServeDefersIntegrityToMaintenance(t *testing.T) {
@@ -93,25 +92,10 @@ func TestSnapshotDoesNotExposeTypedNilSessionStore(t *testing.T) {
 	}
 }
 
-func TestSnapshotPublishesCacheBackedNoteReaderWithoutInitializingCache(t *testing.T) {
+func TestSnapshotLeavesNoteReaderUnset(t *testing.T) {
 	rt := &LiveRuntime{}
 	if rt.Snapshot().NoteReader != nil {
-		t.Fatal("uninitialized note reader must be absent")
-	}
-	cacheService, err := cache.NewService(t.TempDir(), cache.Options{})
-	requireNoError(t, err)
-	version := cacheService.Version()
-	rt.cache.Store(cacheService)
-
-	snapshot := rt.Snapshot()
-	if snapshot.NoteReader == nil {
-		t.Fatal("published cache must expose a note reader")
-	}
-	if _, ok := snapshot.NoteReader.(*cache.NoteAdapter); !ok {
-		t.Fatalf("note reader type = %T, want *cache.NoteAdapter", snapshot.NoteReader)
-	}
-	if cacheService.Version() != version {
-		t.Fatal("taking a runtime snapshot must not initialize or refresh the cache")
+		t.Fatal("note reader must remain unset now that reads use disk and SQLite directly")
 	}
 }
 
@@ -436,7 +420,7 @@ func TestIndexedReadOnlyRuntimeOptionsSelectOnlyExistingCodeIndex(t *testing.T) 
 	if opts.VaultName != "vault" || !opts.Debug {
 		t.Fatalf("caller-owned options must be preserved: %#v", opts)
 	}
-	if !opts.SkipCacheWarmup || !opts.DisableWatchHub || !opts.DisableLeaderWork {
+	if !opts.DisableWatchHub || !opts.DisableLeaderWork {
 		t.Fatalf("indexed one-shot runtime must disable global background work: %#v", opts)
 	}
 	if !opts.ReadOnlyCodeIndex || opts.DisableSessionStore {

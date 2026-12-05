@@ -12,14 +12,13 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/codeintel"
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	anchorsqlite "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 	"github.com/stretchr/testify/require"
 )
 
-func newResyncEventWatcherFixture(t *testing.T, root string) (*unifiedSemanticWatcher, *cache.Service, chan publishedEvent) {
+func newResyncEventWatcherFixture(t *testing.T, root string) (*unifiedSemanticWatcher, chan publishedEvent) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
@@ -31,19 +30,6 @@ func newResyncEventWatcherFixture(t *testing.T, root string) (*unifiedSemanticWa
 		vaultDef = repoconfig.LocalConfigToDefinition(root, resolved.Local)
 	}
 	noteRT := testNoteRuntime(t)
-	policy, err := liveCacheSelectionPolicy(vaultDef, noteRT, resolved.Code)
-	require.NoError(t, err)
-	cacheSvc, err := cache.NewService(root, cache.Options{
-		DiscoverFiles:         policy.DiscoverFiles,
-		AdmitNote:             policy.Admit,
-		UserExcludes:          policy.UserExcludes,
-		SelectionKey:          policy.Key,
-		SelectionIgnoreDigest: policy.IgnoreDigest,
-		NoteRuntime:           &noteRT,
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = cacheSvc.Close() })
-	require.NoError(t, cacheSvc.EnsureReady(ctx))
 
 	store, err := anchorsqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
@@ -64,7 +50,6 @@ func newResyncEventWatcherFixture(t *testing.T, root string) (*unifiedSemanticWa
 		NoteRuntime:         noteRT,
 		CodeConfig:          resolved.Code,
 		NoteMetadataIndexer: testkit.NoteMetadataIndexer(t),
-		CacheService:        cacheSvc,
 		NoteSvc:             noteSvc,
 		IntelStore:          store,
 		Lane:                indexLane,
@@ -76,7 +61,7 @@ func newResyncEventWatcherFixture(t *testing.T, root string) (*unifiedSemanticWa
 		},
 	}, false)
 	t.Cleanup(func() { cancel(); w.stopValidationTimer(); w.stopWatchHub(); w.closeDerived() })
-	return w, cacheSvc, published
+	return w, published
 }
 
 func runWatcherBatch(t *testing.T, w *unifiedSemanticWatcher) {
@@ -119,14 +104,14 @@ type Project @node(paths: ["notes/*.md"]) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(notePath), 0o755))
 	require.NoError(t, os.WriteFile(notePath, []byte("---\ntype: Project\nname: Initial\n---\n# Project\n"), 0o644))
 
-	w, cacheSvc, published := newResyncEventWatcherFixture(t, root)
+	w, published := newResyncEventWatcherFixture(t, root)
 	w.requestStartupReconcile()
 	runWatcherBatch(t, w)
 	drainPublishedEvents(published)
 
 	// Edit a typed note: must emit node.changed + validation.invalidated, NOT schema/capabilities.
 	require.NoError(t, os.WriteFile(notePath, []byte("---\ntype: Project\nname: Updated\n---\n# Project\n"), 0o644))
-	cacheSvc.MarkDirty("notes/project.md", cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{"notes/project.md": watchDirtyModified}, false, nil)
 	runWatcherBatch(t, w)
 
 	kinds := eventKinds(drainPublishedEvents(published))
@@ -148,7 +133,7 @@ type Project @node(paths: ["notes/*.md"]) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(notePath), 0o755))
 	require.NoError(t, os.WriteFile(notePath, []byte("---\ntype: Project\nname: Alpha\n---\n# Project\n"), 0o644))
 
-	w, _, published := newResyncEventWatcherFixture(t, root)
+	w, published := newResyncEventWatcherFixture(t, root)
 	w.requestStartupReconcile()
 	runWatcherBatch(t, w)
 	drainPublishedEvents(published)
@@ -197,7 +182,7 @@ type Project @node(paths: ["notes/*.md"]) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(notePath), 0o755))
 	require.NoError(t, os.WriteFile(notePath, []byte("---\ntype: Project\nname: Alpha\n---\n# Project\n"), 0o644))
 
-	w, _, published := newResyncEventWatcherFixture(t, root)
+	w, published := newResyncEventWatcherFixture(t, root)
 	w.requestStartupReconcile()
 	runWatcherBatch(t, w)
 	drainPublishedEvents(published)
@@ -234,7 +219,7 @@ func TestLinkTargetFileAndModuleRecipeEventsEmitValidationInvalidated(t *testing
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "ref.md"), []byte("# Ref\nSee [[map.png]]\n"), 0o644))
 
-	w, _, published := newResyncEventWatcherFixture(t, root)
+	w, published := newResyncEventWatcherFixture(t, root)
 	w.requestStartupReconcile()
 	runWatcherBatch(t, w)
 	drainPublishedEvents(published)
@@ -311,7 +296,7 @@ type Project @node(paths: ["notes/*.md"]) {
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "extra"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "extra", "b.md"), []byte("# B\n"), 0o644))
 
-	w, _, published := newResyncEventWatcherFixture(t, root)
+	w, published := newResyncEventWatcherFixture(t, root)
 	w.requestStartupReconcile()
 	runWatcherBatch(t, w)
 	drainPublishedEvents(published)
@@ -441,7 +426,7 @@ code:
 	outsideAbs := writeFile("docs/outside.md", "# Outside\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "diagnostics", "reports"), 0o755))
 
-	w, _, published := newResyncEventWatcherFixture(t, root)
+	w, published := newResyncEventWatcherFixture(t, root)
 	w.requestStartupReconcile()
 	runWatcherBatch(t, w)
 	drainPublishedEvents(published)
@@ -593,7 +578,7 @@ type Project @node(paths: ["notes/*.md"]) {
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "project.md"), []byte("---\ntype: Project\nname: Alpha\n---\n# Alpha\n"), 0o644))
 
-	w, _, published := newResyncEventWatcherFixture(t, root)
+	w, published := newResyncEventWatcherFixture(t, root)
 	w.requestStartupReconcile()
 	runWatcherBatch(t, w)
 	drainPublishedEvents(published)

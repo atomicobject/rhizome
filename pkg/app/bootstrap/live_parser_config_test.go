@@ -12,7 +12,6 @@ import (
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	codeembsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/atomicobject/rhizome/pkg/embedindex"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 	"github.com/stretchr/testify/require"
@@ -50,7 +49,7 @@ func TestLiveParserConfigurationReparsesUnchangedPython(t *testing.T) {
 			require.NoError(t, store.DB().QueryRow(`SELECT fqn FROM symbols WHERE file='src/pkg/util.py' AND kind='func'`).Scan(&fqn))
 			require.Equal(t, "pkg.util.answer", fqn)
 			writeConfig(tc.after)
-			w.retainWatchEvents(map[string]cache.DirtyKind{".rhizome/config.yml": cache.DirtyModified}, false)
+			w.retainWatchEvents(map[string]watchDirtyKind{".rhizome/config.yml": watchDirtyModified}, false)
 			run()
 			require.NoError(t, store.DB().QueryRow(`SELECT fqn FROM symbols WHERE file='src/pkg/util.py' AND kind='func'`).Scan(&fqn))
 			require.Equal(t, tc.want, fqn)
@@ -68,13 +67,12 @@ func parserConfigurationTestWatcher(t *testing.T, root string) (*LiveRuntime, *u
 	resolved, err := repoconfig.Load(root)
 	require.NoError(t, err)
 	definition := repoconfig.LocalConfigToDefinition(root, resolved.Local)
-	w, service, store := newLiveOwnershipTestWatcher(t, root, definition)
-	t.Cleanup(func() { require.NoError(t, service.Close()); require.NoError(t, store.Close()) })
+	w, store := newLiveOwnershipTestWatcher(t, root, definition)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	w.codeCfg = resolved.Code
 	w.noteSvc, _ = codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{VaultPath: root, CodeCfg: resolved.Code, Store: store, IncludeIndexers: true, WriteAccess: true})
 	rt := &LiveRuntime{ctx: t.Context(), VaultPath: root, VaultDef: definition, noteFormats: w.noteRuntime}
 	rt.resolvedConfig.Store(&resolved)
-	rt.cache.Store(service)
 	rt.intelStore.Store(store)
 	rt.codeAnchorSvc.Store(w.noteSvc)
 	w.configuration = &resolved
@@ -108,7 +106,7 @@ func TestLiveCodeConfigurationRegistersAndRemovesWatchRoots(t *testing.T) {
 	}, nil)
 	t.Cleanup(unsub)
 	require.NoError(t, os.WriteFile(configPath, []byte("code:\n  python:\n    roots: [new]\n"), 0600))
-	w.retainWatchEvents(map[string]cache.DirtyKind{".rhizome/config.yml": cache.DirtyModified}, false)
+	w.retainWatchEvents(map[string]watchDirtyKind{".rhizome/config.yml": watchDirtyModified}, false)
 	handle := w.processOwnershipBatch()
 	watcherJobTerminal(t, handle)
 	require.NoError(t, handle.Err())
@@ -186,7 +184,7 @@ func TestLiveForcedCodeReparseReusesEmbeddings(t *testing.T) {
 		}
 	}
 	require.NoError(t, os.WriteFile(path, []byte("code:\n  tsParseTimeout: 2s\n  python:\n    roots: [src]\n"), 0600))
-	w.retainWatchEvents(map[string]cache.DirtyKind{".rhizome/config.yml": cache.DirtyModified}, false)
+	w.retainWatchEvents(map[string]watchDirtyKind{".rhizome/config.yml": watchDirtyModified}, false)
 	drain()
 	require.Empty(t, provider.texts, "unchanged semantic inputs reuse their vectors after a forced parse")
 	require.Equal(t, []string{"src/util.py"}, changed, "the unchanged code was actually reparsed")
@@ -210,7 +208,7 @@ func TestLiveSelectionChangeStampsAppliedScopeHash(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, present)
 	require.NoError(t, os.WriteFile(path, []byte("notes:\n  includes: [\"**/*.md\"]\n  excludes: [private/**]\n"), 0600))
-	w.retainWatchEvents(map[string]cache.DirtyKind{".rhizome/config.yml": cache.DirtyModified}, false)
+	w.retainWatchEvents(map[string]watchDirtyKind{".rhizome/config.yml": watchDirtyModified}, false)
 	w.afterPreparedOwnershipCommit = func(context.Context) error { return context.Canceled }
 	handle = w.processOwnershipBatch()
 	watcherJobTerminal(t, handle)

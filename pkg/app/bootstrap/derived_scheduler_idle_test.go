@@ -18,7 +18,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embedindex"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
@@ -31,8 +30,8 @@ func TestDerivedSchedulerParksUnavailableProviderWithoutWritesOrDiagnosticsAndWa
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "a.md"), []byte("---\ntype: Project\nname: Alpha\n---\n# Alpha\nBody.\n"), 0o600))
 
-	w, cacheSvc, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
-	t.Cleanup(func() { _ = cacheSvc.Close(); _ = store.Close() })
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+	t.Cleanup(func() { _ = store.Close() })
 
 	var stderr bytes.Buffer
 	recorder, err := diagnostics.Open(root, diagnostics.Options{Stderr: &stderr})
@@ -46,7 +45,7 @@ func TestDerivedSchedulerParksUnavailableProviderWithoutWritesOrDiagnosticsAndWa
 	w.nodeSyncer = nil
 	w.noteSyncer = nil
 
-	cacheSvc.MarkDirty("notes/a.md", cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{"notes/a.md": watchDirtyModified}, false)
 	batch := w.processOwnershipBatch()
 	watcherJobTerminal(t, batch)
 	require.NoError(t, batch.Err())
@@ -98,8 +97,8 @@ func TestDerivedSchedulerParksUnavailableProviderWithoutWritesOrDiagnosticsAndWa
 
 func TestDerivedSchedulerIdleServerDoesNotPollEvery250ms(t *testing.T) {
 	root := t.TempDir()
-	w, cacheSvc, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
-	t.Cleanup(func() { _ = cacheSvc.Close(); _ = store.Close() })
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+	t.Cleanup(func() { _ = store.Close() })
 
 	d := newDerivedScheduler(w)
 	t.Cleanup(d.close)
@@ -133,8 +132,8 @@ func TestDerivedSchedulerWakesAndDrainsAfterFailingJobs(t *testing.T) {
 			require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 			require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "a.md"), []byte("---\ntype: Project\nname: Alpha\n---\n# Alpha\nBody.\n"), 0o600))
 
-			w, cacheSvc, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
-			t.Cleanup(func() { _ = cacheSvc.Close(); _ = store.Close() })
+			w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+			t.Cleanup(func() { _ = store.Close() })
 			provider := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Model: "test", Dimensions: 8})
 			w.noteSemanticStore = true
 			w.nodeSyncer = &embedindex.OntologyNodeSyncer{
@@ -143,7 +142,7 @@ func TestDerivedSchedulerWakesAndDrainsAfterFailingJobs(t *testing.T) {
 				ProviderInfo: embeddings.ProviderConfig{Provider: "test", Model: "test", Dimensions: 8},
 			}
 
-			cacheSvc.MarkDirty("notes/a.md", cache.DirtyModified)
+			w.retainWatchEvents(map[string]watchDirtyKind{"notes/a.md": watchDirtyModified}, false)
 			batch := w.processOwnershipBatch()
 			watcherJobTerminal(t, batch)
 			require.NoError(t, batch.Err())
@@ -187,8 +186,8 @@ func TestDerivedSchedulerRetriesAfterTransientReadErrorWithoutParkingForever(t *
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "a.md"), []byte("---\ntype: Project\nname: Alpha\n---\n# Alpha\nBody.\n"), 0o600))
 
-	w, cacheSvc, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
-	t.Cleanup(func() { _ = cacheSvc.Close(); _ = store.Close() })
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+	t.Cleanup(func() { _ = store.Close() })
 	provider := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Model: "test", Dimensions: 8})
 	w.noteSemanticStore = true
 	w.nodeSyncer = &embedindex.OntologyNodeSyncer{
@@ -197,7 +196,7 @@ func TestDerivedSchedulerRetriesAfterTransientReadErrorWithoutParkingForever(t *
 		ProviderInfo: embeddings.ProviderConfig{Provider: "test", Model: "test", Dimensions: 8},
 	}
 
-	cacheSvc.MarkDirty("notes/a.md", cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{"notes/a.md": watchDirtyModified}, false)
 	batch := w.processOwnershipBatch()
 	watcherJobTerminal(t, batch)
 	require.NoError(t, batch.Err())
@@ -271,7 +270,7 @@ func TestLiveRestartBackgroundIndexerBootCatchUpPreservesDelayedReadyTicketBacko
 			require.NoError(t, store.RetryDerivedWork(t.Context(), marked[0], retryAt, true))
 			require.NoError(t, store.Close())
 
-			_, metaProjections := installCountingLiveNoteRuntime(t)
+			totalProjections := installCountingLiveNoteRuntime(t)
 			providerCalls.Store(0)
 
 			bootDone := make(chan error, 1)
@@ -322,7 +321,7 @@ func TestLiveRestartBackgroundIndexerBootCatchUpPreservesDelayedReadyTicketBacko
 				t.Fatal("boot catch-up did not finish")
 			}
 
-			require.Zero(t, metaProjections.count(), "unchanged boot catch-up with delayed ticket must perform zero note re-projections")
+			require.Zero(t, totalProjections.count(), "unchanged boot catch-up with delayed ticket must perform zero note re-projections")
 			require.Zero(t, providerCalls.Load(), "boot catch-up must not call embedding provider for a ticket whose retry_at is 1 hour in the future")
 
 			var gotPath string

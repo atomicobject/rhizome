@@ -80,13 +80,14 @@ func TestPlanValidateRejectsImpossiblePolicies(t *testing.T) {
 			want: "current code-index freshness requires code-index capability",
 		},
 		{
-			name: "cache snapshot without search readiness",
-			plan: Plan{
-				Capabilities: []bootstrap.RuntimeCapability{bootstrap.RuntimeCapabilitySearch},
-				NoteState:    NoteStateCacheSnapshot,
-				Readiness:    []Readiness{ReadinessSearch},
-			},
-			want: "cache snapshot requires note-cache readiness",
+			name: "unknown note state",
+			plan: Plan{NoteState: NoteState("cache_snapshot")},
+			want: "unknown note state",
+		},
+		{
+			name: "unknown readiness",
+			plan: Plan{Readiness: []Readiness{Readiness("note_cache")}},
+			want: "unknown readiness",
 		},
 		{
 			name: "current ontology without live store",
@@ -265,11 +266,6 @@ func (f *fakeRuntime) WaitForSemantic(ctx context.Context) error {
 func (f *fakeRuntime) WaitForCodeIndex(context.Context) error {
 	f.record(ReadinessCodeIndex)
 	return f.codeErr
-}
-
-func (f *fakeRuntime) WaitForNoteCache(context.Context) error {
-	f.record(ReadinessNoteCache)
-	return nil
 }
 
 func (f *fakeRuntime) WaitForSession(context.Context) error {

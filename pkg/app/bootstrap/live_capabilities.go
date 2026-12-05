@@ -2,6 +2,8 @@ package bootstrap
 
 import (
 	"context"
+	"path/filepath"
+	"strings"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/runtimeview"
@@ -12,8 +14,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/sourceownership"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
-	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 )
@@ -40,7 +40,7 @@ func (rt *LiveRuntime) PublishGlobalEvent(kind string, data any) {
 }
 
 // WaitForSearch blocks until the search capability is ready or context is cancelled.
-// Search capability includes: cache and watchhub.
+// Search capability includes: ownership selection and watchhub.
 func (rt *LiveRuntime) WaitForSearch(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
@@ -107,10 +107,6 @@ func (rt *LiveRuntime) Snapshot() runtimeview.Snapshot {
 		notePath = cfg.IndexPath
 	}
 	codeIndex, codeProvider := rt.CodeEmbeddings()
-	var noteReader obsidian.NoteReader
-	if cacheService := rt.cache.Load(); cacheService != nil {
-		noteReader = cache.NewNoteAdapter(cacheService, &obsidian.Note{})
-	}
 	return runtimeview.Snapshot{
 		VaultDefinition:   vaultDefinition,
 		Configuration:     &configuration,
@@ -120,7 +116,6 @@ func (rt *LiveRuntime) Snapshot() runtimeview.Snapshot {
 		Leader:            rt.leaderFlag.Load(),
 		ConfigGeneration:  configGeneration,
 		WatchHub:          rt.hub.Load(),
-		NoteReader:        noteReader,
 		NoteIndex:         rt.noteIndex.Load(),
 		NoteProvider:      rt.NoteProvider(),
 		NoteIndexPath:     notePath,
@@ -161,14 +156,37 @@ func (rt *LiveRuntime) SemanticReady() (bool, error) {
 	}
 }
 
-// Cache returns the cache service (nil until search ready).
-func (rt *LiveRuntime) Cache() *cache.Service {
-	return rt.cache.Load()
-}
-
 // Hub returns the watchhub (nil until search ready, may be nil if unavailable).
 func (rt *LiveRuntime) Hub() *watchhub.Hub {
 	return rt.hub.Load()
+}
+
+// NotifyWatchPaths feeds explicit vault-relative path changes (including
+// internal config, ignore, and ontology schema paths) into the live semantic
+// watcher and wakes it.
+func (rt *LiveRuntime) NotifyWatchPaths(hints ...watchhub.HintPath) {
+	if rt == nil || len(hints) == 0 {
+		return
+	}
+	watcher := rt.liveWatcher.Load()
+	if watcher == nil {
+		return
+	}
+	dirty := make(map[string]watchDirtyKind, len(hints))
+	reasons := make(map[string]int64)
+	for _, hint := range hints {
+		rel := strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(hint.Path)), "./")
+		if rel == "" || rel == "." {
+			continue
+		}
+		kind := watchDirtyKindFromString(hint.Kind)
+		dirty[rel] = kind
+		reasons["file_"+string(kind)]++
+	}
+	if len(dirty) == 0 {
+		return
+	}
+	watcher.retainWatchBatch(dirty, nil, nil, false, reasons)
 }
 
 // NoteIndex returns the note embeddings index (nil until semantic ready).
@@ -243,13 +261,10 @@ func (rt *LiveRuntime) LiveHealth() LiveHealth {
 	if rt.liveHealth != nil {
 		current, last = rt.liveHealth.snapshot()
 	}
-	cacheService := rt.cache.Load()
 	pendingDirty := 0
-	if cacheService != nil {
-		pendingDirty = len(cacheService.DirtySnapshot())
-	}
 	var scheduler LiveSchedulerHealth
 	if watcher := rt.liveWatcher.Load(); watcher != nil {
+		pendingDirty = watcher.pendingDirtyCount()
 		scheduler = watcher.schedulerHealth()
 	}
 	health := LiveHealth{

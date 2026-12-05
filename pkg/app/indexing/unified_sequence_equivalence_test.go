@@ -10,8 +10,8 @@ import (
 	"github.com/atomicobject/rhizome/internal/testkit"
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap"
 	"github.com/atomicobject/rhizome/pkg/indexstore"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
+	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,39 +34,39 @@ func TestQuietLiveRuntimeMatchesFreshBatchSequences(t *testing.T) {
 		name        string
 		initial     func(*testing.T, string)
 		change      func(*testing.T, string)
-		dirty       map[string]cache.DirtyKind
+		hints       []watchhub.HintPath
 		incremental bool
 	}{
 		{name: "edit", change: func(t *testing.T, root string) {
 			write(t, root, "notes/project-0002.md", indexingParityNote(2, 4, "Changed"))
 			write(t, root, "src/unit_0000.go", "package workload\n// Unit0 follows [[project-0002]].\nfunc Unit0(value int) int { return Unit1(value + 7) }\n")
-		}, dirty: map[string]cache.DirtyKind{"notes/project-0002.md": cache.DirtyModified, "src/unit_0000.go": cache.DirtyModified}},
+		}, hints: []watchhub.HintPath{{Path: "notes/project-0002.md", Kind: "modified"}, {Path: "src/unit_0000.go", Kind: "modified"}}},
 		{name: "code only edit", change: func(t *testing.T, root string) {
 			write(t, root, "src/unit_0000.go", "package workload\n// Unit0 follows [[project-0002]].\nfunc Unit0(value int) int { return Unit1(value) }\nfunc Added() {}\n")
-		}, dirty: map[string]cache.DirtyKind{"src/unit_0000.go": cache.DirtyModified}},
+		}, hints: []watchhub.HintPath{{Path: "src/unit_0000.go", Kind: "modified"}}},
 		{name: "code mention removed", change: func(t *testing.T, root string) {
 			write(t, root, "src/unit_0000.go", "package workload\nfunc Unit0(value int) int { return Unit1(value) }\n")
-		}, dirty: map[string]cache.DirtyKind{"src/unit_0000.go": cache.DirtyModified}},
+		}, hints: []watchhub.HintPath{{Path: "src/unit_0000.go", Kind: "modified"}}},
 		{name: "note and code edit", change: func(t *testing.T, root string) {
 			write(t, root, "notes/added.md", indexingParityNote(4, 5, "Added"))
 			write(t, root, "src/unit_0000.go", "package workload\n// Unit0 follows [[added]].\nfunc Unit0(value int) int { return Unit1(value) }\n")
-		}, dirty: map[string]cache.DirtyKind{"notes/added.md": cache.DirtyCreated, "src/unit_0000.go": cache.DirtyModified}},
+		}, hints: []watchhub.HintPath{{Path: "notes/added.md", Kind: "created"}, {Path: "src/unit_0000.go", Kind: "modified"}}},
 		{name: "note added", change: func(t *testing.T, root string) {
 			write(t, root, "notes/added.md", indexingParityNote(4, 5, "Added"))
-		}, dirty: map[string]cache.DirtyKind{"notes/added.md": cache.DirtyCreated}, incremental: true},
+		}, hints: []watchhub.HintPath{{Path: "notes/added.md", Kind: "created"}}, incremental: true},
 		{name: "note renamed", change: func(t *testing.T, root string) {
 			require.NoError(t, os.Rename(filepath.Join(root, "notes/project-0001.md"), filepath.Join(root, "notes/added.md")))
-		}, dirty: map[string]cache.DirtyKind{"notes/project-0001.md": cache.DirtyRemoved, "notes/added.md": cache.DirtyCreated}, incremental: true},
+		}, hints: []watchhub.HintPath{{Path: "notes/project-0001.md", Kind: "removed"}, {Path: "notes/added.md", Kind: "created"}}, incremental: true},
 		{name: "delete", change: func(t *testing.T, root string) {
 			require.NoError(t, os.Remove(filepath.Join(root, "notes/project-0001.md")))
 			require.NoError(t, os.Remove(filepath.Join(root, "src/unit_0000.go")))
-		}, dirty: map[string]cache.DirtyKind{"notes/project-0001.md": cache.DirtyRemoved, "src/unit_0000.go": cache.DirtyRemoved}},
+		}, hints: []watchhub.HintPath{{Path: "notes/project-0001.md", Kind: "removed"}, {Path: "src/unit_0000.go", Kind: "removed"}}},
 		{name: "rename", change: func(t *testing.T, root string) {
 			require.NoError(t, os.Rename(filepath.Join(root, "notes/project-0001.md"), filepath.Join(root, "notes/renamed.md")))
 			require.NoError(t, os.Rename(filepath.Join(root, "src/unit_0000.go"), filepath.Join(root, "src/renamed.go")))
-		}, dirty: map[string]cache.DirtyKind{"notes/project-0001.md": cache.DirtyRemoved, "notes/renamed.md": cache.DirtyCreated, "src/unit_0000.go": cache.DirtyRemoved, "src/renamed.go": cache.DirtyCreated}},
-		{name: "exclude added", change: func(t *testing.T, root string) { selection(t, root, true) }, dirty: map[string]cache.DirtyKind{".rhizome/config.yml": cache.DirtyModified}},
-		{name: "exclude removed", initial: func(t *testing.T, root string) { selection(t, root, true) }, change: func(t *testing.T, root string) { selection(t, root, false) }, dirty: map[string]cache.DirtyKind{".rhizome/config.yml": cache.DirtyModified}},
+		}, hints: []watchhub.HintPath{{Path: "notes/project-0001.md", Kind: "removed"}, {Path: "notes/renamed.md", Kind: "created"}, {Path: "src/unit_0000.go", Kind: "removed"}, {Path: "src/renamed.go", Kind: "created"}}},
+		{name: "exclude added", change: func(t *testing.T, root string) { selection(t, root, true) }, hints: []watchhub.HintPath{{Path: ".rhizome/config.yml", Kind: "modified"}}},
+		{name: "exclude removed", initial: func(t *testing.T, root string) { selection(t, root, true) }, change: func(t *testing.T, root string) { selection(t, root, false) }, hints: []watchhub.HintPath{{Path: ".rhizome/config.yml", Kind: "modified"}}},
 	} {
 		t.Run(sequence.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -150,9 +150,7 @@ func TestQuietLiveRuntimeMatchesFreshBatchSequences(t *testing.T) {
 			require.NoError(t, err)
 			previousEpoch := rt.LiveHealth().LastCompletedEpoch.ID
 			sequence.change(t, liveRoot)
-			for path, kind := range sequence.dirty {
-				rt.Cache().MarkDirty(path, kind)
-			}
+			rt.NotifyWatchPaths(sequence.hints...)
 			require.True(t, waitForQuiet(previousEpoch), "runtime must publish and drain the changed files")
 			got, err := canonicalWorkloadSnapshot(t, ctx, rt.IntelStore(), liveRoot)
 			require.NoError(t, err)

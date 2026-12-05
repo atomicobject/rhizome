@@ -10,7 +10,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/noteformat/builtin"
 
 	anchorsqlite "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
@@ -130,11 +129,6 @@ name: Roadmap
 old
 `), 0o644))
 
-	cacheSvc, err := cache.NewService(root, cache.Options{})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = cacheSvc.Close() })
-	require.NoError(t, cacheSvc.EnsureReady(context.Background()))
-
 	store, err := anchorsqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
@@ -157,7 +151,6 @@ old
 		lane:                indexLane,
 		vaultPath:           root,
 		vaultDef:            obsidian.VaultDefinition{Path: root, Links: obsidian.LinkTypeBoth},
-		cacheService:        cacheSvc,
 		noteSvc:             noteSvc,
 		noteRuntime:         testNoteRuntime(t),
 		noteMetadataIndexer: testkit.NoteMetadataIndexer(t),
@@ -179,7 +172,7 @@ name: Roadmap
 ---
 new
 `), 0o644))
-	cacheSvc.MarkDirty("notes/project.md", cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{"notes/project.md": watchDirtyModified}, false, nil)
 	failedEmbedding := w.processOwnershipBatch()
 	terminal := watcherJobTerminal(t, failedEmbedding)
 	require.NoError(t, failedEmbedding.Err(), "ontology-node embeddings remain advisory")
@@ -217,13 +210,16 @@ new
 	pending, err := store.PendingDerivedWork(ctx, time.Now().Add(time.Minute), 100)
 	require.NoError(t, err)
 	require.NotEmpty(t, pending)
-	require.Zero(t, cacheSvc.Metrics().StaleCount, "node embedding failure must not mark the cache stale")
+	w.pendingMu.Lock()
+	resyncPending := w.pendingResync
+	w.pendingMu.Unlock()
+	require.False(t, resyncPending, "node embedding failure must not force full watcher resync")
 	failedEpoch := last.ID
 
 	// Once the provider recovers, an unrelated change retries the failed path.
 	provider.fail.Store(false)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "other.md"), []byte("unrelated\n"), 0o644))
-	cacheSvc.MarkDirty("notes/other.md", cache.DirtyCreated)
+	w.retainInputs(map[string]watchDirtyKind{"notes/other.md": watchDirtyCreated}, false, nil)
 	retry := w.processOwnershipBatch()
 	require.Equal(t, lane.OutcomeOK, watcherJobTerminal(t, retry).Outcome)
 	require.NoError(t, retry.Err())
@@ -243,7 +239,7 @@ new
 func TestLiveHealthTrackerEpochCompleteAndFailedStatus(t *testing.T) {
 	root := t.TempDir()
 	tracker := newLiveHealthTracker(root)
-	completed := tracker.begin(map[string]cache.DirtyKind{"notes/a.md": cache.DirtyModified}, false)
+	completed := tracker.begin(map[string]watchDirtyKind{"notes/a.md": watchDirtyModified}, false)
 	tracker.phase(completed.ID, "metadata-ontology")
 	tracker.complete(completed.ID)
 
@@ -253,7 +249,7 @@ func TestLiveHealthTrackerEpochCompleteAndFailedStatus(t *testing.T) {
 	require.Equal(t, "completed", last.Status)
 	require.Equal(t, "complete", last.Phase)
 
-	failed := tracker.begin(map[string]cache.DirtyKind{"notes/b.md": cache.DirtyRemoved}, false)
+	failed := tracker.begin(map[string]watchDirtyKind{"notes/b.md": watchDirtyRemoved}, false)
 	tracker.fail(failed.ID, "delete-cleanup", os.ErrPermission)
 	current, last = tracker.snapshot()
 	require.Nil(t, current)

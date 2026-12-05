@@ -18,7 +18,6 @@ import (
 
 	anchorsqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/testutil/indexingworkload"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
@@ -33,7 +32,7 @@ func TestDerivedResultRejectsDirectSaveBeforeWatcherMarksNewSource(t *testing.T)
 	releaseProvider := shutdownRelease(t, provider.release)
 	path := "notes/project-0000.md"
 	require.NoError(t, os.WriteFile(filepath.Join(rt.VaultPath, path), []byte(indexingworkload.Note(0, 16, "Prepared A")), 0o600))
-	rt.Cache().MarkDirty(path, cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{path: watchDirtyModified}, false)
 	handle := w.processOwnershipBatch()
 	watcherJobTerminal(t, handle)
 	require.NoError(t, handle.Err())
@@ -71,7 +70,7 @@ func TestDerivedPriorityPreservesProviderWithoutHoldingWriterLease(t *testing.T)
 	releaseProvider := shutdownRelease(t, provider.release)
 	path := "notes/project-0000.md"
 	require.NoError(t, os.WriteFile(filepath.Join(rt.VaultPath, path), []byte(indexingworkload.Note(0, 16, "Priority")), 0o600))
-	rt.Cache().MarkDirty(path, cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{path: watchDirtyModified}, false)
 	handle := w.processOwnershipBatch()
 	watcherJobTerminal(t, handle)
 	require.NoError(t, handle.Err())
@@ -118,7 +117,7 @@ func TestDerivedShutdownJoinsInFlightProviderBeforeStoreCloses(t *testing.T) {
 	releaseProvider := shutdownRelease(t, provider.release)
 	path := "notes/project-0000.md"
 	require.NoError(t, os.WriteFile(filepath.Join(rt.VaultPath, path), []byte(indexingworkload.Note(0, 16, "Shutdown")), 0o600))
-	rt.Cache().MarkDirty(path, cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{path: watchDirtyModified}, false)
 	handle := w.processOwnershipBatch()
 	watcherJobTerminal(t, handle)
 	select {
@@ -148,9 +147,8 @@ func TestDerivedShutdownJoinsInFlightProviderBeforeStoreCloses(t *testing.T) {
 func TestLiveWriteAheadDebtTriggersQuietStructuralRecovery(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# note\n"), 0o600))
-	w, c, s := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+	w, s := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
 	defer s.Close()
-	defer c.Close()
 	_, err := s.MarkDerivedDirty(t.Context(), []codeanchor.DerivedScope{{Kind: codeanchor.DerivedOntology, Path: "note.md"}})
 	require.NoError(t, err)
 	_, pending, err := s.PendingOwnershipReconciliation(t.Context())
@@ -167,8 +165,7 @@ func TestLiveWriteAheadDebtTriggersQuietStructuralRecovery(t *testing.T) {
 
 func TestDerivedGlobalCodeRecoveryPrunesLastRetiredSource(t *testing.T) {
 	root := t.TempDir()
-	w, c, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
-	defer c.Close()
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
 	defer store.Close()
 	provider := embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Model: "test", Dimensions: 8})
 	index, err := codeembsqlite.OpenCode(context.Background(), codeembsqlite.File(filepath.Join(root, "code.db")), codeembsqlite.Options{Access: codeembsqlite.WriteIndex, Dimensions: 8})
@@ -202,7 +199,7 @@ func TestDerivedRestartRetriesActiveDebtWithoutFilesystemEvents(t *testing.T) {
 	provider.fail.Store(true)
 	path := "notes/project-0000.md"
 	require.NoError(t, os.WriteFile(filepath.Join(rt.VaultPath, path), []byte(indexingworkload.Note(0, 16, "Restart")), 0o600))
-	rt.Cache().MarkDirty(path, cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{path: watchDirtyModified}, false)
 	h := w.processOwnershipBatch()
 	watcherJobTerminal(t, h)
 	require.NoError(t, h.Err())
@@ -245,7 +242,7 @@ func TestDerivedSharedNodePriorityContinuesAndRuntimeShutdownDrainsPhysicalProvi
 	provider.block.Store(true)
 	path := "notes/project-0000.md"
 	require.NoError(t, os.WriteFile(filepath.Join(rt.VaultPath, path), []byte(indexingworkload.Note(0, 16, "Shared priority")), 0o600))
-	rt.Cache().MarkDirty(path, cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{path: watchDirtyModified}, false)
 	h := w.processOwnershipBatch()
 	watcherJobTerminal(t, h)
 	require.NoError(t, h.Err())
@@ -269,7 +266,7 @@ func TestDerivedSharedNodePriorityContinuesAndRuntimeShutdownDrainsPhysicalProvi
 	// physical request remains dispatched. Runtime close cancels and joins that
 	// owned shared node before closing its Intel store.
 	require.NoError(t, os.WriteFile(filepath.Join(rt.VaultPath, path), []byte(indexingworkload.Note(0, 16, "Shared newer")), 0o600))
-	rt.Cache().MarkDirty(path, cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{path: watchDirtyModified}, false)
 	h = w.processOwnershipBatch()
 	watcherJobTerminal(t, h)
 	require.NoError(t, h.Err())
@@ -330,12 +327,11 @@ func TestDerivedOntologySupersededWhileEmbeddingStillCachesVectors(t *testing.T)
 	writeWatcherSchema(t, root, "type Project @node(paths: [\"notes/*.md\"]) {\n  name: String!\n}\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "Roadmap.md"), []byte("---\ntype: Project\nname: Roadmap\n---\nShip the watcher fix.\n"), 0o644))
-	w, c, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.md"}})
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.md"}})
 	defer store.Close()
-	defer c.Close()
 	provider := &supersedingProvider{}
 	w.nodeSyncer = &embedindex.OntologyNodeSyncer{Store: store, Provider: provider, ProviderInfo: embeddings.ProviderConfig{Provider: "test", Model: "recording"}}
-	c.MarkDirty("notes/Roadmap.md", cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{"notes/Roadmap.md": watchDirtyModified}, false)
 	runOwnershipBatch(t, w)
 	work, err := store.PendingDerivedWork(t.Context(), time.Now().Add(time.Hour), 100)
 	require.NoError(t, err)
@@ -402,12 +398,11 @@ func TestDerivedOntologyProviderFailureCachesSucceededSlices(t *testing.T) {
 	writeWatcherSchema(t, root, "type Spec @node(paths: [\"notes/*.md\"]) {\n  status: String @field\n  userStories: UserStoriesSection @contains(level: H2, heading: \"User Stories\")\n}\n\ntype UserStoriesSection implements Section {\n  stories: [UserStory!] @contains(level: H3)\n}\n\ntype UserStory implements Section @node(locator: EMBEDDED) {\n  storyId: String @field\n}\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "checkout.md"), []byte("---\ntype: Spec\nstatus: draft\n---\n# Checkout Refresh\n\n## User Stories\n\n### Faster checkout\nstoryId:: US-1\nUsers need quicker checkout.\n"), 0o644))
-	w, c, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.md"}})
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.md"}})
 	defer store.Close()
-	defer c.Close()
 	provider := &failingTextProvider{failOn: "Type: UserStory\n"}
 	w.nodeSyncer = &embedindex.OntologyNodeSyncer{Store: store, Provider: provider, ProviderInfo: embeddings.ProviderConfig{Provider: "test", Model: "recording"}, BatchSize: 1, MaxConcurrent: 3}
-	c.MarkDirty("notes/checkout.md", cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{"notes/checkout.md": watchDirtyModified}, false)
 	runOwnershipBatch(t, w)
 	work, err := store.PendingDerivedWork(t.Context(), time.Now().Add(time.Hour), 100)
 	require.NoError(t, err)
@@ -442,9 +437,8 @@ type Entry @node(locator:EMBEDDED) @source(shape:RECORD,paths:["entries/*.yaml"]
 	}
 	write("a.yaml", "entries: [{name: alpha}]\n")
 	write("b.yaml", "entries: [{name: beta}]\n")
-	w, c, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"entries/*.yaml"}})
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"entries/*.yaml"}})
 	defer store.Close()
-	defer c.Close()
 	w.nodeSyncer = &embedindex.OntologyNodeSyncer{Store: store, Provider: &recordingEmbeddingProvider{}, ProviderInfo: embeddings.ProviderConfig{Provider: "test", Model: "recording"}}
 	d := &derivedScheduler{watcher: w, ctx: t.Context()}
 	runOntologyTickets := func() {
@@ -476,14 +470,16 @@ type Entry @node(locator:EMBEDDED) @source(shape:RECORD,paths:["entries/*.yaml"]
 		}
 		require.Equal(t, titles, headings)
 	}
-	c.MarkDirty("entries/a.yaml", cache.DirtyModified)
-	c.MarkDirty("entries/b.yaml", cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{
+		"entries/a.yaml": watchDirtyModified,
+		"entries/b.yaml": watchDirtyModified,
+	}, false)
 	runOwnershipBatch(t, w)
 	runOntologyTickets()
 	headingsMatchCatalog("1", "2")
 
 	write("a.yaml", "entries: [{name: alpha}, {name: gamma}]\n")
-	c.MarkDirty("entries/a.yaml", cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{"entries/a.yaml": watchDirtyModified}, false)
 	runOwnershipBatch(t, w)
 	runOntologyTickets()
 	headingsMatchCatalog("1", "2", "3")
