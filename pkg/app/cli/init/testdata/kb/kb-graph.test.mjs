@@ -4519,6 +4519,8 @@ test('Greptile P1: parseModelYaml and apply preserve YAML 1.2 Core Schema scalar
       '    kind: entity',
       '    name: Order',
       '    order: 0x10',
+      '    externalLimit: 1e20',
+      '    otherBigFloat: 1.5e16',
       'attributes:',
       '  - id: attr-flag',
       '    name: is_active',
@@ -4551,6 +4553,10 @@ test('Greptile P1: parseModelYaml and apply preserve YAML 1.2 Core Schema scalar
   const order = reloaded.items.find((i) => i.id === 'ent-order');
   const flag = reloaded.attributes.find((a) => a.id === 'attr-flag');
   assert.strictEqual(order.order, 16);
+  assert.strictEqual(order.externalLimit, 1e20);
+  assert.strictEqual(order.otherBigFloat, 1.5e16);
+  assert.match(savedText, /externalLimit:\s*1e\+20/);
+  assert.match(savedText, /otherBigFloat:\s*1\.5e\+16/);
   assert.strictEqual(flag.nullable, true);
   assert.strictEqual(flag.summary, null);
 });

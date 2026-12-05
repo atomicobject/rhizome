@@ -262,7 +262,13 @@ function formatYamlKey(key) {
 function formatYamlScalar(value) {
   if (value === null || value === undefined) return 'null';
   if (typeof value === 'boolean') return value ? 'true' : 'false';
-  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : 'null';
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return 'null';
+    if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
+      return value.toExponential();
+    }
+    return String(value);
+  }
   const str = String(value);
   if (
     str.length > 0 &&
