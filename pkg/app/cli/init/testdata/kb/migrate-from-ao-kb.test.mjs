@@ -308,51 +308,70 @@ test('Greptile P1: --apply never writes .rhizome/config.yml, workflows.yml, or A
   assert.deepEqual(snapshotTree(root), before, 'must make zero unlocked writes when rzm is unavailable');
 });
 
-test('Greptile P1: symlinked parent directories (.agents/skills, .rhizome) cannot reach shared folders outside root', async (t) => {
+test('Greptile P1: symlinked parent directories (.agents/skills, .rhizome, docs/reference/guides) block rzm init and never touch shared folders outside root', async (t) => {
   const root = makeTempRepo(t, 'kb-migrate-symlink-repo-');
   const sharedOutside = makeTempRepo(t, 'kb-migrate-shared-outside-');
 
-  // Populate shared folder outside repository with ao-kb skill & config that MUST NEVER be touched.
+  // Normal legacy ao-kb repo config (which makes needsLockedInit true!) + symlinked .agents/skills
+  // and docs/reference/guides pointing to shared external folders that MUST NEVER be modified.
   const sharedSkillContent = '# Shared team skill outside repo\n';
   writeFiles(sharedOutside, {
     'skills/ao-kb-setup/SKILL.md': sharedSkillContent,
-    'rhizome/modules/ao-kb/actions/check.yaml': 'run: {}\n',
-    'rhizome/config.yml': 'workflowTemplateAddons:\n  enabled: [ao-kb]\n',
+    'guides/shared-guide.md': '# Shared guide\n',
+  });
+  writeFiles(root, {
+    '.rhizome/config.yml': 'workflowTemplateAddons:\n  enabled: [ao-kb]\n',
+    '.rhizome/modules/ao-kb/bindings/selection.json': '{"formatVersion":1}\n',
   });
 
   mkdirSync(join(root, '.agents'), { recursive: true });
+  mkdirSync(join(root, 'docs/reference'), { recursive: true });
   symlinkSync(join(sharedOutside, 'skills'), join(root, '.agents/skills'));
-  symlinkSync(join(sharedOutside, 'rhizome'), join(root, '.rhizome'));
+  symlinkSync(join(sharedOutside, 'guides'), join(root, 'docs/reference/guides'));
 
   assert.throws(
     () => resolveContainedPath(root, '.agents/skills/ao-kb-setup/SKILL.md'),
     /migrate_symlink_escape/,
   );
-  assert.throws(
-    () => resolveContainedPath(root, '.rhizome/config.yml'),
-    /migrate_symlink_escape/,
-  );
 
   const det = detectAoKbSetup(root);
+  assert.equal(det.unmigratedStarterDetected, true, 'legacy config still detected');
   assert.deepEqual(det.skillDirs, [], 'symlinked .agents/skills must not be traversed');
-  assert.equal(det.moduleExists, false, 'symlinked .rhizome must not be traversed');
-  assert.deepEqual(det.configFiles, [], 'symlinked .rhizome/config.yml must not be read');
-  assert.ok(det.skippedSymlinks.length >= 2, 'skipped symlinks must be reported');
+  assert.ok(
+    det.skippedSymlinks.some((s) => s.path === '.agents/skills'),
+    'symlinked .agents/skills must be reported',
+  );
+  assert.ok(
+    det.skippedSymlinks.some((s) => s.path === 'docs/reference/guides'),
+    'symlinked docs/reference/guides must be reported',
+  );
 
+  let initCalled = false;
   const res = await migrateFromAoKb(root, {
     apply: true,
-    runRzmInit: async () => ({ ok: true }),
+    runRzmInit: async () => {
+      initCalled = true;
+      return { ok: true };
+    },
   });
-  assert.equal(res.ok, true);
+  assert.equal(res.ok, false, 'must block migration when init-managed paths traverse symlinks');
+  assert.equal(res.blockedBy, 'unsafe_symlink_parent');
+  assert.equal(initCalled, false, 'rzm init must NOT be invoked when any init-managed parent is symlinked');
+  assert.deepEqual(res.appliedActions, [], 'zero mutations allowed when blocked by unsafe symlink parent');
   assert.equal(
     readFileSync(join(sharedOutside, 'skills/ao-kb-setup/SKILL.md'), 'utf8'),
     sharedSkillContent,
     'shared outside skill directory must remain completely untouched',
   );
   assert.equal(
-    readFileSync(join(sharedOutside, 'rhizome/modules/ao-kb/actions/check.yaml'), 'utf8'),
-    'run: {}\n',
-    'shared outside rhizome directory must remain completely untouched',
+    existsSync(join(sharedOutside, 'skills/kb')),
+    false,
+    'must never install kb skill into shared outside directory',
+  );
+  assert.equal(
+    existsSync(join(root, '.rhizome/modules/ao-kb/bindings/selection.json')),
+    true,
+    'must not partially delete files when blocked by unsafe symlink parent',
   );
 });
 

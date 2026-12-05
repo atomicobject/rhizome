@@ -54,6 +54,35 @@ const RUNTIME_AO_BINDING_EXACT = new Set([
 const RUNTIME_AO_BINDING_VIEW_RE =
   /^\.rhizome\/modules\/ao-kb\/views\/knowledge\/AOKBModel_[^/]+\.yaml$/;
 
+const INIT_MANAGED_PATHS = Object.freeze([
+  '.rhizome',
+  '.rhizome/config.yml',
+  '.rhizome/workflows.yml',
+  '.rhizome/generated-files.yml',
+  '.rhizome/ignore',
+  '.rhizome/modules',
+  '.rhizome/modules/ao-kb',
+  '.rhizome/modules/kb',
+  '.agents',
+  '.agents/skills',
+  '.agents/skills/kb',
+  '.claude',
+  '.claude/skills',
+  '.claude/skills/kb',
+  '.claude/settings.json',
+  '.codex',
+  '.codex/config.toml',
+  'AGENTS.md',
+  'CLAUDE.md',
+  '.gitignore',
+  '.obsidianignore',
+  'docs',
+  'docs/reference',
+  'docs/reference/guides',
+  'docs/reference/guides/kb.md',
+  'docs/reference/guides/ao-kb.md',
+]);
+
 const ADDON_SECTION_KEYS = new Set([
   'addons',
   'workflowTemplateAddons',
@@ -545,6 +574,33 @@ export function stripAoKbManagedBlock(text) {
   return { hasBlock: true, changed: updated !== text, updated };
 }
 
+function dedupeSkippedSymlinks(list) {
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    if (!item || seen.has(item.path)) continue;
+    seen.add(item.path);
+    out.push(item);
+  }
+  return out;
+}
+
+/**
+ * Checks every path/parent that `rzm init --remove-addon ao-kb --add-addon kb` may
+ * read, create, update, or remove. Any symlinked parent or target escaping the
+ * repository root blocks `migrateFromAoKb --apply` before `rzm init` is invoked.
+ */
+export function checkInitManagedPaths(absRoot) {
+  const unsafe = [];
+  for (const rel of INIT_MANAGED_PATHS) {
+    const info = inspectContainedPath(absRoot, rel);
+    if (info.escaped) {
+      unsafe.push({ path: rel, reason: info.escapeReason });
+    }
+  }
+  return dedupeSkippedSymlinks(unsafe);
+}
+
 /**
  * Inspects a repository for any unmigrated `ao-kb` artifacts, config references,
  * skill directories, managed doc blocks, `.kb/config/vault.md`, and legacy `_model/*.yaml`.
@@ -554,7 +610,7 @@ export function detectAoKbSetup(root) {
   const absRoot = resolve(root);
   const findings = [];
   const plannedActions = [];
-  const skippedSymlinks = [];
+  const skippedSymlinks = [...checkInitManagedPaths(absRoot)];
   const preservedLocalEdits = [];
   const removableLegacyFiles = [];
 
@@ -702,7 +758,8 @@ export function detectAoKbSetup(root) {
     });
   }
 
-  for (const skip of skippedSymlinks) {
+  const uniqueSkippedSymlinks = dedupeSkippedSymlinks(skippedSymlinks);
+  for (const skip of uniqueSkippedSymlinks) {
     findings.push({
       kind: 'symlink_skipped',
       path: skip.path,
@@ -774,7 +831,7 @@ export function detectAoKbSetup(root) {
     legacyModelFiles,
     removableLegacyFiles,
     preservedLocalEdits,
-    skippedSymlinks,
+    skippedSymlinks: uniqueSkippedSymlinks,
     findings,
     plannedActions,
     preserved: [...PRESERVED_VAULT_PATHS],
@@ -881,13 +938,27 @@ export async function migrateFromAoKb(root, { apply = false, runRzmInit = defaul
   let blockReason = null;
 
   if (apply) {
+    // 0. Refuse any mutation or `rzm init` invocation if any init-managed path or legacy
+    //    parent traverses a symlink or escapes the repository root, because `rzm init`
+    //    permits directory symlinks and would write/delete through shared external folders.
+    const unsafeInitPaths = dedupeSkippedSymlinks([
+      ...checkInitManagedPaths(absRoot),
+      ...detection.skippedSymlinks,
+    ]);
+    if (unsafeInitPaths.length > 0) {
+      ok = false;
+      blockedBy = 'unsafe_symlink_parent';
+      blockReason = `Refusing to run migration or rzm init because symlinked path(s) could reach outside the repository: ${unsafeInitPaths.map((s) => s.path).join(', ')}`;
+    }
+
     // 1. Delegate starter switch, config/workflows updates, managed doc blocks, and recorded file
     //    removal to `rzm init --remove-addon ao-kb --add-addon kb` under `repoconfig.LockLocalConfig`.
     const needsLockedInit =
-      detection.configFiles.length > 0 ||
-      detection.managedDocs.length > 0 ||
-      detection.moduleExists ||
-      detection.skillDirs.length > 0;
+      ok &&
+      (detection.configFiles.length > 0 ||
+        detection.managedDocs.length > 0 ||
+        detection.moduleExists ||
+        detection.skillDirs.length > 0);
 
     if (needsLockedInit) {
       const initRes = await runRzmInit(absRoot);
@@ -955,7 +1026,11 @@ export async function migrateFromAoKb(root, { apply = false, runRzmInit = defaul
   }
 
   const nextSteps = [];
-  if (blockedBy === 'rzm_unavailable') {
+  if (blockedBy === 'unsafe_symlink_parent') {
+    nextSteps.push(
+      `Replace or remove symlinked init-managed path(s) (${detection.skippedSymlinks.map((s) => s.path).join(', ')}) so migration never writes into shared folders outside the repository, then re-run \`migrate-from-ao-kb.mjs --apply\`.`,
+    );
+  } else if (blockedBy === 'rzm_unavailable') {
     nextSteps.push(
       'Run `rzm init --remove-addon ao-kb --add-addon kb` with a Rhizome CLI binary so `.rhizome/config.yml`, `.rhizome/workflows.yml`, and managed docs update under `repoconfig.LockLocalConfig`, then re-run `migrate-from-ao-kb.mjs --apply`.',
     );
