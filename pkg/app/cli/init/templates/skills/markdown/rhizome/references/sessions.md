@@ -1,6 +1,6 @@
 # Agent sessions
 
-An agent session carries vault context and cross-invocation content deduplication. Use one session for one conversation or coherent work period. Dedupe also counts content a code-mode script received but did not return; `code-mode.md` covers the explicit reread.
+An agent session carries vault context and cross-invocation content deduplication. Skip starting a session for 1–2 stateless read-only `rzm agent code execute <<'JS'` calls—they need no `--session-id`. Reserve `rzm agent start --intent "<task>"` for multi-turn workflows or when reusing session context and cross-call dedupe. Dedupe also counts content a code-mode script received but did not return; `code-mode.md` covers `dedupe: false` rereads.
 
 ## Start or reuse
 

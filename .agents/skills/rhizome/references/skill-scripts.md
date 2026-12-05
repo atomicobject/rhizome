@@ -1,6 +1,6 @@
 # Skill scripts
 
-Saved code-mode scripts (`scripts/*.js`) earn their keep for **deterministic, repeatable operations**: fixed audit rules, validated mutations, bounded orientation packets, strict sensitivity or audience filtering, or repeated multi-page joins that agents would otherwise rebuild identically. Each runs as `rzm agent code execute --session-id <id> --input '<json>' < scripts/<name>.js` and reads its arguments from `input` (see `references/code-mode.md`).
+Saved code-mode scripts (`scripts/*.js`) earn their keep for **deterministic, repeatable operations**: fixed audit rules, validated mutations, bounded orientation packets, strict sensitivity or audience filtering, or repeated multi-page joins that agents would otherwise rebuild identically. Each runs as `rzm agent code execute --input '<json>' < scripts/<name>.js` (add `--session-id <id>` only when continuing a multi-turn session) and reads its arguments from `input` (see `references/code-mode.md`).
 
 Do **not** ship a rigid catch-all inquiry script for bespoke, open-ended, or nuanced questions. Catch-all scripts either default too narrow (silently returning 0–1 lexical hits) or dump hundreds of KB of duplicated metadata without Markdown note bodies, forcing scratch files and N follow-up `read_file` calls. Teach agents to compose **dynamic inline `rzm agent code execute <<'JS'`** programs (`references/code-mode.md`) over live schema, recipes, semantic/filtered `ontologyQuery`, and batched `rzm.files({ inputs, includeContent: true })` instead.
 
@@ -21,7 +21,7 @@ SKILL.md names each script, when to run it, its input, and how to read its outpu
 ```js
 // Where one workflow type stands: counts by stage, active records with
 // summaries, open validation issues, and recent changes, from typed reads only.
-// rzm agent code execute --session-id <id> --input '{"type":"Project"}' < scripts/brief.js
+// rzm agent code execute --input '{"type":"Project"}' < scripts/brief.js
 const { type, days = 14 } = input ?? {};
 if (!type) throw new Error('Pass --input \'{"type": "<TypeName>"}\'');
 

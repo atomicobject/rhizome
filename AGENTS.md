@@ -2,7 +2,7 @@
 
 Keep changes within the requested scope. Preserve existing behavior outside it. Run checks that exercise the change. Get authorization before publishing, deploying, or changing a live vault.
 
-Follow the [engineering policy](docs/engineering/README.md) and the affected [subsystem contract](docs/reference/subsystems/README.md). Use Rhizome's link-safe commands for note moves and linked heading renames. Keep local credential values out of agent context. When designing or editing Rhizome skills, recipes, or starters, reserve canned scripts for deterministic, repeatable operations (fixed audits, validated mutations, bounded packets, strict access filtering) and teach dynamic inline `rzm agent code execute <<'JS'` composition with tight output budgets for bespoke retrieval.
+Follow the [engineering policy](docs/engineering/README.md) and the affected [subsystem contract](docs/reference/subsystems/README.md). Use Rhizome's link-safe commands for note moves and linked heading renames. Keep local credential values out of agent context. When designing or editing Rhizome skills, recipes, or starters, reserve canned scripts for deterministic, repeatable operations (fixed audits, validated mutations, bounded packets, strict access filtering) and teach dynamic inline `rzm agent code execute <<'JS'` composition with tight output budgets for bespoke retrieval. In shipped skills and starters, use harness-neutral skill phrasing ("use the `<name>` skill", not `$name`, `/name`, or `.agents/skills/...`), put only real `rzm` commands and flags in backticks (`TestShippedGuidanceNamesRealCommandsAndFlags` parses every backticked `rzm` literal), separate fast read-only inquiry from mutation/audit gates, and follow the [starter authoring rules](pkg/app/cli/init/templates/starters/README.md).
 
 <!-- BEGIN RZM INIT RHIZOME BLOCK -->
 # Rhizome integration
@@ -11,8 +11,8 @@ Managed by `rzm init`—keep repo-specific guidance outside these fences.
 
 ## Route through the Rhizome skill
 
-- Load the `rhizome` skill for explicit Rhizome commands (search, ontology/GraphQL, validation, sessions, setup, or `rzm agent code execute`), link-safe Markdown note/attachment moves and linked heading renames, or cross-note rationale/specs that source code and tests do not answer.
-- Skip it for ordinary code edits and bug fixes whose scope is clear from source and tests. Workflow skills own their deliverables and call `rhizome` for mechanics.
+- Load the `rhizome` skill for explicit Rhizome operations (search, ontology/GraphQL, validation, sessions, setup, `rzm agent code execute`), link-safe Markdown moves or linked heading renames, or cross-note rationale source and tests do not answer.
+- Skip it for ordinary code edits clear from source and tests, or routine inquiries whose domain skill inlines code-mode quick-facts; workflow skills own deliverables and call `rhizome` for unfamiliar mechanics.
 - For skill authoring, follow the harness's own guidance first; Rhizome enablement is opt-in.
 
 ## Integration failures
