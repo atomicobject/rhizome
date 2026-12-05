@@ -27,13 +27,12 @@ If none of these exist, no migration is needed—normal `rzm init --add-addon kb
    ```
    (In a trusted repository, you can also run `rzm kb migrate-from-ao-kb`.) Inspect the reported findings: legacy module paths, config entries, stale generated schemas, and any legacy `_model/*.yaml` files that need agent-guided conversion in Step 3.
 
-2. **Apply the migration, swap the add-on, and reindex:**
+2. **Apply the migration and reindex:**
    ```bash
    node .rhizome/modules/kb/scripts/migrate-from-ao-kb.mjs --apply
-   rzm init --remove-addon ao-kb --add-addon kb
    rzm index
    ```
-   Confirm that `.agents/skills/ao-kb*` / `.claude/skills/ao-kb*` and `.rhizome/modules/ao-kb/` are removed (or reconciled if locally edited) and that `AGENTS.md` now carries the `kb` managed block.
+   `--apply` delegates starter switching, `.rhizome/config.yml` / `.rhizome/workflows.yml`, and `AGENTS.md` / `CLAUDE.md` updates to `rzm init --remove-addon ao-kb --add-addon kb` (under `repoconfig.LockLocalConfig`), removes only fingerprint-verified unedited legacy files (checked against `.rhizome/generated-files.yml`) and generated AO binding outputs, preserves any locally edited or unrecorded files for manual review, and refuses symlinked folders outside the repository. Confirm that `AGENTS.md` now carries the `kb` managed block and review any `preservedLocalEdits` reported.
 
 3. **Verify the migrated Knowledge Base:**
    ```bash

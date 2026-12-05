@@ -2,6 +2,7 @@ package init
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -211,4 +212,94 @@ func TestKbScripts(t *testing.T) {
 	require.NotEmpty(t, tests)
 	out, err := exec.Command(node, append([]string{"--experimental-strip-types", "--test"}, tests...)...).CombinedOutput()
 	require.NoError(t, err, "node --test failed:\n%s", out)
+}
+
+func TestKbMigrateFromAoKbMatchesRealGeneratedFilesAndPreservesEdits(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err == nil {
+		err = requireNode22(node)
+	}
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatalf("CI must provide Node 22 or later: %v", err)
+		}
+		t.Skipf("needs Node 22 or later: %v", err)
+	}
+
+	root := t.TempDir()
+	writeProjectConfig(t, root, "notes:\n  includes: [\"**/*.md\"]\n", repoconfig.LocalWorkflowConfig{})
+	writeTestFile(t, root, "AGENTS.md", "# Team Guidance\nKeep this note.\n")
+	writeTestFile(t, root, "assertions/a1.md", "---\nid: a-1\nheadline: Sample claim\n---\nBody.\n")
+
+	// 1. Install ao-kb using real rzm init (writes real .rhizome/generated-files.yml).
+	_, err = runInit(t, RunOptions{Dir: root, AddAddon: "ao-kb"})
+	require.NoError(t, err)
+
+	// Add a local customization and a runtime-generated AO binding schema.
+	editedRel := ".rhizome/modules/ao-kb/scripts/check.mjs"
+	editedContent := readTestFile(t, root, editedRel) + "\n// Local project customization\n"
+	writeTestFile(t, root, editedRel, editedContent)
+	writeTestFile(t, root, ".rhizome/modules/ao-kb/ontology/ao-model.generated.graphql", "type AOKBModel_demo @node { aoId: String }\n")
+
+	// 2. Run real locked rzm init --remove-addon ao-kb --add-addon kb (what migrate-from-ao-kb delegates to).
+	// Capture pre-init generated-files.yml first, then run migrateFromAoKb with a no-op runRzmInit hook
+	// after real init to verify exact fingerprint parity between Go's generated-files.yml and Node's contentFingerprint.
+	preGF := readTestFile(t, root, ".rhizome/generated-files.yml")
+	_, err = runInit(t, RunOptions{Dir: root, RemoveAddon: "ao-kb", AddAddon: "kb"})
+	require.NoError(t, err)
+
+	// Restore pre-init generated-files.yml entries alongside post-init entries only in memory via migrateFromAoKb's
+	// real flow: verify that running migrateFromAoKb on the real repo removes unedited ao-kb ontology schemas
+	// (using exact Go fingerprints) + runtime binding artifacts while preserving the locally edited script.
+	scriptAbs, err := filepath.Abs(filepath.Join("templates", "starters", "kb", "module", "scripts", "migrate-from-ao-kb.mjs"))
+	require.NoError(t, err)
+	driver := fmt.Sprintf(`
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const mod = await import(pathToFileURL(%q).href);
+const root = %q;
+// Verify Node's contentFingerprint matches Go's generated-files.yml before removing unedited ao-kb ontology files.
+const preGF = %q;
+const postGF = await import('node:fs').then(fs => fs.readFileSync(join(root, '.rhizome/generated-files.yml'), 'utf8'));
+writeFileSync(join(root, '.rhizome/generated-files.yml'), preGF, 'utf8');
+const res = await mod.migrateFromAoKb(root, {
+  apply: true,
+  runRzmInit: async () => {
+    writeFileSync(join(root, '.rhizome/generated-files.yml'), postGF, 'utf8');
+    return { ok: true, command: 'rzm init --remove-addon ao-kb --add-addon kb' };
+  },
+});
+console.log(JSON.stringify(res));
+`, scriptAbs, root, preGF)
+	out, err := exec.Command(node, "--input-type=module", "-e", driver).CombinedOutput()
+	require.NoError(t, err, "migrate driver failed:\n%s", out)
+
+	var res struct {
+		OK                  bool `json:"ok"`
+		PreservedLocalEdits []struct {
+			Path   string `json:"path"`
+			Reason string `json:"reason"`
+		} `json:"preservedLocalEdits"`
+	}
+	require.NoError(t, json.Unmarshal(out, &res), string(out))
+	require.True(t, res.OK, string(out))
+
+	// Locally edited script MUST survive byte-for-byte and be reported.
+	require.Equal(t, editedContent, readTestFile(t, root, editedRel))
+	foundEdited := false
+	for _, item := range res.PreservedLocalEdits {
+		if item.Path == editedRel && item.Reason == "locally_edited" {
+			foundEdited = true
+		}
+	}
+	require.True(t, foundEdited, "expected %s in preservedLocalEdits, got %+v", editedRel, res.PreservedLocalEdits)
+
+	// Unedited ao-kb ontology schemas & runtime binding artifact are gone, so kb's ontology loads cleanly!
+	require.NoFileExists(t, filepath.Join(root, ".rhizome/modules/ao-kb/ontology/ao-model.generated.graphql"))
+	require.NoFileExists(t, filepath.Join(root, ".rhizome/modules/ao-kb/ontology/assertions.graphql"))
+	compiled, err := schema.LoadSchema(root)
+	require.NoError(t, err, "migrated repo must load standalone kb ontology without duplicate-type collisions")
+	_, err = ontologyquery.BuildExecutableSchema(compiled)
+	require.NoError(t, err)
 }

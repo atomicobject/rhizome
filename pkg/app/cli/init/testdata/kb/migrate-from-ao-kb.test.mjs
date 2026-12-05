@@ -1,13 +1,25 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  contentFingerprint,
   detectAoKbSetup,
+  loadGeneratedFilesRecord,
   migrateFromAoKb,
+  resolveContainedPath,
   stripAoKbManagedBlock,
   updateAddonConfigYaml,
 } from '../../templates/starters/kb/module/scripts/migrate-from-ao-kb.mjs';
@@ -28,6 +40,15 @@ function writeFiles(root, files) {
     mkdirSync(join(abs, '..'), { recursive: true });
     writeFileSync(abs, content, 'utf8');
   }
+}
+
+function writeGeneratedFilesYaml(root, writtenEntries) {
+  const lines = ['version: 1', 'written:'];
+  for (const [key, fp] of Object.entries(writtenEntries).sort(([a], [b]) => a.localeCompare(b))) {
+    lines.push(`  ${JSON.stringify(key)}: ${fp}`);
+  }
+  lines.push('');
+  writeFiles(root, { '.rhizome/generated-files.yml': lines.join('\n') });
 }
 
 function snapshotTree(root) {
@@ -55,10 +76,20 @@ function makeUnmigratedFixture(t) {
     'products/billing/artifacts/_assets/_model/screens.yaml': 'screens:\n  - id: scr-bill-1\n    name: Billing Screen\n',
   };
 
+  const uneditedCheckAction = 'run: {}\n';
+  const uneditedOntology = 'type Assertion @node { aoId: String }\n';
+  const uneditedSkill = '# Legacy ao-kb-setup skill\n';
+  const originalModuleScript = '// original ao-kb script\n';
+  const locallyEditedModuleScript = '// original ao-kb script\n// Local project customization\n';
+  const unrecordedCustomSkill = '# Team custom ao-kb skill file\n';
+
   const legacyFiles = {
-    '.rhizome/modules/ao-kb/actions/check.yaml': 'run: {}\n',
+    '.rhizome/modules/ao-kb/actions/check.yaml': uneditedCheckAction,
+    '.rhizome/modules/ao-kb/ontology/assertions.graphql': uneditedOntology,
+    '.rhizome/modules/ao-kb/scripts/check.mjs': locallyEditedModuleScript,
     '.rhizome/modules/ao-kb/bindings/selection.json': '{"formatVersion":1,"product":"billing"}\n',
     '.rhizome/modules/ao-kb/ontology/ao-model.generated.graphql': 'type AOKBModel_feature @node { aoId: String }\n',
+    '.rhizome/modules/ao-kb/views/knowledge/AOKBModel_feature_single.yaml': 'id: ao-kb.model.feature\n',
     '.rhizome/config.yml': [
       'notes:',
       '  includes:',
@@ -79,11 +110,9 @@ function makeUnmigratedFixture(t) {
       '  enabled: [action-items, ao-kb]',
       '',
     ].join('\n'),
-    '.agents/skills/ao-kb-rhizome/SKILL.md': '# Legacy ao-kb-rhizome skill\n',
-    '.agents/skills/ao-kb-setup/SKILL.md': '# Legacy ao-kb-setup skill\n',
+    '.agents/skills/ao-kb-setup/SKILL.md': uneditedSkill,
+    '.agents/skills/ao-kb-custom/SKILL.md': unrecordedCustomSkill,
     '.agents/skills/kb/SKILL.md': '# Standalone kb skill\n',
-    '.claude/skills/ao-kb-process/SKILL.md': '# Legacy Claude ao-kb-process skill\n',
-    '.claude/skills/kb/SKILL.md': '# Standalone Claude kb skill\n',
     'AGENTS.md': [
       '# Team Guidance',
       '',
@@ -100,24 +129,25 @@ function makeUnmigratedFixture(t) {
       '<!-- END RZM INIT TEMPLATE BLOCK: kb -->',
       '',
     ].join('\n'),
-    'CLAUDE.md': [
-      '# Claude Guidance',
-      '',
-      '<!-- BEGIN RZM INIT TEMPLATE BLOCK: ao-kb -->',
-      '## AO KB',
-      '- Legacy Claude ao-kb block.',
-      '<!-- END RZM INIT TEMPLATE BLOCK: ao-kb -->',
-      '',
-      '<!-- BEGIN RZM INIT TEMPLATE BLOCK: kb -->',
-      '## Knowledge Base',
-      '- Standalone Claude kb block.',
-      '<!-- END RZM INIT TEMPLATE BLOCK: kb -->',
-      '',
-    ].join('\n'),
   };
 
   writeFiles(root, { ...authored, ...legacyFiles });
-  return { root, authored };
+  writeGeneratedFilesYaml(root, {
+    '.rhizome/modules/ao-kb/actions/check.yaml': contentFingerprint(uneditedCheckAction),
+    '.rhizome/modules/ao-kb/ontology/assertions.graphql': contentFingerprint(uneditedOntology),
+    '.rhizome/modules/ao-kb/scripts/check.mjs': contentFingerprint(originalModuleScript),
+    '.agents/skills/ao-kb-setup/SKILL.md': contentFingerprint(uneditedSkill),
+  });
+
+  return {
+    root,
+    authored,
+    locallyEditedModuleScript,
+    unrecordedCustomSkill,
+    configBefore: legacyFiles['.rhizome/config.yml'],
+    workflowsBefore: legacyFiles['.rhizome/workflows.yml'],
+    agentsBefore: legacyFiles['AGENTS.md'],
+  };
 }
 
 test('detectAoKbSetup reports not detected on a clean standalone kb repo', (t) => {
@@ -148,27 +178,44 @@ test('detectAoKbSetup reports not detected on a clean standalone kb repo', (t) =
   assert.deepEqual(det.plannedActions, []);
 });
 
-test('detectAoKbSetup detects every legacy ao-kb marker on an unmigrated repo', (t) => {
+test('detectAoKbSetup classifies unedited recorded, runtime artifacts, local edits, and unrecorded files', (t) => {
   const { root } = makeUnmigratedFixture(t);
   const det = detectAoKbSetup(root);
 
   assert.equal(det.detected, true);
   assert.equal(det.unmigratedStarterDetected, true);
   assert.equal(det.moduleExists, true);
-  assert.ok(det.moduleArtifacts.includes('.rhizome/modules/ao-kb/bindings'));
-  assert.ok(det.moduleArtifacts.includes('.rhizome/modules/ao-kb/ontology/ao-model.generated.graphql'));
   assert.deepEqual(det.configFiles, ['.rhizome/config.yml', '.rhizome/workflows.yml']);
-  assert.deepEqual(det.skillDirs, [
-    '.agents/skills/ao-kb-rhizome',
-    '.agents/skills/ao-kb-setup',
-    '.claude/skills/ao-kb-process',
-  ]);
-  assert.deepEqual(det.managedDocs, ['AGENTS.md', 'CLAUDE.md']);
+  assert.deepEqual(det.skillDirs, ['.agents/skills/ao-kb-custom', '.agents/skills/ao-kb-setup']);
+  assert.deepEqual(det.managedDocs, ['AGENTS.md']);
   assert.equal(det.hasVaultConfig, true);
   assert.deepEqual(det.legacyModelFiles, [
     'artifacts/_assets/_model/features.yaml',
     'products/billing/artifacts/_assets/_model/screens.yaml',
   ]);
+
+  const preservedByPath = new Map(det.preservedLocalEdits.map((e) => [e.path, e.reason]));
+  assert.equal(preservedByPath.get('.rhizome/modules/ao-kb/scripts/check.mjs'), 'locally_edited');
+  assert.equal(preservedByPath.get('.agents/skills/ao-kb-custom/SKILL.md'), 'unrecorded_file');
+
+  const removableByPath = new Map(det.removableLegacyFiles.map((e) => [e.path, e.classification]));
+  assert.equal(removableByPath.get('.rhizome/modules/ao-kb/actions/check.yaml'), 'unedited_recorded');
+  assert.equal(removableByPath.get('.rhizome/modules/ao-kb/ontology/assertions.graphql'), 'unedited_recorded');
+  assert.equal(removableByPath.get('.agents/skills/ao-kb-setup/SKILL.md'), 'unedited_recorded');
+  assert.equal(removableByPath.get('.rhizome/modules/ao-kb/bindings/selection.json'), 'runtime_binding_artifact');
+  assert.equal(
+    removableByPath.get('.rhizome/modules/ao-kb/ontology/ao-model.generated.graphql'),
+    'runtime_binding_artifact',
+  );
+  assert.equal(
+    removableByPath.get('.rhizome/modules/ao-kb/views/knowledge/AOKBModel_feature_single.yaml'),
+    'runtime_binding_artifact',
+  );
+  assert.equal(
+    det.plannedActions.some((a) => a.action === 'run_rzm_init'),
+    true,
+    'dry-run must plan locked rzm init handoff',
+  );
 });
 
 test('--dry-run makes zero filesystem modifications via API and CLI', async (t) => {
@@ -193,83 +240,133 @@ test('--dry-run makes zero filesystem modifications via API and CLI', async (t) 
   assert.deepEqual(snapshotTree(root), before, 'CLI --dry-run must make zero filesystem changes');
 });
 
-test('--apply removes ao-kb module, skills, config entries, and managed blocks while preserving kb block, unrelated config, and 100% of authored notes + legacy _model files', async (t) => {
-  const { root, authored } = makeUnmigratedFixture(t);
+test('Greptile P1: --apply preserves locally edited and unrecorded files while removing verified unedited and runtime artifacts', async (t) => {
+  const { root, authored, locallyEditedModuleScript, unrecordedCustomSkill } = makeUnmigratedFixture(t);
+  let initCalled = false;
 
-  const cliOut = execFileSync(process.execPath, [migrateScript, '--root', root, '--apply', '--json'], {
-    encoding: 'utf8',
+  const res = await migrateFromAoKb(root, {
+    apply: true,
+    runRzmInit: async () => {
+      initCalled = true;
+      return { ok: true, command: 'rzm init --remove-addon ao-kb --add-addon kb' };
+    },
   });
-  const res = JSON.parse(cliOut);
+
   assert.equal(res.ok, true);
-  assert.equal(res.mode, 'apply');
-  assert.equal(res.detected, true);
-  assert.ok(res.appliedActions.length >= 6);
+  assert.equal(initCalled, true, 'must route config/starter migration through locked rzm init');
 
-  // 1. Legacy ao-kb module and skills are gone; standalone kb skills remain untouched.
-  assert.equal(existsSync(join(root, '.rhizome/modules/ao-kb')), false);
-  assert.equal(existsSync(join(root, '.agents/skills/ao-kb-rhizome')), false);
-  assert.equal(existsSync(join(root, '.agents/skills/ao-kb-setup')), false);
-  assert.equal(existsSync(join(root, '.claude/skills/ao-kb-process')), false);
-  assert.equal(existsSync(join(root, '.agents/skills/kb/SKILL.md')), true);
-  assert.equal(existsSync(join(root, '.claude/skills/kb/SKILL.md')), true);
+  // Verified unedited recorded files and narrow runtime binding artifacts are removed.
+  assert.equal(existsSync(join(root, '.rhizome/modules/ao-kb/actions/check.yaml')), false);
+  assert.equal(existsSync(join(root, '.rhizome/modules/ao-kb/ontology/assertions.graphql')), false);
+  assert.equal(existsSync(join(root, '.rhizome/modules/ao-kb/bindings/selection.json')), false);
+  assert.equal(existsSync(join(root, '.rhizome/modules/ao-kb/ontology/ao-model.generated.graphql')), false);
+  assert.equal(existsSync(join(root, '.rhizome/modules/ao-kb/views/knowledge/AOKBModel_feature_single.yaml')), false);
+  assert.equal(existsSync(join(root, '.agents/skills/ao-kb-setup')), false, 'empty unedited skill dir pruned');
 
-  // 2. Config files remove ao-kb, ensure kb is enabled, and preserve all unrelated keys.
-  const cfgText = readFileSync(join(root, '.rhizome/config.yml'), 'utf8');
-  assert.equal(cfgText.includes('ao-kb'), false);
-  assert.match(cfgText, /- kb\b/);
-  assert.match(cfgText, /- action-items\b/);
-  assert.match(cfgText, /- compounding\b/);
-  assert.match(cfgText, /links: wikilinks/);
-  assert.match(cfgText, /code:\n  enabled: true/);
-
-  const wfText = readFileSync(join(root, '.rhizome/workflows.yml'), 'utf8');
-  assert.equal(wfText.includes('ao-kb'), false);
-  assert.match(wfText, /enabled: \[action-items, kb\]/);
-  assert.match(wfText, /workflow: agentic-engineering/);
-
-  // 3. AGENTS.md and CLAUDE.md strip ao-kb block while preserving custom prose and kb block verbatim.
-  const agentsText = readFileSync(join(root, 'AGENTS.md'), 'utf8');
-  assert.equal(agentsText.includes('BEGIN RZM INIT TEMPLATE BLOCK: ao-kb'), false);
-  assert.equal(agentsText.includes('Legacy ao-kb instructions'), false);
-  assert.match(agentsText, /Keep this custom team note\./);
-  assert.match(agentsText, /BEGIN RZM INIT TEMPLATE BLOCK: kb/);
-  assert.match(agentsText, /Standalone kb instructions\./);
-
-  const claudeText = readFileSync(join(root, 'CLAUDE.md'), 'utf8');
-  assert.equal(claudeText.includes('BEGIN RZM INIT TEMPLATE BLOCK: ao-kb'), false);
-  assert.match(claudeText, /BEGIN RZM INIT TEMPLATE BLOCK: kb/);
-  assert.match(claudeText, /Standalone Claude kb block\./);
-
-  // 4. 100% of authored notes & legacy _model/*.yaml files are preserved byte-for-byte.
-  for (const [relPath, expectedContent] of Object.entries(authored)) {
-    assert.equal(existsSync(join(root, relPath)), true, `authored file must survive migration: ${relPath}`);
-    assert.equal(readFileSync(join(root, relPath), 'utf8'), expectedContent, `authored file must remain byte-identical: ${relPath}`);
-  }
-
-  // 5. Legacy _model/*.yaml files are reported for agent-guided conversion.
-  assert.deepEqual(res.legacyModelFiles, [
-    'artifacts/_assets/_model/features.yaml',
-    'products/billing/artifacts/_assets/_model/screens.yaml',
-  ]);
+  // Locally edited and unrecorded files MUST survive byte-for-byte and be reported.
   assert.equal(
-    res.nextSteps.some((step) => step.includes('artifacts/_assets/_model/features.yaml')),
-    true,
+    readFileSync(join(root, '.rhizome/modules/ao-kb/scripts/check.mjs'), 'utf8'),
+    locallyEditedModuleScript,
+    'locally edited module script must not be deleted',
   );
+  assert.equal(
+    readFileSync(join(root, '.agents/skills/ao-kb-custom/SKILL.md'), 'utf8'),
+    unrecordedCustomSkill,
+    'unrecorded skill file must not be deleted',
+  );
+  assert.equal(existsSync(join(root, '.agents/skills/kb/SKILL.md')), true);
 
-  // 6. Post-apply detection shows zero unmigratedStarterDetected (only preserved vault_config & legacyModelFiles).
-  const postDet = detectAoKbSetup(root);
-  assert.equal(postDet.unmigratedStarterDetected, false);
-  assert.equal(postDet.moduleExists, false);
-  assert.deepEqual(postDet.configFiles, []);
-  assert.deepEqual(postDet.skillDirs, []);
-  assert.deepEqual(postDet.managedDocs, []);
-  assert.deepEqual(postDet.legacyModelFiles, [
-    'artifacts/_assets/_model/features.yaml',
-    'products/billing/artifacts/_assets/_model/screens.yaml',
-  ]);
+  const preservedByPath = new Map(res.preservedLocalEdits.map((e) => [e.path, e.reason]));
+  assert.equal(preservedByPath.get('.rhizome/modules/ao-kb/scripts/check.mjs'), 'locally_edited');
+  assert.equal(preservedByPath.get('.agents/skills/ao-kb-custom/SKILL.md'), 'unrecorded_file');
+
+  // 100% of authored notes & legacy _model/*.yaml files are preserved byte-for-byte.
+  for (const [relPath, expectedContent] of Object.entries(authored)) {
+    assert.equal(readFileSync(join(root, relPath), 'utf8'), expectedContent, relPath);
+  }
 });
 
-test('updateAddonConfigYaml and stripAoKbManagedBlock avoid duplicate kb entries and handle edge cases', () => {
+test('Greptile P1: --apply never writes .rhizome/config.yml, workflows.yml, or AGENTS.md unlocked when rzm is unavailable', async (t) => {
+  const { root, configBefore, workflowsBefore, agentsBefore } = makeUnmigratedFixture(t);
+  const before = snapshotTree(root);
+
+  const res = await migrateFromAoKb(root, {
+    apply: true,
+    runRzmInit: async () => ({
+      ok: false,
+      unavailable: true,
+      error: 'rzm binary not found',
+    }),
+  });
+
+  assert.equal(res.ok, false);
+  assert.equal(res.blockedBy, 'rzm_unavailable');
+  assert.deepEqual(res.appliedActions, []);
+  assert.equal(readFileSync(join(root, '.rhizome/config.yml'), 'utf8'), configBefore);
+  assert.equal(readFileSync(join(root, '.rhizome/workflows.yml'), 'utf8'), workflowsBefore);
+  assert.equal(readFileSync(join(root, 'AGENTS.md'), 'utf8'), agentsBefore);
+  assert.deepEqual(snapshotTree(root), before, 'must make zero unlocked writes when rzm is unavailable');
+});
+
+test('Greptile P1: symlinked parent directories (.agents/skills, .rhizome) cannot reach shared folders outside root', async (t) => {
+  const root = makeTempRepo(t, 'kb-migrate-symlink-repo-');
+  const sharedOutside = makeTempRepo(t, 'kb-migrate-shared-outside-');
+
+  // Populate shared folder outside repository with ao-kb skill & config that MUST NEVER be touched.
+  const sharedSkillContent = '# Shared team skill outside repo\n';
+  writeFiles(sharedOutside, {
+    'skills/ao-kb-setup/SKILL.md': sharedSkillContent,
+    'rhizome/modules/ao-kb/actions/check.yaml': 'run: {}\n',
+    'rhizome/config.yml': 'workflowTemplateAddons:\n  enabled: [ao-kb]\n',
+  });
+
+  mkdirSync(join(root, '.agents'), { recursive: true });
+  symlinkSync(join(sharedOutside, 'skills'), join(root, '.agents/skills'));
+  symlinkSync(join(sharedOutside, 'rhizome'), join(root, '.rhizome'));
+
+  assert.throws(
+    () => resolveContainedPath(root, '.agents/skills/ao-kb-setup/SKILL.md'),
+    /migrate_symlink_escape/,
+  );
+  assert.throws(
+    () => resolveContainedPath(root, '.rhizome/config.yml'),
+    /migrate_symlink_escape/,
+  );
+
+  const det = detectAoKbSetup(root);
+  assert.deepEqual(det.skillDirs, [], 'symlinked .agents/skills must not be traversed');
+  assert.equal(det.moduleExists, false, 'symlinked .rhizome must not be traversed');
+  assert.deepEqual(det.configFiles, [], 'symlinked .rhizome/config.yml must not be read');
+  assert.ok(det.skippedSymlinks.length >= 2, 'skipped symlinks must be reported');
+
+  const res = await migrateFromAoKb(root, {
+    apply: true,
+    runRzmInit: async () => ({ ok: true }),
+  });
+  assert.equal(res.ok, true);
+  assert.equal(
+    readFileSync(join(sharedOutside, 'skills/ao-kb-setup/SKILL.md'), 'utf8'),
+    sharedSkillContent,
+    'shared outside skill directory must remain completely untouched',
+  );
+  assert.equal(
+    readFileSync(join(sharedOutside, 'rhizome/modules/ao-kb/actions/check.yaml'), 'utf8'),
+    'run: {}\n',
+    'shared outside rhizome directory must remain completely untouched',
+  );
+});
+
+test('loadGeneratedFilesRecord fails closed on missing or conflicted generated-files.yml', (t) => {
+  const root = makeTempRepo(t, 'kb-migrate-gf-');
+  assert.equal(loadGeneratedFilesRecord(root).readable, false);
+
+  writeFiles(root, {
+    '.rhizome/generated-files.yml': '<<<<<<< HEAD\nwritten:\n  foo: bar\n',
+  });
+  assert.equal(loadGeneratedFilesRecord(root).readable, false);
+});
+
+test('updateAddonConfigYaml and stripAoKbManagedBlock pure helpers handle edge cases', () => {
   const alreadyHasKb = 'addons:\n  enabled:\n    - kb\n    - ao-kb\n    - compounding\n';
   const res = updateAddonConfigYaml(alreadyHasKb);
   assert.equal(res.hasAoKb, true);

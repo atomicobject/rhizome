@@ -4,18 +4,28 @@
  *
  * Deterministic, zero-dependency Node 22+ ESM script.
  * - Defaults to `--dry-run` (makes ZERO filesystem writes unless `--apply` is passed).
- * - Cleans up `ao-kb` module/bindings, `ao-kb*` skill directories, `ao-kb` managed
- *   blocks in AGENTS.md / CLAUDE.md, and `ao-kb` entries in `.rhizome/config.yml` /
- *   `.rhizome/workflows.yml`.
+ * - Never writes `.rhizome/config.yml`, `.rhizome/workflows.yml`, `AGENTS.md`, or `CLAUDE.md`
+ *   directly; delegates starter/config/managed-doc updates to `rzm init --remove-addon ao-kb --add-addon kb`
+ *   so every config write shares `repoconfig.LockLocalConfig` and atomic publication.
+ * - Never deletes locally edited or unrecorded files; verifies every file under `.rhizome/modules/ao-kb/`
+ *   and `.agents/skills/ao-kb*` / `.claude/skills/ao-kb*` against `.rhizome/generated-files.yml`
+ *   fingerprints (plus the narrow runtime-generated AO binding artifact allowlist) and prunes only
+ *   empty directories bottom-up.
+ * - Verifies every parent directory and target segment via `lstatSync` + `realpathSync` so symlinks
+ *   (such as a shared `.agents/skills` or `.rhizome` link) can never reach outside the repository.
  * - Preserves 100% of authored vault content (`assertions/`, `sources/`, `concepts/`,
  *   `artifacts/`, `model/`, `products/`, `MOCs/`, `.kb/config/vault.md`, and legacy
  *   `artifacts/_assets/_model/*.yaml` / `products/<slug>/artifacts/_assets/_model/*.yaml`).
  */
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { rm, writeFile } from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { rmdir, unlink } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { parseArgs } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 const AO_KB_BLOCK_RE =
   /(?:\r?\n)*<!-- BEGIN RZM INIT TEMPLATE BLOCK: ao-kb -->[\s\S]*?<!-- END RZM INIT TEMPLATE BLOCK: ao-kb -->[ \t]*(?:\r?\n)*/g;
@@ -32,6 +42,17 @@ const PRESERVED_VAULT_PATHS = Object.freeze([
   'artifacts/_assets/_model/*.yaml',
   'products/*/artifacts/_assets/_model/*.yaml',
 ]);
+
+const RUNTIME_AO_BINDING_EXACT = new Set([
+  '.rhizome/modules/ao-kb/ontology/ao-model.generated.graphql',
+  '.rhizome/modules/ao-kb/ontology/ao-knowledge.generated.graphql',
+  '.rhizome/modules/ao-kb/bindings/selection.json',
+  '.rhizome/modules/ao-kb/bindings/manifest.json',
+  '.rhizome/modules/ao-kb/bindings/refresh.lock',
+]);
+
+const RUNTIME_AO_BINDING_VIEW_RE =
+  /^\.rhizome\/modules\/ao-kb\/views\/knowledge\/AOKBModel_[^/]+\.yaml$/;
 
 const ADDON_SECTION_KEYS = new Set([
   'addons',
@@ -50,19 +71,239 @@ const ADDON_LIST_KEYS = new Set([
   'addons',
 ]);
 
-function readTextIfExists(absPath) {
+/**
+ * Computes the exact 16-hex-char SHA-256 content fingerprint matching
+ * `pkg/app/cli/init/generated_files.go:contentFingerprint`.
+ */
+export function contentFingerprint(content) {
+  const raw = Buffer.isBuffer(content) ? content : Buffer.from(String(content ?? ''), 'utf8');
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === 0x0d && i + 1 < raw.length && raw[i + 1] === 0x0a) continue;
+    out.push(raw[i]);
+  }
+  while (out.length > 0 && out[out.length - 1] === 0x0a) out.pop();
+  out.push(0x0a);
+  return createHash('sha256').update(Buffer.from(out)).digest('hex').slice(0, 16);
+}
+
+/**
+ * Validates that every existing segment along `relPath` is a non-symlink whose
+ * realpath stays strictly inside `realpathSync(absRoot)`. Throws on escape or symlink.
+ */
+export function resolveContainedPath(absRoot, relPath) {
+  const realRoot = realpathSync(absRoot);
+  const rawRel = String(relPath ?? '').replace(/\\/g, '/');
+  if (!rawRel || rawRel.startsWith('/') || /^[A-Za-z]:\//.test(rawRel)) {
+    throw new Error(`migrate_path_escape: refusing absolute or empty path (${relPath})`);
+  }
+  const segments = rawRel.split('/').filter(Boolean);
+  if (segments.length === 0 || segments.some((s) => s === '.' || s === '..')) {
+    throw new Error(`migrate_path_escape: refusing traversal path (${relPath})`);
+  }
+
+  let cur = absRoot;
+  for (let idx = 0; idx < segments.length; idx++) {
+    cur = join(cur, segments[idx]);
+    let st;
+    try {
+      st = lstatSync(cur);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        return { abs: cur, real: null, exists: false, isDir: false, isFile: false };
+      }
+      throw err;
+    }
+    if (st.isSymbolicLink()) {
+      const prefix = segments.slice(0, idx + 1).join('/');
+      throw new Error(`migrate_symlink_escape: refusing symlink segment (${prefix})`);
+    }
+    const realCur = realpathSync(cur);
+    const relToRoot = relative(realRoot, realCur);
+    if (!relToRoot || relToRoot === '..' || relToRoot.startsWith(`..${sep}`) || isAbsolute(relToRoot)) {
+      const prefix = segments.slice(0, idx + 1).join('/');
+      throw new Error(`migrate_path_escape: resolved path escapes repository root (${prefix})`);
+    }
+    if (idx === segments.length - 1) {
+      return {
+        abs: cur,
+        real: realCur,
+        exists: true,
+        isDir: st.isDirectory(),
+        isFile: st.isFile(),
+      };
+    }
+    if (!st.isDirectory()) {
+      return { abs: join(absRoot, ...segments), real: null, exists: false, isDir: false, isFile: false };
+    }
+  }
+  return { abs: cur, real: null, exists: false, isDir: false, isFile: false };
+}
+
+function inspectContainedPath(absRoot, relPath) {
   try {
-    return readFileSync(absPath, 'utf8');
+    return { ...resolveContainedPath(absRoot, relPath), escaped: false, escapeReason: null };
   } catch (err) {
-    if (err && err.code === 'ENOENT') return null;
+    return {
+      abs: null,
+      real: null,
+      exists: false,
+      isDir: false,
+      isFile: false,
+      escaped: true,
+      escapeReason: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+function readContainedText(absRoot, relPath) {
+  const info = inspectContainedPath(absRoot, relPath);
+  if (info.escaped) return { text: null, escaped: true, escapeReason: info.escapeReason };
+  if (!info.exists || !info.isFile) return { text: null, escaped: false, escapeReason: null };
+  try {
+    return { text: readFileSync(info.abs, 'utf8'), escaped: false, escapeReason: null };
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return { text: null, escaped: false, escapeReason: null };
     throw err;
   }
 }
 
-function listMatchingFiles(root, relDir, predicate) {
-  const out = [];
-  const startAbs = join(root, relDir);
-  if (!existsSync(startAbs)) return out;
+function unquoteYamlScalar(raw) {
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
+  ) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+/**
+ * Parses `.rhizome/generated-files.yml`'s `written:` fingerprint map.
+ * Fails closed (`readable: false`, empty map) if missing, symlinked, or malformed.
+ */
+export function loadGeneratedFilesRecord(absRoot) {
+  const relPath = '.rhizome/generated-files.yml';
+  const info = inspectContainedPath(absRoot, relPath);
+  if (info.escaped || !info.exists || !info.isFile) {
+    return {
+      present: info.exists,
+      readable: false,
+      escaped: info.escaped,
+      escapeReason: info.escapeReason,
+      written: new Map(),
+    };
+  }
+
+  let text;
+  try {
+    text = readFileSync(info.abs, 'utf8');
+  } catch {
+    return { present: true, readable: false, escaped: false, escapeReason: null, written: new Map() };
+  }
+
+  if (/^<{7}\s|^={7}$|^>{7}\s/m.test(text)) {
+    return { present: true, readable: false, escaped: false, escapeReason: null, written: new Map() };
+  }
+
+  const written = new Map();
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  let inWritten = false;
+  let writtenIndent = -1;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const indent = rawLine.length - rawLine.trimStart().length;
+
+    if (indent === 0) {
+      if (trimmed === 'written:' || trimmed === 'written: {}') {
+        inWritten = trimmed === 'written:';
+        writtenIndent = -1;
+        continue;
+      }
+      inWritten = false;
+      continue;
+    }
+
+    if (!inWritten) continue;
+    if (writtenIndent === -1) writtenIndent = indent;
+    if (indent !== writtenIndent) continue;
+
+    // Parse `<key>: <fingerprint>` where key may be single- or double-quoted.
+    let key = '';
+    let val = '';
+    if (trimmed.startsWith('"') || trimmed.startsWith("'")) {
+      const q = trimmed[0];
+      let endIdx = -1;
+      for (let i = 1; i < trimmed.length; i++) {
+        if (trimmed[i] === '\\' && q === '"') {
+          i++;
+          continue;
+        }
+        if (trimmed[i] === q) {
+          endIdx = i;
+          break;
+        }
+      }
+      if (endIdx === -1 || trimmed[endIdx + 1] !== ':') {
+        return { present: true, readable: false, escaped: false, escapeReason: null, written: new Map() };
+      }
+      key = trimmed.slice(1, endIdx).replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+      val = unquoteYamlScalar(trimmed.slice(endIdx + 2).replace(/\s+#.*$/, ''));
+    } else {
+      const colonIdx = trimmed.indexOf(':');
+      if (colonIdx === -1) {
+        return { present: true, readable: false, escaped: false, escapeReason: null, written: new Map() };
+      }
+      key = trimmed.slice(0, colonIdx).trim();
+      val = unquoteYamlScalar(trimmed.slice(colonIdx + 1).replace(/\s+#.*$/, ''));
+    }
+    if (key && val) {
+      written.set(key.replace(/\\/g, '/'), val);
+    }
+  }
+
+  return { present: true, readable: true, escaped: false, escapeReason: null, written };
+}
+
+export function isRuntimeAoBindingArtifact(relPath) {
+  const norm = String(relPath ?? '').replace(/\\/g, '/');
+  return RUNTIME_AO_BINDING_EXACT.has(norm) || RUNTIME_AO_BINDING_VIEW_RE.test(norm);
+}
+
+function classifyLegacyFile(absRoot, relPath, generatedRecord) {
+  const info = resolveContainedPath(absRoot, relPath);
+  if (!info.exists || !info.isFile) {
+    return { removable: false, classification: 'missing' };
+  }
+  if (isRuntimeAoBindingArtifact(relPath)) {
+    return { removable: true, classification: 'runtime_binding_artifact' };
+  }
+  const recorded = generatedRecord?.readable ? generatedRecord.written.get(relPath) : undefined;
+  if (recorded) {
+    const actual = contentFingerprint(readFileSync(info.abs));
+    if (actual === recorded) {
+      return { removable: true, classification: 'unedited_recorded' };
+    }
+    return { removable: false, classification: 'locally_edited' };
+  }
+  return { removable: false, classification: 'unrecorded_file' };
+}
+
+function listContainedFilesUnder(absRoot, relDir, predicate = () => true) {
+  const files = [];
+  const skippedSymlinks = [];
+  const startInfo = inspectContainedPath(absRoot, relDir);
+  if (startInfo.escaped) {
+    skippedSymlinks.push({ path: relDir, reason: startInfo.escapeReason });
+    return { files, skippedSymlinks };
+  }
+  if (!startInfo.exists || !startInfo.isDir) {
+    return { files, skippedSymlinks };
+  }
+
   function visit(dirAbs, relPrefix) {
     let entries;
     try {
@@ -72,43 +313,70 @@ function listMatchingFiles(root, relDir, predicate) {
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
-      if (entry.isSymbolicLink()) continue;
       const childRel = `${relPrefix}/${entry.name}`;
-      if (entry.isDirectory()) {
-        visit(join(dirAbs, entry.name), childRel);
-      } else if (entry.isFile() && predicate(childRel)) {
-        out.push(childRel);
+      if (entry.isSymbolicLink()) {
+        skippedSymlinks.push({
+          path: childRel,
+          reason: `migrate_symlink_escape: refusing symlink segment (${childRel})`,
+        });
+        continue;
+      }
+      const childInfo = inspectContainedPath(absRoot, childRel);
+      if (childInfo.escaped) {
+        skippedSymlinks.push({ path: childRel, reason: childInfo.escapeReason });
+        continue;
+      }
+      if (childInfo.isDir) {
+        visit(childInfo.abs, childRel);
+      } else if (childInfo.isFile && predicate(childRel)) {
+        files.push(childRel);
       }
     }
   }
-  try {
-    const st = lstatSync(startAbs);
-    if (st.isSymbolicLink() || !st.isDirectory()) return out;
-  } catch {
-    return out;
-  }
-  visit(startAbs, relDir);
-  return out;
+
+  visit(startInfo.abs, relDir);
+  return { files, skippedSymlinks };
 }
 
-function listAoKbSkillDirs(root, baseRel) {
-  const abs = join(root, baseRel);
-  if (!existsSync(abs)) return [];
+function listAoKbSkillDirs(absRoot, baseRel) {
+  const baseInfo = inspectContainedPath(absRoot, baseRel);
+  if (baseInfo.escaped) {
+    return {
+      dirs: [],
+      skippedSymlinks: [{ path: baseRel, reason: baseInfo.escapeReason }],
+    };
+  }
+  if (!baseInfo.exists || !baseInfo.isDir) {
+    return { dirs: [], skippedSymlinks: [] };
+  }
   let entries;
   try {
-    entries = readdirSync(abs, { withFileTypes: true });
+    entries = readdirSync(baseInfo.abs, { withFileTypes: true });
   } catch {
-    return [];
+    return { dirs: [], skippedSymlinks: [] };
   }
-  const found = [];
+  const dirs = [];
+  const skippedSymlinks = [];
   for (const entry of entries) {
-    if (entry.isSymbolicLink()) continue;
-    if (!entry.isDirectory()) continue;
-    if (entry.name === 'ao-kb' || entry.name.startsWith('ao-kb-')) {
-      found.push(`${baseRel}/${entry.name}`);
+    if (entry.name !== 'ao-kb' && !entry.name.startsWith('ao-kb-')) continue;
+    const childRel = `${baseRel}/${entry.name}`;
+    if (entry.isSymbolicLink()) {
+      skippedSymlinks.push({
+        path: childRel,
+        reason: `migrate_symlink_escape: refusing symlink segment (${childRel})`,
+      });
+      continue;
+    }
+    const childInfo = inspectContainedPath(absRoot, childRel);
+    if (childInfo.escaped) {
+      skippedSymlinks.push({ path: childRel, reason: childInfo.escapeReason });
+      continue;
+    }
+    if (childInfo.isDir) {
+      dirs.push(childRel);
     }
   }
-  return found.sort();
+  return { dirs: dirs.sort(), skippedSymlinks };
 }
 
 function unquoteYamlItem(raw) {
@@ -123,9 +391,9 @@ function unquoteYamlItem(raw) {
 }
 
 /**
- * Inspects `.rhizome/config.yml` or `.rhizome/workflows.yml` for `ao-kb` entries in
- * workflow/addon lists and produces a lossless updated version removing `ao-kb` and
- * ensuring `kb` is present in enabled lists without touching unrelated keys.
+ * Pure read-only inspector / transformer for `.rhizome/config.yml` or `.rhizome/workflows.yml`
+ * addon lists. Note: `migrateFromAoKb --apply` never writes config files directly; it delegates
+ * config updates to `rzm init --remove-addon ao-kb --add-addon kb` under `repoconfig.LockLocalConfig`.
  */
 export function updateAddonConfigYaml(text) {
   if (typeof text !== 'string' || !text) {
@@ -139,8 +407,7 @@ export function updateAddonConfigYaml(text) {
   let hasAoKb = false;
   let changed = false;
 
-  // Track active YAML ancestor keys by indentation.
-  const stack = []; // [{ indent, key }]
+  const stack = [];
   const out = [];
 
   const inAddonContext = (currentKey) => {
@@ -170,7 +437,6 @@ export function updateAddonConfigYaml(text) {
       const rest = keyMatch[2];
       const restNoComment = rest.replace(/\s+#.*$/, '').trim();
 
-      // Case 1: Inline flow list on an addon/template list key, e.g. `enabled: [ao-kb, compounding]`
       if (
         ADDON_LIST_KEYS.has(key) &&
         inAddonContext(key) &&
@@ -202,9 +468,7 @@ export function updateAddonConfigYaml(text) {
         }
       }
 
-      // Case 2: Block sequence directly under an addon/template list key (`enabled:`, `templates:`, etc.)
       if (ADDON_LIST_KEYS.has(key) && inAddonContext(key) && restNoComment === '') {
-        // Scan ahead to find all sequence items belonging to this key.
         let j = i + 1;
         let seqIndent = null;
         const blockLines = [];
@@ -266,8 +530,7 @@ export function updateAddonConfigYaml(text) {
 }
 
 /**
- * Strips the managed `ao-kb` block from AGENTS.md or CLAUDE.md, preserving all other
- * content and any `kb` managed block verbatim.
+ * Pure read-only inspector / transformer for the managed `ao-kb` block in AGENTS.md or CLAUDE.md.
  */
 export function stripAoKbManagedBlock(text) {
   if (typeof text !== 'string' || !text.includes('<!-- BEGIN RZM INIT TEMPLATE BLOCK: ao-kb -->')) {
@@ -285,26 +548,47 @@ export function stripAoKbManagedBlock(text) {
 /**
  * Inspects a repository for any unmigrated `ao-kb` artifacts, config references,
  * skill directories, managed doc blocks, `.kb/config/vault.md`, and legacy `_model/*.yaml`.
- * Pure read-only — makes zero writes.
+ * Pure read-only — makes zero writes and refuses to follow symlinks outside the repository.
  */
 export function detectAoKbSetup(root) {
   const absRoot = resolve(root);
   const findings = [];
   const plannedActions = [];
+  const skippedSymlinks = [];
+  const preservedLocalEdits = [];
+  const removableLegacyFiles = [];
+
+  const generatedRecord = loadGeneratedFilesRecord(absRoot);
+  if (generatedRecord.escaped) {
+    skippedSymlinks.push({ path: '.rhizome/generated-files.yml', reason: generatedRecord.escapeReason });
+  }
 
   // 1. .rhizome/modules/ao-kb/
   const moduleRel = '.rhizome/modules/ao-kb';
-  const moduleAbs = join(absRoot, moduleRel);
-  const moduleExists = existsSync(moduleAbs);
+  const moduleInfo = inspectContainedPath(absRoot, moduleRel);
+  const moduleExists = !moduleInfo.escaped && moduleInfo.exists && moduleInfo.isDir;
   const moduleArtifacts = [];
-  if (moduleExists) {
+  if (moduleInfo.escaped) {
+    skippedSymlinks.push({ path: moduleRel, reason: moduleInfo.escapeReason });
+  } else if (moduleExists) {
     for (const sub of [
       'bindings',
       'ontology/ao-model.generated.graphql',
       'ontology/ao-knowledge.generated.graphql',
     ]) {
-      if (existsSync(join(moduleAbs, sub))) {
+      const subInfo = inspectContainedPath(absRoot, `${moduleRel}/${sub}`);
+      if (!subInfo.escaped && subInfo.exists) {
         moduleArtifacts.push(`${moduleRel}/${sub}`);
+      }
+    }
+    const { files: modFiles, skippedSymlinks: modSymlinks } = listContainedFilesUnder(absRoot, moduleRel);
+    skippedSymlinks.push(...modSymlinks);
+    for (const rel of modFiles) {
+      const cls = classifyLegacyFile(absRoot, rel, generatedRecord);
+      if (cls.removable) {
+        removableLegacyFiles.push({ path: rel, classification: cls.classification });
+      } else {
+        preservedLocalEdits.push({ path: rel, reason: cls.classification });
       }
     }
     findings.push({
@@ -313,19 +597,18 @@ export function detectAoKbSetup(root) {
       artifacts: moduleArtifacts,
       message: `Found legacy ao-kb module at ${moduleRel}${moduleArtifacts.length ? ` (including ${moduleArtifacts.join(', ')})` : ''}.`,
     });
-    plannedActions.push({
-      action: 'remove_dir',
-      path: moduleRel,
-      reason: 'Remove legacy ao-kb module directory and compiled bindings so kb ontology types do not collide.',
-    });
   }
 
-  // 2. .rhizome/config.yml & .rhizome/workflows.yml
+  // 2. .rhizome/config.yml & .rhizome/workflows.yml (read-only detection)
   const configFiles = [];
   for (const rel of ['.rhizome/config.yml', '.rhizome/workflows.yml']) {
-    const text = readTextIfExists(join(absRoot, rel));
-    if (text === null) continue;
-    const inspected = updateAddonConfigYaml(text);
+    const read = readContainedText(absRoot, rel);
+    if (read.escaped) {
+      skippedSymlinks.push({ path: rel, reason: read.escapeReason });
+      continue;
+    }
+    if (read.text === null) continue;
+    const inspected = updateAddonConfigYaml(read.text);
     if (inspected.hasAoKb) {
       configFiles.push(rel);
       findings.push({
@@ -333,38 +616,44 @@ export function detectAoKbSetup(root) {
         path: rel,
         message: `Found ao-kb enabled in ${rel}.`,
       });
-      plannedActions.push({
-        action: 'update_config',
-        path: rel,
-        reason: `Remove ao-kb from enabled addons/templates in ${rel} and ensure kb is enabled without modifying other keys.`,
-      });
     }
   }
 
   // 3. .agents/skills/ao-kb* & .claude/skills/ao-kb*
-  const skillDirs = [
-    ...listAoKbSkillDirs(absRoot, '.agents/skills'),
-    ...listAoKbSkillDirs(absRoot, '.claude/skills'),
-  ];
-  for (const dir of skillDirs) {
-    findings.push({
-      kind: 'skill',
-      path: dir,
-      message: `Found legacy ao-kb skill directory at ${dir}.`,
-    });
-    plannedActions.push({
-      action: 'remove_dir',
-      path: dir,
-      reason: `Remove legacy ao-kb skill directory ${dir}.`,
-    });
+  const skillDirs = [];
+  for (const baseRel of ['.agents/skills', '.claude/skills']) {
+    const res = listAoKbSkillDirs(absRoot, baseRel);
+    skippedSymlinks.push(...res.skippedSymlinks);
+    for (const dir of res.dirs) {
+      skillDirs.push(dir);
+      const { files: skFiles, skippedSymlinks: skSymlinks } = listContainedFilesUnder(absRoot, dir);
+      skippedSymlinks.push(...skSymlinks);
+      for (const rel of skFiles) {
+        const cls = classifyLegacyFile(absRoot, rel, generatedRecord);
+        if (cls.removable) {
+          removableLegacyFiles.push({ path: rel, classification: cls.classification });
+        } else {
+          preservedLocalEdits.push({ path: rel, reason: cls.classification });
+        }
+      }
+      findings.push({
+        kind: 'skill',
+        path: dir,
+        message: `Found legacy ao-kb skill directory at ${dir}.`,
+      });
+    }
   }
 
-  // 4. AGENTS.md & CLAUDE.md managed blocks
+  // 4. AGENTS.md & CLAUDE.md managed blocks (read-only detection)
   const managedDocs = [];
   for (const rel of ['AGENTS.md', 'CLAUDE.md']) {
-    const text = readTextIfExists(join(absRoot, rel));
-    if (text === null) continue;
-    const inspected = stripAoKbManagedBlock(text);
+    const read = readContainedText(absRoot, rel);
+    if (read.escaped) {
+      skippedSymlinks.push({ path: rel, reason: read.escapeReason });
+      continue;
+    }
+    if (read.text === null) continue;
+    const inspected = stripAoKbManagedBlock(read.text);
     if (inspected.hasBlock) {
       managedDocs.push(rel);
       findings.push({
@@ -372,17 +661,60 @@ export function detectAoKbSetup(root) {
         path: rel,
         message: `Found managed ao-kb block in ${rel}.`,
       });
+    }
+  }
+
+  // Plan locked rzm init handoff whenever any starter/config/skill/managed-doc artifact exists.
+  const needsRzmInit =
+    moduleExists || configFiles.length > 0 || skillDirs.length > 0 || managedDocs.length > 0;
+  if (needsRzmInit) {
+    plannedActions.push({
+      action: 'run_rzm_init',
+      command: 'rzm init --remove-addon ao-kb --add-addon kb',
+      reason:
+        'Reconcile .rhizome/config.yml, .rhizome/workflows.yml, AGENTS.md/CLAUDE.md, and recorded ao-kb starter files under repoconfig.LockLocalConfig while preserving local edits.',
+    });
+  }
+  for (const item of removableLegacyFiles) {
+    if (
+      item.classification === 'runtime_binding_artifact' ||
+      item.path.startsWith('.rhizome/modules/ao-kb/ontology/')
+    ) {
       plannedActions.push({
-        action: 'strip_managed_block',
-        path: rel,
-        reason: `Strip <!-- BEGIN RZM INIT TEMPLATE BLOCK: ao-kb --> ... <!-- END RZM INIT TEMPLATE BLOCK: ao-kb --> from ${rel}, preserving all other content and any kb block.`,
+        action: 'remove_verified_file',
+        path: item.path,
+        classification: item.classification,
+        reason:
+          item.classification === 'runtime_binding_artifact'
+            ? 'Remove generated ao-kb runtime binding artifact.'
+            : 'Remove unedited ao-kb ontology schema verified against .rhizome/generated-files.yml so kb ontology types do not collide.',
       });
     }
   }
 
+  for (const item of preservedLocalEdits) {
+    findings.push({
+      kind: 'preserved_local_edit',
+      path: item.path,
+      preserved: true,
+      reason: item.reason,
+      message: `Preserving ${item.path} (${item.reason === 'locally_edited' ? 'differs from .rhizome/generated-files.yml' : 'not recorded in .rhizome/generated-files.yml'}) for manual review.`,
+    });
+  }
+
+  for (const skip of skippedSymlinks) {
+    findings.push({
+      kind: 'symlink_skipped',
+      path: skip.path,
+      preserved: true,
+      message: `Skipped symlinked path ${skip.path} (${skip.reason}).`,
+    });
+  }
+
   // 5. .kb/config/vault.md (always preserved)
   const vaultConfigRel = '.kb/config/vault.md';
-  const hasVaultConfig = existsSync(join(absRoot, vaultConfigRel));
+  const vaultCfgInfo = inspectContainedPath(absRoot, vaultConfigRel);
+  const hasVaultConfig = !vaultCfgInfo.escaped && vaultCfgInfo.exists;
   if (hasVaultConfig) {
     findings.push({
       kind: 'vault_config',
@@ -393,24 +725,25 @@ export function detectAoKbSetup(root) {
   }
 
   // 6. Legacy _model/*.yaml files (always preserved; flagged for agent-guided conversion)
-  const legacyModelFiles = [
-    ...listMatchingFiles(absRoot, 'artifacts/_assets/_model', (rel) => /\.ya?ml$/i.test(rel)),
-  ];
-  const productsAbs = join(absRoot, 'products');
-  if (existsSync(productsAbs)) {
+  const legacyModelFiles = [];
+  const rootModels = listContainedFilesUnder(absRoot, 'artifacts/_assets/_model', (rel) =>
+    /\.ya?ml$/i.test(rel),
+  );
+  legacyModelFiles.push(...rootModels.files);
+  const productsInfo = inspectContainedPath(absRoot, 'products');
+  if (!productsInfo.escaped && productsInfo.exists && productsInfo.isDir) {
     try {
-      const entries = readdirSync(productsAbs, { withFileTypes: true }).sort((a, b) =>
+      const entries = readdirSync(productsInfo.abs, { withFileTypes: true }).sort((a, b) =>
         a.name.localeCompare(b.name),
       );
       for (const entry of entries) {
         if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
-        legacyModelFiles.push(
-          ...listMatchingFiles(
-            absRoot,
-            `products/${entry.name}/artifacts/_assets/_model`,
-            (rel) => /\.ya?ml$/i.test(rel),
-          ),
+        const prodModels = listContainedFilesUnder(
+          absRoot,
+          `products/${entry.name}/artifacts/_assets/_model`,
+          (rel) => /\.ya?ml$/i.test(rel),
         );
+        legacyModelFiles.push(...prodModels.files);
       }
     } catch {
       /* ignore unreadable products dir */
@@ -425,8 +758,7 @@ export function detectAoKbSetup(root) {
     });
   }
 
-  const unmigratedStarterDetected =
-    moduleExists || configFiles.length > 0 || skillDirs.length > 0 || managedDocs.length > 0;
+  const unmigratedStarterDetected = needsRzmInit;
   const detected = unmigratedStarterDetected || hasVaultConfig || legacyModelFiles.length > 0;
 
   return {
@@ -440,79 +772,207 @@ export function detectAoKbSetup(root) {
     managedDocs,
     hasVaultConfig,
     legacyModelFiles,
+    removableLegacyFiles,
+    preservedLocalEdits,
+    skippedSymlinks,
     findings,
     plannedActions,
     preserved: [...PRESERVED_VAULT_PATHS],
   };
 }
 
-function assertInsideRoot(absRoot, relPath) {
-  const target = resolve(absRoot, relPath);
-  const rel = relative(absRoot, target);
-  if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || resolve(absRoot, rel) !== target) {
-    throw new Error(`migrate_path_escape: refusing to touch path outside root (${relPath})`);
+function resolveRzmBinary(absRoot) {
+  if (process.env.RHIZOME_BIN && existsSync(process.env.RHIZOME_BIN)) {
+    return process.env.RHIZOME_BIN;
   }
-  return target;
+  const candidates =
+    process.platform === 'win32'
+      ? ['scripts/rzm.cmd', 'bin/rzm.exe', 'rzm.exe', 'rzm']
+      : ['scripts/rzm', 'bin/rzm', 'rzm'];
+  for (const cand of candidates) {
+    if (!cand.includes('/')) return cand;
+    const info = inspectContainedPath(absRoot, cand);
+    if (!info.escaped && info.exists && info.isFile) {
+      return info.abs;
+    }
+  }
+  return 'rzm';
+}
+
+async function defaultRunRzmInit(absRoot) {
+  const bin = resolveRzmBinary(absRoot);
+  const args = ['init', '--remove-addon', 'ao-kb', '--add-addon', 'kb'];
+  try {
+    const { stdout, stderr } = await execFileAsync(bin, args, {
+      cwd: absRoot,
+      env: process.env,
+      maxBuffer: 10 * 1024 * 1024,
+    });
+    return { ok: true, command: `${bin} ${args.join(' ')}`, stdout, stderr };
+  } catch (err) {
+    const code = err && typeof err === 'object' ? err.code : undefined;
+    if (code === 'ENOENT') {
+      return {
+        ok: false,
+        unavailable: true,
+        command: `${bin} ${args.join(' ')}`,
+        error: `rzm binary not found (${bin}); cannot update .rhizome/config.yml or .rhizome/workflows.yml without repoconfig.LockLocalConfig`,
+      };
+    }
+    return {
+      ok: false,
+      unavailable: false,
+      command: `${bin} ${args.join(' ')}`,
+      error: err instanceof Error ? err.message : String(err),
+      stderr: err && typeof err === 'object' ? String(err.stderr ?? '') : '',
+    };
+  }
+}
+
+async function pruneEmptyContainedDirs(absRoot, relDir) {
+  const info = inspectContainedPath(absRoot, relDir);
+  if (info.escaped || !info.exists || !info.isDir) return false;
+  let entries;
+  try {
+    entries = readdirSync(info.abs, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue;
+    if (entry.isDirectory()) {
+      await pruneEmptyContainedDirs(absRoot, `${relDir}/${entry.name}`);
+    }
+  }
+  try {
+    const remaining = readdirSync(info.abs);
+    if (remaining.length === 0) {
+      const checked = resolveContainedPath(absRoot, relDir);
+      if (checked.exists && checked.isDir) {
+        await rmdir(checked.abs);
+        return true;
+      }
+    }
+  } catch {
+    /* ignore non-empty or concurrent changes */
+  }
+  return false;
 }
 
 /**
- * Runs migration detection (dry-run) or applies the cleanup plan (`apply: true`).
+ * Runs migration detection (dry-run) or applies the safe migration plan (`apply: true`).
+ *
+ * Options:
+ * - `apply` (boolean, default false)
+ * - `runRzmInit` (async (absRoot) => { ok, unavailable?, command?, error? }): optional hook
+ *   invoking `rzm init --remove-addon ao-kb --add-addon kb` (used in tests and real runs).
  */
-export async function migrateFromAoKb(root, { apply = false } = {}) {
+export async function migrateFromAoKb(root, { apply = false, runRzmInit = defaultRunRzmInit } = {}) {
   const absRoot = resolve(root);
+  // Capture pre-init fingerprints before `rzm init --remove-addon ao-kb` updates generated-files.yml,
+  // so unedited ao-kb ontology schemas retained on disk can still be verified by fingerprint.
+  const preInitRecord = loadGeneratedFilesRecord(absRoot);
   const detection = detectAoKbSetup(absRoot);
 
   const appliedActions = [];
+  const preservedLocalEdits = [];
+  let ok = true;
+  let blockedBy = null;
+  let blockReason = null;
 
   if (apply) {
-    // 1. Remove .rhizome/modules/ao-kb
-    if (detection.moduleExists) {
-      const target = assertInsideRoot(absRoot, '.rhizome/modules/ao-kb');
-      await rm(target, { recursive: true, force: true });
-      appliedActions.push({ action: 'removed_dir', path: '.rhizome/modules/ao-kb' });
-    }
+    // 1. Delegate starter switch, config/workflows updates, managed doc blocks, and recorded file
+    //    removal to `rzm init --remove-addon ao-kb --add-addon kb` under `repoconfig.LockLocalConfig`.
+    const needsLockedInit =
+      detection.configFiles.length > 0 ||
+      detection.managedDocs.length > 0 ||
+      detection.moduleExists ||
+      detection.skillDirs.length > 0;
 
-    // 2. Remove .agents/skills/ao-kb* and .claude/skills/ao-kb*
-    for (const dir of detection.skillDirs) {
-      const target = assertInsideRoot(absRoot, dir);
-      await rm(target, { recursive: true, force: true });
-      appliedActions.push({ action: 'removed_dir', path: dir });
-    }
-
-    // 3. Update .rhizome/config.yml and .rhizome/workflows.yml
-    for (const rel of detection.configFiles) {
-      const target = assertInsideRoot(absRoot, rel);
-      const current = readTextIfExists(target);
-      if (current === null) continue;
-      const res = updateAddonConfigYaml(current);
-      if (res.changed) {
-        await writeFile(target, res.updated, 'utf8');
-        appliedActions.push({ action: 'updated_config', path: rel });
+    if (needsLockedInit) {
+      const initRes = await runRzmInit(absRoot);
+      if (!initRes || !initRes.ok) {
+        ok = false;
+        blockedBy = initRes?.unavailable ? 'rzm_unavailable' : 'rzm_init_failed';
+        blockReason =
+          initRes?.error ??
+          'rzm init --remove-addon ao-kb --add-addon kb failed; refusing unlocked config rewrites.';
+      } else {
+        appliedActions.push({
+          action: 'ran_rzm_init',
+          command: initRes.command ?? 'rzm init --remove-addon ao-kb --add-addon kb',
+        });
       }
     }
 
-    // 4. Strip managed ao-kb block from AGENTS.md and CLAUDE.md
-    for (const rel of detection.managedDocs) {
-      const target = assertInsideRoot(absRoot, rel);
-      const current = readTextIfExists(target);
-      if (current === null) continue;
-      const res = stripAoKbManagedBlock(current);
-      if (res.changed) {
-        await writeFile(target, res.updated, 'utf8');
-        appliedActions.push({ action: 'stripped_managed_block', path: rel });
+    // 2. Clean up ONLY fingerprint-verified unedited files and narrow runtime-generated AO binding
+    //    artifacts under `.rhizome/modules/ao-kb/` and `.agents|.claude/skills/ao-kb*`.
+    //    Never delete edited or unrecorded files; never traverse symlinked parents.
+    if (ok) {
+      const postInitRecord = loadGeneratedFilesRecord(absRoot);
+      const mergedWritten = new Map(preInitRecord.written);
+      for (const [k, v] of postInitRecord.written) {
+        mergedWritten.set(k, v);
+      }
+      const effectiveRecord = {
+        present: preInitRecord.present || postInitRecord.present,
+        readable: preInitRecord.readable || postInitRecord.readable,
+        written: mergedWritten,
+      };
+
+      const candidateRoots = [
+        '.rhizome/modules/ao-kb',
+        ...listAoKbSkillDirs(absRoot, '.agents/skills').dirs,
+        ...listAoKbSkillDirs(absRoot, '.claude/skills').dirs,
+      ];
+
+      for (const dirRel of candidateRoots) {
+        const { files } = listContainedFilesUnder(absRoot, dirRel);
+        for (const fileRel of files) {
+          const cls = classifyLegacyFile(absRoot, fileRel, effectiveRecord);
+          if (!cls.removable) {
+            preservedLocalEdits.push({ path: fileRel, reason: cls.classification });
+            continue;
+          }
+          const target = resolveContainedPath(absRoot, fileRel);
+          if (target.exists && target.isFile) {
+            await unlink(target.abs);
+            appliedActions.push({
+              action: 'removed_verified_file',
+              path: fileRel,
+              classification: cls.classification,
+            });
+          }
+        }
+        const pruned = await pruneEmptyContainedDirs(absRoot, dirRel);
+        if (pruned) {
+          appliedActions.push({ action: 'pruned_empty_dir', path: dirRel });
+        }
       }
     }
+  } else {
+    preservedLocalEdits.push(...detection.preservedLocalEdits);
   }
 
   const nextSteps = [];
-  if (!apply && detection.plannedActions.length > 0) {
-    nextSteps.push('Review the planned cleanup actions above, then run with --apply to execute them.');
-  }
-  if (detection.unmigratedStarterDetected || appliedActions.length > 0) {
+  if (blockedBy === 'rzm_unavailable') {
     nextSteps.push(
-      'If `rzm` is available, run `rzm init --add-addon kb --remove-addon ao-kb` to reconcile managed starter files.',
+      'Run `rzm init --remove-addon ao-kb --add-addon kb` with a Rhizome CLI binary so `.rhizome/config.yml`, `.rhizome/workflows.yml`, and managed docs update under `repoconfig.LockLocalConfig`, then re-run `migrate-from-ao-kb.mjs --apply`.',
     );
+  } else if (blockedBy === 'rzm_init_failed') {
+    nextSteps.push(
+      `Resolve the rzm init error (${blockReason}) and re-run \`node .rhizome/modules/kb/scripts/migrate-from-ao-kb.mjs --apply\`.`,
+    );
+  } else if (!apply && detection.plannedActions.length > 0) {
+    nextSteps.push('Review the planned migration actions above, then run with --apply to execute them.');
+  }
+  if (ok && (detection.unmigratedStarterDetected || appliedActions.length > 0)) {
     nextSteps.push('Run `rzm index` to rebuild the Rhizome index with the standalone `kb` ontology.');
+  }
+  if (preservedLocalEdits.length > 0) {
+    nextSteps.push(
+      `Review ${preservedLocalEdits.length} preserved local/unrecorded legacy file(s) before removing or porting them: ${preservedLocalEdits.map((e) => e.path).join(', ')}`,
+    );
   }
   if (detection.legacyModelFiles.length > 0) {
     nextSteps.push(
@@ -524,7 +984,9 @@ export async function migrateFromAoKb(root, { apply = false } = {}) {
   }
 
   return {
-    ok: true,
+    ok,
+    blockedBy,
+    blockReason,
     mode: apply ? 'apply' : 'dry-run',
     root: absRoot,
     detected: detection.detected,
@@ -532,6 +994,8 @@ export async function migrateFromAoKb(root, { apply = false } = {}) {
     findings: detection.findings,
     plannedActions: detection.plannedActions,
     appliedActions,
+    preservedLocalEdits,
+    skippedSymlinks: detection.skippedSymlinks,
     preserved: detection.preserved,
     legacyModelFiles: detection.legacyModelFiles,
     hasVaultConfig: detection.hasVaultConfig,
@@ -543,6 +1007,11 @@ function formatHumanReport(result) {
   const lines = [];
   lines.push(`KB Migration (${result.mode}) — ${result.root}`);
   lines.push('');
+
+  if (result.blockedBy) {
+    lines.push(`Blocked (${result.blockedBy}): ${result.blockReason}`);
+    lines.push('');
+  }
 
   if (!result.detected) {
     lines.push('No unmigrated ao-kb setup detected.');
@@ -556,12 +1025,12 @@ function formatHumanReport(result) {
   lines.push('');
 
   if (result.mode === 'dry-run') {
-    lines.push(`Planned cleanup actions on --apply (${result.plannedActions.length}):`);
+    lines.push(`Planned migration actions on --apply (${result.plannedActions.length}):`);
     if (result.plannedActions.length === 0) {
       lines.push('  (none)');
     } else {
       for (const a of result.plannedActions) {
-        lines.push(`  - ${a.action}: ${a.path} — ${a.reason}`);
+        lines.push(`  - ${a.action}: ${a.path ?? a.command} — ${a.reason}`);
       }
     }
   } else {
@@ -570,11 +1039,19 @@ function formatHumanReport(result) {
       lines.push('  (none)');
     } else {
       for (const a of result.appliedActions) {
-        lines.push(`  - ${a.action}: ${a.path}`);
+        lines.push(`  - ${a.action}: ${a.path ?? a.command}`);
       }
     }
   }
   lines.push('');
+
+  if (result.preservedLocalEdits.length > 0) {
+    lines.push(`Preserved local/unrecorded files (${result.preservedLocalEdits.length}):`);
+    for (const item of result.preservedLocalEdits) {
+      lines.push(`  - ${item.path} (${item.reason})`);
+    }
+    lines.push('');
+  }
 
   lines.push('Preserved vault content (untouched):');
   lines.push(`  ${result.preserved.join(', ')}`);
@@ -636,6 +1113,9 @@ async function main() {
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } else {
     process.stdout.write(formatHumanReport(result));
+  }
+  if (!result.ok) {
+    process.exitCode = 1;
   }
 }
 
