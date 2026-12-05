@@ -2,74 +2,69 @@ package noderead
 
 import (
 	"context"
+	"sort"
+	"strings"
+
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
-	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"sort"
-	"strings"
 )
 
 func (s *Scope) recordsForPaths(ctx context.Context, pathsList []string, profile HydrateProfile) ([]NodeRecord, error) {
+	return s.recordsForPathsWithFields(ctx, pathsList, profile, nil)
+}
+
+func (s *Scope) recordsForPathsWithFields(ctx context.Context, pathsList []string, profile HydrateProfile, fields *NoteHydrateFields) ([]NodeRecord, error) {
 	pathsList = normalizeStrings(pathsList)
 	if len(pathsList) == 0 {
 		return []NodeRecord{}, nil
 	}
+	mask := resolveNoteHydrateMask(fields)
 	missing := make([]string, 0, len(pathsList))
+	seenMissing := make(map[string]struct{}, len(pathsList))
 	for _, path := range pathsList {
-		if s.recordKnown[path] {
+		if s.noteRecordSatisfiesMask(path, mask) {
 			s.diagnostics.RecordHits++
 			continue
 		}
+		if _, dup := seenMissing[path]; dup {
+			continue
+		}
+		seenMissing[path] = struct{}{}
 		missing = append(missing, path)
 	}
 	if len(missing) > 0 {
-		var records []NodeRecord
-		var err error
-		if s.service.Store != nil {
-			records, err = s.recordsFromMetadata(ctx, missing)
-		}
-		if canceled := readCancellation(ctx, err); canceled != nil {
-			return nil, canceled
-		}
-		if err != nil {
+		if err := s.hydrateMissingNotesLocked(ctx, missing, mask); err != nil {
 			return nil, err
-		}
-
-		if overlayRecords, err := s.overlayNoteRecordsLocked(ctx, missing); err != nil {
-			return nil, err
-		} else if s.hasOverlay() {
-			byPath := make(map[string]NodeRecord, len(records)+len(overlayRecords))
-			for _, record := range records {
-				byPath[record.Path] = record
-			}
-			for path := range s.overlayTouchedPathSetLocked(ctx) {
-				delete(byPath, path)
-			}
-			for _, record := range overlayRecords {
-				byPath[record.Path] = record
-			}
-			records = records[:0]
-			for _, path := range missing {
-				if record, ok := byPath[path]; ok {
-					records = append(records, record)
-				}
-			}
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		for _, record := range records {
-			s.recordByPath[record.Path] = record
-		}
-		for _, path := range missing {
-			s.recordKnown[path] = true
 		}
 		s.diagnostics.RecordLoads++
 	}
+	var snapshotBeforeContent map[string]NodeRecord
 	if profileNeedsContent(profile) {
-		if err := s.ensureContentForPaths(ctx, pathsList); err != nil {
+		snapshotBeforeContent = make(map[string]NodeRecord, len(pathsList))
+		for _, path := range pathsList {
+			if rec, ok := s.recordByPath[path]; ok {
+				snapshotBeforeContent[path] = rec
+			}
+		}
+		loadedContent, generationChanged, err := s.ensureContentForPaths(ctx, pathsList)
+		if err != nil {
 			return nil, err
+		}
+		if generationChanged {
+			out := make([]NodeRecord, 0, len(pathsList))
+			for _, path := range pathsList {
+				rec, ok := snapshotBeforeContent[path]
+				if !ok {
+					continue
+				}
+				rec = cloneNodeRecord(rec)
+				if content, ok := loadedContent[path]; ok {
+					rec.Content = content
+				}
+				out = append(out, rec)
+			}
+			return out, nil
 		}
 	}
 	out := make([]NodeRecord, 0, len(pathsList))
@@ -81,192 +76,376 @@ func (s *Scope) recordsForPaths(ctx context.Context, pathsList []string, profile
 	return out, nil
 }
 
-func (s *Scope) ensureContentForPaths(ctx context.Context, pathsList []string) error {
-	if s == nil || s.service == nil || (s.service.NoteReader == nil && !s.hasOverlay()) {
-		return nil
-	}
-	missing := make([]string, 0, len(pathsList))
-	for _, path := range pathsList {
-		if s.contentKnown[path] {
-			s.diagnostics.ContentHits++
-			continue
-		}
-		missing = append(missing, path)
-	}
-	if len(missing) == 0 {
-		return nil
-	}
-	for _, path := range missing {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		content, ok := s.overlayContent(path)
-		if !ok && s.overlayHasPath(path) {
-			s.contentKnown[path] = true
-			continue
-		}
-		if _, exists := s.recordByPath[path]; !exists {
-			s.contentKnown[path] = true
-			continue
-		}
-		if !ok {
-			if s.service.NoteReader == nil {
-				continue
-			}
-			var err error
-			content, err = s.service.NoteReader.GetContents(s.service.VaultDef, path)
+func (s *Scope) hydrateMissingNotesLocked(ctx context.Context, missing []string, mask noteHydrateMask) error {
+	if s.service.Store != nil {
+		if err := s.hydrateStoreNotesLocked(ctx, missing, mask); err != nil {
 			if canceled := readCancellation(ctx, err); canceled != nil {
 				return canceled
 			}
+			return err
+		}
+	} else {
+		for _, path := range missing {
+			s.recordKnown[path] = true
+		}
+	}
+
+	if s.hasOverlay() {
+		overlayRecords, err := s.overlayNoteRecordsLocked(ctx, missing)
+		if canceled := readCancellation(ctx, err); canceled != nil {
+			return canceled
+		}
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		byPath := make(map[string]NodeRecord, len(overlayRecords))
+		for _, record := range overlayRecords {
+			byPath[record.Path] = record
+		}
+		touched := s.overlayTouchedPathSetLocked(ctx)
+		for _, path := range missing {
+			if _, isTouched := touched[path]; !isTouched && !s.overlayHasPath(path) {
+				continue
+			}
+			s.recordKnown[path] = true
+			if record, ok := byPath[path]; ok {
+				s.recordByPath[path] = record
+				s.noteStateByPath[path] = fullNoteHydrateState()
+			} else {
+				delete(s.recordByPath, path)
+				delete(s.noteStateByPath, path)
+			}
+		}
+	}
+	return ctx.Err()
+}
+
+func (s *Scope) hydrateStoreNotesLocked(ctx context.Context, pathsList []string, mask noteHydrateMask) error {
+	needMetaPaths := make([]string, 0, len(pathsList))
+	for _, path := range pathsList {
+		st := s.noteStateByPath[path]
+		if mask.needMetadata && (st == nil || !st.metadataLoaded) {
+			needMetaPaths = append(needMetaPaths, path)
+			continue
+		}
+		if !s.recordKnown[path] && !s.noteRowKnown[path] {
+			seededTyped := s.service.ExactNoteMetadataRows == nil && s.typeRowsKnown[path] && strings.TrimSpace(s.typeRowsByPath[path].TypeName) != ""
+			if !seededTyped {
+				needMetaPaths = append(needMetaPaths, path)
+			}
+		}
+	}
+	if len(needMetaPaths) > 0 {
+		if err := s.loadPathMetadataLocked(ctx, needMetaPaths); err != nil {
+			return err
+		}
+	}
+
+	recordsByPath := make(map[string]NodeRecord, len(pathsList))
+	statesByPath := make(map[string]*noteHydrateState, len(pathsList))
+	knownPaths := make([]string, 0, len(pathsList))
+	notFoundPaths := make([]string, 0)
+
+	for _, path := range pathsList {
+		existing, hasExisting := s.recordByPath[path]
+		row, hasRow := s.noteRowByPath[path]
+		seededType := ""
+		if s.typeRowsKnown[path] {
+			seededType = strings.TrimSpace(s.typeRowsByPath[path].TypeName)
+		}
+		var rec NodeRecord
+		var st *noteHydrateState
+		switch {
+		case hasExisting:
+			rec = cloneNodeRecord(existing)
+			st = s.noteStateByPath[path].clone()
+		case hasRow:
+			rec = NodeRecord{
+				Ref:         ontology.NodeRef{NotePath: path, Kind: ontology.NodeKindNote},
+				Path:        path,
+				Frontmatter: map[string]any{},
+				InlineProps: map[string][]string{},
+				Tags:        []string{},
+			}
+			st = &noteHydrateState{}
+		case !mask.needMetadata && s.service.ExactNoteMetadataRows == nil && seededType != "":
+			rec = NodeRecord{
+				Ref:         ontology.NodeRef{NotePath: path, Kind: ontology.NodeKindNote, TypeName: seededType},
+				Path:        path,
+				TypeName:    seededType,
+				Frontmatter: map[string]any{},
+				InlineProps: map[string][]string{},
+				Tags:        []string{},
+			}
+			st = &noteHydrateState{typesLoaded: true}
+		default:
+			notFoundPaths = append(notFoundPaths, path)
+			continue
+		}
+
+		if mask.needMetadata && !st.metadataLoaded && hasRow {
+			if !st.titleRoleLoaded || rec.Title == "" {
+				rec.Title = firstNonEmptyString(row.Title, noteTitle(path, nil))
+			}
+			rec.UpdatedAt = row.Mtime
+			rec.Format = noteformat.FormatID(row.FormatID)
+			rec.SourceRepresentation = ontology.SourceRepresentationUTF8
+			rec.EvidenceRepresentation = ontology.EvidenceRepresentationProviderProjection
+			rec.Capabilities = s.sourceCapabilities(row)
+			st.metadataLoaded = true
+		}
+
+		recordsByPath[path] = rec
+		statesByPath[path] = st
+		knownPaths = append(knownPaths, path)
+	}
+
+	if len(knownPaths) == 0 {
+		for _, path := range notFoundPaths {
+			s.recordKnown[path] = true
+		}
+		return nil
+	}
+
+	// Types
+	if mask.needTypes {
+		needTypePaths := make([]string, 0, len(knownPaths))
+		for _, path := range knownPaths {
+			if !statesByPath[path].typesLoaded {
+				needTypePaths = append(needTypePaths, path)
+			}
+		}
+		if len(needTypePaths) > 0 {
+			typeRows, err := s.typesByPathsLocked(ctx, needTypePaths)
 			if err != nil {
 				return err
 			}
+			for _, path := range needTypePaths {
+				rec := recordsByPath[path]
+				if t := strings.TrimSpace(typeRows[path].TypeName); t != "" {
+					rec.TypeName = t
+					rec.Ref.TypeName = t
+				}
+				recordsByPath[path] = rec
+				statesByPath[path].typesLoaded = true
+			}
 		}
-		record := s.recordByPath[path]
-		record.Content = content
-		s.recordByPath[path] = record
-		s.contentKnown[path] = true
 	}
-	s.diagnostics.ContentLoads++
-	return nil
-}
 
-func profileNeedsContent(profile HydrateProfile) bool {
-	return profile == HydrateContent
-}
-
-func (s *Scope) recordsFromMetadata(ctx context.Context, pathsList []string) ([]NodeRecord, error) {
-	if err := s.loadPathMetadataLocked(ctx, pathsList); err != nil {
-		return nil, err
-	}
-	rowsByPath := make(map[string]semdb.NoteMetadataRow, len(pathsList))
-	for _, path := range pathsList {
-		if row, ok := s.noteRowByPath[path]; ok {
-			rowsByPath[path] = row
-		}
-	}
-	if len(rowsByPath) == 0 {
-		return nil, nil
-	}
-	knownPaths := make([]string, 0, len(rowsByPath))
-	seenPaths := make(map[string]struct{}, len(rowsByPath))
-	for _, path := range pathsList {
-		if _, ok := rowsByPath[path]; !ok {
-			continue
-		}
-		if _, duplicate := seenPaths[path]; duplicate {
-			continue
-		}
-		seenPaths[path] = struct{}{}
-		knownPaths = append(knownPaths, path)
-	}
+	// Properties
 	loadProperties := s.service.Store.CurrentNotePropertyValues
 	if s.service.ExactNotePropertyValues != nil {
 		loadProperties = s.service.ExactNotePropertyValues
 	}
-	propRows, err := loadProperties(ctx, knownPaths, nil, 0)
-	if err != nil {
-		return nil, err
-	}
-	loadTags := s.service.Store.CurrentNoteTags
-	if s.service.ExactNoteTags != nil {
-		loadTags = s.service.ExactNoteTags
-	}
-	tagRows, err := loadTags(ctx, knownPaths)
-	if err != nil {
-		return nil, err
-	}
-	typeRows, err := s.typesByPathsLocked(ctx, knownPaths)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.ensureIssueFlagsLocked(ctx, knownPaths); err != nil {
-		return nil, err
-	}
-	recordsByPath := make(map[string]NodeRecord, len(rowsByPath))
-	for _, path := range pathsList {
-		row, ok := rowsByPath[path]
-		if !ok {
-			continue
+	restoreAllCatalog := false
+	restoreCatalogSet := make(map[string]struct{})
+	if mask.allProperties {
+		allPropsPaths := make([]string, 0, len(knownPaths))
+		for _, path := range knownPaths {
+			if !statesByPath[path].allPropsLoaded {
+				allPropsPaths = append(allPropsPaths, path)
+			}
 		}
-		recordsByPath[path] = NodeRecord{
-			Ref:                    ontology.NodeRef{NotePath: path, Kind: ontology.NodeKindNote},
-			Path:                   path,
-			Title:                  firstNonEmptyString(row.Title, noteTitle(path, nil)),
-			Frontmatter:            map[string]any{},
-			InlineProps:            map[string][]string{},
-			Tags:                   []string{},
-			UpdatedAt:              row.Mtime,
-			Format:                 noteformat.FormatID(row.FormatID),
-			SourceRepresentation:   ontology.SourceRepresentationUTF8,
-			EvidenceRepresentation: ontology.EvidenceRepresentationProviderProjection,
-			Capabilities:           s.sourceCapabilities(row),
-		}
-	}
-	frontmatterLists := make(map[string]map[string][]semdb.NotePropertyValueRow)
-	for _, row := range propRows {
-		record, ok := recordsByPath[row.NotePath]
-		if !ok {
-			continue
-		}
-		switch row.Source {
-		case semdb.NotePropertySourceInline:
-			record.InlineProps[row.PropertyName] = append(record.InlineProps[row.PropertyName], row.ValueText)
-		default:
-			if row.IsList {
-				if frontmatterLists[row.NotePath] == nil {
-					frontmatterLists[row.NotePath] = make(map[string][]semdb.NotePropertyValueRow)
+		if len(allPropsPaths) > 0 {
+			propRows, err := loadProperties(ctx, allPropsPaths, nil, 0)
+			if err != nil {
+				return err
+			}
+			for _, path := range allPropsPaths {
+				rec := recordsByPath[path]
+				rec.Frontmatter = map[string]any{}
+				rec.InlineProps = map[string][]string{}
+				recordsByPath[path] = rec
+				st := statesByPath[path]
+				st.allPropsLoaded = true
+				st.propsLoaded = nil
+				// If section summaries were previously cached into InlineProps, clear
+				// their catalog-loaded flag so Step F restores them cleanly.
+				if st.allCatalogLoaded || len(st.catalogLoaded) > 0 {
+					st.allCatalogLoaded = false
+					st.catalogLoaded = nil
 				}
-				frontmatterLists[row.NotePath][row.PropertyName] = append(frontmatterLists[row.NotePath][row.PropertyName], row)
-				recordsByPath[row.NotePath] = record
+			}
+			applyNotePropertyRows(recordsByPath, propRows, nil)
+		}
+	} else if len(mask.onlyProps) > 0 {
+		propPaths := make([]string, 0, len(knownPaths))
+		wantedByPath := make(map[string]map[string]bool)
+		unionMissing := make(map[string]struct{}, len(mask.onlyProps))
+		for _, path := range knownPaths {
+			st := statesByPath[path]
+			if st.allPropsLoaded {
 				continue
 			}
-			record.Frontmatter[row.PropertyName] = propertyValue(row)
-		}
-		recordsByPath[row.NotePath] = record
-	}
-	for path, byName := range frontmatterLists {
-		record, ok := recordsByPath[path]
-		if !ok {
-			continue
-		}
-		for name, rows := range byName {
-			sort.Slice(rows, func(i, j int) bool { return rows[i].ListOrdinal < rows[j].ListOrdinal })
-			values := make([]any, 0, len(rows))
-			for _, row := range rows {
-				if semdb.IsEmptyListSentinel(row) {
+			var missingForPath map[string]bool
+			for _, prop := range mask.onlyProps {
+				if st.propsLoaded[prop] {
 					continue
 				}
-				values = append(values, propertyValue(row))
+				if missingForPath == nil {
+					missingForPath = make(map[string]bool, len(mask.onlyProps))
+				}
+				missingForPath[prop] = true
+				unionMissing[prop] = struct{}{}
 			}
-			record.Frontmatter[name] = values
+			if len(missingForPath) > 0 {
+				propPaths = append(propPaths, path)
+				wantedByPath[path] = missingForPath
+			}
 		}
-		recordsByPath[path] = record
-	}
-	for _, row := range tagRows {
-		record, ok := recordsByPath[row.NotePath]
-		if !ok {
-			continue
+		if len(propPaths) > 0 && len(unionMissing) > 0 {
+			for _, path := range propPaths {
+				rec := recordsByPath[path]
+				st := statesByPath[path]
+				wanted := wantedByPath[path]
+				for prop := range wanted {
+					for k := range rec.Frontmatter {
+						if strings.ToLower(strings.TrimSpace(k)) == prop {
+							delete(rec.Frontmatter, k)
+						}
+					}
+					for k := range rec.InlineProps {
+						if strings.ToLower(strings.TrimSpace(k)) == prop {
+							delete(rec.InlineProps, k)
+						}
+					}
+					if st.allCatalogLoaded {
+						st.allCatalogLoaded = false
+						st.catalogLoaded = nil
+						restoreAllCatalog = true
+					} else if st.catalogLoaded[prop] {
+						delete(st.catalogLoaded, prop)
+						restoreCatalogSet[prop] = struct{}{}
+					}
+				}
+				recordsByPath[path] = rec
+			}
+			queryProps := make([]string, 0, len(unionMissing))
+			for prop := range unionMissing {
+				queryProps = append(queryProps, prop)
+			}
+			sort.Strings(queryProps)
+			propRows, err := loadProperties(ctx, propPaths, queryProps, 0)
+			if err != nil {
+				return err
+			}
+			applyNotePropertyRows(recordsByPath, propRows, wantedByPath)
+			for _, path := range propPaths {
+				st := statesByPath[path]
+				if st.propsLoaded == nil {
+					st.propsLoaded = make(map[string]bool, len(wantedByPath[path]))
+				}
+				for prop := range wantedByPath[path] {
+					st.propsLoaded[prop] = true
+				}
+			}
 		}
-		record.Tags = append(record.Tags, row.TagNorm)
-		recordsByPath[row.NotePath] = record
 	}
-	out := make([]NodeRecord, 0, len(pathsList))
-	for _, path := range pathsList {
-		record, ok := recordsByPath[path]
-		if !ok {
-			continue
+
+	// Preserve fallback type detection from frontmatter when ontology_note_types had no row.
+	typeFieldKey := ontoschema.TypeFieldName()
+	for _, path := range knownPaths {
+		rec := recordsByPath[path]
+		if rec.TypeName == "" {
+			if t := stringValue(rec.Frontmatter[typeFieldKey]); t != "" {
+				rec.TypeName = t
+				rec.Ref.TypeName = t
+				recordsByPath[path] = rec
+			}
 		}
-		record.TypeName = strings.TrimSpace(typeRows[path].TypeName)
-		if record.TypeName == "" {
-			record.TypeName = stringValue(record.Frontmatter[ontoschema.TypeFieldName()])
+	}
+
+	// Tags
+	if mask.needTags {
+		needTagPaths := make([]string, 0, len(knownPaths))
+		for _, path := range knownPaths {
+			if !statesByPath[path].tagsLoaded {
+				needTagPaths = append(needTagPaths, path)
+			}
 		}
-		record.Ref.TypeName = record.TypeName
-		record.HasIssues = s.issueByPath[path]
-		out = append(out, record)
+		if len(needTagPaths) > 0 {
+			loadTags := s.service.Store.CurrentNoteTags
+			if s.service.ExactNoteTags != nil {
+				loadTags = s.service.ExactNoteTags
+			}
+			tagRows, err := loadTags(ctx, needTagPaths)
+			if err != nil {
+				return err
+			}
+			for _, path := range needTagPaths {
+				rec := recordsByPath[path]
+				rec.Tags = []string{}
+				recordsByPath[path] = rec
+				statesByPath[path].tagsLoaded = true
+			}
+			for _, row := range tagRows {
+				rec, ok := recordsByPath[row.NotePath]
+				if !ok {
+					continue
+				}
+				rec.Tags = append(rec.Tags, row.TagNorm)
+				recordsByPath[row.NotePath] = rec
+			}
+		}
 	}
-	if err := s.hydrateCatalogFields(ctx, out); err != nil {
-		return nil, err
+
+	// Issues
+	if mask.needIssues {
+		needIssuePaths := make([]string, 0, len(knownPaths))
+		for _, path := range knownPaths {
+			if !statesByPath[path].issuesLoaded {
+				needIssuePaths = append(needIssuePaths, path)
+			}
+		}
+		if len(needIssuePaths) > 0 {
+			if err := s.ensureIssueFlagsLocked(ctx, needIssuePaths); err != nil {
+				return err
+			}
+			for _, path := range needIssuePaths {
+				rec := recordsByPath[path]
+				rec.HasIssues = s.issueByPath[path]
+				recordsByPath[path] = rec
+				statesByPath[path].issuesLoaded = true
+			}
+		}
 	}
-	return out, nil
+
+	// Catalog fields and @display(role: TITLE)
+	orderedRecords := make([]NodeRecord, len(knownPaths))
+	orderedStates := make([]*noteHydrateState, len(knownPaths))
+	for i, path := range knownPaths {
+		orderedRecords[i] = recordsByPath[path]
+		orderedStates[i] = statesByPath[path]
+	}
+	catalogMask := mask
+	if restoreAllCatalog {
+		catalogMask.allCatalog = true
+	} else if len(restoreCatalogSet) > 0 {
+		merged := append([]string(nil), catalogMask.catalogFields...)
+		for prop := range restoreCatalogSet {
+			merged = append(merged, prop)
+		}
+		catalogMask.catalogFields = normalizeLowerUnique(merged)
+	}
+	if catalogMask.allCatalog || catalogMask.needTitleRole || len(catalogMask.catalogFields) > 0 {
+		if err := s.hydrateCatalogFieldsForMask(ctx, orderedRecords, orderedStates, catalogMask); err != nil {
+			return err
+		}
+	}
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for i, path := range knownPaths {
+		s.recordByPath[path] = orderedRecords[i]
+		s.noteStateByPath[path] = orderedStates[i]
+		s.recordKnown[path] = true
+	}
+	for _, path := range notFoundPaths {
+		s.recordKnown[path] = true
+	}
+	return nil
 }

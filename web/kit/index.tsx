@@ -12,7 +12,7 @@ import { createRoot } from "react-dom/client";
 
 import { executePublicViewWithGeneration, queryPublicGraphQLOperation } from "../src/api/client";
 import type { JsonObject } from "../src/api/parse";
-import type { PublicGraphQLError } from "../src/api/publicGraphQLTypes";
+import type { PublicGraphQLError, PublicGraphQLExtensions } from "../src/api/publicGraphQLTypes";
 import { recordResponse, shareResponse } from "./coverage";
 import { frameGeneration } from "./generation";
 import type { OntologyEditOp, ViewExecuteRequest, ViewExecuteResponse } from "../src/api/types";
@@ -156,6 +156,8 @@ export { OPEN_NOTE_MESSAGE };
 
 export {
   responseGeneration,
+  responseValidationGeneration,
+  stampGeneration,
   truncation,
   typedRootCoverage,
   type Truncation,
@@ -217,7 +219,11 @@ async function readGraphQL<TData>(
       signal,
     });
 
-    return { data: response, generation: response.extensions?.generation };
+    return {
+      data: response,
+      generation: response.extensions?.generation,
+      validationGeneration: response.extensions?.validationGeneration,
+    };
   }, signal);
 
   if (result.errors?.length && !(partial && insideRoots(result.data, result.errors))) {
@@ -393,13 +399,26 @@ async function readViewRows(
   editSession: StagedSession,
   signal?: AbortSignal,
 ) {
-  const { data, generation } = await frameGeneration.read(async () => {
+  const { data, generation, validationGeneration } = await frameGeneration.read(async () => {
     const response = await executePublicViewWithGeneration(id, request, { signal, editSession });
 
-    return { data: response, generation: response.generation };
+    return {
+      data: response,
+      generation: response.generation,
+      validationGeneration: response.validationGeneration,
+    };
   }, signal);
 
-  recordResponse(data, generation === undefined ? undefined : { generation });
+  if (generation !== undefined || validationGeneration !== undefined) {
+    const extensions: PublicGraphQLExtensions = {};
+
+    if (generation !== undefined) extensions.generation = generation;
+
+    if (validationGeneration !== undefined) extensions.validationGeneration = validationGeneration;
+    recordResponse(data, extensions);
+  } else {
+    recordResponse(data, undefined);
+  }
 
   return data;
 }

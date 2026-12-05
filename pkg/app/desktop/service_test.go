@@ -390,7 +390,11 @@ func TestGlobalStatusUsesNeutralCwd(t *testing.T) {
 echo 'rzm version v1.2.3'`)
 	status, err := s.GlobalStatus(context.Background(), target)
 	require.NoError(t, err)
-	require.Equal(t, GlobalInfo{Path: target, Version: "v1.2.3", BuildID: appruntime.BuildID("v1.2.3", target)}, status)
+	require.Equal(t, target, status.Path)
+	require.Equal(t, "v1.2.3", status.Version)
+	require.Equal(t, "release", status.Channel)
+	require.Equal(t, appruntime.BuildID("v1.2.3", target), status.BuildID)
+	require.False(t, status.Bundled)
 }
 
 func TestInspectSelectsTheDevAppFromTheInvocationEnvironment(t *testing.T) {

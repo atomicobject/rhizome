@@ -56,6 +56,8 @@ export function OpenStatus({
   canUseApp = true,
   canCheckForUpdates = true,
   onChooseExecutable,
+  onRestoreDefault,
+  restoreDefaultLabel,
   onManageInstallation,
   upgrade,
   upgradeCaution,
@@ -73,6 +75,8 @@ export function OpenStatus({
   /** False when this build does not self-update (such as Rhizome Dev). */
   canCheckForUpdates?: boolean;
   onChooseExecutable: () => void;
+  onRestoreDefault?: () => void;
+  restoreDefaultLabel?: string;
   onManageInstallation: () => void;
   /** The app's newer Rhizome, when the worktree's pin can move to it. */
   upgrade?: string;
@@ -151,11 +155,15 @@ export function OpenStatus({
     // Rhizome; any other install failure may be transient, so retrying stays first.
     const tooOld = state.code === "pinned_version_unsupported";
     const unavailable = state.code === "pinned_version_unavailable";
+    const overrideMissing = state.code === "override_missing";
     const unpublished = unavailable || tooOld;
     const offered = unpublished || state.code === "install_error" ? upgrade : undefined;
     const useApp = unavailable && canUseApp && !!onUseAppExecutable;
     const checkUpdates = unpublished && !offered && canCheckForUpdates;
-    const hasPrimaryAction = !!(unpublished && (offered || useApp || checkUpdates));
+    const hasPrimaryAction = !!(
+      (unpublished && (offered || useApp || checkUpdates)) ||
+      (overrideMissing && onRestoreDefault)
+    );
     const upgradeButton = offered && (
       <button
         className={unpublished ? "primary" : undefined}
@@ -201,6 +209,11 @@ export function OpenStatus({
           </p>
         )}
         <div className="actions">
+          {overrideMissing && onRestoreDefault && (
+            <button className="primary" disabled={busy} onClick={onRestoreDefault}>
+              {restoreDefaultLabel || "Restore repository default"}
+            </button>
+          )}
           {unpublished && upgradeButton}
           {useAppButton}
           {checkUpdates && (
@@ -227,7 +240,8 @@ export function OpenStatus({
             </button>
           )}
           {/* A chosen executable stands in only for a pin that cannot install. */}
-          {(state.code === "external_executable_required" ||
+          {(overrideMissing ||
+            state.code === "external_executable_required" ||
             (unpublished && !offered && !tooOld)) && (
             <button disabled={busy} onClick={onChooseExecutable}>
               Choose executable…

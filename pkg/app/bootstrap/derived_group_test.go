@@ -142,17 +142,15 @@ func TestDerivedGroupFiftyChangedNotesDrainByCounts(t *testing.T) {
 			require.Positive(t, texts)
 			require.LessOrEqual(t, calls, 2)
 			require.LessOrEqual(t, counted.submits.Load()+1, int64(20), "include the watcher batch completed before the counter was installed")
-			matched := false
+			graphPublished := false
 			for _, event := range events {
 				domains := event["domains"].([]string)
-				if slices.Contains(domains, string(kind)) {
-					require.Len(t, event["paths"], 50)
-					require.Equal(t, 50, event["count"])
-					require.False(t, matched)
-					matched = true
+				require.False(t, slices.Contains(domains, string(kind)), "pure embedding acks must not emit index.changed")
+				if slices.Contains(domains, string(codeanchor.DerivedGraph)) {
+					graphPublished = true
 				}
 			}
-			require.True(t, matched)
+			require.True(t, graphPublished, "graph derived ack still emits index.changed")
 			var paths int
 			if typed {
 				require.NoError(t, w.intelStore.DB().QueryRowContext(t.Context(), `SELECT count(DISTINCT s.note_path) FROM ontology_node_embedding_state s JOIN ontology_nodes n ON n.node_id=s.node_id JOIN intel_embeddings e ON e.chunk_id=s.chunk_id WHERE s.node_structure_fingerprint=n.structural_fingerprint`).Scan(&paths))

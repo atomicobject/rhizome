@@ -16,13 +16,20 @@ import (
 var desktopExecutable = os.Executable
 
 type GlobalInfo struct {
-	Path           string `json:"path"`
-	Version        string `json:"version"`
-	Bundled        bool   `json:"bundled"`
-	BundledPath    string `json:"bundledPath,omitempty"`
-	BundledVersion string `json:"bundledVersion,omitempty"`
-	BuildID        string `json:"buildId,omitempty"`
-	BundledBuildID string `json:"bundledBuildId,omitempty"`
+	Path           string                 `json:"path"`
+	Version        string                 `json:"version"`
+	Channel        string                 `json:"channel,omitempty"`
+	Commit         string                 `json:"commit,omitempty"`
+	Branch         string                 `json:"branch,omitempty"`
+	Dirty          bool                   `json:"dirty,omitempty"`
+	IsDevApp       bool                   `json:"isDevApp,omitempty"`
+	Bundled        bool                   `json:"bundled"`
+	BundledPath    string                 `json:"bundledPath,omitempty"`
+	BundledVersion string                 `json:"bundledVersion,omitempty"`
+	BundledBuildID string                 `json:"bundledBuildId,omitempty"`
+	BundledBuild   *version.BuildIdentity `json:"bundledBuild,omitempty"`
+	BuildID        string                 `json:"buildId,omitempty"`
+	Build          *version.BuildIdentity `json:"build,omitempty"`
 }
 
 func (s *Service) globalExecutable(override string) (string, error) {
@@ -61,8 +68,13 @@ func (s *Service) globalExecutable(override string) (string, error) {
 }
 
 func (s *Service) GlobalStatus(ctx context.Context, override string) (GlobalInfo, error) {
-	info := GlobalInfo{}
+	info := GlobalInfo{
+		IsDevApp: version.Development(),
+	}
 	if own, err := desktopExecutable(); err == nil {
+		if bundle, bErr := appbundle.Resolve(own); bErr == nil && bundle != nil && bundle.Rhizome() {
+			info.IsDevApp = info.IsDevApp || bundle.Dev
+		}
 		info.BundledPath, err = bundledExecutable(own)
 		if err != nil {
 			return info, err
@@ -70,6 +82,9 @@ func (s *Service) GlobalStatus(ctx context.Context, override string) (GlobalInfo
 		if info.BundledPath != "" {
 			info.BundledVersion = version.Version
 			info.BundledBuildID = appruntime.BuildID(info.BundledVersion, info.BundledPath)
+			b := version.Current()
+			b.BuildID = info.BundledBuildID
+			info.BundledBuild = &b
 		}
 	}
 	target, err := s.globalExecutable(override)
@@ -80,16 +95,34 @@ func (s *Service) GlobalStatus(ctx context.Context, override string) (GlobalInfo
 	if target == "" {
 		return info, nil
 	}
+	if info.BundledPath != "" && repoexec.SameExecutablePath(target, info.BundledPath) && info.BundledBuild != nil {
+		b := *info.BundledBuild
+		info.Version = b.Version
+		info.Channel = b.Channel
+		info.Commit = b.Commit
+		info.Branch = b.Branch
+		info.Dirty = b.Dirty
+		info.BuildID = b.BuildID
+		info.Build = &b
+		info.Bundled = true
+		return info, nil
+	}
 	neutral, cleanup, err := s.neutralDir()
 	if err != nil {
 		return info, err
 	}
 	defer cleanup()
-	info.Version, err = repoexec.Version(ctx, target, neutral)
+	probed, err := repoexec.ProbeIdentity(ctx, target, neutral)
 	if err != nil {
 		return info, problem("missing_executable", err.Error())
 	}
-	info.BuildID = appruntime.BuildID(info.Version, target)
+	info.Version = probed.Version
+	info.Channel = probed.Channel
+	info.Commit = probed.Commit
+	info.Branch = probed.Branch
+	info.Dirty = probed.Dirty
+	info.BuildID = probed.BuildID
+	info.Build = &probed
 	bundled, err := bundledExecutable(target)
 	if err != nil {
 		return info, err

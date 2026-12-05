@@ -25,6 +25,7 @@ import {
   publishVaultEvent,
   type VaultEvent,
 } from "../src/query/vaultEvents";
+import { inspectResponseValidationGeneration } from "./coverage";
 import {
   EVENT_COALESCE_MS,
   EVENT_MAX_WAIT_MS,
@@ -76,7 +77,11 @@ const isValidationQuery = (query: Query) => startsWith(query, kitQueryKeys.valid
 const isDisplayGroupsQuery = (query: Query) => startsWith(query, kitQueryKeys.displayGroups());
 
 /** Refresh the queries each event class makes stale, in one invalidation. */
-export function invalidateEventClasses(queryClient: QueryClient, classes: ReadonlySet<EventClass>) {
+export function invalidateEventClasses(
+  queryClient: QueryClient,
+  classes: ReadonlySet<EventClass>,
+  includeValidationStamped = false,
+) {
   if (classes.has("everything")) {
     void queryClient.invalidateQueries();
 
@@ -99,7 +104,13 @@ export function invalidateEventClasses(queryClient: QueryClient, classes: Readon
 
       if (isSchemaQuery(query)) return schema;
 
-      return data || (validation && isDisplayGroupsQuery(query));
+      if (data || (validation && isDisplayGroupsQuery(query))) return true;
+
+      if (!validation || !includeValidationStamped) return false;
+
+      const valState = inspectResponseValidationGeneration(query.state.data);
+
+      return valState.value !== undefined || valState.conflict;
     },
   });
 }
@@ -117,7 +128,7 @@ type FreshnessOptions = {
   generation?: FrameGeneration;
 };
 
-type FreshnessEvent = VaultEvent & { generation?: string };
+type FreshnessEvent = VaultEvent & { generation?: string; validationGeneration?: string };
 
 const normalizeFolder = (folder: string) => folder.replace(/^\.?\/+|\/+$/g, "").replace(/^\.$/, "");
 
@@ -151,6 +162,17 @@ function eventGeneration({ data, generation }: FreshnessEvent) {
     : undefined;
 }
 
+function eventValidationGeneration({ data, validationGeneration }: FreshnessEvent) {
+  if (validationGeneration !== undefined) return validationGeneration;
+  const payload = parsePayload(data);
+
+  if (isString(payload?.validationGeneration)) return payload.validationGeneration;
+
+  return isJsonObject(payload?.data) && isString(payload.data.validationGeneration)
+    ? payload.data.validationGeneration
+    : undefined;
+}
+
 /**
  * Invalidate `queryClient` by event class, coalescing bursts, and reload the
  * page when its own view folder changes. Bundled views never reload: their
@@ -165,6 +187,7 @@ export function connectFreshness(queryClient: QueryClient, options: FreshnessOpt
     options.origin === "bundled" || options.folder == null ? null : normalizeFolder(options.folder);
 
   const pending = new Set<EventClass>();
+  let forceValidationStamped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let burstStart: number | undefined;
 
@@ -172,8 +195,10 @@ export function connectFreshness(queryClient: QueryClient, options: FreshnessOpt
     timer = undefined;
     burstStart = undefined;
     const classes = new Set(pending);
+    const shouldForceValidation = forceValidationStamped;
     pending.clear();
-    invalidateEventClasses(queryClient, classes);
+    forceValidationStamped = false;
+    invalidateEventClasses(queryClient, classes, shouldForceValidation);
   };
 
   const schedule = () => {
@@ -197,7 +222,30 @@ export function connectFreshness(queryClient: QueryClient, options: FreshnessOpt
 
     if (event === STREAM_RECONNECTED_EVENT) options.onReconnect?.();
 
+    const kind = eventClass(event);
     const named = event === STREAM_RECONNECTED_EVENT ? undefined : eventGeneration(message);
+
+    if (kind === "validation") {
+      if (
+        named !== undefined &&
+        generation.current() !== undefined &&
+        named !== generation.current()
+      )
+        generation.set(named);
+
+      const namedValidation = eventValidationGeneration(message);
+
+      if (namedValidation !== undefined && namedValidation !== generation.currentValidation()) {
+        generation.setValidation(namedValidation);
+      } else {
+        forceValidationStamped = true;
+      }
+
+      pending.add(kind);
+      schedule();
+
+      return;
+    }
 
     // An event at the current generation, such as a page's own edit announced
     // before the watcher's write, still refreshes its class; the reads it
@@ -208,15 +256,17 @@ export function connectFreshness(queryClient: QueryClient, options: FreshnessOpt
       return;
     }
 
-    const kind = eventClass(event);
-
     if (!kind) return;
     pending.add(kind);
     schedule();
   };
 
   const stop = options.hosted
-    ? listenToHost(handle, (named) => generation.set(named))
+    ? listenToHost(handle, (named, namedValidation) => {
+        generation.set(named);
+
+        if (namedValidation !== undefined) generation.setValidation(namedValidation);
+      })
     : listenToStream(handle);
 
   return () => {
@@ -228,7 +278,7 @@ export function connectFreshness(queryClient: QueryClient, options: FreshnessOpt
 
 function listenToHost(
   handle: (event: FreshnessEvent) => void,
-  adopt: (generation: string) => void,
+  adopt: (generation: string, validationGeneration?: string) => void,
 ) {
   const onMessage = ({ origin, source, data }: MessageEvent) => {
     if (origin !== window.location.origin || source !== window.parent || !isJsonObject(data))
@@ -236,7 +286,10 @@ function listenToHost(
 
     // After the host's stream reconnects it posts the generation it read.
     if (data.type === GENERATION_MESSAGE && isString(data.generation)) {
-      adopt(data.generation);
+      adopt(
+        data.generation,
+        isString(data.validationGeneration) ? data.validationGeneration : undefined,
+      );
 
       return;
     }
@@ -247,6 +300,8 @@ function listenToHost(
     if (isString(data.data)) event.data = data.data;
 
     if (isString(data.generation)) event.generation = data.generation;
+
+    if (isString(data.validationGeneration)) event.validationGeneration = data.validationGeneration;
     handle(event);
   };
 

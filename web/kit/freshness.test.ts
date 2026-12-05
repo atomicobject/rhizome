@@ -1,9 +1,10 @@
-import { QueryClient, type QueryKey } from "@tanstack/react-query";
+import { QueryClient, QueryObserver, type QueryKey } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { queryKeys } from "../src/api/queryKeys";
 import { GENERATION_MESSAGE, VAULT_EVENT_MESSAGE } from "../src/lib/customViewMessages";
 import { withFakeEventSource } from "../src/test/fakeEventSource";
+import { recordResponse, shareResponse } from "./coverage";
 import { EVENT_COALESCE_MS, EVENT_MAX_WAIT_MS, connectFreshness, kitQueryKeys } from "./freshness";
 import { createFrameGeneration } from "./generation";
 
@@ -218,7 +219,13 @@ it.each(["node.changed", "index.changed"])(
 );
 
 describe("events that name their index generation", () => {
-  const forward = (message: { type: string; event?: string; generation?: string }) =>
+  const forward = (message: {
+    type: string;
+    event?: string;
+    data?: string;
+    generation?: string;
+    validationGeneration?: string;
+  }) =>
     window.dispatchEvent(
       new MessageEvent("message", {
         source: window.parent,
@@ -263,6 +270,142 @@ describe("events that name their index generation", () => {
     expect(generation.current()).toBe("G3");
     settle();
     expect(invalidated()).toEqual([]);
+    generation.stop();
+  });
+
+  it("scopes validate.changed with unchanged generation and new validationGeneration to validation queries only", async () => {
+    const generation = createFrameGeneration();
+    generation.set("G1");
+    generation.setValidation("V1");
+    settle();
+
+    const scopedClient = new QueryClient({
+      defaultOptions: {
+        queries: { staleTime: Infinity, retry: false, structuralSharing: shareResponse },
+      },
+    });
+
+    scopedClient.setQueryData(keys.envelope, { snapshot: { generation: 1 } });
+    scopedClient.setQueryData(keys.groups, { groups: [] });
+    scopedClient.setQueryData(keys.typeDoc, { name: "Spec" });
+    scopedClient.setQueryData(keys.summaries, { scopes: {} });
+
+    let contentFetches = 0;
+
+    const contentQuery = new QueryObserver(scopedClient, {
+      queryKey: keys.graphql,
+      queryFn: async () => {
+        contentFetches += 1;
+        const data = { specs: [{ title: "A" }] };
+        recordResponse(data, { generation: "G1" });
+
+        return data;
+      },
+    });
+
+    let plainFetches = 0;
+
+    const plainQuery = new QueryObserver(scopedClient, {
+      queryKey: keys.viewOwn,
+      queryFn: async () => {
+        plainFetches += 1;
+
+        return { rows: [] };
+      },
+    });
+
+    let issueCountFetches = 0;
+    let activeValGen = "V1";
+
+    const issueCountQuery = new QueryObserver(scopedClient, {
+      queryKey: ["graphql", "query IssueCount { validation { issueCount } }", {}],
+      queryFn: async () => {
+        issueCountFetches += 1;
+        const data = { validation: { issueCount: issueCountFetches } };
+        recordResponse(data, { generation: "G1", validationGeneration: activeValGen });
+
+        return data;
+      },
+    });
+
+    const unsub1 = contentQuery.subscribe(() => undefined);
+    const unsub2 = plainQuery.subscribe(() => undefined);
+    const unsub3 = issueCountQuery.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(contentFetches).toBe(1);
+    expect(plainFetches).toBe(1);
+    expect(issueCountFetches).toBe(1);
+
+    stop = connectFreshness(scopedClient, { hosted: false, generation });
+    activeValGen = "V2";
+    events.latest().emit(
+      JSON.stringify({
+        id: "val-1",
+        kind: "validate.changed",
+        generation: "G1",
+        validationGeneration: "V2",
+      }),
+      "validate.changed",
+    );
+    await vi.advanceTimersByTimeAsync(EVENT_COALESCE_MS);
+
+    expect(generation.current()).toBe("G1");
+    expect(generation.currentValidation()).toBe("V2");
+    expect(scopedClient.getQueryState(keys.envelope)?.isInvalidated).toBe(true);
+    expect(scopedClient.getQueryState(keys.groups)?.isInvalidated).toBe(true);
+    expect(scopedClient.getQueryState(keys.graphql)?.isInvalidated).toBe(false);
+    expect(scopedClient.getQueryState(keys.viewOwn)?.isInvalidated).toBe(false);
+    expect(scopedClient.getQueryState(keys.typeDoc)?.isInvalidated).toBe(false);
+    expect(scopedClient.getQueryState(keys.summaries)?.isInvalidated).toBe(false);
+    expect(issueCountFetches).toBe(2);
+    expect(contentFetches).toBe(1);
+    expect(plainFetches).toBe(1);
+
+    unsub1();
+    unsub2();
+    unsub3();
+    scopedClient.clear();
+    generation.stop();
+  });
+
+  it("handles hosted validate.changed with validationGeneration without moving unchanged content generation", () => {
+    const generation = createFrameGeneration();
+    generation.set("G1");
+    settle();
+
+    stop = connectFreshness(client, { hosted: true, generation });
+    forward({
+      type: VAULT_EVENT_MESSAGE,
+      event: "validate.changed",
+      generation: "G1",
+      validationGeneration: "V4",
+    });
+    settle();
+
+    expect(generation.current()).toBe("G1");
+    expect(generation.currentValidation()).toBe("V4");
+    expect(invalidated()).toEqual(["groups", "envelope"]);
+    generation.stop();
+  });
+
+  it("does not move an unset content generation on validate.changed", () => {
+    const generation = createFrameGeneration();
+    stop = connectFreshness(client, { hosted: false, generation });
+    events.latest().emit(
+      JSON.stringify({
+        id: "val-2",
+        kind: "validation.invalidated",
+        generation: "G1",
+        data: { validationGeneration: "V2" },
+      }),
+      "validation.invalidated",
+    );
+    settle();
+
+    expect(generation.current()).toBeUndefined();
+    expect(generation.currentValidation()).toBe("V2");
+    expect(invalidated()).toEqual(["groups", "envelope"]);
     generation.stop();
   });
 });

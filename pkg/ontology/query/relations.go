@@ -22,7 +22,7 @@ func (e *executor) resolveNeighborField(ctx context.Context, node *noteRecord, f
 	if !ok {
 		return nil, false
 	}
-	records, err := e.edgeRecords(ctx, e.firstEdgeRows(rows, field.TypeName, first))
+	records, err := e.edgeRecordsWithNeeds(ctx, e.firstEdgeRows(rows, field.TypeName, first), set, field.TypeName)
 	if err != nil {
 		e.addError(path, err.Error())
 		return nil, false
@@ -100,12 +100,21 @@ func (e *executor) resolveReverseField(ctx context.Context, ref ontology.NodeRef
 		refs = refs[:first]
 	}
 	paths := make([]string, 0, len(refs))
+	seedTypes := make(map[string]semdb.OntologyNoteTypeRow)
 	for _, target := range refs {
 		if target.Kind == ontology.NodeKindNote && e.typeMatchesOrImplements(target.TypeName, field.TypeName) {
 			paths = append(paths, target.NotePath)
+			if strings.TrimSpace(target.TypeName) != "" {
+				seedTypes[target.NotePath] = semdb.OntologyNoteTypeRow{NotePath: target.NotePath, TypeName: strings.TrimSpace(target.TypeName)}
+			}
 		}
 	}
-	records, err := e.loaders.recordsForPaths(ctx, paths)
+	e.loaders.seedNoteTypes(seedTypes)
+	targetNeeds := e.compileNoteSelectionNeeds(set, e.possibleConcreteTypes(field.TypeName), nil, nil)
+	if targetNeeds != nil {
+		targetNeeds.NeedTypes = true
+	}
+	records, err := e.loaders.recordsForPathsWithFields(ctx, paths, targetNeeds)
 	if err != nil {
 		e.addError(path, err.Error())
 		return nil, false
@@ -174,7 +183,7 @@ func (e *executor) resolveAmbientBuiltin(ctx context.Context, node *noteRecord, 
 	if !ok {
 		return nil, false
 	}
-	records, err := e.edgeRecords(ctx, rows)
+	records, err := e.edgeRecordsWithNeeds(ctx, rows, field.SelectionSet, typeFilter)
 	if err != nil {
 		e.addError(path, err.Error())
 		return nil, false
@@ -195,18 +204,32 @@ func (e *executor) resolveAmbientRows(ctx context.Context, notePath, relation st
 	return dedupeOntologyEdgeRows(grouped[notePath]), true
 }
 
-func (e *executor) edgeRecords(ctx context.Context, rows []semdb.OntologyEdgeRow) ([]*noteRecord, error) {
+func (e *executor) edgeRecordsWithNeeds(ctx context.Context, rows []semdb.OntologyEdgeRow, set ast.SelectionSet, targetTypeName string) ([]*noteRecord, error) {
 	pathsList := make([]string, 0, len(rows))
+	byPath := make(map[string]string, len(rows))
+	seedTypes := make(map[string]semdb.OntologyNoteTypeRow, len(rows))
 	for _, row := range rows {
 		pathsList = append(pathsList, row.DstPath)
+		byPath[row.DstPath] = row.DstType
+		if dstType := strings.TrimSpace(row.DstType); dstType != "" {
+			seedTypes[row.DstPath] = semdb.OntologyNoteTypeRow{NotePath: row.DstPath, TypeName: dstType}
+		}
 	}
-	records, err := e.loaders.recordsForPaths(ctx, pathsList)
+	e.loaders.seedNoteTypes(seedTypes)
+	var needs *noderead.NoteHydrateFields
+	if len(set) > 0 {
+		var sourceTypes []string
+		if strings.TrimSpace(targetTypeName) != "" {
+			sourceTypes = e.possibleConcreteTypes(targetTypeName)
+		}
+		needs = e.compileNoteSelectionNeeds(set, sourceTypes, nil, nil)
+		if needs != nil {
+			needs.NeedTypes = true
+		}
+	}
+	records, err := e.loaders.recordsForPathsWithFields(ctx, pathsList, needs)
 	if err != nil {
 		return nil, err
-	}
-	byPath := make(map[string]string, len(rows))
-	for _, row := range rows {
-		byPath[row.DstPath] = row.DstType
 	}
 	for _, record := range records {
 		if typeName := byPath[record.Path]; typeName != "" {

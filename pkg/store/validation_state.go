@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"fmt"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"strings"
 	"time"
@@ -12,7 +14,7 @@ import (
 // ontology schema state row.
 func (s *Store) SetBrokenLinksJSON(ctx context.Context, jsonStr string) error {
 	ctx = indexingperf.WithOp(ctx, "intel.set_broken_links_json")
-	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	return s.withValidationWriteTx(ctx, func(tx *sql.Tx) error {
 		// ontology_schema_state may be empty in vaults with no ontology schema.
 		// Seed a placeholder state row so cached validate data still has a home.
 		var schemaHash, notesHash string
@@ -51,6 +53,43 @@ func (s *Store) ValidationGeneration(ctx context.Context) (int64, error) {
 	return generation, err
 }
 
+// ValidationGenerations reads both the validation run counter and published
+// generation in one row scan so cross-process PublishValidationSnapshot (which
+// updates published_generation without incrementing generation) is witnessed
+// alongside run starts and invalidations.
+func (s *Store) ValidationGenerations(ctx context.Context) (runGen, publishedGen int64, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT generation, published_generation FROM validation_state WHERE id = 1`).Scan(&runGen, &publishedGen)
+	if err == sql.ErrNoRows {
+		return 0, 0, nil
+	}
+	return runGen, publishedGen, err
+}
+
+// ValidationStateRevision reads all observable validation_state lifecycle
+// fields in one primary-key scan so cross-process transitions (including
+// SetValidationError and SetValidationResult, which update status/error/result
+// without incrementing generation) produce a distinct persisted revision.
+func (s *Store) ValidationStateRevision(ctx context.Context) (string, error) {
+	var (
+		runGen, publishedGen, finishedAt int64
+		status, errText, resultJSON      string
+	)
+	err := s.db.QueryRowContext(ctx, `
+		SELECT generation, published_generation, COALESCE(status, ''), COALESCE(finished_at, 0),
+			COALESCE(error, ''), COALESCE(result_json, '')
+		FROM validation_state
+		WHERE id = 1
+	`).Scan(&runGen, &publishedGen, &status, &finishedAt, &errText, &resultJSON)
+	if err == sql.ErrNoRows {
+		return "0-0-never_ran-0", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(errText + "\x00" + resultJSON))
+	return fmt.Sprintf("%d-%d-%s-%d-%x", runGen, publishedGen, status, finishedAt, sum[:8]), nil
+}
+
 func (s *Store) GetValidationState(ctx context.Context) (ValidationState, error) {
 	row := s.db.QueryRowContext(ctx, `
 		SELECT status, result_json, error, generation, published_generation,
@@ -75,7 +114,7 @@ func (s *Store) SetValidationRunning(ctx context.Context) (int64, error) {
 	ctx = indexingperf.WithOp(ctx, "intel.validation_running")
 	now := time.Now().Unix()
 	var generation int64
-	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.withValidationWriteTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO validation_state (id, status, generation, started_at, duration_ms)
 			VALUES (1, ?, 0, ?, 0)
@@ -112,7 +151,7 @@ func (s *Store) setValidationFinished(ctx context.Context, generation int64, sta
 	}
 	now := time.Now().Unix()
 	var updated bool
-	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.withValidationWriteTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
 			UPDATE validation_state
 			SET status = ?, result_json = ?, error = ?, finished_at = ?, duration_ms = ?

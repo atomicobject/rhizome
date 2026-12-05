@@ -270,7 +270,7 @@ func (s *Service) Execute(ctx context.Context, id string, req ExecuteRequest) (E
 	if capabilities == nil {
 		capabilities = []FieldCapability{}
 	}
-	return ExecuteResponse{View: entry, Variant: variant, State: state, Capabilities: capabilities, Columns: columns, Rows: pageRows, Groups: groups, Card: card, Board: board, PageInfo: pageInfo, Profile: profile, Stats: stats, Warnings: warnings, ConstraintPlan: source.ConstraintPlan, PushedConstraints: source.PushedConstraints, ResidualConstraints: source.ResidualConstraints, Plan: plan, DefinitionFingerprint: defFP, SourceFingerprint: sourceFP, ExecutionFingerprint: execFP, ClockDependent: clock, CallerDependent: caller}, nil
+	return ExecuteResponse{View: entry, Variant: variant, State: state, Capabilities: capabilities, Columns: columns, Rows: pageRows, Groups: groups, Card: card, Board: board, PageInfo: pageInfo, Profile: profile, Stats: stats, Warnings: warnings, ConstraintPlan: source.ConstraintPlan, PushedConstraints: source.PushedConstraints, ResidualConstraints: source.ResidualConstraints, Plan: plan, DefinitionFingerprint: defFP, SourceFingerprint: sourceFP, ExecutionFingerprint: execFP, ClockDependent: clock, CallerDependent: caller, ValidationDependent: source.ValidationDependent}, nil
 }
 func (s *Service) FieldCandidates(ctx context.Context, id string, req FieldCandidatesRequest) (FieldCandidatesResponse, error) {
 	entry, err := s.entry(ctx, id)

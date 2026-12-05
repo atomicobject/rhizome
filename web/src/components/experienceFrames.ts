@@ -42,6 +42,7 @@ import {
   codeGeneration,
   checkFolder,
   eventGeneration,
+  eventValidationGeneration,
   frameKey,
   frameView,
   locationKey,
@@ -81,9 +82,14 @@ export const RETAINED_FRAMES = 3;
  */
 export const SUSPEND_GRACE_MS = 250;
 
+type GenerationSnapshot =
+  | string
+  | { generation?: string; validationGeneration?: string }
+  | undefined;
+
 type Options = {
   fetchInvocation: (showing: ExperienceShowing) => Promise<Invocation>;
-  fetchGeneration: () => Promise<string | undefined>;
+  fetchGeneration: () => Promise<GenerationSnapshot>;
 };
 
 export class ExperienceFrames {
@@ -95,6 +101,7 @@ export class ExperienceFrames {
   private navigations = 0;
   private session: Session = { session: null };
   private generation: string | undefined;
+  private validationGeneration: string | undefined;
   private invocations = new Map<string, Promise<Invocation> & { generation?: string }>();
   /** The latest location request per tab; an older one that settles later is dropped. */
   private requests = new Map<string, object>();
@@ -173,7 +180,11 @@ export class ExperienceFrames {
     if (resuming) recordExperienceCount(frame.experienceKey, "resumes");
 
     if (resuming && frame.ready) {
-      this.post(frame, { type: RESUME_MESSAGE, generation: this.generation });
+      const resumeMessage: HostMessage = { type: RESUME_MESSAGE, generation: this.generation };
+
+      if (this.validationGeneration !== undefined)
+        resumeMessage.validationGeneration = this.validationGeneration;
+      this.post(frame, resumeMessage);
       this.postSession(frame);
     }
 
@@ -452,8 +463,11 @@ export class ExperienceFrames {
   /** An event from the host's vault stream, for every frame that is not suspended. */
   vaultEvent({ event, data }: VaultEvent) {
     const generation = eventGeneration(data);
+    const validationGeneration = eventValidationGeneration(data);
 
     if (generation !== undefined) this.generation = generation;
+
+    if (validationGeneration !== undefined) this.validationGeneration = validationGeneration;
 
     if (event === VIEWS_CHANGED_EVENT) {
       const folder = changedFolder(data);
@@ -471,6 +485,8 @@ export class ExperienceFrames {
       if (data !== undefined) message.data = data;
 
       if (generation !== undefined) message.generation = generation;
+
+      if (validationGeneration !== undefined) message.validationGeneration = validationGeneration;
       this.post(frame, message);
     }
 
@@ -480,7 +496,14 @@ export class ExperienceFrames {
   // Events missed during the outage are not replayed, so every frame learns
   // the current generation from the status API.
   private async reconnected() {
-    const generation = await this.options.fetchGeneration().catch(() => undefined);
+    const snapshot = await this.options.fetchGeneration().catch(() => undefined);
+
+    if (snapshot === undefined) return;
+    const generation = isString(snapshot) ? snapshot : snapshot.generation;
+
+    const validationGeneration = isString(snapshot) ? undefined : snapshot.validationGeneration;
+
+    if (validationGeneration !== undefined) this.validationGeneration = validationGeneration;
 
     if (generation === undefined) return;
     this.generation = generation;
@@ -488,7 +511,12 @@ export class ExperienceFrames {
     for (const frame of Array.from(this.frames.values())) {
       if (!frame.bundled && frame.codeGeneration !== codeGeneration(generation))
         this.rebuild(frame);
-      else if (!frame.suspended) this.post(frame, { type: GENERATION_MESSAGE, generation });
+      else if (!frame.suspended) {
+        const message: HostMessage = { type: GENERATION_MESSAGE, generation };
+
+        if (validationGeneration !== undefined) message.validationGeneration = validationGeneration;
+        this.post(frame, message);
+      }
     }
   }
 

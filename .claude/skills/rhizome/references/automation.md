@@ -4,8 +4,8 @@ Use this route when work over the vault should repeat, run from a button, or run
 
 | Layer | Fits when | Started by | Lives in |
 | --- | --- | --- | --- |
-| Code mode | One answer needs several calls, once | You | Nothing saved (`references/code-mode.md`) |
-| Saved skill script | Agents keep rebuilding the same retrieval | An agent following a skill | The skill's `scripts/` (`references/skill-scripts.md`) |
+| Dynamic inline code mode | Bespoke, open-ended, or cross-layer retrieval (query + filter/join + batched body reads in one turn) | You (`rzm agent code execute <<'JS'`) | Nothing saved (`references/code-mode.md`) |
+| Saved skill script | Deterministic, repeatable retrieval (fixed audits, bounded packets, strict access filtering) | An agent following a skill | The skill's `scripts/` (`references/skill-scripts.md`) |
 | Module action | A person, a view, or an agent runs a named operation with typed inputs | `rzm <module> <action>`, a view button, or `rzm.actionRun` | `.rhizome/modules/<module>/actions/` |
 | Scheduled task | Agent work recurs when a check says it is needed | The Rhizome runtime, per person | `.rhizome/tasks/` or a module's `tasks/` |
 

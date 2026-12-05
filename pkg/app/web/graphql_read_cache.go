@@ -39,52 +39,71 @@ var graphQLCoveredOntologyFields = map[string]bool{
 }
 
 // publicGraphQLBody answers one public GraphQL request as a response body
-// carrying extensions.generation. Reads without an edit session, semantic
+// carrying extensions.generation (and extensions.validationGeneration when the
+// operation reads validation state). Reads without an edit session, semantic
 // arguments, a bypassed root, a caller-dependent field, or a field read from
 // note files go through the read cache after readiness admission, when the
-// generation is cacheable (SPEC-0136 R4).
-func (s *Server) publicGraphQLBody(ctx context.Context, generation string, cacheable bool, req OntologyQueryRequest) ([]byte, error) {
+// relevant generation(s) are cacheable (SPEC-0136 R4).
+func (s *Server) publicGraphQLBody(ctx context.Context, generation string, cacheable bool, req OntologyQueryRequest) ([]byte, string, error) {
 	queryHash := readQueryHash("graphql", req.Query, strings.TrimSpace(req.OperationName))
 	if req.EditSession != nil {
 		s.reads.bypass(queryHash)
+		var valGen string
+		if defs, defErr := s.ontologyDefinitions(); defErr == nil && defs != nil && defs.exec != nil {
+			if prepared, errs := ontologyquery.PrepareWithOptions(defs.exec, req.Query, ontologyquery.PrepareOptions{
+				Variables:     req.Variables,
+				OperationName: strings.TrimSpace(req.OperationName),
+			}); len(errs) == 0 && graphQLUsesValidation(prepared) {
+				valGen, _ = s.validationGenerationToken(ctx)
+			}
+		}
 		overlay, err := s.readOverlayForEditSession(ctx, req.EditSession)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", errInvalidEditSessionRead, err)
+			return nil, "", fmt.Errorf("%w: %v", errInvalidEditSessionRead, err)
 		}
 		resp, err := s.executeOntologyQueryOperation(ctx, req.Query, req.Variables, req.OperationName, overlay)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
-		return graphQLResponseBody(resp, generation)
+		body, err := graphQLResponseBody(resp, generation, valGen)
+		return body, valGen, err
 	}
 
 	defs, err := s.ontologyDefinitions()
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if defs == nil {
-		return nil, fmt.Errorf("ontology is unavailable")
+		return nil, "", fmt.Errorf("ontology is unavailable")
 	}
 	if defs.exec == nil {
 		if defs.execErr != nil {
-			return nil, fmt.Errorf("ontology query schema is unavailable: %w", defs.execErr)
+			return nil, "", fmt.Errorf("ontology query schema is unavailable: %w", defs.execErr)
 		}
-		return nil, fmt.Errorf("ontology query schema is unavailable")
+		return nil, "", fmt.Errorf("ontology query schema is unavailable")
 	}
 	prepared, errs := ontologyquery.PrepareWithOptions(defs.exec, req.Query, ontologyquery.PrepareOptions{
 		Variables:     req.Variables,
 		OperationName: strings.TrimSpace(req.OperationName),
 	})
 	if len(errs) > 0 {
-		return graphQLResponseBody(ontologyquery.Result{Errors: errs}, generation)
+		body, err := graphQLResponseBody(ontologyquery.Result{Errors: errs}, generation, "")
+		return body, "", err
+	}
+	usesValidation := graphQLUsesValidation(prepared)
+	var valGen string
+	if usesValidation {
+		var valCacheable bool
+		valGen, valCacheable = s.validationGenerationToken(ctx)
+		cacheable = cacheable && valCacheable
 	}
 	// Readiness admission runs for every request, hit or miss.
 	store, exactSnapshot, err := s.waitForPreparedQuery(ctx, defs, prepared)
 	if err != nil {
-		return nil, err
+		return nil, valGen, err
 	}
 	if store == nil {
-		return nil, fmt.Errorf("ontology is unavailable")
+		return nil, valGen, fmt.Errorf("ontology is unavailable")
 	}
 	execute := func(ctx context.Context, prepared *ontologyquery.PreparedQuery, exactSnapshot *exactNoteReadSnapshot) (ontologyquery.Result, error) {
 		deps, err := s.ontologyQueryDepsForExactPaths(ontology.NewService(store, defs.schema), nil, exactSnapshot)
@@ -102,16 +121,20 @@ func (s *Server) publicGraphQLBody(ctx context.Context, generation string, cache
 		if err != nil {
 			return nil, false, err
 		}
-		body, err := graphQLResponseBody(result, generation)
+		body, err := graphQLResponseBody(result, generation, valGen)
 		if err != nil {
 			return nil, false, err
 		}
-		return body, graphQLResultStorable(result) && s.readStillCurrent(ctx, generation), nil
+		stillCurrent := s.readStillCurrent(ctx, generation)
+		if usesValidation {
+			stillCurrent = stillCurrent && s.validationReadStillCurrent(ctx, valGen)
+		}
+		return body, graphQLResultStorable(result) && stillCurrent, nil
 	}
-	direct := func() ([]byte, error) {
+	direct := func() ([]byte, string, error) {
 		s.reads.bypass(queryHash)
 		body, _, err := run(ctx)
-		return body, err
+		return body, valGen, err
 	}
 	if !cacheable || graphQLReadBypassed(defs, prepared) {
 		return direct()
@@ -125,10 +148,15 @@ func (s *Server) publicGraphQLBody(ctx context.Context, generation string, cache
 	}
 	variables, err := json.Marshal(prepared.Variables)
 	if err != nil {
-		return nil, err
+		return nil, valGen, err
 	}
-	key := readCacheKey(generation, witness, "graphql", req.Query, strings.TrimSpace(req.OperationName), string(variables))
-	return s.reads.do(ctx, key, queryHash, run)
+	cacheGen := generation
+	if usesValidation {
+		cacheGen = generation + "|" + valGen
+	}
+	key := readCacheKey(cacheGen, witness, "graphql", req.Query, strings.TrimSpace(req.OperationName), string(variables))
+	body, err := s.reads.do(ctx, key, queryHash, run)
+	return body, valGen, err
 }
 
 // readStillCurrent reports whether a body read at generation may be stored:
@@ -140,7 +168,19 @@ func (s *Server) readStillCurrent(ctx context.Context, generation string) bool {
 	return cacheable && current == generation && s.runtime.IndexReady()
 }
 
-func graphQLResponseBody(resp ontologyquery.Result, generation string) ([]byte, error) {
+func (s *Server) validationReadStillCurrent(ctx context.Context, validationGeneration string) bool {
+	current, cacheable := s.validationGenerationToken(ctx)
+	return cacheable && current == validationGeneration
+}
+
+// graphQLUsesValidation reports whether a prepared operation reads validation
+// state: either the top-level validation root or an issueCount field at any
+// depth (SPEC-0136 R4).
+func graphQLUsesValidation(prepared *ontologyquery.PreparedQuery) bool {
+	return ontologyquery.OperationUsesValidation(prepared)
+}
+
+func graphQLResponseBody(resp ontologyquery.Result, generation, validationGeneration string) ([]byte, error) {
 	for i := range resp.Errors {
 		if resp.Errors[i].Extensions == nil {
 			resp.Errors[i].Extensions = map[string]any{"code": PublicErrorGraphQLValidation}
@@ -150,6 +190,9 @@ func graphQLResponseBody(resp ontologyquery.Result, generation string) ([]byte, 
 		resp.Extensions = map[string]any{}
 	}
 	resp.Extensions["generation"] = generation
+	if validationGeneration != "" {
+		resp.Extensions["validationGeneration"] = validationGeneration
+	}
 	return encodeJSONBody(resp)
 }
 
@@ -222,6 +265,7 @@ var graphQLIndexFields = graphQLFieldKeys(map[string][]string{
 	"Note":              {"backlinked", "connected", "evidenceRepresentation", "format", "frontmatter", "issueCount", "linked", "nodeId", "nodeKind", "path", "ref", "resolvedType", "score", "sourceCapabilities", "sourceRepresentation", "tags", "title", "updatedAt"},
 	"NoteNode":          {"backlinked", "connected", "evidenceRepresentation", "format", "frontmatter", "issueCount", "linked", "nodeId", "nodeKind", "path", "ref", "resolvedType", "score", "sourceCapabilities", "sourceRepresentation", "tags", "title", "updatedAt"},
 	"Section":           {"id", "issueCount", "nodeId", "nodeKind", "notePath", "path", "ref", "resolvedType", "title", "updatedAt"},
+	"EmbeddedRecord":    {"id", "issueCount", "nodeId", "nodeKind", "notePath", "path", "ref", "resolvedType", "title", "updatedAt"},
 	"CodeFile":          {"nodeId", "nodeKind", "path", "ref", "resolvedType", "title"},
 	"CodeSymbol":        {"nodeId", "nodeKind", "path", "ref", "resolvedType", "title"},
 	"NodeRef":           {"fragment", "kind", "nodeId", "notePath", "path", "ref", "structural", "typeName"},
@@ -236,10 +280,11 @@ var graphQLIndexFields = graphQLFieldKeys(map[string][]string{
 var graphQLNoteFileFields = graphQLFieldKeys(map[string][]string{
 	// Note and section bodies and the structure projected from them, the
 	// locators, workspace, and graphs that scan section bodies for links.
-	"Node":     {"localGraph", "locator", "neighborhood", "workspace"},
-	"Note":     {"content", "localGraph", "locator", "neighborhood", "workspace"},
-	"NoteNode": {"content", "localGraph", "locator", "neighborhood", "workspace"},
-	"Section":  {"children", "content", "level", "localGraph", "locator", "neighborhood", "workspace"},
+	"Node":           {"localGraph", "locator", "neighborhood", "workspace"},
+	"Note":           {"content", "localGraph", "locator", "neighborhood", "workspace"},
+	"NoteNode":       {"content", "localGraph", "locator", "neighborhood", "workspace"},
+	"Section":        {"children", "content", "level", "localGraph", "locator", "neighborhood", "workspace"},
+	"EmbeddedRecord": {"children", "content", "localGraph", "locator", "neighborhood", "workspace"},
 	// Code nodes, which read code files.
 	"CodeFile":   {"language", "localGraph", "locator", "neighborhood", "symbols", "workspace"},
 	"CodeSymbol": {"docComment", "fqn", "language", "localGraph", "locator", "neighborhood", "signature", "symbol", "workspace"},
@@ -256,10 +301,9 @@ func graphQLFieldKeys(fields map[string][]string) map[string]bool {
 }
 
 // graphQLFieldKey keys a built-in field by its parent type, or, on an authored
-// type that implements NoteNode, Section, or (for RECORD-backed embedded nodes)
-// Node, by its built-in interface, since authored type names come from each
-// vault's schema.
-func graphQLFieldKey(parent *ast.Definition, name string) string {
+// type, by its NoteNode or Section interface or EmbeddedRecord role, since
+// authored type names come from each vault's schema.
+func graphQLFieldKey(schema *ontoschema.Schema, parent *ast.Definition, name string) string {
 	if parent == nil {
 		return ""
 	}
@@ -270,21 +314,19 @@ func graphQLFieldKey(parent *ast.Definition, name string) string {
 			break
 		}
 	}
-	if owner == parent.Name && parent.Kind == ast.Object &&
-		parent.Name != "CodeFile" && parent.Name != "CodeSymbol" &&
-		slices.Contains(parent.Interfaces, "Node") {
-		// RECORD-backed embedded nodes implement Node (not Section) and expose
-		// the Section built-in fields (minus level) plus updatedAt/issueCount.
-		owner = "Section"
+	if owner == parent.Name && schema != nil {
+		if nt := schema.Types[parent.Name]; nt != nil && nt.Record != nil {
+			owner = "EmbeddedRecord"
+		}
 	}
 	return owner + "." + name
 }
 
 // selectionReadsNoteFiles reports whether set selects, at any depth, a field
 // read from note files: a built-in field outside graphQLIndexFields, or an
-// authored field the index does not hold (sections, relations the executor
-// resolves from note files, and fields without an indexed query capability),
-// mirroring the query layer's projection rule.
+// authored field the index does not hold (non-section embedded containers,
+// relations the executor resolves from note files, and fields without an
+// indexed query capability), mirroring the query layer's projection rule.
 func selectionReadsNoteFiles(schema *ontoschema.Schema, doc *ast.QueryDocument, set ast.SelectionSet) bool {
 	reads := false
 	visitGraphQLFields(doc, set, func(field *ast.Field) {
@@ -292,15 +334,69 @@ func selectionReadsNoteFiles(schema *ontoschema.Schema, doc *ast.QueryDocument, 
 			return
 		}
 		if authored := authoredGraphQLField(schema, field); authored != nil {
-			if !authoredFieldIndexed(schema, field.ObjectDefinition, authored) {
+			if authored.Kind == ontoschema.FieldKindSection {
+				// Index-backed Markdown section resolution only runs under a
+				// concrete Note object (never under EmbeddedNode roots or
+				// direct node(ref:) section targets, which project from disk).
+				if field.ObjectDefinition == nil || field.ObjectDefinition.Kind != ast.Object || !isNoteDefinition(field.ObjectDefinition) {
+					reads = true
+					return
+				}
+				if !ontologyquery.SectionSelectionReadsIndexOnly(schema, doc, field.ObjectDefinition, field) {
+					reads = true
+					return
+				}
+				sectionType := schema.Types[authored.TypeName]
+				if sectionSelectionTargetsReadNoteFiles(schema, doc, sectionType, field.SelectionSet) {
+					reads = true
+				}
+				return
+			} else if !authoredFieldIndexed(schema, field.ObjectDefinition, authored) {
 				reads = true
 				return
 			}
-		} else if field.Name != "__typename" && !graphQLIndexFields[graphQLFieldKey(field.ObjectDefinition, field.Name)] {
+		} else if field.Name != "__typename" && !graphQLIndexFields[graphQLFieldKey(schema, field.ObjectDefinition, field.Name)] {
 			reads = true
 			return
 		}
 		reads = selectionReadsNoteFiles(schema, doc, field.SelectionSet)
+	})
+	return reads
+}
+
+// sectionSelectionTargetsReadNoteFiles walks an already-verified index-only
+// Markdown section selection and checks whether any nested @link/@neighbors
+// target note selections (or nested index-only sections) read note files.
+func sectionSelectionTargetsReadNoteFiles(schema *ontoschema.Schema, doc *ast.QueryDocument, sectionType *ontoschema.NoteType, set ast.SelectionSet) bool {
+	if schema == nil || sectionType == nil || len(set) == 0 {
+		return false
+	}
+	reads := false
+	visitGraphQLFields(doc, set, func(field *ast.Field) {
+		if reads {
+			return
+		}
+		sf := sectionType.ByName[field.Name]
+		if sf == nil {
+			// Built-in section fields (ref, title, updatedAt, etc.) were already
+			// verified by SectionSelectionReadsIndexOnly; ref subfields stay indexed.
+			if field.Name == "ref" && selectionReadsNoteFiles(schema, doc, field.SelectionSet) {
+				reads = true
+			}
+			return
+		}
+		switch sf.Kind {
+		case ontoschema.FieldKindSection:
+			if childType := schema.Types[sf.TypeName]; childType != nil {
+				if sectionSelectionTargetsReadNoteFiles(schema, doc, childType, field.SelectionSet) {
+					reads = true
+				}
+			}
+		case ontoschema.FieldKindLink, ontoschema.FieldKindNeighbor:
+			if selectionReadsNoteFiles(schema, doc, field.SelectionSet) {
+				reads = true
+			}
+		}
 	})
 	return reads
 }
@@ -344,11 +440,16 @@ func authoredFieldIndexed(schema *ontoschema.Schema, parent *ast.Definition, fie
 	case ontoschema.FieldKindScalar, ontoschema.FieldKindEnum, ontoschema.FieldKindLink:
 		_, ok := ontoschema.FieldQueryCapabilityForField(schema, field)
 		return ok
+	case ontoschema.FieldKindSection:
+		return false
 	case ontoschema.FieldKindNeighbor, ontoschema.FieldKindReverse:
-		// Only a concrete note type's own field: a section resolves relations
-		// from its projection, and an abstract parent may be a section.
-		return parent.Kind == ast.Object && isNoteDefinition(parent) && schema.Types[parent.Name] != nil &&
-			ontologyquery.NoteRelationReadsIndexOnly(schema, field)
+		if parent == nil || parent.Kind != ast.Object || schema == nil {
+			return false
+		}
+		if isNoteDefinition(parent) {
+			return ontologyquery.NoteRelationReadsIndexOnly(schema, field)
+		}
+		return false
 	}
 	return false
 }

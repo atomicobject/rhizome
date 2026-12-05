@@ -312,13 +312,28 @@ export function Settings({
           <h2>
             {info
               ? info.path
-                ? `Rhizome ${info.version || "(version unavailable)"}`
+                ? info.isDevApp || info.channel === "dev"
+                  ? `Rhizome Dev ${info.version || "(version unavailable)"}${
+                      info.commit ? ` (${info.commit}${info.dirty ? "+dirty" : ""})` : ""
+                    }`
+                  : `Rhizome ${info.version || "(version unavailable)"}`
                 : "No Rhizome executable found"
               : "Checking installation…"}
           </h2>
+          {info?.branch && (info.isDevApp || info.channel === "dev") && (
+            <p className="hint">Branch: {info.branch}</p>
+          )}
           <p className="path">{info?.path}</p>
         </div>
-        {info?.path && <span className="badge">{info.bundled ? "Bundled" : "Selected"}</span>}
+        {info?.path && (
+          <span className="badge">
+            {info.isDevApp || info.channel === "dev"
+              ? "Dev"
+              : info.bundled
+                ? "Bundled"
+                : "Selected"}
+          </span>
+        )}
       </div>
       <Appearance settings={appearance} onChange={onAppearance} />
       {window.__RHIZOME_MACOS__ !== false && <MenuBar />}

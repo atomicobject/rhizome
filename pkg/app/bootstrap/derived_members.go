@@ -161,7 +161,7 @@ func (s *derivedScheduler) withLease(parent context.Context, members []codeancho
 			return nil
 		}
 		watcherEvent(ctx, slog.LevelInfo, "derived.acknowledged", append(derivedAttrs(matched[0]), slog.Int("tickets", len(matched)))...)
-		if s.watcher.publishEvent != nil {
+		if s.watcher.publishEvent != nil && matched[0].Kind == codeanchor.DerivedGraph {
 			data := map[string]any{"source": "vault-runtime", "domains": []string{string(matched[0].Kind)}, "count": len(matched)}
 			if matched[0].Path != "" {
 				data["paths"] = memberPaths(matched)

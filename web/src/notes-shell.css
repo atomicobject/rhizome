@@ -106,8 +106,11 @@
 
 /* No note tabs open: no strip. Its controls float into the right end of the view
    header's 56px title row, which leaves them room, so the title sits at the
-   same height as every other section's. */
+   same height as every other section's. Keep enough right inset to clear
+   classic and overlay scrollbars (15-16px on macOS) in scrollable views and
+   iframes. */
 .notes-shell__frame--solo {
+  --solo-actions-right: calc(16px + var(--sp-4));
   position: relative;
 }
 
@@ -115,7 +118,7 @@
   position: absolute;
   z-index: 2;
   top: 0;
-  right: var(--sp-4);
+  right: var(--solo-actions-right);
   height: 56px;
   padding: 0;
   border-bottom: 0;
@@ -124,7 +127,7 @@
 /* With the right pane open, the floating controls sit left of it so they
    never cover the pane's own header and close button. */
 .notes-shell__frame--solo.has-pane:not(:has(.notes-right-rail.is-overlay)) .notes-shell__tabs-row {
-  right: calc(min(var(--pane-width), 100%) + var(--sp-4));
+  right: calc(min(var(--pane-width), 100%) + var(--solo-actions-right));
 }
 
 .notes-shell__frame--solo .notes-shell__session {

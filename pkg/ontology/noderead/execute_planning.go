@@ -34,6 +34,7 @@ func coalesceRelationWork(items []relationWork) []relationWork {
 		}
 		current.sources = mergeNodeRefs(current.sources, item.sources)
 		current.selection.Children = append(current.selection.Children, item.selection.Children...)
+		current.selection.Hydrate.NoteFields = mergeNoteHydrateFields(current.selection.Hydrate.NoteFields, item.selection.Hydrate.NoteFields)
 		byKey[key] = current
 	}
 	out := make([]relationWork, 0, len(order))
@@ -60,6 +61,25 @@ func relationWorkKey(selection RelationSelection) string {
 		fieldSelectionKey(selection.Fields),
 		string(selection.Hydrate.Profile),
 	}, "|")
+}
+
+func mergeNoteHydrateFields(a, b *NoteHydrateFields) *NoteHydrateFields {
+	if a == nil || b == nil {
+		return nil
+	}
+	out := &NoteHydrateFields{
+		NeedMetadata:  a.NeedMetadata || b.NeedMetadata,
+		AllProperties: a.AllProperties || b.AllProperties,
+		NeedTags:      a.NeedTags || b.NeedTags,
+		NeedTypes:     a.NeedTypes || b.NeedTypes,
+		NeedIssues:    a.NeedIssues || b.NeedIssues,
+		NeedTitleRole: a.NeedTitleRole || b.NeedTitleRole,
+	}
+	if !out.AllProperties {
+		out.OnlyProperties = normalizeLowerUnique(append(append([]string(nil), a.OnlyProperties...), b.OnlyProperties...))
+	}
+	out.CatalogFields = normalizeLowerUnique(append(append([]string(nil), a.CatalogFields...), b.CatalogFields...))
+	return out
 }
 
 func hydrateOptionsForFieldSelection(hydrate HydrateOptions, fields FieldSelection) HydrateOptions {

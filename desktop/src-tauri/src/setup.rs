@@ -79,6 +79,10 @@ pub struct SettingsChoices {
     pub take: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision_snapshot: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_build_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keep: Vec<String>,
 }

@@ -1,9 +1,12 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/atomicobject/rhizome/internal/testkit"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
+	appviews "github.com/atomicobject/rhizome/pkg/app/views"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	embedsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
@@ -61,7 +65,9 @@ func TestGraphQLReadCacheBypassesFieldsReadFromNoteFiles(t *testing.T) {
 	planFile := filepath.Join(fixture.root, "specs", "100-demo", "plan.md")
 	for _, query := range []string{
 		`query { plan(first: 10) { path content } }`,
-		`query { plan(first: 10) { path implementationPhases { title } } }`,
+		`query { plan(first: 10) { path implementationPhases { content } } }`,
+		`query { plan(first: 10) { path implementationPhases { level } } }`,
+		`query { plan(first: 10) { path implementationPhases { children { title } } } }`,
 		`query { node(ref: "specs/100-demo/spec.md") { ... on Spec { plans { path workspace { version } } } } }`,
 		`query { notes(find: "plan", first: 5) { nodes { path locator { ref { notePath } } } } }`,
 	} {
@@ -213,14 +219,26 @@ func TestGraphQLReadCacheTreatsAbstractParentsAsPossibleNotes(t *testing.T) {
 // here until someone decides; until then it bypasses, even when an index
 // field on another type shares its name.
 func TestGraphQLReadCacheClassifiesEveryReachableField(t *testing.T) {
-	srv, _ := newGraphQLReadCacheServer(t)
+	srv, fixture := newGraphQLReadCacheServer(t)
+	schemaFile := filepath.Join(fixture.root, ".rhizome", "ontology", "schema.graphql")
+	rawSchema, err := os.ReadFile(schemaFile)
+	require.NoError(t, err)
+	withRecord := string(rawSchema) + `
+type CatalogItem
+  @node(locator: EMBEDDED)
+  @source(shape: RECORD, paths: ["catalog/*.yaml"], select: "items", key: { field: "code" }, title: ["name"], space: "catalog", logicalKind: "item") {
+  code: String! @field(path: "code")
+  name: String! @field(path: "name")
+}
+`
+	require.NoError(t, os.WriteFile(schemaFile, []byte(withRecord), 0o644))
 	defs, err := srv.ontologyDefinitions()
 	require.NoError(t, err)
 	schema := defs.exec.Schema
 	for key := range graphQLIndexFields {
 		require.False(t, graphQLNoteFileFields[key], "%q is classified twice", key)
 	}
-	require.False(t, graphQLIndexFields[graphQLFieldKey(&ast.Definition{Name: "FutureType"}, "title")], "a name alone classifies nothing")
+	require.False(t, graphQLIndexFields[graphQLFieldKey(defs.schema, &ast.Definition{Name: "FutureType"}, "title")], "a name alone classifies nothing")
 	seen := map[string]bool{}
 	reached := map[string]bool{}
 	var visit func(typeName string)
@@ -248,7 +266,7 @@ func TestGraphQLReadCacheClassifiesEveryReachableField(t *testing.T) {
 				visit(field.Type.Name())
 				continue
 			}
-			key := graphQLFieldKey(def, field.Name)
+			key := graphQLFieldKey(defs.schema, def, field.Name)
 			reached[key] = true
 			require.True(t, graphQLIndexFields[key] || graphQLNoteFileFields[key], "field %s.%s (%s) must be classified as an index field or a note-file field", typeName, field.Name, key)
 			if graphQLIndexFields[key] {
@@ -261,7 +279,7 @@ func TestGraphQLReadCacheClassifiesEveryReachableField(t *testing.T) {
 			visit(root.Type.Name())
 		}
 	}
-	require.True(t, seen["NoteNode"] && seen["NodeRefResolution"] && seen["Plan"], "the walk reached the node types")
+	require.True(t, seen["NoteNode"] && seen["Section"] && seen["CatalogItem"] && seen["NodeRefResolution"] && seen["Plan"], "the walk reached note, section, and RECORD types")
 	for _, classified := range []map[string]bool{graphQLIndexFields, graphQLNoteFileFields} {
 		for key := range classified {
 			require.True(t, reached[key], "%s is classified but unreachable", key)
@@ -283,8 +301,7 @@ func TestIndexGenerationMovesForAStoreWriteFromAnotherProcess(t *testing.T) {
 	other, err := semdb.Open(filepath.Join(fixture.root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = other.Close() })
-	_, err = other.SetValidationRunning(t.Context())
-	require.NoError(t, err)
+	require.NoError(t, other.ReplaceGraphDocScores(t.Context(), nil))
 
 	after := srv.IndexGeneration(t.Context())
 	require.NotEqual(t, writeCounter(before), writeCounter(after), "the counter witnesses the other handle's write")
@@ -330,8 +347,7 @@ func TestGraphQLReadCacheIsNotUsedWhileAWriteIsOpen(t *testing.T) {
 	require.NoError(t, err)
 	written := make(chan error, 1)
 	go func() {
-		_, err := fixture.intelStore.SetValidationRunning(context.Background())
-		written <- err
+		written <- fixture.intelStore.ReplaceGraphDocScores(context.Background(), nil)
 	}()
 	require.Eventually(t, func() bool { return semdb.WritesOpen(semdb.WriteSequence()) }, 10*time.Second, time.Millisecond)
 
@@ -367,4 +383,223 @@ func openFixtureDB(t *testing.T, fixture fixtureVault, txLock string) *sql.DB {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	return db
+}
+
+// S7: Edit-session GraphQL reads that select validation or issueCount must
+// still stamp extensions.validationGeneration and Rhizome-Validation-Generation.
+func TestEditSessionGraphQLValidationReadCarriesValidationGeneration(t *testing.T) {
+	srv, _ := newGraphQLReadCacheServer(t)
+	req := newApplicationRequest(http.MethodPost, "/api/v1/edit-sessions", bytes.NewReader([]byte(`{"baseNotes":{}}`)))
+	req.Header.Set("Content-Type", "application/json")
+	created := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(created, req)
+	require.Equal(t, http.StatusOK, created.Code, created.Body.String())
+	var session map[string]any
+	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &session))
+	sessionID, _ := session["sessionId"].(string)
+	require.NotEmpty(t, sessionID)
+
+	reply := postGraphQL(t, srv, map[string]any{
+		"query":       `{ plan(first: 5) { path issueCount } }`,
+		"editSession": map[string]any{"sessionId": sessionID},
+	})
+	require.Equal(t, http.StatusOK, reply.status, string(reply.body))
+	require.NotEmpty(t, reply.validationGeneration, "edit-session validation read must set Rhizome-Validation-Generation header")
+
+	extensions, _ := reply.decoded["extensions"].(map[string]any)
+	require.Equal(t, reply.validationGeneration, extensions["validationGeneration"], "extensions.validationGeneration must match header")
+}
+
+// S8: A configured view backed by a query recipe that selects issueCount must
+// set Rhizome-Validation-Generation, while non-validation views omit it.
+func TestQueryRecipeViewWithIssueCountCarriesValidationGenerationHeader(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	recipeDir := filepath.Join(fixture.root, ".rhizome", "query-recipes")
+	viewsDir := filepath.Join(fixture.root, ".rhizome", "views")
+	require.NoError(t, os.MkdirAll(recipeDir, 0o755))
+	require.NoError(t, os.MkdirAll(viewsDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(recipeDir, "plans-issues.yml"), []byte(`apiVersion: rhizome.query-recipe.v1
+id: plans-issues
+name: Plans with issues
+problem: List plans with validation issue counts.
+inputSpec:
+  mode: none
+query:
+  graphQL: |
+    query {
+      plan(first: 10) {
+        path
+        title
+        issueCount
+      }
+    }
+outputContract:
+  rowPath: plan
+  empty: No plans.
+adaptationGuidance:
+  summary: Inspect plan issue counts.
+`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(viewsDir, "plans-issues.yml"), []byte(`apiVersion: rhizome.view.v1
+id: plans-issues-view
+name: Plans With Issues
+source:
+  kind: query_recipe
+  queryRecipe: plans-issues
+mount:
+  kind: standalone
+variants:
+  table:
+    columns:
+      - field: title
+`), 0o644))
+
+	postView := func(viewID string) *httptest.ResponseRecorder {
+		r := newApplicationRequest(http.MethodPost, "/api/v1/views/"+viewID+"/execute", bytes.NewReader([]byte(`{}`)))
+		r.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, r)
+		return rec
+	}
+
+	rec := postView("plans-issues-view")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.NotEmpty(t, rec.Header().Get(ValidationGenerationHeader),
+		"query-recipe view selecting issueCount must set Rhizome-Validation-Generation header")
+
+	// Non-validation generated ontology view must omit Rhizome-Validation-Generation.
+	plainRec := postView("generated.type.Plan.table")
+	require.Equal(t, http.StatusOK, plainRec.Code, plainRec.Body.String())
+	require.Empty(t, plainRec.Header().Get(ValidationGenerationHeader),
+		"non-validation ontology view must not set Rhizome-Validation-Generation header")
+
+	// S10: A caller at a newer validation generation joining an in-flight
+	// validation-dependent view execution must rerun rather than receive the
+	// older validation generation header.
+	gen, cacheable := srv.indexGeneration(t.Context())
+	require.True(t, cacheable)
+	req := appviews.ExecuteRequest{}
+	encoded, err := json.Marshal(req)
+	require.NoError(t, err)
+	key := readCacheKey(gen, "view", "plans-issues-view", string(encoded), "false")
+
+	// Seed an in-flight entry stamped with an older validation generation V1,
+	// run the caller in a goroutine, wait for the join on the test goroutine,
+	// and release the flight deterministically.
+	flight := &readFlight{done: make(chan struct{})}
+	srv.reads.mu.Lock()
+	srv.reads.flights[key] = flight
+	srv.reads.mu.Unlock()
+
+	callCtx, cancelCall := context.WithCancel(t.Context())
+	t.Cleanup(cancelCall)
+	type viewResult struct {
+		body   []byte
+		valGen string
+		err    error
+	}
+	resCh := make(chan viewResult, 1)
+	go func() {
+		body, respValGen, err := srv.cachedViewExecution(callCtx, gen, true, "plans-issues-view", req)
+		resCh <- viewResult{body: body, valGen: respValGen, err: err}
+	}()
+
+	waitForJoins(t, srv.reads, readQueryHash("view", "plans-issues-view"), 1)
+	flight.body = []byte(`{"stale":true}`)
+	flight.meta = "stale-val-gen-v1"
+	srv.reads.mu.Lock()
+	delete(srv.reads.flights, key)
+	srv.reads.mu.Unlock()
+	close(flight.done)
+
+	res := <-resCh
+	require.NoError(t, res.err)
+	require.NotEqual(t, "stale-val-gen-v1", res.valGen, "caller must not receive older joined validation generation")
+	require.NotContains(t, string(res.body), `"stale":true`, "caller must rerun to get fresh validation-dependent view data")
+}
+
+// A1 / C5: Cross-process validation_state transitions (such as SetValidationError
+// moving status from running -> error without incrementing generation or
+// published_generation or this process's validationWriteSequence) must move
+// ValidationGeneration and invalidate cached `{ validation { status error } }` reads.
+func TestCrossProcessValidationErrorInvalidatesCachedValidationRead(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	ctx := t.Context()
+
+	// Seed a running validation_state row directly on a separate DB handle
+	// (simulating another OS process writing without moving ValidationWriteSequence).
+	extDB := openFixtureDB(t, fixture, sqliteutil.TxLockImmediate)
+	_, err := extDB.ExecContext(ctx, `
+		INSERT INTO validation_state (id, status, result_json, error, generation, published_generation, started_at, finished_at, duration_ms)
+		VALUES (1, 'running', '', '', 7, 0, 100, 0, 0)
+		ON CONFLICT(id) DO UPDATE SET status='running', result_json='', error='', generation=7, finished_at=0
+	`)
+	require.NoError(t, err)
+
+	valQuery := `{ validation { status error } }`
+	seqBefore := semdb.ValidationWriteSequence()
+	valGenBefore := srv.ValidationGeneration(ctx)
+
+	first := replyData(t, postGraphQL(t, srv, map[string]any{"query": valQuery}))
+	firstVal := first["validation"].(map[string]any)
+	require.Equal(t, "running", firstVal["status"])
+
+	// External process transitions status to 'error' with an error message,
+	// leaving generation=7 and published_generation=0 unchanged.
+	_, err = extDB.ExecContext(ctx, `
+		UPDATE validation_state SET status = 'error', error = 'external crash', finished_at = 200 WHERE id = 1
+	`)
+	require.NoError(t, err)
+	require.Equal(t, seqBefore, semdb.ValidationWriteSequence(), "external write must not move in-process sequence")
+
+	valGenAfter := srv.ValidationGeneration(ctx)
+	require.NotEqual(t, valGenBefore, valGenAfter, "persisted validation revision must change on external error transition")
+
+	second := replyData(t, postGraphQL(t, srv, map[string]any{"query": valQuery}))
+	secondVal := second["validation"].(map[string]any)
+	require.Equal(t, "error", secondVal["status"])
+	require.Equal(t, "external crash", secondVal["error"])
+}
+
+// C2: Index-only Markdown section cache admission must still bypass the cache
+// when a nested target selection reads note files (e.g. content) or when a
+// section/neighbor field is selected under an EmbeddedNode typed root.
+func TestSectionReadCacheBypassesNoteFileTargetsAndEmbeddedSectionNeighbors(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	schemaFile := filepath.Join(fixture.root, ".rhizome", "ontology", "schema.graphql")
+	baseSchema, err := os.ReadFile(schemaFile)
+	require.NoError(t, err)
+	extra := string(baseSchema) + `
+type RefDoc @node(paths: ["refs/*.md"]) {
+  summary: String
+}
+
+type RefSection implements Section @node(locator: EMBEDDED) {
+  refs: [RefDoc!] @neighbors(direction: OUTBOUND, type: "RefDoc", scope: SUBTREE)
+}
+
+type ClaimWithRefs @node(paths: ["claims/*.md"]) {
+  refsSection: RefSection @contains(level: H2, heading: "Refs")
+}
+`
+	require.NoError(t, os.WriteFile(schemaFile, []byte(extra), 0o644))
+	defs, err := srv.ontologyDefinitions()
+	require.NoError(t, err)
+
+	readsNoteFiles := func(q string) bool {
+		p, errs := ontologyquery.Prepare(defs.exec, q)
+		require.Empty(t, errs)
+		rootField := p.Operation.SelectionSet[0].(*ast.Field)
+		return selectionReadsNoteFiles(defs.schema, p.Document, rootField.SelectionSet)
+	}
+
+	// Indexed section with indexed target fields is cacheable.
+	require.False(t, readsNoteFiles(`{ claimWithRefs(first: 5) { path refsSection { title refs { path summary } } } }`))
+
+	// Indexed section whose target selects content MUST bypass cache.
+	require.True(t, readsNoteFiles(`{ claimWithRefs(first: 5) { path refsSection { title refs { path content } } } }`),
+		"section target selecting content must bypass read cache")
+
+	// EmbeddedNode typed root selecting a section @neighbors field projects from disk and MUST bypass cache.
+	require.True(t, readsNoteFiles(`{ refSection(first: 5) { title refs { path } } }`),
+		"EmbeddedNode typed root selecting section @neighbors must bypass read cache")
 }

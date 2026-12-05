@@ -18,7 +18,7 @@ Turn Rhizome vault documentation into a self-contained Claude Code harness the c
 ## Procedure
 
 1. **Orient to the vault documentation**:
-   - Use `rzm agent file-context` on the relevant assessment notes and module docs
+   - Use `rzm agent file-context` on the relevant assessment notes and module docs; when orienting across multiple module docs and open `#assumption` items together, compose batched `rzm.fileContext` / `rzm.files({ inputs, includeContent: true, budgetChars })` and open `actionItem` queries in one inline `rzm agent code execute <<'JS'` call (`rhizome` skill's code-mode reference) instead of reading notes one by one
    - Note which areas are well-documented (high confidence) vs. flagged with `#assumption` items — commands should note flagged gaps
 
 2. **Determine the command set** based on what the client dev team will do most often:

@@ -37,7 +37,7 @@ func (s *Store) replaceIntelChunks(ctx context.Context, ownerIDs []string, famil
 	}
 	ownerIDs = dedupeStringsStable(ownerIDs)
 	chunks = dedupeIntelChunksStable(chunks)
-	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	return s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 		ownerRefs := make(map[string]intelOwnerRef, len(ownerIDs))
 		for _, ownerID := range ownerIDs {
 			ref, err := lookupIntelOwnerRefTx(ctx, tx, ownerID)

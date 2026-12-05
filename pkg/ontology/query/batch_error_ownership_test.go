@@ -63,7 +63,7 @@ func TestExecuteBatchChildReadFailureKeepsHealthySibling(t *testing.T) {
 	}}
 	prepared, errs := Prepare(env.execSchema, `{
    batch: nodes(refs: ["notes/broken.md", "notes/healthy.md"]) {
-     items { requestedRef node { ... on Item { children { title } } } }
+     items { requestedRef node { ... on Item { children { title level } } } }
    }
  }`)
 	require.Empty(t, errs)
@@ -75,5 +75,5 @@ func TestExecuteBatchChildReadFailureKeepsHealthySibling(t *testing.T) {
 		require.Equal(t, map[string]any{"requestedRef": "notes/broken.md"}, fieldError.Extensions)
 	}
 	rows := result.Data["batch"].(map[string]any)["items"].([]any)
-	require.Equal(t, map[string]any{"children": map[string]any{"title": "Children"}}, rows[1].(map[string]any)["node"])
+	require.Equal(t, map[string]any{"children": map[string]any{"title": "Children", "level": "H2"}}, rows[1].(map[string]any)["node"])
 }

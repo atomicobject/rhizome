@@ -122,6 +122,12 @@ function start(
     if (operation === "update-status") return { state: "idle" };
     if (operation === "cli-link-status")
       return { linkPath: "/usr/local/bin/rzm", state: "absent", shell: { isApp: false } };
+    if (operation === "global-status")
+      return {
+        path: "/Applications/Rhizome.app/Contents/MacOS/rzm",
+        version: "v0.51.0",
+        bundled: true,
+      };
     if (operation === "settings") return { theme: "graphite", appearance: "auto" };
     if (["session", "layout", "menu", "trust", "deselect", "finder"].includes(operation))
       return null;
@@ -926,24 +932,15 @@ describe("desktop shell", () => {
       ...library,
       globalExecutable: "/custom/global/rzm",
     };
-    const updated: Library = {
-      ...withGlobalOverride,
-      repositories: [
-        {
-          ...repository,
-          executables: { [main]: "/Applications/Rhizome Dev.app/Contents/MacOS/rzm" },
-        },
-      ],
-      revision: 2,
-    };
     start(undefined, (operation) =>
       operation === "list"
         ? withGlobalOverride
-        : operation === "app-executable"
-          ? "/Applications/Rhizome Dev.app/Contents/MacOS/rzm"
-          : operation === "set-executable"
-            ? updated
-            : undefined,
+        : operation === "set-local-override"
+          ? {
+              worktree: main,
+              override: { mode: "app", target: "/Applications/Rhizome.app/Contents/MacOS/rzm" },
+            }
+          : undefined,
     );
     await waitFor(() => expect(opened()).toHaveLength(1));
     report({
@@ -961,13 +958,12 @@ describe("desktop shell", () => {
     expect(actions[0]).toHaveClass("primary");
     expect(actions[1]).not.toHaveClass("primary");
     fireEvent.click(actions[0]);
-    await waitFor(() => expect(call).toHaveBeenCalledWith("app-executable", {}));
     await waitFor(() =>
-      expect(call).toHaveBeenCalledWith("set-executable", {
+      expect(call).toHaveBeenCalledWith("set-local-override", {
         id: repository.id,
         worktree: main,
-        executable: "/Applications/Rhizome Dev.app/Contents/MacOS/rzm",
-        bundled: true,
+        mode: "app",
+        executable: null,
       }),
     );
     await waitFor(() => expect(opened()).toHaveLength(2));
@@ -1140,8 +1136,15 @@ describe("desktop shell", () => {
     start(undefined, (operation) =>
       operation === "discover"
         ? external
-        : operation === "set-executable"
-          ? library
+        : operation === "set-local-override"
+          ? {
+              worktree: main,
+              override: {
+                mode: "executable",
+                executable: "/tools/other/rzm",
+                target: "/tools/other/rzm",
+              },
+            }
           : operation === "restart"
             ? null
             : undefined,
@@ -1161,11 +1164,11 @@ describe("desktop shell", () => {
     const choose = lastMenu().find((item) => item.label === "Choose Executable…")!;
     act(() => emit({ type: "menu", id: choose.id! }));
     await waitFor(() =>
-      expect(call).toHaveBeenCalledWith("set-executable", {
+      expect(call).toHaveBeenCalledWith("set-local-override", {
         id: repository.id,
         worktree: main,
+        mode: "executable",
         executable: "/tools/other/rzm",
-        bundled: false,
       }),
     );
     // The running runtime is replaced, or Open would reuse it.
@@ -1702,8 +1705,18 @@ it("selects the bundled Rhizome, restarts the runtime, and reloads repository se
     revision: 2,
     repositories: [{ ...repository, executables: { [main]: bundled } }],
   };
+  const overriddenInfo: Discovery = {
+    ...managedInfo,
+    worktrees: managedInfo.worktrees.map((w) => ({
+      ...w,
+      authority: "local-override",
+      repoAuthority: "managed",
+      executable: bundled,
+      override: { mode: "app", target: bundled },
+    })),
+  };
   start(undefined, (operation) => {
-    if (operation === "discover") return managedInfo;
+    if (operation === "discover") return picked ? overriddenInfo : managedInfo;
     if (operation === "global-status") return { path: bundled, version: "v0.51.0", bundled: true };
     if (operation === "settings-report") {
       reads++;
@@ -1712,9 +1725,11 @@ it("selects the bundled Rhizome, restarts the runtime, and reloads repository se
         message: picked ? "Report reached the new executable" : "Too old",
       };
     }
-    if (operation === "set-executable") {
+    if (operation === "set-local-override") {
       picked = !picked;
-      return picked ? updated : library;
+      return picked
+        ? { worktree: main, override: { mode: "app", target: bundled } }
+        : { worktree: main };
     }
     if (operation === "restart") return null;
     if (operation === "open" && picked) return { generation: ++generation, library: updated };
@@ -1729,21 +1744,21 @@ it("selects the bundled Rhizome, restarts the runtime, and reloads repository se
   );
   expect(await screen.findByText("Report reached the new executable")).toBeVisible();
   expect(reads).toBe(2);
-  expect(call).toHaveBeenCalledWith("set-executable", {
+  expect(call).toHaveBeenCalledWith("set-local-override", {
     id: repository.id,
     worktree: main,
-    executable: bundled,
-    bundled: true,
+    mode: "app",
+    executable: null,
   });
   expect(call).toHaveBeenCalledWith("restart", { id: repository.id, worktree: main });
   expect(screen.getByRole("radio", { name: /The app's Rhizome/ })).toBeChecked();
   fireEvent.click(screen.getByRole("radio", { name: /Pinned version/ }));
   await waitFor(() =>
-    expect(call).toHaveBeenCalledWith("set-executable", {
+    expect(call).toHaveBeenCalledWith("set-local-override", {
       id: repository.id,
       worktree: main,
+      mode: "default",
       executable: null,
-      bundled: false,
     }),
   );
   expect(
@@ -1942,7 +1957,7 @@ describe("Rhizome file updates", () => {
           ...discovery,
           worktrees: discovery.worktrees.map((w) => ({ ...w, pinOffer: offer })),
         };
-      if (operation === "set-executable") return { ...library, revision: 2 };
+      if (operation === "set-local-override") return { worktree: main };
       if (operation === "pin-advance") return null;
       return undefined;
     });
@@ -1954,12 +1969,13 @@ describe("Rhizome file updates", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Upgrade" }));
     await screen.findByRole("heading", { name: "Upgraded to v0.51.0" });
     const ops = call.mock.calls.map(([op]) => op);
-    expect(ops.indexOf("pin-advance")).toBeLessThan(ops.indexOf("set-executable"));
-    expect(ops.indexOf("set-executable")).toBeLessThan(ops.indexOf("settings-apply"));
+    expect(ops.indexOf("pin-advance")).toBeLessThan(ops.indexOf("set-local-override"));
+    expect(ops.indexOf("set-local-override")).toBeLessThan(ops.indexOf("settings-apply"));
     expect(ops.indexOf("settings-apply")).toBeLessThan(ops.lastIndexOf("open"));
-    expect(call).toHaveBeenCalledWith("set-executable", {
+    expect(call).toHaveBeenCalledWith("set-local-override", {
       id: repository.id,
       worktree: main,
+      mode: "default",
       executable: null,
     });
   });
@@ -1992,4 +2008,176 @@ it("checks the new executable after an older background report finishes, without
   await act(async () => finish(upgradePlan));
   await waitFor(() => expect(checks).toBe(2));
   expect(screen.queryByRole("button", { name: "Update Rhizome files" })).toBeNull();
+});
+
+describe("Rhizome Dev build local overrides", () => {
+  const devGlobal = {
+    path: "/Applications/Rhizome Dev.app/Contents/MacOS/rzm",
+    version: "v0.56.0",
+    bundled: true,
+    channel: "dev" as const,
+    isDevApp: true,
+    bundledBuildId: "dev:v0.56.0:abc1234",
+    build: {
+      version: "v0.56.0",
+      channel: "dev" as const,
+      commit: "abc1234",
+      branch: "feat/dev-pinning",
+      buildId: "dev:v0.56.0:abc1234",
+    },
+  };
+
+  it("shows Pinned v0.56.0 in Rhizome Dev and switches via set-local-override", async () => {
+    const pinnedDiscovery: Discovery = {
+      ...discovery,
+      worktrees: discovery.worktrees.map((w) =>
+        w.path === main ? { ...w, authority: "managed", pinnedVersion: "v0.56.0" } : w,
+      ),
+    };
+    start(undefined, (operation) => {
+      if (operation === "global-status") return devGlobal;
+      if (operation === "discover") return pinnedDiscovery;
+      if (operation === "set-local-override")
+        return { worktree: main, override: { mode: "dev-app", target: devGlobal.path } };
+      return undefined;
+    });
+    await waitFor(() => expect(opened()).toHaveLength(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Pinned v0.56.0" }));
+    await waitFor(() => expect(call).toHaveBeenCalledWith("menu", expect.anything()));
+    const testWithDev = lastMenu().find((item) => item.label === "Test with Rhizome Dev")!;
+    expect(testWithDev).toBeDefined();
+    act(() => emit({ type: "menu", id: testWithDev.id! }));
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("set-local-override", {
+        id: repository.id,
+        worktree: main,
+        mode: "dev-app",
+        executable: null,
+      }),
+    );
+  });
+
+  it("shows Dev · commit pill for local-override and switches back to the pinned release", async () => {
+    const devOverrideDiscovery: Discovery = {
+      ...discovery,
+      worktrees: discovery.worktrees.map((w) =>
+        w.path === main
+          ? {
+              ...w,
+              authority: "local-override",
+              repoAuthority: "managed",
+              pinnedVersion: "v0.56.0",
+              override: { mode: "dev-app", target: devGlobal.path },
+              selectedBuild: devGlobal.build,
+            }
+          : w,
+      ),
+    };
+    start(undefined, (operation) => {
+      if (operation === "global-status") return devGlobal;
+      if (operation === "discover") return devOverrideDiscovery;
+      if (operation === "set-local-override")
+        return {
+          worktree: main,
+          revertNotice: "Files written by Rhizome Dev stay in place.",
+        };
+      return undefined;
+    });
+    await waitFor(() => expect(opened()).toHaveLength(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Dev · abc1234" }));
+    await waitFor(() => expect(call).toHaveBeenCalledWith("menu", expect.anything()));
+    const revert = lastMenu().find((item) => item.label === "Switch back to pinned v0.56.0")!;
+    expect(revert).toBeDefined();
+    act(() => emit({ type: "menu", id: revert.id! }));
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("set-local-override", {
+        id: repository.id,
+        worktree: main,
+        mode: "default",
+        executable: null,
+      }),
+    );
+    expect(await screen.findByText("Files written by Rhizome Dev stay in place.")).toBeVisible();
+  });
+
+  it("recovers from override_missing by switching back to the pinned release", async () => {
+    const missingDiscovery: Discovery = {
+      ...discovery,
+      worktrees: discovery.worktrees.map((w) =>
+        w.path === main
+          ? {
+              ...w,
+              authority: "local-override",
+              repoAuthority: "managed",
+              pinnedVersion: "v0.56.0",
+              override: {
+                mode: "dev-app",
+                target: "/Applications/Rhizome Dev.app/Contents/MacOS/rzm",
+                missing: true,
+              },
+            }
+          : w,
+      ),
+    };
+    start(undefined, (operation) => {
+      if (operation === "global-status") return devGlobal;
+      if (operation === "discover") return missingDiscovery;
+      if (operation === "set-local-override") return { worktree: main };
+      return undefined;
+    });
+    await waitFor(() => expect(opened()).toHaveLength(1));
+    report({
+      step: "error",
+      code: "override_missing",
+      message: "Local override executable is missing.",
+    });
+    const back = await screen.findByRole("button", { name: "Switch back to pinned v0.56.0" });
+    expect(back).toHaveClass("primary");
+    fireEvent.click(back);
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("set-local-override", {
+        id: repository.id,
+        worktree: main,
+        mode: "default",
+        executable: null,
+      }),
+    );
+  });
+
+  it("does not offer binding the Dev app override when a custom global dev binary previewed the update", async () => {
+    const customGlobalDev = {
+      ...devGlobal,
+      path: "/custom/dev/rzm",
+      bundled: false,
+      bundledBuildId: "dev:v0.56.0:bundled-app",
+    };
+    const unpinnedDiscovery: Discovery = {
+      ...discovery,
+      worktrees: discovery.worktrees.map((w) =>
+        w.path === main ? { ...w, authority: "global", pinnedVersion: undefined } : w,
+      ),
+    };
+    const customPlan: SetupPlan = {
+      ...upgradePlan,
+      writer: {
+        version: "v0.56.0",
+        channel: "dev",
+        commit: "deadbeef",
+        buildId: "dev:v0.56.0:custom-global",
+      },
+    };
+    start(undefined, (operation) => {
+      if (operation === "global-status") return customGlobalDev;
+      if (operation === "discover") return unpinnedDiscovery;
+      if (operation === "settings-report") return customPlan;
+      return undefined;
+    });
+    await waitFor(() => expect(opened()).toHaveLength(1));
+    report({ step: "ready" });
+    fireEvent.click(await screen.findByRole("button", { name: "Update Rhizome files" }));
+    await screen.findByRole("button", { name: "Update files" });
+    expect(
+      screen.queryByRole("checkbox", { name: /Use Rhizome Dev for this worktree/ }),
+    ).toBeNull();
+  });
 });

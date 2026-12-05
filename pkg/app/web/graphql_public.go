@@ -70,7 +70,7 @@ func (s *Server) handlePublicGraphQL(w http.ResponseWriter, r *http.Request) {
 
 	generation, cacheable := s.indexGeneration(r.Context())
 	traceStep("generation")
-	responseBody, err := s.publicGraphQLBody(r.Context(), generation, cacheable, req)
+	responseBody, validationGeneration, err := s.publicGraphQLBody(r.Context(), generation, cacheable, req)
 	traceStep("execute")
 	if err != nil {
 		if errors.Is(err, errIndexInitializing) {
@@ -83,6 +83,7 @@ func (s *Server) handlePublicGraphQL(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	setGenerationHeader(w, generation)
+	setValidationGenerationHeader(w, validationGeneration)
 	_, _ = w.Write(responseBody)
 	traceStep("write")
 }
@@ -93,7 +94,7 @@ func (s *Server) chatOntologyQuery(ctx context.Context, args sessionmcp.Ontology
 	defer cancel()
 	generation, _ := s.indexGeneration(ctx)
 	// Use the public admission and execution path without detached cache work.
-	body, err := s.publicGraphQLBody(ctx, generation, false, OntologyQueryRequest{
+	body, _, err := s.publicGraphQLBody(ctx, generation, false, OntologyQueryRequest{
 		Query: args.Query, Variables: args.Variables, OperationName: args.OperationName,
 	})
 	switch {
