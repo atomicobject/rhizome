@@ -204,10 +204,6 @@ func (e *executor) resolveAmbientRows(ctx context.Context, notePath, relation st
 	return dedupeOntologyEdgeRows(grouped[notePath]), true
 }
 
-func (e *executor) edgeRecords(ctx context.Context, rows []semdb.OntologyEdgeRow) ([]*noteRecord, error) {
-	return e.edgeRecordsWithNeeds(ctx, rows, nil, "")
-}
-
 func (e *executor) edgeRecordsWithNeeds(ctx context.Context, rows []semdb.OntologyEdgeRow, set ast.SelectionSet, targetTypeName string) ([]*noteRecord, error) {
 	pathsList := make([]string, 0, len(rows))
 	byPath := make(map[string]string, len(rows))

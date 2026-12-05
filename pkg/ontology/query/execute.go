@@ -141,8 +141,8 @@ type executor struct {
 
 	structuralRelations map[string]map[string][]semdb.OntologyEdgeRow
 	reverseRelations    map[string]map[string][]ontology.NodeRef
-	typedRootCoverage  map[string]typedRootCoverage
-	linkTargetResolver pushdown.LinkResolver
+	typedRootCoverage   map[string]typedRootCoverage
+	linkTargetResolver  pushdown.LinkResolver
 
 	// Record facts resolve after the selection tree (fillRecordFacts).
 	recordFactPaths  map[string]struct{}

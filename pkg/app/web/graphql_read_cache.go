@@ -291,9 +291,9 @@ var graphQLIndexFields = graphQLFieldKeys(map[string][]string{
 var graphQLNoteFileFields = graphQLFieldKeys(map[string][]string{
 	// Note and section bodies and the structure projected from them, the
 	// locators, workspace, and graphs that scan section bodies for links.
-	"Node":     {"localGraph", "locator", "neighborhood", "workspace"},
-	"Note":     {"content", "localGraph", "locator", "neighborhood", "workspace"},
-	"NoteNode": {"content", "localGraph", "locator", "neighborhood", "workspace"},
+	"Node":           {"localGraph", "locator", "neighborhood", "workspace"},
+	"Note":           {"content", "localGraph", "locator", "neighborhood", "workspace"},
+	"NoteNode":       {"content", "localGraph", "locator", "neighborhood", "workspace"},
 	"Section":        {"children", "content", "level", "localGraph", "locator", "neighborhood", "workspace"},
 	"EmbeddedRecord": {"children", "content", "localGraph", "locator", "neighborhood", "workspace"},
 	// Code nodes, which read code files.

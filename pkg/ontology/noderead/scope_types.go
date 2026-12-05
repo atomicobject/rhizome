@@ -39,12 +39,12 @@ type Scope struct {
 	mu              sync.Mutex
 	cacheGeneration uint64 // fences builders that release mu before publication
 
-	noteStateLoaded bool
-	noteRowsLoaded  bool
-	noteRows        []semdb.NoteMetadataRow
-	noteRowByPath   map[string]semdb.NoteMetadataRow
-	noteRowKnown    map[string]bool
-	allNotePaths    []string
+	noteStateLoaded   bool
+	noteRowsLoaded    bool
+	noteRows          []semdb.NoteMetadataRow
+	noteRowByPath     map[string]semdb.NoteMetadataRow
+	noteRowKnown      map[string]bool
+	allNotePaths      []string
 	issueByPath       map[string]bool
 	flagsByPath       map[string]semdb.OntologyAssessmentFlags
 	flagKnown         map[string]bool
@@ -55,8 +55,8 @@ type Scope struct {
 	recordKnown     map[string]bool
 	noteStateByPath map[string]*noteHydrateState
 	contentKnown    map[string]bool
-	recordByRef  map[NodeCacheKey]NodeRecord
-	refKnown     map[NodeCacheKey]bool
+	recordByRef     map[NodeCacheKey]NodeRecord
+	refKnown        map[NodeCacheKey]bool
 
 	preferredIdentifiers      map[string][]ontology.NodeRef
 	preferredIdentifierClaims map[string]bool
