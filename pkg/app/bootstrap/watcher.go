@@ -58,21 +58,23 @@ type unifiedSemanticWatcher struct {
 	pendingByRel map[string]cache.DirtyKind
 	// eventCount numbers filesystem events per path, so a verified source
 	// stat stays trusted only until the next event for it (live_sync.go).
-	eventCount     map[string]uint64
-	inputVersion   atomic.Uint64
-	pendingResync  bool
-	pendingReasons map[string]int64
+	eventCount              map[string]uint64
+	inputVersion            atomic.Uint64
+	pendingResync           bool
+	pendingStartupReconcile bool
+	pendingReasons          map[string]int64
 	// seenRecrawls is the cache recrawl count the watcher last acted on, and
 	// awaitedRecrawl the in-flight recrawl a pending resync waits for (0: none).
 	seenRecrawls   uint64
 	awaitedRecrawl uint64
 	// syncWaiters counts SyncWatcher calls waiting on a batch; while any wait,
 	// no batch defers a resync to a recrawl.
-	syncWaiters   atomic.Int32
-	ownershipWake chan struct{}
-	watcherDone   chan struct{}
-	derived       *derivedScheduler
-	stopWatchHub  func()
+	syncWaiters      atomic.Int32
+	batchesCompleted atomic.Int64
+	ownershipWake    chan struct{}
+	watcherDone      chan struct{}
+	derived          *derivedScheduler
+	stopWatchHub     func()
 
 	validationMu       sync.Mutex
 	validationTimer    *time.Timer

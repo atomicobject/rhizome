@@ -235,6 +235,7 @@ type LiveOptions struct {
 	DisableSessionStore    bool                // do not expose a session-dedupe handle or own session cleanup
 	SessionOnlyExisting    bool                // open only the existing session-dedupe writer, without CodeIndex
 	QueryProvidersOnly     bool                // construct query embedders without opening or mutating embedding stores
+	GlobalEventSink        GlobalEventSink     // optional vault-wide freshness event sink installed before async startup
 }
 
 // OnElected runs synchronously after this process wins the vault and before any
@@ -269,7 +270,7 @@ func IndexedReadOnlyRuntimeOptions(opts LiveOptions) LiveOptions {
 func NewLiveRuntime(ctx context.Context, opts LiveOptions) (*LiveRuntime, error) {
 	ctx = vaultconfig.WithEnv(ctx, vaultconfig.FromContext(ctx))
 	runtimeCtx, cancel := context.WithCancel(ctx)
-	formats, noteMetadataIndexer, err := NewBuiltinNoteRuntime()
+	formats, noteMetadataIndexer, err := newLiveNoteRuntime()
 	if err != nil {
 		cancel()
 		return nil, err
@@ -344,6 +345,9 @@ func NewLiveRuntime(ctx context.Context, opts LiveOptions) (*LiveRuntime, error)
 		}
 	}
 
+	if opts.GlobalEventSink != nil {
+		rt.SetGlobalEventSink(opts.GlobalEventSink)
+	}
 	if opts.SessionOnlyExisting && !opts.DisableSessionStore {
 		rt.startWorker(rt.initSessionStoreOnly)
 	} else {

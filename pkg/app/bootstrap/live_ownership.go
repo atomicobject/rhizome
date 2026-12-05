@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
@@ -74,7 +75,7 @@ func (w *unifiedSemanticWatcher) hasPendingWork() bool {
 		return true
 	}
 	w.pendingMu.Lock()
-	inputs := len(w.pendingByRel) > 0 || w.pendingResync
+	inputs := len(w.pendingByRel) > 0 || w.pendingResync || w.pendingStartupReconcile
 	seen := w.seenRecrawls
 	w.pendingMu.Unlock()
 	if inputs || w.cacheService.HasPendingWork(seen) {
@@ -131,6 +132,7 @@ func (w *unifiedSemanticWatcher) processOwnershipBatch() lane.Handle {
 func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, lease *indexlock.Lease) (batchErr error) {
 	ctx, finish := watchPhase(ctx, "watcher_reconcile")
 	defer func() {
+		w.batchesCompleted.Add(1)
 		finish(batchErr)
 		w.pendingMu.Lock()
 		pendingPaths := len(w.pendingByRel)
@@ -146,7 +148,7 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 		}
 		return err
 	}
-	pendingDirty, pendingResync, reasons := w.takePendingWatchInputs()
+	pendingDirty, pendingResync, startupReconcile, reasons := w.takePendingWatchBatch()
 	recrawled := w.observeRecrawls(result.Recrawls)
 	if recrawled {
 		reasons = addWatchReason(reasons, "cache_recrawl_completed")
@@ -171,11 +173,11 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 	completed, deferred := false, false
 	defer func() {
 		if completed && deferred {
-			w.restoreWatchInputs(nil, true, reasons)
+			w.restoreWatchBatch(nil, true, startupReconcile, reasons)
 		}
 		if !completed {
 			resync := result.Resynced || pendingResync
-			w.restoreWatchInputs(dirty, resync, reasons)
+			w.restoreWatchBatch(dirty, resync, startupReconcile, reasons)
 			indexingperf.AddCount(ctx, indexingperf.WatcherRestoredPaths, int64(len(dirty)))
 			watcherEvent(ctx, slog.LevelWarn, "batch.restored", watcherReasonAttrs(reasons, slog.Int("paths", len(dirty)), slog.Bool("resync", resync))...)
 			for rel, kind := range dirty {
@@ -208,7 +210,8 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 		reasons = addWatchReason(reasons, "unready_derived_work")
 		indexingperf.AddCount(ctx, indexingperf.WatcherTriggerUnreadyDerivedWork, 1)
 	}
-	if len(dirty) == 0 && !result.Resynced && !pending {
+	runStartup := startupReconcile && !deferred
+	if len(dirty) == 0 && !result.Resynced && !runStartup && !pending {
 		completed = true
 		return nil
 	}
@@ -216,10 +219,10 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 	if pending {
 		indexingperf.AddCount(ctx, indexingperf.WatcherPendingReconciliation, 1)
 	}
-	watcherEvent(ctx, slog.LevelInfo, "batch.inputs", watcherReasonAttrs(reasons, slog.Int("dirty_paths", len(dirty)), slog.Bool("resync", result.Resynced), slog.Bool("pending_reconciliation", pending), slog.Int64("generation", generation))...)
+	watcherEvent(ctx, slog.LevelInfo, "batch.inputs", watcherReasonAttrs(reasons, slog.Int("dirty_paths", len(dirty)), slog.Bool("resync", result.Resynced), slog.Bool("startup_reconcile", runStartup), slog.Bool("pending_reconciliation", pending), slog.Int64("generation", generation))...)
 
-	epoch := w.health.begin(dirty, result.Resynced)
-	err = w.reconcileOwnershipBatch(ctx, lease, dirty, result.Resynced, pending, generation, now, epochID(epoch))
+	epoch := w.health.begin(dirty, result.Resynced || runStartup)
+	err = w.reconcileOwnershipBatch(ctx, lease, dirty, result.Resynced, runStartup, pending, generation, now, epochID(epoch))
 	if err != nil {
 		w.health.fail(epochID(epoch), "ownership", err)
 		w.publishInvalidation("metadata-ontology")
@@ -230,8 +233,8 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 	return nil
 }
 
-func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, lease *indexlock.Lease, dirty map[string]cache.DirtyKind, resynced, pending bool, generation int64, now time.Time, epoch int64) error {
-	forceAll := resynced || pending
+func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, lease *indexlock.Lease, dirty map[string]cache.DirtyKind, resynced, startupReconcile, pending bool, generation int64, now time.Time, epoch int64) error {
+	fullDiscovery := resynced || startupReconcile || pending
 	forceMetadata := false
 	forceOntology := false
 	selectionChanged := false
@@ -253,7 +256,7 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 				if err := w.reloadOwnershipSelection(); err != nil {
 					return err
 				}
-				forceAll = true
+				fullDiscovery = true
 				selectionChanged = true
 				indexingperf.AddCount(ctx, indexingperf.WatcherSelectionConfigReload, 1)
 			}
@@ -267,16 +270,24 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 		processed[clean.String()] = kind
 	}
 	indexingperf.AddCount(ctx, indexingperf.WatcherInternalPaths, int64(len(internal)))
-	if len(affected) == 0 && len(internal) == 0 && !resynced && !pending {
+	if len(affected) == 0 && len(internal) == 0 && !resynced && !startupReconcile && !pending {
 		w.health.phase(epoch, "deferred")
 		return nil
 	}
 
-	request := indexcore.Request{VaultDefinition: w.vaultDef, CodeConfig: w.codeCfg, ParserConfigHash: w.codeCfg.ParserConfigHash(), NoteMetadata: w.noteMetadataIndexer, ForceMetadata: forceMetadata, ForceOntology: forceOntology}
+	request := indexcore.Request{
+		VaultDefinition:  w.vaultDef,
+		CodeConfig:       w.codeCfg,
+		ParserConfigHash: w.codeCfg.ParserConfigHash(),
+		NoteMetadata:     w.noteMetadataIndexer,
+		ForceMetadata:    forceMetadata,
+		ForceOntology:    forceOntology,
+		ForceFullScope:   pending || selectionChanged || forceMetadata || forceOntology,
+	}
 	if w.configuration != nil {
 		request.ScopeConfigHash = w.configuration.Local.ScopeConfigHash()
 	}
-	if !forceAll && !forceMetadata && !forceOntology {
+	if !fullDiscovery && !forceMetadata && !forceOntology {
 		request.Paths = make([]paths.RelPath, 0, len(affected))
 		for path := range affected {
 			request.Paths = append(request.Paths, paths.RelPath(path))
@@ -296,7 +307,7 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 			reason = "ontology_change"
 		}
 		indexingperf.AddCount(ctx, indexingperf.WatcherFullDiscovery.Select(reason), 1)
-		watcherEvent(ctx, slog.LevelInfo, "discovery.full", slog.String("reason_code", reason), slog.Bool("resync", resynced), slog.Bool("pending_reconciliation", pending), slog.Bool("selection_changed", selectionChanged))
+		watcherEvent(ctx, slog.LevelInfo, "discovery.full", slog.String("reason_code", reason), slog.Bool("resync", resynced), slog.Bool("startup_reconcile", startupReconcile), slog.Bool("pending_reconciliation", pending), slog.Bool("selection_changed", selectionChanged))
 	} else {
 		indexingperf.AddCount(ctx, indexingperf.WatcherScopedDiscovery, 1)
 	}
@@ -310,6 +321,11 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 	result, err := indexcore.Publish(ctx, lease, request, discovery, w.noteSvc, w.intelStore, queue, indexcore.PublishOptions{AfterPreparedOwnershipCommit: w.afterPreparedOwnershipCommit})
 	if err != nil {
 		return fmt.Errorf("publish live structural work: %w", err)
+	}
+	if (startupReconcile || resynced) && (w.nodeSyncer != nil || w.noteSemanticStore) {
+		if err := w.scheduleStaleOntologyEmbeddingDebt(ctx, queue); err != nil {
+			return fmt.Errorf("check stale ontology embedding debt: %w", err)
+		}
 	}
 	if err := queue.FlushAndWait(ctx); err != nil {
 		return err
@@ -329,17 +345,59 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 	}
 	// Reads take note bytes from the cache, which otherwise refreshes only on
 	// watch events. This batch may have published disk content whose event has
-	// not arrived (a resync, or FSEvents lagging under load), so bring those
-	// entries up to date before node.changed announces them. Unchanged entries
-	// cost one stat; watcher inputs live apart from the cache's dirty set. A
-	// failed refresh leaves the committed publication standing, as saves do.
-	for _, path := range append(result.Notes.ChangedPaths, result.Notes.DeletedPaths...) {
-		w.cacheService.MarkDirty(path, cache.DirtyModified)
+	// not arrived (a resync, startup reconcile, or FSEvents lagging under load),
+	// so bring those entries up to date before node.changed announces them.
+	// Unchanged entries cost nothing when no note changed.
+	if len(result.Notes.ChangedPaths) > 0 || len(result.Notes.DeletedPaths) > 0 {
+		for _, path := range append(result.Notes.ChangedPaths, result.Notes.DeletedPaths...) {
+			w.cacheService.MarkDirty(path, cache.DirtyModified)
+		}
+		if err := w.cacheService.Refresh(ctx); err != nil {
+			watcherEvent(ctx, slog.LevelWarn, "cache.refresh_failed", slog.String("error_class", logging.ClassifyError(err)))
+		}
 	}
-	if err := w.cacheService.Refresh(ctx); err != nil {
-		watcherEvent(ctx, slog.LevelWarn, "cache.refresh_failed", slog.String("error_class", logging.ClassifyError(err)))
-	}
-	w.publishProcessedEvents(resynced, result.Notes.ChangedPaths, result.Notes.DeletedPaths, result.Code.IndexedPaths, result.CodeRetirements, internal, forceMetadata, forceOntology)
+	ontologyChanged := result.Ontology != nil && (result.Ontology.Dirty || result.Ontology.Rebuilt)
+	w.publishProcessedEvents(resynced, result.Notes.ChangedPaths, result.Notes.DeletedPaths, result.Code.IndexedPaths, result.CodeRetirements, internal, forceMetadata, forceOntology || ontologyChanged)
 	w.health.complete(epoch)
 	return nil
+}
+
+// scheduleStaleOntologyEmbeddingDebt schedules path-scoped ontology derived
+// work for any persisted ontology embedding state whose structural fingerprint
+// diverged from ontology_nodes (for example after a non-Markdown direct save
+// before restart). Unchanged vaults return zero paths and mark zero tickets.
+func (w *unifiedSemanticWatcher) scheduleStaleOntologyEmbeddingDebt(ctx context.Context, queue indexcore.Writer) error {
+	rows, err := w.intelStore.DB().QueryContext(ctx, `
+		SELECT DISTINCT s.note_path
+		FROM ontology_node_embedding_state s
+		LEFT JOIN ontology_nodes n ON n.node_id = s.node_id
+		WHERE n.node_id IS NULL
+		   OR (COALESCE(n.structural_fingerprint, '') != '' AND COALESCE(s.node_structure_fingerprint, '') != n.structural_fingerprint)
+		ORDER BY s.note_path
+	`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var scopes []codeanchor.DerivedScope
+	for rows.Next() {
+		var notePath string
+		if err := rows.Scan(&notePath); err != nil {
+			return err
+		}
+		if notePath = strings.TrimSpace(notePath); notePath != "" {
+			scopes = append(scopes, codeanchor.DerivedScope{Kind: codeanchor.DerivedOntology, Path: notePath})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(scopes) == 0 {
+		return nil
+	}
+	work, err := queue.SubmitDerivedDirty(ctx, scopes)
+	if err != nil {
+		return err
+	}
+	return queue.SubmitActivateDerived(ctx, work)
 }

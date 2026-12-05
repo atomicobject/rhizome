@@ -119,19 +119,42 @@ func (w *unifiedSemanticWatcher) events(rel string) uint64 {
 	return w.eventCount[rel]
 }
 
+func (w *unifiedSemanticWatcher) requestStartupReconcile() {
+	if w == nil {
+		return
+	}
+	w.pendingMu.Lock()
+	w.pendingStartupReconcile = true
+	w.inputVersion.Add(1)
+	w.mergeWatchReasonsLocked(map[string]int64{"startup": 1})
+	w.pendingMu.Unlock()
+	if w.ownershipWake != nil {
+		select {
+		case w.ownershipWake <- struct{}{}:
+		default:
+		}
+	}
+}
+
 func (w *unifiedSemanticWatcher) takePendingWatchEvents() (map[string]cache.DirtyKind, bool) {
-	dirty, resync, _ := w.takePendingWatchInputs()
+	dirty, resync, _, _ := w.takePendingWatchBatch()
 	return dirty, resync
 }
 
 func (w *unifiedSemanticWatcher) takePendingWatchInputs() (map[string]cache.DirtyKind, bool, map[string]int64) {
+	dirty, resync, _, reasons := w.takePendingWatchBatch()
+	return dirty, resync, reasons
+}
+
+func (w *unifiedSemanticWatcher) takePendingWatchBatch() (map[string]cache.DirtyKind, bool, bool, map[string]int64) {
 	w.pendingMu.Lock()
 	defer w.pendingMu.Unlock()
-	dirty, resync, reasons := w.pendingByRel, w.pendingResync, w.pendingReasons
+	dirty, resync, startup, reasons := w.pendingByRel, w.pendingResync, w.pendingStartupReconcile, w.pendingReasons
 	w.pendingByRel = nil
 	w.pendingResync = false
+	w.pendingStartupReconcile = false
 	w.pendingReasons = nil
-	return dirty, resync, reasons
+	return dirty, resync, startup, reasons
 }
 
 // observeRecrawls reports whether the cache completed a recrawl the watcher
@@ -169,6 +192,10 @@ func (w *unifiedSemanticWatcher) restoreWatchEvents(dirty map[string]cache.Dirty
 }
 
 func (w *unifiedSemanticWatcher) restoreWatchInputs(dirty map[string]cache.DirtyKind, resync bool, reasons map[string]int64) {
+	w.restoreWatchBatch(dirty, resync, false, reasons)
+}
+
+func (w *unifiedSemanticWatcher) restoreWatchBatch(dirty map[string]cache.DirtyKind, resync, startup bool, reasons map[string]int64) {
 	w.pendingMu.Lock()
 	defer w.pendingMu.Unlock()
 	if w.pendingByRel == nil {
@@ -180,6 +207,7 @@ func (w *unifiedSemanticWatcher) restoreWatchInputs(dirty map[string]cache.Dirty
 		}
 	}
 	w.pendingResync = w.pendingResync || resync
+	w.pendingStartupReconcile = w.pendingStartupReconcile || startup
 	w.mergeWatchReasonsLocked(reasons)
 }
 

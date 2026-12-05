@@ -100,7 +100,7 @@ func (rt *LiveRuntime) startLeaderIndexing(
 		OnConfigurationChanged: rt.publishOwnershipConfiguration,
 		Configuration:          &configuration,
 	}, rt.debug)
-	cacheService.MarkStale()
+	watcher.requestStartupReconcile()
 	rt.liveWatcher.Store(watcher)
 	rt.addCloser(watcher.closeDerived)
 	rt.addCloser(watcher.stopValidationTimer)
