@@ -2198,6 +2198,16 @@ test('Greptile P1: parseModelYaml and apply refuse unsafe large YAML integers be
   // JSON-form YAML and JSON CLI --input with unsafe integers must also be refused before rewriting.
   const jsonFormYaml = '{"items":[{"id":"wf-json","kind":"workflow","name":"JSON","externalId":9007199254740993}]}\n';
   assert.throws(() => parseModelYaml(jsonFormYaml), /kb_yaml_unsupported/);
+
+  // Valid non-JSON YAML flow mappings with single-quoted large digits or unquoted IDs containing large digits must parse cleanly.
+  const singleQuotedFlow = "{items: [{id: wf, kind: workflow, name: Flow, externalId: '9007199254740993'}]}\n";
+  const parsedSingleFlow = parseModelYaml(singleQuotedFlow);
+  assert.equal(parsedSingleFlow.items[0].id, 'wf');
+  assert.equal(parsedSingleFlow.items[0].externalId, '9007199254740993');
+
+  const unquotedIdFlow = '{items: [{id: wf-9007199254740993, kind: workflow, name: FlowId}]}\n';
+  const parsedIdFlow = parseModelYaml(unquotedIdFlow);
+  assert.equal(parsedIdFlow.items[0].id, 'wf-9007199254740993');
   writeFileSync(join(root, 'model/json-form.yaml'), jsonFormYaml);
   await assert.rejects(
     () =>

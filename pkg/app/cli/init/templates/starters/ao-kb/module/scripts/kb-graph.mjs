@@ -428,8 +428,9 @@ function assertSafeJsonNumbers(rawText) {
 }
 
 function parseJsonStrictNumbers(rawText) {
+  const parsed = JSON.parse(rawText);
   assertSafeJsonNumbers(rawText);
-  return JSON.parse(rawText);
+  return parsed;
 }
 
 function parseYamlValue(raw, opts = {}) {
