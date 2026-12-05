@@ -53,7 +53,7 @@ mount: { kind: panel }
 
 ## Record pages
 
-Build record pages on `RecordPage` to share the header, loading, partial, and error states. Pass the subject’s display title when available. Read the record separately from whole-scope data so the body can open while larger reads run.
+Build record pages on `RecordPage` to share the header, loading, partial, and error states. Pass the subject’s display title when available. Read the record separately from whole-scope data so the body can open while larger reads run, keeping whole-vault startup queries index-only so they remain eligible for the server read cache and confining disk-projected fields (`content`, `workspace`, non-indexed sections) to the per-record `node(ref:)` query.
 
 On a direct mount, pass `JSON.stringify(context.ref)` to `node(ref:)`. When following a query result, select `ref { ref }` for the next read. Navigation helpers take the full ref object.
 

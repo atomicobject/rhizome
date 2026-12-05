@@ -4,8 +4,8 @@ Managed by `rzm init`—keep repo-specific guidance outside these fences.
 
 ## Route through the Rhizome skill
 
-- Load the `rhizome` skill for explicit Rhizome commands (search, ontology/GraphQL, validation, sessions, setup, or `rzm agent code execute`), link-safe Markdown note/attachment moves and linked heading renames, or cross-note rationale/specs that source code and tests do not answer.
-- Skip it for ordinary code edits and bug fixes whose scope is clear from source and tests. Workflow skills own their deliverables and call `rhizome` for mechanics.
+- Load the `rhizome` skill for explicit Rhizome operations (search, ontology/GraphQL, validation, sessions, setup, `rzm agent code execute`), link-safe Markdown moves or linked heading renames, or cross-note rationale source and tests do not answer.
+- Skip it for ordinary code edits clear from source and tests, or routine inquiries whose domain skill inlines code-mode quick-facts; workflow skills own deliverables and call `rhizome` for unfamiliar mechanics.
 - For skill authoring, follow the harness's own guidance first; Rhizome enablement is opt-in.
 
 ## Integration failures

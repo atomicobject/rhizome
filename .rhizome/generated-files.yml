@@ -21,15 +21,15 @@ written:
   .agents/skills/agentic-engineering/references/status.md: a8112e18cf955802
   .agents/skills/compounding/SKILL.md: ee2e0c13d9ccf503
   .agents/skills/compounding/references/models.md: ba80e96ccd08f5db
-  .agents/skills/rhizome/SKILL.md: f6b7655639b19656
+  .agents/skills/rhizome/SKILL.md: 6e5f2828a0a4e17b
   .agents/skills/rhizome/references/automation.md: 8ce1ac209bf3e15a
-  .agents/skills/rhizome/references/code-mode.md: 9098130b61393515
-  .agents/skills/rhizome/references/companion-skills.md: fa1d0ff2353d104a
+  .agents/skills/rhizome/references/code-mode.md: 29ab1b0c184bb146
+  .agents/skills/rhizome/references/companion-skills.md: 898019dadc965729
   .agents/skills/rhizome/references/configuration.md: c44f590db061d480
-  .agents/skills/rhizome/references/custom-views.md: bc8053d479af29fc
+  .agents/skills/rhizome/references/custom-views.md: f75014cd659d0a1c
   .agents/skills/rhizome/references/custom-views/example.md: 6c1e54b739c646b9
   .agents/skills/rhizome/references/custom-views/experience-design.md: 3c7b25feb7ae6161
-  .agents/skills/rhizome/references/custom-views/experiences.md: ac56c03f4ff1075c
+  .agents/skills/rhizome/references/custom-views/experiences.md: 6abf0b64e7e60a7e
   .agents/skills/rhizome/references/custom-views/kit-api.md: 87b4f8ac56d4e03b
   .agents/skills/rhizome/references/custom-views/module-example.md: 0bcc51feb1c7416c
   .agents/skills/rhizome/references/custom-views/mounted-example.md: 83539fcb248d5f19
@@ -47,14 +47,14 @@ written:
   .agents/skills/rhizome/references/ontology-usage.md: 7a4ab7ac214cf711
   .agents/skills/rhizome/references/reports-and-health.md: 47849fa37df2132c
   .agents/skills/rhizome/references/search-and-code-evidence.md: bc08f1fad49adf39
-  .agents/skills/rhizome/references/sessions.md: 41f928fceeef751f
+  .agents/skills/rhizome/references/sessions.md: 1140014aef639ece
   .agents/skills/rhizome/references/setup-and-starters.md: 7594380e6d0324d0
-  .agents/skills/rhizome/references/skill-authoring.md: 7ec14ae143d3ebdb
-  .agents/skills/rhizome/references/skill-scripts.md: 1e8a80bb0d8e10b8
+  .agents/skills/rhizome/references/skill-authoring.md: 45771259e50d478a
+  .agents/skills/rhizome/references/skill-scripts.md: 4ce5155cb803675a
   .agents/skills/rhizome/references/structured-markdown.md: 854c3c460c33f429
   .agents/skills/rhizome/references/usage.md: 87ab6c5862ca4938
   .agents/skills/rhizome/references/validation-and-repair.md: d19b7023dc899b6c
-  .agents/skills/rhizome/references/views.md: 419ee585282c866d
+  .agents/skills/rhizome/references/views.md: be11e2ac1d08dd02
   .claude/settings.json#rhizome-sandbox: a17fcf0a2f50e2d4
   .claude/skills/action-items/SKILL.md: af644c5b4743fc94
   .claude/skills/agentic-engineering/SKILL.md: b7550684fbab0b49
@@ -75,15 +75,15 @@ written:
   .claude/skills/agentic-engineering/references/status.md: a8112e18cf955802
   .claude/skills/compounding/SKILL.md: ee2e0c13d9ccf503
   .claude/skills/compounding/references/models.md: ba80e96ccd08f5db
-  .claude/skills/rhizome/SKILL.md: f6b7655639b19656
+  .claude/skills/rhizome/SKILL.md: 6e5f2828a0a4e17b
   .claude/skills/rhizome/references/automation.md: 8ce1ac209bf3e15a
-  .claude/skills/rhizome/references/code-mode.md: 9098130b61393515
-  .claude/skills/rhizome/references/companion-skills.md: fa1d0ff2353d104a
+  .claude/skills/rhizome/references/code-mode.md: 29ab1b0c184bb146
+  .claude/skills/rhizome/references/companion-skills.md: 898019dadc965729
   .claude/skills/rhizome/references/configuration.md: c44f590db061d480
-  .claude/skills/rhizome/references/custom-views.md: bc8053d479af29fc
+  .claude/skills/rhizome/references/custom-views.md: f75014cd659d0a1c
   .claude/skills/rhizome/references/custom-views/example.md: 6c1e54b739c646b9
   .claude/skills/rhizome/references/custom-views/experience-design.md: 3c7b25feb7ae6161
-  .claude/skills/rhizome/references/custom-views/experiences.md: ac56c03f4ff1075c
+  .claude/skills/rhizome/references/custom-views/experiences.md: 6abf0b64e7e60a7e
   .claude/skills/rhizome/references/custom-views/kit-api.md: 87b4f8ac56d4e03b
   .claude/skills/rhizome/references/custom-views/module-example.md: 0bcc51feb1c7416c
   .claude/skills/rhizome/references/custom-views/mounted-example.md: 83539fcb248d5f19
@@ -101,14 +101,14 @@ written:
   .claude/skills/rhizome/references/ontology-usage.md: 7a4ab7ac214cf711
   .claude/skills/rhizome/references/reports-and-health.md: 47849fa37df2132c
   .claude/skills/rhizome/references/search-and-code-evidence.md: bc08f1fad49adf39
-  .claude/skills/rhizome/references/sessions.md: 41f928fceeef751f
+  .claude/skills/rhizome/references/sessions.md: 1140014aef639ece
   .claude/skills/rhizome/references/setup-and-starters.md: 7594380e6d0324d0
-  .claude/skills/rhizome/references/skill-authoring.md: 7ec14ae143d3ebdb
-  .claude/skills/rhizome/references/skill-scripts.md: 1e8a80bb0d8e10b8
+  .claude/skills/rhizome/references/skill-authoring.md: 45771259e50d478a
+  .claude/skills/rhizome/references/skill-scripts.md: 4ce5155cb803675a
   .claude/skills/rhizome/references/structured-markdown.md: 854c3c460c33f429
   .claude/skills/rhizome/references/usage.md: 87ab6c5862ca4938
   .claude/skills/rhizome/references/validation-and-repair.md: d19b7023dc899b6c
-  .claude/skills/rhizome/references/views.md: 419ee585282c866d
+  .claude/skills/rhizome/references/views.md: be11e2ac1d08dd02
   .codex/config.toml#rhizome-sandbox: 54d9924328c49a3b
   .rhizome/modules/action-items/ontology/action-items.graphql: b2b177dd9acbd65c
   .rhizome/modules/action-items/recipes/action-items.yaml: 7b7e12dfa5f63abd
@@ -246,7 +246,7 @@ written:
   AGENTS.md#agentic-engineering: fe56f9ef314c97d7
   AGENTS.md#compounding: c41148c9d436ae99
   AGENTS.md#core: 9e89a025a22fd7cc
-  AGENTS.md#rhizome: a962fa3651b45410
+  AGENTS.md#rhizome: ca4fb09f83a57fc9
   CLAUDE.md#rhizome: 73f661b1e661ce44
   docs/decisions/README.md: a0a9cb04a1fcf238
   docs/efforts/templates/effort.md.template: 7a7be3d1d7d77fc7

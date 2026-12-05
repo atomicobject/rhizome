@@ -9,17 +9,17 @@ Choose the execution shape by the task:
 - **Direct CLI** fits one simple call or offline `rzm diagnostics` reads.
 
 ```bash
-rzm agent code execute --session-id <id> <<'JS'
+rzm agent code execute <<'JS'
 const found = await rzm.files({ inputs: ["README.md"], includeContent: false });
 return found.payload;
 JS
 ```
 
-Top-level `await` and `return` work. The body can also come from `--code '<body>'` or a stdin redirect from a file. The command prints `{ ok, result }` where `result` is whatever the script returned. Node.js must be on PATH. No imports, generated files, or cleanup code are needed.
+1–2 stateless read-only `rzm agent code execute <<'JS'` calls need **no `--session-id`** and no prior `rzm agent start`. Reserve `rzm agent start --intent "<task>"` (passing `--session-id <id>`) for multi-turn workflows or when reusing session context and cross-call content deduplication. Top-level `await` and `return` work in an ESM-only runner (use dynamic `await import("node:fs")`, never `require()`). The body can also come from `--code '<body>'` or a stdin redirect from a file. The command prints `{ ok, result }` where `result` is whatever the script returned. Node.js must be on PATH. No imports, generated files, or cleanup code are needed.
 
 ## Get the first useful result
 
-Start or reuse one session as described in `SKILL.md`, then use the operations it lists. A workflow-provided recipe ID is ready to run: call `rzm.queryRecipe({ op: "run", id: "<id>" })` directly. Otherwise list recipes once and select a matching question. Discover a type's query-schema fragment only when no recipe fits; it includes that type's roots and filter/sort arguments. Expand a referenced type only when the query needs it. A full schema is for broad schema work.
+For 1–2 stateless read-only lookups, run `rzm agent code execute <<'JS'` directly with no `--session-id`. Start or reuse one session with `rzm agent start --intent "<task>"` only for multi-turn workflows or when reusing session context and cross-call dedupe. A workflow-provided recipe ID is ready to run: call `rzm.queryRecipe({ op: "run", id: "<id>" })` directly. Otherwise list recipes once and select a matching question. Discover a type's query-schema fragment only when no recipe fits; it includes that type's roots and filter/sort arguments. Expand a referenced type only when the query needs it. A full schema is for broad schema work.
 
 Describe unfamiliar operation inputs together in one `code describe` call. Reuse those contracts and the session across scripts. Identity lookup is needed only when the question actually selects a configured person. Batch independent reads, and return the small result plus its warnings and pagination state rather than entire discovery catalogs.
 
@@ -64,10 +64,10 @@ A live runtime that is still preparing its projection keeps the read until it is
 
 ## Pass input to a saved script
 
-A script kept as a file, such as one a skill ships in `scripts/`, takes its arguments from `--input '<json>'` or `--input-file <path>`. The script reads the parsed value as `input`, which is `null` when neither flag is given; a value that is not valid JSON fails before the script runs.
+A script kept as a file, such as one a skill ships in `scripts/`, takes its arguments from `--input '<json>'` or `--input-file <path>`. The script reads the parsed value as `input`, which is `null` when neither flag is given; a value that is not valid JSON fails before the script runs. Pass `--session-id <id>` only when continuing a multi-turn session.
 
 ```bash
-rzm agent code execute --session-id <id> --input '{"path": "Projects/Atlas.md"}' < scripts/subject.js
+rzm agent code execute --input '{"path": "Projects/Atlas.md"}' < scripts/subject.js
 ```
 
 ```js
@@ -241,15 +241,17 @@ return {
 
 When one call may throw but earlier evidence should survive, wrap it in `try/catch` or use `Promise.allSettled` and return the settled outcomes.
 
-## Reread content a script projected away
+## `rzm.files` dedupe and truncation pitfalls
 
-The session dedupes content already delivered to JavaScript, even content the script never returned to you. If a later `files` result reports `contentOmittedReason: "deduped"` for something you now need, reread it explicitly:
+- **Per-session deduplication is on by default.** When running with `--session-id`, `rzm.files` deduplicates per session—even for content delivered to JavaScript in an earlier call and projected away before returning. A deduped file comes back without `content` and with `contentOmittedReason: "deduped"`. **Never mistake `contentOmittedReason: "deduped"` (or any `contentOmittedReason`) for an empty file.** Pass `dedupe: false` whenever re-reading a file whose body was previously fetched or projected away:
 
 ```js
 return await rzm.files({ inputs: ["README.md"], includeContent: true, dedupe: false });
 ```
 
-Leave the default on otherwise.
+Leave the default on for first reads within a session.
+
+- **Check truncation before slicing large raw files.** `budgetChars` is shared across all files returned in a single `rzm.files` call and truncates large bodies. When slicing lines from large raw files (`sources/_raw/...`, transcripts, logs), pass an adequate `budgetChars` and always check `file.contentTruncated`, `file.contentOmittedReason`, and `lines.length < end` before treating an excerpt as complete. If the body was truncated or shorter than `end`, reread that file with a larger `budgetChars` (and `dedupe: false` if in a session) or read the target line range directly rather than reporting a partial slice as the full passage; `continuationToken` advances to remaining unread files (`remaining > 0`), not further bytes of a single truncated file.
 
 ## Limits and authority
 
