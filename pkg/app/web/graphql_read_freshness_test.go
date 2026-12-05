@@ -61,7 +61,9 @@ func TestGraphQLReadCacheBypassesFieldsReadFromNoteFiles(t *testing.T) {
 	planFile := filepath.Join(fixture.root, "specs", "100-demo", "plan.md")
 	for _, query := range []string{
 		`query { plan(first: 10) { path content } }`,
-		`query { plan(first: 10) { path implementationPhases { title } } }`,
+		`query { plan(first: 10) { path implementationPhases { content } } }`,
+		`query { plan(first: 10) { path implementationPhases { level } } }`,
+		`query { plan(first: 10) { path implementationPhases { children { title } } } }`,
 		`query { node(ref: "specs/100-demo/spec.md") { ... on Spec { plans { path workspace { version } } } } }`,
 		`query { notes(find: "plan", first: 5) { nodes { path locator { ref { notePath } } } } }`,
 	} {
@@ -213,14 +215,26 @@ func TestGraphQLReadCacheTreatsAbstractParentsAsPossibleNotes(t *testing.T) {
 // here until someone decides; until then it bypasses, even when an index
 // field on another type shares its name.
 func TestGraphQLReadCacheClassifiesEveryReachableField(t *testing.T) {
-	srv, _ := newGraphQLReadCacheServer(t)
+	srv, fixture := newGraphQLReadCacheServer(t)
+	schemaFile := filepath.Join(fixture.root, ".rhizome", "ontology", "schema.graphql")
+	rawSchema, err := os.ReadFile(schemaFile)
+	require.NoError(t, err)
+	withRecord := string(rawSchema) + `
+type CatalogItem
+  @node(locator: EMBEDDED)
+  @source(shape: RECORD, paths: ["catalog/*.yaml"], select: "items", key: { field: "code" }, title: ["name"], space: "catalog", logicalKind: "item") {
+  code: String! @field(path: "code")
+  name: String! @field(path: "name")
+}
+`
+	require.NoError(t, os.WriteFile(schemaFile, []byte(withRecord), 0o644))
 	defs, err := srv.ontologyDefinitions()
 	require.NoError(t, err)
 	schema := defs.exec.Schema
 	for key := range graphQLIndexFields {
 		require.False(t, graphQLNoteFileFields[key], "%q is classified twice", key)
 	}
-	require.False(t, graphQLIndexFields[graphQLFieldKey(&ast.Definition{Name: "FutureType"}, "title")], "a name alone classifies nothing")
+	require.False(t, graphQLIndexFields[graphQLFieldKey(defs.schema, &ast.Definition{Name: "FutureType"}, "title")], "a name alone classifies nothing")
 	seen := map[string]bool{}
 	reached := map[string]bool{}
 	var visit func(typeName string)
@@ -248,7 +262,7 @@ func TestGraphQLReadCacheClassifiesEveryReachableField(t *testing.T) {
 				visit(field.Type.Name())
 				continue
 			}
-			key := graphQLFieldKey(def, field.Name)
+			key := graphQLFieldKey(defs.schema, def, field.Name)
 			reached[key] = true
 			require.True(t, graphQLIndexFields[key] || graphQLNoteFileFields[key], "field %s.%s (%s) must be classified as an index field or a note-file field", typeName, field.Name, key)
 			if graphQLIndexFields[key] {
@@ -261,7 +275,7 @@ func TestGraphQLReadCacheClassifiesEveryReachableField(t *testing.T) {
 			visit(root.Type.Name())
 		}
 	}
-	require.True(t, seen["NoteNode"] && seen["NodeRefResolution"] && seen["Plan"], "the walk reached the node types")
+	require.True(t, seen["NoteNode"] && seen["Section"] && seen["CatalogItem"] && seen["NodeRefResolution"] && seen["Plan"], "the walk reached note, section, and RECORD types")
 	for _, classified := range []map[string]bool{graphQLIndexFields, graphQLNoteFileFields} {
 		for key := range classified {
 			require.True(t, reached[key], "%s is classified but unreachable", key)
@@ -283,8 +297,7 @@ func TestIndexGenerationMovesForAStoreWriteFromAnotherProcess(t *testing.T) {
 	other, err := semdb.Open(filepath.Join(fixture.root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = other.Close() })
-	_, err = other.SetValidationRunning(t.Context())
-	require.NoError(t, err)
+	require.NoError(t, other.ReplaceGraphDocScores(t.Context(), nil))
 
 	after := srv.IndexGeneration(t.Context())
 	require.NotEqual(t, writeCounter(before), writeCounter(after), "the counter witnesses the other handle's write")
@@ -330,8 +343,7 @@ func TestGraphQLReadCacheIsNotUsedWhileAWriteIsOpen(t *testing.T) {
 	require.NoError(t, err)
 	written := make(chan error, 1)
 	go func() {
-		_, err := fixture.intelStore.SetValidationRunning(context.Background())
-		written <- err
+		written <- fixture.intelStore.ReplaceGraphDocScores(context.Background(), nil)
 	}()
 	require.Eventually(t, func() bool { return semdb.WritesOpen(semdb.WriteSequence()) }, 10*time.Second, time.Millisecond)
 
