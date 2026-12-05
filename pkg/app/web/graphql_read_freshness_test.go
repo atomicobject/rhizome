@@ -483,26 +483,36 @@ variants:
 	key := readCacheKey(gen, "view", "plans-issues-view", string(encoded), "false")
 
 	// Seed an in-flight entry stamped with an older validation generation V1,
-	// and wait until the caller deterministically joins it before releasing.
+	// run the caller in a goroutine, wait for the join on the test goroutine,
+	// and release the flight deterministically.
 	flight := &readFlight{done: make(chan struct{})}
 	srv.reads.mu.Lock()
 	srv.reads.flights[key] = flight
 	srv.reads.mu.Unlock()
-	released := make(chan struct{})
+
+	callCtx, cancelCall := context.WithCancel(t.Context())
+	t.Cleanup(cancelCall)
+	type viewResult struct {
+		body   []byte
+		valGen string
+		err    error
+	}
+	resCh := make(chan viewResult, 1)
 	go func() {
-		defer close(released)
-		waitForJoins(t, srv.reads, readQueryHash("view", "plans-issues-view"), 1)
-		flight.body = []byte(`{"stale":true}`)
-		flight.meta = "stale-val-gen-v1"
-		srv.reads.mu.Lock()
-		delete(srv.reads.flights, key)
-		srv.reads.mu.Unlock()
-		close(flight.done)
+		body, respValGen, err := srv.cachedViewExecution(callCtx, gen, true, "plans-issues-view", req)
+		resCh <- viewResult{body: body, valGen: respValGen, err: err}
 	}()
 
-	body, respValGen, err := srv.cachedViewExecution(t.Context(), gen, true, "plans-issues-view", req)
-	<-released
-	require.NoError(t, err)
-	require.NotEqual(t, "stale-val-gen-v1", respValGen, "caller must not receive older joined validation generation")
-	require.NotContains(t, string(body), `"stale":true`, "caller must rerun to get fresh validation-dependent view data")
+	waitForJoins(t, srv.reads, readQueryHash("view", "plans-issues-view"), 1)
+	flight.body = []byte(`{"stale":true}`)
+	flight.meta = "stale-val-gen-v1"
+	srv.reads.mu.Lock()
+	delete(srv.reads.flights, key)
+	srv.reads.mu.Unlock()
+	close(flight.done)
+
+	res := <-resCh
+	require.NoError(t, res.err)
+	require.NotEqual(t, "stale-val-gen-v1", res.valGen, "caller must not receive older joined validation generation")
+	require.NotContains(t, string(res.body), `"stale":true`, "caller must rerun to get fresh validation-dependent view data")
 }

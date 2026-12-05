@@ -214,8 +214,7 @@ func supplementalRegions(root *node, source []byte, diagnostics *[]noteformat.Di
 					if child.kind != textNode || child.end <= child.start {
 						continue
 					}
-					text := string(source[child.start:child.end])
-					available := len(text)
+					available := child.end - child.start
 					limit := maxSupplementalRegionBytes
 					if remaining := maxSupplementalBytes - indexed; remaining < limit {
 						limit = remaining
@@ -223,7 +222,11 @@ func supplementalRegions(root *node, source []byte, diagnostics *[]noteformat.Di
 					if limit < 0 {
 						limit = 0
 					}
-					text = validUTF8Prefix(text, limit)
+					prefixEnd := child.start + limit
+					if prefixEnd > child.end {
+						prefixEnd = child.end
+					}
+					text := strings.Clone(validUTF8Prefix(string(source[child.start:prefixEnd]), limit))
 					if len(text) > 0 {
 						mediaType := "text/javascript"
 						if hasType && strings.TrimSpace(typeAttr.value) != "" {

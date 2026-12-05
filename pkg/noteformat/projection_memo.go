@@ -127,7 +127,7 @@ func estimateProjectionBytes(key string, projection Projection) int {
 		size += 96 + len(facts.FragmentTargets[i].Text) + len(facts.FragmentTargets[i].NormalizedText)
 	}
 	for i := range facts.SearchRegions {
-		size += 128 + len(facts.SearchRegions[i].Text)
+		size += 128 + len(facts.SearchRegions[i].Text) + len(facts.SearchRegions[i].MediaType)
 	}
 	return size
 }

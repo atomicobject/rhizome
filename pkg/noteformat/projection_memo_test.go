@@ -172,6 +172,14 @@ func TestProjectionMemoByteBudgetEvictionAndOversizedSkip(t *testing.T) {
 	})
 	_, ok = memo.get("huge-owner-key")
 	require.False(t, ok, "entry with oversized OwnerFact.Key must not bypass byte budget")
+
+	memo.put("huge-region-media", Projection{
+		Facts: ProjectionFacts{
+			SearchRegions: []SearchRegionFact{{Text: "ok", MediaType: "text/plain; x=" + strings.Repeat("m", 8192)}},
+		},
+	})
+	_, ok = memo.get("huge-region-media")
+	require.False(t, ok, "entry with oversized SearchRegionFact.MediaType must not bypass byte budget")
 	_, ok = memo.get("k1")
 	require.True(t, ok)
 }
