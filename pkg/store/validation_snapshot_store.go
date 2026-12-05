@@ -17,7 +17,7 @@ func (s *Store) PublishValidationSnapshot(ctx context.Context, snapshot Validati
 		return false, err
 	}
 	published := false
-	err = s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err = s.withValidationWriteTx(ctx, func(tx *sql.Tx) error {
 		var currentGeneration int64
 		if err := tx.QueryRowContext(ctx, `SELECT generation FROM validation_state WHERE id = 1`).Scan(&currentGeneration); err != nil {
 			if err == sql.ErrNoRows {
@@ -88,7 +88,7 @@ func (s *Store) MarkPublishedValidationStale(ctx context.Context, reason string)
 		reason = "validation inputs changed"
 	}
 	var updated bool
-	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.withValidationWriteTx(ctx, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `
 			UPDATE validation_generations
 			SET stale_reason = ?

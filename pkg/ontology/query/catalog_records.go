@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
@@ -101,9 +102,10 @@ func (e *executor) sectionRecordsFromNodeListItems(ctx context.Context, items []
 	return out, nil
 }
 
-func (e *executor) noteRecordsFromCatalogRows(ctx context.Context, rows []readmodel.NodeRow) ([]*noteRecord, error) {
+func (e *executor) noteRecordsFromCatalogRows(ctx context.Context, rows []readmodel.NodeRow, needs *noderead.NoteHydrateFields) ([]*noteRecord, error) {
 	pathsList := make([]string, 0, len(rows))
 	typeByPath := make(map[string]string, len(rows))
+	seedTypes := make(map[string]semdb.OntologyNoteTypeRow, len(rows))
 	for _, row := range rows {
 		if row.NodeKind != string(ontology.NodeKindNote) || strings.TrimSpace(row.NotePath) == "" {
 			continue
@@ -111,9 +113,16 @@ func (e *executor) noteRecordsFromCatalogRows(ctx context.Context, rows []readmo
 		if _, seen := typeByPath[row.NotePath]; !seen {
 			pathsList = append(pathsList, row.NotePath)
 			typeByPath[row.NotePath] = row.TypeName
+			if strings.TrimSpace(row.TypeName) != "" {
+				seedTypes[row.NotePath] = semdb.OntologyNoteTypeRow{
+					NotePath: row.NotePath,
+					TypeName: strings.TrimSpace(row.TypeName),
+				}
+			}
 		}
 	}
-	records, err := e.loaders.recordsForPaths(ctx, pathsList)
+	e.loaders.seedNoteTypes(seedTypes)
+	records, err := e.loaders.recordsForPathsWithFields(ctx, pathsList, needs)
 	if err != nil {
 		return nil, err
 	}
@@ -174,14 +183,26 @@ func (e *executor) noteAssessment(ctx context.Context, notePath string) *ontolog
 	return assessments[notePath]
 }
 
-func (e *executor) prefetchAssessments(ctx context.Context, records []*noteRecord) {
+func (e *executor) noteIssueAssessment(ctx context.Context, notePath string) *ontology.NoteAssessment {
+	assessments, err := e.loaders.issueAssessmentsByPaths(ctx, []string{notePath})
+	if err != nil {
+		return nil
+	}
+	return assessments[notePath]
+}
+
+func (e *executor) prefetchAssessments(ctx context.Context, records []*noteRecord, full bool) {
 	pathsList := make([]string, 0, len(records))
 	for _, record := range records {
 		if record != nil && record.Path != "" {
 			pathsList = append(pathsList, record.Path)
 		}
 	}
-	_, _ = e.loaders.assessmentsByPaths(ctx, pathsList)
+	if full {
+		_, _ = e.loaders.assessmentsByPaths(ctx, pathsList)
+		return
+	}
+	_, _ = e.loaders.issueAssessmentsByPaths(ctx, pathsList)
 }
 
 func dedupeOntologyEdgeRows(rows []semdb.OntologyEdgeRow) []semdb.OntologyEdgeRow {

@@ -149,16 +149,18 @@ func (s *Server) handlePublicViewExecute(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if overlayReq == nil {
-		body, err := s.cachedViewExecution(r.Context(), generation, cacheable, viewID, req)
+		body, valGen, err := s.cachedViewExecution(r.Context(), generation, cacheable, viewID, req)
 		if err != nil {
 			writePublicViewExecutionError(w, err)
 			return
 		}
+		setValidationGenerationHeader(w, valGen)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(body)
 		return
 	}
 	s.reads.bypass(readQueryHash("view", viewID))
+	valGen, _ := s.validationGenerationToken(r.Context())
 	service, err := s.configuredViewsServiceForEditSession(r.Context(), overlayReq)
 	if err != nil {
 		writePublicViewReadSetupError(w, err)
@@ -168,6 +170,9 @@ func (s *Server) handlePublicViewExecute(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		writePublicViewExecutionError(w, err)
 		return
+	}
+	if resp.ValidationDependent {
+		setValidationGenerationHeader(w, valGen)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

@@ -116,37 +116,60 @@ func (s *Store) withWrite(ctx context.Context, fn func(ctx context.Context, db *
 	return err
 }
 
+type writeLane uint8
+
+const (
+	writeLaneContent writeLane = iota
+	writeLaneValidation
+	writeLaneEmbedding
+)
+
 func (s *Store) withWriteTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
-	return s.writeTx(ctx, true, fn)
+	return s.writeTx(ctx, writeLaneContent, fn)
+}
+
+// withValidationWriteTx is withWriteTx for validation state and snapshot
+// writes (SPEC-0136 R4). It shares the write mutex and retry loop, tracks
+// validationWriteSequence, and leaves writeSequence and write_generation alone
+// because validation writes advance validation_state inside their SQL
+// transactions and must not invalidate unrelated content reads.
+func (s *Store) withValidationWriteTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	return s.writeTx(ctx, writeLaneValidation, fn)
 }
 
 // withEmbeddingWriteTx is withWriteTx for writes that change only embedding
-// vectors, their cache, and their bookkeeping. No cacheable read depends on
-// them (semantic and search reads are never cached, SPEC-0136 R4), so they
-// leave the index generation alone and an embedding pass does not make every
-// open page refetch. A cached read that starts depending on embedding tables
-// or embedding state must stop these writers from using it.
+// vectors, their cache, derived-work tickets, intel chunks, or session-dedupe
+// bookkeeping. No cacheable read depends on them (semantic and search reads
+// are never cached, SPEC-0136 R4), so they leave both the index generation and
+// the validation generation alone. A cached read that starts depending on
+// these tables must stop these writers from using it.
 func (s *Store) withEmbeddingWriteTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
-	return s.writeTx(ctx, false, fn)
+	return s.writeTx(ctx, writeLaneEmbedding, fn)
 }
 
-func (s *Store) writeTx(ctx context.Context, witnessed bool, fn func(tx *sql.Tx) error) error {
+func (s *Store) writeTx(ctx context.Context, lane writeLane, fn func(tx *sql.Tx) error) error {
 	mu := s.writeLock()
 	waitStart := time.Now()
 	mu.Lock()
 	wait := time.Since(waitStart)
 	holdStart := time.Now()
-	if witnessed {
+	switch lane {
+	case writeLaneContent:
 		beginWrite()
+	case writeLaneValidation:
+		beginValidationWrite()
 	}
 	err := sqliteutil.ExecTxWithRetry(ctx, s.db, func(tx *sql.Tx) error {
-		if err := fn(tx); err != nil || !witnessed {
+		if err := fn(tx); err != nil || lane != writeLaneContent {
 			return err
 		}
 		return bumpWriteGeneration(ctx, tx)
 	})
-	if witnessed {
+	switch lane {
+	case writeLaneContent:
 		endWrite()
+	case writeLaneValidation:
+		endValidationWrite()
 	}
 	hold := time.Since(holdStart)
 	mu.Unlock()

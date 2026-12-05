@@ -59,7 +59,7 @@ func (s *Store) MarkDerivedDirty(ctx context.Context, scopes []anchors.DerivedSc
 		}
 	}
 	var work []anchors.DerivedWork
-	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 		kinds := map[anchors.DerivedKind]bool{}
 		for _, scope := range cleaned {
 			kinds[scope.Kind] = kinds[scope.Kind] || scope.Path == ""
@@ -90,7 +90,7 @@ func (s *Store) MarkDerivedDirty(ctx context.Context, scopes []anchors.DerivedSc
 }
 
 func (s *Store) ActivateDerivedWork(ctx context.Context, work []anchors.DerivedWork) error {
-	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	return s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 
 		for _, w := range work {
 			if w.Path == "" {
@@ -163,7 +163,7 @@ func (s *Store) AckDerivedWork(ctx context.Context, work []anchors.DerivedWork) 
 // AckDerivedWorkMatched returns only tickets deleted by this acknowledgement.
 func (s *Store) AckDerivedWorkMatched(ctx context.Context, work []anchors.DerivedWork) ([]anchors.DerivedWork, error) {
 	var matched []anchors.DerivedWork
-	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 		matched = nil
 		for _, w := range work {
 			result, err := tx.ExecContext(ctx, `DELETE FROM derived_work WHERE kind=? AND path=? AND generation=? AND ready=1 AND COALESCE((SELECT generation FROM derived_work_epoch WHERE kind=?),0)=? AND (path<>'' OR COALESCE((SELECT revision FROM derived_work_epoch WHERE kind=?),0)=?)`, w.Kind, w.Path, w.Generation, w.Kind, w.Epoch, w.Kind, w.Revision)
@@ -194,7 +194,7 @@ func (s *Store) RetryDerivedWork(ctx context.Context, w anchors.DerivedWork, ret
 }
 
 func (s *Store) RetryDerivedWorkBatch(ctx context.Context, work []anchors.DerivedWork, retryAt time.Time, failed bool) error {
-	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+	return s.withEmbeddingWriteTx(ctx, func(tx *sql.Tx) error {
 		for _, w := range work {
 			if _, err := tx.ExecContext(ctx, `UPDATE derived_work SET attempt=attempt+?,retry_at=? WHERE kind=? AND path=? AND generation=? AND COALESCE((SELECT generation FROM derived_work_epoch WHERE kind=?),0)=? AND (path<>'' OR COALESCE((SELECT revision FROM derived_work_epoch WHERE kind=?),0)=?)`, failed, retryAt.UnixMilli(), w.Kind, w.Path, w.Generation, w.Kind, w.Epoch, w.Kind, w.Revision); err != nil {
 				return err

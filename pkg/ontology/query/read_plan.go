@@ -8,6 +8,7 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
+	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/vektah/gqlparser/v2/ast"
 )
 
@@ -25,13 +26,20 @@ func (e *executor) executeNodeReadPlan(ctx context.Context, records []*noteRecor
 	sourceTypes := possibleTypesForRecords(records)
 	relations := e.compileNodeRelationSelections(set, sourceTypes)
 	fields := e.compileNodeFieldSelection(set, sourceTypes)
-	if len(relations) == 0 && len(fields.Names) == 0 && !fields.IncludeBuiltin && !fields.IncludeContent && !fields.IncludeIssues && !fields.IncludeLocators {
+	if len(relations) == 0 && !fields.IncludeContent && !fields.IncludeLocators {
 		return
+	}
+	rootHydrate := noderead.HydrateOptions{
+		NoteFields: e.compileNoteSelectionNeeds(set, sourceTypes, nil, nil),
+	}
+	if fields.IncludeContent {
+		rootHydrate.Profile = noderead.HydrateContent
 	}
 	result, err := e.loaders.scope.Execute(ctx, noderead.NodeReadPlan{
 		Roots:       roots,
 		Fields:      fields,
 		Relations:   relations,
+		Hydrate:     rootHydrate,
 		Diagnostics: false,
 	})
 	if err != nil {
@@ -47,25 +55,47 @@ func (e *executor) executeNodeReadPlan(ctx context.Context, records []*noteRecor
 		}
 		fieldName, _, _ := strings.Cut(group.Name, relationCacheSeparator)
 		field := noteType.ByName[fieldName]
-		if field == nil || field.Kind != ontoschema.FieldKindReverse {
+		if field == nil {
 			continue
 		}
-		key := noderead.RefIdentityKey(group.Source)
-		if e.reverseRelations == nil {
-			e.reverseRelations = map[string]map[string][]ontology.NodeRef{}
+		switch field.Kind {
+		case ontoschema.FieldKindReverse:
+			key := noderead.RefIdentityKey(group.Source)
+			if e.reverseRelations == nil {
+				e.reverseRelations = map[string]map[string][]ontology.NodeRef{}
+			}
+			if e.reverseRelations[key] == nil {
+				e.reverseRelations[key] = map[string][]ontology.NodeRef{}
+			}
+			refs := make([]ontology.NodeRef, 0, len(group.Edges))
+			for _, edge := range group.Edges {
+				refs = append(refs, edge.Target)
+			}
+			e.reverseRelations[key][group.Name] = refs
+		case ontoschema.FieldKindLink:
+			if group.Source.Kind != ontology.NodeKindNote {
+				continue
+			}
+			if e.structuralRelations == nil {
+				e.structuralRelations = map[string]map[string][]semdb.OntologyEdgeRow{}
+			}
+			if e.structuralRelations[group.Source.NotePath] == nil {
+				e.structuralRelations[group.Source.NotePath] = map[string][]semdb.OntologyEdgeRow{}
+			}
+			edgeRows := make([]semdb.OntologyEdgeRow, 0, len(group.Edges))
+			for _, edge := range group.Edges {
+				edgeRows = append(edgeRows, edge.Edge)
+			}
+			e.structuralRelations[group.Source.NotePath][group.Name] = edgeRows
 		}
-		if e.reverseRelations[key] == nil {
-			e.reverseRelations[key] = map[string][]ontology.NodeRef{}
-		}
-		refs := make([]ontology.NodeRef, 0, len(group.Edges))
-		for _, edge := range group.Edges {
-			refs = append(refs, edge.Target)
-		}
-		e.reverseRelations[key][group.Name] = refs
 	}
 }
 
 func (e *executor) compileNodeRelationSelections(set ast.SelectionSet, sourceTypes []string) []noderead.RelationSelection {
+	return e.compileNodeRelationSelectionsWithSeen(set, sourceTypes, map[string]bool{})
+}
+
+func (e *executor) compileNodeRelationSelectionsWithSeen(set ast.SelectionSet, sourceTypes []string, seenFragments map[string]bool) []noderead.RelationSelection {
 	if e == nil || len(set) == 0 {
 		return nil
 	}
@@ -76,10 +106,25 @@ func (e *executor) compileNodeRelationSelections(set ast.SelectionSet, sourceTyp
 			out = append(out, e.compileNodeRelationField(current, sourceTypes)...)
 		case *ast.InlineFragment:
 			fragmentTypes := sourceTypes
-			if current.TypeCondition != "" && current.TypeCondition != "NoteNode" {
+			if current.TypeCondition != "" && current.TypeCondition != "NoteNode" && current.TypeCondition != "Node" && current.TypeCondition != "Note" {
 				fragmentTypes = intersectStrings(sourceTypes, e.possibleConcreteTypes(current.TypeCondition))
 			}
-			out = append(out, e.compileNodeRelationSelections(current.SelectionSet, fragmentTypes)...)
+			out = append(out, e.compileNodeRelationSelectionsWithSeen(current.SelectionSet, fragmentTypes, seenFragments)...)
+		case *ast.FragmentSpread:
+			if seenFragments[current.Name] {
+				continue
+			}
+			fragment := e.fragments.ForName(current.Name)
+			if fragment == nil {
+				continue
+			}
+			fragmentTypes := sourceTypes
+			if fragment.TypeCondition != "" && fragment.TypeCondition != "NoteNode" && fragment.TypeCondition != "Node" && fragment.TypeCondition != "Note" {
+				fragmentTypes = intersectStrings(sourceTypes, e.possibleConcreteTypes(fragment.TypeCondition))
+			}
+			seenFragments[current.Name] = true
+			out = append(out, e.compileNodeRelationSelectionsWithSeen(fragment.SelectionSet, fragmentTypes, seenFragments)...)
+			delete(seenFragments, current.Name)
 		}
 	}
 	return out
@@ -122,6 +167,7 @@ func (e *executor) compileNodeRelationField(field *ast.Field, sourceTypes []stri
 			TargetTypes:    optionalSingle(loadType),
 			FirstPerSource: first,
 			Fields:         e.compileNodeFieldSelection(field.SelectionSet, targetTypes),
+			Hydrate:        noderead.HydrateOptions{NoteFields: e.compileNoteSelectionNeeds(field.SelectionSet, targetTypes, nil, nil)},
 			Children:       e.compileNodeRelationSelections(field.SelectionSet, targetTypes),
 		}}
 	}
@@ -137,14 +183,16 @@ func (e *executor) compileNodeRelationField(field *ast.Field, sourceTypes []stri
 		}
 		switch schemaField.Kind {
 		case ontoschema.FieldKindLink:
+			targetTypes := e.possibleConcreteTypes(schemaField.TypeName)
 			out = append(out, noderead.RelationSelection{
 				Name:              relationCacheName(schemaField.Name, e.relationFirst(field)),
 				FirstPerSource:    e.relationFirst(field),
 				SourceTypes:       []string{typeName},
 				RelationNames:     []string{schemaField.Name},
 				IncludeStructural: true,
-				Fields:            e.compileNodeFieldSelection(field.SelectionSet, e.possibleConcreteTypes(schemaField.TypeName)),
-				Children:          e.compileNodeRelationSelections(field.SelectionSet, e.possibleConcreteTypes(schemaField.TypeName)),
+				Fields:            e.compileNodeFieldSelection(field.SelectionSet, targetTypes),
+				Hydrate:           noderead.HydrateOptions{NoteFields: e.compileNoteSelectionNeeds(field.SelectionSet, targetTypes, nil, nil)},
+				Children:          e.compileNodeRelationSelections(field.SelectionSet, targetTypes),
 			})
 		case ontoschema.FieldKindNeighbor, ontoschema.FieldKindReverse:
 			selection, ok := noderead.RelationSelectionForField(e.schema, schemaField)
@@ -152,11 +200,13 @@ func (e *executor) compileNodeRelationField(field *ast.Field, sourceTypes []stri
 				continue
 			}
 			first := e.relationFirst(field)
+			targetTypes := e.possibleConcreteTypes(schemaField.TypeName)
 			selection.SourceTypes = []string{typeName}
 			selection.FirstPerSource = first
 			selection.Name = relationCacheName(schemaField.Name, first)
-			selection.Fields = e.compileNodeFieldSelection(field.SelectionSet, e.possibleConcreteTypes(schemaField.TypeName))
-			selection.Children = e.compileNodeRelationSelections(field.SelectionSet, e.possibleConcreteTypes(schemaField.TypeName))
+			selection.Fields = e.compileNodeFieldSelection(field.SelectionSet, targetTypes)
+			selection.Hydrate = noderead.HydrateOptions{NoteFields: e.compileNoteSelectionNeeds(field.SelectionSet, targetTypes, nil, nil)}
+			selection.Children = e.compileNodeRelationSelections(field.SelectionSet, targetTypes)
 			out = append(out, selection)
 		}
 	}
@@ -164,6 +214,10 @@ func (e *executor) compileNodeRelationField(field *ast.Field, sourceTypes []stri
 }
 
 func (e *executor) compileNodeFieldSelection(set ast.SelectionSet, sourceTypes []string) noderead.FieldSelection {
+	return e.compileNodeFieldSelectionWithSeen(set, sourceTypes, map[string]bool{})
+}
+
+func (e *executor) compileNodeFieldSelectionWithSeen(set ast.SelectionSet, sourceTypes []string, seenFragments map[string]bool) noderead.FieldSelection {
 	fields := noderead.FieldSelection{}
 	for _, selection := range set {
 		switch current := selection.(type) {
@@ -191,17 +245,29 @@ func (e *executor) compileNodeFieldSelection(set ast.SelectionSet, sourceTypes [
 						continue
 					}
 					fields.IncludeBuiltin = true
-					if schemaField.Kind == ontoschema.FieldKindSection {
-						fields.IncludeContent = true
-					}
 				}
 			}
 		case *ast.InlineFragment:
 			fragmentTypes := sourceTypes
-			if current.TypeCondition != "" && current.TypeCondition != "NoteNode" {
+			if current.TypeCondition != "" && current.TypeCondition != "NoteNode" && current.TypeCondition != "Node" && current.TypeCondition != "Note" {
 				fragmentTypes = intersectStrings(sourceTypes, e.possibleConcreteTypes(current.TypeCondition))
 			}
-			fields = mergeFieldSelections(fields, e.compileNodeFieldSelection(current.SelectionSet, fragmentTypes))
+			fields = mergeFieldSelections(fields, e.compileNodeFieldSelectionWithSeen(current.SelectionSet, fragmentTypes, seenFragments))
+		case *ast.FragmentSpread:
+			if seenFragments[current.Name] {
+				continue
+			}
+			fragment := e.fragments.ForName(current.Name)
+			if fragment == nil {
+				continue
+			}
+			fragmentTypes := sourceTypes
+			if fragment.TypeCondition != "" && fragment.TypeCondition != "NoteNode" && fragment.TypeCondition != "Node" && fragment.TypeCondition != "Note" {
+				fragmentTypes = intersectStrings(sourceTypes, e.possibleConcreteTypes(fragment.TypeCondition))
+			}
+			seenFragments[current.Name] = true
+			fields = mergeFieldSelections(fields, e.compileNodeFieldSelectionWithSeen(fragment.SelectionSet, fragmentTypes, seenFragments))
+			delete(seenFragments, current.Name)
 		}
 	}
 	fields.Names = normalizeStrings(fields.Names)
@@ -265,6 +331,16 @@ func (e *executor) possibleConcreteTypes(typeName string) []string {
 		sort.Strings(out)
 		return out
 	}
+	if typeName == "Node" {
+		out := make([]string, 0, len(e.schema.Types))
+		for name, typ := range e.schema.Types {
+			if typ != nil {
+				out = append(out, name)
+			}
+		}
+		sort.Strings(out)
+		return out
+	}
 	if _, ok := e.schema.Interfaces[typeName]; ok {
 		out := make([]string, 0)
 		for name := range e.schema.Types {
@@ -275,12 +351,25 @@ func (e *executor) possibleConcreteTypes(typeName string) []string {
 		sort.Strings(out)
 		return out
 	}
+	if typeName == "Note" {
+		out := make([]string, 0, len(e.schema.Types))
+		for name, typ := range e.schema.Types {
+			if typ != nil && typ.Role != ontoschema.TypeRoleEmbeddedNode {
+				out = append(out, name)
+			}
+		}
+		sort.Strings(out)
+		return out
+	}
 	return []string{typeName}
 }
 
 func intersectStrings(a, b []string) []string {
-	if len(a) == 0 {
+	if a == nil {
 		return cloneStrings(b)
+	}
+	if len(a) == 0 {
+		return []string{}
 	}
 	allowed := make(map[string]struct{}, len(b))
 	for _, value := range b {

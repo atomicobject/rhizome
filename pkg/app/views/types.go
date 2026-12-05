@@ -196,6 +196,9 @@ type ExecuteResponse struct {
 	// the current user, which no generation component covers, so the read
 	// cache never stores it.
 	CallerDependent bool `json:"-"`
+	// ValidationDependent says the source (such as a query recipe selecting
+	// validation or issueCount) reads the published validation snapshot.
+	ValidationDependent bool `json:"-"`
 }
 type ExecutionState struct {
 	Variant      string                  `json:"variant,omitempty"`
@@ -440,6 +443,7 @@ type SourceResult struct {
 	PushedConstraints   SourceConstraints     `json:"pushedConstraints,omitempty"`
 	ResidualConstraints SourceConstraints     `json:"residualConstraints,omitempty"`
 	Plan                ConstraintPlanSummary `json:"plan,omitempty"`
+	ValidationDependent bool                  `json:"-"`
 	indexedPredicates   []readmodel.FieldPredicate
 	indexedSort         []readmodel.FieldSort
 	indexedWarnings     []diag.Warning

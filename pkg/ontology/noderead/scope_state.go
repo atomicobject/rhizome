@@ -62,6 +62,37 @@ func (s *Scope) AssessmentsByPaths(ctx context.Context, pathsList []string) (map
 	return s.assessmentsByPathsLocked(ctx, pathsList)
 }
 
+// IssueAssessmentsByPaths returns cached ontology validation assessments only
+// for requested paths whose materialized has_issues flag is true (falling back
+// to full assessment loading when materialized flags are unavailable or stale).
+// Callers that only need field/relation issue checks skip decoding
+// assessment_json for healthy notes.
+func (s *Scope) IssueAssessmentsByPaths(ctx context.Context, pathsList []string) (map[string]*ontology.NoteAssessment, error) {
+	if s == nil || s.service == nil || s.service.Store == nil {
+		return map[string]*ontology.NoteAssessment{}, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	pathsList = normalizeStrings(pathsList)
+	if len(pathsList) == 0 {
+		return map[string]*ontology.NoteAssessment{}, nil
+	}
+	if err := s.ensureIssueFlagsLocked(ctx, pathsList); err != nil {
+		return nil, err
+	}
+	issuePaths := make([]string, 0)
+	for _, path := range pathsList {
+		if s.issueByPath[path] {
+			issuePaths = append(issuePaths, path)
+		}
+	}
+	if len(issuePaths) == 0 {
+		return map[string]*ontology.NoteAssessment{}, nil
+	}
+	return s.assessmentsByPathsLocked(ctx, issuePaths)
+}
+
 func (s *Scope) assessmentsByPathsLocked(ctx context.Context, pathsList []string) (map[string]*ontology.NoteAssessment, error) {
 	pathsList = normalizeStrings(pathsList)
 	missing := make([]string, 0, len(pathsList))

@@ -56,7 +56,9 @@ import (
 // casing differs from the schema on a case-insensitive root take their declared type.
 // v30: a wildcard path in a matches expression selects files by glob, including
 // exclusions such as notes AND NOT notes/private/**/*.md.
-const OntologyMaterializationVersion = 30
+// v31: section_neighbor edges record authored occurrence ordinals so indexed
+// outbound SUBTREE neighbors preserve authored source order.
+const OntologyMaterializationVersion = 31
 
 // ErrFutureOntologyMaterialization means the persisted ontology projection was
 // produced by a newer materializer than this binary understands.

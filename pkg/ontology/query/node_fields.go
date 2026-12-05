@@ -186,10 +186,22 @@ func (e *executor) resolveSectionField(ctx context.Context, node *noteRecord, fi
 	if node == nil {
 		return nil, true
 	}
-	sections, err := e.matchSectionsForField(ctx, node, field)
-	if err != nil {
-		e.addError(path, err.Error())
-		return nil, false
+	var sections []*sectionRecord
+	var err error
+	handledIndexed := false
+	if !e.readOverlayTouchesPath(node.Path) && e.sectionFieldReadsIndexOnly(node.TypeName, gqlField) {
+		sections, handledIndexed, err = e.matchIndexedSectionsForNoteField(ctx, node, field, gqlField.SelectionSet)
+		if err != nil {
+			e.addError(path, err.Error())
+			return nil, false
+		}
+	}
+	if !handledIndexed {
+		sections, err = e.matchSectionsForField(ctx, node, field)
+		if err != nil {
+			e.addError(path, err.Error())
+			return nil, false
+		}
 	}
 	if field.SectionRequired && len(sections) == 0 {
 		e.addError(path, fmt.Sprintf("required section %s.%s is missing", node.TypeName, field.Name))
@@ -376,10 +388,22 @@ func (e *executor) resolveSectionNodeField(ctx context.Context, node *sectionRec
 	}
 	switch schemaField.Kind {
 	case ontoschema.FieldKindSection:
-		matches, err := e.matchNestedSections(ctx, node, schemaField)
-		if err != nil {
-			e.addError(path, err.Error())
-			return nil, false
+		var matches []*sectionRecord
+		var err error
+		handledIndexed := false
+		if node.catalogNodeID != "" && node.Note != nil && !e.readOverlayTouchesPath(node.Note.Path) && e.sectionFieldReadsIndexOnly(node.TypeName, field) {
+			matches, handledIndexed, err = e.matchIndexedNestedSections(ctx, node, schemaField, field.SelectionSet)
+			if err != nil {
+				e.addError(path, err.Error())
+				return nil, false
+			}
+		}
+		if !handledIndexed {
+			matches, err = e.matchNestedSections(ctx, node, schemaField)
+			if err != nil {
+				e.addError(path, err.Error())
+				return nil, false
+			}
 		}
 		if schemaField.SectionRequired && len(matches) == 0 {
 			e.addError(path, fmt.Sprintf("required section %s.%s is missing", node.TypeName, field.Name))

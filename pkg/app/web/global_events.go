@@ -17,6 +17,10 @@ type GlobalEvent struct {
 	// Generation is the index generation read when the event was published,
 	// so it includes every write that preceded it (SPEC-0136 R4).
 	Generation string `json:"generation,omitempty"`
+	// ValidationGeneration is the validation generation read when the event
+	// was published, so validation-dependent readers can refresh without
+	// advancing the content index generation (SPEC-0136 R4).
+	ValidationGeneration string `json:"validationGeneration,omitempty"`
 }
 
 // NodeChangedEventData identifies the committed paths and read domains that
@@ -83,15 +87,16 @@ func (b *globalEventBroker) Subscribe() (<-chan GlobalEvent, func()) {
 }
 
 // Publish sends an event to all subscribers.
-func (b *globalEventBroker) Publish(kind string, data any, generation string) {
+func (b *globalEventBroker) Publish(kind string, data any, generation, validationGeneration string) {
 	if b == nil {
 		return
 	}
 	event := GlobalEvent{
-		ID:         fmt.Sprintf("g-%d", b.nextID.Add(1)),
-		Kind:       kind,
-		Data:       data,
-		Generation: generation,
+		ID:                   fmt.Sprintf("g-%d", b.nextID.Add(1)),
+		Kind:                 kind,
+		Data:                 data,
+		Generation:           generation,
+		ValidationGeneration: validationGeneration,
 	}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
@@ -113,7 +118,8 @@ func (s *Server) NotifyGlobalEvent(kind string, data any) {
 		s.invalidateFinderOnEvent(kind)
 	}
 	if s != nil && s.globalEvents != nil {
-		s.globalEvents.Publish(kind, data, s.IndexGeneration(context.Background()))
+		ctx := context.Background()
+		s.globalEvents.Publish(kind, data, s.IndexGeneration(ctx), s.ValidationGeneration(ctx))
 	}
 }
 

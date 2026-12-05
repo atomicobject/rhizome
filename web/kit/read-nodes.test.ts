@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { isString } from "../src/api/parse";
 import { graphQLRequestBody, jsonReply, withFakeFetch } from "../src/test/fakeFetch";
-import { responseGeneration, truncation } from "./index";
+import { inspectResponseValidationGeneration } from "./coverage";
+import { responseGeneration, responseValidationGeneration, truncation } from "./index";
 import { frameGeneration } from "./generation";
 import { NODES_BATCH_MAX, readNodes } from "./read-nodes";
 
@@ -10,11 +12,19 @@ const http = withFakeFetch();
 // A server that resolves `n<i>.md` and its alias `alias-<i>` to the same note,
 // answers at most `first` refs (default 50), and knows nothing called `missing`.
 // `at` names the generation of each answer, in request order.
-function serve(at: (request: number) => string | Promise<string> = () => "G1") {
+function serve(
+  at: (
+    request: number,
+  ) =>
+    | string
+    | { generation: string; validationGeneration?: string }
+    | Promise<string | { generation: string; validationGeneration?: string }> = () => "G1",
+) {
   let requests = 0;
 
   http.on("POST", "/api/v1/graphql", async (request) => {
-    const generation = await at(requests++);
+    const stamp = await at(requests++);
+    const extensions = isString(stamp) ? { generation: stamp } : stamp;
     const { variables } = graphQLRequestBody(request);
     const refs = refsOf(variables);
     const first = Number(variables?.first ?? 50);
@@ -40,7 +50,7 @@ function serve(at: (request: number) => string | Promise<string> = () => "G1") {
 
     return jsonReply({
       data: { nodes: { items, pageInfo: { truncated: refs.length > first } } },
-      extensions: { generation },
+      extensions,
     });
   });
 }
@@ -149,6 +159,34 @@ describe("readNodes", () => {
     ]);
     expect(result.nodes).toHaveLength(201);
     expect(responseGeneration(result)).toBe("G6");
+    frameGeneration.stop();
+  });
+
+  it("preserves validationGeneration when all batches agree", async () => {
+    serve(() => ({ generation: "G7", validationGeneration: "V3" }));
+    const result = await readNodes<{ path: string }>(refs(201), "... on Note { path }");
+
+    expect(responseGeneration(result)).toBe("G7");
+    expect(responseValidationGeneration(result)).toBe("V3");
+    frameGeneration.stop();
+  });
+
+  it("marks validationGeneration conflict when multi-batch reads remain torn", async () => {
+    let call = 0;
+
+    serve(() => {
+      call += 1;
+
+      return { generation: "G7", validationGeneration: call === 1 ? "V1" : "V2" };
+    });
+    const result = await readNodes<{ path: string }>(refs(201), "... on Note { path }");
+
+    expect(responseGeneration(result)).toBe("G7");
+    expect(responseValidationGeneration(result)).toBeUndefined();
+    expect(inspectResponseValidationGeneration(result)).toEqual({
+      value: undefined,
+      conflict: true,
+    });
     frameGeneration.stop();
   });
 });

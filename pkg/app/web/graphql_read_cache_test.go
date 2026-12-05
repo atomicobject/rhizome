@@ -6,12 +6,19 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/atomicobject/rhizome/internal/testkit"
+	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/atomicobject/rhizome/pkg/sqliteutil"
+	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
@@ -28,10 +35,11 @@ func newGraphQLReadCacheServer(t *testing.T) (*Server, fixtureVault) {
 }
 
 type graphQLReply struct {
-	status     int
-	generation string
-	body       []byte
-	decoded    map[string]any
+	status               int
+	generation           string
+	validationGeneration string
+	body                 []byte
+	decoded              map[string]any
 }
 
 func postGraphQL(t *testing.T, srv *Server, payload map[string]any) graphQLReply {
@@ -44,7 +52,12 @@ func postGraphQL(t *testing.T, srv *Server, payload map[string]any) graphQLReply
 	req.Header.Set("Content-Type", "application/json")
 	res := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(res, req)
-	reply := graphQLReply{status: res.Code, generation: res.Header().Get(GenerationHeader), body: res.Body.Bytes()}
+	reply := graphQLReply{
+		status:               res.Code,
+		generation:           res.Header().Get(GenerationHeader),
+		validationGeneration: res.Header().Get(ValidationGenerationHeader),
+		body:                 res.Body.Bytes(),
+	}
 	_ = json.Unmarshal(reply.body, &reply.decoded)
 	return reply
 }
@@ -59,6 +72,16 @@ func replyGeneration(t *testing.T, reply graphQLReply) string {
 	return generation
 }
 
+func replyValidationGeneration(t *testing.T, reply graphQLReply) string {
+	t.Helper()
+	extensions, ok := reply.decoded["extensions"].(map[string]any)
+	require.True(t, ok, string(reply.body))
+	generation, _ := extensions["validationGeneration"].(string)
+	require.NotEmpty(t, generation)
+	require.Equal(t, reply.validationGeneration, generation, "header and extensions carry the same validationGeneration")
+	return generation
+}
+
 const planQuery = `query { node(ref: "specs/100-demo/plan.md") { path title } }`
 
 func TestGraphQLReadCacheServesARepeatAtOneGenerationAndRereadsAfterAWrite(t *testing.T) {
@@ -68,6 +91,8 @@ func TestGraphQLReadCacheServesARepeatAtOneGenerationAndRereadsAfterAWrite(t *te
 
 	first := postGraphQL(t, srv, payload)
 	require.Equal(t, http.StatusOK, first.status, string(first.body))
+	require.Empty(t, first.validationGeneration, "non-validation query must not set validation header")
+	require.NotContains(t, first.decoded["extensions"], "validationGeneration")
 	second := postGraphQL(t, srv, payload)
 	require.Equal(t, first.body, second.body)
 	require.Equal(t, replyGeneration(t, first), replyGeneration(t, second))
@@ -75,9 +100,8 @@ func TestGraphQLReadCacheServesARepeatAtOneGenerationAndRereadsAfterAWrite(t *te
 	require.EqualValues(t, 1, stats.Executions)
 	require.EqualValues(t, 1, stats.Hits)
 
-	// A write that changes nothing the query reads still moves the generation.
-	_, err := fixture.intelStore.SetValidationRunning(context.Background())
-	require.NoError(t, err)
+	// A content write that changes nothing the query reads still moves the generation.
+	require.NoError(t, fixture.intelStore.ReplaceGraphDocScores(context.Background(), nil))
 	third := postGraphQL(t, srv, payload)
 	require.NotEqual(t, replyGeneration(t, first), replyGeneration(t, third))
 	require.Equal(t, first.decoded["data"], third.decoded["data"])
@@ -149,8 +173,7 @@ func (r *writingNoteReader) GetModTime(vault obsidian.VaultDefinition, path stri
 func TestGraphQLReadCacheDoesNotStoreAReadThatAPublishOverlapped(t *testing.T) {
 	srv, fixture := newGraphQLReadCacheServer(t)
 	reader := &writingNoteReader{NoteReader: &obsidian.Note{}, write: func() {
-		_, err := fixture.intelStore.SetValidationRunning(context.Background())
-		require.NoError(t, err)
+		require.NoError(t, fixture.intelStore.ReplaceGraphDocScores(context.Background(), nil))
 	}}
 	srv.noteReader = reader
 	hash := readQueryHash("graphql", planQuery, "")
@@ -184,4 +207,221 @@ func TestGraphQLReadCacheClassifiesEveryQueryRoot(t *testing.T) {
 		require.True(t, graphQLCoveredOntologyFields[field.Name] != graphQLCallerDependentFields[field.Name],
 			"ontology field %q must be either covered or caller-dependent", field.Name)
 	}
+}
+
+func TestGraphQLReadCacheDecouplesValidationAndContentQueries(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	ctx := t.Context()
+
+	contentQuery := `query { plan(first: 10) { path title } }`
+	validationRootQuery := `query { validation { status generation publishedGeneration issueCount } }`
+	issueCountQuery := `query { plan(first: 10) { path title issueCount } }`
+
+	contentHash := readQueryHash("graphql", contentQuery, "")
+	valRootHash := readQueryHash("graphql", validationRootQuery, "")
+	issueHash := readQueryHash("graphql", issueCountQuery, "")
+
+	// Warm all three queries and verify repeats hit.
+	c1 := postGraphQL(t, srv, map[string]any{"query": contentQuery})
+	require.Equal(t, http.StatusOK, c1.status, string(c1.body))
+	require.Empty(t, c1.validationGeneration)
+	require.NotContains(t, c1.decoded["extensions"], "validationGeneration")
+	c2 := postGraphQL(t, srv, map[string]any{"query": contentQuery})
+	require.Equal(t, c1.body, c2.body)
+	require.EqualValues(t, 1, srv.reads.Metrics().Queries[contentHash].Hits)
+
+	v1 := postGraphQL(t, srv, map[string]any{"query": validationRootQuery})
+	require.Equal(t, http.StatusOK, v1.status, string(v1.body))
+	valGen1 := replyValidationGeneration(t, v1)
+	v2 := postGraphQL(t, srv, map[string]any{"query": validationRootQuery})
+	require.Equal(t, v1.body, v2.body)
+	require.EqualValues(t, 1, srv.reads.Metrics().Queries[valRootHash].Hits)
+
+	i1 := postGraphQL(t, srv, map[string]any{"query": issueCountQuery})
+	require.Equal(t, http.StatusOK, i1.status, string(i1.body))
+	require.Equal(t, valGen1, replyValidationGeneration(t, i1))
+	i2 := postGraphQL(t, srv, map[string]any{"query": issueCountQuery})
+	require.Equal(t, i1.body, i2.body)
+	require.EqualValues(t, 1, srv.reads.Metrics().Queries[issueHash].Hits)
+
+	// 1) SetValidationRunning moves ValidationGeneration without moving
+	// IndexGeneration: contentQuery stays cached, validation queries miss.
+	gen, err := fixture.intelStore.SetValidationRunning(ctx)
+	require.NoError(t, err)
+	c3 := postGraphQL(t, srv, map[string]any{"query": contentQuery})
+	require.Equal(t, replyGeneration(t, c1), replyGeneration(t, c3))
+	require.EqualValues(t, 1, srv.reads.Metrics().Queries[contentHash].Executions, "SetValidationRunning must not evict content queries")
+	require.EqualValues(t, 2, srv.reads.Metrics().Queries[contentHash].Hits)
+
+	v3 := postGraphQL(t, srv, map[string]any{"query": validationRootQuery})
+	valGen2 := replyValidationGeneration(t, v3)
+	require.NotEqual(t, valGen1, valGen2)
+	require.EqualValues(t, 2, srv.reads.Metrics().Queries[valRootHash].Executions)
+
+	i3 := postGraphQL(t, srv, map[string]any{"query": issueCountQuery})
+	require.Equal(t, valGen2, replyValidationGeneration(t, i3))
+	require.EqualValues(t, 2, srv.reads.Metrics().Queries[issueHash].Executions)
+
+	// 2) Cross-process PublishValidationSnapshot (second store handle) updates
+	// published_generation without incrementing generation: validation queries
+	// must invalidate and observe the newly published issueCount, while
+	// contentQuery stays cached!
+	other, err := semdb.Open(filepath.Join(fixture.root, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = other.Close() })
+	published, err := other.PublishValidationSnapshot(ctx, semdb.ValidationSnapshot{
+		VaultIdentity:     "test-vault",
+		Generation:        gen,
+		Scope:             "vault",
+		SelectedChecks:    []string{"ontology"},
+		Completion:        semdb.ValidationCompletionComplete,
+		IssueCount:        1,
+		AffectedFileCount: 1,
+		AffectedNoteCount: 1,
+		Checks:            []semdb.ValidationCheckSnapshot{{Check: "ontology", Outcome: semdb.ValidationCheckOutcomeCompleted}},
+		Diagnostics: []semdb.ValidationDiagnostic{{
+			IssueKey:          "plan-issue-1",
+			Check:             "ontology",
+			Code:              "missing_field",
+			Message:           "plan issue",
+			PrimaryPath:       "specs/100-demo/plan.md",
+			AffectedPaths:     []string{"specs/100-demo/plan.md"},
+			AffectedNotePaths: []string{"specs/100-demo/plan.md"},
+		}},
+	})
+	require.NoError(t, err)
+	require.True(t, published)
+
+	c4 := postGraphQL(t, srv, map[string]any{"query": contentQuery})
+	require.Equal(t, replyGeneration(t, c1), replyGeneration(t, c4))
+	require.EqualValues(t, 1, srv.reads.Metrics().Queries[contentHash].Executions, "PublishValidationSnapshot must not evict content queries")
+	require.EqualValues(t, 3, srv.reads.Metrics().Queries[contentHash].Hits)
+
+	v4 := postGraphQL(t, srv, map[string]any{"query": validationRootQuery})
+	valGen3 := replyValidationGeneration(t, v4)
+	require.NotEqual(t, valGen2, valGen3)
+	require.EqualValues(t, 3, srv.reads.Metrics().Queries[valRootHash].Executions)
+	require.EqualValues(t, 1, replyData(t, v4)["validation"].(map[string]any)["issueCount"])
+
+	i4 := postGraphQL(t, srv, map[string]any{"query": issueCountQuery})
+	require.Equal(t, valGen3, replyValidationGeneration(t, i4))
+	require.EqualValues(t, 3, srv.reads.Metrics().Queries[issueHash].Executions)
+	plans := replyData(t, i4)["plan"].([]any)
+	require.Len(t, plans, 1)
+	require.EqualValues(t, 1, plans[0].(map[string]any)["issueCount"])
+
+	// 3) MarkPublishedValidationStale invalidates validation queries, not contentQuery.
+	_, err = fixture.intelStore.MarkPublishedValidationStale(ctx, "stale")
+	require.NoError(t, err)
+	c5 := postGraphQL(t, srv, map[string]any{"query": contentQuery})
+	require.Equal(t, replyGeneration(t, c1), replyGeneration(t, c5))
+	require.EqualValues(t, 1, srv.reads.Metrics().Queries[contentHash].Executions)
+	require.EqualValues(t, 4, srv.reads.Metrics().Queries[contentHash].Hits)
+
+	v5 := postGraphQL(t, srv, map[string]any{"query": validationRootQuery})
+	require.NotEqual(t, valGen3, replyValidationGeneration(t, v5))
+	require.EqualValues(t, 4, srv.reads.Metrics().Queries[valRootHash].Executions)
+
+	i5 := postGraphQL(t, srv, map[string]any{"query": issueCountQuery})
+	require.NotEqual(t, valGen3, replyValidationGeneration(t, i5))
+	require.EqualValues(t, 4, srv.reads.Metrics().Queries[issueHash].Executions)
+
+	// 4) An open validation write bypasses validation queries without bypassing
+	// non-validation content queries!
+	locker := openFixtureDB(t, fixture, sqliteutil.TxLockImmediate)
+	tx, err := locker.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	valDone := make(chan error, 1)
+	go func() {
+		_, err := fixture.intelStore.SetValidationRunning(context.Background())
+		valDone <- err
+	}()
+	require.Eventually(t, func() bool { return semdb.ValidationWritesOpen(semdb.ValidationWriteSequence()) }, 10*time.Second, time.Millisecond)
+	require.False(t, semdb.WritesOpen(semdb.WriteSequence()), "open validation write must not mark content writes open")
+
+	c6 := postGraphQL(t, srv, map[string]any{"query": contentQuery})
+	require.Equal(t, http.StatusOK, c6.status)
+	require.EqualValues(t, 5, srv.reads.Metrics().Queries[contentHash].Hits, "content query still hits cache during open validation write")
+	require.Zero(t, srv.reads.Metrics().Queries[contentHash].Bypasses)
+
+	v6 := postGraphQL(t, srv, map[string]any{"query": validationRootQuery})
+	require.Equal(t, http.StatusOK, v6.status)
+	require.EqualValues(t, 1, srv.reads.Metrics().Queries[valRootHash].Bypasses, "validation query bypasses cache during open validation write")
+
+	require.NoError(t, tx.Rollback())
+	require.NoError(t, <-valDone)
+	require.False(t, semdb.ValidationWritesOpen(semdb.ValidationWriteSequence()))
+}
+
+func TestGraphQLReadCacheCachesRecordAndIndexBackedSectionQueries(t *testing.T) {
+	fx := buildWebScaleBenchFixture(t, 5)
+	srv := fx.server
+
+	// RECORD embedded-node root query hits the server read cache.
+	recordQuery := `{ modelEntity(first: 5000) { id path title name tier updatedAt } }`
+	recordHash := readQueryHash("graphql", recordQuery, "")
+	r1 := postGraphQL(t, srv, map[string]any{"query": recordQuery})
+	require.Equal(t, http.StatusOK, r1.status, string(r1.body))
+	require.NotEmpty(t, replyData(t, r1)["modelEntity"])
+	r2 := postGraphQL(t, srv, map[string]any{"query": recordQuery})
+	require.Equal(t, r1.body, r2.body)
+	require.EqualValues(t, 1, srv.reads.Metrics().Queries[recordHash].Executions)
+	require.EqualValues(t, 1, srv.reads.Metrics().Queries[recordHash].Hits)
+
+	// RECORD selecting note-file fields (content / children) still bypasses cache.
+	for _, bypassQuery := range []string{
+		`{ modelEntity(first: 10) { id content } }`,
+		`{ modelEntity(first: 10) { id children { path } } }`,
+	} {
+		h := readQueryHash("graphql", bypassQuery, "")
+		for range 2 {
+			replyData(t, postGraphQL(t, srv, map[string]any{"query": bypassQuery}))
+		}
+		require.EqualValues(t, 2, srv.reads.Metrics().Queries[h].Bypasses, bypassQuery)
+		require.Zero(t, srv.reads.Metrics().Queries[h].Hits, bypassQuery)
+	}
+
+	// Index-backed Markdown section query with authored scalar and outbound
+	// SUBTREE @neighbors hits the server read cache.
+	sectionQuery := `{ claimNote(first: 5000) { path title status sourcesSection { title confidence sources { path title } } } }`
+	sectionHash := readQueryHash("graphql", sectionQuery, "")
+	s1 := postGraphQL(t, srv, map[string]any{"query": sectionQuery})
+	require.Equal(t, http.StatusOK, s1.status, string(s1.body))
+	require.NotEmpty(t, replyData(t, s1)["claimNote"])
+	s2 := postGraphQL(t, srv, map[string]any{"query": sectionQuery})
+	require.Equal(t, s1.body, s2.body)
+	require.EqualValues(t, 1, srv.reads.Metrics().Queries[sectionHash].Executions)
+	require.EqualValues(t, 1, srv.reads.Metrics().Queries[sectionHash].Hits)
+
+	// Section queries selecting content, children, or level still bypass cache.
+	for _, bypassQuery := range []string{
+		`{ claimNote(first: 10) { path sourcesSection { title content } } }`,
+		`{ claimNote(first: 10) { path sourcesSection { title level } } }`,
+		`{ claimNote(first: 10) { path sourcesSection { title children { title } } } }`,
+	} {
+		h := readQueryHash("graphql", bypassQuery, "")
+		for range 2 {
+			replyData(t, postGraphQL(t, srv, map[string]any{"query": bypassQuery}))
+		}
+		require.EqualValues(t, 2, srv.reads.Metrics().Queries[h].Bypasses, bypassQuery)
+		require.Zero(t, srv.reads.Metrics().Queries[h].Hits, bypassQuery)
+	}
+
+	// Inbound SUBTREE @neighbors on a Section still bypasses cache.
+	schemaFile := filepath.Join(srv.cfg.VaultPath, ".rhizome", "ontology", "schema.graphql")
+	rawSchema, err := os.ReadFile(schemaFile)
+	require.NoError(t, err)
+	updatedSchema := string(rawSchema) + "\ntype InboundSection implements Section {\n  backRefs: [SourceDoc!] @neighbors(direction: INBOUND, type: \"SourceDoc\", scope: SUBTREE)\n}\n"
+	updatedSchema = strings.Replace(updatedSchema, "  sourcesSection: SourcesSection @contains(level: H2, heading: \"Sources\")\n", "  sourcesSection: SourcesSection @contains(level: H2, heading: \"Sources\")\n  inboundSection: InboundSection @contains(level: H2, heading: \"Sources\")\n", 1)
+	require.NoError(t, os.WriteFile(schemaFile, []byte(updatedSchema), 0o644))
+	_, err = ontologytest.Publish(t.Context(), testkit.NoteMetadataIndexer(t), srv.cfg.VaultDef, &obsidian.Note{}, fx.store)
+	require.NoError(t, err)
+
+	inboundQuery := `{ claimNote(first: 10) { path inboundSection { title backRefs { path } } } }`
+	inboundHash := readQueryHash("graphql", inboundQuery, "")
+	for range 2 {
+		replyData(t, postGraphQL(t, srv, map[string]any{"query": inboundQuery}))
+	}
+	require.EqualValues(t, 2, srv.reads.Metrics().Queries[inboundHash].Bypasses)
+	require.Zero(t, srv.reads.Metrics().Queries[inboundHash].Hits)
 }

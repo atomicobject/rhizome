@@ -31,12 +31,15 @@ type StatusResponse struct {
 	UpdatedAt  time.Time            `json:"updatedAt"`
 	// Generation is the opaque index generation (SPEC-0136 R4); compare
 	// values for equality only.
-	Generation  string                `json:"generation"`
-	Ready       bool                  `json:"ready"`
-	ReadyReason string                `json:"readyReason,omitempty"`
-	IndexState  string                `json:"indexState"`
-	IndexError  string                `json:"indexError,omitempty"`
-	Live        *bootstrap.LiveHealth `json:"live,omitempty"`
+	Generation string `json:"generation"`
+	// ValidationGeneration is the opaque validation generation (SPEC-0136 R4);
+	// compare values for equality only.
+	ValidationGeneration string                `json:"validationGeneration,omitempty"`
+	Ready                bool                  `json:"ready"`
+	ReadyReason          string                `json:"readyReason,omitempty"`
+	IndexState           string                `json:"indexState"`
+	IndexError           string                `json:"indexError,omitempty"`
+	Live                 *bootstrap.LiveHealth `json:"live,omitempty"`
 }
 
 type ValidationStatusInfo struct {

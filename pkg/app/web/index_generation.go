@@ -20,32 +20,32 @@ import (
 // and invocation responses (SPEC-0136 R4).
 const GenerationHeader = "Rhizome-Generation"
 
+// ValidationGenerationHeader carries the validation generation on responses
+// whose data depends on validation state (SPEC-0136 R4).
+const ValidationGenerationHeader = "Rhizome-Validation-Generation"
+
 // indexGenerationState holds the parts of the index generation that do not
-// change per request: the process epoch, the config component for servers
-// without a live runtime, the validation generation memoized per writes
-// component, and the connection that reads the store's data version.
+// change per request: the process epoch and the config component for servers
+// without a live runtime.
 type indexGenerationState struct {
 	once         sync.Once
 	epoch        string
 	staticConfig string
-
-	mu               sync.Mutex
-	validationWrites string
-	validation       string
 }
 
 // IndexGeneration returns the opaque index generation
-// `epoch.writes.schema.views.validation.config` (SPEC-0136 R4). Two values are
-// compared for equality only. Every component is read before the caller
-// executes its read, so data read afterwards is at least as new as the value.
+// `epoch.writes.schema.views.config` (SPEC-0136 R4). Two values are compared
+// for equality only. Every component is read before the caller executes its
+// read, so data read afterwards is at least as new as the value. Validation
+// writes and embedding passes never move IndexGeneration.
 func (s *Server) IndexGeneration(ctx context.Context) string {
 	generation, _ := s.indexGeneration(ctx)
 	return generation
 }
 
 // indexGeneration also reports whether reads at the generation may use the
-// read cache: not while a store write is open, and not when the store's write
-// generation could not be read.
+// read cache: not while a content store write is open, and not when the
+// store's write generation could not be read.
 func (s *Server) indexGeneration(ctx context.Context) (string, bool) {
 	state := &s.generation
 	state.once.Do(func() {
@@ -55,7 +55,33 @@ func (s *Server) indexGeneration(ctx context.Context) (string, bool) {
 		state.staticConfig = configFilesHash(s.cfg.VaultPath)
 	})
 	writes, cacheable := s.writesGeneration(ctx)
-	return fmt.Sprintf("%s.%s.%s.%s.%s.%s", state.epoch, writes, s.schemaGeneration(), s.viewsGeneration(), s.validationGeneration(ctx, writes), s.configGeneration()), cacheable
+	return fmt.Sprintf("%s.%s.%s.%s.%s", state.epoch, writes, s.schemaGeneration(), s.viewsGeneration(), s.configGeneration()), cacheable
+}
+
+// ValidationGeneration returns the opaque validation generation token
+// (SPEC-0136 R4). Two values are compared for equality only.
+func (s *Server) ValidationGeneration(ctx context.Context) string {
+	generation, _ := s.validationGenerationToken(ctx)
+	return generation
+}
+
+// validationGenerationToken combines this process's validation write sequence
+// with validation_state's persisted revision (run generation, published
+// generation, status, finished_at, and error/result digest), so in-process and
+// cross-process runs, error transitions, snapshot publications, and
+// invalidations are all witnessed. Reads are not cacheable while a validation
+// write is open or when the store state cannot be read.
+func (s *Server) validationGenerationToken(ctx context.Context) (string, bool) {
+	sequence := semdb.ValidationWriteSequence()
+	store := s.runtime.Intel()
+	if store == nil {
+		return fmt.Sprintf("%x-0-0", sequence), !semdb.ValidationWritesOpen(sequence)
+	}
+	rev, err := store.ValidationStateRevision(ctx)
+	if err != nil {
+		return fmt.Sprintf("%x-unwitnessed", sequence), false
+	}
+	return fmt.Sprintf("%x-%s", sequence, rev), !semdb.ValidationWritesOpen(sequence)
 }
 
 // writesGeneration combines this process's write sequence with the store's
@@ -83,6 +109,12 @@ func setGenerationHeader(w http.ResponseWriter, generation string) {
 	w.Header().Set(GenerationHeader, generation)
 }
 
+func setValidationGenerationHeader(w http.ResponseWriter, generation string) {
+	if generation != "" {
+		w.Header().Set(ValidationGenerationHeader, generation)
+	}
+}
+
 func (s *Server) schemaGeneration() string {
 	defs, err := s.ontologyDefinitions()
 	switch {
@@ -107,34 +139,6 @@ func (s *Server) viewsGeneration() string {
 	hash := fnv.New64a()
 	_, _ = hash.Write([]byte(*stamp))
 	return fmt.Sprintf("%x", hash.Sum64())
-}
-
-// validationGeneration reads the validation run counter only when the writes
-// component moved, since the counter changes only through store writes. The
-// read runs without the lock; a value read after writes is at least as new
-// as writes, and every later write moves writes.
-func (s *Server) validationGeneration(ctx context.Context, writes string) string {
-	state := &s.generation
-	state.mu.Lock()
-	if state.validationWrites == writes && state.validation != "" {
-		value := state.validation
-		state.mu.Unlock()
-		return value
-	}
-	state.mu.Unlock()
-	store := s.runtime.Intel()
-	if store == nil {
-		return "0"
-	}
-	generation, err := store.ValidationGeneration(ctx)
-	if err != nil {
-		return "error"
-	}
-	value := fmt.Sprintf("%d", generation)
-	state.mu.Lock()
-	state.validationWrites, state.validation = writes, value
-	state.mu.Unlock()
-	return value
 }
 
 func (s *Server) configGeneration() string {
