@@ -51,10 +51,10 @@ func estimateProjectionBytes(key string, projection Projection) int {
 	}
 	facts := projection.Facts
 	if facts.Structure != nil {
-		size += 128
+		size += 128 + len(facts.Structure.Root)
 		for i := range facts.Structure.Owners {
 			o := &facts.Structure.Owners[i]
-			size += 256 + len(o.Collection) + len(o.Address)
+			size += 256 + len(o.Key) + len(o.Parent) + len(o.Collection) + len(o.Address)
 			size += len(o.OwnRanges) * 16
 			for j := range o.Properties {
 				size += 128 + len(o.Properties[j].Key) + len(o.Properties[j].Source)

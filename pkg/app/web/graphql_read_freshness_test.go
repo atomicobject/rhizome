@@ -482,13 +482,16 @@ variants:
 	require.NoError(t, err)
 	key := readCacheKey(gen, "view", "plans-issues-view", string(encoded), "false")
 
-	// Seed an in-flight entry stamped with an older validation generation V1.
+	// Seed an in-flight entry stamped with an older validation generation V1,
+	// and wait until the caller deterministically joins it before releasing.
 	flight := &readFlight{done: make(chan struct{})}
 	srv.reads.mu.Lock()
 	srv.reads.flights[key] = flight
 	srv.reads.mu.Unlock()
+	released := make(chan struct{})
 	go func() {
-		time.Sleep(15 * time.Millisecond)
+		defer close(released)
+		waitForJoins(t, srv.reads, readQueryHash("view", "plans-issues-view"), 1)
 		flight.body = []byte(`{"stale":true}`)
 		flight.meta = "stale-val-gen-v1"
 		srv.reads.mu.Lock()
@@ -498,6 +501,7 @@ variants:
 	}()
 
 	body, respValGen, err := srv.cachedViewExecution(t.Context(), gen, true, "plans-issues-view", req)
+	<-released
 	require.NoError(t, err)
 	require.NotEqual(t, "stale-val-gen-v1", respValGen, "caller must not receive older joined validation generation")
 	require.NotContains(t, string(body), `"stale":true`, "caller must rerun to get fresh validation-dependent view data")

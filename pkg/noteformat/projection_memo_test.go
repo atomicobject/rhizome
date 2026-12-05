@@ -162,6 +162,16 @@ func TestProjectionMemoByteBudgetEvictionAndOversizedSkip(t *testing.T) {
 	})
 	_, ok = memo.get("huge-title")
 	require.False(t, ok, "entry with oversized Title must not bypass byte budget")
+
+	memo.put("huge-owner-key", Projection{
+		Facts: ProjectionFacts{
+			Structure: &StructureFacts{
+				Owners: []OwnerFact{{Key: OwnerKey(strings.Repeat("k", 8192))}},
+			},
+		},
+	})
+	_, ok = memo.get("huge-owner-key")
+	require.False(t, ok, "entry with oversized OwnerFact.Key must not bypass byte budget")
 	_, ok = memo.get("k1")
 	require.True(t, ok)
 }
