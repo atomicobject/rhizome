@@ -27,12 +27,13 @@ func (s *Service) RefreshWithResult(ctx context.Context) (RefreshResult, error) 
 }
 
 // HasPendingWork reports whether a Refresh could find work: the cache is not
-// ready, is stale, has a recrawl in flight, holds dirty paths, or has completed
-// more recrawls than seenRecrawls (the caller's last RefreshResult.Recrawls).
+// ready (and not already running its initial crawl), is stale, has a recrawl in
+// flight, holds dirty paths, or has completed more recrawls than seenRecrawls
+// (the caller's last RefreshResult.Recrawls).
 func (s *Service) HasPendingWork(seenRecrawls uint64) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return !s.ready || s.stale || s.recrawling || len(s.dirty) > 0 || s.recrawls > seenRecrawls
+	return (!s.ready && !s.crawling) || s.stale || s.recrawling || len(s.dirty) > 0 || s.recrawls > seenRecrawls
 }
 
 // recrawlStateLocked reports recrawl progress into result. Callers hold s.mu.

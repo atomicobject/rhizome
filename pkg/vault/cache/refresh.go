@@ -6,6 +6,7 @@ import (
 	"context"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/vault/assetroots"
+	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 	"os"
 	"path/filepath"
 	"sort"
@@ -40,7 +41,14 @@ func (s *Service) refresh(ctx context.Context) (result RefreshResult, err error)
 		// that completed crawl as a resync to this caller; otherwise a cold live
 		// watcher sees an empty result and exits without ownership discovery.
 		err := s.EnsureReady(ctx)
-		return RefreshResult{Resynced: err == nil}, err
+		if err != nil {
+			return RefreshResult{}, err
+		}
+		res := RefreshResult{Resynced: true}
+		s.mu.RLock()
+		s.recrawlStateLocked(&res)
+		s.mu.RUnlock()
+		return res, nil
 	}
 
 	// Snapshot mutable state so we can release the lock while touching disk.
@@ -277,7 +285,7 @@ func isInternalFreshnessPath(rel string) bool {
 	case assetroots.IsAssetPath(rel, assetroots.Ontology) && filepath.Ext(rel) == ".graphql":
 		return true
 	case assetroots.IsAssetPath(rel, assetroots.Recipes):
-		return filepath.Ext(rel) == ".yaml" || filepath.Ext(rel) == ".yml"
+		return watchhub.IsRecipeFile(rel)
 	default:
 		return false
 	}

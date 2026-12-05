@@ -6,6 +6,7 @@ import (
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
@@ -84,11 +85,26 @@ func (r NodeRef) IsZero() bool {
 	return strings.TrimSpace(r.NotePath) == ""
 }
 
+type preparedSchemaKey struct {
+	schema *ontoschema.Schema
+	hash   string
+}
+
+// documentSnapshotMemo holds lazily computed root and prepared-document caches
+// for a DocumentSnapshot. Stored behind a pointer so shallow copies (such as
+// edit-session fingerprint overrides) never copy a mutex value.
+type documentSnapshotMemo struct {
+	mu          sync.Mutex
+	root        *RootDocumentSnapshot
+	preparedKey preparedSchemaKey
+	prepared    *PreparedDocument
+}
+
 // DocumentSnapshot preserves the raw markdown plus the syntax ranges needed to
 // project and minimally edit ontology-backed nodes.
 type DocumentSnapshot struct {
 	structure            *noteformat.StructureFacts
-	root                 *RootDocumentSnapshot
+	memo                 *documentSnapshotMemo
 	NotePath             string
 	Content              string
 	Frontmatter          map[string]any
@@ -186,8 +202,12 @@ type projectionResolver struct {
 	sectionTypeByID  map[string]string
 	parentIDByID     map[string]string
 	propertyCaseByID map[string]ontoschema.PropertyCase
+	// fingerprintMu guards sourceSpanFingerprintByID for concurrent readers sharing a PreparedDocument.
+	fingerprintMu sync.RWMutex
 	// sourceSpanFingerprintByID keeps recursive parent identity lookup linear.
 	sourceSpanFingerprintByID map[string]string
+	// sourceSpansOnce builds sourceSpansByStructural once on first structural lookup.
+	sourceSpansOnce sync.Once
 	// sourceSpansByStructural makes relocation and ambiguity checks linear per snapshot.
 	sourceSpansByStructural map[string][]*MarkdownSourceSpan
 }
@@ -250,7 +270,7 @@ func ProjectNodeFromSnapshot(snapshot *DocumentSnapshot, schema *ontoschema.Sche
 	if schema == nil {
 		return nil, fmt.Errorf("ontology schema is required")
 	}
-	prepared, err := prepareMarkdownSnapshot(snapshot, schema)
+	prepared, err := preparedForSnapshotRead(snapshot, schema)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +288,7 @@ func ProjectBoundNodeFromSnapshot(snapshot *DocumentSnapshot, schema *ontoschema
 	if schema == nil {
 		return nil, fmt.Errorf("ontology schema is required")
 	}
-	prepared, err := prepareMarkdownSnapshot(snapshot, schema)
+	prepared, err := preparedForSnapshotRead(snapshot, schema)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +304,7 @@ func ProjectNodesFromSnapshot(snapshot *DocumentSnapshot, schema *ontoschema.Sch
 	if schema == nil {
 		return nil, fmt.Errorf("ontology schema is required")
 	}
-	prepared, err := prepareMarkdownSnapshot(snapshot, schema)
+	prepared, err := preparedForSnapshotRead(snapshot, schema)
 	if err != nil {
 		return nil, err
 	}
@@ -308,11 +328,14 @@ func GlobalSourceNodeRefsFromSnapshot(snapshot *DocumentSnapshot, schema *ontosc
 	if schema == nil {
 		return nil, fmt.Errorf("ontology schema is required")
 	}
-	resolver, err := newProjectionResolver(snapshot, schema)
+	prepared, err := sharedPreparedMarkdownSnapshot(snapshot, schema)
 	if err != nil {
 		return nil, err
 	}
-	return resolver.globalSourceNodeRefs(), nil
+	if prepared.markdown == nil {
+		return nil, nil
+	}
+	return prepared.markdown.globalSourceNodeRefs(), nil
 }
 
 func (r *projectionResolver) globalSourceNodeRefs() []NodeRef {
@@ -342,11 +365,14 @@ func SemanticParentRef(snapshot *DocumentSnapshot, schema *ontoschema.Schema, re
 	if schema == nil {
 		return NodeRef{}, false, fmt.Errorf("ontology schema is required")
 	}
-	resolver, err := newProjectionResolver(snapshot, schema)
+	prepared, err := sharedPreparedMarkdownSnapshot(snapshot, schema)
 	if err != nil {
 		return NodeRef{}, false, err
 	}
-	return semanticMarkdownParent(resolver, ref)
+	if prepared.markdown == nil {
+		return NodeRef{}, false, nil
+	}
+	return semanticMarkdownParent(prepared.markdown, ref)
 }
 
 func semanticMarkdownParent(resolver *projectionResolver, ref NodeRef) (NodeRef, bool, error) {

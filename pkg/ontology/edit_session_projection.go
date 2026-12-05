@@ -19,7 +19,7 @@ func projectState(state *documentState, ref NodeRef) (*DocumentSnapshot, *NodePr
 			return nil, nil, err
 		}
 		return &DocumentSnapshot{
-			NotePath: ref.NotePath, Content: state.content, ContentFingerprint: hashText(state.content),
+			memo: &documentSnapshotMemo{}, NotePath: ref.NotePath, Content: state.content, ContentFingerprint: hashText(state.content),
 		}, projection, nil
 	}
 	snapshot, err := state.documentSnapshot()

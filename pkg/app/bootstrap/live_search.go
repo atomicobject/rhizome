@@ -18,6 +18,12 @@ import (
 // Phase 1: Basic search capability (cache + watchhub)
 func (rt *LiveRuntime) initPhase1Search() {
 	defer rt.observeCapabilityPhase("search")()
+	watchRootsScheduled := false
+	defer func() {
+		if !watchRootsScheduled {
+			rt.markWatchRootsReady()
+		}
+	}()
 	defer func() {
 		if r := recover(); r != nil {
 			err := fmt.Errorf("search init panic: %v", r)
@@ -51,10 +57,12 @@ func (rt *LiveRuntime) initPhase1Search() {
 	rt.setNoteSelectionPolicy(selectionPolicy)
 	rt.publishWarmIntelStoreForRead(cacheCodeCfg)
 	cacheOpts := cache.Options{
-		DiscoverFiles: selectionPolicy.DiscoverFiles,
-		AdmitNote:     selectionPolicy.Admit,
-		UserExcludes:  selectionPolicy.UserExcludes,
-		NoteRuntime:   &rt.noteFormats,
+		DiscoverFiles:         selectionPolicy.DiscoverFiles,
+		AdmitNote:             selectionPolicy.Admit,
+		UserExcludes:          selectionPolicy.UserExcludes,
+		SelectionKey:          selectionPolicy.Key,
+		SelectionIgnoreDigest: selectionPolicy.IgnoreDigest,
+		NoteRuntime:           &rt.noteFormats,
 	}
 	var watchRoots []string
 	if rt.VaultDef.IsCollection() {
@@ -87,6 +95,7 @@ func (rt *LiveRuntime) initPhase1Search() {
 		})
 		hubOpts := watchhub.Options{
 			UserExcludes:  rt.VaultDef.Excludes,
+			IndexPaths:    liveIndexPaths(rt.Configuration()),
 			Debug:         rt.debug,
 			Debounce:      watchPolicy.Debounce,
 			ForceFSNotify: rt.forceFSNotify,
@@ -112,7 +121,14 @@ func (rt *LiveRuntime) initPhase1Search() {
 			}
 			cache.SubscribeWatchHub(hub, cacheService)
 
-			rt.startWorker(hub.AddWatchRoots)
+			watchRootsScheduled = true
+			rt.startWorker(func() {
+				defer rt.markWatchRootsReady()
+				if rt.beforeAddWatchRoots != nil {
+					rt.beforeAddWatchRoots()
+				}
+				hub.AddWatchRoots()
+			})
 		}
 	}
 
@@ -130,4 +146,13 @@ func (rt *LiveRuntime) initPhase1Search() {
 
 	// Continue to phase 2
 	rt.startWorker(rt.initPhase2Semantic)
+}
+
+func (rt *LiveRuntime) markWatchRootsReady() {
+	if rt == nil || rt.watchRootsReady == nil {
+		return
+	}
+	rt.watchRootsReadyOnce.Do(func() {
+		close(rt.watchRootsReady)
+	})
 }

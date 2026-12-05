@@ -15,7 +15,6 @@ func (s *Store) ReplaceNoteMetadataSnapshot(ctx context.Context, snapshot NoteMe
 			return err
 		}
 		for _, stmt := range []string{
-			`DELETE FROM note_projection_state`,
 			`DELETE FROM note_property_values`,
 			`DELETE FROM note_tags`,
 			`DELETE FROM note_search_terms`,
@@ -33,8 +32,14 @@ func (s *Store) ReplaceNoteMetadataSnapshot(ctx context.Context, snapshot NoteMe
 			}
 		}
 
+		// Keep existing note_projection_state rows readable during upsertMetadataNotes
+		// so unchanged notes preserve their structural indexer_version stamp before
+		// projection states are replaced below.
 		noteIDs, err := upsertMetadataNotes(ctx, tx, snapshot.Notes, snapshot.State.LoadedAt)
 		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM note_projection_state`); err != nil {
 			return err
 		}
 		if err := upsertNoteProjectionStates(ctx, tx, noteIDs, snapshot.Notes, snapshot.State.LoadedAt); err != nil {

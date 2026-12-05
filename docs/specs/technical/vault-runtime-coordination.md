@@ -183,6 +183,25 @@ Prior art: Watchman's per-root daemon started on demand by clients, and `git mai
 - The menu bar menu shows, per hosted repository, the next task and when it runs, a running indicator, the inbox count, and the last failure, read from the runtime's host stream rather than from webviews. It offers Run now, Pause tasks (one hour or until tomorrow), Open Rhizome, and Quit Rhizome Completely. New needs-attention and failed runs raise a macOS notification once each.
   verification:: desktop unit tests over a fake host status; real-app check.
 
+### US9 - An unchanged vault costs nothing to reopen
+
+- id:: ^SPEC-0104-US9
+- summary:: Starting the runtime on a vault whose notes, code, schema, and configuration are unchanged since the last index reads and hashes sources but re-parses nothing, schedules no full derived work, and runs no validation suite; a one-note save parses only that note.
+- status:: draft
+
+#### Acceptance Criteria
+
+- Startup on an unchanged, already-indexed vault performs zero note projections after boot discovery, zero vault-cache recrawls, zero full-scope derived tickets, and zero validation suite runs, and publishes no validation invalidation. Byte hashing of every note (the existing read-and-hash freshness rule) still runs.
+  verification:: integration test that indexes a fixture vault, restarts the runtime, waits for idle, and asserts each counter is zero; it fails before this story.
+- A resync or full discovery that finds no source change publishes nothing and activates no derived work. Pending recovery debt, selection or configuration changes, and forced rebuilds keep full scope.
+  verification:: unit tests over `indexcore.Publish` scope selection and the watcher resync path; derived-work TLA+ model checks pass.
+- Validation reruns only when its recorded inputs changed: build version, effective checks, schema, note content state, code-index revision, and the internal files validation reads. A manual refresh always runs the suite. Each input class has a test that forces a rerun.
+  verification:: validation product tests per input class; restart test asserting reuse of the published snapshot.
+- Every document is prepared at most once per schema for each parse, and a structured-link scan hashes the source once, not once per link.
+  verification:: tests counting preparations and digests for notes with 1, 10, and 100 sections and links.
+- Moving or copying an index to another path, as `rzm new-worktree` does, does not force a full metadata rebuild when the rebuilt rows would be identical.
+  verification:: test that indexes at path A, copies the vault and database to path B, and asserts no bootstrap delta and identical rows.
+
 ## Requirements
 
 ### Runtime process

@@ -48,6 +48,7 @@ func (h *Hub) enqueue(ev WatchEvent) {
 		if ev.IsDir {
 			existing.IsDir = true
 		}
+		existing.Ignored = existing.Ignored && ev.Ignored
 		if existing.AbsPath == "" {
 			existing.AbsPath = ev.AbsPath
 		}

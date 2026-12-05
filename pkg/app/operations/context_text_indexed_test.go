@@ -65,6 +65,7 @@ func markFileContextIndexCurrent(t *testing.T, ctx context.Context, vault stubCo
 				string(paths.EnsureNoteExtension(rel.String(), ".md")): {
 					ContentHash:    hash,
 					IndexerVersion: codeanchor.NoteIndexerVersion,
+					Mtime:          info.ModTime().Unix(),
 				},
 			}))
 			continue
@@ -118,6 +119,10 @@ type Decision @node(paths: ["notes/decisions/*.md"]) {
 
 	vault := stubContextVault{def: obsidian.VaultDefinition{Name: "test", Root: root, Includes: []string{"**/*.md"}}}
 	reader := &boundedNoteReader{facts: newProjectedFilesystemFactReader(t, vault.def, &obsidian.Note{}).NoteFacts()}
+	// Publish note metadata and projection state before stamping structural
+	// indexer_version, then publish ontology readiness (matching indexcore.Publish).
+	_, err = testkit.NoteMetadataIndexer(t).EnsureIndexed(ctx, vault.def, &obsidian.Note{}, store)
+	require.NoError(t, err)
 	markFileContextIndexCurrent(t, ctx, vault, store, "notes/projects/Roadmap.md")
 	_, err = ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vault.def, &obsidian.Note{}, store)
 	require.NoError(t, err)

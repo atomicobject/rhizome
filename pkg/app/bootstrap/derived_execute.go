@@ -30,6 +30,7 @@ func (s *derivedScheduler) execute(members ...codeanchor.DerivedWork) (resultErr
 func (s *derivedScheduler) executeObserved(ctx context.Context, members ...codeanchor.DerivedWork) error {
 	s.witness = nil
 	w := s.watcher
+	noteSyncer, liveNodeSyncer, codeSyncer, noteSemanticStore, codeSemanticStore := w.derivedSyncers()
 	var notePlan embedindex.NotePlan
 	var codePlan embedindex.SyncPlan
 	var ontologyPlan embedindex.OntologyDerivedPlan
@@ -42,8 +43,8 @@ func (s *derivedScheduler) executeObserved(ctx context.Context, members ...codea
 		}
 		switch live[0].Kind {
 		case codeanchor.DerivedNotes:
-			if w.noteSyncer == nil {
-				if w.noteSemanticStore {
+			if noteSyncer == nil {
+				if noteSemanticStore {
 					return live, fmt.Errorf("note syncer unavailable")
 				}
 				break
@@ -66,14 +67,14 @@ func (s *derivedScheduler) executeObserved(ctx context.Context, members ...codea
 				return live, err
 			}
 			if live[0].Path == "" {
-				notePlan, err = w.noteSyncer.Plan(ctx)
+				notePlan, err = noteSyncer.Plan(ctx)
 			} else {
-				notePlan, err = w.noteSyncer.PlanPaths(ctx, memberPaths(live))
+				notePlan, err = noteSyncer.PlanPaths(ctx, memberPaths(live))
 			}
 			return live, err
 		case codeanchor.DerivedCode:
-			if w.codeSyncer == nil {
-				if w.codeSemanticStore {
+			if codeSyncer == nil {
+				if codeSemanticStore {
 					return live, fmt.Errorf("code syncer unavailable")
 				}
 				break
@@ -85,7 +86,7 @@ func (s *derivedScheduler) executeObserved(ctx context.Context, members ...codea
 				if err != nil {
 					return live, err
 				}
-				items, err := w.codeSyncer.Index.ListItems(ctx)
+				items, err := codeSyncer.Index.ListItems(ctx)
 				if err != nil {
 					return live, err
 				}
@@ -107,11 +108,11 @@ func (s *derivedScheduler) executeObserved(ctx context.Context, members ...codea
 			if live[0].Path != "" {
 				paths = memberPaths(live)
 			}
-			codePlan, err = w.codeSyncer.PlanPublishedPaths(ctx, paths, loader)
+			codePlan, err = codeSyncer.PlanPublishedPaths(ctx, paths, loader)
 			return live, err
 		case codeanchor.DerivedOntology:
-			if w.nodeSyncer == nil {
-				if w.noteSemanticStore {
+			if liveNodeSyncer == nil {
+				if noteSemanticStore {
 					return live, fmt.Errorf("ontology syncer unavailable")
 				}
 				break
@@ -120,7 +121,7 @@ func (s *derivedScheduler) executeObserved(ctx context.Context, members ...codea
 			if err != nil && !errors.Is(err, ontoschema.ErrNoOntologyFiles) {
 				return live, err
 			}
-			nodeSyncer = *w.nodeSyncer
+			nodeSyncer = *liveNodeSyncer
 			nodeSyncer.Schema = schema
 			if schema == nil {
 				break
@@ -196,36 +197,36 @@ func (s *derivedScheduler) executeObserved(ctx context.Context, members ...codea
 	}
 	switch members[0].Kind {
 	case codeanchor.DerivedNotes:
-		if w.noteSyncer != nil {
+		if noteSyncer != nil {
 			members, err = computeAndPublish(s, ctx, members, func(ctx context.Context, sink func(context.Context, embedindex.NoteDerivedResult) error) error {
-				return s.compute(ctx, "embed_notes", func(ctx context.Context) error { return w.noteSyncer.ComputeDerived(ctx, notePlan, sink) })
-			}, w.noteSyncer.PublishDerived, w.noteSyncer.CacheDerived)
+				return s.compute(ctx, "embed_notes", func(ctx context.Context) error { return noteSyncer.ComputeDerived(ctx, notePlan, sink) })
+			}, noteSyncer.PublishDerived, noteSyncer.CacheDerived)
 			if err != nil {
 				return err
 			}
 		}
 		_, err = s.withLease(ctx, members, true, "derived_publication", func(ctx context.Context, live []codeanchor.DerivedWork) ([]codeanchor.DerivedWork, error) {
-			if w.noteSyncer == nil {
+			if noteSyncer == nil {
 				return live, nil
 			}
 			paths := memberPaths(live)
 			if live[0].Path == "" {
 				paths = nil
 			}
-			return live, w.noteSyncer.FinishDerived(ctx, notePlan, paths)
+			return live, noteSyncer.FinishDerived(ctx, notePlan, paths)
 		})
 	case codeanchor.DerivedCode:
-		if w.codeSyncer != nil {
+		if codeSyncer != nil {
 			members, err = computeAndPublish(s, ctx, members, func(ctx context.Context, sink func(context.Context, embedindex.CodeDerivedResult) error) error {
-				return s.compute(ctx, "embed_code", func(ctx context.Context) error { return w.codeSyncer.ComputeDerived(ctx, codePlan, sink) })
-			}, w.codeSyncer.PublishDerived, w.codeSyncer.CacheDerived)
+				return s.compute(ctx, "embed_code", func(ctx context.Context) error { return codeSyncer.ComputeDerived(ctx, codePlan, sink) })
+			}, codeSyncer.PublishDerived, codeSyncer.CacheDerived)
 			if err != nil {
 				return err
 			}
 		}
 		_, err = s.withLease(ctx, members, true, "derived_publication", nil)
 	case codeanchor.DerivedOntology:
-		if w.nodeSyncer == nil {
+		if liveNodeSyncer == nil {
 			_, err = s.withLease(ctx, members, true, "derived_publication", nil)
 			break
 		}

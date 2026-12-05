@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atomicobject/rhizome/pkg/diagnostics"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 )
@@ -43,11 +44,15 @@ type jobHandle struct {
 	pickedAt                       time.Time
 	queueWait, lockWait, execution time.Duration
 	reason, trigger                string
+	readMemory                     func() diagnostics.RuntimeMemorySample
+	startMemory                    diagnostics.RuntimeMemorySample
+	neverRan                       bool
 
-	mu        sync.Mutex
-	cancel    context.CancelFunc
-	cancelReq bool
-	preempted bool
+	mu               sync.Mutex
+	cancel           context.CancelFunc
+	cancelReq        bool
+	preempted        bool
+	externalPriority bool
 	// preemptedBy is the explicit job that displaced this one.
 	preemptedBy Handle
 	events      []Event
@@ -117,6 +122,21 @@ func (h *jobHandle) markPreempted(by Handle) {
 	h.preempted = true
 	h.reason = "explicit_index"
 	h.preemptedBy = by
+	h.mu.Unlock()
+}
+
+// markExternalPriority records that an external priority lock request displaced
+// this background job, so its cancellation is reported as ErrExternalPriority.
+func (h *jobHandle) markExternalPriority() {
+	h.mu.Lock()
+	if h.finished || h.finishing {
+		h.mu.Unlock()
+		return
+	}
+	h.externalPriority = true
+	if h.reason == "" {
+		h.reason = "external_priority"
+	}
 	h.mu.Unlock()
 }
 
@@ -219,10 +239,12 @@ func (h *jobHandle) finishWithClock(err error, now func() time.Time) {
 		return
 	}
 	h.finishing = true
-	preempted, by := h.preempted, h.preemptedBy
+	preempted, by, externalPriority := h.preempted, h.preemptedBy, h.externalPriority
 	h.mu.Unlock()
 	if preempted && errors.Is(err, context.Canceled) && !errors.Is(err, ErrPreempted) {
 		err = &PreemptedError{By: by, err: fmt.Errorf("%w: %w", ErrPreempted, err)}
+	} else if externalPriority && errors.Is(err, context.Canceled) && !errors.Is(err, ErrExternalPriority) {
+		err = fmt.Errorf("%w: %w", ErrExternalPriority, err)
 	}
 	message, outcome := "", OutcomeOK
 	if err != nil {

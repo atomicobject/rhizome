@@ -86,6 +86,7 @@ func TestLiveCacheSelectionIncludesProjectableHTML(t *testing.T) {
 		DiscoverFiles: policy.DiscoverFiles,
 		AdmitNote:     policy.Admit,
 		UserExcludes:  policy.UserExcludes,
+		SelectionKey:  policy.Key,
 		NoteRuntime:   &runtime,
 	})
 	require.NoError(t, err)

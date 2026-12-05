@@ -48,6 +48,7 @@ func (commandOptions *vaultCommandOptions) newServeCommand(use, short string, de
 		Use:   use,
 		Short: short,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			defer startPprofFromEnv(cmd.ErrOrStderr())()
 			err := appserve.Run(cmd.Context(), appserve.Options{
 				VaultName:           commandOptions.vaultName,
 				Host:                opts.host,

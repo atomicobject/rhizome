@@ -58,7 +58,11 @@ func RunIdentifierBlockIDMigration(ctx context.Context, runCtx RunContext, runti
 			continue
 		}
 		snapshot, err := ontology.BuildDocumentSnapshot(notePath, content, time.Time{})
-		if err != nil || snapshot == nil {
+		if err != nil || snapshot == nil || len(snapshot.Sections) == 0 {
+			continue
+		}
+		prepared, err := snapshot.Prepare(runtime.Schema)
+		if err != nil || prepared == nil {
 			continue
 		}
 		var walk func([]*ontology.SectionNode)
@@ -71,7 +75,7 @@ func RunIdentifierBlockIDMigration(ctx context.Context, runCtx RunContext, runti
 					continue
 				}
 				ref := ontology.NodeRef{NotePath: notePath, NodeID: node.ID, Kind: ontology.NodeKindEmbedded}
-				projection, err := ontology.ProjectBoundNodeFromSnapshot(snapshot, runtime.Schema, ref)
+				projection, err := prepared.ProjectBound(ref)
 				if err != nil || projection == nil || projection.Ref.Kind != ontology.NodeKindEmbedded {
 					walk(node.Children)
 					continue

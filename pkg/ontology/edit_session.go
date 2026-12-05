@@ -271,6 +271,7 @@ func (s *EditSession) RestoreBaseFingerprints(ctx context.Context, fingerprints 
 			return err
 		}
 		baseSnapshot := *snapshot
+		baseSnapshot.memo = &documentSnapshotMemo{}
 		baseSnapshot.ContentFingerprint = fingerprint
 		s.docs[notePath] = &documentState{
 			notePath:              notePath,

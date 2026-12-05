@@ -10,6 +10,48 @@ import (
 	"strings"
 )
 
+// FileHashState summarizes one persisted code file row for hash-first change detection.
+type FileHashState struct {
+	Hash           string
+	IndexerVersion string
+	ParseStatus    codeanchor.ParseStatus
+	CallEdgesStale bool
+}
+
+// FileStates returns the persisted hash, indexer version, parse status, and
+// call-edge staleness for every indexed code file.
+func (s *Store) FileStates(ctx context.Context) (map[string]FileHashState, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT path, COALESCE(hash, ''), COALESCE(indexer_version, ''), COALESCE(parse_status, ''), call_edges_stale FROM files`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]FileHashState)
+	for rows.Next() {
+		var (
+			path           string
+			hash           string
+			version        string
+			status         string
+			callEdgesStale int
+		)
+		if err := rows.Scan(&path, &hash, &version, &status, &callEdgesStale); err != nil {
+			return nil, err
+		}
+		parseStatus := codeanchor.ParseOK
+		if strings.TrimSpace(status) != "" {
+			parseStatus = codeanchor.ParseStatus(status)
+		}
+		out[path] = FileHashState{
+			Hash:           hash,
+			IndexerVersion: version,
+			ParseStatus:    parseStatus,
+			CallEdgesStale: callEdgesStale != 0,
+		}
+	}
+	return out, rows.Err()
+}
+
 // FileHash returns stored hash, per-file indexer version, and last parse status (if present).
 func (s *Store) FileHash(ctx context.Context, path string) (string, string, codeanchor.ParseStatus, bool, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT hash, indexer_version, parse_status FROM files WHERE path = ?`, path)

@@ -151,6 +151,10 @@ var ErrSkipped = errors.New("indexing job skipped")
 // work), a watcher batch does.
 var ErrPreempted = errors.New("background job preempted by an explicit index job")
 
+// ErrExternalPriority wraps context.Canceled on a background job that yielded
+// to an external priority lock request (for example a concurrent CLI writer).
+var ErrExternalPriority = errors.New("background job yielded to an external priority request")
+
 // PreemptedError is the error a preempted background job reports; By is the
 // explicit job that displaced it, so a submitter can wait for that job and
 // decide whether its own work still needs doing.

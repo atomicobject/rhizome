@@ -104,10 +104,16 @@ CHECKS = [
           "derived_execute.go acknowledges the members that survived preparation, not the ones "
           "computeAndPublish returns (finding F1, fixed)",
           holds=[], breaks=["NoAckWithoutPublication"], overrides={"AckOnlyPublished": "FALSE"}),
+    Check("no-wake-on-failed-job", "notes-lifecycle", "variant",
+          "derived_scheduler.go AddJobDoneHook returns early on err != nil, stranding ready=1 tickets "
+          "left by a failed explicit-index or watcher job without waking the event-driven scheduler",
+          holds=[], breaks=[LIVE], overrides={"WakeOnFailedJob": "FALSE"}),
     # Assumptions: what a lost file event costs.
     Check("lost-event", "notes-churn", "assumption",
-          "a file event never arrives and no restart follows (indexing.md: saves rely on watch or restart)",
-          holds=[], breaks=["QuietMeansCurrent", LIVE], overrides={"MaxLostEvents": "1"}),
+          "a file event never arrives and no restart follows: live direct saves now record "
+          "path-scoped tickets so QuietMeansCurrent holds, while a lost edit event leaves "
+          "disk ahead of idx (breaks QuietMeansIndexed and EventuallyQuiet)",
+          holds=["QuietMeansCurrent"], breaks=["QuietMeansIndexed", LIVE], overrides={"MaxLostEvents": "1"}),
     Check("lost-event-no-saves", "notes-churn", "assumption",
           "with no direct save, a lost file event leaves no stale output",
           holds=["QuietMeansCurrent"], overrides={"MaxSaves": "0", "MaxLostEvents": "1"}),
@@ -266,7 +272,7 @@ def outcome(log, rule=None):
     if "Model checking completed. No error has been found." in log:
         return "hold"
     if "Deadlock reached" in log:
-        return "deadlock (stuck work)"
+        return "break" if rule == LIVE else "deadlock (stuck work)"
     violated = re.findall(r"Invariant (\w+) is violated", log)
     if "Temporal properties were violated" in log:
         violated.append(LIVE)

@@ -1,11 +1,6 @@
 package markdownsyntax
 
-import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"fmt"
-)
+import "fmt"
 
 // StructuredLinkScanSnapshot is an opaque attestation of one complete source
 // scan. SourceFingerprint is stable across processes; sealed proves this value
@@ -21,19 +16,26 @@ type StructuredLinkScanSnapshot struct {
 // ScanStructuredLinkSnapshot scans content once and seals even an empty result.
 func ScanStructuredLinkSnapshot(content string) StructuredLinkScanSnapshot {
 	protected := ProtectedSpans(content)
+	links := collectStructuredLinks(content, protected)
+	hasher := acquireSealHasher()
+	defer releaseSealHasher(hasher)
+	digest := hasher.contentDigest(content)
+	sealStructuredLinks(links, hasher, digest)
 	snapshot := StructuredLinkScanSnapshot{
-		Links:             scanStructuredLinksWithProtected(content, protected),
-		SourceFingerprint: StructuredLinkSourceFingerprint(content),
+		Links:             links,
+		SourceFingerprint: hasher.encodeDigestHex(digest),
 		protected:         protected,
 	}
-	snapshot.sealed = structuredLinkSnapshotSeal(snapshot)
+	snapshot.sealed = hasher.snapshotSeal(snapshot)
 	return snapshot
 }
 
 // StructuredLinkSourceFingerprint returns the stable identity of source bytes.
 func StructuredLinkSourceFingerprint(content string) string {
-	sum := sha256.Sum256([]byte(content))
-	return hex.EncodeToString(sum[:])
+	hasher := acquireSealHasher()
+	defer releaseSealHasher(hasher)
+	digest := hasher.contentDigest(content)
+	return hasher.encodeDigestHex(digest)
 }
 
 // Validate reports whether the snapshot and its ordered members are unchanged.
@@ -64,19 +66,7 @@ func (snapshot StructuredLinkScanSnapshot) ValidatedSnapshot() (*StructuredLinkS
 }
 
 func structuredLinkSnapshotSeal(snapshot StructuredLinkScanSnapshot) string {
-	type sealedLink struct {
-		Link StructuredLink `json:"link"`
-		Seal string         `json:"seal"`
-	}
-	links := make([]sealedLink, len(snapshot.Links))
-	for index := range snapshot.Links {
-		links[index] = sealedLink{Link: snapshot.Links[index], Seal: snapshot.Links[index].sourceSeal}
-	}
-	encoded, _ := json.Marshal(struct {
-		SourceFingerprint string       `json:"sourceFingerprint"`
-		Links             []sealedLink `json:"links"`
-		Protected         []Span       `json:"protected"`
-	}{SourceFingerprint: snapshot.SourceFingerprint, Links: links, Protected: snapshot.protected})
-	sum := sha256.Sum256(encoded)
-	return hex.EncodeToString(sum[:])
+	hasher := acquireSealHasher()
+	defer releaseSealHasher(hasher)
+	return hasher.snapshotSeal(snapshot)
 }

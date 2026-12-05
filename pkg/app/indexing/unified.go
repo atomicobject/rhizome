@@ -64,8 +64,13 @@ type UnifiedOptions struct {
 	// background work must not rewrite user configuration, and a rewrite
 	// invalidates code-mode connections opened moments earlier (SPEC-0104).
 	SkipConfigPersistence bool
-	TxLockMode            string
-	APIKey                string
+	// AutomaticBootCatchUp marks the vault runtime's automatic startup catch-up
+	// run: skips SQLite maintenance on proven no-ops, respects derived retry
+	// backoff deadlines, and treats unavailable embedding providers as non-fatal
+	// while leaving derived embedding tickets pending.
+	AutomaticBootCatchUp bool
+	TxLockMode           string
+	APIKey               string
 
 	// afterPreparedOwnershipCommit is a package-test seam. Production callers
 	// leave it nil; it runs only after prepared source ownership commits and
@@ -158,7 +163,7 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 	if localCfg != nil {
 		currentScopeHash = localCfg.ScopeConfigHash()
 	}
-	structuralRequest := indexcore.Request{VaultDefinition: opts.VaultDef, CodeConfig: codeCfg, ParserConfigHash: codeCfg.ParserConfigHash(), NoteMetadata: opts.NoteMetadata}
+	structuralRequest := indexcore.Request{VaultDefinition: opts.VaultDef, CodeConfig: codeCfg, ParserConfigHash: codeCfg.ParserConfigHash(), ScopeConfigHash: currentScopeHash, NoteMetadata: opts.NoteMetadata, DueDerivedWorkOnly: opts.AutomaticBootCatchUp}
 	var ownershipDiscovery indexcore.Discovery
 	ownershipDiscovery, err = indexcore.Discover(ctx, structuralRequest, intelStore)
 	if err != nil {
@@ -174,9 +179,10 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		WriteAccess:     true,
 	})
 	semanticResources, err := prepareUnifiedSemanticResources(ctx, unifiedSemanticSetupOptions{
-		VaultPath:  opts.VaultPath,
-		APIKey:     opts.APIKey,
-		TxLockMode: txLockMode,
+		VaultPath:                opts.VaultPath,
+		APIKey:                   opts.APIKey,
+		TxLockMode:               txLockMode,
+		AllowUnavailableProvider: opts.AutomaticBootCatchUp,
 	}, progress, sharedWriteMu, intelStore, codeCfg, embCfg, codeEmbCfg)
 	if err != nil {
 		return err
@@ -193,9 +199,10 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 	defer func() {
 		_ = finalizer.Shutdown(ctx)
 	}()
-	if reset := reverseIndexNeedsRebuild(ctx, intelStore, func(format string, args ...any) {
+	reverseIndexReset := reverseIndexNeedsRebuild(ctx, intelStore, func(format string, args ...any) {
 		progress.Println(fmt.Sprintf("[index] Warning: "+format, args...))
-	}); reset {
+	})
+	if reverseIndexReset {
 		if err := writeQueue.SubmitReverseIndexReset(ctx); err != nil {
 			return err
 		}
@@ -256,22 +263,13 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 	if initialOntologyResult != nil && initialOntologyResult.Schema != nil {
 		ontologyBodySchema = initialOntologyResult.Schema
 	}
-	if (initialOntologyResult != nil && initialOntologyResult.Rebuilt) || ownershipDiscovery.NotesRecovery || ownershipDiscovery.OntologyRecovery {
-		allPaths, err := ontology.ProjectableMetadataPaths(ctx, opts.NoteMetadata, intelStore)
-		if err != nil {
-			return err
-		}
-		progress.SetStage("Embedding ontology bodies")
-		// IMPORTANT: typed-note body evidence is the primary semantic surface in
-		// ontology-ready vaults; see [[indexing-workflow#^spec-0036-us2-ac2]].
-		if err := streaming.SubmitNoteFullRebuild(ctx, allPaths); err != nil {
-			return err
-		}
-	} else {
-		progress.SetStage("Embedding ontology bodies")
-		if err := streaming.SubmitNotePaths(ctx, noteResult.ChangedPaths); err != nil {
-			return err
-		}
+	derivedScope := classifyUnifiedDerivedScope(structuralResult.DerivedWork, ownershipDiscovery.Recovery)
+	ontologyMode := streaming.syncNoteBodyPaths != nil
+	streamNoteGlobal, streamRecoveredPaths := derivedScope.streamNoteScope(ontologyMode)
+	submitNoteChanged, submitNoteDeleted := partitionRecoveredNotePaths(structuralResult.Snapshot, noteResult.ChangedPaths, noteResult.DeletedPaths, streamRecoveredPaths)
+	ontologyRebuilt := initialOntologyResult != nil && initialOntologyResult.Rebuilt
+	if err := submitStreamingNoteWork(ctx, streaming, progress, opts.NoteMetadata, intelStore, semanticResources.noteSyncer != nil, ontologyRebuilt || streamNoteGlobal, submitNoteChanged); err != nil {
+		return err
 	}
 	// The ownership run is the complete code-owner authority for this full
 	// index. Remove embedding/search rows for every path outside that set,
@@ -284,7 +282,7 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 	if err := finalizer.CloseAsyncSemanticSubmitter(); err != nil {
 		return err
 	}
-	if err := streaming.SubmitDeletedNotePaths(ctx, noteResult.DeletedPaths); err != nil {
+	if err := streaming.SubmitDeletedNotePaths(ctx, submitNoteDeleted); err != nil {
 		return err
 	}
 	if err := finalizer.FlushQueue(ctx); err != nil {
@@ -367,17 +365,13 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 	}
 	// Streaming overlaps cold ingest, but its prepared tasks may precede final
 	// cross-file calls and related-document labels. A global code obligation
-	// requires a fresh complete-owner plan after those inputs and writes settle.
-	// Existing chunk hashes suppress provider calls for already-current work.
-	if semanticResources.codeSyncer != nil && (ownershipDiscovery.CodeRecovery || total.DefDeltas.HasChanges() || len(noteResult.ChangedPaths) > 0 || len(noteResult.DeletedPaths) > 0) {
+	// requires a fresh complete-owner plan after those inputs and writes settle;
+	// path-scoped code recovery plans only its recorded paths.
+	fullCodeRefresh := derivedScope.codeGlobal || total.DefDeltas.HasChanges()
+	if codePaths := codeContextRefreshPaths(structuralResult.Snapshot, fullCodeRefresh, derivedScope.codePaths); semanticResources.codeSyncer != nil && len(codePaths) > 0 {
 		progress.SetStage("Refreshing code context")
 		if err := runPhase(ctx, "sync_code_context_final", func(phaseCtx context.Context) error {
-			keep := structuralResult.Snapshot.CodeKeepPaths()
-			paths := make([]string, 0, len(keep))
-			for _, path := range keep {
-				paths = append(paths, path.String())
-			}
-			plan, err := semanticResources.codeSyncer.PlanPaths(phaseCtx, paths)
+			plan, err := semanticResources.codeSyncer.PlanPaths(phaseCtx, codePaths)
 			if err != nil {
 				return err
 			}
@@ -394,40 +388,29 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		return err
 	}
 
-	if structuralResult.Reconciliation.Required() || ownershipDiscovery.NotesRecovery || ownershipDiscovery.OntologyRecovery {
-		if err := reconcilePendingNoteSemanticKeepSet(ctx, semanticResources, finalizer.FlushQueue); err != nil {
-			return fmt.Errorf("reconcile pending note semantic keep set: %w", err)
-		}
+	reconcileRawFull := structuralResult.Reconciliation.Required() || derivedScope.notesGlobal || ontologyRebuilt
+	if err := reconcileRawNoteSemanticWork(ctx, semanticResources, finalizer.FlushQueue, reconcileRawFull, ontologyMode, derivedScope.notePaths); err != nil {
+		return fmt.Errorf("reconcile pending note semantic keep set: %w", err)
 	}
 
+	forceGraph := len(structuralResult.CodeRetirements) > 0 || derivedScope.graphNeeded || (initialOntologyResult != nil && (initialOntologyResult.Dirty || initialOntologyResult.Rebuilt))
+	completedDerived := collectCompletedDerivedWork(structuralResult.DerivedWork, embCfg, codeEmbCfg, semanticResources)
+	provenNoop := opts.AutomaticBootCatchUp && !opts.Vacuum && !reverseIndexReset &&
+		total.Indexed == 0 && len(structuralResult.CodeRetirements) == 0 &&
+		noteResult.Count == 0 && len(noteResult.ChangedPaths) == 0 && noteResult.Deleted == 0 && len(noteResult.DeletedPaths) == 0 &&
+		!forceGraph && !structuralResult.Reconciliation.Required() && len(completedDerived) == 0 &&
+		(initialOntologyResult == nil || (!initialOntologyResult.Dirty && !initialOntologyResult.Rebuilt && !initialOntologyResult.PoliciesChanged && !initialOntologyResult.SchemaChanged))
+
 	if err := runUnifiedPostIndex(ctx, unifiedPostIndexOptions{
-		ForceGraph:            len(structuralResult.CodeRetirements) > 0 || ownershipDiscovery.Recovery || ownershipDiscovery.GraphRecovery || (initialOntologyResult != nil && (initialOntologyResult.Dirty || initialOntologyResult.Rebuilt)),
+		ForceGraph:            forceGraph,
 		VaultPath:             opts.VaultPath,
 		Vacuum:                opts.Vacuum,
 		CurrentScopeHash:      currentScopeHash,
 		CodeEmbExplicit:       codeEmbExplicit,
 		SkipConfigPersistence: opts.SkipConfigPersistence,
+		SkipMaintenance:       provenNoop,
 	}, progress, intelStore, writeQueue, semanticResources, codeCfg, embCfg, codeEmbCfg, total, noteResult); err != nil {
 		return err
-	}
-	// Each semantic lane uses the shared computation/publication executor. The
-	// complete batch keeps its outer lease, and this exact control drains all
-	// destination writes before clearing debt. Enabled but unavailable lanes
-	// retain their durable obligations for the runtime to recover later.
-	completedDerived := make([]codeanchor.DerivedWork, 0, len(structuralResult.DerivedWork))
-	for _, work := range structuralResult.DerivedWork {
-		switch work.Kind {
-		case codeanchor.DerivedGraph:
-			completedDerived = append(completedDerived, work)
-		case codeanchor.DerivedNotes, codeanchor.DerivedOntology:
-			if !embCfg.Enabled || semanticResources.noteSyncer != nil {
-				completedDerived = append(completedDerived, work)
-			}
-		case codeanchor.DerivedCode:
-			if !codeEmbCfg.Enabled || semanticResources.codeSyncer != nil {
-				completedDerived = append(completedDerived, work)
-			}
-		}
 	}
 	if err := writeQueue.SubmitDerivedAcknowledgement(ctx, completedDerived); err != nil {
 		return fmt.Errorf("acknowledge completed derived work: %w", err)
@@ -435,10 +418,16 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 	if err := finalizer.FlushQueue(ctx); err != nil {
 		return err
 	}
-	if err := pruneObsoleteEmbeddings(ctx, intelStore, semanticResources.noteStore, semanticResources.codeStore, writeQueue.SubmitMaintenance); err != nil {
-		return fmt.Errorf("submit embedding cache maintenance: %w", err)
+	if !provenNoop {
+		if err := pruneObsoleteEmbeddings(ctx, intelStore, semanticResources.noteStore, semanticResources.codeStore, writeQueue.SubmitMaintenance); err != nil {
+			return fmt.Errorf("submit embedding cache maintenance: %w", err)
+		}
 	}
 	semanticResources.close()
+	if opts.AutomaticBootCatchUp { // serve's readiness coordinator owns startup validation
+		progress.Finish("Index complete")
+		return finalizer.FlushQueue(ctx)
+	}
 	// Run the configured default validation suite from the completed index state
 	// and cache the result through the writer lane for instant API serving.
 	runtime, runtimeErr := ontology.PublishedRuntimeWithStore(ctx, opts.NoteMetadata, opts.VaultDef, intelStore)
@@ -446,17 +435,46 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		runtimeErr = nil
 	}
 	progress.SetStage("Validating index")
-	validationSpan := indexingperf.StartSpan(ctx, "validation_snapshot")
-	validationSnapshot, validationDurationMs, validationErr := validationrun.IndexValidationSnapshot(ctx, opts.NoteMetadata, opts.VaultDef, runtime, runtimeErr, 500, opts.SkillOverlays)
-	validationSpan(validationErr)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if validationErr != nil {
-		progress.Println(fmt.Sprintf("[index] Validation: %v", validationErr))
+	reusedValidation := false
+	if currentFP, fpErr := validationrun.ComputeInputFingerprint(ctx, validationrun.InputFingerprintOptions{
+		VaultDef:      opts.VaultDef,
+		Store:         intelStore,
+		Runtime:       runtime,
+		NoteMetadata:  opts.NoteMetadata,
+		SkillOverlays: opts.SkillOverlays,
+	}); fpErr == nil {
+		if existingValidation, stateErr := intelStore.GetValidationStateSnapshot(ctx); stateErr == nil && validationrun.SnapshotReusable(existingValidation, currentFP) {
+			reusedValidation = true
+		}
 	}
-	if err := writeQueue.SubmitValidationSnapshot(ctx, validationSnapshot, validationErrorMessage(validationErr), validationDurationMs); err != nil {
-		return fmt.Errorf("publish validation state: %w", err)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !reusedValidation {
+		validationSpan := indexingperf.StartSpan(ctx, "validation_snapshot")
+		validationSnapshot, validationDurationMs, validationErr := validationrun.IndexValidationSnapshot(ctx, opts.NoteMetadata, opts.VaultDef, runtime, runtimeErr, 500, opts.SkillOverlays)
+		validationSpan(validationErr)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if errors.Is(validationErr, validationrun.ErrValidationInputsChanged) {
+			if err := finalizer.FlushQueue(ctx); err != nil {
+				return fmt.Errorf("flush index state before validation stale mark: %w", err)
+			}
+			if _, err := intelStore.MarkPublishedValidationStale(ctx, "validation inputs changed during run"); err != nil {
+				return fmt.Errorf("mark drifted validation state stale: %w", err)
+			}
+		} else {
+			if validationErr != nil {
+				progress.Println(fmt.Sprintf("[index] Validation: %v", validationErr))
+			}
+			if err := writeQueue.SubmitValidationSnapshot(ctx, validationSnapshot, validationErrorMessage(validationErr), validationDurationMs); err != nil {
+				return fmt.Errorf("publish validation state: %w", err)
+			}
+		}
 	}
 	if err := finalizer.FlushQueue(ctx); err != nil {
 		return fmt.Errorf("flush validation state: %w", err)

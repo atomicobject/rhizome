@@ -283,7 +283,19 @@ func (p *PreparedDocument) projectRecord(ref NodeRef, bound bool) (*NodeProjecti
 	if ref.TypeName != "" && ref.TypeName != current.TypeName {
 		return nil, fmt.Errorf("record_type_mismatch")
 	}
-	return record.projection, nil
+	return p.recordProjectionForCaller(record), nil
+}
+
+func (p *PreparedDocument) recordProjectionForCaller(record *recordProjection) *NodeProjection {
+	if record == nil || record.projection == nil {
+		return nil
+	}
+	if record.projection.Prepared == p {
+		return record.projection
+	}
+	proj := *record.projection
+	proj.Prepared = p
+	return &proj
 }
 
 func IsReservedNodeSelector(fragment string) bool {

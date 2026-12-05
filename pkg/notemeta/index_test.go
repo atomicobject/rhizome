@@ -937,3 +937,40 @@ func TestBuildProjectionAliasCache_PreservesCandidateUnionAndEveryAliasClaimant(
 	require.Contains(t, cache.NotePaths, "notes/b.md", "existing candidates must remain available")
 	require.Contains(t, cache.NotePaths, "notes/c.md", "alias owners must become candidates")
 }
+
+func TestMetadataStateHash_IgnoresBasePathAndInvalidatesV15(t *testing.T) {
+	vaultA := obsidian.VaultDefinition{
+		Root:     filepath.Join(t.TempDir(), "vault-a"),
+		Includes: []string{"notes/**/*.md"},
+		Excludes: []string{"private/**"},
+		Links:    obsidian.LinkTypeBoth,
+	}
+	vaultB := obsidian.VaultDefinition{
+		Root:     filepath.Join(t.TempDir(), "nested", "vault-b"),
+		Includes: []string{"notes/**/*.md"},
+		Excludes: []string{"private/**"},
+		Links:    obsidian.LinkTypeBoth,
+	}
+	const rawHash = "raw-notes-hash"
+	hashA := metadataStateHash(vaultA, rawHash)
+	hashB := metadataStateHash(vaultB, rawHash)
+	require.Equal(t, hashA, hashB, "metadataStateHash must not depend on vault BasePath")
+
+	// Version 15 included vaultDef.BasePath() and version "15"; bumping to "16"
+	// guarantees existing persisted v15 hashes do not silently collide.
+	v15Sum := sha256.New()
+	_, _ = v15Sum.Write([]byte("15"))
+	_, _ = v15Sum.Write([]byte{0})
+	_, _ = v15Sum.Write([]byte(rawHash))
+	_, _ = v15Sum.Write([]byte{0})
+	_, _ = v15Sum.Write([]byte(vaultA.Links))
+	_, _ = v15Sum.Write([]byte{0})
+	_, _ = v15Sum.Write([]byte(vaultA.BasePath()))
+	_, _ = v15Sum.Write([]byte{0})
+	_, _ = v15Sum.Write([]byte("notes/**/*.md"))
+	_, _ = v15Sum.Write([]byte{0})
+	_, _ = v15Sum.Write([]byte{1})
+	_, _ = v15Sum.Write([]byte("private/**"))
+	_, _ = v15Sum.Write([]byte{0})
+	require.NotEqual(t, hex.EncodeToString(v15Sum.Sum(nil)), hashA)
+}

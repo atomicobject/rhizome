@@ -43,6 +43,7 @@ type unifiedSemanticWatcher struct {
 	watchHub            *watchhub.Hub
 	noteSvc             *codeanchor.Service
 	intelStore          *semdb.Store
+	syncerMu            sync.RWMutex
 	noteSyncer          *embedindex.NoteSyncer
 	nodeSyncer          *embedindex.OntologyNodeSyncer
 	codeSyncer          *embedindex.Syncer
@@ -54,25 +55,35 @@ type unifiedSemanticWatcher struct {
 	noteSemanticStore bool
 	codeSemanticStore bool
 
-	pendingMu    sync.Mutex
-	pendingByRel map[string]cache.DirtyKind
+	pendingMu             sync.Mutex
+	pendingByRel          map[string]cache.DirtyKind
+	pendingValidationOnly map[string]struct{}
 	// eventCount numbers filesystem events per path, so a verified source
 	// stat stays trusted only until the next event for it (live_sync.go).
-	eventCount     map[string]uint64
-	inputVersion   atomic.Uint64
-	pendingResync  bool
-	pendingReasons map[string]int64
+	eventCount              map[string]uint64
+	inputVersion            atomic.Uint64
+	pendingResync           bool
+	pendingStartupReconcile bool
+	bootCatchUpInFlight     bool
+	pendingReasons          map[string]int64
+	// indexPathExclusions and noteIncludes hold lock-free snapshots of the
+	// current vault-local index DB exclusions and notes.includes patterns for
+	// retainHubEvents (called on the watchhub dispatch goroutine).
+	indexPathExclusions atomic.Pointer[map[string]struct{}]
+	noteIncludes        atomic.Pointer[[]string]
 	// seenRecrawls is the cache recrawl count the watcher last acted on, and
 	// awaitedRecrawl the in-flight recrawl a pending resync waits for (0: none).
 	seenRecrawls   uint64
 	awaitedRecrawl uint64
 	// syncWaiters counts SyncWatcher calls waiting on a batch; while any wait,
 	// no batch defers a resync to a recrawl.
-	syncWaiters   atomic.Int32
-	ownershipWake chan struct{}
-	watcherDone   chan struct{}
-	derived       *derivedScheduler
-	stopWatchHub  func()
+	syncWaiters      atomic.Int32
+	batchesCompleted atomic.Int64
+	fullDiscoveries  atomic.Int64
+	ownershipWake    chan struct{}
+	watcherDone      chan struct{}
+	derived          *derivedScheduler
+	stopWatchHub     func()
 
 	validationMu       sync.Mutex
 	validationTimer    *time.Timer
@@ -80,6 +91,8 @@ type unifiedSemanticWatcher struct {
 
 	onConfigurationChanged func(obsidian.VaultDefinition, repoconfig.Resolved, cache.SelectionPolicy) (*codeanchor.Service, error)
 	configuration          *repoconfig.Resolved
+	internalMu             sync.Mutex
+	internalSnapshot       *internalWatchSnapshot
 	onProcessedPath        func(rel string)
 	publishEvent           func(kind string, data any)
 	// Test-only failure seam: production leaves this nil. It runs after an
@@ -175,9 +188,11 @@ func StartUnifiedSemanticWatcher(ctx context.Context, vaultPath string, deps Wat
 		watcherDone:            make(chan struct{}),
 		onConfigurationChanged: deps.OnConfigurationChanged,
 		configuration:          deps.Configuration,
+		internalSnapshot:       captureInternalWatchSnapshot(vaultPath, deps.VaultDef),
 	}
 	w.noteSemanticStore = deps.NoteSemanticStore
 	w.codeSemanticStore = deps.CodeSemanticStore
+	w.setWatcherPathPolicy(deps.VaultDef, deps.Configuration)
 
 	if w.intelStore != nil && w.lane != nil {
 		w.derived = newDerivedScheduler(w)
@@ -213,6 +228,32 @@ func (w *unifiedSemanticWatcher) stopValidationTimer() {
 		w.validationTimer = nil
 	}
 	w.validationDeadline = time.Time{}
+}
+
+func (w *unifiedSemanticWatcher) setDerivedSyncers(noteSyncer *embedindex.NoteSyncer, nodeSyncer *embedindex.OntologyNodeSyncer, codeSyncer *embedindex.Syncer) {
+	if w == nil {
+		return
+	}
+	w.syncerMu.Lock()
+	if noteSyncer != nil {
+		w.noteSyncer = noteSyncer
+	}
+	if nodeSyncer != nil {
+		w.nodeSyncer = nodeSyncer
+	}
+	if codeSyncer != nil {
+		w.codeSyncer = codeSyncer
+	}
+	w.syncerMu.Unlock()
+}
+
+func (w *unifiedSemanticWatcher) derivedSyncers() (*embedindex.NoteSyncer, *embedindex.OntologyNodeSyncer, *embedindex.Syncer, bool, bool) {
+	if w == nil {
+		return nil, nil, nil, false, false
+	}
+	w.syncerMu.RLock()
+	defer w.syncerMu.RUnlock()
+	return w.noteSyncer, w.nodeSyncer, w.codeSyncer, w.noteSemanticStore, w.codeSemanticStore
 }
 
 func epochID(epoch *LiveEpoch) int64 {

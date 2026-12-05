@@ -29,9 +29,11 @@ type RecordDiagnostic struct {
 	Address, TypeName, FieldName string
 }
 
-// PreparedDocument owns one captured provider result and one binding/resolution
-// pass. Markdown syntax remains an explicit edit/body view of those same facts.
-type PreparedDocument struct {
+// preparedDocumentCore holds the immutable structural and Markdown projection
+// state built once per (DocumentSnapshot, Schema) preparation. Everything
+// inside is read-only after prepareDocumentForDoc returns, except markdown's
+// synchronized lazy identity caches.
+type preparedDocumentCore struct {
 	root                 *RootDocumentSnapshot
 	schema               *ontoschema.Schema
 	structure            *noteformat.StructureFacts
@@ -42,13 +44,21 @@ type PreparedDocument struct {
 	foldedProperties     map[noteformat.ValueID]map[string]noteformat.ValueID
 	selectedRecordValues map[noteformat.ValueID]bool
 	markdown             *projectionResolver
-	rootProjection       *NodeProjection
 	sourceLinks          []noteformat.UnresolvedAuthoredLinkFact
 	linksByOwner         map[noteformat.OwnerKey][]noteformat.UnresolvedAuthoredLinkFact
-	records              []*recordProjection
-	recordByID           map[string][]*recordProjection
-	diagnostics          []RecordDiagnostic
-	shapeObservations    map[string]bool
+}
+
+// PreparedDocument owns one captured provider result and one binding/resolution
+// pass. Markdown syntax remains an explicit edit/body view of those same facts.
+type PreparedDocument struct {
+	*preparedDocumentCore
+	rootProjection    *NodeProjection
+	records           []*recordProjection
+	recordByID        map[string][]*recordProjection
+	diagnostics       []RecordDiagnostic
+	shapeObservations map[string]bool
+	sharedBinding     bool
+	immutable         bool
 }
 
 func PrepareDocument(root *RootDocumentSnapshot, schema *ontoschema.Schema) (*PreparedDocument, error) {
@@ -83,9 +93,18 @@ func prepareDocumentForDoc(doc *noteDoc, schema *ontoschema.Schema, assessment *
 	if doc.Root == nil {
 		return nil, fmt.Errorf("captured source is required")
 	}
-	p := &PreparedDocument{root: doc.Root, schema: schema, structure: doc.Root.Projection.Facts.Structure, owners: map[noteformat.OwnerKey]*noteformat.OwnerFact{}, ownerByValue: map[noteformat.ValueID]noteformat.OwnerKey{}, markdownOwners: map[string]map[int]noteformat.OwnerKey{}, properties: map[noteformat.ValueID]map[string]noteformat.ValueID{}, recordByID: map[string][]*recordProjection{}}
-	p.foldedProperties = map[noteformat.ValueID]map[string]noteformat.ValueID{}
-	p.selectedRecordValues = map[noteformat.ValueID]bool{}
+	core := &preparedDocumentCore{
+		root:                 doc.Root,
+		schema:               schema,
+		structure:            doc.Root.Projection.Facts.Structure,
+		owners:               map[noteformat.OwnerKey]*noteformat.OwnerFact{},
+		ownerByValue:         map[noteformat.ValueID]noteformat.OwnerKey{},
+		markdownOwners:       map[string]map[int]noteformat.OwnerKey{},
+		properties:           map[noteformat.ValueID]map[string]noteformat.ValueID{},
+		foldedProperties:     map[noteformat.ValueID]map[string]noteformat.ValueID{},
+		selectedRecordValues: map[noteformat.ValueID]bool{},
+	}
+	p := &PreparedDocument{preparedDocumentCore: core, recordByID: map[string][]*recordProjection{}}
 	if p.structure != nil {
 		for i := range p.structure.Owners {
 			o := &p.structure.Owners[i]
@@ -150,23 +169,107 @@ func prepareDocumentForDoc(doc *noteDoc, schema *ontoschema.Schema, assessment *
 	return p, nil
 }
 
-func markdownRootForSnapshot(s *DocumentSnapshot) *RootDocumentSnapshot {
-	if s.root != nil {
-		return s.root
-	}
+func buildMarkdownRootForSnapshot(s *DocumentSnapshot) *RootDocumentSnapshot {
 	facts := s.SelectorFacts()
-	root := &RootDocumentSnapshot{NotePath: paths.NotePath(s.NotePath), Format: "markdown", RawSource: []byte(s.Content), ContentHash: s.ContentFingerprint, Title: facts.Title, Metadata: cloneAnyMap(facts.Frontmatter), InlineProperties: cloneNoteInline(facts.Inline), Tags: append([]string(nil), facts.Tags...), Projection: noteformat.Projection{Status: noteformat.ProjectionStatusCurrent, Facts: noteformat.ProjectionFacts{Structure: s.structure}}, Root: NodeRef{NotePath: s.NotePath, Kind: NodeKindNote}}
-	s.root = root
+	return &RootDocumentSnapshot{NotePath: paths.NotePath(s.NotePath), Format: "markdown", RawSource: []byte(s.Content), ContentHash: s.ContentFingerprint, Title: facts.Title, Metadata: cloneAnyMap(facts.Frontmatter), InlineProperties: cloneNoteInline(facts.Inline), Tags: append([]string(nil), facts.Tags...), Projection: noteformat.Projection{Status: noteformat.ProjectionStatusCurrent, Facts: noteformat.ProjectionFacts{Structure: s.structure}}, Root: NodeRef{NotePath: s.NotePath, Kind: NodeKindNote}}
+}
+
+func markdownRootForSnapshot(s *DocumentSnapshot) *RootDocumentSnapshot {
+	if s.memo == nil {
+		return buildMarkdownRootForSnapshot(s)
+	}
+	s.memo.mu.Lock()
+	defer s.memo.mu.Unlock()
+	return markdownRootForSnapshotLocked(s)
+}
+
+func markdownRootForSnapshotLocked(s *DocumentSnapshot) *RootDocumentSnapshot {
+	if s.memo.root != nil {
+		return s.memo.root
+	}
+	root := buildMarkdownRootForSnapshot(s)
+	s.memo.root = root
 	return root
 }
 
-func prepareMarkdownSnapshot(s *DocumentSnapshot, schema *ontoschema.Schema) (*PreparedDocument, error) {
+// sharedPreparedMarkdownSnapshot returns the memoized immutable preparation for
+// (s, schema). Callers that may expose a bindable PreparedDocument must obtain
+// a per-caller handle via prepareMarkdownSnapshot or cloneHandle.
+func sharedPreparedMarkdownSnapshot(s *DocumentSnapshot, schema *ontoschema.Schema) (*PreparedDocument, error) {
 	if s == nil {
 		return nil, fmt.Errorf("Markdown snapshot is required")
 	}
+	if schema == nil {
+		return nil, fmt.Errorf("document and schema are required")
+	}
+	if s.memo == nil {
+		doc := noteDocFromSnapshot(s)
+		doc.Root = buildMarkdownRootForSnapshot(s)
+		return prepareDocumentForDoc(doc, schema, resolveNoteAssessment(doc, schema))
+	}
+	key := preparedSchemaKey{schema: schema, hash: schema.Hash}
+	memo := s.memo
+	memo.mu.Lock()
+	defer memo.mu.Unlock()
+	if memo.prepared != nil && memo.preparedKey == key {
+		return memo.prepared, nil
+	}
 	doc := noteDocFromSnapshot(s)
-	doc.Root = markdownRootForSnapshot(s)
-	return prepareDocumentForDoc(doc, schema, resolveNoteAssessment(doc, schema))
+	doc.Root = markdownRootForSnapshotLocked(s)
+	prepared, err := prepareDocumentForDoc(doc, schema, resolveNoteAssessment(doc, schema))
+	if err != nil {
+		return nil, err
+	}
+	prepared.sharedBinding = true
+	prepared.immutable = true
+	memo.preparedKey = key
+	memo.prepared = prepared
+	return prepared, nil
+}
+
+// cloneHandle returns an independent PreparedDocument sharing this preparation's
+// immutable core while deferring copies of mutable binding state until bind.
+func (p *PreparedDocument) cloneHandle() *PreparedDocument {
+	if p == nil {
+		return nil
+	}
+	clone := &PreparedDocument{
+		preparedDocumentCore: p.preparedDocumentCore,
+		rootProjection:       p.rootProjection,
+		records:              p.records,
+		recordByID:           p.recordByID,
+		diagnostics:          p.diagnostics,
+		shapeObservations:    p.shapeObservations,
+		sharedBinding:        true,
+	}
+	if p.rootProjection != nil {
+		rootCopy := *p.rootProjection
+		rootCopy.Prepared = clone
+		clone.rootProjection = &rootCopy
+	}
+	return clone
+}
+
+func prepareMarkdownSnapshot(s *DocumentSnapshot, schema *ontoschema.Schema) (*PreparedDocument, error) {
+	prepared, err := sharedPreparedMarkdownSnapshot(s, schema)
+	if err != nil {
+		return nil, err
+	}
+	if prepared.immutable {
+		return prepared.cloneHandle(), nil
+	}
+	return prepared, nil
+}
+
+func preparedForSnapshotRead(s *DocumentSnapshot, schema *ontoschema.Schema) (*PreparedDocument, error) {
+	prepared, err := sharedPreparedMarkdownSnapshot(s, schema)
+	if err != nil {
+		return nil, err
+	}
+	if prepared.immutable && prepared.hasMutableRecordState() {
+		return prepared.cloneHandle(), nil
+	}
+	return prepared, nil
 }
 
 func (p *PreparedDocument) attach(projection *NodeProjection) *NodeProjection {
@@ -291,7 +394,7 @@ func (p *PreparedDocument) Nodes() ([]*NodeProjection, error) {
 		if !record.valid {
 			continue
 		}
-		if err := walk(record.projection); err != nil {
+		if err := walk(p.recordProjectionForCaller(record)); err != nil {
 			return nil, err
 		}
 	}

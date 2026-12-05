@@ -13,12 +13,20 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
+type runObservation struct {
+	hasApplicability bool
+	applicability    validationrun.ApplicabilitySnapshot
+	projection       projectionObservation
+}
+
 // AuthoritativeRun retains the exact in-process inputs needed to create a
 // repair review. It must never be reconstructed from the public snapshot.
 type AuthoritativeRun struct {
 	Result     validationrun.ValidationResult
 	RunContext validate.RunContext
 	NotePaths  []string
+
+	observed runObservation
 }
 
 // RunLive executes the configured default validation product against the live
@@ -47,10 +55,10 @@ func RunLiveOnLane(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef 
 	reader := runContext.NoteReader
 	request := prepared.Request
 	request.Surface = validate.SurfaceLocal
-	result, err := RunWithProjection(ctx, request, ValidationProjectionRequest{
+	result, projObs, err := runWithProjectionObserved(ctx, request, ValidationProjectionRequest{
 		VaultPath: runContext.VaultPath, VaultDef: runContext.VaultDef, NoteMetadata: noteMetadata,
 		NoteReader: reader, Target: ValidationProjectionLive, Lane: indexLane, SkillOverlays: skillOverlays,
-	}, validate.ScanOptions{MaxIssues: maxIssues, RunContext: &runContext})
+	}, validate.ScanOptions{MaxIssues: maxIssues, RunContext: &runContext}, RefreshValidationProjection)
 	if err != nil {
 		return AuthoritativeRun{}, err
 	}
@@ -59,5 +67,14 @@ func RunLiveOnLane(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef 
 		return AuthoritativeRun{}, fmt.Errorf("read validation note inventory: %w", err)
 	}
 	slices.Sort(notePaths)
-	return AuthoritativeRun{Result: result, RunContext: runContext, NotePaths: notePaths}, nil
+	return AuthoritativeRun{
+		Result:     result,
+		RunContext: runContext,
+		NotePaths:  notePaths,
+		observed: runObservation{
+			hasApplicability: true,
+			applicability:    prepared.Applicability,
+			projection:       projObs,
+		},
+	}, nil
 }

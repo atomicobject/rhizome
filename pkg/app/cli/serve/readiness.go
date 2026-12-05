@@ -19,6 +19,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/validationproduct"
 	"github.com/atomicobject/rhizome/pkg/app/web"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
+	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/validate"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -38,6 +39,14 @@ type validationRefresher interface {
 	Refresh(context.Context) error
 }
 
+type conditionalValidationRefresher interface {
+	RefreshIfStale(context.Context) (bool, error)
+}
+
+type validationRefreshRequest struct {
+	ctx context.Context
+}
+
 // ReadinessCoordinator owns the serve startup gates across live-runtime,
 // background-index, and web-server publication.
 type ReadinessCoordinator struct {
@@ -55,9 +64,11 @@ type ReadinessCoordinator struct {
 	livePublishedOnce         sync.Once
 	indexAttemptDone          chan struct{}
 	indexAttemptDoneOnce      sync.Once
+	bootReconciled            bool
+	startupValidationClaimed  bool
 	server                    atomic.Pointer[web.Server]
 	validation                validationRefresher
-	validationRequests        chan context.Context
+	validationRequests        chan validationRefreshRequest
 	validationRefreshPending  bool
 	validationAdmission       context.Context
 	cancelValidationAdmission context.CancelFunc
@@ -78,7 +89,7 @@ func NewReadinessCoordinator(runIndex IndexJobRunner) *ReadinessCoordinator {
 		livePublished:      make(chan struct{}),
 		indexAttemptDone:   make(chan struct{}),
 		repairPaths:        validate.NewRepairPathCoordinator(),
-		validationRequests: make(chan context.Context, 1),
+		validationRequests: make(chan validationRefreshRequest, 1),
 		newValidationTimer: newWallValidationTimer,
 	}
 }
@@ -115,8 +126,10 @@ func (c *ReadinessCoordinator) BackgroundIndexer(ctx context.Context, noteMetada
 	}
 
 	var indexErr error
+	reconciled := false
 	if c.runIndex != nil {
 		indexErr = c.runIndexOnLane(ctx, live, noteMetadata, vaultPath, debug)
+		reconciled = indexErr == nil
 	}
 	// A failed startup index (one this build cannot read, for example) would
 	// otherwise leave "Preparing index…" up forever; record it before the
@@ -126,13 +139,17 @@ func (c *ReadinessCoordinator) BackgroundIndexer(ctx context.Context, noteMetada
 		c.markIndexFailed(indexErr)
 	}
 	// Validation may refresh metadata and ontology. Admit it only after the
-	// boot writer (or the explicit index that displaced it) has completed.
+	// boot writer (or the explicit index that displaced it) has completed, and
+	// record whether that reconciliation succeeded before unblocking waiters.
+	c.mu.Lock()
+	c.bootReconciled = reconciled
+	c.mu.Unlock()
 	c.indexAttemptDoneOnce.Do(func() { close(c.indexAttemptDone) })
 	if c.server.Load() != nil {
 		live.PublishGlobalEvent(appruntime.GlobalEventIndexChanged, map[string]string{"source": "background"})
 	}
 	if indexErr == nil {
-		c.refreshValidation(validationCtx, live)
+		c.runStartupValidation(validationCtx, live)
 	}
 	if indexErr == nil {
 		c.markIndexReady()
@@ -191,7 +208,7 @@ func (c *ReadinessCoordinator) runIndexOnLane(ctx context.Context, live *bootstr
 			// Report the displacing index's failure if no attempt remains.
 			continue
 		}
-		if err == nil || !errors.Is(err, context.Canceled) {
+		if err == nil || !(errors.Is(err, lane.ErrPreempted) || errors.Is(err, lane.ErrExternalPriority)) {
 			return err
 		}
 	}
@@ -221,6 +238,9 @@ func (c *ReadinessCoordinator) BindLive(ctx context.Context, live *bootstrap.Liv
 	}
 	c.live = live
 	c.webRuntime = webRuntime
+	if live != nil {
+		c.ensureValidationCoordinatorLocked(ctx, live)
+	}
 	c.mu.Unlock()
 	c.livePublishedOnce.Do(func() { close(c.livePublished) })
 	c.validationWorkerOnce.Do(func() { c.startWorker(func() { c.runValidationRefreshRequests(ctx) }) })
@@ -233,7 +253,9 @@ func (c *ReadinessCoordinator) BindLive(ctx context.Context, live *bootstrap.Liv
 }
 
 // GlobalEventSink invalidates retained validation and earlier requests before
-// notifying the browser. Failed reconciliation admits no replacement request.
+// notifying the browser. Failed reconciliation admits no replacement request;
+// every non-failure live invalidation queues a coalesced forced refresh without
+// running fingerprint or file hashing inside the watcher callback.
 func (c *ReadinessCoordinator) GlobalEventSink() bootstrap.GlobalEventSink {
 	if c == nil {
 		return nil
@@ -241,18 +263,19 @@ func (c *ReadinessCoordinator) GlobalEventSink() bootstrap.GlobalEventSink {
 	return func(kind string, data any) {
 		if kind == appruntime.GlobalEventValidationInvalidated {
 			c.mu.Lock()
+			reason := web.GlobalEventReason(data)
 			if c.cancelValidationAdmission != nil {
 				c.cancelValidationAdmission()
 			}
 			c.validationAdmission = nil
 			c.cancelValidationAdmission = nil
-			if c.live != nil && c.live.IntelStore() != nil {
-				if _, err := c.live.IntelStore().MarkPublishedValidationStale(context.Background(), "validation inputs changed"); err != nil {
+			if store := writableIntelStore(c.live); store != nil {
+				if _, err := store.MarkPublishedValidationStale(context.Background(), "validation inputs changed"); err != nil {
 					recordServeDiagnostic(c.liveContext(context.Background()), slog.LevelWarn, "validation.invalidate_failed", err)
 				}
 			}
 			c.server.Load().NotifyGlobalEvent(kind, data)
-			if web.GlobalEventReason(data) != appruntime.GlobalEventReasonReconcileFailed {
+			if reason != appruntime.GlobalEventReasonReconcileFailed {
 				c.requestValidationRefreshLocked()
 			}
 			c.mu.Unlock()
@@ -368,63 +391,49 @@ func (c *ReadinessCoordinator) Bridge(ctx context.Context) {
 		webRuntime.SetWatchHub(live.Snapshot().WatchHub)
 	}
 	if codeErr := live.WaitForCodeIndex(ctx); codeErr == nil {
-		c.refreshValidation(validationCtx, live)
+		c.mu.Lock()
+		c.ensureValidationCoordinatorLocked(ctx, live)
+		c.mu.Unlock()
+		c.runStartupValidation(validationCtx, live)
 	}
 }
 
-// refreshValidation installs the production authority lazily, after the live
-// intel store is available, then refreshes one generation for every startup or
-// watcher invalidation trigger.
-func (c *ReadinessCoordinator) refreshValidation(ctx context.Context, live *bootstrap.LiveRuntime) {
-	if c == nil || live == nil || ctx.Err() != nil {
-		return
+func writableIntelStore(live *bootstrap.LiveRuntime) *semdb.Store {
+	if live == nil || live.IntelStore() == nil || !live.Snapshot().Code.Ready {
+		return nil
 	}
-	select {
-	case <-ctx.Done():
-		return
-	case <-c.indexAttemptDone:
+	return live.IntelStore()
+}
+
+func (c *ReadinessCoordinator) ensureValidationCoordinatorLocked(ctx context.Context, live *bootstrap.LiveRuntime) validationRefresher {
+	if c.validation != nil {
+		return c.validation
 	}
-	if ctx.Err() != nil {
-		return
+	if writableIntelStore(live) == nil {
+		return nil
 	}
-	c.mu.Lock()
-	refresher := c.validation
-	if refresher == nil {
-		store := live.IntelStore()
-		if store != nil {
-			if c.repairReviews == nil {
-				c.repairReviews = validate.NewRepairReviewStore(validate.RepairReviewStoreOptions{PathReservations: c.repairPaths})
-			}
-			coordinator := validationproduct.NewRefreshCoordinator(validationproduct.RefreshCoordinatorOptions{
-				Context: c.liveContext(ctx), Store: store, VaultDef: live.Snapshot().VaultDefinition,
-				NoteMetadata: live.NoteMetadataIndexer(), RepairStore: c.repairReviews, MaxIssues: 500,
-				Run: func(ctx context.Context) (validationproduct.AuthoritativeRun, error) {
-					return validationproduct.RunLiveOnLane(ctx, live.NoteMetadataIndexer(), live.Snapshot().VaultDefinition, 500, initactions.ValidateBundledSkillOverlays, live.Lane())
-				},
-				ApplyOptions: validate.ApplyOptions{PostApplyRefresher: liveValidationProjectionRefresher{live}},
-			})
-			c.validation = coordinator
-			refresher = coordinator
-			if c.webRuntime != nil {
-				c.webRuntime.SetValidationRepairAuthority(coordinator)
-			}
-		}
+	if c.repairReviews == nil {
+		c.repairReviews = validate.NewRepairReviewStore(validate.RepairReviewStoreOptions{PathReservations: c.repairPaths})
 	}
-	c.mu.Unlock()
-	if refresher == nil {
-		recordServeDiagnostic(ctx, slog.LevelInfo, "validation.refresh_skipped", errors.New("index store unavailable"))
-		return
+	coordinator := validationproduct.NewRefreshCoordinator(validationproduct.RefreshCoordinatorOptions{
+		Context:       c.liveContext(ctx),
+		StoreFunc:     func() *semdb.Store { return writableIntelStore(live) },
+		VaultDef:      live.Snapshot().VaultDefinition,
+		VaultDefFunc:  func() obsidian.VaultDefinition { return live.Snapshot().VaultDefinition },
+		NoteMetadata:  live.NoteMetadataIndexer(),
+		RepairStore:   c.repairReviews,
+		MaxIssues:     500,
+		SkillOverlays: initactions.ValidateBundledSkillOverlays,
+		Run: func(ctx context.Context) (validationproduct.AuthoritativeRun, error) {
+			return validationproduct.RunLiveOnLane(ctx, live.NoteMetadataIndexer(), live.Snapshot().VaultDefinition, 500, initactions.ValidateBundledSkillOverlays, live.Lane())
+		},
+		ApplyOptions: validate.ApplyOptions{PostApplyRefresher: liveValidationProjectionRefresher{live}},
+	})
+	c.validation = coordinator
+	if c.webRuntime != nil {
+		c.webRuntime.SetValidationRepairAuthority(coordinator)
 	}
-	if err := refresher.Refresh(ctx); err != nil {
-		if !errors.Is(err, validationproduct.ErrRefreshSuperseded) && !errors.Is(err, context.Canceled) {
-			recordServeDiagnostic(ctx, slog.LevelWarn, "validation.refresh_failed", err)
-		}
-		// Errors also change the cached validation envelope. Publish them so
-		// browsers stop showing the invalidated result or a running spinner.
-		live.PublishGlobalEvent(appruntime.GlobalEventValidateChanged, nil)
-		return
-	}
-	live.PublishGlobalEvent(appruntime.GlobalEventValidateChanged, nil)
+	return coordinator
 }
 
 func (c *ReadinessCoordinator) liveContext(fallback context.Context) context.Context {
