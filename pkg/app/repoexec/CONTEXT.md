@@ -1,20 +1,31 @@
 # Repository executable selection
 
 `Select` is the shared, inert authority decision for CLI dispatch and desktop.
-It preserves external ownership, configured development builds, Rhizome source
-builds, then managed pins, with the caller's global executable as fallback. A
-Rhizome source checkout without `bin/<goos>/rzm` selects an installed Rhizome
-Dev app's `rzm` (`DevAppExecutable`: `RZM_DEV_APP_RZM`, else the standard
-macOS or Linux install location, read from the caller's environment through
-`SelectWithEnv`; `Select` reads the process, whose `RZM_DEV_APP_RZM` and
-`HOME` `main` keeps out of repository dotenv) ahead of a pin, so the Dev app and a terminal
-`rzm` run the same build. It is a development authority, but the checkout did not
-choose it, so it needs no trust, pinned or not, unless the caller acts on the
-pin. CLI dispatch does (`init` and `update` act on the pin whichever binary
-runs them), so `TrustRequirement` keeps the trust a pinned checkout's binary
-requires. `update` stays on the invoking executable so it
-never replaces the app's `rzm`. Tests set `RZM_DEV_APP_RZM` empty so results do not depend on the
-machine.
+It preserves external ownership, then checks user-local per-worktree overrides
+(`~/.config/rhizome/local-overrides/<sha256(canonical-checkout)>.json`, owned by
+the real OS account home independently of repository dotenv), then configured
+development builds (`devBinaryDir`), Rhizome source builds, then managed pins,
+with the caller's global executable as fallback. `Plan.RepoAuthority` preserves
+the underlying repository authority when a `local-override` is active. A missing
+local override reports `OverrideMissing` and fails loudly with
+`OverrideMissingError` (hooks skip and diagnose instead of falling back to an
+older pin). A Rhizome source checkout without `bin/<goos>/rzm` selects an
+installed Rhizome Dev app's `rzm` (`DevAppExecutable`: `RZM_DEV_APP_RZM`, else
+the standard macOS or Linux install location, read from the caller's environment
+through `SelectWithEnv`; `Select` reads the process, whose `RZM_DEV_APP_RZM` and
+`HOME` `main` keeps out of repository dotenv) ahead of a pin, so the Dev app and
+a terminal `rzm` run the same build. App-owned local overrides bind to the
+running host's `AppRoot` (macOS `.app` bundle or Windows/Linux portable
+installation root). `DevAppExecutable` no longer silently substitutes for a
+release pin outside Rhizome source checkouts; opting a release-pinned worktree
+into Rhizome Dev uses `rzm use dev` or Desktop's local override. `use` joins
+`trust`, `untrust`, `credentials`, `auth`, `desktop`, and `desktop-bridge` on
+the invoking executable so users can inspect or clear overrides even when the
+override target is missing.
+
+`ProbeIdentity` probes structured build identity (`rzm version --json`, falling
+back to `rzm --version` as a release build) under the same bounded,
+delegation-disabled probe contract as `ProbeVersion`.
 
 `Resolve` completes a plan for a `Caller` into an `Execution`. Both front ends
 take trust from it, and desktop also acts on the rest; CLI dispatch still

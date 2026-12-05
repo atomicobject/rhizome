@@ -36,6 +36,27 @@ export interface Library {
   /** Counts library saves since the app launched; a higher revision is newer. */
   revision: number;
 }
+export interface BuildIdentity {
+  version: string;
+  channel: "dev" | "release";
+  commit?: string;
+  dirty?: boolean;
+  branch?: string;
+  buildId?: string;
+}
+export interface LocalOverrideInfo {
+  mode: "dev-app" | "app" | "executable";
+  appRoot?: string;
+  executable?: string;
+  target?: string;
+  missing?: boolean;
+}
+export interface LocalOverrideResult {
+  folder: Worktree;
+  revertNotice?: string;
+  devFilesWritten?: boolean;
+  writtenBy?: { version?: string; channel?: string; commit?: string };
+}
 export interface Worktree {
   path: string;
   branch?: string;
@@ -45,11 +66,17 @@ export interface Worktree {
   hasDatabase: boolean;
   trusted: boolean;
   trustRequired: boolean;
-  authority?: "managed" | "development" | "global" | "external";
+  authority?: "managed" | "development" | "global" | "external" | "local-override";
+  /** What .rhizome/config.yml or the source checkout selects underneath a local override. */
+  repoAuthority?: "managed" | "development" | "global" | "external";
+  sourceCheckout?: boolean;
+  configuredDevelopment?: boolean;
   /** The pin from .rhizome/config.yml, even when no update is offered. */
   pinnedVersion?: string;
-  /** The local build a developer override selects. */
+  /** The local build a developer override or local-override selects. */
   executable?: string;
+  override?: LocalOverrideInfo;
+  selectedBuild?: BuildIdentity;
   /** Present when a managed pin differs from the app's Rhizome. */
   pinOffer?: PinOffer;
   error?: string;
@@ -121,9 +148,16 @@ export interface GlobalInfo {
   bundledPath?: string;
   bundledVersion?: string;
   bundledBuildId?: string;
+  bundledBuild?: BuildIdentity;
   path: string;
   version: string;
+  channel?: "dev" | "release";
+  commit?: string;
+  branch?: string;
+  dirty?: boolean;
+  isDevApp?: boolean;
   buildId?: string;
+  build?: BuildIdentity;
   /** True when the global executable is the one inside this app. */
   bundled: boolean;
 }
@@ -198,6 +232,7 @@ export type RuntimeState = "running" | "starting" | "stopped";
 export interface Runtime {
   version?: string;
   buildId?: string;
+  build?: BuildIdentity;
   providerAccess?: RuntimeReport[];
   state: RuntimeState;
   mode: "headless" | "attached" | null;
@@ -386,6 +421,7 @@ export interface SetupPlan {
   search: { provider: string; ready: boolean; hint?: string; providers: SearchProvider[] };
   ignoredRepositories: { path: string; included: boolean; source?: string; line?: number }[];
   pin: string;
+  writer?: BuildIdentity;
   scope: Scope;
   /** `kept`: files someone edited that a change leaves as they are (set-up folders only). */
   writes: {
@@ -394,6 +430,7 @@ export interface SetupPlan {
     kept?: string[];
     decisions?: SetupDecision[];
     decisionSnapshot?: string;
+    planDigest?: string;
   };
 }
 /** Changes to a set-up repository. Omitted fields leave a setting as it is. */
@@ -404,6 +441,8 @@ export interface SettingsChoices {
   addAddons?: string[];
   removeAddons?: string[];
   decisionSnapshot?: string;
+  planDigest?: string;
+  expectedBuildId?: string;
   take?: string[];
   keep?: string[];
 }
@@ -479,6 +518,7 @@ type Results = {
   remove: Library;
   "set-primary": Library;
   "set-executable": Library;
+  "set-local-override": LocalOverrideResult;
   "set-global-executable": Library;
   "app-executable": string;
   "global-status": GlobalInfo;
@@ -542,6 +582,12 @@ type Args = {
   remove: { id: string };
   "set-primary": { id: string; worktree: string | null };
   "set-executable": { id: string; worktree: string; executable: string | null; bundled?: boolean };
+  "set-local-override": {
+    id: string;
+    worktree: string;
+    mode: "dev-app" | "app" | "executable" | "default";
+    executable?: string | null;
+  };
   "set-global-executable": { executable: string | null };
   "app-executable": Record<string, never>;
   "global-status": Record<string, never>;

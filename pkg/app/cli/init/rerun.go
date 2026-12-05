@@ -100,7 +100,10 @@ func (r *initRun) resolve(s setup) (resolved, error) {
 	}
 	// A Rhizome source checkout runs its own build or the Dev app's, so a
 	// pin would only download a release into worktrees that lack a build.
-	if !external && strings.TrimSpace(cfg.Rhizome.Version) == "" && strings.TrimSpace(cfg.Rhizome.DevBinaryDir) == "" && !repoexec.IsSourceRoot(root) {
+	// Development builds also never auto-pin version.Version: that string names
+	// the last cut release, so pinning it would immediately downgrade back to
+	// the older released binary.
+	if !external && !version.Development() && strings.TrimSpace(cfg.Rhizome.Version) == "" && strings.TrimSpace(cfg.Rhizome.DevBinaryDir) == "" && !repoexec.IsSourceRoot(root) {
 		cfg.Rhizome.Version = version.Version
 	}
 	// Notes includes must cover installed starter docs before the managed
@@ -153,6 +156,13 @@ func (r *initRun) apply(s setup, res resolved) (syncReport, error) {
 
 func (r *initRun) applyLocked(s setup, res resolved) (syncReport, error) {
 	root := r.layout.ProjectRoot
+	if !r.opts.AllowDowngrade {
+		if writtenBy, ok := ReadGeneratedFilesWriter(root); ok {
+			if err := CheckDowngrade(writtenBy, version.Current()); err != nil {
+				return syncReport{}, err
+			}
+		}
+	}
 	if err := res.files.preflight(); err != nil {
 		return syncReport{}, err
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 	"os"
 	"path"
 	"path/filepath"
@@ -24,12 +25,13 @@ type planLine struct {
 
 // rerunPlan is what a rerun would change.
 type rerunPlan struct {
-	setup       setup
-	res         resolved
-	settings    []planLine // setting and detection changes
-	files       []planLine // generated files
-	suggestions []planLine // opt-in changes, applied only when accepted
-	accepted    bool       // suggestions are applied with the changes
+	setup        setup
+	res          resolved
+	settings     []planLine // setting and detection changes
+	files        []planLine // generated files
+	supportFiles []planLine // config/ignore/legacy support file lines independent of Take/Keep
+	suggestions  []planLine // opt-in changes, applied only when accepted
+	accepted     bool       // suggestions are applied with the changes
 	// decisions are edited files only a person can settle. A run without a
 	// terminal keeps them, so they do not count as pending there.
 	decisions []planLine
@@ -57,6 +59,13 @@ type proposal struct {
 // proposals; otherwise they are returned as suggestions.
 func (r *initRun) planRerun(before, s setup, acceptOptIn bool) (rerunPlan, error) {
 	plan := rerunPlan{}
+	if !r.opts.AllowDowngrade {
+		if writtenBy, ok := ReadGeneratedFilesWriter(r.layout.ProjectRoot); ok {
+			if err := CheckDowngrade(writtenBy, version.Current()); err != nil {
+				return plan, err
+			}
+		}
+	}
 	for _, field := range r.summaryFields(before) {
 		after := r.summaryValue(s, field.label)
 		if after != field.value {
@@ -124,14 +133,25 @@ func (r *initRun) planRerun(before, s setup, acceptOptIn bool) (rerunPlan, error
 		missing = append(missing, ".rhizome/ignore")
 	}
 	if len(missing) > 0 {
-		plan.files = append(plan.files, planLine{mark: "+", text: "Create " + joinHumanPaths(missing), done: "Created " + joinHumanPaths(missing)})
+		line := planLine{mark: "+", text: "Create " + joinHumanPaths(missing), done: "Created " + joinHumanPaths(missing)}
+		plan.files = append(plan.files, line)
+		plan.supportFiles = append(plan.supportFiles, line)
 	}
 	if len(support) > 0 {
-		plan.files = append(plan.files, planLine{mark: "↻", text: "Update " + joinHumanPaths(support), done: "Updated " + joinHumanPaths(support)})
+		line := planLine{mark: "↻", text: "Update " + joinHumanPaths(support), done: "Updated " + joinHumanPaths(support)}
+		plan.files = append(plan.files, line)
+		plan.supportFiles = append(plan.supportFiles, line)
 	}
 	if _, err := os.Stat(filepath.Join(root, repoconfig.RhizomeDirName, legacyRejectionsName)); err == nil {
 		retired := ".rhizome/" + legacyRejectionsName
-		plan.files = append(plan.files, planLine{mark: "-", text: "Remove " + retired + " (generated-files.yml replaces it)", done: "Removed " + retired})
+		line := planLine{mark: "-", text: "Remove " + retired + " (generated-files.yml replaces it)", done: "Removed " + retired}
+		plan.files = append(plan.files, line)
+		plan.supportFiles = append(plan.supportFiles, line)
+	}
+	if r.opts.PlanDigest != "" {
+		if actual := computePlanDigest(plan, currentInitWriter()); actual != r.opts.PlanDigest {
+			return plan, ErrPlanStale
+		}
 	}
 	return plan, nil
 }

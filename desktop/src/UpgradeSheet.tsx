@@ -34,6 +34,10 @@ export function UpgradeSheet({
   worktree,
   name,
   mode,
+  pinnedVersion,
+  canBindDevOverride,
+  devAppBuildId,
+  onBindDevOverride,
   onPinned,
   pinSaved,
   onRestart,
@@ -44,6 +48,12 @@ export function UpgradeSheet({
   worktree: string;
   name: string;
   mode: UpgradeMode;
+  pinnedVersion?: string;
+  /** True when updating an unpinned worktree from Rhizome Dev without an override yet. */
+  canBindDevOverride?: boolean;
+  /** Running Dev app bundled build ID; Dev opt-in only applies when the reviewed writer matches it. */
+  devAppBuildId?: string;
+  onBindDevOverride?: () => Promise<void>;
   onPinned: () => Promise<void>;
   pinSaved: () => Promise<boolean>;
   onRestart: () => Promise<void>;
@@ -54,9 +64,15 @@ export function UpgradeSheet({
     mode.kind === "refresh" ? { kind: "review", plan: mode.plan } : { kind: "loading" },
   );
   const [fileChoices, setFileChoices] = useState<FileChoices>({});
+  const [bindDevOverride, setBindDevOverride] = useState(!!canBindDevOverride);
   const decisionSnapshot = useRef(
     mode.kind === "refresh" ? reviewedDecisionSnapshot(mode.plan) : undefined,
   );
+  const matchesDevApp = (plan?: SetupPlan) =>
+    plan?.writer?.channel === "dev" && (!devAppBuildId || plan.writer.buildId === devAppBuildId);
+  const planDigest = useRef(mode.kind === "refresh" ? mode.plan.writes.planDigest : undefined);
+  const writerBuildId = useRef(mode.kind === "refresh" ? mode.plan.writer?.buildId : undefined);
+  const writerIsDevApp = useRef(mode.kind === "refresh" && matchesDevApp(mode.plan));
   const reportOperation = useRef<"upgrade-plan" | "settings-report">(
     mode.kind === "advance" ? "upgrade-plan" : "settings-report",
   );
@@ -83,10 +99,16 @@ export function UpgradeSheet({
     setState({ kind: "loading" });
     setFileChoices({});
     decisionSnapshot.current = undefined;
+    planDigest.current = undefined;
+    writerBuildId.current = undefined;
+    writerIsDevApp.current = false;
     try {
       const plan = await request(reportOperation.current, { id: repository, worktree });
       if (alive.current) {
         decisionSnapshot.current = reviewedDecisionSnapshot(plan);
+        planDigest.current = plan.writes.planDigest;
+        writerBuildId.current = plan.writer?.buildId;
+        writerIsDevApp.current = matchesDevApp(plan);
         setState({ kind: "review", plan });
       }
     } catch (cause) {
@@ -123,17 +145,30 @@ export function UpgradeSheet({
           }
           await onPinned();
         } else if (step === "files") {
+          if (
+            bindDevOverride &&
+            canBindDevOverride &&
+            writerIsDevApp.current &&
+            onBindDevOverride
+          ) {
+            await onBindDevOverride();
+          }
           const applied = await request("settings-apply", {
             id: repository,
             worktree,
-            choices:
-              decisionSnapshot.current !== undefined
+            choices: {
+              ...(decisionSnapshot.current !== undefined
                 ? {
                     decisionSnapshot: decisionSnapshot.current,
                     take: Object.keys(fileChoices).filter((path) => fileChoices[path] === "take"),
                     keep: Object.keys(fileChoices).filter((path) => fileChoices[path] === "keep"),
                   }
-                : {},
+                : {}),
+              ...(!advance && planDigest.current ? { planDigest: planDigest.current } : {}),
+              ...(!advance && writerBuildId.current
+                ? { expectedBuildId: writerBuildId.current }
+                : {}),
+            },
           });
           result.current = result.current
             ? {
@@ -199,6 +234,11 @@ export function UpgradeSheet({
     state.kind === "complete"
       ? [...new Set([...state.result.created, ...state.result.updated])]
       : [];
+  const isDevWriter = !advance && state.kind === "review" && state.plan.writer?.channel === "dev";
+  const devWriterLabel =
+    state.kind === "review" && state.plan.writer
+      ? `${state.plan.writer.version}${state.plan.writer.commit ? ` (${state.plan.writer.commit}${state.plan.writer.dirty ? "+dirty" : ""})` : ""}`
+      : "";
   return (
     <section className="setup-sheet upgrade-sheet" aria-labelledby="upgrade-title">
       <h1 id="upgrade-title">
@@ -211,6 +251,30 @@ export function UpgradeSheet({
       <p className="hint">
         <span className="path">{worktree}</span> · Changes stay uncommitted.
       </p>
+      {isDevWriter && (
+        <div className="upgrade-group" role="note">
+          <p className="hint warning-ink">
+            Updating with <strong>Rhizome Dev {devWriterLabel}</strong>.{" "}
+            {pinnedVersion
+              ? `.rhizome/config.yml stays pinned to ${pinnedVersion}; teammates on ${pinnedVersion} won't have matching binaries until released.`
+              : "This development build will not write a release pin into .rhizome/config.yml."}
+          </p>
+          {canBindDevOverride && state.kind === "review" && matchesDevApp(state.plan) && (
+            <label className="choice">
+              <input
+                type="checkbox"
+                checked={bindDevOverride}
+                onChange={(e) => setBindDevOverride(e.target.checked)}
+              />
+              <span className="choice-label">Use Rhizome Dev for this worktree</span>
+              <span className="choice-detail">
+                Saves a local override on this Mac so rebuilds and compatible terminals stay on
+                Rhizome Dev.
+              </span>
+            </label>
+          )}
+        </div>
+      )}
       {state.kind === "loading" && <p role="status">Checking the upgrade…</p>}
       {state.kind === "plan-error" && (
         <div role="alert">
@@ -358,7 +422,11 @@ export function UpgradeSheet({
         </p>
       )}
       <div className="setup-actions">
-        <span className="hint">Teammates get these after you commit.</span>
+        <span className="hint">
+          {isDevWriter
+            ? "Dev build starter files — keep uncommitted for local testing, or commit on a dev branch."
+            : "Teammates get these after you commit."}
+        </span>
         <div className="actions">
           {state.kind === "complete" ? (
             <>
@@ -388,7 +456,11 @@ export function UpgradeSheet({
                 <button
                   className="primary"
                   onClick={() => {
-                    if (state.step === "files" && decisionSnapshot.current !== undefined) {
+                    if (
+                      state.step === "files" &&
+                      (decisionSnapshot.current !== undefined ||
+                        state.problem.code === "plan_stale")
+                    ) {
                       reportOperation.current = "settings-report";
                       void load();
                     } else {
@@ -396,7 +468,8 @@ export function UpgradeSheet({
                     }
                   }}
                 >
-                  {state.step === "files" && decisionSnapshot.current !== undefined
+                  {state.step === "files" &&
+                  (decisionSnapshot.current !== undefined || state.problem.code === "plan_stale")
                     ? "Review again"
                     : "Retry"}
                 </button>

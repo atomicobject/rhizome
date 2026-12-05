@@ -132,6 +132,15 @@ async function inspect(dataDir, bundled, worktree) {
 
 function selectedExecutable(info, saved, global, bundled) {
   if (info.authority === "development") return { executable: info.executable };
+  if (info.authority === "local-override") {
+    if (info.override?.missing || !info.executable) {
+      return { executable: info.override?.target || info.executable };
+    }
+    const usesBundle =
+      (info.override?.mode === "dev-app" || info.override?.mode === "app") &&
+      sameFile(metadata(info.executable), metadata(bundled));
+    return { executable: info.executable, usesBundle };
+  }
   if (saved) return saved;
   if (info.authority === "external") {
     // An external manager can also supply a live runtime the app will attach to.

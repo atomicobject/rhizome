@@ -11,6 +11,7 @@ import (
 
 	appupdate "github.com/atomicobject/rhizome/pkg/app/update"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
 
 // installPinnedBinary is the self-healing install seam. It is a var so tests
@@ -23,6 +24,12 @@ var installPinnedBinary = appupdate.EnsurePinnedBinary
 // silently when the marker already matches the pin, and only prints a notice
 // when an install will actually happen.
 func ensurePinnedBinary(root string, cfg repoconfig.LocalConfig, opts RunOptions) error {
+	// Development builds must never download an older published release into
+	// .rhizome/bin behind their own back, which would hijack subsequent calls
+	// back to the released binary.
+	if version.Development() {
+		return nil
+	}
 	externallyManaged, err := cfg.Rhizome.UsesExternalBinaryManager()
 	if err != nil {
 		return err

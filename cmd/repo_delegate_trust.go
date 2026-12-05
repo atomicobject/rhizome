@@ -2,14 +2,19 @@ package cmd
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
+	initactions "github.com/atomicobject/rhizome/pkg/app/cli/init"
 	"github.com/atomicobject/rhizome/pkg/app/repoexec"
 	"github.com/atomicobject/rhizome/pkg/repositorytrust"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
+	"github.com/spf13/pflag"
 )
 
 // main loads repository dotenv files after package initialization. Only the
@@ -106,7 +111,80 @@ func repoDelegateDecisionForRequiredTrust(
 			checkout,
 		)}
 	}
-	return repoDelegateDecisionFor(args, cwd, exe)
+	decision := repoDelegateDecisionFor(args, cwd, exe)
+	if decision.Err == nil && (decision.Delegate || decision.Bootstrap) {
+		if isApply, pathFlag := parseInitDelegationFlags(args); isApply {
+			dest := resolveInitTargetDir(pathFlag, cwd, checkout)
+			if err := checkDelegatedInitDowngrade(checkout, dest, decision); err != nil {
+				return repoDelegateDecision{Err: err}
+			}
+		}
+	}
+	return decision
+}
+
+// parseInitDelegationFlags uses pflag with UnknownFlags allowed so --path,
+// --check, --allow-downgrade, and -h/--help match Cobra's exact parsing rules.
+func parseInitDelegationFlags(args []string) (isApply bool, pathFlag string) {
+	if firstCommandArg(args) != "init" {
+		return false, ""
+	}
+	fs := pflag.NewFlagSet("init", pflag.ContinueOnError)
+	fs.ParseErrorsWhitelist.UnknownFlags = true
+	fs.SetOutput(io.Discard)
+	var check, allowDowngrade, help bool
+	fs.BoolVar(&check, "check", false, "")
+	fs.BoolVar(&allowDowngrade, "allow-downgrade", false, "")
+	fs.BoolVarP(&help, "help", "h", false, "")
+	fs.StringVar(&pathFlag, "path", "", "")
+	for i, arg := range args {
+		if arg == "init" {
+			_ = fs.Parse(args[i+1:])
+			break
+		}
+	}
+	if help || check || allowDowngrade {
+		return false, ""
+	}
+	return true, pathFlag
+}
+
+func resolveInitTargetDir(pathFlag, cwd, checkout string) string {
+	if pathFlag == "" {
+		return checkout
+	}
+	dest := pathFlag
+	if !filepath.IsAbs(dest) {
+		dest = filepath.Join(cwd, dest)
+	}
+	dest = filepath.Clean(dest)
+	if layout, err := initactions.DetectLayout(dest); err == nil && layout.ProjectRoot != "" {
+		return layout.ProjectRoot
+	}
+	return dest
+}
+
+func checkDelegatedInitDowngrade(checkout, dest string, decision repoDelegateDecision) error {
+	writtenBy, ok := initactions.ReadGeneratedFilesWriter(dest)
+	if !ok {
+		return nil
+	}
+	var targetID version.BuildIdentity
+	if decision.Delegate && decision.Target != "" {
+		probed, err := repoexec.ProbeIdentity(context.Background(), decision.Target, checkout)
+		if err != nil {
+			return nil
+		}
+		targetID = probed
+	} else if decision.Bootstrap && decision.PinnedVersion != "" {
+		targetID = version.BuildIdentity{
+			Version: decision.PinnedVersion,
+			Channel: "release",
+		}
+	} else {
+		return nil
+	}
+	return initactions.CheckDowngrade(writtenBy, targetID)
 }
 
 func repositoryTrustPrompt(in io.Reader, out io.Writer) func(string) (bool, error) {

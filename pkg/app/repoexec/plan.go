@@ -12,7 +12,11 @@ import (
 // Plan is an inert selection of the executable authority for a checkout.
 // Resolving it never probes executables, installs files, or grants trust.
 type Plan struct {
-	Authority     string
+	Authority string
+	// RepoAuthority records what the repository's own configuration/source
+	// layout selects underneath any user-local override. When no override is
+	// active, RepoAuthority equals Authority.
+	RepoAuthority string
 	Target        string
 	ConfigDir     string
 	Config        *repoconfig.LocalConfig
@@ -28,6 +32,12 @@ type Plan struct {
 	// needs no checkout trust, unless the caller acts on the pin (see
 	// Caller.ActsOnPin).
 	DevApp bool
+	// Override is a user-local per-worktree override from ~/.config/rhizome/local-overrides/.
+	Override           *LocalOverride
+	OverrideTarget     string
+	OverrideMissing    bool
+	OverrideAppOwned   bool
+	OverrideExactBuild bool
 }
 
 // Select applies the same external, configured-development, source-development
@@ -43,6 +53,41 @@ func Select(cwd, fallback string) (Plan, error) {
 // SelectWithEnv is Select for a caller with an explicit invocation
 // environment, whose home directory and variables locate the Dev app.
 func SelectWithEnv(env vaultconfig.Env, cwd, fallback string) (Plan, error) {
+	p, err := selectRepoPlan(env, cwd, fallback)
+	if err != nil {
+		return p, err
+	}
+	p.RepoAuthority = p.Authority
+	overrideRoot := p.overrideCheckout(cwd)
+	if overrideRoot != "" {
+		if store, storeErr := DefaultOverrideStore(); storeErr == nil {
+			if ov, ovErr := store.Get(overrideRoot); ovErr == nil && ov != nil {
+				target, appOwned, exactBuild, missing := ResolveOverride(env, *ov)
+				p.Authority = "local-override"
+				p.Override = ov
+				p.OverrideTarget = target
+				p.OverrideMissing = missing
+				p.OverrideAppOwned = appOwned
+				p.OverrideExactBuild = exactBuild
+				p.Target = target
+				p.DevApp = ov.Mode == OverrideModeDevApp && appOwned
+			}
+		}
+	}
+	return p, nil
+}
+
+func (p Plan) overrideCheckout(fallbackCwd string) string {
+	if p.ConfigDir != "" {
+		return p.ConfigDir
+	}
+	if p.SourceRoot != "" {
+		return p.SourceRoot
+	}
+	return fallbackCwd
+}
+
+func selectRepoPlan(env vaultconfig.Env, cwd, fallback string) (Plan, error) {
 	p := Plan{Authority: "global", Target: fallback}
 	cfgDir, cfg, err := repoconfig.FindLocalConfigForDelegation(cwd)
 	if err != nil && !errors.Is(err, repoconfig.ErrNoLocalConfig) {
@@ -101,8 +146,20 @@ func SelectWithEnv(env vaultconfig.Env, cwd, fallback string) (Plan, error) {
 }
 
 // trustRoot identifies the checkout authorizing repository-selected code. The
-// Dev app's rzm is app-owned, so a plan that runs it has none.
+// Dev app's rzm and user-local app-owned overrides need no checkout trust.
 func (p Plan) trustRoot() string {
+	if p.Authority == "local-override" {
+		if p.OverrideAppOwned {
+			return ""
+		}
+		if p.RepoAuthority != "managed" && p.RepoAuthority != "development" {
+			return ""
+		}
+		if p.ConfigDir != "" {
+			return p.ConfigDir
+		}
+		return p.SourceRoot
+	}
 	if p.Authority != "managed" && p.Authority != "development" || p.DevApp {
 		return ""
 	}

@@ -13,22 +13,28 @@ import (
 	rzmpaths "github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/repositorytrust"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
 
 type Worktree struct {
-	Path          string    `json:"path"`
-	Branch        string    `json:"branch,omitempty"`
-	Head          string    `json:"head,omitempty"`
-	Main          bool      `json:"main,omitempty"`
-	Configured    bool      `json:"configured"`
-	HasDatabase   bool      `json:"hasDatabase"`
-	Trusted       bool      `json:"trusted"`
-	TrustRequired bool      `json:"trustRequired"`
-	Authority     string    `json:"authority,omitempty"`
-	PinnedVersion string    `json:"pinnedVersion,omitempty"`
-	Executable    string    `json:"executable,omitempty"`
-	Error         string    `json:"error,omitempty"`
-	PinOffer      *PinOffer `json:"pinOffer,omitempty"`
+	Path                  string                 `json:"path"`
+	Branch                string                 `json:"branch,omitempty"`
+	Head                  string                 `json:"head,omitempty"`
+	Main                  bool                   `json:"main,omitempty"`
+	Configured            bool                   `json:"configured"`
+	HasDatabase           bool                   `json:"hasDatabase"`
+	Trusted               bool                   `json:"trusted"`
+	TrustRequired         bool                   `json:"trustRequired"`
+	Authority             string                 `json:"authority,omitempty"`
+	RepoAuthority         string                 `json:"repoAuthority,omitempty"`
+	SourceCheckout        bool                   `json:"sourceCheckout,omitempty"`
+	ConfiguredDevelopment bool                   `json:"configuredDevelopment,omitempty"`
+	PinnedVersion         string                 `json:"pinnedVersion,omitempty"`
+	Executable            string                 `json:"executable,omitempty"`
+	Override              *LocalOverrideInfo     `json:"override,omitempty"`
+	SelectedBuild         *version.BuildIdentity `json:"selectedBuild,omitempty"`
+	Error                 string                 `json:"error,omitempty"`
+	PinOffer              *PinOffer              `json:"pinOffer,omitempty"`
 }
 
 // Repository groups every worktree that shares one Git common directory. A
@@ -141,6 +147,8 @@ func (s *Service) repository(repo Repository, worktrees []gitWorktree, primary s
 		if w.Error == "" {
 			info, err := s.Inspect(wt.path)
 			w.Configured, w.Trusted, w.TrustRequired, w.Authority, w.Executable = info.Configured, info.Trusted, info.TrustRequired, info.Authority, info.Executable
+			w.RepoAuthority, w.SourceCheckout, w.ConfiguredDevelopment = info.RepoAuthority, info.SourceCheckout, info.ConfiguredDevelopment
+			w.Override, w.SelectedBuild = info.Override, info.SelectedBuild
 			w.PinOffer, w.PinnedVersion = info.PinOffer, info.PinnedVersion
 			if err != nil {
 				w.Error = err.Error()

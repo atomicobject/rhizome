@@ -44,6 +44,7 @@ func agentEnabled(plan SetupPlan, id string) bool {
 }
 
 func TestSettingsPlanReportsAConfiguredFolderAsItIs(t *testing.T) {
+	setTestChannel(t, "release")
 	root, env := setUpRepo(t)
 
 	plan, err := Plan(RunOptions{Env: env, Dir: root})

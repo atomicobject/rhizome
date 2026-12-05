@@ -85,6 +85,12 @@ pub enum Action {
         #[serde(default)]
         bundled: bool,
     },
+    SetLocalOverride {
+        id: String,
+        worktree: String,
+        mode: String,
+        executable: Option<String>,
+    },
     SetGlobalExecutable {
         executable: Option<String>,
     },
@@ -408,6 +414,42 @@ pub async fn desktop_request(
             let snapshot = save(&app, &state, &library)?;
             app.state::<Presence>().refresh();
             Ok(snapshot)
+        }
+        Action::SetLocalOverride {
+            id,
+            worktree,
+            mode,
+            executable,
+        } => {
+            absolute_worktree(&worktree)?;
+            if mode == "executable" {
+                absolute_executable(&executable)?;
+            }
+            let override_req = bridge::LocalOverrideRequest { mode, executable };
+            let result = worktree_action(
+                &state,
+                &id,
+                &worktree,
+                Request {
+                    operation: "local-override-set",
+                    r#override: Some(&override_req),
+                    ..Request::default()
+                },
+            )
+            .await?;
+            // Clear any legacy library entry for this worktree so it never shadows the shared store.
+            {
+                let (_lock, mut library) = state.library().await?;
+                if let Ok(repository) = library.repository_mut(&id) {
+                    let removed_exe = repository.executables.remove(&worktree).is_some();
+                    let removed_bundled = repository.bundled_executables.remove(&worktree);
+                    if removed_exe || removed_bundled {
+                        let _ = save(&app, &state, &library);
+                    }
+                }
+            }
+            app.state::<Presence>().rediscover();
+            Ok(result)
         }
         Action::SetGlobalExecutable { executable } => {
             absolute_executable(&executable)?;
