@@ -64,8 +64,13 @@ type UnifiedOptions struct {
 	// background work must not rewrite user configuration, and a rewrite
 	// invalidates code-mode connections opened moments earlier (SPEC-0104).
 	SkipConfigPersistence bool
-	TxLockMode            string
-	APIKey                string
+	// AutomaticBootCatchUp marks the vault runtime's automatic startup catch-up
+	// run: skips SQLite maintenance on proven no-ops, respects derived retry
+	// backoff deadlines, and treats unavailable embedding providers as non-fatal
+	// while leaving derived embedding tickets pending.
+	AutomaticBootCatchUp bool
+	TxLockMode           string
+	APIKey               string
 
 	// afterPreparedOwnershipCommit is a package-test seam. Production callers
 	// leave it nil; it runs only after prepared source ownership commits and
@@ -158,7 +163,7 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 	if localCfg != nil {
 		currentScopeHash = localCfg.ScopeConfigHash()
 	}
-	structuralRequest := indexcore.Request{VaultDefinition: opts.VaultDef, CodeConfig: codeCfg, ParserConfigHash: codeCfg.ParserConfigHash(), ScopeConfigHash: currentScopeHash, NoteMetadata: opts.NoteMetadata}
+	structuralRequest := indexcore.Request{VaultDefinition: opts.VaultDef, CodeConfig: codeCfg, ParserConfigHash: codeCfg.ParserConfigHash(), ScopeConfigHash: currentScopeHash, NoteMetadata: opts.NoteMetadata, DueDerivedWorkOnly: opts.AutomaticBootCatchUp}
 	var ownershipDiscovery indexcore.Discovery
 	ownershipDiscovery, err = indexcore.Discover(ctx, structuralRequest, intelStore)
 	if err != nil {
@@ -174,9 +179,10 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		WriteAccess:     true,
 	})
 	semanticResources, err := prepareUnifiedSemanticResources(ctx, unifiedSemanticSetupOptions{
-		VaultPath:  opts.VaultPath,
-		APIKey:     opts.APIKey,
-		TxLockMode: txLockMode,
+		VaultPath:                opts.VaultPath,
+		APIKey:                   opts.APIKey,
+		TxLockMode:               txLockMode,
+		AllowUnavailableProvider: opts.AutomaticBootCatchUp,
 	}, progress, sharedWriteMu, intelStore, codeCfg, embCfg, codeEmbCfg)
 	if err != nil {
 		return err
@@ -259,21 +265,23 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 	}
 	derivedScope := classifyUnifiedDerivedScope(structuralResult.DerivedWork, ownershipDiscovery.Recovery)
 	submitNoteChanged, submitNoteDeleted := partitionRecoveredNotePaths(structuralResult.Snapshot, noteResult.ChangedPaths, noteResult.DeletedPaths, derivedScope.notePaths)
-	if (initialOntologyResult != nil && initialOntologyResult.Rebuilt) || derivedScope.notesGlobal || derivedScope.ontologyGlobal {
-		allPaths, err := ontology.ProjectableMetadataPaths(ctx, opts.NoteMetadata, intelStore)
-		if err != nil {
-			return err
-		}
-		progress.SetStage("Embedding ontology bodies")
-		// IMPORTANT: typed-note body evidence is the primary semantic surface in
-		// ontology-ready vaults; see [[indexing-workflow#^spec-0036-us2-ac2]].
-		if err := streaming.SubmitNoteFullRebuild(ctx, allPaths); err != nil {
-			return err
-		}
-	} else {
-		progress.SetStage("Embedding ontology bodies")
-		if err := streaming.SubmitNotePaths(ctx, submitNoteChanged); err != nil {
-			return err
+	if semanticResources.noteSyncer != nil {
+		if (initialOntologyResult != nil && initialOntologyResult.Rebuilt) || derivedScope.notesGlobal || derivedScope.ontologyGlobal {
+			allPaths, err := ontology.ProjectableMetadataPaths(ctx, opts.NoteMetadata, intelStore)
+			if err != nil {
+				return err
+			}
+			progress.SetStage("Embedding ontology bodies")
+			// IMPORTANT: typed-note body evidence is the primary semantic surface in
+			// ontology-ready vaults; see [[indexing-workflow#^spec-0036-us2-ac2]].
+			if err := streaming.SubmitNoteFullRebuild(ctx, allPaths); err != nil {
+				return err
+			}
+		} else {
+			progress.SetStage("Embedding ontology bodies")
+			if err := streaming.SubmitNotePaths(ctx, submitNoteChanged); err != nil {
+				return err
+			}
 		}
 	}
 	// The ownership run is the complete code-owner authority for this full
@@ -401,7 +409,7 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 
 	forceGraph := len(structuralResult.CodeRetirements) > 0 || derivedScope.graphNeeded || (initialOntologyResult != nil && (initialOntologyResult.Dirty || initialOntologyResult.Rebuilt))
 	completedDerived := collectCompletedDerivedWork(structuralResult.DerivedWork, embCfg, codeEmbCfg, semanticResources)
-	provenNoop := isAutomaticBootCatchUp(ctx) && !opts.Vacuum && !reverseIndexReset &&
+	provenNoop := opts.AutomaticBootCatchUp && !opts.Vacuum && !reverseIndexReset &&
 		total.Indexed == 0 && len(structuralResult.CodeRetirements) == 0 &&
 		noteResult.Count == 0 && len(noteResult.ChangedPaths) == 0 && noteResult.Deleted == 0 && len(noteResult.DeletedPaths) == 0 &&
 		!forceGraph && !structuralResult.Reconciliation.Required() && len(completedDerived) == 0 &&

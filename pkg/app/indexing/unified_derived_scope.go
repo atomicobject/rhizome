@@ -1,11 +1,9 @@
 package indexing
 
 import (
-	"context"
 	"sort"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
-	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
 	"github.com/atomicobject/rhizome/pkg/app/noteownership"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 )
@@ -120,11 +118,6 @@ func codeContextRefreshPaths(snapshot noteownership.Snapshot, full bool, recover
 	}
 	sort.Strings(out)
 	return out
-}
-
-func isAutomaticBootCatchUp(ctx context.Context) bool {
-	kind, ok := lane.JobKindFromContext(ctx)
-	return ok && kind == lane.KindBootCatchUp
 }
 
 func collectCompletedDerivedWork(work []codeanchor.DerivedWork, embCfg, codeEmbCfg embeddings.Config, semanticResources *unifiedSemanticResources) []codeanchor.DerivedWork {

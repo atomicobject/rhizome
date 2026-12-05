@@ -2,6 +2,7 @@ package indexcore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -13,52 +14,6 @@ import (
 	sqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 )
-
-// RecordDirectSaveDerivedDebt marks and activates path-scoped derived tickets
-// (notes and ontology per affected path, plus global graph and code scope) for
-// note changes published directly outside indexcore.Publish (such as live
-// validation projection). Callers must hold the vault's index lock across the
-// projection writes and this call.
-func RecordDirectSaveDerivedDebt(ctx context.Context, lease *indexlock.Lease, vaultRoot string, store *sqlite.Store, changedPaths, deletedPaths []string) ([]anchors.DerivedWork, error) {
-	if err := lease.Validate(vaultRoot); err != nil {
-		return nil, fmt.Errorf("direct-save derived debt lease: %w", err)
-	}
-	if store == nil {
-		return nil, fmt.Errorf("direct-save derived debt store is required")
-	}
-	rawPaths := mergePaths(changedPaths, deletedPaths)
-	if len(rawPaths) == 0 {
-		return nil, nil
-	}
-	cleaned := make([]string, 0, len(rawPaths))
-	for _, raw := range rawPaths {
-		rel, err := paths.CleanRelPath(raw)
-		if err != nil || rel == "" {
-			return nil, fmt.Errorf("direct-save derived path is not canonical: %q", raw)
-		}
-		cleaned = append(cleaned, rel.String())
-	}
-	scopes := make([]anchors.DerivedScope, 0, 2+2*len(cleaned))
-	scopes = append(scopes,
-		anchors.DerivedScope{Kind: anchors.DerivedGraph},
-		anchors.DerivedScope{Kind: anchors.DerivedCode},
-	)
-	for _, p := range cleaned {
-		scopes = append(scopes,
-			anchors.DerivedScope{Kind: anchors.DerivedNotes, Path: p},
-			anchors.DerivedScope{Kind: anchors.DerivedOntology, Path: p},
-		)
-	}
-	work, err := store.MarkDerivedDirty(ctx, scopes)
-	if err != nil {
-		return nil, fmt.Errorf("mark direct-save derived debt: %w", err)
-	}
-	if err := store.ActivateDerivedWork(ctx, work); err != nil {
-		return nil, fmt.Errorf("activate direct-save derived debt: %w", err)
-	}
-	sortDerived(work)
-	return work, nil
-}
 
 // WrapDirectSaveHandlers wraps live direct-save indexwriter handlers (such as
 // live validation projection) so every structural mutation marks durable
@@ -121,13 +76,12 @@ func runDirectSaveWithDerivedDebt(ctx context.Context, lease *indexlock.Lease, v
 	if err != nil {
 		return fmt.Errorf("mark direct-save derived debt: %w", err)
 	}
-	if err := apply(ctx); err != nil {
-		return err
+	applyErr := apply(ctx)
+	activateErr := store.ActivateDerivedWork(context.WithoutCancel(ctx), work)
+	if activateErr != nil {
+		activateErr = fmt.Errorf("activate direct-save derived debt: %w", activateErr)
 	}
-	if err := store.ActivateDerivedWork(ctx, work); err != nil {
-		return fmt.Errorf("activate direct-save derived debt: %w", err)
-	}
-	return nil
+	return errors.Join(applyErr, activateErr)
 }
 
 func canonicalDirectSavePaths(raw ...[]string) []string {
@@ -158,11 +112,8 @@ func notePathsDerivedScopes(cleaned []string) []anchors.DerivedScope {
 	if len(cleaned) == 0 {
 		return nil
 	}
-	scopes := make([]anchors.DerivedScope, 0, 2+2*len(cleaned))
-	scopes = append(scopes,
-		anchors.DerivedScope{Kind: anchors.DerivedGraph},
-		anchors.DerivedScope{Kind: anchors.DerivedCode},
-	)
+	scopes := make([]anchors.DerivedScope, 0, 1+2*len(cleaned))
+	scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedGraph})
 	for _, p := range cleaned {
 		scopes = append(scopes,
 			anchors.DerivedScope{Kind: anchors.DerivedNotes, Path: p},
@@ -287,18 +238,28 @@ func orphanedDirectSaveNotePaths(ctx context.Context, store *sqlite.Store) ([]st
 	return out, rows.Err()
 }
 
-// loadReadyDerivedWork returns all currently ready derived tickets with their
+// loadReadyDerivedWork returns currently ready derived tickets with their
 // current kind epoch and revision without mutating derived_work rows (so retry
-// attempt counts and backoff deadlines remain intact).
-func loadReadyDerivedWork(ctx context.Context, store *sqlite.Store) ([]anchors.DerivedWork, error) {
-	rows, err := store.DB().QueryContext(ctx, `
+// attempt counts and backoff deadlines remain intact). When dueOnly is true,
+// it applies the scheduler's eligibility rules (retry_at <= now and no unready
+// sibling of the same kind) so delayed backoff tickets stay untouched during
+// automatic boot catch-up.
+func loadReadyDerivedWork(ctx context.Context, store *sqlite.Store, dueOnly bool, now time.Time) ([]anchors.DerivedWork, error) {
+	query := `
 		SELECT w.kind, w.path, w.generation, w.attempt, w.retry_at, w.ready,
 		       COALESCE(g.generation, 0), COALESCE(g.revision, 0)
 		FROM derived_work w
 		LEFT JOIN derived_work_epoch g ON g.kind = w.kind
 		WHERE w.ready = 1
-		ORDER BY w.kind, w.path
-	`)
+		  AND NOT EXISTS(SELECT 1 FROM derived_work pending WHERE pending.kind = w.kind AND pending.ready = 0)
+	`
+	var args []any
+	if dueOnly {
+		query += ` AND w.retry_at <= ?`
+		args = append(args, now.UnixMilli())
+	}
+	query += ` ORDER BY w.kind, w.path`
+	rows, err := store.DB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("load ready derived work: %w", err)
 	}
@@ -318,8 +279,8 @@ func loadReadyDerivedWork(ctx context.Context, store *sqlite.Store) ([]anchors.D
 	return out, rows.Err()
 }
 
-func mergeReadyDerivedWork(ctx context.Context, store *sqlite.Store, activated []anchors.DerivedWork) ([]anchors.DerivedWork, error) {
-	ready, err := loadReadyDerivedWork(ctx, store)
+func mergeReadyDerivedWork(ctx context.Context, store *sqlite.Store, activated []anchors.DerivedWork, dueOnly bool, now time.Time) ([]anchors.DerivedWork, error) {
+	ready, err := loadReadyDerivedWork(ctx, store, dueOnly, now)
 	if err != nil {
 		return nil, err
 	}

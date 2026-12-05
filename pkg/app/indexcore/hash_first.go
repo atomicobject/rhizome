@@ -65,9 +65,10 @@ func inspectFullDiscoveryStamps(ctx context.Context, request Request, store *sql
 	if err != nil {
 		return stamps, fmt.Errorf("read reverse index backfill state: %w", err)
 	}
-	stamps.codeVersionUpgrade = (idxPresent && idxVer != anchors.IndexerVersion) ||
-		(revPresent && revVer != anchors.ReverseIndexVersion) ||
-		(bfPresent && !bfReady)
+	idxMismatch := (!idxPresent && hasPersistedCode) || (idxPresent && idxVer != anchors.IndexerVersion)
+	revMismatch := (!revPresent && hasPersistedCode) || (revPresent && revVer != anchors.ReverseIndexVersion)
+	bfMismatch := (!bfPresent && hasPersistedCode) || (bfPresent && !bfReady)
+	stamps.codeVersionUpgrade = idxMismatch || revMismatch || bfMismatch
 	stamps.stampCodeVersions = !idxPresent || idxVer != anchors.IndexerVersion ||
 		!revPresent || revVer != anchors.ReverseIndexVersion ||
 		!bfPresent || !bfReady

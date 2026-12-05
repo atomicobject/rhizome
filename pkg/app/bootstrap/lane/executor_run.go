@@ -261,7 +261,7 @@ func (e *Executor) runLocked(ctx context.Context, h *jobHandle) error {
 		h.execution = time.Since(executionStarted)
 		indexingperf.ObserveLatency(ctx, indexingperf.LaneExecution, h.execution)
 	}()
-	return h.run(WithJobKind(ctx, h.kind), lease, h)
+	return h.run(ctx, lease, h)
 }
 
 func (e *Executor) acquireForJob(ctx context.Context, h *jobHandle) (*indexlock.Lease, error) {

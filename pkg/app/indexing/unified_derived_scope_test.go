@@ -9,8 +9,8 @@ import (
 
 	"github.com/atomicobject/rhizome/internal/testkit"
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
-	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
+	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
 )
@@ -133,14 +133,16 @@ func TestAutomaticBootCatchUpNoopSkipsMaintenanceWhileExplicitIndexRunsIt(t *tes
 	}
 
 	// 1. Proven no-change automatic boot catch-up skips ANALYZE/optimize/integrity/checkpoint.
+	bootOpts := opts
+	bootOpts.AutomaticBootCatchUp = true
 	bootCollector := indexingperf.New()
-	bootCtx := indexingperf.WithCollector(lane.WithJobKind(ctx, lane.KindBootCatchUp), bootCollector)
-	require.NoError(t, runUnifiedCoreForTest(t, bootCtx, opts))
+	bootCtx := indexingperf.WithCollector(ctx, bootCollector)
+	require.NoError(t, runUnifiedCoreForTest(t, bootCtx, bootOpts))
 	require.False(t, hasSpan(bootCollector.Snapshot(), "analyze_optimize_checkpoint"), "unchanged automatic boot catch-up must skip SQLite maintenance")
 
 	// 2. Explicit indexing still runs full maintenance even with zero changes.
 	explicitCollector := indexingperf.New()
-	explicitCtx := indexingperf.WithCollector(lane.WithJobKind(ctx, lane.KindExplicitIndex), explicitCollector)
+	explicitCtx := indexingperf.WithCollector(ctx, explicitCollector)
 	require.NoError(t, runUnifiedCoreForTest(t, explicitCtx, opts))
 	require.True(t, hasSpan(explicitCollector.Snapshot(), "analyze_optimize_checkpoint"), "explicit index must still run SQLite maintenance")
 
@@ -148,7 +150,173 @@ func TestAutomaticBootCatchUpNoopSkipsMaintenanceWhileExplicitIndexRunsIt(t *tes
 	notePath := filepath.Join(root, "notes", "guide.md")
 	require.NoError(t, os.WriteFile(notePath, []byte("# Guide\n\nUpdated body for boot catch-up maintenance.\n"), 0o600))
 	changedCollector := indexingperf.New()
-	changedCtx := indexingperf.WithCollector(lane.WithJobKind(ctx, lane.KindBootCatchUp), changedCollector)
-	require.NoError(t, runUnifiedCoreForTest(t, changedCtx, opts))
+	changedCtx := indexingperf.WithCollector(ctx, changedCollector)
+	require.NoError(t, runUnifiedCoreForTest(t, changedCtx, bootOpts))
 	require.True(t, hasSpan(changedCollector.Snapshot(), "analyze_optimize_checkpoint"), "boot catch-up with qualifying writes must run SQLite maintenance")
+}
+
+func TestAutomaticBootCatchUpRespectsDerivedRetryBackoffWhileExplicitIndexDrains(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "ontology", "schema.graphql"), []byte("type Guide @node(paths: [\"notes/*.md\"]) { title: String }\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "a.md"), []byte("# Guide A\n\nBody A.\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte(`notes:
+  includes: ["notes/*.md"]
+code:
+  enabled: false
+noteEmbeddings:
+  enabled: true
+  provider: test
+  model: test
+  dimensions: 8
+codeEmbeddings:
+  enabled: false
+`), 0o600))
+
+	definition, err := repoconfig.LoadDefinitionFromPath(root)
+	require.NoError(t, err)
+	explicitOpts := UnifiedOptions{VaultPath: root, VaultDef: definition, NoteMetadata: testkit.NoteMetadataIndexer(t), SkipConfigPersistence: true}
+	require.NoError(t, runUnifiedCoreForTest(t, ctx, explicitOpts))
+
+	store := openTouchParityStore(t, root)
+	_, err = store.DB().ExecContext(ctx, `DELETE FROM ontology_node_embedding_state WHERE note_path = 'notes/a.md'`)
+	require.NoError(t, err)
+
+	work, err := store.MarkDerivedDirty(ctx, []anchors.DerivedScope{{Kind: anchors.DerivedOntology, Path: "notes/a.md"}})
+	require.NoError(t, err)
+	require.NoError(t, store.ActivateDerivedWork(ctx, work))
+	retryAt := time.Now().Add(time.Hour).Truncate(time.Millisecond)
+	require.NoError(t, store.RetryDerivedWork(ctx, work[0], retryAt, true))
+	require.NoError(t, store.RetryDerivedWork(ctx, work[0], retryAt, true))
+
+	// Automatic boot catch-up must NOT retry or acknowledge a ticket whose retry_at is in the future.
+	bootOpts := explicitOpts
+	bootOpts.AutomaticBootCatchUp = true
+	require.NoError(t, runUnifiedCoreForTest(t, ctx, bootOpts))
+
+	var gotAttempt int
+	var gotRetryAt int64
+	var gotReady int
+	require.NoError(t, store.DB().QueryRowContext(ctx,
+		`SELECT attempt, retry_at, ready FROM derived_work WHERE kind = ? AND path = 'notes/a.md'`,
+		anchors.DerivedOntology,
+	).Scan(&gotAttempt, &gotRetryAt, &gotReady))
+	require.Equal(t, 2, gotAttempt, "boot catch-up must preserve delayed ticket attempt count")
+	require.Equal(t, retryAt.UnixMilli(), gotRetryAt, "boot catch-up must preserve delayed ticket retry_at")
+	require.Equal(t, 1, gotReady)
+
+	var embeddedCount int
+	require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT count(*) FROM ontology_node_embedding_state WHERE note_path = 'notes/a.md'`).Scan(&embeddedCount))
+	require.Zero(t, embeddedCount, "boot catch-up must not re-embed a ticket before its retry deadline")
+
+	// Once retry_at has elapsed, automatic boot catch-up retries and acknowledges it.
+	pastRetry := time.Now().Add(-time.Second).Truncate(time.Millisecond)
+	require.NoError(t, store.RetryDerivedWork(ctx, work[0], pastRetry, false))
+	require.NoError(t, runUnifiedCoreForTest(t, ctx, bootOpts))
+
+	hasOnto, err := store.HasDerivedWork(ctx, anchors.DerivedOntology)
+	require.NoError(t, err)
+	require.False(t, hasOnto, "due ticket must be drained by automatic boot catch-up")
+	require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT count(*) FROM ontology_node_embedding_state WHERE note_path = 'notes/a.md'`).Scan(&embeddedCount))
+	require.Positive(t, embeddedCount)
+}
+
+func TestAutomaticBootCatchUpTreatsUnavailableEmbeddingProviderAsNonFatal(t *testing.T) {
+	t.Parallel()
+
+	isolatedEnv := vaultconfig.Env{
+		HomeDir:   t.TempDir(),
+		ConfigDir: t.TempDir(),
+		LookupEnv: func(string) (string, bool) { return "", false },
+	}
+	ctx := vaultconfig.WithEnv(context.Background(), isolatedEnv)
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "src"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "ontology", "schema.graphql"), []byte("type Guide @node(paths: [\"notes/*.md\"]) { title: String }\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "a.md"), []byte("# Guide A\n\nBody A.\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "src", "a.go"), []byte("package fixture\n\nfunc Alpha() int { return 1 }\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte(`notes:
+  includes: ["notes/*.md"]
+code:
+  enabled: true
+  goRoots: [src]
+noteEmbeddings:
+  enabled: true
+  provider: openai
+  model: text-embedding-3-small
+  dimensions: 8
+codeEmbeddings:
+  enabled: true
+  provider: openai
+  model: text-embedding-3-small
+  dimensions: 8
+`), 0o600))
+
+	definition, err := repoconfig.LoadDefinitionFromPath(root)
+	require.NoError(t, err)
+	bootOpts := UnifiedOptions{
+		VaultPath:             root,
+		VaultDef:              definition,
+		NoteMetadata:          testkit.NoteMetadataIndexer(t),
+		SkipConfigPersistence: true,
+		AutomaticBootCatchUp:  true,
+	}
+
+	// Automatic boot catch-up with missing API key succeeds structurally and
+	// leaves derived embedding tickets pending and parked (ready=1, attempt=0, retry_at=0).
+	require.NoError(t, runUnifiedCoreForTest(t, ctx, bootOpts))
+
+	store := openTouchParityStore(t, root)
+	notePaths, err := store.CurrentNoteMetadataPaths(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{"notes/a.md"}, notePaths, "structural note metadata must publish despite unavailable provider")
+	nodeCount, err := store.OntologyNodeCount(ctx)
+	require.NoError(t, err)
+	require.Positive(t, nodeCount, "structural ontology must publish despite unavailable provider")
+
+	hasGraph, err := store.HasDerivedWork(ctx, anchors.DerivedGraph)
+	require.NoError(t, err)
+	require.False(t, hasGraph, "graph derived work must still complete and acknowledge")
+	for _, kind := range []anchors.DerivedKind{anchors.DerivedNotes, anchors.DerivedOntology, anchors.DerivedCode} {
+		has, err := store.HasDerivedWork(ctx, kind)
+		require.NoError(t, err)
+		require.True(t, has, "%s derived ticket must remain pending while provider is unavailable", kind)
+	}
+	unready, err := store.HasUnreadyDerivedWork(ctx)
+	require.NoError(t, err)
+	require.False(t, unready, "pending embedding tickets must stay activated ready=1")
+
+	// A subsequent unchanged automatic boot catch-up with unavailable provider
+	// still returns success, skips maintenance, and leaves tickets parked with
+	// attempt=0 and retry_at=0.
+	noopCollector := indexingperf.New()
+	noopCtx := indexingperf.WithCollector(ctx, noopCollector)
+	require.NoError(t, runUnifiedCoreForTest(t, noopCtx, bootOpts))
+	var ranMaintenance bool
+	for _, span := range noopCollector.Snapshot().Spans {
+		if span.Name == "analyze_optimize_checkpoint" && span.Count > 0 {
+			ranMaintenance = true
+		}
+	}
+	require.False(t, ranMaintenance, "unchanged boot catch-up with parked unavailable-provider tickets must skip SQLite maintenance")
+	for _, kind := range []anchors.DerivedKind{anchors.DerivedNotes, anchors.DerivedOntology, anchors.DerivedCode} {
+		var attempt int
+		var retryAt int64
+		require.NoError(t, store.DB().QueryRowContext(ctx,
+			`SELECT attempt, retry_at FROM derived_work WHERE kind = ? LIMIT 1`, kind,
+		).Scan(&attempt, &retryAt))
+		require.Zero(t, attempt, "%s ticket must remain parked with attempt=0", kind)
+		require.Zero(t, retryAt, "%s ticket must remain parked with retry_at=0", kind)
+	}
+
+	// Explicit rzm index (AutomaticBootCatchUp=false) with missing API key still fails.
+	explicitOpts := bootOpts
+	explicitOpts.AutomaticBootCatchUp = false
+	require.Error(t, runUnifiedCoreForTest(t, ctx, explicitOpts), "explicit index must still fail when embedding provider API key is missing")
 }

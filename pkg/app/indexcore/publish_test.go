@@ -204,19 +204,24 @@ func TestPublicationExpandsRetiredTargetDependenciesBeforeAcknowledgement(t *tes
 }
 
 type countingIndexCoreProjector struct {
-	inner       noteformat.Projector
-	calls       *atomic.Int64
-	fatalMarker string
+	inner           noteformat.Projector
+	calls           *atomic.Int64
+	fatalMarker     string
+	providerVersion string
 }
 
 func (p countingIndexCoreProjector) Descriptor() noteformat.Descriptor {
-	return p.inner.Descriptor()
+	desc := p.inner.Descriptor()
+	if p.providerVersion != "" {
+		desc.ProviderVersion = p.providerVersion
+	}
+	return desc
 }
 
 func (p countingIndexCoreProjector) Project(source noteformat.AuthoredSource) (noteformat.Projection, error) {
 	p.calls.Add(1)
+	desc := p.Descriptor()
 	if p.fatalMarker != "" && strings.Contains(string(source.Bytes()), p.fatalMarker) {
-		desc := p.inner.Descriptor()
 		return noteformat.NewProjectionWithFacts(
 			desc.ProviderVersion,
 			desc.ProjectionVersion,
@@ -232,7 +237,18 @@ func (p countingIndexCoreProjector) Project(source noteformat.AuthoredSource) (n
 			noteformat.ProjectionFacts{},
 		)
 	}
-	return p.inner.Project(source)
+	proj, err := p.inner.Project(source)
+	if err != nil || p.providerVersion == "" {
+		return proj, err
+	}
+	return noteformat.NewProjectionWithFacts(
+		desc.ProviderVersion,
+		desc.ProjectionVersion,
+		proj.Status,
+		proj.Diagnostics,
+		proj.Capabilities,
+		proj.Facts,
+	)
 }
 
 func newCountingFixture(t *testing.T) (*fixture, *atomic.Int64) {
@@ -586,34 +602,279 @@ type NoteDoc @node(paths: ["notes/*.md"]) {
 	require.Empty(t, quiet.DerivedWork, "settled vault must schedule zero derived tickets")
 }
 
-func TestRecordDirectSaveDerivedDebtMarksAndActivatesPathScopedTickets(t *testing.T) {
+func TestPublishOfflineSchemaChangeWithOwnershipExpansionActivatesAllOntologyTickets(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 
-	work, err := indexcore.RecordDirectSaveDerivedDebt(ctx, f.lease, f.root, f.store, []string{"notes/source.md"}, []string{"notes/removed.md"})
+	require.NoError(t, os.MkdirAll(filepath.Join(f.root, "src/pkg"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(f.root, "src/pkg/util.py"), []byte("def answer():\n    return 42\n"), 0o600))
+	require.NoError(t, f.writer.Close())
+	f.request.CodeConfig.Enabled = true
+	f.request.CodeConfig.PythonRoots = []string{"src"}
+	f.request.ParserConfigHash = f.request.CodeConfig.ParserConfigHash()
+	f.request.ScopeConfigHash = "scope-v1"
+	f.service, _ = codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{
+		VaultPath: f.root, CodeCfg: f.request.CodeConfig, Store: f.store, IncludeIndexers: true, WriteAccess: true,
+	})
+	f.writer = indexwriter.New(ctx, indexcore.BindWriterHandlers(indexwriter.Handlers{}, f.service, f.store))
+	t.Cleanup(func() { _ = f.writer.Close() })
+
+	initial := f.publish(t, f.request)
+	for _, ticket := range initial.DerivedWork {
+		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{ticket}))
+	}
+
+	// Link notes/source.md to src/pkg/util.py's code anchor so retiring the code
+	// file expands ownership to notes/source.md without changing note topology.
+	var anchorID string
+	require.NoError(t, f.store.DB().QueryRowContext(ctx, `SELECT anchor_id FROM intel_code_anchors WHERE path = 'src/pkg/util.py' LIMIT 1`).Scan(&anchorID))
+	require.NoError(t, f.store.ReplaceDocLinksForPath(ctx, "notes/source.md", []anchors.DocLink{{
+		SrcType: "note", SrcPath: "notes/source.md", DstKind: "anchor", DstID: anchorID, Label: "util",
+	}}))
+
+	// Combine an offline ontology schema edit (marking global ontology on pass 1)
+	// with a code retirement whose ownership expansion adds notes/source.md on pass 2.
+	require.NoError(t, os.WriteFile(
+		filepath.Join(f.root, ".rhizome", "ontology", "schema.graphql"),
+		[]byte("type Record @node(paths: [\"notes/*.md\"]) { title: String\n status: String }\n"),
+		0o600,
+	))
+	require.NoError(t, os.Remove(filepath.Join(f.root, "src/pkg/util.py")))
+
+	collector := indexingperf.New()
+	traced := indexingperf.WithCollector(ctx, collector)
+	discovery, err := indexcore.Discover(traced, f.request, f.store)
 	require.NoError(t, err)
-	require.NotEmpty(t, work)
+	require.True(t, discovery.FullDiscovery)
+	result, err := indexcore.Publish(traced, f.lease, f.request, discovery, f.service, f.store, f.writer, indexcore.PublishOptions{})
+	require.NoError(t, err)
+	require.NoError(t, f.writer.FlushAndWait(ctx))
+
+	var passes int64
+	for _, counter := range collector.Snapshot().Counters {
+		if counter.Name == "ownership.transition_passes" {
+			passes += counter.Total
+		}
+	}
+	require.GreaterOrEqual(t, passes, int64(2), "retiring linked code file must expand ownership passes")
+	require.NotNil(t, result.Ontology)
+	require.True(t, result.Ontology.Rebuilt)
 
 	unready, err := f.store.HasUnreadyDerivedWork(ctx)
 	require.NoError(t, err)
-	require.False(t, unready, "recorded direct-save debt must be activated ready=1")
+	require.False(t, unready, "ownership expansion after global ontology mark must not strand ready=0 ontology path rows")
 
-	pending, err := f.store.PendingDerivedWork(ctx, time.Now().Add(time.Minute), 32)
+	var ontologyRows []string
+	rows, err := f.store.DB().QueryContext(ctx, `SELECT path FROM derived_work WHERE kind = ? ORDER BY path`, anchors.DerivedOntology)
 	require.NoError(t, err)
-	scopes := make([]anchors.DerivedScope, 0, len(pending))
-	for _, w := range pending {
-		scopes = append(scopes, w.DerivedScope)
+	defer rows.Close()
+	for rows.Next() {
+		var p string
+		require.NoError(t, rows.Scan(&p))
+		ontologyRows = append(ontologyRows, p)
 	}
-	require.ElementsMatch(t, []anchors.DerivedScope{
-		{Kind: anchors.DerivedGraph},
-		{Kind: anchors.DerivedCode},
-		{Kind: anchors.DerivedNotes, Path: "notes/source.md"},
-		{Kind: anchors.DerivedNotes, Path: "notes/removed.md"},
-		{Kind: anchors.DerivedOntology, Path: "notes/source.md"},
-		{Kind: anchors.DerivedOntology, Path: "notes/removed.md"},
-	}, scopes)
+	require.NoError(t, rows.Err())
+	require.Equal(t, []string{""}, ontologyRows, "only global ontology ticket must remain after activation")
+}
 
-	empty, err := indexcore.RecordDirectSaveDerivedDebt(ctx, f.lease, f.root, f.store, nil, nil)
+func TestDirectSaveIdenticalBytesFatalTransitionClearsStampAndRetiresArtifactsOnRestart(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	noteBody := "---\ntitle: Anchored\ncode-anchors:\n  go:\n    - label: identical-bytes-anchor\n      glob: pkg/**/*.go\n---\n# Anchored\n\n## Section\nIDENTICAL_BYTES_MARKER\n"
+	require.NoError(t, os.WriteFile(filepath.Join(f.root, "notes", "source.md"), []byte(noteBody), 0o600))
+
+	calls := &atomic.Int64{}
+	buildIndexer := func(providerVersion, fatalMarker string) notemeta.Indexer {
+		t.Helper()
+		proj := countingIndexCoreProjector{
+			inner:           markdown.New(),
+			calls:           calls,
+			providerVersion: providerVersion,
+			fatalMarker:     fatalMarker,
+		}
+		registry, err := noteformat.NewRegistry(proj, html.New())
+		require.NoError(t, err)
+		rt, err := noteformat.NewRuntime(registry, proj)
+		require.NoError(t, err)
+		idx, err := notemeta.NewIndexer(rt)
+		require.NoError(t, err)
+		return idx
+	}
+
+	// 1. Initial publish indexes notes/source.md as current with sections, anchors, and graph score.
+	f.request.NoteMetadata = buildIndexer("v1", "")
+	initial := f.publish(t, f.request)
+	for _, w := range initial.DerivedWork {
+		require.NoError(t, f.store.AckDerivedWork(ctx, []anchors.DerivedWork{w}))
+	}
+	_, err := f.store.DB().ExecContext(ctx, `INSERT OR REPLACE INTO graph_doc_scores(doc_path, doc_type, hub, authority, community, inbound, outbound, updated_at) VALUES ('notes/source.md', 'note', 1, 1, 'c', 0, 0, 1)`)
 	require.NoError(t, err)
-	require.Empty(t, empty)
+
+	var sectionsBefore, anchorsBefore int
+	require.NoError(t, f.store.DB().QueryRowContext(ctx, `SELECT count(*) FROM intel_doc_sections WHERE path = 'notes/source.md'`).Scan(&sectionsBefore))
+	require.NoError(t, f.store.DB().QueryRowContext(ctx, `SELECT count(*) FROM note_anchors na JOIN notes n ON n.id = na.note_id WHERE n.path = 'notes/source.md'`).Scan(&anchorsBefore))
+	require.Positive(t, sectionsBefore)
+	require.Positive(t, anchorsBefore)
+
+	// 2. Provider upgrade projects the EXACT SAME bytes as fatal via direct save (no disk byte change).
+	upgraded := buildIndexer("v2", "IDENTICAL_BYTES_MARKER")
+	delta, err := upgraded.BuildPathDelta(ctx, f.request.VaultDefinition, &obsidian.Note{}, f.store, []string{"notes/source.md"}, nil)
+	require.NoError(t, err)
+	require.NotNil(t, delta)
+	require.NoError(t, f.store.ApplyNoteMetadataDelta(ctx, *delta))
+	_, err = ontology.SyncPublishedPaths(ctx, upgraded, f.request.VaultDefinition, &obsidian.Note{}, f.store, f.writer, []string{"notes/source.md"}, nil)
+	require.NoError(t, err)
+	require.NoError(t, f.writer.FlushAndWait(ctx))
+
+	rowsAfterDirect, err := f.store.CurrentNoteMetadataRowsByPaths(ctx, []string{"notes/source.md"})
+	require.NoError(t, err)
+	require.Equal(t, sqlite.NoteProjectionStatusFatal, rowsAfterDirect["notes/source.md"].Projection.Status)
+	require.Empty(t, rowsAfterDirect["notes/source.md"].IndexerVersion, "identical-bytes fatal direct save must clear indexer_version")
+
+	// 3. Restart full discovery with upgraded runtime must retire stale sections, anchors, and graph scores.
+	f.request.NoteMetadata = upgraded
+	restarted := f.publish(t, f.request)
+	require.Contains(t, restarted.Notes.DeletedPaths, "notes/source.md")
+	var sectionsAfter, anchorsAfter, graphAfter int
+	require.NoError(t, f.store.DB().QueryRowContext(ctx, `SELECT count(*) FROM intel_doc_sections WHERE path = 'notes/source.md'`).Scan(&sectionsAfter))
+	require.NoError(t, f.store.DB().QueryRowContext(ctx, `SELECT count(*) FROM note_anchors na JOIN notes n ON n.id = na.note_id WHERE n.path = 'notes/source.md'`).Scan(&anchorsAfter))
+	require.NoError(t, f.store.DB().QueryRowContext(ctx, `SELECT count(*) FROM graph_doc_scores WHERE doc_path = 'notes/source.md'`).Scan(&graphAfter))
+	require.Zero(t, sectionsAfter, "restart cleanup must retire stale sections after identical-bytes fatal transition")
+	require.Zero(t, anchorsAfter, "restart cleanup must retire stale note anchors after identical-bytes fatal transition")
+	require.Zero(t, graphAfter, "restart cleanup must retire stale graph scores after identical-bytes fatal transition")
+}
+
+func TestWrapDirectSaveHandlersNoteScopesAndActivationOnErrorOrCancel(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("note_metadata_delta_marks_path_scoped_without_code", func(t *testing.T) {
+		f := newFixture(t)
+		handlers := indexcore.WrapDirectSaveHandlers(indexwriter.Handlers{
+			ApplyNoteMetadataDelta: func(context.Context, sqlite.NoteMetadataDelta) error { return nil },
+		}, f.lease, f.root, f.store)
+
+		err := handlers.ApplyNoteMetadataDelta(ctx, sqlite.NoteMetadataDelta{
+			Notes:        []sqlite.NoteMetadataRow{{Path: "notes/source.md"}},
+			DeletedPaths: []string{"notes/removed.md"},
+		})
+		require.NoError(t, err)
+
+		unready, err := f.store.HasUnreadyDerivedWork(ctx)
+		require.NoError(t, err)
+		require.False(t, unready)
+
+		pending, err := f.store.PendingDerivedWork(ctx, time.Now().Add(time.Minute), 32)
+		require.NoError(t, err)
+		scopes := make([]anchors.DerivedScope, 0, len(pending))
+		for _, w := range pending {
+			scopes = append(scopes, w.DerivedScope)
+		}
+		require.ElementsMatch(t, []anchors.DerivedScope{
+			{Kind: anchors.DerivedGraph},
+			{Kind: anchors.DerivedNotes, Path: "notes/source.md"},
+			{Kind: anchors.DerivedNotes, Path: "notes/removed.md"},
+			{Kind: anchors.DerivedOntology, Path: "notes/source.md"},
+			{Kind: anchors.DerivedOntology, Path: "notes/removed.md"},
+		}, scopes, "note direct save must mark graph plus path-scoped notes/ontology with no code scope")
+	})
+
+	t.Run("note_index_batch_marks_path_scoped_without_code", func(t *testing.T) {
+		f := newFixture(t)
+		handlers := indexcore.WrapDirectSaveHandlers(indexwriter.Handlers{
+			ApplyNoteIndexBatch: func(context.Context, []anchors.NoteIndexWork) error { return nil },
+		}, f.lease, f.root, f.store)
+
+		err := handlers.ApplyNoteIndexBatch(ctx, []anchors.NoteIndexWork{{Path: "notes/source.md"}})
+		require.NoError(t, err)
+
+		pending, err := f.store.PendingDerivedWork(ctx, time.Now().Add(time.Minute), 32)
+		require.NoError(t, err)
+		scopes := make([]anchors.DerivedScope, 0, len(pending))
+		for _, w := range pending {
+			scopes = append(scopes, w.DerivedScope)
+		}
+		require.ElementsMatch(t, []anchors.DerivedScope{
+			{Kind: anchors.DerivedGraph},
+			{Kind: anchors.DerivedNotes, Path: "notes/source.md"},
+			{Kind: anchors.DerivedOntology, Path: "notes/source.md"},
+		}, scopes)
+	})
+
+	t.Run("apply_error_still_activates_tickets_without_stranding_unready", func(t *testing.T) {
+		f := newFixture(t)
+		applyErr := errors.New("simulated direct-save write failure")
+		handlers := indexcore.WrapDirectSaveHandlers(indexwriter.Handlers{
+			ApplyNoteMetadataDelta: func(context.Context, sqlite.NoteMetadataDelta) error { return applyErr },
+		}, f.lease, f.root, f.store)
+
+		err := handlers.ApplyNoteMetadataDelta(ctx, sqlite.NoteMetadataDelta{
+			Notes: []sqlite.NoteMetadataRow{{Path: "notes/source.md"}},
+		})
+		require.ErrorIs(t, err, applyErr)
+
+		unready, err := f.store.HasUnreadyDerivedWork(ctx)
+		require.NoError(t, err)
+		require.False(t, unready, "failed direct-save apply must still activate marked tickets so ready=0 is not stranded")
+
+		pending, err := f.store.PendingDerivedWork(ctx, time.Now().Add(time.Minute), 32)
+		require.NoError(t, err)
+		require.NotEmpty(t, pending)
+	})
+
+	t.Run("apply_success_with_cancelled_ctx_activates_with_without_cancel", func(t *testing.T) {
+		f := newFixture(t)
+		cancellable, cancel := context.WithCancel(ctx)
+		handlers := indexcore.WrapDirectSaveHandlers(indexwriter.Handlers{
+			ApplyNoteMetadataDelta: func(context.Context, sqlite.NoteMetadataDelta) error {
+				cancel()
+				return nil
+			},
+		}, f.lease, f.root, f.store)
+
+		err := handlers.ApplyNoteMetadataDelta(cancellable, sqlite.NoteMetadataDelta{
+			Notes: []sqlite.NoteMetadataRow{{Path: "notes/source.md"}},
+		})
+		require.NoError(t, err, "activation must use context.WithoutCancel after successful apply")
+
+		unready, err := f.store.HasUnreadyDerivedWork(ctx)
+		require.NoError(t, err)
+		require.False(t, unready, "cancelled ctx after apply must not leave tickets at ready=0")
+	})
+
+	t.Run("apply_cancel_error_activates_with_without_cancel", func(t *testing.T) {
+		f := newFixture(t)
+		cancellable, cancel := context.WithCancel(ctx)
+		handlers := indexcore.WrapDirectSaveHandlers(indexwriter.Handlers{
+			ApplyNoteMetadataDelta: func(callCtx context.Context, _ sqlite.NoteMetadataDelta) error {
+				cancel()
+				return callCtx.Err()
+			},
+		}, f.lease, f.root, f.store)
+
+		err := handlers.ApplyNoteMetadataDelta(cancellable, sqlite.NoteMetadataDelta{
+			Notes: []sqlite.NoteMetadataRow{{Path: "notes/source.md"}},
+		})
+		require.ErrorIs(t, err, context.Canceled)
+
+		unready, err := f.store.HasUnreadyDerivedWork(ctx)
+		require.NoError(t, err)
+		require.False(t, unready, "cancelled apply must still activate marked tickets via WithoutCancel")
+	})
+
+	t.Run("apply_and_activate_errors_are_joined", func(t *testing.T) {
+		f := newFixture(t)
+		applyErr := errors.New("apply boom")
+		handlers := indexcore.WrapDirectSaveHandlers(indexwriter.Handlers{
+			ApplyNoteMetadataDelta: func(context.Context, sqlite.NoteMetadataDelta) error {
+				_ = f.store.Close()
+				return applyErr
+			},
+		}, f.lease, f.root, f.store)
+
+		err := handlers.ApplyNoteMetadataDelta(ctx, sqlite.NoteMetadataDelta{
+			Notes: []sqlite.NoteMetadataRow{{Path: "notes/source.md"}},
+		})
+		require.ErrorIs(t, err, applyErr)
+		require.ErrorContains(t, err, "activate direct-save derived debt")
+	})
 }

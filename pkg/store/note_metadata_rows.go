@@ -7,6 +7,53 @@ import (
 	"strings"
 )
 
+type existingNoteStampState struct {
+	contentHash       string
+	formatID          string
+	indexerVersion    string
+	status            string
+	providerVersion   string
+	projectionVersion string
+	sourceContentHash string
+}
+
+func loadExistingNoteStampStates(ctx context.Context, tx *sql.Tx, paths []string) (map[string]existingNoteStampState, error) {
+	out := make(map[string]existingNoteStampState, len(paths))
+	for start := 0; start < len(paths); start += sqliteValuesBatchMaxParams {
+		end := min(start+sqliteValuesBatchMaxParams, len(paths))
+		batch := paths[start:end]
+		holders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
+		rows, err := tx.QueryContext(ctx, fmt.Sprintf(`
+			SELECT n.path, n.content_hash, n.format_id, n.indexer_version,
+			       ps.status, ps.provider_version, ps.projection_version, ps.source_content_hash
+			FROM notes n
+			JOIN note_projection_state ps ON ps.note_id = n.id
+			WHERE n.path IN (%s)
+		`, holders), sliceAny(batch)...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var path string
+			var st existingNoteStampState
+			if err := rows.Scan(
+				&path, &st.contentHash, &st.formatID, &st.indexerVersion,
+				&st.status, &st.providerVersion, &st.projectionVersion, &st.sourceContentHash,
+			); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			out[path] = st
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		_ = rows.Close()
+	}
+	return out, nil
+}
+
 func upsertMetadataNotes(ctx context.Context, tx *sql.Tx, notes []NoteMetadataRow, loadedAt int64) (map[string]int64, error) {
 	noteIDs := make(map[string]int64, len(notes))
 	if len(notes) == 0 {
@@ -14,28 +61,53 @@ func upsertMetadataNotes(ctx context.Context, tx *sql.Tx, notes []NoteMetadataRo
 	}
 	paths := make([]string, 0, len(notes))
 	seen := make(map[string]struct{}, len(notes))
-	values := make([][]any, 0, len(notes))
 	for _, note := range notes {
 		path := strings.TrimSpace(note.Path)
 		if path == "" {
 			continue
 		}
-		fullKey, baseKey, pathLen := noteLookupKeys(path)
-		values = append(values, []any{path, note.Title, note.ContentHash, note.Mtime, note.Size, loadedAt, fullKey, baseKey, pathLen, firstSegmentNorm(path), normalizeNoteFormatID(note.FormatID)})
 		if _, ok := seen[path]; ok {
 			continue
 		}
 		seen[path] = struct{}{}
 		paths = append(paths, path)
 	}
+	existing, err := loadExistingNoteStampStates(ctx, tx, paths)
+	if err != nil {
+		return nil, err
+	}
+	values := make([][]any, 0, len(notes))
+	for _, note := range notes {
+		path := strings.TrimSpace(note.Path)
+		if path == "" {
+			continue
+		}
+		formatID := normalizeNoteFormatID(note.FormatID)
+		state, err := normalizeNoteProjectionState(note.Projection, note.ContentHash, loadedAt)
+		if err != nil {
+			return nil, fmt.Errorf("note projection state for %s: %w", note.Path, err)
+		}
+		indexerVersion := ""
+		if prev, ok := existing[path]; ok &&
+			prev.contentHash == note.ContentHash &&
+			prev.formatID == formatID &&
+			prev.status == string(state.Status) &&
+			prev.providerVersion == state.ProviderVersion &&
+			prev.projectionVersion == state.ProjectionVersion &&
+			prev.sourceContentHash == state.SourceContentHash {
+			indexerVersion = prev.indexerVersion
+		}
+		fullKey, baseKey, pathLen := noteLookupKeys(path)
+		values = append(values, []any{path, note.Title, note.ContentHash, indexerVersion, note.Mtime, note.Size, loadedAt, fullKey, baseKey, pathLen, firstSegmentNorm(path), formatID})
+	}
 	if err := execValuesBatch(ctx, tx, `
-		INSERT INTO notes(path, title, content_hash, mtime, size, indexed_at, note_key_full, note_key_base, path_len, first_segment_norm, format_id)
+		INSERT INTO notes(path, title, content_hash, indexer_version, mtime, size, indexed_at, note_key_full, note_key_base, path_len, first_segment_norm, format_id)
 		VALUES
-	`, values, 11, `
+	`, values, 12, `
 		ON CONFLICT(path) DO UPDATE SET
 			title = excluded.title,
 			content_hash = excluded.content_hash,
-			indexer_version = CASE WHEN notes.content_hash = excluded.content_hash AND notes.format_id = excluded.format_id THEN notes.indexer_version ELSE '' END,
+			indexer_version = excluded.indexer_version,
 			mtime = excluded.mtime,
 			size = excluded.size,
 			indexed_at = excluded.indexed_at,

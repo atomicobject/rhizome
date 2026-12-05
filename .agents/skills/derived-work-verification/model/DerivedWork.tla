@@ -47,8 +47,9 @@ CONSTANTS
   AckFilter,        \* AckDerivedWorkMatched deletes only the exact generation/epoch/revision
   PublishOnlyLive,  \* publication skips results of members that dropped
   PublishSurvivors, \* a group continues with its survivors when a member drops
-  AckOnlyPublished  \* the final job acknowledges only members whose results were all
+  AckOnlyPublished, \* the final job acknowledges only members whose results were all
                     \* published (computeAndPublish returns them)
+  WakeOnFailedJob   \* AddJobDoneHook notifies the scheduler even when a job fails/cancels
 
 ASSUME Style \in {"notes", "ontology"} /\ RecordHosts \subseteq Paths
 
@@ -75,11 +76,12 @@ VARIABLES
   resync,      \* the watcher owes a full discovery (startup reconcile, restored resync)
   batch,       \* the watcher's structural lane job between mark and completion
   sch,         \* the derived scheduler's in-memory run
+  schWake,     \* event-driven scheduler wake latch (startup, job done hook, sweep/retry timer)
   used,        \* environment budgets spent
   staleWrite, unpublishedAck, ackedNewer, crossWrite, \* ghost: rule breaks seen
   cover        \* ghost: scenarios reached, for the cover checks
 
-vars == <<disk, idx, directSaved, out, tix, seq, epoch, rev, pend, resync, batch, sch,
+vars == <<disk, idx, directSaved, out, tix, seq, epoch, rev, pend, resync, batch, sch, schWake,
           used, staleWrite, unpublishedAck, ackedNewer, crossWrite, cover>>
 ghosts == <<staleWrite, unpublishedAck, ackedNewer, crossWrite, cover>>
 
@@ -105,6 +107,7 @@ Init ==
   /\ resync = FALSE
   /\ batch = IdleBatch
   /\ sch = IdleSch
+  /\ schWake = TRUE
   /\ used = [edit |-> 0, save |-> 0, explicit |-> 0, restart |-> 0,
              interrupt |-> 0, failure |-> 0, lost |-> 0]
   /\ staleWrite = FALSE /\ unpublishedAck = FALSE /\ ackedNewer = FALSE
@@ -165,13 +168,14 @@ Edit(p, v) ==
   /\ disk' = [disk EXCEPT ![p] = v]
   /\ pend' = pend \cup {p}
   /\ Spend("edit")
-  /\ UNCHANGED <<idx, directSaved, out, tix, seq, epoch, rev, resync, batch, sch, ghosts>>
+  /\ UNCHANGED <<idx, directSaved, out, tix, seq, epoch, rev, resync, batch, sch, schWake, ghosts>>
 
 \* A live direct save (validation_projection.go -> indexcore.WrapDirectSaveHandlers)
 \* marks a path-scoped ticket before committing structural rows and activates
-\* it immediately after, under the vault lease; upsertMetadataNotes also clears
-\* notes.indexer_version so hash-first discovery still converges structural
-\* artifacts.
+\* it immediately after (with context.WithoutCancel), under the vault lease;
+\* upsertMetadataNotes also clears notes.indexer_version so hash-first discovery
+\* still converges structural artifacts. KindValidationRefresh's done hook wakes
+\* the scheduler.
 DirectSave(p, v) ==
   /\ used.save < MaxSaves /\ batch.phase = "idle" /\ v # idx[p]
   /\ disk' = [disk EXCEPT ![p] = v]
@@ -181,6 +185,7 @@ DirectSave(p, v) ==
   /\ tix' = [tix EXCEPT ![p] = [present |-> TRUE, gen |-> seq[p] + 1, ready |-> TRUE]]
   /\ rev' = rev + 1
   /\ pend' = pend \cup {p}
+  /\ schWake' = TRUE
   /\ Spend("save")
   /\ UNCHANGED <<out, epoch, resync, batch, sch, ghosts>>
 
@@ -191,14 +196,15 @@ EventLost(p) ==
   /\ used.lost < MaxLostEvents /\ p \in pend
   /\ pend' = pend \ {p}
   /\ Spend("lost")
-  /\ UNCHANGED <<disk, idx, directSaved, out, tix, seq, epoch, rev, resync, batch, sch, ghosts>>
+  /\ UNCHANGED <<disk, idx, directSaved, out, tix, seq, epoch, rev, resync, batch, sch, schWake, ghosts>>
 
-\* The runtime stops and starts: memory is lost, the database is kept, and
-\* the watcher schedules a startup reconcile (full hash-first discovery without
-\* a cache recrawl). A crash inside a structural batch is BatchInterrupted, then Restart.
+\* The runtime stops and starts: memory is lost, the database is kept, the
+\* watcher schedules a startup reconcile (full hash-first discovery without
+\* a cache recrawl), and newDerivedScheduler performs an immediate startup wake.
+\* A crash inside a structural batch is BatchInterrupted, then Restart.
 Restart ==
   /\ used.restart < MaxRestarts /\ batch.phase = "idle"
-  /\ sch' = IdleSch /\ pend' = {} /\ resync' = TRUE
+  /\ sch' = IdleSch /\ schWake' = TRUE /\ pend' = {} /\ resync' = TRUE
   /\ Spend("restart")
   /\ UNCHANGED <<disk, idx, directSaved, out, tix, seq, epoch, rev, batch, ghosts>>
 
@@ -212,8 +218,8 @@ Restart ==
 \* derived tickets stay for quiet scheduler retries without reopening completed
 \* structural reconciliation) keeps global scope {Global}. Otherwise a full
 \* discovery runs hash-first detection (disk # idx or directSaved) plus pend:
-\* zero changes mark zero derived tickets; changed paths mark only path-scoped
-\* tickets.
+\* zero changes mark zero derived tickets (and KindWatcherBatch completion wakes
+\* the scheduler); changed paths mark only path-scoped tickets.
 BatchMarks ==
   /\ batch.phase = "idle" /\ (pend # {} \/ resync \/ Unready)
   /\ LET full == Unready
@@ -223,28 +229,32 @@ BatchMarks ==
          scopes == IF full THEN {Global} ELSE discovered
      IN IF scopes = {}
         THEN /\ batch' = IdleBatch
+             /\ schWake' = TRUE
              /\ UNCHANGED <<seq, tix, epoch, rev>>
         ELSE /\ Mark(scopes)
              /\ batch' = [phase |-> "marked", full |-> full,
                           affected |-> IF full THEN Paths ELSE discovered,
                           work |-> MarkedWork(scopes)]
+             /\ UNCHANGED schWake
   /\ pend' = {} /\ resync' = FALSE
   /\ UNCHANGED <<disk, idx, directSaved, out, sch, used, ghosts>>
 
 \* Publish commits the structural rows read from disk, drains the writer, then
 \* SubmitActivateDerived (ActivateDerivedWork) makes the marked generations
-\* ready; the watcher then wakes the scheduler.
+\* ready; both the watcher and KindWatcherBatch's done hook wake the scheduler.
 BatchCompletes ==
   /\ batch.phase = "marked"
   /\ idx' = [p \in Paths |-> IF batch.full \/ p \in batch.affected THEN disk[p] ELSE idx[p]]
   /\ directSaved' = directSaved \ (IF batch.full THEN Paths ELSE batch.affected)
   /\ tix' = Activate(batch.work)
   /\ batch' = IdleBatch
+  /\ schWake' = TRUE
   /\ UNCHANGED <<disk, out, seq, epoch, rev, pend, resync, sch, used, ghosts>>
 
 \* Explicit preemption, external priority, or an error cancels the batch after
 \* mark. Payloads already drained may have committed (any subset); tickets stay
-\* unready; processOwnershipBatch restores the drained inputs.
+\* unready; processOwnershipBatch restores the drained inputs; KindWatcherBatch's
+\* done hook notifies the scheduler on completion (even on error/cancel).
 BatchInterrupted(committed) ==
   /\ batch.phase = "marked" /\ used.interrupt < MaxInterrupts
   /\ committed \subseteq (IF batch.full THEN Paths ELSE batch.affected)
@@ -252,6 +262,7 @@ BatchInterrupted(committed) ==
   /\ pend' = pend \cup batch.affected
   /\ resync' = (resync \/ batch.full)
   /\ batch' = IdleBatch
+  /\ schWake' = IF WakeOnFailedJob THEN TRUE ELSE schWake
   /\ Spend("interrupt")
   /\ UNCHANGED <<disk, directSaved, out, tix, seq, epoch, rev, sch, ghosts>>
 
@@ -261,8 +272,15 @@ BatchInterrupted(committed) ==
 StartGroup(g, q) == [IdleSch EXCEPT !.phase = "prepare", !.members = g, !.queue = q]
 
 \* derived_scheduler.go run: after a group ends (acknowledged, superseded,
-\* failed, or preempted) the pass moves to its next group.
-EndRun == sch' = IF sch.queue = <<>> THEN IdleSch ELSE StartGroup(Head(sch.queue), Tail(sch.queue))
+\* failed, or preempted) the pass moves to its next group; once the queue is
+\* empty, ranWork=TRUE keeps the sweep loop alive (or schedules nextRetryDelay /
+\* bounded error backoff), modelled as schWake'=TRUE.
+EndRun ==
+  IF sch.queue = <<>>
+  THEN /\ sch' = IdleSch
+       /\ schWake' = TRUE
+  ELSE /\ sch' = StartGroup(Head(sch.queue), Tail(sch.queue))
+       /\ UNCHANGED schWake
 
 \* What a member's plan rebuilds and reads. derived_execute.go executeObserved:
 \* a global ticket covers every path; an ontology member covers
@@ -276,14 +294,22 @@ InputKeys(mp) == WitnessKeys(mp) \cup {mp}
 \* derived_sources.go publishedNoteReader: disk content ahead of its rows.
 Ahead(keys) == {q \in keys \cap Paths : disk[q] # idx[q]}
 
-\* derived_scheduler.go run: PendingDerivedWorkForKind (a read outside the
-\* lane); each global ticket is its own group, all path tickets form one group.
+\* derived_scheduler.go run: event-driven sweep triggered by schWake (startup,
+\* AddJobDoneHook, sweep continuation, or retry/read-error timer). Reads
+\* PendingDerivedWorkForKind outside the lane; parks (schWake'=FALSE) when
+\* Pending is empty, otherwise runs global tickets single and path tickets in
+\* one group. Transient SQLITE_BUSY errors back off on a bounded timer, keeping
+\* the sweep enabled until the read succeeds.
 SchedulerReads ==
-  /\ sch.phase = "idle" /\ Pending # {}
-  /\ LET gm == {m \in Pending : m.p = Global}
-         pm == Pending \ gm
-         groups == (IF gm # {} THEN <<gm>> ELSE <<>>) \o (IF pm # {} THEN <<pm>> ELSE <<>>)
-     IN sch' = StartGroup(Head(groups), Tail(groups))
+  /\ sch.phase = "idle" /\ schWake
+  /\ IF Pending = {}
+     THEN /\ schWake' = FALSE
+          /\ UNCHANGED sch
+     ELSE /\ LET gm == {m \in Pending : m.p = Global}
+                 pm == Pending \ gm
+                 groups == (IF gm # {} THEN <<gm>> ELSE <<>>) \o (IF pm # {} THEN <<pm>> ELSE <<>>)
+             IN sch' = StartGroup(Head(groups), Tail(groups))
+          /\ schWake' = FALSE
   /\ UNCHANGED <<disk, idx, directSaved, out, tix, seq, epoch, rev, pend, resync, batch, used, ghosts>>
 
 \* The "derived_prepare" lane job: withLease -> currentMembers without a
@@ -298,10 +324,11 @@ Prepare ==
          lp == {m.p : m \in live}
      IN IF live = {}
         THEN EndRun   \* errDerivedSuperseded; dropped members are delayed
-        ELSE sch' = [sch EXCEPT !.phase = "compute", !.members = live,
-                       !.plan = [mp \in lp |-> [r \in Reads(mp) |-> idx[r]]],
-                       !.wit = [mp \in lp |-> [r \in WitnessKeys(mp) |-> idx[r]]],
-                       !.results = {}, !.published = {}]
+        ELSE /\ sch' = [sch EXCEPT !.phase = "compute", !.members = live,
+                          !.plan = [mp \in lp |-> [r \in Reads(mp) |-> idx[r]]],
+                          !.wit = [mp \in lp |-> [r \in WitnessKeys(mp) |-> idx[r]]],
+                          !.results = {}, !.published = {}]
+             /\ UNCHANGED schWake
   /\ UNCHANGED <<disk, idx, directSaved, out, tix, seq, epoch, rev, pend, resync, batch, used, ghosts>>
 
 \* Provider computation runs outside the lane and writes nothing durable.
@@ -310,7 +337,7 @@ ComputeReturns ==
   /\ sch' = [sch EXCEPT !.phase = IF Style = "notes" THEN "publish" ELSE "final",
                         !.results = IF Style = "notes"
                                     THEN UNION {Rebuilds(m.p) : m \in sch.members} ELSE {}]
-  /\ UNCHANGED <<disk, idx, directSaved, out, tix, seq, epoch, rev, pend, resync, batch, used, ghosts>>
+  /\ UNCHANGED <<disk, idx, directSaved, out, tix, seq, epoch, rev, pend, resync, batch, schWake, used, ghosts>>
 
 \* A provider error, computeContext's explicit-index preemption, or a failed
 \* publication job ends the group without acknowledgement; run() delays the
@@ -366,7 +393,8 @@ PublishBatch(S) ==
                     THEN cover \cup {"survivors"} ELSE cover
         /\ IF stop
            THEN EndRun   \* errDerivedSuperseded: no live member
-           ELSE sch' = [sch EXCEPT !.results = @ \ S, !.published = @ \cup pubs]
+           ELSE /\ sch' = [sch EXCEPT !.results = @ \ S, !.published = @ \cup pubs]
+                /\ UNCHANGED schWake
   /\ UNCHANGED <<disk, idx, directSaved, tix, seq, epoch, rev, pend, resync, batch, used,
                  unpublishedAck, ackedNewer>>
 
@@ -402,7 +430,10 @@ OntologyFinal ==
                /\ EndRun
                /\ UNCHANGED <<out, tix, staleWrite, unpublishedAck, ackedNewer, crossWrite, cover>>
           [] live # sch.members /\ PublishOnlyLive ->
-               /\ IF PublishSurvivors THEN sch' = StartGroup(live, sch.queue) ELSE EndRun
+               /\ IF PublishSurvivors
+                  THEN /\ sch' = StartGroup(live, sch.queue)
+                       /\ UNCHANGED schWake
+                  ELSE EndRun
                /\ cover' = IF PublishSurvivors THEN cover \cup {"survivors"} ELSE cover
                /\ UNCHANGED <<out, tix, staleWrite, unpublishedAck, ackedNewer, crossWrite>>
           [] OTHER ->
@@ -427,19 +458,20 @@ OntologyFinal ==
    to their source set). SubmitDerivedAcknowledgement acknowledges all ready
    tickets; when the provider fails the job returns before acknowledging, and
    both newly marked and pre-existing ready tickets stay ready. *)
-ExplicitIndex(ok, cancel) ==
+ExplicitIndex(ok, cancel, force) ==
   /\ used.explicit < MaxExplicit /\ batch.phase = "idle"
   /\ cancel => sch.phase = "compute"
+  /\ force => ~Unready
   /\ LET changed == {p \in Paths : disk[p] # idx[p]} \cup directSaved
          readyGlobal == tix[Global].present /\ tix[Global].ready
          readyPaths == {p \in Paths : tix[p].present /\ tix[p].ready}
          hasReady == readyGlobal \/ readyPaths # {}
-         redo == IF Unready \/ readyGlobal
+         redo == IF Unready \/ force \/ readyGlobal
                  THEN Paths
                  ELSE {q \in Paths : Src(q) \cap (changed \cup readyPaths) # {}}
-     IN IF ~Unready /\ ~hasReady /\ changed = {}
+     IN IF ~Unready /\ ~force /\ ~hasReady /\ changed = {}
         THEN UNCHANGED <<idx, directSaved, out, tix, seq, epoch, rev>>
-        ELSE IF Unready
+        ELSE IF Unready \/ force
              THEN LET gen == seq[Global] + 1
                   IN /\ idx' = disk
                      /\ directSaved' = {}
@@ -461,7 +493,11 @@ ExplicitIndex(ok, cancel) ==
                                                    ELSE tix[s]]
                   /\ epoch' = epoch
                   /\ rev' = IF changed # {} THEN rev + 1 ELSE rev
-  /\ IF cancel THEN EndRun ELSE UNCHANGED sch
+  /\ IF cancel
+     THEN /\ sch' = IF sch.queue = <<>> THEN IdleSch ELSE StartGroup(Head(sch.queue), Tail(sch.queue))
+          /\ schWake' = IF ok \/ WakeOnFailedJob \/ sch.queue = <<>> THEN TRUE ELSE schWake
+     ELSE /\ UNCHANGED sch
+          /\ schWake' = IF ok \/ WakeOnFailedJob THEN TRUE ELSE schWake
   /\ Spend("explicit")
   /\ UNCHANGED <<disk, pend, resync, batch, ghosts>>
 
@@ -481,14 +517,16 @@ Next ==
   \/ SchedulerReads \/ Prepare \/ ComputeReturns \/ PassFails
   \/ \E S \in SUBSET Paths : PublishBatch(S)
   \/ NotesFinal \/ OntologyFinal
-  \/ \E ok, cancel \in BOOLEAN : ExplicitIndex(ok, cancel)
+  \/ \E ok, cancel, force \in BOOLEAN : ExplicitIndex(ok, cancel, force)
   \/ Done
 
 Spec == Init /\ [][Next]_vars
 
 \* The watcher and the scheduler keep taking their next step while it stays
-\* possible: the lane serves every queued job, and the scheduler wakes on its
-\* 250 ms ticker. Environment actions, failures and interruptions are unfair.
+\* possible: the lane serves every queued job, and the event-driven scheduler
+\* sweeps whenever schWake is set (startup, AddJobDoneHook on job completion,
+\* sweep continuation, or bounded retry/read-error backoff timer). Environment
+\* actions, failures and interruptions are unfair.
 Fairness ==
   /\ WF_vars(BatchMarks) /\ WF_vars(BatchCompletes)
   /\ WF_vars(SchedulerReads) /\ WF_vars(Prepare) /\ WF_vars(ComputeReturns)

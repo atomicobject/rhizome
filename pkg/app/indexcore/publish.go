@@ -115,6 +115,9 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	markedOntologyGlobal := false
 	tickets := map[anchors.DerivedScope]anchors.DerivedWork{}
 	mark := func() error {
+		if markedGlobal {
+			return nil
+		}
 		var newPaths []string
 		for _, p := range sortedSet(d.affected) {
 			if _, ok := marked[p]; !ok {
@@ -132,15 +135,24 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 			markedOntologyGlobal = true
 		}
 		var scopes []anchors.DerivedScope
-		if len(newPaths) > 0 || fullScope || len(tickets) == 0 && !needOntologyGlobal {
-			scopes = dirtyScopes(newPaths, fullScope)
-		}
-		if needOntologyGlobal {
-			markedOntologyGlobal = true
-			scopes = append(scopes,
-				anchors.DerivedScope{Kind: anchors.DerivedGraph},
-				anchors.DerivedScope{Kind: anchors.DerivedOntology},
-			)
+		if fullScope {
+			scopes = dirtyScopes(nil, true)
+		} else {
+			if needOntologyGlobal {
+				markedOntologyGlobal = true
+				scopes = append(scopes,
+					anchors.DerivedScope{Kind: anchors.DerivedGraph},
+					anchors.DerivedScope{Kind: anchors.DerivedOntology},
+				)
+			}
+			if len(newPaths) > 0 || (len(tickets) == 0 && !needOntologyGlobal) {
+				for _, scope := range dirtyScopes(newPaths, false) {
+					if markedOntologyGlobal && scope.Kind == anchors.DerivedOntology && scope.Path != "" {
+						continue
+					}
+					scopes = append(scopes, scope)
+				}
+			}
 		}
 		if len(scopes) == 0 {
 			return nil
@@ -404,7 +416,7 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		if err := writer.FlushAndWait(ctx); err != nil {
 			return result, err
 		}
-		result.DerivedWork, err = mergeReadyDerivedWork(ctx, store, result.DerivedWork)
+		result.DerivedWork, err = mergeReadyDerivedWork(ctx, store, result.DerivedWork, request.DueDerivedWorkOnly, time.Now())
 		if err != nil {
 			return result, err
 		}

@@ -49,8 +49,8 @@ The model covers these functions as of the sync commit. Files marked "assumed" i
 | `derived_work.go` `RetryDerivedWorkBatch` | No state: retry delay and attempt count only |
 | `derived_work.go` `HasUnreadyDerivedWork`, `HasDerivedWork` | `Unready` in `BatchMarks`; `recovery` in `ExplicitIndex` |
 | `pkg/store/derived_witness.go` `DerivedSourceFingerprints` | `sch.wit`: each witnessed path's committed rows; a global ticket witnesses every path |
-| `pkg/app/bootstrap/derived_scheduler.go` `run` | `SchedulerReads` (global tickets single, path tickets one group), `EndRun`, `PassFails` |
-| `derived_scheduler.go` `computeContext`, `inLane` | `ExplicitIndex(_, cancel)`, `PassFails`; every lane job is one step |
+| `pkg/app/bootstrap/derived_scheduler.go` `newDerivedScheduler`, `run`, `nextRetryDelay` | `schWake` (event-driven wake latch: startup, `AddJobDoneHook` on all job outcomes with switch `WakeOnFailedJob`, sweep continuation, bounded retry/error-backoff timers), `SchedulerReads` (global tickets single, path tickets one group), `EndRun`, `PassFails` |
+| `derived_scheduler.go` `computeContext`, `inLane` | `ExplicitIndex(_, cancel, _)`, `PassFails`; every lane job is one step |
 | `pkg/app/bootstrap/derived_members.go` `currentMembers`, `independentMembers` | `Prepare` (ticket check only), `Live` (ticket, witness, disk ahead) |
 | `derived_members.go` `captureWitness` | `Prepare`: `WitnessKeys` (switch `RecordWitness`) |
 | `derived_members.go` `withLease` | One step per lane job, with acknowledgement in the final one; with no members it returns `errDerivedSuperseded` |
@@ -78,6 +78,7 @@ Each switch is `TRUE` in the code configurations. Every variant check sets one s
 | `PublishOnlyLive` | publication skips dropped members' results | `publish-dropped-{notes,ontology}`, `GroupPublishesOnlyCurrentMembers` |
 | `PublishSurvivors` | a group continues with its survivors | `drop-whole-group-{notes,ontology}`: `CoverSurvivorsContinue` holds, so the code configurations' expected break disappears |
 | `AckOnlyPublished` | the final acknowledgement covers only the members `computeAndPublish` returns, whose results were all published | `ack-prepared-members`, `NoAckWithoutPublication` |
+| `WakeOnFailedJob` | `AddJobDoneHook` notifies the event-driven scheduler on every job completion (including failures/cancellations and `KindWatcherBatch`) | `no-wake-on-failed-job`, `EventuallyQuiet` |
 
 ## Finding F1 (fixed): a member skipped by one batch was acknowledged anyway
 

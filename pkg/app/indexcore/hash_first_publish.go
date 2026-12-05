@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"time"
 
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/codeintel"
@@ -96,7 +97,7 @@ func publishHashFirstNoop(
 		// Return pre-existing ready tickets read-only so batch callers
 		// (RunUnifiedCore) can acknowledge them after completing derived work
 		// without replacing path tickets or resetting attempt/retry_at.
-		readyWork, err := loadReadyDerivedWork(ctx, store)
+		readyWork, err := loadReadyDerivedWork(ctx, store, request.DueDerivedWorkOnly, time.Now())
 		if err != nil {
 			return result, err
 		}
