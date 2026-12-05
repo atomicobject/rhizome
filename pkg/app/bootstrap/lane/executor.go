@@ -44,9 +44,11 @@ type Options struct {
 	History      int
 	FinishedJobs int
 
-	// acquire and checkPriority are test seams; production uses indexlock.
+	// acquire, checkPriority, and readMemory are test seams; production uses
+	// indexlock and diagnostics.ReadRuntimeMemory.
 	acquire       func(role string) (*indexlock.Lease, bool, error)
 	checkPriority func() bool
+	readMemory    func() diagnostics.RuntimeMemorySample
 }
 
 // Executor is the real Lane: one worker goroutine, one index lock per job.
@@ -115,6 +117,13 @@ func (e *Executor) checkPriority() bool {
 	return indexlock.CheckPriority(e.opts.LockPath)
 }
 
+func (e *Executor) readMemory() diagnostics.RuntimeMemorySample {
+	if e.opts.readMemory != nil {
+		return e.opts.readMemory()
+	}
+	return diagnostics.ReadRuntimeMemory()
+}
+
 func (e *Executor) debugf(format string, args ...any) {
 	if e.opts.Debug {
 		log.Printf("indexing lane: "+format, args...)
@@ -143,6 +152,7 @@ func (e *Executor) Submit(ctx context.Context, req Request) (Handle, bool, error
 	}
 	e.seq++
 	h := newJobHandle(fmt.Sprintf("job-%d", e.seq), req.Kind, req.Run, e.opts.History)
+	h.readMemory = e.opts.readMemory
 	h.admitDiagnostics(ctx, req.Trigger)
 	h.summaryFn = req.Summary
 	h.cancel = func() { e.cancelQueued(h) }
@@ -180,6 +190,7 @@ func (e *Executor) cancelQueued(h *jobHandle) {
 		e.queuedFinishWG.Add(1)
 		e.mu.Unlock()
 		defer e.queuedFinishWG.Done()
+		h.neverRan = true
 		h.finish(context.Canceled)
 		e.signal()
 		return
@@ -240,6 +251,7 @@ func (e *Executor) Close() {
 	e.mu.Unlock()
 
 	for _, h := range dropped {
+		h.neverRan = true
 		h.setReason("runtime_shutdown")
 		h.finish(ErrClosed)
 	}

@@ -50,6 +50,7 @@ func (e *Executor) drain() {
 	e.queue = nil
 	e.mu.Unlock()
 	for _, h := range dropped {
+		h.neverRan = true
 		h.finish(ErrClosed)
 	}
 }
@@ -119,6 +120,7 @@ func (e *Executor) run(h *jobHandle) {
 	ctx = indexingperf.WithCollector(ctx, h.collector)
 	h.pickedAt = time.Now()
 	h.queueWait = h.pickedAt.Sub(h.started)
+	h.startMemory = e.readMemory()
 	indexingperf.ObserveLatency(ctx, indexingperf.LaneQueueWait, h.queueWait)
 	h.diagnosticEvent(slog.LevelInfo, "job.started")
 	// Publish cancellation before the job can be observed running, so a Cancel

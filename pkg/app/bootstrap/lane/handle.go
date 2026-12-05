@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atomicobject/rhizome/pkg/diagnostics"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 )
@@ -43,6 +44,9 @@ type jobHandle struct {
 	pickedAt                       time.Time
 	queueWait, lockWait, execution time.Duration
 	reason, trigger                string
+	readMemory                     func() diagnostics.RuntimeMemorySample
+	startMemory                    diagnostics.RuntimeMemorySample
+	neverRan                       bool
 
 	mu        sync.Mutex
 	cancel    context.CancelFunc
