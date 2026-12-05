@@ -62,23 +62,24 @@ NoTicket == [present |-> FALSE, gen |-> 0, ready |-> FALSE]
 Src(p) == IF p \in RecordHosts THEN RecordHosts ELSE {p}
 
 VARIABLES
-  disk,     \* file content on disk
-  idx,      \* committed structural rows (notes, projection, ontology_nodes)
-  out,      \* published derived output: for each path, the structural value
-            \* of each path in Src(p) it was built from
-  tix,      \* derived_work rows: [present, gen, ready]
-  seq,      \* derived_work_sequence.generation per scope
-  epoch,    \* derived_work_epoch.generation (bumped by a global mark)
-  rev,      \* derived_work_epoch.revision (bumped by every mark)
-  pend,     \* paths whose file events the watcher has not yet published
-  resync,   \* the watcher owes a full discovery (startup, restored resync)
-  batch,    \* the watcher's structural lane job between mark and completion
-  sch,      \* the derived scheduler's in-memory run
-  used,     \* environment budgets spent
+  disk,        \* file content on disk
+  idx,         \* committed structural rows (notes, projection, ontology_nodes)
+  directSaved, \* paths modified by DirectSave (cleared indexer_version / stale ontology_node_embedding_state)
+  out,         \* published derived output: for each path, the structural value
+               \* of each path in Src(p) it was built from
+  tix,         \* derived_work rows: [present, gen, ready]
+  seq,         \* derived_work_sequence.generation per scope
+  epoch,       \* derived_work_epoch.generation (bumped by a global mark)
+  rev,         \* derived_work_epoch.revision (bumped by every mark)
+  pend,        \* paths whose file events the watcher has not yet published
+  resync,      \* the watcher owes a full discovery (startup reconcile, restored resync)
+  batch,       \* the watcher's structural lane job between mark and completion
+  sch,         \* the derived scheduler's in-memory run
+  used,        \* environment budgets spent
   staleWrite, unpublishedAck, ackedNewer, crossWrite, \* ghost: rule breaks seen
-  cover     \* ghost: scenarios reached, for the cover checks
+  cover        \* ghost: scenarios reached, for the cover checks
 
-vars == <<disk, idx, out, tix, seq, epoch, rev, pend, resync, batch, sch,
+vars == <<disk, idx, directSaved, out, tix, seq, epoch, rev, pend, resync, batch, sch,
           used, staleWrite, unpublishedAck, ackedNewer, crossWrite, cover>>
 ghosts == <<staleWrite, unpublishedAck, ackedNewer, crossWrite, cover>>
 
@@ -93,6 +94,7 @@ Init ==
   \* Every path was just edited and committed; its ticket is ready.
   /\ disk = [p \in Paths |-> 1]
   /\ idx = [p \in Paths |-> 1]
+  /\ directSaved = {}
   /\ out = [p \in Paths |-> [r \in Src(p) |-> 0]]
   /\ tix = [s \in Scopes |-> IF s = Global THEN NoTicket
                             ELSE [present |-> TRUE, gen |-> 1, ready |-> TRUE]]
@@ -163,16 +165,19 @@ Edit(p, v) ==
   /\ disk' = [disk EXCEPT ![p] = v]
   /\ pend' = pend \cup {p}
   /\ Spend("edit")
-  /\ UNCHANGED <<idx, out, tix, seq, epoch, rev, resync, batch, sch, ghosts>>
+  /\ UNCHANGED <<idx, directSaved, out, tix, seq, epoch, rev, resync, batch, sch, ghosts>>
 
 \* A save publishes metadata and ontology projection for its file in a lane
-\* job and creates no ticket; its file event reaches the watcher later
+\* job and creates no ticket; upsertMetadataNotes clears notes.indexer_version
+\* on content_hash change and ontology_node_embedding_state retains its prior
+\* structural fingerprint so hash-first restart/resync still catches it.
 \* (indexing.md "Saves rely on watch or restart admission";
 \* derived_direct_save_test.go publishDerivedTestSave).
 DirectSave(p, v) ==
   /\ used.save < MaxSaves /\ batch.phase = "idle" /\ v # idx[p]
   /\ disk' = [disk EXCEPT ![p] = v]
   /\ idx' = [idx EXCEPT ![p] = v]
+  /\ directSaved' = directSaved \cup {p}
   /\ pend' = pend \cup {p}
   /\ Spend("save")
   /\ UNCHANGED <<out, tix, seq, epoch, rev, resync, batch, sch, ghosts>>
@@ -184,35 +189,43 @@ EventLost(p) ==
   /\ used.lost < MaxLostEvents /\ p \in pend
   /\ pend' = pend \ {p}
   /\ Spend("lost")
-  /\ UNCHANGED <<disk, idx, out, tix, seq, epoch, rev, resync, batch, sch, ghosts>>
+  /\ UNCHANGED <<disk, idx, directSaved, out, tix, seq, epoch, rev, resync, batch, sch, ghosts>>
 
 \* The runtime stops and starts: memory is lost, the database is kept, and
-\* the watcher starts with a stale cache, so it owes a full discovery.
-\* A crash inside a structural batch is BatchInterrupted, then Restart.
+\* the watcher schedules a startup reconcile (full hash-first discovery without
+\* a cache recrawl). A crash inside a structural batch is BatchInterrupted, then Restart.
 Restart ==
   /\ used.restart < MaxRestarts /\ batch.phase = "idle"
   /\ sch' = IdleSch /\ pend' = {} /\ resync' = TRUE
   /\ Spend("restart")
-  /\ UNCHANGED <<disk, idx, out, tix, seq, epoch, rev, batch, ghosts>>
+  /\ UNCHANGED <<disk, idx, directSaved, out, tix, seq, epoch, rev, batch, ghosts>>
 
 -----------------------------------------------------------------------------
 (* Structural publication by the watcher: one lane job.
    live_ownership.go reconcileBatchUnderLease -> indexcore.Discover ->
-   indexcore.Publish (pkg/app/indexcore/publish.go). *)
+   indexcore.Publish (pkg/app/indexcore/publish.go, hash_first.go). *)
 
-\* hasPendingWork admits a batch for watcher input, a resync, or unready
-\* tickets. Discover turns unready tickets into recovery, which forces full
-\* discovery. Publish.mark() -> dirtyScopes (candidates.go) marks one path
-\* ticket per affected path, or only the global ticket when full.
+\* hasPendingWork admits a batch for watcher input, a startup reconcile/resync,
+\* or unready tickets. Pending recovery debt (Unready or pre-existing tickets on
+\* full discovery) keeps global scope {Global}. Otherwise a full discovery runs
+\* hash-first detection (disk # idx or directSaved) plus pend: zero changes mark
+\* zero derived tickets; changed paths mark only path-scoped tickets.
 BatchMarks ==
   /\ batch.phase = "idle" /\ (pend # {} \/ resync \/ Unready)
-  /\ LET full == resync \/ Unready
-         scopes == IF full THEN {Global} ELSE pend
-     IN /\ Mark(scopes)
-        /\ batch' = [phase |-> "marked", full |-> full, affected |-> pend,
-                     work |-> MarkedWork(scopes)]
+  /\ LET full == Unready \/ (resync /\ \E s \in Scopes : tix[s].present)
+         discovered == IF resync
+                       THEN pend \cup {p \in Paths : disk[p] # idx[p]} \cup directSaved
+                       ELSE pend
+         scopes == IF full THEN {Global} ELSE discovered
+     IN IF scopes = {}
+        THEN /\ batch' = IdleBatch
+             /\ UNCHANGED <<seq, tix, epoch, rev>>
+        ELSE /\ Mark(scopes)
+             /\ batch' = [phase |-> "marked", full |-> full,
+                          affected |-> IF full THEN Paths ELSE discovered,
+                          work |-> MarkedWork(scopes)]
   /\ pend' = {} /\ resync' = FALSE
-  /\ UNCHANGED <<disk, idx, out, sch, used, ghosts>>
+  /\ UNCHANGED <<disk, idx, directSaved, out, sch, used, ghosts>>
 
 \* Publish commits the structural rows read from disk, drains the writer, then
 \* SubmitActivateDerived (ActivateDerivedWork) makes the marked generations
@@ -220,6 +233,7 @@ BatchMarks ==
 BatchCompletes ==
   /\ batch.phase = "marked"
   /\ idx' = [p \in Paths |-> IF batch.full \/ p \in batch.affected THEN disk[p] ELSE idx[p]]
+  /\ directSaved' = directSaved \ (IF batch.full THEN Paths ELSE batch.affected)
   /\ tix' = Activate(batch.work)
   /\ batch' = IdleBatch
   /\ UNCHANGED <<disk, out, seq, epoch, rev, pend, resync, sch, used, ghosts>>
@@ -235,7 +249,7 @@ BatchInterrupted(committed) ==
   /\ resync' = (resync \/ batch.full)
   /\ batch' = IdleBatch
   /\ Spend("interrupt")
-  /\ UNCHANGED <<disk, out, tix, seq, epoch, rev, sch, ghosts>>
+  /\ UNCHANGED <<disk, directSaved, out, tix, seq, epoch, rev, sch, ghosts>>
 
 -----------------------------------------------------------------------------
 (* The derived scheduler: pkg/app/bootstrap/derived_*.go *)
@@ -266,7 +280,7 @@ SchedulerReads ==
          pm == Pending \ gm
          groups == (IF gm # {} THEN <<gm>> ELSE <<>>) \o (IF pm # {} THEN <<pm>> ELSE <<>>)
      IN sch' = StartGroup(Head(groups), Tail(groups))
-  /\ UNCHANGED <<disk, idx, out, tix, seq, epoch, rev, pend, resync, batch, used, ghosts>>
+  /\ UNCHANGED <<disk, idx, directSaved, out, tix, seq, epoch, rev, pend, resync, batch, used, ghosts>>
 
 \* The "derived_prepare" lane job: withLease -> currentMembers without a
 \* witness (ticket check only), then publishedNoteReader over every consumed
@@ -284,7 +298,7 @@ Prepare ==
                        !.plan = [mp \in lp |-> [r \in Reads(mp) |-> idx[r]]],
                        !.wit = [mp \in lp |-> [r \in WitnessKeys(mp) |-> idx[r]]],
                        !.results = {}, !.published = {}]
-  /\ UNCHANGED <<disk, idx, out, tix, seq, epoch, rev, pend, resync, batch, used, ghosts>>
+  /\ UNCHANGED <<disk, idx, directSaved, out, tix, seq, epoch, rev, pend, resync, batch, used, ghosts>>
 
 \* Provider computation runs outside the lane and writes nothing durable.
 ComputeReturns ==
@@ -292,7 +306,7 @@ ComputeReturns ==
   /\ sch' = [sch EXCEPT !.phase = IF Style = "notes" THEN "publish" ELSE "final",
                         !.results = IF Style = "notes"
                                     THEN UNION {Rebuilds(m.p) : m \in sch.members} ELSE {}]
-  /\ UNCHANGED <<disk, idx, out, tix, seq, epoch, rev, pend, resync, batch, used, ghosts>>
+  /\ UNCHANGED <<disk, idx, directSaved, out, tix, seq, epoch, rev, pend, resync, batch, used, ghosts>>
 
 \* A provider error, computeContext's explicit-index preemption, or a failed
 \* publication job ends the group without acknowledgement; run() delays the
@@ -301,7 +315,7 @@ PassFails ==
   /\ used.failure < MaxFailures /\ sch.phase \in {"compute", "publish"}
   /\ EndRun
   /\ Spend("failure")
-  /\ UNCHANGED <<disk, idx, out, tix, seq, epoch, rev, pend, resync, batch, ghosts>>
+  /\ UNCHANGED <<disk, idx, directSaved, out, tix, seq, epoch, rev, pend, resync, batch, ghosts>>
 
 \* derived_members.go currentMembers with the witness, inside a lane job:
 \* ticket check, witness fingerprints, and disk ahead of the rows; a member is
@@ -349,7 +363,7 @@ PublishBatch(S) ==
         /\ IF stop
            THEN EndRun   \* errDerivedSuperseded: no live member
            ELSE sch' = [sch EXCEPT !.results = @ \ S, !.published = @ \cup pubs]
-  /\ UNCHANGED <<disk, idx, tix, seq, epoch, rev, pend, resync, batch, used,
+  /\ UNCHANGED <<disk, idx, directSaved, tix, seq, epoch, rev, pend, resync, batch, used,
                  unpublishedAck, ackedNewer>>
 
 \* executeObserved's final "derived_publication" withLease(ack=true) for notes:
@@ -368,7 +382,7 @@ NotesFinal ==
         ELSE /\ Acknowledge(acked, sch.published)
              /\ staleWrite' = (staleWrite \/ \E m \in Deleted(acked) : ~WriteOK(m))
   /\ EndRun
-  /\ UNCHANGED <<disk, idx, out, seq, epoch, rev, pend, resync, batch, used, crossWrite, cover>>
+  /\ UNCHANGED <<disk, idx, directSaved, out, seq, epoch, rev, pend, resync, batch, used, crossWrite, cover>>
 
 \* executeObserved's ontology withLease(ack=true): currentMembers; when a
 \* member dropped, cache the indivisible result and replan the survivors
@@ -395,7 +409,7 @@ OntologyFinal ==
                /\ crossWrite' = (crossWrite \/ ~(written \subseteq UNION {Rebuilds(mp) : mp \in lp}))
                /\ EndRun
                /\ UNCHANGED cover
-  /\ UNCHANGED <<disk, idx, seq, epoch, rev, pend, resync, batch, used>>
+  /\ UNCHANGED <<disk, idx, directSaved, seq, epoch, rev, pend, resync, batch, used>>
 
 -----------------------------------------------------------------------------
 (* Explicit indexing: pkg/app/indexing/unified.go RunUnifiedCore, one
@@ -411,19 +425,31 @@ OntologyFinal ==
 ExplicitIndex(ok, cancel) ==
   /\ used.explicit < MaxExplicit /\ batch.phase = "idle"
   /\ cancel => sch.phase = "compute"
-  /\ LET changed == {p \in Paths : disk[p] # idx[p]}
+  /\ LET changed == {p \in Paths : disk[p] # idx[p]} \cup directSaved
          recovery == \E s \in Scopes : tix[s].present
          redo == IF recovery THEN Paths ELSE {q \in Paths : Src(q) \cap changed # {}}
-         gen == seq[Global] + 1
-     IN /\ idx' = disk
-        /\ out' = IF ok THEN [q \in Paths |-> IF q \in redo THEN [r \in Src(q) |-> disk[r]]
-                                                ELSE out[q]]
-                  ELSE out
-        /\ seq' = [seq EXCEPT ![Global] = gen]
-        /\ tix' = [s \in Scopes |-> IF s = Global /\ ~ok
-                                    THEN [present |-> TRUE, gen |-> gen, ready |-> TRUE]
-                                    ELSE NoTicket]
-  /\ epoch' = epoch + 1 /\ rev' = rev + 1
+     IN IF ~recovery /\ changed = {}
+        THEN UNCHANGED <<idx, directSaved, out, tix, seq, epoch, rev>>
+        ELSE IF recovery
+             THEN LET gen == seq[Global] + 1
+                  IN /\ idx' = disk
+                     /\ directSaved' = {}
+                     /\ out' = IF ok THEN [q \in Paths |-> [r \in Src(q) |-> disk[r]]] ELSE out
+                     /\ seq' = [seq EXCEPT ![Global] = gen]
+                     /\ tix' = [s \in Scopes |-> IF s = Global /\ ~ok
+                                                 THEN [present |-> TRUE, gen |-> gen, ready |-> TRUE]
+                                                 ELSE NoTicket]
+                     /\ epoch' = epoch + 1 /\ rev' = rev + 1
+             ELSE /\ idx' = disk
+                  /\ directSaved' = {}
+                  /\ out' = IF ok THEN [q \in Paths |-> IF q \in redo THEN [r \in Src(q) |-> disk[r]]
+                                                        ELSE out[q]]
+                            ELSE out
+                  /\ seq' = [s \in Scopes |-> IF s \in changed THEN seq[s] + 1 ELSE seq[s]]
+                  /\ tix' = [s \in Scopes |-> IF s \in changed /\ ~ok
+                                              THEN [present |-> TRUE, gen |-> seq[s] + 1, ready |-> TRUE]
+                                              ELSE tix[s]]
+                  /\ epoch' = epoch /\ rev' = rev + 1
   /\ IF cancel THEN EndRun ELSE UNCHANGED sch
   /\ Spend("explicit")
   /\ UNCHANGED <<disk, pend, resync, batch, ghosts>>
