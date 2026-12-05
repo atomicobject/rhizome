@@ -184,5 +184,5 @@ func TestCurrentNotePathsUsesStoreWithoutDiskWalk(t *testing.T) {
 	paths, err := currentNotePaths(context.Background(), deps)
 	require.NoError(t, err)
 	require.Equal(t, []string{"notes/current.md", "notes/source.md"}, paths)
-	require.Equal(t, 1, store.pathCalls, "disk reader must load current note paths from SQLite instead of walking disk")
+	require.Zero(t, store.pathCalls, "disk reader must reuse already-loaded CurrentNoteMetadataRows without walking disk or issuing a second SQLite path query")
 }

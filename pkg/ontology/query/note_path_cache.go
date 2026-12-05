@@ -33,17 +33,18 @@ func currentNotePaths(ctx context.Context, deps Deps) ([]string, error) {
 		}
 	}
 
-	var available []string
 	if _, isDiskReader := deps.NoteReader.(*obsidian.Note); deps.NoteReader == nil || isDiskReader {
-		available, err = deps.Store.CurrentNoteMetadataPaths(ctx)
-		if err != nil {
-			return nil, err
+		paths := make([]string, 0, len(eligible))
+		for path := range eligible {
+			paths = append(paths, path)
 		}
-	} else {
-		available, err = deps.NoteReader.GetNotesList(deps.VaultDef)
-		if err != nil {
-			return nil, err
-		}
+		sort.Strings(paths)
+		return paths, nil
+	}
+
+	available, err := deps.NoteReader.GetNotesList(deps.VaultDef)
+	if err != nil {
+		return nil, err
 	}
 
 	paths := make([]string, 0, len(available))

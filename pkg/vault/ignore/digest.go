@@ -15,7 +15,7 @@ import (
 // SelectionIgnoreDigest hashes the effective ignore inputs loaded by the
 // unified ignore matcher: .rhizome/ignore, .obsidianignore, and every root or
 // nested .gitignore in non-ignored directories (including include-boundary
-// subtrees). Both cache policy checks and live ownership selection share it.
+// subtrees). Live ownership selection uses it to detect ignore-rule changes.
 func SelectionIgnoreDigest(vaultPath string, userExcludes []string) string {
 	root := filepath.Clean(vaultPath)
 	if vp, err := paths.NewVaultPaths(root); err == nil && vp.Root() != "" {

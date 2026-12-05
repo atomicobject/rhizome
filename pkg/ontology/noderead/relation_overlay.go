@@ -2,7 +2,6 @@ package noderead
 
 import (
 	"context"
-	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"sort"
 	"strings"
 	"unicode"
@@ -10,6 +9,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
+	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
@@ -156,6 +156,9 @@ func (s *Scope) relationNoteEntries(ctx context.Context, targetNotePaths []strin
 			if overlayIndex != nil {
 				for path := range overlayIndex.TouchedPaths {
 					candidateSet[path] = struct{}{}
+				}
+				if err := s.addOverlayAliasLinkCandidates(ctx, overlayIndex, targetSet, candidateSet); err != nil {
+					return nil, err
 				}
 				for path := range overlayIndex.DeletedPaths {
 					delete(candidateSet, path)

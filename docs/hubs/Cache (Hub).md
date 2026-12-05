@@ -6,7 +6,7 @@ tags: [type/hub, subsystem/cache]
 # Cache (Hub)
 
 > [!NOTE]
-> **`pkg/vault/cache` was removed in [[docs/efforts/2026-12-05-17-15-vault-cache-removal|EFF-2026-12-05-17-15]].** Note reads now take source bytes directly from disk and structured metadata/code-reference facts from SQLite (`notes`, `note_aliases`, `note_property_values`, `doc_links`, `code_link_inputs`, `code_ref_files`). In-process memoization is now limited to bounded projection/query caches (`pkg/noteformat/projection_memo.go`, `pkg/app/web/node_projection_cache.go`, `pkg/app/web/graphql_read_cache.go`) and SQLite embedding reuse caches (`intel_embedding_cache`). Watcher coordination lives directly in `pkg/app/bootstrap` (see [[vault-runtime]] and [[Indexing pipeline (Hub)]]). The historical analysis notes below are retained for provenance only.
+> **`pkg/vault/cache` was removed in [[docs/efforts/2026-12-05-17-15-vault-cache-removal|EFF-2026-12-05-17-15]].** Note reads now take source bytes directly from disk and structured metadata/code-reference facts from SQLite (`notes`, `note_property_values`, `doc_links`, `code_link_inputs`, `code_ref_files`, `code_link_rescan`). In-process memoization is now limited to bounded projection/query caches (`pkg/noteformat/projection_memo.go`, `pkg/app/web/node_projection_cache.go`, `pkg/app/web/graphql_read_cache.go`) and SQLite embedding reuse caches (`intel_embedding_cache`). Watcher coordination lives directly in `pkg/app/bootstrap` (see [[vault-runtime]] and [[Indexing pipeline (Hub)]]). The historical analysis notes below are retained for provenance only.
 
 ### What this hub is for
 
