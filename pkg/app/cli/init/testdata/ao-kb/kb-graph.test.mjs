@@ -3843,12 +3843,28 @@ test('Greptile P1/P2 regressions: enforceByteBudget updates judgePacket truncati
   assert.equal(trimmed.judgePacket.epistemicContract.discloseTruncation, true);
   assert.equal(trimmed.byteBudget.finalBytes, Buffer.byteLength(JSON.stringify(trimmed), 'utf8'));
 
-  // 2. Focused behavior-audit (behaviorId) retains disconnected state linked via parentIds.
+  // 1b. Stage-1 string-only truncation inside judgePacket (0 arrays dropped) must ALSO disclose truncation!
+  const longClaimEnvelope = structuredClone(sampleEnvelope);
+  longClaimEnvelope.judgePacket.authoredSummary.claims = [
+    { id: 'cl-long', headline: 'Long claim', statement: 'Long statement content '.repeat(40) },
+  ];
+  longClaimEnvelope.judgePacket.meta.bounds.claims = { included: 1, total: 1, truncated: false };
+  const origLen = Buffer.byteLength(JSON.stringify(longClaimEnvelope), 'utf8');
+  const stringOnlyTrimmed = readLib.enforceByteBudget(longClaimEnvelope, { maxBytes: origLen - 200 });
+  assert.equal(stringOnlyTrimmed.outputTruncated, true);
+  assert.equal(stringOnlyTrimmed.judgePacket.authoredSummary.claims.length, 1, 'array length stayed 1');
+  assert.ok(stringOnlyTrimmed.judgePacket.authoredSummary.claims[0].statement.endsWith('…'));
+  assert.equal(stringOnlyTrimmed.judgePacket.meta.packetTruncated, true, 'string-only trim must set packetTruncated');
+  assert.equal(stringOnlyTrimmed.judgePacket.epistemicContract.discloseTruncation, true, 'string-only trim must set discloseTruncation');
+  assert.equal(stringOnlyTrimmed.byteBudget.finalBytes, Buffer.byteLength(JSON.stringify(stringOnlyTrimmed), 'utf8'));
+
+  // 2. Focused behavior-audit (behaviorId) retains disconnected direct AND nested descendant states linked via parentIds.
   const mockData = {
     kbItem: [
       { aoId: 'beh-1', kind: 'behavior', name: 'Order State Machine', notePath: 'model/beh.yaml' },
       { aoId: 'st-connected', kind: 'state', name: 'Pending', parentIds: ['beh-1'], notePath: 'model/beh.yaml' },
       { aoId: 'st-orphan', kind: 'state', name: 'Dead State', parentIds: ['beh-1'], notePath: 'model/beh.yaml' },
+      { aoId: 'st-nested-orphan', kind: 'state', name: 'Nested Dead State', parentIds: ['st-orphan'], notePath: 'model/beh.yaml' },
       { aoId: 'st-other', kind: 'state', name: 'Other Behavior Orphan', parentIds: ['beh-2'], notePath: 'model/beh.yaml' },
     ],
     kbTransition: [
@@ -3875,13 +3891,19 @@ test('Greptile P1/P2 regressions: enforceByteBudget updates judgePacket truncati
   try {
     const code = readFileSync(new URL('behavior-audit.js', readsDir), 'utf8');
     const res = await new AsyncFunction('input', 'rzm', code)({ behaviorId: 'beh-1' }, rzm);
-    assert.deepEqual(res.orphanNodeIds, ['st-orphan'], 'disconnected parent-linked state must stay in orphanNodeIds');
-    assert.equal(res.summary.orphanNodeCount, 1);
+    assert.deepEqual(res.orphanNodeIds, ['st-nested-orphan', 'st-orphan'], 'disconnected direct and nested descendant states must stay in orphanNodeIds');
+    assert.equal(res.summary.orphanNodeCount, 2);
     assert.ok(res.nodes.some((n) => n.id === 'st-orphan'), 'disconnected parent-linked state must stay in nodes');
+    assert.ok(res.nodes.some((n) => n.id === 'st-nested-orphan'), 'nested descendant state must stay in nodes');
     assert.equal(res.nodes.some((n) => n.id === 'st-other'), false, 'other behavior orphan must be excluded');
-    assert.ok(
-      res.flags.some((f) => f.code === 'ORPHAN_BEHAVIOR_NODE' && f.subjectRef === 'st-orphan'),
-      'ORPHAN_BEHAVIOR_NODE warning must match retained orphanNodeIds',
+    const orphanFlagSubjects = res.flags
+      .filter((f) => f.code === 'ORPHAN_BEHAVIOR_NODE')
+      .map((f) => f.subjectRef)
+      .sort();
+    assert.deepEqual(
+      orphanFlagSubjects,
+      ['st-nested-orphan', 'st-orphan'],
+      'ORPHAN_BEHAVIOR_NODE warnings must match retained orphanNodeIds 1:1',
     );
   } finally {
     process.chdir(prevCwd);

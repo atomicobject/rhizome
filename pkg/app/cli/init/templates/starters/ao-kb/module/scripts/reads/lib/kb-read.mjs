@@ -228,7 +228,7 @@ function collectTrimmableArrays(root) {
   return targets;
 }
 
-function syncJudgePacketTruncation(root, trimmedArrays) {
+function syncJudgePacketTruncation(root, trimmedArrays, packetContentModified = false) {
   const pkt =
     root?.judgePacket && typeof root.judgePacket === 'object'
       ? root.judgePacket
@@ -255,12 +255,27 @@ function syncJudgePacketTruncation(root, trimmedArrays) {
     prefix ? p.startsWith(prefix) : true,
   );
   const anyBoundTruncated = bounds ? Object.values(bounds).some((b) => Boolean(b?.truncated)) : false;
-  if (anyPacketArrayTrimmed || anyBoundTruncated) {
+  if (packetContentModified || anyPacketArrayTrimmed || anyBoundTruncated) {
     pkt.meta.packetTruncated = true;
     if (pkt.epistemicContract && typeof pkt.epistemicContract === 'object') {
       pkt.epistemicContract.discloseTruncation = true;
     }
   }
+}
+
+function getJudgePacket(root) {
+  if (root?.judgePacket && typeof root.judgePacket === 'object') return root.judgePacket;
+  if (root?.meta?.bounds && root?.epistemicContract) return root;
+  return null;
+}
+
+function judgePacketContentSignature(pkt) {
+  if (!pkt) return null;
+  return JSON.stringify({
+    deterministicAudit: pkt.deterministicAudit,
+    coverageSummary: pkt.coverageSummary,
+    authoredSummary: pkt.authoredSummary,
+  });
 }
 
 function syncFinalBytes(obj) {
@@ -287,13 +302,16 @@ export function enforceByteBudget(payload, { maxBytes = 60000, hint = null } = {
   if (originalBytes <= budget) return payload;
 
   const trimmed = structuredClone(payload);
+  const originalPacketSig = judgePacketContentSignature(getJudgePacket(trimmed));
   const trimmedArrays = {};
   const narrowingHint =
     hint ??
     'Output exceeded byte budget and was trimmed. Narrow scope with roots, product/aoProducts, workflowId/behaviorId, severity/ruleKind, packetOnly: true, includeBody: false, or a smaller limit.';
 
   const updateMetadataAndMeasure = ({ includeHint = true, budgetBelowMinimum = false } = {}) => {
-    syncJudgePacketTruncation(trimmed, trimmedArrays);
+    const currentPacketSig = judgePacketContentSignature(getJudgePacket(trimmed));
+    const packetContentModified = Boolean(originalPacketSig && currentPacketSig !== originalPacketSig);
+    syncJudgePacketTruncation(trimmed, trimmedArrays, packetContentModified);
     trimmed.outputTruncated = true;
     if (includeHint) {
       trimmed.narrowingHint = narrowingHint;

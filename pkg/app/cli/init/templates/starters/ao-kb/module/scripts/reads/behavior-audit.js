@@ -95,17 +95,6 @@ if (targetBehaviorId) {
   edges = graph.edges.filter((e) => edgeIds.has(e.id));
 
   const memberIds = new Set([targetBehaviorId]);
-  for (const n of graph.nodes) {
-    const parents = [
-      ...(Array.isArray(n.item?.parentIds) ? n.item.parentIds : []),
-      ...(Array.isArray(n.item?.parent)
-        ? n.item.parent.map((p) => (typeof p === 'string' ? p : p?.aoId ?? p?.id))
-        : []),
-    ];
-    if (parents.includes(targetBehaviorId)) {
-      memberIds.add(n.id);
-    }
-  }
   for (const e of edges) {
     for (const id of [
       ...e.behaviorIds,
@@ -121,6 +110,26 @@ if (targetBehaviorId) {
   }
   const proofIds = new Set(matchedBehaviors.flatMap((b) => b.proofs.map((p) => p.aoId ?? p.id)));
   for (const pid of proofIds) memberIds.add(pid);
+
+  // Transitively include any state/event/behavior whose parentIds/parent chain reaches memberIds
+  // so nested disconnected states remain in nodes & orphanNodeIds in agreement with ORPHAN_BEHAVIOR_NODE.
+  let addedParentChild = true;
+  while (addedParentChild) {
+    addedParentChild = false;
+    for (const n of graph.nodes) {
+      if (memberIds.has(n.id)) continue;
+      const parents = [
+        ...(Array.isArray(n.item?.parentIds) ? n.item.parentIds : []),
+        ...(Array.isArray(n.item?.parent)
+          ? n.item.parent.map((p) => (typeof p === 'string' ? p : p?.aoId ?? p?.id))
+          : []),
+      ];
+      if (parents.some((pid) => memberIds.has(pid))) {
+        memberIds.add(n.id);
+        addedParentChild = true;
+      }
+    }
+  }
 
   nodes = graph.nodes.filter((n) => memberIds.has(n.id));
   proofs = graph.proofs.filter((p) => proofIds.has(p.aoId ?? p.id));
