@@ -66,12 +66,22 @@ const INIT_MANAGED_PATHS = Object.freeze([
   '.agents',
   '.agents/skills',
   '.agents/skills/kb',
+  '.agents/skills/rhizome',
   '.claude',
   '.claude/skills',
   '.claude/skills/kb',
+  '.claude/skills/rhizome',
+  '.claude/commands',
+  '.claude/prompts',
   '.claude/settings.json',
   '.codex',
+  '.codex/commands',
+  '.codex/prompts',
   '.codex/config.toml',
+  '.cursor',
+  '.cursor/rules',
+  '.cursor/rules/rhizome.mdc',
+  '.cursor/commands',
   'AGENTS.md',
   'CLAUDE.md',
   '.gitignore',
@@ -590,9 +600,20 @@ function dedupeSkippedSymlinks(list) {
  * read, create, update, or remove. Any symlinked parent or target escaping the
  * repository root blocks `migrateFromAoKb --apply` before `rzm init` is invoked.
  */
-export function checkInitManagedPaths(absRoot) {
+export function checkInitManagedPaths(absRoot, generatedRecord = null) {
   const unsafe = [];
-  for (const rel of INIT_MANAGED_PATHS) {
+  const candidates = new Set(INIT_MANAGED_PATHS);
+  const record = generatedRecord ?? loadGeneratedFilesRecord(absRoot);
+  if (record?.escaped) {
+    unsafe.push({ path: '.rhizome/generated-files.yml', reason: record.escapeReason });
+  }
+  if (record?.readable) {
+    for (const key of record.written.keys()) {
+      const rel = key.split('#')[0];
+      if (rel) candidates.add(rel);
+    }
+  }
+  for (const rel of candidates) {
     const info = inspectContainedPath(absRoot, rel);
     if (info.escaped) {
       unsafe.push({ path: rel, reason: info.escapeReason });
@@ -610,14 +631,11 @@ export function detectAoKbSetup(root) {
   const absRoot = resolve(root);
   const findings = [];
   const plannedActions = [];
-  const skippedSymlinks = [...checkInitManagedPaths(absRoot)];
   const preservedLocalEdits = [];
   const removableLegacyFiles = [];
 
   const generatedRecord = loadGeneratedFilesRecord(absRoot);
-  if (generatedRecord.escaped) {
-    skippedSymlinks.push({ path: '.rhizome/generated-files.yml', reason: generatedRecord.escapeReason });
-  }
+  const skippedSymlinks = [...checkInitManagedPaths(absRoot, generatedRecord)];
 
   // 1. .rhizome/modules/ao-kb/
   const moduleRel = '.rhizome/modules/ao-kb';
@@ -942,7 +960,7 @@ export async function migrateFromAoKb(root, { apply = false, runRzmInit = defaul
     //    parent traverses a symlink or escapes the repository root, because `rzm init`
     //    permits directory symlinks and would write/delete through shared external folders.
     const unsafeInitPaths = dedupeSkippedSymlinks([
-      ...checkInitManagedPaths(absRoot),
+      ...checkInitManagedPaths(absRoot, preInitRecord),
       ...detection.skippedSymlinks,
     ]);
     if (unsafeInitPaths.length > 0) {

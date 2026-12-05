@@ -373,6 +373,26 @@ test('Greptile P1: symlinked parent directories (.agents/skills, .rhizome, docs/
     true,
     'must not partially delete files when blocked by unsafe symlink parent',
   );
+
+  // Also verify symlinked .cursor/rules or any recorded generated-files.yml target blocks rzm init.
+  const cursorRepo = makeTempRepo(t, 'kb-migrate-cursor-symlink-');
+  const outsideCursor = makeTempRepo(t, 'kb-migrate-outside-cursor-');
+  mkdirSync(join(cursorRepo, '.cursor'), { recursive: true });
+  symlinkSync(outsideCursor, join(cursorRepo, '.cursor/rules'));
+  writeFiles(cursorRepo, {
+    '.rhizome/config.yml': 'workflowTemplateAddons:\n  enabled: [ao-kb]\n',
+  });
+  let cursorInitCalled = false;
+  const cursorRes = await migrateFromAoKb(cursorRepo, {
+    apply: true,
+    runRzmInit: async () => {
+      cursorInitCalled = true;
+      return { ok: true };
+    },
+  });
+  assert.equal(cursorRes.ok, false);
+  assert.equal(cursorRes.blockedBy, 'unsafe_symlink_parent');
+  assert.equal(cursorInitCalled, false, 'symlinked .cursor/rules must also block rzm init');
 });
 
 test('loadGeneratedFilesRecord fails closed on missing or conflicted generated-files.yml', (t) => {
