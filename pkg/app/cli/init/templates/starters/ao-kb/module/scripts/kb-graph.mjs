@@ -15,9 +15,9 @@
  *   audit      - Standalone full-vault audit + modeling-core builders + optional JudgePacket
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
@@ -465,7 +465,22 @@ function parseYamlValue(raw) {
     }
     return obj;
   }
-  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(s)) return Number(s);
+  if (/^[+-]?(?:0|[1-9]\d*)$/.test(s)) {
+    const num = Number(s);
+    if (!Number.isSafeInteger(num)) {
+      throw kbYamlUnsupported(
+        `integer outside JavaScript safe range (${s}); quote as a string to preserve exact digits`,
+      );
+    }
+    return num;
+  }
+  if (/^[+-]?(?:0|[1-9]\d*)\.\d+$/.test(s)) {
+    const num = Number(s);
+    if (!Number.isFinite(num)) {
+      throw kbYamlUnsupported(`non-finite number (${s})`);
+    }
+    return num;
+  }
   return s;
 }
 
@@ -1245,6 +1260,7 @@ export async function loadVaultGraph(root, opts = {}) {
   const concepts = [];
   const artifacts = [];
 
+  const unreadableFiles = [];
   const buckets = { items, claims, rules, attributes, transitions, checks };
 
   // 1. Walk YAML model files: model/**/*.yaml and products/*/model/**/*.yaml
@@ -1262,13 +1278,25 @@ export async function loadVaultGraph(root, opts = {}) {
     let text;
     try {
       text = await readFile(resolve(base, relPath), 'utf8');
-    } catch {
+    } catch (err) {
+      unreadableFiles.push({
+        path: relPath,
+        storage: 'yaml',
+        code: err?.code ?? 'kb_read_error',
+        error: err instanceof Error ? err.message : String(err),
+      });
       continue;
     }
     let doc;
     try {
       doc = parseModelYaml(text);
-    } catch {
+    } catch (err) {
+      unreadableFiles.push({
+        path: relPath,
+        storage: 'yaml',
+        code: err?.code ?? 'kb_parse_error',
+        error: err instanceof Error ? err.message : String(err),
+      });
       continue;
     }
     for (const [colName, value] of Object.entries(doc)) {
@@ -1308,7 +1336,13 @@ export async function loadVaultGraph(root, opts = {}) {
       let text;
       try {
         text = await readFile(resolve(base, relPath), 'utf8');
-      } catch {
+      } catch (err) {
+        unreadableFiles.push({
+          path: relPath,
+          storage: 'markdown',
+          code: err?.code ?? 'kb_read_error',
+          error: err instanceof Error ? err.message : String(err),
+        });
         continue;
       }
       const fm = parseFrontmatter(text);
@@ -1385,6 +1419,8 @@ export async function loadVaultGraph(root, opts = {}) {
     }
   }
 
+  unreadableFiles.sort((a, b) => a.path.localeCompare(b.path));
+
   return {
     base,
     selectedProduct,
@@ -1401,12 +1437,113 @@ export async function loadVaultGraph(root, opts = {}) {
     concepts,
     artifacts,
     allRecords,
+    unreadableFiles,
     byId,
     byStem,
     byPath,
     mdByStem,
     mdByAoId,
   };
+}
+
+const SOURCE_OWNERSHIP_PATH = '.rhizome/source-ownership.yml';
+
+/**
+ * Reads `.rhizome/source-ownership.yml` using the same contract as Rhizome's native
+ * writers (`pkg/sourceownership` and `agentic-engineering/write-lib.mjs`).
+ * Returns `[]` if absent; throws on malformed/unreadable declarations (fail closed).
+ */
+function readSourceOwnership(root) {
+  let text;
+  try {
+    text = readFileSync(join(root, SOURCE_OWNERSHIP_PATH), 'utf8');
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return [];
+    throw err;
+  }
+  const sources = [];
+  let source = null;
+  let inPaths = false;
+  const scalar = (v) =>
+    v
+      .replace(/\s+#.*$/, '')
+      .trim()
+      .replace(/^(["'])(.*)\1$/, '$2');
+  for (const [i, line] of text.split(/\r?\n/).entries()) {
+    if (/^\s*(#.*)?$/.test(line) || /^sources:\s*(\[\s*\])?\s*(#.*)?$/.test(line)) continue;
+    const entry = line.match(/^(\s*)(- +)?(owner|reason|paths):\s*(.*)$/);
+    const item = line.match(/^\s+- +(.*)$/);
+    if (entry && (entry[2] || source)) {
+      if (entry[2]) sources.push((source = { owner: '', reason: '', paths: [] }));
+      const value = scalar(entry[4]);
+      inPaths = entry[3] === 'paths' && value === '';
+      if (entry[3] !== 'paths') {
+        source[entry[3]] = value;
+      } else if (value.startsWith('[') && value.endsWith(']')) {
+        source.paths.push(...value.slice(1, -1).split(',').map(scalar).filter(Boolean));
+      } else if (value) {
+        throw new Error(`${SOURCE_OWNERSHIP_PATH} line ${i + 1}: paths must be a list`);
+      }
+    } else if (item && inPaths) {
+      source.paths.push(scalar(item[1]));
+    } else {
+      throw new Error(`${SOURCE_OWNERSHIP_PATH} line ${i + 1} is not a source owner, reason, or path`);
+    }
+  }
+  for (const [i, s] of sources.entries()) {
+    if (!s.owner || !s.reason || !s.paths.length) {
+      throw new Error(`${SOURCE_OWNERSHIP_PATH} entry ${i + 1} needs owner, reason, and paths`);
+    }
+  }
+  return sources;
+}
+
+/**
+ * Refuses writes to paths reserved by `.rhizome/source-ownership.yml`, matching both
+ * the vault-relative path and its realpath-resolved physical location.
+ */
+function assertWritableBySourceOwnership(base, relFile) {
+  let sources;
+  try {
+    sources = readSourceOwnership(base);
+  } catch (cause) {
+    const err = new Error(
+      `kb_source_ownership_invalid: cannot read ${SOURCE_OWNERSHIP_PATH} (${cause instanceof Error ? cause.message : cause}); nothing was written`,
+    );
+    err.code = 'kb_source_ownership_invalid';
+    throw err;
+  }
+  if (!sources.length) return;
+  const matchesGlob = posix.matchesGlob;
+  if (typeof matchesGlob !== 'function') {
+    const err = new Error(
+      `kb_source_ownership_unsupported: checking ${SOURCE_OWNERSHIP_PATH} needs Node 20.17 or later; nothing was written`,
+    );
+    err.code = 'kb_source_ownership_unsupported';
+    throw err;
+  }
+  const realRoot = realpathSync(base);
+  const fullPath = join(base, relFile);
+  let parent = dirname(fullPath);
+  while (!existsSync(parent)) {
+    const nextParent = dirname(parent);
+    if (nextParent === parent) break;
+    parent = nextParent;
+  }
+  const physical = relative(realRoot, join(realpathSync(parent), relative(parent, fullPath)))
+    .split(sep)
+    .join('/');
+  const normalizedRel = relFile.split(sep).join('/');
+  const owner = sources.find((s) =>
+    s.paths.some((pattern) => matchesGlob(normalizedRel, pattern) || matchesGlob(physical, pattern)),
+  );
+  if (owner) {
+    const err = new Error(
+      `kb_source_owned: ${normalizedRel} is read-only (${owner.owner}): ${owner.reason}`,
+    );
+    err.code = 'kb_source_owned';
+    throw err;
+  }
 }
 
 // ===========================================================================
@@ -1925,16 +2062,25 @@ async function applyModelBatchUnlocked(
         }
       }
 
-      // Check across vault YAML model files for wrong collection.
-      const existingVaultRec = vault.byId.get(id);
-      if (
-        existingVaultRec &&
-        existingVaultRec._storage === 'yaml' &&
-        existingVaultRec._collection !== col
-      ) {
-        throw new Error(
-          `kb_collection_conflict: id "${id}" already exists in collection "${existingVaultRec._collection}" (${existingVaultRec.notePath}), cannot insert into "${col}"`,
-        );
+      // Check across all vault YAML model files for wrong collection or duplicate ID owned by another file.
+      for (const existingVaultRec of vault.allRecords) {
+        if (existingVaultRec._storage !== 'yaml') continue;
+        const existingId = String(existingVaultRec.aoId ?? existingVaultRec.id ?? '').trim();
+        if (existingId !== id) continue;
+        if (existingVaultRec._collection !== col) {
+          const err = new Error(
+            `kb_collection_conflict: id "${id}" already exists in collection "${existingVaultRec._collection}" (${existingVaultRec.notePath}), cannot insert into "${col}"`,
+          );
+          err.code = 'kb_collection_conflict';
+          throw err;
+        }
+        if (existingVaultRec.notePath && existingVaultRec.notePath !== relFile) {
+          const err = new Error(
+            `kb_duplicate_id: id "${id}" already exists in ${existingVaultRec.notePath}, cannot write duplicate into ${relFile}`,
+          );
+          err.code = 'kb_duplicate_id';
+          throw err;
+        }
       }
     }
   }
@@ -2167,7 +2313,8 @@ async function applyModelBatchUnlocked(
     if (Array.isArray(val)) totalRecords += val.length;
   }
 
-  // 7. Serialize & write atomically via temp file + rename.
+  // 7. Re-verify source ownership under the lock, then serialize & write atomically.
+  assertWritableBySourceOwnership(base, relFile);
   const yamlOut = serializeModelYaml(nextDoc);
   const bytesOut = Buffer.from(yamlOut, 'utf8');
   const revisionHash = `sha256:${sha256Hex(bytesOut)}`;
@@ -2213,6 +2360,7 @@ export async function applyModelBatch(
   const base = await realpath(root);
   const { abs: absFile, rel: relFile } = await assertContainedPath(base, file);
   assertValidModelPath(relFile);
+  assertWritableBySourceOwnership(base, relFile);
 
   return await withFileLock(
     absFile,
@@ -2360,6 +2508,7 @@ export async function supersedeClaim(
   const base = await realpath(root);
   const { abs: absFile, rel: relFile } = await assertContainedPath(base, file);
   assertValidModelPath(relFile);
+  assertWritableBySourceOwnership(base, relFile);
 
   return await withFileLock(absFile, async () => {
     let existingBytes = null;
@@ -2571,10 +2720,15 @@ export async function queryVaultGraph(
 
   const cap = Number.isFinite(Number(limit)) && Number(limit) > 0 ? Number(limit) : 50;
   const sliced = matched.slice(0, cap).map(({ record: _raw, ...summary }) => summary);
+  const unreadableFiles = (vault.unreadableFiles ?? []).filter((u) =>
+    inSelectedProductScope({ notePath: u.path }, vault.selectedProduct, vault.registeredProducts),
+  );
   return {
     ok: true,
     mode: 'standalone-fs',
     selectedProduct: vault.selectedProduct,
+    incomplete: unreadableFiles.length > 0,
+    unreadableFiles,
     total: matched.length,
     truncated: matched.length > sliced.length,
     results: sliced,
@@ -2777,6 +2931,9 @@ export async function traverseVaultGraph(
       };
     });
 
+  const unreadableFiles = (vault.unreadableFiles ?? []).filter((u) =>
+    inSelectedProductScope({ notePath: u.path }, vault.selectedProduct, vault.registeredProducts),
+  );
   return {
     ok: true,
     root: startId,
@@ -2785,6 +2942,8 @@ export async function traverseVaultGraph(
     direction: dir,
     predicate: predFilter,
     selectedProduct: vault.selectedProduct,
+    incomplete: unreadableFiles.length > 0,
+    unreadableFiles,
     nodes,
     edges: collectedEdges,
     mode: 'standalone-fs',
@@ -2862,6 +3021,11 @@ export async function auditVaultGraph(
     `${a.sourceId}|${a.field}|${a.targetId}`.localeCompare(`${b.sourceId}|${b.field}|${b.targetId}`),
   );
 
+  const unreadableFiles = (vault.unreadableFiles ?? []).filter((u) =>
+    inSelectedProductScope({ notePath: u.path }, vault.selectedProduct, vault.registeredProducts),
+  );
+  const incomplete = unreadableFiles.length > 0;
+
   const snapshot = {
     selectedProduct: vault.selectedProduct,
     registeredProducts: vault.registeredProducts,
@@ -2875,8 +3039,8 @@ export async function auditVaultGraph(
     assertions: vault.assertions,
     sources: vault.sources,
     artifacts: vault.artifacts,
-    truncated: false,
-    truncatedRoots: [],
+    truncated: incomplete,
+    truncatedRoots: unreadableFiles.map((u) => u.path),
   };
 
   const scopeFilter = (arr) =>
@@ -2896,6 +3060,27 @@ export async function auditVaultGraph(
     selectedProduct: vault.selectedProduct,
     registeredProducts: vault.registeredProducts,
   });
+
+  if (incomplete) {
+    const unreadableFindings = unreadableFiles.map((u) => ({
+      code: 'UNREADABLE_MODEL_FILE',
+      severity: 'error',
+      layer: 'io',
+      ids: [u.path],
+      subjectIds: [u.path],
+      evidenceRefs: [],
+      detail: `Failed to read/parse ${u.storage} file ${u.path}: ${u.error}`,
+    }));
+    report.findings = [...unreadableFindings, ...(report.findings ?? [])];
+    report.incomplete = true;
+    report.unreadableFiles = unreadableFiles;
+    if (report.status === 'SOUND') {
+      report.status = 'INCOMPLETE';
+    }
+  } else {
+    report.incomplete = false;
+    report.unreadableFiles = [];
+  }
 
   const {
     workflows,
@@ -2955,11 +3140,17 @@ export async function auditVaultGraph(
       quoteResults: quoteVerification?.results ?? null,
       focus,
     });
+    judgePacket.incomplete = incomplete;
+    judgePacket.unreadableFiles = unreadableFiles;
   }
 
   let judgePacketPath = null;
   if (emitJudgePacket) {
     const targetPath = resolve(root, String(emitJudgePacket));
+    const relTarget = relative(vault.base, targetPath);
+    if (relTarget && !relTarget.startsWith('..') && !relTarget.startsWith('/')) {
+      assertWritableBySourceOwnership(vault.base, relTarget.split(sep).join('/'));
+    }
     await mkdir(dirname(targetPath), { recursive: true });
     const tmpFile = `${targetPath}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}`;
     const bytesOut = Buffer.from(`${JSON.stringify(judgePacket, null, 2)}\n`, 'utf8');
@@ -2992,6 +3183,8 @@ export async function auditVaultGraph(
 
   const compactReport = {
     status: report.status,
+    incomplete: report.incomplete,
+    unreadableFiles: report.unreadableFiles,
     truncated: report.truncated,
     truncatedRoots: report.truncatedRoots,
     selectedProduct: report.selectedProduct,
@@ -3000,9 +3193,11 @@ export async function auditVaultGraph(
   };
 
   const out = {
-    ok: true,
+    ok: !incomplete,
     mode: 'standalone-fs',
     selectedProduct: vault.selectedProduct,
+    incomplete,
+    unreadableFiles,
     counts: {
       items: scopedItems.length,
       claims: scopedClaims.length,
@@ -3015,6 +3210,7 @@ export async function auditVaultGraph(
       sources: scopeFilter(vault.sources).length,
       artifacts: scopeFilter(vault.artifacts).length,
       brokenReferences: brokenReferences.length,
+      unreadableFiles: unreadableFiles.length,
     },
     brokenReferences,
     quoteVerification: verbose ? quoteVerification : compactQuoteVerification,
@@ -3222,6 +3418,7 @@ async function main() {
         verbose: Boolean(opts.verbose),
         focus: opts.focus ?? null,
       });
+      if (result.ok === false || result.incomplete === true) process.exitCode = 1;
       break;
     }
 

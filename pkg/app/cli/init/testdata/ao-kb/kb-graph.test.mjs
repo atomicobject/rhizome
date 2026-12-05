@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import {
   cpSync,
@@ -1977,4 +1977,214 @@ test('S10: apply, link, and supersede reject paths outside model/ and .yml files
       `supersede must reject ${badFile}`,
     );
   }
+});
+
+test('Greptile P1: apply, link, and supersede respect .rhizome/source-ownership.yml and fail closed on invalid ownership config', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-ownership-');
+  await applyModelBatch(root, {
+    file: 'model/owned.yaml',
+    payload: {
+      items: [
+        { id: 'wf-own', kind: 'workflow', name: 'Owned Flow' },
+        { id: 'svc-own', kind: 'component', name: 'Owned Service' },
+      ],
+      claims: [
+        { id: 'cl-old-own', kind: 'assertion', headline: 'Old claim', subjects: ['wf-own'] },
+        { id: 'cl-new-own', kind: 'assertion', headline: 'New claim', subjects: ['wf-own'] },
+      ],
+    },
+  });
+  const beforeText = readFileSync(join(root, 'model/owned.yaml'), 'utf8');
+
+  mkdirSync(join(root, '.rhizome'), { recursive: true });
+  writeFileSync(
+    join(root, '.rhizome/source-ownership.yml'),
+    [
+      'sources:',
+      '  - owner: External Compiler',
+      '    reason: Model YAML is generated externally.',
+      '    paths:',
+      '      - model/**',
+      '',
+    ].join('\n'),
+  );
+
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/owned.yaml',
+        payload: { items: [{ id: 'wf-own', kind: 'workflow', name: 'Overwritten' }] },
+      }),
+    (err) => err.code === 'kb_source_owned' && /External Compiler/.test(err.message),
+  );
+
+  await assert.rejects(
+    () =>
+      linkModelNodes(root, {
+        file: 'model/owned.yaml',
+        id: 'cl-link-own',
+        from: 'wf-own',
+        predicate: 'depends_on',
+        to: 'svc-own',
+      }),
+    (err) => err.code === 'kb_source_owned',
+  );
+
+  await assert.rejects(
+    () =>
+      supersedeClaim(root, {
+        file: 'model/owned.yaml',
+        oldId: 'cl-old-own',
+        newId: 'cl-new-own',
+      }),
+    (err) => err.code === 'kb_source_owned',
+  );
+
+  assert.equal(readFileSync(join(root, 'model/owned.yaml'), 'utf8'), beforeText);
+
+  // Malformed source-ownership.yml must fail closed.
+  writeFileSync(
+    join(root, '.rhizome/source-ownership.yml'),
+    'sources:\n  - owner: Broken\n',
+  );
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/owned.yaml',
+        payload: { items: [{ id: 'wf-own', kind: 'workflow', name: 'Should fail closed' }] },
+      }),
+    (err) => err.code === 'kb_source_ownership_invalid',
+  );
+  assert.equal(readFileSync(join(root, 'model/owned.yaml'), 'utf8'), beforeText);
+});
+
+test('Greptile P1: apply rejects duplicate YAML record IDs across different files while allowing same-file upsert', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-dup-id-');
+  const first = await applyModelBatch(root, {
+    file: 'model/a.yaml',
+    payload: {
+      items: [{ id: 'wf-checkout', kind: 'workflow', name: 'Checkout v1' }],
+    },
+  });
+  assert.equal(first.ok, true);
+
+  // Same ID in a different file (same collection) must be rejected with kb_duplicate_id.
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/b.yaml',
+        payload: {
+          items: [{ id: 'wf-checkout', kind: 'workflow', name: 'Checkout duplicate' }],
+        },
+      }),
+    (err) =>
+      err.code === 'kb_duplicate_id' &&
+      /wf-checkout/.test(err.message) &&
+      /model\/a\.yaml/.test(err.message),
+  );
+  assert.equal(existsSync(join(root, 'model/b.yaml')), false);
+
+  // Updating the same ID inside its owning file model/a.yaml still succeeds idempotently.
+  const updated = await applyModelBatch(root, {
+    file: 'model/a.yaml',
+    payload: {
+      items: [{ id: 'wf-checkout', kind: 'workflow', name: 'Checkout v2' }],
+    },
+  });
+  assert.equal(updated.ok, true);
+  assert.equal(updated.updated, 1);
+});
+
+test('Greptile P1: audit, query, and traverse surface unreadable/corrupt YAML files instead of hiding them', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-unreadable-');
+  await applyModelBatch(root, {
+    file: 'model/good.yaml',
+    payload: {
+      items: [{ id: 'wf-good', kind: 'workflow', name: 'Healthy Flow' }],
+    },
+  });
+  // Write a YAML file with an unsupported anchor so parseModelYaml throws.
+  writeFileSync(
+    join(root, 'model/broken.yaml'),
+    'items:\n  - &base\n    id: wf-broken\n    kind: workflow\n    name: Broken\n',
+  );
+
+  const audit = await auditVaultGraph(root, { packet: true });
+  assert.equal(audit.ok, false);
+  assert.equal(audit.incomplete, true);
+  assert.equal(audit.counts.unreadableFiles, 1);
+  assert.equal(audit.unreadableFiles.length, 1);
+  assert.equal(audit.unreadableFiles[0].path, 'model/broken.yaml');
+  assert.equal(audit.report.incomplete, true);
+  assert.equal(audit.report.truncated, true);
+  assert.ok(audit.report.truncatedRoots.includes('model/broken.yaml'));
+  assert.ok(audit.report.findings.some((f) => f.code === 'UNREADABLE_MODEL_FILE'));
+  assert.equal(audit.judgePacket.incomplete, true);
+  assert.equal(audit.judgePacket.unreadableFiles.length, 1);
+  assert.equal(audit.judgePacket.unreadableFiles[0].path, 'model/broken.yaml');
+
+  const query = await queryVaultGraph(root, { text: 'Healthy' });
+  assert.equal(query.incomplete, true);
+  assert.equal(query.unreadableFiles.length, 1);
+  assert.equal(query.unreadableFiles[0].path, 'model/broken.yaml');
+
+  const traverse = await traverseVaultGraph(root, { id: 'wf-good', hops: 1 });
+  assert.equal(traverse.incomplete, true);
+  assert.equal(traverse.unreadableFiles.length, 1);
+  assert.equal(traverse.unreadableFiles[0].path, 'model/broken.yaml');
+
+  // CLI audit must exit non-zero while still emitting the structured incomplete report.
+  const cli = spawnSync(process.execPath, [kbGraphScript, 'audit', '--root', root], {
+    encoding: 'utf8',
+  });
+  assert.notEqual(cli.status, 0);
+  const parsed = JSON.parse(cli.stdout);
+  assert.equal(parsed.ok, false);
+  assert.equal(parsed.incomplete, true);
+  assert.equal(parsed.unreadableFiles[0].path, 'model/broken.yaml');
+});
+
+test('Greptile P1: parseModelYaml and apply refuse unsafe large YAML integers before rewriting the file', async (t) => {
+  const root = makeTempVault(t, 'ao-kb-unsafe-int-');
+  mkdirSync(join(root, 'model'), { recursive: true });
+  const original = [
+    'items:',
+    '  - id: wf-snowflake',
+    '    kind: workflow',
+    '    name: Snowflake Flow',
+    '    externalId: 9007199254740993',
+    '',
+  ].join('\n');
+  writeFileSync(join(root, 'model/snowflake.yaml'), original);
+
+  assert.throws(() => parseModelYaml(original), /kb_yaml_unsupported/);
+
+  await assert.rejects(
+    () =>
+      applyModelBatch(root, {
+        file: 'model/snowflake.yaml',
+        payload: {
+          items: [{ id: 'wf-other', kind: 'workflow', name: 'Unrelated Update' }],
+        },
+      }),
+    (err) => err.code === 'kb_yaml_unsupported' && /9007199254740993/.test(err.message),
+  );
+  // Original file must remain byte-for-byte intact (no silent rounding to 9007199254740992).
+  assert.equal(readFileSync(join(root, 'model/snowflake.yaml'), 'utf8'), original);
+
+  // Quoted large integer string and safe integers round-trip losslessly.
+  const safeYaml = [
+    'items:',
+    '  - id: wf-safe',
+    '    kind: workflow',
+    '    name: Safe Flow',
+    '    externalId: "9007199254740993"',
+    '    maxSafe: 9007199254740991',
+    '    minSafe: -9007199254740991',
+    '',
+  ].join('\n');
+  const parsedSafe = parseModelYaml(safeYaml);
+  assert.equal(parsedSafe.items[0].externalId, '9007199254740993');
+  assert.equal(parsedSafe.items[0].maxSafe, 9007199254740991);
+  assert.equal(parsedSafe.items[0].minSafe, -9007199254740991);
 });
