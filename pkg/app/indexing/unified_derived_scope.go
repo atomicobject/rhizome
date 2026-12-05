@@ -1,11 +1,15 @@
 package indexing
 
 import (
+	"context"
 	"sort"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/noteownership"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
+	"github.com/atomicobject/rhizome/pkg/notemeta"
+	"github.com/atomicobject/rhizome/pkg/ontology"
+	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
 
 type unifiedDerivedScope struct {
@@ -14,6 +18,7 @@ type unifiedDerivedScope struct {
 	codeGlobal     bool
 	graphNeeded    bool
 	notePaths      []string
+	ontologyPaths  []string
 	codePaths      []string
 }
 
@@ -25,6 +30,7 @@ func classifyUnifiedDerivedScope(work []codeanchor.DerivedWork, unreadyRecovery 
 		graphNeeded:    unreadyRecovery,
 	}
 	noteSet := map[string]struct{}{}
+	ontologySet := map[string]struct{}{}
 	codeSet := map[string]struct{}{}
 	for _, w := range work {
 		switch w.Kind {
@@ -40,7 +46,7 @@ func classifyUnifiedDerivedScope(work []codeanchor.DerivedWork, unreadyRecovery 
 			if w.Path == "" {
 				scope.ontologyGlobal = true
 			} else {
-				noteSet[w.Path] = struct{}{}
+				ontologySet[w.Path] = struct{}{}
 			}
 		case codeanchor.DerivedCode:
 			if w.Path == "" {
@@ -53,12 +59,50 @@ func classifyUnifiedDerivedScope(work []codeanchor.DerivedWork, unreadyRecovery 
 	for p := range noteSet {
 		scope.notePaths = append(scope.notePaths, p)
 	}
+	for p := range ontologySet {
+		scope.ontologyPaths = append(scope.ontologyPaths, p)
+	}
 	for p := range codeSet {
 		scope.codePaths = append(scope.codePaths, p)
 	}
 	sort.Strings(scope.notePaths)
+	sort.Strings(scope.ontologyPaths)
 	sort.Strings(scope.codePaths)
 	return scope
+}
+
+func (s unifiedDerivedScope) streamNoteScope(ontologyMode bool) (global bool, recoveredPaths []string) {
+	if ontologyMode {
+		return s.ontologyGlobal, s.ontologyPaths
+	}
+	return s.notesGlobal, s.notePaths
+}
+
+func submitStreamingNoteWork(
+	ctx context.Context,
+	streaming *unifiedStreamingCoordinator,
+	progress *integratedProgress,
+	noteMetadata notemeta.Indexer,
+	intelStore *semdb.Store,
+	hasNoteSyncer bool,
+	fullRebuild bool,
+	changedPaths []string,
+) error {
+	if !hasNoteSyncer {
+		return nil
+	}
+	if fullRebuild {
+		allPaths, err := ontology.ProjectableMetadataPaths(ctx, noteMetadata, intelStore)
+		if err != nil {
+			return err
+		}
+		progress.SetStage("Embedding ontology bodies")
+		// IMPORTANT: typed-note body evidence is the primary semantic surface in
+		// ontology-ready vaults; see [[indexing-workflow#^spec-0036-us2-ac2]].
+		return streaming.SubmitNoteFullRebuild(ctx, allPaths)
+	}
+	progress.SetStage("Embedding ontology bodies")
+	return streaming.SubmitNotePaths(ctx, changedPaths)
 }
 
 func partitionRecoveredNotePaths(snapshot noteownership.Snapshot, changed, deleted, recovered []string) (submitChanged, submitDeleted []string) {

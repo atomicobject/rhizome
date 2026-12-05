@@ -240,10 +240,12 @@ func orphanedDirectSaveNotePaths(ctx context.Context, store *sqlite.Store) ([]st
 
 // loadReadyDerivedWork returns currently ready derived tickets with their
 // current kind epoch and revision without mutating derived_work rows (so retry
-// attempt counts and backoff deadlines remain intact). When dueOnly is true,
-// it applies the scheduler's eligibility rules (retry_at <= now and no unready
-// sibling of the same kind) so delayed backoff tickets stay untouched during
-// automatic boot catch-up.
+// attempt counts and backoff deadlines remain intact). It unconditionally
+// excludes kinds that still have an unready (ready=0) sibling, matching the
+// scheduler's structural-completeness guard (unready rows at discovery time
+// force full recovery in Publish, which replaces and activates every kind
+// before this runs). When dueOnly is true, it also enforces retry_at <= now so
+// delayed backoff tickets stay untouched during automatic boot catch-up.
 func loadReadyDerivedWork(ctx context.Context, store *sqlite.Store, dueOnly bool, now time.Time) ([]anchors.DerivedWork, error) {
 	query := `
 		SELECT w.kind, w.path, w.generation, w.attempt, w.retry_at, w.ready,

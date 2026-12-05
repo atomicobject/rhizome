@@ -9,6 +9,8 @@ import (
 
 	"github.com/atomicobject/rhizome/internal/testkit"
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
+	"github.com/atomicobject/rhizome/pkg/embeddings"
+	noteemb "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
@@ -319,4 +321,298 @@ codeEmbeddings:
 	explicitOpts := bootOpts
 	explicitOpts.AutomaticBootCatchUp = false
 	require.Error(t, runUnifiedCoreForTest(t, ctx, explicitOpts), "explicit index must still fail when embedding provider API key is missing")
+}
+
+func TestAutomaticBootCatchUpKeepsNotesAndOntologyRetryPathsSeparate(t *testing.T) {
+	t.Parallel()
+
+	t.Run("ontology_vault_due_notes_leaves_backed_off_ontology_untouched_and_converse", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := context.Background()
+		root := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
+		require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "ontology", "schema.graphql"), []byte("type Guide @node(paths: [\"notes/*.md\"]) { title: String }\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "alpha.md"), []byte("# Guide Alpha\n\nBody Alpha.\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte(`notes:
+  includes: ["notes/*.md"]
+code:
+  enabled: false
+noteEmbeddings:
+  enabled: true
+  provider: test
+  model: test
+  dimensions: 8
+codeEmbeddings:
+  enabled: false
+`), 0o600))
+
+		definition, err := repoconfig.LoadDefinitionFromPath(root)
+		require.NoError(t, err)
+		explicitOpts := UnifiedOptions{VaultPath: root, VaultDef: definition, NoteMetadata: testkit.NoteMetadataIndexer(t), SkipConfigPersistence: true}
+		require.NoError(t, runUnifiedCoreForTest(t, ctx, explicitOpts))
+
+		store := openTouchParityStore(t, root)
+		bootOpts := explicitOpts
+		bootOpts.AutomaticBootCatchUp = true
+
+		seedStaleRawNote := func() {
+			t.Helper()
+			ns, err := noteemb.OpenNotes(ctx, noteemb.File(repoconfig.UnifiedIndexPath(root, "")), noteemb.Options{Access: noteemb.WriteIndex, Dimensions: 8})
+			require.NoError(t, err)
+			defer func() { require.NoError(t, ns.Close()) }()
+			require.NoError(t, ns.UpsertNoteMeta(ctx, embeddings.NoteFileInfo{
+				ID:    "notes/alpha.md",
+				Path:  "notes/alpha.md",
+				Title: "Guide Alpha",
+				Mtime: time.Now(),
+				Size:  32,
+			}))
+		}
+		hasRawNoteRow := func() bool {
+			t.Helper()
+			ns, err := noteemb.OpenNotes(ctx, noteemb.File(repoconfig.UnifiedIndexPath(root, "")), noteemb.Options{Access: noteemb.WriteIndex, Dimensions: 8})
+			require.NoError(t, err)
+			defer func() { require.NoError(t, ns.Close()) }()
+			notes, err := ns.ListNotes(ctx)
+			require.NoError(t, err)
+			for _, n := range notes {
+				if n.Path == "notes/alpha.md" {
+					return true
+				}
+			}
+			return false
+		}
+		ontologyEmbedCount := func() int {
+			t.Helper()
+			var count int
+			require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT count(*) FROM ontology_node_embedding_state WHERE note_path = 'notes/alpha.md'`).Scan(&count))
+			return count
+		}
+
+		// Case 1: due notes ticket + backed-off ontology ticket for notes/alpha.md.
+		_, err = store.DB().ExecContext(ctx, `DELETE FROM ontology_node_embedding_state WHERE note_path = 'notes/alpha.md'`)
+		require.NoError(t, err)
+		seedStaleRawNote()
+		require.True(t, hasRawNoteRow())
+
+		work, err := store.MarkDerivedDirty(ctx, []anchors.DerivedScope{
+			{Kind: anchors.DerivedNotes, Path: "notes/alpha.md"},
+			{Kind: anchors.DerivedOntology, Path: "notes/alpha.md"},
+		})
+		require.NoError(t, err)
+		require.NoError(t, store.ActivateDerivedWork(ctx, work))
+		dueAt := time.Now().Add(-time.Second).Truncate(time.Millisecond)
+		backedOffAt := time.Now().Add(time.Hour).Truncate(time.Millisecond)
+		var notesTicket, ontoTicket anchors.DerivedWork
+		for _, w := range work {
+			if w.Kind == anchors.DerivedNotes {
+				notesTicket = w
+			} else if w.Kind == anchors.DerivedOntology {
+				ontoTicket = w
+			}
+		}
+		require.NoError(t, store.RetryDerivedWork(ctx, notesTicket, dueAt, false))
+		require.NoError(t, store.RetryDerivedWork(ctx, ontoTicket, backedOffAt, true))
+		require.NoError(t, store.RetryDerivedWork(ctx, ontoTicket, backedOffAt, true))
+
+		require.NoError(t, runUnifiedCoreForTest(t, ctx, bootOpts))
+
+		hasNotes, err := store.HasDerivedWork(ctx, anchors.DerivedNotes)
+		require.NoError(t, err)
+		require.False(t, hasNotes, "due notes ticket must be drained by boot catch-up")
+		require.False(t, hasRawNoteRow(), "due notes ticket must prune stale raw note state for notes/alpha.md")
+		require.Zero(t, ontologyEmbedCount(), "due notes ticket must not rebuild backed-off ontology embedding for notes/alpha.md")
+
+		var gotAttempt int
+		var gotRetryAt int64
+		require.NoError(t, store.DB().QueryRowContext(ctx,
+			`SELECT attempt, retry_at FROM derived_work WHERE kind = ? AND path = 'notes/alpha.md'`,
+			anchors.DerivedOntology,
+		).Scan(&gotAttempt, &gotRetryAt))
+		require.Equal(t, 2, gotAttempt, "backed-off ontology ticket attempt count must remain intact")
+		require.Equal(t, backedOffAt.UnixMilli(), gotRetryAt, "backed-off ontology ticket retry_at must remain intact")
+
+		// Once the ontology ticket becomes due, boot catch-up drains and rebuilds it.
+		require.NoError(t, store.RetryDerivedWork(ctx, ontoTicket, dueAt, false))
+		require.NoError(t, runUnifiedCoreForTest(t, ctx, bootOpts))
+		hasOnto, err := store.HasDerivedWork(ctx, anchors.DerivedOntology)
+		require.NoError(t, err)
+		require.False(t, hasOnto)
+		require.Positive(t, ontologyEmbedCount())
+
+		// Case 2 (converse in ontology vault): due ontology ticket + backed-off notes ticket.
+		_, err = store.DB().ExecContext(ctx, `DELETE FROM ontology_node_embedding_state WHERE note_path = 'notes/alpha.md'`)
+		require.NoError(t, err)
+		seedStaleRawNote()
+		require.True(t, hasRawNoteRow())
+
+		work2, err := store.MarkDerivedDirty(ctx, []anchors.DerivedScope{
+			{Kind: anchors.DerivedNotes, Path: "notes/alpha.md"},
+			{Kind: anchors.DerivedOntology, Path: "notes/alpha.md"},
+		})
+		require.NoError(t, err)
+		require.NoError(t, store.ActivateDerivedWork(ctx, work2))
+		for _, w := range work2 {
+			if w.Kind == anchors.DerivedNotes {
+				notesTicket = w
+			} else if w.Kind == anchors.DerivedOntology {
+				ontoTicket = w
+			}
+		}
+		require.NoError(t, store.RetryDerivedWork(ctx, ontoTicket, dueAt, false))
+		require.NoError(t, store.RetryDerivedWork(ctx, notesTicket, backedOffAt, true))
+		require.NoError(t, store.RetryDerivedWork(ctx, notesTicket, backedOffAt, true))
+
+		require.NoError(t, runUnifiedCoreForTest(t, ctx, bootOpts))
+
+		hasOnto, err = store.HasDerivedWork(ctx, anchors.DerivedOntology)
+		require.NoError(t, err)
+		require.False(t, hasOnto, "due ontology ticket must be drained by boot catch-up")
+		require.Positive(t, ontologyEmbedCount(), "due ontology ticket must rebuild ontology embedding for notes/alpha.md")
+		require.True(t, hasRawNoteRow(), "due ontology ticket must leave backed-off notes surface untouched")
+
+		require.NoError(t, store.DB().QueryRowContext(ctx,
+			`SELECT attempt, retry_at FROM derived_work WHERE kind = ? AND path = 'notes/alpha.md'`,
+			anchors.DerivedNotes,
+		).Scan(&gotAttempt, &gotRetryAt))
+		require.Equal(t, 2, gotAttempt, "backed-off notes ticket attempt count must remain intact")
+		require.Equal(t, backedOffAt.UnixMilli(), gotRetryAt, "backed-off notes ticket retry_at must remain intact")
+
+		// Once notes ticket becomes due, boot catch-up drains it too.
+		require.NoError(t, store.RetryDerivedWork(ctx, notesTicket, dueAt, false))
+		require.NoError(t, runUnifiedCoreForTest(t, ctx, bootOpts))
+		hasNotes, err = store.HasDerivedWork(ctx, anchors.DerivedNotes)
+		require.NoError(t, err)
+		require.False(t, hasNotes)
+		require.False(t, hasRawNoteRow())
+	})
+
+	t.Run("raw_note_vault_due_ontology_leaves_backed_off_notes_untouched", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := context.Background()
+		root := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
+		require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "alpha.md"), []byte("# Guide Alpha\n\nBody Alpha.\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte(`notes:
+  includes: ["notes/*.md"]
+code:
+  enabled: false
+noteEmbeddings:
+  enabled: true
+  provider: test
+  model: test
+  dimensions: 8
+codeEmbeddings:
+  enabled: false
+`), 0o600))
+
+		definition, err := repoconfig.LoadDefinitionFromPath(root)
+		require.NoError(t, err)
+		explicitOpts := UnifiedOptions{VaultPath: root, VaultDef: definition, NoteMetadata: testkit.NoteMetadataIndexer(t), SkipConfigPersistence: true}
+		require.NoError(t, runUnifiedCoreForTest(t, ctx, explicitOpts))
+
+		store := openTouchParityStore(t, root)
+		_, err = store.DB().ExecContext(ctx, `DELETE FROM intel_embeddings`)
+		require.NoError(t, err)
+		_, err = store.DB().ExecContext(ctx, `DELETE FROM emb_chunk_embeddings`)
+		require.NoError(t, err)
+
+		work, err := store.MarkDerivedDirty(ctx, []anchors.DerivedScope{
+			{Kind: anchors.DerivedNotes, Path: "notes/alpha.md"},
+			{Kind: anchors.DerivedOntology, Path: "notes/alpha.md"},
+		})
+		require.NoError(t, err)
+		require.NoError(t, store.ActivateDerivedWork(ctx, work))
+		dueAt := time.Now().Add(-time.Second).Truncate(time.Millisecond)
+		backedOffAt := time.Now().Add(time.Hour).Truncate(time.Millisecond)
+		var notesTicket, ontoTicket anchors.DerivedWork
+		for _, w := range work {
+			if w.Kind == anchors.DerivedNotes {
+				notesTicket = w
+			} else if w.Kind == anchors.DerivedOntology {
+				ontoTicket = w
+			}
+		}
+		require.NoError(t, store.RetryDerivedWork(ctx, ontoTicket, dueAt, false))
+		require.NoError(t, store.RetryDerivedWork(ctx, notesTicket, backedOffAt, true))
+		require.NoError(t, store.RetryDerivedWork(ctx, notesTicket, backedOffAt, true))
+
+		bootOpts := explicitOpts
+		bootOpts.AutomaticBootCatchUp = true
+		require.NoError(t, runUnifiedCoreForTest(t, ctx, bootOpts))
+
+		hasOnto, err := store.HasDerivedWork(ctx, anchors.DerivedOntology)
+		require.NoError(t, err)
+		require.False(t, hasOnto, "due ontology ticket without schema must acknowledge")
+
+		var rawCount int
+		require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT count(*) FROM intel_embeddings`).Scan(&rawCount))
+		require.Zero(t, rawCount, "due ontology ticket must not rebuild backed-off raw note embeddings")
+
+		var gotAttempt int
+		var gotRetryAt int64
+		require.NoError(t, store.DB().QueryRowContext(ctx,
+			`SELECT attempt, retry_at FROM derived_work WHERE kind = ? AND path = 'notes/alpha.md'`,
+			anchors.DerivedNotes,
+		).Scan(&gotAttempt, &gotRetryAt))
+		require.Equal(t, 2, gotAttempt)
+		require.Equal(t, backedOffAt.UnixMilli(), gotRetryAt)
+
+		// Once notes ticket becomes due, raw note embeddings are rebuilt and ticket drains.
+		require.NoError(t, store.RetryDerivedWork(ctx, notesTicket, dueAt, false))
+		require.NoError(t, runUnifiedCoreForTest(t, ctx, bootOpts))
+		hasNotes, err := store.HasDerivedWork(ctx, anchors.DerivedNotes)
+		require.NoError(t, err)
+		require.False(t, hasNotes)
+		require.NoError(t, store.DB().QueryRowContext(ctx, `SELECT count(*) FROM intel_embeddings`).Scan(&rawCount))
+		require.Positive(t, rawCount)
+	})
+}
+
+func TestBodyOnlyNoteEditSkipsFinalCodeContextRefresh(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "src"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "ontology", "schema.graphql"), []byte("type Guide @node(paths: [\"notes/*.md\"]) { title: String }\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "a.md"), []byte("# Guide A\n\nBody A.\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "src", "a.go"), []byte("package fixture\n\nfunc Alpha() int { return 1 }\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte(`notes:
+  includes: ["notes/*.md"]
+code:
+  enabled: true
+  goRoots: [src]
+noteEmbeddings:
+  enabled: true
+  provider: test
+  model: test
+  dimensions: 8
+codeEmbeddings:
+  enabled: true
+  provider: test
+  model: test
+  dimensions: 8
+`), 0o600))
+
+	definition, err := repoconfig.LoadDefinitionFromPath(root)
+	require.NoError(t, err)
+	opts := UnifiedOptions{VaultPath: root, VaultDef: definition, NoteMetadata: testkit.NoteMetadataIndexer(t), SkipConfigPersistence: true}
+	require.NoError(t, runUnifiedCoreForTest(t, ctx, opts))
+
+	// Body-only note edit must not trigger sync_code_context_final.
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "a.md"), []byte("# Guide A\n\nBody A edited.\n"), 0o600))
+	collector := indexingperf.New()
+	require.NoError(t, runUnifiedCoreForTest(t, indexingperf.WithCollector(ctx, collector), opts))
+	for _, span := range collector.Snapshot().Spans {
+		if span.Name == "sync_code_context_final" {
+			require.Zero(t, span.Count, "body-only note edit must not trigger code context refresh")
+		}
+	}
 }

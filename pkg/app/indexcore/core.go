@@ -31,10 +31,10 @@ type Request struct {
 	ForceMetadata  bool
 	ForceOntology  bool
 	ForceFullScope bool
-	// DueDerivedWorkOnly applies the scheduler's retry-backoff eligibility
-	// (ready=1, retry_at<=now, no unready sibling of the same kind) when
-	// loading pre-existing ready derived work. Automatic boot catch-up sets
-	// this so delayed tickets are not retried or acknowledged early.
+	// DueDerivedWorkOnly enforces retry_at <= now when loading pre-existing
+	// ready derived work (in addition to the unconditional ready=1 and no
+	// unready-sibling guards). Automatic boot catch-up sets this so delayed
+	// backoff tickets are not retried or acknowledged early.
 	DueDerivedWorkOnly bool
 }
 

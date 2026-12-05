@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	anchors "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -43,7 +44,10 @@ type Alternate @node(matches: ["type:Alternate"]) { title: String }
 				writeFixtureNote(t, fixture, "notes/source.md", tt.source)
 			}
 			writeFixtureNote(t, f, "notes/target.md", tt.before)
-			f.publish(t, f.request)
+			initial := f.publish(t, f.request)
+			for _, w := range initial.DerivedWork {
+				require.NoError(t, f.store.AckDerivedWork(t.Context(), []anchors.DerivedWork{w}))
+			}
 			for _, fixture := range []*fixture{f, fresh} {
 				if tt.after == "" {
 					require.NoError(t, os.Remove(filepath.Join(fixture.root, "notes/target.md")))
@@ -61,6 +65,12 @@ type Alternate @node(matches: ["type:Alternate"]) { title: String }
 			}
 			result := f.publish(t, scoped)
 			require.False(t, result.FullDiscovery)
+			for _, w := range result.DerivedWork {
+				require.NotEqual(t, anchors.DerivedCode, w.Kind, "note edit without code-anchor doc-link changes must not queue DerivedCode work (got path=%q)", w.Path)
+			}
+			hasCodeWork, err := f.store.HasDerivedWork(t.Context(), anchors.DerivedCode)
+			require.NoError(t, err)
+			require.False(t, hasCodeWork, "note edit without code-anchor doc-link changes must not leave DerivedCode tickets in store")
 			if tt.name == "body" || tt.name == "editor replacement" {
 				require.Equal(t, 1, result.Ontology.Assessed)
 			}

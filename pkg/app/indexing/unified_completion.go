@@ -3,8 +3,52 @@ package indexing
 import (
 	"context"
 	"fmt"
+
 	"github.com/atomicobject/rhizome/pkg/app/codeintel"
+	"github.com/atomicobject/rhizome/pkg/embedindex"
 )
+
+// reconcileRawNoteSemanticWork completes raw note embedding/pruning work
+// independently of ontology body embeddings. Full reconciliation runs on
+// ownership recovery, global notes debt, or an ontology rebuild (for example
+// when a schema is added or removed). In ontology-ready vaults, path-scoped
+// notes debt drains only its recorded paths without touching ontology
+// embeddings.
+func reconcileRawNoteSemanticWork(
+	ctx context.Context,
+	resources *unifiedSemanticResources,
+	flush func(context.Context) error,
+	reconcileFull bool,
+	ontologyMode bool,
+	rawNotePaths []string,
+) error {
+	if reconcileFull {
+		return reconcilePendingNoteSemanticKeepSet(ctx, resources, flush)
+	}
+	if !ontologyMode || len(rawNotePaths) == 0 || resources == nil || resources.noteSyncer == nil {
+		return nil
+	}
+	if flush == nil {
+		return fmt.Errorf("note semantic path flush is required")
+	}
+	var plan embedindex.NotePlan
+	if err := runPhase(ctx, "plan_note_embeddings", func(phaseCtx context.Context) error {
+		var err error
+		plan, err = resources.noteSyncer.PlanPaths(phaseCtx, rawNotePaths)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := runPhase(ctx, "embed_notes", func(phaseCtx context.Context) error {
+		return resources.noteSyncer.EmbedWithoutSyncMark(phaseCtx, plan)
+	}); err != nil {
+		return err
+	}
+	if err := flush(ctx); err != nil {
+		return err
+	}
+	return resources.noteSyncer.MarkLastSync(ctx)
+}
 
 // reconcilePendingNoteSemanticKeepSet provides the crash-recovery barrier for
 // raw note embeddings. Ownership can have removed a source before a process

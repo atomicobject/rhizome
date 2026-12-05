@@ -112,7 +112,9 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	}
 	marked := map[string]struct{}{}
 	markedGlobal := false
+	markedNoteGlobal := false
 	markedOntologyGlobal := false
+	anchorLinks := newAnchorDocLinkTracker()
 	tickets := map[anchors.DerivedScope]anchors.DerivedWork{}
 	mark := func() error {
 		if markedGlobal {
@@ -132,12 +134,19 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		fullScope := forceFullScope || request.ForceOntology
 		if fullScope {
 			markedGlobal = true
+			markedNoteGlobal = true
 			markedOntologyGlobal = true
 		}
 		var scopes []anchors.DerivedScope
 		if fullScope {
 			scopes = dirtyScopes(nil, true)
 		} else {
+			matchedPaths, matchedCandidates := matchedSnapshotCandidates(d.Snapshot, newPaths)
+			if len(matchedPaths) > 0 {
+				if err := anchorLinks.captureBefore(ctx, store, matchedPaths); err != nil {
+					return err
+				}
+			}
 			if needOntologyGlobal {
 				markedOntologyGlobal = true
 				scopes = append(scopes,
@@ -145,13 +154,8 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 					anchors.DerivedScope{Kind: anchors.DerivedOntology},
 				)
 			}
-			if len(newPaths) > 0 || (len(tickets) == 0 && !needOntologyGlobal) {
-				for _, scope := range dirtyScopes(newPaths, false) {
-					if markedOntologyGlobal && scope.Kind == anchors.DerivedOntology && scope.Path != "" {
-						continue
-					}
-					scopes = append(scopes, scope)
-				}
+			if len(matchedPaths) > 0 {
+				scopes = append(scopes, dirtyScopesForMatched(matchedPaths, matchedCandidates, markedOntologyGlobal)...)
 			}
 		}
 		if len(scopes) == 0 {
@@ -255,15 +259,16 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		}
 		fullMetadata = needsFull
 	}
-	if fullMetadata && !markedGlobal {
-		work, err := writer.SubmitDerivedDirty(ctx, dirtyScopes(nil, true))
+	if fullMetadata && !markedNoteGlobal {
+		work, err := writer.SubmitDerivedDirty(ctx, dirtyNoteGlobalScopes())
 		if err != nil {
 			return result, err
 		}
 		for _, w := range work {
 			tickets[w.DerivedScope] = w
 		}
-		markedGlobal = true
+		markedNoteGlobal = true
+		markedOntologyGlobal = true
 	}
 	if fullMetadata {
 		indexingperf.AddCount(ctx, indexingperf.MetadataPublicationComplete, 1)
@@ -373,8 +378,12 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	if request.ForceOntology {
 		ontologyChanged = noteStrings(d.CompleteNotePaths())
 	}
-	if result.Code.DefDeltas.HasChanges() || len(result.Notes.ChangedPaths) > 0 || len(result.Notes.DeletedPaths) > 0 {
-		work, err := writer.SubmitDerivedDirty(ctx, []anchors.DerivedScope{{Kind: anchors.DerivedCode}})
+	extraCodeScopes, err := extraDerivedCodeScopes(ctx, store, anchorLinks, result.Code, retiredCode, result.Notes.ChangedPaths, result.Notes.DeletedPaths, tickets, markedGlobal)
+	if err != nil {
+		return result, err
+	}
+	if len(extraCodeScopes) > 0 {
+		work, err := writer.SubmitDerivedDirty(ctx, extraCodeScopes)
 		if err != nil {
 			return result, err
 		}

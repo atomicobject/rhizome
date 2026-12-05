@@ -264,25 +264,12 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		ontologyBodySchema = initialOntologyResult.Schema
 	}
 	derivedScope := classifyUnifiedDerivedScope(structuralResult.DerivedWork, ownershipDiscovery.Recovery)
-	submitNoteChanged, submitNoteDeleted := partitionRecoveredNotePaths(structuralResult.Snapshot, noteResult.ChangedPaths, noteResult.DeletedPaths, derivedScope.notePaths)
-	if semanticResources.noteSyncer != nil {
-		if (initialOntologyResult != nil && initialOntologyResult.Rebuilt) || derivedScope.notesGlobal || derivedScope.ontologyGlobal {
-			allPaths, err := ontology.ProjectableMetadataPaths(ctx, opts.NoteMetadata, intelStore)
-			if err != nil {
-				return err
-			}
-			progress.SetStage("Embedding ontology bodies")
-			// IMPORTANT: typed-note body evidence is the primary semantic surface in
-			// ontology-ready vaults; see [[indexing-workflow#^spec-0036-us2-ac2]].
-			if err := streaming.SubmitNoteFullRebuild(ctx, allPaths); err != nil {
-				return err
-			}
-		} else {
-			progress.SetStage("Embedding ontology bodies")
-			if err := streaming.SubmitNotePaths(ctx, submitNoteChanged); err != nil {
-				return err
-			}
-		}
+	ontologyMode := streaming.syncNoteBodyPaths != nil
+	streamNoteGlobal, streamRecoveredPaths := derivedScope.streamNoteScope(ontologyMode)
+	submitNoteChanged, submitNoteDeleted := partitionRecoveredNotePaths(structuralResult.Snapshot, noteResult.ChangedPaths, noteResult.DeletedPaths, streamRecoveredPaths)
+	ontologyRebuilt := initialOntologyResult != nil && initialOntologyResult.Rebuilt
+	if err := submitStreamingNoteWork(ctx, streaming, progress, opts.NoteMetadata, intelStore, semanticResources.noteSyncer != nil, ontologyRebuilt || streamNoteGlobal, submitNoteChanged); err != nil {
+		return err
 	}
 	// The ownership run is the complete code-owner authority for this full
 	// index. Remove embedding/search rows for every path outside that set,
@@ -380,7 +367,7 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 	// cross-file calls and related-document labels. A global code obligation
 	// requires a fresh complete-owner plan after those inputs and writes settle;
 	// path-scoped code recovery plans only its recorded paths.
-	fullCodeRefresh := derivedScope.codeGlobal || total.DefDeltas.HasChanges() || len(noteResult.ChangedPaths) > 0 || len(noteResult.DeletedPaths) > 0
+	fullCodeRefresh := derivedScope.codeGlobal || total.DefDeltas.HasChanges()
 	if codePaths := codeContextRefreshPaths(structuralResult.Snapshot, fullCodeRefresh, derivedScope.codePaths); semanticResources.codeSyncer != nil && len(codePaths) > 0 {
 		progress.SetStage("Refreshing code context")
 		if err := runPhase(ctx, "sync_code_context_final", func(phaseCtx context.Context) error {
@@ -401,10 +388,9 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		return err
 	}
 
-	if structuralResult.Reconciliation.Required() || derivedScope.notesGlobal || derivedScope.ontologyGlobal {
-		if err := reconcilePendingNoteSemanticKeepSet(ctx, semanticResources, finalizer.FlushQueue); err != nil {
-			return fmt.Errorf("reconcile pending note semantic keep set: %w", err)
-		}
+	reconcileRawFull := structuralResult.Reconciliation.Required() || derivedScope.notesGlobal || ontologyRebuilt
+	if err := reconcileRawNoteSemanticWork(ctx, semanticResources, finalizer.FlushQueue, reconcileRawFull, ontologyMode, derivedScope.notePaths); err != nil {
+		return fmt.Errorf("reconcile pending note semantic keep set: %w", err)
 	}
 
 	forceGraph := len(structuralResult.CodeRetirements) > 0 || derivedScope.graphNeeded || (initialOntologyResult != nil && (initialOntologyResult.Dirty || initialOntologyResult.Rebuilt))
