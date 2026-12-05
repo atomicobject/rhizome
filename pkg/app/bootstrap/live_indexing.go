@@ -81,10 +81,11 @@ func (rt *LiveRuntime) startLeaderIndexing(
 			watcherOpts = &UnifiedSemanticWatcherOptions{TickInterval: rt.watcherTickInterval}
 		}
 		configuration := rt.Configuration()
+		effectiveCodeEmbCfg, _ := configuration.CodeEmbeddingsFor(configuration.NoteEmbeddings)
 		noteSemanticStore := (embCfg != nil && embCfg.Enabled) ||
 			(rt.requirements.Includes(RuntimeCapabilitySemantic) && configuration.NoteEmbeddings.Enabled)
 		codeSemanticStore := (codeEmbCfg != nil && codeEmbCfg.Enabled) ||
-			(rt.requirements.Includes(RuntimeCapabilityCodeEmbeddings) && configuration.CodeEmbeddingsExplicit && configuration.CodeEmbeddings.Enabled)
+			(rt.requirements.Includes(RuntimeCapabilityCodeEmbeddings) && effectiveCodeEmbCfg.Enabled)
 		// Subscribe the semantic watcher to watchHub BEFORE starting boot
 		// catch-up so edits during startup cannot fall through the gap between
 		// boot scan and watch subscription.

@@ -141,6 +141,17 @@ func (r *RootRegistry) IsRecursiveBackend() bool {
 	return r.recursiveBackend
 }
 
+func (r *RootRegistry) IsWatchedDir(path string) bool {
+	if strings.TrimSpace(path) == "" {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	key := paths.CaseKey(filepath.ToSlash(filepath.Clean(path)))
+	_, ok := r.watchedDirs[key]
+	return ok
+}
+
 func (r *RootRegistry) TrackWatch(path string) bool {
 	if strings.TrimSpace(path) == "" {
 		return false

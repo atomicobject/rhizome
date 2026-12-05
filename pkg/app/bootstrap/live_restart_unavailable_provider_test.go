@@ -21,6 +21,20 @@ import (
 )
 
 func TestLiveRestartWithPendingReadyTicketsAndUnavailableProviderProjectsZeroNotes(t *testing.T) {
+	for _, tc := range []struct {
+		name                   string
+		explicitCodeEmbeddings bool
+	}{
+		{name: "explicit_code_embeddings", explicitCodeEmbeddings: true},
+		{name: "inherited_code_embeddings", explicitCodeEmbeddings: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testLiveRestartWithPendingReadyTicketsAndUnavailableProvider(t, tc.explicitCodeEmbeddings)
+		})
+	}
+}
+
+func testLiveRestartWithPendingReadyTicketsAndUnavailableProvider(t *testing.T, explicitCodeEmbeddings bool) {
 	isolatedEnv := vaultconfig.Env{
 		HomeDir:   t.TempDir(),
 		ConfigDir: t.TempDir(),
@@ -29,8 +43,7 @@ func TestLiveRestartWithPendingReadyTicketsAndUnavailableProviderProjectsZeroNot
 	baseCtx := vaultconfig.WithEnv(t.Context(), isolatedEnv)
 
 	root := t.TempDir()
-	files := map[string]string{
-		".rhizome/config.yml": `notes:
+	configYAML := `notes:
   includes:
     - "notes/**/*.md"
   links: both
@@ -43,12 +56,17 @@ noteEmbeddings:
   provider: openai
   model: text-embedding-3-small
   dimensions: 8
-codeEmbeddings:
+`
+	if explicitCodeEmbeddings {
+		configYAML += `codeEmbeddings:
   enabled: true
   provider: openai
   model: text-embedding-3-small
   dimensions: 8
-`,
+`
+	}
+	files := map[string]string{
+		".rhizome/config.yml": configYAML,
 		".rhizome/ontology/schema.graphql": `type Project @node(paths: ["notes/*.md"]) {
   name: String!
 }

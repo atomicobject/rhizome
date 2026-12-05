@@ -1,8 +1,11 @@
 package watchhub
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestIsNoisyInternalPath(t *testing.T) {
@@ -82,6 +85,9 @@ func TestShouldDropVaultRelPath(t *testing.T) {
 		{path: ".rhizome/modules/ao-kb/bindings/index-receipt.json", want: true},
 		{path: ".rhizome/modules/ao-kb/bindings/state.tmp", want: true},
 		{path: ".rhizome/modules/ao-kb/bindings/state.previous", want: true},
+		{path: ".rhizome/modules/ao-kb/bindings/refresh.1234.tmp/owner.json", want: true},
+		{path: ".rhizome/modules/ao-kb/bindings/refresh.lock/owner.json", want: true},
+		{path: ".rhizome/modules/ao-kb/bindings/refresh.previous/owner.json", want: true},
 		{path: ".rhizome/modules/Bad_Name", want: false},
 		{path: ".rhizome/config.yml", want: false},
 		{path: ".rhizome/ignore", want: false},
@@ -169,6 +175,136 @@ func TestIsRecipeFile(t *testing.T) {
 	for path, want := range cases {
 		if got := IsRecipeFile(path); got != want {
 			t.Errorf("IsRecipeFile(%q) = %v, want %v", path, got, want)
+		}
+	}
+}
+
+func TestHubDropsConfiguredVaultLocalIndexPathsAtIngress(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "vault")
+	if err := os.MkdirAll(filepath.Join(root, "indexes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hub, err := NewHub(root, Options{
+		DisableFSNotify: true,
+		IndexPaths: []string{
+			filepath.Join(root, "indexes", "shared.sqlite"),
+			"shared.sqlite",
+			filepath.Join(parent, "external.sqlite"),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = hub.Close() })
+
+	cases := map[string]bool{
+		"indexes/shared.sqlite":           true,
+		"indexes/shared.sqlite-wal":       true,
+		"indexes/shared.sqlite-shm":       true,
+		"indexes/shared.sqlite-journal":   true,
+		"indexes/shared.sqlite.init.lock": true,
+		"shared.sqlite":                   true,
+		"shared.sqlite-wal":               true,
+		"shared.sqlite-shm":               true,
+		"shared.sqlite-journal":           true,
+		"shared.sqlite.init.lock":         true,
+		"indexes/other.sqlite":            false,
+		"indexes/readme.md":               false,
+		"notes/project.md":                false,
+	}
+	for rel, want := range cases {
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		if got := hub.dropsAtIngress(abs); got != want {
+			t.Errorf("dropsAtIngress(%q) = %v, want %v", rel, got, want)
+		}
+		if got := hub.ShouldDropVaultRelPath(rel); got != want {
+			t.Errorf("ShouldDropVaultRelPath(%q) = %v, want %v", rel, got, want)
+		}
+	}
+
+	// Verify dynamic SetIndexPaths updates exclusions cleanly.
+	hub.SetIndexPaths([]string{"data/alt.sqlite"})
+	if !hub.ShouldDropVaultRelPath("data/alt.sqlite-wal") {
+		t.Error("expected updated indexPath sidecar to be dropped")
+	}
+	if hub.ShouldDropVaultRelPath("indexes/shared.sqlite-wal") {
+		t.Error("expected replaced indexPath sidecar to no longer be dropped")
+	}
+}
+
+func TestWatchHubFSNotifyDropsVaultLocalIndexPathWrites(t *testing.T) {
+	if os.Getenv("RZM_SKIP_FILESYSTEM_WATCH_TESTS") == "1" {
+		t.Skip("filesystem watcher tests explicitly disabled")
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "indexes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "notes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	hub, err := NewHub(root, Options{
+		ForceFSNotify: true,
+		Debounce:      5 * time.Millisecond,
+		IndexPaths: []string{
+			filepath.Join(root, "indexes", "shared.sqlite"),
+			"shared.sqlite",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	hub.Start(ctx)
+	t.Cleanup(func() { _ = hub.Close() })
+
+	if err := hub.AddRoot(root, RootOptions{Kind: RootNotes, WatchForIgnore: true}); err != nil {
+		t.Fatal(err)
+	}
+	hub.AddWatchRoots()
+	waitForBackendReady(t, hub, 5*time.Second)
+
+	eventsCh := make(chan WatchEvent, 64)
+	unsub := hub.Subscribe("all", Filter{IncludeFiles: true, IncludeDirs: true, IncludeHidden: true, IncludeIgnored: true}, func(_ context.Context, batch []WatchEvent) {
+		for _, ev := range batch {
+			eventsCh <- ev
+		}
+	}, nil)
+	defer unsub()
+
+	for _, rel := range []string{
+		"indexes/shared.sqlite",
+		"indexes/shared.sqlite-wal",
+		"indexes/shared.sqlite-shm",
+		"indexes/shared.sqlite-journal",
+		"indexes/shared.sqlite.init.lock",
+		"shared.sqlite",
+		"shared.sqlite-wal",
+	} {
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(rel)), []byte("sqlite-bytes"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Control write to prove the watcher is live and receiving events.
+	if err := os.WriteFile(filepath.Join(root, "notes", "ok.md"), []byte("# OK\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.After(5 * time.Second)
+	sawControl := false
+	for !sawControl {
+		select {
+		case ev := <-eventsCh:
+			if ev.RelPath == "notes/ok.md" {
+				sawControl = true
+				continue
+			}
+			t.Fatalf("unexpected event for vault-local index DB or sidecar: %+v", ev)
+		case <-deadline:
+			t.Fatal("timed out waiting for control note event")
 		}
 	}
 }

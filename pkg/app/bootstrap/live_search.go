@@ -95,6 +95,7 @@ func (rt *LiveRuntime) initPhase1Search() {
 		})
 		hubOpts := watchhub.Options{
 			UserExcludes:  rt.VaultDef.Excludes,
+			IndexPaths:    liveIndexPaths(rt.Configuration()),
 			Debug:         rt.debug,
 			Debounce:      watchPolicy.Debounce,
 			ForceFSNotify: rt.forceFSNotify,

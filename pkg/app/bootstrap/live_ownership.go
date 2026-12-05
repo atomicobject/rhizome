@@ -77,7 +77,7 @@ func (w *unifiedSemanticWatcher) hasPendingWork() bool {
 	}
 	w.pendingMu.Lock()
 	bootInFlight := w.bootCatchUpInFlight
-	inputs := len(w.pendingByRel) > 0 || w.pendingResync || (w.pendingStartupReconcile && !bootInFlight)
+	inputs := len(w.pendingByRel) > 0 || len(w.pendingValidationOnly) > 0 || w.pendingResync || (w.pendingStartupReconcile && !bootInFlight)
 	seen := w.seenRecrawls
 	w.pendingMu.Unlock()
 	if inputs || w.cacheService.HasPendingWork(seen) {
@@ -153,7 +153,7 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 		}
 		return err
 	}
-	pendingDirty, pendingResync, startupReconcile, reasons := w.takePendingWatchBatch()
+	pendingDirty, pendingValidationOnly, pendingResync, startupReconcile, reasons := w.takePendingWatchBatch()
 	recrawled := w.observeRecrawls(result.Recrawls)
 	if recrawled {
 		reasons = addWatchReason(reasons, "cache_recrawl_completed")
@@ -179,11 +179,11 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 	completed, deferred := false, false
 	defer func() {
 		if completed && deferred {
-			w.restoreWatchBatch(nil, true, startupReconcile, reasons)
+			w.restoreWatchBatch(nil, nil, true, startupReconcile, reasons)
 		}
 		if !completed {
 			resync := result.Resynced || pendingResync
-			w.restoreWatchBatch(dirty, resync, startupReconcile, reasons)
+			w.restoreWatchBatch(dirty, pendingValidationOnly, resync, startupReconcile, reasons)
 			indexingperf.AddCount(ctx, indexingperf.WatcherRestoredPaths, int64(len(dirty)))
 			watcherEvent(ctx, slog.LevelWarn, "batch.restored", watcherReasonAttrs(reasons, slog.Int("paths", len(dirty)), slog.Bool("resync", resync))...)
 			for rel, kind := range dirty {
@@ -220,7 +220,7 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 		indexingperf.AddCount(ctx, indexingperf.WatcherTriggerUnreadyDerivedWork, 1)
 	}
 	runStartup := startupReconcile && !deferred
-	if len(dirty) == 0 && !result.Resynced && !runStartup && !pending {
+	if len(dirty) == 0 && len(pendingValidationOnly) == 0 && !result.Resynced && !runStartup && !pending {
 		completed = true
 		return nil
 	}
@@ -231,7 +231,7 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 	watcherEvent(ctx, slog.LevelInfo, "batch.inputs", watcherReasonAttrs(reasons, slog.Int("dirty_paths", len(dirty)), slog.Bool("resync", result.Resynced), slog.Bool("startup_reconcile", runStartup), slog.Bool("pending_reconciliation", pending), slog.Int64("generation", generation))...)
 
 	epoch := w.health.begin(dirty, result.Resynced || runStartup)
-	err = w.reconcileOwnershipBatch(ctx, lease, dirty, result.Resynced, runStartup, pending, generation, now, epochID(epoch))
+	err = w.reconcileOwnershipBatch(ctx, lease, dirty, pendingValidationOnly, result.Resynced, runStartup, pending, generation, now, epochID(epoch))
 	if err != nil {
 		w.health.fail(epochID(epoch), "ownership", err)
 		w.publishInvalidation("metadata-ontology")
@@ -242,7 +242,7 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 	return nil
 }
 
-func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, lease *indexlock.Lease, dirty map[string]cache.DirtyKind, resynced, startupReconcile, pending bool, generation int64, now time.Time, epoch int64) error {
+func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, lease *indexlock.Lease, dirty map[string]cache.DirtyKind, pendingValidationOnly map[string]struct{}, resynced, startupReconcile, pending bool, generation int64, now time.Time, epoch int64) error {
 	fullDiscovery := resynced || startupReconcile || pending
 	forceMetadata := false
 	forceOntology := false
@@ -250,6 +250,17 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 	appliedIgnoreDigest := ""
 	processed := make(map[string]cache.DirtyKind, len(dirty))
 	affected := make(map[string]struct{}, len(dirty))
+	validationOnly := make(map[string]struct{}, len(pendingValidationOnly))
+	for rel := range pendingValidationOnly {
+		rel = filepath.ToSlash(strings.TrimSpace(rel))
+		clean, err := paths.CleanRelPath(rel)
+		if err != nil || clean.String() != rel {
+			continue
+		}
+		if w.isValidationOnlyEligiblePath(clean.String()) {
+			validationOnly[clean.String()] = struct{}{}
+		}
+	}
 	internal := make([]string, 0)
 	seenInternal := map[string]struct{}{}
 	appliedInternalFiles := map[string]internalFileState{}
@@ -302,7 +313,13 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 		if err != nil || clean.String() != rel {
 			continue
 		}
-		if watchhub.ShouldDropVaultRelPath(clean.String()) {
+		if w.shouldDropVaultRelPath(clean.String()) {
+			continue
+		}
+		if watchhub.HasHiddenSegment(clean.String()) && !w.hiddenPathExplicitlyIncluded(clean.String(), false) {
+			if w.isValidationOnlyEligiblePath(clean.String()) {
+				validationOnly[clean.String()] = struct{}{}
+			}
 			continue
 		}
 		affected[clean.String()] = struct{}{}
@@ -337,86 +354,107 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 	}
 	sort.Strings(internal)
 	indexingperf.AddCount(ctx, indexingperf.WatcherInternalPaths, int64(len(internal)))
-	if len(affected) == 0 && len(internal) == 0 && !resynced && !startupReconcile && !pending {
+	if len(affected) == 0 && len(internal) == 0 && len(validationOnly) == 0 && !resynced && !startupReconcile && !pending {
 		w.health.phase(epoch, "deferred")
 		return nil
 	}
 
-	request := indexcore.Request{
-		VaultDefinition:  w.vaultDef,
-		CodeConfig:       w.codeCfg,
-		ParserConfigHash: w.codeCfg.ParserConfigHash(),
-		NoteMetadata:     w.noteMetadataIndexer,
-		ForceMetadata:    forceMetadata,
-		ForceOntology:    forceOntology,
-		ForceFullScope:   pending || selectionChanged || forceMetadata || forceOntology,
-	}
-	if w.configuration != nil {
-		request.ScopeConfigHash = w.configuration.Local.ScopeConfigHash()
-	}
-	if !fullDiscovery && !forceMetadata && !forceOntology {
-		request.Paths = make([]paths.RelPath, 0, len(affected))
-		for path := range affected {
-			request.Paths = append(request.Paths, paths.RelPath(path))
+	var result indexcore.Result
+	runStructural := fullDiscovery || forceMetadata || forceOntology || len(affected) > 0
+	if runStructural {
+		request := indexcore.Request{
+			VaultDefinition:  w.vaultDef,
+			CodeConfig:       w.codeCfg,
+			ParserConfigHash: w.codeCfg.ParserConfigHash(),
+			NoteMetadata:     w.noteMetadataIndexer,
+			ForceMetadata:    forceMetadata,
+			ForceOntology:    forceOntology,
+			ForceFullScope:   pending || selectionChanged || forceMetadata || forceOntology,
 		}
-		sort.Slice(request.Paths, func(i, j int) bool { return request.Paths[i] < request.Paths[j] })
-	}
-	if request.Paths == nil {
-		reason := "resync"
-		switch {
-		case pending:
-			reason = "pending_reconciliation"
-		case selectionChanged:
-			reason = "selection_config"
-		case forceMetadata:
-			reason = "metadata_change"
-		case forceOntology:
-			reason = "ontology_change"
+		if w.configuration != nil {
+			request.ScopeConfigHash = w.configuration.Local.ScopeConfigHash()
 		}
-		w.fullDiscoveries.Add(1)
-		indexingperf.AddCount(ctx, indexingperf.WatcherFullDiscovery.Select(reason), 1)
-		watcherEvent(ctx, slog.LevelInfo, "discovery.full", slog.String("reason_code", reason), slog.Bool("resync", resynced), slog.Bool("startup_reconcile", startupReconcile), slog.Bool("pending_reconciliation", pending), slog.Bool("selection_changed", selectionChanged))
-	} else {
-		indexingperf.AddCount(ctx, indexingperf.WatcherScopedDiscovery, 1)
-	}
-	w.health.phase(epoch, "structural-index")
-	discovery, err := indexcore.Discover(ctx, request, w.intelStore)
-	if err != nil {
-		return fmt.Errorf("discover live structural work: %w", err)
-	}
-	queue := w.structuralWriter(ctx)
-	defer queue.Close()
-	result, err := indexcore.Publish(ctx, lease, request, discovery, w.noteSvc, w.intelStore, queue, indexcore.PublishOptions{AfterPreparedOwnershipCommit: w.afterPreparedOwnershipCommit})
-	if err != nil {
-		return fmt.Errorf("publish live structural work: %w", err)
-	}
-	if err := queue.FlushAndWait(ctx); err != nil {
-		return err
-	}
-
-	indexingperf.AddCount(ctx, indexingperf.WatcherNotesIngested, int64(len(result.Notes.ChangedPaths)))
-	indexingperf.AddCount(ctx, indexingperf.WatcherCodeIngested, int64(len(result.Code.IndexedPaths)))
-	indexingperf.AddCount(ctx, indexingperf.WatcherNotesDeleted, int64(len(result.Notes.DeletedPaths)))
-	indexingperf.AddCount(ctx, indexingperf.WatcherCodeRetired, int64(len(result.CodeRetirements)))
-	if w.derived != nil {
-		w.derived.notify()
-	}
-	for _, path := range result.Notes.ChangedPaths {
-		if w.onProcessedPath != nil {
-			w.onProcessedPath(path)
+		if !fullDiscovery && !forceMetadata && !forceOntology {
+			request.Paths = make([]paths.RelPath, 0, len(affected))
+			for path := range affected {
+				request.Paths = append(request.Paths, paths.RelPath(path))
+			}
+			sort.Slice(request.Paths, func(i, j int) bool { return request.Paths[i] < request.Paths[j] })
 		}
-	}
-	// Reads take note bytes from the cache, which otherwise refreshes only on
-	// watch events. This batch may have published disk content whose event has
-	// not arrived (a resync, startup reconcile, or FSEvents lagging under load),
-	// so bring those entries up to date before node.changed announces them.
-	// Unchanged entries cost nothing when no note changed.
-	if len(result.Notes.ChangedPaths) > 0 || len(result.Notes.DeletedPaths) > 0 {
-		for _, path := range append(result.Notes.ChangedPaths, result.Notes.DeletedPaths...) {
-			w.cacheService.MarkDirty(path, cache.DirtyModified)
+		if request.Paths == nil {
+			reason := "resync"
+			switch {
+			case pending:
+				reason = "pending_reconciliation"
+			case selectionChanged:
+				reason = "selection_config"
+			case forceMetadata:
+				reason = "metadata_change"
+			case forceOntology:
+				reason = "ontology_change"
+			}
+			w.fullDiscoveries.Add(1)
+			indexingperf.AddCount(ctx, indexingperf.WatcherFullDiscovery.Select(reason), 1)
+			watcherEvent(ctx, slog.LevelInfo, "discovery.full", slog.String("reason_code", reason), slog.Bool("resync", resynced), slog.Bool("startup_reconcile", startupReconcile), slog.Bool("pending_reconciliation", pending), slog.Bool("selection_changed", selectionChanged))
+		} else {
+			indexingperf.AddCount(ctx, indexingperf.WatcherScopedDiscovery, 1)
 		}
-		if err := w.cacheService.Refresh(ctx); err != nil {
-			watcherEvent(ctx, slog.LevelWarn, "cache.refresh_failed", slog.String("error_class", logging.ClassifyError(err)))
+		w.health.phase(epoch, "structural-index")
+		discovery, err := indexcore.Discover(ctx, request, w.intelStore)
+		if err != nil {
+			return fmt.Errorf("discover live structural work: %w", err)
+		}
+		publishStructural := true
+		if request.Paths != nil && !discovery.FullDiscovery && !discovery.Recovery && !forceMetadata && !forceOntology {
+			owned := scopedOwnedPaths(discovery)
+			if len(owned) == 0 {
+				// All scoped paths have neither a current nor a previous index owner;
+				// skip structural publication so graph generation and derived tickets
+				// do not advance for validation-only edits (attachments, unselected files).
+				publishStructural = false
+			} else if len(owned) < len(request.Paths) {
+				request.Paths = owned
+				discovery, err = indexcore.Discover(ctx, request, w.intelStore)
+				if err != nil {
+					return fmt.Errorf("discover owned live structural work: %w", err)
+				}
+			}
+		}
+		if publishStructural {
+			queue := w.structuralWriter(ctx)
+			defer queue.Close()
+			result, err = indexcore.Publish(ctx, lease, request, discovery, w.noteSvc, w.intelStore, queue, indexcore.PublishOptions{AfterPreparedOwnershipCommit: w.afterPreparedOwnershipCommit})
+			if err != nil {
+				return fmt.Errorf("publish live structural work: %w", err)
+			}
+			if err := queue.FlushAndWait(ctx); err != nil {
+				return err
+			}
+			indexingperf.AddCount(ctx, indexingperf.WatcherNotesIngested, int64(len(result.Notes.ChangedPaths)))
+			indexingperf.AddCount(ctx, indexingperf.WatcherCodeIngested, int64(len(result.Code.IndexedPaths)))
+			indexingperf.AddCount(ctx, indexingperf.WatcherNotesDeleted, int64(len(result.Notes.DeletedPaths)))
+			indexingperf.AddCount(ctx, indexingperf.WatcherCodeRetired, int64(len(result.CodeRetirements)))
+			if w.derived != nil {
+				w.derived.notify()
+			}
+			for _, path := range result.Notes.ChangedPaths {
+				if w.onProcessedPath != nil {
+					w.onProcessedPath(path)
+				}
+			}
+			// Reads take note bytes from the cache, which otherwise refreshes only on
+			// watch events. This batch may have published disk content whose event has
+			// not arrived (a resync, startup reconcile, or FSEvents lagging under load),
+			// so bring those entries up to date before node.changed announces them.
+			// Unchanged entries cost nothing when no note changed.
+			if len(result.Notes.ChangedPaths) > 0 || len(result.Notes.DeletedPaths) > 0 {
+				for _, path := range append(result.Notes.ChangedPaths, result.Notes.DeletedPaths...) {
+					w.cacheService.MarkDirty(path, cache.DirtyModified)
+				}
+				if err := w.cacheService.Refresh(ctx); err != nil {
+					watcherEvent(ctx, slog.LevelWarn, "cache.refresh_failed", slog.String("error_class", logging.ClassifyError(err)))
+				}
+			}
 		}
 	}
 	ontologySchemaChanged := result.Ontology != nil && (result.Ontology.Rebuilt || result.Ontology.PoliciesChanged || result.Ontology.SchemaChanged)
@@ -428,46 +466,8 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 		}
 	}
 	w.advanceInternalWatchSnapshot(resyncInternalSnap, appliedInternalFiles, appliedOntology, appliedRecipes, selectionChanged, appliedIgnoreDigest)
-	validationOnlyPaths := collectValidationOnlyPaths(processed, seenInternal, result)
+	validationOnlyPaths := w.collectValidationOnlyPaths(processed, validationOnly, seenInternal, result)
 	w.publishProcessedEvents(resynced, result.Notes.ChangedPaths, result.Notes.DeletedPaths, result.Code.IndexedPaths, result.CodeRetirements, internal, validationOnlyPaths, forceMetadata, ontologySchemaChanged)
 	w.health.complete(epoch)
 	return nil
-}
-
-// collectValidationOnlyPaths implements the coarse live validation rule: any
-// non-excluded vault file event in processed that did not produce an index
-// delta emits one coalesced ValidationInvalidated for the batch.
-func collectValidationOnlyPaths(
-	processed map[string]cache.DirtyKind,
-	seenInternal map[string]struct{},
-	result indexcore.Result,
-) []string {
-	if len(processed) == 0 {
-		return nil
-	}
-	indexed := make(map[string]struct{}, len(result.Notes.ChangedPaths)+len(result.Notes.DeletedPaths)+len(result.Code.IndexedPaths)+len(result.CodeRetirements))
-	for _, p := range result.Notes.ChangedPaths {
-		indexed[p] = struct{}{}
-	}
-	for _, p := range result.Notes.DeletedPaths {
-		indexed[p] = struct{}{}
-	}
-	for _, p := range result.Code.IndexedPaths {
-		indexed[p] = struct{}{}
-	}
-	for _, p := range result.CodeRetirements {
-		indexed[p] = struct{}{}
-	}
-	var out []string
-	for rel := range processed {
-		if _, isInternal := seenInternal[rel]; isInternal {
-			continue
-		}
-		if _, isIndexed := indexed[rel]; isIndexed {
-			continue
-		}
-		out = append(out, rel)
-	}
-	sort.Strings(out)
-	return out
 }

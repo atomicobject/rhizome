@@ -55,8 +55,9 @@ type unifiedSemanticWatcher struct {
 	noteSemanticStore bool
 	codeSemanticStore bool
 
-	pendingMu    sync.Mutex
-	pendingByRel map[string]cache.DirtyKind
+	pendingMu             sync.Mutex
+	pendingByRel          map[string]cache.DirtyKind
+	pendingValidationOnly map[string]struct{}
 	// eventCount numbers filesystem events per path, so a verified source
 	// stat stays trusted only until the next event for it (live_sync.go).
 	eventCount              map[string]uint64
@@ -65,6 +66,11 @@ type unifiedSemanticWatcher struct {
 	pendingStartupReconcile bool
 	bootCatchUpInFlight     bool
 	pendingReasons          map[string]int64
+	// indexPathExclusions and noteIncludes hold lock-free snapshots of the
+	// current vault-local index DB exclusions and notes.includes patterns for
+	// retainHubEvents (called on the watchhub dispatch goroutine).
+	indexPathExclusions atomic.Pointer[map[string]struct{}]
+	noteIncludes        atomic.Pointer[[]string]
 	// seenRecrawls is the cache recrawl count the watcher last acted on, and
 	// awaitedRecrawl the in-flight recrawl a pending resync waits for (0: none).
 	seenRecrawls   uint64
@@ -186,6 +192,7 @@ func StartUnifiedSemanticWatcher(ctx context.Context, vaultPath string, deps Wat
 	}
 	w.noteSemanticStore = deps.NoteSemanticStore
 	w.codeSemanticStore = deps.CodeSemanticStore
+	w.setWatcherPathPolicy(deps.VaultDef, deps.Configuration)
 
 	if w.intelStore != nil && w.lane != nil {
 		w.derived = newDerivedScheduler(w)

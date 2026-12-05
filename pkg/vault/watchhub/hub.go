@@ -75,6 +75,7 @@ type Options struct {
 	DisableFSNotify  bool
 	ForceFSNotify    bool
 	UserExcludes     []string
+	IndexPaths       []string
 	Logger           *log.Logger
 	Now              func() time.Time
 	Debug            bool
@@ -89,48 +90,50 @@ type subscription struct {
 }
 
 type Hub struct {
-	vault         paths.VaultPaths
-	vaultRoot     string
-	ignoreMu      sync.RWMutex
-	ignore        *ignore.Matcher
-	hardIgnore    *ignore.Matcher
-	defaultIgnore *ignore.Matcher
-	userExcludes  []string
-	logger        *log.Logger
-	debug         bool
-	backend       Backend
-	backendMu     sync.RWMutex
-	backendCh     chan struct{}
-	fseventsMu    sync.Mutex
-	fseventsTry   int
-	fseventsWait  bool
-	fsEnabled     bool
-	eventBuffer   int
-	pendingAdd    chan string
-	pendingStop   chan struct{}
-	readyMu       sync.RWMutex
-	readyAfter    time.Time
-	watchInstall  int
-	pendingWork   int
-	roots         *RootRegistry
-	debounce      time.Duration
-	dedupe        bool
-	pendingMu     sync.Mutex
-	pending       map[string]WatchEvent
-	dispatchWake  chan struct{}
-	subsMu        sync.RWMutex
-	subs          map[string]*subscription
-	staleMu       sync.Mutex
-	staleLast     map[StaleReason]time.Time
-	staleMin      time.Duration
-	now           func() time.Time
-	lifecycleMu   sync.Mutex
-	closed        bool
-	closeOnce     sync.Once
-	closeErr      error
-	work          sync.WaitGroup
-	ctx           context.Context
-	cancel        context.CancelFunc
+	vault               paths.VaultPaths
+	vaultRoot           string
+	excludedRelPaths    atomic.Pointer[map[string]struct{}]
+	ignoreMu            sync.RWMutex
+	ignore              *ignore.Matcher
+	hardIgnore          *ignore.Matcher
+	defaultIgnore       *ignore.Matcher
+	userExcludes        []string
+	logger              *log.Logger
+	debug               bool
+	backend             Backend
+	backendMu           sync.RWMutex
+	backendCh           chan struct{}
+	fseventsMu          sync.Mutex
+	fseventsTry         int
+	fseventsWait        bool
+	fsEnabled           bool
+	eventBuffer         int
+	pendingAdd          chan string
+	pendingStop         chan struct{}
+	readyMu             sync.RWMutex
+	readyAfter          time.Time
+	watchInstall        int
+	pendingWork         int
+	roots               *RootRegistry
+	debounce            time.Duration
+	dedupe              bool
+	pendingMu           sync.Mutex
+	pending             map[string]WatchEvent
+	dispatchWake        chan struct{}
+	subsMu              sync.RWMutex
+	subs                map[string]*subscription
+	includeIgnoredCount int
+	staleMu             sync.Mutex
+	staleLast           map[StaleReason]time.Time
+	staleMin            time.Duration
+	now                 func() time.Time
+	lifecycleMu         sync.Mutex
+	closed              bool
+	closeOnce           sync.Once
+	closeErr            error
+	work                sync.WaitGroup
+	ctx                 context.Context
+	cancel              context.CancelFunc
 }
 
 const defaultStaleMinInterval = 30 * time.Second
@@ -191,6 +194,7 @@ func NewHub(vaultPath string, opts Options) (*Hub, error) {
 		staleMin:      staleMin,
 		now:           now,
 	}
+	h.SetIndexPaths(opts.IndexPaths)
 	h.reloadIgnore(opts.UserExcludes)
 
 	if h.fsEnabled {
@@ -229,6 +233,16 @@ func (h *Hub) setBackend(backend Backend) {
 	}
 }
 
+// SetIndexPaths atomically updates the vault-local SQLite index database paths
+// (and their -wal/-shm/-journal/.init.lock sidecars) dropped by this hub.
+func (h *Hub) SetIndexPaths(indexPaths []string) {
+	if h == nil {
+		return
+	}
+	excluded := BuildIndexPathExclusions(h.vault, indexPaths)
+	h.excludedRelPaths.Store(&excluded)
+}
+
 func (h *Hub) IgnoreMatcher() *ignore.Matcher {
 	h.ignoreMu.RLock()
 	defer h.ignoreMu.RUnlock()
@@ -247,16 +261,43 @@ func (h *Hub) ReplaceUserExcludes(userExcludes []string) {
 	h.markStale(StaleEvent{Reason: StaleIgnoreChanged, Source: SourceHint})
 }
 
+func (h *Hub) hasIncludeIgnoredSubscriber() bool {
+	if h == nil {
+		return false
+	}
+	h.subsMu.RLock()
+	has := h.includeIgnoredCount > 0
+	h.subsMu.RUnlock()
+	return has
+}
+
 func (h *Hub) Subscribe(name string, filter Filter, handler Handler, onStale StaleHandler) func() {
 	sub := &subscription{name: name, filter: filter, handler: handler, onStale: onStale}
 	sub.active.Store(true)
 	h.subsMu.Lock()
+	hadIgnored := h.includeIgnoredCount > 0
+	if prev := h.subs[name]; prev != nil && prev.active.Swap(false) && prev.filter.IncludeIgnored {
+		h.includeIgnoredCount--
+	}
 	h.subs[name] = sub
+	if filter.IncludeIgnored {
+		h.includeIgnoredCount++
+	}
+	nowHasIgnored := h.includeIgnoredCount > 0
 	h.subsMu.Unlock()
+	if !hadIgnored && nowHasIgnored && h.backendSnapshot() != nil && !h.roots.IsRecursiveBackend() {
+		h.addWatchRoots(true)
+	}
 	return func() {
 		h.subsMu.Lock()
-		sub.active.Store(false)
-		delete(h.subs, name)
+		if sub.active.Swap(false) {
+			if h.subs[name] == sub {
+				delete(h.subs, name)
+			}
+			if sub.filter.IncludeIgnored {
+				h.includeIgnoredCount--
+			}
+		}
 		h.subsMu.Unlock()
 	}
 }

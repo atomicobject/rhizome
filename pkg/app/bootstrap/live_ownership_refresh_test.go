@@ -97,7 +97,7 @@ func TestLiveOwnershipPublicationRequiresExplicitIndexerBeforeMetadataMutation(t
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	w := &unifiedSemanticWatcher{runCtx: context.Background(), intelStore: store}
-	err = w.reconcileOwnershipBatch(context.Background(), nil, nil, true, false, false, 0, time.Now(), 0)
+	err = w.reconcileOwnershipBatch(context.Background(), nil, nil, nil, true, false, false, 0, time.Now(), 0)
 	require.ErrorContains(t, err, "note format runtime is required")
 	state, err := store.GetNoteMetadataState(context.Background())
 	require.NoError(t, err)

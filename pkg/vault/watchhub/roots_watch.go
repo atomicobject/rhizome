@@ -54,6 +54,10 @@ func (h *Hub) removeWatch(path string) bool {
 }
 
 func (h *Hub) AddWatchRoots() {
+	h.addWatchRoots(false)
+}
+
+func (h *Hub) addWatchRoots(forceWalk bool) {
 	if !h.beginWork() {
 		return
 	}
@@ -76,7 +80,7 @@ func (h *Hub) AddWatchRoots() {
 			h.addWatch(root.Path)
 			continue
 		}
-		if h.roots.HasWalked(root.Path) {
+		if !forceWalk && h.roots.HasWalked(root.Path) {
 			continue
 		}
 		if err := h.addRecursive(root.Path, root.Options); err != nil {
@@ -93,6 +97,30 @@ func (h *Hub) AddWatchRoots() {
 	if backend := h.backendSnapshot(); backend != nil && h.debug {
 		h.logger.Printf("watchhub: watching %d paths", len(backend.WatchList()))
 	}
+}
+
+// shouldWatchIgnoredDir reports whether an ignored directory should still get
+// per-directory watches on non-recursive backends so IncludeIgnored subscribers
+// (such as live validation invalidation for links targeting ignored notes) see
+// edits beneath it. Hidden directories and built-in default excludes stay
+// skipped so watch descriptor counts and tool-cache churn remain bounded.
+func (h *Hub) shouldWatchIgnoredDir(relNorm string) bool {
+	if !h.hasIncludeIgnoredSubscriber() {
+		return false
+	}
+	if relNorm == "" || relNorm == "." {
+		return false
+	}
+	if HasHiddenSegment(relNorm) {
+		return false
+	}
+	if h.ShouldDropVaultRelPath(relNorm) {
+		return false
+	}
+	if h.defaultIgnore != nil && h.defaultIgnore.IsIgnored(relNorm, true) {
+		return false
+	}
+	return true
 }
 
 func (h *Hub) addRecursiveInstall(root string, opts RootOptions) error {
@@ -132,14 +160,14 @@ func (h *Hub) addRecursive(root string, opts RootOptions) error {
 			rel, relErr := h.vault.RelStrict(path)
 			if relErr == nil && rel.String() != "" {
 				relNorm := paths.NormalizeRelPathAuto(rel.String())
-				if path != root && ShouldDropVaultRelPath(relNorm) {
+				if path != root && h.ShouldDropVaultRelPath(relNorm) {
 					if h.debug {
 						h.logger.Printf("watchhub: skipping dropped dir: %s", path)
 					}
 					return filepath.SkipDir
 				}
-				if h.shouldFilter(WatchEvent{RelPath: relNorm}, true) {
-					if path != root {
+				if h.shouldFilter(WatchEvent{RelPath: relNorm, IsDir: true}, true) {
+					if path != root && !h.shouldWatchIgnoredDir(relNorm) {
 						if h.debug {
 							h.logger.Printf("watchhub: skipping ignored dir: %s", path)
 						}

@@ -23,11 +23,14 @@ import (
 // initCodeEmbeddings initializes code embeddings store (optional, failures don't block).
 func (rt *LiveRuntime) initCodeEmbeddings(intelStore *semdb.Store) {
 	resolved := rt.Configuration()
-	codeEmbCfg, exists := resolved.CodeEmbeddings, resolved.CodeEmbeddingsExplicit
-	var err error
-	if err != nil || !exists || !codeEmbCfg.Enabled {
+	if err := resolved.ValidateEmbeddingsProvider(); err != nil {
 		return
 	}
+	codeEmbCfg, _ := resolved.CodeEmbeddingsFor(resolved.NoteEmbeddings)
+	if !codeEmbCfg.Enabled {
+		return
+	}
+	var err error
 
 	rt.codeEmbCfg.Store(&codeEmbCfg)
 

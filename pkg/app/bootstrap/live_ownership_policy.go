@@ -55,6 +55,7 @@ func (rt *LiveRuntime) publishOwnershipConfiguration(definition obsidian.VaultDe
 		return nil, err
 	}
 	if hub := rt.hub.Load(); hub != nil {
+		hub.SetIndexPaths(liveIndexPaths(resolved))
 		hub.ReplaceUserExcludes(definition.Excludes)
 	}
 	service := rt.codeAnchorSvc.Load()
@@ -322,6 +323,7 @@ func (w *unifiedSemanticWatcher) reloadOwnershipSelectionWithDigest() (string, e
 		}
 	} else {
 		if w.watchHub != nil {
+			w.watchHub.SetIndexPaths(liveIndexPaths(resolved))
 			w.watchHub.ReplaceUserExcludes(updated.Excludes)
 		}
 		w.cacheService.ReplaceSelectionPolicy(policy)
@@ -329,6 +331,7 @@ func (w *unifiedSemanticWatcher) reloadOwnershipSelectionWithDigest() (string, e
 	w.vaultDef = updated
 	w.codeCfg = codeCfg
 	w.configuration = &resolved
+	w.setWatcherPathPolicy(updated, &resolved)
 
 	return policy.IgnoreDigest, nil
 }

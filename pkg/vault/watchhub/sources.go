@@ -34,7 +34,7 @@ func (h *Hub) EmitHintPathHints(hints []HintPath) {
 		if rel == "." {
 			continue
 		}
-		if strings.HasPrefix(rel, rhizomeDirName+"/") || rel == rhizomeDirName || shouldDropVaultRelPath(rel) {
+		if strings.HasPrefix(rel, rhizomeDirName+"/") || rel == rhizomeDirName || h.ShouldDropVaultRelPath(rel) {
 			continue
 		}
 		op := hintPathOp(hint.Kind)
@@ -178,7 +178,7 @@ func (h *Hub) handleBackendEvent(ev BackendEvent) {
 	// Hard drops come first so a .gitignore inside .git or node_modules does
 	// not trigger an ignore reload and full resync.
 	rel, relErr := h.vault.RelStrict(abs)
-	if relErr == nil && shouldDropVaultRelPath(rel.String()) {
+	if relErr == nil && h.ShouldDropVaultRelPath(rel.String()) {
 		if h.debug {
 			h.logger.Printf("watchhub: dropping ignored vault path: %s", rel.String())
 		}
@@ -187,7 +187,7 @@ func (h *Hub) handleBackendEvent(ev BackendEvent) {
 	if isIgnoreFile(abs) {
 		h.reloadIgnore(nil)
 		h.roots.ResetWalked()
-		h.AddWatchRoots()
+		h.addWatchRoots(true)
 		h.markStale(StaleEvent{Reason: StaleIgnoreChanged, Source: SourceFSNotify, Path: abs})
 		return
 	}
@@ -201,11 +201,14 @@ func (h *Hub) handleBackendEvent(ev BackendEvent) {
 	relPath := paths.NormalizeRelPathAuto(rel.String())
 	root := h.roots.MatchRoot(abs)
 
-	// Use IsDir from backend if known, otherwise stat
+	// Use IsDir from backend if known, otherwise stat (falling back to tracked
+	// watched directories for removed/renamed directories whose stat fails).
 	isDir := ev.IsDir
 	if !ev.IsDirKnown {
 		if info, err := os.Stat(abs); err == nil {
 			isDir = info.IsDir()
+		} else if (ev.Op.Has(OpRemove) || ev.Op.Has(OpRename)) && h.roots.IsWatchedDir(abs) {
+			isDir = true
 		}
 	}
 
@@ -219,16 +222,40 @@ func (h *Hub) handleBackendEvent(ev BackendEvent) {
 	}
 
 	if h.shouldFilter(wev, isDir) {
-		// Directories and built-in infrastructure noise stay dropped; user-ignored
-		// vault files are still tagged Ignored and delivered to subscribers that
-		// explicitly opt in (such as validation invalidation).
-		if isDir || (h.defaultIgnore != nil && h.defaultIgnore.IsIgnored(relPath, false)) {
+		if wev.Op.Has(OpRemove) || wev.Op.Has(OpRename) {
+			if wasDir := h.removeWatch(abs); wasDir {
+				return
+			}
+		}
+		if isDir {
+			if !h.roots.IsRecursiveBackend() && wev.Op.Has(OpCreate) && h.shouldWatchIgnoredDir(relPath) {
+				h.beginPendingAdd()
+				select {
+				case h.pendingAdd <- abs:
+				default:
+					h.finishPendingAdd()
+				}
+			}
+			if h.debug {
+				h.logger.Printf("watchhub: dropping ignored dir event: %s", relPath)
+			}
+			return
+		}
+		// Built-in infrastructure noise and hidden tool caches stay dropped;
+		// user-ignored vault files that validation inspects are tagged Ignored
+		// and delivered only to subscribers that explicitly opt in.
+		if (h.defaultIgnore != nil && h.defaultIgnore.IsIgnored(relPath, false)) || !isValidationRelevantIgnoredPath(relPath) {
 			if h.debug {
 				h.logger.Printf("watchhub: dropping ignored path: %s", relPath)
 			}
 			return
 		}
 		wev.Ignored = true
+		if h.debug {
+			h.logger.Printf("watchhub: ignored file event: %s op=%v", relPath, wev.Op)
+		}
+		h.enqueue(wev)
+		return
 	}
 
 	if isDir && !h.roots.IsRecursiveBackend() && wev.Op.Has(OpCreate) {
@@ -283,7 +310,7 @@ func (h *Hub) rescanMayCoverWatchedPaths(dir string) bool {
 	if lower == rhizomeDirName || lower == rhizomeDirName+"/ontology" || strings.HasPrefix(lower, rhizomeDirName+"/ontology/") {
 		return true
 	}
-	if shouldDropVaultRelPath(relPath) {
+	if h.ShouldDropVaultRelPath(relPath) {
 		return false
 	}
 	// An ignored directory hides every descendant, because the matcher
