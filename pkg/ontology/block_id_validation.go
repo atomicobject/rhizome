@@ -21,10 +21,11 @@ func ValidateEmbeddedBlockIDs(snapshot *DocumentSnapshot, schema *ontoschema.Sch
 	if snapshot == nil || schema == nil {
 		return nil
 	}
-	resolver, err := newProjectionResolver(snapshot, schema)
-	if err != nil {
+	prepared, err := prepareMarkdownSnapshot(snapshot, schema)
+	if err != nil || prepared == nil || prepared.markdown == nil {
 		return nil
 	}
+	resolver := prepared.markdown
 	counts := map[string]int{}
 	var collect func([]*SectionNode)
 	collect = func(nodes []*SectionNode) {
@@ -63,7 +64,7 @@ func ValidateEmbeddedBlockIDs(snapshot *DocumentSnapshot, schema *ontoschema.Sch
 						Message:  "embedded ontology node has a malformed block ID",
 					})
 				case rawBlockID == "":
-					projection, err := ProjectBoundNodeFromSnapshot(snapshot, schema, ref)
+					projection, err := prepared.ProjectBound(ref)
 					expected := ""
 					if err == nil {
 						expected = GenerateBlockIDForProjection(snapshot, projection)

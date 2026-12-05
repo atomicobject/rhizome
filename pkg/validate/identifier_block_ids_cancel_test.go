@@ -5,6 +5,7 @@ import (
 	"fmt"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -107,19 +108,57 @@ type Record @node(matches: ["tag:record"]) {
 	require.NoError(t, err)
 	var content strings.Builder
 	content.WriteString("# Record #record\n")
-	for index := 0; index < 3000; index++ {
+	for index := 0; index < 200; index++ {
 		fmt.Fprintf(&content, "\n## Item %d\nid:: item.%d\nRepeated section content for a large identifier validation snapshot.\n", index, index)
 	}
 	runCtx := RunContext{NoteMetadata: testNoteMetadata(t), sourceSnapshot: &validationRunSnapshot{sources: []notemeta.NoteSourceSnapshot{{Path: paths.NotePath("large.md"), Format: noteformat.FormatID("markdown"), Content: content.String()}}}}
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
+	ctx := newCancelAfterChecksContext(context.Background(), 25, context.DeadlineExceeded)
 	started := time.Now()
 	issues, fixes, err := RunIdentifierBlockIDMigration(ctx, runCtx, &ontology.Runtime{Schema: schema})
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded, "the deadline must interrupt active traversal")
+	require.Less(t, ctx.count(), 100, "traversal must yield early between sections instead of scanning all 200 sections")
 	require.Less(t, time.Since(started), 2*time.Second, "the job must yield between sections")
 	require.Empty(t, issues)
 	require.Empty(t, fixes)
+}
+
+type cancelAfterChecksContext struct {
+	context.Context
+	mu       sync.Mutex
+	cancelAt int
+	checks   int
+	err      error
+	done     chan struct{}
+	closed   bool
+}
+
+func newCancelAfterChecksContext(parent context.Context, cancelAt int, err error) *cancelAfterChecksContext {
+	return &cancelAfterChecksContext{Context: parent, cancelAt: cancelAt, err: err, done: make(chan struct{})}
+}
+
+func (c *cancelAfterChecksContext) Err() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.checks++
+	if c.checks >= c.cancelAt {
+		if !c.closed {
+			c.closed = true
+			close(c.done)
+		}
+		return c.err
+	}
+	return c.Context.Err()
+}
+
+func (c *cancelAfterChecksContext) Done() <-chan struct{} {
+	return c.done
+}
+
+func (c *cancelAfterChecksContext) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.checks
 }
 
 type failingIdentifierReferenceReader struct{ obsidian.NoteReader }

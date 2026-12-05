@@ -18,11 +18,14 @@ func ProjectDocumentNodesFromSnapshot(snapshot *DocumentSnapshot, schema *ontosc
 	if schema == nil {
 		return nil, fmt.Errorf("ontology schema is required")
 	}
-	resolver, err := newProjectionResolver(snapshot, schema)
+	prepared, err := prepareMarkdownSnapshot(snapshot, schema)
 	if err != nil {
 		return nil, err
 	}
-	return projectDocumentNodesWithResolver(snapshot, schema, resolver)
+	if prepared.markdown == nil {
+		return nil, fmt.Errorf("document snapshot has no markdown resolver")
+	}
+	return projectDocumentNodesWithResolver(snapshot, schema, prepared.markdown)
 }
 
 // ProjectDocumentNodesFromSnapshotAsSelectorType projects a document whose

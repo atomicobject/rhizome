@@ -9,11 +9,11 @@ func validateEmbeddedProjectionFields(snapshot *DocumentSnapshot, schema *ontosc
 	if snapshot == nil || schema == nil || root == nil {
 		return nil
 	}
-	resolver, err := newProjectionResolver(snapshot, schema)
+	prepared, err := prepareMarkdownSnapshot(snapshot, schema)
 	if err != nil {
 		return []ValidationIssue{{Code: "projection_failed", NotePath: snapshot.NotePath, Message: err.Error()}}
 	}
-	return validateEmbeddedFieldsWithResolver(snapshot, schema, root, resolver)
+	return validateEmbeddedFieldsWithResolver(snapshot, schema, root, prepared.markdown)
 }
 
 func validateEmbeddedFieldsWithResolver(snapshot *DocumentSnapshot, schema *ontoschema.Schema, root *NodeProjection, resolver *projectionResolver) []ValidationIssue {

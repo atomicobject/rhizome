@@ -46,7 +46,7 @@ func (s *EditSession) loadEditDocumentSnapshot(ctx context.Context, notePath str
 	}
 	content := string(raw)
 	return &DocumentSnapshot{
-		NotePath: notePath, Content: content, ModTime: modTime,
+		memo: &documentSnapshotMemo{}, NotePath: notePath, Content: content, ModTime: modTime,
 		ContentFingerprint: hashText(content),
 	}, nil
 }

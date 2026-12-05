@@ -150,13 +150,28 @@ func prepareDocumentForDoc(doc *noteDoc, schema *ontoschema.Schema, assessment *
 	return p, nil
 }
 
-func markdownRootForSnapshot(s *DocumentSnapshot) *RootDocumentSnapshot {
-	if s.root != nil {
-		return s.root
-	}
+const maxExtraPreparedSchemas = 4
+
+func buildMarkdownRootForSnapshot(s *DocumentSnapshot) *RootDocumentSnapshot {
 	facts := s.SelectorFacts()
-	root := &RootDocumentSnapshot{NotePath: paths.NotePath(s.NotePath), Format: "markdown", RawSource: []byte(s.Content), ContentHash: s.ContentFingerprint, Title: facts.Title, Metadata: cloneAnyMap(facts.Frontmatter), InlineProperties: cloneNoteInline(facts.Inline), Tags: append([]string(nil), facts.Tags...), Projection: noteformat.Projection{Status: noteformat.ProjectionStatusCurrent, Facts: noteformat.ProjectionFacts{Structure: s.structure}}, Root: NodeRef{NotePath: s.NotePath, Kind: NodeKindNote}}
-	s.root = root
+	return &RootDocumentSnapshot{NotePath: paths.NotePath(s.NotePath), Format: "markdown", RawSource: []byte(s.Content), ContentHash: s.ContentFingerprint, Title: facts.Title, Metadata: cloneAnyMap(facts.Frontmatter), InlineProperties: cloneNoteInline(facts.Inline), Tags: append([]string(nil), facts.Tags...), Projection: noteformat.Projection{Status: noteformat.ProjectionStatusCurrent, Facts: noteformat.ProjectionFacts{Structure: s.structure}}, Root: NodeRef{NotePath: s.NotePath, Kind: NodeKindNote}}
+}
+
+func markdownRootForSnapshot(s *DocumentSnapshot) *RootDocumentSnapshot {
+	if s.memo == nil {
+		return buildMarkdownRootForSnapshot(s)
+	}
+	s.memo.mu.Lock()
+	defer s.memo.mu.Unlock()
+	return markdownRootForSnapshotLocked(s)
+}
+
+func markdownRootForSnapshotLocked(s *DocumentSnapshot) *RootDocumentSnapshot {
+	if s.memo.root != nil {
+		return s.memo.root
+	}
+	root := buildMarkdownRootForSnapshot(s)
+	s.memo.root = root
 	return root
 }
 
@@ -164,9 +179,49 @@ func prepareMarkdownSnapshot(s *DocumentSnapshot, schema *ontoschema.Schema) (*P
 	if s == nil {
 		return nil, fmt.Errorf("Markdown snapshot is required")
 	}
+	if schema == nil {
+		return nil, fmt.Errorf("document and schema are required")
+	}
+	if s.memo == nil {
+		doc := noteDocFromSnapshot(s)
+		doc.Root = buildMarkdownRootForSnapshot(s)
+		return prepareDocumentForDoc(doc, schema, resolveNoteAssessment(doc, schema))
+	}
+	key := preparedSchemaKey{schema: schema, hash: schema.Hash}
+	memo := s.memo
+	memo.mu.Lock()
+	defer memo.mu.Unlock()
+	if memo.prepared != nil && memo.preparedKey == key {
+		return memo.prepared, nil
+	}
+	if memo.preparedMore != nil {
+		if cached, ok := memo.preparedMore[key]; ok {
+			return cached, nil
+		}
+	}
+	memo.prepareCount.Add(1)
 	doc := noteDocFromSnapshot(s)
-	doc.Root = markdownRootForSnapshot(s)
-	return prepareDocumentForDoc(doc, schema, resolveNoteAssessment(doc, schema))
+	doc.Root = markdownRootForSnapshotLocked(s)
+	prepared, err := prepareDocumentForDoc(doc, schema, resolveNoteAssessment(doc, schema))
+	if err != nil {
+		return nil, err
+	}
+	if memo.prepared == nil {
+		memo.preparedKey = key
+		memo.prepared = prepared
+		return prepared, nil
+	}
+	if len(memo.preparedMore) >= maxExtraPreparedSchemas {
+		memo.preparedMore = nil
+		memo.preparedKey = key
+		memo.prepared = prepared
+		return prepared, nil
+	}
+	if memo.preparedMore == nil {
+		memo.preparedMore = make(map[preparedSchemaKey]*PreparedDocument, 1)
+	}
+	memo.preparedMore[key] = prepared
+	return prepared, nil
 }
 
 func (p *PreparedDocument) attach(projection *NodeProjection) *NodeProjection {
