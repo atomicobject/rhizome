@@ -50,7 +50,11 @@ import { QuestionsTab, ScopeTab } from "./decisions-tabs.tsx";
 import { LogTab } from "./decisions-log-tab.tsx";
 import { TensionsTab, tensionItems } from "./decisions-tensions.tsx";
 import type { Item } from "./decisions-tensions.tsx";
-import { isNativeDecisionClaim, useNativeModelSnapshot } from "./lib/modeling.ts";
+import {
+  isInactiveNativeDecisionClaim,
+  isNativeDecisionClaim,
+  useNativeModelSnapshot,
+} from "./lib/modeling.ts";
 import type { NativeModelSnapshotResult } from "./lib/modeling.ts";
 import "./knowledge.css";
 import "./areas.css";
@@ -272,12 +276,18 @@ function Body({
     const nativeDecisions = native.claims.filter(
       (c) => isNativeDecisionClaim(c) && (!product || !c.products?.length || inProduct(c.products, product)),
     );
+    const inactiveNativeDecisions = native.claims.filter(
+      (c) =>
+        isInactiveNativeDecisionClaim(c) &&
+        (!product || !c.products?.length || inProduct(c.products, product)),
+    );
     return {
       items: { open: all.open.filter(keep), settled: all.settled.filter(keep) },
       questions: questionRows(claims, d.questions, calls, expand),
       calls,
       decisions: claims.filter((c) => c.kind === "decision"),
       nativeDecisions,
+      inactiveNativeDecisions,
     };
   }, [d, native, product, expand, includeUntagged]);
   const logs = d.logs.filter((log) => !product || !log.product || log.product === product);
@@ -310,7 +320,7 @@ function Body({
       <Incomplete site={site} />
       <Incomplete site={d} />
       {native.truncated && <Incomplete site={{ incomplete: native.incomplete }} />}
-      <ModelFreshness className="ak-incomplete" />
+      {!native.isNative && <ModelFreshness className="ak-incomplete" />}
       <Facts>
         <Fact value={blocking} tone={blocking ? "risk" : undefined}>
           {native.isNative ? "high-risk tensions & conflicts" : "blocking conflicts"}
@@ -352,6 +362,7 @@ function Body({
           k={k}
           decisions={shown.decisions}
           nativeDecisions={shown.nativeDecisions}
+          inactiveNativeDecisions={shown.inactiveNativeDecisions}
           logs={logs}
           logged={logged}
         />

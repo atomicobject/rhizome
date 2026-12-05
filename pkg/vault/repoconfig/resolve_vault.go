@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
@@ -107,6 +108,11 @@ func configuredDefinition(definition obsidian.VaultDefinition, resolved Resolved
 		definition = LocalConfigToDefinition(resolved.VaultPath, resolved.Local)
 	} else if definition.IsCollection() {
 		definition.Root = resolved.VaultPath
+		includes := append([]string(nil), definition.Includes...)
+		if len(includes) == 0 {
+			includes = []string{"**/*.md"}
+		}
+		definition.Includes = appendUniquePatterns(includes, ontoschema.LoadAutomaticRecordIncludes(resolved.VaultPath))
 	} else {
 		definition.Path = resolved.VaultPath
 	}

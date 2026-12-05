@@ -448,7 +448,7 @@ function HomeBody({ site, vault }: { site: Site; vault: string }) {
       {native.truncated && <Incomplete site={{ incomplete: native.incomplete }} />}
       {made.data && <Incomplete site={made.data} />}
       {inboxTruncated && <p role="alert" className="ak-incomplete">{inboxNotice(files.data?.inbox.omitted ?? 0)}</p>}
-      <ModelFreshness className="ak-incomplete" />
+      {!native.isNative && <ModelFreshness className="ak-incomplete" />}
       <Standing fields={fields} model={model.data?.rows} native={native} />
       <SectionBody status={sectionStatus(files, decisions, native.query, model)} what="the KB's signals">
         {() => {

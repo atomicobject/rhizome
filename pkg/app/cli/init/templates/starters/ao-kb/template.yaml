@@ -1,8 +1,8 @@
 id: ao-kb
 name: AO KB knowledge
 description: "Run a standalone Rhizome-native Knowledge Base (Markdown spine + AI-maintained YAML RECORD graph) or connect an existing AO KB toolkit vault beside AO's skills"
-fit: "Either a standalone Rhizome-native Knowledge Base (initialized with `rzm ao-kb refresh-bindings --native true`—no `.kb/config/vault.md` or `uv` required) for modeling workflows, invariants, logical data models, MCP/agent/TLA+ behaviors, hypotheses, and grounded briefs; OR an existing AO KB toolkit vault with `.kb/config/vault.md` at the vault root beside `assertions/`, `sources/`, `concepts/`, and `artifacts/`."
-cautions: "Module actions need a trusted repository (`rzm trust`). Standalone native KBs need `model/**/*.yaml` in `notes.includes` (added automatically by refresh) and require no `uv`. Existing toolkit vaults need AO schemaVersion 8 (single-product 4–7 gets knowledge-only), a `--product <slug>` or `--single true` selection, and `uv` on PATH only for legacy `_model/*.yaml` bindings. Resolve conflicting local ontology types before setup."
+fit: "Either a standalone Rhizome-native Knowledge Base (ready immediately after enabling `ao-kb`—no `refresh-bindings`, `.kb/config/vault.md`, or `uv` required) for modeling workflows, invariants, logical data models, MCP/agent/TLA+ behaviors, hypotheses, and grounded briefs; OR an existing AO KB toolkit vault with `.kb/config/vault.md` at the vault root beside `assertions/`, `sources/`, `concepts/`, and `artifacts/`."
+cautions: "Standalone native KBs automatically index `model/**/*.yaml` and `products/*/model/**/*.yaml` via normal Rhizome indexing and require no `uv` or `refresh-bindings`. Legacy toolkit vaults need a trusted repository (`rzm trust`), AO schemaVersion 8 (single-product 4–7 gets knowledge-only), a `--product <slug>` or `--single true` selection, and `uv` on PATH only for compiled `_model/*.yaml` bindings. Resolve conflicting local ontology types before setup."
 requires:
   - core
 optionalAddon: true

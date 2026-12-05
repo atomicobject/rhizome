@@ -2,8 +2,26 @@ package paths
 
 import (
 	"path/filepath"
+	"sort"
 	"strings"
 )
+
+// ExplicitTerminalExtensions returns the sorted, lowercase literal extension
+// set explicitly selected by pattern's filename component (such as [".yaml"]
+// for "model/**/*.yaml" or [".yaml", ".yml"] for "model/*.{yaml,yml}"). Broad
+// globs, suffix wildcards, and character classes return nil, false.
+func ExplicitTerminalExtensions(pattern string) ([]string, bool) {
+	selected, _, ok := explicitTerminalExtensions(pattern)
+	if !ok || len(selected) == 0 {
+		return nil, false
+	}
+	out := make([]string, 0, len(selected))
+	for ext := range selected {
+		out = append(out, ext)
+	}
+	sort.Strings(out)
+	return out, true
+}
 
 // MatchTerminalExtension reports whether pattern selects rel through a
 // terminal literal or brace-listed extension from extensions, comparing that

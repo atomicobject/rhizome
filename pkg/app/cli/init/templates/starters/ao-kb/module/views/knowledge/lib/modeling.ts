@@ -280,6 +280,26 @@ export interface KbAssertionRow extends KbRecordBase {
   provenanceQuoteHash?: string | null;
   quoteVerified?: boolean;
   quoteVerificationStatus?: string | null;
+  supportsRows?: string[] | null;
+  contradictsRows?: string[] | null;
+  frontmatterSupports?: string[] | null;
+  frontmatterRefines?: string[] | null;
+  frontmatterContradicts?: string[] | null;
+  concepts?: Array<{ aoId?: string | null; name?: string | null; path?: string | null }> | null;
+  sourcesSection?: {
+    citations?: Array<{
+      recordedLink?: string | null;
+      sources?: Array<{ aoId?: string | null; path?: string | null }> | null;
+    }> | null;
+  } | null;
+  connectionsSection?: {
+    supports?: Array<{ aoId?: string | null; path?: string | null }> | null;
+    refines?: Array<{ aoId?: string | null; path?: string | null }> | null;
+    grounds?: Array<{ aoId?: string | null; path?: string | null }> | null;
+    exemplifies?: Array<{ aoId?: string | null; path?: string | null }> | null;
+    implements?: Array<{ aoId?: string | null; path?: string | null }> | null;
+    contradicts?: Array<{ aoId?: string | null; path?: string | null }> | null;
+  } | null;
 }
 
 export interface KbConceptRow extends KbRecordBase {
@@ -981,12 +1001,24 @@ export interface InvariantCoverageResult {
 export const PERSISTED_SELECTION_PATH = ".rhizome/modules/ao-kb/bindings/selection.json";
 export const PERSISTED_KNOWLEDGE_MANIFEST_PATH =
   ".rhizome/modules/ao-kb/bindings/knowledge-manifest.json";
+export const PERSISTED_MODEL_MANIFEST_PATH = ".rhizome/modules/ao-kb/bindings/manifest.json";
+export const PERSISTED_MODEL_SDL_PATH =
+  ".rhizome/modules/ao-kb/ontology/ao-model.generated.graphql";
 export const VAULT_CONFIG_PATH = ".kb/config/vault.md";
 
 export interface PersistedProductContext {
   mode: "native" | "toolkit";
+  hasLegacyModelBindings: boolean;
   selectedProduct: string | null;
   registeredProducts: string[];
+}
+
+export function resolveIsNativeMode(
+  context: Pick<PersistedProductContext, "mode" | "hasLegacyModelBindings"> | undefined,
+  hasNativeRecords: boolean,
+): boolean {
+  if (context?.mode === "native") return true;
+  return hasNativeRecords && context?.hasLegacyModelBindings === false;
 }
 
 const PRODUCT_SLUG_RE = /^[A-Za-z0-9_-]+$/;
@@ -1044,11 +1076,40 @@ export async function readPersistedProductContext(
   }
 
   if (selection?.mode === "native") {
-    return { mode: "native", selectedProduct: null, registeredProducts: [] };
+    return {
+      mode: "native",
+      hasLegacyModelBindings: false,
+      selectedProduct: null,
+      registeredProducts: [],
+    };
   }
 
   const selectionProduct = validProductSlug(selection?.product);
-  const manifestText = await readText(PERSISTED_KNOWLEDGE_MANIFEST_PATH).catch(() => undefined);
+  const [manifestText, modelManifestText, modelSdlText] = await Promise.all([
+    readText(PERSISTED_KNOWLEDGE_MANIFEST_PATH).catch(() => undefined),
+    readText(PERSISTED_MODEL_MANIFEST_PATH).catch(() => undefined),
+    readText(PERSISTED_MODEL_SDL_PATH).catch(() => undefined),
+  ]);
+
+  let hasLegacyModelBindings = Boolean(modelSdlText && modelSdlText.trim().length > 0);
+  if (!hasLegacyModelBindings && modelManifestText) {
+    try {
+      const parsedModel: unknown = JSON.parse(modelManifestText);
+      if (parsedModel && typeof parsedModel === "object" && !Array.isArray(parsedModel)) {
+        const record = parsedModel as { status?: unknown; sdlHash?: unknown; sources?: unknown };
+        if (
+          record.status !== "not applicable" &&
+          (record.status === "ready" ||
+            (typeof record.sdlHash === "string" && record.sdlHash.trim().length > 0) ||
+            (Array.isArray(record.sources) && record.sources.length > 0))
+        ) {
+          hasLegacyModelBindings = true;
+        }
+      }
+    } catch {
+      // Unparseable manifest does not prove active legacy model bindings.
+    }
+  }
 
   let manifestContext: { product?: unknown; products?: unknown } | null = null;
   try {
@@ -1087,6 +1148,7 @@ export async function readPersistedProductContext(
 
   return {
     mode: "toolkit",
+    hasLegacyModelBindings,
     selectedProduct,
     registeredProducts: [...registered].sort((a, b) => a.localeCompare(b)),
   };
@@ -1095,7 +1157,12 @@ export async function readPersistedProductContext(
 export function buildScopedInvariantCoverage(
   raw: InvariantCoverageQueryResponse,
   { selectedProduct = null, registeredProducts = [] }: InvariantCoverageHookOptions = {},
-): { data: InvariantCoverageData; hasRules: boolean; gapCount: number } {
+): {
+  data: InvariantCoverageData;
+  hasRules: boolean;
+  hasNativeRecords: boolean;
+  gapCount: number;
+} {
   const inScope = <T extends KbRecordBase>(records: T[] | undefined) =>
     (records ?? []).filter((rec) =>
       inSelectedProductScope(rec, selectedProduct, registeredProducts),
@@ -1108,6 +1175,8 @@ export function buildScopedInvariantCoverage(
   const claims = inScope(raw.kbClaim);
 
   const hasRules = rules.length > 0;
+  const hasNativeRecords =
+    rules.length + components.length + transitions.length + checks.length + claims.length > 0;
   const matrix = buildInvariantCoverageMatrix({
     rules,
     items: components,
@@ -1132,7 +1201,7 @@ export function buildScopedInvariantCoverage(
   if (hasBehavior) surfaces.push("behavior");
 
   const gapCount = matrix.rows.filter((row) => row.coverageStatus !== "covered").length;
-  return { data: { ...matrix, surfaces }, hasRules, gapCount };
+  return { data: { ...matrix, surfaces }, hasRules, hasNativeRecords, gapCount };
 }
 
 type KitHookBridge = {
@@ -1194,19 +1263,15 @@ export function useInvariantCoverage(
     throw new Error("useInvariantCoverage requires the @rhizome/kit browser runtime.");
   }
   const query = kitBridge.useGraphQL<InvariantCoverageQueryResponse>(INVARIANT_COVERAGE_QUERY);
-  const needsPersistedContext =
-    options.selectedProduct === undefined || options.registeredProducts === undefined;
   const contextQuery = queryBridge
     ? queryBridge.useQuery<PersistedProductContext>({
         queryKey: ["ao-kb", "invariant-coverage-product-context"],
         queryFn: () => readPersistedProductContext(),
-        enabled: needsPersistedContext,
         staleTime: 30_000,
       })
     : { data: undefined, isPending: false, error: null };
 
-  const waitingForContext =
-    needsPersistedContext && Boolean(queryBridge) && contextQuery.isPending;
+  const waitingForContext = Boolean(queryBridge) && contextQuery.isPending;
   const selectedProduct =
     options.selectedProduct !== undefined
       ? options.selectedProduct
@@ -1255,6 +1320,7 @@ export function useInvariantCoverage(
 
   let data: InvariantCoverageData | undefined;
   let hasRules = false;
+  let hasNativeRecords = false;
   let gapCount = 0;
 
   if (raw && !waitingForContext) {
@@ -1264,11 +1330,12 @@ export function useInvariantCoverage(
     });
     data = scoped.data;
     hasRules = scoped.hasRules;
+    hasNativeRecords = scoped.hasNativeRecords;
     gapCount = scoped.gapCount;
   }
 
   const loading = query.isPending || waitingForContext;
-  const isNative = contextQuery.data?.mode === "native";
+  const isNative = resolveIsNativeMode(contextQuery.data, hasNativeRecords);
 
   return {
     data,
@@ -1426,6 +1493,34 @@ export const NATIVE_MODEL_SNAPSHOT_QUERY = `{
     verifiesIds
     evidenceIds
   }
+  assertion(first: ${NATIVE_SNAPSHOT_LIMIT}) {
+    ${COVERAGE_REF}
+    aoId
+    headline
+    kind
+    status
+    sensitivity
+    products
+    path
+    provenanceSource
+    provenanceLocator
+    provenanceQuoteHash
+    supportsRows
+    contradictsRows
+    frontmatterSupports
+    frontmatterRefines
+    frontmatterContradicts
+    concepts { aoId name path }
+    sourcesSection { citations { recordedLink sources { aoId path } } }
+    connectionsSection {
+      supports { aoId path }
+      refines { aoId path }
+      grounds { aoId path }
+      exemplifies { aoId path }
+      implements { aoId path }
+      contradicts { aoId path }
+    }
+  }
 }`;
 
 export interface NativeModelSnapshotQueryResponse {
@@ -1435,6 +1530,7 @@ export interface NativeModelSnapshotQueryResponse {
   kbAttribute: KbAttributeRow[];
   kbTransition: KbTransitionRow[];
   kbCheck: KbCheckRow[];
+  assertion: KbAssertionRow[];
 }
 
 export interface NativeModelSnapshotResult {
@@ -1448,6 +1544,7 @@ export interface NativeModelSnapshotResult {
   attributes: KbAttributeRow[];
   transitions: KbTransitionRow[];
   checks: KbCheckRow[];
+  assertions: KbAssertionRow[];
   byId: Map<string, KbRecordBase & { name?: string | null; title?: string | null; headline?: string | null }>;
   thinIce: ThinIceReport | undefined;
   systemMap: NativeSystemMap | undefined;
@@ -1529,8 +1626,46 @@ export function isNativeTensionOrOpportunity(claim: KbClaimRow): boolean {
   return kind === "tension" || kind === "risk" || (kind === "hypothesis" && subkind === "opportunity");
 }
 
+const INACTIVE_DECISION_STATUSES = new Set([
+  "superseded",
+  "auto-superseded",
+  "retracted",
+  "withdrawn",
+  "rejected",
+  "dropped",
+]);
+
+export function isActiveDecisionStatus(status: string | null | undefined): boolean {
+  const s = (status ?? "").trim().toLowerCase();
+  if (!s) return true;
+  if (INACTIVE_DECISION_STATUSES.has(s)) return false;
+  return ![
+    "superseded-",
+    "superseded_",
+    "auto-superseded",
+    "retracted-",
+    "retracted_",
+    "withdrawn-",
+    "withdrawn_",
+    "rejected-",
+    "rejected_",
+    "dropped-",
+    "dropped_",
+  ].some((p) => s.startsWith(p));
+}
+
 export function isNativeDecisionClaim(claim: KbClaimRow): boolean {
-  return (claim.kind ?? "").trim().toLowerCase() === "decision";
+  return (
+    (claim.kind ?? "").trim().toLowerCase() === "decision" &&
+    isActiveDecisionStatus(claim.status)
+  );
+}
+
+export function isInactiveNativeDecisionClaim(claim: KbClaimRow): boolean {
+  return (
+    (claim.kind ?? "").trim().toLowerCase() === "decision" &&
+    !isActiveDecisionStatus(claim.status)
+  );
 }
 
 const SNAPSHOT_ROOTS = [
@@ -1540,6 +1675,7 @@ const SNAPSHOT_ROOTS = [
   "kbAttribute",
   "kbTransition",
   "kbCheck",
+  "assertion",
 ] as const;
 
 export function useNativeModelSnapshot(
@@ -1558,7 +1694,6 @@ export function useNativeModelSnapshot(
     : { data: undefined, isPending: false, error: null };
 
   const waitingForContext = Boolean(queryBridge) && contextQuery.isPending;
-  const isNative = contextQuery.data?.mode === "native";
   const selectedProduct =
     options.selectedProduct !== undefined
       ? options.selectedProduct
@@ -1596,9 +1731,11 @@ export function useNativeModelSnapshot(
   const attributes = ready ? inScope(raw?.kbAttribute) : [];
   const transitions = ready ? inScope(raw?.kbTransition) : [];
   const checks = ready ? inScope(raw?.kbCheck) : [];
+  const assertions = ready ? inScope(raw?.assertion) : [];
 
   const hasNativeRecords =
     items.length + claims.length + rules.length + attributes.length + transitions.length + checks.length > 0;
+  const isNative = resolveIsNativeMode(contextQuery.data, hasNativeRecords);
 
   const byId = new Map<
     string,
@@ -1625,6 +1762,7 @@ export function useNativeModelSnapshot(
         attributes,
         transitions,
         checks,
+        assertions,
         truncated: incomplete.length > 0,
         truncatedRoots: incomplete.map((r) => r.root),
       },
@@ -1647,6 +1785,7 @@ export function useNativeModelSnapshot(
     attributes,
     transitions,
     checks,
+    assertions,
     byId,
     thinIce,
     systemMap,

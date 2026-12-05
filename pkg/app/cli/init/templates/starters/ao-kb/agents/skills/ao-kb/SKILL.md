@@ -18,7 +18,7 @@ Maintain and interrogate a hybrid Knowledge Base: a **4-type Markdown spine** (`
 
 ## Execution Modes: Rhizome-First vs Standalone Fallback
 
-- **Rhizome-first (default when `rzm` is available):** Check readiness (`rzm ao-kb check` or `node .rhizome/modules/ao-kb/scripts/check.mjs`) and run setup, binding-refresh, and indexing commands for the user automatically—users should never need to drop to a terminal. If `check` reports missing/stale bindings, missing `model/**/*.yaml` includes, or `ao_index_inputs_changed` (such as after creating `model/` for the first time in a hybrid vault), load `ao-kb-setup` and run `rzm ao-kb refresh-bindings` + `node .rhizome/modules/ao-kb/bindings/cli.mjs index` yourself (pausing only if interactive `rzm trust` is required). Query with `rzm agent ontology-query`, `rzm agent query-recipe run`, `rzm agent code execute` (read scripts below), and `rzm validate`. Load the `rhizome` skill for sessions, code-mode mechanics, link-safe Markdown moves, and custom experiences.
+- **Rhizome-first (default when `rzm` is available):** For Rhizome-native `model/**/*.yaml` graphs, enabling/updating the `ao-kb` add-on is all that is needed—normal Rhizome indexing (`rzm index`) and live file watching automatically discover `model/**/*.yaml` (and `products/*/model/**/*.yaml`), and Desktop views infer native mode with no `refresh-bindings` or `selection.json` required. Execute setup or indexing commands for the user automatically—users should never need to drop to a terminal. Only load `ao-kb-setup` for initial `ao-kb` installation, legacy toolkit vaults (`.kb/config/vault.md` / `_model/*.yaml` needing `--single true` or `--product <slug>`), or retiring legacy `ao-model.generated.graphql` via `--native true` (pausing only if interactive `rzm trust` is required). Query with `rzm agent ontology-query`, `rzm agent query-recipe run`, `rzm agent code execute` (read scripts below), and `rzm validate`. Load the `rhizome` skill for sessions, code-mode mechanics, link-safe Markdown moves, and custom experiences.
 - **Zero-Rhizome standalone Node fallback (no `rzm` installed or offline):** Run `node .rhizome/modules/ao-kb/scripts/kb-graph.mjs <cmd>` directly against `model/**/*.yaml` and Markdown spine files:
   - Read, traverse & verify: `kb-graph.mjs query`, `kb-graph.mjs traverse`, `kb-graph.mjs cite` (read-only hash calculation/verification), `kb-graph.mjs audit` (`--verify-quotes`, `--packet`, `--packet-only`, `--emit-judge-packet <path>`)
   - Mutate safely: `kb-graph.mjs apply` (auto-computes `quote_hash`), `kb-graph.mjs link`, `kb-graph.mjs supersede`
@@ -43,7 +43,7 @@ Load only the reference for your current goal; add another only when it names it
 | Coordinate parallel subagents, fast vs frontier model roles, and stop rules | `references/orchestration.md` |
 | Coexist with or graduate from `atomic-ai-prompt-toolkit/plugins/ao-kb` vaults | `references/toolkit-compat.md` |
 
-Setup, repair, and native initialization (`rzm ao-kb refresh-bindings --native true`) belong to `ao-kb-setup`. Legacy toolkit `_model/*.yaml` inspection belongs to `ao-kb-rhizome`.
+Installation, legacy toolkit setup (`--single` / `--product`), and optional legacy-to-native graduation (`--native true`) belong to `ao-kb-setup`. Legacy toolkit `_model/*.yaml` inspection belongs to `ao-kb-rhizome`.
 
 ## Built-In Primitives
 

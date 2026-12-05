@@ -12,9 +12,8 @@ import (
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/fileio"
-
+	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"github.com/atomicobject/rhizome/pkg/paths"
-
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"gopkg.in/yaml.v3"
 )
@@ -117,22 +116,47 @@ func findNearestGitRoot(startDir string) string {
 }
 
 // LocalConfigToDefinition converts a LocalConfig to a VaultDefinition,
-// resolving relative paths against the config file's directory.
+// resolving relative paths against the config file's directory and appending
+// any non-hidden structured RECORD source patterns declared by the vault's
+// ontology schema without mutating cfg.
 func LocalConfigToDefinition(configDir string, cfg *LocalConfig) obsidian.VaultDefinition {
 	// The local config format is repo-rooted: includes/excludes stay as authoring
 	// globs and are interpreted by discovery/ignore code relative to Root.
-	def := obsidian.VaultDefinition{
+	includes := append([]string(nil), cfg.Notes.Includes...)
+	if len(includes) == 0 {
+		includes = []string{"**/*.md"}
+	}
+	includes = appendUniquePatterns(includes, ontoschema.LoadAutomaticRecordIncludes(configDir))
+
+	return obsidian.VaultDefinition{
 		Root:     configDir,
-		Includes: cfg.Notes.Includes,
-		Excludes: cfg.Notes.Excludes,
+		Includes: includes,
+		Excludes: append([]string(nil), cfg.Notes.Excludes...),
 		Links:    cfg.Notes.Links,
 	}
+}
 
-	if len(def.Includes) == 0 {
-		def.Includes = []string{"**/*.md"}
+func appendUniquePatterns(base, extra []string) []string {
+	if len(extra) == 0 {
+		return base
 	}
-
-	return def
+	seen := make(map[string]struct{}, len(base)+len(extra))
+	for _, p := range base {
+		seen[filepath.ToSlash(strings.TrimSpace(p))] = struct{}{}
+	}
+	out := append([]string(nil), base...)
+	for _, p := range extra {
+		norm := filepath.ToSlash(strings.TrimSpace(p))
+		if norm == "" {
+			continue
+		}
+		if _, exists := seen[norm]; exists {
+			continue
+		}
+		seen[norm] = struct{}{}
+		out = append(out, p)
+	}
+	return out
 }
 
 // LoadDefinitionFromPath attempts to load a VaultDefinition from a directory

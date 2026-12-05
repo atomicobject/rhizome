@@ -62,12 +62,14 @@ export function LogTab({
   k,
   decisions,
   nativeDecisions = [],
+  inactiveNativeDecisions = [],
   logs,
   logged,
 }: {
   k: Shared;
   decisions: Claim[];
   nativeDecisions?: KbClaimRow[];
+  inactiveNativeDecisions?: KbClaimRow[];
   logs: Data["logs"];
   logged: Set<string>;
 }) {
@@ -76,10 +78,14 @@ export function LogTab({
   const log = logs
     .flatMap((file) => file.entries.map((entry, index) => ({ ...entry, path: file.path, index })))
     .sort((a, b) => b.date.localeCompare(a.date));
-  const sortedNative = [...nativeDecisions].sort((a, b) =>
-    String(b.decidedOn ?? "").localeCompare(String(a.decidedOn ?? "")) ||
-    String(a.aoId ?? a.id ?? "").localeCompare(String(b.aoId ?? b.id ?? "")),
-  );
+  const sortNative = (rows: KbClaimRow[]) =>
+    [...rows].sort(
+      (a, b) =>
+        String(b.decidedOn ?? "").localeCompare(String(a.decidedOn ?? "")) ||
+        String(a.aoId ?? a.id ?? "").localeCompare(String(b.aoId ?? b.id ?? "")),
+    );
+  const sortedNative = sortNative(nativeDecisions);
+  const sortedInactiveNative = sortNative(inactiveNativeDecisions);
   const totalLogged = log.length + sortedNative.length;
   const logPath = (claim: Claim) => {
     const [product, ...others] = claim.products.filter((name) => name !== "*");
@@ -214,6 +220,43 @@ export function LogTab({
           </ul>
         )}
       </Section>
+      {sortedInactiveNative.length > 0 && (
+        <details className="ak-fold">
+          <summary>
+            Superseded &amp; inactive decisions ({sortedInactiveNative.length})
+          </summary>
+          <ul className="ak-d-rows" style={{ marginTop: 10 }}>
+            {sortedInactiveNative.map((dec) => {
+              const id = String(dec.aoId ?? dec.id ?? dec.notePath ?? "");
+              return (
+                <li key={`inactive:${id}`}>
+                  <div className="ak-d-rh">
+                    <span className="ak-d-b">
+                      {dec.ref?.notePath && dec.ref.kind ? (
+                        <NodeLink node={dec.ref as ViewNodeRef} className="link-title">
+                          {dec.headline || dec.title || id}
+                        </NodeLink>
+                      ) : (
+                        dec.headline || dec.title || id
+                      )}{" "}
+                      <span className="ak-tag ak-tag-muted">{dec.status || "inactive"}</span>
+                    </span>
+                    <span className="ak-d-muted">
+                      {dec.decidedOn ? day(dec.decidedOn) : "Date not recorded"} ·{" "}
+                      <span className="ak-mrow-id">{id}</span>
+                    </span>
+                  </div>
+                  {dec.statement && (
+                    <p className="ak-d-sub">
+                      <Linked k={k} text={dec.statement} />
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      )}
       {showUnloggedSection && (
         <Section
           title="Decision claims not yet logged"

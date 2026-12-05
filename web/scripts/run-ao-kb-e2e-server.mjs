@@ -295,22 +295,20 @@ claims:
     subjects: [comp-web]
     objects: [clm-tension-retry-queue]
     evidence: [audit-notes]
+  - id: clm-dec-legacy-cron
+    kind: decision
+    predicate: chooses
+    headline: Poll legacy cron every 60 seconds for failed intakes
+    statement: Superseded polling approach replaced by the Guided Increment dead-letter UI.
+    status: superseded
+    decidedOn: "2026-11-10"
+    subjects: [comp-web]
 `,
   );
 
-  process.env.RZM = rzm;
-
-  const nativeRefresh = spawnSync(
-    process.execPath,
-    [path.join(vault, ".rhizome/modules/ao-kb/bindings/cli.mjs"), "refresh-bindings", "--native"],
-    {
-      cwd: vault,
-      env: { ...process.env, ...goEnv, RZM: rzm },
-      stdio: "inherit",
-    },
-  );
-
-  if (nativeRefresh.status !== 0) process.exit(nativeRefresh.status ?? 1);
+  // Zero-ceremony native vault: no refresh-bindings, no selection.json, and no
+  // manual model/**/*.yaml in notes.includes. Plain `rzm index` automatically
+  // discovers static RECORD paths from modeling.graphql and views infer native mode.
 } else {
   // Each schema-8 fixture's checked AO intermediate, captured by the starter's adapter.
   const INTERMEDIATES = {

@@ -42,9 +42,11 @@ test("Native Home, Decisions, System, Curation, and Trace render unified YAML mo
   await expect(view.getByText("team-only", { exact: true }).first()).toBeVisible();
   await expect(view.getByText("Plan the approach")).toBeVisible();
 
-  // Switch to Decision log: active decided approach appears with deciders & reopening condition, no decisions.md nag.
+  // Switch to Decision log: active decided approach appears with deciders & reopening condition,
+  // superseded decision stays out of active list and sits inside the collapsed inactive fold.
   await decisionTabs.nth(1).click();
   await expect(page).toHaveURL(/tab=log/);
+  await expect(decisionTabs.nth(1)).toContainText("1");
   await expect(
     view.getByText("Ship a Guided Increment intake form for ops review before automating retries"),
   ).toBeVisible();
@@ -53,6 +55,19 @@ test("Native Home, Decisions, System, Curation, and Trace render unified YAML mo
     view.getByText("Manual review volume exceeds 20 failed intakes per week."),
   ).toBeVisible();
   await expect(view.getByText("Decision claims not yet logged")).toHaveCount(0);
+
+  const inactiveFold = view.locator("details.ak-fold", {
+    hasText: "Superseded & inactive decisions (1)",
+  });
+
+  await expect(inactiveFold).toBeVisible();
+  await expect(
+    view.getByText("Poll legacy cron every 60 seconds for failed intakes"),
+  ).not.toBeVisible();
+  await inactiveFold.locator("summary").click();
+  await expect(
+    inactiveFold.getByText("Poll legacy cron every 60 seconds for failed intakes"),
+  ).toBeVisible();
 
   // 3. System: native model renders cleanly with 2 lean tabs (Map + Overview).
   await page.goto(area("system"));
