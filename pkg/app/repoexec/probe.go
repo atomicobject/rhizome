@@ -3,13 +3,16 @@ package repoexec
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 	"time"
 
+	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	"github.com/atomicobject/rhizome/pkg/hiddencommand"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
 
 // Probe runs a bounded informational command with repository re-delegation
@@ -58,4 +61,30 @@ func Version(ctx context.Context, target, cwd string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("selected executable did not report a Rhizome version")
+}
+
+// ProbeIdentity queries a Rhizome executable's structured build identity via
+// `version --json`, falling back to `--version` for older binaries (treated as
+// release channel because older dev builds did not advertise channel metadata).
+func ProbeIdentity(ctx context.Context, target, cwd string) (version.BuildIdentity, error) {
+	if out, err := Probe(ctx, target, cwd, "version", "--json"); err == nil {
+		var id version.BuildIdentity
+		if json.Unmarshal([]byte(strings.TrimSpace(out)), &id) == nil && strings.TrimSpace(id.Version) != "" {
+			id.Version = strings.TrimSpace(id.Version)
+			id.Channel = version.NormalizedChannel(id.Channel)
+			if id.BuildID == "" {
+				id.BuildID = appruntime.BuildID(id.Version, target)
+			}
+			return id, nil
+		}
+	}
+	v, err := Version(ctx, target, cwd)
+	if err != nil {
+		return version.BuildIdentity{}, err
+	}
+	return version.BuildIdentity{
+		Version: v,
+		Channel: "release",
+		BuildID: appruntime.BuildID(v, target),
+	}, nil
 }

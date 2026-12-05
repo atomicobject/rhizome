@@ -78,6 +78,8 @@ choice. Both flags are repeatable; omitted decisions remain pending.`,
 				Search:            commandOptions.initSearch,
 				RefreshDocs:       commandOptions.initRefreshDocs,
 				DecisionSnapshot:  commandOptions.initDecisionSnapshot,
+				PlanDigest:        commandOptions.initPlanDigest,
+				AllowDowngrade:    commandOptions.initAllowDowngrade,
 				Take:              commandOptions.initTake,
 				Keep:              commandOptions.initKeep,
 				IncludeIgnored:    commandOptions.initIncludeIgnored,
@@ -173,6 +175,10 @@ func runInitJSON(out io.Writer, opts initactions.RunOptions, err error) error {
 		failure.Error.Code, failure.Error.Message = "setup_failed", err.Error()
 		if errors.Is(err, initactions.ErrNotFirstRun) {
 			failure.Error.Code = "not_first_run"
+		} else if errors.Is(err, initactions.ErrDowngradeBlocked) {
+			failure.Error.Code = "downgrade_blocked"
+		} else if errors.Is(err, initactions.ErrPlanStale) || errors.Is(err, initactions.ErrDecisionsChanged) {
+			failure.Error.Code = "plan_stale"
 		}
 		doc, failed = failure, true
 	}
@@ -208,6 +214,8 @@ func (commandOptions *initInvocationOptions) registerInitCommands(initCmd, rootC
 	initCmd.Flags().StringVar(&commandOptions.initHooks, "hooks", "", "agent hooks that deliver add-on context, such as compounding shards: on or off (default off)")
 	initCmd.Flags().StringVar(&commandOptions.initSearch, "search", "", "semantic search provider: voyage (default), openai, ollama, or off")
 	initCmd.Flags().StringVar(&commandOptions.initDecisionSnapshot, "decision-snapshot", "", "require the file decisions from the reviewed --check --json plan")
+	initCmd.Flags().StringVar(&commandOptions.initPlanDigest, "plan-digest", "", "require the complete planned writes and writer build from the reviewed --check --json plan")
+	initCmd.Flags().BoolVar(&commandOptions.initAllowDowngrade, "allow-downgrade", false, "allow overwriting Rhizome files written by a newer build")
 	initCmd.Flags().StringArrayVar(&commandOptions.initTake, "take", nil, "use Rhizome's version for a pending file decision (repeatable)")
 	initCmd.Flags().StringArrayVar(&commandOptions.initKeep, "keep", nil, "keep a pending file decision and remember it (repeatable)")
 	initCmd.Flags().BoolVar(&commandOptions.initRefreshDocs, "refresh-docs", false, "offer Rhizome's latest versions of the starter docs your team owns")

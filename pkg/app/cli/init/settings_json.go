@@ -33,6 +33,9 @@ func (r *initRun) settingsPlan(s setup) (SetupPlan, error) {
 		return SetupPlan{}, err
 	}
 	provider, ready := currentSearch(r, plan.setup)
+	writer := currentInitWriter()
+	writes := r.settingsWrites(plan)
+	writes.PlanDigest = computePlanDigest(plan, writer)
 	doc := SetupPlan{
 		Schema:              SetupSchema,
 		Root:                root,
@@ -46,8 +49,9 @@ func (r *initRun) settingsPlan(s setup) (SetupPlan, error) {
 		Search:              r.searchOptions(firstRunOutcome{provider: provider, ready: ready}),
 		IgnoredRepositories: []IgnoredRepository{},
 		Pin:                 pinVersion(cfg),
+		Writer:              &writer,
 		HooksBlocked:        hooksBlockedReason(plan.res),
-		Writes:              r.settingsWrites(plan),
+		Writes:              writes,
 	}
 	// The current provider's readiness counts its saved settings, such as a
 	// remote Ollama endpoint.

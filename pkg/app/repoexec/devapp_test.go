@@ -132,10 +132,13 @@ func TestIsSourceRootRequiresTheCheckoutRoot(t *testing.T) {
 	require.False(t, IsSourceRoot(t.TempDir()))
 }
 
-func TestManagedPinDispatchesToExactMatchingDevAppWithoutBootstrap(t *testing.T) {
+func TestManagedPinDoesNotSilentlyDispatchToDevAppWithoutOverride(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell stub")
 	}
+	cleanup := SetOverrideStoreForTesting(OverrideStore{Dir: t.TempDir()})
+	defer cleanup()
+
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("rhizome:\n  version: v0.54.0\n"), 0o644))
@@ -146,27 +149,23 @@ func TestManagedPinDispatchesToExactMatchingDevAppWithoutBootstrap(t *testing.T)
 
 	release := writeExecutable(t, filepath.Join(t.TempDir(), "rzm-release"))
 
-	// Missing repo-local binary delegates to the exact-matching Dev app binary.
+	// Without an explicit local override, a managed release pin bootstraps the
+	// pinned release rather than silently substituting a dev binary that shares
+	// the same base version string.
 	decision := DecisionFor([]string{"search", "hello"}, root, release)
 	require.NoError(t, decision.Err)
-	require.False(t, decision.Bootstrap)
-	require.True(t, decision.Delegate)
-	require.Equal(t, devApp, decision.Target)
+	require.True(t, decision.Bootstrap)
+	require.False(t, decision.Delegate)
+	require.Equal(t, "v0.54.0", decision.PinnedVersion)
 
-	// Already running on the matching Dev app binary does not re-delegate or bootstrap.
+	// Even when invoked from the Dev app binary, an unoverridden release pin
+	// respects the repository pin instead of pretending to be that release.
 	previous := version.Version
 	version.Version = "v0.54.0"
 	t.Cleanup(func() { version.Version = previous })
 	self := DecisionFor([]string{"search", "hello"}, root, devApp)
 	require.NoError(t, self.Err)
-	require.False(t, self.Bootstrap)
+	require.True(t, self.Bootstrap)
 	require.False(t, self.Delegate)
-
-	// A different pinned version still bootstraps rather than running the wrong Dev app version.
-	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("rhizome:\n  version: v0.53.0\n"), 0o644))
-	mismatch := DecisionFor([]string{"search", "hello"}, root, release)
-	require.NoError(t, mismatch.Err)
-	require.True(t, mismatch.Bootstrap)
-	require.False(t, mismatch.Delegate)
-	require.Equal(t, "v0.53.0", mismatch.PinnedVersion)
+	require.Equal(t, "v0.54.0", self.PinnedVersion)
 }

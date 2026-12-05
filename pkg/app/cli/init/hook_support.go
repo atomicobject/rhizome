@@ -61,13 +61,22 @@ func selectedBinarySupportsHooks(root string, cfg repoconfig.LocalConfig) error 
 		return err
 	}
 	// A Rhizome source checkout selects its own bin/<os>/rzm even with no
-	// devBinaryDir, so selection decides whether a second binary needs a check.
+	// devBinaryDir, and a user-local override selects its overridden binary
+	// even on an external or unpinned repository.
 	plan, selectErr := repoexec.Select(root, launcher)
 	development := selectErr == nil && plan.Authority == "development"
+	localOverride := selectErr == nil && plan.Authority == "local-override"
+	if localOverride && plan.OverrideMissing && plan.Override != nil {
+		return &repoexec.OverrideMissingError{
+			Checkout: plan.Override.Checkout,
+			Override: *plan.Override,
+			Target:   plan.OverrideTarget,
+		}
+	}
 	// A pin, even one matching this binary, sends hooks to the pinned binary
 	// whatever version the launcher is, so that binary is the one to check.
 	pin := strings.TrimSpace(cfg.Rhizome.Version)
-	if external || !development && strings.TrimSpace(cfg.Rhizome.DevBinaryDir) == "" && pin == "" {
+	if !localOverride && (external || !development && strings.TrimSpace(cfg.Rhizome.DevBinaryDir) == "" && pin == "") {
 		if !guard {
 			return fmt.Errorf("the rzm on PATH (%s) %w, so the before-tool-call entry was not installed; update it with rzm update", launcher, errNoGuard)
 		}

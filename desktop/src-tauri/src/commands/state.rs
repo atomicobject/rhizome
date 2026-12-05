@@ -85,7 +85,59 @@ impl Desktop {
         if let Some(bundled) = bundled.as_deref() {
             library.follow_bundled_executable(bundled);
         }
-        if migrated {
+        let mut needs_save = migrated;
+        if !library.local_overrides_migrated {
+            let mut entries = vec![];
+            for repo in &library.repositories {
+                for (worktree, exe) in &repo.executables {
+                    entries.push(bridge::MigrateOverrideEntry {
+                        folder: worktree.clone(),
+                        executable: exe.clone(),
+                        bundled: repo.bundled_executables.contains(worktree),
+                    });
+                }
+            }
+            if entries.is_empty() {
+                library.local_overrides_migrated = true;
+                needs_save = true;
+            } else if let Ok(response) = bridge::call(
+                &self.directory,
+                Request {
+                    operation: "local-override-migrate",
+                    migrate_overrides: Some(&entries),
+                    ..Request::default()
+                },
+                bridge::TIMEOUT,
+            )
+            .await
+            {
+                let confirmed: std::collections::BTreeSet<String> = response
+                    .get("migrated")
+                    .and_then(|value| value.as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|value| value.as_str().map(String::from))
+                    .collect();
+                if !confirmed.is_empty() {
+                    for repo in &mut library.repositories {
+                        for path in &confirmed {
+                            repo.executables.remove(path);
+                            repo.bundled_executables.remove(path);
+                        }
+                    }
+                    needs_save = true;
+                }
+                if library
+                    .repositories
+                    .iter()
+                    .all(|repo| repo.executables.is_empty())
+                {
+                    library.local_overrides_migrated = true;
+                    needs_save = true;
+                }
+            }
+        }
+        if needs_save {
             self.store(&library)?;
         }
         Ok((guard, library))

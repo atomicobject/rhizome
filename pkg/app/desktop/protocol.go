@@ -46,6 +46,10 @@ type Request struct {
 	Repositories []RepositoryRef `json:"repositories,omitempty"`
 	// ExpectedGeneration guards a portable uninstall against a newer installation.
 	ExpectedGeneration uint64 `json:"expectedGeneration,omitempty"`
+	// Override sets or clears a worktree's user-local executable override.
+	Override *LocalOverrideRequest `json:"override,omitempty"`
+	// MigrateOverrides performs a one-time migration of legacy Tauri library choices.
+	MigrateOverrides []LocalOverrideMigrateEntry `json:"migrateOverrides,omitempty"`
 }
 
 type Problem struct {
@@ -153,6 +157,10 @@ func (s *Service) Handle(ctx context.Context, req Request) Response {
 			response.Result, err = s.PinAdvance(ctx, req.Folder)
 		case "upgrade-plan":
 			response.Result, err = s.UpgradePlan(ctx, req.Folder)
+		case "local-override-set":
+			response.Result, err = s.LocalOverrideSet(ctx, req)
+		case "local-override-migrate":
+			response.Result, err = s.LocalOverrideMigrate(req.MigrateOverrides)
 		default:
 			err = problem("invalid_request", "Unknown desktop bridge operation.")
 		}

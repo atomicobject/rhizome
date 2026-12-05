@@ -36,7 +36,15 @@ func planRule(scope Scope, pattern string) (ScopeRule, bool) {
 	return ScopeRule{}, false
 }
 
+func setTestChannel(t *testing.T, channel string) {
+	t.Helper()
+	prev := version.Channel
+	version.Channel = channel
+	t.Cleanup(func() { version.Channel = prev })
+}
+
 func TestPlanReportsTheRecommendedSetupWithoutWriting(t *testing.T) {
+	setTestChannel(t, "release")
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -152,6 +160,7 @@ func TestPlanFollowsTheChoicesItIsGiven(t *testing.T) {
 }
 
 func TestApplyWritesTheChoicesAndReportsThem(t *testing.T) {
+	setTestChannel(t, "release")
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -254,6 +263,7 @@ func TestASearchKeyFromOptionsRecognizesTheTeamKey(t *testing.T) {
 }
 
 func TestApplyReportsAFailedPinnedInstallWithTheWrittenSetup(t *testing.T) {
+	setTestChannel(t, "release")
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
