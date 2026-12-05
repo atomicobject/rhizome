@@ -5,6 +5,8 @@ description: Install, initialize (standalone Rhizome-native or existing AO KB to
 
 # AO KB setup
 
+Execute these setup, upgrade, binding-refresh, and indexing commands **for the user** via your shell tool—users should never need to drop to a command line to initialize, upgrade, or refresh an AO KB. Pause for human action only when `rzm trust` is needed (trust is interactive; guide the user to approve the trust prompt in Rhizome Desktop or run `rzm trust` once).
+
 Use the repository's Rhizome launcher for every command below. Run from the vault root (the KB root, or the account root for a multi-product KB). This skill handles **two setup paths**:
 - **Standalone Rhizome-native KB (`--native true`)**: No `.kb/config/vault.md`, `_model/*.yaml`, `uv`, or `kb-site` required. Uses the 4-type Markdown spine (`sources/`, `concepts/`, `artifacts/`, optional `assertions/`) plus AI-maintained YAML `RECORD` graphs under `model/**/*.yaml`.
 - **Existing AO KB toolkit vault (`--single true` or `--product <slug>`)**: Connects an existing `atomic-ai-prompt-toolkit/plugins/ao-kb` repository (schemaVersion 8, or 4–7 single-product knowledge-only), keeping AO knowledge/model authoring with `/ao-kb:process`, `/ao-kb:curate`, and `/ao-kb:suggest`. Never run AO ingestion, curation, generation, or publishing during setup.
@@ -13,8 +15,8 @@ Use the repository's Rhizome launcher for every command below. Run from the vaul
 
 For a fresh or standalone Rhizome-native Knowledge Base without `.kb/config/vault.md`:
 
-1. **Install:** `rzm init --add-addon ao-kb` (or `rzm init --addons ao-kb` on first init).
-2. **Trust:** Ask the user to run `rzm trust` once in the repository (interactive; never run it for them). Until then, `node .rhizome/modules/ao-kb/scripts/check.mjs` runs read-only checks.
+1. **Install:** Run `rzm init --add-addon ao-kb` (or `rzm init --addons ao-kb` on first init).
+2. **Trust:** If `rzm ao-kb check` reports the repository is untrusted, ask the user to accept the trust prompt in Rhizome Desktop (or run `rzm trust` once; never run it for them). Until then, `node .rhizome/modules/ao-kb/scripts/check.mjs` runs read-only checks.
 3. **Refresh native bindings:**
    ```bash
    rzm ao-kb refresh-bindings --native true
@@ -26,6 +28,16 @@ For a fresh or standalone Rhizome-native Knowledge Base without `.kb/config/vaul
    rzm ao-kb check
    ```
    Prove the projection with `rzm agent ontology-query --query '{ kbItem(first: 1) { aoId } }'` (or `source(first: 1) { title }`), then hand off modeling/inquiry/ingestion to the `ao-kb` skill.
+
+## Upgrading an Existing Toolkit Vault to the Graph Model
+
+When a user opens an existing toolkit KB and wants the new YAML graph model (`model/**/*.yaml`), skills, and unified Desktop views without using the CLI:
+
+1. **Refresh managed starter assets:** Run `rzm init --add-addon ao-kb` so the vault receives the latest views, scripts, and skills (`ao-kb`, `ao-kb-setup`).
+2. **Pick the binding mode with the user (one question if not already stated):**
+   - **Native mode (lean Desktop views, `ao-kb` skill prompts, no `uv`/`kb-site`):** Run `rzm ao-kb refresh-bindings --native true`. Keeps all Markdown notes (`sources/`, `assertions/`, `concepts/`, `artifacts/`, `.kb/curation/_conflicts.md`) intact, includes `model/**/*.yaml`, and retires `ao-model.generated.graphql` (`_model/*.yaml`).
+   - **Hybrid mode (keep existing `_model/*.yaml` beside `model/**/*.yaml`):** Run `rzm ao-kb refresh-bindings --single true` (or `--product <slug>` for multi-product vaults). When the first `model/*.yaml` file is created later, rerun `rzm ao-kb refresh-bindings` automatically before indexing so `model/**/*.yaml` is appended to `notes.includes`.
+3. **Index and verify:** Run `node .rhizome/modules/ao-kb/bindings/cli.mjs index` and `rzm ao-kb check`, then continue directly with the `ao-kb` skill.
 
 ## Full Setup & Toolkit Vault Steps
 
