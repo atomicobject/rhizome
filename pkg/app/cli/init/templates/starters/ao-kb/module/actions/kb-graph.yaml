@@ -27,12 +27,14 @@ inputs:
   source: {kind: string}
   locator: {kind: string}
   verify-quotes: {kind: bool}
+  model-only: {kind: bool}
   packet: {kind: bool}
   packet-only: {kind: bool}
   emit-judge-packet: {kind: string}
   verbose: {kind: bool}
   limit: {kind: int}
   focus: {kind: string}
+  audience: {kind: string}
 run:
   command: [node, "{module}/scripts/kb-graph.mjs"]
 timeout: 3m

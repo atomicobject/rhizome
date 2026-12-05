@@ -30,7 +30,9 @@ import {
   CANONICAL_PREDICATES,
   buildJudgePacket,
   buildThinIceReport,
+  filterSnapshotForClient,
   inSelectedProductScope,
+  normalizeAudience,
   resolveRecordProductScope,
 } from './lib/modeling-core.mjs';
 import {
@@ -3167,6 +3169,7 @@ export async function auditVaultGraph(
   {
     product = null,
     verifyQuotes = false,
+    modelOnly = false,
     packet = false,
     packetOnly = false,
     emitJudgePacket = null,
@@ -3179,24 +3182,29 @@ export async function auditVaultGraph(
 
   let quoteVerification = null;
   if (verifyQuotes) {
-    quoteVerification = await verifyVaultQuotes(vault.base, { product: vault.selectedProduct });
+    quoteVerification = await verifyVaultQuotes(vault.base, {
+      product: vault.selectedProduct,
+      modelOnly: Boolean(modelOnly),
+    });
     const statusByKey = new Map();
     for (const r of quoteVerification.results) {
       statusByKey.set(`${r.file}|${r.id}`, r);
     }
-    for (const claim of vault.claims) {
-      const hit = statusByKey.get(`${claim.notePath}|${claim.aoId}`);
-      if (hit) {
-        claim.quoteVerified = hit.status === 'verified';
-        claim.quoteVerificationStatus = hit.status;
+    const applyQuoteHit = (record, hit) => {
+      if (!hit) return;
+      if (hit.resolutionStatus === 'unsupported') {
+        record.quoteVerificationStatus = 'unsupported';
+        record.quoteUnsupportedScheme = hit.locatorScheme ?? hit.reason ?? 'unsupported';
+        return;
       }
+      record.quoteVerified = hit.status === 'verified';
+      record.quoteVerificationStatus = hit.status;
+    };
+    for (const claim of vault.claims) {
+      applyQuoteHit(claim, statusByKey.get(`${claim.notePath}|${claim.aoId}`));
     }
     for (const assertion of vault.assertions) {
-      const hit = statusByKey.get(`${assertion.notePath}|${assertion.aoId}`);
-      if (hit) {
-        assertion.quoteVerified = hit.status === 'verified';
-        assertion.quoteVerificationStatus = hit.status;
-      }
+      applyQuoteHit(assertion, statusByKey.get(`${assertion.notePath}|${assertion.aoId}`));
     }
   }
 
@@ -3254,20 +3262,55 @@ export async function auditVaultGraph(
     truncatedRoots: unreadableFiles.map((u) => u.path),
   };
 
+  const normalizedAudience = normalizeAudience(audience);
+  const clientFilter =
+    normalizedAudience === 'client'
+      ? filterSnapshotForClient(snapshot, {
+          selectedProduct: vault.selectedProduct,
+          registeredProducts: vault.registeredProducts,
+        })
+      : null;
+  const auditSnapshot = clientFilter ? clientFilter.snapshot : snapshot;
+  const restrictedIds = clientFilter ? clientFilter.restrictedIds : new Set();
+
+  const visibleBrokenReferences =
+    normalizedAudience === 'client'
+      ? brokenReferences.filter(
+          (b) => !restrictedIds.has(b.sourceId) && !restrictedIds.has(b.targetId),
+        )
+      : brokenReferences;
+
+  const visibleQuoteVerification =
+    quoteVerification && normalizedAudience === 'client'
+      ? (() => {
+          const filteredResults = quoteVerification.results.filter(
+            (r) => !restrictedIds.has(r.id) && !restrictedIds.has(r.source),
+          );
+          return {
+            checked: filteredResults.length,
+            verified: filteredResults.filter((r) => r.status === 'verified').length,
+            mismatched: filteredResults.filter((r) => r.status === 'mismatch').length,
+            unresolved: filteredResults.filter((r) => r.status === 'unresolved').length,
+            unverified: filteredResults.filter((r) => r.status === 'unverified').length,
+            results: filteredResults,
+          };
+        })()
+      : quoteVerification;
+
   const scopeFilter = (arr) =>
     vault.selectedProduct && vault.selectedProduct !== '*'
       ? arr.filter((r) => inSelectedProductScope(r, vault.selectedProduct, vault.registeredProducts))
       : arr;
 
-  const scopedItems = scopeFilter(vault.items);
-  const scopedClaims = scopeFilter(vault.claims);
-  const scopedRules = scopeFilter(vault.rules);
-  const scopedAttributes = scopeFilter(vault.attributes);
-  const scopedTransitions = scopeFilter(vault.transitions);
-  const scopedChecks = scopeFilter(vault.checks);
-  const scopedConcepts = scopeFilter(vault.concepts);
+  const scopedItems = scopeFilter(auditSnapshot.items);
+  const scopedClaims = scopeFilter(auditSnapshot.claims);
+  const scopedRules = scopeFilter(auditSnapshot.rules);
+  const scopedAttributes = scopeFilter(auditSnapshot.attributes);
+  const scopedTransitions = scopeFilter(auditSnapshot.transitions);
+  const scopedChecks = scopeFilter(auditSnapshot.checks);
+  const scopedConcepts = scopeFilter(auditSnapshot.concepts);
 
-  const report = buildThinIceReport(snapshot, {
+  const report = buildThinIceReport(auditSnapshot, {
     selectedProduct: vault.selectedProduct,
     registeredProducts: vault.registeredProducts,
   });
@@ -3365,10 +3408,10 @@ export async function auditVaultGraph(
     judgePacket = buildJudgePacket(snapshot, {
       selectedProduct: vault.selectedProduct,
       registeredProducts: vault.registeredProducts,
-      thinIceReport: report,
-      quoteResults: quoteVerification?.results ?? null,
+      thinIceReport: normalizedAudience === 'client' ? undefined : report,
+      quoteResults: visibleQuoteVerification?.results ?? null,
       focus,
-      audience,
+      audience: normalizedAudience,
     });
     judgePacket.incomplete = incomplete;
     judgePacket.unreadableFiles = unreadableFiles;
@@ -3414,14 +3457,14 @@ export async function auditVaultGraph(
     return judgePacket;
   }
 
-  const compactQuoteVerification = quoteVerification
+  const compactQuoteVerification = visibleQuoteVerification
     ? {
-        checked: quoteVerification.checked,
-        verified: quoteVerification.verified,
-        mismatched: quoteVerification.mismatched,
-        unresolved: quoteVerification.unresolved,
-        unverified: quoteVerification.unverified,
-        issues: quoteVerification.results
+        checked: visibleQuoteVerification.checked,
+        verified: visibleQuoteVerification.verified,
+        mismatched: visibleQuoteVerification.mismatched,
+        unresolved: visibleQuoteVerification.unresolved,
+        unverified: visibleQuoteVerification.unverified,
+        issues: visibleQuoteVerification.results
           .filter((r) => r.status !== 'verified')
           .map(({ excerpt: _excerpt, ...rest }) => rest),
       }
@@ -3452,14 +3495,14 @@ export async function auditVaultGraph(
       transitions: scopedTransitions.length,
       checks: scopedChecks.length,
       concepts: scopedConcepts.length,
-      assertions: scopeFilter(vault.assertions).length,
-      sources: scopeFilter(vault.sources).length,
-      artifacts: scopeFilter(vault.artifacts).length,
-      brokenReferences: brokenReferences.length,
+      assertions: scopeFilter(auditSnapshot.assertions).length,
+      sources: scopeFilter(auditSnapshot.sources).length,
+      artifacts: scopeFilter(auditSnapshot.artifacts).length,
+      brokenReferences: visibleBrokenReferences.length,
       unreadableFiles: unreadableFiles.length,
     },
-    brokenReferences,
-    quoteVerification: verbose ? quoteVerification : compactQuoteVerification,
+    brokenReferences: visibleBrokenReferences,
+    quoteVerification: verbose ? visibleQuoteVerification : compactQuoteVerification,
     report: verbose ? report : compactReport,
     layerSummary,
   };
@@ -3524,6 +3567,7 @@ async function main() {
       depth: { type: 'string' },
       direction: { type: 'string' },
       'verify-quotes': { type: 'boolean' },
+      'model-only': { type: 'boolean' },
       packet: { type: 'boolean' },
       'packet-only': { type: 'boolean' },
       'emit-judge-packet': { type: 'string' },
@@ -3662,6 +3706,7 @@ async function main() {
       result = await auditVaultGraph(root, {
         product: opts.product ?? null,
         verifyQuotes: Boolean(opts['verify-quotes'] ?? opts.verifyQuotes),
+        modelOnly: Boolean(opts['model-only'] ?? opts.modelOnly),
         packet: Boolean(opts.packet),
         packetOnly: Boolean(opts['packet-only'] ?? opts.packetOnly),
         emitJudgePacket: opts['emit-judge-packet'] ?? opts.emitJudgePacket ?? null,

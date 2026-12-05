@@ -69,39 +69,49 @@ const ruleFilterArg = ruleFilters.length > 0 ? `filters: [${ruleFilters.join(', 
 const [rulesRes, componentsRes, transitionsRes, checksRes, claimsRes] = await Promise.all([
   paginateRoot(
     'kbRule',
-    'aoId ruleKind title rulebook category severity condition action exception confirmationStatus appliesToSurfaceKinds sourceField targetField codeRefs products notePath ref { ref notePath } appliesToIds sourceSystemIds targetSystemIds',
+    'aoId ruleKind title rulebook category severity condition action exception confirmationStatus appliesToSurfaceKinds sourceField targetField codeRefs sensitivity products notePath ref { ref notePath } appliesToIds sourceSystemIds targetSystemIds',
     ruleFilterArg,
   ),
   paginateRoot(
     'kbItem',
-    'aoId kind subkind name surfaceKind status owner autonomy humanGate products notePath ref { ref notePath } enforcesIds governedByIds',
+    'aoId kind subkind name surfaceKind mode status owner autonomy humanGate sensitivity products notePath ref { ref notePath } enforcesIds governedByIds',
     'filters: [{ field: "kind", op: eq, value: "component" }]',
   ),
   paginateRoot(
     'kbTransition',
-    'aoId transitionKind name guard effect products notePath ref { ref notePath } behaviorIds fromStateIds eventIds toStateIds emittedByIds handledByIds enforcesIds',
+    'aoId transitionKind name guard effect sensitivity products notePath ref { ref notePath } behaviorIds fromStateIds eventIds toStateIds emittedByIds handledByIds enforcesIds',
   ),
   paginateRoot(
     'kbCheck',
-    'aoId checkKind title method graderKind metric targetBar observed score evalStatus latestRun verifiedCommit formalSpecRef products notePath ref { ref notePath } subjectIds verifiesIds',
+    'aoId checkKind title method graderKind metric targetBar observed score evalStatus latestRun verifiedCommit formalSpecRef sensitivity products notePath ref { ref notePath } subjectIds verifiesIds',
   ),
   paginateRoot(
     'kbClaim',
-    'aoId kind subkind headline statement predicate status confidence severity products notePath ref { ref notePath } provenanceSource passageLocator provenanceQuoteHash subjectIds objectIds evidenceIds',
+    'aoId kind subkind headline statement predicate status confidence severity sensitivity products notePath ref { ref notePath } provenanceSource passageLocator provenanceQuoteHash subjectIds objectIds evidenceIds',
   ),
 ]);
 
 const scopeFilter = (rows) =>
   rows.filter((row) => modeling.inSelectedProductScope(row, selectedProduct, registeredProducts));
 
+const audience = modeling.normalizeAudience(args.audience);
+const rawMatrixSnapshot = {
+  rules: scopeFilter(rulesRes.rows),
+  items: scopeFilter(componentsRes.rows),
+  transitions: scopeFilter(transitionsRes.rows),
+  checks: scopeFilter(checksRes.rows),
+  claims: scopeFilter(claimsRes.rows),
+};
+const effectiveMatrixSnapshot =
+  audience === 'client'
+    ? modeling.filterSnapshotForClient(rawMatrixSnapshot, {
+        selectedProduct,
+        registeredProducts,
+      }).snapshot
+    : rawMatrixSnapshot;
+
 const matrix = modeling.buildInvariantCoverageMatrix(
-  {
-    rules: scopeFilter(rulesRes.rows),
-    items: scopeFilter(componentsRes.rows),
-    transitions: scopeFilter(transitionsRes.rows),
-    checks: scopeFilter(checksRes.rows),
-    claims: scopeFilter(claimsRes.rows),
-  },
+  effectiveMatrixSnapshot,
   {
     severity: args.severity,
     ruleKind: args.ruleKind,

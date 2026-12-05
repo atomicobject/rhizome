@@ -58,31 +58,41 @@ async function paginateRoot(root, selection, filterArg = '') {
 const [itemsRes, transitionsRes, rulesRes, checksRes] = await Promise.all([
   paginateRoot(
     'kbItem',
-    'aoId kind subkind name summary status lifecycleStates formalSpecRefs codeRefs products notePath ref { ref notePath } parentIds enforcesIds',
+    'aoId kind subkind name summary status lifecycleStates formalSpecRefs codeRefs sensitivity products notePath ref { ref notePath } parentIds enforcesIds',
   ),
   paginateRoot(
     'kbTransition',
-    'aoId transitionKind name guard effect products notePath ref { ref notePath } behaviorIds fromStateIds eventIds toStateIds emittedByIds handledByIds enforcesIds',
+    'aoId transitionKind name guard effect sensitivity products notePath ref { ref notePath } behaviorIds fromStateIds eventIds toStateIds emittedByIds handledByIds enforcesIds',
   ),
   paginateRoot(
     'kbRule',
-    'aoId ruleKind title rulebook severity confirmationStatus appliesToSurfaceKinds products notePath ref { ref notePath } appliesToIds',
+    'aoId ruleKind title rulebook severity sensitivity confirmationStatus appliesToSurfaceKinds products notePath ref { ref notePath } appliesToIds',
   ),
   paginateRoot(
     'kbCheck',
-    'aoId checkKind title method graderKind metric targetBar observed score evalStatus latestRun verifiedCommit formalSpecRef codeRefs products notePath ref { ref notePath } subjectIds verifiesIds',
+    'aoId checkKind title method graderKind metric targetBar observed score evalStatus latestRun verifiedCommit formalSpecRef codeRefs sensitivity products notePath ref { ref notePath } subjectIds verifiesIds',
   ),
 ]);
 
 const scopeFilter = (rows) =>
   rows.filter((row) => modeling.inSelectedProductScope(row, selectedProduct, registeredProducts));
 
-const graph = modeling.buildBehaviorGraph({
+const audience = modeling.normalizeAudience(args.audience);
+const rawBehaviorSnapshot = {
   items: scopeFilter(itemsRes.rows),
   transitions: scopeFilter(transitionsRes.rows),
   rules: scopeFilter(rulesRes.rows),
   checks: scopeFilter(checksRes.rows),
-});
+};
+const effectiveBehaviorSnapshot =
+  audience === 'client'
+    ? modeling.filterSnapshotForClient(rawBehaviorSnapshot, {
+        selectedProduct,
+        registeredProducts,
+      }).snapshot
+    : rawBehaviorSnapshot;
+
+const graph = modeling.buildBehaviorGraph(effectiveBehaviorSnapshot);
 
 const behaviors = targetBehaviorId
   ? graph.behaviors.filter((b) => b.id === targetBehaviorId)

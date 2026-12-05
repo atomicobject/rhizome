@@ -5,6 +5,8 @@ inputs:
   locator: {kind: string}
   compute: {kind: bool}
   strict: {kind: bool}
+  json: {kind: bool}
+  model-only: {kind: bool}
 run:
   command: [node, "{module}/scripts/verify-quotes.mjs"]
 timeout: 2m

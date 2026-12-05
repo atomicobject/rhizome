@@ -2463,3 +2463,266 @@ test('Windows CI regression: CLI subcommands that do not read stdin exit promptl
   const audited = await runWithOpenStdin(['audit', '--root', root, '--packet-only']);
   assert.ok(audited.authoredSummary.items.some((i) => i.id === 'wf-open-pipe'));
 });
+
+test('PR #207 field-test regressions: client audience strips reads/thin-ice.js report & all reads/*.js, GraphQL reads suppress false NON_MONOTONIC_ORDER, and audit --verify-quotes groups timestamp locators + supports --model-only', async (t) => {
+  // --- Part A: Code-mode reads/*.js (Bug 1 + Bug 2) ---
+  const readsRoot = makeTempVault(t, 'ao-reads-field-fixes-');
+  cpSync(new URL('lib/', readsDir), join(readsRoot, '.rhizome/modules/ao-kb/scripts/reads/lib'), {
+    recursive: true,
+  });
+  cpSync(scriptLibDir, join(readsRoot, '.rhizome/modules/ao-kb/scripts/lib'), { recursive: true });
+  cpSync(viewsLibDir, join(readsRoot, '.rhizome/modules/ao-kb/views/knowledge/lib'), { recursive: true });
+  mkdirSync(join(readsRoot, '.rhizome/modules/ao-kb/bindings'), { recursive: true });
+  writeFileSync(
+    join(readsRoot, '.rhizome/modules/ao-kb/bindings/selection.json'),
+    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
+  );
+
+  const mockData = {
+    kbItem: [
+      { aoId: 'wf-deal', kind: 'workflow', name: 'Deal Flow', notePath: 'model/sales.yaml', products: [] },
+      // Deliberately out of numeric order (order 7 before order 1) to simulate SQLite/title order
+      { aoId: 'step-07', kind: 'step', name: 'Close Deal', order: 7, actor: 'AE', parentIds: ['wf-deal'], handledByIds: ['comp-public'], notePath: 'model/sales.yaml', products: [] },
+      { aoId: 'step-01', kind: 'step', name: 'Capture Lead', order: 1, actor: 'SDR', parentIds: ['wf-deal'], handledByIds: ['comp-public'], notePath: 'model/sales.yaml', products: [] },
+      { aoId: 'comp-public', kind: 'component', name: 'Public CRM API', surfaceKind: 'api', status: 'active', enforcesIds: ['rule-public', 'rule-secret-margin'], notePath: 'model/sales.yaml', products: [] },
+      { aoId: 'comp-secret', kind: 'component', name: 'Internal Margin Engine', surfaceKind: 'api', status: 'active', sensitivity: 'team-only', enforcesIds: ['rule-secret-margin'], notePath: 'model/sales.yaml', products: [] },
+      { aoId: 'beh-secret', kind: 'behavior', name: 'Internal Pricing Protocol', sensitivity: 'internal', notePath: 'model/sales.yaml', products: [] },
+    ],
+    kbClaim: [
+      { aoId: 'cl-ground-1', kind: 'assertion', headline: 'Lead capture confirmed', predicate: 'supports', status: 'active', provenanceSource: 's-pub', subjectIds: ['step-01', 'step-07', 'wf-deal', 'comp-public'], objectIds: [], evidenceIds: [], notePath: 'model/sales.yaml', products: [] },
+      { aoId: 'cl-secret-risk', kind: 'tension', headline: 'Confidential 42% margin floor risk', severity: 'critical', status: 'open', sensitivity: 'team-only', subjectIds: ['comp-secret'], objectIds: ['rule-secret-margin'], evidenceIds: [], notePath: 'model/sales.yaml', products: [] },
+    ],
+    kbRule: [
+      { aoId: 'rule-public', ruleKind: 'invariant', title: 'Public auth required', severity: 'high', appliesToSurfaceKinds: ['api'], appliesToIds: ['comp-public'], notePath: 'model/sales.yaml', products: [] },
+      { aoId: 'rule-secret-margin', ruleKind: 'invariant', title: 'Confidential gross margin floor', severity: 'critical', sensitivity: 'internal', appliesToSurfaceKinds: ['api'], appliesToIds: ['comp-secret'], notePath: 'model/sales.yaml', products: [] },
+    ],
+    kbAttribute: [],
+    kbTransition: [
+      { aoId: 'tr-secret', transitionKind: 'state_transition', name: 'Secret Override', sensitivity: 'leadership', behaviorIds: ['beh-secret'], fromStateIds: [], eventIds: [], toStateIds: [], emittedByIds: [], handledByIds: ['comp-secret'], enforcesIds: ['rule-secret-margin'], notePath: 'model/sales.yaml', products: [] },
+    ],
+    kbCheck: [
+      { aoId: 'chk-public', checkKind: 'integration_test', title: 'Public auth check', evalStatus: 'passing', subjectIds: ['comp-public'], verifiesIds: ['rule-public'], notePath: 'model/sales.yaml', products: [] },
+      { aoId: 'chk-secret', checkKind: 'eval', title: 'Secret margin eval', evalStatus: 'failing', sensitivity: 'confidential', subjectIds: ['comp-secret'], verifiesIds: ['rule-secret-margin'], notePath: 'model/sales.yaml', products: [] },
+    ],
+    assertion: [],
+    concept: [],
+    source: [],
+    artifact: [],
+    conflictRegistry: [],
+  };
+
+  const rzm = {
+    async ontologyQuery({ query }) {
+      if (query.includes('__type(name: "KbGraphRecord")')) {
+        return { ok: true, payload: { data: { __type: { possibleTypes: [] } } } };
+      }
+      const rootMatch = /\br:\s*(\w+)\(([^)]*)\)/.exec(query);
+      if (!rootMatch) return { ok: true, payload: { data: {} } };
+      const rootName = rootMatch[1];
+      const argsStr = rootMatch[2];
+      let rows = [...(mockData[rootName] ?? [])];
+      const kindFilter = /field:\s*"kind",\s*op:\s*eq,\s*value:\s*"([^"]+)"/.exec(argsStr);
+      if (kindFilter) rows = rows.filter((r) => r.kind === kindFilter[1]);
+      const textMatch = /text:\s*"([^"]+)"/.exec(argsStr);
+      if (textMatch) {
+        const needle = textMatch[1].toLowerCase();
+        rows = rows.filter((r) => JSON.stringify(r).toLowerCase().includes(needle));
+      }
+      return {
+        ok: true,
+        payload: {
+          data: { r: rows },
+          extensions: { typedRoots: { r: { status: 'complete', hasMore: false } } },
+        },
+      };
+    },
+  };
+
+  const runRead = async (scriptName, inputObj) => {
+    const code = readFileSync(new URL(scriptName, readsDir), 'utf8');
+    return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
+  };
+
+  const secretTokens = [
+    'comp-secret',
+    'Internal Margin Engine',
+    'beh-secret',
+    'Internal Pricing Protocol',
+    'cl-secret-risk',
+    'Confidential 42% margin floor risk',
+    'rule-secret-margin',
+    'Confidential gross margin floor',
+    'tr-secret',
+    'Secret Override',
+    'chk-secret',
+    'Secret margin eval',
+  ];
+
+  const prevCwd = process.cwd();
+  process.chdir(readsRoot);
+  try {
+    // 1. reads/thin-ice.js with audience: "client" leaks ZERO restricted tokens in EITHER report OR judgePacket!
+    const clientThinIce = await runRead('thin-ice.js', { audience: 'client', focus: 'client signoff' });
+    assert.equal(clientThinIce.judgePacket.meta.audience, 'client');
+    assert.equal(clientThinIce.judgePacket.meta.restrictedOmittedCount, 6);
+    assert.equal(clientThinIce.report.status, 'sound');
+    assert.equal(clientThinIce.report.findings.length, 0);
+    const serializedThinIce = JSON.stringify(clientThinIce);
+    for (const token of secretTokens) {
+      assert.equal(
+        serializedThinIce.includes(token),
+        false,
+        `reads/thin-ice.js client response must not leak "${token}"`,
+      );
+    }
+
+    // 2. reads/workflow-audit.js suppresses false-positive NON_MONOTONIC_ORDER on SQLite order and filters client audience.
+    const wfClient = await runRead('workflow-audit.js', { audience: 'client' });
+    assert.equal(
+      wfClient.flags.some((f) => f.code === 'NON_MONOTONIC_ORDER'),
+      false,
+      'workflow-audit.js must not emit false-positive NON_MONOTONIC_ORDER on GraphQL row order',
+    );
+    assert.deepEqual(
+      wfClient.workflows[0].steps.map((s) => s.id),
+      ['step-01', 'step-07'],
+    );
+    for (const token of secretTokens) {
+      assert.equal(JSON.stringify(wfClient).includes(token), false, `workflow-audit.js client must not leak "${token}"`);
+    }
+
+    // 3. reads/behavior-audit.js, reads/invariant-coverage.js, and reads/inquire.js respect audience: "client".
+    const behClient = await runRead('behavior-audit.js', { audience: 'client' });
+    for (const token of secretTokens) {
+      assert.equal(JSON.stringify(behClient).includes(token), false, `behavior-audit.js client must not leak "${token}"`);
+    }
+
+    const invClient = await runRead('invariant-coverage.js', { audience: 'client' });
+    assert.deepEqual(invClient.rows.map((r) => r.ruleId), ['rule-public']);
+    for (const token of secretTokens) {
+      assert.equal(JSON.stringify(invClient).includes(token), false, `invariant-coverage.js client must not leak "${token}"`);
+    }
+
+    const inqClient = await runRead('inquire.js', { audience: 'client' });
+    for (const token of secretTokens) {
+      assert.equal(JSON.stringify(inqClient).includes(token), false, `inquire.js client must not leak "${token}"`);
+    }
+  } finally {
+    process.chdir(prevCwd);
+  }
+
+  // --- Part B: Standalone kb-graph.mjs audit --verify-quotes with timestamp legacy assertions & --model-only (Bug 3 + Bug 1) ---
+  const vaultRoot = makeTempVault(t, 'ao-kb-audit-field-fixes-');
+  mkdirSync(join(vaultRoot, 'sources/_raw'), { recursive: true });
+  mkdirSync(join(vaultRoot, 'sources'), { recursive: true });
+  mkdirSync(join(vaultRoot, 'assertions'), { recursive: true });
+
+  writeFileSync(join(vaultRoot, 'sources/_raw/spec.txt'), 'Line 1: Public invariant verified.\nLine 2: Stale quote text.\n');
+  writeFileSync(
+    join(vaultRoot, 'sources/spec.md'),
+    '---\nid: "s-spec"\npath: "sources/_raw/spec.txt"\nlocator_scheme: "line"\n---\n# Spec\n',
+  );
+  writeFileSync(
+    join(vaultRoot, 'sources/call.md'),
+    '---\nid: "s-call"\nlocator_scheme: "timestamp"\n---\n# Call Recording\n',
+  );
+
+  // 25 legacy Markdown assertions with timestamp locators
+  for (let i = 0; i < 25; i++) {
+    writeFileSync(
+      join(vaultRoot, `assertions/ts-${String(i).padStart(2, '0')}.md`),
+      [
+        '---',
+        `id: "a-ts-${String(i).padStart(2, '0')}"`,
+        `headline: "Call timestamp observation ${i}"`,
+        'status: "active"',
+        'provenance:',
+        '  source: "s-call"',
+        `  locator: "00:${String(i).padStart(2, '0')}:10-00:${String(i).padStart(2, '0')}:40"`,
+        '---',
+        'Call recording note.',
+        '',
+      ].join('\n'),
+    );
+  }
+  // 1 legacy Markdown assertion with a real text mismatch
+  writeFileSync(
+    join(vaultRoot, 'assertions/real-mismatch.md'),
+    [
+      '---',
+      'id: "a-real-mismatch"',
+      'headline: "Mismatched text quote"',
+      'status: "active"',
+      'provenance:',
+      '  source: "s-spec"',
+      '  locator: "L2-L2"',
+      '  quote_hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"',
+      '---',
+      'Real mismatch.',
+      '',
+    ].join('\n'),
+  );
+
+  await applyModelBatch(vaultRoot, {
+    file: 'model/core.yaml',
+    payload: {
+      items: [
+        { id: 'comp-api', kind: 'component', name: 'Orders API', surfaceKind: 'api', status: 'active' },
+        { id: 'comp-internal', kind: 'component', name: 'Secret Cost Service', surfaceKind: 'api', status: 'active', sensitivity: 'team-only' },
+      ],
+      rules: [
+        { id: 'rule-crit', ruleKind: 'invariant', title: 'No negative totals', severity: 'high', appliesToSurfaceKinds: ['api'] },
+      ],
+      claims: [
+        {
+          id: 'cl-verified-model',
+          kind: 'assertion',
+          headline: 'API spec verified',
+          predicate: 'supports',
+          subjects: ['comp-api'],
+          provenance: { source: 's-spec', locator: 'L1-L1' },
+        },
+        {
+          id: 'cl-viol-crit',
+          kind: 'assertion',
+          headline: 'Negative total observed',
+          predicate: 'violates',
+          subjects: ['comp-api'],
+          objects: ['rule-crit'],
+        },
+      ],
+    },
+  });
+
+  // Full audit --verify-quotes --packet: timestamp assertions collapse into ONE low UNSUPPORTED_LOCATOR_SCHEME!
+  const fullAudit = await auditVaultGraph(vaultRoot, { verifyQuotes: true, packet: true });
+  const unsupportedFindings = fullAudit.report.findings.filter((f) => f.code === 'UNSUPPORTED_LOCATOR_SCHEME');
+  assert.equal(unsupportedFindings.length, 1);
+  assert.equal(unsupportedFindings[0].severity, 'low');
+  assert.equal(unsupportedFindings[0].details.count, 25);
+
+  const unverifiedFindings = fullAudit.report.findings.filter((f) => f.code === 'UNVERIFIED_QUOTE');
+  assert.equal(unverifiedFindings.length, 1);
+  assert.equal(unverifiedFindings[0].subjectRef, 'a-real-mismatch');
+  assert.equal(unverifiedFindings[0].severity, 'high');
+
+  // VIOLATED_INVARIANT sorts FIRST in JudgePacket ahead of UNVERIFIED_QUOTE!
+  assert.equal(fullAudit.judgePacket.deterministicAudit.findings[0].code, 'VIOLATED_INVARIANT');
+
+  // --model-only CLI flag verifies only model/*.yaml quotes
+  const modelOnlyCliOut = execFileSync(
+    process.execPath,
+    [kbGraphScript, 'audit', '--root', vaultRoot, '--verify-quotes', '--model-only'],
+    { encoding: 'utf8' },
+  );
+  const modelOnlyAudit = JSON.parse(modelOnlyCliOut);
+  assert.equal(modelOnlyAudit.quoteVerification.checked, 1);
+  assert.equal(modelOnlyAudit.quoteVerification.verified, 1);
+  assert.equal(modelOnlyAudit.quoteVerification.mismatched, 0);
+
+  // Client audience on standalone auditVaultGraph scrubs restricted tokens from BOTH report and judgePacket!
+  const clientStandalone = await auditVaultGraph(vaultRoot, { verifyQuotes: true, packet: true, audience: 'client' });
+  const serializedStandalone = JSON.stringify(clientStandalone);
+  assert.equal(serializedStandalone.includes('comp-internal'), false);
+  assert.equal(serializedStandalone.includes('Secret Cost Service'), false);
+});

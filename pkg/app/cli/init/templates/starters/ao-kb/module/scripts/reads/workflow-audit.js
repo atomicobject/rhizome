@@ -98,11 +98,23 @@ for (const row of [...workflowsRes.rows, ...stepsRes.rows, ...componentsRes.rows
   if (row.aoId && !itemById.has(row.aoId)) itemById.set(row.aoId, row);
 }
 
-const result = modeling.buildWorkflowSwimlanes({
+const audience = modeling.normalizeAudience(args.audience);
+const rawWorkflowSnapshot = {
   items: [...itemById.values()],
   claims: scopeFilter(claimsRes.rows),
   rules: scopeFilter(rulesRes.rows),
   assertions: scopeFilter(assertionsRes.rows),
+};
+const effectiveWorkflowSnapshot =
+  audience === 'client'
+    ? modeling.filterSnapshotForClient(rawWorkflowSnapshot, {
+        selectedProduct,
+        registeredProducts,
+      }).snapshot
+    : rawWorkflowSnapshot;
+
+const result = modeling.buildWorkflowSwimlanes(effectiveWorkflowSnapshot, {
+  sourceOrderPreserved: false,
 });
 
 const workflows = targetWorkflowId

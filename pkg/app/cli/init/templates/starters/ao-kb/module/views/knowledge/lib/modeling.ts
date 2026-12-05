@@ -387,6 +387,10 @@ export interface WorkflowSwimlane {
   item: KbItemRow;
 }
 
+export interface WorkflowSwimlanesOptions {
+  sourceOrderPreserved?: boolean;
+}
+
 export interface WorkflowSwimlanesResult {
   workflows: WorkflowSwimlane[];
   unassignedSteps: WorkflowStepSummary[];
@@ -482,9 +486,18 @@ export interface SurfaceCoverageCell {
   surfaceKind: string;
   covered: boolean;
   componentIds: string[];
+  plannedComponentIds?: string[];
+  inactiveComponentIds?: string[];
   transitionIds: string[];
   claimIds: string[];
 }
+
+export type InvariantCoverageStatus =
+  | "covered"
+  | "partial"
+  | "planned_only"
+  | "uncovered"
+  | "violated";
 
 export interface InvariantCoverageRow {
   ruleId: string;
@@ -495,9 +508,11 @@ export interface InvariantCoverageRow {
   requiredSurfaces: string[];
   coveredSurfaces: string[];
   missingSurfaces: string[];
-  coverageStatus: "covered" | "partial" | "uncovered" | "violated";
+  coverageStatus: InvariantCoverageStatus;
   unverifiedByChecks: boolean;
   surfaces: Record<string, SurfaceCoverageCell>;
+  activeEnforcers: KbItemRow[];
+  plannedEnforcers: KbItemRow[];
   enforcingComponents: KbItemRow[];
   enforcingTransitions: KbTransitionRow[];
   verifyingChecks: KbCheckRow[];
@@ -512,6 +527,7 @@ export interface InvariantCoverageSummary {
   total: number;
   covered: number;
   partial: number;
+  planned_only: number;
   uncovered: number;
   violated: number;
   unverifiedByChecksCount: number;
@@ -681,6 +697,7 @@ export interface ThinIceOptions {
   selectedProduct?: string | null;
   registeredProducts?: string[];
   pageLimit?: number;
+  sourceOrderPreserved?: boolean;
   invariantMatrixOpts?: InvariantCoverageOptions;
 }
 
@@ -732,7 +749,7 @@ export interface JudgePacket {
       ruleId: string;
       title: string;
       severity: string | null;
-      coverageStatus: "covered" | "partial" | "uncovered" | "violated";
+      coverageStatus: InvariantCoverageStatus;
       missingSurfaces: string[];
       unverifiedByChecks: boolean;
     }>;
@@ -778,6 +795,29 @@ export const CHECK_KINDS: readonly CheckKind[] =
 export const SEVERITY_RANK: Readonly<Record<Severity, number>> =
   core.SEVERITY_RANK as Readonly<Record<Severity, number>>;
 
+export const DIAGNOSTIC_CODE_PRIORITY: Readonly<Record<string, number>> =
+  core.DIAGNOSTIC_CODE_PRIORITY as Readonly<Record<string, number>>;
+
+export const isRestrictedSensitivity: (value: unknown) => boolean =
+  core.isRestrictedSensitivity as (value: unknown) => boolean;
+
+export const normalizeAudience: (value: unknown) => "internal" | "client" =
+  core.normalizeAudience as (value: unknown) => "internal" | "client";
+
+export interface ClientSnapshotFilterResult {
+  snapshot: ThinIceSnapshot;
+  restrictedIds: Set<string>;
+  restrictedOmittedCount: number;
+}
+
+export const filterSnapshotForClient: (
+  snapshot?: ThinIceSnapshot,
+  opts?: ThinIceOptions,
+) => ClientSnapshotFilterResult = core.filterSnapshotForClient as (
+  snapshot?: ThinIceSnapshot,
+  opts?: ThinIceOptions,
+) => ClientSnapshotFilterResult;
+
 export const resolveRecordProductScope: (
   record: KbRecordBase | null | undefined,
   registeredProducts?: string[],
@@ -796,17 +836,23 @@ export const inSelectedProductScope: (
   registeredProducts?: string[],
 ) => boolean;
 
-export const buildWorkflowSwimlanes: (input?: {
-  items?: KbItemRow[];
-  claims?: KbClaimRow[];
-  rules?: KbRuleRow[];
-  assertions?: KbAssertionRow[];
-}) => WorkflowSwimlanesResult = core.buildWorkflowSwimlanes as (input?: {
-  items?: KbItemRow[];
-  claims?: KbClaimRow[];
-  rules?: KbRuleRow[];
-  assertions?: KbAssertionRow[];
-}) => WorkflowSwimlanesResult;
+export const buildWorkflowSwimlanes: (
+  input?: {
+    items?: KbItemRow[];
+    claims?: KbClaimRow[];
+    rules?: KbRuleRow[];
+    assertions?: KbAssertionRow[];
+  },
+  options?: WorkflowSwimlanesOptions,
+) => WorkflowSwimlanesResult = core.buildWorkflowSwimlanes as (
+  input?: {
+    items?: KbItemRow[];
+    claims?: KbClaimRow[];
+    rules?: KbRuleRow[];
+    assertions?: KbAssertionRow[];
+  },
+  options?: WorkflowSwimlanesOptions,
+) => WorkflowSwimlanesResult;
 
 export const buildBehaviorGraph: (input?: {
   items?: KbItemRow[];
@@ -920,6 +966,8 @@ export const INVARIANT_COVERAGE_QUERY = `{
     subkind
     name
     surfaceKind
+    mode
+    status
     enforcesIds
     products
   }
@@ -1776,7 +1824,7 @@ export function useNativeModelSnapshot(
         truncated: incomplete.length > 0,
         truncatedRoots: incomplete.map((r) => r.root),
       },
-      { selectedProduct, registeredProducts },
+      { selectedProduct, registeredProducts, sourceOrderPreserved: false },
     );
     systemMap = thinIce.layers.systemMap;
     hypothesisArena = thinIce.layers.hypothesisArena;

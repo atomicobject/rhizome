@@ -1000,6 +1000,7 @@ export async function computePassageCitation(
       ok: false,
       status: passage.status === 'unresolved' ? 'unresolved' : passage.status,
       reason: passage.reason ?? passage.scheme ?? passage.status,
+      scheme: passage.scheme ?? null,
       source: sourceRef,
       locator: locator ?? null,
     };
@@ -1043,9 +1044,12 @@ export async function verifyVaultQuotes(root, opts = {}) {
     }
   }
 
+  const modelOnly = Boolean(opts.modelOnly);
   const assertionFiles = [];
-  for (const dir of assertionDirs) {
-    assertionFiles.push(...(await walkVaultFiles(base, dir, (rel) => rel.endsWith('.md'))));
+  if (!modelOnly) {
+    for (const dir of assertionDirs) {
+      assertionFiles.push(...(await walkVaultFiles(base, dir, (rel) => rel.endsWith('.md'))));
+    }
   }
   const modelFiles = [];
   for (const dir of modelDirs) {
@@ -1113,6 +1117,8 @@ export async function verifyVaultQuotes(root, opts = {}) {
         source,
         locator,
         status: 'unresolved',
+        resolutionStatus: citation.status ?? 'unresolved',
+        locatorScheme: citation.scheme ?? null,
         reason: citation.reason ?? citation.status,
         expectedHash: expectedHash ?? null,
         actualHash: null,
@@ -1249,6 +1255,8 @@ async function main() {
       locator: { type: 'string' },
       compute: { type: 'boolean' },
       strict: { type: 'boolean' },
+      json: { type: 'boolean' },
+      'model-only': { type: 'boolean' },
     },
   });
   const stdinInput = readStdinJson();
@@ -1282,7 +1290,10 @@ async function main() {
     return;
   }
 
-  const report = await verifyVaultQuotes(root, { product: opts.product ?? null });
+  const report = await verifyVaultQuotes(root, {
+    product: opts.product ?? null,
+    modelOnly: Boolean(opts['model-only'] ?? opts.modelOnly),
+  });
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   if (opts.strict && report.mismatched > 0) {
     process.exitCode = 1;

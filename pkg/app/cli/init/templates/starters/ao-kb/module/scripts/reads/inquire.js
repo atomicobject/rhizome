@@ -62,12 +62,12 @@ const ROOT_SPECS = [
   {
     root: 'source',
     layer: 'markdown',
-    selection: 'aoId name headline abstract kind status recordedDate products path ref { ref notePath }',
+    selection: 'aoId name headline abstract kind status recordedDate sensitivity products path ref { ref notePath }',
   },
   {
     root: 'assertion',
     layer: 'markdown',
-    selection: 'aoId headline abstract kind confidence attestation status priority horizon products path provenanceSource provenanceLocator provenanceQuoteHash ref { ref notePath }',
+    selection: 'aoId headline abstract kind confidence attestation status priority horizon sensitivity products path provenanceSource provenanceLocator provenanceQuoteHash ref { ref notePath }',
   },
   {
     root: 'concept',
@@ -77,22 +77,22 @@ const ROOT_SPECS = [
   {
     root: 'artifact',
     layer: 'markdown',
-    selection: 'aoId name headline abstract status artifactType products path ref { ref notePath }',
+    selection: 'aoId name headline abstract status artifactType sensitivity products path ref { ref notePath }',
   },
   {
     root: 'kbItem',
     layer: 'yaml',
-    selection: `aoId kind subkind name summary surfaceKind order status actor owner autonomy humanGate formalSpecRefs products notePath ref { ref notePath } parentIds handledByIds enforcesIds parent { aoId name kind } handledBy { aoId name kind surfaceKind } enforces { aoId title severity ruleKind }`,
+    selection: `aoId kind subkind name summary surfaceKind order status actor owner autonomy humanGate formalSpecRefs sensitivity products notePath ref { ref notePath } parentIds handledByIds enforcesIds parent { aoId name kind } handledBy { aoId name kind surfaceKind } enforces { aoId title severity ruleKind }`,
   },
   {
     root: 'kbClaim',
     layer: 'yaml',
-    selection: `aoId kind subkind headline statement predicate status confidence attestation severity optionGroup decidedOn deciders observed expected products notePath ref { ref notePath } provenanceSource passageLocator provenanceQuoteHash subjectIds objectIds evidenceIds subjects { ${ENDPOINT_HYDRATE} } objects { ${ENDPOINT_HYDRATE} } evidence { ${ENDPOINT_HYDRATE} }`,
+    selection: `aoId kind subkind headline statement predicate status confidence attestation severity optionGroup decidedOn deciders observed expected sensitivity products notePath ref { ref notePath } provenanceSource passageLocator provenanceQuoteHash subjectIds objectIds evidenceIds subjects { ${ENDPOINT_HYDRATE} } objects { ${ENDPOINT_HYDRATE} } evidence { ${ENDPOINT_HYDRATE} }`,
   },
   {
     root: 'kbRule',
     layer: 'yaml',
-    selection: `aoId ruleKind title rulebook category severity condition action confirmationStatus appliesToSurfaceKinds products notePath ref { ref notePath } appliesToIds appliesTo { ${ENDPOINT_HYDRATE} }`,
+    selection: `aoId ruleKind title rulebook category severity condition action confirmationStatus appliesToSurfaceKinds sensitivity products notePath ref { ref notePath } appliesToIds appliesTo { ${ENDPOINT_HYDRATE} }`,
   },
   {
     root: 'kbAttribute',
@@ -102,12 +102,12 @@ const ROOT_SPECS = [
   {
     root: 'kbTransition',
     layer: 'yaml',
-    selection: `aoId transitionKind name guard effect products notePath ref { ref notePath } behaviorIds fromStateIds eventIds toStateIds enforcesIds behavior { aoId name } fromState { ${ENDPOINT_HYDRATE} } event { ${ENDPOINT_HYDRATE} } toState { ${ENDPOINT_HYDRATE} } enforces { aoId title severity }`,
+    selection: `aoId transitionKind name guard effect sensitivity products notePath ref { ref notePath } behaviorIds fromStateIds eventIds toStateIds enforcesIds behavior { aoId name } fromState { ${ENDPOINT_HYDRATE} } event { ${ENDPOINT_HYDRATE} } toState { ${ENDPOINT_HYDRATE} } enforces { aoId title severity }`,
   },
   {
     root: 'kbCheck',
     layer: 'yaml',
-    selection: `aoId checkKind title method graderKind metric targetBar observed score evalStatus latestRun verifiedCommit formalSpecRef products notePath ref { ref notePath } subjectIds verifiesIds subjects { ${ENDPOINT_HYDRATE} } verifies { ${ENDPOINT_HYDRATE} }`,
+    selection: `aoId checkKind title method graderKind metric targetBar observed score evalStatus latestRun verifiedCommit formalSpecRef sensitivity products notePath ref { ref notePath } subjectIds verifiesIds subjects { ${ENDPOINT_HYDRATE} } verifies { ${ENDPOINT_HYDRATE} }`,
   },
   ...projectGraphRoots.map((root) => ({
     root,
@@ -207,10 +207,41 @@ const queryRoot = async (spec) => {
   };
 };
 
+const audience = modeling.normalizeAudience(args.audience);
+
 // Query in bounded batches of 6.
 const results = [];
 for (let i = 0; i < activeSpecs.length; i += 6) {
   results.push(...(await Promise.all(activeSpecs.slice(i, i + 6).map(queryRoot))));
+}
+
+if (audience === 'client') {
+  const rootToCollection = {
+    source: 'sources',
+    assertion: 'assertions',
+    concept: 'concepts',
+    artifact: 'artifacts',
+    kbItem: 'items',
+    kbClaim: 'claims',
+    kbRule: 'rules',
+    kbAttribute: 'attributes',
+    kbTransition: 'transitions',
+    kbCheck: 'checks',
+  };
+  const snap = {};
+  for (const res of results) {
+    const col = rootToCollection[res.root];
+    if (col) snap[col] = res.rows;
+  }
+  const filtered = modeling.filterSnapshotForClient(snap, { selectedProduct, registeredProducts }).snapshot;
+  for (const res of results) {
+    const col = rootToCollection[res.root];
+    if (col) {
+      res.rows = filtered[col] ?? [];
+    } else {
+      res.rows = res.rows.filter((row) => !modeling.isRestrictedSensitivity(row?.sensitivity));
+    }
+  }
 }
 
 const byRoot = {};

@@ -127,11 +127,14 @@ for (const f of fetched) {
   if (f.truncated) truncatedRoots.push(f.root);
 }
 
+const audience = modeling.normalizeAudience(args.audience);
 const projectRecords = {};
 for (const root of projectGraphRoots) {
   const rows = byRoot[root]?.rows ?? [];
-  projectRecords[root] = rows.filter((row) =>
-    modeling.inSelectedProductScope(row, selectedProduct, registeredProducts),
+  projectRecords[root] = rows.filter(
+    (row) =>
+      modeling.inSelectedProductScope(row, selectedProduct, registeredProducts) &&
+      (audience !== 'client' || !modeling.isRestrictedSensitivity(row?.sensitivity)),
   );
 }
 
@@ -198,17 +201,24 @@ const snapshot = {
   truncatedRoots,
 };
 
-const report = modeling.buildThinIceReport(snapshot, {
+const auditSnapshot =
+  audience === 'client'
+    ? modeling.filterSnapshotForClient(snapshot, { selectedProduct, registeredProducts }).snapshot
+    : snapshot;
+
+const report = modeling.buildThinIceReport(auditSnapshot, {
   selectedProduct,
   registeredProducts,
+  sourceOrderPreserved: false,
 });
 
 const judgePacket = modeling.buildJudgePacket(snapshot, {
   selectedProduct,
   registeredProducts,
-  thinIceReport: report,
+  thinIceReport: audience === 'client' ? undefined : report,
   focus: args.focus ?? args.question ?? null,
-  audience: args.audience ?? null,
+  audience,
+  sourceOrderPreserved: false,
 });
 
 return {

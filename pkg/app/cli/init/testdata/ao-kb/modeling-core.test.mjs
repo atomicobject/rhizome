@@ -11,6 +11,10 @@ import {
   RULE_KINDS,
   CHECK_KINDS,
   SEVERITY_RANK,
+  DIAGNOSTIC_CODE_PRIORITY,
+  isRestrictedSensitivity,
+  normalizeAudience,
+  filterSnapshotForClient,
   resolveRecordProductScope,
   inSelectedProductScope,
   buildWorkflowSwimlanes,
@@ -478,6 +482,7 @@ describe("buildInvariantCoverageMatrix", () => {
       total: 4,
       covered: 1,
       partial: 1,
+      planned_only: 0,
       uncovered: 1,
       violated: 1,
       unverifiedByChecksCount: 3,
@@ -1533,6 +1538,7 @@ describe("buildThinIceReport and buildJudgePacket", () => {
       total: 1,
       covered: 1,
       partial: 0,
+      planned_only: 0,
       uncovered: 0,
       violated: 0,
       unverifiedByChecksCount: 0,
@@ -1583,5 +1589,306 @@ describe("buildThinIceReport and buildJudgePacket", () => {
         `serialized client JudgePacket must not contain restricted token "${secretToken}"`,
       );
     }
+  });
+});
+
+describe("PR #207 field-test regressions (Bugs 1-4)", () => {
+  test("Bug 1: filterSnapshotForClient and normalizeAudience strip restricted records & references for client audiences", () => {
+    assert.equal(normalizeAudience("client"), "client");
+    assert.equal(normalizeAudience("external"), "client");
+    assert.equal(normalizeAudience("public"), "client");
+    assert.equal(normalizeAudience("internal"), "internal");
+    assert.equal(normalizeAudience(null), "internal");
+    assert.equal(isRestrictedSensitivity("team-only"), true);
+    assert.equal(isRestrictedSensitivity("internal"), true);
+    assert.equal(isRestrictedSensitivity("client-ready"), false);
+
+    const snapshot = {
+      items: [
+        { aoId: "comp-pub", kind: "component", name: "Public API", surfaceKind: "api", enforcesIds: ["rule-pub", "rule-priv"] },
+        { aoId: "comp-priv", kind: "component", name: "Secret Engine", surfaceKind: "api", sensitivity: "team-only" },
+      ],
+      rules: [
+        { aoId: "rule-pub", ruleKind: "invariant", title: "Public rule", severity: "high", appliesToSurfaceKinds: ["api"] },
+        { aoId: "rule-priv", ruleKind: "invariant", title: "Secret margin rule", severity: "critical", sensitivity: "internal", appliesToSurfaceKinds: ["api"] },
+      ],
+      claims: [
+        { aoId: "cl-pub", kind: "assertion", predicate: "supports", subjectIds: ["comp-pub"], provenanceSource: "s-pub" },
+        { aoId: "cl-priv", kind: "tension", severity: "high", status: "open", headline: "Internal team conflict", sensitivity: "team-only", subjectIds: ["comp-priv"] },
+      ],
+    };
+
+    const filtered = filterSnapshotForClient(snapshot);
+    assert.equal(filtered.restrictedOmittedCount, 3);
+    assert.equal(filtered.snapshot.items.length, 1);
+    assert.deepEqual(filtered.snapshot.items[0].enforcesIds, ["rule-pub"]);
+
+    const clientReport = buildThinIceReport(filtered.snapshot);
+    const serialized = JSON.stringify(clientReport);
+    for (const secret of ["comp-priv", "Secret Engine", "rule-priv", "Secret margin rule", "cl-priv", "Internal team conflict"]) {
+      assert.equal(serialized.includes(secret), false, `client report must not leak "${secret}"`);
+    }
+  });
+
+  test("Bug 2: sourceOrderPreserved: false suppresses false-positive sequence NON_MONOTONIC_ORDER while keeping missing/duplicate order checks and clean sorting", () => {
+    const items = [
+      { aoId: "wf-sales", kind: "workflow", name: "Sales Intake" },
+      // Delivered in SQLite/title order: step-07 before step-01 before step-03
+      { aoId: "step-07", kind: "step", name: "Close Deal", order: 7, actor: "AE", parentIds: ["wf-sales"] },
+      { aoId: "step-01", kind: "step", name: "Capture Lead", order: 1, actor: "SDR", parentIds: ["wf-sales"] },
+      { aoId: "step-03", kind: "step", name: "Qualify", order: 3, actor: "AE", parentIds: ["wf-sales"] },
+    ];
+    const claims = items
+      .filter((i) => i.kind === "step")
+      .map((s) => ({
+        aoId: `cl-${s.aoId}`,
+        kind: "assertion",
+        predicate: "supports",
+        subjectIds: [s.aoId],
+        provenanceSource: "s-call-1",
+      }));
+
+    // Default (YAML file order preserved): emits NON_MONOTONIC_ORDER because order 1 follows order 7.
+    const yamlOrder = buildWorkflowSwimlanes({ items, claims });
+    assert.ok(
+      yamlOrder.flags.some((f) => f.code === "NON_MONOTONIC_ORDER"),
+      "YAML declaration order must still flag out-of-order steps",
+    );
+
+    // GraphQL / code-mode (sourceOrderPreserved: false): ZERO false-positive NON_MONOTONIC_ORDER.
+    const gqlOrder = buildWorkflowSwimlanes({ items, claims }, { sourceOrderPreserved: false });
+    assert.equal(
+      gqlOrder.flags.some((f) => f.code === "NON_MONOTONIC_ORDER"),
+      false,
+      "GraphQL order must not emit false-positive NON_MONOTONIC_ORDER",
+    );
+    assert.deepEqual(
+      gqlOrder.workflows[0].steps.map((s) => s.id),
+      ["step-01", "step-03", "step-07"],
+    );
+
+    // Threaded through buildThinIceReport as well.
+    const report = buildThinIceReport({ items, claims }, { sourceOrderPreserved: false });
+    assert.equal(report.findings.some((f) => f.code === "NON_MONOTONIC_ORDER"), false);
+
+    // Missing order and duplicate order STILL emit flags even when sourceOrderPreserved: false.
+    const itemsWithDupAndMissing = [
+      ...items,
+      { aoId: "step-03-dup", kind: "step", name: "Duplicate Qualify", order: 3, actor: "AE", parentIds: ["wf-sales"] },
+      { aoId: "step-no-order", kind: "step", name: "Unordered Step", actor: "AE", parentIds: ["wf-sales"] },
+    ];
+    const dupResult = buildWorkflowSwimlanes(
+      { items: itemsWithDupAndMissing, claims },
+      { sourceOrderPreserved: false },
+    );
+    const nonMono = dupResult.flags.filter((f) => f.code === "NON_MONOTONIC_ORDER");
+    assert.equal(nonMono.length, 2, "must still flag duplicate order and missing order");
+    assert.ok(nonMono.some((f) => f.subjectRef === "step-03-dup" && /duplicates order 3/i.test(f.message)));
+    assert.ok(nonMono.some((f) => f.subjectRef === "step-no-order" && /missing numeric order/i.test(f.message)));
+  });
+
+  test("Bug 3: timestamp locator unsupported entries collapse into one low UNSUPPORTED_LOCATOR_SCHEME finding and JudgePacket sorts by diagnostic priority", () => {
+    const timestampAssertions = [];
+    for (let i = 0; i < 80; i++) {
+      timestampAssertions.push({
+        aoId: `a-ts-${String(i).padStart(3, "0")}`,
+        headline: `Legacy call transcript observation ${i}`,
+        status: "active",
+        path: `assertions/ts-${String(i).padStart(3, "0")}.md`,
+        provenanceSource: "s-call-recording",
+        provenanceLocator: `00:${String(i % 60).padStart(2, "0")}:00-00:${String(i % 60).padStart(2, "0")}:30`,
+        quoteVerificationStatus: "unsupported",
+        quoteUnsupportedScheme: "timestamp",
+      });
+    }
+    // Also add a bare timestamp assertion without pre-set quoteVerificationStatus (e.g. from GraphQL read).
+    timestampAssertions.push({
+      aoId: "a-ts-bare",
+      headline: "Bare timestamp locator without quote_hash",
+      status: "active",
+      path: "assertions/ts-bare.md",
+      provenanceSource: "s-call-recording",
+      provenanceLocator: "12:04-12:45",
+    });
+
+    const snapshot = {
+      items: [
+        { aoId: "comp-api", kind: "component", name: "Orders API", surfaceKind: "api" },
+        { aoId: "opt-a", kind: "option", name: "Option A", subkind: "arch" },
+      ],
+      rules: [
+        { aoId: "rule-viol", ruleKind: "invariant", title: "No cross-tenant read", severity: "high", appliesToSurfaceKinds: ["api"] },
+        { aoId: "rule-uncov", ruleKind: "invariant", title: "Idempotent writes", severity: "high", appliesToSurfaceKinds: ["api"] },
+      ],
+      checks: [
+        { aoId: "chk-fail", checkKind: "integration_test", title: "Orders API test", evalStatus: "failing", subjectIds: ["comp-api"] },
+      ],
+      claims: [
+        {
+          aoId: "cl-viol",
+          kind: "assertion",
+          predicate: "violates",
+          subjectIds: ["comp-api"],
+          objectIds: ["rule-viol"],
+          notePath: "model/orders.yaml",
+        },
+        {
+          aoId: "cl-model-bad-quote",
+          kind: "assertion",
+          predicate: "supports",
+          subjectIds: ["comp-api"],
+          provenanceSource: "s-spec",
+          passageLocator: "L1-L2",
+          provenanceQuoteHash: "sha256:bad",
+          quoteVerified: false,
+          quoteVerificationStatus: "mismatch",
+          notePath: "model/orders.yaml",
+        },
+        // Single-speaker concentration (medium)
+        { aoId: "cl-sp-1", kind: "hypothesis", optionGroup: "arch", predicate: "supports", subjectIds: ["opt-a"], provenanceSource: "s-1", provenanceSpeaker: "Alice" },
+        { aoId: "cl-sp-2", kind: "hypothesis", optionGroup: "arch", predicate: "supports", subjectIds: ["opt-a"], provenanceSource: "s-2", provenanceSpeaker: "Alice" },
+      ],
+      assertions: [
+        ...timestampAssertions,
+        {
+          aoId: "a-real-mismatch",
+          headline: "Real text quote mismatch",
+          status: "active",
+          path: "assertions/real-mismatch.md",
+          provenanceSource: "s-doc",
+          provenanceLocator: "L1-L2",
+          provenanceQuoteHash: "sha256:stale",
+          quoteVerified: false,
+          quoteVerificationStatus: "mismatch",
+        },
+      ],
+    };
+
+    const report = buildThinIceReport(snapshot);
+
+    // 81 timestamp assertions collapse into ONE low-severity UNSUPPORTED_LOCATOR_SCHEME finding!
+    const unsupportedFlags = report.findings.filter((f) => f.code === "UNSUPPORTED_LOCATOR_SCHEME");
+    assert.equal(unsupportedFlags.length, 1);
+    assert.equal(unsupportedFlags[0].severity, "low");
+    assert.equal(unsupportedFlags[0].subjectRef, "locator_scheme:timestamp");
+    assert.equal(unsupportedFlags[0].details.count, 81);
+    assert.equal(unsupportedFlags[0].details.samplePaths.length, 10);
+
+    // Only the 2 real quote failures remain UNVERIFIED_QUOTE (high).
+    const unverifiedFlags = report.findings.filter((f) => f.code === "UNVERIFIED_QUOTE");
+    assert.equal(unverifiedFlags.length, 2);
+    assert.deepEqual(
+      unverifiedFlags.map((f) => f.subjectRef),
+      ["cl-model-bad-quote", "a-real-mismatch"],
+      "native model/ UNVERIFIED_QUOTE must sort ahead of legacy Markdown UNVERIFIED_QUOTE",
+    );
+
+    // JudgePacket with tight maxFindings keeps high-value diagnostic findings ahead of UNVERIFIED_QUOTE!
+    const packet = buildJudgePacket(snapshot, { maxFindings: 5 });
+    const topCodes = packet.deterministicAudit.findings.map((f) => f.code);
+    assert.deepEqual(topCodes, [
+      "VIOLATED_INVARIANT",
+      "FAILING_OR_UNRUN_CHECK",
+      "UNCOVERED_INVARIANT",
+      "UNVERIFIED_QUOTE", // native model/
+      "UNVERIFIED_QUOTE", // legacy assertion
+    ]);
+    assert.equal(packet.deterministicAudit.findings[3].subjectRef, "cl-model-bad-quote");
+    assert.equal(packet.deterministicAudit.findings[4].subjectRef, "a-real-mismatch");
+    assert.ok(DIAGNOSTIC_CODE_PRIORITY.VIOLATED_INVARIANT < DIAGNOSTIC_CODE_PRIORITY.UNVERIFIED_QUOTE);
+    assert.ok(DIAGNOSTIC_CODE_PRIORITY.UNVERIFIED_QUOTE < DIAGNOSTIC_CODE_PRIORITY.UNSUPPORTED_LOCATOR_SCHEME);
+  });
+
+  test("Bug 4: buildInvariantCoverageMatrix refuses to credit proposed/planned/paused/deprecated components or standalone declarative transitions as active coverage", () => {
+    const items = [
+      { aoId: "c-api-active", kind: "component", name: "Active API", surfaceKind: "api", status: "active", enforcesIds: ["r-active", "r-partial"] },
+      { aoId: "c-web-proposed", kind: "component", name: "Proposed Web UI", surfaceKind: "web_ui", status: "proposed", enforcesIds: ["r-planned-only", "r-partial"] },
+      { aoId: "c-agent-planned", kind: "component", name: "Planned Agent", surfaceKind: "agent", status: "planned", enforcesIds: ["r-planned-only"] },
+      { aoId: "c-job-paused", kind: "component", name: "Paused Worker", surfaceKind: "background_job", status: "paused", enforcesIds: ["r-paused"] },
+      { aoId: "c-cli-deprecated", kind: "component", name: "Legacy CLI", surfaceKind: "cli", status: "deprecated", enforcesIds: ["r-deprecated"] },
+      { aoId: "c-mcp-tobe", kind: "component", name: "Future MCP", surfaceKind: "mcp_server", mode: "to_be", enforcesIds: ["r-tobe-transition"] },
+    ];
+    const transitions = [
+      // Pure declarative transition with NO active component handling it.
+      { aoId: "tr-declarative", name: "Approve Quote", enforcesIds: ["r-transition-only"] },
+      // Transition handled ONLY by a to_be/proposed component.
+      { aoId: "tr-planned-handler", name: "Agent Dispatch", handledByIds: ["c-mcp-tobe"], enforcesIds: ["r-tobe-transition"] },
+    ];
+    const rules = [
+      { aoId: "r-active", ruleKind: "invariant", title: "Active API auth", severity: "high", appliesToSurfaceKinds: ["api"] },
+      { aoId: "r-planned-only", ruleKind: "invariant", title: "Proposed UI + Agent guardrail", severity: "critical", appliesToSurfaceKinds: ["web_ui", "agent"] },
+      { aoId: "r-partial", ruleKind: "invariant", title: "Active API + Proposed UI", severity: "high", appliesToSurfaceKinds: ["api", "web_ui"] },
+      { aoId: "r-paused", ruleKind: "invariant", title: "Paused worker limit", severity: "high", appliesToSurfaceKinds: ["background_job"] },
+      { aoId: "r-deprecated", ruleKind: "invariant", title: "Deprecated CLI check", severity: "medium", appliesToSurfaceKinds: ["cli"] },
+      { aoId: "r-transition-only", ruleKind: "invariant", title: "Declarative transition only", severity: "high", appliesToSurfaceKinds: ["api"] },
+      { aoId: "r-tobe-transition", ruleKind: "invariant", title: "To-be transition handler", severity: "high", appliesToSurfaceKinds: ["mcp_server"] },
+    ];
+
+    const matrix = buildInvariantCoverageMatrix({ rules, items, transitions });
+    const row = (id) => matrix.rows.find((r) => r.ruleId === id);
+
+    // 1. Active component enforces r-active -> covered
+    assert.equal(row("r-active").coverageStatus, "covered");
+    assert.deepEqual(row("r-active").missingSurfaces, []);
+    assert.deepEqual(row("r-active").activeEnforcers.map((c) => c.aoId), ["c-api-active"]);
+    assert.deepEqual(row("r-active").plannedEnforcers, []);
+
+    // 2. Only proposed/planned components -> planned_only, missingSurfaces retained, emits UNCOVERED_INVARIANT
+    assert.equal(row("r-planned-only").coverageStatus, "planned_only");
+    assert.deepEqual(row("r-planned-only").coveredSurfaces, []);
+    assert.deepEqual(row("r-planned-only").missingSurfaces, ["agent", "web_ui"]);
+    assert.deepEqual(row("r-planned-only").activeEnforcers, []);
+    assert.deepEqual(row("r-planned-only").plannedEnforcers.map((c) => c.aoId), ["c-agent-planned", "c-web-proposed"]);
+    assert.equal(row("r-planned-only").surfaces.web_ui.covered, false);
+    assert.deepEqual(row("r-planned-only").surfaces.web_ui.plannedComponentIds, ["c-web-proposed"]);
+    const plannedFlag = matrix.flags.find((f) => f.code === "UNCOVERED_INVARIANT" && f.subjectRef === "r-planned-only");
+    assert.ok(plannedFlag, "planned_only invariant must emit UNCOVERED_INVARIANT");
+    assert.equal(plannedFlag.details.coverageStatus, "planned_only");
+
+    // 3. Active API + Proposed Web UI -> partial, web_ui stays in missingSurfaces
+    assert.equal(row("r-partial").coverageStatus, "partial");
+    assert.deepEqual(row("r-partial").coveredSurfaces, ["api"]);
+    assert.deepEqual(row("r-partial").missingSurfaces, ["web_ui"]);
+    assert.deepEqual(row("r-partial").activeEnforcers.map((c) => c.aoId), ["c-api-active"]);
+    assert.deepEqual(row("r-partial").plannedEnforcers.map((c) => c.aoId), ["c-web-proposed"]);
+
+    // 4. Paused & deprecated components do NOT count as active coverage -> uncovered
+    assert.equal(row("r-paused").coverageStatus, "uncovered");
+    assert.deepEqual(row("r-paused").missingSurfaces, ["background_job"]);
+    assert.deepEqual(row("r-paused").activeEnforcers, []);
+
+    assert.equal(row("r-deprecated").coverageStatus, "uncovered");
+    assert.deepEqual(row("r-deprecated").missingSurfaces, ["cli"]);
+    assert.deepEqual(row("r-deprecated").activeEnforcers, []);
+
+    // 5. Declarative transition alone does NOT cover api surface -> uncovered
+    assert.equal(row("r-transition-only").coverageStatus, "uncovered");
+    assert.deepEqual(row("r-transition-only").missingSurfaces, ["api"]);
+    assert.deepEqual(row("r-transition-only").activeEnforcers, []);
+
+    // 6. Transition handled by to_be component -> planned_only, NOT covered!
+    assert.equal(row("r-tobe-transition").coverageStatus, "planned_only");
+    assert.deepEqual(row("r-tobe-transition").missingSurfaces, ["mcp_server"]);
+    assert.deepEqual(row("r-tobe-transition").plannedEnforcers.map((c) => c.aoId), ["c-mcp-tobe"]);
+
+    // 7. Standalone declarative transition with ZERO declared surfaces and ZERO active components -> uncovered (not covered!)
+    const noSurfaceMatrix = buildInvariantCoverageMatrix({
+      rules: [{ aoId: "r-bare-tr", ruleKind: "invariant", title: "Bare transition rule", severity: "high" }],
+      items: [],
+      transitions: [{ aoId: "tr-bare", name: "Bare transition", enforcesIds: ["r-bare-tr"] }],
+    });
+    assert.equal(noSurfaceMatrix.rows[0].coverageStatus, "uncovered");
+    assert.ok(noSurfaceMatrix.flags.some((f) => f.code === "UNCOVERED_INVARIANT" && f.subjectRef === "r-bare-tr"));
+
+    // Summary counts all statuses accurately.
+    assert.deepEqual(matrix.summary, {
+      total: 7,
+      covered: 1,
+      partial: 1,
+      planned_only: 2,
+      uncovered: 3,
+      violated: 0,
+      unverifiedByChecksCount: 7,
+    });
   });
 });

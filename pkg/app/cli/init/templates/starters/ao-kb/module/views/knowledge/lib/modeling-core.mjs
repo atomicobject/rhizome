@@ -90,6 +90,60 @@ export const SEVERITY_RANK = Object.freeze({
   low: 1,
 });
 
+export const DIAGNOSTIC_CODE_PRIORITY = Object.freeze({
+  VIOLATED_INVARIANT: 10,
+  FAILING_OR_UNRUN_CHECK: 20,
+  UNCOVERED_INVARIANT: 30,
+  STALE_PROOF: 35,
+  DATA_MODEL_COLLISION: 40,
+  PREMATURE_COMMITMENT: 50,
+  UNRESOLVED_HIGH_TENSION: 60,
+  UNCONSTRAINED_AGENT_OR_MCP: 65,
+  CROSS_PRODUCT_LEAK: 70,
+  UNREADABLE_MODEL_FILE: 72,
+  TRUNCATED_READ: 75,
+  SINGLE_SPEAKER_CONCENTRATION: 80,
+  DUPLICATE_ORIGIN_INFLATION: 90,
+  DUPLICATE_ORIGIN_AMPLIFICATION: 90,
+  UNVERIFIED_QUOTE: 100,
+  CONTESTED_STEP: 110,
+  ORPHAN_BEHAVIOR_NODE: 120,
+  UNLINKED_INVARIANT: 125,
+  MISSING_GUARD_ENFORCEMENT: 130,
+  MISSING_CONTRACT_TARGET: 135,
+  MISSING_PK: 140,
+  MISSING_ACTOR: 145,
+  UNGROUNDED_STEP: 150,
+  UNGROUNDED_DESIGN_NODE: 155,
+  NON_MONOTONIC_ORDER: 160,
+  UNSUPPORTED_LOCATOR_SCHEME: 900,
+});
+
+const PLANNED_COMPONENT_STATUSES = new Set([
+  "proposed",
+  "planned",
+  "draft",
+  "exploratory",
+  "hypothesis",
+]);
+const INACTIVE_COMPONENT_STATUSES = new Set([
+  "proposed",
+  "planned",
+  "paused",
+  "deprecated",
+  "retired",
+  "draft",
+  "archived",
+  "exploratory",
+  "hypothesis",
+  "superseded",
+  "withdrawn",
+  "rejected",
+  "dropped",
+]);
+const TIMESTAMP_LOCATOR_RE = /^\d{1,2}:\d{2}(?::\d{2})?(?:-\d{1,2}:\d{2}(?::\d{2})?)?$/;
+const CLIENT_AUDIENCES = new Set(["client", "external", "public", "client-ready", "client_ready"]);
+
 const BEHAVIOR_NODE_KINDS = new Set(["behavior", "state", "event", "command", "policy"]);
 const CHALLENGING_PREDICATES = new Set([
   "challenges",
@@ -270,9 +324,29 @@ function isOpenStatus(status) {
   return !CLOSED_STATUS_PREFIXES.some((prefix) => s.startsWith(prefix));
 }
 
-function isRestrictedSensitivity(value) {
+export function isRestrictedSensitivity(value) {
   const s = normLower(value);
   return s.length > 0 && RESTRICTED_SENSITIVITIES.has(s);
+}
+
+export function normalizeAudience(value) {
+  const a = normLower(value);
+  return CLIENT_AUDIENCES.has(a) ? "client" : "internal";
+}
+
+function isActiveEnforcingComponent(comp) {
+  if (!comp || typeof comp !== "object") return false;
+  if (normLower(comp.mode) === "to_be") return false;
+  const status = normLower(comp.status);
+  if (status && INACTIVE_COMPONENT_STATUSES.has(status)) return false;
+  return true;
+}
+
+function isPlannedEnforcingComponent(comp) {
+  if (!comp || typeof comp !== "object") return false;
+  if (normLower(comp.mode) === "to_be") return true;
+  const status = normLower(comp.status);
+  return status.length > 0 && PLANNED_COMPONENT_STATUSES.has(status);
 }
 
 function isPassingCheck(check) {
@@ -335,9 +409,29 @@ function makeFlag({ code, severity = "medium", rule, subjectRef, message, eviden
   return flag;
 }
 
+function flagCodePriority(flag) {
+  const code = String(flag?.code ?? "");
+  if (code === "UNVERIFIED_QUOTE") {
+    const storage = normLower(flag?.details?.storage);
+    const np = normalizePath(flag?.details?.notePath ?? "");
+    const isLegacyAssertion =
+      storage === "assertion" ||
+      (!storage &&
+        (np.startsWith("assertions/") ||
+          /\/assertions\//.test(np) ||
+          /^Assertion\b/.test(String(flag?.message ?? ""))));
+    return isLegacyAssertion ? 105 : 100;
+  }
+  return Object.prototype.hasOwnProperty.call(DIAGNOSTIC_CODE_PRIORITY, code)
+    ? DIAGNOSTIC_CODE_PRIORITY[code]
+    : 500;
+}
+
 function compareFlags(a, b) {
   const rankDiff = (SEVERITY_RANK[b.severity] ?? 0) - (SEVERITY_RANK[a.severity] ?? 0);
   if (rankDiff !== 0) return rankDiff;
+  const prioDiff = flagCodePriority(a) - flagCodePriority(b);
+  if (prioDiff !== 0) return prioDiff;
   const codeDiff = String(a.code ?? "").localeCompare(String(b.code ?? ""));
   if (codeDiff !== 0) return codeDiff;
   const subjDiff = String(a.subjectRef ?? "").localeCompare(String(b.subjectRef ?? ""));
@@ -609,7 +703,11 @@ function collectLegacyAssertionTargets(assertion) {
  * - `CONTESTED_STEP`
  * - `NON_MONOTONIC_ORDER`
  */
-export function buildWorkflowSwimlanes({ items = [], claims = [], rules = [], assertions = [] } = {}) {
+export function buildWorkflowSwimlanes(
+  { items = [], claims = [], rules = [], assertions = [] } = {},
+  options = {},
+) {
+  const sourceOrderPreserved = options?.sourceOrderPreserved !== false;
   const itemsById = indexById(items);
   const rulesById = indexById(rules);
   const workflowsList = items
@@ -777,12 +875,15 @@ export function buildWorkflowSwimlanes({ items = [], claims = [], rules = [], as
     const wfId = idOf(wf);
     const authoredSteps = authoredStepsByWorkflow.get(wfId) ?? [];
 
-    // Check NON_MONOTONIC_ORDER on authored sequence before sorting.
+    // Check missing order, duplicate order, and (when sourceOrderPreserved) sequence monotonicity.
+    const orderCheckSteps = sourceOrderPreserved
+      ? authoredSteps
+      : [...authoredSteps].sort((a, b) => idOf(a).localeCompare(idOf(b)));
     const seenOrders = new Map();
     let prevOrder = null;
     let prevStepId = null;
-    const anyHasOrder = authoredSteps.some((s) => typeof s.order === "number" && Number.isFinite(s.order));
-    for (const step of authoredSteps) {
+    const anyHasOrder = orderCheckSteps.some((s) => typeof s.order === "number" && Number.isFinite(s.order));
+    for (const step of orderCheckSteps) {
       const sid = idOf(step);
       const ord = typeof step.order === "number" && Number.isFinite(step.order) ? step.order : null;
       if (ord === null) {
@@ -814,7 +915,7 @@ export function buildWorkflowSwimlanes({ items = [], claims = [], rules = [], as
       } else {
         seenOrders.set(ord, sid);
       }
-      if (prevOrder !== null && ord < prevOrder) {
+      if (sourceOrderPreserved && prevOrder !== null && ord < prevOrder) {
         flags.push(
           makeFlag({
             code: "NON_MONOTONIC_ORDER",
@@ -1408,10 +1509,11 @@ export function buildNativeSystemMap({
 
 /**
  * Computes scoped cross-surface coverage for each `KbRule`:
- * - Maps enforcing components (`enforcesIds`), transitions (`enforcesIds`),
+ * - Maps active enforcing components (`enforcesIds`), transitions (`enforcesIds`),
  *   verifying `KbCheck`s (`verifiesIds`), and `enforces`/`verifies`/`violates` `KbClaim`s.
- * - Produces `coverageStatus`: `"covered" | "partial" | "uncovered" | "violated"`.
- * - Surfaces `missingSurfaces`, `unverifiedByChecks`, and `violatingClaims`.
+ * - Separates active production enforcers from planned/proposed/paused/deprecated components.
+ * - Produces `coverageStatus`: `"covered" | "partial" | "planned_only" | "uncovered" | "violated"`.
+ * - Surfaces `missingSurfaces`, `activeEnforcers`, `plannedEnforcers`, `unverifiedByChecks`, and `violatingClaims`.
  */
 export function buildInvariantCoverageMatrix(
   { rules = [], items = [], transitions = [], checks = [], claims = [] } = {},
@@ -1422,11 +1524,12 @@ export function buildInvariantCoverageMatrix(
   const rulebookFilter = opts.rulebook ? normLower(opts.rulebook) : null;
 
   const components = items.filter((i) => normLower(i?.kind) === "component");
+  const activeComponents = components.filter((c) => isActiveEnforcingComponent(c));
   const componentsById = indexById(components);
   const activeSurfaces = uniqueSorted(
     opts.surfaceKinds
       ? listOfStrings(opts.surfaceKinds)
-      : components.map((c) => c.surfaceKind || c.subkind).filter(Boolean),
+      : activeComponents.map((c) => c.surfaceKind || c.subkind).filter(Boolean),
   );
 
   // Pre-index enforcing components, enforcing transitions, verifying checks, and rule claims.
@@ -1489,6 +1592,7 @@ export function buildInvariantCoverageMatrix(
     total: filteredRules.length,
     covered: 0,
     partial: 0,
+    planned_only: 0,
     uncovered: 0,
     violated: 0,
     unverifiedByChecksCount: 0,
@@ -1515,7 +1619,10 @@ export function buildInvariantCoverageMatrix(
     const verifyingClaims = ruleClaims.filter((c) => normLower(c.predicate) === "verifies");
     const violatingClaims = ruleClaims.filter((c) => normLower(c.predicate) === "violates");
 
-    // Build surface coverage map.
+    const activeEnforcerMap = new Map();
+    const plannedEnforcerMap = new Map();
+
+    // Build surface coverage map: ONLY active components satisfy component surfaces.
     const surfaceMap = new Map();
     const ensureSurface = (s) => {
       if (!surfaceMap.has(s)) {
@@ -1523,6 +1630,8 @@ export function buildInvariantCoverageMatrix(
           surfaceKind: s,
           covered: false,
           componentIds: [],
+          plannedComponentIds: [],
+          inactiveComponentIds: [],
           transitionIds: [],
           claimIds: [],
         });
@@ -1531,11 +1640,36 @@ export function buildInvariantCoverageMatrix(
     };
     for (const s of requiredSurfaces) ensureSurface(s);
 
-    for (const comp of enforcingComponents) {
+    const recordComponentEnforcement = (comp, { transitionId = null, claimId = null } = {}) => {
+      const cid = idOf(comp);
       const sk = comp.surfaceKind || comp.subkind || "unspecified";
       const cell = ensureSurface(sk);
-      cell.covered = true;
-      cell.componentIds.push(idOf(comp));
+      if (isActiveEnforcingComponent(comp)) {
+        cell.covered = true;
+        if (!transitionId && !claimId && !cell.componentIds.includes(cid)) {
+          cell.componentIds.push(cid);
+        }
+        if (transitionId && !cell.transitionIds.includes(transitionId)) {
+          cell.transitionIds.push(transitionId);
+        }
+        if (claimId && !cell.claimIds.includes(claimId)) {
+          cell.claimIds.push(claimId);
+        }
+        activeEnforcerMap.set(cid, comp);
+      } else if (isPlannedEnforcingComponent(comp)) {
+        if (!cell.plannedComponentIds.includes(cid)) {
+          cell.plannedComponentIds.push(cid);
+        }
+        plannedEnforcerMap.set(cid, comp);
+      } else {
+        if (!cell.inactiveComponentIds.includes(cid)) {
+          cell.inactiveComponentIds.push(cid);
+        }
+      }
+    };
+
+    for (const comp of enforcingComponents) {
+      recordComponentEnforcement(comp);
     }
 
     for (const t of enforcingTransitions) {
@@ -1543,17 +1677,14 @@ export function buildInvariantCoverageMatrix(
       const bCell = ensureSurface("behavior");
       bCell.covered = true;
       bCell.transitionIds.push(tId);
-      // If the transition is handled/emitted by a component, credit that component's surface too.
+      // Credit a component surface ONLY when an active handling/emitting component backs this transition.
       for (const cid of [
         ...linkedIds(t, "handledByIds", "handledBy"),
         ...linkedIds(t, "emittedByIds", "emittedBy"),
       ]) {
         const comp = componentsById.get(cid);
         if (comp) {
-          const sk = comp.surfaceKind || comp.subkind || "unspecified";
-          const cell = ensureSurface(sk);
-          cell.covered = true;
-          if (!cell.transitionIds.includes(tId)) cell.transitionIds.push(tId);
+          recordComponentEnforcement(comp, { transitionId: tId });
         }
       }
     }
@@ -1563,13 +1694,17 @@ export function buildInvariantCoverageMatrix(
       for (const sid of linkedIds(claim, "subjectIds", "subjects")) {
         const comp = componentsById.get(sid);
         if (comp) {
-          const sk = comp.surfaceKind || comp.subkind || "unspecified";
-          const cell = ensureSurface(sk);
-          cell.covered = true;
-          if (!cell.claimIds.includes(claimId)) cell.claimIds.push(claimId);
+          recordComponentEnforcement(comp, { claimId });
         }
       }
     }
+
+    const activeEnforcers = [...activeEnforcerMap.values()].sort((a, b) =>
+      idOf(a).localeCompare(idOf(b)),
+    );
+    const plannedEnforcers = [...plannedEnforcerMap.values()].sort((a, b) =>
+      idOf(a).localeCompare(idOf(b)),
+    );
 
     const coveredSurfaces = requiredSurfaces.filter((s) => surfaceMap.get(s)?.covered);
     const missingSurfaces = requiredSurfaces.filter((s) => !surfaceMap.get(s)?.covered);
@@ -1584,16 +1719,19 @@ export function buildInvariantCoverageMatrix(
         coverageStatus = "covered";
       } else if (coveredSurfaces.length > 0) {
         coverageStatus = "partial";
+      } else if (plannedEnforcers.length > 0) {
+        coverageStatus = "planned_only";
       } else {
         coverageStatus = "uncovered";
       }
     } else {
-      const hasAnyEnforcement =
-        enforcingComponents.length > 0 ||
-        enforcingTransitions.length > 0 ||
-        enforcingClaims.length > 0 ||
-        passingChecks.length > 0;
-      coverageStatus = hasAnyEnforcement ? "covered" : "uncovered";
+      if (activeEnforcers.length > 0) {
+        coverageStatus = "covered";
+      } else if (plannedEnforcers.length > 0) {
+        coverageStatus = "planned_only";
+      } else {
+        coverageStatus = "uncovered";
+      }
     }
 
     summary[coverageStatus] += 1;
@@ -1610,7 +1748,11 @@ export function buildInvariantCoverageMatrix(
           details: { missingSurfaces, violatingClaimCount: violatingClaims.length },
         }),
       );
-    } else if (coverageStatus === "uncovered" || coverageStatus === "partial") {
+    } else if (
+      coverageStatus === "uncovered" ||
+      coverageStatus === "partial" ||
+      coverageStatus === "planned_only"
+    ) {
       const ruleSev = normSeverity(rule.severity, "medium");
       flags.push(
         makeFlag({
@@ -1619,14 +1761,26 @@ export function buildInvariantCoverageMatrix(
           rule: "invariant.coverage.all_required_surfaces_enforced",
           subjectRef: ruleId,
           message:
-            missingSurfaces.length > 0
-              ? `Rule "${labelOf(rule)}" is ${coverageStatus}; missing enforcement on surface(s): ${missingSurfaces.join(", ")}.`
-              : `Rule "${labelOf(rule)}" has no enforcing component, transition, or passing verification check.`,
-          evidenceRefs: [
-            ...enforcingComponents.map((c) => idOf(c)),
+            coverageStatus === "planned_only"
+              ? missingSurfaces.length > 0
+                ? `Rule "${labelOf(rule)}" is planned_only (no active enforcement); missing active enforcement on surface(s): ${missingSurfaces.join(", ")}.`
+                : `Rule "${labelOf(rule)}" has only planned/proposed enforcement and zero active production enforcers.`
+              : missingSurfaces.length > 0
+                ? `Rule "${labelOf(rule)}" is ${coverageStatus}; missing enforcement on surface(s): ${missingSurfaces.join(", ")}.`
+                : `Rule "${labelOf(rule)}" has no active enforcing component.`,
+          evidenceRefs: uniqueSorted([
+            ...activeEnforcers.map((c) => idOf(c)),
+            ...plannedEnforcers.map((c) => idOf(c)),
             ...enforcingTransitions.map((t) => idOf(t)),
-          ],
-          details: { coverageStatus, requiredSurfaces, missingSurfaces, unverifiedByChecks },
+          ]),
+          details: {
+            coverageStatus,
+            requiredSurfaces,
+            missingSurfaces,
+            unverifiedByChecks,
+            activeEnforcerIds: activeEnforcers.map((c) => idOf(c)),
+            plannedEnforcerIds: plannedEnforcers.map((c) => idOf(c)),
+          },
         }),
       );
     }
@@ -1648,6 +1802,8 @@ export function buildInvariantCoverageMatrix(
       coverageStatus,
       unverifiedByChecks,
       surfaces,
+      activeEnforcers,
+      plannedEnforcers,
       enforcingComponents,
       enforcingTransitions,
       verifyingChecks,
@@ -2411,7 +2567,10 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
   const conflicts = scopeFilter(rawConflicts);
 
   // 2. Run all 6 layer builders.
-  const workflows = buildWorkflowSwimlanes({ items, claims, rules, assertions });
+  const workflows = buildWorkflowSwimlanes(
+    { items, claims, rules, assertions },
+    { sourceOrderPreserved: opts.sourceOrderPreserved },
+  );
   const behaviors = buildBehaviorGraph({ items, transitions, rules, checks });
   const systemMap = buildNativeSystemMap({ items, claims, rules, checks, attributes });
   const invariantCoverage = buildInvariantCoverageMatrix(
@@ -2466,14 +2625,60 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
     }
   }
 
-  // 4. UNVERIFIED_QUOTE across KbClaims and Markdown Assertions.
+  // 4. UNVERIFIED_QUOTE & grouped UNSUPPORTED_LOCATOR_SCHEME across KbClaims and Markdown Assertions.
+  const unsupportedByScheme = new Map();
+  const detectUnsupportedScheme = (rec, locator) => {
+    const vStatus = normLower(rec.quoteVerificationStatus);
+    const explicit = normLower(rec.quoteUnsupportedScheme ?? rec.locatorScheme);
+    if (vStatus === "unsupported" || vStatus === "unsupported_scheme") {
+      return explicit || "unsupported";
+    }
+    if (explicit === "timestamp" || explicit === "view" || explicit === "review") {
+      return explicit;
+    }
+    const src = typeof rec.provenanceSource === "string" ? rec.provenanceSource.trim() : "";
+    if (src.startsWith("view:")) return "view";
+    if (src.startsWith("review:")) return "review";
+    if (typeof locator === "string" && locator.trim()) {
+      const trimmed = locator.trim();
+      const span = trimmed.includes("::") ? trimmed.slice(trimmed.indexOf("::") + 2).trim() : trimmed;
+      if (TIMESTAMP_LOCATOR_RE.test(span)) return "timestamp";
+    }
+    return null;
+  };
+
   const checkQuoteRecord = (rec, isAssertion) => {
     const rid = idOf(rec);
     const locator = rec.passageLocator ?? rec.provenanceLocator ?? "";
     const quoteHash = rec.provenanceQuoteHash ?? rec.quoteHash ?? "";
     const vStatus = normLower(rec.quoteVerificationStatus);
+    const unsupportedScheme = detectUnsupportedScheme(rec, locator);
 
-    if (rec.quoteVerified === false || vStatus === "mismatch" || vStatus === "failed" || vStatus === "missing_source") {
+    if (unsupportedScheme) {
+      if (!unsupportedByScheme.has(unsupportedScheme)) {
+        unsupportedByScheme.set(unsupportedScheme, []);
+      }
+      unsupportedByScheme.get(unsupportedScheme).push({
+        id: rid,
+        path: pathOf(rec) || rid,
+        isAssertion,
+      });
+      return;
+    }
+
+    const isFailureStatus =
+      vStatus === "mismatch" ||
+      vStatus === "failed" ||
+      vStatus === "missing_source" ||
+      vStatus === "source_missing" ||
+      vStatus === "missing_quote_hash" ||
+      vStatus === "out_of_range" ||
+      vStatus === "parse_error" ||
+      vStatus === "unresolved" ||
+      vStatus === "malformed" ||
+      vStatus === "source-text-missing";
+
+    if (rec.quoteVerified === false || isFailureStatus) {
       flags.push(
         makeFlag({
           code: "UNVERIFIED_QUOTE",
@@ -2482,7 +2687,13 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
           subjectRef: rid,
           message: `${isAssertion ? "Assertion" : "Claim"} "${labelOf(rec)}" failed quote verification (${rec.quoteVerificationStatus || "mismatch"}).`,
           evidenceRefs: listOfStrings(rec.provenanceSource),
-          details: { locator: locator || null, quoteHash: quoteHash || null, status: rec.quoteVerificationStatus ?? "mismatch" },
+          details: {
+            locator: locator || null,
+            quoteHash: quoteHash || null,
+            status: rec.quoteVerificationStatus ?? "mismatch",
+            storage: isAssertion ? "assertion" : "model",
+            notePath: pathOf(rec) || null,
+          },
         }),
       );
       return;
@@ -2497,13 +2708,45 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
           subjectRef: rid,
           message: `${isAssertion ? "Assertion" : "Claim"} "${labelOf(rec)}" cites passage locator "${locator}" without a verified quote_hash.`,
           evidenceRefs: listOfStrings(rec.provenanceSource),
-          details: { locator: locator.trim(), quoteHash: null },
+          details: {
+            locator: locator.trim(),
+            quoteHash: null,
+            storage: isAssertion ? "assertion" : "model",
+            notePath: pathOf(rec) || null,
+          },
         }),
       );
     }
   };
   for (const claim of claims) checkQuoteRecord(claim, false);
   for (const assertion of assertions) checkQuoteRecord(assertion, true);
+
+  for (const [scheme, entries] of [...unsupportedByScheme.entries()].sort((a, b) =>
+    a[0].localeCompare(b[0]),
+  )) {
+    const sortedEntries = [...entries].sort((a, b) => a.id.localeCompare(b.id));
+    const sampleLimit = 10;
+    const sampleIds = sortedEntries.slice(0, sampleLimit).map((e) => e.id);
+    const samplePaths = uniqueSorted(sortedEntries.map((e) => e.path)).slice(0, sampleLimit);
+    flags.push(
+      makeFlag({
+        code: "UNSUPPORTED_LOCATOR_SCHEME",
+        severity: "low",
+        rule: "evidence.quote.unsupported_locator_scheme",
+        subjectRef: `locator_scheme:${scheme}`,
+        message: `${sortedEntries.length} record(s) use unsupported "${scheme}" passage locator scheme (cannot be text-hash verified).`,
+        evidenceRefs: sampleIds,
+        details: {
+          scheme,
+          count: sortedEntries.length,
+          assertionCount: sortedEntries.filter((e) => e.isAssertion).length,
+          claimCount: sortedEntries.filter((e) => !e.isAssertion).length,
+          sampleIds,
+          samplePaths,
+        },
+      }),
+    );
+  }
 
   // 5. UNRESOLVED_HIGH_TENSION across KbClaims and legacy ConflictEntry records.
   for (const claim of claims) {
@@ -2799,6 +3042,58 @@ function stripRestrictedReferences(record, restrictedIds) {
 }
 
 /**
+ * Returns a non-mutating client-safe copy of `snapshot` with all restricted-sensitivity
+ * records removed and all references to restricted record IDs scrubbed from remaining records.
+ * Preserves raw truncation disclosure (`truncatedRoots`).
+ */
+export function filterSnapshotForClient(snapshot = {}, opts = {}) {
+  const requestedSelectedProduct =
+    opts.selectedProduct ?? snapshot.selectedProduct ?? opts.thinIceReport?.selectedProduct ?? null;
+  const registeredProducts = opts.registeredProducts ?? snapshot.registeredProducts ?? [];
+  const filterByProduct = (arr, product) =>
+    product && product !== "*"
+      ? (arr ?? []).filter((r) => inSelectedProductScope(r, product, registeredProducts))
+      : (arr ?? []);
+
+  const restrictedIds = new Set();
+  let restrictedOmittedCount = 0;
+
+  for (const key of SNAPSHOT_COLLECTIONS) {
+    const rawArr = Array.isArray(snapshot[key]) ? snapshot[key] : [];
+    for (const rec of rawArr) {
+      if (!isRestrictedSensitivity(rec?.sensitivity)) continue;
+      const rid = idOf(rec);
+      if (rid) restrictedIds.add(rid);
+      if (typeof rec.aoId === "string" && rec.aoId.trim()) restrictedIds.add(rec.aoId.trim());
+      if (typeof rec.id === "string" && rec.id.trim()) restrictedIds.add(rec.id.trim());
+    }
+    for (const rec of filterByProduct(rawArr, requestedSelectedProduct)) {
+      if (isRestrictedSensitivity(rec?.sensitivity)) {
+        restrictedOmittedCount++;
+      }
+    }
+  }
+
+  const rawTruncatedRoots = extractTruncatedRoots(snapshot, opts);
+  const clientSnapshot = {
+    ...snapshot,
+    truncatedRoots: rawTruncatedRoots,
+  };
+  for (const key of SNAPSHOT_COLLECTIONS) {
+    const rawArr = Array.isArray(snapshot[key]) ? snapshot[key] : [];
+    clientSnapshot[key] = rawArr
+      .filter((rec) => !isRestrictedSensitivity(rec?.sensitivity))
+      .map((rec) => stripRestrictedReferences(rec, restrictedIds));
+  }
+
+  return {
+    snapshot: clientSnapshot,
+    restrictedIds,
+    restrictedOmittedCount,
+  };
+}
+
+/**
  * Builds a bounded, deterministic JSON `JudgePacket` for Stage 2 isolated Agent-as-Judge
  * evaluation, preserving SPEC-0135 R1 separation between authored truth, deterministic
  * audit findings, and explicit truncation bounds.
@@ -2809,7 +3104,7 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
   const maxClaims = opts.maxClaims ?? 60;
   const maxRules = opts.maxRules ?? 40;
   const maxChecks = opts.maxChecks ?? 40;
-  const audience = normLower(opts.audience) === "client" ? "client" : "internal";
+  const audience = normalizeAudience(opts.audience);
 
   const requestedSelectedProduct =
     opts.selectedProduct ?? snapshot.selectedProduct ?? opts.thinIceReport?.selectedProduct ?? null;
@@ -2820,42 +3115,20 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
       ? (arr ?? []).filter((r) => inSelectedProductScope(r, product, registeredProducts))
       : (arr ?? []);
 
-  const restrictedIds = new Set();
+  let restrictedIds = new Set();
   let restrictedOmittedCount = 0;
   let effectiveSnapshot = snapshot;
   let report;
 
   if (audience === "client") {
-    for (const key of SNAPSHOT_COLLECTIONS) {
-      const rawArr = Array.isArray(snapshot[key]) ? snapshot[key] : [];
-      for (const rec of rawArr) {
-        if (!isRestrictedSensitivity(rec?.sensitivity)) continue;
-        const rid = idOf(rec);
-        if (rid) restrictedIds.add(rid);
-        if (typeof rec.aoId === "string" && rec.aoId.trim()) restrictedIds.add(rec.aoId.trim());
-        if (typeof rec.id === "string" && rec.id.trim()) restrictedIds.add(rec.id.trim());
-      }
-      for (const rec of filterByProduct(rawArr, requestedSelectedProduct)) {
-        if (isRestrictedSensitivity(rec?.sensitivity)) {
-          restrictedOmittedCount++;
-        }
-      }
-    }
-
-    // Preserve raw read truncation disclosure even if restricted records are stripped before auditing.
-    const rawTruncatedRoots = extractTruncatedRoots(snapshot, opts);
-    const clientSnapshot = {
-      ...snapshot,
-      truncatedRoots: rawTruncatedRoots,
-    };
-    for (const key of SNAPSHOT_COLLECTIONS) {
-      const rawArr = Array.isArray(snapshot[key]) ? snapshot[key] : [];
-      clientSnapshot[key] = rawArr
-        .filter((rec) => !isRestrictedSensitivity(rec?.sensitivity))
-        .map((rec) => stripRestrictedReferences(rec, restrictedIds));
-    }
-
-    effectiveSnapshot = clientSnapshot;
+    const filtered = filterSnapshotForClient(snapshot, {
+      ...opts,
+      selectedProduct: requestedSelectedProduct,
+      registeredProducts,
+    });
+    effectiveSnapshot = filtered.snapshot;
+    restrictedIds = filtered.restrictedIds;
+    restrictedOmittedCount = filtered.restrictedOmittedCount;
     // Never reuse an unfiltered opts.thinIceReport for client packets; always audit the filtered snapshot.
     report = buildThinIceReport(effectiveSnapshot, {
       ...opts,
@@ -2890,6 +3163,7 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
       visibleFindings.push(f);
     }
   }
+  visibleFindings.sort(compareFlags);
 
   // Prioritize IDs referenced in deterministic findings so bounded packets keep high-signal records.
   const priorityIds = new Set();

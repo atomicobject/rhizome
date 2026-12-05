@@ -76,7 +76,9 @@ function coverageRequest(row: InvariantCoverageRow, isNative: boolean): string {
     asks.push(`resolve active violation(s) (${claims.join(", ")})`);
   }
   if (row.missingSurfaces.length > 0) {
-    asks.push(`add enforcement on missing surface(s): ${row.missingSurfaces.join(", ")}`);
+    asks.push(`add active enforcement on missing surface(s): ${row.missingSurfaces.join(", ")}`);
+  } else if (row.coverageStatus === "planned_only") {
+    asks.push("promote planned enforcement to active production enforcement");
   } else if (row.coverageStatus === "uncovered") {
     asks.push("add enforcement for this rule");
   }
@@ -150,6 +152,33 @@ function CoverageCell({
     return <td>Covered</td>;
   }
 
+  if (cell?.plannedComponentIds?.length) {
+    const componentsById = new Map<string, KbItemRow>(
+      [...row.enforcingComponents, ...(row.plannedEnforcers ?? [])].map((c) => [recordId(c), c]),
+    );
+    const plannedTargets = cell.plannedComponentIds
+      .map((cid) => componentsById.get(cid))
+      .filter((c): c is KbItemRow => Boolean(c));
+    return (
+      <td>
+        <span className="ak-risk text-risk">Planned only</span>
+        {plannedTargets.length > 0 && (
+          <span className="ak-meta">
+            {" "}
+            (
+            {plannedTargets.map((target, index) => (
+              <span key={recordId(target) || index}>
+                {index > 0 && ", "}
+                <RecordLink record={target} />
+              </span>
+            ))}
+            )
+          </span>
+        )}
+      </td>
+    );
+  }
+
   if (row.requiredSurfaces.includes(surface)) {
     return (
       <td>
@@ -213,6 +242,9 @@ function CoverageTable({ matrix, isNative }: { matrix: InvariantCoverageData; is
                     )}
                     {row.violatingClaims.length > 0 && (
                       <span className="ak-tag ak-tag-risk">Violated</span>
+                    )}
+                    {row.coverageStatus === "planned_only" && (
+                      <span className="ak-tag ak-tag-risk">Planned only</span>
                     )}
                     {row.unverifiedByChecks && (
                       <span className="ak-tag">No passing check</span>

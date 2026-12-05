@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  INVARIANT_COVERAGE_QUERY,
   NATIVE_ASSERTION_LIMIT,
   NATIVE_MODEL_SNAPSHOT_QUERY,
   NATIVE_SNAPSHOT_LIMIT,
@@ -9,6 +10,7 @@ import {
   PERSISTED_MODEL_SDL_PATH,
   PERSISTED_SELECTION_PATH,
   VAULT_CONFIG_PATH,
+  buildScopedInvariantCoverage,
   buildThinIceReport,
   isActiveDecisionStatus,
   isInactiveNativeDecisionClaim,
@@ -157,4 +159,40 @@ test("NATIVE_MODEL_SNAPSHOT_QUERY fetches Markdown assertions at NATIVE_ASSERTIO
     false,
     "component grounded by a Markdown assertion via concept must not flag UNGROUNDED_DESIGN_NODE",
   );
+});
+
+test("INVARIANT_COVERAGE_QUERY fetches component status/mode and buildScopedInvariantCoverage flags proposed components as planned_only gaps", () => {
+  assert.match(INVARIANT_COVERAGE_QUERY, /components:\s*kbItem[\s\S]*\bstatus\b/);
+  assert.match(INVARIANT_COVERAGE_QUERY, /components:\s*kbItem[\s\S]*\bmode\b/);
+
+  const scoped = buildScopedInvariantCoverage({
+    kbRule: [
+      {
+        aoId: "rule-future-guard",
+        ruleKind: "invariant",
+        title: "Guardrail only enforced by proposed agent",
+        severity: "critical",
+        appliesToSurfaceKinds: ["agent"],
+      },
+    ],
+    components: [
+      {
+        aoId: "comp-agent-future",
+        kind: "component",
+        name: "Proposed Agent",
+        surfaceKind: "agent",
+        status: "proposed",
+        enforcesIds: ["rule-future-guard"],
+      },
+    ],
+    kbTransition: [],
+    kbCheck: [],
+    kbClaim: [],
+  });
+
+  assert.equal(scoped.gapCount, 1);
+  assert.equal(scoped.data.rows[0].coverageStatus, "planned_only");
+  assert.deepEqual(scoped.data.rows[0].missingSurfaces, ["agent"]);
+  assert.deepEqual(scoped.data.rows[0].activeEnforcers, []);
+  assert.deepEqual(scoped.data.rows[0].plannedEnforcers.map((c) => c.aoId), ["comp-agent-future"]);
 });

@@ -661,3 +661,65 @@ test('S6 Round 3 regression: indented multiline flow lists and fail-closed front
   assert.equal(okAlphaMulti.ok, true);
   assert.match(okAlphaMulti.excerpt, /---/);
 });
+
+test('CLI ergonomic fix: --json is accepted as a no-op flag and --model-only scans only model/*.yaml', async (t) => {
+  const root = makeTempVault(t, 'ao-verify-quotes-json-');
+  mkdirSync(join(root, 'sources/_raw'), { recursive: true });
+  mkdirSync(join(root, 'sources'), { recursive: true });
+  mkdirSync(join(root, 'assertions'), { recursive: true });
+  mkdirSync(join(root, 'model'), { recursive: true });
+
+  writeFileSync(join(root, 'sources/_raw/spec.txt'), 'Line 1: Quote text.\n');
+  writeFileSync(
+    join(root, 'sources/spec.md'),
+    '---\nid: "s-spec"\npath: "sources/_raw/spec.txt"\nlocator_scheme: "line"\n---\n# Spec\n',
+  );
+  writeFileSync(
+    join(root, 'sources/call.md'),
+    '---\nid: "s-call"\nlocator_scheme: "timestamp"\n---\n# Call\n',
+  );
+  const hash1 = computeQuoteHash('Line 1: Quote text.');
+  writeFileSync(
+    join(root, 'assertions/legacy-ts.md'),
+    '---\nid: "a-ts-1"\nprovenance:\n  source: "s-call"\n  locator: "00:01:20-00:01:45"\n---\nTimestamp note.\n',
+  );
+  writeFileSync(
+    join(root, 'model/core.yaml'),
+    [
+      'claims:',
+      '  - id: cl-model-1',
+      '    kind: assertion',
+      '    headline: "Model quote"',
+      '    provenance:',
+      '      source: s-spec',
+      '      locator: L1-L1',
+      `      quote_hash: "${hash1}"`,
+      '',
+    ].join('\n'),
+  );
+
+  // --json is accepted cleanly without Unknown option error
+  const jsonOut = execFileSync(process.execPath, [verifyQuotesScript, '--root', root, '--json'], {
+    encoding: 'utf8',
+  });
+  const parsed = JSON.parse(jsonOut);
+  assert.equal(parsed.checked, 2);
+  assert.equal(parsed.verified, 1);
+  assert.equal(parsed.unresolved, 1);
+  const tsEntry = parsed.results.find((r) => r.id === 'a-ts-1');
+  assert.equal(tsEntry?.status, 'unresolved');
+  assert.equal(tsEntry?.resolutionStatus, 'unsupported');
+  assert.equal(tsEntry?.locatorScheme, 'timestamp');
+
+  // --model-only --json checks only model/*.yaml and skips assertions/*.md
+  const modelOnlyOut = execFileSync(
+    process.execPath,
+    [verifyQuotesScript, '--root', root, '--json', '--model-only'],
+    { encoding: 'utf8' },
+  );
+  const parsedModelOnly = JSON.parse(modelOnlyOut);
+  assert.equal(parsedModelOnly.checked, 1);
+  assert.equal(parsedModelOnly.verified, 1);
+  assert.equal(parsedModelOnly.unresolved, 0);
+  assert.deepEqual(parsedModelOnly.results.map((r) => r.id), ['cl-model-1']);
+});
