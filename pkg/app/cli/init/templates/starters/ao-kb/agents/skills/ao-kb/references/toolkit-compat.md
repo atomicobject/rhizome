@@ -1,6 +1,20 @@
-# Coexistence and Graduation with AO KB Toolkit Vaults
+# Coexistence, Bootstrapping `model/`, and Graduation with Existing KBs
 
-This starter supports **both** standalone Rhizome-native Knowledge Bases (`rzm ao-kb refresh-bindings --native true`) and existing `atomic-ai-prompt-toolkit/plugins/ao-kb` vaults (schemaVersion 4–8, single-product, multi-flat, marked multi-product, and optional `_model/*.yaml` bindings).
+This starter supports **both** standalone Rhizome-native Knowledge Bases (ready immediately after enabling `ao-kb`—no `refresh-bindings`, `.kb/config/vault.md`, or `uv` required) and existing `atomic-ai-prompt-toolkit/plugins/ao-kb` vaults (schemaVersion 4–8, single-product, multi-flat, marked multi-product, and optional `_model/*.yaml` bindings).
+
+## 0. Bootstrap `model/` from an Existing KB (One-Pass Upgrade)
+
+Use this workflow whenever a user gives a short prompt like *"Use `ao-kb` to build `model/` from this KB"* or *"Upgrade this KB with the YAML graph model"*:
+
+1. **Inventory existing spine evidence:** Read the vault's current `sources/`, `assertions/`, `concepts/`, `artifacts/`, and `.kb/curation/_conflicts.md` (via `rzm agent ontology-query` / `reads/inquire.js`, or directly on disk if standalone). Identify the active product scope (`products/<slug>/` if marked multi-product, else root `model/`).
+2. **Model the core layers into topic files under `model/` using `kb-graph.mjs apply`:**
+   - **Workflows & system surfaces (`model/system.yaml` or `model/workflows.yaml`):** Extract core workflows, ordered steps (`kind: step`, `parent`, `order`), key domain entities (`kind: entity`, linked to Markdown `Concept`s via `concept`), and concrete surfaces/components (`kind: component`, explicit `surfaceKind` such as `web_ui`, `api`, `mcp_server`, `worker`, `cli`) with `enforces` links to rules.
+   - **Hard invariants & checks (`model/rules.yaml`):** Extract non-negotiable business rules, constraints, and guardrails as `KbRule` records with explicit `appliesToSurfaceKinds` and `severity`, paired with any verified tests/evals/reconciliations as `KbCheck` records (`verifies: [ruleId]`).
+   - **Risks, opportunities, tensions & active decisions (`model/steering.yaml`):** Capture open project/local risks using `impact because cause` headlines (`kind: risk` or `tension`, tagging `sensitivity: team-only` where internal/client-sensitive), concrete opportunities (`kind: hypothesis`, `subkind: opportunity`), unresolved conflicts/tensions, and active `kind: decision` records with `decidedOn`, `deciders`, `reopeningCondition`, and `evidence` citing real Markdown `Assertion`/`Source` stems or `aoId`s (never invent quotes or IDs; cite real `provenanceSource` + `passageLocator` so `kb-graph.mjs apply` computes valid `quote_hash` values).
+3. **Verify & audit before finishing:**
+   - Run `node .rhizome/modules/ao-kb/scripts/verify-quotes.mjs --strict` and `node .rhizome/modules/ao-kb/scripts/kb-graph.mjs audit` (or `reads/thin-ice.js`) to catch broken references, ungrounded nodes, or invariant coverage gaps.
+   - Run `rzm index` (if `rzm` is available; `model/**/*.yaml` is picked up automatically with no `refresh-bindings` needed).
+4. **Report a concise summary:** List the files created under `model/`, counts by type (`KbItem`, `KbRule`, `KbCheck`, `KbClaim`), any invariant coverage gaps or high-severity risks surfaced, and note clearly what came from existing authored notes versus deterministic audit flags.
 
 ## 1. Seamless Hybrid Coexistence
 

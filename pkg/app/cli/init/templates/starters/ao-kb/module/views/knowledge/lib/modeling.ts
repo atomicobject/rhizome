@@ -1008,17 +1008,21 @@ export const VAULT_CONFIG_PATH = ".kb/config/vault.md";
 
 export interface PersistedProductContext {
   mode: "native" | "toolkit";
+  hasVaultConfig: boolean;
   hasLegacyModelBindings: boolean;
   selectedProduct: string | null;
   registeredProducts: string[];
 }
 
 export function resolveIsNativeMode(
-  context: Pick<PersistedProductContext, "mode" | "hasLegacyModelBindings"> | undefined,
-  hasNativeRecords: boolean,
+  context:
+    | Pick<PersistedProductContext, "mode" | "hasVaultConfig" | "hasLegacyModelBindings">
+    | undefined,
+  _hasNativeRecords = false,
 ): boolean {
-  if (context?.mode === "native") return true;
-  return hasNativeRecords && context?.hasLegacyModelBindings === false;
+  if (!context) return false;
+  if (context.mode === "native") return true;
+  return !context.hasVaultConfig && !context.hasLegacyModelBindings;
 }
 
 const PRODUCT_SLUG_RE = /^[A-Za-z0-9_-]+$/;
@@ -1078,6 +1082,7 @@ export async function readPersistedProductContext(
   if (selection?.mode === "native") {
     return {
       mode: "native",
+      hasVaultConfig: false,
       hasLegacyModelBindings: false,
       selectedProduct: null,
       registeredProducts: [],
@@ -1085,11 +1090,13 @@ export async function readPersistedProductContext(
   }
 
   const selectionProduct = validProductSlug(selection?.product);
-  const [manifestText, modelManifestText, modelSdlText] = await Promise.all([
+  const [manifestText, modelManifestText, modelSdlText, vaultText] = await Promise.all([
     readText(PERSISTED_KNOWLEDGE_MANIFEST_PATH).catch(() => undefined),
     readText(PERSISTED_MODEL_MANIFEST_PATH).catch(() => undefined),
     readText(PERSISTED_MODEL_SDL_PATH).catch(() => undefined),
+    readText(VAULT_CONFIG_PATH).catch(() => undefined),
   ]);
+  const hasVaultConfig = vaultText !== undefined;
 
   let hasLegacyModelBindings = Boolean(modelSdlText && modelSdlText.trim().length > 0);
   if (!hasLegacyModelBindings && modelManifestText) {
@@ -1129,9 +1136,6 @@ export async function readPersistedProductContext(
 
   const manifestProduct = validProductSlug(manifestContext?.product);
   const selectedProduct = selection !== null ? selectionProduct : manifestProduct;
-  const vaultText = selectedProduct
-    ? await readText(VAULT_CONFIG_PATH).catch(() => undefined)
-    : undefined;
 
   const registered = new Set<string>();
   if (Array.isArray(manifestContext?.products)) {
@@ -1140,14 +1144,17 @@ export async function readPersistedProductContext(
       if (slug) registered.add(slug);
     }
   }
-  for (const slug of parseVaultFrontmatterProducts(vaultText)) {
-    registered.add(slug);
+  if (selectedProduct) {
+    for (const slug of parseVaultFrontmatterProducts(vaultText)) {
+      registered.add(slug);
+    }
   }
   if (manifestProduct) registered.add(manifestProduct);
   if (selectionProduct) registered.add(selectionProduct);
 
   return {
     mode: "toolkit",
+    hasVaultConfig,
     hasLegacyModelBindings,
     selectedProduct,
     registeredProducts: [...registered].sort((a, b) => a.localeCompare(b)),
@@ -1360,7 +1367,8 @@ export function useInvariantCoverage(
 // Unified native YAML RECORD snapshot & mode helpers (SPEC-0144 v5 Phase 1b)
 // ---------------------------------------------------------------------------
 
-export const NATIVE_SNAPSHOT_LIMIT = 200;
+export const NATIVE_SNAPSHOT_LIMIT = 1000;
+export const NATIVE_ASSERTION_LIMIT = 5000;
 
 export const NATIVE_MODEL_SNAPSHOT_QUERY = `{
   kbItem(first: ${NATIVE_SNAPSHOT_LIMIT}) {
@@ -1493,7 +1501,7 @@ export const NATIVE_MODEL_SNAPSHOT_QUERY = `{
     verifiesIds
     evidenceIds
   }
-  assertion(first: ${NATIVE_SNAPSHOT_LIMIT}) {
+  assertion(first: ${NATIVE_ASSERTION_LIMIT}) {
     ${COVERAGE_REF}
     aoId
     headline
@@ -1704,21 +1712,6 @@ export function useNativeModelSnapshot(
       : (contextQuery.data?.registeredProducts ?? []);
 
   const raw = query.data;
-  const rootCoverage = raw ? kitBridge.typedRootCoverage(raw) : undefined;
-  const incomplete: CoverageIncompleteRoot[] = raw
-    ? SNAPSHOT_ROOTS.flatMap((root) => {
-        const rows = raw[root] ?? [];
-        const cov = rootCoverage?.[root];
-        if (cov && cov.status && cov.status !== "complete") {
-          return [{ root, status: cov.status, returned: cov.returnedCount ?? rows.length }];
-        }
-        if (rows.length >= NATIVE_SNAPSHOT_LIMIT) {
-          return [{ root, status: "capped", returned: rows.length }];
-        }
-        return [];
-      })
-    : [];
-
   const inScope = <T extends KbRecordBase>(rows: T[] | undefined): T[] =>
     (rows ?? []).filter((rec) =>
       inSelectedProductScope(rec, selectedProduct, registeredProducts),
@@ -1736,6 +1729,23 @@ export function useNativeModelSnapshot(
   const hasNativeRecords =
     items.length + claims.length + rules.length + attributes.length + transitions.length + checks.length > 0;
   const isNative = resolveIsNativeMode(contextQuery.data, hasNativeRecords);
+
+  const rootCoverage = raw ? kitBridge.typedRootCoverage(raw) : undefined;
+  const incomplete: CoverageIncompleteRoot[] = raw
+    ? SNAPSHOT_ROOTS.flatMap((root) => {
+        if (root === "assertion" && !hasNativeRecords) return [];
+        const rows = raw[root] ?? [];
+        const limit = root === "assertion" ? NATIVE_ASSERTION_LIMIT : NATIVE_SNAPSHOT_LIMIT;
+        const cov = rootCoverage?.[root];
+        if (cov && cov.status && cov.status !== "complete") {
+          return [{ root, status: cov.status, returned: cov.returnedCount ?? rows.length }];
+        }
+        if (rows.length >= limit) {
+          return [{ root, status: "capped", returned: rows.length }];
+        }
+        return [];
+      })
+    : [];
 
   const byId = new Map<
     string,

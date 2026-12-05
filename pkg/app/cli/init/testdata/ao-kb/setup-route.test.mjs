@@ -302,8 +302,9 @@ test('native mode initializes, indexes, preserves bare refresh, and stales on mo
   const { root, directory } = await installEmpty(t);
   const { env, log } = await bin(root);
 
-  // Unconfigured directory without .kb/config/vault.md MUST stay blocked and report AO KB root: error.
-  assert.equal((await assess(root)).next, 'blocked');
+  // Standalone native vault without .kb/config/vault.md or selection.json is ready in lifecycle
+  // readiness without refresh-bindings, while toolkit preflight check still notes missing vault.md.
+  assert.equal((await assess(root)).next, 'ready');
   assert.equal(rows(node(root, env, '.rhizome/modules/ao-kb/scripts/check.mjs'))['AO KB root'].status, 'error');
 
   // Mutual exclusivity and non-refresh-bindings rejections.

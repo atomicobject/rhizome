@@ -31,13 +31,14 @@ Load only the reference for your current goal; add another only when it names it
 
 | Goal | Load |
 | --- | --- |
+| Bootstrap or upgrade an existing KB into `model/` (workflows, components, invariants, checks, risks, decisions) | `references/toolkit-compat.md` |
 | Answer cross-layer questions across evidence, workflows, data, rules, and code | `references/inquire.md` |
 | Process raw transcripts, interviews, SQL/CSV exports, or docs into grounded records | `references/ingest.md` |
 | Author or update `KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck` | `references/model.md` |
 | Compare competing options, falsifiers, and open tensions before deciding | `references/hypothesize.md` |
-| Steer execution: capture/resolve risks, frame opportunities, pick a definition strategy, or draft human-curated escalations | `references/steer.md` |
+| Steer execution ("steer our next slice"): capture/resolve risks, frame opportunities, pick a definition strategy, or draft human-curated escalations | `references/steer.md` |
 | Extend the ontology (Tier 1 zero-SDL / Tier 2 10-line SDL) or progressive-disclosure UX | `references/extend.md` |
-| Run deterministic audits + isolated Agent-as-Judge verification (`SOUND`/`THIN_ICE`/`CONTESTED`/`ABSTAIN_TRUNCATED`) | `references/challenge.md` |
+| Audit this KB: run deterministic checks + isolated Agent-as-Judge verification (`SOUND`/`THIN_ICE`/`CONTESTED`/`ABSTAIN_TRUNCATED`) | `references/challenge.md` |
 | Resolve tensions, supersede stale claims, refresh indexes, audit product scope | `references/curate.md` |
 | Write grounded stakeholder briefs, migration specs, or decision memos (`Artifact`) | `references/brief.md` |
 | Coordinate parallel subagents, fast vs frontier model roles, and stop rules | `references/orchestration.md` |
