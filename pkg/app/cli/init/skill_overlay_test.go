@@ -11,7 +11,7 @@ func TestLoadAllSkillTemplatesStripsAgenticEngineeringSlotMarkers(t *testing.T) 
 	skills, err := loadAllSkillTemplates([]string{templateAgenticEngineering})
 	require.NoError(t, err)
 
-	for _, name := range []string{"agentic-engineering", "ingest-transcript"} {
+	for _, name := range []string{"agentic-engineering"} {
 		for _, file := range requireSkillTemplate(t, skills, name).Files {
 			body := string(file.Content)
 			require.NotContains(t, body, "rzm:skill-slot")
@@ -24,7 +24,7 @@ func TestLoadAllSkillTemplatesAppliesComplexDomainOverlays(t *testing.T) {
 	skills, manifest, err := loadAllSkillTemplatesWithReport([]string{templateAgenticEngineering, templateComplexDomain, templateActionItems})
 	require.NoError(t, err)
 
-	for _, name := range []string{"agentic-engineering", "ingest-transcript"} {
+	for _, name := range []string{"agentic-engineering"} {
 		for _, file := range requireSkillTemplate(t, skills, name).Files {
 			body := string(file.Content)
 			require.NotContains(t, body, "rzm:skill-slot")
@@ -56,8 +56,8 @@ func TestLoadAllSkillTemplatesAppliesComplexDomainOverlays(t *testing.T) {
 		"agentic-engineering:scope.additional-context",
 		"agentic-engineering:inputs.additional-context",
 		"agentic-engineering:docs.additional-traceability",
-		"ingest-transcript:source.additional-preflight",
-		"ingest-transcript:synthesis.additional-tracks",
+		"agentic-engineering:source.additional-preflight",
+		"agentic-engineering:synthesis.additional-tracks",
 		"agentic-engineering:integration-map.additional-dimensions",
 		"agentic-engineering:architecture-decisions.additional-checks",
 		"agentic-engineering:context.after-discovery",

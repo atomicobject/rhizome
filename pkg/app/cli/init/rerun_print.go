@@ -266,7 +266,7 @@ func keptYourVersion(paths []string) []string {
 }
 
 // rerunNextSteps lists what to run after a rerun applied changes.
-func rerunNextSteps(plan rerunPlan, report syncReport) [][2]string {
+func rerunNextSteps(plan rerunPlan, report syncReport, removeAddon string) [][2]string {
 	if len(plan.settings) == 0 && len(report.changedPaths()) == 0 && !(plan.accepted && len(plan.suggestions) > 0) {
 		return nil
 	}
@@ -274,7 +274,30 @@ func rerunNextSteps(plan rerunPlan, report syncReport) [][2]string {
 	if selector := starterValidationSelector(report.changedPaths()); selector != "" {
 		steps = append(steps, [2]string{"rzm validate " + selector, "check the updated schema, saved queries, and views"})
 	}
+	if removedLegacyAssessmentSkill(report.Removed) && !containsCSVToken(removeAddon, "legacy-assessment") {
+		steps = append(steps, [2]string{"rzm init --add-addon legacy-assessment", "re-enable the legacy-assessment skills if you use them"})
+	}
 	return steps
+}
+
+func containsCSVToken(raw, target string) bool {
+	for _, part := range strings.Split(raw, ",") {
+		if strings.EqualFold(strings.TrimSpace(part), target) {
+			return true
+		}
+	}
+	return false
+}
+
+func removedLegacyAssessmentSkill(removed []string) bool {
+	for _, p := range removed {
+		for _, skill := range []string{"legacy-codebase-assessor", "assumption-tracker", "client-harness-builder"} {
+			if strings.Contains(p, "/skills/"+skill+"/") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // printNext prints a Next block of commands with aligned descriptions.

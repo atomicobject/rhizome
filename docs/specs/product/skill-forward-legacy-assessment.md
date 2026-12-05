@@ -3,7 +3,7 @@ type: ProductSpec
 id: SPEC-0069
 summary: "Skill-forward legacy codebase assessment workflow: a new `legacy-codebase-assessor` skill orchestrates the four assessment reports + findings synthesis + assessment-vault bootstrap, replacing copy-pasted `rzm agent report` CLI invocations. The companion playbook rewrite reduces user-visible CLI to `rzm init` + `rzm index` and routes everything else through skills."
 spec-status: active
-last-updated: 2026-09-05
+last-updated: 2026-12-04
 aliases:
   - SPEC-0069
   - skill-forward-legacy-assessment
@@ -17,7 +17,7 @@ Today, [`docs/reference/guides/playbook-legacy-codebase-assessment.md`](../../re
 
 CLI commands are for agents, not for end users directly, so guide-style playbooks should be skill-forward (show which skill to invoke) rather than command-forward. The friction was confirmed empirically during EFF-0033's dogfood test on WordPress (`wp-tst`): running three reports manually surfaced two failure modes — session-id juggling and scoping confusion (`--path wp-content` silently excluded all `wp-includes` results) — both of which an orchestrator skill eliminates.
 
-This spec introduces a new `legacy-codebase-assessor` binary-embedded skill that owns the assessment workflow end-to-end, then rewrites the playbook to be skill-forward per Drew's contract. The skill composes with [`client-harness-builder`](../../../pkg/app/cli/init/templates/skills/markdown/client-harness-builder/SKILL.md) and the action-items-backed [`assumption-tracker`](../../../pkg/app/cli/init/templates/starters/action-items/agents/skills/assumption-tracker/SKILL.md) (both from [SPEC-0067](client-engagement-tooling.md)), completing the AO client-engagement skill triad: **assess → flag assumptions → package harness**.
+This spec introduces a new `legacy-codebase-assessor` binary-embedded skill that owns the assessment workflow end-to-end, then rewrites the playbook to be skill-forward per Drew's contract. The skill composes with [`client-harness-builder`](../../../pkg/app/cli/init/templates/starters/legacy-assessment/agents/skills/client-harness-builder/SKILL.md) and the action-items-backed [`assumption-tracker`](../../../pkg/app/cli/init/templates/starters/legacy-assessment/agents/skills/assumption-tracker/SKILL.md) (both from [SPEC-0067](client-engagement-tooling.md)), completing the AO client-engagement skill triad: **assess → flag assumptions → package harness**, installed together via the optional `legacy-assessment` add-on (`rzm init --add-addon legacy-assessment`).
 
 ## Goals
 
@@ -49,8 +49,8 @@ When the codebase is indexed (Steps 1–2 of the playbook done), the engineer sh
 
 #### Acceptance Criteria
 
-- **Skill exists and is binary-embedded**: The skill ships at `pkg/app/cli/init/templates/skills/markdown/legacy-codebase-assessor/SKILL.md` and installs into `.agents/skills/` and `.claude/skills/` after `rzm init` (any starter). `assumption-tracker` joins the installed workflow when the `action-items` starter is enabled.
-  verification:: `rzm init` on a fresh vault produces `legacy-codebase-assessor/SKILL.md` in the agent-skills directories.
+- **Skill exists and is binary-embedded**: The skill ships at `pkg/app/cli/init/templates/starters/legacy-assessment/agents/skills/legacy-codebase-assessor/SKILL.md` and installs into `.agents/skills/` and `.claude/skills/` when enabling the optional `legacy-assessment` add-on (`rzm init --add-addon legacy-assessment`, which also enables `action-items` and installs `assumption-tracker` and `client-harness-builder`).
+  verification:: `rzm init --add-addon legacy-assessment` produces `legacy-codebase-assessor/SKILL.md`, `assumption-tracker/SKILL.md`, and `client-harness-builder/SKILL.md` in the agent-skills directories.
 - **Orchestrates all four reports with one session**: The skill's procedure calls `rzm agent start` once, captures the `sessionId`, then runs `doc_coverage`, `hotspots`, `complexity`, and (when embeddings are available) `code_similarity` against the same session and path scope.
   verification:: Reading the SKILL.md procedure confirms a single `rzm agent start` followed by sequential `rzm agent report` calls all using the same `sessionId`.
 - **Path scope is captured once**: The user provides the target path once at skill invocation; the skill uses it for all four reports. No re-typing.

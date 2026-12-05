@@ -88,9 +88,9 @@ When a team needs a different view, start with the question:
 
 Your agent can inspect the available data, adjust the view definition under `.rhizome/views/`, and validate it. Check the result in the workspace.
 
-For a dashboard or interaction beyond the built-in views, use the `custom-views` skill:
+For a dashboard or interaction beyond the built-in views, use the `rhizome` skill's custom-views reference (`references/custom-views.md`):
 
-> Use custom-views to build a dashboard for our open action items, grouped by assignee. Use the project's existing ActionItem data and verify that edits update the source notes.
+> Use the rhizome skill's custom-views reference to build a dashboard for our open action items, grouped by assignee. Use the project's existing ActionItem data and verify that edits update the source notes.
 
 Custom views can use HTML or React with Rhizome's supplied UI components and data access. They live in the repository, so the team can review and share them. Check both the displayed information and any edits in the real interface.
 

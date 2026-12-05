@@ -245,7 +245,7 @@ This spec governs the Notes workspace shell, configured views, bundled group vie
 ### Documentation
 
 - MUST rewrite `DESIGN.md` (palette, themes, type scale, layout rules, components) and regenerate `.impeccable/design.json`, and update the Barlow line in `PRODUCT.md`'s brand commitments.
-- MUST amend SPEC-0090, SPEC-0113, SPEC-0119, and SPEC-0125 where this spec changes their contracts, and update `desktop/README.md` and the custom-views skill templates.
+- MUST amend SPEC-0090, SPEC-0113, SPEC-0119, and SPEC-0125 where this spec changes their contracts, and update `desktop/README.md` and the custom-views reference templates under `rhizome/references/`.
 
 ## Open Questions
 

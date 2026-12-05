@@ -60,7 +60,7 @@ Take the first row that satisfies the goal. Rows further down change files other
 | A table, cards, or board the whole team opens | Shared native view | `references/views.md` |
 | A ready-made process for a kind of work | Starter | `references/setup-and-starters.md` |
 | To track a new kind of thing, field, or stage | Schema change | `references/customization.md` |
-| A page the native layouts cannot express, or several pages as one site | Custom view or experience | The `custom-views` skill |
+| A page the native layouts cannot express, or several pages as one site | Custom view or experience | `references/custom-views.md` |
 | One answer from many records or calls | Code mode | `references/code-mode.md` |
 | Repeated, one-click, or scheduled work | Saved script, module action, or scheduled task | `references/automation.md` |
 | Agents that work the team's way, or a companion skill paired with an experience | The team's own policy documents and skills over shared recipes and `SendToChatButton` handoffs | `references/skill-authoring.md`, `references/companion-skills.md` |

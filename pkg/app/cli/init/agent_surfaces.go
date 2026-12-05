@@ -15,6 +15,7 @@ import (
 const coreRhizomeSkillName = "rhizome"
 
 var retiredCoreSkillNames = []string{
+	"custom-views",
 	"rhizome-note-authoring",
 	"rhizome-onboard",
 	"rhizome-ontology",
@@ -330,10 +331,13 @@ func planStaleSkills(projectRoot string, surface skillSurface, keep map[string]b
 		dir := surface.rel + "/" + name
 		absDir := filepath.Join(projectRoot, filepath.FromSlash(dir))
 		legacyMarker := hasLegacySkillMarker(absDir)
-		// Retired rhizome-* names are Rhizome's by name. Other folders need the
-		// record or an older marker, because names like "plan" may be a team's
-		// own skill.
-		if !retiredCore && !legacyMarker && !record.ownsUnder(dir) {
+		// Retired rhizome-* names with a SKILL.md are Rhizome's by name (for
+		// pre-record folders). Once SKILL.md is gone, leftover user files in
+		// the folder are not claimed by name. Generic retired names like
+		// "custom-views" always require the record or an older marker.
+		_, skillFileErr := os.Stat(filepath.Join(absDir, "SKILL.md"))
+		ownedByName := skillFileErr == nil && ((retiredCore && strings.HasPrefix(name, "rhizome-")) || contains(legacyNameOwnedSkills, name))
+		if !ownedByName && !legacyMarker && !record.ownsUnder(dir) {
 			continue
 		}
 		// Rhizome remembers the skills it retired and cleans them up without
@@ -344,19 +348,22 @@ func planStaleSkills(projectRoot string, surface skillSurface, keep map[string]b
 			plan.legacyDirs = append(plan.legacyDirs, dir)
 		}
 		// With a record, only files Rhizome wrote are candidates; anything
-		// someone added to the folder stays. Older folders without a record
-		// offer every file for a decision.
-		recordedOnly := record.ownsUnder(dir) && !legacyMarker && !retired
+		// someone added to the folder stays, even for retired skills. Older
+		// folders without a record offer every file for a decision.
+		recordedOnly := record.ownsUnder(dir) && !legacyMarker
 		// Retired skills go only once their replacement is in place.
 		requires := ""
 		switch {
 		case retiredCore:
 			requires = surface.rel + "/" + coreRhizomeSkillName + "/SKILL.md"
 		case retiredStarter:
-			if _, ok := shipped[templateAgenticEngineering]; ok {
+			if _, ok := shipped[templateComplexDomain]; ok && isComplexDomainRetiredSkill(name) {
+				requires = surface.rel + "/" + templateComplexDomain + "/SKILL.md"
+			} else if _, ok := shipped[templateAgenticEngineering]; ok {
 				requires = surface.rel + "/" + templateAgenticEngineering + "/SKILL.md"
 			}
 		}
+		skillRel := dir + "/SKILL.md"
 		err := filepath.WalkDir(absDir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
 				return err
@@ -369,15 +376,26 @@ func planStaleSkills(projectRoot string, surface skillSurface, keep map[string]b
 				return err
 			}
 			rel = filepath.ToSlash(rel)
-			if _, recorded := record.Written[rel]; recordedOnly && !recorded {
+			_, recorded := record.Written[rel]
+			if recordedOnly && !recorded {
 				return nil
 			}
+			// In pre-record folders (legacy markers or retired rhizome-* names),
+			// only SKILL.md and files proved by the record/manifest retire
+			// without asking; unknown files in the folder go through the
+			// unknown-files decision instead of being silently deleted.
+			autoRetire := retired && (recorded || rel == skillRel)
+			requiresRemoval := ""
+			if skillFileErr == nil && rel != skillRel {
+				requiresRemoval = skillRel
+			}
 			plan.removals = append(plan.removals, generatedRemoval{
-				rel:      rel,
-				group:    "skill:" + name + "/" + strings.TrimPrefix(rel, dir+"/"),
-				requires: requires,
-				pruneDir: dir,
-				retired:  retired,
+				rel:             rel,
+				group:           "skill:" + name + "/" + strings.TrimPrefix(rel, dir+"/"),
+				requires:        requires,
+				requiresRemoval: requiresRemoval,
+				pruneDir:        dir,
+				retired:         autoRetire,
 			})
 			return nil
 		})

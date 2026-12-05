@@ -1,6 +1,6 @@
 ---
 name: agentic-engineering
-description: "Use to specify, explore, open, plan, implement, review, close, or settle engineering work in this repository, or to record a decision. The route is the first argument."
+description: "Use to specify, explore, open, plan, implement, review, close, or settle engineering work, record a decision, run a foundation review, or ingest a provenance-bearing source. The route is the first argument."
 argument-hint: "[route] [effort, spec, or decision path]"
 user-invocable: true
 ---
@@ -9,7 +9,7 @@ user-invocable: true
 
 A **spec** states intended behavior; its **stories** (`- id:: ^<SPEC>-US<n>`) carry an authored status: `draft`, `ready`, or `satisfied`. An **effort** is a bounded delivery record under `docs/efforts/` whose **frozen scope** is the exact spec and story links in its Spec Set (Frozen) and Stories In Scope (Frozen) sections. Its **position** comes from where its file lives: on a branch, in review, landed and still open, landed with checks owed, landed but unsettled, or done. A story's **delivery state** comes the same way; it is *delivered, not settled* when a landed complete effort froze it and it is still `draft` or `ready`. An **owed check** is an open `#action-item` in an effort note, with an `assignee::` and a kind (click-through, live run, install, soak, decision). A **decision** is an item in a `## Decisions` section of a spec, an effort, or a decision log under `docs/decisions/`, with status `proposed`, `accepted`, or `superseded`.
 
-Start with `rzm agentic-engineering status` (in code mode, `rzm.actionRun({ id: "agentic-engineering/status" })`) and take the route it suggests unless the request names one. Load the route's one reference; load another only when it names it. The user's request comes first, then team policy in `docs/engineering/`, then this skill. The `rhizome` skill owns retrieval, validation, and safe Markdown mutations.
+Start with `rzm agentic-engineering status` (in code mode, `rzm.actionRun({ id: "agentic-engineering/status" })`; if `rzm` is unbuilt or unavailable, inspect git status and `docs/efforts/` directly for ordinary coding work) and take the route it suggests unless the request names one. Load the route's one reference; load another only when it names it. The user's request comes first, then team policy in `docs/engineering/`, then this skill. The `rhizome` skill owns retrieval, validation, and safe Markdown mutations.
 
 ## Routes
 
@@ -25,6 +25,8 @@ Start with `rzm agentic-engineering status` (in code mode, `rzm.actionRun({ id: 
 | `close` | Close an effort on its branch before the pull request | `references/close.md` |
 | `settle` | After merge: owed checks, story status, still-open efforts | `references/settle.md` |
 | `decide` | Record a decision, or check a request against recorded ones | `references/decide.md` |
+| `foundation-review` | Plan-requested review of formative design decisions before later phases build on them | `references/foundation-review.md` |
+| `ingest-transcript` | Turn a transcript, interview, or provenance-bearing source into durable context | `references/ingest-transcript.md` |
 
 Earlier phase names still route: `classify` → `status`; `gates` → `implement`; `align`, `finish`, and `compound` → `close`; `reconcile` → `close` before merge, `settle` after.
 
@@ -67,5 +69,3 @@ Write actions default to `dry-run` and return `{ dryRun, plan, edits, refused? }
 - An approved plan authorizes the work it covers across routes, review fixes, and fresh sessions. Stop only for a material decision outside it, a destructive action, or a scope change, and name the reference that stopped you.
 - Authorization phrases and what each permits come from the Authorization modes table in `docs/engineering/review-and-approval.md`. Merging belongs to a human unless that table grants it.
 - Close effort-driven work on its branch before its pull request opens. Closed efforts are historical record: new work against delivered scope gets a new effort, and a clear local fix stays local.
-
-`foundation-review` handles a plan-requested review of formative decisions; `ingest-transcript` handles provenance-bearing source material.

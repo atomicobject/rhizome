@@ -3,6 +3,7 @@ package init
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/atomicobject/rhizome/pkg/textdiff"
@@ -41,11 +42,40 @@ func splitDecisionGroups(changes []*change) {
 	}
 }
 
+func (p *preparedFiles) removalBlockedByKeptParent(rel string, byKey map[string]*change) bool {
+	for _, removal := range p.plan.removals {
+		if removal.rel != rel || removal.requiresRemoval == "" {
+			continue
+		}
+		dep := byKey[removal.requiresRemoval]
+		if dep == nil {
+			// When remainingDecisions() reclassifies after apply, an already-removed
+			// parent is absent from byKey and on disk and no longer blocks children.
+			_, err := os.Stat(filepath.Join(p.root, filepath.FromSlash(removal.requiresRemoval)))
+			return err == nil
+		}
+		if dep.state == stateDeclined {
+			return true
+		}
+		if take, chosen := p.choices[dep.group]; chosen && !take {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *preparedFiles) decisions() []SetupDecision {
 	out := []SetupDecision{}
 	groups := map[string]int{}
+	byKey := map[string]*change{}
+	for _, c := range p.changes {
+		byKey[c.key] = c
+	}
 	for _, c := range p.changes {
 		if !needsDecision(c) {
+			continue
+		}
+		if c.removal && p.removalBlockedByKeptParent(c.rel, byKey) {
 			continue
 		}
 		if _, chosen := p.choices[c.group]; chosen {

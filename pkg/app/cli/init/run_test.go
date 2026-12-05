@@ -489,12 +489,16 @@ func TestRun_TemplateComplexDomainWithAgenticEngineeringDedupes(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	for _, skill := range []string{"agentic-engineering", "foundation-review", "ingest-transcript"} {
-		combinedSkill, err := os.ReadFile(filepath.Join(root, ".agents", "skills", skill, "SKILL.md"))
+	for _, rel := range []string{
+		filepath.Join("agentic-engineering", "SKILL.md"),
+		filepath.Join("agentic-engineering", "references", "foundation-review.md"),
+		filepath.Join("agentic-engineering", "references", "ingest-transcript.md"),
+	} {
+		combinedSkill, err := os.ReadFile(filepath.Join(root, ".agents", "skills", rel))
 		require.NoError(t, err)
-		complexOnlySkill, err := os.ReadFile(filepath.Join(complexOnlyRoot, ".agents", "skills", skill, "SKILL.md"))
+		complexOnlySkill, err := os.ReadFile(filepath.Join(complexOnlyRoot, ".agents", "skills", rel))
 		require.NoError(t, err)
-		require.Equal(t, string(complexOnlySkill), string(combinedSkill), "skill %s should render identically with explicit agentic-engineering", skill)
+		require.Equal(t, string(complexOnlySkill), string(combinedSkill), "skill file %s should render identically with explicit agentic-engineering", rel)
 	}
 }
 
@@ -997,7 +1001,7 @@ func TestRun_NewRepoDefaultsSharedAgentSkillsOn(t *testing.T) {
 	cfg, err := repoconfig.LoadLocalConfig(root)
 	require.NoError(t, err)
 	require.Equal(t, version.Version, cfg.Rhizome.Version)
-	require.Contains(t, stdout.String(), "skills in .agents/")
+	require.Contains(t, stdout.String(), "1 skill in .agents/")
 	rootIgnore, err := os.ReadFile(filepath.Join(root, ".gitignore"))
 	require.NoError(t, err)
 	require.Equal(t, "node_modules/\n", string(rootIgnore))
@@ -1184,12 +1188,11 @@ func TestRun_TemplateAgenticEngineeringScaffoldsDocs(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(agents), managedTemplateBlockStartPrefix+templateAgenticEngineering+managedTemplateBlockSuffix)
 	require.Contains(t, string(agents), "## Agentic Engineering")
-	require.Contains(t, string(agents), "## Route")
 	require.Contains(t, string(agents), "docs/engineering/README.md")
-	require.Contains(t, string(agents), "## Precedence and boundaries")
-	require.Contains(t, string(agents), "`agentic-engineering implement`")
+	require.Contains(t, string(agents), "`agentic-engineering`")
 	require.Contains(t, string(agents), "`foundation-review`")
-	require.Contains(t, string(agents), "## Installed Skills")
+	require.Contains(t, string(agents), "`ingest-transcript`")
+	require.NotContains(t, string(agents), "## Installed Skills")
 	require.NotContains(t, string(agents), "docs/specs/process/")
 
 	cfg, err := repoconfig.LoadLocalConfig(root)
@@ -1214,15 +1217,9 @@ func TestRun_TemplateAgenticEngineeringScaffoldsDocs(t *testing.T) {
 
 	require.Contains(t, stdout.String(), "Schema, saved queries, and views in .rhizome/")
 	// Installed starter resources share this Run fixture.
-	// The router and phase adapters land under .agents/skills/.
-	for _, name := range []string{
-		"agentic-engineering",
-		"foundation-review",
-		"ingest-transcript",
-	} {
-		require.FileExists(t, filepath.Join(root, ".agents", "skills", name, "SKILL.md"))
-	}
-	for _, retired := range []string{"development-loop", "alignment-audit", "backport", "code-docs", "compound", "debugging", "quality-gates-check", "refactor-planning", "rhizome-review-feedback", "specify", "effort-new", "plan", "implement", "effort-finish"} {
+	// The consolidated router lands under .agents/skills/.
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "agentic-engineering", "SKILL.md"))
+	for _, retired := range []string{"development-loop", "alignment-audit", "backport", "code-docs", "compound", "debugging", "quality-gates-check", "refactor-planning", "rhizome-review-feedback", "specify", "effort-new", "plan", "implement", "effort-finish", "foundation-review", "ingest-transcript"} {
 		require.NoDirExists(t, filepath.Join(root, ".agents", "skills", retired))
 	}
 	recipePath := filepath.Join(root, ".rhizome", "modules", "agentic-engineering", "recipes", "spec-driven.yaml")
@@ -1239,7 +1236,7 @@ func TestRun_TemplateAgenticEngineeringScaffoldsDocs(t *testing.T) {
 	require.NoDirExists(t, filepath.Join(root, ".agents", "skills", "rhizome-debugging"))
 	require.NoDirExists(t, filepath.Join(root, ".agents", "skills", "_shared"))
 
-	for _, reference := range []string{"status.md", "specify.md", "explore.md", "effort.md", "plan.md", "batch-plan-template.md", "implement.md", "review.md", "scored-rounds.md", "close.md", "settle.md", "decide.md"} {
+	for _, reference := range []string{"status.md", "specify.md", "explore.md", "effort.md", "plan.md", "batch-plan-template.md", "implement.md", "review.md", "scored-rounds.md", "close.md", "settle.md", "decide.md", "foundation-review.md", "ingest-transcript.md"} {
 		require.FileExists(t, filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", reference))
 	}
 
@@ -1340,8 +1337,8 @@ func TestRun_TemplateComplexDomainScaffoldsDocs(t *testing.T) {
 	}
 	requireInstalledViewsValidate(t, root)
 
-	for _, skill := range []string{
-		"complex-domain",
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "complex-domain", "SKILL.md"))
+	for _, ref := range []string{
 		"requirements-ingest",
 		"requirements-curation",
 		"domain-modeling",
@@ -1350,7 +1347,8 @@ func TestRun_TemplateComplexDomainScaffoldsDocs(t *testing.T) {
 		"traceability-review",
 		"domain-backport",
 	} {
-		require.FileExists(t, filepath.Join(root, ".agents", "skills", skill, "SKILL.md"))
+		require.FileExists(t, filepath.Join(root, ".agents", "skills", "complex-domain", "references", ref+".md"))
+		require.NoDirExists(t, filepath.Join(root, ".agents", "skills", ref))
 	}
 
 	specifySkill, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "specify.md"))
@@ -1586,14 +1584,8 @@ func TestRun_TemplateAgenticEngineeringInstallsBundledClaudeSkills(t *testing.T)
 	})
 	require.NoError(t, err)
 
-	for _, name := range []string{
-		"agentic-engineering",
-		"foundation-review",
-		"ingest-transcript",
-	} {
-		require.FileExists(t, filepath.Join(root, ".claude", "skills", name, "SKILL.md"))
-	}
-	for _, retired := range []string{"development-loop", "alignment-audit", "backport", "code-docs", "compound", "debugging", "quality-gates-check", "refactor-planning", "rhizome-review-feedback", "specify", "effort-new", "plan", "implement", "effort-finish"} {
+	require.FileExists(t, filepath.Join(root, ".claude", "skills", "agentic-engineering", "SKILL.md"))
+	for _, retired := range []string{"development-loop", "alignment-audit", "backport", "code-docs", "compound", "debugging", "quality-gates-check", "refactor-planning", "rhizome-review-feedback", "specify", "effort-new", "plan", "implement", "effort-finish", "foundation-review", "ingest-transcript"} {
 		require.NoDirExists(t, filepath.Join(root, ".claude", "skills", retired))
 	}
 	require.NoDirExists(t, filepath.Join(root, ".claude", "skills", "audit"))
@@ -1623,9 +1615,9 @@ func TestRun_RerunWithoutTemplatePreservesAgenticEngineeringSkills(t *testing.T)
 	})
 	require.NoError(t, err)
 
-	for _, name := range []string{"agentic-engineering", "foundation-review", "ingest-transcript"} {
-		require.FileExists(t, filepath.Join(root, ".agents", "skills", name, "SKILL.md"))
-	}
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "agentic-engineering", "SKILL.md"))
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "foundation-review.md"))
+	require.FileExists(t, filepath.Join(root, ".agents", "skills", "agentic-engineering", "references", "ingest-transcript.md"))
 }
 
 func TestRun_ReconfigureCanPromoteDisabledDefaultAddonToExplicitTemplate(t *testing.T) {
@@ -1796,7 +1788,7 @@ func TestRun_EjectTemplatePreservesManagedAgentBlockAndConfiguresManagement(t *t
 	require.FileExists(t, specifySkillPath)
 	agents, err := os.ReadFile(agentsPath)
 	require.NoError(t, err)
-	edited := strings.Replace(string(agents), "## Precedence and boundaries", "## Repository precedence and boundaries", 1)
+	edited := strings.Replace(string(agents), "Precedence: user request", "Local precedence: user request", 1)
 	require.NotEqual(t, string(agents), edited)
 	startMarker := managedTemplateBlockStartPrefix + templateAgenticEngineering + managedTemplateBlockSuffix
 	endMarker := managedTemplateBlockEndPrefix + templateAgenticEngineering + managedTemplateBlockSuffix
@@ -1828,7 +1820,7 @@ func TestRun_EjectTemplatePreservesManagedAgentBlockAndConfiguresManagement(t *t
 	require.GreaterOrEqual(t, afterStart, 0)
 	require.Greater(t, afterEnd, afterStart)
 	require.Equal(t, editedTemplateBlock, string(afterAgents)[afterStart:afterEnd+len(endMarker)])
-	require.Contains(t, string(afterAgents), "## Repository precedence and boundaries")
+	require.Contains(t, string(afterAgents), "Local precedence: user request")
 	require.Contains(t, string(afterAgents), "BEGIN RZM INIT TEMPLATE BLOCK: agentic-engineering")
 	require.FileExists(t, specifySkillPath)
 	require.Contains(t, string(afterAgents), "## Core Identity", "the ejected starter's dependencies stay too")
@@ -2065,7 +2057,7 @@ func TestRun_WritesAgentsAlongsideOtherHarnesses(t *testing.T) {
 		require.NotEmpty(t, string(sharedSkill))
 	}
 
-	require.Contains(t, stdout.String(), "skills in .agents/")
+	require.Contains(t, stdout.String(), "3 skills in .agents/")
 	require.FileExists(t, filepath.Join(root, ".cursor", "rules", "rhizome.mdc"))
 	if len(cmdTemplates) > 0 {
 		require.Contains(t, stdout.String(), ".codex (")
@@ -2656,8 +2648,9 @@ stale block
 	require.Equal(t, 1, strings.Count(agentsText, managedRhizomeBlockStart))
 	require.Equal(t, 1, strings.Count(agentsText, managedTemplateBlockStartPrefix+templateAgenticEngineering+managedTemplateBlockSuffix))
 	require.Contains(t, agentsText, "## Agentic Engineering")
-	require.Contains(t, agentsText, "## Installed Skills")
+	require.Contains(t, agentsText, "docs/engineering/README.md")
 	require.Contains(t, agentsText, "`agentic-engineering`")
+	require.NotContains(t, agentsText, "## Installed Skills")
 	require.NotContains(t, agentsText, "quality-gates-check")
 	require.NotContains(t, agentsText, "compound")
 

@@ -368,6 +368,6 @@ Every visual is deterministic for the same index, has a text or table equivalent
 - `docs/reference/subsystems/views.md` (tab params, switcher order; the experience and panel material is SPEC-0136's) and `web/CONTEXT.md` with `last-verified` bumped.
 - `docs/reference/subsystems/cli.md`: the AO KB starter's `not applicable` model state, the knowledge-only route, the site source signature, and the `siteEngine`-absent rule, with `last-verified` bumped.
 - `DESIGN.md`: the sidebar panel and its `--chrome-link` token, the `--kind-*` tokens with their checked dark values, and chart type sizes.
-- The custom-views skill's kit reference under `pkg/app/cli/init/templates/skills/` (coverage, location hook, optional search folder), never the generated copies.
+- The `rhizome` skill's custom-views kit reference under `pkg/app/cli/init/templates/skills/markdown/rhizome/references/custom-views/` (coverage, location hook, optional search folder), never the generated copies.
 - The AO KB starter's setup skill (`agents/skills/ao-kb-setup/SKILL.md`), bindings README, and guide template (`repo/docs/reference/guides/ao-kb.md`): legacy setup, the `not applicable` model state, includes, the site, and what each label means.
 - `CHANGELOG.md` under Unreleased.

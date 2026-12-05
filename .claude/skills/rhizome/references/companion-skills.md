@@ -1,6 +1,6 @@
 # Companion skills for experiences
 
-Use this guide when building a skill that pairs with a custom Rhizome experience (or an external domain toolkit) so human browsing in the app and agent work in the harness stay aligned. For general opt-in skill design, read `skill-authoring.md`; for view and panel design, load the `custom-views` skill and its `experience-design.md` reference.
+Use this guide when building a skill that pairs with a custom Rhizome experience (or an external domain toolkit) so human browsing in the app and agent work in the harness stay aligned. For general opt-in skill design, read `skill-authoring.md`; for view and panel design, read `custom-views.md` and `custom-views/experience-design.md`.
 
 ## Pair the experience and skill as one system
 

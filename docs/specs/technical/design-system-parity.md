@@ -90,7 +90,7 @@ Amended by [[workbench-redesign|SPEC-0126]] on 2026-10-25:
 
 ### Author guidance
 
-- The canonical custom-views skill (`pkg/app/cli/init/templates/skills/markdown/custom-views/`) gains a short "Look like Rhizome" section and rewrites its examples on the kit primitives: no page title when mounted on a type, interface, group, or All notes (node presentations and standalone pages draw one Barlow title); Barlow inside the page; counts as `Count`; red only for commit or risk; `NoteLink` for references; `useViewPreference` for remembered choices; the light and dark themes come from the kit, never from per-view overrides.
+- The canonical custom-views reference (`pkg/app/cli/init/templates/skills/markdown/rhizome/references/custom-views.md` and `custom-views/`) gains a short "Look like Rhizome" section and rewrites its examples on the kit primitives: no page title when mounted on a type, interface, group, or All notes (node presentations and standalone pages draw one Barlow title); Barlow inside the page; counts as `Count`; red only for commit or risk; `NoteLink` for references; `useViewPreference` for remembered choices; the light and dark themes come from the kit, never from per-view overrides.
 
 ## Verification
 

@@ -272,7 +272,7 @@ Complex-domain support should turn repeated friction into durable leverage rathe
 
 ### Skills And Workflows
 
-Retain the eight domain entrypoints and compose with base Rhizome for sessions, readiness, authoring, identifiers, locators, safe mutations, and proportional validation. AE owns delivery authority and phase transitions. Its alignment and reconciliation references hand domain findings and authorized durable updates to `traceability-review` and `domain-backport`. Known-source refresh preserves prior evidence and candidate uncertainty; code differences alone do not establish source obsolescence.
+Expose the `complex-domain` router and its seven workflow routes, composing with base Rhizome for sessions, readiness, authoring, identifiers, locators, safe mutations, and proportional validation. AE owns delivery authority and phase transitions. Its alignment and reconciliation references hand domain findings and authorized durable updates to `complex-domain traceability-review` and `complex-domain domain-backport`. Known-source refresh preserves prior evidence and candidate uncertainty; code differences alone do not establish source obsolescence.
 
 - The starter MUST include a router skill named `complex-domain` that explains when to use complex-domain workflows and when to stay in ordinary Agentic Engineering work.
 - Starter skill descriptions MUST be short routing contracts; detailed procedure belongs in the skill body.
@@ -280,7 +280,7 @@ Retain the eight domain entrypoints and compose with base Rhizome for sessions, 
 - Skills MUST name the exact query recipes to run at phase boundaries where missing context would change the decision.
 - Skills MUST summarize loaded recipe results before drafting or editing when the user needs to confirm requirement scope.
 - Skills MUST ask for human judgment before accepting conflicting requirements, changing requirement lifecycle status, or treating an unreviewed source extraction as final.
-- Skills SHOULD be authored as small phase-specific workflows:
+- The `complex-domain` router SHOULD expose small phase-specific workflows as router arguments (`references/<route>.md`):
   - `requirements-ingest`: turn source material into source-backed candidate requirements, action items, and duplicate/conflict review notes.
   - `requirements-curation`: promote, merge, split, supersede, or reject candidate requirements with provenance preserved.
   - `domain-modeling`: create and maintain feature areas, domain types, processes, and workflows.
@@ -288,14 +288,14 @@ Retain the eight domain entrypoints and compose with base Rhizome for sessions, 
   - `traceability-review`: inspect requirement/spec/story/acceptance coverage and record gaps.
   - `spec-from-domain`: coordinate with `agentic-engineering specify` to draft or update specs from a domain context pack.
   - `domain-backport`: update requirements, rules, processes, workflows, and sources after delivery or discovery changes.
-- Complex-domain overlays SHOULD augment these current Agentic Engineering router/adapter slots when the overlay mechanism exists:
+- Complex-domain overlays SHOULD augment these current Agentic Engineering router slots when the overlay mechanism exists:
   - `agentic-engineering specify`: load domain-context and requirement-trace packs before drafting or changing specs.
   - `agentic-engineering effort`: record material upstream domain/requirement context alongside frozen spec/story scope.
   - `agentic-engineering plan`: load requirement trace packs before selecting architecture, tests, and implementation phases.
-  - `agentic-engineering implement`: re-check linked requirements before coding, investigation, or tests and record domain mismatches for `domain-backport`.
+  - `agentic-engineering implement`: re-check linked requirements before coding, investigation, or tests and record domain mismatches for `complex-domain domain-backport`.
   - `agentic-engineering`: augment the compounding resource to capture repeated domain/traceability friction as recipe, view, validation, or skill improvement work.
-  - `ingest-transcript`: route domain-heavy transcripts into requirement-source extraction instead of generic meeting notes when appropriate.
-- `domain-backport` owns domain reconciliation after delivery or discovery: it updates requirements, rules, processes, workflows, feature areas, sources, and related action items while the Agentic Engineering reconciliation resource owns specs and delivery artifacts.
+  - `agentic-engineering ingest-transcript`: route domain-heavy transcripts into requirement-source extraction instead of generic meeting notes when appropriate.
+- `complex-domain domain-backport` owns domain reconciliation after delivery or discovery: it updates requirements, rules, processes, workflows, feature areas, sources, and related action items while the Agentic Engineering reconciliation resource owns specs and delivery artifacts.
 
 ### Managed Docs
 

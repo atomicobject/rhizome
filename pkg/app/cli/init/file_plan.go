@@ -54,6 +54,10 @@ type generatedRemoval struct {
 	// writes, for example a SKILL.md that must stop linking a reference before
 	// the reference is removed.
 	requires string
+	// requiresRemoval names a planned removal that must also be taken before
+	// this removal runs, for example a retired skill's SKILL.md whose
+	// references must stay when someone keeps an edited SKILL.md.
+	requiresRemoval string
 	// pruneDir is removed afterwards when nothing but legacy marker files
 	// remain in it.
 	pruneDir string
@@ -224,32 +228,6 @@ func applyFilePlan(projectRoot string, plan *filePlan, record *generatedFiles, u
 	return prepared.apply(ui)
 }
 
-// removalWaitsOn returns the change for the file a removal of rel requires
-// when this run would leave that file at another version, such as an edited
-// skill router that still links rel; applyRemovals skips such removals. It
-// returns nil when the removal can go ahead.
-func (p *preparedFiles) removalWaitsOn(rel string, byKey map[string]*change) *change {
-	for _, removal := range p.plan.removals {
-		if removal.rel != rel || removal.requires == "" {
-			continue
-		}
-		router := byKey[removal.requires]
-		if router != nil && router.take {
-			return nil
-		}
-		for _, file := range p.plan.files {
-			if file.rel == removal.requires && fileMatches(p.root, file.rel, file.content) {
-				return nil
-			}
-		}
-		if router == nil {
-			router = &change{key: removal.requires, rel: removal.requires}
-		}
-		return router
-	}
-	return nil
-}
-
 // pendingFiles groups what applying the plan would change, for the rerun
 // change list and --check.
 type pendingFiles struct {
@@ -304,8 +282,14 @@ func (p *preparedFiles) pending() pendingFiles {
 				add(&out.Remove, c.from)
 			}
 		case c.state == stateEdited:
+			if c.removal && p.removalBlockedByKeptParent(c.rel, byKey) {
+				continue
+			}
 			add(&out.Edited, c.key)
 		case c.state == stateUnknown:
+			if c.removal && p.removalBlockedByKeptParent(c.rel, byKey) {
+				continue
+			}
 			add(&out.Unknown, c.key)
 		}
 	}
@@ -359,9 +343,11 @@ func (p *preparedFiles) pending() pendingFiles {
 	if p.removeRhizome {
 		add(&out.Remove, "RHIZOME.md")
 	}
-	// Old marker files go once the record owns files in their folder.
+	// Old marker files go once the record owns files in their folder, or once
+	// a retired skill's SKILL.md is removed so stale markers cannot claim a
+	// future team-authored SKILL.md.
 	for _, dir := range p.plan.legacyDirs {
-		if !p.ownsAfterApply(dir) {
+		if !p.ownsAfterApply(dir, byKey) {
 			continue
 		}
 		for _, name := range legacyManagedSkillFiles {
@@ -379,20 +365,6 @@ func (p *preparedFiles) pending() pendingFiles {
 		}
 	}
 	return out
-}
-
-// ownsAfterApply reports whether the record will own a file under dir once
-// the run applies.
-func (p *preparedFiles) ownsAfterApply(dir string) bool {
-	if p.record.ownsUnder(dir) {
-		return true
-	}
-	for _, c := range p.changes {
-		if !c.removal && strings.HasPrefix(c.key, dir+"/") && (c.take || c.state == stateCurrent) {
-			return true
-		}
-	}
-	return false
 }
 
 // recordStale reports whether applying would rewrite generated-files.yml
@@ -460,9 +432,12 @@ func (p *preparedFiles) apply(ui ownershipUI) (syncReport, error) {
 		return report, err
 	}
 
+	removedSet := stringSet(report.Removed)
 	for _, dir := range plan.legacyDirs {
-		// Markers are the only ownership evidence until the record has some.
-		if !record.ownsUnder(dir) {
+		// Markers are the only ownership evidence until the record has some,
+		// except once a retired skill's SKILL.md was removed so stale markers
+		// cannot later claim a new team-authored SKILL.md.
+		if !record.ownsUnder(dir) && !removedSet[dir+"/SKILL.md"] {
 			continue
 		}
 		for _, name := range legacyManagedSkillFiles {

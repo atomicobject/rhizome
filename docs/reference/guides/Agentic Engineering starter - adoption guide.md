@@ -17,7 +17,7 @@ Use the Agentic Engineering starter when a repository wants recoverable intent, 
 - specification-delivery ontology and query assets, including domain-accurate `spec-driven` filenames
 - folder hubs for specs, efforts, and durable reference material
 - six team-owned extension docs under `docs/engineering/`
-- the `agentic-engineering` router (phase as argument), two workflow skills (`foundation-review`, `ingest-transcript`), and a compact managed agent-doc block
+- the `agentic-engineering` router skill (phase as argument, including `foundation-review` and `ingest-transcript` under `references/`) and a compact managed agent-doc block
 
 The extension docs are created once and owned by the repository. Teams tune their workflow, effort expectations, commands, test policy, and documentation policy there; ontology and note-shape mechanics remain managed.
 

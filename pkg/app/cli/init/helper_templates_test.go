@@ -69,7 +69,7 @@ func TestAgenticEngineeringSkillTopology(t *testing.T) {
 		actual = append(actual, skill.Name)
 	}
 	sort.Strings(actual)
-	require.Equal(t, []string{"agentic-engineering", "foundation-review", "ingest-transcript"}, actual)
+	require.Equal(t, []string{"agentic-engineering"}, actual)
 
 	router := requireSkillTemplate(t, skills, "agentic-engineering")
 	body := string(requireSkillTemplateFile(t, router, "SKILL.md").Content)
@@ -77,6 +77,7 @@ func TestAgenticEngineeringSkillTopology(t *testing.T) {
 	for _, ref := range []string{
 		"status.md", "specify.md", "explore.md", "effort.md", "plan.md",
 		"implement.md", "review.md", "close.md", "settle.md", "decide.md",
+		"foundation-review.md", "ingest-transcript.md",
 	} {
 		require.Contains(t, body, "references/"+ref)
 		content := requireSkillTemplateFile(t, router, "references/"+ref).Content
@@ -88,7 +89,7 @@ func TestAgenticEngineeringSkillTopology(t *testing.T) {
 	batchTemplate := requireSkillTemplateFile(t, router, "references/batch-plan-template.md")
 	require.NotEmpty(t, batchTemplate.Content)
 	require.LessOrEqual(t, len(strings.Split(body, "\n")), 90, "router should remain a compact dispatcher")
-	require.LessOrEqual(t, referenceLines, 230, "one short reference per route, overlay slots included")
+	require.LessOrEqual(t, referenceLines, 280, "one short reference per route, overlay slots included")
 	require.Contains(t, string(requireSkillTemplateFile(t, router, "references/review.md").Content), "references/scored-rounds.md")
 	for _, alias := range []string{"`classify`", "`gates`", "`align`", "`reconcile`", "`compound`", "`finish`"} {
 		require.Contains(t, body, alias, "earlier phase arguments must still route")
@@ -160,20 +161,20 @@ func TestAgenticEngineeringPhasesConsultConcernDocsContextually(t *testing.T) {
 }
 
 func TestAgenticEngineeringWorkflowSkillsAreThinAndClosed(t *testing.T) {
+	router := requireSkillTemplate(t, mustLoadStarterSkills(t), "agentic-engineering")
 	for _, name := range []string{"foundation-review", "ingest-transcript"} {
-		body := skillBodyFromTemplates(t, templateAgenticEngineering, name)
-		require.LessOrEqualf(t, len(strings.Split(body, "\n")), 58, "workflow skill %s should remain small", name)
+		body := string(requireSkillTemplateFile(t, router, "references/"+name+".md").Content)
+		require.LessOrEqualf(t, len(strings.Split(body, "\n")), 58, "workflow route %s should remain small", name)
 		for _, section := range []string{"## Deliverable", "## Authority", "## Decision boundaries"} {
-			require.Containsf(t, body, section, "workflow skill %s lacks %s", name, section)
+			require.Containsf(t, body, section, "workflow route %s lacks %s", name, section)
 		}
-		require.NotContainsf(t, body, "## Stop", "workflow skill %s should describe decision boundaries", name)
-		require.NotContainsf(t, body, "../agentic-engineering", "workflow skill %s may not address a sibling bundle", name)
+		require.NotContainsf(t, body, "## Stop", "workflow route %s should describe decision boundaries", name)
+		require.NotContainsf(t, body, "../agentic-engineering", "workflow route %s may not address a sibling bundle", name)
 	}
 
-	router := requireSkillTemplate(t, mustLoadStarterSkills(t), "agentic-engineering")
 	requireSkillTemplateFile(t, router, "references/spec-template.md")
 	require.Contains(t, string(requireSkillTemplateFile(t, router, "references/specify.md").Content), "## Traceability links")
-	ingest := skillBodyFromTemplates(t, templateAgenticEngineering, "ingest-transcript")
+	ingest := string(requireSkillTemplateFile(t, router, "references/ingest-transcript.md").Content)
 	require.Contains(t, ingest, "docs/reference/guides/ontology-driven-transcript-ingestion.md")
 }
 
@@ -206,18 +207,30 @@ func TestAgenticEngineeringCoreOwnsUniversalLeverage(t *testing.T) {
 	}
 }
 
-func TestActionItemsStarterOwnsAssumptionTracker(t *testing.T) {
+func TestLegacyAssessmentOptionalAddonOwnsEngagementTriad(t *testing.T) {
 	globalSkills, err := loadSkillTemplates()
 	require.NoError(t, err)
-	for _, skill := range globalSkills {
-		require.NotEqual(t, "assumption-tracker", skill.Name)
-	}
-	requireSkillTemplateFile(t, requireSkillTemplate(t, globalSkills, "legacy-codebase-assessor"), "SKILL.md")
-	requireSkillTemplateFile(t, requireSkillTemplate(t, globalSkills, "client-harness-builder"), "SKILL.md")
+	require.Len(t, globalSkills, 1, "only the core rhizome router skill should ship universally")
+	require.Equal(t, coreRhizomeSkillName, globalSkills[0].Name)
 
 	actionItemSkills, err := loadStarterSkillTemplates(templateActionItems)
 	require.NoError(t, err)
-	requireSkillTemplate(t, actionItemSkills, "assumption-tracker")
+	for _, skill := range actionItemSkills {
+		require.NotEqual(t, "assumption-tracker", skill.Name)
+	}
+
+	registry, err := loadStarterTemplateMetadataRegistry()
+	require.NoError(t, err)
+	meta, ok := registry["legacy-assessment"]
+	require.True(t, ok)
+	require.True(t, meta.OptionalAddon)
+	require.Equal(t, []string{templateActionItems}, meta.Requires)
+
+	legacySkills, err := loadStarterSkillTemplates("legacy-assessment")
+	require.NoError(t, err)
+	requireSkillTemplateFile(t, requireSkillTemplate(t, legacySkills, "legacy-codebase-assessor"), "SKILL.md")
+	requireSkillTemplateFile(t, requireSkillTemplate(t, legacySkills, "client-harness-builder"), "SKILL.md")
+	requireSkillTemplateFile(t, requireSkillTemplate(t, legacySkills, "assumption-tracker"), "SKILL.md")
 }
 
 func mustLoadStarterSkills(t *testing.T) []skilloverlay.Skill {
@@ -267,7 +280,7 @@ func TestCoreSkillCreatorStaysTokenDense(t *testing.T) {
 
 func TestSkillTemplateReferencesAndRecipesAreReachable(t *testing.T) {
 	recipes := map[string]bool{}
-	for _, template := range []string{templateCore, templateActionItems, templateAgenticEngineering, templateComplexDomain, "ao-kb"} {
+	for _, template := range []string{templateCore, templateActionItems, templateAgenticEngineering, templateComplexDomain, "ao-kb", "legacy-assessment"} {
 		for id := range starterQueryRecipeIDs(t, template) {
 			recipes[id] = true
 		}
@@ -280,7 +293,7 @@ func TestSkillTemplateReferencesAndRecipesAreReachable(t *testing.T) {
 	require.NotEmpty(t, strings.TrimSpace(string(evidence.Content)))
 	requireReachableSkillBundle(t, coreSkills, recipes)
 
-	for _, template := range []string{templateActionItems, templateAgenticEngineering, templateComplexDomain, "ao-kb"} {
+	for _, template := range []string{templateActionItems, templateAgenticEngineering, templateComplexDomain, "ao-kb", "legacy-assessment"} {
 		skills, err := loadStarterSkillTemplates(template)
 		require.NoError(t, err)
 		requireReachableSkillBundle(t, skills, recipes)
@@ -551,6 +564,13 @@ func TestCoreRhizomeSkillRoutesToDirectFocusedReferences(t *testing.T) {
 		"code-mode.md",
 		"companion-skills.md",
 		"configuration.md",
+		"custom-views.md",
+		"custom-views/example.md",
+		"custom-views/experience-design.md",
+		"custom-views/experiences.md",
+		"custom-views/kit-api.md",
+		"custom-views/module-example.md",
+		"custom-views/mounted-example.md",
 		"customization.md",
 		"diagnostics.md",
 		"documentation-bindings.md",
@@ -577,7 +597,9 @@ func TestCoreRhizomeSkillRoutesToDirectFocusedReferences(t *testing.T) {
 	var actualRefs []string
 	for _, file := range rhizomeSkill.Files {
 		content := string(file.Content)
-		require.NotContains(t, content, "![[", file.Path)
+		if !strings.HasPrefix(file.Path, "references/custom-views/") {
+			require.NotContains(t, content, "![[", file.Path)
+		}
 		if strings.HasPrefix(file.Path, "references/") {
 			actualRefs = append(actualRefs, strings.TrimPrefix(file.Path, "references/"))
 		}
@@ -618,6 +640,9 @@ func TestCoreRhizomeSkillNamesNoBundledStarter(t *testing.T) {
 			continue
 		}
 		for _, file := range skill.Files {
+			if strings.HasPrefix(file.Path, "references/custom-views/") {
+				continue
+			}
 			content := strings.ToLower(string(file.Content))
 			for _, term := range terms {
 				require.Falsef(t, strings.Contains(content, term), "core skill file %s names bundled starter %q", file.Path, term)
@@ -626,4 +651,17 @@ func TestCoreRhizomeSkillNamesNoBundledStarter(t *testing.T) {
 		}
 	}
 	require.Greater(t, checked, 1)
+}
+
+func TestStarterManagedAgentBlocksStayLean(t *testing.T) {
+	registry, err := loadStarterTemplateMetadataRegistry()
+	require.NoError(t, err)
+	require.NotEmpty(t, registry)
+
+	for id := range registry {
+		block, err := renderStarterManagedAgentDoc(id)
+		require.NoError(t, err, id)
+		require.NotEmpty(t, block.content, "starter %q managed block should not be empty", id)
+		require.LessOrEqualf(t, len(block.content), 650, "starter %q managed AGENTS.md block (%d B) exceeds always-on root budget; move detail into its SKILL.md", id, len(block.content))
+	}
 }

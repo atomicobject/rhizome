@@ -41,7 +41,7 @@ class LocalValueTest(unittest.TestCase):
 class GeneratedFingerprintTest(unittest.TestCase):
     def test_only_manifest_checksum_rows_are_exempt_from_the_heuristic(self):
         fingerprint = "4d38d9619bc905e2"
-        rows = [f"  .{agent}/skills/custom-views/references/kit-api.md: {fingerprint}"
+        rows = [f"  .{agent}/skills/rhizome/references/custom-views/kit-api.md: {fingerprint}"
                 for agent in ["agents", "claude"]]
         manifest = "version: 1\nwritten:\n" + "\n".join(rows) + "\n"
         with tempfile.TemporaryDirectory() as temporary:

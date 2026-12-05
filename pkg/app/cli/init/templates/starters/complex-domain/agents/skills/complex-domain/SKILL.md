@@ -9,13 +9,15 @@ Use this as the router for work that depends on domain concepts, processes, work
 
 ## Route
 
-- Source material to atomic candidate requirements: use `requirements-ingest`.
-- Candidate review, duplicate/conflict analysis, source refresh, or an authorized lifecycle decision: use `requirements-curation`.
-- Feature areas, bounded contexts, vocabulary, or domain types: use `domain-modeling`.
-- Domain processes, actor workflows, steps, exceptions, or variants: use `workflow-mapping`.
-- A spec grounded in existing domain and requirement context: use `spec-from-domain` before `agentic-engineering specify`.
-- Coverage or drift between requirements, specs, stories, criteria, and delivery evidence: use `traceability-review`.
-- Evidenced delivery changes that belong in domain notes or requirements: use `domain-backport` during `agentic-engineering reconcile`.
+| Route | When | Load |
+| --- | --- | --- |
+| `requirements-ingest` | Turn source material into atomic candidate requirements | `references/requirements-ingest.md` |
+| `requirements-curation` | Review, deduplicate, refresh, or decide candidate lifecycles | `references/requirements-curation.md` |
+| `domain-modeling` | Feature areas, bounded contexts, vocabulary, or domain types | `references/domain-modeling.md` |
+| `workflow-mapping` | Domain processes, actor workflows, steps, exceptions, or variants | `references/workflow-mapping.md` |
+| `spec-from-domain` | Ground a spec in domain/requirement context before `agentic-engineering specify` | `references/spec-from-domain.md` |
+| `traceability-review` | Check coverage or drift across requirements, specs, stories, and delivery evidence | `references/traceability-review.md` |
+| `domain-backport` | Reconcile evidenced delivery changes back into domain notes or requirements | `references/domain-backport.md` |
 
 Load [retrieval and evidence](references/retrieval-and-evidence.md) when the task needs domain retrieval or a completeness claim. Compose with the installed `rhizome` skill for session, live schema, authoring, mutation, and validation mechanics. Compose with Agentic Engineering for spec, effort, approved-plan, alignment, reconciliation, and completion authority.
 

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 )
 
@@ -160,6 +159,8 @@ func classifyPlan(projectRoot string, plan *filePlan, record *generatedFiles) ([
 		}
 		switch {
 		case record.Declined[removal.rel] == declinedRemoval:
+			c.state = stateDeclined
+		case removal.requiresRemoval != "" && record.Declined[removal.requiresRemoval] == declinedRemoval:
 			c.state = stateDeclined
 		case !recorded && removal.retired:
 			c.state = stateUnedited
@@ -378,89 +379,6 @@ func renderDoc(doc generatedDoc, state docState, byKey map[string]*change) strin
 		}
 	}
 	return renderAgentHarnessDocWithOptions(state.existing, doc.header, blocks, preserve)
-}
-
-func applyRemovals(projectRoot string, plan *filePlan, byKey map[string]*change, record *generatedFiles, report *syncReport) error {
-	desired := map[string][]byte{}
-	for _, file := range plan.files {
-		desired[file.rel] = file.content
-	}
-	pruneDirs := map[string]bool{}
-	for _, removal := range plan.removals {
-		c := byKey[removal.rel]
-		if c == nil || !c.removal {
-			continue
-		}
-		if !c.take {
-			if c.asked {
-				record.recordDeclined(removal.rel, declinedRemoval)
-				report.Declined = append(report.Declined, removal.rel)
-			} else if c.state == stateEdited || c.state == stateUnknown {
-				report.Kept = append(report.Kept, removal.rel)
-			}
-			continue
-		}
-		if removal.requires != "" && !fileMatches(projectRoot, removal.requires, desired[removal.requires]) {
-			continue
-		}
-		if err := os.Remove(filepath.Join(projectRoot, filepath.FromSlash(removal.rel))); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		record.forget(removal.rel)
-		report.Removed = append(report.Removed, removal.rel)
-		if removal.pruneDir != "" {
-			pruneDirs[removal.pruneDir] = true
-		}
-	}
-	dirs := make([]string, 0, len(pruneDirs))
-	for dir := range pruneDirs {
-		dirs = append(dirs, dir)
-	}
-	sort.Strings(dirs)
-	for _, dir := range dirs {
-		if err := removeEmptySkillDir(filepath.Join(projectRoot, filepath.FromSlash(dir))); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func fileMatches(projectRoot, rel string, want []byte) bool {
-	got, err := os.ReadFile(filepath.Join(projectRoot, filepath.FromSlash(rel)))
-	return err == nil && contentFingerprint(got) == contentFingerprint(want)
-}
-
-// removeEmptySkillDir removes a skill folder once only legacy marker files and
-// empty subfolders remain.
-func removeEmptySkillDir(dir string) error {
-	empty := true
-	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return nil
-		}
-		if filepath.Dir(path) == dir {
-			for _, legacy := range legacyManagedSkillFiles {
-				if d.Name() == legacy {
-					return nil
-				}
-			}
-		}
-		empty = false
-		return filepath.SkipAll
-	})
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	if !empty {
-		return nil
-	}
-	return os.RemoveAll(dir)
 }
 
 func readIfExists(path string) ([]byte, bool, error) {

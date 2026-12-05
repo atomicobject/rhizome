@@ -102,7 +102,7 @@ func TestPlansDescribeEachChoiceForAnAgent(t *testing.T) {
 				require.Contains(t, entry["cautions"], "TypeSafe", name)
 			}
 		}
-		require.Equal(t, map[string]any{templateActionItems: nil, "ao-kb": true, templateCompounding: true}, optional, name)
+		require.Equal(t, map[string]any{templateActionItems: nil, "ao-kb": true, templateCompounding: true, "legacy-assessment": true}, optional, name)
 
 		require.Subset(t, addon(t, plan, templateCompounding).Types, []string{"AgentFinding", "ContextShard", "ContextShardKind", "Person"}, name)
 		workflows := map[string][]string{}

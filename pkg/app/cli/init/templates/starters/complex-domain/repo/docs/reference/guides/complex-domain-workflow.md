@@ -11,7 +11,7 @@ status: active
 
 Complex-domain notes preserve sources, domain concepts, processes, actor workflows, and requirements that explain what constrains delivery. Specs remain the delivery contract.
 
-The `complex-domain` skills own domain distinctions, provenance, candidate and accepted meaning, structural traceability, and domain reconciliation. The installed `rhizome` skill owns sessions, exact reads, live schema and authoring discovery, safe mutation, readiness, and proportionate validation. Agentic Engineering owns specs, efforts, approved plans, implementation evidence, alignment, reconciliation, and completion truth.
+The `complex-domain` router skill owns domain distinctions, provenance, candidate and accepted meaning, structural traceability, and domain reconciliation. The installed `rhizome` skill owns sessions, exact reads, live schema and authoring discovery, safe mutation, readiness, and proportionate validation. Agentic Engineering owns specs, efforts, approved plans, implementation evidence, alignment, reconciliation, and completion truth.
 
 ## Note families
 
@@ -88,7 +88,7 @@ Before specification, supply accepted constraints, candidate context, process ru
 
 During effort setup and planning, preserve the selected domain context with scope so implementation can reuse it. Candidate and conflicting requirements inform hypotheses; they do not become unreviewed behavior changes.
 
-During alignment, invoke `traceability-review` for missing authored links, invalid locators, uncovered obligations, partial delivery, stale evidence, conflicts, and retrieval limits. During reconciliation, invoke `domain-backport` for supported domain updates. Agentic Engineering retains normative spec and completion decisions.
+During alignment, invoke `complex-domain traceability-review` for missing authored links, invalid locators, uncovered obligations, partial delivery, stale evidence, conflicts, and retrieval limits. During reconciliation, invoke `complex-domain domain-backport` for supported domain updates. Agentic Engineering retains normative spec and completion decisions.
 
 ## Delivery examples
 
@@ -102,7 +102,7 @@ Source version 1 supports accepted requirement R. Version 2 changes the rule whi
 
 ## Skills and views
 
-Keep the eight workflow entrypoints: `complex-domain`, `requirements-ingest`, `requirements-curation`, `domain-modeling`, `workflow-mapping`, `spec-from-domain`, `traceability-review`, and `domain-backport`.
+Keep the `complex-domain` router skill and its seven workflow routes: `requirements-ingest`, `requirements-curation`, `domain-modeling`, `workflow-mapping`, `spec-from-domain`, `traceability-review`, and `domain-backport`.
 
 Use the configured views as workbenches:
 

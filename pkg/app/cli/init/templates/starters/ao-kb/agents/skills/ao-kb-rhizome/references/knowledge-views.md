@@ -1,6 +1,6 @@
 # Knowledge views
 
-The Knowledge Base experience in `.rhizome/modules/ao-kb/views/knowledge/`, and what an agent building, fixing, or pointing someone at it needs to know. Load the `custom-views` skill for view mechanics; this file adds only what is particular to this experience.
+The Knowledge Base experience in `.rhizome/modules/ao-kb/views/knowledge/`, and what an agent building, fixing, or pointing someone at it needs to know. Load the `rhizome` skill's custom-views reference for view mechanics; this file adds only what is particular to this experience.
 
 ## Pointing people at a page
 

@@ -1,0 +1,11 @@
+id: legacy-assessment
+name: Legacy assessment
+description: "Assess a legacy codebase, track open assumptions as action items, and package validated documentation into a standalone client harness"
+fit: "An engagement assessing or documenting an unfamiliar legacy codebase where teams run codebase assessment reports, flag uncertain findings as assumptions for stakeholder meetings, and package Rhizome-free client deliverables. Not for ordinary product delivery repos."
+cautions: "Requires action-items for assumption tracking and code indexing enabled. Assumption assignees resolve to Person notes."
+requires:
+  - action-items
+optionalAddon: true
+installedAssetTypes:
+  - skills
+  - managed-docs

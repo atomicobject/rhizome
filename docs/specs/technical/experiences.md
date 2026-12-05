@@ -60,7 +60,7 @@ This spec adds the **experience**: a folder of views inside any views root, decl
 - An `experience.yml` in a views folder makes that folder's views one experience, with no change to how each view is written beyond exporting its component as the module default.
 - The same experience behaves identically from a bundled starter's module, a team module, the flat `.rhizome/views` folder, and an ejected starter's module.
 - Validation names every problem in an `experience.yml` with its file and field, and an invalid experience leaves its views working as ordinary views.
-- The custom-views skill and a reference guide show how to start an experience, add a page and a panel, use the record-page shell, and eject a starter to extend it.
+- The `rhizome` skill's custom-views reference and a reference guide show how to start an experience, add a page and a panel, use the record-page shell, and eject a starter to extend it.
 
 ### US2 - Move around an experience without reloading
 
@@ -274,6 +274,6 @@ None. On 2026-11-14 Drew replaced the minimised Folder panel with an always-dock
 
 ## Documentation plan
 
-- The custom-views skill template (`pkg/app/cli/init/templates/skills/markdown/custom-views/SKILL.md` and its `references/`): experiences, `experience.yml`, panel views, default exports, `RecordPage`, `useViewLocation`, `useViewActive`, `readNodes`, Tailwind in experiences, that module-level state and injected styles persist across pages in a frame, and ejecting a starter to extend it, including setting `tailwind: true` before adding utilities.
+- The custom-views reference (`pkg/app/cli/init/templates/skills/markdown/rhizome/references/custom-views.md` and `custom-views/`): experiences, `experience.yml`, panel views, default exports, `RecordPage`, `useViewLocation`, `useViewActive`, `readNodes`, Tailwind in experiences, that module-level state and injected styles persist across pages in a frame, and ejecting a starter to extend it, including setting `tailwind: true` before adding utilities.
 - A reference guide, "Build an experience", under `docs/reference/guides/`, with a minimal team-module example.
 - Subsystem notes, with `last-verified` bumped: `docs/reference/subsystems/views.md` (experiences, the panel mount, resolution, the frame layer, retention), the GraphQL query note (generation, read cache, R8's rules), and the stores note (the write counter).

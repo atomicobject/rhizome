@@ -294,7 +294,7 @@ confirm:
 	if err := ensurePinnedBinary(r.layout.ProjectRoot, plan.res.cfg, r.opts); err != nil {
 		return err
 	}
-	steps := rerunNextSteps(plan, report)
+	steps := rerunNextSteps(plan, report, r.opts.RemoveAddon)
 	var indexErr error
 	if len(steps) > 0 {
 		var indexed bool

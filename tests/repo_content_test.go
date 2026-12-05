@@ -39,7 +39,9 @@ func TestManagedRhizomeRouterStructure(t *testing.T) {
 		require.Contains(t, text, heading)
 	}
 	require.Contains(t, text, "{{REPO_CONFIG}}")
-	require.LessOrEqual(t, len(strings.Split(text, "\n")), 40)
+	require.Contains(t, text, "proceed with ordinary coding work")
+	require.LessOrEqual(t, len(strings.Split(text, "\n")), 25)
+	require.LessOrEqual(t, len(text), 1200, "core managed RHIZOME.md block must stay lean on always-on root context")
 	for _, forbidden := range append(retiredCoreSkills, "rzm agent start --profile") {
 		require.NotContains(t, text, forbidden)
 	}
