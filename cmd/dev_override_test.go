@@ -402,4 +402,20 @@ func TestRepoDelegate_BlocksLegacyInitDowngradeAfterUseDefault(t *testing.T) {
 	require.ErrorIs(t, repeatedDecision.Err, initactions.ErrDowngradeBlocked)
 	require.False(t, repeatedDecision.Bootstrap)
 	require.False(t, repeatedDecision.Delegate)
+
+	// No-trust local override handoff pointing to an older release binary is ALSO blocked from downgrading dev-written files.
+	oldBin := filepath.Join(t.TempDir(), "old-release-rzm")
+	require.NoError(t, os.WriteFile(oldBin, []byte("#!/bin/sh\necho 'rzm version v0.56.0'\n"), 0o755))
+	unpinnedDevRepo := t.TempDir()
+	unpinnedDevRepo, err = filepath.EvalSymlinks(unpinnedDevRepo)
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(unpinnedDevRepo, ".rhizome"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(unpinnedDevRepo, ".rhizome", "generated-files.yml"), []byte(
+		"version: 1\nwrittenBy:\n  version: v0.56.0\n  channel: dev\n  commit: abc1234\nwritten: {}\n",
+	), 0o644))
+	_, err = store.Set(unpinnedDevRepo, repoexec.LocalOverride{Mode: repoexec.OverrideModeExecutable, Executable: oldBin})
+	require.NoError(t, err)
+	noTrustDecision := repoDelegateDecisionForTrust([]string{"init"}, unpinnedDevRepo, exe, trustStore, nil)
+	require.ErrorIs(t, noTrustDecision.Err, initactions.ErrDowngradeBlocked)
+	require.False(t, noTrustDecision.Delegate)
 }

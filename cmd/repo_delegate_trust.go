@@ -42,7 +42,7 @@ func maybeDelegateToRepoBinary(args []string) repoDelegateDecision {
 		// The preflight proved this invocation has no repository-selected handoff.
 		// Do not resolve it again: repository files may change between checks.
 		// Only the Dev app's rzm, which the checkout never chooses, remains.
-		return devAppDecision(args, cwd, exe)
+		return guardDelegatedInit(args, cwd, checkout, devAppDecision(args, cwd, exe))
 	}
 	store, err := repositorytrust.DefaultStore()
 	if err != nil {
@@ -70,7 +70,7 @@ func repoDelegateDecisionForTrust(
 		return repoDelegateDecision{Err: err}
 	}
 	if !required {
-		return devAppDecision(args, cwd, exe)
+		return guardDelegatedInit(args, cwd, checkout, devAppDecision(args, cwd, exe))
 	}
 	return repoDelegateDecisionForRequiredTrust(args, cwd, exe, checkout, store, confirm)
 }
@@ -112,13 +112,24 @@ func repoDelegateDecisionForRequiredTrust(
 		)}
 	}
 	decision := repoDelegateDecisionFor(args, cwd, exe)
-	if decision.Err == nil && (decision.Delegate || decision.Bootstrap) {
-		if isApply, pathFlag := parseInitDelegationFlags(args); isApply {
-			dest := resolveInitTargetDir(pathFlag, cwd, checkout)
-			if err := checkDelegatedInitDowngrade(checkout, dest, decision); err != nil {
-				return repoDelegateDecision{Err: err}
-			}
-		}
+	return guardDelegatedInit(args, cwd, checkout, decision)
+}
+
+func guardDelegatedInit(args []string, cwd, checkout string, decision repoDelegateDecision) repoDelegateDecision {
+	if decision.Err != nil || (!decision.Delegate && !decision.Bootstrap) {
+		return decision
+	}
+	isApply, pathFlag := parseInitDelegationFlags(args)
+	if !isApply {
+		return decision
+	}
+	probeDir := checkout
+	if probeDir == "" {
+		probeDir = cwd
+	}
+	dest := resolveInitTargetDir(pathFlag, cwd, probeDir)
+	if err := checkDelegatedInitDowngrade(probeDir, dest, decision); err != nil {
+		return repoDelegateDecision{Err: err}
 	}
 	return decision
 }
@@ -150,14 +161,17 @@ func parseInitDelegationFlags(args []string) (isApply bool, pathFlag string) {
 }
 
 func resolveInitTargetDir(pathFlag, cwd, checkout string) string {
-	if pathFlag == "" {
-		return checkout
+	dest := checkout
+	if pathFlag != "" {
+		dest = pathFlag
+		if !filepath.IsAbs(dest) {
+			dest = filepath.Join(cwd, dest)
+		}
+		dest = filepath.Clean(dest)
 	}
-	dest := pathFlag
-	if !filepath.IsAbs(dest) {
-		dest = filepath.Join(cwd, dest)
+	if dest == "" {
+		return ""
 	}
-	dest = filepath.Clean(dest)
 	if layout, err := initactions.DetectLayout(dest); err == nil && layout.ProjectRoot != "" {
 		return layout.ProjectRoot
 	}

@@ -49,7 +49,7 @@ Then open **Settings** and, under **Command-line tool**, choose **Install Comman
 
 The app updates itself. For Intel Macs, Windows, or a server, see the [command-line installation](docs/reference/guides/command-line.md#install-without-the-desktop-app). You can also ask your coding agent to [install Rhizome for you](#install-with-a-coding-agent).
 
-Repository files update separately. Choose **Update Rhizome files** in the app to review pending changes. From the command line, use `rzm init --check --json` to preview them, then `rzm init --take <path>` or `rzm init --keep <path>` to resolve a file choice. Pass the preview's `writes.decisionSnapshot` as `--decision-snapshot <token>` to reject choices if the reviewed files change. [Updating repository files](docs/reference/guides/command-line.md#change-a-configured-repository)
+Repository files update separately. Choose **Update Rhizome files** in the app to review pending changes. From the command line, use `rzm init --check --json` to preview them, then `rzm init --take <path>` or `rzm init --keep <path>` to resolve a file choice. Pass the preview's `writes.decisionSnapshot` as `--decision-snapshot <token>` (or `writes.planDigest` as `--plan-digest <digest>`) to reject stale previews, or `--allow-downgrade` to explicitly replace dev-written files with an older release. To test a release-pinned worktree with a local dev build without changing `.rhizome/config.yml`, use `rzm use dev` (or `rzm use <path>`, `rzm use --list`, and `rzm use default` to restore the repository pin) and `rzm version --json` to inspect build identity. [Updating repository files](docs/reference/guides/command-line.md#change-a-configured-repository)
 
 ### 2. Add your repository
 

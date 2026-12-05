@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/atomicobject/rhizome/pkg/repositorytrust"
+	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
 )
 
@@ -138,4 +140,48 @@ func TestLocalOverrideCustomExecutableDoesNotInheritAcrossCheckouts(t *testing.T
 	require.NoError(t, err)
 	require.False(t, req)
 	require.True(t, SameExecutablePath(custom, DevAppHandoff([]string{"search", "x"}, wt1, global)))
+}
+
+func TestLocalOverrideRetainsPinTrustForUpdateCommands(t *testing.T) {
+	store := OverrideStore{Dir: t.TempDir()}
+	cleanup := SetOverrideStoreForTesting(store)
+	defer cleanup()
+
+	repo := t.TempDir()
+	require.NoError(t, repoconfig.SaveLocalConfig(repo, repoconfig.LocalConfig{
+		Rhizome: repoconfig.LocalRhizomeConfig{Version: "v0.56.0"},
+	}))
+	devApp := filepath.Join(t.TempDir(), "Rhizome Dev.app", "Contents", "MacOS", ExecutableName())
+	writeExecutable(t, devApp)
+	t.Setenv("RZM_DEV_APP_RZM", devApp)
+	globalExe := writeExecutable(t, filepath.Join(t.TempDir(), "global-"+ExecutableName()))
+
+	_, err := store.Set(repo, LocalOverride{Mode: OverrideModeDevApp})
+	require.NoError(t, err)
+
+	// Normal commands do not require checkout trust for an app-owned override,
+	// but `rzm update --pinned` acts on the repository pin and MUST still require trust.
+	checkout, req, err := TrustRequirement([]string{"update", "--pinned"}, repo, globalExe)
+	require.NoError(t, err)
+	require.True(t, req, "rzm update --pinned must still require repository trust under a local override")
+	require.NotEmpty(t, checkout)
+}
+
+func TestSelectWithEnvReturnsErrorForCorruptOverrideRecord(t *testing.T) {
+	store := OverrideStore{Dir: t.TempDir()}
+	cleanup := SetOverrideStoreForTesting(store)
+	defer cleanup()
+
+	repo := t.TempDir()
+	require.NoError(t, repoconfig.SaveLocalConfig(repo, repoconfig.LocalConfig{
+		Rhizome: repoconfig.LocalRhizomeConfig{Version: "v0.56.0"},
+	}))
+	canonical, err := repositorytrust.CanonicalCheckout(repo)
+	require.NoError(t, err)
+	// Write malformed JSON to the override record path.
+	require.NoError(t, os.WriteFile(store.recordPath(canonical), []byte("{corrupt"), 0o600))
+
+	globalExe := writeExecutable(t, filepath.Join(t.TempDir(), "global-"+ExecutableName()))
+	_, err = Select(repo, globalExe)
+	require.Error(t, err, "corrupt override record must fail loudly instead of silently falling back to the release pin")
 }

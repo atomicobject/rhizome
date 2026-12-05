@@ -19,7 +19,8 @@ func TrustRequirement(args []string, cwd, exe string) (string, bool, error) {
 			Target:   plan.OverrideTarget,
 		}
 	}
-	root := Resolve(plan, Caller{Executable: exe, ActsOnPin: true}).TrustRoot
+	actsOnPin := plan.Authority != "local-override" || isUpdateControlPlaneInvocation(args) || FirstCommandArg(args) == "init"
+	root := Resolve(plan, Caller{Executable: exe, ActsOnPin: actsOnPin}).TrustRoot
 	if root == "" {
 		return "", false, nil
 	}

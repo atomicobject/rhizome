@@ -110,10 +110,13 @@ func Resolve(plan Plan, caller Caller) Execution {
 
 // trustPlan is the plan a caller's trust must cover. A caller that acts on
 // the pin covers the pinned binary, even when the Dev app's rzm runs in a
-// source checkout. User-local app-owned overrides were explicitly configured by
-// the user outside the repository and do not run the pinned binary.
+// source checkout or when a user-local override is active (because commands
+// such as `rzm update --pinned` still act on repository-configured paths).
 func (p Plan) trustPlan(actsOnPin bool) Plan {
 	if p.Authority == "local-override" {
+		if actsOnPin && p.Config != nil && (p.RepoAuthority == "managed" || p.RepoAuthority == "development") {
+			p.Authority, p.Target, p.DevApp = p.RepoAuthority, p.PinTarget, false
+		}
 		return p
 	}
 	if actsOnPin && p.DevApp && p.PinnedVersion != "" {

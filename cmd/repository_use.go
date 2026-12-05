@@ -1,11 +1,9 @@
 package cmd
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	initactions "github.com/atomicobject/rhizome/pkg/app/cli/init"
@@ -31,14 +29,10 @@ modifying .rhizome/config.yml. Overrides are stored locally under
   rzm use --list       List all worktrees with local overrides on this machine`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			store, err := repoexec.DefaultOverrideStore()
-			if err != nil {
-				return err
-			}
-			if listAll {
-				return runUseList(cmd, store)
-			}
 			env := commandEnvFromContext(cmd.Context())
+			if listAll {
+				return printUseList(cmd, env)
+			}
 			cwd, err := env.Getwd()
 			if err != nil {
 				return err
@@ -48,19 +42,18 @@ modifying .rhizome/config.yml. Overrides are stored locally under
 				return err
 			}
 			if resetFlag {
-				return runUseDefault(cmd, store, cwd)
+				return printUseDefault(cmd, cwd)
 			}
 			if len(args) == 0 {
-				return runUseStatus(cmd, cwd, exe)
+				return printUseStatus(cmd, env, cwd, exe)
 			}
-			choice := strings.TrimSpace(args[0])
-			switch choice {
+			switch choice := strings.TrimSpace(args[0]); choice {
 			case "default", "reset", "off":
-				return runUseDefault(cmd, store, cwd)
+				return printUseDefault(cmd, cwd)
 			case "dev":
-				return runUseDev(cmd, store, cwd, exe)
+				return printUseDev(cmd, env, cwd, exe)
 			default:
-				return runUseExecutable(cmd, store, cwd, choice)
+				return printUseExecutable(cmd, cwd, choice)
 			}
 		},
 	}
@@ -76,8 +69,8 @@ func useCheckoutRoot(cwd string) (string, error) {
 	return repositorytrust.CanonicalCheckout(cwd)
 }
 
-func runUseList(cmd *cobra.Command, store repoexec.OverrideStore) error {
-	items, err := store.List()
+func printUseList(cmd *cobra.Command, env commandEnv) error {
+	items, err := repoexec.ListOverrides(env.Config)
 	if err != nil {
 		return err
 	}
@@ -85,169 +78,114 @@ func runUseList(cmd *cobra.Command, store repoexec.OverrideStore) error {
 		_, err = fmt.Fprintln(cmd.OutOrStdout(), "No local Rhizome executable overrides are active on this machine.")
 		return err
 	}
-	env := commandEnvFromContext(cmd.Context()).Config
-	for _, ov := range items {
-		target, _, _, missing := repoexec.ResolveOverride(env, ov)
-		status := target
-		if missing {
-			status = fmt.Sprintf("%s (missing)", target)
+	for _, item := range items {
+		status := item.Target
+		if item.Missing {
+			status = fmt.Sprintf("%s (missing)", item.Target)
 		}
-		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", ov.Checkout, ov.Mode, status); err != nil {
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", item.Override.Checkout, item.Override.Mode, status); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func runUseStatus(cmd *cobra.Command, cwd, exe string) error {
-	env := commandEnvFromContext(cmd.Context()).Config
-	plan, err := repoexec.SelectWithEnv(env, cwd, exe)
+func printUseStatus(cmd *cobra.Command, env commandEnv, cwd, exe string) error {
+	checkout, _ := useCheckoutRoot(cwd)
+	status, err := repoexec.InspectOverrideStatus(cmd.Context(), env.Config, cwd, exe, checkout)
 	if err != nil {
 		return err
 	}
 	out := cmd.OutOrStdout()
-	checkout, _ := useCheckoutRoot(cwd)
-	fmt.Fprintf(out, "Checkout:     %s\n", checkout)
-	fmt.Fprintf(out, "Authority:    %s\n", plan.Authority)
-	if plan.RepoAuthority != "" && plan.RepoAuthority != plan.Authority {
-		fmt.Fprintf(out, "Repo config:  %s", plan.RepoAuthority)
-		if plan.PinnedVersion != "" {
-			fmt.Fprintf(out, " (pinned %s)", plan.PinnedVersion)
+	fmt.Fprintf(out, "Checkout:     %s\n", status.Checkout)
+	fmt.Fprintf(out, "Authority:    %s\n", status.Plan.Authority)
+	if status.Plan.RepoAuthority != "" && status.Plan.RepoAuthority != status.Plan.Authority {
+		fmt.Fprintf(out, "Repo config:  %s", status.Plan.RepoAuthority)
+		if status.Plan.PinnedVersion != "" {
+			fmt.Fprintf(out, " (pinned %s)", status.Plan.PinnedVersion)
 		}
 		fmt.Fprintln(out)
-	} else if plan.PinnedVersion != "" {
-		fmt.Fprintf(out, "Pinned:       %s\n", plan.PinnedVersion)
+	} else if status.Plan.PinnedVersion != "" {
+		fmt.Fprintf(out, "Pinned:       %s\n", status.Plan.PinnedVersion)
 	}
-	if plan.Override != nil {
-		fmt.Fprintf(out, "Override:     %s", plan.Override.Mode)
-		if plan.Override.AppRoot != "" {
-			fmt.Fprintf(out, " (%s)", plan.Override.AppRoot)
-		} else if plan.Override.Executable != "" {
-			fmt.Fprintf(out, " (%s)", plan.Override.Executable)
+	if status.Plan.Override != nil {
+		fmt.Fprintf(out, "Override:     %s", status.Plan.Override.Mode)
+		if status.Plan.Override.AppRoot != "" {
+			fmt.Fprintf(out, " (%s)", status.Plan.Override.AppRoot)
+		} else if status.Plan.Override.Executable != "" {
+			fmt.Fprintf(out, " (%s)", status.Plan.Override.Executable)
 		}
-		if plan.OverrideMissing {
+		if status.Plan.OverrideMissing {
 			fmt.Fprint(out, " [MISSING]")
 		}
 		fmt.Fprintln(out)
 	}
-	target := plan.Target
-	if target == "" {
-		target = exe
-	}
-	fmt.Fprintf(out, "Executable:   %s\n", target)
-	if !plan.OverrideMissing && target != "" {
-		canProbe := true
-		if plan.Authority != "local-override" && !repoexec.SamePath(target, exe) {
-			resolved := repoexec.Resolve(plan, repoexec.Caller{Executable: exe, ActsOnPin: true})
-			if resolved.TrustRoot != "" {
-				trustStore, storeErr := repositorytrust.DefaultStore()
-				trusted := storeErr == nil
-				if trusted {
-					trusted, storeErr = trustStore.Trusted(resolved.TrustRoot)
-					trusted = trusted && storeErr == nil
-				}
-				if !trusted {
-					canProbe = false
-					fmt.Fprintln(out, "Trust:        not trusted (run `rzm trust` to inspect build)")
-				}
-			}
-		}
-		if canProbe {
-			if id, probeErr := repoexec.ProbeIdentity(context.Background(), target, checkout); probeErr == nil {
-				fmt.Fprintf(out, "Build:        %s\n", id.Display())
-			}
-		}
+	fmt.Fprintf(out, "Executable:   %s\n", status.Target)
+	if status.Untrusted {
+		fmt.Fprintln(out, "Trust:        not trusted (run `rzm trust` to inspect build)")
+	} else if status.Build != nil {
+		fmt.Fprintf(out, "Build:        %s\n", status.Build.Display())
 	}
 	return nil
 }
 
-func runUseDev(cmd *cobra.Command, store repoexec.OverrideStore, cwd, exe string) error {
+func printUseDev(cmd *cobra.Command, env commandEnv, cwd, exe string) error {
 	checkout, err := useCheckoutRoot(cwd)
 	if err != nil {
 		return err
 	}
-	env := commandEnvFromContext(cmd.Context()).Config
-	ov := repoexec.LocalOverride{Mode: repoexec.OverrideModeDevApp}
-	if root, dev, ok := repoexec.AppRootForExecutable(exe); ok && dev {
-		ov.AppRoot = root
-	}
-	target, _, _, missing := repoexec.ResolveOverride(env, ov)
-	if missing {
-		return errors.New("Rhizome Dev is not installed; install it with `make desktop-install-dev`, or pass an explicit path with `rzm use /path/to/rzm`")
-	}
-	if ov.AppRoot == "" {
-		if root, dev, ok := repoexec.AppRootForExecutable(target); ok && dev {
-			ov.AppRoot = root
+	outcome, err := repoexec.SetAppOverride(cmd.Context(), env.Config, checkout, repoexec.OverrideModeDevApp, exe, true)
+	if err != nil {
+		var missing *repoexec.OverrideMissingError
+		if errors.As(err, &missing) {
+			return errors.New("Rhizome Dev is not installed; install it with `make desktop-install-dev`, or pass an explicit path with `rzm use /path/to/rzm`")
 		}
+		return err
 	}
-	saved, err := store.Set(checkout, ov)
+	printOverrideSaved(cmd, "Using Rhizome Dev", outcome)
+	return nil
+}
+
+func printUseExecutable(cmd *cobra.Command, cwd, rawPath string) error {
+	checkout, err := useCheckoutRoot(cwd)
 	if err != nil {
 		return err
+	}
+	outcome, err := repoexec.SetExecutableOverride(cmd.Context(), checkout, cwd, rawPath, true)
+	if err != nil {
+		return err
+	}
+	printOverrideSaved(cmd, "Using custom executable", outcome)
+	return nil
+}
+
+func printOverrideSaved(cmd *cobra.Command, heading string, outcome repoexec.OverrideSetOutcome) {
+	label := outcome.Target
+	if outcome.Build != nil {
+		label = fmt.Sprintf("%s (%s)", outcome.Build.Display(), outcome.Target)
 	}
 	out := cmd.OutOrStdout()
-	buildLabel := target
-	if id, probeErr := repoexec.ProbeIdentity(context.Background(), target, checkout); probeErr == nil {
-		buildLabel = fmt.Sprintf("%s (%s)", id.Display(), target)
-	}
-	fmt.Fprintf(out, "Using Rhizome Dev for %s:\n  %s\n", saved.Checkout, buildLabel)
+	fmt.Fprintf(out, "%s for %s:\n  %s\n", heading, outcome.Saved.Checkout, label)
 	fmt.Fprintln(out, "Saved locally on this machine; .rhizome/config.yml is unchanged.")
-	return nil
 }
 
-func runUseExecutable(cmd *cobra.Command, store repoexec.OverrideStore, cwd, rawPath string) error {
+func printUseDefault(cmd *cobra.Command, cwd string) error {
 	checkout, err := useCheckoutRoot(cwd)
 	if err != nil {
 		return err
 	}
-	target := rawPath
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(cwd, target)
-	}
-	target, err = filepath.Abs(target)
-	if err != nil {
-		return err
-	}
-	info, err := os.Stat(target)
-	if err != nil {
-		return fmt.Errorf("executable not found: %w", err)
-	}
-	if info.IsDir() {
-		return fmt.Errorf("%s is a directory, not an executable", target)
-	}
-	saved, err := store.Set(checkout, repoexec.LocalOverride{
-		Mode:       repoexec.OverrideModeExecutable,
-		Executable: target,
-	})
-	if err != nil {
-		return err
-	}
-	out := cmd.OutOrStdout()
-	buildLabel := target
-	if id, probeErr := repoexec.ProbeIdentity(context.Background(), target, checkout); probeErr == nil {
-		buildLabel = fmt.Sprintf("%s (%s)", id.Display(), target)
-	}
-	fmt.Fprintf(out, "Using custom executable for %s:\n  %s\n", saved.Checkout, buildLabel)
-	fmt.Fprintln(out, "Saved locally on this machine; .rhizome/config.yml is unchanged.")
-	return nil
-}
-
-func runUseDefault(cmd *cobra.Command, store repoexec.OverrideStore, cwd string) error {
-	checkout, err := useCheckoutRoot(cwd)
-	if err != nil {
-		return err
-	}
-	canonical, removed, err := store.Clear(checkout)
+	canonical, removed, err := repoexec.ClearOverride(checkout)
 	if err != nil {
 		return err
 	}
 	out := cmd.OutOrStdout()
 	if !removed {
-		fmt.Fprintf(out, "No local Rhizome override was set for %s.\n", canonical)
+		fmt.Fprintf(out, "No local override was set for %s.\n", canonical)
 		return nil
 	}
 	fmt.Fprintf(out, "Cleared local Rhizome override for %s.\n", canonical)
-	if writtenBy, ok := initactions.ReadGeneratedFilesWriter(canonical); ok && writtenBy.BuildIdentity().IsDev() {
-		fmt.Fprintf(out, "Note: generated files in this worktree were last updated by a dev build (%s). Check `git status` if you want to revert starter files to match the repository pin.\n", writtenBy.BuildIdentity().Display())
+	if notice, _, ok := initactions.DevRevertNotice(canonical); ok {
+		fmt.Fprintf(out, "Note: %s\n", notice)
 	}
 	return nil
 }

@@ -123,6 +123,8 @@ Rerunning `rzm init` shows the current setup and a list of changes, then asks `A
 - `rzm init --refresh-docs` offers Rhizome's latest versions of the team-owned starter documents.
 - `rzm init --eject <starter>` takes over management of a starter's files, and `--restore <starter>` returns it to managed updates.
 - `rzm init --check` reports what init would change, without writing.
+- `rzm init --plan-digest <digest>` rejects an apply if the reviewed writes or dev build changed since `--check --json`.
+- `rzm init --allow-downgrade` permits an older release binary to overwrite starter files last written by a newer or development build.
 
 Rhizome files that nobody edited update without questions; init asks only about files someone edited. Runs without a terminal keep edited files and list them. [Update ownership](adapting-rhizome.md#keep-updates-under-control)
 
@@ -150,6 +152,17 @@ Trust lets a checkout select and run its pinned Rhizome binary, including future
 `rzm update` reviews and applies newer releases for the global installation and for the repository's pin. When `rzm` is Rhizome Desktop's, the app installs the newer release. When the update changes the version a configured repository runs, `rzm update` reruns the new version's `init`; review its confirmation, or pass `--yes` to apply without asking while keeping edited files. Commit the refreshed files with the pin change.
 
 If you manage tools with mise or another external manager, use `rzm init --binary-manager external`. That manager then owns installation and upgrades instead of Rhizome's pin. See the [version-pinning design](../../specs/technical/version-pinned-install-and-update.md) for the ownership rules.
+
+### Test a worktree with a local dev build
+
+To run a release-pinned worktree with `Rhizome Dev` or a custom executable without editing `.rhizome/config.yml`:
+
+- `rzm use` shows the active executable, repository authority, any local override, and build identity.
+- `rzm use dev` binds this worktree locally (under `~/.config/rhizome/local-overrides/`) to the installed `Rhizome Dev` app for both Desktop and terminal `rzm`.
+- `rzm use <path>` binds this worktree locally to a specific `rzm` executable.
+- `rzm use default` clears the local override and restores the repository's pin or default.
+- `rzm use --list` lists every worktree with a local override on this machine.
+- `rzm version` (`--json`) prints the active build's version, channel (`release` or `dev`), commit, branch, and build ID.
 
 ## Verify an installation
 

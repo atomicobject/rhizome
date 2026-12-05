@@ -84,11 +84,16 @@ export function RepositoryRhizome({
   const override = worktree.override;
   const pin = worktree.pinnedVersion;
   const appPath = app?.bundledPath || app?.path;
+  const overrideMatchesThisApp =
+    override != null &&
+    ((override.mode === "dev-app" && isDevApp) || (override.mode === "app" && !isDevApp)) &&
+    (!override.target || !appPath || override.target === appPath);
   const followsApp =
-    override?.mode === "dev-app" ||
-    override?.mode === "app" ||
-    !!bundledExecutables?.includes(worktree.path);
-  const customChosen = override?.mode === "executable" ? override.executable : chosen;
+    overrideMatchesThisApp || (!override && !!bundledExecutables?.includes(worktree.path));
+  const customChosen =
+    override && !overrideMatchesThisApp
+      ? override.executable || override.target || override.appRoot
+      : chosen;
   const selection =
     followsApp || (customChosen && customChosen === appPath)
       ? "app"

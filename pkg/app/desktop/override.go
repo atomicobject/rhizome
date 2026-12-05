@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -55,7 +56,7 @@ func localOverrideInfoFromPlan(plan repoexec.Plan) *LocalOverrideInfo {
 	}
 }
 
-func (s *Service) LocalOverrideSet(_ context.Context, req Request) (LocalOverrideResult, error) {
+func (s *Service) LocalOverrideSet(ctx context.Context, req Request) (LocalOverrideResult, error) {
 	if req.Override == nil {
 		return LocalOverrideResult{}, problem("invalid_request", "Provide a local override choice.")
 	}
@@ -63,14 +64,10 @@ func (s *Service) LocalOverrideSet(_ context.Context, req Request) (LocalOverrid
 	if err != nil {
 		return LocalOverrideResult{}, err
 	}
-	store, err := repoexec.DefaultOverrideStore()
-	if err != nil {
-		return LocalOverrideResult{}, err
-	}
 	mode := strings.TrimSpace(req.Override.Mode)
 	switch mode {
 	case "", "default", "clear":
-		if _, _, err := store.Clear(info.Path); err != nil {
+		if _, _, err := repoexec.ClearOverride(info.Path); err != nil {
 			return LocalOverrideResult{}, err
 		}
 		updated, err := s.Inspect(info.Path)
@@ -78,31 +75,23 @@ func (s *Service) LocalOverrideSet(_ context.Context, req Request) (LocalOverrid
 			return LocalOverrideResult{}, err
 		}
 		res := LocalOverrideResult{Folder: updated}
-		if writtenBy, ok := initactions.ReadGeneratedFilesWriter(info.Path); ok && writtenBy.BuildIdentity().IsDev() {
+		if notice, writtenBy, ok := initactions.DevRevertNotice(info.Path); ok {
 			res.DevFilesWritten = true
 			res.WrittenBy = writtenBy
-			res.RevertNotice = fmt.Sprintf(
-				"Starter files in this worktree were last updated by a dev build (%s). Check git status if you want to revert them to match the repository pin.",
-				writtenBy.BuildIdentity().Display(),
-			)
+			res.RevertNotice = notice
 		}
 		return res, nil
 
 	case repoexec.OverrideModeDevApp, repoexec.OverrideModeApp:
-		wantDev := mode == repoexec.OverrideModeDevApp
-		ov := repoexec.LocalOverride{Mode: mode}
-		if own, ownErr := desktopExecutable(); ownErr == nil {
-			if root, isDev, ok := repoexec.AppRootForExecutable(own); ok && isDev == wantDev {
-				ov.AppRoot = root
+		own, _ := desktopExecutable()
+		if _, err := repoexec.SetAppOverride(ctx, s.env, info.Path, mode, own, false); err != nil {
+			var missing *repoexec.OverrideMissingError
+			if errors.As(err, &missing) {
+				if mode == repoexec.OverrideModeDevApp {
+					return LocalOverrideResult{}, problem("override_missing", "Rhizome Dev is not installed on this machine.")
+				}
+				return LocalOverrideResult{}, problem("override_missing", "Rhizome is not installed on this machine.")
 			}
-		}
-		if _, _, _, missing := repoexec.ResolveOverride(s.env, ov); missing {
-			if wantDev {
-				return LocalOverrideResult{}, problem("override_missing", "Rhizome Dev is not installed on this machine.")
-			}
-			return LocalOverrideResult{}, problem("override_missing", "Rhizome is not installed on this machine.")
-		}
-		if _, err := store.Set(info.Path, ov); err != nil {
 			return LocalOverrideResult{}, err
 		}
 		updated, err := s.Inspect(info.Path)
@@ -116,10 +105,7 @@ func (s *Service) LocalOverrideSet(_ context.Context, req Request) (LocalOverrid
 		if err := executable(target); err != nil {
 			return LocalOverrideResult{}, err
 		}
-		if _, err := store.Set(info.Path, repoexec.LocalOverride{
-			Mode:       repoexec.OverrideModeExecutable,
-			Executable: filepath.Clean(target),
-		}); err != nil {
+		if _, err := repoexec.SetExecutableOverride(ctx, info.Path, info.Path, target, false); err != nil {
 			return LocalOverrideResult{}, err
 		}
 		updated, err := s.Inspect(info.Path)

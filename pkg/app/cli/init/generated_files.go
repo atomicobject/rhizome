@@ -70,6 +70,20 @@ func ReadGeneratedFilesWriter(projectRoot string) (*GeneratedFilesWriter, bool) 
 	return &copyWriter, true
 }
 
+// DevRevertNotice returns a revert notice and writer provenance when the
+// worktree's generated files were last written by a development build.
+func DevRevertNotice(projectRoot string) (string, *GeneratedFilesWriter, bool) {
+	writtenBy, ok := ReadGeneratedFilesWriter(projectRoot)
+	if !ok || !writtenBy.BuildIdentity().IsDev() {
+		return "", nil, false
+	}
+	notice := fmt.Sprintf(
+		"Starter files in this worktree were last updated by a dev build (%s). Check git status if you want to revert them to match the repository pin.",
+		writtenBy.BuildIdentity().Display(),
+	)
+	return notice, writtenBy, true
+}
+
 // CheckDowngrade returns ErrDowngradeBlocked when writtenBy is strictly newer
 // than target. Incomparable builds (such as two dev builds at the same base
 // semver) are allowed so dev iterations continue to diff normally.

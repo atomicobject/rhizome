@@ -309,4 +309,37 @@ describe("repository Rhizome version", () => {
     );
     expect(screen.getByText(/terminal runtime/i)).toBeVisible();
   });
+
+  it("does not select this app when a release app views a worktree overridden to Rhizome Dev", () => {
+    const devTarget = "/Applications/Rhizome Dev.app/Contents/MacOS/rzm";
+    show(
+      props({
+        app: {
+          path: "/Applications/Rhizome.app/Contents/MacOS/rzm",
+          bundledPath: "/Applications/Rhizome.app/Contents/MacOS/rzm",
+          version: "v0.56.0",
+          bundled: true,
+          channel: "release",
+          isDevApp: false,
+        },
+        worktree: {
+          ...props().worktree,
+          authority: "local-override",
+          repoAuthority: "managed",
+          pinnedVersion: "v0.56.0",
+          executable: devTarget,
+          override: {
+            mode: "dev-app",
+            appRoot: "/Applications/Rhizome Dev.app",
+            target: devTarget,
+          },
+          selectedBuild: { version: "v0.56.0", channel: "dev", commit: "abc1234" },
+        },
+      }),
+      false,
+    );
+    expect(screen.getByRole("radio", { name: /The app's Rhizome/ })).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: /Another executable/ })).toBeChecked();
+    expect(screen.getByText(devTarget)).toBeVisible();
+  });
 });

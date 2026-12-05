@@ -60,18 +60,24 @@ func SelectWithEnv(env vaultconfig.Env, cwd, fallback string) (Plan, error) {
 	p.RepoAuthority = p.Authority
 	overrideRoot := p.overrideCheckout(cwd)
 	if overrideRoot != "" {
-		if store, storeErr := DefaultOverrideStore(); storeErr == nil {
-			if ov, ovErr := store.Get(overrideRoot); ovErr == nil && ov != nil {
-				target, appOwned, exactBuild, missing := ResolveOverride(env, *ov)
-				p.Authority = "local-override"
-				p.Override = ov
-				p.OverrideTarget = target
-				p.OverrideMissing = missing
-				p.OverrideAppOwned = appOwned
-				p.OverrideExactBuild = exactBuild
-				p.Target = target
-				p.DevApp = ov.Mode == OverrideModeDevApp && appOwned
-			}
+		store, storeErr := DefaultOverrideStore()
+		if storeErr != nil {
+			return p, storeErr
+		}
+		ov, ovErr := store.Get(overrideRoot)
+		if ovErr != nil {
+			return p, ovErr
+		}
+		if ov != nil {
+			target, appOwned, exactBuild, missing := ResolveOverride(env, *ov)
+			p.Authority = "local-override"
+			p.Override = ov
+			p.OverrideTarget = target
+			p.OverrideMissing = missing
+			p.OverrideAppOwned = appOwned
+			p.OverrideExactBuild = exactBuild
+			p.Target = target
+			p.DevApp = ov.Mode == OverrideModeDevApp && appOwned
 		}
 	}
 	return p, nil
