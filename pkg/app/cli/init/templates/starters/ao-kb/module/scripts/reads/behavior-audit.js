@@ -48,16 +48,15 @@ const [itemsRes, transitionsRes, rulesRes, checksRes, sourcesRes] = await Promis
     { pageSize, maxPages },
   ),
   audience === 'client'
-    ? readLib
-        .paginateRoot(
-          rzm,
-          'source',
-          'aoId title path sensitivity products ref { notePath }',
-          { pageSize, maxPages },
-        )
-        .catch(() => ({ rows: [], error: 'source root unavailable' }))
+    ? readLib.fetchClientSources(rzm, {
+        selection: 'aoId title path sensitivity products ref { notePath }',
+        pageSize,
+        maxPages,
+      })
     : Promise.resolve(null),
 ]);
+
+const clientRedactionIncomplete = Boolean(audience === 'client' && sourcesRes && !sourcesRes.complete);
 
 const scopeFilter = (rows) =>
   rows.filter((row) => modeling.inSelectedProductScope(row, productScope, registeredProducts));
@@ -67,7 +66,7 @@ const rawBehaviorSnapshot = {
   transitions: scopeFilter(transitionsRes.rows),
   rules: scopeFilter(rulesRes.rows),
   checks: scopeFilter(checksRes.rows),
-  ...(sourcesRes && !sourcesRes.error ? { sources: sourcesRes.rows } : {}),
+  ...(sourcesRes && sourcesRes.items.length > 0 ? { sources: sourcesRes.items } : {}),
 };
 const effectiveBehaviorSnapshot =
   audience === 'client'
@@ -75,6 +74,7 @@ const effectiveBehaviorSnapshot =
         selectedProduct,
         selectedProducts,
         registeredProducts,
+        redactAllSources: clientRedactionIncomplete,
       }).snapshot
     : rawBehaviorSnapshot;
 
@@ -141,6 +141,15 @@ for (const [label, res] of parts) {
   };
   if (res.truncated) truncatedRoots.push(label);
 }
+if (clientRedactionIncomplete) {
+  coverage.source = {
+    status: sourcesRes.error ? 'error' : 'truncated',
+    count: sourcesRes.items.length,
+    truncated: true,
+    ...(sourcesRes.error ? { error: sourcesRes.error } : {}),
+  };
+  truncatedRoots.push('source');
+}
 
 // Single canonical non-duplicated structure: behaviors reference edges/proofs by ID,
 // and nodes/edges/proofs/flags appear once at the top level.
@@ -169,8 +178,9 @@ const payload = {
   proofs,
   flags,
   coverage,
-  truncated: truncatedRoots.length > 0,
+  truncated: truncatedRoots.length > 0 || clientRedactionIncomplete,
   truncatedRoots,
+  ...(clientRedactionIncomplete ? { clientRedactionIncomplete: true } : {}),
   scope: { ...scope, selectedProduct, selectedProducts, aoProducts, coverage: covered },
 };
 

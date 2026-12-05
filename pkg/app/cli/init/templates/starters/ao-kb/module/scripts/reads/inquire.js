@@ -59,7 +59,7 @@ const tier2SensitivityFragments = projectGraphSpecs
       spec.selection.split(/\s+/).includes('sensitivity') &&
       /^[A-Za-z_][A-Za-z0-9_]*$/.test(spec.name),
   )
-  .map((spec) => `... on ${spec.name} { sensitivity }`);
+  .map((spec) => `... on ${spec.name} { projectSensitivity: sensitivity }`);
 
 const ENDPOINT_HYDRATE = [
   '... on KbEndpoint { aoId }',
@@ -235,6 +235,8 @@ for (let i = 0; i < activeSpecs.length; i += 6) {
 }
 
 let clientRestrictedIds = null;
+let clientRedactionIncomplete = false;
+let clientSourceLookup = null;
 if (audience === 'client') {
   const rootToCollection = {
     source: 'sources',
@@ -253,10 +255,12 @@ if (audience === 'client') {
   const addRestrictedTokens = (row) => {
     if (!row || typeof row !== 'object') return;
     if (typeof row.aoId === 'string' && row.aoId.trim()) extraRestrictedIds.add(row.aoId.trim());
+    if (typeof row.ref?.ref === 'string' && row.ref.ref.trim()) extraRestrictedIds.add(row.ref.ref.trim());
     for (const rawPath of [row.notePath, row.path, row.ref?.notePath]) {
       if (typeof rawPath !== 'string' || !rawPath.trim()) continue;
       const trimmed = rawPath.trim();
       const norm = trimmed.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+      if (/\.ya?ml$/i.test(norm)) continue;
       extraRestrictedIds.add(trimmed);
       if (norm) {
         extraRestrictedIds.add(norm);
@@ -267,22 +271,19 @@ if (audience === 'client') {
   };
   // Always paginate `source` in client mode so restricted Source IDs/paths/stems are scrubbed
   // from provenanceSource, evidenceIds, and sourceReferences even when `roots` omits `source`
-  // or top-N search misses that Source.
-  try {
-    const srcRes = await readLib.paginateRoot(
-      rzm,
-      'source',
-      'aoId title path sensitivity products ref { notePath }',
-    );
-    if (!srcRes.error) {
-      for (const row of srcRes.rows) {
-        if (modeling.isRestrictedSensitivity(row?.sensitivity)) {
-          addRestrictedTokens(row);
-        }
-      }
+  // or top-N search misses that Source. Fail closed if the lookup is incomplete or errors.
+  const sourcePageSize = Number(args.sourcePageSize ?? args.pageSize);
+  const sourceMaxPages = Number(args.sourceMaxPages ?? args.maxPages);
+  clientSourceLookup = await readLib.fetchClientSources(rzm, {
+    selection: 'aoId title path sensitivity products ref { notePath }',
+    ...(Number.isFinite(sourcePageSize) && sourcePageSize > 0 ? { pageSize: Math.floor(sourcePageSize) } : {}),
+    ...(Number.isFinite(sourceMaxPages) && sourceMaxPages > 0 ? { maxPages: Math.floor(sourceMaxPages) } : {}),
+  });
+  clientRedactionIncomplete = !clientSourceLookup.complete;
+  for (const row of clientSourceLookup.items) {
+    if (modeling.isRecordRestricted(row)) {
+      addRestrictedTokens(row);
     }
-  } catch {
-    // Ignore if `source` type is absent in this vault.
   }
   for (const res of results) {
     const col = rootToCollection[res.root];
@@ -290,7 +291,7 @@ if (audience === 'client') {
       snap[col] = res.rows;
     } else {
       for (const row of res.rows) {
-        if (modeling.isRestrictedSensitivity(row?.sensitivity)) {
+        if (modeling.isRecordRestricted(row)) {
           addRestrictedTokens(row);
         }
       }
@@ -301,6 +302,7 @@ if (audience === 'client') {
     selectedProducts,
     registeredProducts,
     extraRestrictedIds,
+    redactAllSources: clientRedactionIncomplete,
   });
   const filtered = clientFilter.snapshot;
   const restrictedIds = clientFilter.restrictedIds;
@@ -311,9 +313,16 @@ if (audience === 'client') {
       res.rows = filtered[col] ?? [];
     } else {
       res.rows = res.rows
-        .filter((row) => !modeling.isRestrictedSensitivity(row?.sensitivity))
-        .map((row) => modeling.stripRestrictedReferences(row, restrictedIds));
+        .filter((row) => !modeling.isRecordRestricted(row))
+        .map((row) => {
+          const stripped = modeling.stripRestrictedReferences(row, restrictedIds);
+          return clientRedactionIncomplete ? modeling.scrubAllSourceReferences(stripped) : stripped;
+        });
     }
+  }
+} else {
+  for (const res of results) {
+    res.rows = res.rows.map((row) => modeling.normalizeProjectSensitivity(row));
   }
 }
 
@@ -344,12 +353,30 @@ for (const res of results) {
   }
 }
 
+if (clientRedactionIncomplete) {
+  if (!coverage.source) {
+    coverage.source = {
+      status: clientSourceLookup?.error ? 'error' : 'truncated',
+      count: clientSourceLookup?.items?.length ?? 0,
+      truncated: true,
+      ...(clientSourceLookup?.error ? { error: clientSourceLookup.error } : {}),
+    };
+  } else {
+    coverage.source.truncated = true;
+    if (clientSourceLookup?.error && !coverage.source.error) {
+      coverage.source.error = clientSourceLookup.error;
+    }
+  }
+  if (!truncatedRoots.includes('source')) truncatedRoots.push('source');
+}
+
 // One-shot Markdown body hydration for top N Markdown hits when `rzm.files` is available.
 // Defaults to `false` (0) in client audience so raw Markdown bodies cannot leak restricted
-// references unless explicitly requested (and scrubbed when enabled).
+// references unless explicitly requested (and scrubbed when enabled). Suppressed completely
+// when client source lookup is incomplete (fail closed).
 const includeBodyArg = args.includeBody;
 const bodyLimit =
-  includeBodyArg === false || includeBodyArg === 0
+  clientRedactionIncomplete || includeBodyArg === false || includeBodyArg === 0
     ? 0
     : typeof includeBodyArg === 'number' && Number.isFinite(includeBodyArg) && includeBodyArg > 0
       ? Math.min(Math.floor(includeBodyArg), 20)
@@ -463,8 +490,9 @@ const payload = {
   semantic: wantSemantic ? semanticTerms : null,
   scope: { ...scope, selectedProduct, selectedProducts, aoProducts, coverage: covered },
   projectGraphTypes,
-  truncated: truncatedRoots.length > 0,
+  truncated: truncatedRoots.length > 0 || clientRedactionIncomplete,
   truncatedRoots,
+  ...(clientRedactionIncomplete ? { clientRedactionIncomplete: true } : {}),
   coverage,
   totalHits: hits.length,
   byRootCounts,

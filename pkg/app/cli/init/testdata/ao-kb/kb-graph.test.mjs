@@ -3206,9 +3206,12 @@ test('Council Round 2 regressions: client inquire/workflow Source & Tier 2 & bod
       roots: ['kbClaim'],
     });
     const kbClaimQuery = seenQueries.find((q) => q.includes('r: kbClaim('));
-    assert.ok(kbClaimQuery?.includes('... on CustomRecord { sensitivity }'), 'ENDPOINT_HYDRATE must include discovered Tier 2 sensitivity fragment');
+    assert.ok(
+      kbClaimQuery?.includes('... on CustomRecord { projectSensitivity: sensitivity }'),
+      'ENDPOINT_HYDRATE must include discovered Tier 2 projectSensitivity alias fragment',
+    );
     assert.equal(
-      kbClaimQuery?.includes('... on NoSensitivityRecord { sensitivity }'),
+      kbClaimQuery?.includes('... on NoSensitivityRecord { projectSensitivity: sensitivity }'),
       false,
       'ENDPOINT_HYDRATE must omit Tier 2 types that do not declare sensitivity',
     );
@@ -3313,4 +3316,434 @@ test('Council Round 2 regressions: client inquire/workflow Source & Tier 2 & bod
   assert.equal(subMin.byteBudget.finalBytes, subMinActual, 'sub-minimum finalBytes must still equal exact serialized byte length');
   assert.ok(subMinActual > 400, 'irreducible envelope exceeds 400 bytes and is reported honestly');
   assert.deepEqual(subMin.hits, [], 'trimmable arrays must be emptied before reporting budgetBelowMinimum');
+});
+
+test('Council Round 3 regressions: fail-closed client redaction on incomplete source lookup and Tier 2 projectSensitivity alias', async (t) => {
+  const readsRoot = makeTempVault(t, 'ao-reads-round3-');
+  cpSync(new URL('lib/', readsDir), join(readsRoot, '.rhizome/modules/ao-kb/scripts/reads/lib'), {
+    recursive: true,
+  });
+  cpSync(scriptLibDir, join(readsRoot, '.rhizome/modules/ao-kb/scripts/lib'), { recursive: true });
+  cpSync(viewsLibDir, join(readsRoot, '.rhizome/modules/ao-kb/views/knowledge/lib'), { recursive: true });
+  mkdirSync(join(readsRoot, '.rhizome/modules/ao-kb/bindings'), { recursive: true });
+  writeFileSync(
+    join(readsRoot, '.rhizome/modules/ao-kb/bindings/selection.json'),
+    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
+  );
+  writeFileSync(
+    join(readsRoot, '.rhizome/modules/ao-kb/bindings/knowledge-manifest.json'),
+    JSON.stringify({ status: 'ready', context: { products: ['a'] } }),
+  );
+
+  // Public records reference `s-unread-page2` / `unread-secret-deck`, which is NOT on page 1
+  // of `source` (simulating a confidential source on an unread page or lost to an error).
+  const baseMockData = {
+    source: [
+      {
+        aoId: 's-pub-1',
+        title: 'Public Spec',
+        path: 'sources/public-spec.md',
+        sensitivity: 'public',
+        products: ['a'],
+        ref: { notePath: 'sources/public-spec.md' },
+      },
+    ],
+    assertion: [
+      {
+        aoId: 'a-pub-checkout',
+        headline: 'Checkout invariant assertion',
+        path: 'assertions/checkout.md',
+        sensitivity: 'public',
+        products: ['a'],
+        provenanceSource: 'sources/unread-secret-deck.md',
+        provenanceLocator: 'L9-L10',
+        provenanceQuoteHash: 'sha256:unreadhash',
+        sourceReferences: [{ aoId: 's-unread-page2', path: 'sources/unread-secret-deck.md' }],
+        sourcesSection: {
+          citations: [
+            {
+              recordedLink: '[[sources/unread-secret-deck.md]]',
+              sources: [{ aoId: 's-unread-page2', path: 'sources/unread-secret-deck.md' }],
+            },
+          ],
+        },
+        ref: { ref: 'assertions/checkout.md', notePath: 'assertions/checkout.md' },
+      },
+    ],
+    concept: [],
+    artifact: [],
+    kbItem: [
+      { aoId: 'wf-1', kind: 'workflow', name: 'Checkout Flow', notePath: 'model/a.yaml', products: ['a'] },
+      {
+        aoId: 'st-1',
+        kind: 'step',
+        name: 'Charge Card',
+        order: 1,
+        actor: 'Billing',
+        parentIds: ['wf-1'],
+        handledByIds: ['comp-api'],
+        notePath: 'model/a.yaml',
+        products: ['a'],
+      },
+      {
+        aoId: 'comp-api',
+        kind: 'component',
+        name: 'Checkout API',
+        surfaceKind: 'api',
+        status: 'active',
+        enforcesIds: ['rule-1'],
+        notePath: 'model/a.yaml',
+        products: ['a'],
+      },
+      { aoId: 'beh-1', kind: 'behavior', name: 'Charge Machine', notePath: 'model/a.yaml', products: ['a'] },
+      { aoId: 'state-open', kind: 'state', name: 'Open', notePath: 'model/a.yaml', products: ['a'] },
+      { aoId: 'state-done', kind: 'state', name: 'Done', notePath: 'model/a.yaml', products: ['a'] },
+    ],
+    kbClaim: [
+      {
+        aoId: 'cl-pub-1',
+        kind: 'assertion',
+        headline: 'Checkout charge rule',
+        predicate: 'supports',
+        status: 'active',
+        provenanceSource: 'unread-secret-deck',
+        passageLocator: 'L9-L10',
+        provenanceQuoteHash: 'sha256:unreadhash',
+        subjectIds: ['st-1'],
+        subjects: [
+          { aoId: 'st-1', title: 'Charge Card', sensitivity: 'public', ref: { ref: 'model/a.yaml#st-1', notePath: 'model/a.yaml' } },
+        ],
+        objectIds: ['t2-secret', 't2-public'],
+        objects: [
+          {
+            __typename: 'StrictTier2Record',
+            aoId: 't2-secret',
+            title: 'Hidden Strict Tier2',
+            projectSensitivity: 'team-only',
+            ref: { ref: 'model/t2.yaml#t2-secret', notePath: 'model/t2.yaml' },
+          },
+          {
+            __typename: 'StrictTier2Record',
+            aoId: 't2-public',
+            title: 'Public Strict Tier2',
+            projectSensitivity: 'public',
+            ref: { ref: 'model/t2.yaml#t2-public', notePath: 'model/t2.yaml' },
+          },
+        ],
+        evidenceIds: ['s-unread-page2', 's-pub-1'],
+        evidence: [
+          { aoId: 's-unread-page2', title: 'Unread Board Deck', ref: { ref: 'sources/unread-secret-deck.md', notePath: 'sources/unread-secret-deck.md' } },
+          { aoId: 's-pub-1', title: 'Public Spec', sensitivity: 'public', ref: { ref: 'sources/public-spec.md', notePath: 'sources/public-spec.md' } },
+        ],
+        sourceReferences: [{ aoId: 's-unread-page2', path: 'sources/unread-secret-deck.md' }],
+        notePath: 'model/a.yaml',
+        products: ['a'],
+      },
+    ],
+    kbRule: [
+      {
+        aoId: 'rule-1',
+        ruleKind: 'invariant',
+        title: 'Positive checkout total',
+        severity: 'high',
+        appliesToSurfaceKinds: ['api'],
+        appliesToIds: ['comp-api'],
+        notePath: 'model/a.yaml',
+        products: ['a'],
+      },
+    ],
+    kbAttribute: [],
+    kbTransition: [
+      {
+        aoId: 'tr-1',
+        transitionKind: 'state_transition',
+        name: 'Complete Charge',
+        guard: 'amount > 0',
+        behaviorIds: ['beh-1'],
+        fromStateIds: ['state-open'],
+        eventIds: [],
+        toStateIds: ['state-done'],
+        emittedByIds: [],
+        handledByIds: ['comp-api'],
+        enforcesIds: ['rule-1'],
+        notePath: 'model/a.yaml',
+        products: ['a'],
+      },
+    ],
+    kbCheck: [
+      {
+        aoId: 'chk-1',
+        checkKind: 'tla_proof',
+        title: 'Charge TLA+ Proof',
+        evalStatus: 'passing',
+        subjectIds: ['beh-1'],
+        verifiesIds: ['rule-1'],
+        evidenceIds: ['s-unread-page2'],
+        provenanceSource: 'unread-secret-deck',
+        sourceReferences: [{ aoId: 's-unread-page2', path: 'sources/unread-secret-deck.md' }],
+        notePath: 'model/a.yaml',
+        products: ['a'],
+      },
+    ],
+    conflictRegistry: [],
+    strictTier2Record: [
+      {
+        __typename: 'StrictTier2Record',
+        aoId: 't2-public',
+        title: 'Public Strict Tier2',
+        sensitivity: 'public',
+        provenanceSource: 'unread-secret-deck',
+        evidenceIds: ['s-unread-page2'],
+        ref: { ref: 'model/t2.yaml#t2-public', notePath: 'model/t2.yaml' },
+      },
+      {
+        __typename: 'StrictTier2Record',
+        aoId: 't2-secret',
+        title: 'Hidden Strict Tier2',
+        sensitivity: 'team-only',
+        ref: { ref: 'model/t2.yaml#t2-secret', notePath: 'model/t2.yaml' },
+      },
+    ],
+  };
+
+  const assertZeroSourceRefsSurvive = (value, label) => {
+    const check = (node, path) => {
+      if (!node || typeof node !== 'object') return;
+      if (Array.isArray(node)) {
+        node.forEach((el, idx) => check(el, `${path}[${idx}]`));
+        return;
+      }
+      for (const [k, v] of Object.entries(node)) {
+        if (k === 'provenanceSource' || k === 'passageLocator' || k === 'provenanceLocator' || k === 'provenanceQuoteHash') {
+          assert.equal(v, null, `${label}: ${path}.${k} must be null when source lookup is incomplete`);
+        }
+        if (k === 'evidenceIds' || k === 'sourceReferences' || k === 'evidence') {
+          assert.deepEqual(v, [], `${label}: ${path}.${k} must be [] when source lookup is incomplete`);
+        }
+        check(v, path ? `${path}.${k}` : k);
+      }
+    };
+    check(value, '');
+    const serialized = JSON.stringify(value);
+    for (const leaked of ['s-unread-page2', 'unread-secret-deck', 'L9-L10', 'sha256:unreadhash', 'Unread Board Deck']) {
+      assert.equal(serialized.includes(leaked), false, `${label}: output must never leak "${leaked}"`);
+    }
+  };
+
+  const makeMockRzm = (sourceMode, seenQueries, filesCalls) => ({
+    async files(opts) {
+      filesCalls.push(opts);
+      return {
+        ok: true,
+        payload: {
+          files: (opts.inputs ?? []).map((p) => ({
+            path: p,
+            content: `---\nid: "${p}"\n---\n\nCheckout body citing [[sources/unread-secret-deck.md]] and s-unread-page2.`,
+          })),
+        },
+      };
+    },
+    async ontologyQuery({ query }) {
+      seenQueries.push(query);
+      if (query.includes('__type(name: "KbGraphRecord")')) {
+        return {
+          ok: true,
+          payload: {
+            data: {
+              __type: {
+                possibleTypes: [
+                  { name: 'KbItem', fields: [{ name: 'aoId' }, { name: 'sensitivity' }] },
+                  {
+                    name: 'StrictTier2Record',
+                    fields: [
+                      { name: 'aoId' },
+                      { name: 'sensitivity', type: { kind: 'NON_NULL', ofType: { kind: 'SCALAR', name: 'String' } } },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        };
+      }
+      const rootMatch = /\br:\s*(\w+)\(([^)]*)\)/.exec(query);
+      if (!rootMatch) return { ok: true, payload: { data: {} } };
+      const rootName = rootMatch[1];
+      const argsStr = rootMatch[2];
+
+      if (rootName === 'source') {
+        if (sourceMode === 'throw') {
+          throw new Error('source index timeout');
+        }
+        if (sourceMode === 'schema_missing') {
+          return {
+            ok: true,
+            payload: { errors: [{ message: 'Cannot query field "source" on type "Query".' }] },
+          };
+        }
+        if (sourceMode === 'unknown_candidate_bound') {
+          return {
+            ok: true,
+            payload: {
+              data: { r: [...baseMockData.source] },
+              extensions: { typedRoots: { r: { status: 'unknown_candidate_bound', hasMore: false } } },
+            },
+          };
+        }
+        if (sourceMode === 'page_limit') {
+          return {
+            ok: true,
+            payload: {
+              data: { r: [...baseMockData.source] },
+              extensions: { typedRoots: { r: { status: 'unknown_page_bound', hasNextPage: true, truncated: true } } },
+            },
+          };
+        }
+      }
+
+      let rows = [...(baseMockData[rootName] ?? [])];
+      const kindFilter = /field:\s*"kind",\s*op:\s*eq,\s*value:\s*"([^"]+)"/.exec(argsStr);
+      if (kindFilter) rows = rows.filter((r) => r.kind === kindFilter[1]);
+      const textMatch = /(?:text|semantic):\s*(?:\["([^"]+)"\]|"([^"]+)")/.exec(argsStr);
+      if (textMatch) {
+        const needle = (textMatch[1] || textMatch[2]).toLowerCase();
+        rows = rows.filter((r) => JSON.stringify(r).toLowerCase().includes(needle));
+      }
+      return {
+        ok: true,
+        payload: {
+          data: { r: rows },
+          extensions: { typedRoots: { r: { status: 'complete', hasMore: false } } },
+        },
+      };
+    },
+  });
+
+  const runReadWith = async (rzm, scriptName, inputObj) => {
+    const code = readFileSync(new URL(scriptName, readsDir), 'utf8');
+    return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
+  };
+
+  const prevCwd = process.cwd();
+  process.chdir(readsRoot);
+  try {
+    // 1. Fail-closed client redaction across all 5 read scripts for all 3 incomplete source modes.
+    for (const sourceMode of ['unknown_candidate_bound', 'page_limit', 'throw']) {
+      const seenQueries = [];
+      const filesCalls = [];
+      const rzm = makeMockRzm(sourceMode, seenQueries, filesCalls);
+
+      // inquire.js (even with includeBody: true, bodyExcerpt MUST be suppressed!)
+      const inq = await runReadWith(rzm, 'inquire.js', {
+        query: 'checkout',
+        audience: 'client',
+        roots: ['assertion', 'kbClaim', 'kbCheck', 'strictTier2Record'],
+        includeBody: true,
+      });
+      assert.equal(inq.truncated, true, `inquire.js (${sourceMode}): truncated must be true`);
+      assert.equal(inq.clientRedactionIncomplete, true, `inquire.js (${sourceMode}): clientRedactionIncomplete must be true`);
+      assert.ok(inq.truncatedRoots.includes('source'), `inquire.js (${sourceMode}): truncatedRoots must include source`);
+      assert.equal(filesCalls.length, 0, `inquire.js (${sourceMode}): rzm.files must not be called when source lookup is incomplete`);
+      for (const h of inq.hits) {
+        assert.equal(h.bodyExcerpt, undefined, `inquire.js (${sourceMode}): bodyExcerpt must be suppressed`);
+      }
+      assertZeroSourceRefsSurvive(inq, `inquire.js (${sourceMode})`);
+
+      // workflow-audit.js
+      const wf = await runReadWith(rzm, 'workflow-audit.js', { audience: 'client' });
+      assert.equal(wf.truncated, true, `workflow-audit.js (${sourceMode}): truncated must be true`);
+      assert.equal(wf.clientRedactionIncomplete, true, `workflow-audit.js (${sourceMode}): clientRedactionIncomplete must be true`);
+      assert.ok(wf.truncatedRoots.includes('source'), `workflow-audit.js (${sourceMode}): truncatedRoots must include source`);
+      assertZeroSourceRefsSurvive(wf, `workflow-audit.js (${sourceMode})`);
+
+      // behavior-audit.js
+      const beh = await runReadWith(rzm, 'behavior-audit.js', { audience: 'client' });
+      assert.equal(beh.truncated, true, `behavior-audit.js (${sourceMode}): truncated must be true`);
+      assert.equal(beh.clientRedactionIncomplete, true, `behavior-audit.js (${sourceMode}): clientRedactionIncomplete must be true`);
+      assert.ok(beh.truncatedRoots.includes('source'), `behavior-audit.js (${sourceMode}): truncatedRoots must include source`);
+      assertZeroSourceRefsSurvive(beh, `behavior-audit.js (${sourceMode})`);
+
+      // invariant-coverage.js
+      const inv = await runReadWith(rzm, 'invariant-coverage.js', { audience: 'client' });
+      assert.equal(inv.truncated, true, `invariant-coverage.js (${sourceMode}): truncated must be true`);
+      assert.equal(inv.clientRedactionIncomplete, true, `invariant-coverage.js (${sourceMode}): clientRedactionIncomplete must be true`);
+      assert.ok(inv.truncatedRoots.includes('source'), `invariant-coverage.js (${sourceMode}): truncatedRoots must include source`);
+      assertZeroSourceRefsSurvive(inv, `invariant-coverage.js (${sourceMode})`);
+
+      // thin-ice.js (both default and packetOnly)
+      const thin = await runReadWith(rzm, 'thin-ice.js', { audience: 'client' });
+      assert.equal(thin.truncated, true, `thin-ice.js (${sourceMode}): truncated must be true`);
+      assert.equal(thin.clientRedactionIncomplete, true, `thin-ice.js (${sourceMode}): clientRedactionIncomplete must be true`);
+      assert.equal(thin.judgePacket.meta.clientRedactionIncomplete, true);
+      assert.ok(thin.truncatedRoots.includes('source'), `thin-ice.js (${sourceMode}): truncatedRoots must include source`);
+      assertZeroSourceRefsSurvive(thin, `thin-ice.js (${sourceMode})`);
+
+      const thinPacket = await runReadWith(rzm, 'thin-ice.js', { audience: 'client', packetOnly: true });
+      assert.equal(thinPacket.truncated, true);
+      assert.equal(thinPacket.clientRedactionIncomplete, true);
+      assertZeroSourceRefsSurvive(thinPacket, `thin-ice.js packetOnly (${sourceMode})`);
+    }
+
+    // 2. Absent `source` root in schema is treated as schemaMissing (complete: true, no fail-closed scrubbing).
+    {
+      const seenQueries = [];
+      const filesCalls = [];
+      const rzm = makeMockRzm('schema_missing', seenQueries, filesCalls);
+      const inq = await runReadWith(rzm, 'inquire.js', {
+        query: 'checkout',
+        audience: 'client',
+        roots: ['kbClaim'],
+      });
+      assert.equal(inq.truncated, false);
+      assert.equal(inq.clientRedactionIncomplete, undefined);
+      assert.equal(inq.hits[0].record.provenanceSource, 'unread-secret-deck');
+    }
+
+    // 3. Tier 2 `sensitivity: String!` uses `projectSensitivity: sensitivity` alias in ENDPOINT_HYDRATE,
+    // scrubs `projectSensitivity: "team-only"` in client mode, and normalizes surviving `projectSensitivity`.
+    {
+      const seenQueries = [];
+      const filesCalls = [];
+      const rzm = makeMockRzm('complete', seenQueries, filesCalls);
+
+      const inqClient = await runReadWith(rzm, 'inquire.js', {
+        query: 'checkout',
+        audience: 'client',
+        roots: ['kbClaim'],
+      });
+      const kbClaimQuery = seenQueries.find((q) => q.includes('r: kbClaim('));
+      assert.ok(
+        kbClaimQuery?.includes('... on StrictTier2Record { projectSensitivity: sensitivity }'),
+        'ENDPOINT_HYDRATE must alias Tier 2 sensitivity as projectSensitivity to avoid FieldsInSetCanMerge conflict',
+      );
+      assert.equal(
+        kbClaimQuery?.includes('... on StrictTier2Record { sensitivity }'),
+        false,
+        'ENDPOINT_HYDRATE must not emit unaliased sensitivity on Tier 2 inline fragment',
+      );
+      assert.equal(inqClient.clientRedactionIncomplete, undefined);
+      const claimRec = inqClient.hits[0].record;
+      assert.deepEqual(claimRec.objectIds, ['t2-public'], 'restricted Tier 2 hydrated endpoint ID must be scrubbed');
+      assert.equal(claimRec.objects.length, 1);
+      assert.equal(claimRec.objects[0].aoId, 't2-public');
+      assert.equal(claimRec.objects[0].sensitivity, 'public');
+      assert.equal(claimRec.objects[0].projectSensitivity, undefined, 'internal projectSensitivity alias must be normalized away');
+      assert.equal(JSON.stringify(inqClient).includes('t2-secret'), false);
+      assert.equal(JSON.stringify(inqClient).includes('Hidden Strict Tier2'), false);
+
+      const inqInternal = await runReadWith(rzm, 'inquire.js', {
+        query: 'checkout',
+        roots: ['kbClaim'],
+      });
+      const internalObjs = inqInternal.hits[0].record.objects;
+      assert.equal(internalObjs.length, 2);
+      assert.equal(internalObjs.every((o) => o.projectSensitivity === undefined), true);
+      assert.deepEqual(
+        internalObjs.map((o) => o.sensitivity),
+        ['team-only', 'public'],
+      );
+    }
+  } finally {
+    process.chdir(prevCwd);
+  }
 });

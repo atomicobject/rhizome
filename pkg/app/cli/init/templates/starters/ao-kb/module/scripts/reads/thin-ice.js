@@ -97,13 +97,19 @@ for (const f of fetched) {
 }
 
 const audience = modeling.normalizeAudience(args.audience);
+const clientSourceLookup =
+  audience === 'client' ? readLib.classifyClientSourceLookup(byRoot.source) : null;
+const clientRedactionIncomplete = Boolean(clientSourceLookup && !clientSourceLookup.complete);
+if (clientRedactionIncomplete && !truncatedRoots.includes('source')) {
+  truncatedRoots.push('source');
+}
 const projectRecords = {};
 const extraRestrictedIds = new Set();
 for (const spec of projectGraphSpecs) {
   const rows = byRoot[spec.root]?.rows ?? [];
   if (audience === 'client') {
     for (const row of rows) {
-      if (modeling.isRestrictedSensitivity(row?.sensitivity)) {
+      if (modeling.isRecordRestricted(row)) {
         if (typeof row.aoId === 'string' && row.aoId.trim()) extraRestrictedIds.add(row.aoId.trim());
       }
     }
@@ -111,7 +117,7 @@ for (const spec of projectGraphSpecs) {
   projectRecords[spec.root] = rows.filter(
     (row) =>
       modeling.inSelectedProductScope(row, productScope, registeredProducts) &&
-      (audience !== 'client' || !modeling.isRestrictedSensitivity(row?.sensitivity)),
+      (audience !== 'client' || !modeling.isRecordRestricted(row)),
   );
 }
 
@@ -176,7 +182,7 @@ const snapshot = {
   concepts: byRoot.concept?.rows ?? [],
   sources: byRoot.source?.rows ?? [],
   conflicts: flattenConflictRegistries(byRoot.conflictRegistry?.rows ?? []),
-  truncated: truncatedRoots.length > 0,
+  truncated: truncatedRoots.length > 0 || clientRedactionIncomplete,
   truncatedRoots,
 };
 
@@ -187,15 +193,17 @@ const clientFilter =
         selectedProducts,
         registeredProducts,
         extraRestrictedIds,
+        redactAllSources: clientRedactionIncomplete,
       })
     : null;
 const auditSnapshot = clientFilter ? clientFilter.snapshot : snapshot;
 
 if (clientFilter) {
   for (const spec of projectGraphSpecs) {
-    projectRecords[spec.root] = (projectRecords[spec.root] ?? []).map((row) =>
-      modeling.stripRestrictedReferences(row, clientFilter.restrictedIds),
-    );
+    projectRecords[spec.root] = (projectRecords[spec.root] ?? []).map((row) => {
+      const stripped = modeling.stripRestrictedReferences(row, clientFilter.restrictedIds);
+      return clientRedactionIncomplete ? modeling.scrubAllSourceReferences(stripped) : stripped;
+    });
   }
 }
 
@@ -225,8 +233,9 @@ if (packetOnly) {
     {
       judgePacket,
       coverage,
-      truncated: truncatedRoots.length > 0,
+      truncated: truncatedRoots.length > 0 || clientRedactionIncomplete,
       truncatedRoots,
+      ...(clientRedactionIncomplete ? { clientRedactionIncomplete: true } : {}),
       scope: scopeMeta,
     },
     { maxBytes: args.maxBytes || 60000 },
@@ -313,8 +322,9 @@ const payload = {
   projectGraphTypes,
   projectRecords,
   coverage,
-  truncated: truncatedRoots.length > 0,
+  truncated: truncatedRoots.length > 0 || clientRedactionIncomplete,
   truncatedRoots,
+  ...(clientRedactionIncomplete ? { clientRedactionIncomplete: true } : {}),
   scope: scopeMeta,
 };
 

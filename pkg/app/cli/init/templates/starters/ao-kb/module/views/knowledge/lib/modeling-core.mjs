@@ -333,6 +333,15 @@ export function isRestrictedSensitivity(value) {
   return s.length > 0 && RESTRICTED_SENSITIVITIES.has(s);
 }
 
+export function recordSensitivity(record) {
+  if (!record || typeof record !== "object") return undefined;
+  return record.sensitivity ?? record.projectSensitivity;
+}
+
+export function isRecordRestricted(record) {
+  return isRestrictedSensitivity(recordSensitivity(record));
+}
+
 export function normalizeAudience(value) {
   const a = normLower(value);
   return CLIENT_AUDIENCES.has(a) ? "client" : "internal";
@@ -3248,19 +3257,134 @@ function addRestrictedIdentifiers(restrictedIds, rec) {
   if (rid) restrictedIds.add(rid);
   if (typeof rec.aoId === "string" && rec.aoId.trim()) restrictedIds.add(rec.aoId.trim());
   if (typeof rec.id === "string" && rec.id.trim()) restrictedIds.add(rec.id.trim());
+  if (typeof rec.ref?.ref === "string" && rec.ref.ref.trim()) restrictedIds.add(rec.ref.ref.trim());
   for (const rawPath of [pathOf(rec), rec.notePath, rec.path, rec.ref?.notePath]) {
     const p = normalizePath(rawPath);
-    if (!p) continue;
+    if (!p || /\.ya?ml$/i.test(p)) continue;
     restrictedIds.add(p);
     const stem = extractLegacyTargetStem(p);
     if (stem) restrictedIds.add(stem);
   }
 }
 
+function normalizeEndpointSensitivity(entry) {
+  if (
+    !entry ||
+    typeof entry !== "object" ||
+    Array.isArray(entry) ||
+    !Object.prototype.hasOwnProperty.call(entry, "projectSensitivity")
+  ) {
+    return entry;
+  }
+  const { projectSensitivity, ...rest } = entry;
+  if (rest.sensitivity === undefined && projectSensitivity !== undefined) {
+    rest.sensitivity = projectSensitivity;
+  }
+  return rest;
+}
+
+export function normalizeProjectSensitivity(record) {
+  if (!record || typeof record !== "object") return record;
+  let clone = null;
+  const ensureClone = () => {
+    if (!clone) clone = { ...record };
+    return clone;
+  };
+  if (Object.prototype.hasOwnProperty.call(record, "projectSensitivity")) {
+    const next = ensureClone();
+    if (next.sensitivity === undefined && next.projectSensitivity !== undefined) {
+      next.sensitivity = next.projectSensitivity;
+    }
+    delete next.projectSensitivity;
+  }
+  for (const field of RECORD_REFERENCE_FIELDS) {
+    const raw = record[field];
+    if (raw == null) continue;
+    if (Array.isArray(raw)) {
+      let changed = false;
+      const mapped = raw.map((entry) => {
+        const norm = normalizeEndpointSensitivity(entry);
+        if (norm !== entry) changed = true;
+        return norm;
+      });
+      if (changed) ensureClone()[field] = mapped;
+    } else if (typeof raw === "object") {
+      const norm = normalizeEndpointSensitivity(raw);
+      if (norm !== raw) ensureClone()[field] = norm;
+    }
+  }
+  return clone ?? record;
+}
+
+const SOURCE_SCALAR_FIELDS = [
+  "provenanceSource",
+  "passageLocator",
+  "provenanceLocator",
+  "provenanceQuoteHash",
+  "quoteHash",
+  "provenanceSpeaker",
+  "provenanceSpeakerRole",
+  "source",
+];
+const SOURCE_COLLECTION_FIELDS = [
+  "sourceReferences",
+  "evidenceIds",
+  "evidence",
+  "sources",
+  "_mdSources",
+];
+
+/**
+ * Fail-closed scrubber that strips all provenance, source-reference, and evidence
+ * references from a record when client-mode `source` lookup is incomplete or failed.
+ */
+export function scrubAllSourceReferences(record) {
+  if (!record || typeof record !== "object") return record;
+  let clone = null;
+  const ensureClone = () => {
+    if (!clone) clone = { ...record };
+    return clone;
+  };
+
+  for (const field of SOURCE_SCALAR_FIELDS) {
+    if (record[field] != null) {
+      ensureClone()[field] = null;
+    }
+  }
+
+  for (const field of SOURCE_COLLECTION_FIELDS) {
+    const raw = record[field];
+    if (raw == null) continue;
+    if (Array.isArray(raw)) {
+      if (raw.length > 0) ensureClone()[field] = [];
+    } else {
+      ensureClone()[field] = null;
+    }
+  }
+
+  if (record.provenance && typeof record.provenance === "object" && !Array.isArray(record.provenance)) {
+    const nextProv = { ...record.provenance };
+    let changed = false;
+    for (const k of ["source", "locator", "quote_hash", "quoteHash", "speaker", "speaker_role", "speakerRole"]) {
+      if (nextProv[k] != null) {
+        nextProv[k] = null;
+        changed = true;
+      }
+    }
+    if (changed) ensureClone().provenance = nextProv;
+  }
+
+  if (Array.isArray(record.sourcesSection?.citations) && record.sourcesSection.citations.length > 0) {
+    ensureClone().sourcesSection = { ...record.sourcesSection, citations: [] };
+  }
+
+  return clone ?? record;
+}
+
 function collectHydratedRestrictedIds(record, restrictedIds) {
   if (!record || typeof record !== "object") return;
   const inspect = (entry) => {
-    if (entry && typeof entry === "object" && isRestrictedSensitivity(entry.sensitivity)) {
+    if (entry && typeof entry === "object" && isRecordRestricted(entry)) {
       addRestrictedIdentifiers(restrictedIds, entry);
     }
   };
@@ -3297,7 +3421,7 @@ function isRestrictedRefEntry(val, restrictedIds) {
     return stem.length > 0 && restrictedIds.has(stem);
   }
   if (val && typeof val === "object") {
-    if (isRestrictedSensitivity(val.sensitivity)) return true;
+    if (isRecordRestricted(val)) return true;
     const tid = idOf(val);
     if (tid.length > 0 && restrictedIds.has(tid)) return true;
     const p = pathOf(val);
@@ -3319,16 +3443,39 @@ export function stripRestrictedReferences(record, restrictedIds = new Set()) {
     return clone;
   };
 
+  if (Object.prototype.hasOwnProperty.call(record, "projectSensitivity")) {
+    const next = ensureClone();
+    if (next.sensitivity === undefined && next.projectSensitivity !== undefined) {
+      next.sensitivity = next.projectSensitivity;
+    }
+    delete next.projectSensitivity;
+  }
+
   for (const field of RECORD_REFERENCE_FIELDS) {
     const raw = record[field];
     if (raw == null) continue;
     if (Array.isArray(raw)) {
-      const filtered = raw.filter((entry) => !isRestrictedRefEntry(entry, restrictedIds));
-      if (filtered.length !== raw.length) {
+      let changed = false;
+      const filtered = [];
+      for (const entry of raw) {
+        if (isRestrictedRefEntry(entry, restrictedIds)) {
+          changed = true;
+          continue;
+        }
+        const normalized = normalizeEndpointSensitivity(entry);
+        if (normalized !== entry) changed = true;
+        filtered.push(normalized);
+      }
+      if (changed) {
         ensureClone()[field] = filtered;
       }
     } else if (isRestrictedRefEntry(raw, restrictedIds)) {
       ensureClone()[field] = null;
+    } else {
+      const normalized = normalizeEndpointSensitivity(raw);
+      if (normalized !== raw) {
+        ensureClone()[field] = normalized;
+      }
     }
   }
 
@@ -3431,19 +3578,20 @@ export function filterSnapshotForClient(snapshot = {}, opts = {}) {
       if (typeof id === "string" && id.trim()) restrictedIds.add(id.trim());
     }
   }
+  const redactAllSources = Boolean(opts.redactAllSources);
   let restrictedOmittedCount = 0;
 
   for (const key of SNAPSHOT_COLLECTIONS) {
     const rawArr = Array.isArray(snapshot[key]) ? snapshot[key] : [];
     for (const rec of rawArr) {
-      if (isRestrictedSensitivity(rec?.sensitivity)) {
+      if (isRecordRestricted(rec)) {
         addRestrictedIdentifiers(restrictedIds, rec);
       } else {
         collectHydratedRestrictedIds(rec, restrictedIds);
       }
     }
     for (const rec of filterByProduct(rawArr, effectiveSelectedProducts)) {
-      if (isRestrictedSensitivity(rec?.sensitivity)) {
+      if (isRecordRestricted(rec)) {
         restrictedOmittedCount++;
       }
     }
@@ -3458,7 +3606,7 @@ export function filterSnapshotForClient(snapshot = {}, opts = {}) {
     Array.isArray(snapshot.attributes) ? snapshot.attributes : [],
     effectiveSelectedProducts,
   )) {
-    if (!isRestrictedSensitivity(attr?.sensitivity)) continue;
+    if (!isRecordRestricted(attr)) continue;
     if (!PK_KEY_ROLES.has(normLower(attr.keyRole))) continue;
     for (const ownerId of linkedIds(attr, "ownerIds", "owner")) {
       if (ownerId && !restrictedIds.has(ownerId)) {
@@ -3477,8 +3625,11 @@ export function filterSnapshotForClient(snapshot = {}, opts = {}) {
   for (const key of SNAPSHOT_COLLECTIONS) {
     const rawArr = Array.isArray(snapshot[key]) ? snapshot[key] : [];
     clientSnapshot[key] = rawArr
-      .filter((rec) => !isRestrictedSensitivity(rec?.sensitivity))
-      .map((rec) => stripRestrictedReferences(rec, restrictedIds));
+      .filter((rec) => !isRecordRestricted(rec))
+      .map((rec) => {
+        const stripped = stripRestrictedReferences(rec, restrictedIds);
+        return redactAllSources ? scrubAllSourceReferences(stripped) : stripped;
+      });
   }
 
   return {
@@ -3486,6 +3637,7 @@ export function filterSnapshotForClient(snapshot = {}, opts = {}) {
     restrictedIds,
     restrictedOmittedCount,
     redactedPkOwnerIds: sortedRedactedPkOwners,
+    ...(redactAllSources ? { redactAllSources: true } : {}),
   };
 }
 
@@ -3906,6 +4058,8 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
   };
 
   const packetTruncated = Object.values(bounds).some((b) => b.truncated);
+  const clientRedactionIncomplete =
+    audience === "client" && Boolean(opts.clientFilter?.redactAllSources || opts.redactAllSources);
 
   return {
     meta: {
@@ -3914,6 +4068,7 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
       audience,
       restrictedOmittedCount,
       restrictedOmittedFindingsCount: omittedFindingsCount,
+      ...(clientRedactionIncomplete ? { clientRedactionIncomplete: true } : {}),
       selectedProduct,
       selectedProducts: effectiveScope,
       readTruncated: report.truncated,

@@ -65,16 +65,15 @@ const [rulesRes, componentsRes, transitionsRes, checksRes, claimsRes, sourcesRes
     { pageSize, maxPages },
   ),
   audience === 'client'
-    ? readLib
-        .paginateRoot(
-          rzm,
-          'source',
-          'aoId title path sensitivity products ref { notePath }',
-          { pageSize, maxPages },
-        )
-        .catch(() => ({ rows: [], error: 'source root unavailable' }))
+    ? readLib.fetchClientSources(rzm, {
+        selection: 'aoId title path sensitivity products ref { notePath }',
+        pageSize,
+        maxPages,
+      })
     : Promise.resolve(null),
 ]);
+
+const clientRedactionIncomplete = Boolean(audience === 'client' && sourcesRes && !sourcesRes.complete);
 
 const scopeFilter = (rows) =>
   rows.filter((row) => modeling.inSelectedProductScope(row, productScope, registeredProducts));
@@ -85,7 +84,7 @@ const rawMatrixSnapshot = {
   transitions: scopeFilter(transitionsRes.rows),
   checks: scopeFilter(checksRes.rows),
   claims: scopeFilter(claimsRes.rows),
-  ...(sourcesRes && !sourcesRes.error ? { sources: sourcesRes.rows } : {}),
+  ...(sourcesRes && sourcesRes.items.length > 0 ? { sources: sourcesRes.items } : {}),
 };
 const effectiveMatrixSnapshot =
   audience === 'client'
@@ -93,6 +92,7 @@ const effectiveMatrixSnapshot =
         selectedProduct,
         selectedProducts,
         registeredProducts,
+        redactAllSources: clientRedactionIncomplete,
       }).snapshot
     : rawMatrixSnapshot;
 
@@ -144,6 +144,15 @@ for (const [label, res] of parts) {
   };
   if (res.truncated) truncatedRoots.push(label);
 }
+if (clientRedactionIncomplete) {
+  coverage.source = {
+    status: sourcesRes.error ? 'error' : 'truncated',
+    count: sourcesRes.items.length,
+    truncated: true,
+    ...(sourcesRes.error ? { error: sourcesRes.error } : {}),
+  };
+  truncatedRoots.push('source');
+}
 
 // Single canonical non-duplicated coverage structure.
 const payload = {
@@ -152,8 +161,9 @@ const payload = {
   rows,
   flags: matrix.flags,
   coverage,
-  truncated: truncatedRoots.length > 0,
+  truncated: truncatedRoots.length > 0 || clientRedactionIncomplete,
   truncatedRoots,
+  ...(clientRedactionIncomplete ? { clientRedactionIncomplete: true } : {}),
   scope: { ...scope, selectedProduct, selectedProducts, aoProducts, coverage: covered },
 };
 

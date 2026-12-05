@@ -901,6 +901,69 @@ claims:
 	require.True(t, valRes.OK, "Tier 2 project-local MigrationTable fixture should pass ontology validation: %+v", valRes.Checks)
 }
 
+func TestAOKBModelingTier2NonNullSensitivityHydrateAlias(t *testing.T) {
+	root := installStandaloneAOKBVault(t)
+
+	writeTestFile(t, root, ".rhizome/ontology/project.graphql", `type CustomTier2 implements KbGraphRecord & KbEndpoint
+  @node(locator: EMBEDDED)
+  @source(
+    shape: RECORD
+    paths: ["model/**/*.yaml", "products/*/model/**/*.yaml"]
+    select: "customTier2[]"
+    key: {field: "id"}
+    title: ["name", "id"]
+    space: "ao-kb"
+    logicalKind: "custom_tier2"
+  )
+  @display(group: "Knowledge Base", singular: "Custom tier2", plural: "Custom tier2s", parent: "KbGraphRecord") {
+  aoId: String @field(path: "id")
+  name: String @field(path: "name")
+  sensitivity: String! @field(path: "sensitivity")
+}
+`)
+
+	compiled, err := schema.LoadSchema(root)
+	require.NoError(t, err)
+	executable, err := ontologyquery.BuildExecutableSchema(compiled)
+	require.NoError(t, err)
+
+	// Bare `sensitivity` on CustomTier2 (String!) conflicts with KbItem.sensitivity (String)
+	// under GraphQL FieldsInSetCanMerge validation.
+	_, conflictErrs := ontologyquery.Prepare(executable, `{
+		kbClaim(first: 5) {
+			aoId
+			objects {
+				... on KbEndpoint { aoId }
+				... on KbItem { sensitivity }
+				... on CustomTier2 { sensitivity }
+			}
+		}
+	}`)
+	require.NotEmpty(t, conflictErrs, "unaliased Tier 2 non-null sensitivity must conflict under FieldsInSetCanMerge")
+
+	// Aliasing Tier 2 sensitivity as `projectSensitivity: sensitivity` avoids any merge conflict.
+	_, aliasErrs := ontologyquery.Prepare(executable, `{
+		kbClaim(first: 5) {
+			aoId
+			objects {
+				... on KbEndpoint { aoId }
+				... on Node { title ref { ref notePath } }
+				... on Source { sensitivity }
+				... on Assertion { sensitivity }
+				... on Artifact { sensitivity }
+				... on KbItem { sensitivity }
+				... on KbClaim { sensitivity }
+				... on KbRule { sensitivity }
+				... on KbAttribute { sensitivity }
+				... on KbTransition { sensitivity }
+				... on KbCheck { sensitivity }
+				... on CustomTier2 { projectSensitivity: sensitivity }
+			}
+		}
+	}`)
+	require.Empty(t, aliasErrs, "aliased projectSensitivity: sensitivity must validate cleanly against CustomTier2.sensitivity: String!")
+}
+
 func TestAOKBGraphActionContractAndExecution(t *testing.T) {
 	root := installStandaloneAOKBVault(t)
 

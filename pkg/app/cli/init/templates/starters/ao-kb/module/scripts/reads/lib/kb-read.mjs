@@ -35,9 +35,17 @@ export async function paginateRoot(rzm, root, selection, { pageSize = 500, maxPa
 
   for (let page = 0; page < maxPages; page++) {
     const queryArgs = `first: ${pageSize}, offset: ${offset}${filterArg ? `, ${filterArg}` : ''}`;
-    const r = await rzm.ontologyQuery({ query: `{ r: ${root}(${queryArgs}) { ${selection} } }` });
-    if (!r.ok || r.payload?.errors?.length) {
-      error = r.payload?.errors?.[0]?.message ?? r.stderr ?? 'query failed';
+    let r;
+    try {
+      r = await rzm.ontologyQuery({ query: `{ r: ${root}(${queryArgs}) { ${selection} } }` });
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err ?? 'query failed');
+      status = 'error';
+      truncated = true;
+      break;
+    }
+    if (!r?.ok || r.payload?.errors?.length) {
+      error = r?.payload?.errors?.[0]?.message ?? r?.stderr ?? 'query failed';
       status = 'error';
       truncated = true;
       break;
@@ -46,7 +54,7 @@ export async function paginateRoot(rzm, root, selection, { pageSize = 500, maxPa
     rows.push(...batch);
     const meta = r.payload?.extensions?.typedRoots?.r;
     status = meta?.status ?? (batch.length < pageSize ? 'complete' : 'unknown');
-    if (meta?.status === 'unknown_candidate_bound') {
+    if (meta?.status === 'unknown_candidate_bound' || meta?.status === 'truncated' || meta?.truncated === true) {
       truncated = true;
     }
     if (meta?.nextOffset != null && meta.nextOffset > offset) {
@@ -54,13 +62,72 @@ export async function paginateRoot(rzm, root, selection, { pageSize = 500, maxPa
       if (page === maxPages - 1) truncated = true;
       continue;
     }
-    if (meta?.hasMore === true || (meta?.status && meta.status !== 'complete' && batch.length >= pageSize)) {
+    if (
+      meta?.hasMore === true ||
+      meta?.hasNextPage === true ||
+      (meta?.status && meta.status !== 'complete' && batch.length >= pageSize)
+    ) {
       truncated = true;
     }
     break;
   }
 
   return { root, rows, status, truncated, error };
+}
+
+const SOURCE_ROOT_MISSING_RE = /(?:cannot query field\s+["']?source["']?|unknown\s+(?:root|field))/i;
+
+/**
+ * Classifies a paginated `source` root result for fail-closed client redaction.
+ * Only an absent `source` root in schema or a complete, non-truncated, error-free read
+ * counts as `complete: true`.
+ */
+export function classifyClientSourceLookup(res) {
+  if (!res || typeof res !== 'object') {
+    return {
+      items: [],
+      complete: false,
+      truncated: true,
+      error: 'source lookup missing',
+      schemaMissing: false,
+    };
+  }
+  const errMsg = typeof res.error === 'string' && res.error.trim() ? res.error.trim() : null;
+  if (errMsg && SOURCE_ROOT_MISSING_RE.test(errMsg)) {
+    return {
+      items: [],
+      complete: true,
+      truncated: false,
+      error: null,
+      schemaMissing: true,
+    };
+  }
+  const items = Array.isArray(res.rows) ? res.rows : Array.isArray(res.items) ? res.items : [];
+  const truncated = Boolean(res.truncated || errMsg);
+  const complete = !errMsg && !truncated;
+  return {
+    items,
+    complete,
+    truncated,
+    error: errMsg,
+    schemaMissing: false,
+  };
+}
+
+/**
+ * Paginates the `source` root for client-audience sensitivity lookup and reports
+ * whether the lookup was complete so callers can fail closed if truncated or errored.
+ */
+export async function fetchClientSources(
+  rzm,
+  {
+    selection = 'aoId title path sensitivity products ref { notePath }',
+    pageSize = 200,
+    maxPages = 50,
+  } = {},
+) {
+  const res = await paginateRoot(rzm, 'source', selection, { pageSize, maxPages });
+  return classifyClientSourceLookup(res);
 }
 
 /**
