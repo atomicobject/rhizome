@@ -1,7 +1,13 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { recordResponse, responseGeneration, shareResponse } from "./coverage";
+import {
+  recordResponse,
+  responseGeneration,
+  responseValidationGeneration,
+  shareResponse,
+  stampGeneration,
+} from "./coverage";
 import {
   EVENT_COALESCE_MS,
   EVENT_MAX_WAIT_MS,
@@ -9,7 +15,10 @@ import {
   type FrameGeneration,
 } from "./generation";
 
-type Request = { key: string; answer: (generation: string) => void };
+type Request = {
+  key: string;
+  answer: (generation: string, validationGeneration?: string) => void;
+};
 
 let client: QueryClient;
 
@@ -39,13 +48,26 @@ afterEach(() => {
 
 // A server read that the test answers, at a generation it names.
 function serverRead(key: string) {
-  return new Promise<{ data: { key: string }; generation: string }>((resolve) => {
+  return new Promise<{
+    data: { key: string };
+    generation: string;
+    validationGeneration?: string;
+  }>((resolve) => {
     requests.push({
       key,
-      answer: (generation) => {
+      answer: (generation, validationGeneration) => {
         const data = { key };
-        recordResponse(data, { generation });
-        resolve({ data, generation });
+        recordResponse(
+          data,
+          validationGeneration === undefined
+            ? { generation }
+            : { generation, validationGeneration },
+        );
+        resolve(
+          validationGeneration === undefined
+            ? { data, generation }
+            : { data, generation, validationGeneration },
+        );
       },
     });
   });
@@ -65,10 +87,10 @@ function watch(key: string) {
 
 const pending = (key?: string) => requests.filter((request) => !key || request.key === key);
 
-async function answer(key: string, generation: string) {
+async function answer(key: string, generation: string, validationGeneration?: string) {
   const index = requests.findIndex((request) => request.key === key);
   const [request] = requests.splice(index, 1);
-  request.answer(generation);
+  request.answer(generation, validationGeneration);
   await vi.advanceTimersByTimeAsync(0);
 }
 
@@ -270,6 +292,293 @@ describe("the frame generation rule", () => {
     frame.schedule();
     await settle();
 
+    expect(pending()).toHaveLength(0);
+  });
+
+  it("inherits generation for composite queries returning objects or arrays without redundant refetches", async () => {
+    let objectFetches = 0;
+
+    const objectComposite = new QueryObserver(client, {
+      queryKey: ["composite-object"],
+      queryFn: async ({ signal }) => {
+        objectFetches += 1;
+
+        const [a, b] = await Promise.all([
+          frame.read(() => serverRead("obj-a"), signal),
+          frame.read(() => serverRead("obj-b"), signal),
+        ]);
+
+        return { a, b };
+      },
+    });
+
+    stops.push(objectComposite.subscribe(() => undefined));
+
+    let arrayFetches = 0;
+
+    const arrayComposite = new QueryObserver(client, {
+      queryKey: ["composite-array"],
+      queryFn: async ({ signal }) => {
+        arrayFetches += 1;
+
+        const [a, b] = await Promise.all([
+          frame.read(() => serverRead("arr-a"), signal),
+          frame.read(() => serverRead("arr-b"), signal),
+        ]);
+
+        return [a, b];
+      },
+    });
+
+    stops.push(arrayComposite.subscribe(() => undefined));
+    await vi.advanceTimersByTimeAsync(0);
+
+    await answer("obj-a", "G1");
+    await answer("obj-b", "G1");
+    await answer("arr-a", "G1");
+    await answer("arr-b", "G1");
+    await settle();
+
+    expect(shown(objectComposite)).toBe("G1");
+    expect(shown(arrayComposite)).toBe("G1");
+    expect(objectFetches).toBe(1);
+    expect(arrayFetches).toBe(1);
+    expect(pending()).toHaveLength(0);
+
+    // The same generation arriving later triggers zero refetches.
+    frame.set("G1");
+    frame.schedule();
+    await settle();
+    expect(objectFetches).toBe(1);
+    expect(arrayFetches).toBe(1);
+    expect(pending()).toHaveLength(0);
+  });
+
+  it("does not self-race on mount when a composite query transforms graphql output without stampGeneration", async () => {
+    let fetches = 0;
+
+    const observer = new QueryObserver(client, {
+      queryKey: ["transformed"],
+      queryFn: async ({ signal }) => {
+        fetches += 1;
+        const raw = await frame.read(() => serverRead("raw"), signal);
+
+        return `transformed:${raw.key}`;
+      },
+    });
+
+    stops.push(observer.subscribe(() => undefined));
+    await vi.advanceTimersByTimeAsync(0);
+
+    await answer("raw", "G1");
+    await settle();
+    await settle();
+
+    expect(frame.current()).toBe("G1");
+    expect(observer.getCurrentResult().data).toBe("transformed:raw");
+    expect(fetches).toBe(1);
+    expect(pending()).toHaveLength(0);
+  });
+
+  it("returns undefined for mixed-generation composites and converges cleanly", async () => {
+    const a0 = { key: "a" };
+    const b1 = { key: "b" };
+    recordResponse(a0, { generation: "G0" });
+    recordResponse(b1, { generation: "G1" });
+    expect(responseGeneration({ a: a0, b: b1 })).toBeUndefined();
+    expect(responseGeneration([a0, b1])).toBeUndefined();
+
+    // Depth-2 nesting and cycles are handled safely.
+    const nested = { group: { a: a0, b: a0 } };
+    expect(responseGeneration(nested)).toBe("G0");
+
+    type Cyclic = { item: { key: string }; self?: Cyclic };
+
+    const cyclic: Cyclic = { item: b1 };
+    cyclic.self = cyclic;
+    expect(responseGeneration(cyclic)).toBe("G1");
+
+    // Live mixed-generation composite converges when the generation moves mid-fetch.
+    frame.set("G0");
+    await settle();
+
+    let fetches = 0;
+
+    const observer = new QueryObserver(client, {
+      queryKey: ["mixed-live"],
+      queryFn: async ({ signal }) => {
+        fetches += 1;
+        const a = await frame.read(() => serverRead("mix-a"), signal);
+        const b = await frame.read(() => serverRead("mix-b"), signal);
+
+        return { a, b };
+      },
+    });
+
+    stops.push(observer.subscribe(() => undefined));
+    await vi.advanceTimersByTimeAsync(0);
+
+    // First read finishes at G0; then G1 arrives before the second read finishes.
+    await answer("mix-a", "G0");
+    frame.set("G1");
+    await answer("mix-b", "G1");
+
+    expect(shown(observer)).toBeUndefined();
+    await settle();
+    expect(fetches).toBe(2);
+
+    await answer("mix-a", "G1");
+    await answer("mix-b", "G1");
+    await settle();
+
+    expect(shown(observer)).toBe("G1");
+    expect(fetches).toBe(2);
+    expect(pending()).toHaveLength(0);
+  });
+
+  it("supports stampGeneration for strings, descriptors, and source results", () => {
+    const fromString = stampGeneration({ total: 3 }, "G1");
+    expect(responseGeneration(fromString)).toBe("G1");
+    expect(responseValidationGeneration(fromString)).toBeUndefined();
+
+    const fromDescriptor = stampGeneration(
+      { total: 5 },
+      { generation: "G2", validationGeneration: "V2" },
+    );
+
+    expect(responseGeneration(fromDescriptor)).toBe("G2");
+    expect(responseValidationGeneration(fromDescriptor)).toBe("V2");
+
+    const sourceA = { items: [1] };
+    const sourceB = { issueCount: 2 };
+    recordResponse(sourceA, { generation: "G3" });
+    recordResponse(sourceB, { generation: "G3", validationGeneration: "V3" });
+
+    const fromArray = stampGeneration({ count: 1, issues: 2 }, [sourceA, sourceB]);
+    expect(responseGeneration(fromArray)).toBe("G3");
+    expect(responseValidationGeneration(fromArray)).toBe("V3");
+
+    const fromObject = stampGeneration({ count: 1, issues: 2 }, { sourceA, sourceB });
+    expect(responseGeneration(fromObject)).toBe("G3");
+    expect(responseValidationGeneration(fromObject)).toBe("V3");
+
+    const sourceC = { items: [2] };
+    recordResponse(sourceC, { generation: "G4" });
+    const fromMixed = stampGeneration({ count: 2 }, [sourceA, sourceC]);
+    expect(responseGeneration(fromMixed)).toBeUndefined();
+
+    // Structural sharing preserves validationGeneration and updates composite generations.
+    const prev = { a: sourceA, b: sourceB };
+    const nextA = { items: [1] };
+    const nextB = { issueCount: 2 };
+    recordResponse(nextA, { generation: "G5" });
+    recordResponse(nextB, { generation: "G5", validationGeneration: "V5" });
+    const shared = shareResponse(prev, { a: nextA, b: nextB });
+    expect(shared).toBe(prev);
+    expect(responseGeneration(shared)).toBe("G5");
+    expect(responseValidationGeneration(shared)).toBe("V5");
+  });
+
+  it("refetches only validation-dependent queries when setValidation moves", async () => {
+    frame.set("G1");
+    await settle();
+
+    const contentOnly = watch("content");
+    const withValidation = watch("issues");
+
+    let plainFetches = 0;
+
+    const plain = new QueryObserver(client, {
+      queryKey: ["plain-data"],
+      queryFn: async () => {
+        plainFetches += 1;
+
+        return { ok: true };
+      },
+    });
+
+    stops.push(plain.subscribe(() => undefined));
+
+    const compositeWithValidation = new QueryObserver(client, {
+      queryKey: ["composite-val"],
+      queryFn: async ({ signal }) => {
+        const [c, v] = await Promise.all([
+          frame.read(() => serverRead("comp-c"), signal),
+          frame.read(() => serverRead("comp-v"), signal),
+        ]);
+
+        return { c, v };
+      },
+    });
+
+    stops.push(compositeWithValidation.subscribe(() => undefined));
+    await vi.advanceTimersByTimeAsync(0);
+
+    await answer("content", "G1");
+    await answer("issues", "G1", "V1");
+    await answer("comp-c", "G1");
+    await answer("comp-v", "G1", "V1");
+    await settle();
+
+    expect(frame.current()).toBe("G1");
+    expect(frame.currentValidation()).toBe("V1");
+    expect(responseValidationGeneration(contentOnly.getCurrentResult().data)).toBeUndefined();
+    expect(responseValidationGeneration(withValidation.getCurrentResult().data)).toBe("V1");
+    expect(responseValidationGeneration(compositeWithValidation.getCurrentResult().data)).toBe(
+      "V1",
+    );
+    expect(plainFetches).toBe(1);
+
+    // Moving validation generation refetches ONLY queries carrying validationGeneration !== V2.
+    frame.setValidation("V2");
+    await settle();
+
+    expect(
+      pending()
+        .map(({ key }) => key)
+        .sort(),
+    ).toEqual(["comp-c", "comp-v", "issues"]);
+    expect(pending("content")).toHaveLength(0);
+    expect(plainFetches).toBe(1);
+
+    await answer("issues", "G1", "V2");
+    await answer("comp-c", "G1");
+    await answer("comp-v", "G1", "V2");
+    await settle();
+
+    expect(responseValidationGeneration(withValidation.getCurrentResult().data)).toBe("V2");
+    expect(responseValidationGeneration(compositeWithValidation.getCurrentResult().data)).toBe(
+      "V2",
+    );
+    expect(pending()).toHaveLength(0);
+    expect(plainFetches).toBe(1);
+  });
+
+  it("drops an in-flight response whose validationGeneration is stale without affecting content reads", async () => {
+    frame.set("G1");
+    frame.setValidation("V1");
+    await settle();
+
+    const content = watch("content");
+    const issues = watch("issues");
+    await vi.advanceTimersByTimeAsync(0);
+
+    frame.setValidation("V2");
+
+    // Content-only read is NOT dropped when validation moves.
+    await answer("content", "G1");
+    expect(shown(content)).toBe("G1");
+
+    // Validation-bearing read at V1 IS dropped and re-read at V2.
+    await answer("issues", "G1", "V1");
+    expect(responseValidationGeneration(issues.getCurrentResult().data)).toBeUndefined();
+
+    await settle();
+    expect(pending().map(({ key }) => key)).toEqual(["issues"]);
+    await answer("issues", "G1", "V2");
+    await settle();
+
+    expect(responseValidationGeneration(issues.getCurrentResult().data)).toBe("V2");
     expect(pending()).toHaveLength(0);
   });
 });

@@ -9,10 +9,13 @@
 // refetches once, coalesced into one batch. A query whose responses name no
 // generation is behind when it last settled before the move, or when its fetch
 // was in flight at the move, since that response may predate it.
+//
+// Validation generation tracks background validation runs separately: moving it
+// refetches only active queries whose data carries a validation generation.
 import type { Query, QueryClient } from "@tanstack/react-query";
 
 import { isValidationSnapshotQuery } from "../src/api/queryKeys";
-import { responseGeneration } from "./coverage";
+import { responseGeneration, responseValidationGeneration } from "./coverage";
 
 /**
  * A burst refreshes once this long after its last change. A refresh cancels
@@ -24,13 +27,21 @@ export const EVENT_COALESCE_MS = 150;
 /** A burst that never pauses still refreshes this often. */
 export const EVENT_MAX_WAIT_MS = 1000;
 
-export type GenerationRead<T> = { data: T; generation?: string };
+export type GenerationRead<T> = {
+  data: T;
+  generation?: string;
+  validationGeneration?: string;
+};
 
 export type FrameGeneration = {
   /** The generation the frame last saw; undefined until the server names one. */
   current: () => string | undefined;
+  /** The validation generation the frame last saw; undefined until the server names one. */
+  currentValidation: () => string | undefined;
   /** Adopt a generation from an event, resume or location message, or reconnect. */
   set: (generation: string | undefined) => void;
+  /** Adopt a validation generation; refetches only queries carrying a validation generation. */
+  setValidation: (generation: string | undefined) => void;
   /** Read through the rule: drop a response that raced a newer generation and read once more. */
   read: <T>(fetch: () => Promise<GenerationRead<T>>, signal?: AbortSignal) => Promise<T>;
   /** Check visible queries in the next batch, as when a hidden page is shown. */
@@ -45,6 +56,7 @@ const abortError = (signal: AbortSignal) =>
 
 export function createFrameGeneration(): FrameGeneration {
   let current: string | undefined;
+  let currentValidation: string | undefined;
   // When the generation last moved, for queries whose data carries none.
   let movedAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -54,8 +66,8 @@ export function createFrameGeneration(): FrameGeneration {
   // Queries with a fetch in flight when the generation last moved.
   let racing = new WeakSet<Query>();
 
-  const behind = (query: Query) => {
-    if (isValidationSnapshotQuery(query)) return false;
+  const behindContent = (query: Query) => {
+    if (current === undefined) return false;
 
     const answered = responseGeneration(query.state.data);
 
@@ -66,12 +78,43 @@ export function createFrameGeneration(): FrameGeneration {
     );
   };
 
-  // A racing query without a generation is judged once it settles.
-  const settled = (query: Query) => {
-    if (!racing.has(query)) return;
+  const behindValidation = (query: Query) => {
+    if (currentValidation === undefined) return false;
 
-    if (responseGeneration(query.state.data) === undefined) schedule();
-    else racing.delete(query);
+    const answered = responseValidationGeneration(query.state.data);
+
+    return answered !== undefined && answered !== currentValidation;
+  };
+
+  const behind = (query: Query) => {
+    if (isValidationSnapshotQuery(query)) return false;
+
+    return behindContent(query) || behindValidation(query);
+  };
+
+  // A racing query without a generation is judged once it settles; stamped
+  // queries that settled behind the current content or validation generation
+  // schedule a check to converge.
+  const settled = (query: Query) => {
+    const answered = responseGeneration(query.state.data);
+
+    if (racing.has(query)) {
+      if (answered === undefined) {
+        schedule();
+
+        return;
+      }
+
+      racing.delete(query);
+    }
+
+    if (
+      !isValidationSnapshotQuery(query) &&
+      ((current !== undefined && answered !== undefined && answered !== current) ||
+        behindValidation(query))
+    ) {
+      schedule();
+    }
   };
 
   const flush = () => {
@@ -108,9 +151,19 @@ export function createFrameGeneration(): FrameGeneration {
     timer = setTimeout(flush, Math.max(0, Math.min(EVENT_COALESCE_MS, untilMaxWait)));
   };
 
-  const set = (generation: string | undefined) => {
+  const adopt = (generation: string | undefined, fromRead: boolean) => {
     if (generation === undefined || generation === current) return;
+    const initial = current === undefined;
     current = generation;
+
+    // Learning the frame's first generation from a read is not a write
+    // transition, so in-flight queries on mount did not race a move.
+    if (fromRead && initial) {
+      schedule();
+
+      return;
+    }
+
     movedAt = Date.now();
     racing = new WeakSet();
 
@@ -118,6 +171,16 @@ export function createFrameGeneration(): FrameGeneration {
       for (const query of client.getQueryCache().getAll())
         if (query.state.fetchStatus === "fetching") racing.add(query);
 
+    schedule();
+  };
+
+  const set = (generation: string | undefined) => {
+    adopt(generation, false);
+  };
+
+  const setValidation = (generation: string | undefined) => {
+    if (generation === undefined || generation === currentValidation) return;
+    currentValidation = generation;
     schedule();
   };
 
@@ -139,28 +202,50 @@ export function createFrameGeneration(): FrameGeneration {
 
   const read = async <T>(fetch: () => Promise<GenerationRead<T>>, signal?: AbortSignal) => {
     const sent = current;
+    const sentValidation = currentValidation;
     const first = await fetch();
 
-    if (first.generation === undefined || current === sent || first.generation === current) {
-      set(first.generation);
+    const contentStale =
+      first.generation !== undefined && current !== sent && first.generation !== current;
+
+    const validationStale =
+      first.validationGeneration !== undefined &&
+      currentValidation !== sentValidation &&
+      first.validationGeneration !== currentValidation;
+
+    if (!contentStale && !validationStale) {
+      adopt(first.generation, true);
+      setValidation(first.validationGeneration);
 
       return first.data;
     }
 
-    // Stale: the generation moved while this read was out, to another value.
+    // Stale: a generation moved while this read was out, to another value.
     await nextBatch(signal);
     const next = await fetch();
 
-    // Applied after a drop, it leaves the generation alone and its query
-    // checks again in the next batch.
-    if (next.generation !== undefined && next.generation !== current) schedule();
+    if (next.generation !== undefined && current === undefined) adopt(next.generation, true);
+
+    if (next.validationGeneration !== undefined && currentValidation === undefined)
+      setValidation(next.validationGeneration);
+
+    // Applied after a drop, it leaves any already-known generation alone and
+    // its query checks again in the next batch.
+    const nextContentDiffers = next.generation !== undefined && next.generation !== current;
+
+    const nextValidationDiffers =
+      next.validationGeneration !== undefined && next.validationGeneration !== currentValidation;
+
+    if (nextContentDiffers || nextValidationDiffers) schedule();
 
     return next.data;
   };
 
   return {
     current: () => current,
+    currentValidation: () => currentValidation,
     set,
+    setValidation,
     read,
     schedule,
     attach: (queryClient) => {

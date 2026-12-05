@@ -42,6 +42,7 @@ import {
   codeGeneration,
   checkFolder,
   eventGeneration,
+  eventValidationGeneration,
   frameKey,
   frameView,
   locationKey,
@@ -95,6 +96,7 @@ export class ExperienceFrames {
   private navigations = 0;
   private session: Session = { session: null };
   private generation: string | undefined;
+  private validationGeneration: string | undefined;
   private invocations = new Map<string, Promise<Invocation> & { generation?: string }>();
   /** The latest location request per tab; an older one that settles later is dropped. */
   private requests = new Map<string, object>();
@@ -173,7 +175,11 @@ export class ExperienceFrames {
     if (resuming) recordExperienceCount(frame.experienceKey, "resumes");
 
     if (resuming && frame.ready) {
-      this.post(frame, { type: RESUME_MESSAGE, generation: this.generation });
+      const resumeMessage: HostMessage = { type: RESUME_MESSAGE, generation: this.generation };
+
+      if (this.validationGeneration !== undefined)
+        resumeMessage.validationGeneration = this.validationGeneration;
+      this.post(frame, resumeMessage);
       this.postSession(frame);
     }
 
@@ -452,8 +458,11 @@ export class ExperienceFrames {
   /** An event from the host's vault stream, for every frame that is not suspended. */
   vaultEvent({ event, data }: VaultEvent) {
     const generation = eventGeneration(data);
+    const validationGeneration = eventValidationGeneration(data);
 
     if (generation !== undefined) this.generation = generation;
+
+    if (validationGeneration !== undefined) this.validationGeneration = validationGeneration;
 
     if (event === VIEWS_CHANGED_EVENT) {
       const folder = changedFolder(data);
@@ -471,6 +480,8 @@ export class ExperienceFrames {
       if (data !== undefined) message.data = data;
 
       if (generation !== undefined) message.generation = generation;
+
+      if (validationGeneration !== undefined) message.validationGeneration = validationGeneration;
       this.post(frame, message);
     }
 

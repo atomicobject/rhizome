@@ -2,7 +2,7 @@
 // and by default only the first 50, so a scope larger than one batch needs
 // several reads with `first` set. readNodes does that and merges the answers.
 import { queryPublicGraphQLOperation } from "../src/api/client";
-import type { PublicGraphQLError } from "../src/api/publicGraphQLTypes";
+import type { PublicGraphQLError, PublicGraphQLExtensions } from "../src/api/publicGraphQLTypes";
 import { recordResponse, type Truncation } from "./coverage";
 import { frameGeneration } from "./generation";
 
@@ -65,27 +65,54 @@ export async function readNodes<TNode>(
         { signal: options.signal },
       );
 
-      return { data: response, generation: response.extensions?.generation };
+      return {
+        data: response,
+        generation: response.extensions?.generation,
+        validationGeneration: response.extensions?.validationGeneration,
+      };
     }, options.signal);
 
   let responses = await Promise.all(batches.map(read));
   // No refs means no batches, and an empty, complete result with no generation.
   const generationOf = (index: number) => responses[index]?.extensions?.generation;
 
-  // Batches read independently can straddle a write: read the ones behind the
-  // frame's generation once more, and name a generation only when all agree.
-  if (responses.some((_, index) => generationOf(index) !== generationOf(0))) {
+  const validationGenerationOf = (index: number) =>
+    responses[index]?.extensions?.validationGeneration;
+
+  // Batches read independently can straddle a write or validation run: read the
+  // ones behind the frame's generation once more, and name a generation only
+  // when all agree.
+  if (
+    responses.some(
+      (_, index) =>
+        generationOf(index) !== generationOf(0) ||
+        validationGenerationOf(index) !== validationGenerationOf(0),
+    )
+  ) {
     const current = frameGeneration.current();
+    const currentValidation = frameGeneration.currentValidation();
 
     responses = await Promise.all(
-      responses.map((response, index) =>
-        generationOf(index) === current ? response : read(batches[index]),
-      ),
+      responses.map((response, index) => {
+        const genOk = generationOf(index) === current;
+
+        const valOk =
+          validationGenerationOf(index) === undefined ||
+          validationGenerationOf(index) === currentValidation;
+
+        return genOk && valOk ? response : read(batches[index]);
+      }),
     );
   }
 
   const generation = responses.every((_, index) => generationOf(index) === generationOf(0))
     ? generationOf(0)
+    : undefined;
+
+  const validationGeneration = responses.every(
+    (_, index) => validationGenerationOf(index) === validationGenerationOf(0),
+  )
+    ? validationGenerationOf(0)
     : undefined;
 
   const result: ReadNodesResult<TNode> = {
@@ -138,12 +165,12 @@ export async function readNodes<TNode>(
   }
 
   result.complete = !result.unresolved.length && !result.errors.length && !result.truncated.length;
-  recordResponse(
-    result,
-    generation === undefined
-      ? { truncated: result.truncated }
-      : { truncated: result.truncated, generation },
-  );
+  const extensions: PublicGraphQLExtensions = { truncated: result.truncated };
+
+  if (generation !== undefined) extensions.generation = generation;
+
+  if (validationGeneration !== undefined) extensions.validationGeneration = validationGeneration;
+  recordResponse(result, extensions);
 
   return result;
 }

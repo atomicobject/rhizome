@@ -157,6 +157,22 @@ export function eventGeneration(data: string | undefined) {
   }
 }
 
+export function eventValidationGeneration(data: string | undefined) {
+  try {
+    const payload: unknown = data ? JSON.parse(data) : null;
+
+    if (!isJsonObject(payload)) return undefined;
+
+    if (isString(payload.validationGeneration)) return payload.validationGeneration;
+
+    return isJsonObject(payload.data) && isString(payload.data.validationGeneration)
+      ? payload.data.validationGeneration
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Why a view could not open, and whether the server refused it because the repository is no longer trusted. */
 export type Refusal = { message: string; untrusted: boolean };
 

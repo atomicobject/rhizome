@@ -1,9 +1,9 @@
 // What a GraphQL response's `extensions` said about its data: typed-root
-// coverage, truncated capped reads, and the index generation it was read at.
-// Each is kept by the data object it arrived with.
+// coverage, truncated capped reads, and the index/validation generations it
+// was read at. Each is kept by the data object it arrived with.
 import { replaceEqualDeep } from "@tanstack/react-query";
 
-import { isString } from "../src/api/parse";
+import { isPlainObject, isString } from "../src/api/parse";
 import type {
   PublicGraphQLExtensions,
   PublicTruncation,
@@ -22,7 +22,19 @@ type ResponseFacts = {
   coverage?: Coverage;
   truncated?: readonly Truncation[];
   generation?: string;
+  validationGeneration?: string;
 };
+
+type GenerationField = "generation" | "validationGeneration";
+
+type GenerationStamp = {
+  generation?: string;
+  validationGeneration?: string;
+};
+
+const MAX_INSPECT_DEPTH = 2;
+
+const MAX_INSPECT_CHILDREN = 32;
 
 const factsByData = new WeakMap<WeakKey, ResponseFacts>();
 
@@ -32,6 +44,104 @@ function isData<T>(value: T): value is T & WeakKey {
 }
 
 const factsOf = <TData>(data: TData) => (isData(data) ? factsByData.get(data) : undefined);
+
+function readGenerationField<TData>(data: TData, field: GenerationField): string | undefined {
+  if (!isData(data)) return undefined;
+
+  const direct = factsByData.get(data);
+
+  if (direct !== undefined) return direct[field];
+
+  const visited = new Set<WeakKey>([data]);
+  let found: string | undefined;
+  let conflict = false;
+
+  const inspect = (container: WeakKey, depth: number) => {
+    if (conflict || depth > MAX_INSPECT_DEPTH) return;
+
+    const visit = (child: WeakKey) => {
+      if (visited.has(child)) return;
+      visited.add(child);
+
+      const childFacts = factsByData.get(child);
+
+      if (childFacts !== undefined) {
+        const value = childFacts[field];
+
+        if (value !== undefined) {
+          if (found === undefined) found = value;
+          else if (found !== value) conflict = true;
+        }
+
+        return;
+      }
+
+      if (depth < MAX_INSPECT_DEPTH) inspect(child, depth + 1);
+    };
+
+    if (Array.isArray(container)) {
+      const limit = Math.min(container.length, MAX_INSPECT_CHILDREN);
+
+      for (let index = 0; index < limit && !conflict; index += 1) {
+        const child = container[index];
+
+        if (isData(child)) visit(child);
+      }
+
+      return;
+    }
+
+    if (!isPlainObject(container)) return;
+
+    let seen = 0;
+
+    for (const key in container) {
+      if (!Object.hasOwn(container, key)) continue;
+
+      if (seen >= MAX_INSPECT_CHILDREN || conflict) break;
+      seen += 1;
+      const child = container[key];
+
+      if (isData(child)) visit(child);
+    }
+  };
+
+  inspect(data, 1);
+
+  return conflict ? undefined : found;
+}
+
+function generationFromSource<TSource>(source: TSource): GenerationStamp {
+  if (isString(source)) return { generation: source };
+
+  if (!isData(source)) return {};
+
+  const direct = factsByData.get(source);
+
+  if (direct !== undefined) {
+    return {
+      generation: direct.generation,
+      validationGeneration: direct.validationGeneration,
+    };
+  }
+
+  if (
+    isPlainObject(source) &&
+    (isString(source.generation) || isString(source.validationGeneration))
+  ) {
+    return {
+      generation: isString(source.generation) ? source.generation : undefined,
+      validationGeneration: isString(source.validationGeneration)
+        ? source.validationGeneration
+        : undefined,
+    };
+  }
+
+  return {
+    generation: readGenerationField(source, "generation"),
+    validationGeneration: readGenerationField(source, "validationGeneration"),
+  };
+}
 
 /**
  * Typed-root coverage for data that `graphql` or `useGraphQL` returned, keyed
@@ -55,9 +165,46 @@ export function truncation<TData>(data: TData): readonly Truncation[] {
   return factsOf(data)?.truncated ?? [];
 }
 
-/** The index generation a kit read was answered at, when the server sent one. */
+/**
+ * The index generation a kit read was answered at, when the server sent one.
+ * Plain objects and arrays wrapping kit reads inherit their unanimous generation.
+ */
 export function responseGeneration<TData>(data: TData): string | undefined {
-  return factsOf(data)?.generation;
+  return readGenerationField(data, "generation");
+}
+
+/**
+ * The validation generation a kit read was answered at, when the query selected
+ * validation or `issueCount`. Plain objects and arrays wrapping kit reads inherit
+ * their unanimous validation generation.
+ */
+export function responseValidationGeneration<TData>(data: TData): string | undefined {
+  return readGenerationField(data, "validationGeneration");
+}
+
+/**
+ * Explicitly attach generation facts to transformed data returned by a
+ * composite `useQuery`. `source` may be a generation string, an object with
+ * `{ generation?, validationGeneration? }`, or one or more `graphql()` /
+ * `readNodes()` results (directly, in an array, or in an object).
+ */
+export function stampGeneration<TData, TSource = unknown>(data: TData, source: TSource): TData {
+  if (!isData(data)) return data;
+
+  const { generation, validationGeneration } = generationFromSource(source);
+
+  if (generation === undefined && validationGeneration === undefined) return data;
+
+  const existing = factsByData.get(data);
+  const facts: ResponseFacts = existing ? { ...existing } : {};
+
+  if (generation !== undefined) facts.generation = generation;
+
+  if (validationGeneration !== undefined) facts.validationGeneration = validationGeneration;
+
+  factsByData.set(data, facts);
+
+  return data;
 }
 
 /** Attach a response's extensions to the data they describe, replacing older facts. */
@@ -75,6 +222,9 @@ export function recordResponse<TData>(
 
   if (isString(extensions?.generation)) facts.generation = extensions.generation;
 
+  if (isString(extensions?.validationGeneration))
+    facts.validationGeneration = extensions.validationGeneration;
+
   factsByData.set(data, facts);
 }
 
@@ -89,8 +239,24 @@ export function shareResponse<TData>(previous: TData | undefined, next: TData): 
   if (shared !== next && isData(shared)) {
     const facts = factsOf(next);
 
-    if (facts) factsByData.set(shared, facts);
-    else factsByData.delete(shared);
+    if (facts) {
+      factsByData.set(shared, facts);
+    } else {
+      const generation = responseGeneration(next);
+      const validationGeneration = responseValidationGeneration(next);
+
+      if (generation !== undefined || validationGeneration !== undefined) {
+        const inherited: ResponseFacts = {};
+
+        if (generation !== undefined) inherited.generation = generation;
+
+        if (validationGeneration !== undefined)
+          inherited.validationGeneration = validationGeneration;
+        factsByData.set(shared, inherited);
+      } else {
+        factsByData.delete(shared);
+      }
+    }
   }
 
   return shared;
