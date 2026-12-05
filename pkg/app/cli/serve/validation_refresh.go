@@ -8,7 +8,8 @@ import (
 
 const validationRefreshDebounce = 75 * time.Millisecond
 
-// RequestValidationRefresh coalesces source-save and watcher notifications.
+// RequestValidationRefresh queues a forced validation refresh for explicit
+// user/API triggers (POST /api/v2/validate/refresh and source saves).
 // The worker uses the serve lifetime rather than an HTTP request context so a
 // response can report saved while validation continues to publication.
 func (c *ReadinessCoordinator) RequestValidationRefresh() {
@@ -17,7 +18,7 @@ func (c *ReadinessCoordinator) RequestValidationRefresh() {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.requestValidationRefreshLocked()
+	c.requestValidationRefreshLocked(true)
 }
 
 // ValidationRefreshPending reports queued or executing refresh work. It is
@@ -38,18 +39,22 @@ func (c *ReadinessCoordinator) validationAdmissionLocked() context.Context {
 	return c.validationAdmission
 }
 
-func (c *ReadinessCoordinator) requestValidationRefreshLocked() {
+func (c *ReadinessCoordinator) requestValidationRefreshLocked(force bool) {
 	ctx := c.validationAdmissionLocked()
 	if ctx.Err() != nil {
 		return
 	}
 	c.validationRefreshPending = true
-	// Replace a buffered request from an invalidated admission period.
+	// Replace a buffered request, preserving force=true within the same active
+	// admission period while discarding requests from invalidated periods.
 	select {
-	case <-c.validationRequests:
+	case prev := <-c.validationRequests:
+		if prev.ctx != nil && prev.ctx.Err() == nil {
+			force = force || prev.force
+		}
 	default:
 	}
-	c.validationRequests <- ctx
+	c.validationRequests <- validationRefreshRequest{ctx: ctx, force: force}
 }
 
 // Capture admission before startup waits or validation begins. Cancellation of
@@ -66,17 +71,17 @@ func (c *ReadinessCoordinator) validationRequestContext(ctx context.Context) (co
 	return request, func() { stop(); cancel() }
 }
 
-func (c *ReadinessCoordinator) runValidationRefresh(ctx context.Context) {
+func (c *ReadinessCoordinator) runValidationRefresh(request validationRefreshRequest) {
 	c.mu.Lock()
 	live := c.live
 	c.mu.Unlock()
-	c.refreshValidation(ctx, live)
+	c.refreshValidationWithMode(request.ctx, live, request.force)
 }
 
 func (c *ReadinessCoordinator) runValidationRefreshRequests(ctx context.Context) {
 	defer c.finishValidationRefreshRequests(true)
 	for {
-		var request context.Context
+		var request validationRefreshRequest
 		select {
 		case <-ctx.Done():
 			return
@@ -92,10 +97,14 @@ func (c *ReadinessCoordinator) runValidationRefreshRequests(ctx context.Context)
 					<-timer.Ticks()
 				}
 				return
-			case request = <-c.validationRequests:
+			case next := <-c.validationRequests:
 				if !timer.Stop() {
 					<-timer.Ticks()
 				}
+				if request.ctx != nil && request.ctx.Err() == nil {
+					next.force = next.force || request.force
+				}
+				request = next
 				timer.Reset(validationRefreshDebounce)
 			case <-timer.Ticks():
 				break debounce

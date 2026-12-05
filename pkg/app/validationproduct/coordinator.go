@@ -206,6 +206,16 @@ func (c *RefreshCoordinator) CurrentFingerprint(ctx context.Context) (validation
 	})
 }
 
+// MatchesInflight reports whether an active non-forced RefreshIfStale run is
+// already computing currentGeneration for the exact same input fingerprint.
+func (c *RefreshCoordinator) MatchesInflight(fp validationrun.InputFingerprint, currentGeneration int64) bool {
+	if c == nil {
+		return false
+	}
+	active := c.inflight.Load()
+	return active != nil && active.generation == currentGeneration && active.matches(fp)
+}
+
 // Refresh forces a full validation run and publishes one generation regardless
 // of whether the persisted snapshot already matches the current inputs.
 // Manual refresh triggers (POST /api/v2/validate/refresh and post-edit saves)
