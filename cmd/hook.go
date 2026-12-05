@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -86,7 +87,10 @@ func runHook(args []string) (code int) {
 	// A host that stops reading makes writes fail instead of killing rzm
 	// before it records state.
 	signal.Ignore(syscall.SIGPIPE)
-	if target := hookDelegate(cwd); target != "" {
+	if target, skip, reason := hookDelegateOutcome(cwd); skip {
+		hook.Diagnose(opts, "%s", reason)
+		return 0
+	} else if target != "" {
 		env := append(os.Environ(), hookDeadlineEnv+"="+strconv.FormatInt(deadline.UnixNano(), 10), repoDelegatedEnv+"=1")
 		opts.Deadline = time.Until(deadline)
 		hook.Delegate(context.Background(), target, env, opts)
@@ -111,6 +115,32 @@ func hookDeadline(now time.Time, inherited string) time.Time {
 		}
 	}
 	return fresh
+}
+
+// hookDelegateOutcome reports either a repository-selected binary to hand off
+// to, or skip=true when a user-local override is missing so the hook skips and
+// diagnoses rather than running an older global binary.
+func hookDelegateOutcome(cwd string) (target string, skip bool, reason string) {
+	if repoDelegationDisabledAtStartup {
+		return "", false, ""
+	}
+	// Preserve tests that stub hookDelegate directly.
+	if hookDelegate != nil {
+		if target := hookDelegate(cwd); target != "" {
+			return target, false, ""
+		}
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", false, ""
+	}
+	if _, _, err := repoexec.TrustRequirement([]string{"hook"}, cwd, exe); err != nil {
+		var missing *repoexec.OverrideMissingError
+		if errors.As(err, &missing) {
+			return "", true, missing.Error()
+		}
+	}
+	return "", false, ""
 }
 
 func hookDelegateTargetForProcess(cwd string) string {
@@ -154,6 +184,13 @@ func hookDelegateTarget(cwd, exe string, store repositorytrust.Store) string {
 		return ""
 	}
 	switch plan.Authority {
+	case "local-override":
+		if plan.OverrideMissing {
+			return ""
+		}
+		if info, err := os.Stat(target); err != nil || info.IsDir() {
+			return ""
+		}
 	case "development":
 		if info, err := os.Stat(target); err != nil || info.IsDir() {
 			return ""

@@ -34,12 +34,43 @@ type Execution struct {
 	// ExactBuild means Target's file identity is its build. An external
 	// manager's executable or the user's choice may be a shim.
 	ExactBuild bool
+	// MissingOverride is true when a user-local override is active but its
+	// target is missing or not executable. Callers must not silently fall back.
+	MissingOverride bool
+	OverrideErr     error
 }
 
 // Resolve completes plan for caller.
 func Resolve(plan Plan, caller Caller) Execution {
 	e := Execution{Plan: plan, Target: plan.Target, ExactBuild: true}
 	switch plan.Authority {
+	case "local-override":
+		if plan.OverrideMissing && plan.Override != nil {
+			e.Target = ""
+			e.InstallPin = false
+			e.MissingOverride = true
+			e.OverrideErr = &OverrideMissingError{
+				Checkout: plan.Override.Checkout,
+				Override: *plan.Override,
+				Target:   plan.OverrideTarget,
+			}
+			e.Reason = e.OverrideErr.Error()
+		} else {
+			e.Target = plan.OverrideTarget
+			e.InstallPin = false
+			e.ExactBuild = plan.OverrideExactBuild
+			switch {
+			case plan.Override != nil && plan.Override.Mode == OverrideModeDevApp:
+				e.Reason = "local override selects Rhizome Dev"
+			case plan.Override != nil && plan.Override.Mode == OverrideModeApp:
+				e.Reason = "local override selects the Rhizome app"
+			default:
+				e.Reason = "local override selects a custom executable"
+			}
+		}
+		if caller.Chosen != "" {
+			e.Target, e.MissingOverride, e.OverrideErr, e.ExactBuild, e.Reason = caller.Chosen, false, nil, false, "chosen for this worktree"
+		}
 	case "external":
 		e.ExactBuild = false
 		e.Target, e.Reason = caller.Chosen, "chosen for this worktree"
@@ -78,8 +109,16 @@ func Resolve(plan Plan, caller Caller) Execution {
 }
 
 // trustPlan is the plan a caller's trust must cover. A caller that acts on
-// the pin covers the pinned binary, even when the Dev app's rzm runs.
+// the pin covers the pinned binary, even when the Dev app's rzm runs in a
+// source checkout or when a user-local override is active (because commands
+// such as `rzm update --pinned` still act on repository-configured paths).
 func (p Plan) trustPlan(actsOnPin bool) Plan {
+	if p.Authority == "local-override" {
+		if actsOnPin && p.Config != nil && (p.RepoAuthority == "managed" || p.RepoAuthority == "development") {
+			p.Authority, p.Target, p.DevApp = p.RepoAuthority, p.PinTarget, false
+		}
+		return p
+	}
 	if actsOnPin && p.DevApp && p.PinnedVersion != "" {
 		p.Authority, p.Target, p.DevApp = "managed", p.PinTarget, false
 	}

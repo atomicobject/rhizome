@@ -67,6 +67,7 @@ func newRootCommand(env commandEnv) *commandInvocation {
 	registerHookFamily(rootCmd)
 	registerTasksFamily(rootCmd)
 	registerModuleFamily(rootCmd)
+	registerVersionFamily(rootCmd)
 	return app
 }
 

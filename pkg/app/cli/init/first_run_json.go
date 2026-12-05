@@ -18,8 +18,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/parser"
 )
@@ -43,9 +45,10 @@ type SetupPlan struct {
 	Search              SearchOptions       `json:"search"`
 	IgnoredRepositories []IgnoredRepository `json:"ignoredRepositories"`
 	// Pin is the Rhizome version setup pins, or "" when none is pinned.
-	Pin    string      `json:"pin"`
-	Scope  Scope       `json:"scope"`
-	Writes SetupWrites `json:"writes"`
+	Pin    string                 `json:"pin"`
+	Writer *version.BuildIdentity `json:"writer,omitempty"`
+	Scope  Scope                  `json:"scope"`
+	Writes SetupWrites            `json:"writes"`
 	// HooksBlocked says why hook entries will not be written though hooks
 	// are on.
 	HooksBlocked string `json:"hooksBlocked,omitempty"`
@@ -134,9 +137,18 @@ type SetupWrites struct {
 	Files            []string        `json:"files"`
 	Decisions        []SetupDecision `json:"decisions"`
 	DecisionSnapshot string          `json:"decisionSnapshot,omitempty"`
+	PlanDigest       string          `json:"planDigest,omitempty"`
 	// Kept lists files someone edited that have a newer version; a run
 	// without a terminal keeps them. Only configured folders report it.
 	Kept []string `json:"kept,omitempty"`
+}
+
+func currentInitWriter() version.BuildIdentity {
+	id := version.Current()
+	if exe, err := runningExecutable(); err == nil && exe != "" {
+		id.BuildID = appruntime.BuildID(id.Version, exe)
+	}
+	return id
 }
 
 // SetupResult is what a first run wrote.
@@ -262,6 +274,7 @@ func (r *initRun) setupPlan(s setup, res resolved, outcome firstRunOutcome) (Set
 	if err != nil {
 		return SetupPlan{}, err
 	}
+	writer := currentInitWriter()
 	plan := SetupPlan{
 		Schema:              SetupSchema,
 		Root:                root,
@@ -274,6 +287,7 @@ func (r *initRun) setupPlan(s setup, res resolved, outcome firstRunOutcome) (Set
 		Search:              r.searchOptions(outcome),
 		IgnoredRepositories: []IgnoredRepository{},
 		Pin:                 pinVersion(res.cfg),
+		Writer:              &writer,
 		Scope:               scope,
 		HooksBlocked:        hooksBlockedReason(res),
 	}

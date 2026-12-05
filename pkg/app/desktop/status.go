@@ -11,6 +11,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/provideraccess"
 	"github.com/atomicobject/rhizome/pkg/app/repoexec"
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
 
 // Runtime states. Starting means a live process holds the worktree's runtime
@@ -42,6 +43,7 @@ type RuntimeStatus struct {
 	Error          string                         `json:"error,omitempty"`
 	Version        string                         `json:"version,omitempty"`
 	BuildID        string                         `json:"buildId,omitempty"`
+	Build          *version.BuildIdentity         `json:"build,omitempty"`
 	RunID          string                         `json:"runId,omitempty"`
 	ProviderAccess []provideraccess.RuntimeReport `json:"providerAccess,omitempty"`
 	// Executable is the rzm the runtime's manifest records, whoever started it.
@@ -122,7 +124,7 @@ func (s *Service) runtimeStatus(ctx context.Context, folder string) RuntimeStatu
 				stopped.Error = err.Error()
 				return stopped
 			}
-			return RuntimeStatus{State: StateRunning, Mode: opened.Mode, Ready: health.Ready, PID: opened.PID, URL: opened.URL, Version: opened.Version, BuildID: opened.BuildID, RunID: opened.RunID, ProviderAccess: health.ProviderAccess, Executable: opened.Executable}
+			return RuntimeStatus{State: StateRunning, Mode: opened.Mode, Ready: health.Ready, PID: opened.PID, URL: opened.URL, Version: opened.Version, BuildID: opened.BuildID, Build: opened.Build, RunID: opened.RunID, ProviderAccess: health.ProviderAccess, Executable: opened.Executable}
 		}
 		if errors.Is(err, appruntime.ErrRuntimeUnresponsive) {
 			return RuntimeStatus{State: StateStarting}

@@ -72,6 +72,27 @@ pub struct Request<'a> {
     pub repositories: Option<&'a [RepositoryRef]>,
     #[serde(skip_serializing_if = "is_zero")]
     pub expected_generation: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub r#override: Option<&'a LocalOverrideRequest>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub migrate_overrides: Option<&'a [MigrateOverrideEntry]>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalOverrideRequest {
+    pub mode: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub executable: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrateOverrideEntry {
+    pub folder: String,
+    pub executable: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bundled: bool,
 }
 
 fn is_zero(value: &u64) -> bool {

@@ -524,3 +524,196 @@ it("offers a fresh review after an automatic update with an empty decision list 
     "settings-report",
   ]);
 });
+
+it("sends planDigest and expectedBuildId, and handles plan_stale with Review again", async () => {
+  const digestPlan: SetupPlan = {
+    ...plan,
+    writer: {
+      version: "v0.56.0",
+      channel: "dev",
+      commit: "abc1234",
+      buildId: "dev:v0.56.0:abc1234",
+    },
+    writes: { ...plan.writes, planDigest: "sha256-digest-1" },
+  };
+  let applies = 0;
+  call.mockImplementation(async (operation) => {
+    if (operation === "settings-apply") {
+      if (++applies === 1) throw { code: "plan_stale", message: "The plan is stale." };
+      return result;
+    }
+    if (operation === "settings-report") {
+      return { ...digestPlan, writes: { ...digestPlan.writes, planDigest: "sha256-digest-2" } };
+    }
+    throw new Error(operation);
+  });
+  show({ kind: "refresh", plan: digestPlan });
+  expect(screen.getByText(/Rhizome Dev v0\.56\.0 \(abc1234\)/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Update files" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("The plan is stale.");
+  expect(call).toHaveBeenCalledWith("settings-apply", {
+    id: "repo",
+    worktree: plan.root,
+    choices: { planDigest: "sha256-digest-1", expectedBuildId: "dev:v0.56.0:abc1234" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Review again" }));
+  await waitFor(() =>
+    expect(bridgeCalls().at(-1)).toEqual(["settings-report", { id: "repo", worktree: plan.root }]),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Update files" }));
+  await screen.findByRole("button", { name: "Done" });
+  expect(bridgeCalls().at(-1)).toEqual([
+    "settings-apply",
+    {
+      id: "repo",
+      worktree: plan.root,
+      choices: { planDigest: "sha256-digest-2", expectedBuildId: "dev:v0.56.0:abc1234" },
+    },
+  ]);
+});
+
+it("offers opting an unpinned worktree into Rhizome Dev before applying files", async () => {
+  const onBindDevOverride = vi.fn().mockResolvedValue(undefined);
+  const devPlan: SetupPlan = {
+    ...plan,
+    writer: {
+      version: "v0.56.0",
+      channel: "dev",
+      commit: "abc1234",
+      buildId: "dev:v0.56.0:abc1234",
+    },
+  };
+  call.mockImplementation(async (operation) => {
+    if (operation === "settings-apply") return result;
+    throw new Error(operation);
+  });
+  render(
+    <UpgradeSheet
+      repository="repo"
+      name="project"
+      worktree={plan.root}
+      mode={{ kind: "refresh", plan: devPlan }}
+      canBindDevOverride
+      onBindDevOverride={onBindDevOverride}
+      onPinned={vi.fn().mockResolvedValue(undefined)}
+      pinSaved={vi.fn().mockResolvedValue(true)}
+      onRestart={vi.fn().mockResolvedValue(undefined)}
+      onApplied={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  const checkbox = screen.getByRole("checkbox", { name: /Use Rhizome Dev for this worktree/ });
+  expect(checkbox).toBeChecked();
+  fireEvent.click(screen.getByRole("button", { name: "Update files" }));
+  await screen.findByRole("button", { name: "Done" });
+  expect(onBindDevOverride).toHaveBeenCalledOnce();
+});
+
+it("omits planDigest and expectedBuildId during release pin advance so post-install hook writes succeed", async () => {
+  const releasePlan: SetupPlan = {
+    ...plan,
+    writer: {
+      version: "v0.52.0",
+      channel: "release",
+      buildId: "bundled-release-mtime-1",
+    },
+    writes: { ...plan.writes, planDigest: "release-digest-1" },
+  };
+  call.mockImplementation(async (operation) => {
+    if (operation === "upgrade-plan") return releasePlan;
+    if (operation === "pin-advance") return { pinnedVersion: "v0.52.0" };
+    if (operation === "settings-apply") return result;
+    throw new Error(operation);
+  });
+  show(advance);
+  fireEvent.click(await screen.findByRole("button", { name: "Upgrade" }));
+  await screen.findByRole("button", { name: "Done" });
+  expect(call).toHaveBeenCalledWith("settings-apply", {
+    id: "repo",
+    worktree: plan.root,
+    choices: {},
+  });
+});
+
+it("does not save a Dev override when preview writer is a release build", async () => {
+  const onBindDevOverride = vi.fn().mockResolvedValue(undefined);
+  const releasePlan: SetupPlan = {
+    ...plan,
+    writer: { version: "v0.56.0", channel: "release", buildId: "rel-1" },
+  };
+  call.mockImplementation(async (operation) => {
+    if (operation === "settings-apply") return result;
+    throw new Error(operation);
+  });
+  render(
+    <UpgradeSheet
+      repository="repo"
+      name="project"
+      worktree={plan.root}
+      mode={{ kind: "refresh", plan: releasePlan }}
+      canBindDevOverride
+      onBindDevOverride={onBindDevOverride}
+      onPinned={vi.fn().mockResolvedValue(undefined)}
+      pinSaved={vi.fn().mockResolvedValue(true)}
+      onRestart={vi.fn().mockResolvedValue(undefined)}
+      onApplied={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(screen.queryByRole("checkbox", { name: /Use Rhizome Dev for this worktree/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Update files" }));
+  await screen.findByRole("button", { name: "Done" });
+  expect(onBindDevOverride).not.toHaveBeenCalled();
+});
+
+it("drops Dev override binding if Review again loads a preview from a different dev build", async () => {
+  const onBindDevOverride = vi.fn().mockResolvedValue(undefined);
+  const bundledDevPlan: SetupPlan = {
+    ...plan,
+    writer: { version: "v0.56.0", channel: "dev", commit: "aaa1111", buildId: "bundled-dev-1" },
+    writes: { ...plan.writes, planDigest: "digest-1" },
+  };
+  const customDevPlan: SetupPlan = {
+    ...plan,
+    writer: { version: "v0.56.0", channel: "dev", commit: "bbb2222", buildId: "custom-dev-2" },
+    writes: { ...plan.writes, planDigest: "digest-2" },
+  };
+  let applies = 0;
+  call.mockImplementation(async (operation) => {
+    if (operation === "settings-apply") {
+      if (++applies === 1) throw { code: "plan_stale", message: "Stale." };
+      return result;
+    }
+    if (operation === "settings-report") return customDevPlan;
+    throw new Error(operation);
+  });
+  render(
+    <UpgradeSheet
+      repository="repo"
+      name="project"
+      worktree={plan.root}
+      mode={{ kind: "refresh", plan: bundledDevPlan }}
+      canBindDevOverride
+      devAppBuildId="bundled-dev-1"
+      onBindDevOverride={onBindDevOverride}
+      onPinned={vi.fn().mockResolvedValue(undefined)}
+      pinSaved={vi.fn().mockResolvedValue(true)}
+      onRestart={vi.fn().mockResolvedValue(undefined)}
+      onApplied={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  // Keep the checkbox checked across the initial stale attempt and Review again.
+  expect(screen.getByRole("checkbox", { name: /Use Rhizome Dev for this worktree/ })).toBeChecked();
+  fireEvent.click(screen.getByRole("button", { name: "Update files" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Review again" }));
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("checkbox", { name: /Use Rhizome Dev for this worktree/ }),
+    ).toBeNull(),
+  );
+  onBindDevOverride.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "Update files" }));
+  await screen.findByRole("button", { name: "Done" });
+  expect(onBindDevOverride).not.toHaveBeenCalled();
+});

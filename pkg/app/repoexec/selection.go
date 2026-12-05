@@ -12,9 +12,7 @@ import (
 	"strings"
 
 	appupdate "github.com/atomicobject/rhizome/pkg/app/update"
-	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
-	"github.com/atomicobject/rhizome/pkg/vault/version"
 )
 
 const (
@@ -61,6 +59,43 @@ func DecisionFor(args []string, cwd, exe string) Decision {
 			}
 		}
 	}
+	if isExplicitExternalBinaryManagerMigration(args) {
+		// WHY: the current executable owns this explicit transition. Delegating or
+		// bootstrapping first can select a binary that does not support the flag.
+		return Decision{Warning: warning}
+	}
+	if isRepositoryTrustControlInvocation(args) {
+		return Decision{Warning: warning}
+	}
+	if plan.Authority == "local-override" {
+		if plan.OverrideAppOwned && isUpdateControlPlaneInvocation(args) {
+			// WHY: update replaces its own executable; an app-owned companion
+			// must not become a self-update target.
+			return Decision{Warning: warning}
+		}
+		if plan.OverrideMissing && plan.Override != nil {
+			return Decision{
+				Warning: warning,
+				Err: &OverrideMissingError{
+					Checkout: plan.Override.Checkout,
+					Override: *plan.Override,
+					Target:   plan.OverrideTarget,
+				},
+			}
+		}
+		targetAbs, err := filepath.Abs(plan.Target)
+		if err != nil {
+			return Decision{Err: err}
+		}
+		exeAbs, err := filepath.Abs(exe)
+		if err != nil {
+			return Decision{Err: err}
+		}
+		if SameExecutablePath(exeAbs, targetAbs) {
+			return Decision{Warning: warning}
+		}
+		return Decision{Delegate: true, Target: targetAbs, Warning: warning}
+	}
 	if hasConfig {
 		externallyManaged, err := cfg.Rhizome.UsesExternalBinaryManager()
 		if err != nil {
@@ -71,14 +106,6 @@ func DecisionFor(args []string, cwd, exe string) Decision {
 			// running; probing source builds or repo caches would add a second owner.
 			return Decision{Warning: warning}
 		}
-	}
-	if isExplicitExternalBinaryManagerMigration(args) {
-		// WHY: the current executable owns this explicit transition. Delegating or
-		// bootstrapping first can select a binary that does not support the flag.
-		return Decision{Warning: warning}
-	}
-	if isRepositoryTrustControlInvocation(args) {
-		return Decision{Warning: warning}
 	}
 
 	if plan.Authority == "development" {
@@ -127,14 +154,6 @@ func DecisionFor(args []string, cwd, exe string) Decision {
 	targetAbs := invocation.RepoTargetPath
 	pin := invocation.RepoPinVersion
 	bootstrap := func(reason string) Decision {
-		// WHY: Rhizome Dev may pin a repository to an unreleased local version
-		// (matching desktop's bundledMatch in pkg/app/desktop/open.go). When the
-		// repo-local binary is absent or stale, delegate to an installed Rhizome
-		// Dev app whose exact version matches the pin rather than failing a
-		// release download with 404.
-		if matched, ok := devAppPinDecision(pin, exe, warning); ok {
-			return matched
-		}
 		return Decision{
 			Bootstrap:     true,
 			Warning:       warning,
@@ -166,30 +185,6 @@ func DecisionFor(args []string, cwd, exe string) Decision {
 		return bootstrap(BootstrapReasonMismatch)
 	}
 	return Decision{Delegate: true, Target: targetAbs, Warning: warning}
-}
-
-func devAppPinDecision(pin, exe, warning string) (Decision, bool) {
-	home, _ := os.UserHomeDir()
-	devApp, ok := DevAppExecutable(vaultconfig.Env{HomeDir: home, LookupEnv: os.LookupEnv})
-	if !ok {
-		return Decision{}, false
-	}
-	devAppAbs, err := filepath.Abs(devApp)
-	if err != nil {
-		return Decision{}, false
-	}
-	exeAbs, err := filepath.Abs(exe)
-	if err != nil {
-		return Decision{}, false
-	}
-	// Already running the Dev app's rzm: its own build version answers without a probe.
-	if SameExecutablePath(exeAbs, devAppAbs) {
-		return Decision{Warning: warning}, version.Version == pin
-	}
-	if probed, err := ProbeVersion(devAppAbs); err != nil || probed != pin {
-		return Decision{}, false
-	}
-	return Decision{Delegate: true, Target: devAppAbs, Warning: warning}, true
 }
 
 func containsLegacyWorkflowConfigKey(keys []string) bool {

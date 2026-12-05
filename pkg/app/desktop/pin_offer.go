@@ -35,6 +35,13 @@ func (s *Service) pinOffer(plan repoexec.Plan) *PinOffer {
 	if plan.Authority != "managed" || plan.SourceRoot != "" {
 		return nil
 	}
+	// Rhizome Dev is not a release distributor: offering a release pin advance
+	// from a dev build previews with the dev binary while PinAdvance downloads
+	// the published release. Only release builds (or explicit test hooks) offer
+	// release pin advances.
+	if s.available == nil && version.Development() {
+		return nil
+	}
 	available, readsIndex := "", s.readsIndex
 	if s.available != nil {
 		available = s.available()
