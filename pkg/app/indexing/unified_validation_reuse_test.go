@@ -139,3 +139,34 @@ func TestRunUnifiedCoreInvalidSchemaAgreesWithLiveFingerprint(t *testing.T) {
 	require.Equal(t, read.Snapshot.SchemaIdentity, liveFP.SchemaIdentity)
 	require.Equal(t, read.Snapshot.InputRevision, liveFP.InputRevision)
 }
+
+func TestAutomaticBootCatchUpLeavesValidationToServe(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	root := t.TempDir()
+	write := func(rel, content string) {
+		t.Helper()
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
+		require.NoError(t, os.WriteFile(abs, []byte(content), 0o600))
+	}
+	write(".rhizome/config.yml", "notes:\n  includes: ['notes/*.md']\nnoteEmbeddings: {enabled: false}\ncodeEmbeddings: {enabled: false}\n")
+	write("notes/one.md", "# One\n\nBody.\n")
+	def, err := repoconfig.LoadDefinitionFromPath(root)
+	require.NoError(t, err)
+
+	collector := indexingperf.New()
+	require.NoError(t, runUnifiedCoreForTest(t, indexingperf.WithCollector(ctx, collector), UnifiedOptions{
+		VaultPath: root, VaultDef: def, NoteMetadata: testkit.NoteMetadataIndexer(t),
+		SkipConfigPersistence: true, AutomaticBootCatchUp: true,
+	}))
+	for _, span := range collector.Snapshot().Spans {
+		require.NotEqual(t, "validation_snapshot", span.Name, "automatic boot catch-up must leave validation to serve readiness")
+	}
+	store, closeStore, err := indexstore.Open(root, indexstore.Options{Access: indexstore.ReadOnly, RequireEnabled: false})
+	require.NoError(t, err)
+	defer closeStore()
+	read, err := store.GetValidationStateSnapshot(ctx)
+	require.NoError(t, err)
+	require.False(t, read.HasSnapshot)
+}

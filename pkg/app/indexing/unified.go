@@ -438,6 +438,14 @@ func RunUnifiedCore(ctx context.Context, lease *indexlock.Lease, opts UnifiedOpt
 		}
 	}
 	semanticResources.close()
+	if opts.AutomaticBootCatchUp {
+		// Serve's readiness coordinator owns the startup validation decision.
+		if err := finalizer.FlushQueue(ctx); err != nil {
+			return fmt.Errorf("flush index state: %w", err)
+		}
+		progress.Finish("Index complete")
+		return nil
+	}
 	// Run the configured default validation suite from the completed index state
 	// and cache the result through the writer lane for instant API serving.
 	runtime, runtimeErr := ontology.PublishedRuntimeWithStore(ctx, opts.NoteMetadata, opts.VaultDef, intelStore)
