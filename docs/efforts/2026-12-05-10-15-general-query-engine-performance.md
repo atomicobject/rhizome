@@ -7,7 +7,7 @@ created-at: 2026-12-05T15:15:00Z
 status: active
 summary: Eliminate four general query and view-loading bottlenecks across Rhizome's GraphQL executor, noderead hydration, server read cache, SQLite write lanes, and web kit freshness without any starter-specific logic.
 governing-specs:
-  - "[[experiences]]"
+  - "[[docs/specs/technical/experiences]]"
   - "[[ontology-graphql-query-contract]]"
 ---
 
