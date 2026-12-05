@@ -3200,6 +3200,40 @@ const SNAPSHOT_COLLECTIONS = Object.freeze([
   "artifacts",
 ]);
 
+const NON_SOURCE_SNAPSHOT_COLLECTIONS = Object.freeze([
+  "items",
+  "claims",
+  "rules",
+  "attributes",
+  "transitions",
+  "checks",
+  "concepts",
+  "assertions",
+  "artifacts",
+  "conflicts",
+]);
+
+const POLYMORPHIC_ENDPOINT_FIELDS = Object.freeze([
+  "subjectIds",
+  "subjects",
+  "objectIds",
+  "objects",
+  "appliesToIds",
+  "appliesTo",
+  "relatedIds",
+  "related",
+  "linkedIds",
+  "links",
+  "targetIds",
+  "targets",
+  "referencesIds",
+  "references",
+  "mentionsIds",
+  "mentions",
+]);
+
+const SOURCE_PATH_RE = /^(?:products\/[^/]+\/)?sources\//i;
+
 const RECORD_REFERENCE_FIELDS = Object.freeze([
   "parentIds",
   "parent",
@@ -3226,6 +3260,16 @@ const RECORD_REFERENCE_FIELDS = Object.freeze([
   "evidence",
   "appliesToIds",
   "appliesTo",
+  "relatedIds",
+  "related",
+  "linkedIds",
+  "links",
+  "targetIds",
+  "targets",
+  "referencesIds",
+  "references",
+  "mentionsIds",
+  "mentions",
   "sourceSystemIds",
   "sourceSystems",
   "targetSystemIds",
@@ -3260,20 +3304,113 @@ const RECORD_REFERENCE_FIELDS = Object.freeze([
   "sourceReferences",
 ]);
 
-function addRestrictedIdentifiers(restrictedIds, rec) {
+function addRecordIdentifiers(targetSet, rec, excludeSet = null) {
   if (!rec || typeof rec !== "object") return;
-  const rid = idOf(rec);
-  if (rid) restrictedIds.add(rid);
-  if (typeof rec.aoId === "string" && rec.aoId.trim()) restrictedIds.add(rec.aoId.trim());
-  if (typeof rec.id === "string" && rec.id.trim()) restrictedIds.add(rec.id.trim());
-  if (typeof rec.ref?.ref === "string" && rec.ref.ref.trim()) restrictedIds.add(rec.ref.ref.trim());
+  const add = (val) => {
+    if (typeof val !== "string") return;
+    const trimmed = val.trim();
+    if (!trimmed) return;
+    if (excludeSet && excludeSet.has(trimmed)) return;
+    targetSet.add(trimmed);
+  };
+  add(idOf(rec));
+  add(rec.aoId);
+  add(rec.id);
+  add(rec.ref?.ref);
   for (const rawPath of [pathOf(rec), rec.notePath, rec.path, rec.ref?.notePath]) {
     const p = normalizePath(rawPath);
     if (!p || /\.ya?ml$/i.test(p)) continue;
-    restrictedIds.add(p);
+    add(p);
     const stem = extractLegacyTargetStem(p);
-    if (stem) restrictedIds.add(stem);
+    if (stem) add(stem);
   }
+}
+
+function addRestrictedIdentifiers(restrictedIds, rec) {
+  addRecordIdentifiers(restrictedIds, rec);
+}
+
+function isKnownNonSourceId(rawId, knownNonSourceIds) {
+  if (typeof rawId !== "string" || !knownNonSourceIds || knownNonSourceIds.size === 0) {
+    return false;
+  }
+  const trimmed = rawId.trim();
+  if (!trimmed) return false;
+  if (knownNonSourceIds.has(trimmed)) return true;
+  const unwrapped = trimmed.replace(/^\[\[|\]\]$/g, "").split("|")[0].split("#")[0].trim();
+  if (!unwrapped) return false;
+  const norm = normalizePath(unwrapped);
+  if (norm && SOURCE_PATH_RE.test(norm)) {
+    return false;
+  }
+  if (norm && knownNonSourceIds.has(norm)) return true;
+  const noExt = norm.replace(/\.md$/i, "");
+  if (noExt && knownNonSourceIds.has(noExt)) return true;
+  const stem = extractLegacyTargetStem(trimmed);
+  if (stem && knownNonSourceIds.has(stem)) return true;
+  return false;
+}
+
+function isKnownNonSourceEntry(entry, knownNonSourceIds) {
+  if (typeof entry === "string") {
+    return isKnownNonSourceId(entry, knownNonSourceIds);
+  }
+  if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+    if (isRecordRestricted(entry)) return false;
+    const typeName = typeof entry.__typename === "string" ? entry.__typename.trim() : "";
+    if (typeName) {
+      return typeName.toLowerCase() !== "source";
+    }
+    if (!knownNonSourceIds || knownNonSourceIds.size === 0) return false;
+    for (const candidate of [idOf(entry), entry.aoId, entry.id, entry.ref?.ref]) {
+      if (isKnownNonSourceId(candidate, knownNonSourceIds)) return true;
+    }
+    const p = pathOf(entry);
+    if (p && !/\.ya?ml$/i.test(p) && isKnownNonSourceId(p, knownNonSourceIds)) {
+      return true;
+    }
+    return false;
+  }
+  return false;
+}
+
+function collectHydratedKnownNonSourceIds(record, knownNonSourceIds, restrictedIds) {
+  if (!record || typeof record !== "object") return;
+  const inspect = (entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return;
+    if (isRecordRestricted(entry)) return;
+    const typeName = typeof entry.__typename === "string" ? entry.__typename.trim() : "";
+    if (!typeName || typeName.toLowerCase() === "source") return;
+    addRecordIdentifiers(knownNonSourceIds, entry, restrictedIds);
+  };
+  for (const field of POLYMORPHIC_ENDPOINT_FIELDS) {
+    const raw = record[field];
+    if (Array.isArray(raw)) {
+      for (const entry of raw) inspect(entry);
+    } else if (raw && typeof raw === "object") {
+      inspect(raw);
+    }
+  }
+}
+
+function buildKnownNonSourceIds(snapshot = {}, { extraVisibleNonSourceIds = null, restrictedIds = null } = {}) {
+  const knownNonSourceIds = new Set();
+  if (extraVisibleNonSourceIds) {
+    for (const id of extraVisibleNonSourceIds) {
+      if (typeof id === "string" && id.trim() && !(restrictedIds && restrictedIds.has(id.trim()))) {
+        knownNonSourceIds.add(id.trim());
+      }
+    }
+  }
+  for (const key of NON_SOURCE_SNAPSHOT_COLLECTIONS) {
+    const rawArr = Array.isArray(snapshot[key]) ? snapshot[key] : [];
+    for (const rec of rawArr) {
+      if (isRecordRestricted(rec)) continue;
+      addRecordIdentifiers(knownNonSourceIds, rec, restrictedIds);
+      collectHydratedKnownNonSourceIds(rec, knownNonSourceIds, restrictedIds);
+    }
+  }
+  return knownNonSourceIds;
 }
 
 function normalizeEndpointSensitivity(entry) {
@@ -3345,10 +3482,18 @@ const SOURCE_COLLECTION_FIELDS = [
 
 /**
  * Fail-closed scrubber that strips all provenance, source-reference, and evidence
- * references from a record when client-mode `source` lookup is incomplete or failed.
+ * references from a record when client-mode `source` lookup is incomplete or failed,
+ * and filters polymorphic `KbEndpoint` reference fields to entries provably known
+ * not to be an unread restricted `Source`.
  */
-export function scrubAllSourceReferences(record) {
+export function scrubAllSourceReferences(record, knownNonSourceIds = null) {
   if (!record || typeof record !== "object") return record;
+  const allowedNonSourceIds =
+    knownNonSourceIds instanceof Set
+      ? knownNonSourceIds
+      : knownNonSourceIds
+        ? new Set(knownNonSourceIds)
+        : null;
   let clone = null;
   const ensureClone = () => {
     if (!clone) clone = { ...record };
@@ -3367,6 +3512,19 @@ export function scrubAllSourceReferences(record) {
     if (Array.isArray(raw)) {
       if (raw.length > 0) ensureClone()[field] = [];
     } else {
+      ensureClone()[field] = null;
+    }
+  }
+
+  for (const field of [...POLYMORPHIC_ENDPOINT_FIELDS, "evidenceRefs"]) {
+    const raw = record[field];
+    if (raw == null) continue;
+    if (Array.isArray(raw)) {
+      const filtered = raw.filter((entry) => isKnownNonSourceEntry(entry, allowedNonSourceIds));
+      if (filtered.length !== raw.length) {
+        ensureClone()[field] = filtered;
+      }
+    } else if (!isKnownNonSourceEntry(raw, allowedNonSourceIds)) {
       ensureClone()[field] = null;
     }
   }
@@ -3625,6 +3783,13 @@ export function filterSnapshotForClient(snapshot = {}, opts = {}) {
   }
   const sortedRedactedPkOwners = [...redactedPkOwnerIds].sort((a, b) => a.localeCompare(b));
 
+  const knownNonSourceIds = redactAllSources
+    ? buildKnownNonSourceIds(snapshot, {
+        extraVisibleNonSourceIds: opts.extraVisibleNonSourceIds,
+        restrictedIds,
+      })
+    : null;
+
   const rawTruncatedRoots = extractTruncatedRoots(snapshot, opts);
   const clientSnapshot = {
     ...snapshot,
@@ -3637,7 +3802,7 @@ export function filterSnapshotForClient(snapshot = {}, opts = {}) {
       .filter((rec) => !isRecordRestricted(rec))
       .map((rec) => {
         const stripped = stripRestrictedReferences(rec, restrictedIds);
-        return redactAllSources ? scrubAllSourceReferences(stripped) : stripped;
+        return redactAllSources ? scrubAllSourceReferences(stripped, knownNonSourceIds) : stripped;
       });
   }
 
@@ -3646,7 +3811,7 @@ export function filterSnapshotForClient(snapshot = {}, opts = {}) {
     restrictedIds,
     restrictedOmittedCount,
     redactedPkOwnerIds: sortedRedactedPkOwners,
-    ...(redactAllSources ? { redactAllSources: true } : {}),
+    ...(redactAllSources ? { redactAllSources: true, knownNonSourceIds } : {}),
   };
 }
 
@@ -3681,6 +3846,8 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
 
   let restrictedIds = new Set();
   let restrictedOmittedCount = 0;
+  let redactAllSources = false;
+  let knownNonSourceIds = null;
   let effectiveSnapshot = snapshot;
   let report;
 
@@ -3693,6 +3860,14 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
       effectiveSnapshot = opts.clientFilter.snapshot;
       restrictedIds = opts.clientFilter.restrictedIds ?? new Set();
       restrictedOmittedCount = opts.clientFilter.restrictedOmittedCount ?? 0;
+      redactAllSources = Boolean(opts.clientFilter.redactAllSources || opts.redactAllSources);
+      knownNonSourceIds = redactAllSources
+        ? (opts.clientFilter.knownNonSourceIds ??
+            buildKnownNonSourceIds(effectiveSnapshot, {
+              extraVisibleNonSourceIds: opts.extraVisibleNonSourceIds,
+              restrictedIds,
+            }))
+        : null;
       report = opts.thinIceReport;
     } else {
       const filtered = filterSnapshotForClient(snapshot, {
@@ -3704,6 +3879,8 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
       effectiveSnapshot = filtered.snapshot;
       restrictedIds = filtered.restrictedIds;
       restrictedOmittedCount = filtered.restrictedOmittedCount;
+      redactAllSources = Boolean(filtered.redactAllSources);
+      knownNonSourceIds = filtered.knownNonSourceIds ?? null;
       // Never reuse an unfiltered opts.thinIceReport for client packets; always audit the filtered snapshot.
       report = buildThinIceReport(effectiveSnapshot, {
         ...opts,
@@ -3795,17 +3972,36 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
     }
   }
 
+  const isAllowedSyntheticFindingRef = (ref) => {
+    if (typeof ref !== "string") return false;
+    const trimmed = ref.trim();
+    return trimmed.startsWith("locator_scheme:") || trimmed.startsWith("option_group:");
+  };
+  const isAllowedClientFindingRef = (ref, finding) => {
+    if (typeof ref !== "string" || !ref.trim()) return true;
+    const trimmed = ref.trim();
+    if (restrictedIds.has(trimmed)) return false;
+    if (!redactAllSources) return true;
+    if (finding?.code === "TRUNCATED_READ") return true;
+    if (isAllowedSyntheticFindingRef(trimmed)) return true;
+    return isKnownNonSourceId(trimmed, knownNonSourceIds);
+  };
+
   const visibleFindings = [];
   let omittedFindingsCount = 0;
   for (const f of report.findings) {
-    if (audience === "client" && f.subjectRef && restrictedIds.has(f.subjectRef)) {
+    if (audience === "client" && f.subjectRef && !isAllowedClientFindingRef(f.subjectRef, f)) {
       omittedFindingsCount++;
       continue;
     }
-    if (audience === "client" && Array.isArray(f.evidenceRefs) && f.evidenceRefs.some((ref) => restrictedIds.has(ref))) {
+    if (
+      audience === "client" &&
+      Array.isArray(f.evidenceRefs) &&
+      f.evidenceRefs.some((ref) => !isAllowedClientFindingRef(ref, f))
+    ) {
       visibleFindings.push({
         ...f,
-        evidenceRefs: f.evidenceRefs.filter((ref) => !restrictedIds.has(ref)),
+        evidenceRefs: f.evidenceRefs.filter((ref) => isAllowedClientFindingRef(ref, f)),
       });
     } else {
       visibleFindings.push(f);

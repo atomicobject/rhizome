@@ -36,7 +36,7 @@ const [workflowsRes, stepsRes, componentsRes, claimsRes, rulesRes, assertionsRes
   readLib.paginateRoot(
     rzm,
     'kbItem',
-    'aoId kind subkind name summary mode order status actor owner sensitivity products notePath ref { ref notePath } parentIds conceptIds handledByIds enforcesIds',
+    'aoId kind subkind name summary surfaceKind mode order status actor owner sensitivity products notePath ref { ref notePath } parentIds conceptIds handledByIds enforcesIds',
     { pageSize, maxPages, filterArg: 'filters: [{ field: "kind", op: eq, value: "step" }]' },
   ),
   readLib.paginateRoot(
@@ -112,11 +112,68 @@ const handoffs = matchedWorkflows.flatMap((w) =>
   w.handoffs.map((h) => ({ workflowId: w.id, workflowName: w.name, ...h })),
 );
 
+const verbose = args.verbose === true;
+
+const compactStep = (s) => {
+  const enforcesIds = [
+    ...new Set([
+      ...(Array.isArray(s.item?.enforcesIds) ? s.item.enforcesIds : []),
+      ...(Array.isArray(s.rules) ? s.rules.map((r) => r?.aoId ?? r?.id).filter(Boolean) : []),
+    ]),
+  ];
+  const supportingClaimIds = (s.supportingClaims ?? []).map((c) => c?.aoId ?? c?.id).filter(Boolean);
+  const challengingClaimIds = (s.challengingClaims ?? []).map((c) => c?.aoId ?? c?.id).filter(Boolean);
+  return {
+    id: s.id,
+    name: s.name,
+    order: s.order ?? null,
+    actor: s.actor ?? null,
+    mode: s.item?.mode ?? null,
+    status: s.status ?? null,
+    surfaceKind: s.item?.surfaceKind ?? null,
+    handledByIds: s.handledByIds ?? [],
+    enforcesIds,
+    grounded: Boolean(s.grounded),
+    supportingClaimIds,
+    challengingClaimIds,
+    supportingClaimCount: supportingClaimIds.length,
+    challengingClaimCount: challengingClaimIds.length,
+    notePath: s.item?.notePath ?? s.item?.ref?.notePath ?? null,
+  };
+};
+
 // Avoid duplicating handoff arrays inside each workflow object; expose canonical top-level `handoffs`.
-const workflows = matchedWorkflows.map(({ handoffs: wfHandoffs, ...rest }) => ({
-  ...rest,
-  handoffCount: wfHandoffs.length,
-}));
+const workflows = matchedWorkflows.map(({ handoffs: wfHandoffs, steps, claims, rules, item, ...rest }) =>
+  verbose
+    ? {
+        ...rest,
+        steps,
+        claims,
+        rules,
+        item,
+        handoffCount: wfHandoffs.length,
+      }
+    : {
+        ...rest,
+        mode: item?.mode ?? null,
+        notePath: item?.notePath ?? item?.ref?.notePath ?? null,
+        claimIds: (claims ?? []).map((c) => c?.aoId ?? c?.id).filter(Boolean),
+        enforcesIds: [
+          ...new Set([
+            ...(Array.isArray(item?.enforcesIds) ? item.enforcesIds : []),
+            ...(Array.isArray(rules) ? rules.map((r) => r?.aoId ?? r?.id).filter(Boolean) : []),
+          ]),
+        ],
+        steps: steps.map(compactStep),
+        handoffCount: wfHandoffs.length,
+      },
+);
+
+const unassignedSteps = targetWorkflowId
+  ? []
+  : verbose
+    ? result.unassignedSteps
+    : result.unassignedSteps.map(compactStep);
 
 const scopedWorkflowMemberIds = targetWorkflowId
   ? new Set([targetWorkflowId, ...matchedWorkflows.flatMap((w) => w.steps.map((s) => s.id))])
@@ -160,7 +217,7 @@ if (clientRedactionIncomplete) {
 
 const payload = {
   workflows,
-  unassignedSteps: targetWorkflowId ? [] : result.unassignedSteps,
+  unassignedSteps,
   handoffs,
   flags,
   coverage,

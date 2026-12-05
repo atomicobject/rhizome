@@ -9,7 +9,7 @@ Maintain and interrogate a hybrid Knowledge Base: a **4-type Markdown spine** (`
 
 ## Epistemic Invariants
 
-1. **Grounded provenance (`quote_hash`).** Every factual, specimen, or attributed claim cites a real `Source` or raw file under `sources/_raw/`, a concrete `passageLocator`, and a SHA-256 `quote_hash` verified by `verify-quotes.mjs`. Never invent quotes, line ranges, speakers, or IDs.
+1. **Grounded provenance (`quote_hash`).** Every factual, specimen, or attributed claim cites a real `Source` or raw file under `sources/_raw/`, a concrete `passageLocator`, and a SHA-256 `quote_hash` verified by `verify-quotes.mjs`. Never invent quotes, line ranges, speakers, or IDs. During read-only `inquire` answers, cite existing `provenanceSource`/`passageLocator` fields and inspect raw passages via `rzm.files` for load-bearing quotes; **do not run `verify-quotes.mjs`** during ordinary Q&A (reserve `verify-quotes.mjs --strict` for `ingest`, `model`, and `challenge` audits).
 2. **Honest separation (`SPEC-0135 R1`).** Keep three layers distinct in every answer and artifact: **Authored Truth** (human/AI records as stored), **Deterministic Computed Check** (rule-based flags from `kb-graph.mjs audit`, `verify-quotes.mjs`, and `reads/*.js`), and **Agent-as-Judge Finding** (isolated rubric verdict). Never pass computed or judged output off as authored truth.
 3. **Hybrid spine + YAML `RECORD` graph.** Keep human prose, raw evidence, glossary concepts, and stakeholder briefs in Markdown (`sources/`, `concepts/`, `artifacts/`, legacy `assertions/`). Keep dense relational structure—workflows, steps, rules, logical attributes, transitions, checks, and cross-layer `KbClaim` edges—in `model/<topic>.yaml` via `kb-graph.mjs`.
 4. **Scope honesty & truncation abstention.** Always honor the selected product scope (`products/<slug>/` or account-wide). Whenever a GraphQL root hits its page limit (`first:`), a semantic lane degrades, or a `JudgePacket` truncates, disclose it explicitly and **abstain (`ABSTAIN_TRUNCATED`)** rather than claiming complete coverage or absence.
@@ -18,7 +18,7 @@ Maintain and interrogate a hybrid Knowledge Base: a **4-type Markdown spine** (`
 
 ## Execution Modes: Rhizome-First vs Standalone Fallback
 
-- **Rhizome-first (default when `rzm` is available):** For Rhizome-native `model/**/*.yaml` graphs, enabling/updating the `ao-kb` add-on is all that is needed—normal Rhizome indexing (`rzm index`) and live file watching automatically discover `model/**/*.yaml` (and `products/*/model/**/*.yaml`), and Desktop views infer native mode with no `refresh-bindings` or `selection.json` required. Execute setup or indexing commands for the user automatically—users should never need to drop to a terminal. Only load `ao-kb-setup` for initial `ao-kb` installation, legacy toolkit vaults (`.kb/config/vault.md` / `_model/*.yaml` needing `--single true` or `--product <slug>`), or retiring legacy `ao-model.generated.graphql` via `--native true` (pausing only if interactive `rzm trust` is required). Query with `rzm agent ontology-query`, `rzm agent query-recipe run`, `rzm agent code execute` (read scripts below), and `rzm validate`. Load the `rhizome` skill for sessions, code-mode mechanics, link-safe Markdown moves, and custom experiences.
+- **Rhizome-first (default when `rzm` is available):** For Rhizome-native `model/**/*.yaml` graphs, enabling/updating the `ao-kb` add-on is all that is needed—normal Rhizome indexing (`rzm index`) and live file watching automatically discover `model/**/*.yaml` (and `products/*/model/**/*.yaml`), and Desktop views infer native mode with no `refresh-bindings` or `selection.json` required. Execute setup or indexing commands for the user automatically—users should never need to drop to a terminal. Only load `ao-kb-setup` for initial `ao-kb` installation, legacy toolkit vaults (`.kb/config/vault.md` / `_model/*.yaml` needing `--single true` or `--product <slug>`), or retiring legacy `ao-model.generated.graphql` via `--native true` (pausing only if interactive `rzm trust` is required). Query with `rzm agent ontology-query`, `rzm agent query-recipe run`, `rzm agent code execute <<'JS'` (no `--session-id` needed for 1–2 read calls; read scripts below), and `rzm validate`. Standard inquiries need only `references/inquire.md` (skip `rhizome/SKILL.md` and `code-mode.md`); load the `rhizome` skill for multi-turn sessions, link-safe Markdown moves, and custom experiences.
 - **Zero-Rhizome standalone Node fallback (no `rzm` installed or offline):** Run `node .rhizome/modules/ao-kb/scripts/kb-graph.mjs <cmd>` directly against `model/**/*.yaml` and Markdown spine files:
   - Read, traverse & verify: `kb-graph.mjs query`, `kb-graph.mjs traverse`, `kb-graph.mjs cite` (read-only hash calculation/verification), `kb-graph.mjs audit` (`--verify-quotes`, `--packet`, `--packet-only`, `--emit-judge-packet <path>`)
   - Mutate safely: `kb-graph.mjs apply` (auto-computes `quote_hash`), `kb-graph.mjs link`, `kb-graph.mjs supersede`
@@ -32,7 +32,7 @@ Load only the reference for your current goal; add another only when it names it
 | Goal | Load |
 | --- | --- |
 | Bootstrap or upgrade an existing KB into `model/` (workflows, components, invariants, checks, risks, decisions) | `references/toolkit-compat.md` |
-| Answer cross-layer questions across evidence, workflows, data, rules, and code (inline code mode first) | `references/inquire.md` |
+| Answer cross-layer questions across evidence, workflows, data, rules, and code (inline code mode first; no `--session-id`, `rhizome/SKILL.md`, or `code-mode.md` needed) | `references/inquire.md` |
 | Process raw transcripts, interviews, SQL/CSV exports, or docs into grounded records | `references/ingest.md` |
 | Author or update `KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck` | `references/model.md` |
 | Compare competing options, falsifiers, and open tensions before deciding | `references/hypothesize.md` |
@@ -65,7 +65,7 @@ Run with `rzm agent query-recipe run --id <id> [--input <k>=<v>]` (or `rzm.query
 
 **Scripts vs. inline code mode:** Use deterministic scripts (`thin-ice.js`, `workflow-audit.js`, `behavior-audit.js`, `invariant-coverage.js`, `kb-graph.mjs`) for repeatable audits and validated writes. Compose a short inline `rzm agent code execute <<'JS'` program (`references/inquire.md`) for bespoke cross-layer questions instead of chaining sequential reads.
 
-Run with `rzm agent code execute --session-id <id> --input '<json>' < .rhizome/modules/ao-kb/scripts/reads/<name>.js`:
+Run with `rzm agent code execute [--session-id <id>] --input '<json>' < .rhizome/modules/ao-kb/scripts/reads/<name>.js` (omit `--session-id` for 1–2 read calls):
 
 - `inquire.js` — quick cross-layer survey across the 6 YAML `RECORD` roots, 4 Markdown spine roots, and Tier 2 `KbGraphRecord` types (semantic-first by default, compact deduplicated `hits`, optional `includeBody`, explicit `recallMode` and `truncated`).
 - `thin-ice.js` — deterministic thin-ice sweep + bounded `JudgePacket` builder.

@@ -14,6 +14,7 @@ import {
   DIAGNOSTIC_CODE_PRIORITY,
   isRestrictedSensitivity,
   normalizeAudience,
+  scrubAllSourceReferences,
   filterSnapshotForClient,
   filterSnapshotByScope,
   resolveRecordProductScope,
@@ -2378,5 +2379,189 @@ describe("PR #207 council hardening regressions", () => {
     assert.equal(unverified.length, 1);
     assert.equal(unverified[0].severity, "high");
     assert.equal(unverified[0].subjectRef, "cl-section-1204-mismatch");
+  });
+
+  test("Greptile P1 security: redactAllSources fails closed on unchecked source IDs in subjectIds/objectIds and other polymorphic fields while keeping visible non-source IDs", () => {
+    const snapshot = {
+      items: [
+        { aoId: "comp-pub", kind: "component", name: "Public Checkout API", surfaceKind: "api", status: "active" },
+        { aoId: "item-pub", kind: "entity", name: "Order Entity" },
+        { aoId: "comp-secret", kind: "component", name: "Internal Secret Engine", sensitivity: "confidential" },
+      ],
+      concepts: [
+        { aoId: "c-billing", name: "Billing", path: "concepts/billing.md" },
+      ],
+      claims: [
+        {
+          aoId: "cl-pub-tension",
+          kind: "tension",
+          headline: "Checkout reconciliation risk",
+          predicate: "challenges",
+          severity: "high",
+          status: "open",
+          provenanceSource: "s-unread-secret",
+          passageLocator: "L1-L2",
+          evidenceIds: ["s-unread-secret"],
+          subjectIds: ["comp-pub", "s-unread-secret", "comp-secret"],
+          subjects: [
+            { __typename: "KbItem", aoId: "comp-pub", sensitivity: "public" },
+            { __typename: "Source", aoId: "s-unread-secret", title: "Unread Secret Source" },
+            { aoId: "s-untyped-unread", title: "Untyped Unread Object" },
+          ],
+          objectIds: ["s-unread-secret", "item-pub", "sources/billing.md"],
+          objects: [
+            { __typename: "KbItem", aoId: "item-pub", sensitivity: "public" },
+            { __typename: "CustomTier2", aoId: "t2-visible-hydrated", sensitivity: "public" },
+            { __typename: "CustomTier2", aoId: "t2-secret-hydrated", sensitivity: "team-only" },
+          ],
+          relatedIds: ["c-billing", "s-unread-secret"],
+          linkedIds: ["comp-pub", "s-unread-secret"],
+          targetIds: ["item-pub", "s-unread-secret"],
+          referencesIds: ["billing", "s-unread-secret"],
+          mentionsIds: ["comp-pub", "s-unread-secret"],
+          appliesToIds: ["comp-pub", "s-unread-secret"],
+        },
+      ],
+      rules: [
+        {
+          aoId: "rule-pub",
+          ruleKind: "invariant",
+          title: "Positive order total",
+          severity: "high",
+          appliesToSurfaceKinds: ["api"],
+          appliesToIds: ["comp-pub", "s-unread-secret"],
+        },
+      ],
+      sources: [
+        // Incomplete source read: s-unread-secret is NOT present here!
+        { aoId: "s-pub-1", title: "Public Spec", path: "sources/public-spec.md", sensitivity: "public" },
+      ],
+      truncated: true,
+      truncatedRoots: ["source"],
+    };
+
+    const clientFilter = filterSnapshotForClient(snapshot, { redactAllSources: true });
+    const filteredClaim = clientFilter.snapshot.claims.find((c) => c.aoId === "cl-pub-tension");
+    assert.ok(filteredClaim);
+    assert.deepEqual(filteredClaim.subjectIds, ["comp-pub"]);
+    assert.deepEqual(filteredClaim.objectIds, ["item-pub"]);
+    assert.deepEqual(filteredClaim.relatedIds, ["c-billing"]);
+    assert.deepEqual(filteredClaim.linkedIds, ["comp-pub"]);
+    assert.deepEqual(filteredClaim.targetIds, ["item-pub"]);
+    assert.deepEqual(filteredClaim.referencesIds, ["billing"]);
+    assert.deepEqual(filteredClaim.mentionsIds, ["comp-pub"]);
+    assert.deepEqual(filteredClaim.appliesToIds, ["comp-pub"]);
+    assert.deepEqual(filteredClaim.subjects.map((s) => s.aoId), ["comp-pub"]);
+    assert.deepEqual(filteredClaim.objects.map((o) => o.aoId), ["item-pub", "t2-visible-hydrated"]);
+
+    const filteredRule = clientFilter.snapshot.rules.find((r) => r.aoId === "rule-pub");
+    assert.deepEqual(filteredRule.appliesToIds, ["comp-pub"]);
+
+    const report = buildThinIceReport(clientFilter.snapshot);
+    const judgePacket = buildJudgePacket(clientFilter.snapshot, {
+      audience: "client",
+      clientFilter,
+      thinIceReport: report,
+    });
+
+    const claimSummary = judgePacket.authoredSummary.claims.find((c) => c.id === "cl-pub-tension");
+    assert.ok(claimSummary);
+    assert.deepEqual(claimSummary.subjectIds, ["comp-pub"]);
+    assert.deepEqual(claimSummary.objectIds, ["item-pub", "t2-visible-hydrated"]);
+
+    const tensionFinding = judgePacket.deterministicAudit.findings.find(
+      (f) => f.code === "UNRESOLVED_HIGH_TENSION" && f.subjectRef === "cl-pub-tension",
+    );
+    assert.ok(tensionFinding);
+    assert.ok(tensionFinding.evidenceRefs.includes("comp-pub"));
+    assert.ok(tensionFinding.evidenceRefs.includes("item-pub"));
+    assert.equal(tensionFinding.evidenceRefs.includes("s-unread-secret"), false);
+    assert.ok(
+      judgePacket.deterministicAudit.findings.some((f) => f.code === "TRUNCATED_READ"),
+      "TRUNCATED_READ disclosure must survive fail-closed finding filtering",
+    );
+
+    const combinedJson = JSON.stringify({ report, judgePacket });
+    for (const leaked of ["s-unread-secret", "s-untyped-unread", "t2-secret-hydrated", "comp-secret", "sources/billing.md"]) {
+      assert.equal(combinedJson.includes(leaked), false, `must never leak "${leaked}"`);
+    }
+
+    // Direct scrubAllSourceReferences(record) without knownNonSourceIds fails closed on string IDs.
+    const directScrub = scrubAllSourceReferences({
+      aoId: "cl-direct",
+      subjectIds: ["comp-pub", "s-unread-secret"],
+      subjects: [
+        { __typename: "KbItem", aoId: "comp-pub", sensitivity: "public" },
+        { __typename: "Source", aoId: "s-unread-secret" },
+      ],
+    });
+    assert.deepEqual(directScrub.subjectIds, []);
+    assert.deepEqual(directScrub.subjects.map((s) => s.aoId), ["comp-pub"]);
+
+    // Defense-in-depth in buildJudgePacket: prebuilt findings with unchecked subjectRef / evidenceRefs are filtered
+    // while visible non-source IDs and synthetic refs (locator_scheme:*, option_group:*, TRUNCATED_READ) survive.
+    const syntheticReport = {
+      ...report,
+      findings: [
+        ...report.findings,
+        {
+          code: "UNRESOLVED_HIGH_TENSION",
+          severity: "high",
+          rule: "test.unchecked_subject",
+          subjectRef: "s-unread-secret",
+          message: "Unchecked subject finding",
+          evidenceRefs: ["comp-pub"],
+        },
+        {
+          code: "UNRESOLVED_HIGH_TENSION",
+          severity: "high",
+          rule: "test.unchecked_evidence",
+          subjectRef: "cl-pub-tension",
+          message: "Finding with unchecked evidence ref",
+          evidenceRefs: ["comp-pub", "s-unread-secret", "item-pub"],
+        },
+        {
+          code: "UNSUPPORTED_LOCATOR_SCHEME",
+          severity: "low",
+          rule: "evidence.quote.unsupported_locator_scheme",
+          subjectRef: "locator_scheme:timestamp",
+          message: "Timestamp locator scheme",
+          evidenceRefs: ["cl-pub-tension", "s-unread-secret"],
+        },
+        {
+          code: "DUPLICATE_ORIGIN_INFLATION",
+          severity: "medium",
+          rule: "epistemic.option.duplicate_origin",
+          subjectRef: "option_group:checkout",
+          message: "Option group synthetic ref",
+          evidenceRefs: ["comp-pub"],
+        },
+      ],
+    };
+    const defendedPacket = buildJudgePacket(clientFilter.snapshot, {
+      audience: "client",
+      clientFilter,
+      thinIceReport: syntheticReport,
+    });
+    assert.equal(
+      defendedPacket.deterministicAudit.findings.some((f) => f.subjectRef === "s-unread-secret"),
+      false,
+      "unchecked subjectRef must be omitted from JudgePacket findings",
+    );
+    assert.ok(defendedPacket.meta.restrictedOmittedFindingsCount >= 1);
+    const cleanedEvFinding = defendedPacket.deterministicAudit.findings.find(
+      (f) => f.rule === "test.unchecked_evidence",
+    );
+    assert.deepEqual(cleanedEvFinding.evidenceRefs, ["comp-pub", "item-pub"]);
+    const locFinding = defendedPacket.deterministicAudit.findings.find(
+      (f) => f.subjectRef === "locator_scheme:timestamp",
+    );
+    assert.ok(locFinding, "locator_scheme:* synthetic ref must survive");
+    assert.deepEqual(locFinding.evidenceRefs, ["cl-pub-tension"]);
+    assert.ok(
+      defendedPacket.deterministicAudit.findings.some((f) => f.subjectRef === "option_group:checkout"),
+      "option_group:* synthetic ref must survive",
+    );
+    assert.equal(JSON.stringify(defendedPacket).includes("s-unread-secret"), false);
   });
 });

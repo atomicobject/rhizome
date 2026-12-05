@@ -3199,8 +3199,9 @@ test('Council Round 2 regressions: client inquire/workflow Source & Tier 2 & bod
   process.chdir(readsRoot);
   try {
     // 1. inquire.js client mode with roots: ['kbClaim'] (omits source & Tier 2 customRecord)
+    // Verify BOTH compact default mode and verbose: true mode.
     seenQueries.length = 0;
-    const inqClaim = await runRead('inquire.js', {
+    const inqClaimCompact = await runRead('inquire.js', {
       query: 'checkout',
       audience: 'client',
       roots: ['kbClaim'],
@@ -3215,6 +3216,21 @@ test('Council Round 2 regressions: client inquire/workflow Source & Tier 2 & bod
       false,
       'ENDPOINT_HYDRATE must omit Tier 2 types that do not declare sensitivity',
     );
+    assert.equal(inqClaimCompact.hits.length, 1);
+    assert.equal(inqClaimCompact.hits[0].record, undefined, 'default compact inquire hit must omit bulky record');
+    assert.equal(inqClaimCompact.hits[0].provenanceSource, null, 'restricted Source stem must be scrubbed from compact provenanceSource');
+    assert.deepEqual(inqClaimCompact.hits[0].objectIds, [], 'restricted Tier 2 hydrated endpoint ID must be scrubbed in compact mode');
+    const inqClaimCompactJson = JSON.stringify(inqClaimCompact);
+    for (const leaked of ['secret-board-deck', 's-secret-board', 'cr-secret-tier2', 'Hidden Tier2 Endpoint']) {
+      assert.equal(inqClaimCompactJson.includes(leaked), false, `client compact inquire must never leak "${leaked}"`);
+    }
+
+    const inqClaim = await runRead('inquire.js', {
+      query: 'checkout',
+      audience: 'client',
+      roots: ['kbClaim'],
+      verbose: true,
+    });
     assert.equal(inqClaim.hits.length, 1);
     const claimRec = inqClaim.hits[0].record;
     assert.equal(claimRec.provenanceSource, null, 'restricted Source stem must be scrubbed from provenanceSource');
@@ -3236,9 +3252,19 @@ test('Council Round 2 regressions: client inquire/workflow Source & Tier 2 & bod
     });
     assert.equal(filesCalls.length, 0, 'client inquire must default includeBody to false');
     assert.equal(inqAssertDefault.hits[0].bodyExcerpt, undefined);
-    assert.equal(inqAssertDefault.hits[0].record.provenanceSource, null);
-    assert.deepEqual(inqAssertDefault.hits[0].record.sourceReferences.map((s) => s.aoId), ['s-pub']);
+    assert.equal(inqAssertDefault.hits[0].record, undefined);
+    assert.equal(inqAssertDefault.hits[0].provenanceSource, null);
     assert.equal(JSON.stringify(inqAssertDefault).includes('secret-board-deck'), false);
+
+    const inqAssertVerbose = await runRead('inquire.js', {
+      query: 'checkout',
+      audience: 'client',
+      roots: ['assertion'],
+      verbose: true,
+    });
+    assert.equal(inqAssertVerbose.hits[0].record.provenanceSource, null);
+    assert.deepEqual(inqAssertVerbose.hits[0].record.sourceReferences.map((s) => s.aoId), ['s-pub']);
+    assert.equal(JSON.stringify(inqAssertVerbose).includes('secret-board-deck'), false);
 
     filesCalls = [];
     const inqAssertWithBody = await runRead('inquire.js', {
@@ -3256,11 +3282,25 @@ test('Council Round 2 regressions: client inquire/workflow Source & Tier 2 & bod
       assert.equal(excerpt.includes(leaked), false, `scrubbed bodyExcerpt must never leak "${leaked}"`);
     }
 
-    // 3. workflow-audit.js client mode scrubs restricted Source from supportingClaims[].provenanceSource & evidenceIds
-    const wfClient = await runRead('workflow-audit.js', { audience: 'client' });
+    // 3. workflow-audit.js client mode (both compact default and verbose: true) scrubs restricted Source
+    const wfClientCompact = await runRead('workflow-audit.js', { audience: 'client' });
+    assert.equal(wfClientCompact.workflows.length, 1);
+    const step1Compact = wfClientCompact.workflows[0].steps.find((s) => s.id === 'st-1a');
+    assert.ok(step1Compact, 'public step must remain in compact workflow-audit');
+    assert.equal(step1Compact.item, undefined, 'compact workflow step omits full item blob');
+    assert.equal(step1Compact.supportingClaims, undefined, 'compact workflow step omits full supportingClaims blob');
+    assert.equal(step1Compact.challengingClaims, undefined, 'compact workflow step omits full challengingClaims blob');
+    assert.equal(step1Compact.rules, undefined, 'compact workflow step omits full rules blob');
+    assert.deepEqual(step1Compact.supportingClaimIds, ['cl-pub-step-support']);
+    assert.equal(step1Compact.supportingClaimCount, 1);
+    const wfClientCompactJson = JSON.stringify(wfClientCompact);
+    assert.equal(wfClientCompactJson.includes('secret-board-deck'), false);
+    assert.equal(wfClientCompactJson.includes('s-secret-board'), false);
+
+    const wfClient = await runRead('workflow-audit.js', { audience: 'client', verbose: true });
     assert.equal(wfClient.workflows.length, 1);
     const step1 = wfClient.workflows[0].steps.find((s) => s.id === 'st-1a');
-    assert.ok(step1, 'public step must remain in workflow-audit');
+    assert.ok(step1, 'public step must remain in verbose workflow-audit');
     assert.equal(step1.supportingClaims.length, 1, 'public supporting claim must remain');
     assert.equal(step1.supportingClaims[0].provenanceSource, null, 'restricted Source stem must be scrubbed from supportingClaims[].provenanceSource');
     assert.deepEqual(step1.supportingClaims[0].evidenceIds, ['s-pub'], 'restricted Source ID must be scrubbed from supportingClaims[].evidenceIds');
@@ -3661,12 +3701,17 @@ test('Council Round 3 regressions: fail-closed client redaction on incomplete so
       }
       assertZeroSourceRefsSurvive(inq, `inquire.js (${sourceMode})`);
 
-      // workflow-audit.js
+      // workflow-audit.js (both compact and verbose: true)
       const wf = await runReadWith(rzm, 'workflow-audit.js', { audience: 'client' });
       assert.equal(wf.truncated, true, `workflow-audit.js (${sourceMode}): truncated must be true`);
       assert.equal(wf.clientRedactionIncomplete, true, `workflow-audit.js (${sourceMode}): clientRedactionIncomplete must be true`);
       assert.ok(wf.truncatedRoots.includes('source'), `workflow-audit.js (${sourceMode}): truncatedRoots must include source`);
       assertZeroSourceRefsSurvive(wf, `workflow-audit.js (${sourceMode})`);
+
+      const wfVerbose = await runReadWith(rzm, 'workflow-audit.js', { audience: 'client', verbose: true });
+      assert.equal(wfVerbose.truncated, true);
+      assert.equal(wfVerbose.clientRedactionIncomplete, true);
+      assertZeroSourceRefsSurvive(wfVerbose, `workflow-audit.js verbose (${sourceMode})`);
 
       // behavior-audit.js
       const beh = await runReadWith(rzm, 'behavior-audit.js', { audience: 'client' });
@@ -3708,7 +3753,7 @@ test('Council Round 3 regressions: fail-closed client redaction on incomplete so
       });
       assert.equal(inq.truncated, false);
       assert.equal(inq.clientRedactionIncomplete, undefined);
-      assert.equal(inq.hits[0].record.provenanceSource, 'unread-secret-deck');
+      assert.equal(inq.hits[0].provenanceSource, 'unread-secret-deck');
     }
 
     // 2b. Positive fractional pagination limits (e.g. 0.5) must fail closed rather than rounding to 0 and reporting complete.
@@ -3743,10 +3788,21 @@ test('Council Round 3 regressions: fail-closed client redaction on incomplete so
       const filesCalls = [];
       const rzm = makeMockRzm('complete', seenQueries, filesCalls);
 
+      const inqClientCompact = await runReadWith(rzm, 'inquire.js', {
+        query: 'checkout',
+        audience: 'client',
+        roots: ['kbClaim'],
+      });
+      assert.equal(inqClientCompact.hits[0].record, undefined);
+      assert.deepEqual(inqClientCompact.hits[0].objectIds, ['t2-public']);
+      assert.equal(JSON.stringify(inqClientCompact).includes('t2-secret'), false);
+      assert.equal(JSON.stringify(inqClientCompact).includes('Hidden Strict Tier2'), false);
+
       const inqClient = await runReadWith(rzm, 'inquire.js', {
         query: 'checkout',
         audience: 'client',
         roots: ['kbClaim'],
+        verbose: true,
       });
       const kbClaimQuery = seenQueries.find((q) => q.includes('r: kbClaim('));
       assert.ok(
@@ -3771,6 +3827,7 @@ test('Council Round 3 regressions: fail-closed client redaction on incomplete so
       const inqInternal = await runReadWith(rzm, 'inquire.js', {
         query: 'checkout',
         roots: ['kbClaim'],
+        verbose: true,
       });
       const internalObjs = inqInternal.hits[0].record.objects;
       assert.equal(internalObjs.length, 2);
@@ -3904,6 +3961,401 @@ test('Greptile P1/P2 regressions: enforceByteBudget updates judgePacket truncati
       orphanFlagSubjects,
       ['st-nested-orphan', 'st-orphan'],
       'ORPHAN_BEHAVIOR_NODE warnings must match retained orphanNodeIds 1:1',
+    );
+  } finally {
+    process.chdir(prevCwd);
+  }
+});
+
+test('Greptile P1 security regression: incomplete client source lookup strips unread Source IDs from subjectIds/objectIds across thin-ice, inquire, and workflow-audit while keeping visible non-source IDs', async (t) => {
+  const readsRoot = makeTempVault(t, 'ao-reads-greptile-p1-source-ids-');
+  cpSync(new URL('lib/', readsDir), join(readsRoot, '.rhizome/modules/ao-kb/scripts/reads/lib'), {
+    recursive: true,
+  });
+  cpSync(scriptLibDir, join(readsRoot, '.rhizome/modules/ao-kb/scripts/lib'), { recursive: true });
+  cpSync(viewsLibDir, join(readsRoot, '.rhizome/modules/ao-kb/views/knowledge/lib'), { recursive: true });
+  mkdirSync(join(readsRoot, '.rhizome/modules/ao-kb/bindings'), { recursive: true });
+  writeFileSync(
+    join(readsRoot, '.rhizome/modules/ao-kb/bindings/selection.json'),
+    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
+  );
+
+  const mockData = {
+    source: [
+      { aoId: 's-pub-1', title: 'Public Spec', path: 'sources/public-spec.md', sensitivity: 'public', products: [] },
+    ],
+    kbItem: [
+      { aoId: 'wf-pub', kind: 'workflow', name: 'Public Checkout Flow', notePath: 'model/pub.yaml', products: [] },
+      {
+        aoId: 'item-pub',
+        kind: 'step',
+        name: 'Confirm Order',
+        order: 1,
+        actor: 'Buyer',
+        parentIds: ['wf-pub'],
+        handledByIds: ['comp-pub'],
+        notePath: 'model/pub.yaml',
+        products: [],
+      },
+      {
+        aoId: 'comp-pub',
+        kind: 'component',
+        name: 'Checkout API',
+        surfaceKind: 'api',
+        status: 'active',
+        notePath: 'model/pub.yaml',
+        products: [],
+      },
+    ],
+    kbClaim: [
+      {
+        aoId: 'cl-poly-risk',
+        kind: 'tension',
+        headline: 'Checkout retry tension',
+        predicate: 'challenges',
+        severity: 'high',
+        status: 'open',
+        subjectIds: ['comp-pub', 's-unread-secret'],
+        subjects: [
+          { __typename: 'KbItem', aoId: 'comp-pub', title: 'Checkout API', sensitivity: 'public' },
+          { __typename: 'Source', aoId: 's-unread-secret', title: 'Unread Confidential Deck' },
+        ],
+        objectIds: ['s-unread-secret', 'item-pub'],
+        objects: [
+          { __typename: 'Source', aoId: 's-unread-secret', title: 'Unread Confidential Deck' },
+          { __typename: 'KbItem', aoId: 'item-pub', title: 'Confirm Order', sensitivity: 'public' },
+        ],
+        evidenceIds: ['s-unread-secret'],
+        provenanceSource: 's-unread-secret',
+        notePath: 'model/pub.yaml',
+        products: [],
+      },
+    ],
+    kbRule: [],
+    kbAttribute: [],
+    kbTransition: [],
+    kbCheck: [],
+    assertion: [],
+    concept: [],
+    artifact: [],
+    conflictRegistry: [],
+  };
+
+  const makeRzm = (sourceMode) => ({
+    async ontologyQuery({ query }) {
+      if (query.includes('__type(name: "KbGraphRecord")')) {
+        return { ok: true, payload: { data: { __type: { possibleTypes: [] } } } };
+      }
+      const m = /\br:\s*(\w+)\(([^)]*)\)/.exec(query);
+      if (!m) return { ok: true, payload: { data: {} } };
+      const rootName = m[1];
+      const argsStr = m[2];
+      if (rootName === 'source') {
+        if (sourceMode === 'throw') throw new Error('source lookup failed');
+        if (sourceMode === 'unknown_candidate_bound') {
+          return {
+            ok: true,
+            payload: {
+              data: { r: [...mockData.source] },
+              extensions: { typedRoots: { r: { status: 'unknown_candidate_bound', hasMore: false } } },
+            },
+          };
+        }
+        if (sourceMode === 'page_limit') {
+          return {
+            ok: true,
+            payload: {
+              data: { r: [...mockData.source] },
+              extensions: { typedRoots: { r: { status: 'unknown_page_bound', hasNextPage: true, truncated: true } } },
+            },
+          };
+        }
+      }
+      let rows = [...(mockData[rootName] ?? [])];
+      const kindFilter = /field:\s*"kind",\s*op:\s*eq,\s*value:\s*"([^"]+)"/.exec(argsStr);
+      if (kindFilter) rows = rows.filter((r) => r.kind === kindFilter[1]);
+      const textMatch = /(?:text|semantic):\s*(?:\["([^"]+)"\]|"([^"]+)")/.exec(argsStr);
+      if (textMatch) {
+        const needle = (textMatch[1] || textMatch[2]).toLowerCase();
+        rows = rows.filter((r) => JSON.stringify(r).toLowerCase().includes(needle));
+      }
+      return {
+        ok: true,
+        payload: {
+          data: { r: rows },
+          extensions: { typedRoots: { r: { status: 'complete', hasMore: false } } },
+        },
+      };
+    },
+  });
+
+  const runRead = async (rzm, scriptName, inputObj) => {
+    const code = readFileSync(new URL(scriptName, readsDir), 'utf8');
+    return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
+  };
+
+  const prevCwd = process.cwd();
+  process.chdir(readsRoot);
+  try {
+    for (const sourceMode of ['unknown_candidate_bound', 'page_limit', 'throw']) {
+      const rzm = makeRzm(sourceMode);
+
+      // 1. thin-ice.js
+      const thin = await runRead(rzm, 'thin-ice.js', { audience: 'client' });
+      assert.equal(thin.clientRedactionIncomplete, true, `thin-ice (${sourceMode})`);
+      const thinClaim = thin.judgePacket.authoredSummary.claims.find((c) => c.id === 'cl-poly-risk');
+      assert.ok(thinClaim, `thin-ice (${sourceMode}): public claim must survive`);
+      assert.deepEqual(thinClaim.subjectIds, ['comp-pub']);
+      assert.deepEqual(thinClaim.objectIds, ['item-pub']);
+      const tensionFinding = thin.judgePacket.deterministicAudit.findings.find(
+        (f) => f.code === 'UNRESOLVED_HIGH_TENSION' && f.subjectRef === 'cl-poly-risk',
+      );
+      assert.ok(tensionFinding, `thin-ice (${sourceMode}): high tension finding must survive`);
+      assert.ok(tensionFinding.evidenceRefs.includes('comp-pub'));
+      assert.ok(tensionFinding.evidenceRefs.includes('item-pub'));
+      assert.equal(JSON.stringify(thin.report).includes('s-unread-secret'), false);
+      assert.equal(JSON.stringify(thin.judgePacket).includes('s-unread-secret'), false);
+      assert.equal(JSON.stringify(thin.judgePacket.authoredSummary).includes('s-unread-secret'), false);
+      assert.equal(JSON.stringify(thin.judgePacket.deterministicAudit.findings).includes('s-unread-secret'), false);
+
+      // 2. inquire.js (both compact and verbose)
+      const inqCompact = await runRead(rzm, 'inquire.js', {
+        query: 'checkout',
+        audience: 'client',
+        roots: ['kbItem', 'kbClaim'],
+      });
+      const inqHit = inqCompact.hits.find((h) => h.id === 'cl-poly-risk');
+      assert.ok(inqHit, `inquire (${sourceMode}): public claim hit must survive`);
+      assert.deepEqual(inqHit.subjectIds, ['comp-pub']);
+      assert.deepEqual(inqHit.objectIds, ['item-pub']);
+      assert.equal(JSON.stringify(inqCompact).includes('s-unread-secret'), false);
+
+      const inqVerbose = await runRead(rzm, 'inquire.js', {
+        query: 'checkout',
+        audience: 'client',
+        roots: ['kbClaim'],
+        verbose: true,
+      });
+      const inqVerboseRec = inqVerbose.hits.find((h) => h.id === 'cl-poly-risk')?.record;
+      assert.ok(inqVerboseRec);
+      assert.deepEqual(inqVerboseRec.subjectIds, ['comp-pub']);
+      assert.deepEqual(inqVerboseRec.objectIds, ['item-pub']);
+      assert.deepEqual(inqVerboseRec.subjects.map((s) => s.aoId), ['comp-pub']);
+      assert.deepEqual(inqVerboseRec.objects.map((o) => o.aoId), ['item-pub']);
+      assert.equal(JSON.stringify(inqVerbose).includes('s-unread-secret'), false);
+
+      // 3. workflow-audit.js (both compact and verbose)
+      const wfCompact = await runRead(rzm, 'workflow-audit.js', { audience: 'client' });
+      const wfStepCompact = wfCompact.workflows[0].steps.find((s) => s.id === 'item-pub');
+      assert.ok(wfStepCompact);
+      assert.deepEqual(wfStepCompact.challengingClaimIds, ['cl-poly-risk']);
+      assert.equal(JSON.stringify(wfCompact).includes('s-unread-secret'), false);
+
+      const wfVerbose = await runRead(rzm, 'workflow-audit.js', { audience: 'client', verbose: true });
+      const wfStepVerbose = wfVerbose.workflows[0].steps.find((s) => s.id === 'item-pub');
+      assert.ok(wfStepVerbose);
+      assert.deepEqual(wfStepVerbose.challengingClaims[0].subjectIds, ['comp-pub']);
+      assert.deepEqual(wfStepVerbose.challengingClaims[0].objectIds, ['item-pub']);
+      assert.equal(JSON.stringify(wfVerbose).includes('s-unread-secret'), false);
+    }
+  } finally {
+    process.chdir(prevCwd);
+  }
+});
+
+test('Compact default output budgets: inquire.js defaults to 14 KB + compact hits and workflow-audit.js returns compact steps unless verbose: true', async (t) => {
+  const readsRoot = makeTempVault(t, 'ao-reads-compact-budgets-');
+  cpSync(new URL('lib/', readsDir), join(readsRoot, '.rhizome/modules/ao-kb/scripts/reads/lib'), {
+    recursive: true,
+  });
+  cpSync(scriptLibDir, join(readsRoot, '.rhizome/modules/ao-kb/scripts/lib'), { recursive: true });
+  cpSync(viewsLibDir, join(readsRoot, '.rhizome/modules/ao-kb/views/knowledge/lib'), { recursive: true });
+  mkdirSync(join(readsRoot, '.rhizome/modules/ao-kb/bindings'), { recursive: true });
+  writeFileSync(
+    join(readsRoot, '.rhizome/modules/ao-kb/bindings/selection.json'),
+    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
+  );
+
+  const longStatement = `Checkout invariant statement: ${'detailed-evidence-rationale '.repeat(20)}`;
+  const manyClaims = Array.from({ length: 40 }, (_, i) => ({
+    aoId: `cl-bulk-${String(i).padStart(2, '0')}`,
+    kind: 'assertion',
+    subkind: 'functional',
+    headline: `Checkout bulk claim ${i}`,
+    statement: longStatement,
+    predicate: 'supports',
+    status: 'active',
+    confidence: 'high',
+    severity: 'medium',
+    observed: 'observed-val',
+    expected: 'expected-val',
+    provenanceSource: 's-spec',
+    passageLocator: `L${i + 1}-L${i + 2}`,
+    subjectIds: ['step-1'],
+    objectIds: ['comp-api'],
+    subjects: [{ __typename: 'KbItem', aoId: 'step-1', title: 'Step 1', sensitivity: 'public' }],
+    objects: [{ __typename: 'KbItem', aoId: 'comp-api', title: 'API', sensitivity: 'public' }],
+    products: ['shop'],
+    notePath: 'model/checkout.yaml',
+  }));
+
+  const mockData = {
+    kbItem: [
+      { aoId: 'wf-1', kind: 'workflow', name: 'Checkout Workflow', mode: 'as_is', status: 'active', notePath: 'model/checkout.yaml', products: ['shop'] },
+      {
+        aoId: 'step-1',
+        kind: 'step',
+        name: 'Submit Payment',
+        order: 1,
+        actor: 'Buyer',
+        mode: 'as_is',
+        status: 'active',
+        surfaceKind: 'api',
+        parentIds: ['wf-1'],
+        handledByIds: ['comp-api'],
+        enforcesIds: ['rule-1'],
+        notePath: 'model/checkout.yaml',
+        products: ['shop'],
+      },
+      { aoId: 'comp-api', kind: 'component', name: 'Checkout API', surfaceKind: 'api', status: 'active', enforcesIds: ['rule-1'], notePath: 'model/checkout.yaml', products: ['shop'] },
+    ],
+    kbClaim: [
+      ...manyClaims,
+      {
+        aoId: 'cl-challenge-1',
+        kind: 'tension',
+        headline: 'Timeout retry tension',
+        predicate: 'challenges',
+        status: 'open',
+        severity: 'high',
+        subjectIds: ['step-1'],
+        objectIds: [],
+        notePath: 'model/checkout.yaml',
+        products: ['shop'],
+      },
+    ],
+    kbRule: [
+      { aoId: 'rule-1', ruleKind: 'invariant', title: 'Idempotent charge', severity: 'critical', appliesToIds: ['step-1'], notePath: 'model/checkout.yaml', products: ['shop'] },
+    ],
+    assertion: [],
+    concept: [],
+    source: [],
+    artifact: [],
+    kbAttribute: [],
+    kbTransition: [],
+    kbCheck: [],
+  };
+
+  const rzm = {
+    async ontologyQuery({ query }) {
+      if (query.includes('__type(name: "KbGraphRecord")')) {
+        return { ok: true, payload: { data: { __type: { possibleTypes: [] } } } };
+      }
+      const m = /\br:\s*(\w+)\(([^)]*)\)/.exec(query);
+      if (!m) return { ok: true, payload: { data: {} } };
+      const rootName = m[1];
+      const argsStr = m[2];
+      let rows = [...(mockData[rootName] ?? [])];
+      const kindFilter = /field:\s*"kind",\s*op:\s*eq,\s*value:\s*"([^"]+)"/.exec(argsStr);
+      if (kindFilter) rows = rows.filter((r) => r.kind === kindFilter[1]);
+      const firstMatch = /first:\s*(\d+)/.exec(argsStr);
+      if (firstMatch) rows = rows.slice(0, Number(firstMatch[1]));
+      return {
+        ok: true,
+        payload: {
+          data: { r: rows },
+          extensions: { typedRoots: { r: { status: 'complete', hasMore: false } } },
+        },
+      };
+    },
+  };
+
+  const runRead = async (scriptName, inputObj) => {
+    const code = readFileSync(new URL(scriptName, readsDir), 'utf8');
+    return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
+  };
+
+  const prevCwd = process.cwd();
+  process.chdir(readsRoot);
+  try {
+    // 1. inquire.js default compact mode: projects compact fields, truncates statement to 280 chars, caps default budget at 14000 bytes
+    const inqDefault = await runRead('inquire.js', { roots: ['kbClaim'], limit: 40 });
+    assert.equal(inqDefault.outputTruncated, true, '40 claims must trip default 14000 byte budget');
+    assert.equal(inqDefault.byteBudget.maxBytes, 14000);
+    assert.ok(Buffer.byteLength(JSON.stringify(inqDefault), 'utf8') <= 14000);
+    const firstHit = inqDefault.hits[0];
+    assert.equal(firstHit.record, undefined, 'default inquire hit must drop full record object');
+    assert.equal(firstHit.kind, 'assertion');
+    assert.equal(firstHit.subkind, 'functional');
+    assert.equal(firstHit.status, 'active');
+    assert.equal(firstHit.confidence, 'high');
+    assert.equal(firstHit.severity, 'medium');
+    assert.equal(firstHit.predicate, 'supports');
+    assert.equal(firstHit.observed, 'observed-val');
+    assert.equal(firstHit.expected, 'expected-val');
+    assert.equal(firstHit.provenanceSource, 's-spec');
+    assert.equal(firstHit.passageLocator, 'L1-L2');
+    assert.deepEqual(firstHit.subjectIds, ['step-1']);
+    assert.deepEqual(firstHit.objectIds, ['comp-api']);
+    assert.deepEqual(firstHit.products, ['shop']);
+    assert.ok(firstHit.statement.length <= 280, `statement must be truncated to <= 280 chars, got ${firstHit.statement.length}`);
+    assert.ok(firstHit.statement.endsWith('…'));
+
+    // Explicit maxBytes override + verbose: true retains full record and untruncated statement
+    const inqVerbose = await runRead('inquire.js', {
+      roots: ['kbClaim'],
+      limit: 5,
+      verbose: true,
+      maxBytes: 60000,
+    });
+    assert.equal(inqVerbose.outputTruncated, undefined);
+    assert.ok(inqVerbose.hits[0].record, 'verbose inquire retains full record');
+    assert.equal(inqVerbose.hits[0].record.statement, longStatement);
+    assert.ok(Array.isArray(inqVerbose.hits[0].record.subjects));
+
+    // 2. workflow-audit.js default compact steps vs verbose: true
+    const wfCompact = await runRead('workflow-audit.js', {});
+    const stepCompact = wfCompact.workflows[0].steps[0];
+    assert.deepEqual(Object.keys(stepCompact).sort(), [
+      'actor',
+      'challengingClaimCount',
+      'challengingClaimIds',
+      'enforcesIds',
+      'grounded',
+      'handledByIds',
+      'id',
+      'mode',
+      'name',
+      'notePath',
+      'order',
+      'status',
+      'supportingClaimCount',
+      'supportingClaimIds',
+      'surfaceKind',
+    ]);
+    assert.equal(stepCompact.id, 'step-1');
+    assert.equal(stepCompact.mode, 'as_is');
+    assert.equal(stepCompact.surfaceKind, 'api');
+    assert.deepEqual(stepCompact.enforcesIds, ['rule-1']);
+    assert.equal(stepCompact.grounded, true);
+    assert.equal(stepCompact.supportingClaimCount, 40);
+    assert.equal(stepCompact.challengingClaimCount, 1);
+    assert.deepEqual(stepCompact.challengingClaimIds, ['cl-challenge-1']);
+    assert.equal(stepCompact.notePath, 'model/checkout.yaml');
+    assert.equal(stepCompact.item, undefined);
+    assert.equal(stepCompact.supportingClaims, undefined);
+    assert.equal(stepCompact.challengingClaims, undefined);
+    assert.equal(stepCompact.rules, undefined);
+
+    const wfVerbose = await runRead('workflow-audit.js', { verbose: true, maxBytes: 120000 });
+    const stepVerbose = wfVerbose.workflows[0].steps[0];
+    assert.ok(stepVerbose.item, 'verbose workflow-audit retains embedded item');
+    assert.equal(stepVerbose.supportingClaims.length, 40, 'verbose workflow-audit retains embedded supportingClaims');
+    assert.equal(stepVerbose.challengingClaims.length, 1, 'verbose workflow-audit retains embedded challengingClaims');
+    assert.equal(stepVerbose.rules.length, 1, 'verbose workflow-audit retains embedded rules');
+    assert.ok(
+      Buffer.byteLength(JSON.stringify(wfCompact), 'utf8') < Buffer.byteLength(JSON.stringify(wfVerbose), 'utf8') / 4,
+      'compact workflow-audit payload must be dramatically smaller than verbose payload',
     );
   } finally {
     process.chdir(prevCwd);

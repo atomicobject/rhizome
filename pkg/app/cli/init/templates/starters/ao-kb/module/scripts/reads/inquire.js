@@ -62,6 +62,7 @@ const tier2SensitivityFragments = projectGraphSpecs
   .map((spec) => `... on ${spec.name} { projectSensitivity: sensitivity }`);
 
 const ENDPOINT_HYDRATE = [
+  '__typename',
   '... on KbEndpoint { aoId }',
   '... on Node { title ref { ref notePath } }',
   '... on Source { sensitivity }',
@@ -252,23 +253,26 @@ if (audience === 'client') {
   };
   const snap = {};
   const extraRestrictedIds = new Set();
-  const addRestrictedTokens = (row) => {
+  const extraVisibleNonSourceIds = new Set();
+  const addTokensToSet = (targetSet, row) => {
     if (!row || typeof row !== 'object') return;
-    if (typeof row.aoId === 'string' && row.aoId.trim()) extraRestrictedIds.add(row.aoId.trim());
-    if (typeof row.ref?.ref === 'string' && row.ref.ref.trim()) extraRestrictedIds.add(row.ref.ref.trim());
+    if (typeof row.aoId === 'string' && row.aoId.trim()) targetSet.add(row.aoId.trim());
+    if (typeof row.id === 'string' && row.id.trim()) targetSet.add(row.id.trim());
+    if (typeof row.ref?.ref === 'string' && row.ref.ref.trim()) targetSet.add(row.ref.ref.trim());
     for (const rawPath of [row.notePath, row.path, row.ref?.notePath]) {
       if (typeof rawPath !== 'string' || !rawPath.trim()) continue;
       const trimmed = rawPath.trim();
       const norm = trimmed.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
       if (/\.ya?ml$/i.test(norm)) continue;
-      extraRestrictedIds.add(trimmed);
+      targetSet.add(trimmed);
       if (norm) {
-        extraRestrictedIds.add(norm);
+        targetSet.add(norm);
         const stem = norm.split('/').pop()?.replace(/\.md$/i, '').trim();
-        if (stem) extraRestrictedIds.add(stem);
+        if (stem) targetSet.add(stem);
       }
     }
   };
+  const addRestrictedTokens = (row) => addTokensToSet(extraRestrictedIds, row);
   // Always paginate `source` in client mode so restricted Source IDs/paths/stems are scrubbed
   // from provenanceSource, evidenceIds, and sourceReferences even when `roots` omits `source`
   // or top-N search misses that Source. Fail closed if the lookup is incomplete or errors.
@@ -293,6 +297,8 @@ if (audience === 'client') {
       for (const row of res.rows) {
         if (modeling.isRecordRestricted(row)) {
           addRestrictedTokens(row);
+        } else {
+          addTokensToSet(extraVisibleNonSourceIds, row);
         }
       }
     }
@@ -302,6 +308,7 @@ if (audience === 'client') {
     selectedProducts,
     registeredProducts,
     extraRestrictedIds,
+    extraVisibleNonSourceIds,
     redactAllSources: clientRedactionIncomplete,
   });
   const filtered = clientFilter.snapshot;
@@ -316,7 +323,9 @@ if (audience === 'client') {
         .filter((row) => !modeling.isRecordRestricted(row))
         .map((row) => {
           const stripped = modeling.stripRestrictedReferences(row, restrictedIds);
-          return clientRedactionIncomplete ? modeling.scrubAllSourceReferences(stripped) : stripped;
+          return clientRedactionIncomplete
+            ? modeling.scrubAllSourceReferences(stripped, clientFilter.knownNonSourceIds)
+            : stripped;
         });
     }
   }
@@ -325,6 +334,51 @@ if (audience === 'client') {
     res.rows = res.rows.map((row) => modeling.normalizeProjectSensitivity(row));
   }
 }
+
+const verbose = args.verbose === true;
+const truncateText = (val, max = 280) => {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length <= max) return trimmed;
+  return `${trimmed.slice(0, max - 1).trimEnd()}…`;
+};
+const projectCompactHit = (res, row) => {
+  const hit = {
+    root: res.root,
+    layer: res.layer,
+    id: row.aoId ?? row.path ?? row.ref?.notePath ?? '',
+    title: row.name ?? row.headline ?? row.title ?? row.statement ?? row.aoId ?? '',
+    path: row.notePath ?? row.path ?? row.ref?.notePath ?? null,
+  };
+  const kind = row.kind ?? row.ruleKind ?? row.transitionKind ?? row.checkKind ?? row.artifactType;
+  if (kind != null) hit.kind = kind;
+  if (row.subkind != null) hit.subkind = row.subkind;
+  if (row.headline != null && row.headline !== hit.title) hit.headline = row.headline;
+  if (row.status != null) hit.status = row.status;
+  else if (row.evalStatus != null) hit.status = row.evalStatus;
+  if (row.confidence != null) hit.confidence = row.confidence;
+  if (row.severity != null) hit.severity = row.severity;
+  if (row.predicate != null) hit.predicate = row.predicate;
+  const stmt = truncateText(row.statement, 280);
+  if (stmt !== undefined) hit.statement = stmt;
+  if (row.observed != null) hit.observed = row.observed;
+  if (row.expected != null) hit.expected = row.expected;
+  if (typeof row.abstract === 'string' && row.abstract.trim()) hit.abstract = row.abstract.trim();
+  if (Object.prototype.hasOwnProperty.call(row, 'provenanceSource')) {
+    hit.provenanceSource = row.provenanceSource ?? null;
+  }
+  if (Object.prototype.hasOwnProperty.call(row, 'passageLocator')) {
+    hit.passageLocator = row.passageLocator ?? null;
+  } else if (Object.prototype.hasOwnProperty.call(row, 'provenanceLocator')) {
+    hit.passageLocator = row.provenanceLocator ?? null;
+  }
+  if (Array.isArray(row.subjectIds)) hit.subjectIds = row.subjectIds;
+  if (Array.isArray(row.objectIds)) hit.objectIds = row.objectIds;
+  if (Array.isArray(row.enforcesIds) && row.enforcesIds.length > 0) hit.enforcesIds = row.enforcesIds;
+  if (Array.isArray(row.products) && row.products.length > 0) hit.products = row.products;
+  return hit;
+};
 
 const byRootCounts = {};
 const coverage = {};
@@ -342,14 +396,18 @@ for (const res of results) {
   };
   if (res.truncated) truncatedRoots.push(res.root);
   for (const row of res.rows) {
-    hits.push({
-      root: res.root,
-      layer: res.layer,
-      id: row.aoId ?? row.path ?? row.ref?.notePath ?? '',
-      title: row.name ?? row.headline ?? row.title ?? row.statement ?? row.aoId ?? '',
-      path: row.notePath ?? row.path ?? row.ref?.notePath ?? null,
-      record: row,
-    });
+    hits.push(
+      verbose
+        ? {
+            root: res.root,
+            layer: res.layer,
+            id: row.aoId ?? row.path ?? row.ref?.notePath ?? '',
+            title: row.name ?? row.headline ?? row.title ?? row.statement ?? row.aoId ?? '',
+            path: row.notePath ?? row.path ?? row.ref?.notePath ?? null,
+            record: row,
+          }
+        : projectCompactHit(res, row),
+    );
   }
 }
 
@@ -499,4 +557,4 @@ const payload = {
   hits,
 };
 
-return readLib.enforceByteBudget(payload, { maxBytes: args.maxBytes || 60000 });
+return readLib.enforceByteBudget(payload, { maxBytes: args.maxBytes || 14000 });
