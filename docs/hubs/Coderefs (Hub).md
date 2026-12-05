@@ -50,17 +50,17 @@ flowchart LR
 
 ### Entry points (code)
 
-- `pkg/vault/coderefs/scanner.go` — `ScanFile`: guard, extract comments, scan wikilinks/mdlinks/mentions, resolve via `NotePathCache`
+- `pkg/vault/coderefs/scanner.go` — `ScanFile` / `ScanFileWithInputs`: guard, extract comments, scan wikilinks/mdlinks/mentions, resolve via `NotePathCache`, and emit candidate lookup keys
 - `pkg/vault/coderefs/parser.go` — `ExtractCommentBlocks` + language/comment-family routing (`DetectLanguage`)
-- `pkg/vault/coderefs/index.go` — `Index`: bidirectional `byNote`/`byFile` maps; `ReplaceFile` atomic per-file update
+- `pkg/vault/coderefs/discovery_fs.go` — `DiscoverFiles` / `MatchesConfig` / `NewDiscoveryFS`: directory-pruning code-reference file discovery
 - `pkg/vault/coderefs/rewrite.go` — `RewriteBatch` / `RewriteCodeRefs`: precompiled, comment-scoped rename/move rewrite
 - `pkg/vault/coderefs/config.go` — `Config` (independent `Includes`/`Excludes`; does not inherit vault/note ignore rules)
 - `pkg/vault/coderefs/types.go` — `CodeRef`, `RefKind`
 
 ### Integration points
 
-- `pkg/app/codeintel/doclinker.go` — `DocLinker.LinksForCode` re-scans and emits `code → note` `doc_links` edges (alias-aware when a store is supplied, so `[[coderef-contract|SPEC-0016]]` in a comment resolves); wired into indexing via `pkg/app/indexing/commands.go`. See [[Indexing pipeline (Hub)]] and [[Code Intel (Hub)]].
-- `pkg/vault/cache/service.go` — cache service scans code files into the `Index` and exposes `CodeRefsByNote()` / `CodeRefsByFile()` via `CodeRefProvider`. See [[Cache (Hub)]].
+- `pkg/app/codeintel/doclinker.go` — `DocLinker.LinksAndInputsForCode` scans once per code file, groups occurrence-level `CodeNoteRefOccurrence` payloads into `doc_links.meta_json` (`code → note`), and emits `code_link_inputs` lookup keys so note creates/deletes/alias changes re-resolve affected code files without symbol reparses; non-anchor `code.scan` files are tracked via `code_ref_files` in `pkg/app/indexcore/coderefs_non_anchor.go`. See [[Indexing pipeline (Hub)]] and [[Code Intel (Hub)]].
+- `pkg/store/code_note_refs.go` — SQLite query surface (`IndexedCodeNoteRefsForFiles`, `IndexedCodeNoteRefsForNotes`, `IndexedCodeNoteRefCounts`) consumed by MCP, agent operations, and health checks.
 - `pkg/app/operations/rename.go`, `pkg/app/operations/move.go` — invoke rewrite on `rzm note rename` / `rzm note move` when `CodeRefConfig` is set.
 - `pkg/app/operations/file_context.go`, `pkg/app/operations/context_text.go`, `pkg/app/operations/graph.go` — coderefs feed file-context linked notes and a graph authority boost. See [[Code Index (Hub)]].
 

@@ -10,6 +10,9 @@ status: active
 
 # Vault cache service (Service)
 
+> [!NOTE]
+> **Retired (historical analysis only):** `pkg/vault/cache` was deleted in [[docs/efforts/2026-12-05-17-15-vault-cache-removal|EFF-2026-12-05-17-15]]. Reads now use disk + SQLite directly, and watcher reconciliation lives directly in `pkg/app/bootstrap`.
+
 ## Summary
 
 `cache.Service` maintains the in-memory note view: content, derived metadata, dirtiness, ignore rules, and refresh-driven reconciliation with disk.

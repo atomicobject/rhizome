@@ -193,8 +193,6 @@ const (
 	RuntimeCapabilityCodeAnchorWarmup RuntimeCapability = "code_anchor_warmup"
 	RuntimeCapabilityCodeEmbeddings   RuntimeCapability = "code_embeddings"
 	RuntimeCapabilityLeaderSyncers    RuntimeCapability = "leader_syncers"
-	// Deprecated: retained unused until pkg/app/agentcode/start_test.go is updated in Batch 4.
-	RuntimeCapabilityCodeRefDiscovery RuntimeCapability = "coderef_discovery"
 )
 
 // RuntimeRequirements is a typed capability selection. Its zero value means

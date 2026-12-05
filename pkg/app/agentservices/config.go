@@ -19,7 +19,6 @@ type Options struct {
 	Vault                        *repoconfig.Vault
 	NoteMetadata                 notemeta.Indexer
 	Runtime                      runtimeview.View
-	Cache                        any // TODO(B4): remove once callers drop assignment
 	BudgetChars                  int
 	Debug                        bool
 	SuppressedTags               []string

@@ -66,7 +66,6 @@ type Config struct {
 	// Its owner must update the same canonical live vault/store as file_context.
 	ApplyLinkTargets          func(context.Context, string, ontology.LinkTargetRequest) (ontology.LinkTargetResult, error)
 	ToolInventory             ToolInventory
-	Cache                     any // TODO(B4): remove once callers drop assignment
 	NoteReader                obsidian.NoteReader
 	OntologyRuntimeProvider   actions.OntologyRuntimeProvider
 	IndexedContextUnavailable *actions.IndexedContextFreshness

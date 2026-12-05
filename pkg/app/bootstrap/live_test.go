@@ -92,13 +92,6 @@ func TestSnapshotDoesNotExposeTypedNilSessionStore(t *testing.T) {
 	}
 }
 
-func TestSnapshotLeavesNoteReaderUnset(t *testing.T) {
-	rt := &LiveRuntime{}
-	if rt.Snapshot().NoteReader != nil {
-		t.Fatal("note reader must remain unset now that reads use disk and SQLite directly")
-	}
-}
-
 func TestLiveRuntimeSessionCleanupOwnershipFollowsSessionStoreOption(t *testing.T) {
 	tests := []struct {
 		name                string
@@ -323,7 +316,6 @@ func TestRuntimeRequirementsDefaultToFullRuntime(t *testing.T) {
 		RuntimeCapabilityCodeAnchorWarmup,
 		RuntimeCapabilityCodeEmbeddings,
 		RuntimeCapabilityLeaderSyncers,
-		RuntimeCapabilityCodeRefDiscovery,
 	} {
 		if !requirements.Includes(capability) {
 			t.Fatalf("zero-value runtime requirements must include %q", capability)
@@ -341,7 +333,6 @@ func TestRuntimeRequirementsCanSelectOneShotCapabilities(t *testing.T) {
 		RuntimeCapabilityCodeAnchorWarmup,
 		RuntimeCapabilityCodeEmbeddings,
 		RuntimeCapabilityLeaderSyncers,
-		RuntimeCapabilityCodeRefDiscovery,
 	} {
 		if requirements.Includes(omitted) {
 			t.Fatalf("one-shot requirements unexpectedly include %q", omitted)
@@ -435,7 +426,6 @@ func TestIndexedReadOnlyRuntimeOptionsSelectOnlyExistingCodeIndex(t *testing.T) 
 		RuntimeCapabilityCodeAnchorWarmup,
 		RuntimeCapabilityCodeEmbeddings,
 		RuntimeCapabilityLeaderSyncers,
-		RuntimeCapabilityCodeRefDiscovery,
 	} {
 		if opts.Requirements.Includes(omitted) {
 			t.Fatalf("indexed one-shot runtime unexpectedly includes %q", omitted)

@@ -191,7 +191,7 @@ Prior art: Watchman's per-root daemon started on demand by clients, and `git mai
 
 #### Acceptance Criteria
 
-- Startup on an unchanged, already-indexed vault performs zero note projections after boot discovery, zero vault-cache recrawls, zero full-scope derived tickets, and zero validation suite runs, and publishes no validation invalidation. Byte hashing of every note (the existing read-and-hash freshness rule) still runs.
+- Startup on an unchanged, already-indexed vault performs zero note projections, zero code-reference rescans, zero full-scope derived tickets, and zero validation suite runs, and publishes no validation invalidation. Byte hashing of every note (the existing read-and-hash freshness rule) still runs.
   verification:: integration test that indexes a fixture vault, restarts the runtime, waits for idle, and asserts each counter is zero; it fails before this story.
 - A resync or full discovery that finds no source change publishes nothing and activates no derived work. Pending recovery debt, selection or configuration changes, and forced rebuilds keep full scope.
   verification:: unit tests over `indexcore.Publish` scope selection and the watcher resync path; derived-work TLA+ model checks pass.
@@ -244,7 +244,7 @@ Prior art: Watchman's per-root daemon started on demand by clients, and `git mai
 
 - `rzm agent code serve` MUST keep SPEC-0092's stdio protocol, framing, queueing, cancellation, and shutdown. Catalog operations MUST execute through `POST /api/v1/agent/ops/{name}` with input, read-write flag, and session id; the runtime MUST dispatch through `agentapi.CallJSON` with its live configuration and MUST include a configuration generation so the host can report `code_mode_configuration_changed`.
 - Local-only operations MUST keep executing in the host process. Write authority MUST remain explicit per connection and per operation.
-- Runtime-executed operations MUST keep the one-shot host's note-state policy: only a cache-snapshot plan receives the runtime's note cache, and only after a forced reconcile with disk completes; live, selected-file, and stateless plans read source from disk. A watcher cache that lags a completed external edit is never handed to a source read.
+- Runtime-executed operations MUST read note source directly from disk and structured metadata/code-reference facts from the shared SQLite index, matching the one-shot host's freshness policy without an in-memory note cache.
 - Request cancellation from the stdio host MUST cancel the forwarded HTTP request.
 
 ### Lifecycle

@@ -51,7 +51,6 @@ type Config struct {
 	VaultDef  obsidian.VaultDefinition
 	VaultPath string
 	Debug     bool
-	Cache     any // TODO(B4): remove once callers drop assignment
 	Runtime   *Runtime
 	// NoteMetadata is the explicit provider-aware raw-note metadata indexer
 	// shared with ontology convergence for this server.

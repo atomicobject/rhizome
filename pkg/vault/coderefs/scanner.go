@@ -3,7 +3,7 @@ package coderefs
 // Docs:
 // - [Coderefs (Hub)](docs/hubs/Coderefs (Hub).md)
 // - [Coderefs - scanning + indexing](docs/reference/guides/Coderefs - scanning + indexing.md)
-// See also: parser.go, index.go, rewrite.go
+// See also: parser.go, discovery_fs.go, rewrite.go
 
 import (
 	gopath "path"

@@ -72,9 +72,6 @@ func unsupportedProjectionMessage(path, provider, operation string) string {
 	return fmt.Sprintf("%s is a note owned by format %q, but %s projection is not supported", path, provider, operation)
 }
 
-// Docs:
-// - [Vault cache service (Service)](docs/reference/analysis/Vault cache service (Service).md)
-
 // FileContext describes context for a single file (note or code).
 type FileContext struct {
 	Path          string
