@@ -736,6 +736,43 @@ func TestSyncKeepingEditedRetiredSkillSuppressesEditedReferenceDecision(t *testi
 	require.Empty(t, next.pending().RemoveWithUpdate)
 }
 
+func TestSyncTakingEditedRetiredSkillReportsRemainingEditedReferenceDecision(t *testing.T) {
+	root := t.TempDir()
+	syncForTest(t, root, nil, failUI{t})
+
+	skillRel := ".agents/skills/custom-views/SKILL.md"
+	refRel := ".agents/skills/custom-views/references/kit-api.md"
+	writeTestFile(t, root, skillRel, "team-edited custom views skill\n")
+	writeTestFile(t, root, refRel, "team-edited kit api\n")
+	record, ok := loadGeneratedFiles(root)
+	require.True(t, ok)
+	record.recordWritten(skillRel, contentFingerprint([]byte("original custom views skill\n")))
+	record.recordWritten(refRel, contentFingerprint([]byte("original kit api\n")))
+	require.NoError(t, record.save(root))
+
+	inputs := generatedInputs{
+		harnesses: AgentHarnesses{HasAgents: true, HasAgentSkills: true, HasClaude: true},
+		section:   "test guidance",
+	}
+	prepared, err := prepareGeneratedFiles(root, inputs)
+	require.NoError(t, err)
+	require.NoError(t, prepared.setChoices([]string{skillRel}, nil))
+	_, err = prepared.apply(nil)
+	require.NoError(t, err)
+
+	require.NoFileExists(t, filepath.Join(root, filepath.FromSlash(skillRel)))
+	require.FileExists(t, filepath.Join(root, filepath.FromSlash(refRel)))
+
+	remaining, err := prepared.remainingDecisions()
+	require.NoError(t, err)
+	fresh, err := prepareGeneratedFiles(root, inputs)
+	require.NoError(t, err)
+	require.Len(t, remaining, 1)
+	require.Equal(t, refRel, remaining[0].Path)
+	require.Equal(t, "remove", remaining[0].Kind)
+	require.Equal(t, fresh.decisions(), remaining)
+}
+
 func TestRerunNextStepsLegacyAssessmentHint(t *testing.T) {
 	report := syncReport{
 		Removed: []string{".agents/skills/legacy-codebase-assessor/SKILL.md"},

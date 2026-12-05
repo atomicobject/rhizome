@@ -240,7 +240,9 @@ func (p *preparedFiles) removalWaitsOn(rel string, byKey map[string]*change) *ch
 		}
 		if removal.requiresRemoval != "" {
 			if dep := byKey[removal.requiresRemoval]; dep == nil {
-				return &change{key: removal.requiresRemoval, rel: removal.requiresRemoval}
+				if _, err := os.Stat(filepath.Join(p.root, filepath.FromSlash(removal.requiresRemoval))); err == nil {
+					return &change{key: removal.requiresRemoval, rel: removal.requiresRemoval}
+				}
 			} else if !dep.take {
 				return dep
 			}
