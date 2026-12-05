@@ -24,7 +24,9 @@ const workflowFilter = targetWorkflowId
   ? `filters: [{ field: "aoId", op: eq, value: ${JSON.stringify(String(targetWorkflowId))} }]`
   : `filters: [{ field: "kind", op: eq, value: "workflow" }]`;
 
-const [workflowsRes, stepsRes, componentsRes, claimsRes, rulesRes, assertionsRes] = await Promise.all([
+const audience = modeling.normalizeAudience(args.audience);
+
+const [workflowsRes, stepsRes, componentsRes, claimsRes, rulesRes, assertionsRes, sourcesRes] = await Promise.all([
   readLib.paginateRoot(
     rzm,
     'kbItem',
@@ -61,6 +63,16 @@ const [workflowsRes, stepsRes, componentsRes, claimsRes, rulesRes, assertionsRes
     'aoId headline abstract kind confidence attestation status sensitivity products path provenanceSource provenanceLocator provenanceQuoteHash supportsRows contradictsRows frontmatterSupports frontmatterRefines frontmatterContradicts concepts { aoId name path } sourcesSection { citations { recordedLink sources { aoId path } } } connectionsSection { supports { aoId path } refines { aoId path } grounds { aoId path } exemplifies { aoId path } implements { aoId path } contradicts { aoId path } } ref { ref notePath }',
     { pageSize, maxPages },
   ),
+  audience === 'client'
+    ? readLib
+        .paginateRoot(
+          rzm,
+          'source',
+          'aoId title path sensitivity products ref { notePath }',
+          { pageSize, maxPages },
+        )
+        .catch(() => ({ rows: [], error: 'source root unavailable' }))
+    : Promise.resolve(null),
 ]);
 
 const scopeFilter = (rows) =>
@@ -72,12 +84,12 @@ for (const row of [...workflowsRes.rows, ...stepsRes.rows, ...componentsRes.rows
   if (row.aoId && !itemById.has(row.aoId)) itemById.set(row.aoId, row);
 }
 
-const audience = modeling.normalizeAudience(args.audience);
 const rawWorkflowSnapshot = {
   items: [...itemById.values()],
   claims: scopeFilter(claimsRes.rows),
   rules: scopeFilter(rulesRes.rows),
   assertions: scopeFilter(assertionsRes.rows),
+  ...(sourcesRes && !sourcesRes.error ? { sources: sourcesRes.rows } : {}),
 };
 const effectiveWorkflowSnapshot =
   audience === 'client'

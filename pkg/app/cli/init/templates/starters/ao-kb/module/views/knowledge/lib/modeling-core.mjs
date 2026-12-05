@@ -371,9 +371,67 @@ function isClaimGrounded(claim) {
   return false;
 }
 
+const INACTIVE_DECISION_STATUSES = new Set([
+  "draft",
+  "proposed",
+  "candidate",
+  "pending",
+  "withdrawn",
+  "retracted",
+  "superseded",
+  "auto-superseded",
+  "archived",
+  "rejected",
+  "dropped",
+  "closed",
+  "resolved",
+  "obsolete",
+  "deprecated",
+]);
+const INACTIVE_DECISION_STATUS_PREFIXES = [
+  "draft-",
+  "draft_",
+  "proposed-",
+  "proposed_",
+  "candidate-",
+  "candidate_",
+  "pending-",
+  "pending_",
+  "withdrawn-",
+  "withdrawn_",
+  "retracted-",
+  "retracted_",
+  "superseded-",
+  "superseded_",
+  "auto-superseded",
+  "archived-",
+  "archived_",
+  "rejected-",
+  "rejected_",
+  "dropped-",
+  "dropped_",
+  "closed-",
+  "closed_",
+  "resolved-",
+  "resolved_",
+  "obsolete-",
+  "obsolete_",
+  "deprecated-",
+  "deprecated_",
+];
+
 function isActiveClaim(claim) {
   const s = normLower(claim?.status);
   return s !== "retracted" && s !== "superseded" && s !== "rejected" && s !== "dropped";
+}
+
+function isActiveDecisionClaim(claim) {
+  if (!claim || typeof claim !== "object") return false;
+  if (normLower(claim.kind) !== "decision") return false;
+  const s = normLower(claim.status);
+  if (!s) return true;
+  if (INACTIVE_DECISION_STATUSES.has(s)) return false;
+  return !INACTIVE_DECISION_STATUS_PREFIXES.some((prefix) => s.startsWith(prefix));
 }
 
 function isChallengingClaim(claim) {
@@ -2942,7 +3000,7 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
   for (const claim of claims) {
     const kind = normLower(claim?.kind);
     const pred = normLower(claim?.predicate);
-    if (isActiveClaim(claim) && kind === "decision" && pred === "resolves") {
+    if (isActiveDecisionClaim(claim) && pred === "resolves") {
       const decId = idOf(claim);
       const decProv = claimProvenancePair(claim);
       const targetIds = uniqueSorted([
@@ -3181,6 +3239,7 @@ const RECORD_REFERENCE_FIELDS = Object.freeze([
   "_mdLinks",
   "_mdSources",
   "sources",
+  "sourceReferences",
 ]);
 
 function addRestrictedIdentifiers(restrictedIds, rec) {
@@ -3189,8 +3248,9 @@ function addRestrictedIdentifiers(restrictedIds, rec) {
   if (rid) restrictedIds.add(rid);
   if (typeof rec.aoId === "string" && rec.aoId.trim()) restrictedIds.add(rec.aoId.trim());
   if (typeof rec.id === "string" && rec.id.trim()) restrictedIds.add(rec.id.trim());
-  const p = pathOf(rec);
-  if (p) {
+  for (const rawPath of [pathOf(rec), rec.notePath, rec.path, rec.ref?.notePath]) {
+    const p = normalizePath(rawPath);
+    if (!p) continue;
     restrictedIds.add(p);
     const stem = extractLegacyTargetStem(p);
     if (stem) restrictedIds.add(stem);
@@ -3391,8 +3451,13 @@ export function filterSnapshotForClient(snapshot = {}, opts = {}) {
 
   // Record public owner entity IDs whose PK attribute was redacted so buildLogicalDataModel
   // suppresses false-positive MISSING_PK without exposing the restricted PK attribute itself.
+  // Scope to attributes inside the active product scope so out-of-scope restricted PKs never
+  // suppress a genuine MISSING_PK on a shared entity.
   const redactedPkOwnerIds = new Set();
-  for (const attr of Array.isArray(snapshot.attributes) ? snapshot.attributes : []) {
+  for (const attr of filterByProduct(
+    Array.isArray(snapshot.attributes) ? snapshot.attributes : [],
+    effectiveSelectedProducts,
+  )) {
     if (!isRestrictedSensitivity(attr?.sensitivity)) continue;
     if (!PK_KEY_ROLES.has(normLower(attr.keyRole))) continue;
     for (const ownerId of linkedIds(attr, "ownerIds", "owner")) {

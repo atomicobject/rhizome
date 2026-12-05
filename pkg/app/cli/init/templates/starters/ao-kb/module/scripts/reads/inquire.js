@@ -52,6 +52,15 @@ const runQuery = async (query) => {
 const BUILTIN_GRAPH_TYPES = new Set(['KbItem', 'KbClaim', 'KbRule', 'KbAttribute', 'KbTransition', 'KbCheck']);
 const { projectGraphTypes, projectGraphSpecs } = await readLib.discoverProjectGraphTypes(rzm, BUILTIN_GRAPH_TYPES);
 
+const tier2SensitivityFragments = projectGraphSpecs
+  .filter(
+    (spec) =>
+      spec.hasSensitivity !== false &&
+      spec.selection.split(/\s+/).includes('sensitivity') &&
+      /^[A-Za-z_][A-Za-z0-9_]*$/.test(spec.name),
+  )
+  .map((spec) => `... on ${spec.name} { sensitivity }`);
+
 const ENDPOINT_HYDRATE = [
   '... on KbEndpoint { aoId }',
   '... on Node { title ref { ref notePath } }',
@@ -64,6 +73,7 @@ const ENDPOINT_HYDRATE = [
   '... on KbAttribute { sensitivity }',
   '... on KbTransition { sensitivity }',
   '... on KbCheck { sensitivity }',
+  ...tier2SensitivityFragments,
 ].join(' ');
 
 const ROOT_SPECS = [
@@ -224,6 +234,7 @@ for (let i = 0; i < activeSpecs.length; i += 6) {
   results.push(...(await Promise.all(activeSpecs.slice(i, i + 6).map(queryRoot))));
 }
 
+let clientRestrictedIds = null;
 if (audience === 'client') {
   const rootToCollection = {
     source: 'sources',
@@ -239,6 +250,40 @@ if (audience === 'client') {
   };
   const snap = {};
   const extraRestrictedIds = new Set();
+  const addRestrictedTokens = (row) => {
+    if (!row || typeof row !== 'object') return;
+    if (typeof row.aoId === 'string' && row.aoId.trim()) extraRestrictedIds.add(row.aoId.trim());
+    for (const rawPath of [row.notePath, row.path, row.ref?.notePath]) {
+      if (typeof rawPath !== 'string' || !rawPath.trim()) continue;
+      const trimmed = rawPath.trim();
+      const norm = trimmed.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+      extraRestrictedIds.add(trimmed);
+      if (norm) {
+        extraRestrictedIds.add(norm);
+        const stem = norm.split('/').pop()?.replace(/\.md$/i, '').trim();
+        if (stem) extraRestrictedIds.add(stem);
+      }
+    }
+  };
+  // Always paginate `source` in client mode so restricted Source IDs/paths/stems are scrubbed
+  // from provenanceSource, evidenceIds, and sourceReferences even when `roots` omits `source`
+  // or top-N search misses that Source.
+  try {
+    const srcRes = await readLib.paginateRoot(
+      rzm,
+      'source',
+      'aoId title path sensitivity products ref { notePath }',
+    );
+    if (!srcRes.error) {
+      for (const row of srcRes.rows) {
+        if (modeling.isRestrictedSensitivity(row?.sensitivity)) {
+          addRestrictedTokens(row);
+        }
+      }
+    }
+  } catch {
+    // Ignore if `source` type is absent in this vault.
+  }
   for (const res of results) {
     const col = rootToCollection[res.root];
     if (col) {
@@ -246,9 +291,7 @@ if (audience === 'client') {
     } else {
       for (const row of res.rows) {
         if (modeling.isRestrictedSensitivity(row?.sensitivity)) {
-          if (typeof row.aoId === 'string' && row.aoId.trim()) extraRestrictedIds.add(row.aoId.trim());
-          const np = row.notePath ?? row.path ?? row.ref?.notePath;
-          if (typeof np === 'string' && np.trim()) extraRestrictedIds.add(np.trim());
+          addRestrictedTokens(row);
         }
       }
     }
@@ -261,6 +304,7 @@ if (audience === 'client') {
   });
   const filtered = clientFilter.snapshot;
   const restrictedIds = clientFilter.restrictedIds;
+  clientRestrictedIds = restrictedIds;
   for (const res of results) {
     const col = rootToCollection[res.root];
     if (col) {
@@ -301,13 +345,57 @@ for (const res of results) {
 }
 
 // One-shot Markdown body hydration for top N Markdown hits when `rzm.files` is available.
+// Defaults to `false` (0) in client audience so raw Markdown bodies cannot leak restricted
+// references unless explicitly requested (and scrubbed when enabled).
 const includeBodyArg = args.includeBody;
 const bodyLimit =
   includeBodyArg === false || includeBodyArg === 0
     ? 0
     : typeof includeBodyArg === 'number' && Number.isFinite(includeBodyArg) && includeBodyArg > 0
       ? Math.min(Math.floor(includeBodyArg), 20)
-      : 6;
+      : includeBodyArg === true
+        ? 6
+        : audience === 'client'
+          ? 0
+          : 6;
+
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const scrubBodyForClient = (text, restrictedSet) => {
+  if (!text || !restrictedSet || restrictedSet.size === 0) return text;
+  const lowerSet = new Set();
+  for (const id of restrictedSet) {
+    if (typeof id === 'string' && id.trim()) lowerSet.add(id.trim().toLowerCase());
+  }
+  let out = text.replace(/\[\[([^\]]+)\]\]/g, (match, inner) => {
+    const target = String(inner).split('|')[0].split('#')[0].trim();
+    if (!target) return match;
+    const norm = target.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+    const noExt = norm.replace(/\.md$/i, '');
+    const stem = noExt.split('/').pop()?.trim() ?? '';
+    if (
+      restrictedSet.has(target) ||
+      restrictedSet.has(norm) ||
+      restrictedSet.has(noExt) ||
+      (stem && restrictedSet.has(stem)) ||
+      lowerSet.has(target.toLowerCase()) ||
+      lowerSet.has(norm.toLowerCase()) ||
+      lowerSet.has(noExt.toLowerCase()) ||
+      (stem && lowerSet.has(stem.toLowerCase()))
+    ) {
+      return '[redacted]';
+    }
+    return match;
+  });
+  const tokens = [...restrictedSet]
+    .filter((t) => typeof t === 'string' && t.trim().length >= 2)
+    .map((t) => t.trim())
+    .sort((a, b) => b.length - a.length);
+  for (const tok of tokens) {
+    const re = new RegExp(`(?<![A-Za-z0-9_-])${escapeRegExp(tok)}(?![A-Za-z0-9_-])`, 'gi');
+    out = out.replace(re, '[redacted]');
+  }
+  return out;
+};
 
 if (bodyLimit > 0 && typeof rzm?.files === 'function') {
   const topPaths = [];
@@ -331,7 +419,10 @@ if (bodyLimit > 0 && typeof rzm?.files === 'function') {
       const excerptByPath = new Map();
       for (const entry of entries) {
         if (!entry || typeof entry.path !== 'string' || typeof entry.content !== 'string') continue;
-        const ex = readLib.bodyExcerpt(entry.content, 700);
+        const rawContent = audience === 'client'
+          ? scrubBodyForClient(entry.content, clientRestrictedIds)
+          : entry.content;
+        const ex = readLib.bodyExcerpt(rawContent, 700);
         if (ex) excerptByPath.set(entry.path, ex);
       }
       for (const hit of hits) {

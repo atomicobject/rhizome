@@ -81,11 +81,12 @@ export async function discoverProjectGraphTypes(rzm, builtinTypes) {
     const fieldNames = Array.isArray(entry.fields)
       ? new Set(entry.fields.map((f) => f?.name).filter(Boolean))
       : null;
+    const hasSensitivity = !fieldNames || fieldNames.has('sensitivity');
     const fields = ['__typename', 'aoId', 'title'];
-    if (!fieldNames || fieldNames.has('sensitivity')) fields.push('sensitivity');
+    if (hasSensitivity) fields.push('sensitivity');
     if (fieldNames?.has('products')) fields.push('products');
     fields.push('ref { ref notePath }');
-    specs.push({ name, root, selection: fields.join(' ') });
+    specs.push({ name, root, hasSensitivity, selection: fields.join(' ') });
   }
   return { projectGraphTypes: types, projectGraphSpecs: specs };
 }
@@ -134,7 +135,7 @@ function stripEmbeddedRecordsInPlace(node) {
 
 function collectTrimmableArrays(root) {
   const targets = [];
-  const skipKeys = new Set(['truncatedRoots', 'projectGraphTypes', 'activeSurfaces', 'products', 'registeredProducts', 'markedProductRoots', 'aoProducts', 'selectedProducts']);
+  const skipKeys = new Set(['byteBudget', 'truncatedRoots', 'projectGraphTypes', 'activeSurfaces', 'products', 'registeredProducts', 'markedProductRoots', 'aoProducts', 'selectedProducts']);
   const visit = (obj, path) => {
     if (!obj || typeof obj !== 'object') return;
     if (Array.isArray(obj)) return;
@@ -152,9 +153,23 @@ function collectTrimmableArrays(root) {
   return targets;
 }
 
+function syncFinalBytes(obj) {
+  let prev = -1;
+  obj.byteBudget.finalBytes = 0;
+  for (let i = 0; i < 6; i++) {
+    const len = serializedByteLength(obj);
+    if (len === prev) return len;
+    obj.byteBudget.finalBytes = len;
+    prev = len;
+  }
+  return serializedByteLength(obj);
+}
+
 /**
  * Soft serialized byte-budget guard. Preserves counts, IDs, scope, and coverage while trimming
  * bulky excerpts, embedded raw records, and large arrays if serialized JSON exceeds `maxBytes`.
+ * Always accounts for `outputTruncated`, `narrowingHint`, and `byteBudget` metadata in the
+ * measured byte length so `byteBudget.finalBytes` matches the exact returned JSON byte length.
  */
 export function enforceByteBudget(payload, { maxBytes = 60000, hint = null } = {}) {
   const budget = Number.isFinite(Number(maxBytes)) && Number(maxBytes) > 0 ? Math.floor(Number(maxBytes)) : 60000;
@@ -163,21 +178,41 @@ export function enforceByteBudget(payload, { maxBytes = 60000, hint = null } = {
 
   const trimmed = structuredClone(payload);
   const trimmedArrays = {};
+  const narrowingHint =
+    hint ??
+    'Output exceeded byte budget and was trimmed. Narrow scope with roots, product/aoProducts, workflowId/behaviorId, severity/ruleKind, packetOnly: true, includeBody: false, or a smaller limit.';
+
+  const updateMetadataAndMeasure = ({ includeHint = true, budgetBelowMinimum = false } = {}) => {
+    trimmed.outputTruncated = true;
+    if (includeHint) {
+      trimmed.narrowingHint = narrowingHint;
+    } else {
+      delete trimmed.narrowingHint;
+    }
+    trimmed.byteBudget = {
+      maxBytes: budget,
+      originalBytes,
+      finalBytes: 0,
+      ...(budgetBelowMinimum ? { budgetBelowMinimum: true } : {}),
+      ...(Object.keys(trimmedArrays).length > 0 ? { trimmedArrays } : {}),
+    };
+    return syncFinalBytes(trimmed);
+  };
 
   // Stage 1: shorten bulky text fields, keeping counts & IDs intact.
   trimStringsInPlace(trimmed, 300, false);
-  if (serializedByteLength(trimmed) > budget) {
+  if (updateMetadataAndMeasure() > budget) {
     trimStringsInPlace(trimmed, 180, true);
   }
 
   // Stage 2: compact nested embedded record objects (`item`, `record`, `rule`, `transition`).
-  if (serializedByteLength(trimmed) > budget) {
+  if (updateMetadataAndMeasure() > budget) {
     stripEmbeddedRecordsInPlace(trimmed);
   }
 
   // Stage 3: iteratively trim largest non-metadata arrays while preserving totals.
   let guard = 0;
-  while (serializedByteLength(trimmed) > budget && guard < 40) {
+  while (updateMetadataAndMeasure() > budget && guard < 60) {
     guard++;
     const candidates = collectTrimmableArrays(trimmed)
       .map((c) => ({ ...c, bytes: serializedByteLength(c.arr) }))
@@ -195,15 +230,14 @@ export function enforceByteBudget(payload, { maxBytes = 60000, hint = null } = {
     largest.parent[largest.key] = largest.arr.slice(0, nextLen);
   }
 
-  trimmed.outputTruncated = true;
-  trimmed.narrowingHint =
-    hint ??
-    'Output exceeded byte budget and was trimmed. Narrow scope with roots, product/aoProducts, workflowId/behaviorId, severity/ruleKind, packetOnly: true, includeBody: false, or a smaller limit.';
-  trimmed.byteBudget = {
-    maxBytes: budget,
-    originalBytes,
-    finalBytes: serializedByteLength(trimmed),
-    ...(Object.keys(trimmedArrays).length > 0 ? { trimmedArrays } : {}),
-  };
+  // Stage 4: if still above budget after emptying trimmable arrays, drop optional narrowingHint
+  // and mark budgetBelowMinimum if even the irreducible envelope exceeds maxBytes.
+  if (updateMetadataAndMeasure({ includeHint: true }) > budget) {
+    const withoutHintBytes = updateMetadataAndMeasure({ includeHint: false });
+    if (withoutHintBytes > budget) {
+      updateMetadataAndMeasure({ includeHint: false, budgetBelowMinimum: true });
+    }
+  }
+
   return trimmed;
 }

@@ -2177,4 +2177,172 @@ describe("PR #207 council hardening regressions", () => {
     assert.ok(packet.authoredSummary.items.some((i) => i.id === "wf-zzz-checkout"));
     assert.ok(packet.deterministicAudit.findings.some((f) => f.subjectRef === "wf-zzz-checkout" || f.subjectRef === "rule-zzz-checkout"));
   });
+
+  test("Council Round 2: product-scoped redactedPkOwnerIds prevents product c restricted PK from suppressing MISSING_PK on a shared entity", () => {
+    const registered = ["a", "b", "c"];
+    const snapshot = {
+      registeredProducts: registered,
+      items: [
+        { aoId: "ent-shared", kind: "entity", name: "Shared Account", products: ["*"], notePath: "model/shared.yaml" },
+        { aoId: "ent-prod-a", kind: "entity", name: "Product A Profile", products: ["a"], notePath: "model/a.yaml" },
+      ],
+      attributes: [
+        {
+          aoId: "attr-shared-name",
+          name: "display_name",
+          keyRole: "none",
+          ownerIds: ["ent-shared"],
+          products: ["*"],
+          notePath: "model/shared.yaml",
+        },
+        {
+          aoId: "attr-c-secret-pk",
+          name: "c_only_secret_pk",
+          keyRole: "pk",
+          sensitivity: "confidential",
+          ownerIds: ["ent-shared"],
+          products: ["c"],
+          notePath: "products/c/model/c.yaml",
+        },
+        {
+          aoId: "attr-a-secret-pk",
+          name: "a_secret_pk",
+          keyRole: "pk",
+          sensitivity: "confidential",
+          ownerIds: ["ent-prod-a"],
+          products: ["a"],
+          notePath: "model/a.yaml",
+        },
+      ],
+      claims: [],
+    };
+
+    const clientFilter = filterSnapshotForClient(snapshot, {
+      selectedProducts: ["a", "b"],
+      registeredProducts: registered,
+    });
+    assert.deepEqual(
+      clientFilter.redactedPkOwnerIds,
+      ["ent-prod-a"],
+      "out-of-scope product c restricted PK must NOT be added to redactedPkOwnerIds",
+    );
+
+    const scopedClient = filterSnapshotByScope(clientFilter.snapshot, {
+      selectedProducts: ["a", "b"],
+      registeredProducts: registered,
+    });
+    const ldm = buildLogicalDataModel(scopedClient);
+    const ldmMissingPk = ldm.flags.filter((f) => f.code === "MISSING_PK").map((f) => f.subjectRef);
+    assert.deepEqual(
+      ldmMissingPk,
+      ["ent-shared"],
+      "shared entity must still emit MISSING_PK when only an out-of-scope product c PK was redacted",
+    );
+
+    const report = buildThinIceReport(clientFilter.snapshot, {
+      selectedProducts: ["a", "b"],
+      registeredProducts: registered,
+    });
+    const reportMissingPk = report.findings.filter((f) => f.code === "MISSING_PK").map((f) => f.subjectRef);
+    assert.deepEqual(reportMissingPk, ["ent-shared"]);
+    assert.equal(JSON.stringify(report).includes("c_only_secret_pk"), false);
+    assert.equal(JSON.stringify(report).includes("a_secret_pk"), false);
+  });
+
+  test("Council Round 2: draft, withdrawn, proposed, and inactive decisions do NOT trigger DANGLING_RESOLUTION or CIRCULAR_GROUNDING while active decisions still do", () => {
+    const snapshot = {
+      items: [],
+      claims: [
+        {
+          aoId: "risk-open-crit",
+          kind: "tension",
+          subkind: "risk",
+          headline: "Ledger double-write race",
+          severity: "critical",
+          status: "open",
+          provenanceSource: "s-call-1",
+          passageLocator: "L10-L20",
+          provenanceQuoteHash: "sha256:aaa",
+        },
+        {
+          aoId: "dec-draft",
+          kind: "decision",
+          predicate: "resolves",
+          headline: "Draft ledger fix",
+          status: "draft",
+          objectIds: ["risk-open-crit"],
+          provenanceSource: "s-call-1",
+          passageLocator: "L10-L20",
+          provenanceQuoteHash: "sha256:aaa",
+        },
+        {
+          aoId: "dec-withdrawn",
+          kind: "decision",
+          predicate: "resolves",
+          headline: "Withdrawn ledger fix",
+          status: "withdrawn",
+          objectIds: ["risk-open-crit"],
+          provenanceSource: "s-call-1",
+          passageLocator: "L10-L20",
+          provenanceQuoteHash: "sha256:aaa",
+        },
+        {
+          aoId: "dec-proposed",
+          kind: "decision",
+          predicate: "resolves",
+          headline: "Proposed ledger fix",
+          status: "proposed",
+          objectIds: ["risk-open-crit"],
+          provenanceSource: "s-call-1",
+          passageLocator: "L10-L20",
+          provenanceQuoteHash: "sha256:aaa",
+        },
+        {
+          aoId: "dec-archived-prefix",
+          kind: "decision",
+          predicate: "resolves",
+          headline: "Archived ledger fix",
+          status: "archived-2025",
+          objectIds: ["risk-open-crit"],
+          provenanceSource: "s-call-1",
+          passageLocator: "L10-L20",
+          provenanceQuoteHash: "sha256:aaa",
+        },
+        {
+          aoId: "dec-active",
+          kind: "decision",
+          predicate: "resolves",
+          headline: "Active ledger fix",
+          status: "active",
+          objectIds: ["risk-open-crit"],
+          provenanceSource: "s-call-1",
+          passageLocator: "L10-L20",
+          provenanceQuoteHash: "sha256:aaa",
+        },
+        {
+          aoId: "dec-default-status",
+          kind: "decision",
+          predicate: "resolves",
+          headline: "Default-status ledger fix",
+          objectIds: ["risk-open-crit"],
+          provenanceSource: "s-call-1",
+          passageLocator: "L10-L20",
+          provenanceQuoteHash: "sha256:aaa",
+        },
+      ],
+    };
+
+    const report = buildThinIceReport(snapshot);
+    const danglingIds = report.findings
+      .filter((f) => f.code === "DANGLING_RESOLUTION")
+      .map((f) => f.subjectRef)
+      .sort();
+    const circularIds = report.findings
+      .filter((f) => f.code === "CIRCULAR_GROUNDING")
+      .map((f) => f.subjectRef)
+      .sort();
+
+    assert.deepEqual(danglingIds, ["dec-active", "dec-default-status"]);
+    assert.deepEqual(circularIds, ["dec-active", "dec-default-status"]);
+  });
 });

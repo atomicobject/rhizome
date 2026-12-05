@@ -28,6 +28,7 @@ import {
   traverseVaultGraph,
 } from '../../templates/starters/ao-kb/module/scripts/kb-graph.mjs';
 import { computeQuoteHash } from '../../templates/starters/ao-kb/module/scripts/verify-quotes.mjs';
+import { enforceByteBudget } from '../../templates/starters/ao-kb/module/scripts/reads/lib/kb-read.mjs';
 import * as modelingTs from '../../templates/starters/ao-kb/module/views/knowledge/lib/modeling.ts';
 
 const kbGraphScript = fileURLToPath(
@@ -2990,9 +2991,18 @@ test('PR #207 council fixes: quoted convention predicates, non-verbose audit cap
     assert.equal(inqJson.includes('cr-secret'), false, 'Tier 2 restricted record must be stripped for client');
     assert.equal(inqJson.includes('comp-hidden-hydrated'), false, 'restricted hydrated relation entry must be stripped for client');
     assert.equal(inqJson.includes('Hidden Hydrated Target'), false);
+    assert.equal(inqJson.includes('secret-board-deck'), false, 'restricted Source stem must be scrubbed even when roots omits source');
+    assert.equal(filesCalls.length, 0, 'includeBody must default to false in client audience');
 
-    assert.equal(filesCalls.length, 1, 'must hydrate Markdown bodies in one rzm.files call');
-    const mdHit = inq.hits.find((h) => h.id === 'a-pub-1');
+    // Internal audience still defaults to one-shot Markdown body hydration stripping YAML frontmatter
+    filesCalls = [];
+    const inqInternal = await runRead('inquire.js', {
+      query: 'checkout',
+      aoProducts: ['a', 'b'],
+      roots: ['assertion', 'kbClaim', 'customRecord'],
+    });
+    assert.equal(filesCalls.length, 1, 'internal audience must hydrate Markdown bodies in one rzm.files call');
+    const mdHit = inqInternal.hits.find((h) => h.id === 'a-pub-1');
     assert.ok(mdHit?.bodyExcerpt, 'Markdown hit must receive bodyExcerpt');
     assert.equal(mdHit.bodyExcerpt.includes('---'), false, 'bodyExcerpt must strip YAML frontmatter');
     assert.match(mdHit.bodyExcerpt, /checkout retry semantics/);
@@ -3023,17 +3033,284 @@ test('PR #207 council fixes: quoted convention predicates, non-verbose audit cap
       'workflowId filter must exclude flags belonging to other workflows',
     );
 
-    // 3d. enforceByteBudget trims oversized output cleanly with outputTruncated + narrowingHint
+    // 3d. enforceByteBudget trims oversized output cleanly with exact finalBytes accounting for metadata
     const budgeted = await runRead('inquire.js', {
       query: 'checkout',
       aoProducts: ['a', 'b'],
       roots: ['assertion', 'kbClaim', 'customRecord'],
-      maxBytes: 700,
+      maxBytes: 1500,
     });
     assert.equal(budgeted.outputTruncated, true);
     assert.ok(budgeted.narrowingHint);
-    assert.ok(budgeted.byteBudget.originalBytes > 700);
+    assert.ok(budgeted.byteBudget.originalBytes > 1500);
+    assert.equal(budgeted.byteBudget.finalBytes, Buffer.byteLength(JSON.stringify(budgeted), 'utf8'));
+    assert.ok(budgeted.byteBudget.finalBytes <= 1500);
   } finally {
     process.chdir(prevCwd);
   }
+});
+
+test('Council Round 2 regressions: client inquire/workflow Source & Tier 2 & body scrubbing and exact enforceByteBudget', async (t) => {
+  const readsRoot = makeTempVault(t, 'ao-reads-round2-');
+  cpSync(new URL('lib/', readsDir), join(readsRoot, '.rhizome/modules/ao-kb/scripts/reads/lib'), {
+    recursive: true,
+  });
+  cpSync(scriptLibDir, join(readsRoot, '.rhizome/modules/ao-kb/scripts/lib'), { recursive: true });
+  cpSync(viewsLibDir, join(readsRoot, '.rhizome/modules/ao-kb/views/knowledge/lib'), { recursive: true });
+  mkdirSync(join(readsRoot, '.rhizome/modules/ao-kb/bindings'), { recursive: true });
+  writeFileSync(
+    join(readsRoot, '.rhizome/modules/ao-kb/bindings/selection.json'),
+    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
+  );
+  writeFileSync(
+    join(readsRoot, '.rhizome/modules/ao-kb/bindings/knowledge-manifest.json'),
+    JSON.stringify({ status: 'ready', context: { products: ['a', 'b'] } }),
+  );
+
+  const mockData = {
+    source: [
+      { aoId: 's-pub', title: 'Public Spec', path: 'sources/public-spec.md', sensitivity: 'public', products: ['a'], ref: { notePath: 'sources/public-spec.md' } },
+      { aoId: 's-secret-board', title: 'Board Deck', path: 'sources/secret-board-deck.md', sensitivity: 'confidential', products: ['a'], ref: { notePath: 'sources/secret-board-deck.md' } },
+    ],
+    assertion: [
+      {
+        aoId: 'a-pub-checkout',
+        headline: 'Checkout retry assertion',
+        path: 'assertions/checkout-retry.md',
+        sensitivity: 'public',
+        products: ['a'],
+        provenanceSource: 'sources/secret-board-deck.md',
+        sourceReferences: [
+          { aoId: 's-secret-board', path: 'sources/secret-board-deck.md' },
+          { aoId: 's-pub', path: 'sources/public-spec.md' },
+        ],
+        ref: { ref: 'assertions/checkout-retry.md', notePath: 'assertions/checkout-retry.md' },
+      },
+    ],
+    concept: [],
+    artifact: [],
+    kbItem: [
+      { aoId: 'wf-1', kind: 'workflow', name: 'Checkout Flow', notePath: 'model/a.yaml', products: ['a'] },
+      { aoId: 'st-1a', kind: 'step', name: 'Submit Order', order: 1, actor: 'Buyer', parentIds: ['wf-1'], handledByIds: ['comp-a'], notePath: 'model/a.yaml', products: ['a'] },
+      { aoId: 'comp-a', kind: 'component', name: 'Checkout API', surfaceKind: 'api', status: 'active', notePath: 'model/a.yaml', products: ['a'] },
+    ],
+    kbClaim: [
+      {
+        aoId: 'cl-pub-step-support',
+        kind: 'assertion',
+        headline: 'Checkout step grounded by board deck',
+        predicate: 'supports',
+        status: 'active',
+        provenanceSource: 'secret-board-deck',
+        subjectIds: ['st-1a'],
+        subjects: [
+          { aoId: 'st-1a', title: 'Submit Order', sensitivity: 'public', ref: { ref: 'model/a.yaml#st-1a', notePath: 'model/a.yaml' } },
+        ],
+        objectIds: ['cr-secret-tier2'],
+        objects: [
+          { __typename: 'CustomRecord', aoId: 'cr-secret-tier2', title: 'Hidden Tier2 Endpoint', sensitivity: 'restricted', ref: { ref: 'model/custom.yaml#cr-secret-tier2', notePath: 'model/custom.yaml' } },
+        ],
+        evidenceIds: ['s-secret-board', 's-pub'],
+        evidence: [
+          { aoId: 's-secret-board', title: 'Board Deck', ref: { ref: 'sources/secret-board-deck.md', notePath: 'sources/secret-board-deck.md' } },
+          { aoId: 's-pub', title: 'Public Spec', sensitivity: 'public', ref: { ref: 'sources/public-spec.md', notePath: 'sources/public-spec.md' } },
+        ],
+        sourceReferences: [
+          { aoId: 's-secret-board', path: 'sources/secret-board-deck.md' },
+          { aoId: 's-pub', path: 'sources/public-spec.md' },
+        ],
+        notePath: 'model/a.yaml',
+        products: ['a'],
+      },
+    ],
+    kbRule: [],
+    kbAttribute: [],
+    kbTransition: [],
+    kbCheck: [],
+    customRecord: [
+      { __typename: 'CustomRecord', aoId: 'cr-secret-tier2', title: 'Hidden Tier2 Endpoint', sensitivity: 'restricted', ref: { ref: 'model/custom.yaml#cr-secret-tier2', notePath: 'model/custom.yaml' } },
+    ],
+  };
+
+  const seenQueries = [];
+  let filesCalls = [];
+  const rzm = {
+    async files(opts) {
+      filesCalls.push(opts);
+      return {
+        ok: true,
+        payload: {
+          files: (opts.inputs ?? []).map((p) => ({
+            path: p,
+            content:
+              `---\nid: "a-pub-checkout"\n---\n\nCheckout retries are safe. ` +
+              `See [[sources/secret-board-deck.md|Q4 Board Deck]], [[secret-board-deck]], ` +
+              `and source ID s-secret-board plus stem secret-board-deck for details.`,
+          })),
+        },
+      };
+    },
+    async ontologyQuery({ query }) {
+      seenQueries.push(query);
+      if (query.includes('__type(name: "KbGraphRecord")')) {
+        return {
+          ok: true,
+          payload: {
+            data: {
+              __type: {
+                possibleTypes: [
+                  { name: 'KbItem', fields: [{ name: 'aoId' }, { name: 'sensitivity' }] },
+                  { name: 'CustomRecord', fields: [{ name: 'aoId' }, { name: 'sensitivity' }] },
+                  { name: 'NoSensitivityRecord', fields: [{ name: 'aoId' }, { name: 'title' }] },
+                ],
+              },
+            },
+          },
+        };
+      }
+      const rootMatch = /\br:\s*(\w+)\(([^)]*)\)/.exec(query);
+      if (!rootMatch) return { ok: true, payload: { data: {} } };
+      const rootName = rootMatch[1];
+      const argsStr = rootMatch[2];
+      let rows = [...(mockData[rootName] ?? [])];
+      const kindFilter = /field:\s*"kind",\s*op:\s*eq,\s*value:\s*"([^"]+)"/.exec(argsStr);
+      if (kindFilter) rows = rows.filter((r) => r.kind === kindFilter[1]);
+      const textMatch = /(?:text|semantic):\s*(?:\["([^"]+)"\]|"([^"]+)")/.exec(argsStr);
+      if (textMatch) {
+        const needle = (textMatch[1] || textMatch[2]).toLowerCase();
+        rows = rows.filter((r) => JSON.stringify(r).toLowerCase().includes(needle));
+      }
+      return {
+        ok: true,
+        payload: {
+          data: { r: rows },
+          extensions: { typedRoots: { r: { status: 'complete', hasMore: false } } },
+        },
+      };
+    },
+  };
+
+  const runRead = async (scriptName, inputObj) => {
+    const code = readFileSync(new URL(scriptName, readsDir), 'utf8');
+    return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
+  };
+
+  const prevCwd = process.cwd();
+  process.chdir(readsRoot);
+  try {
+    // 1. inquire.js client mode with roots: ['kbClaim'] (omits source & Tier 2 customRecord)
+    seenQueries.length = 0;
+    const inqClaim = await runRead('inquire.js', {
+      query: 'checkout',
+      audience: 'client',
+      roots: ['kbClaim'],
+    });
+    const kbClaimQuery = seenQueries.find((q) => q.includes('r: kbClaim('));
+    assert.ok(kbClaimQuery?.includes('... on CustomRecord { sensitivity }'), 'ENDPOINT_HYDRATE must include discovered Tier 2 sensitivity fragment');
+    assert.equal(
+      kbClaimQuery?.includes('... on NoSensitivityRecord { sensitivity }'),
+      false,
+      'ENDPOINT_HYDRATE must omit Tier 2 types that do not declare sensitivity',
+    );
+    assert.equal(inqClaim.hits.length, 1);
+    const claimRec = inqClaim.hits[0].record;
+    assert.equal(claimRec.provenanceSource, null, 'restricted Source stem must be scrubbed from provenanceSource');
+    assert.deepEqual(claimRec.evidenceIds, ['s-pub']);
+    assert.deepEqual(claimRec.sourceReferences.map((s) => s.aoId), ['s-pub']);
+    assert.deepEqual(claimRec.objectIds, [], 'restricted Tier 2 hydrated endpoint ID must be scrubbed even when Tier 2 root omitted');
+    assert.deepEqual(claimRec.objects, [], 'restricted Tier 2 hydrated endpoint object must be scrubbed');
+    const inqClaimJson = JSON.stringify(inqClaim);
+    for (const leaked of ['secret-board-deck', 's-secret-board', 'cr-secret-tier2', 'Hidden Tier2 Endpoint']) {
+      assert.equal(inqClaimJson.includes(leaked), false, `client inquire must never leak "${leaked}"`);
+    }
+
+    // 2. inquire.js client mode with roots: ['assertion'] — includeBody defaults to false, scrubs when explicitly enabled
+    filesCalls = [];
+    const inqAssertDefault = await runRead('inquire.js', {
+      query: 'checkout',
+      audience: 'client',
+      roots: ['assertion'],
+    });
+    assert.equal(filesCalls.length, 0, 'client inquire must default includeBody to false');
+    assert.equal(inqAssertDefault.hits[0].bodyExcerpt, undefined);
+    assert.equal(inqAssertDefault.hits[0].record.provenanceSource, null);
+    assert.deepEqual(inqAssertDefault.hits[0].record.sourceReferences.map((s) => s.aoId), ['s-pub']);
+    assert.equal(JSON.stringify(inqAssertDefault).includes('secret-board-deck'), false);
+
+    filesCalls = [];
+    const inqAssertWithBody = await runRead('inquire.js', {
+      query: 'checkout',
+      audience: 'client',
+      roots: ['assertion'],
+      includeBody: true,
+    });
+    assert.equal(filesCalls.length, 1, 'explicit includeBody: true hydrates Markdown body in client mode');
+    const excerpt = inqAssertWithBody.hits[0].bodyExcerpt;
+    assert.ok(excerpt, 'bodyExcerpt should be populated when explicitly requested');
+    assert.match(excerpt, /Checkout retries are safe/);
+    assert.match(excerpt, /\[redacted\]/);
+    for (const leaked of ['secret-board-deck', 's-secret-board', 'Q4 Board Deck']) {
+      assert.equal(excerpt.includes(leaked), false, `scrubbed bodyExcerpt must never leak "${leaked}"`);
+    }
+
+    // 3. workflow-audit.js client mode scrubs restricted Source from supportingClaims[].provenanceSource & evidenceIds
+    const wfClient = await runRead('workflow-audit.js', { audience: 'client' });
+    assert.equal(wfClient.workflows.length, 1);
+    const step1 = wfClient.workflows[0].steps.find((s) => s.id === 'st-1a');
+    assert.ok(step1, 'public step must remain in workflow-audit');
+    assert.equal(step1.supportingClaims.length, 1, 'public supporting claim must remain');
+    assert.equal(step1.supportingClaims[0].provenanceSource, null, 'restricted Source stem must be scrubbed from supportingClaims[].provenanceSource');
+    assert.deepEqual(step1.supportingClaims[0].evidenceIds, ['s-pub'], 'restricted Source ID must be scrubbed from supportingClaims[].evidenceIds');
+    const wfClientJson = JSON.stringify(wfClient);
+    assert.equal(wfClientJson.includes('secret-board-deck'), false);
+    assert.equal(wfClientJson.includes('s-secret-board'), false);
+  } finally {
+    process.chdir(prevCwd);
+  }
+
+  // 4. enforceByteBudget: exact finalBytes measurement (including metadata) + sub-minimum budget handling
+  const bulkyPayload = {
+    recallMode: 'semantic',
+    query: 'checkout',
+    scope: { selectedProduct: null, selectedProducts: ['a', 'b'], registeredProducts: ['a', 'b'] },
+    totalHits: 40,
+    hits: Array.from({ length: 40 }, (_, i) => ({
+      id: `hit-${i}`,
+      title: `Checkout finding ${i}`,
+      bodyExcerpt: `Long prose excerpt ${i}: ${'retry-semantics '.repeat(25)}`,
+    })),
+  };
+
+  const achievable = enforceByteBudget(bulkyPayload, { maxBytes: 1200 });
+  const achievableActual = Buffer.byteLength(JSON.stringify(achievable), 'utf8');
+  assert.equal(achievable.outputTruncated, true);
+  assert.ok(achievable.narrowingHint);
+  assert.equal(achievable.byteBudget.finalBytes, achievableActual, 'finalBytes must equal exact serialized byte length');
+  assert.ok(achievableActual <= 1200, `achievable trimmed payload (${achievableActual}) must fit within maxBytes (1200)`);
+  assert.equal(achievable.byteBudget.budgetBelowMinimum, undefined);
+
+  const tightAchievable = enforceByteBudget(bulkyPayload, { maxBytes: 400 });
+  const tightActual = Buffer.byteLength(JSON.stringify(tightAchievable), 'utf8');
+  assert.equal(tightAchievable.outputTruncated, true);
+  assert.equal(tightAchievable.narrowingHint, undefined, 'optional narrowingHint should be dropped to fit tight budget');
+  assert.equal(tightAchievable.byteBudget.finalBytes, tightActual, 'tight budget finalBytes must equal exact serialized byte length');
+  assert.ok(tightActual <= 400, `tight budget payload (${tightActual}) must fit within 400 bytes`);
+  assert.equal(tightAchievable.byteBudget.budgetBelowMinimum, undefined);
+
+  const largeEnvelopePayload = {
+    ...bulkyPayload,
+    coverage: Object.fromEntries(
+      ['source', 'assertion', 'concept', 'artifact', 'kbItem', 'kbClaim', 'kbRule', 'kbAttribute', 'kbTransition', 'kbCheck'].map(
+        (root) => [root, { status: 'complete', count: 4, truncated: false, recallMode: 'semantic' }],
+      ),
+    ),
+  };
+  const subMin = enforceByteBudget(largeEnvelopePayload, { maxBytes: 400 });
+  const subMinActual = Buffer.byteLength(JSON.stringify(subMin), 'utf8');
+  assert.equal(subMin.outputTruncated, true);
+  assert.equal(subMin.narrowingHint, undefined, 'optional narrowingHint should be dropped for sub-minimum budget');
+  assert.equal(subMin.byteBudget.budgetBelowMinimum, true, 'sub-minimum budget must set budgetBelowMinimum: true');
+  assert.equal(subMin.byteBudget.finalBytes, subMinActual, 'sub-minimum finalBytes must still equal exact serialized byte length');
+  assert.ok(subMinActual > 400, 'irreducible envelope exceeds 400 bytes and is reported honestly');
+  assert.deepEqual(subMin.hits, [], 'trimmable arrays must be emptied before reporting budgetBelowMinimum');
 });

@@ -20,7 +20,9 @@ const pageSize = Number.isFinite(Number(args.pageSize)) && Number(args.pageSize)
 const maxPages = Number.isFinite(Number(args.maxPages)) && Number(args.maxPages) > 0 ? Math.min(Number(args.maxPages), 50) : 20;
 const targetBehaviorId = args.behaviorId ?? args.id ?? null;
 
-const [itemsRes, transitionsRes, rulesRes, checksRes] = await Promise.all([
+const audience = modeling.normalizeAudience(args.audience);
+
+const [itemsRes, transitionsRes, rulesRes, checksRes, sourcesRes] = await Promise.all([
   readLib.paginateRoot(
     rzm,
     'kbItem',
@@ -45,17 +47,27 @@ const [itemsRes, transitionsRes, rulesRes, checksRes] = await Promise.all([
     'aoId checkKind title method graderKind metric targetBar observed score evalStatus latestRun verifiedCommit formalSpecRef codeRefs sensitivity products notePath ref { ref notePath } subjectIds verifiesIds',
     { pageSize, maxPages },
   ),
+  audience === 'client'
+    ? readLib
+        .paginateRoot(
+          rzm,
+          'source',
+          'aoId title path sensitivity products ref { notePath }',
+          { pageSize, maxPages },
+        )
+        .catch(() => ({ rows: [], error: 'source root unavailable' }))
+    : Promise.resolve(null),
 ]);
 
 const scopeFilter = (rows) =>
   rows.filter((row) => modeling.inSelectedProductScope(row, productScope, registeredProducts));
 
-const audience = modeling.normalizeAudience(args.audience);
 const rawBehaviorSnapshot = {
   items: scopeFilter(itemsRes.rows),
   transitions: scopeFilter(transitionsRes.rows),
   rules: scopeFilter(rulesRes.rows),
   checks: scopeFilter(checksRes.rows),
+  ...(sourcesRes && !sourcesRes.error ? { sources: sourcesRes.rows } : {}),
 };
 const effectiveBehaviorSnapshot =
   audience === 'client'

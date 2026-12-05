@@ -31,7 +31,9 @@ if (typeof args.rulebook === 'string' && args.rulebook.trim()) {
 }
 const ruleFilterArg = ruleFilters.length > 0 ? `filters: [${ruleFilters.join(', ')}]` : '';
 
-const [rulesRes, componentsRes, transitionsRes, checksRes, claimsRes] = await Promise.all([
+const audience = modeling.normalizeAudience(args.audience);
+
+const [rulesRes, componentsRes, transitionsRes, checksRes, claimsRes, sourcesRes] = await Promise.all([
   readLib.paginateRoot(
     rzm,
     'kbRule',
@@ -62,18 +64,28 @@ const [rulesRes, componentsRes, transitionsRes, checksRes, claimsRes] = await Pr
     'aoId kind subkind headline statement predicate status confidence severity sensitivity products notePath ref { ref notePath } provenanceSource passageLocator provenanceQuoteHash subjectIds objectIds evidenceIds',
     { pageSize, maxPages },
   ),
+  audience === 'client'
+    ? readLib
+        .paginateRoot(
+          rzm,
+          'source',
+          'aoId title path sensitivity products ref { notePath }',
+          { pageSize, maxPages },
+        )
+        .catch(() => ({ rows: [], error: 'source root unavailable' }))
+    : Promise.resolve(null),
 ]);
 
 const scopeFilter = (rows) =>
   rows.filter((row) => modeling.inSelectedProductScope(row, productScope, registeredProducts));
 
-const audience = modeling.normalizeAudience(args.audience);
 const rawMatrixSnapshot = {
   rules: scopeFilter(rulesRes.rows),
   items: scopeFilter(componentsRes.rows),
   transitions: scopeFilter(transitionsRes.rows),
   checks: scopeFilter(checksRes.rows),
   claims: scopeFilter(claimsRes.rows),
+  ...(sourcesRes && !sourcesRes.error ? { sources: sourcesRes.rows } : {}),
 };
 const effectiveMatrixSnapshot =
   audience === 'client'

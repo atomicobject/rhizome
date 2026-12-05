@@ -27,12 +27,12 @@ const meta = res.payload.extensions?.typedRoots ?? {};
 return {
   answerRows: { claims: d.claims ?? [], assertions: (d.assertions ?? []).map(a => ({ ...a, snippet: prose[a.path] ?? null })), sources: d.sources ?? [] },
   coverage: Object.fromEntries(Object.entries(meta).map(([k, v]) => [k, { status: v?.status, count: (d[k] ?? []).length }])),
-  truncated: Object.values(meta).some(m => m?.hasMore || m?.nextOffset > 0) || (d.claims ?? []).some(c => c.neighborhood?.truncated),
+  truncated: Object.values(meta).some(m => m?.hasMore || m?.nextOffset > 0 || m?.status === 'unknown_candidate_bound') || (d.claims ?? []).some(c => c.neighborhood?.truncated),
 };
 JS
 ```
 
-Swap `neighborhood(...)` for `localGraph(nodeLimit: 40, edgeLimit: 80)` when you need multi-hop topology, and slice Markdown claim bodies in JS rather than issuing N sequential `read_file` calls.
+Swap `neighborhood(...)` for `localGraph(nodeLimit: 40, edgeLimit: 80)` when you need multi-hop topology (noting that `localGraph` uses its own selection shape—`nodes { ... } edges { source target relation }` with scalar IDs rather than nested `target { notePath }`, see §3 below), and slice Markdown claim bodies in JS rather than issuing N sequential `read_file` calls.
 
 **Three runtime facts agents trip on:**
 - **GraphQL cannot return Markdown note bodies.** `assertion` and `source` expose only `headline` and `abstract`; batch-read bodies for the top 5–8 candidate paths with `rzm.files(...)`.
