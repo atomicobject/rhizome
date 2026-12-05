@@ -75,12 +75,14 @@ func RuntimeMemoryDelta(start, end RuntimeMemorySample) RuntimeMemoryMetrics {
 	}
 }
 
-// RuntimeMemoryChangedMaterially reports whether any memory measure moved by
-// at least RuntimeMemoryMinChangePercent (>=10%) or RuntimeMemoryMinChangeBytes
-// (>=32 MiB) relative to prev.
+// RuntimeMemoryChangedMaterially reports whether HeapLiveBytes or
+// HeapReleasedBytes moved by at least RuntimeMemoryMinChangePercent (>=10%) or
+// RuntimeMemoryMinChangeBytes (>=32 MiB) relative to prev. Cumulative
+// TotalAllocBytes is intentionally excluded so routine allocation churn does
+// not emit runtime.memory on every job; per-job allocations remain on lane job
+// reports.
 func RuntimeMemoryChangedMaterially(prev, curr RuntimeMemorySample) bool {
-	return materialUint64Change(prev.TotalAllocBytes, curr.TotalAllocBytes) ||
-		materialUint64Change(prev.HeapLiveBytes, curr.HeapLiveBytes) ||
+	return materialUint64Change(prev.HeapLiveBytes, curr.HeapLiveBytes) ||
 		materialUint64Change(prev.HeapReleasedBytes, curr.HeapReleasedBytes)
 }
 

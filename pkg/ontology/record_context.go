@@ -34,6 +34,9 @@ func (p *PreparedDocument) recordTitle(record *recordProjection) string {
 // ApplyIndexedRecordContext restores composition-dependent logical IDs for a
 // captured indexed generation. The caller verifies provider/source freshness.
 func (p *PreparedDocument) ApplyIndexedRecordContext(rows []readmodel.NodeRow) error {
+	if p == nil {
+		return nil
+	}
 	for _, row := range rows {
 		if row.RecordJSON == "" || row.SchemaHash != p.schema.Hash || row.NotePath != p.root.NotePath.String() {
 			continue
@@ -58,9 +61,15 @@ func (p *PreparedDocument) ApplyIndexedRecordContext(rows []readmodel.NodeRow) e
 		if context.Binding != current.Binding || context.Space != current.Space || context.LogicalKind != current.LogicalKind || context.Positional != current.Positional || context.LogicalKey == "" {
 			return fmt.Errorf("record_context_invalid: binding identity differs")
 		}
+		p.ensureMutableBinding()
+		record = p.recordByID[ref.NodeID][0]
 		record.identity = context
 		record.projection.sourceTitle = p.recordTitle(record)
 	}
+	if !p.hasValidRecords() && !p.hasRecordReferenceDiagnostics() {
+		return nil
+	}
+	p.ensureMutableBinding()
 	var candidates []recordReferenceCandidate
 	for _, record := range p.records {
 		if record.valid {

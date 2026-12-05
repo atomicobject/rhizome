@@ -9,10 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 )
-
-var structuredLinkContentDigestCount atomic.Int64
 
 type sealHasher struct {
 	h   hash.Hash
@@ -97,7 +94,6 @@ func (s *sealHasher) writeStructuredLink(link StructuredLink) {
 }
 
 func (s *sealHasher) contentDigest(content string) [sha256.Size]byte {
-	structuredLinkContentDigestCount.Add(1)
 	s.reset()
 	s.writeRawString(content)
 	var out [sha256.Size]byte

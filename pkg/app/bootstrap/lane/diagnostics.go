@@ -35,7 +35,6 @@ func (h *jobHandle) admitDiagnostics(ctx context.Context, trigger string) {
 	h.collector = indexingperf.New()
 	h.diagnosticCtx = indexingperf.WithCollector(h.diagnosticCtx, h.collector)
 	h.finishTotal = indexingperf.StartSpan(indexingperf.WithPhase(h.diagnosticCtx, "total"), "total")
-	h.startMemory = h.sampleMemory()
 	h.trigger = trigger
 	h.diagnosticEvent(slog.LevelInfo, "job.admitted", slog.String("trigger", trigger))
 }

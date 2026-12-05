@@ -9,7 +9,7 @@ func validateEmbeddedProjectionFields(snapshot *DocumentSnapshot, schema *ontosc
 	if snapshot == nil || schema == nil || root == nil {
 		return nil
 	}
-	prepared, err := prepareMarkdownSnapshot(snapshot, schema)
+	prepared, err := sharedPreparedMarkdownSnapshot(snapshot, schema)
 	if err != nil {
 		return []ValidationIssue{{Code: "projection_failed", NotePath: snapshot.NotePath, Message: err.Error()}}
 	}

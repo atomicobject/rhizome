@@ -86,25 +86,41 @@ func TestRuntimeMemoryChangedMaterially(t *testing.T) {
 			want: true,
 		},
 		{
-			name: "exact 10 percent increase in total allocs",
+			name: "allocation-only 10 percent increase does not trigger",
 			prev: base,
 			curr: RuntimeMemorySample{
 				TotalAllocBytes:   110 * mib,
 				HeapLiveBytes:     base.HeapLiveBytes,
 				HeapReleasedBytes: base.HeapReleasedBytes,
 			},
-			want: true,
+			want: false,
+		},
+		{
+			name: "allocation-only 64 MiB jump does not trigger",
+			prev: base,
+			curr: RuntimeMemorySample{
+				TotalAllocBytes:   base.TotalAllocBytes + 64*mib,
+				HeapLiveBytes:     base.HeapLiveBytes,
+				HeapReleasedBytes: base.HeapReleasedBytes,
+			},
+			want: false,
 		},
 		{
 			name: "31 MiB on 500 MiB baseline stays below both thresholds",
 			prev: RuntimeMemorySample{TotalAllocBytes: 500 * mib, HeapLiveBytes: 500 * mib, HeapReleasedBytes: 500 * mib},
-			curr: RuntimeMemorySample{TotalAllocBytes: 531 * mib, HeapLiveBytes: 531 * mib, HeapReleasedBytes: 531 * mib},
+			curr: RuntimeMemorySample{TotalAllocBytes: 600 * mib, HeapLiveBytes: 531 * mib, HeapReleasedBytes: 531 * mib},
 			want: false,
 		},
 		{
-			name: "32 MiB jump on 500 MiB baseline crosses absolute threshold",
+			name: "32 MiB live heap jump on 500 MiB baseline crosses absolute threshold",
 			prev: RuntimeMemorySample{TotalAllocBytes: 500 * mib, HeapLiveBytes: 500 * mib, HeapReleasedBytes: 500 * mib},
-			curr: RuntimeMemorySample{TotalAllocBytes: 532 * mib, HeapLiveBytes: 500 * mib, HeapReleasedBytes: 500 * mib},
+			curr: RuntimeMemorySample{TotalAllocBytes: 500 * mib, HeapLiveBytes: 532 * mib, HeapReleasedBytes: 500 * mib},
+			want: true,
+		},
+		{
+			name: "32 MiB released heap jump on 500 MiB baseline crosses absolute threshold",
+			prev: RuntimeMemorySample{TotalAllocBytes: 500 * mib, HeapLiveBytes: 500 * mib, HeapReleasedBytes: 500 * mib},
+			curr: RuntimeMemorySample{TotalAllocBytes: 500 * mib, HeapLiveBytes: 500 * mib, HeapReleasedBytes: 532 * mib},
 			want: true,
 		},
 		{
@@ -121,8 +137,8 @@ func TestRuntimeMemoryChangedMaterially(t *testing.T) {
 		},
 		{
 			name: "max uint64 does not overflow",
-			prev: RuntimeMemorySample{TotalAllocBytes: math.MaxUint64, HeapLiveBytes: 50 * mib, HeapReleasedBytes: 20 * mib},
-			curr: RuntimeMemorySample{TotalAllocBytes: math.MaxUint64 - 1, HeapLiveBytes: 50 * mib, HeapReleasedBytes: 20 * mib},
+			prev: RuntimeMemorySample{TotalAllocBytes: math.MaxUint64, HeapLiveBytes: math.MaxUint64, HeapReleasedBytes: 20 * mib},
+			curr: RuntimeMemorySample{TotalAllocBytes: math.MaxUint64, HeapLiveBytes: math.MaxUint64 - 1, HeapReleasedBytes: 20 * mib},
 			want: false,
 		},
 	}
@@ -154,9 +170,13 @@ func TestRecorderRecordRuntimeMemoryThresholdAndGuards(t *testing.T) {
 	s2 := RuntimeMemorySample{TotalAllocBytes: 106 * mib, HeapLiveBytes: 56 * mib, HeapReleasedBytes: 10 * mib}
 	require.True(t, r.RecordRuntimeMemory(t.Context(), s2, slog.String("source", "job-2")))
 
-	// Large absolute allocation jump (+32 MiB on a large total) emits an event.
-	s3 := RuntimeMemorySample{TotalAllocBytes: 138 * mib, HeapLiveBytes: 56 * mib, HeapReleasedBytes: 10 * mib}
-	require.True(t, r.RecordRuntimeMemory(t.Context(), s3, slog.String("source", "job-3")))
+	// Allocation-only jump (+64 MiB with unchanged live/released heap) does NOT emit.
+	s3 := RuntimeMemorySample{TotalAllocBytes: 170 * mib, HeapLiveBytes: 56 * mib, HeapReleasedBytes: 10 * mib}
+	require.False(t, r.RecordRuntimeMemory(t.Context(), s3, slog.String("source", "job-3")))
+
+	// Material released-heap jump (+20%) emits an event carrying accumulated allocs since s2.
+	s4 := RuntimeMemorySample{TotalAllocBytes: 174 * mib, HeapLiveBytes: 56 * mib, HeapReleasedBytes: 12 * mib}
+	require.True(t, r.RecordRuntimeMemory(t.Context(), s4, slog.String("source", "job-4")))
 
 	result, err := ReadEvents(root, Filter{Subsystem: "runtime"})
 	require.NoError(t, err)
@@ -173,7 +193,7 @@ func TestRecorderRecordRuntimeMemoryThresholdAndGuards(t *testing.T) {
 
 	require.Equal(t, RuntimeMemoryEventName, result.Events[2].Name)
 	require.NoError(t, json.Unmarshal(result.Events[2].Metrics, &m2))
-	require.Equal(t, RuntimeMemoryMetrics{AllocBytes: 32 * mib, HeapLiveBytes: 56 * mib, HeapReleasedBytes: 10 * mib}, m2)
+	require.Equal(t, RuntimeMemoryMetrics{AllocBytes: 68 * mib, HeapLiveBytes: 56 * mib, HeapReleasedBytes: 12 * mib}, m2)
 
 	// Warn-only or disabled recorders do not emit runtime.memory events.
 	warnRoot := t.TempDir()

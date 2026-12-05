@@ -18,14 +18,21 @@ func ProjectDocumentNodesFromSnapshot(snapshot *DocumentSnapshot, schema *ontosc
 	if schema == nil {
 		return nil, fmt.Errorf("ontology schema is required")
 	}
-	prepared, err := prepareMarkdownSnapshot(snapshot, schema)
+	prepared, err := sharedPreparedMarkdownSnapshot(snapshot, schema)
 	if err != nil {
 		return nil, err
 	}
 	if prepared.markdown == nil {
 		return nil, fmt.Errorf("document snapshot has no markdown resolver")
 	}
-	return projectDocumentNodesWithResolver(snapshot, schema, prepared.markdown)
+	nodes, err := projectDocumentNodesWithResolver(snapshot, schema, prepared.markdown)
+	if err != nil {
+		return nil, err
+	}
+	if prepared.immutable && prepared.hasMutableRecordState() && len(nodes) > 0 && nodes[0] != nil {
+		nodes[0].Prepared = prepared.cloneHandle()
+	}
+	return nodes, nil
 }
 
 // ProjectDocumentNodesFromSnapshotAsSelectorType projects a document whose

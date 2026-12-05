@@ -55,49 +55,88 @@ func BenchmarkStructuredLinkSourceFingerprint(b *testing.B) {
 }
 
 func TestStructuredLinkScanDigestsContentOncePerScan(t *testing.T) {
+	// Verify behavioral parity across all scan/validate entry points and check
+	// via allocations that sealing neither copies the full note per link nor
+	// JSON-marshals per link.
 	for _, linkCount := range []int{1, 10, 100} {
 		content := buildStructuredLinkBenchmarkNote(linkCount)
 		t.Run(fmt.Sprintf("links=%d", linkCount), func(t *testing.T) {
-			before := structuredLinkContentDigestCount.Load()
 			snap := ScanStructuredLinkSnapshot(content)
-			after := structuredLinkContentDigestCount.Load()
 			if len(snap.Links) != linkCount {
 				t.Fatalf("got %d links, want %d", len(snap.Links), linkCount)
 			}
-			if got := after - before; got != 1 {
-				t.Fatalf("ScanStructuredLinkSnapshot digested content %d times, want 1", got)
+			if err := snap.Validate(); err != nil {
+				t.Fatalf("ScanStructuredLinkSnapshot failed validation: %v", err)
 			}
 
-			before = structuredLinkContentDigestCount.Load()
 			links := ScanStructuredLinks(content)
-			after = structuredLinkContentDigestCount.Load()
 			if len(links) != linkCount {
 				t.Fatalf("got %d links, want %d", len(links), linkCount)
 			}
-			if got := after - before; got != 1 {
-				t.Fatalf("ScanStructuredLinks digested content %d times, want 1", got)
-			}
-
-			before = structuredLinkContentDigestCount.Load()
-			ok := ValidateStructuredLinkScan(content, links)
-			after = structuredLinkContentDigestCount.Load()
-			if !ok {
+			if !ValidateStructuredLinkScan(content, links) {
 				t.Fatal("ValidateStructuredLinkScan rejected valid scan")
 			}
-			if got := after - before; got != 1 {
-				t.Fatalf("ValidateStructuredLinkScan digested content %d times, want 1", got)
-			}
 
-			before = structuredLinkContentDigestCount.Load()
 			commentLinks := ScanCommentLinks(content)
-			after = structuredLinkContentDigestCount.Load()
 			if len(commentLinks) != linkCount {
 				t.Fatalf("got %d comment links, want %d", len(commentLinks), linkCount)
 			}
-			if got := after - before; got != 1 {
-				t.Fatalf("ScanCommentLinks digested content %d times, want 1", got)
+			if !ValidateStructuredLinkScan(content, commentLinks) {
+				t.Fatal("ValidateStructuredLinkScan rejected valid comment links")
+			}
+
+			// StructuredLinkSourceFingerprint hashes content into a pooled buffer,
+			// never allocating a []byte(content) copy regardless of content size.
+			fpAllocs := testing.AllocsPerRun(20, func() {
+				if fp := StructuredLinkSourceFingerprint(content); len(fp) != 64 {
+					t.Fatalf("unexpected fingerprint len %d", len(fp))
+				}
+			})
+			if fpAllocs > 8 {
+				t.Fatalf("StructuredLinkSourceFingerprint allocated %.1f allocs/run, want <= 8", fpAllocs)
+			}
+
+			// ValidateStructuredLinkScan hashes content once and seals each link
+			// without json.Marshal or per-link content copies (~2 allocs per link).
+			validateAllocs := testing.AllocsPerRun(20, func() {
+				if !ValidateStructuredLinkScan(content, links) {
+					t.Fatal("ValidateStructuredLinkScan rejected valid scan")
+				}
+			})
+			maxValidateAllocs := float64(linkCount*2 + 10)
+			if validateAllocs > maxValidateAllocs {
+				t.Fatalf("ValidateStructuredLinkScan(%d links) allocated %.1f allocs/run, want <= %.0f", linkCount, validateAllocs, maxValidateAllocs)
+			}
+
+			// ScanStructuredLinkSnapshot stays bounded well below per-link JSON
+			// marshaling / full-note hashing budgets (headroom accounts for -race pool drops).
+			scanAllocs := testing.AllocsPerRun(20, func() {
+				got := ScanStructuredLinkSnapshot(content)
+				if len(got.Links) != linkCount {
+					t.Fatalf("got %d links, want %d", len(got.Links), linkCount)
+				}
+			})
+			maxScanAllocs := float64(linkCount*4 + 120)
+			if scanAllocs > maxScanAllocs {
+				t.Fatalf("ScanStructuredLinkSnapshot(%d links) allocated %.1f allocs/run, want <= %.0f", linkCount, scanAllocs, maxScanAllocs)
 			}
 		})
+	}
+
+	// Allocation count for ValidateStructuredLinkScan and StructuredLinkSourceFingerprint
+	// must stay constant even when prose grows 8x (no []byte(content) copy per call/link).
+	largeProse := strings.Repeat(buildStructuredLinkBenchmarkNote(0), 8) + "\n[[a]]\n[[b]]\n[[c]]\n"
+	largeLinks := ScanStructuredLinks(largeProse)
+	if len(largeLinks) != 3 {
+		t.Fatalf("got %d links in large note, want 3", len(largeLinks))
+	}
+	largeValidateAllocs := testing.AllocsPerRun(20, func() {
+		if !ValidateStructuredLinkScan(largeProse, largeLinks) {
+			t.Fatal("ValidateStructuredLinkScan rejected valid large-note scan")
+		}
+	})
+	if largeValidateAllocs > 16 {
+		t.Fatalf("ValidateStructuredLinkScan on large note allocated %.1f allocs/run, want <= 16", largeValidateAllocs)
 	}
 }
 

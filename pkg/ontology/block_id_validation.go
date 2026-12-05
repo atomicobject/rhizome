@@ -21,7 +21,7 @@ func ValidateEmbeddedBlockIDs(snapshot *DocumentSnapshot, schema *ontoschema.Sch
 	if snapshot == nil || schema == nil {
 		return nil
 	}
-	prepared, err := prepareMarkdownSnapshot(snapshot, schema)
+	prepared, err := sharedPreparedMarkdownSnapshot(snapshot, schema)
 	if err != nil || prepared == nil || prepared.markdown == nil {
 		return nil
 	}

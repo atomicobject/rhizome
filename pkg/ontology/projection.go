@@ -7,7 +7,6 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
@@ -95,12 +94,10 @@ type preparedSchemaKey struct {
 // for a DocumentSnapshot. Stored behind a pointer so shallow copies (such as
 // edit-session fingerprint overrides) never copy a mutex value.
 type documentSnapshotMemo struct {
-	mu           sync.Mutex
-	root         *RootDocumentSnapshot
-	preparedKey  preparedSchemaKey
-	prepared     *PreparedDocument
-	preparedMore map[preparedSchemaKey]*PreparedDocument
-	prepareCount atomic.Int64
+	mu          sync.Mutex
+	root        *RootDocumentSnapshot
+	preparedKey preparedSchemaKey
+	prepared    *PreparedDocument
 }
 
 // DocumentSnapshot preserves the raw markdown plus the syntax ranges needed to
@@ -273,7 +270,7 @@ func ProjectNodeFromSnapshot(snapshot *DocumentSnapshot, schema *ontoschema.Sche
 	if schema == nil {
 		return nil, fmt.Errorf("ontology schema is required")
 	}
-	prepared, err := prepareMarkdownSnapshot(snapshot, schema)
+	prepared, err := preparedForSnapshotRead(snapshot, schema)
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +288,7 @@ func ProjectBoundNodeFromSnapshot(snapshot *DocumentSnapshot, schema *ontoschema
 	if schema == nil {
 		return nil, fmt.Errorf("ontology schema is required")
 	}
-	prepared, err := prepareMarkdownSnapshot(snapshot, schema)
+	prepared, err := preparedForSnapshotRead(snapshot, schema)
 	if err != nil {
 		return nil, err
 	}
@@ -307,7 +304,7 @@ func ProjectNodesFromSnapshot(snapshot *DocumentSnapshot, schema *ontoschema.Sch
 	if schema == nil {
 		return nil, fmt.Errorf("ontology schema is required")
 	}
-	prepared, err := prepareMarkdownSnapshot(snapshot, schema)
+	prepared, err := preparedForSnapshotRead(snapshot, schema)
 	if err != nil {
 		return nil, err
 	}
@@ -331,7 +328,7 @@ func GlobalSourceNodeRefsFromSnapshot(snapshot *DocumentSnapshot, schema *ontosc
 	if schema == nil {
 		return nil, fmt.Errorf("ontology schema is required")
 	}
-	prepared, err := prepareMarkdownSnapshot(snapshot, schema)
+	prepared, err := sharedPreparedMarkdownSnapshot(snapshot, schema)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +365,7 @@ func SemanticParentRef(snapshot *DocumentSnapshot, schema *ontoschema.Schema, re
 	if schema == nil {
 		return NodeRef{}, false, fmt.Errorf("ontology schema is required")
 	}
-	prepared, err := prepareMarkdownSnapshot(snapshot, schema)
+	prepared, err := sharedPreparedMarkdownSnapshot(snapshot, schema)
 	if err != nil {
 		return NodeRef{}, false, err
 	}

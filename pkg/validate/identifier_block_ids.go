@@ -12,12 +12,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology"
 )
 
-// prepareIdentifierBlockIDDocument is a package-private seam so tests can
-// count document preparations per note during identifier block-id migration.
-var prepareIdentifierBlockIDDocument = func(snapshot *ontology.DocumentSnapshot, schema *ontoschema.Schema) (*ontology.PreparedDocument, error) {
-	return snapshot.Prepare(schema)
-}
-
 type identifierBlockIDMigration struct {
 	notePath   string
 	nodeID     string
@@ -67,7 +61,7 @@ func RunIdentifierBlockIDMigration(ctx context.Context, runCtx RunContext, runti
 		if err != nil || snapshot == nil || len(snapshot.Sections) == 0 {
 			continue
 		}
-		prepared, err := prepareIdentifierBlockIDDocument(snapshot, runtime.Schema)
+		prepared, err := snapshot.Prepare(runtime.Schema)
 		if err != nil || prepared == nil {
 			continue
 		}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -129,10 +130,28 @@ func TestDiagnosticLaneRuntimeMemoryEventThreshold(t *testing.T) {
 	runStep(diagnostics.RuntimeMemorySample{TotalAllocBytes: 100 * laneMiB, HeapLiveBytes: 50 * laneMiB, HeapReleasedBytes: 10 * laneMiB})
 	// Job 2 changes <10% and <32 MiB -> no new runtime.memory event.
 	runStep(diagnostics.RuntimeMemorySample{TotalAllocBytes: 102 * laneMiB, HeapLiveBytes: 51 * laneMiB, HeapReleasedBytes: 10 * laneMiB})
-	// Job 3 jumps live heap by +12% (50 -> 56 MiB) -> emits runtime.memory event #2.
-	runStep(diagnostics.RuntimeMemorySample{TotalAllocBytes: 103 * laneMiB, HeapLiveBytes: 56 * laneMiB, HeapReleasedBytes: 10 * laneMiB})
-	// Job 4 is unchanged -> no new runtime.memory event.
-	runStep(diagnostics.RuntimeMemorySample{TotalAllocBytes: 103 * laneMiB, HeapLiveBytes: 56 * laneMiB, HeapReleasedBytes: 10 * laneMiB})
+	// Job 3 has a large allocation-only jump (+64 MiB) with unchanged live/released heap ->
+	// job report still carries per-job AllocBytes, but no runtime.memory event is emitted.
+	allocOnlyHandle, _, err := executor.Submit(ctx, Request{
+		Kind:    KindExplicitIndex,
+		Trigger: "alloc-only",
+		Run: func(context.Context, *indexlock.Lease, Reporter) error {
+			mu.Lock()
+			current = diagnostics.RuntimeMemorySample{TotalAllocBytes: 166 * laneMiB, HeapLiveBytes: 51 * laneMiB, HeapReleasedBytes: 10 * laneMiB}
+			mu.Unlock()
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	<-allocOnlyHandle.Done()
+	require.NoError(t, allocOnlyHandle.Err())
+	allocReport := diagnosticReportFor(t, diagnosticReports(t, root), allocOnlyHandle)
+	require.NotNil(t, allocReport.Memory)
+	require.Equal(t, 64*laneMiB, allocReport.Memory.AllocBytes)
+	// Job 4 jumps live heap by +12% (50 -> 56 MiB) -> emits runtime.memory event #2.
+	runStep(diagnostics.RuntimeMemorySample{TotalAllocBytes: 167 * laneMiB, HeapLiveBytes: 56 * laneMiB, HeapReleasedBytes: 10 * laneMiB})
+	// Job 5 is unchanged -> no new runtime.memory event.
+	runStep(diagnostics.RuntimeMemorySample{TotalAllocBytes: 167 * laneMiB, HeapLiveBytes: 56 * laneMiB, HeapReleasedBytes: 10 * laneMiB})
 
 	events, err := diagnostics.ReadEvents(root, diagnostics.Filter{Subsystem: "runtime", Limit: 100})
 	require.NoError(t, err)
@@ -148,11 +167,12 @@ func TestDiagnosticLaneRuntimeMemoryEventThreshold(t *testing.T) {
 	require.NoError(t, json.Unmarshal(memEvents[0].Metrics, &first))
 	require.NoError(t, json.Unmarshal(memEvents[1].Metrics, &second))
 	require.Equal(t, diagnostics.RuntimeMemoryMetrics{AllocBytes: 100 * laneMiB, HeapLiveBytes: 50 * laneMiB, HeapReleasedBytes: 10 * laneMiB}, first)
-	require.Equal(t, diagnostics.RuntimeMemoryMetrics{AllocBytes: 3 * laneMiB, HeapLiveBytes: 56 * laneMiB, HeapReleasedBytes: 10 * laneMiB}, second)
+	require.Equal(t, diagnostics.RuntimeMemoryMetrics{AllocBytes: 67 * laneMiB, HeapLiveBytes: 56 * laneMiB, HeapReleasedBytes: 10 * laneMiB}, second)
 }
 
 func TestDiagnosticLaneQueuedCanceledJobHasZeroAllocDeltaAndNoMemoryEvent(t *testing.T) {
 	var mu sync.Mutex
+	var reads atomic.Int64
 	current := diagnostics.RuntimeMemorySample{
 		TotalAllocBytes:   200 * laneMiB,
 		HeapLiveBytes:     60 * laneMiB,
@@ -161,6 +181,7 @@ func TestDiagnosticLaneQueuedCanceledJobHasZeroAllocDeltaAndNoMemoryEvent(t *tes
 	executor, ctx, root := diagnosticLane(t, func(opts *Options) {
 		opts.checkPriority = func() bool { return true }
 		opts.readMemory = func() diagnostics.RuntimeMemorySample {
+			reads.Add(1)
 			mu.Lock()
 			defer mu.Unlock()
 			return current
@@ -169,6 +190,7 @@ func TestDiagnosticLaneQueuedCanceledJobHasZeroAllocDeltaAndNoMemoryEvent(t *tes
 
 	handle, _, err := executor.Submit(ctx, Request{Kind: KindWatcherBatch})
 	require.NoError(t, err)
+	require.Zero(t, reads.Load(), "queue admission must not sample runtime memory before the job starts")
 	// Simulate unrelated process allocations while the job was waiting in queue.
 	mu.Lock()
 	current.TotalAllocBytes = 250 * laneMiB
@@ -180,6 +202,7 @@ func TestDiagnosticLaneQueuedCanceledJobHasZeroAllocDeltaAndNoMemoryEvent(t *tes
 		t.Fatal("queued cancel did not complete")
 	}
 
+	require.EqualValues(t, 1, reads.Load(), "canceled queued job should sample memory only once when publishing its report")
 	report := diagnosticReportFor(t, diagnosticReports(t, root), handle)
 	require.NotNil(t, report.Memory)
 	require.Zero(t, report.Memory.AllocBytes, "a job that never ran must not attribute queue-wait allocations to itself")
