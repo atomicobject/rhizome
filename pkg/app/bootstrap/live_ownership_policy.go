@@ -2,11 +2,14 @@ package bootstrap
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
@@ -53,6 +56,7 @@ func (rt *LiveRuntime) publishOwnershipConfiguration(definition obsidian.VaultDe
 		return nil, err
 	}
 	if hub := rt.hub.Load(); hub != nil {
+		hub.SetIndexPaths(liveIndexPaths(resolved))
 		hub.ReplaceUserExcludes(definition.Excludes)
 	}
 	service := rt.codeAnchorSvc.Load()
@@ -188,15 +192,75 @@ func liveCacheSelectionPolicy(vaultDef obsidian.VaultDefinition, runtime notefor
 		selection, err := selector.SelectCached(paths.RelPath(path), links)
 		return err == nil && selection.Owner == notediscovery.Note && runtime.CanProject(selection.Provider)
 	}
+	ignoreDigest := cache.SelectionIgnoreDigest(vaultDef.BasePath(), vaultDef.Excludes)
 	policy := cache.SelectionPolicy{
 		UserExcludes: vaultDef.Excludes,
 		Admit:        func(path paths.NotePath) bool { return admit(path, nil) },
 		AdmitForRead: admit,
+		Key:          liveCacheSelectionPolicyKey(vaultDef, runtime, codeCfg, roots, ignoreDigest),
+		IgnoreDigest: ignoreDigest,
 	}
 	if vaultDef.IsCollection() {
 		policy.DiscoverFiles = func() ([]string, error) { return obsidian.DiscoverFiles(vaultDef) }
 	}
 	return policy, nil
+}
+
+func liveCacheSelectionPolicyKey(vaultDef obsidian.VaultDefinition, runtime noteformat.Runtime, codeCfg codeanchor.Config, roots []paths.AbsPath, ignoreDigest string) string {
+	sum := sha256.New()
+	writePart := func(s string) {
+		_, _ = sum.Write([]byte(strconv.Itoa(len(s))))
+		_, _ = sum.Write([]byte{':'})
+		_, _ = sum.Write([]byte(s))
+		_, _ = sum.Write([]byte{0})
+	}
+	basePath := filepath.Clean(vaultDef.BasePath())
+	writePart("v1")
+	writePart(basePath)
+	writePart(strconv.FormatBool(vaultDef.IsCollection()))
+	writePart(strconv.Itoa(len(vaultDef.Includes)))
+	for _, pattern := range vaultDef.Includes {
+		writePart(pattern)
+	}
+	writePart(strconv.Itoa(len(vaultDef.Excludes)))
+	for _, pattern := range vaultDef.Excludes {
+		writePart(pattern)
+	}
+	writePart(strconv.Itoa(len(roots)))
+	for _, root := range roots {
+		writePart(root.String())
+	}
+	writePart(strconv.FormatBool(codeCfg.AutomaticScope))
+	disabled := make([]string, 0, len(codeCfg.DisabledLanguages))
+	for _, lang := range codeCfg.DisabledLanguages {
+		disabled = append(disabled, string(lang))
+	}
+	sort.Strings(disabled)
+	writePart(strconv.Itoa(len(disabled)))
+	for _, lang := range disabled {
+		writePart(lang)
+	}
+	registry := runtime.Registry()
+	ids := registry.IDs()
+	writePart(strconv.Itoa(len(ids)))
+	for _, id := range ids {
+		provider, ok := registry.Provider(id)
+		if !ok {
+			continue
+		}
+		desc := provider.Descriptor()
+		writePart(string(desc.ID))
+		writePart(desc.ProviderVersion)
+		writePart(desc.ProjectionVersion)
+		writePart(string(desc.OwnershipPolicy))
+		writePart(strconv.FormatBool(runtime.CanProject(desc.ID)))
+		writePart(strconv.Itoa(len(desc.Extensions)))
+		for _, ext := range desc.Extensions {
+			writePart(ext)
+		}
+	}
+	writePart(ignoreDigest)
+	return hex.EncodeToString(sum.Sum(nil))
 }
 
 func liveCodeRoots(vaultPath string, codeCfg codeanchor.Config) []paths.AbsPath {
@@ -230,31 +294,37 @@ func liveCodeRoots(vaultPath string, codeCfg codeanchor.Config) []paths.AbsPath 
 }
 
 func (w *unifiedSemanticWatcher) reloadOwnershipSelection() error {
+	_, err := w.reloadOwnershipSelectionWithDigest()
+	return err
+}
+
+func (w *unifiedSemanticWatcher) reloadOwnershipSelectionWithDigest() (string, error) {
 	resolved, err := repoconfig.Load(w.vaultPath)
 	if err != nil {
-		return fmt.Errorf("reload configuration: %w", err)
+		return "", fmt.Errorf("reload configuration: %w", err)
 	}
 	updated := definitionForConfiguration(w.vaultPath, w.vaultDef, resolved)
 	codeCfg := resolved.Code
 	policy, err := liveCacheSelectionPolicy(updated, w.noteRuntime, codeCfg)
 	if err != nil {
-		return fmt.Errorf("compile cache ownership selection: %w", err)
+		return "", fmt.Errorf("compile cache ownership selection: %w", err)
 	}
 	if w.configuration != nil {
 		if err := validateLiveResourceConfiguration(*w.configuration, resolved); err != nil {
-			return err
+			return "", err
 		}
 	}
 	if w.onConfigurationChanged != nil {
 		service, err := w.onConfigurationChanged(updated, resolved, policy)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if service != nil {
 			w.noteSvc = service
 		}
 	} else {
 		if w.watchHub != nil {
+			w.watchHub.SetIndexPaths(liveIndexPaths(resolved))
 			w.watchHub.ReplaceUserExcludes(updated.Excludes)
 		}
 		w.cacheService.ReplaceSelectionPolicy(policy)
@@ -262,8 +332,9 @@ func (w *unifiedSemanticWatcher) reloadOwnershipSelection() error {
 	w.vaultDef = updated
 	w.codeCfg = codeCfg
 	w.configuration = &resolved
+	w.setWatcherPathPolicy(updated, &resolved)
 
-	return nil
+	return policy.IgnoreDigest, nil
 }
 
 func (w *unifiedSemanticWatcher) refreshOntologySelection() error {
@@ -302,6 +373,7 @@ func (w *unifiedSemanticWatcher) refreshOntologySelection() error {
 		w.cacheService.ReplaceSelectionPolicy(policy)
 	}
 	w.vaultDef = updated
+	w.setWatcherPathPolicy(updated, &resolved)
 	return nil
 }
 

@@ -48,9 +48,10 @@ type Service struct {
 	version uint64 // monotonic counter, bumped on changes
 
 	// Selection is the provider-authorized boundary for this Markdown cache.
-	selection        SelectionPolicy
-	selectionVersion uint64
-	noteRuntime      *noteformat.Runtime
+	selection             SelectionPolicy
+	selectionVersion      uint64
+	selectionIgnoreDigest string
+	noteRuntime           *noteformat.Runtime
 
 	// Code reference scanning (optional, for codebases with docs)
 	codeRefConfig *coderefs.Config        // nil if disabled
@@ -99,11 +100,13 @@ type FileDiscoveryFunc func() ([]string, error)
 
 // Options controls cache behavior.
 type Options struct {
-	DiscoverFiles FileDiscoveryFunc   // optional custom file discovery (for glob-based vaults)
-	AdmitNote     NoteAdmissionFunc   // optional provider-authorized note admission predicate
-	UserExcludes  []string            // user-specified exclude patterns (will be merged with .obsidianignore)
-	CodeRefConfig *coderefs.Config    // optional code reference scanning config (nil = disabled)
-	NoteRuntime   *noteformat.Runtime // optional provider projection runtime
+	DiscoverFiles         FileDiscoveryFunc   // optional custom file discovery (for glob-based vaults)
+	AdmitNote             NoteAdmissionFunc   // optional provider-authorized note admission predicate
+	UserExcludes          []string            // user-specified exclude patterns (will be merged with .obsidianignore)
+	SelectionKey          string              // optional deterministic key for SelectionPolicy equality checks
+	SelectionIgnoreDigest string              // optional precomputed SelectionIgnoreDigest matching SelectionKey
+	CodeRefConfig         *coderefs.Config    // optional code reference scanning config (nil = disabled)
+	NoteRuntime           *noteformat.Runtime // optional provider projection runtime
 }
 
 // CodeRefProvider exposes code reference data from the cache.
@@ -135,6 +138,10 @@ func NewService(vaultPath string, opts Options) (*Service, error) {
 		}
 	}
 
+	ignoreDigest := opts.SelectionIgnoreDigest
+	if ignoreDigest == "" {
+		ignoreDigest = SelectionIgnoreDigest(vaultPath, opts.UserExcludes)
+	}
 	lifetime, cancel := context.WithCancel(context.Background())
 	svc := &Service{
 		lifetime:  lifetime,
@@ -148,8 +155,11 @@ func NewService(vaultPath string, opts Options) (*Service, error) {
 			DiscoverFiles: opts.DiscoverFiles,
 			Admit:         opts.AdmitNote,
 			UserExcludes:  opts.UserExcludes,
+			Key:           opts.SelectionKey,
+			IgnoreDigest:  ignoreDigest,
 		}),
-		noteRuntime: opts.NoteRuntime,
+		selectionIgnoreDigest: ignoreDigest,
+		noteRuntime:           opts.NoteRuntime,
 	}
 
 	if opts.CodeRefConfig != nil && opts.CodeRefConfig.Enabled {

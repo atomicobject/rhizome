@@ -25,6 +25,21 @@ func (r *projectionResolver) stableSourceSpanFingerprint(span *MarkdownSourceSpa
 	if span == nil {
 		return ""
 	}
+	r.fingerprintMu.RLock()
+	fingerprint := r.sourceSpanFingerprintByID[span.ID]
+	r.fingerprintMu.RUnlock()
+	if fingerprint != "" {
+		return fingerprint
+	}
+	r.fingerprintMu.Lock()
+	defer r.fingerprintMu.Unlock()
+	return r.stableSourceSpanFingerprintLocked(span)
+}
+
+func (r *projectionResolver) stableSourceSpanFingerprintLocked(span *MarkdownSourceSpan) string {
+	if span == nil {
+		return ""
+	}
 	if fingerprint := r.sourceSpanFingerprintByID[span.ID]; fingerprint != "" {
 		return fingerprint
 	}
@@ -32,7 +47,7 @@ func (r *projectionResolver) stableSourceSpanFingerprint(span *MarkdownSourceSpa
 	if blockID := strings.TrimSpace(span.BlockID); blockID != "" {
 		fingerprint = "block:" + strings.TrimPrefix(blockID, "^")
 	} else {
-		fingerprint = r.unanchoredSourceSpanFingerprint(span)
+		fingerprint = r.unanchoredSourceSpanFingerprintLocked(span)
 	}
 	if r.sourceSpanFingerprintByID == nil {
 		r.sourceSpanFingerprintByID = make(map[string]string, len(r.snapshot.SourceSpans))
@@ -42,6 +57,14 @@ func (r *projectionResolver) stableSourceSpanFingerprint(span *MarkdownSourceSpa
 }
 
 func (r *projectionResolver) unanchoredSourceSpanFingerprint(span *MarkdownSourceSpan) string {
+	return r.computeUnanchoredSourceSpanFingerprint(span, r.stableSourceSpanFingerprint)
+}
+
+func (r *projectionResolver) unanchoredSourceSpanFingerprintLocked(span *MarkdownSourceSpan) string {
+	return r.computeUnanchoredSourceSpanFingerprint(span, r.stableSourceSpanFingerprintLocked)
+}
+
+func (r *projectionResolver) computeUnanchoredSourceSpanFingerprint(span *MarkdownSourceSpan, parentFingerprint func(*MarkdownSourceSpan) string) string {
 	if span == nil {
 		return ""
 	}
@@ -55,7 +78,7 @@ func (r *projectionResolver) unanchoredSourceSpanFingerprint(span *MarkdownSourc
 	parentPath := "root"
 	if parentID != "" {
 		if parent := r.snapshot.SourceSpansByID[parentID]; parent != nil {
-			parentPath = r.stableSourceSpanFingerprint(parent)
+			parentPath = parentFingerprint(parent)
 		}
 	}
 	ownRanges := sourceSpanOwnRanges(span)
@@ -69,8 +92,8 @@ func (r *projectionResolver) unanchoredSourceSpanFingerprint(span *MarkdownSourc
 }
 
 func (r *projectionResolver) sourceSpansForStructural(structural string) []*MarkdownSourceSpan {
-	if r.sourceSpansByStructural == nil {
-		r.sourceSpansByStructural = make(map[string][]*MarkdownSourceSpan, len(r.snapshot.SourceSpans))
+	r.sourceSpansOnce.Do(func() {
+		byStructural := make(map[string][]*MarkdownSourceSpan, len(r.snapshot.SourceSpans))
 		for _, span := range r.snapshot.SourceSpans {
 			if span == nil || span.Shape == ontoschema.EmbeddedSourceShapeSection {
 				continue
@@ -80,10 +103,11 @@ func (r *projectionResolver) sourceSpansForStructural(structural string) []*Mark
 				fingerprints = append(fingerprints, hashText(r.unanchoredSourceSpanFingerprint(span)))
 			}
 			for _, fingerprint := range fingerprints {
-				r.sourceSpansByStructural[fingerprint] = append(r.sourceSpansByStructural[fingerprint], span)
+				byStructural[fingerprint] = append(byStructural[fingerprint], span)
 			}
 		}
-	}
+		r.sourceSpansByStructural = byStructural
+	})
 	return r.sourceSpansByStructural[structural]
 }
 

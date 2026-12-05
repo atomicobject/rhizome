@@ -63,26 +63,31 @@ type LiveRuntime struct {
 	configGeneration configGeneration
 
 	// Context and options
-	ctx                 context.Context
-	cancelCtx           context.CancelFunc
-	debug               bool
-	skipCacheWarmup     bool
-	disableWatchHub     bool
-	forceFSNotify       bool
-	disableLeaderWork   bool
-	requirements        RuntimeRequirements
-	readOnlyCodeIndex   bool
-	disableSessionStore bool
-	sessionOnlyExisting bool
-	queryProvidersOnly  bool
+	ctx                    context.Context
+	cancelCtx              context.CancelFunc
+	debug                  bool
+	skipCacheWarmup        bool
+	disableWatchHub        bool
+	forceFSNotify          bool
+	disableLeaderWork      bool
+	requirements           RuntimeRequirements
+	readOnlyCodeIndex      bool
+	disableSessionStore    bool
+	sessionOnlyExisting    bool
+	queryProvidersOnly     bool
+	beforeWatcherSubscribe func(*LiveRuntime)
+	beforeAddWatchRoots    func()
+	watcherTickInterval    time.Duration
 
 	globalEventSink atomic.Value // stores GlobalEventSink
 
 	// Capability channels (closed when ready)
-	searchReady   chan struct{}
-	semanticReady chan struct{}
-	codeReady     chan struct{}
-	leaderCh      chan struct{}
+	searchReady         chan struct{}
+	semanticReady       chan struct{}
+	codeReady           chan struct{}
+	leaderCh            chan struct{}
+	watchRootsReady     chan struct{}
+	watchRootsReadyOnce sync.Once
 
 	// Capability errors (set if capability fails to initialize)
 	searchErr   atomic.Pointer[error]
@@ -235,6 +240,10 @@ type LiveOptions struct {
 	DisableSessionStore    bool                // do not expose a session-dedupe handle or own session cleanup
 	SessionOnlyExisting    bool                // open only the existing session-dedupe writer, without CodeIndex
 	QueryProvidersOnly     bool                // construct query embedders without opening or mutating embedding stores
+	GlobalEventSink        GlobalEventSink     // optional vault-wide freshness event sink installed before async startup
+	beforeWatcherSubscribe func(*LiveRuntime)
+	beforeAddWatchRoots    func()
+	watcherTickInterval    time.Duration
 }
 
 // OnElected runs synchronously after this process wins the vault and before any
@@ -269,7 +278,7 @@ func IndexedReadOnlyRuntimeOptions(opts LiveOptions) LiveOptions {
 func NewLiveRuntime(ctx context.Context, opts LiveOptions) (*LiveRuntime, error) {
 	ctx = vaultconfig.WithEnv(ctx, vaultconfig.FromContext(ctx))
 	runtimeCtx, cancel := context.WithCancel(ctx)
-	formats, noteMetadataIndexer, err := NewBuiltinNoteRuntime()
+	formats, noteMetadataIndexer, err := newLiveNoteRuntime()
 	if err != nil {
 		cancel()
 		return nil, err
@@ -287,11 +296,15 @@ func NewLiveRuntime(ctx context.Context, opts LiveOptions) (*LiveRuntime, error)
 		disableSessionStore:    opts.DisableSessionStore,
 		sessionOnlyExisting:    opts.SessionOnlyExisting,
 		queryProvidersOnly:     opts.QueryProvidersOnly,
+		beforeWatcherSubscribe: opts.beforeWatcherSubscribe,
+		beforeAddWatchRoots:    opts.beforeAddWatchRoots,
+		watcherTickInterval:    opts.watcherTickInterval,
 		beforeOwnershipRelease: opts.BeforeOwnershipRelease,
 		searchReady:            make(chan struct{}),
 		semanticReady:          make(chan struct{}),
 		codeReady:              make(chan struct{}),
 		leaderCh:               make(chan struct{}),
+		watchRootsReady:        make(chan struct{}),
 		noteMetadataIndexer:    noteMetadataIndexer,
 		noteFormats:            formats,
 		sessionReady:           make(chan struct{}),
@@ -344,6 +357,9 @@ func NewLiveRuntime(ctx context.Context, opts LiveOptions) (*LiveRuntime, error)
 		}
 	}
 
+	if opts.GlobalEventSink != nil {
+		rt.SetGlobalEventSink(opts.GlobalEventSink)
+	}
 	if opts.SessionOnlyExisting && !opts.DisableSessionStore {
 		rt.startWorker(rt.initSessionStoreOnly)
 	} else {

@@ -51,6 +51,7 @@ func runBackgroundIndex(ctx context.Context, lease *indexlock.Lease, noteMetadat
 		Vacuum:        false,
 		// Automatic catch-up never rewrites the user's config.yml.
 		SkipConfigPersistence: true,
+		AutomaticBootCatchUp:  true,
 	})
 
 	restoreLogs()

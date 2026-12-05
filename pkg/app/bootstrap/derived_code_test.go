@@ -139,6 +139,8 @@ func TestDerivedNoteEditEmbedsBeforeGlobalCodeTicket(t *testing.T) {
 	releaseProvider := shutdownRelease(t, provider.release)
 	w.noteSyncer = &embedindex.NoteSyncer{Index: index, Provider: provider, Intel: store, ChunkWriter: store, EmbeddingWriter: store, EmbeddingCache: store}
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# Note\nEdited content.\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "file0.go"), []byte("package example\nfunc F0() {}\nfunc F0Added() {}\n"), 0o600))
+	w.retainWatchEvents(map[string]cache.DirtyKind{"file0.go": cache.DirtyModified}, false)
 	c.MarkDirty("note.md", cache.DirtyModified)
 	batch = w.processOwnershipBatch()
 	watcherJobTerminal(t, batch)

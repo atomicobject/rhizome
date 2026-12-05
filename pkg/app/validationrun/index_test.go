@@ -175,7 +175,7 @@ func writeFixtureFiles(root string, files map[string]string) error {
 	}
 	return nil
 }
-func openTestStore(t *testing.T, root string) *semdb.Store {
+func openTestStore(t testing.TB, root string) *semdb.Store {
 	t.Helper()
 	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)

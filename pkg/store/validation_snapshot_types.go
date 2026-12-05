@@ -113,12 +113,15 @@ type ValidationCheckSnapshot struct {
 }
 
 type ValidationSnapshot struct {
-	IssueCodes            []string                   `json:"issueCodes"`
-	VaultIdentity         string                     `json:"vaultIdentity"`
-	Generation            int64                      `json:"generation"`
-	Scope                 string                     `json:"scope"`
-	SelectedChecks        []string                   `json:"selectedChecks"`
-	SchemaIdentity        string                     `json:"schemaIdentity,omitempty"`
+	IssueCodes     []string `json:"issueCodes"`
+	VaultIdentity  string   `json:"vaultIdentity"`
+	Generation     int64    `json:"generation"`
+	Scope          string   `json:"scope"`
+	SelectedChecks []string `json:"selectedChecks"`
+	SchemaIdentity string   `json:"schemaIdentity,omitempty"`
+	// ConfigIdentity holds the unified validation input fingerprint digest
+	// covering build/checker version, effective checks and config, schema state,
+	// note content state, code-index revision, and internal files validation reads.
 	ConfigIdentity        string                     `json:"configIdentity,omitempty"`
 	InputRevision         string                     `json:"inputRevision,omitempty"`
 	StartedAt             int64                      `json:"startedAt"`

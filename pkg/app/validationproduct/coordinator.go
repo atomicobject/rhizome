@@ -18,47 +18,65 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
-var ErrRefreshSuperseded = errors.New("validation refresh superseded")
+var (
+	ErrRefreshSuperseded       = errors.New("validation refresh superseded")
+	ErrValidationInputsChanged = validationrun.ErrValidationInputsChanged
+)
 
 type RefreshRun func(context.Context) (AuthoritativeRun, error)
 
 type RefreshCoordinatorOptions struct {
 	Context       context.Context
 	Store         *semdb.Store
+	StoreFunc     func() *semdb.Store
 	VaultDef      obsidian.VaultDefinition
+	VaultDefFunc  func() obsidian.VaultDefinition
 	NoteMetadata  notemeta.Indexer
 	RepairStore   *validate.RepairReviewStore
 	Run           RefreshRun
 	MaxIssues     int
 	SkillOverlays func() (skilloverlay.Manifest, error)
 	ApplyOptions  validate.ApplyOptions
+	// BuildVersion overrides validationrun.DefaultBuildVersion when non-empty (for tests).
+	BuildVersion string
 }
 
 type validationAuthority struct {
-	generation int64
-	snapshot   semdb.ValidationSnapshot
-	run        AuthoritativeRun
+	generation  int64
+	snapshot    semdb.ValidationSnapshot
+	run         AuthoritativeRun
+	reboundPlan bool
 }
 
 // RefreshCoordinator serializes publication identity while allowing a newer
 // request to cancel and supersede an older validation run.
 type RefreshCoordinator struct {
-	ctx          context.Context
-	store        *semdb.Store
-	vaultDef     obsidian.VaultDefinition
-	repairStore  *validate.RepairReviewStore
-	run          RefreshRun
-	applyOptions validate.ApplyOptions
+	ctx           context.Context
+	store         *semdb.Store
+	storeFunc     func() *semdb.Store
+	vaultDef      obsidian.VaultDefinition
+	vaultDefFunc  func() obsidian.VaultDefinition
+	noteMetadata  notemeta.Indexer
+	skillOverlays func() (skilloverlay.Manifest, error)
+	buildVersion  string
+	repairStore   *validate.RepairReviewStore
+	run           RefreshRun
+	applyOptions  validate.ApplyOptions
 
 	startMu sync.Mutex
 	cancel  context.CancelFunc
 	// generationMu prevents a repair apply from passing its generation check
 	// while a refresh advances the durable current generation.
 	generationMu sync.Mutex
+	// hydrateMu serializes on-demand repair authority creation after a restart
+	// that skipped the startup validation suite. It is only acquired while
+	// generationMu is not held.
+	hydrateMu sync.Mutex
 
-	authorityMu  sync.RWMutex
-	authority    *validationAuthority
-	afterPublish func(int64)
+	authorityMu   sync.RWMutex
+	authority     *validationAuthority
+	afterPublish  func(int64)
+	onFingerprint func()
 }
 
 func NewRefreshCoordinator(opts RefreshCoordinatorOptions) *RefreshCoordinator {
@@ -70,31 +88,98 @@ func NewRefreshCoordinator(opts RefreshCoordinatorOptions) *RefreshCoordinator {
 	if repairStore == nil {
 		repairStore = validate.NewRepairReviewStore(validate.RepairReviewStoreOptions{})
 	}
-	run := opts.Run
-	if run == nil {
-		run = func(ctx context.Context) (AuthoritativeRun, error) {
-			return RunLive(ctx, opts.NoteMetadata, opts.VaultDef, opts.MaxIssues, opts.SkillOverlays)
+	c := &RefreshCoordinator{
+		ctx:           ctx,
+		store:         opts.Store,
+		storeFunc:     opts.StoreFunc,
+		vaultDef:      opts.VaultDef,
+		vaultDefFunc:  opts.VaultDefFunc,
+		noteMetadata:  opts.NoteMetadata,
+		skillOverlays: opts.SkillOverlays,
+		buildVersion:  opts.BuildVersion,
+		repairStore:   repairStore,
+		run:           opts.Run,
+		applyOptions:  opts.ApplyOptions,
+	}
+	if c.run == nil {
+		c.run = func(ctx context.Context) (AuthoritativeRun, error) {
+			return RunLive(ctx, opts.NoteMetadata, c.currentVaultDef(), opts.MaxIssues, opts.SkillOverlays)
 		}
 	}
-	return &RefreshCoordinator{
-		ctx: ctx, store: opts.Store, vaultDef: opts.VaultDef, repairStore: repairStore, run: run,
-		applyOptions: opts.ApplyOptions,
-	}
+	return c
 }
 
-// Refresh publishes one generation. Only the generation accepted by the
-// durable store becomes repair authority.
+func (c *RefreshCoordinator) currentStore() *semdb.Store {
+	if c == nil {
+		return nil
+	}
+	if c.storeFunc != nil {
+		if store := c.storeFunc(); store != nil {
+			return store
+		}
+	}
+	return c.store
+}
+
+func (c *RefreshCoordinator) currentVaultDef() obsidian.VaultDefinition {
+	if c.vaultDefFunc != nil {
+		def := c.vaultDefFunc()
+		if strings.TrimSpace(def.BasePath()) != "" {
+			return def
+		}
+	}
+	return c.vaultDef
+}
+
+func (c *RefreshCoordinator) vaultIdentity() string {
+	vaultDef := c.currentVaultDef()
+	if name := strings.TrimSpace(vaultDef.Name); name != "" {
+		return name
+	}
+	return strings.TrimSpace(vaultDef.BasePath())
+}
+
+// CurrentFingerprint computes the canonical validation input fingerprint for
+// the coordinator's current vault and store state.
+func (c *RefreshCoordinator) CurrentFingerprint(ctx context.Context) (validationrun.InputFingerprint, error) {
+	store := c.currentStore()
+	if c == nil || store == nil {
+		return validationrun.InputFingerprint{}, fmt.Errorf("validation refresh coordinator is unavailable")
+	}
+	if c.onFingerprint != nil {
+		c.onFingerprint()
+	}
+	if ctx == nil {
+		ctx = c.ctx
+	}
+	return validationrun.ComputeInputFingerprint(ctx, validationrun.InputFingerprintOptions{
+		VaultDef:      c.currentVaultDef(),
+		Store:         store,
+		NoteMetadata:  c.noteMetadata,
+		SkillOverlays: c.skillOverlays,
+		BuildVersion:  c.buildVersion,
+	})
+}
+
+// Refresh forces a full validation run and publishes one generation regardless
+// of whether the persisted snapshot already matches the current inputs.
+// Manual refresh triggers and live invalidations use this path. Only the
+// generation accepted by the durable store becomes repair authority.
 func (c *RefreshCoordinator) Refresh(ctx context.Context) error {
-	if c == nil || c.store == nil || c.run == nil {
+	store := c.currentStore()
+	if c == nil || store == nil || c.run == nil {
 		return fmt.Errorf("validation refresh coordinator is unavailable")
 	}
 	if ctx == nil {
 		ctx = c.ctx
 	}
+	preFP, preFPErr := c.CurrentFingerprint(ctx)
+	hasPreFP := preFPErr == nil
+
 	c.generationMu.Lock()
 	c.startMu.Lock()
 	runCtx, cancel := context.WithCancel(ctx)
-	generation, err := c.store.SetValidationRunning(ctx)
+	generation, err := store.SetValidationRunning(ctx)
 	if err == nil {
 		// Advance the durable generation before cancellation lets the old run
 		// finish. Failed admission must leave that run in control.
@@ -111,6 +196,68 @@ func (c *RefreshCoordinator) Refresh(ctx context.Context) error {
 	}
 	defer cancel()
 
+	return c.executeAndPublish(ctx, runCtx, store, generation, preFP, hasPreFP)
+}
+
+// RefreshIfStale reuses a matching, complete, OK published snapshot at startup
+// when all validation inputs are unchanged. Callers must invoke this only
+// after boot hash-first indexing has updated note_metadata_state.
+func (c *RefreshCoordinator) RefreshIfStale(ctx context.Context) (bool, error) {
+	store := c.currentStore()
+	if c == nil || store == nil || c.run == nil {
+		return false, fmt.Errorf("validation refresh coordinator is unavailable")
+	}
+	if ctx == nil {
+		ctx = c.ctx
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+
+	preFP, preFPErr := c.CurrentFingerprint(ctx)
+	hasPreFP := preFPErr == nil
+	if hasPreFP {
+		read, readErr := store.GetValidationStateSnapshot(ctx)
+		if readErr == nil && validationrun.SnapshotReusable(read, preFP) {
+			return false, nil
+		}
+	}
+
+	c.generationMu.Lock()
+	c.startMu.Lock()
+	read, readErr := store.GetValidationStateSnapshot(ctx)
+	if hasPreFP && readErr == nil && validationrun.SnapshotReusable(read, preFP) {
+		c.startMu.Unlock()
+		c.generationMu.Unlock()
+		return false, nil
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	generation, err := store.SetValidationRunning(ctx)
+	if err == nil {
+		if c.cancel != nil {
+			c.cancel()
+		}
+		c.cancel = cancel
+	}
+	c.startMu.Unlock()
+	c.generationMu.Unlock()
+	if err != nil {
+		cancel()
+		return false, err
+	}
+	defer cancel()
+
+	return true, c.executeAndPublish(ctx, runCtx, store, generation, preFP, hasPreFP)
+}
+
+func (c *RefreshCoordinator) executeAndPublish(
+	callerCtx context.Context,
+	runCtx context.Context,
+	store *semdb.Store,
+	generation int64,
+	preFP validationrun.InputFingerprint,
+	hasPreFP bool,
+) error {
 	started := time.Now()
 	run, runErr := c.run(runCtx)
 	duration := time.Since(started).Milliseconds()
@@ -118,16 +265,31 @@ func (c *RefreshCoordinator) Refresh(ctx context.Context) error {
 		runErr = runCtx.Err()
 	}
 	if runErr != nil {
-		return c.finishError(ctx, generation, duration, runErr)
+		return c.finishError(callerCtx, store, generation, duration, runErr)
 	}
 
-	snapshot, err := c.buildSnapshot(context.WithoutCancel(ctx), generation, started, duration, run)
-	if err != nil {
-		return c.finishError(ctx, generation, duration, err)
+	publishCtx := context.WithoutCancel(callerCtx)
+	postFP, hasPostFP, drifted, verifyErr := c.verifyNoInputDrift(publishCtx, store, preFP, hasPreFP, run)
+	if verifyErr != nil {
+		return c.finishError(callerCtx, store, generation, duration, verifyErr)
 	}
-	published, err := c.store.PublishValidationSnapshot(context.WithoutCancel(ctx), snapshot)
+	if drifted {
+		c.generationMu.Lock()
+		state, stateErr := store.GetValidationState(publishCtx)
+		if stateErr == nil && state.Generation == generation {
+			_, _ = store.MarkPublishedValidationStale(publishCtx, "validation inputs changed during run")
+		}
+		c.generationMu.Unlock()
+		return fmt.Errorf("%w: %w", ErrRefreshSuperseded, ErrValidationInputsChanged)
+	}
+
+	snapshot, err := c.buildSnapshot(publishCtx, store, generation, started, duration, run, postFP, hasPostFP)
 	if err != nil {
-		return c.finishError(ctx, generation, duration, err)
+		return c.finishError(callerCtx, store, generation, duration, err)
+	}
+	published, err := store.PublishValidationSnapshot(publishCtx, snapshot)
+	if err != nil {
+		return c.finishError(callerCtx, store, generation, duration, err)
 	}
 	if !published {
 		return ErrRefreshSuperseded
@@ -142,7 +304,7 @@ func (c *RefreshCoordinator) Refresh(ctx context.Context) error {
 	// newer in-memory authority.
 	c.generationMu.Lock()
 	defer c.generationMu.Unlock()
-	state, err := c.store.GetValidationState(context.WithoutCancel(ctx))
+	state, err := store.GetValidationState(publishCtx)
 	if err != nil {
 		return err
 	}
@@ -156,8 +318,63 @@ func (c *RefreshCoordinator) Refresh(ctx context.Context) error {
 	return nil
 }
 
-func (c *RefreshCoordinator) finishError(ctx context.Context, generation, duration int64, runErr error) error {
-	updated, stateErr := c.store.SetValidationError(context.WithoutCancel(ctx), generation, runErr.Error(), duration)
+func (c *RefreshCoordinator) verifyNoInputDrift(
+	ctx context.Context,
+	store *semdb.Store,
+	preFP validationrun.InputFingerprint,
+	hasPreFP bool,
+	run AuthoritativeRun,
+) (validationrun.InputFingerprint, bool, bool, error) {
+	vaultDef := c.currentVaultDef()
+	if strings.TrimSpace(vaultDef.BasePath()) == "" {
+		return validationrun.InputFingerprint{}, false, false, nil
+	}
+	postFP, err := c.CurrentFingerprint(ctx)
+	if err != nil {
+		return validationrun.InputFingerprint{}, false, false, err
+	}
+	if run.observed.hasApplicability && !run.observed.applicability.Equal(postFP.Applicability) {
+		return postFP, true, true, nil
+	}
+	if hasPreFP {
+		if preFP.ConfigDigest != postFP.ConfigDigest ||
+			preFP.CodeIndexDigest != postFP.CodeIndexDigest ||
+			preFP.InternalFilesDigest != postFP.InternalFilesDigest ||
+			preFP.SchemaOnDiskDigest != postFP.SchemaOnDiskDigest {
+			return postFP, true, true, nil
+		}
+	}
+	if run.observed.projection.hasProjection && postFP.MetadataReady {
+		if postFP.InputRevision != run.observed.projection.notesHash ||
+			postFP.NoteRawHash != run.observed.projection.rawNotesHash ||
+			postFP.SchemaIdentity != run.observed.projection.schemaHash {
+			return postFP, true, true, nil
+		}
+	} else if hasPreFP {
+		if preFP.NoteStateDigest != postFP.NoteStateDigest ||
+			preFP.InputRevision != postFP.InputRevision ||
+			preFP.SchemaDigest != postFP.SchemaDigest ||
+			preFP.SchemaIdentity != postFP.SchemaIdentity {
+			return postFP, true, true, nil
+		}
+	}
+	// One cheap content-only disk check on runs that publish, catching external
+	// note writes that raced between suite reads and publication before SQLite
+	// absorbed them.
+	if postFP.MetadataReady && c.noteMetadata.Validate() == nil {
+		matched, diskErr := validationrun.DiskNotesMatchStore(ctx, c.noteMetadata, vaultDef, run.RunContext.NoteReader, store)
+		if diskErr != nil {
+			return postFP, true, false, diskErr
+		}
+		if !matched {
+			return postFP, true, true, nil
+		}
+	}
+	return postFP, true, false, nil
+}
+
+func (c *RefreshCoordinator) finishError(ctx context.Context, store *semdb.Store, generation, duration int64, runErr error) error {
+	updated, stateErr := store.SetValidationError(context.WithoutCancel(ctx), generation, runErr.Error(), duration)
 	if stateErr != nil {
 		return errors.Join(runErr, stateErr)
 	}
@@ -167,7 +384,16 @@ func (c *RefreshCoordinator) finishError(ctx context.Context, generation, durati
 	return runErr
 }
 
-func (c *RefreshCoordinator) buildSnapshot(ctx context.Context, generation int64, started time.Time, duration int64, run AuthoritativeRun) (semdb.ValidationSnapshot, error) {
+func (c *RefreshCoordinator) buildSnapshot(
+	ctx context.Context,
+	store *semdb.Store,
+	generation int64,
+	started time.Time,
+	duration int64,
+	run AuthoritativeRun,
+	fp validationrun.InputFingerprint,
+	hasFP bool,
+) (semdb.ValidationSnapshot, error) {
 	completion := semdb.ValidationCompletionComplete
 	staleReason := ""
 	for _, outcome := range run.Result.Outcomes {
@@ -177,118 +403,27 @@ func (c *RefreshCoordinator) buildSnapshot(ctx context.Context, generation int64
 			break
 		}
 	}
-	configBytes, _ := json.Marshal(run.Result.EffectiveChecks)
-	configHash := sha256.Sum256(configBytes)
-	vaultIdentity := strings.TrimSpace(c.vaultDef.Name)
-	if vaultIdentity == "" {
-		vaultIdentity = strings.TrimSpace(c.vaultDef.BasePath())
-	}
-	schemaIdentity, inputRevision := "", ""
-	if state, err := c.store.GetOntologySchemaState(ctx); err == nil {
-		schemaIdentity = state.SchemaHash
-	}
-	if state, err := c.store.GetNoteMetadataState(ctx); err == nil {
-		inputRevision = state.NotesHash
+	vaultIdentity := c.vaultIdentity()
+	schemaIdentity, configIdentity, inputRevision := "", "", ""
+	if hasFP {
+		schemaIdentity = fp.SchemaIdentity
+		configIdentity = fp.Digest
+		inputRevision = fp.InputRevision
+	} else {
+		configBytes, _ := json.Marshal(run.Result.EffectiveChecks)
+		configHash := sha256.Sum256(configBytes)
+		configIdentity = fmt.Sprintf("sha256:%x", configHash[:])
+		if state, err := store.GetOntologySchemaState(ctx); err == nil {
+			schemaIdentity = state.SchemaHash
+		}
+		if state, err := store.GetNoteMetadataState(ctx); err == nil {
+			inputRevision = state.NotesHash
+		}
 	}
 	return validationrun.BuildDiagnosticSnapshot(run.Result, validate.DiagnosticSnapshotContext{
 		VaultIdentity: vaultIdentity, Scope: "default", Generation: generation,
-		SchemaIdentity: schemaIdentity, ConfigIdentity: fmt.Sprintf("sha256:%x", configHash[:]),
+		SchemaIdentity: schemaIdentity, ConfigIdentity: configIdentity,
 		InputRevision: inputRevision, StartedAt: started.Unix(), FinishedAt: time.Now().Unix(),
 		DurationMs: duration, Completion: completion, StaleReason: staleReason, NotePaths: run.NotePaths,
 	})
-}
-
-// CreateRepairReview stages actions only from the latest successfully
-// published in-process result.
-func (c *RefreshCoordinator) CreateRepairReview(ctx context.Context, generation int64, planFingerprint string, actionIDs []string) (validate.RepairReview, error) {
-	if c == nil || c.store == nil || c.repairStore == nil {
-		return validate.RepairReview{}, &validate.RepairReviewError{Code: validate.RepairReviewErrorAuthorityUnavailable, Message: "repair authority is unavailable"}
-	}
-	c.generationMu.Lock()
-	defer c.generationMu.Unlock()
-	state, err := c.store.GetValidationState(ctx)
-	if err != nil {
-		return validate.RepairReview{}, err
-	}
-	c.authorityMu.RLock()
-	authority := c.authority
-	if authority == nil || authority.generation != generation || state.Status != semdb.ValidationStatusOK ||
-		state.Generation != generation || state.PublishedGeneration != generation {
-		c.authorityMu.RUnlock()
-		return validate.RepairReview{}, &validate.RepairReviewError{Code: validate.RepairReviewErrorGenerationMismatch, Message: "validation generation no longer has live repair authority"}
-	}
-	request := validate.RepairReviewCreateRequest{
-		VaultIdentity: authority.snapshot.VaultIdentity, Generation: generation,
-		PlanFingerprint: planFingerprint, ActionIDs: append([]string(nil), actionIDs...),
-		Result: authority.run.Result.Result, RunContext: authority.run.RunContext,
-	}
-	c.authorityMu.RUnlock()
-	if request.Result.FixPlan == nil {
-		return validate.RepairReview{}, &validate.RepairReviewError{Code: validate.RepairReviewErrorAuthorityUnavailable, Message: "validation result has no repair plan"}
-	}
-	if strings.TrimSpace(planFingerprint) != request.Result.FixPlan.Fingerprint {
-		return validate.RepairReview{}, &validate.RepairReviewError{Code: validate.RepairReviewErrorPlanFingerprintMismatch, Message: "repair action summary does not match published validation authority"}
-	}
-	prepared, err := validate.PrepareRepair(ctx, request.Result, request.RunContext)
-	if err != nil {
-		return validate.RepairReview{}, &validate.RepairReviewError{Code: validate.RepairReviewErrorRevalidationRequired, Message: err.Error()}
-	}
-	if prepared.FixPlan == nil {
-		return validate.RepairReview{}, &validate.RepairReviewError{Code: validate.RepairReviewErrorActionUnavailable, Message: "validation result has no repair actions"}
-	}
-	request.Result = prepared
-	request.PlanFingerprint = prepared.FixPlan.Fingerprint
-	return c.repairStore.Create(ctx, request)
-}
-
-func (c *RefreshCoordinator) GetRepairReview(id string) (validate.RepairReview, error) {
-	if c == nil || c.repairStore == nil {
-		return validate.RepairReview{}, &validate.RepairReviewError{Code: validate.RepairReviewErrorAuthorityUnavailable, Message: "repair authority is unavailable"}
-	}
-	return c.repairStore.Get(id)
-}
-
-// ApplyRepairReview holds the generation admission boundary through apply so
-// a refresh cannot invalidate the review between its current-generation check
-// and canonical repair execution.
-func (c *RefreshCoordinator) ApplyRepairReview(ctx context.Context, id string, request validate.RepairReviewApplyRequest) (validate.Result, *validate.FixExecution, error) {
-	if c == nil || c.store == nil || c.repairStore == nil {
-		return validate.Result{}, nil, &validate.RepairReviewError{Code: validate.RepairReviewErrorAuthorityUnavailable, Message: "repair authority is unavailable"}
-	}
-	if c.applyOptions.PostApplyRefresher != nil {
-		request.Options.PostApplyRefresher = c.applyOptions.PostApplyRefresher
-	}
-	request.Options.AllowHistorical = c.applyOptions.AllowHistorical
-	if c.applyOptions.ReplanCommand != "" {
-		request.Options.ReplanCommand = c.applyOptions.ReplanCommand
-	}
-	review, err := c.repairStore.Get(id)
-	if err != nil {
-		return validate.Result{}, nil, err
-	}
-	// Terminal retries are retrieval of a recorded outcome, not new mutation
-	// authority. Preserve their idempotent result after later refreshes.
-	if review.State == validate.RepairReviewApplied || review.State == validate.RepairReviewFailed {
-		return c.repairStore.Apply(ctx, id, request)
-	}
-	if review.State != validate.RepairReviewPending && review.State != validate.RepairReviewApplying {
-		return c.repairStore.Apply(ctx, id, request)
-	}
-	c.generationMu.Lock()
-	defer c.generationMu.Unlock()
-	review, err = c.repairStore.Get(id)
-	if err != nil {
-		return validate.Result{}, nil, err
-	}
-	if review.State != validate.RepairReviewPending && review.State != validate.RepairReviewApplying {
-		return c.repairStore.Apply(ctx, id, request)
-	}
-	state, err := c.store.GetValidationState(ctx)
-	if err != nil {
-		return validate.Result{}, nil, err
-	}
-	if state.Status != semdb.ValidationStatusOK || state.Generation != request.Generation || state.PublishedGeneration != request.Generation {
-		return validate.Result{}, nil, &validate.RepairReviewError{Code: validate.RepairReviewErrorGenerationMismatch, Message: "validation generation no longer has live repair authority"}
-	}
-	return c.repairStore.Apply(ctx, id, request)
 }

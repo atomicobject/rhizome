@@ -2,6 +2,8 @@ package bootstrap
 
 import (
 	"context"
+	"path/filepath"
+	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
@@ -14,7 +16,7 @@ func (w *unifiedSemanticWatcher) subscribeWatchHub() {
 	if w.watchHub == nil {
 		return
 	}
-	w.stopWatchHub = w.watchHub.Subscribe("semantic", watchhub.Filter{IncludeFiles: true, IncludeDirs: true, IncludeHidden: true}, w.retainHubEvents, func(_ context.Context, event watchhub.StaleEvent) {
+	w.stopWatchHub = w.watchHub.Subscribe("semantic", watchhub.Filter{IncludeFiles: true, IncludeDirs: true, IncludeHidden: true, IncludeIgnored: true}, w.retainHubEvents, func(_ context.Context, event watchhub.StaleEvent) {
 		// No wake: the hub may reach the cache's stale handler after this one,
 		// and the next tick's batch must see the cache's recrawl to defer to it.
 		w.retainInputs(nil, true, map[string]int64{"stale_" + watchStaleReason(event.Reason): 1, "source_" + watchSource(event.Source): 1})
@@ -23,21 +25,59 @@ func (w *unifiedSemanticWatcher) subscribeWatchHub() {
 
 func (w *unifiedSemanticWatcher) retainHubEvents(_ context.Context, events []watchhub.WatchEvent) {
 	dirty := make(map[string]cache.DirtyKind, len(events))
+	var validationOnly map[string]struct{}
 	reasons := make(map[string]int64)
 	resync := false
 	for _, event := range events {
+		rel := filepath.ToSlash(strings.TrimSpace(event.RelPath))
+		if rel == "" {
+			continue
+		}
+		if w.shouldDropVaultRelPath(rel) {
+			continue
+		}
+		if event.Ignored {
+			// Ignored events never enter structural indexing and never trigger
+			// resync (even on rename or directory events). Validation-relevant
+			// files and removed/renamed ignored directories enter the
+			// validation-only invalidation set.
+			if w.isValidationOnlyEligiblePath(rel) {
+				if validationOnly == nil {
+					validationOnly = make(map[string]struct{})
+				}
+				validationOnly[rel] = struct{}{}
+				reasons["validation_only_ignored"]++
+			}
+			continue
+		}
+		effect := classifyInternalChange(rel)
+		if !effect.any() && watchhub.HasHiddenSegment(rel) && !w.hiddenPathExplicitlyIncluded(rel, event.IsDir) {
+			if w.isValidationOnlyEligiblePath(rel) {
+				if validationOnly == nil {
+					validationOnly = make(map[string]struct{})
+				}
+				validationOnly[rel] = struct{}{}
+				reasons["validation_only_hidden"]++
+			}
+			continue
+		}
 		if event.IsDir {
-			resync = true
-			reasons["directory_event"]++
-			if event.Op.Has(watchhub.OpRename) {
-				reasons["directory_rename"]++
-			}
-			if event.Op.Has(watchhub.OpCreate) {
-				reasons["directory_create"]++
-			}
-			// A generic resync loses the schema and capability invalidation reason.
-			if classifyInternalChange(event.RelPath).refreshOntology {
-				dirty[event.RelPath] = cache.DirtyModified
+			// On Windows, ReadDirectoryChangesW emits OpWrite on parent directories
+			// when child files change; only structural directory mutations
+			// (create/remove/rename) require a resync.
+			if event.Op.Has(watchhub.OpCreate) || event.Op.Has(watchhub.OpRemove) || event.Op.Has(watchhub.OpRename) {
+				resync = true
+				reasons["directory_event"]++
+				if event.Op.Has(watchhub.OpRename) {
+					reasons["directory_rename"]++
+				}
+				if event.Op.Has(watchhub.OpCreate) {
+					reasons["directory_create"]++
+				}
+				// A generic resync loses the schema, recipe, and capability invalidation reason.
+				if effect.refreshOntology || effect.invalidateQueryRecipes {
+					dirty[rel] = cache.DirtyModified
+				}
 			}
 			continue
 		}
@@ -56,10 +96,13 @@ func (w *unifiedSemanticWatcher) retainHubEvents(_ context.Context, events []wat
 		case event.Op.Has(watchhub.OpCreate):
 			kind = cache.DirtyCreated
 		}
-		dirty[event.RelPath] = kind
+		dirty[rel] = kind
 		reasons["file_"+string(kind)]++
 	}
-	w.retainWatchInputs(dirty, resync, reasons)
+	if len(dirty) == 0 && len(validationOnly) == 0 && !resync {
+		return
+	}
+	w.retainWatchBatch(dirty, validationOnly, resync, reasons)
 }
 
 func (w *unifiedSemanticWatcher) retainWatchEvents(dirty map[string]cache.DirtyKind, resync bool) {
@@ -71,7 +114,11 @@ func (w *unifiedSemanticWatcher) retainWatchEvents(dirty map[string]cache.DirtyK
 }
 
 func (w *unifiedSemanticWatcher) retainWatchInputs(dirty map[string]cache.DirtyKind, resync bool, reasons map[string]int64) {
-	w.retainInputs(dirty, resync, reasons)
+	w.retainWatchBatch(dirty, nil, resync, reasons)
+}
+
+func (w *unifiedSemanticWatcher) retainWatchBatch(dirty map[string]cache.DirtyKind, validationOnly map[string]struct{}, resync bool, reasons map[string]int64) {
+	w.retainInputsWithValidationOnly(dirty, validationOnly, resync, reasons)
 	if w.ownershipWake != nil {
 		select {
 		case w.ownershipWake <- struct{}{}:
@@ -81,20 +128,32 @@ func (w *unifiedSemanticWatcher) retainWatchInputs(dirty map[string]cache.DirtyK
 }
 
 func (w *unifiedSemanticWatcher) retainInputs(dirty map[string]cache.DirtyKind, resync bool, reasons map[string]int64) {
+	w.retainInputsWithValidationOnly(dirty, nil, resync, reasons)
+}
+
+func (w *unifiedSemanticWatcher) retainInputsWithValidationOnly(dirty map[string]cache.DirtyKind, validationOnly map[string]struct{}, resync bool, reasons map[string]int64) {
 	w.pendingMu.Lock()
 	defer w.pendingMu.Unlock()
-	if len(dirty) > 0 || resync {
+	if len(dirty) > 0 || len(validationOnly) > 0 || resync {
 		w.inputVersion.Add(1)
 	}
-	if w.pendingByRel == nil {
+	if w.pendingByRel == nil && len(dirty) > 0 {
 		w.pendingByRel = make(map[string]cache.DirtyKind, len(dirty))
 	}
-	if w.eventCount == nil {
+	if w.eventCount == nil && len(dirty) > 0 {
 		w.eventCount = make(map[string]uint64, len(dirty))
 	}
 	for path, kind := range dirty {
 		w.pendingByRel[path] = kind
 		w.eventCount[path]++
+	}
+	if len(validationOnly) > 0 {
+		if w.pendingValidationOnly == nil {
+			w.pendingValidationOnly = make(map[string]struct{}, len(validationOnly))
+		}
+		for path := range validationOnly {
+			w.pendingValidationOnly[path] = struct{}{}
+		}
 	}
 	w.pendingResync = w.pendingResync || resync
 	w.mergeWatchReasonsLocked(reasons)
@@ -119,19 +178,76 @@ func (w *unifiedSemanticWatcher) events(rel string) uint64 {
 	return w.eventCount[rel]
 }
 
+// requestStartupReconcile schedules one startup full discovery on the next
+// periodic tick (not via immediate ownershipWake) so startup callers opening
+// against the ready runtime do not hit immediate index-lock contention, while
+// SyncWatcher still reconciles immediately when needed.
+func (w *unifiedSemanticWatcher) requestStartupReconcile() {
+	if w == nil {
+		return
+	}
+	w.pendingMu.Lock()
+	w.pendingStartupReconcile = true
+	w.inputVersion.Add(1)
+	w.mergeWatchReasonsLocked(map[string]int64{"startup": 1})
+	w.pendingMu.Unlock()
+}
+
+// beginBootCatchUp marks that boot catch-up is taking ownership of startup
+// discovery. While in flight, periodic ticks do not admit a duplicate startup
+// reconcile batch, while SyncWatcher and real watch events remain active.
+func (w *unifiedSemanticWatcher) beginBootCatchUp() {
+	if w == nil {
+		return
+	}
+	w.pendingMu.Lock()
+	w.pendingStartupReconcile = true
+	w.bootCatchUpInFlight = true
+	w.inputVersion.Add(1)
+	w.mergeWatchReasonsLocked(map[string]int64{"startup": 1})
+	w.pendingMu.Unlock()
+}
+
+// finishBootCatchUp records the outcome of boot catch-up. When it completed a
+// full index after watch subscription, startup reconcile is cleared so startup
+// performs one full read-and-hash discovery instead of two; otherwise startup
+// reconcile stays pending for the next periodic tick.
+func (w *unifiedSemanticWatcher) finishBootCatchUp(completedFullIndex bool) {
+	if w == nil {
+		return
+	}
+	w.pendingMu.Lock()
+	w.bootCatchUpInFlight = false
+	if completedFullIndex {
+		w.pendingStartupReconcile = false
+	}
+	w.pendingMu.Unlock()
+}
+
 func (w *unifiedSemanticWatcher) takePendingWatchEvents() (map[string]cache.DirtyKind, bool) {
-	dirty, resync, _ := w.takePendingWatchInputs()
+	dirty, _, resync, _, _ := w.takePendingWatchBatch()
 	return dirty, resync
 }
 
 func (w *unifiedSemanticWatcher) takePendingWatchInputs() (map[string]cache.DirtyKind, bool, map[string]int64) {
+	dirty, _, resync, _, reasons := w.takePendingWatchBatch()
+	return dirty, resync, reasons
+}
+
+func (w *unifiedSemanticWatcher) takePendingWatchBatch() (map[string]cache.DirtyKind, map[string]struct{}, bool, bool, map[string]int64) {
 	w.pendingMu.Lock()
 	defer w.pendingMu.Unlock()
-	dirty, resync, reasons := w.pendingByRel, w.pendingResync, w.pendingReasons
+	dirty, validationOnly, resync, reasons := w.pendingByRel, w.pendingValidationOnly, w.pendingResync, w.pendingReasons
+	startup := false
+	if !w.bootCatchUpInFlight {
+		startup = w.pendingStartupReconcile
+		w.pendingStartupReconcile = false
+	}
 	w.pendingByRel = nil
+	w.pendingValidationOnly = nil
 	w.pendingResync = false
 	w.pendingReasons = nil
-	return dirty, resync, reasons
+	return dirty, validationOnly, resync, startup, reasons
 }
 
 // observeRecrawls reports whether the cache completed a recrawl the watcher
@@ -169,9 +285,13 @@ func (w *unifiedSemanticWatcher) restoreWatchEvents(dirty map[string]cache.Dirty
 }
 
 func (w *unifiedSemanticWatcher) restoreWatchInputs(dirty map[string]cache.DirtyKind, resync bool, reasons map[string]int64) {
+	w.restoreWatchBatch(dirty, nil, resync, false, reasons)
+}
+
+func (w *unifiedSemanticWatcher) restoreWatchBatch(dirty map[string]cache.DirtyKind, validationOnly map[string]struct{}, resync, startup bool, reasons map[string]int64) {
 	w.pendingMu.Lock()
 	defer w.pendingMu.Unlock()
-	if w.pendingByRel == nil {
+	if w.pendingByRel == nil && len(dirty) > 0 {
 		w.pendingByRel = make(map[string]cache.DirtyKind, len(dirty))
 	}
 	for path, kind := range dirty {
@@ -179,7 +299,16 @@ func (w *unifiedSemanticWatcher) restoreWatchInputs(dirty map[string]cache.Dirty
 			w.pendingByRel[path] = kind
 		}
 	}
+	if len(validationOnly) > 0 {
+		if w.pendingValidationOnly == nil {
+			w.pendingValidationOnly = make(map[string]struct{}, len(validationOnly))
+		}
+		for path := range validationOnly {
+			w.pendingValidationOnly[path] = struct{}{}
+		}
+	}
 	w.pendingResync = w.pendingResync || resync
+	w.pendingStartupReconcile = w.pendingStartupReconcile || startup
 	w.mergeWatchReasonsLocked(reasons)
 }
 

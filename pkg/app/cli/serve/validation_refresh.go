@@ -2,13 +2,19 @@ package serve
 
 import (
 	"context"
-	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
+	"errors"
+	"log/slog"
 	"time"
+
+	"github.com/atomicobject/rhizome/pkg/app/bootstrap"
+	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
+	"github.com/atomicobject/rhizome/pkg/app/validationproduct"
 )
 
 const validationRefreshDebounce = 75 * time.Millisecond
 
-// RequestValidationRefresh coalesces source-save and watcher notifications.
+// RequestValidationRefresh queues a forced validation refresh for explicit
+// user/API triggers (POST /api/v2/validate/refresh and source saves).
 // The worker uses the serve lifetime rather than an HTTP request context so a
 // response can report saved while validation continues to publication.
 func (c *ReadinessCoordinator) RequestValidationRefresh() {
@@ -44,12 +50,12 @@ func (c *ReadinessCoordinator) requestValidationRefreshLocked() {
 		return
 	}
 	c.validationRefreshPending = true
-	// Replace a buffered request from an invalidated admission period.
+	// Replace any buffered request with the latest active admission period.
 	select {
 	case <-c.validationRequests:
 	default:
 	}
-	c.validationRequests <- ctx
+	c.validationRequests <- validationRefreshRequest{ctx: ctx}
 }
 
 // Capture admission before startup waits or validation begins. Cancellation of
@@ -66,17 +72,17 @@ func (c *ReadinessCoordinator) validationRequestContext(ctx context.Context) (co
 	return request, func() { stop(); cancel() }
 }
 
-func (c *ReadinessCoordinator) runValidationRefresh(ctx context.Context) {
+func (c *ReadinessCoordinator) runValidationRefresh(request validationRefreshRequest) {
 	c.mu.Lock()
 	live := c.live
 	c.mu.Unlock()
-	c.refreshValidation(ctx, live)
+	c.forceValidationRefresh(request.ctx, live)
 }
 
 func (c *ReadinessCoordinator) runValidationRefreshRequests(ctx context.Context) {
 	defer c.finishValidationRefreshRequests(true)
 	for {
-		var request context.Context
+		var request validationRefreshRequest
 		select {
 		case <-ctx.Done():
 			return
@@ -92,10 +98,11 @@ func (c *ReadinessCoordinator) runValidationRefreshRequests(ctx context.Context)
 					<-timer.Ticks()
 				}
 				return
-			case request = <-c.validationRequests:
+			case next := <-c.validationRequests:
 				if !timer.Stop() {
 					<-timer.Ticks()
 				}
+				request = next
 				timer.Reset(validationRefreshDebounce)
 			case <-timer.Ticks():
 				break debounce
@@ -116,6 +123,90 @@ func (c *ReadinessCoordinator) finishValidationRefreshRequests(stopped bool) {
 	live := c.live
 	c.mu.Unlock()
 	if changed && live != nil {
+		live.PublishGlobalEvent(appruntime.GlobalEventValidateChanged, nil)
+	}
+}
+
+// runStartupValidation gives one startup path ownership of the initial
+// validation decision after boot indexing completes. Snapshot reuse
+// (RefreshIfStale) is admitted only when boot reconciliation succeeded
+// (including a successful explicit index that displaced boot); otherwise
+// startup runs the full suite so an offline edit is never certified from an
+// unreconciled store.
+func (c *ReadinessCoordinator) runStartupValidation(ctx context.Context, live *bootstrap.LiveRuntime) {
+	if c == nil || live == nil || ctx.Err() != nil {
+		return
+	}
+	select {
+	case <-ctx.Done():
+		return
+	case <-c.indexAttemptDone:
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	c.mu.Lock()
+	if c.startupValidationClaimed {
+		c.mu.Unlock()
+		return
+	}
+	refresher := c.ensureValidationCoordinatorLocked(ctx, live)
+	if refresher == nil {
+		c.mu.Unlock()
+		recordServeDiagnostic(ctx, slog.LevelInfo, "validation.refresh_skipped", errors.New("index store unavailable"))
+		return
+	}
+	c.startupValidationClaimed = true
+	allowReuse := c.bootReconciled
+	c.mu.Unlock()
+
+	c.executeValidationRefresh(ctx, live, refresher, !allowReuse)
+}
+
+func (c *ReadinessCoordinator) forceValidationRefresh(ctx context.Context, live *bootstrap.LiveRuntime) {
+	if c == nil || live == nil || ctx.Err() != nil {
+		return
+	}
+	select {
+	case <-ctx.Done():
+		return
+	case <-c.indexAttemptDone:
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	c.mu.Lock()
+	refresher := c.ensureValidationCoordinatorLocked(ctx, live)
+	c.mu.Unlock()
+	if refresher == nil {
+		recordServeDiagnostic(ctx, slog.LevelInfo, "validation.refresh_skipped", errors.New("index store unavailable"))
+		return
+	}
+	c.executeValidationRefresh(ctx, live, refresher, true)
+}
+
+func (c *ReadinessCoordinator) executeValidationRefresh(ctx context.Context, live *bootstrap.LiveRuntime, refresher validationRefresher, force bool) {
+	var err error
+	ran := true
+	if !force {
+		if cond, ok := refresher.(conditionalValidationRefresher); ok {
+			ran, err = cond.RefreshIfStale(ctx)
+		} else {
+			err = refresher.Refresh(ctx)
+		}
+	} else {
+		err = refresher.Refresh(ctx)
+	}
+	if err != nil {
+		if !errors.Is(err, validationproduct.ErrRefreshSuperseded) && !errors.Is(err, context.Canceled) {
+			recordServeDiagnostic(ctx, slog.LevelWarn, "validation.refresh_failed", err)
+		}
+		// Errors also change the cached validation envelope. Publish them so
+		// browsers stop showing the invalidated result or a running spinner.
+		live.PublishGlobalEvent(appruntime.GlobalEventValidateChanged, nil)
+		return
+	}
+	if ran {
 		live.PublishGlobalEvent(appruntime.GlobalEventValidateChanged, nil)
 	}
 }

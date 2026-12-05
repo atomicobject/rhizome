@@ -34,6 +34,9 @@ func BindRecordDocuments(documents ...*PreparedDocument) {
 		if p == nil {
 			continue
 		}
+		if p.hasValidRecords() {
+			p.ensureMutableBinding()
+		}
 		for _, r := range p.records {
 			if r.valid {
 				records = append(records, recordReferenceCandidate{r, p})
@@ -238,13 +241,21 @@ func (p *PreparedDocument) bindRecordReferences(record *recordProjection, field 
 }
 
 func (p *PreparedDocument) rebindRecordReferences(index *recordReferenceIndex) {
-	retained := p.diagnostics[:0]
-	for _, d := range p.diagnostics {
-		if !strings.HasPrefix(d.Code, "record_reference_") {
-			retained = append(retained, d)
-		}
+	hasValid := p.hasValidRecords()
+	hasRefDiags := p.hasRecordReferenceDiagnostics()
+	if !hasValid && !hasRefDiags {
+		return
 	}
-	p.diagnostics = retained
+	p.ensureMutableBinding()
+	if hasRefDiags {
+		retained := make([]RecordDiagnostic, 0, len(p.diagnostics))
+		for _, d := range p.diagnostics {
+			if !strings.HasPrefix(d.Code, "record_reference_") {
+				retained = append(retained, d)
+			}
+		}
+		p.diagnostics = retained
+	}
 	for _, r := range p.records {
 		if !r.valid {
 			continue
@@ -256,4 +267,109 @@ func (p *PreparedDocument) rebindRecordReferences(index *recordReferenceIndex) {
 			p.bindRecordReferences(r, field, index)
 		}
 	}
+}
+
+func (p *PreparedDocument) hasValidRecords() bool {
+	if p == nil {
+		return false
+	}
+	for _, r := range p.records {
+		if r != nil && r.valid {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *PreparedDocument) hasRecordReferenceDiagnostics() bool {
+	if p == nil {
+		return false
+	}
+	for _, d := range p.diagnostics {
+		if strings.HasPrefix(d.Code, "record_reference_") {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *PreparedDocument) hasMutableRecordState() bool {
+	return p != nil && (len(p.records) > 0 || p.hasRecordReferenceDiagnostics())
+}
+
+// ensureMutableBinding detaches only the binding-mutable fields (records,
+// recordByID, diagnostics, shapeObservations) from a shared preparation before
+// any post-prepare mutation. Immutable structural/Markdown state stays shared.
+func (p *PreparedDocument) ensureMutableBinding() {
+	if p == nil || !p.sharedBinding {
+		return
+	}
+	if p.immutable {
+		panic("ontology: attempted to mutate shared immutable PreparedDocument")
+	}
+	if len(p.records) > 0 {
+		clonedByOrig := make(map[*recordProjection]*recordProjection, len(p.records))
+		clonedRecords := make([]*recordProjection, len(p.records))
+		for i, orig := range p.records {
+			if orig == nil {
+				continue
+			}
+			cp := *orig
+			if orig.projection != nil {
+				proj := *orig.projection
+				proj.Prepared = p
+				proj.Record = &cp.identity
+				if orig.projection.Fields != nil {
+					proj.Fields = make(map[string]FieldBinding, len(orig.projection.Fields))
+					for k, v := range orig.projection.Fields {
+						proj.Fields[k] = v
+					}
+				}
+				cp.projection = &proj
+			}
+			clonedRecords[i] = &cp
+			clonedByOrig[orig] = &cp
+		}
+		for _, cp := range clonedRecords {
+			if cp != nil && cp.parent != nil {
+				if parentCopy := clonedByOrig[cp.parent]; parentCopy != nil {
+					cp.parent = parentCopy
+				}
+			}
+		}
+		p.records = clonedRecords
+		if p.recordByID != nil {
+			clonedByID := make(map[string][]*recordProjection, len(p.recordByID))
+			for id, list := range p.recordByID {
+				next := make([]*recordProjection, len(list))
+				for i, orig := range list {
+					if cp := clonedByOrig[orig]; cp != nil {
+						next[i] = cp
+					} else {
+						next[i] = orig
+					}
+				}
+				clonedByID[id] = next
+			}
+			p.recordByID = clonedByID
+		}
+	} else {
+		p.records = nil
+		p.recordByID = nil
+	}
+	if len(p.diagnostics) > 0 {
+		p.diagnostics = append([]RecordDiagnostic(nil), p.diagnostics...)
+	} else {
+		p.diagnostics = nil
+	}
+	if len(p.shapeObservations) > 0 {
+		obs := make(map[string]bool, len(p.shapeObservations))
+		for k, v := range p.shapeObservations {
+			obs[k] = v
+		}
+		p.shapeObservations = obs
+	} else {
+		p.shapeObservations = nil
+	}
+	p.sharedBinding = false
 }

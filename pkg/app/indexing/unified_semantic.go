@@ -2,6 +2,7 @@ package indexing
 
 import (
 	"context"
+	"fmt"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 
 	"io"
@@ -21,9 +22,10 @@ import (
 )
 
 type unifiedSemanticSetupOptions struct {
-	VaultPath  string
-	APIKey     string
-	TxLockMode string
+	VaultPath                string
+	APIKey                   string
+	TxLockMode               string
+	AllowUnavailableProvider bool
 }
 
 type unifiedSemanticResources struct {
@@ -85,78 +87,88 @@ func prepareUnifiedSemanticResources(
 
 	if codeEmbCfg.Enabled {
 		if err := embeddings.EnsureOllamaForConfig(ctx, codeEmbCfg, os.Stderr); err != nil {
-			return nil, err
+			if !opts.AllowUnavailableProvider || ctx.Err() != nil {
+				return nil, err
+			}
+			progress.Println(fmt.Sprintf("[index] Warning: code embeddings provider unavailable; leaving code derived work pending: %v", err))
+		} else if codeProvider, codeProviderCfg, err := provideraccess.Default().NewEmbeddings(vaultconfig.FromContext(ctx), codeEmbCfg, opts.APIKey); err != nil {
+			if !opts.AllowUnavailableProvider || ctx.Err() != nil {
+				return nil, err
+			}
+			progress.Println(fmt.Sprintf("[index] Warning: code embeddings provider unavailable; leaving code derived work pending: %v", err))
+		} else {
+			res.codeProv = codeProvider
+			embStore, err := codeemb.OpenCode(context.Background(), codeemb.File(codeEmbCfg.IndexPath), codeemb.Options{TxLockMode: opts.TxLockMode, Access: codeemb.WriteIndex, Dimensions: codeProvider.Dimensions()})
+			if err != nil {
+				return nil, err
+			}
+			res.codeStore = embStore
+			embStore.SetWriteMu(sharedWriteMu)
+			syncer := &embedindex.Syncer{
+				Index:           embStore,
+				Provider:        codeProvider,
+				ProviderInfo:    codeProviderCfg,
+				Intel:           intelStore,
+				Calls:           intelStore,
+				ChunkWriter:     intelStore,
+				EmbeddingWriter: intelStore,
+				Root:            opts.VaultPath,
+				Budget:          embedindex.DefaultChunkBudget(),
+				Policy:          embedindex.DefaultSynthesisPolicy(embedindex.PolicyOptions{Budget: embedindex.DefaultChunkBudget()}),
+				CodeEmbedPacker: batchPolicy.CodeEmbedPacker,
+			}
+			if codeEmbCfg.BatchSize > 0 {
+				syncer.BatchSize = codeEmbCfg.BatchSize
+			}
+			if codeEmbCfg.MaxConcurrency > 0 {
+				syncer.MaxConcurrent = codeEmbCfg.MaxConcurrency
+			}
+			res.codeSyncer = syncer
 		}
-		codeProvider, codeProviderCfg, err := provideraccess.Default().NewEmbeddings(vaultconfig.FromContext(ctx), codeEmbCfg, opts.APIKey)
-		if err != nil {
-			return nil, err
-		}
-		res.codeProv = codeProvider
-		embStore, err := codeemb.OpenCode(context.Background(), codeemb.File(codeEmbCfg.IndexPath), codeemb.Options{TxLockMode: opts.TxLockMode, Access: codeemb.WriteIndex, Dimensions: codeProvider.Dimensions()})
-		if err != nil {
-			return nil, err
-		}
-		res.codeStore = embStore
-		embStore.SetWriteMu(sharedWriteMu)
-		syncer := &embedindex.Syncer{
-			Index:           embStore,
-			Provider:        codeProvider,
-			ProviderInfo:    codeProviderCfg,
-			Intel:           intelStore,
-			Calls:           intelStore,
-			ChunkWriter:     intelStore,
-			EmbeddingWriter: intelStore,
-			Root:            opts.VaultPath,
-			Budget:          embedindex.DefaultChunkBudget(),
-			Policy:          embedindex.DefaultSynthesisPolicy(embedindex.PolicyOptions{Budget: embedindex.DefaultChunkBudget()}),
-			CodeEmbedPacker: batchPolicy.CodeEmbedPacker,
-		}
-		if codeEmbCfg.BatchSize > 0 {
-			syncer.BatchSize = codeEmbCfg.BatchSize
-		}
-		if codeEmbCfg.MaxConcurrency > 0 {
-			syncer.MaxConcurrent = codeEmbCfg.MaxConcurrency
-		}
-		res.codeSyncer = syncer
 	}
 
 	if embCfg.Enabled {
 		if err := embeddings.EnsureOllamaForConfig(ctx, embCfg, os.Stderr); err != nil {
-			return nil, err
+			if !opts.AllowUnavailableProvider || ctx.Err() != nil {
+				return nil, err
+			}
+			progress.Println(fmt.Sprintf("[index] Warning: note embeddings provider unavailable; leaving note derived work pending: %v", err))
+		} else if noteProvider, noteProviderCfg, err := provideraccess.Default().NewEmbeddings(vaultconfig.FromContext(ctx), embCfg, opts.APIKey); err != nil {
+			if !opts.AllowUnavailableProvider || ctx.Err() != nil {
+				return nil, err
+			}
+			progress.Println(fmt.Sprintf("[index] Warning: note embeddings provider unavailable; leaving note derived work pending: %v", err))
+		} else {
+			res.noteProv = noteProvider
+			store, err := codeemb.OpenNotes(context.Background(), codeemb.File(embCfg.IndexPath), codeemb.Options{TxLockMode: opts.TxLockMode, Access: codeemb.WriteIndex, Dimensions: noteProvider.Dimensions()})
+			if err != nil {
+				return nil, err
+			}
+			res.noteStore = store
+			store.SetWriteMu(sharedWriteMu)
+			syncer := &embedindex.NoteSyncer{
+				Index:           store,
+				Provider:        noteProvider,
+				ProviderInfo:    noteProviderCfg,
+				Intel:           intelStore,
+				ChunkWriter:     intelStore,
+				EmbeddingWriter: intelStore,
+				EmbeddingCache:  intelStore,
+				NoteReader:      &obsidian.Note{},
+				NoteEmbedPacker: batchPolicy.NoteEmbedPacker,
+				RawEligibility:  embedindex.NewOntologyRawNoteEligibility(intelStore),
+			}
+			if embCfg.MaxSectionBytes > 0 {
+				syncer.MaxSectionBytes = embCfg.MaxSectionBytes
+			}
+			if embCfg.BatchSize > 0 {
+				syncer.BatchSize = embCfg.BatchSize
+			}
+			if embCfg.MaxConcurrency > 0 {
+				syncer.MaxConcurrent = embCfg.MaxConcurrency
+			}
+			res.noteSyncer = syncer
 		}
-		noteProvider, noteProviderCfg, err := provideraccess.Default().NewEmbeddings(vaultconfig.FromContext(ctx), embCfg, opts.APIKey)
-		if err != nil {
-			return nil, err
-		}
-		res.noteProv = noteProvider
-		store, err := codeemb.OpenNotes(context.Background(), codeemb.File(embCfg.IndexPath), codeemb.Options{TxLockMode: opts.TxLockMode, Access: codeemb.WriteIndex, Dimensions: noteProvider.Dimensions()})
-		if err != nil {
-			return nil, err
-		}
-		res.noteStore = store
-		store.SetWriteMu(sharedWriteMu)
-		syncer := &embedindex.NoteSyncer{
-			Index:           store,
-			Provider:        noteProvider,
-			ProviderInfo:    noteProviderCfg,
-			Intel:           intelStore,
-			ChunkWriter:     intelStore,
-			EmbeddingWriter: intelStore,
-			EmbeddingCache:  intelStore,
-			NoteReader:      &obsidian.Note{},
-			NoteEmbedPacker: batchPolicy.NoteEmbedPacker,
-			RawEligibility:  embedindex.NewOntologyRawNoteEligibility(intelStore),
-		}
-		if embCfg.MaxSectionBytes > 0 {
-			syncer.MaxSectionBytes = embCfg.MaxSectionBytes
-		}
-		if embCfg.BatchSize > 0 {
-			syncer.BatchSize = embCfg.BatchSize
-		}
-		if embCfg.MaxConcurrency > 0 {
-			syncer.MaxConcurrent = embCfg.MaxConcurrency
-		}
-		res.noteSyncer = syncer
 	}
 
 	if res.codeSyncer != nil && res.noteSyncer != nil {

@@ -491,7 +491,7 @@ func newLiveOwnershipTestWatcher(t *testing.T, root string, definition obsidian.
 	runtime := testNoteRuntime(t)
 	policy, err := liveCacheSelectionPolicy(definition, runtime, testCodeConfig(root))
 	require.NoError(t, err)
-	cacheService, err := cache.NewService(root, cache.Options{DiscoverFiles: policy.DiscoverFiles, AdmitNote: policy.Admit, UserExcludes: policy.UserExcludes})
+	cacheService, err := cache.NewService(root, cache.Options{DiscoverFiles: policy.DiscoverFiles, AdmitNote: policy.Admit, UserExcludes: policy.UserExcludes, SelectionKey: policy.Key})
 	require.NoError(t, err)
 	require.NoError(t, cacheService.EnsureReady(context.Background()))
 	store, err := anchorsqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
@@ -540,7 +540,7 @@ func TestLeaderOwnershipConfigurationKeepsCapturedSelectionUntilReload(t *testin
 	codeCfg := testCodeConfig(root)
 	policy, err := liveCacheSelectionPolicy(definition, runtime, codeCfg)
 	require.NoError(t, err)
-	cacheService, err := cache.NewService(root, cache.Options{DiscoverFiles: policy.DiscoverFiles, AdmitNote: policy.Admit, UserExcludes: policy.UserExcludes})
+	cacheService, err := cache.NewService(root, cache.Options{DiscoverFiles: policy.DiscoverFiles, AdmitNote: policy.Admit, UserExcludes: policy.UserExcludes, SelectionKey: policy.Key})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = cacheService.Close() })
 

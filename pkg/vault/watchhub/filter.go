@@ -8,14 +8,18 @@ import (
 )
 
 type Filter struct {
-	Prefixes      []string
-	IncludeDirs   bool
-	IncludeFiles  bool
-	IncludeHidden bool
+	Prefixes       []string
+	IncludeDirs    bool
+	IncludeFiles   bool
+	IncludeHidden  bool
+	IncludeIgnored bool
 }
 
 func (f Filter) Matches(ev WatchEvent) bool {
 	if ev.RelPath == "" {
+		return false
+	}
+	if !f.IncludeIgnored && ev.Ignored {
 		return false
 	}
 	if !f.IncludeHidden && isHidden(ev.RelPath) {

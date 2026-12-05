@@ -120,7 +120,7 @@ func TestRunWithProjectionRefreshesOnceAcrossLocalCodeProbesAndSuite(t *testing.
 	seedProjectionCodeFacts(t, store)
 
 	refreshCalls := 0
-	result, err := runWithProjection(context.Background(), validationrun.ValidationRunRequest{
+	result, _, err := runWithProjectionObserved(context.Background(), validationrun.ValidationRunRequest{
 		Selectors: []string{"code-anchors"},
 		Surface:   validate.SurfaceLocal,
 		Features: validate.VaultFeatureFacts{
@@ -154,7 +154,7 @@ func TestRunWithProjectionRejectsMissingProjectionIndexerBeforeRefresh(t *testin
 	root := writeProjectionVault(t)
 	refreshCalls := 0
 
-	_, err := runWithProjection(context.Background(), validationrun.ValidationRunRequest{
+	_, _, err := runWithProjectionObserved(context.Background(), validationrun.ValidationRunRequest{
 		Selectors: []string{"ontology"},
 		Surface:   validate.SurfaceLocal,
 		Features:  validate.VaultFeatureFacts{OntologyConfigured: true},
@@ -181,7 +181,7 @@ func TestRunWithProjectionRejectsMissingRunContextIndexerBeforeRefresh(t *testin
 		NoteReader: &obsidian.Note{},
 	}
 
-	_, err := runWithProjection(context.Background(), validationrun.ValidationRunRequest{
+	_, _, err := runWithProjectionObserved(context.Background(), validationrun.ValidationRunRequest{
 		Selectors: []string{"ontology"},
 		Surface:   validate.SurfaceLocal,
 		Features:  validate.VaultFeatureFacts{OntologyConfigured: true},
@@ -207,7 +207,7 @@ func TestRunWithProjectionPendingJournalBlocksBeforeProjectionMutation(t *testin
 	writePendingProjectionRepairJournal(t, root, "interrupted-repair", []string{validate.CheckOntology})
 
 	refreshCalls := 0
-	result, err := runWithProjection(context.Background(), validationrun.ValidationRunRequest{
+	result, _, err := runWithProjectionObserved(context.Background(), validationrun.ValidationRunRequest{
 		Selectors:    []string{"ontology"},
 		ApplyCommand: "rzm validate fix ontology --apply --vault test --scope-note 'Notes/A B.md'",
 		Surface:      validate.SurfaceLocal,
@@ -245,7 +245,7 @@ func TestRunWithProjectionPendingJournalPreservesCILocalApplyCommand(t *testing.
 	writePendingProjectionRepairJournal(t, root, "ci-interrupted-repair", []string{validate.CheckBrokenLinks})
 
 	refreshCalls := 0
-	result, err := runWithProjection(context.Background(), validationrun.ValidationRunRequest{
+	result, _, err := runWithProjectionObserved(context.Background(), validationrun.ValidationRunRequest{
 		Selectors:    []string{"all"},
 		ApplyCommand: "rzm validate fix all --apply --vault docs --scope-target Target.md",
 		Surface:      validate.SurfaceCI,
@@ -280,7 +280,7 @@ func TestRunWithProjectionInstallsPreMutationJournalBarrier(t *testing.T) {
 
 	root := writeProjectionVault(t)
 	refreshCalls := 0
-	result, err := runWithProjection(context.Background(), validationrun.ValidationRunRequest{
+	result, _, err := runWithProjectionObserved(context.Background(), validationrun.ValidationRunRequest{
 		Selectors: []string{"ontology"},
 		Surface:   validate.SurfaceLocal,
 		Features:  validate.VaultFeatureFacts{OntologyConfigured: true},
@@ -315,7 +315,7 @@ func TestRunWithProjectionJournalPublishedAfterRefreshBlocksBeforeSuite(t *testi
 	root := writeProjectionVault(t)
 	exactCommand := "rzm validate fix ontology --apply --vault test --scope-note 'Notes/A B.md'"
 	refreshCalls := 0
-	result, err := runWithProjection(context.Background(), validationrun.ValidationRunRequest{
+	result, _, err := runWithProjectionObserved(context.Background(), validationrun.ValidationRunRequest{
 		Selectors:    []string{"ontology"},
 		ApplyCommand: exactCommand,
 		Surface:      validate.SurfaceLocal,
@@ -353,7 +353,7 @@ func TestRunWithProjectionLocalCodeUsableButScratchCITruthfullyBlocked(t *testin
 	t.Parallel()
 
 	refreshCalls := 0
-	result, err := runWithProjection(context.Background(), validationrun.ValidationRunRequest{
+	result, _, err := runWithProjectionObserved(context.Background(), validationrun.ValidationRunRequest{
 		Selectors: []string{"code-anchors"},
 		Surface:   validate.SurfaceCI,
 		Features:  validate.VaultFeatureFacts{CodeConfigured: true, CodeAnchorRootsConfigured: true},
@@ -400,7 +400,7 @@ func TestRunWithProjectionUsesScratchPreparedRuntime(t *testing.T) {
 
 	root := writeProjectionVault(t)
 	var scratchDir string
-	result, err := runWithProjection(context.Background(), validationrun.ValidationRunRequest{
+	result, _, err := runWithProjectionObserved(context.Background(), validationrun.ValidationRunRequest{
 		Selectors: []string{"ontology"},
 		Surface:   validate.SurfaceCI,
 		Features:  validate.VaultFeatureFacts{OntologyConfigured: true},

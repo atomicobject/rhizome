@@ -362,3 +362,42 @@ last-updated: 2026-05-01
 		require.Contains(t, byField, "lastupdated")
 	}
 }
+
+func TestSyncPublishedPathsRemovingLastSchemaFileReportsRebuiltAndDirty(t *testing.T) {
+	root := t.TempDir()
+	writeOntologyTestConfig(t, root)
+	writeOntologySchema(t, root, `
+type Project @node(paths: ["notes/*.md"]) {
+  name: String!
+}
+`)
+	writeOntologyNote(t, root, "notes/item.md", "---\ntype: Project\nname: Alpha\n---\n# Alpha\n")
+
+	dbPath := filepath.Join(root, ".rhizome", "db.sqlite")
+	require.NoError(t, os.MkdirAll(filepath.Dir(dbPath), 0o755))
+	store, err := codeanchorsqlite.Open(dbPath)
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+
+	ctx := context.Background()
+	vaultDef := obsidian.VaultDefinition{Path: root}
+	indexer := testkit.NoteMetadataIndexer(t)
+	_, err = indexer.EnsureIndexed(ctx, vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+	initial, err := ensureIndexedForTest(ctx, indexer, vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
+	require.True(t, initial.Rebuilt)
+
+	// Delete the last schema file and resync: must report Dirty and Rebuilt.
+	require.NoError(t, os.Remove(filepath.Join(root, ".rhizome", "ontology", "schema.graphql")))
+	removed, err := syncPathsForTest(ctx, indexer, vaultDef, &obsidian.Note{}, store, nil, nil, nil)
+	require.NoError(t, err)
+	require.True(t, removed.Dirty, "removing the last schema file must report Dirty")
+	require.True(t, removed.Rebuilt, "removing the last schema file must report Rebuilt")
+
+	// Second sync with no schema already cleared must report a clean no-op.
+	again, err := syncPathsForTest(ctx, indexer, vaultDef, &obsidian.Note{}, store, nil, nil, nil)
+	require.NoError(t, err)
+	require.False(t, again.Dirty)
+	require.False(t, again.Rebuilt)
+}

@@ -2,17 +2,16 @@ package validationrun
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"fmt"
+	"strings"
+	"time"
+
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/skilloverlay"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/validate"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
-	"strings"
-	"time"
 )
 
 // IndexValidationSnapshot runs the configured default suite and returns the
@@ -27,29 +26,51 @@ func IndexValidationSnapshot(ctx context.Context, noteMetadata notemeta.Indexer,
 	if err != nil {
 		return semdb.ValidationSnapshot{}, time.Since(started).Milliseconds(), err
 	}
+	var store *semdb.Store
+	if runtime != nil {
+		store = runtime.Store
+	}
+	fpOpts := InputFingerprintOptions{
+		VaultDef:      prepared.RunContext.VaultDef,
+		Store:         store,
+		Runtime:       runtime,
+		NoteMetadata:  noteMetadata,
+		SkillOverlays: skillOverlays,
+	}
+	preOpts := fpOpts
+	preOpts.Prepared = &prepared
+	preFP, err := ComputeInputFingerprint(ctx, preOpts)
+	if err != nil {
+		return semdb.ValidationSnapshot{}, time.Since(started).Milliseconds(), err
+	}
+
 	result, err := RunPrepared(ctx, prepared, validate.ScanOptions{MaxIssues: maxIssues}, runtime, runtimeErr)
 	durationMs := time.Since(started).Milliseconds()
 	if err != nil {
 		return semdb.ValidationSnapshot{}, durationMs, err
 	}
+
+	postFP, err := ComputeInputFingerprint(ctx, fpOpts)
+	if err != nil {
+		return semdb.ValidationSnapshot{}, durationMs, err
+	}
+	if postFP.Digest != preFP.Digest || postFP.SchemaIdentity != preFP.SchemaIdentity || postFP.InputRevision != preFP.InputRevision || !postFP.Applicability.Equal(preFP.Applicability) {
+		return semdb.ValidationSnapshot{}, durationMs, ErrValidationInputsChanged
+	}
+	if postFP.MetadataReady && store != nil && noteMetadata.Validate() == nil {
+		matched, diskErr := DiskNotesMatchStore(ctx, noteMetadata, prepared.RunContext.VaultDef, prepared.RunContext.NoteReader, store)
+		if diskErr != nil {
+			return semdb.ValidationSnapshot{}, durationMs, diskErr
+		}
+		if !matched {
+			return semdb.ValidationSnapshot{}, durationMs, ErrValidationInputsChanged
+		}
+	}
+
 	vaultIdentity := strings.TrimSpace(vaultDef.Name)
 	if vaultIdentity == "" {
 		vaultIdentity = strings.TrimSpace(vaultDef.BasePath())
 	}
-	schemaIdentity := ""
-	inputRevision := ""
-	if runtime != nil {
-		if runtime.Schema != nil {
-			schemaIdentity = runtime.Schema.Hash
-		}
-		if runtime.Store != nil {
-			if state, stateErr := runtime.Store.GetNoteMetadataState(ctx); stateErr == nil {
-				inputRevision = state.NotesHash
-			}
-		}
-	}
-	configBytes, _ := json.Marshal(result.SelectedChecks)
-	configDigest := sha256.Sum256(configBytes)
 	var notePaths []string
 	if runtime != nil && runtime.Store != nil {
 		notePaths, err = runtime.Store.NotePaths(ctx)
@@ -58,10 +79,15 @@ func IndexValidationSnapshot(ctx context.Context, noteMetadata notemeta.Indexer,
 		}
 	}
 	snapshot, err := BuildDiagnosticSnapshot(result, validate.DiagnosticSnapshotContext{
-		VaultIdentity: vaultIdentity, Scope: "default", SchemaIdentity: schemaIdentity,
-		ConfigIdentity: fmt.Sprintf("sha256:%x", configDigest[:]), InputRevision: inputRevision,
-		StartedAt: started.Unix(), FinishedAt: time.Now().Unix(), DurationMs: durationMs,
-		NotePaths: notePaths,
+		VaultIdentity:  vaultIdentity,
+		Scope:          "default",
+		SchemaIdentity: postFP.SchemaIdentity,
+		ConfigIdentity: postFP.Digest,
+		InputRevision:  postFP.InputRevision,
+		StartedAt:      started.Unix(),
+		FinishedAt:     time.Now().Unix(),
+		DurationMs:     durationMs,
+		NotePaths:      notePaths,
 	})
 	return snapshot, durationMs, err
 }

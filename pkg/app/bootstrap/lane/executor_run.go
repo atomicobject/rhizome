@@ -50,6 +50,7 @@ func (e *Executor) drain() {
 	e.queue = nil
 	e.mu.Unlock()
 	for _, h := range dropped {
+		h.neverRan = true
 		h.finish(ErrClosed)
 	}
 }
@@ -119,6 +120,7 @@ func (e *Executor) run(h *jobHandle) {
 	ctx = indexingperf.WithCollector(ctx, h.collector)
 	h.pickedAt = time.Now()
 	h.queueWait = h.pickedAt.Sub(h.started)
+	h.startMemory = e.readMemory()
 	indexingperf.ObserveLatency(ctx, indexingperf.LaneQueueWait, h.queueWait)
 	h.diagnosticEvent(slog.LevelInfo, "job.started")
 	// Publish cancellation before the job can be observed running, so a Cancel
@@ -141,10 +143,53 @@ func (e *Executor) run(h *jobHandle) {
 	e.running = nil
 	e.lastErr = err
 	e.retireLocked(h)
+	var hooks []func(Kind, error)
+	if len(e.doneHooks) > 0 {
+		hooks = make([]func(Kind, error), 0, len(e.doneHooks))
+		for _, fn := range e.doneHooks {
+			hooks = append(hooks, fn)
+		}
+	}
 	e.mu.Unlock()
 
+	if err == nil && (h.kind == KindBootCatchUp || h.kind == KindExplicitIndex) {
+		e.fullIndexCompleted.Add(1)
+	}
 	h.finish(err)
+	for _, fn := range hooks {
+		fn(h.kind, err)
+	}
 	e.signal()
+}
+
+// CompletedFullIndexCount reports how many boot catch-up or explicit full
+// indexing jobs have completed without error on this lane.
+func (e *Executor) CompletedFullIndexCount() int64 {
+	if e == nil {
+		return 0
+	}
+	return e.fullIndexCompleted.Load()
+}
+
+// AddJobDoneHook registers fn to run after each lane job reaches its terminal
+// state. The returned function unregisters the hook.
+func (e *Executor) AddJobDoneHook(fn func(Kind, error)) func() {
+	if e == nil || fn == nil {
+		return func() {}
+	}
+	e.mu.Lock()
+	if e.doneHooks == nil {
+		e.doneHooks = map[int]func(Kind, error){}
+	}
+	e.doneHookSeq++
+	id := e.doneHookSeq
+	e.doneHooks[id] = fn
+	e.mu.Unlock()
+	return func() {
+		e.mu.Lock()
+		delete(e.doneHooks, id)
+		e.mu.Unlock()
+	}
 }
 
 // SetPreflight installs or replaces the per-job preflight after construction;
@@ -198,7 +243,7 @@ func (e *Executor) runLocked(ctx context.Context, h *jobHandle) error {
 		stopHeartbeat = lease.StartYieldingHeartbeat(ctx, e.opts.PriorityPoll, func() {
 			e.debugf("%s yields to an external priority request", h.kind)
 			e.setHeld(HeldExternalPriority)
-			h.setReason("external_priority")
+			h.markExternalPriority()
 			h.diagnosticEvent(slog.LevelInfo, "job.yielded", slog.String("reason_code", "external_priority"))
 			h.Cancel()
 		})

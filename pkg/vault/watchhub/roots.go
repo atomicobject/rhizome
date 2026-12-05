@@ -4,9 +4,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/atomicobject/rhizome/pkg/paths"
 )
+
+const recentlyRemovedDirTTL = 5 * time.Second
 
 type RootKind string
 
@@ -43,17 +46,19 @@ func (r RootEntry) includesDirectory(path string) bool {
 }
 
 type RootRegistry struct {
-	mu               sync.RWMutex
-	roots            []RootEntry
-	watchedDirs      map[string]string
-	walkedRoots      map[string]struct{}
-	recursiveBackend bool
+	mu                  sync.RWMutex
+	roots               []RootEntry
+	watchedDirs         map[string]string
+	recentlyRemovedDirs map[string]time.Time
+	walkedRoots         map[string]struct{}
+	recursiveBackend    bool
 }
 
 func NewRootRegistry() *RootRegistry {
 	return &RootRegistry{
-		watchedDirs: make(map[string]string),
-		walkedRoots: make(map[string]struct{}),
+		watchedDirs:         make(map[string]string),
+		recentlyRemovedDirs: make(map[string]time.Time),
+		walkedRoots:         make(map[string]struct{}),
 	}
 }
 
@@ -141,6 +146,22 @@ func (r *RootRegistry) IsRecursiveBackend() bool {
 	return r.recursiveBackend
 }
 
+func (r *RootRegistry) IsWatchedOrRecentlyRemovedDir(path string) bool {
+	if strings.TrimSpace(path) == "" {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	key := paths.CaseKey(filepath.ToSlash(filepath.Clean(path)))
+	if _, ok := r.watchedDirs[key]; ok {
+		return true
+	}
+	if removedAt, ok := r.recentlyRemovedDirs[key]; ok && time.Since(removedAt) <= recentlyRemovedDirTTL {
+		return true
+	}
+	return false
+}
+
 func (r *RootRegistry) TrackWatch(path string) bool {
 	if strings.TrimSpace(path) == "" {
 		return false
@@ -149,6 +170,7 @@ func (r *RootRegistry) TrackWatch(path string) bool {
 	defer r.mu.Unlock()
 	// Use case-insensitive key on Windows/macOS
 	key := paths.CaseKey(filepath.ToSlash(filepath.Clean(path)))
+	delete(r.recentlyRemovedDirs, key)
 	if _, ok := r.watchedDirs[key]; ok {
 		return false
 	}
@@ -170,13 +192,20 @@ func (r *RootRegistry) UntrackWatch(path string) bool {
 
 func (r *RootRegistry) UntrackWatchTree(path string) []string {
 	key := paths.CaseKey(filepath.ToSlash(filepath.Clean(path)))
+	now := time.Now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	for oldKey, removedAt := range r.recentlyRemovedDirs {
+		if now.Sub(removedAt) > recentlyRemovedDirTTL {
+			delete(r.recentlyRemovedDirs, oldKey)
+		}
+	}
 	var removed []string
 	for watchedKey, watchedPath := range r.watchedDirs {
 		if watchedKey == key || strings.HasPrefix(watchedKey, key+"/") {
 			removed = append(removed, watchedPath)
 			delete(r.watchedDirs, watchedKey)
+			r.recentlyRemovedDirs[watchedKey] = now
 		}
 	}
 	for root := range r.walkedRoots {

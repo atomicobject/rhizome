@@ -219,6 +219,8 @@ func TestExecutorCancelIsJobWide(t *testing.T) {
 		t.Fatal("cancel from a joiner did not cancel the job")
 	}
 	require.ErrorIs(t, handle.Err(), context.Canceled)
+	require.NotErrorIs(t, handle.Err(), ErrExternalPriority)
+	require.NotErrorIs(t, handle.Err(), ErrPreempted)
 }
 
 func TestExecutorCloseCancelsRunningAndDropsQueue(t *testing.T) {
@@ -304,6 +306,8 @@ func TestExecutorCancelsRunningBackgroundJobOnExternalPriority(t *testing.T) {
 		t.Fatal("a running background job did not yield to external priority")
 	}
 	require.ErrorIs(t, handle.Err(), context.Canceled)
+	require.ErrorIs(t, handle.Err(), ErrExternalPriority)
+	require.NotErrorIs(t, handle.Err(), ErrPreempted)
 }
 
 func TestExecutorWritesJobKindAsLockRole(t *testing.T) {

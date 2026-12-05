@@ -11,6 +11,7 @@ import (
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
+	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
@@ -104,6 +105,10 @@ type ValidationProjectionResult struct {
 	Freshness    map[ProjectionDomain]ProjectionFreshness `json:"freshness"`
 	Counters     ValidationProjectionCounters             `json:"counters"`
 	Timings      map[string]time.Duration                 `json:"timings"`
+
+	notesHash    string
+	rawNotesHash string
+	schemaHash   string
 
 	closeOnce sync.Once
 	closeFn   func() error
@@ -232,6 +237,9 @@ func refreshValidationProjectionWithHeldStore(
 			_, err := store.GarbageCollectOrphanedAnchors(ctx)
 			return err
 		}
+	}
+	if request.Target == ValidationProjectionLive {
+		handlers = indexcore.WrapDirectSaveHandlers(handlers, lease, request.VaultPath, store)
 	}
 	queue := indexwriter.New(ctx, handlers)
 	queueClosed := false
@@ -429,6 +437,13 @@ func closeValidationProjectionAfterError(queue *indexwriter.Writer, result *Vali
 	// Stop and await the writer before closing SQLite. A later producer error can
 	// leave earlier ontology work queued even though the coordinator is failing.
 	queueErr := queue.StopAndWait()
+	if errors.Is(queueErr, context.Canceled) && !errors.Is(cause, context.Canceled) {
+		// StopAndWait cancels the writer's internal context, so an otherwise
+		// clean writer reports context.Canceled. Dropping that synthetic error
+		// preserves cause's error class and prevents lane callers from
+		// misclassifying non-cancellation failures as displacement.
+		queueErr = nil
+	}
 	resultErr := result.Close()
 	return errors.Join(cause, queueErr, resultErr)
 }

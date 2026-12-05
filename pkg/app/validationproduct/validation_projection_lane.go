@@ -8,8 +8,10 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 )
 
+const maxValidationProjectionLaneAttempts = 4
+
 func refreshValidationProjectionOnLane(ctx context.Context, request ValidationProjectionRequest) (*ValidationProjectionResult, error) {
-	for {
+	for attempt := 0; attempt < maxValidationProjectionLaneAttempts; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -19,7 +21,10 @@ func refreshValidationProjectionOnLane(ctx context.Context, request ValidationPr
 			Run: func(jobCtx context.Context, lease *indexlock.Lease, _ lane.Reporter) error {
 				runCtx, cancel := context.WithCancel(jobCtx)
 				stop := context.AfterFunc(ctx, cancel)
-				defer func() { stop(); cancel() }()
+				defer func() {
+					stop()
+					cancel()
+				}()
 				if err := ctx.Err(); err != nil {
 					return err
 				}
@@ -55,10 +60,12 @@ func refreshValidationProjectionOnLane(ctx context.Context, request ValidationPr
 		if result != nil {
 			_ = result.Close()
 		}
-		if ctx.Err() != nil || !errors.Is(err, context.Canceled) {
+		displaced := errors.Is(err, lane.ErrPreempted) || errors.Is(err, lane.ErrExternalPriority)
+		if ctx.Err() != nil || !displaced || attempt+1 >= maxValidationProjectionLaneAttempts {
 			return nil, err
 		}
-		// Interactive indexing or editing displaced this projection. Queue a new
-		// pass after it, retaining the caller's validation generation.
+		// Interactive indexing or an external priority writer displaced this
+		// projection. Queue a bounded retry, retaining the caller's generation.
 	}
+	return nil, context.Canceled
 }

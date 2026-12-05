@@ -48,6 +48,15 @@ func Discover(ctx context.Context, request Request, store *sqlite.Store) (result
 	if err != nil {
 		return d, err
 	}
+	if d.FullDiscovery {
+		orphans, err := orphanedDirectSaveNotePaths(ctx, store)
+		if err != nil {
+			return d, err
+		}
+		if len(orphans) > 0 {
+			rawNotes = mergePaths(rawNotes, orphans)
+		}
+	}
 	d.persistedNotes, err = cleanNotePaths(rawNotes)
 	if err != nil {
 		return d, err
@@ -60,6 +69,7 @@ func Discover(ctx context.Context, request Request, store *sqlite.Store) (result
 	if err != nil {
 		return d, err
 	}
+	d.hasPersistedCode = len(codePaths) > 0
 	generation, pending, err := store.PendingOwnershipReconciliation(ctx)
 	if err != nil {
 		return d, err
@@ -101,7 +111,7 @@ func Discover(ctx context.Context, request Request, store *sqlite.Store) (result
 			indexingperf.AddCount(ctx, indexingperf.DerivedRecovery.Select(kind), 1)
 		}
 	}
-	d.FullDiscovery = d.FullDiscovery || d.Recovery || request.ForceMetadata
+	d.FullDiscovery = d.FullDiscovery || d.Recovery || request.ForceMetadata || request.ForceFullScope
 	d.input = noteownership.DiscoveryInput{VaultDefinition: request.VaultDefinition, Registry: runtime.Registry(), CodeRoots: d.CodeRoots, CodeLanguage: func(ref paths.CodePathRef) anchors.Lang {
 		lang, _ := anchors.LangForPath(ref.Abs.String())
 		if request.CodeConfig.AutomaticScope && request.CodeConfig.LanguageDisabled(lang) {

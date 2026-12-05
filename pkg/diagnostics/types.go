@@ -49,29 +49,30 @@ type Event struct {
 }
 
 type Report struct {
-	SchemaVersion     int             `json:"schema_version"`
-	OperationID       string          `json:"operation_id"`
-	ParentOperationID string          `json:"parent_operation_id,omitempty"`
-	TraceID           string          `json:"trace_id,omitempty"`
-	ProcessID         string          `json:"process_id"`
-	PID               int             `json:"pid"`
-	Role              string          `json:"role,omitempty"`
-	Version           string          `json:"version,omitempty"`
-	Kind              string          `json:"kind"`
-	Trigger           string          `json:"trigger,omitempty"`
-	StartedAt         time.Time       `json:"started_at"`
-	FinishedAt        time.Time       `json:"finished_at"`
-	DurationMS        int64           `json:"duration_ms"`
-	QueueWaitMS       int64           `json:"queue_wait_ms,omitempty"`
-	LockWaitMS        int64           `json:"lock_wait_ms,omitempty"`
-	ExecutionMS       int64           `json:"execution_ms,omitempty"`
-	Status            string          `json:"status"`
-	ReasonCode        string          `json:"reason_code,omitempty"`
-	Error             string          `json:"error,omitempty"`
-	Summary           string          `json:"summary,omitempty"`
-	Attributes        map[string]any  `json:"attributes,omitempty"`
-	Metrics           json.RawMessage `json:"metrics,omitempty"`
-	Truncated         bool            `json:"truncated,omitempty"`
+	SchemaVersion     int                   `json:"schema_version"`
+	OperationID       string                `json:"operation_id"`
+	ParentOperationID string                `json:"parent_operation_id,omitempty"`
+	TraceID           string                `json:"trace_id,omitempty"`
+	ProcessID         string                `json:"process_id"`
+	PID               int                   `json:"pid"`
+	Role              string                `json:"role,omitempty"`
+	Version           string                `json:"version,omitempty"`
+	Kind              string                `json:"kind"`
+	Trigger           string                `json:"trigger,omitempty"`
+	StartedAt         time.Time             `json:"started_at"`
+	FinishedAt        time.Time             `json:"finished_at"`
+	DurationMS        int64                 `json:"duration_ms"`
+	QueueWaitMS       int64                 `json:"queue_wait_ms,omitempty"`
+	LockWaitMS        int64                 `json:"lock_wait_ms,omitempty"`
+	ExecutionMS       int64                 `json:"execution_ms,omitempty"`
+	Memory            *RuntimeMemoryMetrics `json:"memory,omitempty"`
+	Status            string                `json:"status"`
+	ReasonCode        string                `json:"reason_code,omitempty"`
+	Error             string                `json:"error,omitempty"`
+	Summary           string                `json:"summary,omitempty"`
+	Attributes        map[string]any        `json:"attributes,omitempty"`
+	Metrics           json.RawMessage       `json:"metrics,omitempty"`
+	Truncated         bool                  `json:"truncated,omitempty"`
 }
 
 // Filter bounds offline reads. Zero limits use bounded defaults.

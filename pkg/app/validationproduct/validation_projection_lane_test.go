@@ -2,6 +2,8 @@ package validationproduct
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -127,4 +129,150 @@ func TestValidationProjectionLaneCancelsQueuedRequestWithoutWaitingForUnrelatedJ
 	default:
 	}
 	require.Zero(t, executor.Status().Queued)
+}
+
+func TestValidationProjectionLaneDoesNotRetryInternalCanceledError(t *testing.T) {
+	root := writeValidationProjectionVault(t)
+	executor := lane.New(lane.Options{LockPath: repoconfig.IndexLockPath(root)})
+	defer executor.Close()
+
+	var attempts atomic.Int32
+	internalErr := fmt.Errorf("internal step canceled: %w", context.Canceled)
+	_, err := RefreshValidationProjection(t.Context(), ValidationProjectionRequest{
+		VaultPath:    root,
+		VaultDef:     obsidian.VaultDefinition{Path: root},
+		NoteMetadata: testkit.NoteMetadataIndexer(t),
+		Target:       ValidationProjectionLive,
+		Lane:         executor,
+		BeforeMutation: func(context.Context) error {
+			attempts.Add(1)
+			return internalErr
+		},
+	})
+	require.ErrorIs(t, err, internalErr)
+	require.Equal(t, int32(1), attempts.Load(), "internal context.Canceled without lane displacement must never retry")
+}
+
+type failingValidationNoteReader struct {
+	*obsidian.Note
+	err error
+}
+
+func (r failingValidationNoteReader) GetNotesList(obsidian.VaultDefinition) ([]string, error) {
+	return nil, r.err
+}
+
+func (r failingValidationNoteReader) GetContents(obsidian.VaultDefinition, string) (string, error) {
+	return "", r.err
+}
+
+func TestValidationProjectionLaneDoesNotRetryFailureAfterWriterStart(t *testing.T) {
+	root := writeValidationProjectionVault(t)
+	executor := lane.New(lane.Options{LockPath: repoconfig.IndexLockPath(root)})
+	defer executor.Close()
+
+	readErr := errors.New("simulated note discovery failure")
+	var attempts atomic.Int32
+	_, err := RefreshValidationProjection(t.Context(), ValidationProjectionRequest{
+		VaultPath:    root,
+		VaultDef:     obsidian.VaultDefinition{Path: root},
+		NoteMetadata: testkit.NoteMetadataIndexer(t),
+		NoteReader:   failingValidationNoteReader{err: readErr},
+		Target:       ValidationProjectionLive,
+		Lane:         executor,
+		BeforeMutation: func(context.Context) error {
+			attempts.Add(1)
+			return nil
+		},
+	})
+	require.ErrorIs(t, err, readErr)
+	require.NotErrorIs(t, err, context.Canceled, "writer teardown must not wrap non-cancellation failures with context.Canceled")
+	require.Equal(t, int32(1), attempts.Load(), "non-cancellation projection failure must not retry on lane")
+}
+
+func TestValidationProjectionLaneBoundsRepeatedPreemptionRetries(t *testing.T) {
+	root := writeValidationProjectionVault(t)
+	executor := lane.New(lane.Options{LockPath: repoconfig.IndexLockPath(root), PriorityPoll: 10 * time.Millisecond})
+	defer executor.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	started := make(chan struct{}, maxValidationProjectionLaneAttempts+1)
+	var attempts atomic.Int32
+	done := make(chan error, 1)
+	go func() {
+		_, err := RefreshValidationProjection(ctx, ValidationProjectionRequest{
+			VaultPath:    root,
+			VaultDef:     obsidian.VaultDefinition{Path: root},
+			NoteMetadata: testkit.NoteMetadataIndexer(t),
+			Target:       ValidationProjectionLive,
+			Lane:         executor,
+			BeforeMutation: func(runCtx context.Context) error {
+				attempts.Add(1)
+				started <- struct{}{}
+				<-runCtx.Done()
+				return runCtx.Err()
+			},
+		})
+		done <- err
+	}()
+
+	for range maxValidationProjectionLaneAttempts {
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		explicit, _, err := executor.Submit(ctx, lane.Request{Kind: lane.KindExplicitIndex})
+		require.NoError(t, err)
+		<-explicit.Done()
+	}
+
+	err := <-done
+	require.ErrorIs(t, err, lane.ErrPreempted)
+	require.Equal(t, int32(maxValidationProjectionLaneAttempts), attempts.Load(), "preemption retries must stop at the configured bound")
+}
+
+func TestValidationProjectionLaneRetriesExternalPriorityYield(t *testing.T) {
+	root := writeValidationProjectionVault(t)
+	lockPath := repoconfig.IndexLockPath(root)
+	executor := lane.New(lane.Options{LockPath: lockPath, PriorityPoll: 10 * time.Millisecond})
+	defer executor.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	started := make(chan struct{})
+	var attempts atomic.Int32
+	done := make(chan error, 1)
+	go func() {
+		result, err := RefreshValidationProjection(ctx, ValidationProjectionRequest{
+			VaultPath:    root,
+			VaultDef:     obsidian.VaultDefinition{Path: root},
+			NoteMetadata: testkit.NoteMetadataIndexer(t),
+			Target:       ValidationProjectionLive,
+			Lane:         executor,
+			BeforeMutation: func(runCtx context.Context) error {
+				if attempts.Add(1) == 1 {
+					close(started)
+					<-runCtx.Done()
+					return runCtx.Err()
+				}
+				return nil
+			},
+		})
+		if result != nil {
+			err = errors.Join(err, result.Close())
+		}
+		done <- err
+	}()
+
+	<-started
+	priorityReq, err := indexlock.RequestPriority(lockPath)
+	require.NoError(t, err)
+	defer priorityReq.Close()
+	require.Eventually(t, func() bool { return executor.Status().Held == lane.HeldExternalPriority }, 2*time.Second, 5*time.Millisecond)
+	priorityReq.Close()
+
+	require.NoError(t, <-done)
+	require.Equal(t, int32(2), attempts.Load(), "external priority yield must trigger a bounded retry")
 }

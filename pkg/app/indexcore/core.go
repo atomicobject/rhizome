@@ -27,9 +27,15 @@ type Request struct {
 	ScopeConfigHash  string
 	NoteMetadata     notemeta.Indexer
 	// Nil discovers the complete vault. A nonnil empty slice is a no-op.
-	Paths         []paths.RelPath
-	ForceMetadata bool
-	ForceOntology bool
+	Paths          []paths.RelPath
+	ForceMetadata  bool
+	ForceOntology  bool
+	ForceFullScope bool
+	// DueDerivedWorkOnly enforces retry_at <= now when loading pre-existing
+	// ready derived work (in addition to the unconditional ready=1 and no
+	// unready-sibling guards). Automatic boot catch-up sets this so delayed
+	// backoff tickets are not retried or acknowledged early.
+	DueDerivedWorkOnly bool
 }
 
 type Writer interface {
@@ -67,6 +73,7 @@ type Discovery struct {
 	baseline         notemeta.PublishedBaseline
 	affected         map[string]struct{}
 	persistedNotes   []paths.NotePath
+	hasPersistedCode bool
 	noop             bool
 }
 

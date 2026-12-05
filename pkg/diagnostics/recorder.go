@@ -46,6 +46,9 @@ type Recorder struct {
 	closed         bool
 	dropped        uint64
 	lastWarning    time.Time
+	memoryMu       sync.Mutex
+	hasLastMemory  bool
+	lastMemory     RuntimeMemorySample
 }
 
 func Open(vaultRoot string, opts Options) (*Recorder, error) {

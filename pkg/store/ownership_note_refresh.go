@@ -29,10 +29,10 @@ func beginOwnershipNoteRefreshTx(ctx context.Context, tx *sql.Tx, transition Own
 		return OwnershipTransitionResult{}, err
 	}
 	for _, stmt := range []string{
-		`DELETE FROM ontology_node_embedding_state WHERE node_id IN (SELECT node_id FROM ontology_nodes WHERE note_path = ?)`,
-		`DELETE FROM intel_chunks WHERE owner_type = 'ontology_node' AND owner_id IN (SELECT node_id FROM ontology_nodes WHERE note_path = ?)`,
+		`DELETE FROM intel_chunks WHERE owner_type = 'ontology_node' AND (owner_id IN (SELECT node_id FROM ontology_nodes WHERE note_path = ?) OR chunk_id IN (SELECT chunk_id FROM ontology_node_embedding_state WHERE note_path = ?))`,
+		`DELETE FROM ontology_node_embedding_state WHERE note_path = ? OR node_id IN (SELECT node_id FROM ontology_nodes WHERE note_path = ?)`,
 	} {
-		if _, err := tx.ExecContext(ctx, stmt, transition.Path); err != nil {
+		if _, err := tx.ExecContext(ctx, stmt, transition.Path, transition.Path); err != nil {
 			return OwnershipTransitionResult{}, err
 		}
 	}

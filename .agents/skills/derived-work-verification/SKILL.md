@@ -17,7 +17,7 @@ The protocol's promise, as TLC rules:
 
 `QuietMeansIndexed` checks the model itself: it says the structural rows match the files whenever the indexer is quiet. `CoverSurvivorsContinue` is meant to break. Its counterexample shows that the survivor path is reachable.
 
-Sync commit: `5370bde6c`. This is the commit at which the model was last confirmed to describe the covered code. `model/sync.txt` records each covered file's blob at that commit, so the record still works when a squash merge leaves the commit out of your history.
+Sync commit: `0d2401d63`. This is the commit at which the model was last confirmed to describe the covered code. `model/sync.txt` records each covered file's blob at that commit, so the record still works when a squash merge leaves the commit out of your history.
 
 ## When your change touches the covered code
 
@@ -49,8 +49,8 @@ The model covers these functions as of the sync commit. Files marked "assumed" i
 | `derived_work.go` `RetryDerivedWorkBatch` | No state: retry delay and attempt count only |
 | `derived_work.go` `HasUnreadyDerivedWork`, `HasDerivedWork` | `Unready` in `BatchMarks`; `recovery` in `ExplicitIndex` |
 | `pkg/store/derived_witness.go` `DerivedSourceFingerprints` | `sch.wit`: each witnessed path's committed rows; a global ticket witnesses every path |
-| `pkg/app/bootstrap/derived_scheduler.go` `run` | `SchedulerReads` (global tickets single, path tickets one group), `EndRun`, `PassFails` |
-| `derived_scheduler.go` `computeContext`, `inLane` | `ExplicitIndex(_, cancel)`, `PassFails`; every lane job is one step |
+| `pkg/app/bootstrap/derived_scheduler.go` `newDerivedScheduler`, `run`, `nextRetryDelay` | `schWake` (event-driven wake latch: startup, `AddJobDoneHook` on all job outcomes with switch `WakeOnFailedJob`, sweep continuation, bounded retry/error-backoff timers), `SchedulerReads` (global tickets single, path tickets one group), `EndRun`, `PassFails` |
+| `derived_scheduler.go` `computeContext`, `inLane` | `ExplicitIndex(_, cancel, _)`, `PassFails`; every lane job is one step |
 | `pkg/app/bootstrap/derived_members.go` `currentMembers`, `independentMembers` | `Prepare` (ticket check only), `Live` (ticket, witness, disk ahead) |
 | `derived_members.go` `captureWitness` | `Prepare`: `WitnessKeys` (switch `RecordWitness`) |
 | `derived_members.go` `withLease` | One step per lane job, with acknowledgement in the final one; with no members it returns `errDerivedSuperseded` |
@@ -61,7 +61,7 @@ The model covers these functions as of the sync commit. Files marked "assumed" i
 | `pkg/app/indexcore/candidates.go` `dirtyScopes` | `BatchMarks` scopes: path tickets, or only the global ticket when full |
 | `pkg/app/indexing/unified.go` `RunUnifiedCore` (`completedDerived`, `SubmitDerivedAcknowledgement`) | `ExplicitIndex` |
 | Assumed: `live_ownership.go` `hasPendingWork`, `processOwnershipBatch`; `indexcore/discover.go` recovery; `lane/executor.go`; `ontology/sync_record_plan.go` `RecordSourceSetPaths`; `embedindex/derived_pipeline.go` `FinishDerived` | Batch admission and restored inputs; unready means full discovery; one lane job at a time with explicit preemption; `Src`; one result per path and cleanup only |
-| Environment | `Edit`, `DirectSave` (rows change, no ticket, file event later), `Restart`, `EventLost` (0 except in assumption checks) |
+| Environment | `Edit`, `DirectSave` (rows change with path-scoped ticket marked/activated under lease, file event later), `Restart`, `EventLost` (0 except in assumption checks) |
 
 `Style = "notes"` covers note and code tickets: one result per path, published in batches, and then a final acknowledgement job. `Style = "ontology"` covers RECORD source sets, with one indivisible result published together with the acknowledgement.
 
@@ -78,6 +78,7 @@ Each switch is `TRUE` in the code configurations. Every variant check sets one s
 | `PublishOnlyLive` | publication skips dropped members' results | `publish-dropped-{notes,ontology}`, `GroupPublishesOnlyCurrentMembers` |
 | `PublishSurvivors` | a group continues with its survivors | `drop-whole-group-{notes,ontology}`: `CoverSurvivorsContinue` holds, so the code configurations' expected break disappears |
 | `AckOnlyPublished` | the final acknowledgement covers only the members `computeAndPublish` returns, whose results were all published | `ack-prepared-members`, `NoAckWithoutPublication` |
+| `WakeOnFailedJob` | `AddJobDoneHook` notifies the event-driven scheduler on every job completion (including failures/cancellations and `KindWatcherBatch`) | `no-wake-on-failed-job`, `EventuallyQuiet` |
 
 ## Finding F1 (fixed): a member skipped by one batch was acknowledged anyway
 

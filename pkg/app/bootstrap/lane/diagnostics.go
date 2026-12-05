@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"strings"
 	"time"
 
@@ -104,6 +105,20 @@ func (h *jobHandle) setPreflightReason(err error) {
 	h.setReason(reason)
 }
 
+func (h *jobHandle) sampleMemory() diagnostics.RuntimeMemorySample {
+	if h.readMemory != nil {
+		return h.readMemory()
+	}
+	return diagnostics.ReadRuntimeMemory()
+}
+
+func clampUint64ToInt64(v uint64) int64 {
+	if v > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(v)
+}
+
 func (h *jobHandle) publishDiagnostics(err error, now time.Time) {
 	if h.finishTotal == nil {
 		return // Fake lane handles have no production collector.
@@ -137,6 +152,21 @@ func (h *jobHandle) publishDiagnostics(err error, now time.Time) {
 			reason = "job_failed"
 		}
 	}
+	endMemory := h.sampleMemory()
+	var jobMemory diagnostics.RuntimeMemoryMetrics
+	if h.neverRan {
+		jobMemory = diagnostics.RuntimeMemoryMetrics{
+			HeapLiveBytes:     endMemory.HeapLiveBytes,
+			HeapReleasedBytes: endMemory.HeapReleasedBytes,
+		}
+	} else {
+		jobMemory = diagnostics.RuntimeMemoryDelta(h.startMemory, endMemory)
+	}
+	indexingperf.MarkCountAvailable(h.diagnosticCtx, indexingperf.LaneMemoryAllocBytes)
+	indexingperf.AddBytes(h.diagnosticCtx, indexingperf.LaneMemoryAllocBytes, clampUint64ToInt64(jobMemory.AllocBytes))
+	indexingperf.SetGauge(h.diagnosticCtx, indexingperf.LaneMemoryHeapLiveBytes, clampUint64ToInt64(jobMemory.HeapLiveBytes))
+	indexingperf.SetGauge(h.diagnosticCtx, indexingperf.LaneMemoryHeapReleasedBytes, clampUint64ToInt64(jobMemory.HeapReleasedBytes))
+
 	snapshot := h.collector.Snapshot()
 	metrics, marshalErr := json.Marshal(snapshot)
 	if marshalErr != nil {
@@ -165,10 +195,14 @@ func (h *jobHandle) publishDiagnostics(err error, now time.Time) {
 		if reportErr := recorder.PublishReport(h.diagnosticCtx, diagnostics.Report{
 			FinishedAt: now, Status: status, ReasonCode: reason, Error: errorClass,
 			QueueWaitMS: queueWait.Milliseconds(), LockWaitMS: h.lockWait.Milliseconds(), ExecutionMS: h.execution.Milliseconds(),
+			Memory:     &jobMemory,
 			Attributes: map[string]any{"job_id": h.id, "job_kind": string(h.kind)}, Metrics: metrics,
 			Truncated: truncated,
 		}); reportErr != nil {
 			h.diagnosticEvent(slog.LevelWarn, "report.publish_failed")
 		}
+	}
+	if recorder != nil && !h.neverRan {
+		recorder.RecordRuntimeMemory(h.diagnosticCtx, endMemory, slog.String("job_id", h.id), slog.String("job_kind", string(h.kind)))
 	}
 }

@@ -32,6 +32,13 @@ func newProjectionAdapter(request ValidationProjectionRequest, codeConfigured bo
 	return &projectionAdapter{request: request, codeConfigured: codeConfigured, refresh: refresh}
 }
 
+type projectionObservation struct {
+	hasProjection bool
+	notesHash     string
+	rawNotesHash  string
+	schemaHash    string
+}
+
 // RunWithProjection refreshes one lightweight validation projection, resolves
 // applicability from its evidence, and executes completed checks against the
 // same prepared runtime. It is deliberately read-only; repair/apply owns a
@@ -42,39 +49,40 @@ func RunWithProjection(
 	projectionRequest ValidationProjectionRequest,
 	options validate.ScanOptions,
 ) (validationrun.ValidationResult, error) {
-	return runWithProjection(ctx, request, projectionRequest, options, RefreshValidationProjection)
+	result, _, err := runWithProjectionObserved(ctx, request, projectionRequest, options, RefreshValidationProjection)
+	return result, err
 }
 
-func runWithProjection(
+func runWithProjectionObserved(
 	ctx context.Context,
 	request validationrun.ValidationRunRequest,
 	projectionRequest ValidationProjectionRequest,
 	options validate.ScanOptions,
 	refresh projectionRefresh,
-) (validationrun.ValidationResult, error) {
+) (validationrun.ValidationResult, projectionObservation, error) {
 	request.Surface = normalizedSurface(request.Surface)
 	projectionRequest.Target = normalizedProjectionTarget(request.Surface, projectionRequest.Target)
 	if err := validateProjectionTarget(request.Surface, projectionRequest.Target); err != nil {
-		return validationrun.ValidationResult{}, err
+		return validationrun.ValidationResult{}, projectionObservation{}, err
 	}
 	if err := projectionRequest.NoteMetadata.Validate(); err != nil {
-		return validationrun.ValidationResult{}, fmt.Errorf("validation projection note metadata indexer: %w", err)
+		return validationrun.ValidationResult{}, projectionObservation{}, fmt.Errorf("validation projection note metadata indexer: %w", err)
 	}
 
 	if options.RunContext == nil {
 		options.RunContext = projectionRunContext(projectionRequest, options.MaxIssues)
 	} else if err := validateProjectionRunContext(projectionRequest, *options.RunContext); err != nil {
-		return validationrun.ValidationResult{}, err
+		return validationrun.ValidationResult{}, projectionObservation{}, err
 	}
 	if request.ApplyCommand != "" {
 		options.ApplyCommand = request.ApplyCommand
 	}
 	journalResult, blocked, err := pendingRepairJournalResult(ctx, request, options)
 	if err != nil {
-		return validationrun.ValidationResult{}, err
+		return validationrun.ValidationResult{}, projectionObservation{}, err
 	}
 	if blocked {
-		return journalResult, nil
+		return journalResult, projectionObservation{}, nil
 	}
 	existingBarrier := projectionRequest.BeforeMutation
 	projectionRequest.BeforeMutation = func(ctx context.Context) error {
@@ -100,21 +108,30 @@ func runWithProjection(
 	result, runErr := validationrun.RunValidation(ctx, request, func(ctx context.Context, checks []string) (validate.Result, error) {
 		return adapter.runSuite(ctx, options, checks)
 	})
+	var obs projectionObservation
+	if adapter.result != nil {
+		obs = projectionObservation{
+			hasProjection: true,
+			notesHash:     adapter.result.notesHash,
+			rawNotesHash:  adapter.result.rawNotesHash,
+			schemaHash:    adapter.result.schemaHash,
+		}
+	}
 	closeErr := adapter.Close()
 	if errors.Is(runErr, errPendingRepairJournal) || errors.Is(adapter.err, errPendingRepairJournal) {
 		journalResult, blocked, journalErr := pendingRepairJournalResult(ctx, request, options)
 		if journalErr != nil {
-			return validationrun.ValidationResult{}, errors.Join(journalErr, closeErr)
+			return validationrun.ValidationResult{}, projectionObservation{}, errors.Join(journalErr, closeErr)
 		}
 		if !blocked {
-			return validationrun.ValidationResult{}, errors.Join(
+			return validationrun.ValidationResult{}, projectionObservation{}, errors.Join(
 				fmt.Errorf("repair journal state changed after the locked validation barrier; retry validation"),
 				closeErr,
 			)
 		}
-		return journalResult, closeErr
+		return journalResult, projectionObservation{}, closeErr
 	}
-	return result, errors.Join(runErr, closeErr)
+	return result, obs, errors.Join(runErr, closeErr)
 }
 
 func validateProjectionRunContext(request ValidationProjectionRequest, runContext validate.RunContext) error {

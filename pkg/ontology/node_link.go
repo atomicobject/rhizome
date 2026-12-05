@@ -393,7 +393,7 @@ func (s *NodeLinkService) projectEmbedded(snapshot *DocumentSnapshot, ref NodeRe
 	defer s.prepared.mu.Unlock()
 	entry, ok := s.prepared.byDoc[snapshot]
 	if !ok {
-		entry.prepared, entry.err = prepareMarkdownSnapshot(snapshot, s.Schema)
+		entry.prepared, entry.err = preparedForSnapshotRead(snapshot, s.Schema)
 		s.prepared.byDoc[snapshot] = entry
 	}
 	if entry.err != nil {

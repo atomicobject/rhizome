@@ -7,7 +7,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 )
 
-func testNoteMetadata(t *testing.T) notemeta.Indexer {
+func testNoteMetadata(t testing.TB) notemeta.Indexer {
 	t.Helper()
 	runtime, err := builtin.NewRuntime()
 	if err != nil {

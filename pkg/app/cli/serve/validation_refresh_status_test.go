@@ -113,7 +113,7 @@ func TestValidationRefreshPendingSurvivesOlderPublicationAndQueuedReplacement(t 
 	// Startup validation can finish after a manual request was accepted, but
 	// its completion says nothing about the request still waiting in the queue.
 	olderDone := make(chan struct{})
-	go func() { defer close(olderDone); c.refreshValidation(ctx, c.live) }()
+	go func() { defer close(olderDone); c.forceValidationRefresh(ctx, c.live) }()
 	older := awaitStatusRefresh(t, r)
 	c.RequestValidationRefresh()
 	require.True(t, c.ValidationRefreshPending())

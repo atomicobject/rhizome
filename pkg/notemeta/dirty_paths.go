@@ -23,17 +23,17 @@ type DirtyPaths struct {
 
 // discoverDirtyPaths compares authored source identity with persisted rows.
 // The comparison needs path, content hash, mtime, and size only, so discovery
-// never runs the provider projector.
-func discoverDirtyPaths(ctx context.Context, vaultDef obsidian.VaultDefinition, store Store, formats noteformat.Runtime, sources []noteformat.AuthoredSource) (*DirtyPaths, error) {
+// never runs the provider projector and never retains note bytes.
+func discoverDirtyPaths(ctx context.Context, vaultDef obsidian.VaultDefinition, store Store, formats noteformat.Runtime, identities []authoredSourceIdentity) (*DirtyPaths, error) {
 	if store == nil {
 		return nil, fmt.Errorf("note metadata store is required")
 	}
-	currentPaths := sourcePaths(sources)
-	currentByPath := make(map[string]noteformat.AuthoredSource, len(sources))
-	for _, source := range sources {
-		path := strings.TrimSpace(source.Path().String())
+	currentPaths := identityPaths(identities)
+	currentByPath := make(map[string]authoredSourceIdentity, len(identities))
+	for _, identity := range identities {
+		path := strings.TrimSpace(identity.path.String())
 		if path != "" {
-			currentByPath[path] = source
+			currentByPath[path] = identity
 		}
 	}
 	persistedPaths, err := store.CurrentNoteMetadataPaths(ctx)
@@ -49,7 +49,7 @@ func discoverDirtyPaths(ctx context.Context, vaultDef obsidian.VaultDefinition, 
 	if err != nil {
 		return nil, err
 	}
-	notesHash := notesHashFromSources(sources)
+	notesHash := notesHashFromIdentities(identities)
 	currentStateHash, err := metadataStateHashWithSelectedProviders(vaultDef, notesHash, formats, currentPaths)
 	if err != nil {
 		return nil, err
@@ -64,9 +64,9 @@ func discoverDirtyPaths(ctx context.Context, vaultDef obsidian.VaultDefinition, 
 	}
 	forceAll := !state.Ready || state.NotesHash != persistedStateHash
 	for _, notePath := range currentPaths {
-		source := currentByPath[notePath]
+		identity := currentByPath[notePath]
 		row, ok := persistedRows[notePath]
-		if forceAll || !ok || row.Projection.Status == semdb.NoteProjectionStatusStale || row.ContentHash != source.ContentHash() || row.Mtime != source.Mtime() || row.Size != source.Size() {
+		if forceAll || !ok || row.Projection.Status == semdb.NoteProjectionStatusStale || row.ContentHash != identity.contentHash || row.Mtime != identity.mtime || row.Size != identity.size {
 			result.Changed = append(result.Changed, notePath)
 		}
 	}
@@ -78,4 +78,33 @@ func discoverDirtyPaths(ctx context.Context, vaultDef obsidian.VaultDefinition, 
 	sort.Strings(result.Changed)
 	sort.Strings(result.Deleted)
 	return result, nil
+}
+
+func notesMatchPublishedState(ctx context.Context, vaultDef obsidian.VaultDefinition, store Store, formats noteformat.Runtime, state MetadataState, identities []authoredSourceIdentity) (bool, error) {
+	if !state.Ready {
+		return false, nil
+	}
+	currentPaths := identityPaths(identities)
+	rawNotesHash := notesHashFromIdentities(identities)
+	currentStateHash, err := metadataStateHashWithSelectedProviders(vaultDef, rawNotesHash, formats, currentPaths)
+	if err != nil {
+		return false, err
+	}
+	if currentStateHash != state.NotesHash {
+		return false, nil
+	}
+	persistedPaths, err := store.CurrentNoteMetadataPaths(ctx)
+	if err != nil {
+		return false, err
+	}
+	present := make(map[string]struct{}, len(currentPaths))
+	for _, notePath := range currentPaths {
+		present[notePath] = struct{}{}
+	}
+	for _, notePath := range persistedPaths {
+		if _, ok := present[notePath]; !ok {
+			return false, nil
+		}
+	}
+	return true, nil
 }

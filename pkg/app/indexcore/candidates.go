@@ -13,33 +13,59 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/notediscovery"
 )
 
-func ingestCandidates(snapshot noteownership.Snapshot, plan noteownership.TransitionPlan, affected, fatal map[string]struct{}) (code, notes []codeintel.FileCandidate, sources map[paths.NotePath]noteformat.AuthoredSource) {
-	sources = map[paths.NotePath]noteformat.AuthoredSource{}
+type ingestCandidateSet struct {
+	code           []codeintel.FileCandidate
+	notes          []codeintel.FileCandidate
+	sources        map[paths.NotePath]noteformat.AuthoredSource
+	unchangedCode  int
+	unchangedNotes int
+}
+
+func ingestCandidates(snapshot noteownership.Snapshot, plan noteownership.TransitionPlan, affected, fatal map[string]struct{}, onlyAffected bool) ingestCandidateSet {
+	set := ingestCandidateSet{sources: map[paths.NotePath]noteformat.AuthoredSource{}}
 	for _, c := range snapshot.Candidates() {
 		if !c.Present {
 			continue
 		}
 		_, force := affected[c.Path.String()]
-		candidate := codeintel.FileCandidate{AbsPath: c.AbsPath.String(), RelPath: c.Path.String(), ModTime: c.ModTime, ForceRead: force}
 		if c.Owner == notediscovery.Code {
-			candidate.Kind = codeintel.FileKindCode
-			candidate.Lang = c.Language
-			code = append(code, candidate)
+			if onlyAffected && !force {
+				set.unchangedCode++
+				continue
+			}
+			set.code = append(set.code, codeintel.FileCandidate{
+				AbsPath:   c.AbsPath.String(),
+				RelPath:   c.Path.String(),
+				ModTime:   c.ModTime,
+				ForceRead: force,
+				Kind:      codeintel.FileKindCode,
+				Lang:      c.Language,
+			})
 		}
 		if c.Owner == notediscovery.Note && c.Provider == noteownership.MarkdownFormatID {
 			if _, failed := fatal[c.Path.String()]; failed {
-				delete(sources, paths.NotePath(c.Path))
+				delete(set.sources, paths.NotePath(c.Path))
 				continue
 			}
-			candidate.Kind = codeintel.FileKindNote
+			if onlyAffected && !force {
+				set.unchangedNotes++
+				continue
+			}
+			candidate := codeintel.FileCandidate{
+				AbsPath:   c.AbsPath.String(),
+				RelPath:   c.Path.String(),
+				ModTime:   c.ModTime,
+				ForceRead: force,
+				Kind:      codeintel.FileKindNote,
+			}
 			if source, ok := plan.Source(paths.NotePath(c.Path)); ok {
-				sources[paths.NotePath(c.Path)] = source
+				set.sources[paths.NotePath(c.Path)] = source
 				candidate.ModTime = source.Mtime()
 			}
-			notes = append(notes, candidate)
+			set.notes = append(set.notes, candidate)
 		}
 	}
-	return
+	return set
 }
 func retiredPaths(snapshot noteownership.Snapshot) (notes, code []string) {
 	for _, c := range snapshot.Candidates() {

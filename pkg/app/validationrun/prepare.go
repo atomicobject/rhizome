@@ -19,11 +19,27 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
 
+// ApplicabilitySnapshot captures the exact selection and feature facts used
+// when a validation run decides check applicability.
+type ApplicabilitySnapshot struct {
+	SelectedChecks []string                   `json:"selectedChecks"`
+	Features       validate.VaultFeatureFacts `json:"features"`
+}
+
+// Equal reports whether two applicability snapshots match across selected
+// checks and all vault feature facts.
+func (a ApplicabilitySnapshot) Equal(other ApplicabilitySnapshot) bool {
+	return slices.Equal(a.SelectedChecks, other.SelectedChecks) && a.Features == other.Features
+}
+
 // Prepared holds the configured selection, feature facts, and live source reader
 // shared by command, live, and already-indexed validation producers.
 type Prepared struct {
-	Request    ValidationRunRequest
-	RunContext validate.RunContext
+	Request       ValidationRunRequest
+	RunContext    validate.RunContext
+	LocalConfig   *repoconfig.LocalConfig
+	Selection     validate.Selection
+	Applicability ApplicabilitySnapshot
 }
 
 // Prepare reads only the selected vault's configuration. Projection acquisition
@@ -59,8 +75,15 @@ func Prepare(vaultDef obsidian.VaultDefinition, noteMetadata notemeta.Indexer, s
 	if maxIssues <= 0 {
 		maxIssues = 20
 	}
+	applicability := ApplicabilitySnapshot{
+		SelectedChecks: slices.Clone(selection.Checks),
+		Features:       features,
+	}
 	return Prepared{
-		Request: ValidationRunRequest{Selectors: slices.Clone(selectors), Config: config, Features: features, selection: &selection},
+		Request:       ValidationRunRequest{Selectors: slices.Clone(selectors), Config: config, Features: features, selection: &selection},
+		LocalConfig:   local,
+		Selection:     selection,
+		Applicability: applicability,
 		RunContext: validate.RunContext{
 			VaultDef: vaultDef, VaultPath: root, NoteReader: &obsidian.Note{}, NoteMetadata: noteMetadata, MaxIssues: maxIssues,
 			SkillOverlays: skillOverlays,

@@ -9,6 +9,9 @@ import (
 )
 
 func loadNoteDocsFromStoreByPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, notePaths []string) (map[string]*noteDoc, map[string]semdb.NoteMetadataRow, error) {
+	if len(notePaths) == 0 {
+		return map[string]*noteDoc{}, map[string]semdb.NoteMetadataRow{}, nil
+	}
 	rowsByPath, err := store.CurrentNoteMetadataRowsByPaths(ctx, notePaths)
 	if err != nil {
 		return nil, nil, err
