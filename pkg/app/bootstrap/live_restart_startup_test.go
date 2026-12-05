@@ -270,6 +270,7 @@ func TestServeStyleBootCatchUpRunsSingleFullDiscoveryAndCatchesGapEdit(t *testin
 							Config:                &cfg,
 							NoteMetadata:          noteMeta,
 							SkipConfigPersistence: true,
+							AutomaticBootCatchUp:  true,
 						})
 					},
 				})
@@ -331,6 +332,7 @@ func TestServeStyleBootCatchUpRunsSingleFullDiscoveryAndCatchesGapEdit(t *testin
 							Config:                &cfg,
 							NoteMetadata:          noteMeta,
 							SkipConfigPersistence: true,
+							AutomaticBootCatchUp:  true,
 						})
 					},
 				})
@@ -492,6 +494,7 @@ func TestServeStyleSlowEnsureReadyRunsOneDiscoveryAndEmitsNoValidationInvalidate
 							Config:                &cfg,
 							NoteMetadata:          noteMeta,
 							SkipConfigPersistence: true,
+							AutomaticBootCatchUp:  true,
 						})
 					},
 				})
@@ -646,6 +649,7 @@ codeEmbeddings:
 						Config:                &cfg,
 						NoteMetadata:          noteMeta,
 						SkipConfigPersistence: true,
+						AutomaticBootCatchUp:  true,
 					})
 				},
 			})
