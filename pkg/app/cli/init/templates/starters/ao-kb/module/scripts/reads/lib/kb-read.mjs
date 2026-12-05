@@ -83,7 +83,7 @@ export async function paginateRoot(rzm, root, selection, { pageSize = 500, maxPa
 }
 
 const SOURCE_ROOT_MISSING_RE =
-  /(?:cannot query field\s+["']?source["']?\s+on\s+type\s+["']?query["']?|unknown\s+(?:root|query\s+field)\s+["']?source["']?(?:\b|$))/i;
+  /(?:cannot query field\s+(?:["']source["']|source\b)\s+on\s+type\s+(?:["']query["']|query\b)|unknown\s+(?:root|query\s+field)\s+(?:["']source["']|source\b))/i;
 
 /**
  * Classifies a paginated `source` root result for fail-closed client redaction.
@@ -228,6 +228,41 @@ function collectTrimmableArrays(root) {
   return targets;
 }
 
+function syncJudgePacketTruncation(root, trimmedArrays) {
+  const pkt =
+    root?.judgePacket && typeof root.judgePacket === 'object'
+      ? root.judgePacket
+      : root?.meta?.bounds && root?.epistemicContract
+        ? root
+        : null;
+  if (!pkt || !pkt.meta || typeof pkt.meta !== 'object') return;
+  const prefix = pkt === root ? '' : 'judgePacket.';
+  const bounds = pkt.meta.bounds && typeof pkt.meta.bounds === 'object' ? pkt.meta.bounds : null;
+  const syncBound = (key, arr) => {
+    if (!bounds || !bounds[key] || !Array.isArray(arr)) return;
+    const total = Number.isFinite(Number(bounds[key].total)) ? Number(bounds[key].total) : arr.length;
+    bounds[key].included = arr.length;
+    bounds[key].truncated = arr.length < total;
+  };
+  syncBound('findings', pkt.deterministicAudit?.findings);
+  syncBound('items', pkt.authoredSummary?.items);
+  syncBound('claims', pkt.authoredSummary?.claims);
+  syncBound('rules', pkt.authoredSummary?.rules);
+  syncBound('checks', pkt.authoredSummary?.checks);
+  syncBound('hypothesisGroups', pkt.coverageSummary?.hypothesisGroups);
+
+  const anyPacketArrayTrimmed = Object.keys(trimmedArrays).some((p) =>
+    prefix ? p.startsWith(prefix) : true,
+  );
+  const anyBoundTruncated = bounds ? Object.values(bounds).some((b) => Boolean(b?.truncated)) : false;
+  if (anyPacketArrayTrimmed || anyBoundTruncated) {
+    pkt.meta.packetTruncated = true;
+    if (pkt.epistemicContract && typeof pkt.epistemicContract === 'object') {
+      pkt.epistemicContract.discloseTruncation = true;
+    }
+  }
+}
+
 function syncFinalBytes(obj) {
   let prev = -1;
   obj.byteBudget.finalBytes = 0;
@@ -258,6 +293,7 @@ export function enforceByteBudget(payload, { maxBytes = 60000, hint = null } = {
     'Output exceeded byte budget and was trimmed. Narrow scope with roots, product/aoProducts, workflowId/behaviorId, severity/ruleKind, packetOnly: true, includeBody: false, or a smaller limit.';
 
   const updateMetadataAndMeasure = ({ includeHint = true, budgetBelowMinimum = false } = {}) => {
+    syncJudgePacketTruncation(trimmed, trimmedArrays);
     trimmed.outputTruncated = true;
     if (includeHint) {
       trimmed.narrowingHint = narrowingHint;

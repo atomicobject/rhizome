@@ -3581,6 +3581,12 @@ test('Council Round 3 regressions: fail-closed client redaction on incomplete so
             payload: { errors: [{ message: 'unknown field "sourceKind" on type "Source"' }] },
           };
         }
+        if (sourceMode === 'query_prefix_error') {
+          return {
+            ok: true,
+            payload: { errors: [{ message: 'Cannot query field "source" on type "QueryRecord".' }] },
+          };
+        }
         if (sourceMode === 'schema_missing') {
           return {
             ok: true,
@@ -3633,8 +3639,8 @@ test('Council Round 3 regressions: fail-closed client redaction on incomplete so
   const prevCwd = process.cwd();
   process.chdir(readsRoot);
   try {
-    // 1. Fail-closed client redaction across all 5 read scripts for all 4 incomplete/error source modes.
-    for (const sourceMode of ['unknown_candidate_bound', 'page_limit', 'throw', 'nested_field_error']) {
+    // 1. Fail-closed client redaction across all 5 read scripts for all 5 incomplete/error source modes.
+    for (const sourceMode of ['unknown_candidate_bound', 'page_limit', 'throw', 'nested_field_error', 'query_prefix_error']) {
       const seenQueries = [];
       const filesCalls = [];
       const rzm = makeMockRzm(sourceMode, seenQueries, filesCalls);
@@ -3774,6 +3780,109 @@ test('Council Round 3 regressions: fail-closed client redaction on incomplete so
         ['team-only', 'public'],
       );
     }
+  } finally {
+    process.chdir(prevCwd);
+  }
+});
+
+test('Greptile P1/P2 regressions: enforceByteBudget updates judgePacket truncation metadata and focused behavior-audit retains disconnected parent-linked states', async (t) => {
+  const readsRoot = makeTempVault(t, 'ao-reads-greptile-');
+  cpSync(new URL('lib/', readsDir), join(readsRoot, '.rhizome/modules/ao-kb/scripts/reads/lib'), {
+    recursive: true,
+  });
+  cpSync(scriptLibDir, join(readsRoot, '.rhizome/modules/ao-kb/scripts/lib'), { recursive: true });
+  cpSync(viewsLibDir, join(readsRoot, '.rhizome/modules/ao-kb/views/knowledge/lib'), { recursive: true });
+  mkdirSync(join(readsRoot, '.rhizome/modules/ao-kb/bindings'), { recursive: true });
+  writeFileSync(
+    join(readsRoot, '.rhizome/modules/ao-kb/bindings/selection.json'),
+    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
+  );
+
+  // 1. enforceByteBudget trimming judgePacket must update meta.bounds, packetTruncated, and discloseTruncation.
+  const readLib = await import(new URL('lib/kb-read.mjs', readsDir));
+  const manyClaims = Array.from({ length: 12 }, (_, i) => ({
+    id: `cl-${i + 1}`,
+    headline: `Claim ${i + 1} with substantial descriptive payload text to force trimming`,
+    statement: `Detailed statement ${i + 1} `.repeat(15),
+  }));
+  const sampleEnvelope = {
+    scope: { selectedProduct: null },
+    judgePacket: {
+      meta: {
+        schemaVersion: 1,
+        readTruncated: false,
+        packetTruncated: false,
+        bounds: {
+          findings: { included: 0, total: 0, truncated: false },
+          items: { included: 0, total: 0, truncated: false },
+          claims: { included: manyClaims.length, total: manyClaims.length, truncated: false },
+          rules: { included: 0, total: 0, truncated: false },
+          checks: { included: 0, total: 0, truncated: false },
+          hypothesisGroups: { included: 0, total: 0, truncated: false },
+        },
+      },
+      deterministicAudit: { status: 'sound', counts: {}, findings: [] },
+      coverageSummary: { invariants: {}, invariantRows: [], totalHypothesisGroups: 0, hypothesisGroups: [] },
+      authoredSummary: { items: [], claims: manyClaims, rules: [], checks: [] },
+      epistemicContract: {
+        authoredTruthSeparateFromComputedFlags: true,
+        citeOnlyProvidedIdsOrPassages: true,
+        discloseTruncation: false,
+      },
+    },
+  };
+  const trimmed = readLib.enforceByteBudget(sampleEnvelope, { maxBytes: 1800 });
+  assert.equal(trimmed.outputTruncated, true);
+  assert.ok(trimmed.judgePacket.authoredSummary.claims.length < manyClaims.length);
+  assert.equal(
+    trimmed.judgePacket.meta.bounds.claims.included,
+    trimmed.judgePacket.authoredSummary.claims.length,
+  );
+  assert.equal(trimmed.judgePacket.meta.bounds.claims.truncated, true);
+  assert.equal(trimmed.judgePacket.meta.packetTruncated, true);
+  assert.equal(trimmed.judgePacket.epistemicContract.discloseTruncation, true);
+  assert.equal(trimmed.byteBudget.finalBytes, Buffer.byteLength(JSON.stringify(trimmed), 'utf8'));
+
+  // 2. Focused behavior-audit (behaviorId) retains disconnected state linked via parentIds.
+  const mockData = {
+    kbItem: [
+      { aoId: 'beh-1', kind: 'behavior', name: 'Order State Machine', notePath: 'model/beh.yaml' },
+      { aoId: 'st-connected', kind: 'state', name: 'Pending', parentIds: ['beh-1'], notePath: 'model/beh.yaml' },
+      { aoId: 'st-orphan', kind: 'state', name: 'Dead State', parentIds: ['beh-1'], notePath: 'model/beh.yaml' },
+      { aoId: 'st-other', kind: 'state', name: 'Other Behavior Orphan', parentIds: ['beh-2'], notePath: 'model/beh.yaml' },
+    ],
+    kbTransition: [
+      { aoId: 'tr-1', name: 'Start', behaviorIds: ['beh-1'], fromStateIds: ['st-connected'], toStateIds: ['st-connected'], notePath: 'model/beh.yaml' },
+    ],
+    kbRule: [],
+    kbCheck: [],
+  };
+  const rzm = {
+    async ontologyQuery({ query }) {
+      const m = /\br:\s*(\w+)\(/.exec(query);
+      const rows = m ? [...(mockData[m[1]] ?? [])] : [];
+      return {
+        ok: true,
+        payload: {
+          data: { r: rows },
+          extensions: { typedRoots: { r: { status: 'complete', hasMore: false } } },
+        },
+      };
+    },
+  };
+  const prevCwd = process.cwd();
+  process.chdir(readsRoot);
+  try {
+    const code = readFileSync(new URL('behavior-audit.js', readsDir), 'utf8');
+    const res = await new AsyncFunction('input', 'rzm', code)({ behaviorId: 'beh-1' }, rzm);
+    assert.deepEqual(res.orphanNodeIds, ['st-orphan'], 'disconnected parent-linked state must stay in orphanNodeIds');
+    assert.equal(res.summary.orphanNodeCount, 1);
+    assert.ok(res.nodes.some((n) => n.id === 'st-orphan'), 'disconnected parent-linked state must stay in nodes');
+    assert.equal(res.nodes.some((n) => n.id === 'st-other'), false, 'other behavior orphan must be excluded');
+    assert.ok(
+      res.flags.some((f) => f.code === 'ORPHAN_BEHAVIOR_NODE' && f.subjectRef === 'st-orphan'),
+      'ORPHAN_BEHAVIOR_NODE warning must match retained orphanNodeIds',
+    );
   } finally {
     process.chdir(prevCwd);
   }

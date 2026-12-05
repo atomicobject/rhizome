@@ -95,6 +95,17 @@ if (targetBehaviorId) {
   edges = graph.edges.filter((e) => edgeIds.has(e.id));
 
   const memberIds = new Set([targetBehaviorId]);
+  for (const n of graph.nodes) {
+    const parents = [
+      ...(Array.isArray(n.item?.parentIds) ? n.item.parentIds : []),
+      ...(Array.isArray(n.item?.parent)
+        ? n.item.parent.map((p) => (typeof p === 'string' ? p : p?.aoId ?? p?.id))
+        : []),
+    ];
+    if (parents.includes(targetBehaviorId)) {
+      memberIds.add(n.id);
+    }
+  }
   for (const e of edges) {
     for (const id of [
       ...e.behaviorIds,

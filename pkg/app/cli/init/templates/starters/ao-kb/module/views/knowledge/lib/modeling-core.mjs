@@ -2805,6 +2805,15 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
     if (vStatus === "unsupported" || vStatus === "unsupported_scheme") {
       return explicit || "unsupported";
     }
+    // Honor an existing concrete verification result (verified, mismatch, unresolved, etc.)
+    // before guessing a scheme from the locator text (e.g. a section heading named "12:04").
+    if (
+      rec.quoteVerified === true ||
+      rec.quoteVerified === false ||
+      (vStatus && vStatus !== "unverified" && vStatus !== "missing_quote_hash")
+    ) {
+      return null;
+    }
     const trimmedLoc = typeof locator === "string" ? locator.trim() : "";
     const locSpan = trimmedLoc.includes("::")
       ? trimmedLoc.slice(trimmedLoc.indexOf("::") + 2).trim()
@@ -2818,7 +2827,7 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
     const src = typeof rec.provenanceSource === "string" ? rec.provenanceSource.trim() : "";
     if (src.startsWith("view:")) return "view";
     if (src.startsWith("review:")) return "review";
-    if (locSpan && TIMESTAMP_LOCATOR_RE.test(locSpan)) return "timestamp";
+    if (!explicit && locSpan && TIMESTAMP_LOCATOR_RE.test(locSpan)) return "timestamp";
     return null;
   };
 

@@ -2345,4 +2345,38 @@ describe("PR #207 council hardening regressions", () => {
     assert.deepEqual(danglingIds, ["dec-active", "dec-default-status"]);
     assert.deepEqual(circularIds, ["dec-active", "dec-default-status"]);
   });
+
+  test("Greptile P2: section heading formatted like timestamp (12:04) with mismatch emits UNVERIFIED_QUOTE instead of UNSUPPORTED_LOCATOR_SCHEME", () => {
+    const report = buildThinIceReport({
+      claims: [
+        {
+          aoId: "cl-section-1204-mismatch",
+          kind: "assertion",
+          headline: "Section 12:04 heading mismatch",
+          provenanceSource: "s-runbook",
+          locatorScheme: "section",
+          passageLocator: "12:04",
+          provenanceQuoteHash: "sha256:stale",
+          quoteVerified: false,
+          quoteVerificationStatus: "mismatch",
+        },
+        {
+          aoId: "cl-section-1204-verified",
+          kind: "assertion",
+          headline: "Section 12:04 heading verified",
+          provenanceSource: "s-runbook",
+          locatorScheme: "section",
+          passageLocator: "12:04",
+          provenanceQuoteHash: "sha256:good",
+          quoteVerified: true,
+          quoteVerificationStatus: "verified",
+        },
+      ],
+    });
+    assert.equal(report.findings.filter((f) => f.code === "UNSUPPORTED_LOCATOR_SCHEME").length, 0);
+    const unverified = report.findings.filter((f) => f.code === "UNVERIFIED_QUOTE");
+    assert.equal(unverified.length, 1);
+    assert.equal(unverified[0].severity, "high");
+    assert.equal(unverified[0].subjectRef, "cl-section-1204-mismatch");
+  });
 });
