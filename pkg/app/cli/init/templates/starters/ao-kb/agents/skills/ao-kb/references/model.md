@@ -44,13 +44,42 @@ rules:
   - id: INV-NO-SILENT-DROP
     ruleKind: invariant
     title: No silent drop of failed intakes
-    severity: hard
+    severity: high # critical | high for hard invariants (matches modeling-core.mjs)
     condition: Intake validation or downstream routing fails
     action: Persist dead-letter record and emit alert
     confirmationStatus: confirmed
     appliesToSurfaceKinds: [web_ui, api, mcp_server, agent]
     appliesTo: [wf-intake, step-intake-06]
     codeRefs: ["src/intake/dlq.ts#persistDeadLetter"]
+    products: [core]
+```
+
+### Operational Reality (`mode: as_is` Workarounds & `kind: specimen`)
+
+Capture manual workarounds and shadow tools (`surfaceKind: manual | email | notes | spreadsheet`) before designing `to_be` workflows, and ground observed-vs-expected gaps as `KbClaim(kind: "specimen")`:
+
+```yaml
+items:
+  - id: step-intake-shadow-sheet
+    kind: step
+    name: Log rush intake overrides in shared Ops spreadsheet
+    mode: as_is
+    parent: [wf-intake]
+    order: 7
+    actor: Ops Coordinator
+    surfaceKind: spreadsheet
+    products: [core]
+claims:
+  - id: clm-spec-intake-workaround
+    kind: specimen
+    headline: Ops re-keys malformed rush intakes via email and a side spreadsheet instead of the portal
+    observed: Coordinators copy failed payloads into email threads and track manual retries in a local spreadsheet
+    expected: All failed intakes persist in the dead-letter queue with automated retry tracking
+    subjects: [step-intake-shadow-sheet]
+    objects: [INV-NO-SILENT-DROP]
+    predicate: violates
+    evidence: [ops-walkthrough]
+    provenance: { source: ops-walkthrough, locator: L42-L49, quote_hash: "sha256:..." }
     products: [core]
 ```
 
@@ -179,6 +208,8 @@ node .rhizome/modules/ao-kb/scripts/kb-graph.mjs cite \
   --source intake-interview \
   --locator L12-L18
 ```
+
+For legacy `locator_scheme: timestamp` sources backed by a raw `.md`/`.txt` transcript, raw timestamp spans stay `unsupported`, while passing explicit `L<start>-L<end>` line spans to `kb-graph.mjs cite`/`apply` resolves the underlying transcript lines and computes a verified SHA-256 `quote_hash`.
 
 To record full speaker metadata (`speaker`, `speaker_role`, `extracted_by`) alongside `source` and `locator`, pass the `provenance` block in `kb-graph.mjs apply`; `quote_hash` computes automatically.
 

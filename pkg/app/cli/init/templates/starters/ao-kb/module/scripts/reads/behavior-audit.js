@@ -3,79 +3,52 @@
 const args = input?.input ?? input ?? {};
 const { pathToFileURL } = await import('node:url');
 const scopeLib = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/ao-kb/scripts/reads/lib/scope.mjs`).href);
+const readLib = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/ao-kb/scripts/reads/lib/kb-read.mjs`).href);
 const modeling = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/ao-kb/scripts/lib/modeling-core.mjs`).href);
 
 const scope = await scopeLib.projectionScope();
-const aoProducts = args.aoProducts ?? null;
-const covered = scopeLib.coverage(scope, aoProducts);
-const registeredProducts = scope.registeredProducts?.length ? scope.registeredProducts : scope.products;
-const selectedProduct =
-  args.product ??
-  (scope.kind === 'marked-product'
-    ? scope.products[0]
-    : Array.isArray(aoProducts) && aoProducts.length === 1
-      ? aoProducts[0]
-      : null);
+const {
+  aoProducts,
+  coverage: covered,
+  registeredProducts,
+  selectedProduct,
+  selectedProducts,
+} = scopeLib.resolveReadScope(scope, args);
+const productScope = selectedProducts ?? selectedProduct;
 
 const pageSize = Number.isFinite(Number(args.pageSize)) && Number(args.pageSize) > 0 ? Math.min(Number(args.pageSize), 5000) : 500;
 const maxPages = Number.isFinite(Number(args.maxPages)) && Number(args.maxPages) > 0 ? Math.min(Number(args.maxPages), 50) : 20;
 const targetBehaviorId = args.behaviorId ?? args.id ?? null;
 
-async function paginateRoot(root, selection, filterArg = '') {
-  const rows = [];
-  let offset = 0;
-  let status = 'complete';
-  let truncated = false;
-  let error = null;
-
-  for (let page = 0; page < maxPages; page++) {
-    const queryArgs = `first: ${pageSize}, offset: ${offset}${filterArg ? `, ${filterArg}` : ''}`;
-    const r = await rzm.ontologyQuery({ query: `{ r: ${root}(${queryArgs}) { ${selection} } }` });
-    if (!r.ok || r.payload?.errors?.length) {
-      error = r.payload?.errors?.[0]?.message ?? r.stderr ?? 'query failed';
-      status = 'error';
-      truncated = true;
-      break;
-    }
-    const batch = r.payload?.data?.r ?? [];
-    rows.push(...batch);
-    const meta = r.payload?.extensions?.typedRoots?.r;
-    status = meta?.status ?? (batch.length < pageSize ? 'complete' : 'unknown');
-    if (meta?.nextOffset != null && meta.nextOffset > offset) {
-      offset = meta.nextOffset;
-      if (page === maxPages - 1) truncated = true;
-      continue;
-    }
-    if (meta?.hasMore === true || (meta?.status && meta.status !== 'complete' && batch.length >= pageSize)) {
-      truncated = true;
-    }
-    break;
-  }
-
-  return { root, rows, status, truncated, error };
-}
-
 const [itemsRes, transitionsRes, rulesRes, checksRes] = await Promise.all([
-  paginateRoot(
+  readLib.paginateRoot(
+    rzm,
     'kbItem',
     'aoId kind subkind name summary status lifecycleStates formalSpecRefs codeRefs sensitivity products notePath ref { ref notePath } parentIds enforcesIds',
+    { pageSize, maxPages },
   ),
-  paginateRoot(
+  readLib.paginateRoot(
+    rzm,
     'kbTransition',
     'aoId transitionKind name guard effect sensitivity products notePath ref { ref notePath } behaviorIds fromStateIds eventIds toStateIds emittedByIds handledByIds enforcesIds',
+    { pageSize, maxPages },
   ),
-  paginateRoot(
+  readLib.paginateRoot(
+    rzm,
     'kbRule',
     'aoId ruleKind title rulebook severity sensitivity confirmationStatus appliesToSurfaceKinds products notePath ref { ref notePath } appliesToIds',
+    { pageSize, maxPages },
   ),
-  paginateRoot(
+  readLib.paginateRoot(
+    rzm,
     'kbCheck',
     'aoId checkKind title method graderKind metric targetBar observed score evalStatus latestRun verifiedCommit formalSpecRef codeRefs sensitivity products notePath ref { ref notePath } subjectIds verifiesIds',
+    { pageSize, maxPages },
   ),
 ]);
 
 const scopeFilter = (rows) =>
-  rows.filter((row) => modeling.inSelectedProductScope(row, selectedProduct, registeredProducts));
+  rows.filter((row) => modeling.inSelectedProductScope(row, productScope, registeredProducts));
 
 const audience = modeling.normalizeAudience(args.audience);
 const rawBehaviorSnapshot = {
@@ -88,17 +61,56 @@ const effectiveBehaviorSnapshot =
   audience === 'client'
     ? modeling.filterSnapshotForClient(rawBehaviorSnapshot, {
         selectedProduct,
+        selectedProducts,
         registeredProducts,
       }).snapshot
     : rawBehaviorSnapshot;
 
 const graph = modeling.buildBehaviorGraph(effectiveBehaviorSnapshot);
 
-const behaviors = targetBehaviorId
+const matchedBehaviors = targetBehaviorId
   ? graph.behaviors.filter((b) => b.id === targetBehaviorId)
   : graph.behaviors;
-const orphanNodes = graph.nodes.filter((n) => !n.connected);
-const staleProofs = graph.flags.filter((f) => f.code === 'STALE_PROOF');
+
+let edges = graph.edges;
+let nodes = graph.nodes;
+let proofs = graph.proofs;
+let flags = graph.flags;
+
+if (targetBehaviorId) {
+  const behaviorEdges = matchedBehaviors.flatMap((b) => b.transitions);
+  const edgeIds = new Set(behaviorEdges.map((e) => e.id));
+  edges = graph.edges.filter((e) => edgeIds.has(e.id));
+
+  const memberIds = new Set([targetBehaviorId]);
+  for (const e of edges) {
+    for (const id of [
+      ...e.behaviorIds,
+      ...e.fromStateIds,
+      ...e.eventIds,
+      ...e.toStateIds,
+      ...e.emittedByIds,
+      ...e.handledByIds,
+      ...e.enforcesIds,
+    ]) {
+      memberIds.add(id);
+    }
+  }
+  const proofIds = new Set(matchedBehaviors.flatMap((b) => b.proofs.map((p) => p.aoId ?? p.id)));
+  for (const pid of proofIds) memberIds.add(pid);
+
+  nodes = graph.nodes.filter((n) => memberIds.has(n.id));
+  proofs = graph.proofs.filter((p) => proofIds.has(p.aoId ?? p.id));
+  flags = graph.flags.filter(
+    (f) =>
+      memberIds.has(f.subjectRef) ||
+      edgeIds.has(f.subjectRef) ||
+      (Array.isArray(f.evidenceRefs) && f.evidenceRefs.some((ref) => memberIds.has(ref))),
+  );
+}
+
+const orphanNodeIds = nodes.filter((n) => !n.connected).map((n) => n.id);
+const staleProofCount = flags.filter((f) => f.code === 'STALE_PROOF').length;
 
 const parts = [
   ['kbItem', itemsRes],
@@ -118,15 +130,36 @@ for (const [label, res] of parts) {
   if (res.truncated) truncatedRoots.push(label);
 }
 
-return {
-  graph,
-  behaviors,
-  orphanNodes,
-  staleProofs,
-  proofs: graph.proofs,
-  flags: graph.flags,
+// Single canonical non-duplicated structure: behaviors reference edges/proofs by ID,
+// and nodes/edges/proofs/flags appear once at the top level.
+const payload = {
+  summary: {
+    behaviorCount: matchedBehaviors.length,
+    nodeCount: nodes.length,
+    edgeCount: edges.length,
+    orphanNodeCount: orphanNodeIds.length,
+    proofCount: proofs.length,
+    staleProofCount,
+    flagCount: flags.length,
+  },
+  behaviors: matchedBehaviors.map((b) => ({
+    id: b.id,
+    name: b.name,
+    status: b.status,
+    lifecycleStates: b.lifecycleStates,
+    formalSpecRefs: b.formalSpecRefs,
+    transitionIds: b.transitions.map((t) => t.id),
+    proofIds: b.proofs.map((p) => p.aoId ?? p.id),
+  })),
+  nodes: nodes.map(({ item: _item, ...rest }) => rest),
+  edges: edges.map(({ transition: _transition, ...rest }) => rest),
+  orphanNodeIds,
+  proofs,
+  flags,
   coverage,
   truncated: truncatedRoots.length > 0,
   truncatedRoots,
-  scope: { ...scope, selectedProduct, aoProducts, coverage: covered },
+  scope: { ...scope, selectedProduct, selectedProducts, aoProducts, coverage: covered },
 };
+
+return readLib.enforceByteBudget(payload, { maxBytes: args.maxBytes || 60000 });

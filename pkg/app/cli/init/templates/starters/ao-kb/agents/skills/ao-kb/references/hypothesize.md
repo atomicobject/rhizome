@@ -80,7 +80,7 @@ checks:
 
 ## 3. Query the Option Arena
 
-Run recipe `ao-kb-hypothesis-lineage` (`--input group=<optionGroup>`), run `kb-graph.mjs audit --verify-quotes --packet --focus <optionGroup>` in standalone mode, or query directly:
+Run recipe `ao-kb-hypothesis-lineage` (`--input group=<optionGroup>`), run `kb-graph.mjs audit --verify-quotes --packet --focus <optionGroup>` in standalone mode, compose a bespoke inline `rzm agent code execute <<'JS'` query when you also need cross-layer Markdown bodies or speaker counts (`references/inquire.md`), or query directly:
 
 ```graphql
 query OptionArena {

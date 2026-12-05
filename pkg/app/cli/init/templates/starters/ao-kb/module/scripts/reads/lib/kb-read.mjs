@@ -1,0 +1,209 @@
+// Shared bounded-payload, pagination, and Markdown excerpt helpers for AO KB code-mode reads.
+
+export function serializedByteLength(value) {
+  return Buffer.byteLength(JSON.stringify(value), 'utf8');
+}
+
+export function stripFrontmatter(text) {
+  return String(text ?? '')
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/^---\n(?:[\s\S]*?\n)?---(?:\n|$)/, '')
+    .replace(/^(?:[ \t]*\n)+/, '');
+}
+
+export function bodyExcerpt(text, maxChars = 700) {
+  const cleaned = stripFrontmatter(text)
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  if (!cleaned) return '';
+  if (cleaned.length <= maxChars) return cleaned;
+  const slice = cleaned.slice(0, Math.max(0, maxChars - 1)).trimEnd();
+  return `${slice}…`;
+}
+
+/**
+ * Paginates a typed GraphQL root via `nextOffset`, marking `unknown_candidate_bound`
+ * and unresolved full pages as truncated.
+ */
+export async function paginateRoot(rzm, root, selection, { pageSize = 500, maxPages = 20, filterArg = '' } = {}) {
+  const rows = [];
+  let offset = 0;
+  let status = 'complete';
+  let truncated = false;
+  let error = null;
+
+  for (let page = 0; page < maxPages; page++) {
+    const queryArgs = `first: ${pageSize}, offset: ${offset}${filterArg ? `, ${filterArg}` : ''}`;
+    const r = await rzm.ontologyQuery({ query: `{ r: ${root}(${queryArgs}) { ${selection} } }` });
+    if (!r.ok || r.payload?.errors?.length) {
+      error = r.payload?.errors?.[0]?.message ?? r.stderr ?? 'query failed';
+      status = 'error';
+      truncated = true;
+      break;
+    }
+    const batch = r.payload?.data?.r ?? [];
+    rows.push(...batch);
+    const meta = r.payload?.extensions?.typedRoots?.r;
+    status = meta?.status ?? (batch.length < pageSize ? 'complete' : 'unknown');
+    if (meta?.status === 'unknown_candidate_bound') {
+      truncated = true;
+    }
+    if (meta?.nextOffset != null && meta.nextOffset > offset) {
+      offset = meta.nextOffset;
+      if (page === maxPages - 1) truncated = true;
+      continue;
+    }
+    if (meta?.hasMore === true || (meta?.status && meta.status !== 'complete' && batch.length >= pageSize)) {
+      truncated = true;
+    }
+    break;
+  }
+
+  return { root, rows, status, truncated, error };
+}
+
+/**
+ * Discovers Tier 2 project-local KbGraphRecord types and inspects whether they declare
+ * `sensitivity` or `products` (defaulting to selecting `sensitivity` when introspection omits `fields`).
+ */
+export async function discoverProjectGraphTypes(rzm, builtinTypes) {
+  const r = await rzm.ontologyQuery({
+    query: '{ __type(name: "KbGraphRecord") { possibleTypes { name fields { name } } } }',
+  });
+  const types = [];
+  const specs = [];
+  for (const entry of r.payload?.data?.__type?.possibleTypes ?? []) {
+    const name = entry?.name;
+    if (!name || builtinTypes.has(name)) continue;
+    types.push(name);
+    const root = name[0].toLowerCase() + name.slice(1);
+    const fieldNames = Array.isArray(entry.fields)
+      ? new Set(entry.fields.map((f) => f?.name).filter(Boolean))
+      : null;
+    const fields = ['__typename', 'aoId', 'title'];
+    if (!fieldNames || fieldNames.has('sensitivity')) fields.push('sensitivity');
+    if (fieldNames?.has('products')) fields.push('products');
+    fields.push('ref { ref notePath }');
+    specs.push({ name, root, selection: fields.join(' ') });
+  }
+  return { projectGraphTypes: types, projectGraphSpecs: specs };
+}
+
+const TRIM_STRING_KEYS = new Set(['bodyExcerpt', 'abstract', 'statement', 'summary', 'condition', 'action', 'effect', 'guard', 'message']);
+const DROP_EMBEDDED_KEYS = new Set(['item', 'record', 'rule', 'transition']);
+
+function trimStringsInPlace(node, maxLen, dropBodyExcerpt) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const el of node) trimStringsInPlace(el, maxLen, dropBodyExcerpt);
+    return;
+  }
+  for (const [k, v] of Object.entries(node)) {
+    if (dropBodyExcerpt && k === 'bodyExcerpt') {
+      delete node[k];
+      continue;
+    }
+    if (typeof v === 'string' && TRIM_STRING_KEYS.has(k) && v.length > maxLen) {
+      node[k] = `${v.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`;
+    } else if (v && typeof v === 'object') {
+      trimStringsInPlace(v, maxLen, dropBodyExcerpt);
+    }
+  }
+}
+
+function stripEmbeddedRecordsInPlace(node) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const el of node) stripEmbeddedRecordsInPlace(el);
+    return;
+  }
+  for (const [k, v] of Object.entries(node)) {
+    if (DROP_EMBEDDED_KEYS.has(k) && v && typeof v === 'object' && !Array.isArray(v)) {
+      // Preserve ID/title/kind/status/path if parent lacks them, drop bulky embedded object.
+      const keep = {};
+      for (const f of ['aoId', 'id', 'kind', 'ruleKind', 'checkKind', 'name', 'title', 'headline', 'status', 'severity', 'notePath', 'path']) {
+        if (v[f] !== undefined && v[f] !== null) keep[f] = v[f];
+      }
+      node[k] = keep;
+    } else if (v && typeof v === 'object') {
+      stripEmbeddedRecordsInPlace(v);
+    }
+  }
+}
+
+function collectTrimmableArrays(root) {
+  const targets = [];
+  const skipKeys = new Set(['truncatedRoots', 'projectGraphTypes', 'activeSurfaces', 'products', 'registeredProducts', 'markedProductRoots', 'aoProducts', 'selectedProducts']);
+  const visit = (obj, path) => {
+    if (!obj || typeof obj !== 'object') return;
+    if (Array.isArray(obj)) return;
+    for (const [k, v] of Object.entries(obj)) {
+      if (skipKeys.has(k)) continue;
+      const nextPath = path ? `${path}.${k}` : k;
+      if (Array.isArray(v)) {
+        if (v.length > 0) targets.push({ parent: obj, key: k, path: nextPath, arr: v });
+      } else if (v && typeof v === 'object') {
+        visit(v, nextPath);
+      }
+    }
+  };
+  visit(root, '');
+  return targets;
+}
+
+/**
+ * Soft serialized byte-budget guard. Preserves counts, IDs, scope, and coverage while trimming
+ * bulky excerpts, embedded raw records, and large arrays if serialized JSON exceeds `maxBytes`.
+ */
+export function enforceByteBudget(payload, { maxBytes = 60000, hint = null } = {}) {
+  const budget = Number.isFinite(Number(maxBytes)) && Number(maxBytes) > 0 ? Math.floor(Number(maxBytes)) : 60000;
+  const originalBytes = serializedByteLength(payload);
+  if (originalBytes <= budget) return payload;
+
+  const trimmed = structuredClone(payload);
+  const trimmedArrays = {};
+
+  // Stage 1: shorten bulky text fields, keeping counts & IDs intact.
+  trimStringsInPlace(trimmed, 300, false);
+  if (serializedByteLength(trimmed) > budget) {
+    trimStringsInPlace(trimmed, 180, true);
+  }
+
+  // Stage 2: compact nested embedded record objects (`item`, `record`, `rule`, `transition`).
+  if (serializedByteLength(trimmed) > budget) {
+    stripEmbeddedRecordsInPlace(trimmed);
+  }
+
+  // Stage 3: iteratively trim largest non-metadata arrays while preserving totals.
+  let guard = 0;
+  while (serializedByteLength(trimmed) > budget && guard < 40) {
+    guard++;
+    const candidates = collectTrimmableArrays(trimmed)
+      .map((c) => ({ ...c, bytes: serializedByteLength(c.arr) }))
+      .filter((c) => c.arr.length > 0)
+      .sort((a, b) => b.bytes - a.bytes);
+    if (candidates.length === 0) break;
+    const largest = candidates[0];
+    const before = largest.arr.length;
+    const nextLen = before > 1 ? Math.floor(before / 2) : 0;
+    if (trimmedArrays[largest.path] === undefined) {
+      trimmedArrays[largest.path] = { originalCount: before, keptCount: nextLen };
+    } else {
+      trimmedArrays[largest.path].keptCount = nextLen;
+    }
+    largest.parent[largest.key] = largest.arr.slice(0, nextLen);
+  }
+
+  trimmed.outputTruncated = true;
+  trimmed.narrowingHint =
+    hint ??
+    'Output exceeded byte budget and was trimmed. Narrow scope with roots, product/aoProducts, workflowId/behaviorId, severity/ruleKind, packetOnly: true, includeBody: false, or a smaller limit.';
+  trimmed.byteBudget = {
+    maxBytes: budget,
+    originalBytes,
+    finalBytes: serializedByteLength(trimmed),
+    ...(Object.keys(trimmedArrays).length > 0 ? { trimmedArrays } : {}),
+  };
+  return trimmed;
+}

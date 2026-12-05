@@ -40,15 +40,15 @@ node .rhizome/modules/ao-kb/scripts/kb-graph.mjs audit --verify-quotes --emit-ju
 - **Logical Data Model:** `MISSING_PK`, `DATA_MODEL_COLLISION`
 - **Invariants & Surfaces:** `VIOLATED_INVARIANT`, `UNCOVERED_INVARIANT`, `UNCONSTRAINED_AGENT_OR_MCP`, `MISSING_CONTRACT_TARGET`, `FAILING_OR_UNRUN_CHECK`
 - **Behaviors & Proofs:** `MISSING_GUARD_ENFORCEMENT`, `ORPHAN_BEHAVIOR_NODE`, `STALE_PROOF`, `UNLINKED_INVARIANT`
-- **Hypotheses & Tensions:** `DUPLICATE_ORIGIN_INFLATION`, `SINGLE_SPEAKER_CONCENTRATION`, `PREMATURE_COMMITMENT`, `UNRESOLVED_HIGH_TENSION`
+- **Hypotheses & Tensions:** `DUPLICATE_ORIGIN_INFLATION`, `SINGLE_SPEAKER_CONCENTRATION`, `PREMATURE_COMMITMENT`, `UNRESOLVED_HIGH_TENSION`, `DANGLING_RESOLUTION`
 
 ## Stage 2: Isolated Read-Only Agent-as-Judge
 
-Pass ONLY the bounded `JudgePacket` (plus specifically requested primary source excerpts) to an **isolated, read-only judge subagent** (fresh context, no write tools, frontier reasoning model; see `references/orchestration.md`).
+Pass **ONLY** the bounded `JudgePacket` plus raw passage text fetched via `kb-graph.mjs cite` for every load-bearing claim in scope to an **isolated, read-only judge subagent** (fresh context, no write tools, frontier reasoning model; never `inquire.js` dumps or synthesis prose; see `references/orchestration.md`). **If the orchestrator omits raw `kb-graph.mjs cite` passage text for load-bearing claims, the judge MUST abstain on Axis 1** rather than approving on `quote_hash` alone.
 
 ### The 6 Judge Axes
 
-1. **Provenance & Quote Integrity:** Do load-bearing claims have valid `provenanceSource`, `passageLocator`, and verified `quote_hash`? Does the raw passage actually say what the claim asserts?
+1. **Provenance & Quote Integrity (`quote_hash` ≠ semantic fidelity):** Do load-bearing claims have valid `provenanceSource`, `passageLocator`, and verified `quote_hash`—**AND** does the raw cited passage actually say what the claim asserts? A valid `quote_hash` only proves the cited lines exist verbatim; it does **not** catch **hash-laundered misattribution** (wrong lines, invented caveats, flipped paraphrases, or recycled passages).
 2. **Distinct-Origin Independence & Single-Speaker Concentration:** Are multiple supporting claims genuinely independent sources and speakers, or one transcript (`DUPLICATE_ORIGIN_INFLATION`) or one speaker repeated across meetings (`SINGLE_SPEAKER_CONCENTRATION`)?
 3. **Logical Data Model Coherence:** Are entities uniquely keyed (`MISSING_PK`), are foreign keys modeled explicitly via `referencesEntity` (not merely prose), and are N-way column/type collisions (`DATA_MODEL_COLLISION`) resolved?
 4. **Cross-Surface Invariant & Formal Proof Enforcement:** Does every hard `KbRule` cover all required `appliesToSurfaceKinds` (`web_ui`, `api`, `mcp_server`, `agent`, `migration`) with passing, non-stale `KbCheck`s (`tla_proof`, `reconciliation`, `eval`)?
@@ -68,6 +68,11 @@ Pass ONLY the bounded `JudgePacket` (plus specifically requested primary source 
 
 The judge MUST reject:
 - **Plausible unverified claims:** confident prose without `provenanceQuoteHash` or with mismatched raw text.
+- **Hash-laundered misattribution (`quote_hash` ≠ semantic fidelity):** a claim with a valid `quote_hash` whose cited `kb-graph.mjs cite` passage does not actually establish the claim—specifically:
+  - *Right transcript, wrong lines:* hash verifies an unrelated or adjacent passage in the same source.
+  - *Invented caveat/scope:* claim adds a threshold, exception, or guarantee absent from the cited lines.
+  - *Meaning-flipping paraphrase:* paraphrase strengthens a tentative question or flips the speaker's actual polarity.
+  - *Recycled risk-as-decision passage:* the exact same passage is cited for both a risk/tension and its resolving `decision` without words establishing an independent decision.
 - **Echo-chamber counts:** 4 claims from 1 interview framed as "consensus".
 - **Prose-only FKs or guardrails:** claiming an MCP server or agent enforces an invariant in prose when `enforces` and `KbCheck` links are absent.
 - **Stale proofs:** `tla_proof` or `reconciliation` checks whose `evalStatus` is not `passing` or whose `verifiedCommit` lags current `codeRefs`.

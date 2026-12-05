@@ -15,8 +15,10 @@ import {
   isRestrictedSensitivity,
   normalizeAudience,
   filterSnapshotForClient,
+  filterSnapshotByScope,
   resolveRecordProductScope,
   inSelectedProductScope,
+  recordInSelectedProduct,
   buildWorkflowSwimlanes,
   buildBehaviorGraph,
   buildNativeSystemMap,
@@ -1890,5 +1892,289 @@ describe("PR #207 field-test regressions (Bugs 1-4)", () => {
       violated: 0,
       unverifiedByChecksCount: 7,
     });
+  });
+});
+
+describe("PR #207 council hardening regressions", () => {
+  test("normSeverity treats severity: 'hard' as 'high' on rules and findings", () => {
+    const matrix = buildInvariantCoverageMatrix({
+      rules: [
+        {
+          aoId: "rule-hard",
+          ruleKind: "hard_requirement",
+          title: "Hard latency SLA",
+          severity: "hard",
+          appliesToSurfaceKinds: ["api"],
+        },
+      ],
+      items: [{ aoId: "comp-api", kind: "component", name: "API", surfaceKind: "api", status: "active" }],
+    });
+    const flag = matrix.flags.find((f) => f.code === "UNCOVERED_INVARIANT" && f.subjectRef === "rule-hard");
+    assert.ok(flag);
+    assert.equal(flag.severity, "high", "severity: hard must normalize to high, not medium/low");
+
+    const filteredHigh = buildInvariantCoverageMatrix(
+      {
+        rules: [
+          { aoId: "rule-hard", ruleKind: "hard_requirement", title: "Hard SLA", severity: "hard" },
+          { aoId: "rule-low", ruleKind: "business_rule", title: "Low rule", severity: "low" },
+        ],
+        items: [],
+      },
+      { severity: "high" },
+    );
+    assert.deepEqual(filteredHigh.rows.map((r) => r.ruleId), ["rule-hard"]);
+  });
+
+  test("filterSnapshotForClient suppresses false MISSING_PK when restricted PK attribute is redacted without leaking it", () => {
+    const snapshot = {
+      items: [
+        { aoId: "ent-customer", kind: "entity", name: "Customer" },
+        { aoId: "ent-no-pk", kind: "entity", name: "Orphan Entity" },
+      ],
+      attributes: [
+        { aoId: "attr-ssn-pk", name: "ssn_secret_pk", keyRole: "pk", sensitivity: "confidential", ownerIds: ["ent-customer"] },
+        { aoId: "attr-display", name: "display_name", keyRole: null, ownerIds: ["ent-customer"] },
+      ],
+      claims: [
+        { aoId: "cl-g", kind: "assertion", predicate: "supports", subjectIds: ["ent-customer", "ent-no-pk"], provenanceSource: "s-pub" },
+      ],
+    };
+
+    const filtered = filterSnapshotForClient(snapshot);
+    assert.deepEqual(filtered.redactedPkOwnerIds, ["ent-customer"]);
+    assert.equal(filtered.snapshot.attributes.length, 1);
+
+    const report = buildThinIceReport(filtered.snapshot);
+    const missingPkRefs = report.findings.filter((f) => f.code === "MISSING_PK").map((f) => f.subjectRef);
+    assert.equal(missingPkRefs.includes("ent-customer"), false, "redacted PK must suppress false MISSING_PK");
+    assert.equal(missingPkRefs.includes("ent-no-pk"), true, "truly PK-less entity still emits MISSING_PK");
+
+    const serialized = JSON.stringify(report);
+    assert.equal(serialized.includes("attr-ssn-pk"), false);
+    assert.equal(serialized.includes("ssn_secret_pk"), false);
+  });
+
+  test("multi-product selectedProducts: ['a', 'b'] admits a, b, and shared while excluding product c", () => {
+    const registered = ["a", "b", "c"];
+    const recA = { aoId: "item-a", kind: "component", name: "Comp A", products: ["a"], notePath: "model/a.yaml" };
+    const recB = { aoId: "item-b", kind: "component", name: "Comp B", products: ["b"], notePath: "products/b/model/b.yaml" };
+    const recC = { aoId: "item-c", kind: "component", name: "Comp C", products: ["c"], notePath: "products/c/model/c.yaml" };
+    const recShared = { aoId: "item-shared", kind: "component", name: "Shared Comp", products: ["*"], notePath: "model/shared.yaml" };
+
+    assert.equal(recordInSelectedProduct(recA, ["a", "b"], registered), true);
+    assert.equal(recordInSelectedProduct(recB, ["a", "b"], registered), true);
+    assert.equal(recordInSelectedProduct(recShared, ["a", "b"], registered), true);
+    assert.equal(recordInSelectedProduct(recC, ["a", "b"], registered), false);
+
+    const snap = {
+      registeredProducts: registered,
+      items: [
+        { ...recA, dependsOnIds: ["item-c"] },
+        recB,
+        recC,
+        recShared,
+      ],
+      claims: [],
+    };
+    const scoped = filterSnapshotByScope(snap, { selectedProducts: ["a", "b"], registeredProducts: registered });
+    assert.deepEqual(
+      scoped.items.map((i) => i.aoId),
+      ["item-a", "item-b", "item-shared"],
+    );
+
+    const report = buildThinIceReport(snap, { selectedProducts: ["a", "b"], registeredProducts: registered });
+    const leak = report.findings.find((f) => f.code === "CROSS_PRODUCT_LEAK" && f.subjectRef === "item-a");
+    assert.ok(leak, "reference from product a to excluded product c must emit CROSS_PRODUCT_LEAK");
+    assert.equal(leak.details.targetId, "item-c");
+
+    const packet = buildJudgePacket(snap, { selectedProducts: ["a", "b"], registeredProducts: registered });
+    assert.equal(packet.authoredSummary.items.some((i) => i.id === "item-c"), false);
+    assert.deepEqual(packet.meta.selectedProducts, ["a", "b"]);
+  });
+
+  test("DANGLING_RESOLUTION and CIRCULAR_GROUNDING fire deterministically even without optionGroup", () => {
+    const snapshot = {
+      items: [],
+      claims: [
+        {
+          aoId: "risk-open-high",
+          kind: "tension",
+          subkind: "risk",
+          headline: "Database failover untested",
+          severity: "high",
+          status: "open",
+          provenanceSource: "s-call-1",
+          passageLocator: "L10-L20",
+          provenanceQuoteHash: "sha256:aaa",
+        },
+        {
+          aoId: "dec-dangling-circular",
+          kind: "decision",
+          predicate: "resolves",
+          headline: "Accept failover plan",
+          status: "active",
+          objectIds: ["risk-open-high"],
+          provenanceSource: "s-call-1",
+          passageLocator: "L10-L20",
+          provenanceQuoteHash: "sha256:aaa",
+        },
+        {
+          aoId: "risk-closed",
+          kind: "tension",
+          headline: "Old auth gap",
+          severity: "critical",
+          status: "resolved",
+          provenanceSource: "s-call-2",
+          passageLocator: "L5-L9",
+          provenanceQuoteHash: "sha256:bbb",
+        },
+        {
+          aoId: "dec-circular-closed",
+          kind: "decision",
+          predicate: "resolves",
+          headline: "Resolved auth gap using same passage",
+          status: "active",
+          objectIds: ["risk-closed"],
+          provenanceSource: "s-call-2",
+          passageLocator: "L5-L9",
+          provenanceQuoteHash: "sha256:bbb",
+        },
+      ],
+    };
+
+    const report = buildThinIceReport(snapshot);
+    const dangling = report.findings.filter((f) => f.code === "DANGLING_RESOLUTION");
+    assert.equal(dangling.length, 1);
+    assert.equal(dangling[0].severity, "high");
+    assert.equal(dangling[0].subjectRef, "dec-dangling-circular");
+
+    const circular = report.findings.filter((f) => f.code === "CIRCULAR_GROUNDING");
+    assert.equal(circular.length, 2);
+    assert.ok(circular.every((f) => f.severity === "medium"));
+    assert.match(circular[0].message, /Stage 2 Judge must verify/);
+  });
+
+  test("legacy missing-hash UNVERIFIED_QUOTE rolls up by source when >10 while native model/ & mismatch stay individual high", () => {
+    const legacyUnhashed = Array.from({ length: 12 }, (_, i) => ({
+      aoId: `a-legacy-${String(i).padStart(2, "0")}`,
+      headline: `Legacy unhashed ${i}`,
+      status: "active",
+      path: `assertions/legacy-${i}.md`,
+      provenanceSource: i < 7 ? "s-doc-a" : "s-doc-b",
+      provenanceLocator: `L${i + 1}-L${i + 2}`,
+      quoteVerified: false,
+      quoteVerificationStatus: "unverified",
+    }));
+    const snapshot = {
+      items: [],
+      claims: [
+        {
+          aoId: "cl-model-unhashed",
+          kind: "assertion",
+          headline: "Native model unhashed claim",
+          provenanceSource: "s-spec",
+          passageLocator: "L1-L2",
+          notePath: "model/core.yaml",
+        },
+      ],
+      assertions: [
+        ...legacyUnhashed,
+        {
+          aoId: "a-real-mismatch",
+          headline: "Real mismatch assertion",
+          status: "active",
+          path: "assertions/mismatch.md",
+          provenanceSource: "s-doc-a",
+          provenanceLocator: "L99-L100",
+          provenanceQuoteHash: "sha256:bad",
+          quoteVerified: false,
+          quoteVerificationStatus: "mismatch",
+        },
+      ],
+    };
+
+    const report = buildThinIceReport(snapshot);
+    const unverified = report.findings.filter((f) => f.code === "UNVERIFIED_QUOTE");
+    const rollups = unverified.filter((f) => f.details?.rollup === true);
+    const individuals = unverified.filter((f) => !f.details?.rollup);
+
+    assert.equal(rollups.length, 2, "12 legacy unhashed assertions across 2 sources roll up into 2 source findings");
+    assert.ok(rollups.every((f) => f.severity === "low"));
+    assert.deepEqual(rollups.map((f) => [f.details.source, f.details.count]), [
+      ["s-doc-a", 7],
+      ["s-doc-b", 5],
+    ]);
+
+    assert.equal(individuals.length, 2, "native model unhashed + genuine mismatch stay individual high findings");
+    assert.ok(individuals.every((f) => f.severity === "high"));
+    assert.deepEqual(
+      individuals.map((f) => f.subjectRef),
+      ["cl-model-unhashed", "a-real-mismatch"],
+    );
+  });
+
+  test("buildJudgePacket caps hypothesisGroups (preserving totalHypothesisGroups) and prioritizes focus matches before truncation", () => {
+    const items = [];
+    const claims = [];
+    const rules = [];
+    for (let i = 0; i < 30; i++) {
+      const tag = String(i).padStart(2, "0");
+      items.push({ aoId: `opt-${tag}`, kind: "option", subkind: `grp-${tag}`, name: `Option ${tag}` });
+      claims.push({
+        aoId: `cl-hyp-${tag}`,
+        kind: "hypothesis",
+        optionGroup: `grp-${tag}`,
+        headline: `Hypothesis ${tag}`,
+        subjectIds: [`opt-${tag}`],
+      });
+      rules.push({
+        aoId: `rule-${tag}`,
+        ruleKind: "invariant",
+        title: `Generic rule ${tag}`,
+        severity: "high",
+        appliesToSurfaceKinds: ["api"],
+      });
+    }
+    // Add one target group/rule/claim/finding at the very end alphabetically ("zzz-checkout")
+    items.push({ aoId: "wf-zzz-checkout", kind: "workflow", name: "Checkout Settlement Workflow" });
+    items.push({ aoId: "opt-zzz-checkout", kind: "option", subkind: "zzz-checkout-group", name: "Checkout Option" });
+    claims.push({
+      aoId: "cl-zzz-checkout",
+      kind: "tension",
+      optionGroup: "zzz-checkout-group",
+      severity: "medium",
+      status: "open",
+      headline: "Checkout settlement race",
+      subjectIds: ["wf-zzz-checkout", "opt-zzz-checkout"],
+    });
+    rules.push({
+      aoId: "rule-zzz-checkout",
+      ruleKind: "invariant",
+      title: "Checkout settlement idempotency",
+      severity: "low",
+      appliesToSurfaceKinds: ["api"],
+    });
+
+    const packet = buildJudgePacket(
+      { items, claims, rules },
+      {
+        focus: "zzz-checkout",
+        maxFindings: 3,
+        maxClaims: 3,
+        maxRules: 3,
+        maxItems: 3,
+        maxHypothesisGroups: 5,
+      },
+    );
+
+    assert.equal(packet.coverageSummary.totalHypothesisGroups, 31);
+    assert.equal(packet.coverageSummary.hypothesisGroups.length, 5);
+    assert.equal(packet.meta.bounds.hypothesisGroups.truncated, true);
+    assert.equal(packet.coverageSummary.hypothesisGroups[0].optionGroup, "zzz-checkout-group");
+    assert.equal(packet.coverageSummary.invariantRows[0].ruleId, "rule-zzz-checkout");
+    assert.ok(packet.authoredSummary.claims.some((c) => c.id === "cl-zzz-checkout"));
+    assert.ok(packet.authoredSummary.items.some((i) => i.id === "wf-zzz-checkout"));
+    assert.ok(packet.deterministicAudit.findings.some((f) => f.subjectRef === "wf-zzz-checkout" || f.subjectRef === "rule-zzz-checkout"));
   });
 });

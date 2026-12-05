@@ -6,7 +6,7 @@ The Knowledge Base stores **epistemic memory and decided approaches**—never a 
 
 ## 1. Active Decided Approaches Come First
 
-Before proposing an action plan, read the **active decided approaches** (`KbClaim(kind: "decision")`) in scope first. Once a team decides what to do about a risk or opportunity, that decided approach is the primary input for execution; the original risk or opportunity remains linked (`predicate: "resolves"` or `"chooses"`) as rationale and trigger history.
+Before proposing an action plan, read the **active decided approaches** (`KbClaim(kind: "decision")`) in scope first. Once a team decides what to do about a risk or opportunity, that decided approach is the primary input for execution; the original risk or opportunity remains linked (`predicate: "resolves"` or `"chooses"`) as rationale and trigger history. For bespoke cross-layer evidence reads (joining decisions, risks, and Markdown source/assertion bodies in one round-trip), compose an inline `rzm agent code execute <<'JS'` query (`references/inquire.md`).
 
 ```graphql
 query ActiveDecisionsAndSteering {
@@ -36,7 +36,7 @@ A **risk** is an unmaterialized problem (once it happens, it is a problem, not a
 1. **Require `impact because cause` in `headline`:** State the concrete consequence first, then the specific root cause (e.g., *"Q3 cutover slips 3 weeks because legacy ERP exports lack deterministic customer IDs"*). Rewrite vague category labels ("timeline risk", "vendor risk", "alignment risk") into `impact because cause` before saving.
 2. **Derive altitude from `subjects`:** Attach component/workflow/rule IDs in `subjects` for local technical risks; leave `subjects` empty or link the product/initiative node for project- or org-level risks.
 3. **Focus on the concrete resolution plan, not the label:** Use **Avoid** (change scope/approach so the cause cannot occur), **Contain** (isolate blast radius), **Mitigate** (reduce likelihood or impact), or **Evade** (defer or accept with a tripwire) as thinking prompts to help stakeholders pick a concrete action.
-4. **Graduate the decided approach to a `decision`:** Once stakeholders agree on what to do, record a `KbClaim(kind: "decision", predicate: "resolves", objects: [<risk-id>])` stating the concrete action in `statement`, who agreed in `deciders`, and the observable materialization trigger in `reopeningCondition`. Mark the risk `status: resolved` (or `accepted` when evading with a tripwire) and attach a `KbCheck` if verification is needed.
+4. **Graduate the decided approach to a `decision`:** Once stakeholders agree on what to do, record a `KbClaim(kind: "decision", predicate: "resolves", objects: [<risk-id>])` stating the concrete action in `statement`, who agreed in `deciders`, and the observable materialization trigger in `reopeningCondition`. Mark the risk `status: resolved` (or `accepted` when evading with a tripwire) and attach a `KbCheck` if verification is needed—leaving a high/critical risk `status: open` while a `resolves` decision points at it triggers `DANGLING_RESOLUTION`.
 
 ## 3. Frame and Exploit Opportunities
 
@@ -84,8 +84,12 @@ claims:
     attestation: human-stated
     sensitivity: team-only
     subjects: [wf-intake]
+    evidence: [ops-cutover-review]
     provenance:
-      speaker: Drew Colthorp
+      source: ops-cutover-review
+      locator: L14-L20
+      quote_hash: "sha256:..."
+      speaker: Alex Rivera
       speaker_role: engineering-lead
     products: [core]
   - id: clm-dec-erp-shadow-key
@@ -95,7 +99,7 @@ claims:
     statement: Contain ERP ID ambiguity via Research-First Shaping—run a bounded shadow export on 500 accounts with Ops to verify deterministic matching before writing migration code.
     status: active
     decidedOn: "2026-12-05"
-    deciders: [Drew Colthorp, Ops Lead]
+    deciders: [Alex Rivera, Ops Lead]
     reopeningCondition: Residual collision rate exceeds 0.5% on the 500-account shadow export.
     subjects: [wf-intake]
     objects: [clm-risk-erp-ids]

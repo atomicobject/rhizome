@@ -1719,18 +1719,29 @@ function extractConventionPredicates(rules) {
     }
     for (const textField of [rule.action, rule.condition, rule.title]) {
       if (typeof textField !== 'string') continue;
-      // Match `predicates: [a, b]` or backticked snake_case identifiers like `escalates_to`
-      const listMatch = /predicates?\s*[:=]\s*\[([^\]]+)\]/i.exec(textField);
-      if (listMatch) {
+      // Match `predicates: [a, b]`
+      for (const listMatch of textField.matchAll(/predicates?\s*[:=]\s*\[([^\]]+)\]/gi)) {
         for (const item of listMatch[1].split(',')) {
           const clean = item.trim().replace(/^["'`]|["'`]$/g, '');
           if (clean) allowed.add(clean);
         }
       }
+      // Match backticked snake_case identifiers like `reconciles_against`
       const tickRe = /`([a-z][a-z0-9_-]{1,60})`/g;
       let m;
       while ((m = tickRe.exec(textField)) !== null) {
         allowed.add(m[1]);
+      }
+      // Match double- or single-quoted identifiers after `predicate(s)`, e.g. `predicate "reconciles_against"` or `predicate: "reconciles_against"`
+      const quotedPredPhraseRe =
+        /\bpredicates?\b(?:\s*[:=]\s*|\s+)(["'][a-z][a-z0-9_-]{1,60}["'](?:\s*(?:,|\/|\bor\b|\band\b)\s*["'][a-z][a-z0-9_-]{1,60}["'])*)/gi;
+      let pm;
+      while ((pm = quotedPredPhraseRe.exec(textField)) !== null) {
+        const innerRe = /["']([a-z][a-z0-9_-]{1,60})["']/g;
+        let im;
+        while ((im = innerRe.exec(pm[1])) !== null) {
+          allowed.add(im[1]);
+        }
       }
     }
   }
@@ -3405,10 +3416,11 @@ export async function auditVaultGraph(
   const needPacket = Boolean(packet || packetOnly || emitJudgePacket);
   let judgePacket = null;
   if (needPacket) {
-    judgePacket = buildJudgePacket(snapshot, {
+    judgePacket = buildJudgePacket(auditSnapshot, {
       selectedProduct: vault.selectedProduct,
       registeredProducts: vault.registeredProducts,
-      thinIceReport: normalizedAudience === 'client' ? undefined : report,
+      thinIceReport: report,
+      clientFilter,
       quoteResults: visibleQuoteVerification?.results ?? null,
       focus,
       audience: normalizedAudience,
@@ -3457,6 +3469,25 @@ export async function auditVaultGraph(
     return judgePacket;
   }
 
+  const FINDINGS_CAP = 50;
+  const QUOTE_ISSUES_CAP = 30;
+  const allQuoteIssues = visibleQuoteVerification
+    ? visibleQuoteVerification.results
+        .filter((r) => r.status !== 'verified')
+        .map(({ excerpt: _excerpt, ...rest }) => rest)
+    : [];
+
+  const quoteVerificationSummary = visibleQuoteVerification
+    ? {
+        checked: visibleQuoteVerification.checked,
+        verified: visibleQuoteVerification.verified,
+        mismatched: visibleQuoteVerification.mismatched,
+        unresolved: visibleQuoteVerification.unresolved,
+        unverified: visibleQuoteVerification.unverified,
+        totalIssues: allQuoteIssues.length,
+      }
+    : null;
+
   const compactQuoteVerification = visibleQuoteVerification
     ? {
         checked: visibleQuoteVerification.checked,
@@ -3464,12 +3495,24 @@ export async function auditVaultGraph(
         mismatched: visibleQuoteVerification.mismatched,
         unresolved: visibleQuoteVerification.unresolved,
         unverified: visibleQuoteVerification.unverified,
-        issues: visibleQuoteVerification.results
-          .filter((r) => r.status !== 'verified')
-          .map(({ excerpt: _excerpt, ...rest }) => rest),
+        summary: quoteVerificationSummary,
+        totalIssues: allQuoteIssues.length,
+        issuesTruncated: allQuoteIssues.length > QUOTE_ISSUES_CAP,
+        issues: allQuoteIssues.slice(0, QUOTE_ISSUES_CAP),
       }
     : null;
 
+  const verboseQuoteVerification = visibleQuoteVerification
+    ? {
+        ...visibleQuoteVerification,
+        summary: quoteVerificationSummary,
+        totalIssues: allQuoteIssues.length,
+        issuesTruncated: false,
+        issues: allQuoteIssues,
+      }
+    : null;
+
+  const allFindings = report.findings ?? [];
   const compactReport = {
     status: report.status,
     incomplete: report.incomplete,
@@ -3477,8 +3520,19 @@ export async function auditVaultGraph(
     truncated: report.truncated,
     truncatedRoots: report.truncatedRoots,
     selectedProduct: report.selectedProduct,
+    selectedProducts: report.selectedProducts ?? null,
     counts: report.counts,
-    findings: report.findings,
+    totalFindings: allFindings.length,
+    countsByCode: report.counts?.byCode ?? {},
+    findingsTruncated: allFindings.length > FINDINGS_CAP,
+    findings: allFindings.slice(0, FINDINGS_CAP),
+  };
+
+  const verboseReport = {
+    ...report,
+    totalFindings: allFindings.length,
+    countsByCode: report.counts?.byCode ?? {},
+    findingsTruncated: false,
   };
 
   const out = {
@@ -3502,8 +3556,8 @@ export async function auditVaultGraph(
       unreadableFiles: unreadableFiles.length,
     },
     brokenReferences: visibleBrokenReferences,
-    quoteVerification: verbose ? visibleQuoteVerification : compactQuoteVerification,
-    report: verbose ? report : compactReport,
+    quoteVerification: verbose ? verboseQuoteVerification : compactQuoteVerification,
+    report: verbose ? verboseReport : compactReport,
     layerSummary,
   };
 

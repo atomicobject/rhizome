@@ -97,12 +97,14 @@ export const DIAGNOSTIC_CODE_PRIORITY = Object.freeze({
   STALE_PROOF: 35,
   DATA_MODEL_COLLISION: 40,
   PREMATURE_COMMITMENT: 50,
+  DANGLING_RESOLUTION: 55,
   UNRESOLVED_HIGH_TENSION: 60,
   UNCONSTRAINED_AGENT_OR_MCP: 65,
   CROSS_PRODUCT_LEAK: 70,
   UNREADABLE_MODEL_FILE: 72,
   TRUNCATED_READ: 75,
   SINGLE_SPEAKER_CONCENTRATION: 80,
+  CIRCULAR_GROUNDING: 85,
   DUPLICATE_ORIGIN_INFLATION: 90,
   DUPLICATE_ORIGIN_AMPLIFICATION: 90,
   UNVERIFIED_QUOTE: 100,
@@ -142,6 +144,7 @@ const INACTIVE_COMPONENT_STATUSES = new Set([
   "dropped",
 ]);
 const TIMESTAMP_LOCATOR_RE = /^\d{1,2}:\d{2}(?::\d{2})?(?:-\d{1,2}:\d{2}(?::\d{2})?)?$/;
+const LINE_LOCATOR_RE = /^L\d+(?:-L\d+)?$/;
 const CLIENT_AUDIENCES = new Set(["client", "external", "public", "client-ready", "client_ready"]);
 
 const BEHAVIOR_NODE_KINDS = new Set(["behavior", "state", "event", "command", "policy"]);
@@ -226,6 +229,7 @@ function normLower(value) {
 
 function normSeverity(value, fallback = "medium") {
   const s = normLower(value);
+  if (s === "hard") return "high";
   return Object.prototype.hasOwnProperty.call(SEVERITY_RANK, s) ? s : fallback;
 }
 
@@ -412,6 +416,7 @@ function makeFlag({ code, severity = "medium", rule, subjectRef, message, eviden
 function flagCodePriority(flag) {
   const code = String(flag?.code ?? "");
   if (code === "UNVERIFIED_QUOTE") {
+    if (flag?.details?.rollup === true) return 850;
     const storage = normLower(flag?.details?.storage);
     const np = normalizePath(flag?.details?.notePath ?? "");
     const isLegacyAssertion =
@@ -551,18 +556,88 @@ export function resolveRecordProductScope(record, registeredProducts = []) {
 }
 
 /**
- * Returns whether a Markdown spine note or YAML RECORD is in scope for `selectedProduct`.
- * - Missing/null/empty/`"*"` `selectedProduct` admits all records.
+ * Normalizes single-product (`selectedProduct`) or multi-product (`selectedProducts`, Array/Set)
+ * selection into either `null` (unrestricted / account-wide) or a non-empty deduplicated array of slugs.
+ */
+export function normalizeSelectedProducts(selectedProduct, selectedProducts = null) {
+  const raw =
+    selectedProducts != null &&
+    ((Array.isArray(selectedProducts) && selectedProducts.length > 0) ||
+      (selectedProducts instanceof Set && selectedProducts.size > 0) ||
+      (typeof selectedProducts === "string" && selectedProducts.trim().length > 0))
+      ? selectedProducts
+      : selectedProduct;
+
+  if (raw == null) return null;
+  const list =
+    raw instanceof Set
+      ? [...raw]
+      : Array.isArray(raw)
+        ? raw
+        : typeof raw === "string"
+          ? [raw]
+          : [];
+  const cleaned = [];
+  const seen = new Set();
+  for (const item of list) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    if (trimmed === "*") return null;
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      cleaned.push(trimmed);
+    }
+  }
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+/**
+ * Returns whether a Markdown spine note or YAML RECORD is in scope for `selectedProduct`
+ * (a single slug, `"*"`, `null`, or a multi-product Array/Set of allowed slugs).
+ * - Missing/null/empty/`"*"` admits all records.
  * - `products/<slug>/...` belongs exclusively to `<slug>`.
  * - `<dir>/<slug>/...` (where `<slug>` is in `registeredProducts`) belongs exclusively to `<slug>`.
  * - `products:` array containing `"*"` or missing/empty means shared (admitted for any product).
  */
 export function inSelectedProductScope(record, selectedProduct, registeredProducts = []) {
-  if (!selectedProduct || selectedProduct === "*") return true;
+  const allowed = normalizeSelectedProducts(selectedProduct);
+  if (!allowed) return true;
   if (!record || typeof record !== "object") return false;
   const scope = resolveRecordProductScope(record, registeredProducts);
   if (scope.kind === "shared") return true;
-  return scope.products.includes(selectedProduct);
+  return scope.products.some((p) => allowed.includes(p));
+}
+
+export const recordInSelectedProduct = inSelectedProductScope;
+
+/**
+ * Returns a non-mutating copy of `snapshot` scoped to `selectedProduct` / `selectedProducts`.
+ */
+export function filterSnapshotByScope(snapshot = {}, opts = {}) {
+  const allowed = normalizeSelectedProducts(
+    opts.selectedProduct ?? snapshot.selectedProduct ?? null,
+    opts.selectedProducts ?? snapshot.selectedProducts ?? null,
+  );
+  const registeredProducts = opts.registeredProducts ?? snapshot.registeredProducts ?? [];
+  if (!allowed) {
+    return {
+      ...snapshot,
+      selectedProduct: opts.selectedProduct ?? snapshot.selectedProduct ?? null,
+      selectedProducts: null,
+    };
+  }
+  const scoped = {
+    ...snapshot,
+    selectedProduct: allowed.length === 1 ? allowed[0] : null,
+    selectedProducts: allowed,
+  };
+  for (const key of SNAPSHOT_COLLECTIONS) {
+    if (Array.isArray(snapshot[key])) {
+      scoped[key] = snapshot[key].filter((r) => inSelectedProductScope(r, allowed, registeredProducts));
+    }
+  }
+  return scoped;
 }
 
 // ---------------------------------------------------------------------------
@@ -825,7 +900,7 @@ export function buildWorkflowSwimlanes(
 
     if (challengingClaims.length > 0) {
       const maxChallengeSev = challengingClaims.some((c) => {
-        const s = normLower(c.severity);
+        const s = normSeverity(c.severity, "low");
         return s === "critical" || s === "high";
       })
         ? "high"
@@ -1231,7 +1306,7 @@ export function buildBehaviorGraph({ items = [], transitions = [], rules = [], c
       flags.push(
         makeFlag({
           code: "UNLINKED_INVARIANT",
-          severity: normLower(rule.severity) === "critical" ? "high" : "medium",
+          severity: normSeverity(rule.severity, "medium") === "critical" ? "high" : "medium",
           rule: "behavior.invariant.must_link_transition_or_check",
           subjectRef: rid,
           message: `Rule "${labelOf(rule)}" is not enforced by any KbTransition or verified by any KbCheck.`,
@@ -1574,7 +1649,11 @@ export function buildInvariantCoverageMatrix(
 
   const filteredRules = rules
     .filter((rule) => {
-      if (severityFilter && !severityFilter.has(normLower(rule.severity))) return false;
+      if (severityFilter) {
+        const rawSev = normLower(rule.severity);
+        const normSev = rawSev ? normSeverity(rawSev, rawSev) : "";
+        if (!severityFilter.has(rawSev) && !severityFilter.has(normSev)) return false;
+      }
       if (ruleKindFilter && !ruleKindFilter.has(normLower(rule.ruleKind))) return false;
       if (rulebookFilter && normLower(rule.rulebook) !== rulebookFilter) return false;
       return true;
@@ -2130,7 +2209,7 @@ export function buildHypothesisArena({ items = [], claims = [], checks = [] } = 
       // Check PREMATURE_COMMITMENT: decision chooses this option while a high/critical tension on it (or group-wide) remains open.
       if (choosingDecisions.length > 0) {
         const blockingTensions = openTensions.filter((t) => {
-          const sev = normLower(t.severity);
+          const sev = normSeverity(t.severity, "low");
           if (sev !== "high" && sev !== "critical") return false;
           const refs = [
             ...linkedIds(t, "subjectIds", "subjects"),
@@ -2219,12 +2298,20 @@ export function buildHypothesisArena({ items = [], claims = [], checks = [] } = 
  * - `DATA_MODEL_COLLISION`
  * - `MISSING_PK`
  */
-export function buildLogicalDataModel({
-  concepts = [],
-  items = [],
-  attributes = [],
-  claims = [],
-} = {}) {
+export function buildLogicalDataModel(
+  {
+    concepts = [],
+    items = [],
+    attributes = [],
+    claims = [],
+    redactedPkOwnerIds = [],
+  } = {},
+  opts = {},
+) {
+  const redactedPkOwners = new Set([
+    ...listOfStrings(redactedPkOwnerIds),
+    ...listOfStrings(opts?.redactedPkOwnerIds),
+  ]);
   const entityItems = items.filter((i) => normLower(i?.kind) === "entity");
   const conceptsById = indexById(concepts);
   const entityItemsById = indexById(entityItems);
@@ -2271,7 +2358,8 @@ export function buildLogicalDataModel({
       idOf(a).localeCompare(idOf(b)),
     );
 
-    const hasPk = ownedAttrs.some((a) => PK_KEY_ROLES.has(normLower(a.keyRole)));
+    const hasVisiblePk = ownedAttrs.some((a) => PK_KEY_ROLES.has(normLower(a.keyRole)));
+    const hasPk = hasVisiblePk || redactedPkOwners.has(eid);
     if (!hasPk && (ownedAttrs.length > 0 || entityKind === "entity")) {
       flags.push(
         makeFlag({
@@ -2487,7 +2575,14 @@ function extractTruncatedRoots(snapshot, opts = {}) {
  * (plus layer-specific diagnostics such as `MISSING_ACTOR`, `CONTESTED_STEP`, `MISSING_PK`, etc.)
  */
 export function buildThinIceReport(snapshot = {}, opts = {}) {
-  const selectedProduct = opts.selectedProduct ?? snapshot.selectedProduct ?? null;
+  const effectiveSelectedProducts = normalizeSelectedProducts(
+    opts.selectedProduct ?? snapshot.selectedProduct ?? null,
+    opts.selectedProducts ?? snapshot.selectedProducts ?? null,
+  );
+  const selectedProduct =
+    effectiveSelectedProducts && effectiveSelectedProducts.length === 1
+      ? effectiveSelectedProducts[0]
+      : (opts.selectedProduct ?? snapshot.selectedProduct ?? null);
   const registeredProducts = opts.registeredProducts ?? snapshot.registeredProducts ?? [];
 
   const rawItems = Array.isArray(snapshot.items) ? snapshot.items : [];
@@ -2519,15 +2614,19 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
   const flags = [];
 
   // 1. Cross-product leak detection before scoping down.
-  if (selectedProduct && selectedProduct !== "*") {
+  if (effectiveSelectedProducts && effectiveSelectedProducts.length > 0) {
+    const scopeLabel =
+      effectiveSelectedProducts.length === 1
+        ? `product "${effectiveSelectedProducts[0]}"`
+        : `products [${effectiveSelectedProducts.join(", ")}]`;
     for (const rec of allRawRecords) {
       const recId = idOf(rec);
-      const recInScope = inSelectedProductScope(rec, selectedProduct, registeredProducts);
+      const recInScope = inSelectedProductScope(rec, effectiveSelectedProducts, registeredProducts);
       if (!recInScope) continue;
       for (const targetId of collectAllRecordReferences(rec)) {
         const target = allRecordsById.get(targetId);
         if (!target) continue;
-        if (!inSelectedProductScope(target, selectedProduct, registeredProducts)) {
+        if (!inSelectedProductScope(target, effectiveSelectedProducts, registeredProducts)) {
           const targetScope = resolveRecordProductScope(target, registeredProducts);
           flags.push(
             makeFlag({
@@ -2535,10 +2634,11 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
               severity: "high",
               rule: "scope.product.no_cross_product_reference",
               subjectRef: recId,
-              message: `Record "${labelOf(rec)}" in product "${selectedProduct}" references out-of-scope target "${targetId}" (products: ${targetScope.products.join(", ")}).`,
+              message: `Record "${labelOf(rec)}" in ${scopeLabel} references out-of-scope target "${targetId}" (products: ${targetScope.products.join(", ")}).`,
               evidenceRefs: [targetId],
               details: {
-                selectedProduct,
+                selectedProduct: effectiveSelectedProducts.length === 1 ? effectiveSelectedProducts[0] : null,
+                selectedProducts: effectiveSelectedProducts,
                 targetId,
                 targetProducts: targetScope.products,
                 targetPath: pathOf(target),
@@ -2550,10 +2650,10 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
     }
   }
 
-  // Scope collections when selectedProduct is active.
+  // Scope collections when product scope is active.
   const scopeFilter = (arr) =>
-    selectedProduct && selectedProduct !== "*"
-      ? arr.filter((r) => inSelectedProductScope(r, selectedProduct, registeredProducts))
+    effectiveSelectedProducts && effectiveSelectedProducts.length > 0
+      ? arr.filter((r) => inSelectedProductScope(r, effectiveSelectedProducts, registeredProducts))
       : arr;
 
   const items = scopeFilter(rawItems);
@@ -2578,7 +2678,11 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
     opts.invariantMatrixOpts ?? {},
   );
   const hypothesisArena = buildHypothesisArena({ items, claims, checks });
-  const logicalDataModel = buildLogicalDataModel({ concepts, items, attributes, claims });
+  const redactedPkOwnerIds = listOfStrings(opts.redactedPkOwnerIds ?? snapshot.redactedPkOwnerIds ?? []);
+  const logicalDataModel = buildLogicalDataModel(
+    { concepts, items, attributes, claims, redactedPkOwnerIds },
+    { redactedPkOwnerIds },
+  );
 
   flags.push(
     ...workflows.flags,
@@ -2627,11 +2731,19 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
 
   // 4. UNVERIFIED_QUOTE & grouped UNSUPPORTED_LOCATOR_SCHEME across KbClaims and Markdown Assertions.
   const unsupportedByScheme = new Map();
+  const missingHashLegacyAssertions = [];
   const detectUnsupportedScheme = (rec, locator) => {
     const vStatus = normLower(rec.quoteVerificationStatus);
     const explicit = normLower(rec.quoteUnsupportedScheme ?? rec.locatorScheme);
     if (vStatus === "unsupported" || vStatus === "unsupported_scheme") {
       return explicit || "unsupported";
+    }
+    const trimmedLoc = typeof locator === "string" ? locator.trim() : "";
+    const locSpan = trimmedLoc.includes("::")
+      ? trimmedLoc.slice(trimmedLoc.indexOf("::") + 2).trim()
+      : trimmedLoc;
+    if (explicit === "timestamp" && LINE_LOCATOR_RE.test(locSpan)) {
+      return null;
     }
     if (explicit === "timestamp" || explicit === "view" || explicit === "review") {
       return explicit;
@@ -2639,11 +2751,7 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
     const src = typeof rec.provenanceSource === "string" ? rec.provenanceSource.trim() : "";
     if (src.startsWith("view:")) return "view";
     if (src.startsWith("review:")) return "review";
-    if (typeof locator === "string" && locator.trim()) {
-      const trimmed = locator.trim();
-      const span = trimmed.includes("::") ? trimmed.slice(trimmed.indexOf("::") + 2).trim() : trimmed;
-      if (TIMESTAMP_LOCATOR_RE.test(span)) return "timestamp";
-    }
+    if (locSpan && TIMESTAMP_LOCATOR_RE.test(locSpan)) return "timestamp";
     return null;
   };
 
@@ -2666,19 +2774,29 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
       return;
     }
 
-    const isFailureStatus =
+    const hasLocator = typeof locator === "string" && locator.trim().length > 0;
+    const hasHash = typeof quoteHash === "string" && quoteHash.trim().length > 0;
+
+    const isGenuineFailureStatus =
       vStatus === "mismatch" ||
       vStatus === "failed" ||
       vStatus === "missing_source" ||
       vStatus === "source_missing" ||
-      vStatus === "missing_quote_hash" ||
       vStatus === "out_of_range" ||
       vStatus === "parse_error" ||
       vStatus === "unresolved" ||
       vStatus === "malformed" ||
       vStatus === "source-text-missing";
 
-    if (rec.quoteVerified === false || isFailureStatus) {
+    const isMissingHashOnly =
+      hasLocator &&
+      !hasHash &&
+      rec.quoteVerified !== true &&
+      (vStatus === "unverified" ||
+        vStatus === "missing_quote_hash" ||
+        (vStatus === "" && rec.quoteVerified !== false));
+
+    if (isGenuineFailureStatus || (rec.quoteVerified === false && !isMissingHashOnly)) {
       flags.push(
         makeFlag({
           code: "UNVERIFIED_QUOTE",
@@ -2699,19 +2817,32 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
       return;
     }
 
-    if (typeof locator === "string" && locator.trim() && !(typeof quoteHash === "string" && quoteHash.trim()) && rec.quoteVerified !== true) {
+    if (isMissingHashOnly) {
+      if (isAssertion) {
+        missingHashLegacyAssertions.push({
+          rec,
+          id: rid,
+          path: pathOf(rec) || rid,
+          source: typeof rec.provenanceSource === "string" && rec.provenanceSource.trim()
+            ? rec.provenanceSource.trim()
+            : "(unknown source)",
+          locator: locator.trim(),
+        });
+        return;
+      }
       flags.push(
         makeFlag({
           code: "UNVERIFIED_QUOTE",
-          severity: "medium",
+          severity: "high",
           rule: "evidence.quote.locator_requires_quote_hash",
           subjectRef: rid,
-          message: `${isAssertion ? "Assertion" : "Claim"} "${labelOf(rec)}" cites passage locator "${locator}" without a verified quote_hash.`,
+          message: `Claim "${labelOf(rec)}" cites passage locator "${locator}" without a verified quote_hash.`,
           evidenceRefs: listOfStrings(rec.provenanceSource),
           details: {
             locator: locator.trim(),
             quoteHash: null,
-            storage: isAssertion ? "assertion" : "model",
+            status: rec.quoteVerificationStatus ?? "unverified",
+            storage: "model",
             notePath: pathOf(rec) || null,
           },
         }),
@@ -2720,6 +2851,58 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
   };
   for (const claim of claims) checkQuoteRecord(claim, false);
   for (const assertion of assertions) checkQuoteRecord(assertion, true);
+
+  if (missingHashLegacyAssertions.length > 10) {
+    const bySource = new Map();
+    for (const entry of missingHashLegacyAssertions) {
+      if (!bySource.has(entry.source)) bySource.set(entry.source, []);
+      bySource.get(entry.source).push(entry);
+    }
+    for (const [src, entries] of [...bySource.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      const sortedEntries = [...entries].sort((a, b) => a.id.localeCompare(b.id));
+      const sampleLimit = 10;
+      const sampleIds = sortedEntries.slice(0, sampleLimit).map((e) => e.id);
+      const samplePaths = uniqueSorted(sortedEntries.map((e) => e.path)).slice(0, sampleLimit);
+      flags.push(
+        makeFlag({
+          code: "UNVERIFIED_QUOTE",
+          severity: "low",
+          rule: "evidence.quote.legacy_missing_hash_rollup",
+          subjectRef: `source:${src}`,
+          message: `${sortedEntries.length} legacy assertion(s) citing "${src}" have passage locators without verified quote_hash values.`,
+          evidenceRefs: sampleIds,
+          details: {
+            rollup: true,
+            storage: "assertion",
+            source: src,
+            count: sortedEntries.length,
+            sampleIds,
+            samplePaths,
+          },
+        }),
+      );
+    }
+  } else {
+    for (const entry of missingHashLegacyAssertions) {
+      flags.push(
+        makeFlag({
+          code: "UNVERIFIED_QUOTE",
+          severity: "medium",
+          rule: "evidence.quote.locator_requires_quote_hash",
+          subjectRef: entry.id,
+          message: `Assertion "${labelOf(entry.rec)}" cites passage locator "${entry.locator}" without a verified quote_hash.`,
+          evidenceRefs: listOfStrings(entry.rec.provenanceSource),
+          details: {
+            locator: entry.locator,
+            quoteHash: null,
+            status: entry.rec.quoteVerificationStatus ?? "unverified",
+            storage: "assertion",
+            notePath: pathOf(entry.rec) || null,
+          },
+        }),
+      );
+    }
+  }
 
   for (const [scheme, entries] of [...unsupportedByScheme.entries()].sort((a, b) =>
     a[0].localeCompare(b[0]),
@@ -2748,12 +2931,82 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
     );
   }
 
-  // 5. UNRESOLVED_HIGH_TENSION across KbClaims and legacy ConflictEntry records.
+  // 5. UNRESOLVED_HIGH_TENSION, DANGLING_RESOLUTION, and CIRCULAR_GROUNDING across KbClaims and legacy ConflictEntry records.
+  const scopedClaimsById = indexById(claims);
+  const claimProvenancePair = (c) => {
+    const src = String(c?.provenanceSource ?? c?.provenance?.source ?? "").trim();
+    const loc = String(c?.passageLocator ?? c?.provenanceLocator ?? c?.provenance?.locator ?? "").trim();
+    return { src, loc };
+  };
+
   for (const claim of claims) {
     const kind = normLower(claim?.kind);
+    const pred = normLower(claim?.predicate);
+    if (isActiveClaim(claim) && kind === "decision" && pred === "resolves") {
+      const decId = idOf(claim);
+      const decProv = claimProvenancePair(claim);
+      const targetIds = uniqueSorted([
+        ...linkedIds(claim, "objectIds", "objects"),
+        ...linkedIds(claim, "subjectIds", "subjects"),
+      ]);
+      for (const tid of targetIds) {
+        if (!tid || tid === decId) continue;
+        const target = scopedClaimsById.get(tid);
+        if (!target) continue;
+        const tKind = normLower(target.kind);
+        if (tKind !== "tension" && tKind !== "risk") continue;
+        const tSev = normSeverity(target.severity, "low");
+        if (isOpenStatus(target.status) && (tSev === "critical" || tSev === "high")) {
+          flags.push(
+            makeFlag({
+              code: "DANGLING_RESOLUTION",
+              severity: "high",
+              rule: "epistemic.decision.resolves_target_must_not_remain_open",
+              subjectRef: decId,
+              message: `Active decision "${labelOf(claim)}" resolves ${tSev}-severity ${tKind} "${labelOf(target)}" (${tid}), but the target remains open.`,
+              evidenceRefs: [decId, tid],
+              details: {
+                decisionId: decId,
+                targetId: tid,
+                targetSeverity: tSev,
+                targetStatus: target.status ?? null,
+                optionGroup: claim.optionGroup ?? target.optionGroup ?? null,
+              },
+            }),
+          );
+        }
+        const tgtProv = claimProvenancePair(target);
+        if (
+          decProv.src &&
+          decProv.loc &&
+          tgtProv.src &&
+          tgtProv.loc &&
+          decProv.src === tgtProv.src &&
+          decProv.loc === tgtProv.loc
+        ) {
+          flags.push(
+            makeFlag({
+              code: "CIRCULAR_GROUNDING",
+              severity: "medium",
+              rule: "epistemic.decision.requires_independent_grounding_from_resolved_risk",
+              subjectRef: decId,
+              message: `Decision "${labelOf(claim)}" and resolved ${tKind} "${labelOf(target)}" (${tid}) share the exact same passage (${decProv.src} @ ${decProv.loc}); Stage 2 Judge must verify the passage actually establishes an independent decision, not just the risk.`,
+              evidenceRefs: [decId, tid, decProv.src],
+              details: {
+                decisionId: decId,
+                targetId: tid,
+                provenanceSource: decProv.src,
+                passageLocator: decProv.loc,
+              },
+            }),
+          );
+        }
+      }
+    }
+
     if (kind !== "tension" && kind !== "risk") continue;
     if (!isOpenStatus(claim.status)) continue;
-    const sev = normLower(claim.severity);
+    const sev = normSeverity(claim.severity, "low");
     if (sev === "high" || sev === "critical") {
       flags.push(
         makeFlag({
@@ -2843,6 +3096,7 @@ export function buildThinIceReport(snapshot = {}, opts = {}) {
     truncated: isTruncated,
     truncatedRoots,
     selectedProduct,
+    selectedProducts: effectiveSelectedProducts,
     counts,
     findings: sortedFindings,
     layers: {
@@ -2929,6 +3183,51 @@ const RECORD_REFERENCE_FIELDS = Object.freeze([
   "sources",
 ]);
 
+function addRestrictedIdentifiers(restrictedIds, rec) {
+  if (!rec || typeof rec !== "object") return;
+  const rid = idOf(rec);
+  if (rid) restrictedIds.add(rid);
+  if (typeof rec.aoId === "string" && rec.aoId.trim()) restrictedIds.add(rec.aoId.trim());
+  if (typeof rec.id === "string" && rec.id.trim()) restrictedIds.add(rec.id.trim());
+  const p = pathOf(rec);
+  if (p) {
+    restrictedIds.add(p);
+    const stem = extractLegacyTargetStem(p);
+    if (stem) restrictedIds.add(stem);
+  }
+}
+
+function collectHydratedRestrictedIds(record, restrictedIds) {
+  if (!record || typeof record !== "object") return;
+  const inspect = (entry) => {
+    if (entry && typeof entry === "object" && isRestrictedSensitivity(entry.sensitivity)) {
+      addRestrictedIdentifiers(restrictedIds, entry);
+    }
+  };
+  for (const field of RECORD_REFERENCE_FIELDS) {
+    const raw = record[field];
+    if (Array.isArray(raw)) {
+      for (const entry of raw) inspect(entry);
+    } else if (raw && typeof raw === "object") {
+      inspect(raw);
+    }
+  }
+  if (record.connectionsSection && typeof record.connectionsSection === "object") {
+    for (const targets of Object.values(record.connectionsSection)) {
+      if (Array.isArray(targets)) {
+        for (const entry of targets) inspect(entry);
+      }
+    }
+  }
+  if (Array.isArray(record.sourcesSection?.citations)) {
+    for (const cit of record.sourcesSection.citations) {
+      if (Array.isArray(cit?.sources)) {
+        for (const entry of cit.sources) inspect(entry);
+      }
+    }
+  }
+}
+
 function isRestrictedRefEntry(val, restrictedIds) {
   if (typeof val === "string") {
     const trimmed = val.trim();
@@ -2938,14 +3237,22 @@ function isRestrictedRefEntry(val, restrictedIds) {
     return stem.length > 0 && restrictedIds.has(stem);
   }
   if (val && typeof val === "object") {
+    if (isRestrictedSensitivity(val.sensitivity)) return true;
     const tid = idOf(val);
-    return tid.length > 0 && restrictedIds.has(tid);
+    if (tid.length > 0 && restrictedIds.has(tid)) return true;
+    const p = pathOf(val);
+    if (p.length > 0) {
+      if (restrictedIds.has(p)) return true;
+      const stem = extractLegacyTargetStem(p);
+      if (stem.length > 0 && restrictedIds.has(stem)) return true;
+    }
+    return false;
   }
   return false;
 }
 
-function stripRestrictedReferences(record, restrictedIds) {
-  if (!record || typeof record !== "object" || restrictedIds.size === 0) return record;
+export function stripRestrictedReferences(record, restrictedIds = new Set()) {
+  if (!record || typeof record !== "object") return record;
   let clone = null;
   const ensureClone = () => {
     if (!clone) clone = { ...record };
@@ -3044,40 +3351,63 @@ function stripRestrictedReferences(record, restrictedIds) {
 /**
  * Returns a non-mutating client-safe copy of `snapshot` with all restricted-sensitivity
  * records removed and all references to restricted record IDs scrubbed from remaining records.
- * Preserves raw truncation disclosure (`truncatedRoots`).
+ * Preserves raw truncation disclosure (`truncatedRoots`) and records non-sensitive
+ * `redactedPkOwnerIds` for public entities whose primary-key attribute was redacted.
  */
 export function filterSnapshotForClient(snapshot = {}, opts = {}) {
-  const requestedSelectedProduct =
-    opts.selectedProduct ?? snapshot.selectedProduct ?? opts.thinIceReport?.selectedProduct ?? null;
+  const effectiveSelectedProducts = normalizeSelectedProducts(
+    opts.selectedProduct ?? snapshot.selectedProduct ?? opts.thinIceReport?.selectedProduct ?? null,
+    opts.selectedProducts ?? snapshot.selectedProducts ?? opts.thinIceReport?.selectedProducts ?? null,
+  );
   const registeredProducts = opts.registeredProducts ?? snapshot.registeredProducts ?? [];
-  const filterByProduct = (arr, product) =>
-    product && product !== "*"
-      ? (arr ?? []).filter((r) => inSelectedProductScope(r, product, registeredProducts))
+  const filterByProduct = (arr, scope) =>
+    scope && scope.length > 0
+      ? (arr ?? []).filter((r) => inSelectedProductScope(r, scope, registeredProducts))
       : (arr ?? []);
 
   const restrictedIds = new Set();
+  if (opts.extraRestrictedIds) {
+    for (const id of opts.extraRestrictedIds) {
+      if (typeof id === "string" && id.trim()) restrictedIds.add(id.trim());
+    }
+  }
   let restrictedOmittedCount = 0;
 
   for (const key of SNAPSHOT_COLLECTIONS) {
     const rawArr = Array.isArray(snapshot[key]) ? snapshot[key] : [];
     for (const rec of rawArr) {
-      if (!isRestrictedSensitivity(rec?.sensitivity)) continue;
-      const rid = idOf(rec);
-      if (rid) restrictedIds.add(rid);
-      if (typeof rec.aoId === "string" && rec.aoId.trim()) restrictedIds.add(rec.aoId.trim());
-      if (typeof rec.id === "string" && rec.id.trim()) restrictedIds.add(rec.id.trim());
+      if (isRestrictedSensitivity(rec?.sensitivity)) {
+        addRestrictedIdentifiers(restrictedIds, rec);
+      } else {
+        collectHydratedRestrictedIds(rec, restrictedIds);
+      }
     }
-    for (const rec of filterByProduct(rawArr, requestedSelectedProduct)) {
+    for (const rec of filterByProduct(rawArr, effectiveSelectedProducts)) {
       if (isRestrictedSensitivity(rec?.sensitivity)) {
         restrictedOmittedCount++;
       }
     }
   }
 
+  // Record public owner entity IDs whose PK attribute was redacted so buildLogicalDataModel
+  // suppresses false-positive MISSING_PK without exposing the restricted PK attribute itself.
+  const redactedPkOwnerIds = new Set();
+  for (const attr of Array.isArray(snapshot.attributes) ? snapshot.attributes : []) {
+    if (!isRestrictedSensitivity(attr?.sensitivity)) continue;
+    if (!PK_KEY_ROLES.has(normLower(attr.keyRole))) continue;
+    for (const ownerId of linkedIds(attr, "ownerIds", "owner")) {
+      if (ownerId && !restrictedIds.has(ownerId)) {
+        redactedPkOwnerIds.add(ownerId);
+      }
+    }
+  }
+  const sortedRedactedPkOwners = [...redactedPkOwnerIds].sort((a, b) => a.localeCompare(b));
+
   const rawTruncatedRoots = extractTruncatedRoots(snapshot, opts);
   const clientSnapshot = {
     ...snapshot,
     truncatedRoots: rawTruncatedRoots,
+    redactedPkOwnerIds: sortedRedactedPkOwners,
   };
   for (const key of SNAPSHOT_COLLECTIONS) {
     const rawArr = Array.isArray(snapshot[key]) ? snapshot[key] : [];
@@ -3090,6 +3420,7 @@ export function filterSnapshotForClient(snapshot = {}, opts = {}) {
     snapshot: clientSnapshot,
     restrictedIds,
     restrictedOmittedCount,
+    redactedPkOwnerIds: sortedRedactedPkOwners,
   };
 }
 
@@ -3104,15 +3435,22 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
   const maxClaims = opts.maxClaims ?? 60;
   const maxRules = opts.maxRules ?? 40;
   const maxChecks = opts.maxChecks ?? 40;
+  const maxHypothesisGroups = opts.maxHypothesisGroups ?? 25;
   const audience = normalizeAudience(opts.audience);
 
+  const requestedSelectedProducts = normalizeSelectedProducts(
+    opts.selectedProduct ?? snapshot.selectedProduct ?? opts.thinIceReport?.selectedProduct ?? null,
+    opts.selectedProducts ?? snapshot.selectedProducts ?? opts.thinIceReport?.selectedProducts ?? null,
+  );
   const requestedSelectedProduct =
-    opts.selectedProduct ?? snapshot.selectedProduct ?? opts.thinIceReport?.selectedProduct ?? null;
+    requestedSelectedProducts && requestedSelectedProducts.length === 1
+      ? requestedSelectedProducts[0]
+      : (opts.selectedProduct ?? snapshot.selectedProduct ?? opts.thinIceReport?.selectedProduct ?? null);
   const registeredProducts = opts.registeredProducts ?? snapshot.registeredProducts ?? [];
 
-  const filterByProduct = (arr, product) =>
-    product && product !== "*"
-      ? (arr ?? []).filter((r) => inSelectedProductScope(r, product, registeredProducts))
+  const filterByProduct = (arr, scope) =>
+    scope && scope.length > 0
+      ? (arr ?? []).filter((r) => inSelectedProductScope(r, scope, registeredProducts))
       : (arr ?? []);
 
   let restrictedIds = new Set();
@@ -3121,31 +3459,115 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
   let report;
 
   if (audience === "client") {
-    const filtered = filterSnapshotForClient(snapshot, {
-      ...opts,
-      selectedProduct: requestedSelectedProduct,
-      registeredProducts,
-    });
-    effectiveSnapshot = filtered.snapshot;
-    restrictedIds = filtered.restrictedIds;
-    restrictedOmittedCount = filtered.restrictedOmittedCount;
-    // Never reuse an unfiltered opts.thinIceReport for client packets; always audit the filtered snapshot.
-    report = buildThinIceReport(effectiveSnapshot, {
-      ...opts,
-      selectedProduct: requestedSelectedProduct,
-      registeredProducts,
-    });
+    const canReuseClientReport =
+      Boolean(opts.clientFilter) &&
+      opts.clientFilter.snapshot === snapshot &&
+      Boolean(opts.thinIceReport);
+    if (canReuseClientReport) {
+      effectiveSnapshot = opts.clientFilter.snapshot;
+      restrictedIds = opts.clientFilter.restrictedIds ?? new Set();
+      restrictedOmittedCount = opts.clientFilter.restrictedOmittedCount ?? 0;
+      report = opts.thinIceReport;
+    } else {
+      const filtered = filterSnapshotForClient(snapshot, {
+        ...opts,
+        selectedProduct: requestedSelectedProduct,
+        selectedProducts: requestedSelectedProducts,
+        registeredProducts,
+      });
+      effectiveSnapshot = filtered.snapshot;
+      restrictedIds = filtered.restrictedIds;
+      restrictedOmittedCount = filtered.restrictedOmittedCount;
+      // Never reuse an unfiltered opts.thinIceReport for client packets; always audit the filtered snapshot.
+      report = buildThinIceReport(effectiveSnapshot, {
+        ...opts,
+        selectedProduct: requestedSelectedProduct,
+        selectedProducts: requestedSelectedProducts,
+        registeredProducts,
+      });
+    }
   } else {
-    report = opts.thinIceReport ?? buildThinIceReport(snapshot, opts);
+    report =
+      opts.thinIceReport ??
+      buildThinIceReport(snapshot, {
+        ...opts,
+        selectedProduct: requestedSelectedProduct,
+        selectedProducts: requestedSelectedProducts,
+        registeredProducts,
+      });
   }
 
+  const effectiveScope = normalizeSelectedProducts(
+    report.selectedProduct,
+    report.selectedProducts ?? requestedSelectedProducts,
+  );
   const selectedProduct = report.selectedProduct;
-  const scopeFilter = (arr) => filterByProduct(arr, selectedProduct);
+  const scopeFilter = (arr) => filterByProduct(arr, effectiveScope);
 
   const scopedItems = scopeFilter(effectiveSnapshot.items);
   const scopedClaims = scopeFilter(effectiveSnapshot.claims);
   const scopedRules = scopeFilter(effectiveSnapshot.rules);
   const scopedChecks = scopeFilter(effectiveSnapshot.checks);
+
+  // Focus-aware prioritization before truncating packet bounds.
+  const rawFocus =
+    typeof (opts.focus ?? opts.question) === "string"
+      ? String(opts.focus ?? opts.question).trim()
+      : "";
+  const focusLower = rawFocus.toLowerCase();
+  const focusTokens = focusLower
+    ? focusLower
+        .split(/[\s,;/|]+/)
+        .map((t) => t.trim())
+        .filter((t) => t.length >= 2)
+    : [];
+
+  const focusScore = (...fields) => {
+    if (!focusLower) return 0;
+    const hay = fields
+      .flatMap((v) => (Array.isArray(v) ? v : [v]))
+      .filter((v) => v != null && v !== "")
+      .map((v) => String(v).toLowerCase())
+      .join(" ");
+    if (!hay) return 0;
+    let score = 0;
+    if (hay.includes(focusLower)) score += 100;
+    for (const tok of focusTokens) {
+      if (hay.includes(tok)) score += 10;
+    }
+    return score;
+  };
+  const focusTier = (score) => (score >= 100 ? 2 : score > 0 ? 1 : 0);
+
+  const focusedIds = new Set();
+  if (focusLower) {
+    for (const item of scopedItems) {
+      if (focusScore(idOf(item), labelOf(item), item.subkind, item.summary) > 0) {
+        focusedIds.add(idOf(item));
+      }
+    }
+    // Include child items (e.g., steps) belonging to focused workflows/parents.
+    for (const item of scopedItems) {
+      if (linkedIds(item, "parentIds", "parent").some((pid) => focusedIds.has(pid))) {
+        focusedIds.add(idOf(item));
+      }
+    }
+    for (const rule of scopedRules) {
+      if (focusScore(idOf(rule), labelOf(rule), rule.rulebook, rule.category) > 0) {
+        focusedIds.add(idOf(rule));
+      }
+    }
+    for (const claim of scopedClaims) {
+      if (focusScore(idOf(claim), labelOf(claim), claim.statement, claim.optionGroup) > 0) {
+        focusedIds.add(idOf(claim));
+      }
+    }
+    for (const check of scopedChecks) {
+      if (focusScore(idOf(check), labelOf(check), check.formalSpecRef) > 0) {
+        focusedIds.add(idOf(check));
+      }
+    }
+  }
 
   const visibleFindings = [];
   let omittedFindingsCount = 0;
@@ -3163,7 +3585,21 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
       visibleFindings.push(f);
     }
   }
-  visibleFindings.sort(compareFlags);
+  const findingFocusScore = (f) => {
+    if (!focusLower) return 0;
+    let score = focusScore(f.subjectRef, f.message, f.code, f.evidenceRefs, f.details?.optionGroup);
+    if (focusedIds.has(f.subjectRef) || (f.evidenceRefs ?? []).some((ref) => focusedIds.has(ref))) {
+      score += 50;
+    }
+    return score;
+  };
+  visibleFindings.sort((a, b) => {
+    if (focusLower) {
+      const tierDiff = focusTier(findingFocusScore(b)) - focusTier(findingFocusScore(a));
+      if (tierDiff !== 0) return tierDiff;
+    }
+    return compareFlags(a, b);
+  });
 
   // Prioritize IDs referenced in deterministic findings so bounded packets keep high-signal records.
   const priorityIds = new Set();
@@ -3172,8 +3608,12 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
     for (const ref of f.evidenceRefs) priorityIds.add(ref);
   }
 
-  const boundSlice = (records, limit, project) => {
+  const boundSlice = (records, limit, project, scoreFn = null) => {
     const sorted = [...records].sort((a, b) => {
+      if (focusLower && scoreFn) {
+        const tierDiff = focusTier(scoreFn(b)) - focusTier(scoreFn(a));
+        if (tierDiff !== 0) return tierDiff;
+      }
       const ap = priorityIds.has(idOf(a)) ? 0 : 1;
       const bp = priorityIds.has(idOf(b)) ? 0 : 1;
       if (ap !== bp) return ap - bp;
@@ -3197,20 +3637,27 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
     truncated: boundedFindings.length < visibleFindings.length,
   };
 
-  const itemsSlice = boundSlice(scopedItems, maxItems, (i) => ({
-    id: idOf(i),
-    kind: i.kind ?? null,
-    subkind: i.subkind ?? null,
-    name: labelOf(i),
-    surfaceKind: i.surfaceKind ?? null,
-    status: i.status ?? null,
-    sensitivity: i.sensitivity ?? null,
-    actor: i.actor ?? null,
-    order: i.order ?? null,
-    enforcesIds: linkedIds(i, "enforcesIds", "enforces"),
-    parentIds: linkedIds(i, "parentIds", "parent"),
-    notePath: pathOf(i) || null,
-  }));
+  const itemsSlice = boundSlice(
+    scopedItems,
+    maxItems,
+    (i) => ({
+      id: idOf(i),
+      kind: i.kind ?? null,
+      subkind: i.subkind ?? null,
+      name: labelOf(i),
+      surfaceKind: i.surfaceKind ?? null,
+      status: i.status ?? null,
+      sensitivity: i.sensitivity ?? null,
+      actor: i.actor ?? null,
+      order: i.order ?? null,
+      enforcesIds: linkedIds(i, "enforcesIds", "enforces"),
+      parentIds: linkedIds(i, "parentIds", "parent"),
+      notePath: pathOf(i) || null,
+    }),
+    (i) =>
+      focusScore(idOf(i), labelOf(i), i.subkind, i.summary, linkedIds(i, "parentIds", "parent")) +
+      (focusedIds.has(idOf(i)) ? 50 : 0),
+  );
 
   const rawQuoteResults =
     opts.quoteResults ??
@@ -3261,52 +3708,128 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
     return null;
   };
 
-  const claimsSlice = boundSlice(scopedClaims, maxClaims, (c) => ({
-    id: idOf(c),
-    kind: c.kind ?? null,
-    subkind: c.subkind ?? null,
-    headline: labelOf(c),
-    statement: c.statement ?? null,
-    predicate: c.predicate ?? null,
-    status: c.status ?? null,
-    severity: c.severity ?? null,
-    sensitivity: c.sensitivity ?? null,
-    optionGroup: c.optionGroup ?? null,
-    provenanceSource: c.provenanceSource ?? null,
-    passageLocator: c.passageLocator ?? null,
-    provenanceQuoteHash: c.provenanceQuoteHash ?? null,
-    quoteStatus: resolveClaimQuoteStatus(c),
-    subjectIds: linkedIds(c, "subjectIds", "subjects"),
-    objectIds: linkedIds(c, "objectIds", "objects"),
-    evidenceIds: linkedIds(c, "evidenceIds", "evidence"),
-    notePath: pathOf(c) || null,
-  }));
+  const claimsSlice = boundSlice(
+    scopedClaims,
+    maxClaims,
+    (c) => ({
+      id: idOf(c),
+      kind: c.kind ?? null,
+      subkind: c.subkind ?? null,
+      headline: labelOf(c),
+      statement: c.statement ?? null,
+      predicate: c.predicate ?? null,
+      status: c.status ?? null,
+      severity: c.severity ?? null,
+      sensitivity: c.sensitivity ?? null,
+      optionGroup: c.optionGroup ?? null,
+      provenanceSource: c.provenanceSource ?? null,
+      passageLocator: c.passageLocator ?? null,
+      provenanceQuoteHash: c.provenanceQuoteHash ?? null,
+      quoteStatus: resolveClaimQuoteStatus(c),
+      subjectIds: linkedIds(c, "subjectIds", "subjects"),
+      objectIds: linkedIds(c, "objectIds", "objects"),
+      evidenceIds: linkedIds(c, "evidenceIds", "evidence"),
+      notePath: pathOf(c) || null,
+    }),
+    (c) => {
+      const refs = [
+        ...linkedIds(c, "subjectIds", "subjects"),
+        ...linkedIds(c, "objectIds", "objects"),
+      ];
+      return (
+        focusScore(idOf(c), labelOf(c), c.statement, c.optionGroup, refs) +
+        (focusedIds.has(idOf(c)) || refs.some((r) => focusedIds.has(r)) ? 50 : 0)
+      );
+    },
+  );
 
-  const rulesSlice = boundSlice(scopedRules, maxRules, (r) => ({
-    id: idOf(r),
-    ruleKind: r.ruleKind ?? null,
-    title: labelOf(r),
-    severity: r.severity ?? null,
-    sensitivity: r.sensitivity ?? null,
-    appliesToSurfaceKinds: listOfStrings(r.appliesToSurfaceKinds),
-    confirmationStatus: r.confirmationStatus ?? null,
-    notePath: pathOf(r) || null,
-  }));
+  const rulesSlice = boundSlice(
+    scopedRules,
+    maxRules,
+    (r) => ({
+      id: idOf(r),
+      ruleKind: r.ruleKind ?? null,
+      title: labelOf(r),
+      severity: r.severity ?? null,
+      sensitivity: r.sensitivity ?? null,
+      appliesToSurfaceKinds: listOfStrings(r.appliesToSurfaceKinds),
+      confirmationStatus: r.confirmationStatus ?? null,
+      notePath: pathOf(r) || null,
+    }),
+    (r) =>
+      focusScore(idOf(r), labelOf(r), r.rulebook, r.category, linkedIds(r, "appliesToIds", "appliesTo")) +
+      (focusedIds.has(idOf(r)) ? 50 : 0),
+  );
 
-  const checksSlice = boundSlice(scopedChecks, maxChecks, (c) => ({
-    id: idOf(c),
-    checkKind: c.checkKind ?? null,
-    title: labelOf(c),
-    evalStatus: c.evalStatus ?? null,
-    sensitivity: c.sensitivity ?? null,
-    latestRun: c.latestRun ?? null,
-    verifiedCommit: c.verifiedCommit ?? null,
-    formalSpecRef: c.formalSpecRef ?? null,
-    codeRefs: listOfStrings(c.codeRefs),
-    subjectIds: linkedIds(c, "subjectIds", "subjects"),
-    verifiesIds: linkedIds(c, "verifiesIds", "verifies"),
-    notePath: pathOf(c) || null,
-  }));
+  const checksSlice = boundSlice(
+    scopedChecks,
+    maxChecks,
+    (c) => ({
+      id: idOf(c),
+      checkKind: c.checkKind ?? null,
+      title: labelOf(c),
+      evalStatus: c.evalStatus ?? null,
+      sensitivity: c.sensitivity ?? null,
+      latestRun: c.latestRun ?? null,
+      verifiedCommit: c.verifiedCommit ?? null,
+      formalSpecRef: c.formalSpecRef ?? null,
+      codeRefs: listOfStrings(c.codeRefs),
+      subjectIds: linkedIds(c, "subjectIds", "subjects"),
+      verifiesIds: linkedIds(c, "verifiesIds", "verifies"),
+      notePath: pathOf(c) || null,
+    }),
+    (c) => {
+      const refs = [
+        ...linkedIds(c, "subjectIds", "subjects"),
+        ...linkedIds(c, "verifiesIds", "verifies"),
+      ];
+      return (
+        focusScore(idOf(c), labelOf(c), c.formalSpecRef, refs) +
+        (focusedIds.has(idOf(c)) || refs.some((r) => focusedIds.has(r)) ? 50 : 0)
+      );
+    },
+  );
+
+  // Focus-prioritize invariantRows and hypothesisGroups BEFORE slicing to packet bounds.
+  const allInvariantRows = report.layers.invariantCoverage.rows;
+  const orderedInvariantRows = focusLower
+    ? [...allInvariantRows].sort((a, b) => {
+        const aScore =
+          focusScore(a.ruleId, a.title, a.rulebook, a.missingSurfaces) +
+          (focusedIds.has(a.ruleId) ? 50 : 0);
+        const bScore =
+          focusScore(b.ruleId, b.title, b.rulebook, b.missingSurfaces) +
+          (focusedIds.has(b.ruleId) ? 50 : 0);
+        return focusTier(bScore) - focusTier(aScore);
+      })
+    : allInvariantRows;
+
+  const allHypothesisGroups = report.layers.hypothesisArena.groups;
+  const orderedHypothesisGroups = focusLower
+    ? [...allHypothesisGroups].sort((a, b) => {
+        const groupFocusScore = (g) =>
+          focusScore(
+            g.optionGroup,
+            g.options.flatMap((o) => [o.id, o.name]),
+            g.decisions.flatMap((d) => [idOf(d), labelOf(d)]),
+            g.openTensions.flatMap((t) => [idOf(t), labelOf(t)]),
+          );
+        return focusTier(groupFocusScore(b)) - focusTier(groupFocusScore(a));
+      })
+    : allHypothesisGroups;
+  const slicedHypothesisGroups = orderedHypothesisGroups
+    .slice(0, Math.max(0, maxHypothesisGroups))
+    .map((g) => ({
+      optionGroup: g.optionGroup,
+      optionCount: g.options.length,
+      openTensionCount: g.openTensions.length,
+      decisionCount: g.decisions.length,
+    }));
+  const hypothesisGroupsMeta = {
+    included: slicedHypothesisGroups.length,
+    total: allHypothesisGroups.length,
+    truncated: slicedHypothesisGroups.length < allHypothesisGroups.length,
+  };
 
   const bounds = {
     findings: findingsMeta,
@@ -3314,6 +3837,7 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
     claims: claimsSlice.meta,
     rules: rulesSlice.meta,
     checks: checksSlice.meta,
+    hypothesisGroups: hypothesisGroupsMeta,
   };
 
   const packetTruncated = Object.values(bounds).some((b) => b.truncated);
@@ -3326,6 +3850,7 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
       restrictedOmittedCount,
       restrictedOmittedFindingsCount: omittedFindingsCount,
       selectedProduct,
+      selectedProducts: effectiveScope,
       readTruncated: report.truncated,
       truncatedRoots: report.truncatedRoots,
       packetTruncated,
@@ -3338,7 +3863,7 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
     },
     coverageSummary: {
       invariants: report.layers.invariantCoverage.summary,
-      invariantRows: report.layers.invariantCoverage.rows.slice(0, maxRules).map((r) => ({
+      invariantRows: orderedInvariantRows.slice(0, Math.max(0, maxRules)).map((r) => ({
         ruleId: r.ruleId,
         title: r.title,
         severity: r.severity,
@@ -3346,12 +3871,8 @@ export function buildJudgePacket(snapshot = {}, opts = {}) {
         missingSurfaces: r.missingSurfaces,
         unverifiedByChecks: r.unverifiedByChecks,
       })),
-      hypothesisGroups: report.layers.hypothesisArena.groups.map((g) => ({
-        optionGroup: g.optionGroup,
-        optionCount: g.options.length,
-        openTensionCount: g.openTensions.length,
-        decisionCount: g.decisions.length,
-      })),
+      totalHypothesisGroups: allHypothesisGroups.length,
+      hypothesisGroups: slicedHypothesisGroups,
     },
     authoredSummary: {
       items: itemsSlice.rows,

@@ -15,11 +15,11 @@ Assign roles by cognitive demand, not rigid brand names:
 
 1. **Map → Reduce Ingestion (`references/ingest.md`):**
    - Fan out up to 5 read-only Map specialists (Evidence & Quotes, Logical Data Model, Workflows & Rules, Components/MCP/Agents & Behaviors, Tensions & Hypotheses).
-   - Only the single Coordinator reconciles canonical IDs, checks existing records for conflicts, executes `kb-graph.mjs apply --batch --compute-quote-hash`, and runs `verify-quotes.mjs`.
+   - Only the single Coordinator reconciles canonical IDs, checks existing records for conflicts, executes `kb-graph.mjs apply --batch` (auto-computes missing `quote_hash` values; pass `--recompute-hashes` only to refresh existing ones, and `--expected-hash <sha256>` for safe replay when intervening edits matter), and runs `verify-quotes.mjs`.
    - If any Map worker fails or times out, re-run only the missing specialist and replay `kb-graph.mjs apply --batch` idempotently (same deterministic `id`s → zero duplicates).
 2. **Deterministic Audit → Isolated Judge (`references/challenge.md`):**
    - Run Stage 1 deterministic scripts (`thin-ice.js` / `kb-graph.mjs audit` + `verify-quotes.mjs`) to generate a bounded `JudgePacket`.
-   - Launch a **fresh, isolated read-only Judge** carrying only the `JudgePacket`, the 6-axis rubric, and explicitly requested raw source excerpts—never the authoring agent's reasoning trace, so confirmation bias cannot leak into the verdict.
+   - Launch a **fresh, isolated read-only Judge** carrying **ONLY** the `JudgePacket`, the 6-axis rubric, and raw cited passages from `kb-graph.mjs cite`—never `inquire.js` dumps, synthesis prose, or the authoring agent's reasoning trace, so confirmation bias cannot leak into the verdict.
 3. **Iterative Refinement Loop:**
    - Fix actionable P0/P1 findings (broken `quote_hash`, missing `referencesEntity`, unlinked guard rules, cross-product leaks) via `kb-graph.mjs`, re-run Stage 1, and re-invoke a fresh Judge on the updated packet.
 

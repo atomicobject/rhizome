@@ -76,7 +76,8 @@ export function resolvePassage(source, locator, files, sourceRef) {
   if (text === undefined || (!entry && !text.trim())) return result({ status: 'source-text-missing' });
   span = span.trim();
   if (!span) return result({ status: 'malformed' });
-  const scheme = ['line', 'section', 'timestamp'].includes(source.scheme ?? '') ? source.scheme : linePattern.test(span) ? 'line' : timestampPattern.test(span) ? 'timestamp' : 'section';
+  const rawScheme = ['line', 'section', 'timestamp'].includes(source.scheme ?? '') ? source.scheme : linePattern.test(span) ? 'line' : timestampPattern.test(span) ? 'timestamp' : 'section';
+  const scheme = rawScheme === 'timestamp' && linePattern.test(span) ? 'line' : rawScheme;
   if (scheme === 'timestamp') return result({ status: 'unsupported', scheme });
   const lines = splitLines(text.replace(/^\uFEFF/, ''));
   let start = 0, end = 0;

@@ -1,71 +1,32 @@
 // Full-vault deterministic Thin-Ice audit & bounded Stage 2 JudgePacket builder.
-// Paginates all 6 YAML RECORD roots + Markdown assertion & concept spine + discovered
-// Tier 2 KbGraphRecord types, applies inSelectedProductScope, and runs modeling-core.mjs.
+// Paginates all 6 YAML RECORD roots + Markdown assertion, concept & source spine + discovered
+// Tier 2 KbGraphRecord types, applies multi-product & client-audience scope, and runs modeling-core.mjs.
 // rzm agent code execute --session-id <id> --input '{"focus":"checkout invariants"}' < .rhizome/modules/ao-kb/scripts/reads/thin-ice.js
 const args = input?.input ?? input ?? {};
 const { pathToFileURL } = await import('node:url');
 const scopeLib = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/ao-kb/scripts/reads/lib/scope.mjs`).href);
+const readLib = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/ao-kb/scripts/reads/lib/kb-read.mjs`).href);
 const modeling = await import(pathToFileURL(`${process.cwd()}/.rhizome/modules/ao-kb/scripts/lib/modeling-core.mjs`).href);
 
 const scope = await scopeLib.projectionScope();
-const aoProducts = args.aoProducts ?? null;
-const covered = scopeLib.coverage(scope, aoProducts);
-const registeredProducts = scope.registeredProducts?.length ? scope.registeredProducts : scope.products;
-const selectedProduct =
-  args.product ??
-  (scope.kind === 'marked-product'
-    ? scope.products[0]
-    : Array.isArray(aoProducts) && aoProducts.length === 1
-      ? aoProducts[0]
-      : null);
+const {
+  aoProducts,
+  coverage: covered,
+  registeredProducts,
+  selectedProduct,
+  selectedProducts,
+} = scopeLib.resolveReadScope(scope, args);
+const productScope = selectedProducts ?? selectedProduct;
 
 const pageSize = Number.isFinite(Number(args.pageSize)) && Number(args.pageSize) > 0 ? Math.min(Number(args.pageSize), 5000) : 500;
 const maxPages = Number.isFinite(Number(args.maxPages)) && Number(args.maxPages) > 0 ? Math.min(Number(args.maxPages), 50) : 20;
-
-async function paginateRoot(root, selection) {
-  const rows = [];
-  let offset = 0;
-  let status = 'complete';
-  let truncated = false;
-  let error = null;
-
-  for (let page = 0; page < maxPages; page++) {
-    const r = await rzm.ontologyQuery({ query: `{ r: ${root}(first: ${pageSize}, offset: ${offset}) { ${selection} } }` });
-    if (!r.ok || r.payload?.errors?.length) {
-      error = r.payload?.errors?.[0]?.message ?? r.stderr ?? 'query failed';
-      status = 'error';
-      truncated = true;
-      break;
-    }
-    const batch = r.payload?.data?.r ?? [];
-    rows.push(...batch);
-    const meta = r.payload?.extensions?.typedRoots?.r;
-    status = meta?.status ?? (batch.length < pageSize ? 'complete' : 'unknown');
-    // Follow nextOffset: a full page can report unknown_page_bound with hasMore unset.
-    if (meta?.nextOffset != null && meta.nextOffset > offset) {
-      offset = meta.nextOffset;
-      if (page === maxPages - 1) truncated = true;
-      continue;
-    }
-    if (meta?.hasMore === true || (meta?.status && meta.status !== 'complete' && batch.length >= pageSize)) {
-      truncated = true;
-    }
-    break;
-  }
-
-  return { root, rows, status, truncated, error };
-}
+const verbose = Boolean(args.verbose);
+const packetOnly = Boolean(args.packetOnly);
+const maxFindings = Number.isFinite(Number(args.maxFindings)) && Number(args.maxFindings) > 0 ? Math.floor(Number(args.maxFindings)) : 50;
 
 // Discover Tier 2 KbGraphRecord project types.
 const BUILTIN_GRAPH_TYPES = new Set(['KbItem', 'KbClaim', 'KbRule', 'KbAttribute', 'KbTransition', 'KbCheck']);
-const graphTypeProbe = await rzm.ontologyQuery({ query: '{ __type(name: "KbGraphRecord") { possibleTypes { name } } }' });
-const projectGraphTypes = [];
-const projectGraphRoots = [];
-for (const { name } of graphTypeProbe.payload?.data?.__type?.possibleTypes ?? []) {
-  if (BUILTIN_GRAPH_TYPES.has(name)) continue;
-  projectGraphTypes.push(name);
-  projectGraphRoots.push(name[0].toLowerCase() + name.slice(1));
-}
+const { projectGraphTypes, projectGraphSpecs } = await readLib.discoverProjectGraphTypes(rzm, BUILTIN_GRAPH_TYPES);
 
 const ROOT_QUERIES = [
   [
@@ -101,16 +62,24 @@ const ROOT_QUERIES = [
     'aoId name headline abstract aliases tags products path ref { ref notePath }',
   ],
   [
+    'source',
+    'aoId title path sensitivity products locatorScheme sourceKind',
+  ],
+  [
     'conflictRegistry',
     'path ref { ref notePath } groups { title entries { title fields { label value } assertions { aoId path } } }',
   ],
-  ...projectGraphRoots.map((root) => [root, '__typename aoId title ref { ref notePath }']),
+  ...projectGraphSpecs.map((spec) => [spec.root, spec.selection]),
 ];
 
 const fetched = [];
 for (let i = 0; i < ROOT_QUERIES.length; i += 4) {
   fetched.push(
-    ...(await Promise.all(ROOT_QUERIES.slice(i, i + 4).map(([root, sel]) => paginateRoot(root, sel)))),
+    ...(await Promise.all(
+      ROOT_QUERIES.slice(i, i + 4).map(([root, sel]) =>
+        readLib.paginateRoot(rzm, root, sel, { pageSize, maxPages }),
+      ),
+    )),
   );
 }
 
@@ -129,11 +98,19 @@ for (const f of fetched) {
 
 const audience = modeling.normalizeAudience(args.audience);
 const projectRecords = {};
-for (const root of projectGraphRoots) {
-  const rows = byRoot[root]?.rows ?? [];
-  projectRecords[root] = rows.filter(
+const extraRestrictedIds = new Set();
+for (const spec of projectGraphSpecs) {
+  const rows = byRoot[spec.root]?.rows ?? [];
+  if (audience === 'client') {
+    for (const row of rows) {
+      if (modeling.isRestrictedSensitivity(row?.sensitivity)) {
+        if (typeof row.aoId === 'string' && row.aoId.trim()) extraRestrictedIds.add(row.aoId.trim());
+      }
+    }
+  }
+  projectRecords[spec.root] = rows.filter(
     (row) =>
-      modeling.inSelectedProductScope(row, selectedProduct, registeredProducts) &&
+      modeling.inSelectedProductScope(row, productScope, registeredProducts) &&
       (audience !== 'client' || !modeling.isRestrictedSensitivity(row?.sensitivity)),
   );
 }
@@ -187,6 +164,7 @@ function flattenConflictRegistries(registries) {
 
 const snapshot = {
   selectedProduct,
+  selectedProducts,
   registeredProducts,
   items: byRoot.kbItem?.rows ?? [],
   claims: byRoot.kbClaim?.rows ?? [],
@@ -196,38 +174,148 @@ const snapshot = {
   checks: byRoot.kbCheck?.rows ?? [],
   assertions: byRoot.assertion?.rows ?? [],
   concepts: byRoot.concept?.rows ?? [],
+  sources: byRoot.source?.rows ?? [],
   conflicts: flattenConflictRegistries(byRoot.conflictRegistry?.rows ?? []),
   truncated: truncatedRoots.length > 0,
   truncatedRoots,
 };
 
-const auditSnapshot =
+const clientFilter =
   audience === 'client'
-    ? modeling.filterSnapshotForClient(snapshot, { selectedProduct, registeredProducts }).snapshot
-    : snapshot;
+    ? modeling.filterSnapshotForClient(snapshot, {
+        selectedProduct,
+        selectedProducts,
+        registeredProducts,
+        extraRestrictedIds,
+      })
+    : null;
+const auditSnapshot = clientFilter ? clientFilter.snapshot : snapshot;
+
+if (clientFilter) {
+  for (const spec of projectGraphSpecs) {
+    projectRecords[spec.root] = (projectRecords[spec.root] ?? []).map((row) =>
+      modeling.stripRestrictedReferences(row, clientFilter.restrictedIds),
+    );
+  }
+}
 
 const report = modeling.buildThinIceReport(auditSnapshot, {
   selectedProduct,
+  selectedProducts,
   registeredProducts,
   sourceOrderPreserved: false,
 });
 
-const judgePacket = modeling.buildJudgePacket(snapshot, {
+// Reuse the single filtered report in client mode (passing clientFilter proves auditSnapshot was filtered).
+const judgePacket = modeling.buildJudgePacket(auditSnapshot, {
   selectedProduct,
+  selectedProducts,
   registeredProducts,
-  thinIceReport: audience === 'client' ? undefined : report,
+  thinIceReport: report,
+  clientFilter,
   focus: args.focus ?? args.question ?? null,
   audience,
   sourceOrderPreserved: false,
 });
 
-return {
-  report,
+const scopeMeta = { ...scope, selectedProduct, selectedProducts, aoProducts, coverage: covered };
+
+if (packetOnly) {
+  return readLib.enforceByteBudget(
+    {
+      judgePacket,
+      coverage,
+      truncated: truncatedRoots.length > 0,
+      truncatedRoots,
+      scope: scopeMeta,
+    },
+    { maxBytes: args.maxBytes || 60000 },
+  );
+}
+
+const {
+  workflows,
+  behaviors,
+  systemMap,
+  invariantCoverage,
+  hypothesisArena,
+  logicalDataModel,
+} = report.layers;
+
+const layerSummary = {
+  workflows: {
+    workflowCount: workflows.workflows.length,
+    unassignedStepCount: workflows.unassignedSteps.length,
+    flagCount: workflows.flags.length,
+  },
+  behaviors: {
+    behaviorCount: behaviors.behaviors.length,
+    nodeCount: behaviors.nodes.length,
+    edgeCount: behaviors.edges.length,
+    proofCount: behaviors.proofs.length,
+    flagCount: behaviors.flags.length,
+  },
+  systemMap: {
+    componentCount: systemMap.components.length,
+    contractCount: systemMap.contracts.length,
+    surfaceKinds: Object.keys(systemMap.surfaceGroups),
+    flagCount: systemMap.flags.length,
+  },
+  invariantCoverage: {
+    ...invariantCoverage.summary,
+    activeSurfaces: invariantCoverage.activeSurfaces,
+    flagCount: invariantCoverage.flags.length,
+  },
+  hypothesisArena: {
+    groupCount: hypothesisArena.groups.length,
+    openTensionCount: hypothesisArena.groups.reduce((sum, g) => sum + g.openTensions.length, 0),
+    decisionCount: hypothesisArena.groups.reduce((sum, g) => sum + g.decisions.length, 0),
+    flagCount: hypothesisArena.flags.length,
+  },
+  logicalDataModel: {
+    entityCount: logicalDataModel.entities.length,
+    foreignKeyCount: logicalDataModel.foreignKeys.length,
+    ambientLinkCount: logicalDataModel.ambientLinks.length,
+    multiSystemMappingCount: logicalDataModel.multiSystemMappings.length,
+    flagCount: logicalDataModel.flags.length,
+  },
+};
+
+const summary = {
+  status: report.status,
+  totalFindings: report.counts.total,
+  critical: report.counts.critical,
+  high: report.counts.high,
+  medium: report.counts.medium,
+  low: report.counts.low,
+};
+
+const compactReport = {
+  status: report.status,
+  summary,
+  truncated: report.truncated,
+  truncatedRoots: report.truncatedRoots,
+  selectedProduct: report.selectedProduct,
+  selectedProducts: report.selectedProducts ?? null,
+  counts: report.counts,
+  countsByCode: report.counts.byCode,
+  layerSummary,
+  totalFindings: report.findings.length,
+  findingsTruncated: report.findings.length > maxFindings,
+  findings: report.findings.slice(0, maxFindings),
+};
+
+const payload = {
+  report: verbose
+    ? { ...report, summary, countsByCode: report.counts.byCode, layerSummary, totalFindings: report.findings.length, findingsTruncated: false }
+    : compactReport,
   judgePacket,
   projectGraphTypes,
   projectRecords,
   coverage,
   truncated: truncatedRoots.length > 0,
   truncatedRoots,
-  scope: { ...scope, selectedProduct, aoProducts, coverage: covered },
+  scope: scopeMeta,
 };
+
+return readLib.enforceByteBudget(payload, { maxBytes: args.maxBytes || 60000 });

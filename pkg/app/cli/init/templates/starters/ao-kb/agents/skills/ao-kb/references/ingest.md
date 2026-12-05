@@ -21,7 +21,7 @@ Use this reference to turn raw transcripts, interviews, architecture docs, schem
    products: [core]
    ---
    ```
-   Include a concise human-readable abstract in the note body, keeping raw verbatim text untouched in `sources/_raw/`.
+   Include a concise human-readable abstract in the note body, keeping raw verbatim text untouched in `sources/_raw/`. For legacy `locator_scheme: timestamp` sources backed by a raw `.md`/`.txt` transcript, timestamp spans remain `unsupported` in `verify-quotes.mjs`; cite explicit `L<start>-L<end>` line spans on the raw transcript in new YAML `KbClaim`s so `kb-graph.mjs cite`/`apply` computes a verified SHA-256 `quote_hash`.
 
 ## 2. Map → Reduce Parallel Specialist Disentanglement
 
@@ -29,13 +29,13 @@ Large transcripts and multi-topic docs mix workflows, schema columns, hard const
 
 ### Map Phase (Read-Only Parallel Specialists)
 
-Each specialist reads the raw file (with exact line numbers) plus relevant existing IDs (via `kb-graph.mjs query` or `inquire.js`) and returns a **pure JSON patch proposal** (no direct YAML writes by Map workers):
+Each specialist reads the raw file (with exact line numbers) plus relevant existing IDs—using exact GraphQL `filters:` (e.g., `{ field: "aoId", op: eq, value: "..." }`) or `kb-graph.mjs query`, **not** `inquire.js`, for ID lookups—and returns a **pure JSON patch proposal** (no direct YAML writes by Map workers):
 
 | Specialist | Extracts | Target `RECORD` Types |
 | --- | --- | --- |
 | **1. Evidence & Quotes** | High-signal factual assertions, speaker attribution, exact `L<start>-L<end>` or `Section > Sub` locators | `KbClaim(kind: "assertion" \| "specimen")` |
 | **2. Logical Data Model & Entities** | Domain entities, canonical keys, attributes, physical `sourceColumns`, explicit `referencesEntity` FKs, schema collisions | `Concept` proposals, `KbItem(kind: "entity")`, `KbAttribute`, `KbClaim(kind: "specimen")` |
-| **3. Workflows, Rules & Invariants** | As-is / to-be workflows, ordered steps (`order`, `actor`, `handledBy`), hard requirements, invariants, exceptions, target surfaces | `KbItem(kind: "workflow" \| "step")`, `KbRule`, `KbClaim(predicate: "violates" \| "enforces")` |
+| **3. Workflows, Rules & Invariants** | As-is / to-be workflows, ordered steps (`order`, `actor`, `handledBy`), hard requirements, invariants, exceptions, target surfaces. **Explicitly extract as-is workarounds, shadow channels (`surfaceKind: manual \| email \| notes \| spreadsheet`), exceptions, and who-does-it-differently** as `mode: as_is` items + `KbClaim(kind: "specimen", observed: ..., expected: ...)` claims. | `KbItem(kind: "workflow" \| "step")`, `KbRule`, `KbClaim(kind: "specimen" \| predicate: "violates" \| "enforces")` |
 | **4. Components, MCP, Agents & Behaviors** | Services, web/API/MCP surfaces, autonomous agents (`autonomy`, `humanGate`), state machines, events, transitions, checks/TLA+ refs | `KbItem(kind: "component" \| "behavior" \| "state" \| "event")`, `KbTransition`, `KbCheck` |
 | **5. Tensions, Risks & Hypotheses** | Contradictions against existing records, competing design options, falsifier probes, explicit open risks (`impact because cause`), and opportunities (load `references/steer.md` for framing & `team-only` sensitivity rules) | `KbItem(kind: "option")`, `KbClaim(kind: "hypothesis" \| "tension" \| "falsifier")` |
 
@@ -58,6 +58,7 @@ What `kb-graph.mjs apply --batch --input <file>` enforces automatically (note: `
 - **Canonical predicate & kind validation:** Rejects unknown predicates or invalid record shapes before touching disk.
 - **Cross-product isolation:** Refuses references that cross product boundaries unless the target is shared (`products: ["*"]` or unscoped account root).
 - **Optimistic concurrency:** Pass `--expected-hash <sha256>` when updating an existing YAML file so concurrent edits fail loudly rather than silently overwriting.
+- **Check `warnings.length === 0`, not just `ok: true`:** Inspect the `warnings` array returned by `kb-graph.mjs apply` (e.g., skipped hash resolution or missing decision metadata) before moving on.
 
 ## 3. Post-Ingest Verification
 
@@ -67,7 +68,7 @@ Always run verification immediately after the Reduce batch:
    ```bash
    node .rhizome/modules/ao-kb/scripts/verify-quotes.mjs --strict
    ```
-   To compute a single passage hash directly, run `node .rhizome/modules/ao-kb/scripts/verify-quotes.mjs --compute --source <source-slug> --locator L12-L18`. Fix any `UNVERIFIED_QUOTE` or locator mismatch before reporting success.
+   To compute a single passage hash directly, run `node .rhizome/modules/ao-kb/scripts/verify-quotes.mjs --compute --source <source-slug> --locator L12-L18`. Inspect the actual per-claim verification status on every newly authored claim (do not treat `unsupported` or `skipped` as verified) and fix any `UNVERIFIED_QUOTE` or locator mismatch before reporting success.
 2. **Deterministic graph audit:**
    ```bash
    node .rhizome/modules/ao-kb/scripts/kb-graph.mjs audit --verify-quotes --packet

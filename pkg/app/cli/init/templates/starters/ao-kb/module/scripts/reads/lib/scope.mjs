@@ -135,3 +135,42 @@ export async function aoEnvironmentHints(scope, root = process.cwd()) {
     cwdProduct: rel[0] === 'products' && rel[1] ? rel[1] : null,
   };
 }
+
+/**
+ * Resolves the effective product filter (`selectedProduct` + `selectedProducts`) for read scripts.
+ * Preserves single-product `selectedProduct` for compatibility while retaining multi-product
+ * `selectedProducts` when `aoProducts` (or `products`) lists multiple slugs so other products stay excluded.
+ */
+export function resolveReadScope(scope, args = {}) {
+  const rawAo = args?.aoProducts;
+  const parsedAo = Array.isArray(rawAo)
+    ? [...new Set(rawAo.map((p) => String(p ?? '').trim()).filter(Boolean))]
+    : typeof rawAo === 'string' && rawAo.trim()
+      ? [rawAo.trim()]
+      : null;
+  const aoProducts = parsedAo && parsedAo.length > 0 ? parsedAo : null;
+  const covered = coverage(scope, aoProducts);
+  const registeredProducts = scope.registeredProducts?.length ? scope.registeredProducts : scope.products;
+
+  let selectedProducts = null;
+  if (typeof args?.product === 'string' && args.product.trim() && args.product.trim() !== '*') {
+    selectedProducts = [args.product.trim()];
+  } else if (Array.isArray(args?.products) && args.products.length > 0) {
+    const clean = [...new Set(args.products.map((p) => String(p ?? '').trim()).filter(Boolean))];
+    selectedProducts = clean.includes('*') ? null : clean.length > 0 ? clean : null;
+  } else if (scope.kind === 'marked-product') {
+    const marked = (scope.products ?? []).filter(Boolean);
+    selectedProducts = marked.length > 0 ? marked : null;
+  } else if (aoProducts && !aoProducts.includes('*')) {
+    selectedProducts = aoProducts;
+  }
+
+  const selectedProduct = selectedProducts && selectedProducts.length === 1 ? selectedProducts[0] : null;
+  return {
+    aoProducts,
+    coverage: covered,
+    registeredProducts,
+    selectedProduct,
+    selectedProducts,
+  };
+}

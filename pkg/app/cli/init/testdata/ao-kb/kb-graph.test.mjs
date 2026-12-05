@@ -705,29 +705,39 @@ test('5 code-mode read scripts (inquire, thin-ice, workflow-audit, behavior-audi
     assert.equal(inquire.recallMode, 'lexical', 'must fall back honestly to lexical when semantic fails');
     assert.ok(inquire.semanticFallbackReason);
     assert.deepEqual(inquire.projectGraphTypes, ['MigrationTable']);
-    assert.ok(inquire.byRoot.migrationTable.some((r) => r.aoId === 'mig-orders'));
+    assert.equal(inquire.byRoot, undefined, 'inquire.js must not duplicate records in byRoot');
+    assert.equal(inquire.byRootCounts.migrationTable, 1);
+    assert.ok(inquire.hits.some((h) => h.root === 'migrationTable' && h.id === 'mig-orders'));
 
     const thinIce = await runRead('thin-ice.js', { focus: 'order invariants' });
     assert.equal(thinIce.truncated, false);
     assert.equal(thinIce.report.status, 'thin_ice');
+    assert.equal(thinIce.report.layers, undefined, 'non-verbose thin-ice omits bulky layers');
+    assert.ok(thinIce.report.layerSummary);
+    assert.ok(thinIce.report.summary);
+    assert.ok(thinIce.report.countsByCode);
     assert.deepEqual(thinIce.projectGraphTypes, ['MigrationTable']);
     assert.equal(thinIce.judgePacket.meta.focus, 'order invariants');
 
     const wfAudit = await runRead('workflow-audit.js', {});
     assert.equal(wfAudit.workflows.length, 1);
     assert.equal(wfAudit.workflows[0].steps.length, 1);
+    assert.equal(wfAudit.workflows[0].handoffs, undefined, 'workflow-audit omits duplicate nested handoffs');
     assert.equal(wfAudit.truncated, false);
 
     const behAudit = await runRead('behavior-audit.js', {});
+    assert.equal(behAudit.graph, undefined, 'behavior-audit omits duplicate graph wrapper');
     assert.equal(behAudit.behaviors.length, 1);
-    assert.equal(behAudit.orphanNodes.length, 1);
-    assert.equal(behAudit.orphanNodes[0].id, 'state-orphan');
-    assert.ok(behAudit.staleProofs.length >= 1);
+    assert.deepEqual(behAudit.orphanNodeIds, ['state-orphan']);
+    assert.ok(behAudit.summary.staleProofCount >= 1);
+    assert.ok(behAudit.flags.some((f) => f.code === 'STALE_PROOF'));
 
     const invAudit = await runRead('invariant-coverage.js', {});
+    assert.equal(invAudit.matrix, undefined, 'invariant-coverage omits duplicate matrix wrapper');
+    assert.equal(invAudit.missingSurfaces, undefined, 'invariant-coverage omits duplicate missingSurfaces');
     assert.equal(invAudit.rows.length, 1);
     assert.equal(invAudit.rows[0].coverageStatus, 'partial');
-    assert.deepEqual(invAudit.missingSurfaces[0].missingSurfaces, ['mcp_server']);
+    assert.deepEqual(invAudit.rows[0].missingSurfaces, ['mcp_server']);
   } finally {
     process.chdir(prevCwd);
   }
@@ -1919,9 +1929,12 @@ test('S9: semantic-only inquire.js falls back to lexical text query with supplie
     const fallbackRes = await runRead({ semantic: ['idempotency', 'retry'], roots: ['kbItem'] });
     assert.equal(fallbackRes.recallMode, 'lexical-fallback');
     assert.ok(fallbackRes.semanticFallbackReason);
-    assert.deepEqual(fallbackRes.byRoot.kbItem.map((r) => r.aoId), ['wf-idempotency']);
+    assert.deepEqual(
+      fallbackRes.hits.filter((h) => h.root === 'kbItem').map((h) => h.id),
+      ['wf-idempotency'],
+    );
     assert.ok(
-      seenQueries.some((q) => q.includes('kbItem(first: 25, text: "idempotency retry")')),
+      seenQueries.some((q) => q.includes('kbItem(first: 12, text: "idempotency retry")')),
       'must query text: with joined semantic terms',
     );
 
@@ -1930,7 +1943,8 @@ test('S9: semantic-only inquire.js falls back to lexical text query with supplie
     const emptySemanticRes = await runRead({ semantic: true, roots: ['kbItem'] });
     assert.equal(emptySemanticRes.recallMode, 'unavailable');
     assert.equal(emptySemanticRes.totalHits, 0);
-    assert.deepEqual(emptySemanticRes.byRoot.kbItem, []);
+    assert.deepEqual(emptySemanticRes.hits, []);
+    assert.equal(emptySemanticRes.byRootCounts.kbItem, 0);
     assert.equal(
       seenQueries.some((q) => q.includes('kbItem(')),
       false,
@@ -2725,4 +2739,301 @@ test('PR #207 field-test regressions: client audience strips reads/thin-ice.js r
   const serializedStandalone = JSON.stringify(clientStandalone);
   assert.equal(serializedStandalone.includes('comp-internal'), false);
   assert.equal(serializedStandalone.includes('Secret Cost Service'), false);
+});
+
+test('PR #207 council fixes: quoted convention predicates, non-verbose audit caps, multi-product reads, client source/hydrated scrubbing, semantic-first per-root & body hydration, byte budgets', async (t) => {
+  // 1. Double-quoted convention predicate (`predicate "reconciles_against"`) works alongside backticked form
+  const convRoot = makeTempVault(t, 'ao-kb-quoted-pred-');
+  const convApply = await applyModelBatch(convRoot, {
+    file: 'model/conventions.yaml',
+    payload: {
+      items: [
+        { id: 'comp-a', kind: 'component', name: 'Ledger A', surfaceKind: 'api' },
+        { id: 'comp-b', kind: 'component', name: 'Ledger B', surfaceKind: 'api' },
+      ],
+      rules: [
+        {
+          id: 'rule-conv-quoted',
+          ruleKind: 'modeling_convention',
+          title: 'Allow double-quoted reconciliation predicate',
+          action: 'Use predicate "reconciles_against" when linking ledger components.',
+        },
+      ],
+      claims: [
+        {
+          id: 'cl-reconcile',
+          kind: 'relation',
+          predicate: 'reconciles_against',
+          headline: 'Ledger A reconciles against Ledger B',
+          subjects: ['comp-a'],
+          objects: ['comp-b'],
+        },
+      ],
+    },
+  });
+  assert.equal(convApply.ok, true);
+
+  // 2. Non-verbose auditVaultGraph caps findings at 50 and quoteVerification.issues at 30 while preserving totals; verbose returns all
+  const capRoot = makeTempVault(t, 'ao-kb-audit-caps-');
+  mkdirSync(join(capRoot, 'sources/_raw'), { recursive: true });
+  mkdirSync(join(capRoot, 'sources'), { recursive: true });
+  writeFileSync(join(capRoot, 'sources/_raw/doc.txt'), 'Line 1 actual text.\n');
+  writeFileSync(
+    join(capRoot, 'sources/doc.md'),
+    '---\nid: "s-doc"\npath: "sources/_raw/doc.txt"\nlocator_scheme: "line"\n---\n# Doc\n',
+  );
+  const manyItems = Array.from({ length: 65 }, (_, i) => ({
+    id: `comp-${String(i).padStart(2, '0')}`,
+    kind: 'component',
+    name: `Component ${i}`,
+    surfaceKind: 'api',
+  }));
+  const manyBadClaims = Array.from({ length: 35 }, (_, i) => ({
+    id: `cl-bad-${String(i).padStart(2, '0')}`,
+    kind: 'assertion',
+    headline: `Bad quote ${i}`,
+    provenance: {
+      source: 's-doc',
+      locator: 'L1-L1',
+      quote_hash: 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
+    },
+  }));
+  await applyModelBatch(capRoot, {
+    file: 'model/bulk.yaml',
+    payload: { items: manyItems, claims: manyBadClaims },
+  });
+
+  const compactAudit = await auditVaultGraph(capRoot, { verifyQuotes: true });
+  assert.equal(compactAudit.report.findings.length, 50);
+  assert.ok(compactAudit.report.totalFindings > 50);
+  assert.equal(compactAudit.report.findingsTruncated, true);
+  assert.ok(compactAudit.report.countsByCode.UNVERIFIED_QUOTE >= 35);
+  assert.equal(compactAudit.quoteVerification.issues.length, 30);
+  assert.equal(compactAudit.quoteVerification.totalIssues, 35);
+  assert.equal(compactAudit.quoteVerification.issuesTruncated, true);
+  assert.equal(compactAudit.quoteVerification.summary.mismatched, 35);
+
+  const verboseAudit = await auditVaultGraph(capRoot, { verifyQuotes: true, verbose: true });
+  assert.equal(verboseAudit.report.findings.length, verboseAudit.report.totalFindings);
+  assert.equal(verboseAudit.report.findingsTruncated, false);
+  assert.equal(verboseAudit.quoteVerification.issues.length, 35);
+  assert.equal(verboseAudit.quoteVerification.issuesTruncated, false);
+
+  // 3. Code-mode reads: multi-product scope, client source & hydrated relation scrubbing, semantic-first per-root, body hydration, workflowId filtering, packetOnly, byte budgets
+  const readsRoot = makeTempVault(t, 'ao-reads-council-');
+  cpSync(new URL('lib/', readsDir), join(readsRoot, '.rhizome/modules/ao-kb/scripts/reads/lib'), {
+    recursive: true,
+  });
+  cpSync(scriptLibDir, join(readsRoot, '.rhizome/modules/ao-kb/scripts/lib'), { recursive: true });
+  cpSync(viewsLibDir, join(readsRoot, '.rhizome/modules/ao-kb/views/knowledge/lib'), { recursive: true });
+  mkdirSync(join(readsRoot, '.rhizome/modules/ao-kb/bindings'), { recursive: true });
+  writeFileSync(
+    join(readsRoot, '.rhizome/modules/ao-kb/bindings/selection.json'),
+    JSON.stringify({ formatVersion: 1, mode: 'native', accountRoot: '.', product: null }),
+  );
+  writeFileSync(
+    join(readsRoot, '.rhizome/modules/ao-kb/bindings/knowledge-manifest.json'),
+    JSON.stringify({ status: 'ready', context: { products: ['a', 'b', 'c'] } }),
+  );
+
+  const mockData = {
+    source: [
+      { aoId: 's-pub', title: 'Public Spec', path: 'sources/public-spec.md', sensitivity: 'public', products: ['a'], locatorScheme: 'line', sourceKind: 'doc' },
+      { aoId: 's-secret-board', title: 'Board Deck', path: 'sources/secret-board-deck.md', sensitivity: 'confidential', products: ['a'], locatorScheme: 'line', sourceKind: 'doc' },
+    ],
+    assertion: [
+      { aoId: 'a-pub-1', headline: 'Checkout retry assertion', path: 'assertions/checkout-retry.md', sensitivity: 'public', products: ['a'], provenanceSource: 's-pub' },
+      { aoId: 'a-c-only', headline: 'Product C checkout note', path: 'products/c/assertions/c-only.md', sensitivity: 'public', products: ['c'] },
+    ],
+    concept: [],
+    artifact: [],
+    kbItem: [
+      { aoId: 'wf-1', kind: 'workflow', name: 'Workflow One', notePath: 'model/a.yaml', products: ['a'] },
+      { aoId: 'st-1a', kind: 'step', name: 'Step 1A', order: 1, actor: 'User', parentIds: ['wf-1'], handledByIds: ['comp-a'], notePath: 'model/a.yaml', products: ['a'] },
+      { aoId: 'st-1b', kind: 'step', name: 'Step 1B', order: 2, actor: 'System', parentIds: ['wf-1'], handledByIds: ['comp-a'], notePath: 'model/a.yaml', products: ['a'] },
+      { aoId: 'wf-2', kind: 'workflow', name: 'Workflow Two', notePath: 'model/b.yaml', products: ['b'] },
+      { aoId: 'st-2a', kind: 'step', name: 'Step 2A Missing Actor', order: 1, parentIds: ['wf-2'], notePath: 'model/b.yaml', products: ['b'] },
+      { aoId: 'comp-a', kind: 'component', name: 'Comp A', surfaceKind: 'api', status: 'active', notePath: 'model/a.yaml', products: ['a'] },
+      { aoId: 'comp-b', kind: 'component', name: 'Comp B', surfaceKind: 'api', status: 'active', notePath: 'model/b.yaml', products: ['b'] },
+      { aoId: 'comp-c', kind: 'component', name: 'Comp C Secret Product', surfaceKind: 'api', status: 'active', notePath: 'products/c/model/c.yaml', products: ['c'] },
+    ],
+    kbClaim: [
+      {
+        aoId: 'cl-pub-cites-secret-source',
+        kind: 'assertion',
+        headline: 'Checkout rule from deck',
+        predicate: 'supports',
+        status: 'active',
+        provenanceSource: 'secret-board-deck',
+        subjectIds: ['comp-a', 'comp-hidden-hydrated'],
+        subjects: [
+          { aoId: 'comp-a', title: 'Comp A', sensitivity: 'public', ref: { ref: 'model/a.yaml#comp-a', notePath: 'model/a.yaml' } },
+          { aoId: 'comp-hidden-hydrated', title: 'Hidden Hydrated Target', sensitivity: 'team-only', ref: { ref: 'model/secret.yaml#comp-hidden-hydrated', notePath: 'model/secret.yaml' } },
+        ],
+        objectIds: [],
+        evidenceIds: [],
+        notePath: 'model/a.yaml',
+        products: ['a'],
+      },
+      {
+        aoId: 'cl-prod-c',
+        kind: 'assertion',
+        headline: 'Product C checkout claim',
+        predicate: 'supports',
+        status: 'active',
+        subjectIds: ['comp-c'],
+        objectIds: [],
+        evidenceIds: [],
+        notePath: 'products/c/model/c.yaml',
+        products: ['c'],
+      },
+    ],
+    kbRule: [],
+    kbAttribute: [],
+    kbTransition: [],
+    kbCheck: [],
+    conflictRegistry: [],
+    customRecord: [
+      { __typename: 'CustomRecord', aoId: 'cr-pub', title: 'Public Custom Checkout', sensitivity: 'public', ref: { ref: 'model/custom.yaml#cr-pub', notePath: 'model/custom.yaml' } },
+      { __typename: 'CustomRecord', aoId: 'cr-secret', title: 'Secret Custom Checkout', sensitivity: 'restricted', ref: { ref: 'model/custom.yaml#cr-secret', notePath: 'model/custom.yaml' } },
+    ],
+  };
+
+  let filesCalls = [];
+  const rzm = {
+    async files(opts) {
+      filesCalls.push(opts);
+      return {
+        ok: true,
+        payload: {
+          files: (opts.inputs ?? []).map((p) => ({
+            path: p,
+            content: `---\nid: "${p}"\ntitle: "Frontmatter"\n---\n\nDetailed markdown body for ${p} covering checkout retry semantics.`,
+          })),
+        },
+      };
+    },
+    async ontologyQuery({ query }) {
+      if (query.includes('__type(name: "KbGraphRecord")')) {
+        return {
+          ok: true,
+          payload: {
+            data: {
+              __type: {
+                possibleTypes: [
+                  { name: 'KbItem', fields: [{ name: 'aoId' }, { name: 'sensitivity' }] },
+                  { name: 'CustomRecord', fields: [{ name: 'aoId' }, { name: 'sensitivity' }] },
+                ],
+              },
+            },
+          },
+        };
+      }
+      const rootMatch = /\br:\s*(\w+)\(([^)]*)\)/.exec(query);
+      if (!rootMatch) return { ok: true, payload: { data: {} } };
+      const rootName = rootMatch[1];
+      const argsStr = rootMatch[2];
+      // Simulate semantic failing ONLY on kbClaim, while succeeding on assertion & others!
+      if (argsStr.includes('semantic:') && rootName === 'kbClaim') {
+        return { ok: true, payload: { errors: [{ message: 'kbClaim semantic index warming' }] } };
+      }
+      let rows = [...(mockData[rootName] ?? [])];
+      const kindFilter = /field:\s*"kind",\s*op:\s*eq,\s*value:\s*"([^"]+)"/.exec(argsStr);
+      if (kindFilter) rows = rows.filter((r) => r.kind === kindFilter[1]);
+      const aoIdFilter = /field:\s*"aoId",\s*op:\s*eq,\s*value:\s*"([^"]+)"/.exec(argsStr);
+      if (aoIdFilter) rows = rows.filter((r) => r.aoId === aoIdFilter[1]);
+      const textMatch = /(?:text|semantic):\s*(?:\["([^"]+)"\]|"([^"]+)")/.exec(argsStr);
+      if (textMatch) {
+        const needle = (textMatch[1] || textMatch[2]).toLowerCase();
+        rows = rows.filter((r) => JSON.stringify(r).toLowerCase().includes(needle));
+      }
+      const status = rootName === 'customRecord' ? 'unknown_candidate_bound' : 'complete';
+      return {
+        ok: true,
+        payload: {
+          data: { r: rows },
+          extensions: { typedRoots: { r: { status, hasMore: false } } },
+        },
+      };
+    },
+  };
+
+  const runRead = async (scriptName, inputObj) => {
+    const code = readFileSync(new URL(scriptName, readsDir), 'utf8');
+    return await new AsyncFunction('input', 'rzm', code)(inputObj, rzm);
+  };
+
+  const prevCwd = process.cwd();
+  process.chdir(readsRoot);
+  try {
+    // 3a. Semantic-first default per root (kbClaim fails -> lexical, assertion stays semantic -> overall 'mixed'),
+    // unknown_candidate_bound marked truncated, multi-product ["a", "b"] excludes product "c",
+    // client audience strips Tier 2 restricted record AND restricted hydrated relation entries,
+    // one-shot Markdown body hydration strips YAML frontmatter!
+    filesCalls = [];
+    const inq = await runRead('inquire.js', {
+      query: 'checkout',
+      aoProducts: ['a', 'b'],
+      audience: 'client',
+      roots: ['assertion', 'kbClaim', 'customRecord'],
+    });
+    assert.equal(inq.recallMode, 'mixed', 'failed kbClaim must not downgrade assertion from semantic');
+    assert.equal(inq.coverage.assertion.recallMode, 'semantic');
+    assert.equal(inq.coverage.kbClaim.recallMode, 'lexical');
+    assert.match(inq.semanticFallbackReason, /kbClaim semantic index warming/);
+    assert.equal(inq.truncated, true, 'unknown_candidate_bound must be reported as truncated');
+    assert.ok(inq.truncatedRoots.includes('customRecord'));
+
+    const inqJson = JSON.stringify(inq);
+    assert.equal(inqJson.includes('a-c-only'), false, 'aoProducts: ["a", "b"] must exclude product c');
+    assert.equal(inqJson.includes('cl-prod-c'), false, 'aoProducts: ["a", "b"] must exclude product c claims');
+    assert.equal(inqJson.includes('cr-secret'), false, 'Tier 2 restricted record must be stripped for client');
+    assert.equal(inqJson.includes('comp-hidden-hydrated'), false, 'restricted hydrated relation entry must be stripped for client');
+    assert.equal(inqJson.includes('Hidden Hydrated Target'), false);
+
+    assert.equal(filesCalls.length, 1, 'must hydrate Markdown bodies in one rzm.files call');
+    const mdHit = inq.hits.find((h) => h.id === 'a-pub-1');
+    assert.ok(mdHit?.bodyExcerpt, 'Markdown hit must receive bodyExcerpt');
+    assert.equal(mdHit.bodyExcerpt.includes('---'), false, 'bodyExcerpt must strip YAML frontmatter');
+    assert.match(mdHit.bodyExcerpt, /checkout retry semantics/);
+
+    // 3b. reads/thin-ice.js: restricted Source note scrubs provenanceSource stem in client mode,
+    // multi-product ["a", "b"] excludes product "c", and packetOnly returns only judgePacket + scope/coverage!
+    const thinClient = await runRead('thin-ice.js', { aoProducts: ['a', 'b'], audience: 'client' });
+    const thinClientJson = JSON.stringify(thinClient);
+    assert.equal(thinClientJson.includes('secret-board-deck'), false, 'restricted Source stem must never leak in client thin-ice');
+    assert.equal(thinClientJson.includes('s-secret-board'), false);
+    assert.equal(thinClientJson.includes('comp-c'), false, 'aoProducts: ["a", "b"] must exclude product c');
+
+    const thinPacketOnly = await runRead('thin-ice.js', { aoProducts: ['a', 'b'], packetOnly: true });
+    assert.equal(thinPacketOnly.report, undefined, 'packetOnly must omit report');
+    assert.ok(thinPacketOnly.judgePacket);
+    assert.ok(thinPacketOnly.coverage);
+    assert.deepEqual(thinPacketOnly.scope.selectedProducts, ['a', 'b']);
+
+    // 3c. reads/workflow-audit.js: workflowId filters flags & handoffs to target workflow only
+    const wf1Only = await runRead('workflow-audit.js', { workflowId: 'wf-1', aoProducts: ['a', 'b'] });
+    assert.deepEqual(wf1Only.workflows.map((w) => w.id), ['wf-1']);
+    assert.equal(wf1Only.workflows[0].handoffs, undefined);
+    assert.equal(wf1Only.handoffs.length, 1);
+    assert.equal(wf1Only.handoffs[0].workflowId, 'wf-1');
+    assert.equal(
+      wf1Only.flags.some((f) => f.subjectRef === 'st-2a'),
+      false,
+      'workflowId filter must exclude flags belonging to other workflows',
+    );
+
+    // 3d. enforceByteBudget trims oversized output cleanly with outputTruncated + narrowingHint
+    const budgeted = await runRead('inquire.js', {
+      query: 'checkout',
+      aoProducts: ['a', 'b'],
+      roots: ['assertion', 'kbClaim', 'customRecord'],
+      maxBytes: 700,
+    });
+    assert.equal(budgeted.outputTruncated, true);
+    assert.ok(budgeted.narrowingHint);
+    assert.ok(budgeted.byteBudget.originalBytes > 700);
+  } finally {
+    process.chdir(prevCwd);
+  }
 });

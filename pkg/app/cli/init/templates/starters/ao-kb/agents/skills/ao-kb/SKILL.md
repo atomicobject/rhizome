@@ -32,7 +32,7 @@ Load only the reference for your current goal; add another only when it names it
 | Goal | Load |
 | --- | --- |
 | Bootstrap or upgrade an existing KB into `model/` (workflows, components, invariants, checks, risks, decisions) | `references/toolkit-compat.md` |
-| Answer cross-layer questions across evidence, workflows, data, rules, and code | `references/inquire.md` |
+| Answer cross-layer questions across evidence, workflows, data, rules, and code (inline code mode first) | `references/inquire.md` |
 | Process raw transcripts, interviews, SQL/CSV exports, or docs into grounded records | `references/ingest.md` |
 | Author or update `KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck` | `references/model.md` |
 | Compare competing options, falsifiers, and open tensions before deciding | `references/hypothesize.md` |
@@ -63,9 +63,11 @@ Run with `rzm agent query-recipe run --id <id> [--input <k>=<v>]` (or `rzm.query
 
 ### Code-Mode Read Scripts (`.rhizome/modules/ao-kb/scripts/reads/`)
 
+**Scripts vs. inline code mode:** Use deterministic scripts (`thin-ice.js`, `workflow-audit.js`, `behavior-audit.js`, `invariant-coverage.js`, `kb-graph.mjs`) for repeatable audits and validated writes. Compose a short inline `rzm agent code execute <<'JS'` program (`references/inquire.md`) for bespoke cross-layer questions instead of chaining sequential reads.
+
 Run with `rzm agent code execute --session-id <id> --input '<json>' < .rhizome/modules/ao-kb/scripts/reads/<name>.js`:
 
-- `inquire.js` — cross-layer hybrid retrieval across the 6 YAML `RECORD` roots, 4 Markdown spine roots, and Tier 2 `KbGraphRecord` types (`text:`/`semantic:` with explicit `recallMode` and `truncated`).
+- `inquire.js` — quick cross-layer survey across the 6 YAML `RECORD` roots, 4 Markdown spine roots, and Tier 2 `KbGraphRecord` types (semantic-first by default, compact deduplicated `hits`, optional `includeBody`, explicit `recallMode` and `truncated`).
 - `thin-ice.js` — deterministic thin-ice sweep + bounded `JudgePacket` builder.
 - `workflow-audit.js` — ordered swimlanes, actor handoffs, ungrounded/contested steps, non-monotonic ordering.
 - `behavior-audit.js` — event-storm/statechart graph, orphan nodes, unlinked guards, stale TLA+ proofs.

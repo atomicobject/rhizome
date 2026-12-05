@@ -2,16 +2,53 @@
 
 Use this reference to answer questions spanning primary evidence (`Source`, `Assertion`, `Concept`, `Artifact`) and structured YAML model records (`KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck`, plus any Tier 2 `KbGraphRecord` types).
 
-## 1. Choose the Right Read Path
+## 1. Compose Your Own Query (Inline Code Mode First)
 
-1. **Broad cross-layer question (Rhizome-first):** Run `inquire.js` in code mode so one call queries YAML `RECORD` roots, Markdown spine roots, and discovered Tier 2 types with explicit `recallMode` (`semantic` vs `lexical`) and `truncated` flags:
+Use deterministic scripts (`thin-ice.js`, `workflow-audit.js`, `behavior-audit.js`, `invariant-coverage.js`, `kb-graph.mjs`) for repeatable audits and validated writes; for bespoke cross-layer questions, compose one short inline `rzm agent code execute <<'JS'` program so narrow retrieval, 1-hop hydration, and Markdown body reads finish in a single round-trip:
+
+```bash
+rzm agent code execute --session-id <id> <<'JS'
+const q = `{
+  claims: kbClaim(semantic: ["failed intake silent drop"], filters: [{ field: "status", op: neq, value: "superseded" }], first: 20) {
+    aoId kind headline statement status provenanceSource passageLocator provenanceQuoteHash notePath
+    subjects { __typename ... on KbEndpoint { aoId } ... on Node { title ref { notePath } } }
+    neighborhood(direction: BOTH, first: 15) { truncated edges { direction relation target { notePath typeName } } }
+  }
+  assertions: assertion(semantic: ["failed intake silent drop"], first: 15) { aoId headline path provenanceSource }
+  sources: source(semantic: ["intake failure handling"], first: 10) { aoId headline path recordedDate }
+}`;
+const res = await rzm.ontologyQuery({ query: q }); // or rzm.queryRecipe({ op: "run", id: "..." }); inspect fields via rzm.ontologyQuerySchema()
+if (!res.ok || res.payload?.errors?.length) return res;
+const d = res.payload.data ?? {};
+const topPaths = [...new Set([...(d.assertions ?? []), ...(d.sources ?? [])].map(r => r.path).filter(Boolean))].slice(0, 6);
+const files = topPaths.length ? await rzm.files({ inputs: topPaths, includeContent: true, dedupe: false, budgetChars: 12000 }) : null;
+const prose = Object.fromEntries((files?.payload?.files ?? []).map(f => [f.path, (f.content ?? "").slice(0, 800)]));
+const meta = res.payload.extensions?.typedRoots ?? {};
+return {
+  answerRows: { claims: d.claims ?? [], assertions: (d.assertions ?? []).map(a => ({ ...a, snippet: prose[a.path] ?? null })), sources: d.sources ?? [] },
+  coverage: Object.fromEntries(Object.entries(meta).map(([k, v]) => [k, { status: v?.status, count: (d[k] ?? []).length }])),
+  truncated: Object.values(meta).some(m => m?.hasMore || m?.nextOffset > 0) || (d.claims ?? []).some(c => c.neighborhood?.truncated),
+};
+JS
+```
+
+Swap `neighborhood(...)` for `localGraph(nodeLimit: 40, edgeLimit: 80)` when you need multi-hop topology, and slice Markdown claim bodies in JS rather than issuing N sequential `read_file` calls.
+
+**Three runtime facts agents trip on:**
+- **GraphQL cannot return Markdown note bodies.** `assertion` and `source` expose only `headline` and `abstract`; batch-read bodies for the top 5–8 candidate paths with `rzm.files(...)`.
+- **`rzm.files` deduplicates per session by default.** If an earlier script projected away a body you now need, pass `dedupe: false` so `contentOmittedReason: "deduped"` is not mistaken for an empty file.
+- **Batch fan-out and project compactly.** Keep concurrent calls bounded (~6 at a time) and return tight projected objects (`answerRows`, `coverage`, `truncated`) well under the 1 MiB transport ceiling.
+
+## 2. Quick Surveys, Recipes, and Standalone Fallback
+
+1. **Quick cross-layer survey (`inquire.js`):** Defaults to **semantic-first** (pass `"semantic": false` to opt out to lexical), returns compact deduplicated `hits` (with optional `"includeBody": true`), explicit `recallMode`, and `truncated` flags. Best for a fast cross-root survey rather than bespoke deep dives:
    ```bash
    rzm agent code execute --session-id <id> \
-     --input '{"query":"failed intake silent drop","aoProducts":null,"limit":30}' \
+     --input '{"query":"failed intake silent drop","aoProducts":null,"limit":25}' \
      < .rhizome/modules/ao-kb/scripts/reads/inquire.js
    ```
-2. **Focused structural question (Rhizome recipes):** Use `ao-kb-workflow-trace`, `ao-kb-hypothesis-lineage`, `ao-kb-component-checks`, `ao-kb-behavior-trace`, `ao-kb-invariant-coverage`, or `ao-kb-thin-ice`.
-3. **Custom GraphQL query:** Compose typed queries below. Always hydrate `KbEndpoint` relations with inline fragments (`... on KbEndpoint { aoId } ... on Node { title ref { ref notePath } }`) and use lowercase `FieldFilterOperator` values (`eq`, `in`, `contains`, `neq`, `exists`).
+2. **Focused structural recipes:** Use `ao-kb-workflow-trace`, `ao-kb-hypothesis-lineage`, `ao-kb-component-checks`, `ao-kb-behavior-trace`, `ao-kb-invariant-coverage`, or `ao-kb-thin-ice`.
+3. **Custom GraphQL queries:** Compose typed queries below. Always hydrate `KbEndpoint` relations with inline fragments (`... on KbEndpoint { aoId } ... on Node { title ref { ref notePath } }`) and use lowercase `FieldFilterOperator` values (`eq`, `in`, `contains`, `neq`, `exists`).
 4. **Zero-Rhizome standalone Node fallback:** When `rzm` is absent or unavailable, query and traverse `model/**/*.yaml` and Markdown spine files directly:
    ```bash
    node .rhizome/modules/ao-kb/scripts/kb-graph.mjs query --text "silent drop" --type KbClaim
@@ -19,18 +56,23 @@ Use this reference to answer questions spanning primary evidence (`Source`, `Ass
    ```
    Disclose that semantic retrieval and Rhizome index validation were skipped in standalone mode.
 
-## 2. Validated Cross-Layer GraphQL Queries
+## 3. Validated Cross-Layer GraphQL Queries
 
-### Hybrid text + semantic search across YAML `RECORD`s and Markdown `KbEvidence`
+> **Warning:** `text:` performs exact lexical matching and misses paraphrases or synonyms. Prefer `semantic:` for conceptual recall, and use `filters:` (e.g., `{ field: "aoId", op: eq, value: "..." }`) for exact ID or enum lookups.
+
+### Hybrid `semantic:` + `text:` search across YAML `RECORD`s and Markdown `KbEvidence`
 
 ```graphql
 query CrossLayerInquiry {
-  claims: kbClaim(text: "silent drop", first: 25) {
+  semanticClaims: kbClaim(semantic: ["failed intake silently dropped"], first: 25) {
     aoId kind subkind headline statement predicate status confidence severity products notePath
     provenanceSource passageLocator provenanceQuoteHash
     subjects { __typename ... on KbEndpoint { aoId } ... on Node { title ref { ref notePath } } }
     objects { __typename ... on KbEndpoint { aoId } ... on Node { title ref { ref notePath } } }
     evidence { __typename ... on KbEndpoint { aoId } ... on Node { title ref { ref notePath } } }
+  }
+  exactClaims: kbClaim(text: "silent drop", first: 25) {
+    aoId kind headline status provenanceSource passageLocator notePath
   }
   rules: kbRule(semantic: ["failed intake dead letter invariant"], first: 20) {
     aoId ruleKind title severity condition action appliesToSurfaceKinds products notePath
@@ -40,7 +82,7 @@ query CrossLayerInquiry {
     aoId kind subkind name summary surfaceKind status actor order codeRefs products notePath
     enforces { aoId title severity }
   }
-  spine: kbEvidence(text: "intake", first: 20) {
+  spine: kbEvidence(semantic: ["failed intake handling"], first: 20) {
     __typename
     ... on KbEvidence { aoId headline products }
     ... on NoteNode { path title resolvedType ref { notePath } }
@@ -102,7 +144,7 @@ query DataBehaviorChecks {
 }
 ```
 
-## 3. Answering Discipline (`SPEC-0135 R1`)
+## 4. Answering Discipline (`SPEC-0135 R1`)
 
 - **Open primary sources before asserting details.** GraphQL search results are candidate pointers; inspect the referenced raw passage (`sources/_raw/...`) or source note for any load-bearing quote.
 - **Label every layer explicitly:**
@@ -112,7 +154,7 @@ query DataBehaviorChecks {
 - **Count distinct origins, not repeated claims.** Five `KbClaim`s extracted from one transcript count as **1** independent origin, not 5 corroborations.
 - **Lead with active decided approaches when planning work.** When a question asks "what should we build or do next?", read active `KbClaim(kind: "decision")` records first and load `references/steer.md` to weigh risks, opportunities, and the cheapest effective definition strategy.
 
-## 4. Saving Durable Inquiry Narratives
+## 5. Saving Durable Inquiry Narratives
 
 When an inquiry produces synthesis worth keeping (architecture investigation, risk review, migration impact report), save it as a Markdown `Artifact` under `artifacts/inquiries/<slug>.md`:
 

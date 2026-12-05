@@ -6,7 +6,7 @@ Use this reference to keep the hybrid Knowledge Base healthy over time without d
 
 Never delete an open `KbClaim(kind: "tension")` once resolved. Close it with traceable lineage:
 
-1. Verify the evidence or decision that resolves the tension (passing `KbCheck`, new verified `Source` passage, or recorded human `decision`).
+1. Verify the evidence or eligible active decision (excluding `draft`, `withdrawn`, and `superseded` decisions) that resolves the tension (passing `KbCheck`, new verified `Source` passage, or recorded active human `decision`).
 2. Update the tension's `status` to `resolved` AND add a resolving `KbClaim` with `predicate: "resolves"`, `subjects: [<decision-or-evidence-id>]`, `objects: [<tension-id>]`, and verified provenance:
    ```bash
    node .rhizome/modules/ao-kb/scripts/kb-graph.mjs link \
@@ -37,7 +37,8 @@ For legacy Markdown notes (`sources/`, `concepts/`, `assertions/`, `artifacts/`)
 In multi-product KBs (`products/<slug>/`), keep product-specific records isolated while shared account records tag `products: ["*"]` (or remain unscoped at account root):
 
 - Run `node .rhizome/modules/ao-kb/scripts/kb-graph.mjs audit --product <slug>` to catch any `CROSS_PRODUCT_LEAK` where a record in product A references a record belonging exclusively to product B.
-- Query active open tensions and superseded lineage in GraphQL:
+- For bespoke cross-layer curation reads (e.g., joining open tensions, active decisions excluding `draft`/`withdrawn`/`superseded`, and Markdown note bodies), compose an inline `rzm agent code execute <<'JS'` query (`references/inquire.md`).
+- Query active open tensions in GraphQL:
 
 ```graphql
 query CurationQueue {
@@ -49,12 +50,20 @@ query CurationQueue {
     subjects { __typename ... on KbEndpoint { aoId } ... on Node { title } }
     objects { __typename ... on KbEndpoint { aoId } ... on Node { title } }
   }
-  unverifiedClaims: kbClaim(filters: [
-    { field: "provenanceQuoteHash", op: exists, value: "false" }
-  ], first: 50) {
-    aoId kind headline status provenanceSource passageLocator notePath
-  }
 }
+```
+
+- Find claims missing a `provenanceQuoteHash` via an inline code-mode filter (do **not** use `{ field: "provenanceQuoteHash", op: exists, value: "false" }`—`exists` ignores `value` and returns *verified* claims) or run `node .rhizome/modules/ao-kb/scripts/verify-quotes.mjs --model-only`:
+
+```bash
+rzm agent code execute --session-id <id> <<'JS'
+const r = await rzm.ontologyQuery({ query: `{ kbClaim(first: 200) { aoId kind headline status provenanceSource passageLocator provenanceQuoteHash notePath } }` });
+const claims = r.payload?.data?.kbClaim ?? [];
+return {
+  unverified: claims.filter(c => !c.provenanceQuoteHash && !["draft", "withdrawn", "superseded"].includes(c.status)),
+  truncated: Boolean(r.payload?.extensions?.typedRoots?.kbClaim?.hasMore),
+};
+JS
 ```
 
 ## 4. Refresh Index and Verify Quotes After Curation

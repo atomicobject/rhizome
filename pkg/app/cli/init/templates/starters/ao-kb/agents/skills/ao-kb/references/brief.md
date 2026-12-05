@@ -4,7 +4,7 @@ Use this reference to synthesize the YAML graph and Markdown evidence spine into
 
 ## 1. Gather Complete, Verified Inputs First
 
-1. **Read the relevant graph slice** via recipes (`ao-kb-workflow-trace`, `ao-kb-hypothesis-lineage`, `ao-kb-invariant-coverage`, `ao-kb-behavior-trace`, `ao-kb-component-checks`), `inquire.js`, or standalone `kb-graph.mjs query` / `traverse`.
+1. **Read the relevant graph slice:** For bespoke cross-layer evidence reads (joining YAML records with batched Markdown bodies), compose an inline `rzm agent code execute <<'JS'` query (`references/inquire.md`); otherwise use recipes (`ao-kb-workflow-trace`, `ao-kb-hypothesis-lineage`, `ao-kb-invariant-coverage`, `ao-kb-behavior-trace`, `ao-kb-component-checks`), `inquire.js`, or standalone `kb-graph.mjs query` / `traverse`.
 2. **Check thin ice before writing prose:** Run `thin-ice.js` (or `kb-graph.mjs audit`) and `verify-quotes.mjs` over the target scope so you know which claims are solidly grounded, which are single-origin or unverified, and which invariants or checks are failing.
 3. **Inspect primary passages** for every headline quote or compliance/architecture claim you will present to stakeholders.
 
@@ -58,4 +58,4 @@ Include these sections in order:
 
 ## 3. Audience & Sensitivity Check
 
-Before sharing outside the internal team (`sensitivity: client-ready`), run `kb-graph.mjs audit --packet --audience client` (or pass `"audience": "client"` to `thin-ice.js`) and inspect the `sensitivity` field on **both** cited Markdown `Source` notes **and** every YAML `RECORD` (`KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck`). Strip any record marked `internal`, `team-only`, `restricted`, `confidential`, or `leadership` (such as internal risk notes, team-only meeting prep, or unverified guesses). Keep escalation memos human-curated (`references/steer.md`), and rephrase uncertainty disclosures cleanly as open verification items.
+Before sharing outside the internal team (`sensitivity: client-ready`), **explicitly pass `audience: "client"`** on every retrieval/audit call (`kb-graph.mjs audit --packet --audience client`, `thin-ice.js`, or `inquire.js`) and inspect the `sensitivity` field on **both** cited Markdown `Source` notes **and** every YAML `RECORD` (`KbItem`, `KbClaim`, `KbRule`, `KbAttribute`, `KbTransition`, `KbCheck`). **Verify zero restricted citations remain** in the draft—strip any record marked `internal`, `team-only`, `restricted`, `confidential`, or `leadership` (such as internal risk notes, team-only meeting prep, or unverified guesses). Keep escalation memos human-curated (`references/steer.md`), and rephrase uncertainty disclosures cleanly as open verification items.

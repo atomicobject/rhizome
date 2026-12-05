@@ -14,7 +14,7 @@ No schema edits required—immediately indexed, searchable, and valid:
        ruleKind: modeling_convention
        title: Allow reconciles_against predicate for migration parity claims
        condition: Claim connects a target migration table or check to a legacy extract
-       action: Permit predicate "reconciles_against" in KbClaim records
+       action: Permit predicate `reconciles_against` in KbClaim records
        products: ["*"]
    ```
 3. **Extra YAML fields:** Additional scalar/list properties placed on any `model/**/*.yaml` record are automatically indexed into Rhizome's `recordOwnText` FTS index (`text:` queries find them) even before promoting them to typed SDL fields.
@@ -54,7 +54,7 @@ type MigrationTable implements KbGraphRecord & KbEndpoint
 }
 ```
 
-It immediately plugs into `KbClaim.subjects`/`objects`/`evidence`, `KbCheck.subjects`/`verifies`, `KbRule.appliesTo`, `neighborhood`, `localGraph`, `text:`/`semantic:` roots, and `inquire.js` discovery.
+It immediately plugs into `KbClaim.subjects`/`objects`/`evidence`, `KbCheck.subjects`/`verifies`, `KbRule.appliesTo`, `neighborhood`, `localGraph`, `text:`/`semantic:` roots, and `inquire.js` discovery (note: generic `inquire.js` discovery returns only identity fields—`__typename`, `aoId`, `title`, `ref`—on Tier 2 types; query custom fields like `sourceSystem` or `rowCountEstimate` directly via inline code mode in `references/inquire.md`).
 
 Verify after editing `.rhizome/ontology/project.graphql`:
 
