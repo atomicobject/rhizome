@@ -48,6 +48,14 @@ func (s *Server) cachedViewExecution(ctx context.Context, generation string, cac
 		body, valGen, _, err := run(ctx)
 		return body, valGen, err
 	}
+	callerValGen, _ := s.validationGenerationToken(ctx)
 	key := readCacheKey(generation, "view", viewID, string(encoded), strconv.FormatBool(req.PageSet))
-	return s.reads.doWithMeta(ctx, key, queryHash, run)
+	body, respValGen, err := s.reads.doWithMeta(ctx, key, queryHash, run)
+	if err == nil && respValGen != "" && respValGen != callerValGen {
+		// Joined a validation-dependent flight started at an older validation
+		// generation; rerun on this caller's context so the response cannot
+		// roll the client's validation generation backward.
+		body, respValGen, _, err = run(ctx)
+	}
+	return body, respValGen, err
 }

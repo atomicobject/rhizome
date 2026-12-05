@@ -73,6 +73,15 @@ func estimateProjectionBytes(key string, projection Projection) int {
 				for j := range o.Markdown.Markers {
 					size += 64 + len(o.Markdown.Markers[j].Value)
 				}
+				if o.Markdown.ItemTitle != nil {
+					size += 64 + len(o.Markdown.ItemTitle.Value)
+				}
+				if o.Markdown.ItemSummary != nil {
+					size += 64 + len(o.Markdown.ItemSummary.Value)
+				}
+				if o.Markdown.ItemDetail != nil {
+					size += 64 + len(o.Markdown.ItemDetail.Value)
+				}
 			}
 		}
 		for i := range facts.Structure.Values {
@@ -85,6 +94,12 @@ func estimateProjectionBytes(key string, projection Projection) int {
 				size += 64 + estimateMetadataValueBytes(*v.Scalar)
 			}
 		}
+	}
+	if facts.DocumentBase != nil {
+		size += 64 + estimateURIReferenceBytes(&facts.DocumentBase.URI)
+	}
+	if facts.Title != nil {
+		size += 64 + len(facts.Title.Value)
 	}
 	for i := range facts.RootMetadata {
 		size += 160 + len(facts.RootMetadata[i].Key) + estimateMetadataValueBytes(facts.RootMetadata[i].Value)
@@ -101,6 +116,9 @@ func estimateProjectionBytes(key string, projection Projection) int {
 	for i := range facts.Links {
 		link := &facts.Links[i]
 		size += 192 + len(link.ResolverInput) + len(link.Target) + len(link.Path) + len(link.Fragment) + len(link.Display)
+		if link.URI != nil {
+			size += estimateURIReferenceBytes(link.URI)
+		}
 	}
 	for i := range facts.RelativeLinkDefinitions {
 		size += 64 + len(facts.RelativeLinkDefinitions[i])
@@ -112,6 +130,13 @@ func estimateProjectionBytes(key string, projection Projection) int {
 		size += 128 + len(facts.SearchRegions[i].Text)
 	}
 	return size
+}
+
+func estimateURIReferenceBytes(u *URIReferenceFact) int {
+	if u == nil {
+		return 0
+	}
+	return 128 + len(u.Raw) + len(u.Scheme) + len(u.Authority) + len(u.Path) + len(u.Query) + len(u.Fragment)
 }
 
 func estimateMetadataValueBytes(v MetadataValue) int {

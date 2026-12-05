@@ -312,16 +312,24 @@ export function shareResponse<TData>(previous: TData | undefined, next: TData): 
     if (facts) {
       factsByData.set(shared, facts);
     } else {
-      const generation = responseGeneration(next);
-      const validationGeneration = responseValidationGeneration(next);
+      const generation = inspectResponseGeneration(next);
+      const validationGeneration = inspectResponseValidationGeneration(next);
 
-      if (generation !== undefined || validationGeneration !== undefined) {
+      if (
+        generation.value !== undefined ||
+        generation.conflict ||
+        validationGeneration.value !== undefined ||
+        validationGeneration.conflict
+      ) {
         const inherited: ResponseFacts = {};
 
-        if (generation !== undefined) inherited.generation = generation;
+        if (generation.conflict) inherited.generationConflict = true;
+        else if (generation.value !== undefined) inherited.generation = generation.value;
 
-        if (validationGeneration !== undefined)
-          inherited.validationGeneration = validationGeneration;
+        if (validationGeneration.conflict) inherited.validationGenerationConflict = true;
+        else if (validationGeneration.value !== undefined)
+          inherited.validationGeneration = validationGeneration.value;
+
         factsByData.set(shared, inherited);
       } else {
         factsByData.delete(shared);

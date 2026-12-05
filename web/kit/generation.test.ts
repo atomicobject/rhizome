@@ -625,6 +625,60 @@ describe("the frame generation rule", () => {
     expect(pending()).toHaveLength(0);
   });
 
+  it("preserves validation conflict flags through shareResponse on equal-payload refetches", async () => {
+    // S5 follow-up: After an initial V0 mount, a validation refresh that returns
+    // equal payloads at mixed V1 and V2 must preserve the conflict flag through
+    // shareResponse and schedule a converging refetch.
+    const composite = new QueryObserver(client, {
+      queryKey: ["composite-equal-mixed-v"],
+      queryFn: async ({ signal }) => {
+        const [a, b] = await Promise.all([
+          frame.read(() => serverRead("eq-a"), signal),
+          frame.read(() => serverRead("eq-b"), signal),
+        ]);
+
+        return { a, b };
+      },
+    });
+
+    stops.push(composite.subscribe(() => undefined));
+    await vi.advanceTimersByTimeAsync(0);
+
+    await answer("eq-a", "G1", "V0");
+    await answer("eq-b", "G1", "V0");
+    await settle();
+    expect(responseValidationGeneration(composite.getCurrentResult().data)).toBe("V0");
+
+    // Validation moves to V1, triggering a refetch whose payloads equal the V0 data.
+    frame.setValidation("V1");
+    await settle();
+    expect(
+      pending()
+        .map(({ key }) => key)
+        .sort(),
+    ).toEqual(["eq-a", "eq-b"]);
+
+    // eq-a answers V1, eq-b answers V2 (moving currentValidation to V2);
+    // composite settles with equal payload shapes { a: V1, b: V2 }.
+    await answer("eq-a", "G1", "V1");
+    await answer("eq-b", "G1", "V2");
+    await settle();
+
+    // shareResponse must retain the conflict flag so the query schedules a converging refetch.
+    expect(
+      pending()
+        .map(({ key }) => key)
+        .sort(),
+    ).toEqual(["eq-a", "eq-b"]);
+
+    await answer("eq-a", "G1", "V2");
+    await answer("eq-b", "G1", "V2");
+    await settle();
+
+    expect(responseValidationGeneration(composite.getCurrentResult().data)).toBe("V2");
+    expect(pending()).toHaveLength(0);
+  });
+
   it("does not loop indefinitely when a validation-triggered refresh fails", async () => {
     // S6: A failed refresh retains stale stamped data and must not reschedule itself.
     let attempts = 0;

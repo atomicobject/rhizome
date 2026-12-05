@@ -142,4 +142,26 @@ func TestProjectionMemoByteBudgetEvictionAndOversizedSkip(t *testing.T) {
 	require.True(t, ok)
 	_, ok = memo.get("k3")
 	require.True(t, ok)
+
+	// S4 follow-up: Oversized HTML DocumentBase.URI and standalone Title must
+	// also count toward the byte budget.
+	memo.put("huge-base", Projection{
+		Facts: ProjectionFacts{
+			DocumentBase: &DocumentBaseFact{
+				URI: URIReferenceFact{Raw: "https://example.com/" + strings.Repeat("b", 8192)},
+			},
+		},
+	})
+	_, ok = memo.get("huge-base")
+	require.False(t, ok, "entry with oversized DocumentBase.URI must not bypass byte budget")
+
+	memo.put("huge-title", Projection{
+		Facts: ProjectionFacts{
+			Title: &TitleFact{Value: strings.Repeat("t", 8192)},
+		},
+	})
+	_, ok = memo.get("huge-title")
+	require.False(t, ok, "entry with oversized Title must not bypass byte budget")
+	_, ok = memo.get("k1")
+	require.True(t, ok)
 }

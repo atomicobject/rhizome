@@ -15,6 +15,7 @@ import (
 
 	"github.com/atomicobject/rhizome/internal/testkit"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
+	appviews "github.com/atomicobject/rhizome/pkg/app/views"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	embedsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
@@ -470,4 +471,34 @@ variants:
 	require.Equal(t, http.StatusOK, plainRec.Code, plainRec.Body.String())
 	require.Empty(t, plainRec.Header().Get(ValidationGenerationHeader),
 		"non-validation ontology view must not set Rhizome-Validation-Generation header")
+
+	// S10: A caller at a newer validation generation joining an in-flight
+	// validation-dependent view execution must rerun rather than receive the
+	// older validation generation header.
+	gen, cacheable := srv.indexGeneration(t.Context())
+	require.True(t, cacheable)
+	req := appviews.ExecuteRequest{}
+	encoded, err := json.Marshal(req)
+	require.NoError(t, err)
+	key := readCacheKey(gen, "view", "plans-issues-view", string(encoded), "false")
+
+	// Seed an in-flight entry stamped with an older validation generation V1.
+	flight := &readFlight{done: make(chan struct{})}
+	srv.reads.mu.Lock()
+	srv.reads.flights[key] = flight
+	srv.reads.mu.Unlock()
+	go func() {
+		time.Sleep(15 * time.Millisecond)
+		flight.body = []byte(`{"stale":true}`)
+		flight.meta = "stale-val-gen-v1"
+		srv.reads.mu.Lock()
+		delete(srv.reads.flights, key)
+		srv.reads.mu.Unlock()
+		close(flight.done)
+	}()
+
+	body, respValGen, err := srv.cachedViewExecution(t.Context(), gen, true, "plans-issues-view", req)
+	require.NoError(t, err)
+	require.NotEqual(t, "stale-val-gen-v1", respValGen, "caller must not receive older joined validation generation")
+	require.NotContains(t, string(body), `"stale":true`, "caller must rerun to get fresh validation-dependent view data")
 }

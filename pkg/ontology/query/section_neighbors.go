@@ -41,14 +41,20 @@ func (e *executor) resolveSectionNeighborField(ctx context.Context, node *sectio
 		}
 		// Indexed rows lacked authored occurrence ordinals; project the section
 		// so subtreeNeighborRecords reads authored source order.
-		if proj, pErr := e.projectSectionRecord(ctx, node); pErr == nil && proj != nil {
-			if projectedNode := sectionNodeFromProjection(proj); projectedNode != nil {
-				copied := *node
-				copied.Node = projectedNode
-				copied.Projection = proj
-				node = &copied
-			}
+		proj, pErr := e.projectSectionRecord(ctx, node)
+		if pErr != nil {
+			e.addError(path, pErr.Error())
+			return nil, false
 		}
+		projectedNode := sectionNodeFromProjection(proj)
+		if projectedNode == nil {
+			e.addError(path, "section projection unavailable for subtree neighbor ordering fallback")
+			return nil, false
+		}
+		copied := *node
+		copied.Node = projectedNode
+		copied.Projection = proj
+		node = &copied
 	}
 	records, err := e.subtreeNeighborRecords(ctx, node, field, first)
 	if err != nil {

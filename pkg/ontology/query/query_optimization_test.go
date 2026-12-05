@@ -3,6 +3,8 @@ package query
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -715,6 +717,12 @@ type Claim @node(paths: ["claims/*.md"]) {
 	fallbackRes := Execute(context.Background(), env.deps(nil), env.schema, indexedQ)
 	require.Empty(t, fallbackRes.Errors)
 	require.Equal(t, "sources/z.md", firstSourcePath(fallbackRes), "fallback must preserve authored order when occurrences_json is absent")
+
+	// S11: When occurrences_json is missing and the source file cannot be projected,
+	// return a field error instead of silently reporting zero neighbors.
+	require.NoError(t, os.Remove(filepath.Join(env.root, "claims/c1.md")))
+	missingRes := Execute(context.Background(), env.deps(nil), env.schema, indexedQ)
+	require.NotEmpty(t, missingRes.Errors, "unavailable fallback projection must report a field error instead of empty list")
 }
 
 // S3: Overlapping heading selectors of different section types on the same
