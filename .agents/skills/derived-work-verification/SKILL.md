@@ -61,7 +61,7 @@ The model covers these functions as of the sync commit. Files marked "assumed" i
 | `pkg/app/indexcore/candidates.go` `dirtyScopes` | `BatchMarks` scopes: path tickets, or only the global ticket when full |
 | `pkg/app/indexing/unified.go` `RunUnifiedCore` (`completedDerived`, `SubmitDerivedAcknowledgement`) | `ExplicitIndex` |
 | Assumed: `live_ownership.go` `hasPendingWork`, `processOwnershipBatch`; `indexcore/discover.go` recovery; `lane/executor.go`; `ontology/sync_record_plan.go` `RecordSourceSetPaths`; `embedindex/derived_pipeline.go` `FinishDerived` | Batch admission and restored inputs; unready means full discovery; one lane job at a time with explicit preemption; `Src`; one result per path and cleanup only |
-| Environment | `Edit`, `DirectSave` (rows change, no ticket, file event later), `Restart`, `EventLost` (0 except in assumption checks) |
+| Environment | `Edit`, `DirectSave` (rows change with path-scoped ticket marked/activated under lease, file event later), `Restart`, `EventLost` (0 except in assumption checks) |
 
 `Style = "notes"` covers note and code tickets: one result per path, published in batches, and then a final acknowledgement job. `Style = "ontology"` covers RECORD source sets, with one indivisible result published together with the acknowledgement.
 

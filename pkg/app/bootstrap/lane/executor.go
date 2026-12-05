@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/diagnostics"
@@ -72,8 +73,11 @@ type Executor struct {
 	lastErr  error
 	closed   bool
 	seq      int
-	byID     map[string]*jobHandle
-	finished []string
+	byID               map[string]*jobHandle
+	finished           []string
+	doneHookSeq        int
+	doneHooks          map[int]func(Kind, error)
+	fullIndexCompleted atomic.Int64
 
 	wake           chan struct{}
 	ctx            context.Context

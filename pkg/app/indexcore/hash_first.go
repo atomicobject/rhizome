@@ -181,10 +181,6 @@ func detectChangedPaths(
 			return hashFirstScan{}, fmt.Errorf("load persisted code file states: %w", err)
 		}
 	}
-	staleEmbeddings, err := staleOntologyEmbeddingPaths(ctx, store)
-	if err != nil {
-		return hashFirstScan{}, fmt.Errorf("load stale ontology embedding paths: %w", err)
-	}
 
 	type checkOutcome struct {
 		path          string
@@ -217,7 +213,7 @@ func detectChangedPaths(
 				c := toCheck[idx]
 				path := c.Path.String()
 				if c.Owner == notediscovery.Note {
-					changed, directSaved, touch := checkNoteCandidateChanged(c, baseline, formats, staleEmbeddings)
+					changed, directSaved, touch := checkNoteCandidateChanged(c, baseline, formats)
 					outcomes[idx] = checkOutcome{
 						path:        path,
 						changed:     changed,
@@ -279,7 +275,6 @@ func checkNoteCandidateChanged(
 	c noteownership.Candidate,
 	baseline notemeta.PublishedBaseline,
 	formats noteformat.Runtime,
-	staleEmbeddings map[string]struct{},
 ) (changed bool, directSaved bool, touch *sqlite.NoteSourceTouch) {
 	path := c.Path.String()
 	row, ok := baseline.Row(path)
@@ -319,10 +314,8 @@ func checkNoteCandidateChanged(
 		return true, false, nil
 	}
 	// Direct saves (e.g. validation projection) write notes + ontology rows
-	// without running structural ingestion or scheduling derived work, leaving
-	// notes.indexer_version cleared (or embedding source_content_hash stale).
-	_, embeddingStale := staleEmbeddings[path]
-	if row.IndexerVersion != anchors.NoteIndexerVersion || embeddingStale {
+	// without running structural ingestion, leaving notes.indexer_version cleared.
+	if row.IndexerVersion != anchors.NoteIndexerVersion {
 		return true, true, nil
 	}
 	mtime := after.ModTime().Unix()

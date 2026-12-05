@@ -386,6 +386,25 @@ func TestLiveRestartConvergesSameSizePreservedMtimeRewrite(t *testing.T) {
 	var tag string
 	require.NoError(t, rt.IntelStore().DB().QueryRowContext(t.Context(), `SELECT t.tag_norm FROM note_tags t JOIN notes n ON n.id=t.note_id WHERE n.path='notes/isolated.md'`).Scan(&tag))
 	require.Equal(t, "standalonz", tag)
+
+	// Edit AFTER cache warmup with the exact same byte length and preserved mtime.
+	infoAfter, err := os.Stat(target)
+	require.NoError(t, err)
+	secondRewrite := strings.Replace(rewritten, "StandalonZ", "StandalonQ", 1)
+	require.Equal(t, len(rewritten), len(secondRewrite))
+	require.NoError(t, os.WriteFile(target, []byte(secondRewrite), 0o600))
+	require.NoError(t, os.Chtimes(target, infoAfter.ModTime(), infoAfter.ModTime()))
+	w := rt.liveWatcher.Load()
+	require.NotNil(t, w)
+	w.retainWatchEvents(map[string]cache.DirtyKind{"notes/isolated.md": cache.DirtyModified}, false)
+	require.Eventually(t, func() bool {
+		var postTag string
+		if err := rt.IntelStore().DB().QueryRowContext(t.Context(), `SELECT t.tag_norm FROM note_tags t JOIN notes n ON n.id=t.note_id WHERE n.path='notes/isolated.md'`).Scan(&postTag); err != nil {
+			return false
+		}
+		entry, ok := rt.Cache().Entry("notes/isolated.md")
+		return ok && postTag == "standalonq" && strings.Contains(entry.Content, "StandalonQ")
+	}, 15*time.Second, 20*time.Millisecond, "post-warmup same-size preserved-mtime rewrite must update both SQLite and note cache")
 }
 
 func TestLiveRestartConvergesOfflineRename(t *testing.T) {
@@ -500,23 +519,16 @@ func TestLiveRestartConvergesPendingRecovery(t *testing.T) {
 func TestLiveStartupReconcileCatchesChangeBetweenBootScanAndWatchSubscription(t *testing.T) {
 	root, _ := createIndexedRestartFixtureVault(t)
 
-	// Hold Phase 4 startup via OnElected? OnElected runs before Phase 1;
-	// instead, edit a note after Phase 1 cache warmup completes by disabling
-	// watchhub and editing the note inside a BackgroundIndexer that runs before
-	// startup reconcile (or before watcher start, simulating a write during the
-	// boot-scan to watch-subscription window with no filesystem event).
 	var editApplied atomic.Bool
 	rt, err := NewLiveRuntime(t.Context(), LiveOptions{
 		VaultName:           root,
-		DisableWatchHub:     true,
+		ForceFSNotify:       true,
 		DisableSessionStore: true,
-		OnElected: func() error {
-			// Mutate after initial index but before runtime boot scan/watcher.
-			if err := os.WriteFile(filepath.Join(root, "notes/untyped.md"), []byte("---\ntags: [WindowEdit]\n---\n# Untyped Reference\n\nEdited in boot window.\n"), 0o600); err != nil {
-				return err
-			}
+		watcherTickInterval: 50 * time.Millisecond,
+		beforeWatcherSubscribe: func(rt *LiveRuntime) {
+			require.NoError(t, rt.Cache().EnsureReady(t.Context()))
+			require.NoError(t, os.WriteFile(filepath.Join(root, "notes/untyped.md"), []byte("---\ntags: [WindowEdit]\n---\n# Untyped Reference\n\nEdited in boot window.\n"), 0o600))
 			editApplied.Store(true)
-			return nil
 		},
 	})
 	require.NoError(t, err)
@@ -527,5 +539,8 @@ func TestLiveStartupReconcileCatchesChangeBetweenBootScanAndWatchSubscription(t 
 
 	var tag string
 	require.NoError(t, rt.IntelStore().DB().QueryRowContext(t.Context(), `SELECT t.tag_norm FROM note_tags t JOIN notes n ON n.id=t.note_id WHERE n.path='notes/untyped.md'`).Scan(&tag))
-	require.Equal(t, "windowedit", tag, "startup reconcile must catch changes that happened without a watcher event")
+	require.Equal(t, "windowedit", tag, "startup reconcile must catch changes in the boot-scan to watch-subscription gap")
+	entry, ok := rt.Cache().Entry("notes/untyped.md")
+	require.True(t, ok)
+	require.Contains(t, entry.Content, "Edited in boot window.", "note cache must also reflect the gap edit")
 }

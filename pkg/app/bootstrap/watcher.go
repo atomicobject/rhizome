@@ -43,6 +43,7 @@ type unifiedSemanticWatcher struct {
 	watchHub            *watchhub.Hub
 	noteSvc             *codeanchor.Service
 	intelStore          *semdb.Store
+	syncerMu            sync.RWMutex
 	noteSyncer          *embedindex.NoteSyncer
 	nodeSyncer          *embedindex.OntologyNodeSyncer
 	codeSyncer          *embedindex.Syncer
@@ -62,6 +63,7 @@ type unifiedSemanticWatcher struct {
 	inputVersion            atomic.Uint64
 	pendingResync           bool
 	pendingStartupReconcile bool
+	bootCatchUpInFlight     bool
 	pendingReasons          map[string]int64
 	// seenRecrawls is the cache recrawl count the watcher last acted on, and
 	// awaitedRecrawl the in-flight recrawl a pending resync waits for (0: none).
@@ -71,6 +73,7 @@ type unifiedSemanticWatcher struct {
 	// no batch defers a resync to a recrawl.
 	syncWaiters      atomic.Int32
 	batchesCompleted atomic.Int64
+	fullDiscoveries  atomic.Int64
 	ownershipWake    chan struct{}
 	watcherDone      chan struct{}
 	derived          *derivedScheduler
@@ -82,6 +85,8 @@ type unifiedSemanticWatcher struct {
 
 	onConfigurationChanged func(obsidian.VaultDefinition, repoconfig.Resolved, cache.SelectionPolicy) (*codeanchor.Service, error)
 	configuration          *repoconfig.Resolved
+	internalMu             sync.Mutex
+	internalSnapshot       *internalWatchSnapshot
 	onProcessedPath        func(rel string)
 	publishEvent           func(kind string, data any)
 	// Test-only failure seam: production leaves this nil. It runs after an
@@ -96,6 +101,7 @@ type internalChangeEffect struct {
 	refreshOntology        bool
 	invalidateQueryRecipes bool
 	invalidateCapabilities bool
+	invalidateValidation   bool
 }
 
 // WatcherDeps holds dependencies for starting the unified semantic watcher.
@@ -177,6 +183,7 @@ func StartUnifiedSemanticWatcher(ctx context.Context, vaultPath string, deps Wat
 		watcherDone:            make(chan struct{}),
 		onConfigurationChanged: deps.OnConfigurationChanged,
 		configuration:          deps.Configuration,
+		internalSnapshot:       captureInternalWatchSnapshot(vaultPath, deps.VaultDef),
 	}
 	w.noteSemanticStore = deps.NoteSemanticStore
 	w.codeSemanticStore = deps.CodeSemanticStore
@@ -215,6 +222,32 @@ func (w *unifiedSemanticWatcher) stopValidationTimer() {
 		w.validationTimer = nil
 	}
 	w.validationDeadline = time.Time{}
+}
+
+func (w *unifiedSemanticWatcher) setDerivedSyncers(noteSyncer *embedindex.NoteSyncer, nodeSyncer *embedindex.OntologyNodeSyncer, codeSyncer *embedindex.Syncer) {
+	if w == nil {
+		return
+	}
+	w.syncerMu.Lock()
+	if noteSyncer != nil {
+		w.noteSyncer = noteSyncer
+	}
+	if nodeSyncer != nil {
+		w.nodeSyncer = nodeSyncer
+	}
+	if codeSyncer != nil {
+		w.codeSyncer = codeSyncer
+	}
+	w.syncerMu.Unlock()
+}
+
+func (w *unifiedSemanticWatcher) derivedSyncers() (*embedindex.NoteSyncer, *embedindex.OntologyNodeSyncer, *embedindex.Syncer, bool, bool) {
+	if w == nil {
+		return nil, nil, nil, false, false
+	}
+	w.syncerMu.RLock()
+	defer w.syncerMu.RUnlock()
+	return w.noteSyncer, w.nodeSyncer, w.codeSyncer, w.noteSemanticStore, w.codeSemanticStore
 }
 
 func epochID(epoch *LiveEpoch) int64 {

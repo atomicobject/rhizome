@@ -74,7 +74,9 @@ type LiveRuntime struct {
 	readOnlyCodeIndex   bool
 	disableSessionStore bool
 	sessionOnlyExisting bool
-	queryProvidersOnly  bool
+	queryProvidersOnly     bool
+	beforeWatcherSubscribe func(*LiveRuntime)
+	watcherTickInterval    time.Duration
 
 	globalEventSink atomic.Value // stores GlobalEventSink
 
@@ -236,6 +238,8 @@ type LiveOptions struct {
 	SessionOnlyExisting    bool                // open only the existing session-dedupe writer, without CodeIndex
 	QueryProvidersOnly     bool                // construct query embedders without opening or mutating embedding stores
 	GlobalEventSink        GlobalEventSink     // optional vault-wide freshness event sink installed before async startup
+	beforeWatcherSubscribe func(*LiveRuntime)
+	watcherTickInterval    time.Duration
 }
 
 // OnElected runs synchronously after this process wins the vault and before any
@@ -288,6 +292,8 @@ func NewLiveRuntime(ctx context.Context, opts LiveOptions) (*LiveRuntime, error)
 		disableSessionStore:    opts.DisableSessionStore,
 		sessionOnlyExisting:    opts.SessionOnlyExisting,
 		queryProvidersOnly:     opts.QueryProvidersOnly,
+		beforeWatcherSubscribe: opts.beforeWatcherSubscribe,
+		watcherTickInterval:    opts.watcherTickInterval,
 		beforeOwnershipRelease: opts.BeforeOwnershipRelease,
 		searchReady:            make(chan struct{}),
 		semanticReady:          make(chan struct{}),

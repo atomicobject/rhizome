@@ -25,15 +25,17 @@ type DeltaWriteQueue interface {
 // Considered counts load candidates, Skipped counts unchanged candidates, and
 // Assessed counts notes that actually rebuilt validation/type/edge state.
 type SyncResult struct {
-	Schema     *ontoschema.Schema
-	NotesHash  string
-	Dirty      bool
-	Rebuilt    bool
-	Issues     []ValidationIssue
-	Considered int
-	Skipped    int
-	Assessed   int
-	Relations  int
+	Schema          *ontoschema.Schema
+	NotesHash       string
+	Dirty           bool
+	Rebuilt         bool
+	PoliciesChanged bool
+	SchemaChanged   bool
+	Issues          []ValidationIssue
+	Considered      int
+	Skipped         int
+	Assessed        int
+	Relations       int
 }
 
 type syncPlan struct {
@@ -107,10 +109,15 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	schema, schemaErr := ontoschema.LoadSchema(vaultDef.BasePath())
 	if schemaErr != nil {
 		if schemaErr == ontoschema.ErrNoOntologyFiles {
+			hadSchema := state.Ready || state.LoadedAt != 0 || strings.TrimSpace(state.SchemaHash) != ""
 			if err := writeQueue.SubmitOntologyDelta(ctx, semdb.OntologyDelta{FullRebuild: true}); err != nil {
 				return nil, err
 			}
-			return &SyncResult{}, nil
+			return &SyncResult{
+				Dirty:         hadSchema,
+				Rebuilt:       hadSchema,
+				SchemaChanged: hadSchema,
+			}, nil
 		}
 		{
 			issues := []ValidationIssue{{Code: "schema_invalid", Message: schemaErr.Error()}}
@@ -122,26 +129,29 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 			if loadedAt == 0 {
 				loadedAt = time.Now().Unix()
 			}
-			state := semdb.OntologySchemaState{
+			errorJSON := mustJSON(issues)
+			schemaChanged := state.Ready || strings.TrimSpace(state.SchemaHash) != "" || state.ErrorJSON != errorJSON
+			nextState := semdb.OntologySchemaState{
 				NotesHash:              noteState.NotesHash,
 				MaterializationVersion: OntologyMaterializationVersion,
 				LoadedAt:               loadedAt,
 				Ready:                  false,
-				ErrorJSON:              mustJSON(issues),
+				ErrorJSON:              errorJSON,
 			}
 			// Validation projection must publish invalid-schema evidence without
 			// replacing the last usable ontology snapshot. The schema-state-only
 			// delta stays on the coordinator's durable writer lane and deliberately
 			// leaves assessments, catalog rows, chunks, embeddings, and sidecars
 			// untouched.
-			delta := semdb.OntologyDelta{SchemaState: &state}
+			delta := semdb.OntologyDelta{SchemaState: &nextState}
 			if err := writeQueue.SubmitOntologyDelta(ctx, delta); err != nil {
 				return nil, err
 			}
 			return &SyncResult{
-				NotesHash: noteState.NotesHash,
-				Dirty:     true,
-				Issues:    issues,
+				NotesHash:     noteState.NotesHash,
+				Dirty:         true,
+				SchemaChanged: schemaChanged,
+				Issues:        issues,
 			}, nil
 		}
 	}
@@ -333,16 +343,19 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 		return nil, err
 	}
 
+	schemaChanged := fullRebuild && (strings.TrimSpace(state.SchemaHash) != schema.Hash || !state.Ready)
 	return &SyncResult{
-		Schema:     schema,
-		NotesHash:  noteState.NotesHash,
-		Dirty:      fullRebuild || policiesChanged || len(results) > 0 || len(plan.DeletePaths) > 0,
-		Rebuilt:    fullRebuild,
-		Issues:     issues,
-		Considered: len(plan.LoadPaths),
-		Skipped:    skipped,
-		Assessed:   len(results),
-		Relations:  relations,
+		Schema:          schema,
+		NotesHash:       noteState.NotesHash,
+		Dirty:           fullRebuild || policiesChanged || len(results) > 0 || len(plan.DeletePaths) > 0,
+		Rebuilt:         fullRebuild,
+		PoliciesChanged: policiesChanged,
+		SchemaChanged:   schemaChanged,
+		Issues:          issues,
+		Considered:      len(plan.LoadPaths),
+		Skipped:         skipped,
+		Assessed:        len(results),
+		Relations:       relations,
 	}, nil
 }
 

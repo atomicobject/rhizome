@@ -172,6 +172,25 @@ func (e *PreemptedError) Unwrap() error { return e.err }
 // `rzm index` falls back to in-process indexing.
 var ErrDatabaseReplaced = errors.New("index database was replaced on disk; the vault runtime is restarting")
 
+// JobKindFromContext reports the lane job kind running on ctx, if any.
+func JobKindFromContext(ctx context.Context) (Kind, bool) {
+	if ctx == nil {
+		return "", false
+	}
+	kind, ok := ctx.Value(jobKindContextKey{}).(Kind)
+	return kind, ok && kind != ""
+}
+
+// WithJobKind annotates ctx with the active lane job kind.
+func WithJobKind(ctx context.Context, kind Kind) context.Context {
+	if ctx == nil || kind == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, jobKindContextKey{}, kind)
+}
+
+type jobKindContextKey struct{}
+
 // ErrRebuildNotAllowed is returned when a client asks the runtime to rebuild.
 // Rebuilds run in-process with the runtime stopped (SPEC-0104 US2).
 var ErrRebuildNotAllowed = errors.New("rebuild is not allowed inside a live runtime; stop it first")

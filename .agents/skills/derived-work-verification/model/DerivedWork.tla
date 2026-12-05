@@ -167,20 +167,22 @@ Edit(p, v) ==
   /\ Spend("edit")
   /\ UNCHANGED <<idx, directSaved, out, tix, seq, epoch, rev, resync, batch, sch, ghosts>>
 
-\* A save publishes metadata and ontology projection for its file in a lane
-\* job and creates no ticket; upsertMetadataNotes clears notes.indexer_version
-\* on content_hash change and ontology_node_embedding_state retains its prior
-\* structural fingerprint so hash-first restart/resync still catches it.
-\* (indexing.md "Saves rely on watch or restart admission";
-\* derived_direct_save_test.go publishDerivedTestSave).
+\* A live direct save (validation_projection.go -> indexcore.WrapDirectSaveHandlers)
+\* marks a path-scoped ticket before committing structural rows and activates
+\* it immediately after, under the vault lease; upsertMetadataNotes also clears
+\* notes.indexer_version so hash-first discovery still converges structural
+\* artifacts.
 DirectSave(p, v) ==
   /\ used.save < MaxSaves /\ batch.phase = "idle" /\ v # idx[p]
   /\ disk' = [disk EXCEPT ![p] = v]
   /\ idx' = [idx EXCEPT ![p] = v]
   /\ directSaved' = directSaved \cup {p}
+  /\ seq' = [seq EXCEPT ![p] = @ + 1]
+  /\ tix' = [tix EXCEPT ![p] = [present |-> TRUE, gen |-> seq[p] + 1, ready |-> TRUE]]
+  /\ rev' = rev + 1
   /\ pend' = pend \cup {p}
   /\ Spend("save")
-  /\ UNCHANGED <<out, tix, seq, epoch, rev, resync, batch, sch, ghosts>>
+  /\ UNCHANGED <<out, epoch, resync, batch, sch, ghosts>>
 
 \* A file event that never reaches the watcher and raises no resync. Off in
 \* every code check: indexing.md "Saves rely on watch or restart admission"
@@ -206,13 +208,15 @@ Restart ==
    indexcore.Publish (pkg/app/indexcore/publish.go, hash_first.go). *)
 
 \* hasPendingWork admits a batch for watcher input, a startup reconcile/resync,
-\* or unready tickets. Pending recovery debt (Unready or pre-existing tickets on
-\* full discovery) keeps global scope {Global}. Otherwise a full discovery runs
-\* hash-first detection (disk # idx or directSaved) plus pend: zero changes mark
-\* zero derived tickets; changed paths mark only path-scoped tickets.
+\* or unready tickets. Pending structural recovery debt (Unready only; ready
+\* derived tickets stay for quiet scheduler retries without reopening completed
+\* structural reconciliation) keeps global scope {Global}. Otherwise a full
+\* discovery runs hash-first detection (disk # idx or directSaved) plus pend:
+\* zero changes mark zero derived tickets; changed paths mark only path-scoped
+\* tickets.
 BatchMarks ==
   /\ batch.phase = "idle" /\ (pend # {} \/ resync \/ Unready)
-  /\ LET full == Unready \/ (resync /\ \E s \in Scopes : tix[s].present)
+  /\ LET full == Unready
          discovered == IF resync
                        THEN pend \cup {p \in Paths : disk[p] # idx[p]} \cup directSaved
                        ELSE pend
@@ -415,22 +419,27 @@ OntologyFinal ==
 (* Explicit indexing: pkg/app/indexing/unified.go RunUnifiedCore, one
    explicit-index lane job. It preempts background lane jobs (a cancelled
    structural batch is BatchInterrupted) and, through computeContext, may
-   cancel a pass that is computing. Discovery is full: Publish marks the
-   global ticket, commits every path, and activation retires path tickets.
-   Embedding covers the paths whose rows changed (RECORD hosts expand to their
-   source set), or every path when a ticket of the kind existed at discovery
-   (NotesRecovery / OntologyRecovery). SubmitDerivedAcknowledgement then
-   acknowledges the global ticket. When the provider fails the job returns
-   before acknowledging, and the global ticket stays ready. *)
+   cancel a pass that is computing. Discovery is full: Publish forces global
+   scope only on Unready structural recovery; otherwise it marks path tickets
+   for changed paths and leaves pre-existing ready tickets intact. Semantic
+   embedding reserves full rebuilds for Unready or a ready global ticket, and
+   otherwise embeds changed paths plus ready path tickets (RECORD hosts expand
+   to their source set). SubmitDerivedAcknowledgement acknowledges all ready
+   tickets; when the provider fails the job returns before acknowledging, and
+   both newly marked and pre-existing ready tickets stay ready. *)
 ExplicitIndex(ok, cancel) ==
   /\ used.explicit < MaxExplicit /\ batch.phase = "idle"
   /\ cancel => sch.phase = "compute"
   /\ LET changed == {p \in Paths : disk[p] # idx[p]} \cup directSaved
-         recovery == \E s \in Scopes : tix[s].present
-         redo == IF recovery THEN Paths ELSE {q \in Paths : Src(q) \cap changed # {}}
-     IN IF ~recovery /\ changed = {}
+         readyGlobal == tix[Global].present /\ tix[Global].ready
+         readyPaths == {p \in Paths : tix[p].present /\ tix[p].ready}
+         hasReady == readyGlobal \/ readyPaths # {}
+         redo == IF Unready \/ readyGlobal
+                 THEN Paths
+                 ELSE {q \in Paths : Src(q) \cap (changed \cup readyPaths) # {}}
+     IN IF ~Unready /\ ~hasReady /\ changed = {}
         THEN UNCHANGED <<idx, directSaved, out, tix, seq, epoch, rev>>
-        ELSE IF recovery
+        ELSE IF Unready
              THEN LET gen == seq[Global] + 1
                   IN /\ idx' = disk
                      /\ directSaved' = {}
@@ -446,10 +455,12 @@ ExplicitIndex(ok, cancel) ==
                                                         ELSE out[q]]
                             ELSE out
                   /\ seq' = [s \in Scopes |-> IF s \in changed THEN seq[s] + 1 ELSE seq[s]]
-                  /\ tix' = [s \in Scopes |-> IF s \in changed /\ ~ok
-                                              THEN [present |-> TRUE, gen |-> seq[s] + 1, ready |-> TRUE]
-                                              ELSE tix[s]]
-                  /\ epoch' = epoch /\ rev' = rev + 1
+                  /\ tix' = [s \in Scopes |-> IF ok THEN NoTicket
+                                              ELSE IF s \in changed
+                                                   THEN [present |-> TRUE, gen |-> seq[s] + 1, ready |-> TRUE]
+                                                   ELSE tix[s]]
+                  /\ epoch' = epoch
+                  /\ rev' = IF changed # {} THEN rev + 1 ELSE rev
   /\ IF cancel THEN EndRun ELSE UNCHANGED sch
   /\ Spend("explicit")
   /\ UNCHANGED <<disk, pend, resync, batch, ghosts>>

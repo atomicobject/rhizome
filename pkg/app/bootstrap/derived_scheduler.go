@@ -2,10 +2,13 @@ package bootstrap
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
@@ -19,26 +22,61 @@ var errDerivedSuperseded = fmt.Errorf("derived work superseded: %w", lane.ErrSki
 // A bounded group keeps preparation below the lane's one-second priority poll.
 const derivedGroupSize = 64
 
+type laneDoneHookRegistrar interface {
+	AddJobDoneHook(fn func(lane.Kind, error)) func()
+}
+
 type derivedScheduler struct {
-	watcher *unifiedSemanticWatcher
-	ctx     context.Context
-	cancel  context.CancelFunc
-	wake    chan struct{}
-	done    chan struct{}
-	mu      sync.Mutex
-	running codeanchor.DerivedKind
-	witness *derivedWitness
-	single  map[codeanchor.DerivedScope]int64
-	members []codeanchor.DerivedWork
+	watcher        *unifiedSemanticWatcher
+	ctx            context.Context
+	cancel         context.CancelFunc
+	wake           chan struct{}
+	done           chan struct{}
+	removeLaneHook func()
+	sweeps         atomic.Int64
+	mu             sync.Mutex
+	running        codeanchor.DerivedKind
+	witness        *derivedWitness
+	single         map[codeanchor.DerivedScope]int64
+	members        []codeanchor.DerivedWork
 }
 
 func newDerivedScheduler(w *unifiedSemanticWatcher) *derivedScheduler {
 	ctx, cancel := context.WithCancel(w.runCtx)
-	s := &derivedScheduler{watcher: w, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{}), single: map[codeanchor.DerivedScope]int64{}}
+	s := &derivedScheduler{
+		watcher:        w,
+		ctx:            ctx,
+		cancel:         cancel,
+		wake:           make(chan struct{}, 1),
+		done:           make(chan struct{}),
+		removeLaneHook: func() {},
+		single:         map[codeanchor.DerivedScope]int64{},
+	}
+	if reg, ok := w.lane.(laneDoneHookRegistrar); ok {
+		s.removeLaneHook = reg.AddJobDoneHook(func(kind lane.Kind, err error) {
+			if err != nil {
+				return
+			}
+			switch kind {
+			case lane.KindValidationRefresh, lane.KindBootCatchUp, lane.KindExplicitIndex:
+				s.notify()
+			}
+		})
+	}
+	// Run one immediate sweep at startup to pick up persisted ready tickets.
+	s.notify()
 	go s.run()
 	return s
 }
-func (s *derivedScheduler) close() { s.cancel(); <-s.done }
+
+func (s *derivedScheduler) close() {
+	if s.removeLaneHook != nil {
+		s.removeLaneHook()
+	}
+	s.cancel()
+	<-s.done
+}
+
 func (s *derivedScheduler) notify() {
 	select {
 	case s.wake <- struct{}{}:
@@ -46,80 +84,163 @@ func (s *derivedScheduler) notify() {
 	}
 }
 
+func (s *derivedScheduler) providerUnavailable(kind codeanchor.DerivedKind) bool {
+	noteSyncer, nodeSyncer, codeSyncer, noteStore, codeStore := s.watcher.derivedSyncers()
+	switch kind {
+	case codeanchor.DerivedNotes:
+		return noteSyncer == nil && noteStore
+	case codeanchor.DerivedOntology:
+		return nodeSyncer == nil && noteStore
+	case codeanchor.DerivedCode:
+		return codeSyncer == nil && codeStore
+	default:
+		return false
+	}
+}
+
+func (s *derivedScheduler) availableKinds() []codeanchor.DerivedKind {
+	all := []codeanchor.DerivedKind{
+		codeanchor.DerivedNotes,
+		codeanchor.DerivedOntology,
+		codeanchor.DerivedCode,
+		codeanchor.DerivedGraph,
+	}
+	out := make([]codeanchor.DerivedKind, 0, len(all))
+	for _, kind := range all {
+		if !s.providerUnavailable(kind) {
+			out = append(out, kind)
+		}
+	}
+	return out
+}
+
+func (s *derivedScheduler) nextRetryDelay(kinds []codeanchor.DerivedKind) (time.Duration, bool) {
+	if len(kinds) == 0 || s.watcher == nil || s.watcher.intelStore == nil {
+		return 0, false
+	}
+	holders := strings.TrimSuffix(strings.Repeat("?,", len(kinds)), ",")
+	args := make([]any, 0, len(kinds))
+	for _, kind := range kinds {
+		args = append(args, string(kind))
+	}
+	var retryAt sql.NullInt64
+	err := s.watcher.intelStore.DB().QueryRowContext(s.ctx, fmt.Sprintf(`
+		SELECT MIN(w.retry_at)
+		FROM derived_work w
+		WHERE w.ready = 1
+		  AND w.kind IN (%s)
+		  AND NOT EXISTS(SELECT 1 FROM derived_work p WHERE p.kind = w.kind AND p.ready = 0)
+	`, holders), args...).Scan(&retryAt)
+	if err != nil || !retryAt.Valid {
+		return 0, false
+	}
+	wait := time.Until(time.UnixMilli(retryAt.Int64))
+	if wait < 10*time.Millisecond {
+		wait = 10 * time.Millisecond
+	}
+	return wait, true
+}
+
 func (s *derivedScheduler) run() {
 	defer close(s.done)
-	ticker := time.NewTicker(250 * time.Millisecond)
-	defer ticker.Stop()
 	for {
 		select {
 		case <-s.ctx.Done():
 			return
 		case <-s.wake:
-		case <-ticker.C:
 		}
-		for _, kind := range []codeanchor.DerivedKind{codeanchor.DerivedNotes, codeanchor.DerivedOntology, codeanchor.DerivedCode, codeanchor.DerivedGraph} {
-			work, err := s.watcher.intelStore.PendingDerivedWorkForKind(s.ctx, kind, time.Now(), derivedGroupSize)
-			if err != nil {
-				if s.ctx.Err() != nil {
-					return
-				}
-				continue
+		for {
+			if s.ctx.Err() != nil {
+				return
 			}
-			var groups [][]codeanchor.DerivedWork
-			var paths []codeanchor.DerivedWork
-			for _, ticket := range work {
-				if ticket.Path == "" {
-					for scope := range s.single {
-						if scope.Kind == kind {
-							delete(s.single, scope)
-						}
+			s.sweeps.Add(1)
+			kinds := s.availableKinds()
+			ranWork := false
+			for _, kind := range kinds {
+				work, err := s.watcher.intelStore.PendingDerivedWorkForKind(s.ctx, kind, time.Now(), derivedGroupSize)
+				if err != nil {
+					if s.ctx.Err() != nil {
+						return
 					}
+					continue
 				}
-				if ticket.Path == "" || s.single[ticket.DerivedScope] == ticket.Generation {
-					groups = append(groups, []codeanchor.DerivedWork{ticket})
-					delete(s.single, ticket.DerivedScope)
-				} else {
-					delete(s.single, ticket.DerivedScope)
-					paths = append(paths, ticket)
-				}
-			}
-			if len(paths) > 0 {
-				groups = append(groups, paths)
-			}
-			for _, group := range groups {
-				if s.ctx.Err() != nil {
-					return
-				}
-				s.mu.Lock()
-				s.running = kind
-				s.mu.Unlock()
-				watcherEvent(s.ctx, slog.LevelInfo, "derived.pending", slog.Int("ready_tickets", len(group)))
-				s.members = group
-				err = s.execute(group...)
-				s.mu.Lock()
-				s.running = ""
-				s.mu.Unlock()
-				if err != nil && s.ctx.Err() == nil && len(s.members) > 0 {
-					group = s.members
-					failed := !errors.Is(err, errDerivedSuperseded) && !errors.Is(err, context.Canceled) && !errors.Is(err, lane.ErrPreempted)
-					delay := time.Second
-					if failed {
-						attempt := 0
-						for _, ticket := range group {
-							attempt = max(attempt, ticket.Attempt)
-						}
-						delay = 250 * time.Millisecond << min(attempt, 6)
-						if len(group) > 1 && errors.Is(err, embeddings.ErrInvalidInput) {
-							for _, ticket := range group {
-								s.single[ticket.DerivedScope] = ticket.Generation
+				var groups [][]codeanchor.DerivedWork
+				var paths []codeanchor.DerivedWork
+				for _, ticket := range work {
+					if ticket.Path == "" {
+						for scope := range s.single {
+							if scope.Kind == kind {
+								delete(s.single, scope)
 							}
 						}
 					}
-					_ = s.inLane(s.ctx, "derived_retry", func(ctx context.Context) error {
-						return s.watcher.intelStore.RetryDerivedWorkBatch(ctx, group, time.Now().Add(delay), failed)
-					})
+					if ticket.Path == "" || s.single[ticket.DerivedScope] == ticket.Generation {
+						groups = append(groups, []codeanchor.DerivedWork{ticket})
+						delete(s.single, ticket.DerivedScope)
+					} else {
+						delete(s.single, ticket.DerivedScope)
+						paths = append(paths, ticket)
+					}
+				}
+				if len(paths) > 0 {
+					groups = append(groups, paths)
+				}
+				for _, group := range groups {
+					if s.ctx.Err() != nil {
+						return
+					}
+					ranWork = true
+					s.mu.Lock()
+					s.running = kind
+					s.mu.Unlock()
+					watcherEvent(s.ctx, slog.LevelInfo, "derived.pending", slog.Int("ready_tickets", len(group)))
+					s.members = group
+					err = s.execute(group...)
+					s.mu.Lock()
+					s.running = ""
+					s.mu.Unlock()
+					if err != nil && s.ctx.Err() == nil && len(s.members) > 0 {
+						group = s.members
+						failed := !errors.Is(err, errDerivedSuperseded) && !errors.Is(err, context.Canceled) && !errors.Is(err, lane.ErrPreempted)
+						delay := time.Second
+						if failed {
+							attempt := 0
+							for _, ticket := range group {
+								attempt = max(attempt, ticket.Attempt)
+							}
+							delay = 250 * time.Millisecond << min(attempt, 10)
+							if len(group) > 1 && errors.Is(err, embeddings.ErrInvalidInput) {
+								for _, ticket := range group {
+									s.single[ticket.DerivedScope] = ticket.Generation
+								}
+							}
+						}
+						_ = s.inLane(s.ctx, "derived_retry", func(ctx context.Context) error {
+							return s.watcher.intelStore.RetryDerivedWorkBatch(ctx, group, time.Now().Add(delay), failed)
+						})
+					}
 				}
 			}
+			if ranWork {
+				continue
+			}
+			// No immediately runnable tickets for available kinds. If any
+			// delayed ticket exists, sleep until its exact retry deadline;
+			// otherwise park purely event-driven with zero idle polling.
+			if wait, hasDelayed := s.nextRetryDelay(kinds); hasDelayed {
+				timer := time.NewTimer(wait)
+				select {
+				case <-s.ctx.Done():
+					timer.Stop()
+					return
+				case <-s.wake:
+					timer.Stop()
+					continue
+				case <-timer.C:
+					continue
+				}
+			}
+			break
 		}
 	}
 }

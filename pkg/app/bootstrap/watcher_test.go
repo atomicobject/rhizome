@@ -59,7 +59,7 @@ func TestUnifiedWatcherPublishesProcessedPathEvents(t *testing.T) {
 	published := make(chan publishedEvent, 4)
 	w := recordingWatcher(t, published)
 
-	w.publishProcessedEvents(false, []string{"notes/a.md"}, nil, []string{"main.go"}, nil, nil, false, false)
+	w.publishProcessedEvents(false, []string{"notes/a.md"}, nil, []string{"main.go"}, nil, nil, nil, false, false)
 
 	changed := <-published
 	require.Equal(t, "node.changed", changed.Kind)
@@ -69,25 +69,30 @@ func TestUnifiedWatcherPublishesProcessedPathEvents(t *testing.T) {
 	require.Empty(t, published)
 }
 
-func TestUnifiedWatcherSuppressesResyncInvalidationWithoutChanges(t *testing.T) {
+func TestUnifiedWatcherResyncAndNoopInvalidationEvents(t *testing.T) {
 	published := make(chan publishedEvent, 8)
 	w := recordingWatcher(t, published)
 
-	w.publishProcessedEvents(true, nil, nil, nil, nil, nil, false, false)
-	require.Empty(t, published, "a no-op resync must not emit IndexInvalidated or ValidationInvalidated")
+	w.publishProcessedEvents(false, nil, nil, nil, nil, nil, nil, false, false)
+	require.Empty(t, published, "a non-resync no-op must emit no events")
 
-	w.publishProcessedEvents(true, []string{"notes/a.md"}, nil, nil, nil, nil, false, false)
+	w.publishProcessedEvents(true, nil, nil, nil, nil, nil, nil, false, false)
+	resyncValidation := <-published
+	require.Equal(t, appruntime.GlobalEventValidationInvalidated, resyncValidation.Kind)
+	require.Equal(t, map[string]any{"reason": "resync", "source": "vault-runtime"}, resyncValidation.Data)
+	require.Empty(t, published, "a pathless resync without index changes must emit only ValidationInvalidated")
+
+	w.publishProcessedEvents(true, []string{"notes/a.md"}, nil, nil, nil, nil, nil, false, false)
 	index := <-published
 	require.Equal(t, appruntime.GlobalEventIndexInvalidated, index.Kind)
 	require.Equal(t, map[string]any{"reason": "resync", "source": "vault-runtime"}, index.Data)
 	require.Equal(t, appruntime.GlobalEventValidationInvalidated, (<-published).Kind)
 	require.Equal(t, appruntime.GlobalEventNodeChanged, (<-published).Kind)
-	require.Equal(t, appruntime.GlobalEventValidationInvalidated, (<-published).Kind)
 	require.Empty(t, published)
 }
 
 func TestProcessedFreshnessEventsClassifiesInternalInvalidations(t *testing.T) {
-	events := processedFreshnessEvents(nil, nil, nil, nil, []string{".rhizome/ontology/schema.graphql", ".rhizome/config.yml", ".rhizome/query-recipes/spec-driven.yaml"}, true, true)
+	events := processedFreshnessEvents(nil, nil, nil, nil, []string{".rhizome/ontology/schema.graphql", ".rhizome/config.yml", ".rhizome/query-recipes/spec-driven.yaml"}, nil, true, true)
 	kinds := make([]string, 0, len(events))
 	for _, event := range events {
 		kinds = append(kinds, event.Kind)
@@ -278,7 +283,7 @@ func TestProcessedFreshnessEventsInvalidateAllValidationInputs(t *testing.T) {
 		{name: "schema resync", ontology: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			events := processedFreshnessEvents(nil, nil, test.codeChanges, test.codeDeletes, test.internal, false, test.ontology)
+			events := processedFreshnessEvents(nil, nil, test.codeChanges, test.codeDeletes, test.internal, nil, false, test.ontology)
 			count := 0
 			for _, event := range events {
 				if event.Kind == appruntime.GlobalEventValidationInvalidated {

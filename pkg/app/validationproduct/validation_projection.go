@@ -11,6 +11,7 @@ import (
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
+	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
@@ -236,6 +237,9 @@ func refreshValidationProjectionWithHeldStore(
 			_, err := store.GarbageCollectOrphanedAnchors(ctx)
 			return err
 		}
+	}
+	if request.Target == ValidationProjectionLive {
+		handlers = indexcore.WrapDirectSaveHandlers(handlers, lease, request.VaultPath, store)
 	}
 	queue := indexwriter.New(ctx, handlers)
 	queueClosed := false

@@ -137,7 +137,7 @@ func (rt *LiveRuntime) startLeaderWork() {
 		close(subscriberReady)
 	}
 
-	rt.startLeaderIndexing(vaultDef, codeCfg, cacheService, noteSvc, intelStore, hub, unifiedWatcherAvailable)
+	rt.startLeaderIndexing(vaultDef, codeCfg, cacheService, noteSvc, intelStore, hub, unifiedWatcherAvailable, subscriberReady)
 }
 
 func shouldStartLegacyCodeAnchorSubscriber(unifiedWatcherAvailable bool) bool {

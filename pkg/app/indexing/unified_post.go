@@ -30,6 +30,9 @@ type unifiedPostIndexOptions struct {
 	CodeEmbExplicit  bool
 	// SkipConfigPersistence mirrors UnifiedOptions.SkipConfigPersistence.
 	SkipConfigPersistence bool
+	// SkipMaintenance skips VACUUM/ANALYZE/PRAGMA optimize/integrity/checkpoint
+	// on a proven no-change automatic boot catch-up.
+	SkipMaintenance bool
 }
 
 func runUnifiedPostIndex(
@@ -84,6 +87,20 @@ func runUnifiedPostIndex(
 		}
 	}
 	progress.AdvanceTo("Saving index state", graphEnd)
+
+	if opts.SkipMaintenance {
+		if opts.CurrentScopeHash != "" {
+			if stored, present, err := intelStore.GetScopeConfigHash(ctx); err != nil || !present || stored != opts.CurrentScopeHash {
+				return writeQueue.SubmitMaintenance(ctx, func(ctx context.Context) error {
+					if err := intelStore.SetScopeConfigHash(ctx, opts.CurrentScopeHash); err != nil {
+						fmt.Fprintf(os.Stderr, "Warning: failed to store scope config hash: %v\n", err)
+					}
+					return ctx.Err()
+				})
+			}
+		}
+		return ctx.Err()
+	}
 
 	return writeQueue.SubmitMaintenance(ctx, func(ctx context.Context) error {
 		// Docs:

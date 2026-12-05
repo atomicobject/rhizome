@@ -7,6 +7,8 @@ import (
 	"time"
 
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
+	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
+	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	sqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
@@ -58,6 +60,197 @@ func RecordDirectSaveDerivedDebt(ctx context.Context, lease *indexlock.Lease, va
 	return work, nil
 }
 
+// WrapDirectSaveHandlers wraps live direct-save indexwriter handlers (such as
+// live validation projection) so every structural mutation marks durable
+// derived obligations (ready=0) before writing and activates them (ready=1)
+// after the write succeeds, all under the caller's held index lock lease.
+func WrapDirectSaveHandlers(handlers indexwriter.Handlers, lease *indexlock.Lease, vaultRoot string, store *sqlite.Store) indexwriter.Handlers {
+	if store == nil {
+		return handlers
+	}
+	if inner := handlers.ApplyNoteMetadataDelta; inner != nil {
+		handlers.ApplyNoteMetadataDelta = func(ctx context.Context, delta sqlite.NoteMetadataDelta) error {
+			pathsList := noteMetadataDeltaPaths(delta)
+			return runDirectSaveWithDerivedDebt(ctx, lease, vaultRoot, store, notePathsDerivedScopes(pathsList), func(ctx context.Context) error {
+				return inner(ctx, delta)
+			})
+		}
+	}
+	if inner := handlers.ApplyNoteIndexBatch; inner != nil {
+		handlers.ApplyNoteIndexBatch = func(ctx context.Context, works []anchors.NoteIndexWork) error {
+			raw := make([]string, 0, len(works))
+			for _, w := range works {
+				raw = append(raw, w.Path)
+			}
+			pathsList := canonicalDirectSavePaths(raw)
+			return runDirectSaveWithDerivedDebt(ctx, lease, vaultRoot, store, notePathsDerivedScopes(pathsList), func(ctx context.Context) error {
+				return inner(ctx, works)
+			})
+		}
+	}
+	if inner := handlers.ApplyOntologyDelta; inner != nil {
+		handlers.ApplyOntologyDelta = func(ctx context.Context, delta sqlite.OntologyDelta) error {
+			scopes, err := ontologyDeltaDerivedScopes(ctx, store, delta)
+			if err != nil {
+				return err
+			}
+			return runDirectSaveWithDerivedDebt(ctx, lease, vaultRoot, store, scopes, func(ctx context.Context) error {
+				return inner(ctx, delta)
+			})
+		}
+	}
+	if inner := handlers.ApplyOntologyNodeReadModel; inner != nil {
+		handlers.ApplyOntologyNodeReadModel = func(ctx context.Context, model readmodel.NodeReadModel) error {
+			scopes := readModelDerivedScopes(model)
+			return runDirectSaveWithDerivedDebt(ctx, lease, vaultRoot, store, scopes, func(ctx context.Context) error {
+				return inner(ctx, model)
+			})
+		}
+	}
+	return handlers
+}
+
+func runDirectSaveWithDerivedDebt(ctx context.Context, lease *indexlock.Lease, vaultRoot string, store *sqlite.Store, scopes []anchors.DerivedScope, apply func(context.Context) error) error {
+	if len(scopes) == 0 {
+		return apply(ctx)
+	}
+	if err := lease.Validate(vaultRoot); err != nil {
+		return fmt.Errorf("direct-save derived debt lease: %w", err)
+	}
+	work, err := store.MarkDerivedDirty(ctx, scopes)
+	if err != nil {
+		return fmt.Errorf("mark direct-save derived debt: %w", err)
+	}
+	if err := apply(ctx); err != nil {
+		return err
+	}
+	if err := store.ActivateDerivedWork(ctx, work); err != nil {
+		return fmt.Errorf("activate direct-save derived debt: %w", err)
+	}
+	return nil
+}
+
+func canonicalDirectSavePaths(raw ...[]string) []string {
+	merged := mergePaths(raw...)
+	if len(merged) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(merged))
+	for _, p := range merged {
+		rel, err := paths.CleanRelPath(p)
+		if err != nil || rel == "" {
+			continue
+		}
+		out = append(out, rel.String())
+	}
+	return out
+}
+
+func noteMetadataDeltaPaths(delta sqlite.NoteMetadataDelta) []string {
+	notePaths := make([]string, 0, len(delta.Notes))
+	for _, n := range delta.Notes {
+		notePaths = append(notePaths, n.Path)
+	}
+	return canonicalDirectSavePaths(notePaths, delta.DeletedPaths)
+}
+
+func notePathsDerivedScopes(cleaned []string) []anchors.DerivedScope {
+	if len(cleaned) == 0 {
+		return nil
+	}
+	scopes := make([]anchors.DerivedScope, 0, 2+2*len(cleaned))
+	scopes = append(scopes,
+		anchors.DerivedScope{Kind: anchors.DerivedGraph},
+		anchors.DerivedScope{Kind: anchors.DerivedCode},
+	)
+	for _, p := range cleaned {
+		scopes = append(scopes,
+			anchors.DerivedScope{Kind: anchors.DerivedNotes, Path: p},
+			anchors.DerivedScope{Kind: anchors.DerivedOntology, Path: p},
+		)
+	}
+	return scopes
+}
+
+func ontologyDeltaDerivedScopes(ctx context.Context, store *sqlite.Store, delta sqlite.OntologyDelta) ([]anchors.DerivedScope, error) {
+	if delta.FullRebuild {
+		hasContent := len(delta.ReadModels) > 0 || len(delta.NoteStates) > 0 || len(delta.NoteTypes) > 0 ||
+			len(delta.Assessments) > 0 || delta.SchemaState != nil || delta.ReplaceTypePolicies
+		if !hasContent {
+			state, err := store.GetOntologySchemaState(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("read ontology schema state for direct-save debt: %w", err)
+			}
+			if !state.Ready && state.LoadedAt == 0 && strings.TrimSpace(state.SchemaHash) == "" {
+				return nil, nil
+			}
+		}
+		return []anchors.DerivedScope{
+			{Kind: anchors.DerivedGraph},
+			{Kind: anchors.DerivedOntology},
+		}, nil
+	}
+	var raw []string
+	raw = append(raw, delta.DeletePaths...)
+	raw = append(raw, delta.ReplacePaths...)
+	raw = append(raw, delta.EdgeSources...)
+	for _, row := range delta.NoteStates {
+		raw = append(raw, row.NotePath)
+	}
+	for _, row := range delta.Assessments {
+		raw = append(raw, row.NotePath)
+	}
+	for _, row := range delta.NoteTypes {
+		raw = append(raw, row.NotePath)
+	}
+	for _, model := range delta.ReadModels {
+		if model.FullReplace {
+			return []anchors.DerivedScope{
+				{Kind: anchors.DerivedGraph},
+				{Kind: anchors.DerivedOntology},
+			}, nil
+		}
+		raw = append(raw, model.NotePaths...)
+		for _, node := range model.Nodes {
+			raw = append(raw, node.NotePath)
+		}
+	}
+	cleaned := canonicalDirectSavePaths(raw)
+	if len(cleaned) == 0 {
+		return nil, nil
+	}
+	scopes := make([]anchors.DerivedScope, 0, 1+len(cleaned))
+	scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedGraph})
+	for _, p := range cleaned {
+		scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedOntology, Path: p})
+	}
+	return scopes, nil
+}
+
+func readModelDerivedScopes(model readmodel.NodeReadModel) []anchors.DerivedScope {
+	if model.FullReplace {
+		return []anchors.DerivedScope{
+			{Kind: anchors.DerivedGraph},
+			{Kind: anchors.DerivedOntology},
+		}
+	}
+	raw := make([]string, 0, len(model.NotePaths)+len(model.Nodes))
+	raw = append(raw, model.NotePaths...)
+	for _, node := range model.Nodes {
+		raw = append(raw, node.NotePath)
+	}
+	cleaned := canonicalDirectSavePaths(raw)
+	if len(cleaned) == 0 {
+		return nil
+	}
+	scopes := make([]anchors.DerivedScope, 0, 1+len(cleaned))
+	scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedGraph})
+	for _, p := range cleaned {
+		scopes = append(scopes, anchors.DerivedScope{Kind: anchors.DerivedOntology, Path: p})
+	}
+	return scopes
+}
+
 // orphanedDirectSaveNotePaths returns note paths whose durable artifacts remain
 // after a direct save deleted their row from notes outside indexcore.Publish.
 func orphanedDirectSaveNotePaths(ctx context.Context, store *sqlite.Store) ([]string, error) {
@@ -90,36 +283,6 @@ func orphanedDirectSaveNotePaths(ctx context.Context, store *sqlite.Store) ([]st
 			continue
 		}
 		out = append(out, raw)
-	}
-	return out, rows.Err()
-}
-
-// staleOntologyEmbeddingPaths returns note paths whose persisted ontology
-// embedding state records an older source_content_hash than notes.content_hash
-// (for example after a post-apply anchor repair refreshed notes.indexer_version
-// without running embeddings).
-func staleOntologyEmbeddingPaths(ctx context.Context, store *sqlite.Store) (map[string]struct{}, error) {
-	rows, err := store.DB().QueryContext(ctx, `
-		SELECT DISTINCT s.note_path
-		FROM ontology_node_embedding_state s
-		JOIN notes n ON n.path = s.note_path
-		WHERE COALESCE(s.source_content_hash, '') <> ''
-		  AND COALESCE(n.content_hash, '') <> ''
-		  AND s.source_content_hash <> n.content_hash
-	`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]struct{}{}
-	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
-			return nil, err
-		}
-		if p = strings.TrimSpace(p); p != "" {
-			out[p] = struct{}{}
-		}
 	}
 	return out, rows.Err()
 }

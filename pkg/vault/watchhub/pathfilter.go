@@ -65,18 +65,25 @@ func shouldDropVaultRelPath(path string) bool {
 		return false
 	}
 	// Most .rhizome/ files are generated cache/index state and would cause
-	// self-triggering watcher churn. Config, ignore rules, and ontology schemas
-	// (flat or in a module) are the intentional exceptions because they change
-	// how the vault is read.
-	if p == ".rhizome/config.yml" || p == ".rhizome/ignore" {
+	// self-triggering watcher churn. Config, ignore rules, workflows, and
+	// ontology/recipe/task/action assets (flat or in a module) are the
+	// intentional exceptions because they change how the vault is read or validated.
+	if p == ".rhizome/config.yml" || p == ".rhizome/ignore" || p == ".rhizome/workflows.yml" {
 		return false
 	}
 	if assetroots.IsAssetPath(rel, assetroots.Ontology) && strings.HasSuffix(rel, ".graphql") {
 		return false
 	}
-	// Ontology folders can appear after startup; non-recursive backends
-	// only watch them if their create events get through.
-	return !assetroots.IsAssetRootOrAncestor(rel, assetroots.Ontology)
+	isYAML := strings.HasSuffix(p, ".yaml") || strings.HasSuffix(p, ".yml")
+	if isYAML && (assetroots.IsAssetPath(rel, assetroots.Recipes) || assetroots.IsAssetPath(rel, assetroots.Tasks) || assetroots.IsAssetPath(rel, assetroots.Actions)) {
+		return false
+	}
+	// Asset folders can appear after startup; non-recursive backends only watch
+	// them if their create events get through.
+	return !assetroots.IsAssetRootOrAncestor(rel, assetroots.Ontology) &&
+		!assetroots.IsAssetRootOrAncestor(rel, assetroots.Recipes) &&
+		!assetroots.IsAssetRootOrAncestor(rel, assetroots.Tasks) &&
+		!assetroots.IsAssetRootOrAncestor(rel, assetroots.Actions)
 }
 
 func hasPathSegment(path, segment string) bool {

@@ -35,8 +35,8 @@ func (w *unifiedSemanticWatcher) retainHubEvents(_ context.Context, events []wat
 			if event.Op.Has(watchhub.OpCreate) {
 				reasons["directory_create"]++
 			}
-			// A generic resync loses the schema and capability invalidation reason.
-			if classifyInternalChange(event.RelPath).refreshOntology {
+			// A generic resync loses the schema, recipe, and capability invalidation reason.
+			if effect := classifyInternalChange(event.RelPath); effect.refreshOntology || effect.invalidateQueryRecipes || effect.invalidateValidation {
 				dirty[event.RelPath] = cache.DirtyModified
 			}
 			continue
@@ -119,6 +119,10 @@ func (w *unifiedSemanticWatcher) events(rel string) uint64 {
 	return w.eventCount[rel]
 }
 
+// requestStartupReconcile schedules one startup full discovery on the next
+// periodic tick (not via immediate ownershipWake) so startup callers opening
+// against the ready runtime do not hit immediate index-lock contention, while
+// SyncWatcher still reconciles immediately when needed.
 func (w *unifiedSemanticWatcher) requestStartupReconcile() {
 	if w == nil {
 		return
@@ -128,12 +132,37 @@ func (w *unifiedSemanticWatcher) requestStartupReconcile() {
 	w.inputVersion.Add(1)
 	w.mergeWatchReasonsLocked(map[string]int64{"startup": 1})
 	w.pendingMu.Unlock()
-	if w.ownershipWake != nil {
-		select {
-		case w.ownershipWake <- struct{}{}:
-		default:
-		}
+}
+
+// beginBootCatchUp marks that boot catch-up is taking ownership of startup
+// discovery. While in flight, periodic ticks do not admit a duplicate startup
+// reconcile batch, while SyncWatcher and real watch events remain active.
+func (w *unifiedSemanticWatcher) beginBootCatchUp() {
+	if w == nil {
+		return
 	}
+	w.pendingMu.Lock()
+	w.pendingStartupReconcile = true
+	w.bootCatchUpInFlight = true
+	w.inputVersion.Add(1)
+	w.mergeWatchReasonsLocked(map[string]int64{"startup": 1})
+	w.pendingMu.Unlock()
+}
+
+// finishBootCatchUp records the outcome of boot catch-up. When it completed a
+// full index after watch subscription, startup reconcile is cleared so startup
+// performs one full read-and-hash discovery instead of two; otherwise startup
+// reconcile stays pending for the next periodic tick.
+func (w *unifiedSemanticWatcher) finishBootCatchUp(completedFullIndex bool) {
+	if w == nil {
+		return
+	}
+	w.pendingMu.Lock()
+	w.bootCatchUpInFlight = false
+	if completedFullIndex {
+		w.pendingStartupReconcile = false
+	}
+	w.pendingMu.Unlock()
 }
 
 func (w *unifiedSemanticWatcher) takePendingWatchEvents() (map[string]cache.DirtyKind, bool) {
@@ -149,10 +178,14 @@ func (w *unifiedSemanticWatcher) takePendingWatchInputs() (map[string]cache.Dirt
 func (w *unifiedSemanticWatcher) takePendingWatchBatch() (map[string]cache.DirtyKind, bool, bool, map[string]int64) {
 	w.pendingMu.Lock()
 	defer w.pendingMu.Unlock()
-	dirty, resync, startup, reasons := w.pendingByRel, w.pendingResync, w.pendingStartupReconcile, w.pendingReasons
+	dirty, resync, reasons := w.pendingByRel, w.pendingResync, w.pendingReasons
+	startup := false
+	if !w.bootCatchUpInFlight {
+		startup = w.pendingStartupReconcile
+		w.pendingStartupReconcile = false
+	}
 	w.pendingByRel = nil
 	w.pendingResync = false
-	w.pendingStartupReconcile = false
 	w.pendingReasons = nil
 	return dirty, resync, startup, reasons
 }
