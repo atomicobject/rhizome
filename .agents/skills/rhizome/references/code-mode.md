@@ -1,6 +1,12 @@
 # Code mode
 
-`rzm agent code execute` runs a JavaScript function body with an `rzm` client already connected to this vault. Use it when one answer needs two or more Rhizome calls, or when a result is too large to return whole. One simple call can stay on the CLI.
+`rzm agent code execute` runs a JavaScript function body with an `rzm` client already connected to this vault.
+
+Choose the execution shape by the task:
+
+- **Dynamic inline `rzm agent code execute <<'JS'`** is the default for **bespoke, open-ended, or nuanced cross-layer retrieval**: compose `rzm.queryRecipe`, `rzm.ontologyQuery` (`semantic:`, `filters:`, 1-hop typed relations, `neighborhood`/`localGraph`), `rzm.ontologyQuerySchema`, `rzm.semanticQuery`, and batched `rzm.files({ inputs, includeContent: true })`, then filter, join, and project *inside JavaScript* to return one compact payload in **1 step and minimal tokens**—instead of dumping large undifferentiated catalogs or running N sequential `read_file` calls.
+- **Saved scripts (`scripts/*.js` with `--input`)** earn their keep for **deterministic, repeatable operations** (fixed audit rules, validated mutations, bounded orientation packets, strict sensitivity or audience filtering); see `references/skill-scripts.md`.
+- **Direct CLI** fits one simple call or offline `rzm diagnostics` reads.
 
 ```bash
 rzm agent code execute --session-id <id> <<'JS'
@@ -19,7 +25,9 @@ Describe unfamiliar operation inputs together in one `code describe` call. Reuse
 
 ## Query structured records with GraphQL
 
-Use a saved recipe for a matching workflow question, and `rzm.ontologyQuery` for a custom structured question. Put filters, sorting, field selection, and related records in GraphQL; use JavaScript to coordinate calls and format the result. Conceptual or untyped content uses semantic search; symbol and reference evidence uses the code operations.
+Use a saved recipe for a matching workflow question, and `rzm.ontologyQuery` for a custom structured or conceptual question. Put filters, sorting, `semantic:`/`text:` matching, field selection, and 1-hop related records (`neighborhood`, `localGraph`, or typed relations) in GraphQL; use JavaScript to coordinate calls, hydrate selected note bodies with `rzm.files`, filter/join across calls, and project a tight output. Conceptual or untyped content across notes and code uses `rzm.semanticQuery`; symbol and reference evidence uses the code operations.
+
+For open-ended questions over typed notes, prefer semantic-first (`semantic:` on a typed root, the notes-only `search(query:)` root, or `rzm.semanticQuery`) rather than a narrow lexical-only filter that can return 0–1 hits when wording varies. Keep lexical `text:` / `filters:` for exact identifiers, structured constraints, or honest fallback when semantic search is degraded—and always return warnings and degraded-lane status rather than treating a thin lexical fallback as empty.
 
 `rzm.ontologyQuerySchema({ type, depth: 1 })` returns the selected type and one hop of related output types, including interface implementations. Inputs, enums, and scalars needed by the included definitions come with them. For known types, use `types: ["Project", "Decision"]` instead of `type` to fetch a combined fragment in one call. Both selectors use the current vault's names.
 
@@ -89,9 +97,95 @@ Warnings, `truncated`, `remaining`, `continuationToken`, and lane status live in
 
 A recipe run also returns its definition. For an answer, project `payload.result` or selected fields from it instead of printing the definition and all source bodies. Keep `ok`, `diagnostic`, and `stderr` when a call fails. Read complete linked sources only when a selected summary points to delivery evidence or leaves a conflict unresolved.
 
-## Three shapes that cover most work
+### Size output with a two-tier rule
 
-**Fan out in bounded batches, return one table.** `Promise.all` overlaps compatible calls, including provider requests, audited existing-index reads, and typed reads (`ontologyQuery`, `queryRecipe` runs, and `view` reads) that the vault runtime serves. The client defaults to 8 active calls and rejects with `queue_full` when 32 calls are queued, so batch data-dependent fan-outs (for example, 4–6 items at a time) instead of launching an unbounded `Promise.all` over every discovered type or file. Mutations take exclusive access, and after a connection writes, its typed reads run in-process so they see the write. Use `await` to order dependent calls. When reverse fields connect the records, one nested `ontologyQuery` usually beats many separate calls. Select only the fields the answer uses: `workspace` and `locator` project the source file for each record and cost several times `title` or a typed field. Keep `coverage` and `truncated` in the row: a capped caller list is not a count.
+1. **Always project selectively first.** Query only the GraphQL fields the answer uses, strip boilerplate or frontmatter in JavaScript, and never return raw discovery catalogs or duplicate the same hits across two keys (such as both grouped `byRoot` and flat `hits` copies). When the answer needs Markdown prose from the top hits, fetch those bodies inside the *same* inline script via batched `rzm.files({ inputs: topPaths, includeContent: true, budgetChars })` rather than emitting bare paths and running N sequential `read_file` calls.
+2. **≤ ~8–10 KB serialized output → return directly on stdout.** Measure the encoded CLI payload—accounting for Go's JSON escaping of `<`, `>`, `&`, `\u2028`, and `\u2029`, not the unescaped Markdown length—so stdout stays under the threshold. Finishes in 1 turn with zero extra I/O.
+3. **> ~10 KB serialized output (rich multi-record context loads, e.g. 15–45 KB in one go) → spill curated Markdown (or JSONL) to a temp file.** Coding-agent harnesses typically truncate shell stdout around ~10–12 KB, whereas `read_file` reads ~46 KB / 800 lines cleanly in one call (with line-range paging if larger), and compact Markdown saves ~30–40% tokens over minified JSON while avoiding `JSON.parse` shell workarounds. Include coverage, warnings, truncation, and per-file omission/truncation flags inside the Markdown file and return only `{ outPath, bytes, lines, counts, truncated, warnings }` on stdout—guaranteeing at most 2 steps (1 `code execute` + 1 `read_file`) with zero unexpected middle-truncation:
+
+```js
+const payload = { matches, counts, truncated, warnings };
+const encodedBytes = Buffer.byteLength(JSON.stringify({ ok: true, result: payload }).replace(/[<>&\u2028\u2029]/g, "\\u0000"), "utf8");
+if (encodedBytes <= 10_000) return payload;
+const [fs, os, path] = await Promise.all([import("node:fs"), import("node:os"), import("node:path")]);
+const meta = `<!-- counts=${JSON.stringify(counts)} truncated=${JSON.stringify(truncated)} warnings=${JSON.stringify(warnings)} -->`;
+const fmt = m => `## ${m.title} (${m.path})${m.contentTruncated ? " [truncated]" : ""}${m.contentOmittedReason ? ` [omitted: ${m.contentOmittedReason}]` : m.content == null ? " [unread]" : ""}\n\n${m.content ?? ""}`;
+const md = [meta, ...matches.map(fmt)].join("\n\n---\n\n");
+const outPath = path.join(os.tmpdir(), `rzm-context-${Date.now()}.md`);
+fs.writeFileSync(outPath, md, "utf8");
+return { outPath, bytes: Buffer.byteLength(md, "utf8"), lines: md.split("\n").length, counts, truncated, warnings };
+```
+
+## Four shapes that cover most work
+
+**1. Bespoke 1-turn retrieval: discover/query semantically (with honest lexical fallback), hydrate top bodies, and size output.** Compose `rzm.queryRecipe` or semantic `rzm.ontologyQuery` (with `filters:`, 1-hop relations, or `neighborhood`/`localGraph`) with batched `rzm.files({ inputs, includeContent: true })`, JS filtering, and the two-tier stdout/spill check so an open-ended question finishes in 1–2 steps with no stdout truncation. Substitute the current vault's discovered roots and fields:
+
+```js
+// Semantic typed lookup (with labeled lexical text: fallback) + 1-hop neighborhood + batched body hydration
+// (illustrative Project root; substitute the current vault's discovered root and fields).
+const topic = "how team members use notes and email";
+const fallbackTerms = "notes email workflow";
+const selection = `__typename title path score neighborhood(direction: BOTH, first: 6) { edges { relation target { notePath typeName } } }`;
+let mode = "semantic";
+let semanticFallbackReason;
+let q = await rzm.ontologyQuery({
+  query: `query($topic: String!) { project(semantic: [$topic], first: 12) { ${selection} } }`,
+  variables: { topic },
+});
+if (!q.ok) {
+  mode = "lexical_fallback";
+  semanticFallbackReason = q.diagnostic || q.stderr || q.payload?.errors;
+  q = await rzm.ontologyQuery({
+    query: `query($text: String!) { project(text: $text, first: 12) { ${selection} } }`,
+    variables: { text: fallbackTerms },
+  });
+  if (!q.ok) return { mode, semanticFallbackReason, fallbackFailed: q };
+}
+const rows = q.payload.data?.project ?? [];
+const topPaths = [...new Set(rows.map(r => r.path))].slice(0, 6);
+const read = topPaths.length
+  ? await rzm.files({ inputs: topPaths, includeContent: true, budgetChars: 24000 })
+  : { ok: true, payload: { files: [] } };
+if (!read.ok) return { mode, semanticFallbackReason, rows: rows.map(({ title, path, score }) => ({ title, path, score })), readFailed: { exitCode: read.exitCode, stderr: read.stderr, diagnostic: read.diagnostic } };
+const bodyByPath = new Map((read.payload.files ?? []).map(f => [f.path, f]));
+const matches = rows.slice(0, 6).map(r => {
+  const file = bodyByPath.get(r.path);
+  return {
+    title: r.title, path: r.path, score: r.score,
+    neighbors: (r.neighborhood?.edges ?? []).map(e => `${e.relation}:${e.target?.notePath}`),
+    content: file?.content, contentTruncated: file?.contentTruncated, contentOmittedReason: file?.contentOmittedReason,
+  };
+});
+const meta = {
+  mode, semanticFallbackReason,
+  counts: {
+    matched: rows.length,
+    hydrated: matches.filter(m => m.content != null).length,
+    truncatedBodies: matches.filter(m => m.contentTruncated).length,
+    omittedBodies: matches.filter(m => m.contentOmittedReason || m.content == null).length,
+  },
+  coverage: q.payload.extensions?.typedRoots?.project,
+  truncated: q.payload.extensions?.truncated,
+  remaining: read.payload.remaining,
+  continuationToken: read.payload.continuationToken,
+  errors: q.payload.errors,
+  warnings: q.payload.extensions?.warnings,
+};
+const payload = { matches, ...meta };
+const encodedBytes = Buffer.byteLength(JSON.stringify({ ok: true, result: payload }).replace(/[<>&\u2028\u2029]/g, "\\u0000"), "utf8");
+if (encodedBytes <= 10_000) return payload;
+const [fs, os, path] = await Promise.all([import("node:fs"), import("node:os"), import("node:path")]);
+const fmt = m => {
+  const flags = [m.contentTruncated && "truncated", m.contentOmittedReason ? `omitted: ${m.contentOmittedReason}` : m.content == null && "unread"].filter(Boolean);
+  return `## ${m.title} (${m.path})${flags.length ? ` [${flags.join(", ")}]` : ""}\nNeighbors: ${m.neighbors.join(", ")}\n\n${m.content ?? ""}`;
+};
+const md = [`<!-- ${JSON.stringify(meta)} -->`, ...matches.map(fmt)].join("\n\n---\n\n");
+const outPath = path.join(os.tmpdir(), `rzm-context-${Date.now()}.md`);
+fs.writeFileSync(outPath, md, "utf8");
+return { outPath, bytes: Buffer.byteLength(md, "utf8"), lines: md.split("\n").length, ...meta };
+```
+
+**2. Fan out in bounded batches, return one table.** `Promise.all` overlaps compatible calls, including provider requests, audited existing-index reads, and typed reads (`ontologyQuery`, `queryRecipe` runs, and `view` reads) that the vault runtime serves. The client defaults to 8 active calls and rejects with `queue_full` when 32 calls are queued, so batch data-dependent fan-outs (for example, 4–6 items at a time) instead of launching an unbounded `Promise.all` over every discovered type or file. Mutations take exclusive access, and after a connection writes, its typed reads run in-process so they see the write. Use `await` to order dependent calls. When reverse fields connect the records, one nested `ontologyQuery` usually beats many separate calls. Select only the fields the answer uses: `workspace` and `locator` project the source file for each record and cost several times `title` or a typed field. Keep `coverage` and `truncated` in the row: a capped caller list is not a count.
 
 ```js
 const symbols = ["CallJSON", "CallCodeLocal", "Execute"];
@@ -108,7 +202,7 @@ return results.map((r, i) => ({
 }));
 ```
 
-**Run a recipe, then follow up on its rows.** Check each outcome before using it; a failed follow-up is part of the answer.
+**3. Run a recipe, then follow up on its rows.** Check each outcome before using it; a failed follow-up is part of the answer.
 
 ```js
 const run = await rzm.queryRecipe({ op: "run", id: "subsystem-guidance-notes" });
@@ -124,7 +218,7 @@ return {
 };
 ```
 
-**Search compactly, then read only the top hits.** `budgetChars` is shared across the files returned, so keep `remaining` and `continuationToken` in the result; a file with `contentOmittedReason` was withheld, not empty.
+**4. Search compactly, then read only the top hits.** `budgetChars` is shared across the files returned, so keep `remaining` and `continuationToken` in the result; a file with `contentOmittedReason` was withheld, not empty.
 
 ```js
 const search = await rzm.semanticQuery({ queries: ["how does code mode execute scripts"], compact: true, limit: 5 });

@@ -25,10 +25,9 @@ When the user opts in:
 5. Reuse a saved recipe only when it answers the same workflow question, accepts compatible inputs, drives the first decision, bounds output, and has usable adaptation guidance.
 6. If a new repeatable typed packet is justified, validate it against `ontology-query-schema`, bound its output, document adaptation guidance and empty/partial/high-volume semantics, and test representative inputs.
 7. Keep repo-local types, fields, relations, report operations, and paths in live ontology/docs/recipes rather than freezing them into a generic skill.
+8. Split retrieval by shape: ship saved scripts (`scripts/*.js`, `references/skill-scripts.md`) for **deterministic, repeatable operations** (fixed audit rules, validated mutations, bounded packets, strict sensitivity or audience filtering); for **bespoke, open-ended, or nuanced retrieval**, teach dynamic inline `rzm agent code execute <<'JS'` composition (`references/code-mode.md`) over recipes, semantic/filtered `ontologyQuery`, and batched `rzm.files` with semantic-first defaults (and honest lexical fallback) and two-tier output sizing (project selectively without duplicating keys; return ≤ ~8–10 KB on stdout, or spill > ~10 KB curated Markdown/JSONL to a temp file returning `{ outPath, bytes, lines, counts, truncated }` for one `read_file`).
 
 The more-specific skill still owns its deliverable. Rhizome mechanics should compose with that workflow, not duplicate its steps. Task-specific skills need at least one realistic command or query example. Record whether the integration is required or optional so future agents do not imply a Rhizome-backed result when the capability was absent.
-
-For repeated activities that need several Rhizome reads, ship a code-mode script when it saves agents from rebuilding the retrieval logic; see `references/skill-scripts.md`.
 
 ## Trigger reliably and pair with experiences
 

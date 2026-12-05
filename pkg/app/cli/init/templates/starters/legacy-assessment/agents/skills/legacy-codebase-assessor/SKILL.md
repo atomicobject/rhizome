@@ -94,25 +94,43 @@ If the diagnostic is clean, proceed without prompting.
 
 ### Step 3 — Run the four reports (assess mode)
 
-```bash
-rzm agent report --session-id "$SESSION_ID" --op doc_coverage --path "<path>"
-rzm agent report --session-id "$SESSION_ID" --op hotspots     --path "<path>"
-rzm agent report --session-id "$SESSION_ID" --op complexity   --path "<path>"
-```
-
-Then attempt `code_similarity`:
+Run all four reports in **one inline `rzm agent code execute <<'JS'` call** (`rhizome` skill's code-mode reference) using `Promise.allSettled`, passing `limit` to keep output bounded and projecting `data` and `warnings` in JavaScript instead of dumping four unbounded CLI reports across separate turns. Note that `hotspots` ignores `paths` and returns a vault-wide top-N sample (`data.files` entries use `file`, whereas `doc_coverage` and `complexity` arrays use `path`); filter `hotspots.data.files` to `<path>` before joining, and treat an empty hotspot overlap on a narrower `<path>` as inconclusive rather than proof of no hotspots:
 
 ```bash
-rzm agent report --session-id "$SESSION_ID" --op code_similarity --path "<path>"
+rzm agent code execute --session-id "$SESSION_ID" <<'JS'
+const targetPath = "<path>";
+const norm = targetPath.replace(/^(\.\/)+/, "").replace(/\/+$/, "");
+const prefix = !norm || norm === "." ? "" : norm + "/";
+const settled = await Promise.allSettled([
+  rzm.report({ op: "doc_coverage", paths: [targetPath], limit: 20 }),
+  rzm.report({ op: "hotspots", limit: 50 }),
+  rzm.report({ op: "complexity", paths: [targetPath], limit: 20 }),
+  rzm.report({ op: "code_similarity", paths: [targetPath], limit: 20 }),
+]);
+const unwrap = (s) => s.status === "fulfilled"
+  ? { ok: s.value.ok, payload: s.value.payload, diagnostic: s.value.diagnostic, stderr: s.value.stderr }
+  : { ok: false, error: s.reason?.message ?? String(s.reason) };
+const [docCoverage, hotspots, complexity, codeSimilarity] = settled.map(unwrap);
+const pickReport = (r) => r.ok ? { op: r.payload?.op, data: r.payload?.data, warnings: r.payload?.warnings } : r;
+const hotspotFiles = hotspots.ok
+  ? (hotspots.payload?.data?.files ?? []).filter(f => !prefix || f.file === norm || f.file?.startsWith(prefix))
+  : [];
+return {
+  docCoverage: pickReport(docCoverage),
+  hotspots: hotspots.ok
+    ? { scope: "vault-wide-sample", sampleLimit: 50, matchedInPath: hotspotFiles, packages: hotspots.payload?.data?.packages, warnings: hotspots.payload?.warnings }
+    : hotspots,
+  complexity: pickReport(complexity),
+  codeSimilarity: pickReport(codeSimilarity),
+};
+JS
 ```
+
+You can also join low `doc_coverage` (`path`) × filtered `hotspots` (`file`) × `complexity` (`path`) right inside that script to keep the returned JSON even smaller (apply the two-tier stdout vs. Markdown temp-file spill rule from the `rhizome` skill's code-mode reference if serialized output exceeds ~10 KB; if code mode is unavailable, run `rzm agent report --session-id "$SESSION_ID" --op <op> --path "<path>"` per report).
 
 `code_similarity` is the only embedding-dependent report. A successful response can carry a warning that no code similarity embeddings are available. When that warning is present, record `code_similarity` as skipped and preserve the warning's reason; the other three reports still stand. Empty result lists alone do not establish missing embeddings or provider configuration. Handle other report errors as failures and report the evidence gap.
 
-Optionally run vault-health for additional signal:
-
-```bash
-rzm agent vault-health --session-id "$SESSION_ID"
-```
+Optionally run vault-health for additional signal (in code mode, call `rzm.vaultHealth()` and read `stats.brokenLinkCount`, `stats`, and `trulyOrphanCount` rather than `brokenLinks.length`, which is capped by `limit`; or run `rzm agent vault-health --session-id "$SESSION_ID"`).
 
 ### Step 4 — Synthesize the findings note
 

@@ -4,7 +4,7 @@ Deliverable: the effort closed on its branch, before its pull request opens, so 
 
 ## Align
 
-Load `query-recipe run --id closure-drift-pack --input path=<effort path>` and `rzm agentic-engineering drift` for the effort. Compare delivered behavior, tests, docs, and the effort's claims against the frozen scope, judging test evidence by `docs/engineering/testing-policy.md`. Run `rzm agent validate frozen-scope-drift`; its findings are a closure gate. List findings first (missing criteria, unsupported claims, stale links, unrecorded deviations, evidence gaps) and classify each as a safe fix, needs decision, historical, pre-existing, or out of scope.
+Load `query-recipe run --id closure-drift-pack --input path=<effort path>` and `rzm agentic-engineering drift` for the effort (or compose both with `rzm.actionRun` and `rzm.queryRecipe` in one inline `rzm agent code execute <<'JS'` call). Compare delivered behavior, tests, docs, and the effort's claims against the frozen scope, judging test evidence by `docs/engineering/testing-policy.md`. Run `rzm agent validate frozen-scope-drift`; its findings are a closure gate. List findings first (missing criteria, unsupported claims, stale links, unrecorded deviations, evidence gaps) and classify each as a safe fix, needs decision, historical, pre-existing, or out of scope.
 
 <!-- rzm:skill-slot id="alignment.additional-context" mode="extension" -->
 <!-- /rzm:skill-slot -->

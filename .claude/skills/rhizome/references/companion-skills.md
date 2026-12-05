@@ -14,7 +14,7 @@ Treat the web experience and the companion skill as two surfaces over one domain
 
 - Keep the authority map and task routing in `SKILL.md`. Put workflow details in the reference for that task.
 - Open every `references/*.md` file with a one-sentence "read when…" trigger so agents load only the slice a task needs.
-- Ship `scripts/*.js` (`skill-scripts.md`) for repeated work that needs paging, joins, or deduplication. Do not write a script whose core is one GraphQL query or recipe.
+- Ship `scripts/*.js` (`skill-scripts.md`) for deterministic, repeatable work (fixed audits, strict sensitivity or audience filtering, validated mutations, bounded orientation packets, or repeated multi-page joins). Do not write a script whose core is one GraphQL query or recipe, or a catch-all inquiry dump script for open-ended questions—teach dynamic inline `rzm agent code execute <<'JS'` composition (`code-mode.md`) over recipes, semantic/filtered `ontologyQuery`, and batched `rzm.files` with compact, non-duplicated projections instead.
 - Keep repo-local or generated root names dynamic: teach agents to discover them from `ontology-query-schema` instead of freezing generated names into prose. Ship the skill with the starter whose schema it describes so both evolve together.
 
 ## Check scope, access, and freshness

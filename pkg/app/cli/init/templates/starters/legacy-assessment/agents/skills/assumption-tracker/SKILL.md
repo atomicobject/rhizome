@@ -74,14 +74,53 @@ Flag mode is done for a note when every documented claim that the code or a cite
 
 Before a client kickoff or clarification session:
 
-1. **Run the query recipe** to retrieve the first page of open action items:
+1. **Retrieve, page to completeness, filter, and group in one inline code-mode call** (see the `rhizome` skill's code-mode reference). `assessment-assumptions` caps all open action items at 100 before assumption filtering, so compose page 1 (`rzm.queryRecipe({ op: "run", id: "assessment-assumptions" })`) with continuation paging via `rzm.ontologyQuery` (preserving the recipe's fields, `done = false` filter, and `notePath` sort until `extensions.typedRoots.actionItem.hasMore` is false), filter to titles containing `#assumption`, and group by `notePath` and assumption type in JavaScript so the whole retrieval finishes in one turn and a compact payload:
    ```bash
-   rzm agent query-recipe run --id assessment-assumptions
+   rzm agent code execute --session-id "$SESSION_ID" <<'JS'
+   const first = await rzm.queryRecipe({ op: "run", id: "assessment-assumptions" });
+   if (!first.ok) return first;
+   const rows = [...(first.payload.result?.data?.actionItem ?? [])];
+   let pageInfo = first.payload.result?.extensions?.typedRoots?.actionItem;
+   const errors = [...(first.payload.result?.errors ?? [])];
+   let nextFailed;
+   while (pageInfo?.hasMore && pageInfo.nextOffset != null) {
+     let next;
+     try {
+       next = await rzm.ontologyQuery({
+         query: `query($offset: Int!) {
+           actionItem(first: 100, offset: $offset, filters: [{ field: "done", op: eq, value: "false" }], sort: [{ field: "notePath", direction: asc }]) {
+             ref { ref notePath } title done assignee { title displayName } due notePath
+           }
+         }`,
+         variables: { offset: pageInfo.nextOffset },
+       });
+     } catch (err) {
+       nextFailed = { code: err?.code, message: err?.message ?? String(err) };
+       break;
+     }
+     if (!next.ok) {
+       nextFailed = { exitCode: next.exitCode, stderr: next.stderr, diagnostic: next.diagnostic };
+       break;
+     }
+     rows.push(...(next.payload.data?.actionItem ?? []));
+     if (next.payload.errors?.length) errors.push(...next.payload.errors);
+     pageInfo = next.payload.extensions?.typedRoots?.actionItem;
+   }
+   const assumptions = rows.filter(r => r.title?.includes("#assumption"));
+   const byNote = {};
+   for (const item of assumptions) {
+     const type = item.title.match(/#assumption\/([a-z-]+)/)?.[1] ?? "other";
+     (byNote[item.notePath] ??= []).push({ type, title: item.title, assignee: item.assignee?.displayName ?? item.assignee?.title, due: item.due });
+   }
+   const complete = !nextFailed && (pageInfo ? pageInfo.status === "complete" : rows.length < 100);
+   return { complete, partial: !complete, coverage: pageInfo?.status ?? (complete ? "complete" : "unknown"), rowsRead: rows.length, assumptionCount: assumptions.length, byNote, errors, nextFailed };
+   JS
    ```
-2. **Complete retrieval, then filter.** The recipe caps all open action items at 100, before assumption filtering. Inspect `result.extensions.typedRoots.actionItem` in the recipe response. When `hasMore` is true, use the `rhizome` ontology-usage route to inspect the `ActionItem` query schema and continue the recipe's query through `ontology-query`, setting `offset` to `nextOffset`. For these continuation responses, inspect `extensions.typedRoots.actionItem`. Preserve the query's fields, filter, and sort until coverage is complete. If coverage metadata is absent and 100 rows are returned, treat the set as partial and verify continuation. Collect every page, then keep rows whose `title` contains `#assumption`. If retrieval cannot finish, label the questions as a partial draft and state the coverage gap.
-3. **Group by type and subsystem**:
+   (If code mode is unavailable, run `rzm agent query-recipe run --id assessment-assumptions` and continue paging with `ontology-query` using `nextOffset`.)
+2. **Verify completeness before drafting.** If `complete` is false, coverage metadata is absent at a 100-row boundary, or errors occurred, label the output as a partial draft and state the coverage gap. If a question needs surrounding prose from a few source notes, hydrate only those `notePath` values with batched `rzm.files({ inputs, includeContent: true, budgetChars })` instead of reading notes one by one.
+3. **Order groups by subsystem and type**:
    - Group first by subsystem (source `notePath` → the module being documented)
-   - Within each subsystem, group by assumption type tag: `business-logic` → `integration` → `schema` → `process`
+   - Within each subsystem, order by assumption type tag: `business-logic` → `integration` → `schema` → `process`
 4. **Draft the questions**: turn each "Confirm: X" item into a direct question for the technical lead or domain expert, and merge items that one answer would settle.
 5. **Order groups by meeting priority**:
    - First: `business-logic` and `integration` (highest business risk, block documentation accuracy)
