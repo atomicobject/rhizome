@@ -2,8 +2,8 @@
 // and by default only the first 50, so a scope larger than one batch needs
 // several reads with `first` set. readNodes does that and merges the answers.
 import { queryPublicGraphQLOperation } from "../src/api/client";
-import type { PublicGraphQLError, PublicGraphQLExtensions } from "../src/api/publicGraphQLTypes";
-import { recordResponse, type Truncation } from "./coverage";
+import type { PublicGraphQLError } from "../src/api/publicGraphQLTypes";
+import { recordResponse, stampGeneration, type Truncation } from "./coverage";
 import { frameGeneration } from "./generation";
 
 /** The `nodes(refs:)` maximum. */
@@ -105,16 +105,6 @@ export async function readNodes<TNode>(
     );
   }
 
-  const generation = responses.every((_, index) => generationOf(index) === generationOf(0))
-    ? generationOf(0)
-    : undefined;
-
-  const validationGeneration = responses.every(
-    (_, index) => validationGenerationOf(index) === validationGenerationOf(0),
-  )
-    ? validationGenerationOf(0)
-    : undefined;
-
   const result: ReadNodesResult<TNode> = {
     nodes: [],
     unresolved: [],
@@ -165,12 +155,22 @@ export async function readNodes<TNode>(
   }
 
   result.complete = !result.unresolved.length && !result.errors.length && !result.truncated.length;
-  const extensions: PublicGraphQLExtensions = { truncated: result.truncated };
+  recordResponse(result, { truncated: result.truncated });
 
-  if (generation !== undefined) extensions.generation = generation;
+  const distinctStamps: Array<Record<string, never>> = [];
+  const seenStamps = new Set<string>();
 
-  if (validationGeneration !== undefined) extensions.validationGeneration = validationGeneration;
-  recordResponse(result, extensions);
+  for (const response of responses) {
+    const key = `${response.extensions?.generation ?? ""}\0${response.extensions?.validationGeneration ?? ""}`;
+
+    if (seenStamps.has(key)) continue;
+    seenStamps.add(key);
+    const stamp: Record<string, never> = {};
+    recordResponse(stamp, response.extensions);
+    distinctStamps.push(stamp);
+  }
+
+  if (distinctStamps.length > 0) stampGeneration(result, distinctStamps);
 
   return result;
 }

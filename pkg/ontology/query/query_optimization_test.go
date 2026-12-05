@@ -33,6 +33,7 @@ type queryHydrationSpyStore struct {
 	metadataCalls   int
 	propertyCalls   int
 	lastProps       [][]string
+	lastPropPaths   [][]string
 	tagCalls        int
 	assessmentCalls int
 	issueFlagCalls  int
@@ -49,6 +50,7 @@ func (s *queryHydrationSpyStore) CurrentNotePropertyValues(ctx context.Context, 
 	s.mu.Lock()
 	s.propertyCalls++
 	s.lastProps = append(s.lastProps, append([]string(nil), onlyProperties...))
+	s.lastPropPaths = append(s.lastPropPaths, append([]string(nil), notePaths...))
 	s.mu.Unlock()
 	return s.Store.CurrentNotePropertyValues(ctx, notePaths, onlyProperties, sourceFilter)
 }
@@ -723,6 +725,97 @@ type Claim @node(paths: ["claims/*.md"]) {
 	require.NoError(t, os.Remove(filepath.Join(env.root, "claims/c1.md")))
 	missingRes := Execute(context.Background(), env.deps(nil), env.schema, indexedQ)
 	require.NotEmpty(t, missingRes.Errors, "unavailable fallback projection must report a field error instead of empty list")
+}
+
+// A2: Outbound subtree neighbor query with first: 1 must apply the limit before
+// hydrating target properties, avoiding loading properties for unreturned neighbors.
+func TestIndexedSectionSubtreeFirstLimitsHydratedTargets(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+type SourceDoc @node(paths: ["sources/*.md"]) {
+  summary: String
+}
+
+type SourcesSection implements Section @node(locator: EMBEDDED) {
+  sources: [SourceDoc!] @neighbors(direction: OUTBOUND, type: "SourceDoc", scope: SUBTREE)
+}
+
+type Claim @node(paths: ["claims/*.md"]) {
+  sourcesSection: SourcesSection @contains(level: H2, heading: "Sources")
+}
+`, map[string]string{
+		"sources/z.md": "---\ntype: SourceDoc\nsummary: Zulu\n---\n# Zulu\n",
+		"sources/a.md": "---\ntype: SourceDoc\nsummary: Alpha\n---\n# Alpha\n",
+		"claims/c1.md": "---\ntype: Claim\n---\n# C1\n\n## Sources\n\nFirst [[z]], then [[a]].\n",
+	})
+
+	deps := env.deps(nil)
+	spy := &queryHydrationSpyStore{Store: env.store}
+	deps.Store = spy
+
+	prepared, errs := Prepare(env.execSchema, `{ claim(first: 5) { path sourcesSection { sources(first: 1) { path frontmatter } } } }`)
+	require.Empty(t, errs)
+	res := Execute(context.Background(), deps, env.schema, prepared)
+	require.Empty(t, res.Errors)
+	rows := res.Data["claim"].([]any)
+	require.Len(t, rows, 1)
+	srcs := rows[0].(map[string]any)["sourcesSection"].(map[string]any)["sources"].([]any)
+	require.Len(t, srcs, 1)
+	require.Equal(t, "sources/z.md", srcs[0].(map[string]any)["path"])
+	require.Equal(t, [][]string{{"sources/z.md"}}, spy.lastPropPaths, "must hydrate properties only for the single retained target")
+}
+
+// C3: possibleConcreteTypes handles built-in Note/Node and intersectStrings
+// distinguishes nil (unconstrained) from empty non-nil (disjoint).
+func TestPossibleConcreteTypesNoteNodeAndIntersectStrings(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+type Alpha @node(paths: ["alpha/*.md"]) {
+  name: String
+}
+
+type Beta @node(paths: ["beta/*.md"]) {
+  name: String
+}
+`, map[string]string{
+		"alpha/a.md": "---\ntype: Alpha\nname: A\n---\n# A\n",
+	})
+	exec := &executor{schema: env.schema}
+	require.Equal(t, []string{"Alpha", "Beta"}, exec.possibleConcreteTypes("Note"))
+	require.Equal(t, []string{"Alpha", "Beta"}, exec.possibleConcreteTypes("Node"))
+	require.Equal(t, []string{"Alpha"}, intersectStrings(nil, []string{"Alpha"}))
+	require.Empty(t, intersectStrings([]string{}, []string{"Alpha"}), "disjoint non-nil empty slice must not widen back to b")
+}
+
+// Verify indexed and projected section titles agree even for punctuation-only
+// Markdown headings whose slug is empty and matches the filename stem.
+func TestIndexedPunctuationMarkdownHeadingMatchesProjectedTitle(t *testing.T) {
+	env := newCustomQueryTestEnv(t, `
+type GenericSec implements Section {
+  body: String @field
+}
+
+type Doc @node(paths: ["docs/*.md"]) {
+  sections: [GenericSec!] @contains(level: H2)
+}
+`, map[string]string{
+		"docs/---.md": "---\ntype: Doc\n---\n# Doc\n\n## ---\n\nbody:: punctuation\n",
+	})
+
+	indexedQ, errs := Prepare(env.execSchema, `{ doc(first: 5) { path sections { title body } } }`)
+	require.Empty(t, errs)
+	projectedQ, errs := Prepare(env.execSchema, `{ doc(first: 5) { path sections { level title body } } }`)
+	require.Empty(t, errs)
+
+	indexedRes := Execute(context.Background(), env.deps(nil), env.schema, indexedQ)
+	require.Empty(t, indexedRes.Errors)
+	projectedRes := Execute(context.Background(), env.deps(nil), env.schema, projectedQ)
+	require.Empty(t, projectedRes.Errors)
+
+	indexedSecs := indexedRes.Data["doc"].([]any)[0].(map[string]any)["sections"].([]any)
+	projectedSecs := projectedRes.Data["doc"].([]any)[0].(map[string]any)["sections"].([]any)
+	require.Len(t, indexedSecs, 1)
+	require.Len(t, projectedSecs, 1)
+	require.Equal(t, "---", projectedSecs[0].(map[string]any)["title"])
+	require.Equal(t, projectedSecs[0].(map[string]any)["title"], indexedSecs[0].(map[string]any)["title"])
 }
 
 // S3: Overlapping heading selectors of different section types on the same

@@ -32,7 +32,7 @@ func (r defaultSourceResolver) resolveQueryRecipeSourceWithScope(ctx context.Con
 	}
 	usesValidation := false
 	run, issues, err := queryrecipe.Run(ctx, recipes, issues, view.SourceSpec.QueryRecipe, inputs, nil, r.opts.ExecSchema, func(ctx context.Context, prepared *ontologyquery.PreparedQuery) (ontologyquery.Result, error) {
-		usesValidation = ontologyquery.OperationUsesValidation(prepared)
+		usesValidation = usesValidation || ontologyquery.OperationUsesValidation(prepared)
 		engine, err := queryengine.New(r.opts.Schema, r.opts.ExecSchema, r.opts.QueryDeps)
 		if err != nil {
 			return ontologyquery.Result{}, err

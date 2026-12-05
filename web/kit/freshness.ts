@@ -25,6 +25,7 @@ import {
   publishVaultEvent,
   type VaultEvent,
 } from "../src/query/vaultEvents";
+import { inspectResponseValidationGeneration } from "./coverage";
 import {
   EVENT_COALESCE_MS,
   EVENT_MAX_WAIT_MS,
@@ -76,7 +77,11 @@ const isValidationQuery = (query: Query) => startsWith(query, kitQueryKeys.valid
 const isDisplayGroupsQuery = (query: Query) => startsWith(query, kitQueryKeys.displayGroups());
 
 /** Refresh the queries each event class makes stale, in one invalidation. */
-export function invalidateEventClasses(queryClient: QueryClient, classes: ReadonlySet<EventClass>) {
+export function invalidateEventClasses(
+  queryClient: QueryClient,
+  classes: ReadonlySet<EventClass>,
+  includeValidationStamped = false,
+) {
   if (classes.has("everything")) {
     void queryClient.invalidateQueries();
 
@@ -99,7 +104,13 @@ export function invalidateEventClasses(queryClient: QueryClient, classes: Readon
 
       if (isSchemaQuery(query)) return schema;
 
-      return data || (validation && isDisplayGroupsQuery(query));
+      if (data || (validation && isDisplayGroupsQuery(query))) return true;
+
+      if (!validation || !includeValidationStamped) return false;
+
+      const valState = inspectResponseValidationGeneration(query.state.data);
+
+      return valState.value !== undefined || valState.conflict;
     },
   });
 }
@@ -176,6 +187,7 @@ export function connectFreshness(queryClient: QueryClient, options: FreshnessOpt
     options.origin === "bundled" || options.folder == null ? null : normalizeFolder(options.folder);
 
   const pending = new Set<EventClass>();
+  let forceValidationStamped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let burstStart: number | undefined;
 
@@ -183,8 +195,10 @@ export function connectFreshness(queryClient: QueryClient, options: FreshnessOpt
     timer = undefined;
     burstStart = undefined;
     const classes = new Set(pending);
+    const shouldForceValidation = forceValidationStamped;
     pending.clear();
-    invalidateEventClasses(queryClient, classes);
+    forceValidationStamped = false;
+    invalidateEventClasses(queryClient, classes, shouldForceValidation);
   };
 
   const schedule = () => {
@@ -221,8 +235,11 @@ export function connectFreshness(queryClient: QueryClient, options: FreshnessOpt
 
       const namedValidation = eventValidationGeneration(message);
 
-      if (namedValidation !== undefined && namedValidation !== generation.currentValidation())
+      if (namedValidation !== undefined && namedValidation !== generation.currentValidation()) {
         generation.setValidation(namedValidation);
+      } else {
+        forceValidationStamped = true;
+      }
 
       pending.add(kind);
       schedule();
@@ -245,7 +262,11 @@ export function connectFreshness(queryClient: QueryClient, options: FreshnessOpt
   };
 
   const stop = options.hosted
-    ? listenToHost(handle, (named) => generation.set(named))
+    ? listenToHost(handle, (named, namedValidation) => {
+        generation.set(named);
+
+        if (namedValidation !== undefined) generation.setValidation(namedValidation);
+      })
     : listenToStream(handle);
 
   return () => {
@@ -257,7 +278,7 @@ export function connectFreshness(queryClient: QueryClient, options: FreshnessOpt
 
 function listenToHost(
   handle: (event: FreshnessEvent) => void,
-  adopt: (generation: string) => void,
+  adopt: (generation: string, validationGeneration?: string) => void,
 ) {
   const onMessage = ({ origin, source, data }: MessageEvent) => {
     if (origin !== window.location.origin || source !== window.parent || !isJsonObject(data))
@@ -265,7 +286,10 @@ function listenToHost(
 
     // After the host's stream reconnects it posts the generation it read.
     if (data.type === GENERATION_MESSAGE && isString(data.generation)) {
-      adopt(data.generation);
+      adopt(
+        data.generation,
+        isString(data.validationGeneration) ? data.validationGeneration : undefined,
+      );
 
       return;
     }

@@ -59,29 +59,29 @@ func (s *Server) indexGeneration(ctx context.Context) (string, bool) {
 }
 
 // ValidationGeneration returns the opaque validation generation token
-// `<valSeq>-<runGen>-<publishedGen>` (SPEC-0136 R4). Two values are compared
-// for equality only.
+// (SPEC-0136 R4). Two values are compared for equality only.
 func (s *Server) ValidationGeneration(ctx context.Context) string {
 	generation, _ := s.validationGenerationToken(ctx)
 	return generation
 }
 
 // validationGenerationToken combines this process's validation write sequence
-// with validation_state's run and published generations, so in-process and
-// cross-process runs, snapshot publications, and invalidations are all
-// witnessed. Reads are not cacheable while a validation write is open or when
-// the store counters cannot be read.
+// with validation_state's persisted revision (run generation, published
+// generation, status, finished_at, and error/result digest), so in-process and
+// cross-process runs, error transitions, snapshot publications, and
+// invalidations are all witnessed. Reads are not cacheable while a validation
+// write is open or when the store state cannot be read.
 func (s *Server) validationGenerationToken(ctx context.Context) (string, bool) {
 	sequence := semdb.ValidationWriteSequence()
 	store := s.runtime.Intel()
 	if store == nil {
 		return fmt.Sprintf("%x-0-0", sequence), !semdb.ValidationWritesOpen(sequence)
 	}
-	runGen, publishedGen, err := store.ValidationGenerations(ctx)
+	rev, err := store.ValidationStateRevision(ctx)
 	if err != nil {
 		return fmt.Sprintf("%x-unwitnessed", sequence), false
 	}
-	return fmt.Sprintf("%x-%d-%d", sequence, runGen, publishedGen), !semdb.ValidationWritesOpen(sequence)
+	return fmt.Sprintf("%x-%s", sequence, rev), !semdb.ValidationWritesOpen(sequence)
 }
 
 // writesGeneration combines this process's write sequence with the store's

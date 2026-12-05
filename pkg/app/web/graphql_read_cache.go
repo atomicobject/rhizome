@@ -335,10 +335,22 @@ func selectionReadsNoteFiles(schema *ontoschema.Schema, doc *ast.QueryDocument, 
 		}
 		if authored := authoredGraphQLField(schema, field); authored != nil {
 			if authored.Kind == ontoschema.FieldKindSection {
+				// Index-backed Markdown section resolution only runs under a
+				// concrete Note object (never under EmbeddedNode roots or
+				// direct node(ref:) section targets, which project from disk).
+				if field.ObjectDefinition == nil || field.ObjectDefinition.Kind != ast.Object || !isNoteDefinition(field.ObjectDefinition) {
+					reads = true
+					return
+				}
 				if !ontologyquery.SectionSelectionReadsIndexOnly(schema, doc, field.ObjectDefinition, field) {
 					reads = true
 					return
 				}
+				sectionType := schema.Types[authored.TypeName]
+				if sectionSelectionTargetsReadNoteFiles(schema, doc, sectionType, field.SelectionSet) {
+					reads = true
+				}
+				return
 			} else if !authoredFieldIndexed(schema, field.ObjectDefinition, authored) {
 				reads = true
 				return
@@ -348,6 +360,43 @@ func selectionReadsNoteFiles(schema *ontoschema.Schema, doc *ast.QueryDocument, 
 			return
 		}
 		reads = selectionReadsNoteFiles(schema, doc, field.SelectionSet)
+	})
+	return reads
+}
+
+// sectionSelectionTargetsReadNoteFiles walks an already-verified index-only
+// Markdown section selection and checks whether any nested @link/@neighbors
+// target note selections (or nested index-only sections) read note files.
+func sectionSelectionTargetsReadNoteFiles(schema *ontoschema.Schema, doc *ast.QueryDocument, sectionType *ontoschema.NoteType, set ast.SelectionSet) bool {
+	if schema == nil || sectionType == nil || len(set) == 0 {
+		return false
+	}
+	reads := false
+	visitGraphQLFields(doc, set, func(field *ast.Field) {
+		if reads {
+			return
+		}
+		sf := sectionType.ByName[field.Name]
+		if sf == nil {
+			// Built-in section fields (ref, title, updatedAt, etc.) were already
+			// verified by SectionSelectionReadsIndexOnly; ref subfields stay indexed.
+			if field.Name == "ref" && selectionReadsNoteFiles(schema, doc, field.SelectionSet) {
+				reads = true
+			}
+			return
+		}
+		switch sf.Kind {
+		case ontoschema.FieldKindSection:
+			if childType := schema.Types[sf.TypeName]; childType != nil {
+				if sectionSelectionTargetsReadNoteFiles(schema, doc, childType, field.SelectionSet) {
+					reads = true
+				}
+			}
+		case ontoschema.FieldKindLink, ontoschema.FieldKindNeighbor:
+			if selectionReadsNoteFiles(schema, doc, field.SelectionSet) {
+				reads = true
+			}
+		}
 	})
 	return reads
 }
@@ -392,21 +441,13 @@ func authoredFieldIndexed(schema *ontoschema.Schema, parent *ast.Definition, fie
 		_, ok := ontoschema.FieldQueryCapabilityForField(schema, field)
 		return ok
 	case ontoschema.FieldKindSection:
-		return field.EmbeddedSourceShape == "" || field.EmbeddedSourceShape == ontoschema.EmbeddedSourceShapeSection
+		return false
 	case ontoschema.FieldKindNeighbor, ontoschema.FieldKindReverse:
 		if parent == nil || parent.Kind != ast.Object || schema == nil {
 			return false
 		}
-		noteType := schema.Types[parent.Name]
-		if noteType == nil {
-			return false
-		}
 		if isNoteDefinition(parent) {
 			return ontologyquery.NoteRelationReadsIndexOnly(schema, field)
-		}
-		if field.Kind == ontoschema.FieldKindNeighbor &&
-			(noteType.Role == ontoschema.TypeRoleSection || noteType.Role == ontoschema.TypeRoleEmbeddedNode) {
-			return field.Scope != ontoschema.NeighborScopeSubtree || field.Direction == ontoschema.NeighborDirectionOutbound
 		}
 		return false
 	}

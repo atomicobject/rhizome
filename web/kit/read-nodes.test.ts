@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { isString } from "../src/api/parse";
 import { graphQLRequestBody, jsonReply, withFakeFetch } from "../src/test/fakeFetch";
+import { inspectResponseValidationGeneration } from "./coverage";
 import { responseGeneration, responseValidationGeneration, truncation } from "./index";
 import { frameGeneration } from "./generation";
 import { NODES_BATCH_MAX, readNodes } from "./read-nodes";
@@ -167,6 +168,25 @@ describe("readNodes", () => {
 
     expect(responseGeneration(result)).toBe("G7");
     expect(responseValidationGeneration(result)).toBe("V3");
+    frameGeneration.stop();
+  });
+
+  it("marks validationGeneration conflict when multi-batch reads remain torn", async () => {
+    let call = 0;
+
+    serve(() => {
+      call += 1;
+
+      return { generation: "G7", validationGeneration: call === 1 ? "V1" : "V2" };
+    });
+    const result = await readNodes<{ path: string }>(refs(201), "... on Note { path }");
+
+    expect(responseGeneration(result)).toBe("G7");
+    expect(responseValidationGeneration(result)).toBeUndefined();
+    expect(inspectResponseValidationGeneration(result)).toEqual({
+      value: undefined,
+      conflict: true,
+    });
     frameGeneration.stop();
   });
 });

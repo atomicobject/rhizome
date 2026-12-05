@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"fmt"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"strings"
 	"time"
@@ -61,6 +63,31 @@ func (s *Store) ValidationGenerations(ctx context.Context) (runGen, publishedGen
 		return 0, 0, nil
 	}
 	return runGen, publishedGen, err
+}
+
+// ValidationStateRevision reads all observable validation_state lifecycle
+// fields in one primary-key scan so cross-process transitions (including
+// SetValidationError and SetValidationResult, which update status/error/result
+// without incrementing generation) produce a distinct persisted revision.
+func (s *Store) ValidationStateRevision(ctx context.Context) (string, error) {
+	var (
+		runGen, publishedGen, finishedAt int64
+		status, errText, resultJSON      string
+	)
+	err := s.db.QueryRowContext(ctx, `
+		SELECT generation, published_generation, COALESCE(status, ''), COALESCE(finished_at, 0),
+			COALESCE(error, ''), COALESCE(result_json, '')
+		FROM validation_state
+		WHERE id = 1
+	`).Scan(&runGen, &publishedGen, &status, &finishedAt, &errText, &resultJSON)
+	if err == sql.ErrNoRows {
+		return "0-0-never_ran-0", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(errText + "\x00" + resultJSON))
+	return fmt.Sprintf("%d-%d-%s-%d-%x", runGen, publishedGen, status, finishedAt, sum[:8]), nil
 }
 
 func (s *Store) GetValidationState(ctx context.Context) (ValidationState, error) {

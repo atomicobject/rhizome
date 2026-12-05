@@ -1091,8 +1091,10 @@ export interface components {
       values: components["schemas"]["ViewPreferenceValues"];
     };
     StatusResponse: {
-      /** @description The opaque index generation `epoch.writes.schema.views.validation.config`, compared for equality only (SPEC-0136 R4). */
+      /** @description The opaque index generation `epoch.writes.schema.views.config`, compared for equality only (SPEC-0136 R4). */
       generation: string;
+      /** @description The opaque validation generation, compared for equality only (SPEC-0136 R4). */
+      validationGeneration?: string;
       vaultName: string;
       vaultPath: string;
       indexPath?: string;
@@ -1190,7 +1192,7 @@ export interface components {
       };
       queryRecipes: {
         available: boolean;
-        /** @description The opaque index generation (SPEC-0136 R4), `epoch.writes.schema.views.validation.config`; compare for equality only. Before SPEC-0136 it was an RFC3339 timestamp. */
+        /** @description The opaque index generation (SPEC-0136 R4), `epoch.writes.schema.views.config`; compare for equality only. Before SPEC-0136 it was an RFC3339 timestamp. */
         generation?: string;
         count: number;
         issues: number;
@@ -1215,7 +1217,7 @@ export interface components {
       };
       index: {
         available: boolean;
-        /** @description The opaque index generation (SPEC-0136 R4), `epoch.writes.schema.views.validation.config`; compare for equality only. Before SPEC-0136 it was an RFC3339 timestamp. */
+        /** @description The opaque index generation (SPEC-0136 R4), `epoch.writes.schema.views.config`; compare for equality only. Before SPEC-0136 it was an RFC3339 timestamp. */
         generation?: string;
       };
       providers: {

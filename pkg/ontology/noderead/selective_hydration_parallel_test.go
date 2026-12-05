@@ -352,3 +352,48 @@ type Doc @node(paths: ["docs/*.md"]) {
 		require.Greater(t, reader.reads.Load(), before, "post-invalidation Projections must rebuild instead of reusing stale in-flight entries")
 	})
 }
+
+func TestOnlyPropertiesUpgradeDoesNotDuplicateOrLoseSectionSummaryCatalogField(t *testing.T) {
+	ctx := context.Background()
+	vault, store, _ := buildFixture(t, `
+type SummarySection implements Section {
+  body: String @field
+}
+
+type Item @node(paths: ["items/*.md"]) {
+  status: String
+  summary: SummarySection @contains(level: H2, heading: "Summary") @display(role: SUMMARY)
+}
+`, "---\ntype: Item\nstatus: active\n---\n\n# Seed\n\n## Summary\n\nSeed summary text.\n")
+	writeFixtureNote(t, vault.Path, "items/a.md", "---\ntype: Item\nstatus: open\n---\n\n# Alpha\n\n## Summary\n\nAlpha summary text.\n")
+
+	runtime, err := ontologytest.Publish(ctx, testkit.NoteMetadataIndexer(t), vault, &obsidian.Note{}, store)
+	require.NoError(t, err)
+
+	scope := NewService(vault, &obsidian.Note{}, store, runtime.Schema).NewScope(ScopeOptions{})
+	refA := ontology.NodeRef{NotePath: "items/a.md", Kind: ontology.NodeKindNote}
+
+	// Pass 1: hydrate summary catalog field first.
+	recs, err := scope.Hydrate(ctx, []ontology.NodeRef{refA}, HydrateOptions{
+		Profile:    HydrateSummary,
+		NoteFields: &NoteHydrateFields{NeedMetadata: true, NeedTypes: true, CatalogFields: []string{"summary"}},
+	})
+	require.NoError(t, err)
+	require.Len(t, recs, 1)
+	require.Equal(t, []string{"Alpha summary text."}, recs[0].InlineProps["summary"])
+
+	// Pass 2: upgrade with OnlyProperties including "status" and "summary";
+	// existing status must not duplicate and section-summary catalog value must survive.
+	recs, err = scope.Hydrate(ctx, []ontology.NodeRef{refA}, HydrateOptions{
+		Profile: HydrateSummary,
+		NoteFields: &NoteHydrateFields{
+			NeedMetadata:   true,
+			NeedTypes:      true,
+			OnlyProperties: []string{"status", "summary"},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, recs, 1)
+	require.Equal(t, "open", recs[0].Frontmatter["status"])
+	require.Equal(t, []string{"Alpha summary text."}, recs[0].InlineProps["summary"])
+}

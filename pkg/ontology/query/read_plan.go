@@ -331,6 +331,16 @@ func (e *executor) possibleConcreteTypes(typeName string) []string {
 		sort.Strings(out)
 		return out
 	}
+	if typeName == "Node" {
+		out := make([]string, 0, len(e.schema.Types))
+		for name, typ := range e.schema.Types {
+			if typ != nil {
+				out = append(out, name)
+			}
+		}
+		sort.Strings(out)
+		return out
+	}
 	if _, ok := e.schema.Interfaces[typeName]; ok {
 		out := make([]string, 0)
 		for name := range e.schema.Types {
@@ -341,12 +351,25 @@ func (e *executor) possibleConcreteTypes(typeName string) []string {
 		sort.Strings(out)
 		return out
 	}
+	if typeName == "Note" {
+		out := make([]string, 0, len(e.schema.Types))
+		for name, typ := range e.schema.Types {
+			if typ != nil && typ.Role != ontoschema.TypeRoleEmbeddedNode {
+				out = append(out, name)
+			}
+		}
+		sort.Strings(out)
+		return out
+	}
 	return []string{typeName}
 }
 
 func intersectStrings(a, b []string) []string {
-	if len(a) == 0 {
+	if a == nil {
 		return cloneStrings(b)
+	}
+	if len(a) == 0 {
+		return []string{}
 	}
 	allowed := make(map[string]struct{}, len(b))
 	for _, value := range b {

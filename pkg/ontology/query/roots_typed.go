@@ -10,6 +10,7 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology/noderead"
 	"github.com/atomicobject/rhizome/pkg/ontology/pushdown"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
+	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/vektah/gqlparser/v2/ast"
 )
 
@@ -195,14 +196,26 @@ func (e *executor) indexedRootTypedNotes(ctx context.Context, typeName string, a
 			candidateBound = true
 		}
 		pathsList := make([]string, 0, len(result.Items))
+		typeByPath := make(map[string]string, len(result.Items))
+		seedTypes := make(map[string]semdb.OntologyNoteTypeRow, len(result.Items))
 		for _, item := range result.Items {
 			if strings.TrimSpace(item.NotePath) != "" {
 				pathsList = append(pathsList, item.NotePath)
+				if resolvedType := strings.TrimSpace(item.ResolvedType); resolvedType != "" {
+					typeByPath[item.NotePath] = resolvedType
+					seedTypes[item.NotePath] = semdb.OntologyNoteTypeRow{NotePath: item.NotePath, TypeName: resolvedType}
+				}
 			}
 		}
+		e.loaders.seedNoteTypes(seedTypes)
 		records, err := e.loaders.recordsForPathsWithFields(ctx, pathsList, needs)
 		if err != nil {
 			return rootPage[*noteRecord]{}, err
+		}
+		for _, record := range records {
+			if record.TypeName == "" {
+				record.TypeName = typeByPath[record.Path]
+			}
 		}
 		records, err = e.applyNoteRootConstraints(ctx, records, map[string]any{
 			"filters": residualFilters,

@@ -284,18 +284,19 @@ func (e *executor) collectSectionIndexPlan(sectionType *ontoschema.NoteType, set
 func (e *executor) sectionRecordFromCatalogSectionRow(note *noteRecord, entry catalogNodeEntry) *sectionRecord {
 	row := entry.row
 	ref := entry.ref
+	title := row.Title
 	return &sectionRecord{
 		Node: &ontology.SectionNode{
 			ID:        ref.NodeID,
 			NotePath:  ref.NotePath,
-			Title:     row.Title,
+			Title:     title,
 			BlockID:   row.BlockID,
 			StartByte: int(row.StartByte),
 			EndByte:   int(row.EndByte),
 		},
 		Note:                note,
 		TypeName:            row.TypeName,
-		catalogTitle:        row.Title,
+		catalogTitle:        title,
 		catalogRef:          ref,
 		catalogNodeID:       row.NodeID,
 		PropertyCase:        e.propertyCaseForType(note.TypeName),
@@ -360,7 +361,7 @@ func sectionSubtreeEdgeKey(ref ontology.NodeRef, relationName string) string {
 	return noderead.RefIdentityKey(ref) + "\x00" + relationName
 }
 
-func (e *executor) prefetchSectionSubtreeOutboundEdges(ctx context.Context, sectionRefs []ontology.NodeRef, field *ontoschema.Field, targetSet ast.SelectionSet) error {
+func (e *executor) prefetchSectionSubtreeOutboundEdges(ctx context.Context, sectionRefs []ontology.NodeRef, field *ontoschema.Field, targetSet ast.SelectionSet, first int) error {
 	if e == nil || field == nil || len(sectionRefs) == 0 {
 		return nil
 	}
@@ -412,11 +413,24 @@ func (e *executor) prefetchSectionSubtreeOutboundEdges(ctx context.Context, sect
 		rows := make([]semdb.OntologyEdgeRow, 0, len(source.Edges))
 		for _, edge := range source.Edges {
 			rows = append(rows, edge.Edge)
-			dst := strings.TrimSpace(edge.Edge.DstPath)
+		}
+		deduped := dedupeOntologyEdgeRows(rows)
+		e.sectionSubtreeEdges[key] = deduped
+		hydrateRows := deduped
+		if first > 0 {
+			if ordered, ok := orderSectionNeighborRows(deduped); ok {
+				hydrateRows = e.firstEdgeRows(ordered, field.TypeName, first)
+			} else {
+				// Lacks occurrences_json; resolver will fall back to projection.
+				continue
+			}
+		}
+		for _, row := range hydrateRows {
+			dst := strings.TrimSpace(row.DstPath)
 			if dst == "" {
 				continue
 			}
-			if dstType := strings.TrimSpace(edge.Edge.DstType); dstType != "" {
+			if dstType := strings.TrimSpace(row.DstType); dstType != "" {
 				seedTypes[dst] = semdb.OntologyNoteTypeRow{NotePath: dst, TypeName: dstType}
 			}
 			if _, dup := seenTargets[dst]; !dup {
@@ -424,7 +438,6 @@ func (e *executor) prefetchSectionSubtreeOutboundEdges(ctx context.Context, sect
 				targetPaths = append(targetPaths, dst)
 			}
 		}
-		e.sectionSubtreeEdges[key] = dedupeOntologyEdgeRows(rows)
 	}
 	if len(targetPaths) == 0 {
 		return nil
@@ -451,7 +464,7 @@ func (e *executor) indexedSectionSubtreeOutboundRecords(ctx context.Context, nod
 	ref := e.sectionNodeRef(node)
 	key := sectionSubtreeEdgeKey(ref, field.Name)
 	if !e.sectionSubtreeKnown[key] {
-		if err := e.prefetchSectionSubtreeOutboundEdges(ctx, []ontology.NodeRef{ref}, field, set); err != nil {
+		if err := e.prefetchSectionSubtreeOutboundEdges(ctx, []ontology.NodeRef{ref}, field, set, first); err != nil {
 			return nil, false, err
 		}
 	}

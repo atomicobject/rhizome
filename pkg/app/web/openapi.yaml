@@ -1949,8 +1949,12 @@ components:
         generation:
           type: string
           description: >-
-            The opaque index generation `epoch.writes.schema.views.validation.config`,
+            The opaque index generation `epoch.writes.schema.views.config`,
             compared for equality only (SPEC-0136 R4).
+        validationGeneration:
+          type: string
+          description: >-
+            The opaque validation generation, compared for equality only (SPEC-0136 R4).
         vaultName: { type: string }
         vaultPath: { type: string }
         indexPath: { type: string }
@@ -2099,7 +2103,7 @@ components:
             available: { type: boolean }
             generation:
               type: string
-              description: The opaque index generation (SPEC-0136 R4), `epoch.writes.schema.views.validation.config`; compare for equality only. Before SPEC-0136 it was an RFC3339 timestamp.
+              description: The opaque index generation (SPEC-0136 R4), `epoch.writes.schema.views.config`; compare for equality only. Before SPEC-0136 it was an RFC3339 timestamp.
             count: { type: integer }
             issues: { type: integer }
             endpoints:
@@ -2138,7 +2142,7 @@ components:
             available: { type: boolean }
             generation:
               type: string
-              description: The opaque index generation (SPEC-0136 R4), `epoch.writes.schema.views.validation.config`; compare for equality only. Before SPEC-0136 it was an RFC3339 timestamp.
+              description: The opaque index generation (SPEC-0136 R4), `epoch.writes.schema.views.config`; compare for equality only. Before SPEC-0136 it was an RFC3339 timestamp.
         providers:
           type: object
           required: [embeddings, codeIndex]

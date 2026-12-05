@@ -45,7 +45,11 @@ export function useExperienceLayer() {
 const fetchInvocation = async (showing: ExperienceShowing) =>
   getViewInvocation(showing.viewId, showing.context, { preferenceSlot: showing.preferenceSlot });
 
-const fetchGeneration = async () => (await getStatus()).generation;
+const fetchGeneration = async () => {
+  const status = await getStatus();
+
+  return { generation: status.generation, validationGeneration: status.validationGeneration };
+};
 
 /** The store a window's experience frames and sidebar panel frames share. */
 export const newExperienceFrames = () => new ExperienceFrames({ fetchInvocation, fetchGeneration });

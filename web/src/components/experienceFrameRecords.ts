@@ -282,5 +282,5 @@ export function frameView(frame: Frame): FrameView {
 export function codeGeneration(generation: string | undefined) {
   const parts = generation?.split(".");
 
-  return parts?.length === 6 ? `${parts[0]}.${parts[3]}` : undefined;
+  return parts?.length === 5 ? `${parts[0]}.${parts[3]}` : undefined;
 }

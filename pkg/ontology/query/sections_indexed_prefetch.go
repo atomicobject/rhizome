@@ -128,6 +128,8 @@ func (e *executor) prefetchSectionsForNoteList(ctx context.Context, records []*n
 				field     *ontoschema.Field
 				refs      []ontology.NodeRef
 				targetSet ast.SelectionSet
+				first     int
+				unbounded bool
 			}
 			subtreeBatches := make(map[subtreeBatchKey]*subtreeBatch)
 			subtreeBatchOrder := make([]subtreeBatchKey, 0)
@@ -157,16 +159,25 @@ func (e *executor) prefetchSectionsForNoteList(ctx context.Context, records []*n
 								relationName: sub.schemaField.Name,
 								targetType:   sub.schemaField.TypeName,
 							}
+							selFirst := e.relationFirst(sub.gqlField)
 							batch, ok := subtreeBatches[bKey]
 							if !ok {
 								batch = &subtreeBatch{
 									field:     sub.schemaField,
 									targetSet: append(ast.SelectionSet(nil), sub.gqlField.SelectionSet...),
+									first:     selFirst,
+									unbounded: selFirst <= 0,
 								}
 								subtreeBatches[bKey] = batch
 								subtreeBatchOrder = append(subtreeBatchOrder, bKey)
 							} else {
 								batch.targetSet = append(batch.targetSet, sub.gqlField.SelectionSet...)
+								if selFirst <= 0 {
+									batch.unbounded = true
+									batch.first = 0
+								} else if !batch.unbounded && selFirst > batch.first {
+									batch.first = selFirst
+								}
 							}
 							batch.refs = append(batch.refs, ref)
 						}
@@ -222,7 +233,11 @@ func (e *executor) prefetchSectionsForNoteList(ctx context.Context, records []*n
 
 			for _, bKey := range subtreeBatchOrder {
 				batch := subtreeBatches[bKey]
-				_ = e.prefetchSectionSubtreeOutboundEdges(ctx, batch.refs, batch.field, batch.targetSet)
+				limit := batch.first
+				if batch.unbounded {
+					limit = 0
+				}
+				_ = e.prefetchSectionSubtreeOutboundEdges(ctx, batch.refs, batch.field, batch.targetSet, limit)
 			}
 
 			for _, batch := range linkBatches {

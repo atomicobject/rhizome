@@ -82,9 +82,14 @@ export const RETAINED_FRAMES = 3;
  */
 export const SUSPEND_GRACE_MS = 250;
 
+type GenerationSnapshot =
+  | string
+  | { generation?: string; validationGeneration?: string }
+  | undefined;
+
 type Options = {
   fetchInvocation: (showing: ExperienceShowing) => Promise<Invocation>;
-  fetchGeneration: () => Promise<string | undefined>;
+  fetchGeneration: () => Promise<GenerationSnapshot>;
 };
 
 export class ExperienceFrames {
@@ -491,7 +496,14 @@ export class ExperienceFrames {
   // Events missed during the outage are not replayed, so every frame learns
   // the current generation from the status API.
   private async reconnected() {
-    const generation = await this.options.fetchGeneration().catch(() => undefined);
+    const snapshot = await this.options.fetchGeneration().catch(() => undefined);
+
+    if (snapshot === undefined) return;
+    const generation = isString(snapshot) ? snapshot : snapshot.generation;
+
+    const validationGeneration = isString(snapshot) ? undefined : snapshot.validationGeneration;
+
+    if (validationGeneration !== undefined) this.validationGeneration = validationGeneration;
 
     if (generation === undefined) return;
     this.generation = generation;
@@ -499,7 +511,12 @@ export class ExperienceFrames {
     for (const frame of Array.from(this.frames.values())) {
       if (!frame.bundled && frame.codeGeneration !== codeGeneration(generation))
         this.rebuild(frame);
-      else if (!frame.suspended) this.post(frame, { type: GENERATION_MESSAGE, generation });
+      else if (!frame.suspended) {
+        const message: HostMessage = { type: GENERATION_MESSAGE, generation };
+
+        if (validationGeneration !== undefined) message.validationGeneration = validationGeneration;
+        this.post(frame, message);
+      }
     }
   }
 

@@ -40,7 +40,7 @@ func (e *executor) resolveSectionStructuralField(ctx context.Context, node *sect
 	// and batch-hydrate targets with selective needs, while still preserving
 	// exact link_target_missing and wrong_target_type warnings.
 	var indexedRows []readmodel.FieldValueRow
-	if node.indexedFieldsLoaded {
+	if node.indexedFieldsLoaded && (e.deps.ReadOverlay == nil || e.deps.ReadOverlay.Empty()) {
 		indexedRows = node.indexedFields[strings.ToLower(strings.TrimSpace(field.Name))]
 	}
 	resolvedPaths := make([]string, len(values))

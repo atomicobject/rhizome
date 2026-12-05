@@ -268,4 +268,4 @@ export type HostMessage =
   | { type: typeof SUSPEND_MESSAGE }
   | { type: typeof RESUME_MESSAGE; generation?: string; validationGeneration?: string }
   | { type: typeof CLOSE_PAGE_MESSAGE; tabId: string }
-  | { type: typeof GENERATION_MESSAGE; generation: string };
+  | { type: typeof GENERATION_MESSAGE; generation: string; validationGeneration?: string };

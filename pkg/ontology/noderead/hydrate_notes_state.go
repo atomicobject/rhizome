@@ -3,6 +3,8 @@ package noderead
 import (
 	"sort"
 	"strings"
+
+	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
 
 type noteHydrateState struct {
@@ -165,4 +167,53 @@ func normalizeLowerUnique(values []string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+func applyNotePropertyRows(recordsByPath map[string]NodeRecord, propRows []semdb.NotePropertyValueRow, wantedByPath map[string]map[string]bool) {
+	frontmatterLists := make(map[string]map[string][]semdb.NotePropertyValueRow)
+	for _, row := range propRows {
+		record, ok := recordsByPath[row.NotePath]
+		if !ok {
+			continue
+		}
+		if wantedByPath != nil {
+			wanted := wantedByPath[row.NotePath]
+			if !wanted[strings.ToLower(strings.TrimSpace(row.PropertyName))] {
+				continue
+			}
+		}
+		switch row.Source {
+		case semdb.NotePropertySourceInline:
+			record.InlineProps[row.PropertyName] = append(record.InlineProps[row.PropertyName], row.ValueText)
+		default:
+			if row.IsList {
+				if frontmatterLists[row.NotePath] == nil {
+					frontmatterLists[row.NotePath] = make(map[string][]semdb.NotePropertyValueRow)
+				}
+				frontmatterLists[row.NotePath][row.PropertyName] = append(frontmatterLists[row.NotePath][row.PropertyName], row)
+				recordsByPath[row.NotePath] = record
+				continue
+			}
+			record.Frontmatter[row.PropertyName] = propertyValue(row)
+		}
+		recordsByPath[row.NotePath] = record
+	}
+	for path, byName := range frontmatterLists {
+		record, ok := recordsByPath[path]
+		if !ok {
+			continue
+		}
+		for name, rows := range byName {
+			sort.Slice(rows, func(i, j int) bool { return rows[i].ListOrdinal < rows[j].ListOrdinal })
+			values := make([]any, 0, len(rows))
+			for _, row := range rows {
+				if semdb.IsEmptyListSentinel(row) {
+					continue
+				}
+				values = append(values, propertyValue(row))
+			}
+			record.Frontmatter[name] = values
+		}
+		recordsByPath[path] = record
+	}
 }

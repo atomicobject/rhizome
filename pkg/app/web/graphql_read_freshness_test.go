@@ -516,3 +516,90 @@ variants:
 	require.NotEqual(t, "stale-val-gen-v1", res.valGen, "caller must not receive older joined validation generation")
 	require.NotContains(t, string(res.body), `"stale":true`, "caller must rerun to get fresh validation-dependent view data")
 }
+
+// A1 / C5: Cross-process validation_state transitions (such as SetValidationError
+// moving status from running -> error without incrementing generation or
+// published_generation or this process's validationWriteSequence) must move
+// ValidationGeneration and invalidate cached `{ validation { status error } }` reads.
+func TestCrossProcessValidationErrorInvalidatesCachedValidationRead(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	ctx := t.Context()
+
+	// Seed a running validation_state row directly on a separate DB handle
+	// (simulating another OS process writing without moving ValidationWriteSequence).
+	extDB := openFixtureDB(t, fixture, sqliteutil.TxLockImmediate)
+	_, err := extDB.ExecContext(ctx, `
+		INSERT INTO validation_state (id, status, result_json, error, generation, published_generation, started_at, finished_at, duration_ms)
+		VALUES (1, 'running', '', '', 7, 0, 100, 0, 0)
+		ON CONFLICT(id) DO UPDATE SET status='running', result_json='', error='', generation=7, finished_at=0
+	`)
+	require.NoError(t, err)
+
+	valQuery := `{ validation { status error } }`
+	seqBefore := semdb.ValidationWriteSequence()
+	valGenBefore := srv.ValidationGeneration(ctx)
+
+	first := replyData(t, postGraphQL(t, srv, map[string]any{"query": valQuery}))
+	firstVal := first["validation"].(map[string]any)
+	require.Equal(t, "running", firstVal["status"])
+
+	// External process transitions status to 'error' with an error message,
+	// leaving generation=7 and published_generation=0 unchanged.
+	_, err = extDB.ExecContext(ctx, `
+		UPDATE validation_state SET status = 'error', error = 'external crash', finished_at = 200 WHERE id = 1
+	`)
+	require.NoError(t, err)
+	require.Equal(t, seqBefore, semdb.ValidationWriteSequence(), "external write must not move in-process sequence")
+
+	valGenAfter := srv.ValidationGeneration(ctx)
+	require.NotEqual(t, valGenBefore, valGenAfter, "persisted validation revision must change on external error transition")
+
+	second := replyData(t, postGraphQL(t, srv, map[string]any{"query": valQuery}))
+	secondVal := second["validation"].(map[string]any)
+	require.Equal(t, "error", secondVal["status"])
+	require.Equal(t, "external crash", secondVal["error"])
+}
+
+// C2: Index-only Markdown section cache admission must still bypass the cache
+// when a nested target selection reads note files (e.g. content) or when a
+// section/neighbor field is selected under an EmbeddedNode typed root.
+func TestSectionReadCacheBypassesNoteFileTargetsAndEmbeddedSectionNeighbors(t *testing.T) {
+	srv, fixture := newGraphQLReadCacheServer(t)
+	schemaFile := filepath.Join(fixture.root, ".rhizome", "ontology", "schema.graphql")
+	baseSchema, err := os.ReadFile(schemaFile)
+	require.NoError(t, err)
+	extra := string(baseSchema) + `
+type RefDoc @node(paths: ["refs/*.md"]) {
+  summary: String
+}
+
+type RefSection implements Section @node(locator: EMBEDDED) {
+  refs: [RefDoc!] @neighbors(direction: OUTBOUND, type: "RefDoc", scope: SUBTREE)
+}
+
+type ClaimWithRefs @node(paths: ["claims/*.md"]) {
+  refsSection: RefSection @contains(level: H2, heading: "Refs")
+}
+`
+	require.NoError(t, os.WriteFile(schemaFile, []byte(extra), 0o644))
+	defs, err := srv.ontologyDefinitions()
+	require.NoError(t, err)
+
+	readsNoteFiles := func(q string) bool {
+		p, errs := ontologyquery.Prepare(defs.exec, q)
+		require.Empty(t, errs)
+		rootField := p.Operation.SelectionSet[0].(*ast.Field)
+		return selectionReadsNoteFiles(defs.schema, p.Document, rootField.SelectionSet)
+	}
+
+	// Indexed section with indexed target fields is cacheable.
+	require.False(t, readsNoteFiles(`{ claimWithRefs(first: 5) { path refsSection { title refs { path summary } } } }`))
+
+	// Indexed section whose target selects content MUST bypass cache.
+	require.True(t, readsNoteFiles(`{ claimWithRefs(first: 5) { path refsSection { title refs { path content } } } }`),
+		"section target selecting content must bypass read cache")
+
+	// EmbeddedNode typed root selecting a section @neighbors field projects from disk and MUST bypass cache.
+	require.True(t, readsNoteFiles(`{ refSection(first: 5) { title refs { path } } }`),
+		"EmbeddedNode typed root selecting section @neighbors must bypass read cache")
+}

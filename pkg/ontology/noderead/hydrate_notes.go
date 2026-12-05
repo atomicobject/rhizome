@@ -8,7 +8,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
-	semdb "github.com/atomicobject/rhizome/pkg/store"
 )
 
 func (s *Scope) recordsForPaths(ctx context.Context, pathsList []string, profile HydrateProfile) ([]NodeRecord, error) {
@@ -241,6 +240,8 @@ func (s *Scope) hydrateStoreNotesLocked(ctx context.Context, pathsList []string,
 	if s.service.ExactNotePropertyValues != nil {
 		loadProperties = s.service.ExactNotePropertyValues
 	}
+	restoreAllCatalog := false
+	restoreCatalogSet := make(map[string]struct{})
 	if mask.allProperties {
 		allPropsPaths := make([]string, 0, len(knownPaths))
 		for _, path := range knownPaths {
@@ -296,6 +297,32 @@ func (s *Scope) hydrateStoreNotesLocked(ctx context.Context, pathsList []string,
 			}
 		}
 		if len(propPaths) > 0 && len(unionMissing) > 0 {
+			for _, path := range propPaths {
+				rec := recordsByPath[path]
+				st := statesByPath[path]
+				wanted := wantedByPath[path]
+				for prop := range wanted {
+					for k := range rec.Frontmatter {
+						if strings.ToLower(strings.TrimSpace(k)) == prop {
+							delete(rec.Frontmatter, k)
+						}
+					}
+					for k := range rec.InlineProps {
+						if strings.ToLower(strings.TrimSpace(k)) == prop {
+							delete(rec.InlineProps, k)
+						}
+					}
+					if st.allCatalogLoaded {
+						st.allCatalogLoaded = false
+						st.catalogLoaded = nil
+						restoreAllCatalog = true
+					} else if st.catalogLoaded[prop] {
+						delete(st.catalogLoaded, prop)
+						restoreCatalogSet[prop] = struct{}{}
+					}
+				}
+				recordsByPath[path] = rec
+			}
 			queryProps := make([]string, 0, len(unionMissing))
 			for prop := range unionMissing {
 				queryProps = append(queryProps, prop)
@@ -393,8 +420,18 @@ func (s *Scope) hydrateStoreNotesLocked(ctx context.Context, pathsList []string,
 		orderedRecords[i] = recordsByPath[path]
 		orderedStates[i] = statesByPath[path]
 	}
-	if mask.allCatalog || mask.needTitleRole || len(mask.catalogFields) > 0 {
-		if err := s.hydrateCatalogFieldsForMask(ctx, orderedRecords, orderedStates, mask); err != nil {
+	catalogMask := mask
+	if restoreAllCatalog {
+		catalogMask.allCatalog = true
+	} else if len(restoreCatalogSet) > 0 {
+		merged := append([]string(nil), catalogMask.catalogFields...)
+		for prop := range restoreCatalogSet {
+			merged = append(merged, prop)
+		}
+		catalogMask.catalogFields = normalizeLowerUnique(merged)
+	}
+	if catalogMask.allCatalog || catalogMask.needTitleRole || len(catalogMask.catalogFields) > 0 {
+		if err := s.hydrateCatalogFieldsForMask(ctx, orderedRecords, orderedStates, catalogMask); err != nil {
 			return err
 		}
 	}
@@ -411,53 +448,4 @@ func (s *Scope) hydrateStoreNotesLocked(ctx context.Context, pathsList []string,
 		s.recordKnown[path] = true
 	}
 	return nil
-}
-
-func applyNotePropertyRows(recordsByPath map[string]NodeRecord, propRows []semdb.NotePropertyValueRow, wantedByPath map[string]map[string]bool) {
-	frontmatterLists := make(map[string]map[string][]semdb.NotePropertyValueRow)
-	for _, row := range propRows {
-		record, ok := recordsByPath[row.NotePath]
-		if !ok {
-			continue
-		}
-		if wantedByPath != nil {
-			wanted := wantedByPath[row.NotePath]
-			if !wanted[strings.ToLower(strings.TrimSpace(row.PropertyName))] {
-				continue
-			}
-		}
-		switch row.Source {
-		case semdb.NotePropertySourceInline:
-			record.InlineProps[row.PropertyName] = append(record.InlineProps[row.PropertyName], row.ValueText)
-		default:
-			if row.IsList {
-				if frontmatterLists[row.NotePath] == nil {
-					frontmatterLists[row.NotePath] = make(map[string][]semdb.NotePropertyValueRow)
-				}
-				frontmatterLists[row.NotePath][row.PropertyName] = append(frontmatterLists[row.NotePath][row.PropertyName], row)
-				recordsByPath[row.NotePath] = record
-				continue
-			}
-			record.Frontmatter[row.PropertyName] = propertyValue(row)
-		}
-		recordsByPath[row.NotePath] = record
-	}
-	for path, byName := range frontmatterLists {
-		record, ok := recordsByPath[path]
-		if !ok {
-			continue
-		}
-		for name, rows := range byName {
-			sort.Slice(rows, func(i, j int) bool { return rows[i].ListOrdinal < rows[j].ListOrdinal })
-			values := make([]any, 0, len(rows))
-			for _, row := range rows {
-				if semdb.IsEmptyListSentinel(row) {
-					continue
-				}
-				values = append(values, propertyValue(row))
-			}
-			record.Frontmatter[name] = values
-		}
-		recordsByPath[path] = record
-	}
 }
