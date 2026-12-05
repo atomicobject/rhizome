@@ -113,10 +113,20 @@ Before a client kickoff or clarification session:
      (byNote[item.notePath] ??= []).push({ type, title: item.title, assignee: item.assignee?.displayName ?? item.assignee?.title, due: item.due });
    }
    const complete = !nextFailed && (pageInfo ? pageInfo.status === "complete" : rows.length < 100);
-   return { complete, partial: !complete, coverage: pageInfo?.status ?? (complete ? "complete" : "unknown"), rowsRead: rows.length, assumptionCount: assumptions.length, byNote, errors, nextFailed };
+   const meta = { complete, partial: !complete, coverage: pageInfo?.status ?? (complete ? "complete" : "unknown"), rowsRead: rows.length, assumptionCount: assumptions.length, errors, nextFailed };
+   const payload = { ...meta, byNote };
+   const encodedBytes = Buffer.byteLength(JSON.stringify({ ok: true, result: payload }).replace(/[<>&\u2028\u2029]/g, "\\u0000"), "utf8");
+   if (encodedBytes <= 10_000) return payload;
+   const [fs, os, path] = await Promise.all([import("node:fs"), import("node:os"), import("node:path")]);
+   const sections = Object.entries(byNote).map(([notePath, items]) =>
+     `## ${notePath}\n` + items.map(i => `- [${i.type}] ${i.title}${i.assignee ? ` (assignee: ${i.assignee})` : ""}${i.due ? ` (due: ${i.due})` : ""}`).join("\n"));
+   const md = [`<!-- ${JSON.stringify(meta)} -->`, ...sections].join("\n\n");
+   const outPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "rzm-")), "assumptions.md");
+   fs.writeFileSync(outPath, md, { encoding: "utf8", mode: 0o600 });
+   return { outPath, bytes: Buffer.byteLength(md, "utf8"), lines: md.split("\n").length, ...meta };
    JS
    ```
-   (If code mode is unavailable, run `rzm agent query-recipe run --id assessment-assumptions` and continue paging with `ontology-query` using `nextOffset`.)
+   (If `outPath` is returned, read it with `read_file`. If code mode is unavailable, run `rzm agent query-recipe run --id assessment-assumptions` and continue paging with `ontology-query` using `nextOffset`.)
 2. **Verify completeness before drafting.** If `complete` is false, coverage metadata is absent at a 100-row boundary, or errors occurred, label the output as a partial draft and state the coverage gap. If a question needs surrounding prose from a few source notes, hydrate only those `notePath` values with batched `rzm.files({ inputs, includeContent: true, budgetChars })` instead of reading notes one by one.
 3. **Order groups by subsystem and type**:
    - Group first by subsystem (source `notePath` → the module being documented)

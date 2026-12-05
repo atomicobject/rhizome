@@ -101,7 +101,7 @@ A recipe run also returns its definition. For an answer, project `payload.result
 
 1. **Always project selectively first.** Query only the GraphQL fields the answer uses, strip boilerplate or frontmatter in JavaScript, and never return raw discovery catalogs or duplicate the same hits across two keys (such as both grouped `byRoot` and flat `hits` copies). When the answer needs Markdown prose from the top hits, fetch those bodies inside the *same* inline script via batched `rzm.files({ inputs: topPaths, includeContent: true, budgetChars })` rather than emitting bare paths and running N sequential `read_file` calls.
 2. **≤ ~8–10 KB serialized output → return directly on stdout.** Measure the encoded CLI payload—accounting for Go's JSON escaping of `<`, `>`, `&`, `\u2028`, and `\u2029`, not the unescaped Markdown length—so stdout stays under the threshold. Finishes in 1 turn with zero extra I/O.
-3. **> ~10 KB serialized output (rich multi-record context loads, e.g. 15–45 KB in one go) → spill curated Markdown (or JSONL) to a temp file.** Coding-agent harnesses typically truncate shell stdout around ~10–12 KB, whereas `read_file` reads ~46 KB / 800 lines cleanly in one call (with line-range paging if larger), and compact Markdown saves ~30–40% tokens over minified JSON while avoiding `JSON.parse` shell workarounds. Include coverage, warnings, truncation, and per-file omission/truncation flags inside the Markdown file and return only `{ outPath, bytes, lines, counts, truncated, warnings }` on stdout—guaranteeing at most 2 steps (1 `code execute` + 1 `read_file`) with zero unexpected middle-truncation:
+3. **> ~10 KB serialized output (rich multi-record context loads, e.g. 15–45 KB in one go) → spill curated Markdown (or JSONL) to a private temp file.** Coding-agent harnesses typically truncate shell stdout around ~10–12 KB, whereas `read_file` reads ~46 KB / 800 lines cleanly in one call (with line-range paging if larger), and compact Markdown saves ~30–40% tokens over minified JSON while avoiding `JSON.parse` shell workarounds. Create a private directory with `fs.mkdtempSync`, write the file with mode `0o600`, include coverage, warnings, truncation, and per-file omission/truncation flags inside the Markdown file, and return only `{ outPath, bytes, lines, counts, truncated, warnings }` on stdout—guaranteeing at most 2 steps (1 `code execute` + 1 `read_file`) with zero unexpected middle-truncation:
 
 ```js
 const payload = { matches, counts, truncated, warnings };
@@ -111,8 +111,8 @@ const [fs, os, path] = await Promise.all([import("node:fs"), import("node:os"), 
 const meta = `<!-- counts=${JSON.stringify(counts)} truncated=${JSON.stringify(truncated)} warnings=${JSON.stringify(warnings)} -->`;
 const fmt = m => `## ${m.title} (${m.path})${m.contentTruncated ? " [truncated]" : ""}${m.contentOmittedReason ? ` [omitted: ${m.contentOmittedReason}]` : m.content == null ? " [unread]" : ""}\n\n${m.content ?? ""}`;
 const md = [meta, ...matches.map(fmt)].join("\n\n---\n\n");
-const outPath = path.join(os.tmpdir(), `rzm-context-${Date.now()}.md`);
-fs.writeFileSync(outPath, md, "utf8");
+const outPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "rzm-")), "context.md");
+fs.writeFileSync(outPath, md, { encoding: "utf8", mode: 0o600 });
 return { outPath, bytes: Buffer.byteLength(md, "utf8"), lines: md.split("\n").length, counts, truncated, warnings };
 ```
 
@@ -180,8 +180,8 @@ const fmt = m => {
   return `## ${m.title} (${m.path})${flags.length ? ` [${flags.join(", ")}]` : ""}\nNeighbors: ${m.neighbors.join(", ")}\n\n${m.content ?? ""}`;
 };
 const md = [`<!-- ${JSON.stringify(meta)} -->`, ...matches.map(fmt)].join("\n\n---\n\n");
-const outPath = path.join(os.tmpdir(), `rzm-context-${Date.now()}.md`);
-fs.writeFileSync(outPath, md, "utf8");
+const outPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "rzm-")), "context.md");
+fs.writeFileSync(outPath, md, { encoding: "utf8", mode: 0o600 });
 return { outPath, bytes: Buffer.byteLength(md, "utf8"), lines: md.split("\n").length, ...meta };
 ```
 

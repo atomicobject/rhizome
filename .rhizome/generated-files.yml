@@ -23,7 +23,7 @@ written:
   .agents/skills/compounding/references/models.md: ba80e96ccd08f5db
   .agents/skills/rhizome/SKILL.md: f6b7655639b19656
   .agents/skills/rhizome/references/automation.md: 8ce1ac209bf3e15a
-  .agents/skills/rhizome/references/code-mode.md: 932aa51d936383e4
+  .agents/skills/rhizome/references/code-mode.md: 9098130b61393515
   .agents/skills/rhizome/references/companion-skills.md: fa1d0ff2353d104a
   .agents/skills/rhizome/references/configuration.md: c44f590db061d480
   .agents/skills/rhizome/references/custom-views.md: bc8053d479af29fc
@@ -77,7 +77,7 @@ written:
   .claude/skills/compounding/references/models.md: ba80e96ccd08f5db
   .claude/skills/rhizome/SKILL.md: f6b7655639b19656
   .claude/skills/rhizome/references/automation.md: 8ce1ac209bf3e15a
-  .claude/skills/rhizome/references/code-mode.md: 932aa51d936383e4
+  .claude/skills/rhizome/references/code-mode.md: 9098130b61393515
   .claude/skills/rhizome/references/companion-skills.md: fa1d0ff2353d104a
   .claude/skills/rhizome/references/configuration.md: c44f590db061d480
   .claude/skills/rhizome/references/custom-views.md: bc8053d479af29fc
