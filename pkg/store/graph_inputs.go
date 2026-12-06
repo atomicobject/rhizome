@@ -1,8 +1,10 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -95,33 +97,42 @@ func (s *Store) GraphDocNoteEdgesBySources(ctx context.Context, srcPaths []strin
 
 func (s *Store) GraphDocNoteEdgesForPaths(ctx context.Context, paths []string) ([]GraphDocEdge, error) {
 	paths = normalizeNonEmptyStrings(paths)
-	if len(paths) == 0 {
-		return []GraphDocEdge{}, nil
-	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(paths)), ",")
-	args := make([]any, 0, len(paths)*2)
-	args = append(args, sliceAny(paths)...)
-	args = append(args, sliceAny(paths)...)
-	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
-		SELECT src_path, dst_path
-		FROM graph_doc_edges
-		WHERE kind = 'wikilink' AND (src_path IN (%s) OR dst_path IN (%s))
-		ORDER BY src_path, dst_path
-	`, placeholders, placeholders), args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []GraphDocEdge
-	for rows.Next() {
-		var src, dst string
-		if err := rows.Scan(&src, &dst); err != nil {
+	out := []GraphDocEdge{}
+	seen := map[[2]string]bool{}
+	// Each path binds twice, so a batch stays under SQLite's variable limit.
+	batchSize := sqliteValuesBatchMaxParams / 2
+	for start := 0; start < len(paths); start += batchSize {
+		batch := sliceAny(paths[start:min(start+batchSize, len(paths))])
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
+		rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+			SELECT src_path, dst_path
+			FROM graph_doc_edges
+			WHERE kind = 'wikilink' AND (src_path IN (%s) OR dst_path IN (%s))
+		`, placeholders, placeholders), append(batch, batch...)...)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, GraphDocEdge{SrcPath: src, DstPath: dst, Kind: "wikilink", Weight: 1})
+		for rows.Next() {
+			var edge [2]string
+			if err := rows.Scan(&edge[0], &edge[1]); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			if !seen[edge] {
+				seen[edge] = true
+				out = append(out, GraphDocEdge{SrcPath: edge[0], DstPath: edge[1], Kind: "wikilink", Weight: 1})
+			}
+		}
+		err = rows.Err()
+		_ = rows.Close()
+		if err != nil {
+			return nil, err
+		}
 	}
-	return out, rows.Err()
+	slices.SortFunc(out, func(a, b GraphDocEdge) int {
+		return cmp.Or(strings.Compare(a.SrcPath, b.SrcPath), strings.Compare(a.DstPath, b.DstPath))
+	})
+	return out, nil
 }
 
 // GraphDocNoteNeighborhoodForPaths returns at most perDirectionLimit incident
