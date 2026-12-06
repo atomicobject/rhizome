@@ -49,6 +49,7 @@
 
 /* The board: a title, its caption, then its blocks. */
 .kbb-board {
+  padding: 14px 16px 18px;
   border-radius: var(--r-lg, 10px);
   background: var(--bg, var(--surface));
 }
@@ -98,7 +99,7 @@
 /* Cards. */
 .kbb-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(232px, 100%), 1fr));
   gap: 12px;
   align-items: start;
 }
@@ -234,7 +235,7 @@ button.kbb-card:hover .kbb-title {
 
 /* Claim cards: the title opens the note. */
 .kbb-claims {
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
 }
 .kbb-claim .kbb-title {
   font-weight: 500;
@@ -250,7 +251,7 @@ button.kbb-card:hover .kbb-title {
 /* Lenses. */
 .kbb-lenses {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
   gap: 18px 28px;
   align-items: start;
 }
@@ -258,6 +259,7 @@ button.kbb-card:hover .kbb-title {
   margin: 0;
 }
 .kbb-matrix {
+  width: 100%;
   border-collapse: separate;
   border-spacing: 3px;
   font-size: 12px;
@@ -269,10 +271,15 @@ button.kbb-card:hover .kbb-title {
   text-align: left;
 }
 .kbb-matrix thead th {
+  padding: 2px 3px;
+  font-size: 11px;
+  line-height: 1.2;
   text-align: center;
+  vertical-align: bottom;
 }
 .kbb-matrix td button {
-  width: 64px;
+  width: 100%;
+  min-width: 36px;
   height: 40px;
   border-radius: 4px;
   border: 1px solid var(--border-faint);

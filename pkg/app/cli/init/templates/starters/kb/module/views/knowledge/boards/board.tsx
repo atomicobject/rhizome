@@ -52,7 +52,7 @@ export function BoardScreen({ outline, path }: { outline: VaultOutline; path: st
 
   return (
     <>
-      <Crumbs board={board} onBack={back} />
+      {depth > 1 && <Crumbs board={board} onBack={back} />}
       <section ref={root} className="kbb-board" aria-labelledby="kbb-title">
         <Contents board={board} outline={outline} onOpen={open} />
       </section>
@@ -78,7 +78,7 @@ function Crumbs({ board, onBack }: { board: Board; onBack: (i: number) => void }
           </li>
         ))}
       </ol>
-      {last > 0 && <span className="kbb-hint">Esc steps out</span>}
+      <span className="kbb-hint">Esc steps out</span>
     </nav>
   );
 }
