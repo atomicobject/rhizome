@@ -99,6 +99,7 @@ Implemented all four general query and view-loading performance improvements acr
 ## Deviations
 
 - Added a 32 MiB estimated retained-byte budget alongside the 4,096-entry cap on `noteformat.projectionMemo` so long-lived `rzm serve` processes bound resident heap even on large vaults.
+- 2026-12-06, from outside this effort: EFF-2026-12-06-12-35 (SPEC-0145) added the "Grouped Counts" section (`groupCounts`) to SPEC-0042. It's an additive root, it changes none of the behavior this effort froze, and this effort's scope stays the same.
 - Noted pre-existing gap in `pkg/markdownsyntax/structure/projection_inline.go:ScanInlineFieldsInSegment` (stops inline values at `\n` when populating `ontology_node_field_values`, while `SectionInlineProperties` joins continuation lines); tracked as a follow-up rather than widening scope into markdown syntax indexing.
 
 ## Closure Checklist
