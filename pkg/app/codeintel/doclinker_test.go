@@ -115,4 +115,13 @@ func Sample() {}
 	require.Contains(t, inputs, "spec")
 	require.Contains(t, inputs, "spec-42")
 	require.Contains(t, inputs, "futurenote")
+
+	// WithExcludes suppresses both resolved doc links and candidate link inputs.
+	filtered := linker.WithExcludes([]string{"src/sample.go"})
+	excludedLinks, excludedInputs := filtered.LinksAndInputsForCode("src/sample.go", []byte(src), codeanchor.FileContext{})
+	require.Empty(t, excludedLinks)
+	require.Empty(t, excludedInputs)
+	keptLinks, keptInputs := filtered.LinksAndInputsForCode("src/other.go", []byte(src), codeanchor.FileContext{})
+	require.Len(t, keptLinks, 1)
+	require.NotEmpty(t, keptInputs)
 }

@@ -52,3 +52,23 @@ func TestLoadReadyDerivedWorkUnreadyGuardAppliesUnconditionallyWhileDueOnlyFilte
 	require.Len(t, dueReady, 1)
 	require.Equal(t, anchors.DerivedScope{Kind: anchors.DerivedNotes, Path: "notes/due.md"}, dueReady[0].DerivedScope)
 }
+
+func TestOrphanedDirectSaveNotePathsIncludesInboundCodeDocLinks(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "intel.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+
+	require.NoError(t, store.ReplaceDocLinksForPath(ctx, "src/app.go", []anchors.DocLink{{
+		SrcType:   "code",
+		SrcPath:   "src/app.go",
+		DstKind:   "note",
+		DstPath:   "notes/DeletedByDirectSave.md",
+		UpdatedAt: 1,
+	}}))
+
+	orphans, err := orphanedDirectSaveNotePaths(ctx, store)
+	require.NoError(t, err)
+	require.Equal(t, []string{"notes/DeletedByDirectSave.md"}, orphans)
+}

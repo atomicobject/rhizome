@@ -69,3 +69,38 @@ func TestDiscoverFilesPrunesIgnoredAndExcludedDirectories(t *testing.T) {
 	require.False(t, MatchesConfig(".git/hook.sh", cfg, matcher))
 	require.False(t, MatchesConfig("notes/readme.md", cfg, matcher))
 }
+
+func TestDiscoverFilesSinglePassAndSkipsSymlinks(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(outside, "secret.rs"), []byte("// [[Secret]]\n"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "src"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "src/app.go"), []byte("package app\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "src/lib.RS"), []byte("// [[Note]]\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "src/types.d.ts"), []byte("// [[Note]]\n"), 0o600))
+	require.NoError(t, os.Symlink(filepath.Join(outside, "secret.rs"), filepath.Join(root, "src/escape.rs")))
+	require.NoError(t, os.Symlink(outside, filepath.Join(root, "linked_dir")))
+
+	cfg := &Config{
+		Enabled:  true,
+		Includes: append(append([]string(nil), DefaultIncludes...), "**/*.d.ts"),
+		Excludes: DefaultExcludes,
+	}
+
+	obs := &observedDiscoveryFS{FS: os.DirFS(root)}
+	got, err := DiscoverFilesIn(obs, cfg, nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"src/app.go", "src/lib.RS", "src/types.d.ts"}, got)
+
+	rootReads := 0
+	for _, dir := range obs.dirs {
+		if dir == "." {
+			rootReads++
+		}
+	}
+	require.Equal(t, 1, rootReads, "DiscoverFilesIn must traverse the tree in a single WalkDir pass")
+	require.NotContains(t, obs.dirs, "linked_dir", "symlink directories must not be descended")
+
+	require.True(t, MatchesExcludes("src/gen/file.go", []string{"**/gen/**"}))
+	require.False(t, MatchesExcludes("src/app.go", []string{"**/gen/**"}))
+}

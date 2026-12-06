@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"time"
 
@@ -19,9 +17,10 @@ import (
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
-// syncNonAnchorCodeRefsNoop reconciles non-anchor code_ref_files on the
-// hash-first noop fast path. Pure note vaults (code disabled + empty
-// code_ref_files) and unchanged code vaults perform zero reads and zero writes.
+// syncNonAnchorCodeRefsNoop reconciles non-anchor code_ref_files and drains
+// durable code_link_rescan debt on the hash-first noop fast path. Pure note
+// vaults (coderefs disabled + empty tables) and unchanged code vaults with
+// empty code_link_rescan perform zero file reads and zero writes.
 func syncNonAnchorCodeRefsNoop(
 	ctx context.Context,
 	request Request,
@@ -32,23 +31,43 @@ func syncNonAnchorCodeRefsNoop(
 	codeRefCfg := codeRefConfigForRequest(request.CodeConfig)
 	if codeRefCfg == nil {
 		hasRows, err := store.HasCodeRefFiles(ctx)
-		if err != nil || !hasRows {
-			return nil, err
-		}
-		work, err := writer.SubmitDerivedDirty(ctx, []anchors.DerivedScope{{Kind: anchors.DerivedGraph}})
 		if err != nil {
 			return nil, err
 		}
+		pendingRescans, err := store.PendingCodeLinkRescans(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("load pending code_link_rescan: %w", err)
+		}
+		if !hasRows && len(pendingRescans) == 0 {
+			return nil, nil
+		}
+		var work []anchors.DerivedWork
+		if hasRows {
+			work, err = writer.SubmitDerivedDirty(ctx, []anchors.DerivedScope{{Kind: anchors.DerivedGraph}})
+			if err != nil {
+				return nil, err
+			}
+		}
 		if err := writer.SubmitMaintenance(ctx, func(ctx context.Context) error {
-			return store.ClearAllCodeRefFiles(ctx)
+			if hasRows {
+				if err := store.ClearAllCodeRefFiles(ctx); err != nil {
+					return err
+				}
+			}
+			if len(pendingRescans) > 0 {
+				return store.ClearCodeLinkRescans(ctx, pendingRescans)
+			}
+			return nil
 		}); err != nil {
 			return nil, err
 		}
 		if err := writer.FlushAndWait(ctx); err != nil {
 			return nil, err
 		}
-		if err := writer.SubmitActivateDerived(ctx, work); err != nil {
-			return nil, err
+		if len(work) > 0 {
+			if err := writer.SubmitActivateDerived(ctx, work); err != nil {
+				return nil, err
+			}
 		}
 		return work, nil
 	}
@@ -73,8 +92,15 @@ func syncNonAnchorCodeRefsNoop(
 		if err != nil {
 			return nil, err
 		}
-		linker, err = codeintel.NewDocLinkerFromNotePathsAndAliases(projectableNotePaths(d, runtime), aliases)
-		return linker, err
+		built, err := codeintel.NewDocLinkerFromNotePathsAndAliases(projectableNotePaths(d, runtime), aliases)
+		if err != nil {
+			return nil, err
+		}
+		if len(request.CodeConfig.CodeRefExcludes) > 0 {
+			built = built.WithExcludes(request.CodeConfig.CodeRefExcludes)
+		}
+		linker = built
+		return linker, nil
 	}
 	ensureGraphTicket := func() error {
 		if len(graphTickets) > 0 {
@@ -84,15 +110,31 @@ func syncNonAnchorCodeRefsNoop(
 		graphTickets, err = writer.SubmitDerivedDirty(ctx, []anchors.DerivedScope{{Kind: anchors.DerivedGraph}})
 		return err
 	}
-	_, wrote, err := syncNonAnchorCodeRefs(ctx, vp, request, d, store, writer, codeRefCfg, getLinker, ensureGraphTicket, false)
+
+	scanned, retiredNonAnchor, wroteNonAnchor, err := syncNonAnchorCodeRefs(ctx, vp, request, d, store, writer, codeRefCfg, getLinker, ensureGraphTicket, false)
 	if err != nil {
 		return nil, err
 	}
-	if !wrote {
-		return nil, nil
+	if wroteNonAnchor {
+		if err := writer.FlushAndWait(ctx); err != nil {
+			return nil, err
+		}
 	}
-	if err := writer.FlushAndWait(ctx); err != nil {
+	freshlyScanned := make(map[string]struct{}, len(scanned))
+	for _, p := range scanned {
+		freshlyScanned[p] = struct{}{}
+	}
+	wroteRescan, err := drainCodeLinkRescans(ctx, vp, d, store, writer, getLinker, ensureGraphTicket, freshlyScanned, nil, retiredNonAnchor, false)
+	if err != nil {
 		return nil, err
+	}
+	if wroteRescan {
+		if err := writer.FlushAndWait(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if !wroteNonAnchor && !wroteRescan {
+		return nil, nil
 	}
 	if len(graphTickets) > 0 {
 		if err := writer.SubmitActivateDerived(ctx, graphTickets); err != nil {
@@ -113,13 +155,35 @@ func syncNonAnchorCodeRefs(
 	getLinker func() (*codeintel.DocLinker, error),
 	ensureGraphTicket func() error,
 	forceRescan bool,
-) (scannedPaths []string, wrote bool, err error) {
-	existing, err := store.LoadCodeRefFiles(ctx)
-	if err != nil {
-		return nil, false, fmt.Errorf("load code_ref_files: %w", err)
-	}
+) (scannedPaths []string, retiredPaths []string, wrote bool, err error) {
 	noteOwned, anchorOwned := buildOwnedPathSets(d)
 	matcher := obsidian.LoadVaultIgnoreMatcher(vp.Root(), request.VaultDefinition.Excludes)
+
+	var (
+		existing   map[string]sqlite.CodeRefFileRow
+		candidates []string
+	)
+	if d.FullDiscovery {
+		existing, err = store.LoadCodeRefFiles(ctx)
+		if err != nil {
+			return nil, nil, false, fmt.Errorf("load code_ref_files: %w", err)
+		}
+	} else {
+		candidates = normalizedSortedAffectedPaths(d.affected)
+		if len(candidates) == 0 {
+			return nil, nil, false, nil
+		}
+		existing, err = store.CodeRefFilesByPaths(ctx, candidates)
+		if err != nil {
+			return nil, nil, false, fmt.Errorf("load scoped code_ref_files: %w", err)
+		}
+	}
+
+	reader, err := openVaultCodeReader(vp.Root())
+	if err != nil {
+		return nil, nil, false, err
+	}
+	defer reader.Close()
 
 	var (
 		docLinkBatches []anchors.DocLinksBatch
@@ -130,38 +194,50 @@ func syncNonAnchorCodeRefs(
 	)
 
 	inspectFile := func(relPath string) error {
-		absPath := filepath.Join(vp.Root(), filepath.FromSlash(relPath))
-		info, statErr := os.Stat(absPath)
-		if statErr != nil || !info.Mode().IsRegular() {
-			if _, existed := existing[relPath]; existed {
-				deleteFull = append(deleteFull, relPath)
+		info, _, statErr := reader.stat(relPath)
+		if statErr != nil {
+			if isCodeFileMissingOrExcluded(statErr) {
+				if _, existed := existing[relPath]; existed {
+					deleteFull = append(deleteFull, relPath)
+				}
+				return nil
 			}
-			return nil
+			return fmt.Errorf("stat non-anchor code ref file %s: %w", relPath, statErr)
 		}
 		mtime := info.ModTime().UnixNano()
 		size := info.Size()
 		prev, hasPrev := existing[relPath]
-		if !forceRescan && hasPrev && prev.Mtime == mtime && prev.Size == size && prev.IndexerVersion == anchors.IndexerVersion {
+		// Full discovery skips unchanged settled files with a racy-clean guard.
+		// Scoped batches always read and SHA-256 hash explicitly dirty paths.
+		if d.FullDiscovery && !forceRescan && hasPrev &&
+			prev.Mtime == mtime && prev.Size == size &&
+			prev.IndexerVersion == anchors.IndexerVersion &&
+			prev.UpdatedAt > 0 && info.ModTime().Unix() < prev.UpdatedAt {
 			return nil
 		}
-		content, readErr := os.ReadFile(absPath)
+		content, readErr := reader.read(relPath)
 		if readErr != nil {
-			if hasPrev {
-				deleteFull = append(deleteFull, relPath)
+			if isCodeFileMissingOrExcluded(readErr) {
+				if hasPrev {
+					deleteFull = append(deleteFull, relPath)
+				}
+				return nil
 			}
-			return nil
+			return fmt.Errorf("read non-anchor code ref file %s: %w", relPath, readErr)
 		}
 		sum := sha256.Sum256(content)
 		contentHash := hex.EncodeToString(sum[:])
 		if !forceRescan && hasPrev && prev.ContentHash == contentHash && prev.IndexerVersion == anchors.IndexerVersion {
-			upserts = append(upserts, sqlite.CodeRefFileRow{
-				Path:           relPath,
-				Mtime:          mtime,
-				Size:           size,
-				ContentHash:    contentHash,
-				IndexerVersion: anchors.IndexerVersion,
-				UpdatedAt:      now,
-			})
+			if prev.Mtime != mtime || prev.Size != size || prev.UpdatedAt < now {
+				upserts = append(upserts, sqlite.CodeRefFileRow{
+					Path:           relPath,
+					Mtime:          mtime,
+					Size:           size,
+					ContentHash:    contentHash,
+					IndexerVersion: anchors.IndexerVersion,
+					UpdatedAt:      now,
+				})
+			}
 			return nil
 		}
 		linker, lErr := getLinker()
@@ -189,7 +265,7 @@ func syncNonAnchorCodeRefs(
 	if d.FullDiscovery {
 		discovered, discErr := coderefs.DiscoverFiles(vp.Root(), codeRefCfg, matcher)
 		if discErr != nil {
-			return nil, false, fmt.Errorf("discover non-anchor code ref files: %w", discErr)
+			return nil, nil, false, fmt.Errorf("discover non-anchor code ref files: %w", discErr)
 		}
 		liveNonAnchor := make(map[string]struct{}, len(discovered))
 		for _, p := range discovered {
@@ -201,7 +277,7 @@ func syncNonAnchorCodeRefs(
 			}
 			liveNonAnchor[p] = struct{}{}
 			if err := inspectFile(p); err != nil {
-				return nil, false, err
+				return nil, nil, false, err
 			}
 		}
 		for p := range existing {
@@ -219,12 +295,7 @@ func syncNonAnchorCodeRefs(
 			deleteFull = append(deleteFull, p)
 		}
 	} else {
-		dirty := sortedSet(d.affected)
-		for _, raw := range dirty {
-			p := string(paths.NormalizeCode(raw))
-			if p == "" {
-				continue
-			}
+		for _, p := range candidates {
 			if _, isNote := noteOwned[p]; isNote {
 				if _, existed := existing[p]; existed {
 					deleteMetaOnly = append(deleteMetaOnly, p)
@@ -244,19 +315,19 @@ func syncNonAnchorCodeRefs(
 				continue
 			}
 			if err := inspectFile(p); err != nil {
-				return nil, false, err
+				return nil, nil, false, err
 			}
 		}
 	}
 
 	sort.Strings(deleteMetaOnly)
-	sort.Strings(deleteFull)
+	deleteFull = mergePaths(deleteFull)
 	if len(docLinkBatches) == 0 && len(upserts) == 0 && len(deleteMetaOnly) == 0 && len(deleteFull) == 0 {
-		return nil, false, nil
+		return nil, nil, false, nil
 	}
 	if len(docLinkBatches) > 0 || len(deleteFull) > 0 {
 		if err := ensureGraphTicket(); err != nil {
-			return nil, false, err
+			return nil, nil, false, err
 		}
 	}
 	if err := writer.SubmitMaintenance(ctx, func(ctx context.Context) error {
@@ -265,26 +336,32 @@ func syncNonAnchorCodeRefs(
 				return err
 			}
 		}
-		if len(deleteFull) > 0 {
-			if err := store.DeleteCodeRefFilesWithLinks(ctx, deleteFull); err != nil {
-				return err
-			}
-		}
-		if len(docLinkBatches) > 0 {
-			if err := store.ReplaceDocLinksForPathsBatch(ctx, docLinkBatches); err != nil {
-				return err
-			}
-		}
-		if len(upserts) > 0 {
-			if err := store.UpsertCodeRefFilesBatch(ctx, upserts); err != nil {
-				return err
-			}
-		}
-		return nil
+		return store.SyncNonAnchorCodeRefBatch(ctx, upserts, docLinkBatches, deleteFull)
 	}); err != nil {
-		return nil, false, fmt.Errorf("persist non-anchor code ref sync: %w", err)
+		return nil, nil, false, fmt.Errorf("persist non-anchor code ref sync: %w", err)
 	}
-	return scannedPaths, true, nil
+	return scannedPaths, deleteFull, true, nil
+}
+
+func normalizedSortedAffectedPaths(affected map[string]struct{}) []string {
+	if len(affected) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(affected))
+	out := make([]string, 0, len(affected))
+	for raw := range affected {
+		p := string(paths.NormalizeCode(raw))
+		if p == "" {
+			continue
+		}
+		if _, dup := seen[p]; dup {
+			continue
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func buildOwnedPathSets(d Discovery) (noteOwned, anchorOwned map[string]struct{}) {

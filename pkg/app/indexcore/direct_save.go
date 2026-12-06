@@ -212,6 +212,8 @@ func orphanedDirectSaveNotePaths(ctx context.Context, store *sqlite.Store) ([]st
 		UNION
 		SELECT src_path FROM doc_links WHERE src_type = 'note' AND src_path NOT IN (SELECT path FROM notes)
 		UNION
+		SELECT dst_path FROM doc_links WHERE src_type = 'code' AND dst_kind = 'note' AND dst_path NOT IN (SELECT path FROM notes)
+		UNION
 		SELECT doc_path FROM graph_doc_scores WHERE doc_type = 'note' AND doc_path NOT IN (SELECT path FROM notes)
 		ORDER BY 1
 	`)

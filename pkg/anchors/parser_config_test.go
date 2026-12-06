@@ -18,6 +18,7 @@ func TestParserConfigHashIncludesResolvedParserSettings(t *testing.T) {
 		"typescript roots":  func(c *Config) { c.TSRoots = []string{"."} },
 		"csharp roots":      func(c *Config) { c.CSharpRoots = []string{"."} },
 		"php roots":         func(c *Config) { c.PHPRoots = []string{"."} },
+		"coderef excludes":  func(c *Config) { c.CodeRefExcludes = []string{"**/gen/**"} },
 		"parse limits":      func(c *Config) { c.TSParseTimeout = time.Second },
 	} {
 		t.Run(name, func(t *testing.T) {

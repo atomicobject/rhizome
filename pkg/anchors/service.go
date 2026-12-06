@@ -11,16 +11,18 @@ import (
 	"sync"
 
 	"github.com/atomicobject/rhizome/pkg/paths"
+	"github.com/bmatcuk/doublestar/v4"
 )
 
 // Service orchestrates indexing, scope computation, and queries.
 type Service struct {
-	store    Store
-	indexers map[Lang]LanguageIndexer
-	basePath string
-	vault    paths.VaultPaths
-	tailIdx  *PathTailIndex
-	linker   CodeDocLinker
+	store           Store
+	indexers        map[Lang]LanguageIndexer
+	basePath        string
+	vault           paths.VaultPaths
+	tailIdx         *PathTailIndex
+	linker          CodeDocLinker
+	codeRefExcludes []string
 
 	cacheMu         sync.Mutex
 	cacheGeneration uint64
@@ -95,9 +97,26 @@ func NewServiceWithOptions(store Store, indexers []LanguageIndexer, opts ...Serv
 		cacheLimit:         128,
 		dirtyAnchors:       make(map[int64]bool),
 		linker:             cfg.linker,
+		codeRefExcludes:    append([]string(nil), cfg.codeRefExcludes...),
 		writeAccess:        cfg.writeAccess,
 		runtimeCodeSources: make(map[string]runtimeCodeIndexSource),
 		runtimeCallFiles:   make(map[string]map[string]struct{}),
 	}
 	return svc
+}
+
+func (s *Service) isCodeRefExcluded(relPath string) bool {
+	if s == nil || len(s.codeRefExcludes) == 0 {
+		return false
+	}
+	norm := string(paths.NormalizeCode(relPath))
+	if norm == "" || norm == "." {
+		return false
+	}
+	for _, excl := range s.codeRefExcludes {
+		if ok, _ := doublestar.Match(excl, norm); ok {
+			return true
+		}
+	}
+	return false
 }

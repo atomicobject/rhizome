@@ -33,6 +33,7 @@ func CodeAnchorRootsConfigured(local LocalCodeConfig) bool {
 // mergeLocalCodeToAnchorConfig converts LocalCodeConfig to codeanchor.Config format.
 func mergeLocalCodeToAnchorConfig(base codeanchor.Config, local LocalCodeConfig) codeanchor.Config {
 	result := base
+	result.CodeRefIncludes, result.CodeRefExcludes = NormalizeCodeRefPatterns(LocalConfig{Code: local})
 
 	// Check if any code config is present
 	if !local.IndexesCode() {
@@ -128,7 +129,6 @@ func mergeLocalCodeToAnchorConfig(base codeanchor.Config, local LocalCodeConfig)
 	}
 
 	applyAutomaticCodeScope(&result, local)
-	result.CodeRefIncludes, result.CodeRefExcludes = NormalizeCodeRefPatterns(LocalConfig{Code: local})
 	return result
 }
 

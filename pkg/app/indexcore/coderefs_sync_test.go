@@ -225,6 +225,12 @@ func TestCodeNoteRefs_NonAnchorParityUnchangedRestartDeleteAndDisable(t *testing
 	require.NoError(t, os.WriteFile(filepath.Join(f.root, "src/lib.rs"), []byte("// [[target]]\npub fn lib() {}\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(f.root, "scripts/deploy.sh"), []byte("#!/bin/sh\n# [[target]]\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(f.root, "scripts/helper.py"), []byte("# disabled-anchor python [[source]]\ndef helper():\n    pass\n"), 0o600))
+	// Set mtimes in an earlier second so the racy-clean guard treats unchanged files as settled.
+	settled := time.Now().Add(-2 * time.Second)
+	for _, rel := range []string{"src/lib.rs", "scripts/deploy.sh", "scripts/helper.py"} {
+		p := filepath.Join(f.root, filepath.FromSlash(rel))
+		require.NoError(t, os.Chtimes(p, settled, settled))
+	}
 
 	initial := f.publish(t, f.request)
 	ackAllDerived(t, f, initial)

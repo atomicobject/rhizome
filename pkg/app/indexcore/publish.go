@@ -337,6 +337,9 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 	}
 	var metadataChanges, metadataDeletes []string
 	if metadata != nil {
+		if err := narrowMetadataLinkRebuild(ctx, request, d, runtime, store, metadata, retiredFatal, fatal); err != nil {
+			return result, err
+		}
 		for _, row := range metadata.Notes {
 			metadataChanges = append(metadataChanges, row.Path)
 		}

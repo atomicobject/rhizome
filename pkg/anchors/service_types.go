@@ -110,13 +110,14 @@ type AnchorScopeUpdate struct {
 }
 
 type serviceOptions struct {
-	warmCache   bool
-	warmCtx     context.Context
-	basePath    string
-	tailIdx     *PathTailIndex
-	cacheLimit  int
-	linker      CodeDocLinker
-	writeAccess bool
+	warmCache       bool
+	warmCtx         context.Context
+	basePath        string
+	tailIdx         *PathTailIndex
+	cacheLimit      int
+	linker          CodeDocLinker
+	codeRefExcludes []string
+	writeAccess     bool
 }
 
 // ServiceOption customizes Service construction.
@@ -168,6 +169,14 @@ func WithPathTailIndex(idx *PathTailIndex) ServiceOption {
 func WithCodeDocLinker(linker CodeDocLinker) ServiceOption {
 	return func(o *serviceOptions) {
 		o.linker = linker
+	}
+}
+
+// WithCodeRefExcludes configures glob patterns (such as code.ignore) whose
+// matching code paths suppress code-to-note doc_links and code_link_inputs.
+func WithCodeRefExcludes(excludes []string) ServiceOption {
+	return func(o *serviceOptions) {
+		o.codeRefExcludes = append([]string(nil), excludes...)
 	}
 }
 

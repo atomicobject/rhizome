@@ -95,8 +95,8 @@ func DiscoverFiles(root string, cfg *Config, matcher *ignore.Matcher) ([]string,
 }
 
 // DiscoverFilesIn discovers code files inside fsys matching cfg and not
-// excluded by cfg.Excludes or matcher, pruning ignored/excluded directories
-// before traversal.
+// excluded by cfg.Excludes or matcher in a single pruned directory walk,
+// skipping directories and symlinks.
 func DiscoverFilesIn(fsys fs.FS, cfg *Config, matcher *ignore.Matcher) ([]string, error) {
 	if fsys == nil || cfg == nil || !cfg.Enabled || len(cfg.Includes) == 0 {
 		return nil, nil
@@ -104,34 +104,111 @@ func DiscoverFilesIn(fsys fs.FS, cfg *Config, matcher *ignore.Matcher) ([]string
 	pruned := NewDiscoveryFSWithSkip(fsys, func(name string) bool {
 		return skipIgnoredDirectory(name, matcher, cfg.Excludes)
 	})
+	includes := compileIncludeMatcher(cfg.Includes)
 	var codeFiles []string
-	seen := make(map[string]struct{})
-	for _, pattern := range cfg.Includes {
-		matches, err := doublestar.Glob(pruned, pattern)
+	walkErr := fs.WalkDir(pruned, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			continue
+			if p == "." {
+				return err
+			}
+			if d != nil && d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
-		for _, match := range matches {
-			norm := string(paths.NormalizeCode(match))
-			if norm == "" || norm == "." {
-				continue
-			}
-			if _, ok := seen[norm]; ok {
-				continue
-			}
-			if !matchesExcludesAndIgnore(norm, cfg.Excludes, matcher) {
-				continue
-			}
-			info, err := fs.Stat(pruned, match)
-			if err != nil || info.IsDir() {
-				continue
-			}
-			seen[norm] = struct{}{}
-			codeFiles = append(codeFiles, norm)
+		if d.Type()&fs.ModeSymlink != 0 {
+			return nil
 		}
+		if d.IsDir() {
+			if p != "." && skipIgnoredDirectory(p, matcher, cfg.Excludes) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		norm := string(paths.NormalizeCode(p))
+		if norm == "" || norm == "." {
+			return nil
+		}
+		if !includes.match(norm) {
+			return nil
+		}
+		if !matchesExcludesAndIgnore(norm, cfg.Excludes, matcher) {
+			return nil
+		}
+		codeFiles = append(codeFiles, norm)
+		return nil
+	})
+	if walkErr != nil {
+		return nil, walkErr
 	}
 	sort.Strings(codeFiles)
 	return codeFiles, nil
+}
+
+type includeMatcher struct {
+	exts     map[string]struct{}
+	fallback []string
+}
+
+func compileIncludeMatcher(includes []string) includeMatcher {
+	var m includeMatcher
+	for _, raw := range includes {
+		if ext, ok := exactDoubleStarExt(raw); ok {
+			if m.exts == nil {
+				m.exts = make(map[string]struct{}, len(includes))
+			}
+			m.exts[ext] = struct{}{}
+			continue
+		}
+		m.fallback = append(m.fallback, raw)
+	}
+	return m
+}
+
+func exactDoubleStarExt(pattern string) (string, bool) {
+	if !strings.HasPrefix(pattern, "**/*.") {
+		return "", false
+	}
+	ext := pattern[len("**/*"):]
+	if len(ext) <= 1 || strings.Count(ext, ".") != 1 {
+		return "", false
+	}
+	if strings.ContainsAny(ext, "*?[]{}\\/") {
+		return "", false
+	}
+	if ext != strings.ToLower(ext) {
+		return "", false
+	}
+	return ext, true
+}
+
+func (m includeMatcher) match(norm string) bool {
+	if len(m.exts) > 0 {
+		if ext := path.Ext(norm); ext != "" {
+			if _, ok := m.exts[strings.ToLower(ext)]; ok {
+				return true
+			}
+		}
+	}
+	for _, pattern := range m.fallback {
+		if ok, _ := doublestar.Match(pattern, norm); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// MatchesExcludes reports whether relPath matches any exclude glob pattern
+// (such as code.ignore) or resides inside .git/.rhizome.
+func MatchesExcludes(relPath string, excludes []string) bool {
+	norm := string(paths.NormalizeCode(relPath))
+	if norm == "" || norm == "." {
+		return false
+	}
+	return !matchesExcludesAndIgnore(norm, excludes, nil)
 }
 
 // MatchesConfig reports whether relPath matches cfg.Includes without being
@@ -147,12 +224,7 @@ func MatchesConfig(relPath string, cfg *Config, matcher *ignore.Matcher) bool {
 	if !matchesExcludesAndIgnore(norm, cfg.Excludes, matcher) {
 		return false
 	}
-	for _, incl := range cfg.Includes {
-		if ok, _ := doublestar.Match(incl, norm); ok {
-			return true
-		}
-	}
-	return false
+	return compileIncludeMatcher(cfg.Includes).match(norm)
 }
 
 func matchesExcludesAndIgnore(norm string, excludes []string, matcher *ignore.Matcher) bool {

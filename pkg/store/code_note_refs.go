@@ -7,11 +7,9 @@ import (
 	"errors"
 	"slices"
 	"sort"
-	"strings"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
-	"github.com/atomicobject/rhizome/pkg/paths"
 )
 
 // CodeRefFileRow stores incremental sync metadata for a non-anchor code file
@@ -108,6 +106,16 @@ func (s *Store) IndexedCodeNoteRefsForNotes(ctx context.Context, notePaths []str
 		}
 		_ = rows.Close()
 	}
+	for notePath := range out {
+		refs := out[notePath]
+		slices.SortStableFunc(refs, func(a, b codeanchor.IndexedCodeNoteRef) int {
+			if c := cmp.Compare(a.CodePath, b.CodePath); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.Line, b.Line)
+		})
+		out[notePath] = refs
+	}
 	return out, nil
 }
 
@@ -116,9 +124,21 @@ func (s *Store) IndexedCodeNoteRefsForNotes(ctx context.Context, notePaths []str
 // metadata count as 1 occurrence.
 func (s *Store) IndexedCodeNoteRefCounts(ctx context.Context) (map[string]int, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT dst_path, COALESCE(meta_json, '')
+		SELECT dst_path,
+		       SUM(
+		           CASE
+		               WHEN meta_json IS NOT NULL
+		                AND meta_json != ''
+		                AND json_valid(meta_json)
+		                AND json_type(meta_json, '$.refs') = 'array'
+		                AND json_array_length(meta_json, '$.refs') > 0
+		               THEN json_array_length(meta_json, '$.refs')
+		               ELSE 1
+		           END
+		       )
 		FROM doc_links
 		WHERE src_type = 'code' AND dst_kind = 'note'
+		GROUP BY dst_path
 	`)
 	if err != nil {
 		return nil, err
@@ -126,17 +146,14 @@ func (s *Store) IndexedCodeNoteRefCounts(ctx context.Context) (map[string]int, e
 	defer rows.Close()
 	out := make(map[string]int)
 	for rows.Next() {
-		var dstPath, metaJSON string
-		if err := rows.Scan(&dstPath, &metaJSON); err != nil {
+		var dstPath string
+		var count int
+		if err := rows.Scan(&dstPath, &count); err != nil {
 			return nil, err
 		}
 		notePath := normalizeNoteLookupPath(dstPath)
 		if notePath == "" {
 			continue
-		}
-		count := len(codeanchor.DecodeDocLinkOccurrences(metaJSON))
-		if count == 0 {
-			count = 1
 		}
 		out[notePath] += count
 	}
@@ -146,19 +163,7 @@ func (s *Store) IndexedCodeNoteRefCounts(ctx context.Context) (map[string]int, e
 // CodeLinkInputSources returns sorted persisted code source paths whose
 // code_link_inputs match any supplied normalized lookup key.
 func (s *Store) CodeLinkInputSources(ctx context.Context, keys []string) ([]string, error) {
-	seenKeys := make(map[string]struct{}, len(keys))
-	normalized := make([]string, 0, len(keys))
-	for _, raw := range keys {
-		key := paths.LinkKey(strings.TrimSpace(raw))
-		if key == "" {
-			continue
-		}
-		if _, dup := seenKeys[key]; dup {
-			continue
-		}
-		seenKeys[key] = struct{}{}
-		normalized = append(normalized, key)
-	}
+	normalized := normalizeUniqueLinkKeys(keys)
 	if len(normalized) == 0 {
 		return nil, nil
 	}
@@ -328,10 +333,13 @@ func (s *Store) ClearAllCodeRefFiles(ctx context.Context) error {
 	}
 	ctx = indexingperf.WithOp(ctx, "intel.clear_code_ref_files")
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM doc_links WHERE src_path IN (SELECT path FROM code_ref_files)`); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM doc_links WHERE src_type = 'code' AND src_path IN (SELECT path FROM code_ref_files)`); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM code_link_inputs WHERE src_path IN (SELECT path FROM code_ref_files)`); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM code_link_rescan WHERE src_path IN (SELECT path FROM code_ref_files)`); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM code_ref_files`); err != nil {

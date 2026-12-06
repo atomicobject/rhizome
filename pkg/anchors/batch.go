@@ -135,7 +135,7 @@ func (s *Service) buildCodeIndexWork(ctx context.Context, lang Lang, ref paths.C
 
 	var docLinks []DocLink
 	var docLinkInputs []string
-	if s.linker != nil {
+	if s.linker != nil && !s.isCodeRefExcluded(relPath) {
 		docLinksStarted := time.Now()
 		if inputsLinker, ok := s.linker.(CodeDocLinkInputsLinker); ok {
 			docLinks, docLinkInputs = inputsLinker.LinksAndInputsForCode(relPath, content, FileContext{})

@@ -1,6 +1,8 @@
 package repoconfig
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
@@ -57,4 +59,27 @@ func TestCodeAnchorRootsConfigured(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLoadPopulatesCodeRefPatternsForScanOnlyAndDisabledConfigs(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
+
+	// code.scan without enabled: true enables coderefs without enabling anchor roots.
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome/config.yml"), []byte("code:\n  scan: [\"**/*.rs\"]\n  ignore: [\"**/target/**\"]\n"), 0o600))
+	scanOnly, err := Load(root)
+	require.NoError(t, err)
+	require.False(t, scanOnly.Code.Enabled)
+	require.Empty(t, scanOnly.Code.CodeRoots())
+	require.Equal(t, []string{"**/*.rs"}, scanOnly.Code.CodeRefIncludes)
+	require.Equal(t, []string{"**/target/**"}, scanOnly.Code.CodeRefExcludes)
+	require.True(t, scanOnly.Code.CodeRefsEnabled())
+
+	// Explicit code.enabled: false with empty scan leaves CodeRefsEnabled() false.
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome/config.yml"), []byte("code:\n  enabled: false\n"), 0o600))
+	disabled, err := Load(root)
+	require.NoError(t, err)
+	require.False(t, disabled.Code.Enabled)
+	require.Empty(t, disabled.Code.CodeRefIncludes)
+	require.False(t, disabled.Code.CodeRefsEnabled())
 }

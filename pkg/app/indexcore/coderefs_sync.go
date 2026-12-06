@@ -3,8 +3,6 @@ package indexcore
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
@@ -17,7 +15,7 @@ import (
 )
 
 func codeRefConfigForRequest(cfg anchors.Config) *coderefs.Config {
-	if !cfg.Enabled {
+	if !cfg.CodeRefsEnabled() {
 		return nil
 	}
 	return coderefs.NewConfig(true, cfg.CodeRefIncludes, cfg.CodeRefExcludes)
@@ -71,6 +69,38 @@ func postDeltaNoteAliases(ctx context.Context, store *sqlite.Store, baseline not
 	return out, nil
 }
 
+// narrowMetadataLinkRebuild replaces an unconditional FullLinkRebuild on a
+// full-metadata delta with exact AffectedLinkKeys when an eligible baseline
+// lets us diff projectable note paths and aliases cleanly. This keeps
+// ApplyNoteMetadataDelta from queueing every code_link_inputs source on a
+// single note create, delete, or alias change.
+func narrowMetadataLinkRebuild(
+	ctx context.Context,
+	request Request,
+	d Discovery,
+	runtime noteformat.Runtime,
+	store *sqlite.Store,
+	metadata *notemeta.MetadataDelta,
+	retiredFatal bool,
+	fatal map[string]struct{},
+) error {
+	if metadata == nil || !metadata.FullLinkRebuild {
+		return nil
+	}
+	if !d.baseline.Eligible() || d.Recovery || request.ForceMetadata || request.ForceFullScope || retiredFatal || len(fatal) > 0 {
+		return nil
+	}
+	postAliases, err := postDeltaNoteAliases(ctx, store, d.baseline, metadata)
+	if err != nil {
+		return err
+	}
+	postPaths := noteStrings(projectableNotePaths(d, runtime))
+	affectedKeys, fullRebuild := d.baseline.LinkTopologyChanges(postPaths, postAliases)
+	metadata.FullLinkRebuild = fullRebuild
+	metadata.AffectedLinkKeys = mergePaths(metadata.AffectedLinkKeys, affectedKeys)
+	return nil
+}
+
 func buildBatchCodeService(
 	ctx context.Context,
 	vp paths.VaultPaths,
@@ -88,6 +118,9 @@ func buildBatchCodeService(
 	linker, err := codeintel.NewDocLinkerFromNotePathsAndAliases(projectableNotePaths(d, runtime), aliases)
 	if err != nil {
 		return nil, fmt.Errorf("build code-to-note linker: %w", err)
+	}
+	if len(request.CodeConfig.CodeRefExcludes) > 0 {
+		linker = linker.WithExcludes(request.CodeConfig.CodeRefExcludes)
 	}
 	codeService, _ := codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{
 		VaultPath:       vp.Root(),
@@ -142,10 +175,14 @@ func syncCodeNoteRefsAfterMetadata(ctx context.Context, in codeRefSyncInput) err
 		if err != nil {
 			return nil, err
 		}
-		linker, err = codeintel.NewDocLinkerFromNotePathsAndAliases(projectableNotePaths(in.discovery, in.runtime), aliases)
+		built, err := codeintel.NewDocLinkerFromNotePathsAndAliases(projectableNotePaths(in.discovery, in.runtime), aliases)
 		if err != nil {
 			return nil, fmt.Errorf("build post-commit code-to-note linker: %w", err)
 		}
+		if len(in.request.CodeConfig.CodeRefExcludes) > 0 {
+			built = built.WithExcludes(in.request.CodeConfig.CodeRefExcludes)
+		}
+		linker = built
 		return linker, nil
 	}
 	ensureGraphTicket := func() error {
@@ -168,6 +205,7 @@ func syncCodeNoteRefsAfterMetadata(ctx context.Context, in codeRefSyncInput) err
 	for _, p := range in.freshCodePaths {
 		freshlyScanned[string(paths.NormalizeCode(p))] = struct{}{}
 	}
+	var retiredNonAnchor []string
 
 	// 1. Non-anchor code.scan parity (code_ref_files).
 	if codeRefCfg == nil {
@@ -175,108 +213,61 @@ func syncCodeNoteRefsAfterMetadata(ctx context.Context, in codeRefSyncInput) err
 		if err != nil {
 			return fmt.Errorf("check code_ref_files: %w", err)
 		}
-		if hasRows {
-			if err := ensureGraphTicket(); err != nil {
-				return err
+		pendingRescans, err := in.store.PendingCodeLinkRescans(ctx)
+		if err != nil {
+			return fmt.Errorf("load pending code_link_rescan: %w", err)
+		}
+		if hasRows || len(pendingRescans) > 0 {
+			if hasRows {
+				if err := ensureGraphTicket(); err != nil {
+					return err
+				}
 			}
 			if err := in.writer.SubmitMaintenance(ctx, func(ctx context.Context) error {
-				return in.store.ClearAllCodeRefFiles(ctx)
+				if hasRows {
+					if err := in.store.ClearAllCodeRefFiles(ctx); err != nil {
+						return err
+					}
+				}
+				if len(pendingRescans) > 0 {
+					return in.store.ClearCodeLinkRescans(ctx, pendingRescans)
+				}
+				return nil
 			}); err != nil {
 				return fmt.Errorf("clear code_ref_files: %w", err)
 			}
 			submittedWrite = true
 		}
 	} else {
-		scanned, wrote, err := syncNonAnchorCodeRefs(ctx, in.vp, in.request, in.discovery, in.store, in.writer, codeRefCfg, getLinker, ensureGraphTicket, in.forceRescan)
+		scanned, retired, wrote, err := syncNonAnchorCodeRefs(ctx, in.vp, in.request, in.discovery, in.store, in.writer, codeRefCfg, getLinker, ensureGraphTicket, in.forceRescan)
 		if err != nil {
 			return err
 		}
 		for _, p := range scanned {
 			freshlyScanned[p] = struct{}{}
 		}
-		submittedWrite = submittedWrite || wrote
+		retiredNonAnchor = retired
+		if wrote {
+			// Flush Step 1 before Step 2 inspects code_link_rescan so paths
+			// updated or retired by SyncNonAnchorCodeRefBatch are already cleared.
+			if err := in.writer.FlushAndWait(ctx); err != nil {
+				return err
+			}
+		}
 	}
 
-	// 2. G2 note create / delete / alias re-resolution via code_link_inputs.
-	var affectedKeys []string
-	var fullRebuild bool
-	metadataHasNoteChanges := in.metadata != nil && (len(in.metadata.Notes) > 0 || len(in.metadata.DeletedPaths) > 0 || len(in.metadata.AffectedLinkKeys) > 0 || in.metadata.FullLinkRebuild)
-	if metadataHasNoteChanges || len(in.deletedNotes) > 0 || !in.discovery.baseline.Eligible() || in.discovery.Recovery {
-		aliases, err := loadAliases()
+	// 2. G2 note create / delete / alias re-resolution via durable code_link_rescan.
+	if codeRefCfg != nil {
+		wroteRescan, err := drainCodeLinkRescans(
+			ctx, in.vp, in.discovery, in.store, in.writer,
+			getLinker, ensureGraphTicket,
+			freshlyScanned, in.retiredCode, retiredNonAnchor,
+			in.discovery.Recovery,
+		)
 		if err != nil {
 			return err
 		}
-		postPaths := noteStrings(in.discovery.CompleteNotePaths())
-		affectedKeys, fullRebuild = in.discovery.baseline.LinkTopologyChanges(postPaths, aliases)
-		if in.discovery.Recovery {
-			fullRebuild = true
-		}
-		if in.metadata != nil {
-			if len(in.metadata.AffectedLinkKeys) > 0 {
-				affectedKeys = mergePaths(affectedKeys, in.metadata.AffectedLinkKeys)
-			}
-			if in.metadata.FullLinkRebuild && !in.discovery.baseline.Eligible() {
-				fullRebuild = true
-			}
-		}
-	}
-
-	if codeRefCfg != nil && (fullRebuild || len(affectedKeys) > 0 || len(in.discovery.codeDocLinkRescan) > 0) {
-		var candidates []string
-		var err error
-		if fullRebuild {
-			candidates, err = in.store.AllCodeLinkInputSources(ctx)
-		} else if len(affectedKeys) > 0 {
-			candidates, err = in.store.CodeLinkInputSources(ctx, affectedKeys)
-		}
-		if err != nil {
-			return fmt.Errorf("query code_link_inputs sources: %w", err)
-		}
-		if len(in.discovery.codeDocLinkRescan) > 0 {
-			candidates = mergePaths(candidates, sortedSet(in.discovery.codeDocLinkRescan))
-		}
-		excluded := buildExcludedCodeRescanSet(in.discovery, freshlyScanned, in.retiredCode)
-		toRescan := make([]string, 0, len(candidates))
-		for _, srcPath := range candidates {
-			norm := string(paths.NormalizeCode(srcPath))
-			if norm == "" {
-				continue
-			}
-			if _, skip := excluded[norm]; skip {
-				continue
-			}
-			toRescan = append(toRescan, norm)
-		}
-		if len(toRescan) > 0 {
-			postLinker, err := getLinker()
-			if err != nil {
-				return err
-			}
-			batches := make([]anchors.DocLinksBatch, 0, len(toRescan))
-			for _, srcPath := range toRescan {
-				content, err := os.ReadFile(filepath.Join(in.vp.Root(), filepath.FromSlash(srcPath)))
-				if err != nil {
-					continue
-				}
-				links, inputs := postLinker.LinksAndInputsForCode(srcPath, content, anchors.FileContext{})
-				batches = append(batches, anchors.DocLinksBatch{
-					SrcPath:   srcPath,
-					Links:     links,
-					InputKeys: inputs,
-				})
-			}
-			if len(batches) > 0 {
-				if err := ensureGraphTicket(); err != nil {
-					return err
-				}
-				if err := in.writer.SubmitMaintenance(ctx, func(ctx context.Context) error {
-					return in.store.ReplaceDocLinksForPathsBatch(ctx, batches)
-				}); err != nil {
-					return fmt.Errorf("re-resolve code-to-note links: %w", err)
-				}
-				submittedWrite = true
-			}
-		}
+		submittedWrite = submittedWrite || wroteRescan
 	}
 
 	// 3. Defensive cleanup of deleted note targets (covers legacy rows without code_link_inputs).
@@ -301,12 +292,132 @@ func syncCodeNoteRefsAfterMetadata(ctx context.Context, in codeRefSyncInput) err
 	return nil
 }
 
-func buildExcludedCodeRescanSet(d Discovery, freshlyScanned map[string]struct{}, retiredCode []string) map[string]struct{} {
-	excluded := make(map[string]struct{}, len(freshlyScanned)+len(retiredCode)+len(d.CompleteNotePaths()))
+func drainCodeLinkRescans(
+	ctx context.Context,
+	vp paths.VaultPaths,
+	d Discovery,
+	store *sqlite.Store,
+	writer Writer,
+	getLinker func() (*codeintel.DocLinker, error),
+	ensureGraphTicket func() error,
+	freshlyScanned map[string]struct{},
+	retiredCode []string,
+	retiredNonAnchor []string,
+	includeAllOnRecovery bool,
+) (bool, error) {
+	pendingRescans, err := store.PendingCodeLinkRescans(ctx)
+	if err != nil {
+		return false, fmt.Errorf("load pending code_link_rescan: %w", err)
+	}
+	pendingSet := make(map[string]struct{}, len(pendingRescans))
+	for _, p := range pendingRescans {
+		pendingSet[string(paths.NormalizeCode(p))] = struct{}{}
+	}
+	candidates := pendingRescans
+	if len(d.codeDocLinkRescan) > 0 {
+		candidates = mergePaths(candidates, sortedSet(d.codeDocLinkRescan))
+	}
+	if includeAllOnRecovery {
+		allInputs, err := store.AllCodeLinkInputSources(ctx)
+		if err != nil {
+			return false, fmt.Errorf("query code_link_inputs sources for recovery: %w", err)
+		}
+		candidates = mergePaths(candidates, allInputs)
+	}
+	if len(candidates) == 0 {
+		return false, nil
+	}
+
+	excluded := buildExcludedCodeRescanSet(d, freshlyScanned, retiredCode, retiredNonAnchor)
+	toRescan := make([]string, 0, len(candidates))
+	var clearOnly []string
+	for _, srcPath := range candidates {
+		norm := string(paths.NormalizeCode(srcPath))
+		if norm == "" {
+			continue
+		}
+		if _, skip := excluded[norm]; skip {
+			if _, wasPending := pendingSet[norm]; wasPending {
+				clearOnly = append(clearOnly, norm)
+			}
+			continue
+		}
+		toRescan = append(toRescan, norm)
+	}
+
+	var (
+		batches      []anchors.DocLinksBatch
+		missingPaths []string
+	)
+	if len(toRescan) > 0 {
+		reader, err := openVaultCodeReader(vp.Root())
+		if err != nil {
+			return false, err
+		}
+		defer reader.Close()
+		batches = make([]anchors.DocLinksBatch, 0, len(toRescan))
+		for _, srcPath := range toRescan {
+			content, readErr := reader.read(srcPath)
+			if readErr != nil {
+				if isCodeFileMissingOrExcluded(readErr) {
+					missingPaths = append(missingPaths, srcPath)
+					continue
+				}
+				return false, fmt.Errorf("read code file %s for link rescan: %w", srcPath, readErr)
+			}
+			postLinker, err := getLinker()
+			if err != nil {
+				return false, err
+			}
+			links, inputs := postLinker.LinksAndInputsForCode(srcPath, content, anchors.FileContext{})
+			batches = append(batches, anchors.DocLinksBatch{
+				SrcPath:   srcPath,
+				Links:     links,
+				InputKeys: inputs,
+			})
+		}
+	}
+
+	if len(batches) == 0 && len(missingPaths) == 0 && len(clearOnly) == 0 {
+		return false, nil
+	}
+	if len(batches) > 0 || len(missingPaths) > 0 {
+		if err := ensureGraphTicket(); err != nil {
+			return false, err
+		}
+	}
+	if err := writer.SubmitMaintenance(ctx, func(ctx context.Context) error {
+		if len(missingPaths) > 0 {
+			if err := store.DeleteCodeRefFilesWithLinks(ctx, missingPaths); err != nil {
+				return err
+			}
+		}
+		if len(batches) > 0 {
+			if err := store.ReplaceDocLinksForPathsBatch(ctx, batches); err != nil {
+				return err
+			}
+		}
+		if len(clearOnly) > 0 {
+			if err := store.ClearCodeLinkRescans(ctx, clearOnly); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return false, fmt.Errorf("re-resolve code-to-note links: %w", err)
+	}
+	return true, nil
+}
+
+func buildExcludedCodeRescanSet(d Discovery, freshlyScanned map[string]struct{}, retiredCode, retiredNonAnchor []string) map[string]struct{} {
+	excluded := make(map[string]struct{}, len(freshlyScanned)+len(retiredCode)+len(retiredNonAnchor)+len(d.CompleteNotePaths()))
 	for p := range freshlyScanned {
 		excluded[p] = struct{}{}
 	}
 	for _, p := range retiredCode {
+		excluded[string(paths.NormalizeCode(p))] = struct{}{}
+	}
+	for _, p := range retiredNonAnchor {
 		excluded[string(paths.NormalizeCode(p))] = struct{}{}
 	}
 	for _, p := range d.CompleteNotePaths() {

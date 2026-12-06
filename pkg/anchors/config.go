@@ -47,6 +47,12 @@ type Config struct {
 	AutomaticScope bool `json:"-" yaml:"-"`
 }
 
+// CodeRefsEnabled reports whether code-to-note reference scanning is enabled,
+// either via code indexing enablement or explicit code.scan glob patterns.
+func (c Config) CodeRefsEnabled() bool {
+	return c.Enabled || len(c.CodeRefIncludes) > 0
+}
+
 // LanguageDisabled reports whether code.disabledLanguages lists lang. The
 // list uses "python" where the indexer uses "py".
 func (c Config) LanguageDisabled(lang Lang) bool {

@@ -14,7 +14,19 @@ import (
 )
 
 type DocLinker struct {
-	cache *obsidian.NotePathCache
+	cache    *obsidian.NotePathCache
+	excludes []string
+}
+
+// WithExcludes returns a copy of l that suppresses code-to-note links and
+// candidate link inputs for code paths matching any exclude glob (code.ignore).
+func (l *DocLinker) WithExcludes(excludes []string) *DocLinker {
+	if l == nil {
+		return nil
+	}
+	cp := *l
+	cp.excludes = append([]string(nil), excludes...)
+	return &cp
 }
 
 // NewDocLinkerFromNotePaths builds a DocLinker from an already-discovered,
@@ -87,7 +99,7 @@ func (l *DocLinker) LinksForCode(path string, content []byte, fc codeanchor.File
 // DocLinks with occurrence metadata in MetaJSON plus normalized candidate
 // lookup keys for all comment references (resolved or unresolved).
 func (l *DocLinker) LinksAndInputsForCode(path string, content []byte, fc codeanchor.FileContext) ([]codeanchor.DocLink, []string) {
-	if l == nil {
+	if l == nil || coderefs.MatchesExcludes(path, l.excludes) {
 		return nil, nil
 	}
 	// Coderef scanning is resolver-backed, so every emitted doc link points to a

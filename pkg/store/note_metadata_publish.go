@@ -82,6 +82,9 @@ func (s *Store) ReplaceNoteMetadataSnapshot(ctx context.Context, snapshot NoteMe
 		if err := insertGraphDocEdges(ctx, tx, snapshot.WikilinkEdges); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO code_link_rescan(src_path) SELECT DISTINCT src_path FROM code_link_inputs WHERE src_path != ''`); err != nil {
+			return err
+		}
 
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO note_metadata_state(notes_hash, raw_notes_hash, loaded_at, ready)
@@ -186,6 +189,14 @@ func (s *Store) ApplyNoteMetadataDelta(ctx context.Context, delta NoteMetadataDe
 		}
 		if err := applyNoteSourceTouches(ctx, tx, delta.SourceTouches, changedPaths, deletedPaths); err != nil {
 			return err
+		}
+		if err := queueCodeLinkRescansForDeltaTx(ctx, tx, delta); err != nil {
+			return err
+		}
+		if len(deletedPaths) > 0 {
+			if err := deleteCodeDocLinksByNotePathsTx(ctx, tx, deletedPaths); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM note_metadata_state`); err != nil {
 			return err

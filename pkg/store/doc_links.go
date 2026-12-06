@@ -18,6 +18,9 @@ func deleteDocLinksAndInputsBySrcPathTx(ctx context.Context, tx *sql.Tx, srcPath
 	if _, err := tx.ExecContext(ctx, `DELETE FROM code_link_inputs WHERE src_path = ?`, srcPath); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM code_link_rescan WHERE src_path = ?`, srcPath); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -288,33 +291,29 @@ func (s *Store) DeleteDocLinksByPath(ctx context.Context, srcPath string) error 
 // pointing to any of notePaths, leaving code_link_inputs intact so recreating a
 // deleted note restores the link.
 func (s *Store) DeleteCodeDocLinksByNotePaths(ctx context.Context, notePaths []string) error {
-	seen := make(map[string]struct{}, len(notePaths))
-	normalized := make([]string, 0, len(notePaths))
-	for _, p := range notePaths {
-		p = normalizeNoteLookupPath(p)
-		if p == "" {
-			continue
-		}
-		if _, dup := seen[p]; dup {
-			continue
-		}
-		seen[p] = struct{}{}
-		normalized = append(normalized, p)
-	}
+	normalized := normalizeUniqueNotePaths(notePaths)
 	if len(normalized) == 0 {
 		return nil
 	}
 	ctx = indexingperf.WithOp(ctx, "intel.delete_doc_links")
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		for batch := range slices.Chunk(normalized, 400) {
-			holders, args := placeholders(batch)
-			query := `DELETE FROM doc_links WHERE src_type = 'code' AND dst_kind = 'note' AND dst_path IN (` + holders + `)`
-			if _, err := tx.ExecContext(ctx, query, args...); err != nil {
-				return err
-			}
-		}
-		return nil
+		return deleteCodeDocLinksByNotePathsTx(ctx, tx, normalized)
 	})
+}
+
+func deleteCodeDocLinksByNotePathsTx(ctx context.Context, tx *sql.Tx, notePaths []string) error {
+	normalized := normalizeUniqueNotePaths(notePaths)
+	if len(normalized) == 0 {
+		return nil
+	}
+	for batch := range slices.Chunk(normalized, 400) {
+		holders, args := placeholders(batch)
+		query := `DELETE FROM doc_links WHERE src_type = 'code' AND dst_kind = 'note' AND dst_path IN (` + holders + `)`
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func readDocLinks(rows *sql.Rows) ([]codeanchor.DocLink, error) {
