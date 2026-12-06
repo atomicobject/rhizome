@@ -168,6 +168,19 @@ This spec adds three things to the `kb` starter and one to the engine, following
 - Circles are areas, then concepts, then kind groups, sized by distinct member counts, with an "Unfiled" circle for claims in no area.
 - Clicking zooms into a circle; the side panel shows the same summary, stats and badge as Atlas. Header text comes from the data.
 
+### US11 - Room to be immersive
+
+- id:: ^SPEC-0145-US11
+- summary:: A person can give a rich view the whole window, and every vault view uses the space it gets, on a desktop or a phone.
+- status:: ready
+
+#### Acceptance Criteria
+
+- Every custom view has a "Full window" control that hides Rhizome's sidebar, top bar and pane chrome so the view fills the window; Esc or the same control returns, and the state survives a reload of the view's URL.
+- Atlas, Boards, Strata and Structure fill the width and height of the space they get and grow when it grows; none draws at a fixed pixel size with empty space below.
+- At phone width (390 px) each view stays usable: its side panel becomes a drawer or bottom sheet, and touch can pan, zoom and select.
+- A responsive replacement for Rhizome's left sidebar on phones is out of scope (Drew, 2026-12-06).
+
 ### US10 - Proven at 50,000 claims
 
 - id:: ^SPEC-0145-US10
@@ -181,6 +194,8 @@ This spec adds three things to the `kb` starter and one to the engine, following
 - The effort records the measurements and screenshots of all four views on the real KB and on the copy.
 
 ## Requirements
+
+- Each view MUST be as rich as its comp where the data allows: it draws individual claims when its scope holds at most 5,000 (`useClaimDots`) and grouped counts past that, draws the relations it has (areas sharing members, concepts sharing claims), and shows the editorial layer area notes carry (summaries, findings, concepts with no claims yet) (Drew, 2026-12-06).
 
 - MUST keep views within the view import rules: `react`, `@tanstack/react-query`, `lucide-react`, `@rhizome/ui` and `@rhizome/kit` only. Layouts (circle packing, map regions, river stacking) are ported into the view folder.
 - MUST NOT commit derived data: no cached counts, fingerprints or positions in notes or generated files. `summarizedAt`, `rewrittenAt` and `patches` are the only bookkeeping an agent writes.
