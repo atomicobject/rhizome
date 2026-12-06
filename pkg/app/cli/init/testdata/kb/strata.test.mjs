@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   OTHER,
   addMonths,
+  bandIndex,
   areaPath,
   bandColors,
   buildBands,
@@ -11,6 +12,8 @@ import {
   dayOf,
   isoOf,
   kbSpan,
+  parseWindow,
+  slices,
   stackWindow,
   yScale,
 } from "../../templates/starters/kb/module/views/knowledge/strata/layout.ts";
@@ -110,6 +113,19 @@ test("days are UTC day numbers and spans are whole months widened to dated sourc
   assert.equal(isoOf(span.start), "2025-12-01");
   assert.equal(isoOf(span.end), "2026-08-01");
   assert.equal(kbSpan(outline([], [], []), []), null);
+
+  const year = { start: dayOf("2026-01-01"), end: dayOf("2027-01-01") };
+  assert.deepEqual(parseWindow("2026-03-01", "2026-04-01", year), {
+    start: dayOf("2026-03-01"),
+    end: dayOf("2026-04-01"),
+  });
+  assert.deepEqual(parseWindow("2025-06-01", "2026-02-01", year), {
+    start: year.start,
+    end: dayOf("2026-02-01"),
+  });
+  assert.deepEqual(parseWindow("2026-03-01", undefined, year), year);
+  assert.deepEqual(parseWindow("2026-04-01", "2026-03-01", year), year);
+  assert.deepEqual(parseWindow("junk", "2026-03-01", year), year);
 });
 
 test("bands are the top 8 top-level areas by members with the rest folded into Other", () => {
@@ -203,7 +219,31 @@ test("the stack shows claims held, or claims added since the window opened when 
   const zoomed = stackWindow(bands, span, march);
   assert.equal(zoomed.base, march.start - span.start - 1);
   assert.ok(Math.abs(zoomed.max - 20) < 1e-9, "only March's 20 new claims show");
-  assert.equal(zoomed.days[0], march.start - span.start);
+  assert.equal(zoomed.days[0], march.start - span.start - 1, "starts a day early, at zero");
+  assert.ok(zoomed.layers.every((l) => l.y1[0] === l.y0[0]));
+});
+
+test("a hovered source lights what it added to each band from its date on", () => {
+  const sources = datedSources([
+    source("s1", "2026-01-15", 6, { "areas/alpha": 4, "areas/beta": 2, "areas/child": 9 }),
+  ]);
+  const o = outline([
+    area("areas/alpha", 4, [["2026-01", 4]]),
+    area("areas/beta", 2, [["2026-01", 2]]),
+  ]);
+  const span = kbSpan(o, sources),
+    bands = buildBands(o, sources, span, false),
+    stack = stackWindow(bands, span, span);
+  const lit = slices(stack, sources, span.start, bandIndex(bands));
+  assert.deepEqual(
+    [...lit.keys()].sort(),
+    ["areas/alpha", "areas/beta"],
+    "areas without a band are skipped",
+  );
+  const at = stack.days.findIndex((d) => d >= dayOf("2026-01-15") - span.start);
+  assert.equal(lit.get("areas/alpha")[at - 1], 0);
+  assert.equal(lit.get("areas/alpha")[at], 4);
+  assert.equal(lit.get("areas/beta").at(-1), 2);
 });
 
 test("compressed heights lift small values; linear keeps them proportional", () => {

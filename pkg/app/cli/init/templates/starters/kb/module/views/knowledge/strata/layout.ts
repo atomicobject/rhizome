@@ -57,6 +57,15 @@ export function kbSpan(outline: VaultOutline, sources: DatedSource[]): Span | nu
   return { start: addMonths(Math.min(...days), 0), end: addMonths(Math.max(...days), 1) };
 }
 
+/** The zoom window from `from`/`to` view params (ISO dates, `to` exclusive), clamped to the
+ * span; the whole span when either is missing or unreadable. */
+export function parseWindow(from: string | undefined, to: string | undefined, span: Span): Span {
+  const start = Math.max(span.start, dayOf(from ?? null)),
+    end = Math.min(span.end, dayOf(to ?? null));
+
+  return end - start >= 1 ? { start, end } : span;
+}
+
 export const OTHER = "__other";
 
 const SHOWN = 8;
@@ -222,10 +231,12 @@ export function stackWindow(bands: Band[], span: Span, win: Span): Stack {
   const full = win.start <= span.start && win.end >= span.end,
     base = full || lo === 0 ? -1 : lo - 1;
 
-  const step = Math.max(1, Math.ceil((hi - lo) / MAX_POINTS)),
+  // Zoomed, start one day early at zero so the river rises from the window's left edge.
+  const first = base < 0 ? lo : base,
+    step = Math.max(1, Math.ceil((hi - first) / MAX_POINTS)),
     days: number[] = [];
 
-  for (let i = lo; i < hi; i += step) days.push(i);
+  for (let i = first; i < hi; i += step) days.push(i);
   days.push(hi);
   const floor = Array.from({ length: days.length }, () => 0);
   let max = 0;
@@ -245,6 +256,47 @@ export function stackWindow(bands: Band[], span: Span, win: Span): Stack {
   for (const v of floor) max = Math.max(max, v);
 
   return { days, layers, max, base };
+}
+
+/** Area id to the key of the band drawing it. */
+export function bandIndex(bands: Band[]): Map<string, string> {
+  return new Map(bands.flatMap((b) => b.areas.map((a) => [a.id, b.key] as const)));
+}
+
+/** What the given sources added to each band at each sampled point, held from their date on and
+ * capped at the band's own height, keyed by band. Hovering a pin lights these slices. */
+export function slices(
+  stack: Stack,
+  sources: DatedSource[],
+  spanStart: number,
+  bandOf: Map<string, string>,
+): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+
+  for (const s of sources) {
+    const at = s.day - spanStart;
+
+    if (at <= stack.base) continue;
+
+    for (const [id, n] of Object.entries(s.byArea)) {
+      const key = bandOf.get(id);
+
+      if (!key) continue;
+      let added = out.get(key);
+
+      if (!added) out.set(key, (added = stack.days.map(() => 0)));
+
+      for (const [j, day] of stack.days.entries()) if (day >= at) added[j] += n;
+    }
+  }
+
+  for (const { band, y0, y1 } of stack.layers) {
+    const added = out.get(band.key);
+
+    if (added) for (const j of added.keys()) added[j] = Math.min(added[j], y1[j] - y0[j]);
+  }
+
+  return out;
 }
 
 /** Claims to pixels: linear, or symmetric-log when compressed so small sources stay visible. */
