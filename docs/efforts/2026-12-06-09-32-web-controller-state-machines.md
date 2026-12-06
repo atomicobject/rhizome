@@ -1,0 +1,117 @@
+---
+type: EffortNote
+id: "EFF-2026-12-06-09-32"
+aliases: ["EFF-2026-12-06-09-32"]
+name: "Web controller state machines"
+created-at: "2026-12-06T14:32:50Z"
+status: active
+plan-approved-by: Drew Colthorp
+summary: "Model the four ref-heavy web controllers in TLA+, extract each into a pure reducer with a thin React runner, and fix the bugs the models reproduced."
+governing-specs: ["[[docs/specs/experience/schema-guided-note-editing|SPEC-0099]]","[[docs/specs/operations/node-subscriptions-and-live-update-runtime|SPEC-0020]]","[[docs/specs/experience/ontology-browser-navigation-model|SPEC-0030]]","[[docs/specs/experience/notes-workspace-shell|SPEC-0090]]"]
+---
+
+# Web controller state machines
+
+## Scope
+
+After a council on Effect UI (all three reviewers: keep React), Drew chose to keep React and take Effect UI's main benefit: each hard web controller becomes a pure state machine, `step(state, event) → [state, commands]`, and the React code becomes a thin runner that executes the commands. Each machine was modeled in TLA+ first, and every rule the models broke was reproduced against the real code as a failing test.
+
+In scope, one controller per batch:
+
+- `web/src/query/VaultInvalidationBridge.tsx` (SSE to query invalidation).
+- `web/src/components/useOntologyEditSession.ts` (staged ontology edits, Save, restore, Discard).
+- `web/src/components/usePaneStack.ts` with its caller `NoteTab.tsx` (drill-down panes in a note tab).
+- `web/src/components/useNoteTabs.ts` (the Notes tab strip and its hydration from session storage).
+
+Each batch fixes the bugs its model found. Out of scope: replacing React, adopting Effect, changing custom views or `/kit/v1/`, server changes, and a shared state-machine library before two runners need the same code.
+
+## Spec Set (Frozen)
+
+- [[docs/specs/experience/schema-guided-note-editing|SPEC-0099]] (last updated 2026-11-04)
+- [[docs/specs/operations/node-subscriptions-and-live-update-runtime|SPEC-0020]] (last updated 2026-04-13)
+- [[docs/specs/experience/ontology-browser-navigation-model|SPEC-0030]] (last updated 2026-09-06)
+- [[docs/specs/experience/notes-workspace-shell|SPEC-0090]] (last updated 2026-11-06)
+
+## Stories In Scope (Frozen)
+
+- [[docs/specs/experience/schema-guided-note-editing#^SPEC-0099-US2|SPEC-0099-US2]]: Type into fields and narrative blocks immediately, move around the application, and return to the same durable draft.
+- [[docs/specs/experience/schema-guided-note-editing#^SPEC-0099-US3|SPEC-0099-US3]]: Understand what Save is doing and resolve a conflict without losing the draft or leaving the editing context.
+- [[docs/specs/operations/node-subscriptions-and-live-update-runtime#^SPEC-0020-US3|SPEC-0020-US3]]: See when the live-update path degraded and when the browser should resync.
+- [[docs/specs/experience/ontology-browser-navigation-model#^SPEC-0030-US2|SPEC-0030-US2]]: Open related nodes in a new pane so I can keep the context stack I navigated through.
+- [[docs/specs/experience/ontology-browser-navigation-model#^SPEC-0030-US3|SPEC-0030-US3]]: See each pane stay anchored on its own node when changes arrive.
+- [[docs/specs/experience/notes-workspace-shell#^SPEC-0090-US2|SPEC-0090-US2]]: Open a note as one full-width tab, retaining each opened file until it is closed, with a modifier click to open beside.
+
+## Spec Coverage Checklist
+
+- [[docs/specs/operations/node-subscriptions-and-live-update-runtime#^SPEC-0020-US3|SPEC-0020-US3]]: the first open after a failed connection refreshes everything; a reconnect no longer leaves a redundant index or graph refetch. Batch 1.
+- [[docs/specs/experience/schema-guided-note-editing#^SPEC-0099-US2|SPEC-0099-US2]] and [[docs/specs/experience/schema-guided-note-editing#^SPEC-0099-US3|SPEC-0099-US3]]: backed-up edits stay visible after a failed restore, an edit typed during Save survives a lost reply or a reload, a held Save stays retryable, and Save never reports success for an unwritten edit. Batch 2.
+- [[docs/specs/experience/ontology-browser-navigation-model#^SPEC-0030-US2|SPEC-0030-US2]] and [[docs/specs/experience/ontology-browser-navigation-model#^SPEC-0030-US3|SPEC-0030-US3]]: a deleted pane keeps its own node, so Retry and Back reach it. Batch 3.
+- [[docs/specs/experience/notes-workspace-shell#^SPEC-0090-US2|SPEC-0090-US2]]: tabs opened, closed or left before the vault name loads stay that way after it loads. Batch 4.
+
+## Plan
+
+### Current gap
+
+The four controllers mirror state across refs, closure variables, generation counters and flags. The TLA+ models in `materials/` broke rules in all four, and 18 tests in `*.model.test.*` reproduce those breaks against the real code (marked `it.fails` until each batch fixes them).
+
+### Contracts fixed by this plan
+
+- Each machine is one module beside its controller, `<name>Machine.ts`, exporting `State`, `Event`, `Command`, `initialState` and a pure `step(state, event)` that returns `[state, commands]`. It imports no React, no fetch, no timers, no storage.
+- The controller is the runner. It holds the one current state, turns DOM, network and timer callbacks into events, and executes commands. Runner-only handles (timers, abort controllers, promise resolvers) are the only refs left.
+- `State` is a discriminated union where the models showed illegal combinations, so they cannot be written.
+- Each machine gets a zero-DOM `<name>Machine.test.ts` that walks reachable states (exhaustively when finite, bounded otherwise) and checks the model's rules on every step. Each checker must fail when the original bug is reintroduced.
+- The controller's public API stays as it is unless the model showed the API itself causes a bug; any change migrates every caller in the same batch.
+
+### Batches
+
+1. **Bridge (pattern batch).** `vaultInvalidationMachine.ts`, the bridge as runner, an `error` listener so a failure the browser retries by itself still counts, and the three fixes. Exit: the 5 bridge repros pass as plain `it`, the exhaustive checker passes and fails on each reintroduced bug, existing bridge suites pass unchanged.
+2. **Ontology edit session.** Server revision becomes `known | unknown`, a failed restore becomes its own phase with the backup shown, a held Save that the server refuses is dropped, and dirty state is derived from acknowledged local revisions. Exit: the 4 repros pass, the hook's existing suites pass, the checker covers the model's rules.
+3. **Pane stack and NoteTab.** A pane keeps its target after a delete, and one matcher decides whether a URL target already has a pane. Exit: the 2 repros pass, both existing pane-stack suites pass.
+4. **Note tabs.** Before the vault name arrives every removal is recorded, and hydration always merges current tabs with stored ones. Exit: the 7 repros pass, the existing tab suites pass.
+
+Batches 2–4 run as parallel lanes, each in its own worktree from the batch 1 commit, and each ships as its own pull request. Batch 1 ships first and fixes the pattern.
+
+### Validation for every batch
+
+`npm run typecheck`, `npm run lint`, `npx vitest run` for the whole web package, and the Playwright suites that exercise the controller (notes tabs, panes, ontology editing). Each pull request runs the `sol-loop` review and Greptile to 5/5, and merges under `full send` only when CI is green.
+
+### Documentation
+
+`docs/reference/subsystems/web.md` names the machine modules and the runner rule once batch 1 lands.
+
+## Plan Approval
+
+- plan-approved-by:: Drew Colthorp, 2026-12-06, in chat: "I like it. Let's do it. Steal the benefits." after the council recommended extracting pure state machines inside React, then, after reviewing the four models and the proposed batches: "/full-send once we're convinced we're in at least as good a spot for correctness and bug-free". Approved scope: batches 1–4 above, each pull request squash-merged under `full send` once its merge gate passes.
+
+## Original Intended Delivery
+
+Four controllers run as pure, model-checked state machines with thin React runners, and the 18 reproduced bugs are fixed.
+
+## Actual Delivered
+
+Record verified delivery, including partial outcomes.
+
+## Execution Notes
+
+- 2026-12-06T14:10:00Z: Four Opus 5.5 xhigh delegates modeled one controller each with the statechart skill and reproduced every broken rule against the real code (18 tests). Models and reports are in `materials/`.
+- 2026-12-06T14:38:29Z: Batch 1 done in the lead thread. The exhaustive checker in `vaultInvalidationMachine.test.ts` found no rule break in the new machine and fails with a named rule when each of the three original bugs is put back (checked by hand-mutating `step`). Index events now start the graph timer at event time rather than at refetch time, which is the model's fix for the redundant graph refresh.
+- 2026-12-06T14:38:29Z: Decided against a shared `useMachine` hook before the lanes run. The note tabs runner derives state from the router location, which may not fit a generic runner; unify afterwards only if two runners match.
+
+## Deviations
+
+Record differences from the frozen plan and scope, with their authority.
+
+## Closure Checklist
+
+- [ ] Required quality gates pass.
+- [ ] Alignment and actual outcomes are verified.
+- [ ] Specs and documentation are reconciled.
+- [ ] Follow-ups are triaged.
+
+## Compounding Follow-ups
+
+Record recurring friction and the smallest durable improvement.
+
+## Status
+
+Explain the current state, next unfinished task, and any blocker.

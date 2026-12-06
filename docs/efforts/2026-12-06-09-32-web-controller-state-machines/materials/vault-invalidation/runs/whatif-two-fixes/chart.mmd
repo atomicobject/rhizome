@@ -1,0 +1,63 @@
+---
+title: "Vault invalidation bridge"
+---
+stateDiagram-v2
+  direction LR
+  state "Legend" as legend {
+    lg0: Breaks NoRedundantGraphRefresh in some cases
+    lg1: Path to the NoRedundantGraphRefresh bug
+  }
+  class lg0 mayBreak
+  class lg1 bugPath
+  state "At the same time" as all {
+    state "Stream" as r0 {
+      s0: First connect
+      s1: Stream open
+      s2: Stopped
+      s3: Stream down, never opened
+      s4: Stream down
+      [*] --> s0
+      s0 --> s1: the stream opens [no refresh]
+      s0 --> s2: the app unmounts the bridge
+      s0 --> s3: the connection drops or the server refuses the stream
+      s1 --> s2: the app unmounts the bridge
+      s1 --> s4: the connection drops
+      s3 --> s1: the stream opens [no refresh]
+      s3 --> s2: the app unmounts the bridge
+      s4 --> s1: the stream reopens [refresh all]
+      s4 --> s2: the app unmounts the bridge
+    }
+    --
+    state "Index" as r1 {
+      s5: No window
+      s6: Window open
+      s7: Window, refetch pending
+      [*] --> s5
+      s5 --> s6: an index event arrives [when Stream is Stream open]
+      s6 --> s5: the 750 ms window closes or the app unmounts the bridge
+      s6 --> s7: an index event arrives [when Stream is Stream open]
+      s7 --> s6: the 750 ms window closes [refetch] or the stream reopens [refresh all]
+      s7 --> s5: the app unmounts the bridge
+    }
+    --
+    state "Graph" as r2 {
+      s8: Graph idle
+      s9: Graph refresh due
+      [*] --> s8
+      s8 --> s9: an index event arrives [when Stream is Stream open and Index is No window]
+      s9 --> s8: the app unmounts the bridge or the 5 s graph timer fires or the stream reopens [refresh all]
+      s8 --> s9: the 750 ms window closes [refetch]
+    }
+  }
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 bugPath
+  class s1 mayBreak
+  class s1 bugPath
+  class s4 mayBreak
+  class s5 mayBreak
+  class s5 bugPath
+  class s6 bugPath
+  class s7 bugPath
+  class s8 mayBreak
+  class s8 bugPath
+  class s9 bugPath

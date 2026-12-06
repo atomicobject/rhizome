@@ -1,0 +1,140 @@
+---
+title: "Note tab pane stack (usePaneStack + NoteTab)"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: URL change pending
+    lg1: Breaks TopMatchesUrl in some cases
+    lg2: Path to the TopMatchesUrl bug
+  }
+  class lg0 orange
+  class lg1 mayBreak
+  class lg2 bugPath
+  s0: Note (loading or failed)
+  s1: Note
+  s2: deleted note
+  s3: Note #8250; #35;S (loading or failed)
+  s4: Note #8250; #35;T (loading or failed)
+  s5: Note #8250; #35;S
+  s6: deleted note #8250; #35;S
+  s7: Note #8250; #35;T
+  s8: deleted note #8250; #35;T
+  s9: Note #8250; deleted
+  s10: Note #8250; #35;T #8250; #35;S (loading or failed)
+  s11: deleted note #8250; deleted
+  s12: Note #8250; #35;S #8250; #35;T (loading or failed)
+  s13: Note #8250; #35;T #8250; #35;S
+  s14: Note #8250; deleted #8250; #35;S (loading or failed)
+  s15: deleted note #8250; #35;T #8250; #35;S
+  s16: Note #8250; #35;S #8250; #35;T
+  s17: Note #8250; deleted #8250; #35;T (loading or failed)
+  s18: deleted note #8250; #35;S #8250; #35;T
+  s19: Note #8250; #35;T #8250; deleted
+  s20: Note #8250; deleted #8250; #35;S
+  s21: deleted note #8250; deleted #8250; #35;S
+  s22: Note #8250; #35;S #8250; deleted
+  s23: Note #8250; deleted #8250; #35;T
+  s24: deleted note #8250; deleted #8250; #35;T
+  s25: Note #8250; deleted #8250; deleted
+  s26: deleted note #8250; #35;T #8250; deleted
+  s27: deleted note #8250; #35;S #8250; deleted
+  s28: deleted note #8250; deleted #8250; deleted
+  [*] --> s0
+  s0 --> s1: the read returns
+  s1 --> s2: the node is deleted on disk
+  s1 --> s3: the tab opens #35;S from the URL
+  s1 --> s4: the tab opens #35;T from the URL
+  s3 --> s5: the read returns
+  s3 --> s6: the node is deleted on disk
+  s4 --> s7: the read returns
+  s4 --> s8: the node is deleted on disk
+  s3 --> s1: the tab closes panes to match the URL
+  s4 --> s1: the tab closes panes to match the URL
+  s5 --> s9: the node is deleted on disk
+  s5 --> s6: the node is deleted on disk
+  s7 --> s9: the node is deleted on disk
+  s7 --> s8: the node is deleted on disk
+  s5 --> s1: the tab closes panes to match the URL
+  s7 --> s1: the tab closes panes to match the URL
+  s7 --> s10: the tab opens #35;S from the URL
+  s4 --> s10: the tab opens #35;S from the URL
+  s9 --> s11: the node is deleted on disk
+  s9 --> s9: you go to #35;T
+  s6 --> s11: the node is deleted on disk
+  s5 --> s12: the tab opens #35;T from the URL
+  s3 --> s12: the tab opens #35;T from the URL
+  s8 --> s11: the node is deleted on disk
+  s9 --> s1: the tab closes panes to match the URL
+  s10 --> s13: the read returns
+  s10 --> s14: the node is deleted on disk
+  s10 --> s15: the node is deleted on disk
+  s9 --> s14: the tab opens #35;S from the URL
+  s12 --> s16: the read returns
+  s12 --> s17: the node is deleted on disk
+  s12 --> s18: the node is deleted on disk
+  s9 --> s17: the tab opens #35;T from the URL
+  s12 --> s1: the tab closes panes to match the URL
+  s10 --> s1: the tab closes panes to match the URL
+  s12 --> s5: the tab closes panes to match the URL
+  s12 --> s3: the tab closes panes to match the URL
+  s13 --> s19: the node is deleted on disk
+  s13 --> s20: the node is deleted on disk
+  s13 --> s15: the node is deleted on disk
+  s14 --> s20: the read returns
+  s14 --> s21: the node is deleted on disk
+  s15 --> s21: the node is deleted on disk
+  s16 --> s22: the node is deleted on disk
+  s16 --> s23: the node is deleted on disk
+  s16 --> s18: the node is deleted on disk
+  s10 --> s7: the tab closes panes to match the URL
+  s10 --> s4: the tab closes panes to match the URL
+  s17 --> s17: you go to #35;S or the tab follows the URL
+  s17 --> s23: the read returns
+  s17 --> s24: the node is deleted on disk
+  s18 --> s24: the node is deleted on disk
+  s16 --> s1: the tab closes panes to match the URL
+  s13 --> s1: the tab closes panes to match the URL
+  s17 --> s1: the tab closes panes to match the URL
+  s14 --> s1: the tab closes panes to match the URL
+  s16 --> s5: the tab closes panes to match the URL
+  s16 --> s3: the tab closes panes to match the URL
+  s19 --> s25: the node is deleted on disk
+  s19 --> s26: the node is deleted on disk
+  s20 --> s25: the node is deleted on disk
+  s20 --> s21: the node is deleted on disk
+  s15 --> s26: the node is deleted on disk
+  s22 --> s25: the node is deleted on disk
+  s22 --> s27: the node is deleted on disk
+  s13 --> s7: the tab closes panes to match the URL
+  s13 --> s4: the tab closes panes to match the URL
+  s23 --> s25: the node is deleted on disk
+  s23 --> s24: the node is deleted on disk
+  s18 --> s27: the node is deleted on disk
+  s22 --> s1: the tab closes panes to match the URL
+  s19 --> s1: the tab closes panes to match the URL
+  s23 --> s1: the tab closes panes to match the URL
+  s20 --> s1: the tab closes panes to match the URL
+  s22 --> s5: the tab closes panes to match the URL
+  s22 --> s3: the tab closes panes to match the URL
+  s25 --> s28: the node is deleted on disk
+  s26 --> s28: the node is deleted on disk
+  s21 --> s28: the node is deleted on disk
+  s19 --> s7: the tab closes panes to match the URL
+  s19 --> s4: the tab closes panes to match the URL
+  s27 --> s28: the node is deleted on disk
+  s24 --> s28: the node is deleted on disk
+  s25 --> s1: the tab closes panes to match the URL
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 orange
+  class s0 bugPath
+  class s1 bugPath
+  class s3 bugPath
+  class s5 bugPath
+  class s9 bugPath
+  class s14 mayBreak
+  class s17 mayBreak
+  class s17 bugPath
+  class s20 mayBreak
+  class s21 mayBreak
+  class s23 mayBreak
+  class s24 mayBreak

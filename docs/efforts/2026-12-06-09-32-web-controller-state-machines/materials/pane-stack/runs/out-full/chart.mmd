@@ -1,0 +1,40 @@
+---
+title: "Note tab pane stack (usePaneStack + NoteTab)"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: caught up with URL
+    lg1: URL change pending
+    lg2: Breaks NoDuplicatePanes or TopMatchesUrl
+    lg3: Path to the NoDuplicatePanes or TopMatchesUrl bug
+  }
+  class lg0 teal
+  class lg1 orange
+  class lg2 breaks
+  class lg3 bugPath
+  s0: Note (loading or failed)
+  s1: Note
+  s2: Note #8250; #35;S (loading or failed)
+  s3: Note #8250; #35;S
+  s4: Note #8250; deleted
+  s5: Note #8250; Note again (loading or failed)
+  [*] --> s0
+  s0 --> s1: the read returns
+  s1 --> s2: the tab opens #35;S from the URL
+  s2 --> s3: the read returns
+  s3 --> s4: the node is deleted on disk
+  s4 --> s5: you press Retry
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 orange
+  class s0 bugPath
+  class s1 orange
+  class s1 bugPath
+  class s2 teal
+  class s2 bugPath
+  class s3 teal
+  class s3 bugPath
+  class s4 teal
+  class s4 bugPath
+  class s5 teal
+  class s5 breaks
+  class s5 bugPath

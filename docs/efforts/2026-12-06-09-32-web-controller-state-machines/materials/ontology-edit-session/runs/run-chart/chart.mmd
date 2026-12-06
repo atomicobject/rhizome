@@ -1,0 +1,69 @@
+---
+title: "Ontology edit session: bug paths"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Idle
+    lg1: Staging
+    lg2: Saving
+    lg3: Reloading
+    lg4: Breaks HeldSaveStaysRetryable or NewestEditShown or NoStaleRevisionRefusal or SaveWritesWhatYouSaw
+    lg5: Path to the HeldSaveStaysRetryable or NewestEditShown or NoStaleRevisionRefusal or SaveWritesWhatYouSaw bug
+  }
+  class lg0 blue
+  class lg1 teal
+  class lg2 orange
+  class lg3 purple
+  class lg4 breaks
+  class lg5 bugPath
+  s0: Nothing staged
+  s1: Staging an edit
+  s2: Restoring after a reload
+  s3: Edits staged
+  s4: Saving
+  s5: Edits backed up but not shown: your newest edit is hidden
+  s6: Staging an edit: the held Save can never succeed
+  s7: Staging an edit: an edit was refused for a stale revision
+  s8: Saving: the held Save can never succeed
+  s9: Nothing staged: Saved without the typed edit and your newest edit is hidden
+  [*] --> s0
+  s0 --> s1: you edit
+  s1 --> s1: the edit is sent or the server applies the new session
+  s1 --> s2: you reload the page
+  s2 --> s2: the restore reads the session or the old page's request lands or the session read never reaches the server or the restore resends the held Save or the server applies the Save
+  s1 --> s3: the server accepts the edit
+  s3 --> s4: you press Save
+  s4 --> s4: Save is sent or you edit or the server applies the Save or the Save never reaches the server or the Save lands but its reply is lost
+  s2 --> s5: the restore fails
+  s4 --> s2: you reload the page
+  s4 --> s1: Save fails
+  s1 --> s6: the server applies the edit
+  s2 --> s3: the restore succeeds
+  s1 --> s7: the server refuses the edit: stale revision
+  s4 --> s8: the server applies the Save
+  s8 --> s9: Save succeeds
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 blue
+  class s0 bugPath
+  class s1 teal
+  class s1 bugPath
+  class s2 purple
+  class s2 bugPath
+  class s3 blue
+  class s3 bugPath
+  class s4 orange
+  class s4 bugPath
+  class s5 blue
+  class s5 breaks
+  class s5 bugPath
+  class s6 teal
+  class s6 breaks
+  class s6 bugPath
+  class s7 teal
+  class s7 breaks
+  class s7 bugPath
+  class s8 orange
+  class s8 bugPath
+  class s9 blue
+  class s9 breaks
+  class s9 bugPath
