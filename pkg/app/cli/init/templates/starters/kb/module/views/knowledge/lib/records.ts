@@ -68,9 +68,9 @@ export function lookup(s: Snapshot, id: string): Named | undefined {
 }
 
 /** The ids a model record can use for a concept: its kbId and its file stem. */
-export function conceptKeys(c: { kbId?: string | null; path?: string | null }): string[] {
-  const stem = c.path?.split("/").pop()?.replace(/\.md$/, "");
-  return [c.kbId, stem].filter((k): k is string => !!k);
+export function conceptKeys(c: KbRecordBase & { path?: string | null }): string[] {
+  const stem = (c.path ?? c.ref?.notePath)?.split("/").pop()?.replace(/\.md$/i, "");
+  return [idOf(c), stem].filter((k): k is string => !!k);
 }
 
 export const itemById = (s: Snapshot, id: string) => s.items.find((i) => idOf(i) === id);
@@ -303,9 +303,7 @@ export function parentChain(s: Snapshot, found: FoundRecord): Named[] {
 export function conceptsOf(s: Snapshot, conceptIds: readonly string[]): KbConceptRow[] {
   return conceptIds
     .map((id) =>
-      s.concepts.find(
-        (c) => idOf(c) === id || (c.path ?? c.ref?.notePath ?? "").split("/").pop()?.replace(/\.md$/, "") === id,
-      ),
+      s.concepts.find((c) => conceptKeys(c).includes(id)),
     )
     .filter((c): c is KbConceptRow => !!c);
 }

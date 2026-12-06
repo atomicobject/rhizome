@@ -164,7 +164,8 @@ function ComputedChecksSection({ native }: { native: NativeModelSnapshotResult }
       name,
       ref: linkable(subject?.ref),
       item: {
-        id: `${f.code}:${f.subjectRef}`,
+        // The model dedupes findings on this key, so it names one finding.
+        id: `${f.code}|${f.subjectRef}|${f.rule}|${f.message}`,
         title: name ?? checkLabel(f.code),
         task: checkLabel(f.code),
         prompt: `Using the kb skill (references/challenge.md), investigate deterministic finding ${f.code} on ${f.subjectRef}: ${f.message}. Propose a fix and write nothing until I confirm.`,
