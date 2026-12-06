@@ -1,18 +1,22 @@
-// The marks boards are made of: claim chips (one per claim, kind-coloured, their titles readable
-// once zoomed), count tiles when only counts are known, sub-boards, and sticky notes. A mark the
-// reader can pick for details carries `data-pick`; the board handles the click.
-import type { ReactNode } from "react";
-import type { ClaimDotVM, Counts, FindingVM } from "../vault/model.ts";
+// The marks boards are made of: readable claim cards, claim chips (one per claim, kind-coloured)
+// for small miniatures, count tiles past those, sub-boards, and sticky notes. A mark the reader
+// can pick for details carries `data-pick`, which the board reads on click; a list of claims (a
+// sub-board's, a lens bin's) opens through `usePick`. Either way the details show in the panel,
+// so nothing on the board changes size.
+import { createContext, useContext, type ReactNode } from "react";
+import type { ClaimDotVM, ClaimScope, Counts, FindingVM } from "../vault/model.ts";
 import { groupOf } from "../lib/kinds.ts";
 import { kindLabel, kindBreakdown, plural, findingProblems } from "./model.ts";
 import type { Slot } from "./layout.ts";
-import { stickyText } from "./layout.ts";
+import { cardPicks, countKinds, stickyText } from "./layout.ts";
 
-/** What the detail panel shows: a claim, a source, or an area's findings. */
+/** What the detail panel shows: a claim, a source, an area's findings, or a list of claims (by
+ * path when the board holds them, else by scope). A claim opened from a list keeps `from`. */
 export type Pick =
-  | { type: "claim"; path: string }
+  | { type: "claim"; path: string; from?: Pick }
   | { type: "source"; id: string }
-  | { type: "findings"; areaId: string; index: number };
+  | { type: "findings"; areaId: string; index: number }
+  | { type: "list"; title: string; caption?: string; paths?: string[]; scope?: ClaimScope };
 
 export const pickKey = (p: Pick | null) =>
   !p
@@ -21,7 +25,20 @@ export const pickKey = (p: Pick | null) =>
       ? `claim:${p.path}`
       : p.type === "source"
         ? `source:${p.id}`
-        : `findings:${p.areaId}:${p.index}`;
+        : p.type === "list"
+          ? `list:${p.title}:${p.caption ?? ""}`
+          : `findings:${p.areaId}:${p.index}`;
+
+const Picker = createContext<(p: Pick | null) => void>(() => {});
+
+/** Lets marks below open details. */
+export const PickProvider = Picker.Provider;
+
+/** Opens details in the panel. */
+export const usePick = () => useContext(Picker);
+
+/** Past this many claims a miniature shows count tiles, not a wall of chips. */
+export const CHIP_MAX = 40;
 
 /** Reads the pick a click landed on, from its `data-pick`. */
 export function pickOf(target: EventTarget | null): Pick | null {
@@ -46,7 +63,31 @@ export function pickOf(target: EventTarget | null): Pick | null {
   return null;
 }
 
-/** One chip per claim, in kind colours. `size` s for miniatures, m for an area's own board. */
+/** Readable claim cards: the kind above, the title below. */
+export function Cards({ dots, picked }: { dots: ClaimDotVM[]; picked: string }) {
+  return (
+    <div className="kbb-cards">
+      {dots.map((d) => {
+        const key = `claim:${d.path}`;
+
+        return (
+          <i
+            key={d.path}
+            data-pick={key}
+            data-g={groupOf(d.kind)}
+            data-on={picked === key || undefined}
+            title={d.title}
+          >
+            <small>{kindLabel(d.kind)}</small>
+            <b>{d.title}</b>
+          </i>
+        );
+      })}
+    </div>
+  );
+}
+
+/** One chip per claim, in kind colours, titled once zoomed in. `size` s for miniatures. */
 export function Chips({
   dots,
   size,
@@ -100,21 +141,38 @@ export function Tiles({ byKind }: { byKind: Counts }) {
   );
 }
 
-/** A board inside a board: a child area or concept with its claims, opening as its own board. */
+/**
+ * A board inside a board: a child area or concept, opening as its own board, or a tag's claims,
+ * opening as a list. Size s is a miniature, chips up to CHIP_MAX claims and count tiles past
+ * them; size m shows up to `cards` readable cards, the most telling first, and a tile for the rest.
+ */
 export function SubBoard({
   slot,
   size,
   picked,
-  wide,
+  cards = 6,
   onOpen,
 }: {
   slot: Slot;
   size: "s" | "m";
   picked: string;
-  /** Spans the whole inset instead of one of its columns. */
-  wide?: boolean;
+  cards?: number;
   onOpen: ((el: HTMLElement) => void) | null;
 }) {
+  const pick = usePick();
+  const dots = slot.dots;
+  const list = dots
+    ? () =>
+        pick({
+          type: "list",
+          title: slot.title,
+          caption: plural(slot.total, "claim"),
+          paths: cardPicks(dots, dots.length).shown.map((d) => d.path),
+        })
+    : null;
+  const open = onOpen ?? list;
+  const shown = size === "m" && dots ? cardPicks(dots, cards) : null;
+
   const head = (
     <>
       <span className="kbb-sub-title">{slot.title}</span>
@@ -123,15 +181,15 @@ export function SubBoard({
   );
 
   return (
-    <section className="kbb-sub" data-kind={slot.kind} data-wide={wide || undefined}>
-      {onOpen ? (
+    <section className="kbb-sub" data-kind={slot.kind}>
+      {open ? (
         <button
           type="button"
           className="kbb-sub-head"
-          title={`Open ${slot.title}`}
+          title={onOpen ? `Open ${slot.title}` : `List the claims in ${slot.title}`}
           onClick={(e) => {
             e.stopPropagation();
-            onOpen(e.currentTarget.parentElement!);
+            open(e.currentTarget.parentElement!);
           }}
         >
           {head}
@@ -139,16 +197,32 @@ export function SubBoard({
       ) : (
         <div className="kbb-sub-head">{head}</div>
       )}
-      {slot.dots ? (
-        slot.dots.length ? (
-          <Chips dots={slot.dots} size={size} picked={picked} />
-        ) : (
-          <p className="kbb-none">
-            {slot.kind === "concept" ? "No claims yet" : "Nothing here yet"}
-          </p>
-        )
-      ) : (
+      {!dots ? (
         <Tiles byKind={slot.byKind} />
+      ) : !dots.length ? (
+        <p className="kbb-none">{slot.kind === "concept" ? "No claims yet" : "Nothing here yet"}</p>
+      ) : shown ? (
+        <>
+          <Cards dots={shown.shown} picked={picked} />
+          {shown.rest.length > 0 && (
+            <button
+              type="button"
+              className="kbb-rest"
+              title={`List all ${plural(slot.total, "claim")} in ${slot.title}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                list?.();
+              }}
+            >
+              <span>and {plural(shown.rest.length, "more claim")}</span>
+              <Tiles byKind={countKinds(shown.rest)} />
+            </button>
+          )}
+        </>
+      ) : dots.length > CHIP_MAX ? (
+        <Tiles byKind={slot.byKind} />
+      ) : (
+        <Chips dots={dots} size={size} picked={picked} />
       )}
     </section>
   );

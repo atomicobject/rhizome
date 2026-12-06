@@ -1,10 +1,13 @@
-// An area board's typed lenses, each with its own aggregation (SCALE.md): a risk matrix of
-// counts with the top claims on demand, a decision timeline binned over the data's own range,
-// and a kind breakdown. Plus the area's summary, live stats and findings, failing ones marked.
+// An area board's typed lenses, each with its own aggregation (SCALE.md): a matrix of risk-group
+// counts by confidence, a decision timeline binned over the data's own range, and a kind
+// breakdown. A cell or bin lists its claims in the details panel. Plus the area's summary, live
+// stats and findings, failing ones marked.
 import { useState } from "react";
 import { BarList, Fact, Facts, NoteLink, Section } from "@rhizome/kit";
-import type { AreaVM, ClaimScope } from "../vault/model.ts";
-import { Badge, TooBig, TopClaims } from "./cards.tsx";
+import type { AreaVM, ClaimDotVM, ClaimScope, SourceVM } from "../vault/model.ts";
+import { Badge, TooBig } from "./cards.tsx";
+import { claimTimeline } from "./layout.ts";
+import { usePick } from "./marks.tsx";
 import {
   confidenceLabel,
   decisionTimeline,
@@ -13,7 +16,6 @@ import {
   kindLabel,
   plural,
   riskMatrix,
-  type Bin,
 } from "./model.ts";
 
 const SERIES = { statements: 1, intent: 2, risks: 3, other: 4 };
@@ -21,15 +23,25 @@ const SERIES = { statements: 1, intent: 2, risks: 3, other: 4 };
 const scoped = (scope: ClaimScope, product: string): ClaimScope =>
   product ? { ...scope, product } : scope;
 
-/** The area's own judgment beside its live facts. */
-export function AreaFacts({ area }: { area: AreaVM }) {
+/** The area's own judgment beside its live facts. `clamp` folds the summary to three lines
+ * with a toggle, for a phone. */
+export function AreaFacts({ area, clamp = false }: { area: AreaVM; clamp?: boolean }) {
   const s = area.stats;
+  const [more, setMore] = useState(false);
 
   return (
     <div className="kbb-areahead">
-      <p className={area.summary ? "kbb-lede" : "kbb-lede kbb-quiet"}>
+      <p
+        className={area.summary ? "kbb-lede" : "kbb-lede kbb-quiet"}
+        data-clamp={(clamp && !more) || undefined}
+      >
         {area.summary || "No summary yet."}
       </p>
+      {clamp && area.summary && (
+        <button type="button" className="kbb-toggle" onClick={() => setMore(!more)}>
+          {more ? "Less" : "More"}
+        </button>
+      )}
       <div className="kbb-foot">
         <Badge area={area} />
         {s.changedCitations > 0 && (
@@ -92,150 +104,231 @@ export function Findings({ area }: { area: AreaVM }) {
   );
 }
 
-/** Risk-group kinds by stored confidence. A cell shows its count; opening it fetches its top 3. */
-export function RiskMatrixLens({ area, product }: { area: AreaVM; product: string }) {
+/** Risk-group kinds (risks, hypotheses, questions) by stored confidence. A cell lists its claims. */
+export function RiskMatrixLens({
+  area,
+  product,
+  dots,
+}: {
+  area: AreaVM;
+  product: string;
+  dots: ClaimDotVM[] | null;
+}) {
   const m = riskMatrix(area.stats);
-  const [open, setOpen] = useState<{ kind: string; confidence: string } | null>(null);
+  const pick = usePick();
+
+  const list = (kind: string, confidence: string) =>
+    pick({
+      type: "list",
+      title: `${kindLabel(kind)} · ${confidenceLabel(confidence)}`,
+      caption: area.title,
+      ...(dots
+        ? {
+            paths: dots
+              .filter(
+                (d) =>
+                  d.areaIds.includes(area.id) &&
+                  d.kind === kind &&
+                  (d.confidence ?? "") === confidence,
+              )
+              .map((d) => d.path),
+          }
+        : { scope: scoped({ areaId: area.id, kind, confidence }, product) }),
+    });
 
   return (
     <Section
-      title="Risks by confidence"
-      info="Risks, hypotheses and open questions among this area's claims, by stored confidence. Open a cell for its first claims."
+      title="Risks, hypotheses and questions by confidence"
+      info="This area's risks, hypotheses and open questions, by stored confidence. Open a cell to list its claims."
       empty={m ? null : "No risks, hypotheses or questions in this area."}
     >
       {() =>
         m && (
-          <>
-            <table className="kbb-matrix">
-              <thead>
-                <tr>
-                  <th />
-                  {m.cols.map((c) => (
-                    <th key={c} scope="col">
-                      {confidenceLabel(c)}
-                    </th>
-                  ))}
-                  <th scope="col">All</th>
-                </tr>
-              </thead>
-              <tbody>
-                {m.rows.map((r, ri) => (
-                  <tr key={r.kind}>
-                    <th scope="row">{kindLabel(r.kind)}</th>
-                    {m.cols.map((c, ci) => {
-                      const n = m.cells[ri][ci];
-                      const on = open?.kind === r.kind && open.confidence === c;
-                      const heat = n && m.max ? 6 + (34 * n) / m.max : 0;
-
-                      return (
-                        <td key={c}>
-                          <button
-                            type="button"
-                            aria-pressed={on}
-                            aria-label={`${kindLabel(r.kind)}, ${confidenceLabel(c)}: ${n ?? "count not loaded"}`}
-                            style={{
-                              background: `color-mix(in srgb, var(--kind-risks) ${heat}%, transparent)`,
-                            }}
-                            disabled={n === 0}
-                            onClick={() => setOpen(on ? null : { kind: r.kind, confidence: c })}
-                          >
-                            {n === null ? "·" : n ? n.toLocaleString("en-US") : ""}
-                          </button>
-                        </td>
-                      );
-                    })}
-                    <td className="kbb-total">{r.total.toLocaleString("en-US")}</td>
-                  </tr>
+          <table className="kbb-matrix">
+            <thead>
+              <tr>
+                <th />
+                {m.cols.map((c) => (
+                  <th key={c} scope="col">
+                    {confidenceLabel(c)}
+                  </th>
                 ))}
-              </tbody>
-            </table>
-            {open && (
-              <div className="kbb-drill">
-                <p className="kbb-drill-head">
-                  {kindLabel(open.kind)} · {confidenceLabel(open.confidence)}
-                </p>
-                <TopClaims scope={scoped({ areaId: area.id, ...open }, product)} />
-              </div>
-            )}
-          </>
+                <th scope="col">All</th>
+              </tr>
+            </thead>
+            <tbody>
+              {m.rows.map((r, ri) => (
+                <tr key={r.kind}>
+                  <th scope="row">{kindLabel(r.kind)}</th>
+                  {m.cols.map((c, ci) => {
+                    const n = m.cells[ri][ci];
+                    const heat = n && m.max ? 6 + (34 * n) / m.max : 0;
+
+                    return (
+                      <td key={c}>
+                        <button
+                          type="button"
+                          aria-label={`${kindLabel(r.kind)}, ${confidenceLabel(c)}: ${n ?? "count not loaded"}`}
+                          style={{
+                            background: `color-mix(in srgb, var(--kind-risks) ${heat}%, transparent)`,
+                          }}
+                          disabled={!n}
+                          onClick={() => list(r.kind, c)}
+                        >
+                          {n === null ? "·" : n ? n.toLocaleString("en-US") : ""}
+                        </button>
+                      </td>
+                    );
+                  })}
+                  <td className="kbb-total">{r.total.toLocaleString("en-US")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )
       }
     </Section>
   );
 }
 
-/** Decisions per week or month over the area's own range; a bin lists its first decisions. */
-export function TimelineLens({ area, product }: { area: AreaVM; product: string }) {
+export type AreaTimeline = {
+  unit: "week" | "month";
+  series: "decisions" | "claims";
+  bins: {
+    key: string;
+    label: string;
+    count: number;
+    tick: boolean;
+    /** The claims in the bin, when the board holds them. */
+    paths?: string[];
+    month?: string | null;
+  }[];
+  max: number;
+  /** "source" when every decision is dated by its source, "added" when by when it was added. */
+  basis: "source" | "mixed" | "added";
+  /** Decisions dated by when they were added, for want of a dated source. */
+  byAdded: number;
+};
+
+/**
+ * An area's decisions over time: from its claims, each dated by its source, when the board holds
+ * them; else the outline's weekly or monthly counts, which go by when each claim was added.
+ */
+export function areaTimeline(
+  area: AreaVM,
+  dots: ClaimDotVM[] | null,
+  sources: SourceVM[],
+): AreaTimeline | null {
+  if (dots) {
+    const t = claimTimeline(
+      dots.filter((d) => d.areaIds.includes(area.id)),
+      sources,
+      ["decision"],
+    );
+
+    return (
+      t && {
+        ...t,
+        series: "decisions",
+        basis: !t.byAdded ? "source" : t.bySource ? "mixed" : "added",
+      }
+    );
+  }
+
   const t = decisionTimeline(area.stats);
-  const [bin, setBin] = useState<Bin | null>(null);
+
+  return t && { ...t, basis: "added", byAdded: 0 };
+}
+
+const BASIS = {
+  source: "Each decision on the date of the source it came from.",
+  added: "By the date each was added to the knowledge base, not when it was said.",
+};
+
+/** Decisions per week or month over the area's own range; a bin lists its decisions. */
+export function TimelineLens({
+  area,
+  product,
+  t,
+}: {
+  area: AreaVM;
+  product: string;
+  t: AreaTimeline | null;
+}) {
+  const pick = usePick();
   const decisions = t?.series === "decisions";
 
   return (
     <Section
       title={decisions ? "Decisions over time" : "Claims over time"}
       caption={
-        t && !decisions
-          ? "Decision counts by month are not available, so this shows all member claims."
-          : undefined
+        !t
+          ? undefined
+          : !decisions
+            ? "Decision counts by month are not available, so this shows all member claims, by the date each was added."
+            : t.basis === "mixed"
+              ? `By the date of each decision's source; ${plural(t.byAdded, "decision")} without a dated source by the date added.`
+              : BASIS[t.basis]
       }
       empty={t ? null : "No dated claims in this area."}
     >
       {() =>
         t && (
-          <>
-            <div
-              className="kbb-timeline"
-              role="list"
-              aria-label={`${decisions ? "Decisions" : "Claims"} per ${t.unit}`}
-            >
-              {t.bins.map((b) => {
-                const label = `${b.label}: ${plural(b.count, decisions ? "decision" : "claim")}`;
+          <div
+            className="kbb-timeline"
+            role="list"
+            aria-label={`${decisions ? "Decisions" : "Claims"} per ${t.unit}`}
+          >
+            {t.bins.map((b) => {
+              const label = `${b.label}: ${plural(b.count, decisions ? "decision" : "claim")}`;
 
-                const bar = (
-                  <>
-                    <i style={{ blockSize: `${t.max ? (b.count / t.max) * 100 : 0}%` }} />
-                    <span className="kbb-tick">{b.tick ? b.label : ""}</span>
-                  </>
-                );
+              const bar = (
+                <>
+                  <i style={{ blockSize: `${t.max ? (b.count / t.max) * 100 : 0}%` }} />
+                  <span className="kbb-tick">{b.tick ? b.label : ""}</span>
+                </>
+              );
 
-                return (
-                  <span role="listitem" key={b.key} className="kbb-bin">
-                    {decisions && b.count > 0 ? (
-                      <button
-                        type="button"
-                        title={label}
-                        aria-label={label}
-                        aria-pressed={bin?.key === b.key}
-                        onClick={() => setBin(bin?.key === b.key ? null : b)}
-                      >
-                        {bar}
-                      </button>
-                    ) : (
-                      <span title={label} aria-label={label}>
-                        {bar}
-                      </span>
-                    )}
-                  </span>
-                );
-              })}
-            </div>
-            {bin && (
-              <div className="kbb-drill">
-                <p className="kbb-drill-head">
-                  Decisions {t.unit === "week" ? `in the week of ${bin.label}` : `in ${bin.label}`}
-                </p>
-                <TopClaims
-                  key={bin.key}
-                  scope={scoped(
-                    t.unit === "week"
-                      ? { areaId: area.id, kind: "decision", week: bin.key }
-                      : { areaId: area.id, kind: "decision", month: bin.month ?? bin.key },
-                    product,
+              return (
+                <span role="listitem" key={b.key} className="kbb-bin">
+                  {decisions && b.count > 0 ? (
+                    <button
+                      type="button"
+                      title={label}
+                      aria-label={label}
+                      onClick={() =>
+                        pick({
+                          type: "list",
+                          title: `Decisions ${t.unit === "week" ? `in the week of ${b.label}` : `in ${b.label}`}`,
+                          caption: area.title,
+                          ...(b.paths
+                            ? { paths: b.paths }
+                            : {
+                                scope: scoped(
+                                  t.unit === "week"
+                                    ? { areaId: area.id, kind: "decision", week: b.key }
+                                    : {
+                                        areaId: area.id,
+                                        kind: "decision",
+                                        month: b.month ?? b.key,
+                                      },
+                                  product,
+                                ),
+                              }),
+                        })
+                      }
+                    >
+                      {bar}
+                    </button>
+                  ) : (
+                    <span title={label} aria-label={label}>
+                      {bar}
+                    </span>
                   )}
-                />
-              </div>
-            )}
-          </>
+                </span>
+              );
+            })}
+          </div>
         )
       }
     </Section>

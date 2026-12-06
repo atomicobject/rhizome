@@ -10,7 +10,7 @@ import { AreaCanvas } from "./area.tsx";
 import { Canvas, PHONE, useFrame, useMasonry, useWorld, type Zoom } from "./canvas.tsx";
 import { ClaimPager, GroupCard } from "./cards.tsx";
 import { Detail } from "./detail.tsx";
-import { pickKey, pickOf, type Pick } from "./marks.tsx";
+import { PickProvider, pickKey, pickOf, type Pick } from "./marks.tsx";
 import {
   claimKinds,
   joinPath,
@@ -91,31 +91,31 @@ export function BoardScreen({
             <Crumbs board={board} onBack={back} />
             <Gauge board={board} more={more} zoom={zoom} onBack={back} />
             <Hints depth={depth} />
-            {pick && (
-              <Detail pick={pick} outline={outline} dots={byPath} onClose={() => setPick(null)} />
-            )}
+            {pick && <Detail pick={pick} outline={outline} dots={byPath} onPick={setPick} />}
           </>
         )}
       >
-        <div
-          onClick={(e) => {
-            const p = pickOf(e.target);
+        <PickProvider value={setPick}>
+          <div
+            onClick={(e) => {
+              const p = pickOf(e.target);
 
-            if (!p) return;
-            e.stopPropagation();
-            setPick(pickKey(p) === picked ? null : p);
-          }}
-        >
-          <Contents
-            board={board}
-            outline={outline}
-            title={title}
-            dots={complete}
-            picked={picked}
-            onOpen={open}
-            onOpenArea={openArea}
-          />
-        </div>
+              if (!p) return;
+              e.stopPropagation();
+              setPick(pickKey(p) === picked ? null : p);
+            }}
+          >
+            <Contents
+              board={board}
+              outline={outline}
+              title={title}
+              dots={complete}
+              picked={picked}
+              onOpen={open}
+              onOpenArea={openArea}
+            />
+          </div>
+        </PickProvider>
       </Canvas>
     </section>
   );
@@ -155,8 +155,12 @@ function Gauge({
   zoom: Zoom;
   onBack: (i: number) => void;
 }) {
+  const frame = useFrame();
   const last = board.crumbs.length - 1;
   const z = zoom.cam ? Math.log2(zoom.cam.k / zoom.k0) : 0;
+
+  // A phone scrolls natively; the path above says where it is.
+  if (frame.w < PHONE) return null;
   const at = Math.max(0, Math.min(1, (z + 1) / 4));
 
   return (
@@ -206,28 +210,23 @@ function Gauge({
   );
 }
 
+/** How to move around; a phone scrolls natively and needs none. */
 function Hints({ depth }: { depth: number }) {
   const frame = useFrame();
 
+  if (frame.w < PHONE) return null;
+
   return (
     <p className="kbb-hints kbb-hud">
-      {frame.w < PHONE ? (
+      <b>Scroll</b> to zoom · <b>drag</b> to pan · <b>click</b> a board to open it, a claim for
+      details
+      {depth > 1 && (
         <>
-          <b>Pinch</b> to zoom · <b>tap</b> to open
+          {" "}
+          · <b>Esc</b> or <b>double-click</b> paper to step out
         </>
-      ) : (
-        <>
-          <b>Scroll</b> to zoom · <b>drag</b> to pan · <b>click</b> a board to open it, a claim for
-          details
-          {depth > 1 && (
-            <>
-              {" "}
-              · <b>Esc</b> or <b>double-click</b> paper to step out
-            </>
-          )}{" "}
-          · <b>0</b> fits
-        </>
-      )}
+      )}{" "}
+      · <b>0</b> to fit
     </p>
   );
 }

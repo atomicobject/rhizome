@@ -1,6 +1,7 @@
 /* Boards: a corkboard on a pan-and-zoom canvas (boards/canvas.tsx). Paper and ink are this
-   view's own tokens with a dark variant; kind colours come from the --kind-* tokens. Titles use
-   a handwritten face from the system's own fonts; nothing loads from the network. */
+   view's own tokens with a dark variant; kind colours come from the --kind-* tokens. The large
+   titles use a handwritten face from the system's own fonts, everything else the sans face;
+   nothing loads from the network. */
 .kbb-page {
   --kbb-hand:
     "Bradley Hand", "Noteworthy", "Segoe Print", "Chalkboard SE", "Comic Sans MS", cursive;
@@ -12,11 +13,12 @@
   --kbb-ink: light-dark(#1f2d3a, #efe6d6);
   --kbb-ink2: light-dark(#665f52, #b0a694);
   --kbb-line: light-dark(rgba(60, 45, 20, 0.16), rgba(0, 0, 0, 0.55));
+  --kbb-edge: light-dark(rgba(60, 45, 20, 0.24), rgba(255, 240, 220, 0.26));
   --kbb-shade: light-dark(rgba(50, 35, 10, 0.14), rgba(0, 0, 0, 0.45));
   --kbb-concept: light-dark(#4b5a72, #9fb0cc);
-  --kbb-sticky: light-dark(#fde88a, #e6d27c);
-  --kbb-sticky-pink: light-dark(#fbc6c2, #e2b1ad);
-  --kbb-sticky-blue: light-dark(#c6e0f9, #adc8e2);
+  --kbb-sticky: light-dark(#fde88a, #b9aa66);
+  --kbb-sticky-pink: light-dark(#fbc6c2, #b88e8a);
+  --kbb-sticky-blue: light-dark(#c6e0f9, #8ea6bd);
   --kbb-sticky-ink: #3a3320;
 }
 
@@ -66,11 +68,34 @@
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
+.kbb-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
 .kbb-world {
   position: absolute;
   left: 0;
   top: 0;
   transform-origin: 0 0;
+}
+/* A phone scrolls the boards natively, below the path. */
+.kbb-stage[data-native] {
+  cursor: auto;
+  touch-action: auto;
+}
+.kbb-stage[data-native]:active {
+  cursor: auto;
+}
+/* The trail keeps its own band above the scroll, so it never covers what scrolls under it. */
+.kbb-stage[data-native] .kbb-scroll {
+  top: 48px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.kbb-stage[data-native] .kbb-world {
+  position: relative;
+  margin: 0 0 16px;
 }
 .kbb-canvas-board {
   position: relative;
@@ -109,8 +134,8 @@
   outline: none;
 }
 .kbb-top-head p {
-  margin: 10px 0 0;
-  font: 700 36px/1.2 var(--kbb-hand);
+  margin: 12px 0 0;
+  font: 500 26px/1.3 var(--font-sans);
   color: var(--kbb-ink2);
 }
 .kbb-area-head {
@@ -209,6 +234,26 @@
   align-items: center;
   font-size: 15.5px;
 }
+/* The area it shares the most with: a way across. */
+.kbb-best {
+  justify-self: start;
+  max-width: 100%;
+  padding: 4px 9px;
+  border: 1px solid var(--kbb-edge);
+  border-radius: 999px;
+  background: var(--kbb-inset);
+  font: 500 14px/1.3 var(--font-sans);
+  color: var(--kbb-ink2);
+  text-align: left;
+  cursor: zoom-in;
+}
+.kbb-best b {
+  font-weight: 650;
+  color: var(--kbb-ink);
+}
+.kbb-best:hover {
+  border-color: var(--kbb-ink2);
+}
 .kbb-portal {
   padding: 10px 10px 0;
   border-radius: 9px;
@@ -231,9 +276,6 @@
   box-shadow:
     inset 0 4px 0 var(--kbb-band),
     0 1px 2px var(--kbb-shade);
-}
-.kbb-sub[data-wide] {
-  column-span: all;
 }
 .kbb-sub[data-kind="child"] {
   --kbb-band: var(--kbb-ink);
@@ -274,10 +316,10 @@ button.kbb-sub-head:hover .kbb-sub-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 700 21px/1.15 var(--kbb-hand);
+  font: 650 15px/1.2 var(--font-sans);
 }
 .kbb-b > .kbb-sub .kbb-sub-title {
-  font-size: 30px;
+  font: 700 30px/1.1 var(--kbb-hand);
   white-space: normal;
 }
 .kbb-sub-n {
@@ -290,7 +332,7 @@ button.kbb-sub-head:hover .kbb-sub-title {
 .kbb-none {
   margin: 0;
   padding: 6px 0 2px;
-  font: 700 15px/1.2 var(--kbb-hand);
+  font: 500 13px/1.2 var(--font-sans);
   color: var(--kbb-ink2);
 }
 
@@ -332,10 +374,87 @@ button.kbb-sub-head:hover .kbb-sub-title {
   display: block;
   height: 100%;
   padding: 2.4px 1px 0;
-  font: 500 1.9px/1.18 var(--font-sans);
+  font: 500 2.2px/1.15 var(--font-sans);
   color: var(--kbb-ink);
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+/* A chip's title is noise until the chip is big enough on screen to read it. */
+.kbb-world:not([data-near]) .kbb-chips[data-size="s"] i b {
+  visibility: hidden;
+}
+
+/* Readable claim cards: the most telling claims of a board, kind above title. */
+.kbb-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px;
+}
+.kbb-cards i {
+  --chip: var(--kind-other);
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 10px 10px;
+  border-radius: 6px;
+  background: var(--kbb-card);
+  box-shadow:
+    inset 0 3px 0 var(--chip),
+    0 0 0 1px var(--kbb-edge);
+  font-style: normal;
+  cursor: pointer;
+}
+.kbb-cards i[data-g="statements"] {
+  --chip: var(--kind-statements);
+}
+.kbb-cards i[data-g="intent"] {
+  --chip: var(--kind-intent);
+}
+.kbb-cards i[data-g="risks"] {
+  --chip: var(--kind-risks);
+}
+.kbb-cards i:hover {
+  background: color-mix(in srgb, var(--chip) 10%, var(--kbb-card));
+}
+.kbb-cards i[data-on] {
+  outline: 2px solid var(--kbb-ink);
+  outline-offset: 1px;
+}
+.kbb-cards small {
+  font: 650 11px/1 var(--font-sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--chip) 75%, var(--kbb-ink));
+}
+.kbb-cards b {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font: 500 15px/1.35 var(--font-sans);
+  color: var(--kbb-ink);
+}
+.kbb-rest {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--kbb-ink2);
+  font: 600 13px/1.2 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+.kbb-rest:hover span {
+  color: var(--kbb-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.kbb-rest .kbb-tiles {
+  min-height: 40px;
 }
 .kbb-chips[data-size="m"] {
   gap: 3px;
@@ -396,11 +515,11 @@ button.kbb-sub-head:hover .kbb-sub-title {
   position: relative;
   z-index: 1;
   width: 68%;
-  margin: -26px 0 0 auto;
+  margin: -4px 0 0 auto;
   padding: 14px 16px 15px;
   background: var(--kbb-sticky);
   color: var(--kbb-sticky-ink);
-  font: 700 25px/1.18 var(--kbb-hand);
+  font: 550 19px/1.35 var(--font-sans);
   box-shadow:
     0 2px 3px rgba(50, 35, 10, 0.18),
     0 10px 16px -6px rgba(50, 35, 10, 0.32);
@@ -454,17 +573,18 @@ button.kbb-sub-head:hover .kbb-sub-title {
   position: absolute;
   z-index: 2;
   transform: translate(-50%, -100%);
-  padding: 2px 6px 3px;
+  padding: 3px 7px 4px;
   border-radius: 10px;
   background: var(--kbb-paper);
-  font: 700 21px/1 var(--kbb-hand);
+  font: 650 15px/1.15 var(--font-sans);
   color: var(--kbb-ink);
   text-align: center;
+  white-space: nowrap;
 }
 .kbb-link small {
   display: block;
-  margin-top: 3px;
-  font: 600 13px/1.2 var(--font-sans);
+  margin-top: 2px;
+  font: 500 12.5px/1.2 var(--font-sans);
   color: var(--kbb-ink2);
 }
 
@@ -476,21 +596,80 @@ button.kbb-sub-head:hover .kbb-sub-title {
   padding-bottom: 10px;
   columns: auto;
 }
+.kbb-half {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+  align-content: start;
+  column-gap: 12px;
+  min-width: 0;
+}
 .kbb-half h4 {
-  margin: 0 0 6px;
-  font: 700 22px/1 var(--kbb-hand);
+  grid-column: 1 / -1;
+  margin: 0 0 8px;
+  font: 650 12px/1 var(--font-sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--kbb-ink2);
 }
 .kbb-lg {
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
 .kbb-lg-title {
   display: block;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
   overflow: hidden;
-  font: 600 11px/1.25 var(--font-sans);
-  color: var(--kbb-ink2);
+  font: 650 14px/1.25 var(--font-sans);
+  color: var(--kbb-ink);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.kbb-lg-rows {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kbb-lg-rows li,
+.kbb-pa-rows li {
+  --chip: var(--kind-other);
+  padding: 5px 7px 6px;
+  border-radius: 5px;
+  background: var(--kbb-card);
+  box-shadow: inset 3px 0 0 var(--chip);
+  font: 500 13px/1.3 var(--font-sans);
+  color: var(--kbb-ink);
+  cursor: pointer;
+}
+.kbb-lg-rows li {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+:is(.kbb-lg-rows, .kbb-pa-rows) li[data-g="intent"] {
+  --chip: var(--kind-intent);
+}
+:is(.kbb-lg-rows, .kbb-pa-rows) li[data-g="risks"] {
+  --chip: var(--kind-risks);
+}
+:is(.kbb-lg-rows, .kbb-pa-rows) li[data-on] {
+  outline: 2px solid var(--kbb-ink);
+  outline-offset: 1px;
+}
+.kbb-lg-more {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 600 12.5px/1.2 var(--font-sans);
+  color: var(--kbb-ink2);
+  cursor: pointer;
+}
+.kbb-lg-more:hover {
+  color: var(--kbb-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .kbb-count-bar {
   --chip: var(--kind-other);
@@ -506,6 +685,7 @@ button.kbb-sub-head:hover .kbb-sub-title {
 /* Where it came from: sources in time columns. */
 .kbb-portal.kbb-srcs {
   display: grid;
+  grid-template-columns: repeat(var(--n, 1), minmax(0, 1fr));
   gap: 5px;
   align-items: start;
   padding-bottom: 10px;
@@ -519,16 +699,16 @@ button.kbb-sub-head:hover .kbb-sub-title {
 .kbb-src-label {
   overflow: hidden;
   padding-bottom: 2px;
-  border-bottom: 1px dashed var(--kbb-line);
-  font: 700 14px/1.1 var(--kbb-hand);
+  border-bottom: 1px dashed var(--kbb-edge);
+  font: 600 13px/1.1 var(--font-sans);
   color: var(--kbb-ink2);
   white-space: nowrap;
 }
 .kbb-src-stack {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
   align-items: start;
-  gap: 2px;
+  gap: 4px;
 }
 .kbb-srcs i {
   display: block;
@@ -537,7 +717,7 @@ button.kbb-sub-head:hover .kbb-sub-title {
   background: var(--kbb-card);
   box-shadow:
     inset 3px 0 0 var(--kind-other),
-    0 0 0 0.5px var(--kbb-line);
+    0 0 0 1px var(--kbb-edge);
   font-style: normal;
   cursor: pointer;
 }
@@ -545,17 +725,30 @@ button.kbb-sub-head:hover .kbb-sub-title {
   border-radius: 8px 8px 8px 2px;
   box-shadow:
     inset 3px 0 0 var(--kind-statements),
-    0 0 0 0.5px var(--kbb-line);
+    0 0 0 1px var(--kbb-edge);
 }
 .kbb-srcs i:hover {
   background: color-mix(in srgb, var(--kind-other) 16%, var(--kbb-card));
 }
 .kbb-srcs i b {
-  display: block;
-  padding: 2.5px 2px 0 5px;
-  font: 500 3.6px/1.2 var(--font-sans);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding: 5px 5px 0 9px;
+  font: 500 12px/1.25 var(--font-sans);
   color: var(--kbb-ink);
   overflow-wrap: anywhere;
+}
+.kbb-src-quiet {
+  font: 500 11.5px/1.3 var(--font-sans);
+  color: var(--kbb-ink2);
+}
+.kbb-srcs i small {
+  display: block;
+  padding: 2px 5px 5px 9px;
+  font: 500 10.5px/1.2 var(--font-sans);
+  color: var(--kbb-ink2);
 }
 
 .kbb-folded {
@@ -580,8 +773,7 @@ button.kbb-sub-head:hover .kbb-sub-title {
   padding: 0;
   border: 0;
   background: none;
-  font-size: 22px;
-  line-height: 1.1;
+  font: 650 17px/1.2 var(--font-sans);
   color: var(--kbb-ink);
   text-align: left;
   cursor: zoom-in;
@@ -830,29 +1022,176 @@ button.kbb-sub-head:hover .kbb-sub-title {
   background: var(--kbb-inset);
   color: var(--kbb-ink);
 }
+.kbb-d-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 28px 6px -4px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  font: 500 12.5px/1.2 var(--font-sans);
+  color: var(--kbb-ink2);
+  cursor: pointer;
+}
+.kbb-d-back:hover {
+  background: var(--kbb-inset);
+  color: var(--kbb-ink);
+}
+.kbb-d-list {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.kbb-d-list button {
+  --chip: var(--kind-other);
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--kbb-inset);
+  box-shadow: inset 3px 0 0 var(--chip);
+  font: 500 13px/1.35 var(--font-sans);
+  color: var(--kbb-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.kbb-d-list button[data-g="statements"] {
+  --chip: var(--kind-statements);
+}
+.kbb-d-list button[data-g="intent"] {
+  --chip: var(--kind-intent);
+}
+.kbb-d-list button[data-g="risks"] {
+  --chip: var(--kind-risks);
+}
+.kbb-d-list button:hover {
+  background: color-mix(in srgb, var(--chip) 12%, var(--kbb-inset));
+}
+.kbb-d-list small {
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--kbb-ink2);
+}
 .kbb-detail .kbb-findings {
   font-size: 13.5px;
 }
 
-/* A phone: one column of boards, a slim zoom control, and details in a bottom sheet. */
+/* A phone's area card: what to read first, and a tap opens the area. */
+.kbb-pa {
+  display: grid;
+  gap: 10px;
+  cursor: pointer;
+}
+.kbb-pa .kbb-b-head {
+  margin: 0;
+}
+.kbb-pa-sum {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--kbb-ink2);
+}
+.kbb-pa-sum[data-clamp],
+.kbb-lede[data-clamp] {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.kbb-toggle {
+  justify-self: start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: 600 13px/1.2 var(--font-sans);
+  color: var(--kbb-ink2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.kbb-pa .kbb-stats {
+  font-size: 14px;
+}
+.kbb-pa-rows {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kbb-pa-rows li {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+}
+.kbb-pa-rows li[data-tone="finding"] {
+  background: var(--kbb-sticky);
+  box-shadow: none;
+  color: var(--kbb-sticky-ink);
+}
+.kbb-pa-rows small {
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+.kbb-pa-open {
+  font: 600 13px/1.2 var(--font-sans);
+  color: var(--kbb-ink2);
+}
+
+/* A phone: one scrolling column of boards and details in a bottom sheet. */
 @container kbb (max-width: 639px) {
+  .kbb-portal.kbb-ledger,
+  .kbb-portal.kbb-srcs {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .kbb-b-title {
-    font-size: 40px;
+    font-size: 34px;
   }
   .kbb-b-sub {
-    font-size: 18.5px;
+    font-size: 15px;
   }
   .kbb-sticky {
-    font-size: 21px;
+    font-size: 16px;
   }
   .kbb-top-head h2 {
     font-size: 46px;
   }
   .kbb-top-head p {
-    font-size: 19px;
+    font-size: 16px;
   }
   .kbb-area-head h2 {
     font-size: 42px;
+  }
+  .kbb-area-head .rz-facts,
+  .kbb-area-head .kbb-foot {
+    zoom: 1;
+  }
+  .kbb-area-head .kbb-lede {
+    font-size: 15px;
+  }
+  .kbb-b > .kbb-sub .kbb-sub-title {
+    font-size: 26px;
+  }
+  .kbb-b[data-kind="lens"] > * {
+    zoom: 1;
+  }
+  .kbb-cards {
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 6px;
+  }
+  .kbb-cards b {
+    font-size: 14px;
   }
   .kbb-crumbs {
     left: 8px;

@@ -7,6 +7,7 @@ import {
   SectionBody,
   sectionStatus,
   setViewParams,
+  useFullWindow,
   useMarkReady,
   useViewParams,
 } from "@rhizome/kit";
@@ -42,19 +43,25 @@ export default function Boards() {
   // `dots` caps the claims drawn one by one; past it boards show grouped counts.
   const dots = Number.parseInt(String(params.dots ?? ""), 10);
   const only = product || (outline.data?.products.length === 1 ? outline.data.products[0] : "");
+  // In the whole window the board's own title says where the reader is; only a product choice,
+  // when there is one, stays above it.
+  const { full } = useFullWindow();
+  const choose = (outline.data?.products.length ?? 0) > 1;
 
   return (
-    <main className="ak-page kbb-page">
-      <div className="kbb-bar">
-        <AreaHeader title="Boards" />
-        {outline.data && (
-          <ProductFilter
-            products={outline.data.products}
-            value={product}
-            onChange={(v) => setViewParams({ product: v || null })}
-          />
-        )}
-      </div>
+    <main className="ak-page kbb-page" data-full={full || undefined}>
+      {(!full || choose) && (
+        <div className="kbb-bar">
+          {!full && <AreaHeader title="Boards" />}
+          {outline.data && (
+            <ProductFilter
+              products={outline.data.products}
+              value={product}
+              onChange={(v) => setViewParams({ product: v || null })}
+            />
+          )}
+        </div>
+      )}
       <SectionBody status={sectionStatus(outline)} what="the boards">
         {() =>
           outline.data &&
