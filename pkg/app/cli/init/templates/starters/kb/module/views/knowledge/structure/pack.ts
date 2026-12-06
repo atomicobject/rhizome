@@ -5,7 +5,7 @@
 
 export type Circle = { x: number; y: number; r: number };
 
-/** A node to pack: leaves weigh `value` (radius ∝ √value); parents enclose their children. */
+/** A node to pack: leaves weigh `value` (radius ∝ √value); parents enclose their children, or weigh `value` too when `pack` sizes them. */
 export type Packable<T> = Circle & { value: number; children: T[] };
 
 function lcg() {
@@ -283,12 +283,15 @@ export function packSiblings(circles: Circle[], random = lcg()): number {
 
 /**
  * Lays a tree out as nested circles in a `size`×`size` square, like d3.pack with
- * `padding(node, depth)` between a node's children and its rim and their parent's rim. Mutates x, y, r on every node.
+ * `padding(node, depth)` between a node's children and its rim and their parent's rim. A parent
+ * for which `sized` holds weighs its own `value`, like a leaf, and its children shrink to fit
+ * inside it. Mutates x, y, r on every node.
  */
 export function pack<T extends Packable<T>>(
   root: T,
   size: number,
   padding: (node: T, depth: number) => number,
+  sized: (node: T) => boolean = () => false,
 ) {
   const random = lcg();
 
@@ -297,8 +300,23 @@ export function pack<T extends Packable<T>>(
     visit(node, depth);
   };
 
+  // Coordinates are relative to the parent until the final translate, so this scales a subtree.
+  const shrink = (node: T, s: number) => {
+    for (const child of node.children) {
+      child.x *= s;
+      child.y *= s;
+      child.r *= s;
+      shrink(child, s);
+    }
+  };
+
   const packChildren = (k: number) => (node: T, depth: number) => {
-    if (!node.children.length) return;
+    if (!node.children.length) {
+      node.r = Math.sqrt(Math.max(0, node.value));
+
+      return;
+    }
+
     const r = padding(node, depth) * k || 0;
 
     if (r) for (const child of node.children) child.r += r;
@@ -306,13 +324,19 @@ export function pack<T extends Packable<T>>(
 
     if (r) for (const child of node.children) child.r -= r;
     node.r = e + r;
+
+    if (!sized(node)) return;
+    // The children keep the 2r rim gap an unsized parent leaves, unless it takes half the radius.
+    const want = Math.sqrt(Math.max(0, node.value));
+    const room = Math.max(want - 2 * r, want / 2);
+
+    if (e - r > room) shrink(node, room / (e - r));
+    node.r = want;
   };
 
-  post(root, 0, (node) => {
-    if (!node.children.length) node.r = Math.sqrt(Math.max(0, node.value));
-  });
-  post(root, 0, packChildren(1));
-  post(root, 0, packChildren(root.r / size));
+  // Padding is in output units, so it converts at the scale the layout ends up at. Packing
+  // unpadded first, then twice at the scale the last pass reached, gets close enough.
+  for (const pass of [0, 1, 2]) post(root, 0, packChildren(pass ? root.r / size : 0));
   const k = root.r > 0 ? size / (2 * root.r) : 1;
   root.x = size / 2;
   root.y = size / 2;
