@@ -1,7 +1,7 @@
 ---
 summary: "Browser and public HTTP adapters: provider-aware readiness, shared node reads and edit sessions, and bounded runtime ownership."
 reference-kind: guide
-last-verified: 2026-12-05
+last-verified: 2026-12-06
 code-paths:
   - pkg/app/web
   - pkg/app/graphpresentation
@@ -79,6 +79,7 @@ Exercise public HTTP routes with real fixture stores and configured providers. F
 - `pkg/app/web/public_api.go`, `ontology.go`, and `node_workspace.go` for shared query and node reads.
 - `pkg/app/web/ontology_sessions.go`, `ontology_commit_receipt.go`, and `node_events.go` for edit and refresh boundaries.
 - `web/src/query/vaultInvalidationMachine.ts` and `VaultInvalidationBridge.tsx` for SSE-driven query invalidation.
+- `web/src/components/noteTabsMachine.ts` (with `noteTabList.ts`) and `useNoteTabs.ts` for the note tab strip, its address, and restoring stored tabs when the vault name arrives.
 - `pkg/app/web/CONTEXT.md` for detailed route, origin, readiness, and browser contracts.
 
 ## Related docs
