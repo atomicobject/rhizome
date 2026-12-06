@@ -312,6 +312,7 @@ type Store interface {
 	OntologyAmbientEdgesByTargets(context.Context, []string, string, int) ([]semdb.OntologyEdgeRow, error)
 	CurrentNotePathsByPropertyValue(context.Context, string, string, semdb.NotePropertySource) ([]string, error)
 	IntelAnchorsByPath(context.Context, string) ([]codeanchor.IntelAnchor, error)
+	OntologyGroupValues(context.Context, readmodel.NodeQueryPlan, []semdb.OntologyGroupKey) (int, [][][]string, error)
 }
 
 type validationResultStore interface {

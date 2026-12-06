@@ -1,0 +1,175 @@
+package query
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+const groupCountsSchema = `
+type Source @node(paths: ["sources/*.md"]) {
+  label: String
+  claims: [Claim!] @reverse(field: "source")
+}
+
+type Concept @node(paths: ["concepts/*.md"]) { label: String }
+
+type Claim @node(paths: ["claims/*.md"]) {
+  kind: String
+  confidence: String
+  createdAt: String
+  recordedOn: Date
+  priority: Int
+  lenses: [String!]
+  source: Source @link
+  concepts: [Concept!] @neighbors(direction: BOTH, type: "Concept")
+  outConcepts: [Concept!] @neighbors(direction: OUTBOUND, type: "Concept")
+  citedBy: [Concept!] @neighbors(direction: INBOUND, type: "Concept")
+}
+
+type Service @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["model/*.yaml"], select: "services", key: {field: "id"}, title: ["name"], space: "test", logicalKind: "service") {
+  id: ID @field(path: "id")
+  name: String @field(path: "name")
+  tier: String @field(path: "tier")
+}
+`
+
+func newGroupCountsEnv(t *testing.T) *queryTestEnv {
+	t.Helper()
+	return newConfiguredQueryTestEnv(t, groupCountsSchema, map[string]string{
+		"sources/s1.md":       "---\ntype: Source\nlabel: S1\n---\n# S1\n",
+		"concepts/c1.md":      "---\ntype: Concept\nlabel: C1\n---\n# C1\n\nSee [[claims/c]].\n",
+		"concepts/c2.md":      "---\ntype: Concept\nlabel: C2\n---\n# C2\n\nSee [[claims/b]].\n",
+		"claims/a.md":         "---\ntype: Claim\nkind: risk\nconfidence: high\ncreated-at: 2026-11-03T10:00:00Z\nrecorded-on: 2026-11-03\npriority: 1\nlenses: [x, y]\nsource: \"[[sources/s1]]\"\ntags: [domain/system, alpha]\n---\n# A\n\nAbout [[concepts/c1]].\n",
+		"claims/b.md":         "---\ntype: Claim\nkind: risk\nconfidence: low\ncreated-at: 2026-10-30\nrecorded-on: 2026-10-30\ntags: [domain/system]\n---\n# B\n\nAbout [[concepts/c2]].\n",
+		"claims/c.md":         "---\ntype: Claim\nkind: decision\ncreated-at: someday\nlenses: [x]\n---\n# C\n",
+		"model/services.yaml": "services:\n  - id: S1\n    name: Checkout\n    tier: core\n  - id: S2\n    name: Billing\n    tier: core\n  - id: S3\n    name: Ledger\n    tier: edge\n",
+	}, []string{"**/*.md", "model/*.yaml"})
+}
+
+func groupCountsJSON(t *testing.T, env *queryTestEnv, query string) (string, []Error) {
+	t.Helper()
+	prepared, errs := Prepare(env.execSchema, query)
+	require.Empty(t, errs)
+	result := Execute(context.Background(), env.deps(nil), env.schema, prepared)
+	if len(result.Errors) > 0 {
+		return "", result.Errors
+	}
+	encoded, err := json.Marshal(result)
+	require.NoError(t, err)
+	return string(encoded), nil
+}
+
+func requireGroupCounts(t *testing.T, env *queryTestEnv, query, want string) {
+	t.Helper()
+	got, errs := groupCountsJSON(t, env, query)
+	require.Empty(t, errs)
+	require.JSONEq(t, want, got)
+}
+
+func TestGroupCountsGroupsIndexedValues(t *testing.T) {
+	env := newGroupCountsEnv(t)
+
+	// EACH keys: one value each, an empty list when missing; ties sort by values.
+	requireGroupCounts(t, env, `{ groupCounts(type: "Claim", by: [{field: "kind"}, {field: "confidence"}]) { total truncated groups { values count } } }`,
+		`{"data":{"groupCounts":{"total":3,"truncated":false,"groups":[
+			{"values":[["decision"],[]],"count":1},
+			{"values":[["risk"],["high"]],"count":1},
+			{"values":[["risk"],["low"]],"count":1}]}}}`)
+}
+
+func TestGroupCountsModesRelationsAndTags(t *testing.T) {
+	env := newGroupCountsEnv(t)
+
+	// EACH explodes list values; total stays distinct records.
+	requireGroupCounts(t, env, `{ groupCounts(type: "Claim", by: [{field: "lenses"}]) { total groups { values count } } }`,
+		`{"data":{"groupCounts":{"total":3,"groups":[
+			{"values":[["x"]],"count":2},
+			{"values":[[]],"count":1},
+			{"values":[["y"]],"count":1}]}}}`)
+
+	// SET keys a record by its sorted set; BOTH neighbors include notes that
+	// link the claim, and native tags read without '#'.
+	requireGroupCounts(t, env, `{ groupCounts(type: "Claim", by: [{field: "concepts", mode: SET}, {field: "tags", mode: SET}]) { total groups { values count } } }`,
+		`{"data":{"groupCounts":{"total":3,"groups":[
+			{"values":[["concepts/c1.md"],[]],"count":1},
+			{"values":[["concepts/c1.md"],["alpha","domain/system"]],"count":1},
+			{"values":[["concepts/c2.md"],["domain/system"]],"count":1}]}}}`)
+
+	// Declared directions hold: OUTBOUND misses c (only linked by c1), INBOUND sees it.
+	requireGroupCounts(t, env, `{ out: groupCounts(type: "Claim", by: [{field: "outConcepts"}]) { groups { values count } } in: groupCounts(type: "Claim", by: [{field: "citedBy"}]) { groups { values count } } }`,
+		`{"data":{
+			"out":{"groups":[{"values":[[]],"count":1},{"values":[["concepts/c1.md"]],"count":1},{"values":[["concepts/c2.md"]],"count":1}]},
+			"in":{"groups":[{"values":[[]],"count":1},{"values":[["concepts/c1.md"]],"count":1},{"values":[["concepts/c2.md"]],"count":1}]}}}`)
+
+	// @link groups by the resolved target note path; EACH tags explode.
+	requireGroupCounts(t, env, `{ link: groupCounts(type: "Claim", by: [{field: "source"}]) { groups { values count } } tags: groupCounts(type: "Claim", by: [{field: "tags"}]) { groups { values count } } }`,
+		`{"data":{
+			"link":{"groups":[{"values":[[]],"count":2},{"values":[["sources/s1.md"]],"count":1}]},
+			"tags":{"groups":[{"values":[["domain/system"]],"count":2},{"values":[[]],"count":1},{"values":[["alpha"]],"count":1}]}}}`)
+}
+
+func TestGroupCountsDateBucketsAndFilters(t *testing.T) {
+	env := newGroupCountsEnv(t)
+
+	// String date text buckets by its authored date; non-dates count as missing.
+	requireGroupCounts(t, env, `{
+		month: groupCounts(type: "Claim", by: [{field: "createdAt", bucket: MONTH}]) { groups { values count } }
+		quarter: groupCounts(type: "Claim", by: [{field: "createdAt", bucket: QUARTER}]) { groups { values count } }
+		week: groupCounts(type: "Claim", by: [{field: "recordedOn", bucket: WEEK}]) { groups { values count } }
+		day: groupCounts(type: "Claim", by: [{field: "createdAt", bucket: DAY}]) { groups { values count } }
+	}`, `{"data":{
+		"month":{"groups":[{"values":[[]],"count":1},{"values":[["2026-10-01"]],"count":1},{"values":[["2026-11-01"]],"count":1}]},
+		"quarter":{"groups":[{"values":[["2026-10-01"]],"count":2},{"values":[[]],"count":1}]},
+		"week":{"groups":[{"values":[[]],"count":1},{"values":[["2026-10-26"]],"count":1},{"values":[["2026-11-02"]],"count":1}]},
+		"day":{"groups":[{"values":[[]],"count":1},{"values":[["2026-10-30"]],"count":1},{"values":[["2026-11-03"]],"count":1}]}}}`)
+
+	// Indexed filters narrow the counted records, including range filters on dates and link membership.
+	requireGroupCounts(t, env, `{
+		risks: groupCounts(type: "Claim", by: [{field: "createdAt", bucket: MONTH}, {field: "tags"}], filters: [{field: "kind", value: "risk"}]) { total groups { values count } }
+		recent: groupCounts(type: "Claim", by: [{field: "kind"}], filters: [{field: "recordedOn", op: gt, value: "2026-11-01"}]) { total groups { values count } }
+		sourced: groupCounts(type: "Claim", by: [{field: "kind"}], filters: [{field: "source", value: "sources/s1"}]) { total }
+	}`, `{"data":{
+		"risks":{"total":2,"groups":[{"values":[["2026-10-01"],["domain/system"]],"count":1},{"values":[["2026-11-01"],["alpha"]],"count":1},{"values":[["2026-11-01"],["domain/system"]],"count":1}]},
+		"recent":{"total":1,"groups":[{"values":[["risk"]],"count":1}]},
+		"sourced":{"total":1}}}`)
+}
+
+func TestGroupCountsTruncatesAndCountsRecords(t *testing.T) {
+	env := newGroupCountsEnv(t)
+	requireGroupCounts(t, env, `{ groupCounts(type: "Claim", by: [{field: "kind"}], first: 1) { total truncated groups { values count } } }`,
+		`{"data":{"groupCounts":{"total":3,"truncated":true,"groups":[{"values":[["risk"]],"count":2}]}}}`)
+
+	// RECORD-backed embedded types group by their indexed fields.
+	requireGroupCounts(t, env, `{ groupCounts(type: "Service", by: [{field: "tier"}]) { __typename total groups { __typename values count } } }`,
+		`{"data":{"groupCounts":{"__typename":"GroupCountResult","total":3,"groups":[
+			{"__typename":"GroupCount","values":[["core"]],"count":2},
+			{"__typename":"GroupCount","values":[["edge"]],"count":1}]}}}`)
+}
+
+func TestGroupCountsErrors(t *testing.T) {
+	env := newGroupCountsEnv(t)
+	for name, tc := range map[string]struct{ query, want string }{
+		"unknown type":    {`{ groupCounts(type: "Nope", by: [{field: "kind"}]) { total } }`, `type "Nope" has no typed root`},
+		"unknown field":   {`{ groupCounts(type: "Claim", by: [{field: "nope"}]) { total } }`, `unknown field "nope" on Claim`},
+		"not groupable":   {`{ groupCounts(type: "Source", by: [{field: "claims"}]) { total } }`, `field "claims" on Source is not groupable`},
+		"bucket on ID":    {`{ groupCounts(type: "Service", by: [{field: "tags"}, {field: "id", bucket: DAY}]) { total } }`, `bucket DAY needs a Date, DateTime, or String field; "id" on Service is not one`},
+		"bucket on Int":   {`{ groupCounts(type: "Claim", by: [{field: "priority", bucket: MONTH}]) { total } }`, `"priority" on Claim is not one`},
+		"bucket on tags":  {`{ groupCounts(type: "Claim", by: [{field: "tags", bucket: MONTH}]) { total } }`, `"tags" on Claim is not one`},
+		"residual filter": {`{ groupCounts(type: "Claim", by: [{field: "kind"}], filters: [{field: "kind", op: contains, value: "ri"}]) { total } }`, `filters [kind contains] cannot be evaluated from the index`},
+		"unknown filter":  {`{ groupCounts(type: "Claim", by: [{field: "kind"}], filters: [{field: "nope", value: "x"}]) { total } }`, `unknown filter field "nope"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, errs := groupCountsJSON(t, env, tc.query)
+			require.Len(t, errs, 1)
+			require.Contains(t, errs[0].Message, tc.want)
+			require.Equal(t, []string{"groupCounts"}, errs[0].Path)
+		})
+	}
+
+	_, errs := Prepare(env.execSchema, `{ groupCounts(type: "Claim", by: [{field: "kind"}], first: 10001) { total } }`)
+	require.Len(t, errs, 1)
+	require.Contains(t, errs[0].Message, "groupCounts(...) first must be <= 10000")
+}
