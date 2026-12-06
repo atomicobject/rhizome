@@ -73,8 +73,16 @@ test("an experience page takes the whole window", async ({ page }) => {
 
   await page.getByRole("button", { name: "Full window", exact: true }).click();
   await expectFullWindow(page, shown);
+  await page.reload();
+  await expect(
+    page.frameLocator(shown).getByRole("heading", { name: "Experience home" }),
+  ).toBeVisible();
+  await expect(page.locator("iframe.panel-frame")).toHaveCount(0);
   await page.getByRole("button", { name: "Exit full window" }).click();
   await expect(page.locator(".app-shell__nav")).toBeVisible();
+  await expect(
+    page.frameLocator("iframe.panel-frame[data-shown]").getByLabel("Panel subject"),
+  ).toBeVisible();
 });
 
 test("full window fills a phone screen", async ({ page }) => {

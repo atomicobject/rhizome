@@ -18,6 +18,7 @@ import { nodeReadOnlyReason } from "../lib/readOnly";
 import { HomeTab } from "./HomeTab";
 import { CitePickToggle } from "./citations/CitationCapture";
 import { FullWindowToggle } from "./FullWindowToggle";
+import { isFullWindow } from "../views/fullWindow";
 import { EDITOR_DRAFTS_CHANGED_EVENT, hasPersistedEditorDrafts } from "./editing/draftStorage";
 import { flushEditors } from "./editing/editorFlush";
 import { useFocusRegions } from "./focusManagement";
@@ -764,7 +765,10 @@ export function NotesShell({ active = true }: { active?: boolean }) {
   }, [active, shownTitle]);
 
   const paneOpen = !panes.paneCollapsed;
-  const sidebarHidden = useWorkbenchSidebar().collapsed;
+  const sidebarCollapsed = useWorkbenchSidebar().collapsed;
+
+  const sidebarHidden =
+    sidebarCollapsed || isFullWindow(notesLocation.pathname, notesLocation.search);
 
   const shellStyle: ShellStyle = {
     "--pane-width": `${panes.paneWidth}px`,
