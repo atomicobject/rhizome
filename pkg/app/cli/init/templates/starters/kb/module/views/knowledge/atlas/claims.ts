@@ -1,10 +1,11 @@
 // The Atlas at street level (SPEC-0145 US6 and the fidelity requirement): when the scope holds
 // few enough claims (`useClaimDots` complete), every claim is a mark. A claim with a concept
 // stands on its home city's rings, in the sector of its kind; one without stands in its home
-// area's countryside, in a seeded slot that adding other claims rarely moves. Claims that name
-// two concepts are the roads between their cities, and areas that share members are the
-// highways between regions. Pure and kit-free so `node --test` can import it.
-import type { ClaimDotVM, VaultOutline } from "../vault/model.ts";
+// area's countryside, in a seeded slot within its footing's band, so the ground under it reads
+// as terrain. Claims that name two concepts are the roads between their cities, and areas that
+// share members are the highways between regions. Pure and kit-free so `node --test` can
+// import it.
+import type { ClaimDotVM, Counts, VaultOutline } from "../vault/model.ts";
 import {
   TAU,
   boxOf,
@@ -48,7 +49,9 @@ const GLYPH: Record<string, Glyph> = {
 
 export const glyphOf = (kind: string | null): Glyph => GLYPH[kind ?? ""] ?? "other";
 
-export { isOpen } from "../lib/kinds.ts";
+import { isOpen } from "../lib/kinds.ts";
+
+export { isOpen };
 
 export type ClaimMark = {
   dot: ClaimDotVM;
@@ -60,6 +63,8 @@ export type ClaimMark = {
   /** The territory it stands in. */
   areaId: string;
   regionId: string;
+  /** When it was heard: its source's date, else when it was filed. */
+  when: string | null;
 };
 
 /** A road: claims naming both concepts, `w` of them. */
@@ -69,8 +74,86 @@ export type Street = {
   marks: ClaimMark[];
   byPath: Map<string, ClaimMark>;
   byCity: Map<string, ClaimMark[]>;
+  /** What stands in each city by kind: the one partition its plan, street names and quarters
+   * share. A claim naming several concepts stands in only one of them. */
+  kinds: Map<string, Counts>;
+  /** Soft ground, marsh and fog under the countryside's claims. */
+  patches: Patch[];
   roads: Road[];
+  /** Set when only one place's claims are loaded (past the cap): the cities and areas whose
+   * claims are all here. Everything else draws grouped. */
+  only?: Only;
 };
+
+export type Only = { cities: Set<string>; areas: Set<string> };
+
+/** Whether the street holds every claim standing in a city. */
+export const holds = (street: Street | null, cityId: string) =>
+  !!street && (!street.only || street.only.cities.has(cityId));
+
+/** The places a scoped read holds whole: a concept's city, or an area's subtree with the
+ * cities homed in it (every claim standing there names one of the area's concepts). */
+export function onlyFor(atlas: Atlas, scope: { conceptId: string } | { areaId: string }): Only {
+  if ("conceptId" in scope) return { cities: new Set([scope.conceptId]), areas: new Set() };
+  const areas = new Set<string>();
+  const walk = (id: string) => {
+    const t = atlas.byId.get(id);
+
+    if (!t || areas.has(id)) return;
+    areas.add(id);
+    t.childIds.forEach(walk);
+  };
+
+  walk(scope.areaId);
+
+  return {
+    cities: new Set(atlas.cities.filter((c) => areas.has(c.homeId)).map((c) => c.id)),
+    areas,
+  };
+}
+
+type DateOf = (d: ClaimDotVM) => string | null;
+
+/** A claim's date for the time lens: its source's date when known, else when it was filed. */
+export function dateOf(outline: Pick<VaultOutline, "sources">): DateOf {
+  const day = new Map(outline.sources.map((s) => [s.id, s.date]));
+
+  return (d) => (d.sourceId ? day.get(d.sourceId) : null) ?? d.createdAt;
+}
+
+export type PerMonth = { month: string; count: number }[];
+
+/** Claims per month, dated by `when`: the KB's months, and each place's series keyed by area
+ * id (a claim counts in every area it belongs to) and by `c:` concept id. */
+export function activity(dots: ClaimDotVM[], when: DateOf) {
+  const months = new Set<string>();
+  const by = new Map<string, Map<string, number>>();
+
+  const add = (key: string, m: string) => {
+    const x = by.get(key) ?? by.set(key, new Map()).get(key)!;
+    x.set(m, (x.get(m) ?? 0) + 1);
+  };
+
+  for (const d of dots) {
+    const iso = when(d);
+
+    if (!iso || !/^\d{4}-\d{2}/.test(iso)) continue;
+    const m = iso.slice(0, 7);
+    months.add(m);
+
+    for (const a of d.areaIds) add(a, m);
+
+    for (const c of d.conceptIds) add(`c:${c}`, m);
+  }
+
+  const series = (x: Map<string, number>): PerMonth =>
+    [...x].sort((a, b) => cmp(a[0], b[0])).map(([month, count]) => ({ month, count }));
+
+  return {
+    months: [...months].sort(),
+    perMonth: new Map([...by].map(([k, x]) => [k, series(x)])),
+  };
+}
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -143,18 +226,41 @@ function ringUp(c: City, list: ClaimDotVM[]): Map<string, Pt> {
   return out;
 }
 
+/** Distance from a point to a polygon's edge. */
+function edgeDist(poly: Pt[], [x, y]: Pt) {
+  let best = Infinity;
+
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, ay] = poly[j],
+      [bx, by] = poly[i];
+    const dx = bx - ax,
+      dy = by - ay;
+    const u = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    best = Math.min(best, Math.hypot(x - ax - u * dx, y - ay - u * dy));
+  }
+
+  return best;
+}
+
+/** Ground under a countryside claim: soft for a hypothesis, marsh for a guess, fog over an
+ * open question. Drawn as merged patches, so the land reads as terrain. */
+export type Patch = { x: number; y: number; r: number; kind: "soft" | "marsh" | "fog" };
+
 /** Seeded slots over a territory's open ground: inside its own cell and its island's coast,
- * clear of city walls. Each claim takes the first free slot on its own probe sequence, so a new
- * claim seldom moves another. */
-function countryside(atlas: Atlas, t: Territory, list: ClaimDotVM[]): Map<string, Pt> {
+ * clear of city walls. Claims cluster by footing, so ground reads as terrain: validated claims
+ * stand inland, hypotheses beyond them, guesses toward the coast, each band in its share of the
+ * slots. Within its band a claim takes the free slot nearest a seeded home point, and the slot
+ * pitch moves in steps, so a new claim seldom moves more than a neighbour or two. */
+function countryside(atlas: Atlas, t: Territory, list: ClaimDotVM[]) {
   const out = new Map<string, Pt>();
+  const patches: Patch[] = [];
   const region = atlas.byId.get(t.regionId);
   const own = t.own.length >= 3 ? t.own : t.cell;
   const coast = region?.coast
     ? scaleAbout(region.coast.pts, centroid(region.coast.pts), 0.97)
     : null;
 
-  if (!list.length || own.length < 3) return out;
+  if (!list.length || own.length < 3) return { out, patches };
   const walls = atlas.cities.filter((c) => c.regionId === t.regionId);
   const b = boxOf([own]);
   const free = (p: Pt) =>
@@ -163,7 +269,9 @@ function countryside(atlas: Atlas, t: Territory, list: ClaimDotVM[]): Map<string
     walls.every((c) => Math.hypot(p[0] - c.x, p[1] - c.y) > c.R + 6);
 
   let slots: Pt[] = [];
-  let g = clamp(Math.sqrt(polyArea(own) / (1.8 * list.length)), 5, 40);
+  // Quarter-octave steps below 40, so one more claim rarely changes the grid.
+  const fit = clamp(Math.sqrt(polyArea(own) / (1.8 * list.length)), 5, 40);
+  let g = 40 * 2 ** (-Math.ceil(4 * Math.log2(40 / fit)) / 4);
 
   for (let tries = 0; tries < 5; tries++, g *= 0.8) {
     slots = [];
@@ -183,30 +291,112 @@ function countryside(atlas: Atlas, t: Territory, list: ClaimDotVM[]): Map<string
   }
 
   if (!slots.length) slots = [centroid(own)];
-  const taken = new Uint8Array(slots.length);
-  const sorted = [...list].sort((x, y) => cmp(x.path, y.path));
+
+  // Inland first: the slots furthest from the coast (or the cell's edge) lead, with a seeded
+  // swell so the bands run in lobes, as ground does, rather than in rings.
+  const edge = coast ?? own;
+  const seed = hash(`${t.id}#ground`);
+  const [p1, p2, p3] = [seed & 0xff, (seed >>> 8) & 0xff, (seed >>> 16) & 0xff].map(
+    (v) => (v / 255) * TAU,
+  );
+  const reachIn = slots.reduce((m, p) => Math.max(m, edgeDist(edge, p)), 1);
+  const depth = slots.map(
+    (p) =>
+      edgeDist(edge, p) +
+      0.45 *
+        reachIn *
+        (Math.sin(p[0] / 41 + p1) * Math.cos(p[1] / 33 + p2) +
+          0.5 * Math.sin((p[0] - p[1]) / 27 + p3)),
+  );
+  const order = slots.map((_, i) => i).sort((x, y) => depth[y] - depth[x] || x - y);
+  slots = order.map((i) => slots[i]);
+
+  const n = slots.length;
+  const taken = new Uint8Array(n);
+  const sorted = [...list].sort(
+    (x, y) => CONF(x.confidence) - CONF(y.confidence) || cmp(x.path, y.path),
+  );
+  const share = [0, 0, 0, 0];
+
+  for (const d of list) share[CONF(d.confidence)]++;
+  // Band edges move in steps of four slots, so one more claim seldom shifts them.
+  const cut = [0, 1, 2, 3, 4].map((i) =>
+    i === 4
+      ? n
+      : Math.min(
+          n,
+          4 * Math.round((share.slice(0, i).reduce((s, v) => s + v, 0) / list.length) * (n / 4)),
+        ),
+  );
+
+  // The free slot nearest p among [from, to), else nearest anywhere.
+  const nearest = (p: Pt, from: number, to: number) => {
+    let best = -1,
+      bd = Infinity;
+
+    for (const [a, z] of [
+      [from, to],
+      [0, n],
+    ]) {
+      for (let i = a; i < z; i++) {
+        const dd = (slots[i][0] - p[0]) ** 2 + (slots[i][1] - p[1]) ** 2;
+
+        if (!taken[i] && dd < bd) {
+          bd = dd;
+          best = i;
+        }
+      }
+
+      if (best >= 0) break;
+    }
+
+    return best;
+  };
 
   sorted.forEach((d, i) => {
-    if (i >= slots.length) {
-      const s = slots[hash(d.path) % slots.length];
+    if (i >= n) {
+      const s = slots[hash(d.path) % n];
       const th = ((hash(`${d.path}#j`) % 360) * Math.PI) / 180;
       out.set(d.path, [s[0] + Math.cos(th) * g * 0.3, s[1] + Math.sin(th) * g * 0.3]);
 
       return;
     }
 
-    let at = hash(d.path) % slots.length;
-
-    while (taken[at]) at = (at + 1) % slots.length;
+    const band = CONF(d.confidence);
+    const h = hash(d.path),
+      v = hash(`${d.path}#home`);
+    const home: Pt = [
+      b.x0 + ((h % 1000) / 1000) * (b.x1 - b.x0),
+      b.y0 + ((v % 1000) / 1000) * (b.y1 - b.y0),
+    ];
+    const at = nearest(home, cut[band], Math.max(cut[band + 1], cut[band] + 1));
     taken[at] = 1;
     out.set(d.path, slots[at]);
   });
 
-  return out;
+  for (const d of list) {
+    const p = out.get(d.path);
+
+    if (!p) continue;
+
+    if (d.confidence === "guess") patches.push({ x: p[0], y: p[1], r: g * 1.2, kind: "marsh" });
+    else if (d.confidence === "hypothesis")
+      patches.push({ x: p[0], y: p[1], r: g * 1.2, kind: "soft" });
+
+    if (d.kind === "question" && isOpen(d))
+      patches.push({ x: p[0], y: p[1], r: g * 1.5, kind: "fog" });
+  }
+
+  return { out, patches };
 }
 
 /** Every claim as a mark, plus the roads between concepts that claims link. */
-export function placeClaims(atlas: Atlas, dots: ClaimDotVM[]): Street {
+export function placeClaims(
+  atlas: Atlas,
+  dots: ClaimDotVM[],
+  when: DateOf = (d) => d.createdAt,
+  only?: Only,
+): Street {
   const inCity = new Map<string, ClaimDotVM[]>();
   const inLand = new Map<string, ClaimDotVM[]>();
   const cityOf = new Map<string, City>();
@@ -232,7 +422,7 @@ export function placeClaims(atlas: Atlas, dots: ClaimDotVM[]): Street {
   for (const c of atlas.cities) {
     const list = inCity.get(c.id);
 
-    if (!list) continue;
+    if (!list || (only && !only.cities.has(c.id))) continue;
     const at = ringUp(c, list);
     const mine = list.map((d): ClaimMark => {
       const [x, y] = at.get(d.path)!;
@@ -245,6 +435,7 @@ export function placeClaims(atlas: Atlas, dots: ClaimDotVM[]): Street {
         cityId: c.id,
         areaId: c.homeId,
         regionId: c.regionId,
+        when: when(d),
       };
     });
 
@@ -252,11 +443,14 @@ export function placeClaims(atlas: Atlas, dots: ClaimDotVM[]): Street {
     marks.push(...mine);
   }
 
+  const patches: Patch[] = [];
+
   for (const t of atlas.territories) {
     const list = inLand.get(t.id);
 
-    if (!list) continue;
-    const at = countryside(atlas, t, list);
+    if (!list || (only && !only.areas.has(t.id))) continue;
+    const { out: at, patches: mine } = countryside(atlas, t, list);
+    patches.push(...mine);
 
     for (const d of list) {
       const p = at.get(d.path);
@@ -270,6 +464,7 @@ export function placeClaims(atlas: Atlas, dots: ClaimDotVM[]): Street {
           cityId: null,
           areaId: t.id,
           regionId: t.regionId,
+          when: when(d),
         });
     }
   }
@@ -288,10 +483,22 @@ export function placeClaims(atlas: Atlas, dots: ClaimDotVM[]): Street {
       }
   }
 
+  const kinds = new Map<string, Counts>();
+
+  for (const [id, list] of byCity) {
+    const n: Counts = {};
+
+    for (const { dot } of list) n[dot.kind ?? ""] = (n[dot.kind ?? ""] ?? 0) + 1;
+    kinds.set(id, n);
+  }
+
   return {
     marks,
     byPath: new Map(marks.map((m) => [m.dot.path, m])),
     byCity,
+    kinds,
+    patches,
+    ...(only ? { only } : {}),
     roads: [...pairs.values()].sort((x, y) => y.w - x.w || cmp(x.a, y.a) || cmp(x.b, y.b)),
   };
 }

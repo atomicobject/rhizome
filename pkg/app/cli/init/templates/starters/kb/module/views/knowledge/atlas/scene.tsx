@@ -3,12 +3,16 @@
 // city plans, every claim as a mark when the street is known (grouped counts otherwise), then
 // names in screen pixels, measured and kept clear of each other and of the plates. No state.
 import type { ReactNode } from "react";
+import type { Counts } from "../vault/model.ts";
 import { TAU, boxOf, clamp, hash, inside, polyPath, type Pt } from "./geometry.ts";
 import { PLAN, TINTS, UNMAPPED, type Atlas, type City } from "./layout.ts";
-import { arc, isOpen, type Highway, type Street } from "./claims.ts";
+import { arc, holds, isOpen, type Highway, type Patch, type Street } from "./claims.ts";
 import {
+  CLAIM_NAMES_PX,
+  CLAIM_READ_PX,
   LEVELS,
   around,
+  ground,
   levelDepth,
   marks,
   placeLabels,
@@ -69,14 +73,27 @@ function sectors(c: City, byKind = c.concept.byKind) {
     const a0 = a;
     a += (shares[i] / tot) * TAU;
 
-    return { ...q, a0, mid: (a0 + a) / 2, n };
+    return { ...q, a0, end: a, mid: (a0 + a) / 2, n };
   });
 }
 
 /** A city plan in world units: paper, ring streets, the avenues between its quarters, the
- * wall. An uncharted city (no claims yet) is a dashed wall round empty ground. */
-function Plan({ c, alpha, k, rings }: { c: City; alpha: number; k: number; rings: number }) {
-  const qs = sectors(c);
+ * wall. An uncharted city (no claims yet) is a dashed wall round empty ground. `byKind` is
+ * what stands in it: the claims drawn there when the street is known. */
+function Plan({
+  c,
+  alpha,
+  k,
+  rings,
+  byKind,
+}: {
+  c: City;
+  alpha: number;
+  k: number;
+  rings: number;
+  byKind: Counts;
+}) {
+  const qs = sectors(c, byKind);
   const empty = c.concept.members <= 0;
 
   const at = (r: number, a: number) =>
@@ -134,7 +151,8 @@ function streetNames(
   S: (x: number, y: number) => Pt,
   alpha: number,
   name: Name,
-  byKind?: Record<string, number>,
+  compact: boolean,
+  byKind?: Counts,
   risksOpen?: number,
 ) {
   const Rpx = c.R * k;
@@ -142,10 +160,31 @@ function streetNames(
   if (Rpx < 80) return;
 
   for (const q of sectors(c, byKind)) {
-    const cx = Math.cos(q.mid),
-      cy = Math.sin(q.mid);
+    const [lx, ly] = S(c.x + c.R * Math.cos(q.mid), c.y + c.R * Math.sin(q.mid));
 
-    const [lx, ly] = S(c.x + c.R * cx, c.y + c.R * cy);
+    // Beside the wall at the quarter's middle, else further along the rim within the quarter;
+    // on a phone, where the rim runs off the screen, also just inside the wall.
+    const rim = (d: number, f: number, inset: boolean): Anchor => {
+      const a = q.mid + d,
+        cx = Math.cos(a),
+        cy = Math.sin(a);
+      const [px, py] = S(c.x + c.R * f * cx, c.y + c.R * f * cy);
+      const sgn = inset ? -1 : 1;
+
+      return {
+        dx: px - lx + sgn * cx * 8,
+        dy: py - ly + sgn * cy * 10,
+        h: cx * sgn > 0.35 ? "l" : cx * sgn < -0.35 ? "r" : "c",
+        v: cy * sgn > 0.5 ? "t" : cy * sgn < -0.5 ? "b" : "m",
+      };
+    };
+
+    const half = (q.end - q.a0) / 2;
+    const along = [0, 0.4, -0.4, 0.75, -0.75].map((f) => f * half);
+    const anchors = [
+      ...along.map((d) => rim(d, 1, false)),
+      ...(compact ? along.map((d) => rim(d, 0.97, true)) : []),
+    ];
     const label =
       q.id === "risks" && risksOpen !== undefined && risksOpen < q.count
         ? `Risks raised · ${n0(q.count)}, ${n0(risksOpen)} open`
@@ -160,14 +199,7 @@ function streetNames(
         size: 12.5,
         rank: 30,
         font: "italic 600",
-        anchors: [
-          {
-            dx: cx * 8,
-            dy: cy * 10,
-            h: cx > 0.35 ? "l" : cx < -0.35 ? "r" : "c",
-            v: cy > 0.5 ? "t" : cy < -0.5 ? "b" : "m",
-          },
-        ],
+        anchors,
       },
       { cls: "atlas-name atlas-name-street", alpha: alpha * smooth(80, 130, Rpx) },
     );
@@ -211,6 +243,77 @@ function planQuarters(
         );
       })}
     </g>
+  );
+}
+
+/** The ground, in world units: soft ground and marsh as soft-edged patches under the claims
+ * that stand on them (each group composited once, so overlaps merge rather than darken), fog
+ * over open questions. Grouped (no street), each region's coast takes a
+ * fringe of soft ground and marsh as wide as its share of hypotheses and guesses. */
+function Ground({
+  atlas,
+  fringe,
+  patches,
+  seen,
+  fog,
+}: {
+  atlas: Atlas;
+  fringe: boolean;
+  patches: Patch[];
+  seen: (x: number, y: number, r?: number) => boolean;
+  fog: number;
+}) {
+  const near = patches.filter((p) => seen(p.x, p.y, p.r));
+
+  return (
+    <>
+      {fringe && (
+        <g pointerEvents="none">
+          {atlas.territories.map((tr, i) => {
+            const st = tr.area?.stats;
+
+            if (tr.depth !== 0 || !tr.coast || !st) return null;
+            const g = ground(st.byConfidence);
+
+            if (!g.n) return null;
+
+            return (
+              <g key={tr.id} clipPath={`url(#atlas-coast-${i})`} fill="none">
+                <path
+                  d={tr.coast.path}
+                  stroke="var(--atlas-marsh)"
+                  strokeOpacity={0.15}
+                  strokeWidth={180 * ((g.guess + g.hypothesis) / g.n)}
+                />
+                <path
+                  d={tr.coast.path}
+                  stroke="var(--atlas-marsh)"
+                  strokeOpacity={0.34}
+                  strokeWidth={180 * (g.guess / g.n)}
+                />
+              </g>
+            );
+          })}
+        </g>
+      )}
+      <g pointerEvents="none" clipPath="url(#atlas-land)">
+        {(["soft", "marsh"] as const).map((kind) => (
+          <g key={kind} opacity={kind === "soft" ? 0.17 : 0.36}>
+            {near
+              .filter((p) => p.kind === kind)
+              .map((p, i) => (
+                <circle key={i} cx={p.x} cy={p.y} r={p.r} fill="url(#atlas-patch)" />
+              ))}
+          </g>
+        ))}
+        {fog > 0.02 &&
+          near
+            .filter((p) => p.kind === "fog")
+            .map((p, i) => (
+              <circle key={i} cx={p.x} cy={p.y} r={p.r} fill="url(#atlas-fog)" opacity={fog} />
+            ))}
+      </g>
+    </>
   );
 }
 
@@ -268,10 +371,13 @@ const curve = ([s, c, e]: [Pt, Pt, Pt]) =>
  * stipple from afar and as glyphs up close. */
 export const claimPx = (k: number) => clamp(0.34 * PLAN.ds * k, 1.4, 7);
 
-/** Claims carry their headlines once the rings are this many pixels apart. */
-const CLAIM_NAMES_PX = 34;
-
 const monthOf = (iso: string | null) => (iso && /^\d{4}-\d{2}/.test(iso) ? iso.slice(0, 7) : null);
+
+const f1 = (v: number) => Math.round(v * 10) / 10;
+
+/** A filled dot as path data, so thousands share one path. */
+const dotAt = (x: number, y: number, r: number) =>
+  `M${f1(x - r)},${f1(y)}a${r},${r} 0 1,0 ${f1(2 * r)},0a${r},${r} 0 1,0 ${f1(-2 * r)},0`;
 
 export function Scene({
   atlas,
@@ -323,16 +429,20 @@ export function Scene({
   const seen = (x: number, y: number, r = 0) =>
     x + r > x0 && x - r < x1 && y + r > y0 && y - r < y1;
 
-  // With the street known every visible city is drawn as a plan; otherwise the grouped-count
-  // marks decide which open.
-  const plans = street ? atlas.cities.filter((c) => seen(c.x, c.y, c.R) && c.R * k >= 7) : m.plans;
+  // With the whole street known every visible city is drawn as a plan; otherwise the
+  // grouped-count marks decide which open, and a place loaded on its own (past the cap) draws
+  // its claims inside them.
+  const full = !!street && !street.only;
+  const plans = full ? atlas.cities.filter((c) => seen(c.x, c.y, c.R) && c.R * k >= 7) : m.plans;
 
-  const symbols = street
-    ? atlas.cities.filter((c) => seen(c.x, c.y, c.R) && c.R * k < 7)
-    : m.cities;
+  const symbols = full ? atlas.cities.filter((c) => seen(c.x, c.y, c.R) && c.R * k < 7) : m.cities;
 
   const drawn = [...plans, ...symbols];
   const isPlan = new Set(plans);
+
+  // What stands in a city: the claims drawn there, else (grouped) the concept's own counts.
+  const kinds = (c: City): Counts =>
+    street && holds(street, c.id) ? (street.kinds.get(c.id) ?? {}) : c.concept.byKind;
 
   const labels: LabelIn[] = [];
   const styles = new Map<string, Style>();
@@ -396,15 +506,16 @@ export function Scene({
 
         if (lw > room * 1.5) return { lw, out };
 
-        for (const dx of [0, -0.3 * lw, 0.3 * lw]) {
-          for (const dy of [-4, -16])
+        // Above its own coast first, so each name reads as the island below it.
+        for (const dy of [-4, -16])
+          for (const dx of [0, -0.3 * lw, 0.3 * lw])
             if (offshore(x + dx - lw / 2, top + dy - lh, lw, lh))
               out.push({ dx, dy, h: "c", v: "b" });
 
-          for (const dy of [4, 16])
+        for (const dy of [4, 16])
+          for (const dx of [0, -0.3 * lw, 0.3 * lw])
             if (offshore(x + dx - lw / 2, bottom + dy, lw, lh))
               out.push({ dx, dy: bottom - top + dy, h: "c", v: "t" });
-        }
 
         return { lw, out };
       };
@@ -437,7 +548,8 @@ export function Scene({
           rank: tr === selArea ? -2 : 0,
           spacing,
           font,
-          force: z < 1.6 && !compact,
+          // Regions are named first and always at the whole-atlas view, phone included.
+          force: z < 1.6,
           anchors,
         },
         {
@@ -503,13 +615,36 @@ export function Scene({
     y <= h - m &&
     !blocked.some((b) => x >= b.x0 - m && x <= b.x1 + m && y >= b.y0 - m && y <= b.y1 + m);
 
-  // Every city that fits is named: beside its wall, else just inside its top.
+  // Every city that fits is named: beside its wall, else just inside its top. A phone at the
+  // whole-atlas view names only regions and capitals; the rest come in at Region. Grouped, the
+  // whole-atlas view names each region's two largest cities, and collisions prune the rest.
   const zs = [0, 0, 1.4, 2.2, 3.6];
+  const narrowWorld = compact && z < LEVELS[1].z * 0.85;
+  const inSelArea = (c: City) => {
+    for (let id: string | null = c.homeId; id; id = atlas.byId.get(id)?.parentId ?? null)
+      if (id === selArea?.id) return true;
+
+    return false;
+  };
+  const leading = new Set<City>();
+
+  if (!street)
+    for (const tr of atlas.territories)
+      if (tr.depth === 0)
+        atlas.cities
+          .filter((c) => c.regionId === tr.id && c.concept.members > 0)
+          .sort((x, y) => y.concept.members - x.concept.members || (x.id < y.id ? -1 : 1))
+          .slice(0, 2)
+          .forEach((c) => leading.add(c));
 
   for (const c of drawn) {
     const plan = isPlan.has(c);
+
+    if (narrowWorld && c.cls > 1 && c !== selCity && !inSelArea(c)) continue;
     const a =
-      street || c === selCity || plan ? 1 : smooth(zs[c.cls] * 0.92, zs[c.cls] * 1.12 + 0.01, z);
+      full || c === selCity || plan || leading.has(c)
+        ? 1
+        : smooth(zs[c.cls] * 0.92, zs[c.cls] * 1.12 + 0.01, z);
 
     if (a <= 0.02) continue;
     const [x, y] = S(c.x, c.y);
@@ -550,23 +685,13 @@ export function Scene({
 
   // Street names round open plans.
   for (const c of plans) {
-    const mine = street?.byCity.get(c.id);
-    let byKind: Record<string, number> | undefined;
-    let risksOpen: number | undefined;
+    const risksOpen =
+      street && holds(street, c.id)
+        ? (street.byCity.get(c.id) ?? []).filter((mk) => mk.glyph === "hazard" && isOpen(mk.dot))
+            .length
+        : undefined;
 
-    if (mine) {
-      byKind = {};
-      risksOpen = 0;
-
-      for (const mk of mine) {
-        const kd = mk.dot.kind ?? "";
-        byKind[kd] = (byKind[kd] ?? 0) + 1;
-
-        if (mk.glyph === "hazard" && isOpen(mk.dot)) risksOpen++;
-      }
-    }
-
-    streetNames(c, k, S, fade(`c:${c.id}`), name, byKind, risksOpen);
+    streetNames(c, k, S, fade(`c:${c.id}`), name, compact, kinds(c), risksOpen);
   }
 
   // Claims: every visible claim is a mark; up close each carries its headline.
@@ -579,8 +704,13 @@ export function Scene({
   };
 
   const L = noLayers(),
+    Lland = noLayers(),
     Lfaint = noLayers();
 
+  // Below Region the countryside's claims are quiet stipple, risks excepted; their glyphs come
+  // in as the land opens up.
+  const stippled = 1 - smooth(LEVELS[1].z * 0.7, LEVELS[1].z, z);
+  let stipple = "";
   let claimTufts = "";
   const claimNames = PLAN.ds * k >= CLAIM_NAMES_PX;
   const claimRects: Rect[] = [];
@@ -588,12 +718,21 @@ export function Scene({
   if (street)
     for (const mk of street.marks) {
       if (!seen(mk.x, mk.y, 4)) continue;
+
+      // Loaded on its own, a city's claims show once it opens as a plan.
+      if (!full && mk.cityId && !isPlan.has(atlas.cityById.get(mk.cityId)!)) continue;
       const [x, y] = S(mk.x, mk.y);
       const d = mk.dot;
       const sz = mk.cityId ? s : Math.max(s, 2.2);
-      addGlyph(inWin(d.createdAt) ? L : Lfaint, mk.glyph, x, y, sz, d.confidence, isOpen(d));
+      const inside = inWin(mk.when);
+      const quiet = !mk.cityId && mk.glyph !== "hazard" && inside;
 
-      if (!mk.cityId && d.confidence === "guess" && z < 6)
+      if (quiet && stippled > 0.02) stipple += dotAt(x, y, 1.1);
+
+      if (!quiet || stippled < 0.98)
+        addGlyph(!inside ? Lfaint : quiet ? Lland : L, mk.glyph, x, y, sz, d.confidence, isOpen(d));
+
+      if (!mk.cityId && d.confidence === "guess" && z < 6 && hash(d.path) % 3 === 0)
         claimTufts += tuft(x + 3, y + sz + 3, 2.6);
 
       if (claimNames) {
@@ -625,8 +764,9 @@ export function Scene({
           {
             cls: `atlas-name atlas-name-claim${mk.glyph === "hazard" ? " atlas-name-risk" : ""}`,
             alpha:
-              smooth(CLAIM_NAMES_PX, CLAIM_NAMES_PX * 1.4, PLAN.ds * k) *
-              (inWin(d.createdAt) ? 1 : 0.4),
+              d.path === sel?.id
+                ? 1
+                : smooth(CLAIM_NAMES_PX, CLAIM_READ_PX, PLAN.ds * k) * (inside ? 1 : 0.4),
             color: d.path === sel?.id ? RED : undefined,
             sel: `claim:${d.path}`,
           },
@@ -639,20 +779,20 @@ export function Scene({
   // map with no room left beside its own wall is then named over a neighbour's plan, and as a
   // last resort anyway.
   // Without the street, each area's hazard and its count keep names off them too.
-  const hazardRects = street
-    ? []
-    : m.hazards.map((hz) => {
-        const [x, y] = S(hz.x, hz.y),
-          r = 5 + 2.2 * Math.log2(1 + hz.count);
+  const hazards = full ? [] : m.hazards.filter((hz) => !street?.only?.areas.has(hz.id));
+  const hazardRects = hazards.map((hz) => {
+    const [x, y] = S(hz.x, hz.y),
+      r = 5 + 2.2 * Math.log2(1 + hz.count);
 
-        return {
-          x0: x - r - 2,
-          y0: y - r - 2,
-          x1: x + r + 6 + 8 * String(hz.count).length,
-          y1: y + r + 2,
-        };
-      });
+    return {
+      x0: x - r - 2,
+      y0: y - r - 2,
+      x1: x + r + 6 + 8 * String(hz.count).length,
+      y1: y + r + 2,
+    };
+  });
 
+  const taken = new Set<string>();
   const first = placeLabels(
     labels,
     [
@@ -674,15 +814,22 @@ export function Scene({
     ],
     { w, h },
     measure,
+    taken,
   );
 
+  // Second pass, off the plans' bands: a city still unnamed is named anyway, and a street name
+  // may sit just inside its own wall.
   const done = new Set(first.map((p) => p.key));
   const placed = [
     ...first,
     ...placeLabels(
       labels
-        .filter((l) => l.key.startsWith("c:") && !done.has(l.key) && onView(l.x, l.y, 16))
-        .map((l) => ({ ...l, force: true })),
+        .filter(
+          (l) =>
+            !done.has(l.key) &&
+            ((l.key.startsWith("c:") && onView(l.x, l.y, 16)) || l.key.startsWith("q:")),
+        )
+        .map((l) => (l.key.startsWith("c:") ? { ...l, force: true } : l)),
       [
         ...blocked,
         ...claimRects,
@@ -696,6 +843,7 @@ export function Scene({
       ],
       { w, h },
       measure,
+      taken,
     ),
   ];
 
@@ -743,6 +891,11 @@ export function Scene({
           <stop offset="0.7" style={{ stopColor: "var(--atlas-marsh)", stopOpacity: 0.5 }} />
           <stop offset="1" style={{ stopColor: "var(--atlas-marsh)", stopOpacity: 0 }} />
         </radialGradient>
+        <radialGradient id="atlas-patch">
+          <stop offset="0" style={{ stopColor: "var(--atlas-marsh)", stopOpacity: 1 }} />
+          <stop offset="0.6" style={{ stopColor: "var(--atlas-marsh)", stopOpacity: 0.85 }} />
+          <stop offset="1" style={{ stopColor: "var(--atlas-marsh)", stopOpacity: 0 }} />
+        </radialGradient>
         <radialGradient id="atlas-fog">
           <stop offset="0" style={{ stopColor: "var(--atlas-fog)", stopOpacity: 0.82 }} />
           <stop offset="0.55" style={{ stopColor: "var(--atlas-fog)", stopOpacity: 0.45 }} />
@@ -755,6 +908,11 @@ export function Scene({
             </clipPath>
           ) : null,
         )}
+        <clipPath id="atlas-land">
+          {atlas.territories.map((tr) =>
+            tr.coast ? <path key={tr.id} d={tr.coast.path} /> : null,
+          )}
+        </clipPath>
       </defs>
       <rect width={w} height={h} fill="var(--atlas-sea)" />
       <Graticule w={w} h={h} t={t} />
@@ -841,6 +999,13 @@ export function Scene({
             </g>
           );
         })}
+        <Ground
+          atlas={atlas}
+          fringe={!full}
+          patches={street?.patches ?? []}
+          seen={seen}
+          fog={0.6 * (1 - 0.7 * smooth(LEVELS[2].z, LEVELS[3].z, z))}
+        />
         {drawn.map((c) => {
           const g = terrain.get(c.id)?.g;
 
@@ -920,8 +1085,9 @@ export function Scene({
             key={c.id}
             c={c}
             k={k}
-            rings={street ? Math.ceil((c.R - 7 - PLAN.r0) / PLAN.dr) + 1 : 3}
+            rings={holds(street, c.id) ? Math.ceil((c.R - 7 - PLAN.r0) / PLAN.dr) + 1 : 3}
             alpha={fade(`c:${c.id}`)}
+            byKind={kinds(c)}
           />
         ))}
         {drawn.flatMap((c) => {
@@ -970,11 +1136,8 @@ export function Scene({
         return (
           <g key={c.id} data-sel={`city:${c.id}`} className="atlas-city">
             <circle cx={x} cy={y} r={plan ? c.R * k : Math.max(sz + 6, 10)} fill="transparent" />
-            {!street && (
+            {(full ? !plan : !(plan && holds(street, c.id))) && (
               <CityMark x={x} y={y} s={sz} cls={plan ? 2 : c.cls} opacity={fade(`c:${c.id}`)} />
-            )}
-            {street && !plan && (
-              <CityMark x={x} y={y} s={sz} cls={c.cls} opacity={fade(`c:${c.id}`)} />
             )}
             {c === selCity && (
               <circle
@@ -989,8 +1152,15 @@ export function Scene({
           </g>
         );
       })}
-      {!street && m.plans.map((c) => planQuarters(c, k, S, fade(`c:${c.id}`)))}
+      {!full &&
+        m.plans
+          .filter((c) => !holds(street, c.id))
+          .map((c) => planQuarters(c, k, S, fade(`c:${c.id}`)))}
       {street && <GlyphLayers L={Lfaint} w={s > 3 ? 1.1 : 0.8} opacity={0.3} />}
+      {stipple && (
+        <path d={stipple} className="atlas-stipple" opacity={stippled} pointerEvents="none" />
+      )}
+      {street && <GlyphLayers L={Lland} w={s > 3 ? 1.1 : 0.8} opacity={1 - stippled} />}
       {street && <GlyphLayers L={L} w={s > 3 ? 1.1 : 0.8} />}
       {selClaim &&
         (() => {
@@ -1000,17 +1170,16 @@ export function Scene({
             <circle cx={x} cy={y} r={Math.max(7, s * 2)} fill="none" stroke={RED} strokeWidth={2} />
           );
         })()}
-      {!street &&
-        m.hazards.map((hz) => {
-          const [x, y] = S(hz.x, hz.y);
+      {hazards.map((hz) => {
+        const [x, y] = S(hz.x, hz.y);
 
-          return (
-            <g key={hz.id} data-sel={`area:${hz.id}`} className="atlas-city">
-              <title>{`${n0(hz.count)} open ${hz.count === 1 ? "risk" : "risks"}`}</title>
-              <HazardMark x={x} y={y} count={hz.count} />
-            </g>
-          );
-        })}
+        return (
+          <g key={hz.id} data-sel={`area:${hz.id}`} className="atlas-city">
+            <title>{`${n0(hz.count)} open ${hz.count === 1 ? "risk" : "risks"}`}</title>
+            <HazardMark x={x} y={y} count={hz.count} />
+          </g>
+        );
+      })}
       <Names placed={placed} styles={styles} />
     </>
   );

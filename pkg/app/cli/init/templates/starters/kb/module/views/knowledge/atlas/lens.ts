@@ -1,8 +1,8 @@
-// What the Atlas draws at a given altitude (SPEC-0145 US6 and SCALE.md): at most about 100
-// marks, same-kind claims collapsed into one sized symbol with a count, labels placed like a
-// cartographer nudges names and never repeated, ground from the confidence mix, and a time
-// lens that fades what falls outside the window. Pure and kit-free so `node --test` can
-// import it.
+// What the Atlas draws at a given altitude (SPEC-0145 US6 and SCALE.md): past the claim cap, at
+// most about 100 marks, same-kind claims collapsed into one sized symbol with a count; labels
+// placed like a cartographer nudges names and never repeated, ground from the confidence mix,
+// and a time lens that fades what falls outside the window. Pure and kit-free so `node --test`
+// can import it.
 import type { AreaVM, Counts } from "../vault/model.ts";
 import { clamp } from "./geometry.ts";
 import type { Atlas, City, LinkMark, Territory } from "./layout.ts";
@@ -19,6 +19,11 @@ export const MAX_MARKS = 100;
 
 /** A city opens into its plan once its wall is this many pixels across. */
 export const PLAN_PX = 36;
+
+/** Claims carry their headlines once a plan's rings are this many pixels apart, fully by half
+ * again as much; a camera that comes to read claims comes at least that close. */
+export const CLAIM_NAMES_PX = 40;
+export const CLAIM_READ_PX = CLAIM_NAMES_PX * 1.5;
 
 export const smooth = (a: number, b: number, v: number) => {
   const t = clamp((v - a) / (b - a), 0, 1);
@@ -322,15 +327,16 @@ const norm = (lines: string[]) => lines.join(" ").replace(/…$/, "").trim().toL
 
 /** Place labels in rank order, trying each anchor until one fits inside `view` (when given)
  * and clear of `blocked` and earlier labels. A name already placed is not placed again, so the
- * largest instance of a repeated name wins. */
+ * largest instance of a repeated name wins; pass one `names` set to several passes so a later
+ * pass never repeats an earlier one. */
 export function placeLabels(
   items: LabelIn[],
   blocked: Rect[] = [],
   view?: { w: number; h: number },
   measure: Measure = textWidth,
+  names = new Set<string>(),
 ): Placed[] {
   const rects: Rect[] = [...blocked];
-  const names = new Set<string>();
   const out: Placed[] = [];
 
   const free = (r: Rect) =>
