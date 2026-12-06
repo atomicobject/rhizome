@@ -32,10 +32,13 @@ export type StructNode = {
 };
 
 export const UNFILED = "#unfiled";
+
 /** Above this many children a circle folds its smallest into one "N more" circle. */
 export const MAX_CHILDREN = 16;
+
 /** Marks drawn at once, the SCALE.md budget. */
 export const MAX_MARKS = 100;
+
 export const PACK_SIZE = 1000;
 
 const node = (
@@ -77,12 +80,16 @@ function kindLeaves(parentId: string, byKind: Counts, scope: ClaimScope): Struct
  */
 export function displayHome(concept: ConceptVM, areas: Map<string, AreaVM>): AreaVM | null {
   let home: AreaVM | null = null;
+
   for (const id of concept.areaIds) {
     const a = areas.get(id);
+
     if (!a) continue;
+
     if (!home || a.depth > home.depth || (a.depth === home.depth && cmp(a.id, home.id) < 0))
       home = a;
   }
+
   return home;
 }
 
@@ -93,10 +100,12 @@ const weight = (n: StructNode): number =>
 /** Keeps the largest children (ties by id) and folds the rest into one "N more" circle. */
 function fold(n: StructNode): void {
   n.children.forEach(fold);
+
   if (n.children.length <= MAX_CHILDREN) return;
   const ranked = [...n.children].sort((a, b) => weight(b) - weight(a) || cmp(a.id, b.id));
   const keep = new Set(ranked.slice(0, MAX_CHILDREN - 1));
   const rest = n.children.filter((c) => !keep.has(c));
+
   const more = node({
     id: `${n.id}#more`,
     kind: "more",
@@ -104,6 +113,7 @@ function fold(n: StructNode): void {
     count: rest.length,
     children: rest,
   });
+
   fold(more);
   n.children = [...n.children.filter((c) => keep.has(c)), more];
 }
@@ -111,6 +121,7 @@ function fold(n: StructNode): void {
 function link(n: StructNode, parent: StructNode | null, depth: number) {
   n.parent = parent;
   n.depth = depth;
+
   for (const c of n.children) link(c, n, depth + 1);
 }
 
@@ -119,15 +130,19 @@ export function buildTree(outline: VaultOutline) {
   const areas = new Map(outline.areas.map((a) => [a.id, a]));
   const homed = new Map<string, ConceptVM[]>();
   const homeless: ConceptVM[] = [];
+
   for (const c of outline.concepts) {
     const home = displayHome(c, areas);
+
     if (home) homed.set(home.id, [...(homed.get(home.id) ?? []), c]);
     else homeless.push(c);
   }
+
   const byId = (a: { id: string }, b: { id: string }) => cmp(a.id, b.id);
 
   const conceptNode = (c: ConceptVM) => {
     const children = kindLeaves(c.id, c.byKind, { conceptId: c.id });
+
     return node({
       id: c.id,
       kind: "concept",
@@ -138,18 +153,24 @@ export function buildTree(outline: VaultOutline) {
       value: Math.max(c.members, 1),
     });
   };
+
   const seen = new Set<string>();
+
   const areaNode = (a: AreaVM): StructNode => {
     seen.add(a.id);
+
     const childAreas = a.childIds
       .map((id) => areas.get(id))
       .filter((c): c is AreaVM => !!c && !seen.has(c.id))
       .sort(byId)
       .map(areaNode);
+
     const concepts = (homed.get(a.id) ?? []).sort(byId).map(conceptNode);
     let children = [...childAreas, ...concepts];
+
     // An area with nothing inside shows its own kind mix.
     if (!children.length) children = kindLeaves(a.id, a.stats.byKind, { areaId: a.id });
+
     return node({
       id: a.id,
       kind: "area",
@@ -163,8 +184,10 @@ export function buildTree(outline: VaultOutline) {
 
   const top = outline.areas.filter((a) => !a.parentId || !areas.has(a.parentId)).sort(byId);
   const children = top.map(areaNode);
+
   // A cycle in parent links leaves areas unreached from the top; still draw them.
   for (const a of [...outline.areas].sort(byId)) if (!seen.has(a.id)) children.push(areaNode(a));
+
   if (outline.unfiled > 0 || homeless.length) {
     children.push(
       node({
@@ -177,23 +200,29 @@ export function buildTree(outline: VaultOutline) {
       }),
     );
   }
+
   const root = node({ id: "", kind: "root", title: "All areas", count: outline.total, children });
   fold(root);
   link(root, null, 0);
   pack(root, PACK_SIZE, (depth) => [20, 16, 10][depth] ?? 6);
 
   const nodes = new Map<string, StructNode>();
+
   const index = (n: StructNode) => {
     nodes.set(n.id, n);
     n.children.forEach(index);
   };
+
   index(root);
+
   return { root, nodes };
 }
 
 export const ancestors = (n: StructNode) => {
   const out: StructNode[] = [];
+
   for (let a: StructNode | null = n; a; a = a.parent) out.unshift(a);
+
   return out;
 };
 
@@ -204,30 +233,39 @@ export const ancestors = (n: StructNode) => {
 export function marks(focus: StructNode, limit = MAX_MARKS): StructNode[] {
   const out = ancestors(focus);
   const have = new Set(out);
+
   const add = (list: StructNode[]) => {
     for (const n of list) {
       if (out.length >= limit) return;
+
       if (!have.has(n)) {
         have.add(n);
         out.push(n);
       }
     }
   };
+
   const below = (from: StructNode[], levels: number) => {
     const levelsOut: StructNode[][] = [];
     let level = from;
+
     for (let i = 0; i < levels; i++) {
       level = level.flatMap((n) => n.children).sort((a, b) => b.r - a.r);
       levelsOut.push(level);
     }
+
     return levelsOut;
   };
+
   for (const level of below([focus], 2)) add(level);
+
   const siblings = (focus.parent?.children ?? [])
     .filter((n) => n !== focus)
     .sort((a, b) => b.r - a.r);
+
   add(siblings);
   add(below(siblings, 1)[0] ?? []);
+
   return out;
 }
 

@@ -10,15 +10,18 @@ export type Packable = Circle & { value: number; children: Packable[] };
 
 function lcg() {
   let s = 1;
+
   return () => (s = (1664525 * s + 1013904223) % 4294967296) / 4294967296;
 }
 
 function shuffle<T>(array: T[], random: () => number) {
   let m = array.length;
+
   while (m) {
     const i = (random() * m--) | 0;
     [array[m], array[i]] = [array[i], array[m]];
   }
+
   return array;
 }
 
@@ -28,6 +31,7 @@ const enclosesNot = (a: Circle, b: Circle) => {
   const dr = a.r - b.r,
     dx = b.x - a.x,
     dy = b.y - a.y;
+
   return dr < 0 || dr * dr < dx * dx + dy * dy;
 };
 
@@ -35,6 +39,7 @@ const enclosesWeak = (a: Circle, b: Circle) => {
   const dr = a.r - b.r + Math.max(a.r, b.r, 1) * 1e-9,
     dx = b.x - a.x,
     dy = b.y - a.y;
+
   return dr > 0 && dr * dr > dx * dx + dy * dy;
 };
 
@@ -45,6 +50,7 @@ function encloseBasis2(a: Circle, b: Circle): Circle {
     y21 = b.y - a.y,
     r21 = b.r - a.r,
     l = Math.sqrt(x21 * x21 + y21 * y21);
+
   return {
     x: (a.x + b.x + (x21 / l) * r21) / 2,
     y: (a.y + b.y + (y21 / l) * r21) / 2,
@@ -72,20 +78,25 @@ function encloseBasis3(a: Circle, b: Circle, c: Circle): Circle {
     B = 2 * (r1 + xa * xb + ya * yb),
     C = xa * xa + ya * ya - r1 * r1,
     r = -(Math.abs(A) > 1e-6 ? (B + Math.sqrt(B * B - 4 * A * C)) / (2 * A) : C / B);
+
   return { x: x1 + xa + xb * r, y: y1 + ya + yb * r, r };
 }
 
 function encloseBasis(B: Circle[]): Circle {
   if (B.length === 1) return { x: B[0].x, y: B[0].y, r: B[0].r };
+
   if (B.length === 2) return encloseBasis2(B[0], B[1]);
+
   return encloseBasis3(B[0], B[1], B[2]);
 }
 
 function extendBasis(B: Circle[], p: Circle): Circle[] {
   if (enclosesWeakAll(p, B)) return [p];
+
   for (const b of B) {
     if (enclosesNot(p, b) && enclosesWeakAll(encloseBasis2(b, p), B)) return [b, p];
   }
+
   for (let i = 0; i < B.length - 1; ++i) {
     for (let j = i + 1; j < B.length; ++j) {
       if (
@@ -97,6 +108,7 @@ function extendBasis(B: Circle[], p: Circle): Circle[] {
         return [B[i], B[j], p];
     }
   }
+
   throw new Error("enclosing circle: no basis");
 }
 
@@ -105,8 +117,10 @@ export function enclose(circles: Circle[], random = lcg()): Circle | undefined {
   const list = shuffle([...circles], random);
   let B: Circle[] = [];
   let e: Circle | undefined;
+
   for (let i = 0; i < list.length;) {
     const p = list[i];
+
     if (e && enclosesWeak(e, p)) ++i;
     else {
       B = extendBasis(B, p);
@@ -114,6 +128,7 @@ export function enclose(circles: Circle[], random = lcg()): Circle | undefined {
       i = 0;
     }
   }
+
   return e;
 }
 
@@ -123,17 +138,21 @@ function place(b: Circle, a: Circle, c: Circle) {
   const dx = b.x - a.x,
     dy = b.y - a.y,
     d2 = dx * dx + dy * dy;
+
   if (d2) {
     const a2 = (a.r + c.r) ** 2,
       b2 = (b.r + c.r) ** 2;
+
     if (a2 > b2) {
       const x = (d2 + b2 - a2) / (2 * d2),
         y = Math.sqrt(Math.max(0, b2 / d2 - x * x));
+
       c.x = b.x - x * dx - y * dy;
       c.y = b.y - x * dy + y * dx;
     } else {
       const x = (d2 + a2 - b2) / (2 * d2),
         y = Math.sqrt(Math.max(0, a2 / d2 - x * x));
+
       c.x = a.x + x * dx - y * dy;
       c.y = a.y + x * dy + y * dx;
     }
@@ -147,10 +166,13 @@ const intersects = (a: Circle, b: Circle) => {
   const dr = a.r + b.r - 1e-6,
     dx = b.x - a.x,
     dy = b.y - a.y;
+
   return dr > 0 && dr * dr > dx * dx + dy * dy;
 };
 
 type Link = { _: Circle; next: Link; previous: Link };
+
+// SAFETY: packSiblings sets next and previous on every link before reading them.
 const link = (c: Circle) => ({ _: c }) as Link;
 
 function score(node: Link) {
@@ -159,22 +181,26 @@ function score(node: Link) {
     ab = a.r + b.r,
     dx = (a.x * b.r + b.x * a.r) / ab,
     dy = (a.y * b.r + b.y * a.r) / ab;
+
   return dx * dx + dy * dy;
 }
 
 /** Packs circles (radii set) tangent around the origin in order; returns the enclosing radius. */
 export function packSiblings(circles: Circle[], random = lcg()): number {
   const n = circles.length;
+
   if (!n) return 0;
   let a: Link, b: Link, c: Link;
   const first = circles[0];
   first.x = 0;
   first.y = 0;
+
   if (n === 1) return first.r;
   const second = circles[1];
   first.x = -second.r;
   second.x = first.r;
   second.y = 0;
+
   if (n === 2) return first.r + second.r;
   place(second, first, circles[2]);
 
@@ -189,11 +215,13 @@ export function packSiblings(circles: Circle[], random = lcg()): number {
   pack: for (let i = 3; i < n; ++i) {
     place(a._, b._, circles[i]);
     c = link(circles[i]);
+
     // Find the closest intersecting circle on the front chain, measured along the chain.
     let j = b.next,
       k = a.previous,
       sj = b._.r,
       sk = a._.r;
+
     do {
       if (sj <= sk) {
         if (intersects(j._, c._)) {
@@ -203,6 +231,7 @@ export function packSiblings(circles: Circle[], random = lcg()): number {
           --i;
           continue pack;
         }
+
         sj += j._.r;
         j = j.next;
       } else {
@@ -213,6 +242,7 @@ export function packSiblings(circles: Circle[], random = lcg()): number {
           --i;
           continue pack;
         }
+
         sk += k._.r;
         k = k.previous;
       }
@@ -223,24 +253,31 @@ export function packSiblings(circles: Circle[], random = lcg()): number {
     c.next = b;
     a.next = b.previous = b = c;
     let aa = score(a);
+
     while ((c = c.next) !== b) {
       const ca = score(c);
+
       if (ca < aa) {
         a = c;
         aa = ca;
       }
     }
+
     b = a.next;
   }
 
   const chain = [b._];
   c = b;
+
   while ((c = c.next) !== b) chain.push(c._);
-  const e = enclose(chain)!;
+  // SAFETY: the chain holds at least three circles here, so it has an enclosing circle.
+  const e = enclose(chain, random)!;
+
   for (const circle of circles) {
     circle.x -= e.x;
     circle.y -= e.y;
   }
+
   return e.r;
 }
 
@@ -250,18 +287,23 @@ export function packSiblings(circles: Circle[], random = lcg()): number {
  */
 export function pack(root: Packable, size: number, padding: (depth: number) => number) {
   const random = lcg();
+
   const post = (node: Packable, depth: number, visit: (n: Packable, d: number) => void) => {
     for (const child of node.children) post(child, depth + 1, visit);
     visit(node, depth);
   };
+
   const packChildren = (k: number) => (node: Packable, depth: number) => {
     if (!node.children.length) return;
     const r = padding(depth) * k || 0;
+
     if (r) for (const child of node.children) child.r += r;
     const e = packSiblings(node.children, random);
+
     if (r) for (const child of node.children) child.r -= r;
     node.r = e + r;
   };
+
   post(root, 0, (node) => {
     if (!node.children.length) node.r = Math.sqrt(Math.max(0, node.value));
   });
@@ -271,6 +313,7 @@ export function pack(root: Packable, size: number, padding: (depth: number) => n
   root.x = size / 2;
   root.y = size / 2;
   root.r *= k;
+
   const translate = (node: Packable) => {
     for (const child of node.children) {
       child.r *= k;
@@ -279,6 +322,7 @@ export function pack(root: Packable, size: number, padding: (depth: number) => n
       translate(child);
     }
   };
+
   translate(root);
 }
 
@@ -288,7 +332,9 @@ export function pack(root: Packable, size: number, padding: (depth: number) => n
 export type View = [number, number, number];
 
 const cosh = (x: number) => ((x = Math.exp(x)) + 1 / x) / 2;
+
 const sinh = (x: number) => ((x = Math.exp(x)) - 1 / x) / 2;
+
 const tanh = (x: number) => ((x = Math.exp(2 * x)) - 1) / (x + 1);
 
 /** Smooth pan-and-zoom between two views (van Wijk and Nuij), with a natural duration in ms. */
@@ -296,13 +342,16 @@ export function interpolateZoom(p0: View, p1: View): ((t: number) => View) & { d
   const rho = Math.SQRT2,
     rho2 = 2,
     rho4 = 4;
+
   const [ux0, uy0, w0] = p0,
     [ux1, uy1, w1] = p1,
     dx = ux1 - ux0,
     dy = uy1 - uy0,
     d2 = dx * dx + dy * dy;
+
   let S: number;
   let i: (t: number) => View;
+
   if (d2 < 1e-12) {
     S = Math.log(w1 / w0) / rho;
     i = (t) => [ux0 + t * dx, uy0 + t * dy, w0 * Math.exp(rho * t * S)];
@@ -312,14 +361,17 @@ export function interpolateZoom(p0: View, p1: View): ((t: number) => View) & { d
       b1 = (w1 * w1 - w0 * w0 - rho4 * d2) / (2 * w1 * rho2 * d1),
       r0 = Math.log(Math.sqrt(b0 * b0 + 1) - b0),
       r1 = Math.log(Math.sqrt(b1 * b1 + 1) - b1);
+
     S = (r1 - r0) / rho;
     i = (t) => {
       const s = t * S,
         coshr0 = cosh(r0),
         u = (w0 / (rho2 * d1)) * (coshr0 * tanh(rho * s + r0) - sinh(r0));
+
       return [ux0 + u * dx, uy0 + u * dy, (w0 * coshr0) / cosh(rho * s + r0)];
     };
   }
+
   return Object.assign(i, { duration: (S * 1000 * rho) / Math.SQRT2 });
 }
 
