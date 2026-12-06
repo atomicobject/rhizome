@@ -1,6 +1,6 @@
 // Derivations over the native model snapshot that record pages, System, and Home share, so every
 // count of the same thing comes from one function. Pure: no React, no kit.
-import { isActiveDecisionStatus, isClaimOpenStatus } from "./modeling.ts";
+import { isActiveDecisionStatus, isActiveEnforcingComponent, isClaimOpenStatus } from "./modeling.ts";
 import type {
   KbAssertionRow,
   KbAttributeRow,
@@ -205,8 +205,8 @@ export type StepRuleCoverage = {
   missing: KbItemRow[];
 };
 
-/** A step's rule counts as covered when any of its handlers on a surface the rule applies to
- * enforces it. */
+/** A step's rule counts as covered when any of its active, as-is handlers on a surface the rule
+ * applies to enforces it; a planned enforcer does not cover it yet. */
 export function stepRuleCoverage(s: Snapshot, step: WorkflowStepSummary): StepRuleCoverage[] {
   const handlers = step.handledByIds.map((h) => itemById(s, h)).filter((h): h is KbItemRow => !!h);
   return rulesForStep(s, step).map((rule) => {
@@ -214,7 +214,7 @@ export function stepRuleCoverage(s: Snapshot, step: WorkflowStepSummary): StepRu
     const relevant = surfaces.length
       ? handlers.filter((h) => surfaces.includes(String(h.surfaceKind ?? "")))
       : handlers;
-    const enforces = (h: KbItemRow) => ids(h.enforcesIds).includes(idOf(rule));
+    const enforces = (h: KbItemRow) => isActiveEnforcingComponent(h) && ids(h.enforcesIds).includes(idOf(rule));
     const covered = relevant.some(enforces);
     return { rule, covered, relevant, missing: covered ? [] : relevant.filter((h) => !enforces(h)) };
   });

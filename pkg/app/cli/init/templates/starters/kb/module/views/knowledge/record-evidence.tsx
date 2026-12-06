@@ -36,7 +36,8 @@ function useSources() {
 
 /** The source note a claim's provenance names, or the raw file when it names one directly. */
 function resolveSource(sources: Source[], raw: string) {
-  const note = sources.find((s) => s.path === makeResolver(sources.map((s) => ({ key: s.path, kbId: s.kbId, notePath: s.path })))(raw));
+  const path = makeResolver(sources.map((s) => ({ key: s.path, kbId: s.kbId, notePath: s.path })))(raw);
+  const note = sources.find((s) => s.path === path);
   if (note) return { note };
   const direct = sources.find((s) => {
     const p = s.frontmatter?.path;

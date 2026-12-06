@@ -338,7 +338,9 @@ export function ChatTray() {
     setFlash(out);
     if (out.sent) {
       selection.markSent(ids);
-      selection.clear();
+      // Items picked while the request was in flight stay for the next one.
+      selection.remove(ids);
+      selection.setNote("");
     }
   };
   const entries: MenuEntry[] = [

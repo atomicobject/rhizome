@@ -782,6 +782,9 @@ export interface JudgePacket {
 // Runtime re-exports from ./modeling-core.mjs
 // ---------------------------------------------------------------------------
 
+/** Whether a component counts as an enforcer now: not to-be, and not planned or retired. */
+export const isActiveEnforcingComponent: (comp: KbItemRow) => boolean = core.isActiveEnforcingComponent;
+
 export const CANONICAL_PREDICATES: readonly CanonicalPredicate[] =
   core.CANONICAL_PREDICATES as readonly CanonicalPredicate[];
 

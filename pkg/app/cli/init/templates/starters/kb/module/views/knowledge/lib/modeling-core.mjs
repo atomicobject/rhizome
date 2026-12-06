@@ -348,7 +348,7 @@ export function normalizeAudience(value) {
   return CLIENT_AUDIENCES.has(a) ? "client" : "internal";
 }
 
-function isActiveEnforcingComponent(comp) {
+export function isActiveEnforcingComponent(comp) {
   if (!comp || typeof comp !== "object") return false;
   if (normLower(comp.mode) === "to_be") return false;
   const status = normLower(comp.status);

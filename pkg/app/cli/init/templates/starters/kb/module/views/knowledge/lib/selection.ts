@@ -45,6 +45,7 @@ const listeners = new Set<() => void>();
 function write(key: string, value: string) {
   try {
     window.sessionStorage.setItem(key, value);
+    memory.delete(key);
   } catch {
     // Storage refused (private mode or full): the selection lasts as long as this frame.
     memory.set(key, value);
@@ -52,7 +53,7 @@ function write(key: string, value: string) {
   for (const fn of listeners) fn();
 }
 const memory = new Map<string, string>();
-const raw = (key: string) => read(key) ?? memory.get(key) ?? null;
+const raw = (key: string) => memory.get(key) ?? read(key) ?? null;
 
 function subscribe(fn: () => void) {
   listeners.add(fn);
