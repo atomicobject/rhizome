@@ -1,7 +1,7 @@
 ---
 summary: "Browser and public HTTP adapters: provider-aware readiness, shared node reads and edit sessions, and bounded runtime ownership."
 reference-kind: guide
-last-verified: 2026-12-05
+last-verified: 2026-12-06
 code-paths:
   - pkg/app/web
   - pkg/app/graphpresentation
