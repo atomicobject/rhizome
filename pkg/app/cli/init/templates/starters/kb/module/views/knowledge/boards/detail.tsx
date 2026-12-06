@@ -1,8 +1,11 @@
-// Details for what the reader picked on a board: a claim, a source, or an area's findings. A
-// panel beside the canvas on a desktop, a bottom sheet on a phone.
-import { X } from "lucide-react";
+// Details for what the reader picked on a board: a claim, a source, an area's findings, or a list
+// of claims (a sub-board's, a lens cell's or bin's). A panel beside the canvas on a desktop, a
+// bottom sheet on a phone. Drills open here so the board itself never changes size.
+import { ChevronLeft, X } from "lucide-react";
 import { NoteLink } from "@rhizome/kit";
+import { groupOf } from "../lib/kinds.ts";
 import type { ClaimDotVM, VaultOutline } from "../vault/model.ts";
+import { ClaimPager } from "./cards.tsx";
 import { Findings } from "./lenses.tsx";
 import type { Pick } from "./marks.tsx";
 import { confidenceLabel, kindLabel, plural, shortDate } from "./model.ts";
@@ -11,12 +14,12 @@ export function Detail({
   pick,
   outline,
   dots,
-  onClose,
+  onPick,
 }: {
   pick: Pick;
   outline: VaultOutline;
   dots: Map<string, ClaimDotVM>;
-  onClose: () => void;
+  onPick: (p: Pick | null) => void;
 }) {
   const now = new Date();
   const areaTitle = (id: string) => outline.areas.find((a) => a.id === id)?.title ?? id;
@@ -29,6 +32,12 @@ export function Detail({
 
     body = d ? (
       <>
+        {pick.from?.type === "list" && (
+          <button type="button" className="kbb-d-back" onClick={() => onPick(pick.from!)}>
+            <ChevronLeft size={14} aria-hidden="true" />
+            {pick.from.title}
+          </button>
+        )}
         <p className="kbb-d-kicker">
           {kindLabel(d.kind)} · {confidenceLabel(d.confidence)}
           {d.createdAt && ` · ${shortDate(d.createdAt, now)}`}
@@ -109,6 +118,34 @@ export function Detail({
     ) : (
       <p className="kbb-quiet">This source is no longer on the board.</p>
     );
+  } else if (pick.type === "list") {
+    // In the order the board gave them, so the list reads like the cards it continues.
+    const rows = pick.paths ? pick.paths.flatMap((path) => dots.get(path) ?? []) : null;
+
+    body = (
+      <>
+        {pick.caption && <p className="kbb-d-kicker">{pick.caption}</p>}
+        <h3>{pick.title}</h3>
+        {rows ? (
+          <ul className="kbb-d-list">
+            {rows.map((d) => (
+              <li key={d.path}>
+                <button
+                  type="button"
+                  data-g={groupOf(d.kind)}
+                  onClick={() => onPick({ type: "claim", path: d.path, from: pick })}
+                >
+                  <small>{kindLabel(d.kind)}</small>
+                  {d.title}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : pick.scope ? (
+          <ClaimPager scope={pick.scope} />
+        ) : null}
+      </>
+    );
   } else {
     const area = outline.areas.find((a) => a.id === pick.areaId);
     body = area ? (
@@ -121,7 +158,12 @@ export function Detail({
 
   return (
     <aside className="kbb-detail kbb-hud" aria-label="Details">
-      <button type="button" className="kbb-d-close" aria-label="Close details" onClick={onClose}>
+      <button
+        type="button"
+        className="kbb-d-close"
+        aria-label="Close details"
+        onClick={() => onPick(null)}
+      >
         <X size={16} aria-hidden="true" />
       </button>
       {body}

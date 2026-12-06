@@ -2,13 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   areaSlots,
+  cardPicks,
+  chainOrder,
+  claimTimeline,
   clampCam,
   connectors,
   fitCam,
+  informative,
   ledger,
   links,
   pack,
   packToFit,
+  readableCols,
   relationLabel,
   sharedKinds,
   sourceBins,
@@ -109,10 +114,19 @@ test("zooming keeps the point under the pointer fixed, and clamping keeps the wo
   assert.equal((110 - z.x) / z.k, (110 - c.x) / c.k);
   assert.equal((70 - z.y) / z.k, (70 - c.y) / c.k);
 
-  const lost = clampCam({ k: 1, x: 5000, y: -5000 }, 400, 300, 800, 600, 80);
-  assert.equal(lost.x, 800 - 80);
-  assert.equal(lost.y, 80 - 300);
-  assert.deepEqual(clampCam({ k: 1, x: 10, y: 10 }, 400, 300, 800, 600), { k: 1, x: 10, y: 10 });
+  const big = clampCam({ k: 1, x: 5000, y: -5000 }, 2000, 1500, 800, 600, 80);
+  assert.deepEqual(
+    [big.x, big.y],
+    [80, 600 - 1500 - 80],
+    "a big world's edges stay near the frame's",
+  );
+  const small = clampCam({ k: 1, x: 5000, y: -5000 }, 400, 300, 800, 600, 80);
+  assert.deepEqual([small.x, small.y], [800 - 400 - 80, 80], "a small world stays inside");
+  assert.deepEqual(clampCam({ k: 1, x: 100, y: 100 }, 400, 300, 800, 600), {
+    k: 1,
+    x: 100,
+    y: 100,
+  });
 });
 
 test("masonry puts each item into the shortest column, ties to the left, below the head", () => {
@@ -213,16 +227,14 @@ test("connectors join only boards in neighbouring columns that face each other, 
 });
 
 test("a connector says how much two areas share and the notable kinds among it", () => {
-  assert.deepEqual(relationLabel(42, null), ["shares 42 claims", null]);
-  assert.deepEqual(relationLabel(1, { decision: 3, risk: 5, fact: 20, question: 1 }), [
-    "shares 1 claim",
-    "5 risks · 3 decisions",
+  assert.deepEqual(relationLabel(1042, null), ["1,042 shared", null]);
+  assert.deepEqual(relationLabel(31, { decision: 3, risk: 5, fact: 20, question: 1 }), [
+    "31 shared",
+    "5 risks",
   ]);
-  assert.deepEqual(relationLabel(12, { fact: 8, hypothesis: 4 }), [
-    "shares 12 claims",
-    "mostly facts",
-  ]);
-  assert.deepEqual(relationLabel(2, { hypothesis: 2 }), ["shares 2 claims", "mostly hypotheses"]);
+  assert.deepEqual(relationLabel(4, { decision: 1, fact: 3 }), ["4 shared", "1 decision"]);
+  assert.deepEqual(relationLabel(12, { fact: 8, hypothesis: 4 }), ["12 shared", "mostly facts"]);
+  assert.deepEqual(relationLabel(2, { hypothesis: 2 }), ["2 shared", "mostly hypotheses"]);
   assert.deepEqual(
     sharedKinds(
       [
@@ -238,7 +250,10 @@ test("a connector says how much two areas share and the notable kinds among it",
 });
 
 test("a sticky shows a finding's first sentence, cut at a word when it is long", () => {
-  assert.equal(stickyText("Beta is gated. The team holds it until results repeat."), "Beta is gated.");
+  assert.equal(
+    stickyText("Beta is gated. The team holds it until results repeat."),
+    "Beta is gated.",
+  );
   assert.equal(stickyText("  Short   and spaced  "), "Short and spaced");
   const long = stickyText(`${"word ".repeat(40)}end.`, 50);
   assert.ok(long.endsWith("…") && long.length <= 51, long);
@@ -337,7 +352,7 @@ test("sources over many weeks fall into months, and over many months into quarte
   );
 });
 
-test("the ledger groups decisions by the top-level area they live in, largest first", () => {
+test("the ledger counts a claim under every top-level area that holds it, as the area boards do", () => {
   const o = {
     areas: [
       area("top"),
@@ -347,10 +362,11 @@ test("the ledger groups decisions by the top-level area they live in, largest fi
   };
   const got = ledger(
     [
-      dot("d1", { kind: "decision", homeId: "kid" }),
-      dot("d2", { kind: "decision", homeId: "top" }),
+      dot("d1", { kind: "decision", homeId: "kid", areaIds: ["kid", "top"] }),
+      dot("d2", { kind: "decision", homeId: "top", areaIds: ["top", "other"] }),
       dot("d3", { kind: "decision", homeId: null }),
-      dot("q1", { kind: "question", homeId: "other" }),
+      dot("d4", { kind: "decision", homeId: "gone", areaIds: ["gone"] }),
+      dot("q1", { kind: "question", homeId: "other", areaIds: ["other"] }),
     ],
     ["decision"],
     o,
@@ -359,9 +375,121 @@ test("the ledger groups decisions by the top-level area they live in, largest fi
     got.map((g) => [g.title, g.dots.map((d) => d.path)]),
     [
       ["top", ["d1", "d2"]],
-      ["In no area", ["d3"]],
+      ["Other", ["d2"]],
+      ["In no area", ["d3", "d4"]],
     ],
   );
   assert.equal(topOf(new Map(o.areas.map((a) => [a.id, a])), "kid"), "top");
   assert.equal(topOf(new Map(), null), null);
+});
+
+test("columns stay readable: as many as keep a column wide enough on screen, from the frame alone", () => {
+  const s = { colW: 400, colGap: 100, rowGap: 40, margin: 30 };
+  // 3 columns are 1460 wide: in a 1124-wide frame (1100 after padding) a column shows 301px.
+  assert.equal(readableCols(1124, s, 280, { min: 1, max: 6 }), 3);
+  assert.equal(readableCols(1124, s, 310, { min: 1, max: 6 }), 2);
+  assert.equal(readableCols(600, s, 280, { min: 1, max: 6 }), 1);
+  assert.equal(readableCols(600, s, 280, { min: 2, max: 6 }), 2, "never fewer than min");
+  assert.equal(readableCols(99999, s, 280, { min: 1, max: 4 }), 4, "never more than max");
+
+  const tall = fitCam(1000, 3000, 1012, 812, 6);
+  assert.equal(tall.k, 1, "too small to read whole: fit the width");
+  const ok = fitCam(1000, 1200, 1012, 812, 6);
+  assert.ok(ok.k < 1 && ok.k > 0.6, "readable whole: fit it all");
+  assert.equal(fitCam(1000, 1200, 1012, 812, 6, 6, 0.9).k, 1, "below minK: fit the width");
+});
+
+test("the strongest related areas are ordered side by side", () => {
+  const items = ["a", "b", "c", "d", "e"].map((id) => ({ id }));
+  const got = chainOrder(items, [
+    { a: "a", b: "d", shared: 75 },
+    { a: "b", b: "d", shared: 50 },
+    { a: "a", b: "c", shared: 31 },
+    { a: "b", b: "c", shared: 10 },
+  ]);
+  assert.deepEqual(
+    got.map((x) => x.id),
+    ["c", "a", "d", "b", "e"],
+    "a–d first, then b at d's end, c at a's end; e has no link and keeps its place after",
+  );
+  assert.deepEqual(
+    chainOrder(items, []).map((x) => x.id),
+    ["a", "b", "c", "d", "e"],
+  );
+});
+
+test("decisions are dated by their source, else by when they were added", () => {
+  const sources = [source("s1", "2026-10-06"), source("s2", "2026-10-21"), source("s3", null)];
+  const t = claimTimeline(
+    [
+      dot("d1", { kind: "decision", sourceId: "s1", createdAt: "2026-11-30T10:00:00Z" }),
+      dot("d2", { kind: "decision", sourceId: "s2", createdAt: "2026-11-30T10:00:00Z" }),
+      dot("d3", { kind: "decision", sourceId: "s3", createdAt: "2026-10-08T10:00:00Z" }),
+      dot("d4", { kind: "decision", sourceId: null, createdAt: null }),
+      dot("f1", { kind: "fact", sourceId: "s1" }),
+    ],
+    sources,
+    ["decision"],
+  );
+  assert.equal(t.unit, "week");
+  assert.deepEqual(
+    t.bins.map((b) => [b.key, b.count, b.paths]),
+    [
+      ["2026-10-05", 2, ["d1", "d3"]],
+      ["2026-10-12", 0, []],
+      ["2026-10-19", 1, ["d2"]],
+    ],
+  );
+  assert.equal(t.max, 2);
+  assert.deepEqual(
+    [t.bySource, t.byAdded],
+    [2, 1],
+    "an undated source falls back to the date added",
+  );
+
+  const long = claimTimeline(
+    [dot("a", { kind: "decision", sourceId: "s1" }), dot("b", { kind: "decision", sourceId: "x" })],
+    [source("s1", "2026-01-15"), source("x", "2026-08-02")],
+    ["decision"],
+  );
+  assert.equal(long.unit, "month");
+  assert.deepEqual(
+    long.bins.map((b) => [b.label, b.count]),
+    [
+      ["Jan 2026", 1],
+      ["Feb", 0],
+      ["Mar", 0],
+      ["Apr", 0],
+      ["May", 0],
+      ["Jun", 0],
+      ["Jul", 0],
+      ["Aug", 1],
+    ],
+  );
+  assert.equal(claimTimeline([dot("f", { kind: "fact" })], [], ["decision"]), null);
+});
+
+test("readable cards show risks, then decisions, then questions, newest first, then the rest", () => {
+  const dots = [
+    dot("f1", { kind: "fact", createdAt: "2026-11-02" }),
+    dot("q1", { kind: "question", createdAt: "2026-11-03" }),
+    dot("d-old", { kind: "decision", createdAt: "2026-10-01" }),
+    dot("d-new", { kind: "decision", createdAt: "2026-11-01" }),
+    dot("r1", { kind: "risk", createdAt: "2026-09-01" }),
+  ];
+  const { shown, rest } = cardPicks(dots, 3);
+  assert.deepEqual(
+    shown.map((d) => d.path),
+    ["r1", "d-new", "d-old"],
+  );
+  assert.deepEqual(
+    rest.map((d) => d.path),
+    ["q1", "f1"],
+  );
+});
+
+test("a lens with fewer than two non-empty cells or bins says nothing and is left off", () => {
+  assert.equal(informative([0, 23, 0, null]), false);
+  assert.equal(informative([3, 0, 1]), true);
+  assert.equal(informative([]), false);
 });
