@@ -1,0 +1,102 @@
+---
+type: EffortNote
+id: "EFF-2026-12-06-12-35"
+aliases: ["EFF-2026-12-06-12-35"]
+name: "KB abstraction layer and vault views"
+created-at: "2026-12-06T17:35:41Z"
+status: active
+plan-approved-by: "Drew Colthorp"
+summary: "Area notes, groupCounts engine read, citation checker, weekly maintenance task, and Atlas, Boards, Strata and Structure views for the kb starter, proven on SalesBridge and a 50k-claim copy"
+governing-specs: ["[[docs/specs/technical/kb-abstraction-layer-and-vault-views|SPEC-0145]]"]
+---
+
+# KB abstraction layer and vault views
+
+## Scope
+
+Deliver SPEC-0145 in the kb starter and the engine: region Area notes, live outline (membership, rollups, since-summary delta computed on read), the `groupCounts` engine read, the citation checker with audience filtering, the weekly scored maintenance task, and Atlas, Boards, Strata and Structure on one outline read. Then set up salesbridge-kb on a local branch with real area data, and prove it in running Rhizome on the real KB and on a generated 50,000-claim copy.
+
+Excluded (SPEC-0145 Non-Goals): platform Area interface, membership rule DSL, fingerprints, cached rollups, stored positions, automatic split/merge, embedding clustering, Tours, Orbits, migrating the existing KB views off `ORIENTATION_QUERY`. Client data (SalesBridge content, comps, the synthetic copy) stays out of the repository.
+
+## Plan Approval
+
+- Drew Colthorp, 2026-12-06, "full stop" (docs/engineering/review-and-approval.md, Authorization modes): "deliver this, then get it set up, data created etc so I can use these in rhizome in salesbridge-kb? I want to be able to use these to see how it all comes together in actual rhizome running on a real kb before merging." Covers plan revision 1 below. Merging stays with Drew.
+
+## Spec Set (Frozen)
+
+- [[docs/specs/technical/kb-abstraction-layer-and-vault-views|SPEC-0145]] (last updated 2026-12-06)
+
+## Stories In Scope (Frozen)
+
+- [[docs/specs/technical/kb-abstraction-layer-and-vault-views#^SPEC-0145-US1|SPEC-0145-US1]]: A view or script asks the engine for counts of a type's records grouped by field values and gets them from the index in one bounded request.
+- [[docs/specs/technical/kb-abstraction-layer-and-vault-views#^SPEC-0145-US2|SPEC-0145-US2]]: A KB maintainer describes about 5 to 6 regions as Area notes that link concepts and name domain tags, and Rhizome validates them.
+- [[docs/specs/technical/kb-abstraction-layer-and-vault-views#^SPEC-0145-US3|SPEC-0145-US3]]: Every area shows live counts, recent activity and a "since this summary" delta computed on read, so numbers never wait for a maintenance run.
+- [[docs/specs/technical/kb-abstraction-layer-and-vault-views#^SPEC-0145-US4|SPEC-0145-US4]]: A script verifies that every finding cites current, non-superseded, audience-appropriate member claims, and views show findings that fail.
+- [[docs/specs/technical/kb-abstraction-layer-and-vault-views#^SPEC-0145-US5|SPEC-0145-US5]]: A weekly scheduled task scores every area with a model-free check, and its prompt refreshes only the top few areas from bounded packets.
+- [[docs/specs/technical/kb-abstraction-layer-and-vault-views#^SPEC-0145-US6|SPEC-0145-US6]]: A person sees the KB as a map: areas are regions, concepts are cities, confidence is terrain, and the map stays recognizable as the KB grows.
+- [[docs/specs/technical/kb-abstraction-layer-and-vault-views#^SPEC-0145-US7|SPEC-0145-US7]]: A person zooms from the top board of areas into an area board whose items render in typed lenses, and from there into concepts and claims.
+- [[docs/specs/technical/kb-abstraction-layer-and-vault-views#^SPEC-0145-US8|SPEC-0145-US8]]: A person sees how understanding formed over time: a river of themes with source pins, a hover card, and click to zoom.
+- [[docs/specs/technical/kb-abstraction-layer-and-vault-views#^SPEC-0145-US9|SPEC-0145-US9]]: A person sees the KB's structure as a circle pack: areas contain child areas and concepts, sized by live counts.
+- [[docs/specs/technical/kb-abstraction-layer-and-vault-views#^SPEC-0145-US10|SPEC-0145-US10]]: The layer and views are measured on the real SalesBridge KB and on a generated 50,000-claim copy, and stay usable on both.
+
+## Spec Coverage Checklist
+
+Map each selected obligation to planned work and evidence.
+
+## Plan
+
+Revision 1, 2026-12-06.
+
+### Current gap
+
+The kb starter has no level above Concept, and its views load every assertion in one `first: 5000` query (`views/knowledge/lib/queries.ts` `ORIENTATION_QUERY`), which caps around month 6 at SalesBridge's rate. The engine has no read that returns totals without rows. Comps for the four views exist outside the repo (`~/Developer/rhizome-prototypes/fractal-comps`) and use d3-free vanilla JS that must be ported into React views with no new imports.
+
+### Contracts fixed by this plan
+
+- `groupCounts(type, by, filters, first)` exactly as SPEC-0145 US1.
+- Area note shape exactly as SPEC-0145 Key entities; ontology type `Area` on `areas/**/*.md`; `Assertion.concepts` `@neighbors(direction: BOTH, type: "Concept")` if the engine lane needs a groupable field.
+- One pure shared module (`views/knowledge/lib/areas-core.mjs`, copied to `scripts/lib/` like `locators-core.mjs`) owns membership, rollups, since-summary, scoring, display home and deterministic layout seeds; `lib/outline.ts` owns the view-side reads; `scripts/areas.mjs` and `scripts/reads/areas.js` use the same core.
+
+### Lanes and batches
+
+1. **Engine lane** (worktree, Opus 5.5 xhigh): `groupCounts` in `pkg/ontology/query` with tests, a 50k benchmark, and docs. Exit: tests green, benchmark under the US1 budgets.
+2. **Scale lane** (outside repo, Opus 5.5): `make_scaled_vault.py` and `~/Developer/rhizome-prototypes/salesbridge-kb-x40` (about 50k claims, area notes). Exit: vault indexes with the branch build.
+3. **Starter lane** (worktree, Opus 5.5 xhigh): Area ontology, `areas-core.mjs`, `lib/outline.ts`, `areas.mjs` (`check`, `packet`, `verify`, `apply`), actions, `tasks/areas.yml`, code-mode read, `kb-graph.mjs apply` touched areas, skill reference, tests. Exit: starter tests green, `rzm init --restore kb` works on a scratch copy.
+4. **Views lanes** (two worktrees after lanes 1 and 3 merge): Atlas + Structure; Boards + Strata. Ported layouts, one outline read, empty states. Exit: web typecheck/lint/tests green; screenshots on the real KB.
+5. **Integration** (this checkout): merge lanes, full gate (`make check`, web checks), install the branch build for Rhizome Dev, set up salesbridge-kb on branch `rhizome-areas` (`rzm init --restore kb`, write area notes from packets), measure on real and 50k, screenshots.
+6. **Review**: sol-loop, Greptile to 5/5, CI green, PR with council table, left open and unmerged.
+
+### Validation
+
+Go tests for `groupCounts`; node tests for `areas-core.mjs` and `areas.mjs`; web typecheck, lint and view tests; `make check`; measurements and screenshots recorded in Execution Notes.
+
+## Original Intended Delivery
+
+Preserve the original intended outcome once execution begins.
+
+## Actual Delivered
+
+Record verified delivery, including partial outcomes.
+
+## Execution Notes
+
+Append timestamped UTC second-precision entries for decisions, surprises, learnings, validation, blockers, handoffs, and resumes.
+
+## Deviations
+
+Record differences from the frozen plan and scope, with their authority.
+
+## Closure Checklist
+
+- [ ] Required quality gates pass.
+- [ ] Alignment and actual outcomes are verified.
+- [ ] Specs and documentation are reconciled.
+- [ ] Follow-ups are triaged.
+
+## Compounding Follow-ups
+
+Record recurring friction and the smallest durable improvement.
+
+## Status
+
+Explain the current state, next unfinished task, and any blocker.
