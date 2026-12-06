@@ -581,7 +581,14 @@ function restoredCopy(tab: Tab, screen: Screen, stored: StoredTab[]): Tab {
   if (isSearchTab(copy) && (screen.afterDrop || !screen.acted)) {
     // Only a copy of this same search under this id counts: older sessions can
     // hold it under another id, and the address can give this id another search.
-    const same = (other: Tab) => other.id === tab.id && identityOf(other) === identityOf(copy);
+    // Exact query, not the case-folded identity: the address treats a case
+    // change as a new search and starts it at the top.
+    const same = (other: Tab) =>
+      other.id === tab.id &&
+      isSearchTab(other) &&
+      other.query === copy.query &&
+      identityOf(other) === identityOf(copy);
+
     const source = stored.find(same) ?? (same(live) ? live : copy);
 
     return isSearchTab(source) && source.scrollTop !== copy.scrollTop

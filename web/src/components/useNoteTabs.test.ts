@@ -1530,27 +1530,30 @@ describe("vault changes keep what the screen and the address show", () => {
     }
   });
 
-  it("starts a search at the top when the address gives its id another query as the vault name arrives", () => {
-    window.history.replaceState({}, "", "/notes?search=alpha&searchTab=search-tab%3A7");
-    store("vault-a", [{ kind: "search", id: "search-tab:7", query: "alpha", scrollTop: 10 }]);
-    vi.useFakeTimers();
+  it.each(["beta", "Alpha"])(
+    "starts a search at the top when the address gives its id the query %s as the vault name arrives",
+    (query) => {
+      window.history.replaceState({}, "", "/notes?search=alpha&searchTab=search-tab%3A7");
+      store("vault-a", [{ kind: "search", id: "search-tab:7", query: "alpha", scrollTop: 10 }]);
+      vi.useFakeTimers();
 
-    try {
-      const { result, rerender } = mount(null);
+      try {
+        const { result, rerender } = mount(null);
 
-      act(() => result.current.setSearchScroll("search-tab:7", 52));
-      act(() => vi.advanceTimersByTime(200));
-      window.history.pushState({}, "", "/notes?search=beta&searchTab=search-tab%3A7");
-      rerender({ vault: "vault-a" });
-      expect(result.current.activeTab).toMatchObject({
-        id: "search-tab:7",
-        query: "beta",
-        scrollTop: 0,
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+        act(() => result.current.setSearchScroll("search-tab:7", 52));
+        act(() => vi.advanceTimersByTime(200));
+        window.history.pushState({}, "", `/notes?search=${query}&searchTab=search-tab%3A7`);
+        rerender({ vault: "vault-a" });
+        expect(result.current.activeTab).toMatchObject({
+          id: "search-tab:7",
+          query,
+          scrollTop: 0,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("sends an unavailable Changes address to the stored Home once when the vault is known at mount", () => {
     window.history.replaceState({}, "", "/notes/modified");
