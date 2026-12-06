@@ -48,8 +48,9 @@ function clipHalf(poly: Poly, ax: number, ay: number, c: number): Poly {
   return out;
 }
 
-/** The Voronoi cell of each site inside the convex `bound`, in site order. */
-export function voronoi(sites: Pt[], bound: Poly): Poly[] {
+/** The Voronoi cell of each site inside the convex `bound`, in site order. With `weights` it is
+ * the power diagram: a site with more weight claims more ground, and its edges stay straight. */
+export function voronoi(sites: Pt[], bound: Poly, weights?: number[]): Poly[] {
   return sites.map((p, i) => {
     let cell = bound;
 
@@ -57,16 +58,48 @@ export function voronoi(sites: Pt[], bound: Poly): Poly[] {
       const q = sites[j];
 
       if (j === i || (q[0] === p[0] && q[1] === p[1])) continue;
+      const dw = weights ? weights[i] - weights[j] : 0;
       cell = clipHalf(
         cell,
         q[0] - p[0],
         q[1] - p[1],
-        (q[0] ** 2 + q[1] ** 2 - p[0] ** 2 - p[1] ** 2) / 2,
+        (q[0] ** 2 + q[1] ** 2 - p[0] ** 2 - p[1] ** 2 + dw) / 2,
       );
     }
 
     return cell;
   });
+}
+
+/** Power-diagram weights that give each fixed site about its `share` of `bound`. The sites never
+ * move; only the borders between them do, and every site stays inside its own cell. */
+export function shareWeights(sites: Pt[], share: number[], bound: Poly, rounds = 80): number[] {
+  const n = sites.length;
+  const w = new Array<number>(n).fill(0);
+
+  if (n < 2) return w;
+  const total = polyArea(bound);
+  const sum = share.reduce((s, v) => s + Math.max(0, v), 0) || 1;
+  const want = share.map((v) => (Math.max(0, v) / sum) * total);
+
+  for (let r = 0; r < rounds; r++) {
+    const cells = voronoi(sites, bound, w);
+
+    for (let i = 0; i < n; i++) w[i] += (0.9 * (want[i] - polyArea(cells[i]))) / Math.PI;
+
+    // A neighbour may never outweigh a site by its squared distance, or it swallows the site.
+    for (let i = 0; i < n; i++)
+      for (let j = i + 1; j < n; j++) {
+        const d2 = 0.8 * ((sites[i][0] - sites[j][0]) ** 2 + (sites[i][1] - sites[j][1]) ** 2);
+        const over = Math.abs(w[i] - w[j]) - d2;
+
+        if (over <= 0) continue;
+        const hi = w[i] > w[j] ? i : j;
+        w[hi] -= over;
+      }
+  }
+
+  return w;
 }
 
 export function polyArea(poly: Poly) {
@@ -205,13 +238,35 @@ export function closedBasis(pts: Poly) {
 export const polyPath = (poly: Poly) =>
   poly.length ? `M${poly.map((p) => `${round1(p[0])},${round1(p[1])}`).join("L")}Z` : "";
 
-/** A coastline inside a convex cell: the cell seen from its centroid, scaled by `fill`, its
- * corners rounded, then roughened with seeded waves. Control points never pass 97% of the way
- * to the cell's edge, so neighbouring islands never touch. */
-export function coastline(id: string, cell: Poly, fill: number, n = 72) {
+/** Distance from `c` along angle `th` to the far side of circle (x, y, r); 0 when the ray misses. */
+function exitAt(c: Pt, th: number, [x, y, r]: [number, number, number]) {
+  const ux = Math.cos(th),
+    uy = Math.sin(th);
+
+  const dx = x - c[0],
+    dy = y - c[1];
+
+  const pu = dx * ux + dy * uy,
+    d2 = r * r - (dx * dx + dy * dy) + pu * pu;
+
+  return d2 >= 0 ? Math.max(0, pu + Math.sqrt(d2)) : 0;
+}
+
+/** A coastline inside a convex cell: the cell seen from its centroid, scaled by `fill`, rounded
+ * toward a circle, pushed out around any `hold` circles (cities) so they stand on land, then
+ * roughened with seeded waves: low ones for bays and capes, high ones for the shore. Control
+ * points never pass 97% of the way to the cell's edge, so neighbouring islands never touch. */
+export function coastline(
+  id: string,
+  cell: Poly,
+  fill: number,
+  n = 72,
+  hold: [number, number, number][] = [],
+) {
   const c = centroid(cell);
   const full = Array.from({ length: n }, (_, i) => reach(cell, c, (i / n) * TAU));
-  let r = full.map((d) => d * fill);
+  const round = Math.sqrt(polyArea(cell) / Math.PI);
+  let r = full.map((d) => fill * (0.7 * d + 0.3 * Math.min(d, round)));
 
   for (let pass = 0; pass < 2; pass++)
     r = r.map((_, i) => {
@@ -224,20 +279,31 @@ export function coastline(id: string, cell: Poly, fill: number, n = 72) {
   const next = rng(hash(id) ^ 0x9e3779b9);
 
   const waves = [
-    [3, 0.05],
-    [5, 0.035],
-    [8, 0.022],
+    [2, 0.07],
+    [3, 0.075],
+    [5, 0.045],
+    [8, 0.025],
     [13, 0.012],
   ].map(([f, a]) => [f, a, next() * TAU]);
 
-  const pts: Poly = r.map((ri, i) => {
+  const shore = r.map((ri, i) => {
     const th = (i / n) * TAU;
     let wave = 0;
 
     for (const [f, a, ph] of waves) wave += a * Math.sin(f * th + ph);
 
-    return polar(c, th, Math.min(ri * (1 + wave), full[i] * 0.97));
+    return ri * (1 + wave);
   });
+
+  // Cities widen the shore where they stand; the bulge is smoothed so it reads as a cape.
+  let held = shore.map((_, i) => Math.max(0, ...hold.map((h) => exitAt(c, (i / n) * TAU, h))));
+
+  for (let pass = 0; pass < 2; pass++)
+    held = held.map((v, i) => Math.max(v, (held[(i + n - 1) % n] + held[(i + 1) % n]) / 2 - 2));
+
+  const pts: Poly = shore.map((ri, i) =>
+    polar(c, (i / n) * TAU, Math.min(Math.max(ri, held[i]), full[i] * 0.97)),
+  );
 
   return { pts, path: closedBasis(pts), center: c };
 }

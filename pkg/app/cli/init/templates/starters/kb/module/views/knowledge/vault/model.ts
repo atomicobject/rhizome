@@ -143,6 +143,8 @@ export type ClaimDotVM = {
   confidence: string | null;
   createdAt: string | null;
   sensitivity: string | null;
+  /** Optional: the claim's status as authored; a risk or question without one is open. */
+  status?: string | null;
   /** Source note path, when the claim's provenance names a known source. */
   sourceId: string | null;
   conceptIds: string[];

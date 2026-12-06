@@ -62,6 +62,9 @@ export const QUARTERS = [
 
 export type Quarter = { id: string; label: string; count: number; kinds: string[] };
 
+/** The quarter a claim kind stands in. */
+export const quarterOf = (kind: string | null) => QUARTER_OF.get(kind ?? "") ?? "other";
+
 /** Claim kinds grouped into a city's quarters, in a fixed order, empty quarters left out. */
 export function quarters(byKind: Counts): Quarter[] {
   const out: Quarter[] = QUARTERS.map((q) => ({ id: q.id, label: q.label, count: 0, kinds: [] }));
@@ -271,7 +274,12 @@ export type LabelIn = {
   spacing?: number;
   /** Always place: at the first free anchor, else the first anchor kept inside the view. */
   force?: boolean;
+  /** The CSS font style and weight it is drawn in ("600", "italic 600"), for measuring. */
+  font?: string;
 };
+
+/** Width of one line of a label in px. */
+export type Measure = (text: string, size: number, spacing?: number, font?: string) => number;
 
 export type Placed = LabelIn & {
   x0: number;
@@ -319,6 +327,7 @@ export function placeLabels(
   items: LabelIn[],
   blocked: Rect[] = [],
   view?: { w: number; h: number },
+  measure: Measure = textWidth,
 ): Placed[] {
   const rects: Rect[] = [...blocked];
   const names = new Set<string>();
@@ -334,7 +343,7 @@ export function placeLabels(
     if (names.has(name)) continue;
 
     const lh = it.size * 1.18,
-      w = Math.max(...it.lines.map((l) => textWidth(l, it.size, it.spacing))),
+      w = Math.max(...it.lines.map((l) => measure(l, it.size, it.spacing, it.font))),
       h = lh * it.lines.length;
 
     const at = (a: Anchor) => {
@@ -357,15 +366,29 @@ export function placeLabels(
 
     let pos = it.anchors.map(at).find((p) => free(box(p)));
 
+    // A forced name takes the spot that covers the least of what is already there.
     if (!pos && it.force && it.anchors.length) {
-      const p = at(it.anchors[0]);
-      pos = view
-        ? {
-            ...p,
-            x0: clamp(p.x0, 4, Math.max(4, view.w - w - 4)),
-            y0: clamp(p.y0, 2, Math.max(2, view.h - h - 2)),
-          }
-        : p;
+      const onView = (p: { x0: number; y0: number; align: Anchor["h"] }) =>
+        view
+          ? {
+              ...p,
+              x0: clamp(p.x0, 4, Math.max(4, view.w - w - 4)),
+              y0: clamp(p.y0, 2, Math.max(2, view.h - h - 2)),
+            }
+          : p;
+
+      const cost = (r: Rect) =>
+        rects.reduce(
+          (s, o) =>
+            s +
+            Math.max(0, Math.min(r.x1, o.x1) - Math.max(r.x0, o.x0)) *
+              Math.max(0, Math.min(r.y1, o.y1) - Math.max(r.y0, o.y0)),
+          0,
+        );
+
+      pos = it.anchors
+        .map((a) => onView(at(a)))
+        .reduce((best, p) => (cost(box(p)) < cost(box(best)) ? p : best));
     }
 
     if (!pos) continue;
