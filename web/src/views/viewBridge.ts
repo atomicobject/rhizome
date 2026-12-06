@@ -21,6 +21,7 @@ import {
   PARAMS_CHANGED_MESSAGE,
   PHASE_MESSAGE,
   SEND_TO_CHAT_MESSAGE,
+  SET_FULL_WINDOW_MESSAGE,
   STAGE_OPS_MESSAGE,
   STAGE_RESULT_MESSAGE,
   VIEW_RENDERED_MESSAGE,
@@ -78,7 +79,8 @@ export type ViewRequest =
       revision?: string;
     }
   | { kind: "phase"; phase: ExperiencePhase; at: number }
-  | { kind: "content-height"; height: number };
+  | { kind: "content-height"; height: number }
+  | { kind: "full-window"; full: boolean };
 
 /** The requests every host carries out the same way; the rest are frame plumbing. */
 export type ServiceRequest = Extract<
@@ -196,6 +198,13 @@ export function viewRequest(
       return reject("Invalid height: expected a nonnegative number");
 
     return { kind: "content-height", height: data.height };
+  }
+
+  if (data.type === SET_FULL_WINDOW_MESSAGE) {
+    if (!("full" in data) || typeof data.full !== "boolean")
+      return reject("Invalid full: expected a boolean");
+
+    return { kind: "full-window", full: data.full };
   }
 
   if (data.type === OPEN_NOTE_MESSAGE) {

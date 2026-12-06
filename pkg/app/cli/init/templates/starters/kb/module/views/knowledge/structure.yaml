@@ -11,3 +11,4 @@ mount:
 params:
   - { name: product, kind: string }
   - { name: focus, kind: string }
+  - { name: dots, kind: int }

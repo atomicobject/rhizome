@@ -5,6 +5,8 @@ import { useState, type ReactNode } from "react";
 import { Fact, Facts, NoteLink, Section, sectionStatus } from "@rhizome/kit";
 import type {
   AreaVM,
+  ClaimDotSet,
+  ClaimDotVM,
   ClaimScope,
   ConceptVM,
   Counts,
@@ -13,6 +15,9 @@ import type {
 } from "../vault/model.ts";
 import { useClaimPage } from "../vault/data.ts";
 import { UNMAPPED, type Atlas, type City, type Territory } from "./layout.ts";
+import { glyphOf, isOpen, type Street } from "./claims.ts";
+import { ClaimGlyph } from "./symbols.tsx";
+import { Legend } from "./chrome.tsx";
 import { badge, ground, monthLabel, plural, quarters, shortDay, type TimeWindow } from "./lens.ts";
 import type { Selection } from "./view.ts";
 
@@ -157,7 +162,8 @@ function Findings({ findings }: { findings: FindingVM[] }) {
 
           return (
             <li key={i} data-failing={failing || undefined}>
-              <p>{f.text}</p>
+              {/* Its citations follow by title, so the inline links would only repeat them. */}
+              <p>{f.text.replace(/\s*\[\[[^[\]\n]+\]\]/g, "")}</p>
               <p className="atlas-cites">
                 {f.citations.map((c) => (
                   <span key={c.path} className="atlas-cite">
@@ -409,14 +415,29 @@ function AreaPanel({
 function CityPanel({
   atlas,
   c,
+  street,
   onSelect,
 }: {
   atlas: Atlas;
   c: City;
+  street: Street | null;
   onSelect: (s: Selection) => void;
 }) {
+  const roads = (street?.roads ?? [])
+    .filter((r) => r.a === c.id || r.b === c.id)
+    .slice(0, 8)
+    .map((r) => ({ id: r.a === c.id ? r.b : r.a, w: r.w }));
+
   const k: ConceptVM = c.concept;
   const count = (kind: string) => k.byKind[kind] ?? 0;
+
+  // With every claim drawn, the quarters count what stands in this city, as its plan does; a
+  // claim naming several concepts stands in only one of them.
+  const here = street ? (street.byCity.get(c.id) ?? []) : null;
+  const hereKinds: Counts = {};
+
+  for (const { dot } of here ?? [])
+    if (dot.kind) hereKinds[dot.kind] = (hereKinds[dot.kind] ?? 0) + 1;
 
   return (
     <>
@@ -440,7 +461,28 @@ function CityPanel({
         {count("question") > 0 && <Fact value={n0(count("question"))}>open questions</Fact>}
       </Facts>
       <GroundBar byConfidence={k.byConfidence} />
-      <Kinds byKind={k.byKind} />
+      {here && k.members > here.length && (
+        <p className="atlas-meta">
+          {n0(here.length)} stand here; {n0(k.members - here.length)} more stand in other cities
+          they name.
+        </p>
+      )}
+      <Kinds byKind={here ? hereKinds : k.byKind} />
+      {roads.length > 0 && (
+        <Block title="Roads to">
+          <ul className="atlas-list">
+            {roads.map((r) => (
+              <Pick
+                key={r.id}
+                onClick={() => onSelect({ kind: "city", id: r.id })}
+                note={plural(r.w, "claim names both", "claims name both")}
+              >
+                {atlas.cityById.get(r.id)?.concept.title ?? r.id}
+              </Pick>
+            ))}
+          </ul>
+        </Block>
+      )}
       {c.areaIds.length > 0 && (
         <Block title="Areas">
           <ul className="atlas-list">
@@ -464,10 +506,12 @@ function CityPanel({
 function WorldPanel({
   atlas,
   outline,
+  street,
   onSelect,
 }: {
   atlas: Atlas;
   outline: VaultOutline;
+  street: Street | null;
   onSelect: (s: Selection) => void;
 }) {
   const tops = atlas.territories.filter((t) => t.depth === 0 && t.area);
@@ -517,6 +561,149 @@ function WorldPanel({
           </ul>
         </Block>
       )}
+      <Block title="Key">
+        <Legend street={!!street} />
+      </Block>
+    </>
+  );
+}
+
+const FOOTING: Record<string, string> = {
+  validated: "Solid ground: validated",
+  hypothesis: "Soft ground: a hypothesis, not yet tested",
+  guess: "Marsh: a guess",
+};
+
+function ClaimPanel({
+  atlas,
+  outline,
+  street,
+  d,
+  path,
+  onSelect,
+}: {
+  atlas: Atlas;
+  outline: VaultOutline;
+  street: Street | null;
+  d: ClaimDotVM | null;
+  path: string;
+  onSelect: (s: Selection) => void;
+}) {
+  if (!d)
+    return (
+      <header className="atlas-head">
+        <p className="atlas-kind">Claim</p>
+        <h2>
+          <NoteLink path={path} className="link-title">
+            {path.replace(/\.md$/i, "").split("/").pop()}
+          </NoteLink>
+        </h2>
+        <p className="atlas-meta">This claim is not drawn on the map in this scope.</p>
+      </header>
+    );
+
+  const mark = street?.byPath.get(d.path);
+  const city = mark?.cityId ? atlas.cityById.get(mark.cityId) : undefined;
+  const source = d.sourceId ? outline.sources.find((x) => x.id === d.sourceId) : undefined;
+  const g = glyphOf(d.kind);
+
+  const kin = (city ? (street?.byCity.get(city.id) ?? []) : [])
+    .filter((m) => m.dot.kind === d.kind && m.dot.path !== d.path)
+    .slice(0, 6);
+
+  return (
+    <>
+      <header className="atlas-head">
+        <p className="atlas-kind atlas-claimkind">
+          <svg width={18} height={16} aria-hidden="true">
+            <ClaimGlyph g={g} x={9} y={8} s={4.5} conf={d.confidence} open={isOpen(d)} />
+          </svg>
+          Claim · {d.kind ?? "no kind"}
+        </p>
+        <h2>
+          <NoteLink path={d.path} className="link-title">
+            {d.title}
+          </NoteLink>
+        </h2>
+      </header>
+      <dl className="atlas-facts">
+        <dt>Footing</dt>
+        <dd>{FOOTING[d.confidence ?? ""] ?? d.confidence ?? "No confidence given"}</dd>
+        {d.status && (
+          <>
+            <dt>Status</dt>
+            <dd>{d.status}</dd>
+          </>
+        )}
+        {shortDay(d.createdAt, new Date()) && (
+          <>
+            <dt>As of</dt>
+            <dd>{shortDay(d.createdAt, new Date())}</dd>
+          </>
+        )}
+        {source && (
+          <>
+            <dt>Heard in</dt>
+            <dd>
+              <NoteLink path={source.id} className="link-title">
+                {source.title}
+              </NoteLink>
+            </dd>
+          </>
+        )}
+        <dt>Stands in</dt>
+        <dd>
+          {city ? (
+            <button
+              type="button"
+              className="atlas-pick"
+              onClick={() => onSelect({ kind: "city", id: city.id })}
+            >
+              {city.concept.title}
+            </button>
+          ) : mark && atlas.byId.get(mark.areaId)?.area ? (
+            <button
+              type="button"
+              className="atlas-pick"
+              onClick={() => onSelect({ kind: "area", id: mark.areaId })}
+            >
+              {atlas.byId.get(mark.areaId)!.area!.title}
+            </button>
+          ) : (
+            "Not in any area"
+          )}
+        </dd>
+        {(d.sensitivity === "team-only" || d.sensitivity === "leadership") && (
+          <>
+            <dt>Audience</dt>
+            <dd>
+              <span className="ak-tag">{d.sensitivity}</span>
+            </dd>
+          </>
+        )}
+      </dl>
+      {d.conceptIds.length > 1 && (
+        <Block title="Names these concepts">
+          <ul className="atlas-list">
+            {d.conceptIds.map((id) => (
+              <Pick key={id} onClick={() => onSelect({ kind: "city", id })}>
+                {atlas.cityById.get(id)?.concept.title ?? id}
+              </Pick>
+            ))}
+          </ul>
+        </Block>
+      )}
+      {kin.length > 0 && city && (
+        <Block title={`More ${d.kind ?? "claims"} in ${city.concept.title}`}>
+          <ul className="atlas-list">
+            {kin.map((m) => (
+              <Pick key={m.dot.path} onClick={() => onSelect({ kind: "claim", id: m.dot.path })}>
+                {m.dot.title}
+              </Pick>
+            ))}
+          </ul>
+        </Block>
+      )}
     </>
   );
 }
@@ -524,36 +711,98 @@ function WorldPanel({
 export function AtlasPanel({
   atlas,
   outline,
+  street,
+  dots,
   sel,
   lens,
   onSelect,
+  mode,
+  open,
+  width,
+  height,
+  onToggle,
 }: {
   atlas: Atlas;
   outline: VaultOutline;
+  street: Street | null;
+  dots: ClaimDotSet | null;
   sel: Selection;
   lens: TimeWindow;
   onSelect: (s: Selection) => void;
+  /** A plate on the right of the map, or a bottom sheet at phone width. */
+  mode: "side" | "sheet";
+  /** For the sheet: raised, or lowered to its header. */
+  open: boolean;
+  width: number;
+  height: number;
+  onToggle: () => void;
 }) {
   const city = sel?.kind === "city" ? atlas.cityById.get(sel.id) : undefined;
   const t = sel?.kind === "area" ? atlas.byId.get(sel.id) : undefined;
 
+  const dot =
+    sel?.kind === "claim"
+      ? (street?.byPath.get(sel.id)?.dot ?? dots?.dots.find((x) => x.path === sel.id) ?? null)
+      : null;
+
   return (
-    <aside className="atlas-panel" aria-label="Field guide">
-      {city ? (
-        <CityPanel atlas={atlas} c={city} onSelect={onSelect} />
-      ) : t?.area ? (
-        <AreaPanel
-          key={t.id}
-          atlas={atlas}
-          outline={outline}
-          t={t}
-          a={t.area}
-          lens={lens}
-          onSelect={onSelect}
-        />
-      ) : (
-        <WorldPanel atlas={atlas} outline={outline} onSelect={onSelect} />
-      )}
+    <aside
+      className={`atlas-plate atlas-panel atlas-panel-${mode}`}
+      data-open={open || undefined}
+      style={mode === "side" ? { width } : { height }}
+      aria-label="Field guide"
+    >
+      <div className="atlas-panel-top">
+        {mode === "sheet" ? (
+          <button
+            type="button"
+            className="atlas-sheet-handle"
+            aria-expanded={open}
+            onClick={onToggle}
+          >
+            <span aria-hidden="true" className="atlas-grip" />
+            Field guide
+          </button>
+        ) : (
+          <>
+            <span>Field guide</span>
+            <button
+              type="button"
+              className="atlas-close"
+              aria-label="Close the field guide"
+              onClick={onToggle}
+            >
+              ×
+            </button>
+          </>
+        )}
+      </div>
+      <div className="atlas-panel-body">
+        {sel?.kind === "claim" ? (
+          <ClaimPanel
+            atlas={atlas}
+            outline={outline}
+            street={street}
+            d={dot}
+            path={sel.id}
+            onSelect={onSelect}
+          />
+        ) : city ? (
+          <CityPanel atlas={atlas} c={city} street={street} onSelect={onSelect} />
+        ) : t?.area ? (
+          <AreaPanel
+            key={t.id}
+            atlas={atlas}
+            outline={outline}
+            t={t}
+            a={t.area}
+            lens={lens}
+            onSelect={onSelect}
+          />
+        ) : (
+          <WorldPanel atlas={atlas} outline={outline} street={street} onSelect={onSelect} />
+        )}
+      </div>
     </aside>
   );
 }

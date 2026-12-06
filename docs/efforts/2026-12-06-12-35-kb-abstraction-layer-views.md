@@ -110,6 +110,30 @@ Record differences from the frozen plan and scope, with their authority.
 
 Record recurring friction and the smallest durable improvement.
 
+### General Rhizome capability gaps found by this work
+
+Drew (2026-12-06): "Keep an eye out for areas where there are generally missing rhizome capabilities that could help in other situations." Each entry is a gap this effort worked around in starter code that other experiences would hit too.
+
+- **Grouping by a derived dimension.** `groupCounts` groups by stored field values only. Grouping claims by area means grouping by the full concept-and-tag signature and folding signatures into areas on the client. At 50k that produces tens of thousands of groups, truncated results and multi-megabyte payloads. A general fix would let a query define buckets as sets of values or relation targets (for example "area = these concepts or these tags") so the engine folds and counts distinct records server-side.
+- **Cold aggregation cost.** Each `groupCounts` alias took 1–5 s cold at 50k and 2 ms warm, and the cache is invalidated by any vault change. Grouping on a computed relation such as `@neighbors` probably needs a materialization kept per index generation.
+- **CLI per-call cost scales with vault size.** Every `rzm` CLI read walks the whole vault before answering, about 7 s at 52k notes, even with a live runtime, so `agent code execute` and scheduled-task checks pay it on every query.
+- **Date semantics for frontmatter.** String fields can't be range-filtered, so the schema needed a `createdTime: DateTime` twin field. A real KB's meaningful date is when the source was recorded, often only in the file name, not when the note was created.
+- **Readiness fingerprints cap at 20,000 paths.** Module lifecycle inputs fingerprint file contents, so a module can't name a large content folder. Large KBs need structural-only inputs, or a lifecycle input kind that watches folders without hashing them.
+- **Canvas primitives for views.** Atlas, Boards, Strata and Structure each built their own pan and zoom, fit-to-frame, bottom sheet, help strip and layout math (circle packing, stacking), because views can import only react, react-query, lucide, `@rhizome/ui` and `@rhizome/kit`. A small `@rhizome/ui` canvas kit (pan and zoom surface, minimap, bottom sheet, packing and stack layouts) would let any experience be immersive cheaply.
+- **No loaded signal from views.** Views don't expose a standard busy or loaded state, so screenshot and performance harnesses guess from text. A kit-level `useViewBusy()` that the host reflects as `aria-busy` would serve tests, agents and accessibility.
+- **Aggregation across a relation.** The engine can't count claims by a field of a related note, such as the source's date or a claim's sharing with another area broken down by kind. Boards and Strata load individual claims, up to 5,000, and join them in the browser. Past that they fall back to creation-date counts or totals only, and say so. A `groupCounts` key that follows a relation (`provenanceSource.recordedDate`) would remove both workarounds.
+- **Distinct counts across a hierarchy.** When a record belongs to several overlapping groups (areas that share claims, nested areas), per-group totals double-count. Rhizome can't count each record once, either in its deepest group or as a distinct total. Strata assigns each membership signature to its home area on the client. An engine option to count distinct records, with a home-assignment rule, would make stacked charts honest by default.
+- **One edit reprojects the whole vault when the schema has RECORD types (runtime bug, any vault).** At 52,351 notes, one headline edit to a note that hosts no record:
+  - assessed every note and rewrote 1,318,003 field rows and 2,361,409 delta rows;
+  - kept the SQLite writer busy for 502 s;
+  - made the next fresh CLI read wait 648 s.
+
+  The causes are in `pkg/ontology/sync.go:182` and `sync_record_plan.go:85,106`. The first disables the single-edit path for any schema with RECORD types; the second forces every path whenever a reference target has no path restriction. With the RECORD declarations removed, the same edit plans 1 note and forces 0. Fix: invalidate only the changed binding keys and the records that actually refer to them. A related cost: each delta write rechecks the whole stored snapshot (`pkg/store/ontology_delta.go:310` → `pkg/ontology/catalog_readiness.go:41`). Found by Astra; not fixed here.
+- **Aggregate inputs per index generation.** The cold `groupCounts` time at 50k is almost all SQLite scans: neighbours took 2.2 s for `members` and the `kind` field scan took 4.2 s for `byKind`, while Go grouping and JSON encoding took at most 11 ms. In a fresh process that loaded a 40 MB snapshot of the group inputs, the whole outline finished in 0.61–0.97 s. That was the only approach measured consistently under 2 s on a first open. Invalidation, publication and memory limits are not designed yet.
+- **Top N per group.** Showing the newest three decisions per area means loading every claim. The engine has no "first N per group by sort" query, so past the cap Boards shows counts and pages lists on demand.
+- **Init restarts the live server.** `rzm init --restore` restarts the vault's background serve with default flags, so a serve started with `--application-origin` (for remote preview) silently stops answering remote hosts until someone restarts it.
+- **Trust for agents.** `rzm trust` needs an interactive terminal, so agents working in scratch copies either stall or fake a TTY. Drew is considering removing the feature.
+
 ## Status
 
 Explain the current state, next unfinished task, and any blocker.

@@ -18,6 +18,7 @@ const (
 	IndexJobsPath       = "/api/v1/runtime/index"
 	IndexJobsPathPrefix = "/api/v1/runtime/index/"
 	AgentOpsPathPrefix  = "/api/v1/agent/ops/"
+	ProjectionSyncPath  = "/api/v1/runtime/projection/sync"
 )
 
 // ExitCodeAlreadyRunning is returned by `rzm serve` when another runtime
@@ -78,6 +79,13 @@ type AgentOpRequest struct {
 	Input     map[string]any `json:"input"`
 	ReadWrite bool           `json:"readWrite"`
 	SessionID string         `json:"sessionId,omitempty"`
+}
+
+// ProjectionSyncResponse answers whether the runtime showed that its persisted
+// projection reflects every note change on disk before the request. False
+// means the owner is still applying, indexing, or repairing its projection.
+type ProjectionSyncResponse struct {
+	Current bool `json:"current"`
 }
 
 // Error classes clients branch on.

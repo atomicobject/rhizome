@@ -1,14 +1,60 @@
-// The Atlas map frame: pan by dragging, zoom with the wheel, keys or the altitude scale, click
-// a place to select it, and fly the camera to whatever is selected elsewhere.
-import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
+// The Atlas map frame: pan by dragging (one finger on a phone), zoom with the wheel, a pinch,
+// keys or the altitude scale, click a place or a claim to select it, and fly the camera to
+// whatever is selected elsewhere. The plates (cartouche, inset, key) float on the sheet.
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 import { TAU, clamp, hash, rng, type Pt } from "./geometry.ts";
 import type { Atlas } from "./layout.ts";
-import { LEVELS, fadeOf, ground, windowShare, type TimeWindow } from "./lens.ts";
-import { Cartouche, Inset, type Crumb } from "./chrome.tsx";
-import { Scene, type Terrain } from "./scene.tsx";
-import { useCamera, useSize, type Selection, type Xf } from "./view.ts";
+import type { Highway, Street } from "./claims.ts";
+import {
+  LEVELS,
+  fadeOf,
+  ground,
+  textWidth,
+  windowShare,
+  type Measure,
+  type Rect,
+  type TimeWindow,
+} from "./lens.ts";
+import { Cartouche, Inset, Legend, type Crumb } from "./chrome.tsx";
+import { Scene, claimAt, claimPx, type Terrain } from "./scene.tsx";
+import { useCamera, useSize, type Pad, type Selection, type Xf } from "./view.ts";
 
-const selKey = (sel: Selection) => (sel ? `${sel.kind}:${sel.id}` : "");
+const selKey = (sel: Selection) => (sel ? `${sel.kind}:${sel.id}:${sel.at ? 1 : 0}` : "");
+
+const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
+
+/** Label widths measured in the map's own serif, cached; the estimate where there is no canvas. */
+function useMeasure(): Measure {
+  return useMemo(() => {
+    const ctx = document.createElement("canvas").getContext("2d");
+
+    if (!ctx) return textWidth;
+    const cache = new Map<string, number>();
+
+    return (text, size, spacing = 0, font = "400") => {
+      const key = `${font}|${size}|${spacing}|${text}`;
+      let v = cache.get(key);
+
+      if (v === undefined) {
+        ctx.font = `${font} ${size}px ${SERIF}`;
+        v = ctx.measureText(text).width + spacing * text.length;
+
+        if (cache.size > 4000) cache.clear();
+        cache.set(key, v);
+      }
+
+      return v;
+    };
+  }, []);
+}
 
 /** Ground under each city, worked out once per atlas: marsh tufts and fog patches, seeded. */
 function terrainOf(atlas: Atlas): Terrain {
@@ -44,23 +90,77 @@ function terrainOf(atlas: Atlas): Terrain {
   return out;
 }
 
+/** Where the plates sit on the sheet, so names keep off them. */
+function usePlates(box: RefObject<HTMLDivElement | null>) {
+  const [rects, setRects] = useState<Rect[]>([]);
+  const last = useRef("");
+
+  useLayoutEffect(() => {
+    const el = box.current;
+
+    if (!el) return;
+    const b = el.getBoundingClientRect();
+
+    const next = [...el.querySelectorAll(":scope > .atlas-plate")].map((p) => {
+      const r = p.getBoundingClientRect();
+
+      return {
+        x0: Math.round(r.left - b.left - 4),
+        y0: Math.round(r.top - b.top - 4),
+        x1: Math.round(r.right - b.left + 4),
+        y1: Math.round(r.bottom - b.top + 4),
+      };
+    });
+
+    const key = JSON.stringify(next);
+
+    if (key !== last.current) {
+      last.current = key;
+      setRects(next);
+    }
+  });
+
+  return rects;
+}
+
 export function AtlasMap({
   atlas,
+  street,
+  ways,
   lens,
   sel,
   trail,
+  title,
+  sub,
+  pad,
+  compact,
+  keyOpen,
+  onKey,
+  covered,
   onSelect,
 }: {
   atlas: Atlas;
+  street: Street | null;
+  ways: Highway[];
   lens: TimeWindow;
   sel: Selection;
   trail: Crumb[];
+  title: string;
+  sub: string;
+  pad: Pad;
+  compact: boolean;
+  keyOpen: boolean;
+  onKey: (open: boolean) => void;
+  /** The field guide's rectangle over the map, if it covers part of it. */
+  covered: Rect | null;
   onSelect: (sel: Selection) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(box);
-  const cam = useCamera(atlas, sel, w, h);
+  const cam = useCamera(atlas, sel, w, h, pad);
   const terrain = useMemo(() => terrainOf(atlas), [atlas]);
+  const measure = useMeasure();
+  const plates = usePlates(box);
 
   const fades = useMemo(() => {
     const out = new Map<string, number>();
@@ -80,6 +180,8 @@ export function AtlasMap({
   }, [atlas, lens]);
 
   const drag = useRef<{ x: number; y: number; t: Xf; moved: boolean } | null>(null);
+  const pinch = useRef(new Map<number, { x: number; y: number }>());
+  const pinch0 = useRef<{ d: number; k: number } | null>(null);
   const suppress = useRef(false);
   const quiet = useRef("");
   const shown = useRef(selKey(sel));
@@ -91,7 +193,7 @@ export function AtlasMap({
     if (key === shown.current) return;
     shown.current = key;
 
-    if (sel && quiet.current !== key) cam.fly(cam.target(sel));
+    if (sel && quiet.current !== `${sel.kind}:${sel.id}`) cam.fly(cam.target(sel));
     quiet.current = "";
   }, [key, sel, cam]);
 
@@ -126,7 +228,7 @@ export function AtlasMap({
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
-  const onKey = (e: KeyboardEvent) => {
+  const onKeyDown = (e: KeyboardEvent) => {
     const cur = cam.current();
 
     if (!cur || e.target !== e.currentTarget) return;
@@ -145,6 +247,7 @@ export function AtlasMap({
   };
 
   const t = cam.t;
+  const blocked = covered ? [...plates, covered] : plates;
 
   return (
     <div
@@ -153,8 +256,8 @@ export function AtlasMap({
       tabIndex={0}
       role="region"
       aria-roledescription="map"
-      aria-label="Atlas. Drag to pan; scroll, or press + and −, to zoom; 0 shows the whole atlas; Esc clears the selection."
-      onKeyDown={onKey}
+      aria-label="Atlas. Drag to pan; scroll or pinch, or press + and −, to zoom; 0 shows the whole atlas; Esc clears the selection."
+      onKeyDown={onKeyDown}
     >
       {t && w > 0 && h > 0 && (
         <>
@@ -163,9 +266,35 @@ export function AtlasMap({
             height={h}
             aria-hidden="true"
             onPointerDown={(e) => {
+              pinch.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+              if (pinch.current.size === 2) {
+                const [a, b] = [...pinch.current.values()];
+                pinch0.current = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: t.k };
+                drag.current = null;
+                suppress.current = true;
+
+                return;
+              }
+
               if (e.button === 0) drag.current = { x: e.clientX, y: e.clientY, t, moved: false };
             }}
             onPointerMove={(e) => {
+              if (pinch.current.has(e.pointerId))
+                pinch.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+              if (pinch0.current && pinch.current.size === 2) {
+                const [a, b] = [...pinch.current.values()];
+                const r = e.currentTarget.getBoundingClientRect();
+                cam.zoomAt(
+                  (a.x + b.x) / 2 - r.left,
+                  (a.y + b.y) / 2 - r.top,
+                  (pinch0.current.k * Math.hypot(a.x - b.x, a.y - b.y)) / pinch0.current.d,
+                );
+
+                return;
+              }
+
               const d = drag.current;
 
               if (!d) return;
@@ -183,8 +312,17 @@ export function AtlasMap({
 
               cam.setT({ ...d.t, x: d.t.x + dx, y: d.t.y + dy });
             }}
-            onPointerUp={() => {
+            onPointerUp={(e) => {
+              pinch.current.delete(e.pointerId);
+
+              if (pinch.current.size < 2) pinch0.current = null;
+
               if (drag.current?.moved) suppress.current = true;
+              drag.current = null;
+            }}
+            onPointerCancel={(e) => {
+              pinch.current.delete(e.pointerId);
+              pinch0.current = null;
               drag.current = null;
             }}
             onDoubleClick={(e) => {
@@ -198,27 +336,49 @@ export function AtlasMap({
                 return;
               }
 
-              const hit =
-                e.target instanceof Element
-                  ? e.target.closest("[data-sel]")?.getAttribute("data-sel")
-                  : null;
+              const target = e.target instanceof Element ? e.target.closest("[data-sel]") : null;
+              let hit = target?.getAttribute("data-sel") ?? null;
+
+              // Up close a claim under the pointer wins over the city it stands in, but never
+              // over a name.
+              if (street && claimPx(t.k) >= 2.5 && target?.tagName !== "text") {
+                const r = e.currentTarget.getBoundingClientRect();
+                const path = claimAt(
+                  street,
+                  t,
+                  e.clientX - r.left,
+                  e.clientY - r.top,
+                  Math.max(7, claimPx(t.k) + 3),
+                );
+
+                if (path) hit = `claim:${path}`;
+              }
 
               if (!hit) return onSelect(null);
               const at = hit.indexOf(":");
+              const kind = hit.slice(0, at);
 
               const next: Selection = {
-                kind: hit.slice(0, at) === "city" ? "city" : "area",
+                kind: kind === "city" ? "city" : kind === "claim" ? "claim" : "area",
                 id: hit.slice(at + 1),
               };
 
               const city = next.kind === "city" ? atlas.cityById.get(next.id) : undefined;
-              const close = city ? city.R * 2 * t.k >= 120 : t.k / cam.k0 >= LEVELS[1].z;
-              quiet.current = close ? selKey(next) : "";
+              const close =
+                next.kind === "claim"
+                  ? true
+                  : city
+                    ? city.R * 2 * t.k >= 120
+                    : t.k / cam.k0 >= LEVELS[1].z;
+
+              quiet.current = close ? `${next.kind}:${next.id}` : "";
               onSelect(next);
             }}
           >
             <Scene
               atlas={atlas}
+              street={street}
+              ways={ways}
               lens={lens}
               sel={sel}
               t={t}
@@ -227,21 +387,27 @@ export function AtlasMap({
               k0={cam.k0}
               fades={fades}
               terrain={terrain}
+              blocked={blocked}
+              measure={measure}
             />
           </svg>
-          <Cartouche trail={trail} onSelect={onSelect} />
+          <Cartouche title={title} sub={sub} trail={trail} compact={compact} onSelect={onSelect} />
           <Inset
             atlas={atlas}
             t={t}
             k0={cam.k0}
             w={w}
             h={h}
+            compact={compact}
+            keyOpen={keyOpen}
+            onKey={() => onKey(!keyOpen)}
             onPan={(x, y) => cam.panTo(x, y)}
             onAltitude={(z) => {
               const [cx, cy] = cam.center();
               cam.flyTo(cx, cy, z);
             }}
           />
+          {keyOpen && <Legend street={!!street} onClose={() => onKey(false)} />}
         </>
       )}
     </div>

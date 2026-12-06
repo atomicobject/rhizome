@@ -37,6 +37,10 @@ export type AreaStats = {
   /** Member decisions per ISO week (`YYYY-MM-DD`, the Monday) and per `YYYY-MM` month, ascending. */
   decisionsPerWeek?: { week: string; count: number }[];
   decisionsPerMonth?: { month: string; count: number }[];
+  /** Optional: claims whose home (deepest area) is this one, so they sum to the filed claims where
+   * `members` overlap, and those per ISO week. Strata draws each claim once with these. */
+  home?: number;
+  homePerWeek?: { week: string; count: number }[];
 };
 
 export type AreaVM = {
@@ -85,6 +89,8 @@ export type SourceVM = {
   date: string | null;
   claims: number;
   byArea: Counts;
+  /** Optional: claims by home area, each claim once. */
+  byHome?: Counts;
   decisions: number;
   risks: number;
 };
@@ -137,6 +143,8 @@ export type ClaimDotVM = {
   confidence: string | null;
   createdAt: string | null;
   sensitivity: string | null;
+  /** Optional: the claim's status as authored; a risk or question without one is open. */
+  status?: string | null;
   /** Source note path, when the claim's provenance names a known source. */
   sourceId: string | null;
   conceptIds: string[];
@@ -144,6 +152,8 @@ export type ClaimDotVM = {
   products: string[];
   areaIds: string[];
   homeId: string | null;
+  /** In an authored contradicts relation with another claim, either direction. */
+  contested?: boolean;
 };
 /** `complete` is false when the scope held more than the cap: draw counts instead. */
 export type ClaimDotSet = { dots: ClaimDotVM[]; total: number; complete: boolean };

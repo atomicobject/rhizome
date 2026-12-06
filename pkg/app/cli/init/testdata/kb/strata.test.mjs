@@ -10,6 +10,7 @@ import {
   buildBands,
   claimEvents,
   curveAt,
+  dataDays,
   datedSources,
   dayOf,
   isoOf,
@@ -30,8 +31,8 @@ import {
   periodName,
   periodOf,
   periods,
+  layoutPins,
   pinSet,
-  placePins,
   shortName,
   sourceKind,
   ticks,
@@ -207,6 +208,56 @@ test("claims sit on their source's date and the rest keep their creation bins' s
   assert.equal(w.daily[mon - 1], 0);
 });
 
+test("with home counts each claim is drawn once, in its home area's top-level band", () => {
+  // Alpha holds 10 claims, 4 of them shared with Beta; child Gamma (under Beta) is home to 3 more.
+  const homed = (id, members, home, weeks, extra = {}) => {
+    const a = area(id, members, [], extra);
+    a.stats.home = home;
+    a.stats.homePerWeek = weeks.map(([week, count]) => ({ week, count }));
+    return a;
+  };
+  const o = outline([
+    homed("areas/alpha", 10, 6, [["2026-01-05", 6]]),
+    homed("areas/beta", 9, 2, [["2026-01-05", 2]], { childIds: ["areas/gamma"] }),
+    homed("areas/gamma", 3, 3, [["2026-01-12", 3]], { parentId: "areas/beta", depth: 1 }),
+  ]);
+  const sources = datedSources(
+    [
+      {
+        ...source("s1", "2026-01-06", 5, { "areas/alpha": 4, "areas/beta": 4 }),
+        byHome: { "areas/alpha": 3, "areas/gamma": 2 },
+      },
+    ],
+    o.areas,
+  );
+  assert.deepEqual(sources[0].roots, { "areas/alpha": 3, "areas/beta": 2 }, "home areas roll up");
+  const span = kbSpan(o, sources),
+    bands = buildBands(o, sources, span, false);
+  assert.deepEqual(
+    bands.map((b) => b.key).sort(),
+    ["areas/alpha", "areas/beta"],
+    "only top-level bands",
+  );
+  const total = sum(bands.map((b) => b.cum.at(-1)));
+  assert.ok(Math.abs(total - 11) < 1e-9, "6 + 2 + 3 distinct claims, not 10 + 9 memberships");
+  const beta = bands.find((b) => b.key === "areas/beta");
+  assert.ok(Math.abs(beta.cum.at(-1) - 5) < 1e-9, "a child's home claims count in its root");
+  assert.equal(beta.daily[dayOf("2026-01-06") - span.start] >= 2, true, "dated ones on the day");
+});
+
+test("data days are the first and last days the bands gain claims", () => {
+  const o = outline([area("areas/alpha", 4, [["2026-01", 4]])]);
+  const sources = datedSources([
+    source("s1", "2026-01-10", 1, { "areas/alpha": 1 }),
+    source("s2", "2026-01-20", 3, { "areas/alpha": 3 }),
+  ]);
+  const span = { start: dayOf("2026-01-01"), end: dayOf("2026-02-01") },
+    bands = buildBands(o, sources, span, false);
+  const days = dataDays(bands, span);
+  assert.equal(isoOf(days.start), "2026-01-10");
+  assert.equal(isoOf(days.end - 1), "2026-01-20");
+});
+
 test("band colours depend on ids only and stay distinct up to the palette size", () => {
   const ids = Array.from({ length: 12 }, (_, i) => `areas/region-${i}`);
   const a = bandColors(ids),
@@ -296,7 +347,7 @@ test("weeks start on Monday and periods are named", () => {
   assert.equal(sourceKind(null), "other");
 });
 
-test("pins stay individual while they fit, then bin by week, month or quarter", () => {
+test("pins stay individual where they fit, crowded weeks group, else months or quarters", () => {
   const few = datedSources([
     source("s1", "2026-01-05", 3),
     source("s2", "2026-01-20", 30, {}, "brief"),
@@ -309,22 +360,35 @@ test("pins stay individual while they fit, then bin by week, month or quarter", 
     ["s1", "s2"],
   );
 
+  // One quiet week and one crowded one: only the crowded week groups.
+  const mixed = datedSources([
+    source("q1", "2026-01-05", 4),
+    source("q2", "2026-01-07", 6),
+    ...Array.from({ length: 20 }, (_, i) => source(`c${i}`, "2026-01-14", 2)),
+  ]);
+  const set = pinSet(mixed, span, 300);
+  assert.equal(set.gran, "week");
+  assert.deepEqual(
+    set.items.map((i) => (i.gran ? `${i.gran}:${isoOf(i.start)}:${i.sources.length}` : i.key)),
+    ["q1", "q2", "week:2026-01-12:20"],
+  );
+
   const many = datedSources(
     Array.from({ length: 2000 }, (_, i) =>
       source(`s${i}`, isoOf(dayOf("2026-01-01") + (i % 540)), 1 + (i % 40), { "areas/alpha": 1 }),
     ),
   );
   const year = { start: dayOf("2026-01-01"), end: dayOf("2027-07-01") };
-  const set = pinSet(many, year, 680);
-  assert.notEqual(set.gran, null);
-  assert.ok(set.items.length * 30 <= 680 || set.gran === "quarter");
-  assert.ok(set.items.length <= 100, "never more than about 100 marks");
-  assert.equal(sum(set.items.map((i) => i.sources.length)), 2000);
-  assert.equal(set.items[0].byArea.get("areas/alpha"), set.items[0].sources.length);
+  const coarse = pinSet(many, year, 680);
+  assert.ok(coarse.gran === "month" || coarse.gran === "quarter");
+  assert.ok(coarse.items.length * 30 <= 680 || coarse.gran === "quarter");
+  assert.ok(coarse.items.length <= 100, "never more than about 100 marks");
+  assert.equal(sum(coarse.items.map((i) => i.sources.length)), 2000);
+  assert.equal(coarse.items[0].byArea.get("areas/alpha"), coarse.items[0].sources.length);
   assert.equal(pinSet(many, year, 60).gran, "quarter", "quarters always, however tight");
 
   const august = { start: dayOf("2026-08-01"), end: dayOf("2026-09-01") },
-    weeks = pinSet(many, august, 680);
+    weeks = pinSet(many, august, 200);
   assert.equal(weeks.gran, "week");
   const edge = weeks.items[0];
   assert.equal(isoOf(edge.start), "2026-07-27", "a bin keeps its whole week for naming and zoom");
@@ -333,6 +397,9 @@ test("pins stay individual while they fit, then bin by week, month or quarter", 
     (dayOf("2026-08-01") + dayOf("2026-08-03")) / 2,
     "but pins inside the window",
   );
+
+  const lone = pinSet(datedSources([source("l1", "2026-03-04", 5)]), year, 10);
+  assert.equal(lone.items[0].gran, null, "a period of one source is that source");
 });
 
 test("dodge keeps marks apart and inside the frame", () => {
@@ -349,36 +416,51 @@ test("dodge keeps marks apart and inside the frame", () => {
 
 const measure = (text, font) => text.length * (font === "sub" ? 5 : 6);
 
-test("labels truncate with an ellipsis, sit in rows when few and rotate when crowded", () => {
+test("labels truncate, sit in rows when few and rotate when crowded, in a zone sized to them", () => {
   assert.equal(fit("A long label", 1000, "main", measure), "A long label");
   assert.equal(fit("A long label", 30, "main", measure), "A lo…");
-  const frame = { left: 0, right: 800, labelTop: 10, labelBase: 150 };
+  const frame = { left: 0, right: 800, labelTop: 10, maxZone: 140 };
   const few = pinSet(
     datedSources([source("s1", "2026-01-05", 3), source("s2", "2026-01-20", 9)]),
     { start: dayOf("2026-01-01"), end: dayOf("2026-02-01") },
     680,
   );
   const xOf = (d) => ((d - dayOf("2026-01-01")) / 31) * 800;
-  const placed = placePins(few, frame, xOf, () => 300, measure);
+  const rows = layoutPins(few, frame, xOf, measure),
+    placed = rows.place(() => 300);
+  assert.equal(rows.labelBase, 42, "one row of labels takes one row's height");
   assert.ok(placed.every((p) => !p.rotated && p.lw > 0));
   assert.ok(
     placed.every((p) => p.y < 300 - p.r),
     "pins sit on the skyline",
   );
-  assert.match(placed[0].stem, /^M[\d.]+,[\d.]+V158L/);
+  assert.match(placed[0].stem, /^M[\d.]+,[\d.]+V50L/);
 
   const crowd = datedSources(
     Array.from({ length: 36 }, (_, i) => source(`c${i}`, isoOf(dayOf("2026-01-01") + i), 5)),
   );
-  const placedCrowd = placePins(
+  const rotated = layoutPins(
     pinSet(crowd, { start: dayOf("2026-01-01"), end: dayOf("2026-02-06") }, 2000),
     frame,
     (d) => ((d - dayOf("2026-01-01")) / 36) * 800,
-    () => 300,
     measure,
   );
+  const placedCrowd = rotated.place(() => 300);
   assert.equal(placedCrowd.length, 36);
   assert.ok(placedCrowd.every((p) => p.rotated && p.lw === 0));
+  assert.ok(rotated.labelBase > frame.labelTop && rotated.labelBase <= frame.labelTop + 140);
+  const longest = Math.max(...placedCrowd.map((p) => measure(p.main, "main")));
+  assert.ok(
+    rotated.labelBase - frame.labelTop < (longest + 60) * Math.SQRT1_2 + 24,
+    "no taller than the labels need",
+  );
+
+  const bare = layoutPins(few, { ...frame, bare: true }, xOf, measure);
+  assert.equal(bare.labelBase, frame.labelTop);
+  assert.ok(
+    bare.place(() => 300).every((p) => !p.main && !p.stem),
+    "phones list them instead",
+  );
 });
 
 test("glyphs differ by kind", () => {
@@ -526,4 +608,13 @@ test("ticks are days, Mondays, months or quarters by zoom", () => {
   const years = ticks({ start: dayOf("2026-01-01"), end: dayOf("2028-01-01") }, 500);
   assert.equal(years[0].label, "Q1 2026");
   assert.ok(years.length <= 8);
+});
+
+test("narrow axes shorten day labels and skip ticks so labels never touch", () => {
+  const week = ticks({ start: dayOf("2026-11-30"), end: dayOf("2026-12-07") }, 280);
+  assert.equal(week[0].label, "Nov 30");
+  assert.ok(week.length < 7);
+  const months = ticks({ start: dayOf("2026-10-19"), end: dayOf("2026-12-07") }, 290);
+  const gap = (months[1].day - months[0].day) * (290 / 49);
+  assert.ok(gap >= 48, `gap ${gap}`);
 });

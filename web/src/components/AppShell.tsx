@@ -25,14 +25,19 @@ import {
 import { useDesktopTasks } from "./desktopTasks";
 import { sectionFromShortcut, SectionSwitcher } from "./SectionSwitcher";
 import { applyDesktopSidebar, useWorkbenchSidebar } from "./sidebarState";
-import { SidebarToggle, useSidebarShortcut, WorkbenchSidebar } from "./WorkbenchSidebar";
+import {
+  isSidebarShortcut,
+  SidebarToggle,
+  useSidebarShortcut,
+  WorkbenchSidebar,
+} from "./WorkbenchSidebar";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ExplorerWorkspace } from "./ExplorerWorkspace";
 import { FinderQuickOpen } from "./FinderQuickOpen";
 import { StarterReadiness } from "./StarterReadiness";
 import { IndexReadyBanner } from "./IndexReadyBanner";
 import { AppearanceMenu } from "./AppearanceMenu";
-import { KeyboardShortcuts } from "./KeyboardShortcuts";
+import { KeyboardShortcuts, typingIn } from "./KeyboardShortcuts";
 import { notifyLocationChange, useLocationSnapshot } from "./locationStore";
 import { NotesShell } from "./NotesShell";
 import { TypeLabelsProvider } from "./typeLabels";
@@ -42,12 +47,21 @@ import { isOntologyPath, ONTOLOGY_ROOT_PATH } from "./ontologyRoute";
 import { CitationCapture, CitePickToggle } from "./citations/CitationCapture";
 import {
   ChatDrawer,
+  isChatShortcut,
+  isPaneKey,
   PaneToggle,
   toggleChatPane,
   togglePane,
   useChatCitationReceiver,
   useChatShortcut,
 } from "./ChatDrawer";
+import { FullWindowToggle } from "./FullWindowToggle";
+import {
+  FULL_WINDOW_PARAM,
+  postFullWindow,
+  setFullWindow,
+  useFullWindow,
+} from "../views/fullWindow";
 import { setChatAvailable } from "./chat/chatSession";
 import { CitationSourceStatus } from "./chat/CitationParts";
 import { setPaneOwnContent, useShellPanes } from "./shellPanes";
@@ -139,6 +153,7 @@ function runProjectSearch(text: string) {
   params.delete("noteType");
   params.delete("folder");
   params.delete("searchTab");
+  params.delete(FULL_WINDOW_PARAM);
   params.set("search", query);
   window.history.pushState({}, "", `${inNotes ? pathname : NOTES_ROOT_PATH}?${params.toString()}`);
   notifyLocationChange();
@@ -147,6 +162,48 @@ function runProjectSearch(text: string) {
 function openIssues() {
   window.history.pushState({}, "", "/notes/issues");
   notifyLocationChange();
+}
+
+const isSearchShortcut = (event: KeyboardEvent) =>
+  (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
+
+/**
+ * While a custom view has the whole window, Esc gives it back unless something
+ * used the key, and the sidebar, pane, chat, and search shortcuts give it back
+ * instead of acting on hidden chrome. The kit answers Esc pressed inside a view.
+ */
+function useFullWindowKeys(full: boolean, desktop: boolean) {
+  useEffect(() => {
+    if (!full) return;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (event.isComposing || typingIn(event.target)) return;
+        // After every listener has had it.
+        window.setTimeout(() => {
+          if (!event.defaultPrevented) setFullWindow(false);
+        });
+
+        return;
+      }
+
+      if (
+        isSidebarShortcut(event, desktop) ||
+        isChatShortcut(event) ||
+        isPaneKey(event) ||
+        isSearchShortcut(event)
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        setFullWindow(false);
+      }
+    };
+
+    // Capture, so the chrome's own handlers never act on chrome that is hidden.
+    window.addEventListener("keydown", onKeyDown, true);
+
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [full, desktop]);
 }
 
 function GlobalSearch({ route }: { route: Route }) {
@@ -419,7 +476,13 @@ export function AppShell() {
   const desktopViewStateReady = useDesktopViewStateReady();
   const [desktopActivityOpen, setDesktopActivityOpen] = useState(false);
 
+  const fullWindow = useFullWindow();
+
   useDesktopCommands((command) => {
+    // The app's toolbar shows the sidebar and right pane; acting on them gives the window back.
+    if (command.command === "sidebar" || command.command === "pane" || command.command === "chat")
+      setFullWindow(false);
+
     if (command.command === "section") {
       navigateTo(command.section);
     } else if (command.command === "search") {
@@ -442,6 +505,9 @@ export function AppShell() {
   });
 
   useSidebarShortcut({ desktop, disabled: false });
+  useFullWindowKeys(fullWindow, desktop);
+
+  useEffect(() => postFullWindow(fullWindow), [fullWindow]);
   useChatShortcut();
   useChatCitationReceiver();
 
@@ -534,7 +600,7 @@ export function AppShell() {
   restoreDesktopViewState(status?.vaultPath);
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-full-window={fullWindow || undefined}>
       {desktop ? (
         <>
           <DesktopReporter route={route} />
@@ -583,6 +649,8 @@ export function AppShell() {
         rebuilding={summaryQuery.data?.rebuilding}
       />
       <div className="app-shell__body" style={bodyStyle}>
+        {/* Below the notices, which still show in full window. */}
+        {fullWindow && <FullWindowToggle className="app-shell__full-window-exit" />}
         <div className="app-shell__main">
           <OntologyEditSessionProvider vaultKey={status?.vaultPath || null}>
             <ErrorBoundary resetKey={route} label="Rhizome could not render this view">

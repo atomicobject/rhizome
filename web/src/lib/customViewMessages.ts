@@ -162,6 +162,19 @@ export const PHASE_MESSAGE = "rhizome:phase";
  */
 export const CONTENT_HEIGHT_MESSAGE = "rhizome:content-height";
 
+/**
+ * View → host: give the view the whole window, or return (SPEC-0145 US11).
+ * `{ full }`. The host heeds only the view on screen, never a sidebar panel.
+ */
+export const SET_FULL_WINDOW_MESSAGE = "rhizome:set-full-window";
+
+/**
+ * Host → every view frame: the window's full-window state changed. `{ full }`.
+ * A frame reads the state it starts in from the workspace URL (`full=1`),
+ * which its same-origin host lets it read.
+ */
+export const FULL_WINDOW_MESSAGE = "rhizome:full-window";
+
 /** The tab ID of a panel frame's one page (SPEC-0136 R6). */
 export const PANEL_TAB_ID = "panel";
 
@@ -244,6 +257,7 @@ export type ViewMessage = PageStamp &
       }
     | { type: typeof PHASE_MESSAGE; phase: ExperiencePhase; at: number }
     | { type: typeof CONTENT_HEIGHT_MESSAGE; height: number }
+    | { type: typeof SET_FULL_WINDOW_MESSAGE; full: boolean }
   );
 
 export type HostMessage =
@@ -268,4 +282,5 @@ export type HostMessage =
   | { type: typeof SUSPEND_MESSAGE }
   | { type: typeof RESUME_MESSAGE; generation?: string; validationGeneration?: string }
   | { type: typeof CLOSE_PAGE_MESSAGE; tabId: string }
-  | { type: typeof GENERATION_MESSAGE; generation: string; validationGeneration?: string };
+  | { type: typeof GENERATION_MESSAGE; generation: string; validationGeneration?: string }
+  | { type: typeof FULL_WINDOW_MESSAGE; full: boolean };

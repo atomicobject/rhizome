@@ -1,15 +1,25 @@
-// An area's board on the canvas: its summary and live facts up top, a board per child area and
-// concept with every claim as a chip, the typed lenses as pinned boards, its findings as
-// stickies, and the areas it shares claims with.
+// An area's board on the canvas: its summary and live facts up top, a board per child area,
+// concept and domain tag with its most telling claims as readable cards, the typed lenses that
+// have something to show, its findings as stickies, and the areas it shares claims with.
 import type { ReactNode } from "react";
 import type { AreaVM, ClaimDotVM, VaultOutline } from "../vault/model.ts";
 import { GroupCard } from "./cards.tsx";
-import { PHONE, useFrame, useHeight, useMasonry, useWorld } from "./canvas.tsx";
-import { areaSlots, relationLabel, sharedKinds } from "./layout.ts";
-import { AreaFacts, KindLens, RiskMatrixLens, TimelineLens } from "./lenses.tsx";
+import { PHONE, READABLE, useFrame, useHeight, useMasonry, useWorld } from "./canvas.tsx";
+import {
+  areaSlots,
+  informative,
+  readableCols,
+  relationLabel,
+  sharedKinds,
+  type Spacing,
+} from "./layout.ts";
+import { AreaFacts, KindLens, RiskMatrixLens, TimelineLens, areaTimeline } from "./lenses.tsx";
 import { Sticky, SubBoard } from "./marks.tsx";
-import { cardLayout, plural, step, type CardsView } from "./model.ts";
+import { cardLayout, plural, riskMatrix, step, type CardsView } from "./model.ts";
 import { spacingFor, type OpenSteps } from "./top.tsx";
+
+/** Rows of readable cards a sub-board shows before its count tile; two cards a column. */
+const CARD_ROWS = 3;
 
 export function AreaCanvas({
   outline,
@@ -30,7 +40,8 @@ export function AreaCanvas({
 }) {
   const frame = useFrame();
   const phone = frame.w < PHONE;
-  const s = spacingFor(frame.w, 400);
+  const s: Spacing = spacingFor(frame.w, 400, 36);
+  const most = phone ? 1 : readableCols(frame.w, s, READABLE, { min: 1, max: 6 });
   const areas = new Map(outline.areas.map((a) => [a.id, a]));
   const concepts = new Map(outline.concepts.map((c) => [c.id, c]));
   const layout = cardLayout(view);
@@ -74,10 +85,27 @@ export function AreaCanvas({
     return a ? [{ a, shared: r.shared }] : [];
   });
 
-  // Wider boards first, so the narrow ones fill in around them.
+  // Bigger boards span more columns, widest first, so the narrow ones fill in around them.
   const bySpan = slots
-    .map((slot) => ({ slot, span: phone ? 1 : slot.total > 220 ? 3 : slot.total > 70 ? 2 : 1 }))
+    .map((slot) => ({
+      slot,
+      span: Math.min(most, slot.total > 60 ? 3 : slot.total > 12 ? 2 : 1),
+    }))
     .sort((a, b) => b.span - a.span);
+
+  const m0 = riskMatrix(area.stats);
+  const timeline = areaTimeline(area, dots, outline.sources);
+  const lenses = [
+    m0 && informative(m0.cells.flat())
+      ? board("risk", "lens", <RiskMatrixLens area={area} product={product} dots={dots} />)
+      : null,
+    timeline && informative(timeline.bins.map((b) => b.count))
+      ? board("time", "lens", <TimelineLens area={area} product={product} t={timeline} />)
+      : null,
+    informative(Object.values(area.stats.byKind))
+      ? board("kinds", "lens", <KindLens area={area} />)
+      : null,
+  ].flatMap((x) => (x ? [x] : []));
 
   const items: { key: string; span: number; node: ReactNode }[] = [
     ...bySpan.map(({ slot, span }) => {
@@ -91,7 +119,13 @@ export function AreaCanvas({
       return board(
         slot.key,
         slot.kind,
-        <SubBoard slot={slot} size="m" picked={picked} onOpen={open ?? null} />,
+        <SubBoard
+          slot={slot}
+          size="m"
+          cards={span * 2 * CARD_ROWS}
+          picked={picked}
+          onOpen={open ?? null}
+        />,
         st,
         open,
         span,
@@ -113,9 +147,7 @@ export function AreaCanvas({
         />
       ),
     })),
-    board("risk", "lens", <RiskMatrixLens area={area} product={product} />),
-    board("time", "lens", <TimelineLens area={area} product={product} />),
-    board("kinds", "lens", <KindLens area={area} />),
+    ...lenses,
     ...area.findings.map((f, i) => ({
       key: `finding:${i}`,
       span: 1,
@@ -139,7 +171,6 @@ export function AreaCanvas({
                     <li key={a.id}>
                       <button
                         type="button"
-                        className="kbb-hand"
                         data-step={step.area(a.id)}
                         onClick={(e) => onOpenArea(a.id, e.currentTarget)}
                       >
@@ -161,13 +192,12 @@ export function AreaCanvas({
 
   const headH = useHeight(28);
   const spans = items.map((i) => i.span);
-  const widest = Math.max(2, ...spans);
   const m = useMasonry(
     items.map((i) => i.key),
     s,
-    { top: headH.h, spans, cols: phone ? { min: 1, max: 1 } : { min: widest, max: widest + 2 } },
+    { top: headH.h, spans, cols: { min: Math.min(most, Math.max(...spans)), max: most } },
   );
-  useWorld(m.packed.W, m.packed.H);
+  useWorld(m.packed.W, m.packed.H, READABLE / s.colW);
   const headW = phone ? s.colW : Math.min(m.packed.W - 2 * s.margin, 2 * s.colW + s.colGap);
 
   return (
@@ -192,7 +222,7 @@ export function AreaCanvas({
             folded from {area.title}
           </p>
         ) : (
-          <AreaFacts area={area} />
+          <AreaFacts area={area} clamp={phone} />
         )}
       </header>
       {items.map((it) => {

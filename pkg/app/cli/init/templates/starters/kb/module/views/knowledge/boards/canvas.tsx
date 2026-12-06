@@ -1,6 +1,7 @@
 // The Boards canvas (SPEC-0145 US7, US11): a pan-and-zoom surface that fills its pane. The wheel
 // or a pinch zooms about the pointer, a drag pans, 0 fits, and a drag never lands as a click.
-// The board inside lays itself out for the frame (`useFrame`) and reports its size (`useWorld`).
+// Below PHONE wide it is a plain scrolling column instead, so a phone scrolls natively. The board
+// inside lays itself out for the frame (`useFrame`) and reports its size (`useWorld`).
 import {
   createContext,
   useCallback,
@@ -26,29 +27,37 @@ import {
 
 type Size = { w: number; h: number };
 
+/** A board's size, and the scale below which its text stops being readable. */
+type WorldSize = Size & { minK?: number };
+
 const Frame = createContext<Size>({ w: 0, h: 0 });
 
-const World = createContext<(s: Size) => void>(() => {});
+const World = createContext<(s: WorldSize) => void>(() => {});
 
 /** The canvas frame's size in screen pixels. */
 export const useFrame = () => useContext(Frame);
 
-/** Phone layouts start at this frame width and below. */
+/** Below this frame width the board is a phone's scrolling column. */
 export const PHONE = 640;
 
-/** The fit for a world in a frame, leaving room above for the path. */
+/** On screen, a column of boards is at least this wide when the board fits its frame's width. */
+export const READABLE = 280;
+
 /** Room the path takes at the top of the frame and the hints and gauge take at the bottom. */
 const HUD_TOP = 52,
   HUD_BOTTOM = 40;
-const fitOf = (world: Size, frame: Size) =>
-  fitCam(world.w, world.h, frame.w, frame.h - HUD_BOTTOM, 12, HUD_TOP);
+const fitOf = (world: WorldSize, frame: Size) =>
+  fitCam(world.w, world.h, frame.w, frame.h - HUD_BOTTOM, 12, HUD_TOP, world.minK);
 
-/** Tells the canvas the board's world size. */
-export function useWorld(W: number, H: number) {
+/** Zoomed in this far, claim chips are big enough on screen to show their titles. */
+const NEAR = 4;
+
+/** Tells the canvas the board's world size and the scale it stays readable at. */
+export function useWorld(W: number, H: number, minK = 0) {
   const set = useContext(World);
   useLayoutEffect(() => {
-    if (W > 0 && H > 0) set({ w: W, h: H });
-  }, [W, H, set]);
+    if (W > 0 && H > 0) set({ w: W, h: H, minK });
+  }, [W, H, minK, set]);
 }
 
 /** An element's height plus `gap`, measured; 0 until it is laid out. */
@@ -166,11 +175,12 @@ export function Canvas({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [frame, setFrame] = useState<Size>({ w: 0, h: 0 });
-  const [world, setWorld] = useState<Size>({ w: 0, h: 0 });
+  const [world, setWorld] = useState<WorldSize>({ w: 0, h: 0 });
   const [cam, setCam] = useState<Cam | null>(null);
   const touched = useRef(false);
-  const live = useRef({ cam, frame, world });
-  live.current = { cam, frame, world };
+  const native = frame.w > 0 && frame.w < PHONE;
+  const live = useRef({ cam, frame, world, native });
+  live.current = { cam, frame, world, native };
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -192,8 +202,9 @@ export function Canvas({
   useLayoutEffect(() => {
     if (!frame.w || !world.w) return;
 
-    if (!touched.current || !live.current.cam) setCam(fitOf(world, frame));
-  }, [frame.w, frame.h, world.w, world.h, resetKey]);
+    if (native) setCam({ k: 1, x: 0, y: 0 });
+    else if (!touched.current || !live.current.cam) setCam(fitOf(world, frame));
+  }, [frame.w, frame.h, world.w, world.h, world.minK, resetKey, native]);
 
   const fit = useCallback(() => {
     const { frame: f, world: w } = live.current;
@@ -229,7 +240,8 @@ export function Canvas({
     if (!el) return;
 
     const onWheel = (e: WheelEvent) => {
-      if (e.target instanceof Element && e.target.closest(".kbb-detail")) return;
+      if (live.current.native || (e.target instanceof Element && e.target.closest(".kbb-detail")))
+        return;
       e.preventDefault();
       const r = el.getBoundingClientRect();
       const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
@@ -275,12 +287,13 @@ export function Canvas({
     <div
       ref={box}
       className="kbb-stage"
+      data-native={native || undefined}
       tabIndex={0}
       role="region"
       aria-roledescription="canvas"
       aria-label={label}
       onKeyDown={(e: KeyboardEvent) => {
-        if (e.target !== e.currentTarget) return;
+        if (e.target !== e.currentTarget || native) return;
         const step = 80;
 
         if (e.key === "+" || e.key === "=") zoomBy(1.4);
@@ -297,6 +310,7 @@ export function Canvas({
         suppress.current = false;
 
         if (
+          native ||
           e.button !== 0 ||
           (e.target instanceof Element && e.target.closest(".kbb-detail, .kbb-hud"))
         )
@@ -351,8 +365,9 @@ export function Canvas({
       }}
       onDoubleClick={(e) => {
         if (
-          e.target instanceof Element &&
-          e.target.closest("[data-step], [data-pick], button, a, .kbb-detail, .kbb-hud")
+          native ||
+          (e.target instanceof Element &&
+            e.target.closest("[data-step], [data-pick], button, a, .kbb-detail, .kbb-hud"))
         )
           return;
         onStepOut?.();
@@ -360,15 +375,19 @@ export function Canvas({
     >
       <Frame.Provider value={frame}>
         <World.Provider value={setWorld}>
-          <div
-            className="kbb-world"
-            style={{
-              width: world.w || undefined,
-              transform: cam ? `translate(${cam.x}px, ${cam.y}px) scale(${cam.k})` : undefined,
-              visibility: cam ? "visible" : "hidden",
-            }}
-          >
-            {frame.w > 0 && children}
+          <div className="kbb-scroll">
+            <div
+              className="kbb-world"
+              data-near={(cam && cam.k >= NEAR) || undefined}
+              style={{
+                width: world.w || undefined,
+                transform:
+                  cam && !native ? `translate(${cam.x}px, ${cam.y}px) scale(${cam.k})` : undefined,
+                visibility: cam ? "visible" : "hidden",
+              }}
+            >
+              {frame.w > 0 && children}
+            </div>
           </div>
         </World.Provider>
         {overlay?.(zoom)}

@@ -30,15 +30,47 @@ export function format(day: number, options: Intl.DateTimeFormatOptions): string
 /** Days `[start, end)`. */
 export type Span = { start: number; end: number };
 
-export type DatedSource = SourceVM & { day: number };
+/** A source with a readable date, and its claims per top-level area. */
+export type DatedSource = SourceVM & { day: number; roots: Record<string, number> };
+
+/** Each area's top-level ancestor, itself at top level. */
+export function rootIndex(areas: AreaVM[]): Map<string, string> {
+  const parent = new Map(areas.map((a) => [a.id, a.parentId])),
+    out = new Map<string, string>();
+
+  for (const a of areas) {
+    let at = a.id;
+
+    for (let up = parent.get(at); up; up = parent.get(at)) at = up;
+    out.set(a.id, at);
+  }
+
+  return out;
+}
+
+/** Claims per top-level area: by home area when the outline gives it, so each claim counts once,
+ * else the top-level areas' own (overlapping) memberships. */
+function perRoot(s: SourceVM, rootOf: Map<string, string>): Record<string, number> {
+  const out: Record<string, number> = {};
+
+  for (const [id, n] of Object.entries(s.byHome ?? s.byArea)) {
+    const root = rootOf.get(id) ?? id;
+
+    if (s.byHome || root === id) out[root] = (out[root] ?? 0) + n;
+  }
+
+  return out;
+}
 
 /** Sources with a readable date, oldest first, biggest first within a day. */
-export function datedSources(sources: SourceVM[]): DatedSource[] {
+export function datedSources(sources: SourceVM[], areas: AreaVM[] = []): DatedSource[] {
+  const rootOf = rootIndex(areas);
+
   return sources
     .flatMap((s) => {
       const day = dayOf(s.date);
 
-      return Number.isFinite(day) ? [{ ...s, day }] : [];
+      return Number.isFinite(day) ? [{ ...s, day, roots: perRoot(s, rootOf) }] : [];
     })
     .sort((a, b) => a.day - b.day || b.claims - a.claims || (a.id < b.id ? -1 : 1));
 }
@@ -61,7 +93,7 @@ export function kbSpan(outline: VaultOutline, sources: DatedSource[]): Span | nu
   const first = sources[0]?.day,
     last = sources.at(-1)?.day;
 
-  // A month with sources puts all its claims on their days (see areaDaily), so the river can
+  // A month with sources puts all its claims on their days (see rootDaily), so the river can
   // start and end a few days around the first and last source instead of at month edges.
   if (first !== undefined && first < addMonths(start, 1)) start = Math.max(start, first - 3);
 
@@ -125,29 +157,23 @@ export function bandColors(ids: string[]): Map<string, number> {
   return slots;
 }
 
-/** Each area's claims per day. A claim sits on its source's recorded date (`dated`, the area's
- * claims from dated sources per day), since a KB is often ingested long after the meetings it
- * records; only the rest fall back to their creation week (else month), spread evenly. */
-function areaDaily(area: AreaVM, span: Span, dated: Float64Array | undefined): Float64Array {
+/** A top-level area's claims per day. A claim sits on its source's recorded date (`dated`, per
+ * day), since a KB is often ingested long after the meetings it records; only the rest fall back to
+ * their creation week (else month), spread evenly. */
+function rootDaily(
+  total: number,
+  bins: [number, number, number][],
+  span: Span,
+  dated: Float64Array | undefined,
+): Float64Array {
   const n = span.end - span.start,
     out = dated ? Float64Array.from(dated) : new Float64Array(n);
 
   const placed = out.reduce((a, b) => a + b, 0),
-    rest = Math.max(0, area.stats.members - placed);
+    rest = Math.max(0, total - placed),
+    binned = bins.reduce((t, [, , count]) => t + count, 0);
 
-  if (!rest) return out;
-
-  const bins = area.stats.perWeek?.length
-    ? area.stats.perWeek.map((w) => [dayOf(w.week), dayOf(w.week) + 7, w.count])
-    : area.stats.perMonth.map((m) => {
-        const start = dayOf(`${m.month}-01`);
-
-        return [start, addMonths(start, 1), m.count];
-      });
-
-  const binned = bins.reduce((t, [, , count]) => t + count, 0);
-
-  if (!binned) return out;
+  if (!rest || !binned) return out;
 
   for (const [start, end, count] of bins) {
     const a = Math.max(0, start - span.start),
@@ -161,16 +187,58 @@ function areaDaily(area: AreaVM, span: Span, dated: Float64Array | undefined): F
   return out;
 }
 
-/** Bands for the river, bottom of the stack first: the area that formed earliest is bedrock. */
+/** Each top-level area's claims and their creation weeks (else months): every claim once, in its
+ * home area's top-level ancestor, when the outline gives home counts; else the area's own
+ * memberships, which overlap. */
+function rootTotals(areas: AreaVM[]) {
+  const rootOf = rootIndex(areas),
+    homed = areas.some((a) => a.stats.home !== undefined),
+    out = new Map<string, { total: number; bins: Map<number, [number, number, number]> }>();
+
+  for (const a of areas) {
+    if (!homed && a.parentId !== null) continue;
+    const root = rootOf.get(a.id)!;
+    let t = out.get(root);
+
+    if (!t) out.set(root, (t = { total: 0, bins: new Map() }));
+    t.total += homed ? (a.stats.home ?? 0) : a.stats.members;
+
+    const weeks = homed ? a.stats.homePerWeek : a.stats.perWeek,
+      bins = weeks?.length
+        ? weeks.map((w): [number, number, number] => [dayOf(w.week), dayOf(w.week) + 7, w.count])
+        : homed
+          ? []
+          : a.stats.perMonth.map((m): [number, number, number] => {
+              const start = dayOf(`${m.month}-01`);
+
+              return [start, addMonths(start, 1), m.count];
+            });
+
+    for (const [start, end, count] of bins) {
+      const bin = t.bins.get(start);
+
+      if (bin) bin[2] += count;
+      else t.bins.set(start, [start, end, count]);
+    }
+  }
+
+  return out;
+}
+
+/** Bands for the river, bottom of the stack first: the area that formed earliest is bedrock. Each
+ * claim is drawn once, so the bands add up to the KB's filed claims. */
 export function buildBands(
   outline: VaultOutline,
   sources: DatedSource[],
   span: Span,
   expanded: boolean,
 ): Band[] {
+  const totals = rootTotals(outline.areas),
+    size = (a: AreaVM) => totals.get(a.id)?.total ?? 0;
+
   const top = outline.areas
     .filter((a) => a.parentId === null)
-    .sort((a, b) => b.stats.members - a.stats.members || (a.id < b.id ? -1 : 1));
+    .sort((a, b) => size(b) - size(a) || (a.id < b.id ? -1 : 1));
 
   const limit = expanded ? SHOWN_EXPANDED : SHOWN;
 
@@ -187,7 +255,7 @@ export function buildBands(
 
     if (i < 0 || i >= n) continue;
 
-    for (const [id, count] of Object.entries(s.byArea)) {
+    for (const [id, count] of Object.entries(s.roots)) {
       let w = dated.get(id);
 
       if (!w) dated.set(id, (w = new Float64Array(n)));
@@ -210,7 +278,8 @@ export function buildBands(
     const daily = new Float64Array(n);
 
     for (const a of areas) {
-      const d = areaDaily(a, span, dated.get(a.id));
+      const t = totals.get(a.id),
+        d = rootDaily(t?.total ?? 0, [...(t?.bins.values() ?? [])], span, dated.get(a.id));
 
       for (let i = 0; i < n; i++) daily[i] += d[i];
     }
@@ -226,6 +295,21 @@ export function buildBands(
   const median = (b: Band) => b.cum.findIndex((v) => v >= b.cum[n - 1] / 2);
 
   return bands.sort((a, b) => median(a) - median(b) || (a.key < b.key ? -1 : 1));
+}
+
+/** The first and last days the bands gain claims, which the span pads around. */
+export function dataDays(bands: Band[], span: Span): Span {
+  const n = span.end - span.start,
+    any = (i: number) => bands.some((b) => b.daily[i] > 1e-9);
+
+  let first = 0,
+    last = n - 1;
+
+  while (first < n - 1 && !any(first)) first++;
+
+  while (last > first && !any(last)) last--;
+
+  return { start: span.start + first, end: span.start + last + 1 };
 }
 
 export type Layer = { band: Band; y0: number[]; y1: number[] };
@@ -310,7 +394,7 @@ export function slices(
 
     if (at <= stack.base) continue;
 
-    for (const [id, n] of Object.entries(s.byArea)) {
+    for (const [id, n] of Object.entries(s.roots)) {
       const key = bandOf.get(id);
 
       if (!key) continue;

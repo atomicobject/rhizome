@@ -2,16 +2,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  glyphOf,
+  highways,
+  isOpen,
+  placeClaims,
+} from "../../templates/starters/kb/module/views/knowledge/atlas/claims.ts";
+import {
   centroid,
   inside,
   polyArea,
+  shareWeights,
   voronoi,
 } from "../../templates/starters/kb/module/views/knowledge/atlas/geometry.ts";
 import {
+  PLAN,
   SHEET,
   UNMAPPED,
   buildAtlas,
   displayHome,
+  planRings,
+  sheetFor,
 } from "../../templates/starters/kb/module/views/knowledge/atlas/layout.ts";
 import {
   MAX_MARKS,
@@ -131,23 +141,230 @@ test("voronoi cells partition the sheet and hold their sites", () => {
   cells.forEach((c, i) => assert.ok(inside(c, sites[i])));
 });
 
-test("layout is deterministic and claim counts never move a place", () => {
+/** Each region's island still covers the spot it held: claims move borders, not places. */
+const stayPut = (before, after) => {
+  for (const t of before.territories.filter((x) => x.depth === 0 && x.id !== UNMAPPED))
+    assert.ok(inside(after.byId.get(t.id).coast.pts, t.label), `${t.id} left its spot`);
+};
+
+test("layout is deterministic and more claims only move borders", () => {
   const a = buildAtlas(outline());
   const b = buildAtlas(outline());
   assert.equal(positions(a), positions(b));
-  const grown = buildAtlas(outline(60, (i) => ((i * 37) % 300) * 5 + 40));
-  assert.equal(positions(grown), positions(a));
+  stayPut(a, buildAtlas(outline(60, (i) => ((i * 37) % 300) * 5 + 40)));
 });
 
-test("adding a concept does not move any region's coast", () => {
+test("adding a concept leaves every region in its spot", () => {
   const before = buildAtlas(outline(60));
   const o = outline(60);
   o.concepts.push(concept("zz-new", 50, ["south"]));
   o.areas.find((x) => x.id === "areas/south.md").conceptIds.push("concepts/zz-new.md");
-  const after = buildAtlas(o);
-  for (const t of before.territories.filter((x) => x.depth === 0 && x.id !== UNMAPPED)) {
-    assert.deepEqual(after.byId.get(t.id).label, t.label, t.id);
+  stayPut(before, buildAtlas(o));
+});
+
+test("power weights pull each site toward its share of the ground, never off its own cell", () => {
+  const box = [
+    [0, 0],
+    [100, 0],
+    [100, 60],
+    [0, 60],
+  ];
+  const share = [1, 2, 3, 4];
+  const off = (cells) =>
+    cells.reduce((s, c, i) => s + Math.abs(polyArea(c) - (share[i] / 10) * 6000), 0);
+  for (const sites of [
+    [
+      [15, 15],
+      [80, 15],
+      [80, 48],
+      [20, 45],
+    ],
+    [
+      [20, 15],
+      [75, 20],
+      [55, 45],
+      [25, 45],
+    ],
+  ]) {
+    const cells = voronoi(sites, box, shareWeights(sites, share, box));
+    cells.forEach((c, i) => assert.ok(inside(c, sites[i]), `site ${i} keeps its cell`));
+    assert.ok(off(cells) < 0.5 * off(voronoi(sites, box)), `${off(cells)} off its shares`);
   }
+});
+
+test("regions take ground by what they hold, and a capital district keeps the region's own", () => {
+  const big = area("big", null, [], { stats: stats(600) }),
+    small = area("small", null, [], { stats: stats(150) }),
+    other = area("other", null, [], { stats: stats(150) });
+  const sized = buildAtlas({ ...outline(0), areas: [big, small, other], concepts: [] });
+  const cell = (id) => polyArea(sized.byId.get(`areas/${id}.md`).cell);
+  assert.ok(cell("big") > 2.5 * cell("small"), `${cell("big")} vs ${cell("small")}`);
+
+  // 240 claims filed in the parent alone, 60 in a child that all stand in its one city.
+  const parent = area("parent", null, [], { stats: stats(300), childIds: ["areas/child.md"] });
+  const child = area("child", "parent", ["k"], { depth: 1, stats: stats(60) });
+  const split = buildAtlas({
+    ...outline(0),
+    areas: [parent, child],
+    concepts: [concept("k", 60, ["child"])],
+  });
+  const own = polyArea(split.byId.get("areas/parent.md").own);
+  const kid = polyArea(split.byId.get("areas/child.md").cell);
+  assert.ok(own > 2 * kid, `capital ${own} vs child ${kid}`);
+});
+
+test("the sheet follows the frame's shape and keeps its area", () => {
+  assert.deepEqual(sheetFor(1.6), SHEET);
+  for (const a of [0.3, 0.62, 0.8, 1.1, 1.6, 4]) {
+    const s = sheetFor(a);
+    assert.ok(Math.abs(s.w * s.h - SHEET.w * SHEET.h) < SHEET.w * SHEET.h * 0.01, `aspect ${a}`);
+  }
+  assert.ok(sheetFor(0.55).h > sheetFor(0.55).w, "a phone gets an upright sheet");
+  const tall = buildAtlas(outline(), 0.6);
+  assert.ok(tall.sheet.h > tall.sheet.w);
+  assert.ok(tall.bounds.y1 - tall.bounds.y0 > tall.bounds.x1 - tall.bounds.x0);
+});
+
+test("a city's rings hold its claims, and more claims never shrink it", () => {
+  let last = 0;
+  for (const n of [0, 1, 5, 40, 200, 1000]) {
+    const { rings, R } = planRings(n);
+    let cap = 0;
+    for (let j = 0; j < rings; j++)
+      cap += Math.floor((2 * Math.PI * (PLAN.r0 + j * PLAN.dr)) / PLAN.ds);
+    assert.ok(cap >= n, `${n} claims fit in ${rings} rings`);
+    assert.ok(R >= last, `R grows with n`);
+    last = R;
+  }
+});
+
+const dot = (path, extra = {}) => ({
+  path,
+  title: path,
+  kind: "fact",
+  confidence: "validated",
+  createdAt: "2026-10-01",
+  sensitivity: null,
+  status: null,
+  sourceId: null,
+  conceptIds: [],
+  tags: [],
+  products: [],
+  areaIds: [],
+  homeId: null,
+  ...extra,
+});
+
+/** For each city, claims that name it; for each leaf, claims out in its countryside. */
+function dotsFor(atlas, perCity = 6, perLeaf = 9) {
+  const out = [];
+  for (const c of atlas.cities)
+    for (let i = 0; i < perCity; i++)
+      out.push(
+        dot(`claims/${c.id}-${i}.md`, {
+          kind: ["fact", "risk", "decision", "question", "need", "rule"][i % 6],
+          conceptIds: [c.id],
+          homeId: c.homeId,
+        }),
+      );
+  for (const t of atlas.territories.filter((x) => x.id !== UNMAPPED && !x.childIds.length))
+    for (let i = 0; i < perLeaf; i++)
+      out.push(dot(`claims/${t.id}-land-${i}.md`, { kind: i % 2 ? "risk" : "fact", homeId: t.id }));
+  return out;
+}
+
+test("every claim is one mark, in its city's rings or on its area's land", () => {
+  const atlas = buildAtlas(outline(40));
+  const dots = dotsFor(atlas);
+  const street = placeClaims(atlas, dots);
+  assert.equal(street.marks.length, dots.length);
+  assert.equal(new Set(street.marks.map((m) => m.dot.path)).size, dots.length);
+  for (const m of street.marks) {
+    if (m.cityId) {
+      const c = atlas.cityById.get(m.cityId);
+      assert.ok(Math.hypot(m.x - c.x, m.y - c.y) <= c.R, `${m.dot.path} inside ${c.id}`);
+      continue;
+    }
+    const t = atlas.byId.get(m.areaId);
+    assert.ok(
+      inside(t.own.length >= 3 ? t.own : t.cell, [m.x, m.y]),
+      `${m.dot.path} on its ground`,
+    );
+    assert.ok(inside(atlas.byId.get(t.regionId).coast.pts, [m.x, m.y]), `${m.dot.path} on land`);
+  }
+  const at = new Set(street.marks.map((m) => `${Math.round(m.x)},${Math.round(m.y)}`));
+  assert.ok(at.size > dots.length * 0.95, "marks do not pile up");
+
+  // A new claim out in the country rarely moves anyone else.
+  const leaf = atlas.territories.find((t) => t.id !== UNMAPPED && !t.childIds.length);
+  const more = placeClaims(atlas, [...dots, dot("claims/zz-new.md", { homeId: leaf.id })]);
+  const was = new Map(street.marks.map((m) => [m.dot.path, `${m.x},${m.y}`]));
+  const moved = more.marks.filter(
+    (m) => was.has(m.dot.path) && was.get(m.dot.path) !== `${m.x},${m.y}`,
+  );
+  assert.ok(moved.length <= 2, `${moved.length} claims moved`);
+
+  // A claim naming two cities is a road between them.
+  const [p, q] = atlas.cities;
+  const both = placeClaims(atlas, [dot("claims/both.md", { conceptIds: [p.id, q.id] })]);
+  assert.equal(both.marks.length, 1);
+  assert.deepEqual(
+    both.roads.map((r) => [r.a, r.b, r.w]),
+    [[p.id, q.id].sort().concat([1])].map(([a, b, w]) => [a, b, w]),
+  );
+});
+
+test("claims take their kind's symbol, and a risk counts whether or not it is open", () => {
+  assert.equal(glyphOf("fact"), "works");
+  assert.equal(glyphOf("component"), "works");
+  assert.equal(glyphOf("rule"), "fort");
+  assert.equal(glyphOf("question"), "crossroads");
+  assert.equal(glyphOf("goal"), "prospect");
+  assert.equal(glyphOf("risk"), "hazard");
+  assert.equal(glyphOf("something-new"), "other");
+  assert.equal(glyphOf(null), "other");
+  assert.ok(isOpen({ status: null }));
+  assert.ok(isOpen({ status: "open" }));
+  assert.ok(!isOpen({ status: "Mitigated" }));
+  assert.ok(!isOpen({ status: "resolved" }));
+});
+
+test("highways join regions that share members, strongest first and a few per region", () => {
+  const o = outline(60);
+  const rel = (from, to, shared) =>
+    o.areas.find((a) => a.id === `areas/${from}.md`).related.push({ id: `areas/${to}.md`, shared });
+  rel("north", "east", 40);
+  rel("north-0", "west", 35);
+  rel("centre", "west", 30);
+  rel("north-1", "centre", 20);
+  rel("north-2", "south", 18);
+  rel("south", "east", 5);
+  const atlas = buildAtlas(o);
+  const ways = highways(atlas, o);
+  const key = (w) =>
+    `${w.a.replace(/areas\/|\.md/g, "")}-${w.b.replace(/areas\/|\.md/g, "")}:${w.w}`;
+  // South–east is under a quarter of the strongest; north–south finds north at its three.
+  assert.deepEqual(ways.map(key), [
+    "east-north:40",
+    "north-west:35",
+    "centre-west:30",
+    "centre-north:20",
+  ]);
+  assert.equal(highways(atlas, o, 2).length, 2);
+  const capital = atlas.cities
+    .filter((c) => c.regionId === "areas/east.md")
+    .sort((x, y) => y.concept.members - x.concept.members)[0];
+  assert.deepEqual(ways[0].from, [capital.x, capital.y]);
+});
+
+test("an area with no summary is not written yet; unfiled claims get the uncharted island", () => {
+  const o = outline(12);
+  o.areas[0].summary = "Written.";
+  const atlas = buildAtlas(o);
+  assert.equal(atlas.byId.get(o.areas[0].id).unwritten, false);
+  assert.equal(atlas.byId.get(o.areas[1].id).unwritten, true);
+  assert.ok(!atlas.byId.has(UNMAPPED), "every concept here has an area");
+  assert.ok(buildAtlas({ ...o, unfiled: 5 }).byId.has(UNMAPPED));
 });
 
 test("a top-level pin is honoured and a child pin is not", () => {
@@ -259,6 +476,21 @@ test("labels never repeat a name and never overlap", () => {
     placed.map((p) => p.key),
     ["b"],
   );
+});
+
+test("a forced name takes the spot that covers least", () => {
+  const anchors = [
+    { dx: 0, dy: 0, h: "c", v: "m" },
+    { dx: 0, dy: 30, h: "c", v: "m" },
+  ];
+  const [placed] = placeLabels(
+    [{ key: "a", lines: ["Forced"], x: 100, y: 50, size: 13, rank: 0, force: true, anchors }],
+    [
+      { x0: 0, y0: 30, x1: 200, y1: 70 },
+      { x0: 0, y0: 85, x1: 90, y1: 95 },
+    ],
+  );
+  assert.ok(placed.y0 > 70, `placed at ${placed.y0}`);
 });
 
 test("quarters, ground, time lens and badge", () => {

@@ -5,15 +5,19 @@ import (
 	"encoding/json"
 	ontologytest "github.com/atomicobject/rhizome/internal/testkit/ontology"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
+	"io"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
+	"github.com/atomicobject/rhizome/pkg/vault/version"
 	"github.com/stretchr/testify/require"
 )
 
@@ -40,6 +44,45 @@ func TestOntologyQueryCommandRefreshesStaleStore(t *testing.T) {
 	rows := result.Data["project"].([]any)
 	require.Len(t, rows, 1)
 	require.Equal(t, "Updated Roadmap", rows[0].(map[string]any)["name"])
+}
+
+// A live runtime of this build that proves its projection current serves the
+// read's freshness, so the read skips its own publication. The stand-in owner
+// here vouches without applying the edit, which the read then does not see.
+// Any other answer leaves publication, and so the edit, to the read.
+func TestOntologyQueryCommandTrustsOnlyACurrentOwnerOfThisBuild(t *testing.T) {
+	executable, err := os.Executable()
+	require.NoError(t, err)
+	thisBuild := appruntime.BuildID(version.Version, executable)
+	for _, test := range []struct {
+		name, build, answer, want string
+	}{
+		{name: "current owner", build: thisBuild, answer: `{"current":true}`, want: "Roadmap Refresh"},
+		{name: "pending owner", build: thisBuild, answer: `{"current":false}`, want: "Updated Roadmap"},
+		{name: "another build", build: "another-build", answer: `{"current":true}`, want: "Updated Roadmap"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			vault := setupAgentTestVault(t, ontologyCommandFiles())
+			indexOntologyTestVault(t, vault.path)
+			attachFakeRuntimeBuild(t, vault.path, test.build, func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, appruntime.ProjectionSyncPath, r.URL.Path)
+				_, _ = io.WriteString(w, test.answer)
+			})
+			projectPath := filepath.Join(vault.path, "notes", "projects", "roadmap-refresh.md")
+			body, err := os.ReadFile(projectPath)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(projectPath, []byte(strings.Replace(string(body), "Roadmap Refresh", "Updated Roadmap", 1)), 0o644))
+
+			stdout, _, err := runRootCLI(t, vaultconfig.WithEnv(context.Background(), vault.env), []string{
+				"ontology", "query", "--vault", vault.name,
+				"--query", `{ project(path: "notes/projects/roadmap-refresh.md") { name } }`,
+			})
+			require.NoError(t, err, stdout)
+			var result ontologyquery.Result
+			require.NoError(t, json.Unmarshal([]byte(stdout), &result))
+			require.Equal(t, test.want, result.Data["project"].([]any)[0].(map[string]any)["name"])
+		})
+	}
 }
 
 func TestOntologyQueryCommandReportsRuntimeFailureAsJSON(t *testing.T) {

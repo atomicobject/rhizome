@@ -95,6 +95,8 @@ export function toVaultOutline(o: Outline): VaultOutline {
         decisionsPerWeek: Object.entries(a.decisionWeeks).map(([week, count]) => ({ week, count })),
         decisionsPerMonth: monthly(a.decisionWeeks),
         perWeek: Object.entries(a.weeks).map(([week, count]) => ({ week, count })),
+        home: a.home,
+        homePerWeek: Object.entries(a.homeWeeks).map(([week, count]) => ({ week, count })),
       },
       related: a.related.map((r) => ({ id: r.path, shared: r.shared })),
       tooBig: a.tooBig,
@@ -119,6 +121,7 @@ export function toVaultOutline(o: Outline): VaultOutline {
     date: isoDate(s.recordedDate) ?? isoDate(s.path.split("/").pop() ?? null),
     claims: s.claims,
     byArea: s.areas,
+    byHome: s.homes,
     decisions: s.kinds.decision ?? 0,
     risks: s.kinds.risk ?? 0,
   }));
@@ -245,12 +248,14 @@ export function useClaimDots(
             confidence: d.confidence,
             createdAt: d.createdAt,
             sensitivity: d.sensitivity,
+            status: d.status ?? null,
             sourceId: (d.provenanceSource && sources.get(d.provenanceSource)) ?? null,
             conceptIds: d.concepts,
             tags: d.tags,
             products: d.products,
             areaIds: [...m.areas].sort(),
             homeId: m.home,
+            contested: d.contested,
           };
         }),
       };

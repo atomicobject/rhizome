@@ -207,7 +207,7 @@ groupCounts(type: String!, by: [GroupKeyInput!]!, filters: [FieldFilterInput!], 
 
 enum GroupMode { EACH SET }
 enum DateBucket { DAY WEEK MONTH QUARTER }
-input GroupKeyInput { field: String!, mode: GroupMode = EACH, bucket: DateBucket, also: [String!], classes: [GroupClassInput!] }
+input GroupKeyInput { field: String!, mode: GroupMode = EACH, bucket: DateBucket, also: [String!], classes: [GroupClassInput!], firstClass: Boolean = false, required: Boolean = false }
 input GroupClassInput { label: String!, values: [String!]!, missing: Boolean = false }
 type GroupCount { values: [[String!]!]!, count: Int!, distinct: Int }
 type GroupCountResult { total: Int!, groups: [GroupCount!]!, truncated: Boolean! }
@@ -217,6 +217,8 @@ type GroupCountResult { total: Int!, groups: [GroupCount!]!, truncated: Boolean!
 - `bucket` MUST apply only to Date, DateTime, or String fields. It reads the leading `YYYY-MM-DD` of the text and returns the start of its DAY, ISO WEEK (Monday), MONTH, or QUARTER as `YYYY-MM-DD`; text that is not an ISO date counts as missing.
 - `also` MUST read more fields, each groupable like `field`, into the same key: a record's values are the union of all of them (such as its concepts and its tags). `bucket` MUST NOT combine with `also`.
 - `classes` MUST replace a record's values, after any `bucket`, with the sorted distinct labels of the classes holding any of them; a value in no class drops out, so a record with none counts as missing, and an empty list drops every value. A class with `missing: true` also holds records with no values for the key. Callers pass a hierarchy as classes (each label holding its own and its descendants' values) to count each node's distinct members in one key, and a scope as one class (such as a product plus the shared records with no products) so every in-scope record of a group lands in one group.
+- `firstClass: true` MUST keep only the label of the earliest class, in list order, that a record takes, so each record counts once (such as a display home: areas listed deepest first). It MUST return an error without `classes`.
+- `required: true` MUST drop a record with no value for the key, after `bucket` and `classes`, from the groups and from `total`, as a filter would (such as a scope key, so records outside the scope add no groups).
 - `values[i]` MUST hold `by[i]`'s value: one element, or an empty list when missing, in `EACH` mode, and the sorted distinct set in `SET` mode. `EACH` counts a record once per distinct value, across every combination of `EACH` keys. Blank values count as missing.
 - `distinct` MUST name one more key, read like a `by` key, whose distinct values across each group's records `GroupCount.distinct` counts (such as the sources behind each group's claims). Without it `distinct` MUST be null.
 - `total` MUST count distinct matching records. Groups MUST sort by `count` descending, then by values. At most `first` groups (1 to 10,000) return, and `truncated` reports that more existed.

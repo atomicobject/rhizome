@@ -3,42 +3,55 @@
 import { Fragment, type PointerEvent, type ReactNode } from "react";
 import { TINTS, UNMAPPED, type Atlas } from "./layout.ts";
 import { LEVELS } from "./lens.ts";
-import { CityMark, HazardMark, LinkMarkGlyph, QuarterGlyph, tuft } from "./symbols.tsx";
+import { ClaimGlyph, CityMark, HazardMark, LinkMarkGlyph, QuarterGlyph, tuft } from "./symbols.tsx";
 import { ZMAX, type Selection, type Xf } from "./view.ts";
 
 export type Crumb = { label: string; sel: Selection };
 
 export function Cartouche({
+  title,
+  sub,
   trail,
+  compact,
   onSelect,
 }: {
+  title: string;
+  sub: string;
   trail: Crumb[];
+  compact?: boolean;
   onSelect: (sel: Selection) => void;
 }) {
+  // A phone keeps the end of the trail: where you are and one step back.
+  const shown = compact ? trail.slice(-2) : trail;
+
   return (
-    <nav className="atlas-plate atlas-cartouche" aria-label="Where you are on the atlas">
-      {trail.map((c, i) => (
-        <Fragment key={`${i}:${c.label}`}>
-          {i > 0 && (
-            <span className="atlas-sep" aria-hidden="true">
-              ›
-            </span>
-          )}
-          {i === trail.length - 1 ? (
-            <b aria-current="location">{c.label}</b>
-          ) : (
-            <button type="button" onClick={() => onSelect(c.sel)}>
-              {c.label}
-            </button>
-          )}
-        </Fragment>
-      ))}
-    </nav>
+    <div className="atlas-plate atlas-cartouche">
+      <h2>{title}</h2>
+      <p className="atlas-cartouche-sub">{sub}</p>
+      <nav aria-label="Where you are on the atlas">
+        {shown.map((c, i) => (
+          <Fragment key={`${i}:${c.label}`}>
+            {i > 0 && (
+              <span className="atlas-sep" aria-hidden="true">
+                ›
+              </span>
+            )}
+            {i === shown.length - 1 ? (
+              <b aria-current="location">{c.label}</b>
+            ) : (
+              <button type="button" onClick={() => onSelect(c.sel)}>
+                {c.label}
+              </button>
+            )}
+          </Fragment>
+        ))}
+      </nav>
+    </div>
   );
 }
 
-const MW = 150,
-  MH = 94;
+const MW = 160,
+  MH = 100;
 
 /** Rail position for a zoom, 1 at World and 0 at Street: the levels sit evenly spaced so their
  * names never crowd, with log-scale travel between them. */
@@ -60,6 +73,9 @@ export function Inset({
   k0,
   w,
   h,
+  compact,
+  keyOpen,
+  onKey,
   onPan,
   onAltitude,
 }: {
@@ -68,6 +84,10 @@ export function Inset({
   k0: number;
   w: number;
   h: number;
+  /** Phone width: zoom buttons and the key only. */
+  compact: boolean;
+  keyOpen: boolean;
+  onKey: () => void;
   onPan: (x: number, y: number) => void;
   onAltitude: (z: number) => void;
 }) {
@@ -93,6 +113,39 @@ export function Inset({
   LEVELS.forEach((l, i) => {
     if (z >= l.z * 0.8) on = i;
   });
+
+  const keyButton = (
+    <button type="button" className="atlas-keybtn" aria-pressed={keyOpen} onClick={onKey}>
+      Key
+    </button>
+  );
+
+  if (compact)
+    return (
+      <div
+        className="atlas-plate atlas-inset atlas-inset-compact"
+        role="group"
+        aria-label="Altitude"
+      >
+        <button
+          type="button"
+          className="atlas-zoom"
+          aria-label="Zoom in"
+          onClick={() => onAltitude(Math.min(ZMAX, z * 1.8))}
+        >
+          +
+        </button>
+        <button
+          type="button"
+          className="atlas-zoom"
+          aria-label="Zoom out"
+          onClick={() => onAltitude(Math.max(0.8, z / 1.8))}
+        >
+          −
+        </button>
+        {keyButton}
+      </div>
+    );
 
   return (
     <div className="atlas-plate atlas-inset">
@@ -148,6 +201,9 @@ export function Inset({
         >
           +
         </button>
+        <span className="atlas-alt-cap" aria-hidden="true">
+          Altitude
+        </span>
         <div className="atlas-rail">
           {LEVELS.map((l, i) => (
             <button
@@ -176,6 +232,7 @@ export function Inset({
           −
         </button>
       </div>
+      {keyButton}
     </div>
   );
 }
@@ -188,9 +245,19 @@ function Swatch({ children }: { children: ReactNode }) {
   );
 }
 
-/** The key, drawn with the map's own symbols. */
-export function Legend() {
-  const items: [string, string, ReactNode][] = [
+type Key = [string, string, ReactNode];
+
+/** The key, drawn with the map's own symbols. `street` says whether claims draw one by one
+ * (their glyphs) or grouped (quarter glyphs and counted hazards). */
+export function Legend({
+  street,
+  onClose,
+}: {
+  street: boolean;
+  /** Without it the key is drawn in place (the field guide), not as a plate on the map. */
+  onClose?: () => void;
+}) {
+  const ground: Key[] = [
     [
       "Solid",
       "validated",
@@ -220,25 +287,111 @@ export function Legend() {
         <circle cx={13} cy={9} r={8} fill="url(#atlas-fog)" />
       </g>,
     ],
-    ["Capital", "most claims", <CityMark key="c1" x={13} y={9} s={5} cls={1} />],
-    ["City", "concept", <CityMark key="c2" x={13} y={9} s={5} cls={2} />],
-    ["Town", "fewer claims", <CityMark key="c3" x={13} y={9} s={4} cls={3} />],
-    ["Also here", "homed elsewhere", <LinkMarkGlyph key="l" x={13} y={9} />],
-    ["Hazard", "open risks, counted", <HazardMark key="h" x={13} y={10} count={1} label={false} />],
-    ["Known", "facts, rules", <QuarterGlyph key="k" x={13} y={9} s={4.5} id="known" />],
-    ["Decided", "decisions", <QuarterGlyph key="d" x={13} y={11} s={4} id="decided" />],
-    ["Wanted", "needs, goals", <QuarterGlyph key="w" x={13} y={9} s={5} id="wanted" />],
-    ["Open", "questions", <QuarterGlyph key="o" x={13} y={9} s={6} id="open" />],
+    [
+      "Uncharted",
+      "not written yet",
+      <rect
+        key="u"
+        x={3}
+        y={3}
+        width={20}
+        height={12}
+        rx={5}
+        fill="var(--atlas-land)"
+        fillOpacity={0.5}
+        stroke="var(--atlas-ink)"
+        strokeDasharray="3 2"
+      />,
+    ],
   ];
 
+  const places: Key[] = [
+    ["Capital", "most claims", <CityMark key="c1" x={13} y={9} s={5} cls={1} />],
+    ["City", "concept", <CityMark key="c2" x={13} y={9} s={5} cls={2} />],
+    ["Also here", "homed elsewhere", <LinkMarkGlyph key="l" x={13} y={9} />],
+  ];
+
+  const claims: Key[] = street
+    ? [
+        ["Works", "facts", <ClaimGlyph key="w" g="works" x={13} y={9} s={4} />],
+        ["Fort", "rules", <ClaimGlyph key="f" g="fort" x={13} y={9} s={4.5} />],
+        ["Flag", "decisions", <ClaimGlyph key="d" g="flag" x={12} y={10} s={5} />],
+        ["Prospect", "needs, goals", <ClaimGlyph key="p" g="prospect" x={13} y={9} s={5} />],
+        [
+          "Belief",
+          "hypotheses",
+          <ClaimGlyph key="b" g="belief" x={13} y={9} s={4.5} conf="hypothesis" />,
+        ],
+        ["Hazard", "risk", <ClaimGlyph key="h" g="hazard" x={13} y={10} s={4.5} />],
+        ["Crossroads", "open question", <ClaimGlyph key="x" g="crossroads" x={13} y={9} s={4.5} />],
+      ]
+    : [
+        ["Known", "facts, rules", <QuarterGlyph key="k" x={13} y={9} s={4.5} id="known" />],
+        ["Decided", "decisions", <QuarterGlyph key="d" x={13} y={11} s={4} id="decided" />],
+        ["Wanted", "needs, goals", <QuarterGlyph key="w" x={13} y={9} s={5} id="wanted" />],
+        ["Open", "questions", <QuarterGlyph key="o" x={13} y={9} s={6} id="open" />],
+        [
+          "Hazard",
+          "open risks, counted",
+          <HazardMark key="h" x={13} y={10} count={1} label={false} />,
+        ],
+      ];
+
+  const roads: Key[] = [
+    [
+      "Highway",
+      "areas sharing claims",
+      <g key="hw" fill="none">
+        <path d="M2,9H24" className="atlas-highway-case" strokeWidth={3.4} />
+        <path d="M2,9H24" className="atlas-highway" strokeWidth={1.7} />
+      </g>,
+    ],
+    ...(street
+      ? ([
+          [
+            "Road",
+            "shared claims, on selection",
+            <path key="r" d="M2,9H24" className="atlas-road" strokeWidth={1.4} fill="none" />,
+          ],
+        ] as Key[])
+      : []),
+  ];
+
+  const row = (title: string, items: Key[]) => (
+    <div key={title} className="atlas-keyrow">
+      <span className="atlas-keyhead">{title}</span>
+      <div className="atlas-keyitems">
+        {items.map(([name, note, glyph]) => (
+          <span key={name} className="atlas-key">
+            <Swatch>{glyph}</Swatch>
+            {name} <em>{note}</em>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+
+  if (!onClose)
+    return (
+      <div className="atlas-keygrid atlas-keygrid-inline" role="group" aria-label="Legend">
+        {row("Ground", ground)}
+        {row("Places", places)}
+        {row(street ? "Claims" : "Quarters", claims)}
+        {row("Roads", roads)}
+      </div>
+    );
+
   return (
-    <div className="atlas-plate atlas-legend" aria-label="Legend">
-      {items.map(([name, note, glyph]) => (
-        <span key={name} className="atlas-key">
-          <Swatch>{glyph}</Swatch>
-          {name} <em>{note}</em>
-        </span>
-      ))}
+    <div className="atlas-plate atlas-legend" role="group" aria-label="Legend">
+      <button type="button" className="atlas-close" aria-label="Hide the key" onClick={onClose}>
+        ×
+      </button>
+      <div className="atlas-keygrid">
+        {row("Ground", ground)}
+        {row("Places", places)}
+        {row(street ? "Claims" : "Quarters", claims)}
+        {row("Roads", roads)}
+      </div>
     </div>
   );
 }

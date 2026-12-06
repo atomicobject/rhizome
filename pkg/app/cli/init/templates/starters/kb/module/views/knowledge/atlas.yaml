@@ -14,3 +14,5 @@ params:
   - { name: concept, kind: string }
   - { name: from, kind: string }
   - { name: to, kind: string }
+  - { name: claim, kind: string }
+  - { name: dots, kind: string }

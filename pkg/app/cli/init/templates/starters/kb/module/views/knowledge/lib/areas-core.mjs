@@ -35,16 +35,19 @@ export const GROUP_MAX = 10000;
 /** Area keys: a record's concepts and tags, replaced by the labels of the areas holding them
  * (EACH, so a record counts once in every area containing it; none for an unfiled record).
  * `$areas` labels each area with its own and its descendants' concepts and domains, `$direct`
- * with its own only, `$tops` the top-level areas with theirs and all their descendants'. */
+ * with its own only, `$tops` the top-level areas with theirs and all their descendants'.
+ * `HOME` keeps one area per record, its home (`membership`): `$homes` lists the areas with their
+ * own concepts and domains, deepest first, and `firstClass` keeps the first that matches. */
 export const AREA = { field: 'memberConcepts', also: ['tags'], classes: '$areas' };
 export const DIRECT = { ...AREA, classes: '$direct' };
 export const TOP = { ...AREA, classes: '$tops' };
+export const HOME = { ...AREA, classes: '$homes', firstClass: true };
 
 /** One `groupCounts` call as GraphQL text (an aliased root, so calls batch in one request).
  * `classes` is GraphQL text, normally a variable from `areaVariables`. `distinct` counts a
  * key's distinct values per group. */
 export function groupCountsCall(alias, keys, { filters = [], first = GROUP_MAX, distinct = null } = {}) {
-  const key = (k) => `{field: ${JSON.stringify(k.field)}${k.mode ? `, mode: ${k.mode}` : ''}${k.bucket ? `, bucket: ${k.bucket}` : ''}${k.also ? `, also: ${JSON.stringify(k.also)}` : ''}${k.classes ? `, classes: ${k.classes}` : ''}}`;
+  const key = (k) => `{field: ${JSON.stringify(k.field)}${k.mode ? `, mode: ${k.mode}` : ''}${k.bucket ? `, bucket: ${k.bucket}` : ''}${k.also ? `, also: ${JSON.stringify(k.also)}` : ''}${k.classes ? `, classes: ${k.classes}` : ''}${k.firstClass ? ', firstClass: true' : ''}${k.required ? ', required: true' : ''}}`;
   const filter = (f) => `{field: ${JSON.stringify(f.field)}, op: ${f.op}, ${f.values ? `values: ${JSON.stringify(f.values)}` : `value: ${JSON.stringify(f.value)}`}}`;
   const by = keys.map(key).join(', ');
   const where = filters.length ? `, filters: [${filters.map(filter).join(', ')}]` : '';
@@ -66,7 +69,9 @@ export function areaVariables(tree) {
   });
   const all = [...tree.byPath.keys()].sort();
   const closure = (p) => [p, ...tree.descendants(p)];
-  return { areas: classes(all, closure), direct: classes(all, (p) => [p]), tops: classes(tree.roots, closure) };
+  // membership's home order: deepest first, then by id.
+  const homes = [...all].sort((p, q) => tree.depth.get(q) - tree.depth.get(p) || (idOf(tree, p) < idOf(tree, q) ? -1 : idOf(tree, p) > idOf(tree, q) ? 1 : 0));
+  return { areas: classes(all, closure), direct: classes(all, (p) => [p]), tops: classes(tree.roots, closure), homes: classes(homes, (p) => [p]) };
 }
 
 /** One request from aliased calls, declaring the area class variables the calls name. */
@@ -77,9 +82,10 @@ export function groupCountsQuery(calls, variables) {
 }
 
 /** A product scope's last key: a record in the scope (one naming the product, or a shared
- * one with no products) takes the product as its value, and any other record none. Every
- * in-scope record of a group lands in one group, so a group's distinct count stays exact. */
-export const productKey = (product) => ({ field: 'products', classes: `[{label: ${JSON.stringify(product)}, values: [${JSON.stringify(product)}], missing: true}]` });
+ * one with no products) takes the product as its value, and `required` drops any other
+ * record, as a filter would. Every in-scope record of a group lands in one group, so a
+ * group's distinct count stays exact and a scope adds no groups. */
+export const productKey = (product) => ({ field: 'products', classes: `[{label: ${JSON.stringify(product)}, values: [${JSON.stringify(product)}], missing: true}]`, required: true });
 
 /** `keys` with the product scope's key last, when there is a scope. */
 export const scopedKeys = (keys, product) => (product ? [...keys, productKey(product)] : keys);
@@ -110,7 +116,7 @@ export function outlineCalls(areas, { bucket = 'MONTH', product = '' } = {}) {
 }
 
 /** Whether a group from a product-scoped call is in the scope (its last key, `productKey`,
- * holds the product). */
+ * holds the product); the server already drops the rest. */
 export function inProduct(group, product) {
   return !product || (group.values[group.values.length - 1] ?? []).includes(product);
 }

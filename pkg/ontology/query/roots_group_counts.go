@@ -30,13 +30,15 @@ func groupCountsSDL() string {
 """DAY, Monday-start ISO WEEK, MONTH, or QUARTER; a bucket value is the bucket's start date, YYYY-MM-DD."""
 enum DateBucket { DAY WEEK MONTH QUARTER }
 
-"""One grouping key: an indexed scalar or list field, an @link field (resolved target note path), a note-scoped @neighbors relation (neighbor note path), or the builtin tags (native note tags). EACH counts a record once per value; SET keys a record by its sorted set of values. bucket truncates date text to the bucket start. also reads more fields into the same values (a union, such as a record's concepts and its tags). classes then replace the values with the labels of the classes that hold them; values in no class drop out."""
+"""One grouping key: an indexed scalar or list field, an @link field (resolved target note path), a note-scoped @neighbors relation (neighbor note path), or the builtin tags (native note tags). EACH counts a record once per value; SET keys a record by its sorted set of values. bucket truncates date text to the bucket start. also reads more fields into the same values (a union, such as a record's concepts and its tags). classes then replace the values with the labels of the classes that hold them; values in no class drop out. firstClass keeps only the first class, in list order, that a record takes. required drops records with no value for the key (after bucket and classes) from the groups and the total, as a filter would."""
 input GroupKeyInput {
   field: String!
   mode: GroupMode = EACH
   bucket: DateBucket
   also: [String!]
   classes: [GroupClassInput!]
+  firstClass: Boolean = false
+  required: Boolean = false
 }
 
 """A named class of key values: a record takes label when any of its values for the key is in values, or, with missing, when it has no values for the key."""
@@ -66,13 +68,17 @@ type GroupCountResult {
 const groupCountsRootSDL = `"Counts a typed root's records grouped by indexed values, without reading notes. Filters must be indexed, or the root returns an error." groupCounts(type: String!, by: [GroupKeyInput!]!, filters: [FieldFilterInput!], first: Int = 1000, distinct: GroupKeyInput): GroupCountResult!`
 
 type groupKey struct {
-	set     bool
-	bucket  string
-	sources []semdb.OntologyGroupKey
+	set      bool
+	required bool
+	bucket   string
+	sources  []semdb.OntologyGroupKey
 	// classes maps a value to the sorted labels of the classes holding it;
 	// nil keeps values as read. missing labels a record with no values.
 	classes map[string][]string
 	missing []string
+	// order ranks each label by its first class, for firstClass keys; nil
+	// keeps every label.
+	order map[string]int
 }
 
 type groupCountRow struct {
@@ -204,9 +210,9 @@ func (e *executor) groupCounts(ctx context.Context, args map[string]any) (groupC
 	var groups []groupCountRow
 	if args["distinct"] != nil {
 		n := len(keys) - 1
-		groups = countGroups(total, keys[:n], values[:n], keys[n], values[n])
+		groups, total = countGroups(total, keys[:n], values[:n], keys[n], values[n])
 	} else {
-		groups = countGroups(total, keys, values, groupKey{}, nil)
+		groups, total = countGroups(total, keys, values, groupKey{}, nil)
 	}
 	result := groupCountResult{total: total, groups: groups, truncated: len(groups) > first, distinct: args["distinct"] != nil}
 	if result.truncated {
@@ -228,7 +234,8 @@ func (e *executor) groupKeys(typeName string, raw []any) ([]groupKey, error) {
 	keys := make([]groupKey, 0, len(raw))
 	for _, item := range raw {
 		input, _ := item.(map[string]any)
-		key := groupKey{set: stringValue(input["mode"]) == "SET", bucket: stringValue(input["bucket"])}
+		required, _ := input["required"].(bool)
+		key := groupKey{set: stringValue(input["mode"]) == "SET", required: required, bucket: stringValue(input["bucket"])}
 		for _, name := range append([]string{stringValue(input["field"])}, stringListValue(input["also"])...) {
 			source, err := e.groupKeySource(typeName, fields, noteRoot, name, key.bucket)
 			if err != nil {
@@ -238,11 +245,21 @@ func (e *executor) groupKeys(typeName string, raw []any) ([]groupKey, error) {
 				key.sources = append(key.sources, source)
 			}
 		}
+		firstClass, _ := input["firstClass"].(bool)
+		if firstClass && input["classes"] == nil {
+			return nil, fmt.Errorf("firstClass on %q needs classes", stringValue(input["field"]))
+		}
 		if input["classes"] != nil {
 			key.classes = map[string][]string{}
-			for _, raw := range anyList(input["classes"]) {
+			if firstClass {
+				key.order = map[string]int{}
+			}
+			for i, raw := range anyList(input["classes"]) {
 				class, _ := raw.(map[string]any)
 				label := stringValue(class["label"])
+				if _, ok := key.order[label]; firstClass && !ok {
+					key.order[label] = i
+				}
 				for _, value := range stringListValue(class["values"]) {
 					key.classes[value] = append(key.classes[value], label)
 				}
@@ -305,10 +322,11 @@ func dateBucketable(field *ontoschema.Field) bool {
 
 // countGroups keys each record by one value per EACH key (cartesian across
 // EACH keys, an empty value when missing) and its sorted value set per SET
-// key, then sorts groups by count descending, then values. With distinct
-// values (one list per record), each group also counts the distinct values
-// its records carry.
-func countGroups(total int, keys []groupKey, values [][][]string, distinctKey groupKey, distinct [][]string) []groupCountRow {
+// key, then sorts groups by count descending, then values. A record with no
+// value for a required key is skipped. With distinct values (one list per
+// record), each group also counts the distinct values its records carry. It
+// returns the groups and the records counted.
+func countGroups(total int, keys []groupKey, values [][][]string, distinctKey groupKey, distinct [][]string) ([]groupCountRow, int) {
 	counts := map[string]*groupCountRow{}
 	seen := map[*groupCountRow]map[string]struct{}{}
 	var distinctValues []string
@@ -349,13 +367,14 @@ func countGroups(total int, keys []groupKey, values [][][]string, distinctKey gr
 			}
 		}
 	}
+	counted := 0
+records:
 	for i := range total {
-		if distinct != nil {
-			distinctValues = groupKeyValues(distinct[i], distinctKey)
-		}
 		for k, key := range keys {
 			vals := groupKeyValues(values[k][i], key)
 			switch {
+			case key.required && len(vals) == 0:
+				continue records
 			case key.set:
 				choices[k] = [][]string{vals}
 			case len(vals) == 0:
@@ -367,6 +386,10 @@ func countGroups(total int, keys []groupKey, values [][][]string, distinctKey gr
 				}
 			}
 		}
+		if distinct != nil {
+			distinctValues = groupKeyValues(distinct[i], distinctKey)
+		}
+		counted++
 		walk(0)
 	}
 	groups := make([]groupCountRow, 0, len(counts))
@@ -385,14 +408,15 @@ func countGroups(total int, keys []groupKey, values [][][]string, distinctKey gr
 		}
 		return 0
 	})
-	return groups
+	return groups, counted
 }
 
 // groupKeyValues returns one record's distinct values for a key, sorted,
 // truncating date text to its bucket start and then replacing values with
 // their class labels. Text that is not an ISO date counts as missing once
 // bucketed, a value in no class drops out, and a record with no values takes
-// the labels of the classes holding missing ones.
+// the labels of the classes holding missing ones. A firstClass key keeps the
+// label of the earliest class.
 func groupKeyValues(raw []string, key groupKey) []string {
 	out := make([]string, 0, len(raw))
 	present := false
@@ -412,6 +436,9 @@ func groupKeyValues(raw []string, key groupKey) []string {
 	}
 	if !present {
 		out = append(out, key.missing...)
+	}
+	if key.order != nil && len(out) > 1 {
+		return []string{slices.MinFunc(out, func(a, b string) int { return cmp.Compare(key.order[a], key.order[b]) })}
 	}
 	slices.Sort(out)
 	return slices.Compact(out)

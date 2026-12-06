@@ -37,6 +37,8 @@ var kbGroupCountQueries = map[string]string{
 		weeks: groupCounts(type: "Assertion", by: [` + kbAreaKey + `, {field: "createdAt", bucket: WEEK}], filters: [{field: "kind", value: "decision"}], first: 10000) { truncated groups { values count } }
 		concepts: groupCounts(type: "Assertion", by: [{field: "memberConcepts"}, {field: "kind"}], first: 10000) { truncated groups { values count } }
 		topics: groupCounts(type: "Assertion", by: [` + kbAreaKey + `], distinct: {field: "tags"}, first: 10000) { truncated groups { values count distinct } }
+		homes: groupCounts(type: "Assertion", by: [` + strings.TrimSuffix(kbAreaKey, "}") + `, firstClass: true}` + `, {field: "createdAt", bucket: WEEK}], first: 10000) { truncated groups { values count } }
+		scoped: groupCounts(type: "Assertion", by: [` + kbAreaKey + `, {field: "kind", classes: [{label: "flagged", values: ["risk", "decision"]}], required: true}], first: 10000) { total truncated groups { values count } }
 	}`,
 }
 

@@ -6,6 +6,7 @@
 import { graphql, typedRootCoverage } from "@rhizome/kit";
 // @ts-ignore -- plain browser-safe .mjs module shared with Node scripts
 import * as core from "./areas-core.mjs";
+import { openBy } from "./kinds.ts";
 
 export type GroupCounts = {
   total: number;
@@ -53,6 +54,7 @@ export type AreaStats = {
   confidence: Record<string, number>;
   /** Member claims by `createdTime` bucket start (YYYY-MM-DD), oldest first. */
   periods: Record<string, number>;
+  /** Open risk claims: kind risk with no status, or one `isOpen` (lib/kinds.ts) keeps open. */
   risks: number;
   decisions: number;
   related: { path: string; shared: number }[];
@@ -74,6 +76,10 @@ export type AreaStats = {
   /** Member claims per ISO week (the Monday, YYYY-MM-DD), oldest first. Top-level areas only
    * (the river's bands); empty for a child area, which falls back to `periods`. */
   weeks: Record<string, number>;
+  /** Claims whose home is this area (their deepest; each claim has one), so these sum to the
+   * filed claims where `members` overlap; and those per ISO week. */
+  home: number;
+  homeWeeks: Record<string, number>;
 };
 export type ConceptRow = {
   path: string;
@@ -103,6 +109,8 @@ export type SourceRow = {
   kinds: Record<string, number>;
   /** Its claims per top-level area (members of the area or any descendant). */
   areas: Record<string, number>;
+  /** This source's claims by home area, each claim once. */
+  homes: Record<string, number>;
 };
 export type Outline = {
   areas: AreaStats[];
@@ -167,6 +175,10 @@ type GroupKey = {
   also?: string[];
   /** GraphQL text, such as `$areas` from `areaVariables`. */
   classes?: string;
+  /** Keep only the first class, in list order, that a record takes. */
+  firstClass?: boolean;
+  /** Drop records with no value for the key, as a filter would. */
+  required?: boolean;
 };
 /** A `groupCounts` call as aliased GraphQL text, for a view's own extra lens. */
 export const groupCountsCall: (
@@ -234,6 +246,11 @@ export async function readOutline({
         filters: [{ field: "kind", op: "eq", value: "decision" }],
       }),
       core.groupCountsCall("weeks", scoped([core.TOP, week])),
+      core.groupCountsCall("homeWeeks", scoped([core.HOME, week])),
+      core.groupCountsCall("bySourceHome", scoped([{ field: "provenanceSource" }, core.HOME])),
+      core.groupCountsCall("riskStatus", scoped([core.AREA, { field: "status" }]), {
+        filters: [{ field: "kind", op: "eq", value: "risk" }],
+      }),
     ],
     core.areaVariables(tree),
   );
@@ -272,21 +289,32 @@ export async function readOutline({
   const sourceClaims = by(counts.bySource, 0, 0);
   const sourceKinds = by(counts.bySourceKind, 0, 1);
   const sourceAreas = by(counts.bySourceArea, 0, 1);
+  const sourceHomes = by(counts.bySourceHome, 0, 1);
   const decisionWeeks = by(counts.decisionWeeks, 0, 1);
   const weeks = by(counts.weeks, 0, 1);
+  const homeWeeks = by(counts.homeWeeks, 0, 1);
+  const openRisks = openBy(groups(counts.riskStatus));
   const dated = (t: Record<string, number> | undefined) =>
     Object.fromEntries(
       Object.entries(t ?? {})
         .filter(([w]) => w)
         .sort(),
     );
+  const filed = (t: Record<string, number> | undefined) => {
+    const out = { ...t };
+    delete out[""];
+    return out;
+  };
   const sourceOf = (s: { kbId: string | null; path: string }) =>
     s.kbId && sourceClaims.has(s.kbId) ? s.kbId : stem(s.path);
   return {
     areas: outline.areas.map((a: AreaStats) => ({
       ...a,
+      risks: openRisks.get(a.path) ?? 0,
       decisionWeeks: dated(decisionWeeks.get(a.path)),
       weeks: dated(weeks.get(a.path)),
+      home: total(homeWeeks.get(a.path)),
+      homeWeeks: dated(homeWeeks.get(a.path)),
     })),
     roots: outline.roots,
     total: outline.total,
@@ -310,13 +338,12 @@ export async function readOutline({
     })),
     sources: sources.map((s) => {
       const key = sourceOf(s);
-      const areas = { ...sourceAreas.get(key) };
-      delete areas[""];
       return {
         ...s,
         claims: total(sourceClaims.get(key)),
         kinds: sourceKinds.get(key) ?? {},
-        areas,
+        areas: filed(sourceAreas.get(key)),
+        homes: filed(sourceHomes.get(key)),
       };
     }),
     sourcesComplete: complete,
@@ -466,24 +493,42 @@ export type ClaimDot = {
   confidence: string | null;
   createdAt: string | null;
   sensitivity: string | null;
+  /** As authored (`open`, `closed`, ...); null when the claim names none. */
+  status?: string | null;
   provenanceSource: string | null;
   tags: string[];
   products: string[];
   concepts: string[];
+  /** It contradicts, or is contradicted by, another claim through an authored Connections bullet. */
+  contested: boolean;
 };
 export type ClaimDots = { dots: ClaimDot[]; total: number; complete: boolean };
 const DOT_FIELDS =
-  "path headline kind confidence createdAt sensitivity provenanceSource tags products memberConcepts { path }";
-type DotRow = Omit<ClaimDot, "concepts" | "tags" | "products"> & {
+  "path headline kind confidence createdAt sensitivity status provenanceSource tags products memberConcepts { path } connectionsSection { contradicts { path } contradictedBy { path } } contradictedBy { notePath }";
+type DotRow = Omit<ClaimDot, "concepts" | "tags" | "products" | "contested"> & {
   tags: string[] | null;
   products: string[] | null;
   memberConcepts: { path: string }[] | null;
+  connectionsSection?: { contradicts: unknown[] | null; contradictedBy: unknown[] | null } | null;
+  contradictedBy?: unknown[] | null;
 };
-const toDot = ({ memberConcepts, tags, products, ...r }: DotRow): ClaimDot => ({
+const toDot = ({
+  memberConcepts,
+  tags,
+  products,
+  connectionsSection: links,
+  contradictedBy,
+  ...r
+}: DotRow): ClaimDot => ({
   ...r,
   tags: tags ?? [],
   products: products ?? [],
   concepts: (memberConcepts ?? []).map((c) => c.path).sort(),
+  contested: !!(
+    links?.contradicts?.length ||
+    links?.contradictedBy?.length ||
+    contradictedBy?.length
+  ),
 });
 
 /** Every claim in a scope as a drawable mark, up to `cap` (newest first past it): the whole KB

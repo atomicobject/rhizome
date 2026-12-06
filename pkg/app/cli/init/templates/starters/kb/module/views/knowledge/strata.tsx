@@ -1,9 +1,12 @@
 // Strata (SPEC-0145 US8): how understanding formed over time. A river of the KB's top-level areas
-// (the top 8 by members, the rest folded into Other), sources pinned on it by date, decisions under
+// (the top 8 by claims, the rest folded into Other), sources pinned on it by date, decisions under
 // the axis. Hover a pin for what it added; click a period to zoom in, a source for its claims; Esc or
-// Back out returns. The river comes from the vault outline's grouped counts; individual claims
-// (`useClaimDots`, up to the cap) add risk lines, decision cuts and claim lists.
-import { useEffect, useMemo, useState } from "react";
+// Back out returns. The river comes from the vault outline's grouped counts, each claim drawn once
+// in its home area; individual claims (`useClaimDots`, up to the cap) add risks, decision cuts and
+// claim lists.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { RefObject } from "react";
+import { CircleHelp } from "lucide-react";
 import { Button } from "@rhizome/ui";
 import {
   NoteLink,
@@ -14,7 +17,7 @@ import {
   usePageNavigation,
   useViewParams,
 } from "@rhizome/kit";
-import { AreaHeader, ProductFilter } from "./area-tabs.tsx";
+import { ProductFilter } from "./area-tabs.tsx";
 import { DOT_CAP, useClaimDots, useVaultOutline } from "./vault/data.ts";
 import type { ClaimDotVM, VaultOutline } from "./vault/model.ts";
 import {
@@ -22,6 +25,7 @@ import {
   bandIndex,
   buildBands,
   claimEvents,
+  dataDays,
   datedSources,
   format,
   isoOf,
@@ -78,14 +82,19 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   const compressed = params.compressed === true,
     cap = params.dots ?? DOT_CAP;
 
-  const sources = useMemo(() => datedSources(outline.sources), [outline.sources]),
+  const sources = useMemo(
+      () => datedSources(outline.sources, outline.areas),
+      [outline.sources, outline.areas],
+    ),
     span = useMemo(() => kbSpan(outline, sources), [outline, sources]);
 
   const [expanded, setExpanded] = useState(false),
     [hovered, setHovered] = useState<string | null>(null),
     [pinned, setPinned] = useState<string | null>(null),
-    [hint, setHint] = useState(() => !hintDismissed()),
-    [history, setHistory] = useState<Span[]>([]);
+    [hint, setHint] = useState<"strip" | "pop" | null>(() => (hintDismissed() ? null : "strip")),
+    [sheet, setSheet] = useState(false),
+    [history, setHistory] = useState<Span[]>([]),
+    layout = useRef<HTMLDivElement>(null);
 
   const bands = useMemo(
     () => (span ? buildBands(outline, sources, span, expanded) : []),
@@ -93,7 +102,8 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   );
 
   const bandOf = useMemo(() => bandIndex(bands), [bands]),
-    byKey = useMemo(() => new Map(bands.map((b) => [b.key, b])), [bands]);
+    byKey = useMemo(() => new Map(bands.map((b) => [b.key, b])), [bands]),
+    data = useMemo(() => (span ? dataDays(bands, span) : null), [bands, span]);
 
   const dots = useClaimDots(outline, "all", cap).data,
     complete = dots?.complete === true ? dots.dots : null;
@@ -119,6 +129,10 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   );
 
   const selected = sources.find((s) => s.id === params.source) ?? null;
+
+  useEffect(() => {
+    if (selected) setSheet(true);
+  }, [selected]);
 
   const zoomed = !!span && !!win && (win.start > span.start || win.end < span.end);
 
@@ -148,7 +162,7 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     follow = (key: string) => setPinned((p) => (p === key ? null : key));
 
   const dismissHint = () => {
-    setHint(false);
+    setHint(null);
 
     try {
       localStorage.setItem(HINT_KEY, "1");
@@ -173,20 +187,68 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   });
 
   const top = outline.areas.filter((a) => a.parentId === null),
-    decisions = sources.reduce((n, s) => n + s.decisions, 0);
+    idle = sources.filter((s) => !s.claims).length;
 
   return (
     <>
-      <AreaHeader title="Strata">
-        How understanding formed: {plural(outline.total, "claim")} from{" "}
-        {plural(outline.sources.length, "source")} with {plural(decisions, "decision")}
-        {span ? `, ${dateRange(span)}` : ""}.
-      </AreaHeader>
-      <ProductFilter
-        products={outline.products}
-        value={outline.product}
-        onChange={(v) => setViewParams({ product: v || null, from: null, to: null, source: null })}
-      />
+      <header className="st-head">
+        <h1>Strata</h1>
+        <nav className="st-crumbs" aria-label="Time window">
+          {zoomed && win ? (
+            <>
+              <button type="button" className="st-crumb" onClick={() => show(null)}>
+                All time
+              </button>
+              <span aria-hidden="true">›</span>
+              <b>{windowName(win)}</b>
+              <Button size="sm" onClick={back}>
+                ↑ Back out · Esc
+              </Button>
+            </>
+          ) : (
+            <span>
+              {plural(outline.total, "claim")} · {plural(outline.sources.length, "source")} ·{" "}
+              {plural(outline.byKind.decision ?? 0, "decision")}
+              {data ? ` · ${dateRange(data)}` : ""}
+            </span>
+          )}
+        </nav>
+        <span className="st-spacer" />
+        <ProductFilter
+          products={outline.products}
+          value={outline.product}
+          onChange={(v) =>
+            setViewParams({ product: v || null, from: null, to: null, source: null })
+          }
+        />
+        {span && (
+          <Segmented
+            label="Height"
+            value={compressed ? "compressed" : "true"}
+            onChange={(v) => setViewParams({ compressed: v === "compressed" ? true : null })}
+            options={[
+              { value: "true", label: "True height", description: "Band height in claims" },
+              {
+                value: "compressed",
+                label: "Compressed",
+                description: "Squeeze big jumps so small sources stay visible",
+              },
+            ]}
+          />
+        )}
+        {span && hint !== "strip" && (
+          <button
+            type="button"
+            className="st-help"
+            aria-label="How to read Strata"
+            aria-expanded={hint === "pop"}
+            onClick={() => setHint((h) => (h === "pop" ? null : "pop"))}
+          >
+            <CircleHelp size={16} aria-hidden="true" />
+          </button>
+        )}
+        {hint === "pop" && <HowToRead pop onClose={() => setHint(null)} />}
+      </header>
       {!top.length ? (
         <NoAreas />
       ) : !span || !win ? (
@@ -195,47 +257,8 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
         </p>
       ) : (
         <>
-          <div className="st-toolbar">
-            <nav className="st-crumbs" aria-label="Time window">
-              {zoomed ? (
-                <>
-                  <button type="button" className="st-crumb" onClick={() => show(null)}>
-                    All time
-                  </button>
-                  <span aria-hidden="true">›</span>
-                  <b>{windowName(win)}</b>
-                </>
-              ) : (
-                <b>All time · {dateRange(span)}</b>
-              )}
-            </nav>
-            {zoomed && (
-              <Button size="sm" onClick={back}>
-                ↑ Back out · Esc
-              </Button>
-            )}
-            <span className="st-spacer" />
-            <Segmented
-              label="Height"
-              value={compressed ? "compressed" : "true"}
-              onChange={(v) => setViewParams({ compressed: v === "compressed" ? true : null })}
-              options={[
-                { value: "true", label: "True height", description: "Band height in claims" },
-                {
-                  value: "compressed",
-                  label: "Compressed",
-                  description: "Squeeze big jumps so small sources stay visible",
-                },
-              ]}
-            />
-            {!hint && (
-              <Button size="sm" variant="ghost" onClick={() => setHint(true)}>
-                How to read
-              </Button>
-            )}
-          </div>
-          {hint && <HowToRead onClose={dismissHint} />}
-          <div className="st-layout">
+          {hint === "strip" && <HowToRead onClose={dismissHint} />}
+          <div ref={layout} className={`st-layout${selected ? " is-reading" : ""}`}>
             <div className="st-stage">
               <River
                 bands={bands}
@@ -258,42 +281,61 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
               <p className="st-caption">
                 ◆ Decisions
                 {events
-                  ? " by the day they were made"
+                  ? " by the week they were made, the day when zoomed in"
                   : " under the source or period they came from"}
-                {events ? " · ⚡ a risk opened, then its red dashed line when zoomed in" : ""} ·
-                band height = claims
+                {events ? " · ⚡ risks opened, as dashed lines when zoomed in" : ""} · band height =
+                claims, each counted once in its home area
                 {outline.unfiled
                   ? ` · ${plural(outline.unfiled, "claim")} in no area are not drawn`
                   : ""}
+                {idle ? ` · ${plural(idle, "source")} that added no claims are not pinned` : ""}
                 {dots && !dots.complete
-                  ? ` · over ${plural(cap, "claim")}, so risk lines, decision cuts and claim lists are off`
+                  ? ` · over ${plural(cap, "claim")}, so risks, decision cuts and claim lists are off`
                   : ""}
                 .
               </p>
             </div>
-            {selected ? (
-              <SourcePanel
-                outline={outline}
-                source={selected}
-                win={win}
-                bands={byKey}
-                bandOf={bandOf}
-                all={bySource}
-                cap={cap}
-                onClose={() => select(null)}
-              />
-            ) : (
-              <Legend
-                bands={bands}
-                span={span}
-                focus={focus}
-                onFocus={setHovered}
-                onFollow={follow}
-                followed={pinned}
-                expanded={expanded}
-                onExpand={() => setExpanded((e) => !e)}
-              />
-            )}
+            <div className={`st-side${sheet ? " is-open" : ""}`}>
+              <button
+                type="button"
+                className="st-sheet-handle"
+                aria-expanded={sheet}
+                onClick={() => setSheet((s) => !s)}
+              >
+                <span>
+                  {selected ? selected.headline || selected.title : "Where each area stands"}
+                </span>
+                <span aria-hidden="true">{sheet ? "▾" : "▴"}</span>
+              </button>
+              <div className="st-side-body">
+                {selected ? (
+                  <SourcePanel
+                    outline={outline}
+                    source={selected}
+                    win={win}
+                    bands={byKey}
+                    bandOf={bandOf}
+                    all={bySource}
+                    cap={cap}
+                    onClose={() => select(null)}
+                  />
+                ) : (
+                  <Legend
+                    bands={bands}
+                    total={outline.total}
+                    since={data ? Math.max(span.start, data.end - 7) : span.start}
+                    span={span}
+                    focus={focus}
+                    onFocus={setHovered}
+                    onFollow={follow}
+                    followed={pinned}
+                    expanded={expanded}
+                    onExpand={() => setExpanded((e) => !e)}
+                  />
+                )}
+              </div>
+            </div>
+            {!selected && <Leaders layout={layout} focus={focus} />}
           </div>
         </>
       )}
@@ -301,9 +343,90 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   );
 }
 
+/** Coloured curves from each band's end at the river's right edge to its row in the legend,
+ * measured from the page after every render and whenever the river or legend resizes or scrolls. */
+function Leaders({
+  layout,
+  focus,
+}: {
+  layout: RefObject<HTMLDivElement | null>;
+  focus: string | null;
+}) {
+  const [paths, setPaths] = useState<{ key: string; d: string; color: string }[]>([]),
+    measure = useRef(() => {});
+
+  measure.current = () => {
+    const el = layout.current;
+
+    if (!el) return;
+    const box = el.getBoundingClientRect(),
+      out: { key: string; d: string; color: string }[] = [];
+
+    for (const end of el.querySelectorAll<SVGCircleElement>("[data-end]")) {
+      const key = end.getAttribute("data-end") ?? "",
+        swatch = el.querySelector(`[data-row="${CSS.escape(key)}"] .st-swatch`);
+
+      if (!swatch) continue;
+      const a = end.getBoundingClientRect(),
+        b = swatch.getBoundingClientRect();
+
+      if (!b.height) continue;
+      const x1 = a.left + a.width / 2 - box.left,
+        y1 = a.top + a.height / 2 - box.top,
+        x2 = b.left - box.left - 3,
+        y2 = b.top + 9 - box.top,
+        dx = Math.max(12, (x2 - x1) / 2),
+        n = (v: number) => v.toFixed(1);
+
+      out.push({
+        key,
+        d: `M${n(x1)},${n(y1)}C${n(x1 + dx)},${n(y1)} ${n(x2 - dx)},${n(y2)} ${n(x2)},${n(y2)}`,
+        color: end.getAttribute("fill") ?? "currentColor",
+      });
+    }
+
+    setPaths((prev) => (JSON.stringify(prev) === JSON.stringify(out) ? prev : out));
+  };
+
+  useLayoutEffect(() => measure.current());
+
+  useEffect(() => {
+    const el = layout.current,
+      legend = el?.querySelector(".st-side-body");
+
+    if (!el) return;
+    const update = () => measure.current(),
+      observer = new ResizeObserver(update);
+
+    observer.observe(el);
+    el.querySelectorAll(".st-canvas, .st-legend").forEach((n) => observer.observe(n));
+    legend?.addEventListener("scroll", update);
+
+    return () => {
+      observer.disconnect();
+      legend?.removeEventListener("scroll", update);
+    };
+  }, [layout]);
+
+  return (
+    <svg className="st-leaders" aria-hidden="true">
+      {paths.map((p) => (
+        <path
+          key={p.key}
+          d={p.d}
+          stroke={p.color}
+          className={focus && focus !== p.key ? "is-dim" : undefined}
+        />
+      ))}
+    </svg>
+  );
+}
+
 /** Where each band stands now: totals for the whole KB, not the window. */
 function Legend({
   bands,
+  total,
+  since,
   span,
   focus,
   onFocus,
@@ -313,6 +436,10 @@ function Legend({
   onExpand,
 }: {
   bands: Band[];
+  /** Distinct claims in the KB. */
+  total: number;
+  /** The first day of the last week of data, for what each band gained since. */
+  since: number;
   span: Span;
   focus: string | null;
   onFocus: (key: string | null) => void;
@@ -322,12 +449,15 @@ function Legend({
   onExpand: () => void;
 }) {
   const folded = bands.some((b) => b.key === OTHER),
-    week = Math.max(0, span.end - span.start - 7);
+    from = since - span.start;
 
   return (
     <aside className="st-legend" aria-label="Where each area stands">
       <h2>Where each area stands</h2>
-      <p className="st-legend-key">Bar: validated · working hypothesis · the rest · ◆ decisions</p>
+      <p className="st-legend-key">
+        Bar: validated · working hypothesis · the rest. +N: added since{" "}
+        {format(since, { month: "short", day: "numeric" })}.
+      </p>
       {[...bands].reverse().map((band) => {
         const sum = (pick: (s: Band["areas"][number]["stats"]) => number) =>
           band.areas.reduce((n, a) => n + pick(a.stats), 0);
@@ -338,21 +468,19 @@ function Legend({
           questions = sum((s) => s.byKind.question ?? 0),
           risks = sum((s) => s.openRisks),
           decisions = sum((s) => s.decisions),
-          recent = Math.round(band.cum.at(-1)! - (week ? band.cum[week - 1] : 0));
+          recent = Math.round(band.cum.at(-1)! - (from > 0 ? band.cum[from - 1] : 0));
 
         const meta = [
-          members ? `${Math.round((100 * validated) / members)}% validated` : "",
           questions ? `${nf(questions)} open Q` : "",
           risks ? plural(risks, "risk") : "",
           decisions ? `${nf(decisions)} ◆` : "",
-          recent
-            ? `+${nf(recent)} since ${format(span.start + week, { month: "short", day: "numeric" })}`
-            : "",
+          recent ? `+${nf(recent)}` : "",
         ];
 
         return (
           <div
             key={band.key}
+            data-row={band.key}
             className={`st-row${focus && focus !== band.key ? " is-dim" : ""}${followed === band.key ? " is-followed" : ""}`}
             onPointerEnter={() => onFocus(band.key)}
             onPointerLeave={() => onFocus(null)}
@@ -372,20 +500,21 @@ function Legend({
                 </NoteLink>
               )}
             </span>
-            <span className="st-row-count">{nf(members)}</span>
-            <span
-              className="st-conf"
-              title="Validated · working hypothesis · guess or unset"
-              aria-hidden="true"
-            >
-              <i style={{ flex: validated }} />
-              <i style={{ flex: hypothesis }} />
-              <i style={{ flex: Math.max(0, members - validated - hypothesis) }} />
+            <span className="st-row-count" title="Claims in this area, child areas included">
+              {nf(members)}
+            </span>
+            <span className="st-conf-row" title="Validated · working hypothesis · guess or unset">
+              <span className="st-conf" aria-hidden="true">
+                <i style={{ flex: validated }} />
+                <i style={{ flex: hypothesis }} />
+                <i style={{ flex: Math.max(0, members - validated - hypothesis) }} />
+              </span>
+              {members ? `${Math.round((100 * validated) / members)}% validated` : ""}
             </span>
             <span className="st-row-meta">
               {meta.map((m, i) =>
                 m ? (
-                  <span key={i} className={i === 2 ? "is-risk" : undefined}>
+                  <span key={i} className={i === 1 ? "is-risk" : i === 3 ? "is-new" : undefined}>
                     {meta.slice(0, i).some(Boolean) ? " · " : ""}
                     {m}
                   </span>
@@ -402,23 +531,27 @@ function Legend({
           </button>
         </p>
       )}
-      <p className="st-legend-note">Counts are for the whole KB and include child areas.</p>
+      <p className="st-legend-note">
+        Area counts include child areas, and areas share claims, so they add up to more than the{" "}
+        {nf(total)} in the KB. The river draws each claim once, in its home area.
+      </p>
     </aside>
   );
 }
 
-function HowToRead({ onClose }: { onClose: () => void }) {
+function HowToRead({ onClose, pop = false }: { onClose: () => void; pop?: boolean }) {
   return (
-    <section className="st-hint" aria-label="How to read Strata">
+    <section className={pop ? "st-hint is-pop" : "st-hint"} aria-label="How to read Strata">
       <p>
-        <b>How to read:</b> time runs left to right; each band is a top-level area, as tall as the
-        claims it held. Pins are sources on the day they were recorded (● meeting, ■ document, ▲
-        deck, ◆ other), sized by the claims they added, grouped into ◯ periods when they crowd.{" "}
-        <b>Hover</b> a pin for what it added; <b>click</b> a period to zoom or a source for its
-        claims; drag the strip at the top to pick a range. <b>Esc</b> backs out.
+        <b>How understanding formed.</b> Time runs left to right; each band is a top-level area, as
+        tall as the claims it held, each claim counted once in its home area. Pins are sources on
+        the day they were recorded (● meeting, ■ document, ▲ deck, ◆ other), sized by the claims
+        they added; ◯ groups a crowded week. <b>Hover</b> a pin for what it added; <b>click</b> a
+        group or chip to zoom, a source for its claims; drag the strip at the top to pick a range.{" "}
+        <b>Esc</b> backs out.
       </p>
       <Button size="sm" onClick={onClose}>
-        Got it
+        {pop ? "Close" : "Got it"}
       </Button>
     </section>
   );

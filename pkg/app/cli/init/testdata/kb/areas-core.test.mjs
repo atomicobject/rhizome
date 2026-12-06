@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as core from '../../templates/starters/kb/module/scripts/lib/areas-core.mjs';
+import { openBy } from '../../templates/starters/kb/module/views/knowledge/lib/kinds.ts';
 
 const area = (path, fields = {}, body = '') => core.areaFromRow({ path, kbId: path.split('/').pop().replace('.md', ''), title: path, concepts: [], domains: [], content: body, ...fields });
 const g = (concepts, tags, count, ...extra) => ({ values: [concepts, tags, ...extra.map((v) => (v === null ? [] : [v]))], count });
@@ -152,6 +153,9 @@ test('grouped-count calls are built once for views and scripts', () => {
   assert.deepEqual(vars.areas.find((c) => c.label === SYS).values, ['#domain/system', 'c/billing.md', 'c/intake.md', 'domain/system'], 'an area holds its descendants\' concepts');
   assert.deepEqual(vars.direct.find((c) => c.label === SYS).values, ['#domain/system', 'c/intake.md', 'domain/system']);
   assert.deepEqual(vars.tops.map((c) => c.label), [PPL, SYS]);
+  assert.deepEqual(vars.homes.map((c) => c.label), [BILL, PPL, SYS], 'homes list the deepest area first, then by id, as membership picks a home');
+  assert.deepEqual(vars.homes.find((c) => c.label === SYS).values, vars.direct.find((c) => c.label === SYS).values);
+  assert.match(core.groupCountsCall('h', [core.HOME]), /classes: \$homes, firstClass: true\}/);
   const { query, variables } = core.groupCountsQuery(calls.slice(0, 3), vars);
   assert.match(query, /^query Outline\(\$areas: \[GroupClassInput!\]!, \$direct: \[GroupClassInput!\]!\) \{/);
   assert.deepEqual(Object.keys(variables), ['areas', 'direct'], 'declares only the variables the calls name');
@@ -170,7 +174,7 @@ test('a product scope keeps shared records and drops other products', () => {
   assert.equal(alpha.total, 8);
   assert.equal(alpha.areas.find((a) => a.path === SYS).members, 8);
   const calls = core.outlineCalls(areas, { product: 'alpha' });
-  assert.ok(calls.every((c) => c.includes('{field: "products", classes: [{label: "alpha", values: ["alpha"], missing: true}]}]')));
+  assert.ok(calls.every((c) => c.includes('{field: "products", classes: [{label: "alpha", values: ["alpha"], missing: true}], required: true}]')));
   assert.ok(core.outlineCalls(areas).every((c) => !c.includes('"products"')));
 });
 
@@ -178,7 +182,7 @@ test('a product scope counts a source once across shared and product claims', ()
   // One shared claim and one alpha claim, both new since the summary and citing source s-1: the
   // scope key puts both in the one in-scope group, whose distinct count is the answer.
   const since = core.outlineCalls(areas, { product: 'alpha' }).find((c) => c.startsWith('since0:'));
-  assert.match(since, /by: \[\{field: "memberConcepts", also: \["tags"\], classes: \$areas\}, \{field: "products", classes: \[\{label: "alpha", values: \["alpha"\], missing: true\}\]\}\], filters: .*distinct: \{field: "provenanceSource"\}/);
+  assert.match(since, /by: \[\{field: "memberConcepts", also: \["tags"\], classes: \$areas\}, \{field: "products", classes: \[\{label: "alpha", values: \["alpha"\], missing: true\}\], required: true\}\], filters: .*distinct: \{field: "provenanceSource"\}/);
   const counts = { since0: result([{ values: [[SYS], ['alpha']], count: 2, distinct: 1 }, { values: [[SYS], []], count: 4, distinct: 3 }]) };
   const sys = core.computeOutline(areas, counts, [], { product: 'alpha' }).areas.find((a) => a.path === SYS);
   assert.deepEqual([sys.since.claims, sys.since.sources], [2, 1]);
@@ -215,4 +219,12 @@ test('pickClaims puts changed claims first, then samples across groups and kinds
   assert.deepEqual(ids(patch), ['edited', 'a-new-fact', 'a-decision', 'b-fact'], 'changed newest first, then the sample');
   assert.equal(patch.selection.changed, 2);
   assert.equal(patch.selection.of, 8);
+});
+
+test('open risks count a risk with no status or an open one, not a closed one', () => {
+  // riskStatus groups: [area, status] over kind risk.
+  const open = openBy([ga(SYS, 1, 'closed'), ga(SYS, 1, null), ga(BILL, 2, 'Mitigated'), ga(PPL, 3, 'open')]);
+  assert.equal(open.get(SYS), 1);
+  assert.equal(open.get(BILL), undefined);
+  assert.equal(open.get(PPL), 3);
 });

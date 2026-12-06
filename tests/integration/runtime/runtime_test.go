@@ -414,6 +414,73 @@ func TestRuntimeIndexesEditsWithoutAnExplicitIndex(t *testing.T) {
 	}, 90*time.Second, time.Second, "the runtime's watcher indexes a new note without rzm index")
 }
 
+// A typed read sees a note edited just before it. With a live runtime the
+// read asks the runtime to prove its projection current instead of
+// republishing the vault itself; without one it publishes in-process.
+func TestOntologyQuerySeesAnEditMadeJustBeforeIt(t *testing.T) {
+	t.Parallel()
+	for _, live := range []bool{true, false} {
+		name := "no runtime"
+		if live {
+			name = "live runtime"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			vault := newRuntimeVault(t, "")
+			env := map[string]string{}
+			if !live {
+				env[appruntime.AutostartEnv] = "0"
+			}
+			schema := filepath.Join(vault.root, ".rhizome", "ontology", "schema.graphql")
+			require.NoError(t, os.MkdirAll(filepath.Dir(schema), 0o755))
+			require.NoError(t, os.WriteFile(schema, []byte("type Task @node(paths: [\"notes/tasks/*.md\"]) {\n  status: String\n}\n"), 0o644))
+			task := filepath.Join(vault.root, "notes", "tasks", "a.md")
+			require.NoError(t, os.MkdirAll(filepath.Dir(task), 0o755))
+			require.NoError(t, os.WriteFile(task, []byte("---\nstatus: open\n---\n# A\n"), 0o644))
+			indexed := vault.run(env, "index")
+			require.NoError(t, indexed.err, "stdout=%s stderr=%s", indexed.stdout, indexed.stderr)
+			if live {
+				vault.requireLiveRuntime(t)
+			}
+
+			// "done" keeps the size of "open", so only the content tells them apart.
+			for _, status := range []string{"doing", "done", "open"} {
+				require.NoError(t, os.WriteFile(task, []byte("---\nstatus: "+status+"\n---\n# A\n"), 0o644))
+				read := vault.run(env, "ontology", "query", "--query", `{ task { status } }`)
+				require.NoError(t, read.err, "stdout=%s stderr=%s", read.stdout, read.stderr)
+				require.Contains(t, read.stdout, `"status":"`+status+`"`)
+			}
+
+			_, _, err := appruntime.LiveManifest(context.Background(), vault.root)
+			if !live {
+				require.Error(t, err, "no runtime may start when auto-start is disabled")
+				return
+			}
+			require.NoError(t, err)
+			require.GreaterOrEqual(t, projectionSyncRequests(t, vault.root), 3, "each read asks the live runtime for its proof")
+		})
+	}
+}
+
+// projectionSyncRequests counts the runtime's completed projection-sync
+// requests in its diagnostics events.
+func projectionSyncRequests(t *testing.T, root string) int {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(root, ".rhizome", "diagnostics", "events", "*.jsonl"))
+	require.NoError(t, err)
+	count := 0
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		require.NoError(t, err)
+		for _, line := range strings.Split(string(data), "\n") {
+			if strings.Contains(line, `"event":"http.request.finished"`) && strings.Contains(line, `"route":"`+appruntime.ProjectionSyncPath+`"`) && strings.Contains(line, `"http_status":200`) {
+				count++
+			}
+		}
+	}
+	return count
+}
+
 func TestNewWorktreeCopiesFromASourceWithALiveRuntime(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()

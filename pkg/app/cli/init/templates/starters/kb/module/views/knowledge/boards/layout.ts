@@ -22,14 +22,23 @@ export type Cam = { k: number; x: number; y: number };
 export const FIT_MAX = 1.25;
 
 /**
- * The camera that shows a W×H world in a w×h frame: the whole world, centred, unless that
- * would shrink it below 60% of its fit-to-width size, when it fits the width from the top.
+ * The camera that shows a W×H world in a w×h frame: the whole world, centred, unless that would
+ * shrink it below 60% of its fit-to-width size or below `minK`, the scale it stays readable at,
+ * when it fits the width from the top.
  */
-export function fitCam(W: number, H: number, w: number, h: number, pad = 12, top = pad): Cam {
+export function fitCam(
+  W: number,
+  H: number,
+  w: number,
+  h: number,
+  pad = 12,
+  top = pad,
+  minK = 0,
+): Cam {
   const kw = Math.min(FIT_MAX, (w - 2 * pad) / W);
   const all = Math.min(kw, (h - pad - top) / H);
 
-  if (all < 0.6 * kw) return { k: kw, x: (w - W * kw) / 2, y: top };
+  if (all < Math.min(kw, Math.max(0.6 * kw, minK))) return { k: kw, x: (w - W * kw) / 2, y: top };
 
   return { k: all, x: (w - W * all) / 2, y: top + (h - pad - top - H * all) / 2 };
 }
@@ -41,10 +50,16 @@ export const zoomAt = (c: Cam, px: number, py: number, k: number): Cam => ({
   y: py - ((py - c.y) / c.k) * k,
 });
 
-/** Keep at least `keep` px of the world on screen on each axis. */
-export function clampCam(c: Cam, W: number, H: number, w: number, h: number, keep = 80): Cam {
-  const lim = (v: number, size: number, frame: number) =>
-    Math.min(frame - Math.min(keep, size), Math.max(Math.min(keep, size) - size, v));
+/**
+ * Keep the world in view: on each axis a world bigger than the frame may not pull its edge more
+ * than `margin` px inside the frame's, and a smaller one stays within the frame.
+ */
+export function clampCam(c: Cam, W: number, H: number, w: number, h: number, margin = 80): Cam {
+  const lim = (v: number, size: number, frame: number) => {
+    const a = frame - size - margin;
+
+    return Math.min(Math.max(a, margin), Math.max(Math.min(a, margin), v));
+  };
 
   return { k: c.k, x: lim(c.x, W * c.k, w), y: lim(c.y, H * c.k, h) };
 }
@@ -105,9 +120,35 @@ export function pack(
     rects,
     cols,
     count,
-    W: 2 * s.margin + count * s.colW + (count - 1) * s.colGap,
+    W: packWidth(s, count),
     H: bottom + s.margin,
   };
+}
+
+/** The width of a packing of `count` columns. */
+export const packWidth = (s: Spacing, count: number) =>
+  2 * s.margin + count * s.colW + (count - 1) * s.colGap;
+
+/**
+ * The most columns, from `min` to `max`, that still show a column at least `px` wide on screen
+ * when the packing is fitted to the width of a frame `w` wide. It depends on the frame alone, so
+ * content changing height never changes it.
+ */
+export function readableCols(
+  w: number,
+  s: Spacing,
+  px: number,
+  { min = 1, max = 6 } = {},
+  pad = 12,
+): number {
+  let n = min;
+
+  for (let c = min + 1; c <= max; c++) {
+    if (Math.min(FIT_MAX, (w - 2 * pad) / packWidth(s, c)) * s.colW < px) break;
+    n = c;
+  }
+
+  return n;
 }
 
 /**
@@ -165,6 +206,56 @@ export function links(areas: Pick<AreaVM, "id" | "related">[]): Link[] {
 }
 
 /**
+ * Items reordered so the most strongly related sit side by side, since a connector only joins
+ * neighbours: a chain grown from the strongest pair, each step adding the strongest link at
+ * either end. Items with no link left follow in their own order.
+ */
+export function chainOrder<T extends { id: string }>(items: T[], pairs: Link[]): T[] {
+  const left = new Map(items.map((x) => [x.id, x]));
+  const weight = new Map<string, number>();
+  const key = (a: string, b: string) => (a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`);
+
+  for (const p of pairs)
+    weight.set(key(p.a, p.b), Math.max(p.shared, weight.get(key(p.a, p.b)) ?? 0));
+  const w = (a: string, b: string) => weight.get(key(a, b)) ?? 0;
+  const out: T[] = [];
+
+  for (;;) {
+    const seed = pairs.find((p) => left.has(p.a) && left.has(p.b) && p.shared > 0);
+
+    if (!seed) break;
+    const chain = [seed.a, seed.b];
+    left.delete(seed.a);
+    left.delete(seed.b);
+
+    for (;;) {
+      let pick: string | null = null,
+        atEnd = false,
+        best = 0;
+
+      for (const id of left.keys()) {
+        const head = w(chain[0], id),
+          tail = w(chain[chain.length - 1], id);
+
+        if (tail > best) [pick, atEnd, best] = [id, true, tail];
+
+        if (head > best) [pick, atEnd, best] = [id, false, head];
+      }
+
+      if (!pick) break;
+      left.delete(pick);
+
+      if (atEnd) chain.push(pick);
+      else chain.unshift(pick);
+    }
+
+    for (const id of chain) out.push(items.find((x) => x.id === id)!);
+  }
+
+  return [...out, ...left.values()];
+}
+
+/**
  * Connectors between boards in neighbouring columns that face each other, strongest first. Each
  * runs straight across the gap at the middle of the two boards' shared span, nudged so labels in
  * one gap stay `spacing` apart; a pair with no room left gets none. `inset` keeps the ends off
@@ -217,20 +308,18 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 const NOTABLE = ["decision", "risk", "question"];
 
 /**
- * A connector's label: what two areas share, and, when the shared claims' kinds are known, the
- * notable ones among them ("3 decisions · 5 risks") or else the kind most of them are.
+ * A connector's label, short enough for the gap between boards: how many claims two areas share
+ * ("31 shared") and, when their kinds are known, the most notable kind among them
+ * ("12 decisions") or else the kind most of them are.
  */
 export function relationLabel(shared: number, kinds: Counts | null): [string, string | null] {
-  const head = `shares ${fmt(shared)} ${shared === 1 ? "claim" : "claims"}`;
+  const head = `${fmt(shared)} shared`;
 
   if (!kinds) return [head, null];
 
-  const notable = NOTABLE.filter((k) => (kinds[k] ?? 0) > 0)
-    .sort((a, b) => kinds[b] - kinds[a])
-    .slice(0, 2)
-    .map((k) => `${fmt(kinds[k])} ${kindPlural(k, kinds[k])}`);
+  const notable = NOTABLE.filter((k) => (kinds[k] ?? 0) > 0).sort((a, b) => kinds[b] - kinds[a])[0];
 
-  if (notable.length) return [head, notable.join(" · ")];
+  if (notable) return [head, `${fmt(kinds[notable])} ${kindPlural(notable, kinds[notable])}`];
   const top = Object.entries(kinds)
     .filter(([k, n]) => k && n > 0)
     .sort((a, b) => b[1] - a[1] || cmp(a[0], b[0]))[0];
@@ -294,13 +383,35 @@ export function byKindThenDate(dots: ClaimDotVM[]): ClaimDotVM[] {
   );
 }
 
-const countKinds = (dots: ClaimDotVM[]) => {
+/** Claims counted by kind. */
+export const countKinds = (dots: ClaimDotVM[]) => {
   const out: Counts = {};
 
   for (const d of dots) out[d.kind ?? ""] = (out[d.kind ?? ""] ?? 0) + 1;
 
   return out;
 };
+
+const FIRST = ["risk", "decision", "question"];
+
+/**
+ * The claims a board shows as readable cards, at most `limit`: risks, then decisions, then
+ * questions, newest first, then the rest in kind order. `rest` is everything else.
+ */
+export function cardPicks(dots: ClaimDotVM[], limit: number) {
+  const rank = (d: ClaimDotVM) => {
+    const i = FIRST.indexOf(d.kind ?? "");
+
+    return i < 0 ? FIRST.length : i;
+  };
+  const sorted = byKindThenDate(dots).sort((a, b) => rank(a) - rank(b));
+
+  return { shown: sorted.slice(0, limit), rest: sorted.slice(limit) };
+}
+
+/** Whether a lens says anything: at least two of its cells or bins hold something. */
+export const informative = (counts: (number | null)[]) =>
+  counts.filter((n) => (n ?? 0) > 0).length >= 2;
 
 /** A domain tag as a slot title: its last segment, as a hashtag. */
 export const tagTitle = (tag: string) => `#${tag.replace(/^#/, "").split("/").pop()}`;
@@ -450,6 +561,110 @@ export function sourceBins(sources: SourceVM[], maxCols = 8): SourceBin[] {
   return out;
 }
 
+export type DatedBin = {
+  key: string;
+  label: string;
+  count: number;
+  tick: boolean;
+  paths: string[];
+};
+
+export type ClaimTimeline = {
+  unit: "week" | "month";
+  bins: DatedBin[];
+  max: number;
+  /** How many claims were dated by their source, and how many by when they were added. */
+  bySource: number;
+  byAdded: number;
+};
+
+const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
+
+/**
+ * Claims of the given kinds over time, each dated by its source's date (which falls back to the
+ * date in the source's file name), else by when the claim was added: a KB is ingested after its
+ * meetings, so the date added is a last resort. Weekly bins while the range spans `maxWeeks` or
+ * fewer, monthly after; empty bins keep their place.
+ */
+export function claimTimeline(
+  dots: ClaimDotVM[],
+  sources: Pick<SourceVM, "id" | "date">[],
+  kinds: string[],
+  maxWeeks = 16,
+): ClaimTimeline | null {
+  const said = new Map(sources.flatMap((s) => (s.date ? [[s.id, s.date.slice(0, 10)]] : [])));
+  let bySource = 0,
+    byAdded = 0;
+
+  const dated = dots.flatMap((d) => {
+    if (!kinds.includes(d.kind ?? "")) return [];
+    const at = d.sourceId ? said.get(d.sourceId) : undefined;
+    const day = at ?? d.createdAt?.slice(0, 10);
+
+    if (!day || !Number.isFinite(Date.parse(day))) return [];
+
+    if (at) bySource++;
+    else byAdded++;
+
+    return [{ path: d.path, day }];
+  });
+
+  if (!dated.length) return null;
+  dated.sort((a, b) => cmp(a.day, b.day) || cmp(a.path, b.path));
+  const first = dated[0].day,
+    last = dated[dated.length - 1].day;
+  const weeks = Math.round((mondayOf(last) - mondayOf(first)) / (7 * DAY)) + 1;
+  let unit: ClaimTimeline["unit"] = "week";
+  let bins: DatedBin[];
+  let binOf: (day: string) => number;
+
+  if (weeks <= maxWeeks) {
+    bins = Array.from({ length: weeks }, (_, i) => {
+      const t = mondayOf(first) + i * 7 * DAY;
+      const d = new Date(t);
+
+      return {
+        key: isoDay(t),
+        label: `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`,
+        count: 0,
+        tick: weeks <= 8 || i % 2 === 0,
+        paths: [],
+      };
+    });
+    binOf = (day) => Math.round((mondayOf(day) - mondayOf(first)) / (7 * DAY));
+  } else {
+    unit = "month";
+    const [y0, m0] = first.split("-").map(Number);
+    const [y1, m1] = last.split("-").map(Number);
+    const n = (y1 - y0) * 12 + (m1 - m0) + 1;
+    bins = Array.from({ length: n }, (_, i) => {
+      const m = y0 * 12 + m0 - 1 + i;
+      const y = Math.floor(m / 12);
+
+      return {
+        key: `${y}-${String((m % 12) + 1).padStart(2, "0")}`,
+        label: i === 0 || m % 12 === 0 ? `${MONTHS[m % 12]} ${y}` : MONTHS[m % 12],
+        count: 0,
+        tick: n <= 12 || i === 0 || m % 3 === 0,
+        paths: [],
+      };
+    });
+    binOf = (day) => {
+      const [y, m] = day.split("-").map(Number);
+
+      return y * 12 + m - 1 - (y0 * 12 + m0 - 1);
+    };
+  }
+
+  for (const x of dated) {
+    const b = bins[binOf(x.day)];
+    b.count++;
+    b.paths.push(x.path);
+  }
+
+  return { unit, bins, max: Math.max(...bins.map((b) => b.count)), bySource, byAdded };
+}
+
 export type LedgerGroup = { key: string; title: string; dots: ClaimDotVM[] };
 
 /** The top-level area a claim is drawn in: its home's root, or null when it is in no area. */
@@ -466,7 +681,11 @@ export function topOf(areas: Map<string, Pick<AreaVM, "parentId">>, id: string |
   return at;
 }
 
-/** Claims of the given kinds grouped by the top-level area they live in, largest group first. */
+/**
+ * Claims of the given kinds under each top-level area that holds them, the way the area boards
+ * count them: a claim in two areas is in both groups. Largest group first, then "In no area" for
+ * the claims no area holds.
+ */
 export function ledger(
   dots: ClaimDotVM[],
   kinds: string[],
@@ -477,18 +696,29 @@ export function ledger(
 
   for (const d of dots) {
     if (!kinds.includes(d.kind ?? "")) continue;
-    const top = topOf(areas, d.homeId);
-    const key = top ?? "";
-    const g = groups.get(key) ?? {
-      key,
-      title: (top && areas.get(top)?.title) || "In no area",
-      dots: [],
-    };
-    g.dots.push(d);
-    groups.set(key, g);
+    const tops = new Set(
+      [d.homeId, ...d.areaIds].flatMap((id) => {
+        const t = id && areas.has(id) ? topOf(areas, id) : null;
+
+        return t ? [t] : [];
+      }),
+    );
+
+    for (const key of tops.size ? tops : [""]) {
+      const g = groups.get(key) ?? {
+        key,
+        title: (key && areas.get(key)?.title) || "In no area",
+        dots: [],
+      };
+      g.dots.push(d);
+      groups.set(key, g);
+    }
   }
 
   return [...groups.values()]
     .map((g) => ({ ...g, dots: byKindThenDate(g.dots) }))
-    .sort((a, b) => b.dots.length - a.dots.length || cmp(a.title, b.title));
+    .sort(
+      (a, b) =>
+        Number(!a.key) - Number(!b.key) || b.dots.length - a.dots.length || cmp(a.title, b.title),
+    );
 }
