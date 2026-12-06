@@ -340,14 +340,18 @@ export function sharedKinds(dots: ClaimDotVM[], a: string, b: string): Counts {
 
 // ---------- the editorial layer
 
-/** A finding cut to fit a sticky: its first sentence, or its first `max` characters at a word. */
-export function stickyText(text: string, max = 120): string {
-  // Aliased links read as their label; bare citations are dropped, since each finding lists them.
-  const t = text
+/** A finding as prose: aliased links read as their label, and bare `[[claim]]` citations are
+ * dropped, since the finding shows its citations as links of their own. */
+export const findingProse = (text: string): string =>
+  text
     .replace(/\[\[[^\]|\n]+\|([^\]\n]+)\]\]/g, "$1")
     .replace(/\s*\[\[[^[\]\n]+\]\]/g, "")
     .replace(/\s+/g, " ")
     .trim();
+
+/** A finding cut to fit a sticky: its first sentence, or its first `max` characters at a word. */
+export function stickyText(text: string, max = 120): string {
+  const t = findingProse(text);
   const first = t.match(/^.+?[.!?](?=\s+[A-Z(“"]|$)/)?.[0] ?? t;
 
   if (first.length <= max) return first;

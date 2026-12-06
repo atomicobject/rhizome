@@ -6,7 +6,7 @@ import { useState } from "react";
 import { BarList, Fact, Facts, NoteLink, Section } from "@rhizome/kit";
 import type { AreaVM, ClaimDotVM, ClaimScope, SourceVM } from "../vault/model.ts";
 import { Badge, TooBig } from "./cards.tsx";
-import { claimTimeline } from "./layout.ts";
+import { claimTimeline, findingProse } from "./layout.ts";
 import { usePick } from "./marks.tsx";
 import {
   confidenceLabel,
@@ -79,7 +79,7 @@ export function Findings({ area }: { area: AreaVM }) {
 
           return (
             <li key={i} data-failing={problems.length > 0 || undefined}>
-              <span>{f.text}</span>
+              <span>{findingProse(f.text)}</span>
               {problems.length > 0 && <span className="kbb-problem">{problems.join("; ")}</span>}
               {f.citations.length > 0 && (
                 <span className="kbb-cites">

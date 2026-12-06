@@ -228,6 +228,9 @@ export function SubBoard({
   );
 }
 
+/** Citations a sticky shows as links; the rest open with the finding. */
+const STICKY_CITES = 2;
+
 const TILT = [-1.6, 1.2, -0.8, 1.7, -1.2, 0.9];
 
 /** A sticky note with an area's finding; pink when its citations no longer hold. */
@@ -261,6 +264,18 @@ export function Sticky({
       title={finding?.text}
     >
       {finding ? stickyText(finding.text) : children}
+      {finding && finding.citations.length > 0 && (
+        <span className="kbb-sticky-cites">
+          {finding.citations.slice(0, STICKY_CITES).map((c) => (
+            <i key={c.path} data-pick={`claim:${c.path}`} data-problem={c.problem} title={c.title}>
+              {c.title}
+            </i>
+          ))}
+          {finding.citations.length > STICKY_CITES && (
+            <i data-more>+{finding.citations.length - STICKY_CITES}</i>
+          )}
+        </span>
+      )}
       {failing && <small className="kbb-sticky-note">A cited claim changed</small>}
       {more ? <small className="kbb-sticky-more">{plural(more, "more finding")}</small> : null}
     </div>

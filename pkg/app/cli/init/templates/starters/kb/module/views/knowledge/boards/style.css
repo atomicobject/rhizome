@@ -550,6 +550,36 @@ button.kbb-sub-head:hover .kbb-sub-title {
   color: rgba(58, 51, 32, 0.72);
 }
 
+.kbb-sticky-cites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+.kbb-sticky-cites i {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(58, 51, 32, 0.1);
+  font: 600 12px/1.35 var(--font-sans);
+  font-style: normal;
+  text-decoration: underline;
+  text-decoration-color: rgba(58, 51, 32, 0.4);
+  text-underline-offset: 2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kbb-sticky-cites i:hover {
+  background: rgba(58, 51, 32, 0.2);
+}
+.kbb-sticky-cites i[data-problem] {
+  text-decoration-style: wavy;
+}
+.kbb-sticky-cites i[data-more] {
+  text-decoration: none;
+}
+
 /* Connectors between areas that share claims, labelled with what they share. */
 .kbb-ink {
   position: absolute;
