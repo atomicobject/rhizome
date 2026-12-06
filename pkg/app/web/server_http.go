@@ -85,15 +85,24 @@ func browserMutationOriginDenied(r *http.Request, configuredApplicationOrigin st
 	if err != nil || !validHTTPOrigin(parsed) {
 		return true
 	}
-	expected := &url.URL{Scheme: requestScheme(r), Host: r.Host}
-	if configuredApplicationOrigin != "" {
-		configured, parseErr := url.Parse(configuredApplicationOrigin)
-		if parseErr != nil {
+	host := strings.TrimSpace(r.Host)
+	requestOrigin := &url.URL{Scheme: requestScheme(r), Host: host}
+	if configuredApplicationOrigin == "" {
+		return !sameWebOrigin(parsed, requestOrigin)
+	}
+	configured, parseErr := url.Parse(configuredApplicationOrigin)
+	if parseErr != nil || !validHTTPOrigin(configured) {
+		return true
+	}
+	if isLoopbackHostname(requestHostname(host)) {
+		if !loopbackPeer(r) {
 			return true
 		}
-		expected = configured
+		// A loopback peer may reach the server directly on a loopback Host or
+		// through a local reverse proxy forwarding the configured origin.
+		return !sameWebOrigin(parsed, requestOrigin) && !sameWebOrigin(parsed, configured)
 	}
-	return !sameWebOrigin(parsed, expected)
+	return !sameWebOrigin(parsed, configured)
 }
 
 func (s *Server) registerRoutes() {

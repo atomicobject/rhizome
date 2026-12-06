@@ -131,7 +131,7 @@ func ontologyDependencyTargetInputNorms(paths []string, aliasesByPath map[string
 	return out
 }
 
-func prepareOntologyJobs(plan *syncPlan, schema *ontoschema.Schema, docsByPath map[string]*noteDoc, metaByPath map[string]semdb.NoteMetadataRow, states map[string]semdb.OntologyNoteStateRow, graphByPath map[string][]semdb.GraphDocEdge, materializationVersion int) ([]noteSyncJob, map[string]struct{}, int, error) {
+func prepareOntologyJobs(plan *syncPlan, schema *ontoschema.Schema, docsByPath map[string]*noteDoc, metaByPath map[string]semdb.NoteMetadataRow, states map[string]semdb.OntologyNoteStateRow, graphByPath map[string][]semdb.GraphDocEdge, materializationVersion int, published []publishedRecordTarget) ([]noteSyncJob, map[string]struct{}, int, error) {
 	jobs := make([]noteSyncJob, 0, len(plan.LoadPaths))
 	skipped := 0
 	for _, path := range plan.LoadPaths {
@@ -160,13 +160,17 @@ func prepareOntologyJobs(plan *syncPlan, schema *ontoschema.Schema, docsByPath m
 		})
 	}
 	var preparedDocuments []*PreparedDocument
-	for _, job := range jobs {
-		preparedDocuments = append(preparedDocuments, job.projected.prepared)
-	}
-	BindRecordDocuments(preparedDocuments...)
 	replaceSet := make(map[string]struct{}, len(jobs))
 	for _, job := range jobs {
+		preparedDocuments = append(preparedDocuments, job.projected.prepared)
 		replaceSet[job.doc.Path] = struct{}{}
 	}
+	var outside []publishedRecordTarget
+	for _, target := range published {
+		if _, reprojected := replaceSet[target.ref.NotePath]; !reprojected {
+			outside = append(outside, target)
+		}
+	}
+	bindRecordDocuments(schema, outside, preparedDocuments...)
 	return jobs, replaceSet, skipped, nil
 }
