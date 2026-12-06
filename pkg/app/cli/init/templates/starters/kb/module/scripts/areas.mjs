@@ -18,7 +18,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import * as core from './lib/areas-core.mjs';
@@ -239,7 +239,7 @@ if (isMain) {
     } else if (command === 'apply') {
       const raw = String(opts.input ?? '').trim();
       if (!raw) throw new Error('--input <file or JSON> is required');
-      const input = JSON.parse(raw.startsWith('{') ? raw : readFileSync(join(root, raw), 'utf8'));
+      const input = JSON.parse(raw.startsWith('{') ? raw : readFileSync(resolve(raw), 'utf8'));
       out = await apply(root, gql, { area: opts.area ?? input.area, summary: input.summary, findings: input.findings, rewrite: Boolean(opts.rewrite ?? input.rewrite) });
       if (!out.ok) process.exitCode = 1;
     } else throw new Error('usage: areas.mjs <check|packet|verify|apply> [--top K] [--area PATH] [--input FILE|JSON] [--rewrite]');

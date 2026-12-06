@@ -129,8 +129,9 @@ test('apply writes text and stamps, and refuses failing findings', async () => {
   }
 });
 
-test('the CLI exits non-zero when verify fails', { skip: process.platform === 'win32' && 'needs an executable fake rzm' }, () => {
+test('the CLI exits non-zero when verify fails or apply refuses', { skip: process.platform === 'win32' && 'needs an executable fake rzm' }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'kb-areas-rzm-'));
+  const outside = mkdtempSync(join(tmpdir(), 'kb-areas-input-'));
   try {
     const rows = JSON.stringify(AREAS.map((a) => (a.path === 'areas/area-system.md' ? { ...a, content: SYSTEM_BODY.replace('[[a-1]]', '[[gone]]'), findingsSection: { citedAssertions: [] } } : a)));
     const fake = join(dir, 'rzm');
@@ -140,7 +141,13 @@ test('the CLI exits non-zero when verify fails', { skip: process.platform === 'w
     assert.equal(r.status, 1, r.stderr);
     assert.match(r.stderr, /1 finding fail: areas\/area-system\.md/);
     assert.equal(JSON.parse(r.stdout).areas[0].findings[0].problems[0].reason, 'unresolved');
+    const input = join(outside, 'area.json');
+    writeFileSync(input, JSON.stringify({ summary: 'New.', findings: ['Gone ([[gone]]).'] }));
+    const applied = spawnSync(process.execPath, [SCRIPT, 'apply', '--area', 'areas/area-system.md', '--input', input], { cwd: dir, env: { ...process.env, RZM: fake }, encoding: 'utf8' });
+    assert.equal(applied.status, 1, applied.stderr);
+    assert.equal(JSON.parse(applied.stdout).findings[0].problems[0].reason, 'unresolved', 'reads an --input file outside the repo');
   } finally {
     rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
   }
 });
