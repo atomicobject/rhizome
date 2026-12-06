@@ -40,8 +40,14 @@ test("Standalone KB Home, Decisions, System, records, Curation, and Trace render
   await view.getByRole("menuitem", { name: "Copy", exact: true }).click();
   const batch = await page.evaluate(() => navigator.clipboard.readText());
   expect(batch.startsWith("Start with the MCP server.")).toBe(true);
-  expect(batch).toContain("- Validate schema before persistence (");
-  expect(batch).toContain("- No silent drop of failed intakes (");
+  // Each item keeps its own request, so the batch keeps the skill route and the confirm step.
+  expect(batch).toContain(
+    "1. Validate schema before persistence: Using the kb skill (references/challenge.md)",
+  );
+  expect(batch).toContain(
+    "2. No silent drop of failed intakes: Using the kb skill (references/challenge.md)",
+  );
+  expect(batch.match(/Write nothing until I confirm\./g)).toHaveLength(2);
   await tray.getByRole("button", { name: "Clear the selection" }).click();
   await expect(tray).toHaveCount(0);
 
@@ -195,6 +201,7 @@ test("Standalone KB Home, Decisions, System, records, Curation, and Trace render
   const account = view.getByRole("article", { name: "Account" });
   await expect(account.getByRole("heading", { name: "Attributes 2" })).toBeVisible();
   await expect(account.getByRole("row", { name: /^account_id uuid Primary key/ })).toBeVisible();
+  // billing_tier names its owner by file stem (account); account_id by kbId (c-account).
   await expect(account.getByRole("link", { name: "billing_tier", exact: true })).toBeVisible();
 
   // 5. Curation: computed checks in plain words, with the code kept out of the page text.
@@ -209,6 +216,16 @@ test("Standalone KB Home, Decisions, System, records, Curation, and Trace render
   await expect(checks).toBeVisible();
   await expect(checks.getByRole("heading", { name: "Risk still open 1" })).toBeVisible();
   await expect(checks).not.toContainText("UNRESOLVED_HIGH_TENSION");
+
+  // One rule under two checks: each finding is selected on its own.
+  const sameRule = checks.getByRole("checkbox", {
+    name: "Select Validate schema before persistence",
+  });
+
+  await expect(sameRule).toHaveCount(2);
+  await sameRule.first().check();
+  await expect(sameRule.nth(1)).not.toBeChecked();
+  await sameRule.first().uncheck();
 
   // 6. Trace: native graph model records appear in the picker and trace cleanly.
   await page.goto(area("trace"));

@@ -62,8 +62,15 @@ export function lookup(s: Snapshot, id: string): Named | undefined {
     const r = rows.find((x) => idOf(x) === id);
     if (r) return r;
   }
-  // Markdown spine records last: an entity can be a Concept note.
-  return ([...s.assertions, ...s.concepts] as Named[]).find((a) => idOf(a) === id);
+  // Markdown spine records last: an entity can be a Concept note, named by kbId or file stem.
+  return (s.assertions.find((a) => idOf(a) === id) ??
+    s.concepts.find((c) => conceptKeys(c).includes(id))) as Named | undefined;
+}
+
+/** The ids a model record can use for a concept: its kbId and its file stem. */
+export function conceptKeys(c: { kbId?: string | null; path?: string | null }): string[] {
+  const stem = c.path?.split("/").pop()?.replace(/\.md$/, "");
+  return [c.kbId, stem].filter((k): k is string => !!k);
 }
 
 export const itemById = (s: Snapshot, id: string) => s.items.find((i) => idOf(i) === id);
@@ -142,8 +149,9 @@ export function supportOf(s: Snapshot, id: string) {
 type CheckState = "passing" | "failing" | "not run";
 export function checkState(c: KbCheckRow): CheckState {
   const v = norm(c.evalStatus);
-  if (["passing", "pass", "passed", "verified"].includes(v)) return "passing";
-  if (["failing", "fail", "failed", "broken", "stale"].includes(v)) return "failing";
+  // ponytail: mirrors PASSING/FAILING_EVAL_STATUSES in lib/modeling-core.mjs; export those if they grow.
+  if (["passing", "pass", "passed", "verified", "ok", "green"].includes(v)) return "passing";
+  if (["failing", "fail", "failed", "error", "red", "broken", "stale"].includes(v)) return "failing";
   return "not run";
 }
 export const checksVerifying = (s: Snapshot, ruleId: string) =>
@@ -227,16 +235,6 @@ export const workflowScope = (wf: WorkflowSwimlane) => [
   wf.id,
   ...wf.steps.flatMap((st) => [st.id, ...st.handledByIds]),
 ];
-
-/** The other-mode version of a workflow (as-is vs to-be).
- * ponytail: pairs by mode alone, so it links only when exactly one other-mode workflow exists;
- * add an explicit twin field to the model if a KB holds several of each. */
-export function twinOf(s: Snapshot, wf: WorkflowSwimlane) {
-  const mode = norm(wf.item.mode);
-  if (!mode) return undefined;
-  const others = workflowsOf(s).filter((w) => w.id !== wf.id && norm(w.item.mode) && norm(w.item.mode) !== mode);
-  return others.length === 1 ? others[0] : undefined;
-}
 
 // ---- Rules and their enforcers
 

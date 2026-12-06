@@ -50,7 +50,7 @@ const CARET = <path d="m6 9 6 6 6-6" />;
 const X = <path d="M18 6 6 18M6 6l12 12" />;
 
 // ---- Hand-over: send, draft, or copy, falling back to copy where there is no chat.
-type Outcome = { ok: boolean; text: string };
+type Outcome = { ok: boolean; text: string; sent?: boolean };
 async function copyText(text: string) {
   await navigator.clipboard.writeText(text);
 }
@@ -60,7 +60,7 @@ function useHandOver() {
     if (how !== "copy") {
       try {
         await sendToChat(text, { mode: how });
-        return { ok: true, text: how === "send" ? "Sent" : "In composer" };
+        return { ok: true, sent: true, text: how === "send" ? "Sent" : "In composer" };
       } catch {
         // No chat here (a standalone page): copy instead.
       }
@@ -173,7 +173,7 @@ export function ChatAction({ label, prompt, item, variant = "default", mode = "s
   const run = async (how: "send" | "draft" | "copy") => {
     const out = await handOver(prompt, how);
     setFlash(out);
-    if (out.ok && how !== "copy" && item) selection.markSent([item.id]);
+    if (out.sent && item) selection.markSent([item.id]);
   };
   const entries: MenuEntry[] = [
     { key: "send", label: "Send to chat", icon: SEND, hint: mode === "send" ? "↵" : undefined, run: () => void run("send") },
@@ -336,7 +336,7 @@ export function ChatTray() {
     const ids = sel.items.map((i) => i.id);
     const out = await handOver(composeMessage(sel), how);
     setFlash(out);
-    if (out.ok && how !== "copy") {
+    if (out.sent) {
       selection.markSent(ids);
       selection.clear();
     }

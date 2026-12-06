@@ -164,7 +164,7 @@ function ComputedChecksSection({ native }: { native: NativeModelSnapshotResult }
       name,
       ref: linkable(subject?.ref),
       item: {
-        id: f.subjectRef,
+        id: `${f.code}:${f.subjectRef}`,
         title: name ?? checkLabel(f.code),
         task: checkLabel(f.code),
         prompt: `Using the kb skill (references/challenge.md), investigate deterministic finding ${f.code} on ${f.subjectRef}: ${f.message}. Propose a fix and write nothing until I confirm.`,

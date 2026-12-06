@@ -79,8 +79,8 @@ function Connections({ snap, found, skip }: { snap: Snapshot; found: FoundRecord
   );
 }
 
-export function Attributes({ snap, entityId }: { snap: Snapshot; entityId: string }) {
-  const attrs = snap.attributes.filter((a) => ids(a.ownerIds).includes(entityId));
+export function Attributes({ snap, entityIds }: { snap: Snapshot; entityIds: string[] }) {
+  const attrs = snap.attributes.filter((a) => ids(a.ownerIds).some((o) => entityIds.includes(o)));
   if (!attrs.length) return null;
   return (
     <Block title="Attributes" count={attrs.length}>
@@ -149,7 +149,7 @@ export function GenericRecord({ snap, found, fields }: { snap: Snapshot; found: 
     facts.push(i.subkind && <b key="k">{sentence(i.subkind)}</b>, sentence(i.mode), sentence(i.status), i.canonicalKey && `Key: ${i.canonicalKey}`, i.protocol && `Protocol: ${i.protocol}`);
     if (i.lifecycleStates?.length) facts.push(`States: ${i.lifecycleStates.join(", ")}`);
     if (kind === "entity") {
-      body = <Attributes snap={snap} entityId={id} />;
+      body = <Attributes snap={snap} entityIds={[id]} />;
       skip.add("Attributes");
     }
   } else if (found.type === "attribute") {

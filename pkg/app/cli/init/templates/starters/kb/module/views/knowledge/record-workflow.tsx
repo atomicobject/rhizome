@@ -11,7 +11,6 @@ import {
   openRisksFor,
   stepRisks,
   stepRuleCoverage,
-  twinOf,
   workflowScope,
 } from "./lib/records.ts";
 import type { FoundRecord, Snapshot, StepRuleCoverage } from "./lib/records.ts";
@@ -197,7 +196,6 @@ export function WorkflowRecord({
   linkedStepId?: string;
 }) {
   const found: FoundRecord = { type: "item", row: wf.item };
-  const twin = twinOf(snap, wf);
   const risks = openRisksFor(snap, workflowScope(wf));
   const attention: AttentionRow[] = [
     ...risks.filter((r) => isSevere(r.severity)).map((r) => riskRow(r, riskPlace(wf, r.subjectIds ?? [], snap))),
@@ -227,11 +225,6 @@ export function WorkflowRecord({
         wf.status && sentence(wf.status),
         plural(wf.steps.length, "step"),
         handoffs > 0 && plural(handoffs, "handoff"),
-        twin && (
-          <span key="t">
-            {sentence(twin.item.mode)} version: <RecLink record={twin.item} />
-          </span>
-        ),
       ]}
       summary={wf.item.summary}
       attention={attention}

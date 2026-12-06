@@ -145,11 +145,10 @@ export function useSent(): ReadonlySet<string> {
   return useSyncExternalStore(subscribe, sentSnapshot, () => lastSent.value);
 }
 
-const DEFAULT_PREAMBLE =
-  "Triage these. Fix what the sources settle. For each one you can't settle, record why and who should decide, then ask me.";
+const DEFAULT_PREAMBLE = "Work through these requests in order. Follow each one as written.";
 
-/** The one message the tray sends: the note, the preamble, then one line per item. */
+/** The one message the tray sends: the note, the preamble, then each item's own request. */
 export function composeMessage({ items, note }: Selection): string {
-  const parts = [note.trim(), DEFAULT_PREAMBLE, items.map((i) => `- ${i.title} (${i.id}): ${i.task}`).join("\n")];
+  const parts = [note.trim(), DEFAULT_PREAMBLE, ...items.map((i, n) => `${n + 1}. ${i.title}: ${i.prompt}`)];
   return parts.filter(Boolean).join("\n\n");
 }
