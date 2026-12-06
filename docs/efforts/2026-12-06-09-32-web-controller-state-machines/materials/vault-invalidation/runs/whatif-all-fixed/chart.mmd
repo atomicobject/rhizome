@@ -1,0 +1,63 @@
+---
+title: "Vault invalidation bridge"
+---
+stateDiagram-v2
+  direction LR
+  state "At the same time" as all {
+    state "Stream" as r0 {
+      s0: First connect
+      s1: Stream open
+      s2: Stopped
+      s3: Reconnecting (never opened)
+      s4: Down, reopening in 3 s (never opened)
+      s5: Reconnecting
+      s6: Stream open, index event in flight
+      s7: Stream open, validation event in flight
+      s8: Down, reopening in 3 s
+      [*] --> s0
+      s0 --> s1: the stream opens [no refresh]
+      s0 --> s2: the app unmounts the bridge
+      s0 --> s3: the connection drops
+      s0 --> s4: the server refuses the stream
+      s1 --> s2: the app unmounts the bridge
+      s1 --> s5: the connection drops
+      s1 --> s6: the server changes the index
+      s1 --> s7: the server changes validation
+      s3 --> s1: the stream opens [no refresh]
+      s3 --> s4: the server refuses the stream
+      s3 --> s2: the app unmounts the bridge
+      s4 --> s3: the 3 s reopen timer fires
+      s4 --> s2: the app unmounts the bridge
+      s5 --> s1: the stream reopens [refresh all]
+      s5 --> s8: the server refuses the stream
+      s5 --> s2: the app unmounts the bridge
+      s6 --> s2: the app unmounts the bridge
+      s6 --> s5: the connection drops
+      s6 --> s1: an index event arrives
+      s7 --> s1: a validation event arrives
+      s7 --> s2: the app unmounts the bridge
+      s7 --> s5: the connection drops
+      s8 --> s5: the 3 s reopen timer fires
+      s8 --> s2: the app unmounts the bridge
+    }
+    --
+    state "Index" as r1 {
+      s9: No window
+      s10: Window open
+      s11: Window, refetch pending
+      [*] --> s9
+      s9 --> s10: an index event arrives [when Stream is Stream open, index event in flight]
+      s10 --> s9: the 750 ms window closes or the app unmounts the bridge
+      s10 --> s11: an index event arrives [when Stream is Stream open, index event in flight]
+      s11 --> s10: the 750 ms window closes [refetch] or the stream reopens [refresh all]
+      s11 --> s9: the app unmounts the bridge
+    }
+    --
+    state "Graph" as r2 {
+      s12: Graph idle
+      s13: Graph refresh due
+      [*] --> s12
+      s12 --> s13: an index event arrives [when Stream is Stream open, index event in flight]
+      s13 --> s12: the app unmounts the bridge or the 5 s graph timer fires or the stream reopens [refresh all]
+    }
+  }

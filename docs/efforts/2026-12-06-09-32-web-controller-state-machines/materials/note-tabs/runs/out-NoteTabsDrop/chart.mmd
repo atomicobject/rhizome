@@ -1,0 +1,74 @@
+---
+title: "Notes tabs while the vault name loads"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Waiting
+    lg1: Loaded
+    lg2: Breaks LoadKeepsClosedNoteClosed or LoadKeepsClosedPageClosed or LoadKeepsOpenNote or LoadKeepsOpenPage
+    lg3: Path to the LoadKeepsClosedNoteClosed or LoadKeepsClosedPageClosed or LoadKeepsOpenNote or LoadKeepsOpenPage bug
+  }
+  class lg0 blue
+  class lg1 teal
+  class lg2 breaks
+  class lg3 bugPath
+  s0: Vault loading, no tab command yet
+  s1: Loaded
+  s2: Vault loading, you used a tab command
+  s3: Vault name gone after loading
+  s4: Loaded, the page you had open is gone
+  s5: Loaded, the note tab you had open is gone
+  s6: Loaded, a page you left is back
+  s7: Loaded, a note you closed is back
+  s8: Loaded, your page replaced by one you left
+  [*] --> s0
+  s0 --> s1: the vault name arrives
+  s0 --> s2: you open the note or you close a tab or you open a view or you open the note beside
+  s0 --> s0: you click the Home tab
+  s1 --> s3: the vault name goes away
+  s2 --> s1: the vault name arrives
+  s2 --> s4: the vault name arrives
+  s0 --> s5: the vault name arrives
+  s2 --> s2: you click the Home tab or you open the note
+  s3 --> s1: the vault name comes back
+  s3 --> s3: you close a tab
+  s4 --> s1: you keep using the tabs
+  s4 --> s3: the vault name goes away
+  s5 --> s1: you keep using the tabs
+  s5 --> s3: the vault name goes away
+  s3 --> s7: the vault name comes back
+  s3 --> s5: the vault name comes back
+  s2 --> s6: the vault name arrives
+  s3 --> s6: the vault name comes back
+  s3 --> s8: the vault name comes back
+  s3 --> s4: the vault name comes back
+  s6 --> s1: you keep using the tabs
+  s6 --> s3: the vault name goes away
+  s7 --> s1: you keep using the tabs
+  s7 --> s3: the vault name goes away
+  s2 --> s8: the vault name arrives
+  s8 --> s1: you keep using the tabs
+  s8 --> s3: the vault name goes away
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 blue
+  class s0 bugPath
+  class s1 teal
+  class s1 bugPath
+  class s2 blue
+  class s2 bugPath
+  class s3 blue
+  class s3 bugPath
+  class s4 teal
+  class s4 breaks
+  class s4 bugPath
+  class s5 teal
+  class s5 breaks
+  class s5 bugPath
+  class s6 teal
+  class s6 breaks
+  class s6 bugPath
+  class s7 teal
+  class s7 breaks
+  class s7 bugPath
+  class s8 teal
+  class s8 breaks

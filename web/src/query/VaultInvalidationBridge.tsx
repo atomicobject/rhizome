@@ -7,6 +7,13 @@ import { isCallable, isString } from "../api/parse";
 import { isValidationSnapshotQuery, queryKeys } from "../api/queryKeys";
 import { recordReconnect } from "../diagnostics/clientMetrics";
 import { trackRefresh } from "../diagnostics/refreshChurn";
+import {
+  initialState,
+  step,
+  type Command,
+  type Event as MachineEvent,
+  type Timer,
+} from "./vaultInvalidationMachine";
 import { advanceVaultIndexRevision } from "./vaultIndexRevision";
 import {
   INDEX_EVENTS,
@@ -27,6 +34,11 @@ const GLOBAL_GRAPH_INVALIDATE_DELAY_MS = 5_000;
 // later ones in the window refetch once when it closes.
 const INDEX_INVALIDATE_WINDOW_MS = 750;
 
+const TIMER_DELAY_MS: Record<Timer, number> = {
+  indexWindow: INDEX_INVALIDATE_WINDOW_MS,
+  graphRefresh: GLOBAL_GRAPH_INVALIDATE_DELAY_MS,
+};
+
 const isGlobalGraphQuery = (query: { queryKey: QueryKey }) =>
   query.queryKey[1] === "graph" && query.queryKey[2] === "global";
 
@@ -40,7 +52,6 @@ export function VaultInvalidationBridge() {
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
 
-    let globalGraphTimer: ReturnType<typeof setTimeout> | undefined;
     const cache = queryClient.getQueryCache();
 
     const globalGraphQueries = {
@@ -51,102 +62,95 @@ export function VaultInvalidationBridge() {
     const cancelGlobalGraphReads = () =>
       queryClient.cancelQueries({ ...globalGraphQueries, fetchStatus: "fetching" });
 
+    // Initial queries otherwise reuse an in-flight response from before this index event.
     const cancelLinkTargetReads = () =>
       queryClient.cancelQueries({
         queryKey: queryKeys.nodes.linkTargets(),
         fetchStatus: "fetching",
       });
 
-    const clearGlobalGraphTimer = () => {
-      if (globalGraphTimer === undefined) return;
-      clearTimeout(globalGraphTimer);
-      globalGraphTimer = undefined;
+    const indexQueries = {
+      queryKey: queryKeys.all,
+      predicate: (query: Query) => !isGlobalGraphQuery(query) && !isValidationSnapshotQuery(query),
     };
 
-    const invalidateGlobalGraphSoon = () => {
-      if (globalGraphTimer !== undefined) return;
-      globalGraphTimer = setTimeout(() => {
-        globalGraphTimer = undefined;
-        void cancelGlobalGraphReads();
-        trackRefresh(cache, [globalGraphQueries]);
-        void queryClient.invalidateQueries(globalGraphQueries);
-      }, GLOBAL_GRAPH_INVALIDATE_DELAY_MS);
+    const validationQueries = {
+      queryKey: queryKeys.validationAll(),
+      predicate: (query: Query) => !isValidationSnapshotQuery(query),
     };
 
-    let indexWindow: ReturnType<typeof setTimeout> | undefined;
-    let indexPending = false;
+    const statusQuery = { queryKey: queryKeys.status() };
 
-    const refetchIndexQueries = () => {
-      // Initial queries otherwise reuse an in-flight response from before this index event.
-      void cancelLinkTargetReads();
+    const run = (command: Command) => {
+      switch (command.type) {
+        case "advanceIndexRevision":
+          advanceVaultIndexRevision();
+          break;
+        case "refetchIndex":
+          void cancelLinkTargetReads();
+          trackRefresh(cache, [indexQueries]);
+          void queryClient.invalidateQueries(indexQueries);
+          break;
+        case "refetchValidation":
+          trackRefresh(cache, [validationQueries, statusQuery]);
+          void queryClient.invalidateQueries(validationQueries);
+          void queryClient.invalidateQueries(statusQuery);
+          break;
+        case "refreshGraph":
+          void cancelGlobalGraphReads();
+          trackRefresh(cache, [globalGraphQueries]);
+          void queryClient.invalidateQueries(globalGraphQueries);
+          break;
+        case "refreshAll":
+          // A restarted runtime may use a rebuilt database with reused generation numbers.
+          recordReconnect();
+          void cancelGlobalGraphReads();
+          void cancelLinkTargetReads();
+          trackRefresh(cache, [{ queryKey: queryKeys.all }]);
 
-      const indexQueries = {
-        queryKey: queryKeys.all,
-        predicate: (query: Query) =>
-          !isGlobalGraphQuery(query) && !isValidationSnapshotQuery(query),
-      };
+          // A first read still in flight has no data, so invalidating joins it
+          // instead of starting a new read. Its answer may predate the outage,
+          // so read it again once it settles.
+          for (const query of cache.findAll({ queryKey: queryKeys.all, fetchStatus: "fetching" })) {
+            if (query.state.data !== undefined) continue;
 
-      trackRefresh(cache, [indexQueries]);
-      void queryClient.invalidateQueries(indexQueries);
-      invalidateGlobalGraphSoon();
-    };
+            const refetch = () =>
+              queryClient.invalidateQueries(
+                { queryKey: query.queryKey, exact: true },
+                // Two reconnects during one read share the replacement read.
+                { cancelRefetch: false },
+              );
 
-    const closeIndexWindow = () => {
-      if (!indexPending) {
-        indexWindow = undefined;
+            void query.promise?.then(refetch, refetch);
+          }
 
-        return;
+          void queryClient.invalidateQueries({ queryKey: queryKeys.all });
+          publishVaultEvent({ event: STREAM_RECONNECTED_EVENT });
+          break;
+        case "startTimer":
+          timers.set(
+            command.timer,
+            setTimeout(() => {
+              timers.delete(command.timer);
+              dispatch({ type: "timerFired", timer: command.timer });
+            }, TIMER_DELAY_MS[command.timer]),
+          );
+          break;
+        case "cancelTimer":
+          clearTimeout(timers.get(command.timer));
+          timers.delete(command.timer);
+          break;
       }
-
-      indexPending = false;
-      refetchIndexQueries();
-      indexWindow = setTimeout(closeIndexWindow, INDEX_INVALIDATE_WINDOW_MS);
     };
 
-    const invalidateIndex = () => {
-      advanceVaultIndexRevision();
+    let state = initialState;
+    const timers = new Map<Timer, ReturnType<typeof setTimeout>>();
 
-      if (indexWindow !== undefined) {
-        indexPending = true;
+    const dispatch = (event: MachineEvent) => {
+      const [next, commands] = step(state, event);
+      state = next;
 
-        return;
-      }
-
-      refetchIndexQueries();
-      indexWindow = setTimeout(closeIndexWindow, INDEX_INVALIDATE_WINDOW_MS);
-    };
-
-    const invalidateValidation = () => {
-      const validationQueries = {
-        queryKey: queryKeys.validationAll(),
-        predicate: (query: Query) => !isValidationSnapshotQuery(query),
-      };
-
-      const statusQuery = { queryKey: queryKeys.status() };
-      trackRefresh(cache, [validationQueries, statusQuery]);
-      void queryClient.invalidateQueries(validationQueries);
-      void queryClient.invalidateQueries(statusQuery);
-    };
-
-    let connected = false;
-
-    const invalidateAfterReconnect = () => {
-      advanceVaultIndexRevision();
-
-      if (!connected) {
-        connected = true;
-
-        return;
-      }
-
-      // A restarted runtime may use a rebuilt database with reused generation numbers.
-      recordReconnect();
-      clearGlobalGraphTimer();
-      void cancelGlobalGraphReads();
-      void cancelLinkTargetReads();
-      trackRefresh(cache, [{ queryKey: queryKeys.all }]);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.all });
-      publishVaultEvent({ event: STREAM_RECONNECTED_EVENT });
+      for (const command of commands) run(command);
     };
 
     const stop = openReconnectingEventSource(getPublicEventsUrl(), (source) => {
@@ -156,14 +160,16 @@ export function VaultInvalidationBridge() {
         return;
       }
 
-      source.addEventListener("open", invalidateAfterReconnect);
+      source.addEventListener("open", () => dispatch({ type: "streamOpened" }));
+      // Every error, including one the browser retries by itself, means events may be lost.
+      source.addEventListener("error", () => dispatch({ type: "streamFailed" }));
 
       for (const event of INDEX_EVENTS) {
-        source.addEventListener(event, invalidateIndex);
+        source.addEventListener(event, () => dispatch({ type: "indexEvent" }));
       }
 
       for (const event of VALIDATION_EVENTS) {
-        source.addEventListener(event, invalidateValidation);
+        source.addEventListener(event, () => dispatch({ type: "validationEvent" }));
       }
 
       // Framed custom views open no stream of their own; their frames forward these.
@@ -175,8 +181,7 @@ export function VaultInvalidationBridge() {
     });
 
     return () => {
-      clearGlobalGraphTimer();
-      clearTimeout(indexWindow);
+      for (const timer of timers.values()) clearTimeout(timer);
       stop();
     };
   }, [queryClient]);
