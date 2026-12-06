@@ -3,8 +3,10 @@
 // area. Every anchor comes from ids (and a top-level `pin`) plus the area tree and its concept
 // links, which only a person changes: claims never move a region's site. Claim counts size
 // things: an island's share of the sheet, a sub-region's share of its island, a city's walls,
-// and the capes a coast throws out to keep its cities on land. Pure and kit-free so
-// `node --test` can import it.
+// and the capes a coast throws out to keep its cities on land. The sheet never changes size: a KB
+// that needs more ground than it has shrinks its claim-sized things instead (`Atlas.s`), so the
+// land grows relative to a claim and the camera goes that much deeper to reach one. Pure and
+// kit-free so `node --test` can import it.
 import type { AreaVM, ConceptVM, VaultOutline } from "../vault/model.ts";
 import {
   TAU,
@@ -57,8 +59,24 @@ export const TINTS: [number, number, number][] = [
   [160, 110, 120],
 ];
 
-/** A city's plan: claims stand on rings `r0 + j·dr`, `ds` apart, in world units. */
+/** A city's plan: claims stand on rings `r0 + j·dr`, `ds` apart, in world units at full scale
+ * (a scaled atlas, or a plan drawn fuller than its wall, multiplies them all). */
 export const PLAN = { r0: 9, dr: 8, ds: 8 };
+
+/** Slots of ground (one countryside claim's worth, or as much city wall) the sheet holds at full
+ * scale: a little over what the 1,241-claim SalesBridge KB needs. Past it the atlas scales. */
+const ROOM = 1450;
+
+/** Altitudes as zoom over the whole-atlas fit. World and Region are the sheet's own; City and
+ * Street follow the atlas's scale, so a big KB's go deeper. */
+export type Levels = { name: string; z: number }[];
+
+export const LEVELS: Levels = [
+  { name: "World", z: 1 },
+  { name: "Region", z: 2.4 },
+  { name: "City", z: 7 },
+  { name: "Street", z: 20 },
+];
 
 /** Rings a city needs for `n` claims, with room for kinds to keep their own sectors. */
 export function planRings(n: number) {
@@ -106,6 +124,9 @@ export type City = {
   R: number;
   /** 1 capital, 2 city, 3 town, 4 village: by member rank. */
   cls: 1 | 2 | 3 | 4;
+  /** How far up the atlas it is known by name: 0 its region's largest city, 1 the region's
+   * second, 2 the largest of its home area, 3 the rest. */
+  lead: 0 | 1 | 2 | 3;
   /** Every area that links it. */
   areaIds: string[];
 };
@@ -121,6 +142,12 @@ export type Atlas = {
   links: LinkMark[];
   bounds: Box;
   sheet: { w: number; h: number };
+  /** World units per claim-sized unit: 1 while the KB fits the sheet, under 1 past that. City
+   * walls, the gaps between them and a claim's ground all take it. */
+  s: number;
+  levels: Levels;
+  /** The deepest zoom over the whole-atlas fit: twice Street. */
+  zmax: number;
 };
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -188,7 +215,7 @@ const floored = (xs: number[], floor = 0.3) => {
 
 /** Place points for `ids` inside convex `own`, seeded from each id and pushed apart by their
  * radii, so city walls never meet. Order-free: ids are sorted first. */
-function settle(ids: { id: string; r: number }[], own: Poly): Map<string, Pt> {
+function settle(ids: { id: string; r: number }[], own: Poly, s: number): Map<string, Pt> {
   const out = new Map<string, Pt>();
 
   if (!ids.length || own.length < 3) return out;
@@ -210,12 +237,13 @@ function settle(ids: { id: string; r: number }[], own: Poly): Map<string, Pt> {
     return polar(c, th, reach(inner, c, th) * (0.15 + 0.7 * Math.sqrt(next())));
   });
 
-  const gap = clamp(0.5 * Math.sqrt(polyArea(own) / items.length), 16, 70);
+  const gap = clamp(0.5 * Math.sqrt(polyArea(own) / items.length), 16 * s, 70);
 
   for (let round = 0; round < 60; round++) {
     for (let i = 0; i < pts.length; i++)
       for (let j = i + 1; j < pts.length; j++) {
-        const want = items[i].r + items[j].r + gap * (items[i].r > 6 && items[j].r > 6 ? 1 : 0.3);
+        const want =
+          items[i].r + items[j].r + gap * (items[i].r > 6 * s && items[j].r > 6 * s ? 1 : 0.3);
 
         let dx = pts[j][0] - pts[i][0],
           dy = pts[j][1] - pts[i][1];
@@ -278,7 +306,7 @@ function classes(concepts: ConceptVM[]) {
 }
 
 /** The atlas for an outline on the sheet nearest `aspect` (the frame's free width / height). */
-export function buildAtlas(outline: VaultOutline, aspect?: number): Atlas {
+function lay(outline: VaultOutline, aspect: number | undefined, shrink: number): Atlas {
   const SH = sheetFor(aspect);
   const { depth, parent, children, tops } = forest(outline.areas);
   const territories: Territory[] = [];
@@ -303,7 +331,7 @@ export function buildAtlas(outline: VaultOutline, aspect?: number): Atlas {
 
   for (const [c, h] of homeOf) homed.set(h, [...(homed.get(h) ?? []), c]);
   const conceptById = new Map(outline.concepts.map((c) => [c.id, c]));
-  const radius = (id: string) => planRings(conceptById.get(id)?.members ?? 0).R;
+  const fullR = (id: string) => planRings(conceptById.get(id)?.members ?? 0).R;
 
   // The ground a place needs: a slot for each claim out in its countryside, plus its cities'
   // walls. Claims in cities pack tighter than claims in the open, so members alone would leave
@@ -315,10 +343,22 @@ export function buildAtlas(outline: VaultOutline, aspect?: number): Atlas {
 
   const need = (members: number, cityIds: string[]) => {
     const inCities = cityIds.reduce((s, id) => s + (conceptById.get(id)?.members ?? 0), 0);
-    const walls = cityIds.reduce((s, id) => s + Math.PI * (radius(id) + 18) ** 2, 0);
+    const walls = cityIds.reduce((s, id) => s + Math.PI * (fullR(id) + 18) ** 2, 0);
 
     return Math.max(0, members - inCities) + walls / SLOT;
   };
+
+  // The whole KB's need sets the scale: past the sheet's room, claim-sized things shrink.
+  const unmapped = homed.get(UNMAPPED) ?? [];
+  const wanted =
+    tops.reduce((n, a) => n + need(a.stats.members, homesUnder(a.id)), 0) +
+    need(
+      unmapped.reduce((n, id) => n + (conceptById.get(id)?.members ?? 0), 0),
+      unmapped,
+    ) +
+    outline.unfiled;
+  const scale = shrink * Math.min(1, Math.sqrt(ROOM / Math.max(1, wanted)));
+  const radius = (id: string) => scale * fullR(id);
 
   const used = new Set<number>();
 
@@ -467,7 +507,7 @@ export function buildAtlas(outline: VaultOutline, aspect?: number): Atlas {
       (s, id) => s + (conceptById.get(id)?.members ?? 0),
       0,
     );
-    const side = clamp(260 + 6 * Math.sqrt(held + outline.unfiled), 300, 520);
+    const side = clamp(260 + 6 * scale * Math.sqrt(held + outline.unfiled), 300, 520);
     const wide = SH.w >= SH.h;
     const [x0, y0] = wide ? [-side - 60, SH.h / 2 - side / 2] : [SH.w / 2 - side / 2, SH.h + 60];
 
@@ -528,9 +568,10 @@ export function buildAtlas(outline: VaultOutline, aspect?: number): Atlas {
     const at = settle(
       [
         ...homes.map((id) => ({ id, r: radius(id) })),
-        ...ghosts.map((id) => ({ id: `${id}@${t.id}`, r: 4 })),
+        ...ghosts.map((id) => ({ id: `${id}@${t.id}`, r: 4 * scale })),
       ],
       own,
+      scale,
     );
 
     for (const id of homes) {
@@ -545,6 +586,7 @@ export function buildAtlas(outline: VaultOutline, aspect?: number): Atlas {
         y,
         R: radius(id),
         cls: cls.get(id) ?? 4,
+        lead: 3,
         areaIds: [...(areasOf.get(id) ?? [])].sort(cmp),
       });
     }
@@ -567,7 +609,7 @@ export function buildAtlas(outline: VaultOutline, aspect?: number): Atlas {
       ground,
       fill,
       t.id === UNMAPPED ? 56 : 84,
-      mine.map((c): [number, number, number] => [c.x, c.y, c.R + 16]),
+      mine.map((c): [number, number, number] => [c.x, c.y, c.R + 16 * scale]),
     );
 
     t.coast = { pts: coast.pts, path: coast.path };
@@ -576,8 +618,35 @@ export function buildAtlas(outline: VaultOutline, aspect?: number): Atlas {
 
   cities.sort((a, b) => cmp(a.id, b.id));
 
+  // Each region's two largest cities lead it, and each area's largest leads that area.
+  const led = new Map<string, number>();
+  const rank = (key: string) => {
+    const before = led.get(key) ?? 0;
+    led.set(key, before + 1);
+
+    return before;
+  };
+
+  for (const c of [...cities].sort((a, b) => b.concept.members - a.concept.members)) {
+    if (c.concept.members <= 0) continue;
+    const region = rank(`r:${c.regionId}`),
+      home = rank(`h:${c.homeId}`);
+    c.lead = region < 2 ? (region as 0 | 1) : home === 0 ? 2 : 3;
+  }
+
   const coasts = territories.flatMap((t) => (t.coast ? [t.coast.pts] : []));
   const b = coasts.length ? boxOf(coasts) : { x0: 0, y0: 0, x1: SH.w, y1: SH.h };
+
+  // City is where a sizable city's plan opens wide; Street is where its claims can be read.
+  const radii = cities.map((c) => c.R).sort((x, y) => x - y);
+  const sizable = radii[Math.floor(0.75 * (radii.length - 1))] ?? 40;
+  const street = LEVELS[3].z / scale;
+  const levels = [
+    LEVELS[0],
+    LEVELS[1],
+    { ...LEVELS[2], z: clamp(280 / sizable, LEVELS[2].z, street / 2) },
+    { ...LEVELS[3], z: street },
+  ];
 
   return {
     territories,
@@ -587,5 +656,28 @@ export function buildAtlas(outline: VaultOutline, aspect?: number): Atlas {
     links,
     bounds: { x0: b.x0 - 40, y0: b.y0 - 70, x1: b.x1 + 40, y1: b.y1 + 30 },
     sheet: SH,
+    s: scale,
+    levels,
+    zmax: 2 * street,
   };
+}
+
+/** Whether any two city walls overlap by more than a sliver. */
+const crowded = (cities: City[]) =>
+  cities.some((a, i) =>
+    cities.some((b, j) => j > i && Math.hypot(a.x - b.x, a.y - b.y) < 0.95 * (a.R + b.R)),
+  );
+
+/** The atlas for an outline. Ground is shared out by a count of what each place needs, which
+ * cannot promise that every city fits where it lands (an area that is all cities packs
+ * tighter than discs can), so a layout whose walls still overlap is laid again smaller. */
+export function buildAtlas(outline: VaultOutline, aspect?: number): Atlas {
+  // ponytail: each retry lays the whole atlas again (tens of ms at 50k claims, a handful of
+  // retries at most); settle each area at its own scale if this shows in a profile.
+  let atlas = lay(outline, aspect, 1);
+
+  for (let shrink = 0.85; crowded(atlas.cities) && shrink > 0.15; shrink *= 0.85)
+    atlas = lay(outline, aspect, shrink);
+
+  return atlas;
 }

@@ -3,24 +3,23 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { boxOf, clamp, type Box } from "./geometry.ts";
 import { PLAN, type Atlas } from "./layout.ts";
-import { CLAIM_READ_PX, LEVELS } from "./lens.ts";
+import { CLAIM_READ_PX } from "./lens.ts";
 
 export type Xf = { k: number; x: number; y: number };
 
-/** What the field guide shows. A claim carries where it stands, once the street is drawn. */
+/** What the field guide shows. A claim carries where it stands and at what scale, once the
+ * street is drawn. */
 export type Selection = {
   kind: "area" | "city" | "claim";
   id: string;
   at?: [number, number];
+  u?: number;
 } | null;
 
 /** Screen space the plates cover on each side; the camera frames the rest. */
 export type Pad = { t: number; r: number; b: number; l: number };
 
 export const NOPAD: Pad = { t: 0, r: 0, b: 0, l: 0 };
-
-/** The deepest zoom, over the whole-atlas fit. */
-export const ZMAX = 40;
 
 export const fitK = (b: Box, w: number, h: number, p: Pad = NOPAD) =>
   Math.max(
@@ -44,7 +43,14 @@ export function targetFor(atlas: Atlas, sel: Selection, w: number, h: number, p:
     fh = Math.max(80, h - p.t - p.b);
 
   if (sel?.kind === "claim" && sel.at)
-    return at(sel.at[0], sel.at[1], clamp(CLAIM_READ_PX / PLAN.ds, k0 * 6, k0 * ZMAX), w, h, p);
+    return at(
+      sel.at[0],
+      sel.at[1],
+      clamp(CLAIM_READ_PX / (PLAN.ds * (sel.u ?? 1)), k0 * 6, k0 * atlas.zmax),
+      w,
+      h,
+      p,
+    );
 
   if (sel?.kind === "city") {
     const c = atlas.cityById.get(sel.id);
@@ -53,7 +59,7 @@ export function targetFor(atlas: Atlas, sel: Selection, w: number, h: number, p:
       return at(
         c.x,
         c.y,
-        clamp(Math.min(fw, fh) / (2.6 * c.R), k0 * LEVELS[2].z * 0.5, k0 * ZMAX),
+        clamp(Math.min(fw, fh) / (2.6 * c.R), k0 * atlas.levels[2].z * 0.5, k0 * atlas.zmax),
         w,
         h,
         p,
@@ -72,7 +78,7 @@ export function targetFor(atlas: Atlas, sel: Selection, w: number, h: number, p:
       const k = clamp(
         Math.min((fw - 40) / (tb.x1 - tb.x0), (fh - top - 20) / (tb.y1 - tb.y0)),
         k0,
-        k0 * ZMAX,
+        k0 * atlas.zmax,
       );
 
       return at((tb.x0 + tb.x1) / 2, (tb.y0 + tb.y1) / 2 - top / 2 / k, k, w, h, p);
@@ -178,14 +184,14 @@ export function useCamera(atlas: Atlas, sel: Selection, w: number, h: number, pa
       const cur = tRef.current;
 
       if (!cur) return;
-      const nk = clamp(k, k0 * 0.8, k0 * ZMAX);
+      const nk = clamp(k, k0 * 0.8, k0 * atlas.zmax);
 
       const wx = (px - cur.x) / cur.k,
         wy = (py - cur.y) / cur.k;
 
       setT({ k: nk, x: px - wx * nk, y: py - wy * nk });
     },
-    [k0],
+    [k0, atlas.zmax],
   );
 
   return {
@@ -198,7 +204,7 @@ export function useCamera(atlas: Atlas, sel: Selection, w: number, h: number, pa
     target: (s: Selection) => targetFor(atlas, s, w, h, pad),
     /** Fly to a world point at an altitude z (k / k0). */
     flyTo: (cx: number, cy: number, z: number) =>
-      fly(at(cx, cy, clamp(z, 0.8, ZMAX) * k0, w, h, pad)),
+      fly(at(cx, cy, clamp(z, 0.8, atlas.zmax) * k0, w, h, pad)),
     panTo: (cx: number, cy: number) => tRef.current && setT(at(cx, cy, tRef.current.k, w, h, pad)),
     center: () => mid(tRef.current ?? { k: 1, x: 0, y: 0 }),
     current: () => tRef.current,

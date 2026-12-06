@@ -1,24 +1,9 @@
-// What the Atlas draws at a given altitude (SPEC-0145 US6 and SCALE.md): past the claim cap, at
-// most about 100 marks, same-kind claims collapsed into one sized symbol with a count; labels
-// placed like a cartographer nudges names and never repeated, ground from the confidence mix,
-// and a time lens that fades what falls outside the window. Pure and kit-free so `node --test`
-// can import it.
+// How the Atlas reads at a given altitude (SPEC-0145 US6 and SCALE.md): labels placed like a
+// cartographer nudges names and never repeated, ground from the confidence mix, and a time lens
+// that fades what falls outside the window. Pure and kit-free so `node --test` can import it.
 import type { AreaVM, Counts } from "../vault/model.ts";
 import { clamp } from "./geometry.ts";
-import type { Atlas, City, LinkMark, Territory } from "./layout.ts";
-
-/** Altitudes as zoom over the whole-atlas fit. */
-export const LEVELS = [
-  { name: "World", z: 1 },
-  { name: "Region", z: 2.4 },
-  { name: "City", z: 7 },
-  { name: "Street", z: 20 },
-] as const;
-
-export const MAX_MARKS = 100;
-
-/** A city opens into its plan once its wall is this many pixels across. */
-export const PLAN_PX = 36;
+import type { City, Levels, Territory } from "./layout.ts";
 
 /** Claims carry their headlines once a plan's rings are this many pixels apart, fully by half
  * again as much; a camera that comes to read claims comes at least that close. */
@@ -31,8 +16,9 @@ export const smooth = (a: number, b: number, v: number) => {
   return t * t * (3 - 2 * t);
 };
 
-/** The territory depth whose names and hazards show at zoom `z`. */
-export const levelDepth = (z: number) => (z < LEVELS[1].z ? 0 : z < LEVELS[2].z ? 1 : 2);
+/** The territory depth that answers a click at zoom `z`, by the atlas's own altitudes. */
+export const levelDepth = (z: number, levels: Levels) =>
+  z < levels[1].z ? 0 : z < levels[2].z ? 1 : 2;
 
 // ---- quarters: claim kinds as the districts of a city
 
@@ -178,89 +164,16 @@ export function badge(area: AreaVM, now: Date) {
   };
 }
 
-// ---- marks: what draws at this altitude
+// ---- what shows at this altitude
 
-export type View = { k: number; x: number; y: number; w: number; h: number; k0: number };
-
-export type Hazard = { id: string; x: number; y: number; count: number };
-
-export type Marks = { cities: City[]; plans: City[]; hazards: Hazard[]; links: LinkMark[] };
-
-/** The world rectangle on screen, with a margin so marks at the edge do not pop. */
-export function viewport(v: View, margin = 40) {
-  return {
-    x0: (-v.x - margin) / v.k,
-    y0: (-v.y - margin) / v.k,
-    x1: (v.w - v.x + margin) / v.k,
-    y1: (v.h - v.y + margin) / v.k,
-  };
-}
-
-/** Does this territory's name and hazard show at this depth? Its own level, or above it when it
- * has nothing finer to show. */
+/** Does this territory answer a click at this depth? Its own level, or above it when it has
+ * nothing finer to show. */
 export const showsAt = (t: Territory, depth: number) =>
   t.depth === depth || (t.depth < depth && !t.childIds.length);
 
-const priority = (a: City, b: City) =>
+/** Cities in the order they are named: by class, then size. */
+export const priority = (a: City, b: City) =>
   a.cls - b.cls || b.concept.members - a.concept.members || (a.id < b.id ? -1 : 1);
-
-/** Pick at most `budget` marks: collapsed hazards first, then open city plans, then city
- * symbols by size, then link marks. Nothing here is one mark per claim. */
-export function marks(atlas: Atlas, v: View, budget = MAX_MARKS): Marks {
-  const z = v.k / v.k0,
-    depth = levelDepth(z),
-    vp = viewport(v);
-
-  const seen = (x: number, y: number, r = 0) =>
-    x + r > vp.x0 && x - r < vp.x1 && y + r > vp.y0 && y - r < vp.y1;
-
-  let left = budget;
-
-  const take = <T>(xs: T[], cap: number) => {
-    const out = xs.slice(0, Math.max(0, Math.min(cap, left)));
-    left -= out.length;
-
-    return out;
-  };
-
-  const hazards = take(
-    atlas.territories
-      .filter(
-        (t) =>
-          t.area &&
-          t.area.stats.openRisks > 0 &&
-          showsAt(t, depth) &&
-          seen(t.hazard[0], t.hazard[1]),
-      )
-      .map((t) => ({ id: t.id, x: t.hazard[0], y: t.hazard[1], count: t.area!.stats.openRisks }))
-      .sort((a, b) => b.count - a.count || (a.id < b.id ? -1 : 1)),
-    Math.ceil(budget / 4),
-  );
-
-  const visible = atlas.cities.filter((c) => seen(c.x, c.y, c.R)).sort(priority);
-
-  const plans = take(
-    visible.filter((c) => c.R * 2 * v.k >= PLAN_PX),
-    8,
-  );
-
-  const open = new Set(plans);
-
-  const cities = take(
-    visible.filter((c) => !open.has(c)),
-    budget,
-  );
-
-  const links =
-    z < LEVELS[1].z
-      ? []
-      : take(
-          atlas.links.filter((l) => seen(l.x, l.y)),
-          budget,
-        );
-
-  return { cities, plans, hazards, links };
-}
 
 // ---- labels
 

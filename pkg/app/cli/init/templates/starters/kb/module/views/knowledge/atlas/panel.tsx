@@ -679,7 +679,7 @@ function WorldPanel({
         </Block>
       )}
       <Block title="Key">
-        <Legend street={!!street && !street.only} />
+        <Legend per={street?.per ?? 1} />
       </Block>
     </>
   );
@@ -862,7 +862,7 @@ export function AtlasPanel({
   outline: VaultOutline;
   street: Street | null;
   dots: ClaimDotSet | null;
-  /** One place's claims, loaded on their own past the cap; `street.only` says which places. */
+  /** The claims of places loaded on their own past the cap; `street.real` says which places. */
   local: ClaimDotVM[] | null;
   activity: Dated | null;
   sel: Selection;
@@ -883,7 +883,7 @@ export function AtlasPanel({
   const all = dots?.complete ? dots.dots : null;
 
   const loadedIn = (areaId: string) =>
-    all ?? (local && street?.only?.areas.has(areaId) ? local : null);
+    all ?? (local && street?.real?.areas.has(areaId) ? local : null);
 
   const naming = (conceptId: string) =>
     (all ?? (local && holds(street, conceptId) ? local : null))?.filter((d) =>
