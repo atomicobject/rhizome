@@ -66,9 +66,7 @@ export type State = {
 
 export type Event =
   | { readonly type: "opened"; readonly target: Target }
-  | { readonly type: "drilled"; readonly from: number; readonly target: Target }
   | { readonly type: "closed"; readonly from: number }
-  | { readonly type: "loadRequested"; readonly pane: string; readonly target: Target }
   | { readonly type: "retryPressed"; readonly pane: string }
   | { readonly type: "urlChanged"; readonly want: Target | null }
   | { readonly type: "readSucceeded"; readonly read: ReadId; readonly workspace: NodeWorkspace }
@@ -105,7 +103,7 @@ export const initialState: State = {
 
 /**
  * Whether two targets name the same node. This is the one matcher: the URL,
- * drills and refreshes all decide "is this the pane's node" with it.
+ * refreshes and reactivation all decide "is this the pane's node" with it.
  */
 export function sameNode(left: Target, right: Target): boolean {
   if (isString(left)) return isString(right) ? left === right : locatorNames(left, right);
@@ -142,11 +140,6 @@ function serves(pane: Pane, want: Target): boolean {
   const node = nodeOf(pane);
 
   return sameNode(want, pane.target) || (node !== undefined && sameNode(want, node));
-}
-
-/** The lowest pane among the first `limit` that serves `want`, or -1. */
-export function findPane(panes: readonly Pane[], want: Target, limit = panes.length): number {
-  return panes.slice(0, limit).findIndex((pane) => serves(pane, want));
 }
 
 // Reloads read the node on screen, so a renumbered or fingerprinted node keeps its identity.
@@ -263,18 +256,8 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
       if (url) url = { ...url, followed: false };
       break;
 
-    case "drilled":
-      if (findPane(panes, event.target, event.from + 2) >= 0) break;
-      drop(Math.max(0, event.from + 1));
-      panes = [...panes, open(event.target)];
-      break;
-
     case "closed":
       drop(Math.max(0, event.from));
-      break;
-
-    case "loadRequested":
-      update((pane) => (pane.id === event.pane ? load(pane, event.target) : pane));
       break;
 
     case "retryPressed":
@@ -407,7 +390,7 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
     if (want === null || rootWorkspace.content.format === "html") {
       drop(1);
     } else {
-      const index = findPane(panes, want);
+      const index = panes.findIndex((pane) => serves(pane, want));
 
       if (index >= 0) drop(index + 1);
       else panes = [...panes, open(want)];

@@ -14,7 +14,6 @@ import { editSessionFingerprint } from "../staging/stagedQuery";
 import { canonicalNodeRefKey } from "./nodeRef";
 import { subscribeNodeEvents } from "./nodeEventHub";
 import {
-  findPane,
   initialState,
   paneState,
   step,
@@ -46,8 +45,6 @@ type PaneStackHandle = {
   paneStack: PaneState[];
   /** Open the root pane; reopening the target it already shows does nothing. */
   openRootPane: (target: Target) => Promise<void>;
-  /** Load `target` into a pane in place. */
-  loadPane: (paneID: string, target: Target) => Promise<void>;
   /** Read a failed or deleted pane's own node again. */
   retryPane: (paneID: string) => void;
   /**
@@ -55,15 +52,6 @@ type PaneStackHandle = {
    * it or pushing it on top. `null` names the bare note. Waits for the root.
    */
   followUrl: (want: Target | null) => void;
-  /**
-   * Return the index of a pane through `sourceIndex + 1` that serves `target`,
-   * or truncate after `sourceIndex` and push a new pane. Fragments count, so
-   * drilling into a section of the source note opens a distinct pane.
-   */
-  focusOrPushNodeFromIndex: (
-    sourceIndex: number,
-    target: Target,
-  ) => { index: number; pushed: boolean };
   closePaneAt: (index: number) => void;
 };
 
@@ -136,17 +124,8 @@ function createRunner(): Runner {
       reads.clear();
     },
     openRootPane: (target) => dispatch({ type: "opened", target }),
-    loadPane: (pane, target) => dispatch({ type: "loadRequested", pane, target }),
     retryPane: (pane) => void dispatch({ type: "retryPressed", pane }),
     followUrl: (want) => void dispatch({ type: "urlChanged", want }),
-    focusOrPushNodeFromIndex: (from, target) => {
-      const existing = findPane(state.panes, target, from + 2);
-
-      if (existing >= 0) return { index: existing, pushed: false };
-      void dispatch({ type: "drilled", from, target });
-
-      return { index: from + 1, pushed: true };
-    },
     closePaneAt: (from) => void dispatch({ type: "closed", from }),
   };
 }
@@ -245,10 +224,8 @@ export function usePaneStack(
   return {
     paneStack,
     openRootPane: runner.openRootPane,
-    loadPane: runner.loadPane,
     retryPane: runner.retryPane,
     followUrl: runner.followUrl,
-    focusOrPushNodeFromIndex: runner.focusOrPushNodeFromIndex,
     closePaneAt: runner.closePaneAt,
   };
 }

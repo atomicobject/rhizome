@@ -4,6 +4,7 @@ import { VaultInvalidationBridge } from "../query/VaultInvalidationBridge";
 import { StrictMode, startTransition, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { describe, expect, it } from "vitest";
+import { publicWorkspaceRef } from "../api/client";
 import { nodeWorkspaceFromPublicGraphQL } from "../api/nodeWorkspaceAdapter";
 import { isJsonObject, isString } from "../api/parse";
 import type {
@@ -109,6 +110,11 @@ function editSession(sessionId: string): OntologyEditSessionResponse {
 
 function nodeChangedEvent(ref: NodeRef): NodeEvent {
   return { id: `event-${ref.notePath}`, kind: "node.changed", ref };
+}
+
+/** The server re-resolved the node at `ref` to `canonicalRef`. */
+function movedEvent(ref: NodeRef, canonicalRef: NodeRef): NodeEvent {
+  return { ...nodeChangedEvent(ref), canonicalRef };
 }
 
 describe("usePaneStack", () => {
@@ -238,127 +244,67 @@ describe("usePaneStack", () => {
     });
   });
 
-  it("focusOrPushNodeFromIndex pushes a new pane for a same-note section drill", async () => {
+  it.each([
+    [{ notePath: "notes/foo.md", fragment: "section-a", kind: "SECTION" }, "section-a"],
+    ["notes/foo.md#^story-a", "^story-a"],
+  ])("pushes a pane for a section of the root note the URL names", async (want, anchor) => {
     serveWorkspaces();
     const { result } = renderHook(() => usePaneStack());
 
     await act(async () => {
       await result.current.openRootPane("notes/foo.md");
     });
-    await waitFor(() => {
-      expect(result.current.paneStack[0]?.path).toBe("notes/foo.md");
-    });
-    expect(result.current.paneStack).toHaveLength(1);
+    // Path-only matching would find the root pane; the fragment makes it a new one.
+    act(() => result.current.followUrl(want));
 
-    // Path-only dedupe would match the source pane and refuse to push;
-    // node-level dedupe must include the fragment.
-    let outcome: { index: number; pushed: boolean } | undefined;
-    act(() => {
-      outcome = result.current.focusOrPushNodeFromIndex(0, {
-        notePath: "notes/foo.md",
-        fragment: "section-a",
-        kind: "SECTION",
-      });
-    });
-    expect(outcome).toEqual({ index: 1, pushed: true });
-    await waitFor(() => {
-      expect(result.current.paneStack).toHaveLength(2);
-      expect(result.current.paneStack[1]?.anchor).toBe("section-a");
-    });
+    expect(result.current.paneStack.map((pane) => pane.anchor)).toEqual([null, anchor]);
+    await waitFor(() => expect(result.current.paneStack[1]?.workspace).toBeTruthy());
   });
 
-  it("focusOrPushNodeFromIndex pushes a new pane for a same-note block-link string", async () => {
+  it("returns to a pane the URL named before instead of pushing it again", async () => {
     serveWorkspaces();
     const { result } = renderHook(() => usePaneStack());
+
+    const section = (fragment: string): NodeRef => ({
+      notePath: "notes/foo.md",
+      fragment,
+      kind: "SECTION",
+    });
 
     await act(async () => {
       await result.current.openRootPane("notes/foo.md");
     });
-    await waitFor(() => {
-      expect(result.current.paneStack[0]?.path).toBe("notes/foo.md");
-    });
+    act(() => result.current.followUrl(section("a")));
+    act(() => result.current.followUrl(section("b")));
+    expect(result.current.paneStack.map((pane) => pane.anchor)).toEqual([null, "a", "b"]);
 
-    let outcome: { index: number; pushed: boolean } | undefined;
-    act(() => {
-      outcome = result.current.focusOrPushNodeFromIndex(0, "notes/foo.md#^story-a");
-    });
+    act(() => result.current.followUrl(section("a")));
 
-    expect(outcome).toEqual({ index: 1, pushed: true });
-    await waitFor(() => {
-      expect(result.current.paneStack).toHaveLength(2);
-      expect(result.current.paneStack[1]?.anchor).toBe("^story-a");
-    });
+    expect(result.current.paneStack.map((pane) => pane.anchor)).toEqual([null, "a"]);
+    expect(readCount()).toBe(3);
   });
 
-  it("focusOrPushNodeFromIndex focuses the existing pane on repeat clicks", async () => {
-    serveWorkspaces();
-    const { result } = renderHook(() => usePaneStack());
-
-    await act(async () => {
-      await result.current.openRootPane("notes/foo.md");
-    });
-    await waitFor(() => {
-      expect(result.current.paneStack[0]?.path).toBe("notes/foo.md");
-    });
-
-    await act(async () => {
-      result.current.focusOrPushNodeFromIndex(0, {
-        notePath: "notes/foo.md",
-        fragment: "section-a",
-        kind: "SECTION",
-      });
-    });
-    await waitFor(() => {
-      expect(result.current.paneStack[1]?.anchor).toBe("section-a");
-    });
-
-    let outcome: { index: number; pushed: boolean } | undefined;
-    act(() => {
-      outcome = result.current.focusOrPushNodeFromIndex(0, {
-        notePath: "notes/foo.md",
-        fragment: "section-a",
-        kind: "SECTION",
-      });
-    });
-    expect(outcome).toEqual({ index: 1, pushed: false });
-    expect(result.current.paneStack).toHaveLength(2);
-  });
-
-  it("focusOrPushNodeFromIndex truncates stale right-side node panes before branching", async () => {
+  it("follows a node ref back to the pane a string locator opened", async () => {
     serveWorkspaces();
     const { result } = renderHook(() => usePaneStack());
 
     await act(async () => {
       await result.current.openRootPane("notes/source.md");
     });
-    act(() => {
-      result.current.focusOrPushNodeFromIndex(0, "notes/old-child.md#old");
-    });
-    act(() => {
-      result.current.focusOrPushNodeFromIndex(1, "notes/source.md#target");
-    });
-    await waitFor(() => {
-      expect(result.current.paneStack).toHaveLength(3);
-      expect(result.current.paneStack[2]?.anchor).toBe("target");
-    });
+    act(() => result.current.followUrl("notes/source.md#target"));
+    act(() => result.current.followUrl("notes/source.md#later"));
+    await waitFor(() => expect(result.current.paneStack[2]?.workspace).toBeTruthy());
 
-    let outcome: { index: number; pushed: boolean } | undefined;
-    act(() => {
-      outcome = result.current.focusOrPushNodeFromIndex(0, {
+    act(() =>
+      result.current.followUrl({
         notePath: "notes/source.md",
         fragment: "target",
         kind: "SECTION",
-      });
-    });
+      }),
+    );
 
-    expect(outcome).toEqual({ index: 1, pushed: true });
-    await waitFor(() => {
-      expect(result.current.paneStack).toHaveLength(2);
-      expect(result.current.paneStack[1]?.anchor).toBe("target");
-    });
-    const lastRead = workspaceReads().at(-1);
-    expect(lastRead && requestedRef(lastRead)).toBe("notes/source.md#target");
-    expect(lastRead?.signal).toBeInstanceOf(AbortSignal);
+    expect(result.current.paneStack.map((pane) => pane.anchor)).toEqual([null, "target"]);
+    expect(readCount()).toBe(3);
   });
 
   it("keeps one node subscription while the canonical ref set is unchanged", async () => {
@@ -471,12 +417,19 @@ describe("usePaneStack", () => {
     const { result } = renderHook(() => usePaneStack());
 
     await act(async () => {
-      await result.current.openRootPane("notes/foo.md");
+      await result.current.openRootPane("notes/foo.md#item-10");
     });
     await waitFor(() => expect(sources.instances).toHaveLength(1));
 
-    await act(async () => {
-      await result.current.loadPane("pane-1", "notes/bar.md");
+    act(() => {
+      sources
+        .latest()
+        .emitJSON(
+          movedEvent(
+            { notePath: "notes/foo.md", fragment: "item-10", kind: "SECTION" },
+            { notePath: "notes/foo.md", fragment: "item-42", kind: "SECTION" },
+          ),
+        );
     });
     await waitFor(() => expect(sources.instances).toHaveLength(2));
 
@@ -497,7 +450,7 @@ describe("usePaneStack", () => {
     const firstSignal = workspaceReads()[0]?.signal;
 
     act(() => {
-      void result.current.loadPane("pane-1", "notes/second.md");
+      void result.current.openRootPane("notes/second.md");
     });
     expect(firstSignal?.aborted).toBe(true);
 
@@ -564,23 +517,29 @@ describe("usePaneStack", () => {
     expect(result.current.paneStack[0]?.loading).toBe(false);
   });
 
-  it("does not let a stale edit-session workspace cancel active navigation", async () => {
+  /** Open `from`, then announce that its node moved to `to`, whose read stays open. */
+  async function moveRoot(from: NodeRef, to: NodeRef) {
     serveWorkspaces();
-    const navigation = deferWorkspace("notes/b.md");
+    const moved = deferWorkspace(publicWorkspaceRef(to));
 
-    const { result, rerender } = renderHook(({ session }) => usePaneStack(session), {
+    const hook = renderHook(({ session }) => usePaneStack(session), {
       initialProps: { session: noSession() },
     });
 
     await act(async () => {
-      await result.current.openRootPane("notes/a.md");
+      await hook.result.current.openRootPane(from);
     });
-    act(() => {
-      void result.current.loadPane("pane-1", "notes/b.md");
-    });
+    await waitFor(() => expect(sources.instances).toHaveLength(1));
+    act(() => sources.latest().emitJSON(movedEvent(from, to)));
     await waitFor(() => expect(readCount()).toBe(2));
-    const navigationSignal = workspaceReads()[1]?.signal;
-    expect(result.current.paneStack[0]?.resolvedRef).toBeUndefined();
+    expect(hook.result.current.paneStack[0]?.resolvedRef).toBeUndefined();
+
+    return { ...hook, moved, signal: workspaceReads()[1]?.signal };
+  }
+
+  it("does not let a stale edit-session workspace cancel the read of a moved node", async () => {
+    const a: NodeRef = { notePath: "notes/a.md", kind: "NOTE" };
+    const { result, rerender, moved, signal } = await moveRoot(a, { ...a, notePath: "notes/b.md" });
 
     act(() => {
       rerender({
@@ -588,74 +547,47 @@ describe("usePaneStack", () => {
           ...editSession("session-1"),
           touchedNodes: [],
           touchedPaths: ["notes/a.md"],
-          touchedNodeRefs: [{ notePath: "notes/a.md", kind: "NOTE" }],
+          touchedNodeRefs: [a],
           workspaces: [workspaceFor("notes/a.md")],
         },
       });
     });
 
-    expect(navigationSignal?.aborted).toBe(false);
+    expect(signal?.aborted).toBe(false);
     await act(async () => {
-      navigation.resolve(nodeDetailReply("notes/b.md"));
-      await navigation.promise;
+      moved.resolve(nodeDetailReply("notes/b.md"));
+      await moved.promise;
     });
     await waitFor(() => expect(result.current.paneStack[0]?.path).toBe("notes/b.md"));
   });
 
-  it("does not let an old-ref SSE event restart active navigation", async () => {
-    serveWorkspaces();
-    const navigation = deferWorkspace("notes/b.md");
-    const { result } = renderHook(() => usePaneStack());
-
-    await act(async () => {
-      await result.current.openRootPane("notes/a.md");
-    });
-    act(() => {
-      void result.current.loadPane("pane-1", "notes/b.md");
-    });
-    await waitFor(() => expect(readCount()).toBe(2));
-    const navigationSignal = workspaceReads()[1]?.signal;
+  it("does not let an old-ref SSE event restart the read of a moved node", async () => {
+    const a: NodeRef = { notePath: "notes/a.md", kind: "NOTE" };
+    const { result, moved, signal } = await moveRoot(a, { ...a, notePath: "notes/b.md" });
 
     act(() => {
-      sources.latest().emitJSON(nodeChangedEvent({ notePath: "notes/a.md", kind: "NOTE" }));
+      sources.latest().emitJSON(nodeChangedEvent(a));
     });
 
     expect(readCount()).toBe(2);
-    expect(navigationSignal?.aborted).toBe(false);
+    expect(signal?.aborted).toBe(false);
     await act(async () => {
-      navigation.resolve(nodeDetailReply("notes/b.md"));
-      await navigation.promise;
+      moved.resolve(nodeDetailReply("notes/b.md"));
+      await moved.promise;
     });
     await waitFor(() => expect(result.current.paneStack[0]?.path).toBe("notes/b.md"));
   });
 
-  it("does not let stale child updates cancel same-file root navigation", async () => {
-    serveWorkspaces();
+  it("does not let stale child updates cancel the read of a renumbered child", async () => {
+    const child: NodeRef = { notePath: "notes/a.md", nodeId: "child-1", kind: "EMBEDDED" };
 
-    const childRef: NodeRef = {
-      notePath: "notes/a.md",
-      nodeId: "child-1",
-      kind: "EMBEDDED",
-    };
-
-    const rootNavigation = deferWorkspace("notes/a.md");
-
-    const { result, rerender } = renderHook(({ session }) => usePaneStack(session), {
-      initialProps: { session: noSession() },
+    const { result, rerender, moved, signal } = await moveRoot(child, {
+      ...child,
+      nodeId: "child-2",
     });
-
-    await act(async () => {
-      await result.current.openRootPane(childRef);
-    });
-    act(() => {
-      void result.current.loadPane("pane-1", "notes/a.md");
-    });
-    await waitFor(() => expect(readCount()).toBe(2));
-    const navigationSignal = workspaceReads()[1]?.signal;
-    expect(result.current.paneStack[0]?.resolvedRef).toBeUndefined();
 
     act(() => {
-      sources.latest().emitJSON(nodeChangedEvent(childRef));
+      sources.latest().emitJSON(nodeChangedEvent(child));
     });
     expect(readCount()).toBe(2);
 
@@ -665,23 +597,21 @@ describe("usePaneStack", () => {
           ...editSession("session-child"),
           touchedNodes: [],
           touchedPaths: [],
-          touchedNodeRefs: [childRef],
+          touchedNodeRefs: [child],
           workspaces: [workspaceFor("notes/a.md#node:child-1")],
         },
       });
     });
 
-    expect(navigationSignal?.aborted).toBe(false);
-    rootNavigation.resolve(nodeDetailReply("notes/a.md"));
-    await act(async () => await rootNavigation.promise);
+    expect(signal?.aborted).toBe(false);
+    await act(async () => {
+      moved.resolve(nodeDetailReply("notes/a.md#node:child-2"));
+      await moved.promise;
+    });
     await waitFor(() =>
-      expect(result.current.paneStack[0]?.resolvedRef).toEqual({
-        notePath: "notes/a.md",
-        fragment: undefined,
-        nodeId: undefined,
-        typeName: undefined,
-        structuralFingerprint: undefined,
-        kind: "NOTE",
+      expect(result.current.paneStack[0]?.resolvedRef).toMatchObject({
+        nodeId: "child-2",
+        kind: "EMBEDDED",
       }),
     );
   });
@@ -720,7 +650,6 @@ describe("usePaneStack", () => {
   it("preserves rapid same-turn pane transitions and cancels every obsolete request", async () => {
     serveWorkspaces();
     deferWorkspace("notes/root.md");
-    deferWorkspace("notes/child.md");
     deferWorkspace("notes/replacement.md");
 
     const { result } = renderHook(() => usePaneStack(), {
@@ -729,16 +658,12 @@ describe("usePaneStack", () => {
 
     act(() => {
       void result.current.openRootPane("notes/root.md");
-      result.current.focusOrPushNodeFromIndex(0, "notes/child.md");
-      void result.current.loadPane("pane-1", "notes/replacement.md");
+      void result.current.openRootPane("notes/replacement.md");
+      result.current.followUrl("notes/replacement.md#child");
       result.current.closePaneAt(0);
     });
 
-    expect(workspaceReads().map(requestedRef)).toEqual([
-      "notes/root.md",
-      "notes/child.md",
-      "notes/replacement.md",
-    ]);
+    expect(workspaceReads().map(requestedRef)).toEqual(["notes/root.md", "notes/replacement.md"]);
     expect(result.current.paneStack).toEqual([]);
 
     for (const read of workspaceReads()) {
@@ -763,10 +688,10 @@ describe("usePaneStack", () => {
     });
     await act(async () => {
       startTransition(() => {
-        result.current.focusOrPushNodeFromIndex(0, "notes/root.md#a");
+        result.current.followUrl("notes/root.md#a");
       });
       flushSync(() => result.current.setTick(1));
-      result.current.focusOrPushNodeFromIndex(1, "notes/root.md#b");
+      result.current.followUrl("notes/root.md#b");
     });
 
     expect(workspaceReads().map(requestedRef)).toEqual([
