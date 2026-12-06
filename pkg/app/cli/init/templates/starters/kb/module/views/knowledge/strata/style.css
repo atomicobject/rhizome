@@ -58,18 +58,11 @@
   color: var(--text);
   border-color: var(--border-strong);
 }
-.st-crumbs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
+.st-summary {
+  margin: 0;
   min-width: 0;
   font-size: 13px;
   color: var(--text-muted);
-}
-.st-crumbs b {
-  color: var(--text);
-  font-weight: 500;
 }
 .st-crumb {
   padding: 0;
@@ -156,7 +149,7 @@
     flex: 1 0 calc(100% - 160px);
     min-height: 34px;
   }
-  .st-head .st-crumbs {
+  .st-head .st-summary {
     flex-basis: 100%;
   }
   .st-end {
@@ -173,7 +166,7 @@
   }
   .st-stage > .st-river {
     flex: none;
-    height: max(460px, calc(100dvh - 200px));
+    height: max(500px, calc(100dvh - 200px));
   }
   .st-leaders {
     display: none;
@@ -228,28 +221,31 @@
   }
 }
 
-/* The river: a scroller the SVG fills, sideways when narrower than the drawing */
+/* The river canvas: fills the stage with shared pan/zoom chrome in its corners. */
 .st-river {
   position: relative;
   flex: 1 1 0;
   min-width: 0;
-  min-height: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-x: contain;
+  min-height: 500px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
 }
 .st-canvas {
   position: relative;
 }
-.st-river svg {
+.st-canvas > svg {
   display: block;
   overflow: visible;
   font-family: var(--font-sans);
-  touch-action: pan-x pan-y;
+  touch-action: none;
 }
 .st-band {
-  cursor: pointer;
   transition: opacity 0.2s;
+}
+.st-band[data-zoomable] {
+  cursor: zoom-in;
 }
 .st-band path:first-child {
   stroke: var(--surface);

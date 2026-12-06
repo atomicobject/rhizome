@@ -9,6 +9,7 @@ import {
   bandColors,
   buildBands,
   claimEvents,
+  clampWindow,
   curveAt,
   dataDays,
   datedSources,
@@ -16,11 +17,14 @@ import {
   isoOf,
   kbSpan,
   labelSpot,
+  lerpWindow,
   linePath,
+  panWindowBy,
   parseWindow,
   slices,
   stackWindow,
   yScale,
+  zoomWindowAt,
 } from "../../templates/starters/kb/module/views/knowledge/strata/layout.ts";
 import {
   binStart,
@@ -35,6 +39,7 @@ import {
   pinSet,
   shortName,
   sourceKind,
+  spanLabel,
   ticks,
 } from "../../templates/starters/kb/module/views/knowledge/strata/pins.ts";
 
@@ -617,4 +622,48 @@ test("narrow axes shorten day labels and skip ticks so labels never touch", () =
   const months = ticks({ start: dayOf("2026-10-19"), end: dayOf("2026-12-07") }, 290);
   const gap = (months[1].day - months[0].day) * (290 / 49);
   assert.ok(gap >= 48, `gap ${gap}`);
+});
+
+test("time-axis zoom keeps the day under the pointer fixed and panning clamps to the span", () => {
+  const span = { start: dayOf("2026-10-01"), end: dayOf("2026-12-01") };
+  const ratio = 0.25;
+  const pivot = span.start + ratio * (span.end - span.start);
+  const zoomed = zoomWindowAt(span, span, ratio, 2);
+  assert.ok(Math.abs(zoomed.start + ratio * (zoomed.end - zoomed.start) - pivot) < 1e-9);
+  assert.ok(Math.abs(zoomed.end - zoomed.start - (span.end - span.start) / 2) < 1e-9);
+
+  // Mid-animation interpolation keeps the pivot fixed too.
+  const mid = lerpWindow(span, zoomed, 0.5);
+  assert.ok(Math.abs(mid.start + ratio * (mid.end - mid.start) - pivot) < 1e-9);
+
+  // Dragging right (positive dx) pulls earlier days into view; dragging left moves later.
+  const centered = { start: dayOf("2026-10-20"), end: dayOf("2026-11-10") };
+  const earlier = panWindowBy(centered, span, 100, 700);
+  const later = panWindowBy(centered, span, -100, 700);
+  assert.ok(earlier.start < centered.start);
+  assert.ok(later.start > centered.start);
+  assert.ok(Math.abs(earlier.end - earlier.start - (centered.end - centered.start)) < 1e-9);
+
+  // Clamping never leaves the span or collapses below MIN_WINDOW_DAYS.
+  assert.deepEqual(clampWindow({ start: span.start - 20, end: span.start - 10 }, span), {
+    start: span.start,
+    end: span.start + 10,
+  });
+  const tiny = zoomWindowAt(centered, span, 0.5, 1000);
+  assert.equal(tiny.end - tiny.start, 2);
+  assert.equal(binStart(dayOf("2026-11-04") + 0.6, "week"), dayOf("2026-11-02"));
+});
+
+test("spanLabel formats exact periods and date spans for the zoom control", () => {
+  assert.equal(
+    spanLabel({ start: dayOf("2026-10-22"), end: dayOf("2026-12-05") }),
+    "Oct 22 – Dec 4",
+  );
+  assert.equal(spanLabel({ start: dayOf("2026-11-16"), end: dayOf("2026-11-23") }), "Wk Nov 16");
+  assert.equal(spanLabel({ start: dayOf("2026-11-01"), end: dayOf("2026-12-01") }), "Nov 2026");
+  assert.equal(spanLabel({ start: dayOf("2026-10-01"), end: dayOf("2027-01-01") }), "Q4 2026");
+  assert.equal(
+    spanLabel({ start: dayOf("2025-12-20"), end: dayOf("2026-01-11") }),
+    "Dec 20, 2025 – Jan 10, 2026",
+  );
 });

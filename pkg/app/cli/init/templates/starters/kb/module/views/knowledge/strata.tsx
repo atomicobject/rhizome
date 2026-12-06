@@ -1,10 +1,10 @@
 // Strata (SPEC-0145 US8): how understanding formed over time. A river of the KB's top-level areas
 // (the top 8 by claims, the rest folded into Other), sources pinned on it by date, decisions under
-// the axis. Hover a pin for what it added; click a period to zoom in, a source for its claims; Esc or
-// Back out returns. The river comes from the vault outline's grouped counts, each claim drawn once
-// in its home area; individual claims (`useClaimDots`, up to the cap) add risks, decision cuts and
-// claim lists.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+// the axis. Scroll to zoom the time axis around the pointer, drag to pan, click a band or period
+// to zoom in, click a source for its claims, Esc to step out, 0 to fit. The river comes from the
+// vault outline's grouped counts, each claim drawn once in its home area; individual claims
+// (`useClaimDots`, up to the cap) add risks, decision cuts and claim lists.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { CircleHelp } from "lucide-react";
 import { Button } from "@rhizome/ui";
@@ -18,23 +18,30 @@ import {
   useViewParams,
 } from "@rhizome/kit";
 import { ProductFilter } from "./area-tabs.tsx";
+import { ZOOM_STEP, animateCamera, type CameraSource } from "./lib/camera.ts";
+import { CanvasHint, Crumbs, ZoomControl, type CrumbItem } from "./lib/canvas-chrome.tsx";
 import { DOT_CAP, useClaimDots, useVaultOutline } from "./vault/data.ts";
 import type { ClaimDotVM, VaultOutline } from "./vault/model.ts";
 import {
+  MIN_WINDOW_DAYS,
   OTHER,
   bandIndex,
   buildBands,
   claimEvents,
+  clampWindow,
   dataDays,
   datedSources,
   format,
   isoOf,
   kbSpan,
+  lerpWindow,
+  panWindowBy,
   parseWindow,
+  zoomWindowAt,
   type Band,
   type Span,
 } from "./strata/layout.ts";
-import { periodName, periodOf } from "./strata/pins.ts";
+import { spanLabel } from "./strata/pins.ts";
 import { CardClaims, SourcePanel, type BySource } from "./strata/panel.tsx";
 import { River } from "./strata/river.tsx";
 import "./knowledge.css";
@@ -52,7 +59,7 @@ type Params = {
   dots?: number;
 };
 
-const HINT_KEY = "rhizome.kb.strata.hint-dismissed";
+type ZoomStop = { win: Span; bandKey: string | null };
 
 const nf = (n: number) => n.toLocaleString("en-US");
 
@@ -61,19 +68,11 @@ const plural = (n: number, word: string) => `${nf(n)} ${word}${n === 1 ? "" : "s
 const dateRange = (win: Span) =>
   `${format(win.start, { month: "short", day: "numeric", year: "numeric" })} – ${format(win.end - 1, { month: "short", day: "numeric", year: "numeric" })}`;
 
-function windowName(win: Span) {
-  const gran = periodOf(win);
+const isWholeSpan = (win: Span, span: Span) =>
+  win.start <= span.start + 0.5 && win.end >= span.end - 0.5;
 
-  return gran ? periodName(gran, win.start) : dateRange(win);
-}
-
-function hintDismissed() {
-  try {
-    return localStorage.getItem(HINT_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
+const sameSpan = (a: Span, b: Span) =>
+  Math.abs(a.start - b.start) < 0.25 && Math.abs(a.end - b.end) < 0.25;
 
 function StrataBody({ outline }: { outline: VaultOutline }) {
   const params = useViewParams<Params>(),
@@ -91,9 +90,10 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
   const [expanded, setExpanded] = useState(false),
     [hovered, setHovered] = useState<string | null>(null),
     [pinned, setPinned] = useState<string | null>(null),
-    [hint, setHint] = useState<"strip" | "pop" | null>(() => (hintDismissed() ? null : "strip")),
+    [helpOpen, setHelpOpen] = useState(false),
     [sheet, setSheet] = useState(false),
-    [history, setHistory] = useState<Span[]>([]),
+    [bandKey, setBandKey] = useState<string | null>(null),
+    [history, setHistory] = useState<ZoomStop[]>([]),
     layout = useRef<HTMLDivElement>(null);
 
   const bands = useMemo(
@@ -123,9 +123,149 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     return out;
   }, [complete]);
 
-  const win = useMemo(
+  const paramWin = useMemo(
     () => (span ? parseWindow(params.from, params.to, span) : null),
     [span, params.from, params.to],
+  );
+
+  const [camWin, setCamWin] = useState<Span | null>(() => paramWin);
+  const win = camWin ?? paramWin;
+  const winRef = useRef<Span | null>(win);
+  const goalRef = useRef<Span | null>(win);
+  const cancelAnimRef = useRef<(() => void) | null>(null);
+  const syncTimerRef = useRef(0);
+  const spanKey = span ? `${span.start}:${span.end}` : "";
+  const paramKey = `${spanKey}|${params.from ?? ""}|${params.to ?? ""}`;
+  const lastCommittedRef = useRef<string | null>(paramKey);
+  const lastSpanKeyRef = useRef(spanKey);
+
+  if (!winRef.current && win) winRef.current = win;
+  if (!goalRef.current && win) goalRef.current = win;
+
+  const stopAnim = useCallback(() => {
+    cancelAnimRef.current?.();
+    cancelAnimRef.current = null;
+  }, []);
+
+  const clearSync = useCallback(() => {
+    if (syncTimerRef.current) {
+      window.clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = 0;
+    }
+  }, []);
+
+  useEffect(
+    () => () => {
+      stopAnim();
+      clearSync();
+    },
+    [stopAnim, clearSync],
+  );
+
+  useEffect(() => {
+    if (spanKey !== lastSpanKeyRef.current) {
+      lastSpanKeyRef.current = spanKey;
+      setBandKey(null);
+      setHistory([]);
+    }
+
+    if (paramKey === lastCommittedRef.current) return;
+    stopAnim();
+    clearSync();
+    lastCommittedRef.current = paramKey;
+    winRef.current = paramWin;
+    goalRef.current = paramWin;
+    setCamWin(paramWin);
+  }, [paramKey, paramWin, spanKey, stopAnim, clearSync]);
+
+  const commitParams = useCallback(
+    (next: Span) => {
+      clearSync();
+
+      if (!span) return;
+      const whole = isWholeSpan(next, span);
+      const from = whole ? null : isoOf(Math.round(next.start));
+      const to = whole ? null : isoOf(Math.max(Math.round(next.start) + 1, Math.round(next.end)));
+      const key = `${spanKey}|${from ?? ""}|${to ?? ""}`;
+
+      if (key === lastCommittedRef.current) return;
+      lastCommittedRef.current = key;
+      setViewParams({ from, to });
+    },
+    [span, spanKey, setViewParams, clearSync],
+  );
+
+  const scheduleCommit = useCallback(
+    (next: Span) => {
+      clearSync();
+      syncTimerRef.current = window.setTimeout(() => {
+        syncTimerRef.current = 0;
+        commitParams(next);
+      }, 220);
+    },
+    [clearSync, commitParams],
+  );
+
+  const setWinImmediate = useCallback(
+    (next: Span) => {
+      stopAnim();
+      winRef.current = next;
+      goalRef.current = next;
+      setCamWin(next);
+      scheduleCommit(next);
+    },
+    [stopAnim, scheduleCommit],
+  );
+
+  const animateWinTo = useCallback(
+    (next: Span, commitNow = false) => {
+      stopAnim();
+      const from = winRef.current;
+      goalRef.current = next;
+
+      if (
+        !from ||
+        (Math.abs(from.start - next.start) < 1e-4 && Math.abs(from.end - next.end) < 1e-4)
+      ) {
+        winRef.current = next;
+        setCamWin(next);
+
+        if (commitNow) commitParams(next);
+        else scheduleCommit(next);
+
+        return;
+      }
+
+      cancelAnimRef.current = animateCamera(
+        (e) => {
+          const cur = lerpWindow(from, next, e);
+          winRef.current = cur;
+          setCamWin(cur);
+        },
+        () => {
+          cancelAnimRef.current = null;
+          winRef.current = next;
+          setCamWin(next);
+
+          if (commitNow) commitParams(next);
+          else scheduleCommit(next);
+        },
+      );
+    },
+    [stopAnim, commitParams, scheduleCommit],
+  );
+
+  const activeBand = bandKey ? (byKey.get(bandKey) ?? null) : null;
+  const shownBands = useMemo(() => (activeBand ? [activeBand] : bands), [activeBand, bands]);
+  const shownSources = useMemo(() => {
+    if (!activeBand) return sources;
+    const ids = new Set(activeBand.areas.map((a) => a.id));
+
+    return sources.filter((s) => Object.entries(s.roots).some(([id, n]) => n > 0 && ids.has(id)));
+  }, [activeBand, sources]);
+  const shownEvents = useMemo(
+    () => (events && activeBand ? events.filter((e) => e.bands.includes(activeBand.key)) : events),
+    [events, activeBand],
   );
 
   const selected = sources.find((s) => s.id === params.source) ?? null;
@@ -134,51 +274,133 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     if (selected) setSheet(true);
   }, [selected]);
 
-  const zoomed = !!span && !!win && (win.start > span.start || win.end < span.end);
+  const zoomed = !!span && !!win && !isWholeSpan(win, span);
 
-  const show = (next: Span | null) => {
-    const whole = !next || !span || (next.start <= span.start && next.end >= span.end);
+  const handleCameraZoom = (ratio: number, factor: number, source?: CameraSource) => {
+    if (!span || !winRef.current) return;
+    const base = source === "pointer" ? winRef.current : (goalRef.current ?? winRef.current);
+    const next = zoomWindowAt(base, span, ratio, factor);
 
-    setViewParams({
-      from: !next || whole ? null : isoOf(next.start),
-      to: !next || whole ? null : isoOf(next.end),
-    });
+    if (source === "pointer") setWinImmediate(next);
+    else animateWinTo(next);
   };
 
-  const zoom = (next: Span) => {
-    if (win) setHistory((h) => [...h, win]);
-    show(next);
+  const handleCameraPan = (dx: number, plotWidth: number, source?: CameraSource) => {
+    if (!span || !winRef.current) return;
+    const base = source === "pointer" ? winRef.current : (goalRef.current ?? winRef.current);
+    const next = panWindowBy(base, span, dx, plotWidth);
+
+    if (source === "pointer") setWinImmediate(next);
+    else animateWinTo(next);
   };
 
-  const back = () => {
-    show(history.at(-1) ?? null);
-    setHistory((h) => h.slice(0, -1));
+  const zoomToSpan = (next: Span) => {
+    if (!span || !winRef.current) return;
+    const target = clampWindow(next, span);
+    const cur = goalRef.current ?? winRef.current;
+
+    if (!sameSpan(cur, target)) setHistory((h) => [...h, { win: cur, bandKey }]);
+    animateWinTo(target, true);
+  };
+
+  const zoomToBand = (key: string) => {
+    if (!span || !winRef.current) return;
+    const band = byKey.get(key);
+
+    if (!band || bandKey === key) return;
+    const cur = goalRef.current ?? winRef.current;
+    setHistory((h) => [...h, { win: cur, bandKey }]);
+    setBandKey(key);
+    setPinned(null);
+
+    if (isWholeSpan(cur, span)) {
+      const active = dataDays([band], span);
+      const padded = clampWindow({ start: active.start - 2, end: active.end + 2 }, span);
+
+      if (padded.end - padded.start < span.end - span.start - 2) animateWinTo(padded, true);
+    }
+  };
+
+  const fit = () => {
+    if (!span) return;
+    setHistory([]);
+    setBandKey(null);
+    setPinned(null);
+    animateWinTo(span, true);
+  };
+
+  const flyToStop = (stop: ZoomStop, keepHistory: number) => {
+    setHistory((h) => h.slice(0, keepHistory));
+    setBandKey(stop.bandKey);
+    animateWinTo(stop.win, true);
   };
 
   const select = (id: string | null) => setViewParams({ source: id });
 
-  /** A band picked out by hover, else the one followed by a click or tap. */
-  const focus = hovered ?? pinned,
-    follow = (key: string) => setPinned((p) => (p === key ? null : key));
+  /** A band picked out by hover, the zoomed-in band, else one pinned in the legend. */
+  const focus = hovered ?? activeBand?.key ?? pinned,
+    follow = (key: string) => {
+      if (activeBand) {
+        if (key === activeBand.key) fit();
+        else zoomToBand(key);
+      } else setPinned((p) => (p === key ? null : key));
+    };
 
-  const dismissHint = () => {
-    setHint(null);
+  const stepOut = () => {
+    if (selected) {
+      select(null);
 
-    try {
-      localStorage.setItem(HINT_KEY, "1");
-    } catch {
-      // Private windows and blocked storage just show the strip again next time.
+      return true;
     }
+
+    if (helpOpen) {
+      setHelpOpen(false);
+
+      return true;
+    }
+
+    if (pinned) {
+      setPinned(null);
+
+      return true;
+    }
+
+    if (history.length > 0) {
+      const prev = history[history.length - 1];
+      setHistory((h) => h.slice(0, -1));
+      setBandKey(prev.bandKey);
+      animateWinTo(prev.win, true);
+
+      return true;
+    }
+
+    if (activeBand) {
+      setBandKey(null);
+
+      return true;
+    }
+
+    if (span && zoomed) {
+      animateWinTo(span, true);
+
+      return true;
+    }
+
+    return false;
   };
 
+  // Fallback for Esc when focus sits outside the river canvas (for instance, in SourcePanel).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented) return;
 
-      if (hint) dismissHint();
-      else if (selected) select(null);
-      else if (pinned) setPinned(null);
-      else if (zoomed) back();
+      if (
+        event.target instanceof Element &&
+        event.target.closest("input, textarea, select, [contenteditable]")
+      )
+        return;
+
+      if (stepOut()) event.preventDefault();
     };
 
     window.addEventListener("keydown", onKey);
@@ -186,33 +408,56 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  const crumbs: CrumbItem[] = [];
+
+  if (span && win) {
+    const rootStop: ZoomStop = { win: span, bandKey: null };
+    const atRoot = !activeBand && isWholeSpan(win, span);
+
+    if (atRoot) {
+      crumbs.push({ key: "root", label: "All time" });
+    } else {
+      crumbs.push({ key: "root", label: "All time", onClick: fit });
+      let prev: ZoomStop = rootStop;
+
+      history.forEach((stop, i) => {
+        if (!stop.bandKey && isWholeSpan(stop.win, span)) return;
+        const label =
+          stop.bandKey && stop.bandKey !== prev.bandKey
+            ? (byKey.get(stop.bandKey)?.title ?? spanLabel(stop.win))
+            : spanLabel(stop.win);
+
+        if (label !== crumbs[crumbs.length - 1].label)
+          crumbs.push({ key: `h:${i}:${label}`, label, onClick: () => flyToStop(stop, i) });
+        prev = stop;
+      });
+
+      const curLabel =
+        activeBand && activeBand.key !== prev.bandKey ? activeBand.title : spanLabel(win);
+
+      if (curLabel !== crumbs[crumbs.length - 1].label)
+        crumbs.push({ key: "current", label: curLabel });
+    }
+  }
+
   const top = outline.areas.filter((a) => a.parentId === null),
     idle = sources.filter((s) => !s.claims).length;
+
+  const canZoomIn =
+    !!span &&
+    !!win &&
+    win.end - win.start > Math.min(MIN_WINDOW_DAYS, span.end - span.start) + 0.05;
+  const canZoomOut = !!span && !!win && !isWholeSpan(win, span);
 
   return (
     <>
       <header className="st-head">
         <h1>Strata</h1>
-        <nav className="st-crumbs" aria-label="Time window">
-          {zoomed && win ? (
-            <>
-              <button type="button" className="st-crumb" onClick={() => show(null)}>
-                All time
-              </button>
-              <span aria-hidden="true">›</span>
-              <b>{windowName(win)}</b>
-              <Button size="sm" onClick={back}>
-                ↑ Back out · Esc
-              </Button>
-            </>
-          ) : (
-            <span>
-              {plural(outline.total, "claim")} · {plural(outline.sources.length, "source")} ·{" "}
-              {plural(outline.byKind.decision ?? 0, "decision")}
-              {data ? ` · ${dateRange(data)}` : ""}
-            </span>
-          )}
-        </nav>
+        <p className="st-summary">
+          {plural(outline.total, "claim")} · {plural(outline.sources.length, "source")} ·{" "}
+          {plural(outline.byKind.decision ?? 0, "decision")}
+          {data ? ` · ${dateRange(data)}` : ""}
+        </p>
         <span className="st-spacer" />
         <ProductFilter
           products={outline.products}
@@ -236,18 +481,18 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
             ]}
           />
         )}
-        {span && hint !== "strip" && (
+        {span && (
           <button
             type="button"
             className="st-help"
             aria-label="How to read Strata"
-            aria-expanded={hint === "pop"}
-            onClick={() => setHint((h) => (h === "pop" ? null : "pop"))}
+            aria-expanded={helpOpen}
+            onClick={() => setHelpOpen((open) => !open)}
           >
             <CircleHelp size={16} aria-hidden="true" />
           </button>
         )}
-        {hint === "pop" && <HowToRead pop onClose={() => setHint(null)} />}
+        {helpOpen && <HowToRead onClose={() => setHelpOpen(false)} />}
       </header>
       {!top.length ? (
         <NoAreas />
@@ -256,88 +501,103 @@ function StrataBody({ outline }: { outline: VaultOutline }) {
           No claim or source in this KB has a date yet, so there is no timeline to draw.
         </p>
       ) : (
-        <>
-          {hint === "strip" && <HowToRead onClose={dismissHint} />}
-          <div ref={layout} className={`st-layout${selected ? " is-reading" : ""}`}>
-            <div className="st-stage">
-              <River
-                bands={bands}
-                span={span}
-                win={win}
-                sources={sources}
-                compressed={compressed}
-                focus={focus}
-                onFocus={setHovered}
-                onFollow={follow}
-                followed={pinned}
-                onZoom={zoom}
-                selected={selected}
-                onSelect={select}
-                events={events}
-                renderClaims={(item) => (
-                  <CardClaims outline={outline} item={item} all={bySource} cap={cap} />
-                )}
-              />
-              <p className="st-caption">
-                ◆ Decisions
-                {events
-                  ? " by the week they were made, the day when zoomed in"
-                  : " under the source or period they came from"}
-                {events ? " · ⚡ risks opened, as dashed lines when zoomed in" : ""} · band height =
-                claims, each counted once in its home area
-                {outline.unfiled
-                  ? ` · ${plural(outline.unfiled, "claim")} in no area are not drawn`
-                  : ""}
-                {idle ? ` · ${plural(idle, "source")} that added no claims are not pinned` : ""}
-                {dots && !dots.complete
-                  ? ` · over ${plural(cap, "claim")}, so risks, decision cuts and claim lists are off`
-                  : ""}
-                .
-              </p>
-            </div>
-            <div className={`st-side${sheet ? " is-open" : ""}`}>
-              <button
-                type="button"
-                className="st-sheet-handle"
-                aria-expanded={sheet}
-                onClick={() => setSheet((s) => !s)}
-              >
-                <span>
-                  {selected ? selected.headline || selected.title : "Where each area stands"}
-                </span>
-                <span aria-hidden="true">{sheet ? "▾" : "▴"}</span>
-              </button>
-              <div className="st-side-body">
-                {selected ? (
-                  <SourcePanel
-                    outline={outline}
-                    source={selected}
-                    win={win}
-                    bands={byKey}
-                    bandOf={bandOf}
-                    all={bySource}
-                    cap={cap}
-                    onClose={() => select(null)}
+        <div ref={layout} className={`st-layout${selected ? " is-reading" : ""}`}>
+          <div className="st-stage">
+            <River
+              bands={shownBands}
+              span={span}
+              win={win}
+              sources={shownSources}
+              compressed={compressed}
+              focus={focus}
+              onFocus={setHovered}
+              onZoomBand={zoomToBand}
+              bandZoomed={!!activeBand}
+              onZoom={zoomToSpan}
+              onCameraZoom={handleCameraZoom}
+              onCameraPan={handleCameraPan}
+              onFit={fit}
+              onStepOut={stepOut}
+              selected={selected}
+              onSelect={select}
+              events={shownEvents}
+              renderClaims={(item) => (
+                <CardClaims outline={outline} item={item} all={bySource} cap={cap} />
+              )}
+              overlay={
+                <>
+                  <Crumbs label="Time window" items={crumbs} />
+                  <CanvasHint />
+                  <ZoomControl
+                    level={spanLabel(win)}
+                    onZoomIn={() => handleCameraZoom(0.5, ZOOM_STEP, "key")}
+                    onZoomOut={() => handleCameraZoom(0.5, 1 / ZOOM_STEP, "key")}
+                    onFit={fit}
+                    canZoomIn={canZoomIn}
+                    canZoomOut={canZoomOut}
                   />
-                ) : (
-                  <Legend
-                    bands={bands}
-                    total={outline.total}
-                    since={data ? Math.max(span.start, data.end - 7) : span.start}
-                    span={span}
-                    focus={focus}
-                    onFocus={setHovered}
-                    onFollow={follow}
-                    followed={pinned}
-                    expanded={expanded}
-                    onExpand={() => setExpanded((e) => !e)}
-                  />
-                )}
-              </div>
-            </div>
-            {!selected && <Leaders layout={layout} focus={focus} />}
+                </>
+              }
+            />
+            <p className="st-caption">
+              ◆ Decisions
+              {events
+                ? " by the week they were made, the day when zoomed in"
+                : " under the source or period they came from"}
+              {events ? " · ⚡ risks opened, as dashed lines when zoomed in" : ""} · band height =
+              claims, each counted once in its home area
+              {outline.unfiled
+                ? ` · ${plural(outline.unfiled, "claim")} in no area are not drawn`
+                : ""}
+              {idle ? ` · ${plural(idle, "source")} that added no claims are not pinned` : ""}
+              {dots && !dots.complete
+                ? ` · over ${plural(cap, "claim")}, so risks, decision cuts and claim lists are off`
+                : ""}
+              .
+            </p>
           </div>
-        </>
+          <div className={`st-side${sheet ? " is-open" : ""}`}>
+            <button
+              type="button"
+              className="st-sheet-handle"
+              aria-expanded={sheet}
+              onClick={() => setSheet((s) => !s)}
+            >
+              <span>
+                {selected ? selected.headline || selected.title : "Where each area stands"}
+              </span>
+              <span aria-hidden="true">{sheet ? "▾" : "▴"}</span>
+            </button>
+            <div className="st-side-body">
+              {selected ? (
+                <SourcePanel
+                  outline={outline}
+                  source={selected}
+                  win={win}
+                  bands={byKey}
+                  bandOf={bandOf}
+                  all={bySource}
+                  cap={cap}
+                  onClose={() => select(null)}
+                />
+              ) : (
+                <Legend
+                  bands={bands}
+                  total={outline.total}
+                  since={data ? Math.max(span.start, data.end - 7) : span.start}
+                  span={span}
+                  focus={focus}
+                  onFocus={setHovered}
+                  onFollow={follow}
+                  followed={activeBand?.key ?? pinned}
+                  expanded={expanded}
+                  onExpand={() => setExpanded((e) => !e)}
+                />
+              )}
+            </div>
+          </div>
+          {!selected && <Leaders layout={layout} focus={focus} />}
+        </div>
       )}
     </>
   );
@@ -539,19 +799,19 @@ function Legend({
   );
 }
 
-function HowToRead({ onClose, pop = false }: { onClose: () => void; pop?: boolean }) {
+function HowToRead({ onClose }: { onClose: () => void }) {
   return (
-    <section className={pop ? "st-hint is-pop" : "st-hint"} aria-label="How to read Strata">
+    <section className="st-hint is-pop" aria-label="How to read Strata">
       <p>
         <b>How understanding formed.</b> Time runs left to right; each band is a top-level area, as
         tall as the claims it held, each claim counted once in its home area. Pins are sources on
         the day they were recorded (● meeting, ■ document, ▲ deck, ◆ other), sized by the claims
-        they added; ◯ groups a crowded week. <b>Hover</b> a pin for what it added; <b>click</b> a
-        group or chip to zoom, a source for its claims; drag the strip at the top to pick a range.{" "}
-        <b>Esc</b> backs out.
+        they added; ◯ groups a crowded week. <b>Scroll</b> to zoom, <b>drag</b> to pan, <b>click</b>{" "}
+        a band or period to zoom in, a source for its claims, or drag the minimap strip to pick a
+        range.
       </p>
       <Button size="sm" onClick={onClose}>
-        {pop ? "Close" : "Got it"}
+        Close
       </Button>
     </section>
   );

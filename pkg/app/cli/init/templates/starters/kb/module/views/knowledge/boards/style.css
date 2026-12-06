@@ -56,17 +56,6 @@
   overflow: hidden;
   border-radius: 10px;
   background: var(--kbb-desk);
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  cursor: grab;
-}
-.kbb-stage:active {
-  cursor: grabbing;
-}
-.kbb-stage:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
 }
 .kbb-scroll {
   position: absolute;
@@ -823,7 +812,7 @@ button.kbb-sub-head:hover .kbb-sub-title {
   margin-top: 14px;
 }
 
-/* Bearings over the canvas: the path, the depth gauge, hints, and details. */
+/* Detail panel over the canvas (shared chrome lives in ../lib/canvas-chrome.css). */
 .kbb-hud {
   position: absolute;
   z-index: 4;
@@ -837,165 +826,11 @@ button.kbb-sub-head:hover .kbb-sub-title {
   color: var(--kbb-ink);
   cursor: default;
 }
-.kbb-crumbs {
-  left: 12px;
-  top: 12px;
-  max-width: calc(100% - 24px);
-  padding: 5px 10px;
-  font-size: 13px;
-  color: var(--kbb-ink2);
-}
-.kbb-crumbs ol {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.kbb-crumbs li + li::before {
-  content: "›";
-  margin: 0 7px;
-  color: var(--kbb-ink2);
-}
-.kbb-crumbs button,
-.kbb-gauge button {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--kbb-ink2);
-  font: inherit;
-  cursor: pointer;
-}
-.kbb-crumbs button:hover,
-.kbb-gauge li button:hover {
-  color: var(--kbb-ink);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.kbb-crumbs [aria-current] {
-  font-weight: 650;
-  color: var(--kbb-ink);
-}
-.kbb-gauge {
-  right: 12px;
-  bottom: 12px;
-  width: 168px;
-  padding: 11px 12px 9px;
-  font-size: 12px;
-  color: var(--kbb-ink2);
-}
-.kbb-gauge h4 {
-  margin: 0 0 8px;
-  font-size: 10.5px;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.kbb-gauge ol {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.kbb-gauge li {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 22px;
-  white-space: nowrap;
-}
-.kbb-gauge li > :last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.kbb-gauge li i {
-  flex: none;
-  z-index: 1;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--kbb-ink2) 45%, transparent);
-}
-.kbb-gauge li:not(:last-child)::before {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: 12px;
-  width: 1.5px;
-  height: 22px;
-  background: color-mix(in srgb, var(--kbb-ink2) 30%, transparent);
-}
-.kbb-gauge li[data-on] {
-  font-weight: 650;
-  color: var(--kbb-ink);
-}
-.kbb-gauge li[data-on] i {
-  background: var(--kind-risks);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--kind-risks) 22%, transparent);
-}
-.kbb-gauge li[data-more] {
-  font-style: italic;
-}
-.kbb-gauge li[data-more] i {
-  border: 1.5px dashed var(--kbb-ink2);
-  background: none;
-}
-.kbb-zoom {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 9px;
-}
-.kbb-zoom button {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  color: var(--kbb-ink);
-}
-.kbb-zoom button:hover {
-  background: var(--kbb-inset);
-}
-.kbb-zoombar {
-  position: relative;
-  flex: 1;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--kbb-inset);
-}
-.kbb-zoombar b {
-  position: absolute;
-  top: -3px;
-  width: 10px;
-  height: 10px;
-  margin-left: -5px;
-  border-radius: 50%;
-  background: var(--kbb-ink);
-}
-.kbb-gauge small {
-  display: block;
-  margin-top: 4px;
-  font-size: 10.5px;
-}
-.kbb-hints {
-  left: 12px;
-  bottom: 12px;
-  max-width: calc(100% - 210px);
-  margin: 0;
-  padding: 7px 12px;
-  font-size: 12.5px;
-  color: var(--kbb-ink2);
-}
-.kbb-hints b {
-  color: var(--kbb-ink);
-}
 .kbb-detail {
   right: 12px;
   top: 12px;
   width: 340px;
-  max-height: calc(100% - 200px);
+  max-height: calc(100% - 68px);
   overflow: auto;
   padding: 14px 16px 16px;
   font-size: 14px;
@@ -1222,36 +1057,6 @@ button.kbb-sub-head:hover .kbb-sub-title {
   }
   .kbb-cards b {
     font-size: 14px;
-  }
-  .kbb-crumbs {
-    left: 8px;
-    top: 8px;
-    max-width: calc(100% - 16px);
-  }
-  .kbb-gauge {
-    right: 8px;
-    bottom: 8px;
-    width: auto;
-    padding: 4px 6px;
-  }
-  .kbb-gauge h4,
-  .kbb-gauge ol,
-  .kbb-gauge small,
-  .kbb-zoombar {
-    display: none;
-  }
-  .kbb-zoom {
-    margin: 0;
-  }
-  .kbb-zoom button {
-    width: 34px;
-    height: 34px;
-  }
-  .kbb-hints {
-    left: 8px;
-    bottom: 8px;
-    max-width: calc(100% - 140px);
-    font-size: 12px;
   }
   .kbb-detail {
     left: 0;
@@ -1659,12 +1464,12 @@ button.kbb-card:hover .kbb-title {
 
 /* The zoom: one shared name grows the opened card into its board and shrinks it back out. */
 ::view-transition-group(kb-board-zoom) {
-  animation-duration: 420ms;
-  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation-duration: var(--kb-cam-duration, 250ms);
+  animation-timing-function: var(--kb-cam-ease, var(--ease));
 }
 ::view-transition-old(kb-board-zoom),
 ::view-transition-new(kb-board-zoom) {
-  animation-duration: 420ms;
+  animation-duration: var(--kb-cam-duration, 250ms);
   height: 100%;
   object-fit: cover;
   object-position: top left;
