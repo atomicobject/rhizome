@@ -7,6 +7,7 @@ import (
 	"fmt"
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
+	"slices"
 	"strings"
 )
 
@@ -82,13 +83,7 @@ func (s *Store) MarkCallEdgesStale(ctx context.Context, paths []string) error {
 	}
 	ctx = indexingperf.WithOp(ctx, "intel.mark_call_edges_stale")
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		holders, args := placeholders(paths)
-		_, err := tx.ExecContext(ctx, fmt.Sprintf(`
-			UPDATE files
-			SET call_edges_stale = 1
-			WHERE path IN (%s)
-		`, holders), args...)
-		return err
+		return markCallEdgesStaleTx(ctx, tx, paths, 1)
 	})
 }
 
@@ -198,4 +193,14 @@ func (s *Store) FilesDefiningSymbolFQN(ctx context.Context, fqn string) ([]strin
 		return nil, err
 	}
 	return out, nil
+}
+
+func markCallEdgesStaleTx(ctx context.Context, tx *sql.Tx, paths []string, stale int) error {
+	for batch := range slices.Chunk(paths, sqliteValuesBatchMaxParams) {
+		holders, args := placeholders(batch)
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`UPDATE files SET call_edges_stale = ? WHERE path IN (%s)`, holders), append([]any{stale}, args...)...); err != nil {
+			return err
+		}
+	}
+	return nil
 }

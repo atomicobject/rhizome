@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -315,40 +316,35 @@ func (s *Store) applyOntologyDelta(ctx context.Context, delta OntologyDelta, pre
 }
 
 func deleteOntologyForPathsTx(ctx context.Context, tx *sql.Tx, paths []string, deleteIncidentEdges bool) error {
-	paths = normalizeNonEmptyStrings(paths)
-	if len(paths) == 0 {
-		return nil
-	}
-	holders := strings.TrimSuffix(strings.Repeat("?,", len(paths)), ",")
-	args := sliceAny(paths)
-	for _, stmt := range []string{
-		fmt.Sprintf(`DELETE FROM ontology_note_assessments WHERE note_path IN (%s)`, holders),
-		fmt.Sprintf(`DELETE FROM ontology_note_state WHERE note_path IN (%s)`, holders),
-		fmt.Sprintf(`DELETE FROM ontology_note_types WHERE note_path IN (%s)`, holders),
-	} {
-		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
-			return err
+	// Incident edges bind each path twice.
+	for batch := range slices.Chunk(normalizeNonEmptyStrings(paths), sqliteValuesBatchMaxParams/2) {
+		holders := sqlPlaceholderList(len(batch))
+		args := sliceAny(batch)
+		for _, stmt := range []string{
+			fmt.Sprintf(`DELETE FROM ontology_note_assessments WHERE note_path IN (%s)`, holders),
+			fmt.Sprintf(`DELETE FROM ontology_note_state WHERE note_path IN (%s)`, holders),
+			fmt.Sprintf(`DELETE FROM ontology_note_types WHERE note_path IN (%s)`, holders),
+		} {
+			if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+				return err
+			}
 		}
-	}
-	if deleteIncidentEdges {
-		edgeArgs := make([]any, 0, len(paths)*2)
-		edgeArgs = append(edgeArgs, sliceAny(paths)...)
-		edgeArgs = append(edgeArgs, sliceAny(paths)...)
-		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM ontology_edges WHERE src_path IN (%s) OR dst_path IN (%s)`, holders, holders), edgeArgs...); err != nil {
-			return err
+		if deleteIncidentEdges {
+			if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM ontology_edges WHERE src_path IN (%s) OR dst_path IN (%s)`, holders, holders), slices.Concat(args, args)...); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
 func deleteOntologyEdgesForSourcesTx(ctx context.Context, tx *sql.Tx, paths []string) error {
-	paths = normalizeNonEmptyStrings(paths)
-	if len(paths) == 0 {
-		return nil
+	for batch := range slices.Chunk(normalizeNonEmptyStrings(paths), sqliteValuesBatchMaxParams) {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM ontology_edges WHERE src_path IN (`+sqlPlaceholderList(len(batch))+`)`, sliceAny(batch)...); err != nil {
+			return err
+		}
 	}
-	holders := strings.TrimSuffix(strings.Repeat("?,", len(paths)), ",")
-	_, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM ontology_edges WHERE src_path IN (%s)`, holders), sliceAny(paths)...)
-	return err
+	return nil
 }
 
 func replaceOntologySchemaStateTx(ctx context.Context, tx *sql.Tx, state OntologySchemaState) error {

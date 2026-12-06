@@ -1,10 +1,12 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
@@ -242,39 +244,46 @@ func (s *Store) GraphDocEdgesWithConfidenceForPaths(ctx context.Context, paths [
 // GraphDocEdgesWithConfidenceForPathsLimit returns graph_doc_edges rows incident to the provided
 // paths, including confidence metadata. When limit > 0, at most limit rows are returned.
 func (s *Store) GraphDocEdgesWithConfidenceForPathsLimit(ctx context.Context, paths []string, limit int) ([]GraphDocEdge, error) {
-	if len(paths) == 0 {
-		return nil, nil
-	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(paths)), ",")
-	args := make([]any, 0, len(paths)*2)
-	args = append(args, sliceAny(paths)...)
-	args = append(args, sliceAny(paths)...)
-	query := fmt.Sprintf(`
-		SELECT src_path, dst_path, kind, confidence, confidence_score, source_location, link_text
-		FROM graph_doc_edges
-		WHERE src_path IN (%s) OR dst_path IN (%s)
-		ORDER BY src_path, dst_path, kind
-	`, placeholders, placeholders)
-	if limit > 0 {
-		query += " LIMIT ?"
-		args = append(args, limit)
-	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	var out []GraphDocEdge
+	seen := map[GraphDocEdge]bool{}
+	// Each path binds twice per batch. An edge whose endpoints fall in two
+	// batches matches both, so keep one copy, then restore the order and limit.
+	err := queryInBatches(ctx, s.db, paths, sqliteValuesBatchMaxParams/2, func(holders string, batch []any) (string, []any) {
+		query := fmt.Sprintf(`
+			SELECT src_path, dst_path, kind, confidence, confidence_score, source_location, link_text
+			FROM graph_doc_edges
+			WHERE src_path IN (%s) OR dst_path IN (%s)
+			ORDER BY src_path, dst_path, kind
+		`, holders, holders)
+		args := slices.Concat(batch, batch)
+		if limit > 0 {
+			query += " LIMIT ?"
+			args = append(args, limit)
+		}
+		return query, args
+	}, func(rows *sql.Rows) error {
+		e := GraphDocEdge{Weight: 1}
+		if err := rows.Scan(&e.SrcPath, &e.DstPath, &e.Kind, &e.Confidence, &e.ConfidenceScore, &e.SourceLocation, &e.LinkText); err != nil {
+			return err
+		}
+		if !seen[e] {
+			seen[e] = true
+			out = append(out, e)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	var out []GraphDocEdge
-	for rows.Next() {
-		var e GraphDocEdge
-		if err := rows.Scan(&e.SrcPath, &e.DstPath, &e.Kind, &e.Confidence, &e.ConfidenceScore, &e.SourceLocation, &e.LinkText); err != nil {
-			return nil, err
-		}
-		e.Weight = 1
-		out = append(out, e)
+	slices.SortStableFunc(out, compareGraphDocEdgeKeys)
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
 	}
-	return out, rows.Err()
+	return out, nil
+}
+
+func compareGraphDocEdgeKeys(a, b GraphDocEdge) int {
+	return cmp.Or(strings.Compare(a.SrcPath, b.SrcPath), strings.Compare(a.DstPath, b.DstPath), strings.Compare(a.Kind, b.Kind))
 }
 
 func (s *Store) GraphDocEdgesByKind(ctx context.Context, kind string) ([]GraphDocEdgeRow, error) {

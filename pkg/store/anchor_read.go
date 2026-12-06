@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"strings"
 
 	codeanchor "github.com/atomicobject/rhizome/pkg/anchors"
 )
@@ -42,27 +41,20 @@ func existingAnchorsByLabels(ctx context.Context, tx *sql.Tx, labels []string) (
 	if len(labels) == 0 {
 		return existing, nil
 	}
-	holders, args := placeholders(labels)
-	rows, err := tx.QueryContext(ctx, `
+	err := queryPathBatches(ctx, tx, labels, `
 		SELECT id, label, kind, lang, base_lang, base_pkg, base_name, base_member, ann_lang, ann_pkg, ann_name, ann_args_json, path_prefix
-		FROM anchors WHERE label IN (`+holders+`)
-	`, args...)
+		FROM anchors WHERE label IN (%s)
+	`, func(rows *sql.Rows) error {
+		a, err := scanAnchor(rows)
+		if err != nil {
+			return err
+		}
+		existing[a.Label] = a
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		a, err := scanAnchor(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		existing[a.Label] = a
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
 
 	// Fetch globs for existing glob anchors.
 	var globIDs []int64
@@ -74,33 +66,21 @@ func existingAnchorsByLabels(ctx context.Context, tx *sql.Tx, labels []string) (
 	if len(globIDs) == 0 {
 		return existing, nil
 	}
-	globPlaceholders := make([]string, len(globIDs))
-	globArgs := make([]any, len(globIDs))
-	for i, id := range globIDs {
-		globPlaceholders[i] = "?"
-		globArgs[i] = id
-	}
-	globRows, err := tx.QueryContext(ctx, `
-		SELECT anchor_id, pattern FROM anchor_globs WHERE anchor_id IN (`+strings.Join(globPlaceholders, ",")+`)
-	`, globArgs...)
+	globsByID := make(map[int64][]string)
+	err = queryInBatches(ctx, tx, globIDs, sqliteValuesBatchMaxParams, func(holders string, batch []any) (string, []any) {
+		return `SELECT anchor_id, pattern FROM anchor_globs WHERE anchor_id IN (` + holders + `)`, batch
+	}, func(rows *sql.Rows) error {
+		var anchorID int64
+		var pattern string
+		if err := rows.Scan(&anchorID, &pattern); err != nil {
+			return err
+		}
+		globsByID[anchorID] = append(globsByID[anchorID], pattern)
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	globsByID := make(map[int64][]string)
-	for globRows.Next() {
-		var anchorID int64
-		var pattern string
-		if err := globRows.Scan(&anchorID, &pattern); err != nil {
-			globRows.Close()
-			return nil, err
-		}
-		globsByID[anchorID] = append(globsByID[anchorID], pattern)
-	}
-	if err := globRows.Err(); err != nil {
-		globRows.Close()
-		return nil, err
-	}
-	globRows.Close()
 	// Attach globs to existing anchors.
 	for label, a := range existing {
 		if globs, ok := globsByID[a.ID]; ok {

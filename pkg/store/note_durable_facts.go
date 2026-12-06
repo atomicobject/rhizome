@@ -3,8 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"fmt"
-	"strings"
 )
 
 // DurableNoteFactsByPaths reads metadata, property values, and tags for the
@@ -61,7 +59,7 @@ func (s *Store) DurableNoteFactsByPaths(ctx context.Context, paths []string) (Du
 
 func noteFragmentTargets(ctx context.Context, queryer noteMetadataQueryer, paths []string) ([]NoteFragmentTargetRow, error) {
 	var out []NoteFragmentTargetRow
-	err := queryNoteFactsByPaths(ctx, queryer, paths, `
+	err := queryPathBatches(ctx, queryer, paths, `
 		SELECT t.note_id, n.path, t.target_kind, t.target_text, t.target_norm, t.ordinal
 		FROM note_fragment_targets t JOIN notes n ON n.id = t.note_id
 		WHERE n.path IN (%s) ORDER BY n.path, t.ordinal, t.target_kind, t.target_norm COLLATE BINARY
@@ -78,7 +76,7 @@ func noteFragmentTargets(ctx context.Context, queryer noteMetadataQueryer, paths
 
 func noteProjectionDiagnostics(ctx context.Context, queryer noteMetadataQueryer, paths []string) ([]NoteProjectionDiagnosticRow, error) {
 	var out []NoteProjectionDiagnosticRow
-	err := queryNoteFactsByPaths(ctx, queryer, paths, `
+	err := queryPathBatches(ctx, queryer, paths, `
 		SELECT d.note_id, n.path, d.ordinal, d.code, d.category, d.message,
 			d.range_present, d.start_byte, d.end_byte, d.blocking, d.affected_operation
 		FROM note_projection_diagnostics d JOIN notes n ON n.id = d.note_id
@@ -100,7 +98,7 @@ func noteProjectionDiagnostics(ctx context.Context, queryer noteMetadataQueryer,
 
 func noteSearchRegions(ctx context.Context, queryer noteMetadataQueryer, paths []string) ([]NoteSearchRegionRow, error) {
 	var out []NoteSearchRegionRow
-	err := queryNoteFactsByPaths(ctx, queryer, paths, `
+	err := queryPathBatches(ctx, queryer, paths, `
 		SELECT r.note_id, n.path, r.ordinal, r.origin, r.region_kind, r.region_text,
 			r.media_type, r.range_present, r.start_byte, r.end_byte
 		FROM note_search_regions r JOIN notes n ON n.id = r.note_id
@@ -117,28 +115,4 @@ func noteSearchRegions(ctx context.Context, queryer noteMetadataQueryer, paths [
 		return nil
 	})
 	return out, err
-}
-
-func queryNoteFactsByPaths(ctx context.Context, queryer noteMetadataQueryer, paths []string, query string, scan func(*sql.Rows) error) error {
-	for start := 0; start < len(paths); start += sqliteValuesBatchMaxParams {
-		end := min(start+sqliteValuesBatchMaxParams, len(paths))
-		batch := paths[start:end]
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
-		rows, err := queryer.QueryContext(ctx, fmt.Sprintf(query, placeholders), sliceAny(batch)...)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			if err := scan(rows); err != nil {
-				rows.Close()
-				return err
-			}
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }

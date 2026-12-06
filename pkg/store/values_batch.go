@@ -4,8 +4,48 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 )
+
+// queryInBatches runs one query per batch of at most batchSize values so a
+// caller-supplied list never exceeds SQLite's bound-variable limit. build
+// receives the batch's placeholder list and values and returns the statement
+// and its arguments. Callers merge rows across batches: deduplicate when one
+// row can match two batches, and restore any ORDER BY or LIMIT the batches
+// split.
+func queryInBatches[T any](ctx context.Context, q noteMetadataQueryer, values []T, batchSize int, build func(holders string, batch []any) (string, []any), scan func(*sql.Rows) error) error {
+	for chunk := range slices.Chunk(values, batchSize) {
+		batch := make([]any, len(chunk))
+		for i, value := range chunk {
+			batch[i] = value
+		}
+		query, args := build(sqlPlaceholderList(len(chunk)), batch)
+		rows, err := q.QueryContext(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			if err := scan(rows); err != nil {
+				_ = rows.Close()
+				return err
+			}
+		}
+		err = rows.Err()
+		_ = rows.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// queryPathBatches formats query's %s with each batch's placeholder list.
+func queryPathBatches(ctx context.Context, queryer noteMetadataQueryer, paths []string, query string, scan func(*sql.Rows) error) error {
+	return queryInBatches(ctx, queryer, paths, sqliteValuesBatchMaxParams, func(holders string, batch []any) (string, []any) {
+		return fmt.Sprintf(query, holders), batch
+	}, scan)
+}
 
 func execValuesBatch(ctx context.Context, tx *sql.Tx, prefix string, values [][]any, valuesPerRow int, suffix string) error {
 	if len(values) == 0 {
