@@ -907,6 +907,7 @@ export function AtlasPanel({
     <aside
       className={`atlas-plate atlas-panel atlas-panel-${mode}`}
       data-open={open || undefined}
+      data-camera-ignore=""
       style={mode === "side" ? { width } : { height }}
       aria-label="Field guide"
     >

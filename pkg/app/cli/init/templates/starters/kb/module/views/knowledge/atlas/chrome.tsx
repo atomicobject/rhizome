@@ -1,52 +1,20 @@
-// The Atlas's plates: a cartouche with the trail you followed, an inset with a minimap and an
-// altitude scale, and the legend drawn with the map's own symbols.
-import { Fragment, type PointerEvent, type ReactNode } from "react";
-import { TINTS, UNMAPPED, type Atlas, type Levels } from "./layout.ts";
+// The Atlas's plates: a cartouche for the map title, an inset with a minimap and key toggle,
+// and the legend drawn with the map's own symbols. Shared Crumbs, ZoomControl, and CanvasHint
+// come from ../lib/canvas-chrome.tsx.
+import type { PointerEvent, ReactNode } from "react";
+import { TINTS, UNMAPPED, type Atlas } from "./layout.ts";
 import { plural, type Rect } from "./lens.ts";
 import { ClaimGlyph, CityMark, LinkMarkGlyph, tuft } from "./symbols.tsx";
 import { clamp } from "./geometry.ts";
-import type { Selection, Xf } from "./view.ts";
+import type { Crumb, Xf } from "./camera.ts";
 
-export type Crumb = { label: string; sel: Selection };
+export type { Crumb };
 
-export function Cartouche({
-  title,
-  sub,
-  trail,
-  compact,
-  onSelect,
-}: {
-  title: string;
-  sub: string;
-  trail: Crumb[];
-  compact?: boolean;
-  onSelect: (sel: Selection) => void;
-}) {
-  // A phone keeps the end of the trail: where you are and one step back.
-  const shown = compact ? trail.slice(-2) : trail;
-
+export function Cartouche({ title, sub }: { title: string; sub: string }) {
   return (
-    <div className="atlas-plate atlas-cartouche">
+    <div className="atlas-plate atlas-cartouche" data-camera-ignore="pointer">
       <h2>{title}</h2>
       <p className="atlas-cartouche-sub">{sub}</p>
-      <nav aria-label="Where you are on the atlas">
-        {shown.map((c, i) => (
-          <Fragment key={`${i}:${c.label}`}>
-            {i > 0 && (
-              <span className="atlas-sep" aria-hidden="true">
-                ›
-              </span>
-            )}
-            {i === shown.length - 1 ? (
-              <b aria-current="location">{c.label}</b>
-            ) : (
-              <button type="button" onClick={() => onSelect(c.sel)}>
-                {c.label}
-              </button>
-            )}
-          </Fragment>
-        ))}
-      </nav>
     </div>
   );
 }
@@ -54,45 +22,24 @@ export function Cartouche({
 const MW = 160,
   MH = 100;
 
-/** Rail position for a zoom, 1 at World and 0 at Street: the levels sit evenly spaced so their
- * names never crowd, with log-scale travel between them. */
-function altTop(z: number, LEVELS: Levels) {
-  const n = LEVELS.length - 1;
-  let i = 0;
-
-  while (i < n - 1 && z >= LEVELS[i + 1].z) i++;
-
-  const a = LEVELS[i].z,
-    b = LEVELS[i + 1].z;
-
-  return 1 - (i + Math.min(1, Math.max(0, Math.log(z / a) / Math.log(b / a)))) / n;
-}
-
 export function Inset({
   atlas,
   t,
-  k0,
   view,
-  level,
   compact,
   keyOpen,
   onKey,
   onPan,
-  onAltitude,
 }: {
   atlas: Atlas;
   t: Xf;
-  k0: number;
   /** The part of the frame the map shows, clear of the field guide. */
   view: Rect;
-  /** The level to light when the camera rests on a selection: its own, not the zoom's. */
-  level?: number;
-  /** Phone width: zoom buttons and the key only. */
+  /** Phone width: key toggle only; shared ZoomControl sits bottom-right. */
   compact: boolean;
   keyOpen: boolean;
   onKey: () => void;
   onPan: (x: number, y: number) => void;
-  onAltitude: (z: number) => void;
 }) {
   const b = atlas.bounds,
     bw = b.x1 - b.x0,
@@ -102,28 +49,20 @@ export function Inset({
     ox = (MW - bw * s) / 2 - b.x0 * s,
     oy = (MH - bh * s) / 2 - b.y0 * s;
 
-  const z = t.k / k0;
-  const LEVELS = atlas.levels,
-    ZMAX = atlas.zmax;
-
-  // The view as a rectangle on the minimap, clipped to it; at World it would only frame
-  // everything, so it is left out.
+  // The view as a rectangle on the minimap, clipped to it; at World it frames nearly the whole
+  // sheet, so it is left out until zoomed in.
   const mx = (sx: number) => clamp(ox + ((sx - t.x) / t.k) * s, 1, MW - 1),
     my = (sy: number) => clamp(oy + ((sy - t.y) / t.k) * s, 1, MH - 1);
+
   const vr = { x0: mx(view.x0), y0: my(view.y0), x1: mx(view.x1), y1: my(view.y1) };
+  const vw = vr.x1 - vr.x0;
+  const vh = vr.y1 - vr.y0;
+  const showView = vw > 2 && vh > 2 && (vw < MW - 6 || vh < MH - 6);
 
   const pan = (e: PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     onPan((e.clientX - r.left - ox) / s, (e.clientY - r.top - oy) / s);
   };
-
-  let on = 0;
-  LEVELS.forEach((l, i) => {
-    if (z >= l.z * 0.8) on = i;
-  });
-
-  if (level !== undefined) on = level;
-  const showView = on > 0 && vr.x1 - vr.x0 > 2 && vr.y1 - vr.y0 > 2;
 
   const keyButton = (
     <button type="button" className="atlas-keybtn" aria-pressed={keyOpen} onClick={onKey}>
@@ -133,33 +72,13 @@ export function Inset({
 
   if (compact)
     return (
-      <div
-        className="atlas-plate atlas-inset atlas-inset-compact"
-        role="group"
-        aria-label="Altitude"
-      >
-        <button
-          type="button"
-          className="atlas-zoom"
-          aria-label="Zoom in"
-          onClick={() => onAltitude(Math.min(ZMAX, z * 1.8))}
-        >
-          +
-        </button>
-        <button
-          type="button"
-          className="atlas-zoom"
-          aria-label="Zoom out"
-          onClick={() => onAltitude(Math.max(0.8, z / 1.8))}
-        >
-          −
-        </button>
+      <div className="atlas-plate atlas-inset atlas-inset-compact" data-camera-ignore="pointer">
         {keyButton}
       </div>
     );
 
   return (
-    <div className="atlas-plate atlas-inset">
+    <div className="atlas-plate atlas-inset" data-camera-ignore="pointer">
       <svg
         width={MW}
         height={MH}
@@ -197,55 +116,18 @@ export function Inset({
           <rect
             x={vr.x0}
             y={vr.y0}
-            width={vr.x1 - vr.x0}
-            height={vr.y1 - vr.y0}
+            width={vw}
+            height={vh}
             fill="none"
             stroke="var(--atlas-red)"
             strokeWidth={1.6}
           />
         )}
       </svg>
-      <div className="atlas-alt" role="group" aria-label="Altitude">
-        <button
-          type="button"
-          className="atlas-zoom"
-          aria-label="Zoom in"
-          onClick={() => onAltitude(Math.min(ZMAX, z * 1.8))}
-        >
-          +
-        </button>
-        <span className="atlas-alt-cap" aria-hidden="true">
-          Altitude
-        </span>
-        <div className="atlas-rail">
-          {LEVELS.map((l, i) => (
-            <button
-              key={l.name}
-              type="button"
-              className="atlas-level"
-              aria-pressed={i === on}
-              style={{ top: `${altTop(l.z, LEVELS) * 100}%` }}
-              onClick={() => onAltitude(l.z)}
-            >
-              {l.name}
-            </button>
-          ))}
-          <span
-            className="atlas-altmark"
-            style={{ top: `${Math.max(0, Math.min(1, altTop(z, LEVELS))) * 100}%` }}
-            aria-hidden="true"
-          />
-        </div>
-        <button
-          type="button"
-          className="atlas-zoom"
-          aria-label="Zoom out"
-          onClick={() => onAltitude(Math.max(0.8, z / 1.8))}
-        >
-          −
-        </button>
+      <div className="atlas-inset-bar">
+        <span className="atlas-inset-cap">Overview</span>
+        {keyButton}
       </div>
-      {keyButton}
     </div>
   );
 }
@@ -270,8 +152,7 @@ export function Legend({
   per: number;
   /** Without it the key is drawn in place (the field guide), not as a plate on the map. */
   onClose?: () => void;
-  /** Given instead, the key is the compact strip docked by the minimap: names only, opening
-   * the full key. */
+  /** Given instead, the key is a compact button opening the full key. */
   onOpen?: () => void;
 }) {
   const land = (
@@ -343,6 +224,7 @@ export function Legend({
     ["Hazard", "risk", <ClaimGlyph key="h" g="hazard" x={13} y={10} s={4.5} />],
     ["Crossroads", "open question", <ClaimGlyph key="x" g="crossroads" x={13} y={9} s={4.5} />],
   ];
+
   // A sampled map says what a mark is worth.
   const claimRow: Key[] =
     per > 1
@@ -392,6 +274,7 @@ export function Legend({
         type="button"
         className="atlas-plate atlas-minikey"
         aria-label="Show the full key"
+        data-camera-ignore="pointer"
         onClick={onOpen}
       >
         {[...ground.slice(0, 4), ...claims].map(([name, , glyph]) => (
@@ -414,7 +297,12 @@ export function Legend({
     );
 
   return (
-    <div className="atlas-plate atlas-legend" role="group" aria-label="Legend">
+    <div
+      className="atlas-plate atlas-legend"
+      role="group"
+      aria-label="Legend"
+      data-camera-ignore=""
+    >
       <button type="button" className="atlas-close" aria-label="Hide the key" onClick={onClose}>
         ×
       </button>
