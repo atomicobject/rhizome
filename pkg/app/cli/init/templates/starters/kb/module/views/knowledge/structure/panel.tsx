@@ -1,14 +1,24 @@
-// The side panel for the focused circle: the whole KB, an area (summary, live stats, badge,
+// The inspector for the focused circle: the whole KB, an area (summary, live stats, badge,
 // findings), a concept or kind group (counts and a paged claim list), a claim (its full read), an
 // area's other claims, Unfiled, or a fold. Also the key: claim health with counts, or kind groups.
+// Counting rule: an area's or concept's headline figure is its member claims; with dots, the
+// claims drawn inside its circle (what its size and rim figure follow) are shown beside it, named.
 import { useState } from "react";
 import { BarList, Count, Fact, Facts, NoteLink, SectionBody, sectionStatus } from "@rhizome/kit";
 import { KIND_GROUPS, groupOf, type GroupId } from "../lib/kinds.ts";
 import { plural } from "../lib/labels.ts";
-import { useClaimPage } from "../vault/data.ts";
+import { useClaimDetail, useClaimPage } from "../vault/data.ts";
 import type { AreaVM, ClaimScope, Counts, FindingVM, VaultOutline } from "../vault/model.ts";
-import { useClaimText } from "./stage.tsx";
-import { HEALTH, displayHome, kindTitle, type Health, type StructNode } from "./tree.ts";
+import { claimDates, useClaimText, type SourceOf } from "./stage.tsx";
+import {
+  HEALTH,
+  displayHome,
+  drawnCount,
+  extraConfidence,
+  kindTitle,
+  type Health,
+  type StructNode,
+} from "./tree.ts";
 
 const SERIES: Record<GroupId, number> = { statements: 1, intent: 2, risks: 3, other: 4 };
 
@@ -30,6 +40,58 @@ function CountBars({ counts, label, kinds }: { counts: Counts; label: string; ki
       <h3>{label}</h3>
       <BarList items={items} label={label} />
     </div>
+  );
+}
+
+/** Confidence values that name a health; the others (and none) draw in neutral ink. */
+const CONFIDENCE_HEALTH: Record<string, Health> = {
+  hypothesis: "hypothesis",
+  validated: "validated",
+  guess: "guess",
+};
+
+/** Claims by confidence, each bar in the tone of the health it names. */
+function ConfidenceBars({ counts }: { counts: Counts }) {
+  const items = Object.entries(counts)
+    .filter(([, n]) => n > 0)
+    .sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1));
+  const top = Math.max(0, ...items.map(([, n]) => n));
+
+  if (!items.length) return null;
+
+  return (
+    <div className="ks-block">
+      <h3>By confidence</h3>
+      <ul className="ks-conf" aria-label="By confidence">
+        {items.map(([key, n]) => (
+          <li key={key} data-health={CONFIDENCE_HEALTH[key]}>
+            <span>{key ? key[0].toUpperCase() + key.slice(1) : "Not recorded"}</span>
+            <span className="ks-conf-bar" aria-hidden="true">
+              <i style={{ width: `${(100 * n) / top}%` }} />
+            </span>
+            <b>{n.toLocaleString()}</b>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * A circle's claim figures, each named: with dots, the claims drawn inside it, its member claims,
+ * and the members drawn in another circle; past the cap, its member claims alone.
+ */
+function Counted({ node, members }: { node: StructNode; members: number }) {
+  const drawn = drawnCount(node);
+
+  if (drawn === undefined) return <Fact value={members.toLocaleString()}>member claims</Fact>;
+
+  return (
+    <>
+      <Fact value={drawn.toLocaleString()}>drawn here</Fact>
+      <Fact value={members.toLocaleString()}>member claims</Fact>
+      {members > drawn && <Fact value={(members - drawn).toLocaleString()}>drawn elsewhere</Fact>}
+    </>
   );
 }
 
@@ -92,7 +154,7 @@ function Findings({ findings }: { findings: FindingVM[] }) {
   );
 }
 
-function AreaPanel({ area }: { area: AreaVM }) {
+function AreaPanel({ node, area }: { node: StructNode; area: AreaVM }) {
   const s = area.stats;
 
   return (
@@ -107,7 +169,10 @@ function AreaPanel({ area }: { area: AreaVM }) {
       </div>
       {area.summary ? <p className="ks-summary">{area.summary}</p> : null}
       <Facts>
-        <Fact value={s.members.toLocaleString()}>claims</Fact>
+        <Counted node={node} members={s.members} />
+      </Facts>
+      <p className="ks-facts-of">Of the {plural(s.members, "member claim")}</p>
+      <Facts>
         <Fact value={s.openRisks} tone={s.openRisks ? "risk" : undefined}>
           open risks
         </Fact>
@@ -122,7 +187,7 @@ function AreaPanel({ area }: { area: AreaVM }) {
       ) : null}
       <Findings findings={area.findings} />
       <CountBars counts={s.byKind} label="By kind" kinds />
-      <CountBars counts={s.byConfidence} label="By confidence" />
+      <ConfidenceBars counts={s.byConfidence} />
     </>
   );
 }
@@ -203,9 +268,13 @@ const KIND_LABEL: Record<StructNode["kind"], string> = {
 /** The eyebrow naming what a circle is. */
 export const kindLabel = (n: StructNode) => KIND_LABEL[n.kind];
 
+/** The fallback's kind groups, named for what they hold here: the risks group also holds hypotheses. */
+const GROUP_LABEL: Partial<Record<GroupId, string>> = { risks: "Risks, hypotheses and questions" };
+
 /**
- * The key: with dots, each health's rule and how many claims inside the focus have it, as a
- * filter; past the cap, the kind groups the circles are coloured by.
+ * The key: with dots, each health's rule and how many of the claims drawn inside the focus have
+ * it, as a filter; past the cap, the kind groups the circles are coloured by. A card in the
+ * stage's corner on a wide screen, a strip of chips on a narrow one.
  */
 export function Key({
   focus,
@@ -213,22 +282,29 @@ export function Key({
   spot,
   onSpot,
   cap,
+  chips = false,
 }: {
   focus: StructNode;
   outline: VaultOutline;
   spot: Health | null;
   onSpot: (h: Health | null) => void;
   cap: number;
+  chips?: boolean;
 }) {
   const scope = focus.kind === "claim" ? focus.parent! : focus;
 
   if (scope.tally) {
     const tally = scope.tally;
+    const drawn = drawnCount(scope)!;
+    const where = scope.parent
+      ? `${plural(drawn, "claim")} drawn in ${scope.title}`
+      : `all ${plural(drawn, "claim")}`;
 
     return (
-      <div className="ks-key" aria-label="Claim health">
+      <div className="ks-key" data-chips={chips || undefined} aria-label="Claim health">
         <div className="ks-key-head">
-          <h3>Health{scope.parent ? ` in ${scope.title}` : ""}</h3>
+          <h3>Health</h3>
+          <span className="ks-key-scope">{where}</span>
           {spot && (
             <button type="button" className="rz-text-button" onClick={() => onSpot(null)}>
               Show all
@@ -249,17 +325,14 @@ export function Key({
                 <span className="ks-swatch" aria-hidden="true" />
                 <span className="ks-key-name">
                   {h.label}
-                  <small>{h.rule}</small>
+                  {!chips && <small>{h.rule}</small>}
                 </span>
                 <b>{tally[h.id].toLocaleString()}</b>
               </button>
             </li>
           ))}
         </ul>
-        <p className="ks-muted ks-key-rule">
-          Risks are open risks; contradicted claims and questions are contested; the rest follow
-          their recorded confidence.
-        </p>
+        {!chips && <p className="ks-key-foot">Circle area = claims drawn inside</p>}
       </div>
     );
   }
@@ -267,29 +340,31 @@ export function Key({
   const byKind =
     scope.area?.stats.byKind ?? scope.concept?.byKind ?? (scope.parent ? null : outline.byKind);
   const groups = new Map<GroupId, number>();
+  const inScope = scope.parent ? scope.count : outline.total;
 
   for (const [kind, n] of Object.entries(byKind ?? {}))
     groups.set(groupOf(kind || null), (groups.get(groupOf(kind || null)) ?? 0) + n);
 
   return (
-    <div className="ks-key" aria-label="Kind groups">
+    <div className="ks-key" data-chips={chips || undefined} aria-label="Kind groups">
       <div className="ks-key-head">
         <h3>Kind groups</h3>
       </div>
       <ul>
-        {KIND_GROUPS.map((g) => (
+        {KIND_GROUPS.filter((g) => !byKind || groups.get(g.id)).map((g) => (
           <li key={g.id}>
             <span className="ks-key-row" data-group={g.id}>
               <span className="ks-swatch" aria-hidden="true" />
-              <span className="ks-key-name">{g.label}</span>
+              <span className="ks-key-name">{GROUP_LABEL[g.id] ?? g.label}</span>
               {byKind && <b>{(groups.get(g.id) ?? 0).toLocaleString()}</b>}
             </span>
           </li>
         ))}
       </ul>
-      <p className="ks-muted">
-        Over {cap.toLocaleString()} claims in scope, so circles count claims by kind instead of
-        drawing each one.
+      <p className="ks-key-foot">
+        {cap > 0
+          ? `${plural(inScope, "claim")} in scope, more than the ${cap.toLocaleString()} drawn one by one, so circles count member claims by kind.`
+          : "Claims are not drawn one by one here, so circles count member claims by kind."}
       </p>
     </div>
   );
@@ -311,8 +386,12 @@ function ClaimPanel({
 }) {
   const c = node.claim!;
   const text = useClaimText(c.path);
+  const detail = useClaimDetail(c.path).data;
   const source = c.sourceId ? outline.sources.find((s) => s.id === c.sourceId) : undefined;
+  const sourceOf: SourceOf = (id) => outline.sources.find((s) => s.id === id);
   const jump = (ids: string[]) => ids.flatMap((id) => (nodes.get(id) ? [nodes.get(id)!] : []));
+  const against = detail?.contradicts ?? [];
+  const confidence = extraConfidence(c, node.health!);
 
   return (
     <>
@@ -321,10 +400,37 @@ function ClaimPanel({
           {HEALTH_LABEL.get(node.health!)}
         </span>
         {c.kind && <span className="ks-badge">{kindTitle(c.kind)}</span>}
-        {c.confidence && <span className="ks-badge">{c.confidence}</span>}
-        {c.createdAt && <span className="ks-badge">{c.createdAt.slice(0, 10)}</span>}
+        {confidence && <span className="ks-badge">Confidence {confidence}</span>}
+        {claimDates(c, sourceOf, detail?.validFrom).map((d) => (
+          <span key={d} className="ks-badge">
+            {d}
+          </span>
+        ))}
       </div>
       {text.data ? <p className="ks-summary">{text.data}</p> : null}
+      {against.length > 0 && (
+        <p className="ks-muted">
+          Contradicts:{" "}
+          {against.map((p, i) => (
+            <span key={p}>
+              {i > 0 && ", "}
+              {nodes.get(p) ? (
+                <button
+                  type="button"
+                  className="rz-text-button"
+                  onClick={() => onFocus(nodes.get(p)!)}
+                >
+                  {nodes.get(p)!.title}
+                </button>
+              ) : (
+                <NoteLink path={p} className="link-title">
+                  {p.split("/").pop()!.replace(/\.md$/i, "")}
+                </NoteLink>
+              )}
+            </span>
+          ))}
+        </p>
+      )}
       <Hops label="Concepts" list={jump(c.conceptIds)} onFocus={onFocus} />
       <Hops label="Areas" list={jump(c.areaIds)} onFocus={onFocus} />
       {source && (
@@ -441,14 +547,21 @@ export function Panel({
           {outline.unfiled > 0 && (
             <p className="ks-muted">Unfiled: {plural(outline.unfiled, "claim")} in no area.</p>
           )}
+          {node.tally && (
+            <p className="ks-muted">
+              Each dot is a claim, drawn once. Its colour is its health: an open risk is a risk not
+              closed; a contested claim contradicts or is contradicted by another, or is an open
+              question; the rest follow their recorded confidence.
+            </p>
+          )}
           <CountBars counts={outline.byKind} label="By kind" kinds />
-          <CountBars counts={outline.byConfidence} label="By confidence" />
+          <ConfidenceBars counts={outline.byConfidence} />
         </>
       )}
 
       {node.area && (
         <>
-          <AreaPanel area={node.area} />
+          <AreaPanel node={node} area={node.area} />
           <Related area={node.area} nodes={nodes} onFocus={onFocus} />
         </>
       )}
@@ -459,7 +572,7 @@ export function Panel({
         <>
           {node.concept.headline && <p className="ks-summary">{node.concept.headline}</p>}
           <Facts>
-            <Fact value={node.concept.members.toLocaleString()}>claims</Fact>
+            <Counted node={node} members={node.concept.members} />
           </Facts>
           <AlsoIn
             ids={node.concept.areaIds.filter((id) => id !== displayHome(node.concept!, areas)?.id)}
@@ -467,13 +580,13 @@ export function Panel({
             nodes={nodes}
             onFocus={onFocus}
           />
-          <CountBars counts={node.concept.byKind} label="By kind" kinds />
-          <CountBars counts={node.concept.byConfidence} label="By confidence" />
           <ClaimList
             key={node.id}
             scope={{ conceptId: node.concept.id }}
             total={node.concept.members}
           />
+          <CountBars counts={node.concept.byKind} label="By kind" kinds />
+          <ConfidenceBars counts={node.concept.byConfidence} />
         </>
       )}
 

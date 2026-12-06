@@ -155,6 +155,8 @@ export type ClaimDotVM = {
   /** In an authored contradicts relation with another claim, either direction. */
   contested?: boolean;
 };
+/** One claim's details read on demand: its authored validity date and its contradictions, either direction. */
+export type ClaimDetailVM = { validFrom: string | null; contradicts: string[] };
 /** `complete` is false when the scope held more than the cap: draw counts instead. */
 export type ClaimDotSet = { dots: ClaimDotVM[]; total: number; complete: boolean };
 /** "all" is the whole KB in the outline's product scope. */

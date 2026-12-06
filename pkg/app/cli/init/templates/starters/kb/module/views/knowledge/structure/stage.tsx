@@ -1,14 +1,19 @@
 // The zoomable circle pack: SVG circles for the containers around the focus, curved rim titles on
 // containers that hold one, centred pills on smaller circles, every claim as a dot when the scope
-// is small enough, and screen-size disclosure that turns dots into labels, headlines and cards as
-// they grow. Click or tap zooms; pinch (or a trackpad pinch) zooms toward the nearest circle.
+// is small enough, and screen-size disclosure that turns dots into whole labels, headlines and
+// cards where they fit as they grow. A focused claim reads in full, with its source and the
+// claims it contradicts beside it. Click or tap zooms; pinch (or a trackpad pinch) zooms toward
+// the nearest circle.
 import { useQuery } from "@tanstack/react-query";
+import { NoteLink } from "@rhizome/kit";
 import { claimBody, plain } from "../lib/decisions.ts";
 import { readVaultText } from "../lib/passage.ts";
+import { useClaimDetail } from "../vault/data.ts";
 import {
   memo,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -24,16 +29,23 @@ import {
   MAX_MARKS_DOTS,
   TIERS,
   ancestors,
+  arcBoxes,
   arcRadius,
+  claimBox,
   countLabel,
   dotRadius,
+  drawnCount,
+  extraConfidence,
   frame,
   kindTitle,
   label,
   marks,
   pinchTarget,
   placePills,
+  placeTexts,
   tierOf,
+  unsure,
+  type Box,
   type Health,
   type StructNode,
   type Tier,
@@ -47,7 +59,7 @@ function arcPath(x: number, y: number, rim: number) {
   return `M ${at(-Math.PI * 1.25)} A ${rim.toFixed(1)},${rim.toFixed(1)} 0 1,1 ${at(Math.PI * 0.25)}`;
 }
 
-/** What the disclosure meter shows: claims drawn at each tier, and the zoom against the whole pack. */
+/** What the disclosure meter shows: what is on screen at each tier (circle titles count as labels), and the zoom against the whole pack. */
 export type Meter = { tiers: Record<Tier, number>; zoom: number };
 
 /** A one-value store the stage writes each frame and only the meter reads, so the page around it doesn't re-render while zooming. */
@@ -160,6 +172,25 @@ const HEALTH_LABEL = new Map(HEALTH.map((h) => [h.id, h.label]));
 
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
 
+/** A source's title and date, by its note path. */
+export type SourceOf = (id: string) => { title: string; date: string | null } | undefined;
+
+/**
+ * A claim's dates: when it holds (its authored `validFrom`, else its source's date) and when it
+ * was filed into the KB (`createdAt`, the ingest date), each labelled.
+ */
+export function claimDates(
+  c: NonNullable<StructNode["claim"]>,
+  sourceOf?: SourceOf,
+  validFrom?: string | null,
+) {
+  const valid = validFrom ?? (c.sourceId ? sourceOf?.(c.sourceId)?.date : null) ?? null;
+
+  return [valid && `Valid from ${valid}`, c.createdAt && `Filed ${day(c.createdAt)}`].filter(
+    (x): x is string => !!x,
+  );
+}
+
 /** A claim's authored text, shared with the panel's read of it. */
 export const useClaimText = (path: string | undefined) =>
   useQuery({
@@ -170,24 +201,19 @@ export const useClaimText = (path: string | undefined) =>
   });
 
 /** A claim's text at its disclosure tier, centred on its dot. */
-function ClaimText({
-  n,
-  tier,
-  sr,
-  source,
-}: {
-  n: StructNode;
-  tier: Tier;
-  sr: number;
-  source?: (id: string) => string | undefined;
-}) {
+function ClaimText({ n, tier, sourceOf }: { n: StructNode; tier: Tier; sourceOf?: SourceOf }) {
   const c = n.claim!;
   const health = HEALTH_LABEL.get(n.health!);
-  const body = useClaimText(tier === "full" ? c.path : undefined).data;
+  const full = tier === "full";
+  const body = useClaimText(full ? c.path : undefined).data;
+  const detail = useClaimDetail(full ? c.path : undefined).data;
 
   if (tier === "label") return <span className="ks-cl-text">{c.title}</span>;
 
-  const meta = [c.kind && kindTitle(c.kind), c.confidence, day(c.createdAt)].filter(Boolean);
+  const dates = claimDates(c, sourceOf, detail?.validFrom);
+  const meta = [extraConfidence(c, n.health!), ...(full ? dates : dates.slice(0, 1))].filter(
+    Boolean,
+  );
 
   if (tier === "headline")
     return (
@@ -204,40 +230,108 @@ function ClaimText({
         {c.kind ? ` · ${kindTitle(c.kind)}` : ""}
       </span>
       <span className="ks-cl-text">{c.title}</span>
-      {tier === "full" && body && body !== c.title && <span className="ks-cl-body">{body}</span>}
-      <span className="ks-cl-meta">
-        {tier === "full" || sr > 120 ? meta.join(" · ") : day(c.createdAt)}
-      </span>
-      {tier === "full" && c.sourceId && source?.(c.sourceId) && (
-        <span className="ks-cl-meta">From {source(c.sourceId)}</span>
+      {full && body && body !== c.title && <span className="ks-cl-body">{body}</span>}
+      {meta.length > 0 && <span className="ks-cl-meta">{meta.join(" · ")}</span>}
+      {full && (
+        <NoteLink path={c.path} className="ks-cl-read">
+          Read full claim
+        </NoteLink>
       )}
     </>
   );
 }
 
-const WIDTH: Record<Tier, number> = { dot: 0, label: 1.86, headline: 1.7, card: 1.56, full: 1.5 };
+/**
+ * The focused claim's satellites: its source, and the claims it contradicts or is contradicted
+ * by, each a hop (to the claim's circle when it is drawn, else to its note).
+ */
+function Satellites({
+  c,
+  nodes,
+  sourceOf,
+  onFocus,
+}: {
+  c: NonNullable<StructNode["claim"]>;
+  nodes: Map<string, StructNode>;
+  sourceOf?: SourceOf;
+  onFocus: (n: StructNode) => void;
+}) {
+  const detail = useClaimDetail(c.path).data;
+  const source = c.sourceId ? sourceOf?.(c.sourceId) : undefined;
+  const against = detail?.contradicts ?? [];
+
+  if (!source && !against.length) return null;
+
+  return (
+    <div className="ks-sats">
+      {against.map((p) => {
+        const n = nodes.get(p);
+
+        return n ? (
+          <button
+            key={p}
+            type="button"
+            className="ks-sat"
+            data-health="contested"
+            onClick={() => onFocus(n)}
+          >
+            <small>Contradicts</small>
+            {n.title}
+          </button>
+        ) : (
+          <NoteLink key={p} path={p} className="ks-sat" data-health="contested">
+            <small>Contradicts</small>
+            {p.split("/").pop()!.replace(/\.md$/i, "")}
+          </NoteLink>
+        );
+      })}
+      {source && c.sourceId && (
+        <NoteLink path={c.sourceId} className="ks-sat">
+          <small>Source{source.date ? ` · ${source.date}` : ""}</small>
+          {source.title}
+        </NoteLink>
+      )}
+    </div>
+  );
+}
+
+/** A circle's own claim figure, named: members for areas and concepts, at least so many for a remainder. */
+const plainCount = (n: StructNode) =>
+  n.kind === "rest" && !n.tally
+    ? `at least ${n.count.toLocaleString()} claims`
+    : n.kind === "area" || n.kind === "concept"
+      ? `${n.count.toLocaleString()} member claims`
+      : `${n.count.toLocaleString()} claims`;
 
 /** Overlay elements drawn at once; the rest of the visible dots stay dots. */
 const MAX_TEXTS = 160;
 
+/** Room under the focused claim's card for its source and contradiction satellites. */
+const SATELLITES = 90;
+
 export function Stage({
   focus,
+  nodes,
   onFocus,
   spot,
   height,
   narrow,
   meter,
   ribbon,
-  source,
+  corners,
+  sourceOf,
 }: {
   focus: StructNode;
+  nodes: Map<string, StructNode>;
   onFocus: (node: StructNode) => void;
   spot: Health | null;
   height: number;
   narrow: boolean;
   meter: MeterStore;
   ribbon?: ReactNode;
-  source?: (id: string) => string | undefined;
+  /** Cards floated in the stage's lower corners (the key and the meter), on wide screens. */
+  corners?: ReactNode;
+  sourceOf?: SourceOf;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
@@ -258,10 +352,47 @@ export function Stage({
     return () => observer.disconnect();
   }, []);
 
-  const fit = Math.max(240, Math.min(width, height) - (narrow ? 6 : 24));
+  // Texts and pills keep clear of the ribbon and the corner cards floating over the stage, and
+  // the framed circle keeps clear of the corner cards.
+  const [float, setFloat] = useState<{ ribbon: Box[]; corners: Box[] }>({
+    ribbon: [],
+    corners: [],
+  });
+  useLayoutEffect(() => {
+    const el = ref.current;
+
+    if (!el) return;
+    const o = el.getBoundingClientRect();
+    const boxes = (sel: string) =>
+      [...el.querySelectorAll(sel)].map((c) => {
+        const b = c.getBoundingClientRect();
+
+        return {
+          l: b.left - o.left - 4,
+          r: b.right - o.left + 4,
+          t: b.top - o.top - 4,
+          b: b.bottom - o.top + 4,
+        };
+      });
+    const next = { ribbon: boxes(":scope > .ks-ribbon"), corners: boxes(":scope > .ks-corner") };
+
+    if (JSON.stringify(next) !== JSON.stringify(float)) setFloat(next);
+  });
+  const blocked = [...float.ribbon, ...float.corners];
+
+  // The ribbon floats over the stage's top edge; the pack centres in the room below it, as large
+  // as the stage allows without reaching under a corner card.
+  const top = ribbon ? 40 : 0;
+  const cy = top + (height - top) / 2;
+  const clear = Math.min(
+    ...float.corners.map((b) =>
+      Math.hypot(Math.max(b.l - width / 2, 0, width / 2 - b.r), Math.max(b.t - cy, 0, cy - b.b)),
+    ),
+  );
+  const fit = Math.max(240, Math.min(width, height - top, clear * 2.04) - (narrow ? 6 : 24));
   const k = fit / view[2];
   const sx = (n: StructNode) => width / 2 + (n.x - view[0]) * k;
-  const sy = (n: StructNode) => height / 2 + (n.y - view[1]) * k;
+  const sy = (n: StructNode) => cy + (n.y - view[1]) * k;
   const path = new Set(ancestors(focus));
   const root = path.values().next().value!;
   const dotted = [...path].some((n) => n.tally);
@@ -287,7 +418,7 @@ export function Stage({
   });
 
   const labels = drawn.flatMap((n) => {
-    const l = path.has(n) ? null : label(n, n.r * k, focus);
+    const l = path.has(n) ? null : label(n, n.r * k, focus, narrow);
 
     return l ? [{ n, l }] : [];
   });
@@ -297,17 +428,23 @@ export function Stage({
   const related = new Map(relOf.map((r) => [r.id, r.shared]));
   const relChips = drawn.filter((n) => related.has(n.id) && n.r * k >= 18);
 
+  // Pills keep clear of the rim titles around them.
+  const arcs: Box[] = labels.flatMap(({ n, l }) =>
+    l.arc ? arcBoxes(sx(n), sy(n), n.r * k, l) : [],
+  );
   const pillFont = narrow ? 11 : 12;
   const pills = placePills(
     labels.flatMap(({ n, l }) =>
       l.arc ? [] : [{ n, x: sx(n), y: sy(n), r: n.r * k, title: n.title, rank: n.depth }],
     ),
     pillFont,
+    [...arcs, ...blocked],
   );
 
-  // Screen-size disclosure: each visible dot's tier, and text for the largest few.
-  const tiers: Record<Tier, number> = { dot: 0, label: 0, headline: 0, card: 0, full: 0 };
-  const texts: { n: StructNode; tier: Tier; x: number; y: number; sr: number; d: number }[] = [];
+  // Screen-size disclosure: each visible dot's tier; whole texts where they fit (the focused
+  // claim first, then the largest and most central), the rest stay dots.
+  const candidates = [];
+  let visible = 0;
 
   for (const n of around.dots) {
     const sr = dotRadius(n, k);
@@ -315,18 +452,65 @@ export function Stage({
       y = sy(n);
 
     if (sr < 0.4 || !onScreen(x, y, sr, 0)) continue;
-    const tier = tierOf(sr, n === focus);
-    tiers[tier] += 1;
+    visible += 1;
+    let tier = tierOf(sr, n === focus);
 
-    if (tier !== "dot")
-      texts.push({ n, tier, x, y, sr, d: Math.hypot(x - width / 2, y - height / 2) });
+    // Inside a focused concept: fewer, whole headlines rather than many short labels.
+    if (tier === "label" && n.parent === focus) tier = "headline";
+
+    if (tier === "dot" || x < 0 || x > width || y < 0 || y > height) continue;
+    const box = claimBox(tier, sr, n.title, width - 24);
+
+    // Whole texts only: one that would hang off the stage stays a dot.
+    if (
+      tier !== "full" &&
+      (x - box.width / 2 < 0 ||
+        x + box.width / 2 > width ||
+        y - box.height / 2 < 0 ||
+        y + box.height / 2 > height)
+    )
+      continue;
+    candidates.push({ n, tier, x, y, sr, d: Math.hypot(x - width / 2, y - cy), ...box });
   }
 
-  texts.sort((a, b) => b.sr - a.sr || a.d - b.d);
-  texts.length = Math.min(texts.length, MAX_TEXTS);
+  candidates.sort(
+    (a, b) => Number(b.n === focus) - Number(a.n === focus) || b.sr - a.sr || a.d - b.d,
+  );
+  const lead = candidates[0]?.n === focus ? candidates.slice(0, 1) : [];
+  const texts = [
+    ...lead,
+    ...placeTexts(
+      candidates.slice(lead.length),
+      [
+        ...arcs,
+        ...blocked,
+        // The focused card, with its satellites under it.
+        ...lead.map((c) => ({
+          l: c.x - c.width / 2,
+          r: c.x + c.width / 2,
+          t: c.y - c.height / 2 - SATELLITES / 2,
+          b: c.y + c.height / 2 + SATELLITES / 2,
+        })),
+      ],
+      MAX_TEXTS - lead.length,
+    ),
+  ];
+  const tiers: Record<Tier, number> = { dot: 0, label: 0, headline: 0, card: 0, full: 0 };
+  tiers.dot = visible - texts.length;
+  tiers.label = pills.length + labels.filter(({ l }) => l.arc).length;
+
+  for (const t of texts) tiers[t.tier] += 1;
   const kRoot = fit / frame(root)[2];
 
   useEffect(() => meter.set({ tiers, zoom: k / kRoot }));
+
+  // The focused claim's contradictions, drawn as ties to their dots.
+  const against = useClaimDetail(focus.kind === "claim" ? focus.id : undefined).data?.contradicts;
+  const ties = (against ?? []).flatMap((p) => {
+    const n = nodes.get(p);
+
+    return n?.kind === "claim" && n.r ? [n] : [];
+  });
 
   const click = (n: StructNode) =>
     n === focus ? focus.parent && onFocus(focus.parent) : onFocus(n);
@@ -341,11 +525,11 @@ export function Stage({
   const zoomAbout = (v0: View, scale: number, mx: number, my: number): View => {
     const k0 = fit / v0[2];
     const wx = v0[0] + (mx - width / 2) / k0,
-      wy = v0[1] + (my - height / 2) / k0;
+      wy = v0[1] + (my - cy) / k0;
     const w = Math.min(frame(root)[2] * 1.2, v0[2] / scale);
     const k1 = fit / w;
 
-    return [wx - (mx - width / 2) / k1, wy - (my - height / 2) / k1, w];
+    return [wx - (mx - width / 2) / k1, wy - (my - cy) / k1, w];
   };
 
   const settle = () => {
@@ -437,7 +621,7 @@ export function Stage({
   };
 
   const tx = width / 2 - view[0] * k,
-    ty = height / 2 - view[1] * k;
+    ty = cy - view[1] * k;
 
   return (
     <div
@@ -476,6 +660,7 @@ export function Stage({
             data-kind={n.kind}
             data-group={n.group}
             data-health={n.tally ? n.health : undefined}
+            data-unsure={unsure(n) || undefined}
             data-empty={(n.tally && n.kind === "concept" && !n.children.length) || undefined}
             data-dim={(spot && n.tally && !n.tally[spot]) || undefined}
             data-depth={Math.min(n.depth, 4)}
@@ -498,7 +683,7 @@ export function Stage({
         {around.dots.length > 0 && (
           <g
             className="ks-dots"
-            data-big={dotRadius(around.dots[0], k) >= TIERS[2].from || undefined}
+            data-big={dotRadius(around.dots[0], k) >= TIERS[1].from || undefined}
             transform={`translate(${tx.toFixed(2)} ${ty.toFixed(2)}) scale(${k.toFixed(5)})`}
             onClick={(e) => {
               const n = dotAt(e);
@@ -513,6 +698,16 @@ export function Stage({
             <Dots nodes={around.dots} spot={spot} />
           </g>
         )}
+        {ties.map((n) => (
+          <line
+            key={n.id}
+            className="ks-tie"
+            x1={sx(focus).toFixed(1)}
+            y1={sy(focus).toFixed(1)}
+            x2={sx(n).toFixed(1)}
+            y2={sy(n).toFixed(1)}
+          />
+        ))}
         {labels.map(
           ({ n, l }, i) =>
             l.arc && (
@@ -525,10 +720,11 @@ export function Stage({
             ),
         )}
       </svg>
-      <div className="ks-lod" aria-hidden="true">
+      <div className="ks-lod">
         {pills.map(({ n, x, y, width }) => (
           <span
             key={n.id}
+            aria-hidden="true"
             className="ks-pill"
             data-kind={n.kind}
             style={{
@@ -543,32 +739,54 @@ export function Stage({
         {relChips.map((n) => (
           <span
             key={n.id}
+            aria-hidden="true"
             className="ks-rel"
             style={{
               transform: `translate(${sx(n).toFixed(1)}px, ${(sy(n) + n.r * k).toFixed(1)}px) translate(-50%, -50%)`,
             }}
           >
-            {related.get(n.id)!.toLocaleString()} shared
+            {related.get(n.id)!.toLocaleString()} shared · {n.title}
           </span>
         ))}
-        {texts.map(({ n, tier, x, y, sr }) => (
-          <div
-            key={n.id}
-            className="ks-cl"
-            data-tier={tier}
-            data-health={n.health}
-            data-dim={(spot && n.health !== spot) || undefined}
-            style={{
-              transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`,
-              width: Math.min(tier === "full" ? 640 : 420, sr * WIDTH[tier]),
-              maxHeight: sr * (tier === "full" ? 1.6 : 1.7),
-              fontSize: tier === "full" ? Math.min(16, 12 + sr / 60) : undefined,
-            }}
-          >
-            <ClaimText n={n} tier={tier} sr={sr} source={source} />
-          </div>
-        ))}
+        {texts.map(({ n, tier, x, y, width: w, height: h }) =>
+          tier === "full" ? (
+            <div
+              key={n.id}
+              className="ks-focus"
+              style={{
+                transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`,
+                width: w,
+              }}
+            >
+              <div
+                className="ks-cl"
+                data-tier="full"
+                data-health={n.health}
+                style={{ maxHeight: h }}
+              >
+                <ClaimText n={n} tier={tier} sourceOf={sourceOf} />
+              </div>
+              <Satellites c={n.claim!} nodes={nodes} sourceOf={sourceOf} onFocus={onFocus} />
+            </div>
+          ) : (
+            <div
+              key={n.id}
+              aria-hidden="true"
+              className="ks-cl"
+              data-tier={tier}
+              data-health={n.health}
+              data-dim={(spot && n.health !== spot) || undefined}
+              style={{
+                transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`,
+                width: w,
+              }}
+            >
+              <ClaimText n={n} tier={tier} sourceOf={sourceOf} />
+            </div>
+          ),
+        )}
       </div>
+      {corners}
       {ribbon && <div className="ks-ribbon">{ribbon}</div>}
       {hover && hover !== focus && (
         <div className="ks-tip" role="status">
@@ -578,14 +796,20 @@ export function Stage({
               {[
                 HEALTH_LABEL.get(hover.health!),
                 hover.claim!.kind && kindTitle(hover.claim!.kind),
-                day(hover.claim!.createdAt),
+                extraConfidence(hover.claim!, hover.health!),
+                claimDates(hover.claim!, sourceOf)[0],
               ]
                 .filter(Boolean)
                 .join(" · ")}
             </span>
           ) : (
             hover.kind !== "more" && (
-              <span>{hover.count.toLocaleString()} claims · click to zoom</span>
+              <span>
+                {drawnCount(hover) !== undefined
+                  ? `${drawnCount(hover)!.toLocaleString()} drawn here · ${plainCount(hover)}`
+                  : plainCount(hover)}{" "}
+                · click to zoom
+              </span>
             )
           )}
         </div>

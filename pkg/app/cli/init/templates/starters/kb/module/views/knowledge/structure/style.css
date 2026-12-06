@@ -41,6 +41,9 @@
 .ks-tool:hover:not(:disabled) {
   background: var(--surface-sunk);
 }
+.ks-tool[aria-pressed="true"] {
+  background: var(--surface-sunk);
+}
 .ks-tool:disabled {
   color: var(--text-faint);
   cursor: default;
@@ -152,16 +155,25 @@
   color: var(--text);
   font-weight: 500;
 }
+/* The stage takes the pane; the inspector opens beside it. */
 .ks-page .ks-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
   margin-top: 10px;
 }
+.ks-page .ks-layout[data-inspect] {
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
 .ks-page .ks-layout[data-narrow] {
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+}
+/* A phone keeps the closed sheet's head clear of the last of the page. */
+.ks-page .ks-layout[data-phone] {
+  gap: 8px;
+  padding-bottom: 8px;
 }
 .ks-side {
   position: sticky;
@@ -224,6 +236,7 @@
   stroke: color-mix(in srgb, var(--tone, var(--series-4)) 55%, var(--surface));
   stroke-width: 1.25;
 }
+/* An area's remainder is a quiet dashed ring, named once its area is the focus. */
 .ks-circle[data-kind="rest"] {
   fill: color-mix(in srgb, var(--surface-sunk) 55%, var(--surface));
   stroke: var(--border);
@@ -272,8 +285,17 @@
   stroke: color-mix(in srgb, var(--tone) 62%, var(--surface));
 }
 .ks-circle[data-health][data-kind="rest"] {
-  fill: color-mix(in srgb, var(--tone) 5%, var(--surface));
-  stroke: color-mix(in srgb, var(--tone) 45%, var(--surface));
+  fill: color-mix(in srgb, var(--tone) 3%, var(--surface));
+  stroke: color-mix(in srgb, var(--tone) 34%, var(--surface));
+  stroke-dasharray: 3 3;
+}
+/* Containers whose claims lean uncertain (contested, hypothesis, guess) draw a dashed ring. */
+.ks-circle[data-unsure] {
+  stroke-dasharray: 4 3;
+  stroke-width: 1.4;
+}
+.ks-circle[data-kind="kind"][data-unsure] {
+  stroke: color-mix(in srgb, var(--tone) 60%, var(--text));
 }
 .ks-circle[data-empty] {
   fill: transparent;
@@ -296,6 +318,12 @@
   fill: color-mix(in srgb, var(--tone) 14%, var(--surface));
   stroke: color-mix(in srgb, var(--tone) 75%, var(--surface));
   stroke-width: 1.5;
+}
+.ks-tie {
+  stroke: var(--h-contested);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  pointer-events: none;
 }
 .ks-dot:hover {
   stroke: var(--text);
@@ -360,7 +388,10 @@
   position: absolute;
   top: 0;
   left: 0;
+  max-width: 220px;
+  overflow: hidden;
   padding: 1px 7px;
+  text-overflow: ellipsis;
   border: 1px dashed var(--text-muted);
   border-radius: 999px;
   background: var(--surface);
@@ -400,9 +431,63 @@
   text-align: left;
 }
 .ks-cl[data-tier="full"] {
+  position: static;
+  justify-content: flex-start;
   gap: 6px;
   padding: 14px 16px;
+  overflow: auto;
   box-shadow: var(--shadow-lg);
+  overscroll-behavior: contain;
+}
+/* The focused claim: its card (scrolling when long) and its satellites under it. */
+.ks-focus {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  pointer-events: auto;
+  user-select: text;
+}
+.ks-focus > .ks-cl {
+  width: 100%;
+}
+.ks-sats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.ks-sat {
+  display: grid;
+  max-width: 240px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font: 500 12px/1.3 var(--font-sans);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.ks-sat[data-health] {
+  border-color: color-mix(in srgb, var(--tone) 60%, var(--surface));
+  border-style: dashed;
+}
+.ks-sat small {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.ks-cl-read {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 500;
 }
 .ks-cl[data-dim] {
   opacity: 0.2;
@@ -413,37 +498,39 @@
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
+/* Texts are placed only where they fit whole; the clamp is a backstop. */
 .ks-cl-text {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 4;
+}
+.ks-cl[data-tier="label"] {
+  padding: 3px 8px;
+  border-left: 3px solid var(--tone);
+  font: 500 12px/1.3 var(--font-sans);
 }
 .ks-cl[data-tier="headline"] .ks-cl-text {
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 4;
 }
 .ks-cl[data-tier="card"] .ks-cl-text {
   font-weight: 600;
-  -webkit-line-clamp: 5;
+  -webkit-line-clamp: 4;
 }
 .ks-cl[data-tier="full"] .ks-cl-text {
-  font-size: 1.25em;
+  display: block;
+  font-size: 17px;
   font-weight: 600;
   line-height: 1.3;
-  -webkit-line-clamp: 8;
 }
 /* A card short of room squeezes the body, never the title or the provenance. */
 .ks-cl > * {
   flex-shrink: 0;
 }
 .ks-cl-body {
-  display: -webkit-box;
-  flex-shrink: 1;
-  min-height: 0;
-  overflow: hidden;
   color: var(--text-muted);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 7;
+  font-size: 14px;
+  line-height: 1.45;
 }
 .ks-cl-meta {
   color: var(--text-muted);
@@ -502,9 +589,88 @@
 }
 .ks-key-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 2px 8px;
+}
+.ks-key-head .rz-text-button {
+  margin-left: auto;
+}
+.ks-key-scope {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.ks-key-foot {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+/* Wide screens: the key and the meter float in the stage's lower corners, as the comp does. */
+.ks-corner {
+  position: absolute;
+  bottom: 12px;
+  z-index: 3;
+  box-sizing: border-box;
+  max-width: calc(50% - 24px);
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: blur(6px);
+}
+.ks-corner[data-at="start"] {
+  left: 12px;
+  width: 212px;
+}
+.ks-corner[data-at="end"] {
+  right: 12px;
+  width: 262px;
+}
+.ks-corner .ks-key ul {
+  margin-top: 4px;
+}
+.ks-corner .ks-key button,
+.ks-corner .ks-key-row {
+  padding: 2px 4px;
+  font-size: 12.5px;
+}
+/* Compact: the rules live in each row's tooltip and in the inspector. */
+.ks-corner .ks-key-name small {
+  display: none;
+}
+.ks-corner .ks-key-foot {
+  margin-top: 4px;
+  font-size: 11px;
+}
+.ks-corner .ks-meter li {
+  padding: 4px 1px 3px;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+/* Narrow screens: the key is a strip of chips. */
+.ks-key[data-chips] ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.ks-key[data-chips] button,
+.ks-key[data-chips] .ks-key-row {
+  display: inline-grid;
+  grid-template-columns: 9px auto auto;
+  width: auto;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 12.5px;
+}
+.ks-key[data-chips] .ks-swatch {
+  width: 9px;
+  height: 9px;
 }
 .ks-key h3,
 .ks-meter h3 {
@@ -578,9 +744,7 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.ks-key > .ks-muted {
-  margin-top: 6px;
-}
+
 .ks-zoom {
   font: 600 12px var(--font-mono);
 }
@@ -703,29 +867,42 @@
   overflow: auto;
   padding: 0 18px 18px;
 }
-.ks-key-rule {
-  display: none;
-}
-.ks-layout[data-narrow] .ks-key ul {
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-}
-.ks-layout[data-narrow] .ks-key-name small {
-  display: none;
-}
-.ks-layout[data-narrow] .ks-key-rule {
-  display: block;
-  margin-top: 4px;
-}
+/* A phone: the canvas takes the first screen. The ribbon carries the scope's figures in place of
+ * the subtitle, the crumbs and icon tools share one row, and search opens from an icon. */
 @container knowledge (max-width: 599px) {
+  .ks-page .ak-area-head p {
+    display: none;
+  }
+  .ks-bar {
+    flex-wrap: nowrap;
+  }
+  .ks-crumbs {
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
   .ks-tools {
-    width: 100%;
+    flex-shrink: 0;
+    gap: 4px;
   }
-  .ks-jump {
-    flex: 1;
-    width: auto;
+  .ks-tool {
+    padding: 0 8px;
   }
+  .ks-tool span,
   .ks-tool kbd {
     display: none;
+  }
+  .ks-jump[data-open] {
+    position: absolute;
+    right: 0;
+    left: 0;
+    z-index: 5;
+    width: auto;
+  }
+  .ks-bar {
+    position: relative;
   }
   .ks-ribbon {
     top: 6px;
@@ -742,8 +919,8 @@
 
 .ks-tip {
   position: absolute;
+  top: 52px;
   left: 10px;
-  bottom: 10px;
   display: grid;
   gap: 2px;
   max-width: 320px;
@@ -842,6 +1019,43 @@
 }
 .ks-folded li {
   padding: 2px 0;
+}
+.ks-facts-of {
+  margin: 10px 0 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+/* By confidence: each bar in the tone of the health it names, the rest in neutral ink. */
+.ks-conf {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ks-conf li {
+  display: grid;
+  grid-template-columns: minmax(84px, 0.9fr) minmax(0, 1.4fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.ks-conf-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--surface-sunk);
+}
+.ks-conf-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--tone, var(--text-muted));
+}
+.ks-conf b {
+  color: var(--text-muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 .ks-pager {
   display: flex;

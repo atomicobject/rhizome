@@ -1,11 +1,12 @@
 // The Structure view's circle tree, built from the vault outline: areas, then child areas and
 // concepts, plus an "Unfiled" circle. With every claim in scope at hand (`useClaimDots`), each
 // claim is a dot in its home concept, or in its area's "Other claims" circle, and circle area
-// follows the dots inside. Past the cap, concepts hold kind groups and circles are sized by
-// distinct member counts: an area's and a concept's circle area is its own member count, and an
-// area's members that no circle inside it accounts for fill an "Other claims" circle. Pure and
-// kit-free so `node --test` can import it.
-import { KIND_GROUPS, NO_KIND, cmp, groupOf, type GroupId } from "../lib/kinds.ts";
+// follows the dots inside, so a circle's figure on the canvas is the claims drawn in it. Past the
+// cap, concepts hold kind groups and circles are sized by distinct member counts: an area's and a
+// concept's circle area is its own member count, and an area's members that no circle inside it
+// accounts for fill an "Other claims" circle. Siblings pack largest first. Pure and kit-free so
+// `node --test` can import it.
+import { KIND_GROUPS, NO_KIND, cmp, groupOf, isOpen, type GroupId } from "../lib/kinds.ts";
 import type {
   AreaVM,
   ClaimDotVM,
@@ -21,25 +22,47 @@ export type NodeKind = "root" | "area" | "concept" | "kind" | "rest" | "unfiled"
 /** A claim's standing, the colour of its dot. Derived from kind, confidence and contradicts links. */
 export type Health = "risk" | "contested" | "hypothesis" | "validated" | "guess";
 
-/** The health mapping, in priority order: the first rule a claim meets is its health. */
+/**
+ * The health mapping, in priority order: the first rule a claim meets is its health. Open and
+ * closed follow the views' one rule (`isOpen`); a closed risk or question counts by its confidence.
+ */
 export const HEALTH: { id: Health; label: string; rule: string }[] = [
-  { id: "risk", label: "Open risk", rule: "Kind risk" },
-  { id: "contested", label: "Contested", rule: "Contradicts or is contradicted, or a question" },
+  { id: "risk", label: "Open risk", rule: "Kind risk, not closed" },
+  {
+    id: "contested",
+    label: "Contested",
+    rule: "Contradicts or is contradicted, or an open question",
+  },
   { id: "hypothesis", label: "Hypothesis", rule: "Confidence hypothesis" },
   { id: "validated", label: "Validated", rule: "Confidence validated" },
   { id: "guess", label: "Guess or unrated", rule: "Confidence guess, or none recorded" },
 ];
 
-export function healthOf(c: Pick<ClaimDotVM, "kind" | "confidence" | "contested">): Health {
-  if (c.kind === "risk") return "risk";
+export function healthOf(
+  c: Pick<ClaimDotVM, "kind" | "confidence" | "contested" | "status">,
+): Health {
+  const open = isOpen(c);
 
-  if (c.contested || c.kind === "question") return "contested";
+  if (c.kind === "risk" && open) return "risk";
+
+  if (c.contested || (c.kind === "question" && open)) return "contested";
 
   if (c.confidence === "hypothesis") return "hypothesis";
 
   if (c.confidence === "validated") return "validated";
 
   return "guess";
+}
+
+/** A claim's confidence, unless its health already says it ("Validated", not "Validated · validated"). */
+export function extraConfidence(c: Pick<ClaimDotVM, "confidence">, health: Health): string | null {
+  const conf = c.confidence ?? "";
+  const said =
+    (health === "validated" && conf === "validated") ||
+    (health === "hypothesis" && conf === "hypothesis") ||
+    (health === "guess" && (conf === "guess" || !conf));
+
+  return said || !conf ? null : conf;
 }
 
 export type Tally = Record<Health, number>;
@@ -239,6 +262,19 @@ function fold(n: StructNode, sized: (n: StructNode) => boolean): void {
   n.children = [...n.children.filter((c) => c.kind === "claim" || keep.has(c)), more];
 }
 
+/**
+ * Largest circle first, ties by id, as the comp packs: front-chain packing in that order leaves
+ * the smallest gaps. Dots keep their health order, after any circles beside them.
+ */
+function order(n: StructNode, sized: (n: StructNode) => boolean): void {
+  const circles = n.children.filter((c) => c.kind !== "claim");
+  const w = new Map(circles.map((c) => [c, weight(c, sized)]));
+
+  circles.sort((a, b) => w.get(b)! - w.get(a)! || cmp(a.id, b.id));
+  n.children = [...circles, ...n.children.filter((c) => c.kind === "claim")];
+  circles.forEach((c) => order(c, sized));
+}
+
 /** With dots: every circle's health tally and dominant health. */
 function tallyUp(n: StructNode): Tally {
   if (n.kind === "claim") return { ...emptyTally(), [n.health!]: 1 };
@@ -405,6 +441,7 @@ export function buildTree(outline: VaultOutline, dots?: ClaimDotVM[] | null) {
 
   const root = node({ id: "", kind: "root", title: "All areas", count: outline.total, children });
   fold(root, sized);
+  order(root, sized);
   link(root, null, 0);
 
   if (dots) {
@@ -428,6 +465,9 @@ export function buildTree(outline: VaultOutline, dots?: ClaimDotVM[] | null) {
       sized,
     );
   }
+
+  // The root's rim hugs its areas, so the view framed on them shows it whole.
+  if (root.children.length) root.r = (frame(root)[2] / 2.06) * 1.01;
 
   const nodes = new Map<string, StructNode>();
 
@@ -511,8 +551,8 @@ export const ancestors = (n: StructNode) => {
 
 /**
  * The circles to draw around a focus, at most `limit`: the path from the root, the focus's
- * children, then each deeper level (to three below) and the focus's siblings with their children,
- * each only if the whole level fits, so a level never shows for some circles and not others.
+ * children, then each deeper level (to three below), largest first as far as the budget goes
+ * (keeping room for the siblings), then the focus's siblings, with their children if all fit.
  */
 export function marks(focus: StructNode, limit = MAX_MARKS): StructNode[] {
   const out = ancestors(focus).filter((n) => n.kind !== "claim");
@@ -524,12 +564,17 @@ export function marks(focus: StructNode, limit = MAX_MARKS): StructNode[] {
       .filter((n) => n.kind !== "claim")
       .sort((a, b) => b.r - a.r);
 
-  const fits = (list: StructNode[]) => {
-    if (out.length + list.length > limit) return false;
+  const fits = (list: StructNode[], cap = limit) => {
+    if (out.length + list.length > cap) return false;
     out.push(...list);
 
     return true;
   };
+
+  const siblings = (focus.parent?.children ?? [])
+    .filter((n) => n !== focus && n.kind !== "claim")
+    .sort((a, b) => b.r - a.r);
+  const room = limit - siblings.length;
 
   // The focus's own children always draw; folding keeps them to MAX_CHILDREN.
   let level = childrenOf([focus]);
@@ -538,33 +583,48 @@ export function marks(focus: StructNode, limit = MAX_MARKS): StructNode[] {
   for (let depth = 2; depth <= 3; depth++) {
     level = childrenOf(level);
 
-    if (!level.length || !fits(level)) break;
-  }
+    if (!level.length) break;
 
-  const siblings = (focus.parent?.children ?? [])
-    .filter((n) => n !== focus && n.kind !== "claim")
-    .sort((a, b) => b.r - a.r);
+    if (!fits(level, room)) {
+      out.push(...level.slice(0, Math.max(0, room - out.length)));
+      break;
+    }
+  }
 
   if (fits(siblings)) fits(childrenOf(siblings));
 
   return out;
 }
 
-/** Screen radii where labels start: a rim arc on padded containers and on concepts, centred text. */
+/**
+ * Screen radii where labels start: a rim arc on padded containers (smaller on a phone, in a
+ * smaller font) and on concepts, centred text.
+ */
 const ARC_MIN = 48;
+const ARC_MIN_SMALL = 34;
 const ARC_CONCEPT = 84;
 const PILL_AREA = 18;
+const PILL_CONCEPT = 22;
 const PILL_LABEL = 26;
 
-/** The share of the rim an arc label may fill, centred on the top, and an uppercase character's width in ems. */
+/**
+ * The share of the rim an arc label may fill, centred on the top (more of a phone's small rims,
+ * down towards their sides), and an uppercase character's width in ems.
+ */
 const ARC_SPAN = 1.25 * Math.PI;
+const ARC_SPAN_SMALL = 1.45 * Math.PI;
 const ARC_CHAR = 0.68;
 
 /** The radius of an arc label's baseline, inside a circle of screen radius `r`. */
 export const arcRadius = (r: number) => Math.max(22, r - 10.5);
 
+/** With dots, the claims drawn inside a circle (its size follows them); past the cap, undefined. */
+export const drawnCount = (n: StructNode) =>
+  n.tally ? HEALTH.reduce((s, h) => s + n.tally![h.id], 0) : undefined;
+
+/** A circle's figure on the canvas: what its size follows, drawn claims with dots, else members. */
 export const countLabel = (n: StructNode) =>
-  n.kind === "more" ? "" : ` · ${n.count.toLocaleString()}`;
+  n.kind === "more" ? "" : ` · ${(drawnCount(n) ?? n.count).toLocaleString()}`;
 
 function shorten(title: string, max: number) {
   if (title.length <= max) return title;
@@ -576,10 +636,11 @@ type Label =
   | { arc: true; title: string; count: string; size: number }
   | { arc: false; title: string };
 
-function arc(n: StructNode, r: number): Label {
-  const size = Math.max(11, Math.min(13, r * 0.072));
+function arc(n: StructNode, r: number, small = false): Label {
+  const size = Math.max(small ? 9 : 11, Math.min(13, r * 0.072));
   const count = countLabel(n);
-  const fits = Math.floor((arcRadius(r) * ARC_SPAN) / (size * ARC_CHAR)) - count.length;
+  const span = small ? ARC_SPAN_SMALL : ARC_SPAN;
+  const fits = Math.floor((arcRadius(r) * span) / (size * ARC_CHAR)) - count.length;
 
   return { arc: true, title: shorten(n.title, fits), count, size };
 }
@@ -610,49 +671,87 @@ export function tierOf(screenRadius: number, focused = false): Tier {
 }
 
 /**
- * The label for a circle off the focus's path, drawn at screen radius `r`. Areas, Unfiled and
- * folds carry title and count on a rim arc once it holds a readable title, and concepts once
- * they are large; smaller circles get a centred title cut to fit, the tiniest none. Two levels
- * below the focus only areas and leaves are labelled, kind groups only inside a concept large
- * enough for an arc, and an area's "Other claims" only once its area is the focus.
+ * The label for a circle off the focus's path, drawn at screen radius `r` (`small` on a phone).
+ * Areas, Unfiled and folds carry title and count on a rim arc once it holds a readable title,
+ * and concepts once they are large; smaller circles get a centred title cut to fit, the tiniest
+ * none. Every concept from about 22 px is named. Two levels below the focus only areas, concepts
+ * and leaves are labelled, kind groups only inside a concept large enough for an arc, and an
+ * area's "Other claims" stays a quiet ring until its area is the focus.
  */
-export function label(n: StructNode, r: number, focus: StructNode): Label | null {
+export function label(n: StructNode, r: number, focus: StructNode, small = false): Label | null {
   const below = n.depth - focus.depth;
+  const arcMin = small ? ARC_MIN_SMALL : ARC_MIN;
+  const pillMin = n.kind === "concept" ? PILL_CONCEPT : PILL_LABEL;
+  const pill = (): Label => ({
+    arc: false,
+    title: shorten(n.title, Math.max(6, Math.floor(r / 3.5))),
+  });
 
-  if (n.kind === "claim") return null;
+  if (n.kind === "claim" || (n.kind === "rest" && below !== 1)) return null;
 
   // A concept or "Other claims" full of dots: a centred title over them while they are small,
   // a rim arc once they carry their own text.
   if (n.kind !== "area" && holdsDots(n)) {
     if (below > 3) return null;
 
-    if (dotRadius(n.children[0], r / n.r) >= TIERS[1].from) return r >= ARC_MIN ? arc(n, r) : null;
+    if (dotRadius(n.children[0], r / n.r) >= TIERS[1].from)
+      return r >= arcMin ? arc(n, r, small) : null;
 
-    return r >= PILL_LABEL
-      ? { arc: false, title: shorten(n.title, Math.max(6, Math.floor(r / 3.5))) }
-      : null;
+    return r >= pillMin ? pill() : null;
   }
 
-  if (below > 2 || (n.kind === "rest" && below > 1)) return null;
+  if (below > 2) return null;
 
   // Kind groups two levels down would collide with their concept's centred title.
   if (n.kind === "kind" && below > 1 && (r * n.parent!.r) / n.r < ARC_CONCEPT) return null;
 
-  if (n.children.length && r >= (n.kind === "concept" ? ARC_CONCEPT : ARC_MIN)) return arc(n, r);
+  if (n.children.length && r >= (n.kind === "concept" ? ARC_CONCEPT : arcMin))
+    return arc(n, r, small);
 
-  if (r < (n.kind === "area" ? PILL_AREA : PILL_LABEL)) return null;
+  if (r < (n.kind === "area" ? PILL_AREA : pillMin)) return null;
 
-  if (n.children.length && n.kind !== "area" && below > 1) return null;
+  if (n.children.length && n.kind !== "area" && n.kind !== "concept" && below > 1) return null;
 
-  return { arc: false, title: shorten(n.title, Math.max(6, Math.floor(r / 3.5))) };
+  return pill();
 }
 
-/** The view that frames a circle with a little margin. */
-export const frame = (n: StructNode): [number, number, number] => [
-  n.x,
-  n.y,
-  n.r * (n.depth === 0 ? 2.08 : 2.12),
-];
+/**
+ * Containers whose claims lean uncertain, drawn with a dashed ring as the comp draws them: with
+ * dots, a concept or remainder whose dominant health is contested, hypothesis or guess; past the
+ * cap, a hypothesis or question kind group, or a concept whose most common confidence is a
+ * hypothesis, a guess or none.
+ */
+export function unsure(n: StructNode): boolean {
+  if (n.tally)
+    return (
+      (n.kind === "concept" || n.kind === "rest") &&
+      (n.health === "contested" || n.health === "hypothesis" || n.health === "guess")
+    );
+
+  if (n.kind === "kind") return n.rawKind === "hypothesis" || n.rawKind === "question";
+
+  if (n.kind !== "concept" || !n.concept) return false;
+  const [top] = Object.entries(n.concept.byConfidence).sort(([a, x], [b, y]) => y - x || cmp(a, b));
+
+  return !!top && top[0] !== "validated";
+}
+
+/** A focused claim's view spans this many of its radii, so its neighbours read around it. */
+export const CLAIM_FRAME = 8;
+
+/**
+ * The view that frames a circle with a little margin: the root on the bounding circle of what it
+ * holds, so the areas fill the stage; a claim wide enough to show its neighbours.
+ */
+export function frame(n: StructNode): [number, number, number] {
+  if (!n.parent && n.children.length) {
+    const reach = Math.max(...n.children.map((c) => Math.hypot(c.x - n.x, c.y - n.y) + c.r));
+
+    return [n.x, n.y, reach * 2.06];
+  }
+
+  return [n.x, n.y, n.r * (n.kind === "claim" ? CLAIM_FRAME : 2.12)];
+}
 
 /**
  * Where a pinch that left the view at `view` settles: zoomed in, the circle under the view's
@@ -706,6 +805,36 @@ export function findNodes(nodes: Iterable<StructNode>, query: string, limit = 8)
     .map(({ n }) => n);
 }
 
+/** A screen rectangle, by its edges. */
+export type Box = { l: number; t: number; r: number; b: number };
+
+const overlaps = (p: Box, q: Box) => p.l < q.r && q.l < p.r && p.t < q.b && q.t < p.b;
+
+/**
+ * Where an arc label's letters sit, as small boxes along the top of the rim, so pills keep clear
+ * of it. The text runs outward from its baseline, centred on the top.
+ */
+export function arcBoxes(
+  x: number,
+  y: number,
+  r: number,
+  l: { title: string; count: string; size: number },
+): Box[] {
+  const rim = arcRadius(r);
+  const span = ((l.title.length + l.count.length) * l.size * ARC_CHAR) / rim;
+  const mid = rim + l.size * 0.35;
+  const half = l.size * 0.6;
+  const out: Box[] = [];
+
+  for (let a = -Math.PI / 2 - span / 2; a <= -Math.PI / 2 + span / 2 + 1e-9; a += l.size / rim) {
+    const gx = x + mid * Math.cos(a),
+      gy = y + mid * Math.sin(a);
+    out.push({ l: gx - half, r: gx + half, t: gy - half, b: gy + half });
+  }
+
+  return out;
+}
+
 /** Where a pill may sit, in radii from its circle's centre, tried in order. */
 const NUDGES = [
   [0, 0],
@@ -717,14 +846,14 @@ const NUDGES = [
 
 /**
  * Title pills, shallowest `rank` first and then the largest circle, so an area keeps its name
- * before the concepts inside it. Each takes the first nudge clear of those already placed, or is
- * dropped. A pill is up to 2.2 radii wide (at least 14 characters) and wraps to two lines; sizes
- * are estimated from the font size, at about 0.55em a character.
+ * before the concepts inside it. Each takes the first nudge clear of `avoid` (arc labels) and of
+ * those already placed, or is dropped. A pill is up to 2.2 radii wide (at least 14 characters)
+ * and wraps to two lines; sizes are estimated from the font size, at about 0.55em a character.
  */
 export function placePills<
   T extends { x: number; y: number; r: number; title: string; rank?: number },
->(items: T[], font = 12): (T & { width: number })[] {
-  const placed: { l: number; t: number; r: number; b: number }[] = [];
+>(items: T[], font = 12, avoid: Box[] = []): (T & { width: number })[] {
+  const placed: Box[] = [...avoid];
   const out: (T & { width: number })[] = [];
   const em = font * 0.55;
 
@@ -740,11 +869,63 @@ export function placePills<
       const y = it.y + dy * it.r;
       const box = { l: x - width / 2, r: x + width / 2, t: y - height / 2, b: y + height / 2 };
 
-      if (placed.some((p) => p.l < box.r && box.l < p.r && p.t < box.b && box.t < p.b)) continue;
+      if (placed.some((p) => overlaps(p, box))) continue;
       placed.push(box);
       out.push({ ...it, x, y, width });
       break;
     }
+  }
+
+  return out;
+}
+
+/** A claim's text box at a disclosure tier, from its dot's screen radius and its title: whole titles, wrapped. */
+export function claimBox(
+  tier: Exclude<Tier, "dot">,
+  sr: number,
+  title: string,
+  maxWidth = 440,
+): { width: number; height: number } {
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  const [w, font, chrome] = {
+    label: [clamp(sr * 2.2, 110, 190), 12, 8],
+    headline: [clamp(sr * 1.9, 150, 240), 12, 26],
+    card: [clamp(sr * 1.7, 170, 280), 13, 52],
+    full: [clamp(sr * 4, 260, 440), 15, 0],
+  }[tier] as [number, number, number];
+  const width = Math.min(w, maxWidth);
+
+  if (tier === "full") return { width, height: clamp(sr * 3.6, 260, 440) };
+  const perLine = Math.max(8, Math.floor((width - 16) / (font * 0.55)));
+
+  return { width, height: Math.min(4, Math.ceil(title.length / perLine)) * font * 1.3 + chrome };
+}
+
+/**
+ * Which claims' texts to draw: in order (the caller puts the focus first, then the largest and
+ * most central), each whose box is clear of those already placed and of `avoid`; the rest stay
+ * dots. Fewer, whole texts rather than many clipped ones.
+ */
+export function placeTexts<T extends { x: number; y: number; width: number; height: number }>(
+  items: T[],
+  avoid: Box[] = [],
+  limit = Infinity,
+): T[] {
+  const placed: Box[] = [...avoid];
+  const out: T[] = [];
+
+  for (const it of items) {
+    if (out.length >= limit) break;
+    const box = {
+      l: it.x - it.width / 2,
+      r: it.x + it.width / 2,
+      t: it.y - it.height / 2,
+      b: it.y + it.height / 2,
+    };
+
+    if (placed.some((p) => overlaps(p, box))) continue;
+    placed.push(box);
+    out.push(it);
   }
 
   return out;
