@@ -19,16 +19,17 @@ inputs:
   - .obsidianignore
   - .gitignore
   - .rhizome/source-ownership.yml
-  - assertions
-  - sources
-  - concepts
-  - areas
-  - artifacts
+  # Structural inputs only: readiness blocks on the starter, bindings and model graph, and the
+  # engine fingerprints at most 20,000 paths, so claim, source and area folders (tens of
+  # thousands of notes in a large KB) stay out.
   - model
   - products
   - MOCs
   - _moc.md
   - _improvements
 excludes:
-  - sources/_raw
-  - products/*/sources/_raw
+  - products/*/assertions
+  - products/*/sources
+  - products/*/concepts
+  - products/*/areas
+  - products/*/artifacts
