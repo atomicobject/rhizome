@@ -26,19 +26,6 @@ import { fileURLToPath } from "node:url";
 
 const DEFAULT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
-const LICENSE_SKILL_FILES = [
-  ".agents/skills/impeccable/LICENSE",
-  ".agents/skills/impeccable/NOTICE",
-  ".claude/skills/impeccable/LICENSE",
-  ".claude/skills/impeccable/NOTICE",
-  ".github/skills/impeccable/LICENSE",
-  ".github/skills/impeccable/NOTICE",
-  ".agents/skills/check-pr/LICENSE",
-  ".claude/skills/check-pr/LICENSE",
-  ".agents/skills/greploop/LICENSE",
-  ".claude/skills/greploop/LICENSE",
-];
-
 function toPosix(relPath) {
   return relPath.split("\\").join("/");
 }
@@ -169,36 +156,22 @@ function isNonTestWebFile(rel, isDir) {
 export async function ensureDeps(root, { force = false, runner = runCommand } = {}) {
   const webDir = join(root, "web");
   const cacheFile = join(webDir, "node_modules/.cache/rzm-build/deps.json");
+  const installedLockPath = join(webDir, "node_modules/.package-lock.json");
   const inputHash = hashPaths(root, ["web/package.json", "web/package-lock.json"]);
-  const installed = existsSync(join(webDir, "node_modules/.package-lock.json"));
-  const cached = !force && installed ? readCache(cacheFile) : null;
-  if (cached?.inputHash === inputHash) {
+  const installedLockHash = hashFile(installedLockPath);
+  const cached = !force && installedLockHash ? readCache(cacheFile) : null;
+  if (cached?.inputHash === inputHash && cached?.installedLockHash === installedLockHash) {
     return false;
   }
   await runner(npmCommand(), ["install"], { cwd: webDir });
   const finalHash = hashPaths(root, ["web/package.json", "web/package-lock.json"]);
-  writeCache(cacheFile, { inputHash: finalHash });
+  const finalInstalledLockHash = hashFile(installedLockPath);
+  writeCache(cacheFile, { inputHash: finalHash, installedLockHash: finalInstalledLockHash });
   return true;
 }
 
-export async function checkLicenses(root, { force = false, runner = runCommand } = {}) {
-  const webDir = join(root, "web");
-  const cacheFile = join(webDir, "node_modules/.cache/rzm-build/licenses.json");
-  const inputHash = hashPaths(root, [
-    "scripts/licenses/generate.py",
-    "vendor/modules.txt",
-    "web/package-lock.json",
-    "THIRD_PARTY_LICENSES.md",
-    "web/public/third-party-licenses.txt",
-    "licenses",
-    ...LICENSE_SKILL_FILES,
-  ]);
-  const cached = !force ? readCache(cacheFile) : null;
-  if (cached?.inputHash === inputHash) {
-    return false;
-  }
+export async function checkLicenses(root, { runner = runCommand } = {}) {
   await runner("python3", ["scripts/licenses/generate.py", "--check"], { cwd: root });
-  writeCache(cacheFile, { inputHash });
   return true;
 }
 
@@ -263,17 +236,17 @@ export async function buildAssets(root, { force = false, runner = runCommand } =
   const indexPath = join(distDir, "index.html");
   const bootPath = join(distDir, "kit/v1/boot.js");
   const bundledViewsDir = join(distDir, "bundled-views");
+  const distSpec = {
+    path: "pkg/app/web/assets/dist",
+    filter: (rel) => rel !== "pkg/app/web/assets/dist/.web-build",
+  };
   const outputsReady =
     existsSync(stampPath) &&
     existsSync(indexPath) &&
     existsSync(bootPath) &&
     existsSync(bundledViewsDir);
   const cached = !force && outputsReady ? readCache(cacheFile) : null;
-  if (
-    cached?.inputHash === inputHash &&
-    cached?.indexHash === hashFile(indexPath) &&
-    cached?.bootHash === hashFile(bootPath)
-  ) {
+  if (cached?.inputHash === inputHash && cached?.outputHash === hashPaths(root, [distSpec])) {
     return false;
   }
 
@@ -281,33 +254,41 @@ export async function buildAssets(root, { force = false, runner = runCommand } =
   mkdirSync(distDir, { recursive: true });
 
   const vite = localBin(webDir, "vite");
-  await Promise.all([
+  const results = await Promise.allSettled([
     runner(vite, ["build", "--emptyOutDir=false"], { cwd: webDir }),
     runner(vite, ["build", "-c", "vite.kit.config.ts"], { cwd: webDir }),
   ]);
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
 
   writeFileSync(stampPath, "");
   writeCache(cacheFile, {
     inputHash,
-    indexHash: hashFile(indexPath),
-    bootHash: hashFile(bootPath),
+    outputHash: hashPaths(root, [distSpec]),
   });
   return true;
 }
 
 export async function runWebBuild(root, { step = "all", force = false, runner = runCommand } = {}) {
   if (step === "deps") return { deps: await ensureDeps(root, { force, runner }) };
-  if (step === "licenses") return { licenses: await checkLicenses(root, { force, runner }) };
+  if (step === "licenses") return { licenses: await checkLicenses(root, { runner }) };
   if (step === "api") return { api: await generateApi(root, { force, runner }) };
   if (step === "assets") return { assets: await buildAssets(root, { force, runner }) };
   if (step !== "all") throw new Error(`unknown --step: ${step}`);
 
   const deps = await ensureDeps(root, { force, runner });
-  const [licenses, api] = await Promise.all([
-    checkLicenses(root, { force, runner }),
-    generateApi(root, { force, runner }),
+  const results = await Promise.allSettled([
+    checkLicenses(root, { runner }),
+    (async () => {
+      const api = await generateApi(root, { force, runner });
+      const assets = await buildAssets(root, { force, runner });
+      return { api, assets };
+    })(),
   ]);
-  const assets = await buildAssets(root, { force, runner });
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
+  const licenses = results[0].value;
+  const { api, assets } = results[1].value;
   return { deps, licenses, api, assets };
 }
 

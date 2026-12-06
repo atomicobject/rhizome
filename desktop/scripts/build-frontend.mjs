@@ -104,6 +104,9 @@ export async function buildDesktopFrontend(
     "vite.config.ts",
     "src",
     "public",
+    "../web/src/tokens.css",
+    "../web/src/markdown.css",
+    "../web/src/lib/themes.ts",
   ]);
   const indexExists = existsSync(join(distDir, "index.html"));
   const currentDistHash = indexExists ? hashPaths(desktopDir, ["dist"]) : null;
@@ -115,7 +118,7 @@ export async function buildDesktopFrontend(
   rmSync(stageDir, { recursive: true, force: true });
   mkdirSync(cacheDir, { recursive: true });
   try {
-    await Promise.all([
+    const results = await Promise.allSettled([
       runner(
         localBin(desktopDir, "tsc"),
         ["--noEmit", "--incremental", "--tsBuildInfoFile", tsBuildInfo],
@@ -125,6 +128,8 @@ export async function buildDesktopFrontend(
         cwd: desktopDir,
       }),
     ]);
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
     syncDirIfChanged(stageDir, distDir);
   } finally {
     rmSync(stageDir, { recursive: true, force: true });

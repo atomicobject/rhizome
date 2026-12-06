@@ -134,16 +134,16 @@ async function main() {
 
   const rzmBuilt = resolve(ROOT, `bin/${goos}/rzm-desktop${suffix}`);
   const gatewayBuilt = resolve(ROOT, `bin/${goos}/team-api${suffix}`);
-  const rzmSidecar = resolve(ROOT, `desktop/src-tauri/binaries/rzm-${target}${suffix}`);
-  const gatewaySidecar = resolve(ROOT, `desktop/src-tauri/binaries/team-api-${target}${suffix}`);
-
-  copyFileIfChanged(rzmBuilt, rzmSidecar, 0o755);
-  copyFileIfChanged(gatewayBuilt, gatewaySidecar, 0o755);
 
   if (process.platform === "linux") {
     const releaseDir = resolve(ROOT, "desktop/src-tauri/target/release");
     copyFileIfChanged(rzmBuilt, join(releaseDir, `rzm${suffix}`), 0o755);
     copyFileIfChanged(gatewayBuilt, join(releaseDir, `team-api${suffix}`), 0o755);
+  } else {
+    const rzmSidecar = resolve(ROOT, `desktop/src-tauri/binaries/rzm-${target}${suffix}`);
+    const gatewaySidecar = resolve(ROOT, `desktop/src-tauri/binaries/team-api-${target}${suffix}`);
+    copyFileIfChanged(rzmBuilt, rzmSidecar, 0o755);
+    copyFileIfChanged(gatewayBuilt, gatewaySidecar, 0o755);
   }
 }
 

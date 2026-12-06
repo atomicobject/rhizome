@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -22,8 +23,12 @@ function write(root, rel, content) {
 }
 
 test("buildDesktopFrontend caches hits and preserves mtimes of byte-identical outputs", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "rzm-desktop-fe-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const repo = mkdtempSync(join(tmpdir(), "rzm-desktop-fe-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const dir = join(repo, "desktop");
+  write(repo, "web/src/tokens.css", ":root { --a: 1; }");
+  write(repo, "web/src/markdown.css", ".md {}");
+  write(repo, "web/src/lib/themes.ts", "export const THEMES = [];");
   write(dir, "index.html", "<html></html>");
   write(dir, "package.json", '{"name":"desktop"}');
   write(dir, "package-lock.json", '{"lockfileVersion":3}');
@@ -38,8 +43,9 @@ test("buildDesktopFrontend caches hits and preserves mtimes of byte-identical ou
     if (command.endsWith("vite")) {
       const outDir = args[args.indexOf("--outDir") + 1];
       const mainSrc = readFileSync(join(dir, "src/main.tsx"), "utf8");
+      const tokens = readFileSync(join(repo, "web/src/tokens.css"), "utf8");
       write(outDir, "index.html", "<html>shell</html>");
-      write(outDir, "assets/app.js", `// ${mainSrc}`);
+      write(outDir, "assets/app.js", `// ${mainSrc} ${tokens}`);
     }
   };
 
@@ -61,6 +67,11 @@ test("buildDesktopFrontend caches hits and preserves mtimes of byte-identical ou
   assert.equal(runs, 2);
   assert.equal(statSync(assetPath).mtimeMs, past.getTime());
 
+  // Editing web/src/tokens.css invalidates the desktop frontend cache.
+  write(repo, "web/src/tokens.css", ":root { --a: 2; }");
+  assert.equal(await buildDesktopFrontend(dir, { runner }), true);
+  assert.match(readFileSync(assetPath, "utf8"), /--a: 2/);
+
   // Editing main.tsx changes the built output bytes and updates dist/assets/app.js.
   write(dir, "src/main.tsx", "export const app = 2;");
   assert.equal(await buildDesktopFrontend(dir, { runner }), true);
@@ -69,6 +80,30 @@ test("buildDesktopFrontend caches hits and preserves mtimes of byte-identical ou
   // Deleting dist/index.html invalidates the cache.
   rmSync(join(dir, "dist/index.html"));
   assert.equal(await buildDesktopFrontend(dir, { runner }), true);
+});
+
+test("buildDesktopFrontend waits for vite before cleaning staging dir on tsc failure", async (t) => {
+  const repo = mkdtempSync(join(tmpdir(), "rzm-desktop-fe-fail-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const dir = join(repo, "desktop");
+  write(dir, "index.html", "<html></html>");
+  write(dir, "src/main.tsx", "export const app = 1;");
+
+  let viteFinished = false;
+  const stageDir = join(dir, "node_modules/.cache/rzm-build/dist-stage");
+  const runner = async (command, args) => {
+    if (command.endsWith("tsc")) {
+      throw new Error("type error");
+    }
+    const outDir = args[args.indexOf("--outDir") + 1];
+    await new Promise((r) => setTimeout(r, 30));
+    write(outDir, "index.html", "<html>late</html>");
+    viteFinished = true;
+  };
+
+  await assert.rejects(() => buildDesktopFrontend(dir, { runner }), /type error/);
+  assert.equal(viteFinished, true);
+  assert.equal(existsSync(stageDir), false);
 });
 
 test("copyFileIfChanged avoids overwriting identical sidecars", (t) => {

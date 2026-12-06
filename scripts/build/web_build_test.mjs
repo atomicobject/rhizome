@@ -43,7 +43,10 @@ function createFakeRunner(root) {
   const calls = [];
   const runner = async (command, args) => {
     calls.push({ command, args });
-    if (command.endsWith("openapi-typescript")) {
+    if (command.endsWith("npm") || command.endsWith("npm.cmd")) {
+      const lock = readFileSync(join(root, "web/package-lock.json"), "utf8");
+      write(root, "web/node_modules/.package-lock.json", lock);
+    } else if (command.endsWith("openapi-typescript")) {
       const outIdx = args.indexOf("-o");
       const spec = readFileSync(join(root, "pkg/app/web/openapi.yaml"), "utf8");
       writeFileSync(args[outIdx + 1], `// generated from ${spec.trim()}\n`);
@@ -53,6 +56,7 @@ function createFakeRunner(root) {
         write(root, "pkg/app/web/assets/dist/bundled-views/view.tsx", "view");
       } else {
         write(root, "pkg/app/web/assets/dist/index.html", "<html>built</html>");
+        write(root, "pkg/app/web/assets/dist/assets/app-abc.js", "console.log('app');");
       }
     }
   };
@@ -69,39 +73,43 @@ test("web_build caches all steps and only reruns invalidated steps", async (t) =
 
   calls.length = 0;
   const second = await runWebBuild(root, { runner });
-  assert.deepEqual(second, { deps: false, licenses: false, api: false, assets: false });
-  assert.equal(calls.length, 0);
+  assert.deepEqual(second, { deps: false, licenses: true, api: false, assets: false });
+  assert.equal(calls.length, 1);
 
   // Editing a test file does not invalidate the production asset build.
   write(root, "web/src/main.test.tsx", "test('updated', () => {});");
   const afterTestEdit = await runWebBuild(root, { runner });
-  assert.deepEqual(afterTestEdit, { deps: false, licenses: false, api: false, assets: false });
-  assert.equal(calls.length, 0);
+  assert.deepEqual(afterTestEdit, { deps: false, licenses: true, api: false, assets: false });
 
   // Editing a starter view invalidates only assets (Tailwind kit stylesheet input).
   write(root, "pkg/app/cli/init/templates/starters/demo/module/views/v.tsx", "view2");
   const afterStarterViewEdit = await runWebBuild(root, { runner });
-  assert.deepEqual(afterStarterViewEdit, { deps: false, licenses: false, api: false, assets: true });
+  assert.deepEqual(afterStarterViewEdit, { deps: false, licenses: true, api: false, assets: true });
+
+  // Deleting a JS chunk in dist invalidates assets even when index.html and boot.js remain.
+  rmSync(join(root, "pkg/app/web/assets/dist/assets/app-abc.js"));
+  const afterDeletedChunk = await runWebBuild(root, { runner });
+  assert.deepEqual(afterDeletedChunk, { deps: false, licenses: true, api: false, assets: true });
+
+  // Switching branches and installing another lockfile into node_modules invalidates deps.
+  write(root, "web/node_modules/.package-lock.json", '{"lockfileVersion":3,"branch":"other"}');
+  const afterBranchLockDrift = await runWebBuild(root, { runner });
+  assert.deepEqual(afterBranchLockDrift, { deps: true, licenses: true, api: false, assets: false });
 
   // Editing openapi.yaml invalidates api and assets (since generated.ts changed).
   write(root, "pkg/app/web/openapi.yaml", "openapi: 3.1.0\n");
   const afterOpenapiEdit = await runWebBuild(root, { runner });
-  assert.deepEqual(afterOpenapiEdit, { deps: false, licenses: false, api: true, assets: true });
+  assert.deepEqual(afterOpenapiEdit, { deps: false, licenses: true, api: true, assets: true });
 
   // Deleting .web-build (make clean-web) invalidates assets.
   rmSync(join(root, "pkg/app/web/assets/dist/.web-build"));
   const afterCleanWeb = await runWebBuild(root, { runner });
-  assert.deepEqual(afterCleanWeb, { deps: false, licenses: false, api: false, assets: true });
+  assert.deepEqual(afterCleanWeb, { deps: false, licenses: true, api: false, assets: true });
 
   // Hand-editing generated.ts invalidates api.
   write(root, "web/src/api/generated.ts", "// tampered\n");
   const afterTamper = await runWebBuild(root, { runner });
-  assert.deepEqual(afterTamper, { deps: false, licenses: false, api: true, assets: false });
-
-  // Changing a license notice invalidates only licenses.
-  write(root, "licenses/go/mod/LICENSE", "Apache-2.0");
-  const afterLicenseEdit = await runWebBuild(root, { runner });
-  assert.deepEqual(afterLicenseEdit, { deps: false, licenses: true, api: false, assets: false });
+  assert.deepEqual(afterTamper, { deps: false, licenses: true, api: true, assets: false });
 
   // --force reruns all steps.
   const forced = await runWebBuild(root, { force: true, runner });
