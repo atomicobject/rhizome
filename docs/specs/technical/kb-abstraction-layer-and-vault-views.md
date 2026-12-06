@@ -189,6 +189,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 - MUST follow `SCALE.md` rules: aggregate before drawing, structure from data, outline up front and detail on demand, stable positions.
 - SHOULD keep each grouped-count call under 300 ms warm at 50,000 claims, and the whole outline under 2 s cold.
 - MAY honor `pin` on top-level areas only.
+- MUST NOT assume one product. The outline read takes an optional product scope and passes it as a `products` filter to every typed and `groupCounts` read (records with no `products` are shared and stay in every scope, per the starter's existing rule). Area notes MAY carry `products`. Views show the current scope and a product switcher when the KB has more than one product. Per-product continents in Atlas, and cross-product connective areas, are a later refinement that this shape must allow without a data change.
 
 ## Decisions
 
