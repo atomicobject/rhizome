@@ -143,18 +143,6 @@
   white-space: nowrap;
 }
 
-.ks-crumbs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 4px;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-.ks-crumbs [aria-current] {
-  color: var(--text);
-  font-weight: 500;
-}
 /* The stage takes the pane; the inspector opens beside it. */
 .ks-page .ks-layout {
   display: grid;
@@ -191,8 +179,6 @@
   border-radius: 10px;
   background: var(--surface-sunk);
   overflow: hidden;
-  touch-action: pan-y;
-  user-select: none;
 }
 .ks-layout[data-narrow] .ks-stage {
   margin-inline: calc(-1 * var(--sp-6, 18px));
@@ -213,6 +199,7 @@
     stroke 120ms;
 }
 .ks-circle[data-kind="root"] {
+  cursor: inherit;
   fill: var(--surface);
   stroke: var(--border);
 }
@@ -321,7 +308,7 @@
 }
 .ks-circle[data-focus] {
   stroke: var(--text-muted);
-  cursor: zoom-out;
+  cursor: inherit;
 }
 
 /* A halo in the surface colour keeps a rim title readable where dots reach under it. */
@@ -535,27 +522,49 @@
 
 .ks-ribbon {
   position: absolute;
-  top: 10px;
-  left: 50%;
+  top: 12px;
+  right: 12px;
+  z-index: 4;
   display: flex;
   align-items: baseline;
   gap: 8px;
-  max-width: calc(100% - 24px);
-  padding: 4px 12px;
+  max-width: calc(48% - 18px);
+  padding: 5px 12px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--r-md, 999px);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
-  box-shadow: var(--shadow-sm);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow, var(--shadow-sm));
   font-size: 13px;
+  line-height: 1.35;
   white-space: nowrap;
-  transform: translateX(-50%);
-  pointer-events: none;
+  cursor: default;
 }
 .ks-ribbon[data-static] {
   position: static;
   justify-self: center;
+  max-width: calc(100% - 24px);
   margin-bottom: -4px;
-  transform: none;
+  border-radius: 999px;
+  pointer-events: none;
+}
+/* Keep Crumbs, Ribbon, Hint, ZoomControl and corner cards clear of one another at every width. */
+.ks-stage[data-ribbon] > .kb-crumbs {
+  max-width: calc(52% - 18px);
+}
+.ks-stage > .kb-hint {
+  max-width: calc(100% - var(--ks-zoom-w, 260px) - 36px);
+}
+.ks-stage[data-stack-hint] > .kb-hint {
+  bottom: calc(var(--ks-zoom-h, 46px) + 8px);
+  max-width: calc(100% - 16px);
+}
+.ks-layout[data-narrow] .ks-stage > .kb-zoom .kb-zoom-level {
+  max-width: 96px;
+}
+.ks-layout[data-narrow] .ks-stage:not([data-stack-hint]) > .kb-hint {
+  max-width: calc(100% - var(--ks-zoom-w, 196px) - 24px);
 }
 .ks-rb-kind {
   color: var(--text-muted);
@@ -603,26 +612,29 @@
   line-height: 1.35;
 }
 
-/* Wide screens: the key and the meter float in the stage's lower corners, as the comp does. */
+/* Wide screens: the key and the meter float above the bottom chrome plates, clear of them. */
 .ks-corner {
   position: absolute;
-  bottom: 12px;
   z-index: 3;
   box-sizing: border-box;
-  max-width: calc(50% - 24px);
+  max-width: calc(50% - 18px);
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: color-mix(in srgb, var(--surface) 94%, transparent);
   box-shadow: var(--shadow-sm);
+  -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
+  cursor: default;
 }
 .ks-corner[data-at="start"] {
   left: 12px;
+  bottom: max(12px, calc(var(--ks-hint-h, 0px) + 10px));
   width: 212px;
 }
 .ks-corner[data-at="end"] {
   right: 12px;
+  bottom: max(12px, calc(var(--ks-zoom-h, 46px) + 10px));
   width: 262px;
 }
 .ks-corner .ks-key ul {
@@ -858,14 +870,8 @@
     display: none;
   }
   .ks-bar {
+    position: relative;
     flex-wrap: nowrap;
-  }
-  .ks-crumbs {
-    flex-wrap: nowrap;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
   .ks-tools {
     flex-shrink: 0;
@@ -885,9 +891,6 @@
     z-index: 5;
     width: auto;
   }
-  .ks-bar {
-    position: relative;
-  }
   .ks-ribbon {
     top: 6px;
     font-size: 12px;
@@ -903,8 +906,9 @@
 
 .ks-tip {
   position: absolute;
-  top: 52px;
-  left: 10px;
+  top: calc(var(--ks-crumbs-h, 44px) + 8px);
+  left: 12px;
+  z-index: 4;
   display: grid;
   gap: 2px;
   max-width: 320px;

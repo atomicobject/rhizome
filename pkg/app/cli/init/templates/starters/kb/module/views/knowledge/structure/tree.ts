@@ -17,7 +17,7 @@ import type {
   DrawnCounts,
   VaultOutline,
 } from "../vault/model.ts";
-import { pack } from "./pack.ts";
+import { pack, type View } from "./pack.ts";
 
 export type NodeKind =
   | "root"
@@ -874,6 +874,102 @@ export function frame(n: StructNode): [number, number, number] {
 
   return [n.x, n.y, n.r * (n.kind === "claim" ? CLAIM_FRAME : 2.12)];
 }
+
+export type ViewBounds = { minW: number; maxW: number };
+
+/** Zoom bounds `[minW, maxW]` for a pack rooted at `root`, letting the reader zoom past any leaf. */
+export function viewBounds(
+  root: StructNode,
+  nodes: Iterable<StructNode>,
+  focus: StructNode,
+): ViewBounds {
+  const rootW = frame(root)[2];
+  let smallestR = Infinity;
+
+  for (const n of nodes) if (n.r > 0 && n.r < smallestR) smallestR = n.r;
+  const leaf = Number.isFinite(smallestR) ? smallestR : root.r / 100;
+  const focusW = frame(focus)[2];
+  const minW = Math.max(1e-4, Math.min(leaf * 2, focusW * 0.25, rootW / 500));
+  const maxW = Math.max(rootW * 1.5, focusW * 1.5);
+
+  return { minW, maxW };
+}
+
+/** Clamp a `[cx, cy, w]` view to zoom bounds `[minW, maxW]` and keep the viewport centre inside the root pack. */
+export function clampView(
+  view: View,
+  root: Pick<StructNode, "x" | "y" | "r">,
+  minW: number,
+  maxW: number,
+): View {
+  const w = Math.max(minW, Math.min(maxW, view[2]));
+  const dx = view[0] - root.x;
+  const dy = view[1] - root.y;
+  const dist = Math.hypot(dx, dy);
+  const maxDist = Math.max(0, root.r);
+
+  if (dist > maxDist && dist > 0) {
+    const scale = maxDist / dist;
+
+    return [root.x + dx * scale, root.y + dy * scale, w];
+  }
+
+  return [view[0], view[1], w];
+}
+
+/** Zoom a `[cx, cy, w]` view by `factor` about screen point `(mx, my)`, clamped to the pack. */
+export function zoomViewAt(
+  view: View,
+  factor: number,
+  mx: number,
+  my: number,
+  viewport: { width: number; cy: number; fit: number },
+  root: Pick<StructNode, "x" | "y" | "r">,
+  minW: number,
+  maxW: number,
+): View {
+  const { width, cy, fit } = viewport;
+  const k0 = fit / view[2];
+  const wx = view[0] + (mx - width / 2) / k0;
+  const wy = view[1] + (my - cy) / k0;
+  const w = Math.max(minW, Math.min(maxW, view[2] / factor));
+  const k1 = fit / w;
+
+  return clampView([wx - (mx - width / 2) / k1, wy - (my - cy) / k1, w], root, minW, maxW);
+}
+
+/** Pan a `[cx, cy, w]` view by screen pixels `(dx, dy)`, clamped to the pack. */
+export function panViewBy(
+  view: View,
+  dx: number,
+  dy: number,
+  fit: number,
+  root: Pick<StructNode, "x" | "y" | "r">,
+  minW: number,
+  maxW: number,
+): View {
+  const [x, y, w] = view;
+
+  return clampView([x - (dx * w) / fit, y - (dy * w) / fit, w], root, minW, maxW);
+}
+
+/** Interpolate between two views with log-scale zoom that keeps the zoom anchor fixed on every frame. */
+export function lerpView(from: View, to: View, e: number): View {
+  const w = from[2] * (to[2] / from[2]) ** e;
+  const r = Math.abs(to[2] - from[2]) > 1e-6 ? (w - from[2]) / (to[2] - from[2]) : e;
+
+  return [from[0] + (to[0] - from[0]) * r, from[1] + (to[1] - from[1]) * r, w];
+}
+
+/** Finding prose without raw wikilink citations (aliased links keep their label; citations render underneath). */
+export const findingProse = (text: string): string =>
+  text
+    .replace(/\[\[[^\]|\n]+\|([^\]\n]+)\]\]/g, "$1")
+    .replace(/\s*\(\s*\[\[[^[\]\n]+\]\](?:\s*[,;]\s*\[\[[^[\]\n]+\]\])*\s*\)/g, "")
+    .replace(/\s*\[\[[^[\]\n]+\]\]/g, "")
+    .replace(/\s+([.,;:])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
 
 /**
  * Where a pinch that left the view at `view` settles: zoomed in, the circle under the view's

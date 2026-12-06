@@ -16,6 +16,7 @@ import {
   displayHome,
   drawnCount,
   extraConfidence,
+  findingProse,
   kindTitle,
   type Health,
   type StructNode,
@@ -133,7 +134,7 @@ function Findings({ findings }: { findings: FindingVM[] }) {
       <ul className="ks-findings">
         {findings.map((f, i) => (
           <li key={i}>
-            <p>{f.text}</p>
+            <p>{findingProse(f.text)}</p>
             {f.citations.length > 0 && (
               <ul className="ks-cites">
                 {f.citations.map((c) => (
@@ -493,7 +494,11 @@ export function Panel({
   const owner = node.parent?.area ?? node.parent?.concept;
 
   return (
-    <aside className="ks-panel" aria-label={`${KIND_LABEL[node.kind]}: ${node.title}`}>
+    <aside
+      className="ks-panel"
+      aria-label={`${KIND_LABEL[node.kind]}: ${node.title}`}
+      data-camera-ignore
+    >
       <p className="ks-eyebrow">{KIND_LABEL[node.kind]}</p>
       <h2>
         {node.area || node.concept ? (

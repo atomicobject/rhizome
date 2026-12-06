@@ -7,15 +7,7 @@
 // and the meter in its corners; the inspector opens beside it for an area or concept (a bottom
 // sheet on a phone).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import {
-  ArrowUp,
-  ChevronDown,
-  ChevronLeft,
-  ChevronUp,
-  PanelRightClose,
-  PanelRightOpen,
-  Search,
-} from "lucide-react";
+import { ChevronDown, ChevronUp, PanelRightClose, PanelRightOpen, Search } from "lucide-react";
 import {
   Count,
   SectionBody,
@@ -73,35 +65,6 @@ function Header({ outline, dots }: { outline: VaultOutline; dots: boolean }) {
         ? " Each dot is a claim, coloured by its health."
         : " Each dot is a batch of claims of one health; the key gives its size."}
     </AreaHeader>
-  );
-}
-
-/** The zoom path; a name the path repeats (an area and its concept alike) carries its type. */
-function Crumbs({ focus, onFocus }: { focus: StructNode; onFocus: (n: StructNode) => void }) {
-  const path = ancestors(focus);
-  const seen = new Map<string, number>();
-
-  for (const n of path) seen.set(n.title, (seen.get(n.title) ?? 0) + 1);
-  const name = (n: StructNode) =>
-    seen.get(n.title)! > 1 && (n.kind === "area" || n.kind === "concept")
-      ? `${n.title} (${n.kind})`
-      : n.title;
-
-  return (
-    <nav className="ks-crumbs" aria-label="Zoom path">
-      {path.map((n, i) => (
-        <span key={n.id}>
-          {i > 0 && <span aria-hidden="true"> › </span>}
-          {n === focus ? (
-            <span aria-current="location">{name(n)}</span>
-          ) : (
-            <button type="button" className="rz-text-button" onClick={() => onFocus(n)}>
-              {name(n)}
-            </button>
-          )}
-        </span>
-      ))}
-    </nav>
   );
 }
 
@@ -346,17 +309,17 @@ function StructureBody({
   // Claims drawn one by one around the focus are the meter's subject; else a dot is a batch.
   const claimsHere = !!complete || !!scopedDots;
   const unit = claimsHere ? null : drawn.unit;
-  const history = useRef<string[]>([]);
   const [spot, setSpot] = useState<Health | null>(null);
   const [sheet, setSheet] = useState(false);
-  // The inspector opens for an area, concept or other container and stays shut at the root and
-  // on a claim (whose card reads in the stage); a toggle overrides it until the focus moves.
+  // The inspector opens for a focused area, concept, claim or other circle and stays shut at the
+  // root; a toggle (or Esc) overrides it until another circle is picked.
   const [toggled, setToggled] = useState<{ id: string; open: boolean } | null>(null);
-  const inspect =
-    toggled?.id === focus.id ? toggled.open : focus.kind !== "root" && focus.kind !== "claim";
+  const inspect = toggled?.id === focus.id ? toggled.open : focus.kind !== "root";
   const meter = useMemo(meterStore, []);
   const [ref, room] = useRoom<HTMLDivElement>();
   const { full } = useFullWindow();
+  const narrow = room.width > 0 && room.width < 760;
+  const phone = narrow && room.width < 600;
   const sourceOf = useMemo<SourceOf>(() => {
     const byId = new Map(outline.sources.map((s) => [s.id, s]));
 
@@ -367,19 +330,39 @@ function StructureBody({
 
   const onFocus = (n: StructNode) => {
     if (n === focus) return;
-    history.current.push(focus.id);
+    setToggled(null);
     go(n);
   };
 
-  const back = () => {
-    const id = history.current.pop();
+  const stepOut = () => {
+    if (phone && sheet) {
+      setSheet(false);
 
-    if (id !== undefined) go(nodes.get(id) ?? root);
+      return true;
+    }
+
+    if (!narrow && inspect) {
+      setToggled({ id: focus.id, open: false });
+
+      return true;
+    }
+
+    if (focus.parent) {
+      setToggled({ id: focus.parent.id, open: false });
+      go(focus.parent);
+
+      return true;
+    }
+
+    return false;
   };
 
+  // Fallback for Esc when focus sits outside the canvas (e.g. in the inspector or page chrome).
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !typing(e.target) && focus.parent) onFocus(focus.parent);
+      if (e.key !== "Escape" || e.defaultPrevented || typing(e.target)) return;
+
+      if (stepOut()) e.preventDefault();
     };
 
     window.addEventListener("keydown", key);
@@ -406,8 +389,6 @@ function StructureBody({
   // A pack is round: the stage takes the pane, with the inspector beside it when open on a wide
   // pane; full width above the key and the inspector on a narrow one, the inspector a sheet on a
   // phone, whose closed head the layout keeps clear of.
-  const narrow = room.width > 0 && room.width < 760;
-  const phone = narrow && room.width < 600;
   // A phone's stage fills the screen down to the health chips and the sheet's head (the ribbon
   // sits inside the layout, above it); a tablet's stays about square; a wide one fills the window.
   const height = phone
@@ -425,6 +406,7 @@ function StructureBody({
       focus={focus}
       nodes={nodes}
       onFocus={onFocus}
+      onStepOut={stepOut}
       spot={spot}
       height={height}
       narrow={narrow}
@@ -433,11 +415,11 @@ function StructureBody({
       corners={
         narrow ? undefined : (
           <>
-            <div className="ks-corner" data-at="start">
+            <div className="ks-corner" data-at="start" data-camera-ignore="pointer">
               {key(false)}
             </div>
             {claimsHere && (
-              <div className="ks-corner" data-at="end">
+              <div className="ks-corner" data-at="end" data-camera-ignore="pointer">
                 <DisclosureMeter store={meter} />
               </div>
             )}
@@ -466,31 +448,8 @@ function StructureBody({
   return (
     <>
       <div className="ks-bar">
-        <Crumbs focus={focus} onFocus={onFocus} />
         <div className="ks-tools">
           <Jump nodes={nodes} onPick={onFocus} compact={phone} />
-          <button
-            type="button"
-            className="ks-tool"
-            disabled={!history.current.length}
-            onClick={back}
-            aria-label="Back"
-            title="Back to the previous circle"
-          >
-            <ChevronLeft size={14} aria-hidden="true" />
-            <span>Back</span>
-          </button>
-          <button
-            type="button"
-            className="ks-tool"
-            disabled={!focus.parent}
-            onClick={() => focus.parent && onFocus(focus.parent)}
-            aria-label="Up"
-            title="Zoom out one level (Esc)"
-          >
-            <ArrowUp size={14} aria-hidden="true" />
-            <span>Up</span> <kbd>Esc</kbd>
-          </button>
           {!narrow && (
             <button
               type="button"
