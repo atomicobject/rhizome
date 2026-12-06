@@ -151,20 +151,28 @@ evidence:[Evidence!] @field(path:"evidence") @references(to:["Evidence"],targetK
 }
 
 // A sync also repairs notes it was not told about: one whose metadata moved
-// ahead of the ontology, and one that left the vault. Either can rebind hosts.
+// ahead of the ontology, one that left the vault, one whose published root row
+// is missing or unreadable. Each can rebind hosts.
 func TestRecordBindingRebindsForRepairedNotes(t *testing.T) {
 	newFixture := func(t *testing.T) *recordInvalidationFixture {
 		return newRecordInvalidationFixture(t, `type Host @node(default:true){status:String}
-type Assertion @node(matches:["evidence"]){aoId:String @field(source:"id")}
+type Assertion @node(matches:["evidence AND kind:assertion"]){aoId:String @field(source:"id")}
 type Row @node(locator:EMBEDDED) @source(shape:RECORD,paths:["model/*.yaml"],select:"rows",key:{field:"id"},title:["id"],space:"test",logicalKind:"row"){
 id:ID @field(path:"id")
-evidence:[Assertion!] @field(path:"evidence") @references(to:["Assertion"],targetKey:["aoId"],mode:TOLERANT,values:ELEMENTS)
+evidence:[Assertion!] @field(path:"evidence") @references(to:["Assertion"],targetKey:["aoId"],mode:TOLERANT,values:ELEMENTS,edge:{name:"evidenced-by"})
 }`, map[string]string{
 			"model/a.yaml":      "rows: [{id: A, evidence: [a-1]}]\n",
 			"evidence/one.md":   recordEvidence("a-1", "assertion", "First."),
 			"evidence/loose.md": recordEvidence("a-9", "assertion", "Nobody cites this."),
 			"notes/n1.md":       "# One\n",
 		})
+	}
+	damage := func(t *testing.T, f *recordInvalidationFixture, statement string) {
+		result, err := f.store.DB().ExecContext(t.Context(), statement)
+		require.NoError(t, err)
+		rows, err := result.RowsAffected()
+		require.NoError(t, err)
+		require.Positive(t, rows)
 	}
 	t.Run("metadata moved ahead", func(t *testing.T) {
 		f := newFixture(t)
@@ -180,6 +188,51 @@ evidence:[Assertion!] @field(path:"evidence") @references(to:["Assertion"],targe
 		f.sync(t, []string{"notes/n1.md"}, nil)
 		assertStructuredPublicationConverges(t, f.indexer, f.vault, f.store)
 	})
+	t.Run("root row missing while retyped", func(t *testing.T) {
+		f := newFixture(t)
+		damage(t, f, `DELETE FROM ontology_nodes WHERE note_path='evidence/one.md'`)
+		f.write(t, "evidence/one.md", recordEvidence("a-1", "other", "First."))
+		f.write(t, "notes/n1.md", "# One\n\nEdited.\n")
+		f.sync(t, []string{"notes/n1.md"}, nil)
+		require.Empty(t, f.edges(t, "evidenced-by", "model/a.yaml"))
+		assertStructuredPublicationConverges(t, f.indexer, f.vault, f.store)
+	})
+	t.Run("root ref unreadable", func(t *testing.T) {
+		f := newFixture(t)
+		damage(t, f, `UPDATE ontology_nodes SET node_ref_json='corrupt' WHERE note_path='evidence/one.md' AND node_kind='NOTE'`)
+		f.sync(t, nil, nil)
+		assertStructuredPublicationConverges(t, f.indexer, f.vault, f.store)
+	})
+}
+
+// A note no reference resolved to can still decide one by leaving: here two
+// notes share a file stem, so the reference stays ambiguous until one goes.
+func TestRecordBindingRebindsWhenAnAmbiguousTargetLeaves(t *testing.T) {
+	for _, name := range []string{"deleted", "orphaned"} {
+		t.Run(name, func(t *testing.T) {
+			f := newRecordInvalidationFixture(t, `type Host @node(default:true){status:String}
+type Assertion @node(matches:["evidence"]){aoId:String @field(source:"id")}
+type Row @node(locator:EMBEDDED) @source(shape:RECORD,paths:["model/*.yaml"],select:"rows",key:{field:"id"},title:["id"],space:"test",logicalKind:"row"){
+id:ID @field(path:"id")
+evidence:[Assertion!] @field(path:"evidence") @references(to:["Assertion"],targetKey:["$fileStem"],mode:TOLERANT,values:ELEMENTS,edge:{name:"evidenced-by"})
+}`, map[string]string{
+				"model/a.yaml":      "rows: [{id: A, evidence: [dup]}]\n",
+				"evidence/a/dup.md": "# A\n",
+				"evidence/b/dup.md": "# B\n",
+				"notes/n1.md":       "# One\n",
+			})
+			require.Empty(t, f.edges(t, "evidenced-by", "model/a.yaml"))
+			require.NoError(t, os.Remove(filepath.Join(f.root, "evidence", "b", "dup.md")))
+			if name == "deleted" {
+				f.sync(t, nil, []string{"evidence/b/dup.md"})
+			} else {
+				f.write(t, "notes/n1.md", "# One\n\nEdited.\n")
+				f.sync(t, []string{"notes/n1.md"}, nil)
+			}
+			require.Equal(t, []string{"model/a.yaml -> evidence/a/dup.md"}, f.edges(t, "evidenced-by", "model/a.yaml"))
+			assertStructuredPublicationConverges(t, f.indexer, f.vault, f.store)
+		})
+	}
 }
 
 // An INBOUND edge is stored under its Markdown target, so the target's rows

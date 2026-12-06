@@ -3,7 +3,6 @@ package ontology
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -211,20 +210,24 @@ type publishedRecordTarget struct {
 
 func (t publishedRecordTarget) field(key string) []string { return t.fields[strings.ToLower(key)] }
 
-func (b *recordBinding) publishedTargets(ctx context.Context, store *semdb.Store, paths []string) ([]publishedRecordTarget, error) {
+// publishedTargets returns the published target-type roots, and the paths
+// whose stored ref does not decode: those reproject instead of binding.
+func (b *recordBinding) publishedTargets(ctx context.Context, store *semdb.Store, paths []string) ([]publishedRecordTarget, []string, error) {
 	roots, err := store.OntologyPublishedRoots(ctx, b.targetTypes, b.keyFields, paths)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := make([]publishedRecordTarget, 0, len(roots))
+	var broken []string
 	for _, root := range roots {
 		var ref NodeRef
-		if err := json.Unmarshal([]byte(root.NodeRefJSON), &ref); err != nil {
-			return nil, fmt.Errorf("decode published root ref for %s: %w", root.NotePath, err)
+		if json.Unmarshal([]byte(root.NodeRefJSON), &ref) != nil {
+			broken = append(broken, root.NotePath)
+			continue
 		}
 		out = append(out, publishedRecordTarget{ref: ref, typ: b.schema.Types[root.TypeName], markdown: root.FormatID == "markdown", fields: root.Fields})
 	}
-	return out, nil
+	return out, broken, nil
 }
 
 // publishedBinding is what the notes a sync reprojects offered hosts when
@@ -236,10 +239,10 @@ type publishedBinding struct {
 
 // rebindFor reports whether a sync that reprojects load and deletes gone must
 // rebind the host source set before reprojecting anything: it touches a host,
-// deletes a note a host resolved to or could resolve to, or edits a note a
-// host resolved to (the host stores its root ref: byte span and structure).
-// Otherwise it returns what those notes offered when published, to compare
-// once they are reprojected. edited lists the notes known to have changed.
+// deletes a note of a target type, or edits a note a host resolved to (the
+// host stores its root ref: byte span and structure). Otherwise it returns
+// what those notes offered when published, to compare once they are
+// reprojected. edited lists the notes known to have changed.
 func (b *recordBinding) rebindFor(ctx context.Context, store *semdb.Store, edited, load, gone []string) (bool, *publishedBinding, error) {
 	paths := normalizeStringSet(append(append([]string(nil), load...), gone...))
 	if slices.ContainsFunc(paths, b.isHost) {
@@ -255,20 +258,26 @@ func (b *recordBinding) rebindFor(ctx context.Context, store *semdb.Store, edite
 			return true, nil, nil
 		}
 	}
-	published, err := b.publishedTargets(ctx, store, paths)
-	if err != nil {
-		return false, nil, err
+	published, broken, err := b.publishedTargets(ctx, store, paths)
+	if err != nil || len(broken) > 0 {
+		return len(broken) > 0, nil, err
 	}
 	binding := &publishedBinding{entries: map[string][]string{}, refs: map[string]NodeRef{}}
 	for _, target := range published {
 		path := target.ref.NotePath
+		// A deleted note's source format left with it, so its published
+		// entries are incomplete; any lookup key it offered may now resolve.
+		if slices.Contains(gone, path) {
+			return true, nil, nil
+		}
 		binding.entries[path] = markdownTargetEntries(b.schema, target.typ, path, target.markdown, target.field, b.targetKeys, b.keep)
 		if referenced[path] {
 			binding.refs[path] = target.ref
 		}
 	}
-	for _, path := range gone {
-		if len(binding.entries[path]) > 0 {
+	for path := range referenced {
+		// Nothing published to compare a referenced note against.
+		if _, ok := binding.refs[path]; !ok {
 			return true, nil, nil
 		}
 	}
@@ -291,10 +300,11 @@ func (p *publishedBinding) changed(b *recordBinding, jobs []noteSyncJob) bool {
 	return false
 }
 
-// expand adds what a host rebind reprojects to plan: every current host and,
-// because an INBOUND edge is stored under its target, every current note of
-// a type such an edge can reach. Other targets bind from published roots.
-func (b *recordBinding) expand(plan *syncPlan, current []string, targets []publishedRecordTarget) {
+// expand adds what a host rebind reprojects to plan: every current host,
+// the notes in reproject and, because an INBOUND edge is stored under its
+// target, every current note of a type such an edge can reach. Other targets
+// bind from published roots.
+func (b *recordBinding) expand(plan *syncPlan, current []string, targets []publishedRecordTarget, reproject []string) {
 	if plan.ForcePaths == nil {
 		plan.ForcePaths = map[string]struct{}{}
 	}
@@ -312,6 +322,9 @@ func (b *recordBinding) expand(plan *syncPlan, current []string, targets []publi
 		if target.typ != nil && b.inboundTypes[target.typ.Name] {
 			add(target.ref.NotePath)
 		}
+	}
+	for _, path := range reproject {
+		add(path)
 	}
 	plan.LoadPaths = normalizeStringSet(plan.LoadPaths)
 	plan.ReplacePaths = normalizeStringSet(plan.ReplacePaths)

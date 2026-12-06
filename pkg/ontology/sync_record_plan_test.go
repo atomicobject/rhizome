@@ -24,7 +24,7 @@ extend type Row {
 	}
 
 	plan := &syncPlan{LoadPaths: []string{"evidence/one.md"}}
-	records.expand(plan, current, targets)
+	records.expand(plan, current, targets, nil)
 	require.Equal(t, []string{"a.native", "b.native", "claims/c.md", "evidence/one.md"}, plan.LoadPaths)
 	require.Equal(t, map[string]struct{}{"a.native": {}, "b.native": {}, "claims/c.md": {}}, plan.ForcePaths,
 		"Evidence binds from published roots; INBOUND edges are stored under the claims")

@@ -270,12 +270,12 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 			// Hosts bind as one source set against every reference target.
 			// Targets outside this sync bind from their published roots.
 			if records != nil && rebindHosts {
-				targets, err := records.publishedTargets(phaseCtx, store, nil)
+				targets, broken, err := records.publishedTargets(phaseCtx, store, nil)
 				if err != nil {
 					return err
 				}
 				publishedTargets = retainPublishedTargets(targets, allNotePaths)
-				records.expand(plan, allNotePaths, publishedTargets)
+				records.expand(plan, allNotePaths, publishedTargets, retainPaths(broken, allNotePaths))
 			}
 		}
 		docsByPath, metaByPath, err = loadNoteDocsFromStoreByPaths(phaseCtx, noteMetadata, vaultDef, noteMgr, store, plan.LoadPaths)
