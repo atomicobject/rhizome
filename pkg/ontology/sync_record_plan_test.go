@@ -5,29 +5,29 @@ import (
 	"testing"
 )
 
-func TestRecordBindingPlanRebindsUnchangedAndUnresolvedSourceHosts(t *testing.T) {
-	schema := recordFixtureSchema(t, recordRowsSDL)
-	for _, deleted := range []bool{false, true} {
-		plan := &syncPlan{LoadPaths: []string{"a.native"}}
-		current := []string{"a.native", "b.native", "unrelated.md"}
-		expected := []string{"a.native", "b.native"}
-		var changed, gone []string
-		if deleted {
-			gone = []string{"a.native"}
-			current = current[1:]
-			plan.LoadPaths = nil
-			expected = []string{"b.native"}
-		} else {
-			changed = []string{"a.native"}
-		}
-		expandRecordBindingPlan(plan, schema, current, changed, gone)
-		require.Equal(t, expected, plan.LoadPaths)
-		require.Contains(t, plan.ForcePaths, "b.native")
+func TestRecordBindingRebindReprojectsHostsAndInboundTargetsOnly(t *testing.T) {
+	// Evidence has no path restriction, so every note is a potential target.
+	records := newRecordBinding(recordFixtureSchema(t, recordRowsSDL+`
+type Evidence @node(matches: ["evidence"]) { aoId: String @field(source: "id") }
+type Claim @node(matches: ["claims"]) { aoId: String @field(source: "id") }
+extend type Row {
+  evidence: [Evidence!] @field(path: "evidence") @references(to: ["Evidence"], targetKey: ["$fileStem", "aoId"], mode: STRICT, values: ELEMENTS)
+  claims: [Claim!] @field(path: "claims") @references(to: ["Claim"], mode: STRICT, values: ELEMENTS, edge: {name: "cites", direction: INBOUND})
+}`))
+	require.Equal(t, []string{"Claim", "Evidence"}, records.targetTypes)
+	require.Equal(t, []string{"aoId"}, records.keyFields)
+	require.Equal(t, map[string]bool{"Claim": true}, records.inboundTypes)
+	current := []string{"a.native", "b.native", "claims/c.md", "evidence/one.md", "unrelated.md"}
+	targets := []publishedRecordTarget{
+		{ref: NodeRef{NotePath: "claims/c.md"}, typ: records.schema.Types["Claim"]},
+		{ref: NodeRef{NotePath: "evidence/one.md"}, typ: records.schema.Types["Evidence"]},
 	}
-	plan := &syncPlan{LoadPaths: []string{"unrelated.md"}}
-	expandRecordBindingPlan(plan, schema, []string{"a.native", "unrelated.md"}, []string{"unrelated.md"}, nil)
-	require.Equal(t, []string{"unrelated.md"}, plan.LoadPaths)
-	require.Empty(t, plan.ForcePaths)
+
+	plan := &syncPlan{LoadPaths: []string{"evidence/one.md"}}
+	records.expand(plan, current, targets, nil)
+	require.Equal(t, []string{"a.native", "b.native", "claims/c.md", "evidence/one.md"}, plan.LoadPaths)
+	require.Equal(t, map[string]struct{}{"a.native": {}, "b.native": {}, "claims/c.md": {}}, plan.ForcePaths,
+		"Evidence binds from published roots; INBOUND edges are stored under the claims")
 }
 
 func TestRecordSelectorWrongShapeIsInspectableWithoutParsingFailure(t *testing.T) {

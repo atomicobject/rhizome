@@ -18,16 +18,22 @@ func ensureIndexedForTest(ctx context.Context, metadata notemeta.Indexer, vault 
 }
 
 func syncPathsForTest(ctx context.Context, metadata notemeta.Indexer, vault obsidian.VaultDefinition, reader obsidian.NoteReader, store *semdb.Store, queue DeltaWriteQueue, changed, deleted []string) (*SyncResult, error) {
-	return publishOntologyFixture(ctx, metadata, vault, reader, store, queue, changed, deleted, true)
+	return publishOntologyFixture(ctx, metadata, vault, reader, store, queue, changed, deleted, true, false)
+}
+
+// syncNoteEditForTest publishes one retained note the way the runtime does
+// for an in-place edit, through the single-note fast path.
+func syncNoteEditForTest(ctx context.Context, metadata notemeta.Indexer, vault obsidian.VaultDefinition, store *semdb.Store, path string) (*SyncResult, error) {
+	return publishOntologyFixture(ctx, metadata, vault, &obsidian.Note{}, store, nil, []string{path}, nil, true, true)
 }
 
 func syncPublishedPathsForTest(ctx context.Context, metadata notemeta.Indexer, vault obsidian.VaultDefinition, reader obsidian.NoteReader, store *semdb.Store, queue DeltaWriteQueue, changed, deleted []string) (*SyncResult, error) {
-	return publishOntologyFixture(ctx, metadata, vault, reader, store, queue, changed, deleted, false)
+	return publishOntologyFixture(ctx, metadata, vault, reader, store, queue, changed, deleted, false, false)
 }
 
 // Keep source discovery explicit in fixtures. The production convergence boundary
 // accepts only metadata already published by the writer that holds this lease.
-func publishOntologyFixture(ctx context.Context, metadata notemeta.Indexer, vault obsidian.VaultDefinition, reader obsidian.NoteReader, store *semdb.Store, queue DeltaWriteQueue, changed, deleted []string, discover bool) (result *SyncResult, err error) {
+func publishOntologyFixture(ctx context.Context, metadata notemeta.Indexer, vault obsidian.VaultDefinition, reader obsidian.NoteReader, store *semdb.Store, queue DeltaWriteQueue, changed, deleted []string, discover, noteEdit bool) (result *SyncResult, err error) {
 	if store == nil {
 		return &SyncResult{}, nil
 	}
@@ -64,7 +70,11 @@ func publishOntologyFixture(ctx context.Context, metadata notemeta.Indexer, vaul
 		defer func() { err = errors.Join(err, writer.Close()) }()
 		queue = writer
 	}
-	result, err = SyncPublishedPaths(ctx, metadata, vault, reader, store, queue, changed, deleted)
+	if noteEdit {
+		result, err = SyncPublishedNoteEdit(ctx, metadata, vault, reader, store, queue, changed[0])
+	} else {
+		result, err = SyncPublishedPaths(ctx, metadata, vault, reader, store, queue, changed, deleted)
+	}
 	if err != nil {
 		return nil, err
 	}

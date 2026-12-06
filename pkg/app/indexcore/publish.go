@@ -10,7 +10,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
 	"github.com/atomicobject/rhizome/pkg/app/noteownership"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
-	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -404,7 +403,10 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		if inPlacePath != "" && len(ontologyChanged) == 1 && ontologyChanged[0] == inPlacePath && len(result.Notes.DeletedPaths) == 0 {
 			result.Ontology, err = ontology.SyncPublishedNoteEdit(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, inPlacePath)
 		} else {
-			result.Ontology, err = ontology.SyncPublishedPaths(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, ontologyChanged, result.Notes.DeletedPaths)
+			result.Ontology, err = ontology.SyncPublishedPathsWithOptions(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, ontologyChanged, result.Notes.DeletedPaths, ontology.SyncOptions{
+				RetiredRoots: d.retiredOntologyRoots(),
+				ForceRebind:  d.Recovery,
+			})
 		}
 		return err
 	})
@@ -460,34 +462,4 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		}
 	}
 	return result, nil
-}
-
-func (d *Discovery) observe(result sqlite.OwnershipTransitionResult) (bool, error) {
-	if err := d.Reconciliation.Observe(result); err != nil {
-		return false, err
-	}
-	return d.mergeObservedPaths(result.TransitionedPaths, d.Reconciliation.AffectedSourcePaths()), nil
-}
-func sealedSources(snapshot noteownership.Snapshot, plan noteownership.TransitionPlan) map[paths.NotePath]noteformat.AuthoredSource {
-	sources := map[paths.NotePath]noteformat.AuthoredSource{}
-	for _, c := range snapshot.PresentNoteCandidates() {
-		p := paths.NotePath(c.Path)
-		if source, ok := plan.Source(p); ok {
-			sources[p] = source
-		}
-	}
-	return sources
-}
-
-func (d Discovery) observationPaths(fullScope bool) map[string]struct{} {
-	observed := map[string]struct{}{}
-	for p := range d.affected {
-		observed[p] = struct{}{}
-	}
-	if d.FullDiscovery && fullScope {
-		for _, c := range d.Snapshot.PresentNoteCandidates() {
-			observed[c.Path.String()] = struct{}{}
-		}
-	}
-	return observed
 }
