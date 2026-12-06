@@ -66,6 +66,8 @@ export type ConceptVM = {
   byConfidence: Counts;
   /** Areas that link this concept. */
   areaIds: string[];
+  /** Member claims created per month, `YYYY-MM` ascending; Atlas's time lens falls back to the home area's when absent. */
+  perMonth?: { month: string; count: number }[];
 };
 
 export type SourceVM = {
