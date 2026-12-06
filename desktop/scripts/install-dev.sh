@@ -89,8 +89,10 @@ install_macos() {
     echo "No code-signing identity found; Rhizome Dev is signed ad hoc, so macOS asks again for privacy access after each install." >&2
   fi
   # Notarization credentials would make Tauri upload this local build to Apple.
+  # prepare-dev-build.mjs already built rhizome-desktop and staged the sidecars,
+  # so this step only bundles and signs the .app.
   (cd desktop && env -u APPLE_ID -u APPLE_PASSWORD -u APPLE_TEAM_ID -u APPLE_API_KEY -u APPLE_API_ISSUER -u APPLE_API_KEY_PATH \
-    npm run tauri -- build --bundles app --config src-tauri/tauri.dev.conf.json)
+    ./node_modules/.bin/tauri bundle --bundles app --config src-tauri/tauri.dev.conf.json)
   require_web_ui "$(app_exec_dir "$built")/rzm"
   # Every copy with this identifier must be gone before the relaunch: a launch
   # while any copy holds the single-instance socket hands off to that copy.
@@ -127,7 +129,6 @@ install_linux() {
   release="$root/desktop/src-tauri/target/release"
   data="${XDG_DATA_HOME:-$HOME/.local/share}"
 
-  (cd desktop && npm run tauri -- build --no-bundle --config src-tauri/tauri.dev.conf.json)
   require_web_ui "$release/rzm"
   # The desktop executable and its sidecars must sit together: the app runs
   # the rzm beside rhizome-desktop as its own bundled executable.
@@ -159,9 +160,9 @@ install_linux() {
   verify_restored_vaults "$bundle_id" "$installed"
 }
 
-make build NO_WEB= BINARY_NAME=rzm
-require_web_ui "$root/bin/$(go env GOOS)/rzm"
 if [[ ! -d desktop/node_modules || desktop/package-lock.json -nt desktop/node_modules ]]; then
   (cd desktop && npm ci)
 fi
+node "$root/desktop/scripts/prepare-dev-build.mjs"
+require_web_ui "$root/bin/$(go env GOOS)/rzm"
 if [[ "$os" == Darwin ]]; then install_macos; else install_linux; fi

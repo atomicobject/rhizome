@@ -20,6 +20,7 @@ export default defineConfig(({ command }) => {
     build: {
       outDir: path.resolve(__dirname, "../pkg/app/web/assets/dist"),
       emptyOutDir: true,
+      reportCompressedSize: false,
     },
     test: {
       environment: "jsdom",

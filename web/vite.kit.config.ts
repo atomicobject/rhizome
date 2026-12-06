@@ -99,6 +99,7 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, "../pkg/app/web/assets/dist/kit/v1"),
     emptyOutDir: true,
+    reportCompressedSize: false,
     lib: {
       formats: ["es"],
       entry: Object.fromEntries(

@@ -4,6 +4,29 @@ WEB_DIST=pkg/app/web/assets/dist
 WEB_STAMP=$(WEB_DIST)/.web-build
 DEV_BINARY=bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX)
 BUILD_LDFLAGS ?=
+DEV_GO_LDFLAGS ?= $(if $(GO_DEBUG),,-w)
+EFFECTIVE_BUILD_LDFLAGS = $(strip $(DEV_GO_LDFLAGS) $(BUILD_LDFLAGS))
+
+# Prefer Go's shared user caches when writable so worktrees reuse compiled CGO
+# and module caches; fall back to repo-local caches in restricted sandboxes.
+define resolve-go-cache
+$(if $($(1)),$($(1)),$(shell d=$$(go env $(1) 2>/dev/null || true); \
+	if [ -n "$$d" ] && mkdir -p "$$d" 2>/dev/null && ( : > "$$d/.rzm-write-probe-$$$$" ) 2>/dev/null; then \
+		rm -f "$$d/.rzm-write-probe-$$$$" 2>/dev/null; printf '%s' "$$d"; \
+	else mkdir -p "$(2)" 2>/dev/null || true; printf '%s' "$(2)"; fi))
+endef
+
+define resolve-go-tmpdir
+$(if $(GOTMPDIR),$(GOTMPDIR),$(shell d="$${TMPDIR:-/tmp}"; \
+	if [ -n "$$d" ] && mkdir -p "$$d" 2>/dev/null && ( : > "$$d/.rzm-write-probe-$$$$" ) 2>/dev/null; then \
+		rm -f "$$d/.rzm-write-probe-$$$$" 2>/dev/null; \
+	else mkdir -p "$(1)" 2>/dev/null || true; printf '%s' "$(1)"; fi))
+endef
+
+RESOLVED_GOCACHE = $(eval RESOLVED_GOCACHE := $(call resolve-go-cache,GOCACHE,$(PWD)/.gocache))$(RESOLVED_GOCACHE)
+RESOLVED_GOMODCACHE = $(eval RESOLVED_GOMODCACHE := $(call resolve-go-cache,GOMODCACHE,$(PWD)/.gomodcache))$(RESOLVED_GOMODCACHE)
+RESOLVED_GOTMPDIR = $(eval RESOLVED_GOTMPDIR := $(call resolve-go-tmpdir,$(PWD)/.gotmp))$(RESOLVED_GOTMPDIR)
+GO_CACHE_ENV = GOCACHE="$(RESOLVED_GOCACHE)" GOMODCACHE="$(RESOLVED_GOMODCACHE)"$(if $(RESOLVED_GOTMPDIR), GOTMPDIR="$(RESOLVED_GOTMPDIR)")
 
 RELEASE_LDFLAGS=-s -w -X github.com/atomicobject/rhizome/pkg/vault/version.Channel=release
 RELEASE_FLAGS=-trimpath -ldflags "$(RELEASE_LDFLAGS)" -buildvcs=false
@@ -40,15 +63,18 @@ endif
 build: web-build
 	$(call check-build-output,bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX))
 	@mkdir -p bin/$(GOOS)
-	@mkdir -p .gocache .gomodcache .gotmp
-	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} GOOS=$(GOOS) GOARCH=$(GOARCH) go build -mod=vendor $(BUILD_TAGS) $(if $(strip $(BUILD_LDFLAGS)),-ldflags "$(BUILD_LDFLAGS)") -o bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX)
-	$(MAKE) team-api-build
+ifdef SKIP_TEAM_API
+	$(GO_CACHE_ENV) GOOS=$(GOOS) GOARCH=$(GOARCH) go build -mod=vendor $(BUILD_TAGS) $(if $(EFFECTIVE_BUILD_LDFLAGS),-ldflags "$(EFFECTIVE_BUILD_LDFLAGS)") -o bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX)
+else
+	$(GO_CACHE_ENV) GOOS=$(GOOS) GOARCH=$(GOARCH) go build -mod=vendor $(BUILD_TAGS) $(if $(EFFECTIVE_BUILD_LDFLAGS),-ldflags "$(EFFECTIVE_BUILD_LDFLAGS)") -o bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX) & pid1=$$!; \
+	(cd services/team-api && $(TEAM_API_ENV) go build $(if $(strip $(DEV_GO_LDFLAGS)),-ldflags "$(DEV_GO_LDFLAGS)") -o ../../$(TEAM_API_BIN) ./cmd/team-api) & pid2=$$!; \
+	s1=0; s2=0; wait $$pid1 || s1=$$?; wait $$pid2 || s2=$$?; test $$s1 -eq 0 && test $$s2 -eq 0
+endif
 
 build-release: web-build
 	$(call check-build-output,bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX))
 	@mkdir -p bin/$(GOOS)
-	@mkdir -p .gocache .gomodcache .gotmp
-	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} GOOS=$(GOOS) GOARCH=$(GOARCH) python3 scripts/release/run_clean.py build -- go build -mod=vendor $(BUILD_TAGS) $(RELEASE_FLAGS) -o bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX)
+	$(GO_CACHE_ENV) GOOS=$(GOOS) GOARCH=$(GOARCH) python3 scripts/release/run_clean.py build -- go build -mod=vendor $(BUILD_TAGS) $(RELEASE_FLAGS) -o bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX)
 
 build-all: web-build
 	$(MAKE) build GOOS=darwin GOARCH=amd64
@@ -59,7 +85,7 @@ clean:
 	rm -f bin/$(GOOS)/$(BINARY_NAME)$(EXE_SUFFIX)
 
 clean-web:
-	rm -f $(WEB_STAMP)
+	rm -rf $(WEB_STAMP) $(WEB_DIR)/node_modules/.cache/rzm-build
 
 clean-all:
 	go clean
@@ -91,8 +117,7 @@ INTEGRATION_RUN=^TestIntegration
 
 vet:
 	@printf '\n==> vet\n'
-	@mkdir -p .gocache .gomodcache .gotmp
-	$(CGO_LDFLAGS_ENV) GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} go vet -mod=vendor $(CGO_TAGS) ./...
+	$(CGO_LDFLAGS_ENV) $(GO_CACHE_ENV) go vet -mod=vendor $(CGO_TAGS) ./...
 	@printf '<== vet\n'
 
 RUNTIME_FIXTURE_CANDIDATES = '$(abspath $(DEV_BINARY))'
@@ -106,19 +131,16 @@ CODE_MODE_RUNTIME_FIXTURE=$$(newest=; for binary in $(RUNTIME_FIXTURE_CANDIDATES
 # Keep test fixtures outside the repository so ancestor discovery stays isolated.
 test:
 	@printf '\n==> test\n'
-	@mkdir -p .gocache .gomodcache .gotmp
-	$(CGO_LDFLAGS_ENV) RZM_CODE_MODE_RUNTIME_FIXTURE="$(CODE_MODE_RUNTIME_FIXTURE)" GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} go test -mod=vendor -tags "fts5" -race -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) ./...
+	$(CGO_LDFLAGS_ENV) RZM_CODE_MODE_RUNTIME_FIXTURE="$(CODE_MODE_RUNTIME_FIXTURE)" $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5" -race -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) ./...
 	@printf '<== test\n'
 
 test-fast:
 	@printf '\n==> test-fast\n'
-	@mkdir -p .gocache .gomodcache .gotmp
-	$(CGO_LDFLAGS_ENV) RZM_CODE_MODE_RUNTIME_FIXTURE="$(CODE_MODE_RUNTIME_FIXTURE)" GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} go test -mod=vendor -tags "fts5" -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) ./...
+	$(CGO_LDFLAGS_ENV) RZM_CODE_MODE_RUNTIME_FIXTURE="$(CODE_MODE_RUNTIME_FIXTURE)" $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5" -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) ./...
 	@printf '<== test-fast\n'
 
 test-content:
-	@mkdir -p .gocache .gomodcache .gotmp
-	$(CGO_LDFLAGS_ENV) GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} go test -mod=vendor -tags "fts5 repo_content" -count=1 ./tests
+	$(CGO_LDFLAGS_ENV) $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5 repo_content" -count=1 ./tests
 
 credential-check:
 	python3 scripts/secrets/check.py
@@ -135,14 +157,12 @@ integration:
 
 integration-packages:
 	@printf '\n==> integration-packages\n'
-	@mkdir -p .gocache .gomodcache .gotmp
-	$(CGO_LDFLAGS_ENV) GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} go test -mod=vendor -tags "fts5 integration" -race -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) $(INTEGRATION_PACKAGES)
+	$(CGO_LDFLAGS_ENV) $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5 integration" -race -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) $(INTEGRATION_PACKAGES)
 	@printf '<== integration-packages\n'
 
 integration-mixed:
 	@printf '\n==> integration-mixed\n'
-	@mkdir -p .gocache .gomodcache .gotmp
-	$(CGO_LDFLAGS_ENV) GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} go test -mod=vendor -tags "fts5 integration" -race -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) -run "$(INTEGRATION_RUN)" $(MIXED_INTEGRATION_PACKAGES)
+	$(CGO_LDFLAGS_ENV) $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5 integration" -race -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) -run "$(INTEGRATION_RUN)" $(MIXED_INTEGRATION_PACKAGES)
 	@printf '<== integration-mixed\n'
 
 # Three tiers. check-fast is the edit loop, check is the pre-commit gate, and
@@ -151,8 +171,8 @@ integration-mixed:
 CHECK_FAST_TARGETS=lint go-analysis file-size-check vet greptile-check web-lint web-typecheck web-typecheck-node test-content
 
 go-analysis:
-	@mkdir -p .gocache .gomodcache .gotmp .golangci-cache
-	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} GOLANGCI_LINT_CACHE=$${GOLANGCI_LINT_CACHE:-$(PWD)/.golangci-cache} golangci-lint run --config .golangci-gate.yml
+	@mkdir -p .golangci-cache
+	$(GO_CACHE_ENV) GOLANGCI_LINT_CACHE=$${GOLANGCI_LINT_CACHE:-$(PWD)/.golangci-cache} golangci-lint run --config .golangci-gate.yml
 
 file-size-check:
 	python3 scripts/quality/file_size.py
@@ -201,8 +221,7 @@ test_all:
 	$(MAKE) -j$(CHECK_JOBS) test benchmark-test integration-packages integration-mixed
 
 test_coverage:
-	@mkdir -p .gocache .gomodcache .gotmp
-	$(CGO_LDFLAGS_ENV) GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} go test -mod=vendor -tags "fts5" -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) ./... -coverprofile=coverage.out
+	$(CGO_LDFLAGS_ENV) $(GO_CACHE_ENV) go test -mod=vendor -tags "fts5" -p $(GO_TEST_PACKAGES) -parallel $(GO_TEST_PARALLEL) ./... -coverprofile=coverage.out
 
 greptile-check:
 	@printf '\n==> greptile-check\n'
@@ -275,8 +294,7 @@ vendor-treesitter:
 
 build-stripped: web-build
 	$(call check-build-output,bin/$(BINARY_NAME))
-	@mkdir -p .gocache .gomodcache .gotmp
-	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} go build -mod=vendor $(BUILD_TAGS) $(RELEASE_FLAGS) -o bin/${BINARY_NAME}
+	$(GO_CACHE_ENV) go build -mod=vendor $(BUILD_TAGS) $(RELEASE_FLAGS) -o bin/${BINARY_NAME}
 
 build-small-vault: build-stripped
 ifndef VAULT_BIN_DIR
@@ -291,11 +309,10 @@ endif
 dev-build-backend: web-build
 	$(call check-build-output,$(DEV_BINARY))
 	@mkdir -p bin/$(GOOS)
-	@mkdir -p .gocache .gomodcache .gotmp
-	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOTMPDIR=$${GOTMPDIR:-$(PWD)/.gotmp} GOOS=$(GOOS) GOARCH=$(GOARCH) go build -mod=vendor $(BUILD_TAGS) -o $(DEV_BINARY)
+	$(GO_CACHE_ENV) GOOS=$(GOOS) GOARCH=$(GOARCH) go build -mod=vendor $(BUILD_TAGS) $(if $(EFFECTIVE_BUILD_LDFLAGS),-ldflags "$(EFFECTIVE_BUILD_LDFLAGS)") -o $(DEV_BINARY)
 
 dev-web-prepare:
-	cd $(WEB_DIR) && npm install
+	node scripts/build/web_build.mjs --step deps
 
 dev: dev-build-backend $(if $(NO_WEB),dev-web-prepare)
 	RZM_DEV_REPO_ROOT="$(PWD)" RZM_DEV_BINARY="$(DEV_BINARY)" RZM_DEV_WEB_DIR="$(WEB_DIR)" node scripts/dev_supervisor.mjs
@@ -315,7 +332,7 @@ release:
 		echo "hint: current commit is $$(git describe --tags --always --dirty 2>/dev/null || git rev-parse --short HEAD)"; \
 		exit 1; \
 	fi
-	GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} python3 scripts/release/release_publish.py
+	$(GO_CACHE_ENV) python3 scripts/release/release_publish.py
 
 release-plan:
 	python3 scripts/release/release_cli.py plan
@@ -353,12 +370,7 @@ release-s3-dry:
 
 web-build:
 ifndef NO_WEB
-	@mkdir -p $(WEB_DIST)
-	cd $(WEB_DIR) && npm install
-	python3 scripts/licenses/generate.py --check
-	cd $(WEB_DIR) && npm run generate:api
-	cd $(WEB_DIR) && npm run build
-	@touch $(WEB_STAMP)
+	node scripts/build/web_build.mjs
 endif
 
 # Web gates need installed dependencies; fail with the fix instead of an npm error.
@@ -367,13 +379,14 @@ web-deps:
 
 web-generate: web-deps
 	@printf '\n==> web-generate\n'
-	cd $(WEB_DIR) && npm run generate:api
+	node scripts/build/web_build.mjs --step api
 	@printf '<== web-generate\n'
 
 web-test: web-deps
 	@printf '\n==> web-test\n'
 	cd $(WEB_DIR) && npm test
 	node --test scripts/dev_supervisor.test.mjs
+	node --test scripts/build/web_build_test.mjs
 	@printf '<== web-test\n'
 
 web-lint: web-deps
@@ -429,17 +442,16 @@ desktop-install-dev:
 # team-api-dev runs the whole local stack with fake upstreams on port 8788 and
 # repository-local state; development builds of rzm start their own live
 # gateway on 8787 (pkg/app/teamdev), so the two never share an origin.
-TEAM_API_ENV=GOCACHE=$${GOCACHE:-$(PWD)/.gocache} GOMODCACHE=$${GOMODCACHE:-$(PWD)/.gomodcache} GOFLAGS=-mod=mod GOTOOLCHAIN=local
+TEAM_API_ENV=$(GO_CACHE_ENV) GOFLAGS=-mod=mod GOTOOLCHAIN=local
 TEAM_API_BIN=bin/$(GOOS)/team-api$(EXE_SUFFIX)
 TEAM_API_DEV_DIR ?= $(PWD)/.team-api-dev
 TEAM_API_DEV_LISTEN ?= 127.0.0.1:8788
 
 team-api-build:
-	@mkdir -p bin/$(GOOS) .gocache .gomodcache .gotmp
-	cd services/team-api && $(TEAM_API_ENV) go build -o ../../$(TEAM_API_BIN) ./cmd/team-api
+	@mkdir -p bin/$(GOOS)
+	cd services/team-api && $(TEAM_API_ENV) go build $(if $(strip $(DEV_GO_LDFLAGS)),-ldflags "$(DEV_GO_LDFLAGS)") -o ../../$(TEAM_API_BIN) ./cmd/team-api
 
 team-api-check:
-	@mkdir -p .gocache .gomodcache .gotmp
 	cd services/team-api && $(TEAM_API_ENV) go vet ./... && $(TEAM_API_ENV) go test -race $(TEAM_API_TEST_FLAGS) ./...
 	python3 -m unittest discover -s services/team-api/deploy -p '*_test.py'
 	python3 -m unittest discover -s scripts/team-api -p '*_test.py'
