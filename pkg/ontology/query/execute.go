@@ -452,6 +452,8 @@ func (e *executor) resolveRootField(ctx context.Context, field *ast.Field, path 
 		return e.resolveSearchSelectionSet(ctx, field, path), true
 	case "validation":
 		return e.resolveValidationSelectionSet(ctx, field, path), true
+	case "groupCounts":
+		return e.resolveGroupCounts(ctx, field, path)
 	case "resolve":
 		args := e.fieldArgs(field)
 		return e.resolveRefSelectionSet(ctx, stringValue(args["ref"]), field.SelectionSet, path), true

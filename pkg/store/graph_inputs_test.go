@@ -564,3 +564,27 @@ func graphDocEdgeKinds(edges []readmodel.GraphDocEdgeRow) []string {
 	}
 	return out
 }
+
+func TestGraphDocNoteEdgesForPathsBatchesManyPaths(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(currentSchemaTestDBPath(t, "graph-note-edges-batches.db"))
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+
+	// More paths than SQLite variables once each path binds twice; the first
+	// and last notes land in different batches but share one edge.
+	paths := make([]string, 20000)
+	for i := range paths {
+		paths[i] = fmt.Sprintf("notes/n-%05d.md", i)
+	}
+	require.NoError(t, store.ReplaceGraphDocEdgesForPath(ctx, paths[0], GraphDocEdgeKindWikilink, []string{paths[len(paths)-1], "notes/outside.md"}))
+	require.NoError(t, store.ReplaceGraphDocEdgesForPath(ctx, "notes/outside.md", GraphDocEdgeKindWikilink, []string{paths[1]}))
+
+	edges, err := store.GraphDocNoteEdgesForPaths(ctx, paths)
+	require.NoError(t, err)
+	require.Equal(t, []GraphDocEdge{
+		{SrcPath: paths[0], DstPath: paths[len(paths)-1], Kind: "wikilink", Weight: 1},
+		{SrcPath: paths[0], DstPath: "notes/outside.md", Kind: "wikilink", Weight: 1},
+		{SrcPath: "notes/outside.md", DstPath: paths[1], Kind: "wikilink", Weight: 1},
+	}, edges)
+}

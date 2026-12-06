@@ -3,11 +3,17 @@ package operations
 import (
 	"context"
 	"encoding/json"
-	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	ontologyquery "github.com/atomicobject/rhizome/pkg/ontology/query"
 	"github.com/atomicobject/rhizome/pkg/ontology/queryrecipe"
+	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
+	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
+	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
+	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
 
@@ -95,4 +101,57 @@ func TestQueryRecipeServiceAndCodeModeIgnoreUnrelatedDiagnosticsAndRejectDuplica
 	require.Equal(t, "duplicate_recipe_id", validation.Issues[0].Code)
 	outcome = (CodeModeQueryRecipeService{Recipes: service}).Call(context.Background(), map[string]any{"action": "run", "id": "target"})
 	require.False(t, outcome.OK)
+}
+
+func TestQueryRecipeAndCodeModeReturnGroupCounts(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "ontology", "schema.graphql"), []byte(`type Claim @node(paths: ["claims/*.md"]) { kind: String }`), 0o644))
+	schema, err := ontoschema.LoadSchema(root)
+	require.NoError(t, err)
+	execSchema, err := ontologyquery.BuildExecutableSchema(schema)
+	require.NoError(t, err)
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	model := readmodel.NodeReadModel{FullReplace: true}
+	for i, kind := range []string{"risk", "risk", "decision"} {
+		path := fmt.Sprintf("claims/c%d.md", i)
+		id := fmt.Sprintf("node-%d", i)
+		model.NotePaths = append(model.NotePaths, path)
+		model.Nodes = append(model.Nodes, readmodel.NodeRow{NodeID: id, NotePath: path, NodeRefJSON: `{"notePath":"` + path + `"}`, NodeKind: "NOTE", TypeName: "Claim"})
+		model.FieldValues = append(model.FieldValues, readmodel.FieldValueRow{NodeID: id, NotePath: path, TypeName: "Claim", FieldName: "kind", ValueText: kind, ValueNorm: kind})
+	}
+	require.NoError(t, store.ReplaceOntologyNodeReadModel(context.Background(), model))
+
+	recipe := queryrecipe.Recipe{
+		APIVersion: queryrecipe.APIVersion, ID: "kinds", Name: "Kinds", Problem: "Count claims by kind.",
+		InputSpec:          queryrecipe.InputSpec{Mode: queryrecipe.InputModeNone},
+		Query:              queryrecipe.QuerySpec{GraphQL: `{ groupCounts(type: "Claim", by: [{field: "kind"}]) { total groups { values count } truncated } }`},
+		OutputContract:     queryrecipe.OutputContract{Empty: "No claims."},
+		AdaptationGuidance: queryrecipe.AdaptationGuidance{Summary: "Read the totals."},
+	}
+	service := QueryRecipeService{
+		Load: func(string) ([]queryrecipe.Recipe, []queryrecipe.Issue, error) {
+			return []queryrecipe.Recipe{recipe}, nil, nil
+		},
+		Schema: func() (*ontologyquery.ExecutableSchema, error) { return execSchema, nil },
+		Execute: func(ctx context.Context, prepared *ontologyquery.PreparedQuery) (ontologyquery.Result, error) {
+			deps := ontologyquery.Deps{VaultDef: obsidian.VaultDefinition{Root: root}, NoteReader: &obsidian.Note{}, Store: store}
+			return ontologyquery.ExecutePrepared(ctx, deps, schema, execSchema, prepared), nil
+		},
+	}
+	want := `"groupCounts":{"total":3,"groups":[{"values":[["risk"]],"count":2},{"values":[["decision"]],"count":1}],"truncated":false}`
+	run, validation, err := service.Run(context.Background(), "", "kinds", nil, nil)
+	require.NoError(t, err)
+	require.Nil(t, validation)
+	encoded, err := json.Marshal(run)
+	require.NoError(t, err)
+	require.Contains(t, string(encoded), want)
+
+	outcome := (CodeModeQueryRecipeService{Recipes: service}).Call(context.Background(), map[string]any{"action": "run", "id": "kinds"})
+	require.True(t, outcome.OK)
+	encoded, err = json.Marshal(outcome.Payload)
+	require.NoError(t, err)
+	require.Contains(t, string(encoded), want)
 }

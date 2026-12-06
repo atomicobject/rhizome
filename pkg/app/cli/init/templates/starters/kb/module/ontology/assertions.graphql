@@ -94,6 +94,8 @@ type Assertion implements KbEvidence & KbEndpoint @node(paths: ["assertions/**/*
   connectionsSection: AssertionConnections @contains(level: H2, heading: "Connections")
   """Every outgoing assertion link to a concept, without inventing a primary concept."""
   concepts: [Concept!] @neighbors(direction: OUTBOUND, type: "Concept")
+  """Concepts this assertion is a member of: the concepts it links or that link it (SPEC-0135 D1). Count members per concept with groupCounts."""
+  memberConcepts: [Concept!] @neighbors(direction: BOTH, type: "Concept")
   """Incoming authored supports declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
   supportedBy: [AssertionConnections!] @reverse(field: "supports")
   """Incoming authored refines declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""

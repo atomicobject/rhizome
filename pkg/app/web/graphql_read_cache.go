@@ -20,7 +20,7 @@ import (
 // Typed roots (ExecutableSchema.RootTypes) are covered too.
 var graphQLCoveredRoots = map[string]bool{
 	"node": true, "nodes": true, "note": true, "notes": true,
-	"resolve": true, "validation": true, "ontology": true,
+	"resolve": true, "validation": true, "ontology": true, "groupCounts": true,
 }
 
 // GraphQL roots that read state outside the generation and are never cached:
@@ -275,6 +275,8 @@ var graphQLIndexFields = graphQLFieldKeys(map[string][]string{
 	"NoteConnection":    {"nodes", "pageInfo", "warnings"},
 	"PageInfo":          {"maxFirst", "queryShapeVersion", "requestedFirst", "returnedCount", "truncated"},
 	"RuntimeWarning":    {"code", "message", "path"},
+	"GroupCountResult":  {"groups", "total", "truncated"},
+	"GroupCount":        {"count", "values"},
 })
 
 var graphQLNoteFileFields = graphQLFieldKeys(map[string][]string{
