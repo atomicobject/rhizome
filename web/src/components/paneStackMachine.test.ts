@@ -19,9 +19,13 @@ import {
 // Walks every state the pane stack reaches in one note tab on note N with
 // sections S and T, as PaneStack.tla does, and checks the model's rules on each
 // step. Reads settle in any order. No DOM, no network. The tab opens N by its
-// own path or by a spelling the server answers with that path.
+// own path or by a spelling the server answers with that path, and a node it
+// shows can move to another file while the tab keeps its path.
 
 const NOTE = "notes/a.md";
+
+// Where a node moves to; the server answers what is asked for at either path.
+const MOVED = "notes/b.md";
 
 const TAB_PATHS = [NOTE, "notes/A.md"];
 
@@ -34,18 +38,20 @@ function locator(tab: string, node: Node): string {
   return node === "N" ? tab : `${tab}#${node.toLowerCase()}`;
 }
 
-function workspaceFor(node: Node): NodeWorkspace {
-  const ref = locator(NOTE, node);
+type Path = typeof NOTE | typeof MOVED;
+
+function workspaceFor(node: Node, path: Path): NodeWorkspace {
+  const ref = locator(path, node);
   const fragment = node === "N" ? null : node.toLowerCase();
   const kind = fragment ? "SECTION" : "NOTE";
 
   return nodeWorkspaceFromPublicGraphQL(
     {
       node: {
-        ref: { ref, kind, notePath: NOTE, path: NOTE, fragment, nodeId: null },
+        ref: { ref, kind, notePath: path, path, fragment, nodeId: null },
         nodeId: ref,
         nodeKind: kind,
-        path: NOTE,
+        path,
         title: ref,
         content: "",
         locator: { sourceLocator: ref, status: "linkable", exists: true, requiresFix: false },
@@ -55,17 +61,27 @@ function workspaceFor(node: Node): NodeWorkspace {
   );
 }
 
-const WORKSPACES: Record<Node, NodeWorkspace> = {
-  N: workspaceFor("N"),
-  S: workspaceFor("S"),
-  T: workspaceFor("T"),
+const workspacesAt = (path: Path): Record<Node, NodeWorkspace> => ({
+  N: workspaceFor("N", path),
+  S: workspaceFor("S", path),
+  T: workspaceFor("T", path),
+});
+
+const WORKSPACES: Record<Path, Record<Node, NodeWorkspace>> = {
+  [NOTE]: workspacesAt(NOTE),
+  [MOVED]: workspacesAt(MOVED),
 };
 
 /** The ref a node event carries, built apart from the workspace the pane holds. */
-function eventRef(node: Node): NodeRef {
+function eventRef(node: Node, path: Path): NodeRef {
   return node === "N"
-    ? { notePath: NOTE, kind: "NOTE" }
-    : { notePath: NOTE, fragment: node.toLowerCase(), kind: "SECTION" };
+    ? { notePath: path, kind: "NOTE" }
+    : { notePath: path, fragment: node.toLowerCase(), kind: "SECTION" };
+}
+
+/** The path the server answers a target with: the note's own spelling of it. */
+function pathOf(target: Target): Path {
+  return (isString(target) ? target.split("#")[0] : target.notePath) === MOVED ? MOVED : NOTE;
 }
 
 /** The checker's own reading of which node a target names, apart from the machine's matcher. */
@@ -74,7 +90,7 @@ function nodeNamed(target: Target): Node {
     ? target.split("#")
     : [target.notePath, target.fragment];
 
-  if (!TAB_PATHS.includes(path)) {
+  if (!TAB_PATHS.includes(path) && path !== MOVED) {
     throw new Error(`target outside the note: ${JSON.stringify(target)}`);
   }
 
@@ -104,8 +120,8 @@ function editSession(sessionId: string, touchedPaths: string[], workspaces: Node
 // session returned and the sections re-read quietly. A save then returns S, so
 // S takes that and the others re-read.
 const SESSIONS = {
-  committed: { session: null, saved: [WORKSPACES.S] },
-  staged: { session: editSession("staged", [NOTE], [WORKSPACES.N]), saved: [] },
+  committed: { session: null, saved: [WORKSPACES[NOTE].S] },
+  staged: { session: editSession("staged", [NOTE], [WORKSPACES[NOTE].N]), saved: [] },
 } satisfies Record<string, { session: Session; saved: NodeWorkspace[] }>;
 
 // With one pane per node the stack never exceeds three panes, so the walk is
@@ -117,12 +133,16 @@ type World = {
   // The path the tab opened with.
   readonly tab: string;
   readonly state: State;
-  // The node each live read asks for. The runner aborts a cancelled read and
-  // never reports it, so it leaves this map at once.
-  readonly reads: ReadonlyMap<ReadId, Node>;
+  // The workspace each live read answers with. The runner aborts a cancelled
+  // read and never reports it, so it leaves this map at once.
+  readonly reads: ReadonlyMap<ReadId, NodeWorkspace>;
   readonly session: string;
   // The last read cancelled on the way here, which must stay ignored.
   readonly cancelled: ReadId | null;
+  // By pane id, the ref of the last content the pane showed, moved wherever a
+  // node event said it went. The checker keeps it apart from the machine.
+  readonly shown: ReadonlyMap<string, NodeRef>;
+  readonly moved: boolean;
 };
 
 class RuleBroken extends Error {}
@@ -131,9 +151,14 @@ function rule(name: string, holds: boolean, detail = "") {
   if (!holds) throw new RuleBroken(`${name}${detail ? `: ${detail}` : ""}`);
 }
 
+function spelling(target: Target): string {
+  return JSON.stringify(target);
+}
+
 function apply(world: World, event: Event): World {
   const [state, commands] = step(world.state, event);
   const reads = new Map(world.reads);
+  const shown = new Map(world.shown);
   let { cancelled } = world;
 
   if (event.type === "readSucceeded" || event.type === "readFailed") reads.delete(event.read);
@@ -141,11 +166,57 @@ function apply(world: World, event: Event): World {
   for (const command of commands) {
     if (command.type === "read") {
       rule("FreshReadIds", command.read >= world.state.nextRead, `read ${command.read} reused`);
-      reads.set(command.read, nodeNamed(command.target));
+      reads.set(command.read, WORKSPACES[pathOf(command.target)][nodeNamed(command.target)]);
     } else {
       rule("CancelOnlyLiveReads", reads.delete(command.read), `cancel ${command.read}`);
       cancelled = command.read;
     }
+  }
+
+  // A pane that re-reads its node, for Retry, a resumed read or a refresh, asks
+  // for the content it last showed, wherever that moved, or for its target
+  // until it shows any. Only a node event's own read asks for the event's ref.
+  if (event.type !== "nodeChanged") {
+    for (const command of commands) {
+      if (command.type !== "read") continue;
+
+      const pane = state.panes.find((candidate) => liveRead(candidate.view)?.id === command.read);
+      const before = pane && world.state.panes.find((candidate) => candidate.id === pane.id);
+
+      if (!pane || !before) continue;
+
+      const want = world.shown.get(pane.id) ?? before.target;
+
+      rule(
+        "ReadsShownNode",
+        spelling(command.target) === spelling(want),
+        `${pane.id} read ${spelling(command.target)}, last showed ${spelling(want)}`,
+      );
+    }
+  }
+
+  // A node event that names where the node went moves every pane showing it.
+  if (event.type === "nodeChanged" && event.canonicalRef) {
+    for (const pane of world.state.panes) {
+      const ref = workspaceOf(pane.view)?.node.ref;
+
+      if (ref && spelling(eventRef(nodeNamed(ref), pathOf(ref))) === spelling(event.ref)) {
+        shown.set(pane.id, event.canonicalRef);
+      }
+    }
+  }
+
+  for (const pane of state.panes) {
+    const workspace = workspaceOf(pane.view);
+    const before = world.state.panes.find((candidate) => candidate.id === pane.id);
+
+    if (workspace && (!before || workspaceOf(before.view) !== workspace)) {
+      shown.set(pane.id, workspace.node.ref);
+    }
+  }
+
+  for (const id of shown.keys()) {
+    if (!state.panes.some((pane) => pane.id === id)) shown.delete(id);
   }
 
   // Coming back to a tab sends its path again; that must not reopen it.
@@ -155,7 +226,16 @@ function apply(world: World, event: Event): World {
 
   const session = event.type === "sessionChanged" ? event.fingerprint : world.session;
 
-  return { tab: world.tab, state, reads, session, cancelled };
+  const moved = world.moved || (event.type === "nodeChanged" && Boolean(event.canonicalRef));
+
+  return { tab: world.tab, state, reads, session, cancelled, shown, moved };
+}
+
+// One node, the note or section S, moves once, in the tab opened by the note's
+// own path. T moves the way S does and a respelled tab matches the way the
+// note's own path does, so leaving them out keeps the walk small.
+function movable(world: World, ref: NodeRef): boolean {
+  return !world.moved && world.tab === NOTE && ref.fragment !== "t";
 }
 
 function enabled(world: World): Event[] {
@@ -174,26 +254,28 @@ function enabled(world: World): Event[] {
     if (url?.want !== want) events.push({ type: "urlChanged", want });
   }
 
-  for (const [read, node] of world.reads) {
+  for (const [read, workspace] of world.reads) {
     events.push(
-      { type: "readSucceeded", read, workspace: WORKSPACES[node] },
+      { type: "readSucceeded", read, workspace },
       { type: "readFailed", read, error: "read failed" },
     );
   }
 
-  const shown = new Set(
+  const shown = new Map(
     panes.flatMap((pane) => {
       const ref = workspaceOf(pane.view)?.node.ref;
 
-      return ref ? [nodeNamed(ref)] : [];
+      return ref ? [[spelling(ref), eventRef(nodeNamed(ref), pathOf(ref))] as const] : [];
     }),
   );
 
-  for (const node of shown) {
-    events.push(
-      { type: "nodeChanged", ref: eventRef(node) },
-      { type: "nodeDeleted", ref: eventRef(node) },
-    );
+  for (const ref of shown.values()) {
+    events.push({ type: "nodeChanged", ref }, { type: "nodeDeleted", ref });
+
+    // The node moves to another file.
+    if (movable(world, ref)) {
+      events.push({ type: "nodeChanged", ref, canonicalRef: { ...ref, notePath: MOVED } });
+    }
   }
 
   for (const [name, { session, saved }] of Object.entries(SESSIONS)) {
@@ -214,7 +296,7 @@ function enabled(world: World): Event[] {
 }
 
 /** Every rule the world breaks, as "Rule: detail". */
-function brokenRules({ state, reads, cancelled }: World): string[] {
+function brokenRules({ tab, state, reads, cancelled }: World): string[] {
   const { panes, url } = state;
   const broken: string[] = [];
   const nodes = panes.map((pane) => nodeNamed(pane.target));
@@ -262,7 +344,7 @@ function brokenRules({ state, reads, cancelled }: World): string[] {
   // A read no pane owns, cancelled or never started, changes nothing when it settles.
   for (const read of [cancelled ?? 0, 0]) {
     for (const settled of [
-      { type: "readSucceeded", read, workspace: WORKSPACES.S },
+      { type: "readSucceeded", read, workspace: WORKSPACES[NOTE].S },
       { type: "readFailed", read, error: "late" },
     ] satisfies Event[]) {
       const [next, commands] = step(state, settled);
@@ -289,6 +371,21 @@ function brokenRules({ state, reads, cancelled }: World): string[] {
         `URL names ${want}, top is ${JSON.stringify(top.target)}`,
       );
     }
+
+    // Following the URL it already follows again, as Back and Forward or a
+    // returning tab do, changes nothing, even after the nodes it shows moved.
+    if (url.followed) {
+      const [again, commands] = step(
+        { ...state, url: null },
+        { type: "urlChanged", want: url.want },
+      );
+
+      check(
+        "RefollowKeepsStack",
+        again.panes === panes && commands.length === 0,
+        `${url.want ?? "(bare note)"} in tab ${tab}`,
+      );
+    }
   }
 
   check("NoDuplicatePanes", new Set(nodes).size === nodes.length, nodes.join(" › "));
@@ -298,23 +395,26 @@ function brokenRules({ state, reads, cancelled }: World): string[] {
 
 // Pane and read ids only need to be distinct, so states that differ only in
 // their numbering behave the same and share a key.
-function key({ tab, state, reads, session }: World): string {
+function key({ tab, state, reads, session, shown, moved }: World): string {
   const order = [...reads.keys()].sort((left, right) => left - right);
 
-  const panes = state.panes.map(({ target, view }) => {
+  const panes = state.panes.map(({ id, target, node, view }) => {
     const read = liveRead(view);
-    const workspace = workspaceOf(view);
 
     return [
       target,
+      node,
+      shown.get(id) ?? null,
       view.status,
-      workspace && nodeNamed(workspace.node.ref),
+      workspaceOf(view)?.node.ref ?? null,
       read && order.indexOf(read.id),
       read?.stale,
     ];
   });
 
-  return JSON.stringify([tab, panes, state.url, session, order.map((id) => reads.get(id))]);
+  const answers = order.map((id) => reads.get(id)?.node.ref);
+
+  return JSON.stringify([tab, moved, panes, state.url, session, answers]);
 }
 
 function label(event: Event): string {
@@ -323,6 +423,9 @@ function label(event: Event): string {
     case "readFailed":
       return `${event.type} read ${event.read}`;
     case "nodeChanged":
+      return event.canonicalRef
+        ? `nodeChanged ${nodeNamed(event.ref)} moved to ${event.canonicalRef.notePath}`
+        : `nodeChanged ${nodeNamed(event.ref)}`;
     case "nodeDeleted":
       return `${event.type} ${nodeNamed(event.ref)}`;
     case "urlChanged":
@@ -348,6 +451,8 @@ function features({ tab, state, cancelled }: World): string[] {
     if (read && pane.view.status !== "loading") seen.push("quiet reread");
 
     if (pane.view.status === "loading" && pane.view.workspace) seen.push("refresh keeps content");
+
+    if (pathOf(pane.node) === MOVED) seen.push("moved");
   }
 
   if (cancelled !== null) seen.push("read cancelled");
@@ -371,6 +476,8 @@ function explore(): Explored {
       reads: new Map(),
       session: "",
       cancelled: null,
+      shown: new Map(),
+      moved: false,
     };
 
     const open: Event = { type: "opened", target: tab };
@@ -440,15 +547,17 @@ function explore(): Explored {
 }
 
 describe("pane stack machine", () => {
+  // About 45,000 states: a few seconds on a laptop.
   it("keeps every rule in every reachable state", () => {
     const { states, broken, seen } = explore();
 
     expect(broken).toBeNull();
-    expect(states).toBeGreaterThan(9_000);
+    expect(states).toBeGreaterThan(40_000);
     expect([...seen].sort()).toEqual([
       "deleted",
       "failed",
       "loading",
+      "moved",
       "quiet reread",
       "read cancelled",
       "refresh keeps content",
@@ -457,5 +566,5 @@ describe("pane stack machine", () => {
       "stale read",
       "three panes",
     ]);
-  });
+  }, 30_000);
 });

@@ -632,6 +632,88 @@ describe("usePaneStack", () => {
     );
   });
 
+  it("goes back to a section that moved on disk instead of pushing it again", async () => {
+    serveWorkspaces();
+    const { result } = renderHook(() => usePaneStack());
+    const s: NodeRef = { notePath: "notes/a.md", fragment: "s", kind: "SECTION" };
+
+    await act(async () => {
+      await result.current.openRootPane("notes/a.md");
+    });
+    act(() => result.current.followUrl("notes/a.md#s"));
+    act(() => result.current.followUrl("notes/a.md#t"));
+    await waitFor(() => expect(result.current.paneStack[2]?.workspace).toBeTruthy());
+    // Section s moves to notes/b.md, and its pane reads it there.
+    act(() => sources.latest().emitJSON(movedEvent(s, { ...s, notePath: "notes/b.md" })));
+    await waitFor(() =>
+      expect(result.current.paneStack[1]?.workspace?.node.notePath).toBe("notes/b.md"),
+    );
+
+    // Back: the URL still names the section where the tab first found it.
+    act(() => result.current.followUrl("notes/a.md#s"));
+
+    expect(result.current.paneStack.map((pane) => pane.path)).toEqual(["notes/a.md", "notes/b.md"]);
+    expect(readCount()).toBe(4);
+  });
+
+  it("retries a deleted item at the item it last showed after a refresh renumbered it", async () => {
+    // The structural fingerprint finds the item wherever it is numbered now.
+    const reply = (fragment: string, structural: string): NodeDetailReply => {
+      const node = publicNode(`notes/a.md#${fragment}`);
+
+      return { data: { node: { ...node, ref: { ...node.ref, structural } } } };
+    };
+
+    let renumbered = false;
+    http.onGraphQL("PublicNodeDetail", (request) => {
+      const ref = requestedRef(request);
+
+      if (ref === "notes/a.md#struct:fp-item") return jsonReply(reply("item-42", "fp-item"));
+
+      // After the renumber, #item-10 names a different item.
+      if (ref === "notes/a.md#item-10") {
+        return jsonReply(reply("item-10", renumbered ? "fp-other" : "fp-item"));
+      }
+
+      return jsonReply(nodeDetailReply(ref));
+    });
+    const { result } = renderHook(() => usePaneStack());
+    const shown = (): NodeRef | undefined => result.current.paneStack[1]?.resolvedRef;
+
+    const item: NodeRef = {
+      notePath: "notes/a.md",
+      fragment: "item-10",
+      kind: "SECTION",
+      structuralFingerprint: "fp-item",
+    };
+
+    await act(async () => {
+      await result.current.openRootPane("notes/a.md");
+    });
+    act(() => result.current.followUrl("notes/a.md#item-10"));
+    await waitFor(() => expect(shown()?.structuralFingerprint).toBe("fp-item"));
+
+    // Item 10 becomes item 42; the refresh finds it by its fingerprint.
+    renumbered = true;
+    act(() => sources.latest().emitJSON(nodeChangedEvent(item)));
+    await waitFor(() => expect(shown()?.fragment).toBe("item-42"));
+
+    act(() => {
+      sources
+        .latest()
+        .emitJSON({ id: "deleted", kind: "node.deleted", ref: { ...item, fragment: "item-42" } });
+    });
+    const pane = result.current.paneStack[1];
+    expect(pane?.error).toBeTruthy();
+    act(() => result.current.retryPane(pane?.id ?? ""));
+    await waitFor(() => expect(shown()?.fragment).toBe("item-42"));
+
+    expect(requestedRef(workspaceReads()[workspaceReads().length - 1])).toBe(
+      "notes/a.md#struct:fp-item",
+    );
+    expect(shown()?.structuralFingerprint).toBe("fp-item");
+  });
+
   it("aborts obsolete requests on close and unmount", async () => {
     serveWorkspaces();
     deferWorkspace("notes/replaced.md");

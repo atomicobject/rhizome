@@ -25,6 +25,7 @@ const names = {
   IndexAdvances: "the index advances",
   IndexRetries: "the index retries a failed pane",
   SessionChanges: "the edit session changes",
+  NodeMoves: "the node moves to another file",
 };
 export const step = (action, from, to) => {
   if (action === "UrlChanges") return to.url === "N" ? "you go back to the bare note" : `you go to #${to.url}`;

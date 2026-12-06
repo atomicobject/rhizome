@@ -14,10 +14,15 @@ import { NoteTab } from "./NoteTab";
 
 const NOTE = "notes/a.md";
 
+// Where the note lives after it moves on disk.
+const MOVED = "notes/b.md";
+
+// The server answers any spelling of the note with its path, or MOVED once moved.
 function nodeReply(locator: string): PublicGraphQLResult<PublicNodeDetailData> {
   const fragment = locator.split("#")[1] ?? "";
   const kind = fragment ? "SECTION" : "NOTE";
-  const ref = { ref: locator, kind, notePath: NOTE, path: NOTE, fragment: fragment || null };
+  const notePath = locator.startsWith(MOVED) ? MOVED : NOTE;
+  const ref = { ref: locator, kind, notePath, path: notePath, fragment: fragment || null };
   const title = fragment ? `Section ${fragment.toUpperCase()}` : "Alpha";
   const content = `${title} body`;
 
@@ -25,9 +30,9 @@ function nodeReply(locator: string): PublicGraphQLResult<PublicNodeDetailData> {
     data: {
       node: {
         ref,
-        nodeId: fragment ? locator : `note:${NOTE}`,
+        nodeId: fragment ? locator : `note:${notePath}`,
         nodeKind: kind,
-        path: NOTE,
+        path: notePath,
         title,
         resolvedType: fragment ? "_FallbackSection" : "_FallbackNote",
         content,
@@ -214,6 +219,32 @@ describe("usePaneStack model bug paths", () => {
 
     expect(reads).toHaveLength(4);
     expect(screen.getByRole("button", { name: "Section S" })).toBeInTheDocument();
+  });
+
+  // A node event says the note moved. The tab keeps the path it opened with,
+  // and coming back to it used to reopen that path and drop the panes above.
+  it("keeps the panes of a tab whose note moved on disk when you come back to it", async () => {
+    const reads = serveNote();
+    const view = render(<Tab anchor={null} />);
+    await screen.findByText("Alpha body");
+    view.rerender(<Tab anchor="s" />);
+    await screen.findByText("Section S body");
+    // The note moves to notes/b.md and the root reads it there.
+    act(() =>
+      sources.latest().emitJSON({
+        ...nodeEvent("node.changed"),
+        canonicalRef: { kind: "NOTE", notePath: MOVED },
+      }),
+    );
+    await waitFor(() => expect(reads).toHaveLength(3));
+    await act(async () => {});
+    // You switch to another tab and back.
+    view.rerender(<Tab anchor="s" active={false} />);
+    view.rerender(<Tab anchor="s" />);
+    await act(async () => {});
+
+    expect(reads).toEqual([NOTE, `${NOTE}#s`, MOVED]);
+    expect(screen.getByText("Section S body")).toBeInTheDocument();
   });
 
   // StrictMode tears effects down once and sets them up again. The teardown
