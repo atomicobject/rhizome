@@ -115,7 +115,11 @@ export function VaultInvalidationBridge() {
             if (query.state.data !== undefined) continue;
 
             const refetch = () =>
-              queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true });
+              queryClient.invalidateQueries(
+                { queryKey: query.queryKey, exact: true },
+                // Two reconnects during one read share the replacement read.
+                { cancelRefetch: false },
+              );
 
             void query.promise?.then(refetch, refetch);
           }
