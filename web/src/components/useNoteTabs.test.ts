@@ -959,7 +959,8 @@ describe("useNoteTabs", () => {
     expect(setItem).not.toHaveBeenCalled();
 
     rerender({ vault: "vault-a" });
-    await waitFor(() => expect(notePaths(result.current.tabs)).toEqual(["early.md", "stored.md"]));
+    // Restored tabs come first; a tab opened while the vault loaded follows, as an open would add it.
+    await waitFor(() => expect(notePaths(result.current.tabs)).toEqual(["stored.md", "early.md"]));
   });
 
   it("keeps stored order and live titles when metadata arrives before vault hydration", async () => {
@@ -1013,13 +1014,13 @@ describe("useNoteTabs", () => {
     act(() => result.current.open("early-opened.md", { mode: "activate" }));
     rerender({ vault: "vault-a" });
     await waitFor(() =>
-      expect(notePaths(result.current.tabs)).toEqual(["early.md", "early-opened.md", "stored.md"]),
+      expect(notePaths(result.current.tabs)).toEqual(["stored.md", "early.md", "early-opened.md"]),
     );
     act(() => result.current.open("another.md"));
     expect(notePaths(result.current.tabs)).toEqual([
+      "stored.md",
       "early.md",
       "early-opened.md",
-      "stored.md",
       "another.md",
     ]);
   });
