@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { publicWorkspaceRef } from "../api/client";
 import { nodeWorkspaceFromPublicGraphQL } from "../api/nodeWorkspaceAdapter";
 import { isString } from "../api/parse";
 import type { NodeRef, NodeWorkspace, OntologyEditSessionResponse } from "../api/types";
@@ -23,7 +24,8 @@ import {
 // own path or by a spelling the server answers with that path, and a node it
 // shows can move to another file while the tab keeps its path. When S moves,
 // another section takes its old locator, so a URL naming that locator names
-// the new section, not S.
+// the new section, not S. An edit can instead give T a block id: T then reads
+// as #^t while #t still names it, so T is respelled, not moved.
 
 const NOTE = "notes/a.md";
 
@@ -43,9 +45,13 @@ function locator(tab: string, node: Node): string {
 
 type Path = typeof NOTE | typeof MOVED;
 
-function workspaceFor(node: Node, path: Path, title = locator(path, node)): NodeWorkspace {
-  const ref = locator(path, node);
-  const fragment = node === "N" ? null : node.toLowerCase();
+function workspaceFor(
+  node: Node,
+  path: Path,
+  title = locator(path, node),
+  fragment = node === "N" ? null : node.toLowerCase(),
+): NodeWorkspace {
+  const ref = fragment ? `${path}#${fragment}` : path;
   const kind = fragment ? "SECTION" : "NOTE";
 
   return nodeWorkspaceFromPublicGraphQL(
@@ -79,11 +85,12 @@ const WORKSPACES: Record<Path, Record<Node, NodeWorkspace>> = {
 // Refs carry no node id, so only the panes' own record tells the two apart.
 const REUSED = workspaceFor("S", NOTE, "another section");
 
+// T once an edit gave it the block id ^t: the same node, read as #^t.
+const BLOCK_T = workspaceFor("T", NOTE, `${NOTE}#^t`, "^t");
+
 /** The ref a node event carries, built apart from the workspace the pane holds. */
-function eventRef(node: Node, path: Path): NodeRef {
-  return node === "N"
-    ? { notePath: path, kind: "NOTE" }
-    : { notePath: path, fragment: node.toLowerCase(), kind: "SECTION" };
+function eventRef({ notePath, fragment }: NodeRef): NodeRef {
+  return fragment ? { notePath, fragment, kind: "SECTION" } : { notePath, kind: "NOTE" };
 }
 
 /** The path the server answers a target with: the note's own spelling of it. */
@@ -102,6 +109,8 @@ function nodeNamed(target: Target): Node {
   }
 
   if (!fragment) return "N";
+
+  if (fragment === "^t") return "T";
 
   const node = NODES.find((candidate) => candidate.toLowerCase() === fragment);
 
@@ -156,13 +165,23 @@ type World = {
   readonly shown: ReadonlyMap<string, NodeRef>;
   // The node that moved to MOVED, if one has.
   readonly moved: Node | null;
+  // T has the block id ^t.
+  readonly respelled: boolean;
 };
 
-/** What the server answers for `target`. Once S moved away, another section holds its old locator. */
+// The server gives T a block id. Not a machine event: only later reads see it.
+type Step = Event | { readonly type: "blockIdGiven" };
+
+/**
+ * What the server answers for `target`. Once S moved away, another section
+ * holds its old locator; once T has a block id, any spelling of T reads it.
+ */
 function answer(world: World, target: Target): NodeWorkspace {
-  return world.moved === "S" && place(target) === place(locator(NOTE, "S"))
-    ? REUSED
-    : WORKSPACES[pathOf(target)][nodeNamed(target)];
+  if (world.moved === "S" && place(target) === place(locator(NOTE, "S"))) return REUSED;
+
+  if (world.respelled && place(target) === place(locator(NOTE, "T"))) return BLOCK_T;
+
+  return WORKSPACES[pathOf(target)][nodeNamed(target)];
 }
 
 /** Where a pane's node is now, as the checker followed it: what it last showed, or its target. */
@@ -198,7 +217,9 @@ function spelling(target: Target): string {
   return JSON.stringify(target);
 }
 
-function apply(world: World, event: Event): World {
+function apply(world: World, event: Step): World {
+  if (event.type === "blockIdGiven") return { ...world, respelled: true };
+
   const [state, commands] = step(world.state, event);
   const reads = new Map(world.reads);
   const shown = new Map(world.shown);
@@ -243,7 +264,7 @@ function apply(world: World, event: Event): World {
     for (const pane of world.state.panes) {
       const ref = workspaceOf(pane.view)?.node.ref;
 
-      if (ref && spelling(eventRef(nodeNamed(ref), pathOf(ref))) === spelling(event.ref)) {
+      if (ref && spelling(eventRef(ref)) === spelling(event.ref)) {
         shown.set(pane.id, event.canonicalRef);
       }
     }
@@ -280,20 +301,21 @@ function apply(world: World, event: Event): World {
     world.moved ??
     (event.type === "nodeChanged" && event.canonicalRef ? nodeNamed(event.ref) : null);
 
-  return { tab: world.tab, state, reads, session, cancelled, shown, moved };
+  return { ...world, state, reads, session, cancelled, shown, moved };
 }
 
-// One node, the note or section S, moves once, in the tab opened by the note's
-// own path. T moves the way S does and a respelled tab matches the way the
-// note's own path does, so leaving them out keeps the walk small.
-function movable(world: World, ref: NodeRef): boolean {
-  return world.moved === null && world.tab === NOTE && ref.fragment !== "t";
+// One edit happens per walk, in the tab opened by the note's own path: the
+// note or section S moves, or T gets a block id. T moves the way S does and a
+// respelled tab matches the way the note's own path does, so leaving them out
+// keeps the walk small.
+function editable(world: World): boolean {
+  return world.moved === null && !world.respelled && world.tab === NOTE;
 }
 
-function enabled(world: World): Event[] {
+function enabled(world: World): Step[] {
   const { panes, url } = world.state;
 
-  const events: Event[] = [
+  const events: Step[] = [
     { type: "opened", target: world.tab },
     { type: "indexAdvanced" },
     { type: "noteFilesChanged", paths: [NOTE] },
@@ -302,7 +324,14 @@ function enabled(world: World): Event[] {
   // React tore the runner's effects down and set them up again.
   if (world.reads.size > 0) events.push({ type: "resumed" });
 
-  for (const want of [null, locator(world.tab, "S"), locator(world.tab, "T")]) {
+  const wants = [null, locator(world.tab, "S"), locator(world.tab, "T")];
+
+  // The address follows T to its block id while a pane shows it there. A link
+  // to #^t could also push a pane while a stale copy of T is on the stack,
+  // which no reader of the URL alone can tell apart.
+  if (panes.some((pane) => workspaceOf(pane.view) === BLOCK_T)) wants.push(`${world.tab}#^t`);
+
+  for (const want of wants) {
     if (url?.want !== want) events.push({ type: "urlChanged", want });
   }
 
@@ -317,7 +346,7 @@ function enabled(world: World): Event[] {
     panes.flatMap((pane) => {
       const ref = workspaceOf(pane.view)?.node.ref;
 
-      return ref ? [[spelling(ref), eventRef(nodeNamed(ref), pathOf(ref))] as const] : [];
+      return ref ? [[spelling(ref), eventRef(ref)] as const] : [];
     }),
   );
 
@@ -325,10 +354,12 @@ function enabled(world: World): Event[] {
     events.push({ type: "nodeChanged", ref }, { type: "nodeDeleted", ref });
 
     // The node moves to another file.
-    if (movable(world, ref)) {
+    if (editable(world) && ref.fragment !== "t") {
       events.push({ type: "nodeChanged", ref, canonicalRef: { ...ref, notePath: MOVED } });
     }
   }
+
+  if (editable(world)) events.push({ type: "blockIdGiven" });
 
   for (const [name, { session, saved }] of Object.entries(SESSIONS)) {
     if (name !== world.session) {
@@ -425,6 +456,27 @@ function brokenRules({ tab, state, reads, cancelled, shown }: World): string[] {
     // Once it follows the URL, or while a pane on the stack already serves it,
     // the top pane is the one the URL names. A pane on the stack needs no
     // root content to return to.
+    // NoteTab writes the top pane's node's own spelling over the URL that
+    // names the pane, so the address follows an edit that respells the node.
+    const view = paneState(top);
+
+    if (
+      url.followed &&
+      url.want !== null &&
+      view.resolvedRef &&
+      !view.loading &&
+      !view.error &&
+      place(url.want) === places.at(-1)
+    ) {
+      const want = publicWorkspaceRef(url.want);
+
+      check(
+        "AddressFollowsNode",
+        view.requestedRef === want || publicWorkspaceRef(view.resolvedRef) === want,
+        `${want} in tab ${tab} names ${top.id}, which is ${view.requestedRef}`,
+      );
+    }
+
     if (url.followed || url.want === null || places.includes(place(url.want))) {
       check(
         "TopMatchesUrl",
@@ -463,7 +515,7 @@ function brokenRules({ tab, state, reads, cancelled, shown }: World): string[] {
 
 // Pane and read ids only need to be distinct, so states that differ only in
 // their numbering behave the same and share a key.
-function key({ tab, state, reads, session, shown, moved }: World): string {
+function key({ tab, state, reads, session, shown, moved, respelled }: World): string {
   const order = [...reads.keys()].sort((left, right) => left - right);
 
   // Titles tell the reused locator's section from S, whose ref it shares.
@@ -479,15 +531,16 @@ function key({ tab, state, reads, session, shown, moved }: World): string {
       workspaceOf(view)?.content.title ?? null,
       read && order.indexOf(read.id),
       read?.stale,
+      read && spelling(read.target),
     ];
   });
 
   const answers = order.map((id) => reads.get(id)?.content.title);
 
-  return JSON.stringify([tab, moved, panes, state.url, session, answers]);
+  return JSON.stringify([tab, moved, respelled, panes, state.url, session, answers]);
 }
 
-function label(event: Event): string {
+function label(event: Step): string {
   switch (event.type) {
     case "readSucceeded":
     case "readFailed":
@@ -502,6 +555,8 @@ function label(event: Event): string {
       return `urlChanged ${event.want ?? "(bare note)"}`;
     case "sessionChanged":
       return `sessionChanged ${event.fingerprint}`;
+    case "blockIdGiven":
+      return "T gets block id ^t";
     default:
       return event.type;
   }
@@ -531,6 +586,10 @@ function features({ tab, state, cancelled, shown }: World): string[] {
     if (pathOf(pane.node) === MOVED) seen.push("moved");
 
     if (workspaceOf(pane.view) === REUSED) seen.push("reused locator shown");
+
+    if (workspaceOf(pane.view) === BLOCK_T) {
+      seen.push(pane === state.panes.at(-1) ? "block id on top" : "block id under top");
+    }
   }
 
   if (cancelled !== null) seen.push("read cancelled");
@@ -543,7 +602,7 @@ function features({ tab, state, cancelled, shown }: World): string[] {
 type Explored = { states: number; broken: string | null; seen: Set<string> };
 
 function explore(): Explored {
-  const parents = new Map<string, { from: string; event: Event } | null>();
+  const parents = new Map<string, { from: string; event: Step } | null>();
   const seen = new Set<string>();
   const queue: World[] = [];
 
@@ -556,6 +615,7 @@ function explore(): Explored {
       cancelled: null,
       shown: new Map(),
       moved: null,
+      respelled: false,
     };
 
     const open: Event = { type: "opened", target: tab };
@@ -581,7 +641,7 @@ function explore(): Explored {
     }
   }
 
-  const broken = (rules: string, at: string, last?: Event): Explored => {
+  const broken = (rules: string, at: string, last?: Step): Explored => {
     const steps = last ? [label(last)] : [];
 
     for (let link = parents.get(at); link; link = parents.get(link.from)) {
@@ -625,13 +685,15 @@ function explore(): Explored {
 }
 
 describe("pane stack machine", () => {
-  // About 106,000 states: under ten seconds on a laptop.
+  // About 130,000 states: about ten seconds on a laptop.
   it("keeps every rule in every reachable state", () => {
     const { states, broken, seen } = explore();
 
     expect(broken).toBeNull();
-    expect(states).toBeGreaterThan(100_000);
+    expect(states).toBeGreaterThan(120_000);
     expect([...seen].sort()).toEqual([
+      "block id on top",
+      "block id under top",
       "deleted",
       "failed",
       "loading",

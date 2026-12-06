@@ -21,8 +21,11 @@ export type ReadId = number;
 
 export type Session = OntologyEditSessionResponse | null;
 
-/** A read in flight. `stale` once the vault index advanced after it began, so a failure retries. */
-export type Read = { readonly id: ReadId; readonly stale: boolean };
+/**
+ * A read in flight and the target it asks for. `stale` once the vault index
+ * advanced after it began, so a failure retries.
+ */
+export type Read = { readonly id: ReadId; readonly stale: boolean; readonly target: Target };
 
 /**
  * What a pane shows. A spinner always has its read; a deleted node has no
@@ -52,7 +55,9 @@ export type View =
  * until it shows one. Refreshes, Retry and resumed reads ask for `node`, so a
  * renumbered or moved node keeps its identity. `moved` once the node left the
  * place its target resolved to: the target may name another node from then
- * on, so the URL finds the pane only by its node.
+ * on, so the URL finds the pane only by its node. A read of the target itself
+ * says what the target names now, so an edit that respells the node, such as
+ * giving it a block id, leaves it found by its target.
  */
 export type Pane = {
   readonly id: string;
@@ -159,13 +164,14 @@ function servingPane(panes: readonly Pane[], want: Target): number {
     : panes.findIndex((pane) => !pane.moved && sameNode(want, pane.target));
 }
 
-// The pane reads `node` from now on. Until its first answer `node` is the
-// target itself, and that answer only resolves it; a later answer or move
-// event that names another node means the node moved.
-function relocate(pane: Pane, node: NodeRef): Pane {
-  const resolved = pane.node !== pane.target;
+// The pane reads `node` from now on. An answer to the target's own spelling
+// is what the target names now. Any other answer, or a move event, that names
+// another node means the node moved away from its target.
+function relocate(pane: Pane, node: NodeRef, asked?: Target): Pane {
+  const answersTarget =
+    asked !== undefined && publicWorkspaceRef(asked) === publicWorkspaceRef(pane.target);
 
-  return { ...pane, node, moved: pane.moved || (resolved && !sameNode(node, pane.node)) };
+  return { ...pane, node, moved: !answersTarget && (pane.moved || !sameNode(node, pane.node)) };
 }
 
 function withRead(view: View, read: Read): View {
@@ -225,7 +231,7 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
   };
 
   const startRead = (target: Target, readSession: Session = session): Read => {
-    const read = { id: nextRead, stale: false };
+    const read = { id: nextRead, stale: false, target };
     nextRead += 1;
     commands.push({ type: "read", read: read.id, target, session: readSession });
 
@@ -257,8 +263,8 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
     };
   };
 
-  const show = (pane: Pane, workspace: NodeWorkspace): Pane => ({
-    ...relocate(pane, workspace.node.ref),
+  const show = (pane: Pane, workspace: NodeWorkspace, asked?: Target): Pane => ({
+    ...relocate(pane, workspace.node.ref, asked),
     view: { status: "shown", workspace, reread: null },
   });
 
@@ -304,9 +310,11 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
     }
 
     case "readSucceeded":
-      update((pane) =>
-        liveRead(pane.view)?.id === event.read ? show(pane, event.workspace) : pane,
-      );
+      update((pane) => {
+        const read = liveRead(pane.view);
+
+        return read?.id === event.read ? show(pane, event.workspace, read.target) : pane;
+      });
       break;
 
     case "readFailed":

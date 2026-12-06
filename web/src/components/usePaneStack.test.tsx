@@ -725,6 +725,87 @@ describe("usePaneStack", () => {
     },
   );
 
+  /**
+   * Item A is linked by its structural fingerprint until an edit gives it the
+   * block id ^abc. It reads as #^abc from then on, and #struct:fp-a still
+   * names it, so the edit respells the item without moving it.
+   */
+  function serveBlockIdEdit() {
+    const edit = { given: false };
+
+    const itemReply = (fragment: string, structural: string): NodeDetailReply => {
+      const node = publicNode(`notes/a.md#${fragment}`);
+
+      return { data: { node: { ...node, ref: { ...node.ref, structural } } } };
+    };
+
+    http.onGraphQL("PublicNodeDetail", (request) => {
+      const ref = requestedRef(request);
+
+      if (ref !== "notes/a.md#struct:fp-a") return jsonReply(nodeDetailReply(ref));
+
+      return jsonReply(edit.given ? itemReply("^abc", "block:abc") : itemReply("item-42", "fp-a"));
+    });
+
+    return edit;
+  }
+
+  const stagedEdit = { ...editSession("session-1"), touchedPaths: ["notes/a.md"], workspaces: [] };
+
+  it("keeps naming a pane by its locator after a staged edit gives its item a block id", async () => {
+    const edit = serveBlockIdEdit();
+
+    const { result, rerender } = renderHook(({ session }) => usePaneStack(session), {
+      initialProps: { session: noSession() },
+    });
+
+    await act(async () => {
+      await result.current.openRootPane("notes/a.md");
+    });
+    act(() => result.current.followUrl("notes/a.md#struct:fp-a"));
+    await waitFor(() =>
+      expect(shownItems(result.current.paneStack)).toEqual([undefined, "item-42"]),
+    );
+
+    edit.given = true;
+    act(() => rerender({ session: stagedEdit }));
+    await waitFor(() => expect(shownItems(result.current.paneStack)).toEqual([undefined, "^abc"]));
+
+    // NoteTab moves the address to the block id while the URL's locator names the pane.
+    expect(result.current.paneStack[1]?.requestedRef).toBe("notes/a.md#struct:fp-a");
+  });
+
+  it("goes back to an item's pane by the locator it had before a staged edit gave it a block id", async () => {
+    const edit = serveBlockIdEdit();
+
+    const { result, rerender } = renderHook(({ session }) => usePaneStack(session), {
+      initialProps: { session: noSession() },
+    });
+
+    await act(async () => {
+      await result.current.openRootPane("notes/a.md");
+    });
+    act(() => result.current.followUrl("notes/a.md#struct:fp-a"));
+    act(() => result.current.followUrl("notes/a.md#later"));
+    await waitFor(() =>
+      expect(shownItems(result.current.paneStack)).toEqual([undefined, "item-42", "later"]),
+    );
+
+    // The edit refreshes the item's pane under the top one.
+    edit.given = true;
+    act(() => rerender({ session: stagedEdit }));
+    await waitFor(() =>
+      expect(shownItems(result.current.paneStack)).toEqual([undefined, "^abc", "later"]),
+    );
+    const reads = readCount();
+
+    // You press Back to the item's old address.
+    act(() => result.current.followUrl("notes/a.md#struct:fp-a"));
+
+    expect(shownItems(result.current.paneStack)).toEqual([undefined, "^abc"]);
+    expect(readCount()).toBe(reads);
+  });
+
   // "#intro" first named the Introduction section. A new Intro section took
   // that slug, and its pane reads it; a link to #intro opens that pane.
   it("opens the pane that reads a locator over one an older alias of it opened", async () => {

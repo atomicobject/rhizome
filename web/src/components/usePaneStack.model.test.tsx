@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { isString } from "../api/parse";
 import type { PublicGraphQLResult, PublicNodeDetailData } from "../api/publicGraphQLTypes";
-import type { NodeEvent } from "../api/types";
+import type { NodeEvent, OntologyEditSessionResponse } from "../api/types";
 import { graphQLRequestBody, jsonReply, withFakeFetch } from "../test/fakeFetch";
 import { withFakeEventSource } from "../test/fakeEventSource";
 import { NoteTab } from "./NoteTab";
@@ -18,11 +18,23 @@ const NOTE = "notes/a.md";
 const MOVED = "notes/b.md";
 
 // The server answers any spelling of the note with its path, or MOVED once moved.
-function nodeReply(locator: string): PublicGraphQLResult<PublicNodeDetailData> {
+function nodeReply(
+  locator: string,
+  structural: string | null = null,
+): PublicGraphQLResult<PublicNodeDetailData> {
   const fragment = locator.split("#")[1] ?? "";
   const kind = fragment ? "SECTION" : "NOTE";
   const notePath = locator.startsWith(MOVED) ? MOVED : NOTE;
-  const ref = { ref: locator, kind, notePath, path: notePath, fragment: fragment || null };
+
+  const ref = {
+    ref: locator,
+    kind,
+    notePath,
+    path: notePath,
+    fragment: fragment || null,
+    structural,
+  };
+
   const title = fragment ? `Section ${fragment.toUpperCase()}` : "Alpha";
   const content = `${title} body`;
 
@@ -93,19 +105,21 @@ function Tab({
   active = true,
   onOpen = noop,
   onFocusedTarget,
+  editSession = null,
 }: {
   anchor: string | null;
   path?: string;
   active?: boolean;
   onOpen?: (target: string, mode: string) => void;
   onFocusedTarget?: (tabId: string, target: string, requestedTarget: string) => void;
+  editSession?: OntologyEditSessionResponse | null;
 }) {
   return (
     <NoteTab
       tab={{ id: `note:${path}`, kind: "note", path, dirty: false, fragment: anchor }}
       active={active}
       anchor={anchor}
-      editSession={null}
+      editSession={editSession}
       editing={false}
       onOpen={onOpen}
       onFocusedTarget={onFocusedTarget}
@@ -280,6 +294,49 @@ describe("usePaneStack model bug paths", () => {
 
     expect(reads.at(-1)).toBe(`${NOTE}#s`);
     expect(focused).not.toHaveBeenCalledWith(expect.anything(), `${NOTE}#u`, `${NOTE}#s`);
+  });
+
+  // Item A is linked by its structural fingerprint. A staged edit gives it a
+  // block id, and #struct:fp-a still names it, so the address moves to the
+  // block id as it did before the pane stack machine.
+  it("moves the address to the block id a staged edit gives the item it names", async () => {
+    let edited = false;
+    http.onGraphQL("PublicNodeDetail", (request) => {
+      const value = graphQLRequestBody(request).variables?.ref;
+      const locator = isString(value) ? value : "";
+
+      if (locator !== `${NOTE}#struct:fp-a`) return jsonReply(nodeReply(locator));
+
+      return jsonReply(
+        edited ? nodeReply(`${NOTE}#^abc`, "block:abc") : nodeReply(`${NOTE}#item-42`, "fp-a"),
+      );
+    });
+    const focused = vi.fn();
+    const view = render(<Tab anchor={null} onFocusedTarget={focused} />);
+    await screen.findByText("Alpha body");
+    view.rerender(<Tab anchor="struct:fp-a" onFocusedTarget={focused} />);
+    await screen.findByText("Section ITEM-42 body");
+
+    edited = true;
+    view.rerender(
+      <Tab
+        anchor="struct:fp-a"
+        onFocusedTarget={focused}
+        editSession={{
+          sessionId: "session-1",
+          status: "dirty",
+          revision: 1,
+          hasUncommittedChanges: true,
+          createdAt: "2026-12-06T00:00:00Z",
+          updatedAt: "2026-12-06T00:00:01Z",
+          touchedPaths: [NOTE],
+          workspaces: [],
+        }}
+      />,
+    );
+    await screen.findByText("Section ^ABC body");
+
+    expect(focused).toHaveBeenLastCalledWith(`note:${NOTE}`, `${NOTE}#^abc`, `${NOTE}#struct:fp-a`);
   });
 
   // A breadcrumb opens the node its pane reads. A section that moved to
