@@ -66,9 +66,14 @@ export type OpenOptions = {
 type PendingScroll = { readonly scrollTop: number; readonly identity: string };
 
 export type Vault =
-  // No vault name yet, or it was lost. Storage is untouched, and every tab
-  // that leaves the strip is recorded so its stored copy stays closed.
-  | { readonly phase: "waiting"; readonly closed: ReadonlySet<string> }
+  // No vault name yet, or it was lost. Storage is untouched. Every tab that
+  // leaves the strip is recorded so its stored copy stays closed, and every
+  // tab the strip adds or changes so its screen copy wins over the stored one.
+  | {
+      readonly phase: "waiting";
+      readonly closed: ReadonlySet<string>;
+      readonly changed: ReadonlySet<string>;
+    }
   | { readonly phase: "loaded"; readonly name: string };
 
 export type State = {
@@ -85,23 +90,27 @@ export type State = {
   readonly scroll: ReadonlyMap<string, PendingScroll>;
   /** The lowest search-tab number not handed out in this browser session. */
   readonly searchSequence: number;
+  /** The search-tab number last saved; the initial strip's reservation is not saved yet. */
+  readonly savedSearchSequence: number;
 };
 
+/**
+ * The address, and whether the Changes collection can show, as one render saw
+ * them. One value so a render that changes both syncs the collections once.
+ */
+export type Route = { readonly url: Url; readonly changesAvailable: boolean | null };
+
 export type Event =
-  // The address, and whether the Changes collection can show. One event so a
-  // render that changes both syncs the collections once, with both new values.
-  | {
-      readonly type: "routeChanged";
-      readonly url: Url;
-      readonly changesAvailable: boolean | null;
-    }
-  | {
+  | ({ readonly type: "routeChanged" } & Route)
+  // A vault change carries its render's route, which applies first, so the
+  // strip is built for the address that render shows.
+  | ({
       readonly type: "vaultNamed";
       readonly vault: string;
       readonly stored: StoredTab[];
       readonly storedHome: NotesLocation | null;
-    }
-  | { readonly type: "vaultNameLost" }
+    } & Route)
+  | ({ readonly type: "vaultNameLost" } & Route)
   | { readonly type: "open"; readonly target: NoteTarget; readonly options?: OpenOptions }
   | {
       readonly type: "openSearch";
@@ -155,7 +164,7 @@ export type Command =
 
 const NO_SCROLL: ReadonlyMap<string, PendingScroll> = new Map();
 
-const NOTHING_CLOSED: ReadonlySet<string> = new Set();
+const WAITING: Vault = { phase: "waiting", closed: new Set(), changed: new Set() };
 
 export function urlKey({ pathname, search, hash }: Url): string {
   return `${pathname}${search}${hash}`;
@@ -229,7 +238,19 @@ function recordRemovals(closed: ReadonlySet<string>, before: Tab[], after: Tab[]
   return removed.every((key) => closed.has(key)) ? closed : new Set([...closed, ...removed]);
 }
 
-/** Replaces the strip: settles pending search positions, and while waiting records what left. */
+function recordChanges(changed: ReadonlySet<string>, before: Tab[], after: Tab[]) {
+  const prior = new Map(before.map((tab) => [tab.id, tab]));
+
+  const touched = after.flatMap((tab) => {
+    const old = prior.get(tab.id);
+
+    return old === tab || (old && sameTabs([old], [tab])) ? [] : [tab.id];
+  });
+
+  return touched.every((id) => changed.has(id)) ? changed : new Set([...changed, ...touched]);
+}
+
+/** Replaces the strip: settles pending search positions, and while waiting records what changed. */
 function commit(state: State, requested: Tab[], out: Command[]): State {
   const tabs = withPendingScroll(requested, state.scroll);
 
@@ -237,7 +258,11 @@ function commit(state: State, requested: Tab[], out: Command[]): State {
 
   const vault: Vault =
     state.vault.phase === "waiting"
-      ? { phase: "waiting", closed: recordRemovals(state.vault.closed, state.tabs, tabs) }
+      ? {
+          phase: "waiting",
+          closed: recordRemovals(state.vault.closed, state.tabs, tabs),
+          changed: recordChanges(state.vault.changed, state.tabs, tabs),
+        }
       : state.vault;
 
   return { ...state, tabs, scroll: NO_SCROLL, vault };
@@ -291,9 +316,10 @@ export function initialState(
     desktop,
     changesAvailable,
     home: initialHome(location),
-    vault: { phase: "waiting", closed: NOTHING_CLOSED },
+    vault: WAITING,
     scroll: NO_SCROLL,
     searchSequence: sequence,
+    savedSearchSequence: searchSequence,
   };
 }
 
@@ -448,28 +474,42 @@ function changed(
   return prev === null || keys.some((key) => prev[key] !== next[key]);
 }
 
+/** Brings the strip in line with the address; `prev` is the one already applied, or null for none. */
+function followAddress(state: State, prev: NotesLocation | null, out: Command[]): State {
+  let next = syncCollections(state, out);
+
+  if (changed(prev, next.location, noteKeys)) next = syncNote(next, out);
+  next = syncHome(next, out);
+
+  if (changed(prev, next.location, viewKeys)) next = syncView(next, out);
+
+  return syncSearch(next, out);
+}
+
 function applyUrl(state: State, url: Url, out: Command[]): State {
-  const key = urlKey(url);
   const prev = state.url === null ? null : state.location;
   const location = parseUrl(url);
   const notesRoute = isNotesRoute(url.pathname);
 
-  let next: State = {
-    ...state,
-    url: key,
-    location,
-    notesRoute,
-    home: homeFor(state.home, location, notesRoute, state.desktop),
-  };
+  return followAddress(
+    {
+      ...state,
+      url: urlKey(url),
+      location,
+      notesRoute,
+      home: homeFor(state.home, location, notesRoute, state.desktop),
+    },
+    prev,
+    out,
+  );
+}
 
-  next = syncCollections(next, out);
+function applyRoute(state: State, { url, changesAvailable }: Route, out: Command[]): State {
+  const next = { ...state, changesAvailable };
 
-  if (changed(prev, location, noteKeys)) next = syncNote(next, out);
-  next = syncHome(next, out);
+  if (urlKey(url) !== state.url) return applyUrl(next, url, out);
 
-  if (changed(prev, location, viewKeys)) next = syncView(next, out);
-
-  return syncSearch(next, out);
+  return changesAvailable === state.changesAvailable ? state : syncCollections(next, out);
 }
 
 // ---- The vault name ----
@@ -504,70 +544,73 @@ function uniqueById<T extends Tab>(tabs: T[]): T[] {
 }
 
 /** A title the screen learned while the vault loaded; a view's own id is only a placeholder. */
-function liveTitle(tab: Tab | undefined): string | undefined {
-  if (tab && isNoteTab(tab)) return tab.title;
+function liveTitle(tab: Tab): string | undefined {
+  if (isNoteTab(tab)) return tab.title;
 
-  return tab && isViewTab(tab) && tab.title !== tab.viewId ? tab.title : undefined;
+  return isViewTab(tab) && tab.title !== tab.viewId ? tab.title : undefined;
 }
 
-function withLiveTitle<T extends Tab>(tab: T, current: Tab[]): T {
-  const title = liveTitle(current.find((candidate) => candidate.id === tab.id));
+type Screen = { readonly tabs: Tab[]; readonly changed: ReadonlySet<string> };
 
-  return title === undefined || (!isNoteTab(tab) && !isViewTab(tab)) ? tab : { ...tab, title };
+/** A tab the screen added or changed while waiting keeps its screen copy, with any title only `tab` has. */
+function withLive(tab: Tab, screen: Screen): Tab {
+  const live = screen.changed.has(tab.id)
+    ? screen.tabs.find((candidate) => candidate.id === tab.id)
+    : undefined;
+
+  if (!live || liveTitle(live) !== undefined) return live ?? tab;
+  const title = isNoteTab(tab) || isViewTab(tab) ? tab.title : undefined;
+
+  return title !== undefined && (isNoteTab(live) || isViewTab(live)) ? { ...live, title } : live;
 }
 
-/** Under a note, the page it was opened from; a stored copy of that page keeps its stored fields. */
-function pageUnderNote(stored: StoredTab[], onScreen: Tab[]): Tab | null {
-  const shown = onScreen.find(isPageTab);
+/**
+ * The page to keep: the one on screen when the screen changed it, or under a
+ * note the one the note was opened from (else the last stored one); otherwise
+ * the one the address shows, as storage has it.
+ */
+function restoredPage(
+  location: NotesLocation,
+  stored: StoredTab[],
+  screen: Screen,
+  page: Tab | null,
+): Tab | null {
+  const shown = screen.tabs.find(isPageTab);
 
-  if (!shown) return stored.filter(isPageTab).at(-1) ?? null;
+  if (shown && (location.note || screen.changed.has(shown.id))) {
+    return stored.find((tab) => tab.id === shown.id) ?? shown;
+  }
 
-  return stored.find((tab) => tab.id === shown.id) ?? shown;
+  return location.note ? (stored.filter(isPageTab).at(-1) ?? null) : page;
 }
 
 /**
  * The strip once the vault name is known. Stored tabs come back in their
- * stored order, minus the ones closed while waiting. When `onScreen` holds
- * the strip shown while waiting, its tabs stay too: notes the store lacks
- * follow the stored ones, their live titles carry over, and under a note its
- * page wins over a stored one. Without it (another vault), only the address
- * and storage count.
+ * stored order, minus the ones closed while waiting. When `screen` holds the
+ * strip shown while waiting, its tabs stay too: notes the store lacks follow
+ * the stored ones, its page stays, and a tab it added or changed keeps its
+ * screen copy. Without it (another vault), only the address and storage count.
  */
 function restoredTabs(
   state: State,
   stored: StoredTab[],
-  onScreen: Tab[] | null,
+  screen: Screen | null,
 ): Pick<State, "tabs" | "searchSequence"> {
   const { location } = state;
   const base = tabsForLocation(location, state.changesAvailable, stored, state.searchSequence);
-
-  const page =
-    onScreen && location.note
-      ? pageUnderNote(stored, onScreen)
-      : (base.tabs.find(isPageTab) ?? null);
+  const basePage = base.tabs.find(isPageTab) ?? null;
+  const page = screen ? restoredPage(location, stored, screen, basePage) : basePage;
 
   const notes = uniqueById([
     ...stored.filter(isNoteTab),
-    ...(onScreen ?? []).filter(isNoteTab),
+    ...(screen?.tabs ?? []).filter(isNoteTab),
     ...base.tabs.filter(isNoteTab),
   ]);
 
-  const tabs = [HOME_TAB, ...(page ? [page] : []), ...notes].map((tab) =>
-    onScreen ? withLiveTitle(tab, onScreen) : tab,
-  );
-
-  if (!location.note) return { tabs, searchSequence: base.sequence };
-  const path = normalizeNotePath(location.note);
+  const tabs = [HOME_TAB, ...(page ? [page] : []), ...notes];
 
   return {
-    tabs: withTarget(
-      tabs,
-      path,
-      location.query,
-      location.fragment,
-      false,
-      noteTabID(path, locationNodeRef(location)),
-    ),
+    tabs: screen ? tabs.map((tab) => withLive(tab, screen)) : tabs,
     searchSequence: base.sequence,
   };
 }
@@ -578,7 +621,8 @@ function nameVault(
   out: Command[],
 ): State {
   if (state.vault.phase === "loaded" && state.vault.name === event.vault) return state;
-  const waiting = state.vault.phase === "waiting" ? state.vault : null;
+  const routed = applyRoute(state, event, out);
+  const waiting = routed.vault.phase === "waiting" ? routed.vault : null;
 
   // A different vault starts from its own stored tabs; a vault that was
   // waiting keeps what is on screen and what left it stays closed.
@@ -586,23 +630,28 @@ function nameVault(
     ? event.stored.filter((tab) => !removalKeys(tab).some((key) => waiting.closed.has(key)))
     : event.stored;
 
-  const { location, notesRoute } = state;
+  const { location, notesRoute } = routed;
 
   // Home's own location (its subject, view, and params) comes back with the
   // tabs when the address shows another tab or another section.
   const storedHome =
     !notesRoute || !isHomeLocation(location) ? storedHomeFor(event.storedHome) : null;
 
-  const { tabs, searchSequence } = restoredTabs(state, kept, waiting ? state.tabs : null);
+  const { tabs, searchSequence } = restoredTabs(
+    routed,
+    kept,
+    waiting && { tabs: routed.tabs, changed: waiting.changed },
+  );
 
   const loaded: State = {
-    ...state,
+    ...routed,
     vault: { phase: "loaded", name: event.vault },
-    home: homeFor(storedHome ?? state.home, location, notesRoute, state.desktop),
+    home: homeFor(storedHome ?? routed.home, location, notesRoute, routed.desktop),
     searchSequence,
   };
 
-  return commit(loaded, tabs, out);
+  // The address wins over storage for the tab it shows.
+  return followAddress(commit(loaded, tabs, out), null, out);
 }
 
 // ---- Tab commands ----
@@ -930,32 +979,29 @@ function scrolled(state: State, id: string, scrollTop: number, out: Command[]): 
 
 function reduce(state: State, event: Event, out: Command[]): State {
   switch (event.type) {
-    case "routeChanged": {
-      const next = { ...state, changesAvailable: event.changesAvailable };
-
-      if (urlKey(event.url) !== state.url) return applyUrl(next, event.url, out);
-
-      return event.changesAvailable === state.changesAvailable ? state : syncCollections(next, out);
-    }
-
+    case "routeChanged":
+      return applyRoute(state, event, out);
     case "vaultNamed":
       return nameVault(state, event, out);
     case "vaultNameLost": {
       if (state.vault.phase === "waiting") return state;
+      const routed = applyRoute(state, event, out);
 
       // The strip shrinks to the address; the next name merges storage back in.
       const reset = tabsForLocation(
-        state.location,
-        state.changesAvailable,
+        routed.location,
+        routed.changesAvailable,
         [],
-        state.searchSequence,
+        routed.searchSequence,
       );
 
-      return {
-        ...commit(state, reset.tabs, out),
-        vault: { phase: "waiting", closed: NOTHING_CLOSED },
+      const lost: State = {
+        ...commit(routed, reset.tabs, out),
+        vault: WAITING,
         searchSequence: reset.sequence,
       };
+
+      return followAddress(lost, null, out);
     }
 
     case "open":
@@ -996,8 +1042,9 @@ export function step(state: State, event: Event): readonly [State, readonly Comm
   // Leaving a search commits its pending position before it can be reactivated.
   if (activeIdOf(next) !== activeIdOf(state)) next = flushScroll(next, out);
 
-  if (next.searchSequence > state.searchSequence) {
+  if (next.searchSequence > next.savedSearchSequence) {
     out.push({ type: "saveSearchSequence", next: next.searchSequence });
+    next = { ...next, savedSearchSequence: next.searchSequence };
   }
 
   if (

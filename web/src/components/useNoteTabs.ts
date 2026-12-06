@@ -30,6 +30,7 @@ import {
   type Event as MachineEvent,
   type HomeLocation,
   type OpenOptions,
+  type Route,
   type State,
   type Url,
 } from "./noteTabsMachine";
@@ -180,7 +181,7 @@ function persist(vault: string, tabs: Tab[], home: HomeLocation): void {
 /** The vault's stored tabs and Home location, moving tabs saved under the legacy key. */
 function readVault(
   vault: string,
-): Omit<Extract<MachineEvent, { type: "vaultNamed" }>, "type" | "vault"> {
+): Omit<Extract<MachineEvent, { type: "vaultNamed" }>, "type" | "vault" | keyof Route> {
   let stored: Extract<MachineEvent, { type: "vaultNamed" }>["stored"] = [];
 
   try {
@@ -214,10 +215,18 @@ function readVault(
 }
 
 /** The address or Changes availability the machine has not seen yet, as one event. */
-function routeEvent(state: State, url: Url, changesAvailable: boolean | null): MachineEvent | null {
-  return urlKey(url) === state.url && changesAvailable === state.changesAvailable
+function routeEvent(state: State, route: Route): MachineEvent | null {
+  return urlKey(route.url) === state.url && route.changesAvailable === state.changesAvailable
     ? null
-    : { type: "routeChanged", url, changesAvailable };
+    : { type: "routeChanged", ...route };
+}
+
+/** Whether a step changed what renders; a search position waiting to settle does not. */
+function rendersDifferently(shown: State, next: State): boolean {
+  // SAFETY: the keys of a State object are State's own keys.
+  return (Object.keys(next) as (keyof State)[]).some(
+    (key) => key !== "scroll" && shown[key] !== next[key],
+  );
 }
 
 /**
@@ -226,6 +235,8 @@ function routeEvent(state: State, url: Url, changesAvailable: boolean | null): M
  */
 function createRunner(initial: State) {
   let state = initial;
+  // What renders: the state as of its last change outside pending search positions.
+  let shown = initial;
   let scrollTimer: ReturnType<typeof setTimeout> | null = null;
   const listeners = new Set<() => void>();
 
@@ -260,9 +271,10 @@ function createRunner(initial: State) {
 
   const dispatch = (event: MachineEvent) => {
     const [next, commands] = step(state, event);
+    state = next;
 
-    if (next !== state) {
-      state = next;
+    if (rendersDifferently(shown, next)) {
+      shown = next;
 
       for (const listener of listeners) listener();
     }
@@ -301,6 +313,7 @@ function createRunner(initial: State) {
     commands,
     dispatch,
     get: () => state,
+    snapshot: () => shown,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
 
@@ -329,27 +342,29 @@ export function useNoteTabs(
     ),
   );
 
-  const committed = useSyncExternalStore(runner.subscribe, runner.get, runner.get);
+  const committed = useSyncExternalStore(runner.subscribe, runner.snapshot, runner.snapshot);
 
   // The tabs follow the address in the same render: fold a new address in
   // here, and let the layout effect below commit it and run its commands.
   const state = useMemo(() => {
-    const event = routeEvent(committed, { pathname, search, hash }, changesAvailable);
+    const event = routeEvent(committed, { url: { pathname, search, hash }, changesAvailable });
 
     return event ? step(committed, event)[0] : committed;
   }, [changesAvailable, committed, hash, pathname, search]);
 
   useLayoutEffect(() => {
     const { vault } = runner.get();
+    const route: Route = { url: { pathname, search, hash }, changesAvailable };
 
-    // The vault name first: tabs hydrate before the address of the same render applies.
+    // A vault change takes this render's address with it, so the tabs
+    // hydrate for the address they show.
     if (vaultName === null) {
-      if (vault.phase === "loaded") runner.dispatch({ type: "vaultNameLost" });
+      if (vault.phase === "loaded") runner.dispatch({ type: "vaultNameLost", ...route });
     } else if (vault.phase !== "loaded" || vault.name !== vaultName) {
-      runner.dispatch({ type: "vaultNamed", vault: vaultName, ...readVault(vaultName) });
+      runner.dispatch({ type: "vaultNamed", vault: vaultName, ...readVault(vaultName), ...route });
     }
 
-    const event = routeEvent(runner.get(), { pathname, search, hash }, changesAvailable);
+    const event = routeEvent(runner.get(), route);
 
     if (event) runner.dispatch(event);
   }, [changesAvailable, hash, pathname, runner, search, vaultName]);
