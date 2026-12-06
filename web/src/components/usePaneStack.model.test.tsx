@@ -122,10 +122,8 @@ describe("usePaneStack model bug paths", () => {
     return reads;
   }
 
-  // TopMatchesUrl and NoDuplicatePanes, NavRetry.cfg path. A deleted pane keeps
-  // path/anchor but loses requestedRef and resolvedRef, so NoteTab's Retry falls
-  // back to tab.path and loads the whole note into the section pane.
-  it.fails("retries a deleted section pane with that section, not the whole note", async () => {
+  // TopMatchesUrl and NoDuplicatePanes, NavRetry.cfg path.
+  it("retries a deleted section pane with that section, not the whole note", async () => {
     const reads = serveNote();
     // 0-1. The root note opens and its read returns.
     const view = render(<Tab anchor={null} />);
@@ -143,10 +141,8 @@ describe("usePaneStack model bug paths", () => {
     expect(reads.at(-1)).toBe(`${NOTE}#s`);
   });
 
-  // TopMatchesUrl, NavBack.cfg path. NoteTab's matcher misses the deleted pane,
-  // focusOrPushNodeFromIndex's path#anchor matcher hits it and returns
-  // {pushed: false}, and nothing moves: the URL says #s while #t stays on top.
-  it.fails("shows a section you go back to after it was deleted on disk", async () => {
+  // TopMatchesUrl, NavBack.cfg path.
+  it("shows a section you go back to after it was deleted on disk", async () => {
     serveNote();
     // The root note opens; #s and then #t open on top of it.
     const view = render(<Tab anchor={null} />);
