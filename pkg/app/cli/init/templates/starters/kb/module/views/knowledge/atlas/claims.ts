@@ -48,10 +48,7 @@ const GLYPH: Record<string, Glyph> = {
 
 export const glyphOf = (kind: string | null): Glyph => GLYPH[kind ?? ""] ?? "other";
 
-/** Statuses that close a risk or a question; anything else (or none) is open. */
-const CLOSED = /^(closed|resolved|mitigated|answered|accepted|retired|done|withdrawn|superseded)$/i;
-
-export const isOpen = (d: { status?: string | null }) => !d.status || !CLOSED.test(d.status);
+export { isOpen } from "../lib/kinds.ts";
 
 export type ClaimMark = {
   dot: ClaimDotVM;
