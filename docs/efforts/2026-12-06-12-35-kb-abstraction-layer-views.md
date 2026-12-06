@@ -9,6 +9,7 @@ plan-approved-by: "Drew Colthorp"
 summary: "Area notes, groupCounts engine read, citation checker, weekly maintenance task, and Atlas, Boards, Strata and Structure views for the kb starter, proven on SalesBridge and a 50k-claim copy"
 governing-specs: ["[[docs/specs/technical/kb-abstraction-layer-and-vault-views|SPEC-0145]]"]
 closed-at: "2026-12-06T22:59:57Z"
+pull-requests: ["#223"]
 ---
 
 # KB abstraction layer and vault views
