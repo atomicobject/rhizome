@@ -52,7 +52,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 
 - id:: ^SPEC-0145-US1
 - summary:: A view or script asks the engine for counts of a type's records grouped by field values and gets them from the index in one bounded request.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -67,7 +67,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 
 - id:: ^SPEC-0145-US2
 - summary:: A KB maintainer describes about 5 to 6 regions as Area notes that link concepts and name domain tags, and Rhizome validates them.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -81,7 +81,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 
 - id:: ^SPEC-0145-US3
 - summary:: Every area shows live counts, recent activity and a "since this summary" delta computed on read, so numbers never wait for a maintenance run.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -95,7 +95,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 
 - id:: ^SPEC-0145-US4
 - summary:: A script verifies that every finding cites current, non-superseded, audience-appropriate member claims, and views show findings that fail.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -107,7 +107,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 
 - id:: ^SPEC-0145-US5
 - summary:: A weekly scheduled task scores every area with a model-free check, and its prompt refreshes only the top few areas from bounded packets.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -123,7 +123,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 
 - id:: ^SPEC-0145-US6
 - summary:: A person sees the KB as a map: areas are regions, concepts are cities, confidence is terrain, and the map stays recognizable as the KB grows.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -143,7 +143,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 
 - id:: ^SPEC-0145-US7
 - summary:: A person zooms from the top board of areas into an area board whose items render in typed lenses, and from there into concepts and claims.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -155,7 +155,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 
 - id:: ^SPEC-0145-US8
 - summary:: A person sees how understanding formed over time: a river of themes with source pins, a hover card, and click to zoom.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
@@ -167,7 +167,7 @@ This spec adds three things to the `kb` starter and one to the engine, following
 
 - id:: ^SPEC-0145-US9
 - summary:: A person sees the KB's structure as a circle pack: areas contain child areas and concepts, and every claim is one dot at its home, coloured by its health.
-- status:: ready
+- status:: satisfied
 
 #### Acceptance Criteria
 
