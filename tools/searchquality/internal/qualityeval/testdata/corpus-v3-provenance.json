@@ -235,7 +235,7 @@
       "afterSymbol": "TestDiscoverFilesPrunesIgnoredAndExcludedDirectories",
       "locator": "pkg/vault/coderefs/discovery_fs_test.go#L23",
       "evidence": "Relocated code discovery test to pkg/vault/coderefs when pkg/vault/cache was removed (EFF-2026-12-05-17-15).",
-      "targetSHA256": "959e0b7a6881fd8f21a17b69cf37560e6ca9ed0f71bbdd78f150b90d1782e0fc"
+      "targetSHA256": "a2d1b25ea6323a6b0844f05894c42dbd91aae0a877b980b77cf85e9eaf51cd0e"
     },
     {
       "from": "pkg/vault/cache/selection_policy.go",
@@ -251,9 +251,9 @@
       "to": "pkg/app/indexcore/coderefs_sync.go",
       "beforeSymbol": "Service",
       "afterSymbol": "syncCodeNoteRefsAfterMetadata",
-      "locator": "pkg/app/indexcore/coderefs_sync.go#L151",
+      "locator": "pkg/app/indexcore/coderefs_sync.go#L152",
       "evidence": "Incremental code-reference scanning moved from pkg/vault/cache into SQLite indexcore sync (EFF-2026-12-05-17-15).",
-      "targetSHA256": "b1fb150f376bd66b61e64cf1801add650cc0cdce79abcb2d935e7beae291c5c5"
+      "targetSHA256": "7120edc417d43a8cd5114d4527bd3409473f96d1190429396e3f084a9c3f00b7"
     },
     {
       "from": "pkg/vault/cache/service_test.go",

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"os"
 	"sort"
 	"time"
 
@@ -383,14 +384,7 @@ func buildOwnedPathSets(d Discovery) (noteOwned, anchorOwned map[string]struct{}
 	return noteOwned, anchorOwned
 }
 
-func nonAnchorRescanRow(reader *vaultCodeReader, srcPath string, content []byte, now int64) (sqlite.CodeRefFileRow, bool, error) {
-	info, _, err := reader.stat(srcPath)
-	if err != nil {
-		if isCodeFileMissingOrExcluded(err) {
-			return sqlite.CodeRefFileRow{}, false, nil
-		}
-		return sqlite.CodeRefFileRow{}, false, err
-	}
+func nonAnchorRescanRow(srcPath string, info os.FileInfo, content []byte, now int64) sqlite.CodeRefFileRow {
 	sum := sha256.Sum256(content)
 	return sqlite.CodeRefFileRow{
 		Path:           srcPath,
@@ -399,5 +393,5 @@ func nonAnchorRescanRow(reader *vaultCodeReader, srcPath string, content []byte,
 		ContentHash:    hex.EncodeToString(sum[:]),
 		IndexerVersion: anchors.IndexerVersion,
 		UpdatedAt:      now,
-	}, true, nil
+	}
 }

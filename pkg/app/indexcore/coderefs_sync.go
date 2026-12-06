@@ -364,7 +364,7 @@ func drainCodeLinkRescans(
 		now := time.Now().Unix()
 		batches = make([]anchors.DocLinksBatch, 0, len(toRescan))
 		for _, srcPath := range toRescan {
-			content, readErr := reader.read(srcPath)
+			content, info, readErr := reader.readWithStat(srcPath)
 			if readErr != nil {
 				if isCodeFileMissingOrExcluded(readErr) {
 					missingPaths = append(missingPaths, srcPath)
@@ -373,15 +373,7 @@ func drainCodeLinkRescans(
 				return false, fmt.Errorf("read code file %s for link rescan: %w", srcPath, readErr)
 			}
 			if _, isNonAnchor := trackedNonAnchor[srcPath]; isNonAnchor {
-				row, ok, statErr := nonAnchorRescanRow(reader, srcPath, content, now)
-				if statErr != nil {
-					return false, fmt.Errorf("stat non-anchor code file %s for link rescan: %w", srcPath, statErr)
-				}
-				if !ok {
-					missingPaths = append(missingPaths, srcPath)
-					continue
-				}
-				nonAnchorUpserts = append(nonAnchorUpserts, row)
+				nonAnchorUpserts = append(nonAnchorUpserts, nonAnchorRescanRow(srcPath, info, content, now))
 			}
 			postLinker, err := getLinker()
 			if err != nil {

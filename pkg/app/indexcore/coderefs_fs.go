@@ -74,23 +74,32 @@ func (r *vaultCodeReader) stat(relPath string) (os.FileInfo, string, error) {
 }
 
 func (r *vaultCodeReader) read(relPath string) ([]byte, error) {
+	content, _, err := r.readWithStat(relPath)
+	return content, err
+}
+
+func (r *vaultCodeReader) readWithStat(relPath string) ([]byte, os.FileInfo, error) {
 	_, slash, err := r.stat(relPath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	f, err := r.root.Open(slash)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, errCodeRefNotRegular
+		return nil, nil, errCodeRefNotRegular
 	}
-	return io.ReadAll(f)
+	content, err := io.ReadAll(f)
+	if err != nil {
+		return nil, nil, err
+	}
+	return content, info, nil
 }
 
 func isCodeFileMissingOrExcluded(err error) bool {

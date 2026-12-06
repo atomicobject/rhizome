@@ -964,7 +964,7 @@
         "pkg/app/indexcore/coderefs_sync.go": {
           "grade": 2,
           "rationale": "The cache service that performs incremental code-reference scanning, with its module header naming the coderef scanning contract note.",
-          "locator": "pkg/app/indexcore/coderefs_sync.go#L151",
+          "locator": "pkg/app/indexcore/coderefs_sync.go#L152",
           "supportedRoles": [
             "implementation"
           ],
@@ -1377,7 +1377,7 @@
         "pkg/app/indexcore/coderefs_sync.go": {
           "grade": 0,
           "rationale": "Refreshes cached code references; no warehouse badge rotation.",
-          "locator": "pkg/app/indexcore/coderefs_sync.go#L151"
+          "locator": "pkg/app/indexcore/coderefs_sync.go#L152"
         },
         "pkg/app/bootstrap/live_ownership_policy.go": {
           "grade": 0,
@@ -17679,7 +17679,7 @@
         "pkg/app/indexcore/coderefs_sync.go": {
           "grade": 0,
           "rationale": "This is the vault cache Service, with no pkg.Service.Run method.",
-          "locator": "pkg/app/indexcore/coderefs_sync.go#L151"
+          "locator": "pkg/app/indexcore/coderefs_sync.go#L152"
         },
         "pkg/app/indexcore/coderefs_sync_test.go": {
           "grade": 0,
