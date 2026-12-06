@@ -1,9 +1,11 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { promisify } from "node:util";
 
-export function desktopTeamAPIOrigin(env = process.env, readOrigin = productionOrigin) {
-  const override = env.RZM_DESKTOP_TEAM_API_ORIGIN?.trim();
-  const value = override || readOrigin().trim();
+const execFileAsync = promisify(execFile);
+
+function validateOrigin(rawValue, hasOverride) {
+  const value = rawValue.trim();
   let url;
   try {
     url = new URL(value);
@@ -12,7 +14,7 @@ export function desktopTeamAPIOrigin(env = process.env, readOrigin = productionO
   }
   const local = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
   if (
-    (url.protocol !== "https:" && !(override && local && url.protocol === "http:")) ||
+    (url.protocol !== "https:" && !(hasOverride && local && url.protocol === "http:")) ||
     url.username ||
     url.password ||
     url.pathname !== "/" ||
@@ -25,6 +27,19 @@ export function desktopTeamAPIOrigin(env = process.env, readOrigin = productionO
     );
   }
   return url.origin;
+}
+
+export function desktopTeamAPIOrigin(env = process.env, readOrigin = productionOrigin) {
+  const override = env.RZM_DESKTOP_TEAM_API_ORIGIN?.trim();
+  return validateOrigin(override || readOrigin(), Boolean(override));
+}
+
+export async function desktopTeamAPIOriginAsync(
+  env = process.env,
+  readOrigin = productionOriginAsync,
+) {
+  const override = env.RZM_DESKTOP_TEAM_API_ORIGIN?.trim();
+  return validateOrigin(override || (await readOrigin()), Boolean(override));
 }
 
 export function releaseTeamAPIOrigin(
@@ -55,6 +70,26 @@ function productionOrigin() {
       ],
       { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
     );
+  } catch {
+    throw new Error(
+      "Cannot read the desktop team API default. Sign in with gh and grant access to the production TEAM_API_ORIGIN variable, or set RZM_DESKTOP_TEAM_API_ORIGIN explicitly for this build.",
+    );
+  }
+}
+
+async function productionOriginAsync() {
+  try {
+    const { stdout } = await execFileAsync(
+      "gh",
+      [
+        "api",
+        "repos/atomicobject/rhizome/environments/production/variables/TEAM_API_ORIGIN",
+        "--jq",
+        ".value",
+      ],
+      { encoding: "utf8" },
+    );
+    return stdout;
   } catch {
     throw new Error(
       "Cannot read the desktop team API default. Sign in with gh and grant access to the production TEAM_API_ORIGIN variable, or set RZM_DESKTOP_TEAM_API_ORIGIN explicitly for this build.",
