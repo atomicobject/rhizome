@@ -130,18 +130,24 @@ func (s *Store) CodeRefFilesByPaths(ctx context.Context, rawPaths []string) (map
 	return out, nil
 }
 
-// CodeFileHashesByPaths returns stored hashes from the anchor-owned files table
-// for the requested normalized code paths using chunked IN queries.
-func (s *Store) CodeFileHashesByPaths(ctx context.Context, rawPaths []string) (map[string]string, error) {
+// CodeFileStat holds the persisted hash and mtime for an anchor-owned file.
+type CodeFileStat struct {
+	Hash  string
+	Mtime int64
+}
+
+// CodeFileStatsByPaths returns stored hashes and mtimes from the anchor-owned
+// files table for the requested normalized code paths using chunked IN queries.
+func (s *Store) CodeFileStatsByPaths(ctx context.Context, rawPaths []string) (map[string]CodeFileStat, error) {
 	normalized := normalizeUniqueCodePaths(rawPaths)
-	out := make(map[string]string, len(normalized))
+	out := make(map[string]CodeFileStat, len(normalized))
 	if len(normalized) == 0 {
 		return out, nil
 	}
 	for batch := range slices.Chunk(normalized, 400) {
 		holders, args := placeholders(batch)
 		rows, err := s.db.QueryContext(ctx, `
-			SELECT path, COALESCE(hash, '')
+			SELECT path, COALESCE(hash, ''), COALESCE(mtime, 0)
 			FROM files
 			WHERE path IN (`+holders+`)
 		`, args...)
@@ -149,18 +155,33 @@ func (s *Store) CodeFileHashesByPaths(ctx context.Context, rawPaths []string) (m
 			return nil, err
 		}
 		for rows.Next() {
-			var p, hash string
-			if err := rows.Scan(&p, &hash); err != nil {
+			var p string
+			var stat CodeFileStat
+			if err := rows.Scan(&p, &stat.Hash, &stat.Mtime); err != nil {
 				_ = rows.Close()
 				return nil, err
 			}
-			out[p] = hash
+			out[p] = stat
 		}
 		if err := rows.Err(); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
 		_ = rows.Close()
+	}
+	return out, nil
+}
+
+// CodeFileHashesByPaths returns stored hashes from the anchor-owned files table
+// for the requested normalized code paths using chunked IN queries.
+func (s *Store) CodeFileHashesByPaths(ctx context.Context, rawPaths []string) (map[string]string, error) {
+	stats, err := s.CodeFileStatsByPaths(ctx, rawPaths)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(stats))
+	for p, stat := range stats {
+		out[p] = stat.Hash
 	}
 	return out, nil
 }
@@ -182,7 +203,7 @@ func (s *Store) SyncNonAnchorCodeRefBatch(
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
 		for batch := range slices.Chunk(normalizedDeletes, 400) {
 			holders, args := placeholders(batch)
-			if _, err := tx.ExecContext(ctx, `DELETE FROM doc_links WHERE src_path IN (`+holders+`)`, args...); err != nil {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM doc_links WHERE src_type = 'code' AND src_path IN (`+holders+`)`, args...); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM code_link_inputs WHERE src_path IN (`+holders+`)`, args...); err != nil {

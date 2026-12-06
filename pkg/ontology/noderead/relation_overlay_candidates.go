@@ -20,6 +20,10 @@ func (s *Scope) addOverlayAliasLinkCandidates(ctx context.Context, overlayIndex 
 	if !ok || overlayIndex == nil || len(targetSet) == 0 {
 		return nil
 	}
+	if len(overlayIndex.TouchedPaths) == 0 && len(overlayIndex.DeletedPaths) == 0 {
+		return nil
+	}
+	// Keep lookup key normalization in sync with pkg/notemeta/link_inputs.go.
 	keySet := map[string]struct{}{}
 	addKeys := func(raw string) {
 		norm := paths.LinkKey(strings.TrimSpace(strings.ReplaceAll(raw, "\\", "/")))
@@ -30,6 +34,22 @@ func (s *Scope) addOverlayAliasLinkCandidates(ctx context.Context, overlayIndex 
 		keySet[base] = struct{}{}
 		if ext := gopath.Ext(base); ext != "" {
 			keySet[strings.TrimSuffix(base, ext)] = struct{}{}
+		}
+	}
+	// When an overlay touches or deletes any note, look up input sources for all
+	// requested targets' effective paths and aliases (committed + staged) so a
+	// deleted competing note or removed alias redirects links to untouched targets.
+	committedAliases, err := s.service.Store.CurrentNoteAliases(ctx)
+	if canceled := readCancellation(ctx, err); canceled != nil {
+		return canceled
+	}
+	if err != nil {
+		return err
+	}
+	for targetPath := range targetSet {
+		addKeys(targetPath)
+		for _, alias := range committedAliases[targetPath] {
+			addKeys(alias)
 		}
 	}
 	for path, snapshot := range overlayIndex.SnapshotsByPath {

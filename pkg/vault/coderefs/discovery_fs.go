@@ -1,6 +1,7 @@
 package coderefs
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path"
@@ -108,13 +109,10 @@ func DiscoverFilesIn(fsys fs.FS, cfg *Config, matcher *ignore.Matcher) ([]string
 	var codeFiles []string
 	walkErr := fs.WalkDir(pruned, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if p == "." {
-				return err
+			if p != "." && errors.Is(err, fs.ErrNotExist) {
+				return nil
 			}
-			if d != nil && d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
+			return err
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
 			return nil
@@ -179,16 +177,13 @@ func exactDoubleStarExt(pattern string) (string, bool) {
 	if strings.ContainsAny(ext, "*?[]{}\\/") {
 		return "", false
 	}
-	if ext != strings.ToLower(ext) {
-		return "", false
-	}
 	return ext, true
 }
 
 func (m includeMatcher) match(norm string) bool {
 	if len(m.exts) > 0 {
 		if ext := path.Ext(norm); ext != "" {
-			if _, ok := m.exts[strings.ToLower(ext)]; ok {
+			if _, ok := m.exts[ext]; ok {
 				return true
 			}
 		}

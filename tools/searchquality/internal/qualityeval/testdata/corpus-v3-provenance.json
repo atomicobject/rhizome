@@ -232,8 +232,8 @@
       "from": "pkg/vault/cache/code_discovery_test.go",
       "to": "pkg/vault/coderefs/discovery_fs_test.go",
       "beforeSymbol": "TestCodeDiscovery_IncludedSubtreeHonorsNestedGitignore",
-      "afterSymbol": "TestDiscoveryFS_IncludedSubtreeHonorsNestedGitignore",
-      "locator": "pkg/vault/coderefs/discovery_fs_test.go#L15",
+      "afterSymbol": "TestDiscoverFilesPrunesIgnoredAndExcludedDirectories",
+      "locator": "pkg/vault/coderefs/discovery_fs_test.go#L23",
       "evidence": "Relocated code discovery test to pkg/vault/coderefs when pkg/vault/cache was removed (EFF-2026-12-05-17-15).",
       "targetSHA256": "959e0b7a6881fd8f21a17b69cf37560e6ca9ed0f71bbdd78f150b90d1782e0fc"
     },
@@ -253,7 +253,7 @@
       "afterSymbol": "syncCodeNoteRefsAfterMetadata",
       "locator": "pkg/app/indexcore/coderefs_sync.go#L151",
       "evidence": "Incremental code-reference scanning moved from pkg/vault/cache into SQLite indexcore sync (EFF-2026-12-05-17-15).",
-      "targetSHA256": "0797fe646ffb85d86e515185574ed73e077399dd15f0a1b0bc8b494da1f9b144"
+      "targetSHA256": "b1fb150f376bd66b61e64cf1801add650cc0cdce79abcb2d935e7beae291c5c5"
     },
     {
       "from": "pkg/vault/cache/service_test.go",

@@ -19,15 +19,17 @@ func buildNoteMetaFromStore(ctx context.Context, store *semdb.Store, vaultPaths 
 	}
 	var tagsByPath map[string][]string
 	if includeTags {
-		if tagRows, tagErr := store.CurrentNoteTags(ctx, nil); tagErr == nil {
-			tagsByPath = make(map[string][]string, len(rows))
-			for _, tr := range tagRows {
-				norm := vaultPaths.NormalizeDocPath(tr.NotePath)
-				if norm == "" {
-					continue
-				}
-				tagsByPath[norm] = append(tagsByPath[norm], tr.TagNorm)
+		tagRows, tagErr := store.CurrentNoteTags(ctx, nil)
+		if tagErr != nil {
+			return nil, nil, false
+		}
+		tagsByPath = make(map[string][]string, len(rows))
+		for _, tr := range tagRows {
+			norm := vaultPaths.NormalizeDocPath(tr.NotePath)
+			if norm == "" {
+				continue
 			}
+			tagsByPath[norm] = append(tagsByPath[norm], tr.TagNorm)
 		}
 	}
 	meta := make(map[string]noteMeta, len(rows))

@@ -124,7 +124,7 @@ func (w *unifiedSemanticWatcher) scanAtomicParentDirs(ctx context.Context, dirs 
 	if err != nil {
 		return err
 	}
-	fileHashes, err := w.intelStore.CodeFileHashesByPaths(ctx, codePaths)
+	fileStats, err := w.intelStore.CodeFileStatsByPaths(ctx, codePaths)
 	if err != nil {
 		return err
 	}
@@ -188,9 +188,11 @@ func (w *unifiedSemanticWatcher) scanAtomicParentDirs(ctx context.Context, dirs 
 			}
 			continue
 		}
-		if hash, ok := fileHashes[c.codeRel]; ok {
-			if changed, err := fileHashDiffers(c.abs, hash); err == nil && changed {
-				dirty[c.rel] = watchDirtyModified
+		if row, ok := fileStats[c.codeRel]; ok {
+			if len(candidates) <= 64 || c.info.ModTime().Unix() >= row.Mtime-2 || absTimeDiff(now, c.info.ModTime()) <= 5*time.Second {
+				if changed, err := fileHashDiffers(c.abs, row.Hash); err == nil && changed {
+					dirty[c.rel] = watchDirtyModified
+				}
 			}
 			continue
 		}

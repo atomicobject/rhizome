@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	anchors "github.com/atomicobject/rhizome/pkg/anchors"
 	"github.com/atomicobject/rhizome/pkg/app/codeintel"
@@ -346,15 +347,21 @@ func drainCodeLinkRescans(
 	}
 
 	var (
-		batches      []anchors.DocLinksBatch
-		missingPaths []string
+		batches          []anchors.DocLinksBatch
+		nonAnchorUpserts []sqlite.CodeRefFileRow
+		missingPaths     []string
 	)
 	if len(toRescan) > 0 {
+		trackedNonAnchor, err := store.CodeRefFilesByPaths(ctx, toRescan)
+		if err != nil {
+			return false, fmt.Errorf("load tracked code_ref_files for link rescan: %w", err)
+		}
 		reader, err := openVaultCodeReader(vp.Root())
 		if err != nil {
 			return false, err
 		}
 		defer reader.Close()
+		now := time.Now().Unix()
 		batches = make([]anchors.DocLinksBatch, 0, len(toRescan))
 		for _, srcPath := range toRescan {
 			content, readErr := reader.read(srcPath)
@@ -364,6 +371,17 @@ func drainCodeLinkRescans(
 					continue
 				}
 				return false, fmt.Errorf("read code file %s for link rescan: %w", srcPath, readErr)
+			}
+			if _, isNonAnchor := trackedNonAnchor[srcPath]; isNonAnchor {
+				row, ok, statErr := nonAnchorRescanRow(reader, srcPath, content, now)
+				if statErr != nil {
+					return false, fmt.Errorf("stat non-anchor code file %s for link rescan: %w", srcPath, statErr)
+				}
+				if !ok {
+					missingPaths = append(missingPaths, srcPath)
+					continue
+				}
+				nonAnchorUpserts = append(nonAnchorUpserts, row)
 			}
 			postLinker, err := getLinker()
 			if err != nil {
@@ -387,15 +405,8 @@ func drainCodeLinkRescans(
 		}
 	}
 	if err := writer.SubmitMaintenance(ctx, func(ctx context.Context) error {
-		if len(missingPaths) > 0 {
-			if err := store.DeleteCodeRefFilesWithLinks(ctx, missingPaths); err != nil {
-				return err
-			}
-		}
-		if len(batches) > 0 {
-			if err := store.ReplaceDocLinksForPathsBatch(ctx, batches); err != nil {
-				return err
-			}
+		if err := store.SyncNonAnchorCodeRefBatch(ctx, nonAnchorUpserts, batches, missingPaths); err != nil {
+			return err
 		}
 		if len(clearOnly) > 0 {
 			if err := store.ClearCodeLinkRescans(ctx, clearOnly); err != nil {

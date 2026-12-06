@@ -76,7 +76,8 @@ func TestDiscoverFilesSinglePassAndSkipsSymlinks(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(outside, "secret.rs"), []byte("// [[Secret]]\n"), 0o600))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "src"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "src/app.go"), []byte("package app\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "src/lib.RS"), []byte("// [[Note]]\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "src/lib.rs"), []byte("// [[Note]]\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "src/upper.RS"), []byte("// [[Note]]\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "src/types.d.ts"), []byte("// [[Note]]\n"), 0o600))
 	require.NoError(t, os.Symlink(filepath.Join(outside, "secret.rs"), filepath.Join(root, "src/escape.rs")))
 	require.NoError(t, os.Symlink(outside, filepath.Join(root, "linked_dir")))
@@ -90,7 +91,8 @@ func TestDiscoverFilesSinglePassAndSkipsSymlinks(t *testing.T) {
 	obs := &observedDiscoveryFS{FS: os.DirFS(root)}
 	got, err := DiscoverFilesIn(obs, cfg, nil)
 	require.NoError(t, err)
-	require.Equal(t, []string{"src/app.go", "src/lib.RS", "src/types.d.ts"}, got)
+	require.Equal(t, []string{"src/app.go", "src/lib.rs", "src/types.d.ts"}, got)
+	require.False(t, MatchesConfig("src/upper.RS", cfg, nil), "extension fast path must match doublestar case-sensitivity")
 
 	rootReads := 0
 	for _, dir := range obs.dirs {

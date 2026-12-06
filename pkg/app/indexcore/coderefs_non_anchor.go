@@ -228,7 +228,7 @@ func syncNonAnchorCodeRefs(
 		sum := sha256.Sum256(content)
 		contentHash := hex.EncodeToString(sum[:])
 		if !forceRescan && hasPrev && prev.ContentHash == contentHash && prev.IndexerVersion == anchors.IndexerVersion {
-			if prev.Mtime != mtime || prev.Size != size || prev.UpdatedAt < now {
+			if prev.Mtime != mtime || prev.Size != size || (prev.UpdatedAt <= info.ModTime().Unix() && info.ModTime().Unix() < now) {
 				upserts = append(upserts, sqlite.CodeRefFileRow{
 					Path:           relPath,
 					Mtime:          mtime,
@@ -381,4 +381,23 @@ func buildOwnedPathSets(d Discovery) (noteOwned, anchorOwned map[string]struct{}
 		}
 	}
 	return noteOwned, anchorOwned
+}
+
+func nonAnchorRescanRow(reader *vaultCodeReader, srcPath string, content []byte, now int64) (sqlite.CodeRefFileRow, bool, error) {
+	info, _, err := reader.stat(srcPath)
+	if err != nil {
+		if isCodeFileMissingOrExcluded(err) {
+			return sqlite.CodeRefFileRow{}, false, nil
+		}
+		return sqlite.CodeRefFileRow{}, false, err
+	}
+	sum := sha256.Sum256(content)
+	return sqlite.CodeRefFileRow{
+		Path:           srcPath,
+		Mtime:          info.ModTime().UnixNano(),
+		Size:           info.Size(),
+		ContentHash:    hex.EncodeToString(sum[:]),
+		IndexerVersion: anchors.IndexerVersion,
+		UpdatedAt:      now,
+	}, true, nil
 }

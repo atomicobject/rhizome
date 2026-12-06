@@ -1146,7 +1146,7 @@
         "pkg/vault/coderefs/discovery_fs_test.go": {
           "grade": 3,
           "rationale": "The test includes an otherwise ignored subtree, adds a nested .gitignore inside it, and verifies that the nested ignored file remains excluded while a kept file is discovered.",
-          "locator": "pkg/vault/coderefs/discovery_fs_test.go#L15",
+          "locator": "pkg/vault/coderefs/discovery_fs_test.go#L23",
           "supportedRoles": [
             "test"
           ],

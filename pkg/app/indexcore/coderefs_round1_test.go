@@ -110,8 +110,7 @@ func TestCodeNoteRefs_DirectSaveValidationStyleCreateAndAliasResolveOnPublish(t 
 	require.NoError(t, f.writer.FlushAndWait(ctx))
 	// Stamp indexer_version so detectChangedPaths treats notes/spec.md as already indexed and enters publishHashFirstNoop.
 	require.NoError(t, f.store.StampNoteIndexerVersion(ctx, []string{"notes/spec.md"}, anchors.NoteIndexerVersion))
-	// Also sync ontology so checkOntologyCurrent returns true and Publish takes publishHashFirstNoop.
-	// Wait: ontology schema only matches notes/*.md, and updating notes cleared ontology_readiness, so re-publish with no ontology to force noop.
+	// Clear ontology state so checkOntologyCurrent returns true and Publish takes publishHashFirstNoop.
 	require.NoError(t, os.RemoveAll(filepath.Join(f.root, ".rhizome/ontology")))
 	_, err = f.store.DB().ExecContext(ctx, `DELETE FROM ontology_schema_state`)
 	require.NoError(t, err)
