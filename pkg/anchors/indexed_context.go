@@ -1,7 +1,9 @@
 package codeanchor
 
 import (
+	"encoding/json"
 	"errors"
+	"strings"
 )
 
 var ErrIndexedGraphSummaryMissing = errors.New("indexed graph summary is missing")
@@ -15,6 +17,63 @@ type IndexedCodeNoteLink struct {
 	Label     string `json:"label,omitempty"`
 	Snippet   string `json:"snippet,omitempty"`
 	UpdatedAt int64  `json:"updatedAt,omitempty"`
+}
+
+// CodeNoteRefOccurrence stores one comment-level occurrence of a code-to-note
+// reference inside doc_links.meta_json.
+type CodeNoteRefOccurrence struct {
+	Line      int    `json:"line,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+	Fragment  string `json:"fragment,omitempty"`
+	RawTarget string `json:"raw,omitempty"`
+	Snippet   string `json:"snippet,omitempty"`
+}
+
+// IndexedCodeNoteRef is one occurrence-level persisted code-to-note reference.
+type IndexedCodeNoteRef struct {
+	CodePath  string `json:"codePath"`
+	NotePath  string `json:"notePath"`
+	Lang      string `json:"lang,omitempty"`
+	Line      int    `json:"line,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+	Fragment  string `json:"fragment,omitempty"`
+	RawTarget string `json:"rawTarget,omitempty"`
+	Snippet   string `json:"snippet,omitempty"`
+	UpdatedAt int64  `json:"updatedAt,omitempty"`
+}
+
+type docLinkOccurrencesPayload struct {
+	Refs []CodeNoteRefOccurrence `json:"refs"`
+}
+
+// EncodeDocLinkOccurrences encodes comment-level code-to-note occurrences as
+// {"refs":[...]} for doc_links.meta_json.
+func EncodeDocLinkOccurrences(occurrences []CodeNoteRefOccurrence) (string, error) {
+	if len(occurrences) == 0 {
+		return "", nil
+	}
+	data, err := json.Marshal(docLinkOccurrencesPayload{Refs: occurrences})
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// DecodeDocLinkOccurrences decodes occurrence payloads stored in
+// doc_links.meta_json. Legacy or non-occurrence payloads return nil.
+func DecodeDocLinkOccurrences(metaJSON string) []CodeNoteRefOccurrence {
+	metaJSON = strings.TrimSpace(metaJSON)
+	if metaJSON == "" {
+		return nil
+	}
+	var payload docLinkOccurrencesPayload
+	if err := json.Unmarshal([]byte(metaJSON), &payload); err != nil {
+		return nil
+	}
+	if len(payload.Refs) == 0 {
+		return nil
+	}
+	return payload.Refs
 }
 
 // IndexedRationale is the bounded rationale projection used by startup

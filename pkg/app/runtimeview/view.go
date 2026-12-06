@@ -35,7 +35,6 @@ type Snapshot struct {
 	ConfigGeneration string
 
 	WatchHub          *watchhub.Hub
-	NoteReader        obsidian.NoteReader
 	NoteIndex         embeddings.Index
 	NoteProvider      embeddings.Provider
 	NoteIndexPath     string

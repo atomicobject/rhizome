@@ -11,7 +11,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 )
 
 func TestOpenIntelStoreForServeDefersIntegrityToMaintenance(t *testing.T) {
@@ -90,28 +89,6 @@ func TestSnapshotDoesNotExposeTypedNilSessionStore(t *testing.T) {
 	rt := &LiveRuntime{}
 	if rt.Snapshot().SessionStore != nil {
 		t.Fatal("uninitialized session persistence must be absent")
-	}
-}
-
-func TestSnapshotPublishesCacheBackedNoteReaderWithoutInitializingCache(t *testing.T) {
-	rt := &LiveRuntime{}
-	if rt.Snapshot().NoteReader != nil {
-		t.Fatal("uninitialized note reader must be absent")
-	}
-	cacheService, err := cache.NewService(t.TempDir(), cache.Options{})
-	requireNoError(t, err)
-	version := cacheService.Version()
-	rt.cache.Store(cacheService)
-
-	snapshot := rt.Snapshot()
-	if snapshot.NoteReader == nil {
-		t.Fatal("published cache must expose a note reader")
-	}
-	if _, ok := snapshot.NoteReader.(*cache.NoteAdapter); !ok {
-		t.Fatalf("note reader type = %T, want *cache.NoteAdapter", snapshot.NoteReader)
-	}
-	if cacheService.Version() != version {
-		t.Fatal("taking a runtime snapshot must not initialize or refresh the cache")
 	}
 }
 
@@ -339,7 +316,6 @@ func TestRuntimeRequirementsDefaultToFullRuntime(t *testing.T) {
 		RuntimeCapabilityCodeAnchorWarmup,
 		RuntimeCapabilityCodeEmbeddings,
 		RuntimeCapabilityLeaderSyncers,
-		RuntimeCapabilityCodeRefDiscovery,
 	} {
 		if !requirements.Includes(capability) {
 			t.Fatalf("zero-value runtime requirements must include %q", capability)
@@ -357,7 +333,6 @@ func TestRuntimeRequirementsCanSelectOneShotCapabilities(t *testing.T) {
 		RuntimeCapabilityCodeAnchorWarmup,
 		RuntimeCapabilityCodeEmbeddings,
 		RuntimeCapabilityLeaderSyncers,
-		RuntimeCapabilityCodeRefDiscovery,
 	} {
 		if requirements.Includes(omitted) {
 			t.Fatalf("one-shot requirements unexpectedly include %q", omitted)
@@ -436,7 +411,7 @@ func TestIndexedReadOnlyRuntimeOptionsSelectOnlyExistingCodeIndex(t *testing.T) 
 	if opts.VaultName != "vault" || !opts.Debug {
 		t.Fatalf("caller-owned options must be preserved: %#v", opts)
 	}
-	if !opts.SkipCacheWarmup || !opts.DisableWatchHub || !opts.DisableLeaderWork {
+	if !opts.DisableWatchHub || !opts.DisableLeaderWork {
 		t.Fatalf("indexed one-shot runtime must disable global background work: %#v", opts)
 	}
 	if !opts.ReadOnlyCodeIndex || opts.DisableSessionStore {
@@ -451,7 +426,6 @@ func TestIndexedReadOnlyRuntimeOptionsSelectOnlyExistingCodeIndex(t *testing.T) 
 		RuntimeCapabilityCodeAnchorWarmup,
 		RuntimeCapabilityCodeEmbeddings,
 		RuntimeCapabilityLeaderSyncers,
-		RuntimeCapabilityCodeRefDiscovery,
 	} {
 		if opts.Requirements.Includes(omitted) {
 			t.Fatalf("indexed one-shot runtime unexpectedly includes %q", omitted)

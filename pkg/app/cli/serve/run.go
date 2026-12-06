@@ -300,7 +300,6 @@ func Run(ctx context.Context, opts Options) (resultErr error) {
 		Vault:                     rt.Vault,
 		VaultDef:                  rt.VaultDef,
 		VaultPath:                 rt.VaultPath,
-		Cache:                     rt.Cache(),
 		Runtime:                   webRuntime,
 		NoteMetadata:              rt.NoteMetadataIndexer(),
 		NotePathOwned:             rt.NotePathOwned,

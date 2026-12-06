@@ -9,9 +9,9 @@ import (
 
 const (
 	intelBaselineVersion          = 56
-	currentSchemaVersion          = 81
+	currentSchemaVersion          = 82
 	intelVecTablePrefix           = "intel_embeddings_vec_d"
-	currentIntelSchemaFingerprint = "intel-schema-v81-2026-11-09-write-generation"
+	currentIntelSchemaFingerprint = "intel-schema-v82-2026-12-05-code-note-refs"
 )
 
 // forwardSchemaMigrations contains only migrations added after the consolidated
@@ -87,6 +87,7 @@ var forwardSchemaMigrations = []domains.TxStep{
 	addOntologyStructureSchema,          // v78 -> v79
 	addOntologyRecordContextSchema,      // v79 -> v80
 	createWriteGenerationSchema,         // v80 -> v81
+	createCodeNoteRefsSchema,            // v81 -> v82
 }
 
 func (s *Store) ensureSchemaVersion(ctx context.Context, target int) error {

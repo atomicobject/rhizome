@@ -8,7 +8,6 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
@@ -76,40 +75,12 @@ func Properties(vault repoconfig.VaultManager, note obsidian.NoteReader, opts Pr
 		return nil, err
 	}
 
-	var scanNotes []string
 	var filter map[string]struct{}
-	var cachedEntries []cache.Entry
-
-	if provider, ok := note.(interface {
-		EntriesSnapshot(context.Context) ([]cache.Entry, error)
-	}); ok {
-		entries, err := provider.EntriesSnapshot(context.Background())
-		if err != nil {
-			return nil, err
-		}
-		cachedEntries = entries
-	}
-
 	if len(opts.Notes) > 0 {
-		scanNotes = opts.Notes
-		filter = make(map[string]struct{})
-		for _, n := range scanNotes {
+		filter = make(map[string]struct{}, len(opts.Notes))
+		for _, n := range opts.Notes {
 			filter[string(paths.NormalizeNotePath(n))] = struct{}{}
 		}
-	} else if cachedEntries == nil {
-		allNotes, err := note.GetNotesList(vaultDef)
-		if err != nil {
-			return nil, err
-		}
-		scanNotes = allNotes
-	}
-
-	numWorkers := runtime.NumCPU()
-	if len(scanNotes) < numWorkers {
-		numWorkers = len(scanNotes)
-	}
-	if numWorkers < 1 {
-		numWorkers = 1
 	}
 
 	filterProps := make(map[string]struct{})
@@ -143,9 +114,25 @@ func Properties(vault repoconfig.VaultManager, note obsidian.NoteReader, opts Pr
 		}
 	}
 
-	if cachedEntries != nil {
-		return propertiesFromEntries(cachedEntries, opts, allowProperty, valueLimit, maxValues, filter), nil
+	var scanNotes []string
+	if len(opts.Notes) > 0 {
+		scanNotes = opts.Notes
+	} else {
+		allNotes, err := note.GetNotesList(vaultDef)
+		if err != nil {
+			return nil, err
+		}
+		scanNotes = allNotes
 	}
+
+	numWorkers := runtime.NumCPU()
+	if len(scanNotes) < numWorkers {
+		numWorkers = len(scanNotes)
+	}
+	if numWorkers < 1 {
+		numWorkers = 1
+	}
+
 	facts := NoteFactsFromReader(note)
 
 	batchSize := (len(scanNotes) + numWorkers - 1) / numWorkers

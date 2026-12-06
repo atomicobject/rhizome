@@ -13,7 +13,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	embsqlite "github.com/atomicobject/rhizome/pkg/embeddings/sqlite"
 	"github.com/atomicobject/rhizome/pkg/embedindex"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
@@ -33,8 +32,8 @@ func TestDerivedCodeInterruptedPassReusesEveryReturnedVector(t *testing.T) {
 		t.Run(interrupted, func(t *testing.T) {
 			root := t.TempDir()
 			require.NoError(t, os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\nfunc main() {}\n"), 0o600))
-			w, c, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
-			t.Cleanup(func() { c.Close(); store.Close() })
+			w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+			t.Cleanup(func() { store.Close() })
 			w.codeCfg.Enabled = true
 			w.codeCfg.GoRoots = []string{root}
 			provider := &countingCodeProvider{controlledWorkloadProvider: &controlledWorkloadProvider{
@@ -47,8 +46,7 @@ func TestDerivedCodeInterruptedPassReusesEveryReturnedVector(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, index.Close()) })
 			w.codeSyncer = &embedindex.Syncer{Index: index, Provider: provider, Intel: store, Root: root, ChunkWriter: store, EmbeddingWriter: store}
 			w.codeSemanticStore = true
-			w.retainWatchEvents(nil, true)
-			c.MarkDirty("main.go", cache.DirtyModified)
+			w.retainWatchEvents(map[string]watchDirtyKind{"main.go": watchDirtyModified}, true)
 			batch := w.processOwnershipBatch()
 			watcherJobTerminal(t, batch)
 			require.NoError(t, batch.Err())
@@ -117,12 +115,11 @@ func TestDerivedNoteEditEmbedsBeforeGlobalCodeTicket(t *testing.T) {
 	for i := range 500 {
 		require.NoError(t, os.WriteFile(filepath.Join(root, fmt.Sprintf("file%d.go", i)), []byte(fmt.Sprintf("package example\nfunc F%d() {}\n", i)), 0o600))
 	}
-	w, c, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
-	t.Cleanup(func() { c.Close(); store.Close() })
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+	t.Cleanup(func() { store.Close() })
 	w.codeCfg.Enabled = true
 	w.codeCfg.GoRoots = []string{root}
-	w.retainWatchEvents(nil, true)
-	c.MarkDirty("note.md", cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{"note.md": watchDirtyModified}, true)
 	batch := w.processOwnershipBatch()
 	watcherJobTerminal(t, batch)
 	require.NoError(t, batch.Err())
@@ -140,8 +137,7 @@ func TestDerivedNoteEditEmbedsBeforeGlobalCodeTicket(t *testing.T) {
 	w.noteSyncer = &embedindex.NoteSyncer{Index: index, Provider: provider, Intel: store, ChunkWriter: store, EmbeddingWriter: store, EmbeddingCache: store}
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# Note\nEdited content.\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "file0.go"), []byte("package example\nfunc F0() {}\nfunc F0Added() {}\n"), 0o600))
-	w.retainWatchEvents(map[string]cache.DirtyKind{"file0.go": cache.DirtyModified}, false)
-	c.MarkDirty("note.md", cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{"file0.go": watchDirtyModified, "note.md": watchDirtyModified}, false)
 	batch = w.processOwnershipBatch()
 	watcherJobTerminal(t, batch)
 	require.NoError(t, batch.Err())

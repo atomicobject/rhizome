@@ -202,6 +202,15 @@ type NoteMetadataDelta struct {
 	// SourceTouches refreshes mtime/size for notes whose content identity is
 	// unchanged. Their derived rows are deliberately left untouched.
 	SourceTouches []NoteSourceTouch
+	// AffectedLinkKeys lists normalized basename/alias lookup keys whose note
+	// link topology changed in this delta (note created, deleted, or aliases
+	// updated). Downstream code-to-note link sync queries code_link_inputs with
+	// these keys to re-resolve dependent code files without full rescans.
+	AffectedLinkKeys []string
+	// FullLinkRebuild reports that a complete link topology rebuild occurred
+	// (such as cold bootstrap or recovery) so downstream code-to-note link sync
+	// should re-resolve all persisted code_link_inputs sources.
+	FullLinkRebuild bool
 }
 
 const sqliteValuesBatchMaxParams = 900

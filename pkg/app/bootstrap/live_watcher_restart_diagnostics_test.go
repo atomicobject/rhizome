@@ -11,7 +11,6 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
 	"github.com/atomicobject/rhizome/pkg/diagnostics"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
@@ -33,12 +32,11 @@ func TestWatcherRecoveryDiagnosticsSurviveRuntimeRestart(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, rt.WaitForSearch(ctx))
 		require.NoError(t, rt.WaitForCodeIndex(ctx))
-		require.NoError(t, rt.Cache().EnsureReady(ctx))
 		indexLane := lane.New(lane.Options{LockPath: repoconfig.IndexLockPath(root), PriorityPoll: 20 * time.Millisecond})
 		w := &unifiedSemanticWatcher{
 			runCtx: ctx, vaultPath: root, vaultDef: rt.VaultDef, noteRuntime: rt.noteFormats,
 			codeCfg: *rt.codeCfg.Load(), noteMetadataIndexer: rt.noteMetadataIndexer,
-			cacheService: rt.Cache(), noteSvc: rt.CodeAnchorService(), intelStore: rt.IntelStore(),
+			noteSvc: rt.CodeAnchorService(), intelStore: rt.IntelStore(),
 			lane: indexLane, health: rt.liveHealth, opts: UnifiedSemanticWatcherOptions{}.normalize(),
 		}
 		stop := func() {
@@ -72,7 +70,7 @@ func TestWatcherRecoveryDiagnosticsSurviveRuntimeRestart(t *testing.T) {
 			return ctx.Err()
 		}
 		require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# Changed by "+cause+"\n"), 0o600))
-		w.cacheService.MarkDirty("note.md", cache.DirtyModified)
+		w.retainInputs(map[string]watchDirtyKind{"note.md": watchDirtyModified}, false, nil)
 		interrupted := w.processOwnershipBatch()
 		watcherJobTerminal(t, interrupted)
 		require.ErrorIs(t, interrupted.Err(), context.Canceled)

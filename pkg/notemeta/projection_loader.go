@@ -4,24 +4,15 @@ import (
 	"context"
 	"fmt"
 	"sort"
-	"strings"
 
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
-// loadProjectedEntries is a normal source-to-provider path. Cache
-// adapters may supply captured bytes and filesystem facts, never parsed syntax
-// facts; direct and cached reads therefore use the same projector result.
+// loadProjectedEntries is a normal source-to-provider path that projects every
+// selected authored source through the configured provider runtime.
 func (i Indexer) loadProjectedEntries(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader) ([]projectedNoteEntry, error) {
 	if noteMgr == nil {
 		return nil, fmt.Errorf("note reader is required")
-	}
-	if provider, ok := noteMgr.(cacheEntriesProvider); ok {
-		entries, err := provider.EntriesSnapshot(ctx)
-		if err == nil {
-			return i.projectCacheEntries(ctx, entries)
-		}
 	}
 	pathsList, err := noteMgr.GetNotesList(vaultDef)
 	if err != nil {
@@ -42,28 +33,6 @@ func (i Indexer) loadProjectedEntriesForPaths(ctx context.Context, vaultDef obsi
 		return entries[left].Source.Path().String() < entries[right].Source.Path().String()
 	})
 	return entries, nil
-}
-
-func (i Indexer) projectCacheEntries(ctx context.Context, entries []cache.Entry) ([]projectedNoteEntry, error) {
-	selected := make([]cache.Entry, 0, len(entries))
-	for _, entry := range entries {
-		if strings.TrimSpace(entry.Path) == "" {
-			continue
-		}
-		selected = append(selected, entry)
-	}
-	sort.SliceStable(selected, func(left, right int) bool { return selected[left].Path < selected[right].Path })
-	projected, err := loadBounded(ctx, len(selected), func(index int) (projectedNoteEntry, error) {
-		entry := selected[index]
-		return i.projectEntry(entry.Path, entry.Content, entry.ModTime.Unix())
-	})
-	if err != nil {
-		return nil, err
-	}
-	sort.SliceStable(projected, func(left, right int) bool {
-		return projected[left].Source.Path().String() < projected[right].Source.Path().String()
-	})
-	return projected, nil
 }
 
 func (i Indexer) readProjectedEntry(vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, notePath string) (projectedNoteEntry, error) {

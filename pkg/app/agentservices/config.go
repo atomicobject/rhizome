@@ -10,7 +10,6 @@ import (
 	actions "github.com/atomicobject/rhizome/pkg/app/operations"
 	"github.com/atomicobject/rhizome/pkg/app/runtimeview"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
 
@@ -20,7 +19,6 @@ type Options struct {
 	Vault                        *repoconfig.Vault
 	NoteMetadata                 notemeta.Indexer
 	Runtime                      runtimeview.View
-	Cache                        *cache.Service
 	BudgetChars                  int
 	Debug                        bool
 	SuppressedTags               []string
@@ -44,7 +42,6 @@ func Compose(snapshot runtimeview.Snapshot, options Options) agentapi.Config {
 		Debug:                        options.Debug,
 		SuppressedTags:               slices.Clone(options.SuppressedTags),
 		ReadWrite:                    options.ReadWrite,
-		Cache:                        options.Cache,
 		Embeddings:                   snapshot.NoteIndex,
 		EmbedProvider:                snapshot.NoteProvider,
 		EmbeddingsPath:               snapshot.NoteIndexPath,

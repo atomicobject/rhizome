@@ -166,7 +166,7 @@ noteEmbeddings:
 
 	// Start 2 (unchanged restart): boot catch-up must project zero notes, run zero
 	// ontology syncs, and keep pending ready=1 derived tickets parked.
-	_, metaProjections := installCountingLiveNoteRuntime(t)
+	totalProjections := installCountingLiveNoteRuntime(t)
 	restartCollector := indexingperf.New()
 	rt2, bootDone2 := startServeRuntime(t, restartCollector)
 	defer func() { require.NoError(t, rt2.Close()) }()
@@ -179,7 +179,7 @@ noteEmbeddings:
 	}
 	time.Sleep(250 * time.Millisecond)
 
-	require.Zero(t, metaProjections.count(), "unchanged restart with pending ready=1 tickets and unavailable provider must project zero notes")
+	require.Zero(t, totalProjections.count(), "unchanged restart with pending ready=1 tickets and unavailable provider must project zero notes")
 
 	snap := restartCollector.Snapshot()
 	for _, span := range snap.Spans {

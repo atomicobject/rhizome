@@ -87,11 +87,11 @@ func RequestPlan(operationID OperationID, args map[string]any) (Plan, error) {
 		}
 		if maxDepth > 0 {
 			plan := Plan{
-				Capabilities:       []bootstrap.RuntimeCapability{bootstrap.RuntimeCapabilitySearch, bootstrap.RuntimeCapabilityCodeIndex, bootstrap.RuntimeCapabilityCodeRefDiscovery},
-				Readiness:          []Readiness{ReadinessSearch, ReadinessNoteCache, ReadinessCodeIndex},
+				Capabilities:       []bootstrap.RuntimeCapability{bootstrap.RuntimeCapabilitySearch, bootstrap.RuntimeCapabilityCodeIndex},
+				Readiness:          []Readiness{ReadinessSearch, ReadinessCodeIndex},
 				StoreAccess:        StoreExistingReadOnly,
 				CodeIndexFreshness: CodeIndexFreshnessCurrent,
-				NoteState:          NoteStateCacheSnapshot,
+				NoteState:          NoteStateLive,
 			}
 			if hasSessionID(args) {
 				plan.Session = SessionExistingOnly
@@ -145,9 +145,9 @@ func RequestPlan(operationID OperationID, args map[string]any) (Plan, error) {
 		return plan, nil
 	case "agent.vault-health":
 		return Plan{
-			Capabilities:       []bootstrap.RuntimeCapability{bootstrap.RuntimeCapabilitySearch, bootstrap.RuntimeCapabilityCodeIndex, bootstrap.RuntimeCapabilityCodeRefDiscovery},
-			Readiness:          []Readiness{ReadinessSearch, ReadinessNoteCache, ReadinessCodeIndex},
-			NoteState:          NoteStateCacheSnapshot,
+			Capabilities:       []bootstrap.RuntimeCapability{bootstrap.RuntimeCapabilitySearch, bootstrap.RuntimeCapabilityCodeIndex},
+			Readiness:          []Readiness{ReadinessSearch, ReadinessCodeIndex},
+			NoteState:          NoteStateLive,
 			StoreAccess:        StoreExistingReadOnly,
 			CodeIndexFreshness: CodeIndexFreshnessCurrent,
 			Unavailable:        UnavailableDegrade,
@@ -240,19 +240,19 @@ func vaultContextPlan(args map[string]any) Plan {
 	}
 
 	// Standalone vault-context is intentionally rich by default. Normalized
-	// profile/options tune rendering, but each rich variant consumes the live
-	// note cache and may consume persisted ontology/code evidence: code needs
-	// graph + docs, vault needs ontology/graph, and explicit targets add both.
+	// profile/options tune rendering, reading note source from disk and
+	// persisted ontology/code evidence from SQLite: code needs graph + docs,
+	// vault needs ontology/graph, and explicit targets add both.
 	// The agent start command passes a requestScope explicitly, so omitted scope
 	// cannot be treated as the minimal bootstrap shortcut.
 	plan := Plan{
-		Capabilities:       []bootstrap.RuntimeCapability{bootstrap.RuntimeCapabilitySearch, bootstrap.RuntimeCapabilityCodeIndex, bootstrap.RuntimeCapabilityCodeRefDiscovery},
-		Readiness:          []Readiness{ReadinessSearch, ReadinessNoteCache, ReadinessCodeIndex},
+		Capabilities:       []bootstrap.RuntimeCapability{bootstrap.RuntimeCapabilitySearch, bootstrap.RuntimeCapabilityCodeIndex},
+		Readiness:          []Readiness{ReadinessSearch, ReadinessCodeIndex},
 		StoreAccess:        StoreExistingReadOnly,
 		CodeIndexFreshness: CodeIndexFreshnessCurrent,
 		Unavailable:        UnavailableDegrade,
 	}
-	plan.NoteState = NoteStateCacheSnapshot
+	plan.NoteState = NoteStateLive
 	plan.Session = SessionExistingOnly
 	plan.Readiness = append(plan.Readiness, ReadinessSession)
 	return plan

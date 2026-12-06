@@ -284,7 +284,7 @@ jobs:
           # -count=1: these tests exec a freshly built rzm, which Go's test
           # result cache cannot see, so a restored cache must not skip them.
           go test ${{ matrix.race }} -count=1 -tags "fts5 integration" ./tests/integration/...
-          go test ${{ matrix.race }} -count=1 -tags "fts5 integration" -run '^TestIntegration' ./pkg/vault/cache ./pkg/anchors ./pkg/validate
+          go test ${{ matrix.race }} -count=1 -tags "fts5 integration" -run '^TestIntegration' ./pkg/anchors ./pkg/validate
 
   web-tests:
     name: Web Tests

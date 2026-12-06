@@ -87,16 +87,6 @@ func (a *liveRuntimePlanAdapter) Close() {
 	_ = a.LiveRuntime.Close()
 }
 
-func (a *liveRuntimePlanAdapter) WaitForNoteCache(ctx context.Context) error {
-	if err := a.LiveRuntime.WaitForSearch(ctx); err != nil {
-		return err
-	}
-	if cache := a.LiveRuntime.Cache(); cache != nil {
-		return cache.EnsureReady(ctx)
-	}
-	return fmt.Errorf("note cache unavailable")
-}
-
 func (a *liveRuntimePlanAdapter) WaitForSession(ctx context.Context) error {
 	return a.LiveRuntime.WaitForSession(ctx)
 }

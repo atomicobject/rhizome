@@ -7,6 +7,7 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -29,6 +30,18 @@ type boundedHydrationStore struct {
 	metadataErr, propertyErr, tagErr                   error
 	metadataBatchErr, typeBatchErr, assessmentBatchErr error
 	metadataFailPath                                   string
+}
+
+func (s *boundedHydrationStore) CurrentNoteMetadataPaths(ctx context.Context) ([]string, error) {
+	if s.ReadStore != nil {
+		return s.ReadStore.CurrentNoteMetadataPaths(ctx)
+	}
+	out := make([]string, 0, len(s.rows))
+	for path := range s.rows {
+		out = append(out, path)
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 func (s *boundedHydrationStore) CurrentNoteMetadataRowsByPaths(_ context.Context, paths []string) (map[string]semdb.NoteMetadataRow, error) {

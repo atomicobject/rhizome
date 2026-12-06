@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/atomicobject/rhizome/pkg/testutil/indexingworkload"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
@@ -54,9 +53,8 @@ func TestSyncWatcherAppliesChangesWhoseEventsHaveNotArrived(t *testing.T) {
 	note("a.md", "---\nstatus: open\n---\n# A\n")
 	note("b.md", "---\nstatus: open\n---\n# B\n")
 	definition := obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.md"}}
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, definition)
+	w, store := newLiveOwnershipTestWatcher(t, root, definition)
 	defer store.Close()
-	defer cacheService.Close()
 	rt := &LiveRuntime{VaultDef: definition, VaultPath: root, noteFormats: testNoteRuntime(t)}
 	codeCfg := testCodeConfig(root)
 	rt.codeCfg.Store(&codeCfg)
@@ -102,7 +100,7 @@ func TestSyncWatcherAppliesChangesWhoseEventsHaveNotArrived(t *testing.T) {
 	restored := hour.Add(900 * time.Millisecond)
 	note("a.md", "---\nstatus: wait\n---\n# A\n")
 	require.NoError(t, os.Chtimes(aPath, restored, restored))
-	w.retainWatchEvents(map[string]cache.DirtyKind{"notes/a.md": cache.DirtyModified}, false)
+	w.retainWatchEvents(map[string]watchDirtyKind{"notes/a.md": watchDirtyModified}, false)
 	require.NoError(t, rt.SyncWatcher(ctx))
 	require.NotEqual(t, initial["notes/a.md"], hashes()["notes/a.md"])
 
@@ -120,7 +118,7 @@ func TestSyncWatcherAppliesChangesWhoseEventsHaveNotArrived(t *testing.T) {
 	// A late event for a change already applied needs no batch; a
 	// configuration-class event and a stored note that selection no longer
 	// returns do.
-	w.retainWatchEvents(map[string]cache.DirtyKind{"notes/a.md": cache.DirtyModified}, false)
+	w.retainWatchEvents(map[string]watchDirtyKind{"notes/a.md": watchDirtyModified}, false)
 	changes, waiting, err = rt.sourceChanges(ctx, w)
 	require.NoError(t, err)
 	require.Empty(t, changes)
@@ -130,12 +128,12 @@ func TestSyncWatcherAppliesChangesWhoseEventsHaveNotArrived(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, rt.sourceVerified("notes/a.md", info, current["notes/a.md"], w.events("notes/a.md")))
 	// Bookkeeping drops paths that are not selected notes.
-	w.retainWatchEvents(map[string]cache.DirtyKind{"scratch.tmp": cache.DirtyCreated}, false)
+	w.retainWatchEvents(map[string]watchDirtyKind{"scratch.tmp": watchDirtyCreated}, false)
 	_, _, err = rt.sourceChanges(ctx, w)
 	require.NoError(t, err)
 	require.Zero(t, w.events("scratch.tmp"))
 	require.NotContains(t, rt.verifiedSources, "notes/b.md")
-	w.retainWatchEvents(map[string]cache.DirtyKind{".rhizome/ignore": cache.DirtyModified}, false)
+	w.retainWatchEvents(map[string]watchDirtyKind{".rhizome/ignore": watchDirtyModified}, false)
 	_, waiting, err = rt.sourceChanges(ctx, w)
 	require.NoError(t, err)
 	require.True(t, waiting)

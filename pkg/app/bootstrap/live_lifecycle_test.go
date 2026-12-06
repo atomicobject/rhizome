@@ -70,8 +70,8 @@ noteEmbeddings:
 `), 0o644))
 	rt, err := NewLiveRuntime(t.Context(), LiveOptions{
 		VaultName: root, DisableLeaderWork: true, DisableWatchHub: true,
-		SkipCacheWarmup: true, DisableSessionStore: true,
-		Requirements: RequireRuntimeCapabilities(RuntimeCapabilitySearch, RuntimeCapabilitySemantic),
+		DisableSessionStore: true,
+		Requirements:        RequireRuntimeCapabilities(RuntimeCapabilitySearch, RuntimeCapabilitySemantic),
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, rt.Close()) })
@@ -80,7 +80,6 @@ noteEmbeddings:
 
 	require.ErrorContains(t, rt.WaitForSearch(ctx), "invalid note include")
 	require.NoError(t, rt.WaitForSemantic(ctx))
-	require.Nil(t, rt.Cache())
 	require.NotNil(t, rt.NoteProvider())
 	require.NotNil(t, rt.NoteIndex())
 	meta, found, err := rt.NoteIndex().Metadata(ctx)
@@ -186,7 +185,7 @@ func TestRuntimeCloseDrainsBootCatchUpBeforeReleasingVault(t *testing.T) {
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	defer unblock()
 	rt, err := NewLiveRuntime(t.Context(), LiveOptions{
-		VaultName: root, DisableWatchHub: true, SkipCacheWarmup: true,
+		VaultName: root, DisableWatchHub: true,
 		BackgroundIndexer: func(ctx context.Context, _ notemeta.Indexer, vaultPath string, _ obsidian.VaultDefinition, _ bool) error {
 			close(started)
 			<-ctx.Done()

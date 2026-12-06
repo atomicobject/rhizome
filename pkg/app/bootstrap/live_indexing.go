@@ -11,7 +11,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
@@ -27,7 +26,6 @@ import (
 func (rt *LiveRuntime) startLeaderIndexing(
 	vaultDef obsidian.VaultDefinition,
 	codeCfg *codeanchor.Config,
-	cacheService *cache.Service,
 	noteSvc *codeanchor.Service,
 	intelStore *semdb.Store,
 	hub *watchhub.Hub,
@@ -94,7 +92,6 @@ func (rt *LiveRuntime) startLeaderIndexing(
 			NoteRuntime:            rt.noteFormats,
 			CodeConfig:             *codeCfg,
 			NoteMetadataIndexer:    rt.noteMetadataIndexer,
-			CacheService:           cacheService,
 			WatchHub:               hub,
 			NoteSvc:                noteSvc,
 			IntelStore:             intelStore,
@@ -125,7 +122,7 @@ func (rt *LiveRuntime) startLeaderIndexing(
 	// so startup performs one full read-and-hash discovery without losing edits
 	// in the watch-subscription window.
 	if rt.backgroundIndexer != nil {
-		rt.startWorker(func() { rt.runBootCatchUp(vaultDef, subscriberReady, watcher, intelStore, cacheService) })
+		rt.startWorker(func() { rt.runBootCatchUp(vaultDef, subscriberReady, watcher) })
 	}
 }
 
@@ -140,43 +137,6 @@ func completedFullIndexJobs(l lane.Lane) int64 {
 	return 0
 }
 
-func loadNoteContentHashes(ctx context.Context, store *semdb.Store) map[string]string {
-	if store == nil {
-		return nil
-	}
-	rows, err := store.CurrentNoteMetadataRows(ctx)
-	if err != nil {
-		return nil
-	}
-	out := make(map[string]string, len(rows))
-	for _, row := range rows {
-		out[row.Path] = row.ContentHash
-	}
-	return out
-}
-
-func refreshCacheFromNoteHashDiff(ctx context.Context, cacheService *cache.Service, before, after map[string]string) {
-	if cacheService == nil || before == nil || after == nil {
-		return
-	}
-	changed := 0
-	for p, hash := range after {
-		if prev, ok := before[p]; !ok || prev != hash {
-			cacheService.MarkDirty(p, cache.DirtyModified)
-			changed++
-		}
-	}
-	for p := range before {
-		if _, ok := after[p]; !ok {
-			cacheService.MarkDirty(p, cache.DirtyRemoved)
-			changed++
-		}
-	}
-	if changed > 0 {
-		_ = cacheService.Refresh(ctx)
-	}
-}
-
 // runBootCatchUp runs the boot catch-up through the configured indexer. The
 // indexer (the serve readiness coordinator) submits the index itself as a
 // KindBootCatchUp lane job; its pre-checks and post-index validation refresh
@@ -186,8 +146,6 @@ func (rt *LiveRuntime) runBootCatchUp(
 	vaultDef obsidian.VaultDefinition,
 	subscriberReady <-chan struct{},
 	watcher *unifiedSemanticWatcher,
-	intelStore *semdb.Store,
-	cacheService *cache.Service,
 ) {
 	if subscriberReady != nil {
 		select {
@@ -198,17 +156,10 @@ func (rt *LiveRuntime) runBootCatchUp(
 		}
 	}
 	beforeFull := completedFullIndexJobs(rt.Lane())
-	var beforeHashes map[string]string
-	if cacheService != nil && intelStore != nil {
-		beforeHashes = loadNoteContentHashes(rt.ctx, intelStore)
-	}
 	err := rt.backgroundIndexer(rt.ctx, rt.noteMetadataIndexer, rt.VaultPath, vaultDef, rt.debug)
 	if err != nil && rt.debug && !errors.Is(err, context.Canceled) {
 		log.Printf("live: boot catch-up index: %v", err)
 	}
 	completedFull := err == nil && completedFullIndexJobs(rt.Lane()) > beforeFull
-	if completedFull && beforeHashes != nil {
-		refreshCacheFromNoteHashDiff(rt.ctx, cacheService, beforeHashes, loadNoteContentHashes(rt.ctx, intelStore))
-	}
 	watcher.finishBootCatchUp(completedFull)
 }

@@ -14,7 +14,6 @@ import (
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/testutil/indexingworkload"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
@@ -155,8 +154,7 @@ func TestDerivedGroupRecordHostHoldsOnlyItsConsumedSet(t *testing.T) {
 	write("entries/a.yaml", "entries: [{name: alpha}]\n")
 	write("entries/b.yaml", "entries: [{name: beta}]\n")
 	write("note.md", "# Note\nFirst independent text.\n")
-	w, c, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"entries/*.yaml", "*.md"}})
-	defer c.Close()
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"entries/*.yaml", "*.md"}})
 	defer store.Close()
 	info := embeddings.ProviderConfig{Provider: "test", Model: "test", Dimensions: 8}
 	p := &groupedProvider{Provider: embeddings.NewDeterministicProvider(info)}
@@ -180,9 +178,11 @@ func TestDerivedGroupRecordHostHoldsOnlyItsConsumedSet(t *testing.T) {
 	}
 	write("entries/a.yaml", "entries: [{name: alpha}, {name: gamma}]\n")
 	write("note.md", "# Note\nChanged independent text.\n")
-	for _, path := range []string{"entries/a.yaml", "entries/b.yaml", "note.md"} {
-		c.MarkDirty(path, cache.DirtyModified)
-	}
+	w.retainWatchEvents(map[string]watchDirtyKind{
+		"entries/a.yaml": watchDirtyModified,
+		"entries/b.yaml": watchDirtyModified,
+		"note.md":        watchDirtyModified,
+	}, false)
 	h := w.processOwnershipBatch()
 	watcherJobTerminal(t, h)
 	require.NoError(t, h.Err())

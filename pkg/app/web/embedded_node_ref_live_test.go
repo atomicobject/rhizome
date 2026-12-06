@@ -63,7 +63,7 @@ type Entry implements Section @node(locator: EMBEDDED) {
 	runtime.MarkIndexReady()
 	server, err := NewServer(t.Context(), Config{
 		Vault: live.Vault, VaultDef: live.VaultDef, VaultPath: live.VaultPath,
-		Cache: live.Cache(), Runtime: runtime, NoteMetadata: live.NoteMetadataIndexer(), NotePathOwned: live.NotePathOwned,
+		Runtime: runtime, NoteMetadata: live.NoteMetadataIndexer(), NotePathOwned: live.NotePathOwned,
 	}, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, server.Close()) })

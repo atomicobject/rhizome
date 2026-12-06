@@ -5,7 +5,6 @@ import (
 	"github.com/atomicobject/rhizome/internal/testkit"
 	"github.com/atomicobject/rhizome/mocks"
 	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -219,7 +218,7 @@ func TestPropertiesTrustReadySessionStoreWhenSnapshotHasAdvanced(t *testing.T) {
 		name: "TestVault",
 	}
 	initial := &metadataSnapshotNote{
-		entries: []cache.Entry{
+		entries: []testNoteEntry{
 			{
 				Path:        "notes/Roadmap.md",
 				Content:     "---\nstatus: active\n---\n",
@@ -233,7 +232,7 @@ func TestPropertiesTrustReadySessionStoreWhenSnapshotHasAdvanced(t *testing.T) {
 	require.NoError(t, err)
 
 	stale := &metadataSnapshotNote{
-		entries: []cache.Entry{
+		entries: []testNoteEntry{
 			{
 				Path:        "notes/Roadmap.md",
 				Content:     "---\nstatus: active\n---\n",
@@ -469,28 +468,49 @@ office: AOG
 	}
 }
 
-func TestPropertiesUsesCachedEntries(t *testing.T) {
-	vault := &mocks.VaultManager{}
-	vault.On("Definition").Return(obsidian.VaultDefinition{Name: "mock", Path: "/mock/vault"}, nil)
+type countingPropertiesNoteReader struct {
+	notesListCalls int
+	contentsCalls  int
+}
 
-	note := &cachedNoteReader{
-		entries: []cache.Entry{
-			{
-				Path:        "Alpha.md",
-				Frontmatter: map[string]interface{}{"office": "AOGR"},
-				InlineProps: map[string][]string{"Status": {"Ready"}},
-			},
-			{
-				Path:        "Beta.md",
-				Frontmatter: map[string]interface{}{"office": "AORD"},
-				InlineProps: map[string][]string{"Status": {"Ready"}},
-			},
-		},
-	}
+func (r *countingPropertiesNoteReader) GetContents(obsidian.VaultDefinition, string) (string, error) {
+	r.contentsCalls++
+	return "", os.ErrNotExist
+}
 
-	result, err := Properties(vault, note, PropertiesOptions{ExcludeTags: true, IncludeValueCounts: true})
+func (r *countingPropertiesNoteReader) GetNotesList(obsidian.VaultDefinition) ([]string, error) {
+	r.notesListCalls++
+	return nil, os.ErrNotExist
+}
+
+func (r *countingPropertiesNoteReader) GetModTime(obsidian.VaultDefinition, string) (time.Time, error) {
+	return time.Time{}, os.ErrNotExist
+}
+
+func (r *countingPropertiesNoteReader) Title(path string) (string, bool) {
+	return path, true
+}
+
+func TestPropertiesUsesStoreWithoutDiskWalk(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Alpha.md"), []byte("---\noffice: AOGR\n---\nStatus:: Ready\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Beta.md"), []byte("---\noffice: AORD\n---\nStatus:: Ready\n"), 0o644))
+
+	vaultDef := obsidian.VaultDefinition{Name: "store", Path: root}
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+	_, err = testkit.NoteMetadataIndexer(t).EnsureIndexed(context.Background(), vaultDef, &obsidian.Note{}, store)
 	require.NoError(t, err)
 
+	vault := &fixedVault{def: vaultDef, name: "store"}
+	note := &countingPropertiesNoteReader{}
+	result, err := Properties(vault, note, PropertiesOptions{
+		ExcludeTags:        true,
+		IncludeValueCounts: true,
+		SessionStore:       store,
+	})
+	require.NoError(t, err)
 	require.Len(t, result, 2)
 
 	props := make(map[string]PropertySummary)
@@ -502,28 +522,34 @@ func TestPropertiesUsesCachedEntries(t *testing.T) {
 	require.ElementsMatch(t, []string{"AOGR", "AORD"}, office.EnumValues)
 	require.Equal(t, map[string]int{"AOGR": 1, "AORD": 1}, office.EnumValueCounts)
 
-	status := props["Status"]
+	status := props["status"]
 	require.ElementsMatch(t, []string{"Ready"}, status.EnumValues)
-	require.Equal(t, 0, note.contentsCalls, "cache should avoid GetContents calls")
-	require.Equal(t, 0, note.notesListCalls, "cache should avoid GetNotesList calls")
+	require.Equal(t, 0, note.contentsCalls, "store-backed properties should avoid GetContents calls")
+	require.Equal(t, 0, note.notesListCalls, "store-backed properties should avoid GetNotesList disk walks")
 }
 
-func TestPropertiesCachedSubsetPreservesAuthoredExtensions(t *testing.T) {
-	vault := &mocks.VaultManager{}
-	vault.On("Definition").Return(obsidian.VaultDefinition{Name: "mock", Path: "/mock/vault"}, nil)
+func TestPropertiesStoreSubsetPreservesAuthoredExtensions(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "Notes"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Notes", "Decision.MD"), []byte("---\nkind: markdown\n---\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Notes", "Reference.html"), []byte("<!doctype html><html><head><script id=\"rhizome-metadata\" type=\"application/json\">{\"kind\":\"html\"}</script></head><body>Ref</body></html>"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Notes", "Excluded.md"), []byte("---\nkind: excluded\n---\n"), 0o644))
 
-	note := &cachedNoteReader{
-		entries: []cache.Entry{
-			{Path: "Notes/Decision.MD", Frontmatter: map[string]interface{}{"kind": "markdown"}},
-			{Path: "Notes/Reference.html", Frontmatter: map[string]interface{}{"kind": "html"}},
-			{Path: "Notes/Excluded.md", Frontmatter: map[string]interface{}{"kind": "excluded"}},
-		},
-	}
+	vaultDef := obsidian.VaultDefinition{Name: "store", Root: root, Includes: []string{"Notes/*.MD", "Notes/*.html", "Notes/*.md"}}
+	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
+	require.NoError(t, err)
+	defer func() { _ = store.Close() }()
+	_, err = testkit.NoteMetadataIndexer(t).EnsureIndexed(context.Background(), vaultDef, &obsidian.Note{}, store)
+	require.NoError(t, err)
 
+	vault := &fixedVault{def: vaultDef, name: "store"}
+	note := &countingPropertiesNoteReader{}
 	result, err := Properties(vault, note, PropertiesOptions{
-		Notes:      []string{"Notes/Decision.MD", "Notes/Reference.html"},
-		ValueLimit: 10,
-		MaxValues:  10,
+		Notes:        []string{"Notes/Decision.MD", "Notes/Reference.html"},
+		Only:         []string{"kind"},
+		ValueLimit:   10,
+		MaxValues:    10,
+		SessionStore: store,
 	})
 	require.NoError(t, err)
 	require.Equal(t, []PropertySummary{{
@@ -534,6 +560,6 @@ func TestPropertiesCachedSubsetPreservesAuthoredExtensions(t *testing.T) {
 		EnumValues:         []string{"html", "markdown"},
 		DistinctValueCount: 2,
 	}}, result)
-	require.Equal(t, 0, note.contentsCalls, "cache should avoid GetContents calls")
-	require.Equal(t, 0, note.notesListCalls, "cache should avoid GetNotesList calls")
+	require.Equal(t, 0, note.contentsCalls, "store-backed properties should avoid GetContents calls")
+	require.Equal(t, 0, note.notesListCalls, "store-backed properties should avoid GetNotesList disk walks")
 }

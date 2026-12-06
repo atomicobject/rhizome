@@ -11,7 +11,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
 	codeanchorsqlite "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	vaulthealth "github.com/atomicobject/rhizome/pkg/vault/health"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/assert"
@@ -118,7 +117,7 @@ func TestDeadEnds(t *testing.T) {
 func TestStaleNotes(t *testing.T) {
 	root := t.TempDir()
 	vault := &fixedVault{def: obsidian.VaultDefinition{Name: "vault", Path: root}, name: "vault"}
-	note := &metadataSnapshotNote{entries: []cache.Entry{
+	note := &metadataSnapshotNote{entries: []testNoteEntry{
 		{Path: "old.md", ModTime: time.Now().AddDate(0, 0, -120)},
 		{Path: "recent.md", ModTime: time.Now().AddDate(0, 0, -5)},
 	}}
@@ -135,7 +134,7 @@ func healthFixture(t *testing.T) (*fixedVault, *metadataSnapshotNote) {
 	t.Helper()
 	root := t.TempDir()
 	vault := &fixedVault{def: obsidian.VaultDefinition{Name: "TestVault", Path: root, Links: obsidian.LinkTypeBoth}, name: "TestVault"}
-	note := &metadataSnapshotNote{entries: []cache.Entry{
+	note := &metadataSnapshotNote{entries: []testNoteEntry{
 		{Path: "source.md", Content: "[[folder/target]] [[missing]]", ModTime: time.Now()},
 		{Path: "folder/target.md", Content: "No links", ModTime: time.Now().AddDate(0, 0, -120)},
 		{Path: "archive/target.md", Content: "No links", ModTime: time.Now()},

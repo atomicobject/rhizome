@@ -42,7 +42,9 @@ func LangForPath(path string) (Lang, bool) {
 // stripped (src.pkg.mod became pkg.mod), and stops stripping a root matched
 // inside another folder name (tools/mysrc/pkg/mod stays tools.mysrc.pkg.mod).
 // v1.18.0 repairs code-to-note links omitted by live structural publication.
-const IndexerVersion = "v1.18.0"
+// v1.19.0 persists occurrence-level code-to-note references in doc_links.meta_json
+// and candidate lookup keys in code_link_inputs.
+const IndexerVersion = "v1.19.0"
 
 // NoteIndexerVersion is a hash/version string that changes when note indexing logic changes.
 // Bump this when note parsing or section extraction behavior changes.

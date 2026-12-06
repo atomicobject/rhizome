@@ -22,7 +22,6 @@ func TestOntologyQueryLiveOptionsOmitBackgroundAndNonSemanticProviderWork(t *tes
 	commandOptions := newRuntimeOptionsForTest(t)
 
 	nonSemantic := commandOptions.ontologyQueryLiveOptions(oneshotruntime.OntologyQueryPlan(false, false).RuntimeRequirements())
-	require.True(t, nonSemantic.SkipCacheWarmup)
 	require.True(t, nonSemantic.DisableWatchHub)
 	require.True(t, nonSemantic.DisableLeaderWork)
 	require.True(t, nonSemantic.DisableSessionStore)
@@ -57,7 +56,6 @@ type ontologyQueryTestRuntime struct {
 func (r *ontologyQueryTestRuntime) WaitForSearch(context.Context) error    { return nil }
 func (r *ontologyQueryTestRuntime) WaitForSemantic(context.Context) error  { return r.semanticErr }
 func (r *ontologyQueryTestRuntime) WaitForCodeIndex(context.Context) error { return r.codeErr }
-func (r *ontologyQueryTestRuntime) WaitForNoteCache(context.Context) error { return nil }
 func (r *ontologyQueryTestRuntime) WaitForSession(context.Context) error   { return nil }
 func (r *ontologyQueryTestRuntime) Close()                                 {}
 

@@ -9,7 +9,6 @@ import (
 	"log"
 	"path/filepath"
 	"sync"
-	"time"
 
 	"github.com/atomicobject/rhizome/pkg/app/agentapi"
 	"github.com/atomicobject/rhizome/pkg/app/agentservices"
@@ -20,7 +19,6 @@ import (
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/search"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 )
 
@@ -136,14 +134,12 @@ func (h *agentOpHost) agentConfig(ctx context.Context, name string, budget int, 
 		return agentapi.Config{}, err
 	}
 	rt := h.rt
-	cacheService := h.cacheForPlan(ctx, plan)
 	snapshot := rt.Snapshot()
 	return agentservices.Compose(snapshot, agentservices.Options{
 		Vault:          rt.Vault,
 		BudgetChars:    effectiveAgentBudget(snapshot.Configuration.BudgetChars, budget),
 		Debug:          h.debug,
 		SuppressedTags: h.buildSuppressTags(),
-		Cache:          cacheService,
 		NoteMetadata:   rt.NoteMetadataIndexer(),
 		Runtime:        rt,
 		// These keep runtime-executed results identical to the in-process
@@ -153,43 +149,6 @@ func (h *agentOpHost) agentConfig(ctx context.Context, name string, budget int, 
 		IndexedReadOnlySemanticQuery: name == "semantic_query",
 		IntelStorePolicy:             agentOperationIntelStorePolicyForPlan(operationID, plan),
 	}), nil
-}
-
-// cacheForPlan mirrors the one-shot host's note-state policy. Only a
-// cache-snapshot plan builds a note cache there, crawled fresh for the request;
-// every other note state (live, selected files, none) reads source straight
-// from disk. A live watcher cache can lag a completed external edit, and
-// SPEC-0092 requires source reads to observe it, so the runtime hands out its
-// cache only for snapshot plans and only after forcing a reconcile with disk.
-func (h *agentOpHost) cacheForPlan(ctx context.Context, plan *oneshotruntime.Plan) *cache.Service {
-	cacheSvc := h.rt.Cache()
-	if cacheSvc == nil || plan == nil || plan.NoteState != oneshotruntime.NoteStateCacheSnapshot {
-		return nil
-	}
-	if err := resyncCache(ctx, cacheSvc); err != nil && h.debug {
-		log.Printf("agent op: cache resync: %v", err)
-	}
-	return cacheSvc
-}
-
-// resyncCache forces one full reconcile with disk and returns when it has
-// completed, or when ctx ends.
-func resyncCache(ctx context.Context, cacheSvc *cache.Service) error {
-	attempt := cacheSvc.MarkStaleForResync()
-	for {
-		result, err := cacheSvc.RefreshWithResult(ctx)
-		if err != nil {
-			return err
-		}
-		if result.Resynced || cacheSvc.ResyncCovered(attempt) {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
 }
 
 // agentOpRequestPlan mirrors prepareAgentJSONTool's planning: input is
@@ -222,8 +181,8 @@ func (h *agentOpHost) awaitPlanReadiness(ctx context.Context, name string, plan 
 		// Session dedupe is response shaping only; let it degrade.
 		_ = rt.WaitForSession(ctx)
 	}
-	needsWarmCache := plan == nil || planHasReadinessValue(plan, oneshotruntime.ReadinessSearch) || planHasReadinessValue(plan, oneshotruntime.ReadinessNoteCache)
-	if needsWarmCache {
+	needsSearch := plan == nil || planHasReadinessValue(plan, oneshotruntime.ReadinessSearch)
+	if needsSearch {
 		phase := agentRuntimeTimingPhase(name, indexingperf.AgentStartPhaseRuntimeSearch, indexingperf.SemanticQueryPhaseRuntimeSearch)
 		phaseCtx := indexingperf.WithPhase(ctx, phase)
 		done := indexingperf.StartSpan(phaseCtx, phase)
@@ -268,16 +227,6 @@ func (h *agentOpHost) awaitPlanReadiness(ctx context.Context, name string, plan 
 			if freshness := indexedSemanticQueryFreshness(ctx, expectedScopeHash, rt.IntelStore()); freshness.State != actions.IndexedContextAvailable {
 				indexedUnavailable = &freshness
 			}
-		}
-	}
-	if cacheSvc := rt.Cache(); cacheSvc != nil && needsWarmCache {
-		phase := agentRuntimeTimingPhase(name, indexingperf.AgentStartPhaseNoteCrawl, indexingperf.SemanticQueryPhaseNoteCache)
-		phaseCtx := indexingperf.WithPhase(ctx, phase)
-		done := indexingperf.StartSpan(phaseCtx, phase)
-		err := cacheSvc.EnsureReady(phaseCtx)
-		done(err)
-		if err != nil {
-			return nil, err
 		}
 	}
 	return indexedUnavailable, ctx.Err()

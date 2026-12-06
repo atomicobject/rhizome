@@ -311,7 +311,7 @@ func TestInitRuntimeWithLiveViewDoesNotOpenFallbackStores(t *testing.T) {
 	require.False(t, runtime.ownsIntel)
 }
 
-func TestOntologyDefaultsAdoptLateRuntimeNoteReader(t *testing.T) {
+func TestOntologyDefaultsUseServerNoteReaderAndRespectExplicitOverride(t *testing.T) {
 	view := &webRuntimeView{}
 	startup := &runtimeViewNoteReader{content: "startup", paths: []string{"startup.md"}}
 	srv := &Server{
@@ -327,19 +327,17 @@ func TestOntologyDefaultsAdoptLateRuntimeNoteReader(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "startup", content)
 
-	late := &runtimeViewNoteReader{content: "late", paths: []string{"late.md", "added.md"}}
-	view.snapshot.NoteReader = late
 	view.snapshot.IntelStore = &semdb.Store{}
 	srv.ontologyDefs = &ontologyDefinitions{schema: &ontoschema.Schema{}}
 	afterDeps, err := srv.ontologyQueryDeps(nil, nil)
 	require.NoError(t, err)
-	after := afterDeps.NoteReader
-	content, err = after.GetContents(srv.cfg.VaultDef, "note.md")
+	content, err = afterDeps.NoteReader.GetContents(srv.cfg.VaultDef, "note.md")
 	require.NoError(t, err)
-	require.Equal(t, "late", content)
-	paths, err := after.GetNotesList(srv.cfg.VaultDef)
+	require.Equal(t, "startup", content)
+	paths, err := afterDeps.NoteReader.GetNotesList(srv.cfg.VaultDef)
 	require.NoError(t, err)
-	require.Equal(t, []string{"late.md", "added.md"}, paths)
+	require.Equal(t, []string{"startup.md"}, paths)
+
 	explicit := &runtimeViewNoteReader{content: "explicit"}
 	explicitDeps, err := srv.ontologyQueryDeps(nil, explicit)
 	require.NoError(t, err)

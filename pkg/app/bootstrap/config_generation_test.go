@@ -18,12 +18,10 @@ func TestConfigGenerationChangesOnEveryConfigurationPublication(t *testing.T) {
 	require.NoError(t, os.WriteFile(configPath, []byte("notes:\n  includes: [\"**/*.md\"]\n"), 0o644))
 	definition, err := repoconfig.LoadDefinitionFromPath(root)
 	require.NoError(t, err)
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, definition)
+	w, store := newLiveOwnershipTestWatcher(t, root, definition)
 	defer store.Close()
-	defer cacheService.Close()
 	rt := &LiveRuntime{VaultDef: definition, VaultPath: root, noteFormats: w.noteRuntime}
 	w.onConfigurationChanged = rt.publishOwnershipConfiguration
-	rt.cache.Store(cacheService)
 
 	seen := map[string]bool{rt.Snapshot().ConfigGeneration: true}
 	publish := func(step string) {

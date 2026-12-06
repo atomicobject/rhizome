@@ -17,7 +17,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/embedindex"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/testutil/indexingworkload"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
@@ -64,8 +63,8 @@ func groupedWatcher(t *testing.T, typed bool, n int) (*unifiedSemanticWatcher, *
 	if !typed {
 		require.NoError(t, os.Remove(filepath.Join(root, ".rhizome/ontology/schema.graphql")))
 	}
-	w, c, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.md"}})
-	t.Cleanup(func() { c.Close(); store.Close() })
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.md"}})
+	t.Cleanup(func() { store.Close() })
 	w.runCtx = t.Context()
 	info := embeddings.ProviderConfig{Provider: "test", Model: "test", Dimensions: 8}
 	p := &groupedProvider{Provider: embeddings.NewDeterministicProvider(info)}
@@ -96,11 +95,13 @@ func groupedWatcher(t *testing.T, typed bool, n int) (*unifiedSemanticWatcher, *
 	for _, ticket := range work {
 		require.NoError(t, d.execute(ticket))
 	}
+	dirty := make(map[string]watchDirtyKind, n)
 	for i := range n {
 		path := fmt.Sprintf("notes/project-%04d.md", i)
 		require.NoError(t, os.WriteFile(filepath.Join(root, path), []byte(indexingworkload.Note(i, n, "Changed")), 0600))
-		c.MarkDirty(path, cache.DirtyModified)
+		dirty[path] = watchDirtyModified
 	}
+	w.retainWatchEvents(dirty, false)
 	h := w.processOwnershipBatch()
 	watcherJobTerminal(t, h)
 	require.NoError(t, h.Err())

@@ -7,18 +7,12 @@ import (
 	appruntime "github.com/atomicobject/rhizome/pkg/app/runtime"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/validate"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/stretchr/testify/require"
 )
 
 func TestOntologySavePublishesFreshReadDomainsOnce(t *testing.T) {
 	fixture := prepareOntologyFixtureVault(t)
 	srv := newFixtureServer(t, fixture, nil)
-	cacheSvc, err := cache.NewService(fixture.root, cache.Options{})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = cacheSvc.Close() })
-	require.NoError(t, cacheSvc.EnsureReady(t.Context()))
-	srv.cfg.Cache = cacheSvc
 	events, unsubscribe := srv.globalEvents.Subscribe()
 	defer unsubscribe()
 	ctx := context.Background()

@@ -28,7 +28,7 @@ func TestLiveRuntimeStartupHonorsCapturedConfiguration(t *testing.T) {
 			require.NoError(t, store.Close())
 			require.NoError(t, os.WriteFile(path, []byte(later), 0644))
 			ctx := vaultconfig.WithEnv(context.Background(), vaultconfig.Env{WorkingDir: root})
-			rt, err := NewLiveRuntime(ctx, LiveOptions{VaultName: root, Config: &captured, DisableLeaderWork: true, DisableWatchHub: true, SkipCacheWarmup: true, SessionOnlyExisting: true, Requirements: RequireRuntimeCapabilities(RuntimeCapabilitySearch)})
+			rt, err := NewLiveRuntime(ctx, LiveOptions{VaultName: root, Config: &captured, DisableLeaderWork: true, DisableWatchHub: true, SessionOnlyExisting: true, Requirements: RequireRuntimeCapabilities(RuntimeCapabilitySearch)})
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = rt.Close() })
 			select {
@@ -59,12 +59,11 @@ func TestLiveConfigurationReloadPublishesSafeChangesAndPreservesStateOnFailure(t
 	captured, err := repoconfig.Load(root)
 	require.NoError(t, err)
 	definition := repoconfig.LocalConfigToDefinition(root, captured.Local)
-	watcher, service, store := newLiveOwnershipTestWatcher(t, root, definition)
-	t.Cleanup(func() { _ = service.Close(); _ = store.Close() })
+	watcher, store := newLiveOwnershipTestWatcher(t, root, definition)
+	t.Cleanup(func() { _ = store.Close() })
 	rt := &LiveRuntime{VaultPath: root, VaultDef: definition, noteFormats: watcher.noteRuntime}
 	rt.resolvedConfig.Store(&captured)
 	rt.ownershipVaultDef.Store(&definition)
-	rt.cache.Store(service)
 	watcher.configuration = &captured
 	watcher.onConfigurationChanged = rt.publishOwnershipConfiguration
 	require.NoError(t, watcher.reloadOwnershipSelection())
@@ -76,15 +75,6 @@ func TestLiveConfigurationReloadPublishesSafeChangesAndPreservesStateOnFailure(t
 	require.Equal(t, []string{"GUIDE.md"}, view.Configuration.FileContext.DocPatterns)
 	require.Empty(t, view.VaultDefinition.Excludes)
 	require.True(t, rt.NotePathOwned("private/note.md", nil))
-	// Search's actual cached reader and MCP budget consumer use the same new pair.
-	var notes []string
-	// Selection changes schedule a cache recrawl; read through the real adapter until it publishes.
-	require.Eventually(t, func() bool {
-		notes, err = view.NoteReader.GetNotesList(view.VaultDefinition)
-		return err == nil && len(notes) == 1 && notes[0] == "private/note.md"
-	}, 3*time.Second, 5*time.Millisecond)
-	require.NoError(t, err)
-	require.Equal(t, []string{"private/note.md"}, notes)
 	require.Equal(t, 33333, (mcp.Config{RepositoryConfig: view.Configuration}).BudgetChars())
 	for _, invalid := range []string{"indexPath: replacement.sqlite\nnotes:\n  excludes: [private/**]\n", "noteEmbeddings:\n  enabled: true\n  provider: voyage\n", "broken: [yaml"} {
 		require.NoError(t, os.WriteFile(path, []byte(invalid), 0644))
@@ -94,6 +84,5 @@ func TestLiveConfigurationReloadPublishesSafeChangesAndPreservesStateOnFailure(t
 		require.Equal(t, []string{"GUIDE.md"}, unchanged.Configuration.FileContext.DocPatterns)
 		require.Empty(t, unchanged.VaultDefinition.Excludes)
 		require.True(t, rt.NotePathOwned("private/note.md", nil))
-		require.True(t, service.AdmitsNotePath("private/note.md"))
 	}
 }

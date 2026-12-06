@@ -6,8 +6,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
-	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
@@ -54,7 +52,7 @@ func TestApplyWorkspaceAssessmentStatus(t *testing.T) {
 	require.True(t, resp.Collections[0].Status.HasWarnings)
 }
 
-func TestNewServerUsesCacheBackedNoteReaderWhenAvailable(t *testing.T) {
+func TestNewServerReadsFreshDiskSourceWithoutCache(t *testing.T) {
 	env := testkit.Env(t)
 	env.LookupEnv = os.LookupEnv
 
@@ -62,8 +60,6 @@ func TestNewServerUsesCacheBackedNoteReaderWhenAvailable(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome", "ontology"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "ontology", "schema.graphql"), []byte(`type Doc @node(paths: ["*.md"]) { title: String @field }`), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("---\naliases: [old-alias]\n---\n# Old\n"), 0o644))
-	cacheSvc, err := cache.NewService(root, cache.Options{})
-	require.NoError(t, err)
 	store, err := semdb.Open(filepath.Join(root, ".rhizome", "web-test.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
@@ -72,7 +68,6 @@ func TestNewServerUsesCacheBackedNoteReaderWhenAvailable(t *testing.T) {
 		Vault:        &repoconfig.Vault{Env: env, Name: "test"},
 		VaultDef:     obsidian.VaultDefinition{Name: "test", Path: root, Links: obsidian.LinkTypeBoth},
 		VaultPath:    root,
-		Cache:        cacheSvc,
 		Runtime:      &Runtime{IntelStore: store},
 		NoteMetadata: testkit.NoteMetadataIndexer(t),
 	}, nil)
@@ -92,37 +87,18 @@ func TestNewServerUsesCacheBackedNoteReaderWhenAvailable(t *testing.T) {
 
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("---\naliases: [new-alias]\n---\n# New\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "added.md"), []byte("# Added\n"), 0o644))
-	cacheSvc.MarkStale()
 	deps, err = srv.ontologyQueryDeps(service, nil)
 	require.NoError(t, err)
-	// The recrawl runs in the background; reads keep serving the last index.
-	require.Eventually(t, func() bool {
-		content, err = deps.NoteReader.GetContents(srv.cfg.VaultDef, "note.md")
-		require.NoError(t, err)
-		return strings.Contains(content, "# New")
-	}, 5*time.Second, 5*time.Millisecond)
+	content, err = deps.NoteReader.GetContents(srv.cfg.VaultDef, "note.md")
+	require.NoError(t, err)
+	require.Contains(t, content, "# New")
 	paths, err := deps.NoteReader.GetNotesList(srv.cfg.VaultDef)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{"added.md", "note.md"}, paths)
-	provider := deps.NoteReader.(interface {
-		NoteEntriesSnapshot(context.Context) ([]obsidian.NoteEntry, error)
-	})
-	entries, err := provider.NoteEntriesSnapshot(vaultconfig.WithEnv(context.Background(), env))
-	require.NoError(t, err)
-	require.Len(t, entries, 2)
-	for _, entry := range entries {
-		if entry.Path == "note.md" {
-			require.Equal(t, []interface{}{"new-alias"}, entry.Frontmatter["aliases"])
-		}
-	}
 
 	require.NoError(t, os.Rename(filepath.Join(root, "added.md"), filepath.Join(t.TempDir(), "added.md")))
-	cacheSvc.MarkStale()
-	require.Eventually(t, func() bool {
-		paths, err = deps.NoteReader.GetNotesList(srv.cfg.VaultDef)
-		require.NoError(t, err)
-		return len(paths) == 1
-	}, 5*time.Second, 5*time.Millisecond)
+	paths, err = deps.NoteReader.GetNotesList(srv.cfg.VaultDef)
+	require.NoError(t, err)
 	require.Equal(t, []string{"note.md"}, paths)
 }
 

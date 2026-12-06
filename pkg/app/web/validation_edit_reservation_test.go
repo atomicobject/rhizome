@@ -10,7 +10,6 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/validate"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/stretchr/testify/require"
 )
 
@@ -55,23 +54,19 @@ func TestManualEditReservationsReleaseAndRequestValidationAfterCommit(t *testing
 	reservation.Release()
 }
 
-func TestCommittedEditRequestsValidationWhenCacheRefreshFails(t *testing.T) {
+func TestCommittedEditRequestsValidationWhenWorkspaceRefreshFails(t *testing.T) {
 	fixture := prepareOntologyFixtureVault(t)
 	srv := newFixtureServer(t, fixture, nil)
-	cacheSvc, err := cache.NewService(fixture.root, cache.Options{})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = cacheSvc.Close() })
-	require.NoError(t, cacheSvc.EnsureReady(t.Context()))
-	srv.cfg.Cache = cacheSvc
 	refresh := &recordingValidationRefreshRequester{}
 	srv.runtime.SetValidationRefreshRequester(refresh)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	committed := OntologyEditSessionResponse{
 		SessionID: "saved-session", Revision: 2, Status: OntologyEditSessionStatusClean,
-		Outcome:      ontology.CommitOutcomeCommitted,
-		TouchedPaths: []string{"specs/100-demo/plan.md"},
-		Warnings:     []string{"existing warning"},
+		Outcome:         ontology.CommitOutcomeCommitted,
+		TouchedPaths:    []string{"specs/100-demo/plan.md"},
+		TouchedNodeRefs: []ontology.NodeRef{{NotePath: "specs/100-demo/plan.md", Kind: ontology.NodeKindNote}},
+		Warnings:        []string{"existing warning"},
 	}
 
 	events, unsubscribe := srv.globalEvents.Subscribe()
@@ -79,15 +74,15 @@ func TestCommittedEditRequestsValidationWhenCacheRefreshFails(t *testing.T) {
 	refreshed := srv.refreshCommittedOntologyEdit(ctx, committed, &validate.PostApplyRefreshResult{Paths: committed.TouchedPaths, Domains: []string{"metadata", "ontology"}})
 	select {
 	case event := <-events:
-		t.Fatalf("cache failure published freshness: %+v", event)
+		t.Fatalf("workspace refresh failure published freshness: %+v", event)
 	default:
 	}
 
 	require.Equal(t, int32(1), refresh.calls.Load())
 	require.Nil(t, refreshed.Workspaces)
-	require.Equal(t, []string{"existing warning", "refresh committed note cache: context canceled"}, refreshed.Warnings)
-	committed.Warnings = refreshed.Warnings
-	require.Equal(t, committed, refreshed)
+	require.Len(t, refreshed.Warnings, 2)
+	require.Equal(t, "existing warning", refreshed.Warnings[0])
+	require.Contains(t, refreshed.Warnings[1], "refresh touched workspaces:")
 }
 
 func TestRepairReservationBlocksManualCreateAndStageWithoutLosingDraft(t *testing.T) {

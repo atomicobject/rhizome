@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 	"github.com/stretchr/testify/require"
@@ -21,11 +20,11 @@ func TestLiveOwnershipWatcherAutoDiscoversRecordSchemaYAML(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, definition.Includes, "model/**/*.yaml")
 
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, definition)
-	t.Cleanup(func() { require.NoError(t, store.Close()); require.NoError(t, cacheService.Close()) })
+	w, store := newLiveOwnershipTestWatcher(t, root, definition)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
 	// Before any RECORD schema exists, model/domain.yaml stays unowned.
-	cacheService.MarkDirty("model/domain.yaml", cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{"model/domain.yaml": watchDirtyModified}, false)
 	runOwnershipBatch(t, w)
 	requireLiveOwnershipCompleted(t, w)
 	notes, err := store.NotePaths(t.Context())

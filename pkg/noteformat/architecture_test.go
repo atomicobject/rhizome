@@ -116,7 +116,7 @@ func repositoryRoot(t *testing.T) string {
 var providerConsumerRoots = []string{
 	"cmd", "pkg/anchors", "pkg/app", "pkg/notemeta", "pkg/ontology",
 	"pkg/search", "pkg/embeddings", "pkg/embedindex", "pkg/graph", "pkg/indexstore",
-	"pkg/store", "pkg/validate", "pkg/vault/cache", "pkg/vault/coderefs",
+	"pkg/store", "pkg/validate", "pkg/vault/coderefs",
 }
 
 func auditedGoFiles(t *testing.T, root string) []string {
@@ -359,7 +359,6 @@ func markdownParserBoundaryFunction(path, function string) bool {
 		"pkg/app/web/markdown_compat.go:scanStructuredMarkdownLinksCompat",
 		"pkg/ontology/markdown_links.go:ScanMarkdownBodyLinks",
 		"pkg/ontology/markdown_links.go:markdownProjectionStructuredLinks",
-		"pkg/vault/cache/note_projection.go:markdownCompatibilityEntry",
 		"pkg/validate/check_code_frontmatter.go:RunCodeFrontmatter",
 		"pkg/validate/check_fragile_external.go:RunFragileExternal", "pkg/validate/check_fragile_external.go:normalizeScopePath",
 		"pkg/validate/check_link_hygiene.go:RunLinkHygiene", "pkg/validate/check_link_hygiene.go:buildLinkHygieneIndex",
@@ -426,7 +425,7 @@ func providerSelectionBoundaryFunction(path, function string) bool {
 	// These existing syntax/intake contracts reject foreign formats before
 	// parsing or authoring Markdown. Neutral dispatchers remain unexempted.
 	case "cmd/code.go:markdownCodeAnchorParseCompat",
-		"pkg/anchors/batch.go:BuildNoteIndexWorkFromSource",
+		"pkg/anchors/batch_notes.go:BuildNoteIndexWorkFromSource",
 		"pkg/anchors/note_source.go:ExtractAnchorDeclarations",
 		"pkg/app/codeintel/ingest.go:ingestMarkdownCandidateRun",
 		"pkg/app/codeintel/ingest_candidates.go:sealMarkdownCandidateSources",
@@ -465,7 +464,6 @@ func providerSelectionBoundaryFunction(path, function string) bool {
 		"pkg/app/unifiedsearch/seeds.go:isExplicitMarkdownRawSeedCompatibilityPath",
 		"pkg/search/locality.go:isExplicitMarkdownRawSeedCompatibilityPath",
 		"pkg/app/views/filters.go:markdownLinkFilterValuesEqualCompat",
-		"pkg/vault/cache/selection_policy.go:MarkdownCompatibilityAdmission",
 		"pkg/validate/identifierreconcile/provenance_git.go:isHistoricalMarkdownCompatibilityPath":
 		return true
 	default:

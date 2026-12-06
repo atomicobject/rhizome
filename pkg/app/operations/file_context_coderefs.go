@@ -5,6 +5,7 @@ import (
 	"github.com/bmatcuk/doublestar/v4"
 	"os"
 
+	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/vault/coderefs"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -28,12 +29,7 @@ func ScanConfiguredCodeRefsForInputs(ctx context.Context, vaultDef obsidian.Vaul
 	if err != nil {
 		return nil, err
 	}
-	var aliasesByPath map[string][]string
-	if provider, ok := noteReader.(obsidian.NoteEntriesProvider); ok {
-		if entries, snapshotErr := provider.NoteEntriesSnapshot(ctx); snapshotErr == nil {
-			aliasesByPath = obsidian.AliasesFromNoteEntries(entries)
-		}
-	}
+	aliasesByPath := aliasesForConfiguredCodeRefs(ctx, vaultDef, noteReader, notes)
 	noteCache := obsidian.BuildNotePathCacheWithAliases(notes, aliasesByPath)
 	vaultPaths, err := paths.NewVaultPaths(vaultDef.BasePath())
 	if err != nil {
@@ -70,6 +66,42 @@ func ScanConfiguredCodeRefsForInputs(ctx context.Context, vaultDef obsidian.Vaul
 	}
 
 	return refsByFile, nil
+}
+
+func aliasesForConfiguredCodeRefs(ctx context.Context, vaultDef obsidian.VaultDefinition, noteReader obsidian.NoteReader, notes []string) map[string][]string {
+	facts := NoteFactsFromReader(noteReader)
+	if facts.persisted != nil && facts.persisted.store != nil {
+		if aliases, err := facts.persisted.store.CurrentNoteAliases(ctx); err == nil {
+			return aliases
+		}
+	}
+	if len(facts.byPath) > 0 {
+		out := make(map[string][]string)
+		for path, entry := range facts.byPath {
+			if aliases := obsidian.AliasListFromFrontmatter(entry.Frontmatter); len(aliases) > 0 {
+				out[path] = aliases
+			}
+		}
+		return out
+	}
+	if noteReader == nil || len(notes) == 0 {
+		return nil
+	}
+	out := make(map[string][]string)
+	for _, notePath := range notes {
+		content, err := noteReader.GetContents(vaultDef, notePath)
+		if err != nil || content == "" {
+			continue
+		}
+		fm, err := markdownsyntax.ExtractFrontmatter(content)
+		if err != nil || fm == nil {
+			continue
+		}
+		if aliases := obsidian.AliasListFromFrontmatter(fm); len(aliases) > 0 {
+			out[notePath] = aliases
+		}
+	}
+	return out
 }
 
 func matchesAnyCodeRefPattern(path string, patterns []string) bool {

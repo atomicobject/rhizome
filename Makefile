@@ -86,7 +86,7 @@ endif
 endif
 
 INTEGRATION_PACKAGES=./tests/integration/...
-MIXED_INTEGRATION_PACKAGES=./pkg/vault/cache ./pkg/anchors ./pkg/validate
+MIXED_INTEGRATION_PACKAGES=./pkg/anchors ./pkg/validate
 INTEGRATION_RUN=^TestIntegration
 
 vet:

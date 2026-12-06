@@ -388,6 +388,7 @@ func FilesTool(config Config) func(context.Context, mcp.CallToolRequest) (*mcp.C
 		for _, p := range primaryMatches {
 			primarySet[string(paths.NormalizeNotePath(p))] = struct{}{}
 		}
+		codeRefsByNote := codeRefsForPageNotes(ctx, config, includeBacklinks, pageOrder, fileTypes, primarySet)
 
 		for _, file := range pageOrder {
 			fileType := fileTypes[file]
@@ -572,13 +573,8 @@ func FilesTool(config Config) func(context.Context, mcp.CallToolRequest) (*mcp.C
 						entry.Backlinks = []obsidian.Backlink{}
 					}
 
-					// Include code links if available
-					if config.Cache != nil {
-						if codeRefsByNote := config.Cache.CodeRefsByNote(); codeRefsByNote != nil {
-							if refs, ok := codeRefsByNote[key]; ok && len(refs) > 0 {
-								entry.CodeLinks = buildCodeLinkPayloads(refs, config.IncludeCodeRefSnippets)
-							}
-						}
+					if refs := codeRefsByNote[key]; len(refs) > 0 {
+						entry.CodeLinks = buildCodeLinkPayloads(refs, config.IncludeCodeRefSnippets)
 					}
 				}
 			}

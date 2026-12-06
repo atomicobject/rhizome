@@ -36,6 +36,8 @@ type Config struct {
 	PHPRoots         []string      `json:"phpRoots,omitempty" yaml:"phpRoots,omitempty"`                 // module roots for PHP code
 	PHPScan          []string      `json:"phpScan,omitempty" yaml:"phpScan,omitempty"`                   // optional override globs for PHP
 	PHPIgnore        []string      `json:"phpIgnore,omitempty" yaml:"phpIgnore,omitempty"`               // optional exclusions for PHP
+	CodeRefIncludes  []string      `json:"codeRefIncludes,omitempty" yaml:"codeRefIncludes,omitempty"`   // normalized coderef scan globs
+	CodeRefExcludes  []string      `json:"codeRefExcludes,omitempty" yaml:"codeRefExcludes,omitempty"`   // normalized coderef exclusion globs
 	RecomputeTimeout time.Duration `json:"recomputeTimeout,omitempty" yaml:"recomputeTimeout,omitempty"` // timeout for initial scope recompute
 	TSParseTimeout   time.Duration `json:"tsParseTimeout,omitempty" yaml:"tsParseTimeout,omitempty"`     // tree-sitter parse timeout
 
@@ -43,6 +45,12 @@ type Config struct {
 	// covers the whole project (every language root is ".") and module
 	// naming uses each indexer's default source folders.
 	AutomaticScope bool `json:"-" yaml:"-"`
+}
+
+// CodeRefsEnabled reports whether code-to-note reference scanning is enabled,
+// either via code indexing enablement or explicit code.scan glob patterns.
+func (c Config) CodeRefsEnabled() bool {
+	return c.Enabled || len(c.CodeRefIncludes) > 0
 }
 
 // LanguageDisabled reports whether code.disabledLanguages lists lang. The
@@ -154,6 +162,12 @@ func (c Config) Merge(override Config) Config {
 	}
 	if len(override.PHPIgnore) > 0 {
 		result.PHPIgnore = override.PHPIgnore
+	}
+	if len(override.CodeRefIncludes) > 0 {
+		result.CodeRefIncludes = override.CodeRefIncludes
+	}
+	if len(override.CodeRefExcludes) > 0 {
+		result.CodeRefExcludes = override.CodeRefExcludes
 	}
 	if override.RecomputeTimeout > 0 {
 		result.RecomputeTimeout = override.RecomputeTimeout

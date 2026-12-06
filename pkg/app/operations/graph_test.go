@@ -2,16 +2,15 @@ package operations
 
 import (
 	"context"
-	"errors"
 	"github.com/atomicobject/rhizome/internal/testkit"
 	vaultgraph "github.com/atomicobject/rhizome/pkg/graph"
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,35 +18,20 @@ import (
 	"time"
 )
 
-type snapshotBackedNote struct {
-	entries []cache.Entry
+type memoryNoteReader struct {
+	entries []testNoteEntry
 }
 
-func (n *snapshotBackedNote) EntriesSnapshot(context.Context) ([]cache.Entry, error) {
-	out := make([]cache.Entry, 0, len(n.entries))
+func (n *memoryNoteReader) GetContents(_ obsidian.VaultDefinition, notePath string) (string, error) {
 	for _, entry := range n.entries {
-		out = append(out, entry)
+		if entry.Path == notePath {
+			return entry.Content, nil
+		}
 	}
-	return out, nil
+	return "", os.ErrNotExist
 }
 
-func (n *snapshotBackedNote) NoteEntriesSnapshot(context.Context) ([]obsidian.NoteEntry, error) {
-	out := make([]obsidian.NoteEntry, 0, len(n.entries))
-	for _, entry := range n.entries {
-		out = append(out, obsidian.NoteEntry{
-			Path:        entry.Path,
-			Content:     entry.Content,
-			ContentTime: entry.ModTime,
-		})
-	}
-	return out, nil
-}
-
-func (n *snapshotBackedNote) GetContents(_ obsidian.VaultDefinition, _ string) (string, error) {
-	return "", errors.New("unexpected direct content read")
-}
-
-func (n *snapshotBackedNote) GetNotesList(_ obsidian.VaultDefinition) ([]string, error) {
+func (n *memoryNoteReader) GetNotesList(_ obsidian.VaultDefinition) ([]string, error) {
 	out := make([]string, 0, len(n.entries))
 	for _, entry := range n.entries {
 		out = append(out, entry.Path)
@@ -55,7 +39,7 @@ func (n *snapshotBackedNote) GetNotesList(_ obsidian.VaultDefinition) ([]string,
 	return out, nil
 }
 
-func (n *snapshotBackedNote) GetModTime(_ obsidian.VaultDefinition, notePath string) (time.Time, error) {
+func (n *memoryNoteReader) GetModTime(_ obsidian.VaultDefinition, notePath string) (time.Time, error) {
 	for _, entry := range n.entries {
 		if entry.Path == notePath {
 			return entry.ModTime, nil
@@ -64,7 +48,7 @@ func (n *snapshotBackedNote) GetModTime(_ obsidian.VaultDefinition, notePath str
 	return time.Time{}, os.ErrNotExist
 }
 
-func (n *snapshotBackedNote) Title(path string) (string, bool) {
+func (n *memoryNoteReader) Title(path string) (string, bool) {
 	base := filepath.Base(path)
 	return strings.TrimSuffix(base, filepath.Ext(base)), true
 }
@@ -103,8 +87,8 @@ func TestGraphAnalysisPersistedConsumerMatchesLiveStructure(t *testing.T) {
 		def:  obsidian.VaultDefinition{Name: "vault", Path: root, Links: obsidian.LinkTypeBoth},
 		name: "vault",
 	}
-	note := &snapshotBackedNote{
-		entries: []cache.Entry{
+	note := &memoryNoteReader{
+		entries: []testNoteEntry{
 			{Path: "alpha.md", Content: "[[beta]]", ModTime: time.Unix(10, 0)},
 			{Path: "beta.md", Content: "[[alpha]]", ModTime: time.Unix(11, 0)},
 			{Path: "orphan.md", Content: "", ModTime: time.Unix(12, 0)},
@@ -144,7 +128,7 @@ func TestGraphAnalysisUsesSuppliedManagedReadOnlySnapshot(t *testing.T) {
 		def:  obsidian.VaultDefinition{Name: "vault", Path: root, Links: obsidian.LinkTypeBoth},
 		name: "vault",
 	}
-	indexed := &snapshotBackedNote{entries: []cache.Entry{
+	indexed := &memoryNoteReader{entries: []testNoteEntry{
 		{Path: "alpha.md", Content: "[[beta]]", ModTime: time.Unix(10, 0)},
 		{Path: "beta.md", Content: "", ModTime: time.Unix(11, 0)},
 	}}
@@ -158,7 +142,7 @@ func TestGraphAnalysisUsesSuppliedManagedReadOnlySnapshot(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = readOnly.Close() })
 
-	live := &snapshotBackedNote{entries: []cache.Entry{
+	live := &memoryNoteReader{entries: []testNoteEntry{
 		{Path: "alpha.md", Content: "", ModTime: time.Unix(20, 0)},
 		{Path: "beta.md", Content: "", ModTime: time.Unix(21, 0)},
 	}}
@@ -188,7 +172,7 @@ func TestGraphAnalysisManagedReaderWithoutSnapshotFallsBackToLive(t *testing.T) 
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = readOnly.Close() })
 
-	live := &snapshotBackedNote{entries: []cache.Entry{
+	live := &memoryNoteReader{entries: []testNoteEntry{
 		{Path: "alpha.md", Content: "[[beta]]", ModTime: time.Unix(10, 0)},
 		{Path: "beta.md", Content: "", ModTime: time.Unix(11, 0)},
 	}}
@@ -214,7 +198,7 @@ func TestGraphAnalysisManagedReaderLoadErrorReturnsUnavailable(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
 
-	analysis, err := GraphAnalysis(vault, &snapshotBackedNote{}, GraphAnalysisParams{
+	analysis, err := GraphAnalysis(vault, &memoryNoteReader{}, GraphAnalysisParams{
 		SessionStore:          store,
 		NoteMetadata:          testkit.NoteMetadataIndexer(t),
 		MetadataStoreFallback: MetadataStoreFallbackLive,
@@ -226,7 +210,7 @@ func TestGraphAnalysisManagedReaderLoadErrorReturnsUnavailable(t *testing.T) {
 func TestGraphAnalysisWithoutManagedReaderFallsBackToLive(t *testing.T) {
 	root := t.TempDir()
 	vault := &fixedVault{def: obsidian.VaultDefinition{Name: "vault", Path: root, Links: obsidian.LinkTypeBoth}, name: "vault"}
-	live := &snapshotBackedNote{entries: []cache.Entry{
+	live := &memoryNoteReader{entries: []testNoteEntry{
 		{Path: "alpha.md", Content: "[[beta]]", ModTime: time.Unix(10, 0)},
 		{Path: "beta.md", Content: "", ModTime: time.Unix(11, 0)},
 	}}
@@ -269,6 +253,25 @@ func TestDocGraphAnalysisManagedReadOnlySkipsMaterializationForDriftedEntries(t 
 	after, err := os.ReadFile(indexPath)
 	require.NoError(t, err)
 	require.Equal(t, before, after, "managed read-only community analysis must not materialize graph scores")
+}
+
+func TestApplyCodeRefAuthorityBoostUsesOccurrenceCounts(t *testing.T) {
+	analysis := &vaultgraph.GraphAnalysis{
+		Nodes: map[string]vaultgraph.GraphNode{
+			"docs/spec.md":  {Path: "docs/spec.md", Authority: 2.0},
+			"docs/other.md": {Path: "docs/other.md", Authority: 2.0},
+		},
+	}
+	boosted := ApplyCodeRefAuthorityBoost(analysis, map[string]int{
+		"docs/spec.md":    3,
+		"docs/other.md":   0,
+		"docs/missing.md": 5,
+	})
+	require.Equal(t, 1, boosted)
+	require.Equal(t, 3, analysis.Nodes["docs/spec.md"].ExternalRefCount)
+	require.InDelta(t, 2.0*(1.0+0.1*math.Log1p(3)), analysis.Nodes["docs/spec.md"].Authority, 1e-9)
+	require.Equal(t, 0, analysis.Nodes["docs/other.md"].ExternalRefCount)
+	require.InDelta(t, 2.0, analysis.Nodes["docs/other.md"].Authority, 1e-9)
 }
 
 func seedGraphMetadataStore(t *testing.T, root string, note obsidian.NoteReader) *semdb.Store {

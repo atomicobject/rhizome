@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
@@ -22,22 +22,20 @@ func TestWatcherStructuralFailuresBackOffAndNewInputResetsDelay(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# Note\n"), 0o600))
-			w, warm, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
-			t.Cleanup(func() { _ = warm.Close(); _ = store.Close() })
+			w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+			t.Cleanup(func() { _ = store.Close() })
 			var fail atomic.Bool
 			fail.Store(true)
-			cold, err := cache.NewService(root, cache.Options{DiscoverFiles: func() ([]string, error) {
+			w.beforeReconcile = func(context.Context) error {
 				if fail.Load() {
-					return nil, errors.New("synthetic structural failure")
+					return errors.New("synthetic structural failure")
 				}
-				return []string{"note.md"}, nil
-			}})
-			require.NoError(t, err)
-			t.Cleanup(func() { _ = cold.Close() })
-			w.cacheService = cold
+				return nil
+			}
 			var now atomic.Int64
 			now.Store(time.Now().UnixNano())
 			w.opts.Now = func() time.Time { return time.Unix(0, now.Load()) }
+			w.retainInputs(map[string]watchDirtyKind{"note.md": watchDirtyModified}, false, nil)
 			counted, tick := tickingWatcher(t, w)
 			tick()
 			require.Equal(t, int32(1), counted.batches.Load())
@@ -53,7 +51,7 @@ func TestWatcherStructuralFailuresBackOffAndNewInputResetsDelay(t *testing.T) {
 			if resync {
 				w.retainInputs(nil, true, map[string]int64{"stale_overflow": 1})
 			} else {
-				w.retainInputs(map[string]cache.DirtyKind{"note.md": cache.DirtyModified}, false, nil)
+				w.retainInputs(map[string]watchDirtyKind{"note.md": watchDirtyModified}, false, nil)
 			}
 			tick()
 			require.Equal(t, int32(9), counted.batches.Load())

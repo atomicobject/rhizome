@@ -16,7 +16,6 @@ import (
 
 	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/paths"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
@@ -54,12 +53,6 @@ func (i Indexer) loadAuthoredSourceIdentities(ctx context.Context, vaultDef obsi
 	if err != nil {
 		return nil, err
 	}
-	if provider, ok := noteMgr.(cacheEntriesProvider); ok {
-		entries, err := provider.EntriesSnapshot(ctx)
-		if err == nil {
-			return authoredSourceIdentitiesFromCacheEntries(ctx, formats, entries)
-		}
-	}
 	pathsList, err := noteMgr.GetNotesList(vaultDef)
 	if err != nil {
 		return nil, err
@@ -82,25 +75,6 @@ func (i Indexer) loadAuthoredSourceIdentities(ctx context.Context, vaultDef obsi
 			}
 		}
 		return readAuthoredSourceIdentity(formats, vaultDef, noteMgr, notePath, needModTime, state)
-	})
-	if err != nil {
-		return nil, err
-	}
-	sortAuthoredSourceIdentities(identities)
-	return identities, nil
-}
-
-func authoredSourceIdentitiesFromCacheEntries(ctx context.Context, formats noteformat.Runtime, entries []cache.Entry) ([]authoredSourceIdentity, error) {
-	selected := make([]cache.Entry, 0, len(entries))
-	for _, entry := range entries {
-		if strings.TrimSpace(entry.Path) == "" {
-			continue
-		}
-		selected = append(selected, entry)
-	}
-	identities, err := loadBoundedWithState(ctx, len(selected), newIdentityStreamState, func(index int, state *identityStreamState) (authoredSourceIdentity, error) {
-		entry := selected[index]
-		return authoredSourceIdentityFromString(formats, entry.Path, entry.Content, entry.ModTime.Unix(), state)
 	})
 	if err != nil {
 		return nil, err
@@ -248,7 +222,7 @@ func identityPaths(identities []authoredSourceIdentity) []string {
 }
 
 // notesHashFromIdentities must stay digest-for-digest identical to the
-// note-entry and cache-entry hashes; freshness comparisons span all three.
+// note-entry hash; freshness comparisons span both.
 func notesHashFromIdentities(identities []authoredSourceIdentity) string {
 	var aggregate noteSetDigest
 	for _, identity := range identities {

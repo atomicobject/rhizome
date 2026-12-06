@@ -12,7 +12,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 
 	anchorsqlite "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
@@ -32,11 +31,10 @@ import (
 func TestLiveOwnership_HeldIndexLeaseLeavesRawDirtyPending(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# first\n"), 0o644))
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
 	defer store.Close()
-	defer cacheService.Close()
 
-	cacheService.MarkDirty("note.md", cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{"note.md": watchDirtyModified}, false, nil)
 	release, acquired, err := indexlock.TryAcquire(repoconfig.IndexLockPath(root))
 	require.NoError(t, err)
 	require.True(t, acquired)
@@ -50,7 +48,7 @@ func TestLiveOwnership_HeldIndexLeaseLeavesRawDirtyPending(t *testing.T) {
 		t.Fatal("the batch must not run while another process holds the index lock")
 	case <-time.After(100 * time.Millisecond):
 	}
-	require.Contains(t, cacheService.DirtySnapshot(), "note.md")
+	require.Equal(t, 1, w.pendingDirtyCount())
 	require.NoError(t, release())
 
 	select {
@@ -66,14 +64,16 @@ func TestLiveOwnership_HeldIndexLeaseLeavesRawDirtyPending(t *testing.T) {
 func TestLiveOwnership_ReconciliationReadFailureRetainsDrainedEvents(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# Note\n"), 0o644))
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
-	t.Cleanup(func() { require.NoError(t, cacheService.Close()) })
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
 
-	cacheService.MarkDirty("note.md", cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{"note.md": watchDirtyModified}, false, nil)
 	require.NoError(t, store.Close())
 	runOwnershipBatch(t, w)
 
-	require.Contains(t, cacheService.DirtySnapshot(), "note.md",
+	w.pendingMu.Lock()
+	_, stillPending := w.pendingByRel["note.md"]
+	w.pendingMu.Unlock()
+	require.True(t, stillPending,
 		"a transient state-read failure must leave drained work available for retry")
 }
 
@@ -84,12 +84,10 @@ func TestLiveOwnershipReloadSelectionUpdatesWatchHubExcludes(t *testing.T) {
 	require.NoError(t, os.WriteFile(configPath, []byte("notes:\n  includes: [\"**/*.md\"]\n  excludes: [\"private/**\"]\n"), 0o644))
 	definition, err := repoconfig.LoadDefinitionFromPath(root)
 	require.NoError(t, err)
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, definition)
+	w, store := newLiveOwnershipTestWatcher(t, root, definition)
 	defer store.Close()
-	defer cacheService.Close()
 	rt := &LiveRuntime{VaultDef: definition, VaultPath: root, noteFormats: w.noteRuntime}
 	w.onConfigurationChanged = rt.publishOwnershipConfiguration
-	rt.cache.Store(cacheService)
 
 	hub, err := watchhub.NewHub(root, watchhub.Options{DisableFSNotify: true, Debounce: 5 * time.Millisecond})
 	require.NoError(t, err)
@@ -133,17 +131,12 @@ func TestLiveOwnership_ProjectableHTMLPublishesCurrentIdentity(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "docs"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "docs", "release.html"), []byte("<h1>Release</h1>"), 0o644))
 	definition := obsidian.VaultDefinition{Root: root, Includes: []string{"docs/*.html"}}
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, definition)
+	w, store := newLiveOwnershipTestWatcher(t, root, definition)
 	defer store.Close()
-	defer cacheService.Close()
 	provider := &recordingEmbeddingProvider{}
 	w.nodeSyncer = &embedindex.OntologyNodeSyncer{Store: store, Provider: provider}
 
-	// HTML does not enter the Markdown compatibility cache. Its raw event still
-	// reaches ownership and publishes the provider projection.
-	_, cached := cacheService.Entry("docs/release.html")
-	require.False(t, cached)
-	cacheService.MarkDirty("docs/release.html", cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{"docs/release.html": watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	rows, err := store.CurrentNoteMetadataRowsByPaths(context.Background(), []string{"docs/release.html"})
 	require.NoError(t, err)
@@ -174,19 +167,18 @@ func TestLiveOwnership_ProjectorFatalClearsDerivedEvidenceAndRecovers(t *testing
 	require.NoError(t, os.WriteFile(filepath.Join(root, path), []byte("---\ncode-anchors:\n  go:\n    - label: fatal-source\n      glob: pkg/**/*.go\n---\n# Source\n"), 0o644))
 	projector := &liveFatalProjector{}
 	runtime, indexer := liveFatalRuntime(t, projector)
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/**/*.md"}})
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/**/*.md"}})
 	defer store.Close()
-	defer cacheService.Close()
 	w.noteRuntime = runtime
 	w.noteMetadataIndexer = indexer
 	w.noteSvc, _ = codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{VaultPath: root, CodeCfg: testCodeConfig(root), Store: store, IncludeIndexers: true, Linker: liveFatalLinker{}, WriteAccess: true})
 
-	cacheService.MarkDirty(path, cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{path: watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	assertLiveFatalDerivedEvidence(t, store, path, true)
 
 	projector.fatal.Store(true)
-	cacheService.MarkDirty(path, cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{path: watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	assertLiveFatalDerivedEvidence(t, store, path, false)
 	// Read the source identity without relying on global metadata readiness.
@@ -197,7 +189,7 @@ func TestLiveOwnership_ProjectorFatalClearsDerivedEvidenceAndRecovers(t *testing
 	generation, pending, err := store.PendingOwnershipReconciliation(context.Background())
 	require.NoError(t, err)
 	require.False(t, pending)
-	cacheService.MarkDirty(path, cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{path: watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	repeatedGeneration, repeatedPending, err := store.PendingOwnershipReconciliation(context.Background())
 	require.NoError(t, err)
@@ -205,7 +197,7 @@ func TestLiveOwnership_ProjectorFatalClearsDerivedEvidenceAndRecovers(t *testing
 	require.False(t, repeatedPending)
 
 	projector.fatal.Store(false)
-	cacheService.MarkDirty(path, cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{path: watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	assertLiveFatalDerivedEvidence(t, store, path, true)
 	rows, err = store.CurrentNoteMetadataRowsByPaths(context.Background(), []string{path})
@@ -220,20 +212,19 @@ func TestLiveOwnership_PreparedFatalCommitSurvivesDestinationFailure(t *testing.
 	require.NoError(t, os.WriteFile(filepath.Join(root, path), []byte("---\ncode-anchors:\n  go:\n    - label: fatal-source\n      glob: pkg/**/*.go\n---\n# Source\n"), 0o644))
 	projector := &liveFatalProjector{}
 	runtime, indexer := liveFatalRuntime(t, projector)
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/**/*.md"}})
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/**/*.md"}})
 	defer store.Close()
-	defer cacheService.Close()
 	w.noteRuntime = runtime
 	w.noteMetadataIndexer = indexer
 	w.noteSvc, _ = codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{VaultPath: root, CodeCfg: testCodeConfig(root), Store: store, IncludeIndexers: true, Linker: liveFatalLinker{}, WriteAccess: true})
-	cacheService.MarkDirty(path, cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{path: watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	assertLiveFatalDerivedEvidence(t, store, path, true)
 
 	projector.fatal.Store(true)
 	failure := errors.New("stop after prepared fatal ownership commit")
 	w.afterPreparedOwnershipCommit = func(context.Context) error { return failure }
-	cacheService.MarkDirty(path, cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{path: watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	assertLiveFatalDerivedEvidence(t, store, path, false)
 	// The ownership commit makes fatal source identity durable before the
@@ -246,7 +237,7 @@ func TestLiveOwnership_PreparedFatalCommitSurvivesDestinationFailure(t *testing.
 	require.True(t, pending)
 
 	w.afterPreparedOwnershipCommit = nil
-	// The raw event was drained. The stale cache makes this a quiet recovery.
+	// The failed batch retains resync/debt for quiet recovery.
 	runOwnershipBatch(t, w)
 	acknowledgedGeneration, pending, err := store.PendingOwnershipReconciliation(context.Background())
 	require.NoError(t, err)
@@ -264,26 +255,25 @@ func TestLiveOwnership_PreparedCurrentRecoveryCommitSurvivesDestinationFailure(t
 	require.NoError(t, os.WriteFile(filepath.Join(root, path), []byte("---\ncode-anchors:\n  go:\n    - label: recovery-source\n      glob: pkg/**/*.go\n---\n# Source\n"), 0o644))
 	projector := &liveFatalProjector{}
 	runtime, indexer := liveFatalRuntime(t, projector)
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/**/*.md"}})
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/**/*.md"}})
 	defer store.Close()
-	defer cacheService.Close()
 	w.noteRuntime = runtime
 	w.noteMetadataIndexer = indexer
 	w.noteSvc, _ = codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{VaultPath: root, CodeCfg: testCodeConfig(root), Store: store, IncludeIndexers: true, Linker: liveFatalLinker{}, WriteAccess: true})
 
-	cacheService.MarkDirty(path, cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{path: watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	assertLiveFatalDerivedEvidence(t, store, path, true)
 
 	projector.fatal.Store(true)
-	cacheService.MarkDirty(path, cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{path: watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	assertLiveFatalDerivedEvidence(t, store, path, false)
 
 	projector.fatal.Store(false)
 	failure := errors.New("stop after prepared current recovery ownership commit")
 	w.afterPreparedOwnershipCommit = func(context.Context) error { return failure }
-	cacheService.MarkDirty(path, cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{path: watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	// The source bytes are unchanged. The prepared current transition must still
 	// replace fatal ownership and leave a pending destination-rebuild debt.
@@ -296,7 +286,7 @@ func TestLiveOwnership_PreparedCurrentRecoveryCommitSurvivesDestinationFailure(t
 	require.True(t, pending)
 
 	w.afterPreparedOwnershipCommit = nil
-	// The raw event was drained. The stale cache makes this a quiet recovery.
+	// The failed batch retains resync/debt for quiet recovery.
 	runOwnershipBatch(t, w)
 	acknowledgedGeneration, pending, err := store.PendingOwnershipReconciliation(context.Background())
 	require.NoError(t, err)
@@ -308,7 +298,7 @@ func TestLiveOwnership_PreparedCurrentRecoveryCommitSurvivesDestinationFailure(t
 	require.Equal(t, anchorsqlite.NoteProjectionStatusCurrent, rows[path].Projection.Status)
 
 	// Re-observing the same current projection must not create fresh work.
-	cacheService.MarkDirty(path, cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{path: watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	repeatedGeneration, repeatedPending, err := store.PendingOwnershipReconciliation(context.Background())
 	require.NoError(t, err)
@@ -319,11 +309,10 @@ func TestLiveOwnership_PreparedCurrentRecoveryCommitSurvivesDestinationFailure(t
 func TestLiveOwnership_UnavailableConfiguredSemanticsRetainsDebtAfterStructuralAcknowledgement(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# Note\n"), 0o644))
-	w, c, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
 	defer store.Close()
-	defer c.Close()
 	w.noteSemanticStore = true
-	c.MarkDirty("note.md", cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{"note.md": watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	_, pending, err := store.PendingOwnershipReconciliation(t.Context())
 	require.NoError(t, err)
@@ -397,19 +386,17 @@ func TestLiveOwnership_ReobservesTransitionAffectedSourcePath(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "source.md"), []byte("# Source\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "target.md"), []byte("# Target\n"), 0o644))
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
 	defer store.Close()
-	defer cacheService.Close()
 
-	cacheService.MarkDirty("source.md", cache.DirtyModified)
-	cacheService.MarkDirty("target.md", cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{"source.md": watchDirtyModified, "target.md": watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	require.NoError(t, store.ReplaceGraphDocEdgesForPath(context.Background(), "source.md", "wikilink", []string{"target.md"}))
 
 	var processed []string
 	w.onProcessedPath = func(path string) { processed = append(processed, path) }
 	require.NoError(t, os.Remove(filepath.Join(root, "target.md")))
-	cacheService.MarkDirty("target.md", cache.DirtyRemoved)
+	w.retainInputs(map[string]watchDirtyKind{"target.md": watchDirtyRemoved}, false, nil)
 	runOwnershipBatch(t, w)
 	require.Contains(t, processed, "source.md", "transition-affected sources must be re-observed and re-ingested")
 }
@@ -418,16 +405,14 @@ func TestLiveOwnership_ScopedChangeRetainsUntouchedMetadataOwner(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "changed.md"), []byte("# Changed\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "untouched.md"), []byte("# Untouched\n"), 0o644))
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
 	defer store.Close()
-	defer cacheService.Close()
 
-	cacheService.MarkDirty("changed.md", cache.DirtyModified)
-	cacheService.MarkDirty("untouched.md", cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{"changed.md": watchDirtyModified, "untouched.md": watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	require.Equal(t, []string{"changed.md", "untouched.md"}, liveCurrentMetadataPaths(t, store))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "changed.md"), []byte("# Changed again\n"), 0o644))
-	cacheService.MarkDirty("changed.md", cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{"changed.md": watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	require.Equal(t, []string{"changed.md", "untouched.md"}, liveCurrentMetadataPaths(t, store))
 }
@@ -442,13 +427,11 @@ func TestLiveOwnership_ConvergesUnreadableAffectedSourceTransition(t *testing.T)
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, source), []byte("---\ncode-anchors:\n  go:\n    - label: dependent-source\n      glob: pkg/**/*.go\n---\n# Source\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, target), []byte("# Target\n"), 0o600))
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/**/*.md"}})
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/**/*.md"}})
 	defer store.Close()
-	defer cacheService.Close()
 	w.noteSvc, _ = codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{VaultPath: root, CodeCfg: testCodeConfig(root), Store: store, IncludeIndexers: true, Linker: liveFatalLinker{}, WriteAccess: true})
 
-	cacheService.MarkDirty(source, cache.DirtyModified)
-	cacheService.MarkDirty(target, cache.DirtyModified)
+	w.retainInputs(map[string]watchDirtyKind{source: watchDirtyModified, target: watchDirtyModified}, false, nil)
 	runOwnershipBatch(t, w)
 	assertLiveFatalDerivedEvidence(t, store, source, true)
 	require.NoError(t, store.ReplaceGraphDocEdgesForPath(context.Background(), source, "wikilink", []string{target}))
@@ -460,7 +443,7 @@ func TestLiveOwnership_ConvergesUnreadableAffectedSourceTransition(t *testing.T)
 	require.NoError(t, os.Chmod(fullSourcePath, 0o000))
 	t.Cleanup(func() { _ = os.Chmod(fullSourcePath, 0o600) })
 	require.NoError(t, os.Remove(filepath.Join(root, filepath.FromSlash(target))))
-	cacheService.MarkDirty(target, cache.DirtyRemoved)
+	w.retainInputs(map[string]watchDirtyKind{target: watchDirtyRemoved}, false, nil)
 	runOwnershipBatch(t, w)
 
 	assertLiveFatalDerivedEvidence(t, store, source, false)
@@ -486,14 +469,9 @@ func runOwnershipBatch(t *testing.T, w *unifiedSemanticWatcher) {
 	}
 }
 
-func newLiveOwnershipTestWatcher(t *testing.T, root string, definition obsidian.VaultDefinition) (*unifiedSemanticWatcher, *cache.Service, *anchorsqlite.Store) {
+func newLiveOwnershipTestWatcher(t *testing.T, root string, definition obsidian.VaultDefinition) (*unifiedSemanticWatcher, *anchorsqlite.Store) {
 	t.Helper()
 	runtime := testNoteRuntime(t)
-	policy, err := liveCacheSelectionPolicy(definition, runtime, testCodeConfig(root))
-	require.NoError(t, err)
-	cacheService, err := cache.NewService(root, cache.Options{DiscoverFiles: policy.DiscoverFiles, AdmitNote: policy.Admit, UserExcludes: policy.UserExcludes, SelectionKey: policy.Key})
-	require.NoError(t, err)
-	require.NoError(t, cacheService.EnsureReady(context.Background()))
 	store, err := anchorsqlite.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
 	require.NoError(t, err)
 	noteSvc, _ := codeintel.NewCodeAnchorService(codeintel.CodeAnchorServiceConfig{VaultPath: root, CodeCfg: testCodeConfig(root), Store: store, IncludeIndexers: true, WriteAccess: true})
@@ -506,13 +484,12 @@ func newLiveOwnershipTestWatcher(t *testing.T, root string, definition obsidian.
 		vaultDef:            definition,
 		noteRuntime:         runtime,
 		codeCfg:             testCodeConfig(root),
-		cacheService:        cacheService,
 		noteSvc:             noteSvc,
 		noteMetadataIndexer: testkit.NoteMetadataIndexer(t),
 		intelStore:          store,
 		health:              newLiveHealthTracker(root),
 		opts:                UnifiedSemanticWatcherOptions{}.normalize(),
-	}, cacheService, store
+	}, store
 }
 
 func TestLiveRuntimeNotePathOwnedUsesCurrentSelectionPolicy(t *testing.T) {
@@ -538,16 +515,12 @@ func TestLeaderOwnershipConfigurationKeepsCapturedSelectionUntilReload(t *testin
 	require.NoError(t, err)
 	runtime := testNoteRuntime(t)
 	codeCfg := testCodeConfig(root)
-	policy, err := liveCacheSelectionPolicy(definition, runtime, codeCfg)
+	policy, err := compileNoteSelectionPolicy(definition, runtime, codeCfg)
 	require.NoError(t, err)
-	cacheService, err := cache.NewService(root, cache.Options{DiscoverFiles: policy.DiscoverFiles, AdmitNote: policy.Admit, UserExcludes: policy.UserExcludes, SelectionKey: policy.Key})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = cacheService.Close() })
 
 	rt := &LiveRuntime{VaultDef: definition, VaultPath: root, noteFormats: runtime}
 	rt.ownershipVaultDef.Store(&definition)
 	rt.codeCfg.Store(&codeCfg)
-	rt.cache.Store(cacheService)
 	rt.setNoteSelectionPolicy(policy)
 	require.False(t, rt.NotePathOwned("private/note.md", nil))
 
@@ -559,11 +532,9 @@ func TestLeaderOwnershipConfigurationKeepsCapturedSelectionUntilReload(t *testin
 	require.Equal(t, []string{"private/**"}, promotedDefinition.Excludes)
 	require.NotEmpty(t, promotedCodeCfg.IndexPath)
 	require.False(t, rt.NotePathOwned("private/note.md", nil))
-	require.False(t, cacheService.AdmitsNotePath("private/note.md"))
-	w := &unifiedSemanticWatcher{vaultPath: root, vaultDef: definition, noteRuntime: runtime, cacheService: cacheService, onConfigurationChanged: rt.publishOwnershipConfiguration}
+	w := &unifiedSemanticWatcher{vaultPath: root, vaultDef: definition, noteRuntime: runtime, onConfigurationChanged: rt.publishOwnershipConfiguration}
 	require.NoError(t, w.reloadOwnershipSelection())
 	require.True(t, rt.NotePathOwned("private/note.md", nil))
-	require.True(t, cacheService.AdmitsNotePath("private/note.md"))
 }
 
 func liveCurrentMetadataPaths(t *testing.T, store *anchorsqlite.Store) []string {
@@ -605,9 +576,8 @@ func TestLiveOwnership_ResyncKeepsCodePathsOutOfNodeEmbeddingSync(t *testing.T) 
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "Roadmap.md"), []byte("---\ntype: Project\nname: Roadmap\n---\nShip the watcher fix.\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\nfunc main() {}\n"), 0o644))
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.md"}})
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Root: root, Includes: []string{"notes/*.md"}})
 	defer store.Close()
-	defer cacheService.Close()
 	w.codeCfg.GoRoots = []string{root}
 	provider := &recordingEmbeddingProvider{}
 	w.nodeSyncer = &embedindex.OntologyNodeSyncer{Store: store, Provider: provider}
@@ -615,14 +585,7 @@ func TestLiveOwnership_ResyncKeepsCodePathsOutOfNodeEmbeddingSync(t *testing.T) 
 	// The first resync rebuilds the ontology and syncs every current note path;
 	// only a later resync hands the affected set to the node syncer.
 	for i := 0; i < 2; i++ {
-		resyncs := cacheService.Metrics().ResyncCount
-		cacheService.MarkStale()
-		// The first pass starts the background recrawl. Wait for it to finish,
-		// then let the watcher consume the completed resync.
-		runOwnershipBatch(t, w)
-		require.Eventually(t, func() bool {
-			return cacheService.Metrics().ResyncCount > resyncs
-		}, 5*time.Second, 5*time.Millisecond)
+		w.retainInputs(nil, true, map[string]int64{"stale_overflow": 1})
 		runOwnershipBatch(t, w)
 	}
 

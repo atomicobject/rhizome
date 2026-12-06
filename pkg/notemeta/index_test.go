@@ -14,7 +14,6 @@ import (
 
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
@@ -624,36 +623,6 @@ func TestMetadataStateReady_DoesNotDependOnCurrentFileContents(t *testing.T) {
 	require.True(t, ready)
 }
 
-func TestEnsureIndexed_ProjectsCacheBytesInsteadOfCachedParsedFacts(t *testing.T) {
-	root := t.TempDir()
-	store, err := sqlitefixture.Open(filepath.Join(root, ".rhizome", "db.sqlite"))
-	require.NoError(t, err)
-	defer func() { _ = store.Close() }()
-
-	reader := fakeCachedMetadataReader{
-		entries: []cache.Entry{
-			{
-				Path:        "cached.md",
-				ModTime:     time.Unix(1700, 0),
-				Size:        int64(len("---\nstatus: source\n---\n# Source\n#source-tag\n")),
-				Content:     "---\nstatus: source\n---\n# Source\n#source-tag\n",
-				Frontmatter: map[string]interface{}{"status": "cached"},
-				Tags:        []string{"cached-tag"},
-			},
-		},
-	}
-
-	_, err = testIndexer(t).EnsureIndexed(context.Background(), obsidian.VaultDefinition{Path: root}, reader, store)
-	require.NoError(t, err)
-
-	paths, err := store.CurrentNotePathsByPropertyValue(context.Background(), "status", "source", 0)
-	require.NoError(t, err)
-	require.Equal(t, []string{"cached.md"}, paths)
-	cachedPaths, err := store.CurrentNotePathsByPropertyValue(context.Background(), "status", "cached", 0)
-	require.NoError(t, err)
-	require.Empty(t, cachedPaths)
-}
-
 func TestEnsureIndexed_RebuildsWhenFreshnessStateIsMaterializedIncompletely(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "a.md"), []byte("# A"), 0o644))
@@ -771,28 +740,6 @@ func (f fakeNoteReader) GetModTime(obsidian.VaultDefinition, string) (time.Time,
 }
 
 func (f fakeNoteReader) Title(path string) (string, bool) { return path, true }
-
-type fakeCachedMetadataReader struct {
-	entries []cache.Entry
-}
-
-func (f fakeCachedMetadataReader) EntriesSnapshot(context.Context) ([]cache.Entry, error) {
-	return append([]cache.Entry(nil), f.entries...), nil
-}
-
-func (f fakeCachedMetadataReader) GetContents(obsidian.VaultDefinition, string) (string, error) {
-	return "", errors.New("should not read note contents")
-}
-
-func (f fakeCachedMetadataReader) GetNotesList(obsidian.VaultDefinition) ([]string, error) {
-	return nil, errors.New("should not list notes")
-}
-
-func (f fakeCachedMetadataReader) GetModTime(obsidian.VaultDefinition, string) (time.Time, error) {
-	return time.Time{}, errors.New("should not stat notes")
-}
-
-func (f fakeCachedMetadataReader) Title(path string) (string, bool) { return path, true }
 
 type blockingNoteReader struct {
 	notes   map[string]string

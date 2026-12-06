@@ -109,8 +109,8 @@ func buildVaultContextTextRich(vault repoconfig.VaultManager, noteMgr obsidian.N
 		if err != nil {
 			return "", err
 		}
-		if len(params.CodeRefsByNote) > 0 {
-			ApplyCodeRefAuthorityBoost(analysis, params.CodeRefsByNote)
+		if len(params.CodeRefCountsByNote) > 0 {
+			ApplyCodeRefAuthorityBoost(analysis, params.CodeRefCountsByNote)
 			vaultgraph.RefreshGraphAnalysisDerived(analysis)
 		}
 		reverseNeighbors = buildReverseNeighborsForText(analysis.Nodes)

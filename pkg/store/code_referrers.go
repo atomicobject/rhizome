@@ -449,7 +449,10 @@ func (s *Store) DeleteIntelByPath(ctx context.Context, path string) error {
 		if err := s.deleteIntelDocSectionsByPathTx(ctx, tx, path); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM doc_links WHERE src_path = ?`, path); err != nil {
+		if err := deleteDocLinksAndInputsBySrcPathTx(ctx, tx, path); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM code_ref_files WHERE path = ?`, normalizeCodeLookupPath(path)); err != nil {
 			return err
 		}
 		if err := s.deleteRationaleByPathTx(ctx, tx, path); err != nil {

@@ -8,6 +8,7 @@ import (
 	actions "github.com/atomicobject/rhizome/pkg/app/operations"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/vault/coderefs"
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
@@ -54,12 +55,9 @@ func fileContextTool(config Config) func(context.Context, mcp.CallToolRequest) (
 			}
 		}
 
-		codeRefsByFile2 := codeRefsByFile(config)
-		if config.IndexedReadOnlyFileContext {
-			// A nil map tells the CLI action to hydrate only requested-file
-			// coderefs from the persisted index. An empty non-nil map means the
-			// caller intentionally supplied a live cache snapshot.
-			codeRefsByFile2 = nil
+		var codeRefsByFile2 map[string][]coderefs.CodeRef
+		if !config.IndexedReadOnlyFileContext {
+			codeRefsByFile2 = codeRefsForFiles(ctx, config, files)
 		}
 
 		nm2 := withProjectedNoteFacts(ctx, config, resolveNoteReader(config))
@@ -137,10 +135,16 @@ func VaultContextTool(config Config) func(context.Context, mcp.CallToolRequest) 
 				submoduleDepth = 3
 			}
 		}
-		codeRefsByNote2 := codeRefsByNote(config)
+		var codeRefCounts map[string]int
+		var codeRefsByFile2 map[string][]coderefs.CodeRef
+		if requestScope == actions.VaultContextRequestScopeRich {
+			codeRefCounts = codeRefCountsByNote(ctx, config)
+			if config.IntelStorePolicy != IntelStoreManagedReadOnly {
+				codeRefsByFile2 = codeRefsForFiles(ctx, config, files)
+			}
+		}
 
 		nm2 := withProjectedNoteFacts(ctx, config, resolveNoteReader(config))
-		codeRefsByFile2 := codeRefsByFile(config)
 		_, codeAnchorSvc := config.CodeAnchorState()
 		result, err := actions.BuildVaultContextTextResult(config.Vault, nm2, actions.VaultContextTextParams{
 			Context:                 ctx,
@@ -160,7 +164,7 @@ func VaultContextTool(config Config) func(context.Context, mcp.CallToolRequest) 
 			Files:                   files,
 			KeyPatterns:             keyPatterns2,
 			SubmoduleDepth:          submoduleDepth,
-			CodeRefsByNote:          codeRefsByNote2,
+			CodeRefCountsByNote:     codeRefCounts,
 			CodeRefsByFile:          codeRefsByFile2,
 			CodeAnchor:              codeAnchorSvc,
 			Dedupe:                  tracker,

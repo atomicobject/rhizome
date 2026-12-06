@@ -334,9 +334,9 @@ func DefaultRegistry() Registry {
 		exempt("agent.code-symbol-context", "agent code-symbol-context", CompositionOneShotRuntime, AuthorityReadOnly, RuntimeExemptionFullRuntimeParity, &Plan{
 			FullRuntime:  true,
 			Capabilities: []bootstrap.RuntimeCapability{bootstrap.RuntimeCapabilitySearch, bootstrap.RuntimeCapabilityCodeIndex},
-			Readiness:    []Readiness{ReadinessSearch, ReadinessNoteCache, ReadinessCodeIndex},
+			Readiness:    []Readiness{ReadinessSearch, ReadinessCodeIndex},
 			StoreAccess:  StoreLiveReadWrite,
-			NoteState:    NoteStateCacheSnapshot,
+			NoteState:    NoteStateLive,
 			Session:      SessionLiveWrite,
 			Unavailable:  UnavailableFail,
 		}),

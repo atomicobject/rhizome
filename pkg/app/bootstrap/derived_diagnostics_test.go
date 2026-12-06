@@ -17,8 +17,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/diagnostics"
 	"github.com/atomicobject/rhizome/pkg/embeddings"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
-
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
@@ -31,8 +29,8 @@ func TestDerivedDiagnosticsRetainComputationAndPublicationOutcomes(t *testing.T)
 	writeWatcherSchema(t, root, "type Project @node(paths: [\"notes/*.md\"]) {\n name: String!\n}\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "PRIVATE_SOURCE.md"), []byte("# Project\n\nname:: PRIVATE_TITLE\n"), 0o644))
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
-	t.Cleanup(func() { require.NoError(t, cacheService.Close()); require.NoError(t, store.Close()) })
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	var stderr bytes.Buffer
 	recorder, err := diagnostics.Open(root, diagnostics.Options{Stderr: &stderr})
 	require.NoError(t, err)
@@ -44,7 +42,7 @@ func TestDerivedDiagnosticsRetainComputationAndPublicationOutcomes(t *testing.T)
 	provider := &controlledWorkloadProvider{inner: embeddings.NewDeterministicProvider(embeddings.ProviderConfig{Provider: "test", Dimensions: 8})}
 	w.nodeSyncer = &embedindex.OntologyNodeSyncer{Store: store, Provider: provider, ProviderInfo: embeddings.ProviderConfig{Provider: "test", Dimensions: 8}}
 	w.noteSemanticStore = true
-	cacheService.MarkDirty("notes/PRIVATE_SOURCE.md", cache.DirtyModified)
+	w.retainWatchEvents(map[string]watchDirtyKind{"notes/PRIVATE_SOURCE.md": watchDirtyModified}, false)
 	handle := w.processOwnershipBatch()
 	watcherJobTerminal(t, handle)
 	require.NoError(t, handle.Err())
@@ -196,8 +194,8 @@ func derivedCounterTotal(snapshot indexingperf.Snapshot, name string) int64 {
 
 func TestDerivedDiagnosticsRetainExplicitPreemptionCause(t *testing.T) {
 	root := t.TempDir()
-	w, cacheService, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
-	t.Cleanup(func() { require.NoError(t, cacheService.Close()); require.NoError(t, store.Close()) })
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	var stderr bytes.Buffer
 	recorder, err := diagnostics.Open(root, diagnostics.Options{Stderr: &stderr})
 	require.NoError(t, err)

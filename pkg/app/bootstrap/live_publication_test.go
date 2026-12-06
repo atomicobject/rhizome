@@ -85,8 +85,8 @@ func newProjectionPublicationRuntime(t *testing.T) *LiveRuntime {
 	ctx := vaultconfig.WithEnv(t.Context(), testkit.Env(t))
 	rt, err := NewLiveRuntime(ctx, LiveOptions{
 		VaultName: root, DisableLeaderWork: true, DisableWatchHub: true,
-		DisableSessionStore: true, SkipCacheWarmup: true,
-		Requirements: RequireRuntimeCapabilities(RuntimeCapabilityCodeIndex),
+		DisableSessionStore: true,
+		Requirements:        RequireRuntimeCapabilities(RuntimeCapabilityCodeIndex),
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, rt.Close()) })

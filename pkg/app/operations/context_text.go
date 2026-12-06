@@ -74,8 +74,9 @@ type VaultContextTextParams struct {
 	IncludeComponents bool
 	GraphSummary      bool
 
-	// Optional: if provided, boosts authority for notes referenced from code.
-	CodeRefsByNote map[string][]coderefs.CodeRef
+	// Optional: if provided, boosts authority for notes referenced from code
+	// using per-note occurrence counts.
+	CodeRefCountsByNote map[string]int
 
 	// Optional: if provided, preserves file-level coderef note linking for bundled file context.
 	CodeRefsByFile map[string][]coderefs.CodeRef

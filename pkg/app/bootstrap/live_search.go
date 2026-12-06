@@ -1,21 +1,16 @@
 package bootstrap
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
 
 	"github.com/atomicobject/rhizome/pkg/diagnostics"
 	"github.com/atomicobject/rhizome/pkg/embedindex"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
-	"github.com/atomicobject/rhizome/pkg/vault/coderefs"
-	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 )
 
-// Phase 1: Basic search capability (cache + watchhub)
+// Phase 1: Basic search capability (selection policy + warm read store + watchhub)
 func (rt *LiveRuntime) initPhase1Search() {
 	defer rt.observeCapabilityPhase("search")()
 	watchRootsScheduled := false
@@ -42,50 +37,24 @@ func (rt *LiveRuntime) initPhase1Search() {
 		return
 	}
 
-	// Initialize cache service from the immutable ownership selector. Raw watch
-	// events remain available even when this Markdown projection rejects them.
-	cacheCodeCfg := rt.Configuration().Code
-	rt.codeCfg.Store(&cacheCodeCfg)
-	selectionPolicy, err := liveCacheSelectionPolicy(rt.VaultDef, rt.noteFormats, cacheCodeCfg)
+	// Compile the immutable ownership selector and publish a warm read-only
+	// SQLite handle if an existing index is available.
+	codeCfg := rt.Configuration().Code
+	rt.codeCfg.Store(&codeCfg)
+	selectionPolicy, err := compileNoteSelectionPolicy(rt.VaultDef, rt.noteFormats, codeCfg)
 	if err != nil {
-		err = fmt.Errorf("compile cache ownership selection: %w", err)
+		err = fmt.Errorf("compile ownership selection: %w", err)
 		rt.searchErr.Store(&err)
 		close(rt.searchReady)
 		rt.startWorker(rt.initPhase2Semantic)
 		return
 	}
 	rt.setNoteSelectionPolicy(selectionPolicy)
-	rt.publishWarmIntelStoreForRead(cacheCodeCfg)
-	cacheOpts := cache.Options{
-		DiscoverFiles:         selectionPolicy.DiscoverFiles,
-		AdmitNote:             selectionPolicy.Admit,
-		UserExcludes:          selectionPolicy.UserExcludes,
-		SelectionKey:          selectionPolicy.Key,
-		SelectionIgnoreDigest: selectionPolicy.IgnoreDigest,
-		NoteRuntime:           &rt.noteFormats,
-	}
+	rt.publishWarmIntelStoreForRead(codeCfg)
 	var watchRoots []string
 	if rt.VaultDef.IsCollection() {
 		watchRoots = rt.VaultDef.WatchRoots()
 	}
-
-	// Add coderef config if available
-	if rt.requirements.Includes(RuntimeCapabilityCodeRefDiscovery) && rt.LocalCfg != nil {
-		if inc, exc := repoconfig.NormalizeCodeRefPatterns(*rt.LocalCfg); len(inc) > 0 {
-			cacheOpts.CodeRefConfig = coderefs.NewConfig(true, inc, exc)
-		}
-	}
-
-	cacheService, err := cache.NewService(rt.VaultPath, cacheOpts)
-	if err != nil {
-		err = fmt.Errorf("cache init failed: %w", err)
-		rt.searchErr.Store(&err)
-		close(rt.searchReady)
-		rt.startWorker(rt.initPhase2Semantic)
-		return
-	}
-	rt.cache.Store(cacheService)
-	rt.addCloser(func() { _ = cacheService.Close() })
 
 	if !rt.disableWatchHub {
 		// Initialize watchhub
@@ -119,7 +88,6 @@ func (rt *LiveRuntime) initPhase1Search() {
 			for _, root := range watchRoots {
 				_ = hub.AddRoot(root, watchhub.RootOptions{Kind: watchhub.RootNotes})
 			}
-			cache.SubscribeWatchHub(hub, cacheService)
 
 			watchRootsScheduled = true
 			rt.startWorker(func() {
@@ -130,15 +98,6 @@ func (rt *LiveRuntime) initPhase1Search() {
 				hub.AddWatchRoots()
 			})
 		}
-	}
-
-	if !rt.skipCacheWarmup {
-		// Warm the note cache without delaying search readiness.
-		rt.startWorker(func() {
-			if err := cacheService.EnsureReady(rt.ctx); err != nil && !errors.Is(err, context.Canceled) {
-				rt.recordDiagnostic(slog.LevelWarn, "cache.warmup_failed", err)
-			}
-		})
 	}
 
 	// Search capability is ready

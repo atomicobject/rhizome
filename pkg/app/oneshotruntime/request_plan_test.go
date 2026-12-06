@@ -144,7 +144,7 @@ func TestRequestPlanPreservesIndexedGraphAndHealthEnrichment(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, files.RuntimeRequirements().Includes(bootstrap.RuntimeCapabilitySearch))
 	require.True(t, files.RuntimeRequirements().Includes(bootstrap.RuntimeCapabilityCodeIndex))
-	require.True(t, files.RuntimeRequirements().Includes(bootstrap.RuntimeCapabilityCodeRefDiscovery))
+	require.Equal(t, NoteStateLive, files.NoteState)
 
 	community, err := RequestPlan("agent.community-list", nil)
 	require.NoError(t, err)
@@ -155,8 +155,8 @@ func TestRequestPlanPreservesIndexedGraphAndHealthEnrichment(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, health.RuntimeRequirements().Includes(bootstrap.RuntimeCapabilitySearch))
 	require.True(t, health.RuntimeRequirements().Includes(bootstrap.RuntimeCapabilityCodeIndex))
-	require.True(t, health.RuntimeRequirements().Includes(bootstrap.RuntimeCapabilityCodeRefDiscovery))
-	require.Contains(t, health.Readiness, ReadinessNoteCache)
+	require.Equal(t, []Readiness{ReadinessSearch, ReadinessCodeIndex}, health.Readiness)
+	require.Equal(t, NoteStateLive, health.NoteState)
 
 	connections, err := RequestPlan("agent.find-connections", map[string]any{"note": "Alpha.md", "sessionId": "stable"})
 	require.NoError(t, err)
@@ -182,7 +182,9 @@ func TestCodeSymbolContextHasAnExplicitFullRuntimeParityExemption(t *testing.T) 
 	require.Equal(t, RuntimeExemptionFullRuntimeParity, declaration.Exemption)
 	require.NotNil(t, declaration.ExemptionPlan)
 	require.True(t, declaration.ExemptionPlan.FullRuntime)
-	require.Equal(t, []Readiness{ReadinessSearch, ReadinessNoteCache, ReadinessCodeIndex}, declaration.ExemptionPlan.Readiness)
+	require.Equal(t, []Readiness{ReadinessSearch, ReadinessCodeIndex}, declaration.ExemptionPlan.Readiness)
+	require.Equal(t, StoreLiveReadWrite, declaration.ExemptionPlan.StoreAccess)
+	require.Equal(t, NoteStateLive, declaration.ExemptionPlan.NoteState)
 	require.Equal(t, bootstrap.RuntimeRequirements{}, declaration.ExemptionPlan.RuntimeRequirements())
 }
 
@@ -213,9 +215,9 @@ func TestRequestPlanDerivesVaultContextFromProfileAndOptions(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			plan, err := RequestPlan("agent.vault-context", args)
 			require.NoError(t, err)
-			require.Equal(t, NoteStateCacheSnapshot, plan.NoteState)
-			require.Equal(t, []bootstrap.RuntimeCapability{bootstrap.RuntimeCapabilitySearch, bootstrap.RuntimeCapabilityCodeIndex, bootstrap.RuntimeCapabilityCodeRefDiscovery}, plan.Capabilities)
-			require.Equal(t, []Readiness{ReadinessSearch, ReadinessNoteCache, ReadinessCodeIndex, ReadinessSession}, plan.Readiness)
+			require.Equal(t, NoteStateLive, plan.NoteState)
+			require.Equal(t, []bootstrap.RuntimeCapability{bootstrap.RuntimeCapabilitySearch, bootstrap.RuntimeCapabilityCodeIndex}, plan.Capabilities)
+			require.Equal(t, []Readiness{ReadinessSearch, ReadinessCodeIndex, ReadinessSession}, plan.Readiness)
 		})
 	}
 

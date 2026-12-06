@@ -109,7 +109,7 @@ func explicitResolveTarget(input string, target string) (parsedResolveTarget, bo
 }
 
 func (s *Scope) notePathCache(ctx context.Context) (*obsidian.NotePathCache, error) {
-	if s == nil || s.service == nil || s.service.NoteReader == nil {
+	if s == nil || s.service == nil || (s.service.NoteReader == nil && s.service.Store == nil) {
 		return nil, nil
 	}
 	s.mu.Lock()
@@ -138,7 +138,7 @@ func (s *Scope) notePathCache(ctx context.Context) (*obsidian.NotePathCache, err
 }
 
 func (s *Scope) notePathCacheLocked(ctx context.Context) (*obsidian.NotePathCache, error) {
-	if s == nil || s.service == nil || s.service.NoteReader == nil {
+	if s == nil || s.service == nil || (s.service.NoteReader == nil && s.service.Store == nil) {
 		return nil, nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -160,29 +160,36 @@ func (s *Scope) notePathCacheLocked(ctx context.Context) (*obsidian.NotePathCach
 }
 
 func (s *Scope) buildNotePathCache(ctx context.Context, index *ReadOverlayIndex) (*obsidian.NotePathCache, error) {
-	notes, err := s.service.NoteReader.GetNotesList(s.service.VaultDef)
-	if canceled := readCancellation(ctx, err); canceled != nil {
-		return nil, canceled
-	}
-	if err != nil {
-		return nil, err
-	}
-	var aliases map[string][]string
-	if provider, ok := s.service.NoteReader.(obsidian.NoteEntriesProvider); ok {
-		entries, err := provider.NoteEntriesSnapshot(ctx)
+	var notes []string
+	var err error
+	if s.service.Store != nil {
+		notes, err = s.service.Store.CurrentNoteMetadataPaths(ctx)
+		if canceled := readCancellation(ctx, err); canceled != nil {
+			return nil, canceled
+		}
 		if err != nil {
 			return nil, err
 		}
-		aliases = obsidian.AliasesFromNoteEntries(entries)
 	}
-	if aliases == nil {
-		if provider := s.service.Store; provider != nil {
-			rows, err := provider.CurrentNoteAliases(ctx)
-			if err != nil {
-				return nil, err
-			}
-			aliases = rows
+	if len(notes) == 0 && s.service.NoteReader != nil {
+		notes, err = s.service.NoteReader.GetNotesList(s.service.VaultDef)
+		if canceled := readCancellation(ctx, err); canceled != nil {
+			return nil, canceled
 		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var aliases map[string][]string
+	if provider := s.service.Store; provider != nil {
+		rows, err := provider.CurrentNoteAliases(ctx)
+		if canceled := readCancellation(ctx, err); canceled != nil {
+			return nil, canceled
+		}
+		if err != nil {
+			return nil, err
+		}
+		aliases = rows
 	}
 	if index != nil {
 		paths := make(map[string]bool, len(notes)+len(index.TouchedPaths))

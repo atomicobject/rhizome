@@ -22,7 +22,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/noteformat/structured"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
 	"github.com/stretchr/testify/require"
@@ -65,45 +64,37 @@ func (p countingProjector) Project(source noteformat.AuthoredSource) (noteformat
 	return p.inner.Project(source)
 }
 
-func newCountingNoteRuntime(cacheRec, metaRec *projectionRecorder) (noteformat.Runtime, notemeta.Indexer, error) {
-	build := func(rec *projectionRecorder) (noteformat.Runtime, error) {
-		registry, err := builtin.NewRegistry()
-		if err != nil {
-			return noteformat.Runtime{}, err
-		}
-		return noteformat.NewRuntime(
-			registry,
-			countingProjector{inner: markdown.New(), recorder: rec},
-			countingProjector{inner: html.New(), recorder: rec},
-			countingProjector{inner: structured.NewYAML(), recorder: rec},
-			countingProjector{inner: structured.NewJSON(), recorder: rec},
-		)
-	}
-	cacheFormats, err := build(cacheRec)
+func newCountingNoteRuntime(rec *projectionRecorder) (noteformat.Runtime, notemeta.Indexer, error) {
+	registry, err := builtin.NewRegistry()
 	if err != nil {
 		return noteformat.Runtime{}, notemeta.Indexer{}, err
 	}
-	metaFormats, err := build(metaRec)
+	formats, err := noteformat.NewRuntime(
+		registry,
+		countingProjector{inner: markdown.New(), recorder: rec},
+		countingProjector{inner: html.New(), recorder: rec},
+		countingProjector{inner: structured.NewYAML(), recorder: rec},
+		countingProjector{inner: structured.NewJSON(), recorder: rec},
+	)
 	if err != nil {
 		return noteformat.Runtime{}, notemeta.Indexer{}, err
 	}
-	indexer, err := notemeta.NewIndexer(metaFormats)
+	indexer, err := notemeta.NewIndexer(formats)
 	if err != nil {
 		return noteformat.Runtime{}, notemeta.Indexer{}, err
 	}
-	return cacheFormats, indexer, nil
+	return formats, indexer, nil
 }
 
-func installCountingLiveNoteRuntime(t *testing.T) (cacheProjections *projectionRecorder, metaProjections *projectionRecorder) {
+func installCountingLiveNoteRuntime(t *testing.T) (totalProjections *projectionRecorder) {
 	t.Helper()
-	cacheProjections = &projectionRecorder{}
-	metaProjections = &projectionRecorder{}
+	totalProjections = &projectionRecorder{}
 	prev := newLiveNoteRuntime
 	newLiveNoteRuntime = func() (noteformat.Runtime, notemeta.Indexer, error) {
-		return newCountingNoteRuntime(cacheProjections, metaProjections)
+		return newCountingNoteRuntime(totalProjections)
 	}
 	t.Cleanup(func() { newLiveNoteRuntime = prev })
-	return cacheProjections, metaProjections
+	return totalProjections
 }
 
 func createIndexedRestartFixtureVault(t *testing.T) (root string, noteCount int) {
@@ -223,7 +214,6 @@ func waitForRestartRuntimeIdle(t *testing.T, rt *LiveRuntime, minBatches int64) 
 	t.Helper()
 	require.NoError(t, rt.WaitForSearch(t.Context()))
 	require.NoError(t, rt.WaitForCodeIndex(t.Context()))
-	require.NoError(t, rt.Cache().EnsureReady(t.Context()))
 	var w *unifiedSemanticWatcher
 	require.Eventually(t, func() bool {
 		w = rt.liveWatcher.Load()
@@ -266,7 +256,7 @@ func TestLiveRestartUnchangedVaultDoesZeroStartupRework(t *testing.T) {
 	require.NoError(t, err)
 	fullSeqBefore, totalSeqBefore := derivedSequenceTotals(t, cfg.Code.IndexPath)
 
-	cacheProjections, metaProjections := installCountingLiveNoteRuntime(t)
+	totalProjections := installCountingLiveNoteRuntime(t)
 
 	var (
 		eventsMu              sync.Mutex
@@ -293,21 +283,17 @@ func TestLiveRestartUnchangedVaultDoesZeroStartupRework(t *testing.T) {
 
 	waitForRestartRuntimeIdle(t, rt, 1)
 
-	metrics := rt.Cache().Metrics()
 	fullSeqAfter, totalSeqAfter := derivedSequenceTotalsFromStore(t, rt.IntelStore())
 	eventsMu.Lock()
 	gotValidationInvalidated := validationInvalidated
 	gotIndexInvalidated := indexInvalidated
 	eventsMu.Unlock()
 
-	t.Logf("restart counters: resyncs=%d stale=%d cacheProjections=%d (notes=%d) metaProjections=%d fullDerivedDelta=%d totalDerivedDelta=%d validationInvalidated=%d indexInvalidated=%d",
-		metrics.ResyncCount, metrics.StaleCount, cacheProjections.count(), noteCount, metaProjections.count(),
+	t.Logf("restart counters: totalProjections=%d (notes=%d) fullDerivedDelta=%d totalDerivedDelta=%d validationInvalidated=%d indexInvalidated=%d",
+		totalProjections.count(), noteCount,
 		fullSeqAfter-fullSeqBefore, totalSeqAfter-totalSeqBefore, gotValidationInvalidated, gotIndexInvalidated)
 
-	require.Zero(t, metrics.ResyncCount, "restart of unchanged vault must perform zero vault-cache recrawls")
-	require.Zero(t, metrics.StaleCount, "restart of unchanged vault must not mark vault cache stale")
-	require.Equal(t, int64(noteCount), cacheProjections.count(), "cache should project each note only once during initial warmup, with no recrawl")
-	require.Zero(t, metaProjections.count(), "restart of unchanged vault must perform zero metadata note projections after boot discovery")
+	require.Zero(t, totalProjections.count(), "restart of unchanged vault must perform zero total note projections (SPEC-0104-US9)")
 	require.Zero(t, fullSeqAfter-fullSeqBefore, "restart of unchanged vault must activate zero full-scope derived tickets")
 	require.Zero(t, totalSeqAfter-totalSeqBefore, "restart of unchanged vault must activate zero derived tickets")
 	require.Zero(t, gotValidationInvalidated, "restart of unchanged vault must emit zero ValidationInvalidated events")
@@ -328,7 +314,7 @@ Updated offline while runtime was stopped.
 `), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "src/service.go"), []byte("package service\n\n// Updated offline.\nfunc Service() string { return \"v2\" }\nfunc OfflineAdded() int { return 2 }\n"), 0o600))
 
-	_, metaProjections := installCountingLiveNoteRuntime(t)
+	totalProjections := installCountingLiveNoteRuntime(t)
 	rt, err := NewLiveRuntime(t.Context(), LiveOptions{
 		VaultName:           root,
 		DisableWatchHub:     true,
@@ -339,8 +325,7 @@ Updated offline while runtime was stopped.
 
 	waitForRestartRuntimeIdle(t, rt, 1)
 
-	require.Zero(t, rt.Cache().Metrics().ResyncCount, "startup reconcile must not trigger a cache recrawl")
-	projected := metaProjections.snapshot()
+	projected := totalProjections.snapshot()
 	t.Logf("offline note+code edit projected paths: %v", projected)
 	require.Contains(t, projected, "notes/projects/beta.md")
 	require.NotContains(t, projected, "notes/isolated.md", "unrelated isolated note must not be projected")
@@ -352,9 +337,6 @@ Updated offline while runtime was stopped.
 	var addedSymbol int
 	require.NoError(t, rt.IntelStore().DB().QueryRowContext(t.Context(), `SELECT count(*) FROM symbols WHERE file='src/service.go' AND name='OfflineAdded'`).Scan(&addedSymbol))
 	require.Equal(t, 1, addedSymbol)
-	entry, ok := rt.Cache().Entry("notes/projects/beta.md")
-	require.True(t, ok)
-	require.Contains(t, entry.Content, "Updated offline")
 }
 
 func TestLiveRestartConvergesSameSizePreservedMtimeRewrite(t *testing.T) {
@@ -369,7 +351,7 @@ func TestLiveRestartConvergesSameSizePreservedMtimeRewrite(t *testing.T) {
 	require.NoError(t, os.WriteFile(target, []byte(rewritten), 0o600))
 	require.NoError(t, os.Chtimes(target, info.ModTime(), info.ModTime()))
 
-	_, metaProjections := installCountingLiveNoteRuntime(t)
+	totalProjections := installCountingLiveNoteRuntime(t)
 	rt, err := NewLiveRuntime(t.Context(), LiveOptions{
 		VaultName:           root,
 		DisableWatchHub:     true,
@@ -380,14 +362,13 @@ func TestLiveRestartConvergesSameSizePreservedMtimeRewrite(t *testing.T) {
 
 	waitForRestartRuntimeIdle(t, rt, 1)
 
-	require.Zero(t, rt.Cache().Metrics().ResyncCount)
-	projected := metaProjections.snapshot()
+	projected := totalProjections.snapshot()
 	require.Equal(t, []string{"notes/isolated.md"}, projected, "B09 hash check must catch same-size preserved-mtime rewrite and project only that note")
 	var tag string
 	require.NoError(t, rt.IntelStore().DB().QueryRowContext(t.Context(), `SELECT t.tag_norm FROM note_tags t JOIN notes n ON n.id=t.note_id WHERE n.path='notes/isolated.md'`).Scan(&tag))
 	require.Equal(t, "standalonz", tag)
 
-	// Edit AFTER cache warmup with the exact same byte length and preserved mtime.
+	// Edit AFTER startup with the exact same byte length and preserved mtime.
 	infoAfter, err := os.Stat(target)
 	require.NoError(t, err)
 	secondRewrite := strings.Replace(rewritten, "StandalonZ", "StandalonQ", 1)
@@ -396,15 +377,14 @@ func TestLiveRestartConvergesSameSizePreservedMtimeRewrite(t *testing.T) {
 	require.NoError(t, os.Chtimes(target, infoAfter.ModTime(), infoAfter.ModTime()))
 	w := rt.liveWatcher.Load()
 	require.NotNil(t, w)
-	w.retainWatchEvents(map[string]cache.DirtyKind{"notes/isolated.md": cache.DirtyModified}, false)
+	w.retainWatchEvents(map[string]watchDirtyKind{"notes/isolated.md": watchDirtyModified}, false)
 	require.Eventually(t, func() bool {
 		var postTag string
 		if err := rt.IntelStore().DB().QueryRowContext(t.Context(), `SELECT t.tag_norm FROM note_tags t JOIN notes n ON n.id=t.note_id WHERE n.path='notes/isolated.md'`).Scan(&postTag); err != nil {
 			return false
 		}
-		entry, ok := rt.Cache().Entry("notes/isolated.md")
-		return ok && postTag == "standalonq" && strings.Contains(entry.Content, "StandalonQ")
-	}, 15*time.Second, 20*time.Millisecond, "post-warmup same-size preserved-mtime rewrite must update both SQLite and note cache")
+		return postTag == "standalonq"
+	}, 15*time.Second, 20*time.Millisecond, "post-startup same-size preserved-mtime rewrite must update SQLite")
 }
 
 func TestLiveRestartConvergesOfflineRename(t *testing.T) {
@@ -428,10 +408,6 @@ func TestLiveRestartConvergesOfflineRename(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, paths, "notes/untyped.md")
 	require.Contains(t, paths, "notes/moved.md")
-	_, oldInCache := rt.Cache().Entry("notes/untyped.md")
-	require.False(t, oldInCache)
-	_, newInCache := rt.Cache().Entry("notes/moved.md")
-	require.True(t, newInCache)
 }
 
 func TestLiveRestartConvergesSelectionConfigChange(t *testing.T) {
@@ -470,7 +446,7 @@ codeEmbeddings:
 
 	// Live .rhizome/ignore change must reload selection policy and retire ignored note.
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome/ignore"), []byte("private/secret.md\n"), 0o600))
-	w.retainWatchEvents(map[string]cache.DirtyKind{".rhizome/ignore": cache.DirtyModified}, false)
+	w.retainWatchEvents(map[string]watchDirtyKind{".rhizome/ignore": watchDirtyModified}, false)
 	require.Eventually(t, func() bool {
 		current, readErr := rt.IntelStore().CurrentNoteMetadataPaths(t.Context())
 		if readErr != nil {
@@ -526,7 +502,6 @@ func TestLiveStartupReconcileCatchesChangeBetweenBootScanAndWatchSubscription(t 
 		DisableSessionStore: true,
 		watcherTickInterval: 50 * time.Millisecond,
 		beforeWatcherSubscribe: func(rt *LiveRuntime) {
-			require.NoError(t, rt.Cache().EnsureReady(t.Context()))
 			require.NoError(t, os.WriteFile(filepath.Join(root, "notes/untyped.md"), []byte("---\ntags: [WindowEdit]\n---\n# Untyped Reference\n\nEdited in boot window.\n"), 0o600))
 			editApplied.Store(true)
 		},
@@ -540,7 +515,4 @@ func TestLiveStartupReconcileCatchesChangeBetweenBootScanAndWatchSubscription(t 
 	var tag string
 	require.NoError(t, rt.IntelStore().DB().QueryRowContext(t.Context(), `SELECT t.tag_norm FROM note_tags t JOIN notes n ON n.id=t.note_id WHERE n.path='notes/untyped.md'`).Scan(&tag))
 	require.Equal(t, "windowedit", tag, "startup reconcile must catch changes in the boot-scan to watch-subscription gap")
-	entry, ok := rt.Cache().Entry("notes/untyped.md")
-	require.True(t, ok)
-	require.Contains(t, entry.Content, "Edited in boot window.", "note cache must also reflect the gap edit")
 }

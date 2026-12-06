@@ -10,6 +10,9 @@ status: active
 
 # Code reference scanning in cache
 
+> [!NOTE]
+> **Retired (historical analysis only):** `pkg/vault/cache` and `coderefs.Index` were deleted in [[docs/efforts/2026-12-05-17-15-vault-cache-removal|EFF-2026-12-05-17-15]]. Occurrence-level code references now live in SQLite (`doc_links.meta_json`, `code_link_inputs`, `code_ref_files`); see [[Coderefs - scanning + indexing]].
+
 ## Summary
 
 `cache.Service` can incrementally maintain code-to-note references so retrieval surfaces do not need a full repo rescan on every request.

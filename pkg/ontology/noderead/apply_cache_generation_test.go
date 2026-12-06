@@ -16,22 +16,22 @@ import (
 
 func TestScopeApplyInvalidationDoesNotRepublishInFlightNotePathCache(t *testing.T) {
 	ctx := context.Background()
-	vault, store, schema := applyCacheFixture(t)
-	reader := &applyCacheBlockingNoteReader{
-		Note:    &obsidian.Note{},
+	vault, realStore, schema := applyCacheFixture(t)
+	store := &applyCacheBlockingReadStore{
+		Store:   realStore,
 		started: make(chan struct{}),
 		release: make(chan struct{}),
 	}
-	scope := NewService(vault, reader, store, schema).NewScope(ScopeOptions{})
+	scope := NewService(vault, &obsidian.Note{}, store, schema).NewScope(ScopeOptions{})
 
 	built := make(chan *obsidian.NotePathCache, 1)
 	go func() { cache, _ := scope.notePathCache(ctx); built <- cache }()
-	waitApplyCacheBarrier(t, reader.started)
+	waitApplyCacheBarrier(t, store.started)
 
 	// Apply invalidation can occur while a path-cache build has released the
 	// scope lock but has not yet published its old note list.
 	scope.invalidateAfterApply()
-	close(reader.release)
+	close(store.release)
 	stale := <-built
 	require.NotNil(t, stale)
 
@@ -88,35 +88,27 @@ func TestScopeApplyInvalidationDoesNotRepublishInFlightGraphCaches(t *testing.T)
 	})
 }
 
-type applyCacheBlockingNoteReader struct {
-	*obsidian.Note
-	started chan struct{}
-	release chan struct{}
-
-	mu    sync.Mutex
-	calls int
-}
-
-func (r *applyCacheBlockingNoteReader) GetNotesList(obsidian.VaultDefinition) ([]string, error) {
-	r.mu.Lock()
-	r.calls++
-	call := r.calls
-	r.mu.Unlock()
-	if call == 1 {
-		close(r.started)
-		<-r.release
-		return []string{"specs/product.md"}, nil
-	}
-	return []string{"specs/product.md", "specs/new.md"}, nil
-}
-
 type applyCacheBlockingReadStore struct {
 	*semdb.Store
 	started chan struct{}
 	release chan struct{}
 
 	mu        sync.Mutex
+	pathCalls int
 	edgeCalls int
+}
+
+func (s *applyCacheBlockingReadStore) CurrentNoteMetadataPaths(ctx context.Context) ([]string, error) {
+	s.mu.Lock()
+	s.pathCalls++
+	call := s.pathCalls
+	s.mu.Unlock()
+	if call == 1 {
+		close(s.started)
+		<-s.release
+		return []string{"specs/product.md"}, nil
+	}
+	return []string{"specs/product.md", "specs/new.md"}, nil
 }
 
 func (s *applyCacheBlockingReadStore) GraphOntologyEdges(ctx context.Context, query readmodel.GraphEdgeQuery) ([]readmodel.GraphTypedEdgeRow, error) {

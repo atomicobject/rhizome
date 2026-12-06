@@ -19,10 +19,9 @@ import (
 )
 
 type indexedCoderefNoteReader struct {
-	note          obsidian.Note
-	listCalls     int
-	snapshotCalls int
-	facts         NoteFacts
+	note      obsidian.Note
+	listCalls int
+	facts     NoteFacts
 }
 
 func newIndexedCoderefNoteReader(t *testing.T, vaultDef obsidian.VaultDefinition) *indexedCoderefNoteReader {
@@ -49,12 +48,7 @@ func (r *indexedCoderefNoteReader) Title(path string) (string, bool) {
 	return r.note.Title(path)
 }
 
-func (r *indexedCoderefNoteReader) NoteEntriesSnapshot(context.Context) ([]obsidian.NoteEntry, error) {
-	r.snapshotCalls++
-	return nil, errors.New("cache-wide note snapshots are forbidden")
-}
-
-func TestBuildFileContext_IndexedCoderefWhitelistRescansOnlyRequestedFile(t *testing.T) {
+func TestBuildFileContext_IndexedCoderefReadsPersistedOccurrencesWithoutDiskScan(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	codeRel := filepath.ToSlash(filepath.Join("pkg", "worker.go"))
@@ -63,22 +57,29 @@ func TestBuildFileContext_IndexedCoderefWhitelistRescansOnlyRequestedFile(t *tes
 	notePath := filepath.Join(root, filepath.FromSlash(noteRel))
 	require.NoError(t, os.MkdirAll(filepath.Dir(codePath), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Dir(notePath), 0o755))
-	require.NoError(t, os.WriteFile(codePath, []byte(`package pkg
-
-// See [[DEC-001#^story-a]].
-// See [decision](docs/Decision.md#Details).
-// Follow @DEC-001 for context.
-`), 0o644))
+	// Disk content intentionally contains NO links to prove the SQLite occurrence
+	// payload is used directly without rescanning the source file.
+	require.NoError(t, os.WriteFile(codePath, []byte("package pkg\n"), 0o644))
 	require.NoError(t, os.WriteFile(notePath, []byte("---\nsummary: indexed decision\n---\n"), 0o644))
+
+	metaJSON, err := codeanchor.EncodeDocLinkOccurrences([]codeanchor.CodeNoteRefOccurrence{
+		{Line: 3, Kind: string(coderefs.RefKindWikilink), Fragment: "^story-a", RawTarget: "DEC-001#^story-a", Snippet: "// See [[DEC-001#^story-a]]."},
+		{Line: 4, Kind: string(coderefs.RefKindMdLink), Fragment: "Details", RawTarget: "docs/Decision.md#Details", Snippet: "// See [decision](docs/Decision.md#Details)."},
+		{Line: 5, Kind: string(coderefs.RefKindMention), RawTarget: "DEC-001", Snippet: "// Follow @DEC-001 for context."},
+	})
+	require.NoError(t, err)
 
 	store, err := sqlitefixture.Open(filepath.Join(t.TempDir(), "file-context.db"))
 	require.NoError(t, err)
 	defer func() { _ = store.Close() }()
 	require.NoError(t, store.ReplaceDocLinksForPath(ctx, codeRel, []codeanchor.DocLink{{
-		SrcType: "code",
-		SrcPath: codeRel,
-		DstKind: "note",
-		DstPath: noteRel,
+		SrcType:  "code",
+		SrcPath:  codeRel,
+		DstKind:  "note",
+		DstPath:  noteRel,
+		Lang:     "go",
+		Snippet:  "// See [[DEC-001#^story-a]].",
+		MetaJSON: metaJSON,
 	}}))
 	require.NoError(t, store.ReplaceNoteMetadataSnapshot(ctx, semdb.NoteMetadataSnapshot{
 		State: semdb.NoteMetadataState{NotesHash: "notes", LoadedAt: 1, Ready: true},
@@ -102,7 +103,6 @@ func TestBuildFileContext_IndexedCoderefWhitelistRescansOnlyRequestedFile(t *tes
 	})
 	require.NoError(t, err)
 	require.Zero(t, reader.listCalls)
-	require.Zero(t, reader.snapshotCalls)
 	require.Len(t, result.LinkedNotes, 3)
 
 	byKind := make(map[string]LinkedNoteContext, len(result.LinkedNotes))
@@ -150,7 +150,6 @@ func TestBuildFileContext_IndexedCoderefReadUsesRequestContext(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	require.Empty(t, result.LinkedNotes)
 	require.Zero(t, reader.listCalls)
-	require.Zero(t, reader.snapshotCalls)
 }
 
 func TestBuildFileContext_IndexedCoderefResolvesTargetedAncestorAndExpansionLinks(t *testing.T) {
@@ -206,7 +205,6 @@ func TestBuildFileContext_IndexedCoderefResolvesTargetedAncestorAndExpansionLink
 	})
 	require.NoError(t, err)
 	require.Zero(t, reader.listCalls)
-	require.Zero(t, reader.snapshotCalls)
 
 	byPath := make(map[string]LinkedNoteContext, len(result.LinkedNotes))
 	for _, note := range result.LinkedNotes {
@@ -258,7 +256,6 @@ func TestBuildFileContext_IndexedDirectoryResolvesTargetedAncestorAndExpansionLi
 	})
 	require.NoError(t, err)
 	require.Zero(t, reader.listCalls)
-	require.Zero(t, reader.snapshotCalls)
 
 	byPath := make(map[string]LinkedNoteContext, len(result.LinkedNotes))
 	for _, note := range result.LinkedNotes {
@@ -284,7 +281,6 @@ func TestBuildFileContext_IndexedReadOnlyWithoutStoreDoesNotInventoryNotes(t *te
 	require.NoError(t, err)
 	require.Empty(t, result.LinkedNotes)
 	require.Zero(t, reader.listCalls)
-	require.Zero(t, reader.snapshotCalls)
 }
 
 func TestBuildFileContext_IndexedCoderefCapMarksContextTruncated(t *testing.T) {

@@ -46,7 +46,7 @@ func (rt *LiveRuntime) initPhase3Code() {
 
 	codeCfg, err := rt.publishPhase3OwnershipConfiguration()
 	if err != nil {
-		err = fmt.Errorf("compile cache ownership selection: %w", err)
+		err = fmt.Errorf("compile ownership selection: %w", err)
 		rt.codeErr.Store(&err)
 		close(rt.codeReady)
 		rt.initPhase4Leader()

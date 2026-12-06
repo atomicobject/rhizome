@@ -110,13 +110,15 @@ type AnchorScopeUpdate struct {
 }
 
 type serviceOptions struct {
-	warmCache   bool
-	warmCtx     context.Context
-	basePath    string
-	tailIdx     *PathTailIndex
-	cacheLimit  int
-	linker      CodeDocLinker
-	writeAccess bool
+	warmCache       bool
+	warmCtx         context.Context
+	basePath        string
+	tailIdx         *PathTailIndex
+	cacheLimit      int
+	linker          CodeDocLinker
+	codeRefIncludes []string
+	codeRefExcludes []string
+	writeAccess     bool
 }
 
 // ServiceOption customizes Service construction.
@@ -169,6 +171,30 @@ func WithCodeDocLinker(linker CodeDocLinker) ServiceOption {
 	return func(o *serviceOptions) {
 		o.linker = linker
 	}
+}
+
+// WithCodeRefIncludes configures glob patterns (such as code.scan) limiting
+// which anchor-owned files emit code-to-note doc_links. When empty, all
+// non-excluded anchor-owned files are eligible.
+func WithCodeRefIncludes(includes []string) ServiceOption {
+	return func(o *serviceOptions) {
+		o.codeRefIncludes = append([]string(nil), includes...)
+	}
+}
+
+// WithCodeRefExcludes configures glob patterns (such as code.ignore) whose
+// matching code paths suppress code-to-note doc_links and code_link_inputs.
+func WithCodeRefExcludes(excludes []string) ServiceOption {
+	return func(o *serviceOptions) {
+		o.codeRefExcludes = append([]string(nil), excludes...)
+	}
+}
+
+// CodeDocLinkInputsLinker is an optional extension of CodeDocLinker that
+// extracts both resolved code-to-note DocLinks and normalized candidate lookup
+// keys in a single scan of a code file.
+type CodeDocLinkInputsLinker interface {
+	LinksAndInputsForCode(path string, content []byte, fc FileContext) ([]DocLink, []string)
 }
 
 // WithWriteAccess enables index updates (RecomputeAnchorScopes, RebuildAllCallEdges,
@@ -299,4 +325,52 @@ func (s *indexSignals) AddPair(pkg, name string) {
 		s.symPairs = make(map[string]struct{})
 	}
 	s.symPairs[pkg+"\x00"+name] = struct{}{}
+}
+
+type fileSummaryBatchStore interface {
+	ReplaceFileSummariesBatch(ctx context.Context, summaries []FileSummary) error
+}
+
+type intelCodeBatchStore interface {
+	ReplaceIntelCodeFilesBatch(ctx context.Context, reps []IntelCodeFileReplace) error
+}
+
+type intelDocBatchStore interface {
+	ReplaceIntelDocSectionsBatch(ctx context.Context, reps []IntelDocReplace) error
+}
+
+type docLinksBatchStore interface {
+	ReplaceDocLinksForPathsBatch(ctx context.Context, batches []DocLinksBatch) error
+}
+
+type docLinksWithInputsStore interface {
+	ReplaceDocLinksWithInputsForPath(ctx context.Context, srcPath string, links []DocLink, inputKeys []string) error
+}
+
+type rationaleStore interface {
+	ReplaceRationaleForPath(ctx context.Context, path string, rationales []Rationale) error
+}
+
+type RationaleBatch struct {
+	Path       string
+	Rationales []Rationale
+}
+
+type CodePersistenceBatch struct {
+	Summaries               []FileSummary
+	Metas                   []FileMeta
+	SymbolRefBatches        map[string][]SymbolRefRow
+	ImportRefBatches        map[string][]ImportRefRow
+	ModuleDefBatches        map[string][]ModuleDefRow
+	ExternalEvidenceBatches map[string]ExternalEvidenceBatch
+	IntelReps               []IntelCodeFileReplace
+	RationaleBatches        []RationaleBatch
+}
+
+type codeIndexPersistenceBatchStore interface {
+	ApplyCodePersistenceBatch(ctx context.Context, batch CodePersistenceBatch) error
+}
+
+type externalEvidenceBatchStore interface {
+	ReplaceExternalEvidenceForPathsBatch(ctx context.Context, batches map[string]ExternalEvidenceBatch) error
 }

@@ -5,27 +5,26 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 )
 
-// Cache readers can refresh before the semantic tick. Keep the watcher's inputs
-// independently until its destinations finish, including changes during a batch.
+// subscribeWatchHub connects the live semantic watcher to watchhub events and
+// stale notifications. Stale notifications wake the watcher immediately because
+// lane submits already coalesce.
 func (w *unifiedSemanticWatcher) subscribeWatchHub() {
 	w.stopWatchHub = func() {}
 	if w.watchHub == nil {
 		return
 	}
 	w.stopWatchHub = w.watchHub.Subscribe("semantic", watchhub.Filter{IncludeFiles: true, IncludeDirs: true, IncludeHidden: true, IncludeIgnored: true}, w.retainHubEvents, func(_ context.Context, event watchhub.StaleEvent) {
-		// No wake: the hub may reach the cache's stale handler after this one,
-		// and the next tick's batch must see the cache's recrawl to defer to it.
-		w.retainInputs(nil, true, map[string]int64{"stale_" + watchStaleReason(event.Reason): 1, "source_" + watchSource(event.Source): 1})
+		w.retainWatchBatch(nil, nil, nil, true, map[string]int64{"stale_" + watchStaleReason(event.Reason): 1, "source_" + watchSource(event.Source): 1})
 	})
 }
 
 func (w *unifiedSemanticWatcher) retainHubEvents(_ context.Context, events []watchhub.WatchEvent) {
-	dirty := make(map[string]cache.DirtyKind, len(events))
+	dirty := make(map[string]watchDirtyKind, len(events))
 	var validationOnly map[string]struct{}
+	var atomicParentDirs map[string]struct{}
 	reasons := make(map[string]int64)
 	resync := false
 	for _, event := range events {
@@ -52,6 +51,19 @@ func (w *unifiedSemanticWatcher) retainHubEvents(_ context.Context, events []wat
 		}
 		effect := classifyInternalChange(rel)
 		if !effect.any() && watchhub.HasHiddenSegment(rel) && !w.hiddenPathExplicitlyIncluded(rel, event.IsDir) {
+			// On macOS kqueue, atomic saves (notes/.main.md.tmp -> notes/main.md)
+			// emit only OpRename on the hidden temp path. Record its visible
+			// parent directory so the next batch checks visible children against
+			// SQLite without turning hidden swap renames into churn.
+			if !event.IsDir && event.Op.Has(watchhub.OpRename) {
+				if parent, ok := atomicSaveParentDir(rel, w.hiddenPathExplicitlyIncluded); ok {
+					if atomicParentDirs == nil {
+						atomicParentDirs = make(map[string]struct{})
+					}
+					atomicParentDirs[parent] = struct{}{}
+					reasons["atomic_rename_candidate"]++
+				}
+			}
 			if w.isValidationOnlyEligiblePath(rel) {
 				if validationOnly == nil {
 					validationOnly = make(map[string]struct{})
@@ -76,36 +88,36 @@ func (w *unifiedSemanticWatcher) retainHubEvents(_ context.Context, events []wat
 				}
 				// A generic resync loses the schema, recipe, and capability invalidation reason.
 				if effect.refreshOntology || effect.invalidateQueryRecipes {
-					dirty[rel] = cache.DirtyModified
+					dirty[rel] = watchDirtyModified
 				}
 			}
 			continue
 		}
-		kind := cache.DirtyModified
+		kind := watchDirtyModified
 		if event.Op.Has(watchhub.OpRename) {
 			resync = true
 			reasons["file_rename"]++
 		}
 		switch {
 		case event.Op.Has(watchhub.OpRemove) && event.Op.Has(watchhub.OpCreate):
-			kind = cache.DirtyRecreated
+			kind = watchDirtyRecreated
 		case event.Op.Has(watchhub.OpRename):
-			kind = cache.DirtyRenamed
+			kind = watchDirtyRenamed
 		case event.Op.Has(watchhub.OpRemove):
-			kind = cache.DirtyRemoved
+			kind = watchDirtyRemoved
 		case event.Op.Has(watchhub.OpCreate):
-			kind = cache.DirtyCreated
+			kind = watchDirtyCreated
 		}
 		dirty[rel] = kind
 		reasons["file_"+string(kind)]++
 	}
-	if len(dirty) == 0 && len(validationOnly) == 0 && !resync {
+	if len(dirty) == 0 && len(validationOnly) == 0 && len(atomicParentDirs) == 0 && !resync {
 		return
 	}
-	w.retainWatchBatch(dirty, validationOnly, resync, reasons)
+	w.retainWatchBatch(dirty, validationOnly, atomicParentDirs, resync, reasons)
 }
 
-func (w *unifiedSemanticWatcher) retainWatchEvents(dirty map[string]cache.DirtyKind, resync bool) {
+func (w *unifiedSemanticWatcher) retainWatchEvents(dirty map[string]watchDirtyKind, resync bool) {
 	var reasons map[string]int64
 	if resync {
 		reasons = map[string]int64{"unspecified_resync": 1}
@@ -113,12 +125,12 @@ func (w *unifiedSemanticWatcher) retainWatchEvents(dirty map[string]cache.DirtyK
 	w.retainWatchInputs(dirty, resync, reasons)
 }
 
-func (w *unifiedSemanticWatcher) retainWatchInputs(dirty map[string]cache.DirtyKind, resync bool, reasons map[string]int64) {
-	w.retainWatchBatch(dirty, nil, resync, reasons)
+func (w *unifiedSemanticWatcher) retainWatchInputs(dirty map[string]watchDirtyKind, resync bool, reasons map[string]int64) {
+	w.retainWatchBatch(dirty, nil, nil, resync, reasons)
 }
 
-func (w *unifiedSemanticWatcher) retainWatchBatch(dirty map[string]cache.DirtyKind, validationOnly map[string]struct{}, resync bool, reasons map[string]int64) {
-	w.retainInputsWithValidationOnly(dirty, validationOnly, resync, reasons)
+func (w *unifiedSemanticWatcher) retainWatchBatch(dirty map[string]watchDirtyKind, validationOnly, atomicParentDirs map[string]struct{}, resync bool, reasons map[string]int64) {
+	w.retainInputsWithValidationOnly(dirty, validationOnly, atomicParentDirs, resync, reasons)
 	if w.ownershipWake != nil {
 		select {
 		case w.ownershipWake <- struct{}{}:
@@ -127,18 +139,18 @@ func (w *unifiedSemanticWatcher) retainWatchBatch(dirty map[string]cache.DirtyKi
 	}
 }
 
-func (w *unifiedSemanticWatcher) retainInputs(dirty map[string]cache.DirtyKind, resync bool, reasons map[string]int64) {
-	w.retainInputsWithValidationOnly(dirty, nil, resync, reasons)
+func (w *unifiedSemanticWatcher) retainInputs(dirty map[string]watchDirtyKind, resync bool, reasons map[string]int64) {
+	w.retainInputsWithValidationOnly(dirty, nil, nil, resync, reasons)
 }
 
-func (w *unifiedSemanticWatcher) retainInputsWithValidationOnly(dirty map[string]cache.DirtyKind, validationOnly map[string]struct{}, resync bool, reasons map[string]int64) {
+func (w *unifiedSemanticWatcher) retainInputsWithValidationOnly(dirty map[string]watchDirtyKind, validationOnly, atomicParentDirs map[string]struct{}, resync bool, reasons map[string]int64) {
 	w.pendingMu.Lock()
 	defer w.pendingMu.Unlock()
-	if len(dirty) > 0 || len(validationOnly) > 0 || resync {
+	if len(dirty) > 0 || len(validationOnly) > 0 || len(atomicParentDirs) > 0 || resync {
 		w.inputVersion.Add(1)
 	}
 	if w.pendingByRel == nil && len(dirty) > 0 {
-		w.pendingByRel = make(map[string]cache.DirtyKind, len(dirty))
+		w.pendingByRel = make(map[string]watchDirtyKind, len(dirty))
 	}
 	if w.eventCount == nil && len(dirty) > 0 {
 		w.eventCount = make(map[string]uint64, len(dirty))
@@ -153,6 +165,14 @@ func (w *unifiedSemanticWatcher) retainInputsWithValidationOnly(dirty map[string
 		}
 		for path := range validationOnly {
 			w.pendingValidationOnly[path] = struct{}{}
+		}
+	}
+	if len(atomicParentDirs) > 0 {
+		if w.pendingAtomicParentDirs == nil {
+			w.pendingAtomicParentDirs = make(map[string]struct{}, len(atomicParentDirs))
+		}
+		for dir := range atomicParentDirs {
+			w.pendingAtomicParentDirs[dir] = struct{}{}
 		}
 	}
 	w.pendingResync = w.pendingResync || resync
@@ -224,20 +244,20 @@ func (w *unifiedSemanticWatcher) finishBootCatchUp(completedFullIndex bool) {
 	w.pendingMu.Unlock()
 }
 
-func (w *unifiedSemanticWatcher) takePendingWatchEvents() (map[string]cache.DirtyKind, bool) {
-	dirty, _, resync, _, _ := w.takePendingWatchBatch()
+func (w *unifiedSemanticWatcher) takePendingWatchEvents() (map[string]watchDirtyKind, bool) {
+	dirty, _, _, resync, _, _ := w.takePendingWatchBatch()
 	return dirty, resync
 }
 
-func (w *unifiedSemanticWatcher) takePendingWatchInputs() (map[string]cache.DirtyKind, bool, map[string]int64) {
-	dirty, _, resync, _, reasons := w.takePendingWatchBatch()
+func (w *unifiedSemanticWatcher) takePendingWatchInputs() (map[string]watchDirtyKind, bool, map[string]int64) {
+	dirty, _, _, resync, _, reasons := w.takePendingWatchBatch()
 	return dirty, resync, reasons
 }
 
-func (w *unifiedSemanticWatcher) takePendingWatchBatch() (map[string]cache.DirtyKind, map[string]struct{}, bool, bool, map[string]int64) {
+func (w *unifiedSemanticWatcher) takePendingWatchBatch() (map[string]watchDirtyKind, map[string]struct{}, map[string]struct{}, bool, bool, map[string]int64) {
 	w.pendingMu.Lock()
 	defer w.pendingMu.Unlock()
-	dirty, validationOnly, resync, reasons := w.pendingByRel, w.pendingValidationOnly, w.pendingResync, w.pendingReasons
+	dirty, validationOnly, atomicDirs, resync, reasons := w.pendingByRel, w.pendingValidationOnly, w.pendingAtomicParentDirs, w.pendingResync, w.pendingReasons
 	startup := false
 	if !w.bootCatchUpInFlight {
 		startup = w.pendingStartupReconcile
@@ -245,54 +265,26 @@ func (w *unifiedSemanticWatcher) takePendingWatchBatch() (map[string]cache.Dirty
 	}
 	w.pendingByRel = nil
 	w.pendingValidationOnly = nil
+	w.pendingAtomicParentDirs = nil
 	w.pendingResync = false
 	w.pendingReasons = nil
-	return dirty, validationOnly, resync, startup, reasons
-}
-
-// observeRecrawls reports whether the cache completed a recrawl the watcher
-// has not acted on. The count is the watcher's own, so another cache reader's
-// refresh cannot consume the completion.
-func (w *unifiedSemanticWatcher) observeRecrawls(recrawls uint64) bool {
-	w.pendingMu.Lock()
-	defer w.pendingMu.Unlock()
-	if recrawls <= w.seenRecrawls {
-		return false
-	}
-	w.seenRecrawls = recrawls
-	w.awaitedRecrawl = 0
-	return true
-}
-
-// deferResync reports whether a pending resync should wait for the recrawl
-// numbered inFlight, whose completion triggers one full discovery covering
-// both. It waits for one recrawl only: if that one finishes without
-// completing, the resync runs instead of chasing retries.
-func (w *unifiedSemanticWatcher) deferResync(resync bool, inFlight uint64) bool {
-	w.pendingMu.Lock()
-	defer w.pendingMu.Unlock()
-	wait := resync && inFlight != 0 && (w.awaitedRecrawl == 0 || w.awaitedRecrawl == inFlight) && w.syncWaiters.Load() == 0
-	w.awaitedRecrawl = 0
-	if wait {
-		w.awaitedRecrawl = inFlight
-	}
-	return wait
+	return dirty, validationOnly, atomicDirs, resync, startup, reasons
 }
 
 // Retry old work without overwriting events received while it was running.
-func (w *unifiedSemanticWatcher) restoreWatchEvents(dirty map[string]cache.DirtyKind, resync bool) {
+func (w *unifiedSemanticWatcher) restoreWatchEvents(dirty map[string]watchDirtyKind, resync bool) {
 	w.restoreWatchInputs(dirty, resync, nil)
 }
 
-func (w *unifiedSemanticWatcher) restoreWatchInputs(dirty map[string]cache.DirtyKind, resync bool, reasons map[string]int64) {
-	w.restoreWatchBatch(dirty, nil, resync, false, reasons)
+func (w *unifiedSemanticWatcher) restoreWatchInputs(dirty map[string]watchDirtyKind, resync bool, reasons map[string]int64) {
+	w.restoreWatchBatch(dirty, nil, nil, resync, false, reasons)
 }
 
-func (w *unifiedSemanticWatcher) restoreWatchBatch(dirty map[string]cache.DirtyKind, validationOnly map[string]struct{}, resync, startup bool, reasons map[string]int64) {
+func (w *unifiedSemanticWatcher) restoreWatchBatch(dirty map[string]watchDirtyKind, validationOnly, atomicParentDirs map[string]struct{}, resync, startup bool, reasons map[string]int64) {
 	w.pendingMu.Lock()
 	defer w.pendingMu.Unlock()
 	if w.pendingByRel == nil && len(dirty) > 0 {
-		w.pendingByRel = make(map[string]cache.DirtyKind, len(dirty))
+		w.pendingByRel = make(map[string]watchDirtyKind, len(dirty))
 	}
 	for path, kind := range dirty {
 		if _, newer := w.pendingByRel[path]; !newer {
@@ -305,6 +297,14 @@ func (w *unifiedSemanticWatcher) restoreWatchBatch(dirty map[string]cache.DirtyK
 		}
 		for path := range validationOnly {
 			w.pendingValidationOnly[path] = struct{}{}
+		}
+	}
+	if len(atomicParentDirs) > 0 {
+		if w.pendingAtomicParentDirs == nil {
+			w.pendingAtomicParentDirs = make(map[string]struct{}, len(atomicParentDirs))
+		}
+		for dir := range atomicParentDirs {
+			w.pendingAtomicParentDirs[dir] = struct{}{}
 		}
 	}
 	w.pendingResync = w.pendingResync || resync

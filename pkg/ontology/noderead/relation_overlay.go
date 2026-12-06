@@ -2,13 +2,14 @@ package noderead
 
 import (
 	"context"
-	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	"sort"
 	"strings"
 	"unicode"
 
 	"github.com/atomicobject/rhizome/pkg/markdownsyntax"
 	"github.com/atomicobject/rhizome/pkg/ontology"
+	"github.com/atomicobject/rhizome/pkg/ontology/readmodel"
+	ontoschema "github.com/atomicobject/rhizome/pkg/ontology/schema"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
@@ -25,15 +26,26 @@ func (s *Scope) subtreeInboundRelations(ctx context.Context, selection RelationS
 		return committed, nil
 	}
 	sourcesByTarget := map[string][]ontology.NodeRef{}
+	targetNoteSet := map[string]struct{}{}
 	for _, source := range selection.Sources {
-		for _, key := range sectionTargetKeys(source) {
+		keys := sectionTargetKeys(source)
+		if len(keys) == 0 {
+			continue
+		}
+		targetNoteSet[source.NotePath] = struct{}{}
+		for _, key := range keys {
 			sourcesByTarget[source.NotePath+"\x00"+key] = append(sourcesByTarget[source.NotePath+"\x00"+key], source)
 		}
 	}
 	if len(sourcesByTarget) == 0 {
 		return committed, nil
 	}
-	entries, err := s.relationNoteEntries(ctx)
+	targetNotePaths := make([]string, 0, len(targetNoteSet))
+	for path := range targetNoteSet {
+		targetNotePaths = append(targetNotePaths, path)
+	}
+	sort.Strings(targetNotePaths)
+	entries, err := s.relationNoteEntries(ctx, targetNotePaths)
 	if err != nil {
 		return NeighborhoodResult{}, err
 	}
@@ -92,7 +104,75 @@ func (s *Scope) subtreeInboundRelations(ctx context.Context, selection RelationS
 	return groupNeighborhoodEdges(selection.Sources, edges, 0, 0), nil
 }
 
-func (s *Scope) relationNoteEntries(ctx context.Context) ([]obsidian.NoteEntry, error) {
+func (s *Scope) relationNoteEntries(ctx context.Context, targetNotePaths []string) ([]obsidian.NoteEntry, error) {
+	var overlayIndex *ReadOverlayIndex
+	if s.hasOverlay() {
+		s.mu.Lock()
+		var err error
+		overlayIndex, err = s.overlayIndexLocked(ctx)
+		s.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if s.service.Store != nil {
+		currentPaths, err := s.service.Store.CurrentNoteMetadataPaths(ctx)
+		if canceled := readCancellation(ctx, err); canceled != nil {
+			return nil, canceled
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(currentPaths) > 0 {
+			edges, err := s.service.Store.GraphDocEdges(ctx, readmodel.GraphDocEdgeQuery{
+				Paths:       targetNotePaths,
+				IncludeCode: false,
+			})
+			if canceled := readCancellation(ctx, err); canceled != nil {
+				return nil, canceled
+			}
+			if err != nil {
+				return nil, err
+			}
+			targetSet := make(map[string]struct{}, len(targetNotePaths))
+			for _, p := range targetNotePaths {
+				targetSet[p] = struct{}{}
+			}
+			existingSet := make(map[string]struct{}, len(currentPaths))
+			for _, p := range currentPaths {
+				existingSet[p] = struct{}{}
+			}
+			candidateSet := make(map[string]struct{}, len(edges)+len(targetNotePaths))
+			for _, edge := range edges {
+				if _, ok := targetSet[edge.DstPath]; ok && edge.SrcPath != "" {
+					candidateSet[edge.SrcPath] = struct{}{}
+				}
+			}
+			for _, p := range targetNotePaths {
+				if _, exists := existingSet[p]; exists {
+					candidateSet[p] = struct{}{}
+				}
+			}
+			if overlayIndex != nil {
+				for path := range overlayIndex.TouchedPaths {
+					candidateSet[path] = struct{}{}
+				}
+				if err := s.addOverlayAliasLinkCandidates(ctx, overlayIndex, targetSet, candidateSet); err != nil {
+					return nil, err
+				}
+				for path := range overlayIndex.DeletedPaths {
+					delete(candidateSet, path)
+				}
+			}
+			candidates := make([]string, 0, len(candidateSet))
+			for path := range candidateSet {
+				candidates = append(candidates, path)
+			}
+			sort.Strings(candidates)
+			return s.loadRelationEntriesForPaths(ctx, candidates)
+		}
+	}
+
 	s.mu.Lock()
 	if s.relationEntriesRead {
 		entries, err := s.relationEntries, s.relationEntriesErr
@@ -102,24 +182,30 @@ func (s *Scope) relationNoteEntries(ctx context.Context) ([]obsidian.NoteEntry, 
 	generation := s.cacheGeneration
 	s.mu.Unlock()
 
+	paths, err := s.service.NoteReader.GetNotesList(s.service.VaultDef)
+	if canceled := readCancellation(ctx, err); canceled != nil {
+		return nil, canceled
+	}
 	var entries []obsidian.NoteEntry
-	var err error
-	if provider, ok := s.service.NoteReader.(obsidian.NoteEntriesProvider); ok {
-		entries, err = provider.NoteEntriesSnapshot(ctx)
-	} else {
-		var paths []string
-		paths, err = s.service.NoteReader.GetNotesList(s.service.VaultDef)
-		if err == nil {
-			entries = make([]obsidian.NoteEntry, 0, len(paths))
+	if err == nil {
+		if overlayIndex != nil {
+			pathSet := make(map[string]struct{}, len(paths)+len(overlayIndex.TouchedPaths))
 			for _, path := range paths {
-				var content string
-				content, err = s.service.NoteReader.GetContents(s.service.VaultDef, path)
-				if err != nil {
-					break
-				}
-				entries = append(entries, obsidian.NoteEntry{Path: path, Content: content})
+				pathSet[path] = struct{}{}
 			}
+			for path := range overlayIndex.TouchedPaths {
+				pathSet[path] = struct{}{}
+			}
+			for path := range overlayIndex.DeletedPaths {
+				delete(pathSet, path)
+			}
+			paths = make([]string, 0, len(pathSet))
+			for path := range pathSet {
+				paths = append(paths, path)
+			}
+			sort.Strings(paths)
 		}
+		entries, err = s.loadRelationEntriesForPaths(ctx, paths)
 	}
 	s.mu.Lock()
 	if s.cacheGeneration == generation {
@@ -129,6 +215,52 @@ func (s *Scope) relationNoteEntries(ctx context.Context) ([]obsidian.NoteEntry, 
 	}
 	s.mu.Unlock()
 	return entries, err
+}
+
+func (s *Scope) loadRelationEntriesForPaths(ctx context.Context, paths []string) ([]obsidian.NoteEntry, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	s.mu.Lock()
+	generation := s.cacheGeneration
+	s.mu.Unlock()
+
+	entries := make([]obsidian.NoteEntry, 0, len(paths))
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if s.opts.ReadOverlay != nil {
+			if staged, ok := s.opts.ReadOverlay.StagedContent(path); ok {
+				entries = append(entries, obsidian.NoteEntry{Path: path, Content: staged})
+				continue
+			}
+		}
+		s.mu.Lock()
+		cached, hit := s.relationContentByPath[path]
+		s.mu.Unlock()
+		if hit {
+			entries = append(entries, obsidian.NoteEntry{Path: path, Content: cached})
+			continue
+		}
+		content, err := s.service.NoteReader.GetContents(s.service.VaultDef, path)
+		if canceled := readCancellation(ctx, err); canceled != nil {
+			return nil, canceled
+		}
+		if err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		if s.cacheGeneration == generation {
+			if s.relationContentByPath == nil {
+				s.relationContentByPath = map[string]string{}
+			}
+			s.relationContentByPath[path] = content
+		}
+		s.mu.Unlock()
+		entries = append(entries, obsidian.NoteEntry{Path: path, Content: content})
+	}
+	return entries, nil
 }
 
 func sectionTargetKeys(ref ontology.NodeRef) []string {

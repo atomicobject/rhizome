@@ -18,7 +18,7 @@ func (i Indexer) EnsureIndexed(ctx context.Context, vaultDef obsidian.VaultDefin
 	if store == nil || noteMgr == nil {
 		return &EnsureResult{}, nil
 	}
-	contents, capturedMtimes, err := captureNoteContents(ctx, vaultDef, noteMgr)
+	contents, err := captureNoteContents(ctx, vaultDef, noteMgr)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +48,7 @@ func (i Indexer) EnsureIndexed(ctx context.Context, vaultDef obsidian.VaultDefin
 			return &EnsureResult{NotesHash: stateHash}, nil
 		}
 	}
-	entries, err := i.projectCapturedContents(ctx, vaultDef, noteMgr, contents, capturedMtimes)
+	entries, err := i.projectCapturedContents(ctx, vaultDef, noteMgr, contents)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +59,7 @@ func (i Indexer) EnsureIndexed(ctx context.Context, vaultDef obsidian.VaultDefin
 	if err := store.ReplaceNoteMetadataSnapshot(ctx, snapshot); err != nil {
 		return nil, err
 	}
-	return &EnsureResult{NotesHash: snapshot.State.NotesHash, Dirty: true}, nil
+	return &EnsureResult{NotesHash: snapshot.State.NotesHash, Dirty: true, FullLinkRebuild: true}, nil
 }
 
 // SyncPaths derives and applies one provider-aware metadata delta.
@@ -172,9 +172,11 @@ func (i Indexer) BuildPathDelta(ctx context.Context, vaultDef obsidian.VaultDefi
 	if err != nil {
 		return nil, err
 	}
+	var affectedLinkKeys []string
 	if topologyChanged {
 		aliases := overlayProjectionAliasesForDelta(storedAliases, entries, deletedPaths)
 		affectedKeys := topologyLookupKeys(append(projectedPaths(entries), deletedPaths...), storedAliases, aliases)
+		affectedLinkKeys = affectedKeys
 		sources, err := store.NoteLinkInputSources(ctx, affectedKeys)
 		if err != nil {
 			return nil, err
@@ -233,6 +235,7 @@ func (i Indexer) BuildPathDelta(ctx context.Context, vaultDef obsidian.VaultDefi
 		return nil, err
 	}
 	delta.SourceTouches = touches
+	delta.AffectedLinkKeys = affectedLinkKeys
 	return delta, nil
 }
 
@@ -257,7 +260,11 @@ func (i Indexer) buildBootstrapDelta(ctx context.Context, vaultDef obsidian.Vaul
 	}
 	allPaths := projectedPaths(entries)
 	cache := obsidian.BuildNotePathCacheWithAliases(allPaths, projectionAliases(entries))
-	return i.buildDelta(vaultDef, cache, entries, deleted, time.Now().UnixNano(), notesHashFromProjectedEntries(entries), allPaths)
+	delta, err := i.buildDelta(vaultDef, cache, entries, deleted, time.Now().UnixNano(), notesHashFromProjectedEntries(entries), allPaths)
+	if delta != nil {
+		delta.FullLinkRebuild = true
+	}
+	return delta, err
 }
 
 func (i Indexer) buildSnapshot(vaultDef obsidian.VaultDefinition, entries []projectedNoteEntry) (semdb.NoteMetadataSnapshot, error) {

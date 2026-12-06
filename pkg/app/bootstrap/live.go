@@ -28,7 +28,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/sqliteutil"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	vaultconfig "github.com/atomicobject/rhizome/pkg/vault/config"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/atomicobject/rhizome/pkg/vault/repoconfig"
@@ -49,7 +48,7 @@ type LiveRuntime struct {
 	// metadata work in this long-lived process. Construct it before any async
 	// initialization so every leader path observes the same providers.
 	noteMetadataIndexer notemeta.Indexer
-	// noteFormats is the immutable source-format runtime shared by cache
+	// noteFormats is the immutable source-format runtime shared by ownership
 	// selection and the live ownership coordinator.
 	noteFormats noteformat.Runtime
 	// ownershipVaultDef is the latest immutable definition used by the live
@@ -66,7 +65,6 @@ type LiveRuntime struct {
 	ctx                    context.Context
 	cancelCtx              context.CancelFunc
 	debug                  bool
-	skipCacheWarmup        bool
 	disableWatchHub        bool
 	forceFSNotify          bool
 	disableLeaderWork      bool
@@ -95,7 +93,6 @@ type LiveRuntime struct {
 	codeErr     atomic.Pointer[error]
 
 	// Components (accessed via getters, nil until ready)
-	cache         atomic.Pointer[cache.Service]
 	hub           atomic.Pointer[watchhub.Hub]
 	noteIndex     atomic.Pointer[embsqlite.NoteStore]
 	noteProvider  atomic.Pointer[embeddings.Provider]
@@ -196,7 +193,6 @@ const (
 	RuntimeCapabilityCodeAnchorWarmup RuntimeCapability = "code_anchor_warmup"
 	RuntimeCapabilityCodeEmbeddings   RuntimeCapability = "code_embeddings"
 	RuntimeCapabilityLeaderSyncers    RuntimeCapability = "leader_syncers"
-	RuntimeCapabilityCodeRefDiscovery RuntimeCapability = "coderef_discovery"
 )
 
 // RuntimeRequirements is a typed capability selection. Its zero value means
@@ -231,7 +227,6 @@ type LiveOptions struct {
 	BackgroundIndexer      BackgroundIndexer   // optional callback for background indexing on leader start
 	BeforeOwnershipRelease func()              // owner-only finalization after resources drain, before election release
 	OnElected              func() error        // owner-only startup barrier; see below
-	SkipCacheWarmup        bool                // skip background note-cache warmup for one-shot CLI callers
 	DisableWatchHub        bool                // skip watchhub for one-shot CLI callers
 	ForceFSNotify          bool                // watch with kqueue/inotify; tests avoid the shared macOS fseventsd daemon
 	DisableLeaderWork      bool                // skip leader election, watchers, and background work
@@ -256,13 +251,12 @@ type LiveOptions struct {
 // runtime opens the validated CodeIndex in SQLite read-only/query-only mode
 // plus its existing-only session-dedupe handle. Static plan composition may
 // suppress that handle when it declares SessionNone. It does not initialize
-// search, semantic providers, cache/watchers, indexers, syncers, or leader work.
+// search, semantic providers, watchers, indexers, syncers, or leader work.
 //
 // Callers remain responsible for treating a missing, stale, or incompatible
 // index as a fail-soft read result; this policy never creates, migrates,
 // repairs, or refreshes indexed state.
 func IndexedReadOnlyRuntimeOptions(opts LiveOptions) LiveOptions {
-	opts.SkipCacheWarmup = true
 	opts.DisableWatchHub = true
 	opts.DisableLeaderWork = true
 	opts.Requirements = RequireRuntimeCapabilities(RuntimeCapabilityCodeIndex)
@@ -287,7 +281,6 @@ func NewLiveRuntime(ctx context.Context, opts LiveOptions) (*LiveRuntime, error)
 		ctx:                    runtimeCtx,
 		cancelCtx:              cancel,
 		debug:                  opts.Debug,
-		skipCacheWarmup:        opts.SkipCacheWarmup,
 		disableWatchHub:        opts.DisableWatchHub,
 		forceFSNotify:          opts.ForceFSNotify,
 		disableLeaderWork:      opts.DisableLeaderWork,

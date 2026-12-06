@@ -3,9 +3,10 @@ package coderefs
 // Docs:
 // - [Coderefs (Hub)](docs/hubs/Coderefs (Hub).md)
 // - [Coderefs - scanning + indexing](docs/reference/guides/Coderefs - scanning + indexing.md)
-// See also: parser.go, index.go, rewrite.go
+// See also: parser.go, discovery_fs.go, rewrite.go
 
 import (
+	gopath "path"
 	"regexp"
 	"sort"
 	"strings"
@@ -39,9 +40,20 @@ var mentionRegex = regexp.MustCompile(`(?:^|[^\w@])@([A-Za-z0-9_/\.\-]+)`)
 // links tied to real vault notes and lets ordinary code comments mention unknown
 // terms without polluting the code-doc graph.
 func ScanFile(path string, content []byte, noteCache *obsidian.NotePathCache) ([]CodeRef, error) {
+	refs, _, err := ScanFileWithInputs(path, content, noteCache)
+	return refs, err
+}
+
+// ScanFileWithInputs scans a source file for references to vault notes and
+// extracts normalized candidate lookup keys for every wikilink, non-external
+// markdown link, and @mention in comments — whether resolved or unresolved.
+// Keys use the same basename/extension-stripped LinkKey rule as
+// pkg/notemeta/link_inputs.go so note create/delete/alias changes can locate
+// dependent code files without rescanning the repository.
+func ScanFileWithInputs(path string, content []byte, noteCache *obsidian.NotePathCache) ([]CodeRef, []string, error) {
 	// Skip files that are too large
 	if len(content) > MaxFileSizeBytes {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	// Skip binary files (check for null bytes in first 8KB)
@@ -51,7 +63,7 @@ func ScanFile(path string, content []byte, noteCache *obsidian.NotePathCache) ([
 	}
 	for i := 0; i < checkLen; i++ {
 		if content[i] == 0 {
-			return nil, nil // Likely binary
+			return nil, nil, nil // Likely binary
 		}
 	}
 
@@ -60,6 +72,7 @@ func ScanFile(path string, content []byte, noteCache *obsidian.NotePathCache) ([
 	blocks := ExtractCommentBlocks(lang, src)
 
 	var refs []CodeRef
+	inputKeySet := make(map[string]struct{})
 
 	for _, block := range blocks {
 		// The caller has selected comments, so explicit links inside code examples
@@ -77,11 +90,22 @@ func ScanFile(path string, content []byte, noteCache *obsidian.NotePathCache) ([
 				kind := RefKindWikilink
 				if link.Kind == markdownsyntax.StructuredLinkMarkdown {
 					kind = RefKindMdLink
-					resolved, ok = noteCache.ResolveMdLinkTarget(link.Target, "")
+					addMarkdownLinkInputKeys(inputKeySet, link.Target)
+					if noteCache != nil {
+						resolved, ok = noteCache.ResolveMdLinkTarget(link.Target, "")
+						if ok && strings.TrimSpace(resolved.Path) == "" {
+							ok = false
+						}
+					}
 				} else {
-					resolved, ok = noteCache.ResolveNoteTarget(link.Target)
+					targetNoFrag, _, _ := strings.Cut(link.Target, "#")
+					addCandidateLinkInputKeys(inputKeySet, targetNoFrag)
+					if noteCache != nil {
+						resolved, ok = noteCache.ResolveNoteTarget(link.Target)
+					}
 				}
 				if ok {
+					addCandidateLinkInputKeys(inputKeySet, resolved.Path)
 					refs = append(refs, CodeRef{
 						SourceFile: path,
 						Language:   lang,
@@ -105,23 +129,94 @@ func ScanFile(path string, content []byte, noteCache *obsidian.NotePathCache) ([
 			}
 			// match[2], match[3] are start/end of the capturing group (the note name)
 			name := block.Text[match[2]:match[3]]
+			addCandidateLinkInputKeys(inputKeySet, name)
 
 			// Try to resolve the mentioned name
-			if target, ok := noteCache.ResolveNote(name); ok {
-				refs = append(refs, CodeRef{
-					SourceFile: path,
-					Language:   lang,
-					Target:     string(paths.NormalizeNotePath(target)),
-					RawTarget:  name,
-					Kind:       RefKindMention,
-					Line:       block.Line + strings.Count(block.Text[:match[2]], "\n"),
-					Snippet:    extractSnippetAt(block.Text, match[2]),
-				})
+			if noteCache != nil {
+				if target, ok := noteCache.ResolveNote(name); ok {
+					addCandidateLinkInputKeys(inputKeySet, target)
+					refs = append(refs, CodeRef{
+						SourceFile: path,
+						Language:   lang,
+						Target:     string(paths.NormalizeNotePath(target)),
+						RawTarget:  name,
+						Kind:       RefKindMention,
+						Line:       block.Line + strings.Count(block.Text[:match[2]], "\n"),
+						Snippet:    extractSnippetAt(block.Text, match[2]),
+					})
+				}
 			}
 		}
 	}
 
-	return refs, nil
+	var inputKeys []string
+	if len(inputKeySet) > 0 {
+		inputKeys = make([]string, 0, len(inputKeySet))
+		for key := range inputKeySet {
+			inputKeys = append(inputKeys, key)
+		}
+		sort.Strings(inputKeys)
+	}
+	return refs, inputKeys, nil
+}
+
+func addMarkdownLinkInputKeys(dst map[string]struct{}, rawTarget string) {
+	trimmed := strings.TrimSpace(rawTarget)
+	if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "//") || hasExternalURLScheme(trimmed) {
+		return
+	}
+	target, _ := markdownsyntax.SplitMarkdownTarget(trimmed)
+	target = strings.TrimSpace(target)
+	if target == "" || strings.HasSuffix(target, "/") {
+		return
+	}
+	addCandidateLinkInputKeys(dst, target)
+}
+
+func hasExternalURLScheme(target string) bool {
+	colon := strings.IndexByte(target, ':')
+	if colon <= 0 {
+		return false
+	}
+	scheme := target[:colon]
+	for i := 0; i < len(scheme); i++ {
+		c := scheme[i]
+		isLetter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		isDigit := c >= '0' && c <= '9'
+		isExtra := c == '+' || c == '-' || c == '.'
+		if i == 0 && !isLetter {
+			return false
+		}
+		if !isLetter && !isDigit && !isExtra {
+			return false
+		}
+	}
+	if strings.HasPrefix(target[colon:], "://") {
+		return true
+	}
+	switch strings.ToLower(scheme) {
+	case "mailto", "tel", "data", "javascript", "about", "urn":
+		return true
+	default:
+		return false
+	}
+}
+
+func addCandidateLinkInputKeys(dst map[string]struct{}, raw string) {
+	input := paths.LinkKey(strings.TrimSpace(strings.ReplaceAll(raw, "\\", "/")))
+	if input == "" {
+		return
+	}
+	base := gopath.Base(input)
+	if base == "" || base == "." || base == "/" {
+		return
+	}
+	dst[base] = struct{}{}
+	if ext := gopath.Ext(base); ext != "" {
+		if trimmed := strings.TrimSuffix(base, ext); trimmed != "" {
+			dst[trimmed] = struct{}{}
+		}
+	}
 }
 
 // Parsed links own their labels and destinations; embedded @ text is not a mention.

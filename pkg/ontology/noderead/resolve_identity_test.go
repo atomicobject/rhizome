@@ -143,10 +143,13 @@ func TestResolveOptionalLocatorsRetainsRootBasenameAmbiguity(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vault, store, schema := buildFixture(t, `type ProductSpec @node(paths: ["specs/*.md"]) { summary: String }`, tc.body)
+			added := []string{tc.sibling}
 			if tc.name == "root basename" {
 				writeFixtureNote(t, vault.Path, "README.md", "# Root\n")
+				added = append(added, "README.md")
 			}
 			writeFixtureNote(t, vault.Path, tc.sibling, "# Sibling\n")
+			require.NoError(t, testkit.NoteMetadataIndexer(t).SyncPaths(ctx, vault, &obsidian.Note{}, store, added, nil))
 			service := NewService(vault, &obsidian.Note{}, store, schema)
 			request := ResolveRequest{IncludeLocators: true, Targets: []NodeTarget{{Input: tc.target}}, Hydrate: HydrateOptions{Profile: HydrateSummary}}
 			full, err := service.NewScope(ScopeOptions{}).Resolve(ctx, request)

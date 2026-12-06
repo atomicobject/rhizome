@@ -57,7 +57,6 @@ func TestPlanRequestSelectsMinimalAndIndexedBootstrap(t *testing.T) {
 			require.Equal(t, want, plan.Scope)
 			require.Equal(t, tc.rich, plan.Requirements.Includes(bootstrap.RuntimeCapabilityCodeIndex))
 			require.False(t, plan.Requirements.Includes(bootstrap.RuntimeCapabilitySearch))
-			require.False(t, plan.Requirements.Includes(bootstrap.RuntimeCapabilityCodeRefDiscovery))
 		})
 	}
 }

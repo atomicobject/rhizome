@@ -199,8 +199,8 @@ EventLost(p) ==
   /\ UNCHANGED <<disk, idx, directSaved, out, tix, seq, epoch, rev, resync, batch, sch, schWake, ghosts>>
 
 \* The runtime stops and starts: memory is lost, the database is kept, the
-\* watcher schedules a startup reconcile (full hash-first discovery without
-\* a cache recrawl), and newDerivedScheduler performs an immediate startup wake.
+\* watcher schedules a startup reconcile (full hash-first discovery), and
+\* newDerivedScheduler performs an immediate startup wake.
 \* A crash inside a structural batch is BatchInterrupted, then Restart.
 Restart ==
   /\ used.restart < MaxRestarts /\ batch.phase = "idle"

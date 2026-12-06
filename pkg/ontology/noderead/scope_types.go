@@ -63,14 +63,15 @@ type Scope struct {
 	locatorByRef              map[string]ontology.NodeLocator
 	locatorKnown              map[string]bool
 
-	nodeLinkService     *ontology.NodeLinkService
-	cachedNotePathCache *obsidian.NotePathCache
-	notePathCacheLoaded bool
-	vaultPaths          paths.VaultPaths
-	vaultPathsLoaded    bool
-	relationEntries     []obsidian.NoteEntry
-	relationEntriesErr  error
-	relationEntriesRead bool
+	nodeLinkService       *ontology.NodeLinkService
+	cachedNotePathCache   *obsidian.NotePathCache
+	notePathCacheLoaded   bool
+	vaultPaths            paths.VaultPaths
+	vaultPathsLoaded      bool
+	relationEntries       []obsidian.NoteEntry
+	relationEntriesErr    error
+	relationEntriesRead   bool
+	relationContentByPath map[string]string
 
 	projectionByRef    map[string]*ontology.NodeProjection
 	projectionKnown    map[string]bool

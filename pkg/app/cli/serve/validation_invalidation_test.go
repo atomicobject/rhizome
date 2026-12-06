@@ -156,7 +156,7 @@ func validationInvalidationRuntime(t *testing.T) *bootstrap.LiveRuntime {
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rhizome"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rhizome", "config.yml"), []byte("notes:\n  includes: ['**/*.md']\n"), 0o644))
 	live, err := bootstrap.NewLiveRuntime(t.Context(), bootstrap.LiveOptions{
-		VaultName: root, DisableLeaderWork: true, DisableWatchHub: true, SkipCacheWarmup: true, DisableSessionStore: true,
+		VaultName: root, DisableLeaderWork: true, DisableWatchHub: true, DisableSessionStore: true,
 		Requirements: bootstrap.RequireRuntimeCapabilities(bootstrap.RuntimeCapabilityCodeIndex),
 	})
 	require.NoError(t, err)

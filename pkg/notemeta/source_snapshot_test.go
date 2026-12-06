@@ -14,7 +14,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/paths"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/testutil/sqlitefixture"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 	"github.com/stretchr/testify/require"
 )
@@ -195,7 +194,7 @@ func TestIndexerLoadNoteSourceSnapshotsExcludesDescriptorOnlyStaleSources(t *tes
 	require.NotNil(t, delta)
 	require.NoError(t, store.ApplyNoteMetadataDelta(ctx, *delta))
 
-	reader := &staleCachedCountingReader{delegate: &obsidian.Note{}, reads: make(map[string]int)}
+	reader := &sourceSnapshotCountingReader{delegate: &obsidian.Note{}, reads: make(map[string]int)}
 	sources, err := indexer.LoadNoteSourceSnapshots(ctx, vault, reader, store, nil)
 	require.NoError(t, err)
 	require.Equal(t, []string{"notes/current.md"}, noteSourcePaths(sources))
@@ -343,87 +342,50 @@ func TestBuildNoteSourceFactsReadsLiveContentOnceWithoutEagerLinkResolution(t *t
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "source.md"), []byte("---\naliases: [SOURCE]\n---\nSee [[TARGET]].\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "target.md"), []byte("# Target\n"), 0o644))
-	reader := &staleCachedCountingReader{delegate: &obsidian.Note{}, reads: make(map[string]int)}
+	reader := &sourceSnapshotCountingReader{delegate: &obsidian.Note{}, reads: make(map[string]int)}
 
 	sources, err := testIndexer(t).buildNoteSourceFactsWithReader(context.Background(), obsidian.VaultDefinition{Path: root}, reader)
 	require.NoError(t, err)
 	require.Equal(t, []string{"notes/source.md", "notes/target.md"}, noteSourcePaths(sources))
 	require.Equal(t, map[string]int{"notes/source.md": 1, "notes/target.md": 1}, reader.readCounts())
-	require.Zero(t, reader.cacheReads, "source facts must not trust a potentially stale cache snapshot")
 	require.Equal(t, []string{"SOURCE"}, sources[0].Aliases)
 	for _, source := range sources {
 		require.Empty(t, source.Links, "the consumer owns the one structured-link scan")
 	}
 }
 
-func TestBuildNoteSourceFactsIgnoresStaleCacheAdapterAndEnumeratesDisk(t *testing.T) {
-	ctx := context.Background()
-	root := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "notes"), 0o755))
-	existingPath := filepath.Join(root, "notes", "existing.md")
-	require.NoError(t, os.WriteFile(existingPath, []byte("old cached bytes\n"), 0o644))
-	service, err := cache.NewService(root, cache.Options{})
-	require.NoError(t, err)
-	adapter := cache.NewNoteAdapter(service, &obsidian.Note{})
-	require.NoError(t, service.EnsureReady(ctx))
-
-	require.NoError(t, os.WriteFile(existingPath, []byte("new authoritative bytes\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "notes", "added.md"), []byte("new note\n"), 0o644))
-	vaultDef := obsidian.VaultDefinition{Path: root}
-	staleContent, err := adapter.GetContents(vaultDef, "notes/existing.md")
-	require.NoError(t, err)
-	require.Equal(t, "old cached bytes\n", staleContent)
-	stalePaths, err := adapter.GetNotesList(vaultDef)
-	require.NoError(t, err)
-	require.Equal(t, []string{"notes/existing.md"}, stalePaths)
-
-	sources, err := testIndexer(t).BuildNoteSourceFacts(ctx, vaultDef)
-	require.NoError(t, err)
-	require.Equal(t, []string{"notes/added.md", "notes/existing.md"}, noteSourcePaths(sources))
-	require.Equal(t, "new note\n", sources[0].Content)
-	require.Equal(t, "new authoritative bytes\n", sources[1].Content)
+type sourceSnapshotCountingReader struct {
+	delegate obsidian.NoteReader
+	mu       sync.Mutex
+	reads    map[string]int
 }
 
-type staleCachedCountingReader struct {
-	delegate   obsidian.NoteReader
-	mu         sync.Mutex
-	reads      map[string]int
-	cacheReads int
-}
-
-func (r *staleCachedCountingReader) GetContents(vault obsidian.VaultDefinition, notePath string) (string, error) {
+func (r *sourceSnapshotCountingReader) GetContents(vault obsidian.VaultDefinition, notePath string) (string, error) {
 	r.mu.Lock()
 	r.reads[notePath]++
 	r.mu.Unlock()
 	return r.delegate.GetContents(vault, notePath)
 }
 
-func (r *staleCachedCountingReader) GetNotesList(vault obsidian.VaultDefinition) ([]string, error) {
+func (r *sourceSnapshotCountingReader) GetNotesList(vault obsidian.VaultDefinition) ([]string, error) {
 	return r.delegate.GetNotesList(vault)
 }
 
-func (r *staleCachedCountingReader) GetModTime(vault obsidian.VaultDefinition, notePath string) (time.Time, error) {
+func (r *sourceSnapshotCountingReader) GetModTime(vault obsidian.VaultDefinition, notePath string) (time.Time, error) {
 	return r.delegate.GetModTime(vault, notePath)
 }
 
-func (r *staleCachedCountingReader) Title(notePath string) (string, bool) {
+func (r *sourceSnapshotCountingReader) Title(notePath string) (string, bool) {
 	return r.delegate.Title(notePath)
 }
 
-func (r *staleCachedCountingReader) EntriesSnapshot(context.Context) ([]cache.Entry, error) {
-	r.mu.Lock()
-	r.cacheReads++
-	r.mu.Unlock()
-	return nil, nil
-}
-
-func (r *staleCachedCountingReader) readCounts() map[string]int {
+func (r *sourceSnapshotCountingReader) readCounts() map[string]int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return map[string]int{"notes/source.md": r.reads["notes/source.md"], "notes/target.md": r.reads["notes/target.md"]}
 }
 
-func (r *staleCachedCountingReader) readCount(notePath string) int {
+func (r *sourceSnapshotCountingReader) readCount(notePath string) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.reads[notePath]

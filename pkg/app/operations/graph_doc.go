@@ -82,20 +82,14 @@ func DocGraphAnalysis(ctx context.Context, vault repoconfig.VaultManager, note o
 		}
 	}
 
-	excludedSet, err := buildNoteFilterSet(vault, note, excludePatterns, params.MetadataStoreFallback)
+	excludedSet, err := buildNoteFilterSet(vault, note, store, excludePatterns, params.MetadataStoreFallback)
 	if err != nil {
 		return nil, err
 	}
-	includedSet, err := buildNoteFilterSet(vault, note, includePatterns, params.MetadataStoreFallback)
+	includedSet, err := buildNoteFilterSet(vault, note, store, includePatterns, params.MetadataStoreFallback)
 	if err != nil {
 		return nil, err
 	}
-
-	entries, err := loadNoteEntries(ctx, vaultDef, note)
-	if err != nil {
-		return nil, err
-	}
-	meta, notePaths := buildNoteMeta(entries, vaultDef, note, vaultPaths, params.IncludeTags, excludedSet, includedSet)
 
 	scores, err := store.GraphDocScores(ctx)
 	if err != nil {
@@ -106,15 +100,34 @@ func DocGraphAnalysis(ctx context.Context, vault repoconfig.VaultManager, note o
 		// optional projection. Do not materialize it through a query-only open.
 		return liveDocGraphAnalysis(vault, note, params)
 	}
-	if params.MetadataStoreFallback.allowsStoreOpen() {
+
+	var entries []obsidian.NoteEntry
+	if len(scores) == 0 && params.MetadataStoreFallback.allowsStoreOpen() {
+		entries, err = loadNoteEntries(ctx, vaultDef, note)
+		if err != nil {
+			return nil, err
+		}
 		if err := ensureDocScoresWithEntries(ctx, params.NoteMetadata, vaultDef, store, params.WikilinkOptions, entries); err != nil {
 			return nil, err
 		}
-
 		scores, err = store.GraphDocScores(ctx)
 		if err != nil {
 			return nil, err
 		}
+	}
+
+	var meta map[string]noteMeta
+	var notePaths map[string]struct{}
+	if len(entries) > 0 {
+		meta, notePaths = buildNoteMeta(entries, vaultDef, note, vaultPaths, params.IncludeTags, excludedSet, includedSet)
+	} else if storeMeta, storePaths, ok := buildNoteMetaFromStore(ctx, store, vaultPaths, params.IncludeTags, excludedSet, includedSet); ok {
+		meta, notePaths = storeMeta, storePaths
+	} else {
+		entries, err = loadNoteEntries(ctx, vaultDef, note)
+		if err != nil {
+			return nil, err
+		}
+		meta, notePaths = buildNoteMeta(entries, vaultDef, note, vaultPaths, params.IncludeTags, excludedSet, includedSet)
 	}
 
 	nodes := make(map[string]vaultgraph.GraphNode, len(scores))
@@ -346,10 +359,8 @@ func loadNoteEntries(ctx context.Context, vaultDef obsidian.VaultDefinition, not
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if provider, ok := note.(obsidian.NoteEntriesProvider); ok {
-		if entries, err := provider.NoteEntriesSnapshot(ctx); err == nil {
-			return entries, nil
-		}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	allNotes, err := note.GetNotesList(vaultDef)
@@ -370,7 +381,7 @@ func loadNoteEntries(ctx context.Context, vaultDef obsidian.VaultDefinition, not
 	return entries, nil
 }
 
-func buildNoteFilterSet(vault repoconfig.VaultManager, note obsidian.NoteReader, patterns []string, fallback MetadataStoreFallbackPolicy) (map[string]struct{}, error) {
+func buildNoteFilterSet(vault repoconfig.VaultManager, note obsidian.NoteReader, store *semdb.Store, patterns []string, fallback MetadataStoreFallbackPolicy) (map[string]struct{}, error) {
 	set := make(map[string]struct{})
 	if len(patterns) == 0 {
 		return set, nil
@@ -385,6 +396,7 @@ func buildNoteFilterSet(vault repoconfig.VaultManager, note obsidian.NoteReader,
 		MaxDepth:              0,
 		SkipAnchors:           false,
 		SkipEmbeds:            false,
+		SessionStore:          store,
 		MetadataStoreFallback: fallback,
 	})
 	if err != nil {

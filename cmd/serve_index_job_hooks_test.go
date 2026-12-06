@@ -13,8 +13,8 @@ import (
 	appserve "github.com/atomicobject/rhizome/pkg/app/cli/serve"
 	"github.com/atomicobject/rhizome/pkg/app/runtimeview"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
+	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 	"github.com/stretchr/testify/require"
 )
 
@@ -66,7 +66,7 @@ func TestBootCatchUpUsesAppliedSelectionAndPreservesPendingConfiguration(t *test
 
 	excluded := "notes:\n  includes: [\"*.md\"]\n  excludes: [private.md]\nnoteEmbeddings: {enabled: false}\ncodeEmbeddings: {enabled: false}\n"
 	require.NoError(t, os.WriteFile(configPath, []byte(excluded), 0o600))
-	rt.Cache().MarkDirty(".rhizome/config.yml", cache.DirtyModified)
+	rt.NotifyWatchPaths(watchhub.HintPath{Path: ".rhizome/config.yml", Kind: "modified"})
 	settle([]string{"public.md"})
 	applied := rt.Snapshot()
 	require.Equal(t, []string{"private.md"}, applied.VaultDefinition.Excludes)
@@ -139,7 +139,7 @@ func TestExplicitIndexUsesAppliedSelectionAndPreservesPendingConfiguration(t *te
 			}
 			settle(!addExclude)
 			write(".rhizome/config.yml", config(addExclude))
-			rt.Cache().MarkDirty(".rhizome/config.yml", cache.DirtyModified)
+			rt.NotifyWatchPaths(watchhub.HintPath{Path: ".rhizome/config.yml", Kind: "modified"})
 			want := settle(addExclude)
 			applied := rt.Snapshot()
 			// This provider edit requires a restart and must survive indexing.

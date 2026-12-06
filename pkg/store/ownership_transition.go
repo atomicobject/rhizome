@@ -330,6 +330,7 @@ func (s *Store) deleteCodeOwnedArtifactsTx(ctx context.Context, tx *sql.Tx, path
 		`DELETE FROM anchor_scopes WHERE symbol_fqn IN (SELECT fqn FROM symbols WHERE file = ?) OR call_file = ?`,
 		`DELETE FROM symbols WHERE file = ?`,
 		`DELETE FROM files WHERE path = ?`,
+		`DELETE FROM code_ref_files WHERE path = ?`,
 	} {
 		args := []any{path}
 		if strings.Count(statement, "?") == 2 {
@@ -345,7 +346,7 @@ func (s *Store) deleteCodeOwnedArtifactsTx(ctx context.Context, tx *sql.Tx, path
 	if err := s.deleteRationaleByPathTx(ctx, tx, path); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM doc_links WHERE src_path = ?`, path); err != nil {
+	if err := deleteDocLinksAndInputsBySrcPathTx(ctx, tx, path); err != nil {
 		return err
 	}
 	return nil
@@ -390,7 +391,10 @@ func (s *Store) deleteNoteOwnedArtifactsTx(ctx context.Context, tx *sql.Tx, path
 	if _, err := tx.ExecContext(ctx, `DELETE FROM graph_doc_scores WHERE doc_path = ?`, path); err != nil {
 		return nil, err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM doc_links WHERE src_path = ? OR (dst_kind = 'note' AND dst_path = ?)`, path, path); err != nil {
+	if err := deleteDocLinksAndInputsBySrcPathTx(ctx, tx, path); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM doc_links WHERE dst_kind = 'note' AND dst_path = ?`, path); err != nil {
 		return nil, err
 	}
 	if err := deleteMetadataRowsForPaths(ctx, tx, []string{path}, true); err != nil {

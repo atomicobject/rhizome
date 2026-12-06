@@ -41,9 +41,9 @@ Each ref carries `SourceFile`, `Language`, `Target` (normalized canonical note p
 
 ## Indexing + retrieval surfacing
 
-- **In-memory index** (`index.go`): `Index` keeps bidirectional maps `byNote` and `byFile`; `ReplaceFile` is the atomic per-file update used by the cache service. Keys are not re-canonicalized here so path-boundary bugs stay visible to downstream joins.
-- **Cache service** (`pkg/vault/cache/service.go`): scans configured code files into the index; exposes `CodeRefsByNote()` / `CodeRefsByFile()` via `CodeRefProvider`.
-- **Doc-link edges** (`pkg/app/codeintel/doclinker.go`): `DocLinker.LinksForCode` re-scans and emits `codeanchor.DocLink` rows (`code → note`) into the `doc_links` SQLite table, which is what makes "docs for code" surface in `file-context` and search.
+- **Unified SQLite storage** (`pkg/store/code_note_refs.go`, `doc_links`, `code_link_inputs`, `code_ref_files`): `DocLinker.LinksAndInputsForCode` (`pkg/app/codeintel/doclinker.go`) scans each code file once, stores pair-level `doc_links` rows (`code → note`) with per-occurrence metadata (`line`, `kind`, `fragment`, `raw`, `snippet`) in `meta_json`, and records normalized lookup keys in `code_link_inputs` so note creation, deletion, and alias edits re-resolve affected code files without symbol reparses.
+- **Non-anchor `code.scan` parity** (`pkg/app/indexcore/coderefs_non_anchor.go`): configured non-anchor files (such as `.rs`, `.rb`, `.sh`, `.html`, `.css`, or disabled-anchor languages) are tracked in `code_ref_files` with stat/hash freshness so unchanged restarts perform zero rescans.
+- **Consumers**: `file_context`, `vault_context`, `files`, `vault_health`, and search all read the same SQLite `doc_links` surface (`IndexedCodeNoteRefsForFiles`, `IndexedCodeNoteRefsForNotes`, `IndexedCodeNoteRefCounts`).
 
 ## Contracts
 

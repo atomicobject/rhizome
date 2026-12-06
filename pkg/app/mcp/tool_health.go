@@ -67,21 +67,17 @@ func VaultHealthTool(config Config) func(context.Context, mcp.CallToolRequest) (
 		// Compute code ref statistics if available
 		notesWithCodeRef := 0
 		trulyOrphanCount := 0
-		if config.Cache != nil {
-			codeRefsByNote := config.Cache.CodeRefsByNote()
-			if len(codeRefsByNote) > 0 {
-				notesWithCodeRef = len(codeRefsByNote)
+		if store := config.GetIntelStore(); store != nil {
+			codeRefCounts, _ := store.IndexedCodeNoteRefCounts(ctx)
+			if len(codeRefCounts) > 0 {
+				notesWithCodeRef = len(codeRefCounts)
 
 				// Count truly orphaned notes (graph orphans with no code refs)
-				// We need to get backlinks for all dead ends to determine true orphans
-				note := resolveNoteReader(config)
-				allNotes, _ := note.GetNotesList(config.VaultDef)
-				var aliasesByPath map[string][]string
-				if provider, ok := note.(obsidian.NoteEntriesProvider); ok {
-					if entries, snapErr := provider.NoteEntriesSnapshot(context.Background()); snapErr == nil {
-						aliasesByPath = obsidian.AliasesFromNoteEntries(entries)
-					}
+				allNotes, _ := store.CurrentNoteMetadataPaths(ctx)
+				if len(allNotes) == 0 {
+					allNotes, _ = note.GetNotesList(config.VaultDef)
 				}
+				aliasesByPath, _ := store.CurrentNoteAliases(ctx)
 				noteCache := obsidian.BuildNotePathCacheWithAliases(allNotes, aliasesByPath)
 
 				// Get graph stats to find orphans
@@ -95,7 +91,7 @@ func VaultHealthTool(config Config) func(context.Context, mcp.CallToolRequest) (
 							normalized = markdownGraphNotePath(resolved)
 						}
 						// If no code refs, it's truly orphaned
-						if _, hasCodeRefs := codeRefsByNote[normalized]; !hasCodeRefs {
+						if codeRefCounts[normalized] == 0 {
 							trulyOrphanCount++
 						}
 					}

@@ -38,8 +38,8 @@ func derivedPublicationFixture(t *testing.T) (*derivedScheduler, *publicationLan
 	t.Helper()
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "note.md"), []byte("# note\n"), 0o600))
-	w, c, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
-	t.Cleanup(func() { c.Close(); store.Close() })
+	w, store := newLiveOwnershipTestWatcher(t, root, obsidian.VaultDefinition{Path: root})
+	t.Cleanup(func() { store.Close() })
 	counted := &publicationLane{Lane: w.lane}
 	w.lane = counted
 	tickets, err := store.MarkDerivedDirty(t.Context(), []codeanchor.DerivedScope{{Kind: codeanchor.DerivedCode}})

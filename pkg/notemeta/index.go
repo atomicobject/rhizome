@@ -10,13 +10,14 @@ import (
 	"time"
 
 	semdb "github.com/atomicobject/rhizome/pkg/store"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
 )
 
 type EnsureResult struct {
-	NotesHash string
-	Dirty     bool
+	NotesHash        string
+	Dirty            bool
+	AffectedLinkKeys []string
+	FullLinkRebuild  bool
 }
 
 const noteMetadataIndexerVersion = "16"
@@ -26,10 +27,6 @@ type noteEntry struct {
 	Frontmatter map[string]any
 	InlineProps map[string][]string
 	Tags        []string
-}
-
-type cacheEntriesProvider interface {
-	EntriesSnapshot(context.Context) ([]cache.Entry, error)
 }
 
 type metadataPathProvider interface {
@@ -154,7 +151,7 @@ func mapValueKind(kind string) semdb.NotePropertyValueKind {
 }
 
 func computeNotesHash(ctx context.Context, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader) (string, []string, error) {
-	contents, _, err := captureNoteContents(ctx, vaultDef, noteMgr)
+	contents, err := captureNoteContents(ctx, vaultDef, noteMgr)
 	if err != nil {
 		return "", nil, err
 	}

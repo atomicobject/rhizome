@@ -14,10 +14,8 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/bootstrap/lane"
 	"github.com/atomicobject/rhizome/pkg/app/indexcore"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
-	"github.com/atomicobject/rhizome/pkg/logging"
 	"github.com/atomicobject/rhizome/pkg/paths"
 	"github.com/atomicobject/rhizome/pkg/vault/assetroots"
-	"github.com/atomicobject/rhizome/pkg/vault/cache"
 	"github.com/atomicobject/rhizome/pkg/vault/indexlock"
 	"github.com/atomicobject/rhizome/pkg/vault/watchhub"
 )
@@ -72,15 +70,14 @@ func (w *unifiedSemanticWatcher) run() {
 // tick admits no lane job, so routine no-ops leave no diagnostics history
 // (SPEC-0116); a read error submits.
 func (w *unifiedSemanticWatcher) hasPendingWork() bool {
-	if w.cacheService == nil || w.intelStore == nil {
+	if w.intelStore == nil {
 		return true
 	}
 	w.pendingMu.Lock()
 	bootInFlight := w.bootCatchUpInFlight
-	inputs := len(w.pendingByRel) > 0 || len(w.pendingValidationOnly) > 0 || w.pendingResync || (w.pendingStartupReconcile && !bootInFlight)
-	seen := w.seenRecrawls
+	inputs := len(w.pendingByRel) > 0 || len(w.pendingValidationOnly) > 0 || len(w.pendingAtomicParentDirs) > 0 || w.pendingResync || (w.pendingStartupReconcile && !bootInFlight)
 	w.pendingMu.Unlock()
-	if inputs || w.cacheService.HasPendingWork(seen) {
+	if inputs {
 		return true
 	}
 	if bootInFlight {
@@ -100,7 +97,7 @@ func (w *unifiedSemanticWatcher) hasPendingWork() bool {
 // so a cancelled batch restores its inputs for the next tick. Durable
 // reconciliation and unready tickets decide whether recovery needs full scope.
 func (w *unifiedSemanticWatcher) processOwnershipBatch() lane.Handle {
-	if w == nil || w.cacheService == nil || w.intelStore == nil || w.lane == nil {
+	if w == nil || w.intelStore == nil || w.lane == nil {
 		return nil
 	}
 	handle, _, err := w.lane.Submit(w.runCtx, lane.Request{
@@ -109,14 +106,11 @@ func (w *unifiedSemanticWatcher) processOwnershipBatch() lane.Handle {
 		Run: func(ctx context.Context, lease *indexlock.Lease, _ lane.Reporter) error {
 			err := w.reconcileBatchUnderLease(ctx, lease)
 			if err != nil && !errors.Is(err, ctx.Err()) {
-				w.cacheService.MarkStale()
+				w.restoreWatchInputs(nil, true, map[string]int64{"batch_failed": 1})
 			}
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				if w.debug {
 					log.Printf("semantic watch: ownership batch interrupted: %v", ctxErr)
-				}
-				if err == nil {
-					w.cacheService.MarkStale()
 				}
 				return ctxErr
 			}
@@ -139,58 +133,44 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 	defer func() {
 		w.batchesCompleted.Add(1)
 		finish(batchErr)
-		w.pendingMu.Lock()
-		pendingPaths := len(w.pendingByRel)
-		w.pendingMu.Unlock()
-		indexingperf.SetGauge(ctx, indexingperf.WatcherPendingInputPaths, int64(pendingPaths))
+		indexingperf.SetGauge(ctx, indexingperf.WatcherPendingInputPaths, int64(w.pendingDirtyCount()))
 	}()
-	cacheStarted := time.Now()
-	result, err := w.cacheService.RefreshWithResult(ctx)
-	indexingperf.ObserveLatency(ctx, indexingperf.WatcherCacheRefresh, time.Since(cacheStarted))
-	if err != nil {
-		if w.debug {
-			log.Printf("semantic watch: cache refresh failed: %v", err)
-		}
-		return err
-	}
-	pendingDirty, pendingValidationOnly, pendingResync, startupReconcile, reasons := w.takePendingWatchBatch()
-	recrawled := w.observeRecrawls(result.Recrawls)
-	if recrawled {
-		reasons = addWatchReason(reasons, "cache_recrawl_completed")
-	}
+	pendingDirty, pendingValidationOnly, atomicParentDirs, pendingResync, startupReconcile, reasons := w.takePendingWatchBatch()
 	indexingperf.AddCount(ctx, indexingperf.WatcherPendingPaths, int64(len(pendingDirty)))
-	indexingperf.AddCount(ctx, indexingperf.WatcherCacheDrainedPaths, int64(len(result.Drained)))
-	indexingperf.AddCount(ctx, indexingperf.WatcherCacheChangedPaths, int64(len(result.Changed)))
-	result.Resynced = result.Resynced || recrawled
-	coldInitialWarmup := result.Resynced && !recrawled && !pendingResync && result.RecrawlInFlight == 0
-	dirty := filterCacheDrainedPaths(w.vaultPath, result.Drained)
+	dirty := make(map[string]watchDirtyKind, len(pendingDirty))
 	for rel, kind := range pendingDirty {
 		dirty[rel] = kind
 	}
-	for rel, kind := range result.Changed {
-		if _, exists := dirty[rel]; !exists {
-			dirty[rel] = kind
-		}
-	}
 	now := w.opts.Now()
-	// Any failure after the refresh can precede the durable transition. Retain
+	// Any failure before completion can precede the durable transition. Retain
 	// drained events alongside reconciliation debt for the lane's next batch.
-	// A resync deferred to an in-flight recrawl stays pending outside the lease.
-	completed, deferred := false, false
+	completed := false
+	atomicScanned := false
 	defer func() {
-		if completed && deferred {
-			w.restoreWatchBatch(nil, nil, true, startupReconcile, reasons)
-		}
 		if !completed {
-			resync := result.Resynced || pendingResync
-			w.restoreWatchBatch(dirty, pendingValidationOnly, resync, startupReconcile, reasons)
-			indexingperf.AddCount(ctx, indexingperf.WatcherRestoredPaths, int64(len(dirty)))
-			watcherEvent(ctx, slog.LevelWarn, "batch.restored", watcherReasonAttrs(reasons, slog.Int("paths", len(dirty)), slog.Bool("resync", resync))...)
-			for rel, kind := range dirty {
-				w.cacheService.MarkDirty(rel, kind)
+			var restoreAtomic map[string]struct{}
+			if !atomicScanned {
+				restoreAtomic = atomicParentDirs
 			}
+			w.restoreWatchBatch(dirty, pendingValidationOnly, restoreAtomic, pendingResync, startupReconcile, reasons)
+			indexingperf.AddCount(ctx, indexingperf.WatcherRestoredPaths, int64(len(dirty)))
+			watcherEvent(ctx, slog.LevelWarn, "batch.restored", watcherReasonAttrs(reasons, slog.Int("paths", len(dirty)), slog.Bool("resync", pendingResync))...)
 		}
 	}()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if w.beforeReconcile != nil {
+		if err := w.beforeReconcile(ctx); err != nil {
+			return err
+		}
+	}
+	if len(atomicParentDirs) > 0 {
+		if err := w.scanAtomicParentDirs(ctx, atomicParentDirs, dirty); err != nil {
+			return err
+		}
+		atomicScanned = true
+	}
 	generation, pending, err := w.intelStore.PendingOwnershipReconciliation(ctx)
 	if err != nil {
 		if w.debug {
@@ -202,25 +182,15 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 	if err != nil {
 		return err
 	}
-	if coldInitialWarmup && !pending && !unready {
-		result.Resynced = false
+	for reason, count := range reasons {
+		indexingperf.AddCount(ctx, indexingperf.WatcherTrigger.Select(reason), count)
 	}
-	// A stale cache's recrawl will trigger a full discovery when it completes;
-	// running one now for the same staleness would discover twice.
-	deferred = w.deferResync(pendingResync && !result.Resynced && !pending && !unready, result.RecrawlInFlight)
-	if !deferred {
-		for reason, count := range reasons {
-			indexingperf.AddCount(ctx, indexingperf.WatcherTrigger.Select(reason), count)
-		}
-		result.Resynced = result.Resynced || pendingResync
-	}
-	result.Resynced = result.Resynced || unready
+	resynced := pendingResync || unready
 	if unready {
 		reasons = addWatchReason(reasons, "unready_derived_work")
 		indexingperf.AddCount(ctx, indexingperf.WatcherTriggerUnreadyDerivedWork, 1)
 	}
-	runStartup := startupReconcile && !deferred
-	if len(dirty) == 0 && len(pendingValidationOnly) == 0 && !result.Resynced && !runStartup && !pending {
+	if len(dirty) == 0 && len(pendingValidationOnly) == 0 && !resynced && !startupReconcile && !pending {
 		completed = true
 		return nil
 	}
@@ -228,10 +198,10 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 	if pending {
 		indexingperf.AddCount(ctx, indexingperf.WatcherPendingReconciliation, 1)
 	}
-	watcherEvent(ctx, slog.LevelInfo, "batch.inputs", watcherReasonAttrs(reasons, slog.Int("dirty_paths", len(dirty)), slog.Bool("resync", result.Resynced), slog.Bool("startup_reconcile", runStartup), slog.Bool("pending_reconciliation", pending), slog.Int64("generation", generation))...)
+	watcherEvent(ctx, slog.LevelInfo, "batch.inputs", watcherReasonAttrs(reasons, slog.Int("dirty_paths", len(dirty)), slog.Bool("resync", resynced), slog.Bool("startup_reconcile", startupReconcile), slog.Bool("pending_reconciliation", pending), slog.Int64("generation", generation))...)
 
-	epoch := w.health.begin(dirty, result.Resynced || runStartup)
-	err = w.reconcileOwnershipBatch(ctx, lease, dirty, pendingValidationOnly, result.Resynced, runStartup, pending, generation, now, epochID(epoch))
+	epoch := w.health.begin(dirty, resynced || startupReconcile)
+	err = w.reconcileOwnershipBatch(ctx, lease, dirty, pendingValidationOnly, resynced, startupReconcile, pending, generation, now, epochID(epoch))
 	if err != nil {
 		w.health.fail(epochID(epoch), "ownership", err)
 		w.publishInvalidation("metadata-ontology")
@@ -242,13 +212,13 @@ func (w *unifiedSemanticWatcher) reconcileBatchUnderLease(ctx context.Context, l
 	return nil
 }
 
-func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, lease *indexlock.Lease, dirty map[string]cache.DirtyKind, pendingValidationOnly map[string]struct{}, resynced, startupReconcile, pending bool, generation int64, now time.Time, epoch int64) error {
+func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, lease *indexlock.Lease, dirty map[string]watchDirtyKind, pendingValidationOnly map[string]struct{}, resynced, startupReconcile, pending bool, generation int64, now time.Time, epoch int64) error {
 	fullDiscovery := resynced || startupReconcile || pending
 	forceMetadata := false
 	forceOntology := false
 	selectionChanged := false
 	appliedIgnoreDigest := ""
-	processed := make(map[string]cache.DirtyKind, len(dirty))
+	processed := make(map[string]watchDirtyKind, len(dirty))
 	affected := make(map[string]struct{}, len(dirty))
 	validationOnly := make(map[string]struct{}, len(pendingValidationOnly))
 	for rel := range pendingValidationOnly {
@@ -269,7 +239,7 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 	if resynced {
 		resyncInternalSnap = captureInternalWatchSnapshot(w.vaultPath, w.vaultDef)
 	}
-	applyInternal := func(rel string, kind cache.DirtyKind, effect internalChangeEffect) error {
+	applyInternal := func(rel string, kind watchDirtyKind, effect internalChangeEffect) error {
 		if _, dup := seenInternal[rel]; dup {
 			return nil
 		}
@@ -336,7 +306,7 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 		discoveredInternal, ignoreDigestChanged := diffInternalWatchSnapshots(prevSnap, resyncInternalSnap)
 		for _, rel := range discoveredInternal {
 			if effect := classifyInternalChange(rel); effect.any() {
-				if err := applyInternal(rel, cache.DirtyModified, effect); err != nil {
+				if err := applyInternal(rel, watchDirtyModified, effect); err != nil {
 					return err
 				}
 			}
@@ -410,7 +380,10 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 		}
 		publishStructural := true
 		if request.Paths != nil && !discovery.FullDiscovery && !discovery.Recovery && !forceMetadata && !forceOntology {
-			owned := scopedOwnedPaths(discovery)
+			owned, err := w.scopedOwnedPaths(ctx, request.Paths, discovery)
+			if err != nil {
+				return fmt.Errorf("classify owned live structural paths: %w", err)
+			}
 			if len(owned) == 0 {
 				// All scoped paths have neither a current nor a previous index owner;
 				// skip structural publication so graph generation and derived tickets
@@ -444,19 +417,6 @@ func (w *unifiedSemanticWatcher) reconcileOwnershipBatch(ctx context.Context, le
 			for _, path := range result.Notes.ChangedPaths {
 				if w.onProcessedPath != nil {
 					w.onProcessedPath(path)
-				}
-			}
-			// Reads take note bytes from the cache, which otherwise refreshes only on
-			// watch events. This batch may have published disk content whose event has
-			// not arrived (a resync, startup reconcile, or FSEvents lagging under load),
-			// so bring those entries up to date before node.changed announces them.
-			// Unchanged entries cost nothing when no note changed.
-			if len(result.Notes.ChangedPaths) > 0 || len(result.Notes.DeletedPaths) > 0 {
-				for _, path := range append(result.Notes.ChangedPaths, result.Notes.DeletedPaths...) {
-					w.cacheService.MarkDirty(path, cache.DirtyModified)
-				}
-				if err := w.cacheService.Refresh(ctx); err != nil {
-					watcherEvent(ctx, slog.LevelWarn, "cache.refresh_failed", slog.String("error_class", logging.ClassifyError(err)))
 				}
 			}
 		}

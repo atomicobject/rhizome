@@ -53,19 +53,16 @@ func (r *inventoryQueryReader) GetNotesList(obsidian.VaultDefinition) ([]string,
 	return append([]string(nil), r.paths...), nil
 }
 
-type snapshotInventoryQueryReader struct {
-	*inventoryQueryReader
-	entries []obsidian.NoteEntry
-}
-
-func (r *snapshotInventoryQueryReader) NoteEntriesSnapshot(context.Context) ([]obsidian.NoteEntry, error) {
-	return append([]obsidian.NoteEntry(nil), r.entries...), nil
-}
-
 type currentMetadataQueryStore struct {
 	*semdb.Store
-	rows    []semdb.NoteMetadataRow
-	aliases map[string][]string
+	rows      []semdb.NoteMetadataRow
+	aliases   map[string][]string
+	pathCalls int
+}
+
+func (s *currentMetadataQueryStore) CurrentNoteMetadataPaths(ctx context.Context) ([]string, error) {
+	s.pathCalls++
+	return s.Store.CurrentNoteMetadataPaths(ctx)
 }
 
 func (s *currentMetadataQueryStore) CurrentNoteMetadataRows(context.Context) ([]semdb.NoteMetadataRow, error) {
@@ -169,7 +166,7 @@ func TestExecuteWorkspaceSourceLinksUsesCurrentInventoryWithoutReadingUnrelatedC
 	require.Equal(t, map[string]int{"notes/source.md": 2}, reader.contents, "refreshing the resolution inventory must not read target or unrelated content")
 }
 
-func TestCurrentNotePathsPrefersReaderSnapshot(t *testing.T) {
+func TestCurrentNotePathsUsesStoreWithoutDiskWalk(t *testing.T) {
 	env := newCustomQueryTestEnv(t, `type Source @node(paths: ["notes/source.md"]) { label: String @field }`, map[string]string{
 		"notes/source.md":  "# Source\n",
 		"notes/current.md": "# Current\n",
@@ -177,17 +174,15 @@ func TestCurrentNotePathsPrefersReaderSnapshot(t *testing.T) {
 	rows, err := env.store.CurrentNoteMetadataRows(context.Background())
 	require.NoError(t, err)
 	store := &currentMetadataQueryStore{Store: env.store, rows: rows}
-	base := &inventoryQueryReader{NoteReader: &obsidian.Note{}, paths: []string{"notes/wrong.md"}, contents: map[string]int{}}
-	reader := &snapshotInventoryQueryReader{
-		inventoryQueryReader: base,
-		entries:              []obsidian.NoteEntry{{Path: "notes/current.md"}, {Path: "notes/missing.md"}},
-	}
 	deps := env.deps(nil)
-	deps.NoteReader, deps.Store = reader, store
+	// Point VaultDef at a nonexistent path with the standard disk reader: any
+	// fallback to GetNotesList would walk disk and fail.
+	deps.VaultDef = obsidian.VaultDefinition{Path: env.root + "-nonexistent"}
+	deps.NoteReader = &obsidian.Note{}
+	deps.Store = store
 
 	paths, err := currentNotePaths(context.Background(), deps)
 	require.NoError(t, err)
-	require.Equal(t, []string{"notes/current.md"}, paths)
-	require.Zero(t, base.lists, "snapshot-backed readers do not need a separate vault listing")
-	require.Empty(t, base.contents)
+	require.Equal(t, []string{"notes/current.md", "notes/source.md"}, paths)
+	require.Zero(t, store.pathCalls, "disk reader must reuse already-loaded CurrentNoteMetadataRows without walking disk or issuing a second SQLite path query")
 }

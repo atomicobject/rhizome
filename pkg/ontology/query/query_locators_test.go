@@ -240,7 +240,7 @@ summary:: C
 		require.Equal(t, false, locator["requiresFix"])
 		require.NotEmpty(t, locator["wikilink"])
 	}
-	require.Equal(t, int64(1), reader.notesListCalls.Load())
+	require.Zero(t, reader.notesListCalls.Load(), "store-backed locator batching must not walk disk via GetNotesList")
 }
 
 func TestExecute_NodeRootResolvesNotesSectionsAndCode(t *testing.T) {

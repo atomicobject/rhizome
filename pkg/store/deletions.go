@@ -32,13 +32,16 @@ func (s *Store) DeleteFile(ctx context.Context, path string) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM files WHERE path = ?`, path); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM code_ref_files WHERE path = ?`, path); err != nil {
+			return err
+		}
 		if err := s.deleteIntelCodeByPathTx(ctx, tx, path); err != nil {
 			return err
 		}
 		if err := s.deleteRationaleByPathTx(ctx, tx, path); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM doc_links WHERE src_path = ?`, path); err != nil {
+		if err := deleteDocLinksAndInputsBySrcPathTx(ctx, tx, path); err != nil {
 			return err
 		}
 		return deleteIntelReverseIndexByPathsTx(ctx, tx, `SELECT ?`, path)
