@@ -32,61 +32,80 @@ type OntologyGroupKey struct {
 	DstTypes   []string
 }
 
-// OntologyGroupValues reads the nodes a plan matches (its Sort, Limit and
-// Offset are ignored) and, for each key, the values every matched node
-// carries, in one index read per key and without note projection. It returns
-// the matched node count and values[key][node], unsorted and possibly
-// repeated; blank values are skipped.
-func (s *Store) OntologyGroupValues(ctx context.Context, plan readmodel.NodeQueryPlan, keys []OntologyGroupKey) (int, [][][]string, error) {
+// OntologyGroupNode is one node a plan matched.
+type OntologyGroupNode struct {
+	NodeID   string
+	NotePath string
+}
+
+// OntologyGroupNodes reads the nodes a plan matches (its Sort, Limit and
+// Offset are ignored) and the plan's type names, in one index read.
+func (s *Store) OntologyGroupNodes(ctx context.Context, plan readmodel.NodeQueryPlan) ([]OntologyGroupNode, []string, error) {
 	typeNames, conditions, args, err := ontologyNodePlanConditions(plan)
 	if err != nil || len(typeNames) == 0 {
-		return 0, make([][][]string, len(keys)), err
+		return nil, typeNames, err
 	}
 	rows, err := s.db.QueryContext(ctx, "SELECT n.node_id, n.note_path FROM ontology_nodes n WHERE "+strings.Join(conditions, " AND "), args...)
 	if err != nil {
-		return 0, nil, err
+		return nil, nil, err
 	}
-	byNode := map[string]int{}
-	byPath := map[string][]int{}
+	defer rows.Close()
+	var nodes []OntologyGroupNode
 	for rows.Next() {
-		var nodeID, notePath string
-		if err := rows.Scan(&nodeID, &notePath); err != nil {
-			rows.Close()
-			return 0, nil, err
+		var node OntologyGroupNode
+		if err := rows.Scan(&node.NodeID, &node.NotePath); err != nil {
+			return nil, nil, err
 		}
-		byPath[notePath] = append(byPath[notePath], len(byNode))
-		byNode[nodeID] = len(byNode)
+		nodes = append(nodes, node)
 	}
-	err = rows.Err()
-	rows.Close()
+	return nodes, typeNames, rows.Err()
+}
+
+// OntologyGroupDateTimes reads a field's canonical datetime values for every
+// node of the given types, keyed by node ID, under the row conditions a range
+// predicate on the field applies (ontologyFieldPredicateSQL), so callers can
+// evaluate several datetime ranges from one read: a node matches a range when
+// any of its values does, compared as text like SQLite.
+func (s *Store) OntologyGroupDateTimes(ctx context.Context, typeNames []string, fieldName string) (map[string][]string, error) {
+	if len(typeNames) == 0 {
+		return map[string][]string{}, nil
+	}
+	args := make([]any, 0, len(typeNames)+1)
+	for _, name := range typeNames {
+		args = append(args, name)
+	}
+	args = append(args, strings.ToLower(strings.TrimSpace(fieldName)))
+	query := "SELECT node_id, value_datetime FROM ontology_node_field_values WHERE type_name IN (" + strings.TrimSuffix(strings.Repeat("?,", len(typeNames)), ",") + ") AND field_name = ?" +
+		" AND source_presence != 'null' AND value_kind != 'object' AND value_kind != 'array' AND value_datetime IS NOT NULL"
+	out := map[string][]string{}
+	err := s.scanGroupValues(ctx, query, args, func(owner, value string) {
+		out[owner] = append(out[owner], value)
+	})
+	return out, err
+}
+
+// OntologyGroupKeyValues reads one key's values for every node of the given
+// types, in one index read and without note projection, keyed by node ID for
+// field and link keys and by note path for tag and neighbor keys (ByNotePath).
+// Values are unsorted and possibly repeated; blank values are skipped.
+func (s *Store) OntologyGroupKeyValues(ctx context.Context, typeNames []string, key OntologyGroupKey) (map[string][]string, error) {
+	query, args, _, err := ontologyGroupKeySQL(typeNames, key)
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
-	values := make([][][]string, len(keys))
-	for k, key := range keys {
-		query, keyArgs, byPathRows, err := ontologyGroupKeySQL(typeNames, key)
-		if err != nil {
-			return 0, nil, err
+	out := map[string][]string{}
+	err = s.scanGroupValues(ctx, query, args, func(owner, value string) {
+		if value != "" {
+			out[owner] = append(out[owner], value)
 		}
-		values[k] = make([][]string, len(byNode))
-		if err := s.scanGroupValues(ctx, query, keyArgs, func(owner, value string) {
-			if value == "" {
-				return
-			}
-			if !byPathRows {
-				if i, ok := byNode[owner]; ok {
-					values[k][i] = append(values[k][i], value)
-				}
-				return
-			}
-			for _, i := range byPath[owner] {
-				values[k][i] = append(values[k][i], value)
-			}
-		}); err != nil {
-			return 0, nil, err
-		}
-	}
-	return len(byNode), values, nil
+	})
+	return out, err
+}
+
+// ByNotePath reports a key whose values belong to a note path (tags and
+// neighbors) rather than to a node ID.
+func (k OntologyGroupKey) ByNotePath() bool {
+	return k.Source == OntologyGroupTags || k.Source == OntologyGroupNeighbors
 }
 
 // ontologyGroupKeySQL selects (owner, value) rows for every node of the plan's

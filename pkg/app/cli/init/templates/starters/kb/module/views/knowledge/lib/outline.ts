@@ -6,11 +6,12 @@
 import { graphql, typedRootCoverage } from "@rhizome/kit";
 // @ts-ignore -- plain browser-safe .mjs module shared with Node scripts
 import * as core from "./areas-core.mjs";
+import { openBy } from "./kinds.ts";
 
 export type GroupCounts = {
   total: number;
   truncated: boolean;
-  groups: { values: string[][]; count: number }[];
+  groups: { values: string[][]; count: number; distinct?: number | null }[];
 };
 export type Bucket = "DAY" | "WEEK" | "MONTH" | "QUARTER";
 export type ProblemReason =
@@ -53,6 +54,7 @@ export type AreaStats = {
   confidence: Record<string, number>;
   /** Member claims by `createdTime` bucket start (YYYY-MM-DD), oldest first. */
   periods: Record<string, number>;
+  /** Open risk claims: kind risk with no status, or one `isOpen` (lib/kinds.ts) keeps open. */
   risks: number;
   decisions: number;
   related: { path: string; shared: number }[];
@@ -71,7 +73,8 @@ export type AreaStats = {
   kindConfidence: Record<string, Record<string, number>>;
   /** Member decisions per ISO week (the Monday, YYYY-MM-DD), oldest first. */
   decisionWeeks: Record<string, number>;
-  /** Member claims per ISO week (the Monday, YYYY-MM-DD), oldest first. */
+  /** Member claims per ISO week (the Monday, YYYY-MM-DD), oldest first. Top-level areas only
+   * (the river's bands); empty for a child area, which falls back to `periods`. */
   weeks: Record<string, number>;
   /** Claims whose home is this area (their deepest; each claim has one), so these sum to the
    * filed claims where `members` overlap; and those per ISO week. */
@@ -102,8 +105,9 @@ export type SourceRow = {
   sourceKind: string | null;
   /** Claims whose provenance.source names this source (by id or file name). */
   claims: number;
+  /** Its decision and risk claims, by kind. */
   kinds: Record<string, number>;
-  /** Member claims per area (own plus ancestors), from this source. */
+  /** Its claims per top-level area (members of the area or any descendant). */
   areas: Record<string, number>;
   /** This source's claims by home area, each claim once. */
   homes: Record<string, number>;
@@ -155,7 +159,7 @@ type Light = {
   headline: string | null;
 };
 
-const SOURCE_PAGE = 500;
+const SOURCE_PAGE = 5000;
 const SOURCE_PAGES = 10;
 const CLAIM_MAX = 5000;
 
@@ -164,11 +168,27 @@ export const seed: (id: string) => { angle: number; jitter: number } = core.seed
 export const hash32: (id: string) => number = core.hash32;
 export const TOO_BIG_MEMBERS: number = core.TOO_BIG_MEMBERS;
 export const TOO_BIG_CONCEPTS: number = core.TOO_BIG_CONCEPTS;
+type GroupKey = {
+  field: string;
+  mode?: "EACH" | "SET";
+  bucket?: Bucket;
+  also?: string[];
+  /** GraphQL text, such as `$areas` from `areaVariables`. */
+  classes?: string;
+  /** Keep only the first class, in list order, that a record takes. */
+  firstClass?: boolean;
+  /** Drop records with no value for the key, as a filter would. */
+  required?: boolean;
+};
 /** A `groupCounts` call as aliased GraphQL text, for a view's own extra lens. */
 export const groupCountsCall: (
   alias: string,
-  keys: { field: string; mode?: "EACH" | "SET"; bucket?: Bucket }[],
-  options?: { filters?: { field: string; op: string; value: string }[]; first?: number },
+  keys: GroupKey[],
+  options?: {
+    filters?: { field: string; op: string; value?: string; values?: string[] }[];
+    first?: number;
+    distinct?: GroupKey;
+  },
 ) => string = core.groupCountsCall;
 /** Places a record by its concepts and tags: every area containing it, and its display home. */
 export const areaMembership: (
@@ -182,200 +202,150 @@ export const areaMembership: (
 ) => (concepts: string[], tags: string[]) => { areas: Set<string>; home: string | null } = (
   areas,
 ) => core.membership(core.buildTree(areas));
-export const MEMBERSHIP: { field: string; mode: "SET" }[] = core.MEMBERSHIP;
+/** The area key: a record's areas (own plus descendants' concepts and domains), one group per
+ * area containing it. Run calls using it through `groupCountsQuery` with `areaVariables`. */
+export const AREA: GroupKey = core.AREA;
 
 const stem = (p: string) => p.replace(/\.md$/i, "").split("/").pop() ?? p;
 
-/** Reads the outline. `bucket` sets the period of `AreaStats.periods`. */
+/** Reads the outline in two rounds: area notes and concepts; then the grouped counts (the area
+ * tree passed as classes) and the cited claims, which read note files and so stay out of the
+ * counts request's cache. The source list reads alongside both rounds. `bucket` sets the period of `AreaStats.periods`. */
 export async function readOutline({
   bucket = "MONTH" as Bucket,
   product = "",
 }: { bucket?: Bucket; product?: string } = {}): Promise<Outline> {
+  // The source list is needed only to join the counts, so it reads alongside both rounds.
+  const sourceRead = readSources();
   const first = await graphql<{
     area: unknown[];
     concept: Light[];
   }>(`{ area(first: 1000) { ${core.AREA_SELECTION} } concept(first: ${CLAIM_MAX}) { path kbId title name headline } }`);
   const areas: AreaNote[] = first.area.map(core.areaFromRow);
-  const { calls } = core.outlineCalls(areas, { bucket, product });
-  const scoped = (keys: { field: string; mode?: "EACH" | "SET"; bucket?: Bucket }[]) =>
-    product ? [...keys, core.PRODUCTS] : keys;
-  const cited = [...new Set(areas.flatMap((a) => a.cited))];
-  const second = await graphql<Record<string, GroupCounts> & { cited?: unknown[] }>(`{
-    ${calls.join("\n")}
-    ${core.groupCountsCall("byConcept", scoped([{ field: "memberConcepts" }, { field: "kind" }, { field: "confidence" }]))}
-    ${core.groupCountsCall("bySource", scoped([{ field: "provenanceSource" }, { field: "kind" }]))}
-    ${core.groupCountsCall("bySourceArea", scoped([...core.MEMBERSHIP, { field: "provenanceSource" }]))}
-    ${core.groupCountsCall("products", [{ field: "products" }])}
-    ${core.groupCountsCall("byKindConfidence", scoped([...core.MEMBERSHIP, { field: "kind" }, { field: "confidence" }]))}
-    ${core.groupCountsCall("decisionWeeks", scoped([...core.MEMBERSHIP, { field: "createdTime", bucket: "WEEK" }]), { filters: [{ field: "kind", op: "eq", value: "decision" }] })}
-    ${core.groupCountsCall("byWeek", scoped([...core.MEMBERSHIP, { field: "createdTime", bucket: "WEEK" }]))}
-    ${cited.length ? `cited: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(cited)}}], first: ${cited.length}) { ${core.CITED_SELECTION} }` : ""}
-  }`);
-  const {
-    cited: citedRows = [],
-    byConcept,
-    bySource,
-    bySourceArea,
-    products,
-    byKindConfidence,
-    decisionWeeks,
-    byWeek,
-    ...counts
-  } = second;
-  const outline = core.computeOutline(areas, counts, citedRows, { product });
   const tree = core.buildTree(areas);
+  const scoped = (keys: GroupKey[]): GroupKey[] => core.scopedKeys(keys, product);
+  const week = { field: "createdTime", bucket: "WEEK" as Bucket };
+  const { query, variables } = core.groupCountsQuery(
+    [
+      ...core.outlineCalls(areas, { bucket, product }),
+      core.groupCountsCall(
+        "byConcept",
+        scoped([{ field: "memberConcepts" }, { field: "kind" }, { field: "confidence" }]),
+      ),
+      core.groupCountsCall("bySource", scoped([{ field: "provenanceSource" }])),
+      core.groupCountsCall(
+        "bySourceKind",
+        scoped([{ field: "provenanceSource" }, { field: "kind" }]),
+        {
+          filters: [{ field: "kind", op: "in", values: ["decision", "risk"] }],
+        },
+      ),
+      core.groupCountsCall("bySourceArea", scoped([{ field: "provenanceSource" }, core.TOP])),
+      core.groupCountsCall("products", [{ field: "products" }]),
+      core.groupCountsCall("decisionWeeks", scoped([core.AREA, week]), {
+        filters: [{ field: "kind", op: "eq", value: "decision" }],
+      }),
+      core.groupCountsCall("weeks", scoped([core.TOP, week])),
+      core.groupCountsCall("homeWeeks", scoped([core.HOME, week])),
+      core.groupCountsCall("bySourceHome", scoped([{ field: "provenanceSource" }, core.HOME])),
+      core.groupCountsCall("riskStatus", scoped([core.AREA, { field: "status" }]), {
+        filters: [{ field: "kind", op: "eq", value: "risk" }],
+      }),
+    ],
+    core.areaVariables(tree),
+  );
+  const cited = [...new Set(areas.flatMap((a) => a.cited))];
+  const [counts, citedRows, { sources, complete }] = await Promise.all([
+    graphql<Record<string, GroupCounts>>(query, variables),
+    cited.length
+      ? graphql<{
+          cited: unknown[];
+        }>(`{ cited: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(cited)}}], first: ${cited.length}) { ${core.CITED_SELECTION} } }`).then(
+          (d) => d.cited,
+        )
+      : [],
+    sourceRead,
+  ]);
+  const outline = core.computeOutline(areas, counts, citedRows, { product });
   const member = core.membership(tree);
-  type Tally = { n: number; a: Record<string, number>; b: Record<string, number> };
-  // Tallies a call keyed [key, a?, b?, products?] into per-key totals and breakdowns.
-  const tally = (r: GroupCounts) => {
-    const out = new Map<string, Tally>();
-    for (const g of r.groups) {
-      if (!core.inProduct(g, product)) continue;
-      const key = g.values[0]?.[0] ?? "";
+  const groups = (r: GroupCounts) => r.groups.filter((g) => core.inProduct(g, product));
+  const value = (g: GroupCounts["groups"][number], i: number) => g.values[i]?.[0] ?? "";
+  const bump = (t: Record<string, number>, key: string, n: number) => (t[key] = (t[key] ?? 0) + n);
+  // Tallies groups into nested records: by(r, i, j) maps value i to value j to a count.
+  const by = (r: GroupCounts, i: number, j: number) => {
+    const out = new Map<string, Record<string, number>>();
+    for (const g of groups(r)) {
+      const key = value(g, i);
       let t = out.get(key);
-      if (!t) out.set(key, (t = { n: 0, a: {}, b: {} }));
-      t.n += g.count;
-      const a = g.values[1]?.[0] ?? "";
-      const b = g.values[2]?.[0] ?? "";
-      t.a[a] = (t.a[a] ?? 0) + g.count;
-      t.b[b] = (t.b[b] ?? 0) + g.count;
+      if (!t) out.set(key, (t = {}));
+      bump(t, value(g, j), g.count);
     }
     return out;
   };
-  const conceptCounts = tally(byConcept);
-  const sourceCounts = tally(bySource);
-  const sourceAreas = new Map<string, Record<string, number>>();
-  const sourceHomes = new Map<string, Record<string, number>>();
-  for (const g of bySourceArea.groups) {
-    if (!core.inProduct(g, product)) continue;
-    const src = g.values[2]?.[0] ?? "";
-    let per = sourceAreas.get(src);
-    if (!per) sourceAreas.set(src, (per = {}));
-    let homes = sourceHomes.get(src);
-    if (!homes) sourceHomes.set(src, (homes = {}));
-    const m = member(g.values[0] ?? [], g.values[1] ?? []);
-    for (const a of m.areas) per[a] = (per[a] ?? 0) + g.count;
-    if (m.home) homes[m.home] = (homes[m.home] ?? 0) + g.count;
-  }
-  // Whole-scope kind and confidence totals: each record sits in one membership group per value.
-  const sum = (r: GroupCounts | undefined) => {
-    const out: Record<string, number> = {};
-    for (const g of r?.groups ?? []) {
-      if (!core.inProduct(g, product)) continue;
-      const v = g.values[2]?.[0] ?? "";
-      out[v] = (out[v] ?? 0) + g.count;
-    }
-    return out;
-  };
-  // Per-area breakdowns from [memberConcepts, tags, a, b?] groups, counted for every area
-  // containing the record.
-  const perArea = <T>(
-    r: GroupCounts,
-    init: () => T,
-    add: (t: T, g: GroupCounts["groups"][number]) => void,
-  ) => {
-    const out = new Map<string, T>();
-    for (const g of r.groups) {
-      if (!core.inProduct(g, product)) continue;
-      for (const a of member(g.values[0] ?? [], g.values[1] ?? []).areas) {
-        let t = out.get(a);
-        if (!t) out.set(a, (t = init()));
-        add(t, g);
-      }
-    }
-    return out;
-  };
-  const kindConfidence = perArea<Record<string, Record<string, number>>>(
-    byKindConfidence,
-    () => ({}),
-    (t, g) => {
-      const k = g.values[2]?.[0] ?? "";
-      const c = g.values[3]?.[0] ?? "";
-      const row = (t[k] ??= {});
-      row[c] = (row[c] ?? 0) + g.count;
-    },
-  );
-  const weekly = (r: GroupCounts) =>
-    perArea<Record<string, number>>(
-      r,
-      () => ({}),
-      (t, g) => {
-        const w = g.values[2]?.[0] ?? "";
-        if (w) t[w] = (t[w] ?? 0) + g.count;
-      },
+  const total = (t: Record<string, number> | undefined) =>
+    Object.values(t ?? {}).reduce((n, c) => n + c, 0);
+  const conceptKinds = by(counts.byConcept, 0, 1);
+  const conceptConfidence = by(counts.byConcept, 0, 2);
+  const sourceClaims = by(counts.bySource, 0, 0);
+  const sourceKinds = by(counts.bySourceKind, 0, 1);
+  const sourceAreas = by(counts.bySourceArea, 0, 1);
+  const sourceHomes = by(counts.bySourceHome, 0, 1);
+  const decisionWeeks = by(counts.decisionWeeks, 0, 1);
+  const weeks = by(counts.weeks, 0, 1);
+  const homeWeeks = by(counts.homeWeeks, 0, 1);
+  const openRisks = openBy(groups(counts.riskStatus));
+  const dated = (t: Record<string, number> | undefined) =>
+    Object.fromEntries(
+      Object.entries(t ?? {})
+        .filter(([w]) => w)
+        .sort(),
     );
-  const allWeeks = weekly(byWeek);
-  const homes = new Map<string, { n: number; weeks: Record<string, number> }>();
-  for (const g of byWeek.groups) {
-    if (!core.inProduct(g, product)) continue;
-    const home = member(g.values[0] ?? [], g.values[1] ?? []).home;
-    if (!home) continue;
-    let h = homes.get(home);
-    if (!h) homes.set(home, (h = { n: 0, weeks: {} }));
-    h.n += g.count;
-    const w = g.values[2]?.[0] ?? "";
-    if (w) h.weeks[w] = (h.weeks[w] ?? 0) + g.count;
-  }
-  const weeks = perArea<Record<string, number>>(
-    decisionWeeks,
-    () => ({}),
-    (t, g) => {
-      const w = g.values[2]?.[0] ?? "";
-      if (w) t[w] = (t[w] ?? 0) + g.count;
-    },
-  );
+  const filed = (t: Record<string, number> | undefined) => {
+    const out = { ...t };
+    delete out[""];
+    return out;
+  };
   const sourceOf = (s: { kbId: string | null; path: string }) =>
-    s.kbId && sourceCounts.has(s.kbId) ? s.kbId : stem(s.path);
-  const { sources, complete } = await readSources();
+    s.kbId && sourceClaims.has(s.kbId) ? s.kbId : stem(s.path);
   return {
     areas: outline.areas.map((a: AreaStats) => ({
       ...a,
-      kindConfidence: kindConfidence.get(a.path) ?? {},
-      decisionWeeks: Object.fromEntries(Object.entries(weeks.get(a.path) ?? {}).sort()),
-      weeks: Object.fromEntries(Object.entries(allWeeks.get(a.path) ?? {}).sort()),
-      home: homes.get(a.path)?.n ?? 0,
-      homeWeeks: Object.fromEntries(Object.entries(homes.get(a.path)?.weeks ?? {}).sort()),
+      risks: openRisks.get(a.path) ?? 0,
+      decisionWeeks: dated(decisionWeeks.get(a.path)),
+      weeks: dated(weeks.get(a.path)),
+      home: total(homeWeeks.get(a.path)),
+      homeWeeks: dated(homeWeeks.get(a.path)),
     })),
     roots: outline.roots,
     total: outline.total,
     unfiled: outline.unfiled,
-    truncated: [
-      ...outline.truncated,
-      ...Object.entries({
-        byConcept,
-        bySource,
-        bySourceArea,
-        products,
-        byKindConfidence,
-        decisionWeeks,
-        byWeek,
-      })
-        .filter(([, r]) => r.truncated)
-        .map(([k]) => k),
-    ],
-    kinds: sum(counts.byKind),
-    confidence: sum(counts.byConfidence),
-    products: products.groups
+    truncated: outline.truncated,
+    kinds: outline.kinds,
+    confidence: outline.confidence,
+    products: counts.products.groups
       .map((g) => g.values[0]?.[0] ?? "")
       .filter(Boolean)
       .sort(),
     product,
     concepts: first.concept.map((c) => ({
       ...c,
-      members: conceptCounts.get(c.path)?.n ?? 0,
-      kinds: conceptCounts.get(c.path)?.a ?? {},
-      confidence: conceptCounts.get(c.path)?.b ?? {},
+      members: total(conceptKinds.get(c.path)),
+      kinds: conceptKinds.get(c.path) ?? {},
+      confidence: conceptConfidence.get(c.path) ?? {},
       areas: [...member([c.path], []).areas].sort(
         (a, b) => tree.depth.get(b) - tree.depth.get(a) || (a < b ? -1 : 1),
       ),
     })),
-    sources: sources.map((s) => ({
-      ...s,
-      claims: sourceCounts.get(sourceOf(s))?.n ?? 0,
-      kinds: sourceCounts.get(sourceOf(s))?.a ?? {},
-      areas: sourceAreas.get(sourceOf(s)) ?? {},
-      homes: sourceHomes.get(sourceOf(s)) ?? {},
-    })),
+    sources: sources.map((s) => {
+      const key = sourceOf(s);
+      return {
+        ...s,
+        claims: total(sourceClaims.get(key)),
+        kinds: sourceKinds.get(key) ?? {},
+        areas: filed(sourceAreas.get(key)),
+        homes: filed(sourceHomes.get(key)),
+      };
+    }),
     sourcesComplete: complete,
     layout: core.layoutSeeds(tree),
     empty: areas.length === 0,

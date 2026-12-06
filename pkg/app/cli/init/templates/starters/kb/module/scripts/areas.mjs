@@ -32,8 +32,9 @@ const RESTRICTED = new Set(core.RESTRICTED);
 
 /** A GraphQL client over `rzm ontology query`, returning `data` or throwing its errors. */
 export function rzmQuery(root, rzm = process.env.RZM || 'rzm') {
-  return async (query) => {
-    const r = spawnSync(rzm, ['ontology', 'query', '--query', query], { cwd: root, encoding: 'utf8', maxBuffer: 256 << 20 });
+  return async (query, variables) => {
+    const args = ['ontology', 'query', '--query', query, ...(variables ? ['--variables-json', JSON.stringify(variables)] : [])];
+    const r = spawnSync(rzm, args, { cwd: root, encoding: 'utf8', maxBuffer: 256 << 20 });
     if (r.error) throw new Error(`could not run ${rzm}: ${r.error.message}`);
     let payload;
     try { payload = JSON.parse(r.stdout); } catch { throw new Error(`rzm ontology query exited ${r.status}: ${(r.stderr || r.stdout).trim().split('\n')[0]}`); }

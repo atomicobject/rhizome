@@ -27,7 +27,35 @@ var kbGroupCountQueries = map[string]string{
 	"kind_confidence":     `{ groupCounts(type: "Assertion", by: [{field: "kind"}, {field: "confidence"}]) { total truncated groups { values count } } }`,
 	"concepts_tags_set":   `{ groupCounts(type: "Assertion", by: [{field: "memberConcepts", mode: SET}, {field: "tags", mode: SET}], first: 10000) { total truncated groups { values count } } }`,
 	"month_tags_filtered": `{ groupCounts(type: "Assertion", by: [{field: "createdAt", bucket: MONTH}, {field: "tags"}], filters: [{field: "kind", op: in, values: ["risk", "decision"]}]) { total truncated groups { values count } } }`,
+	"area_pairs":          `{ groupCounts(type: "Assertion", by: [` + kbAreaKey + `, ` + kbAreaKey + `], first: 10000) { total truncated groups { values count } } }`,
+	// outline_batch is the shape the kb outline sends: many roots over the
+	// same records, sharing one request's index reads.
+	"outline_batch": `{
+		pairs: groupCounts(type: "Assertion", by: [` + kbAreaKey + `, ` + kbAreaKey + `], first: 10000) { total truncated groups { values count } }
+		kc: groupCounts(type: "Assertion", by: [` + kbAreaKey + `, {field: "kind"}, {field: "confidence"}], first: 10000) { truncated groups { values count } }
+		months: groupCounts(type: "Assertion", by: [` + kbAreaKey + `, {field: "createdAt", bucket: MONTH}], first: 10000) { truncated groups { values count } }
+		weeks: groupCounts(type: "Assertion", by: [` + kbAreaKey + `, {field: "createdAt", bucket: WEEK}], filters: [{field: "kind", value: "decision"}], first: 10000) { truncated groups { values count } }
+		concepts: groupCounts(type: "Assertion", by: [{field: "memberConcepts"}, {field: "kind"}], first: 10000) { truncated groups { values count } }
+		topics: groupCounts(type: "Assertion", by: [` + kbAreaKey + `], distinct: {field: "tags"}, first: 10000) { truncated groups { values count distinct } }
+		homes: groupCounts(type: "Assertion", by: [` + strings.TrimSuffix(kbAreaKey, "}") + `, firstClass: true}` + `, {field: "createdAt", bucket: WEEK}], first: 10000) { truncated groups { values count } }
+		scoped: groupCounts(type: "Assertion", by: [` + kbAreaKey + `, {field: "kind", classes: [{label: "flagged", values: ["risk", "decision"]}], required: true}], first: 10000) { total truncated groups { values count } }
+	}`,
 }
+
+// kbAreaKey folds concepts and domain tags into eight areas, the way the kb
+// outline passes its area tree as classes.
+var kbAreaKey = func() string {
+	var classes []string
+	for a := range 8 {
+		var values []string
+		for c := a; c < 200; c += 8 {
+			values = append(values, fmt.Sprintf("%q", fmt.Sprintf("concepts/c-%04d.md", c)))
+		}
+		values = append(values, fmt.Sprintf("%q", fmt.Sprintf("domain/d%d", a)))
+		classes = append(classes, fmt.Sprintf(`{label: "area-%d", values: [%s]}`, a, strings.Join(values, ", ")))
+	}
+	return `{field: "memberConcepts", also: ["tags"], classes: [` + strings.Join(classes, ", ") + `]}`
+}()
 
 // buildKBGroupCountsEnv indexes n Assertion notes, n/250 concepts, and the
 // real kb starter ontology. Kinds, confidences, domain tags, and concept
@@ -71,7 +99,7 @@ func buildKBGroupCountsEnv(tb testing.TB, n int) *queryTestEnv {
 		case 2, 3, 4, 5, 6, 7, 8, 9, 10:
 			fmt.Fprintf(&body, "About [[concepts/c-%04d]].\n", i%concepts)
 		}
-		created := start.Add(time.Duration(i) * 18 * 30 * 24 * time.Hour / time.Duration(n))
+		created := start.Add(time.Duration(i) * (18 * 30 * 24 * time.Hour / time.Duration(n)))
 		write(fmt.Sprintf("assertions/a-%06d.md", i), fmt.Sprintf("---\nid: a-%06d\nheadline: Claim %d\nkind: %s\nconfidence: %s\ncreatedAt: %s\ntags: [domain/d%d, topic/t%d]\n---\n%s",
 			i, i, kinds[i%len(kinds)], confidences[(i/5)%len(confidences)], created.Format(time.RFC3339), i%8, i%13, body.String()))
 	}
@@ -128,6 +156,43 @@ func TestGroupCountsKBAssertions(t *testing.T) {
 	require.Contains(t, errs[0].Message, "filters [createdAt gt] cannot be evaluated from the index")
 }
 
+// The request memo evaluates datetime range filters from one read of the
+// field's values; each must match the store's own range SQL exactly.
+func TestGroupReadsDateTimeRangesMatchTheIndex(t *testing.T) {
+	n := 200
+	env := buildKBGroupCountsEnv(t, n)
+	ctx := context.Background()
+	start := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
+	canonical := func(at time.Time) string { return at.UTC().Format("2006-01-02T15:04:05.000000000Z") }
+	// a-000100's own instant (so gt and gte differ), one between records, and both ends.
+	step := 18 * 30 * 24 * time.Hour / time.Duration(n)
+	bounds := []string{
+		canonical(start.Add(100 * step)),
+		canonical(start.Add(100*step + time.Minute)),
+		canonical(start.Add(-time.Hour)),
+		"9999-12-31T00:00:00.000000000Z",
+	}
+	kind := readmodel.FieldPredicate{FieldName: "kind", Op: readmodel.FieldOpEq, Values: []readmodel.FieldValueRow{{ValueKind: "string", ValueText: "risk", ValueNorm: "risk"}}}
+	reads := newGroupReads()
+	for _, op := range []readmodel.FieldOperator{readmodel.FieldOpGT, readmodel.FieldOpGTE, readmodel.FieldOpLT, readmodel.FieldOpLTE} {
+		for _, bound := range bounds {
+			for _, extra := range [][]readmodel.FieldPredicate{nil, {kind}} {
+				plan := readmodel.NodeQueryPlan{TypeNames: []string{"Assertion"}, Predicates: append([]readmodel.FieldPredicate{{
+					FieldName: "createdTime", Op: op, Values: []readmodel.FieldValueRow{{ValueKind: "datetime", ValueDateTime: &bound}},
+				}}, extra...)}
+				want, _, err := env.store.OntologyGroupNodes(ctx, plan)
+				require.NoError(t, err)
+				got, _, err := reads.nodes(ctx, env.store, plan)
+				require.NoError(t, err)
+				require.ElementsMatch(t, want, got, "%s %s with %d more", op, bound, len(extra))
+				if bound == bounds[0] && op == readmodel.FieldOpGT {
+					require.Equal(t, map[int]int{0: n - 101, 1: (n - 101 + 4) / 5}[len(extra)], len(got), "a-000101 onward, every fifth a risk")
+				}
+			}
+		}
+	}
+}
+
 var kbGroupCountsBench struct {
 	once sync.Once
 	env  *queryTestEnv
@@ -149,15 +214,17 @@ func BenchmarkGroupCountsKB(b *testing.B) {
 		b.Logf("indexed %d assertions in %s", n, time.Since(started).Round(time.Second))
 	})
 	env := kbGroupCountsBench.env
-	for _, name := range []string{"kind_confidence", "concepts_tags_set", "month_tags_filtered"} {
+	for _, name := range []string{"kind_confidence", "concepts_tags_set", "month_tags_filtered", "area_pairs", "outline_batch"} {
 		b.Run(name, func(b *testing.B) {
 			prepared, errs := Prepare(env.execSchema, kbGroupCountQueries[name])
 			require.Empty(b, errs)
 			deps := env.deps(nil)
 			result := Execute(context.Background(), deps, env.schema, prepared)
 			require.Empty(b, result.Errors)
-			counts := result.Data["groupCounts"].(map[string]any)
-			b.Logf("%s: total %d, %d groups, truncated %v", name, counts["total"], len(counts["groups"].([]any)), counts["truncated"])
+			for alias, value := range result.Data {
+				counts := value.(map[string]any)
+				b.Logf("%s %s: total %v, %d groups, truncated %v", name, alias, counts["total"], len(counts["groups"].([]any)), counts["truncated"])
+			}
 			b.ResetTimer()
 			for b.Loop() {
 				if result := Execute(context.Background(), deps, env.schema, prepared); len(result.Errors) > 0 {
