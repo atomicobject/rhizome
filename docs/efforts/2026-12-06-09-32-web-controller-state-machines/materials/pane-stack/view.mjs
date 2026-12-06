@@ -1,13 +1,15 @@
 export const title = "Note tab pane stack (usePaneStack + NoteTab)";
 const panesOf = (v) => Object.values(v.stack).map((id) => v.pane[id]);
-const crumb = (p, i) =>
-  p.t === "none"
-    ? i === 0 ? "deleted note" : "deleted"
-    : p.t === "N" ? (i === 0 ? "Note" : "Note again") : `#${p.t}`;
+const crumb = (p, i) => {
+  const name = p.t === "none" ? "" : p.t === "N" ? (i === 0 ? "Note" : "Note again") : `#${p.t}`;
+  // The old code cleared a deleted pane's target; the fixed machine keeps it.
+  if (p.e !== "deleted") return name;
+  return name ? `${name} deleted` : i === 0 ? "deleted note" : "deleted";
+};
 export const state = (v) => {
   const panes = panesOf(v);
   const top = panes[panes.length - 1];
-  // Under a deleted root the tab ignores the URL, so the top pane's read status is not split out.
+  // Under a deleted root the tab opens no new pane, so the top pane's read status is not split out.
   const rootGone = panes[0].e === "deleted" && panes.length > 1;
   const pending = !rootGone && top.e !== "deleted" && (top.l || top.e === "failed");
   return panes.map(crumb).join(" › ") + (pending ? " (loading or failed)" : "");
@@ -23,6 +25,7 @@ const names = {
   IndexAdvances: "the index advances",
   IndexRetries: "the index retries a failed pane",
   SessionChanges: "the edit session changes",
+  NodeMoves: "the node moves to another file",
 };
 export const step = (action, from, to) => {
   if (action === "UrlChanges") return to.url === "N" ? "you go back to the bare note" : `you go to #${to.url}`;

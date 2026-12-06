@@ -1,0 +1,163 @@
+---
+title: "Note tab pane stack (usePaneStack + NoteTab)"
+---
+stateDiagram-v2
+  s0: Note (loading or failed)
+  s1: Note
+  s2: Note deleted
+  s3: Note #8250; #35;S (loading or failed)
+  s4: Note #8250; #35;T (loading or failed)
+  s5: Note #8250; #35;S
+  s6: Note deleted #8250; #35;S
+  s7: Note #8250; #35;T
+  s8: Note deleted #8250; #35;T
+  s9: Note #8250; #35;S deleted
+  s10: Note #8250; #35;T deleted
+  s11: Note #8250; #35;T #8250; #35;S (loading or failed)
+  s12: Note deleted #8250; #35;S deleted
+  s13: Note #8250; #35;S #8250; #35;T (loading or failed)
+  s14: Note deleted #8250; #35;T deleted
+  s15: Note #8250; #35;T #8250; #35;S
+  s16: Note #8250; #35;T deleted #8250; #35;S (loading or failed)
+  s17: Note deleted #8250; #35;T #8250; #35;S
+  s18: Note #8250; #35;S #8250; #35;T
+  s19: Note #8250; #35;S deleted #8250; #35;T (loading or failed)
+  s20: Note deleted #8250; #35;S #8250; #35;T
+  s21: Note #8250; #35;T #8250; #35;S deleted
+  s22: Note #8250; #35;T deleted #8250; #35;S
+  s23: Note deleted #8250; #35;T deleted #8250; #35;S
+  s24: Note #8250; #35;S #8250; #35;T deleted
+  s25: Note #8250; #35;S deleted #8250; #35;T
+  s26: Note deleted #8250; #35;S deleted #8250; #35;T
+  s27: Note #8250; #35;T deleted #8250; #35;S deleted
+  s28: Note deleted #8250; #35;T #8250; #35;S deleted
+  s29: Note #8250; #35;S deleted #8250; #35;T deleted
+  s30: Note deleted #8250; #35;S #8250; #35;T deleted
+  s31: Note deleted #8250; #35;T deleted #8250; #35;S deleted
+  s32: Note deleted #8250; #35;S deleted #8250; #35;T deleted
+  [*] --> s0
+  s0 --> s1: the read returns
+  s1 --> s2: the node is deleted on disk
+  s1 --> s3: the tab opens #35;S from the URL
+  s1 --> s4: the tab opens #35;T from the URL
+  s2 --> s0: you press Retry
+  s3 --> s5: the read returns
+  s3 --> s6: the node is deleted on disk
+  s4 --> s7: the read returns
+  s4 --> s8: the node is deleted on disk
+  s3 --> s1: the tab closes panes to match the URL
+  s4 --> s1: the tab closes panes to match the URL
+  s5 --> s9: the node is deleted on disk
+  s5 --> s6: the node is deleted on disk
+  s7 --> s10: the node is deleted on disk
+  s7 --> s8: the node is deleted on disk
+  s5 --> s1: the tab closes panes to match the URL
+  s7 --> s1: the tab closes panes to match the URL
+  s6 --> s2: the tab closes panes to match the URL
+  s8 --> s2: the tab closes panes to match the URL
+  s9 --> s3: you press Retry
+  s9 --> s12: the node is deleted on disk
+  s7 --> s11: the tab opens #35;S from the URL
+  s4 --> s11: the tab opens #35;S from the URL
+  s6 --> s12: the node is deleted on disk
+  s5 --> s13: the tab opens #35;T from the URL
+  s3 --> s13: the tab opens #35;T from the URL
+  s10 --> s4: you press Retry
+  s10 --> s14: the node is deleted on disk
+  s8 --> s14: the node is deleted on disk
+  s9 --> s1: the tab closes panes to match the URL
+  s10 --> s1: the tab closes panes to match the URL
+  s11 --> s15: the read returns
+  s11 --> s16: the node is deleted on disk
+  s11 --> s17: the node is deleted on disk
+  s10 --> s16: the tab opens #35;S from the URL
+  s12 --> s6: you press Retry
+  s13 --> s18: the read returns
+  s13 --> s19: the node is deleted on disk
+  s13 --> s20: the node is deleted on disk
+  s9 --> s19: the tab opens #35;T from the URL
+  s14 --> s8: you press Retry
+  s13 --> s1: the tab closes panes to match the URL
+  s11 --> s1: the tab closes panes to match the URL
+  s12 --> s2: the tab closes panes to match the URL
+  s14 --> s2: the tab closes panes to match the URL
+  s13 --> s5: the tab closes panes to match the URL
+  s13 --> s3: the tab closes panes to match the URL
+  s15 --> s21: the node is deleted on disk
+  s15 --> s22: the node is deleted on disk
+  s15 --> s17: the node is deleted on disk
+  s16 --> s22: the read returns
+  s16 --> s23: the node is deleted on disk
+  s17 --> s23: the node is deleted on disk
+  s18 --> s24: the node is deleted on disk
+  s18 --> s25: the node is deleted on disk
+  s18 --> s20: the node is deleted on disk
+  s19 --> s25: the read returns
+  s19 --> s26: the node is deleted on disk
+  s11 --> s7: the tab closes panes to match the URL
+  s11 --> s4: the tab closes panes to match the URL
+  s20 --> s26: the node is deleted on disk
+  s18 --> s1: the tab closes panes to match the URL
+  s19 --> s1: the tab closes panes to match the URL
+  s15 --> s1: the tab closes panes to match the URL
+  s16 --> s1: the tab closes panes to match the URL
+  s20 --> s2: the tab closes panes to match the URL
+  s17 --> s2: the tab closes panes to match the URL
+  s18 --> s5: the tab closes panes to match the URL
+  s19 --> s9: the tab closes panes to match the URL
+  s18 --> s3: the tab closes panes to match the URL
+  s21 --> s11: you press Retry
+  s21 --> s27: the node is deleted on disk
+  s21 --> s28: the node is deleted on disk
+  s22 --> s27: the node is deleted on disk
+  s22 --> s23: the node is deleted on disk
+  s20 --> s6: the tab closes panes to match the URL
+  s17 --> s28: the node is deleted on disk
+  s24 --> s13: you press Retry
+  s24 --> s29: the node is deleted on disk
+  s24 --> s30: the node is deleted on disk
+  s25 --> s29: the node is deleted on disk
+  s25 --> s26: the node is deleted on disk
+  s15 --> s7: the tab closes panes to match the URL
+  s16 --> s10: the tab closes panes to match the URL
+  s15 --> s4: the tab closes panes to match the URL
+  s20 --> s30: the node is deleted on disk
+  s17 --> s8: the tab closes panes to match the URL
+  s24 --> s1: the tab closes panes to match the URL
+  s25 --> s1: the tab closes panes to match the URL
+  s21 --> s1: the tab closes panes to match the URL
+  s22 --> s1: the tab closes panes to match the URL
+  s26 --> s2: the tab closes panes to match the URL
+  s23 --> s2: the tab closes panes to match the URL
+  s24 --> s5: the tab closes panes to match the URL
+  s25 --> s9: the tab closes panes to match the URL
+  s24 --> s3: the tab closes panes to match the URL
+  s27 --> s16: you press Retry
+  s27 --> s31: the node is deleted on disk
+  s26 --> s12: the tab closes panes to match the URL
+  s28 --> s17: you press Retry
+  s28 --> s31: the node is deleted on disk
+  s23 --> s31: the node is deleted on disk
+  s29 --> s19: you press Retry
+  s29 --> s32: the node is deleted on disk
+  s21 --> s7: the tab closes panes to match the URL
+  s22 --> s10: the tab closes panes to match the URL
+  s21 --> s4: the tab closes panes to match the URL
+  s30 --> s20: you press Retry
+  s30 --> s32: the node is deleted on disk
+  s26 --> s32: the node is deleted on disk
+  s23 --> s14: the tab closes panes to match the URL
+  s29 --> s1: the tab closes panes to match the URL
+  s27 --> s1: the tab closes panes to match the URL
+  s30 --> s2: the tab closes panes to match the URL
+  s28 --> s2: the tab closes panes to match the URL
+  s29 --> s9: the tab closes panes to match the URL
+  s30 --> s6: the tab closes panes to match the URL
+  s31 --> s23: you press Retry
+  s27 --> s10: the tab closes panes to match the URL
+  s32 --> s26: you press Retry
+  s28 --> s8: the tab closes panes to match the URL
+  s32 --> s2: the tab closes panes to match the URL
+  s31 --> s2: the tab closes panes to match the URL
+  s32 --> s12: the tab closes panes to match the URL
+  s31 --> s14: the tab closes panes to match the URL

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import type { EditReadLifecycle } from "../staging/stagedQuery";
 
 import { publicWorkspaceRef } from "../api/client";
@@ -16,7 +16,6 @@ import type {
 import type { NoteTabContext } from "./noteTabContext";
 import { readableTitle } from "../lib/labels";
 import { publicTypeName } from "../lib/typeNames";
-import { canonicalNodeRefKey, nodeRefMatches } from "./nodeRef";
 import { noteTabID } from "./noteTabIdentity";
 import { NodePresentationHost } from "./NodePresentationHost";
 import { ViewSelector } from "../views/ViewSelector";
@@ -113,13 +112,6 @@ export const NoteTab = memo(function NoteTab({
     [onSelectIssues, openIssues, tab.path],
   );
 
-  const { paneStack, openRootPane, focusOrPushNodeFromIndex, closePaneAt, loadPane } = usePaneStack(
-    editSession,
-    savedWorkspaces,
-  );
-
-  const openedRef = useRef(false);
-  const lastRequestedRef = useRef<string | null>(null);
   const fragment = active ? anchor : (tab.fragment ?? null);
   const issueTarget = useMemo(() => parseIssueTarget(fragment), [fragment]);
 
@@ -157,59 +149,30 @@ export const NoteTab = memo(function NoteTab({
     targetFragment,
   ]);
 
-  const requestedIdentity = requestedNodeRef
-    ? `${requestedTarget}|${canonicalNodeRefKey(requestedNodeRef)}`
-    : requestedTarget;
+  // The pane the URL names; null for the bare note.
+  const urlTarget =
+    !fragment && (!requestedNodeRef || requestedNodeRef.kind === "NOTE")
+      ? null
+      : requestedNodeRef || requestedTarget;
+
+  // The stack follows the URL the tab names now, after every render that
+  // changes it or the stack, once the root can take it.
+  const { paneStack, openRootPane, closePaneAt, retryPane } = usePaneStack(
+    editSession,
+    savedWorkspaces,
+    urlTarget,
+  );
 
   const [issueFallback, setIssueFallback] = useState(false);
   const rootWorkspace = paneStack[0]?.workspace;
 
   useEffect(() => {
-    if (!active || openedRef.current) return;
-    openedRef.current = true;
+    if (!active) return;
     // A string target splits at `#`; a path that holds one opens by reference.
     void openRootPane(tab.path.includes("#") ? { notePath: tab.path, kind: "NOTE" } : tab.path);
   }, [active, openRootPane, tab.path]);
 
   useEffect(() => setIssueFallback(false), [issueTarget]);
-
-  useEffect(() => {
-    if (!paneStack[0]?.workspace || lastRequestedRef.current === requestedIdentity) return;
-    lastRequestedRef.current = requestedIdentity;
-
-    if (
-      (!fragment && (!requestedNodeRef || requestedNodeRef.kind === "NOTE")) ||
-      rootWorkspace?.content.format === "html"
-    ) {
-      if (paneStack.length > 1) closePaneAt(1);
-
-      return;
-    }
-
-    const existing = paneStack.findIndex((pane) =>
-      requestedNodeRef
-        ? nodeRefMatches(requestedNodeRef, pane.resolvedRef)
-        : pane.requestedRef === requestedTarget ||
-          (pane.resolvedRef && publicWorkspaceRef(pane.resolvedRef) === requestedTarget),
-    );
-
-    if (existing >= 0) {
-      if (existing < paneStack.length - 1) closePaneAt(existing + 1);
-
-      return;
-    }
-
-    focusOrPushNodeFromIndex(paneStack.length - 1, requestedNodeRef || requestedTarget);
-  }, [
-    closePaneAt,
-    focusOrPushNodeFromIndex,
-    fragment,
-    paneStack,
-    requestedTarget,
-    requestedIdentity,
-    requestedNodeRef,
-    rootWorkspace?.content.format,
-  ]);
 
   const rootTitle =
     rootWorkspace?.node.ref.kind === "NOTE" ? rootWorkspace.content?.title : undefined;
@@ -387,9 +350,7 @@ export const NoteTab = memo(function NoteTab({
         bodyResident={bodyResident || rootWorkspace?.content.format === "html"}
         loading={current.loading}
         error={current.error}
-        onRetry={() =>
-          void loadPane(current.id, current.resolvedRef || current.requestedRef || tab.path)
-        }
+        onRetry={() => retryPane(current.id)}
         workspace={current.workspace}
         editSession={editSession}
         editing={editing}
@@ -465,9 +426,7 @@ export const NoteTab = memo(function NoteTab({
                   type="button"
                   onClick={() =>
                     onOpen(
-                      pane.resolvedRef
-                        ? publicWorkspaceRef(pane.resolvedRef)
-                        : pane.requestedRef || tab.path,
+                      pane.resolvedRef ? publicWorkspaceRef(pane.resolvedRef) : pane.requestedRef,
                       "activate",
                     )
                   }
