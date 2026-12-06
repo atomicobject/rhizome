@@ -1,0 +1,20 @@
+---
+title: "Notes tabs while the vault name loads (state machine)"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Waiting
+    lg1: Loaded
+  }
+  class lg0 blue
+  class lg1 teal
+  s0: Vault loading
+  s1: Loaded
+  s2: Vault loading, a tab left
+  [*] --> s0
+  s0 --> s1: the vault name arrives
+  s0 --> s2: you close a tab or you click the Home tab or you open a view
+  s2 --> s1: the vault name arrives
+  class s0 blue
+  class s1 teal
+  class s2 blue

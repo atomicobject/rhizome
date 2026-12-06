@@ -10,11 +10,18 @@
 \* (note effect opens the note, view/search effect replaces the page, Home
 \* effect drops the page). Effects commit unflagged: commitTabs(next) without
 \* userInteraction. Commands open/openView/openSearch/close commit flagged.
+\*
+\* Fixed = FALSE models that hook. Fixed = TRUE models noteTabsMachine.ts:
+\* while the vault name is unknown (before the first load or after a drop)
+\* every removal is recorded whatever caused it, and every load merges the
+\* tabs on screen with the stored ones that were not removed. Under a note,
+\* the page on screen wins over a stored one.
 EXTENDS FiniteSets
 
 CONSTANTS
     VaultCanDrop,          \* the hook's vaultName -> null branch after hydration
-    UrlChangesBeforeLoad   \* Back/Forward or other surfaces may move the URL before the vault loads
+    UrlChangesBeforeLoad,  \* Back/Forward or other surfaces may move the URL before the vault loads
+    Fixed                  \* FALSE: the old useNoteTabs; TRUE: noteTabsMachine.ts
 
 Note == "a"
 Pages == {"p", "q"}
@@ -28,8 +35,8 @@ VARIABLES
     url,      \* Home, Note, or a page: what the address bar shows
     phase,    \* "loading" (vaultName null, never hydrated), "loaded", "dropped" (null after hydration)
     stored,   \* sessionStorage tabs for the vault
-    touched,  \* preHydrationInteractionRef
-    tomb,     \* preHydrationClosedPaths/TabIDs/SearchIdentities refs
+    touched,  \* preHydrationInteractionRef (always FALSE when Fixed: the machine has no such flag)
+    tomb,     \* preHydrationClosedPaths/TabIDs/SearchIdentities refs; when Fixed, the waiting vault's closed set
     gone,     \* ghost: tabs the user saw leave while the vault was not loaded, not reopened since
     lost,     \* ghost: tabs on screen that the last vault load removed
     revived   \* ghost: tabs from `gone` that the last vault load brought back
@@ -50,13 +57,16 @@ PageAfter(pg, u) == IF u \in Pages THEN u ELSE IF u = Home THEN None ELSE pg
 
 \* One commit while the vault is not loaded, or a persisted commit once it is.
 \* flaggedGone: tabs a flagged (user command) commit removed; they get tombstones.
+\* When Fixed, every tab a commit removes while the name is unknown gets one.
 Commit(n, pg, u, flaggedGone, flagged) ==
     LET newOpen == OpenOf(n, pg) IN
     /\ note' = n
     /\ page' = pg
     /\ url' = u
-    /\ touched' = (touched \/ (flagged /\ phase = "loading"))
-    /\ tomb' = IF phase = "loading" THEN tomb \cup flaggedGone ELSE tomb
+    /\ touched' = (~Fixed /\ (touched \/ (flagged /\ phase = "loading")))
+    /\ tomb' = IF Fixed
+               THEN (IF phase = "loaded" THEN tomb ELSE tomb \cup (Open \ newOpen))
+               ELSE (IF phase = "loading" THEN tomb \cup flaggedGone ELSE tomb)
     /\ gone' = IF phase = "loaded" THEN {} ELSE (gone \cup (Open \ newOpen)) \ newOpen
     /\ stored' = IF phase = "loaded" THEN Saved(n, pg) ELSE stored
     /\ lost' = {}
@@ -118,15 +128,18 @@ TheURLChangesElsewhere ==
 
 \* The hydration effect: mergeInitialTabs after an early user command,
 \* else tabsForLocation(location, stored); then onePage(location).
+\* When Fixed: nameVault always merges (restoredTabs with the tabs on screen).
 Hydrate(fresh) ==
-    LET merge == fresh /\ touched
+    LET merge == Fixed \/ (fresh /\ touched)
         keep == StoredOpen \ tomb
         n == IF merge THEN note \/ Note \in keep ELSE stored.note \/ url = Note
         \* onePage: the URL's page; under a note, the LAST page in the list,
         \* and stored tabs come after the current ones.
+        \* When Fixed (pageUnderNote): the page on screen, else the stored one.
         storedPage == IF stored.page \in keep THEN stored.page ELSE None
         pg == IF url \in Pages THEN url
               ELSE IF url = Home THEN None
+              ELSE IF Fixed THEN (IF page # None THEN page ELSE storedPage)
               ELSE IF merge THEN (IF storedPage # None THEN storedPage ELSE page)
               ELSE stored.page
         newOpen == OpenOf(n, pg)
@@ -157,7 +170,7 @@ TheVaultGoesAway ==
     /\ revived' = {}
     /\ UNCHANGED <<url, stored, touched, tomb, gone>>
 
-\* vaultName returns: hasHydratedRef is already true, so no merge.
+\* vaultName returns: hasHydratedRef is already true, so no merge (unless Fixed).
 TheVaultComesBack ==
     /\ phase = "dropped"
     /\ Hydrate(FALSE)
