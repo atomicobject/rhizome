@@ -12,3 +12,5 @@ params:
   - { name: product, kind: string }
   # The board on screen: steps from the top board into areas, concepts and groups; empty is the top.
   - { name: board, kind: string, default: "" }
+  # Draw at most this many claims one by one; past it boards show grouped counts. Empty is 5,000.
+  - { name: dots, kind: string, default: "" }

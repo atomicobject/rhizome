@@ -13,6 +13,7 @@ import {
   kindLabel,
   plural,
   riskMatrix,
+  type Bin,
 } from "./model.ts";
 
 const SERIES = { statements: 1, intent: 2, risks: 3, other: 4 };
@@ -163,10 +164,10 @@ export function RiskMatrixLens({ area, product }: { area: AreaVM; product: strin
   );
 }
 
-/** Decisions per week or month over the area's own range; a month bin lists its first decisions. */
+/** Decisions per week or month over the area's own range; a bin lists its first decisions. */
 export function TimelineLens({ area, product }: { area: AreaVM; product: string }) {
   const t = decisionTimeline(area.stats);
-  const [month, setMonth] = useState<string | null>(null);
+  const [bin, setBin] = useState<Bin | null>(null);
   const decisions = t?.series === "decisions";
 
   return (
@@ -199,13 +200,13 @@ export function TimelineLens({ area, product }: { area: AreaVM; product: string 
 
                 return (
                   <span role="listitem" key={b.key} className="kbb-bin">
-                    {decisions && b.month && b.count > 0 ? (
+                    {decisions && b.count > 0 ? (
                       <button
                         type="button"
                         title={label}
                         aria-label={label}
-                        aria-pressed={month === b.month}
-                        onClick={() => setMonth(month === b.month ? null : b.month)}
+                        aria-pressed={bin?.key === b.key}
+                        onClick={() => setBin(bin?.key === b.key ? null : b)}
                       >
                         {bar}
                       </button>
@@ -218,10 +219,20 @@ export function TimelineLens({ area, product }: { area: AreaVM; product: string 
                 );
               })}
             </div>
-            {month && (
+            {bin && (
               <div className="kbb-drill">
-                <p className="kbb-drill-head">Decisions in {month}</p>
-                <TopClaims scope={scoped({ areaId: area.id, kind: "decision", month }, product)} />
+                <p className="kbb-drill-head">
+                  Decisions {t.unit === "week" ? `in the week of ${bin.label}` : `in ${bin.label}`}
+                </p>
+                <TopClaims
+                  key={bin.key}
+                  scope={scoped(
+                    t.unit === "week"
+                      ? { areaId: area.id, kind: "decision", week: bin.key }
+                      : { areaId: area.id, kind: "decision", month: bin.month ?? bin.key },
+                    product,
+                  )}
+                />
               </div>
             )}
           </>

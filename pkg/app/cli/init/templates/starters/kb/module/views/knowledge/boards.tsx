@@ -1,6 +1,7 @@
-// Boards (SPEC-0145 US7): zoom from a board of the KB's areas into an area's board, where its
-// sub-areas and concepts are cards and its claims show through typed lenses, then into a
-// concept's claims. Every board fits one screen; past that its cards fold into groups.
+// Boards (SPEC-0145 US7): a corkboard of the KB's areas on a pan-and-zoom canvas. Each area's
+// board holds its child areas and concepts in miniature, down to one chip per claim; connectors
+// join areas that share claims, and stickies carry their findings. Opening a board zooms into
+// it, where its claims, typed lenses and findings get the room, then into a concept's claims.
 import { useEffect } from "react";
 import {
   SectionBody,
@@ -9,9 +10,10 @@ import {
   useMarkReady,
   useViewParams,
 } from "@rhizome/kit";
-import { AreaHeader, ProductFilter } from "./area-tabs.tsx";
+import { AreaHeader, ProductFilter, useProductLabels } from "./area-tabs.tsx";
 import { BoardScreen } from "./boards/board.tsx";
-import { useVaultOutline } from "./vault/data.ts";
+import { productLabel } from "./lib/decisions.ts";
+import { DOT_CAP, useVaultOutline } from "./vault/data.ts";
 import "./knowledge.css";
 
 function NoAreas() {
@@ -32,32 +34,40 @@ export default function Boards() {
   const params = useViewParams();
   const product = String(params.product ?? "");
   const outline = useVaultOutline(product);
+  const labels = useProductLabels();
   const markReady = useMarkReady();
   useEffect(() => {
     if (outline.data) markReady();
   }, [outline.data, markReady]);
+  // `dots` caps the claims drawn one by one; past it boards show grouped counts.
+  const dots = Number.parseInt(String(params.dots ?? ""), 10);
+  const only = product || (outline.data?.products.length === 1 ? outline.data.products[0] : "");
 
   return (
     <main className="ak-page kbb-page">
-      <AreaHeader title="Boards">
-        Zoom from the areas of the knowledge base into their concepts and claims.
-      </AreaHeader>
+      <div className="kbb-bar">
+        <AreaHeader title="Boards" />
+        {outline.data && (
+          <ProductFilter
+            products={outline.data.products}
+            value={product}
+            onChange={(v) => setViewParams({ product: v || null })}
+          />
+        )}
+      </div>
       <SectionBody status={sectionStatus(outline)} what="the boards">
         {() =>
-          outline.data && (
-            <>
-              <ProductFilter
-                products={outline.data.products}
-                value={product}
-                onChange={(v) => setViewParams({ product: v || null })}
-              />
-              {outline.data.areas.length ? (
-                <BoardScreen outline={outline.data} path={String(params.board ?? "")} />
-              ) : (
-                <NoAreas />
-              )}
-            </>
-          )
+          outline.data &&
+          (outline.data.areas.length ? (
+            <BoardScreen
+              outline={outline.data}
+              path={String(params.board ?? "")}
+              title={only ? productLabel(labels, only) : "The knowledge base"}
+              cap={Number.isFinite(dots) && dots >= 0 ? dots : DOT_CAP}
+            />
+          ) : (
+            <NoAreas />
+          ))
         }
       </SectionBody>
     </main>
