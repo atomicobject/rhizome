@@ -21,6 +21,7 @@ import { NOTES_ROOT_PATH } from "./notesRoute";
 import type { OpenMode } from "./useNoteTabs";
 
 import { customViewHref, type OpenNodeOptions, type ViewContext } from "../views/context";
+import { setFullWindow } from "../views/fullWindow";
 import {
   readViewParams,
   viewParamsIdentity,
@@ -187,16 +188,19 @@ export function CustomViewFrame({
       if (request.kind === "params" && source === frameRef.current?.contentWindow)
         pushViewParams(declarations, request.patch);
 
+      // Chat attaches the context on screen, and full window gives the window
+      // to the view on screen, so neither is for a view in a hidden tab or one
+      // being replaced by a new address.
+      const offScreen =
+        source !== frameRef.current?.contentWindow || frameRef.current.closest("[hidden], [inert]");
+
+      if (request.kind === "full-window" && !offScreen) setFullWindow(request.full);
+
       if (!isServiceRequest(request)) return;
 
       const reply = (message: HostMessage) => {
         if (mountedViews().includes(source)) source.postMessage(message, window.location.origin);
       };
-
-      // Chat attaches the context on screen, so a view in a hidden tab, or one
-      // being replaced by a new address, would send with another page's.
-      const offScreen =
-        source !== frameRef.current?.contentWindow || frameRef.current.closest("[hidden], [inert]");
 
       if (request.kind === "chat" && offScreen) reply(offScreenChatResult(request.requestId));
       else runServiceRequest(request, { ...services, ...sessionRef.current }, reply);

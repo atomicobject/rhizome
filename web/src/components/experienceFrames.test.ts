@@ -17,6 +17,7 @@ import {
   OPEN_NOTE_MESSAGE,
   RESUME_MESSAGE,
   SEND_TO_CHAT_MESSAGE,
+  SET_FULL_WINDOW_MESSAGE,
   STAGE_OPS_MESSAGE,
   STAGE_RESULT_MESSAGE,
   SUSPEND_MESSAGE,
@@ -536,6 +537,37 @@ describe("ExperienceFrames", () => {
 
     chat("concept", concept, "c2");
     expect(frame("exp_kb")!.sent.at(-1)).toEqual({ type: CHAT_RESULT_MESSAGE, requestId: "c2" });
+  });
+
+  it("gives the window only to the page on screen, never to a panel", async () => {
+    window.history.replaceState({}, "", "/notes?view=kb.home");
+    onTestFinished(() => window.history.replaceState({}, "", "/"));
+    const { frames, from, lastLocation } = harness();
+    frames.show(showing(), null);
+    frames.show(panelShowing(), null);
+    await vi.advanceTimersByTimeAsync(0);
+    from("exp_kb", { type: FRAME_READY_MESSAGE });
+    from("exp_kb", { type: FRAME_READY_MESSAGE }, true);
+    const home = lastLocation("exp_kb").navigationId;
+    const panel = lastLocation("exp_kb", true).navigationId;
+
+    const ask = (tabId: string, navigationId: typeof home, full: boolean, inPanel = false) =>
+      from("exp_kb", { type: SET_FULL_WINDOW_MESSAGE, full, tabId, navigationId }, inPanel);
+
+    ask("panel", panel, true, true);
+    expect(window.location.search).toBe("?view=kb.home");
+
+    ask("home", home, true);
+    expect(window.location.search).toBe("?view=kb.home&full=1");
+
+    // The home page is current but hidden behind the concept tab.
+    frames.show(showing({ tabId: "concept", context: { kind: "group", group: "Other" } }), null);
+    await vi.advanceTimersByTimeAsync(0);
+    ask("home", home, false);
+    expect(window.location.search).toBe("?view=kb.home&full=1");
+
+    ask("concept", lastLocation("exp_kb").navigationId, false);
+    expect(window.location.search).toBe("?view=kb.home");
   });
 
   it("rebuilds repository frames after missed view changes, including suspended frames", async () => {

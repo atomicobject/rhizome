@@ -64,7 +64,7 @@ const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(naviga
 export const CHAT_SHORTCUT = IS_MAC ? "⌥⌘B" : "Ctrl+Alt+B";
 
 /** ⌥⌘B (Ctrl+Alt+B elsewhere). `code`, because Option changes the typed key on a Mac. */
-function isChatShortcut(event: KeyboardEvent): boolean {
+export function isChatShortcut(event: KeyboardEvent): boolean {
   if (event.shiftKey || event.isComposing || event.code !== "KeyB" || !event.altKey) return false;
 
   return IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
@@ -147,7 +147,7 @@ export function toggleChatPane() {
   else showChatPane();
 }
 
-function isPaneKey(event: KeyboardEvent): boolean {
+export function isPaneKey(event: KeyboardEvent): boolean {
   return (
     event.key === "]" &&
     !event.metaKey &&

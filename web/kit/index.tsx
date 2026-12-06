@@ -144,6 +144,8 @@ export { RelativeTime, sharedLabelPrefix, typeLabel } from "./format";
 
 export { SendToChatButton, type SendToChatButtonProps } from "./sendToChatButton";
 
+export { useFullWindow, type FullWindow } from "./fullWindow";
+
 export {
   citeTarget,
   type CiteTarget,
