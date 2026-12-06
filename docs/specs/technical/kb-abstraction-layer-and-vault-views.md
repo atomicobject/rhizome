@@ -169,10 +169,10 @@ This spec adds three things to the `kb` starter and one to the engine, following
 
 #### Acceptance Criteria
 
-- Up to the dot cap, each claim is drawn once, as a dot at its home: in a concept drawn in its deepest area (else its smallest concept), or in that area's "Other claims". Claims in no area sit in "Unfiled". A circle's size follows the dots inside it.
+- Up to the dot cap, each claim is drawn once, as a dot at its home: the concept of its that is drawn deepest (among those, the smallest), or with no concept the "Other claims" of the deepest area whose domain tags it carries. Claims in no area sit in "Unfiled". A circle's size follows the dots inside it.
 - Counting rule: a circle's figure on the canvas, the ribbon and the health legend count the claims drawn inside it, and say so. An area's or concept's headline figure in the panel is its member claims, shown beside the drawn count, and the claims it has drawn elsewhere ("265 drawn here · 397 member claims · 132 drawn elsewhere"). No two unlabelled figures describe the same circle.
 - A dot's health is open risk, contested, hypothesis, validated, or guess or unrated. A risk or question closed by its status (the shared open/closed rule) takes its confidence's health instead.
-- Past the cap, circles are areas, then concepts, then kind groups, sized by distinct member counts, and the key says the circles count member claims by kind.
+- Past the cap the same picture comes from grouped counts, with the same homes and the same figures. A dot is a batch of claims of one health: a full dot stands for a round number of claims, chosen so a scope draws about 2,500 dots at most, a smaller dot stands for the remainder, and the key gives the number. From the whole KB, an area too small to show the circles inside it holds all its claims as its own dots. Inside a top-level area, that area is drawn in full at a finer unit of its own, and an area or concept at or under the cap draws its claims one dot each.
 - Clicking zooms into a circle; the side panel shows the same summary, stats and badge as Atlas. Zooming in turns dots into whole labels, headlines and, for a focused claim, its full text with its source and contradicting claims. Header text comes from the data.
 
 ### US11 - Room to be immersive

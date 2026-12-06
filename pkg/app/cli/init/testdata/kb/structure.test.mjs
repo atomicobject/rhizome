@@ -13,23 +13,30 @@ import {
   TIERS,
   UNFILED,
   arcBoxes,
+  batchUnit,
   buildTree,
   claimBox,
   countLabel,
   displayHome,
   dotScope,
+  drawnClasses,
   drawnCount,
+  drawnHome,
+  drawnTallies,
+  drawnTree,
   extraConfidence,
   findNodes,
   frame,
   graftDots,
   healthOf,
-  homeConcept,
+  holdsDots,
   label,
   marks,
+  mergedAreas,
   pinchTarget,
   placePills,
   placeTexts,
+  shortTitle,
   tierOf,
   unsure,
 } from "../../templates/starters/kb/module/views/knowledge/structure/tree.ts";
@@ -56,6 +63,7 @@ const area = (
     members = 10,
     byKind = {},
     title = `Area ${id}`,
+    domains = [],
   } = {},
 ) => ({
   id,
@@ -64,7 +72,7 @@ const area = (
   depth,
   childIds,
   conceptIds: [],
-  domains: [],
+  domains,
   products: [],
   summary: null,
   summarizedAt: null,
@@ -93,6 +101,13 @@ const outline = (areas, concepts, unfiled = 0) => ({
   months: [],
   products: [],
   product: "",
+});
+
+const tally = (t = {}) => ({ risk: 0, contested: 0, hypothesis: 0, validated: 0, guess: 0, ...t });
+/** Past the cap: health tallies by where claims are drawn, and the claims a full dot stands for. */
+const batches = (byHome, unit = 1) => ({
+  tallies: new Map(Object.entries(byHome).map(([home, t]) => [home, tally(t)])),
+  unit,
 });
 
 const overlaps = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r - 1e-6;
@@ -158,11 +173,12 @@ test("a concept in several areas is drawn once, in its deepest area, ties to the
   assert.equal([...nodes.values()].filter((n) => n.concept?.id === "concepts/x.md").length, 1);
 });
 
-test("circles nest areas, concepts and kind groups, with an Unfiled circle", () => {
+test("circles nest areas and concepts, with an Unfiled circle, each holding its tally as batch dots", () => {
   const areas = [
     area("areas/a.md", { childIds: ["areas/a1.md"] }),
     area("areas/a1.md", { parentId: "areas/a.md", depth: 1 }),
-    area("areas/empty.md", { members: 4, byKind: { decision: 3, "": 1 } }),
+    area("areas/own.md", { members: 4 }),
+    area("areas/empty.md"),
   ];
   const { root, nodes } = buildTree(
     outline(
@@ -170,41 +186,53 @@ test("circles nest areas, concepts and kind groups, with an Unfiled circle", () 
       [concept("concepts/x.md", ["areas/a1.md"]), concept("concepts/loose.md", [])],
       7,
     ),
+    null,
+    batches(
+      {
+        "concepts/x.md": { risk: 2, validated: 3 },
+        "areas/own.md": { guess: 4 },
+        "": { hypothesis: 7 },
+      },
+      2,
+    ),
   );
-  // Largest first (members, or what a circle encloses), as the comp packs.
+  // Largest first, by the claims drawn inside (an empty circle stands in at four dots).
   assert.deepEqual(
     root.children.map((n) => n.id),
-    ["areas/a.md", UNFILED, "areas/empty.md"],
+    [UNFILED, "areas/empty.md", "areas/a.md", "areas/own.md"],
   );
   assert.deepEqual(
     nodes.get("areas/a.md").children.map((n) => n.id),
     ["areas/a1.md"],
   );
+  // A full dot for every two claims of a health, and a smaller one for the claim left over.
+  const x = nodes.get("concepts/x.md");
   assert.deepEqual(
-    nodes.get("concepts/x.md").children.map((n) => [n.title, n.count]),
+    x.children.map((n) => [n.kind, n.health, n.count]),
     [
-      ["Fact", 3],
-      ["Risk", 2],
+      ["batch", "risk", 2],
+      ["batch", "validated", 2],
+      ["batch", "validated", 1],
     ],
   );
-  assert.deepEqual(nodes.get("concepts/x.md#risk").scope, {
-    conceptId: "concepts/x.md",
-    kind: "risk",
-  });
-  // An area with nothing inside shows its own kind mix; a missing kind gets a name.
+  near(x.children[2].r ** 2 / x.children[1].r ** 2, 1 / 2, "a dot's area follows its claims");
+  assert.deepEqual(x.tally, tally({ risk: 2, validated: 3 }));
+  assert.equal(x.health, "validated");
+  // An area with no circle inside holds its own claims' dots, with no Other claims circle.
   assert.deepEqual(
-    nodes.get("areas/empty.md").children.map((n) => [n.title, n.scope]),
-    [
-      ["Decision", { areaId: "areas/empty.md", kind: "decision" }],
-      ["Kind not recorded", { areaId: "areas/empty.md", kind: "" }],
-    ],
+    nodes.get("areas/own.md").children.map((n) => n.kind),
+    ["batch", "batch"],
   );
+  assert.equal(nodes.get("areas/own.md#rest"), undefined);
+  assert.deepEqual(nodes.get("areas/empty.md").children, []);
   const unfiled = nodes.get(UNFILED);
   assert.equal(unfiled.count, 7);
-  assert.deepEqual(
-    unfiled.children.map((n) => n.id),
-    ["concepts/loose.md"],
-  );
+  assert.equal(drawnCount(unfiled), 7);
+  assert.equal(unfiled.children[0].id, "concepts/loose.md");
+  // Every claim is counted once, and every full dot is one size.
+  assert.deepEqual(root.tally, tally({ risk: 2, validated: 3, guess: 4, hypothesis: 7 }));
+  const full = [...nodes.values()].filter((n) => n.kind === "batch" && n.count === 2);
+  for (const n of full) near(n.r, full[0].r, n.id);
   for (const n of nodes.values())
     for (const c of n.children) assert.ok(inside(c, n), `${c.id} outside ${n.id}`);
 });
@@ -241,18 +269,14 @@ test("large levels fold into an N more circle and draw at most the mark budget",
     );
 });
 
-// r² per member, which every sibling area and concept shares when circle area follows members.
-const density = (n) => n.r ** 2 / n.count;
 const near = (a, b, what) => assert.ok(Math.abs(a / b - 1) < 0.01, `${what}: ${a} vs ${b}`);
 
-test("an area's circle area follows its members, not the concepts drawn inside it", () => {
+test("a circle's size follows the claims drawn in it, and claims no concept holds get their own circle", () => {
   const areas = [
-    // Mostly domain-tag members: 300 members, one 30-claim concept.
+    // Mostly domain-tag claims: 270 of its own beside one 30-claim concept.
     area("areas/tagged.md", { members: 300 }),
-    // Concepts account for every member.
+    // Concepts account for every claim.
     area("areas/covered.md", { members: 100 }),
-    // Overlapping concepts: 80 concept memberships among 50 distinct members.
-    area("areas/overlap.md", { members: 50 }),
     area("areas/parent.md", { members: 200, childIds: ["areas/big.md", "areas/small.md"] }),
     area("areas/big.md", { parentId: "areas/parent.md", depth: 1, members: 80 }),
     area("areas/small.md", { parentId: "areas/parent.md", depth: 1, members: 20 }),
@@ -262,20 +286,21 @@ test("an area's circle area follows its members, not the concepts drawn inside i
       concept("concepts/t.md", ["areas/tagged.md"], { fact: 30 }),
       concept("concepts/c1.md", ["areas/covered.md"], { fact: 60 }),
       concept("concepts/c2.md", ["areas/covered.md"], { fact: 40 }),
-      concept("concepts/o1.md", ["areas/overlap.md"], { fact: 40 }),
-      concept("concepts/o2.md", ["areas/overlap.md"], { fact: 40 }),
-      // Child areas whose concepts say nothing about their size.
       concept("concepts/b.md", ["areas/big.md"], { fact: 5 }),
       concept("concepts/s.md", ["areas/small.md"], { fact: 15 }),
     ]),
+    null,
+    batches({
+      "areas/tagged.md": { validated: 270 },
+      "concepts/t.md": { validated: 30 },
+      "concepts/c1.md": { validated: 60 },
+      "concepts/c2.md": { hypothesis: 40 },
+      "areas/big.md": { guess: 75 },
+      "concepts/b.md": { validated: 5 },
+      "concepts/s.md": { validated: 15 },
+    }),
   );
   const at = (id) => nodes.get(id);
-  for (const id of ["areas/covered.md", "areas/overlap.md", "areas/parent.md"])
-    near(density(at(id)), density(at("areas/tagged.md")), id);
-  near(density(at("areas/small.md")), density(at("areas/big.md")), "child areas");
-  near(density(at("concepts/c2.md")), density(at("concepts/c1.md")), "sibling concepts");
-
-  // Members no circle inside accounts for get their own circle.
   assert.deepEqual(
     at("areas/tagged.md").children.map((n) => [n.id, n.kind, n.count]),
     [
@@ -284,8 +309,12 @@ test("an area's circle area follows its members, not the concepts drawn inside i
     ],
   );
   assert.equal(at("areas/covered.md#rest"), undefined);
-  assert.equal(at("areas/overlap.md#rest"), undefined);
   assert.equal(at("areas/big.md#rest").count, 75);
+  assert.equal(drawnCount(at("areas/parent.md")), 95);
+  // More claims, a larger circle, whatever the member counts say.
+  assert.ok(at("areas/tagged.md").r > at("areas/covered.md").r);
+  assert.ok(at("areas/big.md").r > at("areas/small.md").r);
+  assert.ok(at("concepts/c1.md").r > at("concepts/c2.md").r);
   for (const n of nodes.values())
     for (const c of n.children) assert.ok(inside(c, n), `${c.id} outside ${n.id}`);
 });
@@ -304,26 +333,29 @@ test("areas carry an arc label until their circles get tiny, two levels down too
       concept("concepts/x.md", ["areas/p.md"]),
       concept("concepts/y.md", ["areas/p1.md"]),
     ]),
+    null,
+    batches({ "areas/p.md": { validated: 40 } }),
   );
   const p = nodes.get("areas/p.md");
   const p1 = nodes.get("areas/p1.md");
   assert.deepEqual(label(p, 90, root), {
     arc: true,
     title: "Delivery and engagement",
-    count: " · 100",
+    count: " · 40",
     size: 11,
   });
   assert.deepEqual(label(p, 60, root), {
     arc: true,
     title: "Delivery and…",
-    count: " · 100",
+    count: " · 40",
     size: 11,
   });
-  assert.deepEqual(label(p, 32, root), { arc: false, title: "Delivery…" });
+  // A pill carries the whole name; the stage clamps it to two lines.
+  assert.deepEqual(label(p, 32, root), { arc: false, title: "Delivery and engagement" });
   assert.equal(label(p, 10, root), null);
   // A child area two levels below the focus is labelled; a concept there is not.
   assert.equal(label(p1, 60, root).title, "MCP connector");
-  assert.deepEqual(label(p1, 24, root), { arc: false, title: "MCP…" });
+  assert.deepEqual(label(p1, 24, root), { arc: false, title: "MCP connector" });
   assert.equal(label(nodes.get("concepts/x.md"), 60, nodes.get("areas/p.md")).arc, false);
   assert.equal(label(nodes.get("concepts/y.md"), 60, root), null);
   // An area's other claims are labelled only once the area is the focus.
@@ -336,7 +368,7 @@ test("areas carry an arc label until their circles get tiny, two levels down too
 
 const dot = (
   path,
-  { concepts = [], areas = [], kind = "fact", confidence = "validated", ...rest } = {},
+  { concepts = [], areas = [], tags = [], kind = "fact", confidence = "validated", ...rest } = {},
 ) => ({
   path,
   title: `Claim ${path}`,
@@ -346,7 +378,7 @@ const dot = (
   sensitivity: null,
   sourceId: null,
   conceptIds: concepts,
-  tags: [],
+  tags,
   products: [],
   areaIds: areas,
   homeId: areas.at(-1) ?? null,
@@ -416,10 +448,14 @@ test("with dots, a rim figure counts the claims drawn in the circle, beside its 
   assert.equal(drawnCount(a), 4);
   assert.equal(a.count, 6);
   assert.equal(countLabel(a), " · 4");
-  // Past the cap, the figure is the member count the circle is sized by.
-  const counted = buildTree(dotOutline()).nodes.get("areas/a.md");
-  assert.equal(drawnCount(counted), undefined);
-  assert.equal(countLabel(counted), " · 6");
+  // Past the cap, the figure is the claims its batches stand for.
+  const counted = buildTree(
+    dotOutline(),
+    null,
+    batches({ "c/x.md": { validated: 60 }, "areas/a.md": { guess: 30 } }, 25),
+  ).nodes.get("areas/a.md");
+  assert.equal(drawnCount(counted), 90);
+  assert.equal(countLabel(counted), " · 90");
 });
 
 test("an area's Other claims stays unnamed until the area is the focus; concepts are named from 22 px", () => {
@@ -449,7 +485,7 @@ test("on a phone, a small area keeps a rim arc in a smaller font", () => {
   assert.equal(small.size, 9);
 });
 
-test("uncertain containers are dashed: by dominant health, by kind, or by confidence", () => {
+test("uncertain containers are dashed, by the health most of their claims have", () => {
   const { nodes } = buildTree(dotOutline(), dotSet());
   assert.equal(unsure(nodes.get("c/y.md")), true); // its one dot is a hypothesis
   assert.equal(unsure(nodes.get("c/x.md")), false); // a risk and a validated: ties to the risk
@@ -457,19 +493,13 @@ test("uncertain containers are dashed: by dominant health, by kind, or by confid
   const counted = buildTree(
     outline(
       [area("areas/a.md")],
-      [
-        { ...concept("c/h.md", ["areas/a.md"]), byConfidence: { hypothesis: 3, validated: 1 } },
-        { ...concept("c/v.md", ["areas/a.md"]), byConfidence: { validated: 3 } },
-      ],
+      [concept("c/h.md", ["areas/a.md"]), concept("c/v.md", ["areas/a.md"])],
     ),
+    null,
+    batches({ "c/h.md": { hypothesis: 3, validated: 1 }, "c/v.md": { validated: 3 } }),
   );
   assert.equal(unsure(counted.nodes.get("c/h.md")), true);
   assert.equal(unsure(counted.nodes.get("c/v.md")), false);
-  assert.equal(unsure(counted.nodes.get("c/v.md#risk")), false);
-  const q = buildTree(
-    outline([area("areas/a.md")], [concept("c/q.md", ["areas/a.md"], { question: 2, fact: 1 })]),
-  );
-  assert.equal(unsure(q.nodes.get("c/q.md#question")), true);
 });
 
 test("pills keep clear of a rim arc's letters", () => {
@@ -517,60 +547,110 @@ test("claim texts are placed whole where they fit; the rest stay dots", () => {
 });
 
 test("a level too big for the budget draws its largest circles, keeping room for siblings", () => {
-  const areas = [area("areas/a.md", { members: 400 }), area("areas/b.md", { members: 50 })];
-  const concepts = Array.from({ length: 16 }, (_, i) =>
-    concept(`concepts/c${String(i).padStart(2, "0")}.md`, ["areas/a.md"], {
-      fact: 5 + i,
-      risk: 2,
-      decision: 1,
-      goal: 1,
-      need: 1,
-      rule: 1,
-    }),
+  const subs = [1, 2, 3, 4].map((i) => `areas/a${i}.md`);
+  const areas = [
+    area("areas/a.md", { childIds: subs }),
+    ...subs.map((id) => area(id, { parentId: "areas/a.md", depth: 1 })),
+    area("areas/b.md"),
+  ];
+  const concepts = Array.from({ length: 24 }, (_, i) =>
+    concept(`concepts/c${String(i).padStart(2, "0")}.md`, [subs[i % 4]]),
   );
-  const { root, nodes } = buildTree(outline(areas, concepts));
-  const drawn = marks(root, 60);
-  assert.ok(drawn.length <= 60);
-  // The kind groups of concepts filed straight in an area are the level that overflows (area b's
-  // own kinds sit a level up; a folded concept's sit a level down).
-  const inLevel = (n) =>
-    n.kind === "kind" && n.parent?.kind === "concept" && n.parent.parent?.kind === "area";
-  const kinds = drawn.filter(inLevel);
-  assert.ok(kinds.length > 0, "some kind groups draw");
-  // Of the kind groups in the level (concepts not folded away), the drawn ones are the largest.
-  const all = [...nodes.values()].filter((n) => inLevel(n) && drawn.includes(n.parent));
-  const smallestDrawn = Math.min(...kinds.map((n) => n.r));
-  for (const n of all) if (!kinds.includes(n)) assert.ok(n.r <= smallestDrawn + 1e-9, n.id);
+  const { root, nodes } = buildTree(
+    outline(areas, concepts),
+    null,
+    batches(Object.fromEntries(concepts.map((c, i) => [c.id, { validated: 5 + i }]))),
+  );
+  const drawn = marks(root, 12);
+  assert.equal(drawn.length, 12);
+  // The concepts are the level that overflows: the drawn ones are the largest.
+  const all = [...nodes.values()].filter((n) => n.kind === "concept");
+  const shown = drawn.filter((n) => n.kind === "concept");
+  assert.equal(shown.length, 5);
+  const smallest = Math.min(...shown.map((n) => n.r));
+  for (const n of all) if (!shown.includes(n)) assert.ok(n.r <= smallest + 1e-9, n.id);
+  // Dots are drawn apart from circles and never take the budget.
+  assert.ok(drawn.every((n) => n.kind !== "batch"));
   // At an area, its sibling still draws.
-  assert.ok(marks(nodes.get("areas/a.md"), 60).includes(nodes.get("areas/b.md")));
+  assert.ok(marks(nodes.get("areas/a.md"), 12).includes(nodes.get("areas/b.md")));
 });
 
-test("a claim's dot sits in a concept drawn in its home area, else the smallest, ties by id", () => {
-  const concepts = new Map([
-    ["c/big.md", { members: 40, drawnIn: "areas/a1.md" }],
-    ["c/small.md", { members: 5, drawnIn: "areas/a.md" }],
-    ["c/tie.md", { members: 5, drawnIn: "areas/a.md" }],
-  ]);
-  assert.equal(
-    homeConcept({ conceptIds: ["c/small.md", "c/big.md"], homeId: "areas/a1.md" }, concepts),
-    "c/big.md",
+test("a claim is drawn in the concept drawn deepest, then the smallest, then by its deepest area's tags", () => {
+  const o = outline(
+    [
+      area("areas/a.md", { childIds: ["areas/a1.md"], domains: ["d/a"] }),
+      area("areas/a1.md", { parentId: "areas/a.md", depth: 1, domains: ["d/a1"] }),
+      area("areas/b.md"),
+    ],
+    [
+      concept("c/tie.md", ["areas/a.md"]),
+      concept("c/big.md", ["areas/a1.md", "areas/a.md"], { fact: 40 }),
+      concept("c/small.md", ["areas/a.md"]),
+    ],
   );
-  assert.equal(
-    homeConcept(
-      { conceptIds: ["c/tie.md", "c/big.md", "c/small.md"], homeId: "areas/b.md" },
-      concepts,
-    ),
-    "c/small.md",
+  const classes = drawnClasses(o);
+  // Concepts first (drawn deepest, then the smallest, ties by id), then areas by their tags, deepest first.
+  assert.deepEqual(
+    classes.map((c) => c.label),
+    ["c/big.md", "c/small.md", "c/tie.md", "areas/a1.md", "areas/a.md"],
   );
-  assert.equal(homeConcept({ conceptIds: ["c/gone.md"], homeId: null }, concepts), null);
+  assert.deepEqual(classes[3].values, ["d/a1", "#d/a1"]);
+  const home = drawnHome(classes);
+  assert.equal(home(["c/small.md", "c/big.md"], ["d/a"]), "c/big.md");
+  assert.equal(home(["c/tie.md", "c/small.md"], []), "c/small.md");
+  assert.equal(home([], ["d/a", "#d/a1"]), "areas/a1.md");
+  assert.equal(home(["c/gone.md"], ["d/elsewhere"]), "");
+});
+
+test("past the cap, health tallies come from grouped counts, corrected for contradicts links", () => {
+  const classes = [
+    { label: "c/big.md", values: ["c/big.md"] },
+    { label: "areas/a.md", values: ["d/a", "#d/a"] },
+  ];
+  const row = (home, count, { kind = "", status = "", confidence = "" } = {}) => ({
+    home,
+    kind,
+    status,
+    confidence,
+    count,
+  });
+  const tallies = drawnTallies(classes, {
+    rows: [
+      row("c/big.md", 3, { kind: "risk", confidence: "validated" }),
+      row("c/big.md", 2, { kind: "risk", status: "mitigated", confidence: "validated" }),
+      row("c/big.md", 10, { confidence: "hypothesis" }),
+      row("areas/a.md", 6),
+      row("", 4, { kind: "question" }),
+    ],
+    contested: [
+      // A hypothesis in a contradicts link is contested; an open risk stays a risk.
+      { kind: "fact", confidence: "hypothesis", status: null, conceptIds: ["c/big.md"], tags: [] },
+      { kind: "risk", confidence: null, status: null, conceptIds: ["c/big.md"], tags: [] },
+      { kind: "fact", confidence: null, status: null, conceptIds: [], tags: ["#d/a"] },
+    ],
+    truncated: false,
+  });
+  assert.deepEqual(
+    tallies.get("c/big.md"),
+    tally({ risk: 3, validated: 2, hypothesis: 9, contested: 1 }),
+  );
+  assert.deepEqual(tallies.get("areas/a.md"), tally({ guess: 5, contested: 1 }));
+  assert.deepEqual(tallies.get(""), tally({ contested: 4 }));
+});
+
+test("a full batch dot stands for a round number of claims, so a scope draws at most 2,500", () => {
+  assert.deepEqual(
+    [1241, 2500, 2501, 49_640, 10_000_000, 1e12].map(batchUnit),
+    [1, 1, 2, 25, 5000, 25_000],
+  );
 });
 
 const dotOutline = () =>
   outline(
     [
-      area("areas/a.md", { childIds: ["areas/a1.md"], members: 6 }),
-      area("areas/a1.md", { parentId: "areas/a.md", depth: 1, members: 3 }),
-      area("areas/b.md", { members: 2 }),
+      area("areas/a.md", { childIds: ["areas/a1.md"], members: 6, domains: ["d/a"] }),
+      area("areas/a1.md", { parentId: "areas/a.md", depth: 1, members: 3, domains: ["d/a1"] }),
+      area("areas/b.md", { members: 2, domains: ["d/b"] }),
     ],
     [
       concept("c/x.md", ["areas/a1.md"]),
@@ -583,9 +663,9 @@ const dotSet = () => [
   dot("as/1.md", { concepts: ["c/x.md"], areas: ["areas/a.md", "areas/a1.md"], kind: "risk" }),
   dot("as/2.md", { concepts: ["c/x.md", "c/y.md"], areas: ["areas/a.md", "areas/a1.md"] }),
   dot("as/3.md", { concepts: ["c/y.md"], areas: ["areas/a.md"], confidence: "hypothesis" }),
-  dot("as/4.md", { areas: ["areas/a.md"] }),
-  dot("as/5.md", { areas: ["areas/b.md"], kind: "question" }),
-  dot("as/6.md", { areas: ["areas/b.md"] }),
+  dot("as/4.md", { areas: ["areas/a.md"], tags: ["#d/a"] }),
+  dot("as/5.md", { areas: ["areas/b.md"], tags: ["d/b"], kind: "question" }),
+  dot("as/6.md", { areas: ["areas/b.md"], tags: ["d/b"] }),
   dot("as/7.md", { confidence: null }),
 ];
 
@@ -716,7 +796,7 @@ test("past the cap, an area small enough draws its dots inside the circle it alr
     before,
     o,
     "areas/b.md",
-    dotSet().filter((d) => d.homeId === "areas/b.md"),
+    dotSet().filter((d) => d.tags.includes("d/b")),
   );
   for (const [id, x, y, r] of kept)
     assert.deepEqual([nodes.get(id).x, nodes.get(id).y, nodes.get(id).r], [x, y, r], id);
@@ -727,6 +807,98 @@ test("past the cap, an area small enough draws its dots inside the circle it alr
   );
   for (const n of dots) assert.ok(inside(n, b) && nodes.get(n.id) === n && n.parent === b);
   assert.equal(b.tally.contested, 1);
+});
+
+test("past the cap, a small area holds all its claims as dots until the focus enters its top-level area", () => {
+  const o = outline(
+    [
+      area("areas/big.md", { childIds: ["areas/sub.md"], members: 25_075, domains: ["d/big"] }),
+      area("areas/sub.md", {
+        parentId: "areas/big.md",
+        depth: 1,
+        members: 75,
+        domains: ["d/sub"],
+        title: "Area areas/big.md · Sub",
+      }),
+      area("areas/other.md", { members: 40_000, domains: ["d/other"] }),
+    ],
+    [concept("c/s.md", ["areas/sub.md"], { fact: 50 })],
+  );
+  const b = batches(
+    {
+      "areas/big.md": { validated: 25_000 },
+      "areas/sub.md": { guess: 25 },
+      "c/s.md": { validated: 50 },
+      "areas/other.md": { hypothesis: 40_000 },
+    },
+    50,
+  );
+  const merged = mergedAreas(buildTree(o, null, b));
+  assert.deepEqual([...merged], [["areas/sub.md", tally({ validated: 50, guess: 25 })]]);
+
+  // From the root, the sub-area is one circle of dots, named by a pill without its parent's name.
+  const far = drawnTree(o, b);
+  const sub = far.nodes.get("areas/sub.md");
+  assert.equal(far.unit, 50);
+  assert.ok(holdsDots(sub));
+  assert.equal(far.nodes.get("c/s.md"), undefined);
+  assert.equal(drawnCount(sub), 75);
+  assert.deepEqual(far.root.tally, tally({ validated: 25_050, guess: 25, hypothesis: 40_000 }));
+  assert.deepEqual(label(sub, 20, far.root), { arc: false, title: "Sub" });
+  assert.equal(label(sub, 12, far.root), null);
+  // A circle of batches keeps its pill at any size: its thin rim has no room for an arc.
+  assert.equal(label(sub, 200, far.root).arc, false);
+
+  // Inside its top-level area, that area is drawn in full in the circle it has, at a finer unit.
+  const open = drawnTree(o, b, "areas/big.md");
+  assert.equal(open.unit, 25);
+  for (const id of ["areas/big.md", "areas/other.md"]) {
+    const [was, is] = [far.nodes.get(id), open.nodes.get(id)];
+    assert.deepEqual([is.x, is.y, is.r], [was.x, was.y, was.r], id);
+  }
+  const big = open.nodes.get("areas/big.md");
+  assert.equal(open.nodes.get("c/s.md").parent.id, "areas/sub.md");
+  assert.deepEqual(big.tally, tally({ validated: 25_050, guess: 25 }));
+  assert.ok(open.nodes.get("areas/big.md#rest").children.every((n) => n.count === 25));
+  assert.ok(open.nodes.get("areas/other.md").children.every((n) => n.count === 50));
+  const within = (n) => n.children.forEach((c) => (assert.ok(inside(c, n), c.id), within(c)));
+  within(big);
+
+  // And an area or concept under the cap draws its claims there.
+  const scoped = drawnTree(o, b, "areas/big.md", {
+    id: "areas/sub.md",
+    dots: [dot("as/1.md", { concepts: ["c/s.md"] }), dot("as/2.md", { tags: ["d/sub"] })],
+  });
+  assert.equal(scoped.nodes.get("as/1.md").parent.id, "c/s.md");
+  assert.equal(scoped.nodes.get("as/2.md").parent.id, "areas/sub.md#rest");
+  within(scoped.nodes.get("areas/big.md"));
+});
+
+test("a circle's name on the canvas drops its parent's name", () => {
+  const at = (title, parent = null) => ({ title, parent });
+  const intake = at("Intake", at("All areas"));
+  const core = at("Intake · Core", intake);
+  assert.equal(shortTitle(core), "Core");
+  assert.equal(shortTitle(at("Intake: Routing rules", intake)), "Routing rules");
+  assert.equal(shortTitle(at("Routing (Core)", core)), "Routing");
+  assert.equal(shortTitle(at("Routing (Intake · Core)", core)), "Routing");
+  // Only a whole leading name with a separator, or a whole trailing parenthetical, is dropped.
+  for (const title of ["Intakes", "Intake", "Intake ·", "(Intake)", "Routing (Core team)"])
+    assert.equal(shortTitle(at(title, intake)), title);
+  assert.equal(shortTitle(intake), "Intake");
+});
+
+test("a pill that would cover its circle of batches hangs on the rim instead", () => {
+  const at = (r, rim) => placePills([{ x: 100, y: 100, r, title: "Air Force", rim }])[0];
+  assert.equal(at(20, true).y, 120);
+  assert.equal(at(20, false).y, 100);
+  assert.equal(at(100, true).y, 100);
+  // Below is taken: above, then the centre.
+  const below = { l: 0, r: 200, t: 115, b: 125 };
+  assert.equal(
+    placePills([{ x: 100, y: 100, r: 20, title: "Air Force", rim: true }], 12, [below])[0].y,
+    80,
+  );
 });
 
 test("a rim keeps room between a circle's children and its edge", () => {
@@ -744,12 +916,11 @@ test("a rim keeps room between a circle's children and its edge", () => {
     rimmed,
     100,
     () => 0,
-    () => false,
-    (n) => (n === rimmed ? 10 : 0),
+    (n) => (n === rimmed ? 2 : 0),
   );
   // Same size box, so the rim shows as smaller children relative to the circle.
   assert.ok(rimmed.children[0].r < plain.children[0].r);
-  // Padding and rim convert at half their nominal output units (the layout's long-standing scale).
+  // The rim is in leaf units: two radii of these leaves, each of value 1.
   for (const c of rimmed.children)
-    assert.ok(Math.hypot(c.x - rimmed.x, c.y - rimmed.y) + c.r <= rimmed.r - 4);
+    near(rimmed.r - (Math.hypot(c.x - rimmed.x, c.y - rimmed.y) + c.r), 2 * c.r, "rim");
 });

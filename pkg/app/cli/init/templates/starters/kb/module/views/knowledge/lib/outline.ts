@@ -531,6 +531,82 @@ const toDot = ({
   ),
 });
 
+/** The claims at `paths` as drawable marks, a thousand a request. */
+async function readDotsAt(paths: string[]): Promise<ClaimDot[]> {
+  const dots: ClaimDot[] = [];
+  for (let i = 0; i < paths.length; i += 1000) {
+    const chunk = paths.slice(i, i + 1000);
+    const data = await graphql<{
+      t: DotRow[];
+    }>(`{ t: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(chunk)}}], first: ${chunk.length}) { ${DOT_FIELDS} } }`);
+    dots.push(...data.t.map(toDot));
+  }
+  return dots;
+}
+
+/** Every claim counted once by where a view draws it and by what its health needs, for a view
+ * past the dot cap. `classes` lists the places in order; a claim counts in the first whose
+ * values hold one of its concepts or tags (`home`, "" for none). `kind` keeps only risk and
+ * question, the kinds health reads. Contradicts relations live on Connections sections, which a
+ * count of assertions cannot key by, so the claims in one are read as rows beside it. */
+export async function readDrawnCounts(
+  classes: { label: string; values: string[] }[],
+  product = "",
+): Promise<{
+  rows: { home: string; kind: string; status: string; confidence: string; count: number }[];
+  contested: ClaimDot[];
+  truncated: boolean;
+}> {
+  const home: GroupKey = { ...core.AREA, classes: "$drawn", firstClass: true };
+  const kind: GroupKey = {
+    field: "kind",
+    classes: `[{label: "risk", values: ["risk"]}, {label: "question", values: ["question"]}]`,
+  };
+  const { query, variables } = core.groupCountsQuery(
+    [
+      core.groupCountsCall(
+        "drawn",
+        core.scopedKeys([home, kind, { field: "status" }, { field: "confidence" }], product),
+      ),
+    ],
+    { drawn: classes },
+  );
+  const linked = async (field: string) => {
+    const paths: string[] = [];
+    for (let at = 0; ;) {
+      const data = await graphql<{
+        t: { notePath: string; to: { path: string }[] | null }[];
+      }>(`{ t: assertionConnections(filters: [{field: "${field}", op: exists}], first: ${CLAIM_MAX}, offset: ${at}) { notePath to: ${field} { path } } }`);
+      for (const r of data.t) paths.push(r.notePath, ...(r.to ?? []).map((l) => l.path));
+      const next = typedRootCoverage(data)?.t?.nextOffset;
+      if (next == null || next <= at) return paths;
+      at = next;
+    }
+  };
+  const [counts, contested] = await Promise.all([
+    graphql<{ drawn: GroupCounts }>(query, variables),
+    Promise.all([linked("contradicts"), linked("contradictedBy")]).then((p) =>
+      readDotsAt([...new Set(p.flat())].sort()),
+    ),
+  ]);
+  const value = (g: GroupCounts["groups"][number], i: number) => g.values[i]?.[0] ?? "";
+  return {
+    rows: counts.drawn.groups
+      .filter((g) => core.inProduct(g, product))
+      .map((g) => ({
+        home: value(g, 0),
+        kind: value(g, 1),
+        status: value(g, 2),
+        confidence: value(g, 3),
+        count: g.count,
+      })),
+    contested: contested.filter(
+      (d) => !product || !d.products.length || d.products.includes(product),
+    ),
+    truncated: counts.drawn.truncated,
+  };
+}
+
 /** Every claim in a scope as a drawable mark, up to `cap` (newest first past it): the whole KB
  * (`"all"`) or one area, concept or source. Views draw individual claims when `complete` and
  * fall back to the outline's grouped counts otherwise. */
@@ -561,14 +637,6 @@ export async function readClaimDots(
   const members = [...(await collectMembers(scope)).values()]
     .filter(inScope)
     .sort((x, y) => ((y.createdAt ?? "") < (x.createdAt ?? "") ? -1 : 1));
-  const paths = members.slice(0, cap).map((m) => m.path);
-  const dots: ClaimDot[] = [];
-  for (let i = 0; i < paths.length; i += 1000) {
-    const chunk = paths.slice(i, i + 1000);
-    const data = await graphql<{
-      t: DotRow[];
-    }>(`{ t: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(chunk)}}], first: ${chunk.length}) { ${DOT_FIELDS} } }`);
-    dots.push(...data.t.map(toDot));
-  }
+  const dots = await readDotsAt(members.slice(0, cap).map((m) => m.path));
   return { dots, total: members.length, complete: members.length <= cap };
 }
