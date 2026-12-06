@@ -16,12 +16,12 @@ const AREAS = [
   area('areas/area-billing.md', { kbId: 'area-billing', title: 'Billing', parent: { path: 'areas/area-system.md' }, concepts: [{ path: 'concepts/billing.md' }] }),
 ];
 const CLAIMS = {
-  'assertions/a-1.md': { path: 'assertions/a-1.md', kbId: 'a-1', headline: 'Orders arrive by email', kind: 'fact', confidence: 'validated', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', tags: [], concepts: [{ path: 'concepts/intake.md' }], supersededBy: [] },
-  'assertions/a-2.md': { path: 'assertions/a-2.md', kbId: 'a-2', headline: 'Budget is tight', kind: 'risk', createdAt: '2026-12-01T00:00:00Z', sensitivity: 'leadership', tags: ['domain/system'], concepts: [], supersededBy: [] },
-  'assertions/a-3.md': { path: 'assertions/a-3.md', kbId: 'a-3', headline: 'Billing runs monthly', kind: 'decision', createdAt: '2026-12-02T00:00:00Z', tags: [], concepts: [{ path: 'concepts/billing.md' }], supersededBy: [] },
-  'assertions/a-4.md': { path: 'assertions/a-4.md', kbId: 'a-4', headline: 'Old claim', kind: 'fact', createdAt: '2026-10-01T00:00:00Z', tags: [], concepts: [{ path: 'concepts/intake.md' }], supersededBy: [{ notePath: 'assertions/a-1.md' }] },
+  'assertions/a-1.md': { path: 'assertions/a-1.md', kbId: 'a-1', headline: 'Orders arrive by email', kind: 'fact', confidence: 'validated', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', tags: [], memberConcepts: [{ path: 'concepts/intake.md' }], supersededBy: [] },
+  'assertions/a-2.md': { path: 'assertions/a-2.md', kbId: 'a-2', headline: 'Budget is tight', kind: 'risk', createdAt: '2026-12-01T00:00:00Z', sensitivity: 'leadership', tags: ['domain/system'], memberConcepts: [], supersededBy: [] },
+  'assertions/a-3.md': { path: 'assertions/a-3.md', kbId: 'a-3', headline: 'Billing runs monthly', kind: 'decision', createdAt: '2026-12-02T00:00:00Z', tags: [], memberConcepts: [{ path: 'concepts/billing.md' }], supersededBy: [] },
+  'assertions/a-4.md': { path: 'assertions/a-4.md', kbId: 'a-4', headline: 'Old claim', kind: 'fact', createdAt: '2026-10-01T00:00:00Z', tags: [], memberConcepts: [{ path: 'concepts/intake.md' }], supersededBy: [{ notePath: 'assertions/a-1.md' }] },
 };
-const g = (concepts, tags, count, extra) => ({ values: [concepts, tags, ...(extra === undefined ? [] : [extra === null ? [] : [extra]])], count });
+const g = (concepts, tags, count, ...extra) => ({ values: [concepts, tags, ...extra.map((v) => (v === null ? [] : [v]))], count });
 const counts = (groups) => ({ total: groups.reduce((n, x) => n + x.count, 0), truncated: false, groups });
 const COUNTS = {
   members: counts([g(['concepts/intake.md'], [], 3), g(['concepts/billing.md'], [], 1), g([], ['domain/system'], 1), g([], [], 2)]),
@@ -29,7 +29,7 @@ const COUNTS = {
   byConfidence: counts([]),
   bySensitivity: counts([g([], ['domain/system'], 1, 'leadership')]),
   byPeriod: counts([]),
-  since0: counts([g(['concepts/billing.md'], [], 1, 's-1'), g([], ['domain/system'], 1, 's-2')]),
+  since: counts([g(['concepts/billing.md'], [], 1, '2026-12-02', 's-1'), g([], ['domain/system'], 1, '2026-12-01', 's-2')]),
 };
 
 /** A GraphQL client answering the queries areas.mjs makes, from the fixtures above. */
@@ -50,7 +50,7 @@ function fixture(areas = AREAS) {
     if (q.includes('semantic:')) throw new Error('semantic search is not configured');
     if (q.includes('c: concept(')) {
       const paths = JSON.parse(/values: (\[[^\]]*\])/.exec(q)[1]);
-      return { c: paths.map((p) => ({ linkedAssertions: [], linkingAssertions: Object.values(CLAIMS).filter((a) => a.concepts.some((c) => c.path === p)) })) };
+      return { c: paths.map((p) => ({ linkedAssertions: [], linkingAssertions: Object.values(CLAIMS).filter((a) => a.memberConcepts.some((c) => c.path === p)) })) };
     }
     if (q.includes('t: assertion(property:')) {
       const tag = /value: "([^"]+)"/.exec(q)[1];

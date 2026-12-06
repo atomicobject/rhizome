@@ -47,7 +47,7 @@ rzm agent code execute --input '{}' < .rhizome/modules/kb/scripts/reads/areas.js
 rzm agent code execute --input '{"area": "areas/area-system.md"}' < .rhizome/modules/kb/scripts/reads/areas.js
 ```
 
-The second form adds kind, confidence, and period breakdowns, related areas, the "since this summary" delta (new member claims and their sources, cited claims edited, superseded, or withdrawn since `summarizedAt`), and each finding's check. Counts listed in `truncated` hit the engine's group limit and are lower bounds: say so. Restricted (`team-only`, `leadership`) members are counted and reported as `restricted`; never quote them for a `client` area. Ordinary questions about the KB never need the maintenance commands below.
+The second form adds kind, confidence, and period breakdowns, related areas, the "since this summary" delta (new member claims and their sources, cited claims edited, superseded, or withdrawn since `summarizedAt`), and each finding's check. New claims count by calendar day: one created later on the summary's own day joins the delta only after the next summary. Counts listed in `truncated` hit the engine's group limit and are lower bounds: say so. Restricted (`team-only`, `leadership`) members are counted and reported as `restricted`; never quote them for a `client` area. Ordinary questions about the KB never need the maintenance commands below.
 
 ## 5. Maintain Area Text (mutation and audit gate)
 

@@ -4,11 +4,11 @@
  * results back in.
  *
  * Membership: an assertion belongs to an area when it links or is linked by one of the area's
- * concepts (`Assertion.concepts`, both directions) or carries one of its `domains` tags exactly.
+ * concepts (`Assertion.memberConcepts`, both directions) or carries one of its `domains` tags exactly.
  * An area counts its own members plus its descendants' as distinct records. Findings links
  * never feed membership: they are read only by `verifyFindings`.
  *
- * Counts come from `groupCounts` SET groups keyed by [concepts, tags]. A record lands in exactly
+ * Counts come from `groupCounts` SET groups keyed by [memberConcepts, tags]. A record lands in exactly
  * one SET group, so summing the groups an area contains counts each record once.
  */
 
@@ -16,7 +16,7 @@
 /** @typedef {{ total: number, truncated: boolean, groups: Group[] }} GroupCounts */
 /** @typedef {{ text: string, targets: string[] }} Finding */
 /** @typedef {{ path: string, id: string, title: string, parent: string | null, concepts: string[], domains: string[], summarizedAt: string | null, rewrittenAt: string | null, patches: number, pin: { x: number, y: number } | null, audience: 'client' | 'team', summary: string | null, findings: Finding[], cited: string[] }} AreaNote */
-/** @typedef {{ path: string, kbId?: string | null, headline?: string | null, createdAt?: string | null, updatedAt?: string | null, status?: string | null, withdrawnAt?: string | null, sensitivity?: string | null, tags?: string[], concepts?: { path: string }[], supersededBy?: unknown[], frontmatterSupersededBy?: string[] | null, connectionsSection?: { supersededBy?: { path: string }[] } | null }} CitedRow */
+/** @typedef {{ path: string, kbId?: string | null, headline?: string | null, createdAt?: string | null, updatedAt?: string | null, status?: string | null, withdrawnAt?: string | null, sensitivity?: string | null, tags?: string[], memberConcepts?: { path: string }[], supersededBy?: unknown[], frontmatterSupersededBy?: string[] | null, connectionsSection?: { supersededBy?: { path: string }[] } | null }} CitedRow */
 
 export const TOO_BIG_MEMBERS = 1500;
 export const TOO_BIG_CONCEPTS = 12;
@@ -31,7 +31,7 @@ export const PACKET_CLAIMS = 40;
 export const GROUP_MAX = 10000;
 
 /** The group keys membership reads: a record's concept paths and its tags, each as a set. */
-export const MEMBERSHIP = [{ field: 'concepts', mode: 'SET' }, { field: 'tags', mode: 'SET' }];
+export const MEMBERSHIP = [{ field: 'memberConcepts', mode: 'SET' }, { field: 'tags', mode: 'SET' }];
 
 /** One `groupCounts` call as GraphQL text (an aliased root, so calls batch in one request). */
 export function groupCountsCall(alias, keys, { filters = [], first = GROUP_MAX } = {}) {
@@ -42,24 +42,26 @@ export function groupCountsCall(alias, keys, { filters = [], first = GROUP_MAX }
   return `${alias}: groupCounts(type: "Assertion", by: [${by}]${where}, first: ${first}) { total truncated groups { values count } }`;
 }
 
-/** The outline's grouped-count calls: membership, breakdowns, the time series and one
- * "since" call per distinct `summarizedAt` (aliased `since0`, `since1`, …). */
+/** The outline's grouped-count calls: membership, breakdowns, the time series and, when an
+ * area has been summarized, one `since` call for claims created after the earliest
+ * `summarizedAt`, by day and source. `computeOutline` gives each area the days after its own
+ * `summarizedAt`. `from` is that earliest stamp, or null. */
 export function outlineCalls(areas, { bucket = 'MONTH' } = {}) {
   const calls = [
     groupCountsCall('members', MEMBERSHIP),
     groupCountsCall('byKind', [...MEMBERSHIP, { field: 'kind' }]),
     groupCountsCall('byConfidence', [...MEMBERSHIP, { field: 'confidence' }]),
     groupCountsCall('bySensitivity', [...MEMBERSHIP, { field: 'sensitivity' }]),
-    groupCountsCall('byPeriod', [...MEMBERSHIP, { field: 'createdAt', bucket }]),
+    groupCountsCall('byPeriod', [...MEMBERSHIP, { field: 'createdTime', bucket }]),
   ];
-  const stamps = sinceStamps(areas);
-  stamps.forEach((at, i) => calls.push(groupCountsCall(`since${i}`, [...MEMBERSHIP, { field: 'provenanceSource' }], { filters: [{ field: 'createdAt', op: 'gt', value: at }] })));
-  return { calls, stamps };
+  const from = sinceFrom(areas);
+  if (from) calls.push(groupCountsCall('since', [...MEMBERSHIP, { field: 'createdTime', bucket: 'DAY' }, { field: 'provenanceSource' }], { filters: [{ field: 'createdTime', op: 'gt', value: from }] }));
+  return { calls, from };
 }
 
 export const AREA_SELECTION = 'path title kbId parent { path } concepts { path } domains summarizedAt rewrittenAt patches pinX pinY audience content findingsSection { citedAssertions { path } }';
-export const CITED_SELECTION = 'path kbId headline kind confidence createdAt updatedAt status withdrawnAt sensitivity tags concepts { path } supersededBy { notePath } frontmatterSupersededBy connectionsSection { supersededBy { path } }';
-export const CLAIM_SELECTION = 'path kbId headline kind confidence createdAt updatedAt sensitivity provenanceSource tags concepts { path }';
+export const CITED_SELECTION = 'path kbId headline kind confidence createdAt updatedAt status withdrawnAt sensitivity tags memberConcepts { path } supersededBy { notePath } frontmatterSupersededBy connectionsSection { supersededBy { path } }';
+export const CLAIM_SELECTION = 'path kbId headline kind confidence createdAt updatedAt sensitivity provenanceSource tags memberConcepts { path }';
 
 const stem = (p) => String(p ?? '').replace(/\.md$/i, '');
 const base = (p) => stem(p).split('/').pop();
@@ -172,10 +174,15 @@ export function displayHome(tree, concepts, tags) {
   return membership(tree)(concepts, tags).home;
 }
 
-/** Distinct `summarizedAt` stamps, each needing one filtered "since" call. */
-export function sinceStamps(areas) {
-  return [...new Set(areas.map((a) => a.summarizedAt).filter(Boolean))].sort();
+/** The earliest `summarizedAt` (by time), where the one `since` call starts; null when no
+ * area has been summarized. */
+export function sinceFrom(areas) {
+  const stamps = areas.map((a) => a.summarizedAt).filter((at) => at && !Number.isNaN(Date.parse(at)));
+  return stamps.length ? stamps.reduce((x, y) => (Date.parse(y) < Date.parse(x) ? y : x)) : null;
 }
+
+/** The authored calendar day of date or datetime text, as `groupCounts` DAY buckets read it. */
+const day = (at) => String(at ?? '').slice(0, 10);
 
 const isWithdrawn = (r) => !!r.withdrawnAt || ['withdrawn', 'retracted'].includes(String(r.status ?? '').toLowerCase());
 const isSuperseded = (r) => !!(r.supersededBy?.length || r.frontmatterSupersededBy?.length || r.connectionsSection?.supersededBy?.length);
@@ -197,7 +204,7 @@ export function verifyFindings(area, tree, citedRows, member = membership(tree))
       const row = find(target);
       if (!row) { problems.push({ target, reason: 'unresolved' }); continue; }
       const at = { target, path: row.path };
-      if (!member((row.concepts ?? []).map((c) => c.path).sort(), (row.tags ?? []).map(tagName).sort()).areas.has(area.path)) problems.push({ ...at, reason: 'not-member' });
+      if (!member((row.memberConcepts ?? []).map((c) => c.path).sort(), (row.tags ?? []).map(tagName).sort()).areas.has(area.path)) problems.push({ ...at, reason: 'not-member' });
       if (isWithdrawn(row)) problems.push({ ...at, reason: 'withdrawn' });
       if (isSuperseded(row)) problems.push({ ...at, reason: 'superseded' });
       if (after(row.updatedAt, area.summarizedAt)) problems.push({ ...at, reason: 'edited' });
@@ -233,15 +240,19 @@ export function computeOutline(areas, counts, cited = []) {
   each(counts.bySensitivity, (g, m) => { for (const p of m.areas) if (RESTRICTED.includes(value(g))) per.get(p).restricted += g.count; });
   each(counts.byPeriod, (g, m) => { for (const p of m.areas) add(per.get(p).periods, value(g), g.count); });
 
-  const stamps = sinceStamps(areas);
+  // Day-granular: a group counts for an area when its day falls after the summary's day, so
+  // claims created later on the summary's own day wait for the next summary.
   const since = new Map();
   for (const a of areas) {
     if (!a.summarizedAt) continue;
-    const result = counts[`since${stamps.indexOf(a.summarizedAt)}`];
     let claims = 0;
     const sources = new Set();
-    each(result, (g, m) => { if (m.areas.has(a.path)) { claims += g.count; if (value(g)) sources.add(value(g)); } });
-    since.set(a.path, { claims, sources: sources.size, truncated: !!result?.truncated || !result });
+    each(counts.since, (g, m) => {
+      if (!m.areas.has(a.path) || (g.values[2]?.[0] ?? '') <= day(a.summarizedAt)) return;
+      claims += g.count;
+      if (g.values[3]?.[0]) sources.add(g.values[3][0]);
+    });
+    since.set(a.path, { claims, sources: sources.size, truncated: !counts.since || counts.since.truncated });
   }
 
   const truncated = Object.entries(counts).filter(([, r]) => r?.truncated).map(([k]) => k);

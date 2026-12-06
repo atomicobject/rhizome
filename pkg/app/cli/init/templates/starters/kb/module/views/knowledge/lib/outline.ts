@@ -50,7 +50,7 @@ export type AreaStats = {
   restricted: number;
   kinds: Record<string, number>;
   confidence: Record<string, number>;
-  /** Member claims by `createdAt` bucket start, oldest first. */
+  /** Member claims by `createdTime` bucket start (YYYY-MM-DD), oldest first. */
   periods: Record<string, number>;
   risks: number;
   decisions: number;
@@ -161,7 +161,7 @@ export async function readOutline({ bucket = "MONTH" as Bucket } = {}): Promise<
   const cited = [...new Set(areas.flatMap((a) => a.cited))];
   const second = await graphql<Record<string, GroupCounts> & { cited?: unknown[] }>(`{
     ${calls.join("\n")}
-    ${core.groupCountsCall("byConcept", [{ field: "concepts" }])}
+    ${core.groupCountsCall("byConcept", [{ field: "memberConcepts" }])}
     ${core.groupCountsCall("bySource", [{ field: "provenanceSource" }])}
     ${cited.length ? `cited: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(cited)}}], first: ${cited.length}) { ${core.CITED_SELECTION} }` : ""}
   }`);

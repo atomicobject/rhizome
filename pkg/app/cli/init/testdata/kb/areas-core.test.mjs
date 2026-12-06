@@ -27,12 +27,14 @@ const counts = {
   byConfidence: result([g(['c/billing.md'], [], 4, 'guess')]),
   bySensitivity: result([g(['c/billing.md'], [], 1, 'team-only'), g(['c/billing.md'], [], 3, null)]),
   byPeriod: result([g(['c/intake.md'], [], 7, '2026-11-01'), g(['c/intake.md'], [], 3, '2026-12-01')]),
-  since0: result([g(['c/intake.md'], [], 2, 's-1'), g(['c/billing.md'], [], 1, 's-2'), g(['c/team.md'], [], 9, 's-3')]),
+  // One since call from the earliest summarizedAt, by [memberConcepts, tags, DAY, source]. The
+  // 2026-11-15 group is the summary's own day, so it does not count.
+  since: result([g(['c/intake.md'], [], 2, '2026-11-20', 's-1'), g(['c/billing.md'], [], 1, '2026-12-01', 's-2'), g(['c/intake.md'], [], 5, '2026-11-15', 's-9'), g(['c/team.md'], [], 9, '2026-11-20', 's-3')]),
 };
 
 const cited = [
-  { path: 'assertions/a-1.md', concepts: [{ path: 'c/intake.md' }], tags: [], updatedAt: '2026-11-01T00:00:00Z' },
-  { path: 'assertions/a-3.md', concepts: [{ path: 'c/team.md' }], tags: [], updatedAt: '2026-12-01T00:00:00Z', sensitivity: 'leadership', supersededBy: [{ notePath: 'assertions/a-9.md' }] },
+  { path: 'assertions/a-1.md', memberConcepts: [{ path: 'c/intake.md' }], tags: [], updatedAt: '2026-11-01T00:00:00Z' },
+  { path: 'assertions/a-3.md', memberConcepts: [{ path: 'c/team.md' }], tags: [], updatedAt: '2026-12-01T00:00:00Z', sensitivity: 'leadership', supersededBy: [{ notePath: 'assertions/a-9.md' }] },
 ];
 
 test('parseAreaBody reads summary and findings with link targets', () => {
@@ -62,7 +64,9 @@ test('membership is distinct and rolls descendants up', () => {
 test('since-summary counts new member claims and their sources', () => {
   const o = core.computeOutline(areas, counts, cited);
   const sys = o.areas.find((a) => a.id === 'area-system');
-  assert.deepEqual(core.sinceStamps(areas), ['2026-11-15T00:00:00Z']);
+  assert.equal(core.sinceFrom(areas), '2026-11-15T00:00:00Z');
+  assert.equal(core.sinceFrom([{ summarizedAt: '2026-11-15T00:00:00-05:00' }, { summarizedAt: '2026-11-15T03:00:00Z' }]).endsWith('03:00:00Z'), true, 'earliest by time, not by text');
+  assert.equal(core.sinceFrom([areas[1]]), null);
   assert.equal(sys.since.claims, 3);
   assert.equal(sys.since.sources, 2);
   assert.deepEqual(sys.since.edited, ['assertions/a-3.md']);
@@ -132,9 +136,10 @@ test('a parent cycle stays finite and makes the areas top-level', () => {
 });
 
 test('grouped-count calls are built once for views and scripts', () => {
-  const { calls, stamps } = core.outlineCalls(areas);
-  assert.deepEqual(stamps, ['2026-11-15T00:00:00Z']);
-  assert.equal(calls[0], 'members: groupCounts(type: "Assertion", by: [{field: "concepts", mode: SET}, {field: "tags", mode: SET}], first: 10000) { total truncated groups { values count } }');
-  assert.match(calls.at(-1), /^since0: groupCounts\(type: "Assertion", by: \[.*\{field: "provenanceSource"\}\], filters: \[\{field: "createdAt", op: gt, value: "2026-11-15T00:00:00Z"\}\], first: 10000\)/);
-  assert.match(calls[4], /\{field: "createdAt", bucket: MONTH\}/);
+  const { calls, from } = core.outlineCalls(areas);
+  assert.equal(from, '2026-11-15T00:00:00Z');
+  assert.equal(calls[0], 'members: groupCounts(type: "Assertion", by: [{field: "memberConcepts", mode: SET}, {field: "tags", mode: SET}], first: 10000) { total truncated groups { values count } }');
+  assert.equal(calls.at(-1), 'since: groupCounts(type: "Assertion", by: [{field: "memberConcepts", mode: SET}, {field: "tags", mode: SET}, {field: "createdTime", bucket: DAY}, {field: "provenanceSource"}], filters: [{field: "createdTime", op: gt, value: "2026-11-15T00:00:00Z"}], first: 10000) { total truncated groups { values count } }');
+  assert.match(calls[4], /\{field: "createdTime", bucket: MONTH\}/);
+  assert.deepEqual(core.outlineCalls([areas[1]]), { calls: calls.slice(0, 5), from: null }, 'no since call before any summary');
 });

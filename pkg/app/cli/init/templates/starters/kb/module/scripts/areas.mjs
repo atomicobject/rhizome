@@ -99,10 +99,10 @@ async function memberRows(gql, areas, path) {
 async function misfit(gql, tree, area) {
   if (!area.summary) return null;
   try {
-    const d = await gql(`{ s: assertion(semantic: [${JSON.stringify(area.summary.slice(0, 500))}], first: 20) { path tags concepts { path } } }`);
+    const d = await gql(`{ s: assertion(semantic: [${JSON.stringify(area.summary.slice(0, 500))}], first: 20) { path tags memberConcepts { path } } }`);
     if (!d.s.length) return null;
     const member = core.membership(tree);
-    const hits = d.s.filter((r) => member(r.concepts.map((c) => c.path).sort(), [...r.tags].sort()).areas.has(area.path)).length;
+    const hits = d.s.filter((r) => member(r.memberConcepts.map((c) => c.path).sort(), [...r.tags].sort()).areas.has(area.path)).length;
     return Math.round((1 - hits / d.s.length) * 100) / 100;
   } catch {
     return null;
