@@ -6,8 +6,11 @@
  *   areas.mjs check                     the weekly task's model-free check: prints
  *                                       {needed, summary, context} with the ranked areas
  *   areas.mjs packet [--top K] [--area PATH]
- *                                       one bounded packet per area to refresh, leaves first
- *   areas.mjs verify [--area PATH]      checks every finding's citations; exits 1 on a failure
+ *                                       one bounded packet per area to refresh, leaves first:
+ *                                       every area with no summary, plus the top K others
+ *   areas.mjs verify [--area PATH] [--full]
+ *                                       checks every finding's citations; exits 1 on a failure.
+ *                                       Prints only failing findings unless --full
  *   areas.mjs apply --area PATH --input FILE|JSON [--rewrite]
  *                                       writes {summary, findings} to the note and stamps it,
  *                                       refusing findings that fail verification
@@ -53,11 +56,19 @@ export async function check(gql) {
   const context = [`Ranked areas (threshold ${core.SCORE_THRESHOLD}):`, ...lines, ...(proposals.length ? ['', 'Structure proposals for a person:', ...proposals] : []), ...notes].join('\n');
   if (!due.length) return { needed: false, summary: `no area scores ${core.SCORE_THRESHOLD} or more`, context };
   const failing = due.filter((r) => r.hard).length;
-  return { needed: true, summary: `${due.length} area${due.length === 1 ? '' : 's'} to refresh${failing ? `, ${failing} with failing findings` : ''}`, context };
+  const fresh = due.filter((r) => r.signals.missing).length;
+  const parts = [
+    ...(fresh ? [`${plural(fresh, 'area')} with no summary yet (all included, outside --top)`] : []),
+    ...(due.length > fresh ? [`${plural(due.length - fresh, 'summarized area')} to refresh (--top caps these)`] : []),
+  ];
+  return { needed: true, summary: `${parts.join(' and ')}${failing ? `, ${failing} with failing findings` : ''}`, context };
 }
 
-/** The citations of every finding (US4), from the index. `ok` is false when any fails. */
-export async function verify(gql, { area } = {}) {
+const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+/** The citations of every finding (US4), from the index. `ok` is false when any fails. Lists
+ * only the areas and findings that fail, unless `full`. */
+export async function verify(gql, { area, full = false } = {}) {
   const areas = await core.readAreaNotes(gql);
   const tree = core.buildTree(areas);
   const chosen = area ? areas.filter((a) => a.path === area) : areas;
@@ -66,19 +77,20 @@ export async function verify(gql, { area } = {}) {
   const member = core.membership(tree);
   const report = chosen.map((a) => ({ path: a.path, title: a.title, findings: core.verifyFindings(a, tree, cited, member) }));
   const failing = report.reduce((n, a) => n + a.findings.filter((f) => !f.ok).length, 0);
-  return { ok: failing === 0, failing, areas: report };
+  const areasOut = full ? report : report.map((a) => ({ ...a, findings: a.findings.filter((f) => !f.ok) })).filter((a) => a.findings.length);
+  return { ok: failing === 0, failing, areas: areasOut };
 }
 
-const later = (x, y) => !!x && Date.parse(x) > Date.parse(y);
 const clip = (s, n) => (s && s.length > n ? `${s.slice(0, n - 1)}…` : s ?? null);
 
-/** Member rows of one area (own and descendants' concepts, exact domain tags): light fields. */
+/** Member rows of one area (own and descendants' concepts, exact domain tags), with the light
+ * fields claim selection reads, and the concepts and domains in scope. */
 async function memberRows(gql, areas, path) {
   const tree = core.buildTree(areas);
   const scope = [path, ...tree.descendants(path)].map((p) => tree.byPath.get(p));
   const concepts = [...new Set(scope.flatMap((a) => a.concepts))];
   const domains = [...new Set(scope.flatMap((a) => a.domains))];
-  const light = 'path createdAt updatedAt sensitivity';
+  const light = 'path kind confidence createdAt updatedAt sensitivity status withdrawnAt tags memberConcepts { path } supersededBy { notePath } frontmatterSupersededBy connectionsSection { supersededBy { path } }';
   const rows = new Map();
   if (concepts.length) {
     const d = await gql(`{ c: concept(filters: [{field: "path", op: in, values: ${JSON.stringify(concepts)}}], first: ${concepts.length}) { linkedAssertions { ${light} } linkingAssertions { ${light} } } }`);
@@ -91,7 +103,22 @@ async function memberRows(gql, areas, path) {
       if (d.t.length < 5000) break;
     }
   }
-  return [...rows.values()];
+  return { rows: [...rows.values()], concepts, domains };
+}
+
+/** The first ~200 characters of a claim's prose: no frontmatter, headings, `## Sources` or
+ * `## Connections`, with wikilinks reduced to their text. */
+export function claimExcerpt(content, n = 200) {
+  const body = String(content ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/^---\n[\s\S]*?\n---(?:\n|$)/, '');
+  const kept = [];
+  let skip = false;
+  for (const line of body.split('\n')) {
+    const h = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    if (h) { if (h[1].length <= 2) skip = /^(sources|connections)$/i.test(h[2]); continue; }
+    if (!skip) kept.push(line);
+  }
+  const text = kept.join(' ').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/\s+/g, ' ').trim();
+  return clip(text, n) || null;
 }
 
 /** Share of the top semantic hits for the summary that are members; null when semantic
@@ -122,13 +149,13 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
     const a = byPath.get(pick.path);
     if (!a) throw new Error(`no Area note at ${pick.path}`);
     const rewrite = pick.mode === 'rewrite' || !a.summarizedAt;
-    const changed = (r) => rewrite || later(r.createdAt, a.summarizedAt) || later(r.updatedAt, a.summarizedAt);
-    const stamp = (r) => (r.updatedAt ?? '') > (r.createdAt ?? '') ? r.updatedAt : r.createdAt ?? '';
-    const rows = (await memberRows(gql, areas, a.path))
-      .filter((r) => changed(r) && !(a.audience === 'client' && RESTRICTED.has(r.sensitivity ?? '')))
-      .sort((x, y) => (stamp(y) < stamp(x) ? -1 : stamp(y) > stamp(x) ? 1 : x.path < y.path ? -1 : 1))
-      .slice(0, core.PACKET_CLAIMS);
-    const claims = rows.length ? (await gql(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(rows.map((r) => r.path))}}], first: ${rows.length}) { path kbId headline kind confidence createdAt } }`)).r : [];
+    const members = await memberRows(gql, areas, a.path);
+    // Superseded and withdrawn claims can't be cited (verify refuses them), so they never enter a packet.
+    const eligible = members.rows.filter((r) => !(a.audience === 'client' && RESTRICTED.has(r.sensitivity ?? '')) && !core.isWithdrawn(r) && !core.isSuperseded(r));
+    const { claims: chosen, selection } = core.pickClaims(eligible, members, { since: rewrite ? null : a.summarizedAt });
+    const detail = chosen.length ? (await gql(`{ r: assertion(filters: [{field: "path", op: in, values: ${JSON.stringify(chosen.map((r) => r.path))}}], first: ${chosen.length}) { path kbId headline kind confidence validFrom content } }`)).r : [];
+    const byClaim = new Map(detail.map((c) => [c.path, c]));
+    const fresh = a.children.filter((p) => selected.some((s) => s.path === p)).map((p) => byPath.get(p).title);
     const packet = {
       area: { path: a.path, title: a.title, parent: a.parent, depth: a.depth, audience: a.audience },
       mode: rewrite ? 'rewrite' : 'patch',
@@ -139,8 +166,12 @@ export async function packets(gql, { top = core.DEFAULT_TOP, area } = {}) {
       },
       text: { summary: a.summary, findings: a.findings.map((f) => f.text) },
       failingFindings: a.findings.filter((f) => !f.ok),
-      claims: claims.map((c) => ({ id: c.kbId, path: c.path, headline: clip(c.headline, 200), kind: c.kind, confidence: c.confidence })),
+      selection,
+      claims: chosen.map((r, i) => [byClaim.get(r.path), i < (selection.changed ?? 0)]).filter(([c]) => c).map(([c, changed]) => ({
+        id: c.kbId, path: c.path, headline: clip(c.headline, 200), kind: c.kind, confidence: c.confidence, validFrom: c.validFrom ?? null, excerpt: claimExcerpt(c.content), ...(changed ? { changed: true } : {}),
+      })),
       children: a.children.map((p) => ({ path: p, title: byPath.get(p).title, summary: clip(byPath.get(p).summary, 600), members: byPath.get(p).members })),
+      ...(fresh.length ? { childrenNote: `${fresh.join(', ')} ${fresh.length === 1 ? 'is' : 'are'} refreshed earlier in this run: summarize from the summaries you just applied for ${fresh.length === 1 ? 'it' : 'them'}, not the summary shown here.` } : {}),
       semanticMisfit: await misfit(gql, tree, notes.get(a.path)),
     };
     while (JSON.stringify(packet).length > PACKET_BYTES && packet.claims.length) packet.claims.pop();
@@ -220,7 +251,7 @@ const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(proc
 if (isMain) {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { top: { type: 'string' }, area: { type: 'string' }, input: { type: 'string' }, rewrite: { type: 'boolean' }, stdin: { type: 'boolean' } },
+    options: { top: { type: 'string' }, area: { type: 'string' }, input: { type: 'string' }, rewrite: { type: 'boolean' }, full: { type: 'boolean' }, stdin: { type: 'boolean' } },
   });
   const opts = { ...(values.stdin ? JSON.parse(readStdin() || '{}') : {}), ...values };
   const root = process.cwd();
@@ -231,10 +262,10 @@ if (isMain) {
     if (command === 'check') out = await check(gql);
     else if (command === 'packet') out = await packets(gql, { top: opts.top ? Number(opts.top) : core.DEFAULT_TOP, area: opts.area });
     else if (command === 'verify') {
-      out = await verify(gql, { area: opts.area });
+      out = await verify(gql, { area: opts.area, full: Boolean(opts.full) });
       if (!out.ok) {
         process.exitCode = 1;
-        process.stderr.write(`${out.failing} finding${out.failing === 1 ? '' : 's'} fail: ${out.areas.filter((a) => a.findings.some((f) => !f.ok)).map((a) => a.path).join(', ')}\n`);
+        process.stderr.write(`${plural(out.failing, 'finding')} fail: ${out.areas.filter((a) => a.findings.some((f) => !f.ok)).map((a) => a.path).join(', ')}\n`);
       }
     } else if (command === 'apply') {
       const raw = String(opts.input ?? '').trim();
@@ -242,7 +273,7 @@ if (isMain) {
       const input = JSON.parse(raw.startsWith('{') ? raw : readFileSync(resolve(raw), 'utf8'));
       out = await apply(root, gql, { area: opts.area ?? input.area, summary: input.summary, findings: input.findings, rewrite: Boolean(opts.rewrite ?? input.rewrite) });
       if (!out.ok) process.exitCode = 1;
-    } else throw new Error('usage: areas.mjs <check|packet|verify|apply> [--top K] [--area PATH] [--input FILE|JSON] [--rewrite]');
+    } else throw new Error('usage: areas.mjs <check|packet|verify|apply> [--top K] [--area PATH] [--input FILE|JSON] [--rewrite] [--full]');
     process.stdout.write(`${JSON.stringify(out, null, command === 'check' ? 0 : 2)}\n`);
   } catch (err) {
     process.stderr.write(`${err.message}\n`);

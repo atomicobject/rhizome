@@ -99,7 +99,8 @@ test('scores rank a failing area first, select leaves before parents, and propos
   assert.deepEqual(picked.map((p) => p.path), ['areas/area-billing.md', 'areas/area-people.md', 'areas/area-system.md']);
   assert.equal(picked.find((p) => p.path === 'areas/area-billing.md').mode, 'rewrite');
   assert.equal(picked.find((p) => p.path === 'areas/area-system.md').mode, 'patch');
-  assert.deepEqual(core.selectRefresh(o, ranked, 1).map((p) => p.path), ['areas/area-system.md']);
+  assert.deepEqual(core.selectRefresh(o, ranked, 0).map((p) => p.path), ['areas/area-billing.md', 'areas/area-people.md'], 'areas with no summary bypass the budget');
+  assert.deepEqual(core.selectRefresh(o, ranked, 1).map((p) => p.path), ['areas/area-billing.md', 'areas/area-people.md', 'areas/area-system.md'], 'the budget caps summarized areas');
   assert.ok(core.structureProposals(o, ranked).some((p) => p.kind === 'unfiled'));
 });
 
@@ -158,4 +159,31 @@ test('findings list every citation with its resolved path', () => {
   const out = core.computeOutline(areas, counts, [{ path: 'assertions/a-1.md', headline: 'Email orders', memberConcepts: [{ path: 'c/intake.md' }], tags: [] }]);
   const first = out.areas.find((a) => a.path === 'areas/area-system.md').findings[0];
   assert.deepEqual(first.citations, [{ target: 'a-1', path: 'assertions/a-1.md', headline: 'Email orders' }]);
+});
+
+test('pickClaims puts changed claims first, then samples across groups and kinds', () => {
+  const row = (id, fields) => ({ path: `assertions/${id}.md`, kind: 'fact', confidence: 'guess', createdAt: '2026-11-01T00:00:00Z', memberConcepts: [], tags: [], ...fields });
+  const rows = [
+    row('a-old-fact', { memberConcepts: [{ path: 'c/a.md' }], createdAt: '2026-10-01T00:00:00Z' }),
+    row('a-new-fact', { memberConcepts: [{ path: 'c/a.md' }], createdAt: '2026-11-20T00:00:00Z' }),
+    row('a-decision', { kind: 'decision', memberConcepts: [{ path: 'c/a.md' }] }),
+    row('a-risk', { kind: 'risk', memberConcepts: [{ path: 'c/a.md' }] }),
+    row('a-validated', { confidence: 'validated', memberConcepts: [{ path: 'c/a.md' }], createdAt: '2026-09-01T00:00:00Z' }),
+    row('b-fact', { memberConcepts: [{ path: 'c/b.md' }] }),
+    row('t-goal', { kind: 'goal', tags: ['domain/x'] }),
+    row('edited', { memberConcepts: [{ path: 'c/b.md' }], createdAt: '2026-10-01T00:00:00Z', updatedAt: '2026-11-25T00:00:00Z' }),
+  ];
+  const groups = { concepts: ['c/a.md', 'c/b.md'], domains: ['domain/x'] };
+  const ids = (r) => r.claims.map((c) => c.path.slice(11, -3));
+
+  const rewrite = core.pickClaims(rows, groups, { limit: 5 });
+  assert.deepEqual(ids(rewrite), ['a-decision', 'edited', 't-goal', 'a-risk', 'b-fact'], 'one per group per round; decisions, then risks first, newest first');
+  assert.deepEqual(rewrite.selection, { rule: rewrite.selection.rule, of: 8 });
+  assert.match(rewrite.selection.rule, /^round-robin across the area's concepts and domain tags/);
+  assert.deepEqual(ids(core.pickClaims(rows, groups, { limit: 8 })).slice(5), ['a-validated', 'a-new-fact', 'a-old-fact'], 'validated, then newest first within a kind');
+
+  const patch = core.pickClaims(rows, groups, { since: '2026-11-15T00:00:00Z', limit: 4 });
+  assert.deepEqual(ids(patch), ['edited', 'a-new-fact', 'a-decision', 'b-fact'], 'changed newest first, then the sample');
+  assert.equal(patch.selection.changed, 2);
+  assert.equal(patch.selection.of, 8);
 });

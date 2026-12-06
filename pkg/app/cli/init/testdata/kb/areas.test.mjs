@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { apply, check, packets, verify } from '../../templates/starters/kb/module/scripts/areas.mjs';
+import { apply, check, claimExcerpt, packets, verify } from '../../templates/starters/kb/module/scripts/areas.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../../templates/starters/kb/module/scripts/areas.mjs', import.meta.url));
 
@@ -18,8 +18,9 @@ const AREAS = [
 const CLAIMS = {
   'assertions/a-1.md': { path: 'assertions/a-1.md', kbId: 'a-1', headline: 'Orders arrive by email', kind: 'fact', confidence: 'validated', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', tags: [], memberConcepts: [{ path: 'concepts/intake.md' }], supersededBy: [] },
   'assertions/a-2.md': { path: 'assertions/a-2.md', kbId: 'a-2', headline: 'Budget is tight', kind: 'risk', createdAt: '2026-12-01T00:00:00Z', sensitivity: 'leadership', tags: ['domain/system'], memberConcepts: [], supersededBy: [] },
-  'assertions/a-3.md': { path: 'assertions/a-3.md', kbId: 'a-3', headline: 'Billing runs monthly', kind: 'decision', createdAt: '2026-12-02T00:00:00Z', tags: [], memberConcepts: [{ path: 'concepts/billing.md' }], supersededBy: [] },
-  'assertions/a-4.md': { path: 'assertions/a-4.md', kbId: 'a-4', headline: 'Old claim', kind: 'fact', createdAt: '2026-10-01T00:00:00Z', tags: [], memberConcepts: [{ path: 'concepts/intake.md' }], supersededBy: [{ notePath: 'assertions/a-1.md' }] },
+  'assertions/a-3.md': { path: 'assertions/a-3.md', kbId: 'a-3', headline: 'Billing runs monthly', kind: 'decision', createdAt: '2026-12-02T00:00:00Z', validFrom: '2026-12-01', content: '---\nid: a-3\n---\n\nBilling runs on the first of each month for [[concepts/billing|every account]].\n\n## Sources\n\n- [[s-1]]\n', tags: [], memberConcepts: [{ path: 'concepts/billing.md' }], supersededBy: [] },
+  'assertions/a-4.md': { path: 'assertions/a-4.md', kbId: 'a-4', headline: 'Old claim', kind: 'fact', createdAt: '2026-12-03T00:00:00Z', tags: [], memberConcepts: [{ path: 'concepts/intake.md' }], supersededBy: [{ notePath: 'assertions/a-1.md' }] },
+  'assertions/a-5.md': { path: 'assertions/a-5.md', kbId: 'a-5', headline: 'Pulled claim', kind: 'decision', createdAt: '2026-12-04T00:00:00Z', withdrawnAt: '2026-12-05', tags: [], memberConcepts: [{ path: 'concepts/intake.md' }], supersededBy: [] },
 };
 const g = (concepts, tags, count, ...extra) => ({ values: [concepts, tags, ...extra.map((v) => (v === null ? [] : [v]))], count });
 const counts = (groups) => ({ total: groups.reduce((n, x) => n + x.count, 0), truncated: false, groups });
@@ -67,12 +68,17 @@ function fixture(areas = AREAS) {
 
 test('verify passes supported findings and fails edited or superseded citations', async () => {
   const ok = await verify(fixture().gql);
-  assert.equal(ok.ok, true);
+  assert.deepEqual(ok, { ok: true, failing: 0, areas: [] }, 'a passing run prints nothing per area');
+  const full = await verify(fixture().gql, { full: true });
+  assert.deepEqual(full.areas.map((a) => [a.path, a.findings.length]), [['areas/area-system.md', 1], ['areas/area-billing.md', 0]]);
   const stale = AREAS.map((a) => (a.path === 'areas/area-system.md' ? { ...a, content: SYSTEM_BODY.replace('([[a-1]])', '([[a-1]], [[a-4]], [[gone]])'), findingsSection: { citedAssertions: [{ path: 'assertions/a-1.md' }, { path: 'assertions/a-4.md' }] } } : a));
   const bad = await verify(fixture(stale).gql, { area: 'areas/area-system.md' });
   assert.equal(bad.ok, false);
   assert.equal(bad.failing, 1);
   assert.deepEqual(bad.areas[0].findings[0].problems.map((p) => p.reason), ['superseded', 'unresolved']);
+  const twoFindings = stale.map((a) => (a.path === 'areas/area-system.md' ? { ...a, content: a.content.replace('\n- Orders', '\n- Intake is by email ([[a-1]]).\n- Orders') } : a));
+  const compact = await verify(fixture(twoFindings).gql);
+  assert.deepEqual(compact.areas.map((a) => [a.path, a.findings.map((f) => f.ok)]), [['areas/area-system.md', [false]]], 'only failing areas and findings');
   await assert.rejects(verify(fixture().gql, { area: 'areas/nope.md' }), /no Area note/);
 });
 
@@ -92,15 +98,50 @@ test('packets go leaves first, stay bounded, and leave restricted claims out of 
   const { gql, calls } = fixture();
   const r = await packets(gql, { top: 5 });
   assert.deepEqual(r.packets.map((p) => p.area.path), ['areas/area-billing.md', 'areas/area-system.md']);
+  assert.deepEqual(r.selected.map((s) => s.path), r.packets.map((p) => p.area.path), 'packets follow selected');
   const [billing, system] = r.packets;
   assert.equal(billing.mode, 'rewrite');
   assert.deepEqual(billing.claims.map((c) => c.id), ['a-3']);
   assert.equal(system.mode, 'patch');
-  assert.deepEqual(system.claims.map((c) => c.id), ['a-3'], 'only new or changed members; a-2 is leadership-only');
+  assert.deepEqual(system.claims.map((c) => c.id), ['a-3', 'a-1'], 'changed first; a-2 is leadership-only');
+  assert.equal(system.claims[0].changed, true);
+  assert.equal(system.claims[1].changed, undefined);
   assert.deepEqual(system.children.map((c) => c.title), ['Billing']);
   assert.equal(system.semanticMisfit, null, 'skipped without semantic search');
   for (const p of r.packets) assert.ok(JSON.stringify(p).length <= 16000);
   assert.ok(!calls.some((q) => /assertion\(first:/.test(q)), 'never pages the whole assertion root');
+});
+
+test('packet claims carry an excerpt and validFrom', async () => {
+  const [billing] = (await packets(fixture().gql, { top: 5 })).packets;
+  assert.deepEqual(billing.claims[0], { id: 'a-3', path: 'assertions/a-3.md', headline: 'Billing runs monthly', kind: 'decision', confidence: undefined, validFrom: '2026-12-01', excerpt: 'Billing runs on the first of each month for every account.' });
+  assert.equal(claimExcerpt('---\nid: x\n---\n# Title\n\n' + 'word '.repeat(80) + '\n## Connections\n- supersedes [[a-9]]\n').length, 200);
+  assert.equal(claimExcerpt('---\nid: x\n---\n\n## Sources\n\n- [[s-1]]\n'), null);
+  assert.equal(claimExcerpt('Lead.\n\n## Sources\n\n- s\n\n## Context\n\nMore.'), 'Lead. More.', 'only Sources and Connections are dropped');
+});
+
+test('packets leave superseded and withdrawn claims out', async () => {
+  const { gql } = fixture();
+  const [, system] = (await packets(gql, { top: 5 })).packets;
+  const ids = system.claims.map((c) => c.id);
+  assert.ok(!ids.includes('a-4') && !ids.includes('a-5'), ids.join());
+  assert.deepEqual(system.selection, { rule: system.selection.rule, of: 2, changed: 1 });
+  assert.match(system.selection.rule, /^created or updated after summarizedAt, newest first; then round-robin/);
+});
+
+test('a parent packet says to use the child summaries applied earlier in the run', async () => {
+  const r = await packets(fixture().gql, { top: 5 });
+  assert.equal(r.packets[1].children[0].summary, null);
+  assert.match(r.packets[1].childrenNote, /^Billing is refreshed earlier in this run: summarize from the summaries you just applied/);
+  assert.equal(r.packets[0].childrenNote, undefined);
+  const alone = await packets(fixture().gql, { area: 'areas/area-system.md' });
+  assert.equal(alone.packets[0].childrenNote, undefined, 'no note when the child is not in the run');
+});
+
+test('areas with no summary bypass --top', async () => {
+  const r = await packets(fixture().gql, { top: 0 });
+  assert.deepEqual(r.selected, [{ path: 'areas/area-billing.md', mode: 'rewrite' }]);
+  assert.match((await check(fixture().gql)).summary, /^1 area with no summary yet \(all included, outside --top\)/);
 });
 
 test('apply writes text and stamps, and refuses failing findings', async () => {
@@ -141,6 +182,10 @@ test('the CLI exits non-zero when verify fails or apply refuses', { skip: proces
     assert.equal(r.status, 1, r.stderr);
     assert.match(r.stderr, /1 finding fail: areas\/area-system\.md/);
     assert.equal(JSON.parse(r.stdout).areas[0].findings[0].problems[0].reason, 'unresolved');
+    assert.equal(JSON.parse(r.stdout).areas.length, 1, 'only the failing area');
+    const full = spawnSync(process.execPath, [SCRIPT, 'verify', '--full'], { cwd: dir, env: { ...process.env, RZM: fake }, encoding: 'utf8' });
+    assert.equal(full.status, 1, full.stderr);
+    assert.equal(JSON.parse(full.stdout).areas.length, 2, '--full lists every area');
     const input = join(outside, 'area.json');
     writeFileSync(input, JSON.stringify({ summary: 'New.', findings: ['Gone ([[gone]]).'] }));
     const applied = spawnSync(process.execPath, [SCRIPT, 'apply', '--area', 'areas/area-system.md', '--input', input], { cwd: dir, env: { ...process.env, RZM: fake }, encoding: 'utf8' });
