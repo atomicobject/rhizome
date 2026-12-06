@@ -110,8 +110,12 @@ test("days are UTC day numbers and spans are whole months widened to dated sourc
     ["s0", "s2"],
   );
   const span = kbSpan(outline([], sources), sources);
-  assert.equal(isoOf(span.start), "2025-12-01");
-  assert.equal(isoOf(span.end), "2026-08-01");
+  assert.equal(isoOf(span.start), "2025-12-27", "a few days before the first source");
+  assert.equal(isoOf(span.end), "2026-07-13", "a few days after the last source");
+  const one = datedSources([source("s9", "2026-03-10", 1)]),
+    quiet = kbSpan(outline([], one), one);
+  assert.equal(isoOf(quiet.start), "2026-01-01", "months without sources keep their edges");
+  assert.equal(isoOf(quiet.end), "2026-07-01");
   assert.equal(kbSpan(outline([], [], []), []), null);
 
   const year = { start: dayOf("2026-01-01"), end: dayOf("2027-01-01") };
@@ -184,8 +188,9 @@ test("band series keep each bin's count and take their shape from source dates",
 
   const weekly = outline([area("areas/alpha", 7, [["2026-01", 7]], {})]);
   weekly.areas[0].stats.perWeek = [{ week: "2026-01-12", count: 7 }];
-  const [w] = buildBands(weekly, [], kbSpan(weekly, []), false);
-  const mon = dayOf("2026-01-12") - span.start;
+  const weeklySpan = kbSpan(weekly, []),
+    [w] = buildBands(weekly, [], weeklySpan, false);
+  const mon = dayOf("2026-01-12") - weeklySpan.start;
   assert.equal(w.daily[mon], 1, "weekly counts win over monthly and spread over the week");
   assert.equal(w.daily[mon - 1], 0);
 });
@@ -305,6 +310,17 @@ test("pins stay individual while they fit, then bin by week, month or quarter", 
   assert.equal(sum(set.items.map((i) => i.sources.length)), 2000);
   assert.equal(set.items[0].byArea.get("areas/alpha"), set.items[0].sources.length);
   assert.equal(pinSet(many, year, 60).gran, "quarter", "quarters always, however tight");
+
+  const august = { start: dayOf("2026-08-01"), end: dayOf("2026-09-01") },
+    weeks = pinSet(many, august, 680);
+  assert.equal(weeks.gran, "week");
+  const edge = weeks.items[0];
+  assert.equal(isoOf(edge.start), "2026-07-27", "a bin keeps its whole week for naming and zoom");
+  assert.equal(
+    edge.at,
+    (dayOf("2026-08-01") + dayOf("2026-08-03")) / 2,
+    "but pins inside the window",
+  );
 });
 
 test("dodge keeps marks apart and inside the frame", () => {

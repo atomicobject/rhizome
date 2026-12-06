@@ -43,7 +43,8 @@ export function datedSources(sources: SourceVM[]): DatedSource[] {
     .sort((a, b) => a.day - b.day || b.claims - a.claims || (a.id < b.id ? -1 : 1));
 }
 
-/** The KB's own range, whole months: its claim months, widened to any dated source. */
+/** The KB's own range: its claim months, widened to any dated source, and narrowed to a few
+ * days around the first and last source when those fall in the end months. */
 export function kbSpan(outline: VaultOutline, sources: DatedSource[]): Span | null {
   const days = [
     dayOf(outline.months[0] ? `${outline.months[0]}-01` : null),
@@ -54,7 +55,19 @@ export function kbSpan(outline: VaultOutline, sources: DatedSource[]): Span | nu
 
   if (!days.length) return null;
 
-  return { start: addMonths(Math.min(...days), 0), end: addMonths(Math.max(...days), 1) };
+  let start = addMonths(Math.min(...days), 0),
+    end = addMonths(Math.max(...days), 1);
+
+  const first = sources[0]?.day,
+    last = sources.at(-1)?.day;
+
+  // A month with sources puts all its claims on their days (see areaDaily), so the river can
+  // start and end a few days around the first and last source instead of at month edges.
+  if (first !== undefined && first < addMonths(start, 1)) start = Math.max(start, first - 3);
+
+  if (last !== undefined && last >= addMonths(end, -1)) end = Math.min(end, last + 4);
+
+  return { start, end };
 }
 
 /** The zoom window from `from`/`to` view params (ISO dates, `to` exclusive), clamped to the

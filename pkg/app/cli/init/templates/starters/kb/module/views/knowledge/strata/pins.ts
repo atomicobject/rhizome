@@ -43,6 +43,8 @@ export type PinItem = {
   gran: Gran | null;
   start: number;
   end: number;
+  /** Where the pin sits: the source's day, or the middle of the bin's part in the window. */
+  at: number;
   /** Biggest first. */
   sources: DatedSource[];
   claims: number;
@@ -52,7 +54,13 @@ export type PinItem = {
   byKind: Map<string, number>;
 };
 
-function pinItem(sources: DatedSource[], gran: Gran | null, start: number, end: number): PinItem {
+function pinItem(
+  sources: DatedSource[],
+  gran: Gran | null,
+  start: number,
+  end: number,
+  win: Span,
+): PinItem {
   const byArea = new Map<string, number>(),
     byKind = new Map<string, number>();
 
@@ -75,6 +83,7 @@ function pinItem(sources: DatedSource[], gran: Gran | null, start: number, end: 
     gran,
     start,
     end,
+    at: gran ? (Math.max(start, win.start) + Math.min(end, win.end)) / 2 : start + 0.5,
     sources: [...sources].sort((a, b) => b.claims - a.claims),
     claims,
     decisions,
@@ -84,7 +93,7 @@ function pinItem(sources: DatedSource[], gran: Gran | null, start: number, end: 
   };
 }
 
-function binned(sources: DatedSource[], gran: Gran): PinItem[] {
+function binned(sources: DatedSource[], gran: Gran, win: Span): PinItem[] {
   const bins = new Map<number, DatedSource[]>();
 
   for (const s of sources) {
@@ -97,7 +106,7 @@ function binned(sources: DatedSource[], gran: Gran): PinItem[] {
 
   return [...bins]
     .sort((a, b) => a[0] - b[0])
-    .map(([start, list]) => pinItem(list, gran, start, binEnd(start, gran)));
+    .map(([start, list]) => pinItem(list, gran, start, binEnd(start, gran), win));
 }
 
 export const SOURCE_KINDS = ["meeting", "brief", "deck"] as const;
@@ -132,18 +141,18 @@ export function pinSet(all: DatedSource[], win: Span, room: number): PinSet {
   if (visible.length * LABEL_W <= room && width <= room)
     return {
       gran: null,
-      items: visible.map((s) => pinItem([s], null, s.day, s.day + 1)),
+      items: visible.map((s) => pinItem([s], null, s.day, s.day + 1, win)),
       maxClaims: maxSource,
     };
 
   for (const gran of GRANS) {
-    const items = binned(visible, gran);
+    const items = binned(visible, gran, win);
 
     if (items.length * BIN_LABEL_W <= room || gran === "quarter")
       return {
         gran,
         items,
-        maxClaims: binned(all, gran).reduce((m, b) => Math.max(m, b.claims), 1),
+        maxClaims: binned(all, gran, win).reduce((m, b) => Math.max(m, b.claims), 1),
       };
   }
 
@@ -287,7 +296,7 @@ export function placePins(
     return {
       item,
       r,
-      x: xOf(item.gran ? (item.start + item.end) / 2 : item.start + 0.5),
+      x: xOf(item.at),
       w: 2 * r + 3,
       count: `+${nf(item.claims)}`,
       ...pinText(item),

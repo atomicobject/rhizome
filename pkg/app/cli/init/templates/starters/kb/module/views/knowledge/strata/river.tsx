@@ -15,6 +15,7 @@ import {
   type Span,
 } from "./layout.ts";
 import {
+  dodge,
   glyph,
   periodName,
   pinSet,
@@ -145,7 +146,16 @@ export function River({
 
     const paths = stack.layers.map((l) => areaPath(xs, l.y1.map(y), l.y0.map(y)));
 
-    return { right, x, y, xs, pins, paths, ticks: ticks(win, right - LEFT) };
+    const decided = pins.filter((p) => p.item.decisions),
+      decisionX = dodge(
+        decided.map((p) => ({ x: p.x, w: p.item.decisions > 1 ? 34 : 12 })),
+        LEFT,
+        right,
+      );
+
+    const decisions = decided.map((pin, i) => ({ pin, x: decisionX[i] }));
+
+    return { right, x, y, xs, pins, paths, decisions, ticks: ticks(win, right - LEFT) };
   }, [stack, compressed, width, win, span, sources, measure]);
 
   const { right, x, y, xs, pins } = geo,
@@ -379,35 +389,33 @@ export function River({
             </g>
           );
         })}
-        {pins.map((pin) =>
-          pin.item.decisions ? (
-            <g
-              key={pin.item.key}
-              className="st-decision"
-              transform={`translate(${pin.x},${DECISIONS})`}
-              onPointerEnter={(e) =>
-                show(
-                  place(e),
-                  <>
-                    <b>{plural(pin.item.decisions, "decision")}</b>
-                    <span className="st-tip-sub">recorded from {pinTitle(pin.item)}</span>
-                  </>,
-                )
-              }
-              onPointerLeave={() => setTip(null)}
-              onClick={() => activate(pin.item)}
-            >
-              <path
-                d={pin.item.decisions > 1 ? "M0,-7L7,0L0,7L-7,0Z" : "M0,-4.5L4.5,0L0,4.5L-4.5,0Z"}
-              />
-              {pin.item.decisions > 1 && (
-                <text x={10} y={4}>
-                  {nf(pin.item.decisions)}
-                </text>
-              )}
-            </g>
-          ) : null,
-        )}
+        {geo.decisions.map(({ pin, x: at }) => (
+          <g
+            key={pin.item.key}
+            className="st-decision"
+            transform={`translate(${pin.item.decisions > 1 ? at - 6 : at},${DECISIONS})`}
+            onPointerEnter={(e) =>
+              show(
+                place(e),
+                <>
+                  <b>{plural(pin.item.decisions, "decision")}</b>
+                  <span className="st-tip-sub">recorded from {pinTitle(pin.item)}</span>
+                </>,
+              )
+            }
+            onPointerLeave={() => setTip(null)}
+            onClick={() => activate(pin.item)}
+          >
+            <path
+              d={pin.item.decisions > 1 ? "M0,-7L7,0L0,7L-7,0Z" : "M0,-4.5L4.5,0L0,4.5L-4.5,0Z"}
+            />
+            {pin.item.decisions > 1 && (
+              <text x={10} y={4}>
+                {nf(pin.item.decisions)}
+              </text>
+            )}
+          </g>
+        ))}
       </svg>
       {tip && (
         <div
