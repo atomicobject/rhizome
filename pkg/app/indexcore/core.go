@@ -73,6 +73,7 @@ type Discovery struct {
 	baseline          notemeta.PublishedBaseline
 	affected          map[string]struct{}
 	codeDocLinkRescan map[string]struct{}
+	retiredRoots      map[string]sqlite.OntologyPublishedRoot
 	persistedNotes    []paths.NotePath
 	hasPersistedCode  bool
 	noop              bool

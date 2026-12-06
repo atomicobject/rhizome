@@ -65,21 +65,35 @@ type noteSyncResult struct {
 	relationCnt int
 }
 
+// SyncOptions carries prior ontology target state captured before an ownership
+// transition retired a note's published rows, or forces a RECORD host rebind on
+// crash recovery when pre-retirement roots are unavailable.
+type SyncOptions struct {
+	RetiredRoots []semdb.OntologyPublishedRoot
+	ForceRebind  bool
+}
+
 // SyncPublishedPaths converges ontology from note metadata that the caller has
 // already published through its durable writer barrier. An empty path set
 // validates and repairs the published rows without rediscovering source metadata.
 func SyncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, writeQueue DeltaWriteQueue, changedPaths, deletedPaths []string) (*SyncResult, error) {
-	return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, false, false)
+	return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, false, false, SyncOptions{})
+}
+
+// SyncPublishedPathsWithOptions converges published ontology paths using
+// optional pre-retirement target roots captured during ownership publication.
+func SyncPublishedPathsWithOptions(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, writeQueue DeltaWriteQueue, changedPaths, deletedPaths []string, opts SyncOptions) (*SyncResult, error) {
+	return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, false, opts.ForceRebind, opts)
 }
 
 // SyncPublishedNoteEdit tries to publish a single retained note whose
 // alias, fragment and ambient graph topology survived metadata publication.
 // The previous ontology rows must still be present for comparison.
 func SyncPublishedNoteEdit(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, writeQueue DeltaWriteQueue, path string) (*SyncResult, error) {
-	return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, []string{path}, nil, true, false)
+	return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, []string{path}, nil, true, false, SyncOptions{})
 }
 
-func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, writeQueue DeltaWriteQueue, changedPaths, deletedPaths []string, tryLocalEdit, rebindHosts bool) (*SyncResult, error) {
+func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaultDef obsidian.VaultDefinition, noteMgr obsidian.NoteReader, store *semdb.Store, writeQueue DeltaWriteQueue, changedPaths, deletedPaths []string, tryLocalEdit, rebindHosts bool, opts SyncOptions) (*SyncResult, error) {
 	// Docs: [[ontology-indexed-read-model-contract#^spec-0040-full-rebuild]]
 	// and [[ontology-indexed-read-model-contract#^spec-0040-incremental-convergence]]
 	// define this function as the convergence boundary for indexed ontology rows.
@@ -183,7 +197,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	var published *publishedBinding
 	tryLocalEdit = tryLocalEdit && !fullRebuild && len(changedPaths) == 1 && !rebindHosts
 	if records != nil && tryLocalEdit {
-		rebindHosts, published, err = records.rebindFor(ctx, store, changedPaths, changedPaths, deletedPaths)
+		rebindHosts, published, err = records.rebindFor(ctx, store, changedPaths, changedPaths, deletedPaths, opts.RetiredRoots)
 		if err != nil {
 			return nil, err
 		}
@@ -263,7 +277,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 			}
 			plan.LoadPaths = retainPaths(plan.LoadPaths, allNotePaths)
 			if records != nil && !rebindHosts && !tryLocalEdit {
-				if rebindHosts, published, err = records.rebindFor(phaseCtx, store, changedPaths, plan.LoadPaths, plan.DeletePaths); err != nil {
+				if rebindHosts, published, err = records.rebindFor(phaseCtx, store, changedPaths, plan.LoadPaths, plan.DeletePaths, opts.RetiredRoots); err != nil {
 					return err
 				}
 			}
@@ -292,7 +306,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 		return nil, err
 	}
 	if retryDependencies {
-		return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, false, false)
+		return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, false, false, opts)
 	}
 
 	aliases, err := notemeta.LoadAliasMap(ctx, store)
@@ -306,7 +320,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 		return nil, err
 	}
 	if published != nil && !rebindHosts && published.changed(records, jobs) {
-		return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, false, true)
+		return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, false, true, opts)
 	}
 	recomputePaths := make([]string, 0, len(jobs))
 	for _, job := range jobs {
@@ -324,7 +338,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 		return nil, err
 	}
 	if tryLocalEdit && !keepsOntologyDependencies(changedPaths[0], noteStates, existingEdges, results) {
-		return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, false, false)
+		return syncPublishedPaths(ctx, noteMetadata, vaultDef, noteMgr, store, writeQueue, changedPaths, deletedPaths, false, false, opts)
 	}
 	catalogReadModel, err := buildOntologyNodeCatalogReadModel(schema, results, ontologyLinkTargetResolver(cache, ontologyTypeResolverFromSyncResults(results, externalTypes)))
 	if err != nil {

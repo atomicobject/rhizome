@@ -210,16 +210,13 @@ type publishedRecordTarget struct {
 
 func (t publishedRecordTarget) field(key string) []string { return t.fields[strings.ToLower(key)] }
 
-// publishedTargets returns the published target-type roots, and the paths
-// whose stored ref does not decode: those reproject instead of binding.
-func (b *recordBinding) publishedTargets(ctx context.Context, store *semdb.Store, paths []string) ([]publishedRecordTarget, []string, error) {
-	roots, err := store.OntologyPublishedRoots(ctx, b.targetTypes, b.keyFields, paths)
-	if err != nil {
-		return nil, nil, err
-	}
+func (b *recordBinding) decodePublishedTargets(roots []semdb.OntologyPublishedRoot) ([]publishedRecordTarget, []string) {
 	out := make([]publishedRecordTarget, 0, len(roots))
 	var broken []string
 	for _, root := range roots {
+		if !slices.Contains(b.targetTypes, root.TypeName) {
+			continue
+		}
 		var ref NodeRef
 		if json.Unmarshal([]byte(root.NodeRefJSON), &ref) != nil {
 			broken = append(broken, root.NotePath)
@@ -227,6 +224,17 @@ func (b *recordBinding) publishedTargets(ctx context.Context, store *semdb.Store
 		}
 		out = append(out, publishedRecordTarget{ref: ref, typ: b.schema.Types[root.TypeName], markdown: root.FormatID == "markdown", fields: root.Fields})
 	}
+	return out, broken
+}
+
+// publishedTargets returns the published target-type roots, and the paths
+// whose stored ref does not decode: those reproject instead of binding.
+func (b *recordBinding) publishedTargets(ctx context.Context, store *semdb.Store, paths []string) ([]publishedRecordTarget, []string, error) {
+	roots, err := store.OntologyPublishedRoots(ctx, b.targetTypes, b.keyFields, paths)
+	if err != nil {
+		return nil, nil, err
+	}
+	out, broken := b.decodePublishedTargets(roots)
 	return out, broken, nil
 }
 
@@ -243,7 +251,7 @@ type publishedBinding struct {
 // host stores its root ref: byte span and structure). Otherwise it returns
 // what those notes offered when published, to compare once they are
 // reprojected. edited lists the notes known to have changed.
-func (b *recordBinding) rebindFor(ctx context.Context, store *semdb.Store, edited, load, gone []string) (bool, *publishedBinding, error) {
+func (b *recordBinding) rebindFor(ctx context.Context, store *semdb.Store, edited, load, gone []string, retiredRoots []semdb.OntologyPublishedRoot) (bool, *publishedBinding, error) {
 	paths := normalizeStringSet(append(append([]string(nil), load...), gone...))
 	if slices.ContainsFunc(paths, b.isHost) {
 		return true, nil, nil
@@ -258,9 +266,31 @@ func (b *recordBinding) rebindFor(ctx context.Context, store *semdb.Store, edite
 			return true, nil, nil
 		}
 	}
-	published, broken, err := b.publishedTargets(ctx, store, paths)
-	if err != nil || len(broken) > 0 {
-		return len(broken) > 0, nil, err
+	var retiredForPlan []semdb.OntologyPublishedRoot
+	retiredSeen := make(map[string]struct{}, len(retiredRoots))
+	for _, root := range retiredRoots {
+		if _, seen := retiredSeen[root.NotePath]; seen || !slices.Contains(paths, root.NotePath) {
+			continue
+		}
+		retiredSeen[root.NotePath] = struct{}{}
+		retiredForPlan = append(retiredForPlan, root)
+	}
+	var storePaths []string
+	for _, path := range paths {
+		if _, ok := retiredSeen[path]; !ok {
+			storePaths = append(storePaths, path)
+		}
+	}
+	published, broken := b.decodePublishedTargets(retiredForPlan)
+	if len(broken) > 0 {
+		return true, nil, nil
+	}
+	if len(storePaths) > 0 {
+		fromStore, storeBroken, err := b.publishedTargets(ctx, store, storePaths)
+		if err != nil || len(storeBroken) > 0 {
+			return len(storeBroken) > 0, nil, err
+		}
+		published = append(published, fromStore...)
 	}
 	binding := &publishedBinding{entries: map[string][]string{}, refs: map[string]NodeRef{}}
 	for _, target := range published {

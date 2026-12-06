@@ -79,3 +79,63 @@ type Row @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["model/*.yaml"]
 		}, 90*time.Second, time.Second, "%s: the runtime's watcher rebinds the row", step.name)
 	}
 }
+
+// Retyping or deleting one of two notes that share a RECORD lookup key resolves
+// the previously ambiguous reference on the next production index without
+// editing the host.
+func TestIndexInProcessRebindsAmbiguousRecordTargetRetypedOut(t *testing.T) {
+	t.Parallel()
+	vault := newRuntimeVault(t, "")
+	write := func(rel, contents string) {
+		path := filepath.Join(vault.root, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(contents), 0o644))
+	}
+	write(".rhizome/config.yml", "notes:\n  includes:\n    - \"**/*.md\"\n    - \"model/*.yaml\"\n  links: wikilinks\n")
+	write(".rhizome/ontology/schema.graphql", `type Plain @node(default: true) { title: String }
+type Assertion @node(matches: ["evidence AND kind:assertion"]) { aoId: String @field(source: "id") }
+type Row @node(locator: EMBEDDED) @source(shape: RECORD, paths: ["model/*.yaml"], select: "rows", key: {field: "id"}, title: ["id"], space: "test", logicalKind: "row") {
+  id: ID @field(path: "id")
+  evidence: [Assertion!] @field(path: "evidence") @references(to: ["Assertion"], targetKey: ["aoId"], mode: TOLERANT, values: ELEMENTS, edge: {name: "evidenced-by"})
+}
+`)
+	write("model/a.yaml", "rows: [{id: A, evidence: [dup-1, dup-2]}]\n")
+	write("evidence/one.md", "---\nkind: assertion\nid: dup-1\n---\n# One\n")
+	write("evidence/two.md", "---\nkind: assertion\nid: dup-1\n---\n# Two\n")
+	write("evidence/three.md", "---\nkind: assertion\nid: dup-2\n---\n# Three\n")
+	write("evidence/four.md", "---\nkind: assertion\nid: dup-2\n---\n# Four\n")
+
+	indexInProcess := func() {
+		res := vault.run(nil, "index", "--in-process")
+		require.NoError(t, res.err, "stdout=%s stderr=%s", res.stdout, res.stderr)
+	}
+	targets := func() []string {
+		res := vault.run(nil, "ontology", "query", "--query", `{ row(first: 10) { evidence { path } } }`)
+		require.NoError(t, res.err, "stdout=%s stderr=%s", res.stdout, res.stderr)
+		var response struct {
+			Data struct {
+				Row []struct{ Evidence []struct{ Path string } }
+			}
+		}
+		require.NoError(t, json.Unmarshal([]byte(res.stdout), &response))
+		require.Len(t, response.Data.Row, 1)
+		paths := []string{}
+		for _, target := range response.Data.Row[0].Evidence {
+			paths = append(paths, target.Path)
+		}
+		return paths
+	}
+
+	indexInProcess()
+	require.Empty(t, targets(), "both references start ambiguous")
+
+	// Retype one duplicate out of the target type without touching the host.
+	write("evidence/one.md", "---\nkind: other\nid: dup-1\n---\n# One\n")
+	indexInProcess()
+	require.Equal(t, []string{"evidence/two.md"}, targets())
+
+	// Delete one duplicate of the second key without touching the host.
+	require.NoError(t, os.Remove(filepath.Join(vault.root, "evidence", "three.md")))
+	indexInProcess()
+	require.Equal(t, []string{"evidence/two.md", "evidence/four.md"}, targets())
+}

@@ -404,7 +404,10 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		if inPlacePath != "" && len(ontologyChanged) == 1 && ontologyChanged[0] == inPlacePath && len(result.Notes.DeletedPaths) == 0 {
 			result.Ontology, err = ontology.SyncPublishedNoteEdit(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, inPlacePath)
 		} else {
-			result.Ontology, err = ontology.SyncPublishedPaths(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, ontologyChanged, result.Notes.DeletedPaths)
+			result.Ontology, err = ontology.SyncPublishedPathsWithOptions(ctx, request.NoteMetadata, request.VaultDefinition, &obsidian.Note{}, store, writer, ontologyChanged, result.Notes.DeletedPaths, ontology.SyncOptions{
+				RetiredRoots: d.retiredOntologyRoots(),
+				ForceRebind:  d.Recovery,
+			})
 		}
 		return err
 	})
@@ -466,7 +469,28 @@ func (d *Discovery) observe(result sqlite.OwnershipTransitionResult) (bool, erro
 	if err := d.Reconciliation.Observe(result); err != nil {
 		return false, err
 	}
+	if len(result.RetiredOntologyRoots) > 0 {
+		if d.retiredRoots == nil {
+			d.retiredRoots = make(map[string]sqlite.OntologyPublishedRoot, len(result.RetiredOntologyRoots))
+		}
+		for _, root := range result.RetiredOntologyRoots {
+			if _, exists := d.retiredRoots[root.NotePath]; !exists {
+				d.retiredRoots[root.NotePath] = root
+			}
+		}
+	}
 	return d.mergeObservedPaths(result.TransitionedPaths, d.Reconciliation.AffectedSourcePaths()), nil
+}
+
+func (d Discovery) retiredOntologyRoots() []sqlite.OntologyPublishedRoot {
+	if len(d.retiredRoots) == 0 {
+		return nil
+	}
+	out := make([]sqlite.OntologyPublishedRoot, 0, len(d.retiredRoots))
+	for _, root := range d.retiredRoots {
+		out = append(out, root)
+	}
+	return out
 }
 func sealedSources(snapshot noteownership.Snapshot, plan noteownership.TransitionPlan) map[paths.NotePath]noteformat.AuthoredSource {
 	sources := map[paths.NotePath]noteformat.AuthoredSource{}

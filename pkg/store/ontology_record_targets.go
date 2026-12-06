@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"slices"
 	"strings"
@@ -109,6 +110,83 @@ func (s *Store) ontologyPublishedRootsBatch(ctx context.Context, typeNames, fiel
 	return out, rows.Err()
 }
 
+// ontologyPublishedRootsByPathsTx captures the currently published typed root
+// notes and their root field values for paths inside an open write transaction,
+// before ownership retirement deletes those rows.
+func ontologyPublishedRootsByPathsTx(ctx context.Context, tx *sql.Tx, paths []string) ([]OntologyPublishedRoot, error) {
+	paths = normalizeNonEmptyStrings(paths)
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	var out []OntologyPublishedRoot
+	for batch := range slices.Chunk(paths, 400) {
+		holders, args := placeholders(batch)
+		rows, err := tx.QueryContext(ctx, fmt.Sprintf(`
+			SELECT o.note_path, COALESCE(o.type_name, ''), o.node_ref_json, COALESCE(n.format_id, '')
+			FROM ontology_nodes o LEFT JOIN notes n ON n.path = o.note_path
+			WHERE o.node_kind = 'NOTE' AND o.type_name != '' AND o.note_path IN (%s)
+			ORDER BY o.note_path
+		`, holders), args...)
+		if err != nil {
+			return nil, err
+		}
+		batchStart := len(out)
+		index := map[string]int{}
+		for rows.Next() {
+			var root OntologyPublishedRoot
+			if err := rows.Scan(&root.NotePath, &root.TypeName, &root.NodeRefJSON, &root.FormatID); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			index[root.NotePath] = len(out)
+			out = append(out, root)
+		}
+		err = rows.Err()
+		if closeErr := rows.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(out) == batchStart {
+			continue
+		}
+		fieldRows, err := tx.QueryContext(ctx, fmt.Sprintf(`
+			SELECT f.note_path, f.field_name, COALESCE(f.value_text, '')
+			FROM ontology_node_field_values f JOIN ontology_nodes o ON o.node_id = f.node_id AND o.node_kind = 'NOTE'
+			WHERE f.note_path IN (%s)
+			ORDER BY f.note_path, f.field_name, f.list_ordinal
+		`, holders), args...)
+		if err != nil {
+			return nil, err
+		}
+		for fieldRows.Next() {
+			var path, field, value string
+			if err := fieldRows.Scan(&path, &field, &value); err != nil {
+				_ = fieldRows.Close()
+				return nil, err
+			}
+			i, ok := index[path]
+			if !ok {
+				continue
+			}
+			if out[i].Fields == nil {
+				out[i].Fields = map[string][]string{}
+			}
+			key := strings.ToLower(field)
+			out[i].Fields[key] = append(out[i].Fields[key], value)
+		}
+		err = fieldRows.Err()
+		if closeErr := fieldRows.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // OntologyReferencedTargetPaths returns which of paths a published field row
 // of the given owner types and fields resolves to.
 func (s *Store) OntologyReferencedTargetPaths(ctx context.Context, typeNames, fieldNames, paths []string) (map[string]bool, error) {
@@ -127,7 +205,7 @@ func (s *Store) OntologyReferencedTargetPaths(ctx context.Context, typeNames, fi
 		pathHolders, pathArgs := placeholders(batch)
 		rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
 			SELECT DISTINCT target_note_path FROM ontology_node_field_values
-			WHERE type_name IN (%s) AND field_name IN (%s) AND target_note_path IN (%s)
+			WHERE type_name IN (%s) AND field_name IN (%s) AND target_note_path != '' AND target_node_id != '' AND target_note_path IN (%s)
 		`, typeHolders, fieldHolders, pathHolders), joinArgs(typeArgs, fieldArgs, pathArgs)...)
 		if err != nil {
 			return nil, err

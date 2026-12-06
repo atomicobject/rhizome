@@ -64,6 +64,7 @@ type OwnershipTransitionResult struct {
 	AffectedSourcePaths      []string
 	AffectedAnchorIDs        []int64
 	TransitionedPaths        []string
+	RetiredOntologyRoots     []OntologyPublishedRoot
 	ReconciliationGeneration int64
 }
 
@@ -112,6 +113,11 @@ func (s *Store) ApplyOwnershipTransitions(ctx context.Context, transitions []Own
 		if err := invalidateOntologyNoteStatesTx(ctx, tx, result.AffectedSourcePaths); err != nil {
 			return err
 		}
+		retiredRoots, err := ontologyPublishedRootsByPathsTx(ctx, tx, transitionedPaths)
+		if err != nil {
+			return err
+		}
+		result.RetiredOntologyRoots = retiredRoots
 
 		for _, transition := range effective {
 			if err := s.deleteCodeOwnedArtifactsTx(ctx, tx, transition.Path); err != nil {

@@ -4,10 +4,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/atomicobject/rhizome/internal/testkit"
+	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	semdb "github.com/atomicobject/rhizome/pkg/store"
 	"github.com/atomicobject/rhizome/pkg/vault/obsidian"
@@ -297,4 +299,110 @@ evidence:[Assertion!] @field(path:"evidence") @references(to:["Assertion"],mode:
 	// Editing the empty-keyed note leaves the hosts alone.
 	f.write(t, "evidence/empty.md", "---\nid: \"\"\n---\n# Empty\n\nEdited.\n")
 	require.Equal(t, 1, f.sync(t, []string{"evidence/empty.md"}, nil).Assessed)
+}
+
+// Ownership publication deletes a changed note's ontology rows before ontology
+// sync runs. Carrying retired roots across that boundary lets sync notice when
+// one of two ambiguous targets is retyped out of the target type while keeping
+// unchanged-key edits narrow.
+func TestRecordBindingRebindsAmbiguousRetypeAfterOwnershipRetirement(t *testing.T) {
+	f := newRecordInvalidationFixture(t, `type Plain @node(default:true){title:String}
+type Assertion @node(matches:["evidence AND kind:assertion"]){aoId:String @field(source:"id")}
+type Row @node(locator:EMBEDDED) @source(shape:RECORD,paths:["model/*.yaml"],select:"rows",key:{field:"id"},title:["id"],space:"test",logicalKind:"row"){
+id:ID @field(path:"id")
+evidence:[Assertion!] @field(path:"evidence") @references(to:["Assertion"],targetKey:["aoId"],mode:TOLERANT,values:ELEMENTS,edge:{name:"evidenced-by"})
+}`, map[string]string{
+		"model/a.yaml":      "rows: [{id: A, evidence: [dup]}]\n",
+		"evidence/one.md":   recordEvidence("dup", "assertion", "One."),
+		"evidence/two.md":   recordEvidence("dup", "assertion", "Two."),
+		"evidence/loose.md": recordEvidence("loose", "assertion", "Loose."),
+	})
+	require.Empty(t, f.edges(t, "evidenced-by", "model/a.yaml"))
+
+	retireAndSync := func(path, content string) *SyncResult {
+		t.Helper()
+		f.write(t, path, content)
+		retired, err := f.store.ApplyOwnershipTransitions(t.Context(), []semdb.OwnershipTransition{{
+			Path:   path,
+			Target: semdb.OwnershipTargetNote,
+			Note: &semdb.NoteSourceState{
+				Title:             path,
+				FormatID:          "markdown",
+				ContentHash:       "hash-" + content,
+				ProviderVersion:   "1",
+				ProjectionVersion: "1",
+				Status:            semdb.NoteProjectionStatusStale,
+				ObservedAt:        f.stamp.Unix(),
+			},
+		}})
+		require.NoError(t, err)
+		require.NoError(t, f.indexer.SyncPaths(t.Context(), f.vault, &obsidian.Note{}, f.store, []string{path}, nil))
+		writer := indexwriter.New(t.Context(), indexwriter.Handlers{ApplyOntologyDelta: f.store.ApplyOntologyDeltaPreservingSemantic})
+		defer func() { require.NoError(t, writer.Close()) }()
+		res, err := SyncPublishedPathsWithOptions(t.Context(), f.indexer, f.vault, &obsidian.Note{}, f.store, writer, []string{path}, nil, SyncOptions{
+			RetiredRoots: retired.RetiredOntologyRoots,
+		})
+		require.NoError(t, err)
+		require.NoError(t, writer.FlushAndWait(t.Context()))
+		return res
+	}
+
+	// Unreferenced target edit with unchanged type and key stays narrow.
+	narrow := retireAndSync("evidence/loose.md", recordEvidence("loose", "assertion", "Loose edited."))
+	require.Equal(t, 1, narrow.Assessed)
+
+	// Retyping one ambiguous target out of Assertion rebinds hosts immediately.
+	rebound := retireAndSync("evidence/one.md", recordEvidence("dup", "other", "One."))
+	require.Greater(t, rebound.Assessed, 1)
+	require.Equal(t, []string{"model/a.yaml -> evidence/two.md"}, f.edges(t, "evidenced-by", "model/a.yaml"))
+	assertStructuredPublicationConverges(t, f.indexer, f.vault, f.store)
+}
+
+// OntologyReferencedTargetPaths matches only resolved references (non-empty
+// target_node_id) and uses the partial target_note index.
+func TestOntologyReferencedTargetPathsRequiresResolvedNodeAndUsesPartialIndex(t *testing.T) {
+	f := newRecordInvalidationFixture(t, `type Host @node(default:true){status:String}
+type Assertion @node(matches:["evidence"]){aoId:String @field(source:"id")}
+type Row @node(locator:EMBEDDED) @source(shape:RECORD,paths:["model/*.yaml"],select:"rows",key:{field:"id"},title:["id"],space:"test",logicalKind:"row"){
+id:ID @field(path:"id")
+evidence:[Assertion!] @field(path:"evidence") @references(to:["Assertion"],targetKey:["aoId"],mode:TOLERANT,values:ELEMENTS,edge:{name:"evidenced-by"})
+}`, map[string]string{
+		"model/a.yaml":      "rows: [{id: A, evidence: [a-1]}]\n",
+		"evidence/one.md":   recordEvidence("a-1", "assertion", "First."),
+		"evidence/loose.md": recordEvidence("a-9", "assertion", "Unreferenced."),
+	})
+	var rowNodeID string
+	require.NoError(t, f.store.DB().QueryRowContext(t.Context(), `SELECT node_id FROM ontology_nodes WHERE type_name = 'Row' LIMIT 1`).Scan(&rowNodeID))
+	_, err := f.store.DB().ExecContext(t.Context(), `
+		INSERT INTO ontology_node_field_values (
+			node_id, note_path, type_name, field_name, field_kind, source_kind, value_kind,
+			value_text, value_norm, target_node_id, target_ref_json, target_note_path,
+			target_type_name, target_source_locator, list_ordinal, schema_hash, updated_at
+		) VALUES (?, 'model/a.yaml', 'Row', 'evidence', 'REFERENCE', 'RECORD', 'STRING',
+			'evidence/loose.md', 'evidence/loose.md', '', '', 'evidence/loose.md',
+			'', '', 99, '', 1)
+	`, rowNodeID)
+	require.NoError(t, err)
+
+	got, err := f.store.OntologyReferencedTargetPaths(t.Context(), []string{"Row"}, []string{"evidence"}, []string{"evidence/one.md", "evidence/loose.md"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]bool{"evidence/one.md": true}, got)
+
+	rows, err := f.store.DB().QueryContext(t.Context(), `
+		EXPLAIN QUERY PLAN
+		SELECT DISTINCT target_note_path FROM ontology_node_field_values
+		WHERE type_name IN ('Row') AND field_name IN ('evidence') AND target_note_path != '' AND target_node_id != '' AND target_note_path IN ('evidence/one.md')
+	`)
+	require.NoError(t, err)
+	defer rows.Close()
+	var plan strings.Builder
+	for rows.Next() {
+		var id, parent, notused int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &notused, &detail))
+		plan.WriteString(detail)
+		plan.WriteByte('\n')
+	}
+	require.NoError(t, rows.Err())
+	require.Contains(t, plan.String(), "idx_ontology_node_field_values_target_note")
 }
