@@ -8,7 +8,6 @@ import { withFakeEventSource } from "../test/fakeEventSource";
 import { VaultInvalidationBridge } from "./VaultInvalidationBridge";
 
 // Replays bug paths a TLA+ model of this bridge found, one model step per act().
-// Each `it.fails` reproduces a bug: flip it to `it` with the fix.
 describe("VaultInvalidationBridge model bug paths", () => {
   const sources = withFakeEventSource();
 
@@ -42,7 +41,7 @@ describe("VaultInvalidationBridge model bug paths", () => {
 
   // OutageEndsInFullRefresh, IndexChangeReachesQueries: the bridge counts the
   // first "open" as page load even when an outage came first.
-  it.fails("refreshes everything when the first open follows a dropped first attempt", () => {
+  it("refreshes everything when the first open follows a dropped first attempt", () => {
     const { source, isInvalidated } = mount();
 
     act(() => source.error()); // the connection drops; the browser retries this source
@@ -54,7 +53,7 @@ describe("VaultInvalidationBridge model bug paths", () => {
     expect(isInvalidated(queryKeys.validation())).toBe(true);
   });
 
-  it.fails("refreshes everything when a reopened source is the first to open", () => {
+  it("refreshes everything when a reopened source is the first to open", () => {
     const { source, isInvalidated } = mount();
 
     act(() => source.fail()); // the server refuses the stream; the browser gives up
@@ -68,7 +67,7 @@ describe("VaultInvalidationBridge model bug paths", () => {
   });
 
   // NoRedundantIndexRefetch: the reconnect refresh leaves indexPending set.
-  it.fails("does not refetch the index for events the reconnect refresh covered", () => {
+  it("does not refetch the index for events the reconnect refresh covered", () => {
     const { source, otherCalls } = mount();
 
     act(() => source.open()); // the stream opens
@@ -83,7 +82,7 @@ describe("VaultInvalidationBridge model bug paths", () => {
   });
 
   // NoRedundantGraphRefresh: the leftover window refetch re-arms the graph timer.
-  it.fails("does not refresh the graph for events the reconnect refresh covered", () => {
+  it("does not refresh the graph for events the reconnect refresh covered", () => {
     const { source, graphCalls } = mount();
 
     act(() => source.open()); // the stream opens
@@ -100,7 +99,7 @@ describe("VaultInvalidationBridge model bug paths", () => {
 
   // NoRedundantGraphRefresh, second path: the graph timer fires inside a window
   // whose pending refetch then re-arms it.
-  it.fails("does not refresh the graph twice for one window's events", () => {
+  it("does not refresh the graph twice for one window's events", () => {
     const { source, graphCalls } = mount();
 
     act(() => source.open()); // the stream opens
