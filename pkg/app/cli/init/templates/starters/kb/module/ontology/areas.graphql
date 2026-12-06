@@ -1,0 +1,45 @@
+# Region Area notes above concepts (SPEC-0145 US2). An Area note holds judgment only: its
+# parent, linked concepts, domain tags, an agent-written summary and cited findings, plus the
+# three bookkeeping stamps an agent writes. Membership, rollups and staleness are computed on
+# read by views/knowledge/lib/areas-core.mjs from grouped counts; nothing derived is stored.
+
+"""A region of the knowledge base above concepts. Its members are the assertions that link or are linked by one of its concepts, or carry one of its domain tags, together with its descendants' members. Findings links never count toward membership."""
+type Area @node(paths: ["areas/**/*.md"], propertyCase: AS_DEFINED) @display(group: "Knowledge Base", singular: "Area", plural: "Areas") {
+  """Area identity (frontmatter id), area-<slug>."""
+  kbId: String @field(source: "id")
+  """The one broader area this area sits under; empty for a top-level region."""
+  parent: Area @display(role: PARENT)
+    @link(includeBodyLinks: false, includeBacklinks: false)
+    @policy(requiresUserConfirmation: true, reason: "Area structure (create, delete, rename, re-parent) changes only with a person's approval (SPEC-0145).")
+    @guidance(
+      meaning: "The one broader area that contains this area, forming a tree of regions.",
+      authoring: "Set `parent:` to the broader area's wikilink only when this area is a genuine subdivision of it. Leave it empty for a top-level region and never create a cycle.",
+      agentImplications: "Never change parent: propose re-parenting to a person instead. Rollups count an area's own members plus its descendants' members as distinct records."
+    )
+  """Concepts whose members belong to this area: assertions that link or are linked by them (SPEC-0135 D1). Frontmatter only; body and findings links never count."""
+  concepts: [Concept!] @link(includeBodyLinks: false, includeBacklinks: false)
+    @policy(requiresUserConfirmation: true, reason: "Area membership inputs change only with a person's approval (SPEC-0145).")
+  """Native tag names (such as domain/system) whose tagged assertions belong to this area. A nested tag (domain/system/api) matches its parent."""
+  domains: [String!] @field(source: "domains")
+    @policy(requiresUserConfirmation: true, reason: "Area membership inputs change only with a person's approval (SPEC-0145).")
+  """When the summary and findings text was last written (ISO timestamp). Set by `areas.mjs apply`."""
+  summarizedAt: String @field(source: "summarizedAt")
+  """When the text was last rewritten from primary evidence rather than patched (ISO timestamp)."""
+  rewrittenAt: String @field(source: "rewrittenAt")
+  """Text patches since rewrittenAt; a full rewrite resets it to 0."""
+  patches: Int @field(source: "patches")
+  """Optional hand-placed horizontal position in 0..1, honored for top-level areas only."""
+  pinX: Float @field(path: "pin.x")
+  """Optional hand-placed vertical position in 0..1, honored for top-level areas only."""
+  pinY: Float @field(path: "pin.y")
+  """Who the text is written for: client (the default) or team. Client areas never summarize or cite team-only or leadership claims."""
+  audience: String @field(source: "audience")
+  """The ## Findings section: 3 to 5 bullets, each citing assertion notes."""
+  findingsSection: AreaFindings @contains(level: H2, heading: "Findings")
+}
+
+"""An area's ## Findings section. Its assertion links are citations to verify, never membership inputs."""
+type AreaFindings implements Section @node(locator: EMBEDDED) @display(group: "Knowledge Base") {
+  """Assertions the findings cite, resolved. Read by `areas.mjs verify`; excluded from every membership input."""
+  citedAssertions: [Assertion!] @neighbors(direction: OUTBOUND, type: "Assertion", scope: SUBTREE)
+}
