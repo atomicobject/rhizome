@@ -96,6 +96,7 @@ Record verified delivery, including partial outcomes.
 - 2026-12-06T14:10:00Z: Four Opus 5.5 xhigh delegates modeled one controller each with the statechart skill and reproduced every broken rule against the real code (18 tests). Models and reports are in `materials/`.
 - 2026-12-06T14:38:29Z: Batch 1 done in the lead thread. The exhaustive checker in `vaultInvalidationMachine.test.ts` found no rule break in the new machine and fails with a named rule when each of the three original bugs is put back (checked by hand-mutating `step`). Index events now start the graph timer at event time rather than at refetch time, which is the model's fix for the redundant graph refresh.
 - 2026-12-06T14:38:29Z: Decided against a shared `useMachine` hook before the lanes run. The note tabs runner derives state from the router location, which may not fit a generic runner; unify afterwards only if two runners match.
+- 2026-12-06T15:14:25Z: Batch 4 done in its lane. `noteTabsMachine.ts` holds the strip, the address, and a vault that is `waiting` (with every tab that left the strip) or `loaded`; `useNoteTabs.ts` runs it. The 7 repros pass, the bounded checker in `noteTabsMachine.test.ts` (64,908 states) fails with the model's path when each bug class is put back, and TLC holds every rule on the three `Fixed` configs. Tabs opened while the vault loads now follow the restored tabs, so two `useNoteTabs.test.ts` order expectations changed.
 
 ## Deviations
 
