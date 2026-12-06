@@ -17,6 +17,9 @@ export type AreaStats = {
   byConfidence: Counts;
   /** Claims created per month, `YYYY-MM` ascending over the KB's own range. */
   perMonth: { month: string; count: number }[];
+  /** Optional: claims created per ISO week, `week` = its Monday as `YYYY-MM-DD`, ascending. Strata
+   * shapes its bands by week when present and by month otherwise. */
+  perWeek?: { week: string; count: number }[];
   openRisks: number;
   decisions: number;
   /** Members with sensitivity team-only or leadership (included in the counts above). */

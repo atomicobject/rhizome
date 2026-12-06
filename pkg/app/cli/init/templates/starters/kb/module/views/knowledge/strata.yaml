@@ -1,0 +1,15 @@
+apiVersion: rhizome.view.v1
+id: kb.strata
+name: Strata
+source:
+  kind: custom
+  entry: strata.tsx
+mount:
+  kind: standalone
+  group: Knowledge Base
+  order: 13
+params:
+  - { name: product, kind: string }
+  - { name: from, kind: string }
+  - { name: to, kind: string }
+  - { name: compressed, kind: bool, default: false }

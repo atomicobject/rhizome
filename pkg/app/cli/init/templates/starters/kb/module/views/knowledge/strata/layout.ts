@@ -1,0 +1,409 @@
+// River math for Strata (SPEC-0145 US8): the KB's own day range, one band per top-level area
+// (the top 8 by members, the rest folded into Other), each band's daily series, the stack for a
+// time window, the compressed scale, and monotone curves. Pure, so it is unit tested on fixtures.
+import type { AreaVM, SourceVM, VaultOutline } from "../vault/model.ts";
+
+const DAY_MS = 864e5;
+
+/** Day number (UTC days since 1970-01-01) of an ISO date; NaN when unreadable. */
+export function dayOf(iso: string | null): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? "");
+
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / DAY_MS : NaN;
+}
+
+export function isoOf(day: number): string {
+  return new Date(day * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** The first day of the month `n` months after the one holding `day`. */
+export function addMonths(day: number, n: number): number {
+  const d = new Date(day * DAY_MS);
+
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1) / DAY_MS;
+}
+
+export function format(day: number, options: Intl.DateTimeFormatOptions): string {
+  return new Date(day * DAY_MS).toLocaleDateString("en-US", { ...options, timeZone: "UTC" });
+}
+
+/** Days `[start, end)`. */
+export type Span = { start: number; end: number };
+
+export type DatedSource = SourceVM & { day: number };
+
+/** Sources with a readable date, oldest first, biggest first within a day. */
+export function datedSources(sources: SourceVM[]): DatedSource[] {
+  return sources
+    .flatMap((s) => {
+      const day = dayOf(s.date);
+
+      return Number.isFinite(day) ? [{ ...s, day }] : [];
+    })
+    .sort((a, b) => a.day - b.day || b.claims - a.claims || (a.id < b.id ? -1 : 1));
+}
+
+/** The KB's own range: its claim months, widened to any dated source, and narrowed to a few
+ * days around the first and last source when those fall in the end months. */
+export function kbSpan(outline: VaultOutline, sources: DatedSource[]): Span | null {
+  const days = [
+    dayOf(outline.months[0] ? `${outline.months[0]}-01` : null),
+    dayOf(outline.months.at(-1) ? `${outline.months.at(-1)}-01` : null),
+    sources[0]?.day ?? NaN,
+    sources.at(-1)?.day ?? NaN,
+  ].filter(Number.isFinite);
+
+  if (!days.length) return null;
+
+  let start = addMonths(Math.min(...days), 0),
+    end = addMonths(Math.max(...days), 1);
+
+  const first = sources[0]?.day,
+    last = sources.at(-1)?.day;
+
+  // A month with sources puts all its claims on their days (see areaDaily), so the river can
+  // start and end a few days around the first and last source instead of at month edges.
+  if (first !== undefined && first < addMonths(start, 1)) start = Math.max(start, first - 3);
+
+  if (last !== undefined && last >= addMonths(end, -1)) end = Math.min(end, last + 4);
+
+  return { start, end };
+}
+
+/** The zoom window from `from`/`to` view params (ISO dates, `to` exclusive), clamped to the
+ * span; the whole span when either is missing or unreadable. */
+export function parseWindow(from: string | undefined, to: string | undefined, span: Span): Span {
+  const start = Math.max(span.start, dayOf(from ?? null)),
+    end = Math.min(span.end, dayOf(to ?? null));
+
+  return end - start >= 1 ? { start, end } : span;
+}
+
+export const OTHER = "__other";
+
+const SHOWN = 8;
+
+const SHOWN_EXPANDED = 20;
+
+/** Band fills are `var(--st-<n>)` from style.css; Other is `var(--st-other)`. */
+export const PALETTE_SIZE = 12;
+
+export type Band = {
+  /** The area id, or OTHER. */
+  key: string;
+  title: string;
+  color: string;
+  /** The top-level areas drawn in this band: one, or every folded area for Other. */
+  areas: AreaVM[];
+  /** Claims created per day over the span, and their running total. */
+  daily: Float64Array;
+  cum: Float64Array;
+};
+
+function hash(text: string): number {
+  let h = 2166136261;
+
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+
+  return h >>> 0;
+}
+
+/** A palette slot per area id, from the id alone so colours survive new claims and areas being
+ * added elsewhere; slots are probed so the first PALETTE_SIZE areas never share one. */
+export function bandColors(ids: string[]): Map<string, number> {
+  const used = new Set<number>(),
+    slots = new Map<string, number>();
+
+  for (const id of [...ids].sort()) {
+    let slot = hash(id) % PALETTE_SIZE;
+
+    while (used.size < PALETTE_SIZE && used.has(slot)) slot = (slot + 1) % PALETTE_SIZE;
+    used.add(slot);
+    slots.set(id, slot);
+  }
+
+  return slots;
+}
+
+/** Each area's claims per day: its weekly (else monthly) counts spread over the days of each bin
+ * in proportion to its sources' contributions there, or evenly when no source in the bin says. */
+function areaDaily(area: AreaVM, span: Span, weights: Float64Array | undefined): Float64Array {
+  const n = span.end - span.start,
+    out = new Float64Array(n);
+
+  const bins = area.stats.perWeek?.length
+    ? area.stats.perWeek.map((w) => [dayOf(w.week), dayOf(w.week) + 7, w.count])
+    : area.stats.perMonth.map((m) => {
+        const start = dayOf(`${m.month}-01`);
+
+        return [start, addMonths(start, 1), m.count];
+      });
+
+  for (const [start, end, count] of bins) {
+    const a = Math.max(0, start - span.start),
+      b = Math.min(n, end - span.start);
+
+    if (!(b > a) || !count) continue;
+    let total = 0;
+
+    if (weights) for (let i = a; i < b; i++) total += weights[i];
+
+    for (let i = a; i < b; i++) out[i] += total ? (count * weights![i]) / total : count / (b - a);
+  }
+
+  return out;
+}
+
+/** Bands for the river, bottom of the stack first: the area that formed earliest is bedrock. */
+export function buildBands(
+  outline: VaultOutline,
+  sources: DatedSource[],
+  span: Span,
+  expanded: boolean,
+): Band[] {
+  const top = outline.areas
+    .filter((a) => a.parentId === null)
+    .sort((a, b) => b.stats.members - a.stats.members || (a.id < b.id ? -1 : 1));
+
+  const limit = expanded ? SHOWN_EXPANDED : SHOWN;
+
+  let shown = top.slice(0, limit),
+    rest = top.slice(limit);
+
+  if (rest.length === 1) [shown, rest] = [top, []];
+
+  const n = span.end - span.start,
+    weights = new Map<string, Float64Array>();
+
+  for (const s of sources) {
+    const i = s.day - span.start;
+
+    if (i < 0 || i >= n) continue;
+
+    for (const [id, count] of Object.entries(s.byArea)) {
+      let w = weights.get(id);
+
+      if (!w) weights.set(id, (w = new Float64Array(n)));
+      w[i] += count;
+    }
+  }
+
+  const slots = bandColors(top.map((a) => a.id));
+
+  const groups: [string, string, string, AreaVM[]][] = shown.map((a) => [
+    a.id,
+    a.title,
+    `var(--st-${slots.get(a.id)! + 1})`,
+    [a],
+  ]);
+
+  if (rest.length) groups.push([OTHER, `Other areas (${rest.length})`, "var(--st-other)", rest]);
+
+  const bands = groups.map(([key, title, color, areas]) => {
+    const daily = new Float64Array(n);
+
+    for (const a of areas) {
+      const d = areaDaily(a, span, weights.get(a.id));
+
+      for (let i = 0; i < n; i++) daily[i] += d[i];
+    }
+
+    const cum = new Float64Array(n);
+    let sum = 0;
+
+    for (let i = 0; i < n; i++) cum[i] = sum += daily[i];
+
+    return { key, title, color, areas, daily, cum };
+  });
+
+  const median = (b: Band) => b.cum.findIndex((v) => v >= b.cum[n - 1] / 2);
+
+  return bands.sort((a, b) => median(a) - median(b) || (a.key < b.key ? -1 : 1));
+}
+
+export type Layer = { band: Band; y0: number[]; y1: number[] };
+
+export type Stack = {
+  /** Day indices (into the span) of the sampled points. */
+  days: number[];
+  layers: Layer[];
+  max: number;
+  /** The day index whose running total is subtracted, so a zoomed window shows what was added
+   * in it; -1 at full range. */
+  base: number;
+};
+
+const MAX_POINTS = 360;
+
+/** The stacked river for a window, sampled at most ~MAX_POINTS points per band. */
+export function stackWindow(bands: Band[], span: Span, win: Span): Stack {
+  const n = span.end - span.start,
+    lo = Math.max(0, Math.floor(win.start - span.start)),
+    hi = Math.min(n - 1, Math.ceil(win.end - span.start));
+
+  const full = win.start <= span.start && win.end >= span.end,
+    base = full || lo === 0 ? -1 : lo - 1;
+
+  // Zoomed, start one day early at zero so the river rises from the window's left edge.
+  const first = base < 0 ? lo : base,
+    step = Math.max(1, Math.ceil((hi - first) / MAX_POINTS)),
+    days: number[] = [];
+
+  for (let i = first; i < hi; i += step) days.push(i);
+  days.push(hi);
+  const floor = Array.from({ length: days.length }, () => 0);
+  let max = 0;
+
+  const layers = bands.map((band) => {
+    const y0 = floor.slice(),
+      y1 = days.map((i, j) => {
+        const v = y0[j] + Math.max(0, band.cum[i] - (base < 0 ? 0 : band.cum[base]));
+        floor[j] = v;
+
+        return v;
+      });
+
+    return { band, y0, y1 };
+  });
+
+  for (const v of floor) max = Math.max(max, v);
+
+  return { days, layers, max, base };
+}
+
+/** Area id to the key of the band drawing it. */
+export function bandIndex(bands: Band[]): Map<string, string> {
+  return new Map(bands.flatMap((b) => b.areas.map((a) => [a.id, b.key] as const)));
+}
+
+/** What the given sources added to each band at each sampled point, held from their date on and
+ * capped at the band's own height, keyed by band. Hovering a pin lights these slices. */
+export function slices(
+  stack: Stack,
+  sources: DatedSource[],
+  spanStart: number,
+  bandOf: Map<string, string>,
+): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+
+  for (const s of sources) {
+    const at = s.day - spanStart;
+
+    if (at <= stack.base) continue;
+
+    for (const [id, n] of Object.entries(s.byArea)) {
+      const key = bandOf.get(id);
+
+      if (!key) continue;
+      let added = out.get(key);
+
+      if (!added) out.set(key, (added = stack.days.map(() => 0)));
+
+      for (const [j, day] of stack.days.entries()) if (day >= at) added[j] += n;
+    }
+  }
+
+  for (const { band, y0, y1 } of stack.layers) {
+    const added = out.get(band.key);
+
+    if (added) for (const j of added.keys()) added[j] = Math.min(added[j], y1[j] - y0[j]);
+  }
+
+  return out;
+}
+
+/** Claims to pixels: linear, or symmetric-log when compressed so small sources stay visible. */
+export function yScale(max: number, compressed: boolean, top: number, bottom: number) {
+  const hi = Math.max(1, max * 1.04),
+    c = Math.max(1, hi / 60);
+
+  const t = compressed ? (v: number) => Math.log1p(Math.max(0, v) / c) : (v: number) => v;
+  const k = (bottom - top) / t(hi);
+
+  return (v: number) => bottom - t(v) * k;
+}
+
+/** Tangents for a monotone cubic through the points, as d3's curveMonotoneX draws it. */
+export function tangents(xs: number[], ys: number[]): number[] {
+  const n = xs.length,
+    t = Array.from({ length: n }, () => 0);
+
+  if (n < 2) return t;
+
+  if (n === 2) return t.fill((ys[1] - ys[0]) / (xs[1] - xs[0] || 1));
+
+  for (let i = 1; i < n - 1; i++) {
+    const h0 = xs[i] - xs[i - 1],
+      h1 = xs[i + 1] - xs[i],
+      s0 = (ys[i] - ys[i - 1]) / (h0 || 1),
+      s1 = (ys[i + 1] - ys[i]) / (h1 || 1),
+      p = (s0 * h1 + s1 * h0) / (h0 + h1 || 1);
+
+    t[i] =
+      (Math.sign(s0 || 1) + Math.sign(s1 || 1)) *
+        Math.min(Math.abs(s0), Math.abs(s1), 0.5 * Math.abs(p)) || 0;
+  }
+
+  t[0] = ((3 * (ys[1] - ys[0])) / (xs[1] - xs[0] || 1) - t[1]) / 2;
+  t[n - 1] = ((3 * (ys[n - 1] - ys[n - 2])) / (xs[n - 1] - xs[n - 2] || 1) - t[n - 2]) / 2;
+
+  return t;
+}
+
+const f = (v: number) => Math.round(v * 10) / 10;
+
+/** Cubic segments through the points, forward, or backward for an area's lower edge. */
+function curve(xs: number[], ys: number[], backward: boolean): string {
+  const t = tangents(xs, ys),
+    out: string[] = [];
+
+  const order = xs.map((_, i) => i);
+
+  if (backward) order.reverse();
+
+  for (let k = 1; k < order.length; k++) {
+    const a = order[k - 1],
+      b = order[k],
+      d = (xs[b] - xs[a]) / 3;
+
+    out.push(
+      `C${f(xs[a] + d)},${f(ys[a] + d * t[a])},${f(xs[b] - d)},${f(ys[b] - d * t[b])},${f(xs[b])},${f(ys[b])}`,
+    );
+  }
+
+  return out.join("");
+}
+
+/** A filled band between an upper and a lower edge. */
+export function areaPath(xs: number[], upper: number[], lower: number[]): string {
+  if (!xs.length) return "";
+  const last = xs.length - 1;
+
+  return `M${f(xs[0])},${f(upper[0])}${curve(xs, upper, false)}L${f(xs[last])},${f(lower[last])}${curve(xs, lower, true)}Z`;
+}
+
+/** The curve's height at any x, for seating pins on the river's skyline. */
+export function curveAt(xs: number[], ys: number[]): (x: number) => number {
+  const n = xs.length,
+    t = tangents(xs, ys);
+
+  return (x) => {
+    if (!n) return NaN;
+
+    if (x <= xs[0]) return ys[0];
+
+    if (x >= xs[n - 1]) return ys[n - 1];
+    let i = 0;
+
+    while (xs[i + 1] < x) i++;
+
+    const dx = xs[i + 1] - xs[i],
+      u = (x - xs[i]) / dx,
+      v = 1 - u;
+
+    const c0 = ys[i] + (dx / 3) * t[i],
+      c1 = ys[i + 1] - (dx / 3) * t[i + 1];
+
+    return v * v * v * ys[i] + 3 * v * v * u * c0 + 3 * v * u * u * c1 + u * u * u * ys[i + 1];
+  };
+}

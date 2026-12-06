@@ -1,0 +1,461 @@
+// Source pins for Strata (SPEC-0145 US8): one pin per source while they fit, else one per week,
+// month or quarter; a 1-D dodge so pins never overlap; labels in rows or at 45°, with leader lines;
+// glyphs; and axis ticks. Pure, so it is unit tested on fixtures.
+import { addMonths, format, type DatedSource, type Span } from "./layout.ts";
+
+export type Gran = "week" | "month" | "quarter";
+
+const GRANS: Gran[] = ["week", "month", "quarter"];
+
+const monthOf = (day: number) => new Date(day * 864e5).getUTCMonth();
+
+export function binStart(day: number, gran: Gran): number {
+  if (gran === "week") return day - ((day + 3) % 7); // 1970-01-01 was a Thursday
+  const first = addMonths(day, 0);
+
+  return gran === "month" ? first : addMonths(first, -(monthOf(first) % 3));
+}
+
+export function binEnd(start: number, gran: Gran): number {
+  return gran === "week" ? start + 7 : addMonths(start, gran === "month" ? 1 : 3);
+}
+
+export function periodName(gran: Gran, start: number): string {
+  if (gran === "week")
+    return `Week of ${format(start, { month: "short", day: "numeric", year: "numeric" })}`;
+
+  if (gran === "month") return format(start, { month: "long", year: "numeric" });
+
+  return `Q${Math.floor(monthOf(start) / 3) + 1} ${format(start, { year: "numeric" })}`;
+}
+
+/** The named period a window is exactly, if any. */
+export function periodOf(win: Span): Gran | null {
+  return (
+    GRANS.find((g) => binStart(win.start, g) === win.start && binEnd(win.start, g) === win.end) ??
+    null
+  );
+}
+
+export type PinItem = {
+  key: string;
+  /** null for a single source; the bin's period otherwise. */
+  gran: Gran | null;
+  start: number;
+  end: number;
+  /** Where the pin sits: the source's day, or the middle of the bin's part in the window. */
+  at: number;
+  /** Biggest first. */
+  sources: DatedSource[];
+  claims: number;
+  decisions: number;
+  risks: number;
+  byArea: Map<string, number>;
+  byKind: Map<string, number>;
+};
+
+function pinItem(
+  sources: DatedSource[],
+  gran: Gran | null,
+  start: number,
+  end: number,
+  win: Span,
+): PinItem {
+  const byArea = new Map<string, number>(),
+    byKind = new Map<string, number>();
+
+  let claims = 0,
+    decisions = 0,
+    risks = 0;
+
+  for (const s of sources) {
+    claims += s.claims;
+    decisions += s.decisions;
+    risks += s.risks;
+    const kind = sourceKind(s.kind);
+    byKind.set(kind, (byKind.get(kind) ?? 0) + 1);
+
+    for (const [id, n] of Object.entries(s.byArea)) byArea.set(id, (byArea.get(id) ?? 0) + n);
+  }
+
+  return {
+    key: gran ? `${gran}:${start}` : sources[0].id,
+    gran,
+    start,
+    end,
+    at: gran ? (Math.max(start, win.start) + Math.min(end, win.end)) / 2 : start + 0.5,
+    sources: [...sources].sort((a, b) => b.claims - a.claims),
+    claims,
+    decisions,
+    risks,
+    byArea,
+    byKind,
+  };
+}
+
+function binned(sources: DatedSource[], gran: Gran, win: Span): PinItem[] {
+  const bins = new Map<number, DatedSource[]>();
+
+  for (const s of sources) {
+    const start = binStart(s.day, gran),
+      list = bins.get(start);
+
+    if (list) list.push(s);
+    else bins.set(start, [s]);
+  }
+
+  return [...bins]
+    .sort((a, b) => a[0] - b[0])
+    .map(([start, list]) => pinItem(list, gran, start, binEnd(start, gran), win));
+}
+
+export const SOURCE_KINDS = ["meeting", "brief", "deck"] as const;
+
+export type SourceKind = (typeof SOURCE_KINDS)[number] | "other";
+
+export function sourceKind(kind: string | null): SourceKind {
+  const k = kind?.toLowerCase() ?? "";
+
+  return SOURCE_KINDS.find((known) => known === k) ?? "other";
+}
+
+/** Pin area grows with the square root of claims, so one huge brief cannot swamp the river. */
+export function pinRadius(claims: number, max: number): number {
+  return Math.sqrt((22 + Math.sqrt(claims / Math.max(1, max)) * 520) / Math.PI);
+}
+
+/** Room each label needs along the axis: one line, or two when binned. */
+const LABEL_W = 17,
+  BIN_LABEL_W = 30;
+
+export type PinSet = { gran: Gran | null; items: PinItem[]; maxClaims: number };
+
+/** Individual pins while they and their labels fit in `room` pixels, else the finest of week,
+ * month or quarter bins that fits (quarters always). Sizes scale to the whole KB, not the window,
+ * so a pin keeps its size as you zoom. */
+export function pinSet(all: DatedSource[], win: Span, room: number): PinSet {
+  const visible = all.filter((s) => s.day >= win.start && s.day < win.end);
+  const maxSource = all.reduce((m, s) => Math.max(m, s.claims), 1);
+  const width = visible.reduce((w, s) => w + 2 * pinRadius(s.claims, maxSource) + 3, 0);
+
+  if (visible.length * LABEL_W <= room && width <= room)
+    return {
+      gran: null,
+      items: visible.map((s) => pinItem([s], null, s.day, s.day + 1, win)),
+      maxClaims: maxSource,
+    };
+
+  for (const gran of GRANS) {
+    const items = binned(visible, gran, win);
+
+    if (items.length * BIN_LABEL_W <= room || gran === "quarter")
+      return {
+        gran,
+        items,
+        maxClaims: binned(all, gran, win).reduce((m, b) => Math.max(m, b.claims), 1),
+      };
+  }
+
+  throw new Error("unreachable");
+}
+
+/** Packs widths left to right around their wanted centres, then clamps them into [lo, hi].
+ * Items must be sorted by `x`. Returns each item's centre. */
+export function dodge(items: { x: number; w: number }[], lo: number, hi: number): number[] {
+  const clusters: { members: number[]; x0: number; w: number; offsets: number[] }[] = [];
+  items.forEach((_, index) => {
+    let members = [index];
+
+    for (;;) {
+      let w = 0;
+
+      const offsets = members.map((m) => {
+        const at = w;
+        w += items[m].w;
+
+        return at;
+      });
+
+      const x0 =
+        members.reduce((s, m, i) => s + items[m].x - offsets[i] - items[m].w / 2, 0) /
+        members.length;
+
+      const prev = clusters.at(-1);
+
+      if (!prev || prev.x0 + prev.w <= x0) {
+        clusters.push({ members, x0, w, offsets });
+        break;
+      }
+
+      clusters.pop();
+      members = prev.members.concat(members);
+    }
+  });
+  const px = Array.from({ length: items.length }, () => 0);
+
+  for (const c of clusters)
+    c.members.forEach((m, i) => (px[m] = c.x0 + c.offsets[i] + items[m].w / 2));
+  let edge = lo;
+  items.forEach((d, i) => {
+    px[i] = Math.max(px[i], edge + d.w / 2);
+    edge = px[i] + d.w / 2;
+  });
+  edge = hi;
+
+  for (let i = items.length - 1; i >= 0; i--) {
+    px[i] = Math.min(px[i], edge - items[i].w / 2);
+    edge = px[i] - items[i].w / 2;
+  }
+
+  return px;
+}
+
+export type Font = "main" | "sub" | "num";
+
+export type Measure = (text: string, font: Font) => number;
+
+/** The longest prefix of `text`, with an ellipsis, that fits `px`. */
+export function fit(text: string, px: number, font: Font, measure: Measure): string {
+  if (measure(text, font) <= px) return text;
+
+  let lo = 0,
+    hi = text.length;
+
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+
+    if (measure(`${text.slice(0, mid)}…`, font) <= px) lo = mid;
+    else hi = mid - 1;
+  }
+
+  return lo ? `${text.slice(0, lo).trimEnd()}…` : "";
+}
+
+export type Frame = {
+  left: number;
+  right: number;
+  /** Top of the label area, and the baseline labels hang from. */
+  labelTop: number;
+  labelBase: number;
+};
+
+export type PlacedPin = {
+  item: PinItem;
+  /** Pin centre and radius. */
+  x: number;
+  y: number;
+  r: number;
+  /** Label anchor; rotated labels run up and to the right at 45°. */
+  lx: number;
+  ly: number;
+  rotated: boolean;
+  /** Width of a horizontal label's backing, 0 when rotated. */
+  lw: number;
+  main: string;
+  sub: string;
+  count: string;
+  stem: string;
+};
+
+const nf = (n: number) => n.toLocaleString("en-US");
+
+export function pinText(item: PinItem) {
+  if (!item.gran) {
+    const s = item.sources[0],
+      kind = sourceKind(s.kind);
+
+    return {
+      main: s.headline || s.title,
+      sub: `${kind === "other" ? (s.kind ?? "Source") : kind[0].toUpperCase() + kind.slice(1)} · ${format(s.day, { month: "short", day: "numeric" })}`,
+    };
+  }
+
+  const n = item.sources.length,
+    top = item.sources[0];
+
+  return {
+    main: `${periodName(item.gran, item.start).replace(/^Week of /, "Wk ")} · ${n} source${n === 1 ? "" : "s"}`,
+    sub: `Biggest: ${top.headline || top.title}`,
+  };
+}
+
+/** Seats each pin on the skyline and lays its label out: horizontal in up to four rows when
+ * every label fits, else rotated 45° and dodged along one baseline, with a leader line down. */
+export function placePins(
+  set: PinSet,
+  frame: Frame,
+  xOf: (day: number) => number,
+  skyline: (x: number) => number,
+  measure: Measure,
+): PlacedPin[] {
+  const { left, right, labelTop, labelBase } = frame;
+
+  const pins = set.items.map((item) => {
+    const r = pinRadius(item.claims, set.maxClaims);
+
+    return {
+      item,
+      r,
+      x: xOf(item.at),
+      w: 2 * r + 3,
+      count: `+${nf(item.claims)}`,
+      ...pinText(item),
+    };
+  });
+
+  const seats = dodge(pins, left + 2, right - 2);
+  const rows = pins.length <= 32 ? horizontal(pins, seats, frame, measure) : null;
+  const twoLine = !!rows || pins.length * BIN_LABEL_W <= (right - left) * 0.85;
+
+  const anchors = rows
+    ? []
+    : dodge(
+        pins.map((p, i) => ({ x: seats[i], w: twoLine ? BIN_LABEL_W : LABEL_W })),
+        left + 4,
+        right - 6,
+      );
+
+  const maxRotated = (labelBase - labelTop - 14) / Math.SQRT1_2 - 8;
+
+  return pins.map((p, i) => {
+    const x = seats[i],
+      y = skyline(x) - p.r - 1.5,
+      numW = measure(p.count, "num") + 6;
+
+    if (rows) {
+      const { lx, row, lw } = rows[i],
+        ly = labelBase - 12 - row * 30;
+
+      return {
+        item: p.item,
+        x,
+        y,
+        r: p.r,
+        lx,
+        ly,
+        rotated: false,
+        lw,
+        main: fit(p.main, lw - 16 - numW, "main", measure),
+        sub: fit(p.sub, lw - 16, "sub", measure),
+        count: p.count,
+        stem: `M${lx},${ly + 17}V${labelBase + 8}L${x},${y - p.r - 1}`,
+      };
+    }
+
+    const lx = anchors[i];
+
+    return {
+      item: p.item,
+      x,
+      y,
+      r: p.r,
+      lx,
+      ly: labelBase,
+      rotated: true,
+      lw: 0,
+      main: fit(p.main, maxRotated - numW, "main", measure),
+      sub: twoLine ? fit(p.sub, maxRotated, "sub", measure) : "",
+      count: p.count,
+      stem: `M${lx},${labelBase + 5}V${labelBase + 12}L${x},${y - p.r - 1}`,
+    };
+  });
+}
+
+function horizontal(
+  pins: { main: string; sub: string; count: string }[],
+  seats: number[],
+  frame: Frame,
+  measure: Measure,
+): { lx: number; row: number; lw: number }[] | null {
+  const ends = [-Infinity, -Infinity, -Infinity, -Infinity],
+    out: { lx: number; row: number; lw: number }[] = [];
+
+  for (const [i, p] of pins.entries()) {
+    const text = Math.max(
+      measure(p.main, "main") + measure(p.count, "num") + 6,
+      measure(p.sub, "sub"),
+    );
+
+    const lw = Math.min(214, text + 4) + 16,
+      lx = Math.min(Math.max(frame.left + 6, seats[i] - 6), frame.right - lw + 6),
+      row = ends.findIndex((end) => end + 8 <= lx);
+
+    if (row < 0) return null;
+    ends[row] = lx + lw;
+    out.push({ lx, row, lw });
+  }
+
+  return out;
+}
+
+/** Glyph outline for a source kind, centred on 0,0, with the given area (d3's symbol sizes). */
+export function glyph(kind: SourceKind | "bin", area: number): string {
+  const f = (v: number) => Math.round(v * 100) / 100;
+
+  if (kind === "brief") {
+    const h = Math.sqrt(area) / 2;
+
+    return `M${f(-h)},${f(-h)}H${f(h)}V${f(h)}H${f(-h)}Z`;
+  }
+
+  if (kind === "deck") {
+    const y = -Math.sqrt(area / (Math.sqrt(3) * 3));
+
+    return `M0,${f(y * 2)}L${f(-Math.sqrt(3) * y)},${f(-y)}L${f(Math.sqrt(3) * y)},${f(-y)}Z`;
+  }
+
+  if (kind === "other") {
+    const y = Math.sqrt(area / (2 * Math.sqrt(1 / 3))),
+      x = y * Math.sqrt(1 / 3);
+
+    return `M0,${f(-y)}L${f(x)},0L0,${f(y)}L${f(-x)},0Z`;
+  }
+
+  const r = Math.sqrt(area / Math.PI);
+
+  return `M${f(r)},0A${f(r)},${f(r)},0,1,1,${f(-r)},0A${f(r)},${f(r)},0,1,1,${f(r)},0Z`;
+}
+
+export type Tick = { day: number; label: string };
+
+/** Axis ticks for a window: days or Mondays when zoomed close, else months, else quarters. */
+export function ticks(win: Span, width: number): Tick[] {
+  const span = win.end - win.start,
+    out: Tick[] = [];
+
+  if (span <= 16) {
+    for (let d = Math.ceil(win.start); d < win.end; d++)
+      out.push({ day: d, label: format(d, { weekday: "short", month: "short", day: "numeric" }) });
+
+    return out;
+  }
+
+  if (span <= 100) {
+    for (let d = binEnd(binStart(Math.ceil(win.start) - 1, "week"), "week"); d < win.end; d += 7)
+      out.push({ day: d, label: format(d, { month: "short", day: "numeric" }) });
+
+    return out;
+  }
+
+  const gran: Gran = (width * 30.4) / span >= 48 ? "month" : "quarter";
+
+  for (
+    let d = binEnd(binStart(Math.ceil(win.start) - 1, gran), gran);
+    d < win.end;
+    d = binEnd(d, gran)
+  )
+    out.push({
+      day: d,
+      label:
+        gran === "quarter"
+          ? periodName(gran, d)
+          : format(
+              d,
+              monthOf(d) === 0 || !out.length
+                ? { month: "short", year: "numeric" }
+                : { month: "short" },
+            ),
+    });
+
+  return out;
+}
