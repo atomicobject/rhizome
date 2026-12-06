@@ -255,6 +255,8 @@ test("a sticky shows a finding's first sentence, cut at a word when it is long",
     "Beta is gated.",
   );
   assert.equal(stickyText("  Short   and spaced  "), "Short and spaced");
+  assert.equal(stickyText("Funding layout liked. [[assertions/a-funding--r18]]"), "Funding layout liked.");
+  assert.equal(stickyText("The [[concepts/beta|beta]] gate holds."), "The beta gate holds.");
   const long = stickyText(`${"word ".repeat(40)}end.`, 50);
   assert.ok(long.endsWith("…") && long.length <= 51, long);
   assert.ok(!long.includes("wor…"), "never mid-word");
