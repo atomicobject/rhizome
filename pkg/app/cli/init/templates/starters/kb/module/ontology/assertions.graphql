@@ -46,6 +46,8 @@ type Assertion implements KbEvidence & KbEndpoint @node(paths: ["assertions/**/*
   withdrawnReason: String @field(source: "withdrawnReason")
   """KB authored createdAt; absent and unknown values are preserved without inferred defaults."""
   createdAt: String @field(source: "createdAt")
+  """The authored createdAt as a DateTime, so index-backed reads can range-filter and bucket it (SPEC-0145). Invalid text reads as null."""
+  createdTime: DateTime @field(source: "createdAt")
   """KB authored update timestamp, independent of the index or filesystem timestamp."""
   updatedAt: String @field(source: "updatedAt")
   """KB authored createdVia; absent and unknown values are preserved without inferred defaults."""
@@ -92,8 +94,10 @@ type Assertion implements KbEvidence & KbEndpoint @node(paths: ["assertions/**/*
   sourcesSection: AssertionSources @contains(level: H2, heading: "Sources")
   """Typed bullets in ## Connections. Read content for unknown declarations; frontmatter connections remain inspectable in the full source content."""
   connectionsSection: AssertionConnections @contains(level: H2, heading: "Connections")
-  """Concepts this assertion links or is linked by: area membership input (SPEC-0145)."""
-  concepts: [Concept!] @neighbors(direction: BOTH, type: "Concept")
+  """Every outgoing assertion link to a concept, without inventing a primary concept."""
+  concepts: [Concept!] @neighbors(direction: OUTBOUND, type: "Concept")
+  """Concepts this assertion is a member of: the concepts it links or that link it (SPEC-0135 D1). Count members per concept with groupCounts."""
+  memberConcepts: [Concept!] @neighbors(direction: BOTH, type: "Concept")
   """Incoming authored supports declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""
   supportedBy: [AssertionConnections!] @reverse(field: "supports")
   """Incoming authored refines declarations. Each result is the declaring Connections section; notePath identifies its assertion. No inverse is invented."""

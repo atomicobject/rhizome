@@ -32,42 +32,9 @@ func (s *Store) OntologyNodesByTypePlan(ctx context.Context, plan readmodel.Node
 }
 
 func ontologyNodesByTypePlanSQL(plan readmodel.NodeQueryPlan) (string, []any, error) {
-	typeNames := make([]string, 0, len(plan.TypeNames))
-	seen := map[string]struct{}{}
-	for _, name := range plan.TypeNames {
-		name = strings.TrimSpace(name)
-		if name == "" {
-			continue
-		}
-		if _, ok := seen[name]; ok {
-			continue
-		}
-		seen[name] = struct{}{}
-		typeNames = append(typeNames, name)
-	}
-	if len(typeNames) == 0 {
-		return "", nil, nil
-	}
-	conditions := []string{}
-	args := []any{}
-	if len(typeNames) == 1 {
-		conditions = append(conditions, "n.type_name = ?")
-		args = append(args, typeNames[0])
-	} else {
-		placeholders := make([]string, len(typeNames))
-		for i, name := range typeNames {
-			placeholders[i] = "?"
-			args = append(args, name)
-		}
-		conditions = append(conditions, fmt.Sprintf("n.type_name IN (%s)", strings.Join(placeholders, ",")))
-	}
-	for i, predicate := range plan.Predicates {
-		existsSQL, existsArgs, err := ontologyNodePredicateSQL(i, typeNames, predicate)
-		if err != nil {
-			return "", nil, err
-		}
-		conditions = append(conditions, existsSQL)
-		args = append(args, existsArgs...)
+	typeNames, conditions, args, err := ontologyNodePlanConditions(plan)
+	if err != nil || len(typeNames) == 0 {
+		return "", nil, err
 	}
 	joins := []string{}
 	joinArgs := []any{}
@@ -129,4 +96,47 @@ func ontologyNodesByTypePlanSQL(plan readmodel.NodeQueryPlan) (string, []any, er
 		LIMIT ? OFFSET ?
 	`, strings.Join(joins, "\n"), strings.Join(conditions, " AND "), strings.Join(orderParts, ", "))
 	return query, queryArgs, nil
+}
+
+// ontologyNodePlanConditions renders a plan's type and predicate conditions
+// over ontology_nodes n, with deduplicated type names.
+func ontologyNodePlanConditions(plan readmodel.NodeQueryPlan) ([]string, []string, []any, error) {
+	typeNames := make([]string, 0, len(plan.TypeNames))
+	seen := map[string]struct{}{}
+	for _, name := range plan.TypeNames {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		typeNames = append(typeNames, name)
+	}
+	if len(typeNames) == 0 {
+		return nil, nil, nil, nil
+	}
+	conditions := []string{}
+	args := []any{}
+	if len(typeNames) == 1 {
+		conditions = append(conditions, "n.type_name = ?")
+		args = append(args, typeNames[0])
+	} else {
+		placeholders := make([]string, len(typeNames))
+		for i, name := range typeNames {
+			placeholders[i] = "?"
+			args = append(args, name)
+		}
+		conditions = append(conditions, fmt.Sprintf("n.type_name IN (%s)", strings.Join(placeholders, ",")))
+	}
+	for i, predicate := range plan.Predicates {
+		existsSQL, existsArgs, err := ontologyNodePredicateSQL(i, typeNames, predicate)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		conditions = append(conditions, existsSQL)
+		args = append(args, existsArgs...)
+	}
+	return typeNames, conditions, args, nil
 }

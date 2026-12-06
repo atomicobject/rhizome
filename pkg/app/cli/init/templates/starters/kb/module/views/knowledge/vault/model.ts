@@ -1,0 +1,97 @@
+// The view model Atlas, Boards, Strata and Structure render (SPEC-0145). One outline read
+// (lib/outline.ts) produces it; `useVaultOutline` adapts that read to this shape, so the
+// views never query on their own except for on-demand claim pages.
+
+/** Counts keyed by a raw field value ("" for a missing value). */
+export type Counts = Record<string, number>;
+
+export type FindingVM = {
+  text: string;
+  citations: { path: string; title: string; problem?: "missing" | "not-member" | "superseded" | "withdrawn" | "edited" | "restricted" }[];
+};
+
+export type AreaStats = {
+  /** Distinct member claims, own plus descendants'. */
+  members: number;
+  byKind: Counts;
+  byConfidence: Counts;
+  /** Claims created per month, `YYYY-MM` ascending over the KB's own range. */
+  perMonth: { month: string; count: number }[];
+  openRisks: number;
+  decisions: number;
+  /** Members with sensitivity team-only or leadership (included in the counts above). */
+  restricted: number;
+  /** Since `summarizedAt`: new member claims, cited claims edited/superseded/withdrawn, sources newly contributing. */
+  newSince: number;
+  changedCitations: number;
+  newSources: number;
+};
+
+export type AreaVM = {
+  /** Area note path; the stable id for layout seeds. */
+  id: string;
+  title: string;
+  parentId: string | null;
+  depth: number;
+  childIds: string[];
+  conceptIds: string[];
+  domains: string[];
+  products: string[];
+  summary: string | null;
+  summarizedAt: string | null;
+  findings: FindingVM[];
+  stats: AreaStats;
+  /** Other areas sharing members, strongest first. */
+  related: { id: string; shared: number }[];
+  tooBig: boolean;
+  /** Top-level hand pin, 0..1 each axis. */
+  pin?: { x: number; y: number };
+};
+
+export type ConceptVM = {
+  /** Concept note path. */
+  id: string;
+  title: string;
+  headline: string | null;
+  members: number;
+  byKind: Counts;
+  byConfidence: Counts;
+  /** Areas that link this concept. */
+  areaIds: string[];
+};
+
+export type SourceVM = {
+  /** Source note path. */
+  id: string;
+  title: string;
+  headline: string | null;
+  /** meeting, brief, deck, reference, ... as authored. */
+  kind: string | null;
+  /** ISO date or null when unreadable. */
+  date: string | null;
+  claims: number;
+  byArea: Counts;
+  decisions: number;
+  risks: number;
+};
+
+export type VaultOutline = {
+  areas: AreaVM[];
+  concepts: ConceptVM[];
+  sources: SourceVM[];
+  /** Distinct claims in scope, and how many belong to no area. */
+  total: number;
+  unfiled: number;
+  byKind: Counts;
+  byConfidence: Counts;
+  /** `YYYY-MM` ascending, the KB's own range. */
+  months: string[];
+  /** Every product named in the KB, and the current scope ("" = all). */
+  products: string[];
+  product: string;
+};
+
+/** One page of member claims for an area or concept, fetched on demand. */
+export type ClaimRow = { path: string; title: string; kind: string | null; confidence: string | null; createdAt: string | null; sensitivity: string | null };
+export type ClaimPage = { rows: ClaimRow[]; total: number; nextOffset: number | null };
+export type ClaimScope = { areaId?: string; conceptId?: string; sourceId?: string; kind?: string; confidence?: string; month?: string };
