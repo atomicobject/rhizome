@@ -121,13 +121,6 @@ export function Minimap({
           y2={top + height}
         />
       )}
-      {shape.labels.map((p) =>
-        xm(p.start) < left - 1 || xm(p.start) + 56 > right ? null : (
-          <text key={p.start} className="st-mini-label" x={xm(p.start) + 3} y={top + height + 11}>
-            {shortName(p.gran, p.start)}
-          </text>
-        ),
-      )}
       {drag && (
         <rect
           className="st-mini-drag"

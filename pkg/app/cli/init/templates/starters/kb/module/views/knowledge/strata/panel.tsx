@@ -1,6 +1,7 @@
-// A source's claims (SPEC-0145 US8): the side panel a click on a pin opens, paged with
-// `useClaimPage`, and the claim rows of the hover card. Both group by kind when the source's
-// individual claims are loaded (`useClaimDots`), and fall back to counts past the cap.
+// A source's claims (SPEC-0145 US8): the reading pane a click on a pin opens, claim cards paged
+// with `useClaimPage` and grouped by kind when the source's individual claims are loaded
+// (`useClaimDots`); and the hover card's decisions and risks, which fall back to counts past the
+// cap.
 import { useState } from "react";
 import { X } from "lucide-react";
 import { NoteLink } from "@rhizome/kit";
@@ -38,8 +39,7 @@ function kinds(dots: { kind: string | null }[]): [string, number][] {
 
 function Summary({ dots }: { dots: ClaimDotVM[] }) {
   const decided = dots.filter((d) => d.kind === "decision"),
-    risks = dots.filter((d) => d.kind === "risk"),
-    rest = kinds(dots).filter(([k]) => k !== "decision" && k !== "risk");
+    risks = dots.filter((d) => d.kind === "risk");
 
   return (
     <>
@@ -63,31 +63,6 @@ function Summary({ dots }: { dots: ClaimDotVM[] }) {
             </span>
           ))}
           {risks.length > 2 && <span className="st-tip-dim">+{nf(risks.length - 2)} more</span>}
-        </>
-      )}
-      {rest.length > 0 && (
-        <>
-          <span className="st-tip-k2">Claims by kind</span>
-          {rest.slice(0, 5).map(([kind, n]) => (
-            <span key={kind} className="st-kind-row">
-              <b>
-                {nf(n)} {kindPlural(kind, n)}
-              </b>{" "}
-              {dots
-                .filter((d) => (d.kind || "unkinded") === kind)
-                .slice(0, 3)
-                .map((d) => d.title)
-                .join(" · ")}
-            </span>
-          ))}
-          {rest.length > 5 && (
-            <span className="st-tip-dim">
-              {rest
-                .slice(5)
-                .map(([kind, n]) => `${nf(n)} ${kindPlural(kind, n)}`)
-                .join(" · ")}
-            </span>
-          )}
         </>
       )}
     </>
@@ -149,7 +124,7 @@ function ClaimRows({
   return (
     <>
       {rows.map((r) => (
-        <li key={r.path}>
+        <li key={r.path} className="st-claim">
           <NoteLink path={r.path} className="link-title">
             {r.title}
           </NoteLink>
@@ -169,11 +144,21 @@ function ClaimRows({
   );
 }
 
-function ClaimGroup({ scope, title, open }: { scope: ClaimScope; title: string; open: boolean }) {
+function ClaimGroup({
+  id,
+  scope,
+  title,
+  open,
+}: {
+  id?: string;
+  scope: ClaimScope;
+  title: string;
+  open: boolean;
+}) {
   const [pages, setPages] = useState([0]);
 
   return (
-    <details className="st-group" open={open}>
+    <details id={id} className="st-group" open={open}>
       <summary>{title}</summary>
       <ul>
         {pages.map((offset, i) => (
@@ -190,7 +175,10 @@ function ClaimGroup({ scope, title, open }: { scope: ClaimScope; title: string; 
   );
 }
 
-/** The side panel for a selected source: what it added by band, then its claims by kind. */
+const groupId = (kind: string) => `st-kind-${kind.replace(/[^a-z0-9]+/gi, "-")}`;
+
+/** The reading pane for a selected source: what it added by band, its claims by kind, then the
+ * claims themselves as cards. */
 export function SourcePanel({
   outline,
   source,
@@ -217,22 +205,32 @@ export function SourcePanel({
     product = outline.product || undefined,
     groups = dots ? kinds(dots) : null;
 
+  const jump = (kind: string) => {
+    const el = document.getElementById(groupId(kind));
+
+    if (el instanceof HTMLDetailsElement) el.open = true;
+    el?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
+
   return (
     <aside className="st-panel" aria-label={`Claims from ${source.title}`}>
       <div className="st-panel-head">
-        <span className="st-panel-k">
-          {GLYPH_CHAR[sourceKind(source.kind, source.id)]} {kindName(source.kind, source.id)} ·{" "}
-          {format(source.day, {
-            weekday: "short",
-            month: "short",
-            day: "numeric",
-            year: "numeric",
-          })}
-        </span>
+        <button type="button" className="st-back" onClick={onClose}>
+          ← All areas
+        </button>
         <button type="button" className="st-close" aria-label="Close the source" onClick={onClose}>
           <X size={16} aria-hidden="true" />
         </button>
       </div>
+      <span className="st-panel-k">
+        {GLYPH_CHAR[sourceKind(source.kind, source.id)]} {kindName(source.kind, source.id)} ·{" "}
+        {format(source.day, {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        })}
+      </span>
       <h2>
         <NoteLink path={source.id} className="link-title">
           {source.title}
@@ -251,10 +249,20 @@ export function SourcePanel({
           <BandBar rows={rows} bands={bands} />
         </div>
       )}
+      {groups && groups.length > 1 && (
+        <div className="st-kinds" aria-label="Claims by kind">
+          {groups.map(([kind, n]) => (
+            <button key={kind} type="button" className="st-kind" onClick={() => jump(kind)}>
+              <b>{nf(n)}</b> {kindPlural(kind, n)}
+            </button>
+          ))}
+        </div>
+      )}
       {groups ? (
         groups.map(([kind, n], i) => (
           <ClaimGroup
             key={`${source.id}:${kind}`}
+            id={groupId(kind)}
             scope={{ sourceId: source.id, kind: kind === "unkinded" ? "" : kind, product }}
             title={`${nf(n)} ${kindPlural(kind, n)}`}
             open={i < 3 || n <= 6}
@@ -268,7 +276,7 @@ export function SourcePanel({
           open
         />
       )}
-      <p className="st-panel-note">Esc or × returns to where each area stands.</p>
+      <p className="st-panel-note">Esc, × or All areas returns to where each area stands.</p>
     </aside>
   );
 }

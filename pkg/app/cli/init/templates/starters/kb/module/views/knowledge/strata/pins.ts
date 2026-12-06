@@ -1,6 +1,7 @@
-// Source pins for Strata (SPEC-0145 US8): one pin per source while they fit, else one per week,
-// month or quarter; a 1-D dodge so pins never overlap; labels in rows or at 45°, with leader lines;
-// glyphs; and axis ticks. Pure, so it is unit tested on fixtures.
+// Source pins for Strata (SPEC-0145 US8): one pin per source wherever they fit, crowded weeks
+// grouped, else one per month or quarter; a 1-D dodge so pins never overlap; labels in rows or at
+// 45° in a zone sized to them, with leader lines; glyphs; and axis ticks. Pure, so it is unit tested
+// on fixtures.
 import { addMonths, format, type DatedSource, type Span } from "./layout.ts";
 
 export type Gran = "week" | "month" | "quarter";
@@ -59,6 +60,7 @@ export type PinItem = {
   claims: number;
   decisions: number;
   risks: number;
+  /** Claims per top-level area, each claim once. */
   byArea: Map<string, number>;
   byKind: Map<string, number>;
 };
@@ -87,7 +89,7 @@ function pinItem(
     const kind = sourceKind(s.kind, s.id);
     byKind.set(kind, (byKind.get(kind) ?? 0) + 1);
 
-    for (const [id, n] of Object.entries(s.byArea)) byArea.set(id, (byArea.get(id) ?? 0) + n);
+    for (const [id, n] of Object.entries(s.roots)) byArea.set(id, (byArea.get(id) ?? 0) + n);
   }
 
   return {
@@ -118,7 +120,11 @@ function binned(sources: DatedSource[], gran: Gran, win: Span): PinItem[] {
 
   return [...bins]
     .sort((a, b) => a[0] - b[0])
-    .map(([start, list]) => pinItem(list, gran, start, binEnd(start, gran), win));
+    .map(([start, list]) =>
+      list.length === 1
+        ? sourceItem(list[0], win)
+        : pinItem(list, gran, start, binEnd(start, gran), win),
+    );
 }
 
 export type SourceKind = "meeting" | "doc" | "deck" | "other";
@@ -162,24 +168,59 @@ export function pinRadius(claims: number, max: number): number {
 const LABEL_W = 17,
   BIN_LABEL_W = 30;
 
+/** `gran` is the coarsest period pins are grouped by, null when every pin is one source. */
 export type PinSet = { gran: Gran | null; items: PinItem[]; maxClaims: number };
 
-/** Individual pins while they and their labels fit in `room` pixels, else the finest of week,
- * month or quarter bins that fits (quarters always). Sizes scale to the whole KB, not the window,
- * so a pin keeps its size as you zoom. */
+/** Week by week, each source its own pin unless its week is crowded: weeks are grouped, the
+ * busiest first, until the labels fit `room` pixels. Null when even every week grouped does not. */
+function mixed(visible: DatedSource[], win: Span, room: number, maxClaims: number) {
+  const weeks = binned(visible, "week", win).map((b) => ({ b, open: true })),
+    perWeek = (7 * room) / (win.end - win.start);
+
+  // Pins must stay in date order for the dodge; a bin lists its sources biggest first.
+  const items = () =>
+    weeks.flatMap((w) =>
+      w.open && w.b.gran
+        ? [...w.b.sources]
+            .sort((a, b) => a.day - b.day || b.claims - a.claims)
+            .map((s) => sourceItem(s, win))
+        : [w.b],
+    );
+
+  const fits = (list: PinItem[]) =>
+    list.length * LABEL_W <= room &&
+    list.reduce((w, i) => w + 2 * pinRadius(i.claims, maxClaims) + 3, 0) <= room;
+
+  // A week whose labels would spill far past it is grouped whatever the total.
+  for (const w of weeks) if (w.b.sources.length * LABEL_W > 3 * perWeek) w.open = false;
+  let list = items();
+
+  while (!fits(list)) {
+    const busiest = weeks
+      .filter((w) => w.open && w.b.gran)
+      .sort((a, b) => b.b.sources.length - a.b.sources.length)[0];
+
+    if (!busiest) return null;
+    busiest.open = false;
+    list = items();
+  }
+
+  return list;
+}
+
+/** Individual pins wherever they fit, crowded weeks grouped, else the finer of month or quarter
+ * bins that fits (quarters always). Sizes scale to the whole KB, not the window, so a pin keeps
+ * its size as you zoom. */
 export function pinSet(all: DatedSource[], win: Span, room: number): PinSet {
-  const visible = all.filter((s) => s.day >= win.start && s.day < win.end);
-  const maxSource = all.reduce((m, s) => Math.max(m, s.claims), 1);
-  const width = visible.reduce((w, s) => w + 2 * pinRadius(s.claims, maxSource) + 3, 0);
+  // A source that added no claim changed nothing on the river, so it gets no pin.
+  const visible = all.filter((s) => s.claims > 0 && s.day >= win.start && s.day < win.end),
+    maxClaims = binned(all, "week", win).reduce((m, b) => Math.max(m, b.claims), 1);
 
-  if (visible.length * LABEL_W <= room && width <= room)
-    return {
-      gran: null,
-      items: visible.map((s) => pinItem([s], null, s.day, s.day + 1, win)),
-      maxClaims: maxSource,
-    };
+  const list = mixed(visible, win, room, maxClaims);
 
-  for (const gran of GRANS) {
+  if (list) return { gran: list.some((i) => i.gran) ? "week" : null, items: list, maxClaims };
+
+  for (const gran of ["month", "quarter"] as const) {
     const items = binned(visible, gran, win);
 
     if (items.length * BIN_LABEL_W <= room || gran === "quarter")
@@ -268,9 +309,11 @@ export function fit(text: string, px: number, font: Font, measure: Measure): str
 export type Frame = {
   left: number;
   right: number;
-  /** Top of the label area, and the baseline labels hang from. */
+  /** Top of the label zone, and the most it may grow to fit its labels. */
   labelTop: number;
-  labelBase: number;
+  maxZone: number;
+  /** No labels in the drawing: a list under the chart carries them (phones). */
+  bare?: boolean;
 };
 
 export type PlacedPin = {
@@ -307,24 +350,24 @@ export function pinText(item: PinItem) {
     top = item.sources[0];
 
   return {
-    main: `${periodName(item.gran, item.start).replace(/^Week of /, "Wk ")} · ${n} source${n === 1 ? "" : "s"}`,
+    main: `${shortName(item.gran, item.start)} · ${n} source${n === 1 ? "" : "s"}`,
     sub: `Biggest: ${top.headline || top.title}`,
   };
 }
 
-/** Seats each pin on the skyline and lays its label out: horizontal in up to four rows when
- * every label fits, else rotated 45° and dodged along one baseline, with a leader line down. */
-export function placePins(
+/** Lays the labels out, horizontal in up to four rows when every label fits, else rotated 45° and
+ * dodged along one baseline, in a zone as tall as they need; then `place` seats each pin on the
+ * skyline under it with a leader line up to its label. */
+export function layoutPins(
   set: PinSet,
   frame: Frame,
   xOf: (day: number) => number,
-  skyline: (x: number) => number,
   measure: Measure,
-): PlacedPin[] {
-  const { left, right, labelTop, labelBase } = frame;
+): { labelBase: number; place: (skyline: (x: number) => number) => PlacedPin[] } {
+  const { left, right, labelTop, maxZone } = frame;
 
   const pins = set.items.map((item) => {
-    const r = pinRadius(item.claims, set.maxClaims);
+    const r = Math.max(item.gran ? 7 : 0, pinRadius(item.claims, set.maxClaims));
 
     return {
       item,
@@ -337,67 +380,107 @@ export function placePins(
   });
 
   const seats = dodge(pins, left + 2, right - 2);
-  const rows = pins.length <= 32 ? horizontal(pins, seats, frame, measure) : null;
-  const twoLine = !!rows || pins.length * BIN_LABEL_W <= (right - left) * 0.85;
 
-  const anchors = rows
-    ? []
-    : dodge(
-        pins.map((p, i) => ({ x: seats[i], w: twoLine ? BIN_LABEL_W : LABEL_W })),
-        left + 4,
-        right - 6,
-      );
-
-  const maxRotated = (labelBase - labelTop - 14) / Math.SQRT1_2 - 8;
-
-  return pins.map((p, i) => {
-    const x = seats[i],
-      y = skyline(x) - p.r - 1.5,
-      numW = measure(p.count, "num") + 6;
-
-    if (rows) {
-      const { lx, row, lw } = rows[i],
-        ly = labelBase - 12 - row * 30;
+  const seat = (
+    skyline: (x: number) => number,
+    label: (p: (typeof pins)[number], i: number, x: number, y: number) => Partial<PlacedPin>,
+  ) =>
+    pins.map((p, i): PlacedPin => {
+      const x = seats[i],
+        y = skyline(x) - p.r - 1.5;
 
       return {
         item: p.item,
         x,
         y,
         r: p.r,
-        lx,
-        ly,
+        lx: x,
+        ly: y,
         rotated: false,
-        lw,
-        main: fit(p.main, lw - 16 - numW, "main", measure),
-        sub: fit(p.sub, lw - 16, "sub", measure),
+        lw: 0,
+        main: "",
+        sub: "",
         count: p.count,
-        stem: `M${lx},${ly + 17}V${labelBase + 8}L${x},${y - p.r - 1}`,
+        stem: "",
+        ...label(p, i, x, y),
       };
-    }
+    });
 
-    const lx = anchors[i];
+  if (frame.bare) return { labelBase: labelTop, place: (skyline) => seat(skyline, () => ({})) };
+
+  const rows = pins.length <= 32 ? horizontal(pins, seats, frame, measure) : null,
+    used = rows ? Math.max(0, ...rows.map((r) => r.row)) + 1 : 0;
+
+  if (rows && used * 30 + 2 <= maxZone) {
+    const labelBase = labelTop + used * 30 + 2;
 
     return {
-      item: p.item,
-      x,
-      y,
-      r: p.r,
-      lx,
-      ly: labelBase,
-      rotated: true,
-      lw: 0,
-      main: fit(p.main, maxRotated - numW, "main", measure),
-      sub: twoLine ? fit(p.sub, maxRotated, "sub", measure) : "",
-      count: p.count,
-      stem: `M${lx},${labelBase + 5}V${labelBase + 12}L${x},${y - p.r - 1}`,
+      labelBase,
+      place: (skyline) =>
+        seat(skyline, (p, i, x, y) => {
+          const { lx, row, lw } = rows[i],
+            ly = labelBase - 12 - row * 30,
+            numW = measure(p.count, "num") + 6;
+
+          return {
+            lx,
+            ly,
+            lw,
+            main: fit(p.main, lw - 16 - numW, "main", measure),
+            sub: fit(p.sub, lw - 16, "sub", measure),
+            stem: `M${lx},${ly + 17}V${labelBase + 8}L${x},${y - p.r - 1}`,
+          };
+        }),
     };
-  });
+  }
+
+  const twoLine = pins.length * BIN_LABEL_W <= (right - left) * 0.85,
+    anchors = dodge(
+      seats.map((x) => ({ x, w: twoLine ? BIN_LABEL_W : LABEL_W })),
+      left + 4,
+      right - 90,
+    );
+
+  // Each label runs up and right at 45°, no further than the zone allows or past the frame.
+  const most = (maxZone - (twoLine ? 24 : 14)) / Math.SQRT1_2,
+    texts = pins.map((p, i) => {
+      const numW = measure(p.count, "num") + 6,
+        room = Math.min(most, (right + 16 - anchors[i]) / Math.SQRT1_2) - 8,
+        main = fit(p.main, room - numW, "main", measure),
+        sub = twoLine ? fit(p.sub, room, "sub", measure) : "";
+
+      return {
+        main,
+        sub,
+        run: 8 + Math.max(measure(main, "main") + numW, sub ? measure(sub, "sub") : 0),
+      };
+    });
+
+  const labelBase =
+    labelTop +
+    Math.min(
+      maxZone,
+      Math.ceil(Math.max(0, ...texts.map((t) => t.run)) * Math.SQRT1_2 + (twoLine ? 24 : 14)),
+    );
+
+  return {
+    labelBase,
+    place: (skyline) =>
+      seat(skyline, (p, i, x, y) => ({
+        lx: anchors[i],
+        ly: labelBase,
+        rotated: true,
+        main: texts[i].main,
+        sub: texts[i].sub,
+        stem: `M${anchors[i]},${labelBase + 5}V${labelBase + 12}L${x},${y - p.r - 1}`,
+      })),
+  };
 }
 
 function horizontal(
   pins: { main: string; sub: string; count: string }[],
   seats: number[],
-  frame: Frame,
+  frame: Pick<Frame, "left" | "right">,
   measure: Measure,
 ): { lx: number; row: number; lw: number }[] | null {
   const ends = [-Infinity, -Infinity, -Infinity, -Infinity],
@@ -451,20 +534,35 @@ export function glyph(kind: SourceKind | "bin", area: number): string {
 
 export type Tick = { day: number; label: string };
 
-/** Axis ticks for a window: days or Mondays when zoomed close, else months, else quarters. */
+/** Axis ticks for a window: days or Mondays when zoomed close, else months, else quarters. Narrow
+ * widths shorten day labels and skip ticks so 10.5px labels never touch. */
 export function ticks(win: Span, width: number): Tick[] {
   const span = win.end - win.start,
+    perDay = width / span,
     out: Tick[] = [];
 
   if (span <= 16) {
-    for (let d = Math.ceil(win.start); d < win.end; d++)
-      out.push({ day: d, label: format(d, { weekday: "short", month: "short", day: "numeric" }) });
+    const long = perDay >= 76,
+      step = long ? 1 : Math.ceil(44 / perDay);
+
+    for (let d = Math.ceil(win.start); d < win.end; d += step)
+      out.push({
+        day: d,
+        label: format(
+          d,
+          long
+            ? { weekday: "short", month: "short", day: "numeric" }
+            : { month: "short", day: "numeric" },
+        ),
+      });
 
     return out;
   }
 
   if (span <= 100) {
-    for (let d = binEnd(binStart(Math.ceil(win.start) - 1, "week"), "week"); d < win.end; d += 7)
+    const step = 7 * Math.ceil(48 / (perDay * 7));
+
+    for (let d = binEnd(binStart(Math.ceil(win.start) - 1, "week"), "week"); d < win.end; d += step)
       out.push({ day: d, label: format(d, { month: "short", day: "numeric" }) });
 
     return out;

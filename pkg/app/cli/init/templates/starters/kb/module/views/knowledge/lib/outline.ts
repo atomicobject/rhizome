@@ -73,6 +73,10 @@ export type AreaStats = {
   decisionWeeks: Record<string, number>;
   /** Member claims per ISO week (the Monday, YYYY-MM-DD), oldest first. */
   weeks: Record<string, number>;
+  /** Claims whose home is this area (their deepest; each claim has one), so these sum to the
+   * filed claims where `members` overlap; and those per ISO week. */
+  home: number;
+  homeWeeks: Record<string, number>;
 };
 export type ConceptRow = {
   path: string;
@@ -101,6 +105,8 @@ export type SourceRow = {
   kinds: Record<string, number>;
   /** Member claims per area (own plus ancestors), from this source. */
   areas: Record<string, number>;
+  /** This source's claims by home area, each claim once. */
+  homes: Record<string, number>;
 };
 export type Outline = {
   areas: AreaStats[];
@@ -239,13 +245,17 @@ export async function readOutline({
   const conceptCounts = tally(byConcept);
   const sourceCounts = tally(bySource);
   const sourceAreas = new Map<string, Record<string, number>>();
+  const sourceHomes = new Map<string, Record<string, number>>();
   for (const g of bySourceArea.groups) {
     if (!core.inProduct(g, product)) continue;
     const src = g.values[2]?.[0] ?? "";
     let per = sourceAreas.get(src);
     if (!per) sourceAreas.set(src, (per = {}));
-    for (const a of member(g.values[0] ?? [], g.values[1] ?? []).areas)
-      per[a] = (per[a] ?? 0) + g.count;
+    let homes = sourceHomes.get(src);
+    if (!homes) sourceHomes.set(src, (homes = {}));
+    const m = member(g.values[0] ?? [], g.values[1] ?? []);
+    for (const a of m.areas) per[a] = (per[a] ?? 0) + g.count;
+    if (m.home) homes[m.home] = (homes[m.home] ?? 0) + g.count;
   }
   // Whole-scope kind and confidence totals: each record sits in one membership group per value.
   const sum = (r: GroupCounts | undefined) => {
@@ -295,6 +305,17 @@ export async function readOutline({
       },
     );
   const allWeeks = weekly(byWeek);
+  const homes = new Map<string, { n: number; weeks: Record<string, number> }>();
+  for (const g of byWeek.groups) {
+    if (!core.inProduct(g, product)) continue;
+    const home = member(g.values[0] ?? [], g.values[1] ?? []).home;
+    if (!home) continue;
+    let h = homes.get(home);
+    if (!h) homes.set(home, (h = { n: 0, weeks: {} }));
+    h.n += g.count;
+    const w = g.values[2]?.[0] ?? "";
+    if (w) h.weeks[w] = (h.weeks[w] ?? 0) + g.count;
+  }
   const weeks = perArea<Record<string, number>>(
     decisionWeeks,
     () => ({}),
@@ -312,6 +333,8 @@ export async function readOutline({
       kindConfidence: kindConfidence.get(a.path) ?? {},
       decisionWeeks: Object.fromEntries(Object.entries(weeks.get(a.path) ?? {}).sort()),
       weeks: Object.fromEntries(Object.entries(allWeeks.get(a.path) ?? {}).sort()),
+      home: homes.get(a.path)?.n ?? 0,
+      homeWeeks: Object.fromEntries(Object.entries(homes.get(a.path)?.weeks ?? {}).sort()),
     })),
     roots: outline.roots,
     total: outline.total,
@@ -351,6 +374,7 @@ export async function readOutline({
       claims: sourceCounts.get(sourceOf(s))?.n ?? 0,
       kinds: sourceCounts.get(sourceOf(s))?.a ?? {},
       areas: sourceAreas.get(sourceOf(s)) ?? {},
+      homes: sourceHomes.get(sourceOf(s)) ?? {},
     })),
     sourcesComplete: complete,
     layout: core.layoutSeeds(tree),
