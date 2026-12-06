@@ -82,6 +82,16 @@ Record verified delivery, including partial outcomes.
 
 Append timestamped UTC second-precision entries for decisions, surprises, learnings, validation, blockers, handoffs, and resumes.
 
+- 2026-12-06T18:26:36Z: Entries before this one were reconstructed afterwards from commits and run logs; their times are approximate.
+- 2026-12-06T13:05:00Z: Ran the plan's lanes in parallel through T3 delegate workers in worktrees (Opus 5.5): engine `groupCounts`, the starter's Area layer, and Structure, Boards, Strata and Atlas views on one view-model contract (`views/knowledge/vault/model.ts`, fed17ab96). The integrator merged each lane and wrote the adapter `vault/data.ts`.
+- 2026-12-06T14:10:00Z: Decision: claims join areas through `Assertion.memberConcepts` (`@neighbors(direction: BOTH, type: "Concept")`), so a concept linked in either direction counts. It replaces the earlier per-direction pair of keys.
+- 2026-12-06T14:30:00Z: Decision: added `Assertion.createdTime: DateTime @field(source: "createdAt")`. String fields cannot be range-filtered in the index, and "since this summary" needs `createdTime gt <summarizedAt>`.
+- 2026-12-06T15:00:00Z: Surprise: indexing the 50,000-claim synthetic vault hit SQLite's 32,766 bound-variable limit in `GraphDocNoteEdgesForPaths` (fixed, 15c01f696) and again in full-index ownership discovery on re-index (fixed in its own lane).
+- 2026-12-06T15:40:00Z: Decision: product scope is a trailing `products` SET key on every outline call. A group with an empty products set is shared and stays in every scope, so a multi-product KB needs no new read (spec Requirements, multi-product MUST).
+- 2026-12-06T16:20:00Z: salesbridge-kb setup on local branch `rhizome-areas` (never main): `rzm init --restore kb` from the branch build, with `--take` for 11 installed view files that diffs showed were unmodified pre-#218 copies, not customizations. Eight Area notes were written and summarized by an agent running the task prompt; `areas.mjs verify` exits 0. The vault's `rhizome.devBinaryDir` points at this worktree's `bin` on that branch only.
+- 2026-12-06T17:00:00Z: Measured on salesbridge-kb (1,241 claims, 8 areas): outline read 0.3 s, `areas.mjs check` 0.6 s, 0 unfiled claims. `groupCounts` at 50k in the benchmark: kind×confidence 201 ms, memberConcepts SET × tags SET 146 ms, month × tags filtered 194 ms.
+- 2026-12-06T18:20:00Z: Surprise on real data: SalesBridge was ingested in December, weeks after its October and November meetings, so a river built on claim creation dates collapsed into one block, and briefs with only a file-name date had no pins. Strata now dates claims by their source's recorded date (or the file-name date), and only undated claims fall back to their creation week (b30054193; spec US8 updated).
+
 ## Deviations
 
 Record differences from the frozen plan and scope, with their authority.
