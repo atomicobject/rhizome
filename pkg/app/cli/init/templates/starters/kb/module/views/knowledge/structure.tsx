@@ -223,11 +223,9 @@ function Ribbon({
 
 /** The layout's width, and the height left below its top edge in the page's viewport. */
 function useRoom<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
+  const [el, setEl] = useState<T | null>(null);
   const [room, setRoom] = useState({ width: 0, below: 0 });
   useLayoutEffect(() => {
-    const el = ref.current;
-
     if (!el) return;
 
     const measure = () => {
@@ -245,9 +243,9 @@ function useRoom<T extends HTMLElement>() {
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, []);
+  }, [el]);
 
-  return [ref, room] as const;
+  return [setEl, room] as const;
 }
 
 function StructureBody({

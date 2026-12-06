@@ -4,15 +4,7 @@
 // (`useClaimDots` complete) each one is a mark. Past the cap the world is drawn at a smaller
 // scale, so there is further to zoom, its marks are a sample (one for every so many claims),
 // and the place the camera comes to rest in loads its own claims.
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type RefObject,
-} from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   SectionBody,
   getViewInvocation,
@@ -145,10 +137,8 @@ function TimeLens({
 
 /** Sizes an element to fill the frame below its top, so the map gets the whole pane and grows
  * with it (a full-window frame included). */
-function useFill(ref: RefObject<HTMLDivElement | null>) {
+function useFill(el: HTMLDivElement | null) {
   useLayoutEffect(() => {
-    const el = ref.current;
-
     if (!el) return;
 
     const fit = () => {
@@ -167,7 +157,7 @@ function useFill(ref: RefObject<HTMLDivElement | null>) {
       window.removeEventListener("resize", fit);
       ro.disconnect();
     };
-  }, [ref]);
+  }, [el]);
 }
 
 /** Below this width the field guide is a bottom sheet and the plates go compact. */
@@ -182,7 +172,7 @@ const scopeOf = (key: string): Scope | null =>
 
 function AtlasBody({ outline, product }: { outline: VaultOutline; product: string }) {
   const params = useViewParams();
-  const body = useRef<HTMLDivElement>(null);
+  const [body, setBody] = useState<HTMLDivElement | null>(null);
   useFill(body);
   const { w, h } = useSize(body);
   const narrow = w > 0 && w < NARROW;
@@ -390,7 +380,7 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
         </div>
       )}
       <div
-        ref={body}
+        ref={setBody}
         className="atlas-body"
         data-narrow={narrow || undefined}
         style={{ "--guide": `${pad.r}px`, "--sheet": `${narrow ? 46 : 0}px` } as CSSProperties}

@@ -23,10 +23,10 @@ import {
 
 export { NOPAD, ZMIN, fitK, targetFor, type Crumb, type Pad, type Selection, type Xf };
 
-export function useSize(ref: RefObject<HTMLElement | null>) {
+export function useSize(target: HTMLElement | null | RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
-    const el = ref.current;
+    const el = target && "current" in target ? target.current : target;
 
     if (!el) return;
 
@@ -37,7 +37,7 @@ export function useSize(ref: RefObject<HTMLElement | null>) {
     ro.observe(el);
 
     return () => ro.disconnect();
-  }, [ref]);
+  }, [target]);
 
   return size;
 }

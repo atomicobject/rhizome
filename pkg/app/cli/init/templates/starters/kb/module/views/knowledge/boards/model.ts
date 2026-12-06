@@ -501,5 +501,10 @@ const PROBLEMS: Record<NonNullable<FindingVM["citations"][number]["problem"]>, s
 
 /** What is wrong with a finding's citations, in words; empty when every citation holds. */
 export function findingProblems(finding: FindingVM): string[] {
-  return [...new Set(finding.citations.flatMap((c) => (c.problem ? [PROBLEMS[c.problem]] : [])))];
+  return [
+    ...new Set([
+      ...(finding.problem === "uncited" ? ["has no citations"] : []),
+      ...finding.citations.flatMap((c) => (c.problem ? [PROBLEMS[c.problem]] : [])),
+    ]),
+  ];
 }

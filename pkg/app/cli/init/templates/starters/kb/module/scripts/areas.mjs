@@ -25,6 +25,7 @@ import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import * as core from './lib/areas-core.mjs';
+import { assertWritableBySourceOwnership } from './lib/source-ownership.mjs';
 
 /** Packets stay under about 4,000 tokens. */
 export const PACKET_BYTES = 16000;
@@ -234,6 +235,7 @@ export async function apply(root, gql, { area, summary, findings, rewrite = fals
   const base = resolve(root);
   const file = resolve(base, area);
   if (!file.startsWith(base + sep) || !/^areas\/.+\.md$/.test(area)) throw new Error(`${area} is not an Area note under areas/`);
+  assertWritableBySourceOwnership(base, area);
   const areas = await core.readAreaNotes(gql);
   const current = areas.find((a) => a.path === area);
   if (!current) throw new Error(`no Area note at ${area} in the index`);

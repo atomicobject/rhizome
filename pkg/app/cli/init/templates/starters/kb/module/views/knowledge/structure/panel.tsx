@@ -133,8 +133,14 @@ function Findings({ findings }: { findings: FindingVM[] }) {
       <h3>Findings</h3>
       <ul className="ks-findings">
         {findings.map((f, i) => (
-          <li key={i}>
-            <p>{findingProse(f.text)}</p>
+          <li
+            key={i}
+            data-failing={Boolean(f.problem) || f.citations.some((c) => c.problem) || undefined}
+          >
+            <p>
+              {findingProse(f.text)}
+              {f.problem === "uncited" && <span className="ks-problem">no citations</span>}
+            </p>
             {f.citations.length > 0 && (
               <ul className="ks-cites">
                 {f.citations.map((c) => (
@@ -558,8 +564,11 @@ export function Panel({
             onFocus={onFocus}
           />
           <ClaimList
-            key={node.id}
-            scope={{ conceptId: node.concept.id }}
+            key={`${node.id}:${outline.product}`}
+            scope={{
+              conceptId: node.concept.id,
+              ...(outline.product ? { product: outline.product } : {}),
+            }}
             total={node.concept.members}
           />
           <CountBars counts={node.concept.byKind} label="By kind" kinds />

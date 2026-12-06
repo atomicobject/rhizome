@@ -79,6 +79,7 @@ export function toVaultOutline(o: Outline): VaultOutline {
       summarizedAt: a.summarizedAt,
       findings: a.findings.map((f) => ({
         text: f.text,
+        ...(f.problems.some((p) => p.reason === "uncited") ? { problem: "uncited" as const } : {}),
         citations: f.citations.map((c) => {
           const problem = f.problems.find((p) => p.target === c.target);
           return {

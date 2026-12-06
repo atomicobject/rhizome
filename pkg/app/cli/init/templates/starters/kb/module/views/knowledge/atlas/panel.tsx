@@ -200,13 +200,14 @@ function Findings({ findings }: { findings: FindingVM[] }) {
     <Block title="Findings">
       <ol className="atlas-findings">
         {findings.map((f, i) => {
-          const failing = f.citations.some((c) => c.problem);
+          const failing = Boolean(f.problem) || f.citations.some((c) => c.problem);
 
           return (
             <li key={i} data-failing={failing || undefined}>
               {/* Its citations follow by title, so the inline links would only repeat them. */}
               <p>{f.text.replace(/\s*\[\[[^[\]\n]+\]\]/g, "")}</p>
               <p className="atlas-cites">
+                {f.problem === "uncited" && <span className="atlas-problem">no citations</span>}
                 {f.citations.map((c) => (
                   <span key={c.path} className="atlas-cite">
                     <NoteLink path={c.path} className="link-title">
@@ -474,8 +475,17 @@ function AreaPanel({
           </ul>
         </Block>
       )}
-      <OnDemand key={a.id} label={`List the ${plural(st.members, "claim")}`}>
-        {() => <ClaimList key={a.id} scope={{ areaId: a.id }} total={st.members} />}
+      <OnDemand
+        key={`${a.id}:${outline.product}`}
+        label={`List the ${plural(st.members, "claim")}`}
+      >
+        {() => (
+          <ClaimList
+            key={`${a.id}:${outline.product}`}
+            scope={{ areaId: a.id, ...(outline.product ? { product: outline.product } : {}) }}
+            total={st.members}
+          />
+        )}
       </OnDemand>
     </>
   );
@@ -484,6 +494,7 @@ function AreaPanel({
 function CityPanel({
   atlas,
   c,
+  product,
   street,
   naming,
   onSelect,
@@ -491,6 +502,7 @@ function CityPanel({
 }: {
   atlas: Atlas;
   c: City;
+  product: string;
   street: Street | null;
   /** Every claim that names this concept, when loaded. */
   naming: ClaimDotVM[] | null;
@@ -599,7 +611,11 @@ function CityPanel({
           </ul>
         </Block>
       )}
-      <ClaimList key={k.id} scope={{ conceptId: k.id }} total={k.members} />
+      <ClaimList
+        key={`${k.id}:${product}`}
+        scope={{ conceptId: k.id, ...(product ? { product } : {}) }}
+        total={k.members}
+      />
     </>
   );
 }
@@ -953,6 +969,7 @@ export function AtlasPanel({
           <CityPanel
             atlas={atlas}
             c={city}
+            product={outline.product}
             street={street}
             naming={naming(city.id)}
             onSelect={onSelect}

@@ -600,3 +600,66 @@ test("readClaims filters case-mismatched domain tags returned by indexed tag que
   const page = await readClaims(scope);
   assert.deepEqual(page.rows.map((r) => r.path), ["assertions/exact.md"]);
 });
+
+test("toVaultOutline preserves uncited finding failures (Greptile G3)", async () => {
+  const { findingProblems } = await import(
+    "../../templates/starters/kb/module/views/knowledge/boards/model.ts"
+  );
+  const vm = toVaultOutline({
+    areas: [
+      {
+        path: "areas/system.md",
+        id: "area-system",
+        title: "System",
+        parent: null,
+        depth: 0,
+        children: [],
+        concepts: [],
+        domains: [],
+        products: [],
+        audience: "client",
+        pin: null,
+        summary: "Summary.",
+        summarizedAt: "2026-11-15T00:00:00Z",
+        rewrittenAt: null,
+        patches: 0,
+        members: 1,
+        direct: 1,
+        restricted: 0,
+        kinds: {},
+        confidence: {},
+        periods: {},
+        risks: 0,
+        decisions: 0,
+        related: [],
+        tooBig: false,
+        since: null,
+        findings: [
+          { text: "Uncited claim.", ok: false, problems: [{ target: null, reason: "uncited" }], citations: [] },
+        ],
+        failing: 1,
+        kindConfidence: {},
+        decisionWeeks: {},
+        weeks: {},
+        home: 1,
+        homeWeeks: {},
+      },
+    ],
+    roots: ["areas/system.md"],
+    concepts: [],
+    sources: [],
+    sourcesComplete: true,
+    total: 1,
+    unfiled: 0,
+    truncated: [],
+    layout: new Map(),
+    empty: false,
+    kinds: {},
+    confidence: {},
+    products: [],
+    product: "",
+    resolveSource: () => null,
+  });
+  assert.equal(vm.areas[0].findings[0].problem, "uncited");
+  assert.deepEqual(findingProblems(vm.areas[0].findings[0]), ["has no citations"]);
+});

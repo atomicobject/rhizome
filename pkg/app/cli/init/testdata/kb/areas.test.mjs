@@ -371,3 +371,39 @@ test('packets exclude case-mismatched domain tags returned by case-insensitive i
   const r = await packets(gql, { area: SYS });
   assert.deepEqual(r.packets[0].claims.map((c) => c.id), ['a-exact']);
 });
+
+test('apply refuses to overwrite Area notes reserved by .rhizome/source-ownership.yml and fails closed when invalid', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'kb-areas-ownership-'));
+  try {
+    mkdirSync(join(root, 'areas'), { recursive: true });
+    mkdirSync(join(root, '.rhizome'), { recursive: true });
+    const file = join(root, 'areas/area-system.md');
+    writeFileSync(file, SYSTEM_BODY);
+    writeFileSync(
+      join(root, '.rhizome/source-ownership.yml'),
+      'sources:\n  - owner: upstream-sync\n    reason: Generated from external catalog\n    paths:\n      - areas/**/*.md\n',
+    );
+    await assert.rejects(
+      apply(root, fixture().gql, {
+        area: SYS,
+        summary: 'Should not write.',
+        findings: ['Orders arrive by email ([[assertions/a-1]]).'],
+      }),
+      /kb_source_owned: areas\/area-system\.md is read-only \(upstream-sync\)/,
+    );
+    assert.equal(readFileSync(file, 'utf8'), SYSTEM_BODY, 'reserved area note is untouched');
+
+    writeFileSync(join(root, '.rhizome/source-ownership.yml'), 'not valid ownership yaml\n');
+    await assert.rejects(
+      apply(root, fixture().gql, {
+        area: SYS,
+        summary: 'Should not write.',
+        findings: ['Orders arrive by email ([[assertions/a-1]]).'],
+      }),
+      /kb_source_ownership_invalid/,
+    );
+    assert.equal(readFileSync(file, 'utf8'), SYSTEM_BODY, 'malformed ownership config fails closed');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

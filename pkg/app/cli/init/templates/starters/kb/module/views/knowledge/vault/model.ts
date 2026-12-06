@@ -7,6 +7,8 @@ export type Counts = Record<string, number>;
 
 export type FindingVM = {
   text: string;
+  /** Finding-level failure (such as `uncited` when a finding carries no citations). */
+  problem?: "uncited";
   citations: {
     path: string;
     title: string;
