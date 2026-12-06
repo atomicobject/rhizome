@@ -242,16 +242,39 @@ func (b *recordBinding) publishedTargets(ctx context.Context, store *semdb.Store
 // they were last published.
 type publishedBinding struct {
 	entries map[string][]string
-	refs    map[string]NodeRef // root refs of notes a host resolved to
+	refs    map[string]NodeRef  // root refs of notes a host resolved to
+	known   map[string]struct{} // paths whose prior published or retired root was observed
+}
+
+// missingTargetRoot reports whether any path in paths previously held a
+// reference-target type (per priorTypes) or is being repaired (in incomplete
+// but not in edited) yet had no published or retired root to compare against.
+func (b *recordBinding) missingTargetRoot(paths, edited, incomplete []string, priorTypes []semdb.OntologyNoteTypeRow, known map[string]struct{}) bool {
+	for _, row := range priorTypes {
+		if slices.Contains(paths, row.NotePath) && slices.Contains(b.targetTypes, row.TypeName) {
+			if _, ok := known[row.NotePath]; !ok {
+				return true
+			}
+		}
+	}
+	for _, path := range incomplete {
+		if slices.Contains(paths, path) && !slices.Contains(edited, path) {
+			if _, ok := known[path]; !ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // rebindFor reports whether a sync that reprojects load and deletes gone must
 // rebind the host source set before reprojecting anything: it touches a host,
-// deletes a note of a target type, or edits a note a host resolved to (the
-// host stores its root ref: byte span and structure). Otherwise it returns
-// what those notes offered when published, to compare once they are
-// reprojected. edited lists the notes known to have changed.
-func (b *recordBinding) rebindFor(ctx context.Context, store *semdb.Store, edited, load, gone []string, retiredRoots []semdb.OntologyPublishedRoot) (bool, *publishedBinding, error) {
+// deletes a note of a target type, edits a note a host resolved to (the
+// host stores its root ref: byte span and structure), or repairs a target whose
+// prior published root is missing. Otherwise it returns what those notes
+// offered when published, to compare once they are reprojected. edited lists
+// the notes known to have changed.
+func (b *recordBinding) rebindFor(ctx context.Context, store *semdb.Store, edited, load, gone, incomplete []string, priorTypes []semdb.OntologyNoteTypeRow, retiredRoots []semdb.OntologyPublishedRoot) (bool, *publishedBinding, error) {
 	paths := normalizeStringSet(append(append([]string(nil), load...), gone...))
 	if slices.ContainsFunc(paths, b.isHost) {
 		return true, nil, nil
@@ -292,7 +315,14 @@ func (b *recordBinding) rebindFor(ctx context.Context, store *semdb.Store, edite
 		}
 		published = append(published, fromStore...)
 	}
-	binding := &publishedBinding{entries: map[string][]string{}, refs: map[string]NodeRef{}}
+	binding := &publishedBinding{
+		entries: map[string][]string{},
+		refs:    map[string]NodeRef{},
+		known:   make(map[string]struct{}, len(retiredSeen)+len(published)),
+	}
+	for path := range retiredSeen {
+		binding.known[path] = struct{}{}
+	}
 	for _, target := range published {
 		path := target.ref.NotePath
 		// A deleted note's source format left with it, so its published
@@ -300,10 +330,14 @@ func (b *recordBinding) rebindFor(ctx context.Context, store *semdb.Store, edite
 		if slices.Contains(gone, path) {
 			return true, nil, nil
 		}
+		binding.known[path] = struct{}{}
 		binding.entries[path] = markdownTargetEntries(b.schema, target.typ, path, target.markdown, target.field, b.targetKeys, b.keep)
 		if referenced[path] {
 			binding.refs[path] = target.ref
 		}
+	}
+	if b.missingTargetRoot(paths, edited, incomplete, priorTypes, binding.known) {
+		return true, nil, nil
 	}
 	for path := range referenced {
 		// Nothing published to compare a referenced note against.

@@ -10,7 +10,6 @@ import (
 	"github.com/atomicobject/rhizome/pkg/app/indexwriter"
 	"github.com/atomicobject/rhizome/pkg/app/noteownership"
 	"github.com/atomicobject/rhizome/pkg/indexingperf"
-	"github.com/atomicobject/rhizome/pkg/noteformat"
 	"github.com/atomicobject/rhizome/pkg/notemeta"
 	"github.com/atomicobject/rhizome/pkg/ontology"
 	"github.com/atomicobject/rhizome/pkg/paths"
@@ -463,55 +462,4 @@ func Publish(ctx context.Context, lease *indexlock.Lease, request Request, d Dis
 		}
 	}
 	return result, nil
-}
-
-func (d *Discovery) observe(result sqlite.OwnershipTransitionResult) (bool, error) {
-	if err := d.Reconciliation.Observe(result); err != nil {
-		return false, err
-	}
-	if len(result.RetiredOntologyRoots) > 0 {
-		if d.retiredRoots == nil {
-			d.retiredRoots = make(map[string]sqlite.OntologyPublishedRoot, len(result.RetiredOntologyRoots))
-		}
-		for _, root := range result.RetiredOntologyRoots {
-			if _, exists := d.retiredRoots[root.NotePath]; !exists {
-				d.retiredRoots[root.NotePath] = root
-			}
-		}
-	}
-	return d.mergeObservedPaths(result.TransitionedPaths, d.Reconciliation.AffectedSourcePaths()), nil
-}
-
-func (d Discovery) retiredOntologyRoots() []sqlite.OntologyPublishedRoot {
-	if len(d.retiredRoots) == 0 {
-		return nil
-	}
-	out := make([]sqlite.OntologyPublishedRoot, 0, len(d.retiredRoots))
-	for _, root := range d.retiredRoots {
-		out = append(out, root)
-	}
-	return out
-}
-func sealedSources(snapshot noteownership.Snapshot, plan noteownership.TransitionPlan) map[paths.NotePath]noteformat.AuthoredSource {
-	sources := map[paths.NotePath]noteformat.AuthoredSource{}
-	for _, c := range snapshot.PresentNoteCandidates() {
-		p := paths.NotePath(c.Path)
-		if source, ok := plan.Source(p); ok {
-			sources[p] = source
-		}
-	}
-	return sources
-}
-
-func (d Discovery) observationPaths(fullScope bool) map[string]struct{} {
-	observed := map[string]struct{}{}
-	for p := range d.affected {
-		observed[p] = struct{}{}
-	}
-	if d.FullDiscovery && fullScope {
-		for _, c := range d.Snapshot.PresentNoteCandidates() {
-			observed[c.Path.String()] = struct{}{}
-		}
-	}
-	return observed
 }

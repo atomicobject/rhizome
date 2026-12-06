@@ -197,7 +197,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 	var published *publishedBinding
 	tryLocalEdit = tryLocalEdit && !fullRebuild && len(changedPaths) == 1 && !rebindHosts
 	if records != nil && tryLocalEdit {
-		rebindHosts, published, err = records.rebindFor(ctx, store, changedPaths, changedPaths, deletedPaths, opts.RetiredRoots)
+		rebindHosts, published, err = records.rebindFor(ctx, store, changedPaths, changedPaths, deletedPaths, nil, nil, opts.RetiredRoots)
 		if err != nil {
 			return nil, err
 		}
@@ -258,7 +258,8 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 			incompletePaths, decoded := incompleteOntologyPaths(allNotePaths, snapshot, schema.Hash)
 			decodedAssessments = decoded
 			orphanPaths := orphanedOntologyPaths(allNotePaths, snapshot)
-			if tryLocalEdit && (len(incompletePaths) != 1 || incompletePaths[0] != changedPaths[0] || len(orphanPaths) > 0) {
+			if tryLocalEdit && (len(incompletePaths) != 1 || incompletePaths[0] != changedPaths[0] || len(orphanPaths) > 0 ||
+				(records != nil && published != nil && records.missingTargetRoot(changedPaths, changedPaths, incompletePaths, snapshot.NoteTypes, published.known))) {
 				retryDependencies = true
 				return nil
 			}
@@ -277,7 +278,7 @@ func syncPublishedPaths(ctx context.Context, noteMetadata notemeta.Indexer, vaul
 			}
 			plan.LoadPaths = retainPaths(plan.LoadPaths, allNotePaths)
 			if records != nil && !rebindHosts && !tryLocalEdit {
-				if rebindHosts, published, err = records.rebindFor(phaseCtx, store, changedPaths, plan.LoadPaths, plan.DeletePaths, opts.RetiredRoots); err != nil {
+				if rebindHosts, published, err = records.rebindFor(phaseCtx, store, changedPaths, plan.LoadPaths, plan.DeletePaths, incompletePaths, snapshot.NoteTypes, opts.RetiredRoots); err != nil {
 					return err
 				}
 			}

@@ -406,3 +406,45 @@ evidence:[Assertion!] @field(path:"evidence") @references(to:["Assertion"],targe
 	require.NoError(t, rows.Err())
 	require.Contains(t, plan.String(), "idx_ontology_node_field_values_target_note")
 }
+
+// If an ambiguous target's published root row went missing before the note was
+// retyped out of the target type, repair/sync still rebinds RECORD hosts so the
+// surviving unique target resolves.
+func TestRecordBindingRebindsAmbiguousRetypeWhenPriorRootMissing(t *testing.T) {
+	for _, mode := range []string{"published paths", "note edit", "repair"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newRecordInvalidationFixture(t, `type Plain @node(default:true){title:String}
+type Assertion @node(matches:["evidence AND kind:assertion"]){aoId:String @field(source:"id")}
+type Row @node(locator:EMBEDDED) @source(shape:RECORD,paths:["model/*.yaml"],select:"rows",key:{field:"id"},title:["id"],space:"test",logicalKind:"row"){
+id:ID @field(path:"id")
+evidence:[Assertion!] @field(path:"evidence") @references(to:["Assertion"],targetKey:["aoId"],mode:TOLERANT,values:ELEMENTS,edge:{name:"evidenced-by"})
+}`, map[string]string{
+				"model/a.yaml":    "rows: [{id: A, evidence: [dup]}]\n",
+				"evidence/one.md": recordEvidence("dup", "assertion", "One."),
+				"evidence/two.md": recordEvidence("dup", "assertion", "Two."),
+			})
+			require.Empty(t, f.edges(t, "evidenced-by", "model/a.yaml"))
+
+			// Simulate a lost/corrupt published root row for evidence/one.md.
+			_, err := f.store.DB().ExecContext(t.Context(), `DELETE FROM ontology_nodes WHERE note_path = 'evidence/one.md'`)
+			require.NoError(t, err)
+			if mode == "repair" {
+				_, err = f.store.DB().ExecContext(t.Context(), `DELETE FROM ontology_note_types WHERE note_path = 'evidence/one.md'`)
+				require.NoError(t, err)
+			}
+
+			f.write(t, "evidence/one.md", recordEvidence("dup", "other", "One."))
+			switch mode {
+			case "published paths":
+				f.sync(t, []string{"evidence/one.md"}, nil)
+			case "note edit":
+				_, err := syncNoteEditForTest(t.Context(), f.indexer, f.vault, f.store, "evidence/one.md")
+				require.NoError(t, err)
+			case "repair":
+				f.sync(t, nil, nil)
+			}
+			require.Equal(t, []string{"model/a.yaml -> evidence/two.md"}, f.edges(t, "evidenced-by", "model/a.yaml"))
+			assertStructuredPublicationConverges(t, f.indexer, f.vault, f.store)
+		})
+	}
+}
