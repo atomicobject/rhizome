@@ -1,12 +1,17 @@
-// The zoomable circle pack: SVG circles for the marks around the focus, curved rim titles on large
-// containers, centred labels on smaller ones, and an animated zoom between foci like the comp's.
+// The zoomable circle pack: SVG circles for the marks around the focus, curved rim titles on
+// containers that hold one, centred labels on smaller circles, and an animated zoom between foci
+// like the comp's.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { easeCubicInOut, interpolateZoom, type View } from "./pack.ts";
-import { ancestors, frame, marks, type StructNode } from "./tree.ts";
+import { ancestors, arcRadius, countLabel, frame, label, marks, type StructNode } from "./tree.ts";
 
-const ARC_LABEL = 84;
+/** An arc label's path: three quarters of the rim, centred on the top, longer than any label uses. */
+function arcPath(x: number, y: number, rim: number) {
+  const at = (t: number) =>
+    `${(x + rim * Math.cos(t)).toFixed(1)},${(y + rim * Math.sin(t)).toFixed(1)}`;
 
-const PILL_LABEL = 26;
+  return `M ${at(-Math.PI * 1.25)} A ${rim.toFixed(1)},${rim.toFixed(1)} 0 1,1 ${at(Math.PI * 0.25)}`;
+}
 
 function useSize<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -81,14 +86,6 @@ function useZoom(focus: StructNode) {
   return { view, from };
 }
 
-function shorten(title: string, max: number) {
-  if (title.length <= max) return title;
-
-  return `${title.slice(0, Math.max(6, max - 1)).replace(/\s+\S*$/, "")}…`;
-}
-
-const countLabel = (n: StructNode) => (n.kind === "more" ? "" : ` · ${n.count.toLocaleString()}`);
-
 export function Stage({
   focus,
   onFocus,
@@ -118,7 +115,11 @@ export function Stage({
       return r >= 1 && x + r >= -40 && x - r <= width + 40 && y + r >= -40 && y - r <= height + 40;
     });
 
-  const arcs = drawn.filter((n) => n.children.length && !path.has(n) && n.r * k >= ARC_LABEL);
+  const labels = drawn.flatMap((n) => {
+    const l = path.has(n) ? null : label(n, n.r * k, focus);
+
+    return l ? [{ n, l }] : [];
+  });
 
   const click = (n: StructNode) =>
     n === focus ? focus.parent && onFocus(focus.parent) : onFocus(n);
@@ -139,17 +140,16 @@ export function Stage({
         aria-label="Areas, concepts and kinds as nested circles"
       >
         <defs>
-          {arcs.map((n, i) => {
-            const r = Math.max(22, n.r * k - 10.5);
-
-            return (
-              <path
-                key={n.id}
-                id={`${arcId}-${i}`}
-                d={`M ${(sx(n) - r).toFixed(1)},${sy(n).toFixed(1)} A ${r.toFixed(1)},${r.toFixed(1)} 0 0,1 ${(sx(n) + r).toFixed(1)},${sy(n).toFixed(1)}`}
-              />
-            );
-          })}
+          {labels.map(
+            ({ n, l }, i) =>
+              l.arc && (
+                <path
+                  key={n.id}
+                  id={`${arcId}-${i}`}
+                  d={arcPath(sx(n), sy(n), arcRadius(n.r * k))}
+                />
+              ),
+          )}
         </defs>
         {drawn.map((n) => (
           <circle
@@ -173,43 +173,28 @@ export function Stage({
             <title>{`${n.title}${countLabel(n)}`}</title>
           </circle>
         ))}
-        {drawn
-          .filter((n) => !path.has(n) && n.depth <= focus.depth + 2)
-          .map((n) => {
-            const r = n.r * k;
-            const arc = arcs.indexOf(n);
-
-            if (arc >= 0) {
-              const rim = Math.max(22, r - 10.5);
-              const size = Math.max(11, Math.min(13, r * 0.072));
-              const max = Math.max(12, Math.floor((Math.PI * rim * 0.78) / (size * 0.62)) - 6);
-
-              return (
-                <text key={n.id} className="ks-arc" fontSize={size} aria-hidden="true">
-                  <textPath href={`#${arcId}-${arc}`} startOffset="50%" textAnchor="middle">
-                    {shorten(n.title, max)}
-                    <tspan className="ks-arc-count">{countLabel(n)}</tspan>
-                  </textPath>
-                </text>
-              );
-            }
-
-            if (r < PILL_LABEL || (n.children.length && n.depth > focus.depth + 1)) return null;
-
-            return (
-              <text
-                key={n.id}
-                className="ks-label"
-                x={sx(n)}
-                y={sy(n)}
-                textAnchor="middle"
-                dominantBaseline="central"
-                aria-hidden="true"
-              >
-                {shorten(n.title, Math.max(6, Math.floor(r / 4)))}
-              </text>
-            );
-          })}
+        {labels.map(({ n, l }, i) =>
+          l.arc ? (
+            <text key={n.id} className="ks-arc" fontSize={l.size} aria-hidden="true">
+              <textPath href={`#${arcId}-${i}`} startOffset="50%" textAnchor="middle">
+                {l.title}
+                <tspan className="ks-arc-count">{l.count}</tspan>
+              </textPath>
+            </text>
+          ) : (
+            <text
+              key={n.id}
+              className="ks-label"
+              x={sx(n)}
+              y={sy(n)}
+              textAnchor="middle"
+              dominantBaseline="central"
+              aria-hidden="true"
+            >
+              {l.title}
+            </text>
+          ),
+        )}
       </svg>
       {hover && hover !== focus && (
         <div className="ks-tip" role="status">

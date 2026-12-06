@@ -1,5 +1,6 @@
 // The side panel for the focused circle: the whole KB, an area (summary, live stats, badge,
-// findings), a concept or kind group (counts and a paged claim list), Unfiled, or a fold.
+// findings), a concept or kind group (counts and a paged claim list), an area's other claims,
+// Unfiled, or a fold.
 import { useState } from "react";
 import { BarList, Count, Fact, Facts, NoteLink, SectionBody, sectionStatus } from "@rhizome/kit";
 import { groupOf, type GroupId } from "../lib/kinds.ts";
@@ -192,6 +193,7 @@ const KIND_LABEL: Record<StructNode["kind"], string> = {
   area: "Area",
   concept: "Concept",
   kind: "Kind",
+  rest: "Area remainder",
   unfiled: "Unfiled",
   more: "Folded",
 };
@@ -218,7 +220,7 @@ export function Panel({
           <NoteLink path={node.id} className="link-title">
             {node.title}
           </NoteLink>
-        ) : node.kind === "kind" && owner ? (
+        ) : (node.kind === "kind" || node.kind === "rest") && owner ? (
           `${node.title} in ${owner.title}`
         ) : (
           node.title
@@ -267,6 +269,15 @@ export function Panel({
 
       {node.kind === "kind" && node.scope && (
         <ClaimList key={node.id} scope={node.scope} total={node.count} />
+      )}
+
+      {node.kind === "rest" && node.parent?.area && (
+        <p className="ks-muted">
+          At least {plural(node.count, "claim")} in {node.parent.area.title} sit under no concept or
+          child area drawn inside it. They carry one of its domain tags
+          {node.parent.area.domains.length ? ` (${node.parent.area.domains.join(", ")})` : ""}, or
+          belong to a concept drawn in another area.
+        </p>
       )}
 
       {node.kind === "unfiled" && (

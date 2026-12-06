@@ -11,6 +11,7 @@ import {
   UNFILED,
   buildTree,
   displayHome,
+  label,
   marks,
 } from "../../templates/starters/kb/module/views/knowledge/structure/tree.ts";
 
@@ -28,10 +29,17 @@ const stats = (members, byKind = {}) => ({
 });
 const area = (
   id,
-  { parentId = null, depth = 0, childIds = [], members = 10, byKind = {} } = {},
+  {
+    parentId = null,
+    depth = 0,
+    childIds = [],
+    members = 10,
+    byKind = {},
+    title = `Area ${id}`,
+  } = {},
 ) => ({
   id,
-  title: `Area ${id}`,
+  title,
   parentId,
   depth,
   childIds,
@@ -210,4 +218,97 @@ test("large levels fold into an N more circle and draw at most the mark budget",
       [n.x, n.y, n.r],
       [again.nodes.get(id).x, again.nodes.get(id).y, again.nodes.get(id).r],
     );
+});
+
+// r² per member, which every sibling area and concept shares when circle area follows members.
+const density = (n) => n.r ** 2 / n.count;
+const near = (a, b, what) => assert.ok(Math.abs(a / b - 1) < 0.01, `${what}: ${a} vs ${b}`);
+
+test("an area's circle area follows its members, not the concepts drawn inside it", () => {
+  const areas = [
+    // Mostly domain-tag members: 300 members, one 30-claim concept.
+    area("areas/tagged.md", { members: 300 }),
+    // Concepts account for every member.
+    area("areas/covered.md", { members: 100 }),
+    // Overlapping concepts: 80 concept memberships among 50 distinct members.
+    area("areas/overlap.md", { members: 50 }),
+    area("areas/parent.md", { members: 200, childIds: ["areas/big.md", "areas/small.md"] }),
+    area("areas/big.md", { parentId: "areas/parent.md", depth: 1, members: 80 }),
+    area("areas/small.md", { parentId: "areas/parent.md", depth: 1, members: 20 }),
+  ];
+  const { nodes } = buildTree(
+    outline(areas, [
+      concept("concepts/t.md", ["areas/tagged.md"], { fact: 30 }),
+      concept("concepts/c1.md", ["areas/covered.md"], { fact: 60 }),
+      concept("concepts/c2.md", ["areas/covered.md"], { fact: 40 }),
+      concept("concepts/o1.md", ["areas/overlap.md"], { fact: 40 }),
+      concept("concepts/o2.md", ["areas/overlap.md"], { fact: 40 }),
+      // Child areas whose concepts say nothing about their size.
+      concept("concepts/b.md", ["areas/big.md"], { fact: 5 }),
+      concept("concepts/s.md", ["areas/small.md"], { fact: 15 }),
+    ]),
+  );
+  const at = (id) => nodes.get(id);
+  for (const id of ["areas/covered.md", "areas/overlap.md", "areas/parent.md"])
+    near(density(at(id)), density(at("areas/tagged.md")), id);
+  near(density(at("areas/small.md")), density(at("areas/big.md")), "child areas");
+  near(density(at("concepts/c2.md")), density(at("concepts/c1.md")), "sibling concepts");
+
+  // Members no circle inside accounts for get their own circle.
+  assert.deepEqual(
+    at("areas/tagged.md").children.map((n) => [n.id, n.kind, n.count]),
+    [
+      ["concepts/t.md", "concept", 30],
+      ["areas/tagged.md#rest", "rest", 270],
+    ],
+  );
+  assert.equal(at("areas/covered.md#rest"), undefined);
+  assert.equal(at("areas/overlap.md#rest"), undefined);
+  assert.equal(at("areas/big.md#rest").count, 75);
+  for (const n of nodes.values())
+    for (const c of n.children) assert.ok(inside(c, n), `${c.id} outside ${n.id}`);
+});
+
+test("areas carry an arc label until their circles get tiny, two levels down too", () => {
+  const areas = [
+    area("areas/p.md", {
+      childIds: ["areas/p1.md"],
+      members: 100,
+      title: "Delivery and engagement",
+    }),
+    area("areas/p1.md", { parentId: "areas/p.md", depth: 1, members: 40, title: "MCP connector" }),
+  ];
+  const { root, nodes } = buildTree(
+    outline(areas, [
+      concept("concepts/x.md", ["areas/p.md"]),
+      concept("concepts/y.md", ["areas/p1.md"]),
+    ]),
+  );
+  const p = nodes.get("areas/p.md");
+  const p1 = nodes.get("areas/p1.md");
+  assert.deepEqual(label(p, 90, root), {
+    arc: true,
+    title: "Delivery and engagement",
+    count: " · 100",
+    size: 11,
+  });
+  assert.deepEqual(label(p, 60, root), {
+    arc: true,
+    title: "Delivery and…",
+    count: " · 100",
+    size: 11,
+  });
+  assert.deepEqual(label(p, 32, root), { arc: false, title: "Delivery…" });
+  assert.equal(label(p, 10, root), null);
+  // A child area two levels below the focus is labelled; a concept there is not.
+  assert.equal(label(p1, 60, root).title, "MCP connector");
+  assert.deepEqual(label(p1, 24, root), { arc: false, title: "MCP…" });
+  assert.equal(label(nodes.get("concepts/x.md"), 60, nodes.get("areas/p.md")).arc, false);
+  assert.equal(label(nodes.get("concepts/y.md"), 60, root), null);
+  // An area's other claims are labelled only once the area is the focus.
+  assert.equal(label(nodes.get("areas/p.md#rest"), 40, root), null);
+  assert.deepEqual(label(nodes.get("areas/p.md#rest"), 44, p), {
+    arc: false,
+    title: "Other claims",
+  });
 });

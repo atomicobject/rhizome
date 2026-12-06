@@ -74,10 +74,25 @@
 .ks-circle[data-kind="area"][data-depth="4"] {
   fill: var(--surface-sunk);
 }
+/* Kind groups take their group's series colour; a concept takes a tint of its dominant group's. */
+.ks-circle[data-group="statements"] {
+  --tone: var(--series-1);
+}
+.ks-circle[data-group="intent"] {
+  --tone: var(--series-2);
+}
+.ks-circle[data-group="risks"] {
+  --tone: var(--series-3);
+}
 .ks-circle[data-kind="concept"] {
-  fill: color-mix(in srgb, var(--surface) 70%, var(--surface-sunk));
+  fill: color-mix(in srgb, var(--tone, var(--series-4)) 9%, var(--surface));
+  stroke: color-mix(in srgb, var(--tone, var(--series-4)) 55%, var(--surface));
+  stroke-width: 1.25;
+}
+.ks-circle[data-kind="rest"] {
+  fill: color-mix(in srgb, var(--surface-sunk) 55%, var(--surface));
   stroke: var(--border);
-  stroke-dasharray: 4 3;
+  stroke-dasharray: 3 3;
 }
 .ks-circle[data-kind="unfiled"],
 .ks-circle[data-kind="more"] {
@@ -88,17 +103,8 @@
 .ks-circle[data-kind="kind"] {
   stroke: var(--surface);
   stroke-width: 0.75;
-  fill: var(--series-4);
+  fill: var(--tone, var(--series-4));
   opacity: 0.85;
-}
-.ks-circle[data-group="statements"] {
-  fill: var(--series-1);
-}
-.ks-circle[data-group="intent"] {
-  fill: var(--series-2);
-}
-.ks-circle[data-group="risks"] {
-  fill: var(--series-3);
 }
 .ks-circle[data-hover] {
   stroke: var(--text);

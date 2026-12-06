@@ -1,24 +1,25 @@
 // The Structure view's circle tree, built from the vault outline: areas, then child areas and
-// concepts, then kind groups, sized by distinct member counts, plus an "Unfiled" circle. Pure and
-// kit-free so `node --test` can import it.
-import { NO_KIND, cmp, groupOf, type GroupId } from "../lib/kinds.ts";
+// concepts, then kind groups, sized by distinct member counts, plus an "Unfiled" circle. An area's
+// and a concept's circle area is its own member count; an area's members that no circle inside it
+// accounts for fill an "Other claims" circle. Pure and kit-free so `node --test` can import it.
+import { KIND_GROUPS, NO_KIND, cmp, groupOf, type GroupId } from "../lib/kinds.ts";
 import type { AreaVM, ClaimScope, ConceptVM, Counts, VaultOutline } from "../vault/model.ts";
 import { pack } from "./pack.ts";
 
-export type NodeKind = "root" | "area" | "concept" | "kind" | "unfiled" | "more";
+export type NodeKind = "root" | "area" | "concept" | "kind" | "rest" | "unfiled" | "more";
 
 export type StructNode = {
-  /** Unique and stable: an area or concept path, `<parent>#<kind>`, `<parent>#more`, or `#unfiled`. */
+  /** Unique and stable: an area or concept path, `<parent>#<kind>`, `<area>#rest`, `<parent>#more`, or `#unfiled`. */
   id: string;
   kind: NodeKind;
   title: string;
-  /** Distinct member claims (areas, concepts, kind groups), or items folded (more). */
+  /** Distinct member claims (areas, concepts, kind groups), at least this many (rest), or items folded (more). */
   count: number;
-  /** Leaf weight; parents enclose their children. */
+  /** Leaf weight, and an area's or concept's own; other parents enclose their children. */
   value: number;
   area?: AreaVM;
   concept?: ConceptVM;
-  /** A kind group's raw kind ("" when not recorded) and its colour group. */
+  /** A kind group's raw kind ("" when not recorded); its colour group, or a concept's dominant one. */
   rawKind?: string;
   group?: GroupId;
   /** The claims a kind group stands for, paged on demand. */
@@ -93,9 +94,24 @@ export function displayHome(concept: ConceptVM, areas: Map<string, AreaVM>): Are
   return home;
 }
 
+/** Areas and concepts weigh their own members; other parents enclose their children. */
+const sized = (n: StructNode) => n.kind === "area" || n.kind === "concept";
+
 /** Subtree weight, the size a circle ends up drawn at. */
 const weight = (n: StructNode): number =>
-  n.children.length ? n.children.reduce((s, c) => s + weight(c), 0) : n.value;
+  n.children.length && !sized(n) ? n.children.reduce((s, c) => s + weight(c), 0) : n.value;
+
+/** The kind group holding most of a concept's claims, ties to the earlier group. */
+function dominant(byKind: Counts): GroupId {
+  const sums = new Map<GroupId, number>();
+
+  for (const [kind, n] of Object.entries(byKind))
+    sums.set(groupOf(kind || null), (sums.get(groupOf(kind || null)) ?? 0) + n);
+
+  return KIND_GROUPS.map((g) => g.id).reduce((best, id) =>
+    (sums.get(id) ?? 0) > (sums.get(best) ?? 0) ? id : best,
+  );
+}
 
 /** Keeps the largest children (ties by id) and folds the rest into one "N more" circle. */
 function fold(n: StructNode): void {
@@ -149,6 +165,7 @@ export function buildTree(outline: VaultOutline) {
       title: c.title,
       count: c.members,
       concept: c,
+      group: dominant(c.byKind),
       children,
       value: Math.max(c.members, 1),
     });
@@ -167,6 +184,15 @@ export function buildTree(outline: VaultOutline) {
 
     const concepts = (homed.get(a.id) ?? []).sort(byId).map(conceptNode);
     let children = [...childAreas, ...concepts];
+
+    // Members through domain tags, or through concepts drawn in another area, are under no circle
+    // here. Overlapping children make this a lower bound.
+    const rest = a.stats.members - children.reduce((s, c) => s + c.count, 0);
+
+    if (children.length && rest > 0)
+      children.push(
+        node({ id: `${a.id}#rest`, kind: "rest", title: "Other claims", count: rest, value: rest }),
+      );
 
     // An area with nothing inside shows its own kind mix.
     if (!children.length) children = kindLeaves(a.id, a.stats.byKind, { areaId: a.id });
@@ -204,8 +230,14 @@ export function buildTree(outline: VaultOutline) {
   const root = node({ id: "", kind: "root", title: "All areas", count: outline.total, children });
   fold(root);
   link(root, null, 0);
-  // Kind groups sit close inside their concept; containers keep the comp's roomier padding.
-  pack(root, PACK_SIZE, (n, depth) => (n.kind === "concept" ? 1.5 : ([20, 16, 10][depth] ?? 6)));
+  // Kind groups sit close inside their concept; containers keep the comp's roomier padding, whose
+  // rim leaves room for an arc label.
+  pack(
+    root,
+    PACK_SIZE,
+    (n, depth) => (n.kind === "concept" ? 3 : ([40, 32, 20][depth] ?? 12)),
+    sized,
+  );
 
   const nodes = new Map<string, StructNode>();
 
@@ -262,6 +294,62 @@ export function marks(focus: StructNode, limit = MAX_MARKS): StructNode[] {
   if (fits(siblings)) fits(childrenOf(siblings));
 
   return out;
+}
+
+/** Screen radii where labels start: a rim arc on padded containers and on concepts, centred text. */
+const ARC_MIN = 48;
+const ARC_CONCEPT = 84;
+const PILL_AREA = 18;
+const PILL_LABEL = 26;
+
+/** The share of the rim an arc label may fill, centred on the top, and an uppercase character's width in ems. */
+const ARC_SPAN = 1.25 * Math.PI;
+const ARC_CHAR = 0.68;
+
+/** The radius of an arc label's baseline, inside a circle of screen radius `r`. */
+export const arcRadius = (r: number) => Math.max(22, r - 10.5);
+
+export const countLabel = (n: StructNode) =>
+  n.kind === "more" ? "" : ` · ${n.count.toLocaleString()}`;
+
+function shorten(title: string, max: number) {
+  if (title.length <= max) return title;
+
+  return `${title.slice(0, Math.max(6, max - 1)).replace(/\s+\S*$/, "")}…`;
+}
+
+type Label =
+  | { arc: true; title: string; count: string; size: number }
+  | { arc: false; title: string };
+
+/**
+ * The label for a circle off the focus's path, drawn at screen radius `r`. Areas, Unfiled and
+ * folds carry title and count on a rim arc once it holds a readable title, and concepts once
+ * they are large; smaller circles get a centred title cut to fit, the tiniest none. Two levels
+ * below the focus only areas and leaves are labelled, kind groups only inside a concept large
+ * enough for an arc, and an area's "Other claims" only once its area is the focus.
+ */
+export function label(n: StructNode, r: number, focus: StructNode): Label | null {
+  const below = n.depth - focus.depth;
+
+  if (below > 2 || (n.kind === "rest" && below > 1)) return null;
+
+  // Kind groups two levels down would collide with their concept's centred title.
+  if (n.kind === "kind" && below > 1 && (r * n.parent!.r) / n.r < ARC_CONCEPT) return null;
+
+  if (n.children.length && r >= (n.kind === "concept" ? ARC_CONCEPT : ARC_MIN)) {
+    const size = Math.max(11, Math.min(13, r * 0.072));
+    const count = countLabel(n);
+    const fits = Math.floor((arcRadius(r) * ARC_SPAN) / (size * ARC_CHAR)) - count.length;
+
+    return { arc: true, title: shorten(n.title, fits), count, size };
+  }
+
+  if (r < (n.kind === "area" ? PILL_AREA : PILL_LABEL)) return null;
+
+  if (n.children.length && n.kind !== "area" && below > 1) return null;
+
+  return { arc: false, title: shorten(n.title, Math.max(6, Math.floor(r / 3.5))) };
 }
 
 /** The view that frames a circle with a little margin. */
