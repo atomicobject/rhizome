@@ -269,7 +269,7 @@ export type LabelIn = {
   anchors: Anchor[];
   /** Extra tracking per character, in px. */
   spacing?: number;
-  /** Place even if it overlaps (the selection, region names). */
+  /** Always place: at the first free anchor, else the first anchor kept inside the view. */
   force?: boolean;
 };
 
@@ -282,11 +282,11 @@ export type Placed = LabelIn & {
   align: "l" | "c" | "r";
 };
 
-type Rect = { x0: number; y0: number; x1: number; y1: number };
+export type Rect = { x0: number; y0: number; x1: number; y1: number };
 
-/** A serif glyph is about half an em wide on average. */
+/** A serif glyph is about half an em wide on average; capitals nearer two thirds. */
 export const textWidth = (text: string, size: number, spacing = 0) =>
-  text.length * (size * 0.52 + spacing);
+  text.length * (size * (/[a-z]/.test(text) ? 0.52 : 0.64) + spacing);
 
 /** Word-wrap to `n` characters a line, at most `max` lines, the last one ellipsed. */
 export function wrap(text: string, n: number, max = 2) {
@@ -312,14 +312,20 @@ export function wrap(text: string, n: number, max = 2) {
 
 const norm = (lines: string[]) => lines.join(" ").replace(/…$/, "").trim().toLowerCase();
 
-/** Place labels in rank order, trying each anchor until one fits. A name already placed is not
- * placed again, so the largest instance of a repeated name wins. */
-export function placeLabels(items: LabelIn[], blocked: Rect[] = []): Placed[] {
+/** Place labels in rank order, trying each anchor until one fits inside `view` (when given)
+ * and clear of `blocked` and earlier labels. A name already placed is not placed again, so the
+ * largest instance of a repeated name wins. */
+export function placeLabels(
+  items: LabelIn[],
+  blocked: Rect[] = [],
+  view?: { w: number; h: number },
+): Placed[] {
   const rects: Rect[] = [...blocked];
   const names = new Set<string>();
   const out: Placed[] = [];
 
   const free = (r: Rect) =>
+    (!view || (r.x0 >= 0 && r.y0 >= 0 && r.x1 <= view.w && r.y1 <= view.h)) &&
     rects.every((o) => r.x0 >= o.x1 || r.x1 <= o.x0 || r.y0 >= o.y1 || r.y1 <= o.y0);
 
   for (const it of [...items].sort((a, b) => a.rank - b.rank || (a.key < b.key ? -1 : 1))) {
@@ -331,20 +337,41 @@ export function placeLabels(items: LabelIn[], blocked: Rect[] = []): Placed[] {
       w = Math.max(...it.lines.map((l) => textWidth(l, it.size, it.spacing))),
       h = lh * it.lines.length;
 
-    for (const a of it.anchors) {
+    const at = (a: Anchor) => {
       const ax = it.x + a.dx,
         ay = it.y + a.dy;
 
-      const x0 = a.h === "l" ? ax : a.h === "r" ? ax - w : ax - w / 2;
-      const y0 = a.v === "t" ? ay : a.v === "b" ? ay - h : ay - h / 2;
-      const r = { x0: x0 - 3, y0: y0 - 1, x1: x0 + w + 3, y1: y0 + h + 1 };
+      return {
+        x0: a.h === "l" ? ax : a.h === "r" ? ax - w : ax - w / 2,
+        y0: a.v === "t" ? ay : a.v === "b" ? ay - h : ay - h / 2,
+        align: a.h,
+      };
+    };
 
-      if (!it.force && !free(r)) continue;
-      rects.push(r);
-      names.add(name);
-      out.push({ ...it, x0, y0, w, h, lh, align: a.h });
-      break;
+    const box = (p: { x0: number; y0: number }) => ({
+      x0: p.x0 - 3,
+      y0: p.y0 - 1,
+      x1: p.x0 + w + 3,
+      y1: p.y0 + h + 1,
+    });
+
+    let pos = it.anchors.map(at).find((p) => free(box(p)));
+
+    if (!pos && it.force && it.anchors.length) {
+      const p = at(it.anchors[0]);
+      pos = view
+        ? {
+            ...p,
+            x0: clamp(p.x0, 4, Math.max(4, view.w - w - 4)),
+            y0: clamp(p.y0, 2, Math.max(2, view.h - h - 2)),
+          }
+        : p;
     }
+
+    if (!pos) continue;
+    rects.push(box(pos));
+    names.add(name);
+    out.push({ ...it, ...pos, w, h, lh });
   }
 
   return out;

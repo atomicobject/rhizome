@@ -1,0 +1,559 @@
+// The Atlas field guide: what is selected, beside its live facts. An area's summary always sits
+// with index-backed counts and a "summarized on DATE, N newer claims" badge; its findings show
+// failing citations in place. A city shows its counts and pages its claims on demand.
+import { useState, type ReactNode } from "react";
+import { Fact, Facts, NoteLink, Section, sectionStatus } from "@rhizome/kit";
+import type {
+  AreaVM,
+  ClaimScope,
+  ConceptVM,
+  Counts,
+  FindingVM,
+  VaultOutline,
+} from "../vault/model.ts";
+import { useClaimPage } from "../vault/data.ts";
+import { UNMAPPED, type Atlas, type City, type Territory } from "./layout.ts";
+import { badge, ground, monthLabel, plural, quarters, shortDay, type TimeWindow } from "./lens.ts";
+import type { Selection } from "./view.ts";
+
+const PROBLEM: Record<NonNullable<FindingVM["citations"][number]["problem"]>, string> = {
+  missing: "cites a claim that no longer exists",
+  "not-member": "cites a claim outside this area",
+  superseded: "cites a superseded claim",
+  withdrawn: "cites a withdrawn claim",
+  edited: "cites an edited claim",
+  restricted: "cites a restricted claim",
+};
+
+const n0 = (v: number) => v.toLocaleString("en-US");
+
+function Pick({
+  onClick,
+  children,
+  note,
+}: {
+  onClick: () => void;
+  children: ReactNode;
+  note?: ReactNode;
+}) {
+  return (
+    <li>
+      <button type="button" className="atlas-pick" onClick={onClick}>
+        {children}
+      </button>
+      {note && <span className="atlas-meta"> {note}</span>}
+    </li>
+  );
+}
+
+function Block({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="atlas-block">
+      <h3>{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** Ground conditions: the confidence mix as solid, soft and marsh ground. */
+function GroundBar({ byConfidence }: { byConfidence: Counts }) {
+  const g = ground(byConfidence);
+
+  if (!g.n) return null;
+  const pc = (v: number) => Math.round((100 * v) / g.n);
+
+  return (
+    <Block title="Ground conditions">
+      <div className="atlas-groundbar" aria-hidden="true">
+        <i className="g-v" style={{ width: `${pc(g.validated)}%` }} />
+        <i className="g-h" style={{ width: `${pc(g.hypothesis)}%` }} />
+        <i className="g-g" style={{ width: `${pc(g.guess)}%` }} />
+      </div>
+      <p className="atlas-meta">
+        <b>{pc(g.validated)}%</b> solid (validated) · <b>{pc(g.hypothesis)}%</b> soft (hypotheses) ·{" "}
+        <b>{pc(g.guess)}%</b> marsh (guesses)
+        {g.other ? ` · ${n0(g.other)} with other or no confidence` : ""}
+      </p>
+    </Block>
+  );
+}
+
+function Kinds({ byKind }: { byKind: Counts }) {
+  const qs = quarters(byKind);
+
+  if (!qs.length) return null;
+
+  return (
+    <Block title="Quarters">
+      <dl className="atlas-kinds">
+        {qs.map((q) => (
+          <div key={q.id} title={q.kinds.join(", ")}>
+            <dt>{q.label}</dt>
+            <dd>{n0(q.count)}</dd>
+          </div>
+        ))}
+      </dl>
+    </Block>
+  );
+}
+
+/** Claims per month over the KB's own range, the time lens's window in ink. */
+function Activity({
+  perMonth,
+  months,
+  lens,
+}: {
+  perMonth: { month: string; count: number }[];
+  months: string[];
+  lens: TimeWindow;
+}) {
+  if (months.length < 2 || !perMonth.length) return null;
+  const by = new Map(perMonth.map((p) => [p.month, p.count]));
+  const top = Math.max(1, ...perMonth.map((p) => p.count));
+  const bw = 100 / months.length;
+
+  return (
+    <Block title="Claims per month">
+      <svg
+        className="atlas-activity"
+        viewBox="0 0 100 24"
+        preserveAspectRatio="none"
+        role="img"
+        aria-label={`Claims per month, ${monthLabel(months[0])} to ${monthLabel(months[months.length - 1])}`}
+      >
+        {months.map((m, i) => {
+          const v = by.get(m) ?? 0,
+            hh = (22 * v) / top;
+
+          const inside = (!lens.from || m >= lens.from) && (!lens.to || m <= lens.to);
+
+          return (
+            <rect
+              key={m}
+              x={i * bw + bw * 0.1}
+              y={24 - hh}
+              width={bw * 0.8}
+              height={hh}
+              data-in={inside}
+            />
+          );
+        })}
+      </svg>
+      <p className="atlas-meta">
+        {monthLabel(months[0])} – {monthLabel(months[months.length - 1])}
+      </p>
+    </Block>
+  );
+}
+
+function Findings({ findings }: { findings: FindingVM[] }) {
+  if (!findings.length) return null;
+
+  return (
+    <Block title="Findings">
+      <ol className="atlas-findings">
+        {findings.map((f, i) => {
+          const failing = f.citations.some((c) => c.problem);
+
+          return (
+            <li key={i} data-failing={failing || undefined}>
+              <p>{f.text}</p>
+              <p className="atlas-cites">
+                {f.citations.map((c) => (
+                  <span key={c.path} className="atlas-cite">
+                    <NoteLink path={c.path} className="link-title">
+                      {c.title}
+                    </NoteLink>
+                    {c.problem && <span className="atlas-problem"> {PROBLEM[c.problem]}</span>}
+                  </span>
+                ))}
+              </p>
+            </li>
+          );
+        })}
+      </ol>
+    </Block>
+  );
+}
+
+/** One page of member claims at a time, fetched only when asked for. */
+function ClaimList({ scope, total }: { scope: ClaimScope; total: number }) {
+  const [offsets, setOffsets] = useState([0]);
+  const offset = offsets[offsets.length - 1];
+  const page = useClaimPage(scope, offset);
+
+  return (
+    <Section
+      title="Claims"
+      count={n0(page.data?.total ?? total)}
+      status={sectionStatus(page)}
+      what="claims"
+    >
+      {() =>
+        page.data && (
+          <>
+            <ul className="atlas-claims">
+              {page.data.rows.map((r) => (
+                <li key={r.path}>
+                  <NoteLink path={r.path} className="link-title">
+                    {r.title}
+                  </NoteLink>
+                  <span className="atlas-meta">
+                    {" "}
+                    {[r.kind, r.confidence, shortDay(r.createdAt, new Date())]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                  {(r.sensitivity === "team-only" || r.sensitivity === "leadership") && (
+                    <span className="ak-tag"> {r.sensitivity}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className="atlas-pager">
+              <span className="atlas-meta">
+                {page.data.rows.length
+                  ? `${n0(offset + 1)}–${n0(offset + page.data.rows.length)} of ${n0(page.data.total)}`
+                  : "No claims"}
+              </span>
+              {offsets.length > 1 && (
+                <button
+                  type="button"
+                  className="rz-text-button"
+                  onClick={() => setOffsets(offsets.slice(0, -1))}
+                >
+                  Previous
+                </button>
+              )}
+              {page.data.nextOffset !== null && (
+                <button
+                  type="button"
+                  className="rz-text-button"
+                  onClick={() => setOffsets([...offsets, page.data!.nextOffset!])}
+                >
+                  Next
+                </button>
+              )}
+            </p>
+          </>
+        )
+      }
+    </Section>
+  );
+}
+
+function OnDemand({ label, children }: { label: string; children: () => ReactNode }) {
+  const [open, setOpen] = useState(false);
+
+  return open ? (
+    <>{children()}</>
+  ) : (
+    <button type="button" className="rz-text-button" onClick={() => setOpen(true)}>
+      {label}
+    </button>
+  );
+}
+
+const subtree = (atlas: Atlas, t: Territory): Territory[] => [
+  t,
+  ...t.childIds.flatMap((id) => (atlas.byId.has(id) ? subtree(atlas, atlas.byId.get(id)!) : [])),
+];
+
+function AreaPanel({
+  atlas,
+  outline,
+  t,
+  a,
+  lens,
+  onSelect,
+}: {
+  atlas: Atlas;
+  outline: VaultOutline;
+  t: Territory;
+  a: AreaVM;
+  lens: TimeWindow;
+  onSelect: (s: Selection) => void;
+}) {
+  const b = badge(a, new Date());
+  const st = a.stats;
+  const parent = t.parentId ? atlas.byId.get(t.parentId)?.area : null;
+  const inside = new Set(subtree(atlas, t).map((x) => x.id));
+
+  const cities = atlas.cities
+    .filter((c) => inside.has(c.homeId))
+    .sort((x, y) => y.concept.members - x.concept.members);
+
+  const title = (id: string) => outline.areas.find((x) => x.id === id)?.title ?? id;
+
+  return (
+    <>
+      <header className="atlas-head">
+        <p className="atlas-kind">
+          {parent ? (
+            <>
+              Sub-region of{" "}
+              <button
+                type="button"
+                className="atlas-pick"
+                onClick={() => onSelect({ kind: "area", id: parent.id })}
+              >
+                {parent.title}
+              </button>
+            </>
+          ) : (
+            "Region"
+          )}
+        </p>
+        <h2>
+          <NoteLink path={a.id} className="link-title">
+            {a.title}
+          </NoteLink>
+        </h2>
+        <p className="atlas-badge" data-stale={b.stale || undefined}>
+          {b.text}
+        </p>
+        {a.tooBig && (
+          <p className="atlas-flag" role="note">
+            Too big to read as one area: {plural(st.members, "claim")} and{" "}
+            {plural(
+              atlas.cities.filter((c) => c.areaIds.some((id) => inside.has(id))).length,
+              "concept",
+            )}
+            . Consider splitting it.
+          </p>
+        )}
+      </header>
+      {a.summary && <p className="atlas-summary">{a.summary}</p>}
+      <Facts>
+        <Fact value={n0(st.members)}>claims</Fact>
+        {st.openRisks > 0 && (
+          <Fact value={n0(st.openRisks)} tone="risk">
+            open risks
+          </Fact>
+        )}
+        <Fact value={n0(st.decisions)}>decisions</Fact>
+        {st.restricted > 0 && <Fact value={n0(st.restricted)}>restricted</Fact>}
+      </Facts>
+      {a.summarizedAt && (st.newSince > 0 || st.changedCitations > 0 || st.newSources > 0) && (
+        <Facts note="Since this summary">
+          <Fact value={n0(st.newSince)}>new claims</Fact>
+          <Fact value={n0(st.changedCitations)} tone={st.changedCitations ? "risk" : undefined}>
+            cited claims changed
+          </Fact>
+          <Fact value={n0(st.newSources)}>new sources</Fact>
+        </Facts>
+      )}
+      <Findings findings={a.findings} />
+      <GroundBar byConfidence={st.byConfidence} />
+      <Kinds byKind={st.byKind} />
+      <Activity perMonth={st.perMonth} months={outline.months} lens={lens} />
+      {t.childIds.length > 0 && (
+        <Block title="Sub-regions">
+          <ul className="atlas-list">
+            {t.childIds.map((id) => {
+              const k = atlas.byId.get(id)?.area;
+
+              return k ? (
+                <Pick
+                  key={id}
+                  onClick={() => onSelect({ kind: "area", id })}
+                  note={plural(k.stats.members, "claim")}
+                >
+                  {k.title}
+                </Pick>
+              ) : null;
+            })}
+          </ul>
+        </Block>
+      )}
+      {cities.length > 0 && (
+        <Block title={`Cities (${n0(cities.length)})`}>
+          <ul className="atlas-list">
+            {cities.slice(0, 10).map((c) => (
+              <Pick
+                key={c.id}
+                onClick={() => onSelect({ kind: "city", id: c.id })}
+                note={plural(c.concept.members, "claim")}
+              >
+                {c.concept.title}
+              </Pick>
+            ))}
+          </ul>
+          {cities.length > 10 && (
+            <p className="atlas-meta">and {n0(cities.length - 10)} more on the map</p>
+          )}
+        </Block>
+      )}
+      {a.related.length > 0 && (
+        <Block title="Shares claims with">
+          <ul className="atlas-list">
+            {a.related.slice(0, 5).map((r) => (
+              <Pick
+                key={r.id}
+                onClick={() => onSelect({ kind: "area", id: r.id })}
+                note={plural(r.shared, "shared claim")}
+              >
+                {title(r.id)}
+              </Pick>
+            ))}
+          </ul>
+        </Block>
+      )}
+      <OnDemand key={a.id} label={`List the ${plural(st.members, "claim")}`}>
+        {() => <ClaimList key={a.id} scope={{ areaId: a.id }} total={st.members} />}
+      </OnDemand>
+    </>
+  );
+}
+
+function CityPanel({
+  atlas,
+  c,
+  onSelect,
+}: {
+  atlas: Atlas;
+  c: City;
+  onSelect: (s: Selection) => void;
+}) {
+  const k: ConceptVM = c.concept;
+  const count = (kind: string) => k.byKind[kind] ?? 0;
+
+  return (
+    <>
+      <header className="atlas-head">
+        <p className="atlas-kind">City · concept</p>
+        <h2>
+          <NoteLink path={k.id} className="link-title">
+            {k.title}
+          </NoteLink>
+        </h2>
+        {k.headline && <p className="atlas-headline">{k.headline}</p>}
+      </header>
+      <Facts>
+        <Fact value={n0(k.members)}>claims</Fact>
+        {count("risk") > 0 && (
+          <Fact value={n0(count("risk"))} tone="risk">
+            risks
+          </Fact>
+        )}
+        {count("decision") > 0 && <Fact value={n0(count("decision"))}>decisions</Fact>}
+        {count("question") > 0 && <Fact value={n0(count("question"))}>open questions</Fact>}
+      </Facts>
+      <GroundBar byConfidence={k.byConfidence} />
+      <Kinds byKind={k.byKind} />
+      {c.areaIds.length > 0 && (
+        <Block title="Areas">
+          <ul className="atlas-list">
+            {c.areaIds.map((id) => (
+              <Pick
+                key={id}
+                onClick={() => onSelect({ kind: "area", id })}
+                note={id === c.homeId ? "drawn here" : "also here"}
+              >
+                {atlas.byId.get(id)?.area?.title ?? id}
+              </Pick>
+            ))}
+          </ul>
+        </Block>
+      )}
+      <ClaimList key={k.id} scope={{ conceptId: k.id }} total={k.members} />
+    </>
+  );
+}
+
+function WorldPanel({
+  atlas,
+  outline,
+  onSelect,
+}: {
+  atlas: Atlas;
+  outline: VaultOutline;
+  onSelect: (s: Selection) => void;
+}) {
+  const tops = atlas.territories.filter((t) => t.depth === 0 && t.area);
+
+  const uncharted = atlas.cities
+    .filter((c) => c.homeId === UNMAPPED)
+    .sort((x, y) => y.concept.members - x.concept.members);
+
+  return (
+    <>
+      <header className="atlas-head">
+        <p className="atlas-kind">The whole atlas</p>
+        <h2>{plural(tops.length, "region")}</h2>
+      </header>
+      <Facts>
+        <Fact value={n0(outline.total)}>claims</Fact>
+        <Fact value={n0(outline.areas.length)}>areas</Fact>
+        <Fact value={n0(outline.concepts.length)}>concepts</Fact>
+        {outline.unfiled > 0 && <Fact value={n0(outline.unfiled)}>in no area</Fact>}
+      </Facts>
+      <GroundBar byConfidence={outline.byConfidence} />
+      <Block title="Regions">
+        <ul className="atlas-list">
+          {tops.map((t) => (
+            <Pick
+              key={t.id}
+              onClick={() => onSelect({ kind: "area", id: t.id })}
+              note={`${plural(t.area!.stats.members, "claim")}${t.area!.stats.openRisks ? `, ${plural(t.area!.stats.openRisks, "open risk")}` : ""}`}
+            >
+              {t.area!.title}
+            </Pick>
+          ))}
+        </ul>
+      </Block>
+      {uncharted.length > 0 && (
+        <Block title={`Not in any area (${n0(uncharted.length)})`}>
+          <ul className="atlas-list">
+            {uncharted.slice(0, 6).map((c) => (
+              <Pick
+                key={c.id}
+                onClick={() => onSelect({ kind: "city", id: c.id })}
+                note={plural(c.concept.members, "claim")}
+              >
+                {c.concept.title}
+              </Pick>
+            ))}
+          </ul>
+        </Block>
+      )}
+    </>
+  );
+}
+
+export function AtlasPanel({
+  atlas,
+  outline,
+  sel,
+  lens,
+  onSelect,
+}: {
+  atlas: Atlas;
+  outline: VaultOutline;
+  sel: Selection;
+  lens: TimeWindow;
+  onSelect: (s: Selection) => void;
+}) {
+  const city = sel?.kind === "city" ? atlas.cityById.get(sel.id) : undefined;
+  const t = sel?.kind === "area" ? atlas.byId.get(sel.id) : undefined;
+
+  return (
+    <aside className="atlas-panel" aria-label="Field guide">
+      {city ? (
+        <CityPanel atlas={atlas} c={city} onSelect={onSelect} />
+      ) : t?.area ? (
+        <AreaPanel
+          key={t.id}
+          atlas={atlas}
+          outline={outline}
+          t={t}
+          a={t.area}
+          lens={lens}
+          onSelect={onSelect}
+        />
+      ) : (
+        <WorldPanel atlas={atlas} outline={outline} onSelect={onSelect} />
+      )}
+    </aside>
+  );
+}
