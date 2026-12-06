@@ -107,6 +107,19 @@ export function VaultInvalidationBridge() {
           void cancelGlobalGraphReads();
           void cancelLinkTargetReads();
           trackRefresh(cache, [{ queryKey: queryKeys.all }]);
+
+          // A first read still in flight has no data, so invalidating joins it
+          // instead of starting a new read. Its answer may predate the outage,
+          // so read it again once it settles.
+          for (const query of cache.findAll({ queryKey: queryKeys.all, fetchStatus: "fetching" })) {
+            if (query.state.data !== undefined) continue;
+
+            const refetch = () =>
+              queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true });
+
+            void query.promise?.then(refetch, refetch);
+          }
+
           void queryClient.invalidateQueries({ queryKey: queryKeys.all });
           publishVaultEvent({ event: STREAM_RECONNECTED_EVENT });
           break;

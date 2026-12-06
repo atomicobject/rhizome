@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider, type QueryKey } from "@tanstack/react-query";
-import { act, render } from "@testing-library/react";
+import { QueryClient, QueryClientProvider, useQuery, type QueryKey } from "@tanstack/react-query";
+import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { queryKeys } from "../api/queryKeys";
@@ -116,5 +116,39 @@ describe("VaultInvalidationBridge model bug paths", () => {
     act(() => vi.advanceTimersByTime(5000)); // t=10050 the graph timer fires
 
     expect(graphCalls()).toBe(1);
+  });
+
+  // A first read in flight when the stream reopens must not stand in for the refresh.
+  it("reads again a first read that was in flight when the stream reopened", async () => {
+    vi.useRealTimers();
+    const answers: Array<(value: string) => void> = [];
+    const queryFn = () => new Promise<string>((resolve) => answers.push(resolve));
+
+    function Reader() {
+      const { data } = useQuery({ queryKey: queryKeys.ontology.summary(), queryFn });
+
+      return <output>{data ?? "loading"}</output>;
+    }
+
+    const client = new QueryClient();
+
+    const view = render(
+      <QueryClientProvider client={client}>
+        <VaultInvalidationBridge />
+        <Reader />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(answers).toHaveLength(1));
+
+    const source = sources.latest();
+    act(() => source.error()); // the first attempt fails; the server changes meanwhile
+    act(() => source.open()); // the stream opens: refresh all
+    await act(async () => answers[0]("before the outage"));
+
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[1]("after the outage"));
+    expect(await view.findByText("after the outage")).toBeTruthy();
+    expect(answers).toHaveLength(2);
   });
 });

@@ -78,7 +78,8 @@ function checkRules({ state, armed, indexBehind, graphBehind }: World) {
   // Coalescing never drops the last event: a pending window refetch holds it.
   if (indexBehind) expect(state.index).toBe("pending");
 
-  // The graph refreshes by its deadline: a running graph timer holds it.
+  // An index event the graph has not seen keeps the graph timer armed. Elapsed
+  // time is the bridge tests' job; any armed timer may fire next here.
   if (graphBehind) expect(state.graph).toBe("scheduled");
 }
 
