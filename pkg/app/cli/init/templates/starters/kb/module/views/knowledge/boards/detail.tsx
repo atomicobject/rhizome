@@ -1,0 +1,130 @@
+// Details for what the reader picked on a board: a claim, a source, or an area's findings. A
+// panel beside the canvas on a desktop, a bottom sheet on a phone.
+import { X } from "lucide-react";
+import { NoteLink } from "@rhizome/kit";
+import type { ClaimDotVM, VaultOutline } from "../vault/model.ts";
+import { Findings } from "./lenses.tsx";
+import type { Pick } from "./marks.tsx";
+import { confidenceLabel, kindLabel, plural, shortDate } from "./model.ts";
+
+export function Detail({
+  pick,
+  outline,
+  dots,
+  onClose,
+}: {
+  pick: Pick;
+  outline: VaultOutline;
+  dots: Map<string, ClaimDotVM>;
+  onClose: () => void;
+}) {
+  const now = new Date();
+  const areaTitle = (id: string) => outline.areas.find((a) => a.id === id)?.title ?? id;
+  let body = null;
+
+  if (pick.type === "claim") {
+    const d = dots.get(pick.path);
+    const src = d?.sourceId ? outline.sources.find((x) => x.id === d.sourceId) : undefined;
+    const concepts = d ? outline.concepts.filter((c) => d.conceptIds.includes(c.id)) : [];
+
+    body = d ? (
+      <>
+        <p className="kbb-d-kicker">
+          {kindLabel(d.kind)} · {confidenceLabel(d.confidence)}
+          {d.createdAt && ` · ${shortDate(d.createdAt, now)}`}
+        </p>
+        <h3>{d.title}</h3>
+        <NoteLink path={d.path} className="kbb-d-open">
+          Open the claim
+        </NoteLink>
+        <dl>
+          {src && (
+            <>
+              <dt>Said in</dt>
+              <dd>
+                <NoteLink path={src.id} className="link-title">
+                  {src.title}
+                </NoteLink>
+                {src.date && ` · ${shortDate(src.date, now)}`}
+              </dd>
+            </>
+          )}
+          {concepts.length > 0 && (
+            <>
+              <dt>About</dt>
+              <dd>{concepts.map((c) => c.title).join(", ")}</dd>
+            </>
+          )}
+          {d.areaIds.length > 0 && (
+            <>
+              <dt>In</dt>
+              <dd>{d.areaIds.map(areaTitle).join(", ")}</dd>
+            </>
+          )}
+          {d.sensitivity && (
+            <>
+              <dt>Sensitivity</dt>
+              <dd>{d.sensitivity}</dd>
+            </>
+          )}
+        </dl>
+      </>
+    ) : (
+      <p className="kbb-quiet">This claim is no longer on the board.</p>
+    );
+  } else if (pick.type === "source") {
+    const x = outline.sources.find((s) => s.id === pick.id);
+    const by = x
+      ? Object.entries(x.byArea)
+          .filter(([id, n]) => n > 0 && outline.areas.some((a) => a.id === id && !a.parentId))
+          .sort((a, b) => b[1] - a[1])
+      : [];
+
+    body = x ? (
+      <>
+        <p className="kbb-d-kicker">
+          {x.kind ?? "Source"}
+          {x.date && ` · ${shortDate(x.date, now)}`}
+        </p>
+        <h3>{x.title}</h3>
+        {x.headline && <p className="kbb-d-text">{x.headline}</p>}
+        <NoteLink path={x.id} className="kbb-d-open">
+          Open the source
+        </NoteLink>
+        <dl>
+          <dt>Gave</dt>
+          <dd>
+            {plural(x.claims, "claim")}
+            {x.decisions > 0 && `, ${plural(x.decisions, "decision")}`}
+            {x.risks > 0 && `, ${plural(x.risks, "risk")}`}
+          </dd>
+          {by.length > 0 && (
+            <>
+              <dt>To</dt>
+              <dd>{by.map(([id, n]) => `${areaTitle(id)} (${n})`).join(", ")}</dd>
+            </>
+          )}
+        </dl>
+      </>
+    ) : (
+      <p className="kbb-quiet">This source is no longer on the board.</p>
+    );
+  } else {
+    const area = outline.areas.find((a) => a.id === pick.areaId);
+    body = area ? (
+      <>
+        <p className="kbb-d-kicker">{area.title}</p>
+        <Findings area={area} />
+      </>
+    ) : null;
+  }
+
+  return (
+    <aside className="kbb-detail kbb-hud" aria-label="Details">
+      <button type="button" className="kbb-d-close" aria-label="Close details" onClick={onClose}>
+        <X size={16} aria-hidden="true" />
+      </button>
+      {body}
+    </aside>
+  );
+}

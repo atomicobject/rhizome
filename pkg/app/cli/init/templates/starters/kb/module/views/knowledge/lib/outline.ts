@@ -377,8 +377,20 @@ async function readSources() {
   return { sources, complete: false };
 }
 
-/** Narrows a claim scope by kind, confidence, or creation month (`YYYY-MM`). */
-export type ClaimMatch = { kind?: string; confidence?: string; month?: string; product?: string };
+/** Narrows a claim scope by kind, confidence, creation month (`YYYY-MM`), or creation week (its
+ * Monday, `YYYY-MM-DD`, as the outline's weekly counts key it). */
+export type ClaimMatch = {
+  kind?: string;
+  confidence?: string;
+  month?: string;
+  week?: string;
+  product?: string;
+};
+/** Whether an ISO time falls in the week starting on the Monday `week` (`YYYY-MM-DD`). */
+export const inWeek = (at: string | null, week: string) => {
+  const day = (at ?? "").slice(0, 10);
+  return day >= week && day < new Date(Date.parse(week) + 7 * 864e5).toISOString().slice(0, 10);
+};
 type Member = {
   path: string;
   createdAt: string | null;
@@ -451,6 +463,7 @@ export async function readClaims(
     (match.kind === undefined || (m.kind ?? "") === match.kind) &&
     (match.confidence === undefined || (m.confidence ?? "") === match.confidence) &&
     (match.month === undefined || (m.createdAt ?? "").startsWith(match.month)) &&
+    (match.week === undefined || inWeek(m.createdAt, match.week)) &&
     (!match.product || !m.products?.length || m.products.includes(match.product));
   const ordered = [...members.values()]
     .filter(fits)

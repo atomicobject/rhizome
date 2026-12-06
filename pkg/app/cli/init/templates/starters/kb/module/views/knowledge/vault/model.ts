@@ -123,6 +123,8 @@ export type ClaimScope = {
   kind?: string;
   confidence?: string;
   month?: string;
+  /** A creation week by its Monday, `YYYY-MM-DD`. */
+  week?: string;
   product?: string;
 };
 

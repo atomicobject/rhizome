@@ -150,7 +150,13 @@ export function useClaimPage(scope: ClaimScope | null, offset: number) {
     enabled: scope !== null,
     queryFn: async () => {
       const s = scope!;
-      const match = { kind: s.kind, confidence: s.confidence, month: s.month, product: s.product };
+      const match = {
+        kind: s.kind,
+        confidence: s.confidence,
+        month: s.month,
+        week: s.week,
+        product: s.product,
+      };
       // An area scope needs the area tree, which every product scope's outline shares: reuse
       // whichever outline the view already loaded.
       const cached = client
