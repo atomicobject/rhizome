@@ -307,6 +307,7 @@ func TestBrowserMutationOriginGuardRejectsBeforeHandlerMutation(t *testing.T) {
 		scheme     string
 		host       string
 		origin     string
+		peer       string
 		deny       bool
 	}{
 		{name: "opaque content", configured: external, scheme: "https", host: "rhizome.example.test", origin: "null", deny: true},
@@ -316,6 +317,14 @@ func TestBrowserMutationOriginGuardRejectsBeforeHandlerMutation(t *testing.T) {
 		{name: "non browser client", configured: external, scheme: "https", host: "rhizome.example.test"},
 		{name: "configured external origin behind loopback proxy", configured: external, scheme: "https", host: "127.0.0.1:8787", origin: "https://rhizome.example.test"},
 		{name: "equivalent default HTTPS port", configured: external, scheme: "https", host: "127.0.0.1:8787", origin: "https://rhizome.example.test:443"},
+		{name: "configured origin rejects loopback origin on external host", configured: external, scheme: "https", host: "rhizome.example.test", origin: "http://127.0.0.1:8787", deny: true},
+		{name: "configured origin same-origin IPv4 loopback", configured: external, scheme: "http", host: "127.0.0.1:8787", origin: "http://127.0.0.1:8787"},
+		{name: "configured origin same-origin localhost", configured: external, scheme: "http", host: "localhost:8787", origin: "http://localhost:8787"},
+		{name: "configured origin same-origin IPv6 loopback", configured: external, scheme: "http", host: "[::1]:8787", origin: "http://[::1]:8787", peer: "[::1]:50000"},
+		{name: "configured origin loopback foreign origin", configured: external, scheme: "http", host: "127.0.0.1:8787", origin: "http://evil.example.test", deny: true},
+		{name: "configured origin loopback other port", configured: external, scheme: "http", host: "127.0.0.1:8787", origin: "http://localhost:9999", deny: true},
+		{name: "configured origin loopback different scheme", configured: external, scheme: "http", host: "127.0.0.1:8787", origin: "https://127.0.0.1:8787", deny: true},
+		{name: "configured origin loopback opaque origin", configured: external, scheme: "http", host: "127.0.0.1:8787", origin: "null", deny: true},
 		// Default deployment: no configured origin, so the request's own
 		// scheme and Host define the application origin.
 		{name: "unconfigured same origin", scheme: "http", host: "127.0.0.1:8787", origin: "http://127.0.0.1:8787"},
@@ -339,6 +348,9 @@ func TestBrowserMutationOriginGuardRejectsBeforeHandlerMutation(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, test.scheme+"://"+test.host+"/mutate", nil)
 			req.Host = test.host
 			req.RemoteAddr = "127.0.0.1:50000"
+			if test.peer != "" {
+				req.RemoteAddr = test.peer
+			}
 			if test.origin != "" {
 				req.Header.Set("Origin", test.origin)
 			}
@@ -351,8 +363,37 @@ func TestBrowserMutationOriginGuardRejectsBeforeHandlerMutation(t *testing.T) {
 			if recorder.Code != wantStatus || mutated != wantMutated {
 				t.Fatalf("status = %d, mutated = %v; want %d, %v", recorder.Code, mutated, wantStatus, wantMutated)
 			}
+			if test.deny && !strings.Contains(recorder.Body.String(), "browser request origin is not allowed") {
+				t.Fatalf("denial body = %q, want origin guard error", recorder.Body.String())
+			}
 		})
 	}
+
+	t.Run("configured origin rejects loopback host from non-loopback peer", func(t *testing.T) {
+		mutated := false
+		mux := http.NewServeMux()
+		mux.HandleFunc("/mutate", func(w http.ResponseWriter, _ *http.Request) {
+			mutated = true
+			w.WriteHeader(http.StatusNoContent)
+		})
+		srv := &Server{
+			cfg:         Config{ApplicationOrigin: external},
+			mux:         mux,
+			htmlViewers: newHTMLViewerRegistry(),
+		}
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8787/mutate", nil)
+		req.Host = "127.0.0.1:8787"
+		req.RemoteAddr = "192.168.1.5:50000"
+		req.Header.Set("Origin", "http://127.0.0.1:8787")
+		recorder := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(recorder, req)
+		if recorder.Code != http.StatusForbidden || mutated {
+			t.Fatalf("status = %d, mutated = %v; want %d, false", recorder.Code, mutated, http.StatusForbidden)
+		}
+		if !browserMutationOriginDenied(req, external) {
+			t.Fatal("browserMutationOriginDenied allowed loopback origin for non-loopback peer")
+		}
+	})
 }
 
 func TestApplicationHostGuardProtectsActualReadAndAgentSettingsRoutes(t *testing.T) {
@@ -428,6 +469,7 @@ func TestApplicationHostGuardProtectsActualReadAndAgentSettingsRoutes(t *testing
 		{name: "configured default port", host: "rhizome.example.test:443", configured: "https://rhizome.example.test"},
 		{name: "configured origin from a LAN peer", host: "rhizome.example.test", configured: "https://rhizome.example.test", peer: "192.168.1.5:50000"},
 		{name: "configured origin keeps loopback control host", host: "127.0.0.1:8787", configured: "https://rhizome.example.test"},
+		{name: "LAN peer naming loopback with configured origin", host: "127.0.0.1:8787", configured: "https://rhizome.example.test", peer: "192.168.1.5:50000", deny: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			srv.cfg.ApplicationOrigin = test.configured
