@@ -37,6 +37,10 @@ export type AreaStats = {
   /** Member decisions per ISO week (`YYYY-MM-DD`, the Monday) and per `YYYY-MM` month, ascending. */
   decisionsPerWeek?: { week: string; count: number }[];
   decisionsPerMonth?: { month: string; count: number }[];
+  /** Optional: claims whose home (deepest area) is this one, so they sum to the filed claims where
+   * `members` overlap, and those per ISO week. Strata draws each claim once with these. */
+  home?: number;
+  homePerWeek?: { week: string; count: number }[];
 };
 
 export type AreaVM = {
@@ -85,6 +89,8 @@ export type SourceVM = {
   date: string | null;
   claims: number;
   byArea: Counts;
+  /** Optional: claims by home area, each claim once. */
+  byHome?: Counts;
   decisions: number;
   risks: number;
 };
