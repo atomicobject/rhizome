@@ -47,10 +47,9 @@ import {
   type Rect,
   type TimeWindow,
 } from "./atlas/lens.ts";
-import type { Crumb } from "./atlas/chrome.tsx";
 import { AtlasMap } from "./atlas/map.tsx";
 import { AtlasPanel } from "./atlas/panel.tsx";
-import { useSize, type Pad, type Selection } from "./atlas/view.ts";
+import { useSize, type Crumb, type Pad, type Selection } from "./atlas/view.ts";
 import "./knowledge.css";
 import "./atlas/style.css";
 
@@ -200,15 +199,13 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
   // Lowered, the sheet is its title row alone.
   const sheetH = narrow ? (sheet ? Math.round(Math.min(h * 0.72, 560)) : 46) : 0;
 
-  // On a phone the cartouche sits over the top of the map; the top island keeps room above it
-  // for its name.
+  // Keep the initial fit clear of top-left crumbs + cartouche and the bottom chrome / sheet.
   const pad: Pad = narrow
-    ? { t: 108, r: 8, b: sheetH + 8, l: 8 }
+    ? { t: 108, r: 8, b: sheetH + 54, l: 8 }
     : {
-        t: 84,
+        t: 108,
         r: guide ? panelW + 24 : 12,
-        // Clear of the minimap, or of the key when it is open.
-        b: 132,
+        b: 64,
         l: 12,
       };
 
@@ -396,7 +393,7 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
         ref={body}
         className="atlas-body"
         data-narrow={narrow || undefined}
-        style={{ "--guide": `${pad.r}px` } as CSSProperties}
+        style={{ "--guide": `${pad.r}px`, "--sheet": `${narrow ? 46 : 0}px` } as CSSProperties}
       >
         <AtlasMap
           atlas={atlas}
@@ -409,6 +406,8 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
           sub={sub}
           pad={pad}
           compact={narrow}
+          guideOpen={narrow ? sheet : guide}
+          onCloseGuide={() => (narrow ? setSheet(false) : setGuide(false))}
           keyOpen={showKey}
           onKey={setKeyOpen}
           covered={covered}
@@ -449,6 +448,7 @@ function AtlasBody({ outline, product }: { outline: VaultOutline; product: strin
           <button
             type="button"
             className="atlas-plate atlas-guidebtn"
+            data-camera-ignore="pointer"
             onClick={() => setGuide(true)}
           >
             Field guide

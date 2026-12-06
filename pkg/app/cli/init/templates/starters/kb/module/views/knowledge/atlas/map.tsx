@@ -1,15 +1,11 @@
 // The Atlas map frame: pan by dragging (one finger on a phone), zoom with the wheel, a pinch,
-// keys or the altitude scale, click a place or a claim to select it, and fly the camera to
-// whatever is selected elsewhere. The plates (cartouche, inset, key) float on the sheet.
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type RefObject,
-} from "react";
+// keys or the shared ZoomControl, click a place or a claim to select it, and fly the camera to
+// whatever is selected elsewhere. Camera gestures come from ../lib/use-camera.ts; Crumbs,
+// ZoomControl and CanvasHint come from ../lib/canvas-chrome.tsx.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { ZOOM_STEP } from "../lib/camera.ts";
+import { CanvasHint, Crumbs, ZoomControl, type CrumbItem } from "../lib/canvas-chrome.tsx";
+import { useCamera } from "../lib/use-camera.ts";
 import { TAU, clamp, hash, rng, type Pt } from "./geometry.ts";
 import { PLAN, type Atlas, type City } from "./layout.ts";
 import {
@@ -30,9 +26,10 @@ import {
   type Rect,
   type TimeWindow,
 } from "./lens.ts";
+import { ZMIN, altitudeName, focusTrail, stepOutTarget, worldCenter } from "./camera.ts";
 import { Cartouche, Inset, Legend, type Crumb } from "./chrome.tsx";
 import { Scene, claimAt, type Terrain } from "./scene.tsx";
-import { useCamera, useSize, type Pad, type Selection, type Xf } from "./view.ts";
+import { useAtlasCamera, useSize, type Pad, type Selection } from "./view.ts";
 
 const selKey = (sel: Selection) => (sel ? `${sel.kind}:${sel.id}:${sel.at ? 1 : 0}` : "");
 
@@ -99,10 +96,12 @@ function terrainOf(atlas: Atlas): Terrain {
   return out;
 }
 
-/** Where the plates sit on the sheet, so names keep off them. */
+/** Where the plates and shared chrome sit on the sheet, so map names keep off them, and
+ * tracks the breadcrumb bar's bottom so the cartouche always sits cleanly beneath it. */
 function usePlates(box: RefObject<HTMLDivElement | null>) {
   const [rects, setRects] = useState<Rect[]>([]);
   const last = useRef("");
+  const lastCrumbs = useRef(0);
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -110,7 +109,19 @@ function usePlates(box: RefObject<HTMLDivElement | null>) {
     if (!el) return;
     const b = el.getBoundingClientRect();
 
-    const next = [...el.querySelectorAll(":scope > .atlas-plate")].map((p) => {
+    const crumbs = el.querySelector(":scope > .kb-crumbs");
+
+    if (crumbs) {
+      const cr = crumbs.getBoundingClientRect();
+      const bottom = Math.ceil(cr.bottom - b.top + 8);
+
+      if (bottom > 0 && bottom !== lastCrumbs.current) {
+        lastCrumbs.current = bottom;
+        el.style.setProperty("--crumbs-b", `${bottom}px`);
+      }
+    }
+
+    const next = [...el.querySelectorAll(":scope > .atlas-plate, :scope > .kb-chrome")].map((p) => {
       const r = p.getBoundingClientRect();
 
       return {
@@ -143,6 +154,8 @@ export function AtlasMap({
   sub,
   pad,
   compact,
+  guideOpen,
+  onCloseGuide,
   keyOpen,
   onKey,
   covered,
@@ -161,6 +174,8 @@ export function AtlasMap({
   sub: string;
   pad: Pad;
   compact: boolean;
+  guideOpen: boolean;
+  onCloseGuide: () => void;
   keyOpen: boolean;
   onKey: (open: boolean) => void;
   /** The field guide's rectangle over the map, if it covers part of it. */
@@ -177,7 +192,7 @@ export function AtlasMap({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(box);
-  const cam = useCamera(atlas, sel, w, h, pad);
+  const cam = useAtlasCamera(atlas, sel, w, h, pad);
   const terrain = useMemo(() => terrainOf(atlas), [atlas]);
   const measure = useMeasure();
   const plates = usePlates(box);
@@ -207,10 +222,6 @@ export function AtlasMap({
     return out;
   }, [atlas, lens, perMonth]);
 
-  const drag = useRef<{ x: number; y: number; t: Xf; moved: boolean } | null>(null);
-  const pinch = useRef(new Map<number, { x: number; y: number }>());
-  const pinch0 = useRef<{ d: number; k: number } | null>(null);
-  const suppress = useRef(false);
   const quiet = useRef("");
   const shown = useRef(selKey(sel));
 
@@ -225,54 +236,102 @@ export function AtlasMap({
     quiet.current = "";
   }, [key, sel, cam]);
 
-  // The wheel listener must be non-passive to keep the page from scrolling, so it is added by
-  // hand, once, and reads the camera through a ref.
-  const camRef = useRef(cam);
+  const stepOut = () => {
+    if (sel || guideOpen) {
+      if (sel) onSelect(null);
 
-  camRef.current = cam;
-  useEffect(() => {
+      if (guideOpen) onCloseGuide();
+
+      return true;
+    }
+
+    if (keyOpen) {
+      onKey(false);
+
+      return true;
+    }
+
+    const cur = cam.goal();
+
+    if (!cur || !w || !h) return false;
+    const next = stepOutTarget(atlas, cur, w, h, pad);
+
+    if (!next) return false;
+    cam.fly(next);
+
+    return true;
+  };
+
+  const click = (e: MouseEvent) => {
+    const cur = cam.current();
     const el = box.current;
 
-    if (!el) return;
+    if (!cur || !el) return;
+    const target = e.target instanceof Element ? e.target.closest("[data-sel]") : null;
+    let hit = target?.getAttribute("data-sel") ?? null;
 
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
+    // Up close a claim under the pointer wins over the city it stands in, but never
+    // over a name.
+    if (street && target?.tagName !== "text") {
+      const r = (el.querySelector("svg") ?? el).getBoundingClientRect();
 
-      const c = camRef.current,
-        cur = c.current();
-
-      if (!cur) return;
-      c.stop();
-      const r = el.getBoundingClientRect();
-      c.zoomAt(
-        e.clientX - r.left,
-        e.clientY - r.top,
-        cur.k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018)),
+      const path = claimAt(street, cur, e.clientX - r.left, e.clientY - r.top, (sz) =>
+        Math.max(7, sz + 3),
       );
+
+      if (path) hit = `claim:${path}`;
+    }
+
+    if (!hit) return onSelect(null);
+    const at = hit.indexOf(":");
+    const kind = hit.slice(0, at);
+
+    const next: Selection = {
+      kind: kind === "city" ? "city" : kind === "claim" ? "claim" : "area",
+      id: hit.slice(at + 1),
     };
 
-    el.addEventListener("wheel", onWheel, { passive: false });
+    const city = next.kind === "city" ? atlas.cityById.get(next.id) : undefined;
 
-    return () => el.removeEventListener("wheel", onWheel);
-  }, []);
+    const close =
+      next.kind === "claim"
+        ? true
+        : city
+          ? city.R * 2 * cur.k >= 120
+          : cur.k / cam.k0 >= atlas.levels[1].z;
 
-  const onKeyDown = (e: KeyboardEvent) => {
-    const cur = cam.current();
-
-    if (!cur || e.target !== e.currentTarget) return;
-    const pan = (dx: number, dy: number) => cam.setT({ ...cur, x: cur.x + dx, y: cur.y + dy });
-
-    if (e.key === "+" || e.key === "=") cam.zoomAt(w / 2, h / 2, cur.k * 1.6);
-    else if (e.key === "-") cam.zoomAt(w / 2, h / 2, cur.k / 1.6);
-    else if (e.key === "0") cam.fly(cam.target(null));
-    else if (e.key === "Escape") onSelect(null);
-    else if (e.key === "ArrowLeft") pan(60, 0);
-    else if (e.key === "ArrowRight") pan(-60, 0);
-    else if (e.key === "ArrowUp") pan(0, 60);
-    else if (e.key === "ArrowDown") pan(0, -60);
-    else return;
-    e.preventDefault();
+    quiet.current = close ? `${next.kind}:${next.id}` : "";
+    onSelect(next);
   };
+
+  useCamera(box, {
+    zoomAt: cam.zoomAt,
+    panBy: cam.panBy,
+    fit: cam.fit,
+    stepOut,
+    click,
+  });
+
+  // Fallback for Esc when focus sits outside the canvas (for instance, in the Field guide).
+  const stepOutRef = useRef(stepOut);
+  stepOutRef.current = stepOut;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+
+      if (
+        event.target instanceof Element &&
+        event.target.closest("input, textarea, select, [contenteditable]")
+      )
+        return;
+
+      if (stepOutRef.current()) event.preventDefault();
+    };
+
+    window.addEventListener("keydown", onKey);
+
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Close enough over a city to read its claims' headlines.
   const readK = (c: City) =>
@@ -297,12 +356,15 @@ export function AtlasMap({
   const rest = t ? `${Math.round(t.k * 100)},${Math.round(t.x)},${Math.round(t.y)}` : "";
   useEffect(() => {
     if (!onFocus || !t || !w || !h) return;
+
     const id = setTimeout(() => {
       const [cx, cy] = cam.center();
       onFocus(focusOf(atlas, cx, cy, t.k, Math.min(w, h)));
     }, 250);
 
     return () => clearTimeout(id);
+    // `rest` summarises `t`; `!onFocus` gates whether focus tracking is active.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [rest, atlas, w, h, !onFocus]);
   const blocked = covered ? [...plates, covered] : plates;
 
@@ -317,6 +379,7 @@ export function AtlasMap({
 
   // Resting on a selection, the altitude names the selection's own level.
   const goal = sel && t ? cam.target(sel) : null;
+
   // Loose enough to survive the frame resizing under it (the time lens arriving, say).
   const resting =
     goal &&
@@ -324,17 +387,55 @@ export function AtlasMap({
     Math.abs(t.k / goal.k - 1) < 0.12 &&
     Math.abs(t.x - goal.x) < 40 &&
     Math.abs(t.y - goal.y) < 40;
+
   const level = resting ? (sel!.kind === "area" ? 1 : sel!.kind === "city" ? 2 : 3) : undefined;
+
+  const z = t ? t.k / cam.k0 : 1;
+  const alt = altitudeName(atlas.levels, z, level);
+  const canZoomIn = !t || t.k < cam.k0 * atlas.zmax - 1e-3;
+  const canZoomOut = !t || t.k > cam.k0 * ZMIN + 1e-3;
+
+  // Build the zoom-path crumbs: selection trail when selected, else camera focus path.
+  const cameraTrail = useMemo(() => {
+    if (sel || !t || !w || !h) return null;
+    const [cx, cy] = worldCenter(t, w, h, pad);
+
+    return focusTrail(atlas, focusOf(atlas, cx, cy, t.k, Math.min(w, h)));
+    // `pad` values are tracked individually so focus crumbs follow layout shifts.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel, atlas, t, w, h, pad.t, pad.r, pad.b, pad.l]);
+
+  const activeTrail = sel ? trail : (cameraTrail ?? trail);
+
+  const crumbItems: CrumbItem[] = activeTrail.map((c, i) => ({
+    key: c.sel ? `${c.sel.kind}:${c.sel.id}` : `root:${i}`,
+    label: c.label,
+    onClick:
+      i < activeTrail.length - 1
+        ? () => {
+            if (!c.sel) {
+              if (sel) onSelect(null);
+              cam.fit();
+            } else if (sel) {
+              quiet.current = "";
+              onSelect(c.sel);
+
+              if (selKey(c.sel) === shown.current) cam.fly(cam.target(c.sel));
+            } else {
+              cam.fly(cam.target(c.sel));
+            }
+          }
+        : undefined,
+  }));
 
   return (
     <div
       ref={box}
-      className="atlas-map"
+      className="atlas-map kb-canvas"
       tabIndex={0}
       role="region"
       aria-roledescription="map"
-      aria-label="Atlas. Drag to pan; scroll or pinch, or press + and −, to zoom; 0 shows the whole atlas; Esc clears the selection."
-      onKeyDown={onKeyDown}
+      aria-label="Atlas. Drag to pan; scroll or pinch, or press + and −, to zoom; 0 shows the whole atlas; Esc clears selection or steps out."
     >
       {t && w > 0 && h > 0 && (
         <>
@@ -342,110 +443,9 @@ export function AtlasMap({
             width={w}
             height={h}
             aria-hidden="true"
-            onPointerDown={(e) => {
-              pinch.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
-              if (pinch.current.size === 2) {
-                const [a, b] = [...pinch.current.values()];
-                pinch0.current = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: t.k };
-                drag.current = null;
-                suppress.current = true;
-
-                return;
-              }
-
-              if (e.button === 0) drag.current = { x: e.clientX, y: e.clientY, t, moved: false };
-            }}
-            onPointerMove={(e) => {
-              if (pinch.current.has(e.pointerId))
-                pinch.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
-              if (pinch0.current && pinch.current.size === 2) {
-                const [a, b] = [...pinch.current.values()];
-                const r = e.currentTarget.getBoundingClientRect();
-                cam.zoomAt(
-                  (a.x + b.x) / 2 - r.left,
-                  (a.y + b.y) / 2 - r.top,
-                  (pinch0.current.k * Math.hypot(a.x - b.x, a.y - b.y)) / pinch0.current.d,
-                );
-
-                return;
-              }
-
-              const d = drag.current;
-
-              if (!d) return;
-
-              const dx = e.clientX - d.x,
-                dy = e.clientY - d.y;
-
-              if (!d.moved && Math.hypot(dx, dy) < 4) return;
-
-              if (!d.moved) {
-                d.moved = true;
-                cam.stop();
-                e.currentTarget.setPointerCapture(e.pointerId);
-              }
-
-              cam.setT({ ...d.t, x: d.t.x + dx, y: d.t.y + dy });
-            }}
-            onPointerUp={(e) => {
-              pinch.current.delete(e.pointerId);
-
-              if (pinch.current.size < 2) pinch0.current = null;
-
-              if (drag.current?.moved) suppress.current = true;
-              drag.current = null;
-            }}
-            onPointerCancel={(e) => {
-              pinch.current.delete(e.pointerId);
-              pinch0.current = null;
-              drag.current = null;
-            }}
             onDoubleClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
-              cam.zoomAt(e.clientX - r.left, e.clientY - r.top, t.k * 2);
-            }}
-            onClick={(e) => {
-              if (suppress.current) {
-                suppress.current = false;
-
-                return;
-              }
-
-              const target = e.target instanceof Element ? e.target.closest("[data-sel]") : null;
-              let hit = target?.getAttribute("data-sel") ?? null;
-
-              // Up close a claim under the pointer wins over the city it stands in, but never
-              // over a name.
-              if (street && target?.tagName !== "text") {
-                const r = e.currentTarget.getBoundingClientRect();
-                const path = claimAt(street, t, e.clientX - r.left, e.clientY - r.top, (sz) =>
-                  Math.max(7, sz + 3),
-                );
-
-                if (path) hit = `claim:${path}`;
-              }
-
-              if (!hit) return onSelect(null);
-              const at = hit.indexOf(":");
-              const kind = hit.slice(0, at);
-
-              const next: Selection = {
-                kind: kind === "city" ? "city" : kind === "claim" ? "claim" : "area",
-                id: hit.slice(at + 1),
-              };
-
-              const city = next.kind === "city" ? atlas.cityById.get(next.id) : undefined;
-              const close =
-                next.kind === "claim"
-                  ? true
-                  : city
-                    ? city.R * 2 * t.k >= 120
-                    : t.k / cam.k0 >= atlas.levels[1].z;
-
-              quiet.current = close ? `${next.kind}:${next.id}` : "";
-              onSelect(next);
+              cam.zoomAt(e.clientX - r.left, e.clientY - r.top, 2, "wheel");
             }}
           >
             <Scene
@@ -464,27 +464,27 @@ export function AtlasMap({
               measure={measure}
             />
           </svg>
-          <Cartouche title={title} sub={sub} trail={trail} compact={compact} onSelect={onSelect} />
+          <Crumbs items={crumbItems} label="Where you are on the atlas" />
+          <Cartouche title={title} sub={sub} />
           <Inset
             atlas={atlas}
             t={t}
-            k0={cam.k0}
             view={view}
-            level={level}
             compact={compact}
             keyOpen={keyOpen}
             onKey={() => onKey(!keyOpen)}
-            onPan={(x, y) => cam.panTo(x, y)}
-            onAltitude={(z) => {
-              const [cx, cy] = cam.center();
-              cam.flyTo(cx, cy, z);
-            }}
+            onPan={cam.panTo}
           />
-          {keyOpen ? (
-            <Legend per={street?.per ?? 1} onClose={() => onKey(false)} />
-          ) : (
-            !compact && <Legend per={street?.per ?? 1} onOpen={() => onKey(true)} />
-          )}
+          {keyOpen && <Legend per={street?.per ?? 1} onClose={() => onKey(false)} />}
+          {w >= 600 && <CanvasHint />}
+          <ZoomControl
+            level={alt}
+            onZoomIn={() => cam.zoomCenter(ZOOM_STEP)}
+            onZoomOut={() => cam.zoomCenter(1 / ZOOM_STEP)}
+            onFit={cam.fit}
+            canZoomIn={canZoomIn}
+            canZoomOut={canZoomOut}
+          />
         </>
       )}
     </div>

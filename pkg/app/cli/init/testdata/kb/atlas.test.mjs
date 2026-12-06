@@ -45,6 +45,18 @@ import {
   sampleClaims,
   wildOf,
 } from "../../templates/starters/kb/module/views/knowledge/atlas/sample.ts";
+import {
+  ZMIN,
+  altitudeName,
+  fitK,
+  focusTrail,
+  lerpXf,
+  panXfBy,
+  stepOutTarget,
+  targetFor,
+  worldCenter,
+  zoomXfAt,
+} from "../../templates/starters/kb/module/views/knowledge/atlas/camera.ts";
 
 const stats = (members, extra = {}) => ({
   members,
@@ -823,4 +835,101 @@ test("the camera's focus is the places it has come into, widest first", () => {
   assert.deepEqual(close.at(-1), { conceptId: city.id });
   const home = atlas.byId.get(city.homeId);
   assert.deepEqual(close.slice(0, -1), [{ areaId: home.regionId }, { areaId: home.id }]);
+});
+
+test("camera zoom, pan and interpolation pin the focal point and clamp to [ZMIN, atlas.zmax]", () => {
+  const atlas = buildAtlas(sized(200, 250));
+  const w = 1200,
+    h = 800;
+  const k0 = fitK(atlas.bounds, w, h);
+  const start = targetFor(atlas, null, w, h);
+
+  // Zooming about an off-center pointer keeps the world point under that pointer fixed.
+  const px = 370,
+    py = 240;
+  const wx = (px - start.x) / start.k;
+  const wy = (py - start.y) / start.k;
+  const zoomed = zoomXfAt(start, px, py, 3.5, k0 * ZMIN, k0 * atlas.zmax);
+  assert.ok(Math.abs((px - zoomed.x) / zoomed.k - wx) < 1e-9);
+  assert.ok(Math.abs((py - zoomed.y) / zoomed.k - wy) < 1e-9);
+
+  // Every intermediate frame of lerpXf keeps the focal point pinned too.
+  for (const e of [0, 0.25, 0.5, 0.75, 1]) {
+    const mid = lerpXf(start, zoomed, e);
+    assert.ok(Math.abs((px - mid.x) / mid.k - wx) < 1e-9, `x drift at e=${e}`);
+    assert.ok(Math.abs((py - mid.y) / mid.k - wy) < 1e-9, `y drift at e=${e}`);
+  }
+  assert.ok(Math.abs(lerpXf(start, zoomed, 0.5).k - Math.sqrt(start.k * zoomed.k)) < 1e-9);
+
+  // Zoom clamps cleanly within [k0 * ZMIN, k0 * atlas.zmax], preserving deep 50k zoom.
+  assert.ok(atlas.zmax > 40);
+  const minZoom = zoomXfAt(start, px, py, 1e-4, k0 * ZMIN, k0 * atlas.zmax);
+  const maxZoom = zoomXfAt(start, px, py, 1e6, k0 * ZMIN, k0 * atlas.zmax);
+  assert.ok(Math.abs(minZoom.k - k0 * ZMIN) < 1e-9);
+  assert.ok(Math.abs(maxZoom.k - k0 * atlas.zmax) < 1e-9);
+
+  // Pure pan interpolates linearly without changing k.
+  const panned = panXfBy(start, 80, -40);
+  assert.equal(panned.k, start.k);
+  assert.deepEqual(lerpXf(start, panned, 0.5), {
+    k: start.k,
+    x: start.x + 40,
+    y: start.y - 20,
+  });
+});
+
+test("altitudeName follows atlas.levels at any scale and respects selection override", () => {
+  const small = buildAtlas(sized(20, 30));
+  assert.equal(altitudeName(small.levels, 1), "World");
+  assert.equal(altitudeName(small.levels, 2.4), "Region");
+  assert.equal(altitudeName(small.levels, 7), "City");
+  assert.equal(altitudeName(small.levels, 20), "Street");
+  assert.equal(altitudeName(small.levels, 1, 2), "City");
+
+  const big = buildAtlas(sized(200, 250));
+  assert.equal(altitudeName(big.levels, big.levels[2].z), "City");
+  assert.equal(altitudeName(big.levels, big.levels[3].z), "Street");
+});
+
+test("stepOutTarget walks street -> city -> area -> root monotonically and returns null at root", () => {
+  const atlas = buildAtlas(outline(60));
+  const w = 1200,
+    h = 800;
+  const root = targetFor(atlas, null, w, h);
+  assert.equal(stepOutTarget(atlas, root, w, h), null, "already at root");
+
+  // Pick a city inside a nested sub-area so the chain has city -> sub-area -> region -> root.
+  const city = atlas.cities.find((c) => atlas.byId.get(c.homeId)?.depth === 1);
+  assert.ok(city);
+  const home = atlas.byId.get(city.homeId);
+  const region = atlas.byId.get(home.regionId);
+
+  const cityXf = targetFor(atlas, { kind: "city", id: city.id }, w, h);
+  const streetXf = zoomXfAt(cityXf, w / 2, h / 2, 2.5, root.k * ZMIN, root.k * atlas.zmax);
+
+  // Focus trail reflects the camera's enclosing places.
+  const [scx, scy] = worldCenter(cityXf, w, h);
+  const trail = focusTrail(atlas, focusOf(atlas, scx, scy, cityXf.k, Math.min(w, h)));
+  assert.equal(trail[0].label, "The whole atlas");
+  assert.equal(trail.at(-1).label, city.concept.title);
+
+  // Repeated step-outs strictly zoom out until reaching root, then return null.
+  const chain = [];
+  let cur = streetXf;
+  for (let i = 0; i < 6; i++) {
+    const next = stepOutTarget(atlas, cur, w, h);
+    if (!next) break;
+    assert.ok(next.k < cur.k, `step ${i} strictly zooms out (${next.k} < ${cur.k})`);
+    chain.push(next);
+    cur = next;
+  }
+  assert.ok(chain.length >= 2, `expected multi-level step-out, got ${chain.length}`);
+  assert.ok(Math.abs(cur.k / root.k - 1) < 1e-6, "final step lands on root fit");
+  assert.equal(stepOutTarget(atlas, cur, w, h), null, "subsequent Escape bubbles");
+
+  // Stepping out directly from a region lands on root.
+  const regionXf = targetFor(atlas, { kind: "area", id: region.id }, w, h);
+  const afterRegion = stepOutTarget(atlas, regionXf, w, h);
+  assert.ok(afterRegion);
+  assert.ok(Math.abs(afterRegion.k / root.k - 1) < 1e-6);
 });
